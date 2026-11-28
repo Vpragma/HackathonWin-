@@ -14,10 +14,11 @@ from pathlib import Path
 
 import pytest
 
-from scripts import dev, reset_demo
+from scripts import dev
 
-# Тот же модуль, что видят dev.py и reset_demo.py (они импортируют его по короткому имени).
+# Те же модули, что видит dev.py: скрипты импортируют друг друга по короткому имени, а не как scripts.*.
 hwcommon = dev.hw
+reset_demo = dev.reset_demo
 
 HEALTHY_APP = """from fastapi import FastAPI
 
@@ -79,6 +80,7 @@ def fake_service(tmp_path, monkeypatch):
     monkeypatch.setattr(hwcommon.Profile, "logs_dir", property(lambda self: tmp_path / "logs"))
     monkeypatch.setattr(hwcommon.Profile, "data_dir", property(lambda self: tmp_path / "data"))
     monkeypatch.setenv("HW_PORT_BASE", str(free_port()))
+    monkeypatch.setattr(reset_demo, "SCAN_EXTRA_APPS", False)  # настоящие apps/* в тесте не трогаем
     return app_dir
 
 
@@ -223,8 +225,10 @@ def test_reset_calls_service_module(fake_service, tmp_path, capsys):
 
 
 def test_reset_running_service_over_http(fake_service, monkeypatch, capsys):
-    """Запущенный сервис сбрасывается через POST /_service/reset со служебным ключом."""
+    """Запущенный банк сбрасывается через POST /_service/reset со служебным ключом."""
     (fake_service / "main.py").write_text(SERVICE_RESET_APP, encoding="utf-8")
+    bank = hwcommon.Service("mockbank", str(fake_service), 0, "Банк А", "HW_BANK_URL")
+    monkeypatch.setattr(hwcommon, "SERVICES", (bank,))
     port = int(os.environ["HW_PORT_BASE"])
     python, _ = hwcommon.tools_python()
     args = [python, "-m", "uvicorn", "--app-dir", str(fake_service), "main:app", "--port", str(port)]
@@ -255,6 +259,32 @@ def test_reset_running_service_over_http(fake_service, monkeypatch, capsys):
     finally:
         hwcommon.kill_tree(proc)
     assert not hwcommon.port_busy(port)
+
+
+def test_agent_journal_reset_without_module(fake_service, tmp_path, monkeypatch, capsys):
+    """Пока у помощника нет reset.py: стираются только файлы журнала, учёт расхода и прочее остаётся."""
+    agent = hwcommon.Service("agent", str(fake_service), 1, "Помощник", "HW_AGENT_URL")
+    monkeypatch.setattr(hwcommon, "SERVICES", (agent,))
+    data = tmp_path / "data" / "agent"
+    data.mkdir(parents=True)
+    for name in ("journal.db", "journal.jsonl", "llm_spend.json", "чужой.txt"):
+        (data / name).write_text("x", encoding="utf-8")
+    assert reset_demo.main([]) == 0
+    out = capsys.readouterr().out
+    assert "сброшено: Помощник — удалено: journal.db, journal.jsonl; оставлено: llm_spend.json" in out
+    assert sorted(p.name for p in data.iterdir()) == ["llm_spend.json", "чужой.txt"]
+
+
+def test_first_run_prepares_data_once(fake_service, tmp_path, capsys):
+    """start.bat при первом запуске сам готовит демо-данные; дальше — только по --reset."""
+    (fake_service / "reset.py").write_text(RESET_MODULE, encoding="utf-8")
+    profile = hwcommon.current_profile()
+    assert dev.prepare_data(profile) is True
+    assert "Первый запуск" in capsys.readouterr().out
+    (tmp_path / "data" / "mockbank").mkdir(parents=True)  # банк уже создал свои данные
+    assert dev.prepare_data(profile) is False
+    assert dev.prepare_data(profile, force=True) is True
+    assert "Сбрасываю демо-данные" in capsys.readouterr().out
 
 
 def test_reset_without_modules_is_ok(fake_service, capsys):

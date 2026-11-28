@@ -8,6 +8,8 @@
     py scripts/dev.py --dev            # интерфейс — сервер разработки Vite; у ролей по умолчанию
 
 Повторный запуск, пока работает первый, ничего не запускает: показывает адрес и открывает браузер.
+Первый запуск (данных банка ещё нет) сам сбрасывает демо-данные к исходным; --reset — сбросить и в другой раз.
+Каждый запуск получает свой случайный служебный ключ банка (Р-37); у человека профиль demo, с --public — public.
 Сборка для показа пересобирается сама, если исходники интерфейса или texts/ новее неё.
 
 Чего ещё нет в проекте, скрипт пропускает с пометкой. Занятый порт — понятное сообщение и выход без запуска.
@@ -35,6 +37,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import hwcommon as hw  # noqa: E402
+import reset_demo  # noqa: E402
 
 ROOT = hw.ROOT
 ENTRY_FILES = ("main.py", "app.py", "server.py")
@@ -183,6 +186,22 @@ def web_unit(profile: hw.Profile, python: str, mode: str) -> Unit | Missing:
     args = [npm, "run", "dev", "--", "--port", str(port), "--strictPort", "--host", "127.0.0.1"]
     title += " (разработка)"
     return Unit("web", title, port, url, profile.web_url, args, cwd=web, ready_s=WEB_READY_S, health_path="/")
+
+
+# --- Данные -----------------------------------------------------------------------------------------
+def prepare_data(profile: hw.Profile, force: bool = False) -> bool:
+    """Первый запуск (данных банка ещё нет) или --reset — сбросить демо-данные к исходным.
+
+    Возвращает, был ли сброс. Сервисы в этот момент ещё не запущены, поэтому сброс идёт модулями reset.py.
+    """
+    first_run = not (profile.data_dir / "mockbank").exists()
+    if not (force or first_run):
+        return False
+    print("Первый запуск: готовлю демо-данные…" if first_run else "Сбрасываю демо-данные…", flush=True)
+    _, failed = reset_demo.run_reset(profile)
+    if failed:
+        print("Сброс прошёл не до конца — см. строки выше. Запускаю с тем, что есть.")
+    return True
 
 
 # --- Уже запущен? -----------------------------------------------------------------------------------
@@ -353,6 +372,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--release", action="store_true", help="интерфейс — сборка для показа (у человека по умолчанию)")
     mode.add_argument("--dev", action="store_true", help="интерфейс — сервер разработки Vite (у ролей по умолчанию)")
     parser.add_argument("--only", help="только эти сервисы через запятую: mockbank,agent,web")
+    parser.add_argument("--reset", action="store_true", help="перед запуском сбросить демо-данные к исходным")
     args = parser.parse_args(argv)
 
     def fail(code: int) -> int:
@@ -410,6 +430,8 @@ def main(argv: list[str] | None = None) -> int:
     env = service_env(profile, stub=args.stub or args.check, console=not args.public)
     if args.public:
         env["HW_PROFILE"] = "public"  # Р-42: режим «попробуйте сами» — профиль public
+    if not args.check:
+        prepare_data(profile, force=args.reset)
     front = next((u for u in units if u.name == "web"), None)
     if front is not None and web_mode == "release":
         ok, note = ensure_build(env)

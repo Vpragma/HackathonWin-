@@ -6,13 +6,17 @@
 
 Что проверяется:
 1. Интерфейс собирается (npm run build), в сборке нет ключей.
-2. Сервисы поднимаются на свободных портах роли, данные — в data/<роль>/, модель — заглушка.
+2. Данные роли сбрасываются к исходным; сервисы поднимаются на свободных портах роли, данные — в data/<роль>/,
+   профиль роли — значит, модель только заглушка (Р-42).
 3. GET /health каждого сервиса.
 4. Один адрес: главная страница отдаётся, /bank/api/health и /agent/api/health доходят до сервисов,
    а служебные точки (/bank/api/_service/*) снаружи закрыты — пульт выключен, как в «попробуйте сами».
-5. Один запрос в чат на заглушке: вход «Войти как демо-ИП» → POST /agent/api/v1/chat → ответ помощника;
-   тот же вопрос потоком SSE → событие answer.
-6. После остановки не осталось ни одного процесса и порты свободны.
+5. Чат на заглушке через единый адрес: вход «Войти как демо-ИП» (три пропуска) → «Сколько у меня денег?»;
+   тот же вопрос потоком SSE — события приходят по кускам, а не одним куском в конце.
+6. Сквозной путь: «Заплати Ковалёву 800 за аренду» → черновик → карточка из банка с тем же отпечатком →
+   запрос кода с sign_token → код из «телефона» с phone_token → подпись → статус «исполнен»;
+   в журнале помощника у вызовов модели — заглушка.
+7. После остановки не осталось ни одного процесса и порты свободны.
 
 Чего ещё нет в проекте, проверка пропускает с пометкой (с --strict — ошибка). Последняя строка — RELEASE=OK|FAIL.
 """
@@ -20,10 +24,13 @@
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
+import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,10 +40,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check  # noqa: E402
 import dev  # noqa: E402
 import hwcommon as hw  # noqa: E402
+import reset_demo  # noqa: E402
 
 ROOT = hw.ROOT
 CHAT_QUESTION = "Сколько у меня денег?"
+PAY_PHRASE = "Заплати Ковалёву 800 за аренду"  # work/DEMO.md, строка 1
 AGENT_KINDS = {"answer", "clarification", "confirmation_required", "error", "refusal"}
+STATUS_WAIT_S = 40  # сколько ждать «исполнен» после подписи
 
 
 @dataclass
@@ -81,66 +91,163 @@ def http_json(method: str, url: str, body: dict | None = None, token: str | None
         return status, text
 
 
-def sse_events(url: str, body: dict, token: str, timeout: float = 60) -> tuple[list[str], str]:
-    """Имена событий потока SSE по порядку и пояснение, если что-то не так."""
-    data = json.dumps(body, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(url, data=data, method="POST")  # noqa: S310 — свой локальный адрес
-    req.add_header("Content-Type", "application/json")
-    req.add_header("Accept", "text/event-stream")
-    req.add_header("Authorization", f"Bearer {token}")
+def sse_stream(front: str, path: str, body: dict, token: str, timeout: float = 60) -> tuple[list[str], int, str]:
+    """(события по порядку, сколько кусков пришло по сети, что не так).
+
+    Куски считаются по частям chunked-ответа: прокси, который копит ответ, отдал бы его одним куском в конце.
+    """
+    parts = urllib.parse.urlsplit(front)
+    conn = http.client.HTTPConnection(parts.hostname or "127.0.0.1", parts.port, timeout=timeout)
     events: list[str] = []
+    chunks = 0
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
-            ctype = resp.headers.get("Content-Type", "")
-            if not ctype.startswith("text/event-stream"):
-                return events, f"ответ не поток SSE: {ctype or 'без типа'}"
-            for raw in resp:
+        payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream",
+            "Authorization": f"Bearer {token}",
+        }
+        conn.request("POST", path, body=payload, headers=headers)
+        resp = conn.getresponse()
+        if resp.status != 200:
+            return events, chunks, f"ответ {resp.status}"
+        ctype = resp.getheader("Content-Type", "")
+        if not ctype.startswith("text/event-stream"):
+            return events, chunks, f"ответ не поток SSE: {ctype or 'без типа'}"
+        buf = b""
+        while True:
+            data = resp.read1(65536)
+            if not data:
+                break
+            chunks += 1
+            buf += data
+            while b"\n" in buf:
+                raw, buf = buf.split(b"\n", 1)
                 line = raw.decode("utf-8", errors="replace").strip()
                 if line.startswith("event:"):
                     events.append(line[len("event:") :].strip())
-                    if events[-1] in ("answer", "error"):
-                        break
-    except urllib.error.HTTPError as exc:
-        return events, f"ответ {exc.code}"
-    except (urllib.error.URLError, OSError) as exc:
-        return events, str(exc)
-    return events, ""
+            if events and events[-1] in ("answer", "error"):
+                break
+    except (OSError, http.client.HTTPException) as exc:
+        return events, chunks, str(exc)
+    finally:
+        conn.close()
+    return events, chunks, ""
 
 
-def check_login(report: Report, front: str) -> str | None:
-    """Вход кнопкой «Войти как демо-ИП» через единый адрес. Возвращает пропуск access_token."""
+def check_login(report: Report, front: str) -> dict[str, str] | None:
+    """Вход кнопкой «Войти как демо-ИП» через единый адрес. Возвращает три пропуска."""
     status, login = http_json("POST", f"{front}/bank/api/v1/auth/demo-login", {"profile": "main"})
-    token = login.get("access_token") if status == 200 and isinstance(login, dict) else None
-    if not token:
+    tokens = login if status == 200 and isinstance(login, dict) else {}
+    if not all(tokens.get(k) for k in ("access_token", "sign_token", "phone_token")):
         report.add("FAIL", "вход «демо-ИП» через /bank/api", f"ответ {status}: {str(login)[:200]}")
         return None
-    report.add("OK", "вход «демо-ИП» через /bank/api", "получен пропуск access_token")
-    status, accounts = http_json("GET", f"{front}/bank/api/v1/accounts", token=token)
+    report.add("OK", "вход «демо-ИП» через /bank/api", "получены три пропуска: чтение, подпись, телефон")
+    status, accounts = http_json("GET", f"{front}/bank/api/v1/accounts", token=tokens["access_token"])
     items = accounts.get("items") if status == 200 and isinstance(accounts, dict) else None
     if isinstance(items, list) and items:
         report.add("OK", "счета через /bank/api", f"счетов: {len(items)}")
     else:
         report.add("FAIL", "счета через /bank/api", f"ответ {status}: {str(accounts)[:200]}")
-    return token
+    return tokens
 
 
-def check_chat(report: Report, front: str, token: str) -> None:
+def chat(report: Report, front: str, token: str, message: str, session_id: str | None = None) -> dict | None:
     started = time.monotonic()
-    status, answer = http_json("POST", f"{front}/agent/api/v1/chat", {"message": CHAT_QUESTION}, token, timeout=90)
+    body = {"message": message} | ({"session_id": session_id} if session_id else {})
+    status, answer = http_json("POST", f"{front}/agent/api/v1/chat", body, token, timeout=90)
     took = time.monotonic() - started
     if status != 200 or not isinstance(answer, dict) or answer.get("kind") not in AGENT_KINDS:
-        report.add("FAIL", f"чат: «{CHAT_QUESTION}»", f"ответ {status}: {str(answer)[:300]}")
-        return
+        report.add("FAIL", f"чат: «{message}»", f"ответ {status}: {str(answer)[:300]}")
+        return None
     kind = answer.get("kind")
-    summary = str(answer.get("summary") or "")[:120]
+    summary = str(answer.get("summary") or "")[:110]
     note = f"kind={kind}, {took:.1f} с" + (f": {summary}" if summary else "")
-    report.add("FAIL" if kind == "error" else "OK", f"чат: «{CHAT_QUESTION}»", note)
+    report.add("FAIL" if kind == "error" else "OK", f"чат: «{message}»", note)
+    return answer
 
-    events, why = sse_events(f"{front}/agent/api/v1/chat/stream", {"message": CHAT_QUESTION}, token)
+
+def check_chat(report: Report, front: str, tokens: dict[str, str]) -> None:
+    answer = chat(report, front, tokens["access_token"], CHAT_QUESTION)
+    events, chunks, why = sse_stream(front, "/agent/api/v1/chat/stream", {"message": CHAT_QUESTION},
+                                     tokens["access_token"])  # fmt: skip
     if why or "answer" not in events:
         report.add("FAIL", "чат потоком SSE", why or f"нет события answer, пришло: {events}")
+    elif chunks < 2:
+        report.add("FAIL", "чат потоком SSE", f"всё пришло одним куском — прокси копит ответ: {events}")
     else:
-        report.add("OK", "чат потоком SSE", " → ".join(dict.fromkeys(events)))
+        report.add("OK", "чат потоком SSE", f"{' → '.join(dict.fromkeys(events))}; кусков по сети: {chunks}")
+    if answer:
+        check_payment(report, front, tokens, answer.get("session_id"))
+
+
+def check_payment(report: Report, front: str, tokens: dict[str, str], session_id: str | None) -> None:
+    """Сквозной путь по одному адресу: черновик → карточка из банка → код в «телефон» → подпись → «исполнен»."""
+    access, sign, phone = tokens["access_token"], tokens["sign_token"], tokens["phone_token"]
+    answer = chat(report, front, access, PAY_PHRASE, session_id)
+    pending = (answer or {}).get("pending_action") or {}
+    doc_id, fingerprint = pending.get("document_id"), pending.get("fingerprint")
+    if not answer or answer.get("kind") != "confirmation_required" or not doc_id or not fingerprint:
+        kind = (answer or {}).get("kind")
+        report.add("FAIL", "сквозной путь: черновик", f"ждали confirmation_required с черновиком, пришло kind={kind}")
+        return
+    report.add("OK", "сквозной путь: черновик", f"документ № {pending.get('document_number', '?')}")
+
+    status, doc = http_json("GET", f"{front}/bank/api/v1/documents/{doc_id}", token=access)
+    if status != 200 or not isinstance(doc, dict) or doc.get("fingerprint") != fingerprint:
+        report.add("FAIL", "сквозной путь: карточка из банка", f"ответ {status}, отпечаток не совпал или нет документа")
+        return
+    amount = doc.get("amount")
+    report.add(
+        "OK", "сквозной путь: карточка из банка", f"сумма {amount}, статус {doc.get('status')}, отпечаток совпал"
+    )
+
+    status, challenge = http_json("POST", f"{front}/agent/api/v1/confirm/{doc_id}/code", {"fingerprint": fingerprint},
+                                  sign)  # fmt: skip
+    challenge_id = challenge.get("challenge_id") if status == 200 and isinstance(challenge, dict) else None
+    if not challenge_id or "code" in challenge:
+        report.add("FAIL", "сквозной путь: запрос кода (sign_token)", f"ответ {status}: {str(challenge)[:200]}")
+        return
+    report.add("OK", "сквозной путь: запрос кода (sign_token)", "кода в ответе нет — он ушёл в «телефон»")
+
+    status, inbox = http_json("GET", f"{front}/bank/api/v1/phone/messages", token=phone)
+    items = inbox.get("items") if status == 200 and isinstance(inbox, dict) else []
+    mine = [m for m in items or [] if isinstance(m, dict) and m.get("document_id") == doc_id]
+    code = None
+    if mine:
+        code = mine[-1].get("code") or next(iter(re.findall(r"\b\d{6}\b", str(mine[-1].get("text", "")))), None)
+    if not code:
+        report.add("FAIL", "сквозной путь: код из «телефона» (phone_token)", f"ответ {status}, сообщения нет")
+        return
+    report.add("OK", "сквозной путь: код из «телефона» (phone_token)", "код пришёл")
+
+    body = {"fingerprint": fingerprint, "challenge_id": challenge_id, "code": code}
+    status, signed = http_json("POST", f"{front}/agent/api/v1/confirm/{doc_id}/sign", body, sign)
+    if status != 200 or not isinstance(signed, dict):
+        report.add("FAIL", "сквозной путь: подпись", f"ответ {status}: {str(signed)[:200]}")
+        return
+    report.add("OK", "сквозной путь: подпись", f"статус {signed.get('status')}")
+
+    seen: list[str] = [str(signed.get("status"))]
+    deadline = time.monotonic() + STATUS_WAIT_S
+    final = seen[-1]
+    while final not in ("EXECUTED", "REJECTED") and time.monotonic() < deadline:
+        time.sleep(0.5)
+        status, doc = http_json("GET", f"{front}/agent/api/v1/confirm/{doc_id}/status", token=sign)
+        if status == 200 and isinstance(doc, dict):
+            final = str(doc.get("status"))
+            if final != seen[-1]:
+                seen.append(final)
+    path = " → ".join(seen)
+    report.add("OK" if final == "EXECUTED" else "FAIL", "сквозной путь: статус «исполнен»", path)
+
+    trace_id = answer.get("trace_id")
+    status, events = http_json("GET", f"{front}/agent/api/v1/traces/{trace_id}", token=access)
+    events = events.get("items", []) if isinstance(events, dict) else events
+    models = sorted({str(e.get("model")) for e in events or [] if isinstance(e, dict) and e.get("event") == "llm_call"})
+    stub_only = bool(models) and all("stub" in m.lower() for m in models)
+    report.add("OK" if stub_only else "FAIL", "в журнале модель — заглушка (Р-42)",
+               f"model: {', '.join(models) or 'событий llm_call нет'}")  # fmt: skip
 
 
 def probe_all(report: Report, units: list[dev.Unit], by_name: dict[str, dev.Unit], profile: hw.Profile) -> None:
@@ -174,11 +281,11 @@ def probe_all(report: Report, units: list[dev.Unit], by_name: dict[str, dev.Unit
     if "mockbank" not in by_name:
         report.missing("вход и чат", "нет банка А")
         return
-    token = check_login(report, front)
+    tokens = check_login(report, front)
     if "agent" not in by_name:
         report.missing("чат на заглушке", "нет помощника")
-    elif token:
-        check_chat(report, front, token)
+    elif tokens:
+        check_chat(report, front, tokens)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -240,6 +347,11 @@ def main(argv: list[str] | None = None) -> int:
         report.add("FAIL", "свободные порты", f"заняты: {ports}. Остался прошлый запуск этой роли?")
         print("RELEASE=FAIL")
         return 1
+
+    # Свежие данные: сквозной путь опирается на исходные остатки и контрагентов из сида.
+    print("Сбрасываю данные проверки…", flush=True)
+    reset_done, reset_failed = reset_demo.run_reset(profile)
+    report.add("FAIL" if reset_failed else "OK", f"сброс данных {hw.rel(profile.data_dir)}", f"сброшено: {reset_done}")
 
     # 2–5. Запуск и проверочные запросы
     try:

@@ -1,12 +1,13 @@
 """scripts/release_check.py: полный проход на поддельных банке и помощнике, через scripts/serve.py.
 
-Настоящих сервисов ещё может не быть: здесь проверяется сам скрипт — запуск, один адрес, вход, чат, поток SSE,
-итоговая строка и то, что после проверки не остаётся процессов.
+Здесь проверяется сам скрипт — запуск, один адрес, вход, чат, поток SSE, сквозной путь подписи до «исполнен»,
+итоговая строка и то, что после проверки не остаётся процессов. Настоящие сервисы проверяет запуск скрипта.
 """
 
 from __future__ import annotations
 
 import random
+import socket
 
 import pytest
 
@@ -18,6 +19,11 @@ hwcommon = release_check.hw
 FAKE_BANK = """from fastapi import FastAPI, Header, HTTPException
 
 app = FastAPI()
+
+
+def need(authorization, token):
+    if authorization != "Bearer " + token:
+        raise HTTPException(status_code=401)
 
 
 @app.get("/health")
@@ -33,9 +39,20 @@ def login(body: dict):
 
 @app.get("/v1/accounts")
 def accounts(authorization: str = Header(default="")):
-    if authorization != "Bearer a1":
-        raise HTTPException(status_code=401)
+    need(authorization, "a1")
     return {"items": [{"id": "acc_1"}], "next_cursor": None}
+
+
+@app.get("/v1/documents/{doc_id}")
+def document(doc_id: str, authorization: str = Header(default="")):
+    need(authorization, "a1")
+    return {"id": doc_id, "number": "139", "amount": "800.00", "status": "DRAFT", "fingerprint": "fp1"}
+
+
+@app.get("/v1/phone/messages")
+def phone(authorization: str = Header(default="")):
+    need(authorization, "p1")
+    return {"items": [{"id": "m1", "document_id": "doc_1", "code": "123456", "text": "Код 123456"}]}
 """
 
 FAKE_AGENT = """from fastapi import FastAPI, Header, HTTPException
@@ -45,6 +62,11 @@ app = FastAPI()
 KIND = "KIND_PLACEHOLDER"
 
 
+def need(authorization, token):
+    if authorization != "Bearer " + token:
+        raise HTTPException(status_code=401)
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
@@ -52,9 +74,12 @@ def health():
 
 @app.post("/v1/chat")
 def chat(body: dict, authorization: str = Header(default="")):
-    if authorization != "Bearer a1":
-        raise HTTPException(status_code=401)
-    return {"kind": KIND, "summary": "На счёте 12 400,00 BYN", "trace_id": "tr_1"}
+    need(authorization, "a1")
+    if KIND == "answer" and "Заплати" in body["message"]:
+        pending = {"document_id": "doc_1", "document_number": "139", "fingerprint": "fp1"}
+        return {"kind": "confirmation_required", "summary": "Готово, осталось подписать", "trace_id": "tr_2",
+                "session_id": "s_1", "pending_action": pending}
+    return {"kind": KIND, "summary": "На счёте 12 400,00 BYN", "trace_id": "tr_1", "session_id": "s_1"}
 
 
 @app.post("/v1/chat/stream")
@@ -64,6 +89,31 @@ async def stream(body: dict, authorization: str = Header(default="")):
         yield "event: answer\\ndata: {}\\n\\n"
 
     return StreamingResponse(events(), media_type="text/event-stream")
+
+
+@app.post("/v1/confirm/{doc_id}/code")
+def code(doc_id: str, body: dict, authorization: str = Header(default="")):
+    need(authorization, "s1")
+    return {"challenge_id": "ch_1", "document_id": doc_id, "fingerprint": body["fingerprint"]}
+
+
+@app.post("/v1/confirm/{doc_id}/sign")
+def sign(doc_id: str, body: dict, authorization: str = Header(default="")):
+    need(authorization, "s1")
+    assert body == {"fingerprint": "fp1", "challenge_id": "ch_1", "code": "123456"}
+    return {"id": doc_id, "status": "SIGNED"}
+
+
+@app.get("/v1/confirm/{doc_id}/status")
+def status(doc_id: str, authorization: str = Header(default="")):
+    need(authorization, "s1")
+    return {"id": doc_id, "status": "EXECUTED"}
+
+
+@app.get("/v1/traces/{trace_id}")
+def trace(trace_id: str, authorization: str = Header(default="")):
+    need(authorization, "a1")
+    return [{"event": "user_message"}, {"event": "llm_call", "model": "stub-rules"}]
 """
 
 
@@ -93,6 +143,8 @@ def fake_project(tmp_path, monkeypatch):
         monkeypatch.setattr(hwcommon, "SERVICES", services)
         monkeypatch.setattr(hwcommon.Profile, "logs_dir", property(lambda self: tmp_path / "logs"))
         monkeypatch.setattr(hwcommon.Profile, "data_dir", property(lambda self: tmp_path / "data"))
+        monkeypatch.setattr(release_check.reset_demo, "SCAN_EXTRA_APPS", False)  # настоящие apps/* не трогаем
+        monkeypatch.setattr(release_check, "STATUS_WAIT_S", 5)
         monkeypatch.setenv("HW_WEB_DIST", str(dist))
         monkeypatch.setattr(dev, "ensure_build", lambda env, force=False: (True, "тестовая сборка"))
         monkeypatch.setattr(release_check.check, "find_secrets", lambda base: (1, []))
@@ -113,13 +165,25 @@ def test_full_pass_through_single_address(fake_project, capsys):
     base = fake_project("answer")
     assert release_check.main(["--port-base", str(base)]) == 0
     out = capsys.readouterr().out
-    assert "[ OK ] пересылка /bank/api/health" in out
-    assert "[ OK ] пересылка /agent/api/health" in out
-    assert "[ OK ] вход «демо-ИП» через /bank/api" in out
-    assert "[ OK ] счета через /bank/api — счетов: 1" in out
-    assert "[ OK ] чат: «Сколько у меня денег?» — kind=answer" in out
-    assert "[ OK ] чат потоком SSE — state → answer" in out
-    assert "[ OK ] всё остановлено" in out
+    for line in (
+        "[ OK ] пересылка /bank/api/health",
+        "[ OK ] пересылка /agent/api/health",
+        "[ OK ] снаружи закрыто: /bank/api/_service/reset — ответ 404",
+        "[ OK ] вход «демо-ИП» через /bank/api — получены три пропуска",
+        "[ OK ] счета через /bank/api — счетов: 1",
+        "[ OK ] чат: «Сколько у меня денег?» — kind=answer",
+        "[ OK ] чат потоком SSE — state → answer; кусков по сети:",
+        "[ OK ] чат: «Заплати Ковалёву 800 за аренду» — kind=confirmation_required",
+        "[ OK ] сквозной путь: черновик — документ № 139",
+        "[ OK ] сквозной путь: карточка из банка — сумма 800.00, статус DRAFT, отпечаток совпал",
+        "[ OK ] сквозной путь: запрос кода (sign_token)",
+        "[ OK ] сквозной путь: код из «телефона» (phone_token)",
+        "[ OK ] сквозной путь: подпись — статус SIGNED",
+        "[ OK ] сквозной путь: статус «исполнен» — SIGNED → EXECUTED",
+        "[ OK ] в журнале модель — заглушка (Р-42) — model: stub-rules",
+        "[ OK ] всё остановлено",
+    ):
+        assert line in out, line
     assert out.strip().splitlines()[-1] == "RELEASE=OK"
     assert not any(hwcommon.port_busy(base + i) for i in (0, 1, 5))
 
@@ -129,13 +193,12 @@ def test_agent_error_fails_release(fake_project, capsys):
     assert release_check.main(["--port-base", str(base)]) == 1
     out = capsys.readouterr().out
     assert "[FAIL] чат: «Сколько у меня денег?» — kind=error" in out
+    assert "[FAIL] сквозной путь: черновик" in out
     assert "[ OK ] всё остановлено" in out
     assert out.strip().splitlines()[-1] == "RELEASE=FAIL"
 
 
 def test_busy_port_fails_without_starting(fake_project, capsys):
-    import socket
-
     base = fake_project("answer")
     with socket.socket() as holder:
         holder.bind(("127.0.0.1", base + 1))
