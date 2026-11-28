@@ -97,5 +97,6 @@ def test_security_step_stays_inside_zone(monkeypatch):
     checker.step_security()
     paths = calls[-1]
     assert "scripts" in paths
-    others = [p for p in paths if p.startswith(("apps", "evals", "tests")) and p != "apps/agent/explain/views"]
-    assert others == []  # своя зона: скрипты и apps/agent/explain/views (Р-46), чужих каталогов нет
+    mine = {"apps/agent/explain/views", "apps/mcp", "apps/telegram"}  # Р-46
+    others = [p for p in paths if p.startswith(("apps", "evals", "tests")) and p not in mine]
+    assert others == []  # своя зона: скрипты, объяснение и каналы (Р-46), чужих каталогов нет
