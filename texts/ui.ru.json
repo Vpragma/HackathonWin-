@@ -265,7 +265,9 @@
       "request": "Отправить заявку",
       "counterparty_card": "Сохранить контрагента",
       "invoice_issue": "Выставить счёт",
-      "other": "Подписать"
+      "other": "Подписать",
+      "card_unblock": "Подписать разблокировку карты",
+      "card_set_limit": "Подписать новый лимит"
     },
     "status": "Статус",
     "data_source_note": "Данные карточки взяты из банка по номеру документа, а не из текста помощника.",
@@ -479,7 +481,7 @@
     "amount_expense": "Списание {amount}"
   },
   "dictionaries": {
-    "_about": "Подписи для значений из контракта apps/common/bank.py.",
+    "_about": "Подписи значений из контракта: apps/common/bank.py и apps/common/bank_wave2.py. Ключ раздела — «Модель.поле», значения — как в Literal. Полноту проверяет texts/test_texts.py.",
     "invoice_direction": {
       "incoming": "Мне выставили",
       "outgoing": "Я выставил"
@@ -506,6 +508,58 @@
       "individual_entrepreneur": "ИП",
       "person": "Физическое лицо",
       "budget": "Бюджет"
+    },
+    "card_status": {
+      "active": "Действует",
+      "blocked": "Заблокирована",
+      "expired": "Срок действия истёк"
+    },
+    "card_action": {
+      "block": "Блокировка карты",
+      "unblock": "Разблокировка карты",
+      "set_limit": "Новый лимит по карте"
+    },
+    "schedule_kind": {
+      "monthly": "Каждый месяц, {day}-го числа",
+      "once": "Один раз, {date}"
+    },
+    "schedule_status": {
+      "active": "Действует",
+      "cancelled": "Отменён",
+      "finished": "Завершён"
+    },
+    "schedule_action": {
+      "create": "Новый регулярный платёж",
+      "cancel": "Отмена регулярного платежа"
+    },
+    "template_action": {
+      "create": "Новый шаблон платежа",
+      "delete": "Удаление шаблона платежа"
+    },
+    "deposit_status": {
+      "active": "Действует",
+      "closed": "Закрыт"
+    },
+    "credit_kind": {
+      "overdraft": "Овердрафт",
+      "credit": "Кредит"
+    },
+    "own_transfer_kind": {
+      "between_accounts": "Между своими счетами",
+      "personal_income": "Личный доход"
+    },
+    "fx_amount_side": {
+      "sell": "Продать",
+      "buy": "Купить"
+    },
+    "request_kind": {
+      "certificate_balance": "Справка об остатках",
+      "certificate_turnover": "Справка об оборотах",
+      "certificate_no_debt": "Справка об отсутствии задолженности",
+      "overdraft": "Заявка на овердрафт",
+      "credit": "Заявка на кредит",
+      "invoice_reminder": "Напоминание должнику",
+      "operator": "Обращение к оператору банка"
     }
   },
   "model_view": {

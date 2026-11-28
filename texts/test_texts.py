@@ -248,3 +248,34 @@ def test_catalog_matches_agent_registry():
         item = CATALOG_OPS[str(info.catalog_no)]
         assert item["op"] == info.name, f"№ {info.catalog_no}: в реестре {info.name}, в каталоге {item['op']}"
         assert item["risk"] == info.risk.value
+
+
+# --- Подписи значений из контракта второй волны (apps/common/bank_wave2.py) ---------------------------------
+def _literal_values(model, field_name):
+    import typing
+
+    return list(typing.get_args(model.model_fields[field_name].annotation))
+
+
+@pytest.mark.parametrize(
+    ("section", "model_path", "field_name"),
+    [
+        ("card_status", "Card", "status"),
+        ("card_action", "CardActionDetails", "action"),
+        ("schedule_kind", "ScheduleRule", "kind"),
+        ("schedule_status", "PaymentSchedule", "status"),
+        ("schedule_action", "PaymentScheduleDetails", "action"),
+        ("template_action", "PaymentTemplateDetails", "action"),
+        ("deposit_status", "Deposit", "status"),
+        ("credit_kind", "CreditOffer", "kind"),
+        ("own_transfer_kind", "OwnTransferDetails", "kind"),
+        ("fx_amount_side", "FxOrderDetails", "amount_side"),
+        ("request_kind", "RequestDetails", "kind"),
+    ],
+)
+def test_wave2_values_have_labels(section, model_path, field_name):
+    wave2 = pytest.importorskip("apps.common.bank_wave2")
+    values = _literal_values(getattr(wave2, model_path), field_name)
+    labels = UI["dictionaries"][section]
+    missing = [v for v in values if not labels.get(v, "").strip()]
+    assert values and missing == [], f"dictionaries.{section}: нет подписи для {missing}"
