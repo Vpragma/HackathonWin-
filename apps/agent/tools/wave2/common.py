@@ -324,6 +324,29 @@ def set_view(ctx: OpContext, result: OpResult, headline: str | None, table: list
     )
 
 
+async def last_payment_in_category(ctx: OpContext, category: str, phrase: str | None = None) -> Any:
+    """Последний платёж этой категории (аренда и т. п.) за период или за 120 дней: получатель — из данных банка."""
+    from datetime import timedelta
+
+    accounts, _ = await ctx.gw.tracked("list_accounts")
+    acc = next((a for a in accounts if a.is_default), accounts[0] if accounts else None)
+    if acc is None:
+        return None
+    if phrase:
+        period = period_of(ctx, phrase, None, None)
+        a, b = (period.date_from, period.date_to) if period.explicit else (ctx.today - timedelta(days=120), ctx.today)
+    else:
+        a, b = ctx.today - timedelta(days=120), ctx.today
+    rows, _ = await ctx.gw.tracked("list_transactions_by_category", acc.id, a, b, category)
+    rows = [t for t in rows if t.direction == "debit" and t.counterparty_id]
+    return max(rows, key=lambda t: t.booked_at) if rows else None
+
+
+async def last_counterparty_in_category(ctx: OpContext, category: str, phrase: str | None = None) -> str | None:
+    tr = await last_payment_in_category(ctx, category, phrase)
+    return tr.counterparty_id if tr else None
+
+
 def last4(masked: str) -> str:
     return masked.replace("*", "").strip()[-4:]
 

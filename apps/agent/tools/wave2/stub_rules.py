@@ -1,0 +1,172 @@
+"""Разбор фраз второй волны без модели: правила в коде для заглушки (ревизия tf530, сообщение lead).
+
+`match(text, today) -> (имя операции, аргументы) | None`. Суммы — `money.parse_amount`, периоды — словами человека
+(операция сама считает даты через tools/periods.py), получателя и сумму не угадываем: чего нет во фразе, того
+нет в аргументах — операция спросит. Белорусские слова и частые опечатки — в словарях ниже.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date
+from typing import Any
+
+from apps.common.money import parse_amount
+
+BY_MONTHS = {
+    "студзен": "январь", "лютым": "февраль", "лютага": "февраль", "сакавик": "март", "красавик": "апрель",
+    "травен": "май", "траун": "май", "чэрвен": "июнь", "липен": "июль", "жнивен": "август", "верасн": "сентябрь",
+    "верасен": "сентябрь", "кастрычник": "октябрь", "листапад": "ноябрь", "снежан": "декабрь", "снежн": "декабрь",
+}  # fmt: skip
+STOP_NAMES = {"excel", "эксель", "ці", "ци", "колькі", "кольки", "сколько", "что", "кто", "хто", "какой", "какая"}
+AMOUNT_RE = re.compile(r"(?<![\d.,])\d{1,3}(?:[  ]\d{3})+(?:[.,]\d{1,2})?|(?<![\d.,])\d+(?:[.,]\d{1,2})?")
+DAY_RE = re.compile(r"(\d{1,2})\s*(?:-?\s*(?:го|е|ое)\b|\s*числ)")
+
+
+def norm(text: str) -> str:
+    low = (text or "").lower().replace("ё", "е").replace("і", "и").replace("ў", "у").replace("’", "").replace("'", "")
+    return re.sub(r"\s+", " ", low).strip()
+
+
+def _has(low: str, *stems: str) -> bool:
+    return any(s in low for s in stems)
+
+
+def amounts(text: str, skip_days: bool = False) -> list[str]:
+    """Суммы, как их написал человек: «2 000», «1 250,50». Дни месяца («5-го числа») — не суммы."""
+    source = DAY_RE.sub(" ", text) if skip_days else text
+    out = []
+    for m in AMOUNT_RE.finditer(source):
+        value = parse_amount(m.group(0).strip())
+        if value is not None and value > 0:
+            out.append(m.group(0).strip())
+    return out
+
+
+def period_phrase(text: str) -> str | None:
+    """Фраза периода для операции: белорусские месяцы — по-русски («у кастрычніку» → «за октябрь»)."""
+    low = norm(text)
+    for by, ru in BY_MONTHS.items():
+        if by in low:
+            return f"за {ru}"
+    return text
+
+
+def names(text: str) -> list[str]:
+    """Слова с заглавной буквы не в начале фразы — названия и фамилии: «Ковалёву», «Белмебельторгом», «Уютному дому»."""
+    words = re.findall(r"[A-Za-zА-Яа-яЁёІіЎў\-]+", text)
+    out: list[str] = []
+    for i, w in enumerate(words):
+        if i == 0 or not w[:1].isupper() or w.lower() in STOP_NAMES:
+            continue
+        nxt = words[i + 1] if i + 1 < len(words) else ""
+        out.append(f"{w} {nxt}" if nxt.lower() in ("дому", "дом", "дому,") else w)
+    return out
+
+
+def _first_amount(text: str, skip_days: bool = False) -> str | None:
+    found = amounts(text, skip_days=skip_days)
+    return found[0] if found else None
+
+
+def match(text: str, today: date | None = None) -> tuple[str, dict[str, Any]] | None:  # noqa: ARG001 — даты считает операция
+    raw = text or ""
+    low = norm(raw)
+    if not low:
+        return None
+    who = names(raw)
+
+    if _has(low, "позов", "позвать", "оператор", "живого", "чалавек", "человек"):
+        return "handoff_to_operator", {}
+    if _has(low, "справк", "даведк"):
+        kind = "certificate_balance"
+        if _has(low, "оборот", "абарот"):
+            kind = "certificate_turnover"
+        elif _has(low, "задолж", "долг"):
+            kind = "certificate_no_debt"
+        return "create_certificate_request", {"kind": kind}
+    if _has(low, "карт") and _has(low, "блок", "блак", "потерял", "украли", "украли", "згубил"):
+        action = "unblock" if _has(low, "разблок", "разблак") else "block"
+        args: dict[str, Any] = {"action": action}
+        if action == "block" and _has(low, "потерял", "згубил"):
+            args["reason"] = "Потеряна"
+        elif action == "block" and _has(low, "украли"):
+            args["reason"] = "Украдена"
+        return "manage_card", args
+    if _has(low, "карт") and _has(low, "лимит"):
+        return "manage_card", {"action": "set_limit", **({"new_limit": a} if (a := _first_amount(raw)) else {})}
+    if _has(low, "себе", "сабе", "мне на карт", "на жизнь") and _has(low, "карт"):
+        return "create_own_transfer", {"personal_income": True, **({"amount": a} if (a := _first_amount(raw)) else {})}
+    if _has(low, "доллар", "бакс", "даляр", "евро", "usd", "eur"):
+        currency = "EUR" if _has(low, "евро", "eur") else "USD"
+        side = "sell" if _has(low, "продай", "прадай") else "buy"
+        return "create_fx_order", {"currency": currency, "side": side,
+                                   **({"amount": a} if (a := _first_amount(raw)) else {})}  # fmt: skip
+    if _has(low, "депозит", "дэпазит", "положи свободн", "пакладз"):
+        term = "на месяц" if _has(low, "на месяц", "на месяц") else None
+        return "create_deposit_order", {**({"amount": a} if (a := _first_amount(raw)) else {}),
+                                        **({"term": term} if term else {})}  # fmt: skip
+    if _has(low, "овердрафт", "оверадрафт", "кредит", "крэдыт"):
+        return "create_credit_request", {"kind": "credit" if _has(low, "кредит", "крэдыт") else "overdraft"}
+    if _has(low, "терминал", "терменал", "эквайринг", "по картам"):
+        return "get_acquiring_income", {"period": period_phrase(raw)}
+    if _has(low, "выписк", "выпиш") and _has(low, "excel", "эксель", "ексель", "бухгалтер", "файл", "xlsx"):
+        return "export_statement", {"period": period_phrase(raw)}
+    if _has(low, "зарплат", "зарплп", "заробак", "заработн"):
+        return "create_salary_payment", {}
+    if _has(low, "кто мне должен", "кто не оплатил", "хто мне винен", "должник", "задолжал"):
+        return "list_debtors", {"period": period_phrase(raw)} if _has(low, " за ") else {}
+    if _has(low, "сверь", "сверк", "кто кому"):
+        args = {"counterparty_id": who[0]} if who else {}
+        if _has(low, "за год", "за квартал", "за месяц", " за "):
+            args["period"] = period_phrase(raw)
+        return "reconcile_counterparty", args
+    if _has(low, "выстав", "выстау") and _has(low, "счет", "рахунак"):
+        if _has(low, "напомн") and not who:
+            return "issue_invoice", {"action": "remind"}
+        args = {"action": "issue", **({"amount": a} if (a := _first_amount(raw)) else {})}
+        if who:
+            args["counterparty_id"] = who[0]
+        return "issue_invoice", args
+    if _has(low, "до пятниц", "да пятниц") or (_has(low, "оплати все", "закрой все", "аплаци усе")):
+        return "create_payment_batch", {"period": "до пятницы" if _has(low, "пятниц") else None,
+                                        **({"keep_min": a} if (a := _first_amount(raw)) else {})}  # fmt: skip
+    if _has(low, "подоходн", "падаходн", "налог", "падатак", "фсзн", "взнос"):
+        return "create_budget_payment", {"query": raw}
+    if _has(low, "каждого месяца", "каждое", "кожны", "автоплат", "ежемесячно", "регулярн"):
+        args = {}
+        m = DAY_RE.search(low) or re.search(r"кажд\w*\s+(\d{1,2})", low)
+        if m:
+            args["day"] = int(m.group(1))
+        if who:
+            args["counterparty_id"] = who[0]
+        if _has(low, "аренд", "арэнд"):
+            args["category"] = "rent"
+        if (a := _first_amount(raw, skip_days=True)) is not None:
+            args["amount"] = a
+        return "schedule_payment", args
+    if _has(low, "повтори", "паутары", "как в прошлый раз", "як у ", "как в "):
+        args = {}
+        if who:
+            args["counterparty_id"] = who[0]
+        if _has(low, "аренд", "арэнд"):
+            args["category"] = "rent"
+        phrase = period_phrase(raw)
+        if phrase != raw or _has(low, "в прошлом месяце", " в октябр", " в ноябр", " в сентябр", " в декабр"):
+            args["period"] = phrase
+        return "repeat_payment", args
+    if _has(low, "хватит ли", "дотяну", "хопиць", "хватит до"):
+        return "forecast_balance", {"period": "до конца месяца" if _has(low, "конца месяца", "канца месяца") else raw}
+    if _has(low, "ушло", "потратил", "трачу", "пайшло", "расход", "траты"):
+        args = {}
+        if _has(low, "аренд", "арэнд"):
+            args["category"] = "rent"
+        if _has(low, " за ", " в "):
+            args["period"] = period_phrase(raw)
+        return "analyze_cashflow", args
+    if _has(low, "сколько стоит", "комисси", "каштуе", "тариф", "лимит"):
+        return "get_tariffs_and_limits", {"topic": raw}
+    if _has(low, "добавь поставщика", "заведи нового", "дадай новага", "новый контрагент", "нового поставщика",
+            "новага паставщыка"):  # fmt: skip
+        return "create_counterparty", {}
+    return None

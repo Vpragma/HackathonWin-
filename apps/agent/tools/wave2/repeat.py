@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from typing import Literal
 
 from pydantic import Field
 
@@ -17,6 +18,7 @@ from apps.agent.tools.wave2.common import (
     clarify_purpose,
     create_payment_once,
     document_result,
+    last_counterparty_in_category,
     money,
     period_assumption,
     period_of,
@@ -35,6 +37,9 @@ class RepeatPaymentInput(OpInput):
     period: str | None = Field(default=None, description="Когда был образец: «в октябре», «в прошлом месяце»")
     template_id: str | None = Field(default=None, description="Шаблон tpl_…, если человек назвал шаблон")
     amount: str | None = Field(default=None, description="Другая сумма, только если человек её назвал")
+    category: Literal["rent", "supplier", "salary", "tax", "fszn", "other"] | None = Field(
+        default=None, description="Что повторить, если получатель не назван: rent — аренда"
+    )
     from_account_id: str | None = Field(default=None, description="Счёт списания acc_…")
 
 
@@ -52,6 +57,8 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
             return bank_error_result(BankError("NOT_FOUND", details={"entity": "template"}))
         cp_raw, sample_amount, sample_purpose = tpl.counterparty_id, tpl.amount, tpl.purpose
         ctx.facts.text(texts.label("payee"), tpl.title, step=step, event=ev_t)
+    if not cp_raw and args.category and not ctx.session.resolved.get("counterparty_id"):
+        cp_raw = await last_counterparty_in_category(ctx, args.category, args.period)
     cp = await resolve_counterparty(ctx, cp_raw, "repeat_payment")
     if isinstance(cp, OpResult):
         return cp

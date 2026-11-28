@@ -19,6 +19,7 @@ from apps.agent.tools.wave2.common import (
     clarify_purpose,
     create_document_once,
     document_result,
+    last_payment_in_category,
     money,
     not_found,
     pick_account,
@@ -40,6 +41,9 @@ class SchedulePaymentInput(OpInput):
     purpose: str | None = Field(default=None, max_length=210, description="Назначение платежа")
     schedule_id: str | None = Field(default=None, description="Для отмены: расписание sch_…")
     from_account_id: str | None = Field(default=None, description="Счёт списания acc_…")
+    category: Literal["rent", "supplier", "other"] | None = Field(
+        default=None, description="Что ставить на расписание, если получатель не назван: rent — аренда"
+    )
 
 
 def first_date(today: date, day: int) -> date:
@@ -76,15 +80,22 @@ async def schedule_payment(ctx: OpContext, args: SchedulePaymentInput) -> OpResu
         except BankError as err:
             return bank_error_result(err)
         return document_result(ctx, result, doc, wt("briefs.schedule_cancel", schedule=sch.title))
-    cp = await resolve_counterparty(ctx, args.counterparty_id, "schedule_payment")
+    cp_raw = args.counterparty_id
+    sample = None
+    if not cp_raw and args.category and not ctx.session.resolved.get("counterparty_id"):
+        sample = await last_payment_in_category(ctx, args.category)
+        cp_raw = sample.counterparty_id if sample else None
+    cp = await resolve_counterparty(ctx, cp_raw, "schedule_payment")
     if isinstance(cp, OpResult):
         return cp
     amount = amount_of(ctx, args.amount)
+    if amount is None and sample is not None:
+        amount = sample.amount  # «плати аренду 5-го» — сумма и назначение как в последнем платеже аренды
     if isinstance(amount, OpResult):
         return amount
     if amount is None:
         return clarify_amount(ctx, cp, "schedule_payment")
-    purpose = (ctx.session.resolved.get("purpose") or args.purpose or "").strip()
+    purpose = (ctx.session.resolved.get("purpose") or args.purpose or (sample.purpose if sample else "")).strip()
     if not purpose:
         return clarify_purpose("schedule_payment")
     if args.on is None and args.day is None:

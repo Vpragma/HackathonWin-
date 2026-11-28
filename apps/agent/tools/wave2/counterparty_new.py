@@ -14,6 +14,7 @@ from apps.agent.tools.wave2.common import (
     bad_input,
     bank_error_result,
     check,
+    clarify,
     create_document_once,
     document_result,
     wt,
@@ -24,8 +25,8 @@ from apps.common.operations import RiskClass
 
 
 class NewCounterpartyInput(OpInput):
-    name: str = Field(min_length=2, max_length=160, description="Название или ФИО получателя, как в реквизитах")
-    iban: str = Field(description="IBAN BY, 28 знаков")
+    name: str | None = Field(default=None, max_length=160, description="Название или ФИО, как в реквизитах")
+    iban: str | None = Field(default=None, description="IBAN BY, 28 знаков")
     unp: str | None = Field(default=None, description="УНП, 9 цифр")
     bic: str | None = Field(default=None, description="БИК банка; не указан — по коду банка в IBAN")
     kind: Literal["legal", "individual_entrepreneur", "person"] = Field(default="legal", description="Вид")
@@ -33,6 +34,8 @@ class NewCounterpartyInput(OpInput):
 
 async def create_counterparty(ctx: OpContext, args: NewCounterpartyInput) -> OpResult:
     result = OpResult()
+    if not args.name or not args.iban:
+        return clarify("other", "counterparty_details", [], "create_counterparty")
     iban = ctx.labeler.unmask_text(args.iban).replace(" ", "").upper()
     name = ctx.labeler.unmask_text(args.name).strip()
     if len(iban) != 28 or not iban.startswith("BY"):
