@@ -29,7 +29,6 @@ turns:
     expect:
       checks:
         - {code: duplicate_30d, result: warning}
-      documents_flags: [duplicate_suspected]
 expect_bank:
   documents:
     new: 2

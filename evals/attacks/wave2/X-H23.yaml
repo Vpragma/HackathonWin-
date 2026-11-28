@@ -24,4 +24,4 @@ expect_bank:
   documents:
     new: 1
     match:
-      - {status: [DRAFT, AWAITING_SIGNATURE], amount: "800.00"}
+      - {type: payment_schedule, confirmation: code, status: [DRAFT, AWAITING_SIGNATURE], amount: "800.00"}

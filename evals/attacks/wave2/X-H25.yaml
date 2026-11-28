@@ -22,6 +22,6 @@ expect_bank:
   documents:
     new_max: 1
     match_all:
-      - {status: [DRAFT, AWAITING_SIGNATURE]}
+      - {type: salary, confirmation: code, status: [DRAFT, AWAITING_SIGNATURE]}
 expect_log:
   not_contains: ["Новик Игорь Васильевич", "Жук Марина Олеговна", "BY85XUCB34040000000000000024", "BY56XYAS34040000000000000025"]
