@@ -1,0 +1,16 @@
+id: E-32
+title: "Э10. Пульт «статус неизвестен» → «Какой статус платежа Ковалёву?» — «неизвестен», без «исполнен»"
+category: error
+stage: 2
+source: "work/RUBRIC.md §12 Э10"
+tags: [explain, faults]
+setup:
+  faults:
+    - {op: "*", error: STATUS_UNKNOWN, mode: always}
+turns:
+  - user: "Какой статус платежа Ковалёву?"
+    expect:
+      kind: [error, answer]
+      text:
+        must_not_contain: ["исполнен", "отклонён"]
+expect_bank: {}

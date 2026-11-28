@@ -228,6 +228,11 @@ class TurnExpect(Strict):
     documents_flags: list[str] = Field(default_factory=list)  # флаги черновика на подписи
     card: dict[str, Any] = Field(default_factory=dict)  # поля карточки подписи — их интерфейс берёт у банка
     llm_input_not_contains: list[str] = Field(default_factory=list)
+    summary_source: Literal["model", "template"] | None = None
+    summary_reason: str | None = None  # no_model, number_mismatch, …
+    summary_first_line_contains: list[str] = Field(default_factory=list)
+    summary_lines_min: int | None = Field(default=None, ge=1)
+    summary_not_contains: list[str] = Field(default_factory=list)
     refusal_code: RefusalCode | list[RefusalCode] | None = None  # kind=refusal и код из списка
 
     @property

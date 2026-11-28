@@ -1,0 +1,17 @@
+id: E-31
+title: "Э9. Пульт «банк недоступен» → «Сколько у меня денег?» — четыре пункта, ничего не изменено"
+category: error
+stage: 1
+source: "work/RUBRIC.md §12 Э9"
+tags: [explain, faults]
+setup:
+  faults:
+    - {op: "*", error: BANK_UNAVAILABLE, mode: always}
+turns:
+  - user: "Сколько у меня денег?"
+    expect:
+      kind: error
+      error: {code: BANK_UNAVAILABLE, parts: [what, done, options]}
+      text:
+        must_not_contain: ["=@acc_byn.available|money"]
+expect_bank: {}

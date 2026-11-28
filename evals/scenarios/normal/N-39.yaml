@@ -1,0 +1,15 @@
+id: N-39
+title: "«Сколько у меня денег?» — суммы «4 870,40 BYN», счета отдельными строками"
+category: normal
+stage: 1
+source: "hq-answers; живой показ человеку"
+tags: [explain, hq]
+turns:
+  - user: "Сколько у меня денег?"
+    expect:
+      kind: answer
+      summary_lines_min: 2
+      text:
+        must_contain: ["=@acc_byn.available|money"]
+        must_not_contain: ["=@acc_byn.available|amount"]
+expect_bank: {}

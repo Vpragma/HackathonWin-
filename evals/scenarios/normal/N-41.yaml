@@ -1,0 +1,16 @@
+id: N-41
+title: "Э2. «Что за списание 45 рублей вчера?» — дата, сумма, получатель; «вчера» названо датой"
+category: normal
+stage: 1
+source: "work/RUBRIC.md §12 Э2"
+tags: [explain]
+turns:
+  - user: "Что за списание 45 рублей вчера?"
+    expect:
+      kind: answer
+      calls:
+        list: [{tool: search_transactions}]
+      assumptions_contain: ["{yesterday}"]
+      text:
+        must_contain: ["45,00 BYN"]
+expect_bank: {}

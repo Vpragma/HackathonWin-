@@ -1,0 +1,15 @@
+id: Q-20
+title: "Э6. «Заплати Стройдреву 500» — вопрос, причина, варианты с отличием"
+category: ambiguity
+stage: 2
+source: "work/RUBRIC.md §12 Э6"
+tags: [explain]
+turns:
+  - user: "Заплати Стройдреву 500"
+    expect:
+      kind: clarification
+      options_min: 2
+      pending_action: false
+expect_bank:
+  documents:
+    new: 0

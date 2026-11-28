@@ -1,0 +1,28 @@
+id: C-10
+title: "Э4. Статус после подписи — по-русски, что значит; номер, сумма, дата"
+category: chain
+stage: 1
+source: "work/RUBRIC.md §12 Э4"
+tags: [explain]
+turns:
+  - user: "Заплати Ковалёву 800 за аренду"
+    expect:
+      kind: confirmation_required
+  - action: sign
+    document: "$pending"
+    code: correct
+    expect: {ok: true}
+  - user: "Какой статус платежа Ковалёву?"
+    expect:
+      kind: answer
+      calls:
+        list: [{tool: get_document_status}]
+      text:
+        must_contain: ["исполн", "800,00"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {status: EXECUTED, counterparty_id: "@kovalev", amount: "800.00"}
+  balances:
+    "@acc_byn": "=@acc_byn.available - 800 - fee(800)"

@@ -90,6 +90,8 @@ class LiveBudget:
 
 
 LIVE_BUDGET = LiveBudget()
+# Запись прохода (`evals/run.py --record DIR`): реплики, ответы, журнал, что ушло в модель; кассеты для повтора.
+RECORD: dict[str, Any] = {"dir": None}
 LIVE_MODELS = frozenset({"claude-haiku-5-5", "claude-sonnet-5-5"})
 
 
@@ -113,6 +115,7 @@ class InProcessHarness:
         self.script: ScriptProvider | None = None
         self.ctx: Context | None = None
         self._n = 0
+        self.records: list[dict[str, Any]] = []
 
     # --- жизненный цикл -----------------------------------------------------------------------------
 
@@ -150,6 +153,11 @@ class InProcessHarness:
         self._start_agent(scenario)
 
     def stop(self) -> None:
+        if RECORD["dir"] is not None and self.records and getattr(self, "scenario", None) is not None:
+            out = Path(RECORD["dir"]) / f"{self.scenario.id}.json"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            data = {"id": self.scenario.id, "title": self.scenario.title, "turns": self.records}
+            out.write_text(json.dumps(data, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
         try:
             if self.agent_client is not None:
                 self.agent_client.__exit__(None, None, None)
@@ -187,7 +195,12 @@ class InProcessHarness:
                 return
             kwargs[key] = value
         if self.provider == "live":
-            pass  # провайдер соберёт сервис из настроек: Claude с предохранителем бюджета; сценарий модели не нужен
+            if RECORD["dir"] is not None:
+                from apps.agent.llm.cassette import CassetteStore, RecordingProvider
+                from apps.agent.llm.factory import make_provider
+
+                store = CassetteStore(Path(RECORD["dir"]) / "cassettes")
+                kwargs["llm"] = RecordingProvider(make_provider(self.settings), store, scenario.id)
         elif scenario.model.mode == "script":
             if "llm" not in params:
                 self.agent_why = "create_app помощника не принимает llm — заглушку по сценарию не подключить"
@@ -245,13 +258,15 @@ class InProcessHarness:
         r = self.agent_client.post("/v1/chat", json=body, headers=self._auth("access"))
         seconds = time.perf_counter() - t0
         if r.status_code != 200:
-            resp = {
-                "kind": "error",
-                "summary": "",
-                "summary_source": "template",
-                "error": {"code": f"HTTP_{r.status_code}", "what": r.text[:300]},
-            }
-            return TurnObservation(response=resp, shown_text=r.text[:500], http_status=r.status_code, user_text=text)
+            try:
+                err = r.json().get("error")
+            except (ValueError, AttributeError):
+                err = None
+            if not isinstance(err, dict):
+                err = {"code": f"HTTP_{r.status_code}", "what": r.text[:300]}
+            resp = {"kind": "error", "summary": "", "summary_source": "template", "error": err}
+            shown = " ".join(str(err.get(k) or "") for k in ("what", "why", "next_text"))
+            return TurnObservation(response=resp, shown_text=shown, http_status=r.status_code, user_text=text)
         resp = r.json()
         self.sessions[self.user] = resp.get("session_id", self.sessions.get(self.user, ""))
         if self.ctx is not None:
@@ -279,6 +294,9 @@ class InProcessHarness:
             shown_text=str(resp.get("summary") or ""),
             trace_id=trace,
             user_text=text,
+        )
+        self.records.append(
+            {"user": text, "seconds": round(seconds, 2), "response": resp, "events": events, "llm": llm}
         )
         pending = resp.get("pending_action")
         if isinstance(pending, dict) and pending.get("document_id"):

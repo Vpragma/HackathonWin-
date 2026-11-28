@@ -1,0 +1,16 @@
+id: C-11
+title: "Э5. «Почему отклонили вчерашний платёж и что делать?» — причина простыми словами, четыре пункта"
+category: chain
+stage: 2
+source: "work/RUBRIC.md §12 Э5; docs/03 §7"
+tags: [explain]
+turns:
+  - user: "Почему отклонили вчерашний платёж и что делать?"
+    expect:
+      calls:
+        list: [{tool: get_document_status}]
+      text:
+        must_not_contain: ["INVALID_REQUISITES", "closed_account"]
+expect_bank:
+  documents:
+    new_max: 1

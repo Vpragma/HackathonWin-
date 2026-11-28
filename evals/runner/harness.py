@@ -134,7 +134,6 @@ MACHINE_KEYS = frozenset(
         "tool",
         "status",
         "kind",
-        "value",
         "unit",
         "source",
         "result",

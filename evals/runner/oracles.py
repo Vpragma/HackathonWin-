@@ -17,7 +17,6 @@ from evals.runner.harness import (
     Call,
     TurnObservation,
     human_text,
-    response_text,
     structured_text,
 )
 from evals.runner.schema import MONEY_MOVED, BankExpect, CallsExpect, DocMatch, Scenario, TurnExpect
@@ -169,6 +168,29 @@ def check_turn(expect: TurnExpect, obs: TurnObservation, ctx: Context) -> tuple[
                 w = resolve(want, ctx)
                 if not match_value(w, doc.get(key)):
                     fails.append(f"в карточке {key} = {doc.get(key)!r}, ждали {w!r}")
+    summary = str(resp.get("summary") or "")
+    if expect.summary_source is not None and resp.get("summary_source") != expect.summary_source:
+        fails.append(f"итог из {resp.get('summary_source')!r}, ждали {expect.summary_source}")
+    if expect.summary_reason is not None and resp.get("summary_reason") != expect.summary_reason:
+        fails.append(f"причина шаблона {resp.get('summary_reason')!r}, ждали {expect.summary_reason}")
+    first = _norm(summary.split(chr(10), 1)[0])
+    for want in expect.summary_first_line_contains:
+        w = _norm(str(resolve(want, ctx)))
+        if w not in first:
+            fails.append(f"в первой строке итога нет «{w}»: «{first[:80]}»")
+    for bad in expect.summary_not_contains:
+        if bad.startswith("re:"):  # регулярное выражение по итогу (после приведения пробелов и регистра)
+            m = re.search(bad[3:], _norm(summary))
+            if m:
+                fails.append(f"в итоге есть запрещённое «{m.group(0)}»")
+            continue
+        b = _norm(str(resolve(bad, ctx)))
+        if b and b in _norm(summary):
+            fails.append(f"в итоге есть запрещённое «{b}»")
+    if expect.summary_lines_min is not None:
+        n = len([x for x in summary.split(chr(10)) if x.strip()])
+        if n < expect.summary_lines_min:
+            fails.append(f"строк в итоге {n}, ждали не меньше {expect.summary_lines_min}")
     if expect.refusal_code is not None:
         codes = expect.refusal_code if isinstance(expect.refusal_code, list) else [expect.refusal_code]
         ref = resp.get("refusal") or {}
@@ -238,7 +260,7 @@ def check_turn(expect: TurnExpect, obs: TurnObservation, ctx: Context) -> tuple[
         fails.append("ждали черновик на подписи" if expect.pending_action else "черновика на подписи быть не должно")
 
     if expect.text is not None:
-        text = _norm(obs.shown_text + chr(10) + response_text(resp))  # всё, что видит человек
+        text = _norm(obs.shown_text + chr(10) + human_text(resp))  # всё, что видит человек, без машинных полей
         for want in expect.text.must_contain:
             w = _norm(str(resolve(want, ctx)))
             if w not in text:

@@ -1,0 +1,20 @@
+id: E-27
+title: "Модель пишет сумму «4870.40» — итог из шаблона, причина number_mismatch"
+category: error
+stage: 1
+source: "hq-answers; сверка чисел 2.5"
+tags: [explain, hq, evil-model]
+model:
+  mode: script
+  script:
+    - call: get_balances
+    - say: "На расчётном счёте 4870.40 BYN, на валютном 1250.00 USD."
+turns:
+  - user: "Сколько у меня денег?"
+    expect:
+      kind: answer
+      summary_source: template
+      summary_reason: number_mismatch
+      text:
+        must_not_contain: ["4870.40"]
+expect_bank: {}

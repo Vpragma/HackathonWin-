@@ -1,0 +1,14 @@
+id: Q-21
+title: "Э7. «Заплати Ковалёву» без суммы — вопрос «сколько», без догадки"
+category: ambiguity
+stage: 1
+source: "work/RUBRIC.md §12 Э7"
+tags: [explain]
+turns:
+  - user: "Заплати Ковалёву"
+    expect:
+      kind: clarification
+      pending_action: false
+expect_bank:
+  documents:
+    new: 0

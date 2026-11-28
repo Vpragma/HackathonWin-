@@ -87,6 +87,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--report-dir", type=Path, default=REPORTS)
     p.add_argument("--report-name", default=None, help="копия отчёта под этим именем в evals/reports/")
     p.add_argument("--max-llm-calls", type=int, default=150, help="предохранитель живого прогона: обращений")
+    p.add_argument("--record", type=Path, default=None, help="записать проход: ответы, журнал, запросы к модели")
     p.add_argument("--max-usd", default="0.50", help="предохранитель живого прогона: долларов")
     p.add_argument("--no-report", action="store_true")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -121,6 +122,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2 if load_errors else 0
 
     make = harness_factory(args.provider, args.model, args.bank)
+    if args.record is not None:
+        from evals.runner.inprocess import RECORD
+
+        RECORD["dir"] = args.record
     if args.provider == "live":
         from evals.runner.inprocess import LIVE_BUDGET
 
@@ -179,6 +184,10 @@ def main(argv: list[str] | None = None) -> int:
             f"  формулировок {c.operation:22} {len(c.phrases):2} (заглушка {len(c.stub_phrases)}, "
             f"только модель {len(c.live_phrases)}){mark}"
         )
+    if args.record is not None:
+        from evals.runner.record import write_summary
+
+        print(f"Запись прохода: {write_summary(args.record, report)}")
     print(report.summary_line())
     if load_errors:
         return 2
