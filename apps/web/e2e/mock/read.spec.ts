@@ -19,9 +19,9 @@ test("«сколько я потратил в последнем месяце» 
   await expect(read.locator(".read__headline")).toContainText("12 209,00 BYN");
   await expect(read.locator(".read__table tbody tr")).toHaveCount(5);
   await expect(read.locator(".read__table tfoot")).toContainText("12 209,00");
-  // Без ворот подписи маршрут свёрнут в строку, легенды линий нет.
-  await expect(page.locator(".route-line").last()).toBeVisible();
-  await expect(page.locator(".route-legend")).toHaveCount(0);
+  // Ход работы свёрнут в одну строку; шаги списком не показаны, пока человек их не раскроет.
+  await expect(page.locator("button.proc").last()).toContainText("Выполнил");
+  await expect(page.getByRole("list", { name: "План" })).toHaveCount(0);
 
   const device = info.project.name.includes("mobile") ? "mobile" : info.project.name.includes("wide") ? "1920" : "desktop";
   await page.screenshot({ path: path.join(screensDir, `12-read-${device}.png`) });

@@ -269,7 +269,7 @@ def name_score(query: str, name: str) -> float:
 
 # --- Ядро ---------------------------------------------------------------------------------------------------
 class BankCore:
-    def __init__(self, store: Store, clock: Clock, *, bank_name: str = "Учебный банк",
+    def __init__(self, store: Store, clock: Clock, *, bank_name: str = "Банк Вежа",
                  processing_delay_ms: int = 1500) -> None:  # fmt: skip
         self.store = store
         self.clock = clock

@@ -25,8 +25,8 @@ test("вход демо-ИП и главный экран банка с помо
 
   await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
   await expect(page).toHaveURL(/\/$/);
-  // На 390 после входа открыт помощник; счета — на вкладке «Счета».
-  if (info.project.name.includes("mobile")) await page.getByRole("button", { name: "Счета", exact: true }).click();
+  // На 390 после входа открыт помощник; счета — под переключателем «Обзор».
+  if (info.project.name.includes("mobile")) await page.getByRole("button", { name: "Обзор", exact: true }).click();
   await expect(page.getByText("ИП Кравченко О. Н.").filter({ visible: true })).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Выйти" })).toBeVisible();
   await expect(page.getByText("3 870,40 BYN").first()).toBeVisible();
@@ -50,7 +50,7 @@ test("вход демо-ИП и главный экран банка с помо
 test("второй ИП видит только свои данные", async ({ page }, info) => {
   await page.goto("/login");
   await page.getByRole("button", { name: "Войти как другой демо-ИП" }).click();
-  if (info.project.name.includes("mobile")) await page.getByRole("button", { name: "Счета", exact: true }).click();
+  if (info.project.name.includes("mobile")) await page.getByRole("button", { name: "Обзор", exact: true }).click();
   await expect(page.getByText("ИП Мельник Д. А.").filter({ visible: true })).toHaveCount(1);
   await expect(page.getByText("ИП Кравченко О. Н.")).toHaveCount(0);
   await expect(page.getByText(/Белмебельторг/)).toHaveCount(0);

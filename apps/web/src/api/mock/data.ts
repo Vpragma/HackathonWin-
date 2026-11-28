@@ -1,7 +1,7 @@
 // Данные заглушки по контракту apps/common. Все люди, компании, УНП и счета вымышлены; код банка XUCB
 // несуществующий, контрольные суммы IBAN и УНП верные. Суммы — строками, как в API.
 import type { DemoProfile } from "../bank";
-import type { Account, ClientProfile, Counterparty, Document, PhoneMessage, Transaction } from "../../contracts/bank";
+import type { Account, ClientProfile, Counterparty, Document, Invoice, Obligation, PhoneMessage, Transaction } from "../../contracts/bank";
 
 export interface Dataset {
   client: ClientProfile;
@@ -10,6 +10,8 @@ export interface Dataset {
   documents: Document[];
   counterparties: Counterparty[];
   phone: PhoneMessage[];
+  obligations?: Obligation[];
+  invoices?: Invoice[];
 }
 
 const AS_OF = "2026-11-25T10:00:00+03:00";
@@ -20,7 +22,7 @@ export const BELMEBEL: Counterparty = {
   unp: "991000031",
   iban: "BY88XUCB30130000000300010001",
   bic: "XUCBBY2X",
-  bank_name: "Учебный банк",
+  bank_name: "Банк Вежа",
   payments_count: 6,
 };
 
@@ -30,7 +32,7 @@ export const KOVALEV: Counterparty = {
   unp: "991000029",
   iban: "BY44XUCB30130000000200010001",
   bic: "XUCBBY2X",
-  bank_name: "Учебный банк",
+  bank_name: "Банк Вежа",
   payments_count: 11,
 };
 
@@ -55,7 +57,7 @@ function main(): Dataset {
       },
     ],
     transactions: [
-      { id: "tr_6", account_id: "acc_byn_main", booked_at: "2026-11-24", direction: "debit", amount: "45.00", currency: "BYN", counterparty_name: "Учебный банк", purpose: "Комиссия за обслуживание счёта за ноябрь 2026" },
+      { id: "tr_6", account_id: "acc_byn_main", booked_at: "2026-11-24", direction: "debit", amount: "45.00", currency: "BYN", counterparty_name: "Банк Вежа", purpose: "Комиссия за обслуживание счёта за ноябрь 2026" },
       { id: "tr_5", account_id: "acc_byn_main", booked_at: "2026-11-24", direction: "credit", amount: "1240.00", currency: "BYN", counterparty_name: "Эквайринг, терминал 0147", purpose: "Зачисление по операциям с картами" },
       { id: "tr_4", account_id: "acc_byn_main", booked_at: "2026-11-21", direction: "credit", amount: "2300.00", currency: "BYN", counterparty_name: "ООО «Северный двор»", purpose: "Оплата по счёту № 112 от 14.11.2026" },
       { id: "tr_3", account_id: "acc_byn_main", booked_at: "2026-10-28", direction: "debit", amount: "800.00", currency: "BYN", counterparty_id: "cp_kovalev", counterparty_name: "ИП Ковалёв С. М.", purpose: "Аренда помещения по договору № 12-А за октябрь 2026", document_id: "doc_56" },
@@ -90,6 +92,13 @@ function main(): Dataset {
     ],
     counterparties: [BELMEBEL, KOVALEV],
     phone: [],
+    obligations: [
+      { id: "obl_fszn", kind: "fszn", title: "Взносы в ФСЗН за работников за октябрь 2026", amount: "875.00", currency: "BYN", due_date: "2026-11-25", recipient_id: "cp_fszn", status: "upcoming" },
+      { id: "obl_tax", kind: "tax", title: "Подоходный налог ИП за IV квартал 2026", amount: "1480.00", currency: "BYN", due_date: "2027-01-22", recipient_id: "cp_imns", status: "upcoming" },
+    ],
+    invoices: [
+      { id: "inv_418", direction: "incoming", number: "418", issued_at: "2026-11-20", due_date: "2026-11-30", counterparty_id: "cp_belmebel", amount: "1250.00", currency: "BYN", description: "Мебельная фурнитура", status: "unpaid" },
+    ],
   };
 }
 

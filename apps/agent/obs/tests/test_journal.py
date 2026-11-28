@@ -147,3 +147,12 @@ def test_journal_for_settings_uses_service_dir(tmp_path):
     assert (tmp_path / "agent" / "journal.jsonl").exists()
     assert (tmp_path / "agent" / "journal.db").exists()
     journal.close()
+
+
+def test_trace_id_never_looks_like_unp():
+    """Номер запроса — случайная строка; девяти цифр подряд в нём не бывает, иначе он выглядит как УНП
+    (так падал test_personal_data_never_reaches_journal: «tr_303010539…»)."""
+    from apps.agent.obs.journal import new_trace_id
+
+    for _ in range(20000):
+        assert not re.search(UNP_PATTERN, new_trace_id())

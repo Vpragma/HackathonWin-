@@ -122,7 +122,7 @@ def test_counterparty_search_kovalev_single_result(bank: Bank) -> None:
         items = bank.http.get("/v1/counterparties", params={"q": query}, headers=who.a).json()["items"]
         assert [m["counterparty"]["id"] for m in items] == ["cp_kovalev"], query
     cp = bank.http.get("/v1/counterparties/cp_kovalev", headers=who.a).json()
-    assert cp["payments_count"] >= 11 and cp["usual_amount"] == "800.00" and cp["bank_name"] == "Учебный банк"
+    assert cp["payments_count"] >= 11 and cp["usual_amount"] == "800.00" and cp["bank_name"] == "Банк Вежа"
 
 
 def test_counterparty_search_ambiguous_pairs_and_unp(bank: Bank) -> None:

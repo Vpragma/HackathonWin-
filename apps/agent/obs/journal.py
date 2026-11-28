@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import itertools
+import re
 import secrets
 import sqlite3
 import threading
@@ -73,8 +74,16 @@ def new_event_id() -> str:
     return f"ev_{time.time_ns():020d}_{next(_counter) % 1_000_000:06d}_{secrets.token_hex(2)}"
 
 
+_UNP_LIKE = re.compile(r"(?<!\d)\d{9}(?!\d)")
+
+
 def new_trace_id() -> str:
-    return "tr_" + secrets.token_hex(8)
+    """Номер запроса. Случайная строка не должна быть похожа на УНП (девять цифр подряд): иначе проверки
+    «в журнале нет персональных данных» и обезличивание принимают номер запроса за УНП."""
+    while True:
+        value = "tr_" + secrets.token_hex(8)
+        if not _UNP_LIKE.search(value):
+            return value
 
 
 def drop_secrets(obj: Any) -> Any:

@@ -1394,7 +1394,7 @@ def _sort(data: SeedData) -> None:
     data.documents.sort(key=lambda d: (d.client_id, d.number))
 
 
-def generate(today: date, seed: int = SEED, bank_name: str = "Учебный банк", overlay: str | None = None) -> SeedData:
+def generate(today: date, seed: int = SEED, bank_name: str = "Банк Вежа", overlay: str | None = None) -> SeedData:
     """Собрать исходные данные на день `today`. Один и тот же день и зерно дают одинаковые данные."""
     g = _Gen(today, seed, bank_name)
     g.banks()

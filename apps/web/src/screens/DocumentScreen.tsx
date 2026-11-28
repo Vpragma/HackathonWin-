@@ -1,8 +1,8 @@
 import { Link, useParams } from "react-router";
-import { AppHeader } from "../components/AppHeader";
-import { PhoneWindow } from "../sign/PhoneWindow";
+import { Icon } from "../components/Icon";
 import { SignatureCard } from "../sign/SignatureCard";
 import { useSession } from "../session/SessionProvider";
+import { useShell } from "../shell/ShellContext";
 import { t } from "../texts";
 
 /**
@@ -10,19 +10,21 @@ import { t } from "../texts";
  * голоса и внешнего агента: подписать можно только здесь, в интерфейсе банка.
  */
 export function DocumentScreen() {
-  const { session, logout } = useSession();
+  const { session } = useSession();
+  const { ask, bankChanged } = useShell();
   const { id = "" } = useParams();
   if (!session) return null;
   return (
     <div className="page">
-      <AppHeader client={session.client} onLogout={() => void logout()} />
       <main className="page__main">
-        <p>
-          <Link to="/">{t("actions.back")}</Link>
+        <p className="page__back">
+          <Link to="/documents">
+            <Icon name="chevron-right" size={16} className="icon--back" />
+            {t("nav.payments_documents")}
+          </Link>
         </p>
-        <SignatureCard documentId={id} />
+        <SignatureCard documentId={id} onBankChanged={bankChanged} onAsk={ask} />
       </main>
-      <PhoneWindow />
     </div>
   );
 }

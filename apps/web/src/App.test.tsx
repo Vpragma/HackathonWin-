@@ -86,7 +86,7 @@ describe("вход и главный экран", () => {
     const user = userEvent.setup();
     renderApp();
     await user.click(screen.getByRole("button", { name: t("login.demo_button") }));
-    await user.click(await screen.findByRole("button", { name: t("actions.logout") }));
+    await user.click((await screen.findAllByRole("button", { name: t("actions.logout") }))[0]);
     expect(screen.getByRole("heading", { name: t("login.title") })).toBeInTheDocument();
     expect(sessionStorage.getItem("hw.session.v1")).toBeNull();
   });

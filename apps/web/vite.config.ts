@@ -112,7 +112,7 @@ export default defineConfig(({ mode, command }) => ({
     __API_MODE__: JSON.stringify(mode === "mock" ? "mock" : "http"),
     // Имя продукта и банка не выбраны: рабочие значения, настоящие задаются при запуске.
     __PRODUCT_NAME__: JSON.stringify(process.env.PRODUCT_NAME ?? "Помощник"),
-    __BANK_NAME__: JSON.stringify(process.env.BANK_NAME ?? "Учебный банк"),
+    __BANK_NAME__: JSON.stringify(process.env.BANK_NAME ?? "Банк Вежа"),
   },
   server: {
     host: "127.0.0.1",

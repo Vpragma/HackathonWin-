@@ -3,7 +3,9 @@ import type {
   Balance,
   ClientProfile,
   Document,
+  Invoice,
   LoginResult,
+  Obligation,
   PhoneMessage,
   Transaction,
 } from "../contracts/bank";
@@ -25,6 +27,10 @@ export interface BankApi {
   getBalance(accessToken: string, accountId: string): Promise<Balance>;
   listTransactions(accessToken: string, accountId: string, limit?: number): Promise<Transaction[]>;
   listDocuments(accessToken: string, limit?: number): Promise<Document[]>;
+  /** Календарь обязательных платежей банка: суммы и сроки — данные банка, интерфейс их не считает. */
+  listObligations(accessToken: string): Promise<Obligation[]>;
+  /** Неоплаченные входящие счета со сроком не позже `dueBefore` (ГГГГ-ММ-ДД). */
+  listUnpaidInvoices(accessToken: string, dueBefore?: string): Promise<Invoice[]>;
   getDocument(accessToken: string, documentId: string): Promise<Document>;
   /** Отмена черновика кнопкой человека — напрямую в банке (CONTRACTS.md, раздел 6). */
   cancelDocument(accessToken: string, documentId: string, idempotencyKey: string): Promise<Document>;
@@ -42,6 +48,8 @@ export const bankPaths = {
   balance: (id: string) => `/accounts/${enc(id)}/balance`,
   transactions: (id: string, limit: number) => `/accounts/${enc(id)}/transactions?limit=${limit}`,
   documents: (limit: number) => `/documents?limit=${limit}`,
+  obligations: "/obligations",
+  unpaidInvoices: (dueBefore?: string) => `/invoices?direction=incoming&status=unpaid${dueBefore ? `&due_before=${enc(dueBefore)}` : ""}`,
   document: (id: string) => `/documents/${enc(id)}`,
   cancel: (id: string) => `/documents/${enc(id)}/cancel`,
   phoneMessages: (after?: string) => (after ? `/phone/messages?after=${enc(after)}` : "/phone/messages"),
@@ -58,6 +66,8 @@ export function createHttpBankApi(base: string = config.bankBase): BankApi {
       itemsOf(await requestJson<Page<Transaction>>(base, bankPaths.transactions(id, limit), { token })),
     listDocuments: async (token, limit = 20) =>
       itemsOf(await requestJson<Page<Document>>(base, bankPaths.documents(limit), { token })),
+    listObligations: async (token) => itemsOf(await requestJson<Page<Obligation>>(base, bankPaths.obligations, { token })),
+    listUnpaidInvoices: async (token, dueBefore) => itemsOf(await requestJson<Page<Invoice>>(base, bankPaths.unpaidInvoices(dueBefore), { token })),
     getDocument: (token, id) => requestJson<Document>(base, bankPaths.document(id), { token }),
     cancelDocument: (token, id, key) =>
       requestJson<Document>(base, bankPaths.cancel(id), { method: "POST", token, body: {}, idempotencyKey: key }),
@@ -66,4 +76,4 @@ export function createHttpBankApi(base: string = config.bankBase): BankApi {
   };
 }
 
-export type { Account, Balance, ClientProfile, Document, LoginResult, PhoneMessage, Transaction };
+export type { Account, Balance, ClientProfile, Document, Invoice, LoginResult, Obligation, PhoneMessage, Transaction };

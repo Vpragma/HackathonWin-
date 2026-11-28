@@ -67,7 +67,7 @@ class Settings(BaseSettings):
 
     # --- имя продукта и банка: единственное место, где они заданы ---------------------------------
     product_name: str = Field(default="Помощник", validation_alias="PRODUCT_NAME")
-    bank_name: str = Field(default="Учебный банк", validation_alias="BANK_NAME")
+    bank_name: str = Field(default="Банк Вежа", validation_alias="BANK_NAME")
     bank_b_name: str = Field(default="Учебный банк Б", validation_alias="BANK_B_NAME")
 
     # --- порты и данные ---------------------------------------------------------------------------

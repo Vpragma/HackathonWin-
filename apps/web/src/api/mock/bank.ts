@@ -161,6 +161,13 @@ export function createMockBankApi(state = new MockBankState()): BankApi {
       for (const d of docs) state.document(token, d.id, ["access", "sign"]);
       return structuredClone([...docs].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, limit));
     },
+    async listObligations(token) {
+      return structuredClone(state.owner(token, ["access"]).obligations ?? []);
+    },
+    async listUnpaidInvoices(token, dueBefore) {
+      const all = state.owner(token, ["access"]).invoices ?? [];
+      return structuredClone(all.filter((i) => i.status === "unpaid" && (!dueBefore || i.due_date <= dueBefore)));
+    },
     async getDocument(token, documentId) {
       return structuredClone(state.document(token, documentId, ["access", "sign"]));
     },

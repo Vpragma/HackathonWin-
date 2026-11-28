@@ -1,43 +1,50 @@
-import { Link } from "react-router";
-import { AppHeader } from "../components/AppHeader";
 import { DocumentsList } from "../components/DocumentsList";
-import { TransactionsList } from "../components/TransactionsList";
-import { useSession } from "../session/SessionProvider";
+import { TxList } from "../components/TxList";
+import { useShell } from "../shell/ShellContext";
 import { t } from "../texts";
-import { useBankOverview } from "./useBankOverview";
 
-/** Все документы: сюда ведёт «Все документы, N» из колонки банка. */
+/** Платежи и документы: все документы клиента, ждущие подписи — первыми. */
 export function DocumentsScreen() {
   return <ListPage kind="documents" />;
 }
 
-/** Выписка по основному счёту: сюда ведёт «Выписка» из колонки банка. */
+/** Выписка по основному счёту: операции группами по дням, с категориями. */
 export function StatementScreen() {
   return <ListPage kind="statement" />;
 }
 
 function ListPage({ kind }: { kind: "documents" | "statement" }) {
-  const { session, logout } = useSession();
-  const { state, reload } = useBankOverview();
-  if (!session) return null;
+  const { overview, reloadOverview } = useShell();
   return (
     <div className="page">
-      <AppHeader client={session.client} onLogout={() => void logout()} />
       <main className="page__main page__main--list">
-        <p>
-          <Link to="/">{t("actions.back")}</Link>
-        </p>
-        {state.status === "loading" ? <p role="status">{t("home.loading")}</p> : null}
-        {state.status === "error" ? (
+        <h1 className="page__title">{kind === "documents" ? t("nav.payments_documents") : t("nav.statement")}</h1>
+        {overview.status === "loading" ? (
+          <div className="card skeleton-card" role="status" aria-label={t("home.loading")}>
+            <span className="skeleton skeleton--line" />
+            <span className="skeleton skeleton--line" />
+            <span className="skeleton skeleton--line skeleton--short" />
+          </div>
+        ) : null}
+        {overview.status === "error" ? (
           <div className="notice notice--danger" role="alert">
             <p>{t("home.load_error")}</p>
-            <button type="button" className="button button--secondary" onClick={reload}>
+            <button type="button" className="button button--secondary" onClick={reloadOverview}>
               {t("actions.retry")}
             </button>
           </div>
         ) : null}
-        {state.status === "ready" ? (
-          kind === "documents" ? <DocumentsList items={state.data.documents} /> : <TransactionsList items={state.data.transactions} />
+        {overview.status === "ready" ? (
+          kind === "documents" ? (
+            <DocumentsList items={overview.data.documents} />
+          ) : (
+            <section className="card" aria-labelledby="statement-title">
+              <h2 id="statement-title" className="card__title">
+                {t("home.transactions_title")}
+              </h2>
+              <TxList items={overview.data.transactions} />
+            </section>
+          )
         ) : null}
       </main>
     </div>

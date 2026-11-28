@@ -15,7 +15,7 @@ def clean(**values) -> Settings:
 def test_defaults_are_working_names_and_human_ports():
     settings = clean()
     assert settings.product_name == "Помощник"
-    assert settings.bank_name == "Учебный банк"
+    assert settings.bank_name == "Банк Вежа"
     assert settings.max_steps == 8
     assert settings.llm_model == "claude-haiku-5-5"
     assert settings.llm_budget_usd == Decimal("15")

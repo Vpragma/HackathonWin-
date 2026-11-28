@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import type { PlanStep, StepRecord } from "../contracts/agent_response";
 import { BankText } from "../components/BankText";
+import { Icon } from "../components/Icon";
 import { formatTime } from "../format/date";
 import { t } from "../texts";
 
-/** Состояние остановки (work/DESIGN.md, 6.1): из плана и записей шагов. */
+/** Состояние шага: из плана и записей шагов. */
 export type StopState = "pending" | "running" | "done" | "clarification" | "failed" | "skipped";
 
 export interface Stop {
@@ -32,7 +33,7 @@ const FROM_PLAN: Record<NonNullable<PlanStep["status"]>, StopState> = {
   skipped: "skipped",
 };
 
-/** Остановки: по плану, с результатом шага; шаги без плана — отдельными остановками. Без события остановок не выдумываем. */
+/** Шаги: по плану, с результатом шага; шаги без плана — отдельными строками. Без события шагов не выдумываем. */
 export function buildStops(plan: PlanStep[], steps: StepRecord[]): Stop[] {
   const used = new Set<string>();
   const stops: Stop[] = plan.map((p) => {
@@ -61,7 +62,40 @@ function stateLine(stop: Stop): string | null {
   return null;
 }
 
-/** Одна остановка помощника: название слева, данные справа (work/DESIGN.md, 6.1–6.2). */
+/** Первая буква — строчная, если слово не аббревиатура: «Остаток и комиссия» → «остаток и комиссия», «ФСЗН» — как есть. */
+function lowerFirst(text: string): string {
+  const first = text.split(/\s/, 1)[0] ?? "";
+  if (first.length > 1 && first === first.toUpperCase()) return text;
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
+/**
+ * Ход работы одной строкой (docs/11, раздел 4, п. 4): «Выполнил 7 из 7: контрагент, реквизиты, остаток…».
+ * Пока помощник работает — «Работаю: Остаток и комиссия». По нажатию раскрывается в шаги.
+ */
+export function ProcessLine({ stops, working, open, onToggle }: { stops: Stop[]; working: boolean; open: boolean; onToggle: () => void }) {
+  const total = stops.length;
+  const done = stops.filter((s) => s.state === "done" || s.state === "clarification").length;
+  const failed = stops.some((s) => s.state === "failed");
+  const current = stops.find((s) => s.state === "running");
+  const state = working ? "running" : failed ? "failed" : "done";
+  const text = working
+    ? t("route.process_running", { step: current?.title ?? t("route.understanding") })
+    : `${t("route.process", { done: String(done), total: String(total) })}: ${stops.map((s) => lowerFirst(s.title)).join(", ")}`;
+  return (
+    <button type="button" className="proc" data-state={state} aria-expanded={open} disabled={total === 0} onClick={onToggle} title={open ? t("route.process_hide") : t("route.process_show")}>
+      <span className="proc__mark" aria-hidden="true">
+        {working ? <span className="spinner" /> : <Icon name={failed ? "alert" : "check"} size={14} />}
+      </span>
+      <span className="proc__text" role={working ? "status" : undefined}>
+        <BankText value={text} />
+      </span>
+      {total > 0 ? <Icon name="chevron-down" size={16} className="proc__chev" /> : null}
+    </button>
+  );
+}
+
+/** Один шаг помощника: название, краткий результат, время. */
 export function StopItem({ stop, highlight }: { stop: Stop; highlight?: boolean }) {
   return (
     <li className="stop" data-stop={stop.state} data-by="agent" data-highlight={highlight ? "true" : undefined}>
@@ -70,22 +104,22 @@ export function StopItem({ stop, highlight }: { stop: Stop; highlight?: boolean 
         <div className="stop__title">
           <BankText value={stop.title} />
           <span className="visually-hidden">: {t(`chat.step_status.${stop.state === "clarification" ? "pending" : stop.state}`)}</span>
-        </div>
-        <div className="stop__data">
-          {stateLine(stop) ? <div className="stop__state">{stateLine(stop)}</div> : null}
-          {stop.brief ? <BankText className="stop__brief" value={stop.brief} /> : null}
           {stop.time && stop.state !== "pending" ? (
             <time className="stop__time num" dateTime={stop.time}>
               {formatTime(stop.time)}
             </time>
           ) : null}
         </div>
+        <div className="stop__data">
+          {stateLine(stop) ? <div className="stop__state">{stateLine(stop)}</div> : null}
+          {stop.brief ? <BankText className="stop__brief" value={stop.brief} /> : null}
+        </div>
       </div>
     </li>
   );
 }
 
-/** Маршрут запроса: остановки помощника пунктиром; дальше по той же линии — ворота и путь документа. */
+/** Шаги помощника списком: пунктирная линия — «подготовил помощник, деньги не двигались». */
 export function Route({ stops, highlight, children }: { stops: Stop[]; highlight?: string | null; children?: ReactNode }) {
   if (!stops.length && !children) return null;
   return (
@@ -95,15 +129,5 @@ export function Route({ stops, highlight, children }: { stops: Stop[]; highlight
       ))}
       {children}
     </ol>
-  );
-}
-
-/** Подсказка о линиях — один раз под первым маршрутом. */
-export function RouteLegend() {
-  return (
-    <p className="route-legend">
-      <span className="route-legend__prepared">{t("route.legend_prepared")}</span>
-      <span className="route-legend__done">{t("route.legend_done")}</span>
-    </p>
   );
 }

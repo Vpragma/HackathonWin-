@@ -3,7 +3,6 @@ import { Link, useParams } from "react-router";
 import { ApiError } from "../api/errors";
 import type { PaymentPassport } from "../contracts/agent_response";
 import type { DocStatus } from "../contracts/bank";
-import { AppHeader } from "../components/AppHeader";
 import { BankText } from "../components/BankText";
 import { StatusBadge } from "../components/StatusBadge";
 import { formatDate, formatTime } from "../format/date";
@@ -18,7 +17,7 @@ const when = (iso?: string | null) => (iso ? t("sign.path_time", { date: formatD
  * данные и проверки, кто и когда подписал, путь документа. Собирается кодом из журнала и ответа банка.
  */
 export function PassportScreen() {
-  const { api, session, logout, expire } = useSession();
+  const { api, session, expire } = useSession();
   const { id = "" } = useParams();
   const [state, setState] = useState<{ status: "loading" } | { status: "error" } | { status: "ready"; value: PaymentPassport }>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -46,7 +45,6 @@ export function PassportScreen() {
 
   return (
     <div className="page">
-      <AppHeader client={session.client} onLogout={() => void logout()} />
       <main className="page__main passport">
         <p className="passport__nav">
           <Link to={`/documents/${encodeURIComponent(id)}`}>{t("actions.back")}</Link>
@@ -84,7 +82,7 @@ export function PassportScreen() {
                     <dd>
                       {p.requested_by ? (
                         <>
-                          <BankText value={p.requested_by.client_name} />, {hasText(`passport.channels.${p.requested_by.channel}`) ? t(`passport.channels.${p.requested_by.channel}` as Parameters<typeof t>[0]) : p.requested_by.channel}, {when(p.requested_by.at)}
+                          <BankText value={session.client.short_name} />, {hasText(`passport.channels.${p.requested_by.channel}`) ? t(`passport.channels.${p.requested_by.channel}` as Parameters<typeof t>[0]) : p.requested_by.channel}, {when(p.requested_by.at)}
                         </>
                       ) : (
                         "—"

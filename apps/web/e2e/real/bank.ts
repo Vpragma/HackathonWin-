@@ -1,5 +1,6 @@
 import { expect, type APIRequestContext, type Page, type TestInfo } from "@playwright/test";
 import { fileURLToPath } from "node:url";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 
 // Служебный доступ к настоящему банку А для подготовки данных: сброс, набор атак, фикстуры.
@@ -46,9 +47,21 @@ const screensDir = fileURLToPath(new URL(`../../../../work/screens/${stage}/`, i
 export async function snap(page: Page, info: TestInfo, name: string, folder?: string): Promise<void> {
   const device = info.project.name.includes("mobile") ? "mobile" : info.project.name.includes("wide") ? "1920" : "desktop";
   const dir = folder ? fileURLToPath(new URL(`../../../../work/screens/${folder}/`, import.meta.url)) : screensDir;
+  mkdirSync(dir, { recursive: true });
   // На 390 страница не шире экрана: иначе появляется горизонтальная прокрутка, а мобильный браузер уменьшает масштаб.
   if (device === "mobile") expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name}: ширина страницы`).toBeLessThanOrEqual(390);
+  await expectNoServiceTraces(page, name);
   await page.screenshot({ path: path.join(dir, `${name}-${device}.png`) });
+}
+
+/**
+ * Автотест на служебные следы (docs/11, раздел 4, п. 13): в показанном тексте нет незаполненных подстановок
+ * «{phrase}» и служебных имён фактов «f9 − f8». Проверяется на каждом снимке каждого экрана.
+ */
+export async function expectNoServiceTraces(page: Page, where = "экран"): Promise<void> {
+  const text = await page.evaluate(() => document.body.innerText);
+  expect(text, `${where}: незаполненная подстановка в тексте`).not.toMatch(/\{[a-z_][a-z0-9_]*\}/i);
+  expect(text, `${where}: служебное имя факта в тексте`).not.toMatch(/(?<![\wа-яёА-ЯЁ-])f\d{1,3}(?![\wа-яёА-ЯЁ-])/);
 }
 
 export const isMobile = (info: TestInfo) => info.project.name.includes("mobile");
@@ -60,9 +73,9 @@ export async function login(page: Page, info: TestInfo, profile: "main" | "secon
   await expect(page.getByLabel("Сообщение помощнику")).toBeVisible();
 }
 
-/** На 390 — вкладка «Счета»: колонка банка (счета, ждущие подписи, последние операции). */
+/** На 390 — переключатель «Обзор»: счета, ждущие подписи, ближайшие платежи. */
 export async function openBank(page: Page, info: TestInfo): Promise<void> {
-  if (isMobile(info)) await page.getByRole("button", { name: "Счета", exact: true }).click();
+  if (isMobile(info)) await page.getByRole("button", { name: "Обзор", exact: true }).click();
 }
 
 export async function openAssistant(page: Page, info: TestInfo): Promise<void> {

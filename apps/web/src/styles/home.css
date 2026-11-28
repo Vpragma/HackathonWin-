@@ -1,0 +1,351 @@
+/*
+ * Главный экран (docs/11, раздел 4, п. 3): по центру — помощник (приветствие, поле «Что сделать?», находки,
+ * последние операции; после первой реплики — разговор), справа — счета, «ждут вашей подписи», ближайшие платежи.
+ */
+
+.home {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--layout-aside);
+  height: 100%;
+  min-height: 0;
+}
+
+.home__center {
+  min-width: 0;
+  min-height: 0;
+}
+
+.home__aside {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-6) var(--space-5) var(--space-16) 0;
+}
+
+.home__below {
+  display: grid;
+  gap: var(--space-6);
+  margin-top: var(--space-8);
+}
+
+.viewswitch {
+  display: none;
+}
+
+/* ---------- Приветствие ---------- */
+
+.greeting {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.greeting__title {
+  font-size: var(--text-3xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-tight);
+  line-height: var(--leading-tight);
+}
+
+.greeting__date {
+  color: var(--color-text-muted);
+}
+
+/* ---------- Счета ---------- */
+
+.accounts-card__main {
+  margin-top: var(--space-3);
+}
+
+.accounts-card__label {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.accounts-card__balance {
+  margin-top: var(--space-1);
+  font-size: var(--text-amount);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-tight);
+  line-height: var(--leading-tight);
+}
+
+.accounts-card__hint {
+  margin-top: 2px;
+  color: var(--color-text-subtle);
+  font-size: var(--text-xs);
+}
+
+.accounts-card__rows {
+  margin-top: var(--space-4);
+  border-top: var(--border-thin) solid var(--color-border);
+}
+
+.accounts-card__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0 0;
+}
+
+.accounts-card__who {
+  display: grid;
+  min-width: 0;
+  line-height: var(--leading-snug);
+}
+
+.accounts-card__name {
+  overflow: hidden;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.accounts-card__iban {
+  color: var(--color-text-subtle);
+  font-size: var(--text-xs);
+}
+
+.accounts-card__sum {
+  font-weight: var(--weight-bold);
+}
+
+/* ---------- Ждут вашей подписи: единственный оранжевый блок ---------- */
+
+.awaiting-card[data-has="true"] {
+  border-color: var(--color-signal-border);
+  background: linear-gradient(180deg, var(--color-signal-surface), var(--color-surface) 64px);
+}
+
+.awaiting-card[data-has="true"] .card__title {
+  color: var(--color-signal-strong);
+}
+
+.awaiting-card__rows {
+  margin-top: var(--space-2);
+}
+
+.awaiting-card__rows > li + li {
+  border-top: var(--border-thin) solid var(--color-border);
+}
+
+.awaiting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-2);
+  margin: 0 calc(-1 * var(--space-2));
+  border-radius: var(--radius-sm);
+  color: inherit;
+}
+
+.awaiting-row:hover {
+  background: var(--color-surface-sunken);
+  text-decoration: none;
+}
+
+.awaiting-row__who {
+  display: grid;
+  min-width: 0;
+  /* пунктир слева — подготовил помощник, ещё не подписано */
+  padding-left: var(--space-3);
+  border-left: var(--line-width) var(--line-prepared) var(--color-agent);
+}
+
+.awaiting-row[data-by="human"] .awaiting-row__who {
+  border-left-style: var(--line-done);
+}
+
+.awaiting-row__name {
+  overflow: hidden;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.awaiting-row__meta {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.awaiting-row__sum {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+.awaiting-row__go {
+  color: var(--color-text-subtle);
+}
+
+/* ---------- Ближайшие платежи ---------- */
+
+.upcoming-card__rows {
+  margin-top: var(--space-2);
+}
+
+.upcoming-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+
+.upcoming-row__who {
+  display: grid;
+  min-width: 0;
+  line-height: var(--leading-snug);
+}
+
+.upcoming-row__name {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.upcoming-row__meta {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.upcoming-row[data-overdue="true"] .upcoming-row__meta {
+  color: var(--color-danger);
+  font-weight: var(--weight-bold);
+}
+
+.upcoming-row__sum {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+/* ---------- Находки помощника ---------- */
+
+.insights__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.insight {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: var(--space-3);
+  width: 100%;
+  height: 100%;
+  padding: var(--space-4);
+  border: var(--border-thin) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  text-align: left;
+  transition:
+    border-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-base) var(--ease-standard),
+    transform var(--motion-base) var(--ease-standard);
+}
+
+.insight:hover:not(:disabled) {
+  border-color: var(--color-brand-border);
+  box-shadow: var(--shadow-raised);
+  transform: translateY(-1px);
+}
+
+.insight__body {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+}
+
+.insight__title {
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-snug);
+}
+
+.insight__text {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.insight__ask {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--color-link);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+/* ---------- Телефон: один столбец, переключатель «Помощник / Обзор» ---------- */
+
+@media (max-width: 1023px) {
+  .home {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .viewswitch {
+    grid-row: 1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-1);
+    margin: var(--space-2) var(--space-4) 0;
+    padding: 3px;
+    border-radius: var(--radius-md);
+    background: var(--color-surface-sunken);
+  }
+
+  .viewswitch__item {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: 38px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-bold);
+  }
+
+  .viewswitch__item[aria-pressed="true"] {
+    background: var(--color-surface);
+    color: var(--color-text);
+    box-shadow: var(--shadow-card);
+  }
+
+  .home__center,
+  .home__aside {
+    grid-row: 2;
+    grid-column: 1;
+  }
+
+  .home__aside {
+    padding: var(--space-4) var(--space-4) var(--space-12);
+  }
+
+  .home[data-view="assistant"] .home__aside,
+  .home[data-view="overview"] .home__center {
+    display: none;
+  }
+
+  .greeting__title {
+    font-size: var(--text-2xl);
+  }
+
+  .home__below {
+    margin-top: var(--space-6);
+  }
+}

@@ -1,5 +1,7 @@
 import type { AgentResponse } from "../contracts/agent_response";
 import { BankText } from "../components/BankText";
+import { Icon } from "../components/Icon";
+import { humanFormula } from "../format/formula";
 import { usePanel } from "../service/ServicePanel";
 import { hasText, t } from "../texts";
 import { ChecksList } from "./Answer";
@@ -16,29 +18,18 @@ export function WhyLine({ answer, level, onLevel }: { answer: AgentResponse; lev
   const { panel, open, close } = usePanel();
   const modelOpen = panel?.kind === "model" && panel.traceId === answer.trace_id;
   return (
-    <div className="why">
-      <span className="why__title">{t("why.title")}</span>
-      <div className="segments" role="group" aria-label={t("why.title")}>
-        <button type="button" className="segments__item" aria-pressed={level === "short"} onClick={() => onLevel("short")}>
-          {t("why.levels.short.label")}
-        </button>
-        <button type="button" className="segments__item" aria-pressed={level === "steps"} onClick={() => onLevel("steps")}>
-          {t("why.levels.steps.label")}
-        </button>
-        <button type="button" className="segments__item" onClick={() => open({ kind: "journal", traceId: answer.trace_id })}>
-          {t("why.levels.trace.label")}
-        </button>
-      </div>
-      <button
-        type="button"
-        className="button--link"
-        aria-pressed={modelOpen}
-        onClick={() => (modelOpen ? close() : open({ kind: "model", traceId: answer.trace_id }))}
-      >
-        {t("why.model_toggle")}
+    <div className="why" role="group" aria-label={t("why.title")}>
+      <button type="button" className="why__link" aria-expanded={level === "steps"} onClick={() => onLevel(level === "steps" ? "short" : "steps")}>
+        <Icon name="info" size={15} />
+        {t("why.title")}
       </button>
-      <button type="button" className="button--link" onClick={() => open({ kind: "journal", traceId: answer.trace_id })}>
+      <button type="button" className="why__link" onClick={() => open({ kind: "journal", traceId: answer.trace_id })}>
+        <Icon name="table" size={15} />
         {t("journal.title")}
+      </button>
+      <button type="button" className="why__link" aria-pressed={modelOpen} onClick={() => (modelOpen ? close() : open({ kind: "model", traceId: answer.trace_id }))}>
+        <Icon name="shield" size={15} />
+        {t("why.model_toggle")}
       </button>
     </div>
   );
@@ -95,7 +86,7 @@ export function WhyDetails({ answer, onNotSo }: { answer: AgentResponse; onNotSo
                   </td>
                   <td className="why-details__source">
                     {t(SOURCE_WORDS[f.source ?? "bank"])}
-                    {f.formula ? `: ${f.formula}` : ""}
+                    {f.formula ? `: ${humanFormula(f.formula, facts)}` : ""}
                   </td>
                 </tr>
               ))}

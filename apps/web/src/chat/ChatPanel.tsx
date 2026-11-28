@@ -1,39 +1,63 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
-import type { AgentResponse } from "../contracts/agent_response";
-import { useSession } from "../session/SessionProvider";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Icon } from "../components/Icon";
 import { t, tList } from "../texts";
 import { TurnView } from "./TurnView";
-import { useChat } from "./useChat";
+import type { ChatTurn } from "./useChat";
 
 const MAX_LEN = 4000;
 
+interface ChatPanelProps {
+  turns: ChatTurn[];
+  busy: boolean;
+  send: (text: string, optionId?: string) => Promise<void> | void;
+  onBankChanged: () => void;
+  suggestions?: string[];
+  /** Над полем ввода, пока разговора нет: приветствие. */
+  intro?: ReactNode;
+  /** Под полем ввода, пока разговора нет: находки и последние операции. */
+  below?: ReactNode;
+}
+
 /**
- * Область помощника (work/DESIGN.md, 6.28): только разговор — колонка по центру, поле ввода закреплено внизу.
- * Подписать здесь можно только в карточке подписи — кнопкой и кодом; текст в чате ничего не подписывает.
+ * Помощник на главном экране (docs/11, раздел 4): пока разговора нет — крупное поле «Что сделать?» с подсказками
+ * по центру; есть разговор — лента ответов и поле ввода, закреплённое внизу.
+ * Подписать можно только в карточке подписи — кнопкой и кодом; текст в чате ничего не подписывает.
  */
-export function ChatPanel({ onBankChanged, suggestions }: { onBankChanged: () => void; suggestions?: string[] }) {
-  const { api, session, expire } = useSession();
+export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro, below }: ChatPanelProps) {
   const inputId = useId();
   const input = useRef<HTMLTextAreaElement>(null);
   const feed = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
   const [tooLong, setTooLong] = useState(false);
+  const empty = turns.length === 0;
 
-  // Любой ответ мог поменять банк (черновик, отмена): данные колонки банка перечитываются.
-  const onAnswer = useCallback((_answer: AgentResponse) => onBankChanged(), [onBankChanged]);
-
-  const { turns, busy, send } = useChat({
-    agent: api.agent,
-    accessToken: session?.access_token ?? "",
-    onUnauthorized: expire,
-    onAnswer,
-  });
-
-  // Новая реплика — видна без прокрутки руками.
+  // Новая реплика — видна без прокрутки руками. Пока человек у нижнего края, лента держится за ним и когда
+  // ответ дорастает: пришли шаги, загрузилась карточка подписи, раскрылся путь документа.
+  const stick = useRef(true);
+  const inner = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = feed.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el || !turns.length) return;
+    stick.current = true;
+    el.scrollTop = el.scrollHeight;
   }, [turns.length]);
+  useEffect(() => {
+    const el = feed.current;
+    const content = inner.current;
+    if (!el || !content || typeof ResizeObserver === "undefined") return;
+    const onScroll = () => {
+      stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
+    };
+    const observer = new ResizeObserver(() => {
+      if (stick.current && !empty) el.scrollTop = el.scrollHeight;
+    });
+    el.addEventListener("scroll", onScroll, { passive: true });
+    observer.observe(content);
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      observer.disconnect();
+    };
+  }, [empty]);
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -58,26 +82,65 @@ export function ChatPanel({ onBankChanged, suggestions }: { onBankChanged: () =>
     });
   }, []);
 
-  // Легенда линий — только под первым маршрутом с воротами подписи (6.29).
-  const legendAt = turns.findIndex((x) => Boolean(x.answer?.pending_action));
-  // Помощник отключён банком (6.20): разговор виден, поле ввода неактивно, банк работает как обычно.
+  // Помощник отключён банком: разговор виден, поле ввода неактивно, банк работает как обычно.
   const disabled = turns.length > 0 && turns[turns.length - 1].answer?.refusal?.code === "assistant_disabled";
   const last = turns.length - 1;
+  const chips = suggestions?.length ? suggestions : tList("chat.suggestions");
+
+  const composer = (
+    <form className="composer" data-hero={empty ? "true" : undefined} onSubmit={submit}>
+      {empty ? (
+        <label htmlFor={inputId} className="composer__title">
+          {t("dash.ask_title")}
+        </label>
+      ) : null}
+      <div className="composer__box">
+        <label htmlFor={inputId} className="visually-hidden">
+          {t("chat.input_label")}
+        </label>
+        <textarea
+          id={inputId}
+          ref={input}
+          className="composer__input"
+          rows={1}
+          value={text}
+          placeholder={disabled ? t("chat.disabled_input") : empty ? t("dash.ask_placeholder") : t("chat.input_placeholder")}
+          disabled={disabled}
+          aria-invalid={tooLong || undefined}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
+          }}
+        />
+        <button type="submit" className="composer__send" disabled={!text.trim() || busy || disabled} aria-label={t("chat.send")} title={t("chat.send")}>
+          <Icon name="send" size={20} />
+        </button>
+      </div>
+      {tooLong ? (
+        <p className="notice notice--warn" role="alert">
+          {t("chat.errors.too_long")}
+        </p>
+      ) : null}
+    </form>
+  );
 
   return (
-    <section className="assistant" aria-labelledby="assistant-title">
+    <section className="assistant" data-empty={empty ? "true" : undefined} aria-labelledby="assistant-title">
       <h2 id="assistant-title" className="visually-hidden">
         {t("chat.title")}
       </h2>
 
       <div className="assistant__scroll" ref={feed}>
-        <div className="conv">
-          {turns.length === 0 ? (
-            <div className="assistant__empty">
-              <p className="assistant__subtitle">{t("chat.subtitle")}</p>
-              <p className="assistant__examples-title">{t("chat.suggestions_title")}</p>
-              <ul className="assistant__examples">
-                {(suggestions?.length ? suggestions : tList("chat.suggestions")).map((s) => (
+        <div className="conv" ref={inner}>
+          {empty ? (
+            <div className="assistant__start">
+              {intro}
+              {composer}
+              <ul className="assistant__examples" aria-label={t("chat.suggestions_title")}>
+                {chips.map((s) => (
                   <li key={s}>
                     <button type="button" className="chip" onClick={() => prefill(s)}>
                       {s}
@@ -85,7 +148,11 @@ export function ChatPanel({ onBankChanged, suggestions }: { onBankChanged: () =>
                   </li>
                 ))}
               </ul>
-              <p className="assistant__disclaimer">{t("chat.disclaimer")}</p>
+              <p className="assistant__disclaimer">
+                <Icon name="shield" size={16} />
+                {t("chat.disclaimer")}
+              </p>
+              {below}
             </div>
           ) : (
             turns.map((turn, i) => (
@@ -94,7 +161,6 @@ export function ChatPanel({ onBankChanged, suggestions }: { onBankChanged: () =>
                 turn={turn}
                 busy={busy}
                 past={i < last}
-                showLegend={i === legendAt}
                 onChoose={(o) => void send(o.label, o.id)}
                 onAsk={(value) => void send(value)}
                 onPrefill={prefill}
@@ -106,46 +172,18 @@ export function ChatPanel({ onBankChanged, suggestions }: { onBankChanged: () =>
         </div>
       </div>
 
-      {disabled ? (
-        <div className="conv">
-          <p className="assistant__disabled" role="status">
-            {t("chat.disabled_block")}
-          </p>
+      {empty ? null : (
+        <div className="assistant__composer">
+          <div className="conv">
+            {disabled ? (
+              <p className="assistant__disabled" role="status">
+                {t("chat.disabled_block")}
+              </p>
+            ) : null}
+            {composer}
+          </div>
         </div>
-      ) : null}
-
-      <div className="assistant__composer">
-        <form className="composer conv" onSubmit={submit}>
-          <label htmlFor={inputId} className="visually-hidden">
-            {t("chat.input_label")}
-          </label>
-          <textarea
-            id={inputId}
-            ref={input}
-            className="composer__input"
-            rows={1}
-            value={text}
-            placeholder={disabled ? t("chat.disabled_input") : t("chat.input_placeholder")}
-            disabled={disabled}
-            aria-invalid={tooLong || undefined}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                e.currentTarget.form?.requestSubmit();
-              }
-            }}
-          />
-          <button type="submit" className="button button--primary composer__send" disabled={!text.trim() || busy || disabled}>
-            {t("chat.send")}
-          </button>
-        </form>
-        {tooLong ? (
-          <p className="notice notice--warn conv" role="alert">
-            {t("chat.errors.too_long")}
-          </p>
-        ) : null}
-      </div>
+      )}
     </section>
   );
 }

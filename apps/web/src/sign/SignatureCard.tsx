@@ -6,6 +6,7 @@ import type { Check, DocumentChecks } from "../contracts/agent_response";
 import type { CodeChallenge, Document } from "../contracts/bank";
 import { BankText } from "../components/BankText";
 import { docTitle } from "../components/docTitle";
+import { Icon } from "../components/Icon";
 import { Money } from "../components/Money";
 import { StatusBadge } from "../components/StatusBadge";
 import { formatDate, formatTime } from "../format/date";
@@ -15,7 +16,7 @@ import { useSession } from "../session/SessionProvider";
 import { hasText, t } from "../texts";
 import { ChecksList } from "../chat/Answer";
 import { useNarrow } from "../components/useNarrow";
-import { DocumentPath, isFinal, pathResultText } from "./DocumentPath";
+import { DocumentPath, isFinal } from "./DocumentPath";
 
 type Load<T> = { status: "loading" } | { status: "error"; error: unknown } | { status: "ready"; value: T };
 /** none — у помощника проверок этого документа нет: он создан не в чате (банк, внешний клиент). */
@@ -34,13 +35,8 @@ interface SignatureCardProps {
   onPrefill?: (text: string) => void;
   /** Пауза опроса статуса после подписи, мс. */
   pollMs?: number;
-  /**
-   * Карточка стоит у ворот маршрута в колонке помощника: путь документа рисует сам маршрут
-   * (ворота → «Принят банком» → «Исполнен»), карточке о нём рассказывать не нужно.
-   */
-  embedded?: boolean;
-  /** Документ банка и «статус неизвестен» — для маршрута за воротами. */
-  onDocument?: (doc: Document | null, statusUnknown: boolean) => void;
+  /** Карточка стоит в ответе помощника (а не на странице документа): только для вида. */
+  inChat?: boolean;
 }
 
 /**
@@ -67,7 +63,7 @@ const BY_KEY = { agent: "sign.card.prepared_by.agent", mcp: "sign.card.prepared_
  * проверки — у помощника по номеру (GET /documents/{id}/checks). Из текста модели сюда не попадает ничего.
  * «Подписать» идёт в модуль подтверждения с sign_token, код человек переносит из окна «телефон» сам.
  */
-export function SignatureCard({ documentId, documentNumber, expectedFingerprint, onBankChanged, onAsk, onPrefill, pollMs = 1000, embedded = false, onDocument }: SignatureCardProps) {
+export function SignatureCard({ documentId, documentNumber, expectedFingerprint, onBankChanged, onAsk, onPrefill, pollMs = 1000, inChat = false }: SignatureCardProps) {
   const { api, session, expire, expectPhone } = useSession();
   const [doc, setDoc] = useState<Load<Document>>({ status: "loading" });
   const [checks, setChecks] = useState<ChecksLoad>({ status: "loading" });
@@ -131,10 +127,6 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
 
   const current = doc.status === "ready" ? doc.value : null;
   const status = current?.status;
-
-  useEffect(() => {
-    onDocument?.(current, statusUnknown);
-  }, [current, statusUnknown, onDocument]);
 
   // После подписи — опрос пути документа до конечного статуса (по sign_token, через модуль подтверждения).
   useEffect(() => {
@@ -308,42 +300,35 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   // ---------- После подписи: строка платежа и путь документа ----------
 
   if (d.status !== "DRAFT" && d.status !== "AWAITING_SIGNATURE") {
+    const tone = d.status === "EXECUTED" ? "ok" : d.status === "REJECTED" ? "danger" : d.status === "CANCELLED" || d.status === "EXPIRED" ? "neutral" : "info";
+    const icon = d.status === "EXECUTED" ? "check" : d.status === "REJECTED" ? "alert" : isFinal(d.status) ? "stop" : "clock";
     return (
-      <section className="sign-card sign-card--done" aria-labelledby={titleId} data-doc-status={d.status}>
-        <p className="sign-card__line" id={titleId}>
-          {t("sign.card.signed_line", { title, amount: formatMoney(d.total_debit ?? d.amount ?? "0.00", d.currency ?? "BYN") })}{" "}
+      <section className="sign-card sign-card--done" aria-labelledby={titleId} data-doc-status={d.status} data-in-chat={inChat ? "true" : undefined}>
+        <div className="sign-card__receipt">
+          <span className="icon-tile" data-tone={tone}>
+            <Icon name={icon} size={18} />
+          </span>
+          <div className="sign-card__receipt-text">
+            <p className="sign-card__line" id={titleId}>
+              {t("sign.card.signed_line", { title, amount: formatMoney(d.total_debit ?? d.amount ?? "0.00", d.currency ?? "BYN") })}
+            </p>
+            {d.payee?.name ? (
+              <p className="sign-card__receipt-payee">
+                <BankText value={d.payee.name} />
+              </p>
+            ) : null}
+          </div>
           <Link className="sign-card__passport" to={`/documents/${encodeURIComponent(d.id)}/passport`}>
             {t("actions.passport")}
           </Link>
-        </p>
+        </div>
         {notice ? <NoticeLine notice={notice} onCheck={() => void loadDoc()} /> : null}
-        {embedded ? (
-          <>
-            <p className="doc-path__result" role="status" aria-live="polite">
-              {pathResultText(d)}
-            </p>
-            {statusUnknown ? (
-              <div className="notice notice--warn">
-                <p>{t("sign.path.status_unknown")}</p>
-                <button type="button" className="button button--secondary" onClick={() => void loadDoc()}>
-                  {t("actions.check_status")}
-                </button>
-              </div>
-            ) : null}
-            {d.status === "REJECTED" && onAsk ? (
-              <button type="button" className="button button--secondary" onClick={() => onAsk(t("sign.path.why_rejected_message", { doc_number: d.number }))}>
-                {t("sign.path.why_rejected")}
-              </button>
-            ) : null}
-          </>
-        ) : (
-          <DocumentPath
-            doc={d}
-            unknown={statusUnknown}
-            onCheckNow={() => void loadDoc()}
-            onWhyRejected={onAsk ? () => onAsk(t("sign.path.why_rejected_message", { doc_number: d.number })) : undefined}
-          />
-        )}
+        <DocumentPath
+          doc={d}
+          unknown={statusUnknown}
+          onCheckNow={() => void loadDoc()}
+          onWhyRejected={onAsk ? () => onAsk(t("sign.path.why_rejected_message", { doc_number: d.number })) : undefined}
+        />
         {(d.status === "CANCELLED" || d.status === "EXPIRED") && onAsk ? (
           <button type="button" className="button button--secondary" onClick={() => onAsk(t("sign.card.prepare_again_message", { doc_number: d.number }))}>
             {t("sign.card.prepare_again")}
@@ -372,9 +357,15 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
 
   const actions = (
     <div className={narrow ? "sign-card__actions sign-card__sticky" : "sign-card__actions"}>
+      {narrow && d.total_debit ? (
+        <p className="sign-card__sticky-sum">
+          <span>{t("sign.card.debit")}</span>
+          <Money amount={d.total_debit} currency={d.currency ?? undefined} />
+        </p>
+      ) : null}
       <button
         type="button"
-        className="button button--primary button--wide"
+        className="button button--sign button--wide"
         disabled={!canSign}
         aria-busy={phase === "requesting"}
         onClick={() => void requestCode()}
@@ -396,7 +387,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   );
 
   return (
-    <section className="sign-card" aria-labelledby={titleId} data-doc-status={d.status}>
+    <section className="sign-card" aria-labelledby={titleId} data-doc-status={d.status} data-in-chat={inChat ? "true" : undefined}>
       {mismatch && !fpAck ? (
         <div className="sign-card__alert notice notice--warn" role="alert">
           <p>{t("sign.card.fingerprint_mismatch")}</p>
@@ -414,11 +405,16 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
 
       <div className="sign-card__halves">
         <div className="sign-card__prepared" data-by={d.created_via === "web" ? "human" : "agent"} data-created={d.created_via ?? "agent"}>
-          <p className="sign-card__by">{t("sign.card.prepared_title", { who: t(by) })}</p>
+          <div className="sign-card__top">
+            <p className="sign-card__by">
+              <Icon name={d.created_via === "web" ? "pen" : "assistant"} size={14} />
+              {t("sign.card.prepared_title", { who: t(by) })}
+            </p>
+            <StatusBadge status={d.status} />
+          </div>
           <h3 className="sign-card__title" id={titleId}>
             {t("sign.card.dated", { title, date: formatDate(d.created_at) })}
           </h3>
-          <StatusBadge status={d.status} />
 
           {flags.length || warnings.length ? (
             <div className="sign-card__warnings" role="group" aria-label={t("sign.warnings_title")}>
@@ -490,7 +486,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
               </div>
             ) : null}
             {d.fields?.purpose ? (
-              <div className="fields__row">
+              <div className="fields__row fields__row--wide">
                 <dt>{t("sign.fields.purpose")}</dt>
                 <dd>
                   <BankText value={d.fields.purpose} />
@@ -525,8 +521,12 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
             showPassed ? (
               <ChecksList checks={passed} title={t("sign.card.checks_title")} />
             ) : (
-              <button type="button" className="button--link" aria-expanded={false} onClick={() => setShowPassed(true)}>
+              <button type="button" className="sign-card__passed" aria-expanded={false} onClick={() => setShowPassed(true)}>
+                <span className="check__mark" data-check="passed" aria-hidden="true">
+                  <Icon name="check" size={14} />
+                </span>
                 {t("sign.card.passed_more", { count: String(passed.length) })}
+                <Icon name="chevron-down" size={14} />
               </button>
             )
           ) : null}
@@ -537,7 +537,10 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
         </div>
 
         <div className="sign-card__human" data-by="human">
-          <p className="sign-card__by">{t("sign.card.human_title")}</p>
+          <p className="sign-card__by">
+            <Icon name="pen" size={14} />
+            {t("sign.card.human_title")}
+          </p>
           <p className="sign-card__debit-label">{t("sign.card.debit")}</p>
           <p className="sign-card__total">
             {d.total_debit ? <Money amount={d.total_debit} currency={d.currency ?? undefined} /> : "—"}
@@ -580,7 +583,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
                 disabled={phase === "signing"}
               />
               {challenge ? <p className="sign-card__muted">{t("sign.card.code_expires", { time: formatTime(challenge.expires_at) })}</p> : null}
-              <button type="submit" className="button button--primary button--wide" disabled={phase === "signing" || code.length < 4} aria-busy={phase === "signing"}>
+              <button type="submit" className="button button--sign button--wide" disabled={phase === "signing" || code.length < 4} aria-busy={phase === "signing"}>
                 {phase === "signing" ? t("sign.card.signing") : signLabel(d)}
               </button>
               <div className="sign-card__secondary">

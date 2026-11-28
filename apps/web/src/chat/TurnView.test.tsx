@@ -16,7 +16,7 @@ function renderTurn(answer: AgentResponse) {
   return render(
     <SessionProvider api={createApi("mock")}>
       <MemoryRouter>
-        <TurnView turn={turn} busy={false} showLegend={false} onChoose={noop} onAsk={noop} onPrefill={noop} onBankChanged={noop} onRetry={noop} />
+        <TurnView turn={turn} busy={false} onChoose={noop} onAsk={noop} onPrefill={noop} onBankChanged={noop} onRetry={noop} />
       </MemoryRouter>
     </SessionProvider>,
   );

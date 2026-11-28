@@ -4,6 +4,10 @@
  * Все гарнитуры проверены по файлам: «ў», «Ў», «і», «І» есть, табличные цифры есть (work/DESIGN.md, раздел 4).
  */
 
+/* Новый вид (docs/11): Inter — кириллица с «ў», «і», табличные цифры (font-feature tnum). Одна гарнитура. */
+@import "@fontsource-variable/inter/wght.css";
+
+/* Ниже — гарнитуры прежних направлений: нужны только для сравнения ?theme=chernila | sverka | marshrut. */
 /* А. «Два чернила» */
 @import "@fontsource/ibm-plex-sans/400.css";
 @import "@fontsource/ibm-plex-sans/500.css";

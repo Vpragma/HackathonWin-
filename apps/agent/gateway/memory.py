@@ -156,7 +156,7 @@ class ClientData:
 class MemoryBank:
     """Состояние банка. Адаптеры `MemoryGateway` и `MemorySigningGateway` смотрят в него через пропуск."""
 
-    def __init__(self, clock: Clock | None = None, name: str = "Учебный банк") -> None:
+    def __init__(self, clock: Clock | None = None, name: str = "Банк Вежа") -> None:
         self.clock = clock or SystemClock()
         self.name = name
         self.clients: dict[str, ClientData] = {}

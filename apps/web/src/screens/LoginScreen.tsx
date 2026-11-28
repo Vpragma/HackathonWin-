@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ApiError, type DemoProfile } from "../api";
+import { BankMark, Icon } from "../components/Icon";
 import { useSession } from "../session/SessionProvider";
 import { t } from "../texts";
 
@@ -37,6 +38,9 @@ export function LoginScreen() {
   return (
     <main className="login">
       <div className="login__box">
+        <p className="login__brand">
+          <BankMark size={40} />
+        </p>
         <h1 className="login__title">{t("login.title")}</h1>
         <p className="login__subtitle">{t("login.subtitle")}</p>
 
@@ -81,7 +85,10 @@ export function LoginScreen() {
           </div>
         </section>
 
-        <p className="login__note">{t("app.prototype_note")}</p>
+        <p className="login__note">
+          <Icon name="shield" size={16} />
+          {t("app.prototype_note")}
+        </p>
       </div>
     </main>
   );

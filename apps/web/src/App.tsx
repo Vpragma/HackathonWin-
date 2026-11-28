@@ -8,6 +8,7 @@ import { DocumentScreen } from "./screens/DocumentScreen";
 import { DocumentsScreen, StatementScreen } from "./screens/ListScreens";
 import { PassportScreen } from "./screens/PassportScreen";
 import { PanelProvider } from "./service/ServicePanel";
+import { Shell } from "./shell/Shell";
 
 /** Без входа в банк нет ни главного экрана, ни чата. */
 function RequireSession({ children }: { children: ReactNode }) {
@@ -22,50 +23,24 @@ function LoginRoute() {
   return <LoginScreen />;
 }
 
+/** Все разделы банка живут внутри каркаса: навигация, разговор с помощником и «телефон» — одни на всех. */
 export function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<LoginRoute />} />
       <Route
-        path="/"
         element={
           <RequireSession>
-            <HomeScreen />
+            <Shell />
           </RequireSession>
         }
-      />
-      <Route
-        path="/documents"
-        element={
-          <RequireSession>
-            <DocumentsScreen />
-          </RequireSession>
-        }
-      />
-      <Route
-        path="/statement"
-        element={
-          <RequireSession>
-            <StatementScreen />
-          </RequireSession>
-        }
-      />
-      <Route
-        path="/documents/:id/passport"
-        element={
-          <RequireSession>
-            <PassportScreen />
-          </RequireSession>
-        }
-      />
-      <Route
-        path="/documents/:id"
-        element={
-          <RequireSession>
-            <DocumentScreen />
-          </RequireSession>
-        }
-      />
+      >
+        <Route path="/" element={<HomeScreen />} />
+        <Route path="/documents" element={<DocumentsScreen />} />
+        <Route path="/statement" element={<StatementScreen />} />
+        <Route path="/documents/:id/passport" element={<PassportScreen />} />
+        <Route path="/documents/:id" element={<DocumentScreen />} />
+      </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

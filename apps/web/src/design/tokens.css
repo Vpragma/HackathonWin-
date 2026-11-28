@@ -1,65 +1,84 @@
 /*
- * Токены дизайна. Владелец — designer. Решения и причины — work/DESIGN.md.
+ * Токены дизайна. Новый вид (docs/11-design-reset.md, work/DESIGN.md, раздел 9) — с ночи 28.11.2026.
  *
- * Выбранное направление — «Маршрут»: запрос — маршрут с остановками; помощник проходит свою часть пунктиром,
- * на воротах подписи ждёт человека, после подписи линия сплошная — деньги пошли.
- * Имена токенов — контракт. В компонентах — только var(--…): никаких «сырых» цветов, размеров, отступов
- * и длительностей. Проигравшие направления для сравнения — themes.css (?theme=chernila | sverka).
+ * Смысл прежний: что подготовил помощник — пунктир, что подписал человек — сплошная линия; «нужны вы» —
+ * единственный оранжевый на экране. Поменялось всё остальное: полотно и белые поверхности с мягкой тенью,
+ * крупные скругления у объектов, свой цвет банка (василёк), тёмная «ночь» для половины человека.
+ * Имена токенов — контракт. В компонентах — только var(--…).
  *
- * Все пары «текст — фон» ниже проверены на контраст AA (4,5 : 1 для текста, 3 : 1 для рамок полей и фокуса)
- * и на белом (surface), и на полотне (bg).
+ * Контраст (AA): текст на белом и на полотне — не ниже 4,5 : 1, рамки полей и фокус — не ниже 3 : 1.
+ * Проверенные пары подписаны рядом.
  */
 
 :root {
   /* ---------- Поверхности и текст ---------- */
-  --color-bg: #f0f1ee;              /* полотно: фон экрана */
-  --color-surface: #ffffff;         /* панели, карточка подписи, табло */
-  --color-surface-sunken: #f0f1ee;  /* поля ввода, подложки */
-  --color-surface-overlay: #ffffff; /* окно «телефон», справка факта */
-  --color-text: #121418;            /* «ночь»: 18,4 : 1 на белом, 16,3 : 1 на полотне */
-  --color-text-muted: #565e68;      /* 6,6 : 1 на белом, 5,8 : 1 на полотне — подписи полей, время */
+  --color-bg: #f3f4f7;              /* полотно: фон экрана */
+  --color-surface: #ffffff;         /* карточки, панели */
+  --color-surface-sunken: #eef0f4;  /* подложки, поля ввода в покое */
+  --color-surface-raised: #ffffff;
+  --color-surface-overlay: #ffffff; /* всплывающее: справка факта, панель */
+  --color-text: #0f1728;            /* «ночь»: 17,6 : 1 на белом, 16,0 : 1 на полотне */
+  --color-text-muted: #556070;      /* 6,4 : 1 на белом, 5,8 : 1 на полотне */
+  --color-text-subtle: #6b7585;     /* 4,6 : 1 на белом — только мелкие подписи рядом с основным текстом */
   --color-text-inverse: #ffffff;
-  --color-border: #dcdfdb;          /* разделители строк, декоративные линии */
-  --color-border-strong: #7f868f;   /* «путь»: рамки полей, ещё не пройденные отрезки; 3,7 : 1 на белом, 3,2 : 1 на полотне */
-  --color-focus: #b83c0a;           /* кольцо фокуса — сигнальным: «здесь вы» */
-  --color-link: #121418;
-  --color-disabled: #565e68;          /* текст неактивного элемента: 5,3 : 1 на disabled-surface */
-  --color-disabled-surface: #e6e8e4;  /* фон неактивной кнопки; без прозрачности */
+  --color-border: #e3e6ec;          /* разделители, кромки карточек */
+  --color-border-strong: #8690a2;   /* рамки полей: 3,3 : 1 на белом */
+  --color-focus: #2f54eb;
+  --color-link: #2443c4;            /* 7,6 : 1 на белом */
+  --color-disabled: #6b7585;
+  --color-disabled-surface: #e6e9ef;
 
-  /* ---------- Сигнал: «нужны вы» — единственный яркий цвет на экране ---------- */
-  --color-signal: #b83c0a;          /* 5,7 : 1 на белом, 5,0 : 1 на полотне */
-  --color-signal-surface: #fbede6;  /* сигнал на этом фоне — 5,0 : 1 */
+  /* ---------- Цвет банка: василёк ---------- */
+  --color-brand: #2f54eb;           /* 5,3 : 1 на белом; белый текст на нём — 5,3 : 1 */
+  --color-brand-strong: #2443c4;    /* наведение и нажатие */
+  --color-brand-surface: #eef2ff;   /* активный пункт навигации, плашки */
+  --color-brand-border: #c9d4fb;
+  --color-on-brand: #ffffff;
+
+  /* ---------- «Ночь»: поверхность человека в карточке подписи и «телефон» ---------- */
+  --color-night: #111827;
+  --color-night-raised: #1c2536;
+  --color-night-border: #2c3648;
+  --color-on-night: #ffffff;
+  --color-on-night-muted: #aab4c5;  /* 8,5 : 1 на «ночи» */
+
+  /* ---------- Сигнал: «нужны вы» — единственный оранжевый на экране ---------- */
+  --color-signal: #c2410c;          /* 5,2 : 1 на белом */
+  --color-signal-strong: #9a3412;
+  --color-signal-bright: #f97316;   /* на «ночи»: кнопка подписи, 7,0 : 1 к «ночи»; текст на ней — «ночь» */
+  --color-signal-surface: #fff3ea;
+  --color-signal-border: #f6cdb2;
 
   /* ---------- Смысл: кто подготовил, кто подписал, откуда цифра ---------- */
-  --color-agent: #121418;           /* подготовил помощник: пунктир линии и рамки черновика */
+  --color-agent: #5d6b85;           /* подготовил помощник: пунктир */
   --color-agent-surface: #ffffff;
-  --color-human: #121418;           /* действие человека: кнопка «Подписать платёж», сплошная рамка зоны подписи */
-  --color-human-surface: #ffffff;
-  --color-on-human: #ffffff;        /* текст на кнопке человека, 18,4 : 1 */
-  --color-source: #565e68;          /* пунктирное подчёркивание цифры-ссылки на факт */
-  --color-source-surface: #e6e8e4;  /* подсветка остановки, на которую указывает факт */
+  --color-human: #111827;           /* действие человека: сплошная линия */
+  --color-human-surface: #111827;
+  --color-on-human: #ffffff;
+  --color-source: #8690a2;          /* пунктирное подчёркивание цифры-ссылки на факт */
+  --color-source-surface: #eef2ff;  /* подсветка шага, на который указывает факт */
 
   /* ---------- Тона ---------- */
-  --color-ok: #12704a;              /* «прибыл»: исполнен */
-  --color-ok-surface: #e4f2ea;
-  --color-warn: #8a5200;
-  --color-warn-surface: #fbf0dc;
-  --color-danger: #b42318;          /* «стоп»: отклонён, ошибка */
-  --color-danger-surface: #fbe7e5;
-  --color-info: #121418;            /* справка — «ночью» на полотне, без синевы */
-  --color-info-surface: #f0f1ee;
-  --color-neutral: #565e68;
-  --color-neutral-surface: #e6e8e4;
+  --color-ok: #0b7a53;              /* 5,4 : 1 на белом */
+  --color-ok-surface: #e7f5ee;
+  --color-warn: #8f5800;            /* 5,9 : 1 на белом */
+  --color-warn-surface: #fdf3dc;
+  --color-danger: #b42318;
+  --color-danger-surface: #fdeceb;
+  --color-info: #2443c4;
+  --color-info-surface: #eef2ff;
+  --color-neutral: #556070;
+  --color-neutral-surface: #eef0f4;
 
   /* ---------- Статусы документа (docs/05, раздел 4.3) ---------- */
   --color-status-draft: var(--color-neutral);
   --color-status-draft-surface: var(--color-neutral-surface);
-  --color-status-awaiting: var(--color-signal);          /* ворота подписи: ждёт человека */
+  --color-status-awaiting: var(--color-signal);
   --color-status-awaiting-surface: var(--color-signal-surface);
-  --color-status-signed: var(--color-text);
-  --color-status-signed-surface: var(--color-neutral-surface);
-  --color-status-accepted: var(--color-text);
-  --color-status-accepted-surface: var(--color-neutral-surface);
+  --color-status-signed: var(--color-info);
+  --color-status-signed-surface: var(--color-info-surface);
+  --color-status-accepted: var(--color-info);
+  --color-status-accepted-surface: var(--color-info-surface);
   --color-status-executed: var(--color-ok);
   --color-status-executed-surface: var(--color-ok-surface);
   --color-status-rejected: var(--color-danger);
@@ -73,7 +92,7 @@
   --color-check-pass: var(--color-ok);
   --color-check-warn: var(--color-warn);
   --color-check-fail: var(--color-danger);
-  --color-check-unknown: var(--color-neutral);   /* not_checked — «не смог проверить», не то же, что «в порядке» */
+  --color-check-unknown: var(--color-neutral);
   --color-check-unknown-surface: var(--color-neutral-surface);
   --color-light-green: var(--color-ok);
   --color-light-yellow: var(--color-warn);
@@ -83,35 +102,58 @@
   --color-amount-in: var(--color-ok);   /* поступление; знак «+» пишется всегда, цвет — второй признак */
   --color-amount-out: var(--color-text);
 
+  /* ---------- Категории: один ряд — близкая светлота, разный тон; текст значка — тёмный вариант ---------- */
+  --cat-groceries: #2f9e44;   --cat-groceries-ink: #1f7a33;  --cat-groceries-surface: #e9f6ec;
+  --cat-cafe: #e8590c;        --cat-cafe-ink: #b3440a;       --cat-cafe-surface: #fdeee4;
+  --cat-fuel: #1c7ed6;        --cat-fuel-ink: #1565ad;       --cat-fuel-surface: #e7f1fb;
+  --cat-transport: #0c8599;   --cat-transport-ink: #0a6c7c;  --cat-transport-surface: #e3f4f7;
+  --cat-travel: #7048e8;      --cat-travel-ink: #5a36c9;     --cat-travel-surface: #efeafd;
+  --cat-telecom: #1098ad;     --cat-telecom-ink: #0b7889;    --cat-telecom-surface: #e2f5f8;
+  --cat-rent: #ae3ec9;        --cat-rent-ink: #8b2fa3;       --cat-rent-surface: #f6e9fa;
+  --cat-suppliers: #4263eb;   --cat-suppliers-ink: #2f4bc4;  --cat-suppliers-surface: #e9edfd;
+  --cat-ads: #d6336c;         --cat-ads-ink: #ad2556;        --cat-ads-surface: #fbe8ef;
+  --cat-taxes: #5c6f8a;       --cat-taxes-ink: #46566e;      --cat-taxes-surface: #ebeef3;
+  --cat-salary: #099268;      --cat-salary-ink: #077552;     --cat-salary-surface: #e3f5ef;
+  --cat-fees: #868e96;        --cat-fees-ink: #5f676f;       --cat-fees-surface: #eff1f3;
+  --cat-cash: #b08900;        --cat-cash-ink: #8a6b00;       --cat-cash-surface: #faf2d9;
+  --cat-credit: #c2255c;      --cat-credit-ink: #9c1c49;     --cat-credit-surface: #fae6ee;
+  --cat-other: #7b8494;       --cat-other-ink: #586172;      --cat-other-surface: #eef0f4;
+  --cat-none: #9aa3b2;        --cat-none-ink: #586172;       --cat-none-surface: #f1f3f6;
+  --cat-income: #0b7a53;      --cat-income-ink: #0b7a53;     --cat-income-surface: #e7f5ee;
+  --cat-transfer: #556070;    --cat-transfer-ink: #556070;   --cat-transfer-surface: #eef0f4;
+
   /* ---------- Линии маршрута: до подписи и после ---------- */
   --line-prepared: dashed;  /* подготовил помощник, деньги не двигались */
   --line-done: solid;       /* после подписи человека */
-  --line-width: 2px;        /* пунктир и ещё не пройденный путь */
-  --line-width-done: 4px;   /* пройденный путь после подписи */
-  --route-dot: 14px;        /* точка остановки */
-  --route-dot-final: 18px;  /* «Исполнен» */
-  --route-gate-w: 28px;     /* ворота подписи */
-  --route-gate-h: 32px;
-  --route-label-w: 7rem;    /* колонка названий остановок в вертикальном маршруте */
+  --line-width: 2px;
+  --line-width-done: 3px;
+  --route-dot: 10px;
+  --route-dot-final: 14px;
+  --route-gate-w: 24px;
+  --route-gate-h: 24px;
+  --route-label-w: 7rem;
 
   /* ---------- Шрифт ---------- */
-  /* Fira Sans и Fira Sans Condensed (OFL, @fontsource): «ў», «і» есть; цифры по умолчанию пропорциональные,
-     поэтому у всех чисел — tabular-nums (классы .num, .amount, .iban в base.css). */
-  --font-sans: "Fira Sans", "Segoe UI", system-ui, sans-serif;
-  --font-display: "Fira Sans Condensed", "Fira Sans", "Segoe UI", system-ui, sans-serif; /* заголовки, остановки, крупные суммы */
+  /* Inter (OFL, @fontsource-variable/inter): кириллица с «ў», «і»; табличные цифры — font-feature tnum. */
+  --font-sans: "Inter Variable", "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Inter Variable", "Inter", "Segoe UI", system-ui, sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", "Consolas", monospace; /* только trace_id в журнале */
   --font-numeric: tabular-nums lining-nums;
+  --tracking-tight: -0.02em;  /* крупные числа и заголовки */
+  --tracking-caps: 0.04em;    /* мелкие подписи-рубрики */
 
-  --text-xs: 0.75rem;     /* 12 — только служебные метки, не суммы */
-  --text-sm: 0.875rem;    /* 14 — подписи полей, время */
-  --text-md: 1rem;        /* 16 — основной текст, названия остановок */
-  --text-lg: 1.125rem;    /* 18 — текст ответа помощника, получатель в карточке */
-  --text-xl: 1.375rem;    /* 22 — заголовки разделов */
-  --text-2xl: 1.75rem;    /* 28 — заголовок экрана, код в окне «телефон» */
-  --text-amount: 2rem;          /* 32 — «Спишется» в карточке подписи */
+  --text-xs: 0.75rem;     /* 12 — рубрики, метки */
+  --text-sm: 0.8125rem;   /* 13 — подписи полей, время */
+  --text-md: 0.9375rem;   /* 15 — основной текст интерфейса */
+  --text-lg: 1.0625rem;   /* 17 — текст ответа помощника */
+  --text-xl: 1.25rem;     /* 20 — заголовки карточек */
+  --text-2xl: 1.625rem;   /* 26 — заголовок экрана */
+  --text-3xl: 2rem;       /* 32 — приветствие */
+  --text-amount: 2.25rem;       /* 36 — «Спишется» в карточке подписи */
   --text-amount-hero: 2.5rem;   /* 40 — остаток главного счёта */
 
   --leading-tight: 1.2;
+  --leading-snug: 1.35;
   --leading-normal: 1.5;
 
   --weight-regular: 400;
@@ -131,38 +173,46 @@
   --space-16: 4rem;    /* 64 */
 
   /* ---------- Скругления, рамки, тени ---------- */
-  --radius-sm: 3px;
-  --radius-md: 3px;
-  --radius-lg: 3px;    /* маршрут и документы — без «мягких» карточек */
+  --radius-xs: 6px;    /* метки, плашки статуса */
+  --radius-sm: 8px;    /* поля, мелкие кнопки, строки таблиц при наведении */
+  --radius-md: 12px;   /* кнопки, плитки значков, чипы */
+  --radius-lg: 16px;   /* карточки-объекты: счёт, находка, ответ */
+  --radius-xl: 20px;   /* карточка подписи, «телефон» */
   --radius-pill: 999px;
   --border-thin: 1px;
   --border-thick: 2px;
-  --border-human: 3px; /* сплошная рамка зоны «Подписываете вы» */
+  --border-human: 2px;
   --shadow-none: none;
-  --shadow-overlay: 0 8px 24px rgb(18 20 24 / 0.16), 0 1px 3px rgb(18 20 24 / 0.12); /* только «телефон» и справка факта */
+  --shadow-card: 0 1px 2px rgb(15 23 40 / 0.05), 0 2px 8px rgb(15 23 40 / 0.04);
+  --shadow-raised: 0 2px 4px rgb(15 23 40 / 0.06), 0 12px 28px rgb(15 23 40 / 0.1);
+  --shadow-overlay: 0 4px 10px rgb(15 23 40 / 0.08), 0 20px 48px rgb(15 23 40 / 0.18);
+  --shadow-focus: 0 0 0 3px rgb(47 84 235 / 0.24);
 
   /* ---------- Раскладка ---------- */
-  --layout-max: 1440px;
-  --layout-nav: 15rem;        /* левая навигация банка */
-  --layout-assistant: 38rem;  /* устарело: раскладка «помощник — главный» ниже (work/DESIGN.md 6.28) */
-  --layout-rail: 360px;       /* колонка банка слева: счета, на подписи, последние операции, «телефон» */
-  --layout-conv: 880px;       /* колонка разговора по центру области помощника */
-  --layout-header: 56px;      /* шапка банка */
-  --layout-sign-human: 300px; /* правая половина карточки подписи («Подписываете вы») */
-  --opacity-past: 0.55;       /* прошлые ответы в разговоре, кроме ждущих подписи; текст остаётся AA только как фон — не для ввода */
-  --text-headline: 2.75rem;   /* 44 — главное число ответа-чтения */
-  --text-request: 1.375rem;   /* 22 — реплика человека в разговоре */
-  --text-answer: 1.125rem;    /* 18 — итог ответа */
-  --text-table: 1rem;         /* 16 — таблица ответа-чтения */
-  --layout-form: 24rem;       /* форма входа и другие одиночные формы */
-  --tap-min: 44px;            /* минимальная цель нажатия на 390 px */
-  --breakpoint-wide: 1024px;  /* справочно: в @media переменные не работают, пишем 1024px */
+  --layout-max: 1680px;
+  --layout-nav: 248px;        /* левая навигация банка */
+  --layout-aside: 364px;      /* правая колонка главного экрана: счета, на подписи, платежи, «телефон» */
+  --layout-assistant: 38rem;
+  --layout-rail: 348px;
+  --layout-conv: 800px;       /* колонка разговора */
+  --layout-page: 1120px;      /* ширина содержимого страниц: выписка, аналитика */
+  --layout-header: 60px;
+  --layout-sign-human: 304px; /* правая половина карточки подписи («Подписываете вы») */
+  --opacity-past: 1;          /* прошлые ответы больше не блекнут: они складываются в компактный вид */
+  --text-headline: 2.5rem;    /* 40 — главное число ответа-чтения */
+  --text-request: 1rem;       /* реплика человека */
+  --text-answer: 1.0625rem;   /* 17 — итог ответа */
+  --text-table: 0.9375rem;    /* 15 — таблица ответа-чтения */
+  --layout-form: 24rem;
+  --tap-min: 44px;
+  --breakpoint-wide: 1024px;  /* справочно: в @media переменные не работают */
 
   /* ---------- Движение ---------- */
   --motion-fast: 120ms;     /* ответ на нажатие */
-  --motion-base: 200ms;     /* раскрытие шага, панели, появление сообщения в «телефоне» */
-  --motion-stage: 600ms;    /* один поставленный момент: ворота закрываются, линия становится сплошной */
+  --motion-base: 200ms;     /* раскрытие, панели */
+  --motion-stage: 700ms;    /* один поставленный момент: пунктир становится сплошной линией */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
   /* ---------- Слои ---------- */
   --z-sticky: 10;
@@ -170,17 +220,21 @@
   --z-phone: 200;
 }
 
-/* Экран 1920 и шире (проектор, монитор жюри): разговор крупнее, колонка банка шире. */
+/* Экран 1920 и шире (проектор, монитор жюри): чуть крупнее разговор и шире колонки. */
 @media (min-width: 1700px) {
   :root {
-    --layout-rail: 400px;
-    --layout-conv: 1000px;
-    --layout-sign-human: 320px;
-    --text-headline: 3.25rem; /* 52 */
-    --text-request: 1.5rem;   /* 24 */
-    --text-answer: 1.25rem;   /* 20 */
-    --text-table: 1.0625rem;  /* 17 */
-    --text-amount: 2.5rem;    /* 40 — «Спишется» в карточке подписи */
+    --layout-nav: 264px;
+    --layout-aside: 400px;
+    --layout-rail: 384px;
+    --layout-conv: 880px;
+    --layout-page: 1280px;
+    --layout-sign-human: 328px;
+    --text-md: 1rem;
+    --text-lg: 1.125rem;
+    --text-headline: 2.875rem;
+    --text-answer: 1.125rem;
+    --text-table: 1rem;
+    --text-amount: 2.5rem;
   }
 }
 

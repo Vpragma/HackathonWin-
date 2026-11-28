@@ -29,12 +29,12 @@ test("платёж Ковалёву: маршрут, ворота подписи
   await login(page, mobile);
   await ask(page, "Заплати Ковалёву 800 за аренду");
 
-  // Маршрут одной линией: остановки помощника → ворота «Подпись — нужны вы» → «Принят банком» → «Исполнен».
+  // Сначала результат — карточка подписи; ход работы — одной строкой, по нажатию раскрывается в шаги.
+  const proc = page.locator("button.proc").first();
+  await expect(proc).toContainText("Выполнил 4 из 4");
+  await proc.click();
   const route = page.getByRole("list", { name: "План" }).first();
-  const gate = route.locator('.stop--gate[data-gate="waiting"]');
-  await expect(gate).toContainText("Подпись — нужны вы");
   await expect(route.locator('.stop[data-stop="done"]')).toHaveCount(4);
-  await expect(route.locator('.stop[data-path="pending"]')).toHaveCount(2);
 
   const card = page.getByRole("region", { name: /Платёжное поручение № 58/ });
   await expect(card).toBeVisible();
@@ -61,20 +61,23 @@ test("платёж Ковалёву: маршрут, ворота подписи
   // Человек переносит код сам.
   await codeInput.fill(code);
   await card.getByRole("button", { name: "Подписать платёж" }).click();
-  await expect(route.locator('.stop--gate[data-gate="signed"]')).toContainText("Подписан");
+  const done = page.locator(".sign-card--done").first();
+  await expect(done).toContainText("Подписан");
   await expect(page.locator(".doc-path__result")).toContainText("исполнил", { timeout: 15_000 });
-  await expect(route.locator('.stop[data-path="executed"]')).toBeVisible();
-  // После подписи сигнала нет: ворота — «ночью».
-  await expect(route.locator('.stop--gate[data-gate="waiting"]')).toHaveCount(0);
+  await expect(done.locator('.stop[data-path="executed"]')).toBeVisible();
+  // После подписи кнопки подписи больше нет.
+  await expect(page.getByRole("button", { name: "Подписать платёж" })).toHaveCount(0);
   await phone.getByRole("button", { name: /Телефон, демо/ }).click();
-  await route.scrollIntoViewIfNeeded();
+  await done.scrollIntoViewIfNeeded();
   await snap(page, info, "07-document-path");
 
-  if (mobile) await page.getByRole("button", { name: "Документы", exact: true }).click();
+  // Исполненный документ больше не ждёт человека: в «Ждут вашей подписи» его нет, в документах он «Исполнен».
+  if (mobile) await page.getByRole("button", { name: "Обзор", exact: true }).click();
+  await expect(page.locator(".awaiting-row").filter({ hasText: "№ 58" })).toHaveCount(0);
+  // В названии пункта навигации есть счётчик документов на подписи, поэтому на широком экране — по началу имени.
+  await page.getByRole("link", { name: mobile ? /^Документы$/ : /^Платежи и документы/ }).click();
   const row = page.locator(".doc-row").filter({ hasText: "№ 58" });
   await expect(row).toContainText("Исполнен");
-  // Исполненный документ больше не ждёт человека — в колонке банка его нет.
-  await expect(page.locator(".rail-doc").filter({ hasText: "№ 58" })).toHaveCount(0);
 });
 
 test("не хватает денег — разбор ошибки по четырём пунктам, черновик не создан", async ({ page }, info) => {

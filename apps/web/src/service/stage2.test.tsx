@@ -85,8 +85,8 @@ describe("этап 2", () => {
   it("пульт закрыт у банка — кнопки пульта нет", async () => {
     const api = await loggedIn();
     api.service.faults = async () => null;
-    const { HomeScreen } = await import("../screens/HomeScreen");
-    wrap(api, <HomeScreen />);
+    const { AppRoutes } = await import("../App");
+    wrap(api, <AppRoutes />);
     await screen.findAllByText("ИП Кравченко О. Н.");
     await waitFor(() => expect(screen.queryByRole("button", { name: t("faults.title") })).toBeNull());
   });

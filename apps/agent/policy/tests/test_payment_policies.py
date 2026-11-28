@@ -32,7 +32,7 @@ IBAN = "BY44XUCB30130000000200010001"
 
 def cp(**over) -> Counterparty:
     base = {"id": CP, "name": "ИП Ковалёв Сергей Михайлович", "unp": "991000029", "iban": IBAN, "bic": "XUCBBY2X",
-            "bank_name": "Учебный банк", "kind": "individual_entrepreneur", "is_new": False, "payments_count": 11,
+            "bank_name": "Банк Вежа", "kind": "individual_entrepreneur", "is_new": False, "payments_count": 11,
             "last_payment_at": TODAY - timedelta(days=20), "usual_amount": D("800.00")}  # fmt: skip
     base.update(over)
     return Counterparty(**base)

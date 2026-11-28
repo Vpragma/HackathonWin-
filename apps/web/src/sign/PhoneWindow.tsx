@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../api/errors";
 import type { PhoneMessage } from "../contracts/bank";
 import { BankText } from "../components/BankText";
+import { Icon } from "../components/Icon";
 import { formatTime } from "../format/date";
 import { useSession } from "../session/SessionProvider";
 import { t } from "../texts";
@@ -75,6 +76,7 @@ export function PhoneWindow({ pollMs = 1500, collapseMs = 30_000 }: { pollMs?: n
   return (
     <aside className="phone" data-has={latest ? "true" : undefined} data-open={open ? "true" : undefined} aria-label={t("phone.demo_title")}>
       <button type="button" className="phone__head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <Icon name="phone" size={18} />
         <span className="phone__title">{t("phone.demo_title")}</span>
         {!open && unseen > 0 ? <span className="phone__count num">{t("phone.new_count", { count: String(unseen) })}</span> : null}
         {!open && unseen === 0 && !latest ? <span className="phone__count">{t("phone.empty")}</span> : null}

@@ -30,7 +30,8 @@ test("пульт сбоев: «Не хватает денег» → разбор
   await expect(panel.locator(".faults__item")).toHaveCount(1);
   await snap(page, info, "13-faults", STAGE);
   await closePanel(page);
-  await expect(page.getByText(/Сбоев: 1/)).toBeVisible();
+  // Счётчик сбоев есть и в навигации, и в шапке телефона: на экране виден один из них.
+  await expect(page.getByText(/Сбоев: 1/).filter({ visible: true })).toHaveCount(1);
 
   await openAssistant(page, info);
   await ask(page, "Заплати Ковалёву 800 за аренду");
@@ -78,14 +79,14 @@ test("«Почему так?», журнал запроса, «Что видел
   await ask(page, "Заплати Ковалёву 800 за аренду");
   const turn = page.locator("article.turn").last();
 
-  // Шаги и проверки — под ответом.
-  await turn.getByRole("button", { name: "Шаги и проверки" }).click();
+  // «Почему так?» раскрывает допущения, проверки и источники цифр под ответом.
+  await turn.getByRole("button", { name: "Почему так?" }).click();
   await expect(turn.locator(".why-details")).toBeVisible();
   await turn.locator(".why-details").scrollIntoViewIfNeeded();
   await snap(page, info, "16-why", STAGE);
 
-  // Полный след — служебная панель слева: события по порядку.
-  await turn.getByRole("button", { name: "Полный след" }).click();
+  // Журнал запроса — служебная панель: события по порядку.
+  await turn.getByRole("button", { name: "Журнал запроса" }).click();
   const journal = page.getByRole("dialog", { name: "Журнал запроса" });
   await expect(journal.locator(".journal__table tbody tr").first()).toBeVisible();
   await snap(page, info, "17-journal", STAGE);

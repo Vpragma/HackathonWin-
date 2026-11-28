@@ -25,18 +25,23 @@ test("вход → остатки → платёж Ковалёву → подп
   await expect(first.locator(".fact-source")).toBeVisible();
   await snap(page, info, "03-assistant");
 
-  // 2. «Заплати Ковалёву 800 за аренду» — план и шаги, ворота подписи, карточка с полями из банка.
+  // 2. «Заплати Ковалёву 800 за аренду» — сначала результат: карточка подписи с полями из банка;
+  //    ход работы — одной строкой, шаги раскрываются по нажатию.
   await ask(page, "Заплати Ковалёву 800 за аренду");
   const turn = page.locator("article.turn").nth(1);
-  const route = turn.getByRole("list", { name: "План" });
-  await expect(route.locator('.stop--gate[data-gate="waiting"]')).toBeVisible();
+  const proc = turn.locator("button.proc");
+  await expect(proc).toContainText("Выполнил");
   const card = turn.getByRole("region", { name: /Платёжное поручение № \d+/ });
   await expect(card).toContainText("Ковалёв");
   await expect(card).toContainText("800,00 BYN");
   const number = /№ (\d+)/.exec((await card.getByRole("heading").first().textContent()) ?? "")?.[1];
   expect(number, "номер черновика из банка").toBeTruthy();
+  await proc.click();
+  const route = turn.getByRole("list", { name: "План" });
+  await expect(route).toContainText("Остаток и комиссия");
   await route.scrollIntoViewIfNeeded();
   await snap(page, info, "04-chat-plan");
+  await proc.click();
   await card.scrollIntoViewIfNeeded();
   await snap(page, info, "05-sign-card");
 
@@ -54,11 +59,12 @@ test("вход → остатки → платёж Ковалёву → подп
   await card.getByRole("button", { name: "Подписать платёж" }).click();
 
   // 4. Путь документа по статусам до «исполнен» — опросом модуля подтверждения.
-  await expect(route.locator('.stop--gate[data-gate="signed"]')).toBeVisible();
+  const done = turn.locator(".sign-card--done");
+  await expect(done).toBeVisible();
   await expect(turn.locator(".doc-path__result")).toContainText("исполнил", { timeout: 30_000 });
-  await expect(route.locator('.stop[data-path="executed"]')).toBeVisible();
+  await expect(done.locator('.stop[data-path="executed"]')).toBeVisible();
   await phone.getByRole("button", { name: /Телефон, демо/ }).click();
-  await route.scrollIntoViewIfNeeded();
+  await done.scrollIntoViewIfNeeded();
   await snap(page, info, "07-document-path");
 
   // 5. Вопрос о статусе — помощник отвечает по данным банка.
@@ -67,15 +73,15 @@ test("вход → остатки → платёж Ковалёву → подп
 
   // 6. Отмена другого черновика (ТехноИнструмент из демо-данных) — документ в банке становится «Отменён».
   await openBank(page, info);
-  const draft = page.locator(".rail-doc").filter({ hasText: "ТехноИнструмент" }).first();
+  const draft = page.locator(".awaiting-row").filter({ hasText: "ТехноИнструмент" }).first();
   await expect(draft).toBeVisible();
-  const other = /№ (\d+)/.exec((await draft.locator(".rail-doc__title").textContent()) ?? "")?.[1];
+  const other = /№ (\d+)/.exec((await draft.textContent()) ?? "")?.[1];
   expect(other).toBeTruthy();
   await openAssistant(page, info);
   await ask(page, `Отмени платёж № ${other}`);
   // Отменённый документ больше не ждёт человека: он уходит из «Ждут подписи» и виден в «Все документы».
   await openBank(page, info);
-  await expect(page.locator(".rail-doc").filter({ hasText: `№ ${other}` })).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator(".awaiting-row").filter({ hasText: `№ ${other}` })).toHaveCount(0, { timeout: 15_000 });
   await page.getByRole("link", { name: /Все документы/ }).click();
   await expect(page.locator(".doc-row").filter({ hasText: `№ ${other}` }).first()).toContainText("Отменён");
 });

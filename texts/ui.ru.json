@@ -45,7 +45,17 @@
     "statements": "Выписки",
     "calendar": "Календарь платежей",
     "assistant": "Помощник",
-    "menu": "Меню"
+    "menu": "Меню",
+    "payments_documents": "Платежи и документы",
+    "statement": "Выписка",
+    "analytics": "Аналитика",
+    "cards": "Карты",
+    "credits": "Кредиты",
+    "overview": "Обзор",
+    "demo_data": "демо-данные",
+    "main": "Разделы банка",
+    "for_business": "для бизнеса",
+    "service": "Пульт сбоев"
   },
   "login": {
     "title": "Вход в интернет-банк",
@@ -250,7 +260,14 @@
       "_about": "Подпись под итогом по AgentResponse.summary_reason (Р-47). no_model — не ошибка, подписи нет.",
       "number_mismatch": "Итог собран по шаблону: в тексте модели было число без источника.",
       "model_error": "Итог собран по шаблону: модель не ответила."
-    }
+    },
+    "process": "Выполнил {done} из {total}",
+    "process_running": "Работаю: {step}",
+    "process_show": "Показать шаги",
+    "process_hide": "Свернуть шаги",
+    "assumed": "Предположил",
+    "took": "{seconds} с",
+    "fact_names": "{left} − {right}"
   },
   "sign": {
     "title": "{doc_type} № {doc_number}",
@@ -425,7 +442,16 @@
       "prepare_again": "Подготовить заново",
       "prepare_again_message": "Подготовь платёж № {doc_number} заново",
       "signed_line": "{title}, {amount}",
-      "open_document": "Открыть документ"
+      "open_document": "Открыть документ",
+      "seam_prepared": "Подготовил помощник",
+      "seam_human": "Подписываете вы",
+      "remains": "Останется на счёте",
+      "checks_passed_one": "{count} проверка пройдена",
+      "checks_passed_few": "{count} проверки пройдены",
+      "checks_passed_many": "{count} проверок пройдено",
+      "details_show": "Реквизиты",
+      "details_hide": "Свернуть реквизиты",
+      "from_account": "Со счёта {account}"
     },
     "path": {
       "_about": "Путь документа по статусам (work/DESIGN.md, 6.5). Ключи завёл dev-web, формулировки вычитал editor.",
@@ -976,5 +1002,89 @@
       "journal_export": "Выгрузить журнал"
     },
     "empty": "Данных за период нет."
+  },
+  "dash": {
+    "_about": "Главный экран нового вида (docs/11, раздел 4): приветствие, поле «Что сделать?», остатки, подпись, ближайшие платежи, находки.",
+    "greeting": {
+      "morning": "Доброе утро, {name}",
+      "day": "Добрый день, {name}",
+      "evening": "Добрый вечер, {name}",
+      "night": "Доброй ночи, {name}"
+    },
+    "today_line": "{weekday}, {date}",
+    "weekdays": [
+      "Воскресенье",
+      "Понедельник",
+      "Вторник",
+      "Среда",
+      "Четверг",
+      "Пятница",
+      "Суббота"
+    ],
+    "ask_title": "Что сделать?",
+    "ask_placeholder": "Например: оплати счёт от Белмебельторга",
+    "ask_hint": "Помощник готовит операции. Каждый платёж подписываете вы.",
+    "balance_title": "Основной счёт",
+    "available_now": "Доступно сейчас",
+    "accounts_all": "Все счета",
+    "awaiting_title": "Ждут вашей подписи",
+    "awaiting_empty": "На подписи ничего нет.",
+    "awaiting_open": "Открыть",
+    "awaiting_more": "Все документы",
+    "upcoming_title": "Ближайшие платежи",
+    "upcoming_due": "до {date}",
+    "upcoming_empty": "В ближайший месяц обязательных платежей нет.",
+    "upcoming_source": "По календарю обязательных платежей банка",
+    "insights_title": "Помощник заметил",
+    "insight": {
+      "rejected_title": "Платёж № {doc_number} отклонён банком",
+      "rejected_text": "Деньги не списаны. Узнайте причину и что делать дальше.",
+      "rejected_ask": "Почему отклонили платёж № {doc_number} и что делать?",
+      "invoices_title": "Счетов к оплате на этой неделе: {count}",
+      "invoices_text": "Покажу сроки и суммы и проверю, хватит ли денег.",
+      "invoices_ask": "Что нужно оплатить на этой неделе?",
+      "obligation_title": "{title}",
+      "obligation_text": "{amount} до {date}. Проверю, хватит ли денег на счёте.",
+      "obligation_ask": "Хватит ли денег до конца месяца?",
+      "drafts_title": "Черновиков на подписи: {count}",
+      "drafts_text": "Подписать может только вы — кодом из SMS.",
+      "drafts_ask": "Покажи неподписанные платежи"
+    },
+    "ask_action": "Спросить",
+    "recent_title": "Последние операции",
+    "see_all": "Все",
+    "ask_bar_placeholder": "Спросите помощника: остатки, платёж, выписка",
+    "back_to_overview": "К обзору",
+    "to_assistant": "К разговору"
+  },
+  "lists": {
+    "_about": "Списки операций и документов нового вида: группы по датам, категория значком и словом.",
+    "today": "Сегодня",
+    "yesterday": "Вчера",
+    "categories": {
+      "groceries": "Продукты",
+      "cafe": "Кафе и рестораны",
+      "fuel": "Топливо",
+      "transport": "Транспорт и такси",
+      "travel": "Поездки",
+      "telecom": "Связь и интернет",
+      "rent": "Аренда",
+      "suppliers": "Поставщики и товары",
+      "ads": "Реклама и сервисы",
+      "taxes": "Налоги и взносы",
+      "salary": "Зарплата",
+      "fees": "Комиссии банка",
+      "cash": "Наличные",
+      "other": "Прочее",
+      "none": "Без категории",
+      "income": "Поступления",
+      "transfer": "Свои переводы",
+      "credit": "Кредит"
+    },
+    "by_agent": "подготовил помощник",
+    "by_human": "создано вами",
+    "documents_empty": "Документов пока нет.",
+    "doc_open": "Открыть документ № {doc_number}",
+    "doc_short": "№ {doc_number} от {date}"
   }
 }
