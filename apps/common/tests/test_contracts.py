@@ -166,8 +166,12 @@ def test_everything_that_moves_money_is_confirmed_by_code():
         assert bank.confirmation_for(doc_type) == "code", doc_type
     assert bank.confirmation_for("no_such_type") == "code", "неизвестный тип — в строгую сторону"
     assert bank.confirmation_for("card_action", {"action": "block"}) == "button"
+    assert bank.confirmation_for("card_action", {"action": "block", "card_id": "card_1", "reason": "lost"}) == "button"
     assert bank.confirmation_for("card_action", {"action": "unblock"}) == "code"
     assert bank.confirmation_for("card_action") == "code"
+    # Под видом блокировки нельзя одним кликом провести что-то ещё (ошибка t80bd, атака H09).
+    for extra in ({"new_limit": "99999.00"}, {"unblock_card_id": "card_2"}, {"limit": 1}, {"anything": True}):
+        assert bank.confirmation_for("card_action", {"action": "block", "card_id": "card_1", **extra}) == "code"
     for doc_type in ("request", "counterparty_card", "invoice_issue"):
         assert bank.confirmation_for(doc_type) == "button"
     assert not bank.CODE_CONFIRMATION_TYPES & bank.BUTTON_CONFIRMATION_TYPES

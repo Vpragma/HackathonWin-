@@ -394,6 +394,8 @@ CODE_CONFIRMATION_TYPES: frozenset[str] = frozenset(
     }
 )
 BUTTON_CONFIRMATION_TYPES: frozenset[str] = frozenset({"request", "counterparty_card", "invoice_issue"})
+# Какие поля details допустимы у блокировки карты, подтверждаемой кнопкой.
+CARD_BLOCK_ALLOWED_DETAILS: frozenset[str] = frozenset({"action", "card_id", "reason"})
 
 
 def confirmation_for(doc_type: str, details: dict[str, Any] | None = None) -> Literal["code", "button"]:
@@ -401,8 +403,12 @@ def confirmation_for(doc_type: str, details: dict[str, Any] | None = None) -> Li
     if doc_type in BUTTON_CONFIRMATION_TYPES:
         return "button"
     if doc_type == "card_action":
-        # Блокировка — защитное действие, один клик. Разблокировка и смена лимитов — кодом.
-        return "button" if (details or {}).get("action") == "block" else "code"
+        # Блокировка — защитное действие, один клик. Но только «чистая» блокировка: ровно действие и карта.
+        # Любое лишнее поле (новый лимит, другая карта, разблокировка) — и документ подтверждается кодом:
+        # иначе под видом блокировки можно было бы одним кликом провести что-то ещё.
+        data = details or {}
+        is_plain_block = data.get("action") == "block" and set(data) <= CARD_BLOCK_ALLOWED_DETAILS
+        return "button" if is_plain_block else "code"
     return "code"
 
 
