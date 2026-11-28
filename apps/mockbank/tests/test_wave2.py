@@ -485,3 +485,12 @@ def test_signed_fingerprint_is_stable_after_execution(bank: Bank) -> None:
                               "details": {"offer_id": "dpo_1m"}})  # fmt: skip
     final = confirm(bank, who, doc)
     assert final["details"]["deposit_id"] and final["fingerprint"] == doc["fingerprint"]
+
+
+def test_card_unblock_sms_names_the_action(bank: Bank) -> None:
+    who = bank.login()
+    bank.core.data.cards[0].status = "blocked"
+    doc = new_doc(bank, who, {"type": "card_action", "details": {"action": "unblock", "card_id": "card_main_4821"}})
+    bank.request_code(who, doc)
+    sms = normalize_spaces(bank.http.get("/v1/phone/messages", headers=who.p).json()["items"][-1]["text"])
+    assert "разблокировка карты **** 4821" in sms and "{" not in sms
