@@ -67,6 +67,7 @@ export default defineConfig({
     // На заглушке API: быстро и детерминированно, интерфейс без сервисов.
     { name: "desktop", testDir: "e2e/mock", use: { ...devices["Desktop Edge"], ...desktop, channel, baseURL: `http://127.0.0.1:${mockWebPort}` } },
     { name: "mobile", testDir: "e2e/mock", use: { ...mobile, channel, baseURL: `http://127.0.0.1:${mockWebPort}` } },
+    { name: "wide", testDir: "e2e/mock", testMatch: "read.spec.ts", use: { ...devices["Desktop Edge"], ...wide, channel, baseURL: `http://127.0.0.1:${mockWebPort}` } },
     // На настоящих банке А и помощнике (BACKLOG 1.15).
     { name: "real-desktop", testDir: "e2e/real", use: { ...devices["Desktop Edge"], ...desktop, channel, baseURL: `http://127.0.0.1:${realWebPort}` } },
     { name: "real-mobile", testDir: "e2e/real", use: { ...mobile, channel, baseURL: `http://127.0.0.1:${realWebPort}` } },
