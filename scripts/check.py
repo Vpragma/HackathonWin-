@@ -137,8 +137,8 @@ def zones() -> dict[str, Zone]:
         "tester": Zone("tester", "тесты и сценарии", py=["tests", "evals"], evals=True, security=True),
         "security-tester": Zone("security-tester", "атаки", py=["evals/attacks"], evals=True, security=True),
         "editor": Zone("editor", "тексты", py=["texts"], lang=["texts"], texts=True),
-        "devops": Zone("devops", "служебные скрипты", py=["scripts"], lang=["scripts"], secrets=True,
-                       security=True),
+        "devops": Zone("devops", "служебные скрипты и объяснение", py=["scripts", "apps/agent/explain/views"],
+                       lang=["scripts", "apps/agent/explain/views"], secrets=True, security=True),
     }  # fmt: skip
 
 

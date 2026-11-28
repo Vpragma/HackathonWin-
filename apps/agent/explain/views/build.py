@@ -61,6 +61,24 @@ KEEP_AS_IS = {
     "created_via",
     "reason_code",
     "user",
+    "session_id",
+    "parent_id",
+    "challenge_id",
+    "tool",
+    "model",
+    "actor",
+    "event",
+    "error_code",
+    "bank",
+    "step",
+    "turn",
+    "duration_ms",
+    "tokens_in",
+    "tokens_out",
+    "cost_usd",
+    "level",
+    "source_event_id",
+    "derived_from",
 }
 
 
@@ -97,13 +115,19 @@ def plan_from(events: list[JournalEvent]) -> list[PlanStep]:
 
 
 def steps_from(events: list[JournalEvent]) -> list[StepRecord]:
+    """Шаги, как в ответе помощника: вызовы операций и их подшаги («create_payment_draft:check_balance», s2.1)."""
+    titles = {p.id: p.title for p in plan_from(events)}
     out = []
     for n, e in enumerate((e for e in events if e.event == "tool_call" and e.tool), start=1):
-        title = text(f"operations.{e.tool}.title", e.tool or "")
+        operation = (e.tool or "").split(":", 1)[0]
+        step_id = e.step or f"s{n}"
+        plan_id = "p" + step_id[1:] if step_id.startswith("s") else None
+        title = titles.get(plan_id or "") or text(f"operations.{operation}.title", operation)
         out.append(
             StepRecord(
-                id=e.step or f"s{n}",
-                operation=e.tool or "",
+                id=step_id,
+                plan_step_id=plan_id if plan_id in titles else None,
+                operation=operation,
                 title=title,
                 brief=e.result_brief or "",
                 status=STEP_STATUS.get(e.status, "ok"),
@@ -113,6 +137,11 @@ def steps_from(events: list[JournalEvent]) -> list[StepRecord]:
             )
         )
     return out
+
+
+def main_steps(steps: list[StepRecord]) -> list[StepRecord]:
+    """Только вызовы операций, без подшагов (s2, а не s2.1)."""
+    return [s for s in steps if "." not in s.id]
 
 
 def checks_from(events: list[JournalEvent]) -> list[Check]:
@@ -137,7 +166,7 @@ def confirmation_from(events: list[JournalEvent], doc: Document, user_label: str
 
 def understood_as(plan: list[PlanStep], steps: list[StepRecord]) -> str:
     """Как помощник понял запрос: какие операции он решил выполнить, по порядку и без повторов."""
-    ops = [p.operation for p in plan if p.operation] or [s.operation for s in steps]
+    ops = [p.operation for p in plan if p.operation] or [s.operation for s in main_steps(steps)]
     titles = list(dict.fromkeys(text(f"operations.{op}.title", op) for op in ops if op))
     return " → ".join(titles)
 
@@ -217,8 +246,6 @@ def why_view(
     labeler: Labeler | None = None,
 ) -> dict[str, Any]:
     """«Почему так?» в трёх уровнях: 1 — одна строка; 2 — шаги и проверки; 3 — полный след с событиями банка."""
-    ui = tx.texts().get("_ui_levels") if False else None  # noqa: SIM108 — подписи уровней берёт интерфейс из ui.ru.json
-    del ui
     msg = user_message(events)
     steps = steps_from(events)
     checks = checks_from(events)
@@ -232,7 +259,7 @@ def why_view(
         "«{request}» → шагов: {steps}, запросов к банку: {bank_calls}, проверок: {checks}, "
         "предупреждений: {warnings} → {result}",
         request=((msg.input or {}).get("text") if msg is not None and isinstance(msg.input, dict) else "") or "—",
-        steps=len(steps),
+        steps=len(main_steps(steps)),
         bank_calls=sum(e.event == "bank_response" for e in events),
         checks=len(checks),
         warnings=warnings,
@@ -244,11 +271,15 @@ def why_view(
         view["steps"] = [s.model_dump(mode="json") for s in steps]
         view["checks"] = [c.model_dump(mode="json") for c in checks]
         view["assumptions"] = [a.model_dump(mode="json") for a in assumptions or []]
-        view["signature"] = [
-            {"event": e.event, "at": e.ts.isoformat(), "status": e.status, "brief": e.result_brief or ""}
-            for e in events
-            if e.event in ("signature_requested", "signature_result", "document_status")
-        ]
+        signature: list[dict[str, Any]] = []
+        for e in events:
+            if e.event not in ("signature_requested", "signature_result", "document_status"):
+                continue
+            item = {"event": e.event, "at": e.ts.isoformat(), "status": e.status, "brief": e.result_brief or ""}
+            if signature and (signature[-1]["event"], signature[-1]["brief"]) == (item["event"], item["brief"]):
+                continue  # интерфейс опрашивает статус — одинаковые ответы подряд не повторяем
+            signature.append(item)
+        view["signature"] = signature
     if level >= 3:
         view["events"] = [e.model_dump(mode="json") for e in events]
     return mask(view, labeler or Labeler())
