@@ -1,1 +1,1 @@
-8 failed, 295 passed, 1 skipped
+27 failed, 366 passed, 1 skipped
