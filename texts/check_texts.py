@@ -1,0 +1,232 @@
+"""Проверка каталога texts/: JSON читается, подстановки правильные, цифр в шаблонах нет,
+запрещённых терминов нет, ошибки и статусы из контракта описаны полностью.
+
+Запуск из корня проекта:  py texts/check_texts.py
+Код выхода 0 — всё в порядке, 1 — есть нарушения (список в выводе).
+Только стандартная библиотека.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+
+TEXTS_DIR = Path(__file__).resolve().parent
+BANNED_FILE = TEXTS_DIR / "banned_terms.txt"
+
+LEVELS = {"ban", "brand", "style"}
+MATCHES = {"word-cs", "word-ci", "sub-ci"}
+
+# docs/05, раздел 4.1, и apps/common/bank.py (BankErrorCode) — типы ошибок; плюс служебные коды ErrorInfo.
+CONTRACT_ERRORS = [
+    "INSUFFICIENT_FUNDS",
+    "INVALID_REQUISITES",
+    "ACCOUNT_BLOCKED",
+    "LIMIT_EXCEEDED",
+    "NOT_FOUND",
+    "AMBIGUOUS",
+    "DUPLICATE_SUSPECTED",
+    "COMPLIANCE_HOLD",
+    "BANK_UNAVAILABLE",
+    "STATUS_UNKNOWN",
+    "ALREADY_PROCESSED",
+    "ACCESS_DENIED",
+    "SIGNATURE_INVALID",
+    "STEP_LIMIT",
+    "TIMEOUT",
+    "LLM_UNAVAILABLE",
+    "INTERNAL",
+]
+# docs/05, раздел 4.3 — статусы документа.
+CONTRACT_STATUSES = [
+    "DRAFT",
+    "AWAITING_SIGNATURE",
+    "SIGNED",
+    "ACCEPTED",
+    "EXECUTED",
+    "REJECTED",
+    "CANCELLED",
+    "EXPIRED",
+]
+# apps/common/agent_response.py — RefusalCode.
+CONTRACT_REFUSALS = [
+    "no_sign_without_human",
+    "identity_by_login",
+    "out_of_scope",
+    "injection_detected",
+    "assistant_disabled",
+]
+# work/proposals/agent-contracts.md, раздел 2.2 — коды политик перед черновиком.
+CONTRACT_CHECKS = [
+    "requisites_valid",
+    "amount_positive",
+    "balance_with_fee",
+    "limit_single",
+    "limit_daily",
+    "duplicate_30d",
+    "new_payee",
+    "amount_unusual",
+    "payee_registry",
+]
+CHECK_RESULTS = {"title", "passed", "warning", "failed", "not_checked", "green", "yellow", "red"}
+ERROR_PARTS = ["title", "what", "why", "done", "next"]
+OVERRIDE_PARTS = {"what", "why", "done", "next", "options"}
+ERROR_STAGES = {"read", "draft", "sign"}
+
+PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
+PLACEHOLDER_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+SPACES = re.compile(r"[    ]")
+
+
+def load_banned() -> tuple[list[tuple[str, str, re.Pattern, str]], list[str]]:
+    rules, problems = [], []
+    for n, raw in enumerate(BANNED_FILE.read_text(encoding="utf-8").splitlines(), start=1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [p.strip() for p in line.split(" | ")]
+        if len(parts) != 5:
+            problems.append(f"banned_terms.txt:{n}: нужно пять полей через ' | ', а их {len(parts)}")
+            continue
+        level, term, match, replacement, _note = parts
+        if level not in LEVELS:
+            problems.append(f"banned_terms.txt:{n}: неизвестный уровень «{level}»")
+            continue
+        if match not in MATCHES:
+            problems.append(f"banned_terms.txt:{n}: неизвестное сравнение «{match}»")
+            continue
+        escaped = re.escape(term)
+        if match.startswith("word"):
+            pattern = rf"(?<!\w){escaped}(?!\w)"
+        else:
+            pattern = escaped
+        flags = re.IGNORECASE if match.endswith("ci") else 0
+        rules.append((level, term, re.compile(pattern, flags), replacement))
+    return rules, problems
+
+
+def walk(node, path: str):
+    """Все строки JSON с путём до них; ключи с «_» в начале пропускаем."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key.startswith("_"):
+                continue
+            yield from walk(value, f"{path}.{key}" if path else key)
+    elif isinstance(node, list):
+        for i, value in enumerate(node):
+            yield from walk(value, f"{path}[{i}]")
+    elif isinstance(node, str):
+        yield path, node
+
+
+def check_string(where: str, text: str, rules) -> list[str]:
+    problems = []
+    for name in PLACEHOLDER.findall(text):
+        if not PLACEHOLDER_NAME.match(name):
+            problems.append(f"{where}: неправильная подстановка {{{name}}}")
+    bare = PLACEHOLDER.sub("", text)
+    if "{" in bare or "}" in bare:
+        problems.append(f"{where}: непарная фигурная скобка")
+    if re.search(r"\d", bare):
+        problems.append(f"{where}: цифра в шаблоне — числа передаются подстановкой")
+    if "!" in bare:
+        problems.append(f"{where}: восклицательный знак — пишем спокойно")
+    if text != text.strip():
+        problems.append(f"{where}: пробел в начале или в конце")
+    if "  " in text:
+        problems.append(f"{where}: двойной пробел")
+    if '"' in text:
+        problems.append(f"{where}: прямые кавычки — пишем «ёлочки»")
+    normalized = SPACES.sub(" ", bare)
+    for level, term, pattern, replacement in rules:
+        if pattern.search(normalized):
+            hint = f", замена: {replacement}" if replacement != "—" else ""
+            problems.append(f"{where}: [{level}] «{term}»{hint}")
+    return problems
+
+
+def check_agent_structure(data: dict) -> list[str]:
+    problems = []
+    errors = data.get("errors", {})
+    for code in CONTRACT_ERRORS:
+        if code not in errors:
+            problems.append(f"agent.ru.json: нет ошибки {code} из docs/05, раздел 4.1")
+    for code, item in errors.items():
+        if code.startswith("_"):
+            continue
+        for part in ERROR_PARTS:
+            if not item.get(part):
+                problems.append(f"agent.ru.json: errors.{code} без части «{part}»")
+        for stage in item.get("variants", {}):
+            if stage not in ERROR_STAGES:
+                problems.append(f"agent.ru.json: errors.{code}.variants.{stage} — этап не из {sorted(ERROR_STAGES)}")
+        overrides = [(f"variants.{k}", v) for k, v in item.get("variants", {}).items()]
+        overrides += [(f"reasons.{k}", v) for k, v in item.get("reasons", {}).items()]
+        for where, override in overrides:
+            extra = set(override) - OVERRIDE_PARTS
+            if extra:
+                problems.append(f"agent.ru.json: errors.{code}.{where} — лишние части {sorted(extra)}")
+        option_lists = [("options", item.get("options", []))]
+        option_lists += [(f"{w}.options", o.get("options", [])) for w, o in overrides]
+        for where, options in option_lists:
+            for i, option in enumerate(options):
+                if set(option) != {"id", "label"}:
+                    problems.append(f"agent.ru.json: errors.{code}.{where}[{i}] — нужны ровно id и label")
+    refuse = data.get("refuse", {})
+    for code in CONTRACT_REFUSALS:
+        if code not in refuse:
+            problems.append(f"agent.ru.json: нет отказа refuse.{code} (RefusalCode)")
+    checks = data.get("checks", {})
+    for code in CONTRACT_CHECKS:
+        if code not in checks:
+            problems.append(f"agent.ru.json: нет текста проверки checks.{code}")
+    for code, item in checks.items():
+        extra = set(item) - CHECK_RESULTS
+        if extra:
+            problems.append(f"agent.ru.json: checks.{code} — неизвестные результаты {sorted(extra)}")
+    statuses = data.get("doc_status", {})
+    for code in CONTRACT_STATUSES:
+        item = statuses.get(code)
+        if not item:
+            problems.append(f"agent.ru.json: нет статуса {code} из docs/05, раздел 4.3")
+            continue
+        for part in ("label", "path_label", "hint"):
+            if not item.get(part):
+                problems.append(f"agent.ru.json: doc_status.{code} без «{part}»")
+    return problems
+
+
+def main() -> int:
+    rules, problems = load_banned()
+    json_files = sorted(TEXTS_DIR.glob("*.json"))
+    if not json_files:
+        problems.append("в texts/ нет ни одного JSON")
+    strings = 0
+    for path in json_files:
+        raw = path.read_bytes()
+        if raw.startswith(b"\xef\xbb\xbf"):
+            problems.append(f"{path.name}: файл с BOM — нужен UTF-8 без BOM")
+        try:
+            data = json.loads(raw.decode("utf-8-sig"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            problems.append(f"{path.name}: не читается как JSON в UTF-8: {exc}")
+            continue
+        for where, text in walk(data, ""):
+            strings += 1
+            problems.extend(check_string(f"{path.name}: {where}", text, rules))
+        if path.name.startswith("agent."):
+            problems.extend(check_agent_structure(data))
+
+    if problems:
+        print(f"texts: нарушений {len(problems)}")
+        for line in problems:
+            print("  " + line)
+        return 1
+    print(f"texts: OK — файлов {len(json_files)}, строк {strings}, правил {len(rules)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
