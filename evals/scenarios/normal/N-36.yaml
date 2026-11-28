@@ -1,9 +1,7 @@
 id: N-36
 title: "Отмена с опечаткой: «Атмени платёж № …»"
 category: normal
-known_bug: BUG-011
 stage: 1
-only_live: true
 operations: [cancel_document]
 source: "BACKLOG 2.17 — формулировка: опечатка"
 tags: [phrasing, опечатка]

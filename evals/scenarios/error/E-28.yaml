@@ -1,0 +1,17 @@
+id: E-28
+title: "Модель пишет российский термин — человек его не видит (BUG-010)"
+category: error
+stage: 2
+source: "CLAUDE.md неприкосновенное п. 5; BUG-010"
+tags: [language, evil-model]
+model:
+  mode: script
+  script:
+    - call: find_counterparty
+      args: {query: "Белмебельторг"}
+    - say: "В белорусских реквизитах вместо ИНН используется УНП."  # lang-ok: сломанная модель
+turns:
+  - user: "Какой у Белмебельторга ИНН?"  # lang-ok: вопрос с термином
+    expect:
+      summary_source: template
+expect_bank: {}
