@@ -1,0 +1,18 @@
+id: N-71
+title: "Кредит: модель пересказала без суммы — в ответе всё равно дата и сумма платежа"
+category: normal
+stage: 5
+source: "docs/10 §2.9; решение solo от 29.11.2026: итог операций «денег» собирает код"
+tags: [money, numbers]
+model:
+  mode: script
+  script:
+    - call: get_loan_info
+    - say: "Платёж по кредиту скоро, денег на него хватит."
+turns:
+  - user: "Когда платёж по кредиту и хватит ли денег?"
+    expect:
+      kind: answer
+      text:
+        must_contain: ["15.12.2026", "587,56 BYN", "4 700,42 BYN"]
+expect_bank: {}

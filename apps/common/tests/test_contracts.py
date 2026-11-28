@@ -267,10 +267,11 @@ def test_agent_response_minimal_and_roundtrip():
 
 
 def test_template_summary_says_why():
-    """Задача t1087: «собрано по шаблону» бывает по трём причинам, и интерфейс не должен путать их."""
+    """Задача t1087: «собрано по шаблону» бывает по разным причинам, и интерфейс не должен путать их.
+    by_design — итог операции всегда собирает код (отчёты по деньгам, docs/10): это не ошибка, подписи нет."""
     field = agent_response.AgentResponse.model_fields["summary_reason"]
     reasons = set(field.annotation.__args__[0].__args__)
-    assert reasons == {"no_model", "number_mismatch", "model_error"}
+    assert reasons == {"no_model", "number_mismatch", "model_error", "by_design"}
     response = agent_response.AgentResponse(kind="answer", trace_id="t", session_id="s", summary="Готово.")
     assert response.summary_reason is None
 

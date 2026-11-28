@@ -59,6 +59,7 @@ async def create_certificate_request(ctx: OpContext, args: CertificateInput) -> 
         return bank_error_result(err)
     brief = texts.t("operations.create_certificate_request.brief", certificate=wt(f"certificates.{args.kind}"))
     if doc.fee and doc.fee > 0:  # цена — из тарифов банка, в самом документе
+        result.keep_template = True  # цену справки нельзя потерять в пересказе модели
         f_fee = ctx.facts.money(texts.t("money.labels.certificate_fee"), doc.fee, doc.currency, step=ctx.step_id,
                                 event=ctx.gw.last_event_id)  # fmt: skip
         result.fact_ids.append(f_fee.id)

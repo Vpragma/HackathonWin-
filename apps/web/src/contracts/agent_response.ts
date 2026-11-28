@@ -222,9 +222,9 @@ export type Text3 = string | null;
  */
 export type SummaryParts = SummaryPart[];
 /**
- * Почему итог собран по шаблону: no_model — модели нет или работает заглушка (это не ошибка, интерфейс ничего не пишет); number_mismatch — в тексте модели было число без источника; model_error — модель не ответила. Для summary_source=model — None
+ * Почему итог собран по шаблону: no_model — модели нет или работает заглушка (это не ошибка, интерфейс ничего не пишет); number_mismatch — в тексте модели было число без источника; model_error — модель не ответила; by_design — итог этой операции всегда собирает код (отчёты по деньгам: суммы и даты нельзя потерять в пересказе), интерфейс ничего не пишет. Для summary_source=model — None
  */
-export type SummaryReason = ("no_model" | "number_mismatch" | "model_error") | null;
+export type SummaryReason = ("no_model" | "number_mismatch" | "model_error" | "by_design") | null;
 /**
  * template — сверка не прошла или модели нет
  */

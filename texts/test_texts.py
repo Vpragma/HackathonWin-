@@ -420,7 +420,7 @@ def test_template_summary_reason_has_text_except_no_model():
     for section in ("route", "why"):
         labels = UI[section]["summary_reasons"]
         for reason in reasons:
-            if reason == "no_model":
+            if reason in ("no_model", "by_design"):  # не ошибки: интерфейс под итогом ничего не пишет
                 assert reason not in labels
             else:
                 assert labels.get(reason, "").strip(), f"{section}.summary_reasons.{reason}"

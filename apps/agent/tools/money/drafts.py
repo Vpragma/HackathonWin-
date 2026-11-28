@@ -75,7 +75,7 @@ class LoanRepaymentInput(OpInput):
 
 
 async def create_loan_repayment(ctx: OpContext, args: LoanRepaymentInput) -> OpResult:
-    result = OpResult()
+    result = OpResult(keep_template=True)
     loans, ev = await ctx.gw.tracked("list_loans")
     loan = next((x for x in loans if x.status == "active"), None)
     if loan is None:
@@ -215,7 +215,7 @@ def _norm(text: str) -> str:
 
 
 async def order_card(ctx: OpContext, args: OrderCardInput) -> OpResult:
-    result = OpResult()
+    result = OpResult(keep_template=True)
     products, ev = await ctx.gw.tracked("list_card_products")
     wanted = ctx.session.resolved.get("product_id") or args.product
     product = None
@@ -282,7 +282,7 @@ class ChangePlanInput(OpInput):
 
 
 async def change_tariff_plan(ctx: OpContext, args: ChangePlanInput) -> OpResult:
-    result = OpResult()
+    result = OpResult(keep_template=True)
     plans, ev = await ctx.gw.tracked("list_tariff_plans")
     wanted = ctx.session.resolved.get("plan_id") or args.plan
     plan = None

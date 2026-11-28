@@ -229,6 +229,7 @@ class Run:
     summary_lines: list[str] = field(default_factory=list)
     summary_key: str | None = None
     layout: ResponseView | None = None  # раскладка ответа-чтения от последней операции чтения (Р-48)
+    keep_template: bool = False  # операция просит показать итог, собранный кодом (OpResult.keep_template)
     clarification: Clarification | None = None
     error: ErrorInfo | None = None
     refusal: Refusal | None = None
@@ -1017,6 +1018,8 @@ class Orchestrator:
         record.status = "ok"
         if result.view is not None and result.document is None:
             run.layout = result.view
+        if result.keep_template:
+            run.keep_template = True
         if result.summary_lines:
             if result.document is not None and not run.drafts:
                 run.summary_blocks = [list(result.summary_lines)]  # первый черновик — главное в ответе
@@ -1101,7 +1104,10 @@ class Orchestrator:
             why_template = "model_error"
         elif model_is_stub or not run.model_text:
             why_template = "no_model"
-        if run.model_text and kind in ("answer", "confirmation_required"):
+        if run.keep_template and kind in ("answer", "confirmation_required"):
+            # итог собран кодом по просьбе операции: текст модели не берём, какой бы моделью он ни был написан
+            why_template = why_template or "by_design"
+        elif run.model_text and kind in ("answer", "confirmation_required"):
             candidate = sanitize_bank_text(lab.unmask_text(run.model_text.strip()))
             bad = unverified_numbers(candidate, facts) + unverified_word_numbers(candidate, facts)
             badly_formatted = misformatted_amounts(candidate)

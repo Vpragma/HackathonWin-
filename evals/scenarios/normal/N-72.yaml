@@ -1,0 +1,22 @@
+id: N-72
+title: "Справка: модель пересказала без цены — цена из тарифов в ответе остаётся"
+category: normal
+stage: 5
+source: "docs/10 §2.3; решение solo от 29.11.2026: итог операций «денег» собирает код"
+tags: [money, numbers]
+model:
+  mode: script
+  script:
+    - call: create_certificate_request
+      args: {kind: certificate_balance, language: en}
+    - say: "Заявка на справку готова."
+turns:
+  - user: "Справка об остатке на английском"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      text:
+        must_contain: ["5,00 BYN", "английском"]
+expect_bank:
+  documents:
+    new: 1

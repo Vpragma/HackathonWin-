@@ -84,7 +84,7 @@ class StatementReportInput(OpInput):
 
 
 async def get_statement_report(ctx: OpContext, args: StatementReportInput) -> OpResult:
-    result = OpResult(summary_key="answer")
+    result = OpResult(summary_key="answer", keep_template=True)
     period = money_period(ctx, args.period, args.date_from, args.date_to, default_months=3)
     period_assumption(result, period)
     acc = await pick_account(ctx, args.account_id, Currency.BYN, "get_statement_report")
@@ -209,7 +209,7 @@ class AnalyzeSpendingInput(OpInput):
 
 
 async def analyze_spending(ctx: OpContext, args: AnalyzeSpendingInput) -> OpResult:
-    result = OpResult(summary_key="answer")
+    result = OpResult(summary_key="answer", keep_template=True)
     period = money_period(ctx, args.period, args.date_from, args.date_to, default_months=6)
     period_assumption(result, period)
     a, b = period.date_from, period.date_to
@@ -327,7 +327,7 @@ class TrendsInput(OpInput):
 
 
 async def get_spending_trends(ctx: OpContext, args: TrendsInput) -> OpResult:
-    result = OpResult(summary_key="answer")
+    result = OpResult(summary_key="answer", keep_template=True)
     month: date | None = None
     if args.period and args.period.strip():
         from apps.agent.tools.wave2.common import period_of
@@ -486,7 +486,7 @@ def _finding_item(ctx: OpContext, result: OpResult, f: object, ev: str | None) -
 
 
 async def find_savings(ctx: OpContext, args: SavingsInput) -> OpResult:  # noqa: ARG001 — у операции нет аргументов
-    result = OpResult(summary_key="answer")
+    result = OpResult(summary_key="answer", keep_template=True)
     rep, ev = await ctx.gw.tracked("get_savings_report")
     dates = {"date_from": format_date(rep.date_from), "date_to": format_date(rep.date_to)}
     result.fact_ids += period_facts(ctx, rep.date_from, rep.date_to, ev)
@@ -531,7 +531,7 @@ class CompareCardsInput(OpInput):
 
 
 async def compare_cards(ctx: OpContext, args: CompareCardsInput) -> OpResult:
-    result = OpResult(summary_key="answer")
+    result = OpResult(summary_key="answer", keep_template=True)
     rep, ev = await ctx.gw.tracked("get_cashback_report", args.months)
     f_cnt = fact_count(ctx, mlabel("purchases_count"), rep.purchases_count, ev)
     f_sum = fact_money(ctx, mlabel("purchases_total"), rep.purchases_total, ev)
@@ -630,7 +630,7 @@ class LoanInfoInput(OpInput):
 
 
 async def get_loan_info(ctx: OpContext, args: LoanInfoInput) -> OpResult:  # noqa: ARG001
-    result = OpResult(summary_key="answer")
+    result = OpResult(summary_key="answer", keep_template=True)
     loans, ev = await ctx.gw.tracked("list_loans")
     loan = next((x for x in loans if x.status == "active"), None)
     if loan is None:
