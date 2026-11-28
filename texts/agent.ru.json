@@ -25,6 +25,7 @@
     "partial": "Сделал не всё: {what_failed}. Что получилось и что можно сделать — ниже.",
     "nothing_found": "Ничего не нашёл по запросу «{query}».",
     "waiting_signature": "Черновик № {doc_number} ждёт вашей подписи.",
+    "draft_created": "Черновик создан. Подписываете только вы — в карточке платежа.",
     "status": "Платёж № {doc_number}: {status}.",
     "cancelled": "Черновик № {doc_number} отменён. Деньги не списаны.",
     "fallback": {
@@ -79,6 +80,45 @@
       "brief": "Отменил черновик № {doc_number}. Деньги не списаны.",
       "summary": "Черновик № {doc_number} отменён. Деньги не списаны."
     }
+  },
+  "fact_labels": {
+    "_about": "Подписи фактов (Fact.label) в разделе «Данные» ответа. Одна вещь — одно слово: те же слова, что в карточке подписи (ui.sign.fields).",
+    "accounts_count": "Счетов",
+    "balance": "Остаток",
+    "available": "Доступно",
+    "available_on": "Доступно на счёте {account}",
+    "counterparty": "Контрагент",
+    "similar_counterparties": "Похожих контрагентов",
+    "payments_count": "Платежей этому получателю",
+    "last_payment": "Последний платёж",
+    "payee": "Получатель",
+    "payee_iban": "Счёт получателя",
+    "unp": "УНП",
+    "amount": "Сумма платежа",
+    "fee": "Комиссия банка",
+    "total": "Всего спишется",
+    "balance_after": "Останется на счёте",
+    "shortfall": "Не хватает",
+    "max_amount": "Можно заплатить сейчас",
+    "draft_number": "Номер черновика",
+    "doc_number": "Номер документа",
+    "doc_amount": "Сумма документа",
+    "doc_date": "Дата документа",
+    "doc_status": "Статус",
+    "reject_reason": "Причина отказа",
+    "unsigned_count": "Неподписанных документов",
+    "invoice_number": "Номер счёта на оплату",
+    "invoice_date": "Дата счёта на оплату",
+    "transactions_found": "Найдено операций",
+    "period_from": "Период с",
+    "period_to": "Период по",
+    "transaction_date": "Дата операции"
+  },
+  "purpose_templates": {
+    "_about": "Назначение платежа, которое код пишет в черновик, если человек его не назвал.",
+    "invoice": "Оплата по счёту № {invoice_number} от {invoice_date}",
+    "invoice_with_subject": "Оплата по счёту № {invoice_number} от {invoice_date} за {subject}",
+    "free": "Оплата за {subject}"
   },
   "plan_steps": {
     "get_balances": "Получить остатки по счетам",
@@ -382,7 +422,16 @@
     "ACCOUNT_BLOCKED": "операции по счёту ограничены",
     "LIMIT_EXCEEDED": "превышен лимит",
     "COMPLIANCE_HOLD": "банк не пропустил платёж после проверки",
-    "RECIPIENT_BANK_UNREACHABLE": "банк получателя не подключён к системе, через которую идёт платёж"
+    "RECIPIENT_BANK_UNREACHABLE": "банк получателя не подключён к системе, через которую идёт платёж",
+    "NOT_FOUND": "получатель или счёт не найдены",
+    "AMBIGUOUS": "банк не смог однозначно определить получателя",
+    "DUPLICATE_SUSPECTED": "банк принял платёж за повтор уже проведённого",
+    "BANK_UNAVAILABLE": "банк не смог провести платёж из-за технического сбоя",
+    "STATUS_UNKNOWN": "банк не смог определить состояние платежа",
+    "ALREADY_PROCESSED": "платёж уже был обработан раньше",
+    "ACCESS_DENIED": "у сессии не было права на этот платёж",
+    "SIGNATURE_INVALID": "подпись не прошла проверку",
+    "_about": "Ключ — RejectReason.code (BankErrorCode) или код причины банка. Текст продолжает фразу «Банк отклонил платёж: …»."
   },
   "doc_status": {
     "DRAFT": {

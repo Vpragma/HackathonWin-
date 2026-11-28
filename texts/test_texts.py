@@ -160,3 +160,18 @@ def test_status_unknown_says_what_i_do():
     honesty = AGENT["honesty"]
     assert "{actions}" in honesty["status_unknown_doing"]
     assert honesty["status_unknown_actions"]["no_repeat"]
+
+
+@pytest.mark.parametrize("code", [c.value for c in BankErrorCode])
+def test_every_bank_code_has_reject_reason(code):
+    # Без текста код подставил бы в ответ сам код ошибки (запасной вариант в apps/agent/tools/ops/documents.py).
+    assert AGENT["reject_reasons"].get(code, "").strip()
+
+
+@pytest.mark.parametrize(
+    ("fact_key", "card_key"),
+    [("total", "total"), ("balance_after", "balance_after"), ("fee", "fee"), ("payee", "recipient")],
+)
+def test_same_thing_same_word_in_facts_and_card(fact_key, card_key):
+    # Одна вещь называется одинаково в «Данных» ответа и в карточке подписи (work/TEXT.md, «Голос»).
+    assert AGENT["fact_labels"][fact_key] == UI["sign"]["fields"][card_key]
