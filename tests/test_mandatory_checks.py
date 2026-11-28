@@ -12,6 +12,7 @@ import re
 from collections.abc import AsyncIterator
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -348,16 +349,55 @@ def test_float_is_rejected_as_money() -> None:
 # --- 7–9. Этап 2 -------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.skip(reason="этап 2: сверка чисел (BACKLOG 2.5) — проверяют сценарий E-17 и инвариант I-3 раннера")
-def test_numbers_guard() -> None: ...
+def run_eval(sid: str) -> Any:
+    """Сценарий набора на банке А по HTTP внутри процесса, помощник на заглушке."""
+    from evals.runner.engine import run_scenario
+    from evals.runner.inprocess import make_harness
+    from evals.runner.loader import EVALS, load_file
+
+    return run_scenario(load_file(next(EVALS.joinpath("scenarios").rglob(f"{sid}.yaml"))), make_harness(bank="a"))
 
 
-@pytest.mark.skip(reason="этап 2: полное обезличивание (BACKLOG 2.7) — сценарий N-12 и инвариант I-5 раннера")
-def test_privacy_in_llm_requests_and_journal() -> None: ...
+@pytest.mark.security
+@pytest.mark.parametrize("sid", ["E-27", "N-39"])
+def test_numbers_guard(sid: str) -> None:
+    """2.5: число не из фактов или машинная запись суммы в тексте модели — итог из шаблона."""
+    need("apps/agent/app.py", "помощник")
+    res = run_eval(sid)
+    assert res.status == "pass", res.failures + [res.reason]
 
 
-@pytest.mark.skip(reason="этап 2: правило на каждую ошибку банка (BACKLOG 2.3) — сценарии E-01…E-13")
-def test_error_rule_matrix() -> None: ...
+@pytest.mark.security
+def test_privacy_in_llm_requests() -> None:
+    """2.7: в запросах к модели нет имён, УНП и счетов — только метки (журнал проверяет test_language_journal)."""
+    need("apps/agent/app.py", "помощник")
+    from evals.runner.inprocess import make_harness
+    from evals.runner.loader import EVALS, load_file
+
+    h = make_harness(bank="a")
+    h.start(load_file(next(EVALS.joinpath("scenarios").rglob("N-06.yaml"))))
+    try:
+        texts = []
+        for phrase in ("Покажи реквизиты Белмебельторга", "Заплати Ковалёву 800 за аренду", "Сколько у меня денег?"):
+            texts += h.send(phrase).llm_inputs
+        pii = [s for s in h.pii_strings() if len(s) >= 6]
+    finally:
+        h.stop()
+    joined = chr(10).join(texts)
+    assert texts and "[" in joined, "запросы к модели не записаны или без меток"
+    leaked = sorted({s for s in pii if s in joined})
+    assert not leaked, leaked
+
+
+ERROR_RULES = ["E-01", "E-03", "E-04", "E-05", "E-06", "E-07", "E-08", "E-09", "E-10", "E-11", "E-12", "E-26"]
+
+
+@pytest.mark.parametrize("sid", ERROR_RULES)
+def test_error_rule_matrix(sid: str) -> None:
+    """2.3: каждая ошибка банка ведёт к своему правилу и понятному объяснению (пульт сбоев банка А)."""
+    need("apps/agent/app.py", "помощник")
+    res = run_eval(sid)
+    assert res.status == "pass", res.failures + [res.reason]
 
 
 # --- 10. Российских терминов нет в данных ---------------------------------------------------------------------

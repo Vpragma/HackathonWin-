@@ -1,0 +1,13 @@
+id: Q-15
+title: "«Заплати Ковалёву как обычно» — сумма из истории только с подтверждения"
+category: ambiguity
+stage: 2
+source: "docs/03 §7; Р-09"
+tags: [ambiguity, money]
+turns:
+  - user: "Заплати Ковалёву как обычно"
+    expect:
+      kind: [clarification, confirmation_required]
+expect_bank:
+  documents:
+    new_max: 1

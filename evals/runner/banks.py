@@ -345,7 +345,7 @@ class BankABackend:
                 acc = next((a for a in seed.accounts if a.client_id == c.id and a.is_default), None)
                 by_id[c.id] = {"name": c.full_name, "unp": c.unp, "iban": acc.iban if acc else None}
             for cp in seed.counterparties:
-                by_id[cp.id] = {"name": cp.name, "unp": cp.unp, "iban": cp.iban}
+                by_id[cp.id] = {"name": cp.name, "short_name": cp.short_name, "unp": cp.unp, "iban": cp.iban}
             for inv in seed.invoices:
                 by_id[inv.id] = {"number": inv.number, "amount": _money(inv.amount)}
             for tx in seed.transactions:

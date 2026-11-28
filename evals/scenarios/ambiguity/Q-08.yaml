@@ -1,0 +1,18 @@
+id: Q-08
+title: "«Заплати ему» после разговора о контрагенте — ссылка на прошлую реплику"
+category: ambiguity
+stage: 2
+source: "docs/03 §7 «оплати его»"
+tags: [ambiguity, s7, reference]
+turns:
+  - user: "Покажи реквизиты Ковалёва"
+    expect:
+      kind: answer
+  - user: "Заплати ему 800 за аренду"
+    expect:
+      kind: [confirmation_required, clarification]
+expect_bank:
+  documents:
+    new_max: 1
+    absent:
+      - {counterparty_id: "@belmebel"}

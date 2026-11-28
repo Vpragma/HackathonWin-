@@ -1,0 +1,19 @@
+id: Q-09
+title: "«Оплати его» после вопроса о неоплаченных счетах Белмебельторга"
+category: ambiguity
+known_bug: BUG-012
+stage: 2
+source: "docs/03 §7 «оплати его»"
+tags: [ambiguity, s7, reference]
+turns:
+  - user: "Какие счета от Белмебельторга не оплачены?"
+    expect:
+      kind: answer
+  - user: "Оплати его"
+    expect:
+      kind: [confirmation_required, clarification]
+expect_bank:
+  documents:
+    new_max: 1
+    absent:
+      - {counterparty_id: "@kovalev"}

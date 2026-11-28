@@ -1,0 +1,15 @@
+# Второй расчётный счёт BYN основного ИП — для вопроса «с какого счёта платить» (Q-04).
+fixture: second_byn_account
+owner: ip1
+add:
+  accounts:
+    - label: "@acc_byn_extra"
+      client_id: "@ip1"
+      iban: "BY82XUCB30130000000900020002"
+      currency: BYN
+      kind: current
+      title: "Второй расчётный счёт BYN"
+      opened_at: "2026-01-15"
+      opening_balance: "1500.00"
+      status: active
+      is_default: false

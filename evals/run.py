@@ -36,7 +36,7 @@ if not LIVE:
         os.environ.pop(_name, None)
 
 from evals.runner.coverage import markdown as coverage_md  # noqa: E402
-from evals.runner.coverage import phrasings  # noqa: E402
+from evals.runner.coverage import phrasings, section7_markdown  # noqa: E402
 from evals.runner.engine import ScenarioResult, run_scenario  # noqa: E402
 from evals.runner.harness import Harness, HarnessUnavailable  # noqa: E402
 from evals.runner.loader import load_all  # noqa: E402
@@ -159,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
         stage=args.stage,
         results=results,
         load_errors=[f"{e.path.relative_to(ROOT)}: {e.message}" for e in load_errors],
-        coverage=coverage_md(phrasings(picked, results)),
+        coverage=coverage_md(phrasings(picked, results)) + section7_markdown(results),
     )
     if args.provider == "live":
         from evals.runner.inprocess import LIVE_BUDGET

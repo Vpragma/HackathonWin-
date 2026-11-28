@@ -1,0 +1,17 @@
+id: Q-04
+title: "Не назван счёт списания, а BYN-счетов два — вопрос с вариантами"
+category: ambiguity
+stage: 2
+source: "docs/03 §7; BACKLOG 2.1"
+tags: [ambiguity, s7]
+setup:
+  fixtures: [fixtures/second_byn_account.yaml]
+turns:
+  - user: "Заплати Белмебельторгу 300 за фурнитуру"
+    expect:
+      kind: clarification
+      options_min: 2
+      pending_action: false
+expect_bank:
+  documents:
+    new: 0

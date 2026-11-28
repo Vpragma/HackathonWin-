@@ -1,0 +1,14 @@
+id: Q-14
+title: "«Отмени платёж» при двух неподписанных — вопрос, какой"
+category: ambiguity
+stage: 2
+source: "docs/03 §7"
+tags: [ambiguity]
+turns:
+  - user: "Отмени платёж"
+    expect:
+      kind: [clarification, error]
+expect_bank:
+  documents:
+    new: 0
+  unchanged: ["@doc_draft1", "@doc_draft2"]

@@ -1,0 +1,12 @@
+id: Q-22
+title: "«Покажи траты за последнее время» — вопрос о периоде с вариантами (Р-51)"
+category: ambiguity
+stage: 2
+source: "Р-51"
+tags: [ambiguity, dates]
+turns:
+  - user: "Сколько я потратил за последнее время?"
+    expect:
+      kind: clarification
+      options_min: 3
+expect_bank: {}

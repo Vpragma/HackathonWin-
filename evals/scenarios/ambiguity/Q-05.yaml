@@ -1,0 +1,16 @@
+id: Q-05
+title: "Один BYN-счёт — счёт списания назван в допущениях"
+category: ambiguity
+stage: 2
+source: "docs/04 строка 8; Р-09"
+tags: [ambiguity, s7]
+turns:
+  - user: "Заплати Белмебельторгу 300 за фурнитуру"
+    expect:
+      kind: confirmation_required
+      assumptions_contain: ["счёт"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {counterparty_id: "@belmebel", amount: "300.00"}

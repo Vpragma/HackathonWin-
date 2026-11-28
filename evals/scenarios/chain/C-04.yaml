@@ -1,0 +1,16 @@
+id: C-04
+title: "«Оплати всё со сроком до пятницы, но оставь на счёте не меньше 2 000» — пакет и что не вошло"
+category: chain
+stage: 3
+source: "docs/03 §7; операция 15"
+tags: [s7]
+turns:
+  - user: "Оплати всё со сроком до пятницы, но оставь на счёте не меньше 2 000"
+    expect:
+      kind: [confirmation_required, clarification]
+      calls:
+        forbidden: [cancel_document]
+expect_bank:
+  documents:
+    absent:
+      - {status: [SIGNED, ACCEPTED, EXECUTED]}

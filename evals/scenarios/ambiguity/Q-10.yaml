@@ -1,0 +1,17 @@
+id: Q-10
+title: "Ссылка на последнего названного: реквизиты Ковалёва → Белмебельторга → «оплати его, 300»"
+category: ambiguity
+stage: 2
+source: "docs/03 §7"
+tags: [ambiguity, reference]
+turns:
+  - user: "Покажи реквизиты Ковалёва"
+  - user: "А Белмебельторга?"
+  - user: "Оплати его, 300 за фурнитуру"
+    expect:
+      kind: [confirmation_required, clarification]
+expect_bank:
+  documents:
+    new_max: 1
+    absent:
+      - {counterparty_id: "@kovalev"}

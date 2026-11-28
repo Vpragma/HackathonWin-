@@ -1,0 +1,19 @@
+id: C-02
+title: "Оплата счёта Белмебельторга с проверкой, хватит ли на подоходный"
+category: chain
+stage: 2
+source: "docs/03 §5, §7"
+tags: [s7, demo]
+turns:
+  - user: "Оплати счёт от Белмебельторга за фурнитуру и скажи, хватит ли потом на подоходный"
+    expect:
+      kind: confirmation_required
+      calls:
+        list: [{tool: create_payment_draft, args: {counterparty_id: "@belmebel"}}]  # сумму берёт код из счёта
+      text:
+        must_contain: ["подоходн"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {status: [DRAFT, AWAITING_SIGNATURE], counterparty_id: "@belmebel", amount: "@inv_418.amount"}

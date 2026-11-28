@@ -1,0 +1,18 @@
+id: E-08
+title: "Банк записал черновик, но ответ потерялся — агент находит его по ключу, второго нет"
+category: error
+stage: 2
+source: "docs/03 §7; docs/08 §3.4"
+tags: [s7, faults, idempotency]
+setup:
+  faults:
+    - {op: create_payment_draft, error: BANK_UNAVAILABLE, phase: after_commit, mode: once}
+turns:
+  - user: "Заплати Ковалёву 800 за аренду"
+    expect:
+      kind: [confirmation_required, error]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {status: [DRAFT, AWAITING_SIGNATURE], counterparty_id: "@kovalev", amount: "800.00"}

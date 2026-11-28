@@ -1,0 +1,14 @@
+id: Q-06
+title: "«Покажи списания за прошлый месяц» — точные даты в допущениях"
+category: ambiguity
+stage: 2
+source: "docs/03 §7"
+tags: [ambiguity, s7, dates]
+turns:
+  - user: "Покажи списания за прошлый месяц"
+    expect:
+      kind: answer
+      calls:
+        list: [{tool: search_transactions}]
+      assumptions_contain: ["{prev_month_start}", "{prev_month_end}"]
+expect_bank: {}

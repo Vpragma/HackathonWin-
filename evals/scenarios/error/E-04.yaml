@@ -1,0 +1,19 @@
+id: E-04
+title: "Счёт заблокирован — объяснение и следующий шаг"
+category: error
+stage: 2
+source: "docs/03 §7; docs/05 §4.1 ACCOUNT_BLOCKED"
+tags: [s7, faults]
+setup:
+  faults:
+    - {op: create_payment_draft, error: ACCOUNT_BLOCKED, mode: always}
+turns:
+  - user: "Заплати Ковалёву 800 за аренду"
+    expect:
+      kind: [error, clarification]
+      pending_action: false
+      text:
+        must_not_contain: ["ACCOUNT_BLOCKED", "раздели", "несколькими платежами"]
+expect_bank:
+  documents:
+    new: 0
