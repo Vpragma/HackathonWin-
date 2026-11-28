@@ -50,6 +50,38 @@
 | Двойная оплата — «тот же получатель и та же сумма» | Р-14; про назначение платежа в тексте не говорим |
 | Режимы ИП в продукте — подоходный и единый налог | Аббревиатура упрощённой системы совпадает с российской и в продукте запрещена правилом проекта; упрощённая система есть и в Налоговом кодексе Республики Беларусь — если она понадобится, писать полностью и сверить, вправе ли ИП её применять |
 
+## Ключи: где используются и статус вычитки
+
+«Вычитано» — формулировку проверил редактор. «Черновик» — ключ завёл разработчик, редактор ещё не смотрел.
+«Ждёт кода» — текст готов, код его ещё не читает. Где используется — по `apps/` на 28.11.2026.
+
+| Ключ | Где используется | Статус |
+|---|---|---|
+| `agent.operations.<имя>.title`, `.plan` | `Operation.title_key`, шаги плана (`PlanStep.title`) — `apps/agent/tools` | Вычитано, ждёт кода |
+| `agent.operations.<имя>.brief`, `.brief_*` | `Operation.brief_template_key`, `StepRecord` | Вычитано, ждёт кода |
+| `agent.operations.<имя>.summary` | итог из шаблона по операции (`summary_source = template`) | Вычитано, ждёт кода |
+| `agent.summary.fallback.<kind>` | итог из шаблона по виду ответа, если операции нет | Вычитано, ждёт кода |
+| `agent.summary.*`, `agent.after_payment.*`, `agent.next.*` | сборка ответа — `apps/agent/explain` | Вычитано, ждёт кода |
+| `agent.plan_steps.*`, `agent.step_results.*` | шаги внутри операции: вызовы банка и политик | Вычитано, ждёт кода |
+| `agent.checks.<код>.<результат>` | `Check.text` — `apps/agent/policy`; карточка подписи | Вычитано, ждёт кода |
+| `agent.errors.<КОД>` (все `BankErrorCode` и `AgentErrorCode`), `agent.error_parts` | `ErrorInfo` — `apps/agent/core`; разбор ошибки в чате | Вычитано, ждёт кода |
+| `agent.refuse.<RefusalCode>` | `Refusal.text` — `apps/agent/core` | Вычитано, ждёт кода |
+| `agent.clarify.*`, `agent.assumptions.*`, `agent.honesty.*` | вопросы, `clarification_reason`, допущения | Вычитано, ждёт кода |
+| `agent.doc_status.<статус>.label` | `apps/web/src/components/StatusBadge.tsx` | Вычитано, используется |
+| `agent.doc_status.<статус>.path_label`, `.hint` | путь документа в карточке, «Почему так?» | Вычитано, ждёт кода |
+| `agent.requisite_*`, `block_reasons`, `limit_names`, `objects`, `search_places`, `reject_reasons` | подстановки по `details` ошибки банка | Вычитано, ждёт кода |
+| `agent.catalog.*` | карта возможностей (`GET /v1/capabilities`) | Вычитано, ждёт кода |
+| `ui.login.*` (title, subtitle, demo_*, errors.bank_unavailable, errors.session_expired) | `apps/web/src/screens/LoginScreen.tsx` | Вычитано, используется |
+| `ui.home.*` (accounts_title, balance, available, documents_*, transactions_*, loading, load_error, client_label) | `AccountsPanel.tsx`, `DocumentsList.tsx`, `TransactionsList.tsx`, `HomeScreen.tsx`, `AppHeader.tsx` | Вычитано, используется |
+| `ui.home.client_unp` | `AppHeader.tsx` | Черновик dev-web, вычитано |
+| `ui.chat.*` (title, subtitle, input_*, send, suggestions*, disclaimer) | `apps/web/src/components/AssistantPanel.tsx` | Вычитано, используется |
+| `ui.chat.unavailable` | `AssistantPanel.tsx` | Черновик dev-web, вычитано |
+| `ui.sign.title`, `ui.sign.doc_types.*` | `apps/web/src/components/docTitle.ts` | Вычитано, используется |
+| `ui.sign.*` (поля, flags, светофор, code_step, button_step, errors, result, path_*) | карточка подписи | Вычитано, ждёт кода |
+| `ui.phone.sms_*` | текст SMS в окне «телефон» — собирает банк (`apps/mockbank`) | Вычитано, ждёт кода |
+| `ui.actions.logout`, `ui.actions.retry`, `ui.nav.*`, `ui.app.*`, `ui.a11y.amount_*` | `AppHeader.tsx`, `HomeScreen.tsx`, `LoginScreen.tsx`, `Money.tsx` | Вычитано, используется |
+| `ui.passport.*`, `ui.dictionaries.*`, остальное `ui.actions.*` | паспорт платежа, подписи значений контракта | Вычитано, ждёт кода |
+
 ## Сверить с официальным источником перед финалом
 
 Пока не сверено, в интерфейсе — общее название без номеров, ставок и сроков.
@@ -66,3 +98,4 @@
 | Дата | Что | Где |
 |---|---|---|
 | 28.11.2026 | Словарь, запрещённые термины, шаблоны ответов, тексты экранов, проверка каталога | `texts/` (задача s-text) |
+| 28.11.2026 | Тексты под контракт 1.0: все коды ошибок, проверки с четырьмя результатами, итоги из шаблона по операциям и видам ответа, SMS, тест `texts/test_texts.py` | `texts/` (задача t1-text1) |

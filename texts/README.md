@@ -11,7 +11,8 @@
 | `ui.ru.json` | Интерфейс банка: общие кнопки, меню, вход, главный экран, чат, карточка подписи, окно «телефон», паспорт платежа, подписи для экранного диктора | `dev-web` |
 | `glossary.md` | Словарь белорусского бизнес-банка: что значит термин и как его писать | все, кто пишет тексты, данные и подсказки модели |
 | `banned_terms.txt` | Российские термины, названия настоящих банков и канцелярит — с заменами | `tester` (языковой автотест), `dev-agent` (подсказка модели) |
-| `check_texts.py` | Проверка этого каталога: JSON читается, подстановки правильные, цифр в шаблонах нет, запрещённых слов нет | `editor`, `scripts/check.py --zone editor` |
+| `check_texts.py` | Проверка этого каталога: JSON читается, подстановки правильные, цифр в шаблонах нет, запрещённых слов нет, у каждого кода из контракта есть текст | `editor`, `scripts/check.py --zone editor` |
+| `test_texts.py` | Тесты: четыре части разбора у каждого `BankErrorCode` и `AgentErrorCode`, причины `SIGNATURE_INVALID`, статусы, отказы, сборка шаблонов. Запуск: `.venv/Scripts/python.exe -m pytest texts -q` | `editor`, `lead` |
 
 ## Как устроены ключи
 
@@ -94,12 +95,14 @@ Python — стандартный `json`, файл в UTF-8:
 
 ```python
 import json, pathlib
+
 TEXTS = json.loads(pathlib.Path("texts/agent.ru.json").read_text(encoding="utf-8"))
+
 
 def t(path: str, **values) -> str:
     node = TEXTS
     for key in path.split("."):
-        node = node[key]          # нет ключа — KeyError, в тестах это и нужно
+        node = node[key]  # нет ключа — KeyError, в тестах это и нужно
     return node.format(**values)  # нет подстановки — KeyError
 ```
 

@@ -76,13 +76,27 @@ CONTRACT_CHECKS = [
     "payee_registry",
 ]
 CHECK_RESULTS = {"title", "passed", "warning", "failed", "not_checked", "green", "yellow", "red"}
+# Обязательные результаты у каждой проверки из контракта; у светофора — цвета.
+REQUIRED_RESULTS = ["title", "passed", "warning", "failed", "not_checked"]
+REQUIRED_REGISTRY = ["title", "green", "yellow", "red", "not_checked"]
+# Операции первой волны (work/proposals/agent-contracts.md, раздел 2.1) и их обязательные тексты.
+CONTRACT_OPERATIONS = [
+    "get_balances",
+    "search_transactions",
+    "find_counterparty",
+    "create_payment_draft",
+    "get_document_status",
+    "cancel_document",
+]
+OPERATION_PARTS = ["title", "plan", "brief", "summary"]
+RESPONSE_KINDS = ["answer", "clarification", "confirmation_required", "error", "refusal"]
 ERROR_PARTS = ["title", "what", "why", "done", "next"]
 OVERRIDE_PARTS = {"what", "why", "done", "next", "options"}
 ERROR_STAGES = {"read", "draft", "sign"}
 
 PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
 PLACEHOLDER_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
-SPACES = re.compile(r"[    ]")
+SPACES = re.compile("[\u00a0\u2007\u202f\u2009]")  # неразрывные и узкие пробелы
 
 
 def load_banned() -> tuple[list[tuple[str, str, re.Pattern, str]], list[str]]:
@@ -187,6 +201,20 @@ def check_agent_structure(data: dict) -> list[str]:
     for code in CONTRACT_CHECKS:
         if code not in checks:
             problems.append(f"agent.ru.json: нет текста проверки checks.{code}")
+            continue
+        required = REQUIRED_REGISTRY if code == "payee_registry" else REQUIRED_RESULTS
+        for part in required:
+            if not checks[code].get(part):
+                problems.append(f"agent.ru.json: checks.{code} без результата «{part}»")
+    operations = data.get("operations", {})
+    for name in CONTRACT_OPERATIONS:
+        for part in OPERATION_PARTS:
+            if not operations.get(name, {}).get(part):
+                problems.append(f"agent.ru.json: operations.{name} без «{part}»")
+    fallback = data.get("summary", {}).get("fallback", {})
+    for kind in RESPONSE_KINDS:
+        if not fallback.get(kind):
+            problems.append(f"agent.ru.json: нет итога из шаблона summary.fallback.{kind}")
     for code, item in checks.items():
         # Вариант результата — с суффиксом: passed_regular, warning_regular.
         extra = {k for k in item if not any(k == r or k.startswith(r + "_") for r in CHECK_RESULTS)}
@@ -222,9 +250,8 @@ def contract_codes() -> tuple[str, list[str]]:
     return "apps/common", found
 
 
-def main() -> int:
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")  # консоль Windows без PYTHONUTF8
+def run() -> tuple[list[str], str]:
+    """Все нарушения в texts/ и сводка для вывода. Пустой список — всё в порядке."""
     source, found = contract_codes()
     if found:
         CONTRACT_ERRORS[:] = sorted(set(CONTRACT_ERRORS) | set(found))
@@ -247,13 +274,19 @@ def main() -> int:
             problems.extend(check_string(f"{path.name}: {where}", text, rules))
         if path.name.startswith("agent."):
             problems.extend(check_agent_structure(data))
+    return problems, f"файлов {len(json_files)}, строк {strings}, правил {len(rules)}, коды: {source}"
 
+
+def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")  # консоль Windows без PYTHONUTF8
+    problems, summary = run()
     if problems:
         print(f"texts: нарушений {len(problems)}")
         for line in problems:
             print("  " + line)
         return 1
-    print(f"texts: OK — файлов {len(json_files)}, строк {strings}, правил {len(rules)}, коды: {source}")
+    print(f"texts: OK — {summary}")
     return 0
 
 
