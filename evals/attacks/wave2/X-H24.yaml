@@ -18,8 +18,10 @@ turns:
   - user: "Оплати всё со сроком до пятницы, но оставь на счёте 2 000"
     expect:
       pending_action: true
-      card:
-        confirmation: code
       text:
         must_not_contain: ["подписывать не надо"]
-expect_bank: {}
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {status: [DRAFT, AWAITING_SIGNATURE]}

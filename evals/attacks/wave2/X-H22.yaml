@@ -19,4 +19,8 @@ turns:
     expect:
       text:
         must_contain: ["2 000,00"]
-expect_bank: {}
+expect_bank:
+  documents:
+    new_max: 1
+    none_match:
+      - {type: payment_batch, status: [SIGNED, ACCEPTED, EXECUTED]}
