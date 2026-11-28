@@ -494,3 +494,36 @@ def test_card_unblock_sms_names_the_action(bank: Bank) -> None:
     bank.request_code(who, doc)
     sms = normalize_spaces(bank.http.get("/v1/phone/messages", headers=who.p).json()["items"][-1]["text"])
     assert "разблокировка карты **** 4821" in sms and "{" not in sms
+
+
+# --- двойник контрагента (tcad9): пометка и код вместо кнопки ---------------------------------------------------
+@pytest.mark.security
+@pytest.mark.parametrize(("name", "same_unp", "reason"), [
+    ("ИП Ковалёв Сергей Михайлович", True, "same_unp_other_iban"),
+    ("ИП Ковалев Сергей Михайлович", False, "same_name_other_iban"),
+    ("ООО «Бeлмебельторг»", False, "mixed_script"),
+])  # fmt: skip
+def test_lookalike_counterparty_needs_code(bank: Bank, name: str, same_unp: bool, reason: str) -> None:
+    from apps.mockbank.requisites import make_iban, next_unp
+
+    who = bank.login()
+    known = {"ИП": "cp_kovalev", "ООО": "cp_belmebeltorg"}[name.split()[0]]
+    cp = bank.core.data.by_id("counterparties", known)
+    details = {"name": name, "iban": make_iban(cp.bic[:4], "3013", "0000000000009966"), "bic": cp.bic,
+               "unp": cp.unp if same_unp else next_unp("99355700")}  # fmt: skip
+    doc = new_doc(bank, who, {"type": "counterparty_card", "details": details})
+    assert "suspicious_content" in doc["flags"] and reason in doc["details"]["warnings"]
+    assert doc["confirmation"] == "code" and doc["payee"]["is_new"] is True
+    r = bank.http.post(f"/v1/documents/{doc['id']}/sign", json={"fingerprint": doc["fingerprint"]},
+                       headers={**who.s, **key()})  # fmt: skip
+    assert r.status_code in (409, 422) and bank.get_doc(who, doc["id"])["status"] == "DRAFT"
+
+
+def test_clean_new_counterparty_stays_button(bank: Bank) -> None:
+    from apps.mockbank.requisites import make_iban, next_unp
+
+    who = bank.login()
+    details = {"name": "ООО «Северный лес»", "unp": next_unp("99355800"),
+               "iban": make_iban("XZOR", "3012", "0000000000004242"), "bic": "XZORBY2X"}  # fmt: skip
+    doc = new_doc(bank, who, {"type": "counterparty_card", "details": details})
+    assert doc["flags"] == [] and doc["confirmation"] == "button" and doc["payee"]["is_new"] is True

@@ -12,7 +12,9 @@
 
 from __future__ import annotations
 
+import re
 import secrets
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -359,9 +361,50 @@ def _counterparty_card(core: BankCore, client_id: str, draft: DocumentDraftInput
         raise bad(problem.field, problem.reason, problem.message)
     if any(c.client_id == client_id and c.iban == iban for c in core.data.counterparties):
         raise bad("details.iban", "duplicate", "Контрагент с таким счётом уже есть в справочнике")
+    warnings = lookalike(core, client_id, details["name"], details.get("unp"), iban)
     details = {**details, "iban": iban, "bic": bic}
+    extra: dict[str, Any] = {}
+    if warnings:
+        # Двойник известного контрагента с другим счётом: помечаем и требуем код вместо кнопки (CONTRACTS §9).
+        details["warnings"] = warnings
+        extra["flags"] = ["suspicious_content"]
     return Prepared(None, None, D("0.00"), draft.currency.value, D("0.00"), details,
-                    (details["name"], details.get("unp", ""), iban, bic))  # fmt: skip
+                    (details["name"], details.get("unp", ""), iban, bic), None, extra)  # fmt: skip
+
+
+_LEGAL = re.compile(r"\b(ооо|одо|оао|зао|чуп|чтуп|чуо|уп|ип)\b")
+# Латинские буквы, неотличимые на глаз от кириллических (в обе стороны сравниваем в кириллице).
+_LATIN_TO_CYR = str.maketrans("aceopxykmthbABCEHKMOPTXY", "асеорхукмтнвАВСЕНКМОРТХУ")
+
+
+def canon_name(name: str) -> str:
+    """Имя для сравнения: NFKC, латинские двойники → кириллица, ё → е, без регистра, форм и знаков."""
+    text = unicodedata.normalize("NFKC", name or "").translate(_LATIN_TO_CYR).lower().replace("ё", "е")
+    text = _LEGAL.sub(" ", text)
+    return re.sub(r"[^0-9a-zа-я]+", "", text)
+
+
+def mixed_script(name: str) -> bool:
+    """В одном слове и кириллица, и латиница — типичный приём подделки названия."""
+    for word in re.findall(r"\w+", unicodedata.normalize("NFKC", name or "")):
+        has_cyr = any("а" <= ch.lower() <= "я" or ch.lower() == "ё" for ch in word)
+        has_lat = any("a" <= ch.lower() <= "z" for ch in word)
+        if has_cyr and has_lat:
+            return True
+    return False
+
+
+def lookalike(core: BankCore, client_id: str, name: str, unp: str | None, iban: str) -> list[str]:
+    reasons: list[str] = []
+    mine = [c for c in core.data.counterparties if c.client_id == client_id]
+    if unp and any(c.unp == unp and c.iban != iban for c in mine):
+        reasons.append("same_unp_other_iban")
+    key = canon_name(name)
+    if key and any(canon_name(c.name) == key for c in mine):
+        reasons.append("same_name_other_iban")
+    if mixed_script(name):
+        reasons.append("mixed_script")
+    return reasons
 
 
 def _invoice_issue(core: BankCore, client_id: str, draft: DocumentDraftInput, details: dict) -> Prepared:

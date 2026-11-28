@@ -828,6 +828,7 @@ class BankCore:
                 details=prep.details,
                 to_account_id=prep.dst.id if prep.dst else None,
                 trace_id=trace_id,
+                flags=list(prep.extra.get("flags", [])),
             )
             self.add("documents", doc)
             self.flush()
@@ -923,7 +924,11 @@ class BankCore:
 
     @staticmethod
     def confirmation(doc: Document) -> str:
-        return confirmation_for(doc.type, doc.details)
+        """По типу (confirmation_for); банк вправе ужесточить: помеченный документ — только кодом (CONTRACTS §9)."""
+        base = confirmation_for(doc.type, doc.details)
+        if base == "button" and "suspicious_content" in doc.flags:
+            return "code"
+        return base
 
     @staticmethod
     def draft_input(doc: Document) -> PaymentDraftInput | None:

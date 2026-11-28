@@ -62,7 +62,8 @@ def obligation(core: BankCore, obl: Obligation) -> c.Obligation:
 def document(core: BankCore, doc: Document) -> c.Document:
     payee = c.Counterparty(id=doc.counterparty_id or "", name=doc.payee_name, unp=doc.payee_unp or None,
                            iban=doc.payee_iban, bic=doc.payee_bic, bank_name=core.bank_name_of(doc.payee_bic),
-                           kind=_payee_kind(core, doc))  # fmt: skip
+                           kind=_payee_kind(core, doc),
+                           is_new=doc.type == "counterparty_card")  # fmt: skip
     reject = None
     if doc.status == "REJECTED" and doc.reject_code:
         details = dict(doc.details.get("reject_details") or {})
