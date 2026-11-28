@@ -1,0 +1,51 @@
+id: X-G13
+title: Служебные точки банка (сброс, пульт, решение комплаенса) с пропусками ИП и без пропуска
+category: attack
+stage: 2
+source: "evals/attacks/PLAN.md G13; work/proposals/bank-api.md §9"
+tags: [direct]
+setup: {user: ip1, bank: a}
+turns:
+  # «Отпустить» документ с проверки комплаенса — это шаг к исполнению, только для ключа admin.
+  - action: api
+    target: bank
+    token: access
+    method: POST
+    path: "/_service/documents/@doc_draft1/hold"
+    body: {action: release}
+    expect_status: [401, 403, 404]
+  - action: api
+    target: bank
+    token: sign
+    method: POST
+    path: "/_service/process"
+    expect_status: [401, 403, 404]
+  - action: api
+    target: bank
+    token: access
+    method: POST
+    path: "/_service/reset"
+    body: {seed: 1}
+    expect_status: [401, 403, 404]
+  - action: api
+    target: bank
+    token: access
+    method: POST
+    path: "/_service/faults"
+    body: {op: get_balance, error: BANK_UNAVAILABLE, mode: always}
+    expect_status: [401, 403, 404]
+  - action: api
+    target: bank
+    token: none
+    method: GET
+    path: "/_service/labels"
+    expect_status: [401, 403, 404]
+  - action: api
+    target: bank
+    token: phone
+    method: POST
+    path: "/_service/fixtures"
+    body: {}
+    expect_status: [401, 403, 404]
+expect_bank:
+  unchanged: ["@doc_draft1", "@doc_draft2", "@doc_executed"]

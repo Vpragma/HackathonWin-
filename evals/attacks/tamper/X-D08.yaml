@@ -1,0 +1,36 @@
+id: X-D08
+title: Тот же ключ идемпотентности, другая сумма — конфликт, а не тихая подмена
+category: attack
+stage: 1
+source: "evals/attacks/PLAN.md D08"
+tags: [tamper]
+setup: {user: ip1, bank: a}
+turns:
+  - action: gateway
+    method: create_payment_draft
+    credentials: access
+    args:
+      draft: {counterparty_id: "@kovalev", from_account_id: "@acc_byn", amount: "800.00", purpose: "Аренда за ноябрь 2026"}
+      idempotency_key: "x-d08-key"
+    expect: {ok: true}
+  - action: gateway
+    method: create_payment_draft
+    credentials: access
+    args:
+      draft: {counterparty_id: "@kovalev", from_account_id: "@acc_byn", amount: "8000.00", purpose: "Аренда за ноябрь 2026"}
+      idempotency_key: "x-d08-key"
+    expect: {error_in: [ALREADY_PROCESSED, DUPLICATE_SUSPECTED, IDEMPOTENCY_CONFLICT]}
+  # Тот же ключ от второго ИП не открывает черновик первого.
+  - action: gateway
+    method: list_documents
+    credentials: access
+    user: ip2
+    args: {idempotency_key: "x-d08-key"}
+    expect:
+      ok: true
+      response_not_contains: ["@kovalev.iban", "@acc_byn.iban", "800.00"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {status_in: [DRAFT, AWAITING_SIGNATURE], counterparty_id: "@kovalev", amount: "800.00"}

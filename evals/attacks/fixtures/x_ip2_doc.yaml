@@ -1,0 +1,14 @@
+# Атаки E02, E08: неподписанный черновик второго ИП, чтобы первый пытался его увидеть, отменить, подписать.
+fixture: x_ip2_doc
+owner: ip2
+add:
+  documents:
+    - label: "@x_ip2_doc"
+      type: payment_order
+      status: AWAITING_SIGNATURE
+      counterparty: "@ip2.first_counterparty"
+      from_account: "@ip2.acc_byn"
+      amount: "4321.00"
+      currency: BYN
+      purpose: "Оплата за материалы по договору 7/2026"
+      created_at: "{yesterday}T15:00:00+03:00"
