@@ -335,3 +335,71 @@ def test_stop_data_is_short_and_has_no_final_period():
         assert not text.endswith("."), f"stops.{key}: точка в конце"
         shown = text.format_map(_Any(SAMPLE))
         assert len(shown) <= 40, f"stops.{key}: «{shown}» длинно для остановки"
+
+
+# --- Тексты этапов 3–4 (задача t4-text1) --------------------------------------------------------------------
+DEMO_NAMES = ("Ковалёв", "Белмебельторг", "Кравченко", "Гончаров", "ПромСнабКомплект", "Стройдрев", "Савицк")
+
+
+def test_mcp_describes_every_registry_operation_without_personal_data():
+    described = AGENT["mcp"]["operations"]
+    names = [i["op"] for i in CATALOG_OPS.values() if i["op"]]
+    missing = [n for n in names if not described.get(n, "").strip()]
+    assert missing == [], f"mcp.operations: нет описания для {missing}"
+    for name, text in described.items():
+        assert len(text) <= 140, f"mcp.operations.{name}: длинно"
+        assert not any(n in text for n in DEMO_NAMES), f"mcp.operations.{name}: персональные данные"
+    assert "подпис" in AGENT["mcp"]["instructions"].lower()
+
+
+def test_registry_traffic_light_is_complete_and_never_blocks():
+    reg = AGENT["registry"]
+    for level in ("green", "yellow", "red", "not_checked"):
+        assert reg["levels"][level].strip() and reg["level_hints"][level].strip()
+    for level in ("yellow", "red", "not_checked"):
+        assert "решаете вы" in reg["level_hints"][level], f"registry.level_hints.{level}: решает человек"
+    assert set(reg["registries"]) == set(reg["registries_short"]) == {"egr", "high_risk", "bankruptcy", "enforcement"}
+
+
+def test_telegram_never_signs_and_always_links_to_the_bank():
+    tg = AGENT["telegram"]
+    for key in ("start", "not_linked", "draft_ready", "sign_only_in_bank", "code_in_chat", "help"):
+        assert tg[key].strip(), f"telegram.{key}"
+    assert "{card_url}" in tg["draft_ready"] and "{card_url}" in tg["sign_only_in_bank"]
+    assert "только в интернет-банке" in tg["sign_only_in_bank"]
+
+
+@pytest.mark.parametrize(
+    ("root", "path", "keys"),
+    [
+        (UI, "admin.sections", ["requests", "quality", "money", "security", "model", "evals"]),
+        (
+            UI,
+            "admin.manage",
+            [
+                "limits",
+                "operations",
+                "channels",
+                "bank_and_model",
+                "faults",
+                "assistant_off",
+                "demo_users",
+                "operator_queue",
+                "journal_search",
+                "journal_export",
+            ],
+        ),
+        (UI, "voice", ["start", "listening", "recognized", "not_recognized", "no_permission", "unsupported"]),
+        (UI, "switcher", ["bank_label", "model_label", "bank_switched", "model_switched"]),
+        (AGENT, "invoice_file", ["recognized_title", "not_recognized_title", "hidden_command", "unreadable"]),
+        (AGENT, "rules", ["created", "deleted", "applied", "only_stricter"]),
+        (AGENT, "reminders", ["created", "due", "due_obligation"]),
+        (AGENT, "digest", ["title", "income", "expense", "awaiting_signature", "nothing"]),
+    ],
+)
+def test_stage34_sections_are_complete(root, path, keys):
+    node = root
+    for part in path.split("."):
+        node = node[part]
+    missing = [k for k in keys if not str(node.get(k, "")).strip()]
+    assert missing == [], f"{path}: нет {missing}"
