@@ -21,6 +21,7 @@ import contextlib
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -308,7 +309,13 @@ def print_busy(busy: list[Unit], profile: hw.Profile) -> None:
         print(f"Похоже, остался прошлый запуск роли {profile.name} или порт занят другой ролью.")
 
 
-def service_env(profile: hw.Profile, stub: bool) -> dict[str, str]:
+def service_env(profile: hw.Profile, stub: bool, console: bool = True) -> dict[str, str]:
+    """Окружение сервисов запуска.
+
+    Служебный ключ банка (Р-37) — случайный на каждый запуск, если человек не задал свой в окружении.
+    Он уходит только дочерним процессам (банк, прокси) и нигде не печатается и не пишется в файлы.
+    console — пульт сбоев: прокси пускает /bank/api/_service/* и подставляет ключ (HW_DEMO_CONSOLE=1).
+    """
     data = profile.data_dir
     extra = {
         "HW_PORT_BASE": str(profile.port_base),
@@ -316,6 +323,8 @@ def service_env(profile: hw.Profile, stub: bool) -> dict[str, str]:
         "HW_DATA_DIR": str(data),
         "HW_WEB_URL": profile.web_url,
         "AGENT_DATA_DIR": str(data / "agent"),
+        "HW_BANK_SERVICE_KEY": os.environ.get("HW_BANK_SERVICE_KEY", "").strip() or secrets.token_urlsafe(24),
+        "HW_DEMO_CONSOLE": "1" if console else "0",
     }
     for svc in hw.SERVICES:
         extra[svc.url_env] = profile.url(svc)
@@ -335,6 +344,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true", help="поднять, проверить, погасить; итог DEV=OK|FAIL")
     parser.add_argument("--no-browser", action="store_true", help="не открывать браузер")
     parser.add_argument("--stub", action="store_true", help="модель-заглушка, даже если ключ есть")
+    parser.add_argument("--public", action="store_true", help="без пульта сбоев: /bank/api/_service/* закрыт (404)")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--release", action="store_true", help="интерфейс — сборка для показа (у человека по умолчанию)")
     mode.add_argument("--dev", action="store_true", help="интерфейс — сервер разработки Vite (у ролей по умолчанию)")
@@ -393,7 +403,7 @@ def main(argv: list[str] | None = None) -> int:
         print_busy(busy, profile)
         return fail(2)
 
-    env = service_env(profile, stub=args.stub or args.check)
+    env = service_env(profile, stub=args.stub or args.check, console=not args.public)
     front = next((u for u in units if u.name == "web"), None)
     if front is not None and web_mode == "release":
         ok, note = ensure_build(env)

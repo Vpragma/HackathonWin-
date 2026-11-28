@@ -14,13 +14,20 @@
 Префикс срезается: /bank/api/v1/accounts → банк /v1/accounts. Ответы идут потоком, без буферизации,
 поэтому SSE помощника (POST /agent/api/v1/chat/stream) доходит до браузера по событию.
 Собственная проверка живости — GET /_serve/health.
+
+Служебные точки сервисов (/_service/*) снаружи закрыты: 404 при любом написании пути, к сервису запрос не идёт.
+Только при HW_DEMO_CONSOLE=1 (пульт сбоев на локальном показе) прокси пускает /bank/api/_service/* и
+/bank-b/api/_service/* и сам подставляет X-Service-Key из HW_BANK_SERVICE_KEY; ключ от браузера отбрасывается.
+На всех ответах — Content-Security-Policy со script-src 'self' (Р-27).
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+import posixpath
 import sys
+import urllib.parse
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -118,6 +125,37 @@ def upstreams(env: dict[str, str] | None = None) -> dict[str, tuple[str, str]]:
     }
 
 
+# Служебные точки банка (/_service/*: сброс, пульт сбоев, фикстуры, часы). Р-37: через публичный адрес — 404;
+# только при включённом пульте (HW_DEMO_CONSOLE=1) прокси пускает к банкам и сам подставляет ключ.
+SERVICE_SEGMENT = "_service"
+SERVICE_KEY_HEADER = "X-Service-Key"
+CONSOLE_PREFIXES = ("/bank/api", "/bank-b/api")
+
+
+def normalize_tail(tail: str) -> str:
+    """Путь после префикса в одном написании: %XX раскодированы (и дважды закодированные тоже),
+    обратные косые — прямые, //, ./ и ../ схлопнуты. Сервису уходит именно он."""
+    text = tail
+    for _ in range(5):
+        decoded = urllib.parse.unquote(text)
+        if decoded == text:
+            break
+        text = decoded
+    text = text.replace("\\", "/")
+    norm = posixpath.normpath("/" + text.lstrip("/"))
+    if text.endswith("/") and norm != "/":
+        norm += "/"
+    return norm
+
+
+def is_service_path(norm: str) -> bool:
+    return any(part.strip().lower() == SERVICE_SEGMENT for part in norm.split("/"))
+
+
+def not_found() -> JSONResponse:
+    return JSONResponse({"error": {"code": "NOT_FOUND", "message": "Нет такого адреса"}}, status_code=404)
+
+
 def default_web_dist() -> Path:
     """Каталог сборки интерфейса: HW_WEB_DIST, если задан (тесты, сервер), иначе apps/web/dist."""
     override = (os.environ.get("HW_WEB_DIST") or "").strip()
@@ -158,7 +196,14 @@ def create_app(
     admin_dist: Path | None = None,
     targets: dict[str, tuple[str, str]] | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
+    console: bool | None = None,
+    service_key: str | None = None,
 ) -> Starlette:
+    """console — пульт сбоев включён (HW_DEMO_CONSOLE=1); service_key — ключ банка (HW_BANK_SERVICE_KEY)."""
+    if console is None:
+        console = os.environ.get("HW_DEMO_CONSOLE", "").strip() == "1"
+    if service_key is None:
+        service_key = os.environ.get("HW_BANK_SERVICE_KEY", "").strip() or None
     web_dist = web_dist or default_web_dist()
     admin_dist = admin_dist or ROOT / "apps" / "admin" / "dist"
     routes_map = targets or upstreams()
@@ -173,11 +218,16 @@ def create_app(
 
     async def proxy(request: Request, prefix: str) -> Response:
         upstream, title = routes_map[prefix]
-        tail = request.url.path[len(prefix) :] or "/"
+        tail = normalize_tail(request.url.path[len(prefix) :])
+        # Клиент не может прислать служебный ключ: его подставляет только сам прокси и только для пульта.
+        headers = [(k, v) for k, v in request.headers.items() if k.lower() not in HOP_BY_HOP | {"x-service-key"}]
+        if is_service_path(tail):
+            if not (console and service_key and prefix in CONSOLE_PREFIXES):
+                return not_found()  # к сервису не ходим вообще (Р-37, tc80f)
+            headers.append((SERVICE_KEY_HEADER, service_key))
         url = upstream + tail
         if request.url.query:
             url += "?" + request.url.query
-        headers = [(k, v) for k, v in request.headers.items() if k.lower() not in HOP_BY_HOP]
         client: httpx.AsyncClient = request.app.state.client
         body = await request.body()
         try:
@@ -188,14 +238,23 @@ def create_app(
             payload = {"error": {"code": "SERVICE_UNAVAILABLE", "message": message, "details": {"service": title}}}
             return JSONResponse(payload, status_code=502)
         out_headers = [(k, v) for k, v in upstream_resp.headers.multi_items() if k.lower() not in HOP_BY_HOP]
-        if upstream_resp.headers.get("content-type", "").startswith("text/event-stream"):
-            out_headers.append(("x-accel-buffering", "no"))  # на случай nginx перед сервером
-        response = StreamingResponse(
-            upstream_resp.aiter_raw(),  # как пришло, без распаковки и без накопления
-            status_code=upstream_resp.status_code,
-            background=BackgroundTask(upstream_resp.aclose),
-        )
-        response.raw_headers = [(k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in out_headers]
+        if upstream_resp.is_stream_consumed:
+            # Тело уже прочитано целиком (так отвечают подставные транспорты в тестах) — отдаём как есть.
+            await upstream_resp.aclose()
+            plain = [(k, v) for k, v in out_headers if k.lower() != "content-encoding"]
+            response: Response = Response(upstream_resp.content, status_code=upstream_resp.status_code)
+        else:
+            if upstream_resp.headers.get("content-type", "").startswith("text/event-stream"):
+                out_headers.append(("x-accel-buffering", "no"))  # на случай nginx перед сервером
+            plain = out_headers
+            response = StreamingResponse(
+                upstream_resp.aiter_raw(),  # как пришло, без распаковки и без накопления
+                status_code=upstream_resp.status_code,
+                background=BackgroundTask(upstream_resp.aclose),
+            )
+        response.raw_headers = [(k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in plain]
+        if upstream_resp.is_stream_consumed:
+            response.raw_headers.append((b"content-length", str(len(upstream_resp.content)).encode("ascii")))
         return response
 
     async def dispatch(request: Request) -> Response:
@@ -204,7 +263,7 @@ def create_app(
             if path == prefix or path.startswith(prefix + "/"):
                 return await proxy(request, prefix)
         if request.method not in ("GET", "HEAD"):
-            return JSONResponse({"error": {"code": "NOT_FOUND", "message": "Нет такого адреса"}}, status_code=404)
+            return not_found()
         if path == "/_serve/health":
             return JSONResponse({"status": "ok", "web_built": (web_dist / "index.html").is_file()})
         if (path == "/admin" or path.startswith("/admin/")) and (admin_dist / "index.html").is_file():
@@ -235,6 +294,8 @@ def main(argv: list[str] | None = None) -> int:
     dist = default_web_dist() / "index.html"
     if not dist.is_file():
         print("Внимание: интерфейс не собран (нет apps/web/dist). Выполните npm run build в apps/web.")
+    console = os.environ.get("HW_DEMO_CONSOLE", "").strip() == "1"
+    print(f"  пульт сбоев через /bank/api/_service: {'включён' if console else 'выключен (404)'}")
     for prefix, (url, title) in upstreams().items():
         print(f"  {prefix:15} → {title}: {url}")
     uvicorn.run(create_app(), host=args.host, port=args.port, log_level="warning", access_log=False)

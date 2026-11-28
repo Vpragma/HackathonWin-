@@ -52,3 +52,20 @@ def test_common_zone_and_lead_alias():
     assert "apps/common" in zone.py and "conftest.py" in zone.py
     assert zone.security
     assert check.zones()["all"].security
+
+
+def test_security_step_stays_inside_zone(monkeypatch):
+    """Просьба lead: граница безопасности по зоне гоняет только каталоги зоны, весь проект — только полная."""
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append([a for a in args if not a.startswith("-") and "python" not in a.lower()])
+        return check.hw.RunResult(0, "1 passed in 0.1s")
+
+    monkeypatch.setattr(check.hw, "run_capture", fake_run)
+    checker = check.Checker(check.merge_zones(["devops"]), strict=False, e2e=False, verbose=False)
+    monkeypatch.setattr(checker, "has_module", lambda name: True)
+    checker.step_security()
+    paths = calls[-1]
+    assert "scripts" in paths
+    assert not any(p.startswith(("apps", "evals", "tests")) for p in paths)

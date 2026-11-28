@@ -134,7 +134,8 @@ def zones() -> dict[str, Zone]:
         "tester": Zone("tester", "тесты и сценарии", py=["tests", "evals"], evals=True, security=True),
         "security-tester": Zone("security-tester", "атаки", py=["evals/attacks"], evals=True, security=True),
         "editor": Zone("editor", "тексты", py=["texts"], lang=["texts"], texts=True),
-        "devops": Zone("devops", "служебные скрипты", py=["scripts"], lang=["scripts"], secrets=True),
+        "devops": Zone("devops", "служебные скрипты", py=["scripts"], lang=["scripts"], secrets=True,
+                       security=True),
     }  # fmt: skip
 
 
@@ -362,9 +363,13 @@ class Checker:
             self.timed(name, run)
 
     def step_security(self) -> None:
-        """Тесты с пометкой security по всему проекту — отдельной строкой: их нельзя отключать и подгонять."""
+        """Тесты с пометкой security отдельной строкой: их нельзя отключать и подгонять.
+
+        Полная проверка гоняет их по всему проекту, проверка зоны — только по каталогам зоны:
+        роль не получает красную строку из-за чужой незаконченной работы.
+        """
         name = "граница безопасности (pytest -m security)"
-        paths = [p for p in ("apps", "tests", "evals") if (ROOT / p).is_dir() and has_tests(ROOT / p)]
+        paths = [p for p in self.zone.py if (ROOT / p).is_dir() and has_tests(ROOT / p)]
         if not paths:
             self.record(StepResult("SKIP", name, "тестов пока нет"))
             return

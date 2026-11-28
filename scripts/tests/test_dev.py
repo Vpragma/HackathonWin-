@@ -122,6 +122,21 @@ def test_service_env_has_addresses_and_stub():
     assert env["HW_WEB_URL"] == "http://localhost:8265"
     assert env["AGENT_LLM_PROVIDER"] == "stub"
     assert env["PYTHONUTF8"] == "1"
+    assert env["HW_DEMO_CONSOLE"] == "1"
+
+
+@pytest.mark.security
+def test_service_key_is_random_per_run(monkeypatch):
+    """Р-37: у служебного ключа нет значения из репозитория — каждый запуск получает свой."""
+    monkeypatch.delenv("HW_BANK_SERVICE_KEY", raising=False)
+    profile = hwcommon.profile_for_base(8260)
+    first = dev.service_env(profile, stub=True)["HW_BANK_SERVICE_KEY"]
+    second = dev.service_env(profile, stub=True)["HW_BANK_SERVICE_KEY"]
+    assert first != second and len(first) >= 24
+    assert first != "hw-dev-service-key"
+    assert dev.service_env(profile, stub=True, console=False)["HW_DEMO_CONSOLE"] == "0"
+    monkeypatch.setenv("HW_BANK_SERVICE_KEY", "своё-значение")
+    assert dev.service_env(profile, stub=True)["HW_BANK_SERVICE_KEY"] == "своё-значение"
 
 
 def test_check_mode_starts_and_stops(fake_service, capsys):
@@ -211,11 +226,16 @@ def test_reset_running_service_over_http(fake_service, monkeypatch, capsys):
         while dev.http_alive(f"http://127.0.0.1:{port}/health") is None:
             assert proc.poll() is None and time.monotonic() < deadline, "тестовый сервис не поднялся"
             time.sleep(0.3)
-        for var in reset_demo.SERVICE_KEY_VARS:
-            monkeypatch.delenv(var, raising=False)
+        # Ключа нет и единого адреса нет — сбросить работающий сервис нечем, об этом и говорим.
+        monkeypatch.delenv(reset_demo.SERVICE_KEY_VAR, raising=False)
         assert reset_demo.main([]) == 1
-        assert "не принял служебный ключ" in capsys.readouterr().out
-        monkeypatch.setenv("HW_BANK_SERVICE_KEY", "k1")
+        assert "Остановите проект и повторите" in capsys.readouterr().out
+        # Чужой ключ — банк отказал, это видно в сообщении.
+        monkeypatch.setenv(reset_demo.SERVICE_KEY_VAR, "wrong")
+        assert reset_demo.main([]) == 1
+        assert "служебный ключ не подошёл" in capsys.readouterr().out
+        # Ключ этого запуска — сброшено.
+        monkeypatch.setenv(reset_demo.SERVICE_KEY_VAR, "k1")
         assert reset_demo.main([]) == 0
         assert "через работающий сервис: база пересоздана" in capsys.readouterr().out
     finally:

@@ -8,7 +8,8 @@
 1. Интерфейс собирается (npm run build), в сборке нет ключей.
 2. Сервисы поднимаются на свободных портах роли, данные — в data/<роль>/, модель — заглушка.
 3. GET /health каждого сервиса.
-4. Один адрес: главная страница отдаётся, /bank/api/health и /agent/api/health доходят до сервисов.
+4. Один адрес: главная страница отдаётся, /bank/api/health и /agent/api/health доходят до сервисов,
+   а служебные точки (/bank/api/_service/*) снаружи закрыты — пульт выключен, как в «попробуйте сами».
 5. Один запрос в чат на заглушке: вход «Войти как демо-ИП» → POST /agent/api/v1/chat → ответ помощника;
    тот же вопрос потоком SSE → событие answer.
 6. После остановки не осталось ни одного процесса и порты свободны.
@@ -165,6 +166,11 @@ def probe_all(report: Report, units: list[dev.Unit], by_name: dict[str, dev.Unit
         good = status == 200 and isinstance(body, dict) and body.get("status") == "ok"
         report.add("OK" if good else "FAIL", f"пересылка {prefix}/health", "" if good else f"{status}: {body}")
 
+    # Служебные точки снаружи закрыты (Р-37): сброс и пульт сбоев недоступны через публичный адрес.
+    for path in ("/bank/api/_service/reset", "/bank/api/v1/../_service/faults", "/bank/api/%5Fservice/reset"):
+        status, _ = http_json("POST", front + path, {}, timeout=10)
+        report.add("OK" if status == 404 else "FAIL", f"снаружи закрыто: {path}", f"ответ {status}")
+
     if "mockbank" not in by_name:
         report.missing("вход и чат", "нет банка А")
         return
@@ -197,7 +203,7 @@ def main(argv: list[str] | None = None) -> int:
         print("RELEASE=FAIL")
         return 1
 
-    env = dev.service_env(profile, stub=True)
+    env = dev.service_env(profile, stub=True, console=False)  # как в «попробуйте сами»: пульт выключен
     units: list[dev.Unit] = []
     by_name: dict[str, dev.Unit] = {}
     for svc in hw.SERVICES:
@@ -214,14 +220,12 @@ def main(argv: list[str] | None = None) -> int:
     web = dev.web_unit(profile, python, "release")
     if isinstance(web, dev.Unit):
         built, note = dev.ensure_build(env, force=True)
-        if built and "не прошла" not in note:
-            report.add("OK", "сборка интерфейса", note)
+        report.add("FAIL" if not built or "не прошла" in note else "OK", "сборка интерфейса", note)
+        if built:  # даже на прошлой сборке проверяем остальную цепочку: так видно больше
             _, leaks = check.find_secrets(ROOT / "apps" / "web" / "dist")
             report.add("FAIL" if leaks else "OK", "в сборке нет ключей", "; ".join(leaks[:5]))
             units.append(web)
             by_name["web"] = web
-        else:
-            report.add("FAIL", "сборка интерфейса", note)
     else:
         report.missing("сборка интерфейса", web.why)
 

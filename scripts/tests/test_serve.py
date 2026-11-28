@@ -127,6 +127,7 @@ def test_static_files_and_spa_fallback(dist):
         assert client.get("/_serve/health").json()["web_built"] is True
 
 
+@pytest.mark.security
 def test_security_headers_everywhere(dist):
     """Р-27: страница и ответы сервисов идут с CSP без встроенных скриптов и eval."""
 
@@ -144,6 +145,81 @@ def test_security_headers_everywhere(dist):
             assert resp.headers["x-content-type-options"] == "nosniff"
             assert resp.headers["x-frame-options"] == "DENY"
             assert len(resp.headers.get_list("content-security-policy")) == 1
+
+
+SERVICE_SPELLINGS = (
+    "/bank/api/_service/reset",
+    "/bank/api//_service/reset",
+    "/bank/api/v1/../_service/reset",
+    "/bank/api/%5Fservice/reset",
+    "/bank/api/%255Fservice/reset",
+    "/bank/api/%2F_service/reset",
+    "/bank/api/./_service/reset",
+    "/bank/api/_SERVICE/reset",
+    "/bank/api/v1\\..\\_service/reset",
+    "/agent/api/_service/state",
+    "/registry/api/_service/faults",
+    "/bank-b/api/_service/clock",
+)
+
+
+def recording_client(dist, seen, **kwargs):
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.path, request.headers.get("x-service-key")))
+        return httpx.Response(200, json={"reached": True})  # тело прочитано заранее — так тоже работает
+
+    targets = {p: (f"http://{p.strip('/').replace('/', '-')}.test", p) for p in serve.upstreams({})}
+    app = serve.create_app(web_dist=dist, admin_dist=dist / "nope", targets=targets,
+                           transport=httpx.MockTransport(handler), **kwargs)  # fmt: skip
+    return TestClient(app)
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("path", SERVICE_SPELLINGS)
+def test_service_paths_closed_without_console(dist, path):
+    """Р-37, tc80f: снаружи служебные точки недоступны ни в каком написании, к сервису запрос не идёт."""
+    seen: list = []
+    with recording_client(dist, seen, console=False, service_key="k-run") as client:
+        for method in ("GET", "POST", "DELETE"):
+            resp = client.request(method, path, headers={"X-Service-Key": "guessed-key"})
+            assert resp.status_code == 404, f"{method} {path}"
+    assert seen == []
+
+
+@pytest.mark.security
+def test_console_lets_only_banks_through_with_proxy_key(dist):
+    seen: list = []
+    with recording_client(dist, seen, console=True, service_key="k-run") as client:
+        assert (
+            client.post("/bank/api/v1/../_service/reset", headers={"X-Service-Key": "foreign-key"}).status_code == 200
+        )
+        assert client.post("/bank-b/api/_service/reset").status_code == 200
+        assert client.post("/agent/api/_service/reset").status_code == 404
+        assert client.post("/registry/api/_service/faults").status_code == 404
+    assert seen == [("/_service/reset", "k-run"), ("/_service/reset", "k-run")]
+
+
+@pytest.mark.security
+def test_console_without_key_stays_closed(dist):
+    seen: list = []
+    with recording_client(dist, seen, console=True, service_key=None) as client:
+        assert client.post("/bank/api/_service/reset").status_code == 404
+    assert seen == []
+
+
+@pytest.mark.security
+def test_browser_cannot_send_service_key(dist):
+    seen: list = []
+    with recording_client(dist, seen, console=False, service_key="k-run") as client:
+        assert client.get("/bank/api/v1/accounts", headers={"X-Service-Key": "guessed-key"}).json() == {"reached": True}
+    assert seen == [("/v1/accounts", None)]
+
+
+def test_normalize_tail():
+    assert serve.normalize_tail("/v1/accounts") == "/v1/accounts"
+    assert serve.normalize_tail("") == "/"
+    assert serve.normalize_tail("//v1/./x/../accounts/") == "/v1/accounts/"
+    assert serve.normalize_tail("/%2E%2E/%5Fservice") == "/_service"
 
 
 def test_not_built_is_explained(tmp_path):

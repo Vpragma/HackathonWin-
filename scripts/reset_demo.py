@@ -5,8 +5,8 @@
     py scripts/reset_demo.py --list         # кто что умеет сбрасывать
 
 Как сервис подключается к сбросу:
-- если сервис запущен — скрипт вызывает у него POST /_service/reset (apps/common/CONTRACTS.md, раздел 4)
-  с заголовком X-Service-Key из HW_BANK_SERVICE_KEY (нет — учебное значение банка по умолчанию);
+- если банк запущен — POST /bank/api/_service/reset через единый адрес: ключ этого запуска подставит прокси,
+  когда включён пульт сбоев (Р-37); если HW_BANK_SERVICE_KEY задан в окружении — напрямую к банку с ним;
 - если не запущен — модуль reset.py сервиса (apps/<сервис>/reset.py или пакет внутри каталога,
   например apps/mockbank-b/mockbank_b/reset.py) с функцией reset(data_dir: Path) -> str,
   где data_dir = <данные запуска>/<сервис>.
@@ -45,11 +45,12 @@ print(fn(data_dir) or "готово")
 """
 
 
-# Служебный ключ банка для /_service/* (заголовок X-Service-Key; Р-34, apps/common/settings.py).
-# Учебное значение по умолчанию совпадает с настройками банка: это ключ имитации, а не секрет.
-SERVICE_KEY_VARS = ("HW_BANK_SERVICE_KEY",)
-SERVICE_KEY_DEFAULT = "hw-dev-service-key"
+# Служебный ключ банка для /_service/* (Р-37): значения по умолчанию нет, dev.py создаёт случайный на запуск.
+# Поэтому работающий банк сбрасывается через единый адрес: прокси сам подставит ключ, если пульт включён.
+# Ключ, заданный явно в окружении этой команды, позволяет обратиться к банку напрямую.
+SERVICE_KEY_VAR = "HW_BANK_SERVICE_KEY"
 SERVICE_KEY_HEADER = "X-Service-Key"
+PROXY_PREFIX = {"mockbank": "/bank/api", "mockbank-b": "/bank-b/api"}
 
 
 def app_dirs() -> list[tuple[str, str, Path | None, int | None]]:
@@ -69,29 +70,31 @@ def app_dirs() -> list[tuple[str, str, Path | None, int | None]]:
     return out
 
 
-def service_key() -> str:
-    for var in SERVICE_KEY_VARS:
-        value = os.environ.get(var, "").strip()
-        if value:
-            return value
-    return SERVICE_KEY_DEFAULT
+def reset_target(name: str, offset: int, profile: hw.Profile) -> tuple[str, str | None] | None:
+    """Куда слать сброс работающему сервису: (базовый адрес, ключ или None) или None, если некуда."""
+    key = os.environ.get(SERVICE_KEY_VAR, "").strip()
+    if key:
+        return f"http://127.0.0.1:{profile.port_base + offset}", key
+    prefix = PROXY_PREFIX.get(name)
+    if prefix and hw.port_busy(profile.web_port):
+        return f"http://127.0.0.1:{profile.web_port}{prefix}", None
+    return None
 
 
-def reset_over_http(url: str) -> tuple[bool | None, str]:
-    """POST /_service/reset у запущенного сервиса. (True|False, текст) или (None, почему не вышло)."""
+def reset_over_http(url: str, key: str | None) -> tuple[bool | None, str]:
+    """POST /_service/reset. (True|False, текст) или (None, почему не вышло)."""
     req = urllib.request.Request(url + "/_service/reset", data=b"{}", method="POST")  # noqa: S310 — свой адрес
     req.add_header("Content-Type", "application/json")
-    req.add_header(SERVICE_KEY_HEADER, service_key())
+    if key:
+        req.add_header(SERVICE_KEY_HEADER, key)
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310 — свой локальный адрес
             body = resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
         if exc.code in (404, 405):
-            return None, "у сервиса нет POST /_service/reset"
+            return None, "служебные точки закрыты (пульт сбоев выключен или у сервиса нет сброса)"
         if exc.code in (401, 403):
-            names = " или ".join(SERVICE_KEY_VARS)
-            hint = f"задайте тот же {names}, что в .env, в окружении этой команды"
-            return False, f"сервис не принял служебный ключ (код {exc.code}); {hint}"
+            return False, f"служебный ключ не подошёл (код {exc.code}): {SERVICE_KEY_VAR} не тот, что у банка"
         return False, f"сервис ответил {exc.code}"
     except (urllib.error.URLError, OSError) as exc:
         return None, f"сервис не ответил: {exc}"
@@ -139,7 +142,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {title}: {'; '.join(how) or 'нечего сбрасывать'}")
             continue
         if running:
-            ok, text = reset_over_http(f"http://127.0.0.1:{profile.port_base + offset}")
+            target = reset_target(name, offset, profile)
+            if target is None:
+                print(f"  ошибка: {title} запущен, а сбросить его через пульт нельзя. Остановите проект и повторите.")
+                failed += 1
+                continue
+            ok, text = reset_over_http(*target)
             if ok is None:
                 print(f"  ошибка: {title} запущен, но сбросить его не вышло: {text}. Остановите проект и повторите.")
                 failed += 1
