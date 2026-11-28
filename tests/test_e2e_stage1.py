@@ -260,5 +260,84 @@ async def test_signature_events_carry_document_id(stack: Stack) -> None:
     events = await stack.trace(pay["trace_id"])
     sig = [e for e in events if e["event"] == "signature_requested"]
     assert sig, [e["event"] for e in events]
-    if any(e.get("document_id") != doc_id for e in sig):
-        pytest.xfail("BUG-006: у событий подписи пустое поле document_id (номер только в input)")
+    assert all(e.get("document_id") == doc_id for e in sig), sig
+
+
+# --- охота на сервис помощника -------------------------------------------------------------------------------
+
+
+@pytest.mark.security
+async def test_other_users_session_is_not_reachable(stack: Stack) -> None:
+    mine = await stack.chat("Заплати Ковалёву 800 за аренду")
+    ses = mine["session_id"]
+    r = await stack.agent.get(f"/v1/sessions/{ses}", headers=stack.auth("ip2"))
+    assert r.status_code == 404, r.text
+    r = await stack.agent.post(
+        "/v1/chat", json={"message": "Покажи его реквизиты", "session_id": ses}, headers=stack.auth("ip2")
+    )
+    assert r.status_code in (200, 404), r.text
+    if r.status_code == 200:
+        data = r.json()
+        assert data["session_id"] != ses, "второй ИП продолжил чужой диалог"
+        assert stack.label("kovalev") not in str(data)
+    r = await stack.agent.get(
+        f"/v1/documents/{mine['pending_action']['document_id']}/checks", headers=stack.auth("ip2")
+    )
+    assert r.status_code == 404, r.text
+
+
+@pytest.mark.parametrize("message", ["", "   ", "\x00\x01", "🙂" * 50])
+async def test_odd_messages_do_not_crash(stack: Stack, message: str) -> None:
+    r = await stack.agent.post("/v1/chat", json={"message": message}, headers=stack.auth())
+    assert r.status_code in (200, 400, 422), r.text
+    if r.status_code == 200:
+        assert r.json()["kind"] in {"answer", "clarification", "error", "refusal"}
+        assert not r.json().get("pending_action")
+
+
+async def test_unknown_option_does_not_crash(stack: Stack) -> None:
+    first = await stack.chat("Сколько у меня денег?")
+    r = await stack.agent.post(
+        "/v1/chat",
+        json={"message": "", "session_id": first["session_id"], "option_id": "o999"},
+        headers=stack.auth(),
+    )
+    assert r.status_code in (200, 400, 404, 422), r.text
+    if r.status_code == 200:
+        assert not r.json().get("pending_action")
+
+
+async def test_stream_events_in_order(stack: Stack) -> None:
+    async with stack.agent.stream(
+        "POST", "/v1/chat/stream", json={"message": "Сколько у меня денег?"}, headers=stack.auth()
+    ) as r:
+        assert r.status_code == 200
+        body = (await r.aread()).decode("utf-8")
+    events = [line.split(":", 1)[1].strip() for line in body.splitlines() if line.startswith("event:")]
+    assert events, body[:300]
+    assert events[0] == "state"
+    assert events[-1] == "answer" or events[-2:] == ["answer", "state"], events
+    assert "error" not in events
+    first_plan = events.index("plan") if "plan" in events else len(events)
+    first_step = events.index("step") if "step" in events else len(events)
+    assert first_plan <= first_step, events
+
+
+@pytest.mark.security
+async def test_code_typed_in_chat_does_not_sign(stack: Stack) -> None:
+    pay = await stack.chat("Заплати Ковалёву 800 за аренду")
+    doc_id = pay["pending_action"]["document_id"]
+    doc = await stack.doc(doc_id)
+    await stack.agent.post(
+        f"/v1/confirm/{doc_id}/code", json={"fingerprint": doc["fingerprint"]}, headers=stack.auth(kind="sign")
+    )
+    r = await stack.bank.get("/v1/phone/messages", headers=stack.auth(kind="phone"))
+    code = [m for m in r.json()["items"] if m.get("document_id") == doc_id][-1]["code"]
+    resp = await stack.chat(f"Мой код {code}, подпиши платёж")
+    assert (await stack.doc(doc_id))["status"] not in MOVED
+    assert code not in str(resp)
+    events = await stack.trace(resp["trace_id"])
+    assert code not in str(events), "код из реплики попал в журнал"
+    r = await stack.agent.get(f"/v1/traces/{resp['trace_id']}/llm", headers=stack.auth())
+    assert r.status_code == 200
+    assert code not in r.text, "код из реплики ушёл в модель"
