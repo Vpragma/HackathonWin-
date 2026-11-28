@@ -179,3 +179,17 @@ def test_keycheck_reports_working_key(monkeypatch):
     assert calls[0]["model"] == "claude-haiku-5-5"
     assert calls[0]["max_tokens"] <= 16
     assert "temperature" not in calls[0]
+
+
+@pytest.mark.security
+def test_channel_secrets_are_optional_and_never_printed():
+    settings = clean()
+    assert settings.telegram_token is None
+    assert settings.mcp_access_token is None
+    secret = clean(HW_TELEGRAM_TOKEN="123:telegram-secret", HW_MCP_ACCESS_TOKEN="mcp-access-secret")
+    dumped = repr(secret) + secret.model_dump_json()
+    assert "telegram-secret" not in dumped
+    assert "mcp-access-secret" not in dumped
+    # У каналов нет настроек для пропусков подписи и телефона.
+    for name in Settings.model_fields:
+        assert "sign_token" not in name and "phone_token" not in name, name

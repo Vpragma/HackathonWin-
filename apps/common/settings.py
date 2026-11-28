@@ -109,6 +109,13 @@ class Settings(BaseSettings):
     # Пульт сбоев в интерфейсе: прокси пересылает /_service/* и подставляет ключ, только если включено.
     # В режиме «попробуйте сами» выключено.
     demo_console: bool = Field(default=False, validation_alias="HW_DEMO_CONSOLE")
+
+    # --- каналы (этап 4) --------------------------------------------------------------------------
+    # Токен Telegram-бота. Нет токена — бот не запускается; в журнал и вывод токен не попадает.
+    telegram_token: SecretStr | None = Field(default=None, validation_alias="HW_TELEGRAM_TOKEN")
+    # Пропуск «чтение и черновики», с которым MCP-сервер ходит в помощника от имени вошедшего клиента.
+    # Пропуска подписи и телефона у каналов нет и быть не может.
+    mcp_access_token: SecretStr | None = Field(default=None, validation_alias="HW_MCP_ACCESS_TOKEN")
     # Шаг обработки подписанного документа: SIGNED → ACCEPTED → EXECUTED, чтобы путь был виден на экране.
     bank_processing_delay_ms: int = Field(default=1500, validation_alias="HW_BANK_PROCESSING_DELAY_MS")
     # Остановленное время для сквозных тестов между процессами: 2026-12-01T10:00:00+03:00. Пусто — настоящее.
