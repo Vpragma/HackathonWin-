@@ -93,6 +93,8 @@ RESPONSE_KINDS = ["answer", "clarification", "confirmation_required", "error", "
 ERROR_PARTS = ["title", "what", "why", "done", "next"]
 OVERRIDE_PARTS = {"what", "why", "done", "next", "options"}
 ERROR_STAGES = {"read", "draft", "sign"}
+# Фразы, которые интерфейс отправляет или подставляет в чат от имени человека: «ты», цифры, пробел в конце — нарочно.
+USER_PHRASE_KEYS = ("_prefill", ".prepare_again_message", ".why_rejected_message")
 
 PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
 PLACEHOLDER_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -140,7 +142,9 @@ def walk(node, path: str):
         yield path, node
 
 
-def check_string(where: str, text: str, rules) -> list[str]:
+def check_string(where: str, text: str, rules, *, user_phrase: bool = False) -> list[str]:
+    """user_phrase — пример фразы человека (catalog.operations.N.examples): цифры, опечатки и разговорные
+    слова в нём нарочно, поэтому правила про цифры и стиль не применяются; российские термины — применяются."""
     problems = []
     for name in PLACEHOLDER.findall(text):
         if not PLACEHOLDER_NAME.match(name):
@@ -148,11 +152,11 @@ def check_string(where: str, text: str, rules) -> list[str]:
     bare = PLACEHOLDER.sub("", text)
     if "{" in bare or "}" in bare:
         problems.append(f"{where}: непарная фигурная скобка")
-    if re.search(r"\d", bare):
+    if re.search(r"\d", bare) and not user_phrase:
         problems.append(f"{where}: цифра в шаблоне — числа передаются подстановкой")
     if "!" in bare:
         problems.append(f"{where}: восклицательный знак — пишем спокойно")
-    if text != text.strip():
+    if text != text.strip() and not user_phrase:
         problems.append(f"{where}: пробел в начале или в конце")
     if "  " in text:
         problems.append(f"{where}: двойной пробел")
@@ -160,6 +164,8 @@ def check_string(where: str, text: str, rules) -> list[str]:
         problems.append(f"{where}: прямые кавычки — пишем «ёлочки»")
     normalized = SPACES.sub(" ", bare)
     for level, term, pattern, replacement in rules:
+        if user_phrase and level == "style":
+            continue
         if pattern.search(normalized):
             hint = f", замена: {replacement}" if replacement != "—" else ""
             problems.append(f"{where}: [{level}] «{term}»{hint}")
@@ -271,7 +277,9 @@ def run() -> tuple[list[str], str]:
             continue
         for where, text in walk(data, ""):
             strings += 1
-            problems.extend(check_string(f"{path.name}: {where}", text, rules))
+            # Фразы человека: примеры для каталога и то, что интерфейс подставляет в поле ввода чата.
+            user_phrase = ".examples[" in where or where.endswith(USER_PHRASE_KEYS)
+            problems.extend(check_string(f"{path.name}: {where}", text, rules, user_phrase=user_phrase))
         if path.name.startswith("agent."):
             problems.extend(check_agent_structure(data))
     return problems, f"файлов {len(json_files)}, строк {strings}, правил {len(rules)}, коды: {source}"

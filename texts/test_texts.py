@@ -23,8 +23,15 @@ for p in (str(ROOT), str(TEXTS_DIR)):
 import check_texts  # noqa: E402
 
 from apps.common.agent_response import AgentErrorCode, RefusalCode, RequestState  # noqa: E402
-from apps.common.bank import BankErrorCode, DocStatus, DocumentFlag, DocumentType  # noqa: E402
+from apps.common.bank import (  # noqa: E402
+    BankErrorCode,
+    DocStatus,
+    DocumentFlag,
+    DocumentType,
+    confirmation_for,
+)
 from apps.common.journal import Actor, EventStatus, EventType  # noqa: E402
+from apps.common.operations import FORBIDDEN_NAME_PARTS  # noqa: E402
 
 AGENT = json.loads((TEXTS_DIR / "agent.ru.json").read_text(encoding="utf-8"))
 UI = json.loads((TEXTS_DIR / "ui.ru.json").read_text(encoding="utf-8"))
@@ -175,3 +182,69 @@ def test_every_bank_code_has_reject_reason(code):
 def test_same_thing_same_word_in_facts_and_card(fact_key, card_key):
     # Одна вещь называется одинаково в «Данных» ответа и в карточке подписи (work/TEXT.md, «Голос»).
     assert AGENT["fact_labels"][fact_key] == UI["sign"]["fields"][card_key]
+
+
+# --- Каталог 35 операций (docs/03, раздел 6; задача t3-text1) ------------------------------------------------
+CATALOG = AGENT["catalog"]
+CATALOG_OPS = CATALOG["operations"]
+SNAKE = re.compile(r"^[a-z][a-z0-9_]*$")
+
+
+def test_catalog_has_all_35_numbers():
+    assert sorted(CATALOG_OPS, key=int) == [str(n) for n in range(1, 36)]
+
+
+@pytest.mark.parametrize("no", [str(n) for n in range(1, 36)])
+def test_catalog_entry_is_complete(no):
+    item = CATALOG_OPS[no]
+    assert item["title"].strip() and item["plan"].strip() and item["brief"].strip()
+    assert item["section"] in CATALOG["sections"], f"№ {no}: раздел {item['section']} не из catalog.sections"
+    assert item["risk"] in CATALOG["risk_classes"]
+    examples = item["examples"]
+    assert len(examples) == 3 and all(e.strip() for e in examples), f"№ {no}: нужны три примера фраз"
+    assert len(set(examples)) == 3
+
+
+@pytest.mark.parametrize("no", [str(n) for n in range(1, 36)])
+def test_catalog_draft_has_document_and_confirmation(no):
+    item = CATALOG_OPS[no]
+    if item["risk"] != "DRAFT":
+        assert "confirm" not in item
+        return
+    assert item["confirm"] in CATALOG["confirm_methods"]
+    if item["confirm"] == "none":
+        return
+    assert item["confirm_label"].strip()
+    if not item["document"]:
+        # Правила и напоминания живут в помощнике, не в банке: подтверждаются кнопкой (Р-10, Р-25).
+        assert item["confirm"] == "button", f"№ {no}"
+        return
+    assert item["document"] in DocumentType.__args__
+    # Р-25: способ подтверждения ставит банк по типу документа; у карты в каталоге — блокировка.
+    details = {"action": "block"} if item["document"] == "card_action" else None
+    assert confirmation_for(item["document"], details) == item["confirm"], f"№ {no}: не по Р-25"
+
+
+def test_catalog_operation_names_are_safe_and_unique():
+    names = [i["op"] for i in CATALOG_OPS.values() if i["op"]]
+    assert len(names) == len(set(names)) == 34  # у № 10 имени нет: подпись — не операция реестра
+    for name in names:
+        assert SNAKE.match(name), name
+        assert not any(part in name for part in FORBIDDEN_NAME_PARTS), name
+    assert CATALOG_OPS["10"]["op"] == "" and CATALOG_OPS["10"]["risk"] == "SIGN"
+
+
+def test_catalog_matches_operations_texts():
+    for no, item in CATALOG_OPS.items():
+        if not item["op"]:
+            continue
+        op = AGENT["operations"][item["op"]]
+        assert op["title"] == item["title"] and op["plan"] == item["plan"], f"№ {no}"
+
+
+def test_catalog_matches_agent_registry():
+    registry = pytest.importorskip("apps.agent.tools.registry")
+    for info in registry.list_operations():
+        item = CATALOG_OPS[str(info.catalog_no)]
+        assert item["op"] == info.name, f"№ {info.catalog_no}: в реестре {info.name}, в каталоге {item['op']}"
+        assert item["risk"] == info.risk.value
