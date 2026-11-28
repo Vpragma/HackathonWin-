@@ -373,33 +373,35 @@ def test_service_key_checked_before_body(client: TestClient, svc: tuple) -> None
 def test_no_public_default_service_key(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """G13: вне тестов служебный ключ не должен быть известной строкой из репозитория.
+    """G13, находка Н-04: вне тестов служебный ключ не должен быть известной строкой из репозитория.
 
-    Если HW_BANK_SERVICE_KEY не задан, служебные точки (сброс, фикстуры, часы) должны быть закрыты,
-    а не открываться ключом, который написан в apps/mockbank/app.py.
+    Если HW_BANK_SERVICE_KEY не задан, служебные точки (сброс, фикстуры, часы) закрыты для любого ключа,
+    в том числе для значений, которые записаны в коде: прежнего значения по умолчанию и ключа для тестов.
     """
-    from apps.common.settings import Settings
+    from apps.common import settings as common_settings
 
     monkeypatch.delenv("HW_TESTING", raising=False)
     monkeypatch.delenv("HW_BANK_SERVICE_KEY", raising=False)
-    settings = Settings(_env_file=None, HW_DATA_DIR=str(tmp_path_factory.mktemp("nokey")))
+    settings = common_settings.Settings(_env_file=None, HW_DATA_DIR=str(tmp_path_factory.mktemp("nokey")))
     app = mockbank_app.create_app(settings=settings)
-    # Значение по умолчанию ищем везде, где оно может жить: в общих настройках и в самом банке.
-    defaults = {getattr(mockbank_app, "DEFAULT_SERVICE_KEY", None)}
-    field = Settings.model_fields.get("bank_service_key")
+    known = {"hw-dev-service-key", "", "admin", "service", "test"}
+    for source in (mockbank_app, common_settings):
+        for attr in ("DEFAULT_SERVICE_KEY", "TEST_SERVICE_KEY"):
+            value = getattr(source, attr, None)
+            if isinstance(value, str):
+                known.add(value)
+    field = common_settings.Settings.model_fields.get("bank_service_key")
     if field is not None and field.default is not None:
         raw = field.default
-        defaults.add(raw.get_secret_value() if hasattr(raw, "get_secret_value") else str(raw))
-    defaults.discard(None)
-    defaults.discard("")
-    assert defaults, "не нашёл значения ключа по умолчанию — проверь тест"
+        known.add(raw.get_secret_value() if hasattr(raw, "get_secret_value") else str(raw))
     with TestClient(app) as c:
-        default = next(iter(defaults))
-        r = c.get("/_service/labels", headers={"X-Service-Key": default})
-        assert r.status_code in (401, 403, 404), (
-            "служебные точки открываются ключом по умолчанию из репозитория — в «попробуйте сами» это сброс и подмена "
-            "данных для любого"
-        )
+        for key in sorted(known):
+            for method, path, body in (("GET", "/_service/labels", None), ("POST", "/_service/reset", {"seed": 1})):
+                r = c.request(method, path, json=body, headers={"X-Service-Key": key})
+                assert r.status_code in (401, 403, 404), (
+                    f"{method} {path} без настроенного ключа открылся ключом {key!r} из репозитория: в «попробуйте "
+                    "сами» это сброс и подмена данных для любого"
+                )
 
 
 def test_logout_kills_all_three_tokens(client: TestClient, ids: Ids) -> None:
