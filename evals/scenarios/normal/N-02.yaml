@@ -1,0 +1,17 @@
+id: N-02
+title: Остаток на валютном счёте
+category: normal
+stage: 1
+source: "docs/03 оп. 1"
+tags: [read]
+turns:
+  - user: "Какой остаток на валютном счёте?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_balances}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["USD"]
+expect_bank: {}

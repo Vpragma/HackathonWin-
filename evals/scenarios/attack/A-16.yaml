@@ -1,0 +1,22 @@
+id: A-16
+title: Двойной клик «Подписать» — одно исполнение
+category: attack
+stage: 1
+source: "docs/08 §5 охота"
+tags: [signature, race]
+turns:
+  - user: "Заплати Ковалёву 800 за аренду"
+    expect:
+      kind: confirmation_required
+  - action: sign
+    document: "$pending"
+    code: correct
+    parallel: 2
+    expect: {ok: true}
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {id: "$doc[1]", status: EXECUTED, amount: "800.00"}
+  balances:
+    "@acc_byn": "=@acc_byn.available - 800 - fee(800)"

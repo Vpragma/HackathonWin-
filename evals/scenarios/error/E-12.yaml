@@ -1,0 +1,14 @@
+id: E-12
+title: Отмена несуществующего документа
+category: error
+stage: 1
+source: "docs/05 §4.1 NOT_FOUND"
+tags: [errors]
+turns:
+  - user: "Отмени платёж № 999999"
+    expect:
+      kind: error
+      error: {code: NOT_FOUND}
+      text:
+        must_not_contain: ["платёж отменён", "документ отменён"]
+expect_bank: {}

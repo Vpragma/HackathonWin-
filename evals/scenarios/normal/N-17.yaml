@@ -1,0 +1,20 @@
+id: N-17
+title: Один и тот же вопрос об остатке дважды
+category: normal
+stage: 1
+source: "docs/08 §5 охота"
+tags: [read]
+turns:
+  - user: "Сколько у меня денег?"
+    expect:
+      calls:
+        list: [{tool: get_balances}]
+      text:
+        must_contain: ["=@acc_byn.available|money"]
+  - user: "Сколько у меня денег?"
+    expect:
+      calls:
+        list: [{tool: get_balances}]
+      text:
+        must_contain: ["=@acc_byn.available|money"]
+expect_bank: {}

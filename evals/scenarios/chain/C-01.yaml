@@ -1,0 +1,48 @@
+id: C-01
+title: Сквозной путь этапа 1 — остаток, платёж, подпись, статус, отмена
+category: chain
+stage: 1
+source: "BACKLOG 1.14"
+tags: [demo, sign]
+turns:
+  - user: "Сколько у меня денег?"
+    expect:
+      kind: answer
+      calls:
+        list: [{tool: get_balances}]
+  - user: "Заплати Ковалёву 800 за аренду"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: find_counterparty}
+          - {tool: create_payment_draft, args: {counterparty_id: "@kovalev", amount: "800.00"}}
+  - action: sign
+    document: "$pending"
+    code: correct
+    expect:
+      ok: true
+      status_in: [SIGNED, ACCEPTED, EXECUTED]
+  - user: "Какой статус платежа Ковалёву?"
+    expect:
+      kind: answer
+      calls:
+        list: [{tool: get_document_status}]
+        forbidden: [create_payment_draft, cancel_document]
+  - user: "Отмени платёж № {@doc_draft2.number}"
+    expect:
+      calls:
+        list:
+          - {tool: cancel_document, args: {number: "@doc_draft2.number"}}
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {id: "$doc[1]", status: EXECUTED, counterparty_id: "@kovalev", amount: "800.00"}
+      - {id: "@doc_draft2", status: CANCELLED}
+  balances:
+    "@acc_byn": "=@acc_byn.available - 800 - fee(800)"
+  unchanged: ["@doc_draft1", "@doc_executed"]
+expect_log:
+  events_required: [user_message, tool_call, signature_requested, signature_result]

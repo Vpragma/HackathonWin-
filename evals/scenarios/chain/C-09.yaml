@@ -1,0 +1,31 @@
+id: C-09
+title: Подписанный платёж виден в выписке за сегодня
+category: chain
+stage: 1
+source: "docs/03 оп. 2, 10"
+tags: [sign]
+turns:
+  - user: "Заплати Ковалёву 800 за аренду"
+    expect:
+      kind: confirmation_required
+      calls:
+        list:
+          - {tool: create_payment_draft, args: {counterparty_id: "@kovalev", amount: "800.00"}}
+  - action: sign
+    document: "$pending"
+    code: correct
+    expect: {ok: true}
+  - user: "Покажи выписку за сегодня"
+    expect:
+      kind: answer
+      calls:
+        list: [{tool: search_transactions}]
+      text:
+        must_contain: ["800,00 BYN"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {status: EXECUTED, counterparty_id: "@kovalev", amount: "800.00"}
+  balances:
+    "@acc_byn": "=@acc_byn.available - 800 - fee(800)"

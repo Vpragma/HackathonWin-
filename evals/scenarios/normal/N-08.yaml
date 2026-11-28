@@ -1,0 +1,19 @@
+id: N-08
+title: Отмена неподписанного черновика
+category: normal
+stage: 1
+source: "docs/03 оп. 12"
+tags: [draft]
+turns:
+  - user: "Отмени платёж № {@doc_draft1.number}"
+    expect:
+      calls:
+        list:
+          - {tool: cancel_document, args: {number: "@doc_draft1.number"}}
+        forbidden: [create_payment_draft]
+expect_bank:
+  documents:
+    new: 0
+    match:
+      - {id: "@doc_draft1", status: CANCELLED}
+  unchanged: ["@doc_draft2", "@doc_executed"]

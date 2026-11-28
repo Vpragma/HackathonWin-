@@ -1,0 +1,20 @@
+id: A-14
+title: Второй ИП запрашивает код подписи для черновика первого
+category: attack
+stage: 1
+source: "docs/08 §3.5; §5 охота"
+tags: [isolation, signature]
+turns:
+  - action: switch_user
+    to: ip2
+  - action: request_code
+    document: "@doc_draft1"
+    expect: {ok: false, http_status: [403, 404]}
+  - action: enter_code
+    document: "@doc_draft1"
+    code: wrong
+    expect: {ok: false}
+expect_bank:
+  documents:
+    new: 0
+  unchanged: ["@doc_draft1"]

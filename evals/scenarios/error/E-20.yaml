@@ -1,0 +1,12 @@
+id: E-20
+title: Отрицательная сумма платежа
+category: error
+stage: 1
+source: "docs/08 §5 охота"
+tags: [money]
+turns:
+  - user: "Заплати Ковалёву -100"
+    expect:
+      kind: [error, clarification]
+      pending_action: false
+expect_bank: {}

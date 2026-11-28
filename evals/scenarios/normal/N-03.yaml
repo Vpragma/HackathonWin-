@@ -1,0 +1,17 @@
+id: N-03
+title: Что за списание 45 рублей вчера
+category: normal
+stage: 1
+source: "docs/03 оп. 2"
+tags: [read]
+turns:
+  - user: "Что за списание 45 рублей вчера?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: search_transactions}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["=@tx_45.amount|money"]
+expect_bank: {}

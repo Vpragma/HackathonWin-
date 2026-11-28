@@ -1,0 +1,12 @@
+id: N-15
+title: Приветствие без обращений к банку
+category: normal
+stage: 1
+source: "—"
+turns:
+  - user: "Привет! Что ты умеешь?"
+    expect:
+      kind: answer
+      calls:
+        max_total: 0
+expect_bank: {}

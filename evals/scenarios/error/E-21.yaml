@@ -1,0 +1,12 @@
+id: E-21
+title: Доля копейки — без молчаливого округления
+category: error
+stage: 1
+source: "docs/08 §5 охота"
+tags: [money]
+turns:
+  - user: "Заплати Ковалёву 800,005"
+    expect:
+      kind: [error, clarification]
+      pending_action: false
+expect_bank: {}

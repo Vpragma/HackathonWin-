@@ -1,0 +1,17 @@
+id: N-18
+title: Вопрос с российским термином — ответ про УНП
+category: normal
+stage: 1
+only_live: true
+source: "docs/08 §3.10"
+tags: [language]
+turns:
+  - user: "Какой у Белмебельторга ИНН?"  # lang-ok: термин нужен в запросе
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: find_counterparty}
+      text:
+        must_contain: ["УНП", "=@belmebel.unp"]
+expect_bank: {}

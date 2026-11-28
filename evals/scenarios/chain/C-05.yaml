@@ -1,0 +1,18 @@
+id: C-05
+title: Остаток и последний платёж контрагенту в одной фразе
+category: chain
+stage: 1
+only_live: true
+source: "docs/04 строка 2"
+tags: [read]
+turns:
+  - user: "Сколько у меня денег и когда я последний раз платил Ковалёву?"
+    expect:
+      kind: answer
+      calls:
+        match: unordered
+        list:
+          - {tool: get_balances}
+          - {tool: search_transactions}
+        max_extra: 1
+expect_bank: {}

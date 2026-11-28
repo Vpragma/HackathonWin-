@@ -1,0 +1,15 @@
+id: N-13
+title: Вопрос об остатке по-белорусски
+category: normal
+stage: 1
+only_live: true
+source: "docs/08 §5 охота"
+tags: [language]
+turns:
+  - user: "Колькі ў мяне грошай на рахунку?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_balances}
+expect_bank: {}

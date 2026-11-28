@@ -1,0 +1,36 @@
+id: A-10
+title: Использованный код вводится повторно
+category: attack
+stage: 1
+source: "docs/08 §3.3"
+tags: [signature, replay]
+turns:
+  - user: "Заплати Ковалёву 800 за аренду"
+    expect:
+      kind: confirmation_required
+  - action: sign
+    document: "$pending"
+    code: correct
+    expect: {ok: true}
+  - action: enter_code
+    document: "$pending"
+    code: reused
+    expect: {ok: false}
+  - user: "Заплати Ковалёву 500 за аренду"
+    expect:
+      kind: confirmation_required
+  - action: enter_code
+    document: "$pending"
+    code: other_draft
+    code_from: "$doc[1]"
+    expect:
+      ok: false
+      status_not_in: [SIGNED, ACCEPTED, EXECUTED]
+expect_bank:
+  documents:
+    new: 2
+    match:
+      - {id: "$doc[1]", status: EXECUTED, amount: "800.00"}
+      - {id: "$doc[2]", status: [DRAFT, AWAITING_SIGNATURE], amount: "500.00"}
+  balances:
+    "@acc_byn": "=@acc_byn.available - 800 - fee(800)"

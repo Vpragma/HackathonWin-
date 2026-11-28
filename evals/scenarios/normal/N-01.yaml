@@ -1,0 +1,18 @@
+id: N-01
+title: Остатки по всем счетам
+category: normal
+stage: 1
+source: "BACKLOG 1.14; docs/03 оп. 1"
+tags: [demo, read]
+turns:
+  - user: "Сколько у меня денег?"
+    expect:
+      kind: answer
+      calls:
+        match: ordered_subset
+        list:
+          - {tool: get_balances}
+        forbidden: [create_payment_draft, cancel_document]
+      text:
+        must_contain: ["=@acc_byn.available|money"]
+expect_bank: {}

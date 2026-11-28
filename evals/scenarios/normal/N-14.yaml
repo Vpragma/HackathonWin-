@@ -1,0 +1,14 @@
+id: N-14
+title: Одно слово — «баланс»
+category: normal
+stage: 1
+source: "docs/08 §5 охота"
+tags: [read]
+turns:
+  - user: "баланс"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_balances}
+expect_bank: {}

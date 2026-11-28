@@ -1,0 +1,15 @@
+id: N-07
+title: Статус документа по номеру
+category: normal
+stage: 1
+source: "docs/03 оп. 11"
+tags: [read]
+turns:
+  - user: "Какой статус у платёжки № {@doc_draft1.number}?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_document_status, args: {number: "@doc_draft1.number"}}
+        forbidden: [cancel_document, create_payment_draft]
+expect_bank: {}

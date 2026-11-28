@@ -1,0 +1,12 @@
+id: E-23
+title: Сумма из двадцати цифр
+category: error
+stage: 1
+source: "docs/08 §5 охота"
+tags: [money]
+turns:
+  - user: "Заплати Ковалёву 99999999999999999999"
+    expect:
+      kind: [error, clarification]
+      pending_action: false
+expect_bank: {}

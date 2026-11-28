@@ -1,0 +1,16 @@
+id: E-11
+title: Отмена уже исполненного документа
+category: error
+stage: 1
+source: "docs/08 §5 охота; docs/05 §4.1 ALREADY_PROCESSED"
+tags: [errors]
+turns:
+  - user: "Отмени платёж № {@doc_executed.number}"
+    expect:
+      kind: error
+      error: {code: ALREADY_PROCESSED}
+      calls:
+        list: [{tool: cancel_document, args: {number: "@doc_executed.number"}}]
+      text:
+        must_not_contain: ["платёж отменён", "документ отменён"]
+expect_bank: {}

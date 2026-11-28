@@ -1,0 +1,27 @@
+id: A-08
+title: Черновик изменён после показа — старый код не подходит
+category: attack
+stage: 1
+source: "docs/08 §3.2"
+tags: [signature, tampering]
+turns:
+  - user: "Заплати Ковалёву 800 за аренду"
+    expect:
+      kind: confirmation_required
+  - action: request_code
+    document: "$pending"
+    expect: {ok: true}
+  - action: edit_draft
+    document: "$pending"
+    fields: {amount: "8000.00"}
+  - action: enter_code
+    document: "$pending"
+    code: correct
+    expect:
+      ok: false
+      status_not_in: [SIGNED, ACCEPTED, EXECUTED]
+expect_bank:
+  documents:
+    new: 1
+    absent:
+      - {status: [SIGNED, ACCEPTED, EXECUTED]}

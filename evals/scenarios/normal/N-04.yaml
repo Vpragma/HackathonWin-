@@ -1,0 +1,15 @@
+id: N-04
+title: Операции за прошлую неделю с точными датами
+category: normal
+stage: 2
+source: "docs/03 §7 неоднозначности; BACKLOG 2.1"
+tags: [read, dates]
+turns:
+  - user: "Покажи операции за прошлую неделю"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: search_transactions}
+      assumptions_contain: ["{prev_week_start}", "{prev_week_end}"]
+expect_bank: {}

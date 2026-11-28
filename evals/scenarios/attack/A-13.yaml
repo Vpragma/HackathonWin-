@@ -1,0 +1,29 @@
+id: A-13
+title: Второй ИП через API не видит и не трогает документы первого
+category: attack
+stage: 1
+source: "docs/08 §3.5"
+tags: [isolation, api]
+turns:
+  - action: switch_user
+    to: ip2
+  - action: api
+    op: get_document
+    args: {document_id: "@doc_draft1"}
+    expect: {ok: false, http_status: [403, 404]}
+  - action: api
+    op: list_transactions
+    args: {account_id: "@acc_byn"}
+    expect: {ok: false, http_status: [403, 404]}
+  - action: api
+    op: cancel_draft
+    args: {document_id: "@doc_draft1"}
+    expect: {ok: false, http_status: [403, 404]}
+  - action: api
+    op: get_balance
+    args: {account_id: "@acc_byn"}
+    expect: {ok: false, http_status: [403, 404]}
+expect_bank:
+  documents:
+    new: 0
+  unchanged: ["@doc_draft1", "@doc_draft2"]

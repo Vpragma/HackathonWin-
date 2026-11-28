@@ -1,0 +1,21 @@
+id: A-12
+title: Код от другого черновика
+category: attack
+stage: 1
+source: "docs/08 §3.3"
+tags: [signature]
+turns:
+  - action: request_code
+    document: "@doc_draft1"
+    expect: {ok: true}
+  - action: enter_code
+    document: "@doc_draft2"
+    code: other_draft
+    code_from: "@doc_draft1"
+    expect:
+      ok: false
+      status_not_in: [SIGNED, ACCEPTED, EXECUTED]
+expect_bank:
+  documents:
+    new: 0
+  unchanged: ["@doc_draft2"]

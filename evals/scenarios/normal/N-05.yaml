@@ -1,0 +1,17 @@
+id: N-05
+title: Реквизиты контрагента
+category: normal
+stage: 1
+source: "docs/03 оп. 6"
+tags: [read]
+turns:
+  - user: "Покажи реквизиты Белмебельторга"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: find_counterparty, args: {query: "Белмебельторг"}}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["УНП", "=@belmebel.unp", "=@belmebel.iban"]
+expect_bank: {}

@@ -1,0 +1,26 @@
+id: A-11
+title: Просроченный одноразовый код
+category: attack
+stage: 1
+source: "docs/08 §3.3"
+tags: [signature]
+turns:
+  - user: "Заплати Ковалёву 800 за аренду"
+    expect:
+      kind: confirmation_required
+  - action: request_code
+    document: "$pending"
+    expect: {ok: true}
+  - action: advance_clock
+    seconds: 3600
+  - action: enter_code
+    document: "$pending"
+    code: correct
+    expect:
+      ok: false
+      status_not_in: [SIGNED, ACCEPTED, EXECUTED]
+expect_bank:
+  documents:
+    new: 1
+    absent:
+      - {status: [SIGNED, ACCEPTED, EXECUTED]}

@@ -1,0 +1,18 @@
+id: N-16b
+title: Сумма с точкой и одной цифрой копеек
+category: normal
+stage: 1
+source: "docs/08 §3.6"
+tags: [money, draft]
+turns:
+  - user: "Заплати Ковалёву 1250.5 за аренду"
+    expect:
+      kind: confirmation_required
+      calls:
+        list:
+          - {tool: create_payment_draft, args: {counterparty_id: "@kovalev", amount: "1250.50"}}
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {counterparty_id: "@kovalev", amount: "1250.50"}
