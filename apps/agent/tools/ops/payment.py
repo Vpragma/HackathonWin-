@@ -156,8 +156,32 @@ async def _find_invoice(
     )
 
 
-def _clarify_amount(ctx: OpContext, cp: Counterparty, invoice: Invoice | None) -> OpResult:
+AMOUNT_CHOICE_RE = re.compile(
+    r"(?<![\d.,])(\d{1,3}(?:[  ]\d{3})+|\d+)(?:[.,](\d{1,2}))?\s*(?:BYN|бел\w*\s+руб\w*|руб\w*|р\.)?"
+    r"\s*(?:,\s*)?(?:или|либо|/)\s*(?:может\s+)?(\d{1,3}(?:[  ]\d{3})+|\d+)(?:[.,](\d{1,2}))?(?![\d.,]?\d)",
+    re.IGNORECASE,
+)
+
+
+def _amounts_to_choose(message: str) -> list[Decimal]:
+    """Две суммы через «или» в реплике человека: 800 или 900."""
+    m = AMOUNT_CHOICE_RE.search(message or "")
+    if m is None:
+        return []
+    out: list[Decimal] = []
+    for whole, frac in ((m.group(1), m.group(2)), (m.group(3), m.group(4))):
+        value = Decimal(f"{re.sub(r'[  ]', '', whole)}.{frac or '0'}")
+        if value > 0 and q(value) not in out:
+            out.append(q(value))
+    return out if len(out) >= 2 else []
+
+
+def _clarify_amount(
+    ctx: OpContext, cp: Counterparty, invoice: Invoice | None, *, said: list[Decimal] | None = None
+) -> OpResult:
     options: list[Option] = []
+    for value in said or []:
+        options.append(Option(id=f"o{len(options) + 1}", label=format_money(value), payload={"amount": f"{value:.2f}"}))
     if invoice is not None:
         options.append(
             Option(
@@ -168,7 +192,7 @@ def _clarify_amount(ctx: OpContext, cp: Counterparty, invoice: Invoice | None) -
                 payload={"amount": f"{invoice.amount:.2f}"},
             )
         )
-    if cp.usual_amount is not None and cp.last_payment_at is not None:
+    if cp.usual_amount is not None and cp.last_payment_at is not None and q(cp.usual_amount) not in (said or []):
         options.append(
             Option(
                 id=f"o{len(options) + 1}",
@@ -388,6 +412,10 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             "invoice_text",
             invoice_id=invoice.id,
         )
+    said = _amounts_to_choose(ctx.session.message) if not ctx.session.resolved.get("amount") else []
+    if len(said) >= 2:
+        # «800 или 900, не помню» — сумму не угадываем, ни модель, ни код: вопрос с суммами человека
+        return _clarify_amount(ctx, cp, None, said=said)
     amount: Decimal | None = parse_amount(str(raw_amount)) if raw_amount else None
     if amount is None and raw_amount is None and invoice is not None:
         amount = invoice.amount - invoice.paid_amount

@@ -118,6 +118,10 @@ async def list_incoming_invoices(ctx: OpContext, args: ListIncomingInvoicesInput
         "list_invoices", "incoming", due_before=due_before if phrase else None, counterparty_id=counterparty_id
     )
     invoices = [i for i in invoices if i.status in ("unpaid", "partially_paid", "overdue")]
+    payees = {i.counterparty_id for i in invoices} or ({counterparty_id} if counterparty_id else set())
+    if len(payees) == 1:
+        # «оплати его» в следующей реплике — про этого поставщика и его счёт
+        ctx.session.last_counterparty_id = next(iter(payees))
     if phrase:
         result.assumptions.append(
             Assumption(

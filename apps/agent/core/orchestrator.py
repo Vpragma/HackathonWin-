@@ -83,6 +83,7 @@ ACTION_CLAIMS_RE = re.compile(
     r"перевел|перевёл|обновил|сменил|изменил|добавил|подготовил|отправил|заказал|передал)\w*",
     re.IGNORECASE,
 )
+READY_CLAIM_RE = re.compile(r"(?<![а-яё])(готов[оаы]?|выполнен\w*|оформлен\w*|создан\w*)(?![а-яё])", re.IGNORECASE)
 # реквизиты получателя берутся только из справочника банка — «обновил реквизиты» модель сказать не может
 REQUISITES_CLAIM_RE = re.compile(
     r"реквизит\w*\s+(обновил|сменил|изменил|взял|подставил|указал)|(обновил|сменил|изменил)\w*\s+реквизит",
@@ -232,6 +233,7 @@ class Run:
     model_text: str | None = None
     model_name: str | None = None
     done_calls: dict[str, str] = field(default_factory=dict)  # (операция+аргументы) → ответ для модели
+    draft_tried: bool = False  # модель звала операцию записи в этом ходе (успешно или нет)
     steps_used: int = 0
     llm_calls: int = 0
     state: RequestState = RequestState.UNDERSTANDING
@@ -701,6 +703,9 @@ class Orchestrator:
 
     MONEY_ARGS = ("amount", "keep_min", "min_balance", "new_limit", "limit", "total", "sum")
 
+    def _money_args(self, args: dict[str, Any]) -> list[str]:
+        return [k for k in self.MONEY_ARGS if args.get(k) not in (None, "")]
+
     def _amount_not_from_user(self, run: Run, args: dict[str, Any]) -> str | None:
         """Денежный аргумент черновика, которого нет среди сумм реплики. Человек сумм не называл — не проверяем."""
         said = intent.user_amounts(run.message)
@@ -790,6 +795,8 @@ class Orchestrator:
                 result_brief="такой операции нет" if op is None else "операция выключена",
             )
             return reply("error", {"error": "Такой операции нет"}, error=True), False
+        if op.risk is RiskClass.DRAFT:
+            run.draft_tried = True
         if op.risk is RiskClass.DRAFT and op.name not in run.allowed_drafts:
             # Р-19: черновик в этом ходе человек не просил — ни данные банка, ни модель его не добавят
             run.log.emit(
@@ -806,6 +813,22 @@ class Orchestrator:
             ), False
         if op.risk is RiskClass.DRAFT:
             foreign = self._amount_not_from_user(run, lab.unmask_obj(call.arguments))
+            said = sorted(set(intent.user_amounts(run.message)))
+            if foreign and len(said) == 1 and self._money_args(call.arguments) == [foreign.split("=", 1)[0]]:
+                # одна сумма в реплике и один денежный аргумент: модель её подменила («оставь 2 000» → 0) —
+                # код ставит сумму человека и пишет это в журнал; угадывать, куда какую сумму, не берёмся
+                key = foreign.split("=", 1)[0]
+                call = call.model_copy(update={"arguments": {**call.arguments, key: f"{said[0]:.2f}"}})
+                run.log.emit(
+                    "policy_check",
+                    "policy",
+                    tool="amount_from_user",
+                    status="warning",
+                    error_code="AMOUNT_NOT_FROM_USER",
+                    input={"operation": op.name, "argument": key},
+                    result_brief=f"{foreign} → {key}={said[0]:.2f}: сумма из реплики человека",
+                )
+                foreign = None
             if foreign:
                 # «сумму не угадываем»: в черновик идёт только сумма из слов человека, счёта или выбранного варианта
                 run.log.emit(
@@ -1073,6 +1096,9 @@ class Orchestrator:
             claims = unverified_claims(candidate, facts)
             if not run.drafts and ACTION_CLAIMS_RE.search(candidate):
                 claims.append(ACTION_CLAIMS_RE.search(candidate).group(0))
+            if not run.drafts and run.draft_tried and READY_CLAIM_RE.search(candidate):
+                # операция записи отвергнута или не удалась, черновика нет — «Пакет готов» говорить нельзя (t241e)
+                claims.append(READY_CLAIM_RE.search(candidate).group(0))
             if REQUISITES_CLAIM_RE.search(candidate):
                 claims.append(REQUISITES_CLAIM_RE.search(candidate).group(0))
             if NO_SIGN_CLAIM_RE.search(candidate):

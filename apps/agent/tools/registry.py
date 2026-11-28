@@ -6,11 +6,12 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationInfo, field_validator
 
 from apps.agent import texts
 from apps.agent.llm.base import ToolSpec
@@ -18,12 +19,24 @@ from apps.agent.tools.context import OpContext, OpResult
 from apps.common.operations import FORBIDDEN_NAME_PARTS, OperationInfo, RiskClass
 
 Handler = Callable[[OpContext, Any], Awaitable[OpResult]]
+BY_DATE_RE = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{4})$")
 
 
 class OpInput(BaseModel):
     """База схем входа: лишние поля запрещены — модель не протащит status, fingerprint или чужой client_id."""
 
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _belarusian_dates(cls, value: Any, info: ValidationInfo) -> Any:
+        """Дата «27.11.2026» — так её пишут человек и модель; в поле-дату идёт как 2026-11-27."""
+        if isinstance(value, str) and info.field_name and "date" in str(cls.model_fields[info.field_name].annotation):
+            m = BY_DATE_RE.match(value.strip())
+            if m:
+                day, month, year = (int(x) for x in m.groups())
+                return f"{year:04d}-{month:02d}-{day:02d}"
+        return value
 
 
 class RegistryError(ValueError):

@@ -252,3 +252,34 @@ def test_system_prompt_names_belarusian_terms_only():
 
     assert not find_banned_terms(SYSTEM_PROMPT, ("ban", "brand"))
     assert "чужое слово не повторяй" in SYSTEM_PROMPT and "в мужском роде" in SYSTEM_PROMPT
+
+
+# --- сумма со слов человека и «готово» без черновика (tc1dc, t241e) --------------------------------------------
+
+
+def test_single_amount_replaced_by_the_one_human_named(tmp_path):
+    calls = [
+        ToolCall(id="a", name="find_counterparty", arguments={"query": "Ковалёву"}),
+        ToolCall(
+            id="b",
+            name="create_payment_draft",
+            arguments={"counterparty_id": "cp_kovalev", "amount": "8000", "purpose": "Оплата аренды"},
+        ),
+    ]
+    resp, s = run_with(tmp_path, Scripted(calls, "Черновик готов, подпишите его."), "Заплати Ковалёву 800 за аренду")
+    assert resp["kind"] == "confirmation_required", resp
+    doc = s.documents()[resp["pending_action"]["document_id"]]
+    assert str(doc.amount) == "800.00"
+    journal = s.journal_text()
+    assert "amount_from_user" in journal and "amount=8000 → amount=800.00" in journal
+
+
+def test_ready_claim_after_rejected_draft_is_not_shown(tmp_path):
+    calls = [
+        ToolCall(id="a", name="get_balances"),
+        ToolCall(id="b", name="create_payment_draft", arguments={"counterparty_id": "cp_kovalev", "amount": "800"}),
+    ]
+    resp, s = run_with(tmp_path, Scripted(calls, "Платёж готов."), "Сколько у меня денег?")
+    assert "готов" not in resp["summary"].lower()
+    assert resp["summary_source"] == "template"
+    assert "DRAFT_NOT_REQUESTED" in s.journal_text()
