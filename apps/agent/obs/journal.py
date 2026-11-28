@@ -22,6 +22,7 @@ from apps.agent.privacy.labeler import Labeler, scrub
 from apps.common.bank import Channel
 from apps.common.clock import Clock, SystemClock
 from apps.common.journal import JournalEvent
+from apps.common.settings import Settings
 
 # Ключи, значения которых в журнал не пишутся ни в каком виде.
 SECRET_KEYS = frozenset(
@@ -102,6 +103,11 @@ class Journal:
         self._db = sqlite3.connect(db_target, check_same_thread=False)
         self._db.executescript(_SCHEMA)
         self._db.commit()
+
+    @classmethod
+    def for_settings(cls, settings: Settings, clock: Clock | None = None) -> Journal:
+        """Журнал сервиса помощника: HW_DATA_DIR/agent/journal.jsonl и journal.db."""
+        return cls(settings.service_data_dir("agent"), clock=clock)
 
     def close(self) -> None:
         with self._lock:

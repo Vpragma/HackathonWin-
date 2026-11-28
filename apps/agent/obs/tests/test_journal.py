@@ -102,3 +102,48 @@ def test_sql_injection_in_search_is_inert():
     journal = Journal()
     make_log(journal).emit("tool_call", "agent")
     assert journal.search(user="x' OR '1'='1") == []
+
+
+def test_file_and_table_hold_the_same(tmp_path):
+    journal = Journal(tmp_path)
+    log = make_log(journal)
+    for i in range(5):
+        log.emit("tool_call", "agent", tool=f"op_{i}", step=f"s{i}")
+    from_file = [
+        JournalEvent.model_validate_json(x) for x in (tmp_path / "journal.jsonl").read_text("utf-8").splitlines()
+    ]
+    from_table = journal.by_trace(log.trace_id)
+    assert [e.model_dump() for e in from_file] == [e.model_dump() for e in from_table]
+
+
+def test_two_requests_do_not_mix():
+    journal = Journal()
+    a, b = make_log(journal), make_log(journal)
+    a.emit("user_message", "user", input={"text": "a"})
+    b.emit("user_message", "user", input={"text": "b"})
+    a.emit("answer", "agent")
+    assert [e.event for e in a.events()] == ["user_message", "answer"]
+    assert [e.input for e in b.events()] == [{"text": "b"}]
+    assert {e.trace_id for e in a.events()} == {a.trace_id}
+
+
+def test_tokens_in_any_field_name_are_dropped():
+    journal = Journal()
+    secret = "access_3f9a0c1d2e4b5a6978"
+    ev = make_log(journal).emit(
+        "bank_response",
+        "bank",
+        input={"access_token": secret, "sign_token": secret, "phone_token": secret, "api_key": secret},
+    )
+    assert secret not in ev.model_dump_json()
+
+
+def test_journal_for_settings_uses_service_dir(tmp_path):
+    from apps.common.settings import load_settings
+
+    settings = load_settings(HW_DATA_DIR=str(tmp_path))
+    journal = Journal.for_settings(settings)
+    make_log(journal).emit("state", "system")
+    assert (tmp_path / "agent" / "journal.jsonl").exists()
+    assert (tmp_path / "agent" / "journal.db").exists()
+    journal.close()
