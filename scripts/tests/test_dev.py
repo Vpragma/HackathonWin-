@@ -191,7 +191,7 @@ def test_reset_running_service_over_http(fake_service, monkeypatch, capsys):
             monkeypatch.delenv(var, raising=False)
         assert reset_demo.main([]) == 1
         assert "не принял служебный ключ" in capsys.readouterr().out
-        monkeypatch.setenv("HW_SERVICE_KEY", "k1")
+        monkeypatch.setenv("HW_BANK_SERVICE_KEY", "k1")
         assert reset_demo.main([]) == 0
         assert "через работающий сервис: база пересоздана" in capsys.readouterr().out
     finally:

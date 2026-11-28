@@ -28,6 +28,7 @@ from pathlib import Path
 import httpx
 from starlette.applications import Starlette
 from starlette.background import BackgroundTask
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
@@ -48,6 +49,53 @@ HOP_BY_HOP = {
     "host",
     "content-length",
 }
+
+
+# Р-27: чужой HTML не выполняется. Скрипты — только свои файлы: ни встроенных, ни eval. Стили React задаёт
+# атрибутом style, поэтому для стилей встроенное разрешено — это не исполнение кода.
+CSP = "; ".join(
+    (
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:",
+        "font-src 'self' data:",
+        "connect-src 'self'",
+        "media-src 'self' blob:",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    )
+)
+SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
+    (b"content-security-policy", CSP.encode("ascii")),
+    (b"x-content-type-options", b"nosniff"),
+    (b"referrer-policy", b"no-referrer"),
+    (b"x-frame-options", b"DENY"),
+    (b"permissions-policy", b"camera=(self), microphone=(self), geolocation=()"),
+)
+
+
+class SecurityHeaders:
+    """Заголовки безопасности на каждом ответе. Чистый ASGI: поток SSE не копится и не задерживается."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message) -> None:
+            if message["type"] == "http.response.start":
+                names = {name for name, _ in SECURITY_HEADERS}
+                headers = [(k, v) for k, v in message.get("headers", []) if k.lower() not in names]
+                message = {**message, "headers": [*headers, *SECURITY_HEADERS]}
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
 
 
 def upstreams(env: dict[str, str] | None = None) -> dict[str, tuple[str, str]]:
@@ -164,7 +212,11 @@ def create_app(
         return static_response(web_dist, path)
 
     methods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
-    return Starlette(routes=[Route("/{path:path}", dispatch, methods=methods)], lifespan=lifespan)
+    return Starlette(
+        routes=[Route("/{path:path}", dispatch, methods=methods)],
+        lifespan=lifespan,
+        middleware=[Middleware(SecurityHeaders)],
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

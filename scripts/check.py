@@ -111,7 +111,7 @@ def zones() -> dict[str, Zone]:
     full = Zone(
         "all",
         "весь проект",
-        py=[*discover_apps("py"), "tests", "evals", "scripts", "conftest.py"],
+        py=[*discover_apps("py"), "texts", "tests", "evals", "scripts", "conftest.py"],
         web=discover_apps("web"),
         lang=["apps", "texts"],
         evals=True,
@@ -133,7 +133,7 @@ def zones() -> dict[str, Zone]:
         "designer": Zone("designer", "дизайн-система", web=["apps/web"], lang=["apps/web/src/design"]),
         "tester": Zone("tester", "тесты и сценарии", py=["tests", "evals"], evals=True, security=True),
         "security-tester": Zone("security-tester", "атаки", py=["evals/attacks"], evals=True, security=True),
-        "editor": Zone("editor", "тексты", lang=["texts"], texts=True),
+        "editor": Zone("editor", "тексты", py=["texts"], lang=["texts"], texts=True),
         "devops": Zone("devops", "служебные скрипты", py=["scripts"], lang=["scripts"], secrets=True),
     }  # fmt: skip
 

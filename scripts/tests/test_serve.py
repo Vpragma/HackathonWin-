@@ -127,6 +127,25 @@ def test_static_files_and_spa_fallback(dist):
         assert client.get("/_serve/health").json()["web_built"] is True
 
 
+def test_security_headers_everywhere(dist):
+    """Р-27: страница и ответы сервисов идут с CSP без встроенных скриптов и eval."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return streamed(200, {}, {"Content-Security-Policy": "script-src *"})  # сервис не ослабит политику
+
+    with make_client(dist, handler) as client:
+        for path in ("/", "/assets/app-1a2b.js", "/agent/api/health", "/_serve/health"):
+            resp = client.get(path)
+            csp = resp.headers["content-security-policy"]
+            assert "script-src 'self'" in csp, path
+            assert "unsafe-inline" not in csp.split("script-src", 1)[1].split(";", 1)[0], path
+            assert "unsafe-eval" not in csp, path
+            assert "script-src *" not in csp, path
+            assert resp.headers["x-content-type-options"] == "nosniff"
+            assert resp.headers["x-frame-options"] == "DENY"
+            assert len(resp.headers.get_list("content-security-policy")) == 1
+
+
 def test_not_built_is_explained(tmp_path):
     with make_client(tmp_path / "empty", lambda r: httpx.Response(500)) as client:
         resp = client.get("/")

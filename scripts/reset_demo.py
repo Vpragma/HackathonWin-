@@ -6,7 +6,7 @@
 
 Как сервис подключается к сбросу:
 - если сервис запущен — скрипт вызывает у него POST /_service/reset (apps/common/CONTRACTS.md, раздел 4)
-  с заголовком X-Service-Key из переменной окружения HW_SERVICE_KEY или MOCKBANK_KEY_ADMIN;
+  с заголовком X-Service-Key из HW_BANK_SERVICE_KEY (нет — учебное значение банка по умолчанию);
 - если не запущен — модуль reset.py сервиса (apps/<сервис>/reset.py или пакет внутри каталога,
   например apps/mockbank-b/mockbank_b/reset.py) с функцией reset(data_dir: Path) -> str,
   где data_dir = <данные запуска>/<сервис>.
@@ -45,8 +45,10 @@ print(fn(data_dir) or "готово")
 """
 
 
-# Служебный ключ банка для /_service/* (заголовок X-Service-Key). Имя настройки уточняется у dev-bank.
-SERVICE_KEY_VARS = ("HW_SERVICE_KEY", "MOCKBANK_KEY_ADMIN")
+# Служебный ключ банка для /_service/* (заголовок X-Service-Key; Р-34, apps/common/settings.py).
+# Учебное значение по умолчанию совпадает с настройками банка: это ключ имитации, а не секрет.
+SERVICE_KEY_VARS = ("HW_BANK_SERVICE_KEY",)
+SERVICE_KEY_DEFAULT = "hw-dev-service-key"
 SERVICE_KEY_HEADER = "X-Service-Key"
 
 
@@ -67,21 +69,19 @@ def app_dirs() -> list[tuple[str, str, Path | None, int | None]]:
     return out
 
 
-def service_key() -> str | None:
+def service_key() -> str:
     for var in SERVICE_KEY_VARS:
         value = os.environ.get(var, "").strip()
         if value:
             return value
-    return None
+    return SERVICE_KEY_DEFAULT
 
 
 def reset_over_http(url: str) -> tuple[bool | None, str]:
     """POST /_service/reset у запущенного сервиса. (True|False, текст) или (None, почему не вышло)."""
     req = urllib.request.Request(url + "/_service/reset", data=b"{}", method="POST")  # noqa: S310 — свой адрес
     req.add_header("Content-Type", "application/json")
-    key = service_key()
-    if key:
-        req.add_header(SERVICE_KEY_HEADER, key)
+    req.add_header(SERVICE_KEY_HEADER, service_key())
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310 — свой локальный адрес
             body = resp.read().decode("utf-8", errors="replace")
@@ -90,7 +90,8 @@ def reset_over_http(url: str) -> tuple[bool | None, str]:
             return None, "у сервиса нет POST /_service/reset"
         if exc.code in (401, 403):
             names = " или ".join(SERVICE_KEY_VARS)
-            return False, f"сервис не принял служебный ключ (код {exc.code}); ключ берётся из {names}"
+            hint = f"задайте тот же {names}, что в .env, в окружении этой команды"
+            return False, f"сервис не принял служебный ключ (код {exc.code}); {hint}"
         return False, f"сервис ответил {exc.code}"
     except (urllib.error.URLError, OSError) as exc:
         return None, f"сервис не ответил: {exc}"
