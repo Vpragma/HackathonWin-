@@ -111,6 +111,7 @@ class Run:
     emit: Emit | None = None
     llm_log: list[dict[str, Any]] = field(default_factory=list)
     current_step_title: str = ""
+    user_event: tuple[str, Any] | None = None
     provider: LLMProvider | None = None
 
 
@@ -179,7 +180,9 @@ class Orchestrator:
             llm_log=turn_state.llm,
         )
         created = self.clock.now()
-        log.emit("user_message", "user", input={"text": message, "option_id": req.option_id})
+        # Реплику пишем в журнал после того, как код узнал имена из банка (метки), но с номером и временем начала:
+        # по порядку событий она по-прежнему первая.
+        run.user_event = (new_event_id(), created)
         await self._state(run, RequestState.UNDERSTANDING)
         try:
             await asyncio.wait_for(self._run(run), timeout=self.settings.request_timeout_s)
@@ -228,7 +231,26 @@ class Orchestrator:
     # цикл
     # ------------------------------------------------------------------------------------------------
 
+    def _log_user_message(self, run: Run) -> None:
+        if run.user_event is None:
+            return
+        event_id, ts = run.user_event
+        run.user_event = None
+        run.log.emit(
+            "user_message",
+            "user",
+            event_id=event_id,
+            ts=ts,
+            input={"text": run.message, "option_id": run.request.option_id},
+        )
+
     async def _run(self, run: Run) -> None:
+        try:
+            await self._run_inner(run)
+        finally:
+            self._log_user_message(run)
+
+    async def _run_inner(self, run: Run) -> None:
         session = run.session
         req = run.request
         if req.option_id:
@@ -246,6 +268,7 @@ class Orchestrator:
             run.allowed_drafts = intent.allowed_drafts(run.message)
         await self._prefetch_names(run)
         run.masked_message = session.labeler.mask_text(run.message)
+        self._log_user_message(run)
         await self._loop(run)
 
     async def _resume(self, run: Run) -> bool:
@@ -328,6 +351,9 @@ class Orchestrator:
                 cp = good[0].counterparty
                 label = run.session.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
                 run.session.known_counterparties[label] = (cp, ev)
+            elif len(good) > 1:
+                # несколько похожих: само слово из реплики — тоже метка; кого именно имели в виду, спросит код
+                run.session.labeler.label("counterparty", token)
 
     def _tools(self, run: Run) -> list[ToolSpec]:
         allowed = {

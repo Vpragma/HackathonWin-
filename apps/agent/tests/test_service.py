@@ -299,3 +299,17 @@ def test_demo_phrase_number_check_falls_back_to_template(svc):
     assert resp["summary_source"] == "template"
     assert "9 999 999" not in normalize_spaces(resp["summary"])
     assert "NUMBER_MISMATCH" in svc.journal_text()
+
+
+@pytest.mark.security
+def test_journal_has_no_counterparty_names_from_user_text_or_search(svc):
+    """Реплика и аргумент поиска пишутся в журнал уже с метками (tfdba)."""
+    svc.chat("Заплати Ковалёву 800 за аренду")
+    svc.chat("Оплати Белмебель 100 за образцы")
+    text = normalize_spaces(svc.journal_text()).replace("ё", "е").lower()
+    for part in ("ковалев", "белмебель"):
+        assert part not in text, part
+    first = svc.client.get(
+        f"/v1/traces/{svc.chat('Сколько у меня денег?')['trace_id']}", headers=svc.auth(svc.main.access_token)
+    ).json()
+    assert first[0]["event"] == "user_message"

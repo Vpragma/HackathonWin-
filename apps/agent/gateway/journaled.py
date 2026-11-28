@@ -34,6 +34,35 @@ def _plain(value: Any) -> Any:
     return value
 
 
+def learn_names(labeler: Any, result: Any) -> None:
+    """Запомнить имена, УНП и счета из ответа банка до записи события: журнал увидит уже метки."""
+    if labeler is None or result is None:
+        return
+    items = result if isinstance(result, list | tuple) else [result]
+    for item in items:
+        cp = getattr(item, "counterparty", None)  # CounterpartyMatch
+        if cp is not None and hasattr(cp, "iban"):
+            labeler.register_counterparty(cp.name, cp.unp, cp.iban)
+            continue
+        if hasattr(item, "bic") and hasattr(item, "iban") and hasattr(item, "name"):  # Counterparty
+            labeler.register_counterparty(item.name, item.unp, item.iban)
+            continue
+        payee = getattr(item, "payee", None)  # Document
+        if payee is not None and hasattr(payee, "iban"):
+            labeler.register_counterparty(payee.name, payee.unp, payee.iban)
+        payer = getattr(item, "payer", None)
+        if payer is not None and getattr(payer, "iban", None):
+            labeler.label("iban", payer.iban)
+        name = getattr(item, "counterparty_name", None)  # Transaction
+        if name:
+            labeler.label("counterparty", name)
+        if hasattr(item, "iban") and hasattr(item, "currency") and not hasattr(item, "bic"):  # Account
+            labeler.label("iban", item.iban)
+        if hasattr(item, "short_name") and hasattr(item, "unp"):  # ClientProfile
+            labeler.label("client", item.name)
+            labeler.label("unp", item.unp)
+
+
 def brief_of(result: Any) -> str:
     if isinstance(result, list):
         return f"записей: {len(result)}"
@@ -139,6 +168,12 @@ class JournaledGateway:
                     continue
                 raise
             ms = int((time.perf_counter() - started) * 1000)
+            learn_names(self._log.labeler, result)
+            if name == "search_counterparties" and result and self._log.labeler is not None and args:
+                # запрос, по которому банк нашёл контрагентов, — тоже часть имени: в журнал — меткой
+                query = str(args[0]).strip()
+                if query and self._log.labeler.mask_text(query) == query:
+                    self._log.labeler.label("counterparty", query)
             ev = self._log.emit(
                 "bank_response",
                 "bank",
