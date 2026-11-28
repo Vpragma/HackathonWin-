@@ -271,6 +271,24 @@ def bank_error_result(err: BankError, **values: Any) -> OpResult:
     return OpResult(status="error", error=explain_bank_error(err, values=values))
 
 
+def set_view(ctx: OpContext, result: OpResult, headline: str | None, table: list[str] | None = None,
+             total: str | None = None, period: tuple[date, date] | None = None,
+             file_name: str | None = None) -> None:  # fmt: skip
+    """Раскладка ответа-чтения (AgentResponse.view): главное число, строки таблицы, итог — ссылками на факты.
+    Собирает код операции, интерфейс не угадывает. Поле `view` у OpResult подключает dev-agent."""
+    from apps.common.agent_response import ResponseView
+
+    head = ctx.facts.by_id(headline) if headline else None
+    result.view = ResponseView(  # type: ignore[attr-defined]
+        headline_fact_id=headline,
+        headline_label=head.label if head else "",
+        table_fact_ids=[f for f in (table or []) if f],
+        total_fact_id=total,
+        period_text=f"{format_date(period[0])}–{format_date(period[1])}" if period else None,
+        file_name=file_name,
+    )
+
+
 def last4(masked: str) -> str:
     return masked.replace("*", "").strip()[-4:]
 

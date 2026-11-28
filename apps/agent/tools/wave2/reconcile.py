@@ -16,6 +16,7 @@ from apps.agent.tools.wave2.common import (
     period_of,
     pick_account,
     resolve_counterparty,
+    set_view,
     sum_money,
     wlabel,
     wt,
@@ -61,6 +62,7 @@ async def reconcile_counterparty(ctx: OpContext, args: ReconcileInput) -> OpResu
                              derived_from=[f_inv.id, f_paid.id], formula=f"{f_inv.id} − {f_paid.id}")  # fmt: skip
     f_cp = ctx.facts.text(texts.label("counterparty"), cp.name, step=step, event=ev_in)
     result.fact_ids += [f_cp.id, f_inv.id, f_paid.id, f_diff.id]
+    set_view(ctx, result, f_diff.id, [f_inv.id, f_paid.id], f_diff.id, (a, b))
     result.brief = texts.t("operations.reconcile_counterparty.brief", counterparty=cp.name, date_from=format_date(a),
                            date_to=format_date(b), invoiced=money(invoiced), paid=money(settled),
                            difference=money(diff))  # fmt: skip

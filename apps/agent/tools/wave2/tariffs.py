@@ -8,7 +8,7 @@ from pydantic import Field
 from apps.agent import texts
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
-from apps.agent.tools.wave2.common import money, pick_account, wlabel, wt
+from apps.agent.tools.wave2.common import money, pick_account, set_view, wlabel, wt
 from apps.common.bank import Tariff
 from apps.common.money import Currency, format_money
 from apps.common.operations import RiskClass
@@ -78,6 +78,7 @@ async def get_tariffs_and_limits(ctx: OpContext, args: TariffsInput) -> OpResult
                 result.summary_lines.append(wt("steps.limit_line", limit_name=name, limit=money(limit),
                                                used=money(used) if used is not None else "—"))  # fmt: skip
     first = chosen[0] if chosen else None
+    set_view(ctx, result, result.fact_ids[0] if result.fact_ids else None, list(result.fact_ids))
     result.brief = texts.t("operations.get_tariffs_and_limits.brief", tariff=first.title if first else "",
                            fee=describe(first) if first else "")  # fmt: skip
     result.summary_lines.insert(0, result.brief)

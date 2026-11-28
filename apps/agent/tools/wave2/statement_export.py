@@ -21,6 +21,7 @@ from apps.agent.tools.wave2.common import (
     period_assumption,
     period_of,
     pick_account,
+    set_view,
     wlabel,
     wlist,
     wt,
@@ -99,6 +100,8 @@ async def export_statement(ctx: OpContext, args: ExportStatementInput) -> OpResu
         ctx.facts.text(wlabel("file_name"), name, step=step, event=None, source="calc"),
     ]
     result.fact_ids += [f.id for f in facts]
+    set_view(ctx, result, facts[3].id, [facts[0].id, facts[1].id, facts[2].id, facts[3].id], facts[3].id,
+             (period.date_from, period.date_to), file_name=name)  # fmt: skip
     result.summary_lines.append(wt("steps.statement_ready", opening=money(st.opening_balance, st.currency),
                                    debit=money(st.turnover_debit, st.currency),
                                    credit=money(st.turnover_credit, st.currency),

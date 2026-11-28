@@ -11,7 +11,7 @@ from pydantic import Field
 from apps.agent import texts
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
-from apps.agent.tools.wave2.common import Z, money, pick_account, sum_money, target_date, wlabel, wt
+from apps.agent.tools.wave2.common import Z, money, pick_account, set_view, sum_money, target_date, wlabel, wt
 from apps.common.agent_response import Assumption
 from apps.common.money import Currency, format_date
 from apps.common.operations import RiskClass
@@ -68,6 +68,7 @@ async def forecast_balance(ctx: OpContext, args: ForecastBalanceInput) -> OpResu
                             derived_from=[f_av.id, f_inc.id, f_obl.id, f_inv.id, f_sch.id],
                             formula=f"{f_av.id} + {f_inc.id} − {f_obl.id} − {f_inv.id} − {f_sch.id}")  # fmt: skip
     result.fact_ids += [f_res.id, f_date.id, f_av.id, f_inc.id, f_obl.id, f_inv.id, f_sch.id]
+    set_view(ctx, result, f_res.id, [f_av.id, f_inc.id, f_obl.id, f_inv.id, f_sch.id], f_res.id, (ctx.today, until))
     phrase = args.period or (format_date(args.until) if args.until else wt("phrases.until_month_end"))
     period_text = texts.t("assumptions.period", phrase=phrase, date_from=format_date(ctx.today),
                           date_to=format_date(until))  # fmt: skip

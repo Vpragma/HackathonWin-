@@ -222,3 +222,17 @@ def test_wave2_operations_are_read_or_draft_only() -> None:
                 names = [a.name for a in node.names]
             for name in names:
                 assert "confirm" not in name and "SigningGateway" not in name and "signing" not in name, (path, name)
+
+
+async def test_reads_fill_view(h: Harness) -> None:
+    """AgentResponse.view: главное число и строки таблицы — ссылками на факты этого ответа."""
+    for op, args in (("forecast_balance", {}), ("analyze_cashflow", {"period": "в прошлом месяце"}),
+                     ("export_statement", {}), ("reconcile_counterparty", {"counterparty_id": "cp_belmebeltorg"}),
+                     ("list_debtors", {}), ("get_acquiring_income", {}), ("get_tariffs_and_limits", {})):  # fmt: skip
+        r = await h.run(op, **args)
+        view = r.view  # type: ignore[attr-defined]
+        assert view.headline_fact_id in r.fact_ids, op
+        assert view.headline_label and all(f in r.fact_ids for f in view.table_fact_ids), op
+        assert view.total_fact_id is None or view.total_fact_id in r.fact_ids, op
+    r = await h.run("export_statement", period="за ноябрь")
+    assert r.view.file_name and r.view.period_text == "01.11.2026–25.11.2026"  # type: ignore[attr-defined]

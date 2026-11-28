@@ -20,6 +20,7 @@ from apps.agent.tools.wave2.common import (
     period_assumption,
     period_of,
     pick_account,
+    set_view,
     wlabel,
     wt,
 )
@@ -88,6 +89,11 @@ async def analyze_cashflow(ctx: OpContext, args: AnalyzeCashflowInput) -> OpResu
             result.summary_lines.append(wt("steps.category_line", category=category_name(cat), debit=money(value),
                                            credit=money(credit.get(cat, Z))))  # fmt: skip
         name, amount = (category_name(top[0][0]), q(top[0][1])) if top else (category_name("other"), Z)
+    if args.category:
+        set_view(ctx, result, result.fact_ids[0], [f_out.id, f_in.id], None, (a, b))
+    else:
+        rows_ids = [i for i in result.fact_ids if i not in (f_in.id, f_out.id, f_cnt.id, f_net.id)]
+        set_view(ctx, result, f_out.id, rows_ids, f_out.id, (a, b))
     result.brief = texts.t("operations.analyze_cashflow.brief", date_from=format_date(a), date_to=format_date(b),
                            category=name, amount=money(amount))  # fmt: skip
     result.summary_lines.insert(0, result.brief)

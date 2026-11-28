@@ -9,7 +9,7 @@ from pydantic import Field
 from apps.agent import texts
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
-from apps.agent.tools.wave2.common import money, period_assumption, period_of, wlabel, wt
+from apps.agent.tools.wave2.common import money, period_assumption, period_of, set_view, wlabel, wt
 from apps.common.money import format_date
 from apps.common.operations import RiskClass
 
@@ -33,6 +33,8 @@ async def get_acquiring_income(ctx: OpContext, args: AcquiringInput) -> OpResult
         ctx.facts.count(wlabel("acquiring_count"), s.count, step=step, event=ev),
     ]
     result.fact_ids += [f.id for f in facts]
+    set_view(ctx, result, facts[0].id, [facts[0].id, facts[1].id, facts[2].id, facts[3].id], facts[2].id,
+             (period.date_from, period.date_to))  # fmt: skip
     for t in s.terminals:
         result.summary_lines.append(wt("steps.acquiring_line", terminal=t.title, total=money(t.total),
                                        fee=money(t.fee), count=t.count))  # fmt: skip

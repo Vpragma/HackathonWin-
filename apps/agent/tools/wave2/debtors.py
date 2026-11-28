@@ -9,7 +9,7 @@ from pydantic import Field
 from apps.agent import texts
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
-from apps.agent.tools.wave2.common import money, period_assumption, period_of, sum_money, wlabel, wt
+from apps.agent.tools.wave2.common import money, period_assumption, period_of, set_view, sum_money, wlabel, wt
 from apps.common.money import format_date
 from apps.common.operations import RiskClass
 
@@ -53,6 +53,8 @@ async def list_debtors(ctx: OpContext, args: ListDebtorsInput) -> OpResult:
         result.summary_lines.append(wt("steps.debtor_line", counterparty=names[inv.counterparty_id],
                                        amount=money(rest, inv.currency), invoice_number=inv.number,
                                        due_date=format_date(inv.due_date), overdue=mark))  # fmt: skip
+    lines = [i for i in result.fact_ids if i not in (f_cnt.id, f_tot.id, f_ovd.id)]
+    set_view(ctx, result, f_tot.id, lines, f_tot.id)
     result.brief = texts.t("operations.list_debtors.brief", count=len(invoices), amount=money(total),
                            overdue_amount=money(overdue))  # fmt: skip
     result.summary_lines.insert(0, result.brief)
