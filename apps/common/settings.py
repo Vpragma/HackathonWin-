@@ -27,6 +27,10 @@ ENV_FILE = ROOT / ".env"
 
 LlmProviderName = Literal["auto", "stub", "claude", "gigachat", "openai_compat"]
 
+# Служебный ключ банка для тестов. Действует только в режиме тестов (load_settings при HW_TESTING=1):
+# вне тестов значения по умолчанию у ключа нет.
+TEST_SERVICE_KEY = "test-only-service-key"  # noqa: S105 — это не секрет, а метка тестового стенда
+
 # Смещения портов от HW_PORT_BASE. База человека — 8100 (start.bat), базы ролей — в CLAUDE.md.
 # Интерфейс у человека живёт на 5173, у ролей — на базе + 5. Админ-панель — тот же адрес, путь /admin/.
 PORT_BANK_A = 0
@@ -93,11 +97,13 @@ class Settings(BaseSettings):
     registry_url_raw: str | None = Field(
         default=None, validation_alias=AliasChoices("AGENT_REGISTRY_URL", "HW_REGISTRY_URL")
     )
-    # Служебный ключ имитаций банка для /_service/* (сброс, пульт сбоев). Учебное значение: это не секрет
-    # человека, а общий ключ демо-стенда; в режиме «попробуйте сами» служебные точки выключены.
-    bank_service_key: SecretStr = Field(
-        default=SecretStr("hw-dev-service-key"), validation_alias="HW_BANK_SERVICE_KEY"
-    )
+    # Служебный ключ имитаций банка для /_service/* (сброс, пульт сбоев, фикстуры, часы). Значения по умолчанию
+    # нет намеренно: ключ не задан — служебные точки закрыты (404). Ключ на каждый запуск создаёт scripts/dev.py
+    # и передаёт банку, сбросу и прокси; до браузера ключ не доходит. В тестах ключ задаётся явно.
+    bank_service_key: SecretStr | None = Field(default=None, validation_alias="HW_BANK_SERVICE_KEY")
+    # Пульт сбоев в интерфейсе: прокси пересылает /_service/* и подставляет ключ, только если включено.
+    # В режиме «попробуйте сами» выключено.
+    demo_console: bool = Field(default=False, validation_alias="HW_DEMO_CONSOLE")
     # Шаг обработки подписанного документа: SIGNED → ACCEPTED → EXECUTED, чтобы путь был виден на экране.
     bank_processing_delay_ms: int = Field(default=1500, validation_alias="HW_BANK_PROCESSING_DELAY_MS")
     # Остановленное время для сквозных тестов между процессами: 2026-12-01T10:00:00+03:00. Пусто — настоящее.
@@ -160,6 +166,13 @@ class Settings(BaseSettings):
         key = self.claude_api_key
         return bool(key and key.get_secret_value().strip())
 
+    @property
+    def service_key(self) -> str | None:
+        """Служебный ключ банка строкой или None, если не задан. None означает: служебные точки закрыты."""
+        key = self.bank_service_key
+        value = key.get_secret_value().strip() if key else ""
+        return value or None
+
     def make_clock(self) -> Clock:
         """Часы процесса: остановленные, если задано HW_FROZEN_NOW, иначе настоящие."""
         return FixedClock(self.frozen_now) if self.frozen_now else SystemClock()
@@ -184,6 +197,8 @@ def load_settings(**overrides: object) -> Settings:
     """Собрать настройки заново. В тестах `.env` не читается и модель — заглушка."""
     if is_testing() and not is_live_llm_allowed():
         values: dict[str, object] = {"AGENT_LLM_PROVIDER": "stub", "AGENT_CLAUDE_API_KEY": None}
+        if not os.environ.get("HW_BANK_SERVICE_KEY"):
+            values["HW_BANK_SERVICE_KEY"] = TEST_SERVICE_KEY
         values.update(overrides)
         return Settings(_env_file=None, **values)  # type: ignore[arg-type]
     return Settings(**overrides)  # type: ignore[arg-type]

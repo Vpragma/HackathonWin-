@@ -40,12 +40,29 @@ def test_data_dir_is_inside_project_by_default():
 
 def test_bank_demo_settings_and_clock():
     settings = clean()
-    assert settings.bank_service_key.get_secret_value() == "hw-dev-service-key"
     assert settings.bank_processing_delay_ms == 1500
     assert settings.frozen_now is None
     frozen = clean(HW_FROZEN_NOW="2026-12-01T10:00:00+03:00").make_clock()
     assert frozen.today().isoformat() == "2026-12-01"
     assert frozen.now() == frozen.now(), "остановленные часы не идут"
+
+
+@pytest.mark.security
+def test_bank_service_key_has_no_default_outside_tests(monkeypatch):
+    """Ошибка tcc20: ключ не задан — служебные точки банка закрыты; строки по умолчанию в репозитории нет."""
+    settings = clean()
+    assert settings.bank_service_key is None
+    assert settings.service_key is None
+    assert Settings.model_fields["bank_service_key"].default is None
+    assert clean(HW_BANK_SERVICE_KEY="  ").service_key is None
+    assert clean(HW_BANK_SERVICE_KEY="k1").service_key == "k1"
+    assert clean().demo_console is False
+    # В режиме тестов ключ есть, вне тестов — нет.
+    monkeypatch.setenv("HW_TESTING", "1")
+    monkeypatch.delenv("HW_BANK_SERVICE_KEY", raising=False)
+    assert load_settings().service_key
+    monkeypatch.delenv("HW_TESTING")
+    assert Settings(_env_file=None).service_key is None
 
 
 def test_service_data_dir_is_created_under_data_dir(tmp_path):
