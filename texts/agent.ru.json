@@ -128,7 +128,7 @@
     "amount_from_invoice": "Сумму взял из счёта № {invoice_number}: {amount}.",
     "transaction_line": "{date} — {direction} {amount}: {counterparty}, «{purpose}».",
     "unsigned_count": "Нашёл неподписанные документы: {count}.",
-    "unsigned_line": "№ {doc_number} — {amount}, {counterparty}: {status}."
+    "unsigned_line": "№ {doc_number} — {amount}, {counterparty}, статус «{status}»."
   },
   "after_payment": {
     "title": "Что будет после платежа",
