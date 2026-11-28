@@ -443,7 +443,8 @@ def test_assistant_rule_shape_and_ownership(bank: Bank) -> None:
     who, second = bank.login(), bank.login("second")
     bad_bodies = [
         {"action": "create", "kind": "allow_all"},  # разрешающих видов нет
-        {"action": "create", "kind": "min_balance", "amount": "100.00", "rule_id": "doc_x"},  # правка под видом создания
+        # правка под видом создания
+        {"action": "create", "kind": "min_balance", "amount": "100.00", "rule_id": "doc_x"},
         {"action": "delete", "rule_id": "doc_x", "amount": "1.00"},
         {"action": "create", "kind": "max_payment", "amount": "100.00", "approved": True},
     ]
