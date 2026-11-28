@@ -402,8 +402,8 @@
   "after_payment": {
     "title": "Что будет после платежа",
     "balance": "На счёте останется {balance_after}.",
-    "obligation_enough": "По календарю {due_date} — {obligation} на {amount}. Денег хватает, после него останется {left}.",
-    "obligation_short": "По календарю {due_date} — {obligation} на {amount}. Не хватит {shortfall}, если до этой даты не будет поступлений.",
+    "obligation_enough": "{obligation}: {amount}, срок {due_date} — по календарю. Денег хватает, после него останется {left}.",
+    "obligation_short": "{obligation}: {amount}, срок {due_date} — по календарю. Не хватит {shortfall}, если до этой даты не будет поступлений.",
     "no_obligations": "До {date} обязательных платежей в календаре нет."
   },
   "next": {
