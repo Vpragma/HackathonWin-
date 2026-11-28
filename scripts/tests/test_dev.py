@@ -154,6 +154,30 @@ def test_broken_service_reports_log(fake_service, capsys):
     assert "сломан нарочно" in out  # хвост журнала показан человеку
 
 
+def test_second_start_does_not_spawn(fake_service, capsys):
+    """Повторный двойной клик по start.bat, пока работает первый запуск, ничего не запускает."""
+    (fake_service / "main.py").write_text(HEALTHY_APP, encoding="utf-8")
+    profile = hwcommon.current_profile()
+    dev.write_running(profile, "http://localhost:5999", [])  # «первый запуск» — этот же живой процесс
+    port = int(os.environ["HW_PORT_BASE"])
+    assert dev.main(["--only", "fake", "--no-browser"]) == 0
+    out = capsys.readouterr().out
+    assert "уже запущен" in out and "http://localhost:5999" in out
+    assert not hwcommon.port_busy(port), "второй запуск не должен поднимать сервисы"
+    dev.clear_running(profile)
+    assert not dev.state_path(profile).exists()
+
+
+def test_stale_state_is_ignored(fake_service, capsys):
+    """Окно закрыли аварийно и файл остался — следующий запуск работает как обычно."""
+    profile = hwcommon.current_profile()
+    profile.logs_dir.mkdir(parents=True, exist_ok=True)
+    dev.state_path(profile).write_text('{"pid": 999999999, "address": "x"}', encoding="utf-8")
+    assert dev.read_running(profile) is None
+    assert hwcommon.pid_alive(os.getpid())
+    assert not hwcommon.pid_alive(999999999)
+
+
 def test_nothing_to_start(fake_service, capsys):
     assert dev.main(["--check", "--only", "fake"]) == 3
     assert "Запускать пока нечего" in capsys.readouterr().out

@@ -106,14 +106,24 @@ def sse_events(url: str, body: dict, token: str, timeout: float = 60) -> tuple[l
     return events, ""
 
 
-def check_chat(report: Report, front: str) -> None:
+def check_login(report: Report, front: str) -> str | None:
+    """Вход кнопкой «Войти как демо-ИП» через единый адрес. Возвращает пропуск access_token."""
     status, login = http_json("POST", f"{front}/bank/api/v1/auth/demo-login", {"profile": "main"})
     token = login.get("access_token") if status == 200 and isinstance(login, dict) else None
     if not token:
         report.add("FAIL", "вход «демо-ИП» через /bank/api", f"ответ {status}: {str(login)[:200]}")
-        return
+        return None
     report.add("OK", "вход «демо-ИП» через /bank/api", "получен пропуск access_token")
+    status, accounts = http_json("GET", f"{front}/bank/api/v1/accounts", token=token)
+    items = accounts.get("items") if status == 200 and isinstance(accounts, dict) else None
+    if isinstance(items, list) and items:
+        report.add("OK", "счета через /bank/api", f"счетов: {len(items)}")
+    else:
+        report.add("FAIL", "счета через /bank/api", f"ответ {status}: {str(accounts)[:200]}")
+    return token
 
+
+def check_chat(report: Report, front: str, token: str) -> None:
     started = time.monotonic()
     status, answer = http_json("POST", f"{front}/agent/api/v1/chat", {"message": CHAT_QUESTION}, token, timeout=90)
     took = time.monotonic() - started
@@ -155,10 +165,14 @@ def probe_all(report: Report, units: list[dev.Unit], by_name: dict[str, dev.Unit
         good = status == 200 and isinstance(body, dict) and body.get("status") == "ok"
         report.add("OK" if good else "FAIL", f"пересылка {prefix}/health", "" if good else f"{status}: {body}")
 
-    if "mockbank" in by_name and "agent" in by_name:
-        check_chat(report, front)
-    else:
-        report.missing("чат на заглушке", "нужны банк А и помощник")
+    if "mockbank" not in by_name:
+        report.missing("вход и чат", "нет банка А")
+        return
+    token = check_login(report, front)
+    if "agent" not in by_name:
+        report.missing("чат на заглушке", "нет помощника")
+    elif token:
+        check_chat(report, front, token)
 
 
 def main(argv: list[str] | None = None) -> int:

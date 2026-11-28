@@ -14,7 +14,7 @@ from scripts.tests.test_dev import free_port
 dev = release_check.dev
 hwcommon = release_check.hw
 
-FAKE_BANK = """from fastapi import FastAPI
+FAKE_BANK = """from fastapi import FastAPI, Header, HTTPException
 
 app = FastAPI()
 
@@ -28,6 +28,13 @@ def health():
 def login(body: dict):
     assert body == {"profile": "main"}
     return {"access_token": "a1", "sign_token": "s1", "phone_token": "p1"}
+
+
+@app.get("/v1/accounts")
+def accounts(authorization: str = Header(default="")):
+    if authorization != "Bearer a1":
+        raise HTTPException(status_code=401)
+    return {"items": [{"id": "acc_1"}], "next_cursor": None}
 """
 
 FAKE_AGENT = """from fastapi import FastAPI, Header, HTTPException
@@ -106,6 +113,7 @@ def test_full_pass_through_single_address(fake_project, capsys):
     assert "[ OK ] пересылка /bank/api/health" in out
     assert "[ OK ] пересылка /agent/api/health" in out
     assert "[ OK ] вход «демо-ИП» через /bank/api" in out
+    assert "[ OK ] счета через /bank/api — счетов: 1" in out
     assert "[ OK ] чат: «Сколько у меня денег?» — kind=answer" in out
     assert "[ OK ] чат потоком SSE — state → answer" in out
     assert "[ OK ] всё остановлено" in out
