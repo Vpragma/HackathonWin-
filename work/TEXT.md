@@ -83,6 +83,28 @@
 | `ui.actions.logout`, `ui.actions.retry`, `ui.nav.*`, `ui.app.*`, `ui.a11y.amount_*` | `AppHeader.tsx`, `HomeScreen.tsx`, `LoginScreen.tsx`, `Money.tsx` | Вычитано, используется |
 | `ui.passport.*`, `ui.dictionaries.*`, остальное `ui.actions.*` | паспорт платежа, подписи значений контракта | Вычитано, ждёт кода |
 
+### Новые ключи этапа 2 (задача t2-text2)
+
+| Ключ | Где используется | Статус |
+|---|---|---|
+| `agent.clarify.<вид>.{question,why,option*}` — counterparty, amount, account, period, reference (+ invoice, purpose, not_understood) | уточняющий вопрос: `options[]`, `clarification_reason` | Вычитано, ждёт кода |
+| `agent.clarify.period.option_presets.*` | варианты периода: эта и прошлая неделя, месяц, квартал, другой | Вычитано, ждёт кода |
+| `agent.clarify.reference.{option,option_hint}` | «оплати его»: варианты из прошлых реплик | Вычитано, ждёт кода |
+| `agent.assumptions.{period,account_single,reference,reference_previous}` | «Что я предположил» (Р-09, Р-30) | Вычитано, ждёт кода |
+| `agent.checks.requisites_changed.*` | предупреждение «реквизиты отличаются от известных» | Вычитано, ждёт кода |
+| `agent.honesty.not_checked_reasons.*` | «не смог проверить: …» — причина | Вычитано, ждёт кода |
+| `agent.honesty.status_unknown_{doing,actions,next}` | «статус сейчас неизвестен, вот что я делаю» | Вычитано, ждёт кода |
+| `agent.refuse.<RefusalCode>.text` | `Refusal.text` — у всех пяти кодов объект с `text` | Вычитано, ждёт кода |
+| `ui.sign.flags.{new_payee,unusual_amount,duplicate_suspected,regular_payment,requisites_changed,suspicious_content}` | предупреждения в карточке подписи | Вычитано, ждёт кода |
+| `ui.why.*` | экран «Почему так?»: три уровня, источник числа, итог по шаблону или от модели | Вычитано, ждёт кода |
+| `ui.passport.*` | «Паспорт платежа» — все поля `PaymentPassport` | Вычитано, ждёт кода |
+| `ui.model_view.*` | «Что видела модель» — поля `LlmExchange` | Вычитано, ждёт кода |
+| `ui.journal.{events,actors,statuses,states}` | «Журнал запроса» — все значения `EventType`, `Actor`, `EventStatus`, `RequestState` | Вычитано, ждёт кода |
+| `ui.faults.*` | пульт сбоев: восемь типов отказа человеческими словами, режимы, где сработать | Вычитано, ждёт кода |
+
+Тест `texts/test_texts.py` проверяет: у каждого кода `Refusal` есть текст с причиной; у каждого вида уточнения —
+вопрос, причина и вариант; у каждого значения журнала из контракта — русская подпись.
+
 ## Сверить с официальным источником перед финалом
 
 Пока не сверено, в интерфейсе — общее название без номеров, ставок и сроков.

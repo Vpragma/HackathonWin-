@@ -22,8 +22,9 @@ for p in (str(ROOT), str(TEXTS_DIR)):
 
 import check_texts  # noqa: E402
 
-from apps.common.agent_response import AgentErrorCode, RefusalCode  # noqa: E402
+from apps.common.agent_response import AgentErrorCode, RefusalCode, RequestState  # noqa: E402
 from apps.common.bank import BankErrorCode, DocStatus, DocumentFlag, DocumentType  # noqa: E402
+from apps.common.journal import Actor, EventStatus, EventType  # noqa: E402
 
 AGENT = json.loads((TEXTS_DIR / "agent.ru.json").read_text(encoding="utf-8"))
 UI = json.loads((TEXTS_DIR / "ui.ru.json").read_text(encoding="utf-8"))
@@ -119,3 +120,43 @@ def test_every_document_type_has_title(doc_type):
 @pytest.mark.parametrize("flag", list(DocumentFlag.__args__))
 def test_every_document_flag_has_warning(flag):
     assert UI["sign"]["flags"].get(flag, "").strip(), f"нет предупреждения для флага {flag}"
+
+
+# Виды уточнения из задачи этапа 2 (BACKLOG 2.1): несколько контрагентов, нет суммы, нет счёта списания,
+# непонятный период, ссылка на прошлую реплику.
+CLARIFY_KINDS = ["counterparty", "amount", "account", "period", "reference"]
+
+
+@pytest.mark.parametrize("kind", CLARIFY_KINDS)
+def test_every_clarification_kind_has_question_reason_and_option(kind):
+    item = AGENT["clarify"][kind]
+    assert item.get("question", "").strip() and item.get("why", "").strip()
+    assert any(k.startswith("option") for k in item), f"clarify.{kind}: нет шаблона варианта"
+
+
+@pytest.mark.parametrize("code", list(RefusalCode.__args__))
+def test_every_refusal_explains_why(code):
+    text = AGENT["refuse"][code]["text"]
+    sentences = [x for x in re.split(r"[.?]\s", text) if x.strip()]
+    assert len(sentences) >= 2 or ":" in text, f"refuse.{code}: нет объяснения причины"
+
+
+@pytest.mark.parametrize(
+    ("section", "values"),
+    [
+        ("events", EventType.__args__),
+        ("actors", Actor.__args__),
+        ("statuses", EventStatus.__args__),
+        ("states", [s.value for s in RequestState]),
+    ],
+)
+def test_journal_has_russian_label_for_every_contract_value(section, values):
+    labels = UI["journal"][section]
+    missing = [v for v in values if not re.search(r"[А-Яа-яЁё]", labels.get(v, ""))]
+    assert missing == [], f"journal.{section}: нет подписи для {missing}"
+
+
+def test_status_unknown_says_what_i_do():
+    honesty = AGENT["honesty"]
+    assert "{actions}" in honesty["status_unknown_doing"]
+    assert honesty["status_unknown_actions"]["no_repeat"]
