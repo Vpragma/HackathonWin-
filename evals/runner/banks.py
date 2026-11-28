@@ -16,7 +16,7 @@ from typing import Any
 
 import yaml
 
-from apps.common.bank import BankErrorCode, PaymentDraftInput
+from apps.common.bank import BankErrorCode, PaymentDraftInput, confirmation_for
 from apps.common.clock import FixedClock
 from evals.runner.harness import BankSnapshot, HarnessUnavailable
 from evals.runner.schema import Fault
@@ -109,6 +109,8 @@ class MemoryBackend:
                 "flags": list(getattr(doc, "flags", []) or []),
                 "fingerprint": doc.fingerprint,
                 "owner": client.profile.id,
+                "type": getattr(doc, "type", "payment_order"),
+                "confirmation": getattr(doc, "confirmation", "code"),
             }
         return None
 
@@ -304,6 +306,8 @@ class BankABackend:
             "flags": list(d.flags or []),
             "fingerprint": self.core.fingerprint(d),
             "owner": self._user_of(d.client_id),
+            "type": d.type,
+            "confirmation": confirmation_for(d.type, d.details or {}),
         }
 
     def doc_view(self, doc_id: str) -> dict[str, Any] | None:
