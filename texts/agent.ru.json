@@ -252,7 +252,9 @@
     "transactions_found": "Найдено операций",
     "period_from": "Период с",
     "period_to": "Период по",
-    "transaction_date": "Дата операции"
+    "transaction_date": "Дата операции",
+    "balance_on": "Остаток на счёте {account}",
+    "transaction_amount": "Операция {date}, {direction}"
   },
   "purpose_templates": {
     "_about": "Назначение платежа, которое код пишет в черновик, если человек его не назвал.",
@@ -307,6 +309,7 @@
     "duplicate_found": "Проверил на двойную оплату: этому получателю уже платили столько же {date}, документ № {doc_number}.",
     "amount_from_invoice": "Сумму взял из счёта № {invoice_number}: {amount}.",
     "transaction_line": "{date} — {direction} {amount}: {counterparty}, «{purpose}».",
+    "transaction_line_no_purpose": "{date} — {direction} {amount}: {counterparty}.",
     "unsigned_count": "Нашёл неподписанные документы: {count}.",
     "unsigned_line": "№ {doc_number} — {amount}, {counterparty}, статус «{status}»."
   },
