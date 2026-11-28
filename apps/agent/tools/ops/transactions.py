@@ -26,7 +26,9 @@ class SearchTransactionsInput(OpInput):
     )
     date_from: date | None = Field(default=None, description="Начало периода, если даты названы точно")
     date_to: date | None = Field(default=None, description="Конец периода")
-    account_id: str | None = Field(default=None, description="Счёт acc_…; не указан — все счета")
+    account_id: str | None = Field(
+        default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$", description="Счёт acc_…; не указан — все счета"
+    )
     query: str | None = Field(default=None, description="Контрагент (метка или название) или слова из назначения")
     direction: Literal["debit", "credit"] | None = Field(
         default=None, description="debit — списания, credit — поступления"
@@ -92,6 +94,12 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
         )
 
     found = await asyncio.gather(*(fetch(a) for a in accounts))
+    # итоги за период — ответ на «сколько потратил / сколько пришло» одним числом; считает код в Decimal
+    totals: dict[tuple[str, str], Decimal] = {}
+    for txs, _ in found:
+        for tx in txs:
+            key = (tx.direction, tx.currency.value)
+            totals[key] = totals.get(key, Decimal("0")) + tx.amount
     rows = []
     lines = []
     total = 0
@@ -123,6 +131,8 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
                     "date": tx.booked_at.date().isoformat(),
                     "direction": tx.direction,
                     "amount": f"{tx.amount:.2f}",
+                    "amount_text": format_money(tx.amount, tx.currency),
+                    "date_text": format_date(tx.booked_at.date()),
                     "currency": tx.currency.value,
                     "counterparty": tx.counterparty_name,
                     "purpose": tx.purpose,
@@ -152,11 +162,33 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
     result.fact_ids.append(count_fact.id)
     key = "operations.search_transactions.brief" if total else "operations.search_transactions.brief_none"
     result.brief = texts.t(key, date_from=format_date(date_from), date_to=format_date(date_to), count=total)
-    result.summary_lines = [result.brief, *lines]
+    head: list[str] = []
+    totals_for_model: dict[str, str] = {}
+    for direction in ("debit", "credit"):
+        if args.direction and args.direction != direction:
+            continue
+        for (d, currency), value in sorted(totals.items()):
+            if d != direction or value == 0:
+                continue
+            label = texts.label("spent_total" if direction == "debit" else "received_total")
+            fact = ctx.facts.money(label, value, currency, step=ctx.step_id, event=None, source="calc")
+            result.fact_ids.append(fact.id)
+            key = "step_results.spent_total" if direction == "debit" else "step_results.received_total"
+            head.append(
+                texts.t(
+                    key,
+                    date_from=format_date(date_from),
+                    date_to=format_date(date_to),
+                    amount=format_money(value, currency),
+                )
+            )
+            totals_for_model[f"{direction}_{currency}_text"] = format_money(value, currency)
+    result.summary_lines = [*head, result.brief, *lines] if head else [result.brief, *lines]
     result.data_for_model = {
         "date_from": date_from.isoformat(),
         "date_to": date_to.isoformat(),
         "count": total,
+        "totals": totals_for_model,
         "transactions": rows,
         "shown": len(rows),
     }

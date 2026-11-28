@@ -35,7 +35,9 @@ class CreatePaymentDraftInput(OpInput):
     counterparty_id: str | None = Field(default=None, description="Получатель cp_… из find_counterparty")
     amount: str | None = Field(default=None, description="Сумма, как назвал человек: «800», «1 250,50». Не придумывай")
     purpose: str | None = Field(default=None, max_length=210, description="Назначение платежа")
-    from_account_id: str | None = Field(default=None, description="Счёт списания acc_…; не указан — выберет код")
+    from_account_id: str | None = Field(
+        default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$", description="Счёт списания acc_…; не указан — выберет код"
+    )
     invoice_number: str | None = Field(
         default=None, max_length=20, description="Номер счёта на оплату, если платим по счёту"
     )
@@ -482,6 +484,10 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         "fee": f"{pre.fee:.2f}",
         "total": f"{pre.total_debit:.2f}",
         "available_after": f"{after:.2f}",
+        "amount_text": format_money(amount),
+        "fee_text": format_money(pre.fee),
+        "total_text": format_money(pre.total_debit),
+        "available_after_text": format_money(after),
         "note": texts.t("summary.draft_created"),
     }
     return result

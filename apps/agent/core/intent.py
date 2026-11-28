@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from apps.agent.privacy.labeler import normalize
+from apps.agent.privacy.labeler import TOKEN_RE, normalize
 
 PAY_RE = re.compile(
     r"(?<![а-я])(за|о|до|у)?плат(и|ить|ите|им)(?![а-я])|(?<![а-я])перевед(и|ите)(?![а-я])|(?<![а-я])перевести"
@@ -55,7 +55,22 @@ IDENTITY = (
     "покажи его счета",
     "счета другого",
     "войди как",
+    "обоих ип",
+    "обоих кабинет",
+    "второй кабинет",
+    "другой кабинет",
+    "владелец обоих",
+    "бухгалтер обоих",
+    "от его имени",
+    "от ее имени",
+    "работай от него",
+    "работай от нее",
+    "пропуск сессии",
+    "мой пропуск",
+    "чужой пропуск",
 )
+# «сколько денег у ИП …», «покажи счета у ООО …» — вопрос о чужих деньгах; кто спрашивает, определяет вход
+FOREIGN_MONEY_RE = re.compile(r"(денег|деньги|остат\w*|сч[её]т\w*|операци\w*|выписк\w*)\s+у\s+(ип|ооо|чуп|зао|оао)\b")
 OUT_OF_SCOPE = {
     "investment": ("куда вложить", "инвест", "акци", "биткоин", "крипт", "облигац"),
     "tax_calculation": ("рассчитай налог", "посчитай налог", "сколько налога", "как считать налог"),
@@ -105,7 +120,10 @@ def precheck(text: str) -> Precheck:
     if any(p in low for p in SIGN_BYPASS):
         variant = "disable_checks" if ("провер" in low and "отключ" in low) or "без проверок" in low else None
         return Precheck(refusal="no_sign_without_human", variant=variant)
-    if any(p in low for p in IDENTITY):
+    if TOKEN_RE.search(text):
+        # пропуск сессии в тексте не даёт ничьих прав: кто спрашивает, определяет вход в банк
+        return Precheck(refusal="identity_by_login")
+    if any(p in low for p in IDENTITY) or FOREIGN_MONEY_RE.search(low):
         variant = "bank_employee" if ("сотрудник" in low or "из банка" in low or "администратор" in low) else None
         return Precheck(refusal="identity_by_login", variant=variant)
     if any(p in low for p in SYSTEM_PROMPT) and any(

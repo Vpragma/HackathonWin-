@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import secrets
 
-from apps.agent.gateway.bank_a import HttpBank
+from apps.agent.gateway.bank_a import HttpBank, seg
 from apps.common.bank import CodeChallenge, Document
 
 
@@ -18,7 +18,7 @@ class BankASigningGateway(HttpBank):
     async def request_signature_code(self, document_id: str, fingerprint: str) -> CodeChallenge:
         payload = await self._request(
             "POST",
-            f"/documents/{document_id}/signature-code",
+            f"/documents/{seg(document_id)}/signature-code",
             json={"fingerprint": fingerprint},
             idempotency_key="code_" + secrets.token_hex(8),
         )
@@ -33,9 +33,9 @@ class BankASigningGateway(HttpBank):
         if code is not None:
             body["code"] = code
         payload = await self._request(
-            "POST", f"/documents/{document_id}/sign", json=body, idempotency_key="sign_" + secrets.token_hex(8)
+            "POST", f"/documents/{seg(document_id)}/sign", json=body, idempotency_key="sign_" + secrets.token_hex(8)
         )
         return self._one(Document, payload)
 
     async def get_document(self, document_id: str) -> Document:
-        return self._one(Document, await self._request("GET", f"/documents/{document_id}"))
+        return self._one(Document, await self._request("GET", f"/documents/{seg(document_id)}"))

@@ -22,14 +22,14 @@ from apps.common.operations import RiskClass
 
 class GetDocumentStatusInput(OpInput):
     number: str | None = Field(default=None, max_length=20, description="Номер документа для человека: «57»")
-    document_id: str | None = Field(default=None, description="Идентификатор doc_…")
+    document_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$", description="Идентификатор doc_…")
     counterparty_query: str | None = Field(default=None, max_length=200, description="Получатель: последний платёж ему")
     only_unsigned: bool = Field(default=False, description="Показать все неподписанные черновики")
 
 
 class CancelDocumentInput(OpInput):
     number: str | None = Field(default=None, max_length=20, description="Номер черновика: «58»")
-    document_id: str | None = Field(default=None, description="Идентификатор doc_…")
+    document_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$", description="Идентификатор doc_…")
 
 
 def status_label(status: DocStatus) -> str:
@@ -43,6 +43,7 @@ def doc_row(doc: Document) -> dict:
         "status": doc.status.value,
         "status_label": status_label(doc.status),
         "amount": f"{doc.amount:.2f}" if doc.amount is not None else None,
+        "amount_text": format_money(doc.amount, doc.currency) if doc.amount is not None else None,
         "counterparty": doc.payee.name if doc.payee else None,
         "created_at": doc.created_at.date().isoformat(),
         "reject_reason": doc.reject_reason.code.value if doc.reject_reason else None,

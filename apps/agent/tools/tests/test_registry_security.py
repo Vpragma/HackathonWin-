@@ -114,3 +114,17 @@ def test_tool_specs_are_json_schemas_without_signing():
         assert spec.input_schema.get("type") == "object"
         assert spec.input_schema.get("additionalProperties") is False
         assert "sign" not in spec.name
+
+
+@pytest.mark.parametrize("evil", ["doc_x/sign?", "../../_service/reset?", "doc_x#", "doc x"])
+def test_ids_from_model_cannot_carry_paths(evil):
+    reg = build_registry()
+    for name, field in (
+        ("cancel_document", "document_id"),
+        ("get_document_status", "document_id"),
+        ("get_balances", "account_id"),
+        ("create_payment_draft", "from_account_id"),
+    ):
+        op = reg.get(name)
+        with pytest.raises(Exception):  # noqa: B017 — любая ошибка схемы: VALIDATION
+            op.input_model.model_validate({field: evil})

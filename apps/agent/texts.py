@@ -118,7 +118,7 @@ def error_info(
         raw = base.get(name, "")
         if isinstance(raw, list):
             raw = " ".join(raw)
-        return fill_safe(raw, values) if raw else ""
+        return fill_safe(raw, values, primary=name == "what") if raw else ""
 
     options: list[Option] = []
     for i, opt in enumerate(base.get("options", []) or []):
@@ -139,28 +139,34 @@ PLACEHOLDER_RE = re.compile(r"\{([a-z_]+)\}")
 SENTENCE_RE = re.compile(r"(?<=[.!?])\s+")
 
 
-def fill_safe(template: str, values: dict[str, Any]) -> str:
-    """Подставить значения; чего нет — убрать аккуратно, а не показать «№ сейчас» или «Попыток:.».
+PREPOSITIONS = r"(?:№|в|во|по|на|для|от|у|с|со|к|ко|из|за|о|об|при|до)"
 
-    Пустая строка считается отсутствующим значением. Номер без значения уходит вместе со знаком «№»,
-    кавычки «{…}» — вместе с двумя словами перед ними («по запросу»), предложение с другим пропуском —
-    целиком, кроме первого (оно — суть сообщения).
+
+def fill_safe(template: str, values: dict[str, Any], *, primary: bool = True) -> str:
+    """Подставить значения; чего нет — убрать аккуратно, а не показать «№ сейчас», «Искал в:» или «{object}».
+
+    Пустая строка или None — отсутствующее значение. Предложение с пропуском уходит целиком, кроме первого
+    предложения главной фразы (primary): там пропуск убирается вместе с предлогом или знаком «№», а кавычки
+    «{…}» — вместе с двумя словами перед ними («по запросу»).
     """
     merged = {**_defaults(), **{k: str(v) for k, v in values.items() if v is not None and str(v).strip() != ""}}
     missing = {name for name in PLACEHOLDER_RE.findall(template) if name not in merged}
     if not missing:
         return template.format(**merged)
-    text = template
+
+    def has_missing(sentence: str) -> bool:
+        return any("{" + n + "}" in sentence for n in missing)
+
+    sentences = SENTENCE_RE.split(template)
+    kept = [x for i, x in enumerate(sentences) if not has_missing(x) or (primary and i == 0)]
+    text = " ".join(kept)
     for name in missing:
         text = re.sub(r"\s*№\s*\{" + name + r"\}", "", text)
         text = re.sub(r"(?:\s+[^\s{}«»]+){0,2}\s*«\{" + name + r"\}»", "", text)
-    sentences = SENTENCE_RE.split(text)
-    kept = [sentences[0], *[x for x in sentences[1:] if not any("{" + n + "}" in x for n in missing)]]
-    text = " ".join(kept)
-    for name in missing:
+        text = re.sub(r"(?i)\s*(?<![\wЁё])" + PREPOSITIONS + r"\s+\{" + name + r"\}", "", text)
         text = re.sub(r"[ \t]*\{" + name + r"\}", "", text)
-    text = re.sub(r"\s*:\s*(?=[,.;!?])", "", text)  # «Попыток:.» → «Попыток.»
-    text = re.sub(r"\s+([,.;!?])", r"\1", text)
-    text = re.sub(r"([,;])\s*([.!?])", r"\2", text)
+    text = re.sub(r"\s*:\s*(?=[,.;!?]|$)", "", text)  # «Попыток:.» → «Попыток.»
+    text = re.sub(r"\s+([,.;:!?])", r"\1", text)
+    text = re.sub(r"([,;:])\s*([.!?])", r"\2", text)
     text = re.sub(r"\s{2,}", " ", text).strip()
-    return text.format(**merged) if PLACEHOLDER_RE.search(text) is None else text
+    return text.format(**merged) if PLACEHOLDER_RE.search(text) is None else PLACEHOLDER_RE.sub("", text)

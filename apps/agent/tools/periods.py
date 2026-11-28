@@ -63,6 +63,10 @@ def resolve_period(text: str | None, today: date, default_days: int = 30) -> Per
         return Period(monday, today, "на этой неделе", True)
     if "за неделю" in low:
         return Period(today - timedelta(days=6), today, "за неделю", True)
+    if "последн" in low and "месяц" in low:
+        return Period(today - timedelta(days=29), today, "за последний месяц", True)
+    if "последн" in low and "недел" in low:
+        return Period(today - timedelta(days=6), today, "за последнюю неделю", True)
     if "прошлом месяце" in low or "прошлый месяц" in low:
         prev = today.replace(day=1) - timedelta(days=1)
         a, b = _month(prev.year, prev.month)

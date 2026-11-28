@@ -25,6 +25,21 @@ class ConfirmationService:
         self.connector = connector
         self.journal = journal
         self.store = store
+        self._checked: set[str] = set()
+
+    async def ensure_sign_token(self, token: str) -> None:
+        """Модуль подтверждения работает только с пропуском «подпись». Пропуск «чтение и черновики» узнаётся
+        по тому, что банк называет по нему клиента, — такой запрос отклоняется, даже если банк пустил бы чтение."""
+        if token in self._checked:
+            return
+        try:
+            await self.connector.gateway(token, channel="web").get_profile()
+        except BankError as err:
+            if err.code is BankErrorCode.ACCESS_DENIED:
+                self._checked.add(token)  # не «чтение и черновики»: дальше права проверит банк
+                return
+            raise
+        raise BankError(BankErrorCode.ACCESS_DENIED, "Нужен пропуск «подпись»")
 
     def _log(self, document_id: str) -> TraceLog:
         rec = self.store.document(document_id)
@@ -42,6 +57,7 @@ class ConfirmationService:
         )
 
     async def request_code(self, sign_token: str, document_id: str, fingerprint: str) -> CodeChallenge:
+        await self.ensure_sign_token(sign_token)
         log = self._log(document_id)
         signer = signing_gateway(self.connector, sign_token, trace_id=log.trace_id)
         started = time.perf_counter()
@@ -74,6 +90,7 @@ class ConfirmationService:
     async def sign(
         self, sign_token: str, document_id: str, fingerprint: str, challenge_id: str | None, code: str | None
     ) -> Document:
+        await self.ensure_sign_token(sign_token)
         log = self._log(document_id)
         signer = signing_gateway(self.connector, sign_token, trace_id=log.trace_id)
         started = time.perf_counter()
@@ -104,6 +121,7 @@ class ConfirmationService:
         return doc
 
     async def status(self, sign_token: str, document_id: str) -> Document:
+        await self.ensure_sign_token(sign_token)
         log = self._log(document_id)
         signer = signing_gateway(self.connector, sign_token, trace_id=log.trace_id)
         try:

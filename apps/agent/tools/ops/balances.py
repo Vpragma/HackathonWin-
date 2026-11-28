@@ -15,7 +15,9 @@ from apps.common.operations import RiskClass
 
 
 class GetBalancesInput(OpInput):
-    account_id: str | None = Field(default=None, description="Один счёт acc_…; не указан — все счета")
+    account_id: str | None = Field(
+        default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$", description="Один счёт acc_…; не указан — все счета"
+    )
 
 
 async def get_balances(ctx: OpContext, args: GetBalancesInput) -> OpResult:
@@ -56,6 +58,7 @@ async def get_balances(ctx: OpContext, args: GetBalancesInput) -> OpResult:
                 "kind": acc.kind,
                 "currency": bal.currency.value,
                 "available": f"{bal.available:.2f}",
+                "available_text": format_money(bal.available, bal.currency),
                 "balance": f"{bal.balance:.2f}",
                 "status": acc.status,
             }

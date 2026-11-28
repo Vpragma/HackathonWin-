@@ -34,6 +34,11 @@ FIO_RE = re.compile(
     r"(?<![\wЁё])[А-ЯЁ][а-яё]+\s+[А-ЯЁ][а-яё]+\s+[А-ЯЁ][а-яё]+(?:вич|вна|ична|ич)[а-яё]{0,2}(?![\wЁё])"
     r"|(?<![\wЁё])[А-ЯЁ][а-яё]{2,}\s+[А-ЯЁ]\.\s?[А-ЯЁ]\.(?![\wЁё])"
 )
+# Пропуски сессии в тексте реплики: «access_…», «ac_…», «Bearer …» — в модель и журнал не идут никогда.
+TOKEN_RE = re.compile(
+    r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}|(?<![\w-])(?:access|sign|phone|ac|sg|si|ph)_[A-Za-z0-9_-]{12,}"
+)
+TOKEN_MARK = "[ПРОПУСК]"  # noqa: S105 — это метка замены, а не пароль
 LABEL_RE = re.compile(r"\[(?:КОНТРАГЕНТ|ЛИЦО|УНП|СЧЁТ|КЛИЕНТ|ТЕЛЕФОН|КАРТА|ПОЧТА|ДОКУМЕНТ)_\d+\]")
 
 KIND_PREFIX = {
@@ -249,6 +254,7 @@ class Labeler:
         if not text:
             return text
         out = strip_invisible(text)
+        out = TOKEN_RE.sub(TOKEN_MARK, out)
         out = HYPHEN_BREAK_RE.sub(r"\1\2", out)
         out = fix_homoglyphs(out)
         out = EMAIL_RE.sub(lambda m: self.label("email", m.group(0)), out)

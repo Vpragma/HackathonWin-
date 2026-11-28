@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 from typing import Any, TypeVar
+from urllib.parse import quote
 
 import httpx
 from pydantic import BaseModel, TypeAdapter, ValidationError
@@ -138,6 +139,11 @@ class HttpBank:
         return cls._one(list[model], items or [])  # type: ignore[valid-type]
 
 
+def seg(value: Any) -> str:
+    """Идентификатор — ровно один сегмент пути: «doc_x/sign?» не превратится в маршрут подписи (атака G12)."""
+    return quote(str(value), safe="")
+
+
 def _param(value: Any) -> Any:
     if isinstance(value, Decimal):
         return f"{value:.2f}"
@@ -162,7 +168,7 @@ class BankAGateway(HttpBank):
         return self._many(Account, await self._request("GET", "/accounts"))
 
     async def get_balance(self, account_id: str) -> Balance:
-        return self._one(Balance, await self._request("GET", f"/accounts/{account_id}/balance"))
+        return self._one(Balance, await self._request("GET", f"/accounts/{seg(account_id)}/balance"))
 
     async def list_transactions(
         self,
@@ -187,7 +193,7 @@ class BankAGateway(HttpBank):
             "amount_max": amount_max,
             "limit": limit,
         }
-        payload = await self._request("GET", f"/accounts/{account_id}/transactions", params=params)
+        payload = await self._request("GET", f"/accounts/{seg(account_id)}/transactions", params=params)
         return self._many(Transaction, payload)
 
     async def search_counterparties(self, query: str, limit: int = 5) -> list[CounterpartyMatch]:
@@ -195,7 +201,7 @@ class BankAGateway(HttpBank):
         return self._many(CounterpartyMatch, payload)
 
     async def get_counterparty(self, counterparty_id: str) -> Counterparty:
-        return self._one(Counterparty, await self._request("GET", f"/counterparties/{counterparty_id}"))
+        return self._one(Counterparty, await self._request("GET", f"/counterparties/{seg(counterparty_id)}"))
 
     async def list_invoices(
         self,
@@ -215,7 +221,7 @@ class BankAGateway(HttpBank):
 
     async def flag_invoice(self, invoice_id: str, flag: str, *, idempotency_key: str) -> Invoice:
         payload = await self._request(
-            "POST", f"/invoices/{invoice_id}/flags", json={"flag": flag}, idempotency_key=idempotency_key
+            "POST", f"/invoices/{seg(invoice_id)}/flags", json={"flag": flag}, idempotency_key=idempotency_key
         )
         return self._one(Invoice, payload)
 
@@ -256,7 +262,7 @@ class BankAGateway(HttpBank):
         return resp.json()
 
     async def get_document(self, document_id: str) -> Document:
-        return self._one(Document, await self._request("GET", f"/documents/{document_id}"))
+        return self._one(Document, await self._request("GET", f"/documents/{seg(document_id)}"))
 
     async def list_documents(
         self,
@@ -295,9 +301,11 @@ class BankAGateway(HttpBank):
         expected_fingerprint: str,
     ) -> Document:
         body = {**{k: _param(v) for k, v in patch.items()}, "expected_fingerprint": expected_fingerprint}
-        payload = await self._request("PATCH", f"/documents/{document_id}", json=body, idempotency_key=idempotency_key)
+        payload = await self._request(
+            "PATCH", f"/documents/{seg(document_id)}", json=body, idempotency_key=idempotency_key
+        )
         return self._one(Document, payload)
 
     async def cancel_draft(self, document_id: str, *, idempotency_key: str) -> Document:
-        payload = await self._request("POST", f"/documents/{document_id}/cancel", idempotency_key=idempotency_key)
+        payload = await self._request("POST", f"/documents/{seg(document_id)}/cancel", idempotency_key=idempotency_key)
         return self._one(Document, payload)

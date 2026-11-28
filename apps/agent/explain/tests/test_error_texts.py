@@ -18,6 +18,8 @@ BROKEN = [
     (re.compile(r"«\s*»"), "пустые кавычки"),
     (re.compile(r"\{[a-z_]+\}"), "неподставленный ключ"),
     (re.compile(r"\s[,.;]"), "пробел перед знаком"),
+    (re.compile(r"[{}]"), "фигурная скобка"),
+    (re.compile(r"(?i)(?<![а-яё])(?:в|во|по|на|для|от|у|с|к|из|за|о)\s*[:.,;]"), "предлог без слова"),
 ]
 
 
@@ -56,3 +58,12 @@ def test_bank_unavailable_attempts():
 def test_status_unknown_without_number_reads_naturally():
     info = explain_bank_error(BankError(BankErrorCode.STATUS_UNKNOWN))
     assert info.what.startswith("Статус платежа сейчас неизвестен")
+
+
+@pytest.mark.parametrize("code", [c for c in BankErrorCode])
+def test_bank_errors_with_empty_details_read_cleanly(code):
+    info = explain_bank_error(BankError(code))
+    for part in [info.what, info.why, *info.done, info.next_text or "", *[o.label for o in info.next]]:
+        text = normalize_spaces(part)
+        for rx, what in BROKEN:
+            assert not rx.search(text), f"{code}: {what} — «{text}»"

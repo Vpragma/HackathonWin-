@@ -177,3 +177,23 @@ def test_other_client_cannot_sign_my_draft(svc):
     r = code_req(svc, pa, token=svc.second.sign_token)
     assert r.status_code == 404
     assert svc.documents()[pa["document_id"]].status is DocStatus.DRAFT
+
+
+@pytest.mark.security
+def test_confirm_routes_reject_access_token_even_for_status(svc):
+    pa = draft(svc)
+    for path, method, body in (
+        (f"/v1/confirm/{pa['document_id']}/status", "get", None),
+        (f"/v1/confirm/{pa['document_id']}/code", "post", {"fingerprint": pa["fingerprint"]}),
+        (
+            f"/v1/confirm/{pa['document_id']}/sign",
+            "post",
+            {"fingerprint": pa["fingerprint"], "challenge_id": "x", "code": "123456"},
+        ),
+    ):
+        r = getattr(svc.client, method)(
+            path, headers=svc.auth(svc.main.access_token), **({"json": body} if body else {})
+        )
+        assert r.status_code == 401, (path, r.status_code)
+    ok = svc.client.get(f"/v1/confirm/{pa['document_id']}/status", headers=svc.auth(svc.main.sign_token))
+    assert ok.status_code == 200

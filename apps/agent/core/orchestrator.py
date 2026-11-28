@@ -31,13 +31,19 @@ from apps.agent.core.prompt import (
 )
 from apps.agent.core.sessions import Identity, PendingClarification, Session, Store
 from apps.agent.explain.errors import explain_agent_error, explain_bank_error
-from apps.agent.explain.numbers import summary_parts, unverified_numbers
+from apps.agent.explain.numbers import (
+    misformatted_amounts,
+    summary_parts,
+    unverified_claims,
+    unverified_numbers,
+    unverified_word_numbers,
+)
 from apps.agent.gateway.factory import BankConnector
 from apps.agent.gateway.journaled import JournaledGateway
 from apps.agent.llm.base import LLMError, LLMMessage, LLMProvider, LLMRequest, LLMResponse, ToolCall, ToolSpec
 from apps.agent.llm.stub import StubProvider
 from apps.agent.obs.journal import Journal, TraceLog, new_event_id, new_trace_id
-from apps.agent.privacy.labeler import LABEL_RE
+from apps.agent.privacy.labeler import INVISIBLE_RE, LABEL_RE, strip_invisible
 from apps.agent.tools.context import Clarification, FactBook, OpContext, OpResult, SessionView
 from apps.agent.tools.registry import Registry
 from apps.common.agent_response import (
@@ -74,6 +80,27 @@ DRAFT_CLAIMS_RE = re.compile(r"отправл|оплачен|исполн|под
 
 class StepLimit(Exception):
     pass
+
+
+def _strings(obj: Any) -> list[str]:
+    if isinstance(obj, str):
+        return [obj]
+    if isinstance(obj, dict):
+        return [s for v in obj.values() for s in _strings(v)]
+    if isinstance(obj, list | tuple):
+        return [s for v in obj for s in _strings(v)]
+    return []
+
+
+def _clean(obj: Any) -> Any:
+    """Текст для человека — без управляющих символов направления текста и нулевой ширины."""
+    if isinstance(obj, str):
+        return strip_invisible(obj)
+    if isinstance(obj, dict):
+        return {k: _clean(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_clean(v) for v in obj]
+    return obj
 
 
 class PhaseTracker:
@@ -182,6 +209,9 @@ class Run:
     emit: Emit | None = None
     llm_log: list[dict[str, Any]] = field(default_factory=list)
     current_step_title: str = ""
+    llm_failed: bool = False
+    suspicious: bool = False
+    summary_blocks: list[list[str]] = field(default_factory=list)
     user_event: tuple[str, Any] | None = None
     provider: LLMProvider | None = None
 
@@ -489,6 +519,7 @@ class Orchestrator:
                 result_brief=f"{err.code}: переход на {self.fallback.name}",
             )
             run.provider = self.fallback
+            run.llm_failed = True
             resp = await self.fallback.complete(req)
         run.llm_calls += 1
         run.model_name = resp.model
@@ -518,10 +549,14 @@ class Orchestrator:
 
     async def _loop(self, run: Run) -> None:
         await self._state(run, RequestState.PLANNING)
-        messages: list[LLMMessage] = [
-            *run.session.history[-2 * HISTORY_TURNS :],
-            LLMMessage(role="user", content=run.masked_message),
+        lab = run.session.labeler
+        # история — заново через таблицу меток: за прошлые ходы код узнал новые имена, а в реплики могли
+        # попасть пропуски и коды
+        history = [
+            LLMMessage(role=m.role, content=lab.mask_text(m.content or ""))
+            for m in run.session.history[-2 * HISTORY_TURNS :]
         ]
+        messages: list[LLMMessage] = [*history, LLMMessage(role="user", content=run.masked_message)]
         tools = self._tools(run)
         system = self._system(run)
         while run.llm_calls < self.settings.max_llm_calls:
@@ -858,10 +893,19 @@ class Orchestrator:
         record.status = "ok"
         if result.summary_lines:
             if result.document is not None and not run.drafts:
-                run.summary_lines = list(result.summary_lines)  # первый черновик — главное в ответе
+                run.summary_blocks = [list(result.summary_lines)]  # первый черновик — главное в ответе
+            elif result.document is not None:
+                run.summary_blocks.append(list(result.summary_lines))
             else:
-                run.summary_lines = [*run.summary_lines, *result.summary_lines]
+                # чтение: последний ответ ближе всего к вопросу — его строки первыми
+                run.summary_blocks.insert(0 if not run.drafts else len(run.summary_blocks), list(result.summary_lines))
+            run.summary_lines = [line for block in run.summary_blocks for line in block]
             run.summary_key = result.summary_key or run.summary_key
+        for value in _strings(result.data_for_model):
+            if INVISIBLE_RE.search(value):
+                # управляющие символы направления текста в данных банка — подмена названия на глазах у человека
+                run.suspicious = True
+                break
         if result.document is not None:
             run.drafts.append((result.document, result))
             doc = result.document
@@ -892,23 +936,56 @@ class Orchestrator:
         else:
             kind = "answer"
 
+        if run.suspicious:
+            run.checks.append(
+                Check(code="suspicious_content", result="failed", text=texts.t("checks.suspicious_content.failed"))
+            )
+            run.log.emit(
+                "policy_check",
+                "policy",
+                tool="suspicious_content",
+                status="error",
+                error_code="INVISIBLE_CHARS",
+                result_brief="в данных банка управляющие символы Юникода",
+            )
         template = self._template_summary(run, kind)
         summary, source = template, "template"
+        why_template: str | None = None
+        model_is_stub = (run.model_name or "").startswith("stub") or run.model_name is None
+        if run.llm_failed:
+            why_template = "model_error"
+        elif model_is_stub or not run.model_text:
+            why_template = "no_model"
         if run.model_text and kind in ("answer", "confirmation_required"):
-            candidate = lab.unmask_text(run.model_text.strip())
-            bad = unverified_numbers(candidate, facts)
+            candidate = strip_invisible(lab.unmask_text(run.model_text.strip()))
+            bad = unverified_numbers(candidate, facts) + unverified_word_numbers(candidate, facts)
+            badly_formatted = misformatted_amounts(candidate)
+            claims = unverified_claims(candidate, facts)
             leftover = LABEL_RE.search(candidate)
-            claims = kind == "confirmation_required" and DRAFT_CLAIMS_RE.search(candidate)
-            ok = not bad and not leftover and not claims and len(candidate) <= 600
+            draft_claim = kind == "confirmation_required" and DRAFT_CLAIMS_RE.search(candidate)
+            ok = not (bad or badly_formatted or claims or leftover or draft_claim) and len(candidate) <= 600
+            problems = [*bad, *badly_formatted, *claims]
             run.log.emit(
                 "verification",
                 "system",
                 status="ok" if ok else "warning",
-                error_code=None if ok else "NUMBER_MISMATCH" if bad else "TEXT_REJECTED",
-                result_brief=("числа сверены" if ok else f"не сошлось: {', '.join(bad[:5]) or 'текст'}"),
+                error_code=None
+                if ok
+                else (
+                    "NUMBER_MISMATCH"
+                    if bad
+                    else "NUMBER_FORMAT"
+                    if badly_formatted
+                    else "CLAIM_UNVERIFIED"
+                    if claims or draft_claim
+                    else "TEXT_REJECTED"
+                ),
+                result_brief=("числа сверены" if ok else f"не сошлось: {', '.join(problems[:5]) or 'текст'}"),
             )
             if ok:
-                summary, source = candidate, "model"
+                summary, source, why_template = candidate, "model", None
+            elif not run.llm_failed:
+                why_template = "number_mismatch"
 
         pending: list[PendingAction] = []
         for doc, result in run.drafts:
@@ -963,6 +1040,7 @@ class Orchestrator:
             turn=run.turn,
             summary=summary,
             summary_source=source,  # type: ignore[arg-type]
+            summary_reason=why_template,  # type: ignore[arg-type]
             summary_parts=summary_parts(summary, facts),
             plan=run.plan,
             steps=run.steps,
@@ -980,9 +1058,10 @@ class Orchestrator:
             model=run.model_name,
             created_at=created,
         )
+        response = AgentResponse.model_validate(_clean(response.model_dump()))
         # история для следующих ходов — только обезличенные тексты
         run.session.history += [
-            LLMMessage(role="user", content=run.masked_message or lab.mask_text(run.message)),
+            LLMMessage(role="user", content=lab.mask_text(run.message)),
             LLMMessage(role="assistant", content=lab.mask_text(summary)),
         ]
         run.session.history = run.session.history[-2 * HISTORY_TURNS :]
@@ -1005,5 +1084,6 @@ class Orchestrator:
         if kind == "clarification" and run.clarification is not None:
             return run.clarification.question
         if run.summary_lines:
-            return " ".join(line for line in run.summary_lines if line)
+            # каждая строка — с новой строки: список остаётся списком, а не «стеной текста»
+            return "\n".join(line for line in run.summary_lines if line)
         return texts.t(f"summary.fallback.{kind}")
