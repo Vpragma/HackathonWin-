@@ -39,7 +39,8 @@ class Currency(StrEnum):
     RUB = "RUB"
 
 
-_PLAIN_DECIMAL_RE = re.compile(r"^[+-]?\d+(\.\d+)?$")
+# Только цифры 0–9: \d в Python пропустил бы и цифры других алфавитов.
+_PLAIN_DECIMAL_RE = re.compile(r"^[+-]?[0-9]+(\.[0-9]+)?$")
 
 
 def to_decimal(value: Any) -> Decimal:
