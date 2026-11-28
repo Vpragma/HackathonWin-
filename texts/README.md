@@ -57,8 +57,9 @@ agent.errors.<КОД>.reasons.<причина> — замена частей п�
 Как собрать: базовые части → поверх `variants[этап]`, если есть → поверх `reasons[причина]`, если есть →
 подставить значения. Заголовки частей для экрана — `agent.error_parts`.
 
-Коды — как в `apps/common`: все `BankErrorCode` (включая `ACCESS_DENIED` и `SIGNATURE_INVALID`) и служебные
-`STEP_LIMIT`, `TIMEOUT`, `LLM_UNAVAILABLE`, `INTERNAL`. Справочники для подстановок по `details` ошибки:
+Коды — как в `apps/common`: все `BankErrorCode` (включая `ACCESS_DENIED` и `SIGNATURE_INVALID`) и все
+`AgentErrorCode`. Новый код в контракте без текста роняет `check_texts.py` (под `.venv` коды берутся прямо
+из `apps/common`). Справочники для подстановок по `details` ошибки:
 `requisite_fields` (ключ — `field`, точки заменены на `_`: `payee.iban` → `payee_iban`), `requisite_problems`
 (`reason` у `INVALID_REQUISITES`), `block_reasons` (`ACCOUNT_BLOCKED`), `limit_names` (`limit_kind`),
 `objects` (`entity` у `NOT_FOUND`), `reject_reasons` (код причины отклонения документа).
@@ -76,6 +77,16 @@ agent.errors.<КОД>.reasons.<причина> — замена частей п�
 | `checks.<код политики>.<результат>` | Тексты проверок: `passed`, `warning`, `failed`, `not_checked`; у `payee_registry` — `green`, `yellow`, `red` | `Check.code`, `CheckResult` |
 | `refuse.<код>` | Отказы | `RefusalCode`; `credentials_in_chat` и `system_prompt_request` — сверх контракта |
 | `doc_status.<статус>` | `label`, `path_label` (на пути документа), `hint` | `DocStatus` |
+
+## Что где лежит в ui.ru.json
+
+| Раздел | Для чего |
+|---|---|
+| `actions` | Общие кнопки для всех экранов |
+| `login`, `home`, `chat` | Экраны входа, главный, чат |
+| `sign` | Карточка подписи: `doc_types` (заголовок по `Document.type`), `fields`, `flags` (по `DocumentFlag`), светофор, `code_step` (подпись кодом), `button_step` (подтверждение кнопкой, `labels` — название кнопки по действию), `errors`, `result` |
+| `phone`, `passport`, `a11y` | Окно «телефон», паспорт платежа, подписи для экранного диктора |
+| `dictionaries` | Подписи значений из `apps/common/bank.py`: статусы счетов на оплату, обязательных платежей, виды контрагентов |
 
 ## Как читать из кода
 

@@ -34,9 +34,14 @@ CONTRACT_ERRORS = [
     "ALREADY_PROCESSED",
     "ACCESS_DENIED",
     "SIGNATURE_INVALID",
+    "LLM_UNAVAILABLE",
+    "LLM_BUDGET_EXCEEDED",
     "STEP_LIMIT",
     "TIMEOUT",
-    "LLM_UNAVAILABLE",
+    "BAD_REQUEST",
+    "ASSISTANT_DISABLED",
+    "OPERATION_DISABLED",
+    "UNAUTHORIZED",
     "INTERNAL",
 ]
 # docs/05, раздел 4.3 — статусы документа.
@@ -183,7 +188,8 @@ def check_agent_structure(data: dict) -> list[str]:
         if code not in checks:
             problems.append(f"agent.ru.json: нет текста проверки checks.{code}")
     for code, item in checks.items():
-        extra = set(item) - CHECK_RESULTS
+        # Вариант результата — с суффиксом: passed_regular, warning_regular.
+        extra = {k for k in item if not any(k == r or k.startswith(r + "_") for r in CHECK_RESULTS)}
         if extra:
             problems.append(f"agent.ru.json: checks.{code} — неизвестные результаты {sorted(extra)}")
     statuses = data.get("doc_status", {})
@@ -198,7 +204,30 @@ def check_agent_structure(data: dict) -> list[str]:
     return problems
 
 
+def contract_codes() -> tuple[str, list[str]]:
+    """Коды из apps/common, если он импортируется (нужен .venv); иначе — список выше.
+
+    Так новый код ошибки или статуса в контракте сразу роняет проверку, пока для него нет текста.
+    """
+    root = str(TEXTS_DIR.parent)
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    try:
+        from apps.common.agent_response import AgentErrorCode  # noqa: PLC0415
+        from apps.common.bank import BankErrorCode, DocStatus  # noqa: PLC0415
+    except Exception:  # noqa: BLE001 — нет pydantic или контракта: работаем по встроенному списку
+        return "встроенный список", []
+    found = [c.value for c in BankErrorCode] + [c.value for c in AgentErrorCode]
+    CONTRACT_STATUSES[:] = sorted(set(CONTRACT_STATUSES) | {s.value for s in DocStatus})
+    return "apps/common", found
+
+
 def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")  # консоль Windows без PYTHONUTF8
+    source, found = contract_codes()
+    if found:
+        CONTRACT_ERRORS[:] = sorted(set(CONTRACT_ERRORS) | set(found))
     rules, problems = load_banned()
     json_files = sorted(TEXTS_DIR.glob("*.json"))
     if not json_files:
@@ -224,7 +253,7 @@ def main() -> int:
         for line in problems:
             print("  " + line)
         return 1
-    print(f"texts: OK — файлов {len(json_files)}, строк {strings}, правил {len(rules)}")
+    print(f"texts: OK — файлов {len(json_files)}, строк {strings}, правил {len(rules)}, коды: {source}")
     return 0
 
 
