@@ -40,11 +40,14 @@ interface SignatureCardProps {
   onDocument?: (doc: Document | null, statusUnknown: boolean) => void;
 }
 
-/** Платёжные документы подписываются «Подписать платёж»; остальное — «Подписать» (docs/07, раздел 5). */
-const PAYMENT_TYPES = new Set(["payment_order", "budget_payment", "own_transfer", "salary", "payment_schedule", "payment_template", "payment_batch"]);
-
+/**
+ * Имя действия по виду документа (sign.confirm_labels.<type>, Р-25): «Подписать платёж», «Подписать перевод»,
+ * «Отправить заявку». Одно имя на карточке и под полем кода (docs/07, раздел 5).
+ */
 export function signLabel(doc: Pick<Document, "type">): string {
-  return PAYMENT_TYPES.has(doc.type ?? "payment_order") ? t("actions.sign_payment") : t("actions.sign");
+  const key = `sign.confirm_labels.${doc.type ?? "payment_order"}`;
+  if (hasText(key)) return t(key);
+  return doc.type && doc.type !== "payment_order" ? t("sign.confirm_labels.other") : t("actions.sign_payment");
 }
 
 type SignPhase = "idle" | "requesting" | "code" | "signing";
