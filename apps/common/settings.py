@@ -127,6 +127,9 @@ class Settings(BaseSettings):
     request_timeout_s: float = Field(default=60.0, validation_alias="AGENT_REQUEST_TIMEOUT_S")
     policy_unusual_factor: Decimal = Field(default=Decimal("3"), validation_alias="AGENT_POLICY_UNUSUAL_FACTOR")
     policy_duplicate_days: int = Field(default=30, validation_alias="AGENT_POLICY_DUPLICATE_DAYS")
+    # Выключатель помощника (BACKLOG 2.18): 0 — сервис стартует с отключённым помощником. На ходу его
+    # переключает служебная точка сервиса помощника /_service/assistant (по служебному ключу).
+    assistant_enabled: bool = Field(default=True, validation_alias="AGENT_ASSISTANT_ENABLED")
 
     # --- производные ------------------------------------------------------------------------------
     def port(self, offset: int) -> int:

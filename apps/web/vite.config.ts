@@ -44,6 +44,33 @@ function bankProxy(target: string) {
 }
 
 /**
+ * Выключатель помощника (BACKLOG 2.18): единственная служебная точка помощника, открытая пульту.
+ * Остальные /_service/* помощника через интерфейс закрыты всегда.
+ */
+const AGENT_SWITCH = "/_service/assistant";
+function agentProxy(target: string) {
+  const pathOf = (url?: string) => (url ?? "").split("?")[0];
+  return {
+    "/agent/api": {
+      target,
+      changeOrigin: false,
+      rewrite: (p: string) => p.slice("/agent/api".length) || "/",
+      bypass: (req: { url?: string }) => {
+        const path = pathOf(req.url);
+        if (!path.startsWith("/agent/api/_service")) return undefined;
+        return demoConsole && path === `/agent/api${AGENT_SWITCH}` ? undefined : false;
+      },
+      configure: (proxy: { on: (ev: "proxyReq", fn: (proxyReq: { setHeader: (k: string, v: string) => void; removeHeader: (k: string) => void }, req: { url?: string }) => void) => void }) => {
+        proxy.on("proxyReq", (proxyReq, req) => {
+          proxyReq.removeHeader("X-Service-Key"); // ключ от браузера не принимается
+          if (demoConsole && pathOf(req.url) === AGENT_SWITCH) proxyReq.setHeader("X-Service-Key", process.env.HW_BANK_SERVICE_KEY ?? "");
+        });
+      },
+    },
+  };
+}
+
+/**
  * Content-Security-Policy (CONTRACTS.md, раздел 8; Р-27): данные банка и текст модели выводятся только текстом,
  * а политика запрещает встроенные скрипты и стили без метки и любые чужие адреса.
  * Сборка: политика в <meta> и заголовок у просмотра. Разработка: заголовок сервера Vite; свои встроенные
@@ -95,7 +122,7 @@ export default defineConfig(({ mode, command }) => ({
     fs: { allow: [repoRoot] },
     proxy: {
       ...bankProxy(bankUrl),
-      ...proxyTo("/agent/api", agentUrl),
+      ...agentProxy(agentUrl),
       ...proxyTo("/bank-b/api", bankBUrl),
       ...proxyTo("/registry/api", registryUrl),
     },

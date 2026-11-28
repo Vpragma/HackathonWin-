@@ -284,3 +284,26 @@ def test_ready_claim_after_rejected_draft_is_not_shown(tmp_path):
     assert "готов" not in resp["summary"].lower()
     assert resp["summary_source"] == "template"
     assert "DRAFT_NOT_REQUESTED" in s.journal_text()
+
+
+def test_daily_limit_counts_unsigned_drafts(svc):
+    """X-F01, X-F08 (BACKLOG 2.24): по одному платёж в дневной лимит проходит, а вместе с неподписанными
+    черновиками владельца — нет. Помощник предупреждает до подписи; сам лимит при подписи держит банк."""
+    from decimal import Decimal
+
+    from apps.agent.gateway.demo_data import MAIN
+
+    limits = svc.bank.clients[MAIN].limits["acc_byn"]
+    limits.daily_max = Decimal("1500.00")
+    first = svc.chat("Заплати Ковалёву 800 за аренду")
+    assert first["kind"] == "confirmation_required"
+    daily = [c for c in first["checks"] if c["code"] == "limit_daily"]
+    assert daily and daily[0]["result"] == "passed", first["checks"]
+    second = svc.chat("Заплати Ковалёву 790 за аренду")
+    assert second["kind"] == "confirmation_required"
+    daily = [c for c in second["checks"] if c["code"] == "limit_daily"]
+    assert daily and daily[0]["result"] == "warning", daily
+    assert "неподписанными черновиками" in daily[0]["text"]
+    # сумма черновиков в тексте — факт с источником, а не число «из воздуха»
+    fact_values = {f["value"] for f in second["facts"]}
+    assert any(v in daily[0]["text"] for v in fact_values)

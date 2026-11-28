@@ -317,11 +317,11 @@ def set_view(ctx: OpContext, result: OpResult, headline: str | None, table: list
              total: str | None = None, period: tuple[date, date] | None = None,
              file_name: str | None = None) -> None:  # fmt: skip
     """Раскладка ответа-чтения (AgentResponse.view): главное число, строки таблицы, итог — ссылками на факты.
-    Собирает код операции, интерфейс не угадывает. Поле `view` у OpResult подключает dev-agent."""
+    Собирает код операции, интерфейс не угадывает."""
     from apps.common.agent_response import ResponseView
 
     head = ctx.facts.by_id(headline) if headline else None
-    result.view = ResponseView(  # type: ignore[attr-defined]
+    result.view = ResponseView(
         headline_fact_id=headline,
         headline_label=head.label if head else "",
         table_fact_ids=[f for f in (table or []) if f],

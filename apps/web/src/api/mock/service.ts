@@ -19,6 +19,13 @@ const TYPES: Record<string, string[]> = {
 export function createMockServiceApi(state: MockBankState): ServiceApi {
   const faults: Fault[] = [];
   return {
+    async assistant() {
+      return { enabled: !state.assistantOff, disabled_clients: [] };
+    },
+    async setAssistant(enabled) {
+      state.assistantOff = !enabled;
+      return { enabled, disabled_clients: [] };
+    },
     async faults() {
       return { items: structuredClone(faults), types: TYPES };
     },

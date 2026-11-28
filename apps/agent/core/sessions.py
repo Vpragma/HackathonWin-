@@ -77,6 +77,12 @@ class Store:
         self.sessions: dict[str, Session] = {}
         self.turns: dict[str, TurnState] = {}
         self.documents: dict[str, DocRecord] = {}
+        # Выключатель помощника (BACKLOG 2.18): целиком и по клиентам. Банк и подпись от него не зависят.
+        self.assistant_enabled: bool = True
+        self.disabled_clients: set[str] = set()
+
+    def assistant_on(self, client_id: str) -> bool:
+        return self.assistant_enabled and client_id not in self.disabled_clients
 
     def session(self, session_id: str | None, owner: str) -> Session | None:
         """Существующий диалог владельца, новый — если id не передан. Чужой или неизвестный id — None."""

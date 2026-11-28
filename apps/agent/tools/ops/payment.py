@@ -55,9 +55,13 @@ class CreatePaymentDraftInput(OpInput):
     )
 
 
+PENDING_TYPES = ("payment_order", "budget_payment", "payment_batch", "salary")
+
+
 def _check(code: str, result: str, fact_ids: list[str] | None = None, **values: object) -> Check:
     text = texts.t_or(f"checks.{code}.{result}", texts.t_or(f"checks.{code}.title", code), **values)
-    base = result.removesuffix("_regular")  # вариант текста «регулярный платёж» — тот же результат проверки
+    # варианты текста («регулярный платёж», «с учётом черновиков») — тот же результат проверки
+    base = result.removesuffix("_regular").removesuffix("_pending")
     return Check(code=code, result=base, text=text, fact_ids=fact_ids or [], source="policy")  # type: ignore[arg-type]
 
 
@@ -262,6 +266,23 @@ async def _pick_account(ctx: OpContext, wanted: str | None, currency: Currency) 
             operation="create_payment_draft",
         ),
     )
+
+
+async def _pending_drafts_total(ctx: OpContext) -> Decimal | None:
+    """Сумма неподписанных черновиков владельца: дробление на черновики не обходит дневной лимит (X-F01, X-F08).
+
+    None — банк не ответил: проверка «с учётом черновиков» не делается, лимит по одному платежу банк уже сверил.
+    """
+    try:
+        docs = await ctx.gw.list_documents(limit=100)
+    except BankError:
+        return None
+    total = Decimal("0")
+    for d in docs:
+        if d.status in (DocStatus.DRAFT, DocStatus.AWAITING_SIGNATURE) and d.amount is not None:
+            if d.type in PENDING_TYPES:
+                total += d.amount
+    return q(total)
 
 
 async def _duplicate_check(ctx: OpContext, cp: Counterparty, account_id: str, amount: Decimal) -> tuple[Check, str]:
@@ -582,6 +603,17 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             "used": format_money(lim.used),
         }
         if lim.ok:
+            pending = await _pending_drafts_total(ctx) if lim.kind == "daily" and lim.remaining is not None else None
+            if pending is not None and lim.remaining is not None and pending > 0 and amount + pending > lim.remaining:
+                # по одному платёж проходит, а вместе с неподписанными черновиками — нет: предупреждаем до подписи
+                f_pending = ctx.facts.money(
+                    texts.label("pending_drafts"), pending, step=ctx.step_id, event=ctx.gw.last_event_id
+                )
+                result.checks.append(
+                    _check(code, "warning_pending", [f_pending.id], pending=format_money(pending), **values)
+                )
+                limit_brief = result.checks[-1].text
+                continue
             result.checks.append(_check(code, "passed", **values))
             if lim.kind == "daily" and lim.remaining is not None:
                 limit_brief = texts.t("step_results.get_limits", limit_left=format_money(lim.remaining))

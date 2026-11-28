@@ -16,7 +16,7 @@ from typing import Any, Literal
 from apps.agent.gateway.journaled import JournaledGateway
 from apps.agent.obs.journal import TraceLog
 from apps.agent.privacy.labeler import Labeler
-from apps.common.agent_response import Assumption, Check, ErrorInfo, Fact, Option
+from apps.common.agent_response import Assumption, Check, ErrorInfo, Fact, Option, ResponseView
 from apps.common.bank import Document
 from apps.common.clock import Clock
 from apps.common.money import Currency, format_amount, format_date, format_money, q
@@ -149,6 +149,7 @@ class OpResult:
     document: Document | None = None  # созданный или затронутый черновик — ждёт подписи
     summary_lines: list[str] = field(default_factory=list)  # строки итога из шаблонов, числа — факты
     summary_key: str | None = None  # шаблон итога для ответа, если эта операция главная
+    view: ResponseView | None = None  # раскладка ответа-чтения: главное число, таблица, итог (Р-48)
 
 
 @dataclass

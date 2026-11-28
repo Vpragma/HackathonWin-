@@ -60,6 +60,7 @@ from apps.common.agent_response import (
     PlanStep,
     Refusal,
     RequestState,
+    ResponseView,
     StepRecord,
     TurnRecord,
 )
@@ -227,6 +228,7 @@ class Run:
     drafts: list[tuple[Document, OpResult]] = field(default_factory=list)
     summary_lines: list[str] = field(default_factory=list)
     summary_key: str | None = None
+    layout: ResponseView | None = None  # раскладка ответа-чтения от последней операции чтения (Р-48)
     clarification: Clarification | None = None
     error: ErrorInfo | None = None
     refusal: Refusal | None = None
@@ -388,6 +390,11 @@ class Orchestrator:
     async def _run_inner(self, run: Run) -> None:
         session = run.session
         req = run.request
+        if not self.store.assistant_on(run.ident.client_id):
+            # помощник отключён банком (BACKLOG 2.18): ни модели, ни банка — только понятный отказ
+            session.pending = None
+            self._refuse(run, "assistant_disabled", None)
+            return
         if req.option_id:
             if not await self._resume(run):
                 return
@@ -1007,6 +1014,8 @@ class Orchestrator:
             )
             return reply("error", {"error": result.error.code, "what": result.error.what}, error=True), True
         record.status = "ok"
+        if result.view is not None and result.document is None:
+            run.layout = result.view
         if result.summary_lines:
             if result.document is not None and not run.drafts:
                 run.summary_blocks = [list(result.summary_lines)]  # первый черновик — главное в ответе
@@ -1199,6 +1208,8 @@ class Orchestrator:
             facts=facts,
             checks=run.checks,
             assumptions=run.assumptions,
+            # раскладка — только у ответа-чтения: рядом с черновиком, вопросом, ошибкой или отказом её нет
+            view=run.layout if kind == "answer" else None,
             options=options,
             clarification_reason=reason,
             pending_action=pending[0] if pending else None,

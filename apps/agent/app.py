@@ -19,6 +19,7 @@ from apps.agent.gateway.memory import MemoryBank
 from apps.agent.llm.base import LLMProvider
 from apps.agent.llm.factory import make_provider
 from apps.agent.obs.journal import Journal
+from apps.agent.service_routes import router as service_router
 from apps.agent.tools.registry import Registry, build_registry
 from apps.common.clock import Clock, SystemClock
 from apps.common.settings import Settings, get_settings
@@ -59,6 +60,7 @@ def create_app(
     journal = journal or Journal.for_settings(settings, clock=clock)
     connector = BankConnector(settings, memory_bank=memory_bank, transport=transport, clock=clock)
     store = Store()
+    store.assistant_enabled = settings.assistant_enabled
     registry = build_registry()
 
     def system_event(payload: dict) -> None:
@@ -97,6 +99,7 @@ def create_app(
     app.include_router(chat_router)
     app.include_router(confirm_router)
     install_views(app)  # паспорт платежа, «Почему так?», выгрузка журнала — зона devops (Р-46)
+    app.include_router(service_router)  # выключатель помощника: только по служебному ключу
 
     @app.get("/health")
     async def health() -> dict[str, str]:

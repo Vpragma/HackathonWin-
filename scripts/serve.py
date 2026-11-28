@@ -137,6 +137,9 @@ def upstreams(env: dict[str, str] | None = None) -> dict[str, tuple[str, str]]:
 SERVICE_SEGMENT = "_service"
 SERVICE_KEY_HEADER = "X-Service-Key"
 CONSOLE_PREFIXES = ("/bank/api", "/bank-b/api")
+# У помощника пульту открыта одна служебная точка — выключатель (BACKLOG 2.18). Остальное — 404, как и было.
+AGENT_PREFIX = "/agent/api"
+AGENT_CONSOLE_TAILS = frozenset({"/_service/assistant"})
 
 
 def normalize_tail(tail: str) -> str:
@@ -360,7 +363,8 @@ def create_app(
         # Клиент не может прислать служебный ключ: его подставляет только сам прокси и только для пульта.
         headers = [(k, v) for k, v in request.headers.items() if k.lower() not in HOP_BY_HOP | {"x-service-key"}]
         if is_service_path(tail):
-            if not (console and service_key and prefix in CONSOLE_PREFIXES):
+            allowed = prefix in CONSOLE_PREFIXES or (prefix == AGENT_PREFIX and tail in AGENT_CONSOLE_TAILS)
+            if not (console and service_key and allowed):
                 return not_found()  # к сервису не ходим вообще (Р-37, tc80f)
             headers.append((SERVICE_KEY_HEADER, service_key))
         url = upstream + tail

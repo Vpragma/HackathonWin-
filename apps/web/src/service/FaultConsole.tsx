@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
-import type { Fault, FaultsState, ServiceState } from "../api/service";
+import type { AssistantState, Fault, FaultsState, ServiceState } from "../api/service";
 import { formatMoney } from "../format/money";
 import { useSession } from "../session/SessionProvider";
 import { hasText, t } from "../texts";
@@ -42,6 +42,7 @@ export function FaultConsole({ onChanged }: { onChanged: () => void }) {
   const { api } = useSession();
   const [faults, setFaults] = useState<FaultsState | null>(null);
   const [svc, setSvc] = useState<ServiceState | null>(null);
+  const [assistant, setAssistant] = useState<AssistantState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [type, setType] = useState(ORDER[0]);
@@ -58,9 +59,10 @@ export function FaultConsole({ onChanged }: { onChanged: () => void }) {
 
   const reload = useCallback(async () => {
     try {
-      const [f, s] = await Promise.all([api.service.faults(), api.service.state().catch(() => null)]);
+      const [f, s, a] = await Promise.all([api.service.faults(), api.service.state().catch(() => null), api.service.assistant().catch(() => null)]);
       setFaults(f);
       setSvc(s);
+      setAssistant(a);
       setError(false);
     } catch {
       setError(true);
@@ -253,6 +255,20 @@ export function FaultConsole({ onChanged }: { onChanged: () => void }) {
               </li>
             ))}
           </ul>
+        </section>
+      ) : null}
+
+      {assistant ? (
+        <section className="faults__section" aria-labelledby={`${formId}-assistant`}>
+          <h3 id={`${formId}-assistant`} className="faults__title">
+            {t("faults.assistant.title")}
+          </h3>
+          <p className="faults__meta" role="status" data-assistant={assistant.enabled ? "on" : "off"}>
+            {assistant.enabled ? t("faults.assistant.on") : t("faults.assistant.off")}
+          </p>
+          <button type="button" className="button button--secondary" onClick={() => void act(() => api.service.setAssistant(!assistant.enabled))}>
+            {assistant.enabled ? t("faults.assistant.disable") : t("faults.assistant.enable")}
+          </button>
         </section>
       ) : null}
 

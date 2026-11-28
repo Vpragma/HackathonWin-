@@ -49,6 +49,30 @@ describe("этап 2", () => {
     expect(await screen.findByText(t("faults.empty"))).toBeInTheDocument();
   });
 
+  it("пульт: отключить помощника — чат отвечает отказом assistant_disabled, включить — отвечает снова", async () => {
+    const api = await loggedIn();
+    const user = userEvent.setup();
+    const token = JSON.parse(sessionStorage.getItem("hw.session.v1") ?? "{}").access_token as string;
+    wrap(api, <FaultConsole onChanged={() => undefined} />);
+    expect(await screen.findByText(t("faults.assistant.on"))).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: t("faults.assistant.disable") }));
+    expect(await screen.findByText(t("faults.assistant.off"))).toBeInTheDocument();
+    api.mock!.streamDelayMs = 0;
+    const ask = async (): Promise<AgentResponse | undefined> => {
+      let answer: AgentResponse | undefined;
+      await api.agent.streamChat(token, { message: "Сколько у меня денег?" }, (e) => {
+        if (e.type === "answer") answer = e.data;
+      });
+      return answer;
+    };
+    const off = await ask();
+    expect(off?.kind).toBe("refusal");
+    expect(off?.refusal?.code).toBe("assistant_disabled");
+    await user.click(screen.getByRole("button", { name: t("faults.assistant.enable") }));
+    expect(await screen.findByText(t("faults.assistant.on"))).toBeInTheDocument();
+    expect((await ask())?.kind).toBe("answer");
+  });
+
   it("«Не так» у допущения кладёт фразу в поле ввода, а не отправляет", async () => {
     const user = userEvent.setup();
     let prefilled = "";

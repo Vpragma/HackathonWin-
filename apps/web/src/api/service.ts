@@ -34,7 +34,16 @@ export interface FaultInput {
   params?: Record<string, unknown>;
 }
 
+/** Выключатель помощника (BACKLOG 2.18): целиком или для отдельных клиентов. */
+export interface AssistantState {
+  enabled: boolean;
+  disabled_clients: string[];
+}
+
 export interface ServiceApi {
+  /** null — выключатель закрыт (нет пульта): блока в панели нет. */
+  assistant(): Promise<AssistantState | null>;
+  setAssistant(enabled: boolean): Promise<AssistantState>;
   /** null — пульт закрыт у банка (404): кнопки нет. */
   faults(): Promise<FaultsState | null>;
   state(): Promise<ServiceState>;
@@ -47,10 +56,20 @@ export interface ServiceApi {
 }
 
 const BASE = "/bank/api";
+const AGENT_BASE = "/agent/api";
 const enc = encodeURIComponent;
 
-export function createHttpServiceApi(base: string = BASE): ServiceApi {
+export function createHttpServiceApi(base: string = BASE, agentBase: string = AGENT_BASE): ServiceApi {
   return {
+    async assistant() {
+      try {
+        return await requestJson<AssistantState>(agentBase, "/_service/assistant");
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 404 || err.status === 403)) return null;
+        throw err;
+      }
+    },
+    setAssistant: (enabled) => requestJson<AssistantState>(agentBase, "/_service/assistant", { method: "POST", body: { enabled } }),
     async faults() {
       try {
         return await requestJson<FaultsState>(base, "/_service/faults");

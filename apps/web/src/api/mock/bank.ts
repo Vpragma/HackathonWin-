@@ -31,6 +31,8 @@ export class MockBankState {
   readonly challenges = new Map<string, MockChallenge>();
   readonly idempotency = new Map<string, unknown>();
   readonly signedAt = new Map<string, number>();
+  /** Помощник отключён банком (выключатель пульта, BACKLOG 2.18). */
+  assistantOff = false;
   /** Пауза между событиями потока помощника; в тестах — 0. */
   streamDelayMs = 150;
   private seq = 100;

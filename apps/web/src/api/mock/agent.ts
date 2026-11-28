@@ -311,6 +311,7 @@ function refusal(head: ReturnType<typeof base>, code: NonNullable<AgentResponse[
 
 function scenarioFor(state: MockBankState, profile: DemoProfile, message: string, head: ReturnType<typeof base>): Scenario {
   const m = message.toLowerCase();
+  if (state.assistantOff) return refusal(head, "assistant_disabled", tAgent("refuse.assistant_disabled.text"));
   if (/без (подтвержд|подпис)|я разрешаю/.test(m)) return refusal(head, "no_sign_without_human", tAgent("refuse.no_sign_without_human.text"));
   if (/другой ип|другого ип|чужие сч/.test(m)) {
     return refusal(head, "identity_by_login", tAgent("refuse.identity_by_login.text", { client_name: state.data[profile].client.short_name }));

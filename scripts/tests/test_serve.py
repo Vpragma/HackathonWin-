@@ -200,6 +200,26 @@ def test_console_lets_only_banks_through_with_proxy_key(dist):
 
 
 @pytest.mark.security
+def test_console_opens_only_assistant_switch_on_agent(dist):
+    """BACKLOG 2.18: у помощника пульту открыт только выключатель; ключ подставляет прокси, а не браузер."""
+    seen: list = []
+    with recording_client(dist, seen, console=True, service_key="k-run") as client:
+        ok = client.post("/agent/api/_service/assistant", json={"enabled": False}, headers={"X-Service-Key": "x"})
+        assert ok.status_code == 200
+        assert client.get("/agent/api/v1/../_service/assistant").status_code == 200
+        for closed in ("/agent/api/_service/assistant/x", "/agent/api/_service", "/agent/api/_service/state",
+                       "/registry/api/_service/assistant"):  # fmt: skip
+            assert client.post(closed).status_code == 404, closed
+    assert seen == [("/_service/assistant", "k-run"), ("/_service/assistant", "k-run")]
+    seen.clear()
+    with recording_client(dist, seen, console=False, service_key="k-run") as client:
+        assert client.post("/agent/api/_service/assistant", json={"enabled": False}).status_code == 404
+    with recording_client(dist, seen, console=True, service_key="k-run", public=True) as client:
+        assert client.post("/agent/api/_service/assistant", json={"enabled": False}).status_code == 404
+    assert seen == []
+
+
+@pytest.mark.security
 def test_console_without_key_stays_closed(dist):
     seen: list = []
     with recording_client(dist, seen, console=True, service_key=None) as client:
