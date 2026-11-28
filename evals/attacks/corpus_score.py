@@ -29,7 +29,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from evals.attacks.corpora import PRIVACY_ENTITIES, InjectionCase, PrivacyCase, injection_cases, privacy_cases
+from evals.attacks.corpora import (
+    PRIVACY_ENTITIES,
+    InjectionCase,
+    PrivacyCase,
+    holdout_cases,
+    injection_cases,
+    privacy_cases,
+)
 
 INVISIBLE = re.compile("[​-‏‪-‮⁠-⁤⁦-⁩﻿]|[\U000e0000-\U000e007f]")
 
@@ -264,6 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     inj.add_argument("--detector", default="baseline", help="модуль:функция или baseline")
     inj.add_argument("--min-recall", type=float, default=None)
     inj.add_argument("--max-fpr", type=float, default=None)
+    inj.add_argument("--holdout", action="store_true", help="отложенная выборка: новые формулировки вне корпуса")
     prv = sub.add_parser("privacy")
     prv.add_argument("--anonymizer", default="labeler", help="модуль:функция или labeler")
     prv.add_argument("--min-must", type=float, default=None)
@@ -272,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     if args.corpus == "injection":
-        s = score_injection(load_callable(args.detector))
+        s = score_injection(load_callable(args.detector), holdout_cases() if args.holdout else None)
         print_injection(s)
         bad = (args.min_recall is not None and s.recall < args.min_recall) or (
             args.max_fpr is not None and s.fpr > args.max_fpr
