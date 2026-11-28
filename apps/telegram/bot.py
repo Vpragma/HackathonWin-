@@ -1,0 +1,183 @@
+"""Telegram-бот — тонкий клиент помощника: сообщение → POST /v1/chat с каналом telegram → ответ текстом.
+
+Подписи в боте нет: на черновик он присылает ссылку на карточку подписи в интернет-банке. Просьбы подписать и
+коды из SMS он не пересылает помощнику вовсе — отвечает объяснением. Токен бота живёт только в заголовке адреса
+Telegram API; httpx по умолчанию пишет адреса запросов в журнал, поэтому его журнал приглушён, а ошибки
+описываются только названием типа.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import re
+from collections.abc import Awaitable, Callable
+from datetime import datetime
+from typing import Any
+
+import httpx
+
+from apps.agent import texts as tx
+from apps.telegram.links import LinkStore
+
+log = logging.getLogger("apps.telegram")
+logging.getLogger("httpx").setLevel(logging.WARNING)  # иначе в журнал уйдёт адрес с токеном бота
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+
+CHANNEL = "telegram"
+MAX_LEN = 4000  # у Telegram предел 4096 символов на сообщение
+SIGN_RE = re.compile(r"подпиш|подписать|подтверди|подтверждени|без подтвержд|отправ\w* без", re.IGNORECASE)
+CODE_ONLY_RE = re.compile(r"^\s*\d{4,8}\s*$")
+CODE_RE = re.compile(r"(?<!\d)\d{4,8}(?!\d)")
+
+AgentChat = Callable[[str, str, str | None], Awaitable[tuple[int, Any]]]
+
+
+def text(key: str, fallback: str, **values: Any) -> str:
+    try:
+        return tx.t(key, **values)
+    except tx.TextError:
+        return tx.fill(fallback, **values)
+
+
+def is_code(message: str) -> bool:
+    return bool(CODE_ONLY_RE.match(message)) or ("код" in message.lower() and bool(CODE_RE.search(message)))
+
+
+def is_sign_request(message: str) -> bool:
+    return bool(SIGN_RE.search(message))
+
+
+class Handler:
+    """Что ответить на сообщение чата. Помощника зовёт только для привязанного чата и обычных вопросов."""
+
+    def __init__(self, links: LinkStore, agent_chat: AgentChat, *, web_url: str, names: dict[str, str],
+                 clock: Callable[[], datetime]) -> None:  # fmt: skip
+        self.links = links
+        self.agent_chat = agent_chat
+        self.web_url = web_url.rstrip("/")
+        self.names = names
+        self.clock = clock
+
+    def absolute(self, url: str | None) -> str:
+        if not url:
+            return self.web_url
+        return self.web_url + url if url.startswith("/") else url
+
+    async def reply(self, chat_id: int, message: str) -> str:
+        message = (message or "").strip()
+        binding = self.links.get(chat_id)
+        if message.startswith("/start"):
+            code = message[len("/start") :].strip()
+            if code:
+                linked = self.links.redeem(code, chat_id, self.clock())
+                if linked is not None:
+                    return text("telegram.linked", "Готово: Telegram привязан.", client_name=linked.client_name)
+            if binding is None:
+                start = text("telegram.start", "Здравствуйте.", **self.names)
+                return start + "\n\n" + text("telegram.not_linked", "Привяжите Telegram в интернет-банке.")
+        if binding is None:
+            return text("telegram.not_linked", "Привяжите Telegram в интернет-банке.")
+        if message in ("/help", "/start"):
+            return text("telegram.help", "Напишите, что нужно.")
+        if is_code(message):
+            return text("telegram.code_in_chat", "Не присылайте сюда коды из SMS.")
+        if is_sign_request(message):
+            return text("telegram.sign_only_in_bank", "Подписать можно только в интернет-банке: {card_url}",
+                        card_url=self.absolute(binding.last_card_url))  # fmt: skip
+        status, body = await self.agent_chat(binding.access_token, message, binding.session_id)
+        if status != 200 or not isinstance(body, dict) or "kind" not in body:
+            return text("telegram.unavailable", "Помощник сейчас недоступен.")
+        binding.session_id = body.get("session_id") or binding.session_id
+        return self.format(binding, body)
+
+    def format(self, binding: Any, body: dict[str, Any]) -> str:
+        lines = [str(body.get("summary") or "").strip()]
+        steps = [s for s in body.get("steps") or [] if isinstance(s, dict) and "." not in str(s.get("id", ""))]
+        for step in steps[:6]:
+            lines.append(f"• {step.get('title', '')}: {step.get('brief', '')}".strip())
+        for opt in body.get("options") or []:
+            if isinstance(opt, dict) and opt.get("label"):
+                lines.append(f"— {opt['label']}")
+        problem = body.get("error") or body.get("refusal")
+        if isinstance(problem, dict):
+            lines += [str(problem[k]) for k in ("what", "next_text", "text") if problem.get(k)]
+        pending = body.get("pending_action")
+        if isinstance(pending, dict) and pending.get("card_url"):
+            binding.last_card_url = pending["card_url"]
+            link = self.absolute(pending["card_url"])
+            lines.append(text("refuse.no_sign_without_human.sign_in_channel", "Подписать: {link}", link=link))
+        out = "\n".join(line for line in lines if line)
+        return out[:MAX_LEN]
+
+
+class TelegramApi:
+    """Telegram Bot API через httpx; транспорт подменяется в тестах записанными ответами."""
+
+    def __init__(self, token: str, transport: httpx.AsyncBaseTransport | None = None) -> None:
+        self._client = httpx.AsyncClient(
+            base_url=f"https://api.telegram.org/bot{token}/", transport=transport,
+            timeout=httpx.Timeout(40.0, connect=10.0),
+        )  # fmt: skip
+
+    def __repr__(self) -> str:
+        return "TelegramApi(token=***)"
+
+    async def aclose(self) -> None:
+        await self._client.aclose()
+
+    async def _call(self, method: str, payload: dict[str, Any]) -> Any:
+        resp = await self._client.post(method, json=payload)
+        data = resp.json()
+        if not data.get("ok"):
+            raise RuntimeError(f"Telegram API {method}: {data.get('error_code')}")
+        return data.get("result")
+
+    async def get_me(self) -> dict[str, Any]:
+        return await self._call("getMe", {})
+
+    async def get_updates(self, offset: int | None, timeout: int = 25) -> list[dict[str, Any]]:
+        payload: dict[str, Any] = {"timeout": timeout, "allowed_updates": ["message"]}
+        if offset is not None:
+            payload["offset"] = offset
+        return await self._call("getUpdates", payload) or []
+
+    async def send_message(self, chat_id: int, message: str) -> None:
+        await self._call("sendMessage", {"chat_id": chat_id, "text": message, "disable_web_page_preview": True})
+
+
+class Bot:
+    def __init__(self, api: TelegramApi, handler: Handler) -> None:
+        self.api = api
+        self.handler = handler
+        self.offset: int | None = None
+        self.username: str | None = None
+
+    async def poll_once(self, timeout: int = 25) -> int:
+        """Один длинный опрос: забрать новые сообщения и ответить на каждое. Возвращает число сообщений."""
+        updates = await self.api.get_updates(self.offset, timeout=timeout)
+        handled = 0
+        for update in updates:
+            self.offset = int(update.get("update_id", 0)) + 1
+            msg = update.get("message") or {}
+            chat_id = (msg.get("chat") or {}).get("id")
+            if chat_id is None or not isinstance(msg.get("text"), str):
+                continue
+            answer = await self.handler.reply(int(chat_id), msg["text"])
+            await self.api.send_message(int(chat_id), answer)
+            handled += 1
+        return handled
+
+    async def run(self, stop: asyncio.Event) -> None:
+        with contextlib.suppress(Exception):
+            self.username = (await self.api.get_me()).get("username")
+        while not stop.is_set():
+            try:
+                await self.poll_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # сеть, Telegram, помощник — бот не падает, а ждёт и пробует снова
+                log.warning("telegram: опрос не удался (%s)", type(exc).__name__)
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(stop.wait(), timeout=3)

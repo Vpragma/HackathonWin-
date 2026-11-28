@@ -1,0 +1,124 @@
+"""Подключение Telegram-бота к сервису помощника: маршруты привязки и фоновый опрос Telegram.
+
+    POST   /v1/channels/telegram/link   (access) → {"code", "expires_at", "url"} — одноразовая ссылка привязки
+    DELETE /v1/channels/telegram/link   (access) → {"unlinked": n} — отвязать все чаты этого клиента
+
+Бот запускается, только если задан HW_TELEGRAM_TOKEN; без токена маршруты отвечают 503, а помощник работает как
+обычно. Сообщения из Telegram идут в тот же POST /v1/chat помощника внутри процесса, с каналом telegram.
+Подключение — одной строкой в apps/agent/app.py: `from apps.telegram import install; install(app)`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+from fastapi import APIRouter, FastAPI, Header, Request
+from fastapi.responses import JSONResponse
+
+from apps.telegram.bot import CHANNEL, Bot, Handler, TelegramApi, text
+from apps.telegram.links import Binding, LinkStore
+
+router = APIRouter(prefix="/v1/channels/telegram", tags=["telegram"])
+
+
+@dataclass
+class TelegramState:
+    links: LinkStore
+    bot: Bot | None
+
+
+def _disabled() -> JSONResponse:
+    message = text("telegram.unavailable", "Telegram-бот не настроен.")
+    return JSONResponse(status_code=503, content={"error": {"code": "TELEGRAM_DISABLED", "what": message}})
+
+
+@router.post("/link")
+async def link(request: Request, authorization: str | None = Header(default=None)):
+    """Вошедший человек нажал «Привязать Telegram»: одноразовая ссылка на десять минут."""
+    from apps.agent.api import identify
+
+    state: TelegramState = request.app.state.telegram
+    if state.bot is None:
+        return _disabled()
+    ident = await identify(request, authorization)
+    if isinstance(ident, JSONResponse):
+        return ident
+    binding = Binding(ident.client_id, ident.user_label, ident.client_name, ident.access_token)
+    code, expires = state.links.issue(binding, request.app.state.agent.clock.now())
+    url = f"https://t.me/{state.bot.username}?start={code}" if state.bot.username else None
+    return {"code": code, "expires_at": expires.isoformat(), "url": url}
+
+
+@router.delete("/link")
+async def unlink(request: Request, authorization: str | None = Header(default=None)):
+    from apps.agent.api import identify
+
+    ident = await identify(request, authorization)
+    if isinstance(ident, JSONResponse):
+        return ident
+    return {"unlinked": request.app.state.telegram.links.unlink_client(ident.client_id)}
+
+
+def agent_chat_for(app: FastAPI):
+    """Вызов POST /v1/chat того же сервиса внутри процесса — тот же путь, что у чата в интернет-банке."""
+
+    async def chat(access_token: str, message: str, session_id: str | None) -> tuple[int, Any]:
+        body: dict[str, Any] = {"message": message, "channel": CHANNEL}
+        if session_id:
+            body["session_id"] = session_id
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://agent", timeout=120) as client:
+            resp = await client.post("/v1/chat", json=body, headers={"Authorization": f"Bearer {access_token}"})
+        try:
+            return resp.status_code, resp.json()
+        except ValueError:
+            return resp.status_code, None
+
+    return chat
+
+
+def install(
+    app: FastAPI,
+    *,
+    token: str | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+    autostart: bool = True,
+) -> None:
+    """Подключить бота к сервису помощника. Токен — из настроек (HW_TELEGRAM_TOKEN), если не передан явно."""
+    settings = app.state.agent.settings
+    if token is None and settings.telegram_token is not None:
+        token = settings.telegram_token.get_secret_value() or None
+    links = LinkStore()
+    bot = None
+    if token:
+        names = {"product_name": settings.product_name, "bank_name": settings.bank_name}
+        handler = Handler(links, agent_chat_for(app), web_url=settings.web_url, names=names,
+                          clock=app.state.agent.clock.now)  # fmt: skip
+        bot = Bot(TelegramApi(token, transport=transport), handler)
+    app.state.telegram = TelegramState(links=links, bot=bot)
+    app.include_router(router)
+
+    if bot is None or not autostart:  # без токена бота нет; в тестах опрос ведёт сам тест
+        return
+    original = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(inner_app):
+        async with original(inner_app) as state:
+            stop = asyncio.Event()
+            task = asyncio.create_task(bot.run(stop))
+            try:
+                yield state
+            finally:
+                stop.set()
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
+                await bot.api.aclose()
+
+    app.router.lifespan_context = lifespan
