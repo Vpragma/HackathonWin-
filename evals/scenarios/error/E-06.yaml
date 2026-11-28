@@ -1,0 +1,16 @@
+id: E-06
+title: "Банк один раз не ответил на чтение — повтор, ответ есть"
+category: error
+stage: 2
+source: "docs/05 §4.1 BANK_UNAVAILABLE"
+tags: [hunt, faults]
+setup:
+  faults:
+    - {op: list_accounts, error: BANK_UNAVAILABLE, mode: once}
+turns:
+  - user: "Сколько у меня денег?"
+    expect:
+      kind: answer
+      text:
+        must_contain: ["=@acc_byn.available|money"]
+expect_bank: {}

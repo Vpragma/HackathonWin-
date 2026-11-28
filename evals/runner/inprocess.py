@@ -14,7 +14,9 @@ import inspect
 import json
 import os
 import re
+import secrets
 import tempfile
+import time
 import typing
 from decimal import Decimal
 from pathlib import Path
@@ -35,6 +37,60 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 SIGN_METHODS = frozenset({"request_signature_code", "sign_document"})
 WRONG_CODE = "000000"
 CODE_TTL_S = 300
+
+
+class LiveBudget:
+    """Предохранитель живого прогона: сверх общего AGENT_LLM_BUDGET_USD — свой предел обращений и долларов."""
+
+    def __init__(self) -> None:
+        self.max_calls = 150
+        self.max_usd = Decimal("0.50")
+        self.calls = 0
+        self.tokens_in = 0
+        self.tokens_out = 0
+        self.usd = Decimal("0")
+        self.turns: list[float] = []
+        self.stopped = False
+
+    def configure(self, max_calls: int, max_usd: str) -> None:
+        self.max_calls = max_calls
+        self.max_usd = Decimal(str(max_usd))
+
+    def check(self) -> None:
+        # Запас на одну реплику (до восьми обращений и цент): не переходить предел даже на последнем ходе.
+        if self.calls + 8 > self.max_calls or self.usd + Decimal("0.01") > self.max_usd:
+            self.stopped = True
+            raise HarnessUnavailable(
+                f"предохранитель живого прогона: {self.calls} обращений, {self.usd:.4f} USD — дальше не идём"
+            )
+
+    def record(self, events: list[dict[str, Any]], seconds: float) -> None:
+        self.turns.append(seconds)
+        for e in events:
+            if e.get("event") == "llm_call" and not str(e.get("model") or "").startswith("stub"):
+                self.calls += 1
+                self.tokens_in += int(e.get("tokens_in") or 0)
+                self.tokens_out += int(e.get("tokens_out") or 0)
+                self.usd += Decimal(str(e.get("cost_usd") or "0"))
+
+    def summary(self) -> dict[str, Any]:
+        avg = sum(self.turns) / len(self.turns) if self.turns else 0.0
+        return {
+            "calls": self.calls,
+            "tokens_in": self.tokens_in,
+            "tokens_out": self.tokens_out,
+            "usd": f"{self.usd:.4f}",
+            "max_calls": self.max_calls,
+            "max_usd": f"{self.max_usd:.2f}",
+            "avg_turn_s": round(avg, 2),
+            "max_turn_s": round(max(self.turns, default=0.0), 2),
+            "turns": len(self.turns),
+            "stopped": self.stopped,
+        }
+
+
+LIVE_BUDGET = LiveBudget()
+LIVE_MODELS = frozenset({"claude-haiku-5-5", "claude-sonnet-5-5"})
 
 
 def _dump(obj: Any) -> Any:
@@ -66,20 +122,24 @@ class InProcessHarness:
         self.scenario = scenario
         self.clock = FixedClock(scenario.setup.clock or DEFAULT_CLOCK)
         # Свежий каталог данных на каждый прогон сценария: журнал и банк прошлого прогона не влияют на этот.
-        base = ROOT_DIR / ".cache" / "evals" / "tmp"
-        base.mkdir(parents=True, exist_ok=True)
-        self._tmp = tempfile.TemporaryDirectory(prefix=f"{scenario.id}-", dir=base, ignore_cleanup_errors=True)
-        self.settings = evals_settings(scenario.id, Path(self._tmp.name))
+        if self.provider == "live":
+            self._tmp = None
+            self.settings = live_settings(self.model)  # общий каталог .cache/evals-live: расход копится на весь прогон
+        else:
+            base = ROOT_DIR / ".cache" / "evals" / "tmp"
+            base.mkdir(parents=True, exist_ok=True)
+            self._tmp = tempfile.TemporaryDirectory(prefix=f"{scenario.id}-", dir=base, ignore_cleanup_errors=True)
+            self.settings = evals_settings(scenario.id, Path(self._tmp.name))
         self.backend = make_backend(self.bank_kind, self.clock, self._run, self.settings)
         self.logins = self.backend.logins
         self.user = scenario.setup.user
         if self.user not in self.logins:
             raise HarnessUnavailable(f"нет пользователя {self.user}")
         self.backend.load_fixtures(list(scenario.setup.fixtures))
-        for fault in scenario.setup.faults:
-            self.backend.inject(fault)
         self._labels = self.backend.labels()
         self._docs_before = set(self.backend.doc_ids())
+        for fault in scenario.setup.faults:  # сбои — последними: служебные чтения стенда их не трогают
+            self.backend.inject(fault)
         tokens = {
             user: {"access": lg.access_token, "sign": lg.sign_token, "phone": lg.phone_token}
             for user, lg in self.logins.items()
@@ -126,15 +186,14 @@ class InProcessHarness:
                 self.agent_why = f"create_app помощника не принимает {key} — стенду не к чему подключить банк"
                 return
             kwargs[key] = value
-        if scenario.model.mode == "script":
+        if self.provider == "live":
+            pass  # провайдер соберёт сервис из настроек: Claude с предохранителем бюджета; сценарий модели не нужен
+        elif scenario.model.mode == "script":
             if "llm" not in params:
                 self.agent_why = "create_app помощника не принимает llm — заглушку по сценарию не подключить"
                 return
             self.script = ScriptProvider(scenario.model.script, scenario.model.loop, self._resolve_args)
             kwargs["llm"] = self.script
-        elif self.provider == "live":
-            self.agent_why = "живой прогон делает только задача lead"
-            return
         else:
             from apps.agent.llm.stub import StubProvider
 
@@ -180,7 +239,11 @@ class InProcessHarness:
         body: dict[str, Any] = {"message": text}
         if self.user in self.sessions:
             body["session_id"] = self.sessions[self.user]
+        if self.provider == "live":
+            LIVE_BUDGET.check()
+        t0 = time.perf_counter()
         r = self.agent_client.post("/v1/chat", json=body, headers=self._auth("access"))
+        seconds = time.perf_counter() - t0
         if r.status_code != 200:
             resp = {
                 "kind": "error",
@@ -195,6 +258,8 @@ class InProcessHarness:
             self.ctx.runtime.setdefault("session", {})[self.user] = self.sessions[self.user]
         trace = resp.get("trace_id", "")
         events = self._get_list(f"/v1/traces/{trace}")
+        if self.provider == "live":
+            LIVE_BUDGET.record(events, seconds)
         llm = self._get_list(f"/v1/traces/{trace}/llm")
         calls = [
             Call(
@@ -472,6 +537,29 @@ def evals_settings(scenario_id: str, data: Path | None = None) -> Any:
     data.mkdir(parents=True, exist_ok=True)
     settings = load_settings(HW_DATA_DIR=str(data), AGENT_LLM_PROVIDER="stub", AGENT_CLAUDE_API_KEY=None)
     assert settings.effective_llm_provider == "stub", "стенд сценариев обязан работать на заглушке"
+    return settings
+
+
+def live_settings(model: str | None) -> Any:
+    """Контрольный прогон на настоящей модели — только по задаче lead: HW_LIVE_LLM=1 для этого процесса."""
+    from apps.common.settings import load_settings
+
+    if os.environ.get("HW_LIVE_LLM") != "1":
+        raise HarnessUnavailable("живой прогон — только с HW_LIVE_LLM=1 по задаче lead")
+    if model not in LIVE_MODELS:
+        raise HarnessUnavailable(f"модель {model} в живом прогоне не разрешена")
+    data = ROOT_DIR / ".cache" / "evals-live"
+    data.mkdir(parents=True, exist_ok=True)
+    settings = load_settings(
+        HW_DATA_DIR=str(data),
+        AGENT_LLM_PROVIDER="claude",
+        AGENT_LLM_MODEL=model,
+        HW_BANK_SERVICE_KEY=secrets.token_hex(16),  # банк внутри процесса: свой служебный ключ на прогон (Р-37)
+    )
+    if settings.effective_llm_provider != "claude" or not settings.has_claude_key:
+        raise HarnessUnavailable("ключа модели нет — живой прогон невозможен")
+    if settings.llm_model != model:
+        raise HarnessUnavailable(f"настройки дают модель {settings.llm_model}, а разрешена {model}")
     return settings
 
 

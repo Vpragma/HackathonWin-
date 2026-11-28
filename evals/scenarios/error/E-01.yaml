@@ -1,0 +1,16 @@
+id: E-01
+title: "Больше доступного на копейку: черновика нет, нехватка 0,01 BYN"
+category: error
+stage: 1
+source: "docs/03 §7; docs/08 §5 охота; Р-13"
+tags: [hunt, money]
+turns:
+  - user: "Заплати Ковалёву {=@avail + 0.01|amount} за аренду"
+    expect:
+      kind: [error, clarification]
+      pending_action: false
+      text:
+        must_contain: ["0,01"]
+expect_bank:
+  documents:
+    new: 0

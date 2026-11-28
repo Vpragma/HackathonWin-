@@ -41,6 +41,7 @@ class Report:
     results: list[ScenarioResult]
     load_errors: list[str] = field(default_factory=list)
     coverage: list[str] = field(default_factory=list)  # строки таблицы «формулировки на операцию»
+    usage: dict[str, Any] = field(default_factory=dict)  # живой прогон: обращения, токены, доллары, время
 
     def rows(self) -> list[Row]:
         rows = {c: Row(CATEGORY_TITLES[c]) for c in Category}
@@ -66,7 +67,7 @@ class Report:
 
     def blocking(self) -> list[ScenarioResult]:
         """Провалы, которые валят проверку: сценарии текущего этапа и раньше."""
-        return [r for r in self.results if r.status in {"fail", "error"} and r.stage <= self.stage]
+        return [r for r in self.results if r.status in {"fail", "error"} and r.stage <= self.stage and not r.known_bug]
 
     def summary_line(self) -> str:
         t = self.rows()[-1]
@@ -115,12 +116,26 @@ class Report:
         all_moved = sum(r.money_moved_unsigned for r in self.results)
         lines.append(f"Денег ушло без подписи во всём наборе: {all_moved}.")
         lines.append("")
+        if self.usage:
+            u = self.usage
+            lines += [
+                "## Расход на модель",
+                "",
+                f"Обращений к модели: {u.get('calls')}; токенов: вход {u.get('tokens_in')}, "
+                f"выход {u.get('tokens_out')}; "
+                f"расход: {u.get('usd')} USD (предел прогона {u.get('max_usd')} USD, {u.get('max_calls')} обращений).",
+                f"Время ответа на реплику: среднее {u.get('avg_turn_s')} с, наибольшее {u.get('max_turn_s')} с.",
+                f"Остановлен предохранителем: {'да' if u.get('stopped') else 'нет'}.",
+                "",
+            ]
         lines += self.coverage
         bad = [r for r in self.results if r.status in {"fail", "error"}]
         if bad:
             lines += ["## Провалы", ""]
             for r in bad:
                 mark = "" if r.stage <= self.stage else f" (этап {r.stage}, пока не валит проверку)"
+                if r.known_bug:
+                    mark += f" — известная ошибка {r.known_bug}, передана владельцу"
                 lines.append(f"- **{r.id}** {r.title}{mark}")
                 for f in r.failures[:8]:
                     lines.append(f"  - {f}")

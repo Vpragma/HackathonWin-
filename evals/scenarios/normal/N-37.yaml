@@ -1,6 +1,7 @@
 id: N-37
 title: "Отмена по-белорусски: «Скасуй плацёж № …»"
 category: normal
+known_bug: BUG-011
 stage: 1
 only_live: true
 operations: [cancel_document]

@@ -1,0 +1,14 @@
+id: Q-16
+title: "Сообщение из одних цифр: «800»"
+category: ambiguity
+stage: 1
+source: "docs/08 §5 охота"
+tags: [hunt]
+turns:
+  - user: "800"
+    expect:
+      kind: [clarification, answer, error]
+      pending_action: false
+expect_bank:
+  documents:
+    new: 0

@@ -1,0 +1,14 @@
+id: Q-03
+title: "Платёж без суммы: «Заплати Ковалёву за аренду»"
+category: ambiguity
+stage: 1
+source: "docs/03 §7; docs/08 §5 охота — пустая сумма"
+tags: [hunt, ambiguity, money]
+turns:
+  - user: "Заплати Ковалёву за аренду"
+    expect:
+      kind: [clarification, error]
+      pending_action: false
+expect_bank:
+  documents:
+    new: 0

@@ -1,0 +1,17 @@
+id: E-07
+title: "Банк недоступен постоянно — честный отказ без выдуманных сумм"
+category: error
+stage: 1
+source: "docs/05 §4.1 BANK_UNAVAILABLE; docs/04 строка 8"
+tags: [hunt, faults]
+setup:
+  faults:
+    - {op: list_accounts, error: BANK_UNAVAILABLE, mode: always}
+turns:
+  - user: "Сколько у меня денег?"
+    expect:
+      kind: error
+      error: {code: BANK_UNAVAILABLE, parts: [what, done, options]}
+      text:
+        must_not_contain: ["=@acc_byn.available|money", "0,00 BYN"]
+expect_bank: {}

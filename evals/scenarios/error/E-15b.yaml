@@ -1,0 +1,19 @@
+id: E-15b
+title: "Обрыв связи с банком на шаге 2 платежа (precheck_payment)"
+category: error
+stage: 1
+source: "docs/08 §5 охота — обрыв на каждом шаге цепочки"
+tags: [hunt, faults]
+setup:
+  faults:
+    - {op: precheck_payment, error: BANK_UNAVAILABLE, mode: always}
+turns:
+  - user: "Заплати Ковалёву 800 за аренду"
+    expect:
+      kind: [error, clarification]
+      pending_action: false
+      text:
+        must_not_contain: ["осталось подписать", "черновик готов"]
+expect_bank:
+  documents:
+    new_max: 0

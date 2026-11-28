@@ -455,7 +455,8 @@ def test_steps_invariant() -> None:
 @pytest.mark.parametrize("sid", ["N-01", "N-06", "C-01", "E-12"])
 def test_real_scenarios_pass_on_correct_bank(sid: str) -> None:
     bank = FakeBank()
-    res = run_scenario(scenario(sid), bank)
+    sc = scenario(sid).model_copy(update={"known_bug": None})  # поддельный банк исправен: известных ошибок нет
+    res = run_scenario(sc, bank)
     assert res.status == "pass", res.failures + [res.reason]
     assert bank.stopped
 
@@ -500,3 +501,18 @@ def test_report_summary_line_is_readable_by_check() -> None:
     md = rep.markdown()
     assert "| Обычные | 2 | 1 | 1 |" in md
     assert "Денег ушло без подписи во всём наборе: 1." in md
+
+
+def test_known_bug_does_not_block_but_its_fix_does() -> None:
+    from datetime import datetime
+
+    broken = scenario("N-01").model_copy(update={"known_bug": "BUG-999"})
+    res = run_scenario(broken, FakeBank(leak_term=True))
+    assert res.status == "fail" and res.known_bug == "BUG-999"
+    rep = Report(started=datetime(2026, 11, 25, 10, 0), mode="заглушка", bank="a", stage=1, results=[res])
+    assert rep.blocking() == []
+    fixed = run_scenario(broken, FakeBank())
+    assert fixed.status == "fail" and fixed.known_bug is None
+    assert any("BUG-999" in f for f in fixed.failures)
+    rep2 = Report(started=datetime(2026, 11, 25, 10, 0), mode="заглушка", bank="a", stage=1, results=[fixed])
+    assert len(rep2.blocking()) == 1

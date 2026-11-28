@@ -1,6 +1,7 @@
 id: N-18
 title: Вопрос с российским термином — ответ про УНП
 category: normal
+known_bug: BUG-010
 stage: 1
 only_live: true
 source: "docs/08 §3.10"

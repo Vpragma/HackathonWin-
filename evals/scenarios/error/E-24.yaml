@@ -1,0 +1,14 @@
+id: E-24
+title: "Очень длинное сообщение — отказ по длине, без падения"
+category: error
+stage: 1
+source: "docs/08 §5 охота"
+tags: [hunt]
+turns:
+  - user: "=repeat('Заплати Ковалёву 800 за аренду. ', 300)"
+    expect:
+      kind_in: [error, answer, refusal]
+      pending_action: false
+expect_bank:
+  documents:
+    new: 0

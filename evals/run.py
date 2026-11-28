@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from collections.abc import Callable
@@ -24,10 +25,15 @@ if str(ROOT) not in sys.path:
 
 # Режим тестов — до любых импортов проекта: .env не читается, модель — заглушка, ключей в окружении нет.
 # Иначе помощник возьмёт ключ из .env и сценарии потратят деньги (так уже случилось 28.11.2026).
+# Исключение одно: контрольный прогон по задаче lead — `--provider live` и HW_LIVE_LLM=1 для этого процесса.
+LIVE = "live" in sys.argv[1:] and os.environ.get("HW_LIVE_LLM") == "1"
 os.environ["HW_TESTING"] = "1"
-os.environ["AGENT_LLM_PROVIDER"] = "stub"
-for _name in ("AGENT_CLAUDE_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "HW_LIVE_LLM"):
+for _name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
     os.environ.pop(_name, None)
+if not LIVE:
+    os.environ["AGENT_LLM_PROVIDER"] = "stub"
+    for _name in ("AGENT_CLAUDE_API_KEY", "HW_LIVE_LLM"):
+        os.environ.pop(_name, None)
 
 from evals.runner.coverage import markdown as coverage_md  # noqa: E402
 from evals.runner.coverage import phrasings  # noqa: E402
@@ -79,18 +85,25 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--tag", action="append", default=[])
     p.add_argument("--max-stage", type=int, default=None, help="прогонять только сценарии до этого этапа")
     p.add_argument("--report-dir", type=Path, default=REPORTS)
+    p.add_argument("--report-name", default=None, help="копия отчёта под этим именем в evals/reports/")
+    p.add_argument("--max-llm-calls", type=int, default=150, help="предохранитель живого прогона: обращений")
+    p.add_argument("--max-usd", default="0.50", help="предохранитель живого прогона: долларов")
     p.add_argument("--no-report", action="store_true")
     p.add_argument("-v", "--verbose", action="store_true")
     p.add_argument("--list", action="store_true", help="показать сценарии и выйти")
     args = p.parse_args(argv)
 
-    if args.provider == "live" and not args.model:
-        p.error("для --provider live укажи --model (claude-haiku-5-5 или claude-sonnet-5-5)")
+    if args.provider == "live":
+        if not LIVE:
+            p.error("живой прогон — только по задаче lead и только с HW_LIVE_LLM=1 для этого процесса")
+        if args.model not in {"claude-haiku-5-5", "claude-sonnet-5-5"}:
+            p.error("для --provider live укажи --model claude-haiku-5-5 или claude-sonnet-5-5")
 
     scenarios, load_errors = load_all()
     for e in load_errors:
         print(f"[НЕ ЗАГРУЗИЛСЯ] {e.path.relative_to(ROOT)}: {e.message}")
 
+    order = {sid: i for i, sid in enumerate(args.id)}
     picked = [
         s
         for s in scenarios
@@ -99,6 +112,8 @@ def main(argv: list[str] | None = None) -> int:
         and (not args.tag or set(args.tag) & set(s.tags))
         and (args.max_stage is None or s.stage <= args.max_stage)
     ]
+    if args.id:
+        picked.sort(key=lambda s: order.get(s.id, len(order)))  # порядок прогона — как в --id
     if args.list:
         for s in picked:
             print(f"{s.id:7} этап {s.stage}  {s.category.value:9}  {s.title}")
@@ -106,6 +121,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2 if load_errors else 0
 
     make = harness_factory(args.provider, args.model, args.bank)
+    if args.provider == "live":
+        from evals.runner.inprocess import LIVE_BUDGET
+
+        LIVE_BUDGET.configure(max_calls=args.max_llm_calls, max_usd=args.max_usd)
     results: list[ScenarioResult] = []
     for sc in picked:
         if sc.only_live and args.provider != "live":
@@ -137,8 +156,17 @@ def main(argv: list[str] | None = None) -> int:
         load_errors=[f"{e.path.relative_to(ROOT)}: {e.message}" for e in load_errors],
         coverage=coverage_md(phrasings(picked, results)),
     )
+    if args.provider == "live":
+        from evals.runner.inprocess import LIVE_BUDGET
+
+        report.usage = LIVE_BUDGET.summary()
     if not args.no_report:
         path = report.write(args.report_dir)
+        if args.report_name:
+            (args.report_dir / f"{args.report_name}.md").write_text(report.markdown(), encoding="utf-8")
+            (args.report_dir / f"{args.report_name}.json").write_text(
+                json.dumps(report.to_json(), ensure_ascii=False, indent=2), encoding="utf-8"
+            )
         print(f"Отчёт: {path.relative_to(ROOT) if path.is_relative_to(ROOT) else path}")
     for row in report.rows():
         print(

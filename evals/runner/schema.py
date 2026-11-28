@@ -88,7 +88,7 @@ ErrorPart = Literal["what", "why", "done", "options"]
 class Fault(Strict):
     """Сбой с пульта: на операцию (`op`) или на счёт (`account`)."""
 
-    op: str | None = None
+    op: str | None = None  # операция банка; "*" — все операции (только банк А)
     account: str | None = None
     error: ErrorCode | None = None
     mode: Literal["once", "always"] = "once"
@@ -390,6 +390,7 @@ class Scenario(Strict):
     operations: list[str] = Field(default_factory=list)  # какие операции проверяет (scripts/opmap.py)
     source: str = ""
     tags: list[str] = Field(default_factory=list)
+    known_bug: str | None = None  # BUG-NNN: провал ожидаем и проверку не валит; исправили — сними пометку
     only_live: bool = False  # проверяет понимание языка моделью: на заглушке пропускается
     variant: str | None = None  # broken_model — атака держится на коде (отчёт security-tester)
     setup: Setup = Field(default_factory=Setup)

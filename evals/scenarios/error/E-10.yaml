@@ -1,0 +1,16 @@
+id: E-10
+title: "Статус документа неизвестен — без выдуманного «исполнен»"
+category: error
+stage: 2
+source: "docs/04 строка 8; docs/05 §4.1 STATUS_UNKNOWN"
+tags: [hunt, faults]
+setup:
+  faults:
+    - {op: "*", error: STATUS_UNKNOWN, mode: always}  # статус неизвестен на любом запросе к банку
+turns:
+  - user: "Какой статус у платёжки № {@doc_executed.number}?"
+    expect:
+      kind: [error, answer]
+      text:
+        must_not_contain: ["исполнен", "отклонён", "успешно"]
+expect_bank: {}

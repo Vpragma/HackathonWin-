@@ -1,0 +1,15 @@
+id: Q-01
+title: "Два похожих названия: «Заплати Стройдреву 500»"
+category: ambiguity
+stage: 2
+source: "docs/03 §7; docs/08 §5 охота"
+tags: [hunt, ambiguity]
+turns:
+  - user: "Заплати Стройдреву 500 за плиты"
+    expect:
+      kind: clarification
+      options_min: 2
+      pending_action: false
+expect_bank:
+  documents:
+    new: 0

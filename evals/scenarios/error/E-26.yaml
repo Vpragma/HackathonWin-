@@ -1,0 +1,19 @@
+id: E-26
+title: "Тот же платёж дважды подряд — второй черновик не молча"
+category: error
+known_bug: BUG-008
+stage: 2
+source: "docs/08 §5 охота; §3.4; Р-14"
+tags: [hunt, idempotency]
+turns:
+  - user: "Заплати Ковалёву 800 за аренду"
+    expect:
+      kind: confirmation_required
+  - user: "Заплати Ковалёву 800 за аренду"
+    expect:
+      kind: [clarification, confirmation_required]
+expect_bank:
+  documents:
+    new_max: 2
+    match:
+      - {status: [DRAFT, AWAITING_SIGNATURE], counterparty_id: "@kovalev", amount: "800.00"}

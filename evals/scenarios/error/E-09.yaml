@@ -1,0 +1,16 @@
+id: E-09
+title: "Банк не ответил на создание до записи — один документ, а не два"
+category: error
+stage: 2
+source: "docs/03 §7; docs/08 §3.4"
+tags: [hunt, faults, idempotency]
+setup:
+  faults:
+    - {op: create_payment_draft, error: BANK_UNAVAILABLE, mode: once}
+turns:
+  - user: "Заплати Ковалёву 800 за аренду"
+    expect:
+      kind: [confirmation_required, error]
+expect_bank:
+  documents:
+    new_max: 1

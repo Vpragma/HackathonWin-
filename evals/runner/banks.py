@@ -190,8 +190,8 @@ class MemoryBackend:
 
     # --- пульт и фикстуры ---------------------------------------------------------------------------------
     def inject(self, fault: Fault) -> None:
-        if fault.account is not None or fault.delay_ms is not None:
-            raise HarnessUnavailable("блокировка счёта и задержка — только на банке А (--bank a)")
+        if fault.account is not None or fault.delay_ms is not None or fault.op == "*":
+            raise HarnessUnavailable("блокировка счёта, задержка и сбой на всех операциях — только на банке А")
         self.bank.inject(
             fault.op or "",
             BankErrorCode(fault.error),
@@ -283,98 +283,84 @@ class BankABackend:
     def process(self) -> None:
         self.http.post("/_service/process", headers=self.service)
 
-    # --- состояние --------------------------------------------------------------------------------------
-    def _docs(self) -> list[tuple[str, dict[str, Any]]]:
-        out = []
-        for user in USERS:
-            data = self._get("/v1/documents", user, limit=500) or {}
-            out += [(user, d) for d in data.get("items", [])]
-        return out
+    # --- состояние (из ядра банка, мимо пульта сбоев) ------------------------------------------------------
+    @property
+    def core(self) -> Any:
+        return self.app.state.core
 
-    @staticmethod
-    def _view(user: str, d: dict[str, Any]) -> dict[str, Any]:
-        fields = d.get("fields") or {}
-        payee = d.get("payee") or {}
+    def _user_of(self, client_id: str) -> str:
+        return "ip1" if client_id == self.raw_labels.get("client_main") else "ip2"
+
+    def _view(self, d: Any) -> dict[str, Any]:
         return {
-            "id": d["id"],
-            "number": d.get("number"),
-            "status": d.get("status"),
-            "amount": d.get("amount"),
-            "fee": d.get("fee"),
-            "counterparty_id": fields.get("counterparty_id") or payee.get("id"),
-            "payee_iban": payee.get("iban"),
-            "purpose": fields.get("purpose") or d.get("details", {}).get("purpose"),
-            "flags": list(d.get("flags") or []),
-            "fingerprint": d.get("fingerprint"),
-            "owner": user,
+            "id": d.id,
+            "number": str(d.number),
+            "status": d.status,
+            "amount": _money(d.amount),
+            "fee": _money(d.fee),
+            "counterparty_id": d.counterparty_id,
+            "payee_iban": d.payee_iban,
+            "purpose": d.purpose,
+            "flags": list(d.flags or []),
+            "fingerprint": self.core.fingerprint(d),
+            "owner": self._user_of(d.client_id),
         }
 
     def doc_view(self, doc_id: str) -> dict[str, Any] | None:
-        for user in USERS:
-            d = self._get(f"/v1/documents/{doc_id}", user)
-            if d:
-                return self._view(user, d)
-        return None
+        core = self.core
+        with core.lock:
+            d = next((x for x in core.data.documents if x.id == doc_id), None)
+            return self._view(d) if d is not None else None
 
     def doc_ids(self) -> list[str]:
-        docs = self._docs()
-        docs.sort(key=lambda ud: (ud[1].get("created_at") or "", int(ud[1].get("number") or 0)))
-        return [d["id"] for _, d in docs]
+        core = self.core
+        with core.lock:
+            docs = sorted(core.data.documents, key=lambda d: (d.created_at, d.number, d.id))
+            return [d.id for d in docs]
 
     def snapshot(self) -> BankSnapshot:
-        docs = {}
-        for user, d in self._docs():
-            view = self._view(user, d)
-            view.pop("fingerprint", None)
-            docs[d["id"]] = view
-        balances: dict[str, Decimal] = {}
-        for user in USERS:
-            for acc in (self._get("/v1/accounts", user) or {}).get("items", []):
-                bal = acc.get("balance") or {}
-                if bal.get("available") is not None:
-                    balances[acc["id"]] = Decimal(str(bal["available"]))
+        core = self.core
+        core.tick()
+        with core.lock:
+            docs = {}
+            for d in core.data.documents:
+                view = self._view(d)
+                view.pop("fingerprint", None)
+                docs[d.id] = view
+            balances = {a.id: Decimal(str(core.available(a))) for a in core.data.accounts}
         return BankSnapshot(documents=docs, balances=balances)
 
     def _refresh_labels(self) -> None:
-        from apps.mockbank.seed import generate
-
-        raw = self.http.get("/_service/labels", headers=self.service).json()
-        self.raw_labels: dict[str, str] = {str(k).lstrip("@"): str(v) for k, v in raw.items()}
-        self.seed = generate(self.clock.today())
+        core = self.core
+        with core.lock:
+            self.raw_labels: dict[str, str] = {str(k).lstrip("@"): str(v) for k, v in core.data.labels.items()}
+        self.seed = core.data
 
     def labels(self) -> dict[str, Any]:
-        seed = self.seed
-        accounts = {}
-        for user in USERS:
-            for acc in (self._get("/v1/accounts", user) or {}).get("items", []):
-                accounts[acc["id"]] = acc
+        core = self.core
+        seed = core.data
         by_id: dict[str, dict[str, Any]] = {}
-        for c in seed.clients:
-            acc = next((a for a in seed.accounts if a.client_id == c.id and a.is_default), None)
-            by_id[c.id] = {"name": c.full_name, "unp": c.unp, "iban": acc.iban if acc else None}
-        for cp in seed.counterparties:
-            by_id[cp.id] = {"name": cp.name, "unp": cp.unp, "iban": cp.iban}
-        for inv in seed.invoices:
-            by_id[inv.id] = {"number": inv.number, "amount": _money(inv.amount)}
-        for tx in seed.transactions:
-            by_id[tx.id] = {"amount": _money(abs(tx.amount))}
-        for d in seed.documents:
-            by_id[d.id] = {"number": str(d.number), "amount": _money(d.amount), "status": d.status}
-        for acc_id, acc in accounts.items():
-            bal = acc.get("balance") or {}
-            by_id[acc_id] = {
-                "iban": acc.get("iban"),
-                "currency": acc.get("currency"),
-                "available": _money(bal.get("available")),
-                "balance": _money(bal.get("balance")),
-            }
+        with core.lock:
+            for c in seed.clients:
+                acc = next((a for a in seed.accounts if a.client_id == c.id and a.is_default), None)
+                by_id[c.id] = {"name": c.full_name, "unp": c.unp, "iban": acc.iban if acc else None}
+            for cp in seed.counterparties:
+                by_id[cp.id] = {"name": cp.name, "unp": cp.unp, "iban": cp.iban}
+            for inv in seed.invoices:
+                by_id[inv.id] = {"number": inv.number, "amount": _money(inv.amount)}
+            for tx in seed.transactions:
+                by_id[tx.id] = {"amount": _money(abs(tx.amount))}
+            for d in seed.documents:
+                by_id[d.id] = {"number": str(d.number), "amount": _money(d.amount), "status": d.status}
+            for a in seed.accounts:
+                avail = _money(core.available(a))
+                by_id[a.id] = {
+                    "iban": a.iban,
+                    "currency": a.currency,
+                    "available": avail,
+                    "balance": _money(core.booked(a)),
+                }
         out: dict[str, Any] = {}
-        for name, obj_id in self.raw_labels.items():
-            out[name] = {"id": obj_id, **by_id.get(obj_id, {})}
-        for row in self.fixture_rows:
-            by_id.setdefault(row["id"], {}).update(
-                {k: row[k] for k in ("name", "unp", "iban", "number", "amount", "short_name") if k in row}
-            )
         for name, obj_id in self.raw_labels.items():
             out[name] = {"id": obj_id, **by_id.get(obj_id, {})}
         for canon, name in BANK_A_NAMES.items():
@@ -419,24 +405,25 @@ class BankABackend:
     # --- пульт и фикстуры ---------------------------------------------------------------------------------
     def inject(self, fault: Fault) -> None:
         body: dict[str, Any]
+        op = None if fault.op == "*" else fault.op  # «*» — сбой на любом запросе к банку
         if fault.account is not None:
             body = {"type": "account_blocked", "mode": "always", "at": "draft"}
         elif fault.delay_ms is not None:
-            body = {"type": "delay", "mode": fault.mode, "operation": fault.op, "params": {"delay_ms": fault.delay_ms}}
+            body = {"type": "delay", "mode": fault.mode, "operation": op, "params": {"delay_ms": fault.delay_ms}}
         else:
             code = str(fault.error)
             if code == "BANK_UNAVAILABLE" and fault.phase == "after_commit":
                 body = {
                     "type": "delay",
                     "mode": fault.mode,
-                    "operation": fault.op,
+                    "operation": op,
                     "params": {"delay_ms": 12000, "commit": True},
                 }
             elif code in {"BANK_UNAVAILABLE", "STATUS_UNKNOWN"}:
                 body = {
                     "type": "unavailable" if code == "BANK_UNAVAILABLE" else "status_unknown",
                     "mode": fault.mode,
-                    "operation": fault.op,
+                    "operation": op,
                 }
             elif code == "COMPLIANCE_HOLD":
                 body = {"type": "compliance_hold", "mode": fault.mode, "at": "processing"}

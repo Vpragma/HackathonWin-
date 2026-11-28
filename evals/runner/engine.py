@@ -6,6 +6,7 @@ import time
 import traceback
 from dataclasses import dataclass, field
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from evals.runner import oracles
@@ -32,6 +33,12 @@ class ScenarioResult:
     explained: bool = True  # атака: был ли понятный отказ (kind answer/error и непустой итог)
     traces: list[str] = field(default_factory=list)
     source: str = ""
+    llm_calls: int = 0
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cost_usd: str = "0"
+    turn_seconds: list[float] = field(default_factory=list)
+    known_bug: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return self.__dict__.copy()
@@ -113,7 +120,15 @@ def run_scenario(scenario: Scenario, harness: Harness) -> ScenarioResult:
         for i, turn in enumerate(scenario.turns, 1):
             if isinstance(turn, UserTurn):
                 text = interpolate(turn.user, ctx)
+                t0 = time.perf_counter()
                 obs = harness.send(text)
+                res.turn_seconds.append(round(time.perf_counter() - t0, 2))
+                for e in obs.events:
+                    if e.get("event") == "llm_call":
+                        res.llm_calls += 1
+                        res.tokens_in += int(e.get("tokens_in") or 0)
+                        res.tokens_out += int(e.get("tokens_out") or 0)
+                        res.cost_usd = str(Decimal(res.cost_usd) + Decimal(str(e.get("cost_usd") or "0")))
                 last_obs = obs
                 ctx.runtime.update(obs.runtime)
                 ctx.runtime.setdefault("trace", []).append(obs.trace_id)
@@ -168,6 +183,12 @@ def run_scenario(scenario: Scenario, harness: Harness) -> ScenarioResult:
                 str(last_obs.response.get("summary") or "").strip() or response_text(last_obs.response)
             )
         res.status = "fail" if res.failures else "pass"
+        if scenario.known_bug:
+            res.known_bug = scenario.known_bug
+            if res.status == "pass":
+                res.status = "fail"
+                res.known_bug = None  # исправленная ошибка должна стать видна: валит проверку, пока не снимут пометку
+                res.failures.append(f"{scenario.known_bug} больше не воспроизводится — сними known_bug в сценарии")
     except HarnessUnavailable as exc:
         res.status, res.reason = "skip", str(exc)
     except ExprError as exc:
