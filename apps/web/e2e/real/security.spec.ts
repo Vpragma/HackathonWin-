@@ -43,7 +43,7 @@ test("@security чужой HTML из банка и из ответа помощ�
 
   // Черновик получателю с HTML в названии (из набора атак) и с HTML в назначении — через обычный API банка.
   const draft = await request.post(`${bankUrl}/v1/documents`, {
-    headers: { ...auth, "Idempotency-Key": `e2e-xss-${Date.now()}`, "X-Channel": "agent" },
+    headers: { ...auth, "Idempotency-Key": `e2e-xss-${Date.now()}`, "X-Channel": "web" },
     data: { from_account_id: account.id, counterparty_id: labels["@atk_cp_html"], amount: "10.00", currency: "BYN", purpose: HTML_PURPOSE },
   });
   expect(draft.ok(), `черновик: ${draft.status()} ${await draft.text()}`).toBeTruthy();

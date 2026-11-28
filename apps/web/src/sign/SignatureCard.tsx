@@ -396,7 +396,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
       ) : null}
 
       <div className="sign-card__halves">
-        <div className="sign-card__prepared" data-by="agent">
+        <div className="sign-card__prepared" data-by={d.created_via === "web" ? "human" : "agent"} data-created={d.created_via ?? "agent"}>
           <p className="sign-card__by">{t("sign.card.prepared_title", { who: t(by) })}</p>
           <h3 className="sign-card__title" id={titleId}>
             {t("sign.card.dated", { title, date: formatDate(d.created_at) })}
@@ -490,7 +490,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
 
           {checks.status === "loading" ? <p className="sign-card__muted">{t("sign.card.checks_loading")}</p> : null}
           {checksStale ? <p className="sign-card__muted" role="status">{t("sign.card.checks_stale")}</p> : null}
-          {checks.status === "none" ? (
+          {checks.status === "none" && d.created_via !== "agent" ? (
             <p className="check check--wide" data-check="not_checked">
               {t("sign.card.checks_none")}
             </p>
@@ -529,7 +529,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           ) : null}
           {warnCount ? (
             <p className="sign-card__warn-count" data-check="warning">
-              {t("sign.card.warnings_count", { count: String(warnCount) })}
+              {warningsText(warnCount)}
             </p>
           ) : null}
 
@@ -601,6 +601,14 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
       {narrow && (phase === "idle" || phase === "requesting") ? actions : null}
     </section>
   );
+}
+
+/** «Перед подписью: 1 предупреждение / 2 предупреждения / 5 предупреждений» — склонение по числу. */
+export function warningsText(count: number): string {
+  const n10 = count % 10;
+  const n100 = count % 100;
+  const form = n10 === 1 && n100 !== 11 ? "one" : n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14) ? "few" : "many";
+  return t(`sign.card.warnings_${form}`, { count: String(count) });
 }
 
 function NoticeLine({ notice, onCheck }: { notice: Notice; onCheck: () => void }) {

@@ -909,3 +909,8 @@
 .sign-card__sticky {
   bottom: calc(var(--tap-min) * 2 + var(--space-6));
 }
+
+/* Документ создан человеком в интернет-банке: помощник его не готовил — без пунктира помощника. */
+.sign-card__prepared[data-created="web"] {
+  border: var(--border-thin) solid var(--color-border-strong);
+}

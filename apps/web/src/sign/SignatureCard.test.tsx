@@ -139,6 +139,8 @@ describe("карточка подписи", () => {
     api.agent.getDocumentChecks = async () => {
       throw new ApiError(404, { code: "NOT_FOUND", message: "" });
     };
+    // Документ создан человеком в интернет-банке, не помощником.
+    api.mock!.data.main.documents.find((d) => d.id === "doc_57")!.created_via = "web";
     wrap(api, <SignatureCard documentId="doc_57" />);
     expect(await screen.findByText(t("sign.card.checks_none"))).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: t("actions.sign_payment") })).toBeEnabled());
