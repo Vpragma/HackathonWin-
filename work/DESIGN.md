@@ -453,8 +453,26 @@
 | `--text-amount`, `--text-amount-hero` | размер ключевых сумм | сумма в карточке подписи, остаток главного счёта |
 | `--motion-stage` | длительность поставленного момента | подпись и путь документа; 0 при `prefers-reduced-motion` |
 
-Разметка, на которую рассчитаны стили: статус — атрибутом `data-status="executed"`, проверка —
-`data-check="warn"`, светофор — `data-light="red"`, кто подготовил — `data-by="agent"` или `data-by="human"`.
+Разметка, на которую рассчитаны стили. Значения — из контракта как есть (`apps/common/CONTRACTS.md`),
+без перевода в свои имена:
+
+| Атрибут | Значения | Откуда |
+|---|---|---|
+| `data-status` | `DRAFT`, `AWAITING_SIGNATURE`, `SIGNED`, `ACCEPTED`, `EXECUTED`, `REJECTED`, `CANCELLED`, `EXPIRED` | `Document.status` |
+| `data-check` | `passed`, `warning`, `failed`, `not_checked` | `Check.result` |
+| `data-light` | `green`, `yellow`, `red` | `RegistryCheck.level` |
+| `data-by` | `agent`, `human` | кто подготовил или сделал |
+| `data-step` | `running`, `ok`, `error`, `clarification`, `skipped` | `StepRecord.status` |
+| `data-source` | `bank`, `policy`, `calc`, `registry`, `user` | `Fact.source` |
+| `data-kind` | `answer`, `clarification`, `confirmation_required`, `error`, `refusal` | `AgentResponse.kind` |
+
+`base.css` по `data-status`, `data-check`, `data-light`, `data-by` выставляет локальные `--tone` и
+`--tone-surface`: компоненту достаточно `color: var(--tone)`. Слово статуса показывается всегда, цвет — второй
+признак. `not_checked` — отдельный нейтральный вид: «не смог проверить» не должно выглядеть как «в порядке».
+
+Каждая цифра в тексте ответа — ссылка на факт (`summary_parts` в контракте). Вид ссылки-цифры: та же цифра,
+тонкое подчёркивание пунктиром цвета `--color-source`; фокус или нажатие раскрывают источник: подпись факта,
+шаг, откуда взято (`bank`, `policy`, `calc`, `registry`, `user`), для расчёта — формула.
 
 Числа и даты форматирует код, стили только выравнивают:
 

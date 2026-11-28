@@ -65,6 +65,8 @@
   --color-check-pass: var(--color-ok);
   --color-check-warn: var(--color-warn);
   --color-check-fail: var(--color-danger);
+  --color-check-unknown: var(--color-neutral);   /* not_checked — «не смог проверить», не то же, что «в порядке» */
+  --color-check-unknown-surface: var(--color-neutral-surface);
   --color-light-green: var(--color-ok);
   --color-light-yellow: var(--color-warn);
   --color-light-red: var(--color-danger);

@@ -50,6 +50,32 @@ body {
   white-space: nowrap;
 }
 
+/*
+ * Тон по смысловому атрибуту. Значения атрибутов — из контракта как есть (apps/common/CONTRACTS.md).
+ * Атрибут выставляет --tone и --tone-surface, компонент пишет color: var(--tone); background: var(--tone-surface).
+ * Слово статуса показывать всегда: цвет — второй признак.
+ */
+[data-status] { --tone: var(--color-status-draft); --tone-surface: var(--color-status-draft-surface); }
+[data-status="AWAITING_SIGNATURE"] { --tone: var(--color-status-awaiting); --tone-surface: var(--color-status-awaiting-surface); }
+[data-status="SIGNED"] { --tone: var(--color-status-signed); --tone-surface: var(--color-status-signed-surface); }
+[data-status="ACCEPTED"] { --tone: var(--color-status-accepted); --tone-surface: var(--color-status-accepted-surface); }
+[data-status="EXECUTED"] { --tone: var(--color-status-executed); --tone-surface: var(--color-status-executed-surface); }
+[data-status="REJECTED"] { --tone: var(--color-status-rejected); --tone-surface: var(--color-status-rejected-surface); }
+[data-status="CANCELLED"] { --tone: var(--color-status-cancelled); --tone-surface: var(--color-status-cancelled-surface); }
+[data-status="EXPIRED"] { --tone: var(--color-status-expired); --tone-surface: var(--color-status-expired-surface); }
+
+[data-check="passed"] { --tone: var(--color-check-pass); --tone-surface: var(--color-ok-surface); }
+[data-check="warning"] { --tone: var(--color-check-warn); --tone-surface: var(--color-warn-surface); }
+[data-check="failed"] { --tone: var(--color-check-fail); --tone-surface: var(--color-danger-surface); }
+[data-check="not_checked"] { --tone: var(--color-check-unknown); --tone-surface: var(--color-check-unknown-surface); }
+
+[data-light="green"] { --tone: var(--color-light-green); --tone-surface: var(--color-ok-surface); }
+[data-light="yellow"] { --tone: var(--color-light-yellow); --tone-surface: var(--color-warn-surface); }
+[data-light="red"] { --tone: var(--color-light-red); --tone-surface: var(--color-danger-surface); }
+
+[data-by="agent"] { --tone: var(--color-agent); --tone-surface: var(--color-agent-surface); }
+[data-by="human"] { --tone: var(--color-human); --tone-surface: var(--color-human-surface); }
+
 /* Текст только для экранного диктора. */
 .visually-hidden {
   position: absolute !important;
