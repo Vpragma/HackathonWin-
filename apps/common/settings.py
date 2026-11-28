@@ -96,9 +96,7 @@ class Settings(BaseSettings):
     bank_url_raw: str | None = Field(
         default=None, validation_alias=AliasChoices("AGENT_BANK_URL", "HW_BANK_URL", "HW_BANK_A_URL")
     )
-    bank_b_url_raw: str | None = Field(
-        default=None, validation_alias=AliasChoices("AGENT_BANK_B_URL", "HW_BANK_B_URL")
-    )
+    bank_b_url_raw: str | None = Field(default=None, validation_alias=AliasChoices("AGENT_BANK_B_URL", "HW_BANK_B_URL"))
     registry_url_raw: str | None = Field(
         default=None, validation_alias=AliasChoices("AGENT_REGISTRY_URL", "HW_REGISTRY_URL")
     )

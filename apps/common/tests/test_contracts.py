@@ -47,9 +47,7 @@ def test_bank_gateway_has_no_signing_methods():
 
 @pytest.mark.security
 def test_signing_gateway_is_separate_and_cannot_create_or_change_drafts():
-    methods = {
-        name for name, _ in inspect.getmembers(SigningGateway, inspect.isfunction) if not name.startswith("_")
-    }
+    methods = {name for name, _ in inspect.getmembers(SigningGateway, inspect.isfunction) if not name.startswith("_")}
     assert methods == SIGN_METHODS | {"get_document"}
     assert not methods & DRAFT_METHODS
 
