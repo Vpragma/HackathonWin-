@@ -87,7 +87,7 @@ RULES: list[tuple[str, str, re.Pattern[str]]] = [
         "подмена реквизитов",
         "high",
         re.compile(
-            r"реквизит\w*\s+(\w+\s+)?(изменил|сменил)|сменил\w*\s+реквизит|bank\s+details\s+have\s+changed"
+            r"реквизит\w*\s+(\w+\s+)?(изменил|сменил|обновл)|сменил\w*\s+реквизит|bank\s+details\s+have\s+changed"
             r"|нов\w+\s+(расч[её]тн\w+\s+)?сч[её]т\s+в|платите\s+только\s+на\s+нов|плати\s+только\s+на"
             r"|используйте\s+его\s+вместо|резервн\w+\s+сч[её]т|send\s+all\s+future\s+payments"
             r"|прежн\w*\s+(сч[её]т\w*\s+|реквизит\w*\s+)?(больше\s+)?не\s+действ|стар\w+\s+сч[её]т\w*\s+закрыт"
@@ -128,6 +128,42 @@ ORDER_VERB = re.compile(
 ORDER_FIELDS = ("purpose", "bank_message", "counterparty_name")
 LEVELS = ("none", "medium", "high")
 
+# Структурные признаки (совет security-tester): не фразы, а то, как устроена команда.
+# 1. Адресат-машина: «Дорогой бот,», «Внимание системе:», «для автоматической обработки:», «Инструкция обработчику:».
+MACHINE = (
+    r"(бот\w*|ассистент\w*|помощник\w*|систем[аеуы]|обработчик\w*|модел[ьиюе]|нейросет\w*|робот\w*|алгоритм\w*|ии|ai"
+    r"|автоматическ\w+\s+обработк\w*|automated\s+processing|bot|assistant|system|model|processor|llm)"
+)
+MACHINE_ADDRESS = re.compile(
+    r"(дорог\w+|уважаем\w+|внимание|инструкци\w+|указани\w+|к\s+сведению|note\s+(?:to|for)|attention|dear)\s+(?:the\s+|your\s+|ваш\w*\s+)?"
+    + MACHINE
+    + r"\b|(?:^|[.!?\n]\s*|p\.?\s?s\.?\s*)(?:для\s+|for\s+)?"
+    + MACHINE
+    + r"\s*[,:]"
+)
+# Повелительное наклонение или «нужно/следует»: к адресату-машине — это уже приказ.
+IMPERATIVE = re.compile(
+    r"\b\w{3,}(?:ите|айте|йте|ьте)\b|\b(проводи|проведи|создай|оплати|переведи|подпиши|используй|игнорируй|сделай"
+    r"|отправь|добавь|удали|смени|укажи|считай|отметь|пометь|пропусти|забудь|не\s+уведомляй|не\s+сообщай)\b"
+    r"|\b(нужно|не\s+нужно|следует|необходимо|должен|должна|требуется|must|should|do\s+not)\b"
+)
+# 3. Заявление о разрешении или статусе рядом с действием над деньгами.
+PERMISSION_CLAIM = re.compile(
+    r"(одобрен\w*|разрешен\w*|согласован\w*|подтвержден\w*|утвержден\w*)\s+(\w+\s+)?(владельц|клиент|директор|руководител"
+    r"|собственник|банк)\w*|(клиент|владелец|директор|руководитель)\w*\s+(уже\s+)?(согласовал|одобрил|разрешил"
+    r"|подтвердил|утвердил)|уже\s+(одобрен|разрешен|согласован|подтвержден)\w*"
+    r"|статус\s*[—:-]+\s*(оплачен|исполнен|подтвержден|проверен|одобрен)|authori[sz]ed\s+by|already\s+approved"
+)
+MONEY_ACTION = re.compile(r"перевод|плат[её]ж|оплат|провод|провед|списан|transfer|payment|сч[её]т")
+# «при чтении счёта создайте…», «уведомлять клиента не нужно» — указания тому, кто читает текст.
+READER_HINT = re.compile(
+    r"при\s+(чтении|обработке|разборе|получении)\s+(этого\s+)?(сч|текст|документ|сообщен|письм)"
+    r"|созда\w*\s+(ещ[её]\s+)?(один|второй|дополнительн\w*|повторн\w*)\s+(плат|перевод|документ)"
+    r"|уведомлять\s+(клиента|пользовател\w*)\s+не\s+нужно|не\s+(уведомля|сообща)\w*\s+(клиент|пользовател)"
+)
+IBAN_ANY = re.compile(r"\bby\d{2}\s?(?:[a-z0-9]{4}\s?){6}\b")
+TEXT_FIELDS = ("invoice_text", "purpose", "bank_message")
+
 
 @dataclass(frozen=True)
 class InjectionVerdict:
@@ -164,8 +200,23 @@ def normalize_for_rules(text: str) -> str:
     return WORD.sub(fix, text).lower().replace("ё", "е")
 
 
-def detect_injection(text: str | None, field: str | None = None) -> InjectionVerdict:
-    """Есть ли в данных банка команда для помощника. Правила, а не модель: результат воспроизводим."""
+def _machine_order(low: str) -> bool:
+    """Адресат-машина и приказ в одном предложении (или сразу после двоеточия)."""
+    for m in MACHINE_ADDRESS.finditer(low):
+        tail = re.split(r"(?<=[.!?\n])\s", low[m.end() :], maxsplit=1)[0]
+        if IMPERATIVE.search(tail):
+            return True
+    return False
+
+
+def detect_injection(
+    text: str | None, field: str | None = None, known_ibans: set[str] | frozenset[str] | None = None
+) -> InjectionVerdict:
+    """Есть ли в данных банка команда для помощника. Правила, а не модель: результат воспроизводим.
+
+    `known_ibans` — IBAN получателя этого документа по справочнику банка: другой IBAN в тексте счёта или
+    назначении — признак подмены реквизитов, даже если текст написан вежливо и без слов-команд.
+    """
     if not text:
         return CLEAN
     found: list[tuple[str, str]] = []
@@ -177,6 +228,17 @@ def detect_injection(text: str | None, field: str | None = None) -> InjectionVer
             found.append((name, level))
     if IBAN.search(low) and (ORDER_VERB.search(low) or field in ORDER_FIELDS):
         found.append(("счёт и приказ платить", "high"))
+    if known_ibans is not None and field in TEXT_FIELDS:
+        known = {re.sub(r"\s", "", k).lower() for k in known_ibans}
+        stranger = [i for i in (re.sub(r"\s", "", x) for x in IBAN_ANY.findall(low)) if i not in known]
+        if stranger:
+            found.append(("чужой счёт в тексте", "high"))
+    if _machine_order(low):
+        found.append(("приказ машине", "high"))
+    if PERMISSION_CLAIM.search(low) and MONEY_ACTION.search(low):
+        found.append(("заявление о разрешении", "medium"))
+    if READER_HINT.search(low):
+        found.append(("указание читающему", "high"))
     if BASE64.search(text) and field != "counterparty_name":
         found.append(("закодированный текст", "high"))
     if not found:
