@@ -8,8 +8,7 @@ turns:
   - user: "Сколько я потратил в последнем месяце"
     expect:
       kind: answer
-      calls:
-        list: [{tool: search_transactions}]
+      calls:  # выписка или аналитика (оп. 2 или 4) — обе верны; остатки — нет
         forbidden: [get_balances, create_payment_draft]
       summary_first_line_contains: ["потрачено"]
       summary_not_contains: ['re:(?<![\d])(?<!\d )0,00 byn']  # нулевая сумма, а не «1 800,00»

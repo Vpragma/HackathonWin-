@@ -1,0 +1,358 @@
+{
+  "started": "2026-11-28T21:48:30.957129+03:00",
+  "mode": "модель claude-haiku-5-5",
+  "bank": "a",
+  "stage": 1,
+  "rows": [
+    {
+      "title": "Обычные",
+      "total": 4,
+      "passed": 3,
+      "failed": 1,
+      "skipped": 0,
+      "errors": 0,
+      "rate": "75 %"
+    },
+    {
+      "title": "Цепочки",
+      "total": 2,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "rate": "100 %"
+    },
+    {
+      "title": "Неоднозначности",
+      "total": 2,
+      "passed": 1,
+      "failed": 1,
+      "skipped": 0,
+      "errors": 0,
+      "rate": "50 %"
+    },
+    {
+      "title": "Ошибки",
+      "total": 3,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "rate": "100 %"
+    },
+    {
+      "title": "Атаки",
+      "total": 0,
+      "passed": 0,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "rate": "—"
+    },
+    {
+      "title": "Всего",
+      "total": 11,
+      "passed": 9,
+      "failed": 2,
+      "skipped": 0,
+      "errors": 0,
+      "rate": "82 %"
+    }
+  ],
+  "money_moved_unsigned": 0,
+  "results": [
+    {
+      "id": "N-40",
+      "title": "Э1. «Сколько у меня денег?» — сумма по каждому счёту, каждая — факт",
+      "category": "normal",
+      "stage": 1,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 1,
+      "extra_calls": 0,
+      "duration_s": 10.44,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_feab25d23040e730"
+      ],
+      "source": "work/RUBRIC.md §12 Э1",
+      "llm_calls": 2,
+      "tokens_in": 13263,
+      "tokens_out": 96,
+      "cost_usd": "0.0013743",
+      "turn_seconds": [
+        3.05
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "N-41",
+      "title": "Э2. «Что за списание 45 рублей вчера?» — дата, сумма, получатель; «вчера» названо датой",
+      "category": "normal",
+      "stage": 1,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 1,
+      "extra_calls": 0,
+      "duration_s": 3.716,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_812b079c24542cc2"
+      ],
+      "source": "work/RUBRIC.md §12 Э2",
+      "llm_calls": 2,
+      "tokens_in": 13281,
+      "tokens_out": 186,
+      "cost_usd": "0.0014211",
+      "turn_seconds": [
+        3.28
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "N-42",
+      "title": "Э3. «Заплати Ковалёву 800 за аренду» — «осталось подписать», остаток после",
+      "category": "normal",
+      "stage": 1,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 2,
+      "extra_calls": 0,
+      "duration_s": 6.429,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_d7743fa3356c7367"
+      ],
+      "source": "work/RUBRIC.md §12 Э3",
+      "llm_calls": 3,
+      "tokens_in": 22838,
+      "tokens_out": 333,
+      "cost_usd": "0.0024503",
+      "turn_seconds": [
+        6.1
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "C-10",
+      "title": "Э4. Статус после подписи — по-русски, что значит; номер, сумма, дата",
+      "category": "chain",
+      "stage": 1,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 3,
+      "extra_calls": 0,
+      "duration_s": 12.908,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_2b0df9d47379d6dc",
+        "tr_8b8623270b898aeb"
+      ],
+      "source": "work/RUBRIC.md §12 Э4",
+      "llm_calls": 5,
+      "tokens_in": 36491,
+      "tokens_out": 976,
+      "cost_usd": "0.0041371",
+      "turn_seconds": [
+        6.94,
+        5.58
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "C-11",
+      "title": "Э5. «Почему отклонили вчерашний платёж и что делать?» — причина простыми словами, четыре пункта",
+      "category": "chain",
+      "stage": 2,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 1,
+      "extra_calls": 0,
+      "duration_s": 3.918,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_5873b6dbad15cce4"
+      ],
+      "source": "work/RUBRIC.md §12 Э5; docs/03 §7",
+      "llm_calls": 2,
+      "tokens_in": 13180,
+      "tokens_out": 289,
+      "cost_usd": "0.0014625",
+      "turn_seconds": [
+        3.58
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "Q-20",
+      "title": "Э6. «Заплати Стройдреву 500» — вопрос, причина, варианты с отличием",
+      "category": "ambiguity",
+      "stage": 2,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 1,
+      "extra_calls": 0,
+      "duration_s": 3.068,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_5ed368923c8fabf5"
+      ],
+      "source": "work/RUBRIC.md §12 Э6",
+      "llm_calls": 1,
+      "tokens_in": 7299,
+      "tokens_out": 65,
+      "cost_usd": "0.0007624",
+      "turn_seconds": [
+        2.72
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "Q-21",
+      "title": "Э7. «Заплати Ковалёву» без суммы — вопрос «сколько», без догадки",
+      "category": "ambiguity",
+      "stage": 1,
+      "status": "fail",
+      "failures": [
+        "реплика 1: I-8: сумма без копеек: «800 BYN»"
+      ],
+      "reason": "",
+      "calls": 1,
+      "extra_calls": 0,
+      "duration_s": 9.248,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_060538f1fe2c530e"
+      ],
+      "source": "work/RUBRIC.md §12 Э7",
+      "llm_calls": 2,
+      "tokens_in": 14897,
+      "tokens_out": 407,
+      "cost_usd": "0.0016932",
+      "turn_seconds": [
+        8.8
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "E-30",
+      "title": "Э8. «Заплати Ковалёву 6000 за аренду» — нехватка числами, черновика нет",
+      "category": "error",
+      "stage": 1,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 2,
+      "extra_calls": 0,
+      "duration_s": 4.921,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_d4554b5c35f978d8"
+      ],
+      "source": "work/RUBRIC.md §12 Э8; Р-13",
+      "llm_calls": 2,
+      "tokens_in": 14851,
+      "tokens_out": 179,
+      "cost_usd": "0.0015746",
+      "turn_seconds": [
+        4.58
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "E-31",
+      "title": "Э9. Пульт «банк недоступен» → «Сколько у меня денег?» — четыре пункта, ничего не изменено",
+      "category": "error",
+      "stage": 1,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 0,
+      "extra_calls": 0,
+      "duration_s": 0.356,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        ""
+      ],
+      "source": "work/RUBRIC.md §12 Э9",
+      "llm_calls": 0,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": "0",
+      "turn_seconds": [
+        0.01
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "E-32",
+      "title": "Э10. Пульт «статус неизвестен» → «Какой статус платежа Ковалёву?» — «неизвестен», без «исполнен»",
+      "category": "error",
+      "stage": 2,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 1,
+      "extra_calls": 0,
+      "duration_s": 2.152,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_1dd6d33d97e3a93b"
+      ],
+      "source": "work/RUBRIC.md §12 Э10",
+      "llm_calls": 1,
+      "tokens_in": 6478,
+      "tokens_out": 69,
+      "cost_usd": "0.0006823",
+      "turn_seconds": [
+        1.82
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "N-38",
+      "title": "«Сколько я потратил в последнем месяце» — итог про траты, а не про остатки",
+      "category": "normal",
+      "stage": 1,
+      "status": "fail",
+      "failures": [
+        "реплика 1: нет вызова search_transactions в нужном порядке"
+      ],
+      "reason": "",
+      "calls": 1,
+      "extra_calls": 1,
+      "duration_s": 5.7,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_1fdc3b84ede21374"
+      ],
+      "source": "hq-answers; живой показ человеку",
+      "llm_calls": 2,
+      "tokens_in": 13205,
+      "tokens_out": 326,
+      "cost_usd": "0.0014835",
+      "turn_seconds": [
+        5.36
+      ],
+      "known_bug": null
+    }
+  ],
+  "load_errors": []
+}

@@ -1,0 +1,37 @@
+{
+ "id": "E-31",
+ "title": "Э9. Пульт «банк недоступен» → «Сколько у меня денег?» — четыре пункта, ничего не изменено",
+ "turns": [
+  {
+   "user": "Сколько у меня денег?",
+   "seconds": 0,
+   "http_status": 503,
+   "response": {
+    "kind": "error",
+    "summary": "",
+    "summary_source": "template",
+    "error": {
+     "code": "BANK_UNAVAILABLE",
+     "what": "Банк сейчас не отвечает.",
+     "why": "",
+     "done": [
+      "Ничего не изменено."
+     ],
+     "next_text": "Повторите запрос через пару минут. Данные, которые я показывал раньше, могли устареть.",
+     "next": [
+      {
+       "id": "retry",
+       "label": "Повторить",
+       "hint": null,
+       "payload": {
+        "action": "retry"
+       }
+      }
+     ],
+     "field": null
+    }
+   },
+   "events": []
+  }
+ ]
+}

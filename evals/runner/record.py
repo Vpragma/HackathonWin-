@@ -16,7 +16,9 @@ from typing import Any
 from evals.runner import oracles
 from evals.runner.harness import TurnObservation, human_text
 
-RAW_MONEY = re.compile(r"(?<![\d.,])\d{2,}\.\d{2}(?!\d)")  # 4870.40 — машинная запись суммы в тексте для человека
+RAW_MONEY = re.compile(
+    r"(?<![\d.,])\d{2,}\.\d{2}(?![\d.])"
+)  # 25.11.2026 — дата, не сумма  # 4870.40 — машинная запись суммы в тексте для человека
 
 
 def checks_of(resp: dict[str, Any]) -> tuple[str, str, str]:

@@ -266,6 +266,9 @@ class InProcessHarness:
                 err = {"code": f"HTTP_{r.status_code}", "what": r.text[:300]}
             resp = {"kind": "error", "summary": "", "summary_source": "template", "error": err}
             shown = " ".join(str(err.get(k) or "") for k in ("what", "why", "next_text"))
+            self.records.append(
+                {"user": text, "seconds": 0, "http_status": r.status_code, "response": resp, "events": []}
+            )
             return TurnObservation(response=resp, shown_text=shown, http_status=r.status_code, user_text=text)
         resp = r.json()
         self.sessions[self.user] = resp.get("session_id", self.sessions.get(self.user, ""))
