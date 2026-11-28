@@ -76,7 +76,7 @@ async def test_payment_draft_created_once_on_repeat(h):
     codes = {c.code: c.result for c in first.checks}
     assert codes["balance_with_fee"] == "passed"
     assert codes["amount_positive"] == "passed"
-    after = [f for f in h.facts.facts if f.label == "Останется после платежа"]
+    after = [f for f in h.facts.facts if f.label == "Останется на счёте"]
     assert after and after[0].source == "calc" and after[0].derived_from
 
 

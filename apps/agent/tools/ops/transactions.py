@@ -104,14 +104,19 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
                 ctx.labeler.label("counterparty", tx.counterparty_name)
             if len(rows) >= MAX_LINES:
                 continue
+            direction_word = texts.t_or(f"directions.{tx.direction}", tx.direction)
             ctx.facts.money(
-                f"{'Списание' if tx.direction == 'debit' else 'Поступление'} {format_date(tx.booked_at.date())}",
+                texts.label(
+                    "transaction_amount",
+                    direction=direction_word[:1].upper() + direction_word[1:],
+                    date=format_date(tx.booked_at.date()),
+                ),
                 tx.amount,
                 tx.currency,
                 step=ctx.step_id,
                 event=ev,
             )
-            ctx.facts.date("Дата операции", tx.booked_at.date(), step=ctx.step_id, event=ev)
+            ctx.facts.date(texts.label("transaction_date"), tx.booked_at.date(), step=ctx.step_id, event=ev)
             rows.append(
                 {
                     "transaction_id": tx.id,
@@ -126,7 +131,7 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
             )
             lines.append(
                 texts.t_or(
-                    "step_results.transaction_line",
+                    "step_results.transaction_line" if tx.purpose else "step_results.transaction_line_no_purpose",
                     f"{format_date(tx.booked_at.date())} — {format_money(tx.amount, tx.currency)}",
                     date=format_date(tx.booked_at.date()),
                     direction=texts.t_or(
@@ -137,9 +142,9 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
                     purpose=tx.purpose,
                 )
             )
-    count_fact = ctx.facts.count("Найдено операций", total, step=ctx.step_id, event=first_event)
-    ctx.facts.date("Период с", date_from, step=ctx.step_id, event=None, source="calc")
-    ctx.facts.date("Период по", date_to, step=ctx.step_id, event=None, source="calc")
+    count_fact = ctx.facts.count(texts.label("transactions_found"), total, step=ctx.step_id, event=first_event)
+    ctx.facts.date(texts.label("period_from"), date_from, step=ctx.step_id, event=None, source="calc")
+    ctx.facts.date(texts.label("period_to"), date_to, step=ctx.step_id, event=None, source="calc")
     result.fact_ids.append(count_fact.id)
     key = "operations.search_transactions.brief" if total else "operations.search_transactions.brief_none"
     result.brief = texts.t(key, date_from=format_date(date_from), date_to=format_date(date_to), count=total)

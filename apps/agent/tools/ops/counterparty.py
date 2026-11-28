@@ -84,7 +84,7 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
         options.append(Option(id="other", label=texts.t("clarify.other"), payload={"action": "other"}))
         result.status = "clarification"
         result.brief = texts.t("operations.find_counterparty.brief_many", count=len(matches))
-        ctx.facts.count("Похожих контрагентов", len(matches), step=ctx.step_id, event=ev)
+        ctx.facts.count(texts.label("similar_counterparties"), len(matches), step=ctx.step_id, event=ev)
         result.clarification = Clarification(
             topic="counterparty",
             question=texts.t("clarify.counterparty.question"),
@@ -97,16 +97,16 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
 
     cp = matches[0].counterparty
     ctx.session.last_counterparty_id = cp.id
-    name_fact = ctx.facts.text("Контрагент", cp.name, step=ctx.step_id, event=ev)
+    name_fact = ctx.facts.text(texts.label("counterparty"), cp.name, step=ctx.step_id, event=ev)
     result.fact_ids.append(name_fact.id)
     if cp.unp:
-        result.fact_ids.append(ctx.facts.text("УНП", cp.unp, step=ctx.step_id, event=ev).id)
-    result.fact_ids.append(ctx.facts.text("Счёт получателя", cp.iban, step=ctx.step_id, event=ev).id)
+        result.fact_ids.append(ctx.facts.text(texts.label("unp"), cp.unp, step=ctx.step_id, event=ev).id)
+    result.fact_ids.append(ctx.facts.text(texts.label("payee_iban"), cp.iban, step=ctx.step_id, event=ev).id)
     result.brief = texts.t("operations.find_counterparty.brief", counterparty=cp.name)
     result.summary_lines = [result.brief]
     if cp.payments_count and cp.last_payment_at:
-        ctx.facts.count("Платежей этому получателю", cp.payments_count, step=ctx.step_id, event=ev)
-        ctx.facts.date("Последний платёж", cp.last_payment_at, step=ctx.step_id, event=ev)
+        ctx.facts.count(texts.label("payments_count"), cp.payments_count, step=ctx.step_id, event=ev)
+        ctx.facts.date(texts.label("last_payment"), cp.last_payment_at, step=ctx.step_id, event=ev)
         result.summary_lines.append(
             texts.t("step_results.counterparty_history", count=cp.payments_count, date=format_date(cp.last_payment_at))
         )

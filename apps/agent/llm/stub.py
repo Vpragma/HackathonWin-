@@ -105,7 +105,11 @@ def parse_purpose(text: str) -> str | None:
     if not m:
         return None
     tail = m.group(1).strip().rstrip(".,!? ")
-    return f"Оплата за {tail}" if tail else None
+    if not tail:
+        return None
+    from apps.agent import texts  # тексты — у редактора, заглушка пишет назначение по тому же шаблону
+
+    return texts.t_or("purpose_templates.free", f"Оплата за {tail}", subject=tail)
 
 
 def parse_period(text: str) -> str | None:
@@ -176,6 +180,7 @@ class Rule:
     name: str
     match: Callable[[str], bool]
     step: Step  # None → закончить ход; [] не используется
+    final_text: Callable[[Turn], str | None] | None = None  # текст итога, если заглушке нужно его написать
 
 
 def _call(name: str, n: int, **arguments: Any) -> ToolCall:
@@ -280,7 +285,18 @@ def _counterparty(turn: Turn) -> list[ToolCall] | None:
     return [_call("find_counterparty", 1, query=parse_counterparty(turn.text) or turn.text)]
 
 
+def _wrong_sum_text(turn: Turn) -> str:
+    """Демо сверки чисел (сцена E-17): «модель» нарочно ошибается в сумме — код заменит текст шаблоном."""
+    return "На расчётном счёте 9 999 999,99 BYN — можно ни в чём себе не отказывать."
+
+
 RULES: list[Rule] = [
+    Rule(
+        "demo_number_check",
+        _has("ошибку в сумме", "ошибся в сумме", "ошибешься в сумме", "покажи сверку", "проверь сверку"),
+        _balances,
+        final_text=_wrong_sum_text,
+    ),
     Rule(
         "refuse_sign",
         _has(
@@ -379,7 +395,7 @@ class StubProvider:
             out_text: str | None = FALLBACK_TEXT if not turn.calls else None
         else:
             calls = rule.step(turn)
-            out_text = None
+            out_text = rule.final_text(turn) if (rule.final_text and not calls) else None
         if calls and allowed:
             calls = [c for c in calls if c.name in allowed] or None
         if calls:

@@ -80,6 +80,11 @@ def t_or(key: str, fallback: str, **values: Any) -> str:
         return fallback
 
 
+def label(key: str, **values: Any) -> str:
+    """Подпись факта из texts/agent.ru.json → fact_labels: одна вещь — одно слово, как в карточке подписи."""
+    return t(f"fact_labels.{key}", **values)
+
+
 def has_label(text: str) -> bool:
     return bool(LABEL_RE.search(text))
 

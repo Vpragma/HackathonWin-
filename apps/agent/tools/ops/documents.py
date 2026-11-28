@@ -75,18 +75,24 @@ def _describe(ctx: OpContext, doc: Document, ev: str | None, result: OpResult) -
     for d in (doc,):
         if d.payee:
             ctx.labeler.register_counterparty(d.payee.name, d.payee.unp, d.payee.iban)
-    result.fact_ids.append(ctx.facts.text("Номер документа", doc.number, step=ctx.step_id, event=ev).id)
+    result.fact_ids.append(ctx.facts.text(texts.label("doc_number"), doc.number, step=ctx.step_id, event=ev).id)
     result.fact_ids.append(
-        ctx.facts.text("Статус", status_label(doc.status), step=ctx.step_id, event=ev, raw=doc.status.value).id
+        ctx.facts.text(
+            texts.label("doc_status"), status_label(doc.status), step=ctx.step_id, event=ev, raw=doc.status.value
+        ).id
     )
     if doc.amount is not None:
         result.fact_ids.append(
-            ctx.facts.money("Сумма документа", doc.amount, doc.currency, step=ctx.step_id, event=ev).id
+            ctx.facts.money(texts.label("doc_amount"), doc.amount, doc.currency, step=ctx.step_id, event=ev).id
         )
-    result.fact_ids.append(ctx.facts.date("Дата документа", doc.created_at.date(), step=ctx.step_id, event=ev).id)
+    result.fact_ids.append(
+        ctx.facts.date(texts.label("doc_date"), doc.created_at.date(), step=ctx.step_id, event=ev).id
+    )
     if doc.status is DocStatus.REJECTED and doc.reject_reason is not None:
         reason = texts.t_or(f"reject_reasons.{doc.reject_reason.code.value}", doc.reject_reason.code.value)
-        ctx.facts.text("Причина отказа", reason, step=ctx.step_id, event=ev, raw=doc.reject_reason.code.value)
+        ctx.facts.text(
+            texts.label("reject_reason"), reason, step=ctx.step_id, event=ev, raw=doc.reject_reason.code.value
+        )
         result.brief = texts.t("operations.get_document_status.brief_rejected", doc_number=doc.number, reason=reason)
         lines = [result.brief]
         rr = doc.reject_reason
@@ -118,7 +124,7 @@ async def get_document_status(ctx: OpContext, args: GetDocumentStatusInput) -> O
         for status in (DocStatus.DRAFT, DocStatus.AWAITING_SIGNATURE):
             part, ev = await ctx.gw.tracked("list_documents", status=status)
             docs += part
-        result.fact_ids.append(ctx.facts.count("Неподписанных документов", len(docs), step=ctx.step_id, event=ev).id)
+        result.fact_ids.append(ctx.facts.count(texts.label("unsigned_count"), len(docs), step=ctx.step_id, event=ev).id)
         result.brief = texts.t_or(
             "step_results.unsigned_count", f"Неподписанных документов: {len(docs)}.", count=len(docs)
         )
@@ -126,9 +132,9 @@ async def get_document_status(ctx: OpContext, args: GetDocumentStatusInput) -> O
         for d in docs:
             if d.payee:
                 ctx.labeler.register_counterparty(d.payee.name, d.payee.unp, d.payee.iban)
-            ctx.facts.text("Номер документа", d.number, step=ctx.step_id, event=ev)
+            ctx.facts.text(texts.label("doc_number"), d.number, step=ctx.step_id, event=ev)
             if d.amount is not None:
-                ctx.facts.money("Сумма документа", d.amount, d.currency, step=ctx.step_id, event=ev)
+                ctx.facts.money(texts.label("doc_amount"), d.amount, d.currency, step=ctx.step_id, event=ev)
             lines.append(
                 texts.t_or(
                     "step_results.unsigned_line",
@@ -199,7 +205,7 @@ async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult
     if doc.status not in EDITABLE_STATUSES:
         err = BankError(BankErrorCode.ALREADY_PROCESSED, details={"document_id": doc.id, "status": doc.status.value})
         result = OpResult(status="error", error=explain_bank_error(err, values={"doc_number": doc.number}))
-        result.fact_ids.append(ctx.facts.text("Номер документа", doc.number, step=ctx.step_id, event=ev).id)
+        result.fact_ids.append(ctx.facts.text(texts.label("doc_number"), doc.number, step=ctx.step_id, event=ev).id)
         return result
     key = ctx.idempotency_key("cancel_document", {"document_id": doc.id})
     try:
@@ -210,14 +216,18 @@ async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult
         raise
     result = OpResult(summary_key="answer")
     ev2 = ctx.gw.last_event_id
-    result.fact_ids.append(ctx.facts.text("Номер документа", cancelled.number, step=ctx.step_id, event=ev2).id)
+    result.fact_ids.append(ctx.facts.text(texts.label("doc_number"), cancelled.number, step=ctx.step_id, event=ev2).id)
     result.fact_ids.append(
         ctx.facts.text(
-            "Статус", status_label(cancelled.status), step=ctx.step_id, event=ev2, raw=cancelled.status.value
+            texts.label("doc_status"),
+            status_label(cancelled.status),
+            step=ctx.step_id,
+            event=ev2,
+            raw=cancelled.status.value,
         ).id
     )
     if cancelled.amount is not None:
-        ctx.facts.money("Сумма документа", cancelled.amount, cancelled.currency, step=ctx.step_id, event=ev2)
+        ctx.facts.money(texts.label("doc_amount"), cancelled.amount, cancelled.currency, step=ctx.step_id, event=ev2)
     result.brief = texts.t("operations.cancel_document.brief", doc_number=cancelled.number)
     result.summary_lines = [texts.t("summary.cancelled", doc_number=cancelled.number)]
     result.data_for_model = {"document": doc_row(cancelled)}

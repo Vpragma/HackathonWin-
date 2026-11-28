@@ -290,3 +290,12 @@ def test_capabilities(svc):
     names = {o["name"] for o in caps["operations"]}
     assert "create_payment_draft" in names
     assert all(o["risk"] in ("READ", "DRAFT") for o in caps["operations"])
+
+
+def test_demo_phrase_number_check_falls_back_to_template(svc):
+    """Сцена E-17: заглушка нарочно пишет неверную сумму — человек видит шаблон, в журнале — сверка."""
+    resp = svc.chat("Покажи, как ты ловишь ошибку в сумме")
+    assert resp["kind"] == "answer"
+    assert resp["summary_source"] == "template"
+    assert "9 999 999" not in normalize_spaces(resp["summary"])
+    assert "NUMBER_MISMATCH" in svc.journal_text()

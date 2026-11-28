@@ -33,16 +33,18 @@ async def get_balances(ctx: OpContext, args: GetBalancesInput) -> OpResult:
 
     balances = await asyncio.gather(*(balance_of(a) for a in accounts))
     result = OpResult()
-    count = ctx.facts.count(
-        texts.t_or("operations.get_balances.title", "Счетов"), len(accounts), step=ctx.step_id, event=accounts_ev
-    )
+    count = ctx.facts.count(texts.label("accounts_count"), len(accounts), step=ctx.step_id, event=accounts_ev)
     result.fact_ids.append(count.id)
     rows = []
     for acc, (bal, ev) in zip(accounts, balances, strict=True):
-        fact = ctx.facts.money(f"Доступно: {acc.title}", bal.available, bal.currency, step=ctx.step_id, event=ev)
+        fact = ctx.facts.money(
+            texts.label("available_on", account=acc.title), bal.available, bal.currency, step=ctx.step_id, event=ev
+        )
         result.fact_ids.append(fact.id)
         if bal.balance != bal.available:
-            f2 = ctx.facts.money(f"Остаток: {acc.title}", bal.balance, bal.currency, step=ctx.step_id, event=ev)
+            f2 = ctx.facts.money(
+                texts.label("balance_on", account=acc.title), bal.balance, bal.currency, step=ctx.step_id, event=ev
+            )
             result.fact_ids.append(f2.id)
         result.summary_lines.append(
             texts.t("step_results.get_balance", account=acc.title, available=format_money(bal.available, bal.currency))

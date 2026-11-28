@@ -232,7 +232,9 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
 
     purpose = (ctx.session.resolved.get("purpose") or args.purpose or "").strip()
     if not purpose and invoice is not None:
-        purpose = f"Оплата по счёту № {invoice.number} от {format_date(invoice.issued_at)}"
+        purpose = texts.t(
+            "purpose_templates.invoice", invoice_number=invoice.number, invoice_date=format_date(invoice.issued_at)
+        )
         result.assumptions.append(
             Assumption(
                 kind="other",
@@ -263,10 +265,12 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         urgent=args.urgent,
     )
     pre, pre_ev = await ctx.gw.tracked("precheck_payment", draft)
-    f_amount = ctx.facts.money("Сумма платежа", amount, step=step, event=pre_ev, source="user")
-    f_fee = ctx.facts.money("Комиссия банка", pre.fee, step=step, event=pre_ev)
-    f_total = ctx.facts.money("Спишется с комиссией", pre.total_debit, step=step, event=pre_ev)
-    f_avail = ctx.facts.money(f"Доступно: {account.title}", pre.available, step=step, event=pre_ev)
+    f_amount = ctx.facts.money(texts.label("amount"), amount, step=step, event=pre_ev, source="user")
+    f_fee = ctx.facts.money(texts.label("fee"), pre.fee, step=step, event=pre_ev)
+    f_total = ctx.facts.money(texts.label("total"), pre.total_debit, step=step, event=pre_ev)
+    f_avail = ctx.facts.money(
+        texts.label("available_on", account=account.title), pre.available, step=step, event=pre_ev
+    )
     money = {
         "amount": format_money(amount),
         "fee": format_money(pre.fee),
@@ -287,7 +291,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             ),
         )
     if pre.shortfall > 0:
-        f_short = ctx.facts.money("Не хватает", pre.shortfall, step=step, event=pre_ev, source="bank")
+        f_short = ctx.facts.money(texts.label("shortfall"), pre.shortfall, step=step, event=pre_ev, source="bank")
         max_amount = q(pre.available - pre.fee)
         values = {**money, "shortfall": format_money(pre.shortfall)}
         result.checks.append(_check("balance_with_fee", "failed", [f_short.id, f_avail.id, f_total.id], **values))
@@ -295,7 +299,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         options_ok = max_amount > 0
         if options_ok:
             ctx.facts.money(
-                "Можно заплатить сейчас",
+                texts.label("max_amount"),
                 max_amount,
                 step=step,
                 event=None,
@@ -348,9 +352,9 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
     doc = await _create_once(ctx, draft, key)
     ctx.session.last_document_id = doc.id
     after = q(pre.available - pre.total_debit)
-    f_doc = ctx.facts.text("Номер черновика", doc.number, step=step, event=ctx.gw.last_event_id)
+    f_doc = ctx.facts.text(texts.label("draft_number"), doc.number, step=step, event=ctx.gw.last_event_id)
     f_after = ctx.facts.money(
-        "Останется после платежа",
+        texts.label("balance_after"),
         after,
         step=step,
         event=None,
@@ -358,7 +362,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         derived_from=[f_avail.id, f_total.id],
         formula=f"{f_avail.id} − {f_total.id}",
     )
-    ctx.facts.text("Получатель", cp.name, step=step, event=ctx.gw.last_event_id)
+    ctx.facts.text(texts.label("payee"), cp.name, step=step, event=ctx.gw.last_event_id)
     result.fact_ids += [f_doc.id, f_amount.id, f_fee.id, f_total.id, f_after.id]
     result.document = doc
     result.brief = texts.t(
@@ -375,8 +379,8 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             invoice_number=invoice.number,
             invoice_date=format_date(invoice.issued_at),
         )
-        ctx.facts.date("Дата счёта", invoice.issued_at, step=step, event=None)
-        ctx.facts.text("Номер счёта", invoice.number, step=step, event=None)
+        ctx.facts.date(texts.label("invoice_date"), invoice.issued_at, step=step, event=None)
+        ctx.facts.text(texts.label("invoice_number"), invoice.number, step=step, event=None)
     else:
         head = texts.t("summary.draft_ready", counterparty=cp.name, amount=format_money(amount))
     result.summary_lines = [
@@ -394,7 +398,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         "fee": f"{pre.fee:.2f}",
         "total": f"{pre.total_debit:.2f}",
         "available_after": f"{after:.2f}",
-        "note": "Черновик создан. Подписывает только человек в карточке платежа.",
+        "note": texts.t("summary.draft_created"),
     }
     return result
 
