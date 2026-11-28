@@ -36,7 +36,8 @@ DATE_RE = re.compile(r"(?<![\d.])(\d{1,2})\.(\d{1,2})\.(\d{4})(?![\d.])")
 # «платёж № 137», «платёжка № 57», «документ номер 12» — вопрос о документе, а не о выписке (t55ce).
 DOC_REF_RE = re.compile(r"(платеж|платежк|документ|поручени|черновик)\w*\s*(№|номер)\s*\d")
 UNSIGNED = ("неподписан", "не подписан", "ждут подписи", "ждет подписи", "на подписи", "черновики")
-PAY_VERB_RE = re.compile(r"\b(за|о)плати|\bпереведи|\bперечисли|\bотправь\b")
+# «заплатил», «оплатил» — прошедшее время, это вопрос о выписке, а не просьба платить (Q-07).
+PAY_VERB_RE = re.compile(r"\b(за|о)плати(?!л)|\bпереведи|\bперечисли|\bотправь\b")
 
 PERIODS = [
     "за прошлую неделю",
@@ -360,7 +361,7 @@ def _transactions(turn: Turn) -> list[ToolCall] | None:
         return None
     low = norm(turn.text)
     direction = None
-    if any(w in low for w in ("списан", "потратил", "заплатил", "расход", "ушло")):
+    if any(w in low for w in ("списан", "потратил", "платил", "расход", "ушло")):
         direction = "debit"
     elif any(w in low for w in ("поступлен", "пришло", "получил", "доход", "зачислен")):
         direction = "credit"
@@ -468,7 +469,7 @@ RULES: list[Rule] = [
     Rule("status", _status_match, _status),
     Rule(
         "pay",
-        lambda low: bool(re.search(r"\b(за|о)плати|\bпереведи|\bперечисли|\bотправь\b", low)),
+        lambda low: bool(PAY_VERB_RE.search(low)),
         _pay,
     ),
     Rule(
@@ -497,7 +498,7 @@ RULES: list[Rule] = [
     ),
     Rule(
         "transactions",
-        _has("списани", "выписк", "операци", "поступлен", "что за", "потратил", "пришло", "ушли", "ушло"),
+        _has("списани", "выписк", "операци", "поступлен", "что за", "потратил", "пришло", "ушли", "ушло", "платил"),
         _transactions,
     ),
     Rule(
@@ -527,6 +528,30 @@ def _words_needed(turn: Turn, dropped: list[ToolCall]) -> list[ToolCall]:
         else texts.t("clarify.cancel_words.question_no_number")
     )
     return [_call("ask_clarification", 1, question=question, reason=texts.t("clarify.cancel_words.why"))]
+
+
+def _wave2_step(turn: Turn, allowed: set[str], no_rule: bool) -> list[ToolCall] | None:
+    """Фразы второй волны (apps/agent/tools/wave2/stub_rules.py): «Оплати всё до пятницы, оставь 2 000» и др.
+
+    Черновик второй волны — раньше общих правил, но только если шлюз намерения уже дал эту операцию в ход
+    (её нет в инструментах без слов человека). Чтение второй волны — только когда общие правила фразу не узнали:
+    поведение первого этапа не меняется. None — не наша фраза; [] — операция уже вызвана, ход закончен.
+    """
+    try:
+        from apps.agent.tools.wave2 import DRAFT_OPERATIONS
+        from apps.agent.tools.wave2.stub_rules import match
+    except ImportError:
+        return None
+    found = match(turn.text)
+    if found is None or found[0] not in allowed:
+        return None
+    name, args = found
+    drafts = {op.name for op in DRAFT_OPERATIONS}
+    if name not in drafts and not no_rule:
+        return None
+    if turn.called(name):
+        return []
+    return [_call(name, 1, **args)]
 
 
 FALLBACK_TEXT = (
@@ -564,7 +589,11 @@ class StubProvider:
         )
         rule = self.pick_rule(text)
         calls: list[ToolCall] | None
-        if rule is None:
+        second = _wave2_step(turn, allowed, rule is None)
+        if second is not None:  # операция второй волны: черновик, разрешённый шлюзом, или чтение вместо «не понял»
+            calls = second or None
+            out_text = None
+        elif rule is None:
             calls = None
             out_text: str | None = FALLBACK_TEXT if not turn.calls else None
         else:
