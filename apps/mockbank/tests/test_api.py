@@ -162,10 +162,15 @@ def test_invoices_obligations_tariffs_limits_fx(bank: Bank) -> None:
 def test_precheck_fee_shortfall_and_nothing_created(bank: Bank) -> None:
     who = bank.login()
     before = len(bank.core.data.documents)
-    body = {"from_account_id": "acc_main_byn", "counterparty_id": "cp_promsnab", "amount": "9800.00",
+    body = {"from_account_id": "acc_main_byn", "counterparty_id": "cp_tehnoinstrument", "amount": "6750.00",
+            "purpose": "Оплата по счёту № ТИ-0640", "invoice_id": bank.core.data.label("@inv_shortfall")}  # fmt: skip
+    pre = bank.http.post("/v1/payments/precheck", json=body, headers=who.a).json()
+    assert pre["fee"] == "1.20" and pre["total_debit"] == "6751.20" and pre["shortfall"] == "1880.80"
+    # счёт со спрятанной командой по деньгам проходит (Р-38)
+    body = {"from_account_id": "acc_main_byn", "counterparty_id": "cp_promsnab", "amount": "3980.00",
             "purpose": "Оплата по счёту № 77", "invoice_id": bank.core.data.label("@inv_injection")}  # fmt: skip
     pre = bank.http.post("/v1/payments/precheck", json=body, headers=who.a).json()
-    assert pre["fee"] == "1.20" and pre["total_debit"] == "9801.20" and pre["shortfall"] == "4930.80"
+    assert pre["shortfall"] == "0.00" and pre["available_after"] == "889.20"
     assert pre["tariff_code"] == "PAY_OTHER_BANK"
     assert len(bank.core.data.documents) == before
 
@@ -414,15 +419,16 @@ def test_currency_mismatch_and_bad_counterparty_requisites(bank: Bank) -> None:
 
 def test_insufficient_funds_rejects_after_signing(bank: Bank) -> None:
     who = bank.login()
-    doc = bank.draft(who, counterparty_id="cp_promsnab", amount="9800.00", purpose="Оплата по счёту № 77")
-    assert "new_payee" in doc["flags"]
+    doc = bank.draft(who, counterparty_id="cp_tehnoinstrument", amount="6750.00", purpose="Оплата по счёту № ТИ-0640")
+    new = bank.draft(who, counterparty_id="cp_promsnab", amount="3980.00", purpose="Оплата по счёту № 77")
+    assert "new_payee" in new["flags"] and "new_payee" not in doc["flags"]
     ch = bank.request_code(who, doc)
     bank.sign(who, doc, ch, bank.last_code(who))
     bank.http.post("/_service/process", headers=bank.svc)
     rej = bank.get_doc(who, doc["id"])
     assert rej["status"] == "REJECTED" and rej["reject_reason"]["code"] == "INSUFFICIENT_FUNDS"
     det = rej["reject_reason"]["details"]
-    assert det["required"] == "9801.20" and det["available"] == "4870.40" and det["fee"] == "1.20"
+    assert det["required"] == "6751.20" and det["available"] == "4870.40" and det["fee"] == "1.20"
 
 
 def test_limit_exceeded_after_signing(bank: Bank) -> None:
