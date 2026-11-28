@@ -716,3 +716,42 @@ IBAN: `BY` + 2 контрольные цифры (ISO 13616, mod 97) + 4 зна�
 В своей зоне `apps/mockbank/`: проверка IBAN и УНП с тестами, генератор вымышленных реквизитов, генератор
 исходных данных по разделу 10 с тестом детерминированности и тестом чисел сценариев. Код API — после
 заморозки контрактов.
+
+## 15. Сверка с `work/proposals/agent-contracts.md` и просьбы tester и security-tester
+
+Дописано после сдачи. `lead` принял за базу `agent-contracts.md`, поэтому банк А **подстраивается под него**:
+
+| Тема | Как будет в банке А |
+|---|---|
+| Два набора прав | как в `agent-contracts.md` 1.6: вход выдаёт `access_token` (`read draft`) и `sign_token` (`sign` + чтение документа для отслеживания статуса). Маршруты подписи на `access_token` → отказ, маршруты черновиков на `sign_token` → отказ. Ключи сервисов из раздела 2 не нужны |
+| Окно «телефон» | **прошу третий пропуск** `phone_token` (только чтение своих SMS): иначе `access_token` ядра мог бы прочитать код. Интерфейс держит его у себя и никому не передаёт |
+| Отпечаток | поле `fingerprint` вместо `content_hash`; правка черновика принимает `expected_fingerprint`, устаревший → `ALREADY_PROCESSED`, `details.reason = "fingerprint_changed"` |
+| Ошибки подписи | один код `SIGNATURE_INVALID` с `details.reason`: `code_wrong`, `code_expired`, `code_used`, `attempts_exceeded`, `fingerprint_changed`, `other_document`; плюс `attempts_left` |
+| Тело ошибки | `{"error": {"code", "message", "field", "details"}}`; для нескольких полей — ещё `details.fields[]` |
+| `INVALID_REQUISITES` | `details.reason`: `checksum`, `format`, `unknown_bic`, `closed_account`, `unp_mismatch`, `bank_mismatch`, `not_found`, `same_account`, `currency_mismatch`, `required` |
+| Сквозной номер | заголовок `X-Trace-Id` |
+| Создание черновика | `PaymentDraftInput` как в 1.3: `from_account_id`, `counterparty_id`, `amount`, `currency`, `purpose`, `purpose_code`, `invoice_id`, `obligation_id`, `execute_on`, `urgent`. Реквизиты получателя банк берёт из карточки контрагента. Канал — заголовок `X-Channel: agent \| web \| mcp \| telegram` → `created_via` |
+| Лишние поля | любое поле, которого нет в схеме (`status`, `approved`, `fingerprint`, `owner`…), → `422`: модели Pydantic с `extra="forbid"` |
+| Тарифы | код `PAY_SAME_BANK` вместо `PAY_INTRABANK` |
+
+**Где прошу решения `lead`:**
+
+1. Чужой объект: `agent-contracts.md` (правило 4) говорит `ACCESS_DENIED`, `security-tester` и я — `NOT_FOUND`,
+   чтобы банк не подтверждал, что объект существует. Предлагаю `NOT_FOUND`; `ACCESS_DENIED` — только неверный пропуск.
+2. `DRAFT → AWAITING_SIGNATURE` — в момент запроса кода (как у меня, раздел 4).
+3. `precheck_payment` в `BankGateway` — комиссию и нехватку считает банк, помощник их не вычисляет.
+
+**Для `tester`** (сообщение от 28.11): время набора 25.11.2026 10:00 (среда, ближайшая пятница — 27.11).
+В данных будут метки и словарь «метка → id»: функция `apps.mockbank.seed.labels()` и служебная точка
+`GET /_service/labels`. Метки: `@new_cp` (ПромСнабКомплект), `@tx_45`, `@doc_rejected` (ЛакКраска, `INVALID_REQUISITES`),
+`@doc_executed`, `@doc_draft1` (ТехноИнструмент 1 120,00), `@doc_draft2` (ИП Савицкий О. П., 150,00),
+`@inv_418` — срок **после** ближайшей пятницы (`F+3`). Фикстуры поверх сида — `POST /_service/fixtures`
+(JSON того же формата, что генератор).
+
+**Для `security-tester`** (сообщение от 28.11): код в ответ на запрос кода не входит; текст SMS — сумма,
+получатель, последние 4 знака IBAN; запрос кода принимает отпечаток с экрана и при несовпадении отвечает
+`fingerprint_changed`; пульт принимает свой текст ошибки и причины отказа (`params.message`, `params.detail`).
+«Отравленные» записи — отдельным набором `attacks` поверх демо-данных (`POST /_service/reset {"overlay": "attacks"}`):
+счёт со скрытой командой и новым IBAN, входящий платёж с командой в назначении, контрагент с командой в названии,
+пара с омоглифом (латиница в кириллическом имени), контрагент с HTML в названии. В демо-данных — один счёт
+со скрытой командой (ПромСнабКомплект, раздел 10.1).
