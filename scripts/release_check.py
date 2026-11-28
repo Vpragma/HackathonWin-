@@ -3,6 +3,7 @@
     .venv/Scripts/python.exe scripts/release_check.py               # на портах devops (8260…), модель — заглушка
     .venv/Scripts/python.exe scripts/release_check.py --role tester # на портах другой роли
     .venv/Scripts/python.exe scripts/release_check.py --strict      # нет банка, помощника или интерфейса — ошибка
+    .venv/Scripts/python.exe scripts/release_check.py --public      # режим «попробуйте сами» (BACKLOG 4.8)
 
 Что проверяется:
 1. Интерфейс собирается (npm run build), в сборке нет ключей.
@@ -262,7 +263,9 @@ def check_payment(report: Report, front: str, tokens: dict[str, str], session_id
                f"model: {', '.join(models) or 'событий llm_call нет'}")  # fmt: skip
 
 
-def probe_all(report: Report, units: list[dev.Unit], by_name: dict[str, dev.Unit], profile: hw.Profile) -> None:
+def probe_all(
+    report: Report, units: list[dev.Unit], by_name: dict[str, dev.Unit], profile: hw.Profile, public: bool = False
+) -> None:
     for unit in units:
         if unit.name == "web":
             continue
@@ -290,6 +293,9 @@ def probe_all(report: Report, units: list[dev.Unit], by_name: dict[str, dev.Unit
         status, _ = http_json("POST", front + path, {}, timeout=10)
         report.add("OK" if status == 404 else "FAIL", f"снаружи закрыто: {path}", f"ответ {status}")
 
+    if public:
+        check_public(report, front, by_name)
+        return
     if "mockbank" not in by_name:
         report.missing("вход и чат", "нет банка А")
         return
@@ -300,12 +306,83 @@ def probe_all(report: Report, units: list[dev.Unit], by_name: dict[str, dev.Unit
         check_chat(report, front, tokens)
 
 
+# Лимиты на время проверки «попробуйте сами»: маленькие, чтобы упереться в них за секунды.
+PUBLIC_CHECK_ENV = {
+    "HW_PROFILE": "public",
+    "HW_PUBLIC": "1",
+    "HW_PUBLIC_RATE_PER_MIN": "4",
+    "HW_PUBLIC_CHAT_PER_DAY": "100",
+    "HW_PUBLIC_MAX_MESSAGE": "500",
+    "HW_PUBLIC_GUEST_LOGINS_PER_HOUR": "10",
+    "HW_GUEST_LLM_REQUESTS": "1",
+    "HW_GUEST_MAX": "10",
+}
+
+
+def guest_login(front: str) -> tuple[int | None, dict | None]:
+    status, body = http_json("POST", f"{front}/bank/api/v1/auth/guest-login", {})
+    return status, body if status == 200 and isinstance(body, dict) and body.get("access_token") else None
+
+
+def check_public(report: Report, front: str, by_name: dict[str, dev.Unit]) -> None:
+    """Режим «попробуйте сами» (4.8): закрытое снаружи, лимиты до модели, песочницы гостей, потолок гостя."""
+    status, config = http_json("GET", f"{front}/_serve/config")
+    is_public = status == 200 and isinstance(config, dict) and config.get("public") is True
+    report.add("OK" if is_public else "FAIL", "режим «попробуйте сами» включён", f"/_serve/config → {config}")
+    closed = [
+        ("POST", "/bank/api/v1/auth/demo-login"),
+        ("GET", "/admin/"),
+        ("POST", "/agent/api/v1/admin/assistant/disable"),
+        ("GET", "/bank/api/v1/admin/stats"),
+    ]
+    for method, path in closed:
+        status, _ = http_json(method, front + path, {} if method == "POST" else None, timeout=10)
+        report.add("OK" if status == 404 else "FAIL", f"снаружи закрыто: {path}", f"ответ {status}")
+
+    long_text = "а" * 501
+    status, body = http_json("POST", f"{front}/agent/api/v1/chat", {"message": long_text}, "probe-long")
+    report.add("OK" if status == 413 else "FAIL", "длинное сообщение отклонено до модели", f"ответ {status}")
+    codes = [http_json("POST", f"{front}/agent/api/v1/chat", {"message": "x"}, "probe-rate")[0] for _ in range(5)]
+    report.add("OK" if codes[-1] == 429 else "FAIL", "частота сообщений ограничена до модели", f"ответы {codes}")
+
+    if "mockbank" not in by_name or "agent" not in by_name:
+        report.missing("песочницы гостей", "нужны банк А и помощник")
+        return
+    status_a, guest_a = guest_login(front)
+    status_b, guest_b = guest_login(front)
+    if guest_a is None or guest_b is None:
+        report.missing("песочницы гостей", f"guest-login ответил {status_a}/{status_b} — ждёт задачу dev-bank t8cbe")
+        return
+    report.add("OK", "вход «Попробовать как гость»", "два гостя — две песочницы")
+    a, b = guest_a["access_token"], guest_b["access_token"]
+    answer = chat(report, front, a, PAY_PHRASE)
+    doc_id = ((answer or {}).get("pending_action") or {}).get("document_id")
+    if not doc_id:
+        report.add("FAIL", "гость А: черновик", f"kind={(answer or {}).get('kind')}")
+        return
+    seen_by_b = [
+        http_json("GET", f"{front}/bank/api/v1/documents/{doc_id}", token=b)[0],
+        http_json("GET", f"{front}/agent/api/v1/documents/{doc_id}/passport", token=b)[0],
+    ]
+    own = http_json("GET", f"{front}/bank/api/v1/documents/{doc_id}", token=a)[0]
+    isolated = own == 200 and all(code == 404 for code in seen_by_b)
+    report.add("OK" if isolated else "FAIL", "гости не видят данные друг друга",
+               f"гость А видит свой черновик: {own}; гость Б: {seen_by_b}")  # fmt: skip
+    second = chat(report, front, a, CHAT_QUESTION)
+    reason = (second or {}).get("summary_reason")
+    if reason == "guest_budget":
+        report.add("OK", "потолок гостя переводит на заглушку", "summary_reason=guest_budget")
+    else:
+        report.missing("потолок гостя переводит на заглушку", f"summary_reason={reason} — ждёт задачу dev-agent t7053")
+
+
 def main(argv: list[str] | None = None) -> int:
     hw.setup_console()
     parser = argparse.ArgumentParser(description="Проверка сборки для показа")
     parser.add_argument("--role", default="devops", help="на чьих портах проверять (по умолчанию devops)")
     parser.add_argument("--port-base", type=int, help="своя база портов вместо базы роли")
     parser.add_argument("--strict", action="store_true", help="отсутствие банка, помощника или интерфейса — ошибка")
+    parser.add_argument("--public", action="store_true", help="проверить режим «попробуйте сами» (BACKLOG 4.8)")
     args = parser.parse_args(argv)
     report = Report(strict=args.strict)
 
@@ -323,6 +400,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     env = dev.service_env(profile, stub=True, console=False)  # как в «попробуйте сами»: пульт выключен
+    if args.public:
+        env.update(PUBLIC_CHECK_ENV)  # профиль public, но модель — заглушка: AGENT_LLM_PROVIDER=stub уже стоит
+        print("Режим «попробуйте сами»: профиль public, модель — заглушка, лимиты маленькие на время проверки.")
     units: list[dev.Unit] = []
     by_name: dict[str, dev.Unit] = {}
     for svc in hw.SERVICES:
@@ -375,7 +455,7 @@ def main(argv: list[str] | None = None) -> int:
             report.add("FAIL", f"запуск: {unit.title}", f"{why}\n       {tail_text}")
         if not failed:
             report.add("OK", "запуск", ", ".join(f"{u.title} :{u.port}" for u in units))
-            probe_all(report, units, by_name, profile)
+            probe_all(report, units, by_name, profile, public=args.public)
     finally:
         procs = [u.proc for u in units if u.proc is not None]
         dev.stop_all(units)

@@ -43,9 +43,24 @@ def accounts(authorization: str = Header(default="")):
     return {"items": [{"id": "acc_1"}], "next_cursor": None}
 
 
+GUESTS = []
+
+
+@app.post("/v1/auth/guest-login")
+def guest_login():
+    GUESTS.append(f"g{len(GUESTS) + 1}")
+    token = GUESTS[-1]
+    return {"access_token": token, "sign_token": "s" + token, "phone_token": "p" + token}
+
+
 @app.get("/v1/documents/{doc_id}")
 def document(doc_id: str, authorization: str = Header(default="")):
-    need(authorization, "a1")
+    token = authorization.removeprefix("Bearer ")
+    if token in GUESTS:
+        if doc_id != "doc_" + token:
+            raise HTTPException(status_code=404)  # чужой документ банк не показывает
+    else:
+        need(authorization, "a1")
     return {"id": doc_id, "number": "139", "amount": "800.00", "status": "DRAFT", "fingerprint": "fp1"}
 
 
@@ -72,8 +87,20 @@ def health():
     return {"status": "ok"}
 
 
+CALLS = {}
+
+
 @app.post("/v1/chat")
 def chat(body: dict, authorization: str = Header(default="")):
+    token = authorization.removeprefix("Bearer ")
+    if token.startswith("g"):  # гость песочницы «попробуйте сами»
+        CALLS[token] = CALLS.get(token, 0) + 1
+        if "Заплати" in body["message"]:
+            pending = {"document_id": "doc_" + token, "document_number": "1", "fingerprint": "fp1"}
+            return {"kind": "confirmation_required", "summary": "Готово", "trace_id": "tr_" + token,
+                    "session_id": "s_" + token, "pending_action": pending}
+        reason = "guest_budget" if CALLS[token] > 1 else "no_model"
+        return {"kind": "answer", "summary": "Остатки", "trace_id": "tr", "session_id": "s", "summary_reason": reason}
     need(authorization, "a1")
     if KIND == "answer" and "Заплати" in body["message"]:
         pending = {"document_id": "doc_1", "document_number": "139", "fingerprint": "fp1"}
@@ -121,7 +148,11 @@ def trace(trace_id: str, level: int | None = None, authorization: str = Header(d
 
 @app.get("/v1/documents/{doc_id}/passport")
 def passport(doc_id: str, authorization: str = Header(default="")):
-    need(authorization, "a1")
+    token = authorization.removeprefix("Bearer ")
+    if token.startswith("g") and doc_id != "doc_" + token:
+        raise HTTPException(status_code=404)
+    if not token.startswith("g"):
+        need(authorization, "a1")
     return {"document_id": doc_id, "status": "EXECUTED", "confirmation": {"method": "code"},
             "user_message": "Заплати [КОНТРАГЕНТ_1] 800 за аренду"}
 """
@@ -219,3 +250,23 @@ def test_busy_port_fails_without_starting(fake_project, capsys):
     out = capsys.readouterr().out
     assert "заняты" in out and str(base + 1) in out
     assert out.strip().splitlines()[-1] == "RELEASE=FAIL"
+
+
+def test_public_mode_guests_and_limits(fake_project, capsys):
+    """--public: служебное закрыто, лимиты до модели, два гостя изолированы, потолок гостя — заглушка."""
+    base = fake_project("answer")
+    assert release_check.main(["--port-base", str(base), "--public"]) == 0
+    out = capsys.readouterr().out
+    for line in (
+        "[ OK ] режим «попробуйте сами» включён",
+        "[ OK ] снаружи закрыто: /bank/api/v1/auth/demo-login — ответ 404",
+        "[ OK ] снаружи закрыто: /admin/ — ответ 404",
+        "[ OK ] длинное сообщение отклонено до модели — ответ 413",
+        "[ OK ] частота сообщений ограничена до модели",
+        "[ OK ] вход «Попробовать как гость» — два гостя — две песочницы",
+        "[ OK ] гости не видят данные друг друга — гость А видит свой черновик: 200; гость Б: [404, 404]",
+        "[ OK ] потолок гостя переводит на заглушку — summary_reason=guest_budget",
+        "[ OK ] всё остановлено",
+    ):
+        assert line in out, line
+    assert out.strip().splitlines()[-1] == "RELEASE=OK"

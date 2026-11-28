@@ -3,6 +3,7 @@
     py scripts/setup.py            # всё: .venv и пакеты Python, пакеты интерфейса, файл .env, сборка интерфейса
     py scripts/setup.py --check    # только посмотреть, чего не хватает; ничего не ставит
     py scripts/setup.py --no-build # без сборки интерфейса
+    python3 scripts/setup.py --no-node  # на сервере: без Node.js, интерфейс приезжает собранным (pack.py)
 
 Что нужно заранее: Python 3.12 (python.org, при установке отметить «Add python.exe to PATH»)
 и Node.js LTS (nodejs.org). Работает из PowerShell, cmd и Git Bash, в том числе в папке с русскими буквами.
@@ -67,6 +68,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Установка проекта на новый компьютер")
     parser.add_argument("--check", action="store_true", help="только проверить, ничего не ставить")
     parser.add_argument("--no-build", action="store_true", help="не собирать интерфейс")
+    parser.add_argument("--no-node", action="store_true",
+                        help="сервер без Node.js: интерфейс приезжает собранным (scripts/pack.py)")  # fmt: skip
     args = parser.parse_args(argv)
     steps = Steps()
     env = hw.base_env()
@@ -80,9 +83,11 @@ def main(argv: list[str] | None = None) -> int:
     steps.ok("Python", sys.version.split()[0])
 
     # 2. Node.js и npm
-    node = node_version()
-    npm = shutil.which("npm")
-    if not node or npm is None:
+    node = () if args.no_node else node_version()
+    npm = None if args.no_node else shutil.which("npm")
+    if args.no_node:
+        steps.skip("Node.js", "не нужен: интерфейс уже собран (--no-node)")
+    elif not node or npm is None:
         steps.fail("Node.js", "не найден. Установите Node.js LTS с nodejs.org и откройте окно заново")
     elif node[0] < MIN_NODE:
         steps.fail("Node.js", f"нужен {MIN_NODE} или новее, а стоит {'.'.join(map(str, node))}")
@@ -110,7 +115,7 @@ def main(argv: list[str] | None = None) -> int:
                 steps.fail("пакеты Python", "pip не смог поставить пакеты — нужен интернет", res.output)
 
     # 4. Пакеты интерфейса
-    for d in WEB_DIRS:
+    for d in () if args.no_node else WEB_DIRS:
         base = ROOT / d
         if not (base / "package.json").is_file():
             continue
@@ -143,7 +148,12 @@ def main(argv: list[str] | None = None) -> int:
 
     # 6. Сборка интерфейса
     web = ROOT / "apps" / "web"
-    if args.check or args.no_build:
+    if args.no_node:
+        if (web / "dist" / "index.html").is_file():
+            steps.ok("сборка интерфейса", "приехала готовой: apps/web/dist")
+        else:
+            steps.fail("сборка интерфейса", "нет apps/web/dist — соберите архив на ноутбуке: py scripts/pack.py")
+    elif args.check or args.no_build:
         built = (web / "dist" / "index.html").is_file()
         steps.ok("сборка интерфейса", "есть") if built else steps.skip("сборка интерфейса", "нет — соберётся")
     elif (web / "node_modules").is_dir() and npm is not None:

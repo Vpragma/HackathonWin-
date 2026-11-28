@@ -290,3 +290,95 @@ def test_sse_is_not_buffered(tmp_path, dist):
             hwcommon.kill_tree(proc)
     with socket.socket() as s:
         s.bind(("127.0.0.1", front_port))  # порт освобождён: процессов не осталось
+
+
+# --- Режим «попробуйте сами» (4.8) -----------------------------------------------------------------
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def public_client(dist, seen, *, limits=None, clock=None, console=False):
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        return httpx.Response(200, json={"ok": True})
+
+    targets = {p: (f"http://{p.strip('/').replace('/', '-')}.test", p) for p in serve.upstreams({})}
+    app = serve.create_app(
+        web_dist=dist, admin_dist=dist, targets=targets, transport=httpx.MockTransport(handler), public=True,
+        console=console, service_key="k-run", limits=limits or serve.PublicLimits(), clock=clock or FakeClock(),
+    )  # fmt: skip
+    return TestClient(app)
+
+
+@pytest.mark.security
+def test_public_closes_service_admin_and_shared_demo_login(dist):
+    seen: list = []
+    with public_client(dist, seen, console=True) as client:  # даже если пульт включили по ошибке
+        assert client.get("/_serve/config").json() == {"public": True}
+        for method, path in (
+            ("POST", "/bank/api/v1/auth/demo-login"),
+            ("POST", "/bank/api/_service/reset"),
+            ("POST", "/bank/api/v1/../_service/faults"),
+            ("POST", "/agent/api/v1/admin/assistant/disable"),
+            ("GET", "/bank/api/v1/Admin/stats"),
+            ("GET", "/admin/"),
+        ):
+            assert client.request(method, path, json={}).status_code == 404, path
+        assert client.post("/bank/api/v1/auth/guest-login", json={}).status_code == 200
+    assert seen == ["/v1/auth/guest-login"]  # закрытое до сервисов не дошло
+
+
+@pytest.mark.security
+def test_public_limits_message_length_and_rate(dist):
+    clock = FakeClock()
+    limits = serve.PublicLimits(rate_per_min=2, chat_per_day=3, max_message=10)
+    seen: list = []
+    with public_client(dist, seen, limits=limits, clock=clock) as client:
+        auth = {"Authorization": "Bearer guest-a"}
+        too_long = client.post("/agent/api/v1/chat", json={"message": "x" * 11}, headers=auth)
+        assert too_long.status_code == 413 and too_long.json()["error"]["code"] == "MESSAGE_TOO_LONG"
+        assert client.post("/agent/api/v1/chat", json={"message": "привет"}, headers=auth).status_code == 200
+        assert client.post("/agent/api/v1/chat/stream", json={"message": "ещё"}, headers=auth).status_code == 200
+        burst = client.post("/agent/api/v1/chat", json={"message": "и ещё"}, headers=auth)
+        assert burst.status_code == 429 and burst.json()["error"]["code"] == "RATE_LIMIT"
+        assert burst.headers["retry-after"] == "60"
+        other = client.post("/agent/api/v1/chat", json={"message": "я другой"}, headers={"Authorization": "Bearer b"})
+        assert other.status_code == 200  # у другого гостя свой счёт
+        clock.now += 61
+        assert client.post("/agent/api/v1/chat", json={"message": "снова"}, headers=auth).status_code == 200
+        clock.now += 61
+        day = client.post("/agent/api/v1/chat", json={"message": "четвёртый"}, headers=auth)
+        assert day.status_code == 429 and day.json()["error"]["code"] == "DAILY_LIMIT"
+    assert seen.count("/v1/chat") + seen.count("/v1/chat/stream") == 4
+
+
+@pytest.mark.security
+def test_public_limits_new_sandboxes_per_address(dist):
+    seen: list = []
+    with public_client(dist, seen, limits=serve.PublicLimits(guest_logins_per_hour=2)) as client:
+        codes = [client.post("/bank/api/v1/auth/guest-login", json={}).status_code for _ in range(3)]
+    assert codes == [200, 200, 429]
+
+
+def test_not_public_has_no_limits(dist):
+    seen: list = []
+    targets = {p: (f"http://{p.strip('/').replace('/', '-')}.test", p) for p in serve.upstreams({})}
+    transport = httpx.MockTransport(lambda r: seen.append(r.url.path) or httpx.Response(200))
+    limits = serve.PublicLimits(rate_per_min=1)
+    app = serve.create_app(web_dist=dist, targets=targets, public=False, limits=limits, transport=transport)
+    with TestClient(app) as client:
+        assert client.get("/_serve/config").json() == {"public": False}
+        for _ in range(5):
+            assert client.post("/agent/api/v1/chat", json={"message": "x" * 5000}).status_code == 200
+        assert client.post("/bank/api/v1/auth/demo-login", json={}).status_code == 200
+
+
+def test_public_mode_from_env():
+    assert serve.is_public_mode({"HW_PROFILE": "public"}) and serve.is_public_mode({"HW_PUBLIC": "1"})
+    assert not serve.is_public_mode({"HW_PROFILE": "demo"})
+    lim = serve.PublicLimits.from_env({"HW_PUBLIC_RATE_PER_MIN": "3", "HW_TRUST_FORWARDED": "1"})
+    assert lim.rate_per_min == 3 and lim.trust_forwarded and lim.chat_per_day == serve.PublicLimits.chat_per_day

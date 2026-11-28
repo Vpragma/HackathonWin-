@@ -24,13 +24,20 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 import posixpath
 import sys
+import threading
+import time
 import urllib.parse
+from collections import defaultdict, deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import httpx
 from starlette.applications import Starlette
@@ -191,6 +198,84 @@ def static_response(dist: Path, path: str) -> Response:
     return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
+# --- Режим «попробуйте сами» (BACKLOG 4.8) -----------------------------------------------------------
+# Публичный адрес: закрыто всё служебное, а частота и длина сообщений ограничены до того, как дело дойдёт до модели.
+PUBLIC_CLOSED_SEGMENTS = {"_service", "admin"}
+PUBLIC_CLOSED_TAILS = {"/v1/auth/demo-login"}  # общие демо-ИП гостям не нужны: у каждого своя песочница
+CHAT_TAILS = ("/v1/chat", "/v1/chat/stream")
+GUEST_LOGIN_TAIL = "/v1/auth/guest-login"
+
+
+@dataclass
+class PublicLimits:
+    rate_per_min: int = 6  # сообщений помощнику в минуту с одного пропуска
+    chat_per_day: int = 60  # сообщений в сутки с одного пропуска
+    max_message: int = 1000  # символов в одном сообщении
+    max_body: int = 64 * 1024  # байт в теле запроса к помощнику
+    guest_logins_per_hour: int = 5  # новых песочниц в час с одного адреса
+    trust_forwarded: bool = False  # за обратным прокси брать адрес клиента из X-Forwarded-For
+
+    @classmethod
+    def from_env(cls, env: dict[str, str] | None = None) -> PublicLimits:
+        source = os.environ if env is None else env
+
+        def num(name: str, default: int) -> int:
+            raw = (source.get(name) or "").strip()
+            return int(raw) if raw.isdigit() else default
+
+        return cls(
+            rate_per_min=num("HW_PUBLIC_RATE_PER_MIN", cls.rate_per_min),
+            chat_per_day=num("HW_PUBLIC_CHAT_PER_DAY", cls.chat_per_day),
+            max_message=num("HW_PUBLIC_MAX_MESSAGE", cls.max_message),
+            max_body=num("HW_PUBLIC_MAX_BODY", cls.max_body),
+            guest_logins_per_hour=num("HW_PUBLIC_GUEST_LOGINS_PER_HOUR", cls.guest_logins_per_hour),
+            trust_forwarded=(source.get("HW_TRUST_FORWARDED") or "").strip() == "1",
+        )
+
+
+class RateLimiter:
+    """Скользящее окно: не больше `limit` событий за `window_s` секунд на ключ. Память — только счётчики."""
+
+    def __init__(self, clock: Any = time.monotonic) -> None:
+        self.clock = clock
+        self.events: dict[tuple[str, float], deque[float]] = defaultdict(deque)
+        self.lock = threading.Lock()
+
+    def hit(self, key: str, limit: int, window_s: float) -> bool:
+        now = self.clock()
+        with self.lock:
+            q = self.events[(key, window_s)]
+            while q and q[0] <= now - window_s:
+                q.popleft()
+            if len(q) >= limit:
+                return False
+            q.append(now)
+            return True
+
+
+def load_public_texts() -> dict[str, str]:
+    try:
+        data = json.loads((ROOT / "texts" / "agent.ru.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    section = data.get("public") or {}
+    return {k: v for k, v in section.items() if isinstance(v, str)}
+
+
+PUBLIC_FALLBACK = {
+    "rate_limit": "Слишком много сообщений подряд. Подождите минуту.",
+    "daily_limit": "На сегодня вопросов гостя достаточно — приходите завтра.",
+    "message_too_long": "Сообщение слишком длинное: не больше {max_len} символов.",
+    "guest_logins": "Слишком много новых песочниц с одного адреса. Попробуйте позже.",
+    "closed": "Этот раздел в режиме «попробуйте сами» закрыт.",
+}
+
+
+def is_public_mode(env: dict[str, str] | None = None) -> bool:
+    source = os.environ if env is None else env
+    return (source.get("HW_PUBLIC") or "").strip() == "1" or (source.get("HW_PROFILE") or "").strip() == "public"
+
+
 def create_app(
     web_dist: Path | None = None,
     admin_dist: Path | None = None,
@@ -198,12 +283,65 @@ def create_app(
     transport: httpx.AsyncBaseTransport | None = None,
     console: bool | None = None,
     service_key: str | None = None,
+    public: bool | None = None,
+    limits: PublicLimits | None = None,
+    clock: Any = time.monotonic,
 ) -> Starlette:
-    """console — пульт сбоев включён (HW_DEMO_CONSOLE=1); service_key — ключ банка (HW_BANK_SERVICE_KEY)."""
+    """console — пульт сбоев (HW_DEMO_CONSOLE=1); service_key — ключ банка (HW_BANK_SERVICE_KEY);
+    public — режим «попробуйте сами» (HW_PUBLIC=1 или HW_PROFILE=public): пульт и всё служебное закрыты."""
+    if public is None:
+        public = is_public_mode()
     if console is None:
         console = os.environ.get("HW_DEMO_CONSOLE", "").strip() == "1"
+    if public:
+        console = False  # пульт сбоев снаружи не открывается ни при каких настройках
     if service_key is None:
         service_key = os.environ.get("HW_BANK_SERVICE_KEY", "").strip() or None
+    limits = limits or PublicLimits.from_env()
+    limiter = RateLimiter(clock)
+    phrases = {**PUBLIC_FALLBACK, **load_public_texts()}
+
+    def limited(code: str, key: str, status: int = 429, **values: Any) -> JSONResponse:
+        message = phrases.get(key, PUBLIC_FALLBACK.get(key, "")).format_map(defaultdict(str, values))
+        headers = {"Retry-After": "60"} if status == 429 else {}
+        return JSONResponse({"error": {"code": code, "message": message}}, status_code=status, headers=headers)
+
+    def client_ip(request: Request) -> str:
+        forwarded = request.headers.get("x-forwarded-for", "")
+        if limits.trust_forwarded and forwarded:
+            return forwarded.split(",")[0].strip()
+        return request.client.host if request.client else "unknown"
+
+    def who(request: Request) -> str:
+        auth = request.headers.get("authorization", "")
+        if auth:
+            return "t:" + hashlib.sha256(auth.encode("utf-8")).hexdigest()[:24]  # сам пропуск не храним
+        return "ip:" + client_ip(request)
+
+    def public_gate(request: Request, prefix: str, tail: str, body: bytes) -> Response | None:
+        """Что публичный адрес не пропускает и где ограничивает частоту — до обращения к сервисам."""
+        segments = {part.lower() for part in tail.split("/")}
+        if segments & PUBLIC_CLOSED_SEGMENTS or tail.rstrip("/") in PUBLIC_CLOSED_TAILS:
+            return not_found()
+        if prefix.startswith("/bank") and tail.rstrip("/") == GUEST_LOGIN_TAIL and request.method == "POST":
+            if not limiter.hit("guest:" + client_ip(request), limits.guest_logins_per_hour, 3600):
+                return limited("GUEST_LIMIT", "guest_logins")
+        if prefix == "/agent/api" and request.method == "POST" and tail.rstrip("/") in CHAT_TAILS:
+            if len(body) > limits.max_body:
+                return limited("MESSAGE_TOO_LONG", "message_too_long", status=413, max_len=limits.max_message)
+            try:
+                message = json.loads(body or b"{}").get("message") or ""
+            except (ValueError, AttributeError):
+                message = ""
+            if isinstance(message, str) and len(message) > limits.max_message:
+                return limited("MESSAGE_TOO_LONG", "message_too_long", status=413, max_len=limits.max_message)
+            key = who(request)
+            if not limiter.hit(key, limits.rate_per_min, 60):
+                return limited("RATE_LIMIT", "rate_limit")
+            if not limiter.hit(key + ":day", limits.chat_per_day, 86400):
+                return limited("DAILY_LIMIT", "daily_limit")
+        return None
+
     web_dist = web_dist or default_web_dist()
     admin_dist = admin_dist or ROOT / "apps" / "admin" / "dist"
     routes_map = targets or upstreams()
@@ -230,6 +368,10 @@ def create_app(
             url += "?" + request.url.query
         client: httpx.AsyncClient = request.app.state.client
         body = await request.body()
+        if public:
+            stop = public_gate(request, prefix, tail, body)
+            if stop is not None:
+                return stop
         try:
             req = client.build_request(request.method, url, headers=headers, content=body)
             upstream_resp = await client.send(req, stream=True)
@@ -266,8 +408,13 @@ def create_app(
             return not_found()
         if path == "/_serve/health":
             return JSONResponse({"status": "ok", "web_built": (web_dist / "index.html").is_file()})
-        if (path == "/admin" or path.startswith("/admin/")) and (admin_dist / "index.html").is_file():
-            return static_response(admin_dist, path[len("/admin") :])
+        if path == "/_serve/config":  # интерфейс узнаёт режим: в «попробуйте сами» — вход гостя вместо демо-ИП
+            return JSONResponse({"public": public})
+        if path == "/admin" or path.startswith("/admin/"):
+            if public:
+                return not_found()  # админ-панель снаружи не отдаётся вовсе
+            if (admin_dist / "index.html").is_file():
+                return static_response(admin_dist, path[len("/admin") :])
         return static_response(web_dist, path)
 
     methods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
@@ -294,7 +441,11 @@ def main(argv: list[str] | None = None) -> int:
     dist = default_web_dist() / "index.html"
     if not dist.is_file():
         print("Внимание: интерфейс не собран (нет apps/web/dist). Выполните npm run build в apps/web.")
-    console = os.environ.get("HW_DEMO_CONSOLE", "").strip() == "1"
+    public = is_public_mode()
+    console = os.environ.get("HW_DEMO_CONSOLE", "").strip() == "1" and not public
+    if public:
+        lim = PublicLimits.from_env()
+        print(f"  режим «попробуйте сами»: служебное закрыто, {lim.rate_per_min} сообщ./мин, {lim.chat_per_day}/сутки")
     print(f"  пульт сбоев через /bank/api/_service: {'включён' if console else 'выключен (404)'}")
     for prefix, (url, title) in upstreams().items():
         print(f"  {prefix:15} → {title}: {url}")

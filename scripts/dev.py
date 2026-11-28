@@ -25,6 +25,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -186,6 +187,30 @@ def web_unit(profile: hw.Profile, python: str, mode: str) -> Unit | Missing:
     args = [npm, "run", "dev", "--", "--port", str(port), "--strictPort", "--host", "127.0.0.1"]
     title += " (разработка)"
     return Unit("web", title, port, url, profile.web_url, args, cwd=web, ready_s=WEB_READY_S, health_path="/")
+
+
+def stop_on_signal() -> dict[int, object]:
+    """SIGTERM (systemd, `kill`) и Ctrl+Break гасят всё так же аккуратно, как Ctrl+C: без брошенных процессов.
+
+    Возвращает прежние обработчики, чтобы вернуть их после остановки.
+    """
+
+    def handler(signum: int, frame: object) -> None:
+        raise KeyboardInterrupt
+
+    previous: dict[int, object] = {}
+    for name in ("SIGTERM", "SIGBREAK"):
+        sig = getattr(signal, name, None)
+        if sig is not None:
+            with contextlib.suppress(ValueError, OSError):  # не из главного потока — оставляем как есть
+                previous[sig] = signal.signal(sig, handler)
+    return previous
+
+
+def restore_signals(previous: dict[int, object]) -> None:
+    for sig, old in previous.items():
+        with contextlib.suppress(ValueError, OSError, TypeError):
+            signal.signal(sig, old)  # type: ignore[arg-type]
 
 
 # --- Данные -----------------------------------------------------------------------------------------
@@ -443,6 +468,7 @@ def main(argv: list[str] | None = None) -> int:
                 return fail(1)
 
     wrote_state = False
+    previous_signals = stop_on_signal()
     try:
         for unit in units:
             start(unit, env, profile.logs_dir)
@@ -492,6 +518,7 @@ def main(argv: list[str] | None = None) -> int:
         stop_all(units)
         if wrote_state:
             clear_running(profile)
+        restore_signals(previous_signals)
 
 
 if __name__ == "__main__":
