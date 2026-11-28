@@ -89,6 +89,7 @@ class Zone:
     evals: bool = False  # раннер сценариев на заглушке
     texts: bool = False  # JSON в texts/ читается
     secrets: bool = False  # ключей нет в файлах, .env не в git
+    security: bool = False  # граница безопасности: pytest -m security по всему проекту отдельной строкой
 
 
 def discover_apps(kind: str) -> list[str]:
@@ -110,26 +111,28 @@ def zones() -> dict[str, Zone]:
     full = Zone(
         "all",
         "весь проект",
-        py=[*discover_apps("py"), "tests", "evals", "scripts"],
+        py=[*discover_apps("py"), "tests", "evals", "scripts", "conftest.py"],
         web=discover_apps("web"),
         lang=["apps", "texts"],
         evals=True,
         texts=True,
         secrets=True,
+        security=True,
     )
     return {
         "all": full,
-        "lead": Zone("lead", "общие контракты", py=["apps/common"], lang=["apps/common"]),
+        "common": Zone("common", "общие контракты", py=["apps/common", "conftest.py"], lang=["apps/common"],
+                       security=True),
         "dev-agent": Zone("dev-agent", "ядро помощника", py=["apps/agent", "apps/mcp", "apps/telegram"],
-                          lang=["apps/agent", "apps/mcp", "apps/telegram"]),
+                          lang=["apps/agent", "apps/mcp", "apps/telegram"], security=True),
         "dev-bank": Zone("dev-bank", "имитации банка и реестров",
                          py=["apps/mockbank", "apps/mockbank-b", "apps/registry"],
                          lang=["apps/mockbank", "apps/mockbank-b", "apps/registry"]),
         "dev-web": Zone("dev-web", "интерфейс и админ-панель", web=["apps/web", "apps/admin"],
                         lang=["apps/web", "apps/admin"]),
         "designer": Zone("designer", "дизайн-система", web=["apps/web"], lang=["apps/web/src/design"]),
-        "tester": Zone("tester", "тесты и сценарии", py=["tests", "evals"], evals=True),
-        "security-tester": Zone("security-tester", "атаки", py=["evals/attacks"], evals=True),
+        "tester": Zone("tester", "тесты и сценарии", py=["tests", "evals"], evals=True, security=True),
+        "security-tester": Zone("security-tester", "атаки", py=["evals/attacks"], evals=True, security=True),
         "editor": Zone("editor", "тексты", lang=["texts"], texts=True),
         "devops": Zone("devops", "служебные скрипты", py=["scripts"], lang=["scripts"], secrets=True),
     }  # fmt: skip
@@ -139,7 +142,7 @@ ZONE_ALIASES = {
     "agent": "dev-agent",
     "bank": "dev-bank",
     "web": "dev-web",
-    "common": "lead",
+    "lead": "common",
     "texts": "editor",
     "scripts": "devops",
     "evals": "tester",
@@ -176,6 +179,7 @@ def merge_zones(names: list[str]) -> Zone:
         evals=any(z.evals for z in picked),
         texts=any(z.texts for z in picked),
         secrets=any(z.secrets for z in picked),
+        security=any(z.security for z in picked),
     )
 
 
@@ -356,6 +360,30 @@ class Checker:
                 return StepResult("FAIL", name, why, res.output)
 
             self.timed(name, run)
+
+    def step_security(self) -> None:
+        """Тесты с пометкой security по всему проекту — отдельной строкой: их нельзя отключать и подгонять."""
+        name = "граница безопасности (pytest -m security)"
+        paths = [p for p in ("apps", "tests", "evals") if (ROOT / p).is_dir() and has_tests(ROOT / p)]
+        if not paths:
+            self.record(StepResult("SKIP", name, "тестов пока нет"))
+            return
+        if not self.has_venv or not self.has_module("pytest"):
+            self.record(self.not_ready(name, "нет .venv с pytest"))
+            return
+
+        def run() -> StepResult:
+            markers = "security and not live_llm" + ("" if self.e2e else " and not browser")
+            args = [self.python, "-m", "pytest", *paths, "-p", "no:cacheprovider", "-m", markers]
+            res = hw.run_capture(args, env=self.env, timeout=1200)
+            if res.code == 0:
+                return StepResult("OK", name, summary_line(res.output), res.output)
+            if res.code == 5:
+                return StepResult("SKIP", name, "тестов с пометкой security пока нет", res.output)
+            why = "тайм-аут" if res.timed_out else summary_line(res.output) or f"код {res.code}"
+            return StepResult("FAIL", name, why, res.output)
+
+        self.timed(name, run)
 
     # Интерфейс
     def step_web(self) -> None:
@@ -559,6 +587,8 @@ class Checker:
         if self.zone.py:
             self.step_ruff()
             self.step_pytest()
+        if self.zone.security:
+            self.step_security()
         if self.zone.web:
             self.step_web()
         if self.zone.evals:
@@ -677,7 +707,13 @@ def main(argv: list[str] | None = None) -> int:
             for label, value in (("python", z.py), ("интерфейс", z.web), ("язык", z.lang)):
                 if value:
                     parts.append(f"{label}: {', '.join(value)}")
-            for label, flag in (("сценарии", z.evals), ("texts/*.json", z.texts), ("ключи", z.secrets)):
+            flags = (
+                ("сценарии", z.evals),
+                ("texts", z.texts),
+                ("ключи", z.secrets),
+                ("граница безопасности", z.security),
+            )
+            for label, flag in flags:
                 if flag:
                     parts.append(label)
             print(f"{z.name:16} {z.title}: " + "; ".join(parts))

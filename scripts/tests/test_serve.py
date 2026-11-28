@@ -1,0 +1,197 @@
+"""scripts/serve.py: один адрес — сборка интерфейса и пересылка к сервисам без буферизации."""
+
+from __future__ import annotations
+
+import json
+import socket
+import subprocess
+import time
+
+import httpx
+import pytest
+from starlette.testclient import TestClient
+
+from scripts import serve
+from scripts.tests.test_dev import free_port, hwcommon
+
+SSE_APP = """import asyncio
+
+from fastapi import FastAPI
+from fastapi.responses import StreamingResponse
+
+app = FastAPI()
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.post("/v1/chat/stream")
+async def stream():
+    async def events():
+        yield "event: state\\ndata: {}\\n\\n"
+        await asyncio.sleep(1.5)
+        yield "event: answer\\ndata: {}\\n\\n"
+
+    return StreamingResponse(events(), media_type="text/event-stream")
+"""
+
+
+@pytest.fixture
+def dist(tmp_path):
+    web = tmp_path / "web"
+    (web / "assets").mkdir(parents=True)
+    (web / "index.html").write_text("<div id=root></div>", encoding="utf-8")
+    (web / "assets" / "app-1a2b.js").write_text("console.log(1)", encoding="utf-8")
+    (tmp_path / "secret.txt").write_text("не отдавать", encoding="utf-8")
+    return web
+
+
+def streamed(status: int, payload: object, headers: dict[str, str] | None = None) -> httpx.Response:
+    """Ответ с телом-потоком, как у настоящего сервиса (тело с json= httpx читает заранее)."""
+    body = json.dumps(payload).encode("utf-8")
+
+    async def chunks():
+        yield body
+
+    return httpx.Response(status, content=chunks(), headers={"content-type": "application/json", **(headers or {})})
+
+
+def make_client(dist, handler):
+    targets = {
+        "/bank/api": ("http://bank.test", "Банк А"),
+        "/agent/api": ("http://agent.test", "Помощник"),
+        "/bank-b/api": ("http://bankb.test", "Банк Б"),
+        "/registry/api": ("http://registry.test", "Реестры"),
+    }
+    app = serve.create_app(web_dist=dist, admin_dist=dist / "nope", targets=targets,
+                           transport=httpx.MockTransport(handler))  # fmt: skip
+    return TestClient(app)
+
+
+def test_prefix_is_stripped_and_request_forwarded(dist):
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["auth"] = request.headers.get("authorization")
+        seen["body"] = request.content
+        return streamed(201, {"ok": True}, {"X-Trace-Id": "tr_1"})
+
+    with make_client(dist, handler) as client:
+        resp = client.post("/agent/api/v1/chat?x=1", json={"message": "Сколько у меня денег?"},
+                           headers={"Authorization": "Bearer t"})  # fmt: skip
+    assert resp.status_code == 201 and resp.json() == {"ok": True}
+    assert resp.headers["x-trace-id"] == "tr_1"
+    assert seen["url"] == "http://agent.test/v1/chat?x=1"
+    assert seen["auth"] == "Bearer t"
+    assert "Сколько у меня денег?" in seen["body"].decode("utf-8")
+
+
+def test_every_prefix_goes_to_its_service(dist):
+    hosts = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hosts.append((request.url.host, request.url.path))
+        return streamed(200, {})
+
+    with make_client(dist, handler) as client:
+        for path in ("/bank/api/health", "/agent/api/health", "/bank-b/api/health", "/registry/api/health"):
+            assert client.get(path).status_code == 200
+    assert hosts == [("bank.test", "/health"), ("agent.test", "/health"), ("bankb.test", "/health"),
+                     ("registry.test", "/health")]  # fmt: skip
+
+
+def test_service_down_gives_clear_error(dist):
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("отказ", request=request)
+
+    with make_client(dist, handler) as client:
+        resp = client.get("/bank/api/v1/accounts")
+    assert resp.status_code == 502
+    err = resp.json()["error"]
+    assert err["code"] == "SERVICE_UNAVAILABLE" and "Банк А" in err["message"]
+
+
+def test_static_files_and_spa_fallback(dist):
+    with make_client(dist, lambda r: httpx.Response(500)) as client:
+        index = client.get("/")
+        assert index.status_code == 200 and "root" in index.text
+        assert client.get("/documents/doc_1").text == index.text  # маршрут интерфейса
+        asset = client.get("/assets/app-1a2b.js")
+        assert asset.status_code == 200 and "immutable" in asset.headers["cache-control"]
+        assert client.get("/assets/missing.js").status_code == 404
+        for sneaky in ("/../secret.txt", "/..%2Fsecret.txt", "/assets/..%2F..%2Fsecret.txt"):
+            assert "не отдавать" not in client.get(sneaky).text
+        assert client.get("/_serve/health").json()["web_built"] is True
+
+
+def test_not_built_is_explained(tmp_path):
+    with make_client(tmp_path / "empty", lambda r: httpx.Response(500)) as client:
+        resp = client.get("/")
+    assert resp.status_code == 503 and "npm run build" in resp.json()["error"]["message"]
+
+
+def test_safe_file_blocks_traversal(dist):
+    assert serve.safe_file(dist, "index.html") is not None
+    assert serve.safe_file(dist, "../secret.txt") is None
+
+
+def test_upstreams_from_port_base():
+    table = serve.upstreams({"HW_PORT_BASE": "8260"})
+    assert table["/bank/api"][0] == "http://127.0.0.1:8260"
+    assert table["/agent/api"][0] == "http://127.0.0.1:8261"
+    assert table["/registry/api"][0] == "http://127.0.0.1:8263"
+    assert serve.upstreams({"HW_AGENT_URL": "http://x:1/"})["/agent/api"][0] == "http://x:1"
+
+
+def _wait(port: int, proc: subprocess.Popen, path: str) -> None:
+    deadline = time.monotonic() + 30
+    while True:
+        assert proc.poll() is None, "процесс упал при запуске"
+        try:
+            if httpx.get(f"http://127.0.0.1:{port}{path}", timeout=1).status_code < 500:
+                return
+        except httpx.HTTPError:
+            pass
+        assert time.monotonic() < deadline, "не поднялся за 30 секунд"
+        time.sleep(0.3)
+
+
+def test_sse_is_not_buffered(tmp_path, dist):
+    """Первое событие доходит через serve.py сразу, а не вместе с последним через полторы секунды."""
+    (tmp_path / "up").mkdir()
+    (tmp_path / "up" / "main.py").write_text(SSE_APP, encoding="utf-8")
+    python, _ = hwcommon.tools_python()
+    up_port, front_port = free_port(), free_port()
+    env = hwcommon.base_env({"HW_AGENT_URL": f"http://127.0.0.1:{up_port}"})
+    procs = []
+    try:
+        procs.append(subprocess.Popen(
+            [python, "-m", "uvicorn", "--app-dir", str(tmp_path / "up"), "main:app", "--port", str(up_port)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, **hwcommon.group_kwargs(),
+        ))  # fmt: skip
+        procs.append(subprocess.Popen(
+            [python, str(hwcommon.ROOT / "scripts" / "serve.py"), "--port", str(front_port)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, **hwcommon.group_kwargs(),
+        ))  # fmt: skip
+        _wait(up_port, procs[0], "/health")
+        _wait(front_port, procs[1], "/_serve/health")
+        start = time.monotonic()
+        arrivals = []
+        url = f"http://127.0.0.1:{front_port}/agent/api/v1/chat/stream"
+        with httpx.stream("POST", url, json={}, timeout=10) as resp:
+            assert resp.headers["content-type"].startswith("text/event-stream")
+            for line in resp.iter_lines():
+                if line.startswith("event:"):
+                    arrivals.append((line, time.monotonic() - start))
+        assert [a[0] for a in arrivals] == ["event: state", "event: answer"]
+        # Буферизация склеила бы события: оба пришли бы вместе. Между ними должна остаться пауза сервиса.
+        gap = arrivals[1][1] - arrivals[0][1]
+        assert gap >= 1.0, f"события пришли вместе — ответ буферизуется: {arrivals}"
+    finally:
+        for proc in procs:
+            hwcommon.kill_tree(proc)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", front_port))  # порт освобождён: процессов не осталось

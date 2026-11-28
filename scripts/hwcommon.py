@@ -224,6 +224,32 @@ def port_busy(port: int, host: str = "127.0.0.1") -> bool:
     return False
 
 
+def pid_alive(pid: int) -> bool:
+    """Жив ли процесс. На Windows — через OpenProcess: os.kill(pid, 0) там не проверка, а остановка."""
+    if pid <= 0:
+        return False
+    if IS_WIN:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+            return bool(ok) and code.value == 259  # STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 def group_kwargs() -> dict[str, object]:
     """Дочерний процесс — в своей группе: так его можно погасить вместе со всеми потомками."""
     if IS_WIN:

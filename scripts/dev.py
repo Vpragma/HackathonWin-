@@ -4,7 +4,11 @@
     py scripts/dev.py --role dev-web   # роль: порты от её базы (8230…, интерфейс 8235)
     py scripts/dev.py --check          # поднять, убедиться, что всё отвечает, погасить; итог DEV=OK|FAIL
     py scripts/dev.py --stub           # модель-заглушка, даже если ключ есть
-    py scripts/dev.py --release        # интерфейс из готовой сборки apps/web/dist через scripts/serve.py
+    py scripts/dev.py --release        # интерфейс — сборка для показа (scripts/serve.py); у человека по умолчанию
+    py scripts/dev.py --dev            # интерфейс — сервер разработки Vite; у ролей по умолчанию
+
+Повторный запуск, пока работает первый, ничего не запускает: показывает адрес и открывает браузер.
+Сборка для показа пересобирается сама, если исходники интерфейса или texts/ новее неё.
 
 Чего ещё нет в проекте, скрипт пропускает с пометкой. Занятый порт — понятное сообщение и выход без запуска.
 Журналы сервисов — logs/<профиль>/<сервис>.log. Остановить — Ctrl+C или закрыть окно.
@@ -15,6 +19,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -95,23 +100,75 @@ def python_unit(svc: hw.Service, profile: hw.Profile, python: str) -> Unit | Mis
     return Unit(svc.name, svc.title, port, url, url, args)
 
 
-def web_unit(profile: hw.Profile, python: str, release: bool) -> Unit | Missing:
+# Что входит в сборку интерфейса: если что-то из этого новее сборки — пересобираем перед показом.
+WEB_SOURCES = (
+    "apps/web/src",
+    "apps/web/public",
+    "apps/web/index.html",
+    "apps/web/package.json",
+    "apps/web/vite.config.ts",
+    "apps/web/tsconfig.json",
+    "texts",
+)
+
+
+def newest_mtime(paths: list[Path]) -> float:
+    newest = 0.0
+    for base in paths:
+        if base.is_file():
+            newest = max(newest, base.stat().st_mtime)
+        elif base.is_dir():
+            for f in base.rglob("*"):
+                if f.is_file() and "node_modules" not in f.parts:
+                    newest = max(newest, f.stat().st_mtime)
+    return newest
+
+
+def build_is_stale() -> bool:
+    index = ROOT / hw.WEB_DIR / "dist" / "index.html"
+    if not index.is_file():
+        return True
+    return newest_mtime([ROOT / p for p in WEB_SOURCES]) > index.stat().st_mtime
+
+
+def ensure_build(env: dict[str, str], force: bool = False) -> tuple[bool, str]:
+    """Собрать интерфейс, если сборки нет или она старее исходников. (есть ли что показывать, пояснение)."""
+    web = ROOT / hw.WEB_DIR
+    dist = web / "dist" / "index.html"
+    npm = shutil.which("npm")
+    if npm is None or not (web / "node_modules").is_dir():
+        if dist.is_file():
+            return True, "показываю готовую сборку (пересобрать нечем: нет npm install в apps/web)"
+        return False, "интерфейс не собран и собрать нечем: выполните py scripts/setup.py"
+    if not force and not build_is_stale():
+        return True, "сборка свежая"
+    print("Собираю интерфейс (до минуты)…", flush=True)
+    res = hw.run_capture([npm, "run", "build"], cwd=web, env=env, timeout=600)
+    if res.code == 0:
+        return True, "интерфейс собран"
+    print("Сборка интерфейса не прошла:")
+    for line in hw.tail(res.output, 25).splitlines():
+        print(f"    {line}")
+    if dist.is_file():
+        return True, "сборка не прошла — показываю прошлую сборку"
+    return False, "сборка не прошла, а прошлой сборки нет"
+
+
+def web_unit(profile: hw.Profile, python: str, mode: str) -> Unit | Missing:
+    """Интерфейс: mode="release" — сборка через scripts/serve.py, mode="dev" — сервер разработки Vite."""
     web = ROOT / hw.WEB_DIR
     title = "Интерфейс"
     port = profile.web_port
     url = f"http://127.0.0.1:{port}"
     if not (web / "package.json").is_file():
         return Missing(title, f"ещё не написан ({hw.WEB_DIR})")
-    serve = ROOT / "scripts" / "serve.py"
-    dist = web / "dist" / "index.html"
     has_modules = (web / "node_modules").is_dir()
-    if release or not has_modules:
-        if dist.is_file() and serve.is_file():
-            args = [python, str(serve), "--port", str(port)]
-            return Unit("web", title + " (сборка)", port, url, profile.web_url, args, ready_s=PY_READY_S,
-                        health_path="/")  # fmt: skip
-        if release:
-            return Missing(title, "нет сборки apps/web/dist — выполните npm run build в apps/web")
+    if mode == "release":
+        if not has_modules and not (web / "dist" / "index.html").is_file():
+            return Missing(title, "не собран и собрать нечем: выполните py scripts/setup.py")
+        args = [python, str(ROOT / "scripts" / "serve.py"), "--port", str(port)]
+        return Unit("web", title, port, url, profile.web_url, args, health_path="/_serve/health")
+    if not has_modules:
         return Missing(title, "зависимости не установлены: npm install --no-audit --no-fund в apps/web")
     npm = shutil.which("npm")
     if npm is None:
@@ -123,7 +180,37 @@ def web_unit(profile: hw.Profile, python: str, release: bool) -> Unit | Missing:
     if "dev" not in scripts:
         return Missing(title, "в apps/web/package.json нет скрипта dev")
     args = [npm, "run", "dev", "--", "--port", str(port), "--strictPort", "--host", "127.0.0.1"]
+    title += " (разработка)"
     return Unit("web", title, port, url, profile.web_url, args, cwd=web, ready_s=WEB_READY_S, health_path="/")
+
+
+# --- Уже запущен? -----------------------------------------------------------------------------------
+def state_path(profile: hw.Profile) -> Path:
+    return profile.logs_dir / "running.json"
+
+
+def read_running(profile: hw.Profile) -> dict | None:
+    """Сведения о работающем запуске этого профиля или None, если его нет."""
+    try:
+        state = json.loads(state_path(profile).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(state, dict) or not hw.pid_alive(int(state.get("pid") or 0)):
+        return None
+    return state
+
+
+def write_running(profile: hw.Profile, address: str, units: list[Unit]) -> None:
+    state = {"pid": os.getpid(), "address": address, "ports": [u.port for u in units]}
+    profile.logs_dir.mkdir(parents=True, exist_ok=True)
+    state_path(profile).write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+
+
+def clear_running(profile: hw.Profile) -> None:
+    path = state_path(profile)
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        if json.loads(path.read_text(encoding="utf-8")).get("pid") == os.getpid():
+            path.unlink()
 
 
 # --- Запуск и остановка -----------------------------------------------------------------------------
@@ -248,22 +335,40 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true", help="поднять, проверить, погасить; итог DEV=OK|FAIL")
     parser.add_argument("--no-browser", action="store_true", help="не открывать браузер")
     parser.add_argument("--stub", action="store_true", help="модель-заглушка, даже если ключ есть")
-    parser.add_argument("--release", action="store_true", help="интерфейс из готовой сборки apps/web/dist")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--release", action="store_true", help="интерфейс — сборка для показа (у человека по умолчанию)")
+    mode.add_argument("--dev", action="store_true", help="интерфейс — сервер разработки Vite (у ролей по умолчанию)")
     parser.add_argument("--only", help="только эти сервисы через запятую: mockbank,agent,web")
     args = parser.parse_args(argv)
+
+    def fail(code: int) -> int:
+        if args.check:
+            print("DEV=FAIL")
+        return code
 
     try:
         profile = hw.current_profile(args.role)
     except ValueError as exc:
         print(exc)
-        return 2
+        return fail(2)
     python, has_venv = hw.tools_python()
+    web_mode = "release" if args.release else "dev" if args.dev else ("release" if profile.is_human else "dev")
     who = "человек" if profile.is_human else f"роль {profile.name}"
     print(f"== Запуск проекта: {who}, порты от {profile.port_base}, интерфейс на {profile.web_port} ==")
+
+    running = None if args.check else read_running(profile)
+    if running:
+        address = running.get("address") or profile.web_url
+        print(f"Проект уже запущен в другом окне. Адрес: {address}")
+        print("Второй раз не запускаю. Чтобы перезапустить — закройте то окно и запустите снова.")
+        if not args.no_browser and profile.is_human:
+            with contextlib.suppress(Exception):
+                webbrowser.open(address)
+        return 0
+
     if not has_venv:
-        print("Нет папки .venv с зависимостями Python. Её создаёт установка — см. docs/09-deploy.md.")
-        print("DEV=FAIL" if args.check else "")
-        return 1
+        print("Нет папки .venv с зависимостями Python. Выполните один раз: py scripts/setup.py (docs/09-deploy.md).")
+        return fail(1)
 
     wanted = {x.strip() for x in args.only.split(",")} if args.only else None
     units: list[Unit] = []
@@ -271,7 +376,7 @@ def main(argv: list[str] | None = None) -> int:
     candidates: list[tuple[str, Unit | Missing]] = [
         (svc.name, python_unit(svc, profile, python)) for svc in hw.SERVICES
     ]
-    candidates.append(("web", web_unit(profile, python, args.release)))
+    candidates.append(("web", web_unit(profile, python, web_mode)))
     for name, item in candidates:
         if wanted is not None and name not in wanted:
             continue
@@ -281,16 +386,25 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  пропуск: {item.title} — {item.why}")
     if not units:
         print("Запускать пока нечего: ни один сервис ещё не написан.")
-        print("DEV=FAIL" if args.check else "")
-        return 3
+        return fail(3)
 
     busy = busy_ports(units)
     if busy:
         print_busy(busy, profile)
-        print("DEV=FAIL" if args.check else "")
-        return 2
+        return fail(2)
 
     env = service_env(profile, stub=args.stub or args.check)
+    front = next((u for u in units if u.name == "web"), None)
+    if front is not None and web_mode == "release":
+        ok, note = ensure_build(env)
+        print(f"  интерфейс: {note}")
+        if not ok:
+            units.remove(front)
+            front = None
+            if not units:
+                return fail(1)
+
+    wrote_state = False
     try:
         for unit in units:
             start(unit, env, profile.logs_dir)
@@ -303,10 +417,10 @@ def main(argv: list[str] | None = None) -> int:
                 if tail_text:
                     for line in tail_text.splitlines():
                         print(f"    {line}")
-            print("DEV=FAIL" if args.check else "Останавливаю всё.")
-            return 1
+            if not args.check:
+                print("Останавливаю всё.")
+            return fail(1)
 
-        front = next((u for u in units if u.name == "web"), None)
         address = front.public_url if front else units[0].public_url
         if args.check:
             problems = probe(units)
@@ -316,6 +430,8 @@ def main(argv: list[str] | None = None) -> int:
             print("DEV=OK" if not problems else "DEV=FAIL")
             return 0 if not problems else 1
 
+        write_running(profile, address, units)
+        wrote_state = True
         print()
         print(f"Готово. Откройте в браузере: {address}")
         print(f"Журналы: {hw.rel(profile.logs_dir)}/")
@@ -336,6 +452,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     finally:
         stop_all(units)
+        if wrote_state:
+            clear_running(profile)
 
 
 if __name__ == "__main__":
