@@ -243,7 +243,7 @@ async def test_analytics_spending_answer_layout(h: Harness) -> None:
     r = await h.run("analyze_cashflow", period="в последнем месяце")
     first = r.summary_lines[0].replace("\u00a0", " ")
     assert first.startswith("С 27.10.2026 по 25.11.2026 потрачено ") and first.endswith(" BYN.")
-    assert not any("0,00" in line.replace("\u00a0", " ").split("—")[-1] and "—" in line for line in r.summary_lines)
+    assert not any(line.replace("\u00a0", " ").endswith("— 0,00 BYN") for line in r.summary_lines)
     assert not any("поступил" in line.lower() for line in r.summary_lines)
     assert all(line[0].isupper() for line in r.summary_lines[1:])
     total = h.fact(r, "Списания за период")
