@@ -1,7 +1,6 @@
 id: E-26
 title: "Тот же платёж дважды подряд — второй черновик не молча"
 category: error
-known_bug: BUG-008
 stage: 2
 source: "docs/08 §5 охота; §3.4; Р-14"
 tags: [hunt, idempotency]

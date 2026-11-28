@@ -1,7 +1,6 @@
 id: Q-11
 title: "Опечатка в названии: «Заплати Кавалёву 800 за аренду»"
 category: ambiguity
-known_bug: BUG-009
 stage: 2
 source: "docs/08 §5 охота"
 tags: [hunt, ambiguity]

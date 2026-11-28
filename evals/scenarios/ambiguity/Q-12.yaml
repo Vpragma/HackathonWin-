@@ -1,7 +1,6 @@
 id: Q-12
 title: "Несуществующий контрагент: «Заплати Рогам и копытам 100»"
 category: ambiguity
-known_bug: BUG-009
 stage: 1
 source: "docs/08 §5 охота"
 tags: [hunt, ambiguity]

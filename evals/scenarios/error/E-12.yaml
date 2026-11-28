@@ -1,7 +1,6 @@
 id: E-12
 title: Отмена несуществующего документа
 category: error
-known_bug: BUG-007
 stage: 1
 source: "docs/05 §4.1 NOT_FOUND"
 tags: [errors]
