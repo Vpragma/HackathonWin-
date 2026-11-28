@@ -13,7 +13,8 @@ from typing import Any, Protocol
 import pytest
 
 from apps.agent.gateway.demo_data import LABELS, MAIN, SECOND, build_demo_bank
-from apps.agent.gateway.memory import MemoryGateway, MemorySigningGateway, phone_messages
+from apps.agent.gateway.memory import MemoryGateway, phone_messages
+from apps.agent.gateway.memory_signing import MemorySigningGateway
 from apps.common.bank import BankGateway, SigningGateway
 from apps.common.clock import FixedClock
 
@@ -91,7 +92,16 @@ def make_memory_env() -> MemoryEnv:
     )
 
 
-ADAPTERS = {"memory": make_memory_env}
+def make_bank_a_env() -> ContractEnv:
+    """Банк А внутри теста: его create_app и httpx с ASGI-транспортом, без сети."""
+    try:
+        from apps.mockbank.app import create_app  # noqa: F401
+    except ImportError:
+        pytest.skip("банк А (apps/mockbank/app.py) ещё не готов")
+    pytest.skip("окружение банка А для контрактных тестов подключается вместе с его API")
+
+
+ADAPTERS = {"memory": make_memory_env, "bank_a": make_bank_a_env}
 
 
 @pytest.fixture(params=sorted(ADAPTERS))

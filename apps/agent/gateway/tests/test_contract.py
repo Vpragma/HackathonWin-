@@ -283,3 +283,31 @@ async def test_flag_invoice_marks_suspicious(env):
         BankErrorCode.NOT_FOUND,
         BankErrorCode.ACCESS_DENIED,
     )
+
+
+async def test_create_document_button_and_code_confirmation(env):
+    from apps.common.bank import DocumentDraftInput
+
+    req = await env.gw.create_document(
+        DocumentDraftInput(type="request", details={"kind": "balance_certificate"}), idempotency_key="k-doc-1"
+    )
+    assert req.confirmation == "button"
+    again = await env.gw.create_document(
+        DocumentDraftInput(type="request", details={"kind": "balance_certificate"}), idempotency_key="k-doc-1"
+    )
+    assert again.id == req.id
+    signed = await env.signer.sign_document(req.id, req.fingerprint, None, None)
+    assert signed.status is DocStatus.SIGNED
+    transfer = await env.gw.create_document(
+        DocumentDraftInput(
+            type="own_transfer",
+            from_account_id=env.labels["@acc_byn"],
+            to_account_id=env.labels["@acc_usd"],
+            amount=Decimal("10.00"),
+        ),
+        idempotency_key="k-doc-2",
+    )
+    assert transfer.confirmation == "code"
+    await expect_error(
+        env.signer.sign_document(transfer.id, transfer.fingerprint, None, None), BankErrorCode.SIGNATURE_INVALID
+    )

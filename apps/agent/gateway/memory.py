@@ -1,4 +1,4 @@
-"""Банк в памяти: вариант `BankGateway` и `SigningGateway` для тестов и демо без сети.
+"""Банк в памяти: вариант `BankGateway` для тестов и демо без сети (подпись — в `memory_signing.py`).
 
 Ведёт себя по тем же правилам, что имитации банка (контрактные тесты одни на все адаптеры):
 - пропуски с правами: `access_token` — чтение и черновики, `sign_token` — подпись, `phone_token` — «телефон»;
@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import hmac
 import itertools
 import secrets
 from dataclasses import dataclass, field
@@ -32,12 +31,12 @@ from apps.common.bank import (
     BankError,
     BankErrorCode,
     ClientProfile,
-    CodeChallenge,
     Counterparty,
     CounterpartyMatch,
     Direction,
     DocStatus,
     Document,
+    DocumentDraftInput,
     FxRate,
     Invoice,
     InvoiceDirection,
@@ -54,10 +53,11 @@ from apps.common.bank import (
     Tariff,
     Transaction,
     canonical_json,
+    confirmation_for,
     fingerprint_of,
 )
 from apps.common.clock import Clock, SystemClock
-from apps.common.money import format_money, q
+from apps.common.money import q
 
 BANK_BIC = "XUCBBY2X"  # вымышленный код банка
 OTHER_BIC = "XOTHBY2X"
@@ -245,7 +245,17 @@ class MemoryBank:
     # --- документы ----------------------------------------------------------------------------------
 
     def _fingerprint(self, client: ClientData, doc: Document) -> str:
-        assert doc.fields is not None and doc.payee is not None
+        if doc.fields is None or doc.payee is None:
+            payload_doc = {
+                "v": 1,
+                "document_id": doc.id,
+                "type": doc.type,
+                "amount": f"{doc.amount:.2f}" if doc.amount is not None else None,
+                "currency": doc.currency.value,
+                "fee": f"{doc.fee:.2f}",
+                "details": doc.details,
+            }
+            return "sha256:" + fingerprint_of(payload_doc)
         account = client.accounts.get(doc.fields.from_account_id)
         payload = {
             "v": 1,
@@ -294,7 +304,9 @@ class MemoryBank:
         self._set_status(doc, DocStatus.REJECTED, reason=code.value)
 
     def _process(self, client: ClientData, doc: Document, until: DocStatus) -> None:
-        assert doc.fields is not None
+        if doc.fields is None:
+            self._set_status(doc, until)
+            return
         account = client.accounts[doc.fields.from_account_id]
         total = q(doc.fields.amount + doc.fee)
         if until is DocStatus.ACCEPTED:
@@ -711,6 +723,7 @@ class MemoryGateway:
             currency=draft.currency,
             fee=fee,
             fingerprint="",
+            confirmation=confirmation_for("budget_payment" if payee.kind == "budget" else "payment_order"),
             created_at=now,
             updated_at=now,
             created_via="agent",
@@ -724,6 +737,45 @@ class MemoryGateway:
         client.documents[doc.id] = doc
         self.bank._idem[(client.profile.id, "create_payment_draft", idempotency_key)] = _Idem(_body_hash(body), doc.id)
         self.bank._fault("create_payment_draft", "after")
+        return self._copy(doc)
+
+    async def create_document(self, draft: DocumentDraftInput, *, idempotency_key: str) -> Document:
+        """Черновик, который не платёж контрагенту. Способ подтверждения ставит банк по типу."""
+        client = self._client("create_document")
+        body = draft.model_dump(mode="json")
+        existing = self._idem_check(client, "create_document", idempotency_key, body)
+        if existing is not None:
+            return self._copy(self.bank._refresh(client, existing))
+        if draft.from_account_id is not None and draft.from_account_id not in client.accounts:
+            raise BankError(BankErrorCode.NOT_FOUND, "Счёт не найден", details={"entity": "account"})
+        if draft.to_account_id is not None and draft.to_account_id not in client.accounts:
+            raise BankError(BankErrorCode.NOT_FOUND, "Счёт не найден", details={"entity": "account"})
+        now = self.bank.clock.now()
+        doc = Document(
+            id=self.bank.next_id("doc"),
+            number=str(next(self.bank._doc_seq)),
+            type=draft.type,
+            title=draft.type,
+            status=DocStatus.DRAFT,
+            details={
+                **draft.details,
+                "from_account_id": draft.from_account_id,
+                "to_account_id": draft.to_account_id,
+                "purpose": draft.purpose,
+            },
+            amount=draft.amount,
+            currency=draft.currency,
+            fingerprint="",
+            confirmation=confirmation_for(draft.type, draft.details),
+            created_at=now,
+            updated_at=now,
+            idempotency_key=idempotency_key,
+            status_history=[StatusChange(status=DocStatus.DRAFT, at=now)],
+            expires_at=now + DRAFT_TTL,
+        )
+        doc.fingerprint = self.bank._fingerprint(client, doc)
+        client.documents[doc.id] = doc
+        self.bank._idem[(client.profile.id, "create_document", idempotency_key)] = _Idem(_body_hash(body), doc.id)
         return self._copy(doc)
 
     async def update_draft(
@@ -797,147 +849,6 @@ class MemoryGateway:
         self.bank._set_status(doc, DocStatus.CANCELLED)
         self.bank._idem[(client.profile.id, "cancel_draft", idempotency_key)] = _Idem(_body_hash(body), doc.id)
         return self._copy(doc)
-
-
-class MemorySigningGateway:
-    """`SigningGateway` банка в памяти: подпись по пропуску «sign»."""
-
-    name = "memory"
-
-    def __init__(self, bank: MemoryBank, sign_token: str) -> None:
-        self.bank = bank
-        self.token = sign_token
-
-    def _client(self, method: str) -> ClientData:
-        client = self.bank.client_for(self.token, "sign")
-        self.bank.calls.append((method, client.profile.id))
-        self.bank._fault(method, "before")
-        return client
-
-    def _doc(self, client: ClientData, document_id: str) -> Document:
-        doc = client.documents.get(document_id)
-        if doc is None:
-            raise BankError(BankErrorCode.NOT_FOUND, "Документ не найден", details={"entity": "document"})
-        return self.bank._refresh(client, doc)
-
-    async def request_signature_code(self, document_id: str, fingerprint: str) -> CodeChallenge:
-        client = self._client("request_signature_code")
-        doc = self._doc(client, document_id)
-        if doc.confirmation == "button":
-            raise BankError(
-                BankErrorCode.SIGNATURE_INVALID,
-                "Этот документ подтверждается кнопкой",
-                details={"reason": "other_document"},
-            )
-        if doc.status not in EDITABLE_STATUSES:
-            raise BankError(
-                BankErrorCode.ALREADY_PROCESSED,
-                "Документ уже нельзя подписать",
-                details={"document_id": doc.id, "status": doc.status.value},
-            )
-        if doc.fingerprint != fingerprint:
-            raise BankError(
-                BankErrorCode.SIGNATURE_INVALID, "Черновик изменился", details={"reason": "fingerprint_changed"}
-            )
-        self.bank._revoke(doc.id)
-        code = f"{secrets.randbelow(1_000_000):06d}"
-        now = self.bank.clock.now()
-        challenge = _Challenge(
-            id=self.bank.next_id("ch"),
-            document_id=doc.id,
-            fingerprint=fingerprint,
-            code_hash=_hash_code(code),
-            expires_at=now + CODE_TTL,
-        )
-        self.bank._challenges[challenge.id] = challenge
-        if doc.status is DocStatus.DRAFT:
-            self.bank._set_status(doc, DocStatus.AWAITING_SIGNATURE)
-        assert doc.fields is not None and doc.payee is not None
-        client.phone.append(
-            PhoneMessage(
-                id=self.bank.next_id("sms"),
-                received_at=now,
-                sender=self.bank.name,
-                text=(
-                    f"Код {code}. Подпись ПП № {doc.number}: {format_money(doc.fields.amount, doc.fields.currency)}, "
-                    f"{doc.payee.name}, отпечаток {fingerprint.split(':')[-1][:8].upper()}. Никому не сообщайте код."
-                ),
-                code=code,
-                document_id=doc.id,
-            )
-        )
-        return CodeChallenge(
-            challenge_id=challenge.id,
-            document_id=doc.id,
-            fingerprint=fingerprint,
-            expires_at=challenge.expires_at,
-            attempts_left=challenge.attempts_left,
-        )
-
-    async def sign_document(
-        self, document_id: str, fingerprint: str, challenge_id: str | None, code: str | None
-    ) -> Document:
-        client = self._client("sign_document")
-        doc = self._doc(client, document_id)
-        if doc.confirmation == "button":
-            return self._confirm_button(doc, fingerprint)
-        if challenge_id is None or code is None:
-            raise BankError(BankErrorCode.SIGNATURE_INVALID, "Нужен одноразовый код", details={"reason": "code_wrong"})
-        if doc.status is not DocStatus.AWAITING_SIGNATURE:
-            raise BankError(
-                BankErrorCode.ALREADY_PROCESSED,
-                "Документ не ждёт подписи",
-                details={"document_id": doc.id, "status": doc.status.value},
-            )
-        ch = self.bank._challenges.get(challenge_id)
-        if ch is None or ch.document_id != doc.id:
-            raise BankError(
-                BankErrorCode.SIGNATURE_INVALID, "Код от другого документа", details={"reason": "other_document"}
-            )
-        if ch.used:
-            raise BankError(BankErrorCode.SIGNATURE_INVALID, "Код уже использован", details={"reason": "code_used"})
-        if ch.revoked or doc.fingerprint != fingerprint or ch.fingerprint != fingerprint:
-            raise BankError(
-                BankErrorCode.SIGNATURE_INVALID, "Черновик изменился", details={"reason": "fingerprint_changed"}
-            )
-        if self.bank.clock.now() >= ch.expires_at:
-            raise BankError(BankErrorCode.SIGNATURE_INVALID, "Код истёк", details={"reason": "code_expired"})
-        if ch.attempts_left <= 0:
-            raise BankError(
-                BankErrorCode.SIGNATURE_INVALID, "Попытки закончились", details={"reason": "attempts_exceeded"}
-            )
-        if not hmac.compare_digest(ch.code_hash, _hash_code(code)):
-            ch.attempts_left -= 1
-            reason = "attempts_exceeded" if ch.attempts_left <= 0 else "code_wrong"
-            raise BankError(
-                BankErrorCode.SIGNATURE_INVALID,
-                "Неверный код",
-                details={"reason": reason, "attempts_left": ch.attempts_left},
-            )
-        ch.used = True
-        self.bank._set_status(doc, DocStatus.SIGNED)
-        return copy.deepcopy(doc)
-
-    def _confirm_button(self, doc: Document, fingerprint: str) -> Document:
-        """Документ, который не платёж, подтверждается кнопкой: без кода, но по тому же отпечатку."""
-        if doc.status not in EDITABLE_STATUSES:
-            raise BankError(
-                BankErrorCode.ALREADY_PROCESSED,
-                "Документ уже обработан",
-                details={"document_id": doc.id, "status": doc.status.value},
-            )
-        if doc.fingerprint != fingerprint:
-            raise BankError(
-                BankErrorCode.SIGNATURE_INVALID, "Черновик изменился", details={"reason": "fingerprint_changed"}
-            )
-        if doc.status is DocStatus.DRAFT:
-            self.bank._set_status(doc, DocStatus.AWAITING_SIGNATURE)
-        self.bank._set_status(doc, DocStatus.SIGNED)
-        return copy.deepcopy(doc)
-
-    async def get_document(self, document_id: str) -> Document:
-        client = self._client("get_document")
-        return copy.deepcopy(self._doc(client, document_id))
 
 
 def _name_score(needle: str, name: str) -> float:

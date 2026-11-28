@@ -1,0 +1,156 @@
+"""Обёртка шлюза банка: каждый вызов — событие журнала `bank_response`, чтение повторяется при недоступности.
+
+Оркестратор и операции работают только с этой обёрткой. Через неё видно, что и когда спросили у банка,
+сколько это заняло и что пришло, а каждый факт ответа ссылается на своё событие (`source_event_id`).
+Методов подписи у обёртки нет, как и у `BankGateway`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from collections.abc import Awaitable, Callable
+from datetime import date
+from decimal import Decimal
+from typing import Any
+
+from pydantic import BaseModel
+
+from apps.agent.obs.journal import TraceLog
+from apps.common.bank import DRAFT_METHODS, READ_METHODS, BankError, BankErrorCode, BankGateway
+
+
+def _plain(value: Any) -> Any:
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json")
+    if isinstance(value, Decimal):
+        return f"{value:.2f}"
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_plain(v) for v in value]
+    return value
+
+
+def brief_of(result: Any) -> str:
+    if isinstance(result, list):
+        return f"записей: {len(result)}"
+    if isinstance(result, BaseModel):
+        ident = getattr(result, "id", None) or getattr(result, "account_id", None) or ""
+        status = getattr(result, "status", None)
+        extra = f", статус {status.value if hasattr(status, 'value') else status}" if status else ""
+        return f"{type(result).__name__} {ident}{extra}".strip()
+    return type(result).__name__
+
+
+class JournaledGateway:
+    """Тот же интерфейс `BankGateway`, но с журналом и повтором чтения."""
+
+    def __init__(
+        self,
+        inner: BankGateway,
+        log: TraceLog,
+        *,
+        read_attempts: int = 3,
+        backoff_s: tuple[float, ...] = (0.2, 0.6),
+        step: str | None = None,
+        parent_id: str | None = None,
+        calls: list[tuple[str, dict[str, Any]]] | None = None,
+    ) -> None:
+        self._inner = inner
+        self._log = log
+        self.read_attempts = max(1, read_attempts)
+        self.backoff_s = backoff_s
+        self.step = step
+        self.parent_id = parent_id
+        self.last_event_id: str | None = None
+        # общий для всех шагов запроса список вызовов: по нему ищут повторы и считают цепочку
+        self.calls: list[tuple[str, dict[str, Any]]] = calls if calls is not None else []
+
+    def for_step(self, step: str | None, parent_id: str | None) -> JournaledGateway:
+        """Отдельный вид на тот же банк для одного шага: параллельные шаги не путают свои события."""
+        return JournaledGateway(
+            self._inner,
+            self._log,
+            read_attempts=self.read_attempts,
+            backoff_s=self.backoff_s,
+            step=step,
+            parent_id=parent_id,
+            calls=self.calls,
+        )
+
+    async def tracked(self, name: str, *args: Any, **kwargs: Any) -> tuple[Any, str | None]:
+        """Вызов и номер его события журнала — для `Fact.source_event_id`."""
+        if name not in READ_METHODS and name not in DRAFT_METHODS:
+            raise AttributeError(name)
+        holder: dict[str, str | None] = {}
+        result = await self._call(name, getattr(self._inner, name), args, kwargs, holder)
+        return result, holder.get("event_id")
+
+    def __getattr__(self, name: str) -> Callable[..., Awaitable[Any]]:
+        if name not in READ_METHODS and name not in DRAFT_METHODS:
+            raise AttributeError(name)
+        method = getattr(self._inner, name)
+
+        async def call(*args: Any, **kwargs: Any) -> Any:
+            return await self._call(name, method, args, kwargs)
+
+        return call
+
+    async def _call(
+        self,
+        name: str,
+        method: Callable[..., Awaitable[Any]],
+        args: tuple,
+        kwargs: dict,
+        holder: dict[str, str | None] | None = None,
+    ) -> Any:
+        params = {f"arg{i}": _plain(a) for i, a in enumerate(args)} | {k: _plain(v) for k, v in kwargs.items()}
+        self.calls.append((name, params))
+        attempts = self.read_attempts if name in READ_METHODS else 1
+        for attempt in range(1, attempts + 1):
+            started = time.perf_counter()
+            try:
+                result = await method(*args, **kwargs)
+            except BankError as err:
+                ms = int((time.perf_counter() - started) * 1000)
+                retry = err.code is BankErrorCode.BANK_UNAVAILABLE and attempt < attempts
+                ev = self._log.emit(
+                    "bank_response",
+                    "bank",
+                    tool=name,
+                    step=self.step,
+                    parent_id=self.parent_id,
+                    input=params,
+                    status="error",
+                    error_code=err.code.value,
+                    duration_ms=ms,
+                    result_brief=(f"попытка {attempt}: {err.message}" + (", повторяю" if retry else ""))[:300],
+                )
+                self.last_event_id = ev.event_id
+                if holder is not None:
+                    holder["event_id"] = ev.event_id
+                if retry:
+                    await asyncio.sleep(
+                        self.backoff_s[min(attempt - 1, len(self.backoff_s) - 1)] if self.backoff_s else 0
+                    )
+                    continue
+                raise
+            ms = int((time.perf_counter() - started) * 1000)
+            ev = self._log.emit(
+                "bank_response",
+                "bank",
+                tool=name,
+                step=self.step,
+                parent_id=self.parent_id,
+                input=params,
+                duration_ms=ms,
+                result_brief=brief_of(result) + (f" (с попытки {attempt})" if attempt > 1 else ""),
+            )
+            self.last_event_id = ev.event_id
+            if holder is not None:
+                holder["event_id"] = ev.event_id
+            return result
+        raise BankError(BankErrorCode.BANK_UNAVAILABLE, "Банк не ответил")  # pragma: no cover
