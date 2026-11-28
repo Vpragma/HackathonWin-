@@ -1,0 +1,176 @@
+"""Что получает обработчик операции и что он возвращает.
+
+`OpContext` — только чтение и черновики: шлюз банка с журналом, метки, часы, книга фактов. Модуля подписи,
+`SigningGateway` и пропусков здесь нет и взять неоткуда (docs/05, раздел 5; тест в tools/tests).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+from typing import Any, Literal
+
+from apps.agent.gateway.journaled import JournaledGateway
+from apps.agent.obs.journal import TraceLog
+from apps.agent.privacy.labeler import Labeler
+from apps.common.agent_response import Assumption, Check, ErrorInfo, Fact, Option
+from apps.common.bank import Document
+from apps.common.clock import Clock
+from apps.common.money import Currency, format_amount, format_date, format_money, q
+from apps.common.settings import Settings
+
+
+class FactBook:
+    """Факты одного запроса. Номера f1, f2… сквозные: на них ссылаются шаги, проверки и текст ответа."""
+
+    def __init__(self) -> None:
+        self.facts: list[Fact] = []
+
+    def _add(self, **kwargs: Any) -> Fact:
+        fact = Fact(id=f"f{len(self.facts) + 1}", **kwargs)
+        self.facts.append(fact)
+        return fact
+
+    def money(
+        self,
+        label: str,
+        amount: Decimal,
+        currency: Currency | str = Currency.BYN,
+        *,
+        step: str | None,
+        event: str | None,
+        source: str = "bank",
+        derived_from: list[str] | None = None,
+        formula: str | None = None,
+    ) -> Fact:
+        code = currency.value if isinstance(currency, Currency) else str(currency)
+        return self._add(
+            label=label,
+            value=format_amount(amount),
+            raw=f"{q(amount):.2f}",
+            unit=code,
+            kind="money",
+            source=source,
+            source_step_id=step,
+            source_event_id=event,
+            derived_from=derived_from or [],
+            formula=formula,
+        )
+
+    def date(self, label: str, value: date, *, step: str | None, event: str | None, source: str = "bank") -> Fact:
+        return self._add(
+            label=label,
+            value=format_date(value),
+            raw=value.isoformat(),
+            kind="date",
+            source=source,
+            source_step_id=step,
+            source_event_id=event,
+        )
+
+    def count(self, label: str, n: int, *, step: str | None, event: str | None, source: str = "bank") -> Fact:
+        return self._add(
+            label=label,
+            value=str(n),
+            raw=str(n),
+            kind="count",
+            source=source,
+            source_step_id=step,
+            source_event_id=event,
+        )
+
+    def text(
+        self,
+        label: str,
+        value: str,
+        *,
+        step: str | None,
+        event: str | None,
+        source: str = "bank",
+        raw: str | None = None,
+    ) -> Fact:
+        return self._add(
+            label=label,
+            value=value,
+            raw=raw if raw is not None else value,
+            kind="text",
+            source=source,
+            source_step_id=step,
+            source_event_id=event,
+        )
+
+    def by_id(self, fact_id: str) -> Fact | None:
+        for f in self.facts:
+            if f.id == fact_id:
+                return f
+        return None
+
+
+@dataclass
+class Clarification:
+    """Уточняющий вопрос. Варианты строит код; выбор человека код подставит сам (`resolve`)."""
+
+    topic: str  # counterparty | amount | account | purpose | period | reference | not_understood
+    question: str
+    reason: str
+    options: list[Option]
+    operation: str
+
+
+@dataclass
+class SessionView:
+    """Что операция знает о диалоге: последние упомянутые сущности и выбор человека из уточнения."""
+
+    last_counterparty_id: str | None = None
+    last_document_id: str | None = None
+    resolved: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class OpResult:
+    status: Literal["ok", "clarification", "error"] = "ok"
+    brief: str = ""
+    fact_ids: list[str] = field(default_factory=list)
+    checks: list[Check] = field(default_factory=list)
+    assumptions: list[Assumption] = field(default_factory=list)
+    clarification: Clarification | None = None
+    error: ErrorInfo | None = None
+    data_for_model: dict[str, Any] = field(default_factory=dict)
+    document: Document | None = None  # созданный или затронутый черновик — ждёт подписи
+    summary_lines: list[str] = field(default_factory=list)  # строки итога из шаблонов, числа — факты
+    summary_key: str | None = None  # шаблон итога для ответа, если эта операция главная
+
+
+@dataclass
+class OpContext:
+    gw: JournaledGateway
+    log: TraceLog
+    labeler: Labeler
+    clock: Clock
+    settings: Settings
+    facts: FactBook
+    session: SessionView
+    step_id: str
+    session_id: str
+    turn: int
+    trace_id: str
+
+    @property
+    def today(self) -> date:
+        return self.clock.today()
+
+    def idempotency_key(self, operation: str, args: dict[str, Any]) -> str:
+        """Ключ строит код: повтор того же действия в этом ходе даёт тот же ключ, и банк не создаст второй документ."""
+        payload = json.dumps(
+            {"s": self.session_id, "t": self.turn, "op": operation, "a": args},
+            sort_keys=True,
+            ensure_ascii=False,
+            default=str,
+        )
+        return "ag_" + hashlib.sha256(payload.encode("utf-8")).hexdigest()[:40]
+
+    def money_text(self, amount: Decimal, currency: Currency | str = Currency.BYN) -> str:
+        return format_money(amount, currency)

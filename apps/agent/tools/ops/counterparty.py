@@ -1,0 +1,126 @@
+"""Операция 6: поиск контрагента и его реквизиты (READ).
+
+Один подходящий — это факт, и он назван в ответе. Несколько похожих — вопрос с вариантами (Р-09):
+для платежа помощник не выбирает наугад.
+"""
+
+from __future__ import annotations
+
+from pydantic import Field
+
+from apps.agent import texts
+from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.registry import Operation, OpInput
+from apps.common.agent_response import Option
+from apps.common.bank import Counterparty, CounterpartyMatch
+from apps.common.money import format_date
+from apps.common.operations import RiskClass
+
+GOOD_SCORE = 0.85
+
+
+class FindCounterpartyInput(OpInput):
+    query: str = Field(min_length=1, max_length=200, description="Метка контрагента, название, УНП или IBAN")
+
+
+def counterparty_row(cp: Counterparty) -> dict:
+    return {
+        "counterparty_id": cp.id,
+        "name": cp.name,
+        "kind": cp.kind,
+        "unp": cp.unp,
+        "iban": cp.iban,
+        "bank": cp.bank_name,
+        "payments_count": cp.payments_count,
+        "last_payment_at": cp.last_payment_at.isoformat() if cp.last_payment_at else None,
+        "usual_amount": f"{cp.usual_amount:.2f}" if cp.usual_amount is not None else None,
+        "is_new": cp.is_new,
+    }
+
+
+def pick(matches: list[CounterpartyMatch]) -> list[CounterpartyMatch]:
+    """Подходящие варианты: явный лидер — один; иначе все с высоким сходством."""
+    good = [m for m in matches if m.score >= GOOD_SCORE]
+    if len(good) >= 2 and good[0].score >= 0.95 and good[1].score < 0.9:
+        return good[:1]
+    return good
+
+
+def option_for(cp: Counterparty, i: int) -> Option:
+    label = texts.t("clarify.counterparty.option", counterparty=cp.name, unp=cp.unp or "—")
+    if cp.last_payment_at:
+        hint = texts.t("clarify.counterparty.option_hint_paid", date=format_date(cp.last_payment_at))
+    else:
+        hint = texts.t("clarify.counterparty.option_hint_new")
+    return Option(id=f"o{i}", label=label, hint=hint, payload={"counterparty_id": cp.id})
+
+
+async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpResult:
+    result = OpResult(summary_key="answer")
+    query = ctx.labeler.unmask_text(args.query).strip()
+    chosen = ctx.session.resolved.get("counterparty_id")
+    if chosen:
+        cp, ev = await ctx.gw.tracked("get_counterparty", chosen)
+        matches = [CounterpartyMatch(counterparty=cp, score=1.0, matched_by="name")]
+    else:
+        matches, ev = await ctx.gw.tracked("search_counterparties", query)
+        matches = pick(matches)
+    for m in matches:
+        ctx.labeler.register_counterparty(m.counterparty.name, m.counterparty.unp, m.counterparty.iban)
+
+    if not matches:
+        result.brief = texts.t("operations.find_counterparty.brief_none", query=query)
+        result.summary_lines = [texts.t("summary.nothing_found", query=query)]
+        result.data_for_model = {"matches": [], "query": query}
+        return result
+
+    if len(matches) > 1:
+        options = [option_for(m.counterparty, i + 1) for i, m in enumerate(matches)]
+        options.append(Option(id="other", label=texts.t("clarify.other"), payload={"action": "other"}))
+        result.status = "clarification"
+        result.brief = texts.t("operations.find_counterparty.brief_many", count=len(matches))
+        ctx.facts.count("Похожих контрагентов", len(matches), step=ctx.step_id, event=ev)
+        result.clarification = Clarification(
+            topic="counterparty",
+            question=texts.t("clarify.counterparty.question"),
+            reason=texts.t("clarify.counterparty.why"),
+            options=options,
+            operation="find_counterparty",
+        )
+        result.data_for_model = {"matches": [counterparty_row(m.counterparty) for m in matches], "ambiguous": True}
+        return result
+
+    cp = matches[0].counterparty
+    ctx.session.last_counterparty_id = cp.id
+    name_fact = ctx.facts.text("Контрагент", cp.name, step=ctx.step_id, event=ev)
+    result.fact_ids.append(name_fact.id)
+    if cp.unp:
+        result.fact_ids.append(ctx.facts.text("УНП", cp.unp, step=ctx.step_id, event=ev).id)
+    result.fact_ids.append(ctx.facts.text("Счёт получателя", cp.iban, step=ctx.step_id, event=ev).id)
+    result.brief = texts.t("operations.find_counterparty.brief", counterparty=cp.name)
+    result.summary_lines = [result.brief]
+    if cp.payments_count and cp.last_payment_at:
+        ctx.facts.count("Платежей этому получателю", cp.payments_count, step=ctx.step_id, event=ev)
+        ctx.facts.date("Последний платёж", cp.last_payment_at, step=ctx.step_id, event=ev)
+        result.summary_lines.append(
+            texts.t("step_results.counterparty_history", count=cp.payments_count, date=format_date(cp.last_payment_at))
+        )
+    else:
+        result.summary_lines.append(texts.t("step_results.counterparty_new"))
+    result.data_for_model = {"matches": [counterparty_row(cp)]}
+    return result
+
+
+OPERATION = Operation(
+    name="find_counterparty",
+    catalog_no=6,
+    risk=RiskClass.READ,
+    input_model=FindCounterpartyInput,
+    handler=find_counterparty,
+    description_for_model=(
+        "Найти контрагента в справочнике банка по названию, метке, УНП или счёту и показать реквизиты. "
+        "Перед платежом всегда сначала найди получателя этой операцией."
+    ),
+    section="counterparties",
+    example="Покажи реквизиты Белмебельторга",
+)

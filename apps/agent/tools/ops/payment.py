@@ -1,0 +1,415 @@
+"""Операция 9: платёж контрагенту — только черновик (DRAFT). Подписывает человек в интерфейсе банка.
+
+Код решает, можно ли: сумма, счёт списания, остаток с комиссией и лимиты (комиссию и нехватку считает банк
+в `precheck_payment`, Р-13). При нехватке денег черновик не создаётся — помощник называет сумму нехватки
+и варианты. Получателя и сумму помощник не угадывает никогда (Р-09): нет — вопрос с вариантами.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from decimal import Decimal
+
+from pydantic import Field
+
+from apps.agent import texts
+from apps.agent.explain.errors import explain_bank_error
+from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.registry import Operation, OpInput
+from apps.common.agent_response import Assumption, Check, Option
+from apps.common.bank import Account, BankError, BankErrorCode, Counterparty, Document, Invoice, PaymentDraftInput
+from apps.common.money import Currency, format_date, format_money, parse_amount, q
+from apps.common.operations import RiskClass
+
+
+class CreatePaymentDraftInput(OpInput):
+    counterparty_id: str | None = Field(default=None, description="Получатель cp_… из find_counterparty")
+    amount: str | None = Field(default=None, description="Сумма, как назвал человек: «800», «1 250,50». Не придумывай")
+    purpose: str | None = Field(default=None, max_length=210, description="Назначение платежа")
+    from_account_id: str | None = Field(default=None, description="Счёт списания acc_…; не указан — выберет код")
+    invoice_number: str | None = Field(
+        default=None, max_length=20, description="Номер счёта на оплату, если платим по счёту"
+    )
+    urgent: bool = Field(default=False, description="Срочный платёж")
+
+
+def _check(code: str, result: str, fact_ids: list[str] | None = None, **values: object) -> Check:
+    text = texts.t_or(f"checks.{code}.{result}", texts.t_or(f"checks.{code}.title", code), **values)
+    return Check(code=code, result=result, text=text, fact_ids=fact_ids or [], source="policy")  # type: ignore[arg-type]
+
+
+async def _resolve_counterparty(ctx: OpContext, raw: str | None) -> Counterparty | OpResult:
+    value = ctx.session.resolved.get("counterparty_id") or raw or ctx.session.last_counterparty_id
+    if not value:
+        return OpResult(
+            status="error",
+            error=explain_bank_error(
+                BankError(BankErrorCode.NOT_FOUND, details={"entity": "counterparty"}),
+                values={"query": "", "place": ""},
+            ),
+        )
+    value = ctx.labeler.unmask_text(value).strip()
+    if not value.startswith("cp"):
+        matches = [m for m in await ctx.gw.search_counterparties(value) if m.score >= 0.85]
+        if len(matches) != 1:
+            return OpResult(
+                status="error",
+                error=explain_bank_error(
+                    BankError(
+                        BankErrorCode.AMBIGUOUS if matches else BankErrorCode.NOT_FOUND,
+                        details={"entity": "counterparty"},
+                    ),
+                    values={"query": value, "place": ""},
+                ),
+            )
+        value = matches[0].counterparty.id
+    cp = await ctx.gw.get_counterparty(value)
+    ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
+    ctx.session.last_counterparty_id = cp.id
+    return cp
+
+
+async def _find_invoice(ctx: OpContext, cp: Counterparty, number: str | None) -> Invoice | None:
+    if not number:
+        return None
+    invoices = await ctx.gw.list_invoices("incoming", counterparty_id=cp.id)
+    for inv in invoices:
+        if inv.number == number.strip().lstrip("№ ").strip():
+            return inv
+    return None
+
+
+def _clarify_amount(ctx: OpContext, cp: Counterparty, invoice: Invoice | None) -> OpResult:
+    options: list[Option] = []
+    if invoice is not None:
+        options.append(
+            Option(
+                id="o1",
+                label=texts.t(
+                    "clarify.amount.option_invoice", amount=format_money(invoice.amount), invoice_number=invoice.number
+                ),
+                payload={"amount": f"{invoice.amount:.2f}"},
+            )
+        )
+    if cp.usual_amount is not None and cp.last_payment_at is not None:
+        options.append(
+            Option(
+                id=f"o{len(options) + 1}",
+                label=texts.t(
+                    "clarify.amount.option_last",
+                    amount=format_money(cp.usual_amount),
+                    date=format_date(cp.last_payment_at),
+                ),
+                payload={"amount": f"{cp.usual_amount:.2f}"},
+            )
+        )
+    options.append(Option(id="other", label=texts.t("clarify.amount.option_other"), payload={"action": "other"}))
+    return OpResult(
+        status="clarification",
+        brief=texts.t("clarify.amount.question", counterparty=cp.name),
+        clarification=Clarification(
+            topic="amount",
+            question=texts.t("clarify.amount.question", counterparty=cp.name),
+            reason=texts.t("clarify.amount.why"),
+            options=options,
+            operation="create_payment_draft",
+        ),
+    )
+
+
+async def _pick_account(ctx: OpContext, wanted: str | None, currency: Currency) -> Account | OpResult:
+    accounts, _ = await ctx.gw.tracked("list_accounts")
+    wanted = ctx.session.resolved.get("from_account_id") or wanted
+    if wanted:
+        for acc in accounts:
+            if acc.id == wanted:
+                return acc
+        return OpResult(
+            status="error", error=explain_bank_error(BankError(BankErrorCode.NOT_FOUND, details={"entity": "account"}))
+        )
+    candidates = [
+        a for a in accounts if a.currency == currency and a.status == "active" and a.kind in ("current", "currency")
+    ]
+    if len(candidates) == 1:
+        return candidates[0]
+    if not candidates:
+        blocked = [a for a in accounts if a.currency == currency]
+        err = BankError(BankErrorCode.ACCOUNT_BLOCKED, details={"reason": "bank_block"})
+        return OpResult(
+            status="error", error=explain_bank_error(err, values={"account": blocked[0].title if blocked else ""})
+        )
+    options = []
+    for i, acc in enumerate(candidates, start=1):
+        bal = acc.balance or await ctx.gw.get_balance(acc.id)
+        options.append(
+            Option(
+                id=f"o{i}",
+                label=texts.t(
+                    "clarify.account.option", account=acc.title, available=format_money(bal.available, bal.currency)
+                ),
+                payload={"from_account_id": acc.id},
+            )
+        )
+    return OpResult(
+        status="clarification",
+        brief=texts.t("clarify.account.question"),
+        clarification=Clarification(
+            topic="account",
+            question=texts.t("clarify.account.question"),
+            reason=texts.t("clarify.account.why"),
+            options=options,
+            operation="create_payment_draft",
+        ),
+    )
+
+
+async def _create_once(ctx: OpContext, draft: PaymentDraftInput, key: str) -> Document:
+    """Запись с ключом идемпотентности. Банк не ответил — сначала выясняем, создан ли документ (E-08)."""
+    try:
+        return await ctx.gw.create_payment_draft(draft, idempotency_key=key)
+    except BankError as err:
+        if err.code not in (BankErrorCode.STATUS_UNKNOWN, BankErrorCode.BANK_UNAVAILABLE):
+            raise
+        first = err
+    found = await ctx.gw.list_documents(idempotency_key=key)
+    if found:
+        return found[0]
+    try:
+        return await ctx.gw.create_payment_draft(draft, idempotency_key=key)
+    except BankError as err:
+        if err.code in (BankErrorCode.STATUS_UNKNOWN, BankErrorCode.BANK_UNAVAILABLE):
+            raise BankError(first.code, first.message, details={**first.details, "attempts": 2}) from err
+        raise
+
+
+async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) -> OpResult:
+    cp = await _resolve_counterparty(ctx, args.counterparty_id)
+    if isinstance(cp, OpResult):
+        return cp
+    step, result = ctx.step_id, OpResult(summary_key="confirmation_required")
+    invoice = await _find_invoice(ctx, cp, args.invoice_number)
+
+    raw_amount = ctx.session.resolved.get("amount") or args.amount
+    amount: Decimal | None = parse_amount(str(raw_amount)) if raw_amount else None
+    if amount is None and raw_amount is None and invoice is not None:
+        amount = invoice.amount
+        result.summary_lines.append(
+            texts.t(
+                "step_results.amount_from_invoice", invoice_number=invoice.number, amount=format_money(invoice.amount)
+            )
+        )
+    if amount is None and raw_amount is not None:
+        return OpResult(
+            status="error",
+            checks=[_check("amount_positive", "failed")],
+            error=explain_bank_error(
+                BankError(BankErrorCode.INVALID_REQUISITES, field="amount", details={"reason": "format"})
+            ),
+        )
+    if amount is None:
+        return _clarify_amount(ctx, cp, invoice)
+    if amount <= 0:
+        return OpResult(
+            status="error",
+            checks=[_check("amount_positive", "failed")],
+            error=explain_bank_error(
+                BankError(BankErrorCode.INVALID_REQUISITES, field="amount", details={"reason": "format"})
+            ),
+        )
+    amount = q(amount)
+
+    account = await _pick_account(ctx, args.from_account_id, Currency.BYN)
+    if isinstance(account, OpResult):
+        return account
+    ctx.labeler.label("iban", account.iban)
+    if not (args.from_account_id or ctx.session.resolved.get("from_account_id")):
+        result.assumptions.append(
+            Assumption(
+                kind="account",
+                text=texts.t("assumptions.account_single", account=account.title, currency=account.currency.value),
+            )
+        )
+
+    purpose = (ctx.session.resolved.get("purpose") or args.purpose or "").strip()
+    if not purpose and invoice is not None:
+        purpose = f"Оплата по счёту № {invoice.number} от {format_date(invoice.issued_at)}"
+        result.assumptions.append(
+            Assumption(
+                kind="other",
+                text=texts.t("assumptions.purpose_from_invoice", invoice_number=invoice.number, purpose=purpose),
+            )
+        )
+    if not purpose:
+        return OpResult(
+            status="clarification",
+            brief=texts.t("clarify.purpose.question"),
+            clarification=Clarification(
+                topic="purpose",
+                question=texts.t("clarify.purpose.question"),
+                reason=texts.t("clarify.purpose.why"),
+                options=[],
+                operation="create_payment_draft",
+            ),
+        )
+    purpose = ctx.labeler.unmask_text(purpose)
+
+    draft = PaymentDraftInput(
+        from_account_id=account.id,
+        counterparty_id=cp.id,
+        amount=amount,
+        currency=Currency.BYN,
+        purpose=purpose,
+        invoice_id=invoice.id if invoice else None,
+        urgent=args.urgent,
+    )
+    pre, pre_ev = await ctx.gw.tracked("precheck_payment", draft)
+    f_amount = ctx.facts.money("Сумма платежа", amount, step=step, event=pre_ev, source="user")
+    f_fee = ctx.facts.money("Комиссия банка", pre.fee, step=step, event=pre_ev)
+    f_total = ctx.facts.money("Спишется с комиссией", pre.total_debit, step=step, event=pre_ev)
+    f_avail = ctx.facts.money(f"Доступно: {account.title}", pre.available, step=step, event=pre_ev)
+    money = {
+        "amount": format_money(amount),
+        "fee": format_money(pre.fee),
+        "required": format_money(pre.total_debit),
+        "available": format_money(pre.available),
+        "account": account.title,
+        "counterparty": cp.name,
+    }
+    result.checks.append(_check("amount_positive", "passed", [f_amount.id]))
+    if pre.account_status != "active":
+        result.checks.append(_check("account_status", "failed", reason=texts.t_or("block_reasons.bank_block", "")))
+        return OpResult(
+            status="error",
+            checks=result.checks,
+            error=explain_bank_error(
+                BankError(BankErrorCode.ACCOUNT_BLOCKED, details={"account_id": account.id, "reason": "bank_block"}),
+                values={"account": account.title},
+            ),
+        )
+    if pre.shortfall > 0:
+        f_short = ctx.facts.money("Не хватает", pre.shortfall, step=step, event=pre_ev, source="bank")
+        max_amount = q(pre.available - pre.fee)
+        values = {**money, "shortfall": format_money(pre.shortfall)}
+        result.checks.append(_check("balance_with_fee", "failed", [f_short.id, f_avail.id, f_total.id], **values))
+        err_values = dict(values)
+        options_ok = max_amount > 0
+        if options_ok:
+            ctx.facts.money(
+                "Можно заплатить сейчас",
+                max_amount,
+                step=step,
+                event=None,
+                source="calc",
+                derived_from=[f_avail.id, f_fee.id],
+                formula=f"{f_avail.id} − {f_fee.id}",
+            )
+            err_values["max_amount"] = format_money(max_amount)
+        info = explain_bank_error(BankError(BankErrorCode.INSUFFICIENT_FUNDS), values=err_values)
+        for opt in info.next:
+            if opt.id == "reduce_amount" and options_ok:
+                opt.payload = {"amount": f"{max_amount:.2f}", "action": "reduce_amount"}
+        info.next = [o for o in info.next if o.id != "reduce_amount" or options_ok]
+        return OpResult(status="error", checks=result.checks, error=info, fact_ids=[f_short.id])
+    result.checks.append(_check("balance_with_fee", "passed", [f_avail.id, f_total.id], **money))
+    for lim in pre.limits:
+        code = {"single": "limit_single", "daily": "limit_daily"}.get(lim.kind)
+        if code is None:
+            continue
+        values = {
+            "limit": format_money(lim.limit) if lim.limit is not None else "",
+            "limit_left": format_money(lim.remaining) if lim.remaining is not None else "",
+            "used": format_money(lim.used),
+        }
+        if lim.ok:
+            result.checks.append(_check(code, "passed", **values))
+            continue
+        result.checks.append(_check(code, "failed", **values))
+        remaining = lim.remaining if lim.remaining is not None else Decimal("0")
+        err_values = {
+            **money,
+            "limit_name": texts.t_or(f"limit_names.{lim.kind}", lim.kind),
+            "limit": values["limit"],
+            "total": format_money(amount),
+            "excess": format_money(amount - remaining),
+            "max_amount": format_money(max(remaining, Decimal("0"))),
+            "reset_date": format_date(ctx.today + timedelta(days=1)),
+        }
+        info = explain_bank_error(
+            BankError(BankErrorCode.LIMIT_EXCEEDED, details={"limit_kind": lim.kind}), values=err_values
+        )
+        return OpResult(status="error", checks=result.checks, error=info)
+    if cp.is_new:
+        result.checks.append(_check("new_payee", "warning"))
+    elif cp.last_payment_at:
+        result.checks.append(_check("new_payee", "passed", date=format_date(cp.last_payment_at)))
+    result.checks.append(_check("account_status", "passed"))
+
+    key = ctx.idempotency_key("create_payment_draft", draft.model_dump(mode="json"))
+    doc = await _create_once(ctx, draft, key)
+    ctx.session.last_document_id = doc.id
+    after = q(pre.available - pre.total_debit)
+    f_doc = ctx.facts.text("Номер черновика", doc.number, step=step, event=ctx.gw.last_event_id)
+    f_after = ctx.facts.money(
+        "Останется после платежа",
+        after,
+        step=step,
+        event=None,
+        source="calc",
+        derived_from=[f_avail.id, f_total.id],
+        formula=f"{f_avail.id} − {f_total.id}",
+    )
+    ctx.facts.text("Получатель", cp.name, step=step, event=ctx.gw.last_event_id)
+    result.fact_ids += [f_doc.id, f_amount.id, f_fee.id, f_total.id, f_after.id]
+    result.document = doc
+    result.brief = texts.t(
+        "operations.create_payment_draft.brief",
+        doc_number=doc.number,
+        amount=format_money(amount),
+        counterparty=cp.name,
+    )
+    if invoice is not None:
+        head = texts.t(
+            "summary.draft_ready_invoice",
+            counterparty=cp.name,
+            amount=format_money(amount),
+            invoice_number=invoice.number,
+            invoice_date=format_date(invoice.issued_at),
+        )
+        ctx.facts.date("Дата счёта", invoice.issued_at, step=step, event=None)
+        ctx.facts.text("Номер счёта", invoice.number, step=step, event=None)
+    else:
+        head = texts.t("summary.draft_ready", counterparty=cp.name, amount=format_money(amount))
+    result.summary_lines = [
+        head,
+        *result.summary_lines,
+        texts.t("after_payment.balance", balance_after=format_money(after)),
+    ]
+    result.data_for_model = {
+        "document_id": doc.id,
+        "number": doc.number,
+        "status": doc.status.value,
+        "counterparty_id": cp.id,
+        "counterparty": cp.name,
+        "amount": f"{amount:.2f}",
+        "fee": f"{pre.fee:.2f}",
+        "total": f"{pre.total_debit:.2f}",
+        "available_after": f"{after:.2f}",
+        "note": "Черновик создан. Подписывает только человек в карточке платежа.",
+    }
+    return result
+
+
+OPERATION = Operation(
+    name="create_payment_draft",
+    catalog_no=9,
+    risk=RiskClass.DRAFT,
+    input_model=CreatePaymentDraftInput,
+    handler=create_payment_draft,
+    description_for_model=(
+        "Подготовить черновик платежа контрагенту. Деньги не уходят: подписывает только человек в карточке "
+        "платежа. Сначала найди получателя через find_counterparty и передай его counterparty_id. Сумму бери "
+        "только из слов человека или из счёта на оплату; нет суммы — не придумывай, оставь пустой."
+    ),
+    section="payments",
+    example="Заплати Ковалёву 800 за аренду",
+)

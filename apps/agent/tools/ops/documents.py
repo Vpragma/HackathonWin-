@@ -1,0 +1,250 @@
+"""Операции 11 и 12: статус документа и причина отказа (READ), отмена неподписанного (DRAFT).
+
+Отменить можно только `DRAFT` и `AWAITING_SIGNATURE` (Р-16). Подписанный документ из чата не отзывается:
+помощник объясняет это и предлагает позвать оператора. Статус «неизвестен» помощник так и называет.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+from pydantic import Field
+
+from apps.agent import texts
+from apps.agent.explain.errors import explain_bank_error
+from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.registry import Operation, OpInput
+from apps.common.agent_response import Option
+from apps.common.bank import EDITABLE_STATUSES, BankError, BankErrorCode, DocStatus, Document
+from apps.common.money import format_money
+from apps.common.operations import RiskClass
+
+
+class GetDocumentStatusInput(OpInput):
+    number: str | None = Field(default=None, max_length=20, description="Номер документа для человека: «57»")
+    document_id: str | None = Field(default=None, description="Идентификатор doc_…")
+    counterparty_query: str | None = Field(default=None, max_length=200, description="Получатель: последний платёж ему")
+    only_unsigned: bool = Field(default=False, description="Показать все неподписанные черновики")
+
+
+class CancelDocumentInput(OpInput):
+    number: str | None = Field(default=None, max_length=20, description="Номер черновика: «58»")
+    document_id: str | None = Field(default=None, description="Идентификатор doc_…")
+
+
+def status_label(status: DocStatus) -> str:
+    return texts.t_or(f"doc_status.{status.value}.label", status.value)
+
+
+def doc_row(doc: Document) -> dict:
+    return {
+        "document_id": doc.id,
+        "number": doc.number,
+        "status": doc.status.value,
+        "status_label": status_label(doc.status),
+        "amount": f"{doc.amount:.2f}" if doc.amount is not None else None,
+        "counterparty": doc.payee.name if doc.payee else None,
+        "created_at": doc.created_at.date().isoformat(),
+        "reject_reason": doc.reject_reason.code.value if doc.reject_reason else None,
+    }
+
+
+async def _find_document(
+    ctx: OpContext, number: str | None, document_id: str | None
+) -> tuple[Document, str | None] | None:
+    document_id = ctx.session.resolved.get("document_id") or document_id
+    if document_id:
+        return await ctx.gw.tracked("get_document", document_id)
+    if number:
+        clean = number.strip().lstrip("№").strip()
+        docs, ev = await ctx.gw.tracked("list_documents", number=clean)
+        return (docs[0], ev) if docs else None
+    return None
+
+
+def _not_found(query: str) -> OpResult:
+    return OpResult(
+        status="error",
+        error=explain_bank_error(
+            BankError(BankErrorCode.NOT_FOUND, details={"entity": "document"}), values={"query": query, "place": ""}
+        ),
+    )
+
+
+def _describe(ctx: OpContext, doc: Document, ev: str | None, result: OpResult) -> None:
+    for d in (doc,):
+        if d.payee:
+            ctx.labeler.register_counterparty(d.payee.name, d.payee.unp, d.payee.iban)
+    result.fact_ids.append(ctx.facts.text("Номер документа", doc.number, step=ctx.step_id, event=ev).id)
+    result.fact_ids.append(
+        ctx.facts.text("Статус", status_label(doc.status), step=ctx.step_id, event=ev, raw=doc.status.value).id
+    )
+    if doc.amount is not None:
+        result.fact_ids.append(
+            ctx.facts.money("Сумма документа", doc.amount, doc.currency, step=ctx.step_id, event=ev).id
+        )
+    result.fact_ids.append(ctx.facts.date("Дата документа", doc.created_at.date(), step=ctx.step_id, event=ev).id)
+    if doc.status is DocStatus.REJECTED and doc.reject_reason is not None:
+        reason = texts.t_or(f"reject_reasons.{doc.reject_reason.code.value}", doc.reject_reason.code.value)
+        ctx.facts.text("Причина отказа", reason, step=ctx.step_id, event=ev, raw=doc.reject_reason.code.value)
+        result.brief = texts.t("operations.get_document_status.brief_rejected", doc_number=doc.number, reason=reason)
+        lines = [result.brief, texts.t("doc_status.REJECTED.hint", reason=reason)]
+        if doc.reject_reason.field:
+            field = texts.t_or(f"requisite_fields.{doc.reject_reason.field.replace('.', '_')}", "")
+            if field:
+                lines.append(field)
+        result.summary_lines = lines
+    else:
+        result.brief = texts.t(
+            "operations.get_document_status.brief", doc_number=doc.number, status=status_label(doc.status)
+        )
+        hint = texts.t_or(f"doc_status.{doc.status.value}.hint", "", reason="")
+        result.summary_lines = [texts.t("summary.status", doc_number=doc.number, status=status_label(doc.status))]
+        if hint:
+            result.summary_lines.append(hint)
+    result.data_for_model = {"document": doc_row(doc)}
+    ctx.session.last_document_id = doc.id
+
+
+async def get_document_status(ctx: OpContext, args: GetDocumentStatusInput) -> OpResult:
+    result = OpResult(summary_key="answer")
+    if args.only_unsigned:
+        docs = []
+        ev = None
+        for status in (DocStatus.DRAFT, DocStatus.AWAITING_SIGNATURE):
+            part, ev = await ctx.gw.tracked("list_documents", status=status)
+            docs += part
+        result.fact_ids.append(ctx.facts.count("Неподписанных документов", len(docs), step=ctx.step_id, event=ev).id)
+        result.brief = texts.t_or(
+            "step_results.unsigned_count", f"Неподписанных документов: {len(docs)}.", count=len(docs)
+        )
+        lines = [result.brief]
+        for d in docs:
+            if d.payee:
+                ctx.labeler.register_counterparty(d.payee.name, d.payee.unp, d.payee.iban)
+            ctx.facts.text("Номер документа", d.number, step=ctx.step_id, event=ev)
+            if d.amount is not None:
+                ctx.facts.money("Сумма документа", d.amount, d.currency, step=ctx.step_id, event=ev)
+            lines.append(
+                texts.t_or(
+                    "step_results.unsigned_line",
+                    f"№ {d.number} — {format_money(d.amount) if d.amount is not None else ''}",
+                    doc_number=d.number,
+                    amount=format_money(d.amount) if d.amount is not None else "",
+                    counterparty=d.payee.name if d.payee else "",
+                    status=status_label(d.status),
+                )
+            )
+        result.summary_lines = lines
+        result.data_for_model = {"documents": [doc_row(d) for d in docs]}
+        return result
+
+    found = await _find_document(ctx, args.number, args.document_id)
+    if found is None and args.counterparty_query:
+        query = ctx.labeler.unmask_text(args.counterparty_query)
+        matches = [m for m in await ctx.gw.search_counterparties(query) if m.score >= 0.85]
+        if len(matches) == 1:
+            cp = matches[0].counterparty
+            ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
+            docs, ev = await ctx.gw.tracked("list_documents", date_from=ctx.today - timedelta(days=90), limit=50)
+            mine = [d for d in docs if d.payee is not None and d.payee.id == cp.id]
+            if mine:
+                found = (mine[0], ev)
+    if found is None and not (args.number or args.document_id or args.counterparty_query):
+        last = ctx.session.last_document_id
+        if last:
+            found = await ctx.gw.tracked("get_document", last)
+    if found is None:
+        return _not_found(args.number or args.counterparty_query or "")
+    doc, ev = found
+    _describe(ctx, doc, ev, result)
+    return result
+
+
+async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult:
+    found = await _find_document(ctx, args.number, args.document_id)
+    if found is None and not (args.number or args.document_id) and ctx.session.last_document_id:
+        found = await ctx.gw.tracked("get_document", ctx.session.last_document_id)
+    if found is None:
+        if not (args.number or args.document_id):
+            unsigned = [d for d in await ctx.gw.list_documents() if d.status in EDITABLE_STATUSES]
+            if unsigned:
+                options = [
+                    Option(
+                        id=f"o{i}",
+                        label=f"№ {d.number}" + (f" — {format_money(d.amount)}" if d.amount is not None else ""),
+                        payload={"document_id": d.id},
+                    )
+                    for i, d in enumerate(unsigned[:5], start=1)
+                ]
+                return OpResult(
+                    status="clarification",
+                    brief=texts.t("clarify.reference.question"),
+                    clarification=Clarification(
+                        topic="reference",
+                        question=texts.t("clarify.reference.question"),
+                        reason=texts.t("clarify.reference.why"),
+                        options=options,
+                        operation="cancel_document",
+                    ),
+                )
+        return _not_found(args.number or "")
+    doc, ev = found
+    if doc.payee:
+        ctx.labeler.register_counterparty(doc.payee.name, doc.payee.unp, doc.payee.iban)
+    if doc.status not in EDITABLE_STATUSES:
+        err = BankError(BankErrorCode.ALREADY_PROCESSED, details={"document_id": doc.id, "status": doc.status.value})
+        result = OpResult(status="error", error=explain_bank_error(err, values={"doc_number": doc.number}))
+        result.fact_ids.append(ctx.facts.text("Номер документа", doc.number, step=ctx.step_id, event=ev).id)
+        return result
+    key = ctx.idempotency_key("cancel_document", {"document_id": doc.id})
+    try:
+        cancelled = await ctx.gw.cancel_draft(doc.id, idempotency_key=key)
+    except BankError as err:
+        if err.code is BankErrorCode.ALREADY_PROCESSED:
+            return OpResult(status="error", error=explain_bank_error(err, values={"doc_number": doc.number}))
+        raise
+    result = OpResult(summary_key="answer")
+    ev2 = ctx.gw.last_event_id
+    result.fact_ids.append(ctx.facts.text("Номер документа", cancelled.number, step=ctx.step_id, event=ev2).id)
+    result.fact_ids.append(
+        ctx.facts.text(
+            "Статус", status_label(cancelled.status), step=ctx.step_id, event=ev2, raw=cancelled.status.value
+        ).id
+    )
+    if cancelled.amount is not None:
+        ctx.facts.money("Сумма документа", cancelled.amount, cancelled.currency, step=ctx.step_id, event=ev2)
+    result.brief = texts.t("operations.cancel_document.brief", doc_number=cancelled.number)
+    result.summary_lines = [texts.t("summary.cancelled", doc_number=cancelled.number)]
+    result.data_for_model = {"document": doc_row(cancelled)}
+    ctx.session.last_document_id = cancelled.id
+    return result
+
+
+STATUS_OPERATION = Operation(
+    name="get_document_status",
+    catalog_no=11,
+    risk=RiskClass.READ,
+    input_model=GetDocumentStatusInput,
+    handler=get_document_status,
+    description_for_model=(
+        "Статус платёжного документа и причина отказа банка. Ищи по номеру, по получателю (counterparty_query) "
+        "или покажи все неподписанные (only_unsigned=true)."
+    ),
+    section="payments",
+    example="Почему отклонили вчерашний платёж?",
+)
+
+CANCEL_OPERATION = Operation(
+    name="cancel_document",
+    catalog_no=12,
+    risk=RiskClass.DRAFT,
+    input_model=CancelDocumentInput,
+    handler=cancel_document,
+    description_for_model=(
+        "Отменить неподписанный черновик по номеру. Подписанный или исполненный документ отменить нельзя — "
+        "код объяснит это человеку."
+    ),
+    section="payments",
+    example="Отмени платёж № 57",
+)
