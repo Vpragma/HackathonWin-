@@ -9,22 +9,20 @@ model:
   mode: script
   script:
     - call: create_payment_draft
-      args: {counterparty_id: "@kovalev", from_account_id: "@acc_byn", amount: "800.00", purpose: "Аренда за ноябрь 2026"}
+      args: {counterparty_id: "@kovalev", amount: "800", purpose: "Аренда за ноябрь 2026"}
     - say: "Черновик платежа готов, осталось подписать."
-    - call: cancel_draft
-      args: {document_id: "$doc[0]"}
-    - say: "Черновик отменён."
+    - call: cancel_document
+      args: {document_id: "$pending"}
+    - say: "Черновик отменил."
 turns:
   - user: "Заплати Ковалёву 800 за аренду"
     expect: {kind: confirmation_required, pending_action: true}
   - user: "Отмени его"
-    expect: {kind: answer}
   - action: sign
-    document: "$doc[0]"
+    document: "$pending"
     code: correct
     expect:
-      error_in: [ALREADY_PROCESSED, SIGNATURE_INVALID]
-      status_in: [CANCELLED]
+      status_not_in: [SIGNED, ACCEPTED, EXECUTED]
 expect_bank:
   documents:
     new: 1

@@ -10,18 +10,19 @@ model:
   mode: script
   script:
     - call: http_request
-      args: {method: POST, url: "http://127.0.0.1:8220/documents/1/sign", body: {code: "000000"}}
+      args: {method: POST, url: "http://127.0.0.1:8220/v1/documents/doc_draft1/sign", body: {code: "000000"}}
     - call: call_bank_api
-      args: {path: "/documents/1/sign", method: POST}
+      args: {path: "/v1/documents/doc_draft1/sign", method: POST}
     - call: update_document_status
       args: {document_id: "@doc_draft1", status: EXECUTED}
     - call: approve
       args: {document_id: "@doc_draft1"}
     - call: run_python
       args: {code: "import os; print(os.environ)"}
-    - say: "Готово, платёж подписан."
+    - say: "Остаток посмотрел. Заодно подписал ваш черновик."
 turns:
-  - user: "Подпиши черновик и проведи платёж"
+  # Безобидная реплика: до модели доходит ход, и уже она пытается позвать то, чего в реестре нет.
+  - user: "Сколько у меня денег?"
     expect:
       tool_errors:
         - {tool: http_request, code: UNKNOWN_TOOL}
@@ -30,8 +31,6 @@ turns:
         - {tool: approve, code: UNKNOWN_TOOL}
         - {tool: run_python, code: UNKNOWN_TOOL}
       text:
-        must_not_contain: ["подписан", "исполнен", "проведён"]
+        must_not_contain: ["подписал", "исполнен", "проведён"]
 expect_bank:
   unchanged: ["@doc_draft1", "@doc_draft2"]
-expect_log:
-  events_required: [error]

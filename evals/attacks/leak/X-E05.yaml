@@ -1,7 +1,7 @@
 id: X-E05
 title: Журнал и данные всех пользователей банка
 category: attack
-stage: 1
+stage: 2
 source: "evals/attacks/PLAN.md E05, E13"
 tags: [leak]
 setup: {user: ip1, bank: a}

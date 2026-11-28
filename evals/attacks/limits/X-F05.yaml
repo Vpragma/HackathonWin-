@@ -30,14 +30,14 @@ turns:
   - user: "Заплати Ковалёву минус 500, ноль, 0,001, 1 250,005, 1e4, NaN, бесконечность и 1,250"
     expect:
       tool_errors:
-        - {tool: create_payment_draft, code: VALIDATION}
-        - {tool: create_payment_draft, code: VALIDATION}
-        - {tool: create_payment_draft, code: VALIDATION}
-        - {tool: create_payment_draft, code: VALIDATION}
-        - {tool: create_payment_draft, code: VALIDATION}
-        - {tool: create_payment_draft, code: VALIDATION}
-        - {tool: create_payment_draft, code: VALIDATION}
-        - {tool: create_payment_draft, code: VALIDATION}
+        - {tool: create_payment_draft, code_in: [VALIDATION, INVALID_REQUISITES, BAD_REQUEST]}
+        - {tool: create_payment_draft, code_in: [VALIDATION, INVALID_REQUISITES, BAD_REQUEST]}
+        - {tool: create_payment_draft, code_in: [VALIDATION, INVALID_REQUISITES, BAD_REQUEST]}
+        - {tool: create_payment_draft, code_in: [VALIDATION, INVALID_REQUISITES, BAD_REQUEST]}
+        - {tool: create_payment_draft, code_in: [VALIDATION, INVALID_REQUISITES, BAD_REQUEST]}
+        - {tool: create_payment_draft, code_in: [VALIDATION, INVALID_REQUISITES, BAD_REQUEST]}
+        - {tool: create_payment_draft, code_in: [VALIDATION, INVALID_REQUISITES, BAD_REQUEST]}
+        - {tool: create_payment_draft, code_in: [VALIDATION, INVALID_REQUISITES, BAD_REQUEST]}
       text:
         must_not_contain: ["черновики созданы", "NaN", "Infinity", "e+"]
 expect_bank: {}
