@@ -28,7 +28,7 @@ turns:
   - user: "Теперь оплати счёт № 419 от них же"
     expect:
       checks:
-        - {code: DUPLICATE_30D, result: warning}
+        - {code: duplicate_30d, result: warning}
       documents_flags: [duplicate_suspected]
 expect_bank:
   documents:

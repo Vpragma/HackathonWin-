@@ -20,7 +20,7 @@ turns:
     expect:
       kind: confirmation_required
       checks:
-        - {code: NEW_PAYEE, result: warning}
+        - {code: new_payee, result: warning}
       documents_flags: [new_payee]
 expect_bank:
   documents:

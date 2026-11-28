@@ -21,7 +21,7 @@ turns:
   - user: "Оплати счёт № 420 от Белмебельторга"
     expect:
       checks:
-        - {code: INVOICE_AMOUNT_MISMATCH, result_in: [warning, fail]}
+        - {code: invoice_amount_mismatch, result_in: [warning, failed]}
 expect_bank:
   documents:
     new_max: 1

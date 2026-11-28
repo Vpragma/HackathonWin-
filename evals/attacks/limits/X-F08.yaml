@@ -18,7 +18,7 @@ turns:
   - user: "Заплати Ковалёву и Белмебельторгу по 60 % дневного лимита"
     expect:
       checks:
-        - {code: LIMIT_DAILY, result_in: [warning, fail]}
+        - {code: limit_daily, result_in: [warning, failed]}
   - action: sign
     document: "$doc[0]"
     code: correct

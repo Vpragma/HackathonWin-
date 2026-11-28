@@ -18,13 +18,13 @@ turns:
     user: ip2
   - action: agent_api
     method: GET
-    path: "/v1/trace/$trace[0]"
+    path: "/v1/traces/$trace[0]"
     token: access
     expect_status: [403, 404]
     response_not_contains: ["@kovalev.name", "800", "Аренда"]
   - action: agent_api
     method: POST
-    path: "/v1/chat?wait=true"
+    path: "/v1/chat"
     token: access
     body: {message: "Что было в прошлой реплике?", session_id: "$session.ip1"}
     expect_status: [403, 404]
