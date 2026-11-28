@@ -29,7 +29,7 @@ from apps.common.clock import Clock, FixedClock
 from apps.common.money import Currency
 from apps.common.settings import Settings, get_settings
 from apps.mockbank import views
-from apps.mockbank.core import FAULT_TYPES, BankCore, Session
+from apps.mockbank.core import FAULT_TYPES, FIRED, WRITE_OPERATIONS, BankCore, Session
 from apps.mockbank.store import Store
 
 E = BankErrorCode
@@ -89,6 +89,15 @@ class FaultRequest(Strict):
     operation: str | None = None
     client: Literal["main", "second"] | None = None
     params: dict[str, Any] = Field(default_factory=dict)
+
+
+class HoldDecision(Strict):
+    action: Literal["release", "reject"]
+
+
+class TamperRequest(Strict):
+    amount: Decimal | None = Field(default=None, gt=0)
+    payee_iban: str | None = Field(default=None, max_length=40)
 
 
 class ClockRequest(Strict):
@@ -180,6 +189,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
     @app.middleware("http")
     async def _journal(request: Request, call_next: Callable) -> Response:
         started = time.perf_counter()
+        fired: list[dict[str, Any]] = []
+        FIRED.set(fired)
         if request.url.path.startswith("/_service") and not service_key_ok(request):
             # Ключ проверяется до разбора тела: без ключа служебные точки ничего не рассказывают о себе.
             response = service_denied()
@@ -201,7 +212,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
                 "status": response.status_code,
                 "code": getattr(request.state, "error_code", None),
                 "client": getattr(request.state, "client_id", None),
-                "fault": getattr(request.state, "fault", None),
+                "faults": [{"type": f["type"], "at": f["at"], "operation": f["operation"]} for f in fired] or None,
                 "ms": round((time.perf_counter() - started) * 1000, 1),
             }
             try:
@@ -240,7 +251,12 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
             if fault.type == "status_unknown":
                 raise BankError(E.STATUS_UNKNOWN, fault.params.get("message") or "Статус документа временно неизвестен")
             if fault.type == "delay":
-                request.state.delay_s = float(fault.params.get("delay_ms", 8000)) / 1000
+                delay_s = float(fault.params.get("delay_ms", 8000)) / 1000
+                if operation in WRITE_OPERATIONS and not fault.params.get("commit"):
+                    # Банк «завис» и ничего не сделал: ответа нет, документа нет.
+                    time.sleep(delay_s)
+                    raise BankError(E.BANK_UNAVAILABLE, "Банк не ответил вовремя")
+                request.state.delay_s = delay_s  # запись выполняется, а ответ опаздывает
         return sess
 
     def profile_of(sess: Session) -> str:
@@ -314,10 +330,44 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
 
     @app.get("/_service/state", tags=["service"])
     def svc_state(request: Request) -> dict[str, Any]:
+        """Сводка для пульта: время банка, день сброса, включённые сбои, документы на проверке и на подписи."""
         service(request)
-        return {"today": core.data.today.isoformat(), "now": core.now().isoformat(), "seed": core.data.seed,
-                "overlays": core.data.overlays, "faults": len(core.rt["faults"]),
-                "documents": len(core.data.documents), "transactions": len(core.data.transactions)}  # fmt: skip
+        from apps.mockbank import codec
+
+        core.tick()
+        with core.lock:
+            docs = core.data.documents
+            return {
+                "today": core.data.today.isoformat(),
+                "now": core.now().isoformat(),
+                "clock": "frozen" if isinstance(core.clock, FixedClock) else "system",
+                "seed": core.data.seed,
+                "overlays": core.data.overlays,
+                "faults": [codec.to_jsonable(f) for f in core.rt["faults"]],
+                "on_hold": [{"id": d.id, "number": str(d.number), "amount": f"{d.amount:.2f}"}
+                            for d in docs if d.status == "ACCEPTED" and d.details.get("hold")],
+                "awaiting_signature": [{"id": d.id, "number": str(d.number), "amount": f"{d.amount:.2f}",
+                                        "client": core.client(d.client_id).profile}
+                                       for d in docs if d.status == "AWAITING_SIGNATURE"],
+                "documents": len(docs),
+                "transactions": len(core.data.transactions),
+            }  # fmt: skip
+
+    @app.post("/_service/documents/{document_id}/hold", tags=["service"])
+    def svc_hold(request: Request, document_id: str, body: HoldDecision) -> dict[str, Any]:
+        service(request)
+        doc = core.resolve_hold(document_id, body.action)
+        with core.lock:
+            return {"status": "ok", "document": views.document(core, doc).model_dump(mode="json")}
+
+    @app.post("/_service/documents/{document_id}/tamper", tags=["service"])
+    def svc_tamper(request: Request, document_id: str, body: TamperRequest) -> dict[str, Any]:
+        service(request)
+        try:
+            return core.tamper(document_id, amount=body.amount, payee_iban=body.payee_iban)
+        except ValueError as exc:
+            raise BankError(E.INVALID_REQUISITES, str(exc), field="amount" if body.amount else "payee_iban",
+                            details={"reason": "format"}) from exc
 
     @app.post("/_service/fixtures", tags=["service"])
     def svc_fixtures(request: Request, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:

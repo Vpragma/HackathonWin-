@@ -66,7 +66,7 @@ def document(core: BankCore, doc: Document) -> c.Document:
             details["reason"] = doc.reject_reason
         reject = c.RejectReason(code=doc.reject_code, field=doc.reject_field,
                                 bank_message=doc.reject_message or "", details=details)  # fmt: skip
-    details = {k: v for k, v in doc.details.items() if k != "reject_details"}
+    details = {k: v for k, v in doc.details.items() if k not in ("reject_details", "tampered", "hold_released_at")}
     if not doc.counterparty_id and doc.payee_name:
         details.setdefault("payee_name", doc.payee_name)
     if doc.to_account_id:

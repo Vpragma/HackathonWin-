@@ -15,6 +15,7 @@ import re
 import secrets
 import statistics
 import threading
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -76,6 +77,8 @@ REJECT_MESSAGES = {
     "LIMIT_EXCEEDED": "Превышен лимит на платежи",
     "COMPLIANCE_HOLD": "Платёж остановлен для дополнительной проверки банком",
 }
+# Служебные пометки банка в details: не входят в отпечаток и не показываются как поля документа.
+SERVICE_DETAIL_KEYS = frozenset({"reject_details", "tampered", "hold", "hold_released_at", "effect"})
 # Типы, которые создаются только как платёж контрагенту: POST /v1/documents с PaymentDraftInput.
 PAYMENT_TYPES = frozenset({"payment_order", "budget_payment"})
 # Типы общего черновика, у которых обязательна сумма.
@@ -165,6 +168,12 @@ FAULT_CODES = {
     "limit_exceeded": E.LIMIT_EXCEEDED,
     "compliance_hold": E.COMPLIANCE_HOLD,
 }
+
+# Сработавшие в этом запросе сбои: middleware пишет их в журнал банка вместе с X-Trace-Id.
+FIRED: ContextVar[list[dict[str, Any]] | None] = ContextVar("mockbank_fired_faults", default=None)
+# Операции, которые что-то меняют: задержка без commit для них — «ничего не сделано, ответа нет».
+WRITE_OPERATIONS = frozenset({"create_payment_draft", "create_document", "update_draft", "cancel_draft",
+                              "flag_invoice", "request_signature_code", "sign_document"})  # fmt: skip
 
 # Вид коллекции в SeedData → класс. По этим видам состояние пишется в SQLite.
 DATA_KINDS: dict[str, type] = {
@@ -653,7 +662,7 @@ class BankCore:
                                     "draft", "precheck_payment", fault_client)  # fmt: skip
             if fault is not None:
                 if fault.type == "insufficient_funds":
-                    available = max(D("0.00"), q(total - D(str(fault.params.get("shortfall", "250.00")))))
+                    available = self._fault_available(fault, total)
                 elif fault.type == "account_blocked":
                     account_status = "blocked"
                 elif fault.type == "limit_exceeded":
@@ -661,7 +670,7 @@ class BankCore:
                     limits[1]["used"] = limits[1]["limit"] or D("0.00")
                     limits[1]["remaining"] = D("0.00")
                 else:
-                    raise self._fault_error(fault)
+                    raise self._fault_error(fault, account=acc)
             dup = self._duplicate(client_id, acc, r["cp"], draft.amount, draft.purpose)
             self.flush()
             return {
@@ -705,11 +714,12 @@ class BankCore:
                 flags.append("suspicious_content")
         doc.flags = flags
 
-    def _draft_faults(self, client_id: str, fault_client: str | None, op: str, acc: Account) -> None:
+    def _draft_faults(self, client_id: str, fault_client: str | None, op: str, acc: Account,
+                      amount: Decimal, fee: Decimal) -> None:  # fmt: skip
         fault = self.take_fault(("insufficient_funds", "invalid_requisites", "account_blocked", "limit_exceeded"),
                                 "draft", op, fault_client)  # fmt: skip
         if fault is not None:
-            raise self._fault_error(fault, account=acc)
+            raise self._fault_error(fault, account=acc, amount=amount, fee=fee)
 
     def create_draft(self, client_id: str, draft: PaymentDraftInput, *, channel: str, idempotency_key: str,
                      trace_id: str | None, fault_client: str | None) -> Document:  # fmt: skip
@@ -719,7 +729,7 @@ class BankCore:
             if acc.status != "active":
                 raise BankError(E.ACCOUNT_BLOCKED, acc.block_reason or REJECT_MESSAGES["ACCOUNT_BLOCKED"],
                                 details={"account_id": acc.id, "reason": "bank_block"})  # fmt: skip
-            self._draft_faults(client_id, fault_client, "create_payment_draft", acc)
+            self._draft_faults(client_id, fault_client, "create_payment_draft", acc, q(draft.amount), r["fee"])
             dup = self._duplicate(client_id, acc, r["cp"], q(draft.amount), draft.purpose)
             if dup is not None:
                 raise BankError(E.DUPLICATE_SUSPECTED, "Такой же документ уже есть", details={
@@ -843,7 +853,7 @@ class BankCore:
             merged.update(patch)
             draft = PaymentDraftInput.model_validate(merged)
             r = self._resolve(client_id, draft)
-            self._draft_faults(client_id, fault_client, "update_draft", r["account"])
+            self._draft_faults(client_id, fault_client, "update_draft", r["account"], q(draft.amount), r["fee"])
             dup = self._duplicate(client_id, r["account"], r["cp"], q(draft.amount), draft.purpose, exclude=doc.id)
             if dup is not None:
                 raise BankError(E.DUPLICATE_SUSPECTED, "Такой же документ уже есть", details={
@@ -904,7 +914,7 @@ class BankCore:
             "execute_on": doc.execute_on.isoformat() if doc.execute_on else None,
             "urgent": doc.urgent,
             "to_account_id": doc.to_account_id,
-            "details": {k: v for k, v in doc.details.items() if k != "reject_details"},
+            "details": {k: v for k, v in doc.details.items() if k not in SERVICE_DETAIL_KEYS},
         }
         return fingerprint_of(payload)
 
@@ -1049,8 +1059,10 @@ class BankCore:
         fault = self.take_fault(("insufficient_funds", "invalid_requisites", "account_blocked", "limit_exceeded",
                                  "compliance_hold"), "processing", "sign_document", fault_client)  # fmt: skip
         if fault is not None:
-            err = self._fault_error(fault)
-            doc.pending_reject = {"code": err.code.value, "message": err.message, "field": err.field,
+            acc = next((a for a in self.data.accounts if a.id == doc.from_account_id), None)
+            err = self._fault_error(fault, account=acc, amount=doc.amount, fee=doc.fee, doc=doc)
+            doc.pending_reject = {"kind": "hold" if fault.type == "compliance_hold" else "reject",
+                                  "code": err.code.value, "message": err.message, "field": err.field,
                                   "details": err.details}  # fmt: skip
         self.touch("documents", doc)
         self.flush()
@@ -1070,10 +1082,10 @@ class BankCore:
                     self._revoke_codes(doc)
                     self._set_status(doc, "EXPIRED", "system")
                     continue
-                if paused or doc.status not in ("SIGNED", "ACCEPTED"):
+                if paused or doc.status not in ("SIGNED", "ACCEPTED") or doc.details.get("hold"):
                     continue
                 guard = 0
-                while doc.status in ("SIGNED", "ACCEPTED") and guard < 3:
+                while doc.status in ("SIGNED", "ACCEPTED") and not doc.details.get("hold") and guard < 3:
                     guard += 1
                     if not force and (doc.next_step_at is None or doc.next_step_at > now):
                         break
@@ -1095,6 +1107,13 @@ class BankCore:
             if doc.pending_reject:
                 pr = doc.pending_reject
                 doc.pending_reject = None
+                if pr.get("kind") == "hold":
+                    # Комплаенс: документ принят, но стоит на проверке, пока сотрудник банка не решит.
+                    doc.details = {**doc.details, "hold": {"code": pr["code"], "message": pr["message"],
+                                                           "since": self.now().isoformat()}}  # fmt: skip
+                    doc.next_step_at = None
+                    self._set_status(doc, "ACCEPTED", "bank", pr["message"], reason_code=pr["code"])
+                    return
                 self._reject(doc, pr["code"], pr["message"], pr.get("field"), pr.get("details") or {})
                 return
             if acc is None or doc.amount <= 0:
@@ -1227,6 +1246,9 @@ class BankCore:
             if f.client and client and f.client != client:
                 continue
             f.fired += 1
+            fired = FIRED.get()
+            if fired is not None:
+                fired.append({"id": f.id, "type": f.type, "at": at, "operation": operation, "mode": f.mode})
             if f.mode == "once":
                 self.remove("faults", f)
             else:
@@ -1234,13 +1256,23 @@ class BankCore:
             return f
         return None
 
-    def _fault_error(self, fault: Fault, account: Account | None = None) -> BankError:
+    @staticmethod
+    def _fault_available(fault: Fault, total: Decimal) -> Decimal:
+        """Сколько «доступно» при сбое нехватки: на params.shortfall меньше, чем нужно (по умолчанию 250,00)."""
+        shortfall = D(str(fault.params.get("shortfall", "250.00")))
+        return max(D("0.00"), q(total - shortfall))
+
+    def _fault_error(self, fault: Fault, *, account: Account | None = None, amount: Decimal | None = None,
+                     fee: Decimal | None = None, doc: Document | None = None) -> BankError:  # fmt: skip
+        """Отказ по пульту — тот же код и те же details, что у настоящего (bank.ERROR_DETAILS)."""
         p = fault.params
         code = FAULT_CODES[fault.type]
         message = p.get("message") or REJECT_MESSAGES[code.value]
         if code is E.INSUFFICIENT_FUNDS:
-            details = {"available": p.get("available", "0.00"), "required": p.get("required", "0.00"),
-                       "fee": p.get("fee", "0.00")}  # fmt: skip
+            fee = fee if fee is not None else D("0.00")
+            total = q((amount or D("0.00")) + fee)
+            details = {"available": f"{self._fault_available(fault, total):.2f}", "required": f"{total:.2f}",
+                       "fee": f"{fee:.2f}"}  # fmt: skip
             return BankError(code, message, field="amount", details=details)
         if code is E.INVALID_REQUISITES:
             return BankError(code, p.get("message") or "Счёт получателя закрыт в банке получателя",
@@ -1250,10 +1282,73 @@ class BankCore:
             return BankError(code, p.get("message") or "Операции по счёту приостановлены по решению ИМНС", details={
                 "account_id": account.id if account else p.get("account_id", ""), "reason": p.get("reason", "arrest")})
         if code is E.LIMIT_EXCEEDED:
+            kind = p.get("limit_kind", "daily")
+            client_id = account.client_id if account else (doc.client_id if doc else "")
+            amounts = self.limit_amounts(client_id) if client_id else {}
+            limit_code = {"single": "SINGLE_PAYMENT", "daily": "DAILY_OUTGOING", "monthly": "MONTHLY_OUTGOING"}[kind]
+            limit = amounts.get(limit_code, D("30000.00"))
+            used = p.get("used") or (f"{self.limit_used(client_id, kind):.2f}" if kind != "single" else "0.00")
+            if kind != "single" and amount is not None and D(str(used)) + amount <= limit:
+                used = f"{limit:.2f}"  # сбой изображает исчерпанный лимит
             return BankError(code, message, field="amount", details={
-                "limit_kind": p.get("limit_kind", "daily"), "limit": p.get("limit", "30000.00"),
-                "used": p.get("used", "30000.00")})  # fmt: skip
-        return BankError(code, message, details={"reason": p.get("reason", "compliance")})
+                "limit_kind": kind, "limit": p.get("limit") or f"{limit:.2f}", "used": str(used)})
+        return BankError(code, message, details={"document_id": doc.id if doc else p.get("document_id", ""),
+                                                 "reason": p.get("reason", "compliance")})  # fmt: skip
+
+    def _doc_any(self, doc_id: str) -> Document:
+        for doc in self.data.documents:
+            if doc.id == doc_id:
+                return doc
+        raise BankError(E.NOT_FOUND, "Документ не найден", details={"entity": "document"})
+
+    def resolve_hold(self, doc_id: str, action: str) -> Document:
+        """Решение сотрудника банка по документу на проверке: пропустить (исполнится) или отклонить."""
+        with self.lock:
+            doc = self._doc_any(doc_id)
+            hold = doc.details.get("hold")
+            if doc.status != "ACCEPTED" or not hold:
+                raise BankError(E.ALREADY_PROCESSED, "Документ не стоит на проверке",
+                                details={"document_id": doc.id, "status": doc.status})  # fmt: skip
+            doc.details = {k: v for k, v in doc.details.items() if k != "hold"}
+            if action == "release":
+                doc.details["hold_released_at"] = self.now().isoformat()
+                doc.next_step_at = self.now()
+                self.touch("documents", doc)
+                self.tick()
+            elif action == "reject":
+                self._reject(doc, "COMPLIANCE_HOLD", "Платёж отклонён по результатам проверки банка", None,
+                             {"document_id": doc.id, "reason": "compliance"})  # fmt: skip
+            else:
+                raise ValueError("Решение — release или reject")
+            self.flush()
+            return doc
+
+    def tamper(self, doc_id: str, *, amount: Decimal | None, payee_iban: str | None) -> dict[str, Any]:
+        """«Подменить черновик»: меняет поле мимо обычного API. Код подписи не гасится, статус не меняется —
+        поэтому подпись верным кодом обязана упасть на сверке отпечатка (fingerprint_changed)."""
+        with self.lock:
+            doc = self._doc_any(doc_id)
+            if doc.status not in EDITABLE_STATUSES:
+                raise BankError(E.ALREADY_PROCESSED, "Подменить можно только черновик",
+                                details={"document_id": doc.id, "status": doc.status})  # fmt: skip
+            if (amount is None) == (payee_iban is None):
+                raise ValueError("Нужно ровно одно поле: amount или payee_iban")
+            if amount is not None:
+                field, old, new = "amount", f"{doc.amount:.2f}", f"{q(amount):.2f}"
+                doc.amount = q(amount)
+            else:
+                value = rq.compact(payee_iban or "")
+                problem = rq.validate_iban(value)
+                if problem is not None:
+                    raise ValueError(problem.message)
+                field, old, new = "payee_iban", doc.payee_iban, value
+                doc.payee_iban = value
+            doc.updated_at = self.now()
+            doc.details = {**doc.details, "tampered": {"field": field, "at": self.now().isoformat()}}
+            self.touch("documents", doc)
+            self.flush()
+            return {"document_id": doc.id, "number": str(doc.number), "field": field, "old_value": old,
+                    "new_value": new, "fingerprint": self.fingerprint(doc), "status": doc.status}  # fmt: skip
 
     def request_fault(self, operation: str, client: str | None) -> Fault | None:
         """Сбои уровня запроса: недоступность, задержка, неизвестный статус."""
