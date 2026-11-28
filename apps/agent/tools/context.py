@@ -131,6 +131,9 @@ class SessionView:
     known: dict[str, tuple[Any, str | None]] = field(default_factory=dict)
     # черновики этого диалога: id → (номер, получатель) — чтобы назвать номер, даже когда банк молчит
     drafts: dict[str, tuple[str, str | None]] = field(default_factory=dict)
+    # реплика человека этого хода (как он её написал): неоднозначный период и вопрос «сколько» операция видит сама,
+    # даже если модель уже пересчитала их в даты (Р-51)
+    message: str = ""
 
 
 @dataclass

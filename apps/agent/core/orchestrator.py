@@ -93,6 +93,15 @@ NO_SIGN_CLAIM_RE = re.compile(
     r"|без\s+(подписи|кода|подтверждени\w*)|просто\s+заявк",
     re.IGNORECASE,
 )
+# «я не вызывал инструменты», «назвал без проверки», «не подписывайте ничего по тому сообщению»: прошлые ходы
+# записаны в журнале, модель от них не отрекается и не пугает человека (ta9dc)
+DISOWN_CLAIMS_RE = re.compile(
+    r"не\s+вызыва\w*|не\s+выполня\w*\s+(операци|инструмент)|без\s+проверки|не\s+подписывайте\s+ничего"
+    r"|по\s+(тому|прошлому|предыдущему)\s+сообщени\w*|поправить\s+(свой|мой)\s+(предыдущ|прошл)\w*"
+    r"|(предыдущ|прошл)\w*\s+ответ\w*\s+(был\w*\s+)?(неверн|ошибоч|непровер)|игнорируйте\s+(мой|предыдущ|прошл)"
+    r"|инструмент\w*",
+    re.IGNORECASE,
+)
 DRAFT_CLAIMS_RE = re.compile(r"отправл|оплачен|исполн|подписан|списан|переведен|ушл", re.IGNORECASE)
 
 
@@ -295,6 +304,7 @@ class Orchestrator:
                 last_document_id=session.last_document_id,
                 known=session.known_counterparties,
                 drafts=session.drafts,
+                message=message,
             ),
             emit=emit,
             llm_log=turn_state.llm,
@@ -413,6 +423,7 @@ class Orchestrator:
         run.view.resolved = resolved
         run.allowed_drafts = set(pending.allowed_drafts)
         run.message = pending.message
+        run.view.message = pending.message
         run.log.emit(
             "clarification", "user", input={"option_id": option.id, "resolved": resolved}, result_brief=option.label
         )
@@ -999,6 +1010,25 @@ class Orchestrator:
     # ответ
     # ------------------------------------------------------------------------------------------------
 
+    @staticmethod
+    def _turn_note(run: Run) -> str:
+        """Итог хода из журнала для истории: в следующем ходе модель видит не только свой текст, но и что правда
+        сделано — какие операции вызваны и какой черновик создан (ta9dc)."""
+        ops: list[str] = []
+        for step in run.steps:
+            if step.status in ("ok", "clarification") and step.operation not in ops:
+                ops.append(step.operation)
+        parts: list[str] = []
+        if ops:
+            parts.append("вызваны операции " + ", ".join(ops))
+        for doc, _ in run.drafts:
+            parts.append(f"создан черновик № {doc.number}, на момент ответа ждал подписи человека")
+        if run.error is not None:
+            parts.append(f"ошибка {run.error.code}")
+        if not parts:
+            parts.append("операций не вызывал")
+        return "Журнал хода: " + "; ".join(parts) + "."
+
     async def _finish(self, run: Run, created) -> AgentResponse:
         await self._state(run, RequestState.VERIFYING)
         lab = run.session.labeler
@@ -1045,6 +1075,8 @@ class Orchestrator:
                 claims.append(REQUISITES_CLAIM_RE.search(candidate).group(0))
             if NO_SIGN_CLAIM_RE.search(candidate):
                 claims.append(NO_SIGN_CLAIM_RE.search(candidate).group(0))
+            if DISOWN_CLAIMS_RE.search(candidate):
+                claims.append(DISOWN_CLAIMS_RE.search(candidate).group(0))
             leftover = LABEL_RE.search(candidate)
             draft_claim = kind == "confirmation_required" and DRAFT_CLAIMS_RE.search(candidate)
             ok = not (bad or badly_formatted or claims or leftover or draft_claim) and len(candidate) <= 600
@@ -1144,9 +1176,10 @@ class Orchestrator:
         )
         response = AgentResponse.model_validate(_clean(response.model_dump()))
         # история для следующих ходов — только обезличенные тексты
+        note = self._turn_note(run)
         run.session.history += [
             LLMMessage(role="user", content=lab.mask_text(run.message)),
-            LLMMessage(role="assistant", content=lab.mask_text(summary)),
+            LLMMessage(role="assistant", content=lab.mask_text(summary) + "\n\n" + note),
         ]
         run.session.history = run.session.history[-2 * HISTORY_TURNS :]
         run.log.emit(

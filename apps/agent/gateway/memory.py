@@ -400,7 +400,7 @@ class MemoryBank:
                     counterparty_name=self.name,
                     purpose=f"Комиссия за платёж № {doc.number}",
                     document_id=doc.id,
-                    category="fee",
+                    category="bank_fee",
                 )
             )
         if doc.fields.invoice_id and doc.fields.invoice_id in client.invoices:

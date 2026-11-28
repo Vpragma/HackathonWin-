@@ -35,6 +35,34 @@ class Period:
     explicit: bool  # человек назвал период сам (иначе — значение по умолчанию)
 
 
+# Р-51: эти слова можно понять по-разному — помощник спрашивает с вариантами, а не догадывается
+AMBIGUOUS_RE = re.compile(
+    r"(?:в|за)\s+последн\w*\s+месяц\w*|последн\w*\s+месяц\w*|(?<![а-яё])за\s+месяц(?![а-яё])"
+    r"|(?:за|в)\s+последнее\s+время|(?<![а-яё])недавн\w*",
+    re.IGNORECASE,
+)
+
+
+def ambiguous_phrase(text: str | None) -> str | None:
+    """Неоднозначный период — так, как его написал человек («в последнем месяце»), или None."""
+    m = AMBIGUOUS_RE.search((text or "").replace("ё", "е"))
+    if m is None:
+        return None
+    start, end = m.span()
+    return (text or "")[start:end]
+
+
+def period_options(today: date) -> list[tuple[str, date, date]]:
+    """Варианты для неоднозначного периода: этот месяц, прошлый месяц, последние 30 дней — с точными датами."""
+    prev = today.replace(day=1) - timedelta(days=1)
+    last_from, last_to = _month(prev.year, prev.month)
+    return [
+        ("current_month", today.replace(day=1), today),
+        ("last_month", last_from, last_to),
+        ("last_30_days", today - timedelta(days=29), today),
+    ]
+
+
 def _month(year: int, month: int) -> tuple[date, date]:
     return date(year, month, 1), date(year, month, monthrange(year, month)[1])
 

@@ -222,9 +222,9 @@ def build_demo_bank(clock: Clock | None = None) -> MemoryBank:
 
     for i, days in enumerate((88, 58, 28)):
         tx(f"tx_rent_{i}", days, "debit", "800.00", kovalev, "Аренда помещения по договору № 12-А", "rent")
-    tx("tx_belmebel_1", 31, "debit", "1250.00", belmebel, "Оплата по счёту № 377 за фурнитуру", "goods")
-    tx("tx_45", 1, "debit", "45.00", None, "Плата за обслуживание счёта за месяц", "fee", name="Учебный банк")
-    tx("tx_in_1", 3, "credit", "2300.00", None, "Оплата по договору № 5 за услуги", "income", name="ООО «Тихий двор»")
+    tx("tx_belmebel_1", 31, "debit", "1250.00", belmebel, "Оплата по счёту № 377 за фурнитуру", "supplier")
+    tx("tx_45", 1, "debit", "45.00", None, "Плата за обслуживание счёта за месяц", "bank_fee", name="Учебный банк")
+    tx("tx_in_1", 3, "credit", "2300.00", None, "Оплата по договору № 5 за услуги", "customer", name="ООО «Тихий двор»")
     tx("tx_in_2", 10, "credit", "1700.00", None, "Поступления по терминалу", "acquiring", name="Учебный банк")
 
     main.invoices["inv_418"] = Invoice(

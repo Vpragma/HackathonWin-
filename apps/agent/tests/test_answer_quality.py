@@ -47,13 +47,38 @@ def run_with(tmp_path, provider, message: str) -> tuple[dict, object]:
 # --- суть первой строкой и формат (снимок человека) ----------------------------------------------------------
 
 
-def test_spent_question_answers_with_total_first(svc):
+def test_ambiguous_period_is_a_question_with_three_dated_options(svc):
+    """Р-51: «в последнем месяце» понимают по-разному — вопрос с вариантами и точными датами, а не догадка."""
     resp = svc.chat("Сколько я потратил в последнем месяце")
-    first = normalize_spaces(resp["summary"]).split("\n")[0]
-    assert "потрачено" in first and "845,00 BYN" in first
-    assert "\n" in resp["summary"]  # список — списком
-    assert any("последний месяц" in a["text"] for a in resp["assumptions"])
+    assert resp["kind"] == "clarification", resp
+    labels = [normalize_spaces(o["label"]) for o in resp["options"]]
+    assert labels == [
+        "Этот месяц: с 01.11.2026 по 25.11.2026",
+        "Прошлый месяц: с 01.10.2026 по 31.10.2026",
+        "Последние тридцать дней: с 27.10.2026 по 25.11.2026",
+    ]
+    assert "«в последнем месяце»" in resp["clarification_reason"]
+
+
+def test_spent_question_answers_with_total_first_then_categories(svc):
+    ask = svc.chat("Сколько я потратил в последнем месяце")
+    resp = svc.chat(session_id=ask["session_id"], option_id="o3")
+    lines = normalize_spaces(resp["summary"]).split("\n")
+    assert lines[0] == "С 27.10.2026 по 25.11.2026 потрачено 845,00 BYN.", lines
+    # ниже — «Категория — сумма», с заглавной, без нулевых, без списка операций и строки «Посмотрел выписку»
+    assert lines[1:] == ["Аренда — 800,00 BYN", "Комиссии банка — 45,00 BYN"], lines
+    assert len(lines) <= 9 and not any("Посмотрел" in line or line.endswith("— 0,00 BYN") for line in lines)
     assert [s["operation"] for s in resp["steps"]] == ["search_transactions"]  # без лишних «Остатков»
+    assert any("27.10.2026" in a["text"] for a in resp["assumptions"])
+
+
+def test_clear_period_is_not_asked_and_quotes_the_human_phrase(svc):
+    resp = svc.chat("Сколько я потратил в прошлом месяце")
+    assert resp["kind"] == "answer"
+    lines = normalize_spaces(resp["summary"]).split("\n")
+    assert lines[0] == "С 01.10.2026 по 31.10.2026 потрачено 2 050,00 BYN."
+    assert lines[1:] == ["Поставщики — 1 250,00 BYN", "Аренда — 800,00 BYN"]
+    assert any(a["text"].startswith("«в прошлом месяце»") for a in resp["assumptions"])
 
 
 def test_balances_are_lines_in_display_format(svc):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from datetime import date
 from decimal import Decimal
 from typing import Literal
@@ -11,10 +12,10 @@ from pydantic import Field
 
 from apps.agent import texts
 from apps.agent.policy.injection import scan
-from apps.agent.tools.context import OpContext, OpResult
-from apps.agent.tools.periods import resolve_period
+from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.periods import ambiguous_phrase, period_options, resolve_period
 from apps.agent.tools.registry import Operation, OpInput
-from apps.common.agent_response import Assumption
+from apps.common.agent_response import Assumption, Option
 from apps.common.money import format_date, format_money, parse_amount
 from apps.common.operations import RiskClass
 
@@ -37,9 +38,74 @@ class SearchTransactionsInput(OpInput):
     amount: str | None = Field(default=None, description="Точная сумма операции, например «45»")
 
 
+# «сколько потратил», «куда ушли деньги» — ответ итогом и категориями, а не списком операций (hq-answers)
+TOTALS_RE = re.compile(
+    r"сколько\s.{0,40}?(потрат|трат|расход|ушл|списа|получ|пришл|поступ|заработ|доход)"
+    r"|(куда|на\s+что)\s+(\w+\s+)?(ушл|потрат|уход)|(мои|все)\s+(расход|трат)",
+    re.IGNORECASE,
+)
+SPENT_RE = re.compile(r"потрат|трат|расход|ушл|уход|списа", re.IGNORECASE)
+RECEIVED_RE = re.compile(r"получ|пришл|поступ|заработ|доход", re.IGNORECASE)
+MAX_CATEGORY_LINES = 8
+
+
+def _period_question(phrase: str, today: date) -> OpResult:
+    """Р-51: «в последнем месяце» можно понять по-разному — спрашиваем с вариантами и точными датами."""
+    options = []
+    for i, (preset, date_from, date_to) in enumerate(period_options(today), start=1):
+        name = texts.t(f"clarify.period.option_presets.{preset}")
+        options.append(
+            Option(
+                id=f"o{i}",
+                label=texts.t(
+                    "clarify.period.option",
+                    period_name=name,
+                    date_from=format_date(date_from),
+                    date_to=format_date(date_to),
+                ),
+                payload={"date_from": date_from.isoformat(), "date_to": date_to.isoformat(), "period_phrase": phrase},
+            )
+        )
+    return OpResult(
+        status="clarification",
+        brief=texts.t_or(
+            "operations.search_transactions.brief_period_question", "Уточняю период: «{phrase}».", phrase=phrase
+        ),
+        clarification=Clarification(
+            topic="period",
+            question=texts.t("clarify.period.question_ambiguous"),
+            reason=texts.t("clarify.period.why_ambiguous", phrase=phrase),
+            options=options,
+            operation="search_transactions",
+        ),
+        data_for_model={"question": "period", "phrase": phrase},
+    )
+
+
+def _totals_directions(args: SearchTransactionsInput, message: str) -> tuple[str, ...]:
+    if args.direction:
+        return (args.direction,)
+    spent, received = bool(SPENT_RE.search(message)), bool(RECEIVED_RE.search(message))
+    if spent and not received:
+        return ("debit",)
+    if received and not spent:
+        return ("credit",)
+    return ("debit", "credit")
+
+
 async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> OpResult:
     result = OpResult(summary_key="answer")
-    if args.date_from or args.date_to:
+    chosen = ctx.session.resolved
+    picked = bool(chosen.get("date_from") and chosen.get("date_to"))
+    ambiguous = ambiguous_phrase(ctx.session.message) or ambiguous_phrase(args.period)
+    if picked:
+        # человек выбрал вариант периода: даты из варианта, фраза — его
+        date_from = date.fromisoformat(str(chosen["date_from"]))
+        date_to = date.fromisoformat(str(chosen["date_to"]))
+        phrase, explicit = str(chosen.get("period_phrase") or args.period or ""), True
+    elif ambiguous:
+        return _period_question(ambiguous, ctx.today)
+    elif args.date_from or args.date_to:
         date_from = args.date_from or args.date_to
         date_to = args.date_to or args.date_from
         assert date_from is not None and date_to is not None
@@ -48,18 +114,23 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
         phrase, explicit = args.period or f"{format_date(date_from)}–{format_date(date_to)}", True
     else:
         period = resolve_period(args.period, ctx.today)
+        if not period.explicit:
+            # модель периода не передала — ищем его в словах человека («куда ушли деньги за этот месяц»)
+            own = resolve_period(ctx.session.message, ctx.today)
+            period = own if own.explicit else period
         date_from, date_to, phrase, explicit = period.date_from, period.date_to, period.phrase, period.explicit
-    result.assumptions.append(
-        Assumption(
-            kind="period",
-            text=texts.t(
-                "assumptions.period", phrase=phrase, date_from=format_date(date_from), date_to=format_date(date_to)
-            ),
-        )
-    )
+    period_dates = {"date_from": format_date(date_from), "date_to": format_date(date_to)}
     if not explicit:
+        # период не назван: честно говорим, какой взяли, без кавычек вокруг «период не назван»
+        text = texts.t_or("assumptions.period_default", "", **period_dates)
+        text = text or "Период не назван — взял с {date_from} по {date_to}.".format(**period_dates)
+        result.assumptions.append(Assumption(kind="period", text=text))
         result.assumptions.append(
             Assumption(kind="period", text=texts.t("assumptions.today", date=format_date(ctx.today)))
+        )
+    elif not picked:  # выбранный вариант уже назван в допущениях
+        result.assumptions.append(
+            Assumption(kind="period", text=texts.t("assumptions.period", phrase=phrase, **period_dates))
         )
 
     counterparty_id = None
@@ -95,6 +166,8 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
         )
 
     found = await asyncio.gather(*(fetch(a) for a in accounts))
+    if TOTALS_RE.search(ctx.session.message or "") and not (args.query or args.amount):
+        return _totals_answer(ctx, result, args, found, date_from, date_to)
     # итоги за период — ответ на «сколько потратил / сколько пришло» одним числом; считает код в Decimal
     totals: dict[tuple[str, str], Decimal] = {}
     for txs, _ in found:
@@ -172,8 +245,8 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
     head: list[str] = []
     totals_for_model: dict[str, str] = {}
     for direction in ("debit", "credit"):
-        if args.direction and args.direction != direction:
-            continue
+        if (args.direction and args.direction != direction) or amount is not None:
+            continue  # «что за списание 45 рублей» — ищут одну операцию, итог за период не нужен
         for (d, currency), value in sorted(totals.items()):
             if d != direction or value == 0:
                 continue
@@ -198,6 +271,81 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
         "totals": totals_for_model,
         "transactions": rows,
         "shown": len(rows),
+    }
+    return result
+
+
+def _totals_answer(
+    ctx: OpContext, result: OpResult, args: SearchTransactionsInput, found: list, date_from: date, date_to: date
+) -> OpResult:
+    """Ответ на «сколько потратил»: первой строкой итог одним числом, ниже — «Категория — сумма», без нулевых.
+    Суммы считает код в Decimal; каждая — факт с источником calc (сверка чисел в тексте модели)."""
+    directions = _totals_directions(args, ctx.session.message)
+    totals: dict[tuple[str, str], Decimal] = {}
+    by_category: dict[tuple[str, str, str], Decimal] = {}
+    count = 0
+    for txs, _ in found:
+        for tx in txs:
+            if tx.direction not in directions:
+                continue
+            count += 1
+            if tx.counterparty_name:
+                ctx.labeler.label("counterparty", tx.counterparty_name)
+            cur = tx.currency.value
+            totals[(tx.direction, cur)] = totals.get((tx.direction, cur), Decimal("0")) + tx.amount
+            key = (tx.direction, cur, tx.category or "other")
+            by_category[key] = by_category.get(key, Decimal("0")) + tx.amount
+    dates = {"date_from": format_date(date_from), "date_to": format_date(date_to)}
+    ctx.facts.date(texts.label("period_from"), date_from, step=ctx.step_id, event=None, source="calc")
+    ctx.facts.date(texts.label("period_to"), date_to, step=ctx.step_id, event=None, source="calc")
+    lines: list[str] = []
+    for_model: dict[str, object] = {}
+    for direction in directions:
+        sums = [(c, v) for (d, c), v in sorted(totals.items()) if d == direction and v]
+        if not sums:
+            if direction == "debit":
+                lines.append(texts.t("summary.spent_nothing", **dates))
+            continue
+        for cur, value in sums:
+            label = texts.label("spent_total" if direction == "debit" else "received_total")
+            fact = ctx.facts.money(label, value, cur, step=ctx.step_id, event=None, source="calc")
+            result.fact_ids.append(fact.id)
+            key = "summary.spent" if direction == "debit" else "summary.received"
+            lines.append(texts.t(key, amount=format_money(value, cur), **dates))
+            for_model[f"{direction}_{cur}_text"] = format_money(value, cur)
+        mine = sorted(
+            ((c, cat, v) for (d, c, cat), v in by_category.items() if d == direction and v), key=lambda x: -x[2]
+        )
+        shown = mine[: MAX_CATEGORY_LINES - 1] if len(mine) > MAX_CATEGORY_LINES else mine
+        rest: dict[str, Decimal] = {}
+        for cur, _, value in mine[len(shown) :]:
+            rest[cur] = rest.get(cur, Decimal("0")) + value
+        other = texts.t("categories.other")  # неизвестная банку разметка — «Прочее», а не код
+        rows = [(cur, texts.t_or(f"categories.{cat}", other), value) for cur, cat, value in shown]
+        rows += [(cur, texts.t("categories.other"), value) for cur, value in rest.items()]
+        line_key = "steps.category_expense_line" if direction == "debit" else "steps.category_income_line"
+        cats = []
+        for cur, name, value in rows:
+            ctx.facts.money(
+                texts.label("category_total", category=name), value, cur, step=ctx.step_id, event=None, source="calc"
+            )
+            lines.append(texts.t(line_key, category=name, amount=format_money(value, cur)))
+            cats.append({"category": name, "amount_text": format_money(value, cur)})
+        for_model[f"{direction}_by_category"] = cats
+    result.brief = texts.t(
+        "operations.search_transactions.brief" if count else "operations.search_transactions.brief_none",
+        count=count,
+        **dates,
+    )
+    result.summary_lines = lines
+    result.data_for_model = {
+        "date_from": date_from.isoformat(),
+        "date_to": date_to.isoformat(),
+        "date_from_text": dates["date_from"],
+        "date_to_text": dates["date_to"],
+        "count": count,
+        "totals": for_model,
+        "note": "Человек спросил итог: первой строкой — итог, ниже — категории. Операции по одной не перечисляй.",
     }
     return result
 

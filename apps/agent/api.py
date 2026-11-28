@@ -20,6 +20,8 @@ from apps.agent.privacy.labeler import user_label
 from apps.common.agent_response import AgentErrorCode, ChatRequest, SessionHistory
 from apps.common.bank import BankError, BankErrorCode
 
+READ_ATTEMPTS = 3  # проверка пропуска — чтение: столько же попыток, сколько у чтений в цикле помощника
+
 router = APIRouter(prefix="/v1", tags=["помощник"])
 
 
@@ -43,12 +45,23 @@ async def identify(request: Request, authorization: str | None) -> Identity | JS
     cached = svc.identities.get(token)
     if cached is not None:
         return cached
-    try:
-        profile = await svc.connector.gateway(token, channel="agent").get_profile()
-    except BankError as err:
-        if err.code is BankErrorCode.ACCESS_DENIED:
-            return _error(401, AgentErrorCode.UNAUTHORIZED.value)
-        return JSONResponse(status_code=503, content={"error": explain_bank_error(err).model_dump(mode="json")})
+    backoff = svc.orchestrator.read_backoff_s
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            profile = await svc.connector.gateway(token, channel="agent").get_profile()
+            break
+        except BankError as err:
+            if err.code is BankErrorCode.ACCESS_DENIED:
+                return _error(401, AgentErrorCode.UNAUTHORIZED.value)
+            if err.code is BankErrorCode.BANK_UNAVAILABLE and attempt < READ_ATTEMPTS:
+                # как и чтения в цикле помощника: три попытки, потом честное «банк не отвечает» с числом попыток
+                await asyncio.sleep(backoff[min(attempt - 1, len(backoff) - 1)] if backoff else 0)
+                continue
+            details = {**(err.details or {}), "attempts": attempt}
+            info = explain_bank_error(BankError(err.code, err.message, field=err.field, details=details))
+            return JSONResponse(status_code=503, content={"error": info.model_dump(mode="json")})
     ident = Identity(
         client_id=profile.id,
         user_label=user_label(profile.id),
