@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """Доска команды: задачи и сообщения между чатами-ролями.
 
 Только стандартная библиотека. Каждое событие — отдельный файл в work/board/events,
 поэтому несколько чатов могут писать одновременно и ничего не теряют.
 Справка: py scripts/board.py -h   |   правила: work/board/README.md
 """
+
 import argparse
 import json
 import os
 import random
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,14 +23,28 @@ ALIVE = BOARD / "alive"
 SNAPSHOT = BOARD / "BOARD.md"
 
 ROLES = [
-    "lead", "dev-agent", "dev-bank", "dev-web", "designer", "tester",
-    "security-tester", "auditor", "editor", "devops", "hq", "human",
+    "lead",
+    "dev-agent",
+    "dev-bank",
+    "dev-web",
+    "designer",
+    "tester",
+    "security-tester",
+    "auditor",
+    "editor",
+    "devops",
+    "hq",
+    "human",
 ]
 WORKERS = [r for r in ROLES if r not in ("hq", "human")]
 OPEN_STATES = ("new", "taken", "rejected")
 STATE_RU = {
-    "new": "ждёт", "taken": "в работе", "rejected": "вернули",
-    "done": "на приёмке", "accepted": "принято", "cancelled": "снято",
+    "new": "ждёт",
+    "taken": "в работе",
+    "rejected": "вернули",
+    "done": "на приёмке",
+    "accepted": "принято",
+    "cancelled": "снято",
 }
 
 for _s in (sys.stdout, sys.stderr):
@@ -46,7 +60,7 @@ def fail(msg):
 
 
 def utcnow():
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def check_role(role, allow_all=False):
@@ -67,7 +81,7 @@ def touch_alive(role):
 
 def write_atomic(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".%d.%04x.tmp" % (os.getpid(), random.randrange(16 ** 4)))
+    tmp = path.with_name(path.name + ".%d.%04x.tmp" % (os.getpid(), random.randrange(16**4)))
     tmp.write_text(text, encoding="utf-8")
     for attempt in range(20):
         try:
@@ -81,7 +95,7 @@ def write_atomic(path, text):
 def write_event(ev):
     now = utcnow()
     ev["ts"] = now.isoformat()
-    ev["id"] = "%s-%s-%04x" % (now.strftime("%Y%m%dT%H%M%S.%fZ"), ev["from"], random.randrange(16 ** 4))
+    ev["id"] = "%s-%s-%04x" % (now.strftime("%Y%m%dT%H%M%S.%fZ"), ev["from"], random.randrange(16**4))
     write_atomic(EVENTS / (ev["id"] + ".json"), json.dumps(ev, ensure_ascii=False, indent=1))
     touch_alive(ev["from"])
     try:
@@ -119,11 +133,19 @@ def build(events):
         to = set()
         if t == "task" and tid:
             tasks[tid] = {
-                "id": tid, "title": ev.get("title", ""), "body": ev.get("body", ""),
-                "ref": ev.get("ref", ""), "accept": ev.get("accept", ""),
-                "kind": ev.get("kind", "work"), "review": list(ev.get("review") or []),
-                "creator": ev["from"], "assignee": ev.get("to", ""), "state": "new",
-                "notes": [], "created": ev.get("ts", ""), "updated": ev.get("ts", ""),
+                "id": tid,
+                "title": ev.get("title", ""),
+                "body": ev.get("body", ""),
+                "ref": ev.get("ref", ""),
+                "accept": ev.get("accept", ""),
+                "kind": ev.get("kind", "work"),
+                "review": list(ev.get("review") or []),
+                "creator": ev["from"],
+                "assignee": ev.get("to", ""),
+                "state": "new",
+                "notes": [],
+                "created": ev.get("ts", ""),
+                "updated": ev.get("ts", ""),
             }
             to.add(ev.get("to", ""))
         elif t in ("take", "done", "accept", "reject", "reassign", "cancel") and tid in tasks:
@@ -222,9 +244,19 @@ def describe(ev, tasks):
     if t == "take":
         return "[взял %s] %s: «%s»" % (tid, who, title)
     if t == "done":
-        return "[сделано %s] %s: «%s»%s" % (tid, who, title, (" — " + short(ev.get("note"), 140)) if ev.get("note") else "")
+        return "[сделано %s] %s: «%s»%s" % (
+            tid,
+            who,
+            title,
+            (" — " + short(ev.get("note"), 140)) if ev.get("note") else "",
+        )
     if t == "accept":
-        return "[принято %s] %s: «%s»%s" % (tid, who, title, (" — " + short(ev.get("note"), 140)) if ev.get("note") else "")
+        return "[принято %s] %s: «%s»%s" % (
+            tid,
+            who,
+            title,
+            (" — " + short(ev.get("note"), 140)) if ev.get("note") else "",
+        )
     if t == "reject":
         return "[вернули %s] %s: «%s» — %s" % (tid, who, title, short(ev.get("note"), 200))
     if t == "reassign":
@@ -255,8 +287,11 @@ def role_tasks(tasks, role):
     todo = [t for t in mine if t["state"] in ("new", "rejected")]
     work = [t for t in mine if t["state"] == "taken"]
     wait = [t for t in mine if t["state"] == "done"]
-    review = [t for t in tasks.values() if t["state"] == "done" and t["assignee"] != role
-              and (t["creator"] == role or role in t["review"])]
+    review = [
+        t
+        for t in tasks.values()
+        if t["state"] == "done" and t["assignee"] != role and (t["creator"] == role or role in t["review"])
+    ]
     key = lambda t: t["created"]
     return sorted(todo, key=key), sorted(work, key=key), sorted(wait, key=key), sorted(review, key=key)
 
@@ -275,13 +310,20 @@ def print_inbox(role, events, tasks, done_flag, rcpt, mark=True):
     if work:
         print("В работе у тебя: " + "; ".join("%s «%s»" % (t["id"], short(t["title"], 60)) for t in work))
     if todo:
-        print("Ждут тебя (%d): " % len(todo) + "; ".join(
-            "%s%s «%s»" % (t["id"], " (вернули)" if t["state"] == "rejected" else "", short(t["title"], 60)) for t in todo[:12]))
+        print(
+            "Ждут тебя (%d): " % len(todo)
+            + "; ".join(
+                "%s%s «%s»" % (t["id"], " (вернули)" if t["state"] == "rejected" else "", short(t["title"], 60))
+                for t in todo[:12]
+            )
+        )
     if wait:
         print("Сдано, ждёт приёмки: " + ", ".join(t["id"] for t in wait[:20]))
     if review:
-        print("Тебе на приёмку (%d): " % len(review) + "; ".join(
-            "%s от %s «%s»" % (t["id"], t["assignee"], short(t["title"], 50)) for t in review[:12]))
+        print(
+            "Тебе на приёмку (%d): " % len(review)
+            + "; ".join("%s от %s «%s»" % (t["id"], t["assignee"], short(t["title"], 50)) for t in review[:12])
+        )
     if not (work or todo or review):
         print("Задач для тебя сейчас нет. Жди: py scripts/board.py wait --role %s --timeout 540" % role)
     if mark:
@@ -293,30 +335,52 @@ def render_snapshot():
     events = load_events()
     tasks, done_flag, rcpt = build(events)
     local = datetime.now().strftime("%d.%m.%Y %H:%M")
-    lines = ["# Доска команды", "",
-             "Этот файл собирается сам из событий в `work/board/events`. Руками его не правят.", "",
-             "**Обновлено:** %s · **Проект:** %s" % (local, "ГОТОВ" if done_flag else "в работе"), "",
-             "## Кто чем занят", "",
-             "| Роль | В работе | Ждут | На приёмке | Принято | Был на связи |", "|---|---|---|---|---|---|"]
+    lines = [
+        "# Доска команды",
+        "",
+        "Этот файл собирается сам из событий в `work/board/events`. Руками его не правят.",
+        "",
+        "**Обновлено:** %s · **Проект:** %s" % (local, "ГОТОВ" if done_flag else "в работе"),
+        "",
+        "## Кто чем занят",
+        "",
+        "| Роль | В работе | Ждут | На приёмке | Принято | Был на связи |",
+        "|---|---|---|---|---|---|",
+    ]
     for role in WORKERS:
         mine = [t for t in tasks.values() if t["assignee"] == role]
         work = [t for t in mine if t["state"] == "taken"]
         m = alive_minutes(role)
-        lines.append("| %s | %s | %d | %d | %d | %s |" % (
-            role,
-            "; ".join("%s %s" % (t["id"], short(t["title"], 40)) for t in work) or "—",
-            len([t for t in mine if t["state"] in ("new", "rejected")]),
-            len([t for t in mine if t["state"] == "done"]),
-            len([t for t in mine if t["state"] == "accepted"]),
-            "не выходил" if m is None else ("%d мин назад" % m)))
+        lines.append(
+            "| %s | %s | %d | %d | %d | %s |"
+            % (
+                role,
+                "; ".join("%s %s" % (t["id"], short(t["title"], 40)) for t in work) or "—",
+                len([t for t in mine if t["state"] in ("new", "rejected")]),
+                len([t for t in mine if t["state"] == "done"]),
+                len([t for t in mine if t["state"] == "accepted"]),
+                "не выходил" if m is None else ("%d мин назад" % m),
+            )
+        )
     lines += ["", "## Открытые задачи", ""]
-    opened = sorted([t for t in tasks.values() if t["state"] in OPEN_STATES + ("done",)], key=lambda t: (t["assignee"], t["created"]))
+    opened = sorted(
+        [t for t in tasks.values() if t["state"] in OPEN_STATES + ("done",)],
+        key=lambda t: (t["assignee"], t["created"]),
+    )
     if not opened:
         lines.append("Нет.")
     for t in opened:
-        lines.append("- `%s` · %s · **%s** · %s%s — от %s" % (
-            t["id"], t["assignee"], STATE_RU.get(t["state"], t["state"]), short(t["title"], 90),
-            (" (%s)" % t["ref"]) if t["ref"] else "", t["creator"]))
+        lines.append(
+            "- `%s` · %s · **%s** · %s%s — от %s"
+            % (
+                t["id"],
+                t["assignee"],
+                STATE_RU.get(t["state"], t["state"]),
+                short(t["title"], 90),
+                (" (%s)" % t["ref"]) if t["ref"] else "",
+                t["creator"],
+            )
+        )
     lines += ["", "## Последние события", ""]
     for ev in events[-25:][::-1]:
         lines.append("- " + describe(ev, tasks))
@@ -337,10 +401,10 @@ def get_text(args):
 
 def new_task_id(tasks):
     for _ in range(100):
-        tid = "t%04x" % random.randrange(16 ** 4)
+        tid = "t%04x" % random.randrange(16**4)
         if tid not in tasks:
             return tid
-    return "t%08x" % random.randrange(16 ** 8)
+    return "t%08x" % random.randrange(16**8)
 
 
 def need_task(tasks, tid):
@@ -357,15 +421,22 @@ def cmd_status(args):
     for role in WORKERS:
         mine = [t for t in tasks.values() if t["assignee"] == role]
         m = alive_minutes(role)
-        print("%-16s %5d %9d %11d %8d  %s" % (
-            role, len([t for t in mine if t["state"] in ("new", "rejected")]),
-            len([t for t in mine if t["state"] == "taken"]),
-            len([t for t in mine if t["state"] == "done"]),
-            len([t for t in mine if t["state"] == "accepted"]),
-            "—" if m is None else "%d мин назад" % m))
+        print(
+            "%-16s %5d %9d %11d %8d  %s"
+            % (
+                role,
+                len([t for t in mine if t["state"] in ("new", "rejected")]),
+                len([t for t in mine if t["state"] == "taken"]),
+                len([t for t in mine if t["state"] == "done"]),
+                len([t for t in mine if t["state"] == "accepted"]),
+                "—" if m is None else "%d мин назад" % m,
+            )
+        )
     opened = [t for t in tasks.values() if t["state"] in OPEN_STATES]
-    print("Открытых задач: %d; на приёмке: %d; событий: %d" % (
-        len(opened), len([t for t in tasks.values() if t["state"] == "done"]), len(events)))
+    print(
+        "Открытых задач: %d; на приёмке: %d; событий: %d"
+        % (len(opened), len([t for t in tasks.values() if t["state"] == "done"]), len(events))
+    )
     if args.role:
         touch_alive(check_role(args.role))
 
@@ -397,8 +468,10 @@ def cmd_wait(args):
             tasks, done_flag, rcpt = build(events)
             todo, work, wait, review = role_tasks(tasks, role)
             print("== Доска: %s ==  PROJECT=%s" % (role, "DONE" if done_flag else "ACTIVE"))
-            print("Новых событий нет (ждал %d с). У тебя: в работе %d, ждут %d, тебе на приёмку %d." % (
-                args.timeout, len(work), len(todo), len(review)))
+            print(
+                "Новых событий нет (ждал %d с). У тебя: в работе %d, ждут %d, тебе на приёмку %d."
+                % (args.timeout, len(work), len(todo), len(review))
+            )
             touch_alive(role)
             return
         time.sleep(2)
@@ -412,9 +485,20 @@ def cmd_task(args):
     if tid in tasks:
         fail("задача «%s» уже есть" % tid)
     review = [check_role(r.strip()) for r in (args.review or "").split(",") if r.strip()]
-    ev = write_event({"type": "task", "from": frm, "to": to, "task": tid, "title": args.title.strip(),
-                      "body": get_text(args), "ref": args.ref or "", "accept": args.accept or "",
-                      "kind": args.kind, "review": review})
+    ev = write_event(
+        {
+            "type": "task",
+            "from": frm,
+            "to": to,
+            "task": tid,
+            "title": args.title.strip(),
+            "body": get_text(args),
+            "ref": args.ref or "",
+            "accept": args.accept or "",
+            "kind": args.kind,
+            "review": review,
+        }
+    )
     print("Задача %s создана для %s: «%s»" % (tid, to, short(args.title, 80)))
     return ev
 
@@ -498,8 +582,10 @@ def cmd_show(args):
     task = need_task(tasks, args.id)
     print("Задача %s · %s · состояние: %s" % (task["id"], task["kind"], STATE_RU.get(task["state"], task["state"])))
     print("Название: " + task["title"])
-    print("От: %s · кому: %s · приёмка: %s" % (task["creator"], task["assignee"],
-                                              ", ".join([task["creator"]] + task["review"])))
+    print(
+        "От: %s · кому: %s · приёмка: %s"
+        % (task["creator"], task["assignee"], ", ".join([task["creator"]] + task["review"]))
+    )
     for label, key in (("Что сделать", "body"), ("Откуда", "ref"), ("Как примут", "accept")):
         if task[key]:
             print("%s: %s" % (label, task[key]))
@@ -514,7 +600,7 @@ def cmd_show(args):
 def cmd_log(args):
     events = load_events()
     tasks, _, _ = build(events)
-    for ev in events[-args.n:]:
+    for ev in events[-args.n :]:
         print("%s  %s" % (ev.get("ts", "")[:19].replace("T", " "), describe(ev, tasks)))
 
 
