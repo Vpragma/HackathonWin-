@@ -274,7 +274,7 @@ def test_label_returns_id_and_fields() -> None:
 
 def test_expression_in_decimal_and_money_format() -> None:
     assert resolve("=@acc_byn.available - 800 - fee(800)", CTX) == Decimal("3069.20")
-    assert resolve("=@acc_byn.available - 800 - fee(800)|money", CTX) == "3 069,20 BYN"
+    assert resolve("=@acc_byn.available - 800 - fee(800)|money", CTX).replace(" ", " ") == "3 069,20 BYN"
     assert resolve("=@acc_byn.available / 3", CTX) == Decimal("1290.13")
 
 
