@@ -227,6 +227,7 @@
     "fields": {
       "date": "Дата",
       "payer": "Плательщик",
+      "payer_unp": "УНП плательщика",
       "payer_account": "Счёт списания",
       "recipient": "Получатель",
       "recipient_unp": "УНП получателя",
@@ -239,7 +240,8 @@
       "purpose": "Назначение платежа",
       "purpose_code": "Код назначения платежа",
       "priority": "Очерёдность платежа",
-      "balance_after": "Останется на счёте"
+      "balance_after": "Останется на счёте",
+      "fingerprint_short": "Отпечаток"
     },
     "warnings_title": "Обратите внимание",
     "flags": {
@@ -303,7 +305,8 @@
       "cancel_confirm_no": "Оставить"
     },
     "path_title": "Путь документа",
-    "path_time": "{date} {time}"
+    "path_time": "{date} {time}",
+    "fingerprint_hint": "Отпечаток — короткая подпись содержимого. Код из SMS подходит только к нему: если платёж изменится, отпечаток станет другим."
   },
   "phone": {
     "title": "Телефон",
