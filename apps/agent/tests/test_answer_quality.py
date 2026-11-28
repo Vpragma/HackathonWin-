@@ -219,3 +219,36 @@ def test_history_and_pasted_token_never_reach_model_or_journal(tmp_path):
     blob = " ".join(seen) + s.journal_text() + s.llm_text()
     for leaked in ("990200014", "Жук Павел", s.main.access_token):
         assert leaked not in blob, leaked
+
+
+# --- российские термины в тексте модели (BUG-010, td726) ------------------------------------------------------
+
+
+def test_model_text_with_foreign_term_is_replaced_by_template(tmp_path):
+    said = "В белорусских реквизитах вместо ИНН используется УНП: 991000045."  # lang-ok: так написала модель
+    resp, s = run_with(
+        tmp_path,
+        Scripted([ToolCall(id="a", name="find_counterparty", arguments={"query": "Белмебельторг"})], said),
+        "Какой УНП у Белмебельторга?",
+    )
+    assert resp["summary_source"] == "template"
+    assert "ИНН" not in resp["summary"]  # lang-ok
+    journal = s.journal_text()
+    assert "BANNED_TERM" in journal and "термин" in journal
+    good, _ = run_with(
+        tmp_path / "ok",
+        Scripted(
+            [ToolCall(id="a", name="find_counterparty", arguments={"query": "Белмебельторг"})],
+            "УНП ООО «Белмебельторг» — 991000045.",
+        ),
+        "Какой УНП у Белмебельторга?",
+    )
+    assert good["summary_source"] == "model", good["summary"]
+
+
+def test_system_prompt_names_belarusian_terms_only():
+    from apps.agent.core.prompt import SYSTEM_PROMPT
+    from apps.agent.privacy.banned import find_banned_terms
+
+    assert not find_banned_terms(SYSTEM_PROMPT, ("ban", "brand"))
+    assert "чужое слово не повторяй" in SYSTEM_PROMPT and "в мужском роде" in SYSTEM_PROMPT

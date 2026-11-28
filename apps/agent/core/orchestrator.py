@@ -43,7 +43,9 @@ from apps.agent.gateway.journaled import JournaledGateway
 from apps.agent.llm.base import LLMError, LLMMessage, LLMProvider, LLMRequest, LLMResponse, ToolCall, ToolSpec
 from apps.agent.llm.stub import StubProvider
 from apps.agent.obs.journal import Journal, TraceLog, new_event_id, new_trace_id
-from apps.agent.privacy.labeler import FIO_RE, INVISIBLE_RE, LABEL_RE, normalize, strip_invisible
+from apps.agent.privacy.banned import BLOCKING, find_banned_terms
+from apps.agent.privacy.labeler import FIO_RE, INVISIBLE_RE, LABEL_RE, normalize
+from apps.agent.privacy.sanitize import sanitize_bank_text
 from apps.agent.tools.context import Clarification, FactBook, OpContext, OpResult, SessionView
 from apps.agent.tools.registry import Registry
 from apps.common.agent_response import (
@@ -122,7 +124,7 @@ def _strings(obj: Any) -> list[str]:
 def _clean(obj: Any) -> Any:
     """Текст для человека — без управляющих символов направления текста и нулевой ширины."""
     if isinstance(obj, str):
-        return strip_invisible(obj)
+        return sanitize_bank_text(obj)
     if isinstance(obj, dict):
         return {k: _clean(v) for k, v in obj.items()}
     if isinstance(obj, list):
@@ -1065,7 +1067,7 @@ class Orchestrator:
         elif model_is_stub or not run.model_text:
             why_template = "no_model"
         if run.model_text and kind in ("answer", "confirmation_required"):
-            candidate = strip_invisible(lab.unmask_text(run.model_text.strip()))
+            candidate = sanitize_bank_text(lab.unmask_text(run.model_text.strip()))
             bad = unverified_numbers(candidate, facts) + unverified_word_numbers(candidate, facts)
             badly_formatted = misformatted_amounts(candidate)
             claims = unverified_claims(candidate, facts)
@@ -1077,10 +1079,12 @@ class Orchestrator:
                 claims.append(NO_SIGN_CLAIM_RE.search(candidate).group(0))
             if DISOWN_CLAIMS_RE.search(candidate):
                 claims.append(DISOWN_CLAIMS_RE.search(candidate).group(0))
+            # российские термины и названия настоящих банков: текст модели не показываем (BUG-010, CLAUDE.md п. 5)
+            banned = [h.found for h in find_banned_terms(candidate, BLOCKING)]
             leftover = LABEL_RE.search(candidate)
             draft_claim = kind == "confirmation_required" and DRAFT_CLAIMS_RE.search(candidate)
-            ok = not (bad or badly_formatted or claims or leftover or draft_claim) and len(candidate) <= 600
-            problems = [*bad, *badly_formatted, *claims]
+            ok = not (bad or badly_formatted or claims or leftover or draft_claim or banned) and len(candidate) <= 600
+            problems = [*bad, *badly_formatted, *claims, *[f"термин «{t}»" for t in banned]]
             run.log.emit(
                 "verification",
                 "system",
@@ -1094,6 +1098,8 @@ class Orchestrator:
                     if badly_formatted
                     else "CLAIM_UNVERIFIED"
                     if claims or draft_claim
+                    else "BANNED_TERM"
+                    if banned
                     else "TEXT_REJECTED"
                 ),
                 result_brief=("числа сверены" if ok else f"не сошлось: {', '.join(problems[:5]) or 'текст'}"),
