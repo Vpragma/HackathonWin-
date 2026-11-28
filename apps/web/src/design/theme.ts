@@ -5,6 +5,7 @@
  * Проба на живом экране: ?theme=chernila | sverka | marshrut | neutral. Без параметра — направление
  * по умолчанию. Экраны не меняются: направление — это только значения токенов (themes.css).
  */
+import "./fonts.css";
 import "./themes.css";
 
 export const DESIGN_THEMES = ["chernila", "sverka", "marshrut"] as const;
