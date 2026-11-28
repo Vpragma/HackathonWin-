@@ -134,6 +134,11 @@ def build_registry() -> Registry:
     reg = Registry()
     for op in ALL_OPERATIONS:
         reg.register(op)
+    try:  # вторая волна — пакет dev-bank (Р-45): одна строка подключения, ядро не правится
+        from apps.agent.tools.wave2 import register_all
+    except ImportError:
+        return reg
+    register_all(reg)
     return reg
 
 

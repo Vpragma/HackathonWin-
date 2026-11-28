@@ -11,6 +11,11 @@ import httpx
 
 from apps.agent.gateway.bank_a import BankAGateway
 from apps.agent.gateway.memory import MemoryBank, MemoryGateway
+
+try:  # чтение второй волны пишет dev-bank (Р-45); нет пакета — работают базовые адаптеры
+    from apps.agent.gateway.wave2 import BankAGatewayWave2, MemoryGatewayWave2, extend_memory_bank
+except ImportError:  # pragma: no cover
+    BankAGatewayWave2, MemoryGatewayWave2, extend_memory_bank = BankAGateway, MemoryGateway, None
 from apps.common.bank import BankError, BankErrorCode, BankGateway
 from apps.common.clock import Clock
 from apps.common.settings import Settings
@@ -34,6 +39,8 @@ class BankConnector:
                 from apps.agent.gateway.demo_data import build_demo_bank
 
                 memory_bank = build_demo_bank(clock)
+                if extend_memory_bank is not None:
+                    extend_memory_bank(memory_bank)
             self.memory_bank = memory_bank
         elif self.adapter == "a":
             self.http = httpx.AsyncClient(base_url=settings.bank_url, transport=transport)
@@ -46,9 +53,9 @@ class BankConnector:
 
     def gateway(self, access_token: str, *, trace_id: str | None = None, channel: str = "agent") -> BankGateway:
         if self.memory_bank is not None:
-            return MemoryGateway(self.memory_bank, access_token, trace_id=trace_id)
+            return MemoryGatewayWave2(self.memory_bank, access_token, trace_id=trace_id)
         assert self.http is not None
-        return BankAGateway(
+        return BankAGatewayWave2(
             self.http,
             access_token,
             trace_id=trace_id,

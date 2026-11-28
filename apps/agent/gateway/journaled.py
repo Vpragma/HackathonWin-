@@ -18,6 +18,9 @@ from pydantic import BaseModel
 
 from apps.agent.obs.journal import TraceLog
 from apps.common.bank import DRAFT_METHODS, READ_METHODS, BankError, BankErrorCode, BankGateway
+from apps.common.bank_wave2 import WAVE2_READ_METHODS
+
+ALL_READ = READ_METHODS | WAVE2_READ_METHODS
 
 
 def _plain(value: Any) -> Any:
@@ -153,14 +156,14 @@ class JournaledGateway:
 
     async def tracked(self, name: str, *args: Any, **kwargs: Any) -> tuple[Any, str | None]:
         """Вызов и номер его события журнала — для `Fact.source_event_id`."""
-        if name not in READ_METHODS and name not in DRAFT_METHODS:
+        if name not in ALL_READ and name not in DRAFT_METHODS:
             raise AttributeError(name)
         holder: dict[str, str | None] = {}
         result = await self._call(name, getattr(self._inner, name), args, kwargs, holder)
         return result, holder.get("event_id")
 
     def __getattr__(self, name: str) -> Callable[..., Awaitable[Any]]:
-        if name not in READ_METHODS and name not in DRAFT_METHODS:
+        if name not in ALL_READ and name not in DRAFT_METHODS:
             raise AttributeError(name)
         method = getattr(self._inner, name)
 
@@ -179,7 +182,7 @@ class JournaledGateway:
     ) -> Any:
         params = {f"arg{i}": _plain(a) for i, a in enumerate(args)} | {k: _plain(v) for k, v in kwargs.items()}
         self.calls.append((name, params))
-        attempts = self.read_attempts if name in READ_METHODS else 1
+        attempts = self.read_attempts if name in ALL_READ else 1
         status_attempts = 2 if name in ("get_document", "list_documents") else 1
         for attempt in range(1, attempts + 1):
             started = time.perf_counter()
