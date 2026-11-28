@@ -107,3 +107,29 @@ def test_fixed_clock_moves_only_on_command():
     assert clock.now().utcoffset().total_seconds() == 3 * 3600
     clock.advance(minutes=6)
     assert clock.now().minute == 6
+
+
+@pytest.mark.parametrize("bad", [800.5, 0.1, True, None, [800], {"amount": 1}])
+def test_wrong_type_in_model_is_validation_error_not_crash(bad):
+    """Ошибка BUG-005: сумма числом с точкой в JSON — это отказ проверки (422), а не падение сервиса (500)."""
+    with pytest.raises(ValidationError):
+        Sample(amount=bad)
+    with pytest.raises(ValidationError):
+        Sample.model_validate({"amount": bad})
+
+
+@pytest.mark.parametrize("bad", ["1e3", "1E+3", "NaN", "Infinity", "-inf", "0x10", "1_000", "١٢٣", "12.", ".5", ""])
+def test_only_plain_decimal_notation_is_money(bad):
+    """Ошибка BUG-004: «1e3» не превращается в 1 000,00."""
+    with pytest.raises(ValidationError):
+        Sample(amount=bad)
+    with pytest.raises(ValueError):
+        to_decimal(bad)
+
+
+def test_plain_notation_still_works():
+    assert Sample(amount="800").amount == Decimal("800.00")
+    assert Sample(amount="1 250,5").amount == Decimal("1250.50")
+    assert Sample(amount="1\u00a0250,00").amount == Decimal("1250.00")
+    assert Sample(amount=800).amount == Decimal("800.00")
+    assert Sample(amount=Decimal("0.01")).amount == Decimal("0.01")

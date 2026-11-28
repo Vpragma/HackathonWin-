@@ -39,6 +39,9 @@ class Currency(StrEnum):
     RUB = "RUB"
 
 
+_PLAIN_DECIMAL_RE = re.compile(r"^[+-]?\d+(\.\d+)?$")
+
+
 def to_decimal(value: Any) -> Decimal:
     """Привести значение к Decimal. float запрещён: он теряет копейки."""
     if isinstance(value, Decimal):
@@ -50,7 +53,10 @@ def to_decimal(value: Any) -> Decimal:
     if isinstance(value, int):
         return Decimal(value)
     if isinstance(value, str):
-        text = value.strip().replace(" ", "").replace(" ", "").replace(",", ".")
+        text = value.strip().replace("\u00a0", "").replace("\u202f", "").replace(" ", "").replace(",", ".")
+        # Только обычная десятичная запись: «1e3», «NaN», «Infinity» суммой не считаются (ошибка BUG-004).
+        if not _PLAIN_DECIMAL_RE.match(text):
+            raise ValueError(f"Не похоже на сумму: {value!r}")
         try:
             return Decimal(text)
         except InvalidOperation as exc:
@@ -64,7 +70,11 @@ def q(value: Any) -> Decimal:
 
 
 def _validate_money(value: Any) -> Decimal:
-    amount = to_decimal(value)
+    try:
+        amount = to_decimal(value)
+    except TypeError as exc:
+        # Pydantic превращает в ошибку проверки только ValueError; TypeError уронил бы сервис с кодом 500.
+        raise ValueError(str(exc)) from exc
     if not amount.is_finite():
         raise ValueError("Сумма должна быть конечным числом")
     if amount != amount.quantize(CENT):
@@ -90,9 +100,19 @@ def _serialize_rate(value: Decimal) -> str:
 
 
 # Курсы, проценты и прочие неденежные дроби: Decimal внутри, строка в JSON, без округления до копеек.
+def _validate_rate(value: Any) -> Decimal:
+    try:
+        rate = to_decimal(value)
+    except TypeError as exc:
+        raise ValueError(str(exc)) from exc
+    if not rate.is_finite():
+        raise ValueError("Значение должно быть конечным числом")
+    return rate
+
+
 Rate = Annotated[
     Decimal,
-    BeforeValidator(to_decimal),
+    BeforeValidator(_validate_rate),
     PlainSerializer(_serialize_rate, return_type=str),
     WithJsonSchema({"type": "string", "pattern": r"^-?\d+(\.\d+)?$", "examples": ["3.2450"]}),
 ]
