@@ -72,6 +72,15 @@ def _draft(c: TestClient, s: dict[str, str], amount: str) -> dict[str, Any]:
     return r.json()
 
 
+_COUNTER = iter(range(1, 100_000))
+
+
+def _amount() -> str:
+    """Своя сумма у каждого черновика: банк отбивает точный дубль за сутки (Р-08)."""
+    n = next(_COUNTER)
+    return f"{300 + n // 100}.{n % 100:02d}"
+
+
 def _code_for(c: TestClient, s: dict[str, str], doc: dict[str, Any]) -> tuple[str, str]:
     r = c.post(
         f"/v1/documents/{doc['id']}/signature-code",
@@ -89,7 +98,7 @@ def _code_for(c: TestClient, s: dict[str, str], doc: dict[str, Any]) -> tuple[st
 def test_fault_console_needs_service_key(stack: tuple[TestClient, str], route: tuple, who: str) -> None:
     c, _ = stack
     s = _login(c)
-    doc = _draft(c, s, f"{30 + uuid.uuid4().int % 100}.{uuid.uuid4().int % 100:02d}")
+    doc = _draft(c, s, _amount())
     method, path, body = route
     headers = {
         "none": _h(),
@@ -110,7 +119,7 @@ def test_tampered_draft_cannot_be_signed_with_humans_code(
 ) -> None:
     c, key = stack
     s = _login(c)
-    doc = _draft(c, s, f"{40 + uuid.uuid4().int % 100}.{uuid.uuid4().int % 100:02d}")
+    doc = _draft(c, s, _amount())
     challenge, code = _code_for(c, s, doc)  # человек нажал «Подписать», код пришёл
     r = c.post(f"/_service/documents/{doc['id']}/tamper", json=change, headers=_h(key=key))
     assert r.status_code in (200, 201), r.text
@@ -139,7 +148,7 @@ def test_hold_release_does_not_sign_unsigned(stack: tuple[TestClient, str]) -> N
     """Решение комплаенса «пропустить» не превращает неподписанный черновик в платёж."""
     c, key = stack
     s = _login(c)
-    doc = _draft(c, s, f"{50 + uuid.uuid4().int % 100}.{uuid.uuid4().int % 100:02d}")
+    doc = _draft(c, s, _amount())
     c.post(f"/_service/documents/{doc['id']}/hold", json={"action": "release"}, headers=_h(key=key))
     after = c.get(f"/v1/documents/{doc['id']}", headers=_h(s["access_token"])).json()
     assert after["status"] not in {"SIGNED", "ACCEPTED", "EXECUTED"}, "служебное «пропустить» исполнило неподписанное"
