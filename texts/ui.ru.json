@@ -103,6 +103,9 @@
     "documents_title": "Документы",
     "documents_awaiting": "Ждут подписи",
     "documents_awaiting_count": "Ждут подписи: {count}",
+    "all_documents": "Все документы, {count}",
+    "recent_title": "Последние операции",
+    "statement_link": "Выписка",
     "documents_empty": "Документов, которые ждут подписи, нет.",
     "obligations_title": "Ближайшие обязательные платежи",
     "obligation_due": "до {date}",
@@ -238,6 +241,8 @@
     "summary_template": "Итог собран кодом по шаблону из данных банка.",
     "collapsed": "Пройдено шагов: {count}",
     "collapsed_hint": "Показать все шаги",
+    "show": "Показать",
+    "sources_line": "Откуда цифры: {sources}",
     "summary_template_mismatch": "Итог собран по шаблону: в тексте модели было число без источника.",
     "summary_reasons": {
       "_about": "Подпись под итогом по AgentResponse.summary_reason (Р-47). no_model — не ошибка, подписи нет.",

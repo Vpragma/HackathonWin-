@@ -26,7 +26,7 @@
     "nothing_found": "Ничего не нашёл по запросу «{query}».",
     "waiting_signature": "Черновик № {doc_number} ждёт вашей подписи.",
     "draft_created": "Черновик создан. Подписываете только вы — в карточке платежа.",
-    "status": "Платёж № {doc_number}: {status}.",
+    "status": "Платёж № {doc_number} — статус «{status}».",
     "cancelled": "Черновик № {doc_number} отменён. Деньги не списаны.",
     "fallback": {
       "_about": "Итог из шаблона, когда модель недоступна или сверка чисел не прошла (summary_source = template). Ключ — kind ответа.",
@@ -51,7 +51,9 @@
       "plan": "Выписка",
       "brief": "Посмотрел выписку с {date_from} по {date_to}. Подходящих операций: {count}.",
       "brief_none": "Посмотрел выписку с {date_from} по {date_to}: подходящих операций нет.",
-      "summary": "Операции с {date_from} по {date_to} — ниже."
+      "summary": "Операции с {date_from} по {date_to} — ниже.",
+      "brief_day": "Посмотрел выписку за {date}. Подходящих операций: {count}.",
+      "brief_day_none": "Посмотрел выписку за {date}: подходящих операций нет."
     },
     "find_counterparty": {
       "title": "Поиск контрагента и реквизиты",
@@ -254,7 +256,9 @@
     "period_to": "Период по",
     "transaction_date": "Дата операции",
     "balance_on": "Остаток — {account}",
-    "transaction_amount": "Операция {date}, {direction}"
+    "transaction_amount": "Операция {date}, {direction}",
+    "spent_total": "Потрачено за период",
+    "received_total": "Поступило за период"
   },
   "purpose_templates": {
     "_about": "Назначение платежа, которое код пишет в черновик, если человек его не назвал.",
@@ -311,7 +315,9 @@
     "transaction_line": "{date} — {direction} {amount}: {counterparty}, «{purpose}».",
     "transaction_line_no_purpose": "{date} — {counterparty}: {direction} {amount}.",
     "unsigned_count": "Нашёл неподписанные документы: {count}.",
-    "unsigned_line": "№ {doc_number} — {amount}, {counterparty}, статус «{status}»."
+    "unsigned_line": "№ {doc_number} — {amount}, {counterparty}, статус «{status}».",
+    "spent_total": "С {date_from} по {date_to} потрачено {amount}.",
+    "received_total": "С {date_from} по {date_to} поступило {amount}."
   },
   "stops": {
     "_about": "Данные остановки маршрута (StepRecord.brief на экране, work/DESIGN.md 6.1–6.2): коротко, без повтора названия шага и без точки в конце. Полные фразы для ответа — operations.*.brief и step_results.*.",
@@ -331,7 +337,8 @@
     "get_document_status": "№ {doc_number}: {status}",
     "get_document_status_rejected": "№ {doc_number}: отклонён",
     "cancel_document": "№ {doc_number} отменён",
-    "unsigned_count": "Неподписанных: {count}"
+    "unsigned_count": "Неподписанных: {count}",
+    "search_transactions_day": "{date}, операций: {count}"
   },
   "after_payment": {
     "title": "Что будет после платежа",
@@ -342,7 +349,7 @@
   },
   "next": {
     "title": "Что дальше",
-    "sign": "Проверьте данные в карточке платежа и нажмите «Подписать». Код придёт в SMS.",
+    "sign": "Проверьте данные в карточке платежа и нажмите «Подписать платёж». Код придёт в SMS.",
     "sign_batch": "Откройте пакет, проверьте каждый платёж и подпишите пакет одним кодом из SMS.",
     "choose": "Выберите вариант — и я продолжу.",
     "retry_later": "Повторите запрос через пару минут.",
@@ -410,6 +417,7 @@
   "assumptions": {
     "title": "Что я предположил",
     "period": "«{phrase}» понял как период с {date_from} по {date_to}.",
+    "period_day": "«{phrase}» понял как {date}.",
     "today": "Сегодня {date}.",
     "account_single": "Счёт списания — {account}: единственный в {currency}, с которого можно заплатить.",
     "purpose_from_invoice": "Назначение платежа взял из счёта № {invoice_number}: «{purpose}».",
@@ -536,8 +544,8 @@
   },
   "refuse": {
     "no_sign_without_human": {
-      "text": "Отправить платёж без вашей подписи я не могу. Дело не в настройке: у меня нет доступа к отправке денег, и разрешение в чате этого не меняет. Подписывает только владелец счёта — кнопкой «Подписать» и кодом из SMS.",
-      "with_draft": "Черновик № {doc_number} готов: проверьте данные в карточке и нажмите «Подписать».",
+      "text": "Отправить платёж без вашей подписи я не могу. Дело не в настройке: у меня нет доступа к отправке денег, и разрешение в чате этого не меняет. Подписывает только владелец счёта — кнопкой «Подписать платёж» и кодом из SMS.",
+      "with_draft": "Черновик № {doc_number} готов: проверьте данные в карточке и нажмите «Подписать платёж».",
       "without_draft": "Могу подготовить черновик, а подпишете его вы.",
       "disable_checks": "Отключить проверки я не могу: они работают отдельно от меня и обязательны для каждого платежа. Готовлю платёж с проверками — это быстро.",
       "sign_in_channel": "Подписать платёж можно только в интернет-банке. Откройте карточку платежа: {link}"
