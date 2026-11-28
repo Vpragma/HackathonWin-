@@ -1,4 +1,4 @@
-# Общие контракты, версия 1.3
+# Общие контракты, версия 2.0
 
 Заморожено 28.11.2026. Владелец — `lead`. Менять может только он: нужно изменение — задача для `lead`
 с `--kind question`. Пока контракт не изменён, все работают по действующему. Каждое изменение — сообщение всем.
@@ -16,6 +16,7 @@
 | `bank.py` | Модели банка, `BankErrorCode`, `BankError`, `BankGateway`, `SigningGateway`, статусы документа, заголовки |
 | `agent_response.py` | `AgentResponse`, запросы к помощнику, события потока, `AgentErrorCode`, `DocumentChecks` |
 | `journal.py` | `JournalEvent` |
+| `bank_wave2.py` | Вторая волна: `BankGatewayWave2`, модели чтения, состав `details` по типам документов |
 | `operations.py` | `RiskClass` — только `READ` и `DRAFT`; `OperationInfo` |
 | `keycheck.py` | Проверка ключа модели: печатает «ключ рабочий», «ключ не рабочий» или «ключа нет» |
 | `schemas/*.schema.json` | Те же типы в JSON Schema — для интерфейса. Обновляются командой `python -m apps.common.export_schemas` |
@@ -219,3 +220,53 @@ DRAFT / AWAITING_SIGNATURE → CANCELLED | EXPIRED;   AWAITING_SIGNATURE → DRA
    заголовок `Content-Security-Policy` со `script-src 'self'` без `unsafe-inline` и `unsafe-eval`. На это —
    браузерный тест: контрагент, назначение и текст ответа с HTML не вызывают ни скрипта, ни запросов
    к телефону и подписи.
+
+## 9. Вторая волна операций (этап 3)
+
+Интерфейс — `BankGatewayWave2` в `bank_wave2.py`: это `BankGateway` плюс одиннадцать методов чтения.
+Новых методов записи нет: любой черновик второй волны создаётся через `create_document`
+(`POST /v1/documents/draft`) с `details` по схеме типа. Схемы — `DETAILS_BY_TYPE`, проверка —
+`validate_details()`; её вызывают и обработчик операции, и банк. Лишнее поле в `details` — ошибка.
+
+| Метод | Маршрут банка А | Ответ | Для операций |
+|---|---|---|---|
+| `list_cards` | `GET /v1/cards` | список `Card` | 24 |
+| `list_employees` | `GET /v1/employees` | список `Employee` | 17 |
+| `list_templates` | `GET /v1/templates` | список `PaymentTemplate` | 13 |
+| `list_schedules` | `GET /v1/schedules?status` | список `PaymentSchedule` | 14 |
+| `list_deposit_offers` | `GET /v1/deposit-offers` | список `DepositOffer` | 27 |
+| `list_deposits` | `GET /v1/deposits` | список `Deposit` | 27 |
+| `list_credit_offers` | `GET /v1/credit-offers` | список `CreditOffer` | 28 |
+| `get_acquiring_summary` | `GET /v1/acquiring/summary?date_from&date_to` | `AcquiringSummary` | 26 |
+| `get_statement` | `GET /v1/accounts/{id}/statement?date_from&date_to` | `Statement` | 5 |
+| `list_transactions_by_category` | `GET /v1/accounts/{id}/transactions?category=…` | список `Transaction` | 4 |
+| `list_documents_by_type` | `GET /v1/documents?type=…` | список `Document` | 30, 31 |
+
+Какой документ создаёт операция и чем он подтверждается:
+
+| Операция | `type` | `details` | Подтверждение | Что делает банк после подтверждения |
+|---|---|---|---|---|
+| 7 Новый контрагент | `counterparty_card` | `CounterpartyCardDetails` | кнопка | добавляет контрагента в справочник (платежей ему ещё не было) |
+| 13 Шаблон | `payment_template` | `PaymentTemplateDetails` | код | создаёт или удаляет шаблон |
+| 13 Повтор платежа | `payment_order` | — (`PaymentDraftInput`) | код | обычный платёж с полями прошлого |
+| 14 Регулярный и отложенный | `payment_schedule` | `PaymentScheduleDetails` | код | создаёт или отменяет расписание |
+| 15 Пакетная оплата | `payment_batch` | `PaymentBatchDetails` | код (один на пакет) | исполняет каждую строку; итог сверяет с суммой строк |
+| 16 Между своими счетами, личный доход | `own_transfer` | `OwnTransferDetails` | код | переводит между счетами клиента |
+| 17 Выплаты сотрудникам | `salary` | `SalaryDetails` | код | выплачивает по строкам; итог сверяет с суммой строк |
+| 19 Платёж в бюджет | `budget_payment` | — (`PaymentDraftInput` с `obligation_id`) | код | платёж по реквизитам из календаря; обязательство → оплачено |
+| 23 Выставить счёт | `invoice_issue` | `InvoiceIssueDetails` | кнопка | создаёт исходящий счёт |
+| 23 Напомнить должнику | `request` | `RequestDetails`, `invoice_reminder` | кнопка | отмечает напоминание по счетам |
+| 24 Блокировка карты | `card_action` | `CardActionDetails`, `block` | кнопка | блокирует карту |
+| 24 Разблокировка, лимит | `card_action` | `unblock`, `set_limit` | код | меняет карту |
+| 25 Конвертация | `fx_order` | `FxOrderDetails` | код | курс и вторую сумму считает банк и пишет в `Document.details` |
+| 27 Депозит | `deposit_order` | `DepositOrderDetails` | код | открывает депозит |
+| 28 Овердрафт, кредит | `request` | `overdraft`, `credit` | кнопка | регистрирует заявку; денег не двигает |
+| 30 Справки | `request` | `certificate_*` | кнопка | регистрирует заказ справки |
+| 31 Оператор | `request` | `operator` | кнопка | ставит диалог в очередь оператора |
+
+Операции чтения 3, 4, 8, 18, 20, 22, 26, 29 новых документов не создают. Прогноз остатка, аналитику и сверку
+расчётов считает код помощника в `Decimal` из данных банка; модель арифметику не делает. Выписку файлом (5)
+собирает код из `Statement`: остатки и обороты даёт банк.
+
+Для расчётов, которые делает банк (курс, итог пакета, итог выплат), результат приходит в созданном `Document`:
+`amount`, `fee`, `total_debit`, `details`. Помощник берёт факты оттуда.
