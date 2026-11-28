@@ -6,8 +6,10 @@
     py scripts/check.py --strict            # «не подготовлено» (нет .venv, npm install, ruff) — это ошибка
     py scripts/check.py --e2e               # плюс браузерные тесты (маркер browser и npm run test:e2e)
     py scripts/check.py -v                  # полный вывод каждого шага
+    py scripts/check.py --summary           # плюс сводка одной строкой для STATUS и таблица в work/CHECK.md
 
 Чего ещё нет в проекте, проверка пропускает с пометкой SKIP, а не падает.
+Граница безопасности (pytest -m security): в полной проверке — по всему проекту, с --zone — только по зоне.
 Python берётся из .venv, если он есть. Настоящая модель не вызывается: AGENT_LLM_PROVIDER=stub,
 тесты с маркером live_llm исключены. Последняя строка вывода — CHECK=OK или CHECK=FAIL.
 """
@@ -23,6 +25,7 @@ import sys
 import time
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -426,8 +429,10 @@ class Checker:
 
                 def run(script: str = script, name: str = name, base: Path = base) -> StepResult:
                     res = hw.run_capture([npm, "run", script], cwd=base, env=self.env, timeout=900)
+                    found = VITEST_COUNT_RE.findall(res.output) if script == "test" else []
+                    note = f"тесты: {found[-1].strip()}" if found else ""
                     if res.code == 0:
-                        return StepResult("OK", name, "", res.output)
+                        return StepResult("OK", name, note, res.output)
                     return StepResult("FAIL", name, "тайм-аут" if res.timed_out else f"код {res.code}", res.output)
 
                 self.timed(name, run)
@@ -614,6 +619,112 @@ class Checker:
         return fail == 0
 
 
+# --- Сводка для STATUS (--summary) ------------------------------------------------------------------
+CHECK_MD = ROOT / "work" / "CHECK.md"
+EVALS_REPORT = ROOT / "evals" / "reports" / "latest.json"
+PYTEST_COUNT_RE = re.compile(r"(\d+) (passed|failed|errors?|skipped|xfailed|xpassed)\b")
+VITEST_COUNT_RE = re.compile(r"Tests\s+(.+?)\s*\(\d+\)")
+
+
+@dataclass
+class Totals:
+    passed: int = 0
+    failed: int = 0
+    skipped: int = 0
+
+    @property
+    def total(self) -> int:
+        return self.passed + self.failed + self.skipped
+
+
+def count_tests(results: list[StepResult]) -> Totals:
+    """Тесты по итоговым строкам pytest (шаги «pytest · …») и vitest (шаги «npm run test · …»)."""
+    totals = Totals()
+    for res in results:
+        if res.name.startswith("pytest ·"):
+            line = summary_line(res.output)
+            for num, kind in PYTEST_COUNT_RE.findall(line):
+                n = int(num)
+                if kind == "passed" or kind == "xpassed":
+                    totals.passed += n
+                elif kind in ("failed", "error", "errors"):
+                    totals.failed += n
+                else:
+                    totals.skipped += n
+        elif res.name.startswith("npm run test ·"):
+            found = VITEST_COUNT_RE.findall(res.output)
+            for num, kind in re.findall(r"(\d+) (passed|failed|skipped)", found[-1] if found else ""):
+                setattr(totals, kind, getattr(totals, kind) + int(num))
+    return totals
+
+
+def count_scenarios(path: Path = EVALS_REPORT) -> Totals | None:
+    """Сценарии по последнему отчёту раннера: pass / fail / skip."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    totals = Totals()
+    for item in data.get("results") or []:
+        status = (item or {}).get("status")
+        if status == "pass":
+            totals.passed += 1
+        elif status == "skip":
+            totals.skipped += 1
+        else:
+            totals.failed += 1
+    return totals
+
+
+def summary_text(checker: Checker, ok: bool) -> str:
+    """Одна строка для work/STATUS.md: тесты, сценарии, сборка, итог."""
+    tests = count_tests(checker.results)
+    parts = [f"Тестов {tests.total}: прошло {tests.passed}, упало {tests.failed}, пропущено {tests.skipped}"]
+    evals_ran = any(r.name == "сценарии на заглушке" and r.status != "SKIP" for r in checker.results)
+    scenarios = count_scenarios() if evals_ran else None
+    if scenarios is not None:
+        parts.append(
+            f"сценариев {scenarios.total}: пройдено {scenarios.passed}, провалено {scenarios.failed}, "
+            f"пропущено {scenarios.skipped}"
+        )
+    builds = [r for r in checker.results if r.name.startswith("npm run build")]
+    if builds:
+        parts.append("сборка интерфейса " + ("OK" if all(r.status == "OK" for r in builds) else "не прошла"))
+    security = [r for r in checker.results if r.name.startswith("граница безопасности")]
+    if security:
+        sec = Totals()
+        for num, kind in PYTEST_COUNT_RE.findall(security[0].note):
+            if kind in ("passed", "failed"):
+                setattr(sec, kind, getattr(sec, kind) + int(num))
+        detail = f" (тестов {sec.passed + sec.failed}, упало {sec.failed})" if sec.passed + sec.failed else ""
+        parts.append(f"граница безопасности {security[0].status}{detail}")
+    fails = [r.name for r in checker.results if r.status == "FAIL"]
+    if fails:
+        parts.append("не прошли: " + "; ".join(fails))
+    return "; ".join(parts) + f". Итог {'CHECK=OK' if ok else 'CHECK=FAIL'}."
+
+
+def write_check_md(checker: Checker, line: str) -> None:
+    now = datetime.now(timezone(timedelta(hours=3))).strftime("%d.%m.%Y %H:%M")
+    rows = [f"| {r.name} | {r.status} | {r.note.replace('|', '/')} |" for r in checker.results]
+    text = "\n".join(
+        [
+            "# Последняя проверка",
+            "",
+            f"> `py scripts/check.py --summary` · {now} · {checker.zone.title} (`{checker.zone.name}`).",
+            "> Файл пишет проверка, руками не правится.",
+            "",
+            f"**Одной строкой:** {line}",
+            "",
+            "| Шаг | Итог | Подробности |",
+            "|---|---|---|",
+            *rows,
+            "",
+        ]
+    )
+    CHECK_MD.write_text(text, encoding="utf-8")
+
+
 # --- Вспомогательное --------------------------------------------------------------------------------
 SUMMARY_RE = re.compile(r"\b\d+ (passed|failed|error|errors|skipped|deselected)\b")
 
@@ -704,6 +815,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--strict", action="store_true", help="неподготовленное окружение — ошибка, а не пропуск")
     parser.add_argument("--e2e", action="store_true", help="добавить браузерные тесты")
     parser.add_argument("-v", "--verbose", action="store_true", help="полный вывод каждого шага")
+    parser.add_argument("--summary", action="store_true", help="сводка одной строкой для STATUS и work/CHECK.md")
     args = parser.parse_args(argv)
 
     if args.list:
@@ -732,7 +844,13 @@ def main(argv: list[str] | None = None) -> int:
         print("CHECK=FAIL")
         return 2
 
-    ok = Checker(zone, strict=args.strict, e2e=args.e2e, verbose=args.verbose).run_all()
+    checker = Checker(zone, strict=args.strict, e2e=args.e2e, verbose=args.verbose)
+    ok = checker.run_all()
+    if args.summary:
+        line = summary_text(checker, ok)
+        write_check_md(checker, line)
+        print(f"Сводка: {line}")
+        print(f"Записано: {hw.rel(CHECK_MD)}")
     print("CHECK=OK" if ok else "CHECK=FAIL")
     return 0 if ok else 1
 
