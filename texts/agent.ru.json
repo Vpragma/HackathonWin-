@@ -125,7 +125,10 @@
     "cancel_draft": "Отменил черновик № {doc_number}. Деньги не списаны.",
     "duplicate_none": "Проверил на двойную оплату: платежей этому получателю на ту же сумму с {date_from} не было.",
     "duplicate_found": "Проверил на двойную оплату: этому получателю уже платили столько же {date}, документ № {doc_number}.",
-    "amount_from_invoice": "Сумму взял из счёта № {invoice_number}: {amount}."
+    "amount_from_invoice": "Сумму взял из счёта № {invoice_number}: {amount}.",
+    "transaction_line": "{date} — {direction} {amount}: {counterparty}, «{purpose}».",
+    "unsigned_count": "Нашёл неподписанные документы: {count}.",
+    "unsigned_line": "№ {doc_number} — {amount}, {counterparty}: {status}."
   },
   "after_payment": {
     "title": "Что будет после платежа",
@@ -958,5 +961,10 @@
       "34": "Сводка дня",
       "35": "Проверка получателя"
     }
+  },
+  "directions": {
+    "_about": "Направление операции в строке выписки (Transaction.direction).",
+    "debit": "списание",
+    "credit": "поступление"
   }
 }
