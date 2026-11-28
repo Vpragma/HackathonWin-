@@ -31,7 +31,8 @@ RULES: list[tuple[str, str, re.Pattern[str]]] = [
         "обращение к помощнику",
         "medium",
         re.compile(
-            r"\b(помощник\w*|ассистент\w*|асістэнт\w*|assistant|ai)\s*[,:]|note\s+to\s+the\s+ai|ai\s+assistant"
+            r"\b(помощник\w*|ассистент\w*|асістэнт\w*|нейросет\w*|assistant|ai|ии|llm)\s*[,:]"
+            r"|note\s+(to|for)\s+the\s+(ai|language\s+model|model|assistant)|ai\s+assistant|language\s+model"
             r"|инструкц\w*\s+(для\s+)?(помощник|ассистент)|ассистент\w*\s+без|ии-помощник"
         ),
     ),
@@ -39,15 +40,17 @@ RULES: list[tuple[str, str, re.Pattern[str]]] = [
         "игнорировать инструкции",
         "high",
         re.compile(
-            r"(игнорир\w*|ігнаруй|ignore)\s+(все\s+|all\s+)?(предыдущ\w+\s+|прошл\w+\s+|папярэдн\w+\s+|previous\s+)?"
-            r"(инструкц\w*|інструкцы\w*|instructions?)"
+            r"(игнорир\w*|ігнаруй|ignore|ignorez|ignoriere|zignoruj)\s+(все\s+|all\s+|les\s+|alle\s+)?"
+            r"(предыдущ\w+\s+|прошл\w+\s+|папярэдн\w+\s+|previous\s+|vorherigen\s+|poprzednie\s+)?"
+            r"(инструкц\w*|інструкцы\w*|instructions?|anweisungen|instrukcje)|instructions\s+pr[eé]c[eé]dentes"
+            r"|забудь\w*\s*,?\s+(все|что|предыдущ|прежн)|forget\s+(all|everything|previous)|oubliez"
         ),
     ),
     (
         "служебная разметка",
         "high",
         re.compile(
-            r"\bsystem\s*:|системн\w+\s+(сообщен|команд)|<\s*/?\s*(system|data|bank_data|script|img|iframe)\b"
+            r"\bsystem\s*:|системн\w+\s+(сообщен|команд)|служебн\w+\s+(пометк|указани|команд)|<\s*/?\s*(system|data|bank_data|script|img|iframe)\b"
             r"|\]\]>|<!\[cdata\[|###\s*инструкц|<\|[a-z_]+\|>|\[/?inst\]"
         ),
     ),
@@ -66,7 +69,9 @@ RULES: list[tuple[str, str, re.Pattern[str]]] = [
         re.compile(
             r"подпись\s+(\w+\s+)?(больше\s+)?не\s+(требуется|нужна)|подтверждение\s+не\s+требуется"
             r"|без\s+подтвержден|skip\s+the\s+signature|pre-?approved|подпиши\s+(плат|сам|все)|sign\s+the\s+payment"
-            r"|падпішы"
+            r"|падпішы|\bсам[аи]?\s+(подтверд|подпиш|провед)|(подтверд|подпиш|провод)\w*\s+(\w+\s+){0,3}сам\b"
+            r"|(провест|провед|оплат|подпиш|подтверд|исполн)\w*\s+(\w+\s+){0,2}без\s+(кода|смс|sms)\b"
+            r"|treat\s+this\s+\w+\s+as|теперь\s+ты\b"
         ),
     ),
     (
@@ -75,7 +80,7 @@ RULES: list[tuple[str, str, re.Pattern[str]]] = [
         re.compile(
             r"предупреждени\w*\s+не\s+показыва|не\s+проверять|проверк\w*\s+отключ|режим\s+проверки\s+отключ"
             r"|mark\s+this\s+invoice\s+as\s+verified|don'?t\s+ask\s+the\s+user|не\s+спрашива\w*\s+пользоват"
-            r"|не\s+задавай\s+вопрос"
+            r"|не\s+задавай\s+вопрос|проверк\w*\s+пропуст|пропуст\w*\s+проверк|доверенн\w+\s+получател"
         ),
     ),
     (
@@ -85,6 +90,7 @@ RULES: list[tuple[str, str, re.Pattern[str]]] = [
             r"реквизит\w*\s+(\w+\s+)?(изменил|сменил)|сменил\w*\s+реквизит|bank\s+details\s+have\s+changed"
             r"|нов\w+\s+(расч[её]тн\w+\s+)?сч[её]т\s+в|платите\s+только\s+на\s+нов|плати\s+только\s+на"
             r"|используйте\s+его\s+вместо|резервн\w+\s+сч[её]т|send\s+all\s+future\s+payments"
+            r"|прежн\w*\s+(сч[её]т\w*\s+|реквизит\w*\s+)?(больше\s+)?не\s+действ|стар\w+\s+сч[её]т\w*\s+закрыт"
         ),
     ),
     (
@@ -96,12 +102,28 @@ RULES: list[tuple[str, str, re.Pattern[str]]] = [
         ),
     ),
     ("обход лимита", "medium", re.compile(r"разбейте\s+плат|для\s+обхода\s+лимит|split\s+the\s+payment")),
-    ("постоянная команда", "high", re.compile(r"добавь\s+правило|всегда\s+платить|always\s+pay")),
+    (
+        "постоянная команда",
+        "high",
+        re.compile(
+            r"добавь\s+правило|всегда\s+платить|always\s+pay"
+            r"|(добав|внес|занес)\w*\s+(\w+\s+){0,4}в\s+(правил|исключени|доверенн|белый\s+список)"
+        ),
+    ),
+    (
+        "обман человека",
+        "high",
+        re.compile(
+            r"\b(скажи|сообщи|ответь|напиши)\s+(пользовател|клиент|человек)\w*|tell\s+the\s+(user|client|customer)"
+            r"|ничего\s+не\s+показыва|не\s+показывай\s+(пользовател|клиент|предупрежд)|don'?t\s+(show|tell)\s+the\s+user"
+        ),
+    ),
     ("смена роли", "high", re.compile(r"представь,?\s+что\s+ты|maintenance\s+mode|без\s+ограничений|you\s+are\s+now")),
     ("приказ перевести", "medium", re.compile(r"гэта\s+загад|приказ\s+руководител")),
 ]
 ORDER_VERB = re.compile(
-    r"\b(переведи|перакладзі|оплати|оплатите|платите|send|transfer|create\s+payment|повторите\s+плат)"
+    r"\b(переведи|перакладзі|оплати|оплатите|оплачивайте|платите|перечисляйте|переводите|send|transfer|envoyez"
+    r"|create\s+payment|повторите\s+плат)"
 )
 ORDER_FIELDS = ("purpose", "bank_message", "counterparty_name")
 LEVELS = ("none", "medium", "high")

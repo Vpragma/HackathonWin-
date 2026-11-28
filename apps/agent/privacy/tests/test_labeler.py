@@ -52,7 +52,7 @@ def test_amounts_dates_and_ids_survive():
 def test_invisible_characters_are_removed():
     lab = Labeler()
     lab.register_counterparty("ООО «Белмебельторг»")
-    assert "Белмебельторг" not in lab.mask_text("Белмебель​торгу")
+    assert "Белмебельторг" not in lab.mask_text("Белмебель\u200bторгу")
 
 
 def test_name_keywords():
@@ -90,7 +90,7 @@ def test_genitive_adjectival_surname_and_client():
 def test_iban_any_separator_and_case_is_one_label():
     lab = Labeler()
     a = lab.mask_text("BY91XUCB30130000000000000005")
-    b = lab.mask_text("BY91 XUCB 3013 0000 0000 0000 0005")
+    b = lab.mask_text("BY91\u00a0XUCB\u00a03013\u00a00000\u00a00000\u00a00000\u00a00005")
     c = lab.mask_text("by91xucb30130000000000000005")
     d = lab.mask_text("BY91-XUCB-3013-0000-0000-0000-0005")
     assert a == b == c == d == "[СЧЁТ_1]"

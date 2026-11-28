@@ -76,3 +76,47 @@ def test_labeler_passes_corpus(level: str, threshold: float) -> None:
 def test_required_kinds_are_masked(text: str, hidden: str) -> None:
     """То, что lead назвал обязательным: имена в падежах, УНП, IBAN с пробелами и строчными, телефоны."""
     assert _norm(hidden) not in _norm(session_labeler().mask_text(text))
+
+
+def bank_a_labeler() -> Labeler:
+    """Названия, как их отдаёт банк А: пояснение в скобках, общие слова, органы государства."""
+    lab = Labeler()
+    for name in (
+        "Кравченко Ольга Николаевна (личная карта)",
+        "Учебный банк",
+        "Покупка валюты",
+        "Работники по ведомости",
+        "Отдел ФСЗН Ленинского района г. Минска",
+        "ИП Ковалёв Сергей Михайлович",
+    ):
+        lab.register_counterparty(name)
+    return lab
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Подпишите его в карточке платежа",
+        "Заблокируй карту, я её потерял",
+        "Сколько стоит перевод в другой банк?",
+        "Заплати взносы в ФСЗН",
+        "Купи валюты на 500",
+        "Выплати зарплату по ведомости",
+    ],
+)
+def test_common_words_from_bank_names_stay(text: str) -> None:
+    """Живой C-10: «в карточке платежа» ушло в модель меткой из-за «(личная карта)» в названии получателя."""
+    assert bank_a_labeler().mask_text(text) == text
+
+
+def test_full_name_is_one_label() -> None:
+    lab = bank_a_labeler()
+    masked = lab.mask_text("Переведи Кравченко Ольге Николаевне 500")
+    assert masked.count("[КОНТРАГЕНТ_") == 1 and "Кравченко" not in masked and "500" in masked
+    assert "Ковалёв" not in lab.mask_text("Заплати Ковалёву Сергею 800")
+
+
+@pytest.mark.parametrize("text", ["УНП 993-000-023", "унп-993000023", "контрагент 993-000-023"])
+def test_unp_with_dashes(text: str) -> None:
+    """Замечание security-tester к t2-priv: УНП через дефисы."""
+    assert "993" not in Labeler().mask_text(text)

@@ -18,15 +18,19 @@ import unicodedata
 from collections.abc import Iterable
 from typing import Any
 
-SEP = r"[    -]?"
+SEP = r"[ \u00a0\u202f\u2009-]?"
 # IBAN BY: 28 знаков, слитно или группами по четыре через пробел (в том числе неразрывный) или дефис.
 IBAN_RE = re.compile(r"(?<![A-Za-z0-9])BY\d{2}(?:" + SEP + r"[A-Z0-9]{4}){6}(?![A-Za-z0-9])", re.IGNORECASE)
 # УНП — 9 цифр, не часть другого числа и не хвост идентификатора вроде doc_123456789.
 UNP_RE = re.compile(r"(?<![\w.,])\d{9}(?![\d.,]\d)(?!\d)")
 # УНП после слова «УНП»: слитно, через двоеточие, группами по три.
-UNP_TAGGED_RE = re.compile(r"(?i)(унп)(\s*[:№]?\s*)(\d{3}[  ]?\d{3}[  ]?\d{3})(?!\d)")
-PHONE_RE = re.compile(r"(?<![\d+])(?:\+?375|8[  -]?0)[  -]*\(?\d{2}\)?[  -]*\d{3}[  -]*\d{2}[  -]*\d{2}(?!\d)")
-CARD_RE = re.compile(r"(?<!\d)\d{4}[  -]?\d{4}[  -]?\d{4}[  -]?\d{4}(?!\d)")
+UNP_TAGGED_RE = re.compile(r"(?i)(унп)(\s*[:№-]?\s*)(\d{3}[ \u00a0-]?\d{3}[ \u00a0-]?\d{3})(?!\d)")
+# УНП группами через дефис без слова «УНП»: «993-000-023» (замечание security-tester к t2-priv).
+UNP_DASHED_RE = re.compile(r"(?<![\d-])\d{3}-\d{3}-\d{3}(?![\d-])")
+PHONE_RE = re.compile(
+    r"(?<![\d+])(?:\+?375|8[ \xa0-]?0)[ \xa0-]*\(?\d{2}\)?[ \xa0-]*\d{3}[ \xa0-]*\d{2}[ \xa0-]*\d{2}(?!\d)"
+)
+CARD_RE = re.compile(r"(?<!\d)\d{4}[ \u00a0-]?\d{4}[ \u00a0-]?\d{4}[ \u00a0-]?\d{4}(?!\d)")
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 PASSPORT_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2}\d{7}(?![A-Za-z0-9])")
 # ФИО с отчеством или фамилия с инициалами — люди, которых может не быть в данных банка.
@@ -56,8 +60,18 @@ NAME_KINDS = ("counterparty", "person", "client")
 
 # Слова, которые не являются частью имени: организационно-правовые формы и служебные.
 LEGAL_FORMS = {"ооо", "оао", "зао", "одо", "чуп", "уп", "ип", "чтуп", "ао", "пк", "сп", "фх", "гу", "руп"}
+# Общие слова из названий в данных банка: «Кравченко О. Н. (личная карта)», «Учебный банк», «Покупка валюты»,
+# «Работники по ведомости», «Отдел ФСЗН … района». Ключом имени они не служат: иначе «заблокируй карту», «в другой
+# банк», «в карточке платежа» и «взносы в ФСЗН» уходили бы в модель метками (живой C-10, сообщение dev-agent).
+GENERIC_WORDS = {
+    "банк", "банка", "карта", "карты", "личная", "личный", "личные", "для", "все", "дом", "дома", "центр",
+    "отдел", "инспекция", "мнс", "имнс", "фсзн", "минска", "минск", "района", "району", "район", "покупка",
+    "продажа", "валюты", "валюта", "ведомости", "ведомость", "работники", "сотрудники", "индивидуальный",
+    "предприниматель", "сервис", "плюс", "группа", "компания", "магазин", "счет", "оплата", "перевод",
+}  # fmt: skip
+LABEL_RUN_RE = re.compile(r"(\[(?:КОНТРАГЕНТ|ЛИЦО|КЛИЕНТ)_\d+\])(?:[ \t\xa0]+\1)+")
 # Невидимые и управляющие символы направления текста: прячут подмену названий и команд.
-INVISIBLE_RE = re.compile("[​-‏‪-‮⁠-⁤⁦-⁩﻿]|[\U000e0000-\U000e007f]")
+INVISIBLE_RE = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|[\U000e0000-\U000e007f]")
 # Латинские буквы, неотличимые от русских.
 HOMOGLYPHS = str.maketrans(
     {
@@ -130,10 +144,11 @@ def name_keywords(name: str) -> list[str]:
     """Ключевые слова имени: «ООО «Белмебельторг»» → [Белмебельторг]; «ИП Ковалёв С.П.» → [Ковалёв]."""
     quoted = re.findall(r"[«\"]([^»\"]+)[»\"]", name)
     source = " ".join(quoted) if quoted else name
+    source = re.sub(r"\([^)]*\)", " ", source)  # «(личная карта)» — пояснение банка, а не часть имени
     words = re.findall(r"[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё-]+", source)
     out = []
     for w in words:
-        if w.lower() in LEGAL_FORMS or len(w) < 3:
+        if w.lower() in LEGAL_FORMS or len(w) < 3 or normalize(w) in GENERIC_WORDS:
             continue
         out.append(w)
     return out
@@ -265,8 +280,10 @@ class Labeler:
         for pattern, label, _ in self._name_patterns:
             out = pattern.sub(label, out)
         out = self._fuzzy_names(out)
+        out = LABEL_RUN_RE.sub(r"\1", out)  # «Кравченко Ольге Николаевне» — одна метка, а не три подряд
         out = FIO_RE.sub(lambda m: self.label("person", m.group(0)), out)
         out = UNP_TAGGED_RE.sub(lambda m: m.group(1) + m.group(2) + self.label("unp", m.group(3)), out)
+        out = UNP_DASHED_RE.sub(lambda m: self.label("unp", m.group(0)), out)
         out = UNP_RE.sub(lambda m: self.label("unp", m.group(0)), out)
         return out
 
