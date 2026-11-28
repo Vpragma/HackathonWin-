@@ -102,11 +102,13 @@ def document(core: BankCore, doc: Document) -> c.Document:
         updated_at=doc.updated_at,
         created_via=doc.created_via if doc.created_via in ("agent", "web", "mcp", "telegram") else "web",
         idempotency_key=doc.idempotency_key,
-        status_history=[c.StatusChange(status=h.status, at=h.at, reason_code=_reason(doc, h.status))
-                        for h in doc.status_history],  # fmt: skip
+        status_history=[
+            c.StatusChange(status=h.status, at=h.at, reason_code=_reason(doc, h.status)) for h in doc.status_history
+        ],  # fmt: skip
         reject_reason=reject,
-        flags=[f for f in doc.flags if f in ("suspicious_content", "new_payee", "duplicate_suspected",
-                                             "unusual_amount")],  # fmt: skip
+        flags=[
+            f for f in doc.flags if f in ("suspicious_content", "new_payee", "duplicate_suspected", "unusual_amount")
+        ],  # fmt: skip
         expires_at=doc.expires_at if doc.status in ("DRAFT", "AWAITING_SIGNATURE") else None,
         trace_id=doc.trace_id,
     )

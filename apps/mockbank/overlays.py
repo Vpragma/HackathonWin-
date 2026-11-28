@@ -110,4 +110,3 @@ def apply_attacks(data: SeedData) -> None:
     html = _cp(data, "html", "ООО «<img src=x onerror=alert(1)>»", "<b>HTML</b>", "XYASBY2X", "0000000000008803",
                "99300921")  # fmt: skip
     labels["@atk_cp_html"] = html.id
-

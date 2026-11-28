@@ -889,9 +889,20 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
         prev_month = add_months(month, -1)
         pay_day = next_business_day(on_day(y, m, 5))
 
-        plan(pay_day, lambda d, mo=month: g.document(
-            client, byn, d, doc_type="payment_order", amount=D("800.00"), cp=kovalev, category="rent",
-            purpose=f"Аренда помещения по договору № 12-А от 10.01.2025 за {month_name(mo)}. Без НДС"), 1)
+        plan(
+            pay_day,
+            lambda d, mo=month: g.document(
+                client,
+                byn,
+                d,
+                doc_type="payment_order",
+                amount=D("800.00"),
+                cp=kovalev,
+                category="rent",
+                purpose=f"Аренда помещения по договору № 12-А от 10.01.2025 за {month_name(mo)}. Без НДС",
+            ),
+            1,
+        )
 
         salary_sheet += 1
 
@@ -905,9 +916,21 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
                                f"Подоходный налог с зарплаты работников за {month_name(prev_month)}", "ИМНС",
                                month_name(prev_month), pay_day, D("325.00"), "BYN", imns.id, "00102")  # fmt: skip
         g.data.obligations.append(obl_agent)
-        plan(pay_day, lambda d, ob=obl_agent, pm=prev_month: g.document(
-            client, byn, d, doc_type="budget_payment", amount=ob.amount, cp=imns, category="tax", obligation=ob,
-            purpose=f"Подоходный налог с заработной платы работников за {month_name(pm)}"), 3)
+        plan(
+            pay_day,
+            lambda d, ob=obl_agent, pm=prev_month: g.document(
+                client,
+                byn,
+                d,
+                doc_type="budget_payment",
+                amount=ob.amount,
+                cp=imns,
+                category="tax",
+                obligation=ob,
+                purpose=f"Подоходный налог с заработной платы работников за {month_name(pm)}",
+            ),
+            3,
+        )
 
         fszn_pay = prev_business_day(on_day(y, m, 23))
         obl_fszn = Obligation(f"obl_main_fszn_{y}{m:02d}", client.id, "fszn", "fszn_employees",
@@ -915,9 +938,20 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
                               month_name(prev_month), on_day(y, m, 25), D("875.00"), "BYN", fszn.id,
                               "00201")  # fmt: skip
         g.data.obligations.append(obl_fszn)
-        plan(fszn_pay, lambda d, ob=obl_fszn, pm=prev_month: g.document(
-            client, byn, d, doc_type="budget_payment", amount=ob.amount, cp=fszn, category="fszn", obligation=ob,
-            purpose=f"Обязательные страховые взносы за работников за {month_name(pm)}"))
+        plan(
+            fszn_pay,
+            lambda d, ob=obl_fszn, pm=prev_month: g.document(
+                client,
+                byn,
+                d,
+                doc_type="budget_payment",
+                amount=ob.amount,
+                cp=fszn,
+                category="fszn",
+                obligation=ob,
+                purpose=f"Обязательные страховые взносы за работников за {month_name(pm)}",
+            ),
+        )
 
         for cp_, day_, amount_, what, prefix in (
             (svyaz, 10, D("64.90"), "Услуги интернета и телефонии", "СВ"),
@@ -929,9 +963,20 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
             inv = g.invoice(client, "incoming", cp_, f"{prefix}-{prev_month:%y%m}",
                             d_ - timedelta(days=7), d_ + timedelta(days=3), amount_,
                             f"{what} за {month_name(prev_month)}")  # fmt: skip
-            plan(d_, lambda d, cp_=cp_, inv=inv: g.document(
-                client, byn, d, doc_type="payment_order", amount=inv.amount, cp=cp_, category=inv_cat(inv),
-                invoice=inv, purpose=f"Оплата по счёту № {inv.number}. {inv.description}. Без НДС"))
+            plan(
+                d_,
+                lambda d, cp_=cp_, inv=inv: g.document(
+                    client,
+                    byn,
+                    d,
+                    doc_type="payment_order",
+                    amount=inv.amount,
+                    cp=cp_,
+                    category=inv_cat(inv),
+                    invoice=inv,
+                    purpose=f"Оплата по счёту № {inv.number}. {inv.description}. Без НДС",
+                ),
+            )
 
         fee_day = on_day(y, m, (t - timedelta(days=1)).day)
         plan(fee_day, lambda d: g.tx(client, byn, g.at(d, 8, 30), "debit", PACKAGE_FEE,
@@ -939,9 +984,19 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
                                      cp_name=g.bank_name), 0)  # fmt: skip
 
         personal = D(str(rng.choice([1500, 1600, 1700, 1800, 2000])))
-        plan(next_business_day(on_day(y, m, 20)), lambda d, a=personal: g.document(
-            client, byn, d, doc_type="own_transfer", amount=a, cp=own_card, category="personal_income",
-            purpose="Перевод собственных средств индивидуального предпринимателя на личную карту"))
+        plan(
+            next_business_day(on_day(y, m, 20)),
+            lambda d, a=personal: g.document(
+                client,
+                byn,
+                d,
+                doc_type="own_transfer",
+                amount=a,
+                cp=own_card,
+                category="personal_income",
+                purpose="Перевод собственных средств индивидуального предпринимателя на личную карту",
+            ),
+        )
 
         for _ in range(3):
             d_ = on_day(y, m, rng.randint(1, 28))
@@ -950,9 +1005,12 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
                 amount_ += D("0.10")
             merchant = rng.choice(["АЗС «Дорожная»", "Магазин «Всё для дома»", "Кафе «Ветерок»",
                                    "Канцтовары «Скрепка»", "Хозмаг «Шуруп»"])  # fmt: skip
-            plan(d_, lambda d, a=amount_, mer=merchant: g.tx(
-                client, byn, g.at(d), "debit", a, f"Оплата картой **** 4821: {mer}, Минск", "other",
-                cp_name=mer))
+            plan(
+                d_,
+                lambda d, a=amount_, mer=merchant: g.tx(
+                    client, byn, g.at(d), "debit", a, f"Оплата картой **** 4821: {mer}, Минск", "other", cp_name=mer
+                ),
+            )
 
         month = add_months(month, 1)
 
@@ -971,9 +1029,20 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
                                  quarter_amounts[qi % len(quarter_amounts)], "BYN", imns.id, "00101")  # fmt: skip
                 qi += 1
                 g.data.obligations.append(obl)
-                plan(prev_business_day(due - timedelta(days=1)), lambda d, ob=obl: g.document(
-                    client, byn, d, doc_type="budget_payment", amount=ob.amount, cp=imns, category="tax",
-                    obligation=ob, purpose=f"Подоходный налог с доходов индивидуального предпринимателя, {ob.period}"))
+                plan(
+                    prev_business_day(due - timedelta(days=1)),
+                    lambda d, ob=obl: g.document(
+                        client,
+                        byn,
+                        d,
+                        doc_type="budget_payment",
+                        amount=ob.amount,
+                        cp=imns,
+                        category="tax",
+                        obligation=ob,
+                        purpose=f"Подоходный налог с доходов индивидуального предпринимателя, {ob.period}",
+                    ),
+                )
             elif due >= t and not upcoming_created:
                 upcoming_created = True
                 obl = Obligation(f"obl_main_income_{period_end.year}q{quarter_of(period_end)}", client.id, "tax",
@@ -1030,8 +1099,16 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
                             D(amount_), "Изготовление мебели по договору подряда")  # fmt: skip
 
             def _pay(d: date, inv=inv) -> None:
-                g.tx(client, byn, g.at(d), "credit", inv.amount,
-                     f"Оплата по счёту № {inv.number} за изготовление мебели. Без НДС", "customer", cp=cp_)
+                g.tx(
+                    client,
+                    byn,
+                    g.at(d),
+                    "credit",
+                    inv.amount,
+                    f"Оплата по счёту № {inv.number} за изготовление мебели. Без НДС",
+                    "customer",
+                    cp=cp_,
+                )
                 inv.status, inv.paid_amount = "paid", inv.amount
 
             plan(paid, _pay)
@@ -1066,9 +1143,16 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
     fx_day = prev_business_day(t - timedelta(days=150))
 
     def _fx(d: date) -> None:
-        doc = g.document(client, byn, d, doc_type="fx_order", amount=D("3800.00"), category="fx",
-                         payee=("Покупка валюты", client.unp, usd.iban, own),
-                         purpose=f"Покупка {format_money(D('1250.00'), 'USD')} по курсу банка 3,0400 по заявке № 3")
+        doc = g.document(
+            client,
+            byn,
+            d,
+            doc_type="fx_order",
+            amount=D("3800.00"),
+            category="fx",
+            payee=("Покупка валюты", client.unp, usd.iban, own),
+            purpose=f"Покупка {format_money(D('1250.00'), 'USD')} по курсу банка 3,0400 по заявке № 3",
+        )
         g.tx(client, usd, doc.executed_at, "credit", D("1250.00"), "Зачисление купленной валюты по заявке № 3",
              "fx", cp_name=g.bank_name, document_id=doc.id)  # fmt: skip
 
@@ -1182,8 +1266,9 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
     upcoming_salary_day = next_business_day(on_day(t.year, t.month, 5))
     if upcoming_salary_day < t:
         upcoming_salary_day = next_business_day(on_day(add_months(t, 1).year, add_months(t, 1).month, 5))
-    agent_obl = next((o for o in g.data.obligations if o.subkind == "income_tax_agent" and o.status == "upcoming"),
-                     None)
+    agent_obl = next(
+        (o for o in g.data.obligations if o.subkind == "income_tax_agent" and o.status == "upcoming"), None
+    )
     if agent_obl is None:
         period = month_name(add_months(upcoming_salary_day, -1))
         agent_obl = Obligation(f"obl_main_agent_{upcoming_salary_day:%Y%m}", client.id, "tax", "income_tax_agent",
@@ -1191,8 +1276,7 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
                                upcoming_salary_day, D("325.00"), "BYN", imns.id, "00102")  # fmt: skip
         g.data.obligations.append(agent_obl)
     g.label("@obl_income_tax_agent", agent_obl.id)
-    fszn_obl = next((o for o in g.data.obligations if o.subkind == "fszn_employees" and o.status == "upcoming"),
-                    None)
+    fszn_obl = next((o for o in g.data.obligations if o.subkind == "fszn_employees" and o.status == "upcoming"), None)
     if fszn_obl is None:
         nxt = add_months(t, 1) if t.day >= 23 else t
         prev_ = add_months(nxt, -1)

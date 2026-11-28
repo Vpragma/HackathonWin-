@@ -34,9 +34,11 @@ def reset(data_dir: Path, today: date | None = None, overlay: str | None = None)
     finally:
         store.close()
     clients = len(data.clients)
-    return (f"Банк А: исходные данные на {format_date(data.today)} — клиентов {clients}, "
-            f"документов {len(data.documents)}, строк выписки {len(data.transactions)}"
-            + (f", набор {overlay}" if overlay else ""))
+    return (
+        f"Банк А: исходные данные на {format_date(data.today)} — клиентов {clients}, "
+        f"документов {len(data.documents)}, строк выписки {len(data.transactions)}"
+        + (f", набор {overlay}" if overlay else "")
+    )
 
 
 def main() -> None:

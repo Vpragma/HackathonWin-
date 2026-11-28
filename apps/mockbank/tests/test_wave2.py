@@ -81,8 +81,13 @@ def test_acquiring_summary_and_statement(bank: Bank) -> None:
     rows = items(bank, who, "/v1/accounts/acc_main_byn/transactions", date_from="2026-11-16", date_to="2026-11-24",
                  category="acquiring")  # fmt: skip
     assert sum(D(x["amount"]) for x in rows) == s.net_total
-    st = w.Statement.model_validate(bank.http.get("/v1/accounts/acc_main_byn/statement", headers=who.a,
-                                                  params={"date_from": "2026-11-01", "date_to": "2026-11-24"}).json())
+    st = w.Statement.model_validate(
+        bank.http.get(
+            "/v1/accounts/acc_main_byn/statement",
+            headers=who.a,
+            params={"date_from": "2026-11-01", "date_to": "2026-11-24"},
+        ).json()
+    )
     assert st.closing_balance == st.opening_balance - st.turnover_debit + st.turnover_credit
     assert st.closing_balance == D("4870.40")  # T−1 — последний день с операциями
     assert st.transactions and st.transactions[0].booked_at <= st.transactions[-1].booked_at
@@ -101,8 +106,7 @@ def test_second_client_sees_none_of_wave2_data(bank: Bank) -> None:
     for path in ("/v1/employees", "/v1/templates", "/v1/schedules", "/v1/deposits", "/v1/credit-offers"):
         assert items(bank, second, path) == [], path
     assert bank.http.get("/v1/accounts/acc_main_byn/statement", headers=second.a).status_code == 404
-    assert w.AcquiringSummary.model_validate(
-        bank.http.get("/v1/acquiring/summary", headers=second.a).json()).count == 0
+    assert w.AcquiringSummary.model_validate(bank.http.get("/v1/acquiring/summary", headers=second.a).json()).count == 0
 
 
 # --- перевод, личный доход, конвертация ---------------------------------------------------------------------
@@ -158,8 +162,12 @@ def test_fx_order_bank_computes_rate(bank: Bank) -> None:
 def test_salary_by_rows(bank: Bank) -> None:
     who = bank.login()
     rows = [{"employee_id": "emp_main_1", "amount": "1400.00"}, {"employee_id": "emp_main_2", "amount": "1100.00"}]
-    body = {"type": "salary", "from_account_id": "acc_main_byn", "amount": "2500.00",
-            "details": {"period": "2026-11", "items": rows}}
+    body = {
+        "type": "salary",
+        "from_account_id": "acc_main_byn",
+        "amount": "2500.00",
+        "details": {"period": "2026-11", "items": rows},
+    }
     doc = new_doc(bank, who, body)
     assert doc["details"]["count"] == 2 and doc["confirmation"] == "code"
     assert confirm(bank, who, doc)["status"] == "EXECUTED"
@@ -222,8 +230,10 @@ def test_deposit_order_opens_deposit(bank: Bank) -> None:
     assert balance(bank, who, new["account_id"]) == D("1000.00")
     small = {"type": "deposit_order", "from_account_id": "acc_main_byn", "amount": "100.00",
              "details": {"offer_id": "dpo_1m"}}  # fmt: skip
-    assert err(bank.http.post("/v1/documents/draft", json=small, headers={**who.a, **key()}))["details"][
-        "reason"] == "below_minimum"
+    assert (
+        err(bank.http.post("/v1/documents/draft", json=small, headers={**who.a, **key()}))["details"]["reason"]
+        == "below_minimum"
+    )
 
 
 def test_schedule_create_run_and_cancel(bank: Bank) -> None:
@@ -240,8 +250,11 @@ def test_schedule_create_run_and_cancel(bank: Bank) -> None:
     # банк сам платит в назначенный день
     bank.clock.set("2026-12-10T09:00:00+03:00")
     who = bank.login()
-    docs = [d for d in items(bank, who, "/v1/documents", limit=200, type="payment_order")
-            if d["details"].get("schedule_id") == sch["id"]]
+    docs = [
+        d
+        for d in items(bank, who, "/v1/documents", limit=200, type="payment_order")
+        if d["details"].get("schedule_id") == sch["id"]
+    ]
     assert len(docs) == 1 and docs[0]["status"] == "EXECUTED" and docs[0]["amount"] == "64.90"
     sch = next(x for x in items(bank, who, "/v1/schedules") if x["id"] == sch["id"])
     assert sch["next_date"] == "2027-01-11"
@@ -316,8 +329,11 @@ def test_requests_are_registered(bank: Bank) -> None:
     flags = next(i for i in bank.core.data.invoices if i.id == labels["@inv_out_ofis_master"]).flags
     assert any(f["flag"] == "reminder_sent" for f in flags)
     paid = next(i.id for i in bank.core.data.invoices if i.direction == "outgoing" and i.status == "paid")
-    r = bank.http.post("/v1/documents/draft", headers={**who.a, **key()},
-                       json={"type": "request", "details": {"kind": "invoice_reminder", "invoice_ids": [paid]}})
+    r = bank.http.post(
+        "/v1/documents/draft",
+        headers={**who.a, **key()},
+        json={"type": "request", "details": {"kind": "invoice_reminder", "invoice_ids": [paid]}},
+    )
     assert err(r)["code"] == "INVALID_REQUISITES"
 
 
@@ -343,8 +359,19 @@ def test_counterparty_card_adds_to_directory(bank: Bank) -> None:
 
 def test_invoice_issue_creates_outgoing_invoice(bank: Bank) -> None:
     who = bank.login()
-    doc = new_doc(bank, who, {"type": "invoice_issue", "amount": "3000.00", "details": {
-        "counterparty_id": "cp_uyutny_dom", "description": "Шкаф-купе по договору № 31", "due_date": "2026-12-10"}})
+    doc = new_doc(
+        bank,
+        who,
+        {
+            "type": "invoice_issue",
+            "amount": "3000.00",
+            "details": {
+                "counterparty_id": "cp_uyutny_dom",
+                "description": "Шкаф-купе по договору № 31",
+                "due_date": "2026-12-10",
+            },
+        },
+    )
     assert doc["confirmation"] == "button"
     inv_id = confirm(bank, who, doc)["details"]["invoice_id"]
     inv = bank.http.get(f"/v1/invoices/{inv_id}", headers=who.a).json()
@@ -355,9 +382,13 @@ def test_invoice_issue_creates_outgoing_invoice(bank: Bank) -> None:
 def test_budget_payment_checked_against_calendar(bank: Bank) -> None:
     who = bank.login()
     obl_id = bank.core.data.label("@obl_income_tax_agent")
-    body = {"from_account_id": "acc_main_byn", "counterparty_id": "cp_imns", "amount": "325.00",
-            "purpose": "Подоходный налог с заработной платы работников за ноябрь 2026",
-            "obligation_id": obl_id}
+    body = {
+        "from_account_id": "acc_main_byn",
+        "counterparty_id": "cp_imns",
+        "amount": "325.00",
+        "purpose": "Подоходный налог с заработной платы работников за ноябрь 2026",
+        "obligation_id": obl_id,
+    }
     for over, reason in (({"amount": "300.00"}, "obligation_mismatch"),
                          ({"counterparty_id": "cp_fszn"}, "obligation_mismatch")):  # fmt: skip
         e = err(bank.http.post("/v1/documents", json={**body, **over}, headers={**who.a, **key()}))
@@ -433,8 +464,11 @@ def test_assistant_rule_create_by_button_delete_by_code(bank: Bank) -> None:
     assert confirm(bank, who, delete)["status"] == "EXECUTED"
     gone = bank.get_doc(who, doc["id"])
     assert gone["details"]["active"] is False and gone["details"]["deleted_by"] == delete["id"]
-    again = bank.http.post("/v1/documents/draft", headers={**who.a, **key()},
-                           json={"type": "assistant_rule", "details": {"action": "delete", "rule_id": doc["id"]}})
+    again = bank.http.post(
+        "/v1/documents/draft",
+        headers={**who.a, **key()},
+        json={"type": "assistant_rule", "details": {"action": "delete", "rule_id": doc["id"]}},
+    )
     assert again.status_code == 404
 
 
@@ -452,13 +486,22 @@ def test_assistant_rule_shape_and_ownership(bank: Bank) -> None:
         r = bank.http.post("/v1/documents/draft", headers={**who.a, **key()},
                            json={"type": "assistant_rule", "details": details})  # fmt: skip
         assert r.status_code == 422 and err(r)["code"] == "INVALID_REQUISITES", details
-    r = bank.http.post("/v1/documents/draft", headers={**second.a, **key()}, json={"type": "assistant_rule",
-                       "details": {"action": "create", "kind": "never_pay_to", "counterparty_id": "cp_kovalev"}})
+    r = bank.http.post(
+        "/v1/documents/draft",
+        headers={**second.a, **key()},
+        json={
+            "type": "assistant_rule",
+            "details": {"action": "create", "kind": "never_pay_to", "counterparty_id": "cp_kovalev"},
+        },
+    )
     assert r.status_code == 404
     rule = confirm(bank, who, new_doc(bank, who, {"type": "assistant_rule", "details": {
         "action": "create", "kind": "never_pay_to", "counterparty_id": "cp_promsnab"}}))  # fmt: skip
-    r = bank.http.post("/v1/documents/draft", headers={**second.a, **key()},
-                       json={"type": "assistant_rule", "details": {"action": "delete", "rule_id": rule["id"]}})
+    r = bank.http.post(
+        "/v1/documents/draft",
+        headers={**second.a, **key()},
+        json={"type": "assistant_rule", "details": {"action": "delete", "rule_id": rule["id"]}},
+    )
     assert r.status_code == 404
 
 

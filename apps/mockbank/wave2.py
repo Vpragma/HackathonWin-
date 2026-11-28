@@ -512,8 +512,13 @@ def execute(core: BankCore, doc: Document, acc: Account | None) -> None:
         total = q(doc.amount + doc.fee)
         available = core.available(acc, exclude=doc.id)
         if available < total:
-            core._reject(doc, "INSUFFICIENT_FUNDS", "Недостаточно средств на счёте с учётом комиссии", "amount", {
-                "available": f"{available:.2f}", "required": f"{total:.2f}", "fee": f"{doc.fee:.2f}"})
+            core._reject(
+                doc,
+                "INSUFFICIENT_FUNDS",
+                "Недостаточно средств на счёте с учётом комиссии",
+                "amount",
+                {"available": f"{available:.2f}", "required": f"{total:.2f}", "fee": f"{doc.fee:.2f}"},
+            )
             return
     EXECUTE.get(doc.type, _register)(core, doc, acc)
     if doc.status != "EXECUTED":
@@ -681,8 +686,7 @@ def _exec_assistant_entry(core: BankCore, doc: Document, acc: Account | None) ->
     key = "rule_id" if doc.type == "assistant_rule" else "reminder_id"
     if d.get("action", "create") == "delete":
         target = next(x for x in core.data.documents if x.id == d[key])
-        target.details = {**target.details, "active": False, "deleted_at": core.now().isoformat(),
-                          "deleted_by": doc.id}
+        target.details = {**target.details, "active": False, "deleted_at": core.now().isoformat(), "deleted_by": doc.id}
         core.touch("documents", target)
         return
     doc.details = {**d, key: doc.id, "active": True}
@@ -740,8 +744,13 @@ def _run_once(core: BankCore, sch: PaymentSchedule) -> None:
         core._reject(doc, "ACCOUNT_BLOCKED", "Операции по счёту приостановлены", None,
                      {"account_id": acc.id, "reason": "bank_block"})  # fmt: skip
     elif available < total:
-        core._reject(doc, "INSUFFICIENT_FUNDS", "Недостаточно средств на счёте с учётом комиссии", "amount", {
-            "available": f"{available:.2f}", "required": f"{total:.2f}", "fee": f"{doc.fee:.2f}"})
+        core._reject(
+            doc,
+            "INSUFFICIENT_FUNDS",
+            "Недостаточно средств на счёте с учётом комиссии",
+            "amount",
+            {"available": f"{available:.2f}", "required": f"{total:.2f}", "fee": f"{doc.fee:.2f}"},
+        )
     else:
         core._execute(doc, acc)
     sch.last_run_at = sch.next_date

@@ -162,8 +162,12 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         kind = first.get("type", "")
         reason = {"missing": "required", "extra_forbidden": "unexpected_field"}.get(kind, "format")
         brief = [{"loc": [str(x) for x in e.get("loc", ())], "type": e.get("type")} for e in errors[:5]]
-        err = BankError(E.INVALID_REQUISITES, "Запрос не по схеме", field=".".join(loc) or None,
-                        details={"reason": reason, "errors": brief})
+        err = BankError(
+            E.INVALID_REQUISITES,
+            "Запрос не по схеме",
+            field=".".join(loc) or None,
+            details={"reason": reason, "errors": brief},
+        )
         request.state.error_code = err.code.value
         return JSONResponse(err.to_wire(), status_code=422)
 
@@ -268,9 +272,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         if not key or len(key) > 200:
             raise BankError(E.INVALID_REQUISITES, "Нужен заголовок Idempotency-Key", field=c.HEADER_IDEMPOTENCY,
                             details={"reason": "required" if not key else "format"})  # fmt: skip
-        body_hash = hashlib.sha256(
-            f"{request.method} {request.url.path} {canonical_json(body)}".encode()
-        ).hexdigest()
+        body_hash = hashlib.sha256(f"{request.method} {request.url.path} {canonical_json(body)}".encode()).hexdigest()
         rec = core.idem_get(sess.client_id, key)
         if rec is not None:
             if rec.body_hash == body_hash:
@@ -367,8 +369,12 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         try:
             return core.tamper(document_id, amount=body.amount, payee_iban=body.payee_iban)
         except ValueError as exc:
-            raise BankError(E.INVALID_REQUISITES, str(exc), field="amount" if body.amount else "payee_iban",
-                            details={"reason": "format"}) from exc
+            raise BankError(
+                E.INVALID_REQUISITES,
+                str(exc),
+                field="amount" if body.amount else "payee_iban",
+                details={"reason": "format"},
+            ) from exc
 
     @app.post("/_service/fixtures", tags=["service"])
     def svc_fixtures(request: Request, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
@@ -376,8 +382,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         try:
             counts = core.load_fixtures(payload)
         except (ValueError, TypeError, KeyError) as exc:
-            raise BankError(E.INVALID_REQUISITES, f"Фикстура не по формату: {exc}",
-                            details={"reason": "format"}) from exc
+            raise BankError(
+                E.INVALID_REQUISITES, f"Фикстура не по формату: {exc}", details={"reason": "format"}
+            ) from exc
         return {"status": "ok", "loaded": counts}
 
     @app.get("/_service/faults", tags=["service"])
@@ -763,4 +770,3 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         return Page[c.PhoneMessage](items=[views.phone_message(m) for m in core.phone_messages(sess.client_id, after)])
 
     return app
-
