@@ -34,6 +34,8 @@ def values_from_details(err: BankError, currency: str = "BYN") -> dict[str, Any]
     d = err.details or {}
     out: dict[str, Any] = {}
     code = err.code
+    if d.get("attempts") is not None:
+        out["attempts"] = str(d["attempts"])
     if code is BankErrorCode.INSUFFICIENT_FUNDS:
         out["available"] = _money(d.get("available"), currency)
         out["required"] = _money(d.get("required"), currency)

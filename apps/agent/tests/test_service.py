@@ -313,3 +313,23 @@ def test_journal_has_no_counterparty_names_from_user_text_or_search(svc):
         f"/v1/traces/{svc.chat('Сколько у меня денег?')['trace_id']}", headers=svc.auth(svc.main.access_token)
     ).json()
     assert first[0]["event"] == "user_message"
+
+
+def test_bank_unavailable_names_attempts(svc):
+    svc.bank.inject("get_balance", "BANK_UNAVAILABLE", mode="always")
+    resp = svc.chat("Сколько у меня денег?")
+    assert resp["kind"] == "error" and resp["error"]["code"] == "BANK_UNAVAILABLE"
+    assert "3" in resp["error"]["why"]
+    assert not any(f["kind"] == "money" for f in resp["facts"])  # сумм остатка нет
+
+
+def test_status_unknown_names_document_and_attempts(svc):
+    pay = svc.chat("Заплати Ковалёву 800 за аренду")
+    number = pay["pending_action"]["document_number"]
+    svc.bank.inject("get_document", "STATUS_UNKNOWN", mode="always")
+    resp = svc.chat("Какой статус платежа Ковалёву?", session_id=pay["session_id"])
+    assert resp["kind"] == "error" and resp["error"]["code"] == "STATUS_UNKNOWN"
+    assert f"№ {number}" in normalize_spaces(resp["summary"])
+    assert "Попыток: 2" in resp["error"]["why"]
+    for word in ("исполнен", "отклонён", "успешно"):
+        assert word not in resp["summary"].lower()

@@ -139,13 +139,16 @@ class JournaledGateway:
         params = {f"arg{i}": _plain(a) for i, a in enumerate(args)} | {k: _plain(v) for k, v in kwargs.items()}
         self.calls.append((name, params))
         attempts = self.read_attempts if name in READ_METHODS else 1
+        status_attempts = 2 if name in ("get_document", "list_documents") else 1
         for attempt in range(1, attempts + 1):
             started = time.perf_counter()
             try:
                 result = await method(*args, **kwargs)
             except BankError as err:
                 ms = int((time.perf_counter() - started) * 1000)
-                retry = err.code is BankErrorCode.BANK_UNAVAILABLE and attempt < attempts
+                retry = (err.code is BankErrorCode.BANK_UNAVAILABLE and attempt < attempts) or (
+                    err.code is BankErrorCode.STATUS_UNKNOWN and attempt < status_attempts
+                )
                 ev = self._log.emit(
                     "bank_response",
                     "bank",
@@ -161,6 +164,9 @@ class JournaledGateway:
                 self.last_event_id = ev.event_id
                 if holder is not None:
                     holder["event_id"] = ev.event_id
+                if not retry:
+                    # число попыток — в разбор ошибки: «Попыток связаться: 3»
+                    err.details = {**err.details, "attempts": attempt}
                 if retry:
                     await asyncio.sleep(
                         self.backoff_s[min(attempt - 1, len(self.backoff_s) - 1)] if self.backoff_s else 0

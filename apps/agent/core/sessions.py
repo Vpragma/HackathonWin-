@@ -50,6 +50,7 @@ class Session:
     last_document_id: str | None = None
     pending: PendingClarification | None = None
     known_counterparties: dict[str, tuple[Counterparty, str | None]] = field(default_factory=dict)
+    drafts: dict[str, tuple[str, str | None]] = field(default_factory=dict)
     lock: Any = field(default_factory=lambda: None)
 
 

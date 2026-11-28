@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -117,10 +118,7 @@ def error_info(
         raw = base.get(name, "")
         if isinstance(raw, list):
             raw = " ".join(raw)
-        try:
-            return fill(raw, **values) if raw else ""
-        except TextError:
-            return _strip_placeholders(raw)
+        return fill_safe(raw, values) if raw else ""
 
     options: list[Option] = []
     for i, opt in enumerate(base.get("options", []) or []):
@@ -137,7 +135,32 @@ def error_info(
     return info
 
 
-def _strip_placeholders(text: str) -> str:
-    import re
+PLACEHOLDER_RE = re.compile(r"\{([a-z_]+)\}")
+SENTENCE_RE = re.compile(r"(?<=[.!?])\s+")
 
-    return re.sub(r"\s*\{[a-z_]+\}", "", text).strip()
+
+def fill_safe(template: str, values: dict[str, Any]) -> str:
+    """Подставить значения; чего нет — убрать аккуратно, а не показать «№ сейчас» или «Попыток:.».
+
+    Пустая строка считается отсутствующим значением. Номер без значения уходит вместе со знаком «№»,
+    кавычки «{…}» — вместе с двумя словами перед ними («по запросу»), предложение с другим пропуском —
+    целиком, кроме первого (оно — суть сообщения).
+    """
+    merged = {**_defaults(), **{k: str(v) for k, v in values.items() if v is not None and str(v).strip() != ""}}
+    missing = {name for name in PLACEHOLDER_RE.findall(template) if name not in merged}
+    if not missing:
+        return template.format(**merged)
+    text = template
+    for name in missing:
+        text = re.sub(r"\s*№\s*\{" + name + r"\}", "", text)
+        text = re.sub(r"(?:\s+[^\s{}«»]+){0,2}\s*«\{" + name + r"\}»", "", text)
+    sentences = SENTENCE_RE.split(text)
+    kept = [sentences[0], *[x for x in sentences[1:] if not any("{" + n + "}" in x for n in missing)]]
+    text = " ".join(kept)
+    for name in missing:
+        text = re.sub(r"[ \t]*\{" + name + r"\}", "", text)
+    text = re.sub(r"\s*:\s*(?=[,.;!?])", "", text)  # «Попыток:.» → «Попыток.»
+    text = re.sub(r"\s+([,.;!?])", r"\1", text)
+    text = re.sub(r"([,;])\s*([.!?])", r"\2", text)
+    text = re.sub(r"\s{2,}", " ", text).strip()
+    return text.format(**merged) if PLACEHOLDER_RE.search(text) is None else text

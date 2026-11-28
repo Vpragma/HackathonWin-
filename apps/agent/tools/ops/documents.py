@@ -149,21 +149,42 @@ async def get_document_status(ctx: OpContext, args: GetDocumentStatusInput) -> O
         result.data_for_model = {"documents": [doc_row(d) for d in docs]}
         return result
 
-    found = await _find_document(ctx, args.number, args.document_id)
-    if found is None and args.counterparty_query:
-        query = ctx.labeler.unmask_text(args.counterparty_query)
-        matches = [m for m in await ctx.gw.search_counterparties(query) if m.score >= 0.85]
-        if len(matches) == 1:
-            cp = matches[0].counterparty
-            ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
-            docs, ev = await ctx.gw.tracked("list_documents", date_from=ctx.today - timedelta(days=90), limit=50)
-            mine = [d for d in docs if d.payee is not None and d.payee.id == cp.id]
-            if mine:
-                found = (mine[0], ev)
-    if found is None and not (args.number or args.document_id or args.counterparty_query):
-        last = ctx.session.last_document_id
-        if last:
-            found = await ctx.gw.tracked("get_document", last)
+    known_number = args.number
+    try:
+        found = await _find_document(ctx, args.number, args.document_id)
+        if found is None and args.counterparty_query:
+            query = ctx.labeler.unmask_text(args.counterparty_query)
+            known = ctx.session.known.get(args.counterparty_query.strip())
+            if known is not None:
+                cps = [known[0]]
+            else:
+                cps = [m.counterparty for m in await ctx.gw.search_counterparties(query) if m.score >= 0.85]
+            if len(cps) == 1:
+                cp = cps[0]
+                ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
+                # черновик этому получателю из этого же диалога — сначала он: номер известен, даже если банк молчит
+                mine_here = [doc_id for doc_id, (_, cp_id) in ctx.session.drafts.items() if cp_id == cp.id]
+                if mine_here:
+                    known_number = ctx.session.drafts[mine_here[-1]][0]
+                    found = await ctx.gw.tracked("get_document", mine_here[-1])
+                else:
+                    docs, ev = await ctx.gw.tracked(
+                        "list_documents", date_from=ctx.today - timedelta(days=90), limit=50
+                    )
+                    mine = [d for d in docs if d.payee is not None and d.payee.id == cp.id]
+                    if mine:
+                        found = (mine[0], ev)
+        if found is None and not (args.number or args.document_id or args.counterparty_query):
+            last = ctx.session.last_document_id
+            if last:
+                known_number = ctx.session.drafts.get(last, (None, None))[0]
+                found = await ctx.gw.tracked("get_document", last)
+    except BankError as err:
+        if err.code is not BankErrorCode.STATUS_UNKNOWN:
+            raise
+        # «Статус сейчас неизвестен» — честно, с номером и числом попыток; об успехе не говорим
+        info = explain_bank_error(err, values={"doc_number": known_number})
+        return OpResult(status="error", error=info, brief=info.what)
     if found is None:
         return _not_found(args.number or args.counterparty_query or "")
     doc, ev = found

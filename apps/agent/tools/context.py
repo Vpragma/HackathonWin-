@@ -129,6 +129,8 @@ class SessionView:
     resolved: dict[str, Any] = field(default_factory=dict)
     # контрагенты, найденные кодом до модели (обезличивание реплики): метка → (контрагент, событие журнала)
     known: dict[str, tuple[Any, str | None]] = field(default_factory=dict)
+    # черновики этого диалога: id → (номер, получатель) — чтобы назвать номер, даже когда банк молчит
+    drafts: dict[str, tuple[str, str | None]] = field(default_factory=dict)
 
 
 @dataclass

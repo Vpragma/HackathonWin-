@@ -175,6 +175,7 @@ class Orchestrator:
                 last_counterparty_id=session.last_counterparty_id,
                 last_document_id=session.last_document_id,
                 known=session.known_counterparties,
+                drafts=session.drafts,
             ),
             emit=emit,
             llm_log=turn_state.llm,
@@ -786,6 +787,8 @@ class Orchestrator:
             run.summary_key = result.summary_key or run.summary_key
         if result.document is not None:
             run.drafts.append((result.document, result))
+            doc = result.document
+            run.session.drafts[doc.id] = (doc.number, doc.fields.counterparty_id if doc.fields else None)
             run.session.last_document_id = result.document.id
         if run.view.last_counterparty_id:
             run.session.last_counterparty_id = run.view.last_counterparty_id
