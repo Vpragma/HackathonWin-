@@ -1,0 +1,184 @@
+"""Настройки проекта: один файл на все сервисы.
+
+Значения берутся из переменных окружения и из файла `.env` в корне проекта. Файл `.env` читает только
+этот код; людям и ролям открывать его нельзя — там ключ человека. Ключи хранятся как SecretStr и не
+печатаются ни в журнал, ни в вывод.
+
+В тестах (`HW_TESTING=1`, ставит корневой conftest.py) файл `.env` не читается, а провайдер модели —
+заглушка: случайный тест не должен потратить деньги человека. Настоящую модель в тестах включает только
+`HW_LIVE_LLM=1` — это право тестировщика по задаче от прораба.
+"""
+
+from __future__ import annotations
+
+import os
+from decimal import Decimal
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import AliasChoices, Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT = Path(__file__).resolve().parents[2]
+ENV_FILE = ROOT / ".env"
+
+LlmProviderName = Literal["auto", "stub", "claude", "gigachat", "openai_compat"]
+
+# Смещения портов от HW_PORT_BASE. База человека — 8100 (start.bat), базы ролей — в CLAUDE.md.
+# Интерфейс у человека живёт на 5173, у ролей — на базе + 5. Админ-панель — тот же адрес, путь /admin/.
+PORT_BANK_A = 0
+PORT_AGENT = 1
+PORT_BANK_B = 2
+PORT_REGISTRY = 3
+PORT_WEB = 5
+
+# Префиксы, по которым браузер ходит к сервисам через адрес интерфейса. Прокси срезает префикс.
+WEB_PREFIX_BANK = "/bank/api"
+WEB_PREFIX_AGENT = "/agent/api"
+WEB_PREFIX_BANK_B = "/bank-b/api"
+WEB_PREFIX_REGISTRY = "/registry/api"
+
+# Цены на 28.11.2026, USD за миллион токенов: (вход, выход).
+LLM_PRICES_USD_PER_MTOK: dict[str, tuple[Decimal, Decimal]] = {
+    "claude-haiku-5-5": (Decimal("0.10"), Decimal("0.50")),
+    "claude-sonnet-5-5": (Decimal("2"), Decimal("10")),
+}
+# Модели, которые разрешено вызывать продукту. Другие не трогаем (CLAUDE.md).
+ALLOWED_CLAUDE_MODELS: tuple[str, ...] = tuple(LLM_PRICES_USD_PER_MTOK)
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=ENV_FILE,
+        env_file_encoding="utf-8-sig",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # --- имя продукта и банка: единственное место, где они заданы ---------------------------------
+    product_name: str = Field(default="Помощник", validation_alias="PRODUCT_NAME")
+    bank_name: str = Field(default="Учебный банк", validation_alias="BANK_NAME")
+    bank_b_name: str = Field(default="Учебный банк Б", validation_alias="BANK_B_NAME")
+
+    # --- порты и данные ---------------------------------------------------------------------------
+    port_base: int = Field(default=8100, validation_alias="HW_PORT_BASE")
+    host: str = Field(default="127.0.0.1", validation_alias="HW_HOST")
+    data_dir_raw: str = Field(default="data/demo", validation_alias="HW_DATA_DIR")
+    profile: str = Field(default="demo", validation_alias="HW_PROFILE")
+    web_url_raw: str | None = Field(default=None, validation_alias="HW_WEB_URL")
+    agent_url_raw: str | None = Field(default=None, validation_alias="HW_AGENT_URL")
+
+    # --- модель -----------------------------------------------------------------------------------
+    llm_provider: LlmProviderName = Field(default="auto", validation_alias="AGENT_LLM_PROVIDER")
+    claude_api_key: SecretStr | None = Field(default=None, validation_alias="AGENT_CLAUDE_API_KEY")
+    gigachat_auth_key: SecretStr | None = Field(default=None, validation_alias="AGENT_GIGACHAT_AUTH_KEY")
+    openai_compat_url: str | None = Field(default=None, validation_alias="AGENT_OPENAI_COMPAT_URL")
+    openai_compat_model: str | None = Field(default=None, validation_alias="AGENT_OPENAI_COMPAT_MODEL")
+    llm_model: str = Field(default="claude-haiku-5-5", validation_alias="AGENT_LLM_MODEL")
+    llm_budget_usd: Decimal = Field(default=Decimal("15"), validation_alias="AGENT_LLM_BUDGET_USD")
+    llm_timeout_s: float = Field(default=30.0, validation_alias="AGENT_LLM_TIMEOUT_S")
+    stub_mode: Literal["rules", "replay"] = Field(default="rules", validation_alias="AGENT_STUB_MODE")
+
+    # --- банк -------------------------------------------------------------------------------------
+    bank_adapter: Literal["a", "b", "memory"] = Field(default="a", validation_alias="AGENT_BANK_ADAPTER")
+    bank_url_raw: str | None = Field(
+        default=None, validation_alias=AliasChoices("AGENT_BANK_URL", "HW_BANK_URL", "HW_BANK_A_URL")
+    )
+    bank_b_url_raw: str | None = Field(
+        default=None, validation_alias=AliasChoices("AGENT_BANK_B_URL", "HW_BANK_B_URL")
+    )
+    registry_url_raw: str | None = Field(
+        default=None, validation_alias=AliasChoices("AGENT_REGISTRY_URL", "HW_REGISTRY_URL")
+    )
+    bank_read_timeout_s: float = Field(default=5.0, validation_alias="AGENT_BANK_READ_TIMEOUT_S")
+    bank_write_timeout_s: float = Field(default=10.0, validation_alias="AGENT_BANK_WRITE_TIMEOUT_S")
+
+    # --- цикл помощника и политики ----------------------------------------------------------------
+    max_steps: int = Field(default=8, validation_alias="AGENT_MAX_STEPS")
+    max_llm_calls: int = Field(default=6, validation_alias="AGENT_MAX_LLM_CALLS")
+    request_timeout_s: float = Field(default=60.0, validation_alias="AGENT_REQUEST_TIMEOUT_S")
+    policy_unusual_factor: Decimal = Field(default=Decimal("3"), validation_alias="AGENT_POLICY_UNUSUAL_FACTOR")
+    policy_duplicate_days: int = Field(default=30, validation_alias="AGENT_POLICY_DUPLICATE_DAYS")
+
+    # --- производные ------------------------------------------------------------------------------
+    def port(self, offset: int) -> int:
+        return self.port_base + offset
+
+    def url(self, offset: int) -> str:
+        return f"http://{self.host}:{self.port(offset)}"
+
+    @property
+    def agent_url(self) -> str:
+        return (self.agent_url_raw or self.url(PORT_AGENT)).rstrip("/")
+
+    @property
+    def web_url(self) -> str:
+        """Адрес интерфейса — для ссылок на карточку подписи из каналов без подписи."""
+        return (self.web_url_raw or "http://localhost:5173").rstrip("/")
+
+    def card_url(self, document_id: str) -> str:
+        return f"{self.web_url}/documents/{document_id}"
+
+    @property
+    def bank_url(self) -> str:
+        return (self.bank_url_raw or self.url(PORT_BANK_A)).rstrip("/")
+
+    @property
+    def bank_b_url(self) -> str:
+        return (self.bank_b_url_raw or self.url(PORT_BANK_B)).rstrip("/")
+
+    @property
+    def registry_url(self) -> str:
+        return (self.registry_url_raw or self.url(PORT_REGISTRY)).rstrip("/")
+
+    @property
+    def data_dir(self) -> Path:
+        """Каталог данных времени выполнения. Относительный путь считается от корня проекта."""
+        path = Path(self.data_dir_raw)
+        return path if path.is_absolute() else ROOT / path
+
+    def service_data_dir(self, service: str) -> Path:
+        """Каталог данных одного сервиса: HW_DATA_DIR/<сервис>/. Создаётся при обращении."""
+        path = self.data_dir / service
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    @property
+    def has_claude_key(self) -> bool:
+        key = self.claude_api_key
+        return bool(key and key.get_secret_value().strip())
+
+    @property
+    def effective_llm_provider(self) -> Literal["stub", "claude", "gigachat", "openai_compat"]:
+        """auto: есть ключ Claude — работает Claude, нет — заглушка."""
+        if self.llm_provider == "auto":
+            return "claude" if self.has_claude_key else "stub"
+        return self.llm_provider
+
+
+def is_testing() -> bool:
+    return os.environ.get("HW_TESTING") == "1"
+
+
+def is_live_llm_allowed() -> bool:
+    return os.environ.get("HW_LIVE_LLM") == "1"
+
+
+def load_settings(**overrides: object) -> Settings:
+    """Собрать настройки заново. В тестах `.env` не читается и модель — заглушка."""
+    if is_testing() and not is_live_llm_allowed():
+        values: dict[str, object] = {"AGENT_LLM_PROVIDER": "stub", "AGENT_CLAUDE_API_KEY": None}
+        values.update(overrides)
+        return Settings(_env_file=None, **values)  # type: ignore[arg-type]
+    return Settings(**overrides)  # type: ignore[arg-type]
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Настройки процесса. Кэшируются: `.env` читается один раз."""
+    return load_settings()
+
+
+def reset_settings_cache() -> None:
+    get_settings.cache_clear()

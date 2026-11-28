@@ -1,0 +1,81 @@
+"""Выгрузка контрактов в JSON Schema — для интерфейса и внешних клиентов.
+
+Запуск:  .venv/Scripts/python.exe -m apps.common.export_schemas
+Пишет файлы в apps/common/schemas/. Тест проверяет, что файлы в репозитории совпадают с кодом.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from pydantic import BaseModel
+from pydantic.json_schema import models_json_schema
+
+from apps.common import CONTRACTS_VERSION, agent_response, bank, journal, operations
+
+SCHEMA_DIR = Path(__file__).resolve().parent / "schemas"
+
+GROUPS: dict[str, list[type[BaseModel]]] = {
+    "bank": [
+        bank.ClientProfile,
+        bank.LoginResult,
+        bank.PhoneMessage,
+        bank.Account,
+        bank.Balance,
+        bank.Transaction,
+        bank.Counterparty,
+        bank.CounterpartyMatch,
+        bank.Invoice,
+        bank.Obligation,
+        bank.Tariff,
+        bank.Limits,
+        bank.FxRate,
+        bank.BankErrorBody,
+        bank.PaymentDraftInput,
+        bank.Precheck,
+        bank.StatusChange,
+        bank.RejectReason,
+        bank.Document,
+        bank.CodeChallenge,
+    ],
+    "agent_response": [
+        agent_response.AgentResponse,
+        agent_response.ChatRequest,
+        agent_response.ConfirmCodeRequest,
+        agent_response.ConfirmSignRequest,
+        agent_response.StreamState,
+        agent_response.StreamPlan,
+        agent_response.StreamStep,
+        agent_response.StreamError,
+        agent_response.DocumentChecks,
+        agent_response.SessionHistory,
+    ],
+    "journal": [journal.JournalEvent],
+    "operations": [operations.OperationInfo],
+}
+
+
+def build() -> dict[str, str]:
+    """Имя файла → содержимое."""
+    files: dict[str, str] = {}
+    for name, models in GROUPS.items():
+        _, schema = models_json_schema(
+            [(model, "serialization") for model in models],
+            title=f"HackathonWin contracts: {name}",
+            description=f"Версия контрактов {CONTRACTS_VERSION}. Источник — apps/common/{name}.py",
+        )
+        files[f"{name}.schema.json"] = json.dumps(schema, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    return files
+
+
+def main() -> int:
+    SCHEMA_DIR.mkdir(parents=True, exist_ok=True)
+    for filename, content in build().items():
+        (SCHEMA_DIR / filename).write_text(content, encoding="utf-8", newline="\n")
+        print(f"записан apps/common/schemas/{filename}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

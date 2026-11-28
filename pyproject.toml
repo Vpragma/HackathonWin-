@@ -7,7 +7,7 @@ requires-python = ">=3.12"
 # --- ruff -------------------------------------------------------------------
 [tool.ruff]
 target-version = "py312"
-line-length = 110
+line-length = 120
 extend-exclude = [
     ".venv",
     ".cache",
@@ -45,13 +45,16 @@ known-first-party = ["apps", "evals", "scripts"]
 [tool.pytest.ini_options]
 minversion = "8.0"
 # Импорт модулей как apps.<сервис>...: корень проекта — в путях.
-pythonpath = ["."]
+pythonpath = [".", "apps/mockbank-b"]
 # Тесты приложения лежат внутри его каталога; общие — в tests/.
 testpaths = ["apps", "tests", "evals"]
 python_files = ["test_*.py"]
 addopts = "-q -ra --strict-markers -p no:cacheprovider"
 # Ни один тест не висит: сеть и ожидания обрываются.
 timeout = 60
+# Асинхронные тесты запускаются сами, без пометок: достаточно написать async def test_...
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 markers = [
     "contract: контрактные тесты — один набор на все адаптеры BankGateway",
     "security: тесты, которые охраняют границы безопасности; отключать нельзя",

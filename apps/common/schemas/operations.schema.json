@@ -1,0 +1,72 @@
+{
+  "$defs": {
+    "OperationInfo": {
+      "description": "Описание операции для людей и клиентов: экран «Карта возможностей», MCP, админ-панель.",
+      "properties": {
+        "catalog_no": {
+          "description": "Номер в каталоге docs/03, раздел 6",
+          "title": "Catalog No",
+          "type": "integer"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "example": {
+          "default": "",
+          "description": "Пример запроса: «Сколько у меня денег?»",
+          "title": "Example",
+          "type": "string"
+        },
+        "name": {
+          "description": "snake_case латиницей: get_balances",
+          "title": "Name",
+          "type": "string"
+        },
+        "risk": {
+          "$ref": "#/$defs/RiskClass"
+        },
+        "section": {
+          "default": "",
+          "description": "Раздел каталога: «Счета и деньги»",
+          "title": "Section",
+          "type": "string"
+        },
+        "title": {
+          "description": "«Остатки по счетам»",
+          "title": "Title",
+          "type": "string"
+        },
+        "wave": {
+          "default": 1,
+          "enum": [
+            1,
+            2,
+            3
+          ],
+          "title": "Wave",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "catalog_no",
+        "title",
+        "risk"
+      ],
+      "title": "OperationInfo",
+      "type": "object"
+    },
+    "RiskClass": {
+      "enum": [
+        "READ",
+        "DRAFT"
+      ],
+      "title": "RiskClass",
+      "type": "string"
+    }
+  },
+  "description": "Версия контрактов 1.0. Источник — apps/common/operations.py",
+  "title": "HackathonWin contracts: operations"
+}

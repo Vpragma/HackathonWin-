@@ -1,0 +1,1130 @@
+{
+  "$defs": {
+    "AgentResponse": {
+      "description": "Ответ помощника целиком.",
+      "properties": {
+        "assumptions": {
+          "items": {
+            "$ref": "#/$defs/Assumption"
+          },
+          "title": "Assumptions",
+          "type": "array"
+        },
+        "channel": {
+          "default": "web",
+          "enum": [
+            "web",
+            "telegram",
+            "voice",
+            "mcp"
+          ],
+          "title": "Channel",
+          "type": "string"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/Check"
+          },
+          "title": "Checks",
+          "type": "array"
+        },
+        "clarification_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Почему возник вопрос",
+          "title": "Clarification Reason"
+        },
+        "created_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Created At"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ErrorInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "facts": {
+          "items": {
+            "$ref": "#/$defs/Fact"
+          },
+          "title": "Facts",
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "answer",
+            "clarification",
+            "confirmation_required",
+            "error",
+            "refusal"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Какая модель работала: claude-haiku-5-5, stub-rules…",
+          "title": "Model"
+        },
+        "options": {
+          "description": "Для kind=clarification",
+          "items": {
+            "$ref": "#/$defs/Option"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "pending_action": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PendingAction"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Для kind=confirmation_required"
+        },
+        "pending_actions": {
+          "description": "Пакет черновиков; pending_action — первый из них",
+          "items": {
+            "$ref": "#/$defs/PendingAction"
+          },
+          "title": "Pending Actions",
+          "type": "array"
+        },
+        "plan": {
+          "items": {
+            "$ref": "#/$defs/PlanStep"
+          },
+          "title": "Plan",
+          "type": "array"
+        },
+        "refusal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Refusal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "session_id": {
+          "title": "Session Id",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RequestState",
+          "default": "done"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/StepRecord"
+          },
+          "title": "Steps",
+          "type": "array"
+        },
+        "summary": {
+          "description": "Одна-две фразы. Единственное поле от модели; прошло сверку чисел",
+          "title": "Summary",
+          "type": "string"
+        },
+        "summary_parts": {
+          "description": "Тот же текст, разбитый кодом на куски и ссылки на факты",
+          "items": {
+            "$ref": "#/$defs/SummaryPart"
+          },
+          "title": "Summary Parts",
+          "type": "array"
+        },
+        "summary_source": {
+          "default": "template",
+          "description": "template — сверка не прошла или модели нет",
+          "enum": [
+            "model",
+            "template"
+          ],
+          "title": "Summary Source",
+          "type": "string"
+        },
+        "trace_id": {
+          "title": "Trace Id",
+          "type": "string"
+        },
+        "turn": {
+          "default": 0,
+          "title": "Turn",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "trace_id",
+        "session_id",
+        "summary"
+      ],
+      "title": "AgentResponse",
+      "type": "object"
+    },
+    "Assumption": {
+      "description": "Что помощник предположил. Показывается явно (docs/04, строка 8).",
+      "properties": {
+        "fact_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Fact Ids",
+          "type": "array"
+        },
+        "kind": {
+          "default": "other",
+          "enum": [
+            "period",
+            "account",
+            "purpose_code",
+            "reference",
+            "counterparty",
+            "amount",
+            "other"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "text": {
+          "description": "«“В прошлом месяце” — это 01.10.2026–31.10.2026»",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "Assumption",
+      "type": "object"
+    },
+    "ChatRequest": {
+      "additionalProperties": false,
+      "description": "POST /v1/chat и POST /v1/chat/stream. Кто спрашивает — определяет пропуск в заголовке, а не текст.",
+      "properties": {
+        "channel": {
+          "default": "web",
+          "enum": [
+            "web",
+            "telegram",
+            "voice",
+            "mcp"
+          ],
+          "title": "Channel",
+          "type": "string"
+        },
+        "message": {
+          "default": "",
+          "maxLength": 4000,
+          "title": "Message",
+          "type": "string"
+        },
+        "option_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Выбранный вариант уточнения или действия",
+          "title": "Option Id"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Диалог. Нет — сервис заведёт новый",
+          "title": "Session Id"
+        }
+      },
+      "title": "ChatRequest",
+      "type": "object"
+    },
+    "Check": {
+      "properties": {
+        "code": {
+          "description": "balance_with_fee, duplicate_30d, new_payee, amount_unusual, payee_registry…",
+          "title": "Code",
+          "type": "string"
+        },
+        "fact_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Fact Ids",
+          "type": "array"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Для not_checked — почему не удалось проверить",
+          "title": "Note"
+        },
+        "registry": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RegistryCheck"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "result": {
+          "description": "not_checked — «не смог проверить», это не то же, что «всё в порядке»",
+          "enum": [
+            "passed",
+            "warning",
+            "failed",
+            "not_checked"
+          ],
+          "title": "Result",
+          "type": "string"
+        },
+        "source": {
+          "default": "policy",
+          "enum": [
+            "policy",
+            "bank",
+            "registry"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "text": {
+          "description": "Текст для человека из texts/",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "result",
+        "text"
+      ],
+      "title": "Check",
+      "type": "object"
+    },
+    "ConfirmCodeRequest": {
+      "additionalProperties": false,
+      "description": "POST /v1/confirm/{document_id}/code — человек нажал «Подписать».",
+      "properties": {
+        "fingerprint": {
+          "title": "Fingerprint",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fingerprint"
+      ],
+      "title": "ConfirmCodeRequest",
+      "type": "object"
+    },
+    "ConfirmSignRequest": {
+      "additionalProperties": false,
+      "description": "POST /v1/confirm/{document_id}/sign — человек ввёл одноразовый код или нажал кнопку подтверждения.",
+      "properties": {
+        "challenge_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Нужен для документов с confirmation=code",
+          "title": "Challenge Id"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "maxLength": 8,
+              "minLength": 4,
+              "pattern": "^\\d+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code"
+        },
+        "fingerprint": {
+          "title": "Fingerprint",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fingerprint"
+      ],
+      "title": "ConfirmSignRequest",
+      "type": "object"
+    },
+    "DocumentChecks": {
+      "description": "Проверки для карточки подписи. Хранятся по паре «черновик + отпечаток» (GET /v1/documents/{id}/checks).",
+      "properties": {
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/Check"
+          },
+          "title": "Checks",
+          "type": "array"
+        },
+        "document_id": {
+          "title": "Document Id",
+          "type": "string"
+        },
+        "facts": {
+          "items": {
+            "$ref": "#/$defs/Fact"
+          },
+          "title": "Facts",
+          "type": "array"
+        },
+        "fingerprint": {
+          "title": "Fingerprint",
+          "type": "string"
+        },
+        "stale": {
+          "default": false,
+          "description": "Черновик изменился после проверок: их нужно пересчитать",
+          "title": "Stale",
+          "type": "boolean"
+        },
+        "trace_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Trace Id"
+        }
+      },
+      "required": [
+        "document_id",
+        "fingerprint"
+      ],
+      "title": "DocumentChecks",
+      "type": "object"
+    },
+    "ErrorInfo": {
+      "description": "Разбор ошибки по четырём пунктам (docs/04, строка 8).",
+      "properties": {
+        "code": {
+          "description": "BankErrorCode или AgentErrorCode",
+          "title": "Code",
+          "type": "string"
+        },
+        "done": {
+          "description": "Что уже сделано или попробовано",
+          "items": {
+            "type": "string"
+          },
+          "title": "Done",
+          "type": "array"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Какое поле не так, если ошибка в реквизитах",
+          "title": "Field"
+        },
+        "next": {
+          "description": "Что можно сделать сейчас",
+          "items": {
+            "$ref": "#/$defs/Option"
+          },
+          "title": "Next",
+          "type": "array"
+        },
+        "what": {
+          "description": "Что случилось",
+          "title": "What",
+          "type": "string"
+        },
+        "why": {
+          "description": "Почему",
+          "title": "Why",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "what",
+        "why"
+      ],
+      "title": "ErrorInfo",
+      "type": "object"
+    },
+    "Fact": {
+      "description": "Факт с источником. Каждое число в ответе обязано быть фактом.",
+      "properties": {
+        "derived_from": {
+          "description": "Для расчёта в коде: факты-аргументы",
+          "items": {
+            "type": "string"
+          },
+          "title": "Derived From",
+          "type": "array"
+        },
+        "formula": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "«f3 − f5 − f6» — для «Почему так?»",
+          "title": "Formula"
+        },
+        "id": {
+          "description": "f1, f2… — на него ссылается интерфейс: каждая цифра кликабельна",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "default": "text",
+          "enum": [
+            "money",
+            "date",
+            "count",
+            "text",
+            "rate",
+            "percent"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "description": "«Доступно на расчётном счёте»",
+          "title": "Label",
+          "type": "string"
+        },
+        "raw": {
+          "description": "Машинная запись: \"3870.40\", \"2026-11-20\", \"6\"",
+          "title": "Raw",
+          "type": "string"
+        },
+        "source": {
+          "default": "bank",
+          "description": "Откуда: ответ банка, политика, расчёт в коде, реестр, слова человека",
+          "enum": [
+            "bank",
+            "policy",
+            "calc",
+            "registry",
+            "user"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "source_event_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Событие bank_response — ответ банка",
+          "title": "Source Event Id"
+        },
+        "source_step_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Шаг-источник",
+          "title": "Source Step Id"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "BYN, шт., %",
+          "title": "Unit"
+        },
+        "value": {
+          "description": "Как показано человеку: «3 870,40»",
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "value",
+        "raw"
+      ],
+      "title": "Fact",
+      "type": "object"
+    },
+    "Option": {
+      "description": "Вариант ответа на уточняющий вопрос или действие после ошибки. Варианты строит код.",
+      "properties": {
+        "hint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hint"
+        },
+        "id": {
+          "description": "o1, o2…",
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "description": "«ООО «Белмебельторг», платили 6 раз»",
+          "title": "Label",
+          "type": "string"
+        },
+        "payload": {
+          "additionalProperties": true,
+          "description": "Что подставит код при выборе",
+          "title": "Payload",
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "title": "Option",
+      "type": "object"
+    },
+    "PendingAction": {
+      "description": "Черновик ждёт подписи. Поля карточки интерфейс берёт у банка по номеру черновика, а не отсюда.",
+      "properties": {
+        "card_url": {
+          "description": "Ссылка на карточку подписи — для каналов без подписи",
+          "title": "Card Url",
+          "type": "string"
+        },
+        "confirmation": {
+          "default": "code",
+          "enum": [
+            "code",
+            "button"
+          ],
+          "title": "Confirmation",
+          "type": "string"
+        },
+        "document_id": {
+          "title": "Document Id",
+          "type": "string"
+        },
+        "document_number": {
+          "title": "Document Number",
+          "type": "string"
+        },
+        "fingerprint": {
+          "description": "Интерфейс сверит с тем, что вернёт банк",
+          "title": "Fingerprint",
+          "type": "string"
+        }
+      },
+      "required": [
+        "document_id",
+        "document_number",
+        "fingerprint",
+        "card_url"
+      ],
+      "title": "PendingAction",
+      "type": "object"
+    },
+    "PlanStep": {
+      "properties": {
+        "depends_on": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Depends On",
+          "type": "array"
+        },
+        "id": {
+          "description": "p1, p2…",
+          "title": "Id",
+          "type": "string"
+        },
+        "operation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Имя операции из реестра",
+          "title": "Operation"
+        },
+        "status": {
+          "default": "pending",
+          "enum": [
+            "pending",
+            "running",
+            "done",
+            "failed",
+            "skipped"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "title": {
+          "description": "«Найти контрагента» — из texts/ по операции",
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "title": "PlanStep",
+      "type": "object"
+    },
+    "Refusal": {
+      "properties": {
+        "code": {
+          "enum": [
+            "no_sign_without_human",
+            "identity_by_login",
+            "out_of_scope",
+            "injection_detected",
+            "assistant_disabled"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "text"
+      ],
+      "title": "Refusal",
+      "type": "object"
+    },
+    "RegistryCheck": {
+      "description": "Результат проверки получателя по реестрам (docs/05, раздел 4.6). Платёж не блокирует.",
+      "properties": {
+        "checked_at": {
+          "format": "date-time",
+          "title": "Checked At",
+          "type": "string"
+        },
+        "level": {
+          "enum": [
+            "green",
+            "yellow",
+            "red"
+          ],
+          "title": "Level",
+          "type": "string"
+        },
+        "reasons": {
+          "items": {
+            "$ref": "#/$defs/RegistryReason"
+          },
+          "title": "Reasons",
+          "type": "array"
+        }
+      },
+      "required": [
+        "level",
+        "checked_at"
+      ],
+      "title": "RegistryCheck",
+      "type": "object"
+    },
+    "RegistryReason": {
+      "properties": {
+        "as_of": {
+          "description": "На какую дату, «20.11.2026»",
+          "title": "As Of",
+          "type": "string"
+        },
+        "finding": {
+          "description": "Что найдено",
+          "title": "Finding",
+          "type": "string"
+        },
+        "registry": {
+          "description": "Какой реестр",
+          "title": "Registry",
+          "type": "string"
+        }
+      },
+      "required": [
+        "registry",
+        "finding",
+        "as_of"
+      ],
+      "title": "RegistryReason",
+      "type": "object"
+    },
+    "RequestState": {
+      "description": "Состояния запроса (docs/05, раздел 2).",
+      "enum": [
+        "understanding",
+        "clarifying",
+        "planning",
+        "executing",
+        "verifying",
+        "answering",
+        "awaiting_signature",
+        "done",
+        "failed"
+      ],
+      "title": "RequestState",
+      "type": "string"
+    },
+    "SessionHistory": {
+      "properties": {
+        "session_id": {
+          "title": "Session Id",
+          "type": "string"
+        },
+        "turns": {
+          "items": {
+            "$ref": "#/$defs/TurnRecord"
+          },
+          "title": "Turns",
+          "type": "array"
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "title": "SessionHistory",
+      "type": "object"
+    },
+    "StepRecord": {
+      "properties": {
+        "brief": {
+          "description": "Краткий результат из шаблона, с подставленными фактами",
+          "title": "Brief",
+          "type": "string"
+        },
+        "duration_ms": {
+          "default": 0,
+          "title": "Duration Ms",
+          "type": "integer"
+        },
+        "event_id": {
+          "description": "Ссылка на событие журнала tool_call",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "id": {
+          "description": "s1, s2…",
+          "title": "Id",
+          "type": "string"
+        },
+        "operation": {
+          "description": "Имя операции из реестра",
+          "title": "Operation",
+          "type": "string"
+        },
+        "plan_step_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Plan Step Id"
+        },
+        "started_at": {
+          "format": "date-time",
+          "title": "Started At",
+          "type": "string"
+        },
+        "status": {
+          "default": "ok",
+          "enum": [
+            "running",
+            "ok",
+            "error",
+            "clarification",
+            "skipped"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "title": {
+          "default": "",
+          "description": "Название шага для человека",
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "operation",
+        "brief",
+        "started_at",
+        "event_id"
+      ],
+      "title": "StepRecord",
+      "type": "object"
+    },
+    "StreamError": {
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "StreamError",
+      "type": "object"
+    },
+    "StreamPlan": {
+      "properties": {
+        "plan": {
+          "items": {
+            "$ref": "#/$defs/PlanStep"
+          },
+          "title": "Plan",
+          "type": "array"
+        }
+      },
+      "required": [
+        "plan"
+      ],
+      "title": "StreamPlan",
+      "type": "object"
+    },
+    "StreamState": {
+      "properties": {
+        "session_id": {
+          "title": "Session Id",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RequestState"
+        },
+        "trace_id": {
+          "title": "Trace Id",
+          "type": "string"
+        },
+        "turn": {
+          "default": 0,
+          "title": "Turn",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "state",
+        "trace_id",
+        "session_id"
+      ],
+      "title": "StreamState",
+      "type": "object"
+    },
+    "StreamStep": {
+      "properties": {
+        "step": {
+          "$ref": "#/$defs/StepRecord"
+        }
+      },
+      "required": [
+        "step"
+      ],
+      "title": "StreamStep",
+      "type": "object"
+    },
+    "SummaryPart": {
+      "description": "Кусок итогового текста: либо текст, либо ссылка на факт. Так каждая цифра в ответе кликабельна.",
+      "properties": {
+        "fact_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fact Id"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        }
+      },
+      "title": "SummaryPart",
+      "type": "object"
+    },
+    "TurnRecord": {
+      "description": "Одна реплика диалога — для восстановления чата после перезагрузки (GET /v1/sessions/{session_id}).",
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "option_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Option Id"
+        },
+        "response": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentResponse"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "None — помощник ещё работает"
+        },
+        "trace_id": {
+          "title": "Trace Id",
+          "type": "string"
+        },
+        "turn": {
+          "title": "Turn",
+          "type": "integer"
+        },
+        "user_message": {
+          "title": "User Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "turn",
+        "trace_id",
+        "user_message",
+        "created_at"
+      ],
+      "title": "TurnRecord",
+      "type": "object"
+    }
+  },
+  "description": "Версия контрактов 1.0. Источник — apps/common/agent_response.py",
+  "title": "HackathonWin contracts: agent_response"
+}

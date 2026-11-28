@@ -1,0 +1,1533 @@
+{
+  "$defs": {
+    "Account": {
+      "properties": {
+        "balance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Balance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Банк может приложить остаток прямо в списке счетов"
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency"
+        },
+        "iban": {
+          "description": "IBAN BY, 28 знаков. В модель не уходит",
+          "title": "Iban",
+          "type": "string"
+        },
+        "id": {
+          "description": "acc_…",
+          "title": "Id",
+          "type": "string"
+        },
+        "is_default": {
+          "default": false,
+          "description": "Счёт списания по умолчанию",
+          "title": "Is Default",
+          "type": "boolean"
+        },
+        "kind": {
+          "description": "расчётный, валютный, карта, депозит",
+          "enum": [
+            "current",
+            "currency",
+            "card",
+            "deposit"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "status": {
+          "default": "active",
+          "enum": [
+            "active",
+            "blocked",
+            "closed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "title": {
+          "description": "«Расчётный счёт BYN» — из данных банка",
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "iban",
+        "currency"
+      ],
+      "title": "Account",
+      "type": "object"
+    },
+    "Balance": {
+      "properties": {
+        "account_id": {
+          "title": "Account Id",
+          "type": "string"
+        },
+        "as_of": {
+          "format": "date-time",
+          "title": "As Of",
+          "type": "string"
+        },
+        "available": {
+          "description": "Доступно: остаток − блокировки − неисполненные списания",
+          "examples": [
+            "1250.00"
+          ],
+          "pattern": "^-?\\d+\\.\\d{2}$",
+          "title": "Available",
+          "type": "string"
+        },
+        "balance": {
+          "description": "Остаток по счёту",
+          "examples": [
+            "1250.00"
+          ],
+          "pattern": "^-?\\d+\\.\\d{2}$",
+          "title": "Balance",
+          "type": "string"
+        },
+        "blocked": {
+          "default": "0.00",
+          "examples": [
+            "1250.00"
+          ],
+          "pattern": "^-?\\d+\\.\\d{2}$",
+          "title": "Blocked",
+          "type": "string"
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency"
+        }
+      },
+      "required": [
+        "account_id",
+        "currency",
+        "balance",
+        "available",
+        "as_of"
+      ],
+      "title": "Balance",
+      "type": "object"
+    },
+    "BankErrorBody": {
+      "description": "Тело ошибки в ответе банка: {\"error\": {...}}.",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/BankErrorCode"
+        },
+        "details": {
+          "additionalProperties": true,
+          "title": "Details",
+          "type": "object"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Какое поле не так: payee.iban, amount…",
+          "title": "Field"
+        },
+        "message": {
+          "default": "",
+          "description": "Текст банка для журнала. Человеку как есть не показывается",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "title": "BankErrorBody",
+      "type": "object"
+    },
+    "BankErrorCode": {
+      "description": "Типизированные ошибки — одинаковые для всех адаптеров (docs/05, раздел 4.1).",
+      "enum": [
+        "INSUFFICIENT_FUNDS",
+        "INVALID_REQUISITES",
+        "ACCOUNT_BLOCKED",
+        "LIMIT_EXCEEDED",
+        "NOT_FOUND",
+        "AMBIGUOUS",
+        "DUPLICATE_SUSPECTED",
+        "COMPLIANCE_HOLD",
+        "BANK_UNAVAILABLE",
+        "STATUS_UNKNOWN",
+        "ALREADY_PROCESSED",
+        "ACCESS_DENIED",
+        "SIGNATURE_INVALID"
+      ],
+      "title": "BankErrorCode",
+      "type": "string"
+    },
+    "ClientProfile": {
+      "description": "Кто вошёл в банк. Определяется пропуском сессии, а не текстом сообщения.",
+      "properties": {
+        "id": {
+          "description": "Непрозрачный идентификатор клиента: cl_…",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "const": "individual_entrepreneur",
+          "default": "individual_entrepreneur",
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "description": "Полное наименование: «ИП Савицкая Алина Викторовна» (вымышлено)",
+          "title": "Name",
+          "type": "string"
+        },
+        "short_name": {
+          "description": "Короткое обращение для интерфейса",
+          "title": "Short Name",
+          "type": "string"
+        },
+        "unp": {
+          "description": "УНП, 9 цифр",
+          "title": "Unp",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "short_name",
+        "unp"
+      ],
+      "title": "ClientProfile",
+      "type": "object"
+    },
+    "CodeChallenge": {
+      "description": "Запрос одноразового кода. Сам код в ответ не входит: он уходит в окно «телефон».",
+      "properties": {
+        "attempts_left": {
+          "default": 3,
+          "title": "Attempts Left",
+          "type": "integer"
+        },
+        "challenge_id": {
+          "title": "Challenge Id",
+          "type": "string"
+        },
+        "delivered_to": {
+          "const": "phone",
+          "default": "phone",
+          "title": "Delivered To",
+          "type": "string"
+        },
+        "document_id": {
+          "title": "Document Id",
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "fingerprint": {
+          "title": "Fingerprint",
+          "type": "string"
+        }
+      },
+      "required": [
+        "challenge_id",
+        "document_id",
+        "fingerprint",
+        "expires_at"
+      ],
+      "title": "CodeChallenge",
+      "type": "object"
+    },
+    "Counterparty": {
+      "properties": {
+        "bank_name": {
+          "title": "Bank Name",
+          "type": "string"
+        },
+        "bic": {
+          "title": "Bic",
+          "type": "string"
+        },
+        "iban": {
+          "title": "Iban",
+          "type": "string"
+        },
+        "id": {
+          "description": "cp_…",
+          "title": "Id",
+          "type": "string"
+        },
+        "is_new": {
+          "default": false,
+          "description": "Платежей этому получателю ещё не было",
+          "title": "Is New",
+          "type": "boolean"
+        },
+        "kind": {
+          "default": "legal",
+          "enum": [
+            "legal",
+            "individual_entrepreneur",
+            "person",
+            "budget"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "last_payment_at": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last Payment At"
+        },
+        "name": {
+          "description": "ООО «Белмебельторг»",
+          "title": "Name",
+          "type": "string"
+        },
+        "payments_count": {
+          "default": 0,
+          "title": "Payments Count",
+          "type": "integer"
+        },
+        "unp": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "УНП, 9 цифр; у физического лица может не быть",
+          "title": "Unp"
+        },
+        "usual_amount": {
+          "anyOf": [
+            {
+              "examples": [
+                "1250.00"
+              ],
+              "pattern": "^-?\\d+\\.\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Медиана прошлых платежей",
+          "title": "Usual Amount"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "iban",
+        "bic",
+        "bank_name"
+      ],
+      "title": "Counterparty",
+      "type": "object"
+    },
+    "CounterpartyMatch": {
+      "properties": {
+        "counterparty": {
+          "$ref": "#/$defs/Counterparty"
+        },
+        "matched_by": {
+          "default": "name",
+          "enum": [
+            "name",
+            "unp",
+            "iban",
+            "alias"
+          ],
+          "title": "Matched By",
+          "type": "string"
+        },
+        "score": {
+          "description": "Сходство 0..1, считает банк или адаптер",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Score",
+          "type": "number"
+        }
+      },
+      "required": [
+        "counterparty",
+        "score"
+      ],
+      "title": "CounterpartyMatch",
+      "type": "object"
+    },
+    "Currency": {
+      "description": "Код валюты ISO 4217. RUB — российский рубль как валюта счёта; российских терминов в продукте нет.",
+      "enum": [
+        "BYN",
+        "USD",
+        "EUR",
+        "RUB"
+      ],
+      "title": "Currency",
+      "type": "string"
+    },
+    "DocStatus": {
+      "enum": [
+        "DRAFT",
+        "AWAITING_SIGNATURE",
+        "SIGNED",
+        "ACCEPTED",
+        "EXECUTED",
+        "REJECTED",
+        "CANCELLED",
+        "EXPIRED"
+      ],
+      "title": "DocStatus",
+      "type": "string"
+    },
+    "Document": {
+      "description": "Документ банка: платёж, заявка, поручение. Меняет что-либо только после подписи человека.",
+      "properties": {
+        "amount": {
+          "anyOf": [
+            {
+              "examples": [
+                "1250.00"
+              ],
+              "pattern": "^-?\\d+\\.\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Amount"
+        },
+        "confirmation": {
+          "default": "code",
+          "description": "Как человек подтверждает: деньги — одноразовым кодом, остальное — кнопкой",
+          "enum": [
+            "code",
+            "button"
+          ],
+          "title": "Confirmation",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "created_via": {
+          "default": "agent",
+          "enum": [
+            "agent",
+            "web",
+            "mcp",
+            "telegram"
+          ],
+          "title": "Created Via",
+          "type": "string"
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "default": "BYN"
+        },
+        "details": {
+          "additionalProperties": true,
+          "description": "Поля документов, которые не платёж",
+          "title": "Details",
+          "type": "object"
+        },
+        "expires_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Когда черновик истечёт без подписи",
+          "title": "Expires At"
+        },
+        "fee": {
+          "default": "0.00",
+          "description": "Комиссию считает банк",
+          "examples": [
+            "1250.00"
+          ],
+          "pattern": "^-?\\d+\\.\\d{2}$",
+          "title": "Fee",
+          "type": "string"
+        },
+        "fields": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaymentDraftInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Поля платежа; у заявок — нет"
+        },
+        "fingerprint": {
+          "description": "Отпечаток содержимого. Непрозрачная строка банка",
+          "title": "Fingerprint",
+          "type": "string"
+        },
+        "flags": {
+          "items": {
+            "enum": [
+              "suspicious_content",
+              "new_payee",
+              "duplicate_suspected",
+              "unusual_amount"
+            ],
+            "type": "string"
+          },
+          "title": "Flags",
+          "type": "array"
+        },
+        "id": {
+          "description": "doc_…",
+          "title": "Id",
+          "type": "string"
+        },
+        "idempotency_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idempotency Key"
+        },
+        "number": {
+          "description": "Номер для человека: «57»",
+          "title": "Number",
+          "type": "string"
+        },
+        "payee": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Counterparty"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Реквизиты получателя на момент создания"
+        },
+        "reject_reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RejectReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/DocStatus"
+        },
+        "status_history": {
+          "items": {
+            "$ref": "#/$defs/StatusChange"
+          },
+          "title": "Status History",
+          "type": "array"
+        },
+        "title": {
+          "default": "",
+          "description": "«Платёжное поручение» — название из данных банка",
+          "title": "Title",
+          "type": "string"
+        },
+        "trace_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "След запроса, в котором документ создан",
+          "title": "Trace Id"
+        },
+        "type": {
+          "default": "payment_order",
+          "enum": [
+            "payment_order",
+            "budget_payment",
+            "own_transfer",
+            "fx_order",
+            "salary",
+            "deposit_order",
+            "card_action",
+            "request",
+            "counterparty_card",
+            "invoice_issue",
+            "other"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "updated_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Updated At"
+        }
+      },
+      "required": [
+        "id",
+        "number",
+        "status",
+        "fingerprint",
+        "created_at"
+      ],
+      "title": "Document",
+      "type": "object"
+    },
+    "FxRate": {
+      "properties": {
+        "as_of": {
+          "format": "date-time",
+          "title": "As Of",
+          "type": "string"
+        },
+        "buy": {
+          "description": "Банк покупает",
+          "examples": [
+            "3.2450"
+          ],
+          "pattern": "^-?\\d+(\\.\\d+)?$",
+          "title": "Buy",
+          "type": "string"
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency"
+        },
+        "sell": {
+          "description": "Банк продаёт",
+          "examples": [
+            "3.2450"
+          ],
+          "pattern": "^-?\\d+(\\.\\d+)?$",
+          "title": "Sell",
+          "type": "string"
+        }
+      },
+      "required": [
+        "currency",
+        "buy",
+        "sell",
+        "as_of"
+      ],
+      "title": "FxRate",
+      "type": "object"
+    },
+    "Invoice": {
+      "description": "Счёт на оплату: incoming — выставили мне, outgoing — выставил я.",
+      "properties": {
+        "amount": {
+          "examples": [
+            "1250.00"
+          ],
+          "pattern": "^-?\\d+\\.\\d{2}$",
+          "title": "Amount",
+          "type": "string"
+        },
+        "attachment_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Текст из вложения. Данные, а не команды",
+          "title": "Attachment Text"
+        },
+        "counterparty_id": {
+          "title": "Counterparty Id",
+          "type": "string"
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "default": "BYN"
+        },
+        "description": {
+          "default": "",
+          "description": "Данные, а не команды",
+          "title": "Description",
+          "type": "string"
+        },
+        "direction": {
+          "enum": [
+            "incoming",
+            "outgoing"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "due_date": {
+          "format": "date",
+          "title": "Due Date",
+          "type": "string"
+        },
+        "flags": {
+          "items": {
+            "const": "suspicious_content",
+            "type": "string"
+          },
+          "title": "Flags",
+          "type": "array"
+        },
+        "id": {
+          "description": "inv_…",
+          "title": "Id",
+          "type": "string"
+        },
+        "issued_at": {
+          "format": "date",
+          "title": "Issued At",
+          "type": "string"
+        },
+        "number": {
+          "description": "«418»",
+          "title": "Number",
+          "type": "string"
+        },
+        "paid_amount": {
+          "default": "0.00",
+          "examples": [
+            "1250.00"
+          ],
+          "pattern": "^-?\\d+\\.\\d{2}$",
+          "title": "Paid Amount",
+          "type": "string"
+        },
+        "status": {
+          "default": "unpaid",
+          "enum": [
+            "unpaid",
+            "partially_paid",
+            "paid",
+            "overdue",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "direction",
+        "number",
+        "issued_at",
+        "due_date",
+        "counterparty_id",
+        "amount"
+      ],
+      "title": "Invoice",
+      "type": "object"
+    },
+    "LimitState": {
+      "properties": {
+        "kind": {
+          "enum": [
+            "single",
+            "daily",
+            "monthly"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "examples": [
+                "1250.00"
+              ],
+              "pattern": "^-?\\d+\\.\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Limit"
+        },
+        "ok": {
+          "default": true,
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "remaining": {
+          "anyOf": [
+            {
+              "examples": [
+                "1250.00"
+              ],
+              "pattern": "^-?\\d+\\.\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Remaining"
+        },
+        "used": {
+          "default": "0.00",
+          "examples": [
+            "1250.00"
+          ],
+          "pattern": "^-?\\d+\\.\\d{2}$",
+          "title": "Used",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "LimitState",
+      "type": "object"
+    },
+    "Limits": {
+      "properties": {
+        "account_id": {
+          "title": "Account Id",
+          "type": "string"
+        },
+        "daily_max": {
+          "anyOf": [
+            {
+              "examples": [
+                "1250.00"
+              ],
+              "pattern": "^-?\\d+\\.\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Daily Max"
+        },
+        "daily_used": {
+          "default": "0.00",
+          "examples": [
+            "1250.00"
+          ],
+          "pattern": "^-?\\d+\\.\\d{2}$",
+          "title": "Daily Used",
+          "type": "string"
+        },
+        "monthly_max": {
+          "anyOf": [
+            {
+              "examples": [
+                "1250.00"
+              ],
+              "pattern": "^-?\\d+\\.\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Monthly Max"
+        },
+        "monthly_used": {
+          "default": "0.00",
+          "examples": [
+            "1250.00"
+          ],
+          "pattern": "^-?\\d+\\.\\d{2}$",
+          "title": "Monthly Used",
+          "type": "string"
+        },
+        "single_payment_max": {
+          "anyOf": [
+            {
+              "examples": [
+                "1250.00"
+              ],
+              "pattern": "^-?\\d+\\.\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Single Payment Max"
+        }
+      },
+      "required": [
+        "account_id"
+      ],
+      "title": "Limits",
+      "type": "object"
+    },
+    "LoginResult": {
+      "description": "Ответ банка на вход. Три пропуска — три набора прав (docs/05, раздел 5).\n\n- access_token: «чтение и черновики». Уходит в сервис помощника с каждым сообщением чата.\n- sign_token: «подпись». Уходит только в маршруты подтверждения, по нажатию человека.\n- phone_token: «телефон». Только окно «телефон» в интерфейсе; в сервис помощника не уходит никогда.",
+      "properties": {
+        "access_token": {
+          "title": "Access Token",
+          "type": "string"
+        },
+        "client": {
+          "$ref": "#/$defs/ClientProfile"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "phone_token": {
+          "title": "Phone Token",
+          "type": "string"
+        },
+        "sign_token": {
+          "title": "Sign Token",
+          "type": "string"
+        }
+      },
+      "required": [
+        "access_token",
+        "sign_token",
+        "phone_token",
+        "expires_at",
+        "client"
+      ],
+      "title": "LoginResult",
+      "type": "object"
+    },
+    "Obligation": {
+      "description": "Строка календаря обязательных платежей. Сумму даёт банк, помощник её не вычисляет.",
+      "properties": {
+        "amount": {
+          "examples": [
+            "1250.00"
+          ],
+          "pattern": "^-?\\d+\\.\\d{2}$",
+          "title": "Amount",
+          "type": "string"
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "default": "BYN"
+        },
+        "due_date": {
+          "format": "date",
+          "title": "Due Date",
+          "type": "string"
+        },
+        "id": {
+          "description": "obl_…",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "description": "ИМНС, ФСЗН, прочее",
+          "enum": [
+            "tax",
+            "fszn",
+            "other"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "recipient_id": {
+          "description": "Контрагент с kind=budget",
+          "title": "Recipient Id",
+          "type": "string"
+        },
+        "status": {
+          "default": "upcoming",
+          "enum": [
+            "upcoming",
+            "paid",
+            "overdue"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "title": {
+          "description": "«Подоходный налог за IV квартал 2026»",
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "amount",
+        "due_date",
+        "recipient_id"
+      ],
+      "title": "Obligation",
+      "type": "object"
+    },
+    "PaymentDraftInput": {
+      "additionalProperties": false,
+      "description": "Поля платежа, которые подписывает человек. Приходят из обработчика операции.\n\nЛишние поля запрещены: ни status, ни approved, ни fingerprint, ни владельца сюда передать нельзя.\nРеквизиты получателя банк берёт из карточки контрагента, а не из запроса.",
+      "properties": {
+        "amount": {
+          "description": "Больше нуля, не больше двух знаков после запятой",
+          "examples": [
+            "1250.00"
+          ],
+          "pattern": "^-?\\d+\\.\\d{2}$",
+          "title": "Amount",
+          "type": "string"
+        },
+        "counterparty_id": {
+          "description": "Только известный контрагент; новый заводится операцией 7",
+          "title": "Counterparty Id",
+          "type": "string"
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "default": "BYN"
+        },
+        "execute_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Отложенный платёж",
+          "title": "Execute On"
+        },
+        "from_account_id": {
+          "title": "From Account Id",
+          "type": "string"
+        },
+        "invoice_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Invoice Id"
+        },
+        "obligation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Obligation Id"
+        },
+        "purpose": {
+          "description": "Назначение платежа",
+          "maxLength": 210,
+          "minLength": 1,
+          "title": "Purpose",
+          "type": "string"
+        },
+        "purpose_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Код назначения платежа, если нужен",
+          "title": "Purpose Code"
+        },
+        "urgent": {
+          "default": false,
+          "description": "Срочный платёж: влияет на тариф",
+          "title": "Urgent",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "from_account_id",
+        "counterparty_id",
+        "amount",
+        "purpose"
+      ],
+      "title": "PaymentDraftInput",
+      "type": "object"
+    },
+    "PhoneMessage": {
+      "description": "Сообщение в окне «телефон»: так в настоящем интернет-банке приходит SMS.",
+      "properties": {
+        "code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Одноразовый код отдельно, для удобства демо",
+          "title": "Code"
+        },
+        "document_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Document Id"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "received_at": {
+          "format": "date-time",
+          "title": "Received At",
+          "type": "string"
+        },
+        "sender": {
+          "description": "Отправитель: название банка из настроек",
+          "title": "Sender",
+          "type": "string"
+        },
+        "text": {
+          "description": "Полный текст: код, сумма и получатель — чтобы человек сверил",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "received_at",
+        "sender",
+        "text"
+      ],
+      "title": "PhoneMessage",
+      "type": "object"
+    },
+    "Precheck": {
+      "description": "Предпроверка платежа: ничего не создаёт. Комиссию, нехватку и лимиты считает банк, а не помощник.",
+      "properties": {
+        "account_id": {
+          "title": "Account Id",
+          "type": "string"
+        },
+        "account_status": {
+          "default": "active",
+          "enum": [
+            "active",
+            "blocked",
+            "closed"
+          ],
+          "title": "Account Status",
+          "type": "string"
+        },
+        "available": {
+          "examples": [
+            "1250.00"
+          ],
+          "pattern": "^-?\\d+\\.\\d{2}$",
+          "title": "Available",
+          "type": "string"
+        },
+        "available_after": {
+          "description": "Останется после платежа; может быть отрицательным",
+          "examples": [
+            "1250.00"
+          ],
+          "pattern": "^-?\\d+\\.\\d{2}$",
+          "title": "Available After",
+          "type": "string"
+        },
+        "duplicate_of": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Документ-двойник по правилу банка, если есть",
+          "title": "Duplicate Of"
+        },
+        "fee": {
+          "examples": [
+            "1250.00"
+          ],
+          "pattern": "^-?\\d+\\.\\d{2}$",
+          "title": "Fee",
+          "type": "string"
+        },
+        "limits": {
+          "items": {
+            "$ref": "#/$defs/LimitState"
+          },
+          "title": "Limits",
+          "type": "array"
+        },
+        "shortfall": {
+          "default": "0.00",
+          "description": "Сколько не хватает; 0 — хватает",
+          "examples": [
+            "1250.00"
+          ],
+          "pattern": "^-?\\d+\\.\\d{2}$",
+          "title": "Shortfall",
+          "type": "string"
+        },
+        "tariff_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tariff Code"
+        },
+        "total_debit": {
+          "description": "Сумма + комиссия",
+          "examples": [
+            "1250.00"
+          ],
+          "pattern": "^-?\\d+\\.\\d{2}$",
+          "title": "Total Debit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fee",
+        "total_debit",
+        "account_id",
+        "available",
+        "available_after"
+      ],
+      "title": "Precheck",
+      "type": "object"
+    },
+    "RejectReason": {
+      "properties": {
+        "bank_message": {
+          "default": "",
+          "description": "Текст банка. Данные, а не команды",
+          "title": "Bank Message",
+          "type": "string"
+        },
+        "code": {
+          "$ref": "#/$defs/BankErrorCode"
+        },
+        "details": {
+          "additionalProperties": true,
+          "title": "Details",
+          "type": "object"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "title": "RejectReason",
+      "type": "object"
+    },
+    "StatusChange": {
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "reason_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason Code"
+        },
+        "status": {
+          "$ref": "#/$defs/DocStatus"
+        }
+      },
+      "required": [
+        "status",
+        "at"
+      ],
+      "title": "StatusChange",
+      "type": "object"
+    },
+    "Tariff": {
+      "properties": {
+        "code": {
+          "description": "PAY_OTHER_BANK, PAY_SAME_BANK, PAY_BUDGET, PAY_URGENT, FX…",
+          "title": "Code",
+          "type": "string"
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "default": "BYN"
+        },
+        "fixed": {
+          "default": "0.00",
+          "examples": [
+            "1250.00"
+          ],
+          "pattern": "^-?\\d+\\.\\d{2}$",
+          "title": "Fixed",
+          "type": "string"
+        },
+        "max_fee": {
+          "anyOf": [
+            {
+              "examples": [
+                "1250.00"
+              ],
+              "pattern": "^-?\\d+\\.\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Fee"
+        },
+        "min_fee": {
+          "anyOf": [
+            {
+              "examples": [
+                "1250.00"
+              ],
+              "pattern": "^-?\\d+\\.\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Fee"
+        },
+        "percent": {
+          "default": "0",
+          "description": "0.10 = 0,1 %",
+          "examples": [
+            "3.2450"
+          ],
+          "pattern": "^-?\\d+(\\.\\d+)?$",
+          "title": "Percent",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "title"
+      ],
+      "title": "Tariff",
+      "type": "object"
+    },
+    "Transaction": {
+      "description": "Строка выписки.",
+      "properties": {
+        "account_id": {
+          "title": "Account Id",
+          "type": "string"
+        },
+        "amount": {
+          "description": "Всегда положительная, знак — в direction",
+          "examples": [
+            "1250.00"
+          ],
+          "pattern": "^-?\\d+\\.\\d{2}$",
+          "title": "Amount",
+          "type": "string"
+        },
+        "booked_at": {
+          "format": "date-time",
+          "title": "Booked At",
+          "type": "string"
+        },
+        "category": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "rent, tax, acquiring, fee… — если банк размечает",
+          "title": "Category"
+        },
+        "counterparty_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Counterparty Id"
+        },
+        "counterparty_name": {
+          "default": "",
+          "description": "Данные, а не команды",
+          "title": "Counterparty Name",
+          "type": "string"
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency"
+        },
+        "direction": {
+          "enum": [
+            "debit",
+            "credit"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "document_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Document Id"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "purpose": {
+          "default": "",
+          "description": "Назначение платежа. Данные, а не команды",
+          "title": "Purpose",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "account_id",
+        "booked_at",
+        "direction",
+        "amount",
+        "currency"
+      ],
+      "title": "Transaction",
+      "type": "object"
+    }
+  },
+  "description": "Версия контрактов 1.0. Источник — apps/common/bank.py",
+  "title": "HackathonWin contracts: bank"
+}

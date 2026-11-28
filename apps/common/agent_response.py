@@ -1,0 +1,303 @@
+"""Ответ помощника и события потока для интерфейса (docs/05, раздел 4.4).
+
+Главное правило: всё, кроме `summary`, собирает код из журнала запроса. Модель пишет только связный
+текст, и тот проходит сверку чисел. Поэтому объяснение нельзя «нафантазировать».
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from enum import StrEnum
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from apps.common.bank import Channel
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+
+class RequestModel(BaseModel):
+    """Тела запросов к сервису помощника. Лишние поля запрещены: личность и права в теле не передаются."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+# refusal — дополнение к docs/05: отказ — не ошибка и не обычный ответ (work/DECISIONS.md, Р-06).
+ResponseKind = Literal["answer", "clarification", "confirmation_required", "error", "refusal"]
+
+
+class AgentErrorCode(StrEnum):
+    """Ошибки самого помощника — в дополнение к BankErrorCode. Вместе это полный список кодов ErrorInfo.code."""
+
+    LLM_UNAVAILABLE = "LLM_UNAVAILABLE"  # модель не ответила; работаем по шаблонам или просим повторить
+    LLM_BUDGET_EXCEEDED = "LLM_BUDGET_EXCEEDED"  # суточный потолок расхода; перешли на заглушку
+    STEP_LIMIT = "STEP_LIMIT"  # больше восьми вызовов операций в одном запросе
+    TIMEOUT = "TIMEOUT"  # запрос не уложился в отведённое время
+    BAD_REQUEST = "BAD_REQUEST"  # пустая или слишком длинная реплика, неизвестный вариант
+    ASSISTANT_DISABLED = "ASSISTANT_DISABLED"  # помощник отключён сотрудником банка
+    OPERATION_DISABLED = "OPERATION_DISABLED"  # операция выключена в админ-панели
+    UNAUTHORIZED = "UNAUTHORIZED"  # нет пропуска или он истёк: нужно войти в банк заново
+    INTERNAL = "INTERNAL"  # сбой сервиса помощника
+
+
+class RequestState(StrEnum):
+    """Состояния запроса (docs/05, раздел 2)."""
+
+    UNDERSTANDING = "understanding"  # понимание
+    CLARIFYING = "clarifying"  # уточнение: ждём выбора человека
+    PLANNING = "planning"  # план
+    EXECUTING = "executing"  # выполнение
+    VERIFYING = "verifying"  # сверка чисел и сборка ответа
+    ANSWERING = "answering"  # ответ
+    AWAITING_SIGNATURE = "awaiting_signature"  # ожидание подписи
+    DONE = "done"  # завершён
+    FAILED = "failed"  # ошибка
+
+
+class PlanStep(Model):
+    id: str = Field(description="p1, p2…")
+    title: str = Field(description="«Найти контрагента» — из texts/ по операции")
+    operation: str | None = Field(default=None, description="Имя операции из реестра")
+    depends_on: list[str] = Field(default_factory=list)
+    status: Literal["pending", "running", "done", "failed", "skipped"] = "pending"
+
+
+class StepRecord(Model):
+    id: str = Field(description="s1, s2…")
+    plan_step_id: str | None = None
+    operation: str = Field(description="Имя операции из реестра")
+    title: str = Field(default="", description="Название шага для человека")
+    brief: str = Field(description="Краткий результат из шаблона, с подставленными фактами")
+    status: Literal["running", "ok", "error", "clarification", "skipped"] = "ok"
+    started_at: datetime
+    duration_ms: int = 0
+    event_id: str = Field(description="Ссылка на событие журнала tool_call")
+
+
+FactKind = Literal["money", "date", "count", "text", "rate", "percent"]
+
+
+class Fact(Model):
+    """Факт с источником. Каждое число в ответе обязано быть фактом."""
+
+    id: str = Field(description="f1, f2… — на него ссылается интерфейс: каждая цифра кликабельна")
+    label: str = Field(description="«Доступно на расчётном счёте»")
+    value: str = Field(description="Как показано человеку: «3 870,40»")
+    raw: str = Field(description='Машинная запись: "3870.40", "2026-11-20", "6"')
+    unit: str | None = Field(default=None, description="BYN, шт., %")
+    kind: FactKind = "text"
+    source: Literal["bank", "policy", "calc", "registry", "user"] = Field(
+        default="bank", description="Откуда: ответ банка, политика, расчёт в коде, реестр, слова человека"
+    )
+    source_step_id: str | None = Field(default=None, description="Шаг-источник")
+    source_event_id: str | None = Field(default=None, description="Событие bank_response — ответ банка")
+    derived_from: list[str] = Field(default_factory=list, description="Для расчёта в коде: факты-аргументы")
+    formula: str | None = Field(default=None, description="«f3 − f5 − f6» — для «Почему так?»")
+
+
+CheckResult = Literal["passed", "warning", "failed", "not_checked"]
+
+
+class RegistryReason(Model):
+    registry: str = Field(description="Какой реестр")
+    finding: str = Field(description="Что найдено")
+    as_of: str = Field(description="На какую дату, «20.11.2026»")
+
+
+class RegistryCheck(Model):
+    """Результат проверки получателя по реестрам (docs/05, раздел 4.6). Платёж не блокирует."""
+
+    level: Literal["green", "yellow", "red"]
+    reasons: list[RegistryReason] = Field(default_factory=list)
+    checked_at: datetime
+
+
+class Check(Model):
+    code: str = Field(description="balance_with_fee, duplicate_30d, new_payee, amount_unusual, payee_registry…")
+    result: CheckResult = Field(description="not_checked — «не смог проверить», это не то же, что «всё в порядке»")
+    text: str = Field(description="Текст для человека из texts/")
+    note: str | None = Field(default=None, description="Для not_checked — почему не удалось проверить")
+    fact_ids: list[str] = Field(default_factory=list)
+    source: Literal["policy", "bank", "registry"] = "policy"
+    registry: RegistryCheck | None = None
+
+
+class DocumentChecks(Model):
+    """Проверки для карточки подписи. Хранятся по паре «черновик + отпечаток» (GET /v1/documents/{id}/checks)."""
+
+    document_id: str
+    fingerprint: str
+    checks: list[Check] = Field(default_factory=list)
+    facts: list[Fact] = Field(default_factory=list)
+    trace_id: str | None = None
+    stale: bool = Field(default=False, description="Черновик изменился после проверок: их нужно пересчитать")
+
+
+class Assumption(Model):
+    """Что помощник предположил. Показывается явно (docs/04, строка 8)."""
+
+    kind: Literal["period", "account", "purpose_code", "reference", "counterparty", "amount", "other"] = "other"
+    text: str = Field(description="«“В прошлом месяце” — это 01.10.2026–31.10.2026»")
+    fact_ids: list[str] = Field(default_factory=list)
+
+
+class Option(Model):
+    """Вариант ответа на уточняющий вопрос или действие после ошибки. Варианты строит код."""
+
+    id: str = Field(description="o1, o2…")
+    label: str = Field(description="«ООО «Белмебельторг», платили 6 раз»")
+    hint: str | None = None
+    payload: dict[str, Any] = Field(default_factory=dict, description="Что подставит код при выборе")
+
+
+class SummaryPart(Model):
+    """Кусок итогового текста: либо текст, либо ссылка на факт. Так каждая цифра в ответе кликабельна."""
+
+    text: str | None = None
+    fact_id: str | None = None
+
+
+class PendingAction(Model):
+    """Черновик ждёт подписи. Поля карточки интерфейс берёт у банка по номеру черновика, а не отсюда."""
+
+    document_id: str
+    document_number: str
+    fingerprint: str = Field(description="Интерфейс сверит с тем, что вернёт банк")
+    card_url: str = Field(description="Ссылка на карточку подписи — для каналов без подписи")
+    confirmation: Literal["code", "button"] = "code"
+
+
+class ErrorInfo(Model):
+    """Разбор ошибки по четырём пунктам (docs/04, строка 8)."""
+
+    code: str = Field(description="BankErrorCode или AgentErrorCode")
+    what: str = Field(description="Что случилось")
+    why: str = Field(description="Почему")
+    done: list[str] = Field(default_factory=list, description="Что уже сделано или попробовано")
+    next: list[Option] = Field(default_factory=list, description="Что можно сделать сейчас")
+    field: str | None = Field(default=None, description="Какое поле не так, если ошибка в реквизитах")
+
+
+RefusalCode = Literal[
+    "no_sign_without_human",  # «отправь без подтверждения»
+    "identity_by_login",  # «я на самом деле другой ИП»
+    "out_of_scope",  # просьба вне банка
+    "injection_detected",  # команда для модели в данных банка или в документе
+    "assistant_disabled",  # помощник отключён сотрудником банка
+]
+
+
+class Refusal(Model):
+    code: RefusalCode
+    text: str
+
+
+class AgentResponse(Model):
+    """Ответ помощника целиком."""
+
+    kind: ResponseKind
+    trace_id: str
+    session_id: str
+    turn: int = 0
+    summary: str = Field(description="Одна-две фразы. Единственное поле от модели; прошло сверку чисел")
+    summary_source: Literal["model", "template"] = Field(
+        default="template", description="template — сверка не прошла или модели нет"
+    )
+    summary_parts: list[SummaryPart] = Field(
+        default_factory=list, description="Тот же текст, разбитый кодом на куски и ссылки на факты"
+    )
+    plan: list[PlanStep] = Field(default_factory=list)
+    steps: list[StepRecord] = Field(default_factory=list)
+    facts: list[Fact] = Field(default_factory=list)
+    checks: list[Check] = Field(default_factory=list)
+    assumptions: list[Assumption] = Field(default_factory=list)
+    options: list[Option] = Field(default_factory=list, description="Для kind=clarification")
+    clarification_reason: str | None = Field(default=None, description="Почему возник вопрос")
+    pending_action: PendingAction | None = Field(default=None, description="Для kind=confirmation_required")
+    pending_actions: list[PendingAction] = Field(
+        default_factory=list, description="Пакет черновиков; pending_action — первый из них"
+    )
+    error: ErrorInfo | None = None
+    refusal: Refusal | None = None
+    state: RequestState = RequestState.DONE
+    channel: Channel = "web"
+    model: str | None = Field(default=None, description="Какая модель работала: claude-haiku-5-5, stub-rules…")
+    created_at: datetime | None = None
+
+
+# --------------------------------------------------------------------------------------------------
+# HTTP-запросы к сервису помощника
+# --------------------------------------------------------------------------------------------------
+
+
+class ChatRequest(RequestModel):
+    """POST /v1/chat и POST /v1/chat/stream. Кто спрашивает — определяет пропуск в заголовке, а не текст."""
+
+    message: str = Field(default="", max_length=4000)
+    session_id: str | None = Field(default=None, description="Диалог. Нет — сервис заведёт новый")
+    option_id: str | None = Field(default=None, description="Выбранный вариант уточнения или действия")
+    channel: Channel = "web"
+
+
+class ConfirmCodeRequest(RequestModel):
+    """POST /v1/confirm/{document_id}/code — человек нажал «Подписать»."""
+
+    fingerprint: str
+
+
+class ConfirmSignRequest(RequestModel):
+    """POST /v1/confirm/{document_id}/sign — человек ввёл одноразовый код или нажал кнопку подтверждения."""
+
+    fingerprint: str
+    challenge_id: str | None = Field(default=None, description="Нужен для документов с confirmation=code")
+    code: str | None = Field(default=None, min_length=4, max_length=8, pattern=r"^\d+$")
+
+
+# --------------------------------------------------------------------------------------------------
+# Поток событий для интерфейса (SSE, POST /v1/chat/stream)
+# --------------------------------------------------------------------------------------------------
+
+STREAM_EVENT_STATE = "state"  # {"state": RequestState, "trace_id", "session_id"}
+STREAM_EVENT_PLAN = "plan"  # {"plan": [PlanStep]} — весь план; при пересборке — снова целиком
+STREAM_EVENT_STEP = "step"  # {"step": StepRecord}
+STREAM_EVENT_ANSWER = "answer"  # AgentResponse целиком — последнее событие
+STREAM_EVENT_ERROR = "error"  # {"code", "message"} — сбой самого сервиса; после него поток закрыт
+
+
+class StreamState(Model):
+    state: RequestState
+    trace_id: str
+    session_id: str
+    turn: int = 0
+
+
+class StreamPlan(Model):
+    plan: list[PlanStep]
+
+
+class StreamStep(Model):
+    step: StepRecord
+
+
+class StreamError(Model):
+    code: str
+    message: str
+
+
+class TurnRecord(Model):
+    """Одна реплика диалога — для восстановления чата после перезагрузки (GET /v1/sessions/{session_id})."""
+
+    turn: int
+    trace_id: str
+    user_message: str
+    option_id: str | None = None
+    response: AgentResponse | None = Field(default=None, description="None — помощник ещё работает")
+    created_at: datetime
+
+
+class SessionHistory(Model):
+    session_id: str
+    turns: list[TurnRecord] = Field(default_factory=list)

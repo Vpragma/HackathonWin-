@@ -1,0 +1,269 @@
+{
+  "$defs": {
+    "JournalEvent": {
+      "properties": {
+        "actor": {
+          "enum": [
+            "user",
+            "agent",
+            "policy",
+            "bank",
+            "system"
+          ],
+          "title": "Actor",
+          "type": "string"
+        },
+        "bank": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Какой банк за адаптером: a, b, memory",
+          "title": "Bank"
+        },
+        "channel": {
+          "default": "web",
+          "enum": [
+            "web",
+            "telegram",
+            "voice",
+            "mcp"
+          ],
+          "title": "Channel",
+          "type": "string"
+        },
+        "cost_usd": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Decimal строкой",
+          "title": "Cost Usd"
+        },
+        "document_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Документ, которого касается событие",
+          "title": "Document Id"
+        },
+        "duration_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration Ms"
+        },
+        "error_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error Code"
+        },
+        "event": {
+          "enum": [
+            "user_message",
+            "llm_call",
+            "tool_call",
+            "bank_response",
+            "policy_check",
+            "clarification",
+            "signature_requested",
+            "signature_result",
+            "error",
+            "plan",
+            "answer",
+            "state",
+            "refusal",
+            "verification",
+            "document_status"
+          ],
+          "title": "Event",
+          "type": "string"
+        },
+        "event_id": {
+          "description": "Сортируемый по времени идентификатор",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "input": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Обезличен",
+          "title": "Input"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Для llm_call: claude-haiku-5-5, stub-rules…",
+          "title": "Model"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "bank_response → его tool_call",
+          "title": "Parent Id"
+        },
+        "result_brief": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Обезличен",
+          "title": "Result Brief"
+        },
+        "session_id": {
+          "title": "Session Id",
+          "type": "string"
+        },
+        "status": {
+          "default": "ok",
+          "enum": [
+            "ok",
+            "warning",
+            "error",
+            "skipped"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "step": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "s3",
+          "title": "Step"
+        },
+        "tokens_in": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tokens In"
+        },
+        "tokens_out": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tokens Out"
+        },
+        "tool": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Операция реестра или метод шлюза",
+          "title": "Tool"
+        },
+        "trace_id": {
+          "title": "Trace Id",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        },
+        "turn": {
+          "default": 0,
+          "title": "Turn",
+          "type": "integer"
+        },
+        "user": {
+          "description": "Метка пользователя, не имя: user_1",
+          "title": "User",
+          "type": "string"
+        }
+      },
+      "required": [
+        "event_id",
+        "ts",
+        "trace_id",
+        "session_id",
+        "user",
+        "actor",
+        "event"
+      ],
+      "title": "JournalEvent",
+      "type": "object"
+    }
+  },
+  "description": "Версия контрактов 1.0. Источник — apps/common/journal.py",
+  "title": "HackathonWin contracts: journal"
+}
