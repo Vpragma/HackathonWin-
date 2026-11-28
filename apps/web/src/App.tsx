@@ -1,0 +1,46 @@
+import { BrowserRouter, Navigate, Route, Routes } from "react-router";
+import type { ReactNode } from "react";
+import type { Api } from "./api";
+import { SessionProvider, useSession } from "./session/SessionProvider";
+import { LoginScreen } from "./screens/LoginScreen";
+import { HomeScreen } from "./screens/HomeScreen";
+
+/** Без входа в банк нет ни главного экрана, ни чата. */
+function RequireSession({ children }: { children: ReactNode }) {
+  const { session } = useSession();
+  if (!session) return <Navigate to="/login" replace />;
+  return <>{children}</>;
+}
+
+function LoginRoute() {
+  const { session } = useSession();
+  if (session) return <Navigate to="/" replace />;
+  return <LoginScreen />;
+}
+
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginRoute />} />
+      <Route
+        path="/"
+        element={
+          <RequireSession>
+            <HomeScreen />
+          </RequireSession>
+        }
+      />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+export function App({ api }: { api: Api }) {
+  return (
+    <SessionProvider api={api}>
+      <BrowserRouter>
+        <AppRoutes />
+      </BrowserRouter>
+    </SessionProvider>
+  );
+}

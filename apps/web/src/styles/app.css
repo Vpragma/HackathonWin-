@@ -1,0 +1,568 @@
+/*
+ * Раскладка экранов. Владелец — dev-web. Только var(--…) из src/design/tokens.css:
+ * своих цветов, размеров, отступов и длительностей здесь нет. Внешний вид меняет дизайнер токенами.
+ * Широкий экран — от 1024px (в @media переменные не работают).
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+dl,
+dd {
+  margin: 0;
+}
+
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+/* ---------- Кнопки ---------- */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-4);
+  border: var(--border-thin) solid transparent;
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  background: var(--color-neutral-surface);
+  color: var(--color-text-muted);
+  border-color: var(--color-border);
+}
+
+/* Главное действие человека — цветом человека. */
+.button--primary {
+  background: var(--color-human);
+  color: var(--color-on-human);
+}
+
+.button--secondary {
+  background: var(--color-surface);
+  color: var(--color-text);
+  border-color: var(--color-border-strong);
+}
+
+.button--quiet {
+  background: transparent;
+  color: var(--color-text);
+  border-color: var(--color-border-strong);
+}
+
+.button--wide {
+  width: 100%;
+}
+
+.chip {
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-thin) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* ---------- Сообщения ---------- */
+
+.notice {
+  padding: var(--space-3) var(--space-4);
+  border-left: var(--border-thick) solid var(--color-info);
+  background: var(--color-info-surface);
+  color: var(--color-text);
+}
+
+.notice--warn {
+  border-left-color: var(--color-warn);
+  background: var(--color-warn-surface);
+}
+
+.notice--danger {
+  border-left-color: var(--color-danger);
+  background: var(--color-danger-surface);
+}
+
+.empty {
+  color: var(--color-text-muted);
+}
+
+/* ---------- Вход ---------- */
+
+.login {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: var(--space-6) var(--space-4);
+}
+
+.login__box {
+  width: 100%;
+  max-width: var(--layout-assistant);
+  display: grid;
+  gap: var(--space-4);
+}
+
+.login__bank {
+  font-weight: var(--weight-bold);
+  color: var(--color-text-muted);
+}
+
+.login__title {
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  line-height: var(--leading-tight);
+  font-weight: var(--weight-bold);
+}
+
+.login__subtitle,
+.login__hint,
+.login__note {
+  color: var(--color-text-muted);
+}
+
+.login__hint,
+.login__note {
+  font-size: var(--text-sm);
+}
+
+.login__demo {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-6);
+  background: var(--color-surface);
+  border: var(--border-thin) solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.login__demo-title {
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+}
+
+.login__option {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* ---------- Главный экран ---------- */
+
+.home {
+  min-height: 100vh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  grid-template-areas:
+    "header"
+    "main"
+    "tabbar";
+}
+
+.app-header {
+  grid-area: header;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface);
+  border-bottom: var(--border-thin) solid var(--color-border);
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+}
+
+.app-header__bank {
+  font-weight: var(--weight-bold);
+  margin-right: auto;
+}
+
+.app-header__client {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+  justify-content: flex-end;
+  font-size: var(--text-sm);
+}
+
+.app-header__client-name {
+  font-weight: var(--weight-medium);
+}
+
+.app-header__client-unp {
+  color: var(--color-text-muted);
+}
+
+.home__bank,
+.home__assistant {
+  grid-area: main;
+  min-width: 0;
+}
+
+.home__bank {
+  display: grid;
+  gap: var(--space-6);
+  align-content: start;
+  padding: var(--space-4);
+}
+
+.home__state {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+}
+
+.home__section {
+  display: grid;
+  gap: var(--space-6);
+  align-content: start;
+}
+
+/* На узком экране — одна вкладка за раз. */
+.home[data-tab="accounts"] .home__section--documents,
+.home[data-tab="accounts"] .home__assistant,
+.home[data-tab="documents"] .home__section--accounts,
+.home[data-tab="documents"] .home__assistant,
+.home[data-tab="assistant"] .home__bank {
+  display: none;
+}
+
+.panel {
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
+}
+
+.panel__title {
+  font-size: var(--text-xl);
+  line-height: var(--leading-tight);
+  font-weight: var(--weight-bold);
+}
+
+/* ---------- Счета ---------- */
+
+.accounts__list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.account {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: var(--border-thin) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.account__name {
+  font-weight: var(--weight-medium);
+}
+
+.account__iban {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  white-space: normal;
+}
+
+.account__figures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-8);
+  margin-top: var(--space-2);
+}
+
+.account__figure dt {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.account__figure--main dd {
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+}
+
+.account[data-default="true"] .account__figure--main dd {
+  font-size: var(--text-amount-hero);
+  line-height: var(--leading-tight);
+}
+
+/* ---------- Операции: как строки выписки ---------- */
+
+.ledger {
+  background: var(--color-surface);
+  border: var(--border-thin) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+/* Узкий экран: имя и сумма в строку, дата и назначение — под ними. */
+.ledger__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "who amount"
+    "date date";
+  gap: var(--space-1) var(--space-4);
+  align-items: baseline;
+  padding: var(--space-3) var(--space-4);
+}
+
+.ledger__date {
+  grid-area: date;
+}
+
+.ledger__who {
+  grid-area: who;
+  min-width: 0;
+}
+
+.ledger__amount {
+  grid-area: amount;
+}
+
+.ledger__row + .ledger__row {
+  border-top: var(--border-thin) solid var(--color-border);
+}
+
+.ledger__date {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.ledger__purpose {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.ledger__amount {
+  text-align: right;
+}
+
+.amount[data-dir="in"] {
+  color: var(--color-amount-in);
+}
+
+.amount[data-dir="out"] {
+  color: var(--color-amount-out);
+}
+
+/* ---------- Документы ---------- */
+
+.doc-list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.doc-list__item {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface);
+  border: var(--line-width) var(--line-done) var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+/* До подписи документ подготовлен, но деньги не двигались — пунктир. */
+.doc-list__item[data-status-row="DRAFT"],
+.doc-list__item[data-status-row="AWAITING_SIGNATURE"] {
+  border-style: var(--line-prepared);
+  border-color: var(--color-agent);
+}
+
+.doc-list__head,
+.doc-list__body {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.doc-list__title {
+  font-weight: var(--weight-medium);
+}
+
+.doc-list__date {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.status-badge {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.status-badge[data-status="draft"] { color: var(--color-status-draft); background: var(--color-status-draft-surface); }
+.status-badge[data-status="awaiting"] { color: var(--color-status-awaiting); background: var(--color-status-awaiting-surface); }
+.status-badge[data-status="signed"] { color: var(--color-status-signed); background: var(--color-status-signed-surface); }
+.status-badge[data-status="accepted"] { color: var(--color-status-accepted); background: var(--color-status-accepted-surface); }
+.status-badge[data-status="executed"] { color: var(--color-status-executed); background: var(--color-status-executed-surface); }
+.status-badge[data-status="rejected"] { color: var(--color-status-rejected); background: var(--color-status-rejected-surface); }
+.status-badge[data-status="cancelled"] { color: var(--color-status-cancelled); background: var(--color-status-cancelled-surface); }
+.status-badge[data-status="expired"] { color: var(--color-status-expired); background: var(--color-status-expired-surface); }
+
+/* ---------- Помощник ---------- */
+
+.assistant {
+  display: grid;
+  grid-template-rows: auto 1fr auto auto;
+  gap: var(--space-4);
+  height: 100%;
+  padding: var(--space-4);
+  background: var(--color-agent-surface);
+}
+
+.assistant__title {
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+}
+
+.assistant__subtitle,
+.assistant__disclaimer,
+.assistant__examples-title {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.assistant__feed {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+  overflow-y: auto;
+}
+
+.assistant__empty {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.assistant__examples {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: end;
+}
+
+.composer__input {
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-thin) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  resize: vertical;
+}
+
+/* ---------- Нижние вкладки (узкий экран) ---------- */
+
+.tabbar {
+  grid-area: tabbar;
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-sticky);
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background: var(--color-surface);
+  border-top: var(--border-thin) solid var(--color-border);
+}
+
+.tabbar__item {
+  min-height: var(--tap-min);
+  padding: var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.tabbar__item[aria-pressed="true"] {
+  color: var(--color-human);
+  font-weight: var(--weight-bold);
+  box-shadow: inset 0 var(--border-thick) 0 var(--color-human);
+}
+
+/* ---------- Широкий экран: банк слева, помощник справа ---------- */
+
+@media (min-width: 1024px) {
+  .home {
+    grid-template-columns: minmax(0, 1fr) var(--layout-assistant);
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      "header header"
+      "main assistant";
+  }
+
+  /* Экран целиком: банк и помощник прокручиваются каждый сам по себе. */
+  .home {
+    height: 100vh;
+  }
+
+  .home__assistant {
+    grid-area: assistant;
+    border-left: var(--border-thin) solid var(--color-border);
+    overflow: hidden;
+  }
+
+  .home__bank {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    padding: var(--space-6) var(--space-8);
+    gap: var(--space-8);
+    overflow-y: auto;
+  }
+
+  .home__state {
+    grid-column: 1 / -1;
+  }
+
+  .ledger__row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "date who amount";
+  }
+
+  /* На широком экране видно всё сразу: вкладки не нужны. */
+  .home[data-tab] .home__bank,
+  .home[data-tab] .home__section,
+  .home[data-tab] .home__assistant {
+    display: grid;
+  }
+
+  .app-header {
+    position: static;
+  }
+
+  .tabbar {
+    display: none;
+  }
+}

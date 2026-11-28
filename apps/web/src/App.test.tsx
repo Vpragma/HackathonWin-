@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { AppRoutes } from "./App";
+import { SessionProvider } from "./session/SessionProvider";
+import { createApi, ApiError, type Api } from "./api";
+import { t } from "./texts";
+import { docTitle } from "./components/docTitle";
+
+function renderApp(api: Api = createApi("mock"), path = "/") {
+  return render(
+    <SessionProvider api={api}>
+      <MemoryRouter initialEntries={[path]}>
+        <AppRoutes />
+      </MemoryRouter>
+    </SessionProvider>,
+  );
+}
+
+// Testing Library сводит неразрывные пробелы к обычным, поэтому в ожиданиях — обычные пробелы.
+describe("вход и главный экран", () => {
+  it("без входа нет ни главного экрана, ни чата", () => {
+    renderApp();
+    expect(screen.getByRole("heading", { name: t("login.title") })).toBeInTheDocument();
+    expect(screen.queryByLabelText(t("chat.input_label"))).not.toBeInTheDocument();
+  });
+
+  it("демо-ИП входит и видит свои счета, операции, документы и помощника", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await user.click(screen.getByRole("button", { name: t("login.demo_button") }));
+
+    expect(await screen.findByText("ИП Кравченко О. Н.")).toBeInTheDocument();
+    const accounts = await screen.findByRole("region", { name: t("home.accounts_title") });
+    expect(within(accounts).getByText("BY97 XUCB 3013 0000 0001 0001 0001")).toBeInTheDocument();
+    expect(within(accounts).getAllByText("3 870,40 BYN").length).toBeGreaterThan(0);
+    expect(screen.getByText(docTitle({ type: "payment_order", number: "57" }))).toBeInTheDocument();
+    expect(screen.getByLabelText(t("chat.input_label"))).toBeInTheDocument();
+  });
+
+  it("второй ИП видит только свои данные", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await user.click(screen.getByRole("button", { name: t("login.demo_second_button") }));
+
+    expect(await screen.findByText("ИП Мельник Д. А.")).toBeInTheDocument();
+    expect((await screen.findAllByText("512,75 BYN")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("ИП Кравченко О. Н.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Белмебельторг/)).not.toBeInTheDocument();
+    expect(screen.getByText(t("home.documents_empty"))).toBeInTheDocument();
+  });
+
+  it("истёкший пропуск возвращает на вход с объяснением", async () => {
+    const api = createApi("mock");
+    const user = userEvent.setup();
+    api.bank.listAccounts = async () => {
+      throw new ApiError(401, { code: "UNAUTHORIZED" as never, message: "Пропуск истёк" });
+    };
+    renderApp(api);
+    await user.click(screen.getByRole("button", { name: t("login.demo_button") }));
+    expect(await screen.findByText(t("login.errors.session_expired"))).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: t("login.title") })).toBeInTheDocument();
+  });
+
+  it("банк не ответил — экран говорит, что случилось, и предлагает повторить", async () => {
+    const api = createApi("mock");
+    const user = userEvent.setup();
+    let calls = 0;
+    const original = api.bank.listAccounts;
+    api.bank.listAccounts = async (token) => {
+      calls += 1;
+      if (calls === 1) throw new ApiError(503, { code: "BANK_UNAVAILABLE", message: "Банк недоступен" });
+      return original(token);
+    };
+    renderApp(api);
+    await user.click(screen.getByRole("button", { name: t("login.demo_button") }));
+    expect(await screen.findByText(t("home.load_error"))).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: t("actions.retry") }));
+    expect(await screen.findByText("ИП Кравченко О. Н.")).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: t("home.accounts_title") })).toBeInTheDocument();
+  });
+
+  it("выход гасит сессию и возвращает на экран входа", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await user.click(screen.getByRole("button", { name: t("login.demo_button") }));
+    await user.click(await screen.findByRole("button", { name: t("actions.logout") }));
+    expect(screen.getByRole("heading", { name: t("login.title") })).toBeInTheDocument();
+    expect(sessionStorage.getItem("hw.session.v1")).toBeNull();
+  });
+});

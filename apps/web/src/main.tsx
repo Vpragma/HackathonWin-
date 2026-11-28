@@ -1,0 +1,20 @@
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+// Токены и общие правила — от дизайнера (apps/web/src/design/), раскладка экранов — наша.
+import "./design/tokens.css";
+import "./design/base.css";
+import "./styles/app.css";
+import { App } from "./App";
+import { createApi } from "./api";
+import { config } from "./config";
+
+document.title = config.bankName;
+
+const root = document.getElementById("root");
+if (!root) throw new Error("Нет #root в index.html");
+
+createRoot(root).render(
+  <StrictMode>
+    <App api={createApi()} />
+  </StrictMode>,
+);

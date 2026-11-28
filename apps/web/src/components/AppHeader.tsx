@@ -1,0 +1,18 @@
+import type { ClientProfile } from "../contracts/bank";
+import { t } from "../texts";
+
+export function AppHeader({ client, onLogout }: { client: ClientProfile; onLogout: () => void }) {
+  return (
+    <header className="app-header">
+      <div className="app-header__bank">{t("app.bank_name")}</div>
+      <div className="app-header__client">
+        <span className="visually-hidden">{t("home.client_label")}: </span>
+        <span className="app-header__client-name">{client.short_name}</span>
+        <span className="app-header__client-unp num">{t("home.client_unp", { unp: client.unp })}</span>
+      </div>
+      <button type="button" className="button button--quiet" onClick={onLogout}>
+        {t("actions.logout")}
+      </button>
+    </header>
+  );
+}

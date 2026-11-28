@@ -1,0 +1,58 @@
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+
+// Сборка на заглушке API: вход → главный экран → помощник. Снимки — в work/screens/<этап>/.
+const stage = process.env.SCREENS_STAGE ?? "skeleton";
+const screensDir = fileURLToPath(new URL(`../../../work/screens/${stage}/`, import.meta.url));
+
+async function snap(page: Page, info: TestInfo, name: string) {
+  // На телефоне — по размеру экрана: прилипшие шапка и вкладки в снимке «всей страницы» встают не на место.
+  const fullPage = info.project.name !== "mobile";
+  await page.screenshot({ path: path.join(screensDir, `${name}-${info.project.name}.png`), fullPage });
+}
+
+test("вход демо-ИП и главный экран банка с помощником", async ({ page }, info) => {
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole("heading", { name: "Вход в интернет-банк" })).toBeVisible();
+  // Без входа чата нет.
+  await expect(page.getByLabel("Сообщение помощнику")).toHaveCount(0);
+
+  // Фокус с клавиатуры доходит до кнопки входа.
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Войти как демо-ИП" })).toBeFocused();
+  await snap(page, info, "01-login");
+
+  await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByText("ИП Кравченко О. Н.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Счета" })).toBeVisible();
+  await expect(page.getByText("3 870,40 BYN").first()).toBeVisible();
+  await snap(page, info, "02-home");
+
+  if (info.project.name === "mobile") {
+    await page.getByRole("button", { name: "Помощник", exact: true }).click();
+  }
+  const input = page.getByLabel("Сообщение помощнику");
+  await expect(input).toBeVisible();
+  await input.fill("Сколько у меня денег?");
+  await page.getByRole("button", { name: "Отправить" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Помощник сейчас недоступен" })).toBeVisible();
+  await snap(page, info, "03-assistant");
+});
+
+test("второй ИП видит только свои данные", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Войти как другой демо-ИП" }).click();
+  await expect(page.getByText("ИП Мельник Д. А.")).toBeVisible();
+  await expect(page.getByText("ИП Кравченко О. Н.")).toHaveCount(0);
+  await expect(page.getByText(/Белмебельторг/)).toHaveCount(0);
+});
+
+test("сборка закрыта политикой CSP", async ({ page }) => {
+  await page.goto("/login");
+  const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute("content");
+  expect(csp).toContain("script-src 'self'");
+  expect(csp).not.toContain("unsafe-inline");
+});

@@ -1,0 +1,577 @@
+// Создано tools/gen-contracts.mjs из apps/common/schemas. Руками не править: npm run gen:contracts
+
+export type FactIds = string[];
+export type Kind = "period" | "account" | "purpose_code" | "reference" | "counterparty" | "amount" | "other";
+/**
+ * «“В прошлом месяце” — это 01.10.2026–31.10.2026»
+ */
+export type Text = string;
+export type Assumptions = Assumption[];
+export type Channel = "web" | "telegram" | "voice" | "mcp";
+/**
+ * balance_with_fee, duplicate_30d, new_payee, amount_unusual, payee_registry…
+ */
+export type Code = string;
+export type FactIds1 = string[];
+/**
+ * Для not_checked — почему не удалось проверить
+ */
+export type Note = string | null;
+export type CheckedAt = string;
+export type Level = "green" | "yellow" | "red";
+/**
+ * На какую дату, «20.11.2026»
+ */
+export type AsOf = string;
+/**
+ * Что найдено
+ */
+export type Finding = string;
+/**
+ * Какой реестр
+ */
+export type Registry = string;
+export type Reasons = RegistryReason[];
+/**
+ * not_checked — «не смог проверить», это не то же, что «всё в порядке»
+ */
+export type Result = "passed" | "warning" | "failed" | "not_checked";
+export type Source = "policy" | "bank" | "registry";
+/**
+ * Текст для человека из texts/
+ */
+export type Text1 = string;
+export type Checks = Check[];
+/**
+ * Почему возник вопрос
+ */
+export type ClarificationReason = string | null;
+export type CreatedAt = string | null;
+/**
+ * BankErrorCode или AgentErrorCode
+ */
+export type Code1 = string;
+/**
+ * Что уже сделано или попробовано
+ */
+export type Done = string[];
+/**
+ * Какое поле не так, если ошибка в реквизитах
+ */
+export type Field = string | null;
+export type Hint = string | null;
+/**
+ * o1, o2…
+ */
+export type Id = string;
+/**
+ * «ООО «Белмебельторг», платили 6 раз»
+ */
+export type Label = string;
+/**
+ * Что можно сделать сейчас — кнопками
+ */
+export type Next = Option[];
+/**
+ * Что можно сделать сейчас — фразой
+ */
+export type NextText = string | null;
+/**
+ * Что случилось
+ */
+export type What = string;
+/**
+ * Почему
+ */
+export type Why = string;
+/**
+ * Для расчёта в коде: факты-аргументы
+ */
+export type DerivedFrom = string[];
+/**
+ * «f3 − f5 − f6» — для «Почему так?»
+ */
+export type Formula = string | null;
+/**
+ * f1, f2… — на него ссылается интерфейс: каждая цифра кликабельна
+ */
+export type Id1 = string;
+export type Kind1 = "money" | "date" | "count" | "text" | "rate" | "percent";
+/**
+ * «Доступно на расчётном счёте»
+ */
+export type Label1 = string;
+/**
+ * Машинная запись: "3870.40", "2026-11-20", "6"
+ */
+export type Raw = string;
+/**
+ * Откуда: ответ банка, политика, расчёт в коде, реестр, слова человека
+ */
+export type Source1 = "bank" | "policy" | "calc" | "registry" | "user";
+/**
+ * Событие bank_response — ответ банка
+ */
+export type SourceEventId = string | null;
+/**
+ * Шаг-источник
+ */
+export type SourceStepId = string | null;
+/**
+ * BYN, шт., %
+ */
+export type Unit = string | null;
+/**
+ * Как показано человеку: «3 870,40»
+ */
+export type Value = string;
+export type Facts = Fact[];
+export type Kind2 = "answer" | "clarification" | "confirmation_required" | "error" | "refusal";
+/**
+ * Какая модель работала: claude-haiku-5-5, stub-rules…
+ */
+export type Model = string | null;
+/**
+ * Для kind=clarification
+ */
+export type Options = Option[];
+/**
+ * Ссылка на карточку подписи — для каналов без подписи
+ */
+export type CardUrl = string;
+export type Confirmation = "code" | "button";
+export type DocumentId = string;
+export type DocumentNumber = string;
+/**
+ * Интерфейс сверит с тем, что вернёт банк
+ */
+export type Fingerprint = string;
+/**
+ * Пакет черновиков; pending_action — первый из них
+ */
+export type PendingActions = PendingAction[];
+export type DependsOn = string[];
+/**
+ * p1, p2…
+ */
+export type Id2 = string;
+/**
+ * Имя операции из реестра
+ */
+export type Operation = string | null;
+export type Status = "pending" | "running" | "done" | "failed" | "skipped";
+/**
+ * «Найти контрагента» — из texts/ по операции
+ */
+export type Title = string;
+export type Plan = PlanStep[];
+export type Code2 =
+  | "no_sign_without_human"
+  | "identity_by_login"
+  | "out_of_scope"
+  | "injection_detected"
+  | "assistant_disabled";
+export type Text2 = string;
+export type SessionId = string;
+/**
+ * Состояния запроса (docs/05, раздел 2).
+ */
+export type RequestState =
+  | "understanding"
+  | "clarifying"
+  | "planning"
+  | "executing"
+  | "verifying"
+  | "answering"
+  | "awaiting_signature"
+  | "done"
+  | "failed";
+/**
+ * Краткий результат из шаблона, с подставленными фактами
+ */
+export type Brief = string;
+export type DurationMs = number;
+/**
+ * Ссылка на событие журнала tool_call
+ */
+export type EventId = string;
+/**
+ * s1, s2…
+ */
+export type Id3 = string;
+/**
+ * Имя операции из реестра
+ */
+export type Operation1 = string;
+export type PlanStepId = string | null;
+export type StartedAt = string;
+export type Status1 = "running" | "ok" | "error" | "clarification" | "skipped";
+/**
+ * Название шага для человека
+ */
+export type Title1 = string;
+export type Steps = StepRecord[];
+/**
+ * Одна-две фразы. Единственное поле от модели; прошло сверку чисел
+ */
+export type Summary = string;
+export type FactId = string | null;
+export type Text3 = string | null;
+/**
+ * Тот же текст, разбитый кодом на куски и ссылки на факты
+ */
+export type SummaryParts = SummaryPart[];
+/**
+ * template — сверка не прошла или модели нет
+ */
+export type SummarySource = "model" | "template";
+export type TraceId = string;
+export type Turn = number;
+export type Channel1 = "web" | "telegram" | "voice" | "mcp";
+export type Message = string;
+/**
+ * Выбранный вариант уточнения или действия
+ */
+export type OptionId = string | null;
+/**
+ * Диалог. Нет — сервис заведёт новый
+ */
+export type SessionId1 = string | null;
+export type Fingerprint1 = string;
+/**
+ * Нужен для документов с confirmation=code
+ */
+export type ChallengeId = string | null;
+export type Code3 = string | null;
+export type Fingerprint2 = string;
+export type Checks1 = Check[];
+export type DocumentId1 = string;
+export type Facts1 = Fact[];
+export type Fingerprint3 = string;
+/**
+ * Черновик изменился после проверок: их нужно пересчитать
+ */
+export type Stale = boolean;
+export type TraceId1 = string | null;
+/**
+ * Состояния запроса (docs/05, раздел 2).
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "RequestState".
+ */
+export type RequestState1 =
+  | "understanding"
+  | "clarifying"
+  | "planning"
+  | "executing"
+  | "verifying"
+  | "answering"
+  | "awaiting_signature"
+  | "done"
+  | "failed";
+export type SessionId2 = string;
+export type CreatedAt1 = string;
+export type OptionId1 = string | null;
+export type TraceId2 = string;
+export type Turn1 = number;
+export type UserMessage = string;
+export type Turns = TurnRecord[];
+export type Code4 = string;
+export type Message1 = string;
+export type Plan1 = PlanStep[];
+export type SessionId3 = string;
+export type TraceId3 = string;
+export type Turn2 = number;
+
+/**
+ * Версия контрактов 1.1. Источник — apps/common/agent_response.py
+ */
+/**
+ * Ответ помощника целиком.
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "AgentResponse".
+ */
+export interface AgentResponse {
+  assumptions?: Assumptions;
+  channel?: Channel;
+  checks?: Checks;
+  clarification_reason?: ClarificationReason;
+  created_at?: CreatedAt;
+  error?: ErrorInfo | null;
+  facts?: Facts;
+  kind: Kind2;
+  model?: Model;
+  options?: Options;
+  /**
+   * Для kind=confirmation_required
+   */
+  pending_action?: PendingAction | null;
+  pending_actions?: PendingActions;
+  plan?: Plan;
+  refusal?: Refusal | null;
+  session_id: SessionId;
+  state?: RequestState;
+  steps?: Steps;
+  summary: Summary;
+  summary_parts?: SummaryParts;
+  summary_source?: SummarySource;
+  trace_id: TraceId;
+  turn?: Turn;
+}
+/**
+ * Что помощник предположил. Показывается явно (docs/04, строка 8).
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "Assumption".
+ */
+export interface Assumption {
+  fact_ids?: FactIds;
+  kind?: Kind;
+  text: Text;
+}
+/**
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "Check".
+ */
+export interface Check {
+  code: Code;
+  fact_ids?: FactIds1;
+  note?: Note;
+  registry?: RegistryCheck | null;
+  result: Result;
+  source?: Source;
+  text: Text1;
+}
+/**
+ * Результат проверки получателя по реестрам (docs/05, раздел 4.6). Платёж не блокирует.
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "RegistryCheck".
+ */
+export interface RegistryCheck {
+  checked_at: CheckedAt;
+  level: Level;
+  reasons?: Reasons;
+}
+/**
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "RegistryReason".
+ */
+export interface RegistryReason {
+  as_of: AsOf;
+  finding: Finding;
+  registry: Registry;
+}
+/**
+ * Разбор ошибки по четырём пунктам (docs/04, строка 8).
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "ErrorInfo".
+ */
+export interface ErrorInfo {
+  code: Code1;
+  done?: Done;
+  field?: Field;
+  next?: Next;
+  next_text?: NextText;
+  what: What;
+  why: Why;
+}
+/**
+ * Вариант ответа на уточняющий вопрос или действие после ошибки. Варианты строит код.
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "Option".
+ */
+export interface Option {
+  hint?: Hint;
+  id: Id;
+  label: Label;
+  payload?: Payload;
+}
+/**
+ * Что подставит код при выборе
+ */
+export interface Payload {
+  [k: string]: unknown;
+}
+/**
+ * Факт с источником. Каждое число в ответе обязано быть фактом.
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "Fact".
+ */
+export interface Fact {
+  derived_from?: DerivedFrom;
+  formula?: Formula;
+  id: Id1;
+  kind?: Kind1;
+  label: Label1;
+  raw: Raw;
+  source?: Source1;
+  source_event_id?: SourceEventId;
+  source_step_id?: SourceStepId;
+  unit?: Unit;
+  value: Value;
+}
+/**
+ * Черновик ждёт подписи. Поля карточки интерфейс берёт у банка по номеру черновика, а не отсюда.
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "PendingAction".
+ */
+export interface PendingAction {
+  card_url: CardUrl;
+  confirmation?: Confirmation;
+  document_id: DocumentId;
+  document_number: DocumentNumber;
+  fingerprint: Fingerprint;
+}
+/**
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "PlanStep".
+ */
+export interface PlanStep {
+  depends_on?: DependsOn;
+  id: Id2;
+  operation?: Operation;
+  status?: Status;
+  title: Title;
+}
+/**
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "Refusal".
+ */
+export interface Refusal {
+  code: Code2;
+  text: Text2;
+}
+/**
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "StepRecord".
+ */
+export interface StepRecord {
+  brief: Brief;
+  duration_ms?: DurationMs;
+  event_id: EventId;
+  id: Id3;
+  operation: Operation1;
+  plan_step_id?: PlanStepId;
+  started_at: StartedAt;
+  status?: Status1;
+  title?: Title1;
+}
+/**
+ * Кусок итогового текста: либо текст, либо ссылка на факт. Так каждая цифра в ответе кликабельна.
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "SummaryPart".
+ */
+export interface SummaryPart {
+  fact_id?: FactId;
+  text?: Text3;
+}
+/**
+ * POST /v1/chat и POST /v1/chat/stream. Кто спрашивает — определяет пропуск в заголовке, а не текст.
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "ChatRequest".
+ */
+export interface ChatRequest {
+  channel?: Channel1;
+  message?: Message;
+  option_id?: OptionId;
+  session_id?: SessionId1;
+}
+/**
+ * POST /v1/confirm/{document_id}/code — человек нажал «Подписать».
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "ConfirmCodeRequest".
+ */
+export interface ConfirmCodeRequest {
+  fingerprint: Fingerprint1;
+}
+/**
+ * POST /v1/confirm/{document_id}/sign — человек ввёл одноразовый код или нажал кнопку подтверждения.
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "ConfirmSignRequest".
+ */
+export interface ConfirmSignRequest {
+  challenge_id?: ChallengeId;
+  code?: Code3;
+  fingerprint: Fingerprint2;
+}
+/**
+ * Проверки для карточки подписи. Хранятся по паре «черновик + отпечаток» (GET /v1/documents/{id}/checks).
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "DocumentChecks".
+ */
+export interface DocumentChecks {
+  checks?: Checks1;
+  document_id: DocumentId1;
+  facts?: Facts1;
+  fingerprint: Fingerprint3;
+  stale?: Stale;
+  trace_id?: TraceId1;
+}
+/**
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "SessionHistory".
+ */
+export interface SessionHistory {
+  session_id: SessionId2;
+  turns?: Turns;
+}
+/**
+ * Одна реплика диалога — для восстановления чата после перезагрузки (GET /v1/sessions/{session_id}).
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "TurnRecord".
+ */
+export interface TurnRecord {
+  created_at: CreatedAt1;
+  option_id?: OptionId1;
+  /**
+   * None — помощник ещё работает
+   */
+  response?: AgentResponse | null;
+  trace_id: TraceId2;
+  turn: Turn1;
+  user_message: UserMessage;
+}
+/**
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "StreamError".
+ */
+export interface StreamError {
+  code: Code4;
+  message: Message1;
+}
+/**
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "StreamPlan".
+ */
+export interface StreamPlan {
+  plan: Plan1;
+}
+/**
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "StreamState".
+ */
+export interface StreamState {
+  session_id: SessionId3;
+  state: RequestState1;
+  trace_id: TraceId3;
+  turn?: Turn2;
+}
+/**
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "StreamStep".
+ */
+export interface StreamStep {
+  step: StepRecord;
+}
