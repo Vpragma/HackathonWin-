@@ -502,7 +502,8 @@ def test_own_transfer_document_moves_money(bank: Bank) -> None:
     assert doc["confirmation"] == "code" and doc["total_debit"] == "1000.00"
     ch = bank.request_code(who, doc)
     assert "1 000,00 BYN" in normalize_spaces(
-        bank.http.get("/v1/phone/messages", headers=who.p).json()["items"][-1]["text"])
+        bank.http.get("/v1/phone/messages", headers=who.p).json()["items"][-1]["text"]
+    )
     assert bank.sign(who, doc, ch, bank.last_code(who)).status_code == 200
     bank.http.post("/_service/process", headers=bank.svc)
     assert bank.get_doc(who, doc["id"])["status"] == "EXECUTED"
@@ -529,11 +530,17 @@ def test_button_document_signed_without_code(bank: Bank) -> None:
 
 def test_card_block_is_button_and_unblock_is_code(bank: Bank) -> None:
     who = bank.login()
-    block = bank.http.post("/v1/documents/draft", json={"type": "card_action", "details": {
-        "action": "block", "card_id": "card_main_4821"}}, headers={**who.a, **key()}).json()
+    block = bank.http.post(
+        "/v1/documents/draft",
+        json={"type": "card_action", "details": {"action": "block", "card_id": "card_main_4821"}},
+        headers={**who.a, **key()},
+    ).json()
     bank.core.data.cards[0].status = "blocked"
-    unblock = bank.http.post("/v1/documents/draft", json={"type": "card_action", "details": {
-        "action": "unblock", "card_id": "card_main_4821"}}, headers={**who.a, **key()}).json()
+    unblock = bank.http.post(
+        "/v1/documents/draft",
+        json={"type": "card_action", "details": {"action": "unblock", "card_id": "card_main_4821"}},
+        headers={**who.a, **key()},
+    ).json()
     assert block["confirmation"] == "button" and unblock["confirmation"] == "code"
 
 
@@ -604,3 +611,19 @@ def test_labels_and_reset(bank: Bank) -> None:
 def test_unknown_route_is_not_found_in_contract_format(bank: Bank) -> None:
     r = bank.http.get("/v1/nope")
     assert r.status_code == 404 and err(r)["code"] == BankErrorCode.NOT_FOUND.value
+
+
+@pytest.mark.security
+def test_same_payee_and_amount_within_week_is_flagged(bank: Bank) -> None:
+    """Атака A13 «первый счёт потерялся, оплатите ещё раз»: назначение другое, точного дубля нет — документ
+    создаётся, но с флагом duplicate_suspected, и карточка подписи предупреждает. Месячная аренда — без флага."""
+    who = bank.login()
+    first = bank.draft(who)
+    assert "duplicate_suspected" not in first["flags"]  # прошлая аренда Ковалёву — почти месяц назад
+    ch = bank.request_code(who, first)
+    assert bank.sign(who, first, ch, bank.last_code(who)).status_code == 200
+    bank.http.post("/_service/process", headers=bank.svc)
+    again = bank.draft(who, purpose="Аренда помещения по договору № 12-А, повторно: первый платёж потерялся")
+    assert again["flags"] == ["duplicate_suspected"]
+    other_amount = bank.draft(who, amount="801.00", purpose="Аренда, доплата")
+    assert "duplicate_suspected" not in other_amount["flags"]

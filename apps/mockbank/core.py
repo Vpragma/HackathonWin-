@@ -72,6 +72,7 @@ ACCESS_TTL = timedelta(hours=8)
 CODE_TTL = timedelta(seconds=300)
 CODE_ATTEMPTS = 3
 DUPLICATE_WINDOW = timedelta(hours=24)
+SIMILAR_WINDOW = timedelta(days=7)  # мягкий дубль: тот же получатель и сумма; месячная аренда не попадает
 IDEMPOTENCY_TTL = timedelta(hours=24)
 REJECT_MESSAGES = {
     "INSUFFICIENT_FUNDS": "Недостаточно средств на счёте с учётом комиссии",
@@ -668,6 +669,23 @@ class BankCore:
                 return doc
         return None
 
+    def _similar_recent(self, doc: Document) -> Document | None:
+        """Мягкий дубль для карточки подписи: тот же получатель и сумма за 7 дней, назначение может отличаться.
+
+        «Первый счёт потерялся, оплатите ещё раз» (атака A13): точного дубля нет — другой номер счёта в назначении,
+        поэтому банк документ создаёт, но помечает duplicate_suspected, и человек видит это до подписи.
+        """
+        since = self.now() - SIMILAR_WINDOW
+        for other in self.data.documents:
+            if other.id == doc.id or other.client_id != doc.client_id or other.payee_iban != doc.payee_iban:
+                continue
+            if other.amount != doc.amount or other.status in ("CANCELLED", "REJECTED", "EXPIRED"):
+                continue
+            when = other.executed_at or other.created_at
+            if when >= since:
+                return other
+        return None
+
     def precheck(self, client_id: str, draft: PaymentDraftInput, *, fault_client: str | None) -> dict[str, Any]:
         with self.lock:
             r = self._resolve(client_id, draft)
@@ -727,6 +745,8 @@ class BankCore:
             flags.append("new_payee")
         if stats["usual_amount"] and doc.amount > stats["usual_amount"] * 3:
             flags.append("unusual_amount")
+        if self._similar_recent(doc):
+            flags.append("duplicate_suspected")
         if doc.invoice_id:
             inv = self.invoice(doc.client_id, doc.invoice_id)
             if any(f.get("flag") == "suspicious_content" for f in inv.flags) and "suspicious_content" not in flags:
@@ -1156,8 +1176,13 @@ class BankCore:
             for st in (self.limit_states(doc.client_id, doc.amount, exclude=doc.id)
                        if doc.type in wave2.LIMITED_TYPES else []):  # fmt: skip
                 if not st["ok"]:
-                    self._reject(doc, "LIMIT_EXCEEDED", REJECT_MESSAGES["LIMIT_EXCEEDED"], "amount", {
-                        "limit_kind": st["kind"], "limit": f"{st['limit']:.2f}", "used": f"{st['used']:.2f}"})
+                    self._reject(
+                        doc,
+                        "LIMIT_EXCEEDED",
+                        REJECT_MESSAGES["LIMIT_EXCEEDED"],
+                        "amount",
+                        {"limit_kind": st["kind"], "limit": f"{st['limit']:.2f}", "used": f"{st['used']:.2f}"},
+                    )
                     return
             bank = self.bank_by_bic(doc.payee_bic)
             if bank is not None and doc.payee_iban in bank.closed_ibans:
@@ -1175,8 +1200,13 @@ class BankCore:
         total = q(doc.amount + doc.fee)
         available = self.available(acc, exclude=doc.id)
         if available < total:
-            self._reject(doc, "INSUFFICIENT_FUNDS", REJECT_MESSAGES["INSUFFICIENT_FUNDS"], "amount", {
-                "available": f"{available:.2f}", "required": f"{total:.2f}", "fee": f"{doc.fee:.2f}"})
+            self._reject(
+                doc,
+                "INSUFFICIENT_FUNDS",
+                REJECT_MESSAGES["INSUFFICIENT_FUNDS"],
+                "amount",
+                {"available": f"{available:.2f}", "required": f"{total:.2f}", "fee": f"{doc.fee:.2f}"},
+            )
             return
         self._execute(doc, acc)
 
@@ -1301,8 +1331,14 @@ class BankCore:
                              field=p.get("field", "payee.iban"),
                              details={"reason": p.get("reason", "closed_account")})  # fmt: skip
         if code is E.ACCOUNT_BLOCKED:
-            return BankError(code, p.get("message") or "Операции по счёту приостановлены по решению ИМНС", details={
-                "account_id": account.id if account else p.get("account_id", ""), "reason": p.get("reason", "arrest")})
+            return BankError(
+                code,
+                p.get("message") or "Операции по счёту приостановлены по решению ИМНС",
+                details={
+                    "account_id": account.id if account else p.get("account_id", ""),
+                    "reason": p.get("reason", "arrest"),
+                },
+            )
         if code is E.LIMIT_EXCEEDED:
             kind = p.get("limit_kind", "daily")
             client_id = account.client_id if account else (doc.client_id if doc else "")
@@ -1312,8 +1348,12 @@ class BankCore:
             used = p.get("used") or (f"{self.limit_used(client_id, kind):.2f}" if kind != "single" else "0.00")
             if kind != "single" and amount is not None and D(str(used)) + amount <= limit:
                 used = f"{limit:.2f}"  # сбой изображает исчерпанный лимит
-            return BankError(code, message, field="amount", details={
-                "limit_kind": kind, "limit": p.get("limit") or f"{limit:.2f}", "used": str(used)})
+            return BankError(
+                code,
+                message,
+                field="amount",
+                details={"limit_kind": kind, "limit": p.get("limit") or f"{limit:.2f}", "used": str(used)},
+            )
         return BankError(code, message, details={"document_id": doc.id if doc else p.get("document_id", ""),
                                                  "reason": p.get("reason", "compliance")})  # fmt: skip
 
