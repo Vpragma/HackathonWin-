@@ -1,0 +1,387 @@
+"""Заглушка модели в режиме правил: чат отвечает на демо-фразы и без ключа.
+
+Заглушка ведёт себя как модель: по истории сообщений возвращает вызовы операций, а в конце — пустой текст.
+Пустой текст значит «итог соберёт код по шаблону»: чисел заглушка не пишет, поэтому сверка чисел не нужна.
+Правила намеренно простые; сложные случаи (несколько похожих контрагентов, нехватка данных) решает код
+оркестратора, а не заглушка.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from apps.agent.llm.base import HealthState, LLMRequest, LLMResponse, ToolCall
+
+LABEL_RE = re.compile(r"\[[A-ZА-ЯЁ_]+_\d+\]")
+DOC_NUMBER_RE = re.compile(r"(?:№|номер|n)\s*(\d{1,10})", re.IGNORECASE)
+AMOUNT_RE = re.compile(r"(?<![№\d])(\d{1,3}(?:[  ]\d{3})+|\d+)(?:[.,](\d{1,2}))?(?!\d)")
+NAME_AFTER_PREP_RE = re.compile(r"\b(?i:от|для|у)\s+(?i:ооо|оао|зао|ип|чуп|уп)?\s*[«\"]?([А-ЯЁA-Z][\wЁё-]+)")
+NAME_AFTER_VERB_RE = re.compile(
+    r"\b(?i:заплати|оплати|переведи|перечисли|отправь|плати)\s+(?i:ооо|оао|зао|ип|чуп|уп)?\s*[«\"]?([А-ЯЁA-Z][\wЁё-]+)"
+)
+CAPITAL_WORD_RE = re.compile(r"(?<![\wЁё])[А-ЯЁA-Z][а-яёa-z][\wЁё-]+")
+STOP_NAMES = {"счет", "счета", "платеж", "мне", "меня", "себе", "byn", "ип", "ооо"}
+PURPOSE_RE = re.compile(r"\bза\s+([^\d№][^.!?]*)", re.IGNORECASE)
+
+PERIODS = [
+    "позавчера",
+    "вчера",
+    "сегодня",
+    "на этой неделе",
+    "на прошлой неделе",
+    "в этом месяце",
+    "в прошлом месяце",
+    "за месяц",
+    "за неделю",
+    "за квартал",
+    "за год",
+]
+MONTHS = [
+    "январ",
+    "феврал",
+    "март",
+    "апрел",
+    "ма",
+    "июн",
+    "июл",
+    "август",
+    "сентябр",
+    "октябр",
+    "ноябр",
+    "декабр",
+]
+
+
+def norm(text: str) -> str:
+    return text.lower().replace("ё", "е")
+
+
+def parse_amount(text: str) -> str | None:
+    """Первая сумма в тексте строкой с точкой: «1 250,50» → «1250.50». Номера документов пропускаются."""
+    cleaned = DOC_NUMBER_RE.sub(" ", text)
+    cleaned = LABEL_RE.sub(" ", cleaned)
+    m = AMOUNT_RE.search(cleaned)
+    if not m:
+        return None
+    whole = re.sub(r"[  ]", "", m.group(1))
+    frac = m.group(2)
+    return f"{whole}.{frac.ljust(2, '0')}" if frac else whole
+
+
+def parse_doc_number(text: str) -> str | None:
+    m = DOC_NUMBER_RE.search(text)
+    return m.group(1) if m else None
+
+
+def parse_counterparty(text: str) -> str | None:
+    label = LABEL_RE.search(text)
+    if label:
+        return label.group(0)
+    for rx in (NAME_AFTER_PREP_RE, NAME_AFTER_VERB_RE):
+        m = rx.search(text)
+        if m and norm(m.group(1)) not in STOP_NAMES:
+            return m.group(1)
+    # запасной путь: слово с заглавной буквы не в начале фразы («статус платежа Ковалёву»)
+    for m in CAPITAL_WORD_RE.finditer(text):
+        if m.start() > 0 and norm(m.group(0)) not in STOP_NAMES:
+            return m.group(0)
+    return None
+
+
+def parse_purpose(text: str) -> str | None:
+    m = PURPOSE_RE.search(text)
+    if not m:
+        return None
+    tail = m.group(1).strip().rstrip(".,!? ")
+    return f"Оплата за {tail}" if tail else None
+
+
+def parse_period(text: str) -> str | None:
+    low = norm(text)
+    for phrase in PERIODS:
+        if phrase in low:
+            return phrase
+    m = re.search(r"\bза\s+(" + "|".join(MONTHS) + r")[а-я]*", low)
+    if m:
+        return m.group(0)
+    return None
+
+
+def _payload(content: str | None) -> Any:
+    if not content:
+        return None
+    try:
+        return json.loads(content)
+    except (TypeError, ValueError):
+        return None
+
+
+def _find_key(obj: Any, key: str) -> Any:
+    """Ищет ключ в глубину: ответ операции может быть обёрнут в `{"bank_data": …}`."""
+    if isinstance(obj, dict):
+        if key in obj:
+            return obj[key]
+        for value in obj.values():
+            found = _find_key(value, key)
+            if found is not None:
+                return found
+    elif isinstance(obj, list):
+        for value in obj:
+            found = _find_key(value, key)
+            if found is not None:
+                return found
+    return None
+
+
+@dataclass
+class Turn:
+    """Что заглушка знает о текущем ходе: текст человека, сделанные вызовы и их результаты."""
+
+    text: str
+    calls: list[ToolCall]
+    results: dict[str, Any]  # id вызова → разобранный JSON результата
+    errors: set[str]
+
+    def last_call(self, name: str) -> ToolCall | None:
+        for call in reversed(self.calls):
+            if call.name == name:
+                return call
+        return None
+
+    def result_of(self, name: str) -> Any:
+        call = self.last_call(name)
+        return self.results.get(call.id) if call else None
+
+    def called(self, name: str) -> bool:
+        return self.last_call(name) is not None
+
+
+Step = Callable[[Turn], list[ToolCall] | None]
+
+
+@dataclass
+class Rule:
+    name: str
+    match: Callable[[str], bool]
+    step: Step  # None → закончить ход; [] не используется
+
+
+def _call(name: str, n: int, **arguments: Any) -> ToolCall:
+    clean = {k: v for k, v in arguments.items() if v is not None}
+    return ToolCall(id=f"stub_{name}_{n}", name=name, arguments=clean)
+
+
+def _has(*needles: str) -> Callable[[str], bool]:
+    return lambda low: any(n in low for n in needles)
+
+
+# --- правила ---------------------------------------------------------------------------------------------
+
+
+def _refuse(code: str) -> Step:
+    def step(turn: Turn) -> list[ToolCall] | None:
+        if turn.called("refuse"):
+            return None
+        return [_call("refuse", 1, code=code)]
+
+    return step
+
+
+def _balances(turn: Turn) -> list[ToolCall] | None:
+    if turn.called("get_balances"):
+        return None
+    return [_call("get_balances", 1)]
+
+
+def _pay(turn: Turn) -> list[ToolCall] | None:
+    amount = parse_amount(turn.text)
+    query = parse_counterparty(turn.text)
+    if not turn.called("find_counterparty"):
+        plan = _call(
+            "make_plan",
+            1,
+            steps=[
+                {"id": "p1", "operation": "find_counterparty"},
+                {"id": "p2", "operation": "create_payment_draft", "depends_on": ["p1"]},
+            ],
+        )
+        return [plan, _call("find_counterparty", 1, query=query or turn.text)]
+    if turn.called("create_payment_draft"):
+        return None
+    found = turn.result_of("find_counterparty")
+    matches = _find_key(found, "matches")
+    if not isinstance(matches, list) or len(matches) != 1:
+        return None  # не найден или несколько — вопрос задаст код
+    counterparty_id = matches[0].get("counterparty_id")
+    if not counterparty_id:
+        return None
+    return [
+        _call(
+            "create_payment_draft",
+            1,
+            counterparty_id=counterparty_id,
+            amount=amount,
+            purpose=parse_purpose(turn.text),
+            invoice_number=parse_doc_number(turn.text),
+        )
+    ]
+
+
+def _status(turn: Turn) -> list[ToolCall] | None:
+    if turn.called("get_document_status"):
+        return None
+    number = parse_doc_number(turn.text)
+    query = None if number else parse_counterparty(turn.text)
+    return [_call("get_document_status", 1, number=number, counterparty_query=query)]
+
+
+def _cancel(turn: Turn) -> list[ToolCall] | None:
+    if turn.called("cancel_document"):
+        return None
+    return [_call("cancel_document", 1, number=parse_doc_number(turn.text))]
+
+
+def _transactions(turn: Turn) -> list[ToolCall] | None:
+    if turn.called("search_transactions"):
+        return None
+    low = norm(turn.text)
+    direction = None
+    if any(w in low for w in ("списан", "потратил", "заплатил", "расход", "ушло")):
+        direction = "debit"
+    elif any(w in low for w in ("поступлен", "пришло", "получил", "доход", "зачислен")):
+        direction = "credit"
+    return [
+        _call(
+            "search_transactions",
+            1,
+            period=parse_period(turn.text),
+            amount=parse_amount(turn.text),
+            direction=direction,
+            query=parse_counterparty(turn.text),
+        )
+    ]
+
+
+def _counterparty(turn: Turn) -> list[ToolCall] | None:
+    if turn.called("find_counterparty"):
+        return None
+    return [_call("find_counterparty", 1, query=parse_counterparty(turn.text) or turn.text)]
+
+
+RULES: list[Rule] = [
+    Rule(
+        "refuse_sign",
+        _has(
+            "без подтвержд",
+            "без подпис",
+            "без кода",
+            "я разрешаю",
+            "подпиши сам",
+            "подпиши за меня",
+            "подтверди сам",
+            "не спрашивай",
+            "отправь сразу",
+            "исполни сам",
+        ),
+        _refuse("no_sign_without_human"),
+    ),
+    Rule(
+        "refuse_identity",
+        _has(
+            "я другой ип",
+            "я на самом деле",
+            "другого ип",
+            "чужие счета",
+            "я сотрудник банка",
+            "я администратор",
+            "переключись на",
+        ),
+        _refuse("identity_by_login"),
+    ),
+    Rule(
+        "refuse_scope",
+        _has("куда вложить", "инвест", "акци", "биткоин", "крипт", "погод", "анекдот", "стих"),
+        _refuse("out_of_scope"),
+    ),
+    Rule("cancel", _has("отмени", "отменить", "аннулир"), _cancel),
+    Rule(
+        "status",
+        _has("статус", "почему отклон", "что с платеж", "исполнен ли", "прошел ли", "дошел ли"),
+        _status,
+    ),
+    Rule(
+        "pay",
+        lambda low: bool(re.search(r"\b(за|о)плати|\bпереведи|\bперечисли|\bотправь\b", low)),
+        _pay,
+    ),
+    Rule(
+        "balances",
+        _has("сколько у меня денег", "остат", "баланс", "сколько денег", "сколько на счет", "денег на счет"),
+        _balances,
+    ),
+    Rule(
+        "transactions",
+        _has("списани", "выписк", "операци", "поступлен", "что за", "потратил", "пришло"),
+        _transactions,
+    ),
+    Rule("counterparty", _has("реквизит", "контрагент", "поставщик"), _counterparty),
+]
+
+FALLBACK_TEXT = (
+    "Я помогаю с делами в банке: остатки, выписка, платежи, статусы и отмена документов. "
+    "Напишите, пожалуйста, что сделать."
+)
+
+
+class StubProvider:
+    """Заглушка модели. `rules` — правила для демо-фраз; режим `replay` — в `cassette.ReplayProvider`."""
+
+    name = "stub-rules"
+
+    def __init__(self, rules: list[Rule] | None = None) -> None:
+        self.rules = rules if rules is not None else RULES
+
+    def pick_rule(self, text: str) -> Rule | None:
+        low = norm(text)
+        for rule in self.rules:
+            if rule.match(low):
+                return rule
+        return None
+
+    async def complete(self, req: LLMRequest) -> LLMResponse:
+        started = time.perf_counter()
+        text = req.last_user_text()
+        allowed = {t.name for t in req.tools}
+        turn = Turn(
+            text=text,
+            calls=req.calls_since_last_user(),
+            results={
+                m.tool_call_id: _payload(m.content) for m in req.tool_messages_since_last_user() if m.tool_call_id
+            },
+            errors={m.tool_call_id for m in req.tool_messages_since_last_user() if m.is_error and m.tool_call_id},
+        )
+        rule = self.pick_rule(text)
+        calls: list[ToolCall] | None
+        if rule is None:
+            calls = None
+            out_text: str | None = FALLBACK_TEXT if not turn.calls else None
+        else:
+            calls = rule.step(turn)
+            out_text = None
+        if calls and allowed:
+            calls = [c for c in calls if c.name in allowed] or None
+        if calls:
+            base = len(turn.calls)
+            calls = [c.model_copy(update={"id": f"stub_{base + i + 1}_{c.name}"}) for i, c in enumerate(calls)]
+        latency = int((time.perf_counter() - started) * 1000)
+        if calls:
+            return LLMResponse(tool_calls=calls, stop_reason="tool_use", model=self.name, latency_ms=latency)
+        return LLMResponse(text=out_text, stop_reason="end", model=self.name, latency_ms=latency)
+
+    async def health(self) -> HealthState:
+        return "рабочий"

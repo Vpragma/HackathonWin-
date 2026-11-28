@@ -1,0 +1,153 @@
+"""Счётчик расхода и предохранитель бюджета на настоящую модель.
+
+Расход за сутки хранится в файле `llm_spend.json` в каталоге данных сервиса. Превысили
+`AGENT_LLM_BUDGET_USD` — дальше отвечает запасной провайдер (заглушка), а в журнал уходит событие
+`LLM_BUDGET_EXCEEDED`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Callable
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from apps.agent.llm.base import HealthState, LLMError, LLMProvider, LLMRequest, LLMResponse, LLMUsage
+from apps.common.clock import SystemClock
+from apps.common.settings import LLM_PRICES_USD_PER_MTOK
+
+MILLION = Decimal(1_000_000)
+
+# Цены — из общих настроек проекта (CLAUDE.md, «Модель внутри продукта и деньги»).
+PRICES: dict[str, tuple[Decimal, Decimal]] = dict(LLM_PRICES_USD_PER_MTOK)
+# Неизвестная модель считается по самой дорогой цене из таблицы: лучше остановиться раньше.
+FALLBACK_PRICE = max(PRICES.values(), key=lambda p: p[1])
+FREE_PREFIXES = ("stub", "record:stub")
+
+
+# Haiku 5.5: запрос длиннее 100 тыс. токенов идёт по второй цене.
+LONG_PROMPT_TOKENS = 100_000
+LONG_PROMPT_PRICES: dict[str, tuple[Decimal, Decimal]] = {
+    "claude-haiku-5-5": (Decimal("0.50"), Decimal("2.50")),
+}
+
+
+def cost_usd(model: str, input_tokens: int, output_tokens: int) -> Decimal:
+    if model.startswith(FREE_PREFIXES):
+        return Decimal("0")
+    if input_tokens > LONG_PROMPT_TOKENS and model in LONG_PROMPT_PRICES:
+        price_in, price_out = LONG_PROMPT_PRICES[model]
+        return (Decimal(input_tokens) * price_in + Decimal(output_tokens) * price_out) / MILLION
+    price_in, price_out = PRICES.get(model, FALLBACK_PRICE)
+    return (Decimal(input_tokens) * price_in + Decimal(output_tokens) * price_out) / MILLION
+
+
+def _today() -> date:
+    return SystemClock().today()
+
+
+class SpendLedger:
+    """Расход за текущие сутки по Минску. Файл переживает перезапуск сервиса."""
+
+    def __init__(self, path: Path, today: Callable[[], date] = _today) -> None:
+        self.path = path
+        self.today = today
+
+    def _read(self) -> dict[str, Any]:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValueError, OSError):
+            data = {}
+        if data.get("day") != self.today().isoformat():
+            data = {"day": self.today().isoformat(), "usd": "0", "calls": 0, "tokens_in": 0, "tokens_out": 0}
+        return data
+
+    def spent(self) -> Decimal:
+        return Decimal(str(self._read()["usd"]))
+
+    def add(self, usage: LLMUsage) -> Decimal:
+        data = self._read()
+        total = Decimal(str(data["usd"])) + usage.cost_usd
+        data.update(
+            usd=str(total),
+            calls=int(data.get("calls", 0)) + 1,
+            tokens_in=int(data.get("tokens_in", 0)) + usage.input_tokens,
+            tokens_out=int(data.get("tokens_out", 0)) + usage.output_tokens,
+        )
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(self.path)
+        return total
+
+    def snapshot(self) -> dict[str, Any]:
+        return self._read()
+
+
+EventSink = Callable[[dict[str, Any]], None]
+
+
+class BudgetGuard:
+    """Обёртка над провайдером: считает расход и при превышении бюджета переключает на запасной."""
+
+    def __init__(
+        self,
+        inner: LLMProvider,
+        fallback: LLMProvider,
+        ledger: SpendLedger,
+        budget_usd: Decimal,
+        on_event: EventSink | None = None,
+    ) -> None:
+        self.inner = inner
+        self.fallback = fallback
+        self.ledger = ledger
+        self.budget_usd = Decimal(budget_usd)
+        self.on_event = on_event
+        self._lock = asyncio.Lock()
+        self.name = inner.name
+
+    def exhausted(self) -> bool:
+        return self.ledger.spent() >= self.budget_usd
+
+    def _emit(self, payload: dict[str, Any]) -> None:
+        if self.on_event is not None:
+            self.on_event(payload)
+
+    async def complete(self, req: LLMRequest) -> LLMResponse:
+        if self.exhausted():
+            self._emit(
+                {
+                    "event": "error",
+                    "actor": "system",
+                    "error_code": "LLM_BUDGET_EXCEEDED",
+                    "result_brief": f"Расход за сутки {self.ledger.spent()} USD ≥ {self.budget_usd} USD, "
+                    f"ответ даёт {self.fallback.name}",
+                }
+            )
+            return await self.fallback.complete(req)
+        resp = await self.inner.complete(req)
+        usage = resp.usage
+        if usage.cost_usd == 0 and (usage.input_tokens or usage.output_tokens):
+            usage = usage.model_copy(update={"cost_usd": cost_usd(resp.model, usage.input_tokens, usage.output_tokens)})
+            resp = resp.model_copy(update={"usage": usage})
+        async with self._lock:
+            total = self.ledger.add(usage)
+        if total >= self.budget_usd:
+            self._emit(
+                {
+                    "event": "error",
+                    "actor": "system",
+                    "error_code": "LLM_BUDGET_EXCEEDED",
+                    "result_brief": (f"Бюджет на сутки исчерпан: {total} USD. Дальше отвечает {self.fallback.name}"),
+                }
+            )
+        return resp
+
+    async def health(self) -> HealthState:
+        try:
+            return await self.inner.health()
+        except LLMError:
+            return "не рабочий"
