@@ -264,6 +264,6 @@
       "type": "object"
     }
   },
-  "description": "Версия контрактов 1.1. Источник — apps/common/journal.py",
+  "description": "Версия контрактов 1.2. Источник — apps/common/journal.py",
   "title": "HackathonWin contracts: journal"
 }

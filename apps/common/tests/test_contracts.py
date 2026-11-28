@@ -178,6 +178,30 @@ def test_everything_that_moves_money_is_confirmed_by_code():
 @pytest.mark.security
 def test_confirmation_cannot_be_passed_in_draft_request():
     assert "confirmation" not in bank.PaymentDraftInput.model_fields
+    assert "confirmation" not in bank.DocumentDraftInput.model_fields
+    with pytest.raises(ValueError):
+        bank.DocumentDraftInput(type="payment_schedule", confirmation="button")
+    for extra in ("status", "approved", "fingerprint", "owner"):
+        with pytest.raises(ValueError):
+            bank.DocumentDraftInput(type="request", **{extra: "x"})
+
+
+@pytest.mark.security
+def test_assistant_never_assumes_payee_or_amount():
+    """Решение Р-09: получателя и сумму помощник не предполагает — таких видов допущений нет в типе."""
+    kinds = set(agent_response.Assumption.model_fields["kind"].annotation.__args__)
+    assert not kinds & {"amount", "counterparty", "payee"}
+    with pytest.raises(ValueError):
+        agent_response.Assumption(kind="amount", text="Наверное, 800")
+
+
+@pytest.mark.security
+def test_model_view_and_passport_have_no_place_for_secrets_or_label_table():
+    for model in (agent_response.LlmExchange, agent_response.PaymentPassport):
+        for name in model.model_fields:
+            # tokens_in и tokens_out — счётчики расхода модели, это не пропуски.
+            assert not name.endswith("_token") and name != "token", (model, name)
+            assert name not in {"code", "label_map", "labels_table"}, (model, name)
 
 
 def test_fingerprint_depends_on_content_not_on_key_order():

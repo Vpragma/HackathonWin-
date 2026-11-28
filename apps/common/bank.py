@@ -432,6 +432,26 @@ class PaymentDraftInput(Model):
     urgent: bool = Field(default=False, description="Срочный платёж: влияет на тариф")
 
 
+class DocumentDraftInput(Model):
+    """Черновик документа, который не платёж контрагенту: перевод между своими счетами, выплаты, конвертация,
+    депозит, действие с картой, заявка, новый контрагент, выставленный счёт, расписание, шаблон, пакет.
+
+    Способ подтверждения (код или кнопка) банк ставит сам по типу — передать его нельзя.
+    Состав details по типам уточняется вместе с операциями этапа 3; банк проверяет его сам.
+    """
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    type: DocumentType
+    from_account_id: str | None = None
+    to_account_id: str | None = Field(default=None, description="Свой счёт зачисления: перевод, конвертация")
+    amount: Money | None = Field(default=None, gt=0)
+    currency: Currency = Currency.BYN
+    purpose: str = Field(default="", max_length=210)
+    details: dict[str, Any] = Field(default_factory=dict)
+    execute_on: date | None = None
+
+
 class LimitState(Model):
     kind: Literal["single", "daily", "monthly"]
     limit: Money | None = None
@@ -606,6 +626,10 @@ class BankGateway(Protocol):
     # --- черновики: всегда с ключом идемпотентности ------------------------------------------------
     async def create_payment_draft(self, draft: PaymentDraftInput, *, idempotency_key: str) -> Document: ...
 
+    async def create_document(self, draft: DocumentDraftInput, *, idempotency_key: str) -> Document:
+        """Любой черновик, который не платёж контрагенту. Те же правила: отпечаток, идемпотентность, подпись."""
+        ...
+
     async def update_draft(
         self,
         document_id: str,
@@ -661,7 +685,7 @@ READ_METHODS: frozenset[str] = frozenset(
     }
 )
 DRAFT_METHODS: frozenset[str] = frozenset(
-    {"create_payment_draft", "update_draft", "cancel_draft", "flag_invoice"}
+    {"create_payment_draft", "create_document", "update_draft", "cancel_draft", "flag_invoice"}
 )
 SIGN_METHODS: frozenset[str] = frozenset({"request_signature_code", "sign_document"})
 

@@ -20,6 +20,8 @@ from typing import Literal
 from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from apps.common.clock import Clock, FixedClock, SystemClock
+
 ROOT = Path(__file__).resolve().parents[2]
 ENV_FILE = ROOT / ".env"
 
@@ -91,6 +93,15 @@ class Settings(BaseSettings):
     registry_url_raw: str | None = Field(
         default=None, validation_alias=AliasChoices("AGENT_REGISTRY_URL", "HW_REGISTRY_URL")
     )
+    # Служебный ключ имитаций банка для /_service/* (сброс, пульт сбоев). Учебное значение: это не секрет
+    # человека, а общий ключ демо-стенда; в режиме «попробуйте сами» служебные точки выключены.
+    bank_service_key: SecretStr = Field(
+        default=SecretStr("hw-dev-service-key"), validation_alias="HW_BANK_SERVICE_KEY"
+    )
+    # Шаг обработки подписанного документа: SIGNED → ACCEPTED → EXECUTED, чтобы путь был виден на экране.
+    bank_processing_delay_ms: int = Field(default=1500, validation_alias="HW_BANK_PROCESSING_DELAY_MS")
+    # Остановленное время для сквозных тестов между процессами: 2026-12-01T10:00:00+03:00. Пусто — настоящее.
+    frozen_now: str | None = Field(default=None, validation_alias="HW_FROZEN_NOW")
     bank_read_timeout_s: float = Field(default=5.0, validation_alias="AGENT_BANK_READ_TIMEOUT_S")
     bank_write_timeout_s: float = Field(default=10.0, validation_alias="AGENT_BANK_WRITE_TIMEOUT_S")
 
@@ -148,6 +159,10 @@ class Settings(BaseSettings):
     def has_claude_key(self) -> bool:
         key = self.claude_api_key
         return bool(key and key.get_secret_value().strip())
+
+    def make_clock(self) -> Clock:
+        """Часы процесса: остановленные, если задано HW_FROZEN_NOW, иначе настоящие."""
+        return FixedClock(self.frozen_now) if self.frozen_now else SystemClock()
 
     @property
     def effective_llm_provider(self) -> Literal["stub", "claude", "gigachat", "openai_compat"]:

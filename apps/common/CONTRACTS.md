@@ -1,4 +1,4 @@
-# Общие контракты, версия 1.1
+# Общие контракты, версия 1.2
 
 Заморожено 28.11.2026. Владелец — `lead`. Менять может только он: нужно изменение — задача для `lead`
 с `--kind question`. Пока контракт не изменён, все работают по действующему. Каждое изменение — сообщение всем.
@@ -94,6 +94,7 @@
 | `GET /v1/documents?status&date_from&date_to&idempotency_key&number&limit` | access или sign | список `Document` | `list_documents` |
 | `GET /v1/documents/{id}` | access или sign | `Document` | `get_document` |
 | `POST /v1/documents` (`PaymentDraftInput`) | access | `201 Document` | `create_payment_draft` |
+| `POST /v1/documents/draft` (`DocumentDraftInput`) | access | `201 Document` — любой черновик, который не платёж контрагенту | `create_document` |
 | `PATCH /v1/documents/{id} {expected_fingerprint, …поля}` | access | `Document` | `update_draft` |
 | `POST /v1/documents/{id}/cancel` | access | `Document` | `cancel_draft` |
 | `POST /v1/documents/{id}/signature-code {fingerprint}` | **sign** | `CodeChallenge` — без кода | `SigningGateway.request_signature_code` |
@@ -154,6 +155,15 @@ DRAFT / AWAITING_SIGNATURE → CANCELLED | EXPIRED;   AWAITING_SIGNATURE → DRA
 
 Все маршруты, кроме `/health`, проверяют владельца: чужой `trace_id`, диалог или документ — `404`.
 
+**Один след на весь путь документа.** Банк запоминает `X-Trace-Id` запроса, которым создан черновик
+(`Document.trace_id`). Модуль подтверждения пишет события `signature_requested`, `signature_result`
+и `document_status` с этим же `trace_id` и с `document_id` — а не заводит новый след. Поэтому
+`GET /v1/traces/{trace_id}` отдаёт весь путь: реплика → план → вызовы → черновик → запрос кода → подпись →
+«принят» → «исполнен». Интерфейсу для этого ничего передавать не нужно.
+
+Типы ответов: `/v1/traces/{trace_id}/llm` — список `LlmExchange` (ровно то, что ушло в модель, без таблицы
+меток); `/v1/documents/{id}/passport` — `PaymentPassport` (собирается кодом из журнала и ответа банка).
+
 Поток: первым идёт `state` с `trace_id`, `session_id`, `turn`. `plan` приходит целиком и при пересборке —
 снова целиком. `step` приходит дважды: со статусом `running` и с итоговым. `answer` — последним.
 Интерфейс читает поток через `fetch`, потому что запрос — `POST` с заголовком.
@@ -167,6 +177,12 @@ DRAFT / AWAITING_SIGNATURE → CANCELLED | EXPIRED;   AWAITING_SIGNATURE → DRA
 - Всё, кроме `summary`, собирает код. `summary` проходит сверку чисел: число, которого нет в `facts[]`, —
   и текст заменяется шаблоном (`summary_source = "template"`), в журнал идёт событие `verification`.
 - `summary_parts` — тот же текст, разбитый кодом на куски и ссылки на факты: каждая цифра кликабельна.
+- **Что считается числом при сверке:** суммы, даты, количества, проценты и курсы, номера документов и счетов
+  на оплату («№ 418»). Приведение: пробелы любого вида убираются, запятая равна точке, «1 250,00» = «1250» =
+  «1250.00»; дата «20.11.2026» = «2026-11-20» = «20 ноября»; у номера сравнивается сам номер. Не сверяются:
+  метки вида `[СЧЁТ_1]` и числа внутри названий из данных банка (они приходят из фактов дословно).
+  Любое другое число в тексте модели без факта — текст заменяется шаблоном.
+- В `assumptions[]` нет видов «получатель» и «сумма»: их помощник не предполагает никогда.
 - `checks[].result`: `passed`, `warning`, `failed`, `not_checked`. «Не смог проверить» — не то же, что «в порядке».
 - `error` — разбор по четырём пунктам: `what`, `why`, `done[]`, `next[]`. `error.code` — из `BankErrorCode`
   или `AgentErrorCode`. Код человеку как есть не показывается.

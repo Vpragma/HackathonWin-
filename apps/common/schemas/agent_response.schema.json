@@ -216,8 +216,6 @@
             "account",
             "purpose_code",
             "reference",
-            "counterparty",
-            "amount",
             "other"
           ],
           "title": "Kind",
@@ -656,6 +654,150 @@
       "title": "Fact",
       "type": "object"
     },
+    "LlmExchange": {
+      "description": "Одно обращение к модели — для переключателя «Что видела модель» (GET /v1/traces/{trace_id}/llm).\n\nТаблицы «метка → значение» здесь нет и быть не может: показывается ровно то, что ушло в модель.",
+      "properties": {
+        "cost_usd": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cost Usd"
+        },
+        "event_id": {
+          "title": "Event Id",
+          "type": "string"
+        },
+        "labels_used": {
+          "description": "Какие метки встретились: [КОНТРАГЕНТ_1]…",
+          "items": {
+            "type": "string"
+          },
+          "title": "Labels Used",
+          "type": "array"
+        },
+        "messages": {
+          "items": {
+            "$ref": "#/$defs/LlmMessageView"
+          },
+          "title": "Messages",
+          "type": "array"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "purpose": {
+          "default": "",
+          "description": "understand | step | summary",
+          "title": "Purpose",
+          "type": "string"
+        },
+        "response_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Response Text"
+        },
+        "response_tool_calls": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Response Tool Calls",
+          "type": "array"
+        },
+        "tokens_in": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tokens In"
+        },
+        "tokens_out": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tokens Out"
+        },
+        "tools": {
+          "description": "Имена операций, которые были доступны модели",
+          "items": {
+            "type": "string"
+          },
+          "title": "Tools",
+          "type": "array"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        }
+      },
+      "required": [
+        "event_id",
+        "ts",
+        "model"
+      ],
+      "title": "LlmExchange",
+      "type": "object"
+    },
+    "LlmMessageView": {
+      "properties": {
+        "role": {
+          "enum": [
+            "system",
+            "user",
+            "assistant",
+            "tool"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "text": {
+          "default": "",
+          "description": "Текст с метками вместо имён, УНП и счетов",
+          "title": "Text",
+          "type": "string"
+        },
+        "tool_calls": {
+          "description": "Вызовы операций: имя и аргументы",
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Tool Calls",
+          "type": "array"
+        }
+      },
+      "required": [
+        "role"
+      ],
+      "title": "LlmMessageView",
+      "type": "object"
+    },
     "Option": {
       "description": "Вариант ответа на уточняющий вопрос или действие после ошибки. Варианты строит код.",
       "properties": {
@@ -693,6 +835,222 @@
         "label"
       ],
       "title": "Option",
+      "type": "object"
+    },
+    "PassportConfirmation": {
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "by": {
+          "description": "Кто подтвердил — по данным банка",
+          "title": "By",
+          "type": "string"
+        },
+        "channel": {
+          "const": "web",
+          "default": "web",
+          "description": "Подписать можно только в интерфейсе банка",
+          "title": "Channel",
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "code",
+            "button"
+          ],
+          "title": "Method",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method",
+        "by",
+        "at"
+      ],
+      "title": "PassportConfirmation",
+      "type": "object"
+    },
+    "PassportRequester": {
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "channel": {
+          "default": "web",
+          "enum": [
+            "web",
+            "telegram",
+            "voice",
+            "mcp"
+          ],
+          "title": "Channel",
+          "type": "string"
+        },
+        "client_name": {
+          "description": "Кто вошёл в банк — по данным банка",
+          "title": "Client Name",
+          "type": "string"
+        },
+        "user": {
+          "description": "Метка пользователя: user_1",
+          "title": "User",
+          "type": "string"
+        }
+      },
+      "required": [
+        "user",
+        "client_name",
+        "at"
+      ],
+      "title": "PassportRequester",
+      "type": "object"
+    },
+    "PaymentPassport": {
+      "description": "Паспорт платежа: одна страница о том, откуда взялся документ (GET /v1/documents/{id}/passport).\n\nСобирается кодом из журнала и ответа банка. Модель в его сборке не участвует.",
+      "properties": {
+        "assumptions": {
+          "items": {
+            "$ref": "#/$defs/Assumption"
+          },
+          "title": "Assumptions",
+          "type": "array"
+        },
+        "checks": {
+          "description": "Какие проверки пройдены",
+          "items": {
+            "$ref": "#/$defs/Check"
+          },
+          "title": "Checks",
+          "type": "array"
+        },
+        "confirmation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PassportConfirmation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Кто, когда и чем подтвердил"
+        },
+        "created_via": {
+          "default": "agent",
+          "title": "Created Via",
+          "type": "string"
+        },
+        "document_id": {
+          "title": "Document Id",
+          "type": "string"
+        },
+        "document_number": {
+          "title": "Document Number",
+          "type": "string"
+        },
+        "facts": {
+          "description": "Какие данные взяты и откуда",
+          "items": {
+            "$ref": "#/$defs/Fact"
+          },
+          "title": "Facts",
+          "type": "array"
+        },
+        "fingerprint": {
+          "description": "Отпечаток содержимого, которое подписал человек",
+          "title": "Fingerprint",
+          "type": "string"
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "plan": {
+          "items": {
+            "$ref": "#/$defs/PlanStep"
+          },
+          "title": "Plan",
+          "type": "array"
+        },
+        "requested_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PassportRequester"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Кто попросил"
+        },
+        "status": {
+          "description": "Текущий статус документа",
+          "title": "Status",
+          "type": "string"
+        },
+        "status_history": {
+          "description": "Путь документа по статусам",
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Status History",
+          "type": "array"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/StepRecord"
+          },
+          "title": "Steps",
+          "type": "array"
+        },
+        "trace_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Trace Id"
+        },
+        "understood_as": {
+          "default": "",
+          "description": "Как помощник понял запрос",
+          "title": "Understood As",
+          "type": "string"
+        },
+        "user_message": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Исходная реплика",
+          "title": "User Message"
+        }
+      },
+      "required": [
+        "document_id",
+        "document_number",
+        "trace_id",
+        "fingerprint",
+        "status",
+        "generated_at"
+      ],
+      "title": "PaymentPassport",
       "type": "object"
     },
     "PendingAction": {
@@ -1138,6 +1496,6 @@
       "type": "object"
     }
   },
-  "description": "Версия контрактов 1.1. Источник — apps/common/agent_response.py",
+  "description": "Версия контрактов 1.2. Источник — apps/common/agent_response.py",
   "title": "HackathonWin contracts: agent_response"
 }

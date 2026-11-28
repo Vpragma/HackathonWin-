@@ -38,6 +38,16 @@ def test_data_dir_is_inside_project_by_default():
     assert Path(settings.data_dir).is_absolute()
 
 
+def test_bank_demo_settings_and_clock():
+    settings = clean()
+    assert settings.bank_service_key.get_secret_value() == "hw-dev-service-key"
+    assert settings.bank_processing_delay_ms == 1500
+    assert settings.frozen_now is None
+    frozen = clean(HW_FROZEN_NOW="2026-12-01T10:00:00+03:00").make_clock()
+    assert frozen.today().isoformat() == "2026-12-01"
+    assert frozen.now() == frozen.now(), "остановленные часы не идут"
+
+
 def test_service_data_dir_is_created_under_data_dir(tmp_path):
     settings = clean(HW_DATA_DIR=str(tmp_path))
     path = settings.service_data_dir("agent")

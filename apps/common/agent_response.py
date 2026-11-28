@@ -139,7 +139,8 @@ class DocumentChecks(Model):
 class Assumption(Model):
     """Что помощник предположил. Показывается явно (docs/04, строка 8)."""
 
-    kind: Literal["period", "account", "purpose_code", "reference", "counterparty", "amount", "other"] = "other"
+    # Видов «получатель» и «сумма» нет намеренно: их помощник не предполагает никогда (решение Р-09).
+    kind: Literal["period", "account", "purpose_code", "reference", "other"] = "other"
     text: str = Field(description="«“В прошлом месяце” — это 01.10.2026–31.10.2026»")
     fact_ids: list[str] = Field(default_factory=list)
 
@@ -286,6 +287,71 @@ class StreamStep(Model):
 class StreamError(Model):
     code: str
     message: str
+
+
+class LlmMessageView(Model):
+    role: Literal["system", "user", "assistant", "tool"]
+    text: str = Field(default="", description="Текст с метками вместо имён, УНП и счетов")
+    tool_calls: list[dict[str, Any]] = Field(default_factory=list, description="Вызовы операций: имя и аргументы")
+
+
+class LlmExchange(Model):
+    """Одно обращение к модели — для переключателя «Что видела модель» (GET /v1/traces/{trace_id}/llm).
+
+    Таблицы «метка → значение» здесь нет и быть не может: показывается ровно то, что ушло в модель.
+    """
+
+    event_id: str
+    ts: datetime
+    model: str
+    purpose: str = Field(default="", description="understand | step | summary")
+    messages: list[LlmMessageView] = Field(default_factory=list)
+    tools: list[str] = Field(default_factory=list, description="Имена операций, которые были доступны модели")
+    response_text: str | None = None
+    response_tool_calls: list[dict[str, Any]] = Field(default_factory=list)
+    tokens_in: int | None = None
+    tokens_out: int | None = None
+    cost_usd: str | None = None
+    labels_used: list[str] = Field(default_factory=list, description="Какие метки встретились: [КОНТРАГЕНТ_1]…")
+
+
+class PassportRequester(Model):
+    user: str = Field(description="Метка пользователя: user_1")
+    client_name: str = Field(description="Кто вошёл в банк — по данным банка")
+    channel: Channel = "web"
+    at: datetime
+
+
+class PassportConfirmation(Model):
+    method: Literal["code", "button"]
+    by: str = Field(description="Кто подтвердил — по данным банка")
+    at: datetime
+    channel: Literal["web"] = Field(default="web", description="Подписать можно только в интерфейсе банка")
+
+
+class PaymentPassport(Model):
+    """Паспорт платежа: одна страница о том, откуда взялся документ (GET /v1/documents/{id}/passport).
+
+    Собирается кодом из журнала и ответа банка. Модель в его сборке не участвует.
+    """
+
+    document_id: str
+    document_number: str
+    trace_id: str | None
+    requested_by: PassportRequester | None = Field(default=None, description="Кто попросил")
+    user_message: str | None = Field(default=None, description="Исходная реплика")
+    understood_as: str = Field(default="", description="Как помощник понял запрос")
+    plan: list[PlanStep] = Field(default_factory=list)
+    assumptions: list[Assumption] = Field(default_factory=list)
+    steps: list[StepRecord] = Field(default_factory=list)
+    facts: list[Fact] = Field(default_factory=list, description="Какие данные взяты и откуда")
+    checks: list[Check] = Field(default_factory=list, description="Какие проверки пройдены")
+    fingerprint: str = Field(description="Отпечаток содержимого, которое подписал человек")
+    confirmation: PassportConfirmation | None = Field(default=None, description="Кто, когда и чем подтвердил")
+    status: str = Field(description="Текущий статус документа")
+    status_history: list[dict[str, Any]] = Field(default_factory=list, description="Путь документа по статусам")
+    created_via: str = "agent"
+    generated_at: datetime
 
 
 class TurnRecord(Model):

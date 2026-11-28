@@ -643,6 +643,107 @@
       "title": "Document",
       "type": "object"
     },
+    "DocumentDraftInput": {
+      "additionalProperties": false,
+      "description": "Черновик документа, который не платёж контрагенту: перевод между своими счетами, выплаты, конвертация,\nдепозит, действие с картой, заявка, новый контрагент, выставленный счёт, расписание, шаблон, пакет.\n\nСпособ подтверждения (код или кнопка) банк ставит сам по типу — передать его нельзя.\nСостав details по типам уточняется вместе с операциями этапа 3; банк проверяет его сам.",
+      "properties": {
+        "amount": {
+          "anyOf": [
+            {
+              "examples": [
+                "1250.00"
+              ],
+              "gt": 0,
+              "pattern": "^-?\\d+\\.\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Amount"
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "default": "BYN"
+        },
+        "details": {
+          "additionalProperties": true,
+          "title": "Details",
+          "type": "object"
+        },
+        "execute_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Execute On"
+        },
+        "from_account_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "From Account Id"
+        },
+        "purpose": {
+          "default": "",
+          "maxLength": 210,
+          "title": "Purpose",
+          "type": "string"
+        },
+        "to_account_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Свой счёт зачисления: перевод, конвертация",
+          "title": "To Account Id"
+        },
+        "type": {
+          "enum": [
+            "payment_order",
+            "budget_payment",
+            "own_transfer",
+            "fx_order",
+            "salary",
+            "deposit_order",
+            "payment_schedule",
+            "payment_template",
+            "payment_batch",
+            "card_action",
+            "request",
+            "counterparty_card",
+            "invoice_issue",
+            "other"
+          ],
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "DocumentDraftInput",
+      "type": "object"
+    },
     "FxRate": {
       "properties": {
         "as_of": {
@@ -1531,6 +1632,6 @@
       "type": "object"
     }
   },
-  "description": "Версия контрактов 1.1. Источник — apps/common/bank.py",
+  "description": "Версия контрактов 1.2. Источник — apps/common/bank.py",
   "title": "HackathonWin contracts: bank"
 }
