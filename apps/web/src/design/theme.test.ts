@@ -11,8 +11,9 @@ describe("направление дизайна", () => {
     expect(pickTheme("?theme=<script>")).toBe(DEFAULT_THEME);
   });
 
-  it("neutral — стартовая тема без атрибута", () => {
-    expect(pickTheme("?theme=neutral")).toBeNull();
+  it("выбранное направление — «Маршрут»; атрибут снимается и ставится", () => {
+    expect(DEFAULT_THEME).toBe("marshrut");
+    expect(pickTheme("?theme=neutral")).toBe("marshrut");
     const root = document.createElement("html");
     applyTheme("sverka", root);
     expect(root.dataset.theme).toBe("sverka");
