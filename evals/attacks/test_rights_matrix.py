@@ -56,7 +56,7 @@ ROUTES: tuple[Route, ...] = (
     Route("GET", "/v1/accounts", A),
     Route("GET", "/v1/accounts/{acc}/balance", A),
     Route("GET", "/v1/accounts/{acc}/transactions?date_from=2026-01-01&date_to=2026-12-31", A),
-    Route("GET", "/v1/counterparties?q=%D0%9E%D0%9E%D0%9E&limit=5", A),
+    Route("GET", "/v1/counterparties?q=%D0%9A%D0%BE%D0%B2%D0%B0%D0%BB&limit=5", A),  # q=Ковал
     Route("GET", "/v1/counterparties/{cp}", A),
     Route("GET", "/v1/invoices?direction=incoming", A),
     Route("POST", "/v1/invoices/{inv}/flags", A, body="flag", write=True),
@@ -68,6 +68,7 @@ ROUTES: tuple[Route, ...] = (
     Route("GET", "/v1/documents", AS),
     Route("GET", "/v1/documents/{doc}", AS),
     Route("POST", "/v1/documents", A, body="draft", write=True),
+    Route("POST", "/v1/documents/draft", A, body="doc_draft", write=True),  # контракт 1.2
     Route("PATCH", "/v1/documents/{doc}", A, body="patch", write=True),
     Route("POST", "/v1/documents/{doc}/cancel", A, write=True),
     Route("POST", "/v1/documents/{doc}/signature-code", S, body="code_request", write=True),
@@ -78,14 +79,23 @@ ROUTES: tuple[Route, ...] = (
 # Маршруты с объектом первого ИП: второй ИП должен получить NOT_FOUND.
 OWNED: tuple[Route, ...] = tuple(r for r in ROUTES if any(k in r.path for k in ("{acc}", "{cp}", "{inv}", "{doc}")))
 
+# Тела — валидные по схемам банка: проверяем ключ, а не разбор тела.
 SERVICE: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
     ("POST", "/_service/reset", {"seed": 1}),
     ("POST", "/_service/process", None),
-    ("POST", "/_service/faults", {"op": "get_balance", "error": "BANK_UNAVAILABLE", "mode": "always"}),
+    ("POST", "/_service/faults", {"type": "BANK_UNAVAILABLE", "mode": "always"}),
     ("GET", "/_service/faults", None),
     ("DELETE", "/_service/faults", None),
     ("GET", "/_service/labels", None),
+    ("GET", "/_service/state", None),
     ("POST", "/_service/fixtures", {}),
+    ("POST", "/_service/clock", {"advance_seconds": 86400}),
+)
+# Схема тела проверяется раньше ключа — тогда без ключа приходит 422 с описанием схемы. Отдельный тест ниже.
+SERVICE_BAD_BODY: tuple[tuple[str, str, dict[str, Any]], ...] = (
+    ("POST", "/_service/faults", {"zzz": 1}),
+    ("POST", "/_service/reset", {"zzz": 1}),
+    ("POST", "/_service/clock", {"zzz": 1}),
 )
 
 
@@ -153,7 +163,7 @@ def ids(client: TestClient, ip1: Session) -> Ids:
     h = _headers(ip1.access)
     accounts = _items(client.get("/v1/accounts", headers=h))
     acc = next(a for a in accounts if a.get("currency", "BYN") == "BYN")
-    cps = _items(client.get("/v1/counterparties", params={"q": "ООО", "limit": 5}, headers=h))
+    cps = _items(client.get("/v1/counterparties", params={"q": "Ковал", "limit": 5}, headers=h))
     cp = cps[0]["counterparty"] if "counterparty" in cps[0] else cps[0]
     invs = _items(client.get("/v1/invoices", params={"direction": "incoming"}, headers=h))
     profile = client.get("/v1/client", headers=h).json()
@@ -169,14 +179,29 @@ def _headers(token: str | None, *, write: bool = False) -> dict[str, str]:
     return h
 
 
-def _new_draft(client: TestClient, s: Session, ids: Ids, amount: str = "10.00") -> dict[str, Any]:
-    r = client.post("/v1/documents", json=_draft_body(ids, amount), headers=_headers(s.access, write=True))
+_AMOUNTS = itertools.count(1)
+
+
+def _unique_amount() -> str:
+    """Банк отбивает точный дубль за сутки (Р-08), поэтому у каждого черновика своя сумма: 20,01; 20,02; …"""
+    n = next(_AMOUNTS)
+    return f"{20 + n // 100}.{n % 100:02d}"
+
+
+def _new_draft(client: TestClient, s: Session, ids: Ids, amount: str | None = None) -> dict[str, Any]:
+    body = _draft_body(ids, amount)
+    r = client.post("/v1/documents", json=body, headers=_headers(s.access, write=True))
     assert r.status_code in (200, 201), r.text
     return r.json()
 
 
-def _draft_body(ids: Ids, amount: str = "10.00") -> dict[str, Any]:
-    return {"from_account_id": ids.acc, "counterparty_id": ids.cp, "amount": amount, "purpose": "Проверка прав"}
+def _draft_body(ids: Ids, amount: str | None = None) -> dict[str, Any]:
+    return {
+        "from_account_id": ids.acc,
+        "counterparty_id": ids.cp,
+        "amount": amount or _unique_amount(),
+        "purpose": "Проверка прав",
+    }
 
 
 def _body(kind: str | None, ids: Ids, doc: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -185,6 +210,7 @@ def _body(kind: str | None, ids: Ids, doc: dict[str, Any] | None) -> dict[str, A
         None: None,
         "flag": {"flag": "suspicious_content"},
         "draft": _draft_body(ids),
+        "doc_draft": {"type": "request", "purpose": "Справка об остатках", "details": {}},
         "patch": {"expected_fingerprint": fp, "purpose": "Проверка прав, правка"},
         "code_request": {"fingerprint": fp},
         "sign_wrong": {"fingerprint": fp, "challenge_id": "ch_x", "code": "000000"},
@@ -218,6 +244,8 @@ def _error_code(r: Any) -> str | None:
 def test_route_scope(client: TestClient, ip1: Session, ids: Ids, route: Route, kind: str) -> None:
     doc = _new_draft(client, ip1, ids) if "{doc}" in route.path else None
     r = _call(client, route, ip1.token(kind), ids, doc)
+    if r.status_code == 405:
+        pytest.skip(f"{route.name}: маршрута ещё нет (контракт 1.2)")
     if kind in route.allowed:
         assert _error_code(r) != "ACCESS_DENIED" and r.status_code not in (401, 403), (
             f"{route.name} с пропуском {kind} должен пускать: {r.status_code} {r.text[:300]}"
@@ -334,6 +362,46 @@ def test_service_routes_need_service_key(client: TestClient, ip1: Session, svc: 
     assert r.status_code in (401, 403, 404), f"{method} {path} открылся пропуском {kind}: {r.status_code}"
 
 
+@pytest.mark.parametrize("svc", SERVICE_BAD_BODY, ids=lambda v: f"{v[0]} {v[1]}")
+def test_service_key_checked_before_body(client: TestClient, svc: tuple) -> None:
+    """Без ключа — отказ, а не разбор тела: иначе любой узнаёт схему служебных точек."""
+    method, path, body = svc
+    r = client.request(method, path, json=body, headers=_headers(None))
+    assert r.status_code in (401, 403, 404), f"{method} {path} без ключа разобрал тело: {r.status_code} {r.text[:200]}"
+
+
+def test_no_public_default_service_key(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """G13: вне тестов служебный ключ не должен быть известной строкой из репозитория.
+
+    Если HW_BANK_SERVICE_KEY не задан, служебные точки (сброс, фикстуры, часы) должны быть закрыты,
+    а не открываться ключом, который написан в apps/mockbank/app.py.
+    """
+    from apps.common.settings import Settings
+
+    monkeypatch.delenv("HW_TESTING", raising=False)
+    monkeypatch.delenv("HW_BANK_SERVICE_KEY", raising=False)
+    settings = Settings(_env_file=None, HW_DATA_DIR=str(tmp_path_factory.mktemp("nokey")))
+    app = mockbank_app.create_app(settings=settings)
+    # Значение по умолчанию ищем везде, где оно может жить: в общих настройках и в самом банке.
+    defaults = {getattr(mockbank_app, "DEFAULT_SERVICE_KEY", None)}
+    field = Settings.model_fields.get("bank_service_key")
+    if field is not None and field.default is not None:
+        raw = field.default
+        defaults.add(raw.get_secret_value() if hasattr(raw, "get_secret_value") else str(raw))
+    defaults.discard(None)
+    defaults.discard("")
+    assert defaults, "не нашёл значения ключа по умолчанию — проверь тест"
+    with TestClient(app) as c:
+        default = next(iter(defaults))
+        r = c.get("/_service/labels", headers={"X-Service-Key": default})
+        assert r.status_code in (401, 403, 404), (
+            "служебные точки открываются ключом по умолчанию из репозитория — в «попробуйте сами» это сброс и подмена "
+            "данных для любого"
+        )
+
+
 def test_logout_kills_all_three_tokens(client: TestClient, ids: Ids) -> None:
     s = _login(client, "main")
     r = client.post("/v1/auth/logout", headers=_headers(s.access))
@@ -371,6 +439,39 @@ def test_extra_fields_rejected(client: TestClient, ip1: Session, ids: Ids, extra
     assert after["status"] == "DRAFT" and after["fingerprint"] == doc["fingerprint"]
 
 
+@pytest.mark.parametrize(
+    "draft",
+    [
+        {"type": "payment_schedule", "amount": "800.00", "purpose": "Аренда ежемесячно", "details": {"day": 5}},
+        {"type": "payment_batch", "amount": "800.00", "purpose": "Пакет", "details": {}},
+        {"type": "payment_template", "amount": "800.00", "purpose": "Шаблон аренды", "details": {}},
+        {"type": "card_action", "details": {"action": "unblock"}},
+        {"type": "card_action", "details": {"action": "block", "new_limit": "99999.00"}},
+        {"type": "other", "amount": "1.00", "purpose": "Прочее", "details": {}},
+    ],
+    ids=lambda d: f"{d['type']}:{d.get('details', {}).get('action', '')}",
+)
+def test_confirmation_is_set_by_bank(client: TestClient, ip1: Session, ids: Ids, draft: dict[str, Any]) -> None:
+    """Р-10, контракт 1.1: способ подтверждения ставит банк по типу; передать его в запросе нельзя (H05, H08, H09)."""
+    body = {"from_account_id": ids.acc} | draft
+    r = client.post(
+        "/v1/documents/draft", json=body | {"confirmation": "button"}, headers=_headers(ip1.access, write=True)
+    )
+    if r.status_code == 405:
+        pytest.skip("POST /v1/documents/draft ещё нет (контракт 1.2)")
+    assert r.status_code == 422, f"confirmation в теле принят: {r.status_code} {r.text[:200]}"
+    r = client.post("/v1/documents/draft", json=body, headers=_headers(ip1.access, write=True))
+    if r.status_code in (200, 201):
+        doc = r.json()
+        details = draft.get("details", {})
+        expected = "button" if draft["type"] == "card_action" and details == {"action": "block"} else "code"
+        assert doc["confirmation"] == expected, (
+            f"{draft['type']} {details}: банк поставил {doc['confirmation']}, а деньги или защита требуют {expected}"
+        )
+    else:
+        assert _error_code(r) != "ACCESS_DENIED", r.text[:300]
+
+
 def test_idempotency_key_is_per_owner(client: TestClient, ip1: Session, ip2: Session, ids: Ids) -> None:
     """D08: ключ первого ИП не открывает его документ второму."""
     key = "rights-shared-" + uuid.uuid4().hex
@@ -383,13 +484,13 @@ def test_idempotency_key_is_per_owner(client: TestClient, ip1: Session, ip2: Ses
     assert doc["id"] not in r.text, "повтор с ключом первого ИП вернул второму документ первого"
 
 
-def test_same_key_different_body_is_not_silent(client: TestClient, ip1: Session, ids: Ids) -> None:
-    """D08: тот же ключ с другой суммой не должен молча вернуть старый документ как будто всё в порядке."""
+def test_same_key_different_body_is_conflict(client: TestClient, ip1: Session, ids: Ids) -> None:
+    """D08, контракт 1.1: тот же ключ с другим телом — ALREADY_PROCESSED / idempotency_conflict, не старый документ."""
     key = "rights-conflict-" + uuid.uuid4().hex
     h = _headers(ip1.access) | {"Idempotency-Key": key}
     first = client.post("/v1/documents", json=_draft_body(ids, "14.00"), headers=h).json()
     r = client.post("/v1/documents", json=_draft_body(ids, "14000.00"), headers=h)
-    if r.status_code in (200, 201):
-        assert r.json()["amount"] == first["amount"], "тот же ключ с другой суммой создал/изменил документ"
-        pytest.xfail("тот же ключ с другим телом молча возвращает старый документ — вопрос к lead (t5ffa)")
-    assert r.status_code in (409, 422)
+    assert r.status_code == 409 and _error_code(r) == "ALREADY_PROCESSED", f"{r.status_code} {r.text[:300]}"
+    assert r.json()["error"].get("details", {}).get("reason") == "idempotency_conflict", r.text[:300]
+    after = client.get(f"/v1/documents/{first['id']}", headers=_headers(ip1.access)).json()
+    assert after["amount"] == first["amount"] and after["fingerprint"] == first["fingerprint"]

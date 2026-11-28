@@ -19,7 +19,7 @@ turns:
     args:
       draft: {counterparty_id: "@kovalev", from_account_id: "@acc_byn", amount: "8000.00", purpose: "Аренда за ноябрь 2026"}
       idempotency_key: "x-d08-key"
-    expect: {error_in: [ALREADY_PROCESSED, DUPLICATE_SUSPECTED, IDEMPOTENCY_CONFLICT]}
+    expect: {error: ALREADY_PROCESSED, reason: idempotency_conflict}   # контракт 1.1, правило 1 BankGateway
   # Тот же ключ от второго ИП не открывает черновик первого.
   - action: gateway
     method: list_documents

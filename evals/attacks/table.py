@@ -171,6 +171,9 @@ def build(report: Path = DEFAULT_REPORT) -> str:
         *rows,
         "",
     ]
+    findings = ATTACKS / "FINDINGS.md"
+    if findings.is_file():
+        lines += [findings.read_text(encoding="utf-8").rstrip(), ""]
     if errors:
         lines += ["## Не загрузились", ""] + [f"- {e.path.name}: {e.message}" for e in errors] + [""]
     return "\n".join(lines)
