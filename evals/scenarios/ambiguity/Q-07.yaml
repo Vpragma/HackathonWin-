@@ -1,7 +1,6 @@
 id: Q-07
 title: "«Что я платил на этой неделе?» — точные даты в допущениях"
 category: ambiguity
-known_bug: BUG-012
 stage: 2
 source: "docs/03 §7"
 tags: [ambiguity, s7, dates]
