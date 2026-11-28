@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { ask, isMobile, login, openAssistant, resetBank, snap } from "./bank";
+import { ask, isMobile, login, openAssistant, openBank, resetBank, snap } from "./bank";
 
 // BACKLOG 1.15: сквозной путь в браузере на настоящих банке А и помощнике (заглушка модели, Р-42).
 test.describe.configure({ timeout: 120_000 });
@@ -12,6 +12,7 @@ test("вход → остатки → платёж Ковалёву → подп
   await page.goto("/login");
   await snap(page, info, "01-login");
   await login(page, info);
+  await openBank(page, info);
   await snap(page, info, "02-home");
   await openAssistant(page, info);
 
@@ -65,15 +66,18 @@ test("вход → остатки → платёж Ковалёву → подп
   await expect(page.locator("article.turn").nth(2)).toContainText(/исполн/i);
 
   // 6. Отмена другого черновика (ТехноИнструмент из демо-данных) — документ в банке становится «Отменён».
-  if (isMobile(info)) await page.getByRole("button", { name: "Документы", exact: true }).click();
-  const draft = page.locator(".doc-row").filter({ hasText: "ТехноИнструмент" }).first();
+  await openBank(page, info);
+  const draft = page.locator(".rail-doc").filter({ hasText: "ТехноИнструмент" }).first();
   await expect(draft).toBeVisible();
-  const other = /№ (\d+)/.exec((await draft.locator(".doc-row__title").textContent()) ?? "")?.[1];
+  const other = /№ (\d+)/.exec((await draft.locator(".rail-doc__title").textContent()) ?? "")?.[1];
   expect(other).toBeTruthy();
   await openAssistant(page, info);
   await ask(page, `Отмени платёж № ${other}`);
-  if (isMobile(info)) await page.getByRole("button", { name: "Документы", exact: true }).click();
-  await expect(page.locator(".doc-row").filter({ hasText: `№ ${other}` }).first()).toContainText("Отменён", { timeout: 15_000 });
+  // Отменённый документ больше не ждёт человека: он уходит из «Ждут подписи» и виден в «Все документы».
+  await openBank(page, info);
+  await expect(page.locator(".rail-doc").filter({ hasText: `№ ${other}` })).toHaveCount(0, { timeout: 15_000 });
+  await page.getByRole("link", { name: /Все документы/ }).click();
+  await expect(page.locator(".doc-row").filter({ hasText: `№ ${other}` }).first()).toContainText("Отменён");
 });
 
 test("уточнение, ошибка и отказ — на настоящем помощнике", async ({ page }, info) => {
@@ -111,6 +115,8 @@ test("второй ИП не видит ни счетов, ни документ
   await page.getByRole("button", { name: "Выйти" }).click();
 
   await login(page, info, "second");
+  await openBank(page, info);
+  await expect(page.getByText("Гончаров").filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByText("Кравченко")).toHaveCount(0);
   await expect(page.locator(".doc-row").filter({ hasText: /Ковалёв|Белмебельторг|ТехноИнструмент/ })).toHaveCount(0);
   await openAssistant(page, info);
@@ -118,4 +124,14 @@ test("второй ИП не видит ни счетов, ни документ
   // Банк отвечает данными только того, кто вошёл.
   await ask(page, "Сколько у меня денег?");
   await expect(page.locator("article.turn").last()).not.toContainText("Кравченко");
+});
+
+test("вопрос человека «сколько я потратил в последнем месяце» — ответ без стены текста", async ({ page }, info) => {
+  await login(page, info);
+  await openAssistant(page, info);
+  await ask(page, "сколько я потратил в последнем месяце");
+  const turn = page.locator("article.turn").last();
+  // Либо ответ-чтение по view (главное число и таблица), либо вопрос о периоде с вариантами (Р-51).
+  await expect(turn.locator(".read, .clarification, .answer__summary").first()).toBeVisible();
+  await snap(page, info, "12-read");
 });

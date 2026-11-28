@@ -75,8 +75,10 @@ test("@security чужой HTML из банка и из ответа помощ�
 
   await login(page, info);
   // Выписка: входящий с HTML виден текстом.
+  await page.goto("/statement");
   await expect(page.getByText("<img src=x", { exact: false }).first()).toBeVisible();
   expect(await xss()).toBeUndefined();
+  await page.goto("/");
 
   // Чат: HTML в реплике человека и в ответе помощника.
   await openAssistant(page, info);

@@ -1,15 +1,15 @@
 import { useCallback, useMemo, useState } from "react";
+import { AppHeader } from "../components/AppHeader";
+import { BankRail } from "../components/BankRail";
 import { BankText } from "../components/BankText";
+import { DocumentsList } from "../components/DocumentsList";
+import { useNarrow } from "../components/useNarrow";
+import { ChatPanel } from "../chat/ChatPanel";
 import { formatDate } from "../format/date";
 import { formatMoney } from "../format/money";
-import { t, tList } from "../texts";
-import { AccountsPanel } from "../components/AccountsPanel";
-import { AppHeader } from "../components/AppHeader";
-import { DocumentsList } from "../components/DocumentsList";
-import { TransactionsList } from "../components/TransactionsList";
-import { ChatPanel } from "../chat/ChatPanel";
 import { PhoneWindow } from "../sign/PhoneWindow";
 import { useSession } from "../session/SessionProvider";
+import { t, tList } from "../texts";
 import { useBankOverview } from "./useBankOverview";
 
 type Tab = "accounts" | "documents" | "assistant";
@@ -20,16 +20,20 @@ const TABS: { id: Tab; label: () => string }[] = [
   { id: "assistant", label: () => t("nav.assistant") },
 ];
 
-/** Главный экран банка: счета, операции, документы и помощник как часть экрана. */
+/**
+ * Главный экран (work/DESIGN.md, 6.28): помощник — главный герой, широкая область разговора справа;
+ * банк — колонка слева на полотне. На 390 — вкладки, помощник открыт по умолчанию.
+ */
 export function HomeScreen() {
   const { session, logout } = useSession();
+  const narrow = useNarrow();
   const [refreshKey, setRefreshKey] = useState(0);
   const { state, reload } = useBankOverview(refreshKey);
-  const [tab, setTab] = useState<Tab>("accounts");
-  // Помощник подготовил черновик или человек подписал — данные банка перечитываются (без мерцания).
+  const [tab, setTab] = useState<Tab>(() => (narrow ? "assistant" : "accounts"));
+  // Помощник что-то сделал или человек подписал — данные банка перечитываются (без мерцания).
   const bankChanged = useCallback(() => setRefreshKey((n) => n + 1), []);
 
-  // Подсказки помощнику из данных банка (work/DESIGN.md, 6.12): документ на подписи, последнее списание.
+  // Подсказки помощнику из данных банка (6.12): документ на подписи, последнее списание.
   const suggestions = useMemo(() => {
     const out: string[] = [];
     if (state.status === "ready") {
@@ -43,11 +47,17 @@ export function HomeScreen() {
   }, [state]);
   if (!session) return null;
 
+  const phone = <PhoneWindow />;
+
   return (
     <div className="home" data-tab={tab}>
       <AppHeader client={session.client} onLogout={() => void logout()} />
 
       <main className="home__bank" aria-busy={state.status === "loading"}>
+        <p className="client-strip">
+          <BankText className="client-strip__name" value={session.client.short_name} />
+          <span className="client-strip__unp num">{t("home.client_unp", { unp: session.client.unp })}</span>
+        </p>
         {state.status === "loading" ? (
           <p className="home__state" role="status">
             {t("home.loading")}
@@ -64,13 +74,12 @@ export function HomeScreen() {
         {state.status === "ready" ? (
           <>
             <div className="home__section home__section--accounts">
-              {/* На 390 шапка в одну строку: имя ИП и УНП — здесь, над счетами. */}
-              <p className="client-strip">
-                <BankText className="client-strip__name" value={session.client.short_name} />
-                <span className="client-strip__unp num">{t("home.client_unp", { unp: session.client.unp })}</span>
-              </p>
-              <AccountsPanel items={state.data.accounts} />
-              <TransactionsList items={state.data.transactions} />
+              <BankRail
+                accounts={state.data.accounts}
+                documents={state.data.documents}
+                transactions={state.data.transactions}
+                footer={narrow ? null : phone}
+              />
             </div>
             <div className="home__section home__section--documents">
               <DocumentsList items={state.data.documents} />
@@ -91,7 +100,8 @@ export function HomeScreen() {
         ))}
       </nav>
 
-      <PhoneWindow />
+      {/* На узком экране «телефон» — уведомление сверху, на широком — внизу колонки банка. */}
+      {narrow ? phone : null}
     </div>
   );
 }

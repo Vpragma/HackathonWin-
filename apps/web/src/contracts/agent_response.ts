@@ -231,6 +231,31 @@ export type SummaryReason = ("no_model" | "number_mismatch" | "model_error") | n
 export type SummarySource = "model" | "template";
 export type TraceId = string;
 export type Turn = number;
+export type FileName = string | null;
+/**
+ * Ссылка на файл, если ответ — файл (выписка)
+ */
+export type FileUrl = string | null;
+/**
+ * Главное число ответа
+ */
+export type HeadlineFactId = string | null;
+/**
+ * «Потратили за октябрь» — из texts/
+ */
+export type HeadlineLabel = string;
+/**
+ * «01.10.2026–31.10.2026» — точные даты периода
+ */
+export type PeriodText = string | null;
+/**
+ * Строки таблицы по порядку
+ */
+export type TableFactIds = string[];
+/**
+ * Строка «Итого»; считает код в Decimal
+ */
+export type TotalFactId = string | null;
 export type Channel1 = "web" | "telegram" | "voice" | "mcp";
 export type Message = string;
 /**
@@ -415,6 +440,10 @@ export interface AgentResponse {
   summary_source?: SummarySource;
   trace_id: TraceId;
   turn?: Turn;
+  /**
+   * Подсказка раскладки для ответов-чтений
+   */
+  view?: ResponseView | null;
 }
 /**
  * Что помощник предположил. Показывается явно (docs/04, строка 8).
@@ -568,6 +597,22 @@ export interface StepRecord {
 export interface SummaryPart {
   fact_id?: FactId;
   text?: Text3;
+}
+/**
+ * Как показать ответ-чтение: главное число, строки таблицы, итог. Собирает код обработчика операции,
+ * не модель: интерфейс не угадывает, какой факт главный.
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "ResponseView".
+ */
+export interface ResponseView {
+  file_name?: FileName;
+  file_url?: FileUrl;
+  headline_fact_id?: HeadlineFactId;
+  headline_label?: HeadlineLabel;
+  period_text?: PeriodText;
+  table_fact_ids?: TableFactIds;
+  total_fact_id?: TotalFactId;
 }
 /**
  * POST /v1/chat и POST /v1/chat/stream. Кто спрашивает — определяет пропуск в заголовке, а не текст.

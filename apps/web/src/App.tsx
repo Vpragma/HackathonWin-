@@ -5,6 +5,7 @@ import { SessionProvider, useSession } from "./session/SessionProvider";
 import { LoginScreen } from "./screens/LoginScreen";
 import { HomeScreen } from "./screens/HomeScreen";
 import { DocumentScreen } from "./screens/DocumentScreen";
+import { DocumentsScreen, StatementScreen } from "./screens/ListScreens";
 
 /** Без входа в банк нет ни главного экрана, ни чата. */
 function RequireSession({ children }: { children: ReactNode }) {
@@ -28,6 +29,22 @@ export function AppRoutes() {
         element={
           <RequireSession>
             <HomeScreen />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/documents"
+        element={
+          <RequireSession>
+            <DocumentsScreen />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/statement"
+        element={
+          <RequireSession>
+            <StatementScreen />
           </RequireSession>
         }
       />

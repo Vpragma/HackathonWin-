@@ -15,7 +15,7 @@ async function snap(page: Page, info: TestInfo, name: string) {
 async function login(page: Page, mobile: boolean) {
   await page.goto("/login");
   await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
-  await expect(page.getByRole("region", { name: "Счета" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Выйти" })).toBeVisible();
   if (mobile) await page.getByRole("button", { name: "Помощник", exact: true }).click();
 }
 
@@ -33,8 +33,7 @@ test("платёж Ковалёву: маршрут, ворота подписи
   const route = page.getByRole("list", { name: "План" }).first();
   const gate = route.locator('.stop--gate[data-gate="waiting"]');
   await expect(gate).toContainText("Подпись — нужны вы");
-  if (mobile) await expect(route.locator(".stop__collapsed .stop__title")).toContainText("4");
-  else await expect(route.locator('.stop[data-stop="done"]')).toHaveCount(4);
+  await expect(route.locator('.stop[data-stop="done"]')).toHaveCount(4);
   await expect(route.locator('.stop[data-path="pending"]')).toHaveCount(2);
 
   const card = page.getByRole("region", { name: /Платёжное поручение № 58/ });
@@ -74,6 +73,8 @@ test("платёж Ковалёву: маршрут, ворота подписи
   if (mobile) await page.getByRole("button", { name: "Документы", exact: true }).click();
   const row = page.locator(".doc-row").filter({ hasText: "№ 58" });
   await expect(row).toContainText("Исполнен");
+  // Исполненный документ больше не ждёт человека — в колонке банка его нет.
+  await expect(page.locator(".rail-doc").filter({ hasText: "№ 58" })).toHaveCount(0);
 });
 
 test("не хватает денег — разбор ошибки по четырём пунктам, черновик не создан", async ({ page }, info) => {

@@ -77,6 +77,7 @@ export function PhoneWindow({ pollMs = 1500, collapseMs = 30_000 }: { pollMs?: n
       <button type="button" className="phone__head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <span className="phone__title">{t("phone.demo_title")}</span>
         {!open && unseen > 0 ? <span className="phone__count num">{t("phone.new_count", { count: String(unseen) })}</span> : null}
+        {!open && unseen === 0 && !latest ? <span className="phone__count">{t("phone.empty")}</span> : null}
         {open && latest ? (
           <time className="phone__time num" dateTime={latest.received_at}>
             {formatTime(latest.received_at)}

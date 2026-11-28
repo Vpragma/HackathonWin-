@@ -2,18 +2,20 @@ import { useCallback, useState } from "react";
 import type { Option } from "../contracts/agent_response";
 import type { Document } from "../contracts/bank";
 import { BankText } from "../components/BankText";
-import { useNarrow } from "../components/useNarrow";
 import { formatDate, formatTime } from "../format/date";
 import { gateState, signedAt, stopsAfterGate } from "../sign/DocumentPath";
 import { SignatureCard } from "../sign/SignatureCard";
-import { t, tAgent } from "../texts";
-import { Assumptions, ChecksList, Clarification, ErrorBlock, FactSource, RefusalBlock, Summary } from "./Answer";
+import { hasText, t, tAgent } from "../texts";
+import { Assumptions, ChecksList, Clarification, ErrorBlock, FactSource, RefusalBlock } from "./Answer";
+import { ReadView, SummaryText } from "./ReadView";
 import { buildStops, Route, RouteLegend } from "./Route";
 import type { ChatTurn } from "./useChat";
 
 interface TurnViewProps {
   turn: ChatTurn;
   busy: boolean;
+  /** Прошлая реплика: приглушена, кроме ждущей подписи (6.28). */
+  past?: boolean;
   showLegend: boolean;
   onChoose: (o: Option) => void;
   onAsk: (text: string) => void;
@@ -22,15 +24,16 @@ interface TurnViewProps {
   onRetry: (turn: ChatTurn) => void;
 }
 
+const SOURCE_ORDER = ["bank", "registry", "policy", "calc", "user"] as const;
+
 /**
- * Одна реплика: запрос цитатой → итог (цифры — ссылки на факты) → маршрут одной линией: остановки помощника
- * пунктиром → ворота подписи с карточкой → «Принят банком» → «Исполнен» (work/DESIGN.md, 6.1–6.5).
+ * Одна реплика (work/DESIGN.md, 6.2, 6.28–6.29): запрос → итог или ответ-чтение (главное число и таблица) →
+ * маршрут. Маршрут с воротами подписи — целиком, одной линией до «Исполнен»; без ворот — свёрнут в строку.
  */
-export function TurnView({ turn, busy, showLegend, onChoose, onAsk, onPrefill, onBankChanged, onRetry }: TurnViewProps) {
+export function TurnView({ turn, busy, past = false, showLegend, onChoose, onAsk, onPrefill, onBankChanged, onRetry }: TurnViewProps) {
   const [activeFact, setActiveFact] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [doc, setDoc] = useState<Document | null>(null);
-  const narrow = useNarrow();
   const onDocument = useCallback((d: Document | null) => setDoc(d), []);
 
   const answer = turn.answer;
@@ -40,16 +43,27 @@ export function TurnView({ turn, busy, showLegend, onChoose, onAsk, onPrefill, o
   const pending = answer?.pending_action;
   const kind = answer?.kind ?? (turn.phase === "failed" ? "error" : undefined);
   const gate = gateState(doc);
-  // На 390 после ответа пройденные остановки помощника сворачиваются в одну; ворота и дальше — никогда.
-  const collapse = narrow && !expanded && turn.phase === "done" && stops.length > 1 && stops.every((s) => s.state === "done");
-  const shownStops = waitingForPlan
-    ? [{ id: "understanding", title: t("route.understanding"), state: "running" as const }]
-    : collapse
-      ? []
-      : stops;
+  const waitingHuman = Boolean(pending) && gate === "waiting";
+
+  // Без ворот подписи пройденный маршрут — одна строка «Пройдено шагов: N … Показать» (6.29).
+  const collapse = !pending && !expanded && turn.phase === "done" && stops.length > 0 && stops.every((s) => s.state === "done" || s.state === "skipped");
+  const shownStops = waitingForPlan ? [{ id: "understanding", title: t("route.understanding"), state: "running" as const }] : collapse ? [] : stops;
+
+  // Подпись под итогом — только когда шаблон не норма (Р-47): число без источника или модель не ответила.
+  const reason = answer?.summary_reason;
+  const reasonKey = reason ? `route.summary_reasons.${reason}` : "";
+  const reasonNote = reason && reason !== "no_model" && hasText(reasonKey) ? t(reasonKey) : null;
+
+  const sources = SOURCE_ORDER.filter((s) => answer?.facts?.some((f) => (f.source ?? "bank") === s)).map((s) => t(`route.sources.${s}`));
 
   return (
-    <article className="turn" data-kind={kind} data-phase={turn.phase} aria-busy={turn.phase === "streaming" || turn.phase === "recovering"}>
+    <article
+      className="turn"
+      data-kind={kind}
+      data-phase={turn.phase}
+      data-past={past && !waitingHuman ? "true" : undefined}
+      aria-busy={turn.phase === "streaming" || turn.phase === "recovering"}
+    >
       <header className="turn__ask">
         <p className="turn__when">{t("route.you_asked", { time: formatTime(turn.askedAt) })}</p>
         <blockquote className="turn__text">
@@ -59,25 +73,29 @@ export function TurnView({ turn, busy, showLegend, onChoose, onAsk, onPrefill, o
 
       {answer ? (
         <div className="answer">
-          {answer.kind !== "refusal" ? <Summary answer={answer} activeFact={activeFact} onFact={setActiveFact} /> : null}
+          {answer.view ? (
+            <ReadView answer={answer} activeFact={activeFact} onFact={setActiveFact} />
+          ) : answer.kind !== "refusal" ? (
+            <SummaryText answer={answer} activeFact={activeFact} onFact={setActiveFact} />
+          ) : null}
+          {reasonNote ? <p className="answer__template">{reasonNote}</p> : null}
           {fact ? <FactSource fact={fact} steps={turn.steps} id={`fact-${answer.trace_id}`} /> : null}
         </div>
       ) : null}
 
-      <Route stops={shownStops} highlight={fact?.source_step_id ?? null}>
-        {collapse ? (
-          <li className="stop" data-stop="done" data-by="agent">
-            <span className="stop__dot" aria-hidden="true" />
-            <div className="stop__body">
-              <button type="button" className="stop__collapsed" aria-expanded={false} onClick={() => setExpanded(true)}>
-                <span className="stop__title">{t("route.collapsed", { count: String(stops.length) })}</span>
-                <span className="stop__brief">{stops.map((s) => s.title).join(", ")}</span>
-                <span className="visually-hidden">{t("route.collapsed_hint")}</span>
-              </button>
-            </div>
-          </li>
-        ) : null}
+      {collapse ? (
+        <p className="route-line">
+          <span className="route-line__mark" aria-hidden="true" />
+          <span className="route-line__text">
+            {t("route.collapsed", { count: String(stops.length) })}: {stops.map((s) => s.title).join(", ")}
+          </span>
+          <button type="button" className="button--link" aria-expanded={false} onClick={() => setExpanded(true)}>
+            {t("route.show")}
+          </button>
+        </p>
+      ) : null}
 
+      <Route stops={shownStops} highlight={fact?.source_step_id ?? null}>
         {pending ? (
           <li className="stop stop--gate" data-gate={gate} data-by={gate === "signed" ? "human" : undefined}>
             <span className="stop__gate" aria-hidden="true" />
@@ -133,12 +151,13 @@ export function TurnView({ turn, busy, showLegend, onChoose, onAsk, onPrefill, o
           <RefusalBlock answer={answer} />
           <ErrorBlock answer={answer} disabled={busy} onChoose={onChoose} />
           <Clarification answer={answer} disabled={busy} onChoose={onChoose} />
-          {!pending ? <ChecksList checks={answer.checks ?? []} /> : null}
-          <Assumptions answer={answer} />
+          {!pending && !answer.view ? <ChecksList checks={answer.checks ?? []} /> : null}
+          {!answer.view ? <Assumptions answer={answer} /> : null}
+          {sources.length && turn.phase === "done" ? <p className="answer__sources">{t("route.sources_line", { sources: sources.join(", ") })}</p> : null}
         </>
       ) : null}
 
-      {showLegend && (stops.length > 0 || pending) ? <RouteLegend /> : null}
+      {showLegend ? <RouteLegend /> : null}
 
       {turn.phase === "recovering" ? (
         <p className="notice notice--warn" role="status">

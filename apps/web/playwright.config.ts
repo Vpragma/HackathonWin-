@@ -45,6 +45,8 @@ const uvicorn = (module: string, port: number) => `"${python}" -m uvicorn ${modu
 
 const desktop = { viewport: { width: 1440, height: 900 } };
 const mobile = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+// Р-52: каждый экран снимается и принимается на 1920, 1440 и 390 px.
+const wide = { viewport: { width: 1920, height: 1080 } };
 
 export default defineConfig({
   testDir: "e2e",
@@ -68,6 +70,7 @@ export default defineConfig({
     // На настоящих банке А и помощнике (BACKLOG 1.15).
     { name: "real-desktop", testDir: "e2e/real", use: { ...devices["Desktop Edge"], ...desktop, channel, baseURL: `http://127.0.0.1:${realWebPort}` } },
     { name: "real-mobile", testDir: "e2e/real", use: { ...mobile, channel, baseURL: `http://127.0.0.1:${realWebPort}` } },
+    { name: "real-wide", testDir: "e2e/real", use: { ...devices["Desktop Edge"], ...wide, channel, baseURL: `http://127.0.0.1:${realWebPort}` } },
   ],
   webServer: [
     {

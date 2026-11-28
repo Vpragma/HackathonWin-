@@ -7,6 +7,7 @@ import { SessionProvider } from "./session/SessionProvider";
 import { createApi, ApiError, type Api } from "./api";
 import { t } from "./texts";
 import { docTitle } from "./components/docTitle";
+import { TransactionsList } from "./components/TransactionsList";
 
 function renderApp(api: Api = createApi("mock"), path = "/") {
   return render(
@@ -33,7 +34,7 @@ describe("вход и главный экран", () => {
 
     expect((await screen.findAllByText("ИП Кравченко О. Н.")).length).toBeGreaterThan(0);
     const accounts = await screen.findByRole("region", { name: t("home.accounts_title") });
-    expect(within(accounts).getByText("BY97 XUCB 3013 0000 0001 0001 0001")).toBeInTheDocument();
+    expect(within(accounts).getByText("•• 0001")).toBeInTheDocument();
     expect(within(accounts).getAllByText("3 870,40 BYN").length).toBeGreaterThan(0);
     expect(screen.getByText(docTitle({ type: "payment_order", number: "57" }))).toBeInTheDocument();
     expect(screen.getByLabelText(t("chat.input_label"))).toBeInTheDocument();
@@ -48,7 +49,7 @@ describe("вход и главный экран", () => {
     expect((await screen.findAllByText("512,75 BYN")).length).toBeGreaterThan(0);
     expect(screen.queryByText("ИП Кравченко О. Н.")).not.toBeInTheDocument();
     expect(screen.queryByText(/Белмебельторг/)).not.toBeInTheDocument();
-    expect(screen.getByText(t("home.documents_empty"))).toBeInTheDocument();
+    expect(screen.getAllByText(t("home.documents_empty")).length).toBeGreaterThan(0);
   });
 
   it("истёкший пропуск возвращает на вход с объяснением", async () => {
@@ -118,7 +119,6 @@ describe("вход и главный экран", () => {
     const { container } = renderApp(api);
     await user.click(screen.getByRole("button", { name: t("login.demo_button") }));
     expect(await screen.findByText('<img src=x onerror="window.__pwned=1">ООО «Ловушка»')).toBeInTheDocument();
-    expect(screen.getByText("<script>window.__pwned=2</script>Оплата")).toBeInTheDocument();
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector("script")).toBeNull();
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
@@ -139,5 +139,19 @@ describe("вход и главный экран", () => {
   it("название банка на экране входа — один раз", () => {
     renderApp();
     expect(screen.getAllByText(new RegExp(t("app.bank_name")))).toHaveLength(1);
+  });
+
+  it("выписка: назначение платежа с HTML — текстом", () => {
+    const { container } = render(
+      <MemoryRouter>
+        <TransactionsList
+          items={[
+            { id: "x", account_id: "a", booked_at: "2026-11-24", direction: "credit", amount: "1.00", currency: "BYN", counterparty_name: "ИП Тест", purpose: "<script>window.__pwned=2</script>Оплата" },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("<script>window.__pwned=2</script>Оплата")).toBeInTheDocument();
+    expect(container.querySelector("script")).toBeNull();
   });
 });

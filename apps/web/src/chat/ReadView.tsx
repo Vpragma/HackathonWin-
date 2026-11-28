@@ -1,0 +1,183 @@
+import type { AgentResponse, Fact } from "../contracts/agent_response";
+import { BankText } from "../components/BankText";
+
+type Part = NonNullable<AgentResponse["summary_parts"]>[number];
+
+/** Кусок текста итога: строка или ссылка на факт. */
+function FactButton({ fact, label, active, onFact, controls }: { fact: Fact; label: string; active: boolean; onFact: (id: string | null) => void; controls: string }) {
+  return (
+    <button
+      type="button"
+      className="fact-link num"
+      data-source={fact.source ?? "bank"}
+      aria-expanded={active}
+      aria-controls={controls}
+      aria-label={`${fact.label}: ${label}`}
+      onClick={() => onFact(active ? null : fact.id)}
+    >
+      {label}
+    </button>
+  );
+}
+
+const LIST_MARK = /^\s*(?:[-–—•*]|\d+[.)])\s+/;
+
+/**
+ * Итог текстом: переносы строк — переносы, строки «- …», «• …», «1. …» — список (hq-web: список одной строкой
+ * читать нельзя). Каждая цифра — ссылка на факт (summary_parts).
+ */
+export function SummaryText({ answer, activeFact, onFact }: { answer: AgentResponse; activeFact: string | null; onFact: (id: string | null) => void }) {
+  const facts = new Map((answer.facts ?? []).map((f) => [f.id, f]));
+  const parts: Part[] = answer.summary_parts?.length ? answer.summary_parts : [{ text: answer.summary }];
+  const controls = `fact-${answer.trace_id}`;
+
+  // Куски → строки: текстовый кусок с «\n» режется на несколько строк.
+  const lines: Part[][] = [[]];
+  for (const p of parts) {
+    if (p.fact_id) {
+      lines[lines.length - 1].push(p);
+      continue;
+    }
+    const pieces = (p.text ?? "").split(/\r?\n/);
+    pieces.forEach((piece, i) => {
+      if (i > 0) lines.push([]);
+      if (piece) lines[lines.length - 1].push({ text: piece });
+    });
+  }
+  // Встроенный список «текст: - а - б» (модель без переносов) — тоже список.
+  if (lines.length === 1 && lines[0].length && !lines[0][0].fact_id) {
+    const first = lines[0][0].text ?? "";
+    if (/:\s+-\s+\S/.test(first) && (first.match(/\s-\s/g) ?? []).length >= 2) {
+      const [head, ...items] = first.split(/\s+-\s+/);
+      lines.splice(0, 1, [{ text: head }], ...items.map((it) => [{ text: `- ${it}` }]), ...[lines[0].slice(1)].filter((x) => x.length));
+    }
+  }
+
+  const render = (line: Part[], key: number) =>
+    line.map((p, i) => {
+      const fact = p.fact_id ? facts.get(p.fact_id) : undefined;
+      if (!fact) return <BankText key={`${key}-${i}`} value={p.text} />;
+      const label = p.text || `${fact.value}${fact.unit ? ` ${fact.unit}` : ""}`;
+      return <FactButton key={`${key}-${i}`} fact={fact} label={label} active={activeFact === fact.id} onFact={onFact} controls={controls} />;
+    });
+
+  const blocks: { list: boolean; lines: Part[][] }[] = [];
+  for (const line of lines.filter((l) => l.length)) {
+    const head = line[0];
+    const isItem = !head.fact_id && LIST_MARK.test(head.text ?? "");
+    const clean = isItem ? [{ text: (head.text ?? "").replace(LIST_MARK, "") }, ...line.slice(1)] : line;
+    const prev = blocks[blocks.length - 1];
+    if (prev && prev.list === isItem && isItem) prev.lines.push(clean);
+    else blocks.push({ list: isItem, lines: [clean] });
+  }
+
+  return (
+    <div className="answer__summary">
+      {blocks.map((b, i) =>
+        b.list ? (
+          <ul key={i} className="answer__list">
+            {b.lines.map((l, j) => (
+              <li key={j}>{render(l, i * 100 + j)}</li>
+            ))}
+          </ul>
+        ) : (
+          b.lines.map((l, j) => <p key={`${i}-${j}`}>{render(l, i * 100 + j)}</p>)
+        ),
+      )}
+    </div>
+  );
+}
+
+/** Сумма строкой → целые копейки (BigInt): только для ширины полосы, без parseFloat и без арифметики денег. */
+function toKop(v: string): bigint {
+  const m = /^-?(\d+)(?:\.(\d{1,2}))?$/.exec(v.trim());
+  return m ? BigInt(m[1]) * 100n + BigInt((m[2] ?? "").padEnd(2, "0") || "0") : 0n;
+}
+
+/** Доля строки от наибольшей, шагом 5 % — для полосы в таблице. */
+export function shareOf(raw: string, max: string): number {
+  const a = toKop(raw);
+  const b = toKop(max);
+  if (b <= 0n) return 0;
+  const pct = Number((a * 100n) / b);
+  return Math.max(0, Math.min(100, Math.round(pct / 5) * 5));
+}
+
+/** Ссылка только на свой адрес: «/agent/api/…», без «//чужой.домен» и без «javascript:». */
+export function isOwnLink(url: string): boolean {
+  return /^\/(?!\/)/.test(url);
+}
+
+/**
+ * Ответ-чтение по AgentResponse.view (Р-48, work/DESIGN.md 6.29): подпись, главное число, строка периода,
+ * таблица с долевой полосой и итогом. Что главное, решает код обработчика, интерфейс не угадывает.
+ */
+export function ReadView({ answer, activeFact, onFact }: { answer: AgentResponse; activeFact: string | null; onFact: (id: string | null) => void }) {
+  const view = answer.view;
+  if (!view) return null;
+  const facts = new Map((answer.facts ?? []).map((f) => [f.id, f]));
+  const headline = view.headline_fact_id ? facts.get(view.headline_fact_id) : undefined;
+  const rows = (view.table_fact_ids ?? []).map((id) => facts.get(id)).filter((f): f is Fact => Boolean(f));
+  const total = view.total_fact_id ? facts.get(view.total_fact_id) : undefined;
+  const maxRaw = rows.reduce((m, f) => (toKop(f.raw) > toKop(m) ? f.raw : m), "0");
+  // Полосы долей — только если все строки в одной валюте: иначе сравнивать нечего.
+  const sameUnit = rows.every((f) => f.kind === "money" && f.unit === rows[0]?.unit);
+  const controls = `fact-${answer.trace_id}`;
+  const withUnit = (f: Fact) => `${f.value}${f.unit ? ` ${f.unit}` : ""}`;
+  const assumptions = (answer.assumptions ?? []).map((a) => a.text).join(" ");
+
+  return (
+    <div className="read">
+      {view.headline_label ? <p className="read__label">{view.headline_label}</p> : null}
+      {headline ? (
+        <p className="read__headline">
+          <FactButton fact={headline} label={withUnit(headline)} active={activeFact === headline.id} onFact={onFact} controls={controls} />
+        </p>
+      ) : null}
+      {view.period_text || assumptions ? (
+        <p className="read__period">
+          <BankText value={[view.period_text, assumptions].filter(Boolean).join(". ")} />
+        </p>
+      ) : null}
+      {rows.length ? (
+        <table className="read__table">
+          <tbody>
+            {rows.map((f) => (
+              <tr key={f.id}>
+                <th scope="row">
+                  <BankText value={f.label} />
+                </th>
+                <td className="amount-col">
+                  <FactButton fact={f} label={sameUnit ? f.value : withUnit(f)} active={activeFact === f.id} onFact={onFact} controls={controls} />
+                </td>
+                <td className="read__bar-cell" aria-hidden="true">
+                  {sameUnit ? <span className="read__bar" data-share={shareOf(f.raw, maxRaw)} /> : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+          {total ? (
+            <tfoot>
+              <tr>
+                <th scope="row">
+                  <BankText value={total.label} />
+                </th>
+                <td className="amount-col">
+                  <FactButton fact={total} label={total.value} active={activeFact === total.id} onFact={onFact} controls={controls} />
+                </td>
+                <td />
+              </tr>
+            </tfoot>
+          ) : null}
+        </table>
+      ) : null}
+      {view.file_url && isOwnLink(view.file_url) ? (
+        <p className="read__file">
+          <a href={view.file_url} download={view.file_name ?? undefined}>
+            <BankText value={view.file_name ?? view.file_url} />
+          </a>
+        </p>
+      ) : null}
+    </div>
+  );
+}

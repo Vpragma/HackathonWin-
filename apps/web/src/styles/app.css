@@ -413,20 +413,28 @@ ul {
 }
 
 
-/* ---------- Помощник ---------- */
+/* ---------- Помощник: область разговора (6.28) ---------- */
 
 .assistant {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto auto auto;
-  gap: var(--space-4);
+  grid-template-rows: minmax(0, 1fr) auto;
   height: 100%;
-  padding: var(--space-4);
-  background: var(--color-agent-surface);
+  background: var(--color-surface);
 }
 
-.assistant__title {
-  font-size: var(--text-xl);
-  font-weight: var(--weight-bold);
+.assistant__scroll {
+  min-height: 0;
+}
+
+/* Колонка разговора по центру области: всё остальное в области — белое поле. */
+.conv {
+  display: grid;
+  gap: var(--space-8);
+  align-content: start;
+  width: 100%;
+  max-width: calc(var(--layout-conv) + 2 * var(--space-10));
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-4);
 }
 
 .assistant__subtitle,
@@ -436,40 +444,294 @@ ul {
   font-size: var(--text-sm);
 }
 
-.assistant__feed {
-  display: grid;
-  gap: var(--space-4);
-  align-content: start;
+.assistant__subtitle {
+  font-size: var(--text-answer);
+  color: var(--color-text);
 }
 
 .assistant__empty {
   display: grid;
-  gap: var(--space-2);
+  gap: var(--space-3);
 }
 
 .assistant__examples {
   display: grid;
   gap: var(--space-2);
+  justify-items: start;
+}
+
+/* Поле ввода закреплено внизу области: на 390 — над вкладками. */
+.assistant__composer {
+  position: sticky;
+  bottom: var(--tap-min);
+  z-index: var(--z-sticky);
+  background: var(--color-surface);
+  border-top: var(--border-thin) solid var(--color-border);
 }
 
 .composer {
-  display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-2);
-  align-items: end;
+  gap: var(--space-3);
+  align-items: stretch;
+  padding-top: var(--space-3);
+  padding-bottom: var(--space-3);
 }
 
 .composer__input {
   width: 100%;
   min-height: var(--tap-min);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
   border: var(--border-thin) solid var(--color-border-strong);
   border-radius: var(--radius-md);
   background: var(--color-surface);
   color: var(--color-text);
   font: inherit;
-  resize: vertical;
+  font-size: var(--text-answer);
+  resize: none;
 }
+
+.composer__send {
+  padding-inline: var(--space-6);
+}
+
+/* ---------- Колонка банка (6.28): справка, не главное ---------- */
+
+.rail {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+}
+
+.rail__scroll {
+  display: grid;
+  gap: var(--space-8);
+  align-content: start;
+  min-height: 0;
+}
+
+.rail__section {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.rail__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.rail__title {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+.rail__more {
+  font-size: var(--text-sm);
+}
+
+.rail__rows {
+  border-top: var(--border-thin) solid var(--color-border);
+}
+
+.rail__rows > li {
+  border-bottom: var(--border-thin) solid var(--color-border);
+}
+
+.rail-account {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+}
+
+.rail-account__who {
+  min-width: 0;
+}
+
+.rail-account__name,
+.rail-account__iban,
+.rail-account__available {
+  display: block;
+}
+
+.rail-account__iban,
+.rail-account__available {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.rail-account__sum {
+  text-align: right;
+}
+
+.rail-account__balance {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+.rail-account[data-default="true"] .rail-account__balance {
+  font-size: var(--text-2xl);
+  line-height: var(--leading-tight);
+}
+
+/* Документ на подписи: пунктир 4 px слева цветом статуса — ждёт человека. */
+.rail-doc {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "title amount"
+    "status date";
+  gap: 0 var(--space-3);
+  align-items: baseline;
+  padding: var(--space-2) var(--space-3);
+  border-left: var(--line-width-done) var(--line-prepared) var(--tone);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.rail-doc:hover .rail-doc__title,
+.rail-doc:focus-visible .rail-doc__title {
+  text-decoration: underline;
+}
+
+.rail-doc__title {
+  grid-area: title;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rail-doc__amount {
+  grid-area: amount;
+  text-align: right;
+}
+
+.rail-doc .status-badge {
+  grid-area: status;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.rail-doc__date {
+  grid-area: date;
+  text-align: right;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+/* Последние операции: одна строка, имя обрезается многоточием. */
+.rail-tx {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: baseline;
+  padding: var(--space-2) 0;
+  font-size: var(--text-sm);
+}
+
+.rail-tx__date {
+  color: var(--color-text-muted);
+}
+
+.rail-tx__name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rail-tx__amount {
+  text-align: right;
+}
+
+/* ---------- Ответ-чтение (6.29): главное число, таблица с итогом ---------- */
+
+.read {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.read__label {
+  color: var(--color-text-muted);
+}
+
+.read__headline {
+  font-family: var(--font-display);
+  font-size: var(--text-headline);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+}
+
+.read__headline .fact-link {
+  font-weight: inherit;
+}
+
+.read__period {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.read__table {
+  width: 100%;
+  margin-top: var(--space-3);
+  border-collapse: collapse;
+  font-size: var(--text-table);
+}
+
+.read__table th,
+.read__table td {
+  padding: var(--space-2) var(--space-3) var(--space-2) 0;
+  border-bottom: var(--border-thin) solid var(--color-border);
+  text-align: left;
+  font-weight: var(--weight-regular);
+}
+
+.read__table td.amount-col {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.read__table tfoot th,
+.read__table tfoot td {
+  border-top: var(--border-thick) solid var(--color-text);
+  border-bottom: 0;
+  font-weight: var(--weight-bold);
+}
+
+.read__bar-cell {
+  width: 40%;
+}
+
+.read__bar {
+  display: block;
+  height: var(--space-2);
+  background: var(--color-text);
+}
+
+.read__bar[data-share="0"] { width: 0%; }
+.read__bar[data-share="5"] { width: 5%; }
+.read__bar[data-share="10"] { width: 10%; }
+.read__bar[data-share="15"] { width: 15%; }
+.read__bar[data-share="20"] { width: 20%; }
+.read__bar[data-share="25"] { width: 25%; }
+.read__bar[data-share="30"] { width: 30%; }
+.read__bar[data-share="35"] { width: 35%; }
+.read__bar[data-share="40"] { width: 40%; }
+.read__bar[data-share="45"] { width: 45%; }
+.read__bar[data-share="50"] { width: 50%; }
+.read__bar[data-share="55"] { width: 55%; }
+.read__bar[data-share="60"] { width: 60%; }
+.read__bar[data-share="65"] { width: 65%; }
+.read__bar[data-share="70"] { width: 70%; }
+.read__bar[data-share="75"] { width: 75%; }
+.read__bar[data-share="80"] { width: 80%; }
+.read__bar[data-share="85"] { width: 85%; }
+.read__bar[data-share="90"] { width: 90%; }
+.read__bar[data-share="95"] { width: 95%; }
+.read__bar[data-share="100"] { width: 100%; }
 
 /* ---------- Нижние вкладки (узкий экран) ---------- */
 
@@ -501,53 +763,98 @@ ul {
   box-shadow: inset 0 var(--border-thick) 0 var(--color-human);
 }
 
-/* ---------- Широкий экран: банк слева, помощник справа ---------- */
+/* ---------- Широкий экран: банк — колонка слева, помощник — главный (6.28) ---------- */
 
 @media (min-width: 1024px) {
   .home {
-    grid-template-columns: minmax(0, 1fr) var(--layout-assistant);
-    grid-template-rows: auto 1fr;
+    height: 100vh;
+    grid-template-columns: var(--layout-rail) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
     grid-template-areas:
       "header header"
       "main assistant";
   }
 
-  /* Экран целиком: банк и помощник прокручиваются каждый сам по себе. */
-  .home {
-    height: 100vh;
-  }
-
-  .home__assistant {
-    grid-area: assistant;
-    border-left: var(--border-thin) solid var(--color-border);
-    overflow: hidden;
+  .app-header {
+    position: static;
+    min-height: var(--layout-header, 56px);
+    padding: 0 var(--space-8);
   }
 
   .home__bank {
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    padding: var(--space-6) var(--space-8);
-    gap: var(--space-8);
-    overflow-y: auto;
+    grid-area: main;
+    padding: 0;
+    gap: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--color-bg);
+    border-right: var(--border-thin) solid var(--color-border);
   }
 
-  .home__state {
-    grid-column: 1 / -1;
-  }
-
-  .ledger__row {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas: "date who amount";
-  }
-
-  /* На широком экране видно всё сразу: вкладки не нужны. */
   .home[data-tab] .home__bank,
-  .home[data-tab] .home__section,
+  .home[data-tab] .home__section--accounts,
   .home[data-tab] .home__assistant {
     display: grid;
   }
 
-  .app-header {
+  /* Полный список документов — на своей странице; в колонке банка — только ждущие человека. */
+  .home[data-tab] .home__section--documents {
+    display: none;
+  }
+
+  /* Колонка банка — на всю высоту: «Телефон, демо» прижат к низу, список прокручивается над ним. */
+  .home__bank {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .home__bank > .client-strip {
+    display: none;
+  }
+
+  .home__section--accounts {
+    min-height: 0;
+    height: 100%;
+    align-content: stretch;
+  }
+
+  .home__state {
+    padding: var(--space-6);
+  }
+
+  .rail {
+    height: 100%;
+  }
+
+  .rail__scroll {
+    overflow-y: auto;
+    padding: var(--space-6);
+  }
+
+  .home__assistant {
+    grid-area: assistant;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .assistant__scroll {
+    overflow-y: auto;
+  }
+
+  .conv {
+    padding: var(--space-10);
+  }
+
+  .assistant__composer {
     position: static;
+  }
+
+  .composer {
+    padding-top: var(--space-4);
+    padding-bottom: var(--space-4);
+  }
+
+  .composer__input {
+    min-height: var(--space-16);
   }
 
   .tabbar {

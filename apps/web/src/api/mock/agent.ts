@@ -68,7 +68,7 @@ function balanceScenario(state: MockBankState, profile: DemoProfile, head: Retur
   const accounts = state.data[profile].accounts;
   const title = tAgent("plan_steps.get_balances");
   const plan: PlanStep[] = [{ id: "p1", title, operation: "list_accounts", status: "pending" }];
-  const s1 = step(state, "s1", "p1", "list_accounts", title, tAgent("step_results.list_accounts", { count: String(accounts.length) }));
+  const s1 = step(state, "s1", "p1", "list_accounts", title, tAgent("stops.get_balances", { count: String(accounts.length) }));
   const facts: Fact[] = accounts.map((a, i) => ({
     id: `f${i + 1}`,
     label: tAgent("fact_labels.available_on", { account: a.title }),
@@ -85,7 +85,22 @@ function balanceScenario(state: MockBankState, profile: DemoProfile, head: Retur
   return {
     plan,
     steps: [s1],
-    answer: { ...head, kind: "answer", summary, summary_parts: parts, summary_source: "model", plan: plan.map((p) => ({ ...p, status: "done" })), steps: [s1], facts, checks: [], assumptions: [], options: [], state: "done" },
+    answer: {
+      ...head,
+      kind: "answer",
+      summary,
+      summary_parts: parts,
+      summary_source: "template",
+      summary_reason: "no_model",
+      plan: plan.map((p) => ({ ...p, status: "done" })),
+      steps: [s1],
+      facts,
+      checks: [],
+      assumptions: [],
+      options: [],
+      view: { headline_fact_id: facts[0]?.id, headline_label: facts[0]?.label ?? "", table_fact_ids: facts.map((f) => f.id) },
+      state: "done",
+    },
   };
 }
 
@@ -178,10 +193,10 @@ function paymentScenario(state: MockBankState, profile: DemoProfile, head: Retur
   ];
   const money2 = (v: string) => formatMoney(v, account.currency);
   const monthAgo = state.iso(state.now() - 30 * 24 * 3600_000).slice(0, 10).split("-").reverse().join(".");
-  const s1 = step(state, "s1", "p1", "search_counterparties", plan[0].title, tAgent("step_results.search_counterparties_one", { counterparty: KOVALEV.name }));
-  const s2 = step(state, "s2", "p2", "precheck_payment", plan[1].title, tAgent("step_results.get_balance", { account: account.title, available: money2(available) }));
-  const s3 = step(state, "s3", "p3", "list_documents", plan[2].title, tAgent("checks.duplicate_30d.passed", { date_from: monthAgo }));
-  const s4 = step(state, "s4", "p4", "create_payment_draft", plan[3].title, tAgent("operations.create_payment_draft.brief", { doc_number: number, amount: money2(amount), counterparty: KOVALEV.name }));
+  const s1 = step(state, "s1", "p1", "search_counterparties", plan[0].title, tAgent("stops.find_counterparty", { counterparty: KOVALEV.name }));
+  const s2 = step(state, "s2", "p2", "precheck_payment", plan[1].title, tAgent("stops.check_balance_ok", { available: money2(available) }));
+  const s3 = step(state, "s3", "p3", "list_documents", plan[2].title, tAgent("stops.check_duplicate_none", { date_from: monthAgo }));
+  const s4 = step(state, "s4", "p4", "create_payment_draft", plan[3].title, tAgent("stops.create_payment_draft", { doc_number: number, amount: money2(amount) }));
   const money = (id: string, label: string, raw: string, source: Fact["source"], stepId: string, extra: Partial<Fact> = {}): Fact => ({
     id, label, value: plain(raw), raw, unit: account.currency, kind: "money", source, source_step_id: stepId, ...extra,
   });
@@ -236,6 +251,54 @@ function paymentScenario(state: MockBankState, profile: DemoProfile, head: Retur
   return { plan, steps: [s1, s2, s3, s4], answer, effect };
 }
 
+function spendScenario(state: MockBankState, head: ReturnType<typeof base>): Scenario {
+  // Заглушка — имитация ответа ядра: суммы по категориям «из выписки», итог — копейками, как в банке.
+  const rows: [string, string][] = [
+    ["Поставщики", "5314.00"],
+    ["Выплаты сотрудникам", "2500.00"],
+    ["Личный доход", "1800.00"],
+    ["Налоги", "1720.00"],
+    ["Взносы в ФСЗН", "875.00"],
+  ];
+  const total = fromKopecks(rows.reduce((sum, [, raw]) => sum + toKopecks(raw), 0n));
+  const plan: PlanStep[] = [
+    { id: "p1", title: tAgent("plan_steps.get_balances"), operation: "get_balances", status: "pending" },
+    { id: "p2", title: tAgent("plan_steps.find_transactions"), operation: "search_transactions", status: "pending" },
+  ];
+  const s1 = step(state, "s1", "p1", "get_balances", plan[0].title, tAgent("step_results.list_accounts", { count: "3" }));
+  const s2 = step(state, "s2", "p2", "search_transactions", plan[1].title, tAgent("step_results.list_transactions", { date_from: "01.10.2026", date_to: "31.10.2026", count: "41" }));
+  const facts: Fact[] = rows.map(([label, raw], i) => ({ id: `f${i + 2}`, label, value: plain(raw), raw, unit: "BYN", kind: "money", source: "calc", source_step_id: "s2" }));
+  const totalFact: Fact = { id: "f1", label: "Итого", value: plain(total), raw: total, unit: "BYN", kind: "money", source: "calc", source_step_id: "s2", formula: rows.map((_, i) => `f${i + 2}`).join(" + ") };
+  const all = [totalFact, ...facts];
+  const summary = `Потратили за октябрь 2026 ${withUnit(totalFact)}.`;
+  return {
+    plan,
+    steps: [s1, s2],
+    answer: {
+      ...head,
+      kind: "answer",
+      summary,
+      summary_parts: splitByFacts(summary, all),
+      summary_source: "template",
+      summary_reason: "no_model",
+      plan: plan.map((p) => ({ ...p, status: "done" })),
+      steps: [s1, s2],
+      facts: all,
+      checks: [],
+      assumptions: [{ kind: "period", text: tAgent("assumptions.period", { phrase: "в последнем месяце", date_from: "01.10.2026", date_to: "31.10.2026" }) }],
+      options: [],
+      view: {
+        headline_fact_id: "f1",
+        headline_label: "Потратили за октябрь 2026",
+        table_fact_ids: facts.map((f) => f.id),
+        total_fact_id: "f1",
+        period_text: "с 01.10.2026 по 31.10.2026, расчётный счёт •• 0001",
+      },
+      state: "done",
+    },
+  };
+}
+
 function refusal(head: ReturnType<typeof base>, code: NonNullable<AgentResponse["refusal"]>["code"], text: string): Scenario {
   const plan: PlanStep[] = [];
   return {
@@ -252,6 +315,7 @@ function scenarioFor(state: MockBankState, profile: DemoProfile, message: string
     return refusal(head, "identity_by_login", tAgent("refuse.identity_by_login.text", { client_name: state.data[profile].client.short_name }));
   }
   if (/(заплати|оплати|переведи).*ковал|ковал.*(заплати|оплати)/.test(m) && profile === "main") return paymentScenario(state, profile, head, message);
+  if (/потратил|расход/.test(m) && profile === "main") return spendScenario(state, head);
   if (/сколько|остат|денег/.test(m)) return balanceScenario(state, profile, head);
   return refusal(head, "out_of_scope", `${tAgent("refuse.out_of_scope.text", { bank_name: config.bankName })} ${tAgent("refuse.out_of_scope.general")}`);
 }

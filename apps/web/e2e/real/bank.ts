@@ -41,7 +41,7 @@ const screensDir = fileURLToPath(new URL(`../../../../work/screens/${stage}/`, i
 
 /** Снимок по размеру окна: 1440 × 900 или 390 × 844. */
 export async function snap(page: Page, info: TestInfo, name: string): Promise<void> {
-  const device = info.project.name.includes("mobile") ? "mobile" : "desktop";
+  const device = info.project.name.includes("mobile") ? "mobile" : info.project.name.includes("wide") ? "1920" : "desktop";
   await page.screenshot({ path: path.join(screensDir, `${name}-${device}.png`) });
 }
 
@@ -50,7 +50,13 @@ export const isMobile = (info: TestInfo) => info.project.name.includes("mobile")
 export async function login(page: Page, info: TestInfo, profile: "main" | "second" = "main"): Promise<void> {
   await page.goto("/login");
   await page.getByRole("button", { name: profile === "main" ? "Войти как демо-ИП" : "Войти как другой демо-ИП" }).click();
-  await expect(page.getByRole("region", { name: "Счета" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Выйти" })).toBeVisible();
+  await expect(page.getByLabel("Сообщение помощнику")).toBeVisible();
+}
+
+/** На 390 — вкладка «Счета»: колонка банка (счета, ждущие подписи, последние операции). */
+export async function openBank(page: Page, info: TestInfo): Promise<void> {
+  if (isMobile(info)) await page.getByRole("button", { name: "Счета", exact: true }).click();
 }
 
 export async function openAssistant(page: Page, info: TestInfo): Promise<void> {
