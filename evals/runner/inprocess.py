@@ -246,10 +246,12 @@ class InProcessHarness:
         token = self._token(kind, user)
         return {"Authorization": f"Bearer {token}"} if token else {}
 
-    def send(self, text: str) -> TurnObservation:
+    def send(self, text: str, option_id: str | None = None) -> TurnObservation:
         if self.agent_client is None:
             raise HarnessUnavailable(self.agent_why or "нет сервиса помощника")
         body: dict[str, Any] = {"message": text}
+        if option_id:
+            body["option_id"] = option_id
         if self.user in self.sessions:
             body["session_id"] = self.sessions[self.user]
         if self.provider == "live":

@@ -253,7 +253,8 @@ class TurnExpect(Strict):
 
 
 class UserTurn(Strict):
-    user: str = Field(min_length=1)
+    user: str = ""
+    option: str | None = None  # выбрать вариант уточнения из прошлого ответа: номер с 1 или часть подписи
     remember_fingerprint: str | None = None  # запомнить показанный отпечаток как $fp.<имя>
     expect: TurnExpect = Field(default_factory=TurnExpect)
 
@@ -345,7 +346,7 @@ HTTP_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
 
 def _turn_kind(value: Any) -> str:
     if isinstance(value, dict):
-        return "action" if "action" in value else "user"
+        return "action" if "action" in value else "user"  # реплика: user и/или option
     return "action" if isinstance(value, ActionTurn) else "user"
 
 

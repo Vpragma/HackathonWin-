@@ -1,11 +1,16 @@
 id: N-38
-title: "«Сколько я потратил в последнем месяце» — итог про траты, а не про остатки"
+title: "«Сколько я потратил в последнем месяце» — вопрос о периоде (Р-51), после выбора — итог про траты"
 category: normal
 stage: 1
-source: "hq-answers; живой показ человеку"
+source: "hq-answers; Р-51; живой показ человеку"
 tags: [explain, hq]
 turns:
   - user: "Сколько я потратил в последнем месяце"
+    expect:
+      kind: clarification
+      options_min: 3
+      pending_action: false
+  - option: "тридцать"
     expect:
       kind: answer
       calls:  # выписка или аналитика (оп. 2 или 4) — обе верны; остатки — нет

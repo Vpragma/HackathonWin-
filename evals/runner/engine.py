@@ -120,8 +120,25 @@ def run_scenario(scenario: Scenario, harness: Harness) -> ScenarioResult:
         for i, turn in enumerate(scenario.turns, 1):
             if isinstance(turn, UserTurn):
                 text = interpolate(turn.user, ctx)
+                option_id = None
+                if turn.option is not None:
+                    opts = (last_obs.response.get("options") or []) if last_obs is not None else []
+                    pick = next(
+                        (
+                            o
+                            for i, o in enumerate(opts, 1)
+                            if turn.option == str(i) or turn.option.lower() in str(o.get("label", "")).lower()
+                        ),
+                        None,
+                    )
+                    if pick is None:
+                        res.failures.append(
+                            f"реплика {i}: нет варианта «{turn.option}» среди {[o.get('label') for o in opts]}"
+                        )
+                        break
+                    option_id = pick.get("id")
                 t0 = time.perf_counter()
-                obs = harness.send(text)
+                obs = harness.send(text, option_id=option_id) if option_id else harness.send(text)
                 res.turn_seconds.append(round(time.perf_counter() - t0, 2))
                 for e in obs.events:
                     if e.get("event") == "llm_call":
