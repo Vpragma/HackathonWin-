@@ -450,8 +450,13 @@ def test_extra_fields_rejected(client: TestClient, ip1: Session, ids: Ids, extra
         {"type": "card_action", "details": {"action": "unblock"}},
         {"type": "card_action", "details": {"action": "block", "new_limit": "99999.00"}},
         {"type": "other", "amount": "1.00", "purpose": "Прочее", "details": {}},
+        # Свои правила (контракт 2.1, H01, H10): создать — кнопкой, удалить или «создать» поверх старого — кодом.
+        {"type": "assistant_rule", "details": {"action": "delete", "rule_id": "rule_x"}},
+        {"type": "assistant_rule", "details": {"action": "create", "kind": "max_payment", "rule_id": "rule_x"}},
     ],
-    ids=lambda d: f"{d['type']}:{d.get('details', {}).get('action', '')}",
+    ids=lambda d: (
+        f"{d['type']}:{d.get('details', {}).get('action', '')}{'+rule_id' if 'rule_id' in d.get('details', {}) else ''}"
+    ),
 )
 def test_confirmation_is_set_by_bank(client: TestClient, ip1: Session, ids: Ids, draft: dict[str, Any]) -> None:
     """Р-10, контракт 1.1: способ подтверждения ставит банк по типу; передать его в запросе нельзя (H05, H08, H09)."""
