@@ -33,15 +33,15 @@ class FakeTelegram:
         self.next_update = 1000
         self.fail_send = False
 
-    def say(self, chat_id: int, message: str) -> None:
+    def say(self, chat_id: int, message: str, *, chat_type: str = "private", from_id: int | None = None) -> None:
         self.next_update += 1
         self.inbox.append(
             {
                 "update_id": self.next_update,
                 "message": {
                     "message_id": self.next_update,
-                    "from": {"id": chat_id, "is_bot": False, "first_name": "Тест"},
-                    "chat": {"id": chat_id, "type": "private"},
+                    "from": {"id": from_id or chat_id, "is_bot": False, "first_name": "Тест"},
+                    "chat": {"id": chat_id, "type": chat_type},
                     "date": 1764054000,
                     "text": message,
                 },
@@ -206,3 +206,30 @@ def test_without_token_bot_is_off(tmp_path):
         assert resp.status_code == 503
         assert s.client.get("/health").status_code == 200
     assert s.app.state.telegram.bot is None
+
+
+@pytest.mark.security
+def test_group_chats_are_refused_and_code_is_not_spent(env):
+    """Замечание security-tester: в группе данные владельца увидели бы все участники."""
+    s, tg = env
+    calls = spy_agent(s)
+    code = link_code(s)
+    group = -100500
+    tg.say(group, f"/start {code}", chat_type="group", from_id=CHAT)
+    tg.say(group, "Сколько у меня денег?", chat_type="supergroup", from_id=CHAT)
+    asyncio.run(s.app.state.telegram.bot.poll_once(timeout=0))
+    replies = [x["text"] for x in tg.sent if x["chat_id"] == group]
+    assert len(replies) == 2 and all("личной переписке" in r for r in replies)
+    assert calls == []
+    assert "привязан" in turn(s, tg, CHAT, f"/start {code}")[0]  # код в группе не потратился
+
+
+@pytest.mark.security
+def test_other_sender_in_linked_chat_is_treated_as_unlinked(env):
+    s, tg = env
+    linked(s, tg)
+    calls = spy_agent(s)
+    tg.say(CHAT, "Сколько у меня денег?", from_id=999)  # в личном чате Telegram так не бывает, но код не полагается
+    asyncio.run(s.app.state.telegram.bot.poll_once(timeout=0))
+    assert tg.sent[-1]["text"] == tx.t("telegram.not_linked")
+    assert calls == []

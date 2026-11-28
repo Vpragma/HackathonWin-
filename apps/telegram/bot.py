@@ -65,13 +65,16 @@ class Handler:
             return self.web_url
         return self.web_url + url if url.startswith("/") else url
 
-    async def reply(self, chat_id: int, message: str) -> str:
+    async def reply(self, chat_id: int, message: str, *, user_id: int | None, chat_type: str = "private") -> str:
         message = (message or "").strip()
-        binding = self.links.get(chat_id)
+        if chat_type != "private":
+            # В группе, супергруппе и канале чужие люди увидели бы данные владельца — там бот не работает вовсе.
+            return text("telegram.private_only", "Я работаю только в личной переписке. Напишите мне напрямую.")
+        binding = self.links.get(chat_id, user_id)
         if message.startswith("/start"):
             code = message[len("/start") :].strip()
-            if code:
-                linked = self.links.redeem(code, chat_id, self.clock())
+            if code and user_id is not None:
+                linked = self.links.redeem(code, chat_id, user_id, self.clock())
                 if linked is not None:
                     return text("telegram.linked", "Готово: Telegram привязан.", client_name=linked.client_name)
             if binding is None:
@@ -164,7 +167,9 @@ class Bot:
             chat_id = (msg.get("chat") or {}).get("id")
             if chat_id is None or not isinstance(msg.get("text"), str):
                 continue
-            answer = await self.handler.reply(int(chat_id), msg["text"])
+            sender = (msg.get("from") or {}).get("id")
+            chat_type = str((msg.get("chat") or {}).get("type") or "")
+            answer = await self.handler.reply(int(chat_id), msg["text"], user_id=sender, chat_type=chat_type)
             await self.api.send_message(int(chat_id), answer)
             handled += 1
         return handled

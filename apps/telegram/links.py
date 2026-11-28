@@ -22,6 +22,7 @@ class Binding:
     access_token: str = field(repr=False)
     session_id: str | None = None
     last_card_url: str | None = None
+    telegram_user_id: int | None = None  # кто именно привязал: сообщения от других отправителей — как без привязки
 
 
 @dataclass
@@ -45,8 +46,8 @@ class LinkStore:
             self._codes[code] = _Pending(binding, expires)
         return code, expires
 
-    def redeem(self, code: str, chat_id: int, now: datetime) -> Binding | None:
-        """Привязать чат по коду. Код одноразовый; просроченный или чужой — None."""
+    def redeem(self, code: str, chat_id: int, user_id: int, now: datetime) -> Binding | None:
+        """Привязать личный чат и его отправителя по коду. Код одноразовый; просроченный или чужой — None."""
         with self._lock:
             pending = self._codes.pop(code, None)
             if pending is None or pending.expires_at <= now:
@@ -56,13 +57,18 @@ class LinkStore:
                 user_label=pending.binding.user_label,
                 client_name=pending.binding.client_name,
                 access_token=pending.binding.access_token,
+                telegram_user_id=user_id,
             )
             self._chats[chat_id] = binding
             return binding
 
-    def get(self, chat_id: int) -> Binding | None:
+    def get(self, chat_id: int, user_id: int | None) -> Binding | None:
+        """Привязка чата — только для того отправителя, который её сделал."""
         with self._lock:
-            return self._chats.get(chat_id)
+            binding = self._chats.get(chat_id)
+        if binding is None or user_id is None or binding.telegram_user_id != user_id:
+            return None
+        return binding
 
     def unlink_client(self, client_id: str) -> int:
         with self._lock:
