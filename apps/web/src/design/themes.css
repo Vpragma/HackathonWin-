@@ -31,6 +31,8 @@
   --color-ok: #17703f;
   --color-warn: #8a5200;
   --color-danger: #b3261e;
+  --color-info: #3f4852;
+  --color-info-surface: #f3f5f4;
   --color-status-executed: #6b2a86;  /* штемпель банка */
   --color-status-executed-surface: #f4edf7;
 
@@ -66,6 +68,8 @@
   --color-warn: #8f5600;
   --color-danger: #c0312a;           /* красный карандаш */
   --color-danger-surface: #fbeae8;
+  --color-info: #1d5fb4;
+  --color-info-surface: #e7effa;
   --color-status-awaiting: #22252a;
   --color-status-signed: #1d5fb4;
   --color-status-executed: #1d5fb4;  /* двойная синяя галочка */
@@ -106,6 +110,8 @@
   --color-ok-surface: #e4f2ea;
   --color-warn: #8a5200;
   --color-danger: #b42318;           /* стоп */
+  --color-info: #121418;             /* справка — «ночью» на полотне, без синевы */
+  --color-info-surface: #f0f1ee;
   --color-status-awaiting: #b83c0a;  /* сигнал: ворота подписи */
   --color-status-awaiting-surface: #fbede6;
   --color-status-signed: #121418;
