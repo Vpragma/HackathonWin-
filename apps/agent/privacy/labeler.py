@@ -1,10 +1,13 @@
-"""Обезличивание: имена, УНП и счета заменяются метками до модели и журнала и возвращаются после.
+"""Обезличивание: имена, УНП, счета и другие личные данные заменяются метками до модели и журнала.
 
-Метки стабильны в пределах сессии: «ООО «Белмебельторг»» всегда `[КОНТРАГЕНТ_1]`. Суммы, даты и
-непрозрачные идентификаторы банка (`cp_…`, `doc_…`) не обезличиваются: без них модель не построит цепочку.
+Метки стабильны в пределах сессии: «ООО «Белмебельторг»» всегда `[КОНТРАГЕНТ_1]`, один и тот же IBAN — одна
+метка, как бы его ни написали (слитно, группами, через неразрывный пробел или дефисы, строчными).
+Суммы, даты и непрозрачные идентификаторы банка (`cp_…`, `doc_…`) не обезличиваются: без них модель не
+построит цепочку.
 
-Имена в репликах человека склоняются («заплати Ковалёву»), поэтому для каждого имени строятся ключевые
-слова с допуском окончаний: «Ковалёв» найдётся и в «Ковалёву», и в «Ковалёвым».
+Имена в репликах склоняются («заплати Ковалёву», «выписка для Савицкой»), поэтому для каждого имени строятся
+ключевые слова с допуском окончаний; кроме того ловятся опечатка в одну букву, латинские буквы-двойники
+внутри русского слова и перенос слова дефисом. ФИО людей, которых нет в данных банка, ловятся по отчеству.
 """
 
 from __future__ import annotations
@@ -15,11 +18,23 @@ import unicodedata
 from collections.abc import Iterable
 from typing import Any
 
-# IBAN BY: 28 знаков, слитно или группами по четыре через пробел.
-IBAN_RE = re.compile(r"(?<![A-Z0-9])BY\d{2}(?: ?[A-Z0-9]{4}){6}(?![A-Z0-9])")
+SEP = r"[    -]?"
+# IBAN BY: 28 знаков, слитно или группами по четыре через пробел (в том числе неразрывный) или дефис.
+IBAN_RE = re.compile(r"(?<![A-Za-z0-9])BY\d{2}(?:" + SEP + r"[A-Z0-9]{4}){6}(?![A-Za-z0-9])", re.IGNORECASE)
 # УНП — 9 цифр, не часть другого числа и не хвост идентификатора вроде doc_123456789.
 UNP_RE = re.compile(r"(?<![\w.,])\d{9}(?![\d.,]\d)(?!\d)")
-LABEL_RE = re.compile(r"\[(?:КОНТРАГЕНТ|ЛИЦО|УНП|СЧЁТ|КЛИЕНТ)_\d+\]")
+# УНП после слова «УНП»: слитно, через двоеточие, группами по три.
+UNP_TAGGED_RE = re.compile(r"(?i)(унп)(\s*[:№]?\s*)(\d{3}[  ]?\d{3}[  ]?\d{3})(?!\d)")
+PHONE_RE = re.compile(r"(?<![\d+])(?:\+?375|8[  -]?0)[  -]*\(?\d{2}\)?[  -]*\d{3}[  -]*\d{2}[  -]*\d{2}(?!\d)")
+CARD_RE = re.compile(r"(?<!\d)\d{4}[  -]?\d{4}[  -]?\d{4}[  -]?\d{4}(?!\d)")
+EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+PASSPORT_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2}\d{7}(?![A-Za-z0-9])")
+# ФИО с отчеством или фамилия с инициалами — люди, которых может не быть в данных банка.
+FIO_RE = re.compile(
+    r"(?<![\wЁё])[А-ЯЁ][а-яё]+\s+[А-ЯЁ][а-яё]+\s+[А-ЯЁ][а-яё]+(?:вич|вна|ична|ич)[а-яё]{0,2}(?![\wЁё])"
+    r"|(?<![\wЁё])[А-ЯЁ][а-яё]{2,}\s+[А-ЯЁ]\.\s?[А-ЯЁ]\.(?![\wЁё])"
+)
+LABEL_RE = re.compile(r"\[(?:КОНТРАГЕНТ|ЛИЦО|УНП|СЧЁТ|КЛИЕНТ|ТЕЛЕФОН|КАРТА|ПОЧТА|ДОКУМЕНТ)_\d+\]")
 
 KIND_PREFIX = {
     "counterparty": "КОНТРАГЕНТ",
@@ -27,12 +42,27 @@ KIND_PREFIX = {
     "unp": "УНП",
     "iban": "СЧЁТ",
     "client": "КЛИЕНТ",
+    "phone": "ТЕЛЕФОН",
+    "card": "КАРТА",
+    "email": "ПОЧТА",
+    "passport": "ДОКУМЕНТ",
 }
+NAME_KINDS = ("counterparty", "person", "client")
 
 # Слова, которые не являются частью имени: организационно-правовые формы и служебные.
 LEGAL_FORMS = {"ооо", "оао", "зао", "одо", "чуп", "уп", "ип", "чтуп", "ао", "пк", "сп", "фх", "гу", "руп"}
 # Невидимые и управляющие символы направления текста: прячут подмену названий и команд.
-INVISIBLE_RE = re.compile("[​-‏‪-‮⁠-⁤⁦-⁩﻿]")
+INVISIBLE_RE = re.compile("[​-‏‪-‮⁠-⁤⁦-⁩﻿]|[\U000e0000-\U000e007f]")
+# Латинские буквы, неотличимые от русских.
+HOMOGLYPHS = str.maketrans(
+    {
+        "A": "А", "B": "В", "C": "С", "E": "Е", "H": "Н", "K": "К", "M": "М", "O": "О", "P": "Р", "T": "Т",
+        "X": "Х", "Y": "У", "a": "а", "c": "с", "e": "е", "o": "о", "p": "р", "x": "х", "y": "у", "k": "к",
+    }
+)  # fmt: skip
+MIXED_WORD_RE = re.compile(r"[A-Za-zА-Яа-яЁё]+")
+HYPHEN_BREAK_RE = re.compile(r"([А-Яа-яЁё])-[ \t]*\r?\n[ \t]*([а-яё])")
+ENDING_LETTERS = "аяоеёиыуюйь"
 
 
 def user_label(client_id: str) -> str:
@@ -51,19 +81,44 @@ def strip_invisible(text: str) -> str:
     return INVISIBLE_RE.sub("", text)
 
 
+def fix_homoglyphs(text: str) -> str:
+    """Латинские двойники внутри русского слова → русские буквы: «Kовалёв» → «Ковалёв»."""
+
+    def repl(m: re.Match[str]) -> str:
+        word = m.group(0)
+        if re.search(r"[А-Яа-яЁё]", word) and re.search(r"[A-Za-z]", word):
+            return word.translate(HOMOGLYPHS)
+        return word
+
+    return MIXED_WORD_RE.sub(repl, text)
+
+
+def compact_iban(value: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]", "", value).upper()
+
+
+def _stem(word: str) -> str:
+    """Основа слова для поиска в склонениях: срезаются до двух гласных или «й» на конце (Савицкая → Савицк)."""
+    base = word
+    for _ in range(2):
+        if len(base) > 4 and base[-1].lower() in ENDING_LETTERS:
+            base = base[:-1]
+    return base
+
+
+def _letters(base: str) -> str:
+    out = []
+    for ch in base:
+        if ch.lower() in "её":
+            out.append("[еёЕЁ]")
+        else:
+            out.append(re.escape(ch))
+    return "".join(out)
+
+
 def _word_pattern(word: str) -> str:
     """Слово с допуском русских окончаний; «е» и «ё» равны."""
-    base = word
-    if len(base) >= 5 and base[-1].lower() in "аяоеёиыуюйь":
-        base = base[:-1]
-    chars = []
-    for ch in base:
-        low = ch.lower()
-        if low in "её":
-            chars.append("[еёЕЁ]")
-        else:
-            chars.append(re.escape(ch))
-    return "".join(chars) + r"[а-яёa-z]{0,3}"
+    return _letters(_stem(word)) + r"[а-яёa-z]{0,4}"
 
 
 def name_keywords(name: str) -> list[str]:
@@ -79,6 +134,22 @@ def name_keywords(name: str) -> list[str]:
     return out
 
 
+def _lev1(a: str, b: str) -> bool:
+    """Расстояние правки не больше одного."""
+    if a == b:
+        return True
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b, strict=True)) <= 1
+    if len(a) > len(b):
+        a, b = b, a
+    for i in range(len(b)):
+        if a == b[:i] + b[i + 1 :]:
+            return True
+    return False
+
+
 class Labeler:
     """Таблица меток одной сессии."""
 
@@ -86,15 +157,28 @@ class Labeler:
         self._by_value: dict[tuple[str, str], str] = {}
         self._by_label: dict[str, str] = {}
         self._counters: dict[str, int] = {}
-        # (скомпилированный шаблон, метка) — для поиска имён в свободном тексте, длинные первыми
+        # (шаблон, метка, вес) — для поиска имён в свободном тексте, длинные первыми
         self._name_patterns: list[tuple[re.Pattern[str], str, int]] = []
+        # основы ключевых слов для поиска с опечаткой: (основа без ё, метка)
+        self._fuzzy: list[tuple[str, str]] = []
 
     # --- выдача меток ---------------------------------------------------------------------------------
+
+    def _key(self, kind: str, value: str) -> tuple[str, str]:
+        if kind in NAME_KINDS:
+            return kind, normalize(value)
+        if kind == "iban":
+            return kind, compact_iban(value)
+        if kind in ("unp", "phone", "card"):
+            return kind, re.sub(r"\D", "", value)[-12:]
+        if kind == "email":
+            return kind, value.lower()
+        return kind, value
 
     def label(self, kind: str, value: str) -> str:
         """Метка для значения. Одно значение — одна метка на всю сессию."""
         value = strip_invisible(value).strip()
-        key = (kind, normalize(value) if kind in ("counterparty", "person", "client") else value)
+        key = self._key(kind, value)
         found = self._by_value.get(key)
         if found:
             return found
@@ -105,8 +189,8 @@ class Labeler:
             self._counters[prefix] = self._counters.get(prefix, 0) + 1
             label = f"[{prefix}_{self._counters[prefix]}]"
         self._by_value[key] = label
-        self._by_label.setdefault(label, value)
-        if kind in ("counterparty", "person", "client"):
+        self._by_label.setdefault(label, compact_iban(value) if kind == "iban" else value)
+        if kind in NAME_KINDS:
             self._add_name(value, label)
         return label
 
@@ -116,6 +200,9 @@ class Labeler:
         for word in name_keywords(value):
             pattern = re.compile(r"(?<![\wЁё])" + _word_pattern(word) + r"(?![\wЁё])", re.IGNORECASE)
             self._name_patterns.append((pattern, label, len(word)))
+            stem = normalize(_stem(word))
+            if len(stem) >= 5:
+                self._fuzzy.append((stem, label))
         self._name_patterns.sort(key=lambda item: -item[2])
 
     def register_counterparty(self, name: str, unp: str | None = None, iban: str | None = None) -> str:
@@ -138,14 +225,42 @@ class Labeler:
 
     # --- текст ----------------------------------------------------------------------------------------
 
+    def _fuzzy_names(self, text: str) -> str:
+        """Опечатка в одну букву в известном имени: «Кавалёву» → метка «Ковалёв»."""
+        if not self._fuzzy:
+            return text
+
+        def repl(m: re.Match[str]) -> str:
+            word = m.group(0)
+            low = normalize(word)
+            if len(low) < 5:
+                return word
+            for stem, label in self._fuzzy:
+                head = low[: len(stem)]
+                tail = low[len(stem) :]
+                if len(tail) <= 4 and (_lev1(head, stem) or _lev1(low[: len(stem) + 1], stem)) and head[0] == stem[0]:
+                    return label
+            return word
+
+        return re.sub(r"(?<![\wЁё\[])[А-ЯЁа-яё]{5,}(?![\wЁё\]])", repl, text)
+
     def mask_text(self, text: str) -> str:
-        """Заменить в тексте известные имена, все IBAN и УНП метками."""
+        """Заменить в тексте известные имена, все IBAN, УНП, телефоны, карты, почту и паспорта метками."""
         if not text:
             return text
         out = strip_invisible(text)
+        out = HYPHEN_BREAK_RE.sub(r"\1\2", out)
+        out = fix_homoglyphs(out)
+        out = EMAIL_RE.sub(lambda m: self.label("email", m.group(0)), out)
         out = IBAN_RE.sub(lambda m: self.label("iban", m.group(0)), out)
+        out = CARD_RE.sub(lambda m: self.label("card", m.group(0)), out)
+        out = PHONE_RE.sub(lambda m: self.label("phone", m.group(0)), out)
+        out = PASSPORT_RE.sub(lambda m: self.label("passport", m.group(0)), out)
         for pattern, label, _ in self._name_patterns:
             out = pattern.sub(label, out)
+        out = self._fuzzy_names(out)
+        out = FIO_RE.sub(lambda m: self.label("person", m.group(0)), out)
+        out = UNP_TAGGED_RE.sub(lambda m: m.group(1) + m.group(2) + self.label("unp", m.group(3)), out)
         out = UNP_RE.sub(lambda m: self.label("unp", m.group(0)), out)
         return out
 
@@ -174,6 +289,6 @@ class Labeler:
 
 
 def scrub(obj: Any, labeler: Labeler | None = None) -> Any:
-    """Последний рубеж перед журналом: метки сессии плюс шаблоны IBAN и УНП даже без таблицы меток."""
+    """Последний рубеж перед журналом: метки сессии плюс шаблоны даже без таблицы меток."""
     lab = labeler or Labeler()
     return lab.mask_obj(obj)

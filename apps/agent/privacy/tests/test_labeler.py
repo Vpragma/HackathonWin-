@@ -79,3 +79,50 @@ def test_user_label_is_stable_and_opaque():
     assert user_label("cl_1") == user_label("cl_1")
     assert user_label("cl_1") != user_label("cl_2")
     assert "cl_1" not in user_label("cl_1")
+
+
+def test_genitive_adjectival_surname_and_client():
+    lab = Labeler()
+    lab.label("client", "ИП Савицкая Алина Викторовна")
+    assert "Савицк" not in lab.mask_text("Выписка для ИП Савицкой за ноябрь")
+
+
+def test_iban_any_separator_and_case_is_one_label():
+    lab = Labeler()
+    a = lab.mask_text("BY91XUCB30130000000000000005")
+    b = lab.mask_text("BY91 XUCB 3013 0000 0000 0000 0005")
+    c = lab.mask_text("by91xucb30130000000000000005")
+    d = lab.mask_text("BY91-XUCB-3013-0000-0000-0000-0005")
+    assert a == b == c == d == "[СЧЁТ_1]"
+
+
+def test_unp_glued_and_grouped():
+    lab = Labeler()
+    assert "993000023" not in lab.mask_text("УНП993000023")
+    assert "993 000 023" not in lab.mask_text("УНП: 993 000 023")
+
+
+def test_phones_cards_email_passport_and_unknown_person():
+    lab = Labeler()
+    text = (
+        "Позвони +375 29 123-45-67 или 80291234567, карта 4255 1900 1234 5678, почта info@belmebeltorg.example, "
+        "паспорт MP1234567, директор Петров Иван Иванович"
+    )
+    masked = lab.mask_text(text)
+    for leaked in ("123-45-67", "80291234567", "4255", "belmebeltorg", "MP1234567", "Петров"):
+        assert leaked not in masked, leaked
+
+
+def test_typo_homoglyph_and_hyphen_break():
+    lab = Labeler()
+    lab.register_counterparty("ИП Ковалёв Сергей Михайлович")
+    lab.register_counterparty("ООО «Белмебельторг»")
+    assert "авалёв" not in lab.mask_text("Кавалёву 800 за аренду")
+    assert "валёв" not in lab.mask_text("Kовалёв выставил счёт")  # латинская K
+    assert "торг" not in lab.mask_text("Белмебель-\nторг прислал акт")
+
+
+def test_amounts_and_dates_still_survive_new_patterns():
+    lab = Labeler()
+    text = "Сумма 1 250,00 BYN, 20.11.2026, № 418, остаток 4870.40"
+    assert lab.mask_text(text) == text
