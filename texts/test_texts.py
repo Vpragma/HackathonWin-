@@ -421,3 +421,17 @@ def test_template_summary_reason_has_text_except_no_model():
                 assert reason not in labels
             else:
                 assert labels.get(reason, "").strip(), f"{section}.summary_reasons.{reason}"
+
+
+def test_categories_start_with_capital_letter():
+    # Строка ответа о тратах начинается с категории: «Аренда — 800,00 BYN» (hq-answers, Р-50).
+    for key, text in AGENT["categories"].items():
+        if not key.startswith("_"):
+            assert text[:1].isupper(), f"categories.{key}: «{text}»"
+
+
+def test_answer_about_money_has_one_number_first():
+    # Р-50: на вопрос «сколько потратил» — одно число первой строкой; Р-51: неоднозначный период — вопрос.
+    assert "{amount}" in AGENT["summary"]["spent"] and "{date_from}" in AGENT["summary"]["spent"]
+    period = AGENT["clarify"]["period"]
+    assert period["question_ambiguous"].strip() and "{phrase}" in period["why_ambiguous"]

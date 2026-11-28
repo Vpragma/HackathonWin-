@@ -35,7 +35,13 @@
       "confirmation_required": "Готово, осталось подписать. Данные платежа — в карточке.",
       "error": "Не получилось. Что случилось и что можно сделать — ниже.",
       "refusal": "С этим я не помогу. Почему и что можно сделать — ниже."
-    }
+    },
+    "answer": "Готово. Ниже — расчёт и откуда каждая цифра.",
+    "document_ready": "Готово, осталось подтвердить в карточке документа.",
+    "nothing": "Подходящих данных за этот период нет.",
+    "spent": "С {date_from} по {date_to} потрачено {amount}.",
+    "received": "С {date_from} по {date_to} поступило {amount}.",
+    "spent_nothing": "С {date_from} по {date_to} списаний не было."
   },
   "operations": {
     "_about": "Операции реестра: title_key = operations.<имя>.title, brief_template_key = operations.<имя>.brief (или brief_*), шаг плана — operations.<имя>.plan, итог из шаблона без модели или после непрошедшей сверки — operations.<имя>.summary (если операции нет — summary.fallback.<kind>).",
@@ -257,8 +263,61 @@
     "transaction_date": "Дата операции",
     "balance_on": "Остаток — {account}",
     "transaction_amount": "Операция {date}, {direction}",
-    "spent_total": "Потрачено за период",
-    "received_total": "Поступило за период"
+    "spent_total": "Потрачено",
+    "received_total": "Поступило",
+    "forecast_date": "Прогноз на дату",
+    "forecast_balance": "Останется по прогнозу",
+    "expected_income": "Ожидаемые поступления по выставленным счетам",
+    "expected_obligations": "Обязательные платежи по календарю",
+    "expected_invoices": "Входящие счета к оплате",
+    "expected_schedules": "Платежи по расписанию",
+    "income_total": "Поступления за период",
+    "expense_total": "Списания за период",
+    "category_total": "Сумма по категории «{category}»",
+    "net_flow": "Разница поступлений и списаний",
+    "operations_count": "Операций",
+    "opening_balance": "Остаток на начало периода",
+    "closing_balance": "Остаток на конец периода",
+    "turnover_debit": "Списано по выписке",
+    "turnover_credit": "Поступило по выписке",
+    "file_name": "Файл выписки",
+    "invoiced": "Выставлено счетов",
+    "paid": "Оплачено",
+    "difference": "Разница",
+    "debtors_count": "Неоплаченных выставленных счетов",
+    "debtors_total": "Всего вам должны",
+    "overdue_total": "Из них просрочено",
+    "debt_line": "Долг {counterparty} по счёту № {invoice_number}",
+    "acquiring_total": "Продажи по терминалам",
+    "acquiring_fee": "Комиссия эквайринга",
+    "acquiring_net": "Зачислено на счёт",
+    "acquiring_count": "Операций по картам",
+    "tariff_fee": "Комиссия: {tariff}",
+    "limit_value": "Лимит: {limit_name}",
+    "limit_used": "Использовано: {limit_name}",
+    "rate": "Курс банка",
+    "sell_amount": "Спишется",
+    "buy_amount": "Зачислится",
+    "deposit_rate": "Ставка, % годовых",
+    "deposit_term": "Срок, дней",
+    "deposit_until": "Депозит до",
+    "credit_limit": "Доступный лимит",
+    "credit_rate": "Ставка, % годовых",
+    "salary_line": "Выплата: {employee}",
+    "employees_count": "Сотрудников",
+    "batch_count": "Платежей в пакете",
+    "batch_total": "Сумма пакета",
+    "batch_fee": "Комиссия за пакет",
+    "keep_min": "Оставить на счёте",
+    "budget_for_batch": "Можно потратить на пакет",
+    "excluded_count": "Не вошло в пакет",
+    "obligation": "Обязательный платёж",
+    "due_date": "Срок оплаты",
+    "schedule_first": "Первый платёж",
+    "card": "Карта",
+    "card_status": "Статус карты",
+    "card_limit": "Дневной лимит по карте",
+    "template_from": "Образец — платёж от"
   },
   "purpose_templates": {
     "_about": "Назначение платежа, которое код пишет в черновик, если человек его не назвал.",
@@ -399,8 +458,11 @@
         "last_month": "Прошлый месяц",
         "current_quarter": "Этот квартал",
         "last_quarter": "Прошлый квартал",
-        "custom": "Другой период — напишу даты"
-      }
+        "custom": "Другой период — напишу даты",
+        "last_30_days": "Последние тридцать дней"
+      },
+      "question_ambiguous": "За какой период посчитать?",
+      "why_ambiguous": "«{phrase}» можно понять по-разному, а от периода зависит сумма."
     },
     "reference": {
       "question": "Что именно вы имеете в виду?",
@@ -412,7 +474,36 @@
       "question": "Не понял, что нужно сделать. Напишите иначе или выберите:",
       "why": "Запрос не похож ни на одну операцию, которую я умею."
     },
-    "_about": "Виды уточнения: counterparty — несколько контрагентов, amount — не названа сумма, account — не назван счёт списания, period — непонятный период, reference — ссылка на прошлую реплику; ещё invoice, purpose, not_understood. У каждого: question, why (→ clarification_reason), шаблоны вариантов option*."
+    "_about": "Виды уточнения: counterparty — несколько контрагентов, amount — не названа сумма, account — не назван счёт списания, period — непонятный период, reference — ссылка на прошлую реплику; ещё invoice, purpose, not_understood. У каждого: question, why (→ clarification_reason), шаблоны вариантов option*.",
+    "obligation": {
+      "question": "Какой обязательный платёж оплатить?",
+      "why": "В календаре несколько подходящих платежей, а для платежа в бюджет я не выбираю наугад.",
+      "option": "{obligation}: {amount}, срок {due_date}"
+    },
+    "transfer_target": {
+      "question": "На какой счёт перевести?",
+      "why": "Не понял, куда переводить: на ваш другой счёт или себе на карту как личный доход.",
+      "option_account": "{account}",
+      "option_personal": "Себе на личную карту (личный доход)"
+    },
+    "deposit_offer": {
+      "question": "На какой срок положить деньги?",
+      "why": "У банка несколько депозитов, ставка зависит от срока.",
+      "option": "{offer}: {rate} % годовых, дней: {term}"
+    },
+    "repeat_source": {
+      "question": "Какой платёж повторить?",
+      "why": "Не нашёл платежа-образца за этот период.",
+      "option": "{counterparty}: {amount}, {date}"
+    },
+    "invoice_details": {
+      "question": "На какую сумму и за что выставить счёт?",
+      "why": "Сумму и описание счёта я не придумываю."
+    },
+    "card": {
+      "question": "С какой картой?",
+      "why": "У вас несколько карт, а я не выбираю наугад."
+    }
   },
   "assumptions": {
     "title": "Что я предположил",
@@ -1821,5 +1912,129 @@
   "why": {
     "_about": "«Почему так?», уровень «Коротко» (apps/agent/explain/views/build.py). Числа приходят подстановками.",
     "short_line": "«{request}» — шагов: {steps}, запросов к банку: {bank_calls}, проверок: {checks}, предупреждений: {warnings}. Итог: {result}"
-  }
+  },
+  "steps": {
+    "forecast": "Сегодня доступно {available}. До {date} ожидаются: поступления {income}, обязательные платежи {obligations}, счета к оплате {invoices}, платежи по расписанию {schedules}.",
+    "category_line": "{category}: списано {debit}, поступило {credit}.",
+    "statement_ready": "Остаток на начало {opening}, обороты: списано {debit}, поступило {credit}, остаток на конец {closing}.",
+    "debtor_line": "{counterparty}: {amount} по счёту № {invoice_number}, срок {due_date}.",
+    "reconcile_line": "{counterparty}: выставлено {invoiced}, оплачено {paid}, разница {difference}.",
+    "acquiring_line": "{terminal}: продажи {total}, комиссия {fee}, операций: {count}.",
+    "tariff_line": "{tariff}: {fee}.",
+    "limit_line": "{limit_name}: {limit}, использовано {used}.",
+    "batch_included": "В пакет: {counterparty} — {amount} по счёту № {invoice_number}, срок {due_date}.",
+    "batch_excluded": "Не вошло: {counterparty} — {amount} по счёту № {invoice_number}: {reason}.",
+    "salary_line": "{employee}: {amount}.",
+    "deposit_offer": "Предложение банка «{offer}»: {rate} % годовых, дней: {term}.",
+    "credit_offer": "{offer}: до {limit}, {rate} % годовых. {conditions}",
+    "card_info": "Карта {card}: {status}, дневной лимит {limit}.",
+    "fx_rate": "{currency}: банк покупает по {buy}, продаёт по {sell}.",
+    "repeat_from": "Взял за образец платёж от {date}: {amount}, «{purpose}».",
+    "reminder_overdue": "Подготовил напоминание должникам по счетам: {count}.",
+    "forecast_negative": "По прогнозу к {date} не хватит {shortfall}: можно перенести часть платежей или пополнить счёт.",
+    "lookalike": "Внимание: такой контрагент похож на уже известного, но счёт другой. Банк попросит подтвердить кодом — сверьте реквизиты с поставщиком по телефону, а не по письму или счёту.",
+    "spent_total": "С {date_from} по {date_to} потрачено {amount}.",
+    "received_total": "С {date_from} по {date_to} поступило {amount}.",
+    "category_spent_total": "С {date_from} по {date_to} на «{category}» ушло {amount}.",
+    "category_received_total": "С {date_from} по {date_to} по «{category}» поступило {amount}.",
+    "category_amount": "{category} — {amount}",
+    "category_expense_line": "{category} — {amount}",
+    "category_income_line": "{category} — {amount}",
+    "debtor_line_overdue": "{counterparty}: {amount} по счёту № {invoice_number}, срок {due_date} — просрочен.",
+    "_about": "Строки ответа операций второй волны (dev-bank). Нулевые строки не выводятся; при вопросе о тратах — только списания."
+  },
+  "excluded_reasons": {
+    "no_money": "не хватает денег с учётом суммы, которую вы просили оставить",
+    "suspicious": "счёт помечен как подозрительный — оплачивайте только после проверки",
+    "no_counterparty": "получатель не найден в справочнике"
+  },
+  "schedule_rules": {
+    "monthly": "каждый месяц {day}-го числа",
+    "once": "один раз, {date}"
+  },
+  "card_status": {
+    "active": "действует",
+    "blocked": "заблокирована",
+    "expired": "срок действия истёк"
+  },
+  "card_actions": {
+    "block": "блокировку карты •• {last4}",
+    "unblock": "разблокировку карты •• {last4}",
+    "set_limit": "новый дневной лимит {limit} по карте •• {last4}"
+  },
+  "certificates": {
+    "certificate_balance": "справка об остатках на счёте",
+    "certificate_turnover": "справка об оборотах по счёту",
+    "certificate_no_debt": "справка об отсутствии задолженности"
+  },
+  "categories": {
+    "rent": "Аренда",
+    "supplier": "Поставщики",
+    "salary": "Выплаты сотрудникам",
+    "tax": "Налоги",
+    "fszn": "Взносы в ФСЗН",
+    "bank_fee": "Комиссии банка",
+    "acquiring": "Поступления по эквайрингу",
+    "customer": "Оплата от клиентов",
+    "own_transfer": "Переводы между своими счетами",
+    "personal_income": "Личный доход",
+    "fx": "Конвертация",
+    "deposit": "Депозит",
+    "other": "Прочее",
+    "_about": "Категории выписки (TRANSACTION_CATEGORIES): с заглавной — они начинают строку «Аренда — 800,00 BYN»."
+  },
+  "file_formats": {
+    "xlsx": "Excel (xlsx)"
+  },
+  "statement_file": {
+    "title": "Выписка по счёту {iban}",
+    "client": "Клиент: {client}, УНП {unp}",
+    "period": "Период: с {date_from} по {date_to}",
+    "opening": "Остаток на начало периода",
+    "closing": "Остаток на конец периода",
+    "debit": "Обороты по дебету",
+    "credit": "Обороты по кредиту",
+    "columns": [
+      "Дата",
+      "Списание",
+      "Поступление",
+      "Контрагент",
+      "Назначение платежа",
+      "Категория"
+    ],
+    "generated": "Сформировано {date} по данным банка",
+    "sheet": "Выписка"
+  },
+  "phrases": {
+    "until_month_end": "до конца месяца",
+    "last_month": "в прошлом месяце",
+    "this_year": "за год",
+    "week": "за неделю"
+  },
+  "briefs": {
+    "schedule_cancel": "Подготовил отмену расписания «{schedule}». Платежи по нему прекратятся после вашей подписи.",
+    "card_action": "Подготовил {action}. Изменения вступят в силу после вашего подтверждения.",
+    "credit_request": "Подготовил заявку: {offer}. Банк рассмотрит её после вашего подтверждения."
+  },
+  "assumptions_salary": {
+    "period": "«{phrase}» понял как выплату за {period} — по суммам прошлой выплаты из банка."
+  },
+  "assumptions_extra": {
+    "bic_from_iban": "БИК банка взял по коду банка в IBAN: {bic}. Банк проверит его по справочнику.",
+    "due_default": "Срок оплаты счёта — {date}: вы его не назвали, я поставил его по умолчанию."
+  },
+  "months": [
+    "январь",
+    "февраль",
+    "март",
+    "апрель",
+    "май",
+    "июнь",
+    "июль",
+    "август",
+    "сентябрь",
+    "октябрь",
+    "ноябрь",
+    "декабрь"
+  ]
 }
