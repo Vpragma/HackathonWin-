@@ -362,3 +362,12 @@ def test_exported_schemas_are_up_to_date():
         path = export_schemas.SCHEMA_DIR / filename
         assert path.exists(), f"нет файла {filename}"
         assert path.read_text(encoding="utf-8") == content, f"{filename} устарел"
+
+
+def test_view_refers_to_facts_and_carries_no_numbers_of_its_own():
+    """Р-48: в раскладке ответа нет своих чисел — только ссылки на факты."""
+    view = agent_response.ResponseView(headline_fact_id="f1", table_fact_ids=["f2", "f3"], total_fact_id="f4")
+    response = agent_response.AgentResponse(kind="answer", trace_id="t", session_id="s", summary="Готово.", view=view)
+    assert response.view.table_fact_ids == ["f2", "f3"]
+    for name in agent_response.ResponseView.model_fields:
+        assert name.endswith(("_id", "_ids", "_label", "_text", "_url", "_name")), name

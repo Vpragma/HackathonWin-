@@ -161,6 +161,20 @@ class SummaryPart(Model):
     fact_id: str | None = None
 
 
+class ResponseView(Model):
+    """Как показать ответ-чтение: главное число, строки таблицы, итог. Собирает код обработчика операции,
+    не модель: интерфейс не угадывает, какой факт главный.
+    """
+
+    headline_fact_id: str | None = Field(default=None, description="Главное число ответа")
+    headline_label: str = Field(default="", description="«Потратили за октябрь» — из texts/")
+    table_fact_ids: list[str] = Field(default_factory=list, description="Строки таблицы по порядку")
+    total_fact_id: str | None = Field(default=None, description="Строка «Итого»; считает код в Decimal")
+    period_text: str | None = Field(default=None, description="«01.10.2026–31.10.2026» — точные даты периода")
+    file_url: str | None = Field(default=None, description="Ссылка на файл, если ответ — файл (выписка)")
+    file_name: str | None = None
+
+
 class PendingAction(Model):
     """Черновик ждёт подписи. Поля карточки интерфейс берёт у банка по номеру черновика, а не отсюда."""
 
@@ -224,6 +238,7 @@ class AgentResponse(Model):
     facts: list[Fact] = Field(default_factory=list)
     checks: list[Check] = Field(default_factory=list)
     assumptions: list[Assumption] = Field(default_factory=list)
+    view: ResponseView | None = Field(default=None, description="Подсказка раскладки для ответов-чтений")
     options: list[Option] = Field(default_factory=list, description="Для kind=clarification")
     clarification_reason: str | None = Field(default=None, description="Почему возник вопрос")
     pending_action: PendingAction | None = Field(default=None, description="Для kind=confirmation_required")

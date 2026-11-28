@@ -206,6 +206,18 @@
           "default": 0,
           "title": "Turn",
           "type": "integer"
+        },
+        "view": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResponseView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Подсказка раскладки для ответов-чтений"
         }
       },
       "required": [
@@ -1261,6 +1273,91 @@
       ],
       "title": "RequestState",
       "type": "string"
+    },
+    "ResponseView": {
+      "description": "Как показать ответ-чтение: главное число, строки таблицы, итог. Собирает код обработчика операции,\nне модель: интерфейс не угадывает, какой факт главный.",
+      "properties": {
+        "file_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "File Name"
+        },
+        "file_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ссылка на файл, если ответ — файл (выписка)",
+          "title": "File Url"
+        },
+        "headline_fact_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Главное число ответа",
+          "title": "Headline Fact Id"
+        },
+        "headline_label": {
+          "default": "",
+          "description": "«Потратили за октябрь» — из texts/",
+          "title": "Headline Label",
+          "type": "string"
+        },
+        "period_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "«01.10.2026–31.10.2026» — точные даты периода",
+          "title": "Period Text"
+        },
+        "table_fact_ids": {
+          "description": "Строки таблицы по порядку",
+          "items": {
+            "type": "string"
+          },
+          "title": "Table Fact Ids",
+          "type": "array"
+        },
+        "total_fact_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Строка «Итого»; считает код в Decimal",
+          "title": "Total Fact Id"
+        }
+      },
+      "title": "ResponseView",
+      "type": "object"
     },
     "SessionHistory": {
       "properties": {
