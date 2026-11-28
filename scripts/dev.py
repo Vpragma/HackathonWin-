@@ -344,7 +344,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true", help="поднять, проверить, погасить; итог DEV=OK|FAIL")
     parser.add_argument("--no-browser", action="store_true", help="не открывать браузер")
     parser.add_argument("--stub", action="store_true", help="модель-заглушка, даже если ключ есть")
-    parser.add_argument("--public", action="store_true", help="без пульта сбоев: /bank/api/_service/* закрыт (404)")
+    parser.add_argument(
+        "--public",
+        action="store_true",
+        help="режим «попробуйте сами»: профиль public, без пульта сбоев — /bank/api/_service/* закрыт (404)",
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--release", action="store_true", help="интерфейс — сборка для показа (у человека по умолчанию)")
     mode.add_argument("--dev", action="store_true", help="интерфейс — сервер разработки Vite (у ролей по умолчанию)")
@@ -404,6 +408,8 @@ def main(argv: list[str] | None = None) -> int:
         return fail(2)
 
     env = service_env(profile, stub=args.stub or args.check, console=not args.public)
+    if args.public:
+        env["HW_PROFILE"] = "public"  # Р-42: режим «попробуйте сами» — профиль public
     front = next((u for u in units if u.name == "web"), None)
     if front is not None and web_mode == "release":
         ok, note = ensure_build(env)

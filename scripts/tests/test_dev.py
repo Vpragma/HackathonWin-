@@ -131,6 +131,15 @@ def test_service_env_has_addresses_and_stub():
 
 
 @pytest.mark.security
+def test_only_human_launch_gets_live_profile():
+    """Р-42: настоящая модель — только в профилях demo и public. Запуск роли и проверки — свой профиль."""
+    human = dev.service_env(hwcommon.profile_for_base(8100), stub=False)
+    assert human["HW_PROFILE"] == "demo"
+    for base in (8200, 8210, 8240, 8260):
+        assert dev.service_env(hwcommon.profile_for_base(base), stub=False)["HW_PROFILE"] not in ("demo", "public")
+
+
+@pytest.mark.security
 def test_service_key_is_random_per_run(monkeypatch):
     """Р-37: у служебного ключа нет значения из репозитория — каждый запуск получает свой."""
     monkeypatch.delenv("HW_BANK_SERVICE_KEY", raising=False)
