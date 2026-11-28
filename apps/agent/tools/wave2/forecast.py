@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 from pydantic import Field
 
@@ -13,7 +13,7 @@ from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import Z, money, pick_account, set_view, sum_money, target_date, wlabel, wt
 from apps.common.agent_response import Assumption
-from apps.common.money import Currency, format_date
+from apps.common.money import Currency, format_date, q
 from apps.common.operations import RiskClass
 
 
@@ -41,7 +41,7 @@ async def forecast_balance(ctx: OpContext, args: ForecastBalanceInput) -> OpResu
     until = target_date(args.period, args.until, ctx.today)
     if until < ctx.today:
         until = ctx.today
-    acc = await pick_account(ctx, args.account_id, Currency.BYN, "forecast_balance", result)
+    acc = await pick_account(ctx, args.account_id, Currency.BYN, "forecast_balance")
     if isinstance(acc, OpResult):
         return acc
     step = ctx.step_id
@@ -56,7 +56,12 @@ async def forecast_balance(ctx: OpContext, args: ForecastBalanceInput) -> OpResu
     duties = sum_money(o.amount for o in obligations if o.status != "paid" and o.due_date <= until)
     planned = sum_money(s.amount for s in schedules if s.from_account_id == acc.id
                         for _ in _schedule_dates(s.next_date, s.rule.kind, until))  # fmt: skip
-    forecast = bal.available + income - duties - to_pay - planned
+    window = 14
+    acq, ev_acq = await ctx.gw.tracked("get_acquiring_summary", ctx.today - timedelta(days=window), ctx.today)
+    per_day = q(acq.net_total / window)
+    days_ahead = max((until - ctx.today).days, 0)
+    acquiring = q(per_day * days_ahead)
+    forecast = bal.available + income + acquiring - duties - to_pay - planned
 
     f_av = ctx.facts.money(texts.label("available_on", account=acc.title), bal.available, step=step, event=ev_bal)
     f_inc = ctx.facts.money(wlabel("expected_income"), income, step=step, event=ev_out)
@@ -64,18 +69,24 @@ async def forecast_balance(ctx: OpContext, args: ForecastBalanceInput) -> OpResu
     f_inv = ctx.facts.money(wlabel("expected_invoices"), to_pay, step=step, event=ev_in)
     f_sch = ctx.facts.money(wlabel("expected_schedules"), planned, step=step, event=ev_sch)
     f_date = ctx.facts.date(wlabel("forecast_date"), until, step=step, event=None, source="calc")
+    f_per = ctx.facts.money(wlabel("acquiring_per_day"), per_day, step=step, event=ev_acq, source="calc")
+    f_acq = ctx.facts.money(wlabel("expected_acquiring"), acquiring, step=step, event=ev_acq, source="calc",
+                            derived_from=[f_per.id], formula=f"{f_per.id} × {days_ahead}")  # fmt: skip
     f_res = ctx.facts.money(wlabel("forecast_balance"), forecast, step=step, event=None, source="calc",
-                            derived_from=[f_av.id, f_inc.id, f_obl.id, f_inv.id, f_sch.id],
-                            formula=f"{f_av.id} + {f_inc.id} − {f_obl.id} − {f_inv.id} − {f_sch.id}")  # fmt: skip
-    result.fact_ids += [f_res.id, f_date.id, f_av.id, f_inc.id, f_obl.id, f_inv.id, f_sch.id]
-    set_view(ctx, result, f_res.id, [f_av.id, f_inc.id, f_obl.id, f_inv.id, f_sch.id], f_res.id, (ctx.today, until))
+                            derived_from=[f_av.id, f_inc.id, f_acq.id, f_obl.id, f_inv.id, f_sch.id],
+                            formula=(f"{f_av.id} + {f_inc.id} + {f_acq.id} − {f_obl.id} − {f_inv.id} "
+                                     f"− {f_sch.id}"))  # fmt: skip
+    result.fact_ids += [f_res.id, f_date.id, f_av.id, f_inc.id, f_acq.id, f_obl.id, f_inv.id, f_sch.id, f_per.id]
+    set_view(ctx, result, f_res.id, [f_av.id, f_inc.id, f_acq.id, f_obl.id, f_inv.id, f_sch.id], f_res.id,
+             (ctx.today, until))  # fmt: skip
     phrase = args.period or (format_date(args.until) if args.until else wt("phrases.until_month_end"))
     period_text = texts.t("assumptions.period", phrase=phrase, date_from=format_date(ctx.today),
                           date_to=format_date(until))  # fmt: skip
     result.assumptions.append(Assumption(kind="period", text=period_text))
     result.summary_lines.append(wt("steps.forecast", available=money(bal.available), date=format_date(until),
-                                   income=money(income), obligations=money(duties), invoices=money(to_pay),
-                                   schedules=money(planned)))  # fmt: skip
+                                   income=money(income + acquiring), obligations=money(duties),
+                                   invoices=money(to_pay), schedules=money(planned)))  # fmt: skip
+    result.summary_lines.append(wt("steps.forecast_acquiring", days=window, per_day=money(per_day)))
     if forecast < Z:
         short = money(-forecast)
         result.summary_lines.append(wt("steps.forecast_negative", date=format_date(until), shortfall=short))

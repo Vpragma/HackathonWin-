@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from pydantic import Field
 
-from apps.agent import texts
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
-from apps.agent.tools.wave2.common import bank_error_result, create_document_once, document_result
+from apps.agent.tools.wave2.common import bank_error_result, create_document_once, document_result, wt
 from apps.common.bank import BankError, DocumentDraftInput
 from apps.common.operations import RiskClass
 
@@ -21,11 +20,13 @@ async def handoff_to_operator(ctx: OpContext, args: OperatorInput) -> OpResult:
     if args.comment:
         details["comment"] = ctx.labeler.mask_text(args.comment)[:500]
     try:
-        doc = await create_document_once(ctx, "handoff_to_operator", DocumentDraftInput(type="request",
-                                                                                        details=details))
+        doc = await create_document_once(
+            ctx, "handoff_to_operator", DocumentDraftInput(type="request", details=details)
+        )
     except BankError as err:
         return bank_error_result(err)
-    return document_result(ctx, OpResult(), doc, texts.t("operations.handoff_to_operator.brief"))
+    # До подтверждения кнопкой диалог ещё не передан — так и говорим (ревизия tf530).
+    return document_result(ctx, OpResult(), doc, wt("briefs.operator_ready"))
 
 
 OPERATION = Operation(

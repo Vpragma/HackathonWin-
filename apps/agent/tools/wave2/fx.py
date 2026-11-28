@@ -15,14 +15,16 @@ from apps.agent.tools.wave2.common import (
     bank_error_result,
     create_document_once,
     document_result,
+    funds_or_error,
     money,
     not_found,
+    remaining_line,
     wlabel,
     wt,
 )
 from apps.common.bank import BankError, DocumentDraftInput
 from apps.common.bank_wave2 import validate_details
-from apps.common.money import Currency, format_date, format_money
+from apps.common.money import Currency, format_date, format_money, q
 from apps.common.operations import RiskClass
 
 
@@ -57,6 +59,10 @@ async def create_fx_order(ctx: OpContext, args: FxOrderInput) -> OpResult:
     if byn is None or fx is None:
         return not_found("account")
     src, dst = (byn, fx) if args.side == "buy" else (fx, byn)
+    debit = q(amount * rate.sell) if args.side == "buy" else amount  # покупка валюты — по курсу продажи банка
+    after = await funds_or_error(ctx, src, debit, result)
+    if isinstance(after, OpResult):
+        return after
     details = {"amount_side": args.side}
     validate_details("fx_order", details)
     draft = DocumentDraftInput(type="fx_order", from_account_id=src.id, to_account_id=dst.id, amount=amount,
@@ -81,6 +87,8 @@ async def create_fx_order(ctx: OpContext, args: FxOrderInput) -> OpResult:
     if buy:
         result.fact_ids.append(ctx.facts.money(wlabel("buy_amount"), buy, d.get("buy_currency", args.currency),
                                                step=step, event=ev_doc).id)  # fmt: skip
+    if doc.amount is not None:
+        remaining_line(ctx, result, q(after + debit - doc.amount), src.currency)
     brief = texts.t("operations.create_fx_order.brief", buy_amount=buy_text, rate=str(bank_rate).replace(".", ","),
                     date=format_date(ctx.today), sell_amount=sell_text)  # fmt: skip
     return document_result(ctx, result, doc, brief)

@@ -62,8 +62,12 @@ async def manage_card(ctx: OpContext, args: ManageCardInput) -> OpResult:
                                                event=ev).id)  # fmt: skip
     if args.action == "info":
         result.summary_key = "answer"
-        result.brief = wt("steps.card_info", card=card.masked_number, status=wt(f"card_status.{card.status}"),
-                          limit=money(card.daily_limit, card.currency) if card.daily_limit is not None else "—")
+        result.brief = wt(
+            "steps.card_info",
+            card=card.masked_number,
+            status=wt(f"card_status.{card.status}"),
+            limit=money(card.daily_limit, card.currency) if card.daily_limit is not None else "—",
+        )
         result.summary_lines.insert(0, result.brief)
         result.data_for_model = {"card_id": card.id, "status": card.status}
         return result

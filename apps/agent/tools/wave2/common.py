@@ -122,7 +122,13 @@ def period_of(ctx: OpContext, phrase: str | None, date_from: date | None, date_t
         assert a is not None and b is not None
         a, b = min(a, b), max(a, b)
         return Period(a, b, phrase or f"{format_date(a)}–{format_date(b)}", True)
-    return resolve_period(phrase, ctx.today, default_days=default_days)
+    period = resolve_period(phrase, ctx.today, default_days=default_days)
+    if not period.explicit and phrase and phrase.strip():
+        # Модель передаёт месяц без предлога («октябрь»): пробуем «за октябрь», чтобы не терять период.
+        retry = resolve_period(f"за {phrase.strip()}", ctx.today, default_days=default_days)
+        if retry.explicit:
+            return Period(retry.date_from, retry.date_to, phrase.strip(), True)
+    return period
 
 
 def period_assumption(result: OpResult, period: Period) -> None:
@@ -186,8 +192,9 @@ async def pick_account(ctx: OpContext, wanted: str | None, currency: Currency | 
             if acc.id == wanted:
                 return acc
         return not_found("account")
-    candidates = [a for a in accounts if a.currency == cur and a.status == "active" and a.kind in ("current",
-                                                                                                    "currency")]
+    candidates = [
+        a for a in accounts if a.currency == cur and a.status == "active" and a.kind in ("current", "currency")
+    ]
     if len(candidates) == 1:
         acc = candidates[0]
         if result is not None:
@@ -243,7 +250,8 @@ async def create_payment_once(ctx: OpContext, operation: str, draft: PaymentDraf
     return doc
 
 
-def document_result(ctx: OpContext, result: OpResult, doc: Document, brief: str) -> OpResult:
+def document_result(ctx: OpContext, result: OpResult, doc: Document, brief: str,
+                    head: str | None = None) -> OpResult:  # fmt: skip
     """Итог операции-черновика: документ ждёт подтверждения человеком (код или кнопка — решил банк)."""
     f_doc = ctx.facts.text(texts.label("draft_number"), doc.number, step=ctx.step_id, event=ctx.gw.last_event_id)
     result.fact_ids.append(f_doc.id)
@@ -260,11 +268,38 @@ def document_result(ctx: OpContext, result: OpResult, doc: Document, brief: str)
     result.document = doc
     result.brief = brief
     result.summary_key = "confirmation_required"
-    result.summary_lines.insert(0, wt("summary.document_ready"))
+    result.summary_lines.insert(0, head or wt("summary.document_ready"))  # одна строка «Готово…»
     result.data_for_model = {"document_id": doc.id, "number": doc.number, "type": doc.type,
                              "status": doc.status.value, "confirmation": doc.confirmation,
                              "note": texts.t("summary.draft_created"), **result.data_for_model}  # fmt: skip
     return result
+
+
+async def funds_or_error(ctx: OpContext, account: Account, total: Decimal, result: OpResult) -> Decimal | OpResult:
+    """Р-13: при нехватке денег черновик не создаётся — называем точную нехватку и варианты.
+    Возвращает остаток после списания (для строки «На счёте останется …»)."""
+    bal, ev = await ctx.gw.tracked("get_balance", account.id)
+    f_av = ctx.facts.money(texts.label("available_on", account=account.title), bal.available, bal.currency,
+                           step=ctx.step_id, event=ev)  # fmt: skip
+    result.fact_ids.append(f_av.id)
+    if bal.available < total:
+        short = q(total - bal.available)
+        err = BankError(BankErrorCode.INSUFFICIENT_FUNDS, details={"available": f"{bal.available:.2f}",
+                                                                   "required": f"{total:.2f}", "fee": "0.00"})
+        failed = error(err, account=account.title, shortfall=money(short, bal.currency),
+                       available=money(bal.available, bal.currency), required=money(total, bal.currency))
+        f_short = ctx.facts.money(texts.label("shortfall"), short, bal.currency, step=ctx.step_id, event=ev,
+                                  source="calc", derived_from=[f_av.id])  # fmt: skip
+        failed.fact_ids = [f_short.id, f_av.id]
+        return failed
+    return q(bal.available - total)
+
+
+def remaining_line(ctx: OpContext, result: OpResult, after: Decimal, currency: Currency | str = Currency.BYN) -> None:
+    """Строка «На счёте останется …» — как у платежа контрагенту."""
+    f = ctx.facts.money(texts.label("balance_after"), after, currency, step=ctx.step_id, event=None, source="calc")
+    result.fact_ids.append(f.id)
+    result.summary_lines.append(texts.t("after_payment.balance", balance_after=money(after, currency)))
 
 
 def bank_error_result(err: BankError, **values: Any) -> OpResult:

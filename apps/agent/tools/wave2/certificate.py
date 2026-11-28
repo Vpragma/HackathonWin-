@@ -35,7 +35,7 @@ class CertificateInput(OpInput):
 
 async def create_certificate_request(ctx: OpContext, args: CertificateInput) -> OpResult:
     result = OpResult()
-    acc = await pick_account(ctx, args.account_id, Currency.BYN, "create_certificate_request", result)
+    acc = await pick_account(ctx, args.account_id, Currency.BYN, "create_certificate_request")
     if isinstance(acc, OpResult):
         return acc
     details: dict = {"kind": args.kind, "account_id": acc.id}
@@ -46,8 +46,9 @@ async def create_certificate_request(ctx: OpContext, args: CertificateInput) -> 
     else:
         details["as_of"] = (args.as_of or ctx.today).isoformat()
     try:
-        doc = await create_document_once(ctx, "create_certificate_request", DocumentDraftInput(type="request",
-                                                                                               details=details))
+        doc = await create_document_once(
+            ctx, "create_certificate_request", DocumentDraftInput(type="request", details=details)
+        )
     except BankError as err:
         return bank_error_result(err)
     brief = texts.t("operations.create_certificate_request.brief", certificate=wt(f"certificates.{args.kind}"))

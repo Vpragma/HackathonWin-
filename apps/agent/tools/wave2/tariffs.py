@@ -67,8 +67,11 @@ async def get_tariffs_and_limits(ctx: OpContext, args: TariffsInput) -> OpResult
         acc = await pick_account(ctx, None, Currency.BYN, "get_tariffs_and_limits")
         if not isinstance(acc, OpResult):
             lim, ev_l = await ctx.gw.tracked("get_limits", acc.id)
-            rows = (("single", lim.single_payment_max, None), ("daily", lim.daily_max, lim.daily_used),
-                    ("monthly", lim.monthly_max, lim.monthly_used))
+            rows = (
+                ("single", lim.single_payment_max, None),
+                ("daily", lim.daily_max, lim.daily_used),
+                ("monthly", lim.monthly_max, lim.monthly_used),
+            )
             for kind, limit, used in rows:
                 if limit is None:
                     continue

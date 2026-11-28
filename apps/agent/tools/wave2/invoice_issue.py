@@ -70,13 +70,17 @@ async def issue_invoice(ctx: OpContext, args: IssueInvoiceInput) -> OpResult:
         return clarify("other", "invoice_details", [], "issue_invoice")
     due = args.due_date or ctx.today + timedelta(days=DEFAULT_DUE_DAYS)
     if args.due_date is None:
-        result.assumptions.append(Assumption(kind="other", text=wt("assumptions_extra.due_default",
-                                                                    date=format_date(due), days=DEFAULT_DUE_DAYS)))
+        result.assumptions.append(
+            Assumption(
+                kind="other", text=wt("assumptions_extra.due_default", date=format_date(due), days=DEFAULT_DUE_DAYS)
+            )
+        )
     details = {"counterparty_id": cp.id, "description": ctx.labeler.unmask_text(description)[:300],
                "due_date": due.isoformat()}  # fmt: skip
     try:
-        doc = await create_document_once(ctx, "issue_invoice", DocumentDraftInput(type="invoice_issue", amount=amount,
-                                                                                  details=details))
+        doc = await create_document_once(
+            ctx, "issue_invoice", DocumentDraftInput(type="invoice_issue", amount=amount, details=details)
+        )
     except BankError as err:
         return bank_error_result(err, counterparty=cp.name)
     brief = texts.t("operations.issue_invoice.brief", invoice_number=doc.number, counterparty=cp.name,

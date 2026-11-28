@@ -17,8 +17,10 @@ from apps.agent.tools.wave2.common import (
     clarify,
     create_document_once,
     document_result,
+    funds_or_error,
     money,
     pick_account,
+    remaining_line,
     wlabel,
     wt,
 )
@@ -76,6 +78,9 @@ async def create_deposit_order(ctx: OpContext, args: DepositOrderInput) -> OpRes
                           payload={"offer_id": o.id}) for i, o in enumerate(offers, start=1)]  # fmt: skip
         return clarify("other", "deposit_offer", options, "create_deposit_order")
     offer = offers[0]
+    after = await funds_or_error(ctx, acc, amount, result)
+    if isinstance(after, OpResult):
+        return after
     draft = DocumentDraftInput(type="deposit_order", from_account_id=acc.id, amount=amount, currency=Currency.BYN,
                                details={"offer_id": offer.id})  # fmt: skip
     try:
@@ -89,6 +94,7 @@ async def create_deposit_order(ctx: OpContext, args: DepositOrderInput) -> OpRes
     f_term = ctx.facts.count(wlabel("deposit_term"), offer.term_days, step=step, event=ev)
     f_until = ctx.facts.date(wlabel("deposit_until"), until, step=step, event=None, source="calc")
     result.fact_ids += [f_rate.id, f_term.id, f_until.id]
+    remaining_line(ctx, result, after)
     brief = texts.t("operations.create_deposit_order.brief", amount=money(amount), date=format_date(until),
                     rate=f"{str(offer.rate_percent).replace('.', ',')} %")  # fmt: skip
     return document_result(ctx, result, doc, brief)

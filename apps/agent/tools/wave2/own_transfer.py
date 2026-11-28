@@ -15,14 +15,16 @@ from apps.agent.tools.wave2.common import (
     clarify,
     create_document_once,
     document_result,
+    funds_or_error,
     money,
     not_found,
     pick_account,
+    remaining_line,
     wt,
 )
 from apps.common.agent_response import Option
 from apps.common.bank import BankError, DocumentDraftInput
-from apps.common.money import Currency
+from apps.common.money import Currency, q
 from apps.common.operations import RiskClass
 
 
@@ -64,6 +66,9 @@ async def create_own_transfer(ctx: OpContext, args: OwnTransferInput) -> OpResul
         if dst is None:
             return not_found("account")
         details, to_title, to_account_id = {"kind": "between_accounts"}, dst.title, dst.id
+    after = await funds_or_error(ctx, src, amount, result)
+    if isinstance(after, OpResult):
+        return after
     draft = DocumentDraftInput(type="own_transfer", from_account_id=src.id, to_account_id=to_account_id,
                                amount=amount, currency=Currency(src.currency.value),
                                purpose=(args.purpose or "")[:210], details=details)  # fmt: skip
@@ -71,6 +76,7 @@ async def create_own_transfer(ctx: OpContext, args: OwnTransferInput) -> OpResul
         doc = await create_document_once(ctx, "create_own_transfer", draft)
     except BankError as err:
         return bank_error_result(err, account=src.title, amount=money(amount))
+    remaining_line(ctx, result, q(after - doc.fee), src.currency)
     brief = texts.t("operations.create_own_transfer.brief", amount=money(amount), account=src.title,
                     to_account=to_title)  # fmt: skip
     return document_result(ctx, result, doc, brief)

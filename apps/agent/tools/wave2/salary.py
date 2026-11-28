@@ -18,6 +18,7 @@ from apps.agent.tools.wave2.common import (
     document_result,
     money,
     pick_account,
+    remaining_line,
     wlabel,
     wlist,
     wt,
@@ -65,8 +66,10 @@ async def create_salary_payment(ctx: OpContext, args: SalaryInput) -> OpResult:
         result.summary_lines.append(wt("steps.salary_line", employee=e.name, amount=money(e.salary)))
     bal, ev_bal = await ctx.gw.tracked("get_balance", acc.id)
     if bal.available < total:
-        err = BankError(BankErrorCode.INSUFFICIENT_FUNDS, details={"available": f"{bal.available:.2f}",
-                                                                   "required": f"{total:.2f}", "fee": "0.00"})
+        err = BankError(
+            BankErrorCode.INSUFFICIENT_FUNDS,
+            details={"available": f"{bal.available:.2f}", "required": f"{total:.2f}", "fee": "0.00"},
+        )
         return bank_error_result(err, account=acc.title)
     items = [{"employee_id": e.id, "amount": f"{e.salary:.2f}"} for e in employees]
     draft = DocumentDraftInput(type="salary", from_account_id=acc.id, amount=total, currency=Currency.BYN,
@@ -77,6 +80,7 @@ async def create_salary_payment(ctx: OpContext, args: SalaryInput) -> OpResult:
         return bank_error_result(err, account=acc.title)
     f_cnt = ctx.facts.count(wlabel("employees_count"), len(items), step=step, event=ev)
     result.fact_ids.append(f_cnt.id)
+    remaining_line(ctx, result, q(bal.available - total))
     brief = texts.t("operations.create_salary_payment.brief", amount=money(total), count=len(items),
                     period=month_name)  # fmt: skip
     return document_result(ctx, result, doc, brief)

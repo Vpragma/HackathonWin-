@@ -19,7 +19,7 @@ pytestmark = pytest.mark.e2e
 async def once(h: Harness, op: str, doc_type: str, confirmation: str, **args: Any):
     """Операция создаёт документ; повтор в том же ходе возвращает тот же документ, второго нет."""
     r1 = await h.run(op, **args)
-    assert r1.status == "ok", (r1.error.what if r1.error else r1.brief)
+    assert r1.status == "ok", r1.error.what if r1.error else r1.brief
     assert r1.document is not None and r1.document.type == doc_type
     assert r1.document.confirmation == confirmation
     r2 = await h.run(op, **args)

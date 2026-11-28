@@ -39,7 +39,7 @@ async def reconcile_counterparty(ctx: OpContext, args: ReconcileInput) -> OpResu
         return cp
     period = period_of(ctx, args.period or wt("phrases.this_year"), args.date_from, args.date_to)
     period_assumption(result, period)
-    acc = await pick_account(ctx, None, Currency.BYN, "reconcile_counterparty", result)
+    acc = await pick_account(ctx, None, Currency.BYN, "reconcile_counterparty")
     if isinstance(acc, OpResult):
         return acc
     a, b, step = period.date_from, period.date_to, ctx.step_id

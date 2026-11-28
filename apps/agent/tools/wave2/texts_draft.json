@@ -53,7 +53,9 @@
     "card": "Карта",
     "card_status": "Статус карты",
     "card_limit": "Дневной лимит по карте",
-    "template_from": "Образец — платёж от"
+    "template_from": "Образец — платёж от",
+    "expected_acquiring": "Ожидаемые поступления по эквайрингу",
+    "acquiring_per_day": "Эквайринг в среднем за день"
   },
   "steps": {
     "forecast": "Сегодня доступно {available}; до {date} ожидаю поступлений {income}, обязательных платежей {obligations}, счетов к оплате {invoices}, платежей по расписанию {schedules}.",
@@ -80,7 +82,8 @@
     "received_total": "С {date_from} по {date_to} поступило {amount}.",
     "category_spent_total": "С {date_from} по {date_to} на «{category}» ушло {amount}.",
     "category_received_total": "С {date_from} по {date_to} по «{category}» поступило {amount}.",
-    "category_amount": "{category} — {amount}"
+    "category_amount": "{category} — {amount}",
+    "forecast_acquiring": "Поступления по эквайрингу учёл по среднему за последние {days} дней: {per_day} в день."
   },
   "excluded_reasons": {
     "no_money": "не хватает денег с учётом суммы, которую вы просили оставить",
@@ -188,7 +191,10 @@
   "briefs": {
     "schedule_cancel": "Подготовил отмену расписания «{schedule}». Платежи по нему прекратятся после вашей подписи.",
     "card_action": "Подготовил {action}. Изменится после вашего подтверждения кодом.",
-    "credit_request": "Подготовил заявку: {offer}. Банк рассмотрит её после вашего подтверждения."
+    "credit_request": "Подготовил заявку: {offer}. Банк рассмотрит её после вашего подтверждения.",
+    "credit_offer_credit": "Банк предлагает кредит до {limit}, ставка {rate}. Заявку подготовлю, если скажете.",
+    "operator_ready": "Подготовил заявку на связь с оператором банка. Передам диалог после вашего подтверждения.",
+    "batch_total": "Платежи {amount} + комиссия {fee} = спишется {total}."
   },
   "assumptions_salary": {
     "period": "«{phrase}» понял как выплату за {period} — по суммам прошлой выплаты из банка."

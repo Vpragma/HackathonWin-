@@ -85,8 +85,13 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
         return clarify_amount(ctx, cp, "repeat_payment")
     if not sample_purpose:
         return clarify_purpose("repeat_payment")
-    draft = PaymentDraftInput(from_account_id=acc.id, counterparty_id=cp.id, amount=amount, currency=Currency.BYN,
-                              purpose=sample_purpose[:210])
+    draft = PaymentDraftInput(
+        from_account_id=acc.id,
+        counterparty_id=cp.id,
+        amount=amount,
+        currency=Currency.BYN,
+        purpose=sample_purpose[:210],
+    )
     checked = await precheck_or_error(ctx, draft, acc, cp, result)
     if isinstance(checked, OpResult):
         return checked

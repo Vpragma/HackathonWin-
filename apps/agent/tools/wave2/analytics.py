@@ -56,7 +56,7 @@ async def analyze_cashflow(ctx: OpContext, args: AnalyzeCashflowInput) -> OpResu
     result = OpResult(summary_key="answer")
     period = period_of(ctx, args.period, args.date_from, args.date_to)
     period_assumption(result, period)
-    acc = await pick_account(ctx, args.account_id, Currency.BYN, "analyze_cashflow", result)
+    acc = await pick_account(ctx, args.account_id, Currency.BYN, "analyze_cashflow")
     if isinstance(acc, OpResult):
         return acc
     step, a, b = ctx.step_id, period.date_from, period.date_to

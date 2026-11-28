@@ -7,7 +7,6 @@ from typing import Literal
 
 from pydantic import Field
 
-from apps.agent import texts
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
@@ -41,11 +40,18 @@ async def create_credit_request(ctx: OpContext, args: CreditRequestInput) -> OpR
                             raw=str(offer.rate_percent))  # fmt: skip
     result.fact_ids += [f_lim.id, f_rate.id]
     rate = f"{str(offer.rate_percent).replace('.', ',')} %"
-    result.summary_lines.append(wt("steps.credit_offer", offer=offer.title, limit=money(offer.limit, offer.currency),
-                                   rate=str(offer.rate_percent).replace(".", ","), conditions=offer.conditions))
+    result.summary_lines.append(
+        wt(
+            "steps.credit_offer",
+            offer=offer.title,
+            limit=money(offer.limit, offer.currency),
+            rate=str(offer.rate_percent).replace(".", ","),
+            conditions=offer.conditions,
+        )
+    )
     if not args.submit:
-        result.brief = texts.t("operations.create_credit_request.brief", limit=money(offer.limit, offer.currency),
-                               rate=rate)  # fmt: skip
+        key = "operations.create_credit_request.brief" if args.kind == "overdraft" else "briefs.credit_offer_credit"
+        result.brief = wt(key, limit=money(offer.limit, offer.currency), rate=rate)
         result.summary_lines.insert(0, result.brief)
         result.data_for_model = {"offer_id": offer.id, "kind": offer.kind, "limit": f"{offer.limit:.2f}"}
         return result
@@ -53,8 +59,9 @@ async def create_credit_request(ctx: OpContext, args: CreditRequestInput) -> OpR
     if args.comment:
         details["comment"] = args.comment
     try:
-        doc = await create_document_once(ctx, "create_credit_request", DocumentDraftInput(type="request",
-                                                                                          details=details))
+        doc = await create_document_once(
+            ctx, "create_credit_request", DocumentDraftInput(type="request", details=details)
+        )
     except BankError as err:
         return bank_error_result(err)
     return document_result(ctx, result, doc, wt("briefs.credit_request", offer=offer.title))

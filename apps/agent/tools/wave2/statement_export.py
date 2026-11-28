@@ -82,7 +82,7 @@ async def export_statement(ctx: OpContext, args: ExportStatementInput) -> OpResu
     result = OpResult(summary_key="answer")
     period = period_of(ctx, args.period or wt("phrases.last_month"), args.date_from, args.date_to)
     period_assumption(result, period)
-    acc = await pick_account(ctx, args.account_id, Currency.BYN, "export_statement", result)
+    acc = await pick_account(ctx, args.account_id, Currency.BYN, "export_statement")
     if isinstance(acc, OpResult):
         return acc
     st, ev = await ctx.gw.tracked("get_statement", acc.id, period.date_from, period.date_to)

@@ -45,8 +45,9 @@ async def create_counterparty(ctx: OpContext, args: NewCounterpartyInput) -> OpR
     if args.unp:
         details["unp"] = args.unp.strip()
     try:
-        doc = await create_document_once(ctx, "create_counterparty", DocumentDraftInput(type="counterparty_card",
-                                                                                        details=details))
+        doc = await create_document_once(
+            ctx, "create_counterparty", DocumentDraftInput(type="counterparty_card", details=details)
+        )
     except BankError as err:
         return bank_error_result(err)
     ctx.labeler.register_counterparty(name, args.unp, iban)

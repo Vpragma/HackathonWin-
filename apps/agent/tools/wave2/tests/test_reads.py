@@ -30,19 +30,22 @@ async def test_forecast_matches_bank_data(h: Harness) -> None:
     outgoing = await h.inner.list_invoices("outgoing", status="unpaid")
     to_pay = sum((i.amount for i in incoming if i.due_date <= until), D("0"))
     income = sum((i.amount for i in outgoing if TODAY <= i.due_date <= until), D("0"))
-    expected = bal.available + income - to_pay
-    assert raw(h, r, "Останется по прогнозу") == expected == D("-504.50")
+    acq = await h.inner.get_acquiring_summary(TODAY - timedelta(days=14), TODAY)
+    per_day = (acq.net_total / 14).quantize(D("0.01"))
+    expected = bal.available + income + per_day * 5 - to_pay
+    assert raw(h, r, "Останется по прогнозу") == expected
+    assert raw(h, r, "Ожидаемые поступления по эквайрингу") == per_day * 5 > 0
     assert h.fact(r, "Прогноз на дату").raw == "2026-11-30"
-    assert any("не хватит" in line for line in r.summary_lines)
+    assert any("эквайринг" in line for line in r.summary_lines)  # прямо сказано, как учтены поступления
     f = h.fact(r, "Останется по прогнозу")
-    assert f.source == "calc" and len(f.derived_from) == 5
+    assert f.source == "calc" and len(f.derived_from) == 6
 
 
 async def test_forecast_until_today_and_friday(h: Harness) -> None:
     r = await h.run("forecast_balance", until=TODAY.isoformat())
     overdue = sum((i.amount for i in await h.inner.list_invoices("incoming", status="unpaid")
                    if i.due_date <= TODAY), D("0"))  # fmt: skip
-    assert raw(h, r, "Останется по прогнозу") == D("4870.40") - overdue
+    assert raw(h, r, "Останется по прогнозу") == D("4870.40") - overdue  # на сегодня эквайринга ещё не ждём
     r = await h.run("forecast_balance", period="до пятницы")
     assert h.fact(r, "Прогноз на дату").raw == "2026-11-27"
     # счета до пятницы — 3 484,90; доступно 4 870,40
