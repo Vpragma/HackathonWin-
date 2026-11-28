@@ -1,0 +1,700 @@
+"""Единая проверка проекта: линтер, тесты, сборка интерфейса, сценарии на заглушке, язык, кодировка, ключи.
+
+    py scripts/check.py                     # всё
+    py scripts/check.py --zone dev-agent    # только зона роли (можно несколько --zone)
+    py scripts/check.py --list              # какие зоны есть и что в них проверяется
+    py scripts/check.py --strict            # «не подготовлено» (нет .venv, npm install, ruff) — это ошибка
+    py scripts/check.py --e2e               # плюс браузерные тесты (маркер browser и npm run test:e2e)
+    py scripts/check.py -v                  # полный вывод каждого шага
+
+Чего ещё нет в проекте, проверка пропускает с пометкой SKIP, а не падает.
+Python берётся из .venv, если он есть. Настоящая модель не вызывается: AGENT_LLM_PROVIDER=stub,
+тесты с маркером live_llm исключены. Последняя строка вывода — CHECK=OK или CHECK=FAIL.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import sys
+import time
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import hwcommon as hw  # noqa: E402
+
+ROOT = hw.ROOT
+
+# --- Что считается чем ------------------------------------------------------------------------------
+SKIP_DIRS = {
+    ".git",
+    ".venv",
+    ".cache",
+    ".claude",
+    ".vscode",
+    "node_modules",
+    "dist",
+    "build",
+    "__pycache__",
+    ".pytest_cache",
+    ".ruff_cache",
+    "test-results",
+    "playwright-report",
+    "data",
+    "logs",
+}
+TEXT_EXT = {
+    ".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".json", ".css", ".scss", ".html", ".svg",
+    ".yaml", ".yml", ".toml", ".txt", ".csv", ".sql", ".md", ".bat", ".cmd", ".ps1", ".sh", ".ini", ".cfg",
+}  # fmt: skip
+BINARY_EXT = {
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".woff", ".woff2", ".ttf", ".otf", ".db",
+    ".sqlite", ".xlsx", ".zip",
+}  # fmt: skip
+LANG_EXT = TEXT_EXT - {".md", ".bat", ".cmd", ".ps1", ".sh"}  # в документах для команды термины объясняются
+TEST_DIR_NAMES = {"tests", "test", "__tests__", "e2e", "cassettes", "fixtures"}
+TEST_FILE_RE = re.compile(r"(^test_.*\.py$|_test\.py$|\.(test|spec)\.[cm]?[jt]sx?$|^conftest\.py$)")
+
+# Российские термины, которых не должно быть в продукте. К ним добавляются термины из texts/banned_terms.txt.
+# Строку с пометкой lang-ok проверка пропускает: так помечают места, где термин нужен (например, в фильтре).
+DEFAULT_BANNED = ("ИНН", "КПП", "ФНС", "ИФНС", "СБП", "УСН", "ОГРН", "ОГРНИП", "ЕГРЮЛ", "ЕГРИП")  # lang-ok
+LANG_OK_MARK = "lang-ok"
+
+SECRET_PATTERNS = (
+    ("ключ Anthropic", re.compile(r"sk-ant-[A-Za-z0-9_\-]{16,}")),
+    ("закрытый ключ", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+    ("токен Telegram-бота", re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_\-]{33}\b")),
+)
+
+PYTEST_MARKERS = "not live_llm and not browser"
+PYTEST_MARKERS_E2E = "not live_llm"
+WEB_SCRIPTS = ("lint", "typecheck", "test", "build")
+WEB_E2E_SCRIPTS = ("test:e2e", "e2e")
+
+
+# --- Зоны -------------------------------------------------------------------------------------------
+@dataclass
+class Zone:
+    name: str
+    title: str
+    py: list[str] = field(default_factory=list)  # ruff + pytest
+    web: list[str] = field(default_factory=list)  # npm-скрипты
+    lang: list[str] = field(default_factory=list)  # языковой поиск и кодировка
+    evals: bool = False  # раннер сценариев на заглушке
+    texts: bool = False  # JSON в texts/ читается
+    secrets: bool = False  # ключей нет в файлах, .env не в git
+
+
+def discover_apps(kind: str) -> list[str]:
+    apps = ROOT / "apps"
+    if not apps.is_dir():
+        return []
+    found = []
+    for child in sorted(apps.iterdir()):
+        if not child.is_dir() or skip_dir(child.name):
+            continue
+        if kind == "web" and (child / "package.json").is_file():
+            found.append(f"apps/{child.name}")
+        if kind == "py" and any(iter_files(child, {".py"})):
+            found.append(f"apps/{child.name}")
+    return found
+
+
+def zones() -> dict[str, Zone]:
+    full = Zone(
+        "all",
+        "весь проект",
+        py=[*discover_apps("py"), "tests", "evals", "scripts"],
+        web=discover_apps("web"),
+        lang=["apps", "texts"],
+        evals=True,
+        texts=True,
+        secrets=True,
+    )
+    return {
+        "all": full,
+        "lead": Zone("lead", "общие контракты", py=["apps/common"], lang=["apps/common"]),
+        "dev-agent": Zone("dev-agent", "ядро помощника", py=["apps/agent", "apps/mcp", "apps/telegram"],
+                          lang=["apps/agent", "apps/mcp", "apps/telegram"]),
+        "dev-bank": Zone("dev-bank", "имитации банка и реестров",
+                         py=["apps/mockbank", "apps/mockbank-b", "apps/registry"],
+                         lang=["apps/mockbank", "apps/mockbank-b", "apps/registry"]),
+        "dev-web": Zone("dev-web", "интерфейс и админ-панель", web=["apps/web", "apps/admin"],
+                        lang=["apps/web", "apps/admin"]),
+        "designer": Zone("designer", "дизайн-система", web=["apps/web"], lang=["apps/web/src/design"]),
+        "tester": Zone("tester", "тесты и сценарии", py=["tests", "evals"], evals=True),
+        "security-tester": Zone("security-tester", "атаки", py=["evals/attacks"], evals=True),
+        "editor": Zone("editor", "тексты", lang=["texts"], texts=True),
+        "devops": Zone("devops", "служебные скрипты", py=["scripts"], lang=["scripts"], secrets=True),
+    }  # fmt: skip
+
+
+ZONE_ALIASES = {
+    "agent": "dev-agent",
+    "bank": "dev-bank",
+    "web": "dev-web",
+    "common": "lead",
+    "texts": "editor",
+    "scripts": "devops",
+    "evals": "tester",
+    "attacks": "security-tester",
+    "design": "designer",
+}
+
+
+def merge_zones(names: list[str]) -> Zone:
+    table = zones()
+    picked: list[Zone] = []
+    for raw in names:
+        key = ZONE_ALIASES.get(raw, raw)
+        if key not in table:
+            raise KeyError(raw)
+        picked.append(table[key])
+    if len(picked) == 1:
+        return picked[0]
+
+    def union(attr: str) -> list[str]:
+        out: list[str] = []
+        for z in picked:
+            for item in getattr(z, attr):
+                if item not in out:
+                    out.append(item)
+        return out
+
+    return Zone(
+        "+".join(z.name for z in picked),
+        ", ".join(z.title for z in picked),
+        py=union("py"),
+        web=union("web"),
+        lang=union("lang"),
+        evals=any(z.evals for z in picked),
+        texts=any(z.texts for z in picked),
+        secrets=any(z.secrets for z in picked),
+    )
+
+
+# --- Обход файлов -----------------------------------------------------------------------------------
+def skip_dir(name: str) -> bool:
+    """Служебные, собранные и чужие каталоги не проверяем: dist, dist-mock, node_modules, .venv…"""
+    return name in SKIP_DIRS or name.startswith(("dist-", ".env"))
+
+
+def iter_files(base: Path, exts: set[str] | None = None) -> Iterator[Path]:
+    if base.is_file():
+        if exts is None or base.suffix.lower() in exts:
+            yield base
+        return
+    if not base.is_dir():
+        return
+    for dirpath, dirnames, filenames in os.walk(base):
+        dirnames[:] = sorted(d for d in dirnames if not skip_dir(d))
+        for name in sorted(filenames):
+            if name == ".env" or (name.startswith(".env.") and name != ".env.sample"):
+                continue  # файл с ключом человека не открываем никогда
+            path = Path(dirpath) / name
+            if exts is None or path.suffix.lower() in exts:
+                yield path
+
+
+def is_test_path(path: Path) -> bool:
+    if TEST_FILE_RE.search(path.name):
+        return True
+    try:
+        parts = path.resolve().relative_to(ROOT).parts
+    except ValueError:
+        parts = path.parts
+    return any(p in TEST_DIR_NAMES for p in parts[:-1])
+
+
+def find_secrets(base: Path) -> tuple[int, list[str]]:
+    """Похожие на ключи строки в файлах и в собранном интерфейсе. Само значение никогда не выводится."""
+    problems: list[str] = []
+    count = 0
+    for f in iter_files(base, None):
+        if "work/board" in hw.rel(f) or f.suffix.lower() in BINARY_EXT:
+            continue
+        count += 1
+        try:
+            text = f.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        for label, rx in SECRET_PATTERNS:
+            for m in rx.finditer(text):
+                lineno = text.count("\n", 0, m.start()) + 1
+                problems.append(f"{hw.rel(f)}:{lineno}: похоже на {label} (значение не показываю)")
+    # Собранный интерфейс обходом выше не виден (dist пропускается), а ключей в сборке быть не должно.
+    apps = base / "apps"
+    for dist in sorted(apps.glob("*/dist*")) if apps.is_dir() else []:
+        for f in dist.rglob("*"):
+            if f.is_file() and f.suffix.lower() in {".js", ".html", ".css", ".json", ".map", ".txt"}:
+                text = f.read_text(encoding="utf-8", errors="ignore")
+                if any(rx.search(text) for _, rx in SECRET_PATTERNS) or "AGENT_CLAUDE_API_KEY" in text:
+                    problems.append(f"{hw.rel(f)}: в сборке есть ключ или имя переменной ключа")
+    return count, problems
+
+
+def has_tests(base: Path) -> bool:
+    return any(TEST_FILE_RE.search(p.name) and p.name != "conftest.py" for p in iter_files(base, {".py"}))
+
+
+# --- Шаги -------------------------------------------------------------------------------------------
+@dataclass
+class StepResult:
+    status: str  # OK | FAIL | SKIP
+    name: str
+    note: str = ""
+    output: str = ""
+    seconds: float = 0.0
+
+
+class Checker:
+    def __init__(self, zone: Zone, *, strict: bool, e2e: bool, verbose: bool) -> None:
+        self.zone = zone
+        self.strict = strict
+        self.e2e = e2e
+        self.verbose = verbose
+        self.results: list[StepResult] = []
+        self.python, self.has_venv = hw.tools_python()
+        self.env = hw.base_env({"AGENT_LLM_PROVIDER": "stub", "CI": "1"})
+        self._modules: dict[str, bool] = {}
+
+    # Вывод
+    def record(self, res: StepResult) -> None:
+        self.results.append(res)
+        badge = {"OK": "[ OK ]", "FAIL": "[FAIL]", "SKIP": "[SKIP]"}[res.status]
+        took = f"  ({res.seconds:.1f} с)" if res.seconds >= 0.05 else ""
+        note = f" — {res.note}" if res.note else ""
+        print(f"{badge} {res.name}{note}{took}", flush=True)
+        if res.output and (self.verbose or res.status == "FAIL"):
+            text = res.output if self.verbose else hw.tail(res.output, 60)
+            for line in text.splitlines():
+                print(f"       {line}")
+            sys.stdout.flush()
+
+    def not_ready(self, name: str, note: str) -> StepResult:
+        """Чего-то не хватает для запуска (зависимости не установлены): SKIP, а с --strict — FAIL."""
+        return StepResult("FAIL" if self.strict else "SKIP", name, note)
+
+    def timed(self, name: str, fn: Callable[[], StepResult]) -> None:
+        start = time.monotonic()
+        try:
+            res = fn()
+        except Exception as exc:  # шаг проверки упал сам — это ошибка проверки, а не повод молчать
+            res = StepResult("FAIL", name, f"шаг проверки упал: {type(exc).__name__}: {exc}")
+        res.seconds = time.monotonic() - start
+        self.record(res)
+
+    def has_module(self, module: str) -> bool:
+        if module not in self._modules:
+            code = f"import importlib.util,sys; sys.exit(0 if importlib.util.find_spec({module!r}) else 1)"
+            res = hw.run_capture([self.python, "-c", code], env=self.env, timeout=60)
+            self._modules[module] = res.code == 0
+        return self._modules[module]
+
+    # Python
+    def existing(self, paths: Iterable[str]) -> list[str]:
+        return [p for p in paths if (ROOT / p).exists()]
+
+    def step_ruff(self) -> None:
+        name = "ruff"
+        paths = [p for p in self.existing(self.zone.py) if any(iter_files(ROOT / p, {".py"}))]
+        if not paths:
+            self.record(StepResult("SKIP", name, "кода на Python в зоне пока нет"))
+            return
+        if not self.has_venv:
+            self.record(self.not_ready(name, "нет .venv (его создаёт lead)"))
+            return
+        if not self.has_module("ruff"):
+            self.record(self.not_ready(name, "ruff не установлен в .venv"))
+            return
+
+        args = [self.python, "-m", "ruff", "check", "--no-cache", "--extend-exclude", "scripts/board.py"]
+        for path in paths:  # по каталогу за раз: сразу видно, чья зона красная
+            title = f"{name} · {path}"
+
+            def run(path: str = path, title: str = title) -> StepResult:
+                res = hw.run_capture([*args, path], env=self.env, timeout=300)
+                if res.code == 0:
+                    return StepResult("OK", title, "", res.output)
+                found = re.search(r"Found (\d+) error", res.output)
+                why = f"замечаний линтера: {found.group(1)}" if found else f"код {res.code}"
+                return StepResult("FAIL", title, why, res.output)
+
+            self.timed(title, run)
+
+    def step_pytest(self) -> None:
+        paths = self.existing(self.zone.py)
+        with_tests = [p for p in paths if has_tests(ROOT / p)]
+        if not with_tests:
+            self.record(StepResult("SKIP", "pytest", "тестов в зоне пока нет"))
+            return
+        if not self.has_venv:
+            self.record(self.not_ready("pytest", "нет .venv (его создаёт lead)"))
+            return
+        if not self.has_module("pytest"):
+            self.record(self.not_ready("pytest", "pytest не установлен в .venv"))
+            return
+        markers = PYTEST_MARKERS_E2E if self.e2e else PYTEST_MARKERS
+        for path in with_tests:
+            name = f"pytest · {path}"
+
+            def run(path: str = path, name: str = name) -> StepResult:
+                # -q уже стоит в pyproject.toml: второй -q спрятал бы итоговую строку «N passed».
+                args = [self.python, "-m", "pytest", path, "-p", "no:cacheprovider", "-m", markers]
+                res = hw.run_capture(args, env=self.env, timeout=1200)
+                if res.code == 0:
+                    return StepResult("OK", name, summary_line(res.output), res.output)
+                if res.code == 5:
+                    return StepResult("SKIP", name, "тесты не найдены или все исключены маркерами", res.output)
+                why = "тайм-аут" if res.timed_out else summary_line(res.output) or f"код {res.code}"
+                return StepResult("FAIL", name, why, res.output)
+
+            self.timed(name, run)
+
+    # Интерфейс
+    def step_web(self) -> None:
+        dirs = self.existing(self.zone.web)
+        dirs = [d for d in dirs if (ROOT / d / "package.json").is_file()]
+        if not dirs:
+            self.record(StepResult("SKIP", "интерфейс", "package.json в зоне пока нет"))
+            return
+        npm = shutil.which("npm")
+        for d in dirs:
+            base = ROOT / d
+            if npm is None:
+                self.record(self.not_ready(f"интерфейс · {d}", "npm не найден"))
+                continue
+            if not (base / "node_modules").is_dir():
+                note = f"зависимости не установлены: npm install --no-audit --no-fund в {d}"
+                self.record(self.not_ready(f"интерфейс · {d}", note))
+                continue
+            try:
+                pkg = json.loads((base / "package.json").read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError) as exc:
+                self.record(StepResult("FAIL", f"интерфейс · {d}", f"package.json не читается: {exc}"))
+                continue
+            scripts = pkg.get("scripts") or {}
+            wanted = [s for s in WEB_SCRIPTS if s in scripts]
+            if "build" in wanted and "typecheck" in wanted and "typecheck" in str(scripts.get("build")):
+                wanted.remove("typecheck")  # сборка уже проверяет типы — второй раз не гоняем
+            if self.e2e:
+                wanted += [s for s in WEB_E2E_SCRIPTS if s in scripts]
+            if not wanted:
+                self.record(StepResult("SKIP", f"интерфейс · {d}", "в package.json нет lint/typecheck/test/build"))
+                continue
+            for script in wanted:
+                name = f"npm run {script} · {d}"
+
+                def run(script: str = script, name: str = name, base: Path = base) -> StepResult:
+                    res = hw.run_capture([npm, "run", script], cwd=base, env=self.env, timeout=900)
+                    if res.code == 0:
+                        return StepResult("OK", name, "", res.output)
+                    return StepResult("FAIL", name, "тайм-аут" if res.timed_out else f"код {res.code}", res.output)
+
+                self.timed(name, run)
+
+    # Сценарии
+    def step_evals(self) -> None:
+        runner = ROOT / "evals" / "run.py"
+        if not runner.is_file():
+            self.record(StepResult("SKIP", "сценарии на заглушке", "раннера evals/run.py пока нет"))
+            return
+        if not self.has_venv:
+            self.record(self.not_ready("сценарии на заглушке", "нет .venv (его создаёт lead)"))
+            return
+
+        def run() -> StepResult:
+            env = dict(self.env, HW_EVALS_MODE="stub")
+            res = hw.run_capture([self.python, str(runner)], env=env, timeout=1800)
+            if res.code == 0:
+                return StepResult("OK", "сценарии на заглушке", summary_line(res.output), res.output)
+            why = "тайм-аут" if res.timed_out else f"код {res.code}"
+            return StepResult("FAIL", "сценарии на заглушке", why, res.output)
+
+        self.timed("сценарии на заглушке", run)
+
+    # Язык и кодировка
+    def lang_files(self) -> list[Path]:
+        files: list[Path] = []
+        for p in self.existing(self.zone.lang):
+            for f in iter_files(ROOT / p, LANG_EXT):
+                if is_test_path(f) or f.name == "banned_terms.txt":
+                    continue
+                files.append(f)
+        return files
+
+    def step_lang(self) -> None:
+        name = "язык: российских терминов нет"
+        if not self.existing(self.zone.lang):
+            self.record(StepResult("SKIP", name, "проверять пока нечего"))
+            return
+
+        def run() -> StepResult:
+            terms, source = banned_terms()
+            pattern = terms_regex(terms)
+            hits: list[str] = []
+            files = self.lang_files()
+            for f in files:
+                try:
+                    text = f.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                for lineno, line in enumerate(text.splitlines(), 1):
+                    if LANG_OK_MARK in line:
+                        continue
+                    for m in pattern.finditer(line):
+                        hits.append(f"{hw.rel(f)}:{lineno}: «{m.group(0)}»")
+            note = f"{len(files)} файлов, терминов {len(terms)} ({source})"
+            if hits:
+                shown = hits[:40] + ([f"… и ещё {len(hits) - 40}"] if len(hits) > 40 else [])
+                fix = "Замени термин белорусским (texts/banned_terms.txt) или, если он нужен, пометь строку lang-ok."
+                return StepResult("FAIL", name, f"найдено {len(hits)}; {note}", "\n".join([*shown, fix]))
+            return StepResult("OK", name, note)
+
+        self.timed(name, run)
+
+    def step_encoding(self) -> None:
+        name = "кодировка: UTF-8 без BOM"
+        bases = self.existing(self.zone.lang)
+        if self.zone.name == "all":
+            bases = self.existing(["apps", "texts", "tests", "evals", "scripts", "docs", "work"])
+        if not bases:
+            self.record(StepResult("SKIP", name, "проверять пока нечего"))
+            return
+
+        def run() -> StepResult:
+            bad: list[str] = []
+            count = 0
+            for b in bases:
+                for f in iter_files(ROOT / b, TEXT_EXT):
+                    if "work/board" in hw.rel(f):
+                        continue
+                    count += 1
+                    try:
+                        raw = f.read_bytes()
+                    except OSError:
+                        continue
+                    if raw.startswith(b"\xef\xbb\xbf"):
+                        bad.append(f"{hw.rel(f)}: BOM в начале файла")
+                        continue
+                    try:
+                        raw.decode("utf-8")
+                    except UnicodeDecodeError as exc:
+                        bad.append(f"{hw.rel(f)}: не UTF-8 (байт {exc.start})")
+            if bad:
+                return StepResult("FAIL", name, f"{len(bad)} файлов", "\n".join(bad[:60]))
+            return StepResult("OK", name, f"{count} файлов")
+
+        self.timed(name, run)
+
+    def step_texts(self) -> None:
+        checker = ROOT / "texts" / "check_texts.py"
+        if checker.is_file():
+            name = "тексты: проверка редактора (texts/check_texts.py)"
+
+            def run_checker() -> StepResult:
+                res = hw.run_capture([self.python, str(checker)], env=self.env, timeout=300)
+                if res.code == 0:
+                    return StepResult("OK", name, "", res.output)
+                return StepResult("FAIL", name, "тайм-аут" if res.timed_out else f"код {res.code}", res.output)
+
+            self.timed(name, run_checker)
+            return
+        name = "тексты: JSON читается"
+        base = ROOT / "texts"
+        files = list(iter_files(base, {".json"})) if base.is_dir() else []
+        if not files:
+            self.record(StepResult("SKIP", name, "файлов texts/*.json пока нет"))
+            return
+
+        def run() -> StepResult:
+            bad = []
+            for f in files:
+                try:
+                    json.loads(f.read_text(encoding="utf-8"))
+                except (OSError, ValueError) as exc:
+                    bad.append(f"{hw.rel(f)}: {exc}")
+            if bad:
+                return StepResult("FAIL", name, f"{len(bad)} из {len(files)}", "\n".join(bad))
+            return StepResult("OK", name, f"{len(files)} файлов")
+
+        self.timed(name, run)
+
+    # Ключи
+    def step_secrets(self) -> None:
+        name = "ключи: нет в файлах и в git"
+
+        def run() -> StepResult:
+            count, problems = find_secrets(ROOT)
+            sample = ROOT / ".env.sample"
+            if sample.is_file():
+                for lineno, line in enumerate(sample.read_text(encoding="utf-8-sig").splitlines(), 1):
+                    key, sep, value = line.partition("=")
+                    if sep and re.search(r"(KEY|TOKEN|SECRET|PASSWORD)", key) and value.strip():
+                        problems.append(f".env.sample:{lineno}: у {key.strip()} есть значение — в образце пусто")
+            git = shutil.which("git")
+            if git and (ROOT / ".git").exists():
+                git_args = [git, "-c", "safe.directory=*", "ls-files", "--", ".env", ".env.*", "**/.env"]
+                res = hw.run_capture(git_args, env=self.env, timeout=60)
+                tracked = [x for x in res.output.split() if x and x != ".env.sample"]
+                if res.code == 0 and tracked:
+                    problems.append(f"в git лежат файлы настроек с ключами: {', '.join(tracked)}")
+            if problems:
+                return StepResult("FAIL", name, f"{len(problems)} находок", "\n".join(problems[:60]))
+            return StepResult("OK", name, f"{count} файлов")
+
+        self.timed(name, run)
+
+    # Всё вместе
+    def run_all(self) -> bool:
+        print(f"== Проверка: {self.zone.title} ({self.zone.name}) ==")
+        venv_note = "из .venv" if self.has_venv else "системный — .venv нет"
+        print(f"Python: {venv_note}; модель: заглушка (AGENT_LLM_PROVIDER=stub)")
+        if self.zone.py:
+            self.step_ruff()
+            self.step_pytest()
+        if self.zone.web:
+            self.step_web()
+        if self.zone.evals:
+            self.step_evals()
+        if self.zone.lang:
+            self.step_lang()
+            self.step_encoding()
+        if self.zone.texts:
+            self.step_texts()
+        if self.zone.secrets:
+            self.step_secrets()
+        ok = sum(r.status == "OK" for r in self.results)
+        fail = sum(r.status == "FAIL" for r in self.results)
+        skip = sum(r.status == "SKIP" for r in self.results)
+        print(f"Итог: OK {ok}, FAIL {fail}, SKIP {skip}")
+        if fail:
+            print("Не прошли: " + "; ".join(r.name for r in self.results if r.status == "FAIL"))
+        return fail == 0
+
+
+# --- Вспомогательное --------------------------------------------------------------------------------
+SUMMARY_RE = re.compile(r"\b\d+ (passed|failed|error|errors|skipped|deselected)\b")
+
+
+def summary_line(output: str) -> str:
+    """Короткая строка итога из вывода pytest/раннера: последняя строка с числами прошедших и упавших."""
+    for line in reversed(output.strip().splitlines()):
+        if SUMMARY_RE.search(line):
+            return line.strip().strip("=").strip()[:160]
+    return ""
+
+
+SPLIT_RE = re.compile(r"\s*(?:→|->|—|–|=>|=|\||\t|;|:)\s*")
+LEVELS = {"ban", "brand", "style"}
+SCAN_LEVELS = {"ban", "brand"}  # style (канцелярит) проверяет texts/check_texts.py только в текстах продукта
+MODES = {"word-cs", "word-ci", "sub-ci"}
+
+
+@dataclass(frozen=True)
+class Term:
+    text: str
+    mode: str  # word-cs — целое слово с учётом регистра; word-ci — без учёта; sub-ci — подстрока без учёта
+
+
+def parse_banned_file(text: str) -> list[Term]:
+    """Термины из texts/banned_terms.txt.
+
+    Формат редактора: «уровень | термин | сравнение | замена | пояснение»; берём уровни ban и brand.
+    Запасной формат: «термин → замена» — берётся левая часть.
+    """
+    terms: list[Term] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or line.startswith("//"):
+            continue
+        if " | " in line:
+            parts = [p.strip() for p in line.split(" | ")]
+            if len(parts) >= 3 and parts[0] in LEVELS:
+                level, term, mode = parts[0], parts[1], parts[2]
+                if level in SCAN_LEVELS and mode in MODES and term:
+                    terms.append(Term(term, mode))
+                continue
+        line = line.lstrip("-*• ").strip()
+        left = SPLIT_RE.split(line, maxsplit=1)[0]
+        for term in re.split(r"\s*[,/]\s*", left):
+            term = term.strip().strip("«»\"'`")
+            if 2 <= len(term) <= 40 and re.search(r"[А-Яа-яЁё]", term):
+                terms.append(Term(term, "word-cs" if term.isupper() else "word-ci"))
+    return terms
+
+
+def banned_terms() -> tuple[list[Term], str]:
+    terms = [Term(t, "word-cs") for t in DEFAULT_BANNED]
+    source = "встроенный список"
+    path = ROOT / "texts" / "banned_terms.txt"
+    if path.is_file():
+        known = {t.text for t in terms}
+        for t in parse_banned_file(path.read_text(encoding="utf-8-sig")):
+            if t.text not in known:
+                terms.append(t)
+                known.add(t.text)
+        source = "встроенный список и texts/banned_terms.txt"
+    return terms, source
+
+
+def terms_regex(terms: list[Term]) -> re.Pattern[str]:
+    """Один шаблон на все термины с учётом способа сравнения каждого."""
+
+    def alt(mode: str) -> str:
+        words = sorted({t.text for t in terms if t.mode == mode}, key=len, reverse=True)
+        return "|".join(map(re.escape, words))
+
+    parts = []
+    if cs := alt("word-cs"):
+        parts.append(rf"(?<!\w)(?:{cs})(?!\w)")
+    if ci := alt("word-ci"):
+        parts.append(rf"(?i:(?<!\w)(?:{ci})(?!\w))")
+    if sub := alt("sub-ci"):
+        parts.append(rf"(?i:{sub})")
+    return re.compile("|".join(parts) if parts else r"(?!x)x")
+
+
+def main(argv: list[str] | None = None) -> int:
+    hw.setup_console()
+    parser = argparse.ArgumentParser(description="Единая проверка проекта", add_help=True)
+    parser.add_argument("--zone", action="append", default=[], help="зона роли: dev-agent, dev-bank, … (см. --list)")
+    parser.add_argument("--list", action="store_true", help="показать зоны и выйти")
+    parser.add_argument("--strict", action="store_true", help="неподготовленное окружение — ошибка, а не пропуск")
+    parser.add_argument("--e2e", action="store_true", help="добавить браузерные тесты")
+    parser.add_argument("-v", "--verbose", action="store_true", help="полный вывод каждого шага")
+    args = parser.parse_args(argv)
+
+    if args.list:
+        for z in zones().values():
+            parts = []
+            for label, value in (("python", z.py), ("интерфейс", z.web), ("язык", z.lang)):
+                if value:
+                    parts.append(f"{label}: {', '.join(value)}")
+            for label, flag in (("сценарии", z.evals), ("texts/*.json", z.texts), ("ключи", z.secrets)):
+                if flag:
+                    parts.append(label)
+            print(f"{z.name:16} {z.title}: " + "; ".join(parts))
+        print("CHECK=OK")
+        return 0
+
+    try:
+        zone = merge_zones(args.zone or ["all"])
+    except KeyError as exc:
+        print(f"Неизвестная зона {exc}. Есть: {', '.join(zones())}")
+        print("CHECK=FAIL")
+        return 2
+
+    ok = Checker(zone, strict=args.strict, e2e=args.e2e, verbose=args.verbose).run_all()
+    print("CHECK=OK" if ok else "CHECK=FAIL")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

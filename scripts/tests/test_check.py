@@ -1,0 +1,123 @@
+"""scripts/check.py: зоны, языковая проверка, поиск ключей, итоговая строка."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from scripts import check
+
+hwcommon = check.hw
+
+EDITOR_FORMAT = """# комментарий
+ban | ИНН | word-cs | УНП | —
+brand | Приорбанк | word-ci | Учебный банк | —
+ban | Федеральная налоговая служба | sub-ci | МНС | —
+style | данный | word-ci | этот | канцелярит не ищем в коде
+"""
+
+
+def test_parse_editor_format_takes_ban_and_brand_only():
+    terms = check.parse_banned_file(EDITOR_FORMAT)
+    assert [(t.text, t.mode) for t in terms] == [
+        ("ИНН", "word-cs"),  # lang-ok
+        ("Приорбанк", "word-ci"),
+        ("Федеральная налоговая служба", "sub-ci"),
+    ]
+
+
+def test_parse_fallback_format():
+    terms = check.parse_banned_file("КПП → нет\n- упрощёнка — единый налог\n")  # lang-ok
+    assert [(t.text, t.mode) for t in terms] == [("КПП", "word-cs"), ("упрощёнка", "word-ci")]  # lang-ok
+
+
+def test_terms_regex_modes():
+    rx = check.terms_regex(check.parse_banned_file(EDITOR_FORMAT))
+    assert rx.search("УНП, а не ИНН: 123")  # lang-ok
+    assert not rx.search("Инна Петрова")  # имя, а не аббревиатура
+    assert not rx.search("ИННОВАЦИЯ")  # часть слова
+    assert rx.search("клиент ПРИОРБАНКА?") is None  # целое слово: окончание мешает
+    assert rx.search("в приорбанк")  # без учёта регистра
+    assert rx.search("федеральная НАЛОГОВАЯ служба")
+
+
+def _zone_for(path: Path, **kw) -> check.Zone:
+    return check.Zone("test", "тест", lang=[hwcommon.rel(path)], **kw)
+
+
+def test_lang_step_finds_term_and_respects_marker(tmp_path, capsys):
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "prompt.py").write_text('TEXT = "Укажите ИНН"\n', encoding="utf-8")  # lang-ok
+    (app / "filter.py").write_text('WORDS = ["ИНН"]  # lang-ok\n', encoding="utf-8")  # lang-ok
+    tests_dir = app / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "test_lang.py").write_text('BAD = "ИНН"\n', encoding="utf-8")  # lang-ok
+    checker = check.Checker(_zone_for(app), strict=False, e2e=False, verbose=False)
+    checker.step_lang()
+    res = checker.results[-1]
+    assert res.status == "FAIL"
+    assert "prompt.py:1" in res.output
+    assert "filter.py" not in res.output  # строка помечена
+    assert "test_lang.py" not in res.output  # тесты не проверяем
+
+    (app / "prompt.py").write_text('TEXT = "Укажите УНП"\n', encoding="utf-8")
+    checker = check.Checker(_zone_for(app), strict=False, e2e=False, verbose=False)
+    checker.step_lang()
+    assert checker.results[-1].status == "OK"
+
+
+def test_encoding_step_catches_bom(tmp_path):
+    (tmp_path / "ok.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "bom.json").write_bytes(b"\xef\xbb\xbf{}")
+    checker = check.Checker(_zone_for(tmp_path), strict=False, e2e=False, verbose=False)
+    checker.step_encoding()
+    res = checker.results[-1]
+    assert res.status == "FAIL"
+    assert "bom.json" in res.output and "ok.json" not in res.output
+
+
+def test_find_secrets_reports_place_not_value(tmp_path):
+    fake = "sk-ant-" + "x1" * 20
+    (tmp_path / "config.py").write_text(f'KEY = "{fake}"\n', encoding="utf-8")
+    (tmp_path / ".env").write_text(f"AGENT_CLAUDE_API_KEY={fake}\n", encoding="utf-8")  # .env не читаем
+    dist = tmp_path / "apps" / "web" / "dist"
+    dist.mkdir(parents=True)
+    (dist / "index.js").write_text('const k = "AGENT_CLAUDE_API_KEY";', encoding="utf-8")
+    count, problems = check.find_secrets(tmp_path)
+    text = "\n".join(problems)
+    assert "config.py:1" in text
+    assert ".env" not in text.replace(".env.sample", "")
+    assert "dist/index.js" in text
+    assert fake not in text
+
+
+def test_iter_files_skips_env_and_build_dirs(tmp_path):
+    for rel in (".env", ".env.local", ".env.sample", "node_modules/x.js", "dist-mock/a.js", "src/a.ts"):
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("x", encoding="utf-8")
+    names = sorted(p.relative_to(tmp_path).as_posix() for p in check.iter_files(tmp_path))
+    assert names == [".env.sample", "src/a.ts"]
+
+
+def test_zones_and_aliases():
+    assert check.merge_zones(["agent"]).name == "dev-agent"
+    both = check.merge_zones(["dev-bank", "devops"])
+    assert "apps/mockbank" in both.py and "scripts" in both.py and both.secrets
+    with pytest.raises(KeyError):
+        check.merge_zones(["nope"])
+
+
+def test_last_line_is_check_status(capsys):
+    assert check.main(["--zone", "nope"]) == 2
+    assert capsys.readouterr().out.strip().splitlines()[-1] == "CHECK=FAIL"
+    assert check.main(["--list"]) == 0
+    assert capsys.readouterr().out.strip().splitlines()[-1] == "CHECK=OK"
+
+
+def test_summary_line():
+    out = "....\n=== 12 passed, 1 skipped in 0.5s ===\n"
+    assert check.summary_line(out) == "12 passed, 1 skipped in 0.5s"
+    assert check.summary_line("ничего") == ""
