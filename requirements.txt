@@ -1,0 +1,32 @@
+# Зависимости Python для всего проекта. Ведёт lead: нужна новая — задача для lead на доске.
+# Установка: .venv/Scripts/python.exe -m pip install --no-input -r requirements.txt
+# Версии закреплены по состоянию на 28.11.2026 (Python 3.12).
+
+# Сервисы
+fastapi==0.165.0
+starlette==1.10.0
+uvicorn[standard]==0.55.0
+sse-starlette==3.7.1
+python-multipart==0.0.34
+
+# Модели данных и настройки
+pydantic==2.14.4
+pydantic-settings==2.16.3
+python-dotenv==1.2.4
+
+# HTTP-клиент (адаптеры банка, тесты сервисов внутри процесса)
+httpx==0.29.0
+
+# Журнал
+structlog==26.1.0
+
+# Модель продукта
+anthropic==2.14.0
+
+# Файлы: выписка в Excel
+openpyxl==3.1.5
+
+# Проверки
+pytest==9.2.0
+pytest-timeout==2.4.0
+ruff==0.17.6
