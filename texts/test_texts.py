@@ -23,7 +23,7 @@ for p in (str(ROOT), str(TEXTS_DIR)):
 import check_texts  # noqa: E402
 
 from apps.common.agent_response import AgentErrorCode, RefusalCode  # noqa: E402
-from apps.common.bank import BankErrorCode, DocStatus  # noqa: E402
+from apps.common.bank import BankErrorCode, DocStatus, DocumentFlag, DocumentType  # noqa: E402
 
 AGENT = json.loads((TEXTS_DIR / "agent.ru.json").read_text(encoding="utf-8"))
 UI = json.loads((TEXTS_DIR / "ui.ru.json").read_text(encoding="utf-8"))
@@ -109,3 +109,13 @@ def test_banned_terms_are_caught():
 def test_digits_in_template_are_caught():
     assert check_texts.check_string("t", "Сумма {amount}", []) == []
     assert check_texts.check_string("t", "Сумма 12 BYN", [])
+
+
+@pytest.mark.parametrize("doc_type", list(DocumentType.__args__))
+def test_every_document_type_has_title(doc_type):
+    assert UI["sign"]["doc_types"].get(doc_type, "").strip(), f"нет заголовка для типа документа {doc_type}"
+
+
+@pytest.mark.parametrize("flag", list(DocumentFlag.__args__))
+def test_every_document_flag_has_warning(flag):
+    assert UI["sign"]["flags"].get(flag, "").strip(), f"нет предупреждения для флага {flag}"
