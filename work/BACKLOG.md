@@ -19,22 +19,31 @@
 
 ## Этап 0. Среда и каркас
 
-- [ ] 0.1 Если файла `.env` нет — создать его копией `.env.sample`. Файлы `.env` и `.env.example` не открывать:
+- [x] 0.1 Если файла `.env` нет — создать его копией `.env.sample`. Файлы `.env` и `.env.example` не открывать:
       в одном из них ключ человека. Проверить среду: `git --version`, `py -0p`, `node --version`, `npm --version`.
       Результат — в `work/ENV.md`. Чего не хватает — в STATUS, раздел «Нужен человек».
-- [ ] 0.2 `git init`, если репозитория ещё нет. Добавить `.gitattributes`. Перед первым коммитом убедиться
+      Доказательство: файл `.env` уже был и не открывался; среда проверена, результат — `work/ENV.md` (коммит a6f6c53).
+- [x] 0.2 `git init`, если репозитория ещё нет. Добавить `.gitattributes`. Перед первым коммитом убедиться
       по `git status --short`, что среди добавляемых файлов нет `.env` и `.env.example`. Первый коммит с документами.
-- [ ] 0.3 Каталоги по `docs/05`, раздел 8 — только те, что нужны этапам 0–2. Остальные появятся в своих этапах.
-- [ ] 0.4 Python: `.venv`, `requirements.txt` с закреплёнными версиями, `pyproject.toml` с настройками ruff и pytest.
-- [ ] 0.5 `scripts/check.py` и `scripts/progress.py` по описанию в `CLAUDE.md`.
-- [ ] 0.6 Загрузка настроек из `.env` в коде. Проверка ключа одним дешёвым запросом без вывода значения.
+      Доказательство: `git --no-pager log --oneline` — первый коммит 80d91f9; `.gitattributes` в нём; `.env` в индекс не попал.
+- [x] 0.3 Каталоги по `docs/05`, раздел 8 — только те, что нужны этапам 0–2. Остальные появятся в своих этапах.
+      Доказательство: `ls apps evals scripts texts` — каталоги этапов 0–2 созданы владельцами зон.
+- [x] 0.4 Python: `.venv`, `requirements.txt` с закреплёнными версиями, `pyproject.toml` с настройками ruff и pytest.
+      Доказательство: `.venv/Scripts/python.exe -m pytest apps/common` — 71 тест зелёный; версии закреплены в `requirements.txt`.
+- [x] 0.5 `scripts/check.py` и `scripts/progress.py` по описанию в `CLAUDE.md`.
+      Доказательство: `py scripts/progress.py` печатает строку PROGRESS; `scripts/check.py` заканчивается строкой CHECK=…; задача s-ops принята (коммит 37e7426).
+- [x] 0.6 Загрузка настроек из `.env` в коде. Проверка ключа одним дешёвым запросом без вывода значения.
       Итог — в STATUS: «ключ рабочий», «ключ не рабочий» или «ключа нет».
-- [ ] 0.7 `scripts/dev.py`, `scripts/reset_demo.py`, `start.bat` в корне.
-- [ ] 0.8 `work/STATUS.md` заполнен по шаблону. Заведены `work/DECISIONS.md`, `work/BLOCKERS.md`,
+      Доказательство: `.venv/Scripts/python.exe -m apps.common.keycheck` → «ключ рабочий»; тесты `apps/common/tests/test_settings.py`.
+- [x] 0.7 `scripts/dev.py`, `scripts/reset_demo.py`, `start.bat` в корне.
+      Доказательство: `scripts/dev.py --role lead --check` → DEV=OK, процессов не остаётся; `start.bat` и `scripts/reset_demo.py` есть (s-ops).
+- [x] 0.8 `work/STATUS.md` заполнен по шаблону. Заведены `work/DECISIONS.md`, `work/BLOCKERS.md`,
       `work/BUGS.md`, `work/LATER.md`.
-- [ ] 0.9 Общие контракты зафиксированы в `apps/common/` типами и схемами: API банка, `BankGateway`, ответ
+      Доказательство: `work/STATUS.md` заполнен; `work/DECISIONS.md`, `work/BLOCKERS.md`, `work/LATER.md` заведены lead, `work/BUGS.md` — tester.
+- [x] 0.9 Общие контракты зафиксированы в `apps/common/` типами и схемами: API банка, `BankGateway`, ответ
       помощника, событие журнала. Основа — предложения ролей из `work/proposals/`. После заморозки —
       сообщение всем и раздача задач этапа 1.
+      Доказательство: контракты 1.1 в `apps/common/` (коммиты 52fec75, 6adb553), 71 тест; сообщение всем отправлено, задачи этапа 1 розданы.
 
 ## Этап 1. Сквозной путь
 
