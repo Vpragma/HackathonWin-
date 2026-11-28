@@ -36,7 +36,7 @@ from apps.agent.gateway.factory import BankConnector
 from apps.agent.gateway.journaled import JournaledGateway
 from apps.agent.llm.base import LLMError, LLMMessage, LLMProvider, LLMRequest, LLMResponse, ToolCall, ToolSpec
 from apps.agent.llm.stub import StubProvider
-from apps.agent.obs.journal import Journal, TraceLog, new_trace_id
+from apps.agent.obs.journal import Journal, TraceLog, new_event_id, new_trace_id
 from apps.agent.privacy.labeler import LABEL_RE
 from apps.agent.tools.context import Clarification, FactBook, OpContext, OpResult, SessionView
 from apps.agent.tools.registry import Registry
@@ -576,14 +576,24 @@ class Orchestrator:
             return LLMMessage(role="tool", tool_call_id=call.id, content=content, is_error=error)
 
         if op is None or call.name in self.registry.disabled:
+            code = "UNKNOWN_TOOL" if op is None else AgentErrorCode.OPERATION_DISABLED.value
+            run.log.emit(
+                "tool_call",
+                "agent",
+                tool=call.name,
+                input=call.arguments,
+                status="error",
+                error_code=code,
+                result_brief="такой операции нет" if op is None else "операция выключена",
+            )
             return reply("error", {"error": "Такой операции нет"}, error=True), False
         if op.risk is RiskClass.DRAFT and op.name not in run.allowed_drafts:
             # Р-19: черновик в этом ходе человек не просил — ни данные банка, ни модель его не добавят
             run.log.emit(
-                "policy_check",
-                "policy",
+                "tool_call",
+                "agent",
                 tool=op.name,
-                status="warning",
+                status="error",
                 error_code="DRAFT_NOT_REQUESTED",
                 input=call.arguments,
                 result_brief="черновик в этом ходе не запрошен человеком",
@@ -603,7 +613,9 @@ class Orchestrator:
         plan_step.status = "running"
         run.current_step_title = plan_step.title
         unmasked = lab.unmask_obj(call.arguments)
-        tool_ev = run.log.emit("tool_call", "agent", tool=op.name, step=step_id, input=call.arguments)
+        # одно событие tool_call на вызов: номер берём сейчас, чтобы ответы банка ссылались на него,
+        # а записываем по завершении — со статусом, длительностью и кратким результатом
+        tool_event_id = new_event_id()
         started_at = self.clock.now()
         record = StepRecord(
             id=step_id,
@@ -613,13 +625,13 @@ class Orchestrator:
             brief="",
             status="running",
             started_at=started_at,
-            event_id=tool_ev.event_id,
+            event_id=tool_event_id,
         )
         run.steps.append(record)
         await self._emit(run, "plan", {"plan": [p.model_dump(mode="json") for p in run.plan]})
         await self._emit(run, "step", {"step": record.model_dump(mode="json")})
         ctx = OpContext(
-            gw=run.gw.for_step(step_id, tool_ev.event_id),
+            gw=run.gw.for_step(step_id, tool_event_id),
             log=run.log,
             labeler=lab,
             clock=self.clock,
@@ -633,12 +645,14 @@ class Orchestrator:
         )
         t0 = time.perf_counter()
         stop = False
+        error_code: str | None = None
         result: OpResult | None = None
         try:
             args = op.input_model.model_validate(unmasked)
             result = await asyncio.wait_for(op.handler(ctx, args), timeout=op.timeout_s)
         except ValidationError as exc:
             record.status = "error"
+            error_code = "VALIDATION"
             record.brief = texts.t_or("errors.BAD_REQUEST.what", "Неверные данные для операции")
             msg = reply(
                 "error",
@@ -647,10 +661,12 @@ class Orchestrator:
             )
         except TimeoutError:
             record.status = "error"
+            error_code = AgentErrorCode.TIMEOUT.value
             run.error = explain_agent_error(AgentErrorCode.TIMEOUT.value, {"step": plan_step.title})
             msg, stop = reply("error", {"error": "timeout"}, error=True), True
         except BankError as err:
             record.status = "error"
+            error_code = err.code.value
             stage = "draft" if op.risk is RiskClass.DRAFT else "read"
             run.error = explain_bank_error(
                 err, stage=stage, done_extra=[s.brief for s in run.steps if s.status == "ok"]
@@ -668,15 +684,20 @@ class Orchestrator:
             msg, stop = reply("error", {"error": err.code.value}, error=True), True
         else:
             msg, stop = self._absorb(run, op.name, step_id, record, result, reply)
+            if result.status == "error" and result.error is not None:
+                error_code = result.error.code
         record.duration_ms = int((time.perf_counter() - t0) * 1000)
         plan_step.status = {"ok": "done", "clarification": "done"}.get(record.status, "failed")
         run.log.emit(
             "tool_call",
             "agent",
+            event_id=tool_event_id,
+            ts=started_at,
             tool=op.name,
             step=step_id,
-            parent_id=tool_ev.event_id,
+            input=call.arguments,
             status="ok" if record.status == "ok" else ("warning" if record.status == "clarification" else "error"),
+            error_code=error_code,
             duration_ms=record.duration_ms,
             result_brief=record.brief,
         )

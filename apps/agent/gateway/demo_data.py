@@ -279,7 +279,7 @@ def build_demo_bank(clock: Clock | None = None) -> MemoryBank:
         )
         if status is not DocStatus.DRAFT:
             d.status_history.append(StatusChange(status=status, at=created + timedelta(minutes=5)))
-        d.fingerprint = bank._fingerprint(main, d)
+        bank.finalize(main, d)
         main.documents[d.id] = d
         return d
 

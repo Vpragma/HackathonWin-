@@ -45,6 +45,7 @@ from apps.common.bank import (
     LimitState,
     LoginResult,
     Obligation,
+    Payer,
     PaymentDraftInput,
     PhoneMessage,
     Precheck,
@@ -268,6 +269,20 @@ class MemoryBank:
         }
         return "sha256:" + fingerprint_of(payload)
 
+    def finalize(self, client: ClientData, doc: Document) -> None:
+        """Поля для карточки подписи, которые считает банк: плательщик, итог списания, отпечаток."""
+        account_id = doc.fields.from_account_id if doc.fields else doc.details.get("from_account_id")
+        account = client.accounts.get(account_id) if account_id else None
+        if account is not None:
+            doc.payer = Payer(
+                account_id=account.id, iban=account.iban, name=client.profile.name, unp=client.profile.unp
+            )
+        if doc.amount is not None:
+            doc.total_debit = q(doc.amount + doc.fee)
+        doc.fingerprint = self._fingerprint(client, doc)
+        tail = doc.fingerprint.split(":")[-1].upper()
+        doc.fingerprint_short = f"{tail[:4]}-{tail[4:8]}"
+
     def _set_status(self, doc: Document, status: DocStatus, reason: str | None = None) -> None:
         if status != doc.status and status not in DOC_TRANSITIONS[doc.status]:
             raise BankError(
@@ -421,9 +436,10 @@ class MemoryGateway:
 
     name = "memory"
 
-    def __init__(self, bank: MemoryBank, access_token: str) -> None:
+    def __init__(self, bank: MemoryBank, access_token: str, *, trace_id: str | None = None) -> None:
         self.bank = bank
         self.token = access_token
+        self.trace_id = trace_id
 
     def _client(self, method: str) -> ClientData:
         client = self.bank.client_for(self.token, "access")
@@ -733,7 +749,8 @@ class MemoryGateway:
         )
         if payee.is_new:
             doc.flags.append("new_payee")
-        doc.fingerprint = self.bank._fingerprint(client, doc)
+        doc.trace_id = self.trace_id
+        self.bank.finalize(client, doc)
         client.documents[doc.id] = doc
         self.bank._idem[(client.profile.id, "create_payment_draft", idempotency_key)] = _Idem(_body_hash(body), doc.id)
         self.bank._fault("create_payment_draft", "after")
@@ -773,7 +790,8 @@ class MemoryGateway:
             status_history=[StatusChange(status=DocStatus.DRAFT, at=now)],
             expires_at=now + DRAFT_TTL,
         )
-        doc.fingerprint = self.bank._fingerprint(client, doc)
+        doc.trace_id = self.trace_id
+        self.bank.finalize(client, doc)
         client.documents[doc.id] = doc
         self.bank._idem[(client.profile.id, "create_document", idempotency_key)] = _Idem(_body_hash(body), doc.id)
         return self._copy(doc)
@@ -824,7 +842,7 @@ class MemoryGateway:
         self.bank._revoke(doc.id)
         if doc.status is DocStatus.AWAITING_SIGNATURE:
             self.bank._set_status(doc, DocStatus.DRAFT, reason="edited")
-        doc.fingerprint = self.bank._fingerprint(client, doc)
+        self.bank.finalize(client, doc)
         doc.updated_at = self.bank.clock.now()
         self.bank._idem[(client.profile.id, "update_draft", idempotency_key)] = _Idem(_body_hash(body), doc.id)
         return self._copy(doc)

@@ -40,12 +40,20 @@ def create_app(
     clock: Clock | None = None,
     *,
     provider: LLMProvider | None = None,
+    llm: LLMProvider | None = None,
     journal: Journal | None = None,
     memory_bank: MemoryBank | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
+    bank_transport: httpx.AsyncBaseTransport | None = None,
     read_backoff_s: tuple[float, ...] = (0.2, 0.6),
 ) -> FastAPI:
+    """Сервис помощника. `llm` — подменённая модель (стенд сценариев), `memory_bank` — банк в памяти,
+    `bank_transport` — транспорт httpx к банку А внутри процесса (тесты без сети)."""
     settings = settings or get_settings()
+    provider = provider or llm
+    transport = transport or bank_transport
+    if memory_bank is not None and settings.bank_adapter != "memory":
+        settings = settings.model_copy(update={"bank_adapter": "memory"})
     clock = clock or SystemClock()
     journal = journal or Journal.for_settings(settings, clock=clock)
     connector = BankConnector(settings, memory_bank=memory_bank, transport=transport, clock=clock)
@@ -83,6 +91,8 @@ def create_app(
         orchestrator=orchestrator,
     )
     app.state.confirm = ConfirmationService(connector, journal, store)
+    app.state.connector = connector
+    app.state.llm = provider
     app.include_router(chat_router)
     app.include_router(confirm_router)
 

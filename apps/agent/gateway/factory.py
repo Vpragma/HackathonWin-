@@ -46,7 +46,7 @@ class BankConnector:
 
     def gateway(self, access_token: str, *, trace_id: str | None = None, channel: str = "agent") -> BankGateway:
         if self.memory_bank is not None:
-            return MemoryGateway(self.memory_bank, access_token)
+            return MemoryGateway(self.memory_bank, access_token, trace_id=trace_id)
         assert self.http is not None
         return BankAGateway(
             self.http,

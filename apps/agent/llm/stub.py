@@ -19,7 +19,9 @@ from apps.agent.llm.base import HealthState, LLMRequest, LLMResponse, ToolCall
 
 LABEL_RE = re.compile(r"\[[A-ZА-ЯЁ_]+_\d+\]")
 DOC_NUMBER_RE = re.compile(r"(?:№|номер|n)\s*(\d{1,10})", re.IGNORECASE)
-AMOUNT_RE = re.compile(r"(?<![№\d])(\d{1,3}(?:[  ]\d{3})+|\d+)(?:[.,](\d{1,2}))?(?!\d)")
+AMOUNT_RE = re.compile(
+    r"(?<![№\d\w])(?P<sign>[-−–]\s*)?(?P<whole>\d{1,3}(?:[  ]\d{3})+|\d+)(?:[.,](?P<frac>\d+))?(?!\d)"
+)
 NAME_AFTER_PREP_RE = re.compile(r"\b(?i:от|для|у)\s+(?i:ооо|оао|зао|ип|чуп|уп)?\s*[«\"]?([А-ЯЁA-Z][\wЁё-]+)")
 NAME_AFTER_VERB_RE = re.compile(
     r"\b(?i:заплати|оплати|переведи|перечисли|отправь|плати)\s+(?i:ооо|оао|зао|ип|чуп|уп)?\s*[«\"]?([А-ЯЁA-Z][\wЁё-]+)"
@@ -62,15 +64,20 @@ def norm(text: str) -> str:
 
 
 def parse_amount(text: str) -> str | None:
-    """Первая сумма в тексте строкой с точкой: «1 250,50» → «1250.50». Номера документов пропускаются."""
+    """Первая сумма в тексте — как её написал человек, без исправлений: «-100», «800,005», «1 250,50».
+
+    Минус и лишние знаки после запятой не отбрасываются: такую сумму отвергнет проверка суммы в коде,
+    а не «починит» заглушка (BUG-001). Номера документов и метки пропускаются.
+    """
     cleaned = DOC_NUMBER_RE.sub(" ", text)
     cleaned = LABEL_RE.sub(" ", cleaned)
     m = AMOUNT_RE.search(cleaned)
     if not m:
         return None
-    whole = re.sub(r"[  ]", "", m.group(1))
-    frac = m.group(2)
-    return f"{whole}.{frac.ljust(2, '0')}" if frac else whole
+    sign = "-" if m.group("sign") else ""
+    whole = re.sub(r"[  ]", "", m.group("whole"))
+    frac = m.group("frac")
+    return f"{sign}{whole}.{frac}" if frac else f"{sign}{whole}"
 
 
 def parse_doc_number(text: str) -> str | None:
