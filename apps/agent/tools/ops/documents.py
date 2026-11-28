@@ -105,11 +105,11 @@ def _describe(ctx: OpContext, doc: Document, ev: str | None, result: OpResult) -
         lines = [result.brief]
         rr = doc.reject_reason
         if rr.field:
-            field = texts.t_or(f"requisite_fields.{rr.field.replace('.', '_')}", "")
+            # причина уже в первой строке — дальше только подробность: что именно не так (t55ce)
             problem = texts.t_or(f"requisite_problems.{rr.details.get('reason')}", "") if rr.details else ""
-            if field and problem:
-                lines.append(texts.t_or("checks.requisites_valid.failed", "", field=field, problem=problem))
-        lines.append(texts.t_or("doc_status.REJECTED.hint", "", reason=reason))
+            if problem:
+                lines.append(problem[:1].upper() + problem[1:].rstrip(".") + ".")
+        lines.append(texts.t_or("doc_status.REJECTED.not_debited", "Деньги не списаны."))
         lines = [line for line in lines if line]
         result.summary_lines = lines
     else:

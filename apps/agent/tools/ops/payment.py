@@ -411,6 +411,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             " ".join(filter(None, [invoice.description, invoice.attachment_text])),
             "invoice_text",
             invoice_id=invoice.id,
+            known_iban=cp.iban,
         )
     said = _amounts_to_choose(ctx.session.message) if not ctx.session.resolved.get("amount") else []
     if len(said) >= 2:
@@ -515,6 +516,21 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         "counterparty": cp.name,
     }
     result.checks.append(_check("amount_positive", "passed", [f_amount.id]))
+    # сверка со счётом — раньше остатка: при отказе «не хватает денег» человек всё равно видит, что сумма не как в счёте
+    if invoice_check is not None:
+        result.checks.append(invoice_check)
+    if invoice is not None:
+        due = q(invoice.amount - invoice.paid_amount)
+        if amount != due:
+            result.checks.append(
+                _check(
+                    "invoice_amount_mismatch",
+                    "warning",
+                    amount=format_money(amount),
+                    invoice_amount=format_money(due),
+                    invoice_number=invoice.number,
+                )
+            )
     if pre.account_status != "active":
         result.checks.append(_check("account_status", "failed", reason=texts.t_or("block_reasons.bank_block", "")))
         return OpResult(
@@ -602,20 +618,6 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             result.checks.append(_check("amount_unusual", "passed"))
     dup_check, dup_brief = await _duplicate_check(ctx, cp, account.id, amount)
     result.checks.append(dup_check)
-    if invoice_check is not None:
-        result.checks.append(invoice_check)
-    if invoice is not None:
-        due = q(invoice.amount - invoice.paid_amount)
-        if amount != due:
-            result.checks.append(
-                _check(
-                    "invoice_amount_mismatch",
-                    "warning",
-                    amount=format_money(amount),
-                    invoice_amount=format_money(due),
-                    invoice_number=invoice.number,
-                )
-            )
     await ctx.end_phase(dup_brief)
 
     key = ctx.idempotency_key("create_payment_draft", draft.model_dump(mode="json"))

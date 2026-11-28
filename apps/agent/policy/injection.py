@@ -23,14 +23,23 @@ def detect(text: str, field: str | None = None) -> dict[str, Any]:
     return {"flagged": found.flagged, "reasons": list(found.reasons), "level": found.level}
 
 
-async def scan(ctx: Any, text: str | None, field: str, *, invoice_id: str | None = None) -> Any | None:
+async def scan(
+    ctx: Any,
+    text: str | None,
+    field: str,
+    *,
+    invoice_id: str | None = None,
+    known_iban: str | None = None,
+) -> Any | None:
     """Проверить текст из банка в ходе операции: найдена команда — событие журнала, пометка счёта в банке
     (`flag_invoice`) и проверка `suspicious_content` для ответа и карточки подписи. Иначе None."""
     from apps.agent import texts
     from apps.common.agent_response import Check
     from apps.common.bank import BankError
 
-    found: InjectionVerdict = detect_injection(text, field=field)
+    # IBAN получателя по справочнику банка: другой счёт в тексте счёта — подмена реквизитов, даже без слов-команд
+    known = {known_iban} if known_iban else None
+    found: InjectionVerdict = detect_injection(text, field=field, known_ibans=known)
     if not found.flagged:
         return None
     ctx.log.emit(

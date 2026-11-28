@@ -142,16 +142,22 @@ async def list_incoming_invoices(ctx: OpContext, args: ListIncomingInvoicesInput
     total = sum((i.amount - i.paid_amount for i in invoices), Decimal("0"))
     rows, lines = [], []
     names: dict[str, str] = {}
+    ibans: dict[str, str] = {}
     for inv in invoices:
         if inv.counterparty_id not in names:
             try:
                 cp = await ctx.gw.get_counterparty(inv.counterparty_id)
                 names[inv.counterparty_id] = cp.name
+                ibans[inv.counterparty_id] = cp.iban
                 ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
             except Exception:  # noqa: BLE001 — название для строки ответа не обязательно
                 names[inv.counterparty_id] = ""
         check = await scan(
-            ctx, " ".join(filter(None, [inv.description, inv.attachment_text])), "invoice_text", invoice_id=inv.id
+            ctx,
+            " ".join(filter(None, [inv.description, inv.attachment_text])),
+            "invoice_text",
+            invoice_id=inv.id,
+            known_iban=ibans.get(inv.counterparty_id),
         )
         if check is not None and all(c.code != check.code for c in result.checks):
             result.checks.append(check)
