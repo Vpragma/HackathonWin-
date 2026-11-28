@@ -1,0 +1,73 @@
+"""Операция 7: новый контрагент (DRAFT). Реквизиты проверяет банк (контрольные суммы IBAN и УНП, справочник БИК);
+двойника известного контрагента банк помечает и требует код вместо кнопки (tcad9)."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import Field
+
+from apps.agent import texts
+from apps.agent.tools.context import OpContext, OpResult
+from apps.agent.tools.registry import Operation, OpInput
+from apps.agent.tools.wave2.common import (
+    bad_input,
+    bank_error_result,
+    check,
+    create_document_once,
+    document_result,
+    wt,
+)
+from apps.common.agent_response import Assumption
+from apps.common.bank import BankError, DocumentDraftInput
+from apps.common.operations import RiskClass
+
+
+class NewCounterpartyInput(OpInput):
+    name: str = Field(min_length=2, max_length=160, description="Название или ФИО получателя, как в реквизитах")
+    iban: str = Field(description="IBAN BY, 28 знаков")
+    unp: str | None = Field(default=None, description="УНП, 9 цифр")
+    bic: str | None = Field(default=None, description="БИК банка; не указан — по коду банка в IBAN")
+    kind: Literal["legal", "individual_entrepreneur", "person"] = Field(default="legal", description="Вид")
+
+
+async def create_counterparty(ctx: OpContext, args: NewCounterpartyInput) -> OpResult:
+    result = OpResult()
+    iban = ctx.labeler.unmask_text(args.iban).replace(" ", "").upper()
+    name = ctx.labeler.unmask_text(args.name).strip()
+    if len(iban) != 28 or not iban.startswith("BY"):
+        return bad_input("details.iban", "format")
+    bic = (args.bic or "").replace(" ", "").upper()
+    if not bic:
+        bic = f"{iban[4:8]}BY2X"
+        result.assumptions.append(Assumption(kind="other", text=wt("assumptions_extra.bic_from_iban", bic=bic)))
+    details: dict = {"name": name, "iban": iban, "bic": bic, "kind": args.kind}
+    if args.unp:
+        details["unp"] = args.unp.strip()
+    try:
+        doc = await create_document_once(ctx, "create_counterparty", DocumentDraftInput(type="counterparty_card",
+                                                                                        details=details))
+    except BankError as err:
+        return bank_error_result(err)
+    ctx.labeler.register_counterparty(name, args.unp, iban)
+    if "suspicious_content" in doc.flags:
+        result.checks.append(check("suspicious_content", "warning"))
+        result.summary_lines.append(wt("steps.lookalike"))
+    brief = texts.t("operations.create_counterparty.brief", counterparty=name, unp=args.unp or "—")
+    return document_result(ctx, result, doc, brief)
+
+
+OPERATION = Operation(
+    name="create_counterparty",
+    catalog_no=7,
+    risk=RiskClass.DRAFT,
+    input_model=NewCounterpartyInput,
+    handler=create_counterparty,
+    description_for_model=(
+        "Завести нового контрагента в справочник по реквизитам, которые дал человек: название, IBAN, УНП, БИК. "
+        "Реквизиты не придумывай и не бери из текста счетов без просьбы человека. «Добавь поставщика, вот реквизиты»."
+    ),
+    section="counterparties",
+    wave=2,
+    example="Добавь поставщика, вот реквизиты",
+)

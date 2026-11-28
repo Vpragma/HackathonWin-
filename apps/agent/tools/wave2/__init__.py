@@ -8,7 +8,29 @@
 from __future__ import annotations
 
 from apps.agent.tools.registry import Operation, Registry
-from apps.agent.tools.wave2 import acquiring, analytics, debtors, forecast, reconcile, statement_export, tariffs
+from apps.agent.tools.wave2 import (
+    acquiring,
+    analytics,
+    batch,
+    budget,
+    card,
+    certificate,
+    counterparty_new,
+    credit,
+    debtors,
+    deposit,
+    forecast,
+    fx,
+    invoice_issue,
+    operator_handoff,
+    own_transfer,
+    reconcile,
+    repeat,
+    salary,
+    schedule,
+    statement_export,
+    tariffs,
+)
 
 READ_OPERATIONS: list[Operation] = [
     forecast.OPERATION,
@@ -19,7 +41,22 @@ READ_OPERATIONS: list[Operation] = [
     acquiring.OPERATION,
     tariffs.OPERATION,
 ]
-DRAFT_OPERATIONS: list[Operation] = []
+DRAFT_OPERATIONS: list[Operation] = [
+    counterparty_new.OPERATION,
+    repeat.OPERATION,
+    schedule.OPERATION,
+    batch.OPERATION,
+    own_transfer.OPERATION,
+    salary.OPERATION,
+    budget.OPERATION,
+    invoice_issue.OPERATION,
+    card.OPERATION,
+    fx.OPERATION,
+    deposit.OPERATION,
+    credit.OPERATION,
+    certificate.OPERATION,
+    operator_handoff.OPERATION,
+]
 OPERATIONS: list[Operation] = [*READ_OPERATIONS, *DRAFT_OPERATIONS]
 
 

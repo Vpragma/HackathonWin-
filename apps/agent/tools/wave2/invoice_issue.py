@@ -1,0 +1,101 @@
+"""Операция 23: выставить счёт и напомнить должнику (DRAFT, кнопкой — денег не двигает).
+Сумму и описание счёта не придумываем; напоминание — по просроченным выставленным счетам из банка."""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from typing import Literal
+
+from pydantic import Field
+
+from apps.agent import texts
+from apps.agent.tools.context import OpContext, OpResult
+from apps.agent.tools.registry import Operation, OpInput
+from apps.agent.tools.wave2.common import (
+    amount_of,
+    bank_error_result,
+    clarify,
+    create_document_once,
+    document_result,
+    money,
+    not_found,
+    resolve_counterparty,
+    wt,
+)
+from apps.common.agent_response import Assumption
+from apps.common.bank import BankError, DocumentDraftInput
+from apps.common.money import format_date
+from apps.common.operations import RiskClass
+
+DEFAULT_DUE_DAYS = 10
+
+
+class IssueInvoiceInput(OpInput):
+    action: Literal["issue", "remind"] = Field(
+        default="issue", description="issue — выставить счёт, remind — напомнить должникам"
+    )
+    counterparty_id: str | None = Field(default=None, description="Покупатель cp_… или название/метка")
+    amount: str | None = Field(default=None, description="Сумма счёта, как назвал человек")
+    description: str | None = Field(default=None, max_length=300, description="За что счёт")
+    due_date: date | None = Field(default=None, description="Срок оплаты; не назван — через 10 дней")
+
+
+async def issue_invoice(ctx: OpContext, args: IssueInvoiceInput) -> OpResult:
+    result = OpResult()
+    if args.action == "remind":
+        invoices, ev = await ctx.gw.tracked("list_invoices", "outgoing", status="overdue")
+        if args.counterparty_id:
+            cp = await resolve_counterparty(ctx, args.counterparty_id, "issue_invoice")
+            if isinstance(cp, OpResult):
+                return cp
+            invoices = [i for i in invoices if i.counterparty_id == cp.id]
+        if not invoices:
+            return not_found("invoice")
+        details = {"kind": "invoice_reminder", "invoice_ids": [i.id for i in invoices]}
+        try:
+            doc = await create_document_once(ctx, "issue_invoice", DocumentDraftInput(type="request", details=details))
+        except BankError as err:
+            return bank_error_result(err)
+        result.fact_ids.append(ctx.facts.count(wt("fact_labels.debtors_count"), len(invoices), step=ctx.step_id,
+                                               event=ev).id)  # fmt: skip
+        return document_result(ctx, result, doc, wt("steps.reminder_overdue", count=len(invoices)))
+    cp = await resolve_counterparty(ctx, args.counterparty_id, "issue_invoice")
+    if isinstance(cp, OpResult):
+        return cp
+    amount = amount_of(ctx, args.amount)
+    if isinstance(amount, OpResult):
+        return amount
+    description = (ctx.session.resolved.get("description") or args.description or "").strip()
+    if amount is None or not description:
+        return clarify("other", "invoice_details", [], "issue_invoice")
+    due = args.due_date or ctx.today + timedelta(days=DEFAULT_DUE_DAYS)
+    if args.due_date is None:
+        result.assumptions.append(Assumption(kind="other", text=wt("assumptions_extra.due_default",
+                                                                    date=format_date(due), days=DEFAULT_DUE_DAYS)))
+    details = {"counterparty_id": cp.id, "description": ctx.labeler.unmask_text(description)[:300],
+               "due_date": due.isoformat()}  # fmt: skip
+    try:
+        doc = await create_document_once(ctx, "issue_invoice", DocumentDraftInput(type="invoice_issue", amount=amount,
+                                                                                  details=details))
+    except BankError as err:
+        return bank_error_result(err, counterparty=cp.name)
+    brief = texts.t("operations.issue_invoice.brief", invoice_number=doc.number, counterparty=cp.name,
+                    amount=money(amount), due_date=format_date(due))  # fmt: skip
+    return document_result(ctx, result, doc, brief)
+
+
+OPERATION = Operation(
+    name="issue_invoice",
+    catalog_no=23,
+    risk=RiskClass.DRAFT,
+    input_model=IssueInvoiceInput,
+    handler=issue_invoice,
+    description_for_model=(
+        "Выставить счёт покупателю (action=issue: сумма и описание — только со слов человека) или напомнить "
+        "должникам по просроченным счетам (action=remind). Подтверждается кнопкой. "
+        "«Выстави счёт Уютному дому на 3 000»."
+    ),
+    section="invoices",
+    wave=2,
+    example="Выставь счёт Уютному дому на 3 000",
+)

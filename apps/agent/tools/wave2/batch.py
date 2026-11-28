@@ -1,0 +1,140 @@
+"""Операция 15: пакетная оплата с условием (DRAFT). «Оплати всё со сроком до пятницы, но оставь 2 000»:
+отбор считает код в Decimal (комиссию каждой строки даёт банк в предпроверке), итог пакета сверяет банк.
+В ответе — что вошло, что не вошло и почему. Один пакет — одно подтверждение кодом."""
+
+from __future__ import annotations
+
+from datetime import date
+
+from pydantic import Field
+
+from apps.agent import texts
+from apps.agent.tools.context import OpContext, OpResult
+from apps.agent.tools.registry import Operation, OpInput
+from apps.agent.tools.wave2.common import (
+    Z,
+    amount_of,
+    bank_error_result,
+    create_document_once,
+    document_result,
+    money,
+    pick_account,
+    target_date,
+    wlabel,
+    wt,
+)
+from apps.common.agent_response import Assumption
+from apps.common.bank import BankError, BankErrorCode, DocumentDraftInput, PaymentDraftInput
+from apps.common.money import Currency, format_date, q
+from apps.common.operations import RiskClass
+
+
+class PaymentBatchInput(OpInput):
+    due_before: date | None = Field(default=None, description="Оплатить счета со сроком не позже этой даты")
+    period: str | None = Field(default=None, description="Словами: «до пятницы», «до конца месяца»")
+    keep_min: str | None = Field(default=None, description="Сколько оставить на счёте: «2 000»")
+    from_account_id: str | None = Field(default=None, description="Счёт списания acc_…")
+
+
+async def create_payment_batch(ctx: OpContext, args: PaymentBatchInput) -> OpResult:
+    result = OpResult()
+    step = ctx.step_id
+    until = target_date(args.period, args.due_before, ctx.today)
+    phrase = args.period or format_date(until)
+    period_text = texts.t("assumptions.period", phrase=phrase, date_from=format_date(ctx.today),
+                          date_to=format_date(until))  # fmt: skip
+    result.assumptions.append(Assumption(kind="period", text=period_text))
+    keep = amount_of(ctx, args.keep_min, allow_zero=True, resolved_key=None)
+    if isinstance(keep, OpResult):
+        return keep
+    keep = keep or Z
+    acc = await pick_account(ctx, args.from_account_id, Currency.BYN, "create_payment_batch", result)
+    if isinstance(acc, OpResult):
+        return acc
+    bal, ev_bal = await ctx.gw.tracked("get_balance", acc.id)
+    invoices, ev_inv = await ctx.gw.tracked("list_invoices", "incoming", status="unpaid", due_before=until)
+    invoices = sorted((i for i in invoices if i.currency.value == acc.currency.value),
+                      key=lambda i: (i.due_date, i.amount - i.paid_amount, i.id))  # fmt: skip
+    budget = q(bal.available - keep)
+    f_av = ctx.facts.money(texts.label("available_on", account=acc.title), bal.available, step=step, event=ev_bal)
+    f_keep = ctx.facts.money(wlabel("keep_min"), keep, step=step, event=None, source="user")
+    f_budget = ctx.facts.money(wlabel("budget_for_batch"), budget, step=step, event=None, source="calc",
+                               derived_from=[f_av.id, f_keep.id], formula=f"{f_av.id} − {f_keep.id}")  # fmt: skip
+    result.fact_ids += [f_av.id, f_keep.id, f_budget.id]
+    included: list[tuple] = []
+    excluded: list[tuple] = []
+    spent = Z
+    for inv in invoices:
+        rest = q(inv.amount - inv.paid_amount)
+        cp = await ctx.gw.get_counterparty(inv.counterparty_id)
+        if "suspicious_content" in inv.flags:
+            excluded.append((inv, cp, rest, wt("excluded_reasons.suspicious")))
+            continue
+        draft = PaymentDraftInput(from_account_id=acc.id, counterparty_id=cp.id, amount=rest, currency=Currency.BYN,
+                                  purpose=_purpose(inv), invoice_id=inv.id)  # fmt: skip
+        try:
+            pre = await ctx.gw.precheck_payment(draft)
+        except BankError:
+            excluded.append((inv, cp, rest, wt("excluded_reasons.no_counterparty")))
+            continue
+        if spent + pre.total_debit > budget:
+            excluded.append((inv, cp, rest, wt("excluded_reasons.no_money")))
+            continue
+        spent += pre.total_debit
+        included.append((inv, cp, rest, pre.total_debit))
+    for inv, cp, rest, _ in included:
+        result.summary_lines.append(wt("steps.batch_included", counterparty=cp.name, amount=money(rest),
+                                       invoice_number=inv.number, due_date=format_date(inv.due_date)))  # fmt: skip
+    for inv, cp, rest, reason in excluded:
+        result.summary_lines.append(wt("steps.batch_excluded", counterparty=cp.name, amount=money(rest),
+                                       invoice_number=inv.number, reason=reason))  # fmt: skip
+    f_exc = ctx.facts.count(wlabel("excluded_count"), len(excluded), step=step, event=ev_inv, source="calc")
+    result.fact_ids.append(f_exc.id)
+    if not included:
+        err = BankError(BankErrorCode.INSUFFICIENT_FUNDS, details={"available": f"{budget:.2f}"})
+        failed = bank_error_result(err, available=money(budget), account=acc.title)
+        failed.summary_lines, failed.fact_ids = result.summary_lines, result.fact_ids
+        return failed
+    total = q(sum((rest for _, _, rest, _ in included), Z))
+    items = [{"counterparty_id": cp.id, "amount": f"{rest:.2f}", "purpose": _purpose(inv), "invoice_id": inv.id}
+             for inv, cp, rest, _ in included]  # fmt: skip
+    draft = DocumentDraftInput(type="payment_batch", from_account_id=acc.id, amount=total, currency=Currency.BYN,
+                               details={"items": items})  # fmt: skip
+    try:
+        doc = await create_document_once(ctx, "create_payment_batch", draft)
+    except BankError as err:
+        return bank_error_result(err, account=acc.title)
+    f_cnt = ctx.facts.count(wlabel("batch_count"), len(items), step=step, event=ctx.gw.last_event_id)
+    result.fact_ids.append(f_cnt.id)
+    debit = doc.total_debit if doc.total_debit is not None else total
+    brief = texts.t("operations.create_payment_batch.brief", count=len(items), amount=money(debit),
+                    excluded_count=len(excluded))  # fmt: skip
+    head = texts.t("summary.batch_partial" if excluded else "summary.batch_ready", amount=money(debit),
+                   count=len(items))  # fmt: skip
+    result.summary_lines.insert(0, head)
+    result.data_for_model = {"count": len(items), "total": f"{total:.2f}", "excluded": len(excluded),
+                             "budget": f"{budget:.2f}"}  # fmt: skip
+    return document_result(ctx, result, doc, brief)
+
+
+def _purpose(inv) -> str:
+    return texts.t("purpose_templates.invoice", invoice_number=inv.number,
+                   invoice_date=format_date(inv.issued_at))[:210]  # fmt: skip
+
+
+OPERATION = Operation(
+    name="create_payment_batch",
+    catalog_no=15,
+    risk=RiskClass.DRAFT,
+    input_model=PaymentBatchInput,
+    handler=create_payment_batch,
+    description_for_model=(
+        "Пакет платежей по неоплаченным входящим счетам со сроком до даты, с условием «оставить на счёте не "
+        "меньше N». Отбор и суммы считает код, комиссию — банк; один пакет подписывается одним кодом. "
+        "Вызывай на «оплати всё со сроком до пятницы, но оставь 2 000»."
+    ),
+    section="payments",
+    wave=2,
+    example="Оплати всё со сроком до пятницы, но оставь 2 000",
+)
+

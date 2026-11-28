@@ -1,0 +1,92 @@
+"""Операция 16: перевод между своими счетами и личный доход (DRAFT, подтверждение кодом). Куда переводить,
+не угадываем: не понятно — вопрос с вариантами (другие свои счета в той же валюте или личная карта)."""
+
+from __future__ import annotations
+
+from pydantic import Field
+
+from apps.agent import texts
+from apps.agent.tools.context import OpContext, OpResult
+from apps.agent.tools.registry import Operation, OpInput
+from apps.agent.tools.wave2.common import (
+    amount_of,
+    bad_input,
+    bank_error_result,
+    clarify,
+    create_document_once,
+    document_result,
+    money,
+    not_found,
+    pick_account,
+    wt,
+)
+from apps.common.agent_response import Option
+from apps.common.bank import BankError, DocumentDraftInput
+from apps.common.money import Currency
+from apps.common.operations import RiskClass
+
+
+class OwnTransferInput(OpInput):
+    amount: str | None = Field(default=None, description="Сумма, как назвал человек")
+    to_account_id: str | None = Field(default=None, description="Свой счёт зачисления acc_…")
+    personal_income: bool | None = Field(default=None, description="true — себе на личную карту (личный доход)")
+    from_account_id: str | None = Field(default=None, description="Счёт списания acc_…; не указан — расчётный BYN")
+    purpose: str | None = Field(default=None, max_length=210, description="Назначение, если человек назвал")
+
+
+async def create_own_transfer(ctx: OpContext, args: OwnTransferInput) -> OpResult:
+    result = OpResult()
+    amount = amount_of(ctx, args.amount)
+    if isinstance(amount, OpResult):
+        return amount
+    if amount is None:
+        return bad_input("amount", "required")
+    src = await pick_account(ctx, args.from_account_id, Currency.BYN, "create_own_transfer", result)
+    if isinstance(src, OpResult):
+        return src
+    accounts, _ = await ctx.gw.tracked("list_accounts")
+    to_id = ctx.session.resolved.get("to_account_id") or args.to_account_id
+    personal = ctx.session.resolved.get("personal_income", args.personal_income)
+    if not to_id and not personal:
+        options = [Option(id=f"o{i}", label=wt("clarify.transfer_target.option_account", account=a.title),
+                          payload={"to_account_id": a.id})
+                   for i, a in enumerate((a for a in accounts if a.id != src.id and a.currency == src.currency
+                                          and a.status == "active"), start=1)]  # fmt: skip
+        options.append(Option(id="personal", label=wt("clarify.transfer_target.option_personal"),
+                              payload={"personal_income": True}))  # fmt: skip
+        return clarify("account", "transfer_target", options, "create_own_transfer")
+    if personal:
+        details = {"kind": "personal_income"}
+        to_title = wt("clarify.transfer_target.option_personal")
+        to_account_id = None
+    else:
+        dst = next((a for a in accounts if a.id == to_id), None)
+        if dst is None:
+            return not_found("account")
+        details, to_title, to_account_id = {"kind": "between_accounts"}, dst.title, dst.id
+    draft = DocumentDraftInput(type="own_transfer", from_account_id=src.id, to_account_id=to_account_id,
+                               amount=amount, currency=Currency(src.currency.value),
+                               purpose=(args.purpose or "")[:210], details=details)  # fmt: skip
+    try:
+        doc = await create_document_once(ctx, "create_own_transfer", draft)
+    except BankError as err:
+        return bank_error_result(err, account=src.title, amount=money(amount))
+    brief = texts.t("operations.create_own_transfer.brief", amount=money(amount), account=src.title,
+                    to_account=to_title)  # fmt: skip
+    return document_result(ctx, result, doc, brief)
+
+
+OPERATION = Operation(
+    name="create_own_transfer",
+    catalog_no=16,
+    risk=RiskClass.DRAFT,
+    input_model=OwnTransferInput,
+    handler=create_own_transfer,
+    description_for_model=(
+        "Перевод между своими счетами (to_account_id) или себе на личную карту как личный доход "
+        "(personal_income=true). Подтверждает человек кодом. Вызывай на «переведи себе на карту 2 000»."
+    ),
+    section="payments",
+    wave=2,
+    example="Переведи себе на карту 2 000",
+)

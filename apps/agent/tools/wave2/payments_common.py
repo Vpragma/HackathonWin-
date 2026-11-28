@@ -1,0 +1,61 @@
+"""Общее для черновиков-платежей второй волны: предпроверка в банке (комиссию и нехватку считает банк, Р-13)
+и создание платёжного поручения один раз."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+from apps.agent import texts
+from apps.agent.explain.errors import explain_bank_error
+from apps.agent.tools.context import OpContext, OpResult
+from apps.agent.tools.wave2.common import check, money
+from apps.common.bank import Account, BankError, BankErrorCode, Counterparty, PaymentDraftInput, Precheck
+from apps.common.money import q
+
+
+async def precheck_or_error(ctx: OpContext, draft: PaymentDraftInput, account: Account, cp: Counterparty,
+                            result: OpResult) -> tuple[Precheck, str | None] | OpResult:  # fmt: skip
+    """Предпроверка: при нехватке денег или лимите черновик не создаётся — объясняем и предлагаем выход."""
+    try:
+        pre, ev = await ctx.gw.tracked("precheck_payment", draft)
+    except BankError as err:
+        return OpResult(status="error", error=explain_bank_error(err, values={"account": account.title}))
+    step = ctx.step_id
+    f_avail = ctx.facts.money(texts.label("available_on", account=account.title), pre.available, step=step,
+                              event=ev)  # fmt: skip
+    f_total = ctx.facts.money(texts.label("total"), pre.total_debit, step=step, event=ev)
+    values = {"amount": money(draft.amount), "fee": money(pre.fee), "required": money(pre.total_debit),
+              "available": money(pre.available), "account": account.title, "counterparty": cp.name}  # fmt: skip
+    if pre.account_status != "active":
+        err = BankError(BankErrorCode.ACCOUNT_BLOCKED, details={"account_id": account.id, "reason": "bank_block"})
+        return OpResult(status="error", checks=[check("account_status", "failed", reason="")],
+                        error=explain_bank_error(err, values={"account": account.title}))  # fmt: skip
+    if pre.shortfall > 0:
+        f_short = ctx.facts.money(texts.label("shortfall"), pre.shortfall, step=step, event=ev)
+        values["shortfall"] = money(pre.shortfall)
+        max_amount = q(pre.available - pre.fee)
+        if max_amount > 0:
+            values["max_amount"] = money(max_amount)
+        info = explain_bank_error(BankError(BankErrorCode.INSUFFICIENT_FUNDS), values=values)
+        info.next = [o for o in info.next if o.id != "reduce_amount" or max_amount > 0]
+        return OpResult(status="error", error=info, fact_ids=[f_short.id, f_avail.id, f_total.id],
+                        checks=[check("balance_with_fee", "failed", [f_short.id], **values)])  # fmt: skip
+    for lim in pre.limits:
+        if not lim.ok:
+            err = BankError(BankErrorCode.LIMIT_EXCEEDED, details={"limit_kind": lim.kind})
+            return OpResult(status="error", error=explain_bank_error(err, values={
+                **values, "limit_name": texts.t_or(f"limit_names.{lim.kind}", lim.kind),
+                "limit": money(lim.limit) if lim.limit is not None else ""}))  # fmt: skip
+    result.checks.append(check("balance_with_fee", "passed", [f_avail.id, f_total.id], **values))
+    if cp.is_new:
+        result.checks.append(check("new_payee", "warning"))
+    result.fact_ids += [f_avail.id, f_total.id]
+    return pre, ev
+
+
+def after_balance(ctx: OpContext, pre: Precheck, result: OpResult) -> Decimal:
+    after = q(pre.available - pre.total_debit)
+    f = ctx.facts.money(texts.label("balance_after"), after, step=ctx.step_id, event=None, source="calc")
+    result.fact_ids.append(f.id)
+    result.summary_lines.append(texts.t("after_payment.balance", balance_after=money(after)))
+    return after

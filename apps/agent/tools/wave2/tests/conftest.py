@@ -82,9 +82,9 @@ class Harness:
 
     data_dir: Any = None
 
-    async def run(self, name: str, **args: Any) -> OpResult:
-        op = self.registry.get(name)
-        assert op is not None, name
+    async def run(self, op_name: str, /, **args: Any) -> OpResult:
+        op = self.registry.get(op_name)
+        assert op is not None, op_name
         return await op.handler(self.ctx(), op.input_model.model_validate(args))
 
     def fact(self, result: OpResult, label_part: str) -> Any:

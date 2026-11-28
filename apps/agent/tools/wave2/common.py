@@ -131,13 +131,14 @@ def period_assumption(result: OpResult, period: Period) -> None:
         date_to=format_date(period.date_to))))  # fmt: skip
 
 
-def amount_of(ctx: OpContext, raw: str | None) -> Decimal | None | OpResult:
+def amount_of(ctx: OpContext, raw: str | None, *, allow_zero: bool = False,
+              resolved_key: str | None = "amount") -> Decimal | None | OpResult:  # fmt: skip
     """Сумма из слов человека. Нет — None (вопрос задаст операция). Не сумма или не больше нуля — ошибка."""
-    value = ctx.session.resolved.get("amount") or raw
+    value = (ctx.session.resolved.get(resolved_key) if resolved_key else None) or raw
     if value in (None, ""):
         return None
     amount = parse_amount(str(value))
-    if amount is None or amount <= 0:
+    if amount is None or amount < 0 or (amount == 0 and not allow_zero):
         return bad_input("amount")
     return q(amount)
 
@@ -298,3 +299,24 @@ def target_date(phrase: str | None, explicit: date | None, today: date) -> date:
     if m:
         return today + timedelta(days=int(m.group(1)))
     return date(today.year, today.month, calendar.monthrange(today.year, today.month)[1])
+
+
+def clarify_amount(ctx: OpContext, cp: Counterparty, operation: str) -> OpResult:
+    """Суммы нет — вопрос, а не догадка (Р-09). Вариант «как в прошлый раз» — если банк знает обычную сумму."""
+    options: list[Option] = []
+    if cp.usual_amount is not None and cp.last_payment_at is not None:
+        options.append(Option(id="o1", label=texts.t("clarify.amount.option_last", amount=money(cp.usual_amount),
+                                                      date=format_date(cp.last_payment_at)),
+                              payload={"amount": f"{cp.usual_amount:.2f}"}))  # fmt: skip
+    options.append(Option(id="other", label=texts.t("clarify.amount.option_other"), payload={"action": "other"}))
+    question = texts.t("clarify.amount.question", counterparty=cp.name)
+    return OpResult(status="clarification", brief=question, clarification=Clarification(
+        topic="amount", question=question, reason=texts.t("clarify.amount.why"), options=options,
+        operation=operation))  # fmt: skip
+
+
+def clarify_purpose(operation: str) -> OpResult:
+    question = texts.t("clarify.purpose.question")
+    return OpResult(status="clarification", brief=question, clarification=Clarification(
+        topic="purpose", question=question, reason=texts.t("clarify.purpose.why"), options=[],
+        operation=operation))  # fmt: skip
