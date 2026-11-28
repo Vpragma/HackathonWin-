@@ -60,12 +60,24 @@ def wt(key: str, **values: Any) -> str:
     return texts.fill(node, **values)
 
 
+def wlist(key: str) -> list[str]:
+    """Список строк по ключу (заголовки колонок и т. п.): texts/ или черновик."""
+    node = texts.node(key) if texts.has(key) else _draft_node(key)
+    if not isinstance(node, list):
+        raise texts.TextError(f"{key} — не список")
+    return [str(x) for x in node]
+
+
 def wlabel(key: str, **values: Any) -> str:
     return wt(f"fact_labels.{key}", **values)
 
 
 def category_name(code: str) -> str:
-    return wt(f"categories.{code}") if code else wt("categories.other")
+    """Название категории выписки; незнакомая банку-адаптеру категория — «прочее»."""
+    try:
+        return wt(f"categories.{code}")
+    except texts.TextError:
+        return wt("categories.other")
 
 
 def money(amount: Decimal, currency: Currency | str = Currency.BYN) -> str:
