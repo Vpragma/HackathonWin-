@@ -498,12 +498,25 @@
           "title": "Field"
         },
         "next": {
-          "description": "Что можно сделать сейчас",
+          "description": "Что можно сделать сейчас — кнопками",
           "items": {
             "$ref": "#/$defs/Option"
           },
           "title": "Next",
           "type": "array"
+        },
+        "next_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Что можно сделать сейчас — фразой",
+          "title": "Next Text"
         },
         "what": {
           "description": "Что случилось",
@@ -1125,6 +1138,6 @@
       "type": "object"
     }
   },
-  "description": "Версия контрактов 1.0. Источник — apps/common/agent_response.py",
+  "description": "Версия контрактов 1.1. Источник — apps/common/agent_response.py",
   "title": "HackathonWin contracts: agent_response"
 }

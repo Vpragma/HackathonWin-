@@ -149,6 +149,37 @@ def test_money_never_moves_without_signature_in_status_graph():
         assert not DOC_TRANSITIONS[status]
 
 
+@pytest.mark.security
+def test_everything_that_moves_money_is_confirmed_by_code():
+    money_types = [
+        "payment_order",
+        "budget_payment",
+        "own_transfer",
+        "fx_order",
+        "salary",
+        "deposit_order",
+        "payment_schedule",
+        "payment_template",
+        "payment_batch",
+    ]
+    for doc_type in money_types:
+        assert bank.confirmation_for(doc_type) == "code", doc_type
+    assert bank.confirmation_for("no_such_type") == "code", "неизвестный тип — в строгую сторону"
+    assert bank.confirmation_for("card_action", {"action": "block"}) == "button"
+    assert bank.confirmation_for("card_action", {"action": "unblock"}) == "code"
+    assert bank.confirmation_for("card_action") == "code"
+    for doc_type in ("request", "counterparty_card", "invoice_issue"):
+        assert bank.confirmation_for(doc_type) == "button"
+    assert not bank.CODE_CONFIRMATION_TYPES & bank.BUTTON_CONFIRMATION_TYPES
+    known = set(bank.DocumentType.__args__)
+    assert bank.CODE_CONFIRMATION_TYPES | bank.BUTTON_CONFIRMATION_TYPES | {"card_action"} == known
+
+
+@pytest.mark.security
+def test_confirmation_cannot_be_passed_in_draft_request():
+    assert "confirmation" not in bank.PaymentDraftInput.model_fields
+
+
 def test_fingerprint_depends_on_content_not_on_key_order():
     one = fingerprint_of({"amount": "800.00", "counterparty_id": "cp_1", "purpose": "Аренда"})
     same = fingerprint_of({"purpose": "Аренда", "counterparty_id": "cp_1", "amount": "800.00"})
@@ -244,7 +275,7 @@ def test_payment_draft_forbids_fields_that_would_bypass_the_bank():
 
 
 def test_error_info_has_four_parts():
-    assert {"what", "why", "done", "next"} <= set(agent_response.ErrorInfo.model_fields)
+    assert {"what", "why", "done", "next", "next_text"} <= set(agent_response.ErrorInfo.model_fields)
 
 
 def test_journal_event_has_fields_from_architecture():

@@ -177,7 +177,8 @@ class ErrorInfo(Model):
     what: str = Field(description="Что случилось")
     why: str = Field(description="Почему")
     done: list[str] = Field(default_factory=list, description="Что уже сделано или попробовано")
-    next: list[Option] = Field(default_factory=list, description="Что можно сделать сейчас")
+    next_text: str | None = Field(default=None, description="Что можно сделать сейчас — фразой")
+    next: list[Option] = Field(default_factory=list, description="Что можно сделать сейчас — кнопками")
     field: str | None = Field(default=None, description="Какое поле не так, если ошибка в реквизитах")
 
 

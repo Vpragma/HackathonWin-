@@ -436,7 +436,7 @@
         },
         "confirmation": {
           "default": "code",
-          "description": "Как человек подтверждает: деньги — одноразовым кодом, остальное — кнопкой",
+          "description": "Ставит банк по типу документа (confirmation_for); из запроса не передаётся",
           "enum": [
             "code",
             "button"
@@ -607,6 +607,9 @@
             "fx_order",
             "salary",
             "deposit_order",
+            "payment_schedule",
+            "payment_template",
+            "payment_batch",
             "card_action",
             "request",
             "counterparty_card",
@@ -1528,6 +1531,6 @@
       "type": "object"
     }
   },
-  "description": "Версия контрактов 1.0. Источник — apps/common/bank.py",
+  "description": "Версия контрактов 1.1. Источник — apps/common/bank.py",
   "title": "HackathonWin contracts: bank"
 }

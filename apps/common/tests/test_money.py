@@ -12,6 +12,7 @@ from apps.common.money import (
     format_date,
     format_datetime,
     format_money,
+    normalize_spaces,
     parse_amount,
     q,
     to_decimal,
@@ -69,12 +70,20 @@ def test_commission_arithmetic_stays_exact():
     ],
 )
 def test_format_amount(value, expected):
-    assert format_amount(value) == expected
+    assert normalize_spaces(format_amount(value)) == expected
+
+
+def test_amount_never_breaks_across_lines():
+    """Между разрядами и перед валютой — неразрывный пробел, обычных пробелов в сумме нет."""
+    text = format_money("1250000.5")
+    assert text == "1\u00a0250\u00a0000,50\u00a0BYN"
+    assert " " not in text
+    assert parse_amount(format_amount("1250000.5")) == Decimal("1250000.50")
 
 
 def test_format_money_and_dates():
-    assert format_money("1250") == "1 250,00 BYN"
-    assert format_money(Decimal("500"), Currency.USD) == "500,00 USD"
+    assert normalize_spaces(format_money("1250")) == "1 250,00 BYN"
+    assert normalize_spaces(format_money(Decimal("500"), Currency.USD)) == "500,00 USD"
     assert format_date(date(2026, 11, 20)) == "20.11.2026"
     assert format_datetime(datetime(2026, 11, 20, 14, 5, tzinfo=MINSK)) == "20.11.2026 14:05"
 

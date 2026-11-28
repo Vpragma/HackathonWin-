@@ -67,6 +67,6 @@
       "type": "string"
     }
   },
-  "description": "Версия контрактов 1.0. Источник — apps/common/operations.py",
+  "description": "Версия контрактов 1.1. Источник — apps/common/operations.py",
   "title": "HackathonWin contracts: operations"
 }

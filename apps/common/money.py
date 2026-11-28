@@ -18,9 +18,16 @@ from pydantic import BeforeValidator, PlainSerializer, WithJsonSchema
 
 CENT = Decimal("0.01")
 
-# Разделитель тысяч — обычный пробел. Перенос суммы на новую строку запрещает интерфейс (white-space: nowrap).
-THOUSANDS_SEP = " "
+# Неразрывный пробел (U+00A0): между разрядами и перед кодом валюты. Сумма не рвётся на две строки ни в чате,
+# ни в интерфейсе. Интерфейс форматирует так же. Сравнивать строки с суммами — через normalize_spaces().
+NBSP = "\u00a0"
+THOUSANDS_SEP = NBSP
 DECIMAL_SEP = ","
+
+
+def normalize_spaces(text: str) -> str:
+    """Привести все виды пробелов к обычному: для сравнения строк, сверки чисел и тестов."""
+    return text.replace("\u00a0", " ").replace("\u202f", " ").replace("\u2009", " ")
 
 
 class Currency(StrEnum):
@@ -92,7 +99,7 @@ Rate = Annotated[
 
 
 def format_amount(value: Any) -> str:
-    """1250 → «1 250,00». Без валюты."""
+    """1250 → «1 250,00» (между разрядами — неразрывный пробел). Без валюты."""
     amount = q(value)
     sign = "-" if amount < 0 else ""
     whole, _, frac = f"{abs(amount):.2f}".partition(".")
@@ -105,9 +112,9 @@ def format_amount(value: Any) -> str:
 
 
 def format_money(value: Any, currency: Currency | str = Currency.BYN) -> str:
-    """1250 → «1 250,00 BYN»."""
+    """1250 → «1 250,00 BYN» (пробелы неразрывные)."""
     code = currency.value if isinstance(currency, Currency) else str(currency)
-    return f"{format_amount(value)} {code}"
+    return f"{format_amount(value)}{NBSP}{code}"
 
 
 def format_date(value: date | datetime) -> str:

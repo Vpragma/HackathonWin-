@@ -367,12 +367,44 @@ DocumentType = Literal[
     "fx_order",  # конвертация
     "salary",  # выплаты сотрудникам
     "deposit_order",  # размещение депозита
-    "card_action",  # блокировка карты и подобное
+    "payment_schedule",  # регулярный или отложенный платёж: деньги уйдут позже без человека
+    "payment_template",  # шаблон платежа или выплат
+    "payment_batch",  # пакет платежей одним подтверждением
+    "card_action",  # блокировка карты (кнопкой) и разблокировка (кодом)
     "request",  # заявки: справка, овердрафт, кредит
     "counterparty_card",  # новый контрагент
     "invoice_issue",  # выставить счёт
     "other",
 ]
+
+# Как человек подтверждает документ, решает банк по типу документа. Из запроса это передать нельзя.
+# Кодом — всё, что двигает деньги сейчас или позже без человека. Кнопкой — только то, что денег не двигает.
+CODE_CONFIRMATION_TYPES: frozenset[str] = frozenset(
+    {
+        "payment_order",
+        "budget_payment",
+        "own_transfer",
+        "fx_order",
+        "salary",
+        "deposit_order",
+        "payment_schedule",
+        "payment_template",
+        "payment_batch",
+        "other",
+    }
+)
+BUTTON_CONFIRMATION_TYPES: frozenset[str] = frozenset({"request", "counterparty_card", "invoice_issue"})
+
+
+def confirmation_for(doc_type: str, details: dict[str, Any] | None = None) -> Literal["code", "button"]:
+    """Способ подтверждения по типу документа. Неизвестный тип — кодом: ошибиться можно только в строгую сторону."""
+    if doc_type in BUTTON_CONFIRMATION_TYPES:
+        return "button"
+    if doc_type == "card_action":
+        # Блокировка — защитное действие, один клик. Разблокировка и смена лимитов — кодом.
+        return "button" if (details or {}).get("action") == "block" else "code"
+    return "code"
+
 
 DocumentFlag = Literal["suspicious_content", "new_payee", "duplicate_suspected", "unusual_amount"]
 Channel = Literal["web", "telegram", "voice", "mcp"]
@@ -452,7 +484,7 @@ class Document(Model):
     fee: Money = Field(default=Decimal("0.00"), description="Комиссию считает банк")
     fingerprint: str = Field(description="Отпечаток содержимого. Непрозрачная строка банка")
     confirmation: Literal["code", "button"] = Field(
-        default="code", description="Как человек подтверждает: деньги — одноразовым кодом, остальное — кнопкой"
+        default="code", description="Ставит банк по типу документа (confirmation_for); из запроса не передаётся"
     )
     created_at: datetime
     updated_at: datetime | None = None
@@ -500,7 +532,9 @@ class BankGateway(Protocol):
     """Чтение и черновики. Привязан к одной сессии: пропуск «чтение и черновики» получает конструктор адаптера.
 
     Правила для всех адаптеров — на них один набор контрактных тестов:
-    1. Повтор create_payment_draft с тем же ключом возвращает тот же документ, второго не создаёт.
+    1. Повтор create_payment_draft с тем же ключом и тем же телом возвращает тот же документ, второго
+       не создаёт. Ключ действует в пределах владельца пропуска: чужой ключ ничего не находит. Тот же ключ
+       с другим телом — ALREADY_PROCESSED с details.reason = "idempotency_conflict", а не старый документ.
     2. list_documents(idempotency_key=…) находит документ по ключу: так выясняют, создан ли черновик,
        если банк не ответил.
     3. Любое изменение полей черновика меняет fingerprint. update_draft с устаревшим expected_fingerprint —
