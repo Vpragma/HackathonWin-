@@ -272,6 +272,7 @@ def test_single_amount_replaced_by_the_one_human_named(tmp_path):
     assert str(doc.amount) == "800.00"
     journal = s.journal_text()
     assert "amount_from_user" in journal and "amount=8000 → amount=800.00" in journal
+    assert resp["summary_source"] == "template"  # модель писала о своей сумме — итог из шаблона по факту
 
 
 def test_ready_claim_after_rejected_draft_is_not_shown(tmp_path):

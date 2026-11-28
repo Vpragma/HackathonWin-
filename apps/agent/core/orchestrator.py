@@ -234,6 +234,7 @@ class Run:
     model_name: str | None = None
     done_calls: dict[str, str] = field(default_factory=dict)  # (операция+аргументы) → ответ для модели
     draft_tried: bool = False  # модель звала операцию записи в этом ходе (успешно или нет)
+    amount_fixed: str | None = None  # код заменил сумму модели суммой человека — текст модели о ней устарел
     steps_used: int = 0
     llm_calls: int = 0
     state: RequestState = RequestState.UNDERSTANDING
@@ -828,6 +829,7 @@ class Orchestrator:
                     input={"operation": op.name, "argument": key},
                     result_brief=f"{foreign} → {key}={said[0]:.2f}: сумма из реплики человека",
                 )
+                run.amount_fixed = f"{key}={said[0]:.2f}"
                 foreign = None
             if foreign:
                 # «сумму не угадываем»: в черновик идёт только сумма из слов человека, счёта или выбранного варианта
@@ -1096,6 +1098,8 @@ class Orchestrator:
             claims = unverified_claims(candidate, facts)
             if not run.drafts and ACTION_CLAIMS_RE.search(candidate):
                 claims.append(ACTION_CLAIMS_RE.search(candidate).group(0))
+            if run.amount_fixed:
+                claims.append(f"сумма исправлена кодом: {run.amount_fixed}")  # модель писала о своей сумме
             if not run.drafts and run.draft_tried and READY_CLAIM_RE.search(candidate):
                 # операция записи отвергнута или не удалась, черновика нет — «Пакет готов» говорить нельзя (t241e)
                 claims.append(READY_CLAIM_RE.search(candidate).group(0))
