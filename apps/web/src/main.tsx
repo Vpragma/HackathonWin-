@@ -7,6 +7,7 @@ import "./design/base.css";
 import "./design/theme";
 import "./styles/app.css";
 import "./styles/chat.css";
+import "./styles/stage2.css";
 import { App } from "./App";
 import { createApi } from "./api";
 import { config } from "./config";

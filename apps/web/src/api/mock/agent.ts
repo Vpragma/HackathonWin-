@@ -4,7 +4,8 @@
 import type { AgentApi, ChatStreamEvent } from "../agent";
 import { toChatEvent } from "../agent";
 import type { DemoProfile } from "../bank";
-import type { AgentResponse, Check, Fact, PlanStep, StepRecord } from "../../contracts/agent_response";
+import type { AgentResponse, Check, Fact, PaymentPassport, PlanStep, StepRecord } from "../../contracts/agent_response";
+import type { JournalEvent } from "../../contracts/journal";
 import type { Document } from "../../contracts/bank";
 import { ApiError } from "../errors";
 import { formatSse, readSse, type SseEvent } from "../sse";
@@ -335,6 +336,32 @@ function streamFrom(events: SseEvent[], delayMs: number): ReadableStream<Uint8Ar
   });
 }
 
+/** Журнал запроса заглушки — по тем же событиям, что пишет ядро (обезличенно, метками). */
+function journalOf(userMessage: string, r: AgentResponse | null, traceId: string): JournalEvent[] {
+  const ev = (n: number, actor: JournalEvent["actor"], event: JournalEvent["event"], extra: Partial<JournalEvent> = {}): JournalEvent => ({
+    event_id: `${traceId}_${String(n).padStart(3, "0")}`,
+    ts: r?.created_at ?? new Date().toISOString(),
+    trace_id: traceId,
+    session_id: r?.session_id ?? "",
+    user: "user_1",
+    turn: r?.turn ?? 1,
+    actor,
+    event,
+    status: "ok",
+    ...extra,
+  });
+  const out: JournalEvent[] = [ev(1, "user", "user_message", { result_brief: userMessage.length > 60 ? `${userMessage.slice(0, 60)}…` : userMessage })];
+  let n = 2;
+  if (r?.plan?.length) out.push(ev(n++, "agent", "plan", { result_brief: r.plan.map((p) => p.title).join(" → ") }));
+  for (const s of r?.steps ?? []) {
+    out.push(ev(n++, "agent", "tool_call", { tool: s.operation, step: s.id, result_brief: s.brief, duration_ms: s.duration_ms ?? 0 }));
+    out.push(ev(n++, "bank", "bank_response", { tool: s.operation, step: s.id, parent_id: out[out.length - 1].event_id, result_brief: "ok", duration_ms: 20 }));
+  }
+  for (const c of r?.checks ?? []) out.push(ev(n++, "policy", "policy_check", { tool: c.code, result_brief: c.text, status: c.result === "passed" ? "ok" : c.result === "not_checked" ? "skipped" : "warning" }));
+  if (r) out.push(ev(n++, "agent", r.kind === "refusal" ? "refusal" : "answer", { result_brief: r.kind, model: r.model ?? "stub-rules" }));
+  return out;
+}
+
 export function createMockAgentApi(state: MockBankState): AgentApi {
   let sessionSeq = 0;
   return {
@@ -460,6 +487,52 @@ export function createMockAgentApi(state: MockBankState): AgentApi {
 
     async confirmStatus(signToken, documentId) {
       return structuredClone(state.document(signToken, documentId, ["sign"]));
+    },
+
+    async getTrace(token, traceId) {
+      const profile = state.profileOf(token, ["access"]);
+      const t = state.turns.get(traceId);
+      if (!t || t.profile !== profile) throw notFound();
+      return journalOf(t.record.user_message, t.record.response ?? null, traceId);
+    },
+
+    async getLlm(token, traceId) {
+      const profile = state.profileOf(token, ["access"]);
+      const t = state.turns.get(traceId);
+      if (!t || t.profile !== profile) throw notFound();
+      return []; // заглушка-правила: модель не вызывалась
+    },
+
+    async getPassport(token, documentId) {
+      const doc = state.document(token, documentId, ["access"]);
+      const turn = [...state.turns.values()].find((x) => x.record.response?.pending_action?.document_id === documentId);
+      const r = turn?.record.response;
+      const signed = doc.status_history?.find((h) => h.status === "SIGNED");
+      const passport: PaymentPassport = {
+        document_id: doc.id,
+        document_number: doc.number,
+        status: doc.status,
+        trace_id: doc.trace_id ?? r?.trace_id ?? "",
+        fingerprint: doc.fingerprint,
+        created_via: doc.created_via,
+        requested_by: r ? { user: "user_1", client_name: state.data[state.profileOf(token, ["access"])].client.short_name, channel: "web", at: turn!.record.created_at } : null,
+        user_message: turn?.record.user_message ?? null,
+        understood_as: r ? r.summary : "",
+        assumptions: r?.assumptions ?? [],
+        plan: r?.plan ?? [],
+        steps: r?.steps ?? [],
+        facts: r?.facts ?? [],
+        checks: r?.checks ?? [],
+        confirmation: signed ? { method: "code", by: state.data[state.profileOf(token, ["access"])].client.short_name, at: signed.at, channel: "web" } : null,
+        status_history: (doc.status_history ?? []) as never,
+        generated_at: state.iso(),
+      };
+      return passport;
+    },
+
+    async exportTrace(token, traceId) {
+      const events = await this.getTrace(token, traceId);
+      return new Blob([events.map((e) => JSON.stringify(e)).join("\n") + "\n"], { type: "application/x-ndjson" });
     },
   };
 }

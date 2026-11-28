@@ -8,6 +8,7 @@ import { SignatureCard } from "../sign/SignatureCard";
 import { hasText, t, tAgent } from "../texts";
 import { Assumptions, ChecksList, Clarification, ErrorBlock, FactSource, RefusalBlock } from "./Answer";
 import { ReadView, SummaryText } from "./ReadView";
+import { WhyDetails, WhyLine, type WhyLevel } from "./Why";
 import { buildStops, Route, RouteLegend } from "./Route";
 import type { ChatTurn } from "./useChat";
 
@@ -33,6 +34,7 @@ const SOURCE_ORDER = ["bank", "registry", "policy", "calc", "user"] as const;
 export function TurnView({ turn, busy, past = false, showLegend, onChoose, onAsk, onPrefill, onBankChanged, onRetry }: TurnViewProps) {
   const [activeFact, setActiveFact] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [why, setWhy] = useState<WhyLevel>("short");
   const [doc, setDoc] = useState<Document | null>(null);
   const onDocument = useCallback((d: Document | null) => setDoc(d), []);
 
@@ -154,6 +156,8 @@ export function TurnView({ turn, busy, past = false, showLegend, onChoose, onAsk
           {!pending && !answer.view ? <ChecksList checks={answer.checks ?? []} /> : null}
           {!answer.view ? <Assumptions answer={answer} /> : null}
           {sources.length && turn.phase === "done" ? <p className="answer__sources">{t("route.sources_line", { sources: sources.join(", ") })}</p> : null}
+          {turn.phase === "done" ? <WhyLine answer={answer} level={why} onLevel={setWhy} /> : null}
+          {turn.phase === "done" && why === "steps" ? <WhyDetails answer={answer} onNotSo={onPrefill} /> : null}
         </>
       ) : null}
 

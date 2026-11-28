@@ -13,6 +13,9 @@ export async function resetBank(request: APIRequestContext, overlay?: "attacks")
     data: overlay ? { overlay } : {},
   });
   expect(res.ok(), `сброс банка: ${res.status()}`).toBeTruthy();
+  // Сбои пульта живут отдельно от данных: снимаем, чтобы тесты не влияли друг на друга.
+  const faults = await request.delete(`${bankUrl}/_service/faults`, { headers: { "X-Service-Key": serviceKey } });
+  expect(faults.ok(), `сброс сбоев: ${faults.status()}`).toBeTruthy();
 }
 
 export async function loadFixtures(request: APIRequestContext, payload: Record<string, unknown>): Promise<void> {
@@ -40,9 +43,12 @@ const stage = process.env.SCREENS_STAGE ?? "stage-1";
 const screensDir = fileURLToPath(new URL(`../../../../work/screens/${stage}/`, import.meta.url));
 
 /** Снимок по размеру окна: 1440 × 900 или 390 × 844. */
-export async function snap(page: Page, info: TestInfo, name: string): Promise<void> {
+export async function snap(page: Page, info: TestInfo, name: string, folder?: string): Promise<void> {
   const device = info.project.name.includes("mobile") ? "mobile" : info.project.name.includes("wide") ? "1920" : "desktop";
-  await page.screenshot({ path: path.join(screensDir, `${name}-${device}.png`) });
+  const dir = folder ? fileURLToPath(new URL(`../../../../work/screens/${folder}/`, import.meta.url)) : screensDir;
+  // На 390 страница не шире экрана: иначе появляется горизонтальная прокрутка, а мобильный браузер уменьшает масштаб.
+  if (device === "mobile") expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name}: ширина страницы`).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: path.join(dir, `${name}-${device}.png`) });
 }
 
 export const isMobile = (info: TestInfo) => info.project.name.includes("mobile");
@@ -70,4 +76,14 @@ export async function ask(page: Page, text: string): Promise<void> {
   await page.getByRole("button", { name: "Отправить" }).click();
   const turn = page.locator("article.turn").nth(before);
   await expect(turn).toHaveAttribute("data-phase", "done", { timeout: 30_000 });
+}
+
+/** Прочитать код в окне «телефон» и на 390 смахнуть уведомление, как это сделал бы человек. */
+export async function readCode(page: Page, info: TestInfo): Promise<string> {
+  const phone = page.getByRole("complementary", { name: "Телефон, демо" });
+  const codeText = phone.locator(".phone__code");
+  await expect(codeText).toBeVisible({ timeout: 15_000 });
+  const code = ((await codeText.textContent()) ?? "").replace(/\D/g, "");
+  if (isMobile(info)) await phone.getByRole("button", { name: /Телефон, демо/ }).click();
+  return code;
 }

@@ -11,6 +11,9 @@ import { PhoneWindow } from "../sign/PhoneWindow";
 import { useSession } from "../session/SessionProvider";
 import { t, tList } from "../texts";
 import { useBankOverview } from "./useBankOverview";
+import { FaultConsole, useFaultCount } from "../service/FaultConsole";
+import { ServicePanel, usePanel } from "../service/ServicePanel";
+import { ModelView, TraceJournal } from "../service/TracePanels";
 
 type Tab = "accounts" | "documents" | "assistant";
 
@@ -32,6 +35,8 @@ export function HomeScreen() {
   const [tab, setTab] = useState<Tab>(() => (narrow ? "assistant" : "accounts"));
   // Помощник что-то сделал или человек подписал — данные банка перечитываются (без мерцания).
   const bankChanged = useCallback(() => setRefreshKey((n) => n + 1), []);
+  const { panel, open, close } = usePanel();
+  const faultCount = useFaultCount(refreshKey);
 
   // Подсказки помощнику из данных банка (6.12): документ на подписи, последнее списание.
   const suggestions = useMemo(() => {
@@ -51,7 +56,20 @@ export function HomeScreen() {
 
   return (
     <div className="home" data-tab={tab}>
-      <AppHeader client={session.client} onLogout={() => void logout()} />
+      <AppHeader
+        client={session.client}
+        onLogout={() => void logout()}
+        extra={
+          faultCount === null ? null : (
+            <span className="app-header__faults">
+              <button type="button" className="button button--text" aria-pressed={panel?.kind === "faults"} onClick={() => (panel?.kind === "faults" ? close() : open({ kind: "faults" }))}>
+                {t("faults.title")}
+              </button>
+              {faultCount > 0 ? <span className="app-header__fault-count">{t("faults.count", { count: String(faultCount) })}</span> : null}
+            </span>
+          )
+        }
+      />
 
       <main className="home__bank" aria-busy={state.status === "loading"}>
         <p className="client-strip">
@@ -99,6 +117,14 @@ export function HomeScreen() {
           </button>
         ))}
       </nav>
+
+      {panel ? (
+        <ServicePanel title={panel.kind === "faults" ? t("faults.title") : panel.kind === "journal" ? t("journal.title") : t("model_view.title")} onClose={close}>
+          {panel.kind === "faults" ? <FaultConsole onChanged={bankChanged} /> : null}
+          {panel.kind === "journal" ? <TraceJournal traceId={panel.traceId} /> : null}
+          {panel.kind === "model" ? <ModelView traceId={panel.traceId} /> : null}
+        </ServicePanel>
+      ) : null}
 
       {/* На узком экране «телефон» — уведомление сверху, на широком — внизу колонки банка. */}
       {narrow ? phone : null}

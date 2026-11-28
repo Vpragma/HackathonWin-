@@ -9,6 +9,8 @@ import type {
   StreamState,
 } from "../contracts/agent_response";
 import type { CodeChallenge, Document } from "../contracts/bank";
+import type { JournalEvent } from "../contracts/journal";
+import type { LlmExchange, PaymentPassport } from "../contracts/agent_response";
 import { config } from "../config";
 import { ApiError } from "./errors";
 import { requestJson } from "./http";
@@ -40,6 +42,13 @@ export interface AgentApi {
   confirmCode(signToken: string, documentId: string, fingerprint: string, idempotencyKey: string): Promise<CodeChallenge>;
   confirmSign(signToken: string, documentId: string, input: ConfirmSignInput, idempotencyKey: string): Promise<Document>;
   confirmStatus(signToken: string, documentId: string): Promise<Document>;
+  /** Журнал запроса: события по порядку (BACKLOG 2.15). Чужой след — 404. */
+  getTrace(accessToken: string, traceId: string): Promise<JournalEvent[]>;
+  /** «Что видела модель»: обезличенные обращения к модели (BACKLOG 2.7). */
+  getLlm(accessToken: string, traceId: string): Promise<LlmExchange[]>;
+  getPassport(accessToken: string, documentId: string): Promise<PaymentPassport>;
+  /** Выгрузка журнала файлом JSONL. */
+  exportTrace(accessToken: string, traceId: string): Promise<Blob>;
 }
 
 const enc = encodeURIComponent;
@@ -52,6 +61,10 @@ export const agentPaths = {
   confirmCode: (documentId: string) => `/confirm/${enc(documentId)}/code`,
   confirmSign: (documentId: string) => `/confirm/${enc(documentId)}/sign`,
   confirmStatus: (documentId: string) => `/confirm/${enc(documentId)}/status`,
+  trace: (traceId: string) => `/traces/${enc(traceId)}`,
+  llm: (traceId: string) => `/traces/${enc(traceId)}/llm`,
+  exportTrace: (traceId: string) => `/traces/${enc(traceId)}/export`,
+  passport: (documentId: string) => `/documents/${enc(documentId)}/passport`,
 } as const;
 
 const KNOWN = new Set(["state", "plan", "step", "answer", "error"]);
@@ -122,5 +135,21 @@ export function createHttpAgentApi(base: string = config.agentBase): AgentApi {
     confirmSign: (signToken, id, input, key) =>
       requestJson<Document>(base, agentPaths.confirmSign(id), { method: "POST", token: signToken, body: input, idempotencyKey: key }),
     confirmStatus: (signToken, id) => requestJson<Document>(base, agentPaths.confirmStatus(id), { token: signToken }),
+    getTrace: async (token, traceId) => {
+      const data = await requestJson<JournalEvent[] | { events?: JournalEvent[]; items?: JournalEvent[] }>(base, agentPaths.trace(traceId), { token });
+      return Array.isArray(data) ? data : (data.events ?? data.items ?? []);
+    },
+    getLlm: (token, traceId) => requestJson<LlmExchange[]>(base, agentPaths.llm(traceId), { token }),
+    getPassport: (token, id) => requestJson<PaymentPassport>(base, agentPaths.passport(id), { token }),
+    exportTrace: async (token, traceId) => {
+      let res: Response;
+      try {
+        res = await fetch(`${base}${agentPaths.exportTrace(traceId)}`, { headers: { Authorization: `Bearer ${token}` }, credentials: "same-origin" });
+      } catch {
+        throw new ApiError(0, null, "network");
+      }
+      if (!res.ok) throw new ApiError(res.status, null, res.statusText);
+      return res.blob();
+    },
   };
 }

@@ -24,7 +24,7 @@ export interface MockChallenge {
 const PROCESSING_STEP_MS = 1200;
 
 export class MockBankState {
-  readonly data: Record<DemoProfile, Dataset> = freshData();
+  data: Record<DemoProfile, Dataset> = freshData();
   readonly turns = new Map<string, { profile: DemoProfile; record: TurnRecord }>();
   readonly sessions = new Map<string, { profile: DemoProfile; traces: string[] }>();
   readonly checks = new Map<string, DocumentChecks>();

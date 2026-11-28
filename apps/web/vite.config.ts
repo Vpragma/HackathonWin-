@@ -22,6 +22,28 @@ function proxyTo(prefix: string, target: string) {
 }
 
 /**
+ * Пульт сбоев (Р-37): служебные точки банка /_service/* открыты, только когда запуск включил пульт
+ * (HW_DEMO_CONSOLE=1) — тогда ключ подставляет прокси, а не интерфейс. Иначе — 404, и кнопки пульта нет.
+ */
+const demoConsole = process.env.HW_DEMO_CONSOLE === "1" && Boolean(process.env.HW_BANK_SERVICE_KEY);
+function bankProxy(target: string) {
+  return {
+    "/bank/api": {
+      target,
+      changeOrigin: false,
+      rewrite: (p: string) => p.slice("/bank/api".length) || "/",
+      bypass: (req: { url?: string }) => (!demoConsole && (req.url ?? "").startsWith("/bank/api/_service") ? false : undefined),
+      configure: (proxy: { on: (ev: "proxyReq", fn: (proxyReq: { setHeader: (k: string, v: string) => void }, req: { url?: string }) => void) => void }) => {
+        proxy.on("proxyReq", (proxyReq, req) => {
+          // К этому моменту Vite уже срезал префикс: путь банка — «/_service/…».
+          if (demoConsole && (req.url ?? "").startsWith("/_service")) proxyReq.setHeader("X-Service-Key", process.env.HW_BANK_SERVICE_KEY ?? "");
+        });
+      },
+    },
+  };
+}
+
+/**
  * Content-Security-Policy (CONTRACTS.md, раздел 8; Р-27): данные банка и текст модели выводятся только текстом,
  * а политика запрещает встроенные скрипты и стили без метки и любые чужие адреса.
  * Сборка: политика в <meta> и заголовок у просмотра. Разработка: заголовок сервера Vite; свои встроенные
@@ -72,7 +94,7 @@ export default defineConfig(({ mode, command }) => ({
     headers: { "Content-Security-Policy": cspPolicy({ nonce: DEV_NONCE, dev: true }) },
     fs: { allow: [repoRoot] },
     proxy: {
-      ...proxyTo("/bank/api", bankUrl),
+      ...bankProxy(bankUrl),
       ...proxyTo("/agent/api", agentUrl),
       ...proxyTo("/bank-b/api", bankBUrl),
       ...proxyTo("/registry/api", registryUrl),

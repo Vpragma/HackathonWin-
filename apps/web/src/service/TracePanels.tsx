@@ -1,0 +1,211 @@
+import { Fragment, useEffect, useState } from "react";
+import { ApiError } from "../api/errors";
+import type { LlmExchange } from "../contracts/agent_response";
+import type { JournalEvent } from "../contracts/journal";
+import { BankText } from "../components/BankText";
+import { useSession } from "../session/SessionProvider";
+import { hasText, t } from "../texts";
+
+type Load<T> = { status: "loading" } | { status: "missing" } | { status: "error" } | { status: "ready"; value: T };
+
+function useLoad<T>(load: () => Promise<T>, deps: unknown[]): Load<T> {
+  const { expire } = useSession();
+  const [state, setState] = useState<Load<T>>({ status: "loading" });
+  useEffect(() => {
+    let alive = true;
+    setState({ status: "loading" });
+    load().then(
+      (value) => alive && setState({ status: "ready", value }),
+      (err: unknown) => {
+        if (!alive) return;
+        if (err instanceof ApiError && err.isUnauthorized) expire();
+        else setState({ status: err instanceof ApiError && err.status === 404 ? "missing" : "error" });
+      },
+    );
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  return state;
+}
+
+/** «10:41:03.120» — время события по Минску до миллисекунд. */
+function clock(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const minsk = new Date(d.getTime() + 3 * 3600_000).toISOString();
+  return minsk.slice(11, 23);
+}
+
+const ACTORS = ["all", "user", "agent", "policy", "bank"] as const;
+type ActorFilter = (typeof ACTORS)[number];
+
+function word(prefix: string, key: string | null | undefined): string {
+  const k = `${prefix}.${key ?? ""}`;
+  return key && hasText(k) ? t(k) : (key ?? "");
+}
+
+/**
+ * Журнал запроса (work/DESIGN.md, 6.17): события по порядку, у кого действие, ответ банка — под своим вызовом.
+ * Персональные данные — метками, как в журнале; интерфейс их не раскрывает. Выгрузка — файл JSONL.
+ */
+export function TraceJournal({ traceId }: { traceId: string }) {
+  const { api, session } = useSession();
+  const token = session?.access_token ?? "";
+  const state = useLoad(() => api.agent.getTrace(token, traceId), [api, token, traceId]);
+  const [actor, setActor] = useState<ActorFilter>("all");
+  const [exportError, setExportError] = useState(false);
+
+  async function download() {
+    setExportError(false);
+    try {
+      const blob = await api.agent.exportTrace(token, traceId);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `trace-${traceId}.jsonl`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setExportError(true);
+    }
+  }
+
+  return (
+    <div className="journal">
+      <p className="journal__id">
+        {t("journal.trace_id", { trace_id: "" })}
+        <code>{traceId}</code>
+      </p>
+      <p className="journal__note">{t("journal.personal_data_note")}</p>
+      <div className="journal__tools">
+        <div className="segments" role="group" aria-label={t("journal.columns.actor")}>
+          {ACTORS.map((a) => (
+            <button key={a} type="button" className="segments__item" aria-pressed={actor === a} onClick={() => setActor(a)}>
+              {a === "all" ? t("home.filter_all") : t(`journal.actors.${a}`)}
+            </button>
+          ))}
+        </div>
+        <button type="button" className="button button--text" onClick={() => void download()}>
+          {t("journal.export")}
+        </button>
+      </div>
+      {exportError ? (
+        <p className="notice notice--danger" role="alert">
+          {t("faults.error")}
+        </p>
+      ) : null}
+
+      {state.status === "loading" ? <p role="status">{t("a11y.loading")}</p> : null}
+      {state.status === "missing" || state.status === "error" ? <p className="empty">{t("journal.empty")}</p> : null}
+      {state.status === "ready" ? (
+        state.value.length === 0 ? (
+          <p className="empty">{t("journal.empty")}</p>
+        ) : (
+          <table className="journal__table">
+            <thead>
+              <tr>
+                <th scope="col">{t("journal.columns.time")}</th>
+                <th scope="col">{t("journal.columns.actor")}</th>
+                <th scope="col">{t("journal.columns.event")}</th>
+                <th scope="col">{t("journal.columns.operation")}</th>
+                <th scope="col">{t("journal.columns.result")}</th>
+                <th scope="col">{t("journal.columns.status")}</th>
+                <th scope="col">{t("journal.columns.duration")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {state.value
+                .filter((e: JournalEvent) => actor === "all" || e.actor === actor || (actor === "agent" && e.actor === "system"))
+                .map((e: JournalEvent) => (
+                  <tr key={e.event_id} data-actor={e.actor} data-status={undefined} data-event-status={e.status ?? "ok"} data-child={e.parent_id ? "true" : undefined}>
+                    <td className="num">{clock(e.ts)}</td>
+                    <td>{word("journal.actors", e.actor)}</td>
+                    <td>{word("journal.events", e.event)}</td>
+                    <td className="journal__tool">{e.tool ?? ""}</td>
+                    <td className="journal__result">
+                      <BankText value={e.result_brief ?? ""} />
+                    </td>
+                    <td>{word("journal.statuses", e.status ?? "ok")}</td>
+                    <td className="num">{e.duration_ms ? t("why.step_duration", { duration: String(e.duration_ms) }) : ""}</td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        )
+      ) : null}
+    </div>
+  );
+}
+
+const LABEL = /(\[[A-ZА-ЯЁ_]+_\d+\])/;
+
+/** Текст с метками: «[КОНТРАГЕНТ_1]» — плашкой, остальное — текстом. */
+function Labelled({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(LABEL).map((part, i) =>
+        LABEL.test(part) ? (
+          <span key={i} className="label-chip">
+            {part}
+          </span>
+        ) : (
+          <Fragment key={i}>{part}</Fragment>
+        ),
+      )}
+    </>
+  );
+}
+
+/**
+ * «Что видела модель» (work/DESIGN.md, 6.16): ровно то, что ушло в модель, — метки вместо имён, УНП и счетов.
+ * Таблицы «метка → значение» здесь нет: её нет и в ответе сервиса.
+ */
+export function ModelView({ traceId }: { traceId: string }) {
+  const { api, session } = useSession();
+  const token = session?.access_token ?? "";
+  const state = useLoad<LlmExchange[]>(() => api.agent.getLlm(token, traceId), [api, token, traceId]);
+
+  return (
+    <div className="model-view">
+      <p className="model-view__hint">{t("model_view.hint")}</p>
+      {state.status === "loading" ? <p role="status">{t("a11y.loading")}</p> : null}
+      {state.status === "missing" || state.status === "error" ? <p className="empty">{t("journal.empty")}</p> : null}
+      {state.status === "ready" && state.value.length === 0 ? <p className="empty">{t("model_view.empty")}</p> : null}
+      {state.status === "ready"
+        ? state.value.map((x) => (
+            <section key={x.event_id} className="model-view__call">
+              <h3 className="faults__title">{word("model_view.purpose", x.purpose)}</h3>
+              <p className="model-view__meta">
+                {t("model_view.model", { model: x.model })}
+                {x.tokens_in != null ? `, ${t("model_view.tokens", { tokens_in: String(x.tokens_in), tokens_out: String(x.tokens_out ?? 0) })}` : ""}
+              </p>
+              {(x.messages ?? []).map((m, i) => (
+                <div key={i} className="model-view__msg" data-role={m.role}>
+                  <p className="model-view__role">{word("model_view.roles", m.role)}</p>
+                  <p className="model-view__text">
+                    <Labelled text={m.text ?? ""} />
+                  </p>
+                </div>
+              ))}
+              {x.tools?.length ? (
+                <p className="model-view__meta">
+                  {t("model_view.tools")}: {x.tools.join(", ")}
+                </p>
+              ) : null}
+              {x.response_text ? (
+                <div className="model-view__msg" data-role="assistant">
+                  <p className="model-view__role">{t("model_view.response")}</p>
+                  <p className="model-view__text">
+                    <Labelled text={x.response_text} />
+                  </p>
+                </div>
+              ) : null}
+            </section>
+          ))
+        : null}
+      <p className="model-view__meta">{t("model_view.labels_note")}</p>
+    </div>
+  );
+}

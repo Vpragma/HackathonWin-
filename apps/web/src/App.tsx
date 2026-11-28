@@ -6,6 +6,8 @@ import { LoginScreen } from "./screens/LoginScreen";
 import { HomeScreen } from "./screens/HomeScreen";
 import { DocumentScreen } from "./screens/DocumentScreen";
 import { DocumentsScreen, StatementScreen } from "./screens/ListScreens";
+import { PassportScreen } from "./screens/PassportScreen";
+import { PanelProvider } from "./service/ServicePanel";
 
 /** Без входа в банк нет ни главного экрана, ни чата. */
 function RequireSession({ children }: { children: ReactNode }) {
@@ -49,6 +51,14 @@ export function AppRoutes() {
         }
       />
       <Route
+        path="/documents/:id/passport"
+        element={
+          <RequireSession>
+            <PassportScreen />
+          </RequireSession>
+        }
+      />
+      <Route
         path="/documents/:id"
         element={
           <RequireSession>
@@ -64,9 +74,11 @@ export function AppRoutes() {
 export function App({ api }: { api: Api }) {
   return (
     <SessionProvider api={api}>
-      <BrowserRouter>
-        <AppRoutes />
-      </BrowserRouter>
+      <PanelProvider>
+        <BrowserRouter>
+          <AppRoutes />
+        </BrowserRouter>
+      </PanelProvider>
     </SessionProvider>
   );
 }

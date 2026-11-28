@@ -62,3 +62,14 @@ describe("клиент банка", () => {
     expect(calls.some((c) => c.auth === "Bearer S")).toBe(false);
   });
 });
+
+describe("ошибки API", () => {
+  it("reason и attempts_left из разбора ошибки модуля подтверждения попадают в details", async () => {
+    const { ApiError } = await import("./errors");
+    const e = new ApiError(422, { code: "SIGNATURE_INVALID", what: "Подпись не прошла", reason: "fingerprint_changed", attempts_left: 2 } as never);
+    expect(e.details).toEqual({ reason: "fingerprint_changed", attempts_left: 2 });
+    expect(e.message).toBe("Подпись не прошла");
+    const b = new ApiError(409, { code: "ALREADY_PROCESSED", message: "уже", details: { reason: "idempotency_conflict" } });
+    expect(b.details.reason).toBe("idempotency_conflict");
+  });
+});

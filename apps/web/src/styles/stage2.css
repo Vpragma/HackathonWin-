@@ -1,0 +1,492 @@
+/*
+ * Экраны этапа 2 (work/DESIGN.md, 6А): служебная панель, «Почему так?», журнал, «Что видела модель»,
+ * пульт сбоев, паспорт платежа. Владелец — dev-web. Только var(--…) из src/design/tokens.css.
+ */
+
+/* ---------- Служебная панель слева: инструмент, а не часть банка ---------- */
+
+.service-panel {
+  position: fixed;
+  /* Выше окна «телефон»: панель — инструмент поверх банка. */
+  z-index: calc(var(--z-phone) + 1);
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  background: var(--color-surface);
+}
+
+.service-panel:focus {
+  outline: none;
+}
+
+.service-panel__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-text);
+  color: var(--color-text-inverse);
+}
+
+.service-panel__title {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+.service-panel__close {
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  border: 0;
+  background: transparent;
+  color: var(--color-text-inverse);
+  font: inherit;
+  font-size: var(--text-2xl);
+  line-height: var(--leading-tight);
+  cursor: pointer;
+}
+
+.service-panel__body {
+  overflow-y: auto;
+  padding: var(--space-6);
+}
+
+@media (min-width: 1024px) {
+  /* Поверх колонки банка, слева; колонка помощника справа остаётся видна. */
+  .service-panel {
+    top: var(--layout-header, 56px);
+    right: auto;
+    width: min(calc(100vw - var(--layout-conv) / 2), calc(var(--layout-rail) * 2 + var(--space-10)));
+    border-right: var(--border-thick) solid var(--color-text);
+  }
+}
+
+/* ---------- Сегменты (переключатель уровней и фильтров) ---------- */
+
+.segments {
+  display: inline-flex;
+  flex-wrap: wrap;
+  border: var(--border-thin) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+}
+
+.segments__item {
+  min-height: var(--tap-min);
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.segments__item + .segments__item {
+  border-left: var(--border-thin) solid var(--color-border-strong);
+}
+
+.segments__item[aria-pressed="true"] {
+  background: var(--color-text);
+  color: var(--color-text-inverse);
+}
+
+.button--link[aria-pressed="true"] {
+  font-weight: var(--weight-bold);
+  text-decoration-style: solid;
+}
+
+/* ---------- «Почему так?» ---------- */
+
+.why {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  font-size: var(--text-sm);
+}
+
+.why__title {
+  font-family: var(--font-display);
+  font-weight: var(--weight-bold);
+}
+
+.why-details {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-4) 0 0;
+  border-top: var(--border-thin) solid var(--color-border);
+}
+
+.why-details__origin {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.why-details__section {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.why-details__list {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.why-details__facts {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.why-details__facts th,
+.why-details__facts td {
+  padding: var(--space-2) var(--space-3) var(--space-2) 0;
+  border-bottom: var(--border-thin) solid var(--color-border);
+  text-align: left;
+  vertical-align: baseline;
+  font-weight: var(--weight-regular);
+}
+
+.why-details__facts td.amount-col {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.why-details__value,
+.why-details__source {
+  overflow-wrap: anywhere;
+}
+
+.why-details__source {
+  color: var(--color-text-muted);
+}
+
+/* ---------- Журнал запроса ---------- */
+
+.journal,
+.model-view,
+.faults {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.journal__id code,
+.passport code {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.journal__note,
+.model-view__hint,
+.model-view__meta,
+.faults__hint,
+.faults__meta {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.journal__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.journal__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.journal__table th,
+.journal__table td {
+  padding: var(--space-2) var(--space-2) var(--space-2) 0;
+  border-bottom: var(--border-thin) solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.journal__table td.num {
+  white-space: nowrap;
+}
+
+/* Ответ банка в журнале — длинные строки без пробелов: переносим их, а не выталкиваем за панель.
+   Только «Результат» и «Операция», иначе таблица сожмёт короткие колонки до буквы. */
+.journal__result {
+  min-width: 40%;
+  overflow-wrap: anywhere;
+}
+
+.journal__table th {
+  color: var(--color-text-muted);
+  font-weight: var(--weight-medium);
+}
+
+/* Кто действовал — по правилу 5.5: человек — сплошная «ночь», помощник — пунктир. */
+.journal__table tr[data-actor="user"] td:first-child {
+  box-shadow: inset var(--border-thick) 0 0 var(--color-human);
+  padding-left: var(--space-2);
+}
+
+.journal__table tr[data-actor="agent"] td:first-child {
+  border-left: var(--line-width) var(--line-prepared) var(--color-agent);
+  padding-left: var(--space-2);
+}
+
+.journal__table tr[data-child="true"] td:nth-child(3) {
+  padding-left: var(--space-4);
+}
+
+.journal__table tr[data-event-status="warning"] td:nth-child(6) {
+  color: var(--color-warn);
+}
+
+.journal__table tr[data-event-status="error"] td:nth-child(6) {
+  color: var(--color-danger);
+}
+
+.journal__tool {
+  overflow-wrap: anywhere;
+  min-width: calc(var(--space-10) * 2);
+}
+
+/* ---------- «Что видела модель» ---------- */
+
+.model-view__call {
+  display: grid;
+  gap: var(--space-2);
+  padding-bottom: var(--space-4);
+  border-bottom: var(--border-thin) solid var(--color-border);
+}
+
+.model-view__msg {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.model-view__role {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+.model-view__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Метка вместо имени и счёта — плашкой. */
+.label-chip {
+  display: inline-block;
+  padding: 0 var(--space-1);
+  border: var(--border-thin) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunken);
+  font-family: var(--font-display);
+  font-weight: var(--weight-bold);
+}
+
+/* ---------- Пульт сбоев ---------- */
+
+.app-header__faults {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.app-header__fault-count {
+  color: var(--color-warn);
+  font-weight: var(--weight-bold);
+}
+
+.faults__section {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  padding-bottom: var(--space-4);
+  border-bottom: var(--border-thin) solid var(--color-border);
+}
+
+.faults__title {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+.faults__list {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.faults__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-left: calc(var(--border-thick) * 2) solid var(--color-warn);
+  transition: background-color var(--motion-base) var(--ease-standard);
+}
+
+.faults__item[data-fresh="true"] {
+  background: var(--color-warn-surface);
+}
+
+.faults__name {
+  font-weight: var(--weight-medium);
+}
+
+.faults__types {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  width: 100%;
+}
+
+.faults__type {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: baseline;
+  min-height: var(--tap-min);
+  cursor: pointer;
+}
+
+.faults__type-text {
+  display: grid;
+}
+
+.faults__params {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.faults__params select,
+.faults__params input {
+  min-height: var(--tap-min);
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-thin) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+/* ---------- Карточка: что изменилось после подмены ---------- */
+
+.fields__row[data-changed="true"] {
+  background: var(--color-warn-surface);
+}
+
+.fields__row[data-changed="true"] dd {
+  font-weight: var(--weight-bold);
+}
+
+/* ---------- Помощник отключён банком (6.20) ---------- */
+
+.assistant__disabled {
+  padding: var(--space-3) var(--space-4);
+  border-left: calc(var(--border-thick) * 2) solid var(--color-border-strong);
+  background: var(--color-surface-sunken);
+}
+
+.composer__input:disabled {
+  background: var(--color-disabled-surface);
+  color: var(--color-disabled);
+}
+
+/* ---------- Паспорт платежа (6.15) ---------- */
+
+.passport {
+  max-width: calc(var(--layout-conv) - var(--space-10) * 2);
+}
+
+.passport__nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.passport__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.passport__title {
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+}
+
+.passport__meta,
+.passport__sub {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.passport__rows {
+  display: grid;
+}
+
+.passport__row {
+  display: grid;
+  grid-template-columns: var(--route-label-w) minmax(0, 1fr);
+  gap: var(--space-4);
+  padding: var(--space-3) 0;
+  border-bottom: var(--border-thin) solid var(--color-border);
+  break-inside: avoid;
+}
+
+.passport__row dt {
+  font-family: var(--font-display);
+  font-weight: var(--weight-bold);
+}
+
+.passport__quote {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-3);
+  border-left: var(--border-thick) solid var(--color-human);
+}
+
+.passport__steps {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: var(--space-6);
+}
+
+.passport__step-title {
+  font-weight: var(--weight-medium);
+}
+
+@media (max-width: 1023px) {
+  .passport__row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+}
+
+/* Печать: только паспорт, чёрным по белому, без шапки банка и кнопок. */
+@media print {
+  .app-header,
+  .passport__nav,
+  .phone,
+  .tabbar {
+    display: none !important;
+  }
+
+  .page,
+  .page__main {
+    background: var(--color-surface);
+  }
+}

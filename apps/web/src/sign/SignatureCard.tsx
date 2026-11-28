@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router";
 import { ApiError } from "../api/errors";
 import { newIdempotencyKey } from "../api/http";
 import type { Check, DocumentChecks } from "../contracts/agent_response";
@@ -78,6 +79,8 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [statusUnknown, setStatusUnknown] = useState(false);
   const busy = useRef(false);
+  const prevDoc = useRef<Document | null>(null);
+  const [showPassed, setShowPassed] = useState(false);
   const narrow = useNarrow();
   const codeInput = useRef<HTMLInputElement>(null);
   const titleId = useId();
@@ -169,12 +172,14 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   }, [checksStale, loadChecks]);
 
   const reloadAfterChange = useCallback(async () => {
+    // Запоминаем, что человек видел: после перечитывания карточка покажет, что изменилось.
+    prevDoc.current = doc.status === "ready" ? doc.value : prevDoc.current;
     setChallenge(null);
     setCode("");
     setPhase("idle");
     setFpAck(false);
     await Promise.all([loadDoc(), loadChecks()]);
-  }, [loadDoc, loadChecks]);
+  }, [loadDoc, loadChecks, doc]);
 
   const signError = useCallback(
     (err: unknown) => {
@@ -306,7 +311,10 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
     return (
       <section className="sign-card sign-card--done" aria-labelledby={titleId} data-doc-status={d.status}>
         <p className="sign-card__line" id={titleId}>
-          {t("sign.card.signed_line", { title, amount: formatMoney(d.total_debit ?? d.amount ?? "0.00", d.currency ?? "BYN") })}
+          {t("sign.card.signed_line", { title, amount: formatMoney(d.total_debit ?? d.amount ?? "0.00", d.currency ?? "BYN") })}{" "}
+          <Link className="sign-card__passport" to={`/documents/${encodeURIComponent(d.id)}/passport`}>
+            {t("actions.passport")}
+          </Link>
         </p>
         {notice ? <NoticeLine notice={notice} onCheck={() => void loadDoc()} /> : null}
         {embedded ? (
@@ -358,6 +366,9 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   const checksReady = (checks.status === "ready" && !checksStale) || checks.status === "none";
   const canSign = !signBlocked && checksReady && phase === "idle";
   const payerIban = d.payer?.iban;
+  const changed = changedFields(prevDoc.current, d);
+  const passed = quiet.filter((c) => c.result === "passed");
+  const unchecked = quiet.filter((c) => c.result !== "passed");
 
   const actions = (
     <div className={narrow ? "sign-card__actions sign-card__sticky" : "sign-card__actions"}>
@@ -392,6 +403,12 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           <button type="button" className="button button--secondary" onClick={() => setFpAck(true)}>
             {t("sign.card.fingerprint_seen")}
           </button>
+        </div>
+      ) : null}
+
+      {changed.length ? (
+        <div className="sign-card__alert notice notice--warn" role="status">
+          <p>{t("sign.card.changed", { fields: changed.map((c) => t(c)).join(", ") })}</p>
         </div>
       ) : null}
 
@@ -431,7 +448,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
               </div>
             ) : null}
             {d.payee?.iban ? (
-              <div className="fields__row">
+              <div className="fields__row" data-changed={changed.includes("sign.fields.recipient_account") ? "true" : undefined}>
                 <dt>{t("sign.fields.recipient_account")}</dt>
                 <dd className="iban">{formatIban(d.payee.iban)}</dd>
               </div>
@@ -451,7 +468,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
               </div>
             ) : null}
             {d.amount ? (
-              <div className="fields__row">
+              <div className="fields__row" data-changed={changed.includes("sign.fields.amount") ? "true" : undefined}>
                 <dt>{t("sign.fields.amount")}</dt>
                 <dd>
                   <Money amount={d.amount} currency={d.currency ?? undefined} />
@@ -503,7 +520,16 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
               </button>
             </div>
           ) : null}
-          {checksReady && quiet.length ? <ChecksList checks={quiet} title={t("sign.card.checks_title")} /> : null}
+          {checksReady && unchecked.length ? <ChecksList checks={unchecked} title={t("sign.card.checks_title")} /> : null}
+          {checksReady && passed.length ? (
+            showPassed ? (
+              <ChecksList checks={passed} title={t("sign.card.checks_title")} />
+            ) : (
+              <button type="button" className="button--link" aria-expanded={false} onClick={() => setShowPassed(true)}>
+                {t("sign.card.passed_more", { count: String(passed.length) })}
+              </button>
+            )
+          ) : null}
 
           <p className="sign-card__fingerprint" title={t("sign.fingerprint_hint")}>
             {t("sign.card.fingerprint_line", { fingerprint: d.fingerprint_short ?? d.fingerprint.slice(0, 12) })}
@@ -609,6 +635,20 @@ export function warningsText(count: number): string {
   const n100 = count % 100;
   const form = n10 === 1 && n100 !== 11 ? "one" : n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14) ? "few" : "many";
   return t(`sign.card.warnings_${form}`, { count: String(count) });
+}
+
+const CHANGE_KEYS = [
+  ["sign.fields.recipient", (x: Document) => x.payee?.name],
+  ["sign.fields.recipient_account", (x: Document) => x.payee?.iban],
+  ["sign.fields.amount", (x: Document) => x.amount],
+  ["sign.fields.fee", (x: Document) => x.fee],
+  ["sign.fields.purpose", (x: Document) => x.fields?.purpose],
+] as const;
+
+/** Какие подписываемые поля изменились с прошлого показа — ключи подписей полей. */
+export function changedFields(before: Document | null, after: Document): (typeof CHANGE_KEYS)[number][0][] {
+  if (!before || before.id !== after.id || before.fingerprint === after.fingerprint) return [];
+  return CHANGE_KEYS.filter(([, get]) => (get(before) ?? "") !== (get(after) ?? "")).map(([key]) => key);
 }
 
 function NoticeLine({ notice, onCheck }: { notice: Notice; onCheck: () => void }) {

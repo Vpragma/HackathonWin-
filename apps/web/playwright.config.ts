@@ -99,7 +99,8 @@ export default defineConfig({
     {
       name: "web",
       command: `npm run build:e2e && npm run preview:e2e -- --port ${realWebPort} --strictPort`,
-      env: { ...(process.env as Record<string, string>), HW_PORT_BASE: String(base), HW_BANK_URL: bankUrl, HW_AGENT_URL: agentUrl },
+      // Пульт сбоев открыт: прокси просмотра подставляет служебный ключ в /bank/api/_service/* (Р-37).
+      env: { ...(process.env as Record<string, string>), HW_PORT_BASE: String(base), HW_BANK_URL: bankUrl, HW_AGENT_URL: agentUrl, HW_DEMO_CONSOLE: "1" },
       url: `http://127.0.0.1:${realWebPort}/`,
       reuseExistingServer: false,
       timeout: 180_000,

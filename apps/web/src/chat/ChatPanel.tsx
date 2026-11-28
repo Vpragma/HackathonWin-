@@ -60,6 +60,8 @@ export function ChatPanel({ onBankChanged, suggestions }: { onBankChanged: () =>
 
   // Легенда линий — только под первым маршрутом с воротами подписи (6.29).
   const legendAt = turns.findIndex((x) => Boolean(x.answer?.pending_action));
+  // Помощник отключён банком (6.20): разговор виден, поле ввода неактивно, банк работает как обычно.
+  const disabled = turns.length > 0 && turns[turns.length - 1].answer?.refusal?.code === "assistant_disabled";
   const last = turns.length - 1;
 
   return (
@@ -104,6 +106,14 @@ export function ChatPanel({ onBankChanged, suggestions }: { onBankChanged: () =>
         </div>
       </div>
 
+      {disabled ? (
+        <div className="conv">
+          <p className="assistant__disabled" role="status">
+            {t("chat.disabled_block")}
+          </p>
+        </div>
+      ) : null}
+
       <div className="assistant__composer">
         <form className="composer conv" onSubmit={submit}>
           <label htmlFor={inputId} className="visually-hidden">
@@ -115,7 +125,8 @@ export function ChatPanel({ onBankChanged, suggestions }: { onBankChanged: () =>
             className="composer__input"
             rows={1}
             value={text}
-            placeholder={t("chat.input_placeholder")}
+            placeholder={disabled ? t("chat.disabled_input") : t("chat.input_placeholder")}
+            disabled={disabled}
             aria-invalid={tooLong || undefined}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
@@ -125,7 +136,7 @@ export function ChatPanel({ onBankChanged, suggestions }: { onBankChanged: () =>
               }
             }}
           />
-          <button type="submit" className="button button--primary composer__send" disabled={!text.trim() || busy}>
+          <button type="submit" className="button button--primary composer__send" disabled={!text.trim() || busy || disabled}>
             {t("chat.send")}
           </button>
         </form>

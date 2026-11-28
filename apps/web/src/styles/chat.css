@@ -914,3 +914,10 @@
 .sign-card__prepared[data-created="web"] {
   border: var(--border-thin) solid var(--color-border-strong);
 }
+
+/* На 390 «телефон» — уведомление: свёрнутое исчезает и ничего не закрывает; новое SMS раскроет его снова. */
+@media (max-width: 1023px) {
+  .phone:not([data-open]) {
+    display: none;
+  }
+}
