@@ -292,3 +292,46 @@ def test_rule_kinds_have_labels():
     kinds = [v for arg in typing.get_args(annotation) for v in typing.get_args(arg)]
     labels = UI["dictionaries"]["rule_kind"]
     assert kinds and all(labels.get(k, "").strip() for k in kinds), kinds
+
+
+# --- Маршрут помощника: короткие остановки (задача t64a0 от designer, work/DESIGN.md 6.1–6.2) --------------
+STOP_TITLE_MAX = 18  # колонка 7rem: название остановки в одну строку
+
+
+def _plan_titles():
+    yield from (("plan_steps." + k, v) for k, v in AGENT["plan_steps"].items())
+    ops = {k: v for k, v in AGENT["operations"].items() if not k.startswith("_")}
+    yield from (("operations." + k + ".plan", v["plan"]) for k, v in ops.items())
+    yield from (("catalog." + k + ".plan", v["plan"]) for k, v in CATALOG_OPS.items())
+
+
+@pytest.mark.parametrize(("where", "title"), list(_plan_titles()))
+def test_stop_title_fits_one_line(where, title):
+    assert len(title) <= STOP_TITLE_MAX, f"{where}: «{title}» длиннее {STOP_TITLE_MAX} знаков"
+
+
+# Типичные значения из демо-данных: так длина считается по тому, что увидит человек.
+SAMPLE = {
+    "date": "20.11.2026",
+    "date_from": "01.11.2026",
+    "date_to": "30.11.2026",
+    "amount": "1 250,00 BYN",
+    "available": "4 870,40 BYN",
+    "shortfall": "1 880,80 BYN",
+    "limit_left": "10 000,00 BYN",
+    "count": "12",
+    "doc_number": "58",
+    "counterparty": "ИП Ковалёв С. М.",
+    "account": "Расчётный счёт",
+    "status": "Ждёт подписи",
+    "query": "Белмебельторг",
+}
+
+
+def test_stop_data_is_short_and_has_no_final_period():
+    for key, text in AGENT["stops"].items():
+        if key.startswith("_"):
+            continue
+        assert not text.endswith("."), f"stops.{key}: точка в конце"
+        shown = text.format_map(_Any(SAMPLE))
+        assert len(shown) <= 40, f"stops.{key}: «{shown}» длинно для остановки"

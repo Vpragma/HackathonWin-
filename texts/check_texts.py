@@ -98,6 +98,7 @@ USER_PHRASE_KEYS = ("_prefill", ".prepare_again_message", ".why_rejected_message
 
 PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
 PLACEHOLDER_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+NAME_BEFORE_PERIOD = re.compile(r"\{(counterparty|recipient|client_name|payee|name)\}\.")
 SPACES = re.compile("[\u00a0\u2007\u202f\u2009]")  # неразрывные и узкие пробелы
 
 
@@ -160,6 +161,8 @@ def check_string(where: str, text: str, rules, *, user_phrase: bool = False) -> 
         problems.append(f"{where}: пробел в начале или в конце")
     if "  " in text:
         problems.append(f"{where}: двойной пробел")
+    if NAME_BEFORE_PERIOD.search(text):
+        problems.append(f"{where}: имя перед точкой — «ИП Ковалёв С. М.» даст двойную точку; переставьте слова")
     if '"' in text:
         problems.append(f"{where}: прямые кавычки — пишем «ёлочки»")
     normalized = SPACES.sub(" ", bare)

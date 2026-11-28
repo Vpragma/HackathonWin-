@@ -433,7 +433,7 @@
     "new_count": "Новых: {count}",
     "sms_by_type": {
       "_about": "SMS с кодом по типу документа. payment_order — sms_sign, payment_batch — sms_sign_batch, card_action — sms_confirm_action, остальные — здесь; неизвестный тип — sms_sign_document.",
-      "budget_payment": "{bank_name}: код {code} для подписи платежа в бюджет на {amount}, получатель {recipient}. Никому не сообщайте код, даже сотруднику банка.",
+      "budget_payment": "{bank_name}: код {code} для подписи платежа в бюджет: получатель {recipient}, сумма {amount}. Никому не сообщайте код, даже сотруднику банка.",
       "own_transfer": "{bank_name}: код {code} для подписи перевода {amount} на ваш счёт •• {account_last4}. Никому не сообщайте код, даже сотруднику банка.",
       "fx_order": "{bank_name}: код {code} для подписи заявки на конвертацию: купить {buy_amount}, спишется {sell_amount}. Никому не сообщайте код, даже сотруднику банка.",
       "salary": "{bank_name}: код {code} для подписи выплаты сотрудникам на {amount}, сотрудников: {count}. Никому не сообщайте код, даже сотруднику банка.",
