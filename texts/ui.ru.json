@@ -238,8 +238,12 @@
     "summary_template": "Итог собран кодом по шаблону из данных банка.",
     "collapsed": "Пройдено шагов: {count}",
     "collapsed_hint": "Показать все шаги",
-    "summary_template_no_model": "Итог собран по шаблону: модель сейчас не подключена.",
-    "summary_template_mismatch": "Итог собран по шаблону: в тексте модели было число без источника."
+    "summary_template_mismatch": "Итог собран по шаблону: в тексте модели было число без источника.",
+    "summary_reasons": {
+      "_about": "Подпись под итогом по AgentResponse.summary_reason (Р-47). no_model — не ошибка, подписи нет.",
+      "number_mismatch": "Итог собран по шаблону: в тексте модели было число без источника.",
+      "model_error": "Итог собран по шаблону: модель не ответила."
+    }
   },
   "sign": {
     "title": "{doc_type} № {doc_number}",
@@ -649,8 +653,12 @@
     "summary_from_template": "Итог собран кодом по шаблону из данных банка.",
     "summary_from_model": "Итог написала модель, каждое число в нём сверено с данными банка.",
     "warning_why": "Почему это предупреждение",
-    "summary_from_template_no_model": "Итог собран по шаблону: модель сейчас не подключена.",
-    "summary_from_template_mismatch": "Итог собран по шаблону: в тексте модели было число без источника."
+    "summary_from_template_mismatch": "Итог собран по шаблону: в тексте модели было число без источника.",
+    "summary_reasons": {
+      "_about": "Подпись под итогом по AgentResponse.summary_reason (Р-47). no_model — не ошибка, подписи нет.",
+      "number_mismatch": "Итог собран по шаблону: в тексте модели было число без источника.",
+      "model_error": "Итог собран по шаблону: модель не ответила."
+    }
   },
   "journal": {
     "_about": "Экран «Журнал запроса»: события JournalEvent (apps/common/journal.py) по-русски.",

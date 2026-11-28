@@ -403,3 +403,21 @@ def test_stage34_sections_are_complete(root, path, keys):
         node = node[part]
     missing = [k for k in keys if not str(node.get(k, "")).strip()]
     assert missing == [], f"{path}: нет {missing}"
+
+
+def test_template_summary_reason_has_text_except_no_model():
+    # Р-47: при no_model интерфейс ничего не пишет, при остальных причинах — подпись из texts/.
+    from apps.common.agent_response import AgentResponse
+
+    annotation = AgentResponse.model_fields["summary_reason"].annotation
+    import typing
+
+    reasons = [v for arg in typing.get_args(annotation) for v in typing.get_args(arg)]
+    assert "no_model" in reasons
+    for section in ("route", "why"):
+        labels = UI[section]["summary_reasons"]
+        for reason in reasons:
+            if reason == "no_model":
+                assert reason not in labels
+            else:
+                assert labels.get(reason, "").strip(), f"{section}.summary_reasons.{reason}"
