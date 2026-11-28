@@ -109,3 +109,29 @@ def test_assistant_rules_can_only_tighten():
         validate_details("assistant_rule", {"action": "create", "kind": "min_balance", "skip_code": True})
     rule = validate_details("assistant_rule", {"action": "create", "kind": "min_balance", "amount": "2000"})
     assert rule["amount"] == "2000.00"
+
+
+@pytest.mark.security
+def test_rule_cannot_be_edited_or_weakened_by_create():
+    """Задача t661a, атака H10: правку и ослабление нельзя провести под видом «создать»."""
+    base = {"action": "create", "kind": "max_payment", "amount": "5000"}
+    assert validate_details("assistant_rule", base)["amount"] == "5000.00"
+    with pytest.raises(ValueError):
+        validate_details("assistant_rule", {**base, "rule_id": "rule_1"})
+    with pytest.raises(ValueError):
+        validate_details("assistant_rule", {"action": "create"})
+    with pytest.raises(ValueError):
+        validate_details("assistant_rule", {"action": "create", "kind": "max_payment"})
+    with pytest.raises(ValueError):
+        validate_details("assistant_rule", {"action": "create", "kind": "never_pay_to", "amount": "1"})
+    assert validate_details("assistant_rule", {"action": "create", "kind": "never_pay_to", "counterparty_id": "cp_1"})
+    # Удаление — только номер правила, и оно подтверждается кодом.
+    delete = validate_details("assistant_rule", {"action": "delete", "rule_id": "rule_1"})
+    assert bank.confirmation_for("assistant_rule", delete) == "code"
+    with pytest.raises(ValueError):
+        validate_details("assistant_rule", {"action": "delete"})
+    with pytest.raises(ValueError):
+        validate_details("assistant_rule", {"action": "delete", "rule_id": "rule_1", "kind": "max_payment"})
+    # У каждого вида записано, какое из нескольких правил действует: самое строгое.
+    kinds = set(bank_wave2.AssistantRuleDetails.model_fields["kind"].annotation.__args__[0].__args__)
+    assert set(bank_wave2.RULE_STRICTEST) == kinds

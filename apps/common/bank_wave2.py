@@ -15,7 +15,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from apps.common.bank import Model, Transaction
 from apps.common.money import Currency, Money, Rate
@@ -285,6 +285,36 @@ class AssistantRuleDetails(Details):
     account_id: str | None = None
     counterparty_id: str | None = None
     title: str = Field(default="", max_length=160)
+
+    @model_validator(mode="after")
+    def _shape(self) -> AssistantRuleDetails:
+        if self.action == "create":
+            # Правку существующего правила под видом «создать» провести нельзя: у нового правила номера нет.
+            if self.rule_id is not None:
+                raise ValueError("У нового правила не может быть rule_id: правила не правятся, только добавляются")
+            if self.kind is None:
+                raise ValueError("Не указан вид правила")
+            if self.kind == "never_pay_to":
+                if not self.counterparty_id or self.amount is not None:
+                    raise ValueError("Для never_pay_to нужен counterparty_id и не нужна сумма")
+            elif self.amount is None or self.counterparty_id is not None:
+                raise ValueError("Для правила с суммой нужна amount и не нужен counterparty_id")
+        else:
+            if not self.rule_id:
+                raise ValueError("Для удаления нужен rule_id")
+            if any((self.kind, self.amount, self.account_id, self.counterparty_id, self.title)):
+                raise ValueError("При удалении правила передаётся только rule_id")
+        return self
+
+
+# Как сочетаются правила одного вида: действует самое строгое, новое правило старое не заменяет.
+# Поэтому «добавить» правило мягче действующего бесполезно: ослабить проверку можно только удалением — кодом.
+RULE_STRICTEST: dict[str, str] = {
+    "min_balance": "max",  # оставлять не меньше наибольшего из порогов
+    "max_payment": "min",  # платёж не больше наименьшего из потолков
+    "ask_above": "min",  # переспрашивать начиная с наименьшего порога
+    "never_pay_to": "union",  # запреты складываются
+}
 
 
 class AssistantReminderDetails(Details):
