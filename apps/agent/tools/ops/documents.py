@@ -13,10 +13,11 @@ from pydantic import Field
 from apps.agent import texts
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.periods import resolve_period
 from apps.agent.tools.registry import Operation, OpInput
-from apps.common.agent_response import Option
+from apps.common.agent_response import Assumption, Option
 from apps.common.bank import EDITABLE_STATUSES, BankError, BankErrorCode, DocStatus, Document
-from apps.common.money import format_money
+from apps.common.money import format_date, format_money
 from apps.common.operations import RiskClass
 
 
@@ -25,9 +26,14 @@ class GetDocumentStatusInput(OpInput):
     document_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$", description="Идентификатор doc_…")
     counterparty_query: str | None = Field(default=None, max_length=200, description="Получатель: последний платёж ему")
     only_unsigned: bool = Field(default=False, description="Показать все неподписанные черновики")
+    rejected_only: bool = Field(default=False, description="Искать отклонённый банком платёж («почему отклонили»)")
+    period: str | None = Field(default=None, max_length=60, description="Когда: словами человека («вчера»)")
 
 
 class CancelDocumentInput(OpInput):
+    counterparty_query: str | None = Field(
+        default=None, max_length=200, description="Получатель, если человек назвал его, а не номер"
+    )
     number: str | None = Field(default=None, max_length=20, description="Номер черновика: «58»")
     document_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$", description="Идентификатор doc_…")
 
@@ -67,7 +73,8 @@ def _not_found(query: str) -> OpResult:
     return OpResult(
         status="error",
         error=explain_bank_error(
-            BankError(BankErrorCode.NOT_FOUND, details={"entity": "document"}), values={"query": query, "place": ""}
+            BankError(BankErrorCode.NOT_FOUND, details={"entity": "document"}),
+            values={"query": query, "place": texts.t("search_places.documents")},
         ),
     )
 
@@ -153,6 +160,35 @@ async def get_document_status(ctx: OpContext, args: GetDocumentStatusInput) -> O
         return result
 
     known_number = args.number
+    if args.rejected_only and not (args.number or args.document_id):
+        period = resolve_period(args.period, ctx.today, default_days=30)
+        docs, ev = await ctx.gw.tracked(
+            "list_documents",
+            status=DocStatus.REJECTED,
+            date_from=period.date_from - timedelta(days=1),
+            date_to=period.date_to,
+            limit=20,
+        )
+        if not docs:
+            # за названный период отказов нет — берём последний отказ за месяц и называем его дату
+            docs, ev = await ctx.gw.tracked(
+                "list_documents", status=DocStatus.REJECTED, date_from=ctx.today - timedelta(days=30), limit=20
+            )
+        if docs:
+            if period.explicit:
+                result.assumptions.append(
+                    Assumption(
+                        kind="period",
+                        text=texts.t(
+                            "assumptions.period",
+                            phrase=period.phrase,
+                            date_from=format_date(period.date_from),
+                            date_to=format_date(period.date_to),
+                        ),
+                    )
+                )
+            _describe(ctx, docs[0], ev, result)
+            return result
     try:
         found = await _find_document(ctx, args.number, args.document_id)
         if found is None and args.counterparty_query:
@@ -195,10 +231,33 @@ async def get_document_status(ctx: OpContext, args: GetDocumentStatusInput) -> O
     return result
 
 
+async def _unsigned_for(ctx: OpContext, query: str) -> tuple[Document, str | None] | None:
+    """Неподписанный черновик названному получателю: сначала из этого диалога, потом из банка."""
+    name = ctx.labeler.unmask_text(query)
+    known = ctx.session.known.get(query.strip())
+    cps = [known[0]] if known else [m.counterparty for m in await ctx.gw.search_counterparties(name) if m.score >= 0.85]
+    if len(cps) != 1:
+        return None
+    cp = cps[0]
+    for doc_id, (_, cp_id) in reversed(list(ctx.session.drafts.items())):
+        if cp_id == cp.id:
+            doc, ev = await ctx.gw.tracked("get_document", doc_id)
+            if doc.status in EDITABLE_STATUSES:
+                return doc, ev
+    docs, ev = await ctx.gw.tracked("list_documents", limit=50)
+    mine = [d for d in docs if d.payee is not None and d.payee.id == cp.id and d.status in EDITABLE_STATUSES]
+    return (mine[0], ev) if mine else None
+
+
 async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult:
     found = await _find_document(ctx, args.number, args.document_id)
-    if found is None and not (args.number or args.document_id) and ctx.session.last_document_id:
-        found = await ctx.gw.tracked("get_document", ctx.session.last_document_id)
+    if found is None and args.counterparty_query:
+        found = await _unsigned_for(ctx, args.counterparty_query)
+    if found is None and not (args.number or args.document_id or args.counterparty_query):
+        # «отмени его» — последний черновик, который помощник подготовил в этом диалоге
+        last = next(iter(reversed(list(ctx.session.drafts))), None) or ctx.session.last_document_id
+        if last:
+            found = await ctx.gw.tracked("get_document", last)
     if found is None:
         if not (args.number or args.document_id):
             unsigned = [d for d in await ctx.gw.list_documents() if d.status in EDITABLE_STATUSES]

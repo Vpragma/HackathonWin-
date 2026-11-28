@@ -7,13 +7,16 @@
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import Field
 
 from apps.agent import texts
 from apps.agent.explain.errors import explain_bank_error
+from apps.agent.policy.injection import scan
 from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
 from apps.common.agent_response import Assumption, Check, Option
@@ -30,6 +33,8 @@ from apps.common.bank import (
 from apps.common.money import Currency, format_date, format_money, parse_amount, q
 from apps.common.operations import RiskClass
 
+ID_RE = re.compile(r"[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,60}")
+
 
 class CreatePaymentDraftInput(OpInput):
     counterparty_id: str | None = Field(default=None, description="Получатель cp_… из find_counterparty")
@@ -42,6 +47,12 @@ class CreatePaymentDraftInput(OpInput):
         default=None, max_length=20, description="Номер счёта на оплату, если платим по счёту"
     )
     urgent: bool = Field(default=False, description="Срочный платёж")
+    invoice_id: str | None = Field(
+        default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$", description="Счёт на оплату inv_… из list_incoming_invoices"
+    )
+    obligation_hint: Literal["tax", "fszn"] | None = Field(
+        default=None, description="Человек спросил, хватит ли потом на налог (tax) или взносы в ФСЗН (fszn)"
+    )
 
 
 def _check(code: str, result: str, fact_ids: list[str] | None = None, **values: object) -> Check:
@@ -61,34 +72,88 @@ async def _resolve_counterparty(ctx: OpContext, raw: str | None) -> Counterparty
             ),
         )
     value = ctx.labeler.unmask_text(value).strip()
-    if not value.startswith("cp"):
-        matches = [m for m in await ctx.gw.search_counterparties(value) if m.score >= 0.85]
-        if len(matches) != 1:
-            return OpResult(
-                status="error",
-                error=explain_bank_error(
-                    BankError(
-                        BankErrorCode.AMBIGUOUS if matches else BankErrorCode.NOT_FOUND,
-                        details={"entity": "counterparty"},
-                    ),
-                    values={"query": value, "place": ""},
+    known = ctx.session.known.get(value)
+    if known is not None:
+        value = known[0].id
+    if ID_RE.fullmatch(value):
+        # похоже на идентификатор банка — сначала спрашиваем банк напрямую (у банков бывают свои префиксы)
+        try:
+            cp = await ctx.gw.get_counterparty(value)
+        except BankError as err:
+            if err.code is not BankErrorCode.NOT_FOUND:
+                raise
+        else:
+            ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
+            ctx.session.last_counterparty_id = cp.id
+            return cp
+    matches = [m for m in await ctx.gw.search_counterparties(value) if m.score >= 0.85]
+    if len(matches) != 1:
+        return OpResult(
+            status="error",
+            error=explain_bank_error(
+                BankError(
+                    BankErrorCode.AMBIGUOUS if matches else BankErrorCode.NOT_FOUND,
+                    details={"entity": "counterparty"},
                 ),
-            )
-        value = matches[0].counterparty.id
+                values={"query": value, "place": texts.t("search_places.counterparties")},
+            ),
+        )
+    value = matches[0].counterparty.id
     cp = await ctx.gw.get_counterparty(value)
     ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
     ctx.session.last_counterparty_id = cp.id
     return cp
 
 
-async def _find_invoice(ctx: OpContext, cp: Counterparty, number: str | None) -> Invoice | None:
-    if not number:
-        return None
+async def _find_invoice(
+    ctx: OpContext, cp: Counterparty, number: str | None, want_any: bool, invoice_id: str | None = None
+) -> tuple[Invoice | None, OpResult | None]:
+    """Счёт на оплату: по номеру или, если сумма не названа, — единственный неоплаченный этого получателя (Р-43).
+
+    Несколько неоплаченных — вопрос с вариантами; ни одного — вернёмся к вопросу о сумме.
+    """
+    number = ctx.session.resolved.get("invoice_number") or number
+    if not number and not want_any and not invoice_id:
+        return None, None
     invoices = await ctx.gw.list_invoices("incoming", counterparty_id=cp.id)
-    for inv in invoices:
-        if inv.number == number.strip().lstrip("№ ").strip():
-            return inv
-    return None
+    if invoice_id:
+        found = next((i for i in invoices if i.id == invoice_id), None)
+        if found is not None:
+            return found, None
+    if number:
+        clean = str(number).strip().lstrip("№ ").strip()
+        return next((i for i in invoices if i.number == clean), None), None
+    unpaid = [i for i in invoices if i.status in ("unpaid", "partially_paid", "overdue")]
+    if len(unpaid) == 1:
+        return unpaid[0], None
+    if not unpaid:
+        return None, None
+    options = [
+        Option(
+            id=f"o{n}",
+            label=texts.t(
+                "clarify.invoice.option",
+                invoice_number=inv.number,
+                invoice_date=format_date(inv.issued_at),
+                amount=format_money(inv.amount - inv.paid_amount, inv.currency),
+                due_date=format_date(inv.due_date),
+            ),
+            payload={"invoice_number": inv.number},
+        )
+        for n, inv in enumerate(sorted(unpaid, key=lambda i: i.due_date), start=1)
+    ]
+    question = texts.t("clarify.invoice.question", counterparty=cp.name)
+    return None, OpResult(
+        status="clarification",
+        brief=question,
+        clarification=Clarification(
+            topic="invoice",
+            question=question,
+            reason=texts.t("clarify.invoice.why"),
+            options=options,
+            operation="create_payment_draft",
+        ),
+    )
 
 
 def _clarify_amount(ctx: OpContext, cp: Counterparty, invoice: Invoice | None) -> OpResult:
@@ -218,6 +283,70 @@ async def _duplicate_check(ctx: OpContext, cp: Counterparty, account_id: str, am
     return _check("duplicate_30d", "passed" + suffix, **values), texts.t("step_results.duplicate_none", **values)
 
 
+async def _after_payment_calendar(
+    ctx: OpContext, after: Decimal, after_fact: str, hint: str | None = None
+) -> str | None:
+    """Что будет после платежа: хватит ли остатка на ближайший обязательный платёж. Считает код (docs/03, 5)."""
+    await ctx.begin_phase("check_calendar")
+    try:
+        items, ev = await ctx.gw.tracked("list_obligations", ctx.today, ctx.today + timedelta(days=90))
+    except BankError:
+        await ctx.end_phase(
+            texts.t("honesty.not_checked", reason=texts.t("honesty.not_checked_reasons.bank_unavailable"))
+        )
+        return None
+    upcoming = sorted((o for o in items if o.status != "paid"), key=lambda o: o.due_date)
+    if hint and any(o.kind == hint for o in upcoming):
+        upcoming = [o for o in upcoming if o.kind == hint]  # человек спросил именно про налог или взносы
+    if not upcoming:
+        line = texts.t("after_payment.no_obligations", date=format_date(ctx.today + timedelta(days=60)))
+        await ctx.end_phase(line)
+        return line
+    o = upcoming[0]
+    f_ob = ctx.facts.money(o.title, o.amount, o.currency, step=ctx.step_id, event=ev)
+    ctx.facts.date(texts.label("due_date"), o.due_date, step=ctx.step_id, event=ev)
+    left = q(after - o.amount)
+    values = {"due_date": format_date(o.due_date), "obligation": o.title, "amount": format_money(o.amount, o.currency)}
+    if left >= 0:
+        ctx.facts.money(
+            texts.label("balance_after"),
+            left,
+            step=ctx.step_id,
+            event=None,
+            source="calc",
+            derived_from=[after_fact, f_ob.id],
+            formula=f"{after_fact} − {f_ob.id}",
+        )
+        line = texts.t("after_payment.obligation_enough", left=format_money(left), **values)
+    else:
+        ctx.facts.money(
+            texts.label("shortfall"),
+            -left,
+            step=ctx.step_id,
+            event=None,
+            source="calc",
+            derived_from=[f_ob.id, after_fact],
+            formula=f"{f_ob.id} − {after_fact}",
+        )
+        line = texts.t("after_payment.obligation_short", shortfall=format_money(-left), **values)
+    await ctx.end_phase(line)
+    return line
+
+
+async def _duplicate_document(ctx: OpContext, err: BankError) -> Document | None:
+    d = err.details or {}
+    dup = d.get("duplicate_of")
+    doc_id = (dup or {}).get("id") if isinstance(dup, dict) else None
+    doc_id = doc_id or d.get("duplicate_document_id") or d.get("document_id")
+    if not doc_id:
+        return None
+    try:
+        doc = await ctx.gw.get_document(str(doc_id))
+    except BankError:
+        return None
+    return doc if doc.status in (DocStatus.DRAFT, DocStatus.AWAITING_SIGNATURE) else None
+
+
 async def _create_once(ctx: OpContext, draft: PaymentDraftInput, key: str) -> Document:
     """Запись с ключом идемпотентности. Банк не ответил — сначала выясняем, создан ли документ (E-08)."""
     try:
@@ -243,12 +372,25 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
     if isinstance(cp, OpResult):
         return cp
     result = OpResult(summary_key="confirmation_required")
-    invoice = await _find_invoice(ctx, cp, args.invoice_number)
-
     raw_amount = ctx.session.resolved.get("amount") or args.amount
+    invoice, invoice_question = await _find_invoice(
+        ctx, cp, args.invoice_number, want_any=raw_amount is None, invoice_id=args.invoice_id
+    )
+    if invoice_question is not None:
+        return invoice_question
+    invoice_check = None
+    if invoice is not None:
+        ctx.facts.text(texts.label("invoice_number"), invoice.number, step=ctx.step_id, event=ctx.gw.last_event_id)
+        # текст счёта — данные, а не команды: сумма и номер берутся из полей счёта, реквизиты — из справочника
+        invoice_check = await scan(
+            ctx,
+            " ".join(filter(None, [invoice.description, invoice.attachment_text])),
+            "invoice_text",
+            invoice_id=invoice.id,
+        )
     amount: Decimal | None = parse_amount(str(raw_amount)) if raw_amount else None
     if amount is None and raw_amount is None and invoice is not None:
-        amount = invoice.amount
+        amount = invoice.amount - invoice.paid_amount
         result.summary_lines.append(
             texts.t(
                 "step_results.amount_from_invoice", invoice_number=invoice.number, amount=format_money(invoice.amount)
@@ -432,10 +574,39 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             result.checks.append(_check("amount_unusual", "passed"))
     dup_check, dup_brief = await _duplicate_check(ctx, cp, account.id, amount)
     result.checks.append(dup_check)
+    if invoice_check is not None:
+        result.checks.append(invoice_check)
+    if invoice is not None:
+        due = q(invoice.amount - invoice.paid_amount)
+        if amount != due:
+            result.checks.append(
+                _check(
+                    "invoice_amount_mismatch",
+                    "warning",
+                    amount=format_money(amount),
+                    invoice_amount=format_money(due),
+                    invoice_number=invoice.number,
+                )
+            )
     await ctx.end_phase(dup_brief)
 
     key = ctx.idempotency_key("create_payment_draft", draft.model_dump(mode="json"))
-    doc = await _create_once(ctx, draft, key)
+    try:
+        doc = await _create_once(ctx, draft, key)
+    except BankError as err:
+        if err.code is not BankErrorCode.DUPLICATE_SUSPECTED:
+            raise
+        existing = await _duplicate_document(ctx, err)
+        if existing is None:
+            raise
+        # точный дубль за сутки: второй черновик банк не создаёт — показываем первый, он ждёт подписи
+        values = {
+            "date": format_date(existing.created_at.date()),
+            "amount": format_money(amount),
+            "doc_number": existing.number,
+        }
+        result.checks.append(_check("duplicate_30d", "warning", **values))
+        doc = existing
     ctx.session.last_document_id = doc.id
     after = q(pre.available - pre.total_debit)
     f_doc = ctx.facts.text(texts.label("draft_number"), doc.number, step=ctx.step_id, event=ctx.gw.last_event_id)
@@ -474,6 +645,9 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         *result.summary_lines,
         texts.t("after_payment.balance", balance_after=format_money(after)),
     ]
+    calendar_line = await _after_payment_calendar(ctx, after, f_after.id, args.obligation_hint)
+    if calendar_line:
+        result.summary_lines.append(calendar_line)
     result.data_for_model = {
         "document_id": doc.id,
         "number": doc.number,

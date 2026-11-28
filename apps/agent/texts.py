@@ -169,4 +169,6 @@ def fill_safe(template: str, values: dict[str, Any], *, primary: bool = True) ->
     text = re.sub(r"\s+([,.;:!?])", r"\1", text)
     text = re.sub(r"([,;:])\s*([.!?])", r"\2", text)
     text = re.sub(r"\s{2,}", " ", text).strip()
-    return text.format(**merged) if PLACEHOLDER_RE.search(text) is None else PLACEHOLDER_RE.sub("", text)
+    text = PLACEHOLDER_RE.sub(lambda m: m.group(0) if m.group(1) in merged else "", text)
+    text = re.sub(r"\s+([,.;:!?])", r"\1", text)
+    return text.format(**merged)

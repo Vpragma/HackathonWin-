@@ -6,17 +6,21 @@
 
 from __future__ import annotations
 
+import re
+
 from pydantic import Field
 
 from apps.agent import texts
+from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
-from apps.common.agent_response import Option
-from apps.common.bank import Counterparty, CounterpartyMatch
+from apps.common.agent_response import Assumption, Option
+from apps.common.bank import BankError, BankErrorCode, Counterparty, CounterpartyMatch
 from apps.common.money import format_date
 from apps.common.operations import RiskClass
 
 GOOD_SCORE = 0.85
+REFERENCE_RE = re.compile(r"(его|ему|ей|ее|её|этому|этой|ним|него|нему|он|она)")
 
 
 class FindCounterpartyInput(OpInput):
@@ -59,6 +63,12 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
     result = OpResult(summary_key="answer")
     query = ctx.labeler.unmask_text(args.query).strip()
     chosen = ctx.session.resolved.get("counterparty_id")
+    if not chosen and REFERENCE_RE.fullmatch(query.lower()) and ctx.session.last_counterparty_id:
+        # «оплати его», «а этому?» — код называет, что именно понял (docs/03, раздел 7)
+        chosen = ctx.session.last_counterparty_id
+        reference_phrase = query
+    else:
+        reference_phrase = None
     known = ctx.session.known.get(args.query.strip())
     if chosen:
         cp, ev = await ctx.gw.tracked("get_counterparty", chosen)
@@ -73,11 +83,33 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
     for m in matches:
         ctx.labeler.register_counterparty(m.counterparty.name, m.counterparty.unp, m.counterparty.iban)
 
+    if not matches and not chosen and known is None and len(query) >= 6:
+        # опечатка («Кавалёву»): ищем по началу слова и спрашиваем, а не выбираем сами
+        guesses = pick(await ctx.gw.search_counterparties(query[:4]))
+        if guesses:
+            for m in guesses:
+                ctx.labeler.register_counterparty(m.counterparty.name, m.counterparty.unp, m.counterparty.iban)
+            options = [option_for(m.counterparty, i + 1) for i, m in enumerate(guesses)]
+            options.append(Option(id="other", label=texts.t("clarify.other"), payload={"action": "other"}))
+            result.status = "clarification"
+            result.brief = texts.t("operations.find_counterparty.brief_none", query=query)
+            result.clarification = Clarification(
+                topic="counterparty",
+                question=texts.t("clarify.counterparty.question"),
+                reason=texts.t("clarify.counterparty.why"),
+                options=options,
+                operation="find_counterparty",
+            )
+            result.data_for_model = {"matches": [], "query": query, "suggestions": len(guesses)}
+            return result
     if not matches:
-        result.brief = texts.t("operations.find_counterparty.brief_none", query=query)
-        result.summary_lines = [texts.t("summary.nothing_found", query=query)]
-        result.data_for_model = {"matches": [], "query": query}
-        return result
+        info = explain_bank_error(
+            BankError(BankErrorCode.NOT_FOUND, details={"entity": "counterparty"}),
+            values={"query": query, "place": texts.t("search_places.counterparties")},
+        )
+        return OpResult(
+            status="error", error=info, brief=texts.t("operations.find_counterparty.brief_none", query=query)
+        )
 
     if len(matches) > 1:
         options = [option_for(m.counterparty, i + 1) for i, m in enumerate(matches)]
@@ -96,6 +128,10 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
         return result
 
     cp = matches[0].counterparty
+    if reference_phrase:
+        result.assumptions.append(
+            Assumption(kind="reference", text=texts.t("assumptions.reference", phrase=reference_phrase, object=cp.name))
+        )
     ctx.session.last_counterparty_id = cp.id
     name_fact = ctx.facts.text(texts.label("counterparty"), cp.name, step=ctx.step_id, event=ev)
     result.fact_ids.append(name_fact.id)

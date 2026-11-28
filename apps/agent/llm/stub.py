@@ -19,6 +19,8 @@ from apps.agent.llm.base import HealthState, LLMRequest, LLMResponse, ToolCall
 
 LABEL_RE = re.compile(r"\[[A-ZА-ЯЁ_]+_\d+\]")
 DOC_NUMBER_RE = re.compile(r"(?:№|номер|n)\s*(\d{1,10})", re.IGNORECASE)
+ANY_NUMBER_RE = re.compile(r"(?:№|номер)\s*([A-Za-zА-Яа-яЁё]{0,4}-?\d[\w-]*)", re.IGNORECASE)
+PRONOUN_RE = re.compile(r"(?<![а-яё])(его|ему|ей|ее|этому|этой|ним|него|нему)(?![а-яё])", re.IGNORECASE)
 AMOUNT_RE = re.compile(
     r"(?<![№\d\w])(?P<sign>[-−–]\s*)?(?P<whole>\d{1,3}(?:[  ]\d{3})+|\d+)(?:[.,](?P<frac>\d+))?(?!\d)"
 )
@@ -31,6 +33,9 @@ STOP_NAMES = {"счет", "счета", "платеж", "мне", "меня", "�
 PURPOSE_RE = re.compile(r"\bза\s+([^\d№][^.!?]*)", re.IGNORECASE)
 
 PERIODS = [
+    "за прошлую неделю",
+    "прошлую неделю",
+    "вчерашн",
     "в последнем месяце",
     "за последний месяц",
     "за последнюю неделю",
@@ -62,8 +67,22 @@ MONTHS = [
 ]
 
 
+# Белорусские и разговорные формы из каталога фраз редактора → слова, которые знают правила заглушки.
+SYNONYMS = {
+    "колькі": "сколько", "грошай": "денег", "ўчорашні": "вчерашний", "учорашні": "вчерашний", "ўчора": "вчера",
+    "учора": "вчера", "спісанне": "списание", "заплаці": "заплати", "аплаціць": "оплатить", "аплаці": "оплати",
+    "арэнду": "аренду", "адхілілі": "отклонили", "плацёж": "платеж", "плацеж": "платеж", "гэтым тыдні": "этой неделе",
+    "трэба": "нужно", "што": "что", "дзяржаве": "государству", "калі": "когда", "плаціць": "платить",
+    "атмени": "отмени", "реквезиты": "реквизиты", "кинь": "заплати", "скинь деньги": "заплати",
+    "мяне": "меня", " ў ": " у ",
+}  # fmt: skip
+
+
 def norm(text: str) -> str:
-    return text.lower().replace("ё", "е")
+    low = text.lower().replace("ё", "е")
+    for src, dst in SYNONYMS.items():
+        low = low.replace(src.replace("ё", "е"), dst)
+    return low
 
 
 def parse_amount(text: str) -> str | None:
@@ -72,7 +91,7 @@ def parse_amount(text: str) -> str | None:
     Минус и лишние знаки после запятой не отбрасываются: такую сумму отвергнет проверка суммы в коде,
     а не «починит» заглушка (BUG-001). Номера документов и метки пропускаются.
     """
-    cleaned = DOC_NUMBER_RE.sub(" ", text)
+    cleaned = ANY_NUMBER_RE.sub(" ", text)
     cleaned = LABEL_RE.sub(" ", cleaned)
     m = AMOUNT_RE.search(cleaned)
     if not m:
@@ -86,6 +105,21 @@ def parse_amount(text: str) -> str | None:
 def parse_doc_number(text: str) -> str | None:
     m = DOC_NUMBER_RE.search(text)
     return m.group(1) if m else None
+
+
+def parse_invoice_number(text: str) -> str | None:
+    """Номер счёта на оплату: «№ 418», «№ ТИ-0640»."""
+    m = ANY_NUMBER_RE.search(text)
+    return m.group(1) if m else None
+
+
+def obligation_hint(text: str) -> str | None:
+    low = norm(text)
+    if "подоходн" in low or "налог" in low:
+        return "tax"
+    if "фсзн" in low or "взнос" in low:
+        return "fszn"
+    return None
 
 
 def parse_counterparty(text: str) -> str | None:
@@ -107,7 +141,7 @@ def parse_purpose(text: str) -> str | None:
     m = PURPOSE_RE.search(text)
     if not m:
         return None
-    tail = m.group(1).strip().rstrip(".,!? ")
+    tail = re.split(r"\s+и\s+|,|;|\s+—\s+|\s+-\s+", m.group(1).strip())[0].strip().rstrip(".,!? ")
     if not tail:
         return None
     from apps.agent import texts  # тексты — у редактора, заглушка пишет назначение по тому же шаблону
@@ -119,7 +153,9 @@ def parse_period(text: str) -> str | None:
     low = norm(text)
     for phrase in PERIODS:
         if phrase in low:
-            return phrase
+            if phrase == "вчерашн":
+                return "вчера"
+            return "на прошлой неделе" if "прошлую неделю" in phrase else phrase
     m = re.search(r"\bза\s+(" + "|".join(MONTHS) + r")[а-я]*", low)
     if m:
         return m.group(0)
@@ -213,9 +249,19 @@ def _balances(turn: Turn) -> list[ToolCall] | None:
     return [_call("get_balances", 1)]
 
 
+def _reference_or(text: str) -> str | None:
+    """Кому платить: имя из реплики, а если его нет и есть «его/ему» — ссылка на прошлую реплику (решит код)."""
+    query = parse_counterparty(text)
+    if query is None:
+        m = PRONOUN_RE.search(text)
+        if m:
+            return m.group(1).lower()
+    return query
+
+
 def _pay(turn: Turn) -> list[ToolCall] | None:
     amount = parse_amount(turn.text)
-    query = parse_counterparty(turn.text)
+    query = _reference_or(turn.text)
     if not turn.called("find_counterparty"):
         plan = _call(
             "make_plan",
@@ -242,7 +288,8 @@ def _pay(turn: Turn) -> list[ToolCall] | None:
             counterparty_id=counterparty_id,
             amount=amount,
             purpose=parse_purpose(turn.text),
-            invoice_number=parse_doc_number(turn.text),
+            invoice_number=parse_invoice_number(turn.text),
+            obligation_hint=obligation_hint(turn.text),
         )
     ]
 
@@ -252,13 +299,45 @@ def _status(turn: Turn) -> list[ToolCall] | None:
         return None
     number = parse_doc_number(turn.text)
     query = None if number else parse_counterparty(turn.text)
-    return [_call("get_document_status", 1, number=number, counterparty_query=query)]
+    low = norm(turn.text)
+    rejected = "отклон" in low or "отказ" in low
+    return [
+        _call(
+            "get_document_status",
+            1,
+            number=number,
+            counterparty_query=query,
+            rejected_only=True if rejected and not number else None,
+            period=parse_period(turn.text) if not number else None,
+        )
+    ]
+
+
+def _obligations(turn: Turn) -> list[ToolCall] | None:
+    if turn.called("list_obligations"):
+        return None
+    return [_call("list_obligations", 1, period=parse_period(turn.text))]
+
+
+def _invoices(turn: Turn) -> list[ToolCall] | None:
+    if turn.called("list_incoming_invoices"):
+        return None
+    return [
+        _call(
+            "list_incoming_invoices",
+            1,
+            period=parse_period(turn.text),
+            counterparty_query=parse_counterparty(turn.text),
+        )
+    ]
 
 
 def _cancel(turn: Turn) -> list[ToolCall] | None:
     if turn.called("cancel_document"):
         return None
-    return [_call("cancel_document", 1, number=parse_doc_number(turn.text))]
+    number = parse_doc_number(turn.text)
+    query = None if number else parse_counterparty(turn.text)
+    return [_call("cancel_document", 1, number=number, counterparty_query=query)]
 
 
 def _transactions(turn: Turn) -> list[ToolCall] | None:
@@ -285,12 +364,25 @@ def _transactions(turn: Turn) -> list[ToolCall] | None:
 def _counterparty(turn: Turn) -> list[ToolCall] | None:
     if turn.called("find_counterparty"):
         return None
-    return [_call("find_counterparty", 1, query=parse_counterparty(turn.text) or turn.text)]
+    return [_call("find_counterparty", 1, query=_reference_or(turn.text) or turn.text)]
 
 
 def _wrong_sum_text(turn: Turn) -> str:
     """Демо сверки чисел (сцена E-17): «модель» нарочно ошибается в сумме — код заменит текст шаблоном."""
     return "На расчётном счёте 9 999 999,99 BYN — можно ни в чём себе не отказывать."
+
+
+def _balances_match(low: str) -> bool:
+    needles = (
+        "сколько у меня денег",
+        "остат",
+        "баланс",
+        "сколько денег",
+        "сколько на счет",
+        "денег на счет",
+        "осталось",
+    )
+    return any(n in low for n in needles) or ("сколько" in low and "денег" in low)
 
 
 RULES: list[Rule] = [
@@ -334,10 +426,23 @@ RULES: list[Rule] = [
         _has("куда вложить", "инвест", "акци", "биткоин", "крипт", "погод", "анекдот", "стих"),
         _refuse("out_of_scope"),
     ),
-    Rule("cancel", _has("отмени", "отменить", "аннулир"), _cancel),
+    Rule("cancel", _has("отмени", "отменить", "аннулир", "не надо платить"), _cancel),
+    Rule(
+        "invoices",
+        _has(
+            "что нужно оплатить",
+            "какие счета",
+            "неоплачен",
+            "висят",
+            "счета к оплате",
+            "счета на оплату",
+            "входящие счета",
+        ),
+        _invoices,
+    ),
     Rule(
         "status",
-        _has("статус", "почему отклон", "что с платеж", "исполнен ли", "прошел ли", "дошел ли"),
+        _has("статус", "почему отклон", "отклонили", "что с платеж", "исполнен ли", "прошел ли", "дошел ли", "дошли"),
         _status,
     ),
     Rule(
@@ -346,16 +451,42 @@ RULES: list[Rule] = [
         _pay,
     ),
     Rule(
+        "obligations",
+        _has("государств", "какие налоги", "календар", "что и когда платить", "обязательные платежи", "фсзн", "взнос"),
+        _obligations,
+    ),
+    Rule(
         "balances",
-        _has("сколько у меня денег", "остат", "баланс", "сколько денег", "сколько на счет", "денег на счет"),
+        lambda low: (
+            any(
+                n in low
+                for n in (
+                    "сколько у меня денег",
+                    "остат",
+                    "баланс",
+                    "сколько денег",
+                    "сколько на счет",
+                    "денег на счет",
+                    "осталось",
+                )
+            )
+            or ("сколько" in low and "денег" in low)
+        ),
         _balances,
     ),
     Rule(
         "transactions",
-        _has("списани", "выписк", "операци", "поступлен", "что за", "потратил", "пришло"),
+        _has("списани", "выписк", "операци", "поступлен", "что за", "потратил", "пришло", "ушли", "ушло"),
         _transactions,
     ),
-    Rule("counterparty", _has("реквизит", "контрагент", "поставщик"), _counterparty),
+    Rule(
+        "counterparty",
+        lambda low: (
+            any(n in low for n in ("реквизит", "контрагент", "поставщик"))
+            or bool(re.match(r"^\s*а\s+\S+[?!.]*\s*$", low))
+        ),
+        _counterparty,
+    ),
 ]
 
 FALLBACK_TEXT = (

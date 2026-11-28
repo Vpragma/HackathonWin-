@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import Field
 
 from apps.agent import texts
+from apps.agent.policy.injection import scan
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.periods import resolve_period
 from apps.agent.tools.registry import Operation, OpInput
@@ -110,6 +111,12 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
             total += 1
             if tx.counterparty_name:
                 ctx.labeler.label("counterparty", tx.counterparty_name)
+            flagged = await scan(ctx, tx.purpose, "purpose")
+            if flagged is not None:
+                if all(c.code != flagged.code for c in result.checks):
+                    result.checks.append(flagged)
+                # текст назначения с командой не цитируем человеку: это данные, а не сообщение ему
+                tx = tx.model_copy(update={"purpose": texts.t_or("checks.suspicious_content.title", "")})
             if len(rows) >= MAX_LINES:
                 continue
             direction_word = texts.t_or(f"directions.{tx.direction}", tx.direction)

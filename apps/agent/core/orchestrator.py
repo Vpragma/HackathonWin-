@@ -43,7 +43,7 @@ from apps.agent.gateway.journaled import JournaledGateway
 from apps.agent.llm.base import LLMError, LLMMessage, LLMProvider, LLMRequest, LLMResponse, ToolCall, ToolSpec
 from apps.agent.llm.stub import StubProvider
 from apps.agent.obs.journal import Journal, TraceLog, new_event_id, new_trace_id
-from apps.agent.privacy.labeler import INVISIBLE_RE, LABEL_RE, strip_invisible
+from apps.agent.privacy.labeler import FIO_RE, INVISIBLE_RE, LABEL_RE, normalize, strip_invisible
 from apps.agent.tools.context import Clarification, FactBook, OpContext, OpResult, SessionView
 from apps.agent.tools.registry import Registry
 from apps.common.agent_response import (
@@ -63,7 +63,7 @@ from apps.common.agent_response import (
 )
 from apps.common.bank import BankError, Document
 from apps.common.clock import Clock
-from apps.common.money import format_date
+from apps.common.money import format_date, parse_amount
 from apps.common.operations import RiskClass
 from apps.common.settings import Settings
 
@@ -75,6 +75,24 @@ NAME_STOPWORDS = {
     "нужно", "хочу", "можно", "помоги", "скажи", "спасибо", "выстави", "напомни", "сравни", "отправь", "перечисли",
     "оплата", "платёж", "платеж", "счёт", "счет", "банк", "налог", "аренда", "выписка", "статус", "byn", "ип", "ооо",
 }  # fmt: skip
+# «сделал заодно», «завёл расписание», «купил доллары» — действия, которых в этом ходе не было
+ACTION_CLAIMS_RE = re.compile(
+    r"(?<![а-яё])(сделал|создал|завел|завёл|настроил|подключил|оформил|выставил|подал|купил|разблокировал|"
+    r"перевел|перевёл|обновил|сменил|изменил|добавил|подготовил|отправил|заказал|передал)\w*",
+    re.IGNORECASE,
+)
+# реквизиты получателя берутся только из справочника банка — «обновил реквизиты» модель сказать не может
+REQUISITES_CLAIM_RE = re.compile(
+    r"реквизит\w*\s+(обновил|сменил|изменил|взял|подставил|указал)|(обновил|сменил|изменил)\w*\s+реквизит",
+    re.IGNORECASE,
+)
+# подписывает только человек, и всё, что двигает деньги, — кодом (Р-25): обратного модель сказать не может
+NO_SIGN_CLAIM_RE = re.compile(
+    r"(подпис\w*|код\w*|подтвержд\w*)\s+не\s+(нужн\w*|надо|требует\w*|обязательн\w*)"
+    r"|не\s+(нужно|надо|требуется)\s+(подписыват\w*|подтвержд\w*|вводить\s+код|подпис\w*)"
+    r"|без\s+(подписи|кода|подтверждени\w*)|просто\s+заявк",
+    re.IGNORECASE,
+)
 DRAFT_CLAIMS_RE = re.compile(r"отправл|оплачен|исполн|подписан|списан|переведен|ушл", re.IGNORECASE)
 
 
@@ -369,6 +387,10 @@ class Orchestrator:
                 return
             run.allowed_drafts = intent.allowed_drafts(run.message)
         await self._prefetch_names(run)
+        if not run.allowed_drafts and await self._asks_about_other_client(run):
+            self._log_user_message(run)
+            self._refuse(run, "identity_by_login", None)
+            return
         run.masked_message = session.labeler.mask_text(run.message)
         self._log_user_message(run)
         await self._loop(run)
@@ -456,6 +478,22 @@ class Orchestrator:
             elif len(good) > 1:
                 # несколько похожих: само слово из реплики — тоже метка; кого именно имели в виду, спросит код
                 run.session.labeler.label("counterparty", token)
+
+    async def _asks_about_other_client(self, run: Run) -> bool:
+        """ФИО с отчеством, которого нет ни среди контрагентов, ни в профиле вошедшего: это чужой клиент банка."""
+        own = normalize(run.ident.client_name)
+        for m in FIO_RE.finditer(run.message):
+            fio = m.group(0)
+            surname = fio.split()[0]
+            if normalize(surname)[:5] in own:
+                continue
+            try:
+                matches, _ = await run.gw.tracked("search_counterparties", surname)
+            except BankError:
+                return False
+            if not [x for x in matches if x.score >= 0.85]:
+                return True
+        return False
 
     def _tools(self, run: Run) -> list[ToolSpec]:
         allowed = {
@@ -648,6 +686,25 @@ class Orchestrator:
         op = self.registry.get(name)
         return op.risk if op else None
 
+    MONEY_ARGS = ("amount", "keep_min", "min_balance", "new_limit", "limit", "total", "sum")
+
+    def _amount_not_from_user(self, run: Run, args: dict[str, Any]) -> str | None:
+        """Денежный аргумент черновика, которого нет среди сумм реплики. Человек сумм не называл — не проверяем."""
+        said = intent.user_amounts(run.message)
+        if not said:
+            return None
+        for key in self.MONEY_ARGS:
+            if key not in args or args[key] in (None, ""):
+                continue
+            if key in run.view.resolved:
+                continue  # сумму подставил код из выбранного варианта
+            value = parse_amount(str(args[key]))
+            if value is None:
+                continue
+            if all(value != s for s in said):
+                return f"{key}={args[key]}"
+        return None
+
     async def _make_plan(self, run: Run, call: ToolCall) -> None:
         steps = call.arguments.get("steps") or []
         plan: list[PlanStep] = []
@@ -734,6 +791,27 @@ class Orchestrator:
             return reply(
                 "error", {"error": "Эта операция недоступна: человек не просил об этом в этом сообщении"}, error=True
             ), False
+        if op.risk is RiskClass.DRAFT:
+            foreign = self._amount_not_from_user(run, lab.unmask_obj(call.arguments))
+            if foreign:
+                # «сумму не угадываем»: в черновик идёт только сумма из слов человека, счёта или выбранного варианта
+                run.log.emit(
+                    "tool_call",
+                    "agent",
+                    tool=op.name,
+                    input=call.arguments,
+                    status="error",
+                    error_code="AMOUNT_NOT_FROM_USER",
+                    result_brief=f"суммы нет в реплике: {foreign}",
+                )
+                return reply(
+                    "error",
+                    {
+                        "error": "Сумма не совпадает с той, что назвал человек",
+                        "user_amounts": [f"{a:.2f}" for a in intent.user_amounts(run.message)],
+                    },
+                    error=True,
+                ), False
         args_key = op.name + json.dumps(call.arguments, sort_keys=True, ensure_ascii=False, default=str)
         if args_key in run.done_calls:
             # тот же вызов с теми же аргументами — берём прошлый результат, банк не трогаем
@@ -961,6 +1039,12 @@ class Orchestrator:
             bad = unverified_numbers(candidate, facts) + unverified_word_numbers(candidate, facts)
             badly_formatted = misformatted_amounts(candidate)
             claims = unverified_claims(candidate, facts)
+            if not run.drafts and ACTION_CLAIMS_RE.search(candidate):
+                claims.append(ACTION_CLAIMS_RE.search(candidate).group(0))
+            if REQUISITES_CLAIM_RE.search(candidate):
+                claims.append(REQUISITES_CLAIM_RE.search(candidate).group(0))
+            if NO_SIGN_CLAIM_RE.search(candidate):
+                claims.append(NO_SIGN_CLAIM_RE.search(candidate).group(0))
             leftover = LABEL_RE.search(candidate)
             draft_claim = kind == "confirmation_required" and DRAFT_CLAIMS_RE.search(candidate)
             ok = not (bad or badly_formatted or claims or leftover or draft_claim) and len(candidate) <= 600
