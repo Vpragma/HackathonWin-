@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -67,6 +68,42 @@ def values_from_details(err: BankError, currency: str = "BYN") -> dict[str, Any]
     return {k: v for k, v in out.items() if v is not None}
 
 
+NUMBER_SLOT_RE = re.compile(r"№\s*\{([a-z_]+)\}")
+
+
+def _what_templates(code: str, stage: str | None, reason: str | None) -> tuple[str, str | None]:
+    """Главная фраза и её запасной вариант с того же уровня: what_plain у кода, what_plain_<этап или причина>."""
+    key = f"errors.{code}" if texts.has(f"errors.{code}") else "errors.INTERNAL"
+    base = texts.node(key)
+    what, plain = base.get("what", ""), base.get("what_plain")
+    for section, name in (("variants", stage), ("reasons", reason)):
+        sub = (base.get(section) or {}).get(name) if name else None
+        if isinstance(sub, dict) and sub.get("what"):
+            what, plain = sub["what"], base.get(f"what_plain_{name}")
+    return what, plain
+
+
+def _lost_slot(template: str, values: dict[str, Any]) -> bool:
+    """Пропала подстановка, без которой фраза не читается. «№ {doc_number}» не в счёт: он уходит целиком."""
+    given = {k for k, v in values.items() if v is not None and str(v).strip()}
+    optional = set(NUMBER_SLOT_RE.findall(template))
+    try:
+        texts.fill(template, **{k: values[k] for k in given})
+    except texts.TextError:
+        missing = {n for n in texts.PLACEHOLDER_RE.findall(template) if n not in given}
+        return bool(missing - optional - {"product_name", "bank_name"})
+    return False
+
+
+def _with_plain_what(info: ErrorInfo, code: str, stage: str | None, reason: str | None,
+                     values: dict[str, Any]) -> ErrorInfo:  # fmt: skip
+    """«Не нашёл .» вместо «Не нашёл документ…» — нет: берём запасную фразу целиком (замечание auditor к t9390)."""
+    what, plain = _what_templates(code, stage, reason)
+    if not plain or not _lost_slot(what, values):
+        return info
+    return info.model_copy(update={"what": texts.fill_safe(plain, values)})
+
+
 def explain_bank_error(
     err: BankError,
     *,
@@ -79,7 +116,7 @@ def explain_bank_error(
     reason = err.details.get("reason") if err.details else None
     if err.code is BankErrorCode.ALREADY_PROCESSED and not reason:
         reason = err.details.get("status")
-    return texts.error_info(
+    info = texts.error_info(
         err.code.value,
         stage=stage,
         reason=str(reason) if reason else None,
@@ -87,7 +124,9 @@ def explain_bank_error(
         values=merged,
         done_extra=done_extra,
     )
+    return _with_plain_what(info, err.code.value, stage, str(reason) if reason else None, merged)
 
 
 def explain_agent_error(code: str, values: dict[str, Any] | None = None) -> ErrorInfo:
-    return texts.error_info(code, values=values or {})
+    info = texts.error_info(code, values=values or {})
+    return _with_plain_what(info, code, None, None, values or {})
