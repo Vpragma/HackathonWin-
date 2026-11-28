@@ -162,7 +162,9 @@ def test_button_documents_confirm_without_code(svc):
 
     gw = MemoryGateway(svc.bank, svc.main.access_token)
     doc = asyncio.run(
-        gw.create_document(DocumentDraftInput(type="request", details={"kind": "certificate"}), idempotency_key="btn-1")
+        gw.create_document(
+            DocumentDraftInput(type="request", details={"kind": "certificate_balance"}), idempotency_key="btn-1"
+        )
     )
     r = svc.client.post(
         f"/v1/confirm/{doc.id}/sign", json={"fingerprint": doc.fingerprint}, headers=svc.auth(svc.main.sign_token)

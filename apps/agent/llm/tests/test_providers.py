@@ -276,7 +276,7 @@ def test_factory_replay_mode(tmp_path):
 
 def test_factory_with_key_wraps_claude_in_budget_guard(tmp_path):
     settings = load_settings(
-        AGENT_LLM_PROVIDER="auto", AGENT_CLAUDE_API_KEY="sk-test-not-real", HW_DATA_DIR=str(tmp_path)
+        AGENT_LLM_PROVIDER="auto", AGENT_CLAUDE_API_KEY="sk-test-not-real", HW_DATA_DIR=str(tmp_path), HW_PROFILE="demo"
     )
     provider = make_provider(settings)
     assert isinstance(provider, BudgetGuard)
@@ -289,7 +289,10 @@ def test_factory_with_key_wraps_claude_in_budget_guard(tmp_path):
 def test_factory_refuses_models_outside_allowlist():
     events: list[dict] = []
     settings = load_settings(
-        AGENT_LLM_PROVIDER="claude", AGENT_CLAUDE_API_KEY="sk-test-not-real", AGENT_LLM_MODEL="claude-opus-5-5"
+        AGENT_LLM_PROVIDER="claude",
+        AGENT_CLAUDE_API_KEY="sk-test-not-real",
+        AGENT_LLM_MODEL="claude-opus-5-5",
+        HW_PROFILE="demo",
     )
     assert make_provider(settings, on_event=events.append).name == "stub-rules"
     assert events[0]["error_code"] == "LLM_MODEL_NOT_ALLOWED"
@@ -297,7 +300,7 @@ def test_factory_refuses_models_outside_allowlist():
 
 def test_factory_unknown_provider_falls_back():
     events: list[dict] = []
-    settings = load_settings(AGENT_LLM_PROVIDER="gigachat")
+    settings = load_settings(AGENT_LLM_PROVIDER="gigachat", HW_PROFILE="demo")
     assert make_provider(settings, on_event=events.append).name == "stub-rules"
     assert events[0]["error_code"] == "LLM_PROVIDER_NOT_READY"
 
@@ -315,3 +318,9 @@ def test_cassette_file_is_plain_jsonl(tmp_path):
     line = (tmp_path / "x.jsonl").read_text(encoding="utf-8").strip()
     item = json.loads(line)
     assert set(item) == {"key", "purpose", "last_user", "response"}
+
+
+def test_factory_role_profile_never_calls_real_model():
+    """Запуск роли или теста (профиль не demo/public) — заглушка, даже с ключом (решение lead)."""
+    settings = load_settings(AGENT_LLM_PROVIDER="auto", AGENT_CLAUDE_API_KEY="sk-test-not-real", HW_PROFILE="dev-agent")
+    assert make_provider(settings).name == "stub-rules"

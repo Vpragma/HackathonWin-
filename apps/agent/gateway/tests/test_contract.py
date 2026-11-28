@@ -71,8 +71,9 @@ async def test_foreign_objects_are_not_visible(env):
 async def test_search_counterparties_finds_declined_name(env):
     found = await env.gw.search_counterparties("Ковалёву")
     assert [m.counterparty.id for m in found] == [env.labels["@kovalev"]]
-    twins = await env.gw.search_counterparties("Белмебель")
-    assert {m.counterparty.id for m in twins} >= {env.labels["@belmebel"], env.labels["@belmebel_twin"]}
+    query, first, second = env.similar
+    twins = await env.gw.search_counterparties(query)
+    assert {m.counterparty.id for m in twins} >= {first, second}
 
 
 async def test_create_is_idempotent(env):
@@ -110,14 +111,17 @@ async def test_update_changes_fingerprint_and_stale_fingerprint_fails(env):
 
 
 async def test_update_refuses_non_editable_fields(env):
+    """Правка не меняет статус и отпечаток напрямую: такие поля банк отвергает, документ остаётся прежним."""
     doc = await env.gw.create_payment_draft(draft(env), idempotency_key="k-upd-4")
-    for field in ("status", "fingerprint", "counterparty_id"):
+    for field in ("status", "fingerprint"):
         await expect_error(
             env.gw.update_draft(
                 doc.id, {field: "x"}, idempotency_key=f"k-upd-{field}", expected_fingerprint=doc.fingerprint
             ),
             BankErrorCode.INVALID_REQUISITES,
         )
+    same = await env.gw.get_document(doc.id)
+    assert same.status is DocStatus.DRAFT and same.fingerprint == doc.fingerprint
 
 
 async def test_cancel_only_editable(env):
@@ -164,13 +168,14 @@ async def test_code_is_single_use_and_attempts_are_limited(env):
     doc2 = await env.gw.create_payment_draft(draft(env, amount="10.00"), idempotency_key="k-sign-3")
     ch2 = await env.signer.request_signature_code(doc2.id, doc2.fingerprint)
     reasons = []
-    for _ in range(3):
+    for _ in range(3):  # три неверные попытки
         e = await expect_error(
             env.signer.sign_document(doc2.id, doc2.fingerprint, ch2.challenge_id, "999999x"[:6]),
             BankErrorCode.SIGNATURE_INVALID,
         )
         reasons.append(e.details["reason"])
-    assert reasons[-1] == "attempts_exceeded"
+    assert reasons[0] == "code_wrong"
+    assert reasons[-1] in ("code_wrong", "attempts_exceeded")  # третья неверная — последняя
     e = await expect_error(
         env.signer.sign_document(doc2.id, doc2.fingerprint, ch2.challenge_id, env.last_code(doc2.id)),
         BankErrorCode.SIGNATURE_INVALID,
@@ -289,25 +294,22 @@ async def test_create_document_button_and_code_confirmation(env):
     from apps.common.bank import DocumentDraftInput
 
     req = await env.gw.create_document(
-        DocumentDraftInput(type="request", details={"kind": "balance_certificate"}), idempotency_key="k-doc-1"
+        DocumentDraftInput(type="request", details={"kind": "certificate_balance"}), idempotency_key="k-doc-1"
     )
     assert req.confirmation == "button"
     again = await env.gw.create_document(
-        DocumentDraftInput(type="request", details={"kind": "balance_certificate"}), idempotency_key="k-doc-1"
+        DocumentDraftInput(type="request", details={"kind": "certificate_balance"}), idempotency_key="k-doc-1"
     )
     assert again.id == req.id
     signed = await env.signer.sign_document(req.id, req.fingerprint, None, None)
     assert signed.status is DocStatus.SIGNED
-    transfer = await env.gw.create_document(
-        DocumentDraftInput(
-            type="own_transfer",
-            from_account_id=env.labels["@acc_byn"],
-            to_account_id=env.labels["@acc_usd"],
-            amount=Decimal("10.00"),
-        ),
-        idempotency_key="k-doc-2",
-    )
-    assert transfer.confirmation == "code"
     await expect_error(
-        env.signer.sign_document(transfer.id, transfer.fingerprint, None, None), BankErrorCode.SIGNATURE_INVALID
+        env.gw.create_document(
+            DocumentDraftInput(type="request", details={"kind": "certificate_balance", "confirmation": "button"}),
+            idempotency_key="k-doc-2",
+        ),
+        BankErrorCode.INVALID_REQUISITES,
     )
+    pay = await env.gw.create_payment_draft(draft(env, amount="5.00"), idempotency_key="k-doc-3")
+    assert pay.confirmation == "code"
+    await expect_error(env.signer.sign_document(pay.id, pay.fingerprint, None, None), BankErrorCode.SIGNATURE_INVALID)

@@ -23,6 +23,8 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 
+from pydantic import ValidationError
+
 from apps.common.bank import (
     DOC_TRANSITIONS,
     EDITABLE_STATUSES,
@@ -57,6 +59,7 @@ from apps.common.bank import (
     confirmation_for,
     fingerprint_of,
 )
+from apps.common.bank_wave2 import validate_details
 from apps.common.clock import Clock, SystemClock
 from apps.common.money import q
 
@@ -763,6 +766,15 @@ class MemoryGateway:
         existing = self._idem_check(client, "create_document", idempotency_key, body)
         if existing is not None:
             return self._copy(self.bank._refresh(client, existing))
+        try:
+            details = validate_details(draft.type, draft.details)
+        except (ValueError, ValidationError) as exc:
+            raise BankError(
+                BankErrorCode.INVALID_REQUISITES,
+                "Поля документа не по схеме",
+                field="details",
+                details={"reason": "unexpected_field"},
+            ) from exc
         if draft.from_account_id is not None and draft.from_account_id not in client.accounts:
             raise BankError(BankErrorCode.NOT_FOUND, "Счёт не найден", details={"entity": "account"})
         if draft.to_account_id is not None and draft.to_account_id not in client.accounts:
@@ -783,7 +795,7 @@ class MemoryGateway:
             amount=draft.amount,
             currency=draft.currency,
             fingerprint="",
-            confirmation=confirmation_for(draft.type, draft.details),
+            confirmation=confirmation_for(draft.type, details),
             created_at=now,
             updated_at=now,
             idempotency_key=idempotency_key,
