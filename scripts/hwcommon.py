@@ -214,9 +214,9 @@ def port_busy(port: int, host: str = "127.0.0.1") -> bool:
         sock.settimeout(0.3)
         if sock.connect_ex((host, port)) == 0:
             return True
+    # Обычный bind — как у uvicorn и Vite. Исключительный (SO_EXCLUSIVEADDRUSE) на Windows считал бы занятым порт,
+    # на котором остались закрытые соединения в TIME_WAIT, и человек видел бы «порт занят» сразу после перезапуска.
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        if IS_WIN and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         try:
             sock.bind((host, port))
         except OSError:

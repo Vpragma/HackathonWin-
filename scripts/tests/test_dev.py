@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import os
+import random
 import socket
 import subprocess
 import time
@@ -59,9 +60,13 @@ def reset(data_dir: Path) -> str:
 
 
 def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    """Свободный порт вне динамического диапазона Windows (49152+): там порты разбирают исходящие соединения."""
+    rng = random.Random()
+    for _ in range(200):
+        port = rng.randrange(20000, 40000)
+        if not hwcommon.port_busy(port):
+            return port
+    raise RuntimeError("нет свободного порта")
 
 
 @pytest.fixture

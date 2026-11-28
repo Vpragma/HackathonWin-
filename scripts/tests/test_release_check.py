@@ -6,10 +6,11 @@
 
 from __future__ import annotations
 
+import random
+
 import pytest
 
 from scripts import release_check
-from scripts.tests.test_dev import free_port
 
 dev = release_check.dev
 hwcommon = release_check.hw
@@ -67,9 +68,11 @@ async def stream(body: dict, authorization: str = Header(default="")):
 
 
 def free_base() -> int:
-    for _ in range(100):
-        base = free_port()
-        if base + 5 < 65000 and not any(hwcommon.port_busy(base + i) for i in range(6)):
+    """Шесть свободных портов подряд вне динамического диапазона Windows (49152+), где их разбирают клиенты."""
+    rng = random.Random()
+    for _ in range(200):
+        base = rng.randrange(20000, 40000, 10)
+        if not any(hwcommon.port_busy(base + i) for i in range(6)):
             return base
     raise RuntimeError("нет шести свободных портов подряд")
 
