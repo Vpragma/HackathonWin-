@@ -70,7 +70,7 @@ async def test_analytics_rent_for_quarter(hh: Harness) -> None:
 
 
 async def test_analytics_totals_equal_statement_turnovers(h: Harness) -> None:
-    r = await h.run("analyze_cashflow", period="в прошлом месяце")
+    r = await h.run("analyze_cashflow", period="в прошлом месяце", direction="both")
     st = await h.inner.get_statement("acc_main_byn", date(2026, 10, 1), date(2026, 10, 31))
     assert raw(h, r, "Списания за период") == st.turnover_debit
     assert raw(h, r, "Поступления за период") == st.turnover_credit
@@ -236,3 +236,15 @@ async def test_reads_fill_view(h: Harness) -> None:
         assert view.total_fact_id is None or view.total_fact_id in r.fact_ids, op
     r = await h.run("export_statement", period="за ноябрь")
     assert r.view.file_name and r.view.period_text == "01.11.2026–25.11.2026"  # type: ignore[attr-defined]
+
+
+async def test_analytics_spending_answer_layout(h: Harness) -> None:
+    """Разбор живого показа: итог одним числом первой строкой, по категории на строку, без нулей и поступлений."""
+    r = await h.run("analyze_cashflow", period="в последнем месяце")
+    first = r.summary_lines[0].replace("\u00a0", " ")
+    assert first.startswith("С 27.10.2026 по 25.11.2026 потрачено ") and first.endswith(" BYN.")
+    assert not any("0,00" in line.replace("\u00a0", " ").split("—")[-1] and "—" in line for line in r.summary_lines)
+    assert not any("поступил" in line.lower() for line in r.summary_lines)
+    assert all(line[0].isupper() for line in r.summary_lines[1:])
+    total = h.fact(r, "Списания за период")
+    assert r.view.headline_fact_id == total.id  # type: ignore[attr-defined]

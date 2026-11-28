@@ -75,7 +75,12 @@
     "repeat_from": "Взял за образец платёж от {date}: {amount}, «{purpose}».",
     "reminder_overdue": "Подготовил напоминание должникам по счетам: {count}.",
     "forecast_negative": "По прогнозу к {date} не хватит {shortfall}: стоит перенести часть платежей или пополнить счёт.",
-    "lookalike": "Внимание: такой контрагент похож на уже известного, но счёт другой. Банк попросит подтвердить кодом — сверьте реквизиты с поставщиком по телефону, а не по письму или счёту."
+    "lookalike": "Внимание: такой контрагент похож на уже известного, но счёт другой. Банк попросит подтвердить кодом — сверьте реквизиты с поставщиком по телефону, а не по письму или счёту.",
+    "spent_total": "С {date_from} по {date_to} потрачено {amount}.",
+    "received_total": "С {date_from} по {date_to} поступило {amount}.",
+    "category_spent_total": "С {date_from} по {date_to} на «{category}» ушло {amount}.",
+    "category_received_total": "С {date_from} по {date_to} по «{category}» поступило {amount}.",
+    "category_amount": "{category} — {amount}"
   },
   "excluded_reasons": {
     "no_money": "не хватает денег с учётом суммы, которую вы просили оставить",

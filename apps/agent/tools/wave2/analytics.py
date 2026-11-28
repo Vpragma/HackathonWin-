@@ -37,14 +37,22 @@ TOP = 5
 
 
 class AnalyzeCashflowInput(OpInput):
-    period: str | None = Field(default=None, description="Период словами человека: «за квартал», «в прошлом месяце»")
+    period: str | None = Field(default=None, description="Период словами человека: «за квартал», «в последнем месяце»")
     date_from: date | None = Field(default=None, description="Начало периода, если названо точно")
     date_to: date | None = Field(default=None, description="Конец периода")
     category: Category | None = Field(default=None, description="Категория, если спросили про одну: rent — аренда")
+    direction: Literal["expense", "income", "both"] = Field(
+        default="expense", description="expense — сколько потратил (по умолчанию), income — сколько пришло, both — оба"
+    )
     account_id: str | None = Field(default=None, description="Счёт acc_…; не указан — расчётный в BYN")
 
 
+def _cap(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
 async def analyze_cashflow(ctx: OpContext, args: AnalyzeCashflowInput) -> OpResult:
+    """Ответ одним числом первой строкой, дальше — по категории на строку, без нулевых строк (разбор показа)."""
     result = OpResult(summary_key="answer")
     period = period_of(ctx, args.period, args.date_from, args.date_to)
     period_assumption(result, period)
@@ -68,39 +76,49 @@ async def analyze_cashflow(ctx: OpContext, args: AnalyzeCashflowInput) -> OpResu
     f_in = ctx.facts.money(wlabel("income_total"), income, step=step, event=ev, source="calc")
     f_out = ctx.facts.money(wlabel("expense_total"), expense, step=step, event=ev, source="calc")
     f_cnt = ctx.facts.count(wlabel("operations_count"), len(rows), step=step, event=ev)
-    result.fact_ids += [f_in.id, f_out.id, f_cnt.id]
+    dates = {"date_from": format_date(a), "date_to": format_date(b)}
     if args.category:
         cat = args.category
-        amount = q(debit.get(cat, Z)) if debit.get(cat) else q(credit.get(cat, Z))
-        f_cat = ctx.facts.money(wlabel("category_total", category=category_name(cat)), amount, step=step, event=ev,
-                                source="calc")  # fmt: skip
-        result.fact_ids.insert(0, f_cat.id)
+        spent = q(debit.get(cat, Z))
+        amount = spent if spent > 0 or args.direction == "expense" else q(credit.get(cat, Z))
         name = category_name(cat)
-    else:
-        net = q(income - expense)
-        f_net = ctx.facts.money(wlabel("net_flow"), net, step=step, event=ev, source="calc",
-                                derived_from=[f_in.id, f_out.id], formula=f"{f_in.id} − {f_out.id}")  # fmt: skip
-        result.fact_ids.append(f_net.id)
-        top = sorted(debit.items(), key=lambda kv: kv[1], reverse=True)[:TOP]
-        for cat, value in top:
-            f = ctx.facts.money(wlabel("category_total", category=category_name(cat)), q(value), step=step, event=ev,
+        f_cat = ctx.facts.money(wlabel("category_total", category=name), amount, step=step, event=ev,
                                 source="calc")  # fmt: skip
-            result.fact_ids.append(f.id)
-            result.summary_lines.append(wt("steps.category_line", category=category_name(cat), debit=money(value),
-                                           credit=money(credit.get(cat, Z))))  # fmt: skip
-        name, amount = (category_name(top[0][0]), q(top[0][1])) if top else (category_name("other"), Z)
-    if args.category:
-        set_view(ctx, result, result.fact_ids[0], [f_out.id, f_in.id], None, (a, b))
+        result.fact_ids += [f_cat.id, f_cnt.id]
+        head_key = "steps.category_spent_total" if amount == spent else "steps.category_received_total"
+        result.summary_lines.append(wt(head_key, category=name, amount=money(amount), **dates))
+        set_view(ctx, result, f_cat.id, [], None, (a, b))
     else:
-        rows_ids = [i for i in result.fact_ids if i not in (f_in.id, f_out.id, f_cnt.id, f_net.id)]
-        set_view(ctx, result, f_out.id, rows_ids, f_out.id, (a, b))
-    result.brief = texts.t("operations.analyze_cashflow.brief", date_from=format_date(a), date_to=format_date(b),
-                           category=name, amount=money(amount))  # fmt: skip
-    result.summary_lines.insert(0, result.brief)
+        side = credit if args.direction == "income" else debit
+        total_fact = f_in if args.direction == "income" else f_out
+        total = income if args.direction == "income" else expense
+        head_key = "steps.received_total" if args.direction == "income" else "steps.spent_total"
+        result.fact_ids += [total_fact.id, f_cnt.id]
+        result.summary_lines.append(wt(head_key, amount=money(total), **dates))
+        line_ids = []
+        for cat, value in sorted(side.items(), key=lambda kv: kv[1], reverse=True)[:TOP]:
+            if value <= 0:
+                continue  # нулевые строки не показываем
+            name = category_name(cat)
+            f = ctx.facts.money(wlabel("category_total", category=name), q(value), step=step, event=ev, source="calc")
+            line_ids.append(f.id)
+            result.summary_lines.append(wt("steps.category_amount", category=_cap(name), amount=money(value)))
+        if args.direction == "both":
+            f_net = ctx.facts.money(wlabel("net_flow"), q(income - expense), step=step, event=ev, source="calc",
+                                    derived_from=[f_in.id, f_out.id], formula=f"{f_in.id} − {f_out.id}")  # fmt: skip
+            result.fact_ids += [f_in.id, f_net.id]
+            result.summary_lines.append(wt("steps.received_total", amount=money(income), **dates))
+        result.fact_ids += line_ids
+        if not rows:
+            result.summary_lines.append(wt("summary.nothing"))
+        set_view(ctx, result, total_fact.id, line_ids, total_fact.id, (a, b))
+        top = max(side.items(), key=lambda kv: kv[1], default=("other", Z))
+        name, amount = category_name(top[0]), q(top[1])
+    result.brief = texts.t("operations.analyze_cashflow.brief", category=name, amount=money(amount), **dates)
     result.data_for_model = {
         "date_from": a.isoformat(), "date_to": b.isoformat(), "income": f"{income:.2f}", "expense": f"{expense:.2f}",
-        "by_category_debit": {k: f"{v:.2f}" for k, v in debit.items()},
-        "by_category_credit": {k: f"{v:.2f}" for k, v in credit.items()},
+        "by_category_debit": {k: f"{v:.2f}" for k, v in debit.items() if v > 0},
+        "by_category_credit": {k: f"{v:.2f}" for k, v in credit.items() if v > 0},
     }  # fmt: skip
     return result
 
