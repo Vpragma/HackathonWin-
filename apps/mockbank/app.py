@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from apps.common import bank as c
+from apps.common import bank_wave2 as w
 from apps.common.bank import BankError, BankErrorCode, PaymentDraftInput, canonical_json
 from apps.common.clock import Clock, FixedClock
 from apps.common.money import Currency
@@ -459,13 +460,18 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
                           q: str | None = None, direction: Literal["debit", "credit"] | None = None,
                           counterparty_id: str | None = None, amount_min: str | None = None,
                           amount_max: str | None = None, limit: int = 200, cursor: str | None = None,
-                          ) -> Page[c.Transaction]:  # fmt: skip
-        sess = begin(request, "list_transactions", "read")
+                          category: str | None = None) -> Page[c.Transaction]:  # fmt: skip
+        sess = begin(request, "list_transactions_by_category" if category else "list_transactions", "read")
+        if category and category not in w.TRANSACTION_CATEGORIES:
+            raise BankError(E.INVALID_REQUISITES, "Неизвестная категория", field="category",
+                            details={"reason": "format", "allowed": list(w.TRANSACTION_CATEGORIES)})  # fmt: skip
         date_to = date_to or core.today
         date_from = date_from or (date_to - timedelta(days=30))
         rows = core.transactions(sess.client_id, account_id, date_from, date_to, query=q, direction=direction,
                                  counterparty_id=counterparty_id, amount_min=money_param(amount_min, "amount_min"),
                                  amount_max=money_param(amount_max, "amount_max"))  # fmt: skip
+        if category:
+            rows = [t for t in rows if t.category == category]
         return page([views.transaction(t) for t in rows], max(1, min(limit, 1000)), cursor)
 
     @app.get("/v1/counterparties", response_model=Page[c.CounterpartyMatch], name="search_counterparties",
@@ -567,8 +573,10 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
     @app.get("/v1/documents", response_model=Page[c.Document], name="list_documents", tags=["read"])
     def list_documents(request: Request, status: str | None = None, date_from: date | None = None,
                        date_to: date | None = None, idempotency_key: str | None = None, number: str | None = None,
-                       limit: int = 50, cursor: str | None = None) -> Page[c.Document]:  # fmt: skip
-        sess = begin(request, "list_documents", "read", "read_document")
+                       limit: int = 50, cursor: str | None = None,
+                       type: str | None = None) -> Page[c.Document]:  # fmt: skip
+        sess = begin(request, "list_documents_by_type" if type else "list_documents", "read", "read_document")
+        types = {x.strip() for x in type.split(",")} if type else None
         wanted = {s.strip().upper() for s in status.split(",")} if status else None
         if wanted and not wanted <= {s.value for s in c.DocStatus}:
             raise BankError(E.INVALID_REQUISITES, "Неизвестный статус", field="status", details={"reason": "format"})
@@ -584,6 +592,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
                 if date_to and d.created_at.date() > date_to:
                     continue
                 if idempotency_key and d.idempotency_key != idempotency_key:
+                    continue
+                if types and d.type not in types:
                     continue
                 if number and str(d.number) != number.strip().lstrip("№").strip():
                     continue
@@ -620,7 +630,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
 
         def run() -> tuple[int, BaseModel]:
             doc = core.create_document(sess.client_id, draft, channel=channel(request), idempotency_key=key,
-                                       trace_id=request.headers.get(c.HEADER_TRACE))  # fmt: skip
+                                       trace_id=request.headers.get(c.HEADER_TRACE),
+                                       fault_client=profile_of(sess))  # fmt: skip
             with core.lock:
                 return 201, views.document(core, doc)
 
@@ -671,6 +682,79 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
                 return 200, views.document(core, doc)
 
         return idempotent(request, sess, {"document_id": document_id, **body.model_dump(mode="json")}, run)
+
+    # --- вторая волна: чтение (CONTRACTS.md, раздел 9) --------------------------------------------------------
+    def own(kind: str, client_id: str) -> list[Any]:
+        return [x for x in getattr(core.data, kind) if getattr(x, "client_id", client_id) == client_id]
+
+    @app.get("/v1/cards", response_model=Page[w.Card], name="list_cards", tags=["read"])
+    def list_cards(request: Request) -> Page[w.Card]:
+        sess = begin(request, "list_cards", "read")
+        with core.lock:
+            return Page[w.Card](items=[views.card(core, x) for x in own("cards", sess.client_id)])
+
+    @app.get("/v1/employees", response_model=Page[w.Employee], name="list_employees", tags=["read"])
+    def list_employees(request: Request) -> Page[w.Employee]:
+        sess = begin(request, "list_employees", "read")
+        with core.lock:
+            return Page[w.Employee](items=[views.employee(x) for x in own("employees", sess.client_id)])
+
+    @app.get("/v1/templates", response_model=Page[w.PaymentTemplate], name="list_templates", tags=["read"])
+    def list_templates(request: Request) -> Page[w.PaymentTemplate]:
+        sess = begin(request, "list_templates", "read")
+        with core.lock:
+            return Page[w.PaymentTemplate](items=[views.template(x) for x in own("templates", sess.client_id)])
+
+    @app.get("/v1/schedules", response_model=Page[w.PaymentSchedule], name="list_schedules", tags=["read"])
+    def list_schedules(
+        request: Request, status: Literal["active", "cancelled", "finished"] | None = None
+    ) -> Page[w.PaymentSchedule]:
+        sess = begin(request, "list_schedules", "read")
+        with core.lock:
+            rows = [x for x in own("schedules", sess.client_id) if status is None or x.status == status]
+            return Page[w.PaymentSchedule](items=[views.schedule(x) for x in rows])
+
+    @app.get("/v1/deposit-offers", response_model=Page[w.DepositOffer], name="list_deposit_offers", tags=["read"])
+    def list_deposit_offers(request: Request) -> Page[w.DepositOffer]:
+        begin(request, "list_deposit_offers", "read")
+        return Page[w.DepositOffer](items=[views.deposit_offer(x) for x in core.data.deposit_offers])
+
+    @app.get("/v1/deposits", response_model=Page[w.Deposit], name="list_deposits", tags=["read"])
+    def list_deposits(request: Request) -> Page[w.Deposit]:
+        sess = begin(request, "list_deposits", "read")
+        with core.lock:
+            return Page[w.Deposit](items=[views.deposit(core, x) for x in own("deposits", sess.client_id)])
+
+    @app.get("/v1/credit-offers", response_model=Page[w.CreditOffer], name="list_credit_offers", tags=["read"])
+    def list_credit_offers(request: Request) -> Page[w.CreditOffer]:
+        sess = begin(request, "list_credit_offers", "read")
+        with core.lock:
+            return Page[w.CreditOffer](items=[views.credit_offer(x) for x in own("credit_offers", sess.client_id)])
+
+    @app.get("/v1/acquiring/summary", response_model=w.AcquiringSummary, name="get_acquiring_summary",
+             tags=["read"])  # fmt: skip
+    def get_acquiring_summary(request: Request, date_from: date | None = None,
+                              date_to: date | None = None) -> w.AcquiringSummary:  # fmt: skip
+        sess = begin(request, "get_acquiring_summary", "read")
+        date_to = date_to or core.today
+        date_from = date_from or (date_to - timedelta(days=6))
+        if date_from > date_to:
+            raise BankError(E.INVALID_REQUISITES, "Начало периода позже конца", field="date_from",
+                            details={"reason": "format"})  # fmt: skip
+        with core.lock:
+            return views.acquiring_summary(core, sess.client_id, date_from, date_to)
+
+    @app.get("/v1/accounts/{account_id}/statement", response_model=w.Statement, name="get_statement", tags=["read"])
+    def get_statement(request: Request, account_id: str, date_from: date | None = None,
+                      date_to: date | None = None) -> w.Statement:  # fmt: skip
+        sess = begin(request, "get_statement", "read")
+        date_to = date_to or core.today
+        date_from = date_from or date_to.replace(day=1)
+        if date_from > date_to:
+            raise BankError(E.INVALID_REQUISITES, "Начало периода позже конца", field="date_from",
+                            details={"reason": "format"})  # fmt: skip
+        with core.lock:
+            return views.statement(core, core.account(sess.client_id, account_id), date_from, date_to)
 
     # --- окно «телефон» -----------------------------------------------------------------------------------------
     @app.get("/v1/phone/messages", response_model=Page[c.PhoneMessage], name="phone_messages", tags=["phone"])

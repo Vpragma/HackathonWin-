@@ -494,14 +494,14 @@ def test_code_appears_only_in_phone(bank: Bank) -> None:  # (7)
 # --- общий черновик и подтверждение кнопкой (контракт 1.2) -----------------------------------------------------------
 def test_own_transfer_document_moves_money(bank: Bank) -> None:
     who = bank.login()
-    body = {"type": "deposit_order", "from_account_id": "acc_main_byn", "to_account_id": "acc_main_deposit",
-            "amount": "1000.00", "purpose": "Пополнение депозита"}  # fmt: skip
+    body = {"type": "own_transfer", "from_account_id": "acc_main_byn", "to_account_id": "acc_main_deposit",
+            "amount": "1000.00", "purpose": "Пополнение депозита", "details": {"kind": "between_accounts"}}  # fmt: skip
     r = bank.http.post("/v1/documents/draft", json=body, headers={**who.a, **key()})
     assert r.status_code == 201, r.text
     doc = r.json()
     assert doc["confirmation"] == "code" and doc["total_debit"] == "1000.00"
     ch = bank.request_code(who, doc)
-    assert "Заявка на депозит" in normalize_spaces(
+    assert "1 000,00 BYN" in normalize_spaces(
         bank.http.get("/v1/phone/messages", headers=who.p).json()["items"][-1]["text"])
     assert bank.sign(who, doc, ch, bank.last_code(who)).status_code == 200
     bank.http.post("/_service/process", headers=bank.svc)
@@ -513,7 +513,7 @@ def test_own_transfer_document_moves_money(bank: Bank) -> None:
 
 def test_button_document_signed_without_code(bank: Bank) -> None:
     who = bank.login()
-    body = {"type": "request", "purpose": "Справка об остатках", "details": {"kind": "balance_certificate"}}
+    body = {"type": "request", "purpose": "Справка об остатках", "details": {"kind": "certificate_balance"}}
     doc = bank.http.post("/v1/documents/draft", json=body, headers={**who.a, **key()}).json()
     assert doc["confirmation"] == "button" and doc["amount"] is None
     r = bank.http.post(f"/v1/documents/{doc['id']}/sign", json={"fingerprint": doc["fingerprint"]},
@@ -529,10 +529,11 @@ def test_button_document_signed_without_code(bank: Bank) -> None:
 
 def test_card_block_is_button_and_unblock_is_code(bank: Bank) -> None:
     who = bank.login()
-    block = bank.http.post("/v1/documents/draft", json={"type": "card_action", "details": {"action": "block"}},
-                           headers={**who.a, **key()}).json()  # fmt: skip
-    unblock = bank.http.post("/v1/documents/draft", json={"type": "card_action", "details": {"action": "unblock"}},
-                             headers={**who.a, **key()}).json()  # fmt: skip
+    block = bank.http.post("/v1/documents/draft", json={"type": "card_action", "details": {
+        "action": "block", "card_id": "card_main_4821"}}, headers={**who.a, **key()}).json()
+    bank.core.data.cards[0].status = "blocked"
+    unblock = bank.http.post("/v1/documents/draft", json={"type": "card_action", "details": {
+        "action": "unblock", "card_id": "card_main_4821"}}, headers={**who.a, **key()}).json()
     assert block["confirmation"] == "button" and unblock["confirmation"] == "code"
 
 

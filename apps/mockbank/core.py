@@ -32,7 +32,7 @@ from apps.common.bank import (
 )
 from apps.common.clock import Clock
 from apps.common.money import format_money, q
-from apps.mockbank import codec
+from apps.mockbank import codec, wave2
 from apps.mockbank import requisites as rq
 from apps.mockbank.seed import (
     DRAFT_TTL_DAYS,
@@ -45,12 +45,15 @@ from apps.mockbank.seed import (
     Counterparty,
     CreditOffer,
     Deposit,
+    DepositOffer,
     Document,
     Employee,
     FxRate,
     Invoice,
     Limit,
     Obligation,
+    PaymentSchedule,
+    PaymentTemplate,
     SeedData,
     StatusChange,
     Tariff,
@@ -81,8 +84,8 @@ REJECT_MESSAGES = {
 SERVICE_DETAIL_KEYS = frozenset({"reject_details", "tampered", "hold", "hold_released_at", "effect"})
 # Типы, которые создаются только как платёж контрагенту: POST /v1/documents с PaymentDraftInput.
 PAYMENT_TYPES = frozenset({"payment_order", "budget_payment"})
-# Типы общего черновика, у которых обязательна сумма.
-AMOUNT_TYPES = frozenset({"own_transfer", "deposit_order", "fx_order", "salary", "payment_batch"})
+# Документы, которые списывают деньги со счёта: на них резерв, проверка остатка и (часть) лимиты.
+MONEY_DOC_TYPES = PAYMENT_TYPES | wave2.MONEY_TYPES
 
 
 # --- Объекты времени выполнения -------------------------------------------------------------------------
@@ -122,6 +125,7 @@ class PhoneMsg:
     text: str
     code: str | None = None
     document_id: str | None = None
+    seq: int = 0  # порядок прихода: при остановленных часах время у сообщений одинаковое
 
 
 @dataclass
@@ -194,6 +198,9 @@ DATA_KINDS: dict[str, type] = {
     "limits": Limit,
     "fx_rates": FxRate,
     "credit_offers": CreditOffer,
+    "deposit_offers": DepositOffer,
+    "templates": PaymentTemplate,
+    "schedules": PaymentSchedule,
 }
 RUNTIME_KINDS: dict[str, type] = {
     "sessions": Session,
@@ -440,7 +447,8 @@ class BankCore:
     def reserved(self, account: Account, exclude: str | None = None) -> Decimal:
         total = D("0")
         for doc in self.data.documents:
-            if doc.from_account_id == account.id and doc.status in ("SIGNED", "ACCEPTED") and doc.id != exclude:
+            if (doc.from_account_id == account.id and doc.status in ("SIGNED", "ACCEPTED") and doc.id != exclude
+                    and doc.type in MONEY_DOC_TYPES):  # fmt: skip
                 total += doc.amount + doc.fee
         return q(total)
 
@@ -567,7 +575,7 @@ class BankCore:
         for doc in self.data.documents:
             if doc.client_id != client_id or doc.id == exclude or doc.signed_at is None:
                 continue
-            if doc.status not in ("SIGNED", "ACCEPTED", "EXECUTED"):
+            if doc.status not in ("SIGNED", "ACCEPTED", "EXECUTED") or doc.type not in wave2.LIMITED_TYPES:
                 continue
             day = doc.signed_at.date()
             if (period == "daily" and day == today) or (period == "monthly" and (day.year, day.month) == (
@@ -614,7 +622,18 @@ class BankCore:
         if draft.invoice_id:
             self.invoice(client_id, draft.invoice_id)
         if draft.obligation_id:
-            self.obligation(client_id, draft.obligation_id)
+            # Платёж в бюджет: получатель и сумма — строго из календаря обязательных платежей банка.
+            obl = self.obligation(client_id, draft.obligation_id)
+            if obl.status == "paid":
+                raise BankError(E.ALREADY_PROCESSED, "Этот обязательный платёж уже оплачен",
+                                details={"document_id": obl.paid_document_id, "status": "paid",
+                                         "reason": "obligation_paid"})  # fmt: skip
+            if obl.recipient_id != cp.id:
+                raise BankError(E.INVALID_REQUISITES, "Получатель не совпадает с календарём платежей",
+                                field="counterparty_id", details={"reason": "obligation_mismatch"})  # fmt: skip
+            if q(draft.amount) != obl.amount:
+                raise BankError(E.INVALID_REQUISITES, "Сумма не совпадает с календарём платежей", field="amount",
+                                details={"reason": "obligation_mismatch", "expected": f"{obl.amount:.2f}"})  # fmt: skip
         if draft.execute_on and not (self.today <= draft.execute_on <= self.today + timedelta(days=30)):
             raise BankError(E.INVALID_REQUISITES, "Дата исполнения — от сегодня до 30 дней вперёд", field="execute_on",
                             details={"reason": "date_out_of_range"})  # fmt: skip
@@ -766,62 +785,39 @@ class BankCore:
             return doc
 
     def create_document(self, client_id: str, draft: DocumentDraftInput, *, channel: str, idempotency_key: str,
-                        trace_id: str | None) -> Document:  # fmt: skip
-        """Черновик документа, который не платёж контрагенту (контракт 1.2). Эффекты по типам — этап 3;
-        сейчас банк хранит тип и details, считает отпечаток, ставит способ подтверждения и ведёт по статусам.
-        Перевод между своими счетами и размещение депозита двигают деньги уже сейчас."""
+                        trace_id: str | None, fault_client: str | None = None) -> Document:  # fmt: skip
+        """Черновик любого документа, кроме платежа получателю (контракты 1.2 и 2.0). details проверяются
+        схемой типа, деньги (курс, итог, комиссию) считает банк — `wave2.prepare`."""
         with self.lock:
             if draft.type in PAYMENT_TYPES:
                 raise BankError(E.INVALID_REQUISITES, "Платёж получателю создаётся через POST /v1/documents",
                                 field="type", details={"reason": "format"})  # fmt: skip
-            client = self.client(client_id)
-            src = self.account(client_id, draft.from_account_id) if draft.from_account_id else None
-            dst = self.account(client_id, draft.to_account_id) if draft.to_account_id else None
-            if src is not None and src.status != "active":
-                raise BankError(E.ACCOUNT_BLOCKED, src.block_reason or REJECT_MESSAGES["ACCOUNT_BLOCKED"],
-                                details={"account_id": src.id, "reason": "bank_block"})  # fmt: skip
-            if src is not None and dst is not None and src.id == dst.id:
-                raise BankError(E.INVALID_REQUISITES, "Счёт зачисления совпадает со счётом списания",
-                                field="to_account_id", details={"reason": "same_account"})  # fmt: skip
-            if draft.type in AMOUNT_TYPES and draft.amount is None:
-                raise BankError(E.INVALID_REQUISITES, "Не указана сумма", field="amount",
-                                details={"reason": "required"})  # fmt: skip
-            if draft.amount is not None and src is None:
-                raise BankError(E.INVALID_REQUISITES, "Не указан счёт списания", field="from_account_id",
-                                details={"reason": "required"})  # fmt: skip
-            if src is not None and draft.type != "fx_order" and draft.currency.value != src.currency:
-                raise BankError(E.INVALID_REQUISITES, "Валюта не совпадает с валютой счёта", field="currency",
-                                details={"reason": "currency_mismatch"})  # fmt: skip
-            if (draft.type in ("own_transfer", "deposit_order") and dst is not None and src is not None
-                    and dst.currency != src.currency):  # fmt: skip
-                raise BankError(E.INVALID_REQUISITES, "Валюта счёта зачисления другая — нужна конвертация",
-                                field="to_account_id", details={"reason": "currency_mismatch"})  # fmt: skip
+            prep = wave2.prepare(self, client_id, draft)
+            if prep.src is not None and prep.src.status != "active":
+                raise BankError(E.ACCOUNT_BLOCKED, prep.src.block_reason or REJECT_MESSAGES["ACCOUNT_BLOCKED"],
+                                details={"account_id": prep.src.id, "reason": "bank_block"})  # fmt: skip
             if draft.execute_on and not (self.today <= draft.execute_on <= self.today + timedelta(days=366)):
                 raise BankError(E.INVALID_REQUISITES, "Дата исполнения вне допустимого периода", field="execute_on",
                                 details={"reason": "date_out_of_range"})  # fmt: skip
-            amount = q(draft.amount) if draft.amount is not None else D("0.00")
-            _, fee = fee_for(draft.type, True, amount)
+            if prep.src is not None and draft.type in wave2.MONEY_TYPES:
+                self._draft_faults(client_id, fault_client, "create_document", prep.src, prep.amount, prep.fee)
             now = self.now()
             number = max((d.number for d in self.data.documents if d.client_id == client_id), default=0) + 1
-            if dst is not None:
-                payee = (client.full_name, client.unp, dst.iban, self.self_bic())
-            else:
-                payee = (str(draft.details.get("payee_name", "")), "", "", "")
             doc = Document(
                 id=f"doc_{secrets.token_hex(8)}",
                 client_id=client_id,
                 number=number,
                 type=draft.type,
                 status="DRAFT",
-                from_account_id=src.id if src else "",
-                counterparty_id=None,
-                payee_name=payee[0],
-                payee_unp=payee[1],
-                payee_iban=payee[2],
-                payee_bic=payee[3],
-                amount=amount,
-                currency=draft.currency.value,
-                fee=fee,
+                from_account_id=prep.src.id if prep.src else "",
+                counterparty_id=prep.counterparty_id,
+                payee_name=prep.payee[0],
+                payee_unp=prep.payee[1],
+                payee_iban=prep.payee[2],
+                payee_bic=prep.payee[3],
+                amount=prep.amount,
+                currency=prep.currency,
+                fee=prep.fee,
                 purpose=draft.purpose,
                 created_at=now,
                 created_via=channel,
@@ -829,8 +825,8 @@ class BankCore:
                 expires_at=now + timedelta(days=DRAFT_TTL_DAYS),
                 execute_on=draft.execute_on,
                 status_history=[StatusChange("DRAFT", now, "client")],
-                details=dict(draft.details),
-                to_account_id=dst.id if dst else None,
+                details=prep.details,
+                to_account_id=prep.dst.id if prep.dst else None,
                 trace_id=trace_id,
             )
             self.add("documents", doc)
@@ -929,7 +925,7 @@ class BankCore:
 
     @staticmethod
     def draft_input(doc: Document) -> PaymentDraftInput | None:
-        if not doc.counterparty_id:
+        if not doc.counterparty_id or not doc.purpose or doc.type not in MONEY_DOC_TYPES:
             return None
         return PaymentDraftInput(
             from_account_id=doc.from_account_id,
@@ -984,6 +980,7 @@ class BankCore:
                 text=self.sms_text(doc, code),
                 code=code,
                 document_id=doc.id,
+                seq=max((m.seq for m in self.rt["phone"]), default=0) + 1,
             ))  # fmt: skip
             self.flush()
             return ch
@@ -991,11 +988,32 @@ class BankCore:
     def sms_text(self, doc: Document, code: str) -> str:
         """Текст SMS называет сумму и получателя: человек сверяет, что подписывает (texts/ui.ru.json → phone)."""
         amount = format_money(doc.amount, doc.currency)
-        if doc.counterparty_id and doc.payee_iban:
+        if doc.type == "payment_batch":
+            return text("phone.sms_sign_batch", bank_name=self.bank_name, code=code,
+                        count=str(doc.details.get("count", "")), amount=format_money(doc.amount + doc.fee,
+                                                                                     doc.currency))  # fmt: skip
+        if doc.amount <= 0:
+            return text("phone.sms_confirm_action", bank_name=self.bank_name, code=code,
+                        action=self.action_title(doc))  # fmt: skip
+        if doc.counterparty_id and doc.payee_iban and doc.type in PAYMENT_TYPES | {"own_transfer"}:
             return text("phone.sms_sign", bank_name=self.bank_name, code=code, amount=amount,
                         recipient=doc.payee_name, account_last4=rq.iban_tail(doc.payee_iban))  # fmt: skip
         return text("phone.sms_sign_document", bank_name=self.bank_name, code=code,
                     doc_type=doc_type_title(doc.type), amount=amount)  # fmt: skip
+
+    def action_title(self, doc: Document) -> str:
+        """Что подтверждается, для SMS без суммы: «Действие с картой **** 4821». Тексты — texts/ui.ru.json."""
+        title = doc_type_title(doc.type)
+        if doc.type == "card_action":
+            try:
+                return text(f"phone.card_actions.{doc.details.get('action')}", card=self._card_mask(doc))
+            except KeyError:
+                return f"{title} {self._card_mask(doc)}".strip()
+        return title
+
+    def _card_mask(self, doc: Document) -> str:
+        card = next((c for c in self.data.cards if c.id == doc.details.get("card_id")), None)
+        return card.masked_pan if card else ""
 
     def sign(self, sess: Session, doc_id: str, fingerprint: str, challenge_id: str | None,
              code: str | None, *, fault_client: str | None) -> Document:  # fmt: skip
@@ -1077,6 +1095,8 @@ class BankCore:
         with self.lock:
             now = self.now()
             paused = any(f.type == "status_unknown" for f in self.rt["faults"])
+            if not paused:
+                wave2.run_schedules(self)
             for doc in self.data.documents:
                 if doc.status in EDITABLE_STATUSES and doc.expires_at <= now:
                     self._revoke_codes(doc)
@@ -1116,8 +1136,8 @@ class BankCore:
                     return
                 self._reject(doc, pr["code"], pr["message"], pr.get("field"), pr.get("details") or {})
                 return
-            if acc is None or doc.amount <= 0:
-                # Документ без денег (заявка, карта, новый контрагент): банк принимает и исполняет.
+            if acc is None or doc.amount <= 0 or doc.type not in MONEY_DOC_TYPES:
+                # Документ без денег сейчас (заявка, карта, контрагент, шаблон, расписание): банк принимает.
                 self._set_status(doc, "ACCEPTED", "bank")
                 doc.next_step_at = self.now() + self.processing_delay
                 return
@@ -1125,7 +1145,8 @@ class BankCore:
                 self._reject(doc, "ACCOUNT_BLOCKED", acc.block_reason or REJECT_MESSAGES["ACCOUNT_BLOCKED"], None,
                              {"account_id": acc.id, "reason": "bank_block"})  # fmt: skip
                 return
-            for st in self.limit_states(doc.client_id, doc.amount, exclude=doc.id):
+            for st in (self.limit_states(doc.client_id, doc.amount, exclude=doc.id)
+                       if doc.type in wave2.LIMITED_TYPES else []):  # fmt: skip
                 if not st["ok"]:
                     self._reject(doc, "LIMIT_EXCEEDED", REJECT_MESSAGES["LIMIT_EXCEEDED"], "amount", {
                         "limit_kind": st["kind"], "limit": f"{st['limit']:.2f}", "used": f"{st['used']:.2f}"})
@@ -1139,17 +1160,10 @@ class BankCore:
             doc.next_step_at = self.now() + self.processing_delay
             return
         # ACCEPTED → EXECUTED: деньги списываются только здесь, с проверкой остатка с комиссией.
-        if acc is None or doc.amount <= 0:
-            doc.executed_at, doc.next_step_at = self.now(), None
-            self._set_status(doc, "EXECUTED", "bank")
+        if doc.type not in PAYMENT_TYPES:
+            wave2.execute(self, doc, acc)  # вторая волна: перевод, конвертация, выплаты, пакет, карта, заявки…
             return
-        if doc.type not in ("payment_order", "budget_payment", "own_transfer", "deposit_order"):
-            # Эффекты конвертации, выплат, пакетов и расписаний — этап 3: сейчас документ проходит путь
-            # по статусам, а деньги не двигаются.
-            doc.executed_at, doc.next_step_at = self.now(), None
-            doc.details = {**doc.details, "effect": "pending_stage3"}
-            self._set_status(doc, "EXECUTED", "bank")
-            return
+        assert acc is not None
         total = q(doc.amount + doc.fee)
         available = self.available(acc, exclude=doc.id)
         if available < total:
@@ -1180,7 +1194,7 @@ class BankCore:
             self.add("transactions", Transaction(
                 id="tx_" + secrets.token_hex(8), account_id=target.id, booked_at=now, direction="credit",
                 amount=doc.amount, currency=doc.currency, purpose=doc.purpose, category="own_transfer"
-                if target.client_id == doc.client_id else "customer_payment", counterparty_name=payer.full_name,
+                if target.client_id == doc.client_id else "customer", counterparty_name=payer.full_name,
                 counterparty_unp=payer.unp, counterparty_iban=acc.iban, counterparty_bic=self.self_bic(),
                 document_id=doc.id))  # fmt: skip
         doc.executed_at = now
@@ -1203,14 +1217,14 @@ class BankCore:
     @staticmethod
     def _category(doc: Document, cp: Counterparty | None, client: Client) -> str:
         if doc.type == "budget_payment":
-            return "fszn" if cp is not None and "ФСЗН" in cp.tags else "taxes"
+            return "fszn" if cp is not None and "ФСЗН" in cp.tags else "tax"
         if cp is not None and cp.kind == "person" and cp.unp == client.unp:
             return "personal_income"
         if doc.type == "own_transfer":
             return "own_transfer"
         if cp is not None and "аренда" in cp.tags:
             return "rent"
-        return "suppliers"
+        return "supplier"
 
     # --- пульт сбоев -----------------------------------------------------------------------------------------
     def add_fault(self, ftype: str, mode: str, at: str | None, operation: str | None, client: str | None,
@@ -1408,7 +1422,7 @@ class BankCore:
     def phone_messages(self, client_id: str, after: str | None) -> list[PhoneMsg]:
         with self.lock:
             rows = [m for m in self.rt["phone"] if m.client_id == client_id]
-            rows.sort(key=lambda m: (m.received_at, m.id))
+            rows.sort(key=lambda m: (m.seq, m.received_at, m.id))
             if after:
                 ids = [m.id for m in rows]
                 if after in ids:

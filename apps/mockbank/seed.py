@@ -38,7 +38,8 @@ ACQUIRING_PERCENT = D("1.8")
 PERSONAL_INCOME_PERCENT = D("0.5")
 # Зачисление эквайринга, копейки: подобрано так, чтобы бизнес тратил чуть больше, чем зарабатывает,
 # и остаток плавно снижался к дню T — тогда он нигде в истории не уходит в минус.
-ACQ_GROSS_MIN, ACQ_GROSS_MAX = 32000, 88000
+ACQ_GROSS_MIN, ACQ_GROSS_MAX = 16000, 46000
+TERMINAL_ID = "term_001"
 
 MONTHS_NOM = (
     "январь", "февраль", "март", "апрель", "май", "июнь",
@@ -242,6 +243,7 @@ class Card:
     status: str
     daily_purchase_limit: Kop
     daily_cash_limit: Kop
+    title: str = "Бизнес-карта"
 
 
 @dataclass
@@ -256,6 +258,55 @@ class Deposit:
     end_date: date
     capitalization: bool
     early_withdrawal: bool
+    offer_id: str | None = None
+    status: str = "active"  # active | closed
+
+
+@dataclass
+class DepositOffer:
+    """Депозитный продукт банка — один список на всех клиентов."""
+
+    id: str
+    title: str
+    currency: str
+    rate_percent: Decimal
+    term_days: int
+    min_amount: Kop
+    early_withdrawal: bool = False
+
+
+@dataclass
+class PaymentTemplate:
+    id: str
+    client_id: str
+    title: str
+    from_account_id: str
+    counterparty_id: str
+    amount: Kop | None
+    currency: str = "BYN"
+    purpose: str = ""
+    last_used_at: date | None = None
+
+
+@dataclass
+class PaymentSchedule:
+    """Расписание платежа: банк сам создаёт платёж в день next_date (деньги уходят без человека — поэтому
+    само расписание подтверждается кодом)."""
+
+    id: str
+    client_id: str
+    title: str
+    from_account_id: str
+    counterparty_id: str
+    amount: Kop
+    currency: str
+    purpose: str
+    rule: dict  # {"kind": "monthly", "day": 5} | {"kind": "once", "on": "2026-12-10"}
+    next_date: date | None
+    status: str = "active"  # active | cancelled | finished
+    created_at: date | None = None
+    last_run_at: date | None = None
+    document_id: str | None = None  # документ, которым расписание создано
 
 
 @dataclass
@@ -267,6 +318,7 @@ class Employee:
     salary: Kop
     card_iban: str
     card_bic: str
+    last_paid_at: date | None = None
 
 
 @dataclass
@@ -321,11 +373,12 @@ class FxRate:
 class CreditOffer:
     id: str
     client_id: str
-    kind: str  # overdraft | loan
+    kind: str  # overdraft | credit
     limit: Kop
     rate: Decimal
     term_months: int
     conditions: str
+    title: str = ""
 
 
 @dataclass
@@ -349,6 +402,9 @@ class SeedData:
     limits: list[Limit] = field(default_factory=list)
     fx_rates: list[FxRate] = field(default_factory=list)
     credit_offers: list[CreditOffer] = field(default_factory=list)
+    deposit_offers: list[DepositOffer] = field(default_factory=list)
+    templates: list[PaymentTemplate] = field(default_factory=list)
+    schedules: list[PaymentSchedule] = field(default_factory=list)
     labels: dict[str, str] = field(default_factory=dict)  # «@метка» → id объекта
     overlays: list[str] = field(default_factory=list)
 
@@ -422,6 +478,16 @@ def prev_business_day(d: date) -> date:
     while d.weekday() >= 5:
         d -= timedelta(days=1)
     return d
+
+
+def next_monthly(today: date, day: int) -> date:
+    """Ближайшая дата платежа по расписанию «каждый месяц N-го числа» не раньше сегодня (выходной — понедельник)."""
+    for shift in range(0, 3):
+        base = add_months(date(today.year, today.month, 1), shift)
+        when = next_business_day(on_day(base.year, base.month, day))
+        if when >= today:
+            return when
+    raise AssertionError("не нашли дату расписания")
 
 
 def nearest_friday(today: date) -> date:
@@ -514,6 +580,12 @@ class _Gen:
             Tariff("FX", "Покупка и продажа валюты — по курсу банка", D("0.00"), D("0")),
             Tariff("CERTIFICATE", "Справка об остатках", D("5.00"), D("0")),
         ]  # fmt: skip
+        self.data.deposit_offers = [
+            DepositOffer("dpo_1m", "Бизнес-резерв 1 месяц", "BYN", D("8.5"), 30, D("1000.00")),
+            DepositOffer("dpo_3m", "Бизнес-резерв 3 месяца", "BYN", D("9.5"), 90, D("1000.00")),
+            DepositOffer("dpo_flex", "Гибкий остаток", "BYN", D("6.0"), 30, D("500.00"), early_withdrawal=True),
+            DepositOffer("dpo_usd", "Валютный резерв USD", "USD", D("1.5"), 180, D("500.00")),
+        ]
         self.data.fx_rates = [
             FxRate("USD", D("2.9850"), D("2.9600"), D("3.0100")),
             FxRate("EUR", D("3.4520"), D("3.4200"), D("3.4900")),
@@ -588,7 +660,7 @@ class _Gen:
 
     def document(self, client: Client, account: Account, day: date, *, doc_type: str, amount: Decimal,
                  purpose: str, cp: Counterparty | None = None, payee: tuple[str, str, str, str] | None = None,
-                 status: str = "EXECUTED", category: str = "suppliers", invoice: Invoice | None = None,
+                 status: str = "EXECUTED", category: str = "supplier", invoice: Invoice | None = None,
                  obligation: Obligation | None = None, iban: str | None = None,
                  created_via: str = "web") -> Document:  # fmt: skip
         """Исходящий документ. EXECUTED — с проводкой и комиссией в выписке; остальные — без проводки."""
@@ -708,14 +780,22 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
     g.label("@acc_deposit", dep.id)
 
     g.data.cards.append(Card("card_main_4821", client.id, byn.id, "**** 4821", "OLGA KRAVCHENKO", "09/28",
-                             "active", D("3000.00"), D("1000.00")))  # fmt: skip
+                             "active", D("3000.00"), D("1000.00"), "Бизнес-карта"))  # fmt: skip
     g.label("@card_main", "card_main_4821")
-    g.data.deposits.append(Deposit("dep_main_1", client.id, dep.id, "Бизнес-резерв", D("5000.00"), D("9.5"),
-                                   t - timedelta(days=60), t + timedelta(days=30), False, False))  # fmt: skip
+    g.data.deposits.append(Deposit("dep_main_1", client.id, dep.id, "Бизнес-резерв 3 месяца", D("5000.00"),
+                                   D("9.5"), t - timedelta(days=60), t + timedelta(days=30), False, False,
+                                   offer_id="dpo_3m"))  # fmt: skip
     g.label("@deposit_main", "dep_main_1")
-    g.data.terminals.append(Terminal("T-001", client.id, "Салон мебели", "г. Минск, ул. Учебная, 7"))
-    g.data.credit_offers.append(CreditOffer("co_main_overdraft", client.id, "overdraft", D("3000.00"), D("14.5"),
-                                            12, "Овердрафт к расчётному счёту, погашение поступлениями"))  # fmt: skip
+    g.data.terminals.append(Terminal(TERMINAL_ID, client.id, "Терминал 001, салон мебели", "г. Минск, ул. Учебная, 7"))
+    g.label("@terminal_main", TERMINAL_ID)
+    g.data.credit_offers += [
+        CreditOffer("cro_main_overdraft", client.id, "overdraft", D("3000.00"), D("14.5"), 12,
+                    "Погашение поступлениями на счёт, без залога", "Овердрафт к расчётному счёту BYN"),
+        CreditOffer("cro_main_credit", client.id, "credit", D("20000.00"), D("16.0"), 24,
+                    "Погашение ежемесячно равными долями", "Кредит на пополнение оборотных средств"),
+    ]  # fmt: skip
+    g.label("@cro_overdraft", "cro_main_overdraft")
+    g.label("@cro_credit", "cro_main_credit")
     for code, amount in (("SINGLE_PAYMENT", "20000.00"), ("DAILY_OUTGOING", "30000.00"),
                          ("MONTHLY_OUTGOING", "150000.00")):  # fmt: skip
         g.data.limits.append(Limit(client.id, code, D(amount)))
@@ -759,6 +839,24 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
         g.label("@" + c.id, c.id)
     g.label("@new_cp", promsnab.id)
 
+    # Шаблоны платежей и расписание аренды (операции 13 и 14).
+    g.data.templates += [
+        PaymentTemplate("tpl_main_rent", client.id, "Аренда помещения — Ковалёв", byn.id, kovalev.id, D("800.00"),
+                        "BYN", "Аренда помещения по договору № 12-А от 10.01.2025. Без НДС"),
+        PaymentTemplate("tpl_main_svyaz", client.id, "Интернет и телефон — Связь-Онлайн", byn.id, svyaz.id,
+                        D("64.90"), "BYN", "Услуги интернета и телефонии. Без НДС"),
+        PaymentTemplate("tpl_main_belmeb", client.id, "Фурнитура — Белмебельторг", byn.id, belmeb.id, None, "BYN",
+                        "Оплата по счёту за мебельную фурнитуру. В т. ч. НДС 20 %"),
+    ]  # fmt: skip
+    g.label("@tpl_rent", "tpl_main_rent")
+    g.label("@tpl_svyaz", "tpl_main_svyaz")
+    g.label("@tpl_belmeb", "tpl_main_belmeb")
+    g.data.schedules.append(PaymentSchedule(
+        "sch_main_rent", client.id, "Аренда 5-го числа — Ковалёв", byn.id, kovalev.id, D("800.00"), "BYN",
+        "Аренда помещения по договору № 12-А от 10.01.2025. Без НДС", {"kind": "monthly", "day": 5},
+        next_monthly(t, 5), "active", created_at=t - timedelta(days=200)))  # fmt: skip
+    g.label("@sch_rent", "sch_main_rent")
+
     # ЛакКраска сменила банк: старый счёт закрыт T−3, карточка обновлена новым счётом.
     lak_old_iban = g.iban(yas, "3012")
     lak.previous_ibans.append({"iban": lak_old_iban, "bic": yas, "valid_to": (t - timedelta(days=3)).isoformat(),
@@ -772,6 +870,8 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
                  g.iban(yas, "3404"), yas),
     ]  # fmt: skip
     g.data.employees.extend(employees)
+    g.label("@emp_1", "emp_main_1")
+    g.label("@emp_2", "emp_main_2")
     payroll = sum((e.salary for e in employees), D("0"))
 
     events: list[tuple[date, int, Callable[[date], object]]] = []  # (день, порядок в дне, действие)
@@ -805,7 +905,7 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
                                month_name(prev_month), pay_day, D("325.00"), "BYN", imns.id, "00102")  # fmt: skip
         g.data.obligations.append(obl_agent)
         plan(pay_day, lambda d, ob=obl_agent, pm=prev_month: g.document(
-            client, byn, d, doc_type="budget_payment", amount=ob.amount, cp=imns, category="taxes", obligation=ob,
+            client, byn, d, doc_type="budget_payment", amount=ob.amount, cp=imns, category="tax", obligation=ob,
             purpose=f"Подоходный налог с заработной платы работников за {month_name(pm)}"), 3)
 
         fszn_pay = prev_business_day(on_day(y, m, 23))
@@ -850,7 +950,7 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
             merchant = rng.choice(["АЗС «Дорожная»", "Магазин «Всё для дома»", "Кафе «Ветерок»",
                                    "Канцтовары «Скрепка»", "Хозмаг «Шуруп»"])  # fmt: skip
             plan(d_, lambda d, a=amount_, mer=merchant: g.tx(
-                client, byn, g.at(d), "debit", a, f"Оплата картой **** 4821: {mer}, Минск", "card_purchase",
+                client, byn, g.at(d), "debit", a, f"Оплата картой **** 4821: {mer}, Минск", "other",
                 cp_name=mer))
 
         month = add_months(month, 1)
@@ -871,7 +971,7 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
                 qi += 1
                 g.data.obligations.append(obl)
                 plan(prev_business_day(due - timedelta(days=1)), lambda d, ob=obl: g.document(
-                    client, byn, d, doc_type="budget_payment", amount=ob.amount, cp=imns, category="taxes",
+                    client, byn, d, doc_type="budget_payment", amount=ob.amount, cp=imns, category="tax",
                     obligation=ob, purpose=f"Подоходный налог с доходов индивидуального предпринимателя, {ob.period}"))
             elif due >= t and not upcoming_created:
                 upcoming_created = True
@@ -930,7 +1030,7 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
 
             def _pay(d: date, inv=inv) -> None:
                 g.tx(client, byn, g.at(d), "credit", inv.amount,
-                     f"Оплата по счёту № {inv.number} за изготовление мебели. Без НДС", "customer_payment", cp=cp_)
+                     f"Оплата по счёту № {inv.number} за изготовление мебели. Без НДС", "customer", cp=cp_)
                 inv.status, inv.paid_amount = "paid", inv.amount
 
             plan(paid, _pay)
@@ -940,21 +1040,21 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
     customer(lesn, [322, 243, 158, 70], ["3900.00", "2450.00", "4200.00", "1850.00"])
     customer(rostok, [226, 115], ["980.00", "1240.00"])
 
-    # --- эквайринг: зачисления по понедельникам, средам и пятницам за прошедшие дни ---
+    # --- эквайринг: зачисление каждый рабочий день за прошедшие сутки (в понедельник — за выходные) ---
     d_ = start
     while d_ < t:
-        if d_.weekday() in (0, 2, 4):
-            days = 3 if d_.weekday() == 0 else 2
-            ops = rng.randint(4, 12)
-            gross = q(D(rng.randint(ACQ_GROSS_MIN, ACQ_GROSS_MAX)) / 100 * (D("1.25") if days == 3 else 1))
+        if d_.weekday() < 5:
+            days = 3 if d_.weekday() == 0 else 1
+            ops = rng.randint(2, 7) * days
+            gross = q(D(rng.randint(ACQ_GROSS_MIN, ACQ_GROSS_MAX)) / 100 * (D("1.6") if days == 3 else 1))
             fee = q(gross * ACQUIRING_PERCENT / 100)
             sales_day = d_ - timedelta(days=1)
 
             def _acq(d: date, gross=gross, fee=fee, ops=ops, sales_day=sales_day) -> None:
                 tr = g.tx(client, byn, g.at(d, 7, 45), "credit", gross - fee,
-                          f"Зачисление по эквайрингу за {sales_day:%d.%m.%Y}, терминал T-001, операций: {ops}, "
+                          f"Зачисление по эквайрингу за {sales_day:%d.%m.%Y}, терминал 001, операций: {ops}, "
                           f"сумма {gross}, комиссия {fee}", "acquiring", cp_name=g.bank_name)  # fmt: skip
-                g.data.settlements.append(AcquiringSettlement(f"acq_{tr.id}", client.id, "T-001", sales_day, ops,
+                g.data.settlements.append(AcquiringSettlement(f"acq_{tr.id}", client.id, TERMINAL_ID, sales_day, ops,
                                                               gross, fee, gross - fee, tr.id))  # fmt: skip
 
             plan(d_, _acq, 0)
@@ -973,17 +1073,22 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
     plan(fx_day, _fx)
 
     def _deposit(d: date) -> None:
-        doc = g.document(client, byn, d, doc_type="deposit_order", amount=D("5000.00"), category="own_transfer",
+        doc = g.document(client, byn, d, doc_type="deposit_order", amount=D("5000.00"), category="deposit",
                          payee=(client.full_name, client.unp, dep.iban, own),
                          purpose="Размещение средств на депозит «Бизнес-резерв» по договору № Д-118")  # fmt: skip
         g.tx(client, dep, doc.executed_at, "credit", D("5000.00"), "Зачисление на депозит по договору № Д-118",
-             "own_transfer", cp_name=client.full_name, document_id=doc.id)  # fmt: skip
+             "deposit", cp_name=client.full_name, document_id=doc.id)  # fmt: skip
 
     plan(prev_business_day(t - timedelta(days=60)), _deposit)
 
     # --- история по порядку дней ---
     for day_, _, action in sorted(events, key=lambda e: (e[0], e[1])):
         action(day_)
+
+    last_salary = max((d.executed_at.date() for d in g.data.documents if d.client_id == client.id
+                       and d.type == "salary" and d.status == "EXECUTED"), default=None)  # fmt: skip
+    for emp in employees:
+        emp.last_paid_at = last_salary
 
     # --- состояние на день T ---
     # Вчерашний отклонённый платёж: ЛакКраска по старым реквизитам (повтор из выписки).
@@ -1111,7 +1216,8 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
 
 
 def inv_cat(inv: Invoice) -> str:
-    return "utilities" if "связ" in inv.description.lower() or "интернет" in inv.description.lower() else "services"
+    """Связь и бухгалтерия — прочие расходы: отдельной категории у банка для них нет."""
+    return "other"
 
 
 def vat_of(amount: Decimal) -> Decimal:
@@ -1135,6 +1241,9 @@ def _second(g: _Gen) -> None:
     acc = g.account(client, "byn", "current", "BYN", "Расчётный счёт BYN", t - timedelta(days=70), "3013",
                     is_default=True)  # fmt: skip
     g.label("@acc_second_byn", acc.id)
+    g.data.cards.append(Card("card_second_7302", client.id, acc.id, "**** 7302", "DMITRY GONCHAROV", "03/29",
+                             "active", D("1500.00"), D("500.00"), "Бизнес-карта"))  # fmt: skip
+    g.label("@card_second", "card_second_7302")
     for code, amount in (("SINGLE_PAYMENT", "10000.00"), ("DAILY_OUTGOING", "15000.00"),
                          ("MONTHLY_OUTGOING", "50000.00")):  # fmt: skip
         g.data.limits.append(Limit(client.id, code, D(amount)))
@@ -1155,7 +1264,7 @@ def _second(g: _Gen) -> None:
                         (24, "390.00"), (17, "905.00"), (10, "455.00"), (3, "620.00")):  # fmt: skip
         rows.append((ago, lambda d, a=amount: g.tx(
             client, acc, g.at(d, 8, 10), "credit", D(a), f"Зачисление платежей ЕРИП (АИС «Расчёт») за {d:%d.%m.%Y}",
-            "customer_payment", cp_name=g.bank_name)))  # fmt: skip
+            "customer", cp_name=g.bank_name)))  # fmt: skip
     for ago in (58, 28):
         rows.append((ago, lambda d: g.document(
             client, acc, d, doc_type="payment_order", amount=D("450.00"), cp=melnik, category="rent",
@@ -1169,7 +1278,7 @@ def _second(g: _Gen) -> None:
             client, acc, d, doc_type="own_transfer", amount=D(a), cp=own_card, category="personal_income",
             purpose="Перевод собственных средств индивидуального предпринимателя на личную карту")))  # fmt: skip
     rows.append((33, lambda d: g.document(
-        client, acc, d, doc_type="budget_payment", amount=D("240.00"), cp=imns, category="taxes",
+        client, acc, d, doc_type="budget_payment", amount=D("240.00"), cp=imns, category="tax",
         purpose="Подоходный налог с доходов индивидуального предпринимателя, III квартал")))  # fmt: skip
     for ago, action in sorted(rows, key=lambda r: -r[0]):
         d = prev_business_day(t - timedelta(days=ago))

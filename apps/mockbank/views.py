@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
-from datetime import datetime, time
+from datetime import date, datetime, time
+from decimal import Decimal
 
 from apps.common import bank as c
+from apps.common import bank_wave2 as w
 from apps.common.clock import MINSK
 from apps.mockbank.core import BankCore, Challenge, PhoneMsg
 from apps.mockbank.seed import Account, Client, Counterparty, Document, Invoice, Obligation, Transaction
 from apps.mockbank.texts import doc_type_title
+
+Z = Decimal("0.00")
 
 
 def client_profile(cl: Client) -> c.ClientProfile:
@@ -128,3 +132,92 @@ def phone_message(m: PhoneMsg) -> c.PhoneMessage:
 
 def fx_as_of(core: BankCore) -> datetime:
     return datetime.combine(core.today, time(9, 0), tzinfo=MINSK)
+
+
+# --- вторая волна (контракт 2.0, apps/common/bank_wave2.py) ---------------------------------------------------
+def card(core: BankCore, x) -> w.Card:
+    acc = next((a for a in core.data.accounts if a.id == x.account_id), None)
+    used = sum((t.amount for t in core.data.transactions if t.account_id == x.account_id
+                and t.booked_at.date() == core.today and t.direction == "debit"
+                and t.purpose.startswith(f"Оплата картой {x.masked_pan}")), Decimal("0.00"))  # fmt: skip
+    status = x.status if x.status in ("active", "blocked", "expired") else "blocked"
+    return w.Card(id=x.id, account_id=x.account_id, title=x.title, masked_number=x.masked_pan, holder=x.holder,
+                  status=status, expires=x.expiry, daily_limit=x.daily_purchase_limit, daily_used=used,
+                  currency=acc.currency if acc else "BYN")  # fmt: skip
+
+
+def employee(x) -> w.Employee:
+    return w.Employee(id=x.id, name=x.full_name, position=x.position, salary=x.salary, last_paid_at=x.last_paid_at,
+                      account_iban=x.card_iban)  # fmt: skip
+
+
+def template(x) -> w.PaymentTemplate:
+    return w.PaymentTemplate(id=x.id, title=x.title, from_account_id=x.from_account_id,
+                             counterparty_id=x.counterparty_id, amount=x.amount, currency=x.currency,
+                             purpose=x.purpose, last_used_at=x.last_used_at)  # fmt: skip
+
+
+def schedule(x) -> w.PaymentSchedule:
+    return w.PaymentSchedule(id=x.id, title=x.title, from_account_id=x.from_account_id,
+                             counterparty_id=x.counterparty_id, amount=x.amount, currency=x.currency,
+                             purpose=x.purpose, rule=w.ScheduleRule(**x.rule), next_date=x.next_date,
+                             status=x.status)  # fmt: skip
+
+
+def deposit_offer(x) -> w.DepositOffer:
+    return w.DepositOffer(id=x.id, title=x.title, currency=x.currency, rate_percent=x.rate_percent,
+                          term_days=x.term_days, min_amount=x.min_amount,
+                          early_withdrawal=x.early_withdrawal)  # fmt: skip
+
+
+def deposit(core: BankCore, x) -> w.Deposit:
+    acc = next((a for a in core.data.accounts if a.id == x.account_id), None)
+    return w.Deposit(id=x.id, account_id=x.account_id, offer_id=x.offer_id, title=x.product, amount=x.amount,
+                     currency=acc.currency if acc else "BYN", rate_percent=x.rate, opened_at=x.opened_at,
+                     matures_at=x.end_date,
+                     status=x.status if x.status in ("active", "closed") else "active")  # fmt: skip
+
+
+def credit_offer(x) -> w.CreditOffer:
+    return w.CreditOffer(id=x.id, kind=x.kind, title=x.title, limit=x.limit, rate_percent=x.rate,
+                         term_months=x.term_months, conditions=x.conditions)  # fmt: skip
+
+
+def acquiring_summary(core: BankCore, client_id: str, date_from: date, date_to: date) -> w.AcquiringSummary:
+    booked = {t.id: t.booked_at.date() for t in core.data.transactions if t.category == "acquiring"}
+    rows = [s for s in core.data.settlements
+            if s.client_id == client_id
+            and date_from <= booked.get(s.transaction_id, s.sales_date) <= date_to]  # fmt: skip
+    terminals = []
+    for term in core.data.terminals:
+        if term.client_id != client_id:
+            continue
+        mine = [s for s in rows if s.terminal_id == term.id]
+        terminals.append(w.AcquiringTerminal(id=term.id, title=term.title, total=sum((s.gross for s in mine), Z),
+                                             fee=sum((s.fee for s in mine), Z),
+                                             count=sum(s.operations_count for s in mine)))  # fmt: skip
+    return w.AcquiringSummary(date_from=date_from, date_to=date_to, total=sum((s.gross for s in rows), Z),
+                              fee_total=sum((s.fee for s in rows), Z), net_total=sum((s.net for s in rows), Z),
+                              count=sum(s.operations_count for s in rows), terminals=terminals)  # fmt: skip
+
+
+def statement(core: BankCore, acc: Account, date_from: date, date_to: date) -> w.Statement:
+    """Остатки на начало и конец периода и обороты считает банк (Р-40)."""
+    opening = acc.opening_balance
+    debit = credit = Z
+    rows = []
+    for tr in sorted((t for t in core.data.transactions if t.account_id == acc.id), key=lambda t: (t.booked_at, t.id)):
+        day = tr.booked_at.date()
+        signed = tr.amount if tr.direction == "credit" else -tr.amount
+        if day < date_from:
+            opening += signed
+        elif day <= date_to:
+            rows.append(tr)
+            if tr.direction == "debit":
+                debit += tr.amount
+            else:
+                credit += tr.amount
+    return w.Statement(account_id=acc.id, currency=acc.currency, date_from=date_from, date_to=date_to,
+                       opening_balance=opening, closing_balance=opening - debit + credit, turnover_debit=debit,
+                       turnover_credit=credit, transactions=[transaction(t) for t in rows],
+                       generated_at=core.now())  # fmt: skip
