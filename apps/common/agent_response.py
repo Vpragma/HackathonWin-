@@ -208,6 +208,14 @@ class AgentResponse(Model):
     summary_source: Literal["model", "template"] = Field(
         default="template", description="template — сверка не прошла или модели нет"
     )
+    summary_reason: Literal["no_model", "number_mismatch", "model_error"] | None = Field(
+        default=None,
+        description=(
+            "Почему итог собран по шаблону: no_model — модели нет или работает заглушка (это не ошибка, "
+            "интерфейс ничего не пишет); number_mismatch — в тексте модели было число без источника; "
+            "model_error — модель не ответила. Для summary_source=model — None"
+        ),
+    )
     summary_parts: list[SummaryPart] = Field(
         default_factory=list, description="Тот же текст, разбитый кодом на куски и ссылки на факты"
     )

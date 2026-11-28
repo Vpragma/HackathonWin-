@@ -264,6 +264,15 @@ def test_agent_response_minimal_and_roundtrip():
     assert restored == response
 
 
+def test_template_summary_says_why():
+    """Задача t1087: «собрано по шаблону» бывает по трём причинам, и интерфейс не должен путать их."""
+    field = agent_response.AgentResponse.model_fields["summary_reason"]
+    reasons = set(field.annotation.__args__[0].__args__)
+    assert reasons == {"no_model", "number_mismatch", "model_error"}
+    response = agent_response.AgentResponse(kind="answer", trace_id="t", session_id="s", summary="Готово.")
+    assert response.summary_reason is None
+
+
 def test_agent_response_kinds_match_architecture():
     kinds = set(agent_response.ResponseKind.__args__)
     assert {"answer", "clarification", "confirmation_required", "error"} <= kinds

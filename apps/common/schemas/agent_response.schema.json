@@ -170,6 +170,24 @@
           "title": "Summary Parts",
           "type": "array"
         },
+        "summary_reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "no_model",
+                "number_mismatch",
+                "model_error"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Почему итог собран по шаблону: no_model — модели нет или работает заглушка (это не ошибка, интерфейс ничего не пишет); number_mismatch — в тексте модели было число без источника; model_error — модель не ответила. Для summary_source=model — None",
+          "title": "Summary Reason"
+        },
         "summary_source": {
           "default": "template",
           "description": "template — сверка не прошла или модели нет",
