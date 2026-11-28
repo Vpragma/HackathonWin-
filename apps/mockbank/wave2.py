@@ -374,6 +374,54 @@ def _invoice_issue(core: BankCore, client_id: str, draft: DocumentDraftInput, de
     return Prepared(None, None, amount, draft.currency.value, D("0.00"), details, _cp_payee(cp), None)
 
 
+def _created_entry(core: BankCore, client_id: str, doc_type: str, entry_id: str, entity: str) -> Document:
+    """Правило или напоминание — это исполненный документ «создать»; его номер (rule_id, reminder_id) = id документа."""
+    for doc in core.data.documents:
+        if (doc.id == entry_id and doc.client_id == client_id and doc.type == doc_type and doc.status == "EXECUTED"
+                and doc.details.get("action", "create") == "create" and not doc.details.get("deleted_at")):  # fmt: skip
+            return doc
+    raise BankError(E.NOT_FOUND, "Не найдено", details={"entity": entity})
+
+
+def _assistant_rule(core: BankCore, client_id: str, draft: DocumentDraftInput, details: dict) -> Prepared:
+    _no_dst(draft)
+    if draft.amount is not None:
+        raise bad("amount", "unexpected_field", "Сумма правила указывается в details.amount")
+    if details["action"] == "delete":
+        _created_entry(core, client_id, "assistant_rule", details["rule_id"], "assistant_rule")
+    else:
+        if details.get("account_id"):
+            core.account(client_id, details["account_id"])
+        if details.get("counterparty_id"):
+            core.counterparty(client_id, details["counterparty_id"])
+    return Prepared(None, None, D("0.00"), draft.currency.value, D("0.00"), details)
+
+
+def _assistant_reminder(core: BankCore, client_id: str, draft: DocumentDraftInput, details: dict) -> Prepared:
+    _no_dst(draft)
+    if draft.amount is not None:
+        raise bad("amount", "unexpected_field", "У напоминания нет суммы")
+    if details.get("action", "create") == "delete":
+        if not details.get("reminder_id"):
+            raise bad("details.reminder_id", "required", "Не указано, какое напоминание удалить")
+        _created_entry(core, client_id, "assistant_reminder", details["reminder_id"], "assistant_reminder")
+        return Prepared(None, None, D("0.00"), draft.currency.value, D("0.00"), details)
+    if details.get("reminder_id"):
+        raise bad("details.reminder_id", "unexpected_field", "У нового напоминания не может быть номера")
+    if not details.get("text") and not details.get("obligation_id") and not details.get("invoice_id"):
+        raise bad("details.text", "required", "Не указано, о чём напомнить")
+    if details.get("obligation_id"):
+        core.obligation(client_id, details["obligation_id"])
+    if details.get("invoice_id"):
+        core.invoice(client_id, details["invoice_id"])
+    if details.get("remind_on"):
+        if date.fromisoformat(details["remind_on"]) < core.today:
+            raise bad("details.remind_on", "date_out_of_range", "Дата напоминания уже прошла")
+    elif details.get("days_before") is None or not (details.get("obligation_id") or details.get("invoice_id")):
+        raise bad("details.remind_on", "required", "Не указано, когда напомнить")
+    return Prepared(None, None, D("0.00"), draft.currency.value, D("0.00"), details)
+
+
 PREPARE = {
     "own_transfer": _own_transfer,
     "fx_order": _fx_order,
@@ -386,6 +434,8 @@ PREPARE = {
     "request": _request,
     "counterparty_card": _counterparty_card,
     "invoice_issue": _invoice_issue,
+    "assistant_rule": _assistant_rule,
+    "assistant_reminder": _assistant_reminder,
 }
 
 
@@ -582,6 +632,19 @@ def _register(core: BankCore, doc: Document, acc: Account | None) -> None:
     doc.details = {**d, "registered_at": core.now().isoformat()}
 
 
+def _exec_assistant_entry(core: BankCore, doc: Document, acc: Account | None) -> None:
+    """Создать — запись получает номер (= id документа). Удалить — запись помечается удалённой этим документом."""
+    d = doc.details
+    key = "rule_id" if doc.type == "assistant_rule" else "reminder_id"
+    if d.get("action", "create") == "delete":
+        target = next(x for x in core.data.documents if x.id == d[key])
+        target.details = {**target.details, "active": False, "deleted_at": core.now().isoformat(),
+                          "deleted_by": doc.id}
+        core.touch("documents", target)
+        return
+    doc.details = {**d, key: doc.id, "active": True}
+
+
 EXECUTE = {
     "own_transfer": _exec_own_transfer,
     "fx_order": _exec_fx,
@@ -593,6 +656,8 @@ EXECUTE = {
     "card_action": _exec_card,
     "counterparty_card": _exec_counterparty,
     "invoice_issue": _exec_invoice,
+    "assistant_rule": _exec_assistant_entry,
+    "assistant_reminder": _exec_assistant_entry,
 }
 
 

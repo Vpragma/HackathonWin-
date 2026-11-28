@@ -896,6 +896,8 @@ class BankCore:
     # --- отпечаток и поля для подписи ------------------------------------------------------------------------
     @staticmethod
     def fingerprint(doc: Document) -> str:
+        if doc.signed_fingerprint:
+            return doc.signed_fingerprint
         payload = {
             "v": 1,
             "document_id": doc.id,
@@ -1070,6 +1072,7 @@ class BankCore:
         return self._mark_signed(doc, fault_client)
 
     def _mark_signed(self, doc: Document, fault_client: str | None) -> Document:
+        doc.signed_fingerprint = self.fingerprint(doc)
         now = self.now()
         doc.signed_at = now
         self._set_status(doc, "SIGNED", "client")

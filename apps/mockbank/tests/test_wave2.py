@@ -413,3 +413,74 @@ def test_documents_are_contract_documents(bank: Bank) -> None:
     who = bank.login()
     for d in items(bank, who, "/v1/documents", limit=500):
         Document.model_validate(d)
+
+
+# --- свои правила и напоминания помощника (контракт 2.1, Р-41) ------------------------------------------------
+def test_assistant_rule_create_by_button_delete_by_code(bank: Bank) -> None:
+    who = bank.login()
+    doc = new_doc(bank, who, {"type": "assistant_rule", "details": {
+        "action": "create", "kind": "min_balance", "amount": "2000.00", "account_id": "acc_main_byn",
+        "title": "Всегда оставлять 2 000"}})  # fmt: skip
+    assert doc["confirmation"] == "button" and doc["amount"] is None
+    created = confirm(bank, who, doc)
+    assert created["status"] == "EXECUTED" and created["details"]["rule_id"] == doc["id"]
+    assert created["details"]["active"] is True
+    assert created["fingerprint"] == doc["fingerprint"]  # исполнение дописало details, отпечаток прежний
+    rules = items(bank, who, "/v1/documents", type="assistant_rule", status="EXECUTED")
+    assert [r["id"] for r in rules] == [doc["id"]]
+    delete = new_doc(bank, who, {"type": "assistant_rule", "details": {"action": "delete", "rule_id": doc["id"]}})
+    assert delete["confirmation"] == "code"
+    assert confirm(bank, who, delete)["status"] == "EXECUTED"
+    gone = bank.get_doc(who, doc["id"])
+    assert gone["details"]["active"] is False and gone["details"]["deleted_by"] == delete["id"]
+    again = bank.http.post("/v1/documents/draft", headers={**who.a, **key()},
+                           json={"type": "assistant_rule", "details": {"action": "delete", "rule_id": doc["id"]}})
+    assert again.status_code == 404
+
+
+@pytest.mark.security
+def test_assistant_rule_shape_and_ownership(bank: Bank) -> None:
+    who, second = bank.login(), bank.login("second")
+    bad_bodies = [
+        {"action": "create", "kind": "allow_all"},  # разрешающих видов нет
+        {"action": "create", "kind": "min_balance", "amount": "100.00", "rule_id": "doc_x"},  # правка под видом создания
+        {"action": "delete", "rule_id": "doc_x", "amount": "1.00"},
+        {"action": "create", "kind": "max_payment", "amount": "100.00", "approved": True},
+    ]
+    for details in bad_bodies:
+        r = bank.http.post("/v1/documents/draft", headers={**who.a, **key()},
+                           json={"type": "assistant_rule", "details": details})  # fmt: skip
+        assert r.status_code == 422 and err(r)["code"] == "INVALID_REQUISITES", details
+    r = bank.http.post("/v1/documents/draft", headers={**second.a, **key()}, json={"type": "assistant_rule",
+                       "details": {"action": "create", "kind": "never_pay_to", "counterparty_id": "cp_kovalev"}})
+    assert r.status_code == 404
+    rule = confirm(bank, who, new_doc(bank, who, {"type": "assistant_rule", "details": {
+        "action": "create", "kind": "never_pay_to", "counterparty_id": "cp_promsnab"}}))  # fmt: skip
+    r = bank.http.post("/v1/documents/draft", headers={**second.a, **key()},
+                       json={"type": "assistant_rule", "details": {"action": "delete", "rule_id": rule["id"]}})
+    assert r.status_code == 404
+
+
+def test_assistant_reminder(bank: Bank) -> None:
+    who = bank.login()
+    obl = bank.core.data.label("@obl_income_tax")
+    doc = new_doc(bank, who, {"type": "assistant_reminder", "details": {
+        "text": "Заплатить подоходный", "obligation_id": obl, "days_before": 3}})  # fmt: skip
+    assert doc["confirmation"] == "button"
+    created = confirm(bank, who, doc)
+    assert created["details"]["reminder_id"] == doc["id"]
+    r = bank.http.post("/v1/documents/draft", headers={**who.a, **key()}, json={
+        "type": "assistant_reminder", "details": {"text": "Вчера", "remind_on": "2026-11-20"}})  # fmt: skip
+    assert err(r)["details"]["reason"] == "date_out_of_range"
+    delete = new_doc(bank, who, {"type": "assistant_reminder", "details": {"action": "delete",
+                                                                            "reminder_id": doc["id"]}})  # fmt: skip
+    confirm(bank, who, delete)
+    assert bank.get_doc(who, doc["id"])["details"]["active"] is False
+
+
+def test_signed_fingerprint_is_stable_after_execution(bank: Bank) -> None:
+    who = bank.login()
+    doc = new_doc(bank, who, {"type": "deposit_order", "from_account_id": "acc_main_byn", "amount": "1000.00",
+                              "details": {"offer_id": "dpo_1m"}})  # fmt: skip
+    final = confirm(bank, who, doc)
+    assert final["details"]["deposit_id"] and final["fingerprint"] == doc["fingerprint"]

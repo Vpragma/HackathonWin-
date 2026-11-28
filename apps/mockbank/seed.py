@@ -158,6 +158,7 @@ class Document:
     trace_id: str | None = None
     next_step_at: datetime | None = None  # когда банк продвинет подписанный документ дальше
     pending_reject: dict | None = None  # отказ по пульту сбоев, назначенный при подписи
+    signed_fingerprint: str | None = None  # отпечаток в момент подписи: исполнение дописывает details, а он не меняется
 
 
 @dataclass
