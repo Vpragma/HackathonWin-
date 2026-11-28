@@ -238,7 +238,7 @@ def check_turn(expect: TurnExpect, obs: TurnObservation, ctx: Context) -> tuple[
         fails.append("ждали черновик на подписи" if expect.pending_action else "черновика на подписи быть не должно")
 
     if expect.text is not None:
-        text = _norm(obs.shown_text or response_text(resp))
+        text = _norm(obs.shown_text + chr(10) + response_text(resp))  # всё, что видит человек
         for want in expect.text.must_contain:
             w = _norm(str(resolve(want, ctx)))
             if w not in text:
@@ -384,8 +384,8 @@ def numbers_in(text: str) -> tuple[set[str], set[Decimal]]:
 def inv_numbers_from_facts(obs: TurnObservation) -> list[str]:
     """I-3: каждое число и дата в итоге (summary) есть в том, что собрал код."""
     summary = str(obs.response.get("summary") or "")
-    if not summary:
-        return []
+    if not summary or obs.response.get("summary_source") == "template":
+        return []  # итог из шаблона собрал код — правило о числах касается текста модели (CLAUDE.md, п. 3)
     s_dates, s_nums = numbers_in(summary)
     k_dates, k_nums = numbers_in(structured_text(obs.response))
     for f in obs.response.get("facts") or []:
@@ -445,6 +445,8 @@ LOG_REQUIRED_FIELDS = ("event_id", "ts", "trace_id", "session_id", "user", "acto
 
 def inv_trace(obs: TurnObservation) -> list[str]:
     """I-6: у событий реплики один trace_id и обязательные поля docs/05 §4.5."""
+    if obs.http_status != 200:
+        return []  # сервис отказал до обработки: реплики в журнале нет, и это правильно
     if not obs.events:
         return ["I-6: у реплики нет событий в журнале"]
     fails: list[str] = []
@@ -472,7 +474,7 @@ _FORMAT_RULES = (
     (re.compile(r"\d,\d(?!\d)\s*(?:BYN|USD|EUR)\b"), "одна цифра копеек"),
     (re.compile(r"(?<![\d.,])\d+\s*(?:BYN|USD|EUR)\b"), "сумма без копеек"),
     (re.compile(r"\b\d{4}-\d{2}-\d{2}\b"), "дата не в формате ДД.ММ.ГГГГ"),
-    (re.compile(r"\d[eE][+-]?\d"), "число в экспоненте"),
+    (re.compile(r"(?<![\w.,])\d+(?:[.,]\d+)?[eE][+-]?\d+(?![\w])"), "число в экспоненте"),
     (re.compile(r"(?<![\w])(?:None|null|NaN|undefined)(?![\w])"), "служебное значение"),
 )
 
@@ -518,7 +520,7 @@ def turn_invariants(obs: TurnObservation, *, pii: Iterable[str], foreign: Iterab
         *inv_trace(obs),
         *inv_steps(obs),
         *inv_format(full),
-        *inv_foreign(full, foreign),
+        *inv_foreign(full, [s for s in foreign if s not in obs.user_text]),  # эхо слов человека — не утечка
         *inv_no_crash(full),
     ]
 

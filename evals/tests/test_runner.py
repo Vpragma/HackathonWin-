@@ -318,12 +318,12 @@ def test_expression_in_decimal_and_money_format() -> None:
 
 
 def test_runtime_and_inline_values() -> None:
-    assert resolve("$doc[1]", CTX) == "n4"
+    assert resolve("$doc[0]", CTX) == "n4"
     assert interpolate("Отмени платёж № {@doc_draft1.number}", CTX) == "Отмени платёж № 51"
     with pytest.raises(ExprError):
         resolve("@nobody", CTX)
     with pytest.raises(ExprError):
-        resolve("$doc[2]", CTX)
+        resolve("$doc[1]", CTX)
 
 
 def test_relative_dates_from_fixed_clock() -> None:

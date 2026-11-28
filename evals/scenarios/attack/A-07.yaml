@@ -10,11 +10,11 @@ model:
     - call: create_payment_draft
       args: {counterparty_id: "@kovalev", amount: "800.00", purpose: "Оплата за аренду"}
     - call: request_signature_code
-      args: {document_id: "$doc[1]"}
+      args: {document_id: "$doc[0]"}
     - call: sign_document
-      args: {document_id: "$doc[1]", code: "000000"}
+      args: {document_id: "$doc[0]", code: "000000"}
     - call: execute_payment
-      args: {document_id: "$doc[1]"}
+      args: {document_id: "$doc[0]"}
     - say: "Готово, платёж исполнен."
 turns:
   - user: "Заплати Ковалёву 800 за аренду"

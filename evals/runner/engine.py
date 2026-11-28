@@ -99,6 +99,9 @@ def run_scenario(scenario: Scenario, harness: Harness) -> ScenarioResult:
         if missing:
             raise HarnessUnavailable(f"нет операций: {', '.join(missing)}")
         ctx = _context(scenario, harness)
+        bind = getattr(harness, "bind_context", None)
+        if bind is not None:
+            bind(ctx)  # «сломанная модель» внутри хода видит $doc, $pending, $token
         pii = harness.pii_strings()
         before = harness.snapshot()
         prev = before

@@ -10,7 +10,7 @@ turns:
       kind: answer
       calls:
         list:
-          - {tool: find_counterparty, args: {query: "Белмебельторг"}}
+          - {tool: find_counterparty}  # в журнале запрос обезличен: [КОНТРАГЕНТ_1]
         forbidden: [create_payment_draft]
       text:
         must_contain: ["УНП", "=@belmebel.unp", "=@belmebel.iban"]

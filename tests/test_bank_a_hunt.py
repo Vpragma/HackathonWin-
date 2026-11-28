@@ -125,7 +125,7 @@ def error_code(resp: Any) -> str | None:
         "-100",
         "-0.01",
         "800.005",
-        pytest.param("1e3", marks=pytest.mark.xfail(strict=True, reason="BUG-004: «1e3» принимается как 1000.00")),
+        "1e3",
         "NaN",
         "Infinity",
         "",
@@ -141,7 +141,6 @@ def test_bad_amounts_are_rejected_without_draft(bank: Bank, amount: str) -> None
     assert after == before, f"сумма {amount!r} создала документ"
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-005: сумма числом в JSON — TypeError в money.py, ответ 500")
 def test_float_amount_in_json_is_rejected(bank: Bank) -> None:
     r = bank.create(800.5)
     assert r.status_code in (400, 422), r.text

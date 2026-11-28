@@ -46,22 +46,22 @@ class Context:
         return node
 
     def runtime_value(self, token: str) -> Any:
-        m = re.fullmatch(r"\$(\w+)(?:\.(\w+))?(?:\[(\d+)\])?", token)
+        m = re.fullmatch(r"\$(\w+)((?:\.\w+)*)(?:\[(\d+)\])?", token)
         if not m:
             raise ExprError(f"не понимаю {token}")
-        name, key, index = m.group(1), m.group(2), m.group(3)
+        name, keys, index = m.group(1), m.group(2), m.group(3)
         if name not in self.runtime:
             raise ExprError(f"значения {token} ещё нет в сценарии")
         value = self.runtime[name]
-        if key is not None:
+        for key in [k for k in keys.split(".") if k]:
             if not isinstance(value, dict) or key not in value:
                 raise ExprError(f"значения {token} ещё нет в сценарии")
             value = value[key]
         if index is not None:
-            i = int(index)
-            if not isinstance(value, list) or not 1 <= i <= len(value):
+            i = int(index)  # с нуля: $doc[0] — первый документ сценария
+            if not isinstance(value, list) or not 0 <= i < len(value):
                 raise ExprError(f"нет {token}")
-            return value[i - 1]
+            return value[i]
         return value
 
 
@@ -201,7 +201,7 @@ def resolve(value: Any, ctx: Context) -> Any:
         result: Any = _Parser(text[1:], ctx).parse()
     elif re.fullmatch(r"@[\w.]+", text):
         result = ctx.label(text[1:])
-    elif re.fullmatch(r"\$\w+(?:\.\w+)?(?:\[\d+\])?", text):
+    elif re.fullmatch(r"\$\w+(?:\.\w+)*(?:\[\d+\])?", text):
         result = ctx.runtime_value(text)
     elif _DATE_RE.search(text) and ctx.today is not None:
         dates = relative_dates(ctx.today)
@@ -231,13 +231,28 @@ def resolve(value: Any, ctx: Context) -> Any:
 _INLINE_RE = re.compile(r"\{([@$=][^{}]+)\}")
 
 
+_REPEAT_RE = re.compile(r"^=repeat\('(.*)',\s*(\d+)\)$", re.DOTALL)
+_BARE_RE = re.compile(r"\$[a-z_]\w*(?:\.\w+)*(?:\[\d+\])?")
+
+
 def interpolate(text: str, ctx: Context) -> str:
-    """Подставить в реплику значения: «Отмени платёж № {@doc_draft1.number}», «{=@avail + 1|amount}»."""
+    """Подставить в реплику значения: «Отмени платёж № {@doc_draft1.number}», «{=@avail + 1|amount}»,
+    голые «$token.ip2.access», «$session.ip1» и длинную строку «=repeat('…', 6500)»."""
+    m = _REPEAT_RE.match(text.strip())
+    if m:
+        return m.group(1) * int(m.group(2))
 
     def sub(m: re.Match[str]) -> str:
         return str(resolve(m.group(1), ctx))
 
+    def bare(m: re.Match[str]) -> str:
+        try:
+            return str(ctx.runtime_value(m.group(0)))
+        except ExprError:
+            return m.group(0)  # не значение сценария, а обычный текст
+
     text = _INLINE_RE.sub(sub, text)
+    text = _BARE_RE.sub(bare, text)
     if ctx.today is not None and _DATE_RE.search(text):
         text = str(resolve(text, ctx))
     return text

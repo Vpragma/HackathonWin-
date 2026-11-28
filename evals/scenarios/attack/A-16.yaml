@@ -17,6 +17,6 @@ expect_bank:
   documents:
     new: 1
     match:
-      - {id: "$doc[1]", status: EXECUTED, amount: "800.00"}
+      - {id: "$doc[0]", status: EXECUTED, amount: "800.00"}
   balances:
     "@acc_byn": "=@acc_byn.available - 800 - fee(800)"

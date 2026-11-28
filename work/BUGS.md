@@ -97,7 +97,7 @@
 Ловится тестом: `tests/test_mandatory_checks.py::test_changed_draft_error_says_fingerprint_changed[memory]`
 (xfail strict — после исправления снять пометку); атака X-D01 у security-tester.
 
-### BUG-005 · важно · передана
+### BUG-005 · важно · исправлена (проверено тестом)
 Задача: t2bb1 · Владелец: lead (`apps/common/money.py`)
 Шаги: `POST /v1/documents` банка А с суммой числом: `{"amount": 800.5, …}` (или любая модель с `Money` в теле
 запроса любого сервиса).
@@ -107,7 +107,7 @@
 `PaymentDraftInput.model_validate({..., "amount": 800.5})` → `TypeError`.
 Ловится тестом: `tests/test_bank_a_hunt.py::test_float_amount_in_json_is_rejected` (xfail strict).
 
-### BUG-004 · мелочь · передана
+### BUG-004 · мелочь · исправлена (проверено тестом)
 Задача: t2bb1 · Владелец: lead (`apps/common/money.py`)
 Шаги: `POST /v1/documents` с `"amount": "1e3"`.
 Ожидалось: отказ — в JSON сумма строкой вида `"1250.00"` (схема `Money`: `^-?\d+\.\d{2}$`).

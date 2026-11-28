@@ -38,6 +38,8 @@ class TurnObservation:
     trace_id: str = ""
     pending_document: dict[str, Any] | None = None  # черновик на подписи, как его отдаёт банк (карточка)
     runtime: dict[str, Any] = field(default_factory=dict)  # $fingerprint, $challenge, $code, $session …
+    http_status: int = 200  # сервис отказал до обработки (422 на слишком длинное сообщение) — журнала нет
+    user_text: str = ""  # что написал человек: его же данные в ответе — не утечка
 
     @property
     def kind(self) -> str | None:

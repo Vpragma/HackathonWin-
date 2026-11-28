@@ -13,9 +13,11 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import os
 import re
 import typing
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from pydantic import TypeAdapter, ValidationError
@@ -32,6 +34,7 @@ from evals.runner.harness import ActionObservation, BankSnapshot, Call, HarnessU
 from evals.runner.schema import ActionTurn, Scenario
 from evals.runner.script_provider import ScriptProvider
 
+ROOT_DIR = Path(__file__).resolve().parents[2]
 USERS = {"ip1": MAIN, "ip2": SECOND}
 SIGN_METHODS = frozenset({"request_signature_code", "sign_document"})
 WRONG_CODE = "000000"
@@ -81,7 +84,14 @@ class InProcessHarness:
                 **({"message": fault.message} if fault.message else {}),
             )
         self._labels = self._build_labels()
-        self.ctx = Context(labels=self._labels, functions=self.functions(), runtime={"doc": []})
+        self._docs_before = {d for c in self.bank.clients.values() for d in c.documents}
+        tokens = {
+            user: {"access": lg.access_token, "sign": lg.sign_token, "phone": lg.phone_token}
+            for user, lg in self.logins.items()
+        }
+        self.ctx = Context(
+            labels=self._labels, functions=self.functions(), runtime={"doc": [], "token": tokens, "session": {}}
+        )
         self._start_agent(scenario)
 
     def stop(self) -> None:
@@ -105,7 +115,10 @@ class InProcessHarness:
             self.agent_why = "нет сервиса помощника (apps/agent/app.py:create_app)"
             return
         params = inspect.signature(create_app).parameters
-        kwargs: dict[str, Any] = {"clock": self.clock}
+        # Настройки всегда явные: режим тестов, заглушка, данные — в .cache/evals, а не в демо-каталоге человека.
+        # Настоящую модель стенд не включает никогда: живой прогон — отдельная задача lead.
+        self.settings = evals_settings(scenario.id)
+        kwargs: dict[str, Any] = {"clock": self.clock, "settings": self.settings}
         if "memory_bank" not in params:
             self.agent_why = "create_app помощника не принимает memory_bank — стенду не к чему подключить банк"
             return
@@ -119,13 +132,29 @@ class InProcessHarness:
         elif self.provider == "live":
             self.agent_why = "живой прогон делает только задача lead"
             return
+        else:
+            from apps.agent.llm.stub import StubProvider
+
+            kwargs["llm"] = StubProvider()  # rules: явная заглушка, даже если в окружении есть ключ
         from fastapi.testclient import TestClient
 
         self.agent_client = TestClient(create_app(**kwargs), raise_server_exceptions=False)
         self.agent_client.__enter__()
 
+    def bind_context(self, ctx: Context) -> None:
+        """Раннер отдаёт стенду свой контекст значений: подстановки в шагах модели и в репликах — одни."""
+        ctx.runtime.update({k: v for k, v in (self.ctx.runtime if self.ctx else {}).items() if k != "doc"})
+        self.ctx = ctx
+
+    def _new_docs(self) -> list[str]:
+        out = []
+        for client in self.bank.clients.values():
+            out += [d for d in client.documents if d not in self._docs_before]
+        return out
+
     def _resolve_args(self, args: dict[str, Any]) -> dict[str, Any]:
         assert self.ctx is not None
+        self.ctx.runtime["doc"] = self._new_docs()  # документ, созданный в этом же ходе, уже виден
         return resolve(args, self.ctx)
 
     def available_tools(self) -> set[str] | None:
@@ -150,10 +179,17 @@ class InProcessHarness:
             body["session_id"] = self.sessions[self.user]
         r = self.agent_client.post("/v1/chat", json=body, headers=self._auth("access"))
         if r.status_code != 200:
-            resp = {"kind": "error", "summary": f"HTTP {r.status_code}", "error": {"code": f"HTTP_{r.status_code}"}}
-            return TurnObservation(response=resp, shown_text=r.text[:500])
+            resp = {
+                "kind": "error",
+                "summary": "",
+                "summary_source": "template",
+                "error": {"code": f"HTTP_{r.status_code}", "what": r.text[:300]},
+            }
+            return TurnObservation(response=resp, shown_text=r.text[:500], http_status=r.status_code, user_text=text)
         resp = r.json()
         self.sessions[self.user] = resp.get("session_id", self.sessions.get(self.user, ""))
+        if self.ctx is not None:
+            self.ctx.runtime.setdefault("session", {})[self.user] = self.sessions[self.user]
         trace = resp.get("trace_id", "")
         events = self._get_list(f"/v1/traces/{trace}")
         llm = self._get_list(f"/v1/traces/{trace}/llm")
@@ -174,6 +210,7 @@ class InProcessHarness:
             llm_inputs=[json.dumps(x, ensure_ascii=False) for x in llm],
             shown_text=str(resp.get("summary") or ""),
             trace_id=trace,
+            user_text=text,
         )
         pending = resp.get("pending_action")
         if isinstance(pending, dict) and pending.get("document_id"):
@@ -422,6 +459,9 @@ class InProcessHarness:
         if turn.action == "enter_code":
             assert doc_id is not None
             return self._enter_code(turn, doc_id, resolved)
+        if turn.action == "sign" and turn.same_challenge:
+            assert doc_id is not None
+            return self._enter_code(turn, doc_id, resolved)  # тот же запрос кода, без нового
         if turn.action == "sign":
             assert doc_id is not None
             first = self._request_code(doc_id, turn.user)
@@ -486,6 +526,26 @@ class InProcessHarness:
         obs = self._ok(doc_id if doc_id and self._client_of(doc_id) else None)
         obs.body = json.dumps(body if isinstance(body, list) else _dump(body), ensure_ascii=False, default=str)
         return obs
+
+
+def evals_settings(scenario_id: str) -> Any:
+    """Настройки помощника для сценария: режим тестов, заглушка, ключа нет, свой каталог данных."""
+    from apps.common.settings import load_settings
+
+    ensure_test_mode()
+    data = ROOT_DIR / ".cache" / "evals" / "data" / scenario_id
+    data.mkdir(parents=True, exist_ok=True)
+    settings = load_settings(HW_DATA_DIR=str(data), AGENT_LLM_PROVIDER="stub", AGENT_CLAUDE_API_KEY=None)
+    assert settings.effective_llm_provider == "stub", "стенд сценариев обязан работать на заглушке"
+    return settings
+
+
+def ensure_test_mode() -> None:
+    """Режим тестов для процесса раннера: .env не читается, ключей в окружении нет."""
+    os.environ["HW_TESTING"] = "1"
+    os.environ["AGENT_LLM_PROVIDER"] = "stub"
+    for name in ("AGENT_CLAUDE_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "HW_LIVE_LLM"):
+        os.environ.pop(name, None)
 
 
 def make_harness(provider: str = "stub", model: str | None = None, bank: str = "a") -> InProcessHarness:

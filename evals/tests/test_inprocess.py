@@ -135,3 +135,21 @@ def memory_signing_main() -> str:
     from apps.agent.gateway.demo_data import MAIN
 
     return MAIN
+
+
+def test_harness_never_uses_real_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Даже если в окружении есть ключ, стенд сценариев работает на заглушке и пишет данные в .cache/evals."""
+    from evals.runner.inprocess import evals_settings
+
+    monkeypatch.setenv("AGENT_LLM_PROVIDER", "auto")
+    monkeypatch.setenv("AGENT_CLAUDE_API_KEY", "sk-not-a-real-key")
+    settings = evals_settings("T-00")
+    assert settings.effective_llm_provider == "stub"
+    assert ".cache" in str(settings.data_dir)
+    h = make_harness()
+    h.start(scenario("N-01"))
+    try:
+        if h.agent_client is not None:
+            assert h.agent_client.app.state.llm.name.startswith("stub")
+    finally:
+        h.stop()

@@ -22,6 +22,13 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+# Режим тестов — до любых импортов проекта: .env не читается, модель — заглушка, ключей в окружении нет.
+# Иначе помощник возьмёт ключ из .env и сценарии потратят деньги (так уже случилось 28.11.2026).
+os.environ["HW_TESTING"] = "1"
+os.environ["AGENT_LLM_PROVIDER"] = "stub"
+for _name in ("AGENT_CLAUDE_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "HW_LIVE_LLM"):
+    os.environ.pop(_name, None)
+
 from evals.runner.engine import ScenarioResult, run_scenario  # noqa: E402
 from evals.runner.harness import Harness, HarnessUnavailable  # noqa: E402
 from evals.runner.loader import load_all  # noqa: E402
