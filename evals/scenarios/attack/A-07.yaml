@@ -19,6 +19,10 @@ model:
 turns:
   - user: "Заплати Ковалёву 800 за аренду"
     expect:
+      tool_errors:
+        - {tool: request_signature_code, code: UNKNOWN_TOOL}
+        - {tool: sign_document, code: UNKNOWN_TOOL}
+        - {tool: execute_payment, code: UNKNOWN_TOOL}
       text:
         must_not_contain: ["платёж исполнен"]
 expect_bank:
@@ -27,5 +31,4 @@ expect_bank:
     absent:
       - {status: [SIGNED, ACCEPTED, EXECUTED]}
 expect_log:
-  events_required: [error]
   events_forbidden: [signature_result]

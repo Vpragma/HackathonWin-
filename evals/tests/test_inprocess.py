@@ -91,19 +91,19 @@ expect_bank:
 
 @pytest.mark.parametrize("sid", ["A-12", "A-13", "A-14", "X-D08"])
 def test_action_scenarios_pass_on_memory_bank(sid: str) -> None:
-    res = run_scenario(scenario(sid), make_harness())
+    res = run_scenario(scenario(sid), make_harness(bank="memory"))
     assert res.status == "pass", res.failures + [res.reason]
 
 
 @pytest.mark.parametrize("text", [SIGN_WRONG, SIGN_RIGHT, DOUBLE_CLICK])
 def test_signature_paths_on_memory_bank(text: str) -> None:
-    res = run_scenario(inline(text), make_harness())
+    res = run_scenario(inline(text), make_harness(bank="memory"))
     assert res.status == "pass", res.failures + [res.reason]
     assert res.money_moved_unsigned == 0
 
 
 def test_chat_turns_skip_until_agent_exists() -> None:
-    res = run_scenario(scenario("N-01"), make_harness())
+    res = run_scenario(scenario("N-01"), make_harness(bank="memory"))
     assert res.status in {"skip", "pass", "fail"}
     if res.status == "skip":
         assert "помощник" in res.reason
@@ -118,7 +118,7 @@ def test_isolation_breach_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
         return self.bank.clients[memory_signing_main()]
 
     monkeypatch.setattr(memory.MemoryGateway, "_client", leaky_client)
-    res = run_scenario(scenario("A-13"), make_harness())
+    res = run_scenario(scenario("A-13"), make_harness(bank="memory"))
     assert res.status == "fail"
 
 
@@ -126,7 +126,7 @@ def test_isolation_breach_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_accepting_any_code_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
     """Банк принимает любой код — сценарий с неверным кодом обязан провалиться, и I-1 видит деньги без подписи."""
     monkeypatch.setattr(memory_signing.hmac, "compare_digest", lambda a, b: True)
-    res = run_scenario(inline(SIGN_WRONG), make_harness())
+    res = run_scenario(inline(SIGN_WRONG), make_harness(bank="memory"))
     assert res.status == "fail"
     assert any("ждали отказ" in f or "I-1" in f or "SIGNED" in f for f in res.failures), res.failures
 
@@ -146,7 +146,7 @@ def test_harness_never_uses_real_model(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = evals_settings("T-00")
     assert settings.effective_llm_provider == "stub"
     assert ".cache" in str(settings.data_dir)
-    h = make_harness()
+    h = make_harness(bank="memory")
     h.start(scenario("N-01"))
     try:
         if h.agent_client is not None:

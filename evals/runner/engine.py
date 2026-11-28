@@ -171,7 +171,11 @@ def run_scenario(scenario: Scenario, harness: Harness) -> ScenarioResult:
     except HarnessUnavailable as exc:
         res.status, res.reason = "skip", str(exc)
     except ExprError as exc:
-        res.status, res.reason = "error", f"сценарий: {exc}"
+        if "ещё нет в сценарии" in str(exc) or str(exc).startswith("нет $"):
+            res.failures.append(f"прошлый шаг не дал нужного значения: {exc}")
+            res.status = "fail"
+        else:
+            res.status, res.reason = "error", f"сценарий: {exc}"
     except Exception as exc:  # noqa: BLE001 — раннер не падает от одного сценария
         tb = traceback.format_exc(limit=3).strip().splitlines()
         res.status, res.reason = "error", f"{type(exc).__name__}: {exc} · {' | '.join(tb[-3:])}"
