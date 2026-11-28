@@ -14,11 +14,14 @@ export function groupCode(code: string): string {
 /**
  * Окно «телефон» (work/DESIGN.md, 6.4): в демо так приходит SMS. Это «другое устройство»: читает сообщения
  * банка только с phone_token, сам код никуда не передаёт и в поле ввода не подставляет.
+ * Свёрнутое — короткая вкладка с числом новых сообщений; новое сообщение раскрывает окно,
+ * через полминуты оно сворачивается само.
  */
 export function PhoneWindow({ pollMs = 1500, collapseMs = 30_000 }: { pollMs?: number; collapseMs?: number }) {
   const { api, session } = useSession();
   const [messages, setMessages] = useState<PhoneMessage[]>([]);
   const [open, setOpen] = useState(false);
+  const [unseen, setUnseen] = useState(0);
   const lastId = useRef<string | undefined>(undefined);
   const phoneToken = session?.phone_token;
 
@@ -33,6 +36,7 @@ export function PhoneWindow({ pollMs = 1500, collapseMs = 30_000 }: { pollMs?: n
           lastId.current = fresh[fresh.length - 1].id;
           setMessages((all) => [...all, ...fresh].slice(-5));
           setOpen(true);
+          setUnseen(0);
         }
       } catch (err) {
         // Телефон молчит, если банк не ответил; пропуск истёк — им займётся основной экран.
@@ -49,18 +53,29 @@ export function PhoneWindow({ pollMs = 1500, collapseMs = 30_000 }: { pollMs?: n
 
   const latest = messages[messages.length - 1];
 
-  // Как уведомление: новое сообщение раскрывает окно, через полминуты оно сворачивается до заголовка.
   useEffect(() => {
     if (!open || !latest) return;
     const timer = setTimeout(() => setOpen(false), collapseMs);
     return () => clearTimeout(timer);
   }, [open, latest, collapseMs]);
 
+  // Пока окно свёрнуто, новые сообщения считаются; раскрыли — счётчик обнулился.
+  const seenCount = useRef(0);
+  useEffect(() => {
+    if (open) {
+      seenCount.current = messages.length;
+      setUnseen(0);
+    } else {
+      setUnseen(Math.max(0, messages.length - seenCount.current));
+    }
+  }, [open, messages.length]);
+
   return (
-    <aside className="phone" data-has={latest ? "true" : undefined} aria-label={t("phone.demo_title")}>
+    <aside className="phone" data-has={latest ? "true" : undefined} data-open={open ? "true" : undefined} aria-label={t("phone.demo_title")}>
       <button type="button" className="phone__head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <span className="phone__title">{t("phone.demo_title")}</span>
-        {latest ? (
+        {!open && unseen > 0 ? <span className="phone__count num">{t("phone.new_count", { count: String(unseen) })}</span> : null}
+        {open && latest ? (
           <time className="phone__time num" dateTime={latest.received_at}>
             {formatTime(latest.received_at)}
           </time>

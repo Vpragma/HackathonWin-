@@ -47,6 +47,42 @@ export function rejectText(doc: Document): string | null {
   return t("sign.result.rejected", { reason });
 }
 
+/** Одна фраза о том, где документ сейчас: исполнен, отклонён (с причиной), отменён, подписан. */
+export function pathResultText(doc: Document): string | null {
+  const executedAt = when(doc, "EXECUTED");
+  if (doc.status === "EXECUTED" && executedAt) return t("sign.result.executed", { date: formatDate(executedAt), time: formatTime(executedAt) });
+  if (doc.status === "REJECTED") return rejectText(doc);
+  if (doc.status === "CANCELLED") return t("sign.result.cancelled");
+  if (doc.status === "EXPIRED") return t("sign.card.expired");
+  if (doc.status === "SIGNED" || doc.status === "ACCEPTED") return t("sign.result.signed");
+  return null;
+}
+
+/** Ворота подписи на линии маршрута: ждут человека, пройдены им или документ остановлен. */
+export type GateState = "waiting" | "signed" | "stopped";
+
+export function gateState(doc: Document | null): GateState {
+  if (!doc || doc.status === "DRAFT" || doc.status === "AWAITING_SIGNATURE") return "waiting";
+  if (doc.status === "CANCELLED" || doc.status === "EXPIRED") return "stopped";
+  return "signed";
+}
+
+/** Остановки маршрута после ворот: «Принят банком», «Исполнен» (или «Отклонён»). До подписи — пустые. */
+export function stopsAfterGate(doc: Document | null): { status: DocStatus; state: "done" | "current" | "pending" | "executed" | "rejected"; at?: string }[] {
+  if (doc && (doc.status === "CANCELLED" || doc.status === "EXPIRED")) return [];
+  const all = doc ? pathStops(doc) : [];
+  const accepted = all.find((x) => x.status === "ACCEPTED");
+  const last = all.find((x) => x.status === "EXECUTED" || x.status === "REJECTED");
+  const map = (x: PathStop | undefined, status: DocStatus) =>
+    x && x.state !== "stopped" ? { status: x.status, state: x.state as "done" | "current" | "pending" | "executed" | "rejected", at: x.at } : { status, state: "pending" as const };
+  return [map(accepted, "ACCEPTED"), map(last, "EXECUTED")];
+}
+
+/** Когда документ подписан — для подписи ворот «Подписан, 10:42». */
+export function signedAt(doc: Document | null): string | undefined {
+  return doc ? when(doc, "SIGNED") : undefined;
+}
+
 interface DocumentPathProps {
   doc: Document;
   /** Статус временно неизвестен (банк не ответил): говорим честно, не «не исполнен». */
@@ -79,17 +115,7 @@ export function DocumentPath({ doc, unknown, onCheckNow, onWhyRejected }: Docume
         ))}
       </ol>
       <p className="doc-path__result" role="status" aria-live="polite">
-        {doc.status === "EXECUTED" && when(doc, "EXECUTED")
-          ? t("sign.result.executed", { date: formatDate(when(doc, "EXECUTED")!), time: formatTime(when(doc, "EXECUTED")!) })
-          : doc.status === "REJECTED"
-            ? rejectText(doc)
-            : doc.status === "CANCELLED"
-              ? t("sign.result.cancelled")
-              : doc.status === "EXPIRED"
-                ? t("sign.card.expired")
-                : doc.status === "SIGNED" || doc.status === "ACCEPTED"
-                  ? t("sign.result.signed")
-                  : null}
+        {pathResultText(doc)}
       </p>
       {doc.reject_reason?.bank_message ? <BankText className="doc-path__bank-note" value={doc.reject_reason.bank_message} /> : null}
       {unknown ? (

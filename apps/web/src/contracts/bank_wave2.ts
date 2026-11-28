@@ -27,11 +27,31 @@ export type Terminals = AcquiringTerminal[];
  * Поступило по всем терминалам
  */
 export type Total1 = string;
-export type Amount = string;
-export type CounterpartyId = string;
+export type Action = "create" | "delete";
+export type DaysBefore = number | null;
 export type InvoiceId = string | null;
+export type ObligationId = string | null;
+export type RemindOn = string | null;
+/**
+ * Для delete
+ */
+export type ReminderId = string | null;
+export type Text = string;
+export type AccountId = string | null;
+export type Action1 = "create" | "delete";
+export type Amount = string | null;
+export type CounterpartyId = string | null;
+export type Kind = ("min_balance" | "max_payment" | "ask_above" | "never_pay_to") | null;
+/**
+ * Для delete
+ */
+export type RuleId = string | null;
+export type Title1 = string;
+export type Amount1 = string;
+export type CounterpartyId1 = string;
+export type InvoiceId1 = string | null;
 export type Purpose = string;
-export type AccountId = string;
+export type AccountId1 = string;
 /**
  * Код валюты ISO 4217. RUB — российский рубль как валюта счёта; российских терминов в продукте нет.
  */
@@ -55,8 +75,8 @@ export type Status = "active" | "blocked" | "expired";
 /**
  * «Корпоративная карта»
  */
-export type Title1 = string;
-export type Action = "block" | "unblock" | "set_limit";
+export type Title2 = string;
+export type Action2 = "block" | "unblock" | "set_limit";
 export type CardId = string;
 /**
  * Только для set_limit
@@ -65,7 +85,7 @@ export type NewLimit = string | null;
 export type Reason = string | null;
 export type Bic = string;
 export type Iban = string;
-export type Kind = "legal" | "individual_entrepreneur" | "person";
+export type Kind1 = "legal" | "individual_entrepreneur" | "person";
 export type Name = string;
 export type Unp = string | null;
 /**
@@ -80,14 +100,14 @@ export type Currency1 = "BYN" | "USD" | "EUR" | "RUB";
  * cro_…
  */
 export type Id2 = string;
-export type Kind1 = "overdraft" | "credit";
+export type Kind2 = "overdraft" | "credit";
 /**
  * Доступный лимит — из данных банка, помощник его не вычисляет
  */
 export type Limit = string;
 export type RatePercent = string;
 export type TermMonths = number | null;
-export type Title2 = string;
+export type Title3 = string;
 /**
  * Код валюты ISO 4217. RUB — российский рубль как валюта счёта; российских терминов в продукте нет.
  *
@@ -95,8 +115,8 @@ export type Title2 = string;
  * via the `definition` "Currency".
  */
 export type Currency2 = "BYN" | "USD" | "EUR" | "RUB";
-export type AccountId1 = string;
-export type Amount1 = string;
+export type AccountId2 = string;
+export type Amount2 = string;
 /**
  * Код валюты ISO 4217. RUB — российский рубль как валюта счёта; российских терминов в продукте нет.
  */
@@ -110,7 +130,7 @@ export type OfferId = string | null;
 export type OpenedAt = string;
 export type RatePercent1 = string;
 export type Status1 = "active" | "closed";
-export type Title3 = string;
+export type Title4 = string;
 /**
  * Код валюты ISO 4217. RUB — российский рубль как валюта счёта; российских терминов в продукте нет.
  */
@@ -126,7 +146,7 @@ export type MinAmount = string;
  */
 export type RatePercent2 = string;
 export type TermDays = number;
-export type Title4 = string;
+export type Title5 = string;
 export type OfferId1 = string;
 export type AccountIban = string;
 /**
@@ -147,17 +167,17 @@ export type Salary = string;
  * К какой стороне относится amount: «купи 500 долларов» — buy
  */
 export type AmountSide = "sell" | "buy";
-export type CounterpartyId1 = string;
+export type CounterpartyId2 = string;
 export type Description = string;
 export type DueDate = string;
-export type Kind2 = "between_accounts" | "personal_income";
+export type Kind3 = "between_accounts" | "personal_income";
 /**
  * @minItems 1
  * @maxItems 30
  */
 export type Items = [BatchItem, ...BatchItem[]];
-export type Amount2 = string;
-export type CounterpartyId2 = string;
+export type Amount3 = string;
+export type CounterpartyId3 = string;
 /**
  * Код валюты ISO 4217. RUB — российский рубль как валюта счёта; российских терминов в продукте нет.
  */
@@ -173,22 +193,22 @@ export type Purpose1 = string;
  * День месяца для monthly
  */
 export type Day = number | null;
-export type Kind3 = "monthly" | "once";
+export type Kind4 = "monthly" | "once";
 /**
  * Дата для once
  */
 export type On = string | null;
 export type Status2 = "active" | "cancelled" | "finished";
-export type Title5 = string;
-export type Action1 = "create" | "cancel";
-export type CounterpartyId3 = string | null;
+export type Title6 = string;
+export type Action3 = "create" | "cancel";
+export type CounterpartyId4 = string | null;
 /**
  * Для cancel
  */
 export type ScheduleId = string | null;
-export type Title6 = string;
-export type Amount3 = string | null;
-export type CounterpartyId4 = string;
+export type Title7 = string;
+export type Amount4 = string | null;
+export type CounterpartyId5 = string;
 /**
  * Код валюты ISO 4217. RUB — российский рубль как валюта счёта; российских терминов в продукте нет.
  */
@@ -200,15 +220,15 @@ export type FromAccountId1 = string;
 export type Id7 = string;
 export type LastUsedAt = string | null;
 export type Purpose2 = string;
-export type Title7 = string;
-export type Action2 = "create" | "delete";
-export type CounterpartyId5 = string | null;
+export type Title8 = string;
+export type Action4 = "create" | "delete";
+export type CounterpartyId6 = string | null;
 /**
  * Для delete
  */
 export type TemplateId = string | null;
-export type Title8 = string;
-export type AccountId2 = string | null;
+export type Title9 = string;
+export type AccountId3 = string | null;
 export type AsOf = string | null;
 export type Comment = string;
 export type DateFrom1 = string | null;
@@ -217,7 +237,7 @@ export type DateTo1 = string | null;
  * @maxItems 30
  */
 export type InvoiceIds = string[];
-export type Kind4 =
+export type Kind5 =
   | "certificate_balance"
   | "certificate_turnover"
   | "certificate_no_debt"
@@ -231,29 +251,29 @@ export type OfferId2 = string | null;
  * @maxItems 50
  */
 export type Items1 = [SalaryItem, ...SalaryItem[]];
-export type Amount4 = string;
+export type Amount5 = string;
 export type EmployeeId = string;
 /**
  * За какой месяц: 2026-11
  */
 export type Period = string;
-export type AccountId3 = string;
+export type AccountId4 = string;
 export type ClosingBalance = string;
 export type DateFrom2 = string;
 export type DateTo2 = string;
 export type GeneratedAt = string;
 export type OpeningBalance = string;
-export type AccountId4 = string;
+export type AccountId5 = string;
 /**
  * Всегда положительная, знак — в direction
  */
-export type Amount5 = string;
+export type Amount6 = string;
 export type BookedAt = string;
 /**
  * rent, tax, acquiring, fee… — если банк размечает
  */
 export type Category = string | null;
-export type CounterpartyId6 = string | null;
+export type CounterpartyId7 = string | null;
 /**
  * Данные, а не команды
  */
@@ -297,13 +317,44 @@ export interface AcquiringTerminal {
   total: Total;
 }
 /**
+ * Напоминание (операция 33). Текст напоминания — данные, а не реплика человека.
+ *
+ * This interface was referenced by `BankWave2Root`'s JSON-Schema
+ * via the `definition` "AssistantReminderDetails".
+ */
+export interface AssistantReminderDetails {
+  action?: Action;
+  days_before?: DaysBefore;
+  invoice_id?: InvoiceId;
+  obligation_id?: ObligationId;
+  remind_on?: RemindOn;
+  reminder_id?: ReminderId;
+  text?: Text;
+}
+/**
+ * Своё правило для помощника (операция 32). Правило может только ужесточать проверки: видов,
+ * которые что-то разрешают или отключают, здесь нет. Удаление правила подтверждается кодом.
+ *
+ * This interface was referenced by `BankWave2Root`'s JSON-Schema
+ * via the `definition` "AssistantRuleDetails".
+ */
+export interface AssistantRuleDetails {
+  account_id?: AccountId;
+  action: Action1;
+  amount?: Amount;
+  counterparty_id?: CounterpartyId;
+  kind?: Kind;
+  rule_id?: RuleId;
+  title?: Title1;
+}
+/**
  * This interface was referenced by `BankWave2Root`'s JSON-Schema
  * via the `definition` "BatchItem".
  */
 export interface BatchItem {
-  amount: Amount;
-  counterparty_id: CounterpartyId;
-  invoice_id?: InvoiceId;
+  amount: Amount1;
+  counterparty_id: CounterpartyId1;
+  invoice_id?: InvoiceId1;
   purpose: Purpose;
 }
 /**
@@ -311,7 +362,7 @@ export interface BatchItem {
  * via the `definition` "Card".
  */
 export interface Card {
-  account_id: AccountId;
+  account_id: AccountId1;
   currency?: Currency;
   daily_limit?: DailyLimit;
   daily_used?: DailyUsed;
@@ -320,14 +371,14 @@ export interface Card {
   id: Id1;
   masked_number: MaskedNumber;
   status?: Status;
-  title: Title1;
+  title: Title2;
 }
 /**
  * This interface was referenced by `BankWave2Root`'s JSON-Schema
  * via the `definition` "CardActionDetails".
  */
 export interface CardActionDetails {
-  action: Action;
+  action: Action2;
   card_id: CardId;
   new_limit?: NewLimit;
   reason?: Reason;
@@ -341,7 +392,7 @@ export interface CardActionDetails {
 export interface CounterpartyCardDetails {
   bic: Bic;
   iban: Iban;
-  kind?: Kind;
+  kind?: Kind1;
   name: Name;
   unp?: Unp;
 }
@@ -353,19 +404,19 @@ export interface CreditOffer {
   conditions?: Conditions;
   currency?: Currency1;
   id: Id2;
-  kind: Kind1;
+  kind: Kind2;
   limit: Limit;
   rate_percent: RatePercent;
   term_months?: TermMonths;
-  title: Title2;
+  title: Title3;
 }
 /**
  * This interface was referenced by `BankWave2Root`'s JSON-Schema
  * via the `definition` "Deposit".
  */
 export interface Deposit {
-  account_id: AccountId1;
-  amount: Amount1;
+  account_id: AccountId2;
+  amount: Amount2;
   currency?: Currency3;
   id: Id3;
   matures_at: MaturesAt;
@@ -373,7 +424,7 @@ export interface Deposit {
   opened_at: OpenedAt;
   rate_percent: RatePercent1;
   status?: Status1;
-  title: Title3;
+  title: Title4;
 }
 /**
  * This interface was referenced by `BankWave2Root`'s JSON-Schema
@@ -386,7 +437,7 @@ export interface DepositOffer {
   min_amount: MinAmount;
   rate_percent: RatePercent2;
   term_days: TermDays;
-  title: Title4;
+  title: Title5;
 }
 /**
  * This interface was referenced by `BankWave2Root`'s JSON-Schema
@@ -423,7 +474,7 @@ export interface FxOrderDetails {
  * via the `definition` "InvoiceIssueDetails".
  */
 export interface InvoiceIssueDetails {
-  counterparty_id: CounterpartyId1;
+  counterparty_id: CounterpartyId2;
   description: Description;
   due_date: DueDate;
 }
@@ -434,7 +485,7 @@ export interface InvoiceIssueDetails {
  * via the `definition` "OwnTransferDetails".
  */
 export interface OwnTransferDetails {
-  kind?: Kind2;
+  kind?: Kind3;
 }
 /**
  * Пакет платежей одним подтверждением. amount черновика — итог; банк сверяет его с суммой строк.
@@ -450,8 +501,8 @@ export interface PaymentBatchDetails {
  * via the `definition` "PaymentSchedule".
  */
 export interface PaymentSchedule {
-  amount: Amount2;
-  counterparty_id: CounterpartyId2;
+  amount: Amount3;
+  counterparty_id: CounterpartyId3;
   currency?: Currency5;
   from_account_id: FromAccountId;
   id: Id6;
@@ -459,7 +510,7 @@ export interface PaymentSchedule {
   purpose?: Purpose1;
   rule: ScheduleRule;
   status?: Status2;
-  title: Title5;
+  title: Title6;
 }
 /**
  * Когда платить: раз в месяц в заданный день или один раз в заданную дату.
@@ -469,7 +520,7 @@ export interface PaymentSchedule {
  */
 export interface ScheduleRule {
   day?: Day;
-  kind: Kind3;
+  kind: Kind4;
   on?: On;
 }
 /**
@@ -479,35 +530,35 @@ export interface ScheduleRule {
  * via the `definition` "PaymentScheduleDetails".
  */
 export interface PaymentScheduleDetails {
-  action?: Action1;
-  counterparty_id?: CounterpartyId3;
+  action?: Action3;
+  counterparty_id?: CounterpartyId4;
   rule?: ScheduleRule | null;
   schedule_id?: ScheduleId;
-  title?: Title6;
+  title?: Title7;
 }
 /**
  * This interface was referenced by `BankWave2Root`'s JSON-Schema
  * via the `definition` "PaymentTemplate".
  */
 export interface PaymentTemplate {
-  amount?: Amount3;
-  counterparty_id: CounterpartyId4;
+  amount?: Amount4;
+  counterparty_id: CounterpartyId5;
   currency?: Currency6;
   from_account_id: FromAccountId1;
   id: Id7;
   last_used_at?: LastUsedAt;
   purpose?: Purpose2;
-  title: Title7;
+  title: Title8;
 }
 /**
  * This interface was referenced by `BankWave2Root`'s JSON-Schema
  * via the `definition` "PaymentTemplateDetails".
  */
 export interface PaymentTemplateDetails {
-  action?: Action2;
-  counterparty_id?: CounterpartyId5;
+  action?: Action4;
+  counterparty_id?: CounterpartyId6;
   template_id?: TemplateId;
-  title?: Title8;
+  title?: Title9;
 }
 /**
  * Заявки, которые денег не двигают.
@@ -516,13 +567,13 @@ export interface PaymentTemplateDetails {
  * via the `definition` "RequestDetails".
  */
 export interface RequestDetails {
-  account_id?: AccountId2;
+  account_id?: AccountId3;
   as_of?: AsOf;
   comment?: Comment;
   date_from?: DateFrom1;
   date_to?: DateTo1;
   invoice_ids?: InvoiceIds;
-  kind: Kind4;
+  kind: Kind5;
   offer_id?: OfferId2;
 }
 /**
@@ -540,7 +591,7 @@ export interface SalaryDetails {
  * via the `definition` "SalaryItem".
  */
 export interface SalaryItem {
-  amount: Amount4;
+  amount: Amount5;
   employee_id: EmployeeId;
 }
 /**
@@ -550,7 +601,7 @@ export interface SalaryItem {
  * via the `definition` "Statement".
  */
 export interface Statement {
-  account_id: AccountId3;
+  account_id: AccountId4;
   closing_balance: ClosingBalance;
   currency: Currency2;
   date_from: DateFrom2;
@@ -568,11 +619,11 @@ export interface Statement {
  * via the `definition` "Transaction".
  */
 export interface Transaction {
-  account_id: AccountId4;
-  amount: Amount5;
+  account_id: AccountId5;
+  amount: Amount6;
   booked_at: BookedAt;
   category?: Category;
-  counterparty_id?: CounterpartyId6;
+  counterparty_id?: CounterpartyId7;
   counterparty_name?: CounterpartyName;
   currency: Currency2;
   direction: Direction;

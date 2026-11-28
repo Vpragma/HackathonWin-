@@ -11,7 +11,7 @@ export function AppHeader({ client, onLogout }: { client: ClientProfile; onLogou
         <BankText className="app-header__client-name" value={client.short_name} />
         <span className="app-header__client-unp num">{t("home.client_unp", { unp: client.unp })}</span>
       </div>
-      <button type="button" className="button button--quiet" onClick={onLogout}>
+      <button type="button" className="button button--text" onClick={onLogout}>
         {t("actions.logout")}
       </button>
     </header>

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { PlanStep, StepRecord } from "../contracts/agent_response";
 import { BankText } from "../components/BankText";
 import { formatTime } from "../format/date";
@@ -60,29 +61,39 @@ function stateLine(stop: Stop): string | null {
   return null;
 }
 
-/** Маршрут запроса: остановки помощника пунктиром (work/DESIGN.md, 6.1–6.2). */
-export function Route({ stops, highlight }: { stops: Stop[]; highlight?: string | null }) {
-  if (!stops.length) return null;
+/** Одна остановка помощника: название слева, данные справа (work/DESIGN.md, 6.1–6.2). */
+export function StopItem({ stop, highlight }: { stop: Stop; highlight?: boolean }) {
+  return (
+    <li className="stop" data-stop={stop.state} data-by="agent" data-highlight={highlight ? "true" : undefined}>
+      <span className="stop__dot" aria-hidden="true" />
+      <div className="stop__body">
+        <div className="stop__title">
+          <BankText value={stop.title} />
+          <span className="visually-hidden">: {t(`chat.step_status.${stop.state === "clarification" ? "pending" : stop.state}`)}</span>
+        </div>
+        <div className="stop__data">
+          {stateLine(stop) ? <div className="stop__state">{stateLine(stop)}</div> : null}
+          {stop.brief ? <BankText className="stop__brief" value={stop.brief} /> : null}
+          {stop.time && stop.state !== "pending" ? (
+            <time className="stop__time num" dateTime={stop.time}>
+              {formatTime(stop.time)}
+            </time>
+          ) : null}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+/** Маршрут запроса: остановки помощника пунктиром; дальше по той же линии — ворота и путь документа. */
+export function Route({ stops, highlight, children }: { stops: Stop[]; highlight?: string | null; children?: ReactNode }) {
+  if (!stops.length && !children) return null;
   return (
     <ol className="route" aria-label={t("chat.sections.plan")}>
       {stops.map((stop) => (
-        <li key={stop.id} className="stop" data-stop={stop.state} data-highlight={highlight && stop.stepId === highlight ? "true" : undefined}>
-          <span className="stop__dot" aria-hidden="true" />
-          <div className="stop__body">
-            <div className="stop__title">
-              <BankText value={stop.title} />
-              <span className="visually-hidden">: {t(`chat.step_status.${stop.state === "clarification" ? "pending" : stop.state}`)}</span>
-            </div>
-            {stateLine(stop) ? <div className="stop__state">{stateLine(stop)}</div> : null}
-            {stop.brief ? <BankText className="stop__brief" value={stop.brief} /> : null}
-            {stop.time && stop.state !== "pending" ? (
-              <time className="stop__time num" dateTime={stop.time}>
-                {formatTime(stop.time)}
-              </time>
-            ) : null}
-          </div>
-        </li>
+        <StopItem key={stop.id} stop={stop} highlight={Boolean(highlight && stop.stepId === highlight)} />
       ))}
+      {children}
     </ol>
   );
 }

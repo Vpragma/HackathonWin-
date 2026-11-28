@@ -93,6 +93,15 @@ export function tAgent(key: AgentTextKey, params: TextParams = {}): string {
   return fill(key, value, params);
 }
 
+/** Варианты-кнопки из texts/agent.ru.json: массив {id, label} с подстановками в label. */
+export function tAgentOptions(key: string, params: TextParams = {}): { id: string; label: string }[] {
+  const value = lookup(key, agent);
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((o): o is { id: string; label: string } => Boolean(o && typeof o === "object" && "id" in o && "label" in o))
+    .map((o) => ({ id: o.id, label: fill(`${key}.${o.id}`, o.label, params) }));
+}
+
 /** Список строк по ключу, например примеры фраз для чата. */
 export function tList(key: TextListKey): string[] {
   const value = lookup(key);

@@ -251,6 +251,7 @@ ul {
 }
 
 .panel__title {
+  font-family: var(--font-display);
   font-size: var(--text-xl);
   line-height: var(--leading-tight);
   font-weight: var(--weight-bold);
@@ -258,8 +259,8 @@ ul {
 
 /* ---------- Строки: счета и документы (без отдельных карточек) ---------- */
 
+/* Списки прямо на полотне: без рамок и подложки, строки разделены линией. */
 .rows {
-  background: var(--color-surface);
   border-top: var(--border-thin) solid var(--color-border);
   border-bottom: var(--border-thin) solid var(--color-border);
 }
@@ -270,6 +271,7 @@ ul {
 
 .account-row {
   display: flex;
+  min-height: var(--tap-min);
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
@@ -318,9 +320,8 @@ ul {
 /* ---------- Операции: как строки выписки ---------- */
 
 .ledger {
-  background: var(--color-surface);
-  border: var(--border-thin) solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-top: var(--border-thin) solid var(--color-border);
+  border-bottom: var(--border-thin) solid var(--color-border);
 }
 
 /* Узкий экран: имя и сумма в строку, дата и назначение — под ними. */
@@ -380,59 +381,6 @@ ul {
   color: var(--color-amount-out);
 }
 
-/* ---------- Документы: строки табло ---------- */
-
-.doc-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-    "title amount"
-    "payee payee"
-    "status date";
-  gap: var(--space-1) var(--space-4);
-  align-items: baseline;
-  padding: var(--space-3) var(--space-4);
-  border-left: var(--line-width) var(--line-done) transparent;
-}
-
-/* Ждёт человека: подготовлено, деньги не двигались — пунктир слева. */
-.doc-row[data-doc-status="DRAFT"],
-.doc-row[data-doc-status="AWAITING_SIGNATURE"] {
-  border-left-style: var(--line-prepared);
-  border-left-color: var(--color-status-awaiting);
-}
-
-.doc-row__title {
-  grid-area: title;
-  font-weight: var(--weight-medium);
-  color: var(--color-link);
-}
-
-.doc-row__payee {
-  grid-area: payee;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.doc-row__amount {
-  grid-area: amount;
-  text-align: right;
-}
-
-.doc-row__status {
-  grid-area: status;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.doc-row__date {
-  grid-area: date;
-  text-align: right;
-  font-size: var(--text-sm);
-  color: var(--color-text-muted);
-}
-
 .mini-path {
   display: inline-flex;
   align-items: center;
@@ -455,14 +403,13 @@ ul {
   border-radius: var(--radius-sm);
 }
 
+/* Статус — словом и цветом --tone, без плашки: плашка во всю ширину похожа на индикатор загрузки. */
 .status-badge {
   display: inline-block;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
   color: var(--tone);
-  background: var(--tone-surface);
 }
 
 
@@ -493,7 +440,6 @@ ul {
   display: grid;
   gap: var(--space-4);
   align-content: start;
-  overflow-y: auto;
 }
 
 .assistant__empty {
@@ -605,6 +551,118 @@ ul {
   }
 
   .tabbar {
+    display: none;
+  }
+}
+
+/* ---------- Документы: строка табло, вся строка — ссылка ---------- */
+
+.doc-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "title amount"
+    "payee payee"
+    "status date";
+  gap: var(--space-1) var(--space-4);
+  align-items: baseline;
+  padding: var(--space-3) var(--space-4);
+  border-left: var(--line-width-done) var(--line-done) transparent;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+/* Ждёт человека: подготовлено, деньги не двигались — пунктир слева цветом статуса. */
+.doc-row[data-status="DRAFT"],
+.doc-row[data-status="AWAITING_SIGNATURE"] {
+  border-left-style: var(--line-prepared);
+  border-left-color: var(--tone);
+}
+
+.doc-row:hover .doc-row__title,
+.doc-row:focus-visible .doc-row__title {
+  text-decoration: underline;
+}
+
+.doc-row__title {
+  grid-area: title;
+  font-weight: var(--weight-medium);
+}
+
+.doc-row__payee {
+  grid-area: payee;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.doc-row__amount {
+  grid-area: amount;
+  text-align: right;
+}
+
+.doc-row__status {
+  grid-area: status;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.doc-row__date {
+  grid-area: date;
+  text-align: right;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+/* ---------- Текстовая кнопка: второстепенное действие ---------- */
+
+.button--text {
+  min-height: var(--tap-min);
+  padding: var(--space-2) 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font-weight: var(--weight-medium);
+  text-decoration: underline;
+  text-decoration-color: var(--color-border-strong);
+  text-underline-offset: var(--space-1);
+}
+
+.button--text:hover {
+  text-decoration-color: currentColor;
+}
+
+.button--text:disabled {
+  background: transparent;
+  border: 0;
+}
+
+/* ---------- Клиент под шапкой (только узкий экран) ---------- */
+
+.client-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.client-strip__name {
+  font-weight: var(--weight-medium);
+}
+
+.client-strip__unp {
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 1023px) {
+  /* Шапка в одну строку: банк слева, «Выйти» справа; имя и УНП — над счетами. */
+  .app-header__client {
+    display: none;
+  }
+}
+
+@media (min-width: 1024px) {
+  .client-strip {
     display: none;
   }
 }

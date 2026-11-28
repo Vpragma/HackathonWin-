@@ -3,6 +3,20 @@ import { ApiError, type DemoProfile } from "../api";
 import { useSession } from "../session/SessionProvider";
 import { t } from "../texts";
 
+/**
+ * Что сказать человеку, если вход не удался. Текст банка (BankErrorBody.message) человеку как есть
+ * не показывается (CONTRACTS.md, раздел 7) — он уходит только в консоль разработчика.
+ */
+export function loginErrorText(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.message) console.warn(`Вход: ${err.code} ${err.message}`);
+    if (err.isNetwork || err.status >= 500) return t("login.errors.bank_unavailable");
+    if (err.isUnauthorized) return t("login.errors.session_expired");
+    return t("login.errors.demo_unavailable");
+  }
+  return t("login.errors.bank_unavailable");
+}
+
 export function LoginScreen() {
   const { loginDemo, endReason } = useSession();
   const [busy, setBusy] = useState<DemoProfile | null>(null);
@@ -15,7 +29,7 @@ export function LoginScreen() {
     try {
       await loginDemo(profile);
     } catch (err) {
-      setError(err instanceof ApiError && !err.isNetwork && err.status < 500 ? err.message || t("login.errors.bank_unavailable") : t("login.errors.bank_unavailable"));
+      setError(loginErrorText(err));
       setBusy(null);
     }
   }
@@ -23,7 +37,6 @@ export function LoginScreen() {
   return (
     <main className="login">
       <div className="login__box">
-        <p className="login__bank">{t("app.bank_name")}</p>
         <h1 className="login__title">{t("login.title")}</h1>
         <p className="login__subtitle">{t("login.subtitle")}</p>
 

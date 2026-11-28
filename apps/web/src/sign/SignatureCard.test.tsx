@@ -70,17 +70,17 @@ describe("карточка подписи", () => {
     const user = userEvent.setup();
     wrap(api, <SignatureCard documentId="doc_57" documentNumber="57" expectedFingerprint="fp_57_old" />);
     expect(await screen.findByText(t("sign.card.fingerprint_mismatch"))).toBeInTheDocument();
-    const sign = await screen.findByRole("button", { name: t("actions.sign") });
+    const sign = await screen.findByRole("button", { name: t("actions.sign_payment") });
     await waitFor(() => expect(sign).toBeDisabled());
     await user.click(screen.getByRole("button", { name: t("sign.card.fingerprint_seen") }));
-    await waitFor(() => expect(screen.getByRole("button", { name: t("actions.sign") })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: t("actions.sign_payment") })).toBeEnabled());
   });
 
   it("двойное нажатие «Подписать» — один запрос кода", async () => {
     const api = await loggedIn();
     const spy = vi.spyOn(api.agent, "confirmCode");
     wrap(api, <SignatureCard documentId="doc_57" expectedFingerprint="fp_57_v1" />);
-    const sign = await screen.findByRole("button", { name: t("actions.sign") });
+    const sign = await screen.findByRole("button", { name: t("actions.sign_payment") });
     await waitFor(() => expect(sign).toBeEnabled());
     fireEvent.click(sign);
     fireEvent.click(sign);
@@ -94,7 +94,7 @@ describe("карточка подписи", () => {
     const api = await loggedIn();
     const user = userEvent.setup();
     wrap(api, <SignatureCard documentId="doc_57" expectedFingerprint="fp_57_v1" />);
-    const sign = await screen.findByRole("button", { name: t("actions.sign") });
+    const sign = await screen.findByRole("button", { name: t("actions.sign_payment") });
     await waitFor(() => expect(sign).toBeEnabled());
     await user.click(sign);
     const input = await screen.findByLabelText(t("sign.code_step.label"));
@@ -102,7 +102,7 @@ describe("карточка подписи", () => {
     expect(input).toHaveValue("");
 
     await user.type(input, "000000");
-    await user.click(screen.getByRole("button", { name: t("actions.sign") }));
+    await user.click(screen.getByRole("button", { name: t("actions.sign_payment") }));
     expect(await screen.findByText(t("sign.errors.wrong_code", { attempts: "2" }))).toBeInTheDocument();
   });
 
@@ -111,12 +111,12 @@ describe("карточка подписи", () => {
     const user = userEvent.setup();
     const status = vi.spyOn(api.agent, "confirmStatus");
     wrap(api, <SignatureCard documentId="doc_57" expectedFingerprint="fp_57_v1" pollMs={5} />);
-    const sign = await screen.findByRole("button", { name: t("actions.sign") });
+    const sign = await screen.findByRole("button", { name: t("actions.sign_payment") });
     await waitFor(() => expect(sign).toBeEnabled());
     await user.click(sign);
     const input = await screen.findByLabelText(t("sign.code_step.label"));
     await user.type(input, api.mock!.data.main.phone[0].code!);
-    await user.click(screen.getByRole("button", { name: t("actions.sign") }));
+    await user.click(screen.getByRole("button", { name: t("actions.sign_payment") }));
     expect(await screen.findByText(t("sign.path_title"))).toBeInTheDocument();
     // Банк «обрабатывает» мгновенно: сдвигаем момент подписи в прошлое — дальше путь идёт по опросу.
     api.mock!.signedAt.set("doc_57", Date.now() - 10_000);
@@ -131,6 +131,6 @@ describe("карточка подписи", () => {
     };
     wrap(api, <SignatureCard documentId="doc_57" documentNumber="57" expectedFingerprint="fp_57_v1" />);
     expect(await screen.findByText(t("sign.card.load_failed", { doc_number: "57" }))).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: t("actions.sign") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("actions.sign_payment") })).toBeNull();
   });
 });

@@ -8,8 +8,7 @@ const screensDir = fileURLToPath(new URL(`../../../work/screens/${stage}/`, impo
 
 async function snap(page: Page, info: TestInfo, name: string) {
   // На телефоне — по размеру экрана: прилипшие шапка и вкладки в снимке «всей страницы» встают не на место.
-  const fullPage = info.project.name !== "mobile";
-  await page.screenshot({ path: path.join(screensDir, `${name}-${info.project.name}.png`), fullPage });
+  await page.screenshot({ path: path.join(screensDir, `${name}-${info.project.name}.png`) });
 }
 
 test("вход демо-ИП и главный экран банка с помощником", async ({ page }, info) => {
@@ -26,7 +25,7 @@ test("вход демо-ИП и главный экран банка с помо
 
   await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByText("ИП Кравченко О. Н.")).toBeVisible();
+  await expect(page.getByText("ИП Кравченко О. Н.").filter({ visible: true })).toHaveCount(1);
   await expect(page.getByRole("region", { name: "Счета" })).toBeVisible();
   await expect(page.getByText("3 870,40 BYN").first()).toBeVisible();
   await snap(page, info, "02-home");
@@ -49,7 +48,7 @@ test("вход демо-ИП и главный экран банка с помо
 test("второй ИП видит только свои данные", async ({ page }) => {
   await page.goto("/login");
   await page.getByRole("button", { name: "Войти как другой демо-ИП" }).click();
-  await expect(page.getByText("ИП Мельник Д. А.")).toBeVisible();
+  await expect(page.getByText("ИП Мельник Д. А.").filter({ visible: true })).toHaveCount(1);
   await expect(page.getByText("ИП Кравченко О. Н.")).toHaveCount(0);
   await expect(page.getByText(/Белмебельторг/)).toHaveCount(0);
 });

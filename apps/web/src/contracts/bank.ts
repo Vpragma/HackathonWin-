@@ -233,6 +233,8 @@ export type Type =
   | "request"
   | "counterparty_card"
   | "invoice_issue"
+  | "assistant_rule"
+  | "assistant_reminder"
   | "other";
 export type UpdatedAt = string | null;
 export type Amount2 = string | null;
@@ -261,6 +263,8 @@ export type Type1 =
   | "request"
   | "counterparty_card"
   | "invoice_issue"
+  | "assistant_rule"
+  | "assistant_reminder"
   | "other";
 export type AsOf1 = string;
 /**

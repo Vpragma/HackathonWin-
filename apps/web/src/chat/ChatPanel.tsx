@@ -11,7 +11,7 @@ const MAX_LEN = 4000;
  * Колонка помощника внутри экрана банка: разговор маршрутами, поле ввода, подсказки. Подписать здесь можно
  * только в карточке подписи — кнопкой и кодом; текст в чате ничего не подписывает.
  */
-export function ChatPanel({ onBankChanged }: { onBankChanged: () => void }) {
+export function ChatPanel({ onBankChanged, suggestions }: { onBankChanged: () => void; suggestions?: string[] }) {
   const { api, session, expire } = useSession();
   const inputId = useId();
   const input = useRef<HTMLTextAreaElement>(null);
@@ -76,7 +76,7 @@ export function ChatPanel({ onBankChanged }: { onBankChanged: () => void }) {
           <div className="assistant__empty">
             <p className="assistant__examples-title">{t("chat.suggestions_title")}</p>
             <ul className="assistant__examples">
-              {tList("chat.suggestions").map((s) => (
+              {(suggestions?.length ? suggestions : tList("chat.suggestions")).map((s) => (
                 <li key={s}>
                   <button type="button" className="chip" onClick={() => prefill(s)}>
                     {s}

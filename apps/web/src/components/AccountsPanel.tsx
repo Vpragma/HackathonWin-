@@ -38,12 +38,15 @@ export function AccountsPanel({ items }: { items: AccountWithBalance[] }) {
                     <Money amount={balance.balance} currency={balance.currency} />
                   </dd>
                 </div>
-                <div className="account-row__available">
-                  <dt>{t("home.available")}</dt>
-                  <dd>
-                    <Money amount={balance.available} currency={balance.currency} />
-                  </dd>
-                </div>
+                {/* «Доступно» — только если отличается от остатка: повтор той же суммы ничего не говорит. */}
+                {balance.available !== balance.balance ? (
+                  <div className="account-row__available">
+                    <dt>{t("home.available")}</dt>
+                    <dd>
+                      <Money amount={balance.available} currency={balance.currency} />
+                    </dd>
+                  </div>
+                ) : null}
               </dl>
             ) : null}
           </li>

@@ -35,13 +35,10 @@ export function FactSource({ fact, steps, id }: { fact: Fact; steps: StepRecord[
   const step = steps.find((s) => s.id === fact.source_step_id);
   return (
     <div className="fact-source" id={id} data-source={fact.source ?? "bank"} role="note">
-      <div className="fact-source__label">
-        <BankText value={fact.label} />
-        {": "}
-        <span className="num">
-          {fact.value}
-          {fact.unit ? ` ${fact.unit}` : ""}
-        </span>
+      <BankText className="fact-source__label" value={fact.label} />
+      <div className="fact-source__value amount">
+        {fact.value}
+        {fact.unit ? ` ${fact.unit}` : ""}
       </div>
       <div className="fact-source__from">{t("chat.fact_source", { source: t(`route.sources.${fact.source ?? "bank"}`) })}</div>
       {step ? <div className="fact-source__step">{t("route.fact_step", { step: step.title || step.operation })}</div> : null}

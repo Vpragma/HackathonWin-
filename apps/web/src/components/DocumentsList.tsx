@@ -25,19 +25,20 @@ export function DocumentsList({ items }: { items: Document[] }) {
       ) : (
         <ul className="rows">
           {items.map((doc) => (
-            <li key={doc.id} className="doc-row" data-doc-status={doc.status} data-by={preparedBy(doc)}>
-              <Link className="doc-row__title" to={`/documents/${encodeURIComponent(doc.id)}`}>
-                {docTitle(doc)}
+            <li key={doc.id} data-by={preparedBy(doc)}>
+              {/* Вся строка — ссылка на документ; статус задаёт тон пунктира слева у ждущего подписи. */}
+              <Link className="doc-row" data-status={doc.status} to={`/documents/${encodeURIComponent(doc.id)}`}>
+                <span className="doc-row__title">{docTitle(doc)}</span>
+                <BankText className="doc-row__payee" value={doc.payee?.name ?? doc.title} />
+                <span className="doc-row__amount">{doc.amount ? <Money amount={doc.amount} currency={doc.currency ?? undefined} /> : null}</span>
+                <span className="doc-row__status">
+                  <MiniPath status={doc.status} />
+                  <StatusBadge status={doc.status} />
+                </span>
+                <time className="doc-row__date num" dateTime={doc.created_at}>
+                  {formatDate(doc.created_at)}
+                </time>
               </Link>
-              <BankText className="doc-row__payee" value={doc.payee?.name ?? doc.title} />
-              <span className="doc-row__amount">{doc.amount ? <Money amount={doc.amount} currency={doc.currency ?? undefined} /> : null}</span>
-              <span className="doc-row__status">
-                <MiniPath status={doc.status} />
-                <StatusBadge status={doc.status} />
-              </span>
-              <time className="doc-row__date num" dateTime={doc.created_at}>
-                {formatDate(doc.created_at)}
-              </time>
             </li>
           ))}
         </ul>

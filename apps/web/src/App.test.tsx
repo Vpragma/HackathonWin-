@@ -31,7 +31,7 @@ describe("вход и главный экран", () => {
     renderApp();
     await user.click(screen.getByRole("button", { name: t("login.demo_button") }));
 
-    expect(await screen.findByText("ИП Кравченко О. Н.")).toBeInTheDocument();
+    expect((await screen.findAllByText("ИП Кравченко О. Н.")).length).toBeGreaterThan(0);
     const accounts = await screen.findByRole("region", { name: t("home.accounts_title") });
     expect(within(accounts).getByText("BY97 XUCB 3013 0000 0001 0001 0001")).toBeInTheDocument();
     expect(within(accounts).getAllByText("3 870,40 BYN").length).toBeGreaterThan(0);
@@ -44,7 +44,7 @@ describe("вход и главный экран", () => {
     renderApp();
     await user.click(screen.getByRole("button", { name: t("login.demo_second_button") }));
 
-    expect(await screen.findByText("ИП Мельник Д. А.")).toBeInTheDocument();
+    expect((await screen.findAllByText("ИП Мельник Д. А.")).length).toBeGreaterThan(0);
     expect((await screen.findAllByText("512,75 BYN")).length).toBeGreaterThan(0);
     expect(screen.queryByText("ИП Кравченко О. Н.")).not.toBeInTheDocument();
     expect(screen.queryByText(/Белмебельторг/)).not.toBeInTheDocument();
@@ -77,7 +77,7 @@ describe("вход и главный экран", () => {
     await user.click(screen.getByRole("button", { name: t("login.demo_button") }));
     expect(await screen.findByText(t("home.load_error"))).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: t("actions.retry") }));
-    expect(await screen.findByText("ИП Кравченко О. Н.")).toBeInTheDocument();
+    expect((await screen.findAllByText("ИП Кравченко О. Н.")).length).toBeGreaterThan(0);
     expect(await screen.findByRole("region", { name: t("home.accounts_title") })).toBeInTheDocument();
   });
 
@@ -122,5 +122,22 @@ describe("вход и главный экран", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector("script")).toBeNull();
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
+  });
+
+  it("текст банка при неудачном входе человеку не показывается — только текст из texts/", async () => {
+    const api = createApi("mock");
+    const user = userEvent.setup();
+    api.bank.demoLogin = async () => {
+      throw new ApiError(404, { code: "NOT_FOUND", message: "Нет такого демо-клиента" });
+    };
+    renderApp(api);
+    await user.click(screen.getByRole("button", { name: t("login.demo_button") }));
+    expect(await screen.findByText(t("login.errors.demo_unavailable"))).toBeInTheDocument();
+    expect(screen.queryByText(/Нет такого демо-клиента/)).toBeNull();
+  });
+
+  it("название банка на экране входа — один раз", () => {
+    renderApp();
+    expect(screen.getAllByText(new RegExp(t("app.bank_name")))).toHaveLength(1);
   });
 });

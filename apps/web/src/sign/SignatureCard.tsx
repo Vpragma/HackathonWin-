@@ -13,7 +13,8 @@ import { formatMoney } from "../format/money";
 import { useSession } from "../session/SessionProvider";
 import { hasText, t } from "../texts";
 import { ChecksList } from "../chat/Answer";
-import { DocumentPath, isFinal } from "./DocumentPath";
+import { useNarrow } from "../components/useNarrow";
+import { DocumentPath, isFinal, pathResultText } from "./DocumentPath";
 
 type Load<T> = { status: "loading" } | { status: "error"; error: unknown } | { status: "ready"; value: T };
 
@@ -30,6 +31,20 @@ interface SignatureCardProps {
   onPrefill?: (text: string) => void;
   /** Пауза опроса статуса после подписи, мс. */
   pollMs?: number;
+  /**
+   * Карточка стоит у ворот маршрута в колонке помощника: путь документа рисует сам маршрут
+   * (ворота → «Принят банком» → «Исполнен»), карточке о нём рассказывать не нужно.
+   */
+  embedded?: boolean;
+  /** Документ банка и «статус неизвестен» — для маршрута за воротами. */
+  onDocument?: (doc: Document | null, statusUnknown: boolean) => void;
+}
+
+/** Платёжные документы подписываются «Подписать платёж»; остальное — «Подписать» (docs/07, раздел 5). */
+const PAYMENT_TYPES = new Set(["payment_order", "budget_payment", "own_transfer", "salary", "payment_schedule", "payment_template", "payment_batch"]);
+
+export function signLabel(doc: Pick<Document, "type">): string {
+  return PAYMENT_TYPES.has(doc.type ?? "payment_order") ? t("actions.sign_payment") : t("actions.sign");
 }
 
 type SignPhase = "idle" | "requesting" | "code" | "signing";
@@ -46,7 +61,7 @@ const BY_KEY = { agent: "sign.card.prepared_by.agent", mcp: "sign.card.prepared_
  * проверки — у помощника по номеру (GET /documents/{id}/checks). Из текста модели сюда не попадает ничего.
  * «Подписать» идёт в модуль подтверждения с sign_token, код человек переносит из окна «телефон» сам.
  */
-export function SignatureCard({ documentId, documentNumber, expectedFingerprint, onBankChanged, onAsk, onPrefill, pollMs = 1000 }: SignatureCardProps) {
+export function SignatureCard({ documentId, documentNumber, expectedFingerprint, onBankChanged, onAsk, onPrefill, pollMs = 1000, embedded = false, onDocument }: SignatureCardProps) {
   const { api, session, expire } = useSession();
   const [doc, setDoc] = useState<Load<Document>>({ status: "loading" });
   const [checks, setChecks] = useState<Load<DocumentChecks>>({ status: "loading" });
@@ -58,6 +73,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [statusUnknown, setStatusUnknown] = useState(false);
   const busy = useRef(false);
+  const narrow = useNarrow();
   const codeInput = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const codeId = useId();
@@ -103,6 +119,10 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
 
   const current = doc.status === "ready" ? doc.value : null;
   const status = current?.status;
+
+  useEffect(() => {
+    onDocument?.(current, statusUnknown);
+  }, [current, statusUnknown, onDocument]);
 
   // После подписи — опрос пути документа до конечного статуса (по sign_token, через модуль подтверждения).
   useEffect(() => {
@@ -279,12 +299,33 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           {t("sign.card.signed_line", { title, amount: formatMoney(d.total_debit ?? d.amount ?? "0.00", d.currency ?? "BYN") })}
         </p>
         {notice ? <NoticeLine notice={notice} onCheck={() => void loadDoc()} /> : null}
-        <DocumentPath
-          doc={d}
-          unknown={statusUnknown}
-          onCheckNow={() => void loadDoc()}
-          onWhyRejected={onAsk ? () => onAsk(t("sign.path.why_rejected_message", { doc_number: d.number })) : undefined}
-        />
+        {embedded ? (
+          <>
+            <p className="doc-path__result" role="status" aria-live="polite">
+              {pathResultText(d)}
+            </p>
+            {statusUnknown ? (
+              <div className="notice notice--warn">
+                <p>{t("sign.path.status_unknown")}</p>
+                <button type="button" className="button button--secondary" onClick={() => void loadDoc()}>
+                  {t("actions.check_status")}
+                </button>
+              </div>
+            ) : null}
+            {d.status === "REJECTED" && onAsk ? (
+              <button type="button" className="button button--secondary" onClick={() => onAsk(t("sign.path.why_rejected_message", { doc_number: d.number }))}>
+                {t("sign.path.why_rejected")}
+              </button>
+            ) : null}
+          </>
+        ) : (
+          <DocumentPath
+            doc={d}
+            unknown={statusUnknown}
+            onCheckNow={() => void loadDoc()}
+            onWhyRejected={onAsk ? () => onAsk(t("sign.path.why_rejected_message", { doc_number: d.number })) : undefined}
+          />
+        )}
         {(d.status === "CANCELLED" || d.status === "EXPIRED") && onAsk ? (
           <button type="button" className="button button--secondary" onClick={() => onAsk(t("sign.card.prepare_again_message", { doc_number: d.number }))}>
             {t("sign.card.prepare_again")}
@@ -307,6 +348,31 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   const checksReady = checks.status === "ready" && !checksStale;
   const canSign = !signBlocked && checksReady && phase === "idle";
   const payerIban = d.payer?.iban;
+
+  const actions = (
+    <div className={narrow ? "sign-card__actions sign-card__sticky" : "sign-card__actions"}>
+      <button
+        type="button"
+        className="button button--primary button--wide"
+        disabled={!canSign}
+        aria-busy={phase === "requesting"}
+        onClick={() => void requestCode()}
+      >
+        {phase === "requesting" ? t("sign.card.requesting_code") : signLabel(d)}
+      </button>
+      <div className="sign-card__secondary">
+        {onPrefill ? (
+          <button type="button" className="button button--text" onClick={() => onPrefill(t("sign.card.edit_prefill", { doc_number: d.number }))}>
+            {t("actions.edit")}
+          </button>
+        ) : null}
+        <button type="button" className="button button--text" onClick={() => setConfirmCancel(true)}>
+          {t("actions.cancel_payment")}
+        </button>
+      </div>
+      <p className="sign-card__muted">{t("sign.card.code_will_come")}</p>
+    </div>
+  );
 
   return (
     <section className="sign-card" aria-labelledby={titleId} data-doc-status={d.status}>
@@ -365,8 +431,13 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
                 <dt>{t("sign.fields.recipient_bank")}</dt>
                 <dd>
                   <BankText value={d.payee.bank_name} />
-                  {d.payee.bic ? <span className="num"> · {d.payee.bic}</span> : null}
                 </dd>
+              </div>
+            ) : null}
+            {d.payee?.bic ? (
+              <div className="fields__row">
+                <dt>{t("sign.fields.recipient_bic")}</dt>
+                <dd className="num">{d.payee.bic}</dd>
               </div>
             ) : null}
             {d.amount ? (
@@ -448,28 +519,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           ) : null}
 
           {phase === "idle" || phase === "requesting" ? (
-            <div className="sign-card__actions">
-              <button
-                type="button"
-                className="button button--primary button--wide"
-                disabled={!canSign}
-                aria-busy={phase === "requesting"}
-                onClick={() => void requestCode()}
-              >
-                {phase === "requesting" ? t("sign.card.requesting_code") : t("actions.sign")}
-              </button>
-              <div className="sign-card__secondary">
-                {onPrefill ? (
-                  <button type="button" className="button button--quiet" onClick={() => onPrefill(t("sign.card.edit_prefill", { doc_number: d.number }))}>
-                    {t("actions.edit")}
-                  </button>
-                ) : null}
-                <button type="button" className="button button--quiet" onClick={() => setConfirmCancel(true)}>
-                  {t("actions.cancel_payment")}
-                </button>
-              </div>
-              <p className="sign-card__muted">{t("sign.card.code_will_come")}</p>
-            </div>
+            narrow ? null : actions
           ) : (
             <form className="code-entry" onSubmit={(e) => void submitCode(e)}>
               <label htmlFor={codeId} className="code-entry__label">
@@ -490,15 +540,15 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
               />
               {challenge ? <p className="sign-card__muted">{t("sign.card.code_expires", { time: formatTime(challenge.expires_at) })}</p> : null}
               <button type="submit" className="button button--primary button--wide" disabled={phase === "signing" || code.length < 4} aria-busy={phase === "signing"}>
-                {phase === "signing" ? t("sign.card.signing") : t("actions.sign")}
+                {phase === "signing" ? t("sign.card.signing") : signLabel(d)}
               </button>
               <div className="sign-card__secondary">
-                <button type="button" className="button button--quiet" disabled={phase === "signing"} onClick={() => void requestCode()}>
+                <button type="button" className="button button--text" disabled={phase === "signing"} onClick={() => void requestCode()}>
                   {t("sign.code_step.resend")}
                 </button>
                 <button
                   type="button"
-                  className="button button--quiet"
+                  className="button button--text"
                   disabled={phase === "signing"}
                   onClick={() => {
                     setPhase("idle");
@@ -533,6 +583,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           ) : null}
         </div>
       </div>
+      {narrow && (phase === "idle" || phase === "requesting") ? actions : null}
     </section>
   );
 }

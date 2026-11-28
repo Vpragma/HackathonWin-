@@ -1,4 +1,8 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { BankText } from "../components/BankText";
+import { formatDate } from "../format/date";
+import { formatMoney } from "../format/money";
+import { t, tList } from "../texts";
 import { AccountsPanel } from "../components/AccountsPanel";
 import { AppHeader } from "../components/AppHeader";
 import { DocumentsList } from "../components/DocumentsList";
@@ -6,7 +10,6 @@ import { TransactionsList } from "../components/TransactionsList";
 import { ChatPanel } from "../chat/ChatPanel";
 import { PhoneWindow } from "../sign/PhoneWindow";
 import { useSession } from "../session/SessionProvider";
-import { t } from "../texts";
 import { useBankOverview } from "./useBankOverview";
 
 type Tab = "accounts" | "documents" | "assistant";
@@ -25,6 +28,19 @@ export function HomeScreen() {
   const [tab, setTab] = useState<Tab>("accounts");
   // Помощник подготовил черновик или человек подписал — данные банка перечитываются (без мерцания).
   const bankChanged = useCallback(() => setRefreshKey((n) => n + 1), []);
+
+  // Подсказки помощнику из данных банка (work/DESIGN.md, 6.12): документ на подписи, последнее списание.
+  const suggestions = useMemo(() => {
+    const out: string[] = [];
+    if (state.status === "ready") {
+      const waiting = state.data.documents.find((d) => d.status === "AWAITING_SIGNATURE" || d.status === "DRAFT");
+      if (waiting) out.push(t("chat.suggest.document", { doc_number: waiting.number }));
+      const debit = state.data.transactions.find((tr) => tr.direction === "debit");
+      if (debit) out.push(t("chat.suggest.debit", { amount: formatMoney(debit.amount, debit.currency), date: formatDate(debit.booked_at) }));
+    }
+    for (const s of tList("chat.suggestions")) if (out.length < 3) out.push(s);
+    return out;
+  }, [state]);
   if (!session) return null;
 
   return (
@@ -48,6 +64,11 @@ export function HomeScreen() {
         {state.status === "ready" ? (
           <>
             <div className="home__section home__section--accounts">
+              {/* На 390 шапка в одну строку: имя ИП и УНП — здесь, над счетами. */}
+              <p className="client-strip">
+                <BankText className="client-strip__name" value={session.client.short_name} />
+                <span className="client-strip__unp num">{t("home.client_unp", { unp: session.client.unp })}</span>
+              </p>
               <AccountsPanel items={state.data.accounts} />
               <TransactionsList items={state.data.transactions} />
             </div>
@@ -59,7 +80,7 @@ export function HomeScreen() {
       </main>
 
       <div className="home__assistant">
-        <ChatPanel onBankChanged={bankChanged} />
+        <ChatPanel onBankChanged={bankChanged} suggestions={suggestions} />
       </div>
 
       <nav className="tabbar" aria-label={t("nav.menu")}>
