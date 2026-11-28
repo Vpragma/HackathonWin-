@@ -38,7 +38,11 @@ test("вход демо-ИП и главный экран банка с помо
   await expect(input).toBeVisible();
   await input.fill("Сколько у меня денег?");
   await page.getByRole("button", { name: "Отправить" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Помощник сейчас недоступен" })).toBeVisible();
+  // Итог ответа: цифры — ссылки на факты; нажатие раскрывает источник.
+  const fact = page.locator(".fact-link").first();
+  await expect(fact).toBeVisible();
+  await fact.click();
+  await expect(page.locator(".fact-source")).toContainText("данные банка");
   await snap(page, info, "03-assistant");
 });
 

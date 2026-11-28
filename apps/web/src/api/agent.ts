@@ -1,0 +1,126 @@
+import type {
+  AgentResponse,
+  ChatRequest,
+  DocumentChecks,
+  SessionHistory,
+  StepRecord,
+  PlanStep,
+  StreamError,
+  StreamState,
+} from "../contracts/agent_response";
+import type { CodeChallenge, Document } from "../contracts/bank";
+import { config } from "../config";
+import { ApiError } from "./errors";
+import { requestJson } from "./http";
+import { readSse, type SseResult } from "./sse";
+
+/** События потока POST /v1/chat/stream (CONTRACTS.md, раздел 6). */
+export type ChatStreamEvent =
+  | { type: "state"; data: StreamState; id?: string }
+  | { type: "plan"; data: { plan: PlanStep[] }; id?: string }
+  | { type: "step"; data: { step: StepRecord }; id?: string }
+  | { type: "answer"; data: AgentResponse; id?: string }
+  | { type: "error"; data: StreamError; id?: string };
+
+export interface ConfirmSignInput {
+  fingerprint: string;
+  challenge_id?: string;
+  code?: string;
+}
+
+/**
+ * Помощник и модуль подтверждения. Чат и проверки — с access_token; подтверждение — с sign_token и только
+ * по нажатию человека. phone_token сюда не передаётся никогда.
+ */
+export interface AgentApi {
+  streamChat(accessToken: string, req: ChatRequest, onEvent: (e: ChatStreamEvent) => void, signal?: AbortSignal): Promise<SseResult>;
+  getTurn(accessToken: string, traceId: string): Promise<AgentResponse | null>;
+  getSession(accessToken: string, sessionId: string): Promise<SessionHistory>;
+  getDocumentChecks(accessToken: string, documentId: string): Promise<DocumentChecks>;
+  confirmCode(signToken: string, documentId: string, fingerprint: string, idempotencyKey: string): Promise<CodeChallenge>;
+  confirmSign(signToken: string, documentId: string, input: ConfirmSignInput, idempotencyKey: string): Promise<Document>;
+  confirmStatus(signToken: string, documentId: string): Promise<Document>;
+}
+
+const enc = encodeURIComponent;
+
+export const agentPaths = {
+  chatStream: "/chat/stream",
+  turn: (traceId: string) => `/chat/turns/${enc(traceId)}`,
+  session: (sessionId: string) => `/sessions/${enc(sessionId)}`,
+  checks: (documentId: string) => `/documents/${enc(documentId)}/checks`,
+  confirmCode: (documentId: string) => `/confirm/${enc(documentId)}/code`,
+  confirmSign: (documentId: string) => `/confirm/${enc(documentId)}/sign`,
+  confirmStatus: (documentId: string) => `/confirm/${enc(documentId)}/status`,
+} as const;
+
+const KNOWN = new Set(["state", "plan", "step", "answer", "error"]);
+
+/** Разбор одного события потока; неизвестные и испорченные события пропускаются. */
+export function toChatEvent(event: string, data: string, id?: string): ChatStreamEvent | null {
+  if (!KNOWN.has(event)) return null;
+  try {
+    return { type: event, data: JSON.parse(data), id } as ChatStreamEvent;
+  } catch {
+    return null;
+  }
+}
+
+export function createHttpAgentApi(base: string = config.agentBase): AgentApi {
+  return {
+    async streamChat(token, req, onEvent, signal) {
+      let res: Response;
+      try {
+        res = await fetch(`${base}${agentPaths.chatStream}`, {
+          method: "POST",
+          headers: {
+            Accept: "text/event-stream",
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+            "X-Channel": "web",
+          },
+          body: JSON.stringify({ ...req, channel: "web" }),
+          signal,
+          credentials: "same-origin",
+        });
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") throw err;
+        throw new ApiError(0, null, "network");
+      }
+      if (!res.ok || !res.body) {
+        let body: unknown = null;
+        try {
+          body = await res.json();
+        } catch {
+          body = null;
+        }
+        const error = body && typeof body === "object" && "error" in body ? (body as { error: object }).error : null;
+        throw new ApiError(res.status, error as never, res.statusText);
+      }
+      return readSse(
+        res.body,
+        (ev) => {
+          const parsed = toChatEvent(ev.event, ev.data, ev.id);
+          if (parsed) onEvent(parsed);
+        },
+        signal,
+      );
+    },
+    async getTurn(token, traceId) {
+      try {
+        return await requestJson<AgentResponse>(base, agentPaths.turn(traceId), { token });
+      } catch (err) {
+        // 404 — помощник ещё работает над запросом (CONTRACTS.md, раздел 6).
+        if (err instanceof ApiError && err.status === 404) return null;
+        throw err;
+      }
+    },
+    getSession: (token, sessionId) => requestJson<SessionHistory>(base, agentPaths.session(sessionId), { token }),
+    getDocumentChecks: (token, id) => requestJson<DocumentChecks>(base, agentPaths.checks(id), { token }),
+    confirmCode: (signToken, id, fingerprint, key) =>
+      requestJson<CodeChallenge>(base, agentPaths.confirmCode(id), { method: "POST", token: signToken, body: { fingerprint }, idempotencyKey: key }),
+    confirmSign: (signToken, id, input, key) =>
+      requestJson<Document>(base, agentPaths.confirmSign(id), { method: "POST", token: signToken, body: input, idempotencyKey: key }),
+    confirmStatus: (signToken, id) => requestJson<Document>(base, agentPaths.confirmStatus(id), { token: signToken }),
+  };
+}

@@ -414,7 +414,7 @@ export type Id7 = string;
 export type Purpose2 = string;
 
 /**
- * Версия контрактов 1.3. Источник — apps/common/bank.py
+ * Версия контрактов 2.0. Источник — apps/common/bank.py
  */
 /**
  * This interface was referenced by `BankRoot`'s JSON-Schema

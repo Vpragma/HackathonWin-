@@ -82,6 +82,10 @@ export function hasText(key: string): key is TextKey {
   return typeof lookup(key) === "string";
 }
 
+export function hasAgentText(key: string): key is AgentTextKey {
+  return typeof lookup(key, agent) === "string";
+}
+
 /** Текст из texts/agent.ru.json: статусы документа, разделы ответа, ошибки по кодам. */
 export function tAgent(key: AgentTextKey, params: TextParams = {}): string {
   const value = lookup(key, agent);

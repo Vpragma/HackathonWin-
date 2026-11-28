@@ -29,7 +29,7 @@ export type Title = string;
 export type Wave = 1 | 2 | 3;
 
 /**
- * Версия контрактов 1.3. Источник — apps/common/operations.py
+ * Версия контрактов 2.0. Источник — apps/common/operations.py
  */
 /**
  * Описание операции для людей и клиентов: экран «Карта возможностей», MCP, админ-панель.

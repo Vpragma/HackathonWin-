@@ -1,0 +1,93 @@
+import { useEffect, useRef, useState } from "react";
+import { ApiError } from "../api/errors";
+import type { PhoneMessage } from "../contracts/bank";
+import { BankText } from "../components/BankText";
+import { formatTime } from "../format/date";
+import { useSession } from "../session/SessionProvider";
+import { t } from "../texts";
+
+/** «482913» → «482 913»: крупно и по группам, чтобы человек перенёс код сам. */
+export function groupCode(code: string): string {
+  return code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
+}
+
+/**
+ * Окно «телефон» (work/DESIGN.md, 6.4): в демо так приходит SMS. Это «другое устройство»: читает сообщения
+ * банка только с phone_token, сам код никуда не передаёт и в поле ввода не подставляет.
+ */
+export function PhoneWindow({ pollMs = 1500, collapseMs = 30_000 }: { pollMs?: number; collapseMs?: number }) {
+  const { api, session } = useSession();
+  const [messages, setMessages] = useState<PhoneMessage[]>([]);
+  const [open, setOpen] = useState(false);
+  const lastId = useRef<string | undefined>(undefined);
+  const phoneToken = session?.phone_token;
+
+  useEffect(() => {
+    if (!phoneToken) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      try {
+        const fresh = await api.bank.phoneMessages(phoneToken, lastId.current);
+        if (!stopped && fresh.length) {
+          lastId.current = fresh[fresh.length - 1].id;
+          setMessages((all) => [...all, ...fresh].slice(-5));
+          setOpen(true);
+        }
+      } catch (err) {
+        // Телефон молчит, если банк не ответил; пропуск истёк — им займётся основной экран.
+        if (err instanceof ApiError && err.isUnauthorized) stopped = true;
+      }
+      if (!stopped) timer = setTimeout(tick, pollMs);
+    };
+    void tick();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [api, phoneToken, pollMs]);
+
+  const latest = messages[messages.length - 1];
+
+  // Как уведомление: новое сообщение раскрывает окно, через полминуты оно сворачивается до заголовка.
+  useEffect(() => {
+    if (!open || !latest) return;
+    const timer = setTimeout(() => setOpen(false), collapseMs);
+    return () => clearTimeout(timer);
+  }, [open, latest, collapseMs]);
+
+  return (
+    <aside className="phone" data-has={latest ? "true" : undefined} aria-label={t("phone.demo_title")}>
+      <button type="button" className="phone__head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <span className="phone__title">{t("phone.demo_title")}</span>
+        {latest ? (
+          <time className="phone__time num" dateTime={latest.received_at}>
+            {formatTime(latest.received_at)}
+          </time>
+        ) : null}
+      </button>
+      {open ? (
+        <div className="phone__body" aria-live="polite">
+          {latest ? (
+            <div className="phone__message">
+              <p className="phone__sender">
+                <BankText value={latest.sender} />
+              </p>
+              <p className="phone__text">
+                <BankText value={latest.text} />
+              </p>
+              {latest.code ? (
+                <p className="phone__code num" aria-label={`${t("phone.code_label")}: ${latest.code}`}>
+                  {groupCode(latest.code)}
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <p className="phone__empty">{t("phone.empty")}</p>
+          )}
+          <p className="phone__hint">{t("phone.hint")}</p>
+        </div>
+      ) : null}
+    </aside>
+  );
+}

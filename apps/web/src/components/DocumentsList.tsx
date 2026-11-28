@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import type { Document } from "../contracts/bank";
 import { formatDate } from "../format/date";
+import { MiniPath } from "../sign/DocumentPath";
 import { t } from "../texts";
 import { BankText } from "./BankText";
 import { docTitle } from "./docTitle";
@@ -12,6 +13,7 @@ export function preparedBy(doc: Pick<Document, "created_via">): "agent" | "human
   return doc.created_via === "web" ? "human" : "agent";
 }
 
+/** Документы строками табло: номер, получатель, сумма, мини-путь из пяти точек и слово статуса. */
 export function DocumentsList({ items }: { items: Document[] }) {
   return (
     <section className="panel documents" aria-labelledby="documents-title">
@@ -21,20 +23,19 @@ export function DocumentsList({ items }: { items: Document[] }) {
       {items.length === 0 ? (
         <p className="empty">{t("home.documents_empty")}</p>
       ) : (
-        <ul className="doc-list">
+        <ul className="rows">
           {items.map((doc) => (
-            <li key={doc.id} className="doc-list__item" data-doc-status={doc.status} data-by={preparedBy(doc)}>
-              <div className="doc-list__head">
-                <Link className="doc-list__title" to={`/documents/${encodeURIComponent(doc.id)}`}>
-                  {docTitle(doc)}
-                </Link>
+            <li key={doc.id} className="doc-row" data-doc-status={doc.status} data-by={preparedBy(doc)}>
+              <Link className="doc-row__title" to={`/documents/${encodeURIComponent(doc.id)}`}>
+                {docTitle(doc)}
+              </Link>
+              <BankText className="doc-row__payee" value={doc.payee?.name ?? doc.title} />
+              <span className="doc-row__amount">{doc.amount ? <Money amount={doc.amount} currency={doc.currency ?? undefined} /> : null}</span>
+              <span className="doc-row__status">
+                <MiniPath status={doc.status} />
                 <StatusBadge status={doc.status} />
-              </div>
-              <div className="doc-list__body">
-                <BankText className="doc-list__payee" value={doc.payee?.name ?? doc.title} />
-                {doc.amount ? <Money amount={doc.amount} currency={doc.currency ?? undefined} /> : null}
-              </div>
-              <time className="doc-list__date num" dateTime={doc.created_at}>
+              </span>
+              <time className="doc-row__date num" dateTime={doc.created_at}>
                 {formatDate(doc.created_at)}
               </time>
             </li>

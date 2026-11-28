@@ -26,6 +26,8 @@ export interface BankApi {
   listTransactions(accessToken: string, accountId: string, limit?: number): Promise<Transaction[]>;
   listDocuments(accessToken: string, limit?: number): Promise<Document[]>;
   getDocument(accessToken: string, documentId: string): Promise<Document>;
+  /** Отмена черновика кнопкой человека — напрямую в банке (CONTRACTS.md, раздел 6). */
+  cancelDocument(accessToken: string, documentId: string, idempotencyKey: string): Promise<Document>;
   phoneMessages(phoneToken: string, afterId?: string): Promise<PhoneMessage[]>;
 }
 
@@ -41,6 +43,7 @@ export const bankPaths = {
   transactions: (id: string, limit: number) => `/accounts/${enc(id)}/transactions?limit=${limit}`,
   documents: (limit: number) => `/documents?limit=${limit}`,
   document: (id: string) => `/documents/${enc(id)}`,
+  cancel: (id: string) => `/documents/${enc(id)}/cancel`,
   phoneMessages: (after?: string) => (after ? `/phone/messages?after=${enc(after)}` : "/phone/messages"),
 } as const;
 
@@ -56,6 +59,8 @@ export function createHttpBankApi(base: string = config.bankBase): BankApi {
     listDocuments: async (token, limit = 20) =>
       itemsOf(await requestJson<Page<Document>>(base, bankPaths.documents(limit), { token })),
     getDocument: (token, id) => requestJson<Document>(base, bankPaths.document(id), { token }),
+    cancelDocument: (token, id, key) =>
+      requestJson<Document>(base, bankPaths.cancel(id), { method: "POST", token, body: {}, idempotencyKey: key }),
     phoneMessages: async (phoneToken, after) =>
       itemsOf(await requestJson<Page<PhoneMessage>>(base, bankPaths.phoneMessages(after), { token: phoneToken })),
   };

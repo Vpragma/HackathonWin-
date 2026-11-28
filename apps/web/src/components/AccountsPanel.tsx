@@ -16,28 +16,29 @@ const KIND_KEY = {
   deposit: "home.account_types.deposit",
 } as const;
 
+/** Счета строками выписки: название и IBAN слева, остаток справа, главный счёт — крупно. */
 export function AccountsPanel({ items }: { items: AccountWithBalance[] }) {
   return (
     <section className="panel accounts" aria-labelledby="accounts-title">
       <h2 id="accounts-title" className="panel__title">
         {t("home.accounts_title")}
       </h2>
-      <ul className="accounts__list">
+      <ul className="rows">
         {items.map(({ account, balance }) => (
-          <li key={account.id} className="account" data-default={account.is_default ? "true" : undefined}>
-            <div className="account__name">
-              {account.title ? <BankText value={account.title} /> : t(KIND_KEY[account.kind])}
+          <li key={account.id} className="account-row" data-default={account.is_default ? "true" : undefined}>
+            <div className="account-row__who">
+              <div className="account-row__name">{account.title ? <BankText value={account.title} /> : t(KIND_KEY[account.kind])}</div>
+              <div className="account-row__iban iban">{formatIban(account.iban)}</div>
             </div>
-            <div className="account__iban iban">{formatIban(account.iban)}</div>
             {balance ? (
-              <dl className="account__figures">
-                <div className="account__figure account__figure--main">
-                  <dt>{t("home.balance")}</dt>
+              <dl className="account-row__figures">
+                <div className="account-row__balance">
+                  <dt className="visually-hidden">{t("home.balance")}</dt>
                   <dd>
-                    <Money amount={balance.balance} currency={balance.currency} className="account__balance" />
+                    <Money amount={balance.balance} currency={balance.currency} />
                   </dd>
                 </div>
-                <div className="account__figure">
+                <div className="account-row__available">
                   <dt>{t("home.available")}</dt>
                   <dd>
                     <Money amount={balance.available} currency={balance.currency} />

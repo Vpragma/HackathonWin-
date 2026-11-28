@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { AccountsPanel } from "../components/AccountsPanel";
 import { AppHeader } from "../components/AppHeader";
-import { AssistantPanel } from "../components/AssistantPanel";
 import { DocumentsList } from "../components/DocumentsList";
 import { TransactionsList } from "../components/TransactionsList";
+import { ChatPanel } from "../chat/ChatPanel";
+import { PhoneWindow } from "../sign/PhoneWindow";
 import { useSession } from "../session/SessionProvider";
 import { t } from "../texts";
 import { useBankOverview } from "./useBankOverview";
@@ -19,8 +20,11 @@ const TABS: { id: Tab; label: () => string }[] = [
 /** Главный экран банка: счета, операции, документы и помощник как часть экрана. */
 export function HomeScreen() {
   const { session, logout } = useSession();
-  const { state, reload } = useBankOverview();
+  const [refreshKey, setRefreshKey] = useState(0);
+  const { state, reload } = useBankOverview(refreshKey);
   const [tab, setTab] = useState<Tab>("accounts");
+  // Помощник подготовил черновик или человек подписал — данные банка перечитываются (без мерцания).
+  const bankChanged = useCallback(() => setRefreshKey((n) => n + 1), []);
   if (!session) return null;
 
   return (
@@ -55,22 +59,18 @@ export function HomeScreen() {
       </main>
 
       <div className="home__assistant">
-        <AssistantPanel />
+        <ChatPanel onBankChanged={bankChanged} />
       </div>
 
       <nav className="tabbar" aria-label={t("nav.menu")}>
         {TABS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className="tabbar__item"
-            aria-pressed={tab === item.id}
-            onClick={() => setTab(item.id)}
-          >
+          <button key={item.id} type="button" className="tabbar__item" aria-pressed={tab === item.id} onClick={() => setTab(item.id)}>
             {item.label()}
           </button>
         ))}
       </nav>
+
+      <PhoneWindow />
     </div>
   );
 }

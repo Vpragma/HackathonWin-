@@ -75,7 +75,7 @@ export type Turn = number;
 export type User = string;
 
 /**
- * Версия контрактов 1.3. Источник — apps/common/journal.py
+ * Версия контрактов 2.0. Источник — apps/common/journal.py
  */
 /**
  * This interface was referenced by `JournalRoot`'s JSON-Schema

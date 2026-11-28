@@ -376,7 +376,7 @@ export type TraceId4 = string;
 export type Turn2 = number;
 
 /**
- * Версия контрактов 1.3. Источник — apps/common/agent_response.py
+ * Версия контрактов 2.0. Источник — apps/common/agent_response.py
  */
 /**
  * Ответ помощника целиком.

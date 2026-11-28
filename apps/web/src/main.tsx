@@ -6,6 +6,7 @@ import "./design/base.css";
 // Направление дизайна (?theme=chernila|sverka|marshrut|neutral) — модуль дизайнера.
 import "./design/theme";
 import "./styles/app.css";
+import "./styles/chat.css";
 import { App } from "./App";
 import { createApi } from "./api";
 import { config } from "./config";

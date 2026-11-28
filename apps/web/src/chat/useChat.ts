@@ -1,0 +1,238 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { AgentApi, ChatStreamEvent } from "../api/agent";
+import { ApiError } from "../api/errors";
+import type { AgentResponse, PlanStep, RequestState, StepRecord, StreamError, TurnRecord } from "../contracts/agent_response";
+
+/**
+ * Одна реплика человека и всё, что помощник по ней прислал. Фаза:
+ * streaming — идёт поток; recovering — связь прервалась, спрашиваем итог по trace_id (реплику повторно не шлём);
+ * done — есть ответ; lost — итог узнать не удалось; failed — сообщение не ушло или сервис сообщил о сбое.
+ */
+export interface ChatTurn {
+  key: string;
+  text: string;
+  optionId?: string;
+  askedAt: string;
+  traceId?: string;
+  state?: RequestState;
+  plan: PlanStep[];
+  steps: StepRecord[];
+  answer?: AgentResponse;
+  phase: "streaming" | "recovering" | "done" | "lost" | "failed";
+  /** Сколько раз помощник ответил «ещё работаю» при восстановлении. */
+  recoverTries: number;
+  failure?: { kind: "send" | "service"; error?: StreamError };
+}
+
+export interface UseChatOptions {
+  agent: AgentApi;
+  accessToken: string;
+  onUnauthorized: () => void;
+  /** Ответ пришёл: можно обновить данные банка (например, появился черновик). */
+  onAnswer?: (answer: AgentResponse) => void;
+  /** Паузы между вопросами «чем закончился запрос» после обрыва, мс. */
+  recoverDelaysMs?: number[];
+  storage?: Storage;
+}
+
+const SESSION_KEY = "hw.chat.session.v1";
+const DEFAULT_DELAYS = [700, 1000, 1500, 2000, 3000, 3000, 5000, 5000, 5000];
+
+let localSeq = 0;
+
+function upsertStep(steps: StepRecord[], step: StepRecord): StepRecord[] {
+  const i = steps.findIndex((s) => s.id === step.id);
+  if (i < 0) return [...steps, step];
+  const next = steps.slice();
+  next[i] = step;
+  return next;
+}
+
+export function applyEvent(turn: ChatTurn, e: ChatStreamEvent): ChatTurn {
+  switch (e.type) {
+    case "state":
+      return { ...turn, traceId: e.data.trace_id, state: e.data.state };
+    case "plan":
+      // План приходит целиком и при пересборке — снова целиком: рисуем заново.
+      return { ...turn, plan: e.data.plan };
+    case "step":
+      return { ...turn, steps: upsertStep(turn.steps, e.data.step) };
+    case "answer":
+      return {
+        ...turn,
+        traceId: e.data.trace_id,
+        answer: e.data,
+        plan: e.data.plan?.length ? e.data.plan : turn.plan,
+        steps: e.data.steps?.length ? e.data.steps : turn.steps,
+        state: e.data.state ?? turn.state,
+        phase: "done",
+      };
+    case "error":
+      return { ...turn, phase: "failed", failure: { kind: "service", error: e.data } };
+  }
+}
+
+function fromRecord(r: TurnRecord): ChatTurn {
+  return {
+    key: `t${++localSeq}`,
+    text: r.user_message,
+    optionId: r.option_id ?? undefined,
+    askedAt: r.created_at,
+    traceId: r.trace_id,
+    plan: r.response?.plan ?? [],
+    steps: r.response?.steps ?? [],
+    answer: r.response ?? undefined,
+    phase: r.response ? "done" : "recovering",
+    recoverTries: 0,
+  };
+}
+
+export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverDelaysMs = DEFAULT_DELAYS, storage = sessionStorage }: UseChatOptions) {
+  const [turns, setTurns] = useState<ChatTurn[]>([]);
+  const [sessionId, setSessionId] = useState<string | null>(() => storage.getItem(SESSION_KEY));
+  const busyRef = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const alive = useRef(true);
+  const callbacks = useRef({ onUnauthorized, onAnswer });
+  callbacks.current = { onUnauthorized, onAnswer };
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const update = useCallback((key: string, fn: (t: ChatTurn) => ChatTurn) => {
+    if (!alive.current) return;
+    setTurns((all) => all.map((t) => (t.key === key ? fn(t) : t)));
+  }, []);
+
+  const rememberSession = useCallback(
+    (id: string | undefined) => {
+      if (!id) return;
+      storage.setItem(SESSION_KEY, id);
+      setSessionId(id);
+    },
+    [storage],
+  );
+
+  const handleError = useCallback((err: unknown) => {
+    if (err instanceof ApiError && err.isUnauthorized) {
+      callbacks.current.onUnauthorized();
+      return true;
+    }
+    return false;
+  }, []);
+
+  /** Обрыв связи: спрашиваем итог по trace_id, пока помощник не ответит или не кончатся попытки. */
+  const recover = useCallback(
+    async (key: string, traceId: string) => {
+      update(key, (t) => ({ ...t, phase: "recovering" }));
+      for (let i = 0; i <= recoverDelaysMs.length; i++) {
+        if (!alive.current) return;
+        try {
+          const answer = await agent.getTurn(accessToken, traceId);
+          if (answer) {
+            update(key, (t) => applyEvent(t, { type: "answer", data: answer }));
+            rememberSession(answer.session_id);
+            callbacks.current.onAnswer?.(answer);
+            return;
+          }
+          update(key, (t) => ({ ...t, recoverTries: t.recoverTries + 1 }));
+        } catch (err) {
+          if (handleError(err)) return;
+          // Сеть ещё не вернулась — пробуем снова после паузы.
+        }
+        if (i < recoverDelaysMs.length) await new Promise((r) => setTimeout(r, recoverDelaysMs[i]));
+      }
+      update(key, (t) => ({ ...t, phase: "lost" }));
+    },
+    [agent, accessToken, recoverDelaysMs, update, rememberSession, handleError],
+  );
+
+  const send = useCallback(
+    async (text: string, optionId?: string) => {
+      const message = text.trim();
+      if ((!message && !optionId) || busyRef.current) return;
+      busyRef.current = true;
+      setBusy(true);
+      const key = `t${++localSeq}`;
+      const turn: ChatTurn = { key, text: message, optionId, askedAt: new Date().toISOString(), plan: [], steps: [], phase: "streaming", recoverTries: 0 };
+      setTurns((all) => [...all, turn]);
+
+      let traceId: string | undefined;
+      let answered = false;
+      let serviceError = false;
+      try {
+        await agent.streamChat(accessToken, { message, session_id: sessionId, option_id: optionId ?? null, channel: "web" }, (e) => {
+          if (e.type === "state") {
+            traceId = e.data.trace_id;
+            rememberSession(e.data.session_id);
+          }
+          if (e.type === "answer") {
+            answered = true;
+            traceId = e.data.trace_id;
+            rememberSession(e.data.session_id);
+            callbacks.current.onAnswer?.(e.data);
+          }
+          if (e.type === "error") serviceError = true;
+          update(key, (t) => applyEvent(t, e));
+        });
+        if (!answered && !serviceError) {
+          if (traceId) await recover(key, traceId);
+          else update(key, (t) => ({ ...t, phase: "failed", failure: { kind: "send" } }));
+        }
+      } catch (err) {
+        if (!handleError(err)) {
+          // Реплика могла дойти: если знаем её след — узнаём итог, а не отправляем заново.
+          if (traceId) await recover(key, traceId);
+          else update(key, (t) => ({ ...t, phase: "failed", failure: { kind: "send" } }));
+        }
+      } finally {
+        busyRef.current = false;
+        if (alive.current) setBusy(false);
+      }
+    },
+    [agent, accessToken, sessionId, update, recover, rememberSession, handleError],
+  );
+
+  /** После перезагрузки страницы — история диалога; незаконченные реплики дочитываем по trace_id. */
+  useEffect(() => {
+    const id = storage.getItem(SESSION_KEY);
+    if (!id) return;
+    let cancelled = false;
+    agent.getSession(accessToken, id).then(
+      (history) => {
+        if (cancelled) return;
+        const restored = (history.turns ?? []).map(fromRecord);
+        setTurns(restored);
+        for (const t of restored) if (t.phase === "recovering" && t.traceId) void recover(t.key, t.traceId);
+      },
+      (err: unknown) => {
+        if (cancelled || handleError(err)) return;
+        // Диалог не нашёлся (например, другой вход) — начинаем новый.
+        storage.removeItem(SESSION_KEY);
+        setSessionId(null);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+    // Только при входе: история нужна один раз.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accessToken]);
+
+  const newDialog = useCallback(() => {
+    if (busyRef.current) return;
+    storage.removeItem(SESSION_KEY);
+    setSessionId(null);
+    setTurns([]);
+  }, [storage]);
+
+  return { turns, busy, send, sessionId, newDialog };
+}
+
+export function clearChatSession(storage: Storage = sessionStorage): void {
+  storage.removeItem(SESSION_KEY);
+}

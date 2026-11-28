@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Api, DemoProfile } from "../api";
 import type { LoginResult } from "../contracts/bank";
+import { clearChatSession } from "../chat/useChat";
 
 // Кто спрашивает, определяет вход в банк (пропуск сессии), а не текст сообщения.
 // Пропуски живут только в этой вкладке (sessionStorage) и уходят в заголовке Authorization.
@@ -36,7 +37,11 @@ export function SessionProvider({ api, children }: { api: Api; children: ReactNo
 
   const store = useCallback((value: LoginResult | null) => {
     if (value) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(value));
-    else sessionStorage.removeItem(STORAGE_KEY);
+    else {
+      sessionStorage.removeItem(STORAGE_KEY);
+      // Диалог принадлежит тому, кто вошёл: при выходе он не переходит к следующему входу.
+      clearChatSession();
+    }
     setSession(value);
   }, []);
 

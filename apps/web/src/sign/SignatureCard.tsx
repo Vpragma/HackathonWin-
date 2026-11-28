@@ -1,0 +1,551 @@
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { ApiError } from "../api/errors";
+import { newIdempotencyKey } from "../api/http";
+import type { Check, DocumentChecks } from "../contracts/agent_response";
+import type { CodeChallenge, Document } from "../contracts/bank";
+import { BankText } from "../components/BankText";
+import { docTitle } from "../components/docTitle";
+import { Money } from "../components/Money";
+import { StatusBadge } from "../components/StatusBadge";
+import { formatDate, formatTime } from "../format/date";
+import { formatIban, shortIban } from "../format/iban";
+import { formatMoney } from "../format/money";
+import { useSession } from "../session/SessionProvider";
+import { hasText, t } from "../texts";
+import { ChecksList } from "../chat/Answer";
+import { DocumentPath, isFinal } from "./DocumentPath";
+
+type Load<T> = { status: "loading" } | { status: "error"; error: unknown } | { status: "ready"; value: T };
+
+interface SignatureCardProps {
+  documentId: string;
+  /** Номер из pending_action — только чтобы сказать, какой документ не удалось получить. */
+  documentNumber?: string;
+  /** Отпечаток из pending_action — только для сверки с тем, что вернёт банк. */
+  expectedFingerprint?: string;
+  onBankChanged?: () => void;
+  /** Реплика помощнику («Почему отклонили?», «Подготовить заново»). */
+  onAsk?: (text: string) => void;
+  /** Текст в поле ввода чата («Изменить»). */
+  onPrefill?: (text: string) => void;
+  /** Пауза опроса статуса после подписи, мс. */
+  pollMs?: number;
+}
+
+type SignPhase = "idle" | "requesting" | "code" | "signing";
+interface Notice {
+  text: string;
+  tone: "warn" | "danger";
+  checkStatus?: boolean;
+}
+
+const BY_KEY = { agent: "sign.card.prepared_by.agent", mcp: "sign.card.prepared_by.mcp", telegram: "sign.card.prepared_by.telegram", web: "sign.card.prepared_by.web" } as const;
+
+/**
+ * Карточка подписи (work/DESIGN.md, 6.3–6.4). Все поля — из банка по номеру документа (GET /documents/{id}),
+ * проверки — у помощника по номеру (GET /documents/{id}/checks). Из текста модели сюда не попадает ничего.
+ * «Подписать» идёт в модуль подтверждения с sign_token, код человек переносит из окна «телефон» сам.
+ */
+export function SignatureCard({ documentId, documentNumber, expectedFingerprint, onBankChanged, onAsk, onPrefill, pollMs = 1000 }: SignatureCardProps) {
+  const { api, session, expire } = useSession();
+  const [doc, setDoc] = useState<Load<Document>>({ status: "loading" });
+  const [checks, setChecks] = useState<Load<DocumentChecks>>({ status: "loading" });
+  const [fpAck, setFpAck] = useState(false);
+  const [phase, setPhase] = useState<SignPhase>("idle");
+  const [challenge, setChallenge] = useState<CodeChallenge | null>(null);
+  const [code, setCode] = useState("");
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [statusUnknown, setStatusUnknown] = useState(false);
+  const busy = useRef(false);
+  const codeInput = useRef<HTMLInputElement>(null);
+  const titleId = useId();
+  const codeId = useId();
+
+  const access = session?.access_token ?? "";
+  const signToken = session?.sign_token ?? "";
+
+  const fail = useCallback(
+    (err: unknown): boolean => {
+      if (err instanceof ApiError && err.isUnauthorized) {
+        expire();
+        return true;
+      }
+      return false;
+    },
+    [expire],
+  );
+
+  const loadDoc = useCallback(async () => {
+    try {
+      const d = await api.bank.getDocument(access, documentId);
+      setDoc({ status: "ready", value: d });
+      return d;
+    } catch (err) {
+      if (!fail(err)) setDoc({ status: "error", error: err });
+      return null;
+    }
+  }, [api, access, documentId, fail]);
+
+  const loadChecks = useCallback(async () => {
+    setChecks({ status: "loading" });
+    try {
+      setChecks({ status: "ready", value: await api.agent.getDocumentChecks(access, documentId) });
+    } catch (err) {
+      if (!fail(err)) setChecks({ status: "error", error: err });
+    }
+  }, [api, access, documentId, fail]);
+
+  useEffect(() => {
+    void loadDoc();
+    void loadChecks();
+  }, [loadDoc, loadChecks]);
+
+  const current = doc.status === "ready" ? doc.value : null;
+  const status = current?.status;
+
+  // После подписи — опрос пути документа до конечного статуса (по sign_token, через модуль подтверждения).
+  useEffect(() => {
+    if (!status || (status !== "SIGNED" && status !== "ACCEPTED")) return;
+    let stopped = false;
+    const timer = setTimeout(async () => {
+      try {
+        const d = await api.agent.confirmStatus(signToken, documentId);
+        if (stopped) return;
+        setStatusUnknown(false);
+        setDoc({ status: "ready", value: d });
+        if (isFinal(d.status) || d.status !== status) onBankChanged?.();
+      } catch (err) {
+        if (stopped || fail(err)) return;
+        // Банк не ответил: статус неизвестен, но мы не пишем «не исполнен» и продолжаем спрашивать.
+        setStatusUnknown(true);
+        setDoc((prev) => (prev.status === "ready" ? { ...prev, value: { ...prev.value } } : prev));
+      }
+    }, pollMs);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [api, signToken, documentId, status, doc, pollMs, onBankChanged, fail]);
+
+  const mismatch = Boolean(current && expectedFingerprint && current.fingerprint !== expectedFingerprint);
+  const checksValue = checks.status === "ready" ? checks.value : null;
+  const checksStale = Boolean(checksValue && (checksValue.stale || (current && checksValue.fingerprint !== current.fingerprint)));
+
+  // Проверки устарели (документ менялся) — помощник пересчитывает их, мы спрашиваем снова.
+  useEffect(() => {
+    if (!checksStale) return;
+    const timer = setTimeout(() => void loadChecks(), 1500);
+    return () => clearTimeout(timer);
+  }, [checksStale, loadChecks]);
+
+  const reloadAfterChange = useCallback(async () => {
+    setChallenge(null);
+    setCode("");
+    setPhase("idle");
+    setFpAck(false);
+    await Promise.all([loadDoc(), loadChecks()]);
+  }, [loadDoc, loadChecks]);
+
+  const signError = useCallback(
+    (err: unknown) => {
+      if (fail(err)) return;
+      if (err instanceof ApiError) {
+        const reason = String(err.details.reason ?? "");
+        if (err.code === "SIGNATURE_INVALID") {
+          if (reason === "code_wrong") {
+            setNotice({ tone: "danger", text: t("sign.errors.wrong_code", { attempts: String(err.details.attempts_left ?? 0) }) });
+            setCode("");
+            codeInput.current?.focus();
+            return;
+          }
+          if (reason === "code_expired") return void setNotice({ tone: "warn", text: t("sign.errors.code_expired") });
+          if (reason === "attempts_exceeded") return void setNotice({ tone: "danger", text: t("sign.card.attempts_exceeded") });
+          if (reason === "code_used") return void setNotice({ tone: "warn", text: t("sign.card.code_used") });
+          if (reason === "other_document") return void setNotice({ tone: "warn", text: t("sign.card.other_document") });
+          if (reason === "fingerprint_changed") {
+            setNotice({ tone: "warn", text: t("sign.errors.draft_changed") });
+            void reloadAfterChange();
+            return;
+          }
+        }
+        if (err.code === "ALREADY_PROCESSED") {
+          setNotice({ tone: "warn", text: reason === "fingerprint_changed" ? t("sign.errors.draft_changed") : t("sign.errors.already_processed") });
+          void reloadAfterChange();
+          return;
+        }
+      }
+      // Банк или помощник не ответил: подпись повторно вслепую не шлём — предлагаем проверить статус.
+      setNotice({ tone: "warn", text: t("sign.errors.bank_unavailable"), checkStatus: true });
+    },
+    [fail, reloadAfterChange],
+  );
+
+  async function requestCode() {
+    if (busy.current || !current) return;
+    busy.current = true;
+    setNotice(null);
+    setPhase("requesting");
+    try {
+      const ch = await api.agent.confirmCode(signToken, documentId, current.fingerprint, newIdempotencyKey("code"));
+      setChallenge(ch);
+      setCode("");
+      setPhase("code");
+      onBankChanged?.();
+      setDoc((prev) => (prev.status === "ready" ? { status: "ready", value: { ...prev.value, status: "AWAITING_SIGNATURE" } } : prev));
+      queueMicrotask(() => codeInput.current?.focus());
+    } catch (err) {
+      setPhase(challenge ? "code" : "idle");
+      signError(err);
+    } finally {
+      busy.current = false;
+    }
+  }
+
+  async function submitCode(e: FormEvent) {
+    e.preventDefault();
+    if (busy.current || !current || !challenge || !/^\d{4,8}$/.test(code)) return;
+    busy.current = true;
+    setNotice(null);
+    setPhase("signing");
+    try {
+      const signed = await api.agent.confirmSign(
+        signToken,
+        documentId,
+        { fingerprint: current.fingerprint, challenge_id: challenge.challenge_id, code },
+        newIdempotencyKey("sign"),
+      );
+      setDoc({ status: "ready", value: signed });
+      setChallenge(null);
+      setCode("");
+      setPhase("idle");
+      onBankChanged?.();
+    } catch (err) {
+      setPhase("code");
+      signError(err);
+    } finally {
+      busy.current = false;
+    }
+  }
+
+  async function cancelDocument() {
+    if (busy.current || !current) return;
+    busy.current = true;
+    setNotice(null);
+    try {
+      const d = await api.bank.cancelDocument(access, documentId, newIdempotencyKey("cancel"));
+      setDoc({ status: "ready", value: d });
+      setConfirmCancel(false);
+      setChallenge(null);
+      setPhase("idle");
+      onBankChanged?.();
+    } catch (err) {
+      signError(err);
+    } finally {
+      busy.current = false;
+    }
+  }
+
+  // ---------- Загрузка и ошибка: поля из ответа помощника не подставляем никогда ----------
+
+  if (doc.status !== "ready") {
+    return (
+      <section className="sign-card" aria-busy={doc.status === "loading"}>
+        <div className="sign-card__human" data-by="human">
+          {doc.status === "loading" ? (
+            <p role="status">{t("sign.card.loading")}</p>
+          ) : (
+            <div className="notice notice--danger" role="alert">
+              <p>{t("sign.card.load_failed", { doc_number: documentNumber ?? documentId })}</p>
+              <button type="button" className="button button--secondary" onClick={() => void loadDoc()}>
+                {t("actions.retry")}
+              </button>
+            </div>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  const d = doc.value;
+  const title = docTitle(d);
+
+  // ---------- После подписи: строка платежа и путь документа ----------
+
+  if (d.status !== "DRAFT" && d.status !== "AWAITING_SIGNATURE") {
+    return (
+      <section className="sign-card sign-card--done" aria-labelledby={titleId} data-doc-status={d.status}>
+        <p className="sign-card__line" id={titleId}>
+          {t("sign.card.signed_line", { title, amount: formatMoney(d.total_debit ?? d.amount ?? "0.00", d.currency ?? "BYN") })}
+        </p>
+        {notice ? <NoticeLine notice={notice} onCheck={() => void loadDoc()} /> : null}
+        <DocumentPath
+          doc={d}
+          unknown={statusUnknown}
+          onCheckNow={() => void loadDoc()}
+          onWhyRejected={onAsk ? () => onAsk(t("sign.path.why_rejected_message", { doc_number: d.number })) : undefined}
+        />
+        {(d.status === "CANCELLED" || d.status === "EXPIRED") && onAsk ? (
+          <button type="button" className="button button--secondary" onClick={() => onAsk(t("sign.card.prepare_again_message", { doc_number: d.number }))}>
+            {t("sign.card.prepare_again")}
+          </button>
+        ) : null}
+      </section>
+    );
+  }
+
+  // ---------- Черновик: две половины ----------
+
+  const allChecks: Check[] = checksValue?.checks ?? [];
+  const warnings = allChecks.filter((c) => c.result === "warning" || c.result === "failed" || (c.registry && c.registry.level !== "green"));
+  const quiet = allChecks.filter((c) => !warnings.includes(c));
+  const flags = (d.flags ?? []).filter((f) => hasText(`sign.flags.${f}`));
+  const warnCount = warnings.length + flags.length;
+  const balanceAfter = checksValue?.facts?.find((f) => f.kind === "money" && /остан/i.test(f.label));
+  const by = BY_KEY[d.created_via ?? "agent"];
+  const signBlocked = mismatch && !fpAck;
+  const checksReady = checks.status === "ready" && !checksStale;
+  const canSign = !signBlocked && checksReady && phase === "idle";
+  const payerIban = d.payer?.iban;
+
+  return (
+    <section className="sign-card" aria-labelledby={titleId} data-doc-status={d.status}>
+      {mismatch && !fpAck ? (
+        <div className="sign-card__alert notice notice--warn" role="alert">
+          <p>{t("sign.card.fingerprint_mismatch")}</p>
+          <button type="button" className="button button--secondary" onClick={() => setFpAck(true)}>
+            {t("sign.card.fingerprint_seen")}
+          </button>
+        </div>
+      ) : null}
+
+      <div className="sign-card__halves">
+        <div className="sign-card__prepared" data-by="agent">
+          <p className="sign-card__by">{t("sign.card.prepared_title", { who: t(by) })}</p>
+          <h3 className="sign-card__title" id={titleId}>
+            {t("sign.card.dated", { title, date: formatDate(d.created_at) })}
+          </h3>
+          <StatusBadge status={d.status} />
+
+          {flags.length || warnings.length ? (
+            <div className="sign-card__warnings" role="group" aria-label={t("sign.warnings_title")}>
+              <h4 className="answer__section-title">{t("sign.warnings_title")}</h4>
+              <ul>
+                {flags.map((f) => (
+                  <li key={f} className="check" data-check="warning">
+                    {t(`sign.flags.${f}` as Parameters<typeof t>[0])}
+                  </li>
+                ))}
+              </ul>
+              <ChecksList checks={warnings} title={t("sign.card.checks_title")} />
+            </div>
+          ) : null}
+
+          <dl className="fields">
+            <div className="fields__row fields__row--main">
+              <dt>{t("sign.fields.recipient")}</dt>
+              <dd>
+                <BankText value={d.payee?.name} />
+              </dd>
+            </div>
+            {d.payee?.unp ? (
+              <div className="fields__row">
+                <dt>{t("sign.fields.recipient_unp")}</dt>
+                <dd className="num">{d.payee.unp}</dd>
+              </div>
+            ) : null}
+            {d.payee?.iban ? (
+              <div className="fields__row">
+                <dt>{t("sign.fields.recipient_account")}</dt>
+                <dd className="iban">{formatIban(d.payee.iban)}</dd>
+              </div>
+            ) : null}
+            {d.payee?.bank_name ? (
+              <div className="fields__row">
+                <dt>{t("sign.fields.recipient_bank")}</dt>
+                <dd>
+                  <BankText value={d.payee.bank_name} />
+                  {d.payee.bic ? <span className="num"> · {d.payee.bic}</span> : null}
+                </dd>
+              </div>
+            ) : null}
+            {d.amount ? (
+              <div className="fields__row">
+                <dt>{t("sign.fields.amount")}</dt>
+                <dd>
+                  <Money amount={d.amount} currency={d.currency ?? undefined} />
+                </dd>
+              </div>
+            ) : null}
+            {d.fee ? (
+              <div className="fields__row">
+                <dt>{t("sign.fields.fee")}</dt>
+                <dd>
+                  <Money amount={d.fee} currency={d.currency ?? undefined} />
+                </dd>
+              </div>
+            ) : null}
+            {payerIban ? (
+              <div className="fields__row">
+                <dt>{t("sign.fields.payer_account")}</dt>
+                <dd className="iban">{formatIban(payerIban)}</dd>
+              </div>
+            ) : null}
+            {d.fields?.purpose ? (
+              <div className="fields__row">
+                <dt>{t("sign.fields.purpose")}</dt>
+                <dd>
+                  <BankText value={d.fields.purpose} />
+                </dd>
+              </div>
+            ) : null}
+            {d.fields?.purpose_code ? (
+              <div className="fields__row">
+                <dt>{t("sign.fields.purpose_code")}</dt>
+                <dd className="num">{d.fields.purpose_code}</dd>
+              </div>
+            ) : null}
+          </dl>
+
+          {checks.status === "loading" ? <p className="sign-card__muted">{t("sign.card.checks_loading")}</p> : null}
+          {checksStale ? <p className="sign-card__muted" role="status">{t("sign.card.checks_stale")}</p> : null}
+          {checks.status === "error" ? (
+            <div className="notice notice--warn">
+              <p>{t("sign.errors.bank_unavailable")}</p>
+              <button type="button" className="button button--secondary" onClick={() => void loadChecks()}>
+                {t("actions.retry")}
+              </button>
+            </div>
+          ) : null}
+          {checksReady && quiet.length ? <ChecksList checks={quiet} title={t("sign.card.checks_title")} /> : null}
+
+          <p className="sign-card__fingerprint" title={t("sign.fingerprint_hint")}>
+            {t("sign.card.fingerprint_line", { fingerprint: d.fingerprint_short ?? d.fingerprint.slice(0, 12) })}
+          </p>
+        </div>
+
+        <div className="sign-card__human" data-by="human">
+          <p className="sign-card__by">{t("sign.card.human_title")}</p>
+          <p className="sign-card__debit-label">{t("sign.card.debit")}</p>
+          <p className="sign-card__total">
+            {d.total_debit ? <Money amount={d.total_debit} currency={d.currency ?? undefined} /> : "—"}
+          </p>
+          {payerIban ? <p className="sign-card__muted">{t("sign.card.debit_from", { account: shortIban(payerIban) })}</p> : null}
+          <p className="sign-card__muted">{t("sign.card.debit_source")}</p>
+          {balanceAfter ? (
+            <p className="sign-card__after">
+              {t("sign.fields.balance_after")}:{" "}
+              <span className="amount">
+                {balanceAfter.value}
+                {balanceAfter.unit ? ` ${balanceAfter.unit}` : ""}
+              </span>
+            </p>
+          ) : null}
+          {warnCount ? (
+            <p className="sign-card__warn-count" data-check="warning">
+              {t("sign.card.warnings_count", { count: String(warnCount) })}
+            </p>
+          ) : null}
+
+          {phase === "idle" || phase === "requesting" ? (
+            <div className="sign-card__actions">
+              <button
+                type="button"
+                className="button button--primary button--wide"
+                disabled={!canSign}
+                aria-busy={phase === "requesting"}
+                onClick={() => void requestCode()}
+              >
+                {phase === "requesting" ? t("sign.card.requesting_code") : t("actions.sign")}
+              </button>
+              <div className="sign-card__secondary">
+                {onPrefill ? (
+                  <button type="button" className="button button--quiet" onClick={() => onPrefill(t("sign.card.edit_prefill", { doc_number: d.number }))}>
+                    {t("actions.edit")}
+                  </button>
+                ) : null}
+                <button type="button" className="button button--quiet" onClick={() => setConfirmCancel(true)}>
+                  {t("actions.cancel_payment")}
+                </button>
+              </div>
+              <p className="sign-card__muted">{t("sign.card.code_will_come")}</p>
+            </div>
+          ) : (
+            <form className="code-entry" onSubmit={(e) => void submitCode(e)}>
+              <label htmlFor={codeId} className="code-entry__label">
+                {t("sign.code_step.label")}
+              </label>
+              <input
+                id={codeId}
+                ref={codeInput}
+                className="code-entry__input num"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]*"
+                maxLength={8}
+                value={code}
+                aria-invalid={notice?.tone === "danger" ? true : undefined}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                disabled={phase === "signing"}
+              />
+              {challenge ? <p className="sign-card__muted">{t("sign.card.code_expires", { time: formatTime(challenge.expires_at) })}</p> : null}
+              <button type="submit" className="button button--primary button--wide" disabled={phase === "signing" || code.length < 4} aria-busy={phase === "signing"}>
+                {phase === "signing" ? t("sign.card.signing") : t("actions.sign")}
+              </button>
+              <div className="sign-card__secondary">
+                <button type="button" className="button button--quiet" disabled={phase === "signing"} onClick={() => void requestCode()}>
+                  {t("sign.code_step.resend")}
+                </button>
+                <button
+                  type="button"
+                  className="button button--quiet"
+                  disabled={phase === "signing"}
+                  onClick={() => {
+                    setPhase("idle");
+                    setChallenge(null);
+                    setCode("");
+                    setNotice(null);
+                  }}
+                >
+                  {t("sign.card.cancel_signing")}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {notice ? <NoticeLine notice={notice} onCheck={() => void reloadAfterChange()} /> : null}
+
+          {confirmCancel ? (
+            <div className="confirm" role="alertdialog" aria-labelledby={`${titleId}-cancel`}>
+              <p className="confirm__title" id={`${titleId}-cancel`}>
+                {t("sign.result.cancel_confirm_title")}
+              </p>
+              <p>{t("sign.result.cancel_confirm_text", { doc_number: d.number })}</p>
+              <div className="sign-card__secondary">
+                <button type="button" className="button button--secondary" onClick={() => void cancelDocument()}>
+                  {t("sign.result.cancel_confirm_yes")}
+                </button>
+                <button type="button" className="button button--quiet" onClick={() => setConfirmCancel(false)}>
+                  {t("sign.result.cancel_confirm_no")}
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function NoticeLine({ notice, onCheck }: { notice: Notice; onCheck: () => void }) {
+  return (
+    <div className={`notice notice--${notice.tone}`} role="alert">
+      <p>{notice.text}</p>
+      {notice.checkStatus ? (
+        <button type="button" className="button button--secondary" onClick={onCheck}>
+          {t("actions.check_status")}
+        </button>
+      ) : null}
+    </div>
+  );
+}

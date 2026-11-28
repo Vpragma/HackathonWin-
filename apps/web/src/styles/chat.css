@@ -1,0 +1,620 @@
+/*
+ * Разговор с помощником, маршрут, ворота и карточка подписи, путь документа, окно «телефон»
+ * (work/DESIGN.md, 6.1–6.7). Владелец — dev-web. Только var(--…) из src/design/tokens.css.
+ */
+
+.notice {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.turn {
+  display: grid;
+  gap: var(--space-3);
+  padding-bottom: var(--space-6);
+  border-bottom: var(--border-thin) solid var(--color-border);
+}
+
+.turn__when {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.turn__text {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.answer {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.answer__summary {
+  font-size: var(--text-lg);
+  line-height: var(--leading-normal);
+}
+
+.answer__template {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.answer__section-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  color: var(--color-text-muted);
+}
+
+/* Цифра в тексте ответа — ссылка на факт: пунктирное подчёркивание цветом источника. */
+.fact-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--weight-bold);
+  text-decoration: underline dashed var(--color-source);
+  text-underline-offset: var(--space-1);
+  cursor: pointer;
+}
+
+.fact-link[aria-expanded="true"] {
+  background: var(--color-source-surface);
+}
+
+.fact-source {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-left: var(--border-thick) solid var(--color-source);
+  background: var(--color-source-surface);
+  font-size: var(--text-sm);
+}
+
+.fact-source__label {
+  font-weight: var(--weight-medium);
+}
+
+/* ---------- Маршрут: остановки сверху вниз ---------- */
+
+.route {
+  display: grid;
+  margin: 0;
+}
+
+.stop {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--space-6) minmax(0, 1fr);
+  column-gap: var(--space-2);
+  padding-bottom: var(--space-3);
+}
+
+/* Линия к следующей остановке: пунктир — подготовлено помощником, деньги не двигались. */
+.stop::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--space-3) - var(--line-width) / 2);
+  top: var(--space-5);
+  bottom: 0;
+  border-left: var(--line-width) var(--line-prepared) var(--color-agent);
+}
+
+.stop:last-child::before {
+  display: none;
+}
+
+.stop__dot {
+  position: relative;
+  z-index: 1;
+  justify-self: center;
+  width: var(--space-3);
+  height: var(--space-3);
+  margin-top: var(--space-1);
+  border: var(--border-thick) solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  transition:
+    background-color var(--motion-stage) var(--ease-standard),
+    border-color var(--motion-stage) var(--ease-standard);
+}
+
+.stop__body {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.stop__title {
+  font-family: var(--font-display);
+  font-weight: var(--weight-bold);
+}
+
+.stop__state,
+.stop__time,
+.stop__brief {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.stop__brief {
+  color: var(--color-text);
+}
+
+.stop[data-stop="pending"] .stop__title {
+  color: var(--color-text-muted);
+}
+
+.stop[data-stop="pending"]::before {
+  border-left: var(--border-thin) solid var(--color-border-strong);
+}
+
+.stop[data-stop="running"] .stop__dot {
+  border-color: var(--color-text);
+  background: linear-gradient(90deg, var(--color-text) 50%, var(--color-surface) 50%);
+}
+
+.stop[data-stop="done"] .stop__dot {
+  border-color: var(--color-agent);
+  background: var(--color-agent);
+}
+
+.stop[data-stop="clarification"] .stop__dot {
+  border-color: var(--color-warn);
+  background: var(--color-warn-surface);
+}
+
+.stop[data-stop="failed"] .stop__dot {
+  border-color: var(--color-danger);
+  background: var(--color-danger);
+}
+
+.stop[data-stop="failed"]::before {
+  display: none;
+}
+
+.stop[data-stop="skipped"] .stop__dot {
+  border-style: dashed;
+}
+
+.stop[data-highlight="true"] .stop__body {
+  background: var(--color-source-surface);
+}
+
+.route-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.route-legend__prepared::before,
+.route-legend__done::before {
+  content: "";
+  display: inline-block;
+  width: var(--space-6);
+  margin-right: var(--space-1);
+  vertical-align: middle;
+  border-top: var(--line-width) var(--line-prepared) var(--color-agent);
+}
+
+.route-legend__done::before {
+  border-top-style: var(--line-done);
+  border-top-color: var(--color-text);
+}
+
+/* ---------- Путь документа: после подписи линия сплошная ---------- */
+
+.route--path .stop::before {
+  border-left: calc(var(--line-width) * 2) var(--line-done) var(--color-text);
+}
+
+.route--path .stop[data-status="DRAFT"]::before {
+  border-left: var(--line-width) var(--line-prepared) var(--color-agent);
+}
+
+.route--path .stop[data-path="current"]::before,
+.route--path .stop[data-path="pending"]::before {
+  border-left: var(--border-thin) solid var(--color-border-strong);
+}
+
+.route--path .stop[data-path="done"] .stop__dot {
+  border-color: var(--color-text);
+  background: var(--color-text);
+}
+
+.route--path .stop[data-status="DRAFT"] .stop__dot {
+  border-color: var(--color-agent);
+  background: var(--color-agent);
+}
+
+/* Ворота подписи: прямоугольник вместо точки. */
+.route--path .stop[data-status="SIGNED"] .stop__dot {
+  border-radius: var(--radius-sm);
+}
+
+.route--path .stop[data-path="current"] .stop__dot {
+  border-color: var(--color-text);
+}
+
+.route--path .stop[data-path="executed"] .stop__dot {
+  border-color: var(--color-status-executed);
+  background: var(--color-status-executed);
+}
+
+.route--path .stop[data-path="executed"] .stop__title,
+.route--path .stop[data-path="rejected"] .stop__title {
+  color: var(--tone);
+}
+
+.route--path .stop[data-path="rejected"] .stop__dot {
+  border-color: var(--color-status-rejected);
+  background: var(--color-status-rejected);
+}
+
+.route--path .stop[data-path="stopped"] .stop__dot {
+  border-color: var(--color-text-muted);
+}
+
+.doc-path {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.doc-path__result {
+  font-weight: var(--weight-medium);
+}
+
+/* ---------- Проверки, уточнение, ошибка, отказ ---------- */
+
+.checks,
+.checks__list {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.check {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.check__result,
+.check__light {
+  color: var(--tone);
+  font-weight: var(--weight-medium);
+}
+
+.check__note {
+  color: var(--color-text-muted);
+}
+
+.clarification,
+.assumptions,
+.clarification__options {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.option-button {
+  display: grid;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-thin) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.option-button__hint {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.error-block {
+  display: grid;
+  gap: var(--space-2);
+  padding-left: var(--space-3);
+  border-left: calc(var(--border-thick) * 2) solid var(--color-danger);
+}
+
+.error-block[data-tone="warn"] {
+  border-left-color: var(--color-warn);
+}
+
+.error-block__what {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+.refusal {
+  display: grid;
+  gap: var(--space-1);
+  padding-left: var(--space-3);
+  border-left: var(--border-thick) solid var(--color-text);
+}
+
+.refusal[data-tone="warn"] {
+  border-left-color: var(--color-warn);
+}
+
+.refusal__stop {
+  font-weight: var(--weight-bold);
+}
+
+/* ---------- Ворота и карточка подписи: две половины ---------- */
+
+.gate,
+.sign-card {
+  display: grid;
+  gap: var(--space-3);
+  container-type: inline-size;
+}
+
+.gate__title {
+  font-family: var(--font-display);
+  font-weight: var(--weight-bold);
+  color: var(--color-status-awaiting);
+}
+
+.sign-card__halves {
+  display: grid;
+  gap: var(--space-3);
+}
+
+@container (min-width: 560px) {
+  .sign-card__halves {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+  }
+}
+
+/* Подготовил помощник — пунктирная рамка: ничего ещё не изменилось. */
+.sign-card__prepared {
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
+  padding: var(--space-4);
+  border: var(--line-width) var(--line-prepared) var(--color-agent);
+  background: var(--color-surface);
+}
+
+/* Подписываете вы — сплошная рамка цветом человека. */
+.sign-card__human {
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+  padding: var(--space-4);
+  border: calc(var(--border-thick) + var(--border-thin)) var(--line-done) var(--color-human);
+  background: var(--color-surface);
+}
+
+.sign-card__by {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  color: var(--tone);
+}
+
+.sign-card__title {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+.sign-card__warnings {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-left: var(--border-thick) solid var(--color-warn);
+  background: var(--color-warn-surface);
+}
+
+.sign-card__debit-label,
+.sign-card__muted,
+.sign-card__fingerprint {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.sign-card__total {
+  font-family: var(--font-display);
+  font-size: var(--text-amount);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+}
+
+.sign-card__after {
+  font-weight: var(--weight-medium);
+}
+
+.sign-card__warn-count {
+  color: var(--tone);
+  font-weight: var(--weight-medium);
+}
+
+.sign-card__actions,
+.code-entry {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.sign-card__secondary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.sign-card--done {
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border-left: calc(var(--line-width) * 2) var(--line-done) var(--color-text);
+}
+
+.sign-card__line {
+  font-family: var(--font-display);
+  font-weight: var(--weight-bold);
+}
+
+.fields {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.fields__row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--space-2);
+  align-items: baseline;
+}
+
+.fields__row dt {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.fields__row dd {
+  overflow-wrap: anywhere;
+}
+
+.fields__row .iban {
+  white-space: normal;
+}
+
+.fields__row--main dd {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+.code-entry__label {
+  font-weight: var(--weight-medium);
+}
+
+.code-entry__input {
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-thick) solid var(--color-human);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-2xl);
+  letter-spacing: var(--space-1);
+}
+
+.code-entry__input[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+.confirm {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: var(--border-thin) solid var(--color-border-strong);
+}
+
+.confirm__title {
+  font-weight: var(--weight-bold);
+}
+
+/* ---------- Окно «телефон»: другое устройство, единственное место с тенью ---------- */
+
+.phone {
+  position: fixed;
+  z-index: var(--z-phone);
+  top: 0;
+  left: 0;
+  right: 0;
+  background: var(--color-surface-overlay);
+  border: var(--border-thick) solid var(--color-text);
+  box-shadow: var(--shadow-overlay);
+}
+
+/* На телефоне окно появляется, только когда пришло сообщение — как уведомление сверху. */
+.phone:not([data-has]) {
+  display: none;
+}
+
+.phone__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+}
+
+.phone__time,
+.phone__hint,
+.phone__empty,
+.phone__sender {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.phone__body,
+.phone__message {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.phone__body {
+  padding: 0 var(--space-4) var(--space-4);
+}
+
+.phone__code {
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--space-1);
+}
+
+/* ---------- Страница документа ---------- */
+
+.page {
+  min-height: 100vh;
+}
+
+.page__main {
+  display: grid;
+  gap: var(--space-4);
+  max-width: var(--layout-max);
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-4);
+}
+
+@media (min-width: 1024px) {
+  /* Справа снизу, но над банком, а не над полем ввода помощника. */
+  .phone {
+    top: auto;
+    left: auto;
+    right: calc(var(--layout-assistant) + var(--space-4));
+    bottom: var(--space-4);
+    width: var(--layout-form);
+  }
+
+  .phone:not([data-has]) {
+    display: block;
+  }
+}
