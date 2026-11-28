@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import os
 import socket
+import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -28,6 +30,23 @@ def health():
 
 BROKEN_APP = """raise RuntimeError("сломан нарочно")
 app = None
+"""
+
+SERVICE_RESET_APP = """from fastapi import FastAPI, Header, HTTPException
+
+app = FastAPI()
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.post("/_service/reset")
+def reset(x_service_key: str | None = Header(default=None)):
+    if x_service_key != "k1":
+        raise HTTPException(status_code=403)
+    return {"status": "ok", "detail": "база пересоздана"}
 """
 
 RESET_MODULE = """from pathlib import Path
@@ -60,11 +79,27 @@ def fake_service(tmp_path, monkeypatch):
 
 def test_find_entry_variants(tmp_path):
     (tmp_path / "main.py").write_text("app: FastAPI = FastAPI()\n", encoding="utf-8")
-    assert dev.find_entry(tmp_path) == ("main", "app", False)
+    assert dev.find_entry(tmp_path) == ("main", str(tmp_path), "app", False)
     (tmp_path / "main.py").write_text("def create_app():\n    ...\n", encoding="utf-8")
-    assert dev.find_entry(tmp_path) == ("main", "create_app", True)
+    assert dev.find_entry(tmp_path) == ("main", str(tmp_path), "create_app", True)
     (tmp_path / "main.py").write_text("# пусто\n", encoding="utf-8")
     assert dev.find_entry(tmp_path) is None
+
+
+def test_find_entry_package_inside_hyphen_dir(tmp_path):
+    """Банк Б по решению Р-22: каталог apps/mockbank-b, пакет внутри — mockbank_b."""
+    pkg = tmp_path / "mockbank-b" / "mockbank_b"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    (pkg / "main.py").write_text("app = create_app()\n", encoding="utf-8")
+    expected = ("mockbank_b.main", str(tmp_path / "mockbank-b"), "app", False)
+    assert dev.find_entry(tmp_path / "mockbank-b") == expected
+
+
+def test_find_entry_real_package_layout():
+    """Каталог-пакет в apps/ запускается по полному имени модуля, без --app-dir."""
+    found = hwcommon.module_candidates(hwcommon.ROOT / "apps" / "common", ("settings.py",))
+    assert found and found[0][:2] == ("apps.common.settings", "")
 
 
 def test_profiles():
@@ -132,6 +167,36 @@ def test_reset_calls_service_module(fake_service, tmp_path, capsys):
     assert out.strip().splitlines()[-1] == "RESET=OK"
     seed: Path = tmp_path / "data" / "fake" / "seed.txt"
     assert seed.read_text(encoding="utf-8") == "исходные данные"
+
+
+def test_reset_running_service_over_http(fake_service, monkeypatch, capsys):
+    """Запущенный сервис сбрасывается через POST /_service/reset со служебным ключом."""
+    (fake_service / "main.py").write_text(SERVICE_RESET_APP, encoding="utf-8")
+    port = int(os.environ["HW_PORT_BASE"])
+    python, _ = hwcommon.tools_python()
+    args = [python, "-m", "uvicorn", "--app-dir", str(fake_service), "main:app", "--port", str(port)]
+    proc = subprocess.Popen(
+        [*args, "--host", "127.0.0.1"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env=hwcommon.base_env(),
+        **hwcommon.group_kwargs(),
+    )
+    try:
+        deadline = time.monotonic() + 30
+        while dev.http_alive(f"http://127.0.0.1:{port}/health") is None:
+            assert proc.poll() is None and time.monotonic() < deadline, "тестовый сервис не поднялся"
+            time.sleep(0.3)
+        for var in reset_demo.SERVICE_KEY_VARS:
+            monkeypatch.delenv(var, raising=False)
+        assert reset_demo.main([]) == 1
+        assert "не принял служебный ключ" in capsys.readouterr().out
+        monkeypatch.setenv("HW_SERVICE_KEY", "k1")
+        assert reset_demo.main([]) == 0
+        assert "через работающий сервис: база пересоздана" in capsys.readouterr().out
+    finally:
+        hwcommon.kill_tree(proc)
+    assert not hwcommon.port_busy(port)
 
 
 def test_reset_without_modules_is_ok(fake_service, capsys):

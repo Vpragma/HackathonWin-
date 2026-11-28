@@ -164,6 +164,41 @@ def base_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
+def resolve_app_dir(app_dir: str) -> Path | None:
+    """Каталог сервиса; имя с подчёркиванием вместо дефиса тоже годится (apps/mockbank_b)."""
+    for candidate in (ROOT / app_dir, ROOT / app_dir.replace("-", "_")):
+        if candidate.is_dir():
+            return candidate
+    return None
+
+
+def module_candidates(app_dir: Path, filenames: tuple[str, ...]) -> list[tuple[str, str, Path]]:
+    """Где может лежать модуль сервиса и как его импортировать: (имя модуля, каталог для sys.path или "", файл).
+
+    apps/mockbank/main.py        → ("apps.mockbank.main", "", …)            — каталог-пакет
+    apps/mockbank-b/mockbank_b/  → ("mockbank_b.main", "apps/mockbank-b", …) — пакет внутри каталога с дефисом
+    любой/каталог/main.py        → ("main", "любой/каталог", …)
+    """
+    is_package = (app_dir / "__init__.py").is_file() and app_dir.name.isidentifier() and app_dir.parent == ROOT / "apps"
+    bases: list[tuple[Path, str]] = [(app_dir, "")]
+    if app_dir.is_dir():
+        for sub in sorted(app_dir.iterdir()):
+            if sub.is_dir() and sub.name.isidentifier() and sub.name != "tests" and (sub / "__init__.py").is_file():
+                bases.append((sub, sub.name + "."))
+    found: list[tuple[str, str, Path]] = []
+    for base, prefix in bases:
+        for fname in filenames:
+            path = base / fname
+            if not path.is_file():
+                continue
+            name = prefix + path.stem
+            if is_package:
+                found.append((f"apps.{app_dir.name}.{name}", "", path))
+            else:
+                found.append((name, str(app_dir), path))
+    return found
+
+
 def rel(path: Path) -> str:
     """Путь от корня проекта с прямыми слэшами — для сообщений."""
     try:

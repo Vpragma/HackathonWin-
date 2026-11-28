@@ -4,17 +4,20 @@
     py scripts/reset_demo.py --role tester  # данные роли (data/tester)
     py scripts/reset_demo.py --list         # кто что умеет сбрасывать
 
-Как сервис подключается к сбросу (предложение work/proposals/run-and-ports.md, раздел 5):
-- если сервис запущен — скрипт вызывает у него POST /admin/reset;
-- если не запущен — модуль apps/<сервис>/reset.py с функцией reset(data_dir: Path) -> str,
+Как сервис подключается к сбросу:
+- если сервис запущен — скрипт вызывает у него POST /_service/reset (apps/common/CONTRACTS.md, раздел 4)
+  с заголовком X-Service-Key из переменной окружения HW_SERVICE_KEY или MOCKBANK_KEY_ADMIN;
+- если не запущен — модуль reset.py сервиса (apps/<сервис>/reset.py или пакет внутри каталога,
+  например apps/mockbank-b/mockbank_b/reset.py) с функцией reset(data_dir: Path) -> str,
   где data_dir = <данные запуска>/<сервис>.
-Сервисы без reset.py пропускаются с пометкой. Последняя строка — RESET=OK или RESET=FAIL.
+Сервисы без сброса пропускаются с пометкой. Последняя строка — RESET=OK или RESET=FAIL.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -42,38 +45,55 @@ print(fn(data_dir) or "готово")
 """
 
 
-def app_dirs() -> list[tuple[str, str, Path]]:
-    """(имя, как назвать, каталог) — сервисы из таблицы плюс любые другие apps/*, где есть reset.py."""
+# Служебный ключ банка для /_service/* (заголовок X-Service-Key). Имя настройки уточняется у dev-bank.
+SERVICE_KEY_VARS = ("HW_SERVICE_KEY", "MOCKBANK_KEY_ADMIN")
+SERVICE_KEY_HEADER = "X-Service-Key"
+
+
+def app_dirs() -> list[tuple[str, str, Path | None, int | None]]:
+    """(имя, как назвать, каталог или None, смещение порта или None) — сервисы из таблицы и другие apps/* с reset.py."""
+    out: list[tuple[str, str, Path | None, int | None]] = []
     seen: set[Path] = set()
-    out: list[tuple[str, str, Path]] = []
     for svc in hw.SERVICES:
-        path = ROOT / svc.app_dir
-        if not path.is_dir():
-            alt = ROOT / svc.app_dir.replace("-", "_")
-            path = alt if alt.is_dir() else path
-        out.append((svc.name, svc.title, path))
-        seen.add(path)
+        path = hw.resolve_app_dir(svc.app_dir)
+        out.append((svc.name, svc.title, path, svc.offset))
+        if path is not None:
+            seen.add(path)
     apps = ROOT / "apps"
     if apps.is_dir():
         for child in sorted(apps.iterdir()):
-            if child.is_dir() and child not in seen and (child / "reset.py").is_file():
-                out.append((child.name, child.name, child))
+            if child.is_dir() and child not in seen and hw.module_candidates(child, ("reset.py",)):
+                out.append((child.name, child.name, child, None))
     return out
 
 
-def reset_over_http(url: str) -> tuple[bool, str] | None:
-    """POST /admin/reset у запущенного сервиса. None — сервис не запущен или такой точки нет."""
-    req = urllib.request.Request(url + "/admin/reset", data=b"{}", method="POST")  # noqa: S310 — свой адрес
+def service_key() -> str | None:
+    for var in SERVICE_KEY_VARS:
+        value = os.environ.get(var, "").strip()
+        if value:
+            return value
+    return None
+
+
+def reset_over_http(url: str) -> tuple[bool | None, str]:
+    """POST /_service/reset у запущенного сервиса. (True|False, текст) или (None, почему не вышло)."""
+    req = urllib.request.Request(url + "/_service/reset", data=b"{}", method="POST")  # noqa: S310 — свой адрес
     req.add_header("Content-Type", "application/json")
+    key = service_key()
+    if key:
+        req.add_header(SERVICE_KEY_HEADER, key)
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310 — свой локальный адрес
+        with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310 — свой локальный адрес
             body = resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
         if exc.code in (404, 405):
-            return None
+            return None, "у сервиса нет POST /_service/reset"
+        if exc.code in (401, 403):
+            names = " или ".join(SERVICE_KEY_VARS)
+            return False, f"сервис не принял служебный ключ (код {exc.code}); ключ берётся из {names}"
         return False, f"сервис ответил {exc.code}"
-    except (urllib.error.URLError, OSError):
-        return None
+    except (urllib.error.URLError, OSError) as exc:
+        return None, f"сервис не ответил: {exc}"
     try:
         detail = json.loads(body)
         text = detail.get("detail") or detail.get("message") or detail.get("status") or "готово"
@@ -104,36 +124,38 @@ def main(argv: list[str] | None = None) -> int:
             "HW_DATA_DIR": str(profile.data_dir),
         }
     )
-    urls = {svc.name: profile.url(svc) for svc in hw.SERVICES}
     done = failed = 0
-    for name, title, path in app_dirs():
-        reset_py = path / "reset.py"
-        if not reset_py.is_file():
-            print(f"  пропуск: {title} — нечего сбрасывать (нет {hw.rel(path)}/reset.py)")
+    for name, title, path, offset in app_dirs():
+        if path is None:
+            print(f"  пропуск: {title} — ещё не написан")
             continue
+        modules = hw.module_candidates(path, ("reset.py",))
+        running = offset is not None and hw.port_busy(profile.port_base + offset)
         if args.list:
-            print(f"  умеет: {title} — {hw.rel(reset_py)}")
+            how = [hw.rel(m[2]) for m in modules[:1]] + (
+                ["POST /_service/reset, если запущен"] if offset is not None else []
+            )
+            print(f"  {title}: {'; '.join(how) or 'нечего сбрасывать'}")
             continue
-        if name in urls and hw.port_busy(profile.port_base + next(s.offset for s in hw.SERVICES if s.name == name)):
-            over_http = reset_over_http(urls[name])
-            if over_http is not None:
-                ok, text = over_http
+        if running:
+            ok, text = reset_over_http(f"http://127.0.0.1:{profile.port_base + offset}")
+            if ok is None:
+                print(f"  ошибка: {title} запущен, но сбросить его не вышло: {text}. Остановите проект и повторите.")
+                failed += 1
+            else:
                 print(f"  {'сброшено' if ok else 'ошибка'}: {title} — {text}")
-                done, failed = done + ok, failed + (not ok)
-                continue
-            print(f"  ошибка: {title} запущен, но не умеет POST /admin/reset — остановите проект и повторите")
-            failed += 1
+                done, failed = done + int(ok), failed + int(not ok)
+            continue
+        if not modules:
+            print(f"  пропуск: {title} — нечего сбрасывать (нет reset.py)")
             continue
         if not has_venv:
             print(f"  ошибка: {title} — нет .venv, сброс запустить нечем")
             failed += 1
             continue
-        if (path / "__init__.py").is_file() and path.name.isidentifier():
-            module, app_dir = f"apps.{path.name}.reset", ""
-        else:
-            module, app_dir = "reset", str(path)
+        module, sys_dir, _ = modules[0]
         data_dir = profile.data_dir / name
-        res = hw.run_capture([python, "-c", DRIVER, module, app_dir, str(data_dir)], env=env, timeout=300)
+        res = hw.run_capture([python, "-c", DRIVER, module, sys_dir, str(data_dir)], env=env, timeout=300)
         if res.code == 0:
             last = res.output.strip().splitlines()[-1] if res.output.strip() else "готово"
             print(f"  сброшено: {title} — {last}")

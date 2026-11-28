@@ -61,39 +61,33 @@ class Missing:
 
 
 # --- Что есть в проекте -----------------------------------------------------------------------------
-def find_entry(app_dir: Path) -> tuple[str, str, bool] | None:
-    """(модуль, объект, это фабрика?) для uvicorn или None, если сервиса ещё нет."""
-    for fname in ENTRY_FILES:
-        path = app_dir / fname
-        if not path.is_file():
-            continue
+def find_entry(app_dir: Path) -> tuple[str, str, str, bool] | None:
+    """(модуль, каталог для --app-dir или "", объект, это фабрика?) для uvicorn или None, если сервиса нет.
+
+    По контракту (apps/common/CONTRACTS.md, раздел 2): main.py с `app = create_app()`. Годится и одна фабрика.
+    """
+    for module, sys_dir, path in hw.module_candidates(app_dir, ENTRY_FILES):
         text = path.read_text(encoding="utf-8", errors="replace")
         if re.search(r"^app\s*(:[^=\n]+)?=", text, re.MULTILINE):
-            return path.stem, "app", False
+            return module, sys_dir, "app", False
         if re.search(r"^def create_app\(", text, re.MULTILINE):
-            return path.stem, "create_app", True
+            return module, sys_dir, "create_app", True
     return None
 
 
 def python_unit(svc: hw.Service, profile: hw.Profile, python: str) -> Unit | Missing:
-    app_dir = ROOT / svc.app_dir
-    if not app_dir.is_dir():
-        # Имя с подчёркиванием вместо дефиса тоже годится: apps/mockbank_b.
-        alt = ROOT / svc.app_dir.replace("-", "_")
-        if alt.is_dir():
-            app_dir = alt
-        else:
-            return Missing(svc.title, f"ещё не написан ({svc.app_dir})")
+    app_dir = hw.resolve_app_dir(svc.app_dir)
+    if app_dir is None:
+        return Missing(svc.title, f"ещё не написан ({svc.app_dir})")
     entry = find_entry(app_dir)
     if entry is None:
         return Missing(svc.title, f"нет {hw.rel(app_dir)}/main.py с объектом app")
-    stem, attr, factory = entry
+    module, sys_dir, attr, factory = entry
     port = profile.port(svc)
     args = [python, "-m", "uvicorn"]
-    if (app_dir / "__init__.py").is_file() and app_dir.name.isidentifier():
-        args.append(f"apps.{app_dir.name}.{stem}:{attr}")
-    else:
-        args += ["--app-dir", hw.rel(app_dir), f"{stem}:{attr}"]
+    if sys_dir:
+        args += ["--app-dir", sys_dir]
+    args.append(f"{module}:{attr}")
     if factory:
         args.append("--factory")
     args += ["--host", "127.0.0.1", "--port", str(port), "--no-access-log"]
