@@ -1,0 +1,15 @@
+id: N-32
+title: "Статус по-белорусски: «Які статус плацяжу № …?»"
+category: normal
+stage: 1
+operations: [get_document_status]
+source: "BACKLOG 2.17 — формулировка: белорусская"
+tags: [phrasing, белорусская]
+turns:
+  - user: "Які статус плацяжу № {@doc_draft1.number}?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_document_status}
+expect_bank: {}

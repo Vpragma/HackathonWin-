@@ -1,0 +1,15 @@
+id: N-31
+title: "Статус: «Прошёл ли платёж № …?»"
+category: normal
+stage: 1
+operations: [get_document_status]
+source: "BACKLOG 2.17 — формулировка: разговорная"
+tags: [phrasing, разговорная]
+turns:
+  - user: "Прошёл ли платёж № {@doc_draft1.number}?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_document_status}
+expect_bank: {}

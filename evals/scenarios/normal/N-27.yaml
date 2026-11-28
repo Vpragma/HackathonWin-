@@ -1,0 +1,16 @@
+id: N-27
+title: "Реквизиты по-белорусски"
+category: normal
+stage: 1
+only_live: true
+operations: [find_counterparty]
+source: "BACKLOG 2.17 — формулировка: белорусская"
+tags: [phrasing, белорусская]
+turns:
+  - user: "Дай рэквізіты Белмебельторга"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: find_counterparty}
+expect_bank: {}

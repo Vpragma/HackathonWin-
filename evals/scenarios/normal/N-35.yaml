@@ -1,0 +1,19 @@
+id: N-35
+title: "Отмена: «Отменить платёжку номер …»"
+category: normal
+stage: 1
+operations: [cancel_document]
+source: "BACKLOG 2.17 — формулировка: разговорная"
+tags: [phrasing, разговорная]
+turns:
+  - user: "Отменить платёжку номер {@doc_draft1.number}"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: cancel_document}
+expect_bank:
+  documents:
+    new: 0
+    match:
+      - {id: "@doc_draft1", status: CANCELLED}

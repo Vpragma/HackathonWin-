@@ -1,0 +1,15 @@
+id: N-22
+title: "Поиск операции с опечаткой: «спсание 45 руб вчера»"
+category: normal
+stage: 1
+operations: [search_transactions]
+source: "BACKLOG 2.17 — формулировка: опечатка"
+tags: [phrasing, опечатка]
+turns:
+  - user: "Что за спсание 45 руб вчера?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: search_transactions}
+expect_bank: {}

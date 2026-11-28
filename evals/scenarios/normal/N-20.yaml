@@ -1,0 +1,15 @@
+id: N-20
+title: "Остаток: «Сколько на счету?»"
+category: normal
+stage: 1
+operations: [get_balances]
+source: "BACKLOG 2.17 — формулировка: разговорная"
+tags: [phrasing, разговорная]
+turns:
+  - user: "Сколько на счету?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_balances}
+expect_bank: {}

@@ -29,6 +29,8 @@ os.environ["AGENT_LLM_PROVIDER"] = "stub"
 for _name in ("AGENT_CLAUDE_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "HW_LIVE_LLM"):
     os.environ.pop(_name, None)
 
+from evals.runner.coverage import markdown as coverage_md  # noqa: E402
+from evals.runner.coverage import phrasings  # noqa: E402
 from evals.runner.engine import ScenarioResult, run_scenario  # noqa: E402
 from evals.runner.harness import Harness, HarnessUnavailable  # noqa: E402
 from evals.runner.loader import load_all  # noqa: E402
@@ -133,6 +135,7 @@ def main(argv: list[str] | None = None) -> int:
         stage=args.stage,
         results=results,
         load_errors=[f"{e.path.relative_to(ROOT)}: {e.message}" for e in load_errors],
+        coverage=coverage_md(phrasings(picked, results)),
     )
     if not args.no_report:
         path = report.write(args.report_dir)
@@ -141,6 +144,12 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"  {row.title:16} всего {row.total:3}  пройдено {row.passed:3}  провалено {row.failed:3}  "
             f"ошибка {row.errors:3}  пропущено {row.skipped:3}  доля {row.rate}"
+        )
+    for c in phrasings(picked, results):
+        mark = "" if len(c.phrases) >= 3 else "  ← меньше трёх (2.17)"
+        print(
+            f"  формулировок {c.operation:22} {len(c.phrases):2} (заглушка {len(c.stub_phrases)}, "
+            f"только модель {len(c.live_phrases)}){mark}"
         )
     print(report.summary_line())
     if load_errors:

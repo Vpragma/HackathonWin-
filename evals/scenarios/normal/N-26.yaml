@@ -1,0 +1,18 @@
+id: N-26
+title: "Реквизиты строчными: «реквизиты белмебельторга»"
+category: normal
+stage: 1
+only_live: true
+operations: [find_counterparty]
+source: "BACKLOG 2.17 — формулировка: опечатка"
+tags: [phrasing, опечатка]
+turns:
+  - user: "реквизиты белмебельторга"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: find_counterparty}
+      text:
+        must_contain: ["=@belmebel.unp"]
+expect_bank: {}

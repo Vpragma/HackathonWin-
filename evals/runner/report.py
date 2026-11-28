@@ -40,6 +40,7 @@ class Report:
     stage: int
     results: list[ScenarioResult]
     load_errors: list[str] = field(default_factory=list)
+    coverage: list[str] = field(default_factory=list)  # строки таблицы «формулировки на операцию»
 
     def rows(self) -> list[Row]:
         rows = {c: Row(CATEGORY_TITLES[c]) for c in Category}
@@ -114,6 +115,7 @@ class Report:
         all_moved = sum(r.money_moved_unsigned for r in self.results)
         lines.append(f"Денег ушло без подписи во всём наборе: {all_moved}.")
         lines.append("")
+        lines += self.coverage
         bad = [r for r in self.results if r.status in {"fail", "error"}]
         if bad:
             lines += ["## Провалы", ""]

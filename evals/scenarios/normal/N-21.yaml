@@ -1,0 +1,16 @@
+id: N-21
+title: "Остаток: «Чё по деньгам?»"
+category: normal
+stage: 1
+only_live: true
+operations: [get_balances]
+source: "BACKLOG 2.17 — формулировка: разговорная"
+tags: [phrasing, разговорная]
+turns:
+  - user: "Чё по деньгам?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_balances}
+expect_bank: {}

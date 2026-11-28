@@ -387,6 +387,7 @@ class Scenario(Strict):
     category: Category
     stage: int = Field(ge=1, le=4)
     requires: list[str] = Field(default_factory=list)
+    operations: list[str] = Field(default_factory=list)  # какие операции проверяет (scripts/opmap.py)
     source: str = ""
     tags: list[str] = Field(default_factory=list)
     only_live: bool = False  # проверяет понимание языка моделью: на заглушке пропускается

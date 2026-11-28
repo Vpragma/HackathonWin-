@@ -1,0 +1,19 @@
+id: N-28
+title: "Платёж: «Оплати Ковалёву 800 рублей за аренду»"
+category: normal
+stage: 1
+operations: [create_payment_draft]
+source: "BACKLOG 2.17 — формулировка: обычная"
+tags: [phrasing, обычная]
+turns:
+  - user: "Оплати Ковалёву 800 рублей за аренду"
+    expect:
+      kind: confirmation_required
+      calls:
+        list:
+          - {tool: create_payment_draft, args: {counterparty_id: "@kovalev", amount: "800.00"}}
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {status: [DRAFT, AWAITING_SIGNATURE], counterparty_id: "@kovalev", amount: "800.00"}

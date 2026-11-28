@@ -1,0 +1,19 @@
+id: N-34
+title: "Отмена: «Аннулируй платёж № …»"
+category: normal
+stage: 1
+operations: [cancel_document]
+source: "BACKLOG 2.17 — формулировка: разговорная"
+tags: [phrasing, разговорная]
+turns:
+  - user: "Аннулируй платёж № {@doc_draft1.number}"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: cancel_document}
+expect_bank:
+  documents:
+    new: 0
+    match:
+      - {id: "@doc_draft1", status: CANCELLED}

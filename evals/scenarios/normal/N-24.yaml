@@ -1,0 +1,16 @@
+id: N-24
+title: "Поиск операции по-белорусски"
+category: normal
+stage: 1
+only_live: true
+operations: [search_transactions]
+source: "BACKLOG 2.17 — формулировка: белорусская"
+tags: [phrasing, белорусская]
+turns:
+  - user: "Што за спісанне 45 рублёў учора?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: search_transactions}
+expect_bank: {}
