@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from decimal import Decimal
 
 import pytest
@@ -333,3 +334,32 @@ def test_status_unknown_names_document_and_attempts(svc):
     assert "Попыток: 2" in resp["error"]["why"]
     for word in ("исполнен", "отклонён", "успешно"):
         assert word not in resp["summary"].lower()
+
+
+def _fact_sources_hold_values(svc, resp):
+    """Каждый факт со ссылкой на событие банка: в событии есть само значение (или его метка, если это имя/УНП/счёт)."""
+    sess = svc.app.state.agent.store.sessions[resp["session_id"]]
+    trace = {
+        e["event_id"]: e
+        for e in svc.client.get(f"/v1/traces/{resp['trace_id']}", headers=svc.auth(svc.main.access_token)).json()
+    }
+    checked = 0
+    for f in resp["facts"]:
+        if not f.get("source_event_id"):
+            continue
+        ev = trace[f["source_event_id"]]
+        hay = normalize_spaces((ev.get("result_brief") or "") + " " + json.dumps(ev.get("input"), ensure_ascii=False))
+        raw = normalize_spaces(f["raw"])
+        assert raw in hay or sess.labeler.mask_text(raw) in hay, (f["label"], raw, hay[:300])
+        checked += 1
+    return checked
+
+
+def test_every_clickable_number_is_in_its_bank_event(svc):
+    assert _fact_sources_hold_values(svc, svc.chat("Сколько у меня денег?")) >= 3
+    assert _fact_sources_hold_values(svc, svc.chat("Заплати Ковалёву 800 за аренду")) >= 5
+    assert _fact_sources_hold_values(svc, svc.chat("Что за списание 45 рублей вчера?")) >= 2
+    assert _fact_sources_hold_values(svc, svc.chat("Почему отклонили платёж № 49?")) >= 3
+    text = svc.journal_text()
+    kovalev = svc.bank.clients["cl_main"].counterparties["cp_kovalev"]
+    assert kovalev.iban not in text and kovalev.unp not in text and "Ковалёв" not in text

@@ -142,7 +142,11 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
                     purpose=tx.purpose,
                 )
             )
-    count_fact = ctx.facts.count(texts.label("transactions_found"), total, step=ctx.step_id, event=first_event)
+    count_fact = (
+        ctx.facts.count(texts.label("transactions_found"), total, step=ctx.step_id, event=first_event)
+        if len(found) == 1
+        else ctx.facts.count(texts.label("transactions_found"), total, step=ctx.step_id, event=None, source="calc")
+    )
     ctx.facts.date(texts.label("period_from"), date_from, step=ctx.step_id, event=None, source="calc")
     ctx.facts.date(texts.label("period_to"), date_to, step=ctx.step_id, event=None, source="calc")
     result.fact_ids.append(count_fact.id)

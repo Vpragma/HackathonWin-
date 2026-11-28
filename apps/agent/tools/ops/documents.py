@@ -124,7 +124,9 @@ async def get_document_status(ctx: OpContext, args: GetDocumentStatusInput) -> O
         for status in (DocStatus.DRAFT, DocStatus.AWAITING_SIGNATURE):
             part, ev = await ctx.gw.tracked("list_documents", status=status)
             docs += part
-        result.fact_ids.append(ctx.facts.count(texts.label("unsigned_count"), len(docs), step=ctx.step_id, event=ev).id)
+        result.fact_ids.append(
+            ctx.facts.count(texts.label("unsigned_count"), len(docs), step=ctx.step_id, event=None, source="calc").id
+        )
         result.brief = texts.t_or(
             "step_results.unsigned_count", f"Неподписанных документов: {len(docs)}.", count=len(docs)
         )

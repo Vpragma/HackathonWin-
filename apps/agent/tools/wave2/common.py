@@ -1,0 +1,288 @@
+"""Общее для операций второй волны: тексты, получатель, счёт, период, создание документа с ключом идемпотентности.
+
+Правила те же, что у операций первой волны (`tools/ops`): получателя и сумму не угадываем (Р-09), деньги считает
+банк или код в Decimal (Р-40), черновик создаётся один раз на ход (ключ идемпотентности строит код).
+Модуля подтверждения и `SigningGateway` здесь нет.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+from decimal import Decimal
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from apps.agent import texts
+from apps.agent.explain.errors import explain_bank_error
+from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.periods import Period, resolve_period
+from apps.common.agent_response import Assumption, Check, Option
+from apps.common.bank import (
+    Account,
+    BankError,
+    BankErrorCode,
+    Counterparty,
+    Document,
+    DocumentDraftInput,
+    PaymentDraftInput,
+)
+from apps.common.money import Currency, format_date, format_money, parse_amount, q
+
+DRAFT_TEXTS = Path(__file__).with_name("texts_draft.json")
+D = Decimal
+Z = Decimal("0.00")
+
+
+# --- тексты ---------------------------------------------------------------------------------------------------
+@lru_cache(maxsize=1)
+def _draft() -> dict[str, Any]:
+    return json.loads(DRAFT_TEXTS.read_text(encoding="utf-8"))
+
+
+def _draft_node(key: str) -> Any:
+    node: Any = _draft()
+    for part in key.split("."):
+        if not isinstance(node, dict) or part not in node:
+            raise texts.TextError(key)
+        node = node[part]
+    return node
+
+
+def wt(key: str, **values: Any) -> str:
+    """Текст по ключу: сначала texts/agent.ru.json (редактор), иначе черновик из texts_draft.json."""
+    if texts.has(key):
+        return texts.t(key, **values)
+    node = _draft_node(key)
+    if not isinstance(node, str):
+        raise texts.TextError(f"{key} — не строка")
+    return texts.fill(node, **values)
+
+
+def wlabel(key: str, **values: Any) -> str:
+    return wt(f"fact_labels.{key}", **values)
+
+
+def category_name(code: str) -> str:
+    return wt(f"categories.{code}") if code else wt("categories.other")
+
+
+def money(amount: Decimal, currency: Currency | str = Currency.BYN) -> str:
+    return format_money(amount, currency)
+
+
+def check(code: str, result: str, fact_ids: list[str] | None = None, **values: Any) -> Check:
+    text = texts.t_or(f"checks.{code}.{result}", texts.t_or(f"checks.{code}.title", code), **values)
+    return Check(code=code, result=result, text=text, fact_ids=fact_ids or [], source="policy")  # type: ignore[arg-type]
+
+
+def error(err: BankError, **values: Any) -> OpResult:
+    return OpResult(status="error", error=explain_bank_error(err, values=values))
+
+
+def not_found(entity: str, query: str = "") -> OpResult:
+    return error(BankError(BankErrorCode.NOT_FOUND, details={"entity": entity}), query=query, place="")
+
+
+def bad_input(field: str, reason: str = "format") -> OpResult:
+    return error(BankError(BankErrorCode.INVALID_REQUISITES, field=field, details={"reason": reason}))
+
+
+def clarify(topic: str, key: str, options: list[Option], operation: str, **values: Any) -> OpResult:
+    question = wt(f"clarify.{key}.question", **values)
+    return OpResult(
+        status="clarification",
+        brief=question,
+        clarification=Clarification(
+            topic=topic, question=question, reason=wt(f"clarify.{key}.why", **values), options=options,
+            operation=operation,
+        ),
+    )  # fmt: skip
+
+
+# --- период ---------------------------------------------------------------------------------------------------
+def period_of(ctx: OpContext, phrase: str | None, date_from: date | None, date_to: date | None,
+              default_days: int = 30) -> Period:  # fmt: skip
+    if date_from or date_to:
+        a = date_from or date_to
+        b = date_to or date_from
+        assert a is not None and b is not None
+        a, b = min(a, b), max(a, b)
+        return Period(a, b, phrase or f"{format_date(a)}–{format_date(b)}", True)
+    return resolve_period(phrase, ctx.today, default_days=default_days)
+
+
+def period_assumption(result: OpResult, period: Period) -> None:
+    result.assumptions.append(Assumption(kind="period", text=texts.t(
+        "assumptions.period", phrase=period.phrase, date_from=format_date(period.date_from),
+        date_to=format_date(period.date_to))))  # fmt: skip
+
+
+def amount_of(ctx: OpContext, raw: str | None) -> Decimal | None | OpResult:
+    """Сумма из слов человека. Нет — None (вопрос задаст операция). Не сумма или не больше нуля — ошибка."""
+    value = ctx.session.resolved.get("amount") or raw
+    if value in (None, ""):
+        return None
+    amount = parse_amount(str(value))
+    if amount is None or amount <= 0:
+        return bad_input("amount")
+    return q(amount)
+
+
+# --- получатель и счёт -----------------------------------------------------------------------------------------
+async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) -> Counterparty | OpResult:
+    """Получатель по id, метке или названию. Несколько похожих — вопрос с вариантами (Р-09), не угадываем."""
+    value = ctx.session.resolved.get("counterparty_id") or raw or ctx.session.last_counterparty_id
+    if not value:
+        return not_found("counterparty")
+    value = ctx.labeler.unmask_text(str(value)).strip()
+    if not value.startswith("cp"):
+        matches = [m for m in await ctx.gw.search_counterparties(value) if m.score >= 0.85]
+        if not matches:
+            return not_found("counterparty", value)
+        if len(matches) > 1:
+            options = []
+            for i, m in enumerate(matches[:5], start=1):
+                cp = m.counterparty
+                options.append(Option(id=f"o{i}", label=texts.t("clarify.counterparty.option", counterparty=cp.name,
+                                                                 unp=cp.unp or ""),
+                                      payload={"counterparty_id": cp.id}))  # fmt: skip
+            question = texts.t("clarify.counterparty.question")
+            return OpResult(status="clarification", brief=question, clarification=Clarification(
+                topic="counterparty", question=question, reason=texts.t("clarify.counterparty.why"),
+                options=options, operation=operation))  # fmt: skip
+        value = matches[0].counterparty.id
+    try:
+        cp = await ctx.gw.get_counterparty(value)
+    except BankError as err:
+        return error(err)
+    ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
+    ctx.session.last_counterparty_id = cp.id
+    return cp
+
+
+async def pick_account(ctx: OpContext, wanted: str | None, currency: Currency | str, operation: str,
+                       result: OpResult | None = None) -> Account | OpResult:  # fmt: skip
+    """Счёт списания: названный — его; один подходящий в валюте — его, с допущением; несколько — вопрос."""
+    accounts, _ = await ctx.gw.tracked("list_accounts")
+    wanted = ctx.session.resolved.get("from_account_id") or wanted
+    cur = currency.value if isinstance(currency, Currency) else str(currency)
+    if wanted:
+        for acc in accounts:
+            if acc.id == wanted:
+                return acc
+        return not_found("account")
+    candidates = [a for a in accounts if a.currency == cur and a.status == "active" and a.kind in ("current",
+                                                                                                    "currency")]
+    if len(candidates) == 1:
+        acc = candidates[0]
+        if result is not None:
+            result.assumptions.append(Assumption(kind="account", text=texts.t(
+                "assumptions.account_single", account=acc.title, currency=cur)))  # fmt: skip
+        ctx.labeler.label("iban", acc.iban)
+        return acc
+    if not candidates:
+        return error(BankError(BankErrorCode.ACCOUNT_BLOCKED, details={"reason": "bank_block"}), account="")
+    options = []
+    for i, acc in enumerate(candidates, start=1):
+        bal = acc.balance or await ctx.gw.get_balance(acc.id)
+        options.append(Option(id=f"o{i}", label=texts.t("clarify.account.option", account=acc.title,
+                                                         available=money(bal.available, bal.currency)),
+                              payload={"from_account_id": acc.id}))  # fmt: skip
+    question = texts.t("clarify.account.question")
+    return OpResult(status="clarification", brief=question, clarification=Clarification(
+        topic="account", question=question, reason=texts.t("clarify.account.why"), options=options,
+        operation=operation))  # fmt: skip
+
+
+# --- запись: черновик один раз --------------------------------------------------------------------------------
+async def _once(ctx: OpContext, method: str, draft: Any, key: str) -> Document:
+    """Запись с ключом идемпотентности. Банк не ответил — сначала выясняем, создан ли документ, потом один повтор."""
+    try:
+        return await getattr(ctx.gw, method)(draft, idempotency_key=key)
+    except BankError as err:
+        if err.code not in (BankErrorCode.STATUS_UNKNOWN, BankErrorCode.BANK_UNAVAILABLE):
+            raise
+        first = err
+    found = await ctx.gw.list_documents(idempotency_key=key)
+    if found:
+        return found[0]
+    try:
+        return await getattr(ctx.gw, method)(draft, idempotency_key=key)
+    except BankError as err:
+        if err.code in (BankErrorCode.STATUS_UNKNOWN, BankErrorCode.BANK_UNAVAILABLE):
+            raise BankError(first.code, first.message, details={**first.details, "attempts": 2}) from err
+        raise
+
+
+async def create_document_once(ctx: OpContext, operation: str, draft: DocumentDraftInput) -> Document:
+    key = ctx.idempotency_key(operation, draft.model_dump(mode="json"))
+    doc = await _once(ctx, "create_document", draft, key)
+    ctx.session.last_document_id = doc.id
+    return doc
+
+
+async def create_payment_once(ctx: OpContext, operation: str, draft: PaymentDraftInput) -> Document:
+    key = ctx.idempotency_key(operation, draft.model_dump(mode="json"))
+    doc = await _once(ctx, "create_payment_draft", draft, key)
+    ctx.session.last_document_id = doc.id
+    return doc
+
+
+def document_result(ctx: OpContext, result: OpResult, doc: Document, brief: str) -> OpResult:
+    """Итог операции-черновика: документ ждёт подтверждения человеком (код или кнопка — решил банк)."""
+    f_doc = ctx.facts.text(texts.label("draft_number"), doc.number, step=ctx.step_id, event=ctx.gw.last_event_id)
+    result.fact_ids.append(f_doc.id)
+    if doc.amount is not None:
+        f_amount = ctx.facts.money(texts.label("doc_amount"), doc.amount, doc.currency, step=ctx.step_id,
+                                   event=ctx.gw.last_event_id)  # fmt: skip
+        result.fact_ids.append(f_amount.id)
+        if doc.fee and doc.fee > 0:
+            result.fact_ids.append(ctx.facts.money(texts.label("fee"), doc.fee, doc.currency, step=ctx.step_id,
+                                                   event=ctx.gw.last_event_id).id)  # fmt: skip
+        if doc.total_debit is not None and doc.total_debit != doc.amount:
+            result.fact_ids.append(ctx.facts.money(texts.label("total"), doc.total_debit, doc.currency,
+                                                   step=ctx.step_id, event=ctx.gw.last_event_id).id)  # fmt: skip
+    result.document = doc
+    result.brief = brief
+    result.summary_key = "confirmation_required"
+    result.summary_lines.insert(0, wt("summary.document_ready"))
+    result.data_for_model = {"document_id": doc.id, "number": doc.number, "type": doc.type,
+                             "status": doc.status.value, "confirmation": doc.confirmation,
+                             "note": texts.t("summary.draft_created"), **result.data_for_model}  # fmt: skip
+    return result
+
+
+def bank_error_result(err: BankError, **values: Any) -> OpResult:
+    return OpResult(status="error", error=explain_bank_error(err, values=values))
+
+
+def last4(masked: str) -> str:
+    return masked.replace("*", "").strip()[-4:]
+
+
+def sum_money(values: Any) -> Decimal:
+    return q(sum(values, Z))
+
+
+def target_date(phrase: str | None, explicit: date | None, today: date) -> date:
+    """Дата «до когда»: названная, «до конца месяца» (по умолчанию), «до пятницы», «до конца недели/года»."""
+    import calendar
+    import re
+    from datetime import timedelta
+
+    if explicit is not None:
+        return explicit
+    low = (phrase or "").lower().replace("ё", "е")
+    m = re.search(r"(\d{1,2})\.(\d{1,2})\.(\d{4})", low)
+    if m:
+        return date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+    if "пятниц" in low or "конца недели" in low:
+        return today + timedelta(days=(4 - today.weekday()) % 7)
+    if "конца года" in low:
+        return date(today.year, 12, 31)
+    m = re.search(r"через\s+(\d{1,3})\s+д", low)
+    if m:
+        return today + timedelta(days=int(m.group(1)))
+    return date(today.year, today.month, calendar.monthrange(today.year, today.month)[1])

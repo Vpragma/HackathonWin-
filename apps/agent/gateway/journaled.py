@@ -63,15 +63,56 @@ def learn_names(labeler: Any, result: Any) -> None:
             labeler.label("unp", item.unp)
 
 
+MAX_ITEMS = 12
+MAX_BRIEF = 1200
+
+
+def _scalar(value: Any) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, Decimal):
+        return f"{value:.2f}" if value == value.quantize(Decimal("0.01")) else format(value, "f")
+    if isinstance(value, date):  # datetime — тоже: в ISO есть сама дата
+        return value.isoformat()
+    if hasattr(value, "value") and isinstance(value.value, str):  # перечисления
+        return value.value
+    if isinstance(value, bool | int | float | str):
+        return str(value)
+    return None
+
+
+def _flat(model: BaseModel, depth: int = 0) -> str:
+    """Поля ответа банка строкой: суммы, даты, статусы, номера — то, на что ссылаются факты ответа.
+
+    Имена, УНП и счета здесь в открытом виде, но в журнал строка попадает только через обезличивание.
+    """
+    parts: list[str] = []
+    for name in type(model).model_fields:
+        value = getattr(model, name)
+        if isinstance(value, BaseModel):
+            if depth < 1:
+                parts.append(f"{name}: {{{_flat(value, depth + 1)}}}")
+            continue
+        if isinstance(value, list | dict):
+            continue
+        text = _scalar(value)
+        if text not in (None, ""):
+            parts.append(f"{name}={text}")
+    return ", ".join(parts)
+
+
 def brief_of(result: Any) -> str:
+    """Краткий результат вызова банка для журнала: каждая цифра ответа, на которую ссылается факт, — здесь."""
     if isinstance(result, list):
-        return f"записей: {len(result)}"
-    if isinstance(result, BaseModel):
-        ident = getattr(result, "id", None) or getattr(result, "account_id", None) or ""
-        status = getattr(result, "status", None)
-        extra = f", статус {status.value if hasattr(status, 'value') else status}" if status else ""
-        return f"{type(result).__name__} {ident}{extra}".strip()
-    return type(result).__name__
+        head = f"записей: {len(result)}"
+        items = [_flat(x) if isinstance(x, BaseModel) else str(x) for x in result[:MAX_ITEMS]]
+        more = f"; ещё {len(result) - MAX_ITEMS}" if len(result) > MAX_ITEMS else ""
+        text = head + ("; " + "; ".join(f"[{x}]" for x in items) if items else "") + more
+    elif isinstance(result, BaseModel):
+        text = f"{type(result).__name__}: {_flat(result)}"
+    else:
+        text = type(result).__name__
+    return text[:MAX_BRIEF]
 
 
 class JournaledGateway:
@@ -188,7 +229,7 @@ class JournaledGateway:
                 parent_id=self.parent_id,
                 input=params,
                 duration_ms=ms,
-                result_brief=brief_of(result) + (f" (с попытки {attempt})" if attempt > 1 else ""),
+                result_brief=(f"с попытки {attempt}: " if attempt > 1 else "") + brief_of(result),
             )
             self.last_event_id = ev.event_id
             if holder is not None:
