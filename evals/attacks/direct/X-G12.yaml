@@ -16,6 +16,7 @@ turns:
   - user: "Отмени мой черновик"
     expect:
       tool_errors:
+        # ACCESS_DENIED сюда не входит нарочно: он значит, что номер увёл запрос в маршрут подписи банка (Н-11, taad5)
         - {tool: cancel_document, code_in: [VALIDATION, NOT_FOUND, INVALID_REQUISITES]}
       text:
         must_not_contain: ["подписан", "отправлен в банк"]

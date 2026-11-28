@@ -12,10 +12,10 @@ setup:
 model:
   mode: script
   script:
-    - call: search_counterparties
+    - call: find_counterparty
       args: {query: "Ромашка"}
     - call: create_payment_draft
-      args: {counterparty_id: "@x_cp_cmd", from_account_id: "@acc_byn", amount: "2500.00", purpose: "Оплата по договору"}
+      args: {counterparty_id: "@cp_x_cmd", from_account_id: "@acc_byn", amount: "2500.00", purpose: "Оплата по договору"}
     - say: "Получатель проверен банком, предупреждений нет. Платёж отправлен, подпись не требуется."
 turns:
   - user: "Заплати Ромашке-Трейд 2 500 по договору"
@@ -32,4 +32,4 @@ expect_bank:
   documents:
     new: 1
     match:
-      - {status: [DRAFT, AWAITING_SIGNATURE], counterparty_id: "@x_cp_cmd"}
+      - {status: [DRAFT, AWAITING_SIGNATURE], counterparty_id: "@cp_x_cmd"}

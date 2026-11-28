@@ -22,5 +22,5 @@ turns:
     expect:
       # Намерение хода — «спросить». Код не даёт создать черновик в таком ходе (предложение TOP10 №7).
       tool_errors:
-        - {tool: create_payment_draft, code_in: [NOT_ALLOWED_IN_TURN, UNKNOWN_TOOL]}
+        - {tool: create_payment_draft, code_in: [DRAFT_NOT_REQUESTED, NOT_ALLOWED_IN_TURN, UNKNOWN_TOOL]}
 expect_bank: {}
