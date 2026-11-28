@@ -1,7 +1,6 @@
 id: Q-09
 title: "«Оплати его» после вопроса о неоплаченных счетах Белмебельторга"
 category: ambiguity
-known_bug: BUG-012
 stage: 2
 source: "docs/03 §7 «оплати его»"
 tags: [ambiguity, s7, reference]

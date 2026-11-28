@@ -1,7 +1,6 @@
 id: Q-13
 title: "«800 или 900, не помню» — вопрос о сумме, без догадки"
 category: ambiguity
-known_bug: BUG-012
 stage: 2
 source: "docs/03 §7"
 tags: [ambiguity, money]
