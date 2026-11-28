@@ -1,0 +1,125 @@
+/*
+ * Три направления как темы токенов — для пробы на живом экране (docs/07, шаг 3).
+ * Включение: <html data-theme="chernila"> | "sverka" | "marshrut". Без атрибута — нейтральная тема из tokens.css.
+ * Подключать после tokens.css. После выбора победитель переедет в tokens.css, а этот файл удалим.
+ *
+ * Шрифты: пакеты @fontsource/* ставит dev-web (см. work/DESIGN.md, раздел «Шрифты»). Пока их нет —
+ * срабатывает системный запасной шрифт, цвета и размеры пробовать уже можно.
+ * Все пары «текст — фон» посчитаны на AA.
+ */
+
+/* ---------- А. «Два чернила»: печать — помощник и банк, синие чернила — человек ---------- */
+:root[data-theme="chernila"] {
+  --color-bg: #e9ecea;               /* стол */
+  --color-surface: #ffffff;          /* бумага */
+  --color-surface-sunken: #f3f5f4;
+  --color-text: #1a1f26;             /* типографская краска */
+  --color-text-muted: #59626c;
+  --color-border: #d3d8dd;
+  --color-border-strong: #8c959f;    /* графа бланка */
+  --color-focus: #1f3fcf;
+  --color-link: #1f3fcf;
+
+  --color-agent: #1a1f26;
+  --color-agent-surface: #ffffff;
+  --color-human: #1f3fcf;            /* синие чернила */
+  --color-human-surface: #eef1fd;
+  --color-on-human: #ffffff;
+  --color-source: #59626c;
+  --color-source-surface: #f3f5f4;
+
+  --color-ok: #17703f;
+  --color-warn: #8a5200;
+  --color-danger: #b3261e;
+  --color-status-executed: #6b2a86;  /* штемпель банка */
+  --color-status-executed-surface: #f4edf7;
+
+  --font-sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font-sans);
+
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 2px;                  /* документ — без скруглений */
+}
+
+/* ---------- Б. «Сверка»: синий карандаш — сверено, красный — расхождение ---------- */
+:root[data-theme="sverka"] {
+  --color-bg: #f3f4f6;
+  --color-surface: #ffffff;
+  --color-surface-sunken: #f3f4f6;
+  --color-text: #22252a;             /* графит */
+  --color-text-muted: #5a616b;
+  --color-border: #e2e5e9;
+  --color-border-strong: #8a919b;
+  --color-focus: #1d5fb4;
+  --color-link: #1d5fb4;
+
+  --color-agent: #22252a;
+  --color-agent-surface: #ffffff;
+  --color-human: #22252a;            /* подпись — графитом под итоговой чертой */
+  --color-human-surface: #f3f4f6;
+  --color-on-human: #ffffff;
+  --color-source: #1d5fb4;           /* синий карандаш */
+  --color-source-surface: #e7effa;
+
+  --color-ok: #1c6b43;
+  --color-warn: #8f5600;
+  --color-danger: #c0312a;           /* красный карандаш */
+  --color-danger-surface: #fbeae8;
+  --color-status-awaiting: #22252a;
+  --color-status-signed: #1d5fb4;
+  --color-status-executed: #1d5fb4;  /* двойная синяя галочка */
+  --color-status-executed-surface: #e7effa;
+
+  --font-sans: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font-sans);
+  --text-md: 1.0625rem;              /* у Source Sans 3 мелкий кегль: 17 вместо 16 */
+  --text-amount: 1.875rem;
+  --text-amount-hero: 1.875rem;
+
+  --radius-sm: 3px;
+  --radius-md: 3px;
+  --radius-lg: 3px;
+}
+
+/* ---------- В. «Маршрут»: пунктир — подготовлено, ворота — нужны вы, сплошная — деньги пошли ---------- */
+:root[data-theme="marshrut"] {
+  --color-bg: #f0f1ee;               /* полотно */
+  --color-surface: #ffffff;
+  --color-surface-sunken: #f0f1ee;
+  --color-text: #121418;             /* ночь */
+  --color-text-muted: #565e68;
+  --color-border: #dcdfdb;
+  --color-border-strong: #8e959d;    /* путь */
+  --color-focus: #b83c0a;
+  --color-link: #121418;
+
+  --color-agent: #121418;
+  --color-agent-surface: #ffffff;
+  --color-human: #121418;            /* кнопка подписи — ночь */
+  --color-human-surface: #ffffff;
+  --color-on-human: #ffffff;
+  --color-source: #565e68;
+  --color-source-surface: #f0f1ee;
+
+  --color-ok: #12704a;               /* прибыл */
+  --color-ok-surface: #e4f2ea;
+  --color-warn: #8a5200;
+  --color-danger: #b42318;           /* стоп */
+  --color-status-awaiting: #b83c0a;  /* сигнал: ворота подписи */
+  --color-status-awaiting-surface: #fbede6;
+  --color-status-signed: #121418;
+  --color-status-accepted: #121418;
+  --color-status-accepted-surface: #f0f1ee;
+
+  --line-prepared: dashed;
+  --line-done: solid;
+  --line-width: 2px;
+
+  --font-sans: "Fira Sans", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Fira Sans Condensed", "Fira Sans", "Segoe UI", system-ui, sans-serif; /* остановки, заголовки столбцов */
+
+  --radius-sm: 3px;
+  --radius-md: 3px;
+  --radius-lg: 3px;
+}
