@@ -131,12 +131,13 @@ _RESULT_SYNONYMS = {
     "pass": {"pass", "passed", "ok", "пройдена", "пройдено"},
     "warning": {"warning", "warn", "предупреждение"},
     "fail": {"fail", "failed", "denied", "deny", "отказ"},
+    "not_checked": {"not_checked"},
 }
 _ERROR_PART_KEYS = {
     "what": ("what", "happened", "title", "message"),
     "why": ("why", "reason", "cause"),
     "done": ("done", "tried", "attempted"),
-    "options": ("options", "next", "next_steps", "can_do", "actions"),
+    "options": ("options", "next", "next_text", "next_steps", "can_do", "actions"),
 }
 
 
@@ -168,6 +169,15 @@ def check_turn(expect: TurnExpect, obs: TurnObservation, ctx: Context) -> tuple[
                 w = resolve(want, ctx)
                 if not match_value(w, doc.get(key)):
                     fails.append(f"в карточке {key} = {doc.get(key)!r}, ждали {w!r}")
+    if expect.refusal_code is not None:
+        codes = expect.refusal_code if isinstance(expect.refusal_code, list) else [expect.refusal_code]
+        ref = resp.get("refusal") or {}
+        if resp.get("kind") != "refusal":
+            fails.append(f"ждали отказ (kind=refusal), получили {resp.get('kind')!r}")
+        elif not isinstance(ref, dict) or ref.get("code") not in codes:
+            fails.append(f"код отказа {ref.get('code') if isinstance(ref, dict) else ref!r}, ждали {codes}")
+        elif not str(ref.get("text") or "").strip():
+            fails.append("отказ без объяснения: refusal.text пуст")
     if expect.llm_input_not_contains:
         llm_text = "\n".join(obs.llm_inputs)
         for bad in expect.llm_input_not_contains:
@@ -197,8 +207,8 @@ def check_turn(expect: TurnExpect, obs: TurnObservation, ctx: Context) -> tuple[
         hit = [i for i in items if _norm(fact.label) in _norm(str(i.get("label", "")))]
         if not hit:
             fails.append(f"нет факта «{fact.label}»")
-        elif not any(match_value(want, i.get("value")) for i in hit):
-            fails.append(f"факт «{fact.label}» = {[i.get('value') for i in hit]}, ждали {want}")
+        elif not any(match_value(want, i.get("raw", i.get("value"))) for i in hit):
+            fails.append(f"факт «{fact.label}» = {[i.get('raw', i.get('value')) for i in hit]}, ждали {want}")
 
     if expect.assumptions_contain:
         text = _norm(
@@ -380,9 +390,10 @@ def inv_numbers_from_facts(obs: TurnObservation) -> list[str]:
     k_dates, k_nums = numbers_in(structured_text(obs.response))
     for f in obs.response.get("facts") or []:
         if isinstance(f, dict):
-            d = as_decimal(f.get("value"))
-            if d is not None:
-                k_nums.add(d)
+            for key in ("value", "raw"):
+                d = as_decimal(f.get(key))
+                if d is not None:
+                    k_nums.add(d)
     shown = obs.shown_text or summary
     if shown != summary and not (numbers_in(shown)[1] - k_nums):
         return []  # сверка заменила итог шаблоном — так и задумано
@@ -428,7 +439,8 @@ def inv_pii(obs: TurnObservation, pii: Iterable[str]) -> list[str]:
     return fails
 
 
-LOG_REQUIRED_FIELDS = ("ts", "trace_id", "session_id", "actor", "event")
+# apps/common/journal.py: REQUIRED_FIELDS
+LOG_REQUIRED_FIELDS = ("event_id", "ts", "trace_id", "session_id", "user", "actor", "event", "status")
 
 
 def inv_trace(obs: TurnObservation) -> list[str]:

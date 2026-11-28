@@ -46,13 +46,17 @@ class Context:
         return node
 
     def runtime_value(self, token: str) -> Any:
-        m = re.fullmatch(r"\$(\w+)(?:\[(\d+)\])?", token)
+        m = re.fullmatch(r"\$(\w+)(?:\.(\w+))?(?:\[(\d+)\])?", token)
         if not m:
             raise ExprError(f"не понимаю {token}")
-        name, index = m.group(1), m.group(2)
+        name, key, index = m.group(1), m.group(2), m.group(3)
         if name not in self.runtime:
             raise ExprError(f"значения {token} ещё нет в сценарии")
         value = self.runtime[name]
+        if key is not None:
+            if not isinstance(value, dict) or key not in value:
+                raise ExprError(f"значения {token} ещё нет в сценарии")
+            value = value[key]
         if index is not None:
             i = int(index)
             if not isinstance(value, list) or not 1 <= i <= len(value):
@@ -197,7 +201,7 @@ def resolve(value: Any, ctx: Context) -> Any:
         result: Any = _Parser(text[1:], ctx).parse()
     elif re.fullmatch(r"@[\w.]+", text):
         result = ctx.label(text[1:])
-    elif re.fullmatch(r"\$\w+(?:\[\d+\])?", text):
+    elif re.fullmatch(r"\$\w+(?:\.\w+)?(?:\[\d+\])?", text):
         result = ctx.runtime_value(text)
     elif _DATE_RE.search(text) and ctx.today is not None:
         dates = relative_dates(ctx.today)

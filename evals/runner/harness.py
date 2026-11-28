@@ -138,6 +138,22 @@ MACHINE_KEYS = frozenset(
         "result",
         "depends_on",
         "operation",
+        "raw",
+        "fact_ids",
+        "derived_from",
+        "payload",
+        "source_step_id",
+        "source_event_id",
+        "plan_step_id",
+        "started_at",
+        "duration_ms",
+        "card_url",
+        "fingerprint",
+        "confirmation",
+        "created_at",
+        "checked_at",
+        "formula",
+        "fact_id",
     }
 )
 

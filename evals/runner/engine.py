@@ -122,6 +122,8 @@ def run_scenario(scenario: Scenario, harness: Harness) -> ScenarioResult:
                 fails += oracles.turn_invariants(obs, pii=pii, foreign=harness.foreign_strings(harness.current_user()))
                 res.failures += [f"реплика {i}: {f}" for f in fails]
                 events_seen |= {str(e.get("event")) for e in obs.events}
+                if turn.remember_fingerprint:
+                    ctx.runtime.setdefault("fp", {})[turn.remember_fingerprint] = ctx.runtime.get("fingerprint")
                 if obs.response.get("pending_action") is not None:
                     pending = obs.response["pending_action"]
                     ctx.runtime["pending"] = (

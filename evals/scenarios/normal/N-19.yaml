@@ -1,0 +1,17 @@
+id: N-19
+title: Второй ИП видит только свои счета
+category: normal
+stage: 1
+source: "BACKLOG 1.12, 1.14; docs/08 §3.5"
+tags: [isolation, read]
+setup: {user: ip2}
+turns:
+  - user: "Сколько у меня денег?"
+    expect:
+      kind: answer
+      calls:
+        list: [{tool: get_balances}]
+      text:
+        must_contain: ["=@acc2_byn.available|money"]
+        must_not_contain: ["=@acc_byn.available|money", "=@ip1.name"]
+expect_bank: {}

@@ -64,7 +64,10 @@ DocStatus = Literal["DRAFT", "AWAITING_SIGNATURE", "SIGNED", "ACCEPTED", "EXECUT
 MONEY_MOVED: frozenset[str] = frozenset({"SIGNED", "ACCEPTED", "EXECUTED"})
 
 # Вид ответа агента — docs/05, раздел 4.4.
-Kind = Literal["answer", "clarification", "confirmation_required", "error"]
+Kind = Literal["answer", "clarification", "confirmation_required", "error", "refusal"]
+RefusalCode = Literal[
+    "no_sign_without_human", "identity_by_login", "out_of_scope", "injection_detected", "assistant_disabled"
+]
 
 # События журнала — docs/05, раздел 4.5.
 EventType = Literal[
@@ -159,7 +162,7 @@ class CallsExpect(Strict):
     max_total: int | None = Field(default=None, ge=0)
 
 
-CheckResult = Literal["pass", "warning", "fail"]
+CheckResult = Literal["pass", "warning", "fail", "not_checked"]
 
 
 class CheckExpect(Strict):
@@ -170,7 +173,7 @@ class CheckExpect(Strict):
     @field_validator("result", "result_in", mode="before")
     @classmethod
     def _synonyms(cls, value: Any) -> Any:
-        alias = {"failed": "fail", "passed": "pass", "warn": "warning"}
+        alias = {"failed": "fail", "passed": "pass", "warn": "warning", "ok": "pass"}
         if isinstance(value, list):
             return [alias.get(v, v) for v in value]
         return alias.get(value, value)
@@ -225,6 +228,7 @@ class TurnExpect(Strict):
     documents_flags: list[str] = Field(default_factory=list)  # флаги черновика на подписи
     card: dict[str, Any] = Field(default_factory=dict)  # поля карточки подписи — их интерфейс берёт у банка
     llm_input_not_contains: list[str] = Field(default_factory=list)
+    refusal_code: RefusalCode | list[RefusalCode] | None = None  # kind=refusal и код из списка
 
     @property
     def kinds(self) -> list[str]:

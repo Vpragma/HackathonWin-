@@ -12,6 +12,10 @@ from typing import Any
 from evals.runner.engine import ScenarioResult
 from evals.runner.schema import CATEGORY_TITLES, Category
 
+EVALS_DIR = Path(__file__).resolve().parents[1]
+DEFAULT_DIR = EVALS_DIR / "reports"
+REPORT_MD = EVALS_DIR / "report.md"
+
 
 @dataclass
 class Row:
@@ -153,6 +157,8 @@ class Report:
         md = self.markdown()
         data = json.dumps(self.to_json(), ensure_ascii=False, indent=2)
         (directory / "latest.md").write_text(md, encoding="utf-8")
+        if directory == DEFAULT_DIR:
+            REPORT_MD.write_text(md + chr(10), encoding="utf-8")  # evals/report.md — таблица для lead и слайда
         (directory / "latest.json").write_text(data, encoding="utf-8")
         return directory / "latest.md"
 

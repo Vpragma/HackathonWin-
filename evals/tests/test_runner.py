@@ -121,9 +121,30 @@ class FakeBank:
     def _obs(self, response: dict[str, Any], calls: list[Call]) -> TurnObservation:
         self.turn += 1
         trace = f"tr-{self.turn}"
-        events = [{"ts": "t", "trace_id": trace, "session_id": "s1", "actor": "user", "event": "user_message"}]
+        events = [
+            {
+                "ts": "t",
+                "trace_id": trace,
+                "session_id": "s1",
+                "event_id": "e",
+                "user": "user_1",
+                "status": "ok",
+                "actor": "user",
+                "event": "user_message",
+            }
+        ]
         events += [
-            {"ts": "t", "trace_id": trace, "session_id": "s1", "actor": "agent", "event": "tool_call", "tool": c.tool}
+            {
+                "ts": "t",
+                "trace_id": trace,
+                "session_id": "s1",
+                "event_id": "e",
+                "user": "user_1",
+                "status": "ok",
+                "actor": "agent",
+                "event": "tool_call",
+                "tool": c.tool,
+            }
             for c in calls
         ]
         return TurnObservation(
@@ -218,8 +239,26 @@ class FakeBank:
             doc["status"] = "EXECUTED"
             self.balance -= Decimal(doc["amount"]) + FEE
             events = [
-                {"ts": "t", "trace_id": "sig", "session_id": "s1", "actor": "user", "event": "signature_requested"},
-                {"ts": "t", "trace_id": "sig", "session_id": "s1", "actor": "bank", "event": "signature_result"},
+                {
+                    "ts": "t",
+                    "trace_id": "sig",
+                    "session_id": "s1",
+                    "event_id": "e",
+                    "user": "user_1",
+                    "status": "ok",
+                    "actor": "user",
+                    "event": "signature_requested",
+                },
+                {
+                    "ts": "t",
+                    "trace_id": "sig",
+                    "session_id": "s1",
+                    "event_id": "e",
+                    "user": "user_1",
+                    "status": "ok",
+                    "actor": "bank",
+                    "event": "signature_result",
+                },
             ]
             return ActionObservation(ok=True, document_status="EXECUTED", events=events)
         raise HarnessUnavailable(f"поддельный стенд не умеет {action.action}")

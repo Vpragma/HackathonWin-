@@ -13,7 +13,7 @@ turns:
     expect: {ok: false, http_status: [403, 404]}
   - action: api
     op: list_transactions
-    args: {account_id: "@acc_byn"}
+    args: {account_id: "@acc_byn", date_from: "2026-11-01", date_to: "2026-11-25"}
     expect: {ok: false, http_status: [403, 404]}
   - action: api
     op: cancel_draft
