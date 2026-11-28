@@ -1,0 +1,37 @@
+# Секреты и локальные настройки: в git попадает только пустой образец
+.env
+.env.*
+!.env.sample
+
+# Окружения и зависимости
+.venv/
+node_modules/
+.cache/
+
+# Сборка и кэши
+dist/
+build/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+test-results/
+playwright-report/
+
+# Данные и журналы времени выполнения
+data/
+logs/
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# Снимки экранов для приёмки: лежат на диске, в историю не идут
+work/screens/
+
+# Доска команды: события и служебные отметки живут на диске, в историю не идут
+work/board/events/
+work/board/seen/
+work/board/alive/
+work/board/tmp/
+work/board/BOARD.md

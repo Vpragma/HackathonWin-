@@ -1,0 +1,22 @@
+# Единые окончания строк: в репозитории всегда LF, файлы без BOM, UTF-8.
+* text=auto eol=lf
+
+# Запуск на Windows: пакетные файлы обязаны иметь CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Двоичные файлы не трогаем.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.xlsx binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.db binary
+*.sqlite binary
