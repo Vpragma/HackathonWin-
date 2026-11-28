@@ -111,9 +111,19 @@ def status(doc_id: str, authorization: str = Header(default="")):
 
 
 @app.get("/v1/traces/{trace_id}")
-def trace(trace_id: str, authorization: str = Header(default="")):
+def trace(trace_id: str, level: int | None = None, authorization: str = Header(default="")):
     need(authorization, "a1")
+    if level:
+        line = "«Заплати [КОНТРАГЕНТ_1] 800» — шагов: 2"
+        return {"trace_id": trace_id, "level": level, "kind": "short", "line": line}
     return [{"event": "user_message"}, {"event": "llm_call", "model": "stub-rules"}]
+
+
+@app.get("/v1/documents/{doc_id}/passport")
+def passport(doc_id: str, authorization: str = Header(default="")):
+    need(authorization, "a1")
+    return {"document_id": doc_id, "status": "EXECUTED", "confirmation": {"method": "code"},
+            "user_message": "Заплати [КОНТРАГЕНТ_1] 800 за аренду"}
 """
 
 
@@ -180,6 +190,8 @@ def test_full_pass_through_single_address(fake_project, capsys):
         "[ OK ] сквозной путь: код из «телефона» (phone_token)",
         "[ OK ] сквозной путь: подпись — статус SIGNED",
         "[ OK ] сквозной путь: статус «исполнен» — SIGNED → EXECUTED",
+        "[ OK ] паспорт платежа через /agent/api — статус EXECUTED, подтверждение: code, имён нет: да",
+        "[ OK ] «Почему так?» — коротко — «Заплати [КОНТРАГЕНТ_1] 800» — шагов: 2",
         "[ OK ] в журнале модель — заглушка (Р-42) — model: stub-rules",
         "[ OK ] всё остановлено",
     ):

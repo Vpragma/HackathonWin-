@@ -161,7 +161,7 @@ def chat(report: Report, front: str, token: str, message: str, session_id: str |
         report.add("FAIL", f"чат: «{message}»", f"ответ {status}: {str(answer)[:300]}")
         return None
     kind = answer.get("kind")
-    summary = str(answer.get("summary") or "")[:110]
+    summary = " ".join(str(answer.get("summary") or "").split())[:110]  # итог бывает в несколько строк
     note = f"kind={kind}, {took:.1f} с" + (f": {summary}" if summary else "")
     report.add("FAIL" if kind == "error" else "OK", f"чат: «{message}»", note)
     return answer
@@ -241,7 +241,19 @@ def check_payment(report: Report, front: str, tokens: dict[str, str], session_id
     path = " → ".join(seen)
     report.add("OK" if final == "EXECUTED" else "FAIL", "сквозной путь: статус «исполнен»", path)
 
+    status, passport = http_json("GET", f"{front}/agent/api/v1/documents/{doc_id}/passport", token=access)
+    if status == 200 and isinstance(passport, dict):
+        method = (passport.get("confirmation") or {}).get("method")
+        clean = "Ковалёв" not in json.dumps(passport, ensure_ascii=False)
+        good = passport.get("status") == "EXECUTED" and method == "code" and clean
+        note = f"статус {passport.get('status')}, подтверждение: {method}, имён нет: {'да' if clean else 'НЕТ'}"
+        report.add("OK" if good else "FAIL", "паспорт платежа через /agent/api", note)
+    else:
+        report.add("FAIL", "паспорт платежа через /agent/api", f"ответ {status}")
     trace_id = answer.get("trace_id")
+    status, why = http_json("GET", f"{front}/agent/api/v1/traces/{trace_id}?level=1", token=access)
+    line = why.get("line") if status == 200 and isinstance(why, dict) else None
+    report.add("OK" if line else "FAIL", "«Почему так?» — коротко", str(line or f"ответ {status}")[:150])
     status, events = http_json("GET", f"{front}/agent/api/v1/traces/{trace_id}", token=access)
     events = events.get("items", []) if isinstance(events, dict) else events
     models = sorted({str(e.get("model")) for e in events or [] if isinstance(e, dict) and e.get("event") == "llm_call"})
