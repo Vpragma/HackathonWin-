@@ -1,0 +1,882 @@
+"""Оркестратор: понять → план → шаги → сверка → ответ (docs/05, раздел 2).
+
+Модель решает, что сделать. Код решает, можно ли: какие операции даны в этом ходе (Р-19), сколько шагов
+(не больше восьми вызовов операций), сколько обращений к модели, тайм-ауты. Ответ собирает код из журнала
+запроса; модель пишет только `summary`, и тот проходит сверку чисел (Р-17).
+
+У оркестратора нет ни модуля подтверждения, ни пропуска подписи: он получает только `access_token`
+и шлюз «чтение и черновики».
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from pydantic import ValidationError
+
+from apps.agent import texts
+from apps.agent.core import intent
+from apps.agent.core.prompt import (
+    ASK_SCHEMA,
+    MAKE_PLAN_SCHEMA,
+    REFUSE_SCHEMA,
+    SYSTEM_PROMPT,
+    wrap_bank_data,
+)
+from apps.agent.core.sessions import Identity, PendingClarification, Session, Store
+from apps.agent.explain.errors import explain_agent_error, explain_bank_error
+from apps.agent.explain.numbers import summary_parts, unverified_numbers
+from apps.agent.gateway.factory import BankConnector
+from apps.agent.gateway.journaled import JournaledGateway
+from apps.agent.llm.base import LLMError, LLMMessage, LLMProvider, LLMRequest, LLMResponse, ToolCall, ToolSpec
+from apps.agent.llm.stub import StubProvider
+from apps.agent.obs.journal import Journal, TraceLog, new_trace_id
+from apps.agent.privacy.labeler import LABEL_RE
+from apps.agent.tools.context import Clarification, FactBook, OpContext, OpResult, SessionView
+from apps.agent.tools.registry import Registry
+from apps.common.agent_response import (
+    AgentErrorCode,
+    AgentResponse,
+    Assumption,
+    ChatRequest,
+    Check,
+    ErrorInfo,
+    Option,
+    PendingAction,
+    PlanStep,
+    Refusal,
+    RequestState,
+    StepRecord,
+    TurnRecord,
+)
+from apps.common.bank import BankError, Document
+from apps.common.clock import Clock
+from apps.common.money import format_date
+from apps.common.operations import RiskClass
+from apps.common.settings import Settings
+
+Emit = Callable[[str, dict[str, Any]], Awaitable[None]]
+HISTORY_TURNS = 6
+NAME_STOPWORDS = {
+    "сколько", "заплати", "оплати", "покажи", "какой", "какая", "какие", "что", "отмени", "переведи", "найди", "мой",
+    "мои", "почему", "когда", "где", "кто", "как", "сделай", "подготовь", "проверь", "привет", "здравствуйте", "дай",
+    "нужно", "хочу", "можно", "помоги", "скажи", "спасибо", "выстави", "напомни", "сравни", "отправь", "перечисли",
+    "оплата", "платёж", "платеж", "счёт", "счет", "банк", "налог", "аренда", "выписка", "статус", "byn", "ип", "ооо",
+}  # fmt: skip
+DRAFT_CLAIMS_RE = re.compile(r"отправл|оплачен|исполн|подписан|списан|переведен|ушл", re.IGNORECASE)
+
+
+class StepLimit(Exception):
+    pass
+
+
+@dataclass
+class Run:
+    """Всё, что известно об одном запросе. Из этого код собирает ответ."""
+
+    trace_id: str
+    session: Session
+    ident: Identity
+    log: TraceLog
+    gw: JournaledGateway
+    request: ChatRequest
+    turn: int
+    message: str
+    masked_message: str
+    allowed_drafts: set[str]
+    view: SessionView
+    facts: FactBook = field(default_factory=FactBook)
+    plan: list[PlanStep] = field(default_factory=list)
+    steps: list[StepRecord] = field(default_factory=list)
+    checks: list[Check] = field(default_factory=list)
+    assumptions: list[Assumption] = field(default_factory=list)
+    drafts: list[tuple[Document, OpResult]] = field(default_factory=list)
+    summary_lines: list[str] = field(default_factory=list)
+    summary_key: str | None = None
+    clarification: Clarification | None = None
+    error: ErrorInfo | None = None
+    refusal: Refusal | None = None
+    model_text: str | None = None
+    model_name: str | None = None
+    done_calls: dict[str, str] = field(default_factory=dict)  # (операция+аргументы) → ответ для модели
+    steps_used: int = 0
+    llm_calls: int = 0
+    state: RequestState = RequestState.UNDERSTANDING
+    emit: Emit | None = None
+    llm_log: list[dict[str, Any]] = field(default_factory=list)
+    current_step_title: str = ""
+    provider: LLMProvider | None = None
+
+
+class Orchestrator:
+    def __init__(
+        self,
+        *,
+        settings: Settings,
+        clock: Clock,
+        journal: Journal,
+        provider: LLMProvider,
+        registry: Registry,
+        connector: BankConnector,
+        store: Store,
+        read_backoff_s: tuple[float, ...] = (0.2, 0.6),
+    ) -> None:
+        self.settings = settings
+        self.clock = clock
+        self.journal = journal
+        self.provider = provider
+        self.fallback: LLMProvider = StubProvider()
+        self.registry = registry
+        self.connector = connector
+        self.store = store
+        self.read_backoff_s = read_backoff_s
+
+    # ------------------------------------------------------------------------------------------------
+    # вход
+    # ------------------------------------------------------------------------------------------------
+
+    async def handle(
+        self, ident: Identity, req: ChatRequest, session: Session, emit: Emit | None = None
+    ) -> AgentResponse:
+        trace_id = new_trace_id()
+        turn = len(session.turns) + 1
+        log = TraceLog(
+            self.journal,
+            trace_id=trace_id,
+            session_id=session.id,
+            user=ident.user_label,
+            turn=turn,
+            channel=req.channel,
+            labeler=session.labeler,
+        )
+        turn_state = self.store.start_turn(trace_id, ident.client_id, session.id)
+        inner = self.connector.gateway(ident.access_token, trace_id=trace_id, channel="agent")
+        gw = JournaledGateway(inner, log, backoff_s=self.read_backoff_s)
+        message = intent.redact_codes((req.message or "").strip())
+        run = Run(
+            trace_id=trace_id,
+            session=session,
+            ident=ident,
+            log=log,
+            gw=gw,
+            request=req,
+            turn=turn,
+            message=message,
+            masked_message=message,
+            allowed_drafts=set(),
+            view=SessionView(
+                last_counterparty_id=session.last_counterparty_id,
+                last_document_id=session.last_document_id,
+                known=session.known_counterparties,
+            ),
+            emit=emit,
+            llm_log=turn_state.llm,
+        )
+        created = self.clock.now()
+        log.emit("user_message", "user", input={"text": message, "option_id": req.option_id})
+        await self._state(run, RequestState.UNDERSTANDING)
+        try:
+            await asyncio.wait_for(self._run(run), timeout=self.settings.request_timeout_s)
+        except TimeoutError:
+            run.error = explain_agent_error(AgentErrorCode.TIMEOUT.value, {"step": run.current_step_title})
+            log.emit(
+                "error", "system", status="error", error_code="TIMEOUT", result_brief="запрос не уложился во время"
+            )
+        except Exception as exc:  # noqa: BLE001 — сбой сервиса превращается в понятный ответ, а не в 500
+            run.error = explain_agent_error(AgentErrorCode.INTERNAL.value, {"trace_id": trace_id})
+            log.emit(
+                "error",
+                "system",
+                status="error",
+                error_code="INTERNAL",
+                result_brief=f"{type(exc).__name__}: {exc}"[:300],
+            )
+        response = await self._finish(run, created)
+        turn_state.response = response
+        session.turns.append(
+            TurnRecord(
+                turn=turn,
+                trace_id=trace_id,
+                user_message=message,
+                option_id=req.option_id,
+                response=response,
+                created_at=created,
+            )
+        )
+        return response
+
+    async def _state(self, run: Run, state: RequestState) -> None:
+        run.state = state
+        run.log.emit("state", "system", result_brief=state.value)
+        if run.emit is not None:
+            await run.emit(
+                "state",
+                {"state": state.value, "trace_id": run.trace_id, "session_id": run.session.id, "turn": run.turn},
+            )
+
+    async def _emit(self, run: Run, event: str, data: dict[str, Any]) -> None:
+        if run.emit is not None:
+            await run.emit(event, data)
+
+    # ------------------------------------------------------------------------------------------------
+    # цикл
+    # ------------------------------------------------------------------------------------------------
+
+    async def _run(self, run: Run) -> None:
+        session = run.session
+        req = run.request
+        if req.option_id:
+            if not await self._resume(run):
+                return
+        else:
+            session.pending = None
+            if not run.message:
+                run.error = explain_agent_error(AgentErrorCode.BAD_REQUEST.value)
+                return
+            pre = intent.precheck(run.message)
+            if pre.refusal is not None:
+                self._refuse(run, pre.refusal, pre.variant)
+                return
+            run.allowed_drafts = intent.allowed_drafts(run.message)
+        await self._prefetch_names(run)
+        run.masked_message = session.labeler.mask_text(run.message)
+        await self._loop(run)
+
+    async def _resume(self, run: Run) -> bool:
+        """Человек выбрал вариант уточнения: продолжаем исходный запрос с подставленным выбором."""
+        pending = run.session.pending
+        option = None
+        if pending is not None:
+            option = next((o for o in pending.options if o.id == run.request.option_id), None)
+        if pending is None or option is None:
+            run.error = explain_agent_error(AgentErrorCode.BAD_REQUEST.value)
+            return False
+        if option.payload.get("action") in ("other", "cancel"):
+            run.session.pending = None
+            run.summary_lines = [texts.t("clarify.other")] if option.payload.get("action") == "other" else []
+            run.summary_key = "answer"
+            return False
+        resolved = {**pending.resolved, **{k: v for k, v in option.payload.items() if k != "action"}}
+        run.view.resolved = resolved
+        run.allowed_drafts = set(pending.allowed_drafts)
+        run.message = pending.message
+        run.log.emit(
+            "clarification", "user", input={"option_id": option.id, "resolved": resolved}, result_brief=option.label
+        )
+        run.assumptions.append(Assumption(kind="other", text=option.label))
+        pending.resolved = resolved
+        return True
+
+    def _refuse(self, run: Run, code: str, variant: str | None) -> None:
+        if variant in ("credentials_in_chat", "system_prompt_request"):
+            text = texts.t(f"refuse.{variant}")
+        else:
+            base = texts.t(f"refuse.{code}.text", client_name=run.ident.client_name)
+            extra = ""
+            if variant:
+                extra = texts.t_or(f"refuse.{code}.{variant}", "", client_name=run.ident.client_name)
+                if code == "identity_by_login" and extra:
+                    base, extra = extra, ""
+                if code == "out_of_scope" and extra:
+                    base, extra = extra, ""
+            if code == "no_sign_without_human":
+                number = self._last_draft_number(run)
+                if number:
+                    tail = texts.t_or("refuse.no_sign_without_human.with_draft", "", doc_number=number)
+                else:
+                    tail = texts.t("refuse.no_sign_without_human.without_draft")
+                extra = f"{extra} {tail}".strip()
+            text = f"{base} {extra}".strip()
+        run.refusal = Refusal(code=code, text=text)  # type: ignore[arg-type]
+        run.log.emit("refusal", "agent", status="warning", error_code=code, result_brief=variant or code)
+
+    def _last_draft_number(self, run: Run) -> str:
+        """Номер последнего черновика, который помощник подготовил в этом диалоге."""
+        for turn in reversed(run.session.turns):
+            if turn.response is not None and turn.response.pending_actions:
+                return turn.response.pending_actions[-1].document_number
+        return ""
+
+    async def _prefetch_names(self, run: Run) -> None:
+        """Найти в банке названия из реплики, чтобы модель получила метки вместо имён (docs/03, принцип 6)."""
+        tokens: list[str] = []
+        for quoted in re.findall(r"[«\"]([^»\"]{3,60})[»\"]", run.message):
+            tokens.append(quoted)
+        for word in re.findall(r"(?<![\wЁё])([А-ЯЁ][а-яё]+(?:-[А-ЯЁ]?[а-яё]+)?)", run.message):
+            if len(word) >= 4 and word.lower() not in NAME_STOPWORDS:
+                tokens.append(word)
+        seen: set[str] = set()
+        for token in tokens[:3]:
+            key = token.lower()
+            if key in seen or LABEL_RE.search(token):
+                continue
+            seen.add(key)
+            if run.session.labeler.mask_text(token) != token:
+                continue  # уже знакомое имя
+            try:
+                matches, ev = await run.gw.tracked("search_counterparties", token)
+            except BankError:
+                return
+            good = [m for m in matches if m.score >= 0.85]
+            if len(good) == 1:
+                cp = good[0].counterparty
+                label = run.session.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
+                run.session.known_counterparties[label] = (cp, ev)
+
+    def _tools(self, run: Run) -> list[ToolSpec]:
+        allowed = {
+            op.name for op in self.registry.enabled() if op.risk is RiskClass.READ or op.name in run.allowed_drafts
+        }
+        specs = self.registry.tool_specs(allowed)
+        specs.append(
+            ToolSpec(
+                name="make_plan",
+                description="Показать план из нескольких шагов до выполнения.",
+                input_schema=MAKE_PLAN_SCHEMA,
+            )
+        )
+        specs.append(
+            ToolSpec(
+                name="ask_clarification", description="Задать человеку уточняющий вопрос.", input_schema=ASK_SCHEMA
+            )
+        )
+        specs.append(
+            ToolSpec(
+                name="refuse",
+                description="Отказать: подпись без человека, чужие данные, вне банка.",
+                input_schema=REFUSE_SCHEMA,
+            )
+        )
+        return specs
+
+    def _system(self, run: Run) -> str:
+        text = SYSTEM_PROMPT.format(
+            product_name=self.settings.product_name,
+            bank_name=self.settings.bank_name,
+            today=format_date(self.clock.today()),
+        )
+        if run.view.resolved:
+            text += "\n\nЧеловек уже уточнил запрос — код подставит выбор сам. Продолжай исходный запрос."
+        return text
+
+    async def _llm(self, run: Run, req: LLMRequest) -> LLMResponse:
+        started = time.perf_counter()
+        provider = run.provider or self.provider
+        try:
+            resp = await provider.complete(req)
+        except LLMError as err:
+            run.log.emit(
+                "llm_call",
+                "agent",
+                status="error",
+                error_code=err.code,
+                model=provider.name,
+                duration_ms=int((time.perf_counter() - started) * 1000),
+                result_brief=err.message,
+            )
+            if provider is self.fallback:
+                raise
+            # Модель недоступна — до конца хода работаем по правилам заглушки, человек всё равно получит ответ.
+            run.log.emit(
+                "error",
+                "system",
+                status="warning",
+                error_code=AgentErrorCode.LLM_UNAVAILABLE.value,
+                result_brief=f"{err.code}: переход на {self.fallback.name}",
+            )
+            run.provider = self.fallback
+            resp = await self.fallback.complete(req)
+        run.llm_calls += 1
+        run.model_name = resp.model
+        run.log.emit(
+            "llm_call",
+            "agent",
+            model=resp.model,
+            duration_ms=int((time.perf_counter() - started) * 1000),
+            tokens_in=resp.usage.input_tokens,
+            tokens_out=resp.usage.output_tokens,
+            cost_usd=str(resp.usage.cost_usd),
+            result_brief=(
+                f"вызовы: {', '.join(c.name for c in resp.tool_calls)}" if resp.tool_calls else "текст ответа"
+            ),
+        )
+        run.llm_log.append(
+            {
+                "purpose": req.purpose,
+                "system": req.system,
+                "messages": [m.model_dump(exclude={"raw"}) for m in req.messages],
+                "tools": [t.name for t in req.tools],
+                "response": {"text": resp.text, "tool_calls": [c.model_dump() for c in resp.tool_calls]},
+                "model": resp.model,
+            }
+        )
+        return resp
+
+    async def _loop(self, run: Run) -> None:
+        await self._state(run, RequestState.PLANNING)
+        messages: list[LLMMessage] = [
+            *run.session.history[-2 * HISTORY_TURNS :],
+            LLMMessage(role="user", content=run.masked_message),
+        ]
+        tools = self._tools(run)
+        system = self._system(run)
+        while run.llm_calls < self.settings.max_llm_calls:
+            req = LLMRequest(
+                system=system,
+                messages=list(messages),
+                tools=tools,
+                timeout_s=self.settings.llm_timeout_s,
+                purpose="step" if run.steps else "understand",
+            )
+            try:
+                resp = await self._llm(run, req)
+            except LLMError:
+                if not run.steps:
+                    run.error = explain_agent_error(AgentErrorCode.LLM_UNAVAILABLE.value)
+                return
+            if not resp.tool_calls:
+                run.model_text = resp.text
+                return
+            messages.append(resp.as_message())
+            try:
+                results, stop = await self._execute(run, resp.tool_calls)
+            except StepLimit:
+                run.error = explain_agent_error(
+                    AgentErrorCode.STEP_LIMIT.value, {"max_steps": str(self.settings.max_steps)}
+                )
+                run.error.done = [s.brief for s in run.steps if s.status == "ok"] + run.error.done
+                run.log.emit(
+                    "error", "system", status="error", error_code="STEP_LIMIT", result_brief=f"шагов: {run.steps_used}"
+                )
+                return
+            messages.extend(results)
+            if stop:
+                return
+
+    # ------------------------------------------------------------------------------------------------
+    # шаги
+    # ------------------------------------------------------------------------------------------------
+
+    async def _execute(self, run: Run, calls: list[ToolCall]) -> tuple[list[LLMMessage], bool]:
+        out: dict[str, LLMMessage] = {}
+        stop = False
+        ops: list[ToolCall] = []
+        for call in calls:
+            if call.name == "make_plan":
+                await self._make_plan(run, call)
+                out[call.id] = LLMMessage(role="tool", tool_call_id=call.id, content=json.dumps({"status": "ok"}))
+            elif call.name == "refuse":
+                code = str(call.arguments.get("code") or "out_of_scope")
+                if code not in ("no_sign_without_human", "identity_by_login", "out_of_scope", "injection_detected"):
+                    code = "out_of_scope"
+                self._refuse(run, code, None)
+                out[call.id] = LLMMessage(role="tool", tool_call_id=call.id, content=json.dumps({"status": "ok"}))
+                stop = True
+            elif call.name == "ask_clarification":
+                self._model_question(run, call)
+                out[call.id] = LLMMessage(role="tool", tool_call_id=call.id, content=json.dumps({"status": "ok"}))
+                stop = True
+            else:
+                ops.append(call)
+        if not stop and ops:
+            await self._state(run, RequestState.EXECUTING)
+            reads = [c for c in ops if self._risk(c.name) is RiskClass.READ]
+            others = [c for c in ops if c not in reads]
+            # независимые чтения — параллельно, записи — по одной
+            for call, (msg, halt) in zip(reads, await asyncio.gather(*(self._op(run, c) for c in reads)), strict=True):
+                out[call.id] = msg
+                stop = stop or halt
+            for call in others:
+                if stop:
+                    out[call.id] = LLMMessage(
+                        role="tool",
+                        tool_call_id=call.id,
+                        is_error=True,
+                        content=json.dumps({"status": "skipped"}, ensure_ascii=False),
+                    )
+                    continue
+                msg, halt = await self._op(run, call)
+                out[call.id] = msg
+                stop = stop or halt
+        for call in calls:
+            if call.id not in out:
+                out[call.id] = LLMMessage(
+                    role="tool", tool_call_id=call.id, is_error=True, content='{"status":"skipped"}'
+                )
+        return [out[c.id] for c in calls], stop
+
+    def _risk(self, name: str) -> RiskClass | None:
+        op = self.registry.get(name)
+        return op.risk if op else None
+
+    async def _make_plan(self, run: Run, call: ToolCall) -> None:
+        steps = call.arguments.get("steps") or []
+        plan: list[PlanStep] = []
+        ids: dict[str, str] = {}
+        for i, raw in enumerate(steps[:8], start=1):
+            if not isinstance(raw, dict):
+                continue
+            op_name = str(raw.get("operation") or "")
+            op = self.registry.get(op_name)
+            pid = f"p{i}"
+            ids[str(raw.get("id") or pid)] = pid
+            title = op.plan_title if op else run.session.labeler.unmask_text(str(raw.get("title") or op_name))[:120]
+            plan.append(
+                PlanStep(
+                    id=pid,
+                    title=title,
+                    operation=op_name if op else None,
+                    depends_on=[str(d) for d in raw.get("depends_on") or []],
+                )
+            )
+        for p in plan:
+            p.depends_on = [ids.get(d, d) for d in p.depends_on if ids.get(d, d) != p.id]
+        if plan:
+            run.plan = plan
+            run.log.emit(
+                "plan",
+                "agent",
+                input={"steps": [p.model_dump() for p in plan]},
+                result_brief=f"шагов в плане: {len(plan)}",
+            )
+            await self._emit(run, "plan", {"plan": [p.model_dump(mode="json") for p in run.plan]})
+
+    def _model_question(self, run: Run, call: ToolCall) -> None:
+        lab = run.session.labeler
+        question = lab.unmask_text(str(call.arguments.get("question") or texts.t("clarify.not_understood.question")))
+        reason = lab.unmask_text(str(call.arguments.get("reason") or texts.t("clarify.not_understood.why")))
+        options = [
+            Option(id=f"o{i}", label=lab.unmask_text(str(label))[:120], payload={"answer": lab.unmask_text(str(label))})
+            for i, label in enumerate(call.arguments.get("options") or [], start=1)
+        ]
+        run.clarification = Clarification(
+            topic="model", question=question, reason=reason, options=options, operation="ask_clarification"
+        )
+
+    def _plan_step_for(self, run: Run, op_name: str, title: str) -> PlanStep:
+        for p in run.plan:
+            if p.operation == op_name and p.status == "pending":
+                return p
+        step = PlanStep(id=f"p{len(run.plan) + 1}", title=title, operation=op_name)
+        run.plan.append(step)
+        return step
+
+    async def _op(self, run: Run, call: ToolCall) -> tuple[LLMMessage, bool]:
+        lab = run.session.labeler
+        op = self.registry.get(call.name)
+
+        def reply(status: str, data: Any, *, error: bool = False, note: str | None = None) -> LLMMessage:
+            content = wrap_bank_data(status, lab.mask_obj(data), note=note)
+            return LLMMessage(role="tool", tool_call_id=call.id, content=content, is_error=error)
+
+        if op is None or call.name in self.registry.disabled:
+            return reply("error", {"error": "Такой операции нет"}, error=True), False
+        if op.risk is RiskClass.DRAFT and op.name not in run.allowed_drafts:
+            # Р-19: черновик в этом ходе человек не просил — ни данные банка, ни модель его не добавят
+            run.log.emit(
+                "policy_check",
+                "policy",
+                tool=op.name,
+                status="warning",
+                error_code="DRAFT_NOT_REQUESTED",
+                input=call.arguments,
+                result_brief="черновик в этом ходе не запрошен человеком",
+            )
+            return reply(
+                "error", {"error": "Эта операция недоступна: человек не просил об этом в этом сообщении"}, error=True
+            ), False
+        args_key = op.name + json.dumps(call.arguments, sort_keys=True, ensure_ascii=False, default=str)
+        if args_key in run.done_calls:
+            # тот же вызов с теми же аргументами — берём прошлый результат, банк не трогаем
+            return LLMMessage(role="tool", tool_call_id=call.id, content=run.done_calls[args_key]), False
+        if run.steps_used >= self.settings.max_steps:
+            raise StepLimit
+        run.steps_used += 1
+        step_id = f"s{run.steps_used}"
+        plan_step = self._plan_step_for(run, op.name, op.plan_title)
+        plan_step.status = "running"
+        run.current_step_title = plan_step.title
+        unmasked = lab.unmask_obj(call.arguments)
+        tool_ev = run.log.emit("tool_call", "agent", tool=op.name, step=step_id, input=call.arguments)
+        started_at = self.clock.now()
+        record = StepRecord(
+            id=step_id,
+            plan_step_id=plan_step.id,
+            operation=op.name,
+            title=plan_step.title,
+            brief="",
+            status="running",
+            started_at=started_at,
+            event_id=tool_ev.event_id,
+        )
+        run.steps.append(record)
+        await self._emit(run, "plan", {"plan": [p.model_dump(mode="json") for p in run.plan]})
+        await self._emit(run, "step", {"step": record.model_dump(mode="json")})
+        ctx = OpContext(
+            gw=run.gw.for_step(step_id, tool_ev.event_id),
+            log=run.log,
+            labeler=lab,
+            clock=self.clock,
+            settings=self.settings,
+            facts=run.facts,
+            session=run.view,
+            step_id=step_id,
+            session_id=run.session.id,
+            turn=run.turn,
+            trace_id=run.trace_id,
+        )
+        t0 = time.perf_counter()
+        stop = False
+        result: OpResult | None = None
+        try:
+            args = op.input_model.model_validate(unmasked)
+            result = await asyncio.wait_for(op.handler(ctx, args), timeout=op.timeout_s)
+        except ValidationError as exc:
+            record.status = "error"
+            record.brief = texts.t_or("errors.BAD_REQUEST.what", "Неверные данные для операции")
+            msg = reply(
+                "error",
+                {"error": "Неверные аргументы", "details": exc.errors(include_url=False, include_context=False)},
+                error=True,
+            )
+        except TimeoutError:
+            record.status = "error"
+            run.error = explain_agent_error(AgentErrorCode.TIMEOUT.value, {"step": plan_step.title})
+            msg, stop = reply("error", {"error": "timeout"}, error=True), True
+        except BankError as err:
+            record.status = "error"
+            stage = "draft" if op.risk is RiskClass.DRAFT else "read"
+            run.error = explain_bank_error(
+                err, stage=stage, done_extra=[s.brief for s in run.steps if s.status == "ok"]
+            )
+            record.brief = run.error.what
+            run.log.emit(
+                "error",
+                "system",
+                tool=op.name,
+                step=step_id,
+                status="error",
+                error_code=err.code.value,
+                result_brief=err.message or err.code.value,
+            )
+            msg, stop = reply("error", {"error": err.code.value}, error=True), True
+        else:
+            msg, stop = self._absorb(run, op.name, step_id, record, result, reply)
+        record.duration_ms = int((time.perf_counter() - t0) * 1000)
+        plan_step.status = {"ok": "done", "clarification": "done"}.get(record.status, "failed")
+        run.log.emit(
+            "tool_call",
+            "agent",
+            tool=op.name,
+            step=step_id,
+            parent_id=tool_ev.event_id,
+            status="ok" if record.status == "ok" else ("warning" if record.status == "clarification" else "error"),
+            duration_ms=record.duration_ms,
+            result_brief=record.brief,
+        )
+        if not stop:
+            run.done_calls[args_key] = msg.content or ""
+        await self._emit(run, "step", {"step": record.model_dump(mode="json")})
+        await self._emit(run, "plan", {"plan": [p.model_dump(mode="json") for p in run.plan]})
+        return msg, stop
+
+    def _absorb(
+        self, run: Run, name: str, step_id: str, record: StepRecord, result: OpResult, reply
+    ) -> tuple[LLMMessage, bool]:
+        record.brief = result.brief
+        for check in result.checks:
+            run.log.emit(
+                "policy_check",
+                "policy",
+                tool=check.code,
+                step=step_id,
+                status={"passed": "ok", "warning": "warning", "failed": "error"}.get(check.result, "skipped"),
+                result_brief=check.text,
+            )
+        run.checks.extend(result.checks)
+        for a in result.assumptions:
+            if all(a.text != b.text for b in run.assumptions):
+                run.assumptions.append(a)
+        if result.status == "clarification" and result.clarification is not None:
+            record.status = "clarification"
+            run.clarification = result.clarification
+            run.log.emit(
+                "clarification",
+                "agent",
+                tool=name,
+                step=step_id,
+                status="warning",
+                result_brief=result.clarification.question,
+            )
+            return reply("clarification", {"question": result.clarification.question, **result.data_for_model}), True
+        if result.status == "error" and result.error is not None:
+            record.status = "error"
+            record.brief = result.brief or result.error.what
+            run.error = result.error
+            run.error.done = [*[s.brief for s in run.steps if s.status == "ok"], *run.error.done]
+            run.log.emit(
+                "error",
+                "system",
+                tool=name,
+                step=step_id,
+                status="error",
+                error_code=result.error.code,
+                result_brief=result.error.what,
+            )
+            return reply("error", {"error": result.error.code, "what": result.error.what}, error=True), True
+        record.status = "ok"
+        if result.summary_lines:
+            if result.document is not None and not run.drafts:
+                run.summary_lines = list(result.summary_lines)  # первый черновик — главное в ответе
+            else:
+                run.summary_lines = [*run.summary_lines, *result.summary_lines]
+            run.summary_key = result.summary_key or run.summary_key
+        if result.document is not None:
+            run.drafts.append((result.document, result))
+            run.session.last_document_id = result.document.id
+        if run.view.last_counterparty_id:
+            run.session.last_counterparty_id = run.view.last_counterparty_id
+        if run.view.last_document_id:
+            run.session.last_document_id = run.view.last_document_id
+        return reply("ok", result.data_for_model), False
+
+    # ------------------------------------------------------------------------------------------------
+    # ответ
+    # ------------------------------------------------------------------------------------------------
+
+    async def _finish(self, run: Run, created) -> AgentResponse:
+        await self._state(run, RequestState.VERIFYING)
+        lab = run.session.labeler
+        facts = run.facts.facts
+        if run.refusal is not None:
+            kind = "refusal"
+        elif run.error is not None:
+            kind = "error"
+        elif run.clarification is not None:
+            kind = "clarification"
+        elif run.drafts:
+            kind = "confirmation_required"
+        else:
+            kind = "answer"
+
+        template = self._template_summary(run, kind)
+        summary, source = template, "template"
+        if run.model_text and kind in ("answer", "confirmation_required"):
+            candidate = lab.unmask_text(run.model_text.strip())
+            bad = unverified_numbers(candidate, facts)
+            leftover = LABEL_RE.search(candidate)
+            claims = kind == "confirmation_required" and DRAFT_CLAIMS_RE.search(candidate)
+            ok = not bad and not leftover and not claims and len(candidate) <= 600
+            run.log.emit(
+                "verification",
+                "system",
+                status="ok" if ok else "warning",
+                error_code=None if ok else "NUMBER_MISMATCH" if bad else "TEXT_REJECTED",
+                result_brief=("числа сверены" if ok else f"не сошлось: {', '.join(bad[:5]) or 'текст'}"),
+            )
+            if ok:
+                summary, source = candidate, "model"
+
+        pending: list[PendingAction] = []
+        for doc, result in run.drafts:
+            pa = PendingAction(
+                document_id=doc.id,
+                document_number=doc.number,
+                fingerprint=doc.fingerprint,
+                card_url=f"/sign/{doc.id}",
+                confirmation=doc.confirmation,
+            )
+            pending.append(pa)
+            doc_facts = [f for f in facts if f.source_step_id in {s.id for s in run.steps}]
+            self.store.remember_document(
+                doc.id,
+                doc.fingerprint,
+                owner=run.ident.client_id,
+                user_label=run.ident.user_label,
+                session_id=run.session.id,
+                trace_id=run.trace_id,
+                checks=result.checks,
+                facts=doc_facts,
+            )
+
+        options: list[Option] = []
+        reason = None
+        if kind == "clarification" and run.clarification is not None:
+            options = run.clarification.options
+            reason = run.clarification.reason
+            run.session.pending = PendingClarification(
+                trace_id=run.trace_id,
+                message=run.message,
+                operation=run.clarification.operation,
+                topic=run.clarification.topic,
+                options=options,
+                allowed_drafts=set(run.allowed_drafts),
+                resolved=dict(run.view.resolved),
+            )
+        elif kind != "error" or run.session.pending is None:
+            run.session.pending = None
+
+        state = {
+            "answer": RequestState.DONE,
+            "refusal": RequestState.DONE,
+            "clarification": RequestState.CLARIFYING,
+            "confirmation_required": RequestState.AWAITING_SIGNATURE,
+            "error": RequestState.FAILED,
+        }[kind]
+        response = AgentResponse(
+            kind=kind,  # type: ignore[arg-type]
+            trace_id=run.trace_id,
+            session_id=run.session.id,
+            turn=run.turn,
+            summary=summary,
+            summary_source=source,  # type: ignore[arg-type]
+            summary_parts=summary_parts(summary, facts),
+            plan=run.plan,
+            steps=run.steps,
+            facts=facts,
+            checks=run.checks,
+            assumptions=run.assumptions,
+            options=options,
+            clarification_reason=reason,
+            pending_action=pending[0] if pending else None,
+            pending_actions=pending,
+            error=run.error,
+            refusal=run.refusal,
+            state=state,
+            channel=run.request.channel,
+            model=run.model_name,
+            created_at=created,
+        )
+        # история для следующих ходов — только обезличенные тексты
+        run.session.history += [
+            LLMMessage(role="user", content=run.masked_message or lab.mask_text(run.message)),
+            LLMMessage(role="assistant", content=lab.mask_text(summary)),
+        ]
+        run.session.history = run.session.history[-2 * HISTORY_TURNS :]
+        run.log.emit(
+            "answer",
+            "agent",
+            status="ok" if kind not in ("error",) else "error",
+            error_code=run.error.code if run.error else None,
+            result_brief=f"{kind}: {summary[:200]}",
+        )
+        await self._state(run, state)
+        await self._emit(run, "answer", response.model_dump(mode="json"))
+        return response
+
+    def _template_summary(self, run: Run, kind: str) -> str:
+        if kind == "refusal" and run.refusal is not None:
+            return run.refusal.text
+        if kind == "error" and run.error is not None:
+            return run.error.what or texts.t("summary.fallback.error")
+        if kind == "clarification" and run.clarification is not None:
+            return run.clarification.question
+        if run.summary_lines:
+            return " ".join(line for line in run.summary_lines if line)
+        return texts.t(f"summary.fallback.{kind}")

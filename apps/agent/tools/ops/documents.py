@@ -88,11 +88,15 @@ def _describe(ctx: OpContext, doc: Document, ev: str | None, result: OpResult) -
         reason = texts.t_or(f"reject_reasons.{doc.reject_reason.code.value}", doc.reject_reason.code.value)
         ctx.facts.text("Причина отказа", reason, step=ctx.step_id, event=ev, raw=doc.reject_reason.code.value)
         result.brief = texts.t("operations.get_document_status.brief_rejected", doc_number=doc.number, reason=reason)
-        lines = [result.brief, texts.t("doc_status.REJECTED.hint", reason=reason)]
-        if doc.reject_reason.field:
-            field = texts.t_or(f"requisite_fields.{doc.reject_reason.field.replace('.', '_')}", "")
-            if field:
-                lines.append(field)
+        lines = [result.brief]
+        rr = doc.reject_reason
+        if rr.field:
+            field = texts.t_or(f"requisite_fields.{rr.field.replace('.', '_')}", "")
+            problem = texts.t_or(f"requisite_problems.{rr.details.get('reason')}", "") if rr.details else ""
+            if field and problem:
+                lines.append(texts.t_or("checks.requisites_valid.failed", "", field=field, problem=problem))
+        lines.append(texts.t_or("doc_status.REJECTED.hint", "", reason=reason))
+        lines = [line for line in lines if line]
         result.summary_lines = lines
     else:
         result.brief = texts.t(

@@ -1,0 +1,135 @@
+"""Состояние диалогов, реплик и черновиков сервиса помощника.
+
+Всё привязано к владельцу — клиенту банка, которого определил пропуск. Чужой диалог, след или документ
+для сервиса не существует: маршруты отвечают 404.
+"""
+
+from __future__ import annotations
+
+import secrets
+import threading
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from apps.agent.llm.base import LLMMessage
+from apps.agent.privacy.labeler import Labeler
+from apps.common.agent_response import AgentResponse, Check, DocumentChecks, Fact, Option, TurnRecord
+from apps.common.bank import Counterparty
+
+
+@dataclass
+class Identity:
+    """Кто спрашивает. Определяется пропуском сессии банка, а не текстом сообщения."""
+
+    client_id: str
+    user_label: str
+    client_name: str
+    access_token: str = field(repr=False)
+
+
+@dataclass
+class PendingClarification:
+    trace_id: str
+    message: str  # исходная реплика (без кодов), к ней вернёмся после выбора
+    operation: str
+    topic: str
+    options: list[Option]
+    allowed_drafts: set[str]
+    resolved: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class Session:
+    id: str
+    owner: str
+    labeler: Labeler = field(default_factory=Labeler)
+    turns: list[TurnRecord] = field(default_factory=list)
+    history: list[LLMMessage] = field(default_factory=list)  # обезличенные реплики и итоги прошлых ходов
+    last_counterparty_id: str | None = None
+    last_document_id: str | None = None
+    pending: PendingClarification | None = None
+    known_counterparties: dict[str, tuple[Counterparty, str | None]] = field(default_factory=dict)
+    lock: Any = field(default_factory=lambda: None)
+
+
+@dataclass
+class DocRecord:
+    owner: str
+    user_label: str
+    session_id: str
+    trace_id: str
+    checks: DocumentChecks
+
+
+@dataclass
+class TurnState:
+    owner: str
+    session_id: str
+    response: AgentResponse | None = None
+    llm: list[dict[str, Any]] = field(default_factory=list)  # «Что видела модель»: обезличенные запросы и ответы
+
+
+class Store:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.sessions: dict[str, Session] = {}
+        self.turns: dict[str, TurnState] = {}
+        self.documents: dict[str, DocRecord] = {}
+
+    def session(self, session_id: str | None, owner: str) -> Session | None:
+        """Существующий диалог владельца, новый — если id не передан. Чужой или неизвестный id — None."""
+        with self._lock:
+            if session_id is None:
+                sid = "ses_" + secrets.token_hex(8)
+                sess = Session(id=sid, owner=owner)
+                self.sessions[sid] = sess
+                return sess
+            sess = self.sessions.get(session_id)
+            if sess is None or sess.owner != owner:
+                return None
+            return sess
+
+    def owned_session(self, session_id: str, owner: str) -> Session | None:
+        sess = self.sessions.get(session_id)
+        return sess if sess is not None and sess.owner == owner else None
+
+    def start_turn(self, trace_id: str, owner: str, session_id: str) -> TurnState:
+        with self._lock:
+            state = TurnState(owner=owner, session_id=session_id)
+            self.turns[trace_id] = state
+            return state
+
+    def owned_turn(self, trace_id: str, owner: str) -> TurnState | None:
+        state = self.turns.get(trace_id)
+        return state if state is not None and state.owner == owner else None
+
+    def remember_document(
+        self,
+        document_id: str,
+        fingerprint: str,
+        *,
+        owner: str,
+        user_label: str,
+        session_id: str,
+        trace_id: str,
+        checks: list[Check],
+        facts: list[Fact],
+    ) -> None:
+        with self._lock:
+            self.documents[document_id] = DocRecord(
+                owner=owner,
+                user_label=user_label,
+                session_id=session_id,
+                trace_id=trace_id,
+                checks=DocumentChecks(
+                    document_id=document_id, fingerprint=fingerprint, checks=checks, facts=facts, trace_id=trace_id
+                ),
+            )
+
+    def document(self, document_id: str) -> DocRecord | None:
+        return self.documents.get(document_id)
+
+
+def now_or(value: datetime | None, fallback: datetime) -> datetime:
+    return value or fallback

@@ -103,20 +103,25 @@ class MemorySigningGateway:
             return self._confirm_button(doc, fingerprint)
         if challenge_id is None or code is None:
             raise BankError(BankErrorCode.SIGNATURE_INVALID, "Нужен одноразовый код", details={"reason": "code_wrong"})
-        if doc.status is not DocStatus.AWAITING_SIGNATURE:
-            raise BankError(
-                BankErrorCode.ALREADY_PROCESSED,
-                "Документ не ждёт подписи",
-                details={"document_id": doc.id, "status": doc.status.value},
-            )
         ch = self.bank._challenges.get(challenge_id)
         if ch is None or ch.document_id != doc.id:
             raise BankError(
                 BankErrorCode.SIGNATURE_INVALID, "Код от другого документа", details={"reason": "other_document"}
             )
+        if doc.status not in EDITABLE_STATUSES:
+            raise BankError(
+                BankErrorCode.ALREADY_PROCESSED,
+                "Документ уже не ждёт подписи",
+                details={"document_id": doc.id, "status": doc.status.value},
+            )
         if ch.used:
             raise BankError(BankErrorCode.SIGNATURE_INVALID, "Код уже использован", details={"reason": "code_used"})
+        # черновик правили после выдачи кода: код погашен, отпечаток другой (Р-12)
         if ch.revoked or doc.fingerprint != fingerprint or ch.fingerprint != fingerprint:
+            raise BankError(
+                BankErrorCode.SIGNATURE_INVALID, "Черновик изменился", details={"reason": "fingerprint_changed"}
+            )
+        if doc.status is not DocStatus.AWAITING_SIGNATURE:
             raise BankError(
                 BankErrorCode.SIGNATURE_INVALID, "Черновик изменился", details={"reason": "fingerprint_changed"}
             )

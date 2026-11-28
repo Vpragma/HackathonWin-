@@ -1,0 +1,200 @@
+"""Маршруты сервиса помощника (apps/common/CONTRACTS.md, раздел 6).
+
+Кто спрашивает — определяет пропуск `access_token` в заголовке: по нему банк называет клиента. Пропуск уходит
+только в адаптер банка; ни в модель, ни в журнал он не попадает. Чужой диалог, след или документ — 404.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+from typing import Any
+
+from fastapi import APIRouter, Header, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+
+from apps.agent.core.sessions import Identity, Session
+from apps.agent.explain.errors import explain_agent_error, explain_bank_error
+from apps.agent.privacy.labeler import user_label
+from apps.common.agent_response import AgentErrorCode, ChatRequest, SessionHistory
+from apps.common.bank import BankError, BankErrorCode
+
+router = APIRouter(prefix="/v1", tags=["помощник"])
+
+
+def _error(status: int, code: str, values: dict[str, Any] | None = None) -> JSONResponse:
+    info = explain_agent_error(code, values)
+    return JSONResponse(status_code=status, content={"error": info.model_dump(mode="json")})
+
+
+def _not_found() -> JSONResponse:
+    info = explain_bank_error(
+        BankError(BankErrorCode.NOT_FOUND, details={"entity": "document"}), values={"query": "", "place": ""}
+    )
+    return JSONResponse(status_code=404, content={"error": info.model_dump(mode="json")})
+
+
+async def identify(request: Request, authorization: str | None) -> Identity | JSONResponse:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return _error(401, AgentErrorCode.UNAUTHORIZED.value)
+    token = authorization[7:].strip()
+    svc = request.app.state.agent
+    cached = svc.identities.get(token)
+    if cached is not None:
+        return cached
+    try:
+        profile = await svc.connector.gateway(token, channel="agent").get_profile()
+    except BankError as err:
+        if err.code is BankErrorCode.ACCESS_DENIED:
+            return _error(401, AgentErrorCode.UNAUTHORIZED.value)
+        return JSONResponse(status_code=503, content={"error": explain_bank_error(err).model_dump(mode="json")})
+    ident = Identity(
+        client_id=profile.id,
+        user_label=user_label(profile.id),
+        client_name=profile.short_name or profile.name,
+        access_token=token,
+    )
+    svc.identities[token] = ident
+    return ident
+
+
+def _session(request: Request, ident: Identity, session_id: str | None) -> Session | None:
+    sess = request.app.state.agent.store.session(session_id, ident.client_id)
+    if sess is not None and sess.lock is None:
+        sess.lock = asyncio.Lock()
+    return sess
+
+
+@router.post("/chat")
+async def chat(body: ChatRequest, request: Request, authorization: str | None = Header(default=None)):
+    ident = await identify(request, authorization)
+    if isinstance(ident, JSONResponse):
+        return ident
+    sess = _session(request, ident, body.session_id)
+    if sess is None:
+        return _not_found()
+    async with sess.lock:
+        resp = await request.app.state.agent.orchestrator.handle(ident, body, sess)
+    return resp.model_dump(mode="json")
+
+
+def _sse(event: str, data: Any) -> bytes:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n".encode()
+
+
+@router.post("/chat/stream")
+async def chat_stream(body: ChatRequest, request: Request, authorization: str | None = Header(default=None)):
+    ident = await identify(request, authorization)
+    if isinstance(ident, JSONResponse):
+        return ident
+    sess = _session(request, ident, body.session_id)
+    if sess is None:
+        return _not_found()
+    queue: asyncio.Queue[tuple[str, Any] | None] = asyncio.Queue()
+
+    async def emit(event: str, data: dict[str, Any]) -> None:
+        await queue.put((event, data))
+
+    async def work() -> None:
+        try:
+            async with sess.lock:
+                await request.app.state.agent.orchestrator.handle(ident, body, sess, emit=emit)
+        except Exception as exc:  # noqa: BLE001 — сбой сервиса: событие error и закрытие потока
+            await queue.put(("error", {"code": AgentErrorCode.INTERNAL.value, "message": type(exc).__name__}))
+        finally:
+            await queue.put(None)
+
+    task = asyncio.create_task(work())
+
+    async def stream():
+        try:
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                yield _sse(*item)
+        finally:
+            if not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
+
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/chat/turns/{trace_id}")
+async def turn(trace_id: str, request: Request, authorization: str | None = Header(default=None)):
+    ident = await identify(request, authorization)
+    if isinstance(ident, JSONResponse):
+        return ident
+    state = request.app.state.agent.store.owned_turn(trace_id, ident.client_id)
+    if state is None or state.response is None:
+        return _not_found()
+    return state.response.model_dump(mode="json")
+
+
+@router.get("/sessions/{session_id}")
+async def session_history(session_id: str, request: Request, authorization: str | None = Header(default=None)):
+    ident = await identify(request, authorization)
+    if isinstance(ident, JSONResponse):
+        return ident
+    sess = request.app.state.agent.store.owned_session(session_id, ident.client_id)
+    if sess is None:
+        return _not_found()
+    return SessionHistory(session_id=sess.id, turns=sess.turns).model_dump(mode="json")
+
+
+@router.get("/traces/{trace_id}")
+async def trace(trace_id: str, request: Request, authorization: str | None = Header(default=None)):
+    ident = await identify(request, authorization)
+    if isinstance(ident, JSONResponse):
+        return ident
+    svc = request.app.state.agent
+    if svc.store.owned_turn(trace_id, ident.client_id) is None:
+        return _not_found()
+    return [e.model_dump(mode="json") for e in svc.journal.by_trace(trace_id)]
+
+
+@router.get("/traces/{trace_id}/llm")
+async def trace_llm(trace_id: str, request: Request, authorization: str | None = Header(default=None)):
+    """«Что видела модель»: обезличенные запросы к модели и её ответы."""
+    ident = await identify(request, authorization)
+    if isinstance(ident, JSONResponse):
+        return ident
+    state = request.app.state.agent.store.owned_turn(trace_id, ident.client_id)
+    if state is None:
+        return _not_found()
+    return state.llm
+
+
+@router.get("/documents/{document_id}/checks")
+async def document_checks(document_id: str, request: Request, authorization: str | None = Header(default=None)):
+    ident = await identify(request, authorization)
+    if isinstance(ident, JSONResponse):
+        return ident
+    svc = request.app.state.agent
+    rec = svc.store.document(document_id)
+    if rec is None or rec.owner != ident.client_id:
+        return _not_found()
+    checks = rec.checks.model_copy(deep=True)
+    try:
+        doc = await svc.connector.gateway(ident.access_token, channel="agent").get_document(document_id)
+        checks.stale = doc.fingerprint != checks.fingerprint
+    except BankError:
+        pass
+    return checks.model_dump(mode="json")
+
+
+@router.get("/capabilities")
+async def capabilities(request: Request, authorization: str | None = Header(default=None)):
+    ident = await identify(request, authorization)
+    if isinstance(ident, JSONResponse):
+        return ident
+    svc = request.app.state.agent
+    return {
+        "operations": [o.model_dump(mode="json") for o in svc.registry.list_operations()],
+        "channels": ["web"],
+        "banks": [{"id": svc.connector.adapter, "active": True}],
+        "models": [{"id": svc.orchestrator.provider.name, "active": True}],
+    }

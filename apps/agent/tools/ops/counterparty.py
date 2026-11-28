@@ -59,8 +59,13 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
     result = OpResult(summary_key="answer")
     query = ctx.labeler.unmask_text(args.query).strip()
     chosen = ctx.session.resolved.get("counterparty_id")
+    known = ctx.session.known.get(args.query.strip())
     if chosen:
         cp, ev = await ctx.gw.tracked("get_counterparty", chosen)
+        matches = [CounterpartyMatch(counterparty=cp, score=1.0, matched_by="name")]
+    elif known is not None:
+        # уже найден кодом при обезличивании реплики — повторно в банк не ходим
+        cp, ev = known
         matches = [CounterpartyMatch(counterparty=cp, score=1.0, matched_by="name")]
     else:
         matches, ev = await ctx.gw.tracked("search_counterparties", query)

@@ -1,0 +1,93 @@
+"""Сервис помощника: `create_app(settings=None, clock=None)` без глобального состояния — его берут тесты."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+
+import httpx
+from fastapi import FastAPI
+
+from apps.agent.api import router as chat_router
+from apps.agent.confirm.router import router as confirm_router
+from apps.agent.confirm.service import ConfirmationService
+from apps.agent.core.orchestrator import Orchestrator
+from apps.agent.core.sessions import Identity, Store
+from apps.agent.gateway.factory import BankConnector
+from apps.agent.gateway.memory import MemoryBank
+from apps.agent.llm.base import LLMProvider
+from apps.agent.llm.factory import make_provider
+from apps.agent.obs.journal import Journal
+from apps.agent.tools.registry import Registry, build_registry
+from apps.common.clock import Clock, SystemClock
+from apps.common.settings import Settings, get_settings
+
+
+@dataclass
+class AgentService:
+    settings: Settings
+    clock: Clock
+    journal: Journal
+    connector: BankConnector
+    registry: Registry
+    store: Store
+    orchestrator: Orchestrator
+    identities: dict[str, Identity] = field(default_factory=dict)
+
+
+def create_app(
+    settings: Settings | None = None,
+    clock: Clock | None = None,
+    *,
+    provider: LLMProvider | None = None,
+    journal: Journal | None = None,
+    memory_bank: MemoryBank | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+    read_backoff_s: tuple[float, ...] = (0.2, 0.6),
+) -> FastAPI:
+    settings = settings or get_settings()
+    clock = clock or SystemClock()
+    journal = journal or Journal.for_settings(settings, clock=clock)
+    connector = BankConnector(settings, memory_bank=memory_bank, transport=transport, clock=clock)
+    store = Store()
+    registry = build_registry()
+
+    def system_event(payload: dict) -> None:
+        journal.emit(trace_id="system", session_id="system", user="system", **payload)
+
+    provider = provider or make_provider(settings, on_event=system_event)
+    orchestrator = Orchestrator(
+        settings=settings,
+        clock=clock,
+        journal=journal,
+        provider=provider,
+        registry=registry,
+        connector=connector,
+        store=store,
+        read_backoff_s=read_backoff_s,
+    )
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        yield
+        await connector.aclose()
+
+    app = FastAPI(title=f"{settings.product_name}: сервис помощника", version="1.0", lifespan=lifespan)
+    app.state.agent = AgentService(
+        settings=settings,
+        clock=clock,
+        journal=journal,
+        connector=connector,
+        registry=registry,
+        store=store,
+        orchestrator=orchestrator,
+    )
+    app.state.confirm = ConfirmationService(connector, journal, store)
+    app.include_router(chat_router)
+    app.include_router(confirm_router)
+
+    @app.get("/health")
+    async def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    return app

@@ -63,7 +63,10 @@ def fill(template: str, **values: Any) -> str:
 
 
 def t(key: str, **values: Any) -> str:
+    """Текст по ключу. Узел-объект с полем text тоже годится: редактор может добавить к нему варианты."""
     value = node(key)
+    if isinstance(value, dict) and isinstance(value.get("text"), str):
+        value = value["text"]
     if not isinstance(value, str):
         raise TextError(f"{key} — не строка")
     return fill(value, **values)
