@@ -151,7 +151,9 @@ async def bank_a_env(tmp_path: Path) -> Env:
     settings = load_settings(HW_DATA_DIR=str(tmp_path / "data"))
     app = create_app(settings=settings, clock=clock)
     client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://bank")
-    service = {"X-Service-Key": settings.bank_service_key.get_secret_value()}
+    key = settings.service_key
+    assert key, "в режиме тестов служебный ключ банка задан (Р-37)"
+    service = {"X-Service-Key": key}
 
     async def login(profile: str) -> LoginResult:
         r = await client.post("/v1/auth/demo-login", json={"profile": profile})

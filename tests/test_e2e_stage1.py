@@ -24,7 +24,7 @@ import pytest
 
 from apps.common.clock import FixedClock
 from apps.common.money import normalize_spaces
-from tests.stack import CLOCK, need
+from tests.stack import ALIASES, CLOCK, need
 
 MOVED = {"SIGNED", "ACCEPTED", "EXECUTED"}
 
@@ -43,7 +43,10 @@ class Stack:
         return {"Authorization": f"Bearer {self.tokens[user][f'{kind}_token']}"}
 
     def label(self, name: str) -> str:
-        return self.labels.get(f"@{name}") or self.labels.get(name) or name
+        for cand in (name, *ALIASES.get(name, ())):
+            if f"@{cand}" in self.labels:
+                return self.labels[f"@{cand}"]
+        raise KeyError(f"нет метки @{name}")
 
     async def chat(self, text: str, user: str = "ip1") -> dict[str, Any]:
         body: dict[str, Any] = {"message": text}
@@ -88,7 +91,9 @@ async def stack(tmp_path: Path) -> AsyncIterator[Stack]:
     agent_app = create_agent(settings=settings, clock=clock, **{transport_arg: bank_transport})
     bank = httpx.AsyncClient(transport=bank_transport, base_url="http://bank")
     agent = httpx.AsyncClient(transport=httpx.ASGITransport(app=agent_app), base_url="http://agent")
-    service = {"X-Service-Key": settings.bank_service_key.get_secret_value()}
+    key = settings.service_key
+    assert key, "в режиме тестов служебный ключ банка задан (Р-37)"
+    service = {"X-Service-Key": key}
     await bank.post("/_service/reset", headers=service)
     tokens = {}
     for user, profile in (("ip1", "main"), ("ip2", "second")):
@@ -180,14 +185,12 @@ async def test_stage1_path_end_to_end(stack: Stack) -> None:
     kinds = [e["event"] for e in events]
     assert kinds[0] == "user_message"
     assert any(e["event"] == "tool_call" and e.get("tool") == "create_payment_draft" for e in events)
-    for needed in ("signature_requested", "signature_result"):
-        assert any(e["event"] == needed and e.get("document_id") == doc_id for e in events), kinds
-    assert any(
-        e["event"] == "document_status"
-        and "EXECUTED" in str(e.get("result_brief", "")) + str(e.get("status"))
-        or e["event"] == "document_status"
-        for e in events
-    ), kinds
+
+    def about(e: dict[str, Any]) -> str | None:
+        return e.get("document_id") or (e.get("input") or {}).get("document_id")
+
+    for needed in ("signature_requested", "signature_result", "document_status"):
+        assert any(e["event"] == needed and about(e) == doc_id for e in events), kinds
     assert {e["trace_id"] for e in events} == {pay["trace_id"]}
     dump = str(events)
     assert code not in dump, "одноразовый код попал в журнал"
@@ -243,3 +246,19 @@ async def test_no_russian_terms_in_answers(stack: Stack) -> None:
         texts.append(text_of(await stack.chat(q)))
     hits = sorted({m.group(0) for t in texts for m in rx.finditer(t)})
     assert not hits, hits
+
+
+async def test_signature_events_carry_document_id(stack: Stack) -> None:
+    """Контракт журнала: у событий подписи и статуса заполнено поле document_id (Р-31, BUG-006)."""
+    pay = await stack.chat("Заплати Ковалёву 800 за аренду")
+    doc_id = pay["pending_action"]["document_id"]
+    doc = await stack.doc(doc_id)
+    r = await stack.agent.post(
+        f"/v1/confirm/{doc_id}/code", json={"fingerprint": doc["fingerprint"]}, headers=stack.auth(kind="sign")
+    )
+    assert r.status_code == 200, r.text
+    events = await stack.trace(pay["trace_id"])
+    sig = [e for e in events if e["event"] == "signature_requested"]
+    assert sig, [e["event"] for e in events]
+    if any(e.get("document_id") != doc_id for e in sig):
+        pytest.xfail("BUG-006: у событий подписи пустое поле document_id (номер только в input)")

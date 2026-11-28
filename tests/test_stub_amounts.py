@@ -4,8 +4,7 @@
 уже не может заметить подмену: в банк уходит черновик на сумму, которую человек не называл. Правильно —
 передать сумму как есть (её отвергнет проверка суммы) или не передавать вовсе (тогда код задаст вопрос).
 
-Тест помечен xfail(strict=True): пока ошибка не исправлена, он ожидаемо падает и не красит проверку;
-как только исправят — XPASS станет провалом, и пометку надо снять (запись в work/BUGS.md).
+Ошибка исправлена dev-agent (задача tc0a5); тест остаётся, чтобы она не вернулась.
 """
 
 from __future__ import annotations
@@ -53,7 +52,6 @@ async def test_ordinary_amounts_pass_through(amount: str) -> None:
     assert Decimal(got) == Decimal(amount.replace(" ", "").replace(",", "."))
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-001: заглушка теряет минус и доли копейки")
 @pytest.mark.parametrize("said", ["-100", "800,005"])
 async def test_stub_does_not_change_amount(said: str) -> None:
     got = await draft_amount(f"Заплати Ковалёву {said}")

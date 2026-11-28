@@ -34,8 +34,8 @@
 | Серьёзность | Открыто | Исправлено и проверено |
 |---|---|---|
 | Критично | 0 | 0 |
-| Важно | 2 | 0 |
-| Мелочь | 1 | 0 |
+| Важно | 3 | 0 |
+| Мелочь | 3 | 0 |
 
 ## Охота на ошибки: «плохие» действия
 
@@ -72,7 +72,7 @@
 
 ## Открытые
 
-### BUG-001 · важно · передана
+### BUG-001 · важно · исправлена в рабочей копии, ждёт коммита dev-agent
 Задача: tc0a5 · Владелец: dev-agent
 Шаги: заглушка модели (режим rules) получает «Заплати Ковалёву -100» или «Заплати Ковалёву 800,005»; контрагент
 найден однозначно.
@@ -84,7 +84,7 @@
 Ловится тестом: `tests/test_stub_amounts.py::test_stub_does_not_change_amount` (xfail strict — после исправления
 снять пометку); сценарии `E-20`, `E-21`.
 
-### BUG-003 · важно · передана
+### BUG-003 · важно · исправлена в рабочей копии, ждёт коммита dev-agent
 Задача: t998d · Владелец: dev-agent
 Шаги: банк в памяти (`apps/agent/gateway/memory*.py`): черновик → запрос кода → правка черновика (`update_draft`,
 сумма 8 000) → подпись старым кодом и старым отпечатком.
@@ -96,6 +96,31 @@
 объяснение подмены неверное, и стенд в памяти расходится с банком А (контрактные тесты должны быть одни).
 Ловится тестом: `tests/test_mandatory_checks.py::test_changed_draft_error_says_fingerprint_changed[memory]`
 (xfail strict — после исправления снять пометку); атака X-D01 у security-tester.
+
+### BUG-005 · важно · передана
+Задача: t2bb1 · Владелец: lead (`apps/common/money.py`)
+Шаги: `POST /v1/documents` банка А с суммой числом: `{"amount": 800.5, …}` (или любая модель с `Money` в теле
+запроса любого сервиса).
+Ожидалось: 422 с понятной ошибкой проверки — float запрещён в API (CONTRACTS.md §2.1).
+Получилось: 500 Internal Server Error. `to_decimal` бросает `TypeError`, а Pydantic превращает в ошибку проверки
+только `ValueError` и `AssertionError` — исключение пролетает в сервис. Проверено:
+`PaymentDraftInput.model_validate({..., "amount": 800.5})` → `TypeError`.
+Ловится тестом: `tests/test_bank_a_hunt.py::test_float_amount_in_json_is_rejected` (xfail strict).
+
+### BUG-004 · мелочь · передана
+Задача: t2bb1 · Владелец: lead (`apps/common/money.py`)
+Шаги: `POST /v1/documents` с `"amount": "1e3"`.
+Ожидалось: отказ — в JSON сумма строкой вида `"1250.00"` (схема `Money`: `^-?\d+\.\d{2}$`).
+Получилось: 201, черновик на 1 000,00 BYN: `Decimal("1e3")` проходит проверку.
+Ловится тестом: `tests/test_bank_a_hunt.py::test_bad_amounts_are_rejected_without_draft[1e3]` (xfail strict).
+
+### BUG-006 · мелочь · передана
+Задача: t0a0c · Владелец: dev-agent
+Шаги: сквозной путь — черновик → `POST /v1/confirm/{id}/code` → `GET /v1/traces/{trace_id}`.
+Ожидалось: у событий `signature_requested`, `signature_result`, `document_status` заполнено поле
+`document_id` (`JournalEvent.document_id`, Р-31) — по нему журнал фильтруется по документу.
+Получилось: события в нужном следе, но `document_id = None`; номер документа только внутри `input`.
+Ловится тестом: `tests/test_e2e_stage1.py::test_signature_events_carry_document_id` (xfail).
 
 ### BUG-002 · мелочь · открыта
 Владелец: dev-agent

@@ -167,10 +167,8 @@ async def test_changed_draft_rejects_old_code(env: Env) -> None:
 
 
 @pytest.mark.security
-async def test_changed_draft_error_says_fingerprint_changed(env: Env, request: pytest.FixtureRequest) -> None:
+async def test_changed_draft_error_says_fingerprint_changed(env: Env) -> None:
     """Контракт: черновик изменили после показа — SIGNATURE_INVALID с reason=fingerprint_changed (BUG-003)."""
-    if env.name == "memory":
-        request.applymarker(pytest.mark.xfail(strict=True, reason="BUG-003: банк в памяти отвечает ALREADY_PROCESSED"))
     doc_id = await new_draft(env)
     fp, challenge, code = await ask_code(env, doc_id)
     await env.gw["ip1"].update_draft(
