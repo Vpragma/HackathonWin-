@@ -161,6 +161,16 @@ class OpContext:
     session_id: str
     turn: int
     trace_id: str
+    phases: Any = None  # трекер фаз от оркестратора: внутренние шаги операции видны в плане и потоке
+
+    async def begin_phase(self, key: str) -> None:
+        """Начать видимый шаг внутри операции (plan_steps.<key>): «Реквизиты», «Остаток и комиссия»…"""
+        if self.phases is not None:
+            await self.phases.begin(self, key)
+
+    async def end_phase(self, brief: str, status: str = "ok") -> None:
+        if self.phases is not None:
+            await self.phases.end(self, brief, status)
 
     @property
     def today(self) -> date:

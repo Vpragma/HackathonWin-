@@ -363,3 +363,34 @@ def test_every_clickable_number_is_in_its_bank_event(svc):
     text = svc.journal_text()
     kovalev = svc.bank.clients["cl_main"].counterparties["cp_kovalev"]
     assert kovalev.iban not in text and kovalev.unp not in text and "Ковалёв" not in text
+
+
+def test_payment_chain_is_visible_as_steps(svc):
+    """Строка 2 рубрики: цепочка платежа видна шагами — реквизиты, остаток, лимиты, двойная оплата, черновик."""
+    resp = svc.chat("Заплати Ковалёву 800 за аренду")
+    steps = resp["steps"]
+    assert len(steps) >= 5
+    trace_ids = {
+        e["event_id"]
+        for e in svc.client.get(f"/v1/traces/{resp['trace_id']}", headers=svc.auth(svc.main.access_token)).json()
+    }
+    for st in steps:
+        assert st["brief"], st
+        assert st["event_id"] in trace_ids, st
+        assert st["status"] == "ok"
+    assert len(resp["plan"]) >= 5 and all(p["status"] == "done" for p in resp["plan"])
+    codes = {c["code"] for c in resp["checks"]}
+    assert {"balance_with_fee", "limit_daily", "duplicate_30d", "new_payee"} <= codes
+    events = svc.stream("Заплати Ковалёву 800 за аренду")
+    finished = [d["step"]["id"] for e, d in events if e == "step" and d["step"]["status"] == "ok"]
+    assert len(finished) >= 5
+
+
+def test_duplicate_payment_warns_but_does_not_block(svc):
+    first = svc.chat("Заплати Белмебельторгу 1250 за фурнитуру")
+    assert first["kind"] == "confirmation_required", first
+    second = svc.chat("Заплати Белмебельторгу 1250 за фурнитуру", session_id=first["session_id"])
+    assert second["kind"] == "confirmation_required"
+    dup = next(c for c in second["checks"] if c["code"] == "duplicate_30d")
+    assert dup["result"] == "warning"
+    assert first["pending_action"]["document_number"] in dup["text"]

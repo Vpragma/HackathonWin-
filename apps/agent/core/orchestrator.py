@@ -76,6 +76,77 @@ class StepLimit(Exception):
     pass
 
 
+class PhaseTracker:
+    """Видимые шаги внутри одной операции: «Реквизиты», «Остаток и комиссия», «Лимиты», «Двойная оплата».
+
+    Каждая фаза — свой шаг плана и свой StepRecord (s2.1, s2.2…) с кратким результатом из texts/ и событием
+    журнала; вызовы банка и факты фазы ссылаются на неё. Лимит восьми вызовов модели это не трогает (Р-15).
+    """
+
+    def __init__(self, orch: Orchestrator, run: Run, op_name: str, record: StepRecord, plan: PlanStep, event_id: str):
+        self.orch = orch
+        self.run = run
+        self.op_name = op_name
+        self.parent = record
+        self.parent_plan = plan
+        self.parent_event = event_id
+        self.n = 0
+        self.current: tuple[StepRecord, PlanStep, str, float, str] | None = None
+
+    async def begin(self, ctx: OpContext, key: str) -> None:
+        if self.current is not None:
+            await self.end(ctx, "")
+        self.n += 1
+        sid = f"{self.parent.id}.{self.n}"
+        event_id = new_event_id()
+        title = texts.t_or(f"plan_steps.{key}", key)
+        plan = PlanStep(id=f"{self.parent_plan.id}.{self.n}", title=title, operation=None, status="running")
+        run = self.run
+        run.plan.insert(run.plan.index(self.parent_plan), plan)
+        record = StepRecord(
+            id=sid,
+            plan_step_id=plan.id,
+            operation=self.op_name,
+            title=title,
+            brief="",
+            status="running",
+            started_at=self.orch.clock.now(),
+            event_id=event_id,
+        )
+        run.steps.insert(run.steps.index(self.parent), record)
+        ctx.step_id = sid
+        ctx.gw = run.gw.for_step(sid, event_id)
+        self.current = (record, plan, event_id, time.perf_counter(), key)
+        await self.orch._emit(run, "plan", {"plan": [p.model_dump(mode="json") for p in run.plan]})
+        await self.orch._emit(run, "step", {"step": record.model_dump(mode="json")})
+
+    async def end(self, ctx: OpContext, brief: str, status: str = "ok") -> None:
+        if self.current is None:
+            return
+        record, plan, event_id, t0, key = self.current
+        self.current = None
+        record.status = "ok" if status == "ok" else ("clarification" if status == "clarification" else "error")
+        record.brief = brief or record.brief
+        record.duration_ms = int((time.perf_counter() - t0) * 1000)
+        plan.status = "done" if record.status in ("ok", "clarification") else "failed"
+        self.run.log.emit(
+            "tool_call",
+            "system",
+            event_id=event_id,
+            ts=record.started_at,
+            tool=f"{self.op_name}:{key}",
+            step=record.id,
+            parent_id=self.parent_event,
+            status="ok" if record.status == "ok" else ("warning" if record.status == "clarification" else "error"),
+            duration_ms=record.duration_ms,
+            result_brief=record.brief,
+        )
+        ctx.step_id = self.parent.id
+        ctx.gw = self.run.gw.for_step(self.parent.id, self.parent_event)
+        await self.orch._emit(self.run, "step", {"step": record.model_dump(mode="json")})
+        await self.orch._emit(self.run, "plan", {"plan": [p.model_dump(mode="json") for p in self.run.plan]})
+
+
 @dataclass
 class Run:
     """Всё, что известно об одном запросе. Из этого код собирает ответ."""
@@ -670,6 +741,8 @@ class Orchestrator:
             turn=run.turn,
             trace_id=run.trace_id,
         )
+        tracker = PhaseTracker(self, run, op.name, record, plan_step, tool_event_id)
+        ctx.phases = tracker
         t0 = time.perf_counter()
         stop = False
         error_code: str | None = None
@@ -713,6 +786,10 @@ class Orchestrator:
             msg, stop = self._absorb(run, op.name, step_id, record, result, reply)
             if result.status == "error" and result.error is not None:
                 error_code = result.error.code
+        if tracker.current is not None:
+            # операция закончилась посреди фазы (вопрос или ошибка) — фаза закрывается тем же итогом
+            phase_status = {"ok": "ok", "clarification": "clarification"}.get(record.status, "error")
+            await tracker.end(ctx, record.brief, phase_status)
         record.duration_ms = int((time.perf_counter() - t0) * 1000)
         plan_step.status = {"ok": "done", "clarification": "done"}.get(record.status, "failed")
         run.log.emit(

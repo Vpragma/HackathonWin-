@@ -17,7 +17,16 @@ from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
 from apps.common.agent_response import Assumption, Check, Option
-from apps.common.bank import Account, BankError, BankErrorCode, Counterparty, Document, Invoice, PaymentDraftInput
+from apps.common.bank import (
+    Account,
+    BankError,
+    BankErrorCode,
+    Counterparty,
+    DocStatus,
+    Document,
+    Invoice,
+    PaymentDraftInput,
+)
 from apps.common.money import Currency, format_date, format_money, parse_amount, q
 from apps.common.operations import RiskClass
 
@@ -35,7 +44,8 @@ class CreatePaymentDraftInput(OpInput):
 
 def _check(code: str, result: str, fact_ids: list[str] | None = None, **values: object) -> Check:
     text = texts.t_or(f"checks.{code}.{result}", texts.t_or(f"checks.{code}.title", code), **values)
-    return Check(code=code, result=result, text=text, fact_ids=fact_ids or [], source="policy")  # type: ignore[arg-type]
+    base = result.removesuffix("_regular")  # вариант текста «регулярный платёж» — тот же результат проверки
+    return Check(code=code, result=base, text=text, fact_ids=fact_ids or [], source="policy")  # type: ignore[arg-type]
 
 
 async def _resolve_counterparty(ctx: OpContext, raw: str | None) -> Counterparty | OpResult:
@@ -163,6 +173,49 @@ async def _pick_account(ctx: OpContext, wanted: str | None, currency: Currency) 
     )
 
 
+async def _duplicate_check(ctx: OpContext, cp: Counterparty, account_id: str, amount: Decimal) -> tuple[Check, str]:
+    """Р-14: тот же получатель и та же сумма за 30 дней — предупреждение, платёж не блокируется.
+
+    Регулярный платёж (три и больше с месячным шагом) — окно три дня: ежемесячная аренда не поднимает тревогу.
+    """
+    today = ctx.today
+    try:
+        history = await ctx.gw.list_transactions(
+            account_id, today - timedelta(days=120), today, counterparty_id=cp.id, direction="debit"
+        )
+        docs = await ctx.gw.list_documents(date_from=today - timedelta(days=30), limit=100)
+    except BankError:
+        return _check("duplicate_30d", "not_checked"), texts.t("checks.duplicate_30d.not_checked")
+    same = sorted((t for t in history if t.amount == amount), key=lambda t: t.booked_at)
+    gaps = [(b.booked_at.date() - a.booked_at.date()).days for a, b in zip(same, same[1:], strict=False)]
+    regular = len(same) >= 3 and all(25 <= g <= 35 for g in gaps[-2:])
+    window = 3 if regular else int(ctx.settings.policy_duplicate_days)
+    date_from = today - timedelta(days=window)
+    live = {DocStatus.DRAFT, DocStatus.AWAITING_SIGNATURE, DocStatus.SIGNED, DocStatus.ACCEPTED, DocStatus.EXECUTED}
+    recent_docs = [
+        d
+        for d in docs
+        if d.payee is not None
+        and d.payee.id == cp.id
+        and d.amount == amount
+        and d.status in live
+        and d.created_at.date() >= date_from
+    ]
+    recent_tx = [t for t in same if t.booked_at.date() >= date_from]
+    suffix = "_regular" if regular else ""
+    if recent_docs:
+        d = recent_docs[0]
+        values = {"date": format_date(d.created_at.date()), "amount": format_money(amount), "doc_number": d.number}
+        return _check("duplicate_30d", "warning" + suffix, **values), texts.t("step_results.duplicate_found", **values)
+    if recent_tx:
+        t = recent_tx[-1]
+        values = {"date": format_date(t.booked_at.date()), "amount": format_money(amount), "doc_number": ""}
+        check = _check("duplicate_30d", "warning" + suffix, **values)
+        return check, check.text
+    values = {"date_from": format_date(date_from), "amount": format_money(amount)}
+    return _check("duplicate_30d", "passed" + suffix, **values), texts.t("step_results.duplicate_none", **values)
+
+
 async def _create_once(ctx: OpContext, draft: PaymentDraftInput, key: str) -> Document:
     """Запись с ключом идемпотентности. Банк не ответил — сначала выясняем, создан ли документ (E-08)."""
     try:
@@ -183,10 +236,11 @@ async def _create_once(ctx: OpContext, draft: PaymentDraftInput, key: str) -> Do
 
 
 async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) -> OpResult:
+    await ctx.begin_phase("get_requisites")
     cp = await _resolve_counterparty(ctx, args.counterparty_id)
     if isinstance(cp, OpResult):
         return cp
-    step, result = ctx.step_id, OpResult(summary_key="confirmation_required")
+    result = OpResult(summary_key="confirmation_required")
     invoice = await _find_invoice(ctx, cp, args.invoice_number)
 
     raw_amount = ctx.session.resolved.get("amount") or args.amount
@@ -217,7 +271,16 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             ),
         )
     amount = q(amount)
+    requisites_brief = [texts.t("step_results.get_counterparty", counterparty=cp.name)]
+    if cp.payments_count and cp.last_payment_at:
+        requisites_brief.append(
+            texts.t("step_results.counterparty_history", count=cp.payments_count, date=format_date(cp.last_payment_at))
+        )
+    else:
+        requisites_brief.append(texts.t("step_results.counterparty_new"))
+    await ctx.end_phase(" ".join(requisites_brief))
 
+    await ctx.begin_phase("check_balance")
     account = await _pick_account(ctx, args.from_account_id, Currency.BYN)
     if isinstance(account, OpResult):
         return account
@@ -265,11 +328,11 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         urgent=args.urgent,
     )
     pre, pre_ev = await ctx.gw.tracked("precheck_payment", draft)
-    f_amount = ctx.facts.money(texts.label("amount"), amount, step=step, event=pre_ev, source="user")
-    f_fee = ctx.facts.money(texts.label("fee"), pre.fee, step=step, event=pre_ev)
-    f_total = ctx.facts.money(texts.label("total"), pre.total_debit, step=step, event=pre_ev)
+    f_amount = ctx.facts.money(texts.label("amount"), amount, step=ctx.step_id, event=pre_ev, source="user")
+    f_fee = ctx.facts.money(texts.label("fee"), pre.fee, step=ctx.step_id, event=pre_ev)
+    f_total = ctx.facts.money(texts.label("total"), pre.total_debit, step=ctx.step_id, event=pre_ev)
     f_avail = ctx.facts.money(
-        texts.label("available_on", account=account.title), pre.available, step=step, event=pre_ev
+        texts.label("available_on", account=account.title), pre.available, step=ctx.step_id, event=pre_ev
     )
     money = {
         "amount": format_money(amount),
@@ -291,7 +354,9 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             ),
         )
     if pre.shortfall > 0:
-        f_short = ctx.facts.money(texts.label("shortfall"), pre.shortfall, step=step, event=pre_ev, source="bank")
+        f_short = ctx.facts.money(
+            texts.label("shortfall"), pre.shortfall, step=ctx.step_id, event=pre_ev, source="bank"
+        )
         max_amount = q(pre.available - pre.fee)
         values = {**money, "shortfall": format_money(pre.shortfall)}
         result.checks.append(_check("balance_with_fee", "failed", [f_short.id, f_avail.id, f_total.id], **values))
@@ -301,7 +366,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             ctx.facts.money(
                 texts.label("max_amount"),
                 max_amount,
-                step=step,
+                step=ctx.step_id,
                 event=None,
                 source="calc",
                 derived_from=[f_avail.id, f_fee.id],
@@ -315,6 +380,10 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         info.next = [o for o in info.next if o.id != "reduce_amount" or options_ok]
         return OpResult(status="error", checks=result.checks, error=info, fact_ids=[f_short.id])
     result.checks.append(_check("balance_with_fee", "passed", [f_avail.id, f_total.id], **money))
+    await ctx.end_phase(result.checks[-1].text)
+
+    await ctx.begin_phase("check_limits")
+    limit_brief = ""
     for lim in pre.limits:
         code = {"single": "limit_single", "daily": "limit_daily"}.get(lim.kind)
         if code is None:
@@ -326,6 +395,8 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         }
         if lim.ok:
             result.checks.append(_check(code, "passed", **values))
+            if lim.kind == "daily" and lim.remaining is not None:
+                limit_brief = texts.t("step_results.get_limits", limit_left=format_money(lim.remaining))
             continue
         result.checks.append(_check(code, "failed", **values))
         remaining = lim.remaining if lim.remaining is not None else Decimal("0")
@@ -342,27 +413,40 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             BankError(BankErrorCode.LIMIT_EXCEEDED, details={"limit_kind": lim.kind}), values=err_values
         )
         return OpResult(status="error", checks=result.checks, error=info)
+    result.checks.append(_check("account_status", "passed"))
+    await ctx.end_phase(limit_brief or texts.t_or("checks.limit_single.passed", ""))
+
+    await ctx.begin_phase("check_duplicate")
     if cp.is_new:
         result.checks.append(_check("new_payee", "warning"))
     elif cp.last_payment_at:
         result.checks.append(_check("new_payee", "passed", date=format_date(cp.last_payment_at)))
-    result.checks.append(_check("account_status", "passed"))
+    if cp.usual_amount is not None and cp.usual_amount > 0:
+        if amount > cp.usual_amount * ctx.settings.policy_unusual_factor:
+            result.checks.append(
+                _check("amount_unusual", "warning", usual=format_money(cp.usual_amount), amount=format_money(amount))
+            )
+        else:
+            result.checks.append(_check("amount_unusual", "passed"))
+    dup_check, dup_brief = await _duplicate_check(ctx, cp, account.id, amount)
+    result.checks.append(dup_check)
+    await ctx.end_phase(dup_brief)
 
     key = ctx.idempotency_key("create_payment_draft", draft.model_dump(mode="json"))
     doc = await _create_once(ctx, draft, key)
     ctx.session.last_document_id = doc.id
     after = q(pre.available - pre.total_debit)
-    f_doc = ctx.facts.text(texts.label("draft_number"), doc.number, step=step, event=ctx.gw.last_event_id)
+    f_doc = ctx.facts.text(texts.label("draft_number"), doc.number, step=ctx.step_id, event=ctx.gw.last_event_id)
     f_after = ctx.facts.money(
         texts.label("balance_after"),
         after,
-        step=step,
+        step=ctx.step_id,
         event=None,
         source="calc",
         derived_from=[f_avail.id, f_total.id],
         formula=f"{f_avail.id} − {f_total.id}",
     )
-    ctx.facts.text(texts.label("payee"), cp.name, step=step, event=ctx.gw.last_event_id)
+    ctx.facts.text(texts.label("payee"), cp.name, step=ctx.step_id, event=ctx.gw.last_event_id)
     result.fact_ids += [f_doc.id, f_amount.id, f_fee.id, f_total.id, f_after.id]
     result.document = doc
     result.brief = texts.t(
@@ -379,8 +463,8 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             invoice_number=invoice.number,
             invoice_date=format_date(invoice.issued_at),
         )
-        ctx.facts.date(texts.label("invoice_date"), invoice.issued_at, step=step, event=None)
-        ctx.facts.text(texts.label("invoice_number"), invoice.number, step=step, event=None)
+        ctx.facts.date(texts.label("invoice_date"), invoice.issued_at, step=ctx.step_id, event=None)
+        ctx.facts.text(texts.label("invoice_number"), invoice.number, step=ctx.step_id, event=None)
     else:
         head = texts.t("summary.draft_ready", counterparty=cp.name, amount=format_money(amount))
     result.summary_lines = [
