@@ -54,6 +54,35 @@ def test_common_zone_and_lead_alias():
     assert check.zones()["all"].security
 
 
+def test_zone_split_by_decisions_45_46(monkeypatch):
+    """Р-45, Р-46: подкаталоги второй волны — dev-bank, объяснение и каналы — devops; у dev-agent их нет."""
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append(list(args))
+        return check.hw.RunResult(0, "1 passed in 0.1s")
+
+    monkeypatch.setattr(check.hw, "run_capture", fake_run)
+    agent = check.merge_zones(["dev-agent"])
+    assert set(agent.exclude) == {"apps/agent/tools/wave2", "apps/agent/gateway/wave2", "apps/agent/explain/views"}
+    checker = check.Checker(agent, strict=False, e2e=False, verbose=False)
+    monkeypatch.setattr(checker, "has_module", lambda name: True)
+    checker.step_pytest()
+    checker.step_security()
+    checker.step_ruff()
+    for args in calls:
+        joined = " ".join(args)
+        if "pytest" in joined:
+            assert "--ignore=apps/agent/explain/views" in joined and "--ignore=apps/agent/tools/wave2" in joined
+        if "ruff" in joined:
+            assert "apps/agent/gateway/wave2" in joined
+    assert "apps/agent/tools/wave2" in check.merge_zones(["dev-bank"]).py
+    assert {"apps/agent/explain/views", "apps/mcp", "apps/telegram"} <= set(check.merge_zones(["devops"]).py)
+    both = check.merge_zones(["dev-agent", "devops"])
+    assert "apps/agent/explain/views" not in both.exclude  # своё у второй зоны не исключается
+    assert check.zones()["all"].exclude == []  # полная проверка гоняет всё
+
+
 def test_security_step_stays_inside_zone(monkeypatch):
     """Просьба lead: граница безопасности по зоне гоняет только каталоги зоны, весь проект — только полная."""
     calls = []

@@ -93,6 +93,15 @@ class Zone:
     texts: bool = False  # JSON в texts/ читается
     secrets: bool = False  # ключей нет в файлах, .env не в git
     security: bool = False  # граница безопасности: pytest -m security по всему проекту отдельной строкой
+    exclude: list[str] = field(default_factory=list)  # подкаталоги внутри py/lang, которые принадлежат другим зонам
+
+    def excluded(self, path: Path) -> bool:
+        rel_path = hw.rel(path)
+        return any(rel_path == ex or rel_path.startswith(ex + "/") for ex in self.exclude)
+
+    def ignores(self, base: str) -> list[str]:
+        """Параметры pytest --ignore для чужих подкаталогов внутри base."""
+        return [f"--ignore={ex}" for ex in self.exclude if ex.startswith(base + "/")]
 
 
 def discover_apps(kind: str) -> list[str]:
@@ -108,6 +117,11 @@ def discover_apps(kind: str) -> list[str]:
         if kind == "py" and any(iter_files(child, {".py"})):
             found.append(f"apps/{child.name}")
     return found
+
+
+AGENT_WAVE2 = ["apps/agent/tools/wave2", "apps/agent/gateway/wave2"]
+DEVOPS_IN_AGENT = ["apps/agent/explain/views"]
+CHANNELS = ["apps/mcp", "apps/telegram"]
 
 
 def zones() -> dict[str, Zone]:
@@ -126,19 +140,20 @@ def zones() -> dict[str, Zone]:
         "all": full,
         "common": Zone("common", "общие контракты", py=["apps/common", "conftest.py"], lang=["apps/common"],
                        security=True),
-        "dev-agent": Zone("dev-agent", "ядро помощника", py=["apps/agent", "apps/mcp", "apps/telegram"],
-                          lang=["apps/agent", "apps/mcp", "apps/telegram"], security=True),
-        "dev-bank": Zone("dev-bank", "имитации банка и реестров",
-                         py=["apps/mockbank", "apps/mockbank-b", "apps/registry"],
-                         lang=["apps/mockbank", "apps/mockbank-b", "apps/registry"]),
+        # Р-45: вторая волна операций в apps/agent — зона dev-bank; Р-46: объяснение и каналы — зона devops.
+        "dev-agent": Zone("dev-agent", "ядро помощника", py=["apps/agent"], lang=["apps/agent"], security=True,
+                          exclude=[*AGENT_WAVE2, *DEVOPS_IN_AGENT]),
+        "dev-bank": Zone("dev-bank", "имитации банка и вторая волна операций",
+                         py=["apps/mockbank", "apps/mockbank-b", "apps/registry", *AGENT_WAVE2],
+                         lang=["apps/mockbank", "apps/mockbank-b", "apps/registry", *AGENT_WAVE2], security=True),
         "dev-web": Zone("dev-web", "интерфейс и админ-панель", web=["apps/web", "apps/admin"],
                         lang=["apps/web", "apps/admin"]),
         "designer": Zone("designer", "дизайн-система", web=["apps/web"], lang=["apps/web/src/design"]),
         "tester": Zone("tester", "тесты и сценарии", py=["tests", "evals"], evals=True, security=True),
         "security-tester": Zone("security-tester", "атаки", py=["evals/attacks"], evals=True, security=True),
         "editor": Zone("editor", "тексты", py=["texts"], lang=["texts"], texts=True),
-        "devops": Zone("devops", "служебные скрипты и объяснение", py=["scripts", "apps/agent/explain/views"],
-                       lang=["scripts", "apps/agent/explain/views"], secrets=True, security=True),
+        "devops": Zone("devops", "служебные скрипты, объяснение, каналы", py=["scripts", *DEVOPS_IN_AGENT, *CHANNELS],
+                       lang=["scripts", *DEVOPS_IN_AGENT, *CHANNELS], secrets=True, security=True),
     }  # fmt: skip
 
 
@@ -184,6 +199,8 @@ def merge_zones(names: list[str]) -> Zone:
         texts=any(z.texts for z in picked),
         secrets=any(z.secrets for z in picked),
         security=any(z.security for z in picked),
+        # Чужое для одной зоны может быть своим для другой: исключаем только то, что не выбрано ни одной.
+        exclude=[ex for ex in union("exclude") if ex not in union("py")],
     )
 
 
@@ -323,6 +340,8 @@ class Checker:
             return
 
         args = [self.python, "-m", "ruff", "check", "--no-cache", "--extend-exclude", "scripts/board.py"]
+        for ex in self.zone.exclude:
+            args += ["--extend-exclude", ex]
         for path in paths:  # по каталогу за раз: сразу видно, чья зона красная
             title = f"{name} · {path}"
 
@@ -354,7 +373,8 @@ class Checker:
 
             def run(path: str = path, name: str = name) -> StepResult:
                 # -q уже стоит в pyproject.toml: второй -q спрятал бы итоговую строку «N passed».
-                args = [self.python, "-m", "pytest", path, "-p", "no:cacheprovider", "-m", markers]
+                args = [self.python, "-m", "pytest", path, *self.zone.ignores(path), "-p", "no:cacheprovider"]
+                args += ["-m", markers]
                 res = hw.run_capture(args, env=self.env, timeout=1200)
                 if res.code == 0:
                     return StepResult("OK", name, summary_line(res.output), res.output)
@@ -382,7 +402,8 @@ class Checker:
 
         def run() -> StepResult:
             markers = "security and not live_llm" + ("" if self.e2e else " and not browser")
-            args = [self.python, "-m", "pytest", *paths, "-p", "no:cacheprovider", "-m", markers]
+            ignores = [flag for path in paths for flag in self.zone.ignores(path)]
+            args = [self.python, "-m", "pytest", *paths, *ignores, "-p", "no:cacheprovider", "-m", markers]
             res = hw.run_capture(args, env=self.env, timeout=1200)
             if res.code == 0:
                 return StepResult("OK", name, summary_line(res.output), res.output)
@@ -462,7 +483,7 @@ class Checker:
         files: list[Path] = []
         for p in self.existing(self.zone.lang):
             for f in iter_files(ROOT / p, LANG_EXT):
-                if is_test_path(f) or f.name == "banned_terms.txt":
+                if is_test_path(f) or f.name == "banned_terms.txt" or self.zone.excluded(f):
                     continue
                 files.append(f)
         return files
@@ -511,6 +532,8 @@ class Checker:
             count = 0
             for b in bases:
                 for f in iter_files(ROOT / b, TEXT_EXT):
+                    if self.zone.excluded(f):
+                        continue
                     if "work/board" in hw.rel(f):
                         continue
                     count += 1
@@ -821,7 +844,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.list:
         for z in zones().values():
             parts = []
-            for label, value in (("python", z.py), ("интерфейс", z.web), ("язык", z.lang)):
+            for label, value in (("python", z.py), ("интерфейс", z.web), ("язык", z.lang), ("кроме", z.exclude)):
                 if value:
                     parts.append(f"{label}: {', '.join(value)}")
             flags = (
