@@ -1,0 +1,152 @@
+/*
+ * Токены дизайна. Владелец — designer. Решения и причины — work/DESIGN.md.
+ *
+ * Сейчас здесь нейтральная стартовая тема: на ней dev-web верстает экраны, пока направление не выбрано.
+ * Имена токенов — контракт: после выбора направления меняются значения, а не имена.
+ * В компонентах — только var(--…): никаких «сырых» цветов, размеров, отступов и длительностей.
+ *
+ * Все пары «текст — фон» ниже проверены на контраст AA (4,5 : 1 для текста, 3 : 1 для рамок полей и фокуса).
+ */
+
+:root {
+  /* ---------- Поверхности и текст ---------- */
+  --color-bg: #f4f5f6;              /* фон экрана */
+  --color-surface: #ffffff;         /* панели, карточки, документы */
+  --color-surface-sunken: #eceef0;  /* поля ввода, подложки списков */
+  --color-surface-overlay: #ffffff; /* окно «телефон», всплывающие панели */
+  --color-text: #1b1f24;            /* 16,6 : 1 на surface */
+  --color-text-muted: #5b636d;      /* 6,1 : 1 на surface, 5,6 : 1 на bg — вторичный текст, подписи полей */
+  --color-text-inverse: #ffffff;
+  --color-border: #d7dbe0;          /* разделители, декоративные рамки */
+  --color-border-strong: #8a929c;   /* рамки полей ввода и кнопок-контуров, 3,2 : 1 */
+  --color-focus: #2445b8;           /* кольцо фокуса с клавиатуры */
+  --color-link: #2445b8;
+
+  /* ---------- Смысл: кто подготовил, кто подписал, откуда цифра ---------- */
+  --color-agent: #5b636d;           /* подготовил помощник: рамка черновика, подписи шагов */
+  --color-agent-surface: #f4f5f6;
+  --color-human: #2445b8;           /* действие или отметка человека: «Подписать платёж», ввод кода, «Подписал» */
+  --color-human-surface: #e8ecfa;
+  --color-on-human: #ffffff;        /* текст на кнопке человека, 8,0 : 1 */
+  --color-source: #0e6577;          /* ссылка факта на шаг-источник */
+  --color-source-surface: #e3f1f4;  /* подсветка шага, на который указывает факт */
+
+  /* ---------- Тона ---------- */
+  --color-ok: #1a6e43;
+  --color-ok-surface: #e5f2ea;
+  --color-warn: #8a5200;
+  --color-warn-surface: #fbf0dc;
+  --color-danger: #b3261e;
+  --color-danger-surface: #fbe7e5;
+  --color-info: #2445b8;
+  --color-info-surface: #e8ecfa;
+  --color-neutral: #5b636d;
+  --color-neutral-surface: #eceef0;
+
+  /* ---------- Статусы документа (docs/05, раздел 4.3) ---------- */
+  --color-status-draft: var(--color-neutral);
+  --color-status-draft-surface: var(--color-neutral-surface);
+  --color-status-awaiting: var(--color-human);           /* ждёт подписи — ждёт человека */
+  --color-status-awaiting-surface: var(--color-human-surface);
+  --color-status-signed: var(--color-human);
+  --color-status-signed-surface: var(--color-human-surface);
+  --color-status-accepted: var(--color-info);
+  --color-status-accepted-surface: var(--color-info-surface);
+  --color-status-executed: var(--color-ok);
+  --color-status-executed-surface: var(--color-ok-surface);
+  --color-status-rejected: var(--color-danger);
+  --color-status-rejected-surface: var(--color-danger-surface);
+  --color-status-cancelled: var(--color-neutral);
+  --color-status-cancelled-surface: var(--color-neutral-surface);
+  --color-status-expired: var(--color-neutral);
+  --color-status-expired-surface: var(--color-neutral-surface);
+
+  /* ---------- Проверки и «светофор» получателя ---------- */
+  --color-check-pass: var(--color-ok);
+  --color-check-warn: var(--color-warn);
+  --color-check-fail: var(--color-danger);
+  --color-light-green: var(--color-ok);
+  --color-light-yellow: var(--color-warn);
+  --color-light-red: var(--color-danger);
+
+  /* ---------- Деньги ---------- */
+  --color-amount-in: var(--color-ok);   /* поступление; знак «+» пишется всегда, цвет — второй признак */
+  --color-amount-out: var(--color-text);
+
+  /* ---------- Линии пути: до подписи и после ---------- */
+  --line-prepared: dashed;  /* подготовлено, деньги не двигались */
+  --line-done: solid;       /* после подписи */
+  --line-width: 2px;
+
+  /* ---------- Шрифт ---------- */
+  /* До выбора направления — системный шрифт. Гарнитуру из @fontsource/* подключим после выбора. */
+  --font-sans: "Segoe UI", system-ui, -apple-system, "Roboto", "Helvetica Neue", Arial, sans-serif;
+  --font-display: var(--font-sans);   /* заголовки и крупные суммы */
+  --font-mono: ui-monospace, "Cascadia Mono", "Consolas", monospace; /* только trace_id и коды в журнале */
+  --font-numeric: tabular-nums lining-nums;
+
+  --text-xs: 0.75rem;     /* 12 — только служебные метки, не суммы */
+  --text-sm: 0.875rem;    /* 14 — подписи полей, время */
+  --text-md: 1rem;        /* 16 — основной текст */
+  --text-lg: 1.125rem;    /* 18 — текст ответа помощника */
+  --text-xl: 1.375rem;    /* 22 — заголовки разделов */
+  --text-2xl: 1.75rem;    /* 28 — заголовок экрана */
+  --text-amount: 2rem;          /* 32 — сумма в карточке подписи */
+  --text-amount-hero: 2.5rem;   /* 40 — остаток главного счёта */
+
+  --leading-tight: 1.2;
+  --leading-normal: 1.5;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-bold: 600;
+
+  /* ---------- Отступы: шаг 4 px ---------- */
+  --space-1: 0.25rem;  /* 4 */
+  --space-2: 0.5rem;   /* 8 */
+  --space-3: 0.75rem;  /* 12 */
+  --space-4: 1rem;     /* 16 */
+  --space-5: 1.25rem;  /* 20 */
+  --space-6: 1.5rem;   /* 24 */
+  --space-8: 2rem;     /* 32 */
+  --space-10: 2.5rem;  /* 40 */
+  --space-12: 3rem;    /* 48 */
+  --space-16: 4rem;    /* 64 */
+
+  /* ---------- Скругления, рамки, тени ---------- */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-pill: 999px;
+  --border-thin: 1px;
+  --border-thick: 2px;
+  --shadow-none: none;
+  --shadow-overlay: 0 8px 24px rgb(16 20 24 / 0.16), 0 1px 3px rgb(16 20 24 / 0.12); /* только «телефон» и всплывающее */
+
+  /* ---------- Раскладка ---------- */
+  --layout-max: 1440px;
+  --layout-nav: 15rem;        /* левая навигация банка */
+  --layout-assistant: 32rem;  /* колонка помощника на широком экране */
+  --tap-min: 44px;            /* минимальная цель нажатия на 390 px */
+  --breakpoint-wide: 1024px;  /* справочно: в @media переменные не работают, пишем 1024px */
+
+  /* ---------- Движение ---------- */
+  --motion-fast: 120ms;     /* ответ на нажатие */
+  --motion-base: 200ms;     /* раскрытие шага, панели */
+  --motion-stage: 600ms;    /* один поставленный момент: подпись и путь документа */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* ---------- Слои ---------- */
+  --z-sticky: 10;
+  --z-overlay: 100;
+  --z-phone: 200;
+}
+
+/* Режим без анимации: длительности обнуляются, состояния меняются сразу. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-base: 0ms;
+    --motion-stage: 0ms;
+  }
+}
