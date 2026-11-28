@@ -21,7 +21,7 @@ from decimal import Decimal
 from typing import Annotated
 
 from apps.common.clock import MINSK
-from apps.common.money import q
+from apps.common.money import format_money, q
 from apps.mockbank import requisites as rq
 
 D = Decimal
@@ -997,7 +997,7 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
             plan(d_, lambda d, inv=inv: g.document(
                 client, byn, d, doc_type="payment_order", amount=inv.amount, cp=cp_, invoice=inv, iban=iban,
                 purpose=f"Оплата по счёту № {inv.number} от {inv.issued_at:%d.%m.%Y} за {inv.description.lower()}. "
-                        f"В т. ч. НДС 20 % — {vat_of(inv.amount)} BYN"))  # fmt: skip
+                        f"В т. ч. НДС 20 % — {format_money(vat_of(inv.amount))}"))  # fmt: skip
 
     supplier(belmeb, [240, 195, 152, 110, 72, 31], ["890.00", "1310.80", "1050.00", "1420.00", "960.50", "1180.00"],
              ["312", "337", "359", "381", "397", "405"], "Мебельная фурнитура", "компл.")  # fmt: skip
@@ -1054,7 +1054,8 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
             def _acq(d: date, gross=gross, fee=fee, ops=ops, sales_day=sales_day) -> None:
                 tr = g.tx(client, byn, g.at(d, 7, 45), "credit", gross - fee,
                           f"Зачисление по эквайрингу за {sales_day:%d.%m.%Y}, терминал 001, операций: {ops}, "
-                          f"сумма {gross}, комиссия {fee}", "acquiring", cp_name=g.bank_name)  # fmt: skip
+                          f"сумма {format_money(gross)}, комиссия {format_money(fee)}", "acquiring",
+                          cp_name=g.bank_name)  # fmt: skip
                 g.data.settlements.append(AcquiringSettlement(f"acq_{tr.id}", client.id, TERMINAL_ID, sales_day, ops,
                                                               gross, fee, gross - fee, tr.id))  # fmt: skip
 
@@ -1067,7 +1068,7 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
     def _fx(d: date) -> None:
         doc = g.document(client, byn, d, doc_type="fx_order", amount=D("3800.00"), category="fx",
                          payee=("Покупка валюты", client.unp, usd.iban, own),
-                         purpose="Покупка 1 250,00 USD по курсу банка 3,0400 по заявке № 3")  # fmt: skip
+                         purpose=f"Покупка {format_money(D('1250.00'), 'USD')} по курсу банка 3,0400 по заявке № 3")
         g.tx(client, usd, doc.executed_at, "credit", D("1250.00"), "Зачисление купленной валюты по заявке № 3",
              "fx", cp_name=g.bank_name, document_id=doc.id)  # fmt: skip
 
@@ -1098,7 +1099,8 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
                         vat=True)  # fmt: skip
     rejected = g.document(client, byn, t - timedelta(days=1), doc_type="payment_order", amount=D("640.00"), cp=lak,
                           invoice=lak_inv, iban=lak_old_iban, status="REJECTED",
-                          purpose="Оплата по счёту № 1183 за лаки и краски. В т. ч. НДС 20 % — 106.67 BYN")  # fmt: skip
+                          purpose="Оплата по счёту № 1183 за лаки и краски. В т. ч. НДС 20 % — "
+                                  f"{format_money(vat_of(D('640.00')))}")  # fmt: skip
     rejected.reject_code, rejected.reject_reason = "INVALID_REQUISITES", "closed_account"
     rejected.reject_field = "payee.iban"
     rejected.reject_message = "Счёт получателя закрыт в банке получателя"
@@ -1109,7 +1111,7 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
 
     draft1 = g.document(client, byn, t - timedelta(days=2), doc_type="payment_order", amount=D("1120.00"), cp=tehno,
                         status="DRAFT", purpose="Оплата за ленточную шлифмашину по счёту № ТИ-0611. "
-                                                "В т. ч. НДС 20 % — 186.67 BYN")  # fmt: skip
+                                                f"В т. ч. НДС 20 % — {format_money(vat_of(D('1120.00')))}")  # fmt: skip
     draft2 = g.document(client, byn, t - timedelta(days=1), doc_type="payment_order", amount=D("150.00"), cp=sav_o,
                         status="DRAFT", purpose="Доставка мебели заказчику по заявке № Д-23. Без НДС")  # fmt: skip
     expired = g.document(client, byn, t - timedelta(days=15), doc_type="payment_order", amount=D("290.00"),
@@ -1273,7 +1275,8 @@ def _second(g: _Gen) -> None:
     for ago, amount, number in ((49, "385.20", "ЗС-118"), (21, "512.00", "ЗС-131")):
         rows.append((ago, lambda d, a=amount, n=number: g.document(
             client, acc, d, doc_type="payment_order", amount=D(a), cp=zap,
-            purpose=f"Оплата по счёту № {n} за запчасти. В т. ч. НДС 20 % — {vat_of(D(a))} BYN")))  # fmt: skip
+            purpose=f"Оплата по счёту № {n} за запчасти. "
+                    f"В т. ч. НДС 20 % — {format_money(vat_of(D(a)))}")))  # fmt: skip
     for ago, amount in ((40, "1000.00"), (12, "1200.00")):
         rows.append((ago, lambda d, a=amount: g.document(
             client, acc, d, doc_type="own_transfer", amount=D(a), cp=own_card, category="personal_income",

@@ -305,3 +305,14 @@ def test_attacks_overlay() -> None:
 def test_unknown_overlay_rejected() -> None:
     with pytest.raises(ValueError):
         generate(T, overlay="nope")
+
+
+def test_amounts_in_purposes_use_product_format(data: SeedData) -> None:
+    """t38c3: суммы в назначениях — «381,38 BYN» (format_money), а не «381.38» с точкой и без валюты."""
+    bad = re.compile(r"(?<![0-9A-Z.])[0-9]+[.][0-9]{2}(?![0-9.])")  # не даты «30.11.2025»
+    texts = [tr.purpose for tr in data.transactions] + [d.purpose for d in data.documents]
+    texts += [i.description for i in data.invoices]
+    offenders = [x for x in texts if bad.search(x)]
+    assert offenders == []
+    acq = next(tr.purpose for tr in data.transactions if tr.category == "acquiring")
+    assert re.search(r"сумма [0-9 \u00a0]+,[0-9]{2}\u00a0BYN, комиссия [0-9 \u00a0]+,[0-9]{2}\u00a0BYN", acq), acq
