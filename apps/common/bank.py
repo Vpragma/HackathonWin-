@@ -488,6 +488,15 @@ class RejectReason(Model):
     details: dict[str, Any] = Field(default_factory=dict)
 
 
+class Payer(Model):
+    """Плательщик на момент создания документа — для карточки подписи."""
+
+    account_id: str
+    iban: str
+    name: str
+    unp: str
+
+
 class Document(Model):
     """Документ банка: платёж, заявка, поручение. Меняет что-либо только после подписи человека."""
 
@@ -497,12 +506,15 @@ class Document(Model):
     title: str = Field(default="", description="«Платёжное поручение» — название из данных банка")
     status: DocStatus
     fields: PaymentDraftInput | None = Field(default=None, description="Поля платежа; у заявок — нет")
+    payer: Payer | None = Field(default=None, description="Счёт списания и плательщик на момент создания")
     payee: Counterparty | None = Field(default=None, description="Реквизиты получателя на момент создания")
     details: dict[str, Any] = Field(default_factory=dict, description="Поля документов, которые не платёж")
     amount: Money | None = None
     currency: Currency = Currency.BYN
     fee: Money = Field(default=Decimal("0.00"), description="Комиссию считает банк")
+    total_debit: Money | None = Field(default=None, description="Сумма + комиссия. Считает банк, не интерфейс")
     fingerprint: str = Field(description="Отпечаток содержимого. Непрозрачная строка банка")
+    fingerprint_short: str = Field(default="", description="Короткая форма отпечатка для человека: A1B2-C3D4")
     confirmation: Literal["code", "button"] = Field(
         default="code", description="Ставит банк по типу документа (confirmation_for); из запроса не передаётся"
     )

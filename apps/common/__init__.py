@@ -12,4 +12,4 @@
 - CONTRACTS.md       всё то же простыми словами: маршруты, заголовки, решения
 """
 
-CONTRACTS_VERSION = "1.2"
+CONTRACTS_VERSION = "1.3"

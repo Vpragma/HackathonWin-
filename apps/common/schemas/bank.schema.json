@@ -511,6 +511,12 @@
           "title": "Fingerprint",
           "type": "string"
         },
+        "fingerprint_short": {
+          "default": "",
+          "description": "Короткая форма отпечатка для человека: A1B2-C3D4",
+          "title": "Fingerprint Short",
+          "type": "string"
+        },
         "flags": {
           "items": {
             "enum": [
@@ -558,6 +564,18 @@
           "default": null,
           "description": "Реквизиты получателя на момент создания"
         },
+        "payer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Payer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Счёт списания и плательщик на момент создания"
+        },
         "reject_reason": {
           "anyOf": [
             {
@@ -584,6 +602,23 @@
           "description": "«Платёжное поручение» — название из данных банка",
           "title": "Title",
           "type": "string"
+        },
+        "total_debit": {
+          "anyOf": [
+            {
+              "examples": [
+                "1250.00"
+              ],
+              "pattern": "^-?\\d+\\.\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Сумма + комиссия. Считает банк, не интерфейс",
+          "title": "Total Debit"
         },
         "trace_id": {
           "anyOf": [
@@ -1134,6 +1169,35 @@
       "title": "Obligation",
       "type": "object"
     },
+    "Payer": {
+      "description": "Плательщик на момент создания документа — для карточки подписи.",
+      "properties": {
+        "account_id": {
+          "title": "Account Id",
+          "type": "string"
+        },
+        "iban": {
+          "title": "Iban",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "unp": {
+          "title": "Unp",
+          "type": "string"
+        }
+      },
+      "required": [
+        "account_id",
+        "iban",
+        "name",
+        "unp"
+      ],
+      "title": "Payer",
+      "type": "object"
+    },
     "PaymentDraftInput": {
       "additionalProperties": false,
       "description": "Поля платежа, которые подписывает человек. Приходят из обработчика операции.\n\nЛишние поля запрещены: ни status, ни approved, ни fingerprint, ни владельца сюда передать нельзя.\nРеквизиты получателя банк берёт из карточки контрагента, а не из запроса.",
@@ -1632,6 +1696,6 @@
       "type": "object"
     }
   },
-  "description": "Версия контрактов 1.2. Источник — apps/common/bank.py",
+  "description": "Версия контрактов 1.3. Источник — apps/common/bank.py",
   "title": "HackathonWin contracts: bank"
 }

@@ -37,6 +37,7 @@ GROUPS: dict[str, list[type[BaseModel]]] = {
         bank.Precheck,
         bank.StatusChange,
         bank.RejectReason,
+        bank.Payer,
         bank.Document,
         bank.CodeChallenge,
     ],
