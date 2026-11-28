@@ -1,14 +1,14 @@
-import { NBSP } from "./money";
-
-/** "BY13NBRB3600900000002Z00AB00" → "BY13 NBRB 3600 9000 0000 2Z00 AB00" (группы по четыре знака). */
+/**
+ * "BY97XUCB30130000000100010001" → "BY97 XUCB 3013 0000 0001 0001 0001": группы по четыре знака через
+ * обычный пробел (так номер копируется как есть), перенос внутри номера запрещает класс .iban.
+ */
 export function formatIban(iban: string): string {
   const compact = iban.replace(/\s+/g, "").toUpperCase();
-  return compact.replace(/(.{4})(?=.)/g, `$1${NBSP}`);
+  return compact.replace(/(.{4})(?=.)/g, "$1 ");
 }
 
-/** Короткая форма для списков: «BY13 … AB00». */
+/** Короткая форма для списков: «•• 0001». */
 export function shortIban(iban: string): string {
   const compact = iban.replace(/\s+/g, "").toUpperCase();
-  if (compact.length <= 8) return compact;
-  return `${compact.slice(0, 4)}${NBSP}…${NBSP}${compact.slice(-4)}`;
+  return `•• ${compact.slice(-4)}`;
 }

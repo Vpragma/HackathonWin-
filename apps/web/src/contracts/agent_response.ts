@@ -1,7 +1,7 @@
 // Создано tools/gen-contracts.mjs из apps/common/schemas. Руками не править: npm run gen:contracts
 
 export type FactIds = string[];
-export type Kind = "period" | "account" | "purpose_code" | "reference" | "counterparty" | "amount" | "other";
+export type Kind = "period" | "account" | "purpose_code" | "reference" | "other";
 /**
  * «“В прошлом месяце” — это 01.10.2026–31.10.2026»
  */
@@ -253,6 +253,98 @@ export type Fingerprint3 = string;
  */
 export type Stale = boolean;
 export type TraceId1 = string | null;
+export type CostUsd = string | null;
+export type EventId1 = string;
+/**
+ * Какие метки встретились: [КОНТРАГЕНТ_1]…
+ */
+export type LabelsUsed = string[];
+export type Role = "system" | "user" | "assistant" | "tool";
+/**
+ * Текст с метками вместо имён, УНП и счетов
+ */
+export type Text4 = string;
+/**
+ * Вызовы операций: имя и аргументы
+ */
+export type ToolCalls = {
+  [k: string]: unknown;
+}[];
+export type Messages = LlmMessageView[];
+export type Model1 = string;
+/**
+ * understand | step | summary
+ */
+export type Purpose = string;
+export type ResponseText = string | null;
+export type ResponseToolCalls = {
+  [k: string]: unknown;
+}[];
+export type TokensIn = number | null;
+export type TokensOut = number | null;
+/**
+ * Имена операций, которые были доступны модели
+ */
+export type Tools = string[];
+export type Ts = string;
+export type At = string;
+/**
+ * Кто подтвердил — по данным банка
+ */
+export type By = string;
+/**
+ * Подписать можно только в интерфейсе банка
+ */
+export type Channel2 = "web";
+export type Method = "code" | "button";
+export type At1 = string;
+export type Channel3 = "web" | "telegram" | "voice" | "mcp";
+/**
+ * Кто вошёл в банк — по данным банка
+ */
+export type ClientName = string;
+/**
+ * Метка пользователя: user_1
+ */
+export type User = string;
+export type Assumptions1 = Assumption[];
+/**
+ * Какие проверки пройдены
+ */
+export type Checks2 = Check[];
+export type CreatedVia = string;
+export type DocumentId2 = string;
+export type DocumentNumber1 = string;
+/**
+ * Какие данные взяты и откуда
+ */
+export type Facts2 = Fact[];
+/**
+ * Отпечаток содержимого, которое подписал человек
+ */
+export type Fingerprint4 = string;
+export type GeneratedAt = string;
+export type Plan1 = PlanStep[];
+/**
+ * Текущий статус документа
+ */
+export type Status2 = string;
+/**
+ * Путь документа по статусам
+ */
+export type StatusHistory = {
+  [k: string]: unknown;
+}[];
+export type Steps1 = StepRecord[];
+export type TraceId2 = string | null;
+/**
+ * Как помощник понял запрос
+ */
+export type UnderstoodAs = string;
+/**
+ * Исходная реплика
+ */
+export type UserMessage = string | null;
 /**
  * Состояния запроса (docs/05, раздел 2).
  *
@@ -272,19 +364,19 @@ export type RequestState1 =
 export type SessionId2 = string;
 export type CreatedAt1 = string;
 export type OptionId1 = string | null;
-export type TraceId2 = string;
+export type TraceId3 = string;
 export type Turn1 = number;
-export type UserMessage = string;
+export type UserMessage1 = string;
 export type Turns = TurnRecord[];
 export type Code4 = string;
 export type Message1 = string;
-export type Plan1 = PlanStep[];
+export type Plan2 = PlanStep[];
 export type SessionId3 = string;
-export type TraceId3 = string;
+export type TraceId4 = string;
 export type Turn2 = number;
 
 /**
- * Версия контрактов 1.1. Источник — apps/common/agent_response.py
+ * Версия контрактов 1.3. Источник — apps/common/agent_response.py
  */
 /**
  * Ответ помощника целиком.
@@ -519,6 +611,90 @@ export interface DocumentChecks {
   trace_id?: TraceId1;
 }
 /**
+ * Одно обращение к модели — для переключателя «Что видела модель» (GET /v1/traces/{trace_id}/llm).
+ *
+ * Таблицы «метка → значение» здесь нет и быть не может: показывается ровно то, что ушло в модель.
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "LlmExchange".
+ */
+export interface LlmExchange {
+  cost_usd?: CostUsd;
+  event_id: EventId1;
+  labels_used?: LabelsUsed;
+  messages?: Messages;
+  model: Model1;
+  purpose?: Purpose;
+  response_text?: ResponseText;
+  response_tool_calls?: ResponseToolCalls;
+  tokens_in?: TokensIn;
+  tokens_out?: TokensOut;
+  tools?: Tools;
+  ts: Ts;
+}
+/**
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "LlmMessageView".
+ */
+export interface LlmMessageView {
+  role: Role;
+  text?: Text4;
+  tool_calls?: ToolCalls;
+}
+/**
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "PassportConfirmation".
+ */
+export interface PassportConfirmation {
+  at: At;
+  by: By;
+  channel?: Channel2;
+  method: Method;
+}
+/**
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "PassportRequester".
+ */
+export interface PassportRequester {
+  at: At1;
+  channel?: Channel3;
+  client_name: ClientName;
+  user: User;
+}
+/**
+ * Паспорт платежа: одна страница о том, откуда взялся документ (GET /v1/documents/{id}/passport).
+ *
+ * Собирается кодом из журнала и ответа банка. Модель в его сборке не участвует.
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "PaymentPassport".
+ */
+export interface PaymentPassport {
+  assumptions?: Assumptions1;
+  checks?: Checks2;
+  /**
+   * Кто, когда и чем подтвердил
+   */
+  confirmation?: PassportConfirmation | null;
+  created_via?: CreatedVia;
+  document_id: DocumentId2;
+  document_number: DocumentNumber1;
+  facts?: Facts2;
+  fingerprint: Fingerprint4;
+  generated_at: GeneratedAt;
+  plan?: Plan1;
+  /**
+   * Кто попросил
+   */
+  requested_by?: PassportRequester | null;
+  status: Status2;
+  status_history?: StatusHistory;
+  steps?: Steps1;
+  trace_id: TraceId2;
+  understood_as?: UnderstoodAs;
+  user_message?: UserMessage;
+}
+/**
  * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
  * via the `definition` "SessionHistory".
  */
@@ -539,9 +715,9 @@ export interface TurnRecord {
    * None — помощник ещё работает
    */
   response?: AgentResponse | null;
-  trace_id: TraceId2;
+  trace_id: TraceId3;
   turn: Turn1;
-  user_message: UserMessage;
+  user_message: UserMessage1;
 }
 /**
  * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
@@ -556,7 +732,7 @@ export interface StreamError {
  * via the `definition` "StreamPlan".
  */
 export interface StreamPlan {
-  plan: Plan1;
+  plan: Plan2;
 }
 /**
  * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
@@ -565,7 +741,7 @@ export interface StreamPlan {
 export interface StreamState {
   session_id: SessionId3;
   state: RequestState1;
-  trace_id: TraceId3;
+  trace_id: TraceId4;
   turn?: Turn2;
 }
 /**

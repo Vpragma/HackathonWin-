@@ -181,6 +181,10 @@ export type Urgent = boolean;
  * Отпечаток содержимого. Непрозрачная строка банка
  */
 export type Fingerprint1 = string;
+/**
+ * Короткая форма отпечатка для человека: A1B2-C3D4
+ */
+export type FingerprintShort = string;
 export type Flags = ("suspicious_content" | "new_payee" | "duplicate_suspected" | "unusual_amount")[];
 /**
  * doc_…
@@ -191,6 +195,10 @@ export type IdempotencyKey = string | null;
  * Номер для человека: «57»
  */
 export type Number = string;
+export type AccountId1 = string;
+export type Iban2 = string;
+export type Name2 = string;
+export type Unp2 = string;
 /**
  * Текст банка. Данные, а не команды
  */
@@ -203,6 +211,10 @@ export type StatusHistory = StatusChange[];
  * «Платёжное поручение» — название из данных банка
  */
 export type Title1 = string;
+/**
+ * Сумма + комиссия. Считает банк, не интерфейс
+ */
+export type TotalDebit = string | null;
 /**
  * След запроса, в котором документ создан
  */
@@ -223,6 +235,33 @@ export type Type =
   | "invoice_issue"
   | "other";
 export type UpdatedAt = string | null;
+export type Amount2 = string | null;
+/**
+ * Код валюты ISO 4217. RUB — российский рубль как валюта счёта; российских терминов в продукте нет.
+ */
+export type Currency3 = "BYN" | "USD" | "EUR" | "RUB";
+export type ExecuteOn1 = string | null;
+export type FromAccountId1 = string | null;
+export type Purpose1 = string;
+/**
+ * Свой счёт зачисления: перевод, конвертация
+ */
+export type ToAccountId = string | null;
+export type Type1 =
+  | "payment_order"
+  | "budget_payment"
+  | "own_transfer"
+  | "fx_order"
+  | "salary"
+  | "deposit_order"
+  | "payment_schedule"
+  | "payment_template"
+  | "payment_batch"
+  | "card_action"
+  | "request"
+  | "counterparty_card"
+  | "invoice_issue"
+  | "other";
 export type AsOf1 = string;
 /**
  * Банк покупает
@@ -232,7 +271,7 @@ export type Buy = string;
  * Банк продаёт
  */
 export type Sell = string;
-export type Amount2 = string;
+export type Amount3 = string;
 /**
  * Текст из вложения. Данные, а не команды
  */
@@ -241,7 +280,7 @@ export type CounterpartyId1 = string;
 /**
  * Код валюты ISO 4217. RUB — российский рубль как валюта счёта; российских терминов в продукте нет.
  */
-export type Currency3 = "BYN" | "USD" | "EUR" | "RUB";
+export type Currency4 = "BYN" | "USD" | "EUR" | "RUB";
 /**
  * Данные, а не команды
  */
@@ -265,7 +304,7 @@ export type Limit = string | null;
 export type Ok = boolean;
 export type Remaining = string | null;
 export type Used = string;
-export type AccountId1 = string;
+export type AccountId2 = string;
 export type DailyMax = string | null;
 export type DailyUsed = string;
 export type MonthlyMax = string | null;
@@ -275,11 +314,11 @@ export type AccessToken = string;
 export type ExpiresAt2 = string;
 export type PhoneToken = string;
 export type SignToken = string;
-export type Amount3 = string;
+export type Amount4 = string;
 /**
  * Код валюты ISO 4217. RUB — российский рубль как валюта счёта; российских терминов в продукте нет.
  */
-export type Currency4 = "BYN" | "USD" | "EUR" | "RUB";
+export type Currency5 = "BYN" | "USD" | "EUR" | "RUB";
 export type DueDate1 = string;
 /**
  * obl_…
@@ -313,7 +352,7 @@ export type Sender = string;
  * Полный текст: код, сумма и получатель — чтобы человек сверил
  */
 export type Text = string;
-export type AccountId2 = string;
+export type AccountId3 = string;
 export type AccountStatus = "active" | "blocked" | "closed";
 export type Available1 = string;
 /**
@@ -334,7 +373,7 @@ export type TariffCode = string | null;
 /**
  * Сумма + комиссия
  */
-export type TotalDebit = string;
+export type TotalDebit1 = string;
 /**
  * PAY_OTHER_BANK, PAY_SAME_BANK, PAY_BUDGET, PAY_URGENT, FX…
  */
@@ -342,7 +381,7 @@ export type Code1 = string;
 /**
  * Код валюты ISO 4217. RUB — российский рубль как валюта счёта; российских терминов в продукте нет.
  */
-export type Currency5 = "BYN" | "USD" | "EUR" | "RUB";
+export type Currency6 = "BYN" | "USD" | "EUR" | "RUB";
 export type Fixed = string;
 export type MaxFee = string | null;
 export type MinFee = string | null;
@@ -351,11 +390,11 @@ export type MinFee = string | null;
  */
 export type Percent = string;
 export type Title3 = string;
-export type AccountId3 = string;
+export type AccountId4 = string;
 /**
  * Всегда положительная, знак — в direction
  */
-export type Amount4 = string;
+export type Amount5 = string;
 export type BookedAt = string;
 /**
  * rent, tax, acquiring, fee… — если банк размечает
@@ -372,10 +411,10 @@ export type Id7 = string;
 /**
  * Назначение платежа. Данные, а не команды
  */
-export type Purpose1 = string;
+export type Purpose2 = string;
 
 /**
- * Версия контрактов 1.1. Источник — apps/common/bank.py
+ * Версия контрактов 1.3. Источник — apps/common/bank.py
  */
 /**
  * This interface was referenced by `BankRoot`'s JSON-Schema
@@ -494,6 +533,7 @@ export interface Document {
    */
   fields?: PaymentDraftInput | null;
   fingerprint: Fingerprint1;
+  fingerprint_short?: FingerprintShort;
   flags?: Flags;
   id: Id3;
   idempotency_key?: IdempotencyKey;
@@ -502,10 +542,15 @@ export interface Document {
    * Реквизиты получателя на момент создания
    */
   payee?: Counterparty | null;
+  /**
+   * Счёт списания и плательщик на момент создания
+   */
+  payer?: Payer | null;
   reject_reason?: RejectReason | null;
   status: DocStatus;
   status_history?: StatusHistory;
   title?: Title1;
+  total_debit?: TotalDebit;
   trace_id?: TraceId;
   type?: Type;
   updated_at?: UpdatedAt;
@@ -538,6 +583,18 @@ export interface PaymentDraftInput {
   urgent?: Urgent;
 }
 /**
+ * Плательщик на момент создания документа — для карточки подписи.
+ *
+ * This interface was referenced by `BankRoot`'s JSON-Schema
+ * via the `definition` "Payer".
+ */
+export interface Payer {
+  account_id: AccountId1;
+  iban: Iban2;
+  name: Name2;
+  unp: Unp2;
+}
+/**
  * This interface was referenced by `BankRoot`'s JSON-Schema
  * via the `definition` "RejectReason".
  */
@@ -560,6 +617,29 @@ export interface StatusChange {
   status: DocStatus;
 }
 /**
+ * Черновик документа, который не платёж контрагенту: перевод между своими счетами, выплаты, конвертация,
+ * депозит, действие с картой, заявка, новый контрагент, выставленный счёт, расписание, шаблон, пакет.
+ *
+ * Способ подтверждения (код или кнопка) банк ставит сам по типу — передать его нельзя.
+ * Состав details по типам уточняется вместе с операциями этапа 3; банк проверяет его сам.
+ *
+ * This interface was referenced by `BankRoot`'s JSON-Schema
+ * via the `definition` "DocumentDraftInput".
+ */
+export interface DocumentDraftInput {
+  amount?: Amount2;
+  currency?: Currency3;
+  details?: Details3;
+  execute_on?: ExecuteOn1;
+  from_account_id?: FromAccountId1;
+  purpose?: Purpose1;
+  to_account_id?: ToAccountId;
+  type: Type1;
+}
+export interface Details3 {
+  [k: string]: unknown;
+}
+/**
  * This interface was referenced by `BankRoot`'s JSON-Schema
  * via the `definition` "FxRate".
  */
@@ -576,10 +656,10 @@ export interface FxRate {
  * via the `definition` "Invoice".
  */
 export interface Invoice {
-  amount: Amount2;
+  amount: Amount3;
   attachment_text?: AttachmentText;
   counterparty_id: CounterpartyId1;
-  currency?: Currency3;
+  currency?: Currency4;
   description?: Description;
   direction: Direction;
   due_date: DueDate;
@@ -606,7 +686,7 @@ export interface LimitState {
  * via the `definition` "Limits".
  */
 export interface Limits {
-  account_id: AccountId1;
+  account_id: AccountId2;
   daily_max?: DailyMax;
   daily_used?: DailyUsed;
   monthly_max?: MonthlyMax;
@@ -637,8 +717,8 @@ export interface LoginResult {
  * via the `definition` "Obligation".
  */
 export interface Obligation {
-  amount: Amount3;
-  currency?: Currency4;
+  amount: Amount4;
+  currency?: Currency5;
   due_date: DueDate1;
   id: Id5;
   kind: Kind4;
@@ -667,7 +747,7 @@ export interface PhoneMessage {
  * via the `definition` "Precheck".
  */
 export interface Precheck {
-  account_id: AccountId2;
+  account_id: AccountId3;
   account_status?: AccountStatus;
   available: Available1;
   available_after: AvailableAfter;
@@ -676,7 +756,7 @@ export interface Precheck {
   limits?: Limits1;
   shortfall?: Shortfall;
   tariff_code?: TariffCode;
-  total_debit: TotalDebit;
+  total_debit: TotalDebit1;
 }
 /**
  * This interface was referenced by `BankRoot`'s JSON-Schema
@@ -684,7 +764,7 @@ export interface Precheck {
  */
 export interface Tariff {
   code: Code1;
-  currency?: Currency5;
+  currency?: Currency6;
   fixed?: Fixed;
   max_fee?: MaxFee;
   min_fee?: MinFee;
@@ -698,8 +778,8 @@ export interface Tariff {
  * via the `definition` "Transaction".
  */
 export interface Transaction {
-  account_id: AccountId3;
-  amount: Amount4;
+  account_id: AccountId4;
+  amount: Amount5;
   booked_at: BookedAt;
   category?: Category;
   counterparty_id?: CounterpartyId2;
@@ -708,5 +788,5 @@ export interface Transaction {
   direction: Direction1;
   document_id?: DocumentId2;
   id: Id7;
-  purpose?: Purpose1;
+  purpose?: Purpose2;
 }

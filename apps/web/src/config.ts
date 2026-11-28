@@ -5,7 +5,10 @@ export const config = {
   apiMode: __API_MODE__,
   productName: __PRODUCT_NAME__,
   bankName: __BANK_NAME__,
-  /** Префиксы относительных адресов: браузер ходит только на свой адрес (work/proposals/run-and-ports.md). */
-  bankBase: "/bank/api",
-  agentBase: "/agent/api",
+  /**
+   * Базовые адреса API (apps/common/CONTRACTS.md, раздел 3): браузер ходит только на свой адрес,
+   * префикс /bank/api или /agent/api срезает прокси, рабочие маршруты сервисов — под /v1/.
+   */
+  bankBase: "/bank/api/v1",
+  agentBase: "/agent/api/v1",
 } as const;

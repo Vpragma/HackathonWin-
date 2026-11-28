@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 // Токены и общие правила — от дизайнера (apps/web/src/design/), раскладка экранов — наша.
 import "./design/tokens.css";
 import "./design/base.css";
+// Направление дизайна (?theme=chernila|sverka|marshrut|neutral) — модуль дизайнера.
+import "./design/theme";
 import "./styles/app.css";
 import { App } from "./App";
 import { createApi } from "./api";

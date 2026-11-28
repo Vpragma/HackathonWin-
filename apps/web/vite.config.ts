@@ -22,30 +22,42 @@ function proxyTo(prefix: string, target: string) {
 }
 
 /**
- * CSP для сборки (в разработке Vite вставляет свои скрипты, там политики нет). Данные банка и текст модели
- * выводятся только как текст, а политика запрещает встроенные скрипты и стили и чужие адреса.
+ * Content-Security-Policy (CONTRACTS.md, раздел 8; Р-27): данные банка и текст модели выводятся только текстом,
+ * а политика запрещает встроенные скрипты и стили без метки и любые чужие адреса.
+ * Сборка: политика в <meta> и заголовок у просмотра. Разработка: заголовок сервера Vite; свои встроенные
+ * скрипты и стили Vite помечает nonce (html.cspNonce), поэтому unsafe-inline не нужен.
  */
-function contentSecurityPolicy(): Plugin {
-  const policy = [
+const DEV_NONCE = "hw-dev"; // только сервер разработки: на одном компьютере, без внешних данных
+
+function cspPolicy(opts: { nonce?: string; dev?: boolean } = {}): string {
+  const nonce = opts.nonce ? ` 'nonce-${opts.nonce}'` : "";
+  return [
     "default-src 'self'",
-    "script-src 'self'",
-    "style-src 'self'",
+    `script-src 'self'${nonce}`,
+    `style-src 'self'${nonce}`,
     "img-src 'self' data:",
     "font-src 'self'",
-    "connect-src 'self'",
+    opts.dev ? "connect-src 'self' ws://127.0.0.1:* ws://localhost:*" : "connect-src 'self'",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",
+    "frame-ancestors 'none'",
   ].join("; ");
+}
+
+function cspMeta(): Plugin {
+  // В <meta> директива frame-ancestors не действует: её даёт заголовок сервера.
+  const policy = cspPolicy().replace("; frame-ancestors 'none'", "");
   return {
-    name: "hw-csp",
+    name: "hw-csp-meta",
     apply: "build",
     transformIndexHtml: () => [{ tag: "meta", attrs: { "http-equiv": "Content-Security-Policy", content: policy }, injectTo: "head-prepend" }],
   };
 }
 
-export default defineConfig(({ mode }) => ({
-  plugins: [react(), contentSecurityPolicy()],
+export default defineConfig(({ mode, command }) => ({
+  plugins: [react(), cspMeta()],
+  html: command === "serve" ? { cspNonce: DEV_NONCE } : undefined,
   define: {
     // "mock" — интерфейс работает на заглушке API по контракту, без банка и помощника.
     __API_MODE__: JSON.stringify(mode === "mock" ? "mock" : "http"),
@@ -57,6 +69,7 @@ export default defineConfig(({ mode }) => ({
     host: "127.0.0.1",
     port: portBase + 5,
     strictPort: true,
+    headers: { "Content-Security-Policy": cspPolicy({ nonce: DEV_NONCE, dev: true }) },
     fs: { allow: [repoRoot] },
     proxy: {
       ...proxyTo("/bank/api", bankUrl),
@@ -69,6 +82,7 @@ export default defineConfig(({ mode }) => ({
     host: "127.0.0.1",
     port: portBase + 6,
     strictPort: true,
+    headers: { "Content-Security-Policy": cspPolicy() },
   },
   build: {
     // Встроенные data:-ресурсы не нужны: всё отдаётся файлами, чтобы CSP оставалась строгой.

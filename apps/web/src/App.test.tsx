@@ -89,4 +89,38 @@ describe("вход и главный экран", () => {
     expect(screen.getByRole("heading", { name: t("login.title") })).toBeInTheDocument();
     expect(sessionStorage.getItem("hw.session.v1")).toBeNull();
   });
+
+  it("пропуски живут только во вкладке: localStorage пуст", async () => {
+    const user = userEvent.setup();
+    localStorage.clear();
+    renderApp();
+    await user.click(screen.getByRole("button", { name: t("login.demo_button") }));
+    await screen.findByRole("region", { name: t("home.accounts_title") });
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("название контрагента и назначение с HTML выводятся текстом, а не разметкой", async () => {
+    const api = createApi("mock");
+    const user = userEvent.setup();
+    const original = api.bank.listTransactions;
+    api.bank.listTransactions = async (token, id, limit) => {
+      const items = await original(token, id, limit);
+      return [
+        {
+          ...items[0],
+          id: "tr_html",
+          counterparty_name: '<img src=x onerror="window.__pwned=1">ООО «Ловушка»',
+          purpose: "<script>window.__pwned=2</script>Оплата",
+        },
+        ...items,
+      ];
+    };
+    const { container } = renderApp(api);
+    await user.click(screen.getByRole("button", { name: t("login.demo_button") }));
+    expect(await screen.findByText('<img src=x onerror="window.__pwned=1">ООО «Ловушка»')).toBeInTheDocument();
+    expect(screen.getByText("<script>window.__pwned=2</script>Оплата")).toBeInTheDocument();
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("script")).toBeNull();
+    expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
+  });
 });

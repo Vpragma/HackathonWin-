@@ -16,8 +16,12 @@ export class ApiError extends Error {
     this.details = (body?.details as Record<string, unknown> | undefined) ?? {};
   }
 
+  /**
+   * Пропуск больше не действует: банк отвечает ACCESS_DENIED (403) на неверный или истёкший пропуск,
+   * помощник — UNAUTHORIZED. В обоих случаях человек входит в банк заново.
+   */
   get isUnauthorized(): boolean {
-    return this.status === 401 || this.code === "UNAUTHORIZED";
+    return this.status === 401 || this.code === "UNAUTHORIZED" || this.code === "ACCESS_DENIED";
   }
 
   get isNetwork(): boolean {

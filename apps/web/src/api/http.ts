@@ -50,7 +50,9 @@ export async function requestJson<T>(base: string, path: string, opts: RequestOp
   return data as T;
 }
 
-/** Списки приходят либо массивом, либо страницей {items, next_cursor}. */
-export function itemsOf<T>(data: T[] | { items: T[] }): T[] {
+/** Списки банка — страница {items, next_cursor} (CONTRACTS.md, раздел 2); помощник может вернуть массив. */
+export type Page<T> = T[] | { items: T[]; next_cursor?: string | null };
+
+export function itemsOf<T>(data: Page<T>): T[] {
   return Array.isArray(data) ? data : data.items;
 }

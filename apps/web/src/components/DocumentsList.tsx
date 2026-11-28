@@ -1,11 +1,16 @@
+import { Link } from "react-router";
 import type { Document } from "../contracts/bank";
 import { formatDate } from "../format/date";
 import { t } from "../texts";
+import { BankText } from "./BankText";
 import { docTitle } from "./docTitle";
 import { Money } from "./Money";
 import { StatusBadge } from "./StatusBadge";
 
-const BY: Record<string, "agent" | "human"> = { agent: "agent", mcp: "agent", telegram: "agent", web: "human" };
+/** Кто подготовил документ: помощник (в любом канале) или человек в интерфейсе банка. */
+export function preparedBy(doc: Pick<Document, "created_via">): "agent" | "human" {
+  return doc.created_via === "web" ? "human" : "agent";
+}
 
 export function DocumentsList({ items }: { items: Document[] }) {
   return (
@@ -18,13 +23,15 @@ export function DocumentsList({ items }: { items: Document[] }) {
       ) : (
         <ul className="doc-list">
           {items.map((doc) => (
-            <li key={doc.id} className="doc-list__item" data-status-row={doc.status} data-by={BY[doc.created_via ?? "web"]}>
+            <li key={doc.id} className="doc-list__item" data-doc-status={doc.status} data-by={preparedBy(doc)}>
               <div className="doc-list__head">
-                <span className="doc-list__title">{docTitle(doc)}</span>
+                <Link className="doc-list__title" to={`/documents/${encodeURIComponent(doc.id)}`}>
+                  {docTitle(doc)}
+                </Link>
                 <StatusBadge status={doc.status} />
               </div>
               <div className="doc-list__body">
-                <span className="doc-list__payee">{doc.payee?.name ?? doc.title}</span>
+                <BankText className="doc-list__payee" value={doc.payee?.name ?? doc.title} />
                 {doc.amount ? <Money amount={doc.amount} currency={doc.currency ?? undefined} /> : null}
               </div>
               <time className="doc-list__date num" dateTime={doc.created_at}>

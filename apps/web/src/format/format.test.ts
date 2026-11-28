@@ -2,10 +2,15 @@ import { describe, expect, it } from "vitest";
 import { formatMoney, MoneyFormatError, NBSP, MINUS } from "./money";
 import { formatIban, shortIban } from "./iban";
 import { formatDate, formatTime } from "./date";
+import { HIDDEN_MARK, revealHidden } from "./text";
 
 const s = (text: string) => text.replaceAll(" ", NBSP);
 
 describe("formatMoney", () => {
+  it("строка из API «1250.00» → «1 250,00 BYN» с неразрывными пробелами", () => {
+    expect(formatMoney("1250.00", "BYN")).toBe(`1${NBSP}250,00${NBSP}BYN`);
+  });
+
   it("раскладывает по разрядам и ставит запятую", () => {
     expect(formatMoney("1250.00", "BYN")).toBe(s("1 250,00 BYN"));
     expect(formatMoney("3870.4", "BYN")).toBe(s("3 870,40 BYN"));
@@ -32,10 +37,20 @@ describe("formatMoney", () => {
 });
 
 describe("formatIban", () => {
-  it("делит на группы по четыре", () => {
-    expect(formatIban("BY13NBRB3600900000002Z00AB00")).toBe(s("BY13 NBRB 3600 9000 0000 2Z00 AB00"));
-    expect(formatIban("by13 nbrb 3600900000002Z00AB00")).toBe(s("BY13 NBRB 3600 9000 0000 2Z00 AB00"));
-    expect(shortIban("BY13NBRB3600900000002Z00AB00")).toBe(s("BY13 … AB00"));
+  it("делит на группы по четыре знака через обычный пробел", () => {
+    expect(formatIban("BY97XUCB30130000000100010001")).toBe("BY97 XUCB 3013 0000 0001 0001 0001");
+    expect(formatIban("by97 xucb 3013000000010001 0001")).toBe("BY97 XUCB 3013 0000 0001 0001 0001");
+    expect(shortIban("BY97XUCB30130000000100010001")).toBe(`••${NBSP}0001`);
+  });
+});
+
+describe("revealHidden", () => {
+  it("делает видимыми символы, которые прячут или переворачивают текст", () => {
+    const tricky = "ИП Ковалёв\u202Eвёлавок\u200B С. М.";
+    const { text, hidden } = revealHidden(tricky);
+    expect(hidden).toBe(2);
+    expect(text).toBe(`ИП Ковалёв${HIDDEN_MARK}вёлавок${HIDDEN_MARK} С. М.`);
+    expect(revealHidden("ООО «Белмебельторг»")).toEqual({ text: "ООО «Белмебельторг»", hidden: 0 });
   });
 });
 

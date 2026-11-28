@@ -1,6 +1,7 @@
 import type { Transaction } from "../contracts/bank";
 import { formatDate } from "../format/date";
 import { t } from "../texts";
+import { BankText } from "./BankText";
 import { Money } from "./Money";
 
 export function TransactionsList({ items }: { items: Transaction[] }) {
@@ -19,8 +20,8 @@ export function TransactionsList({ items }: { items: Transaction[] }) {
                 {formatDate(tr.booked_at)}
               </time>
               <div className="ledger__who">
-                <div className="ledger__name">{tr.counterparty_name}</div>
-                {tr.purpose ? <div className="ledger__purpose">{tr.purpose}</div> : null}
+                <BankText className="ledger__name" value={tr.counterparty_name} />
+                {tr.purpose ? <BankText className="ledger__purpose" value={tr.purpose} /> : null}
               </div>
               <Money
                 amount={tr.amount}

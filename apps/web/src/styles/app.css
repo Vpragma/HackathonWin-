@@ -44,8 +44,8 @@ ul {
 
 .button:disabled {
   cursor: not-allowed;
-  background: var(--color-neutral-surface);
-  color: var(--color-text-muted);
+  background: var(--color-disabled-surface);
+  color: var(--color-disabled);
   border-color: var(--color-border);
 }
 
@@ -117,7 +117,7 @@ ul {
 
 .login__box {
   width: 100%;
-  max-width: var(--layout-assistant);
+  max-width: var(--layout-form);
   display: grid;
   gap: var(--space-4);
 }
@@ -279,7 +279,6 @@ ul {
 .account__iban {
   font-size: var(--text-sm);
   color: var(--color-text-muted);
-  white-space: normal;
 }
 
 .account__figures {
@@ -348,6 +347,11 @@ ul {
   color: var(--color-text-muted);
 }
 
+.ledger__name,
+.ledger__purpose {
+  display: block;
+}
+
 .ledger__purpose {
   font-size: var(--text-sm);
   color: var(--color-text-muted);
@@ -383,8 +387,8 @@ ul {
 }
 
 /* До подписи документ подготовлен, но деньги не двигались — пунктир. */
-.doc-list__item[data-status-row="DRAFT"],
-.doc-list__item[data-status-row="AWAITING_SIGNATURE"] {
+.doc-list__item[data-doc-status="DRAFT"],
+.doc-list__item[data-doc-status="AWAITING_SIGNATURE"] {
   border-style: var(--line-prepared);
   border-color: var(--color-agent);
 }
@@ -400,6 +404,7 @@ ul {
 
 .doc-list__title {
   font-weight: var(--weight-medium);
+  color: var(--color-link);
 }
 
 .doc-list__date {
@@ -413,16 +418,10 @@ ul {
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);
+  color: var(--tone);
+  background: var(--tone-surface);
 }
 
-.status-badge[data-status="draft"] { color: var(--color-status-draft); background: var(--color-status-draft-surface); }
-.status-badge[data-status="awaiting"] { color: var(--color-status-awaiting); background: var(--color-status-awaiting-surface); }
-.status-badge[data-status="signed"] { color: var(--color-status-signed); background: var(--color-status-signed-surface); }
-.status-badge[data-status="accepted"] { color: var(--color-status-accepted); background: var(--color-status-accepted-surface); }
-.status-badge[data-status="executed"] { color: var(--color-status-executed); background: var(--color-status-executed-surface); }
-.status-badge[data-status="rejected"] { color: var(--color-status-rejected); background: var(--color-status-rejected-surface); }
-.status-badge[data-status="cancelled"] { color: var(--color-status-cancelled); background: var(--color-status-cancelled-surface); }
-.status-badge[data-status="expired"] { color: var(--color-status-expired); background: var(--color-status-expired-surface); }
 
 /* ---------- Помощник ---------- */
 

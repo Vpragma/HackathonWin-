@@ -50,9 +50,14 @@ test("второй ИП видит только свои данные", async ({
   await expect(page.getByText(/Белмебельторг/)).toHaveCount(0);
 });
 
-test("сборка закрыта политикой CSP", async ({ page }) => {
-  await page.goto("/login");
-  const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute("content");
-  expect(csp).toContain("script-src 'self'");
-  expect(csp).not.toContain("unsafe-inline");
+test("сборка закрыта политикой CSP: и в разметке, и заголовком сервера", async ({ page }) => {
+  const res = await page.goto("/login");
+  const header = res?.headers()["content-security-policy"] ?? "";
+  const meta = (await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute("content")) ?? "";
+  for (const csp of [header, meta]) {
+    expect(csp).toContain("script-src 'self'");
+    expect(csp).not.toContain("unsafe-inline");
+    expect(csp).not.toContain("unsafe-eval");
+  }
+  expect(header).toContain("frame-ancestors 'none'");
 });

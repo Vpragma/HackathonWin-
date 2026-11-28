@@ -1,6 +1,7 @@
 import type { Account, Balance } from "../contracts/bank";
 import { formatIban } from "../format/iban";
 import { t } from "../texts";
+import { BankText } from "./BankText";
 import { Money } from "./Money";
 
 export interface AccountWithBalance {
@@ -24,7 +25,9 @@ export function AccountsPanel({ items }: { items: AccountWithBalance[] }) {
       <ul className="accounts__list">
         {items.map(({ account, balance }) => (
           <li key={account.id} className="account" data-default={account.is_default ? "true" : undefined}>
-            <div className="account__name">{account.title || t(KIND_KEY[account.kind])}</div>
+            <div className="account__name">
+              {account.title ? <BankText value={account.title} /> : t(KIND_KEY[account.kind])}
+            </div>
             <div className="account__iban iban">{formatIban(account.iban)}</div>
             {balance ? (
               <dl className="account__figures">

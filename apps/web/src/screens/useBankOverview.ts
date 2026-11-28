@@ -16,7 +16,7 @@ export type OverviewState =
   | { status: "ready"; data: BankOverview };
 
 /** Данные главного экрана: всё — у банка, независимые чтения идут параллельно. */
-export function useBankOverview(): { state: OverviewState; reload: () => void } {
+export function useBankOverview(refreshKey = 0): { state: OverviewState; reload: () => void } {
   const { api, session, expire } = useSession();
   const [state, setState] = useState<OverviewState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -25,13 +25,13 @@ export function useBankOverview(): { state: OverviewState; reload: () => void } 
     if (!session) return;
     const token = session.access_token;
     let cancelled = false;
-    setState({ status: "loading" });
 
     (async () => {
-      const [accounts, documents] = await Promise.all([api.bank.listAccounts(token), api.bank.listDocuments(token)]);
+      const [accounts, documents] = await Promise.all([api.bank.listAccounts(token), api.bank.listDocuments(token, 20)]);
       const main = accounts.find((a) => a.is_default) ?? accounts[0];
       const [balances, transactions] = await Promise.all([
-        Promise.all(accounts.map((a) => api.bank.getBalance(token, a.id).catch(() => null))),
+        // Банк кладёт остаток прямо в список счетов; если не положил — спрашиваем отдельно.
+        Promise.all(accounts.map((a) => (a.balance ? a.balance : api.bank.getBalance(token, a.id).catch(() => null)))),
         main ? api.bank.listTransactions(token, main.id, 20) : Promise.resolve([]),
       ]);
       return {
@@ -55,8 +55,11 @@ export function useBankOverview(): { state: OverviewState; reload: () => void } 
     return () => {
       cancelled = true;
     };
-  }, [api, session, expire, attempt]);
+  }, [api, session, expire, attempt, refreshKey]);
 
-  const reload = useCallback(() => setAttempt((n) => n + 1), []);
+  const reload = useCallback(() => {
+    setState({ status: "loading" });
+    setAttempt((n) => n + 1);
+  }, []);
   return { state, reload };
 }
