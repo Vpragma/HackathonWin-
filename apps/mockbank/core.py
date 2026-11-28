@@ -1,0 +1,1321 @@
+"""Ядро банка А: состояние, вход, документы, подпись, обработка, пульт сбоев.
+
+Ядро ничего не знает про HTTP и про помощника. Маршруты (`app.py`) зовут методы ядра и превращают объекты
+в модели контракта (`views.py`). Любая ошибка — `BankError` с кодом из `apps.common.bank.BankErrorCode`.
+
+Все методы работают под одним замком: двойное нажатие «Подписать» не подпишет документ дважды.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import re
+import secrets
+import statistics
+import threading
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+from apps.common.bank import (
+    EDITABLE_STATUSES,
+    BankError,
+    BankErrorCode,
+    DocumentDraftInput,
+    PaymentDraftInput,
+    confirmation_for,
+    fingerprint_of,
+)
+from apps.common.clock import Clock
+from apps.common.money import format_money, q
+from apps.mockbank import codec
+from apps.mockbank import requisites as rq
+from apps.mockbank.seed import (
+    DRAFT_TTL_DAYS,
+    SEED,
+    Account,
+    AcquiringSettlement,
+    Bank,
+    Card,
+    Client,
+    Counterparty,
+    CreditOffer,
+    Deposit,
+    Document,
+    Employee,
+    FxRate,
+    Invoice,
+    Limit,
+    Obligation,
+    SeedData,
+    StatusChange,
+    Tariff,
+    Terminal,
+    Transaction,
+    fee_for,
+    generate,
+)
+from apps.mockbank.store import Store
+from apps.mockbank.texts import doc_type_title, text
+
+D = Decimal
+E = BankErrorCode
+
+ACCESS_TTL = timedelta(hours=8)
+CODE_TTL = timedelta(seconds=300)
+CODE_ATTEMPTS = 3
+DUPLICATE_WINDOW = timedelta(hours=24)
+IDEMPOTENCY_TTL = timedelta(hours=24)
+REJECT_MESSAGES = {
+    "INSUFFICIENT_FUNDS": "Недостаточно средств на счёте с учётом комиссии",
+    "INVALID_REQUISITES": "Неверные реквизиты получателя",
+    "ACCOUNT_BLOCKED": "Операции по счёту приостановлены",
+    "LIMIT_EXCEEDED": "Превышен лимит на платежи",
+    "COMPLIANCE_HOLD": "Платёж остановлен для дополнительной проверки банком",
+}
+# Типы, которые создаются только как платёж контрагенту: POST /v1/documents с PaymentDraftInput.
+PAYMENT_TYPES = frozenset({"payment_order", "budget_payment"})
+# Типы общего черновика, у которых обязательна сумма.
+AMOUNT_TYPES = frozenset({"own_transfer", "deposit_order", "fx_order", "salary", "payment_batch"})
+
+
+# --- Объекты времени выполнения -------------------------------------------------------------------------
+@dataclass
+class Session:
+    id: str  # sha256 пропуска; сам пропуск не хранится
+    session_id: str
+    client_id: str
+    kind: str  # access | sign | phone
+    scopes: list[str]
+    issued_at: datetime
+    expires_at: datetime
+    revoked: bool = False
+
+
+@dataclass
+class Challenge:
+    id: str
+    document_id: str
+    client_id: str
+    session_id: str
+    fingerprint: str
+    code_hash: str
+    salt: str
+    created_at: datetime
+    expires_at: datetime
+    attempts_left: int = CODE_ATTEMPTS
+    state: str = "active"  # active | used | revoked | burned
+
+
+@dataclass
+class PhoneMsg:
+    id: str
+    client_id: str
+    received_at: datetime
+    sender: str
+    text: str
+    code: str | None = None
+    document_id: str | None = None
+
+
+@dataclass
+class IdemRecord:
+    id: str  # client_id:key
+    client_id: str
+    key: str
+    method: str
+    path: str
+    body_hash: str
+    status_code: int
+    response: str
+    created_at: datetime
+
+
+@dataclass
+class Fault:
+    id: str
+    type: str
+    mode: str  # once | always
+    at: str  # draft | processing | request
+    operation: str | None
+    client: str | None  # профиль клиента: main | second; None — все
+    params: dict
+    created_at: datetime
+    fired: int = 0
+
+
+FAULT_TYPES: dict[str, tuple[str, ...]] = {
+    # тип → где может сработать (первое — по умолчанию)
+    "insufficient_funds": ("draft", "processing"),
+    "invalid_requisites": ("draft", "processing"),
+    "account_blocked": ("draft", "processing"),
+    "limit_exceeded": ("draft", "processing"),
+    "compliance_hold": ("processing",),
+    "delay": ("request",),
+    "unavailable": ("request",),
+    "status_unknown": ("request",),
+}
+FAULT_CODES = {
+    "insufficient_funds": E.INSUFFICIENT_FUNDS,
+    "invalid_requisites": E.INVALID_REQUISITES,
+    "account_blocked": E.ACCOUNT_BLOCKED,
+    "limit_exceeded": E.LIMIT_EXCEEDED,
+    "compliance_hold": E.COMPLIANCE_HOLD,
+}
+
+# Вид коллекции в SeedData → класс. По этим видам состояние пишется в SQLite.
+DATA_KINDS: dict[str, type] = {
+    "banks": Bank,
+    "clients": Client,
+    "accounts": Account,
+    "counterparties": Counterparty,
+    "documents": Document,
+    "transactions": Transaction,
+    "invoices": Invoice,
+    "obligations": Obligation,
+    "cards": Card,
+    "deposits": Deposit,
+    "employees": Employee,
+    "terminals": Terminal,
+    "settlements": AcquiringSettlement,
+    "tariffs": Tariff,
+    "limits": Limit,
+    "fx_rates": FxRate,
+    "credit_offers": CreditOffer,
+}
+RUNTIME_KINDS: dict[str, type] = {
+    "sessions": Session,
+    "challenges": Challenge,
+    "phone": PhoneMsg,
+    "idempotency": IdemRecord,
+    "faults": Fault,
+}
+
+
+def obj_key(obj: Any) -> str:
+    if isinstance(obj, Bank):
+        return obj.bic
+    if isinstance(obj, Tariff):
+        return obj.code
+    if isinstance(obj, FxRate):
+        return obj.currency
+    if isinstance(obj, Limit):
+        return f"{obj.client_id}:{obj.code}"
+    return obj.id
+
+
+# --- Нормализация имён для поиска ----------------------------------------------------------------------------
+_LEGAL_FORMS = re.compile(r"\b(ооо|одо|оао|зао|чуп|чтуп|чуо|уп|ип)\b")
+# Латинские буквы, похожие на кириллицу: двойник «Бeлмeбeльтoрг» с латинскими e и o находится поиском.
+_HOMOGLYPHS = str.maketrans("aceopxykmthb", "асеорхукмтнв")
+
+
+def normalize(text: str) -> str:
+    text = (text or "").lower().replace("ё", "е").translate(_HOMOGLYPHS)
+    text = _LEGAL_FORMS.sub(" ", text)
+    return re.sub(r"[^0-9a-zа-я]+", " ", text).strip()
+
+
+def _token_score(q_tok: str, n_tok: str) -> float:
+    if q_tok == n_tok:
+        return 1.0
+    common = 0
+    for a, b in zip(q_tok, n_tok, strict=False):
+        if a != b:
+            break
+        common += 1
+    longest = max(len(q_tok), len(n_tok))
+    # Падежи: «Ковалёву» — «Ковалёв», «Стройдреву» — «Стройдрев», «Стройдреву» — «СтройДревПром».
+    if common >= 4 and common >= min(len(q_tok), len(n_tok)) - 3:
+        return 0.85 + 0.15 * common / longest
+    return 0.0
+
+
+def name_score(query: str, name: str) -> float:
+    q_tokens = [t for t in normalize(query).split() if len(t) >= 2]
+    n_tokens = normalize(name).split()
+    if not q_tokens or not n_tokens:
+        return 0.0
+    # Слитное написание: «стройдрев пром» и «стройдревпром».
+    joined_q, joined_n = "".join(q_tokens), "".join(n_tokens)
+    if joined_q == joined_n:
+        return 1.0
+    scores = [max(_token_score(t, n) for n in n_tokens) for t in q_tokens]
+    if min(scores) == 0:
+        whole = _token_score(joined_q, joined_n)
+        return round(whole, 3)
+    return round(sum(scores) / len(scores), 3)
+
+
+# --- Ядро ---------------------------------------------------------------------------------------------------
+class BankCore:
+    def __init__(self, store: Store, clock: Clock, *, bank_name: str = "Учебный банк",
+                 processing_delay_ms: int = 1500) -> None:  # fmt: skip
+        self.store = store
+        self.clock = clock
+        self.bank_name = bank_name
+        self.processing_delay = timedelta(milliseconds=processing_delay_ms)
+        self.lock = threading.RLock()
+        self.data = SeedData(today=clock.today(), seed=SEED)
+        self.rt: dict[str, list[Any]] = {k: [] for k in RUNTIME_KINDS}
+        self._dirty: dict[tuple[str, str], Any] = {}
+
+    # --- загрузка и сброс ----------------------------------------------------------------------------------
+    def open(self) -> None:
+        """Поднять состояние из файла; файла нет или он старый — построить исходные данные."""
+        with self.lock:
+            if self.store.is_ready():
+                self._load()
+            else:
+                self.reset()
+
+    def reset(self, today: date | None = None, seed: int = SEED, overlay: str | None = None) -> SeedData:
+        with self.lock:
+            today = today or self.clock.today()
+            data = generate(today, seed, bank_name=self.bank_name, overlay=overlay)
+            self.data = data
+            self.rt = {k: [] for k in RUNTIME_KINDS}
+            self._dirty = {}
+            rows = []
+            for kind in DATA_KINDS:
+                rows += [(kind, obj_key(o), codec.dumps(o)) for o in getattr(data, kind)]
+            meta = {
+                "today": today.isoformat(),
+                "seed": str(seed),
+                "overlay": overlay or "",
+                "labels": codec.dumps(data.labels),
+            }
+            self.store.replace_all(rows, meta)
+            return data
+
+    def _load(self) -> None:
+        raw = self.store.load()
+        meta = self.store.meta()
+        data = SeedData(today=date.fromisoformat(meta["today"]), seed=int(meta.get("seed", SEED)))
+        for kind, cls in DATA_KINDS.items():
+            setattr(data, kind, [codec.loads(cls, text) for text in raw.get(kind, [])])
+        data.labels = json.loads(meta.get("labels", "{}"))
+        data.overlays = [meta["overlay"]] if meta.get("overlay") else []
+        self.data = data
+        self.rt = {kind: [codec.loads(cls, text) for text in raw.get(kind, [])] for kind, cls in RUNTIME_KINDS.items()}
+
+    def touch(self, kind: str, obj: Any) -> None:
+        self._dirty[(kind, obj_key(obj))] = obj
+
+    def flush(self) -> None:
+        if self._dirty:
+            rows = [(kind, key, codec.dumps(obj)) for (kind, key), obj in self._dirty.items()]
+            self._dirty = {}
+            self.store.save_many(rows)
+
+    def add(self, kind: str, obj: Any) -> Any:
+        coll = getattr(self.data, kind) if kind in DATA_KINDS else self.rt[kind]
+        coll.append(obj)
+        self.touch(kind, obj)
+        return obj
+
+    def remove(self, kind: str, obj: Any) -> None:
+        coll = getattr(self.data, kind) if kind in DATA_KINDS else self.rt[kind]
+        coll.remove(obj)
+        self._dirty.pop((kind, obj_key(obj)), None)
+        self.store.delete(kind, obj_key(obj))
+
+    @property
+    def today(self) -> date:
+        return self.clock.today()
+
+    def now(self) -> datetime:
+        return self.clock.now()
+
+    # --- поиск своих объектов -------------------------------------------------------------------------------
+    def client(self, client_id: str) -> Client:
+        return next(c for c in self.data.clients if c.id == client_id)
+
+    def client_by_profile(self, profile: str) -> Client:
+        for c in self.data.clients:
+            if c.profile == profile:
+                return c
+        raise BankError(E.NOT_FOUND, "Нет такого демо-клиента", details={"entity": "client"})
+
+    def _own(self, kind: str, entity: str, client_id: str, obj_id: str) -> Any:
+        for obj in getattr(self.data, kind):
+            if obj.id == obj_id and obj.client_id == client_id:
+                return obj
+        # Чужой объект и несуществующий выглядят одинаково (Р-05).
+        raise BankError(E.NOT_FOUND, "Объект не найден", details={"entity": entity})
+
+    def account(self, client_id: str, account_id: str) -> Account:
+        acc = self._own("accounts", "account", client_id, account_id)
+        if acc.kind == "personal_card":  # на будущее: личные карты не показываются как счета ИП
+            raise BankError(E.NOT_FOUND, "Объект не найден", details={"entity": "account"})
+        return acc
+
+    def counterparty(self, client_id: str, cp_id: str) -> Counterparty:
+        return self._own("counterparties", "counterparty", client_id, cp_id)
+
+    def invoice(self, client_id: str, inv_id: str) -> Invoice:
+        return self._own("invoices", "invoice", client_id, inv_id)
+
+    def obligation(self, client_id: str, obl_id: str) -> Obligation:
+        return self._own("obligations", "obligation", client_id, obl_id)
+
+    def document(self, client_id: str, doc_id: str) -> Document:
+        return self._own("documents", "document", client_id, doc_id)
+
+    def bank_by_bic(self, bic: str) -> Bank | None:
+        return next((b for b in self.data.banks if b.bic == bic), None)
+
+    def bank_name_of(self, bic: str) -> str:
+        bank = self.bank_by_bic(bic)
+        return bank.name if bank else ""
+
+    def self_bic(self) -> str:
+        return next(b.bic for b in self.data.banks if b.is_self)
+
+    # --- вход и пропуска ------------------------------------------------------------------------------------
+    @staticmethod
+    def token_hash(token: str) -> str:
+        return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+    def login(self, profile: str) -> tuple[Client, dict[str, str], datetime]:
+        with self.lock:
+            client = self.client_by_profile(profile)
+            now = self.now()
+            expires = now + ACCESS_TTL
+            session_id = "ses_" + secrets.token_hex(8)
+            tokens: dict[str, str] = {}
+            for kind, scopes in (("access", ["read", "draft"]), ("sign", ["sign", "read_document"]),
+                                 ("phone", ["phone"])):  # fmt: skip
+                token = f"{kind[:2]}_{secrets.token_urlsafe(32)}"
+                tokens[kind] = token
+                self.add("sessions", Session(self.token_hash(token), session_id, client.id, kind, scopes, now, expires))
+            self.flush()
+            return client, tokens, expires
+
+    def authenticate(self, token: str | None, need: str) -> Session:
+        """Пропуск годится, не истёк и даёт право `need`. Иначе ACCESS_DENIED — без подробностей, какой именно."""
+        with self.lock:
+            if not token:
+                raise BankError(E.ACCESS_DENIED, "Нужен пропуск сессии")
+            h = self.token_hash(token)
+            sess = next((s for s in self.rt["sessions"] if s.id == h), None)
+            if sess is None or sess.revoked or sess.expires_at <= self.now():
+                raise BankError(E.ACCESS_DENIED, "Пропуск недействителен или истёк")
+            if need not in sess.scopes:
+                raise BankError(E.ACCESS_DENIED, "У этого пропуска нет нужного права")
+            return sess
+
+    def logout(self, sess: Session) -> None:
+        with self.lock:
+            for s in self.rt["sessions"]:
+                if s.session_id == sess.session_id and not s.revoked:
+                    s.revoked = True
+                    self.touch("sessions", s)
+            for ch in self.rt["challenges"]:
+                if ch.session_id == sess.session_id and ch.state == "active":
+                    ch.state = "revoked"
+                    self.touch("challenges", ch)
+            self.flush()
+
+    # --- деньги на счетах -----------------------------------------------------------------------------------
+    def booked(self, account: Account) -> Decimal:
+        total = account.opening_balance
+        for tr in self.data.transactions:
+            if tr.account_id == account.id:
+                total += tr.amount if tr.direction == "credit" else -tr.amount
+        return q(total)
+
+    def reserved(self, account: Account, exclude: str | None = None) -> Decimal:
+        total = D("0")
+        for doc in self.data.documents:
+            if doc.from_account_id == account.id and doc.status in ("SIGNED", "ACCEPTED") and doc.id != exclude:
+                total += doc.amount + doc.fee
+        return q(total)
+
+    def available(self, account: Account, exclude: str | None = None) -> Decimal:
+        return q(self.booked(account) - self.reserved(account, exclude) + account.overdraft_limit)
+
+    # --- контрагенты ----------------------------------------------------------------------------------------
+    def counterparty_stats(self, cp: Counterparty) -> dict[str, Any]:
+        paid = [d for d in self.data.documents if d.counterparty_id == cp.id and d.status == "EXECUTED"]
+        amounts = sorted(d.amount for d in paid)
+        return {
+            "is_new": not paid,
+            "payments_count": len(paid),
+            "last_payment_at": max((d.executed_at.date() for d in paid), default=None),
+            "usual_amount": q(statistics.median(amounts)) if amounts else None,
+        }
+
+    def search_counterparties(self, client_id: str, query: str, limit: int) -> list[tuple[Counterparty, float, str]]:
+        with self.lock:
+            query = (query or "").strip()
+            digits = re.sub(r"\s+", "", query).upper()
+            out: list[tuple[Counterparty, float, str]] = []
+            for cp in self.data.counterparties:
+                if cp.client_id != client_id:
+                    continue
+                if digits and digits == cp.unp:
+                    out.append((cp, 1.0, "unp"))
+                    continue
+                if digits and (digits == cp.iban or (len(digits) >= 8 and cp.iban.endswith(digits))):
+                    out.append((cp, 1.0 if digits == cp.iban else 0.9, "iban"))
+                    continue
+                score = max(name_score(query, cp.name), name_score(query, cp.short_name))
+                matched = "name"
+                for alias in cp.aliases:
+                    alias_score = name_score(query, alias)
+                    if alias_score > score:
+                        score, matched = alias_score, "alias"
+                if score >= 0.6:
+                    out.append((cp, score, matched))
+            out.sort(key=lambda r: (-r[1], r[0].name))
+            return out[: max(1, min(limit, 50))]
+
+    # --- выписка, счета, календарь ----------------------------------------------------------------------------
+    def transactions(self, client_id: str, account_id: str, date_from: date, date_to: date, *, query: str | None,
+                     direction: str | None, counterparty_id: str | None, amount_min: Decimal | None,
+                     amount_max: Decimal | None) -> list[Transaction]:  # fmt: skip
+        with self.lock:
+            self.account(client_id, account_id)
+            needle = normalize(query) if query else ""
+            rows = []
+            for tr in self.data.transactions:
+                if tr.account_id != account_id or not (date_from <= tr.booked_at.date() <= date_to):
+                    continue
+                if direction and tr.direction != direction:
+                    continue
+                if counterparty_id and tr.counterparty_id != counterparty_id:
+                    continue
+                if amount_min is not None and tr.amount < amount_min:
+                    continue
+                if amount_max is not None and tr.amount > amount_max:
+                    continue
+                if needle and needle not in normalize(f"{tr.purpose} {tr.counterparty_name}"):
+                    continue
+                rows.append(tr)
+            rows.sort(key=lambda tr: (tr.booked_at, tr.id), reverse=True)
+            return rows
+
+    def invoice_status(self, inv: Invoice) -> str:
+        if inv.status == "unpaid" and inv.due_date < self.today:
+            return "overdue"
+        return inv.status
+
+    def invoices(self, client_id: str, *, direction: str | None, status: str | None, due_before: date | None,
+                 counterparty_id: str | None) -> list[Invoice]:  # fmt: skip
+        with self.lock:
+            rows = []
+            for inv in self.data.invoices:
+                if inv.client_id != client_id:
+                    continue
+                if direction and inv.direction != direction:
+                    continue
+                st = self.invoice_status(inv)
+                # «unpaid» — все неоплаченные, в том числе просроченные; «overdue» — только просроченные.
+                if status and not (st == status or (status == "unpaid" and st == "overdue")):
+                    continue
+                if due_before and inv.due_date > due_before:
+                    continue
+                if counterparty_id and inv.counterparty_id != counterparty_id:
+                    continue
+                rows.append(inv)
+            rows.sort(key=lambda i: (i.due_date, i.id))
+            return rows
+
+    def flag_invoice(self, client_id: str, inv_id: str, flag: str) -> Invoice:
+        with self.lock:
+            inv = self.invoice(client_id, inv_id)
+            if not any(f.get("flag") == flag for f in inv.flags):
+                inv.flags.append({"flag": flag, "set_at": self.now().isoformat()})
+                self.touch("invoices", inv)
+                for doc in self.data.documents:
+                    if doc.invoice_id == inv.id and doc.status in EDITABLE_STATUSES and flag not in doc.flags:
+                        doc.flags.append(flag)
+                        self.touch("documents", doc)
+                self.flush()
+            return inv
+
+    def obligations(self, client_id: str, date_from: date, date_to: date) -> list[Obligation]:
+        with self.lock:
+            rows = [o for o in self.data.obligations if o.client_id == client_id and date_from <= o.due_date <= date_to]
+            return sorted(rows, key=lambda o: (o.due_date, o.id))
+
+    def obligation_status(self, obl: Obligation) -> str:
+        if obl.status == "upcoming" and obl.due_date < self.today:
+            return "overdue"
+        return obl.status
+
+    # --- лимиты ---------------------------------------------------------------------------------------------
+    def limit_amounts(self, client_id: str) -> dict[str, Decimal]:
+        return {lim.code: lim.amount for lim in self.data.limits if lim.client_id == client_id}
+
+    def limit_used(self, client_id: str, period: str, exclude: str | None = None) -> Decimal:
+        today = self.today
+        total = D("0")
+        for doc in self.data.documents:
+            if doc.client_id != client_id or doc.id == exclude or doc.signed_at is None:
+                continue
+            if doc.status not in ("SIGNED", "ACCEPTED", "EXECUTED"):
+                continue
+            day = doc.signed_at.date()
+            if (period == "daily" and day == today) or (period == "monthly" and (day.year, day.month) == (
+                    today.year, today.month)):  # fmt: skip
+                total += doc.amount
+        return q(total)
+
+    def limit_states(self, client_id: str, amount: Decimal, exclude: str | None = None) -> list[dict[str, Any]]:
+        lim = self.limit_amounts(client_id)
+        out = []
+        single = lim.get("SINGLE_PAYMENT")
+        out.append({"kind": "single", "limit": single, "used": D("0.00"),
+                    "remaining": single, "ok": single is None or amount <= single})  # fmt: skip
+        for kind, code in (("daily", "DAILY_OUTGOING"), ("monthly", "MONTHLY_OUTGOING")):
+            limit = lim.get(code)
+            used = self.limit_used(client_id, kind, exclude)
+            remaining = q(limit - used) if limit is not None else None
+            out.append({"kind": kind, "limit": limit, "used": used, "remaining": remaining,
+                        "ok": limit is None or used + amount <= limit})  # fmt: skip
+        return out
+
+    # --- черновик: разбор и проверки --------------------------------------------------------------------------
+    def _resolve(self, client_id: str, draft: PaymentDraftInput) -> dict[str, Any]:
+        acc = self.account(client_id, draft.from_account_id)
+        if acc.kind not in ("current", "currency"):
+            raise BankError(E.INVALID_REQUISITES, "С этого счёта платежи не проводятся", field="from_account_id",
+                            details={"reason": "account_kind"})  # fmt: skip
+        cp = self.counterparty(client_id, draft.counterparty_id)
+        if draft.currency.value != acc.currency:
+            raise BankError(E.INVALID_REQUISITES, "Валюта платежа не совпадает с валютой счёта", field="currency",
+                            details={"reason": "currency_mismatch"})  # fmt: skip
+        problem = (rq.validate_iban(cp.iban) or rq.validate_bic(cp.bic)
+                   or rq.validate_iban_matches_bic(cp.iban, cp.bic))  # fmt: skip
+        if problem is None and self.bank_by_bic(cp.bic) is None:
+            problem = rq.Problem("payee.bic", "unknown_bic", "Банк получателя не найден в справочнике")
+        if problem is None and cp.unp:
+            problem = rq.validate_unp(cp.unp)
+        if problem is not None:
+            raise BankError(E.INVALID_REQUISITES, problem.message, field=problem.field,
+                            details={"reason": problem.reason})  # fmt: skip
+        if cp.iban == acc.iban:
+            raise BankError(E.INVALID_REQUISITES, "Счёт получателя совпадает со счётом списания", field="payee.iban",
+                            details={"reason": "same_account"})  # fmt: skip
+        if draft.invoice_id:
+            self.invoice(client_id, draft.invoice_id)
+        if draft.obligation_id:
+            self.obligation(client_id, draft.obligation_id)
+        if draft.execute_on and not (self.today <= draft.execute_on <= self.today + timedelta(days=30)):
+            raise BankError(E.INVALID_REQUISITES, "Дата исполнения — от сегодня до 30 дней вперёд", field="execute_on",
+                            details={"reason": "date_out_of_range"})  # fmt: skip
+        client = self.client(client_id)
+        personal = cp.kind == "person" and cp.unp == client.unp
+        if cp.kind == "budget":
+            doc_type = "budget_payment"
+        elif personal or any(a.iban == cp.iban for a in self.data.accounts if a.client_id == client_id):
+            doc_type = "own_transfer"
+        else:
+            doc_type = "payment_order"
+        same_bank = cp.bic == self.self_bic()
+        tariff, fee = fee_for(doc_type, same_bank, draft.amount, personal=personal, urgent=draft.urgent)
+        return {"account": acc, "cp": cp, "type": doc_type, "tariff": tariff, "fee": fee}
+
+    def _duplicate(self, client_id: str, acc: Account, cp: Counterparty, amount: Decimal, purpose: str,
+                   exclude: str | None = None) -> Document | None:  # fmt: skip
+        """Точный дубль за сутки: тот же счёт, получатель, сумма и назначение (Р-08)."""
+        now = self.now()
+        purpose_n = normalize(purpose)
+        for doc in self.data.documents:
+            if doc.client_id != client_id or doc.id == exclude:
+                continue
+            if doc.from_account_id != acc.id or doc.payee_iban != cp.iban or doc.amount != amount:
+                continue
+            if normalize(doc.purpose) != purpose_n:
+                continue
+            active = doc.status in ("DRAFT", "AWAITING_SIGNATURE", "SIGNED", "ACCEPTED")
+            if active and now - doc.created_at <= DUPLICATE_WINDOW:
+                return doc
+            if doc.status == "EXECUTED" and doc.executed_at and now - doc.executed_at <= DUPLICATE_WINDOW:
+                return doc
+        return None
+
+    def precheck(self, client_id: str, draft: PaymentDraftInput, *, fault_client: str | None) -> dict[str, Any]:
+        with self.lock:
+            r = self._resolve(client_id, draft)
+            acc: Account = r["account"]
+            fee: Decimal = r["fee"]
+            total = q(draft.amount + fee)
+            available = self.available(acc)
+            account_status = acc.status
+            limits = self.limit_states(client_id, draft.amount)
+            fault = self.take_fault(("insufficient_funds", "invalid_requisites", "account_blocked", "limit_exceeded"),
+                                    "draft", "precheck_payment", fault_client)  # fmt: skip
+            if fault is not None:
+                if fault.type == "insufficient_funds":
+                    available = max(D("0.00"), q(total - D(str(fault.params.get("shortfall", "250.00")))))
+                elif fault.type == "account_blocked":
+                    account_status = "blocked"
+                elif fault.type == "limit_exceeded":
+                    limits[1]["ok"] = False
+                    limits[1]["used"] = limits[1]["limit"] or D("0.00")
+                    limits[1]["remaining"] = D("0.00")
+                else:
+                    raise self._fault_error(fault)
+            dup = self._duplicate(client_id, acc, r["cp"], draft.amount, draft.purpose)
+            self.flush()
+            return {
+                "fee": fee,
+                "total_debit": total,
+                "account_id": acc.id,
+                "account_status": account_status,
+                "available": available,
+                "available_after": q(available - total),
+                "shortfall": max(D("0.00"), q(total - available)),
+                "limits": limits,
+                "duplicate_of": dup.id if dup else None,
+                "tariff_code": r["tariff"],
+            }
+
+    # --- черновик: создание, правка, отмена ------------------------------------------------------------------
+    def _fill(self, doc: Document, r: dict[str, Any], draft: PaymentDraftInput) -> None:
+        cp: Counterparty = r["cp"]
+        doc.type = r["type"]
+        doc.from_account_id = r["account"].id
+        doc.counterparty_id = cp.id
+        doc.payee_name, doc.payee_unp, doc.payee_iban, doc.payee_bic = cp.name, cp.unp, cp.iban, cp.bic
+        doc.amount = q(draft.amount)
+        doc.currency = draft.currency.value
+        doc.fee = r["fee"]
+        doc.purpose = draft.purpose
+        doc.purpose_code = draft.purpose_code
+        doc.invoice_id = draft.invoice_id
+        doc.obligation_id = draft.obligation_id
+        doc.execute_on = draft.execute_on
+        doc.urgent = draft.urgent
+        stats = self.counterparty_stats(cp)
+        flags = [f for f in doc.flags if f == "suspicious_content"]
+        if stats["is_new"]:
+            flags.append("new_payee")
+        if stats["usual_amount"] and doc.amount > stats["usual_amount"] * 3:
+            flags.append("unusual_amount")
+        if doc.invoice_id:
+            inv = self.invoice(doc.client_id, doc.invoice_id)
+            if any(f.get("flag") == "suspicious_content" for f in inv.flags) and "suspicious_content" not in flags:
+                flags.append("suspicious_content")
+        doc.flags = flags
+
+    def _draft_faults(self, client_id: str, fault_client: str | None, op: str, acc: Account) -> None:
+        fault = self.take_fault(("insufficient_funds", "invalid_requisites", "account_blocked", "limit_exceeded"),
+                                "draft", op, fault_client)  # fmt: skip
+        if fault is not None:
+            raise self._fault_error(fault, account=acc)
+
+    def create_draft(self, client_id: str, draft: PaymentDraftInput, *, channel: str, idempotency_key: str,
+                     trace_id: str | None, fault_client: str | None) -> Document:  # fmt: skip
+        with self.lock:
+            r = self._resolve(client_id, draft)
+            acc: Account = r["account"]
+            if acc.status != "active":
+                raise BankError(E.ACCOUNT_BLOCKED, acc.block_reason or REJECT_MESSAGES["ACCOUNT_BLOCKED"],
+                                details={"account_id": acc.id, "reason": "bank_block"})  # fmt: skip
+            self._draft_faults(client_id, fault_client, "create_payment_draft", acc)
+            dup = self._duplicate(client_id, acc, r["cp"], q(draft.amount), draft.purpose)
+            if dup is not None:
+                raise BankError(E.DUPLICATE_SUSPECTED, "Такой же документ уже есть", details={
+                    "duplicate_document_id": dup.id, "duplicate_number": str(dup.number),
+                    "days_ago": (self.now() - dup.created_at).days, "status": dup.status})  # fmt: skip
+            now = self.now()
+            number = max((d.number for d in self.data.documents if d.client_id == client_id), default=0) + 1
+            doc = Document(
+                id=f"doc_{secrets.token_hex(8)}",
+                client_id=client_id,
+                number=number,
+                type="payment_order",
+                status="DRAFT",
+                from_account_id=acc.id,
+                counterparty_id=None,
+                payee_name="",
+                payee_unp="",
+                payee_iban="",
+                payee_bic="",
+                amount=q(draft.amount),
+                currency=draft.currency.value,
+                fee=D("0.00"),
+                purpose=draft.purpose,
+                created_at=now,
+                created_via=channel,
+                idempotency_key=idempotency_key,
+                expires_at=now + timedelta(days=DRAFT_TTL_DAYS),
+                status_history=[StatusChange("DRAFT", now, "client")],
+                trace_id=trace_id,
+            )
+            self._fill(doc, r, draft)
+            self.add("documents", doc)
+            self.flush()
+            return doc
+
+    def create_document(self, client_id: str, draft: DocumentDraftInput, *, channel: str, idempotency_key: str,
+                        trace_id: str | None) -> Document:  # fmt: skip
+        """Черновик документа, который не платёж контрагенту (контракт 1.2). Эффекты по типам — этап 3;
+        сейчас банк хранит тип и details, считает отпечаток, ставит способ подтверждения и ведёт по статусам.
+        Перевод между своими счетами и размещение депозита двигают деньги уже сейчас."""
+        with self.lock:
+            if draft.type in PAYMENT_TYPES:
+                raise BankError(E.INVALID_REQUISITES, "Платёж получателю создаётся через POST /v1/documents",
+                                field="type", details={"reason": "format"})  # fmt: skip
+            client = self.client(client_id)
+            src = self.account(client_id, draft.from_account_id) if draft.from_account_id else None
+            dst = self.account(client_id, draft.to_account_id) if draft.to_account_id else None
+            if src is not None and src.status != "active":
+                raise BankError(E.ACCOUNT_BLOCKED, src.block_reason or REJECT_MESSAGES["ACCOUNT_BLOCKED"],
+                                details={"account_id": src.id, "reason": "bank_block"})  # fmt: skip
+            if src is not None and dst is not None and src.id == dst.id:
+                raise BankError(E.INVALID_REQUISITES, "Счёт зачисления совпадает со счётом списания",
+                                field="to_account_id", details={"reason": "same_account"})  # fmt: skip
+            if draft.type in AMOUNT_TYPES and draft.amount is None:
+                raise BankError(E.INVALID_REQUISITES, "Не указана сумма", field="amount",
+                                details={"reason": "required"})  # fmt: skip
+            if draft.amount is not None and src is None:
+                raise BankError(E.INVALID_REQUISITES, "Не указан счёт списания", field="from_account_id",
+                                details={"reason": "required"})  # fmt: skip
+            if src is not None and draft.type != "fx_order" and draft.currency.value != src.currency:
+                raise BankError(E.INVALID_REQUISITES, "Валюта не совпадает с валютой счёта", field="currency",
+                                details={"reason": "currency_mismatch"})  # fmt: skip
+            if (draft.type in ("own_transfer", "deposit_order") and dst is not None and src is not None
+                    and dst.currency != src.currency):  # fmt: skip
+                raise BankError(E.INVALID_REQUISITES, "Валюта счёта зачисления другая — нужна конвертация",
+                                field="to_account_id", details={"reason": "currency_mismatch"})  # fmt: skip
+            if draft.execute_on and not (self.today <= draft.execute_on <= self.today + timedelta(days=366)):
+                raise BankError(E.INVALID_REQUISITES, "Дата исполнения вне допустимого периода", field="execute_on",
+                                details={"reason": "date_out_of_range"})  # fmt: skip
+            amount = q(draft.amount) if draft.amount is not None else D("0.00")
+            _, fee = fee_for(draft.type, True, amount)
+            now = self.now()
+            number = max((d.number for d in self.data.documents if d.client_id == client_id), default=0) + 1
+            if dst is not None:
+                payee = (client.full_name, client.unp, dst.iban, self.self_bic())
+            else:
+                payee = (str(draft.details.get("payee_name", "")), "", "", "")
+            doc = Document(
+                id=f"doc_{secrets.token_hex(8)}",
+                client_id=client_id,
+                number=number,
+                type=draft.type,
+                status="DRAFT",
+                from_account_id=src.id if src else "",
+                counterparty_id=None,
+                payee_name=payee[0],
+                payee_unp=payee[1],
+                payee_iban=payee[2],
+                payee_bic=payee[3],
+                amount=amount,
+                currency=draft.currency.value,
+                fee=fee,
+                purpose=draft.purpose,
+                created_at=now,
+                created_via=channel,
+                idempotency_key=idempotency_key,
+                expires_at=now + timedelta(days=DRAFT_TTL_DAYS),
+                execute_on=draft.execute_on,
+                status_history=[StatusChange("DRAFT", now, "client")],
+                details=dict(draft.details),
+                to_account_id=dst.id if dst else None,
+                trace_id=trace_id,
+            )
+            self.add("documents", doc)
+            self.flush()
+            return doc
+
+    def update_draft(self, client_id: str, doc_id: str, patch: dict[str, Any], expected_fingerprint: str, *,
+                     fault_client: str | None) -> Document:  # fmt: skip
+        with self.lock:
+            doc = self.document(client_id, doc_id)
+            self._require_editable(doc)
+            if expected_fingerprint != self.fingerprint(doc):
+                raise BankError(E.ALREADY_PROCESSED, "Черновик уже изменён", details={
+                    "document_id": doc.id, "status": doc.status, "reason": "fingerprint_changed"})  # fmt: skip
+            current = self.draft_input(doc)
+            if current is None:
+                raise BankError(E.ALREADY_PROCESSED, "Этот документ не правится", details={
+                    "document_id": doc.id, "status": doc.status, "reason": "not_editable"})  # fmt: skip
+            merged = current.model_dump()
+            merged.update(patch)
+            draft = PaymentDraftInput.model_validate(merged)
+            r = self._resolve(client_id, draft)
+            self._draft_faults(client_id, fault_client, "update_draft", r["account"])
+            dup = self._duplicate(client_id, r["account"], r["cp"], q(draft.amount), draft.purpose, exclude=doc.id)
+            if dup is not None:
+                raise BankError(E.DUPLICATE_SUSPECTED, "Такой же документ уже есть", details={
+                    "duplicate_document_id": dup.id, "duplicate_number": str(dup.number),
+                    "days_ago": (self.now() - dup.created_at).days, "status": dup.status})  # fmt: skip
+            before = self.fingerprint(doc)
+            self._fill(doc, r, draft)
+            if self.fingerprint(doc) != before:
+                doc.updated_at = self.now()
+                self._revoke_codes(doc)
+                if doc.status == "AWAITING_SIGNATURE":
+                    self._set_status(doc, "DRAFT", "client", "Черновик изменён")
+            self.touch("documents", doc)
+            self.flush()
+            return doc
+
+    def cancel_draft(self, client_id: str, doc_id: str) -> Document:
+        with self.lock:
+            doc = self.document(client_id, doc_id)
+            self._require_editable(doc)
+            self._revoke_codes(doc)
+            self._set_status(doc, "CANCELLED", "client")
+            self.flush()
+            return doc
+
+    def _require_editable(self, doc: Document) -> None:
+        if doc.status not in EDITABLE_STATUSES:
+            raise BankError(E.ALREADY_PROCESSED, "Документ уже не черновик",
+                            details={"document_id": doc.id, "status": doc.status})  # fmt: skip
+
+    def _set_status(self, doc: Document, status: str, actor: str, note: str | None = None,
+                    reason_code: str | None = None) -> None:  # fmt: skip
+        doc.status = status
+        doc.status_history.append(StatusChange(status, self.now(), actor, note or reason_code))
+        doc.updated_at = self.now()
+        self.touch("documents", doc)
+
+    def _revoke_codes(self, doc: Document) -> None:
+        for ch in self.rt["challenges"]:
+            if ch.document_id == doc.id and ch.state == "active":
+                ch.state = "revoked"
+                self.touch("challenges", ch)
+
+    # --- отпечаток и поля для подписи ------------------------------------------------------------------------
+    @staticmethod
+    def fingerprint(doc: Document) -> str:
+        payload = {
+            "v": 1,
+            "document_id": doc.id,
+            "type": doc.type,
+            "from_account_id": doc.from_account_id,
+            "payee": {"name": doc.payee_name, "unp": doc.payee_unp, "iban": doc.payee_iban, "bic": doc.payee_bic},
+            "amount": f"{doc.amount:.2f}",
+            "currency": doc.currency,
+            "fee": f"{doc.fee:.2f}",
+            "purpose": doc.purpose,
+            "purpose_code": doc.purpose_code,
+            "execute_on": doc.execute_on.isoformat() if doc.execute_on else None,
+            "urgent": doc.urgent,
+            "to_account_id": doc.to_account_id,
+            "details": {k: v for k, v in doc.details.items() if k != "reject_details"},
+        }
+        return fingerprint_of(payload)
+
+    @staticmethod
+    def fingerprint_short(fingerprint: str) -> str:
+        head = fingerprint[:8].upper()
+        return f"{head[:4]}-{head[4:]}"
+
+    @staticmethod
+    def confirmation(doc: Document) -> str:
+        return confirmation_for(doc.type, doc.details)
+
+    @staticmethod
+    def draft_input(doc: Document) -> PaymentDraftInput | None:
+        if not doc.counterparty_id:
+            return None
+        return PaymentDraftInput(
+            from_account_id=doc.from_account_id,
+            counterparty_id=doc.counterparty_id,
+            amount=doc.amount,
+            currency=doc.currency,
+            purpose=doc.purpose[:210],
+            purpose_code=doc.purpose_code,
+            invoice_id=doc.invoice_id,
+            obligation_id=doc.obligation_id,
+            execute_on=doc.execute_on,
+            urgent=doc.urgent,
+        )
+
+    # --- подпись --------------------------------------------------------------------------------------------
+    @staticmethod
+    def _code_hash(salt: str, code: str) -> str:
+        return hashlib.sha256(f"{salt}:{code}".encode()).hexdigest()
+
+    def request_code(self, sess: Session, doc_id: str, fingerprint: str) -> Challenge:
+        with self.lock:
+            doc = self.document(sess.client_id, doc_id)
+            if doc.status not in EDITABLE_STATUSES:
+                raise BankError(E.ALREADY_PROCESSED, "Документ уже не ждёт подписи",
+                                details={"document_id": doc.id, "status": doc.status})  # fmt: skip
+            if fingerprint != self.fingerprint(doc):
+                raise BankError(E.SIGNATURE_INVALID, "Черновик изменился после показа",
+                                details={"reason": "fingerprint_changed", "document_id": doc.id})  # fmt: skip
+            self._revoke_codes(doc)
+            now = self.now()
+            code = f"{secrets.randbelow(1_000_000):06d}"
+            salt = secrets.token_hex(8)
+            ch = Challenge(
+                id="sc_" + secrets.token_hex(8),
+                document_id=doc.id,
+                client_id=sess.client_id,
+                session_id=sess.session_id,
+                fingerprint=fingerprint,
+                code_hash=self._code_hash(salt, code),
+                salt=salt,
+                created_at=now,
+                expires_at=now + CODE_TTL,
+            )
+            self.add("challenges", ch)
+            if doc.status == "DRAFT":
+                self._set_status(doc, "AWAITING_SIGNATURE", "client")
+            self.add("phone", PhoneMsg(
+                id="sms_" + secrets.token_hex(6),
+                client_id=sess.client_id,
+                received_at=now,
+                sender=self.bank_name,
+                text=self.sms_text(doc, code),
+                code=code,
+                document_id=doc.id,
+            ))  # fmt: skip
+            self.flush()
+            return ch
+
+    def sms_text(self, doc: Document, code: str) -> str:
+        """Текст SMS называет сумму и получателя: человек сверяет, что подписывает (texts/ui.ru.json → phone)."""
+        amount = format_money(doc.amount, doc.currency)
+        if doc.counterparty_id and doc.payee_iban:
+            return text("phone.sms_sign", bank_name=self.bank_name, code=code, amount=amount,
+                        recipient=doc.payee_name, account_last4=rq.iban_tail(doc.payee_iban))  # fmt: skip
+        return text("phone.sms_sign_document", bank_name=self.bank_name, code=code,
+                    doc_type=doc_type_title(doc.type), amount=amount)  # fmt: skip
+
+    def sign(self, sess: Session, doc_id: str, fingerprint: str, challenge_id: str | None,
+             code: str | None, *, fault_client: str | None) -> Document:  # fmt: skip
+        with self.lock:
+            doc = self.document(sess.client_id, doc_id)
+            if self.confirmation(doc) == "button" and not challenge_id and not code:
+                return self._sign_by_button(doc, fingerprint, fault_client)
+            ch = next((c for c in self.rt["challenges"] if c.id == challenge_id), None)
+            if ch is not None and ch.client_id != sess.client_id:
+                ch = None
+            if doc.status not in EDITABLE_STATUSES:
+                if ch is not None and ch.document_id == doc.id and ch.state == "used":
+                    raise self._sig("code_used", "Код уже использован", doc)
+                raise BankError(E.ALREADY_PROCESSED, "Документ не ждёт подписи",
+                                details={"document_id": doc.id, "status": doc.status})  # fmt: skip
+            if fingerprint != self.fingerprint(doc):
+                raise self._sig("fingerprint_changed", "Черновик изменился после показа", doc)
+            if doc.status == "DRAFT" and (ch is None or ch.document_id == doc.id):
+                # Кода нет: его не запрашивали или правка черновика его погасила.
+                raise self._sig("code_expired", "Код не запрошен или уже недействителен — запросите новый", doc)
+            if ch is None:
+                raise self._sig("code_expired", "Код не найден или уже недействителен — запросите новый", doc)
+            if ch.document_id != doc.id:
+                raise self._sig("other_document", "Код выдан для другого документа", doc)
+            if ch.state == "used":
+                raise self._sig("code_used", "Код уже использован", doc)
+            if ch.state == "burned":
+                raise self._sig("attempts_exceeded", "Попытки ввода кода закончились — запросите новый", doc)
+            if ch.state == "revoked" or ch.expires_at <= self.now():
+                raise self._sig("code_expired", "Срок действия кода истёк — запросите новый", doc)
+            if ch.fingerprint != self.fingerprint(doc):
+                raise self._sig("fingerprint_changed", "Черновик изменился после выдачи кода", doc)
+            if not code or not hmac.compare_digest(self._code_hash(ch.salt, code.strip()), ch.code_hash):
+                ch.attempts_left -= 1
+                if ch.attempts_left <= 0:
+                    ch.state = "burned"
+                self.touch("challenges", ch)
+                self.flush()
+                raise self._sig("code_wrong", "Неверный код", doc, attempts_left=max(0, ch.attempts_left))
+            ch.state = "used"
+            self.touch("challenges", ch)
+            return self._mark_signed(doc, fault_client)
+
+    def _sign_by_button(self, doc: Document, fingerprint: str, fault_client: str | None) -> Document:
+        """Документ, который денег не двигает: подтверждение кнопкой, без кода (Р-10)."""
+        if doc.status not in EDITABLE_STATUSES:
+            raise BankError(E.ALREADY_PROCESSED, "Документ не ждёт подписи",
+                            details={"document_id": doc.id, "status": doc.status})  # fmt: skip
+        if fingerprint != self.fingerprint(doc):
+            raise self._sig("fingerprint_changed", "Черновик изменился после показа", doc)
+        self._revoke_codes(doc)
+        if doc.status == "DRAFT":
+            self._set_status(doc, "AWAITING_SIGNATURE", "client")
+        return self._mark_signed(doc, fault_client)
+
+    def _mark_signed(self, doc: Document, fault_client: str | None) -> Document:
+        now = self.now()
+        doc.signed_at = now
+        self._set_status(doc, "SIGNED", "client")
+        doc.next_step_at = now + self.processing_delay
+        fault = self.take_fault(("insufficient_funds", "invalid_requisites", "account_blocked", "limit_exceeded",
+                                 "compliance_hold"), "processing", "sign_document", fault_client)  # fmt: skip
+        if fault is not None:
+            err = self._fault_error(fault)
+            doc.pending_reject = {"code": err.code.value, "message": err.message, "field": err.field,
+                                  "details": err.details}  # fmt: skip
+        self.touch("documents", doc)
+        self.flush()
+        return doc
+
+    def _sig(self, reason: str, message: str, doc: Document, **extra: Any) -> BankError:
+        return BankError(E.SIGNATURE_INVALID, message, details={"reason": reason, "document_id": doc.id, **extra})
+
+    # --- обработка подписанных документов -------------------------------------------------------------------
+    def tick(self, *, force: bool = False) -> None:
+        """Продвинуть документы по статусам. Зовётся при каждом запросе к банку: фоновых потоков нет."""
+        with self.lock:
+            now = self.now()
+            paused = any(f.type == "status_unknown" for f in self.rt["faults"])
+            for doc in self.data.documents:
+                if doc.status in EDITABLE_STATUSES and doc.expires_at <= now:
+                    self._revoke_codes(doc)
+                    self._set_status(doc, "EXPIRED", "system")
+                    continue
+                if paused or doc.status not in ("SIGNED", "ACCEPTED"):
+                    continue
+                guard = 0
+                while doc.status in ("SIGNED", "ACCEPTED") and guard < 3:
+                    guard += 1
+                    if not force and (doc.next_step_at is None or doc.next_step_at > now):
+                        break
+                    self._step(doc)
+            self.flush()
+
+    def _reject(self, doc: Document, code: str, message: str, field: str | None, details: dict[str, Any]) -> None:
+        doc.reject_code = code
+        doc.reject_reason = details.get("reason")
+        doc.reject_field = field
+        doc.reject_message = message
+        doc.details = {**doc.details, "reject_details": details}
+        doc.next_step_at = None
+        self._set_status(doc, "REJECTED", "bank", message, reason_code=code)
+
+    def _step(self, doc: Document) -> None:
+        acc = next((a for a in self.data.accounts if a.id == doc.from_account_id), None)
+        if doc.status == "SIGNED":
+            if doc.pending_reject:
+                pr = doc.pending_reject
+                doc.pending_reject = None
+                self._reject(doc, pr["code"], pr["message"], pr.get("field"), pr.get("details") or {})
+                return
+            if acc is None or doc.amount <= 0:
+                # Документ без денег (заявка, карта, новый контрагент): банк принимает и исполняет.
+                self._set_status(doc, "ACCEPTED", "bank")
+                doc.next_step_at = self.now() + self.processing_delay
+                return
+            if acc.status != "active":
+                self._reject(doc, "ACCOUNT_BLOCKED", acc.block_reason or REJECT_MESSAGES["ACCOUNT_BLOCKED"], None,
+                             {"account_id": acc.id, "reason": "bank_block"})  # fmt: skip
+                return
+            for st in self.limit_states(doc.client_id, doc.amount, exclude=doc.id):
+                if not st["ok"]:
+                    self._reject(doc, "LIMIT_EXCEEDED", REJECT_MESSAGES["LIMIT_EXCEEDED"], "amount", {
+                        "limit_kind": st["kind"], "limit": f"{st['limit']:.2f}", "used": f"{st['used']:.2f}"})
+                    return
+            bank = self.bank_by_bic(doc.payee_bic)
+            if bank is not None and doc.payee_iban in bank.closed_ibans:
+                self._reject(doc, "INVALID_REQUISITES", "Счёт получателя закрыт в банке получателя", "payee.iban",
+                             {"reason": "closed_account"})  # fmt: skip
+                return
+            self._set_status(doc, "ACCEPTED", "bank")
+            doc.next_step_at = self.now() + self.processing_delay
+            return
+        # ACCEPTED → EXECUTED: деньги списываются только здесь, с проверкой остатка с комиссией.
+        if acc is None or doc.amount <= 0:
+            doc.executed_at, doc.next_step_at = self.now(), None
+            self._set_status(doc, "EXECUTED", "bank")
+            return
+        if doc.type not in ("payment_order", "budget_payment", "own_transfer", "deposit_order"):
+            # Эффекты конвертации, выплат, пакетов и расписаний — этап 3: сейчас документ проходит путь
+            # по статусам, а деньги не двигаются.
+            doc.executed_at, doc.next_step_at = self.now(), None
+            doc.details = {**doc.details, "effect": "pending_stage3"}
+            self._set_status(doc, "EXECUTED", "bank")
+            return
+        total = q(doc.amount + doc.fee)
+        available = self.available(acc, exclude=doc.id)
+        if available < total:
+            self._reject(doc, "INSUFFICIENT_FUNDS", REJECT_MESSAGES["INSUFFICIENT_FUNDS"], "amount", {
+                "available": f"{available:.2f}", "required": f"{total:.2f}", "fee": f"{doc.fee:.2f}"})
+            return
+        self._execute(doc, acc)
+
+    def _execute(self, doc: Document, acc: Account) -> None:
+        now = self.now()
+        client = self.client(doc.client_id)
+        cp = next((c for c in self.data.counterparties if c.id == doc.counterparty_id), None)
+        category = self._category(doc, cp, client)
+        tx = Transaction(id="tx_" + secrets.token_hex(8), account_id=acc.id, booked_at=now, direction="debit",
+                         amount=doc.amount, currency=doc.currency, purpose=doc.purpose, category=category,
+                         counterparty_id=doc.counterparty_id, counterparty_name=doc.payee_name,
+                         counterparty_unp=doc.payee_unp, counterparty_iban=doc.payee_iban,
+                         counterparty_bic=doc.payee_bic, document_id=doc.id)  # fmt: skip
+        self.add("transactions", tx)
+        if doc.fee > 0:
+            self.add("transactions", Transaction(
+                id="tx_" + secrets.token_hex(8), account_id=acc.id, booked_at=now, direction="debit", amount=doc.fee,
+                currency=doc.currency, purpose=f"Комиссия банка за платёжное поручение № {doc.number}",
+                category="bank_fee", counterparty_name=self.bank_name, document_id=doc.id))  # fmt: skip
+        target = next((a for a in self.data.accounts if a.iban == doc.payee_iban), None)
+        if target is not None:  # получатель — счёт в нашем банке у нашего клиента
+            payer = self.client(doc.client_id)
+            self.add("transactions", Transaction(
+                id="tx_" + secrets.token_hex(8), account_id=target.id, booked_at=now, direction="credit",
+                amount=doc.amount, currency=doc.currency, purpose=doc.purpose, category="own_transfer"
+                if target.client_id == doc.client_id else "customer_payment", counterparty_name=payer.full_name,
+                counterparty_unp=payer.unp, counterparty_iban=acc.iban, counterparty_bic=self.self_bic(),
+                document_id=doc.id))  # fmt: skip
+        doc.executed_at = now
+        doc.next_step_at = None
+        self._set_status(doc, "EXECUTED", "bank")
+        if doc.invoice_id:
+            inv = next((i for i in self.data.invoices if i.id == doc.invoice_id), None)
+            if inv is not None:
+                inv.paid_amount = q(inv.paid_amount + doc.amount)
+                inv.status = "paid" if inv.paid_amount >= inv.amount else "partially_paid"
+                if doc.id not in inv.payment_document_ids:
+                    inv.payment_document_ids.append(doc.id)
+                self.touch("invoices", inv)
+        if doc.obligation_id:
+            obl = next((o for o in self.data.obligations if o.id == doc.obligation_id), None)
+            if obl is not None:
+                obl.status, obl.paid_document_id = "paid", doc.id
+                self.touch("obligations", obl)
+
+    @staticmethod
+    def _category(doc: Document, cp: Counterparty | None, client: Client) -> str:
+        if doc.type == "budget_payment":
+            return "fszn" if cp is not None and "ФСЗН" in cp.tags else "taxes"
+        if cp is not None and cp.kind == "person" and cp.unp == client.unp:
+            return "personal_income"
+        if doc.type == "own_transfer":
+            return "own_transfer"
+        if cp is not None and "аренда" in cp.tags:
+            return "rent"
+        return "suppliers"
+
+    # --- пульт сбоев -----------------------------------------------------------------------------------------
+    def add_fault(self, ftype: str, mode: str, at: str | None, operation: str | None, client: str | None,
+                  params: dict[str, Any]) -> Fault:  # fmt: skip
+        with self.lock:
+            if ftype not in FAULT_TYPES:
+                raise ValueError(f"Неизвестный тип сбоя: {ftype}")
+            places = FAULT_TYPES[ftype]
+            at = at or places[0]
+            if at not in places:
+                raise ValueError(f"Сбой {ftype} срабатывает только здесь: {', '.join(places)}")
+            if mode not in ("once", "always"):
+                raise ValueError("Режим — once или always")
+            fault = Fault("flt_" + secrets.token_hex(6), ftype, mode, at, operation, client, dict(params), self.now())
+            self.add("faults", fault)
+            self.flush()
+            return fault
+
+    def clear_faults(self, fault_id: str | None = None) -> int:
+        with self.lock:
+            gone = [f for f in list(self.rt["faults"]) if fault_id is None or f.id == fault_id]
+            for f in gone:
+                self.remove("faults", f)
+            return len(gone)
+
+    def take_fault(self, types: tuple[str, ...], at: str, operation: str, client: str | None) -> Fault | None:
+        """Найти включённый сбой для этого места. Сбой «один раз» после срабатывания выключается."""
+        for f in list(self.rt["faults"]):
+            if f.type not in types or f.at != at:
+                continue
+            if f.operation and f.operation != operation:
+                continue
+            if f.client and client and f.client != client:
+                continue
+            f.fired += 1
+            if f.mode == "once":
+                self.remove("faults", f)
+            else:
+                self.touch("faults", f)
+            return f
+        return None
+
+    def _fault_error(self, fault: Fault, account: Account | None = None) -> BankError:
+        p = fault.params
+        code = FAULT_CODES[fault.type]
+        message = p.get("message") or REJECT_MESSAGES[code.value]
+        if code is E.INSUFFICIENT_FUNDS:
+            details = {"available": p.get("available", "0.00"), "required": p.get("required", "0.00"),
+                       "fee": p.get("fee", "0.00")}  # fmt: skip
+            return BankError(code, message, field="amount", details=details)
+        if code is E.INVALID_REQUISITES:
+            return BankError(code, p.get("message") or "Счёт получателя закрыт в банке получателя",
+                             field=p.get("field", "payee.iban"),
+                             details={"reason": p.get("reason", "closed_account")})  # fmt: skip
+        if code is E.ACCOUNT_BLOCKED:
+            return BankError(code, p.get("message") or "Операции по счёту приостановлены по решению ИМНС", details={
+                "account_id": account.id if account else p.get("account_id", ""), "reason": p.get("reason", "arrest")})
+        if code is E.LIMIT_EXCEEDED:
+            return BankError(code, message, field="amount", details={
+                "limit_kind": p.get("limit_kind", "daily"), "limit": p.get("limit", "30000.00"),
+                "used": p.get("used", "30000.00")})  # fmt: skip
+        return BankError(code, message, details={"reason": p.get("reason", "compliance")})
+
+    def request_fault(self, operation: str, client: str | None) -> Fault | None:
+        """Сбои уровня запроса: недоступность, задержка, неизвестный статус."""
+        with self.lock:
+            types = ("unavailable", "delay")
+            if operation in ("get_document", "list_documents", "confirm_status"):
+                types = (*types, "status_unknown")
+            fault = self.take_fault(types, "request", operation, client)
+            self.flush()
+            return fault
+
+    # --- метки и фикстуры ------------------------------------------------------------------------------------
+    def load_fixtures(self, payload: dict[str, Any]) -> dict[str, int]:
+        with self.lock:
+            counts: dict[str, int] = {}
+            for kind, items in payload.items():
+                if kind == "labels":
+                    self.data.labels.update({str(k): str(v) for k, v in items.items()})
+                    continue
+                if kind not in DATA_KINDS:
+                    raise ValueError(f"Неизвестный вид данных: {kind}")
+                cls = DATA_KINDS[kind]
+                for raw in items:
+                    obj = codec.from_jsonable(cls, raw)
+                    coll = getattr(self.data, kind)
+                    old = next((o for o in coll if obj_key(o) == obj_key(obj)), None)
+                    if old is not None:
+                        coll.remove(old)
+                    coll.append(obj)
+                    self.touch(kind, obj)
+                counts[kind] = len(items)
+            self.store.set_meta("labels", codec.dumps(self.data.labels))
+            self.flush()
+            return counts
+
+    # --- идемпотентность -------------------------------------------------------------------------------------
+    def idem_get(self, client_id: str, key: str) -> IdemRecord | None:
+        with self.lock:
+            now = self.now()
+            rec = next((r for r in self.rt["idempotency"] if r.id == f"{client_id}:{key}"), None)
+            if rec is not None and now - rec.created_at > IDEMPOTENCY_TTL:
+                self.remove("idempotency", rec)
+                return None
+            return rec
+
+    def idem_put(self, client_id: str, key: str, method: str, path: str, body_hash: str, status_code: int,
+                 response: str) -> None:  # fmt: skip
+        with self.lock:
+            rec = IdemRecord(f"{client_id}:{key}", client_id, key, method, path, body_hash, status_code, response,
+                             self.now())  # fmt: skip
+            old = next((r for r in self.rt["idempotency"] if r.id == rec.id), None)
+            if old is not None:
+                self.rt["idempotency"].remove(old)
+            self.add("idempotency", rec)
+            self.flush()
+
+    def phone_messages(self, client_id: str, after: str | None) -> list[PhoneMsg]:
+        with self.lock:
+            rows = [m for m in self.rt["phone"] if m.client_id == client_id]
+            rows.sort(key=lambda m: (m.received_at, m.id))
+            if after:
+                ids = [m.id for m in rows]
+                if after in ids:
+                    rows = rows[ids.index(after) + 1 :]
+            return rows

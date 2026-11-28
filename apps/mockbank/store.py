@@ -1,0 +1,81 @@
+"""Хранилище банка А: SQLite в одном файле, объекты — JSON по видам.
+
+Банк держит рабочее состояние в памяти процесса и пишет каждое изменение в файл сразу (write-through).
+Перезапуск сервиса поднимает состояние из файла; сброс пересоздаёт файл из генератора.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+from collections.abc import Iterable
+from pathlib import Path
+
+SCHEMA_VERSION = "1"
+
+
+class Store:
+    def __init__(self, path: Path | str) -> None:
+        self.path = str(path)
+        if self.path != ":memory:":
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self.conn = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
+        self.conn.execute("PRAGMA journal_mode=WAL" if self.path != ":memory:" else "PRAGMA journal_mode=MEMORY")
+        self.conn.execute("CREATE TABLE IF NOT EXISTS objects (kind TEXT, id TEXT, data TEXT, PRIMARY KEY(kind, id))")
+        self.conn.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
+
+    def close(self) -> None:
+        with self._lock:
+            self.conn.close()
+
+    def meta(self) -> dict[str, str]:
+        with self._lock:
+            return dict(self.conn.execute("SELECT key, value FROM meta").fetchall())
+
+    def is_ready(self) -> bool:
+        return self.meta().get("schema") == SCHEMA_VERSION
+
+    def load(self) -> dict[str, list[str]]:
+        out: dict[str, list[str]] = {}
+        with self._lock:
+            for kind, data in self.conn.execute("SELECT kind, data FROM objects ORDER BY rowid"):
+                out.setdefault(kind, []).append(data)
+        return out
+
+    def replace_all(self, rows: Iterable[tuple[str, str, str]], meta: dict[str, str]) -> None:
+        with self._lock:
+            cur = self.conn.cursor()
+            cur.execute("BEGIN")
+            try:
+                cur.execute("DELETE FROM objects")
+                cur.execute("DELETE FROM meta")
+                cur.executemany("INSERT INTO objects (kind, id, data) VALUES (?, ?, ?)", rows)
+                cur.executemany("INSERT INTO meta (key, value) VALUES (?, ?)", list(meta.items()))
+                cur.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema', ?)", (SCHEMA_VERSION,))
+                cur.execute("COMMIT")
+            except Exception:
+                cur.execute("ROLLBACK")
+                raise
+
+    def save_many(self, rows: Iterable[tuple[str, str, str]]) -> None:
+        rows = list(rows)
+        if not rows:
+            return
+        with self._lock:
+            cur = self.conn.cursor()
+            cur.execute("BEGIN")
+            try:
+                cur.executemany("INSERT OR REPLACE INTO objects (kind, id, data) VALUES (?, ?, ?)", rows)
+                cur.execute("COMMIT")
+            except Exception:
+                cur.execute("ROLLBACK")
+                raise
+
+    def delete(self, kind: str, obj_id: str) -> None:
+        with self._lock:
+            self.conn.execute("DELETE FROM objects WHERE kind = ? AND id = ?", (kind, obj_id))
+
+    def set_meta(self, key: str, value: str) -> None:
+        with self._lock:
+            self.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))

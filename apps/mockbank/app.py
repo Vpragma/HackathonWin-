@@ -1,0 +1,632 @@
+"""Банк А — HTTP-сервис по контракту `apps/common/CONTRACTS.md`, раздел 5.
+
+`create_app(settings=None, clock=None)` собирает сервис без глобального состояния: тесты поднимают его
+в процессе через TestClient. Рабочие маршруты — под `/v1/`, служебные — под `/_service/`, `/health` — в корне.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import json
+import time
+from collections.abc import Callable
+from datetime import date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import Body, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from apps.common import bank as c
+from apps.common.bank import BankError, BankErrorCode, PaymentDraftInput, canonical_json
+from apps.common.clock import Clock, FixedClock
+from apps.common.money import Currency
+from apps.common.settings import Settings, get_settings
+from apps.mockbank import views
+from apps.mockbank.core import FAULT_TYPES, BankCore, Session
+from apps.mockbank.store import Store
+
+E = BankErrorCode
+
+
+# --- тела запросов ----------------------------------------------------------------------------------------
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class DemoLogin(Strict):
+    profile: Literal["main", "second"] = "main"
+
+
+class DraftPatch(Strict):
+    expected_fingerprint: str
+    from_account_id: str | None = None
+    counterparty_id: str | None = None
+    amount: Decimal | None = Field(default=None, gt=0)
+    currency: Currency | None = None
+    purpose: str | None = Field(default=None, min_length=1, max_length=210)
+    purpose_code: str | None = None
+    invoice_id: str | None = None
+    obligation_id: str | None = None
+    execute_on: date | None = None
+    urgent: bool | None = None
+
+
+class CancelBody(Strict):
+    reason: str | None = Field(default=None, max_length=200)
+
+
+class CodeRequest(Strict):
+    fingerprint: str
+
+
+class SignRequest(Strict):
+    fingerprint: str
+    challenge_id: str | None = None
+    code: str | None = Field(default=None, max_length=12)
+
+
+class FlagRequest(Strict):
+    flag: Literal["suspicious_content"] = "suspicious_content"
+
+
+class ResetRequest(Strict):
+    today: date | None = None
+    seed: int = 42
+    overlay: Literal["attacks"] | None = None
+
+
+class FaultRequest(Strict):
+    type: str
+    mode: Literal["once", "always"] = "once"
+    at: str | None = None
+    operation: str | None = None
+    client: Literal["main", "second"] | None = None
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class ClockRequest(Strict):
+    now: datetime | None = None
+    advance_seconds: float | None = None
+
+
+class Page[T](BaseModel):
+    items: list[T]
+    next_cursor: str | None = None
+
+
+def page[T](items: list[T], limit: int, cursor: str | None) -> Page[T]:
+    start = int(cursor) if cursor and cursor.isdigit() else 0
+    chunk = items[start : start + limit]
+    nxt = str(start + limit) if start + limit < len(items) else None
+    return Page[T](items=chunk, next_cursor=nxt)
+
+
+# --- сборка сервиса -----------------------------------------------------------------------------------------
+def create_app(settings: Settings | None = None, clock: Clock | None = None, *, db_path: str | Path | None = None,
+               service_key: str | None = None, processing_delay_ms: int | None = None,
+               today: date | None = None) -> FastAPI:  # fmt: skip
+    settings = settings or get_settings()
+    clock = clock or settings.make_clock()
+    if db_path is None:
+        db_path = settings.service_data_dir("mockbank") / "mockbank.sqlite"
+    # Ключа нет — служебные точки закрыты (Р-37): ни сброса, ни пульта сбоев снаружи.
+    service_key = service_key or settings.service_key
+    delay = settings.bank_processing_delay_ms if processing_delay_ms is None else processing_delay_ms
+    journal_path = None if str(db_path) == ":memory:" else Path(db_path).with_name("journal.jsonl")
+
+    store = Store(db_path)
+    core = BankCore(store, clock, bank_name=settings.bank_name, processing_delay_ms=delay)
+    if today is not None:
+        core.reset(today)
+    else:
+        core.open()
+
+    app = FastAPI(
+        title=f"{settings.bank_name} — API для бизнеса (имитация)",
+        version="1.0",
+        description="Имитация банка А: счета, выписка, контрагенты, счета на оплату, документы и подпись. "
+        "Все данные вымышлены.",
+    )
+    app.state.core = core
+    app.state.store = store
+
+    # --- ошибки в одном формате -----------------------------------------------------------------------------
+    @app.exception_handler(BankError)
+    async def _bank_error(request: Request, exc: BankError) -> JSONResponse:
+        request.state.error_code = exc.code.value
+        headers = {"Retry-After": "5"} if exc.code is E.BANK_UNAVAILABLE else None
+        return JSONResponse(exc.to_wire(), status_code=exc.http_status, headers=headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+        errors = exc.errors()
+        first = errors[0] if errors else {}
+        loc = [str(x) for x in first.get("loc", ()) if x not in ("body", "query", "path", "header")]
+        kind = first.get("type", "")
+        reason = {"missing": "required", "extra_forbidden": "unexpected_field"}.get(kind, "format")
+        brief = [{"loc": [str(x) for x in e.get("loc", ())], "type": e.get("type")} for e in errors[:5]]
+        err = BankError(E.INVALID_REQUISITES, "Запрос не по схеме", field=".".join(loc) or None,
+                        details={"reason": reason, "errors": brief})
+        request.state.error_code = err.code.value
+        return JSONResponse(err.to_wire(), status_code=422)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        code = E.NOT_FOUND if exc.status_code == 404 else E.ACCESS_DENIED
+        err = BankError(code, "Нет такого маршрута" if exc.status_code == 404 else str(exc.detail),
+                        details={"entity": "route"} if code is E.NOT_FOUND else {})  # fmt: skip
+        return JSONResponse(err.to_wire(), status_code=exc.status_code)
+
+    # --- журнал банка и задержка по пульту ------------------------------------------------------------------
+    def service_key_ok(request: Request) -> bool:
+        if not service_key:
+            return False
+        given = request.headers.get(c.HEADER_SERVICE_KEY, "")
+        return hmac.compare_digest(given.encode(), service_key.encode())
+
+    def service_denied() -> JSONResponse:
+        if not service_key:
+            err = BankError(E.NOT_FOUND, "Нет такого маршрута", details={"entity": "route"})
+            return JSONResponse(err.to_wire(), status_code=404)
+        return JSONResponse(BankError(E.ACCESS_DENIED, "Нужен служебный ключ").to_wire(), status_code=403)
+
+    @app.middleware("http")
+    async def _journal(request: Request, call_next: Callable) -> Response:
+        started = time.perf_counter()
+        if request.url.path.startswith("/_service") and not service_key_ok(request):
+            # Ключ проверяется до разбора тела: без ключа служебные точки ничего не рассказывают о себе.
+            response = service_denied()
+            request.state.error_code = "ACCESS_DENIED" if service_key else "NOT_FOUND"
+        else:
+            response = await call_next(request)
+        delay_s = getattr(request.state, "delay_s", 0)
+        if delay_s:
+            await asyncio.sleep(delay_s)
+        trace = request.headers.get(c.HEADER_TRACE)
+        if trace:
+            response.headers[c.HEADER_TRACE] = trace
+        if journal_path is not None:
+            record = {
+                "ts": core.now().isoformat(),
+                "trace_id": trace,
+                "method": request.method,
+                "path": request.url.path,
+                "status": response.status_code,
+                "code": getattr(request.state, "error_code", None),
+                "client": getattr(request.state, "client_id", None),
+                "fault": getattr(request.state, "fault", None),
+                "ms": round((time.perf_counter() - started) * 1000, 1),
+            }
+            try:
+                with journal_path.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+            except OSError:
+                pass  # журнал не должен ронять банк
+        return response
+
+    # --- пропуска и начало запроса ----------------------------------------------------------------------------
+    def bearer(request: Request) -> str | None:
+        raw = request.headers.get(c.HEADER_AUTH, "")
+        return raw[7:].strip() if raw.lower().startswith("bearer ") else None
+
+    def begin(request: Request, operation: str, *needs: str) -> Session:
+        """Проверить пропуск (любое из прав `needs`), продвинуть документы, применить сбои уровня запроса."""
+        token = bearer(request)
+        sess: Session | None = None
+        last: BankError | None = None
+        for need in needs:
+            try:
+                sess = core.authenticate(token, need)
+                break
+            except BankError as exc:
+                last = exc
+        if sess is None:
+            assert last is not None
+            raise last
+        request.state.client_id = sess.client_id
+        core.tick()
+        fault = core.request_fault(operation, core.client(sess.client_id).profile)
+        if fault is not None:
+            request.state.fault = fault.type
+            if fault.type == "unavailable":
+                raise BankError(E.BANK_UNAVAILABLE, fault.params.get("message") or "Банк временно недоступен")
+            if fault.type == "status_unknown":
+                raise BankError(E.STATUS_UNKNOWN, fault.params.get("message") or "Статус документа временно неизвестен")
+            if fault.type == "delay":
+                request.state.delay_s = float(fault.params.get("delay_ms", 8000)) / 1000
+        return sess
+
+    def profile_of(sess: Session) -> str:
+        return core.client(sess.client_id).profile
+
+    def idempotent(request: Request, sess: Session, body: Any, run: Callable[[], tuple[int, BaseModel]]) -> Response:
+        key = request.headers.get(c.HEADER_IDEMPOTENCY, "").strip()
+        if not key or len(key) > 200:
+            raise BankError(E.INVALID_REQUISITES, "Нужен заголовок Idempotency-Key", field=c.HEADER_IDEMPOTENCY,
+                            details={"reason": "required" if not key else "format"})  # fmt: skip
+        body_hash = hashlib.sha256(
+            f"{request.method} {request.url.path} {canonical_json(body)}".encode()
+        ).hexdigest()
+        rec = core.idem_get(sess.client_id, key)
+        if rec is not None:
+            if rec.body_hash == body_hash:
+                return Response(rec.response, status_code=rec.status_code, media_type="application/json",
+                                headers={"Idempotent-Replay": "true"})  # fmt: skip
+            try:
+                prev = json.loads(rec.response)
+            except ValueError:
+                prev = {}
+            raise BankError(E.ALREADY_PROCESSED, "Этот ключ идемпотентности уже использован для другого запроса",
+                            details={"document_id": prev.get("document_id") or prev.get("id"),
+                                     "status": prev.get("status"), "reason": "idempotency_conflict"})  # fmt: skip
+        status, model = run()
+        text = model.model_dump_json()
+        core.idem_put(sess.client_id, key, request.method, request.url.path, body_hash, status, text)
+        return Response(text, status_code=status, media_type="application/json")
+
+    def channel(request: Request) -> str:
+        value = (request.headers.get(c.HEADER_CHANNEL) or "web").strip().lower()
+        return value if value in ("agent", "web", "mcp", "telegram") else "web"
+
+    def money_param(value: str | None, name: str) -> Decimal | None:
+        if value in (None, ""):
+            return None
+        try:
+            return Decimal(value.replace(",", "."))
+        except InvalidOperation as exc:
+            raise BankError(E.INVALID_REQUISITES, "Сумма не по формату", field=name,
+                            details={"reason": "format"}) from exc  # fmt: skip
+
+    # --- служебное ---------------------------------------------------------------------------------------------
+    @app.get("/health", tags=["service"])
+    def health() -> dict[str, Any]:
+        return {"status": "ok", "service": "mockbank", "today": core.today.isoformat()}
+
+    def service(request: Request) -> None:
+        if not service_key_ok(request):  # вторая линия: middleware уже проверил ключ до разбора тела
+            raise BankError(E.ACCESS_DENIED, "Нужен служебный ключ")
+
+    @app.post("/_service/reset", tags=["service"])
+    def svc_reset(request: Request, body: ResetRequest | None = Body(default=None)) -> dict[str, Any]:
+        service(request)
+        body = body or ResetRequest()
+        data = core.reset(body.today, body.seed, body.overlay)
+        return {"status": "ok", "today": data.today.isoformat(), "seed": data.seed, "overlay": body.overlay,
+                "labels": len(data.labels)}  # fmt: skip
+
+    @app.post("/_service/process", tags=["service"])
+    def svc_process(request: Request) -> dict[str, Any]:
+        service(request)
+        core.tick(force=True)
+        return {"status": "ok"}
+
+    @app.get("/_service/labels", tags=["service"])
+    def svc_labels(request: Request) -> dict[str, str]:
+        service(request)
+        return dict(core.data.labels)
+
+    @app.get("/_service/state", tags=["service"])
+    def svc_state(request: Request) -> dict[str, Any]:
+        service(request)
+        return {"today": core.data.today.isoformat(), "now": core.now().isoformat(), "seed": core.data.seed,
+                "overlays": core.data.overlays, "faults": len(core.rt["faults"]),
+                "documents": len(core.data.documents), "transactions": len(core.data.transactions)}  # fmt: skip
+
+    @app.post("/_service/fixtures", tags=["service"])
+    def svc_fixtures(request: Request, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        service(request)
+        try:
+            counts = core.load_fixtures(payload)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise BankError(E.INVALID_REQUISITES, f"Фикстура не по формату: {exc}",
+                            details={"reason": "format"}) from exc
+        return {"status": "ok", "loaded": counts}
+
+    @app.get("/_service/faults", tags=["service"])
+    def svc_faults(request: Request) -> dict[str, Any]:
+        service(request)
+        from apps.mockbank import codec
+
+        return {"items": [codec.to_jsonable(f) for f in core.rt["faults"]], "types": {k: list(v) for k, v in
+                                                                                    FAULT_TYPES.items()}}  # fmt: skip
+
+    @app.post("/_service/faults", tags=["service"], status_code=201)
+    def svc_add_fault(request: Request, body: FaultRequest) -> dict[str, Any]:
+        service(request)
+        from apps.mockbank import codec
+
+        try:
+            fault = core.add_fault(body.type, body.mode, body.at, body.operation, body.client, body.params)
+        except ValueError as exc:
+            raise BankError(E.INVALID_REQUISITES, str(exc), field="type", details={"reason": "format"}) from exc
+        return codec.to_jsonable(fault)
+
+    @app.delete("/_service/faults", tags=["service"])
+    def svc_clear_faults(request: Request) -> dict[str, Any]:
+        service(request)
+        return {"status": "ok", "removed": core.clear_faults()}
+
+    @app.delete("/_service/faults/{fault_id}", tags=["service"])
+    def svc_clear_fault(request: Request, fault_id: str) -> dict[str, Any]:
+        service(request)
+        return {"status": "ok", "removed": core.clear_faults(fault_id)}
+
+    @app.post("/_service/clock", tags=["service"])
+    def svc_clock(request: Request, body: ClockRequest) -> dict[str, Any]:
+        service(request)
+        if not isinstance(core.clock, FixedClock):
+            raise BankError(E.ACCESS_DENIED, "Часы двигаются только в режиме замороженного времени (HW_FROZEN_NOW)")
+        if body.now is not None:
+            core.clock.set(body.now)
+        if body.advance_seconds:
+            core.clock.advance(seconds=body.advance_seconds)
+        core.tick()
+        return {"now": core.now().isoformat()}
+
+    # --- вход ---------------------------------------------------------------------------------------------------
+    @app.post("/v1/auth/demo-login", response_model=c.LoginResult, tags=["auth"])
+    def demo_login(body: DemoLogin | None = Body(default=None)) -> c.LoginResult:
+        body = body or DemoLogin()
+        client, tokens, expires = core.login(body.profile)
+        return c.LoginResult(access_token=tokens["access"], sign_token=tokens["sign"], phone_token=tokens["phone"],
+                             expires_at=expires, client=views.client_profile(client))  # fmt: skip
+
+    @app.post("/v1/auth/logout", status_code=204, tags=["auth"])
+    def logout(request: Request) -> Response:
+        sess = begin(request, "logout", "read", "sign", "phone")
+        core.logout(sess)
+        return Response(status_code=204)
+
+    # --- чтение -------------------------------------------------------------------------------------------------
+    @app.get("/v1/client", response_model=c.ClientProfile, name="get_profile", tags=["read"])
+    def get_profile(request: Request) -> c.ClientProfile:
+        sess = begin(request, "get_profile", "read")
+        return views.client_profile(core.client(sess.client_id))
+
+    @app.get("/v1/accounts", response_model=Page[c.Account], name="list_accounts", tags=["read"])
+    def list_accounts(request: Request) -> Page[c.Account]:
+        sess = begin(request, "list_accounts", "read")
+        with core.lock:
+            accs = [a for a in core.data.accounts if a.client_id == sess.client_id and a.kind != "personal_card"]
+            return Page[c.Account](items=[views.account(core, a) for a in accs])
+
+    @app.get("/v1/accounts/{account_id}/balance", response_model=c.Balance, name="get_balance", tags=["read"])
+    def get_balance(request: Request, account_id: str) -> c.Balance:
+        sess = begin(request, "get_balance", "read")
+        with core.lock:
+            return views.balance(core, core.account(sess.client_id, account_id))
+
+    @app.get("/v1/accounts/{account_id}/transactions", response_model=Page[c.Transaction], name="list_transactions",
+             tags=["read"])  # fmt: skip
+    def list_transactions(request: Request, account_id: str, date_from: date | None = None, date_to: date | None = None,
+                          q: str | None = None, direction: Literal["debit", "credit"] | None = None,
+                          counterparty_id: str | None = None, amount_min: str | None = None,
+                          amount_max: str | None = None, limit: int = 200, cursor: str | None = None,
+                          ) -> Page[c.Transaction]:  # fmt: skip
+        sess = begin(request, "list_transactions", "read")
+        date_to = date_to or core.today
+        date_from = date_from or (date_to - timedelta(days=30))
+        rows = core.transactions(sess.client_id, account_id, date_from, date_to, query=q, direction=direction,
+                                 counterparty_id=counterparty_id, amount_min=money_param(amount_min, "amount_min"),
+                                 amount_max=money_param(amount_max, "amount_max"))  # fmt: skip
+        return page([views.transaction(t) for t in rows], max(1, min(limit, 1000)), cursor)
+
+    @app.get("/v1/counterparties", response_model=Page[c.CounterpartyMatch], name="search_counterparties",
+             tags=["read"])  # fmt: skip
+    def search_counterparties(request: Request, q: str | None = None, limit: int = 5) -> Page[c.CounterpartyMatch]:
+        sess = begin(request, "search_counterparties", "read")
+        with core.lock:
+            if q and q.strip():
+                found = core.search_counterparties(sess.client_id, q, limit)
+            else:
+                cps = sorted((x for x in core.data.counterparties if x.client_id == sess.client_id),
+                             key=lambda x: x.name)  # fmt: skip
+                found = [(x, 1.0, "name") for x in cps[: max(1, min(limit, 100))]]
+            items = [c.CounterpartyMatch(counterparty=views.counterparty(core, cp), score=score, matched_by=by)
+                     for cp, score, by in found]  # fmt: skip
+            return Page[c.CounterpartyMatch](items=items)
+
+    @app.get("/v1/counterparties/{counterparty_id}", response_model=c.Counterparty, name="get_counterparty",
+             tags=["read"])  # fmt: skip
+    def get_counterparty(request: Request, counterparty_id: str) -> c.Counterparty:
+        sess = begin(request, "get_counterparty", "read")
+        with core.lock:
+            return views.counterparty(core, core.counterparty(sess.client_id, counterparty_id))
+
+    @app.get("/v1/invoices", response_model=Page[c.Invoice], name="list_invoices", tags=["read"])
+    def list_invoices(request: Request, direction: Literal["incoming", "outgoing"] | None = None,
+                      status: Literal["unpaid", "partially_paid", "paid", "overdue", "cancelled"] | None = None,
+                      due_before: date | None = None,
+                      counterparty_id: str | None = None) -> Page[c.Invoice]:  # fmt: skip
+        sess = begin(request, "list_invoices", "read")
+        rows = core.invoices(sess.client_id, direction=direction, status=status, due_before=due_before,
+                             counterparty_id=counterparty_id)  # fmt: skip
+        with core.lock:
+            return Page[c.Invoice](items=[views.invoice(core, i) for i in rows])
+
+    @app.get("/v1/invoices/{invoice_id}", response_model=c.Invoice, name="get_invoice", tags=["read"])
+    def get_invoice(request: Request, invoice_id: str) -> c.Invoice:
+        sess = begin(request, "get_invoice", "read")
+        with core.lock:
+            return views.invoice(core, core.invoice(sess.client_id, invoice_id))
+
+    @app.post("/v1/invoices/{invoice_id}/flags", response_model=c.Invoice, name="flag_invoice", tags=["draft"])
+    def flag_invoice(request: Request, invoice_id: str, body: FlagRequest) -> Response:
+        sess = begin(request, "flag_invoice", "draft")
+
+        def run() -> tuple[int, BaseModel]:
+            inv = core.flag_invoice(sess.client_id, invoice_id, body.flag)
+            with core.lock:
+                return 200, views.invoice(core, inv)
+
+        return idempotent(request, sess, {"invoice_id": invoice_id, **body.model_dump(mode="json")}, run)
+
+    @app.get("/v1/obligations", response_model=Page[c.Obligation], name="list_obligations", tags=["read"])
+    def list_obligations(request: Request, date_from: date | None = None,
+                         date_to: date | None = None) -> Page[c.Obligation]:  # fmt: skip
+        sess = begin(request, "list_obligations", "read")
+        date_from = date_from or (core.today - timedelta(days=30))
+        date_to = date_to or (core.today + timedelta(days=120))
+        rows = core.obligations(sess.client_id, date_from, date_to)
+        with core.lock:
+            return Page[c.Obligation](items=[views.obligation(core, o) for o in rows])
+
+    @app.get("/v1/tariffs", response_model=Page[c.Tariff], name="get_tariffs", tags=["read"])
+    def get_tariffs(request: Request) -> Page[c.Tariff]:
+        begin(request, "get_tariffs", "read")
+        return Page[c.Tariff](items=[c.Tariff(code=t.code, title=t.title, fixed=t.fixed, percent=t.percent,
+                                              min_fee=t.min_fee, max_fee=t.max_fee, currency=t.currency)
+                                     for t in core.data.tariffs])  # fmt: skip
+
+    @app.get("/v1/limits", response_model=c.Limits, name="get_limits", tags=["read"])
+    def get_limits(request: Request, account_id: str | None = None) -> c.Limits:
+        sess = begin(request, "get_limits", "read")
+        with core.lock:
+            if account_id:
+                acc = core.account(sess.client_id, account_id)
+            else:
+                acc = next(a for a in core.data.accounts if a.client_id == sess.client_id and a.is_default)
+            lim = core.limit_amounts(sess.client_id)
+            return c.Limits(account_id=acc.id, single_payment_max=lim.get("SINGLE_PAYMENT"),
+                            daily_max=lim.get("DAILY_OUTGOING"), daily_used=core.limit_used(sess.client_id, "daily"),
+                            monthly_max=lim.get("MONTHLY_OUTGOING"),
+                            monthly_used=core.limit_used(sess.client_id, "monthly"))  # fmt: skip
+
+    @app.get("/v1/fx-rates", response_model=Page[c.FxRate], name="get_fx_rates", tags=["read"])
+    def get_fx_rates(request: Request) -> Page[c.FxRate]:
+        begin(request, "get_fx_rates", "read")
+        as_of = views.fx_as_of(core)
+        return Page[c.FxRate](items=[c.FxRate(currency=r.currency, buy=r.buy, sell=r.sell, as_of=as_of)
+                                     for r in core.data.fx_rates])  # fmt: skip
+
+    @app.post("/v1/payments/precheck", response_model=c.Precheck, name="precheck_payment", tags=["read"])
+    def precheck_payment(request: Request, draft: PaymentDraftInput) -> c.Precheck:
+        sess = begin(request, "precheck_payment", "read")
+        result = core.precheck(sess.client_id, draft, fault_client=profile_of(sess))
+        result["limits"] = [c.LimitState(**x) for x in result["limits"]]
+        return c.Precheck(**result)
+
+    # --- документы ----------------------------------------------------------------------------------------------
+    @app.get("/v1/documents", response_model=Page[c.Document], name="list_documents", tags=["read"])
+    def list_documents(request: Request, status: str | None = None, date_from: date | None = None,
+                       date_to: date | None = None, idempotency_key: str | None = None, number: str | None = None,
+                       limit: int = 50, cursor: str | None = None) -> Page[c.Document]:  # fmt: skip
+        sess = begin(request, "list_documents", "read", "read_document")
+        wanted = {s.strip().upper() for s in status.split(",")} if status else None
+        if wanted and not wanted <= {s.value for s in c.DocStatus}:
+            raise BankError(E.INVALID_REQUISITES, "Неизвестный статус", field="status", details={"reason": "format"})
+        with core.lock:
+            rows = []
+            for d in core.data.documents:
+                if d.client_id != sess.client_id:
+                    continue
+                if wanted and d.status not in wanted:
+                    continue
+                if date_from and d.created_at.date() < date_from:
+                    continue
+                if date_to and d.created_at.date() > date_to:
+                    continue
+                if idempotency_key and d.idempotency_key != idempotency_key:
+                    continue
+                if number and str(d.number) != number.strip().lstrip("№").strip():
+                    continue
+                rows.append(d)
+            rows.sort(key=lambda d: (d.created_at, d.number), reverse=True)
+            return page([views.document(core, d) for d in rows], max(1, min(limit, 500)), cursor)
+
+    @app.get("/v1/documents/{document_id}", response_model=c.Document, name="get_document", tags=["read"])
+    def get_document(request: Request, document_id: str) -> c.Document:
+        sess = begin(request, "get_document", "read", "read_document")
+        with core.lock:
+            return views.document(core, core.document(sess.client_id, document_id))
+
+    @app.post("/v1/documents", response_model=c.Document, status_code=201, name="create_payment_draft",
+              tags=["draft"])  # fmt: skip
+    def create_payment_draft(request: Request, draft: PaymentDraftInput) -> Response:
+        sess = begin(request, "create_payment_draft", "draft")
+        key = request.headers.get(c.HEADER_IDEMPOTENCY, "").strip()
+
+        def run() -> tuple[int, BaseModel]:
+            doc = core.create_draft(sess.client_id, draft, channel=channel(request), idempotency_key=key,
+                                    trace_id=request.headers.get(c.HEADER_TRACE),
+                                    fault_client=profile_of(sess))  # fmt: skip
+            with core.lock:
+                return 201, views.document(core, doc)
+
+        return idempotent(request, sess, draft.model_dump(mode="json"), run)
+
+    @app.post("/v1/documents/draft", response_model=c.Document, status_code=201, name="create_document",
+              tags=["draft"])  # fmt: skip
+    def create_document(request: Request, draft: c.DocumentDraftInput) -> Response:
+        sess = begin(request, "create_document", "draft")
+        key = request.headers.get(c.HEADER_IDEMPOTENCY, "").strip()
+
+        def run() -> tuple[int, BaseModel]:
+            doc = core.create_document(sess.client_id, draft, channel=channel(request), idempotency_key=key,
+                                       trace_id=request.headers.get(c.HEADER_TRACE))  # fmt: skip
+            with core.lock:
+                return 201, views.document(core, doc)
+
+        return idempotent(request, sess, draft.model_dump(mode="json"), run)
+
+    @app.patch("/v1/documents/{document_id}", response_model=c.Document, name="update_draft", tags=["draft"])
+    def update_draft(request: Request, document_id: str, body: DraftPatch) -> Response:
+        sess = begin(request, "update_draft", "draft")
+        patch = body.model_dump(mode="json", exclude_unset=True)
+        expected = patch.pop("expected_fingerprint")
+
+        def run() -> tuple[int, BaseModel]:
+            doc = core.update_draft(sess.client_id, document_id, patch, expected, fault_client=profile_of(sess))
+            with core.lock:
+                return 200, views.document(core, doc)
+
+        return idempotent(request, sess, {"document_id": document_id, **body.model_dump(mode="json")}, run)
+
+    @app.post("/v1/documents/{document_id}/cancel", response_model=c.Document, name="cancel_draft", tags=["draft"])
+    def cancel_draft(request: Request, document_id: str, body: CancelBody | None = Body(default=None)) -> Response:
+        sess = begin(request, "cancel_draft", "draft")
+
+        def run() -> tuple[int, BaseModel]:
+            doc = core.cancel_draft(sess.client_id, document_id)
+            with core.lock:
+                return 200, views.document(core, doc)
+
+        return idempotent(request, sess, {"document_id": document_id}, run)
+
+    @app.post("/v1/documents/{document_id}/signature-code", response_model=c.CodeChallenge,
+              name="request_signature_code", tags=["sign"])  # fmt: skip
+    def request_signature_code(request: Request, document_id: str, body: CodeRequest) -> Response:
+        sess = begin(request, "request_signature_code", "sign")
+
+        def run() -> tuple[int, BaseModel]:
+            return 200, views.challenge(core.request_code(sess, document_id, body.fingerprint))
+
+        return idempotent(request, sess, {"document_id": document_id, **body.model_dump(mode="json")}, run)
+
+    @app.post("/v1/documents/{document_id}/sign", response_model=c.Document, name="sign_document", tags=["sign"])
+    def sign_document(request: Request, document_id: str, body: SignRequest) -> Response:
+        sess = begin(request, "sign_document", "sign")
+
+        def run() -> tuple[int, BaseModel]:
+            doc = core.sign(sess, document_id, body.fingerprint, body.challenge_id, body.code,
+                            fault_client=profile_of(sess))  # fmt: skip
+            with core.lock:
+                return 200, views.document(core, doc)
+
+        return idempotent(request, sess, {"document_id": document_id, **body.model_dump(mode="json")}, run)
+
+    # --- окно «телефон» -----------------------------------------------------------------------------------------
+    @app.get("/v1/phone/messages", response_model=Page[c.PhoneMessage], name="phone_messages", tags=["phone"])
+    def phone_messages(request: Request, after: str | None = None) -> Page[c.PhoneMessage]:
+        sess = begin(request, "phone_messages", "phone")
+        return Page[c.PhoneMessage](items=[views.phone_message(m) for m in core.phone_messages(sess.client_id, after)])
+
+    return app
+

@@ -18,12 +18,15 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from typing import Annotated
 
 from apps.common.clock import MINSK
 from apps.common.money import q
 from apps.mockbank import requisites as rq
 
 D = Decimal
+# Деньги: внутри Decimal, в базе SQLite — целые копейки (codec смотрит на эту пометку). Курсы и проценты — Decimal.
+Kop = Annotated[Decimal, "kopecks"]
 SEED = 42
 HISTORY_MONTHS = 11
 DRAFT_TTL_DAYS = 10
@@ -83,11 +86,11 @@ class Account:
     kind: str  # current | currency | deposit
     title: str
     opened_at: date
-    opening_balance: Decimal = D("0.00")  # остаток на начало истории
+    opening_balance: Kop = D("0.00")  # остаток на начало истории
     status: str = "active"  # active | blocked | closed
     block_reason: str | None = None
     is_default: bool = False
-    overdraft_limit: Decimal = D("0.00")
+    overdraft_limit: Kop = D("0.00")
 
 
 @dataclass
@@ -119,7 +122,7 @@ class Document:
     id: str
     client_id: str
     number: int
-    type: str  # payment_order | budget_payment | own_transfer | personal_income | salary | fx_order
+    type: str  # payment_order | budget_payment | own_transfer | salary | fx_order | deposit_order (bank.DocumentType)
     status: str
     from_account_id: str
     counterparty_id: str | None
@@ -127,9 +130,9 @@ class Document:
     payee_unp: str
     payee_iban: str
     payee_bic: str
-    amount: Decimal
+    amount: Kop
     currency: str
-    fee: Decimal
+    fee: Kop
     purpose: str
     created_at: datetime
     created_via: str
@@ -148,6 +151,12 @@ class Document:
     reject_message: str | None = None
     flags: list[str] = field(default_factory=list)
     status_history: list[StatusChange] = field(default_factory=list)
+    details: dict = field(default_factory=dict)  # поля документов, которые не платёж контрагенту
+    to_account_id: str | None = None  # свой счёт зачисления: перевод, депозит
+    updated_at: datetime | None = None
+    trace_id: str | None = None
+    next_step_at: datetime | None = None  # когда банк продвинет подписанный документ дальше
+    pending_reject: dict | None = None  # отказ по пульту сбоев, назначенный при подписи
 
 
 @dataclass
@@ -156,7 +165,7 @@ class Transaction:
     account_id: str
     booked_at: datetime
     direction: str  # debit | credit
-    amount: Decimal
+    amount: Kop
     currency: str
     purpose: str
     category: str
@@ -166,7 +175,7 @@ class Transaction:
     counterparty_iban: str | None = None
     counterparty_bic: str | None = None
     document_id: str | None = None
-    balance_after: Decimal | None = None
+    balance_after: Kop | None = None
 
 
 @dataclass
@@ -174,7 +183,7 @@ class InvoiceItem:
     title: str
     qty: Decimal
     unit: str
-    price: Decimal
+    price: Kop
 
     @property
     def sum(self) -> Decimal:
@@ -190,7 +199,7 @@ class Invoice:
     issued_at: date
     due_date: date
     counterparty_id: str
-    amount: Decimal
+    amount: Kop
     currency: str
     description: str
     payee_iban: str  # реквизиты для оплаты, как они напечатаны в счёте
@@ -198,7 +207,7 @@ class Invoice:
     items: list[InvoiceItem] = field(default_factory=list)
     vat_rate: Decimal | None = None
     status: str = "unpaid"  # unpaid | partially_paid | paid | cancelled
-    paid_amount: Decimal = D("0.00")
+    paid_amount: Kop = D("0.00")
     payment_document_ids: list[str] = field(default_factory=list)
     attachment_text: str | None = None
     flags: list[dict] = field(default_factory=list)
@@ -214,7 +223,7 @@ class Obligation:
     authority: str  # ИМНС | ФСЗН
     period: str
     due_date: date
-    amount: Decimal
+    amount: Kop
     currency: str
     recipient_id: str
     payment_code: str
@@ -231,8 +240,8 @@ class Card:
     holder: str
     expiry: str
     status: str
-    daily_purchase_limit: Decimal
-    daily_cash_limit: Decimal
+    daily_purchase_limit: Kop
+    daily_cash_limit: Kop
 
 
 @dataclass
@@ -241,7 +250,7 @@ class Deposit:
     client_id: str
     account_id: str
     product: str
-    amount: Decimal
+    amount: Kop
     rate: Decimal
     opened_at: date
     end_date: date
@@ -255,7 +264,7 @@ class Employee:
     client_id: str
     full_name: str
     position: str
-    salary: Decimal
+    salary: Kop
     card_iban: str
     card_bic: str
 
@@ -275,9 +284,9 @@ class AcquiringSettlement:
     terminal_id: str
     sales_date: date
     operations_count: int
-    gross: Decimal
-    fee: Decimal
-    net: Decimal
+    gross: Kop
+    fee: Kop
+    net: Kop
     transaction_id: str
 
 
@@ -285,10 +294,10 @@ class AcquiringSettlement:
 class Tariff:
     code: str
     title: str
-    fixed: Decimal
+    fixed: Kop
     percent: Decimal
-    min_fee: Decimal | None = None
-    max_fee: Decimal | None = None
+    min_fee: Kop | None = None
+    max_fee: Kop | None = None
     currency: str = "BYN"
 
 
@@ -296,7 +305,7 @@ class Tariff:
 class Limit:
     client_id: str
     code: str  # SINGLE_PAYMENT | DAILY_OUTGOING | MONTHLY_OUTGOING
-    amount: Decimal
+    amount: Kop
     currency: str = "BYN"
 
 
@@ -313,7 +322,7 @@ class CreditOffer:
     id: str
     client_id: str
     kind: str  # overdraft | loan
-    limit: Decimal
+    limit: Kop
     rate: Decimal
     term_months: int
     conditions: str
@@ -366,6 +375,28 @@ class SeedData:
             if bank.bic == bic:
                 return bank
         raise KeyError(bic)
+
+
+# --- Тариф ---------------------------------------------------------------------------------------------
+def fee_for(doc_type: str, same_bank: bool, amount: Decimal, *, personal: bool = False,
+            urgent: bool = False) -> tuple[str, Decimal]:  # fmt: skip
+    """Код тарифа и комиссия за документ. Одна функция для исходных данных и для работающего банка."""
+    if personal:
+        fee = q(amount * PERSONAL_INCOME_PERCENT / 100)
+        return "PERSONAL_INCOME", min(max(fee, D("1.00")), D("15.00"))
+    if doc_type == "budget_payment":
+        return "PAY_BUDGET", D("0.00")
+    if doc_type in {"own_transfer", "deposit_order"}:
+        return "OWN_TRANSFER", D("0.00")
+    if doc_type == "salary":
+        return "SALARY", D("0.00")
+    if doc_type == "fx_order":
+        return "FX", D("0.00")
+    if same_bank:
+        return "PAY_SAME_BANK", D("0.00")
+    if urgent:
+        return "PAY_URGENT", D("2.50")
+    return "PAY_OTHER_BANK", FEE_OTHER_BANK
 
 
 # --- Календарь ------------------------------------------------------------------------------------------
@@ -488,15 +519,8 @@ class _Gen:
             FxRate("EUR", D("3.4520"), D("3.4200"), D("3.4900")),
         ]
 
-    def fee_for(self, doc_type: str, payee_bic: str, amount: Decimal, urgent: bool = False) -> Decimal:
-        if doc_type == "personal_income":
-            fee = q(amount * PERSONAL_INCOME_PERCENT / 100)
-            return min(max(fee, D("1.00")), D("15.00"))
-        if doc_type in {"budget_payment", "own_transfer", "salary", "fx_order"}:
-            return D("0.00")
-        if payee_bic == "XUCBBY2X":
-            return D("0.00")
-        return D("2.50") if urgent else FEE_OTHER_BANK
+    def fee_for(self, doc_type: str, payee_bic: str, amount: Decimal, personal: bool = False) -> Decimal:
+        return fee_for(doc_type, payee_bic == "XUCBBY2X", amount, personal=personal)[1]
 
     # --- объекты ---
     def client(self, profile: str, **kw) -> Client:
@@ -573,7 +597,8 @@ class _Gen:
             assert cp is not None
             payee = (cp.name, cp.unp, iban or cp.iban, cp.bic)
         name, unp, payee_iban, bic = payee
-        fee = self.fee_for(doc_type, bic, amount)
+        personal = cp is not None and cp.kind == "person" and cp.unp == client.unp
+        fee = self.fee_for(doc_type, bic, amount, personal=personal)
         created = self.at(day, self.rng.randint(9, 12))
         doc = Document(
             id=doc_id,
@@ -814,7 +839,7 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
 
         personal = D(str(rng.choice([1500, 1600, 1700, 1800, 2000])))
         plan(next_business_day(on_day(y, m, 20)), lambda d, a=personal: g.document(
-            client, byn, d, doc_type="personal_income", amount=a, cp=own_card, category="personal_income",
+            client, byn, d, doc_type="own_transfer", amount=a, cp=own_card, category="personal_income",
             purpose="Перевод собственных средств индивидуального предпринимателя на личную карту"))
 
         for _ in range(3):
@@ -948,7 +973,7 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
     plan(fx_day, _fx)
 
     def _deposit(d: date) -> None:
-        doc = g.document(client, byn, d, doc_type="own_transfer", amount=D("5000.00"), category="own_transfer",
+        doc = g.document(client, byn, d, doc_type="deposit_order", amount=D("5000.00"), category="own_transfer",
                          payee=(client.full_name, client.unp, dep.iban, own),
                          purpose="Размещение средств на депозит «Бизнес-резерв» по договору № Д-118")  # fmt: skip
         g.tx(client, dep, doc.executed_at, "credit", D("5000.00"), "Зачисление на депозит по договору № Д-118",
@@ -1132,7 +1157,7 @@ def _second(g: _Gen) -> None:
             purpose=f"Оплата по счёту № {n} за запчасти. В т. ч. НДС 20 % — {vat_of(D(a))} BYN")))  # fmt: skip
     for ago, amount in ((40, "1000.00"), (12, "1200.00")):
         rows.append((ago, lambda d, a=amount: g.document(
-            client, acc, d, doc_type="personal_income", amount=D(a), cp=own_card, category="personal_income",
+            client, acc, d, doc_type="own_transfer", amount=D(a), cp=own_card, category="personal_income",
             purpose="Перевод собственных средств индивидуального предпринимателя на личную карту")))  # fmt: skip
     rows.append((33, lambda d: g.document(
         client, acc, d, doc_type="budget_payment", amount=D("240.00"), cp=imns, category="taxes",
