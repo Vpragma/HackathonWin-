@@ -220,8 +220,9 @@ def test_catalog_draft_has_document_and_confirmation(no):
         assert item["confirm"] == "button", f"№ {no}"
         return
     assert item["document"] in DocumentType.__args__
-    # Р-25: способ подтверждения ставит банк по типу документа; у карты в каталоге — блокировка.
-    details = {"action": "block"} if item["document"] == "card_action" else None
+    # Р-25, Р-41: способ подтверждения ставит банк по типу документа; у карты в каталоге — блокировка,
+    # у правила — создание (удаление правила идёт кодом).
+    details = {"card_action": {"action": "block"}, "assistant_rule": {"action": "create"}}.get(item["document"])
     assert confirmation_for(item["document"], details) == item["confirm"], f"№ {no}: не по Р-25"
 
 
@@ -271,6 +272,8 @@ def _literal_values(model, field_name):
         ("own_transfer_kind", "OwnTransferDetails", "kind"),
         ("fx_amount_side", "FxOrderDetails", "amount_side"),
         ("request_kind", "RequestDetails", "kind"),
+        ("rule_action", "AssistantRuleDetails", "action"),
+        ("reminder_action", "AssistantReminderDetails", "action"),
     ],
 )
 def test_wave2_values_have_labels(section, model_path, field_name):
@@ -279,3 +282,13 @@ def test_wave2_values_have_labels(section, model_path, field_name):
     labels = UI["dictionaries"][section]
     missing = [v for v in values if not labels.get(v, "").strip()]
     assert values and missing == [], f"dictionaries.{section}: нет подписи для {missing}"
+
+
+def test_rule_kinds_have_labels():
+    import typing
+
+    wave2 = pytest.importorskip("apps.common.bank_wave2")
+    annotation = wave2.AssistantRuleDetails.model_fields["kind"].annotation
+    kinds = [v for arg in typing.get_args(annotation) for v in typing.get_args(arg)]
+    labels = UI["dictionaries"]["rule_kind"]
+    assert kinds and all(labels.get(k, "").strip() for k in kinds), kinds
