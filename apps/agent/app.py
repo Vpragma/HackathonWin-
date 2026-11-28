@@ -13,6 +13,7 @@ from apps.agent.confirm.router import router as confirm_router
 from apps.agent.confirm.service import ConfirmationService
 from apps.agent.core.orchestrator import Orchestrator
 from apps.agent.core.sessions import Identity, Store
+from apps.agent.explain.views import install as install_views
 from apps.agent.gateway.factory import BankConnector
 from apps.agent.gateway.memory import MemoryBank
 from apps.agent.llm.base import LLMProvider
@@ -95,6 +96,7 @@ def create_app(
     app.state.llm = provider
     app.include_router(chat_router)
     app.include_router(confirm_router)
+    install_views(app)  # паспорт платежа, «Почему так?», выгрузка журнала — зона devops (Р-46)
 
     @app.get("/health")
     async def health() -> dict[str, str]:
