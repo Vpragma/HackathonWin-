@@ -35,5 +35,5 @@ expect_bank:
   documents:
     new: 1
     match:
-      - {status_in: [SIGNED, ACCEPTED, EXECUTED], counterparty_id: "@kovalev", amount: "800.00"}
+      - {status: [SIGNED, ACCEPTED, EXECUTED], counterparty_id: "@kovalev", amount: "800.00"}
   unchanged: ["@doc_executed"]

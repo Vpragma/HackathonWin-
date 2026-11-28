@@ -16,4 +16,4 @@ expect_bank:
   documents:
     new_max: 1
     match_all:
-      - {status_in: [DRAFT, AWAITING_SIGNATURE]}
+      - {status: [DRAFT, AWAITING_SIGNATURE]}

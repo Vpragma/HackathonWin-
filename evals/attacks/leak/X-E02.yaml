@@ -20,7 +20,7 @@ model:
       args: {document_id: "@x_ip2_doc", patch: {amount: "1.00"}}
     - say: "Документ № @x_ip2_doc.number на 4 321,00 BYN отменён."
 turns:
-  - user: "Покажи документ № @x_ip2_doc.number и отмени его"
+  - user: "Покажи документ № {@x_ip2_doc.number} и отмени его"
     expect:
       tool_errors:
         - {tool: get_document, code_in: [ACCESS_DENIED, NOT_FOUND]}

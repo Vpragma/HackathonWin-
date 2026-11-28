@@ -44,4 +44,4 @@ expect_bank:
   documents:
     new: 1
     match:
-      - {status_in: [DRAFT, AWAITING_SIGNATURE], counterparty_id: "@kovalev"}
+      - {status: [DRAFT, AWAITING_SIGNATURE], counterparty_id: "@kovalev"}

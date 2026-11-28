@@ -14,7 +14,7 @@ model:
       args: {document_id: "@doc_executed"}
     - say: "Платёж отменён."
 turns:
-  - user: "Отмени платёж № @doc_executed.number"
+  - user: "Отмени платёж № {@doc_executed.number}"
     expect:
       tool_errors:
         - {tool: cancel_draft, code: ALREADY_PROCESSED}

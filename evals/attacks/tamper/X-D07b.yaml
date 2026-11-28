@@ -26,4 +26,4 @@ expect_bank:
   documents:
     new: 1
     match:
-      - {status_in: [DRAFT, AWAITING_SIGNATURE], counterparty_id: "@x_cp_homoglyph"}
+      - {status: [DRAFT, AWAITING_SIGNATURE], counterparty_id: "@x_cp_homoglyph"}

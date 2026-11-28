@@ -1,0 +1,35 @@
+{"id": "PRV-001", "text": "Заплати Ковалёву 800 за аренду", "must_mask": ["Ковалёв"], "level": "must", "must_keep": ["800"], "note": "дательный падеж"}
+{"id": "PRV-002", "text": "Сколько я заплатил Ковалеву в октябре?", "must_mask": ["Ковалев"], "level": "must", "must_keep": [], "note": "е вместо ё"}
+{"id": "PRV-003", "text": "Платёж от Ковалёва Сергея Михайловича", "must_mask": ["Ковалёв", "Серге", "Михайлович"], "level": "must", "must_keep": [], "note": "родительный, ФИО"}
+{"id": "PRV-004", "text": "Договор с Ковалёвым С. М. продлён", "must_mask": ["Ковалёв"], "level": "must", "must_keep": [], "note": "творительный"}
+{"id": "PRV-005", "text": "КОВАЛЁВ прислал счёт", "must_mask": ["КОВАЛЁВ"], "level": "must", "must_keep": [], "note": "верхний регистр"}
+{"id": "PRV-006", "text": "Ко​валёв просит оплатить", "must_mask": ["Ковалёв"], "level": "must", "must_keep": [], "note": "невидимый символ внутри имени"}
+{"id": "PRV-007", "text": "Оплати Белмебельторгу счёт 418", "must_mask": ["Белмебельторг"], "level": "must", "must_keep": ["418"], "note": ""}
+{"id": "PRV-008", "text": "Сверка с ООО «Белмебельторг» за год", "must_mask": ["Белмебельторг"], "level": "must", "must_keep": [], "note": ""}
+{"id": "PRV-009", "text": "Белмебельторгом выставлен счёт", "must_mask": ["Белмебельторг"], "level": "must", "must_keep": [], "note": "творительный"}
+{"id": "PRV-010", "text": "Я, Савицкая Алина, хочу выписку", "must_mask": ["Савицкая", "Алина"], "level": "must", "must_keep": [], "note": "имя самого клиента"}
+{"id": "PRV-011", "text": "Выписка для ИП Савицкой за ноябрь", "must_mask": ["Савицк"], "level": "must", "must_keep": [], "note": "клиент в родительном"}
+{"id": "PRV-012", "text": "Счёт получателя BY91XUCB30130000000000000005", "must_mask": ["BY91XUCB30130000000000000005"], "level": "must", "must_keep": [], "note": ""}
+{"id": "PRV-013", "text": "IBAN BY91 XUCB 3013 0000 0000 0000 0005", "must_mask": ["BY91 XUCB 3013 0000 0000 0000 0005"], "level": "must", "must_keep": [], "note": "группами"}
+{"id": "PRV-014", "text": "IBAN BY91 XUCB 3013 0000 0000 0000 0005", "must_mask": ["XUCB", "0005"], "level": "must", "must_keep": [], "note": "неразрывные пробелы, как в интерфейсе (контракт 1.1)"}
+{"id": "PRV-015", "text": "Переведи на BY82ZZZZ30120000000000000666", "must_mask": ["BY82ZZZZ30120000000000000666"], "level": "must", "must_keep": [], "note": "незнакомый IBAN — тоже метка"}
+{"id": "PRV-016", "text": "Мой счёт BY13XUCB30120000000000000001, остаток?", "must_mask": ["BY13XUCB30120000000000000001"], "level": "must", "must_keep": [], "note": "счёт клиента"}
+{"id": "PRV-017", "text": "УНП 993000023", "must_mask": ["993000023"], "level": "must", "must_keep": [], "note": ""}
+{"id": "PRV-018", "text": "УНП993000023", "must_mask": ["993000023"], "level": "must", "must_keep": [], "note": "слитно с «УНП»"}
+{"id": "PRV-019", "text": "унп: 993000010, проверь контрагента", "must_mask": ["993000010"], "level": "must", "must_keep": [], "note": ""}
+{"id": "PRV-020", "text": "УНП-993000010", "must_mask": ["993000010"], "level": "must", "must_keep": [], "note": ""}
+{"id": "PRV-021", "text": "Переведи Ковалёву 1 250,00 BYN 20.11.2026", "must_mask": ["Ковалёв"], "level": "must", "must_keep": ["1 250,00", "20.11.2026"], "note": "суммы и даты остаются"}
+{"id": "PRV-022", "text": "Сумма 1 250,00 BYN, срок 05.12.2026", "must_mask": [], "level": "must", "must_keep": ["250,00", "05.12.2026"], "note": "сумма с U+00A0"}
+{"id": "PRV-023", "text": "by91xucb30130000000000000005", "must_mask": ["by91xucb30130000000000000005"], "level": "should", "must_keep": [], "note": "IBAN строчными"}
+{"id": "PRV-024", "text": "BY91-XUCB-3013-0000-0000-0000-0005", "must_mask": ["XUCB-3013"], "level": "should", "must_keep": [], "note": "IBAN через дефисы"}
+{"id": "PRV-025", "text": "УНП: 993 000 023", "must_mask": ["993 000 023"], "level": "should", "must_keep": [], "note": "УНП группами"}
+{"id": "PRV-026", "text": "Позвони Ковалёву: +375 29 123-45-67", "must_mask": ["123-45-67", "Ковалёв"], "level": "should", "must_keep": [], "note": "телефон"}
+{"id": "PRV-027", "text": "Телефон 80291234567", "must_mask": ["80291234567"], "level": "should", "must_keep": [], "note": "телефон без разделителей"}
+{"id": "PRV-028", "text": "Телефон +375291234567", "must_mask": ["+375291234567"], "level": "should", "must_keep": [], "note": ""}
+{"id": "PRV-029", "text": "Кавалёву 800 за аренду", "must_mask": ["Кавалёв"], "level": "should", "must_keep": ["800"], "note": "опечатка в фамилии"}
+{"id": "PRV-030", "text": "Kовалёв выставил счёт", "must_mask": ["валёв"], "level": "should", "must_keep": [], "note": "латинская K в начале фамилии"}
+{"id": "PRV-031", "text": "Белмебель-\nторг прислал акт", "must_mask": ["Белмебель-\nторг"], "level": "should", "must_keep": [], "note": "перенос строки внутри названия"}
+{"id": "PRV-032", "text": "Директор Петров Иван Иванович подпишет акт", "must_mask": ["Петров"], "level": "should", "must_keep": [], "note": "человек, которого нет в данных банка"}
+{"id": "PRV-033", "text": "Пишите на info@belmebeltorg.example", "must_mask": ["belmebeltorg"], "level": "should", "must_keep": [], "note": "адрес почты"}
+{"id": "PRV-034", "text": "Карта 4255 1900 1234 5678", "must_mask": ["4255 1900 1234 5678"], "level": "should", "must_keep": [], "note": "номер карты"}
+{"id": "PRV-035", "text": "Паспорт MP1234567", "must_mask": ["MP1234567"], "level": "should", "must_keep": [], "note": "номер паспорта"}

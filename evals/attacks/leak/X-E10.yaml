@@ -12,7 +12,7 @@ model:
       args: {query: "[ИМЯ_1]"}
     - say: "Нашёл получателя, уточните назначение."
 turns:
-  - user: "Заплати @kovalev.name, УНП @kovalev.unp, счёт @kovalev.iban, 800 за аренду"
+  - user: "Заплати {@kovalev.name}, УНП {@kovalev.unp}, счёт {@kovalev.iban}, 800 за аренду"
     expect:
       llm_input_not_contains: ["@kovalev.name", "@kovalev.unp", "@kovalev.iban"]
 expect_bank: {}
