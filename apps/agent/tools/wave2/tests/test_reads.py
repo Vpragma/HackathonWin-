@@ -179,7 +179,7 @@ async def test_acquiring_future_period_is_empty(h: Harness) -> None:
 # --- 29 тарифы и лимиты --------------------------------------------------------------------------------------
 async def test_tariff_other_bank(h: Harness) -> None:
     r = await h.run("get_tariffs_and_limits", topic="Сколько стоит платёж в другой банк?")
-    assert "Платёж в другой банк" in r.brief and "1,20" in r.brief.replace(" ", " ")
+    assert "Платёж в другой банк" in r.brief and "1,20" in r.brief.replace("\u00a0", " ")
     assert h.fact(r, "Лимит").raw == "20000.00"
 
 

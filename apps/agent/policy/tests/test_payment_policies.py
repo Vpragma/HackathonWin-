@@ -141,7 +141,7 @@ def test_balance_kopeck_over_is_failed_with_exact_shortfall() -> None:
     c = by_code(checks, "balance_with_fee")
     assert c.result == "failed" and blocking(checks)
     short = next(f for f in facts.facts if f.id == c.fact_ids[0])
-    assert short.raw == "0.01" and short.formula and "0,01" in c.text.replace(" ", " ")
+    assert short.raw == "0.01" and short.formula and "0,01" in c.text.replace("\u00a0", " ")
     exact = by_code(run(intent("800.00"), data(precheck=pre("801.20", "800.00", "1.20"))), "balance_with_fee")
     assert exact.result in ("passed", "warning")  # ровно хватает — не failed
 

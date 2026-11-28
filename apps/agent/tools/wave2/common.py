@@ -284,10 +284,17 @@ async def funds_or_error(ctx: OpContext, account: Account, total: Decimal, resul
     result.fact_ids.append(f_av.id)
     if bal.available < total:
         short = q(total - bal.available)
-        err = BankError(BankErrorCode.INSUFFICIENT_FUNDS, details={"available": f"{bal.available:.2f}",
-                                                                   "required": f"{total:.2f}", "fee": "0.00"})
-        failed = error(err, account=account.title, shortfall=money(short, bal.currency),
-                       available=money(bal.available, bal.currency), required=money(total, bal.currency))
+        err = BankError(
+            BankErrorCode.INSUFFICIENT_FUNDS,
+            details={"available": f"{bal.available:.2f}", "required": f"{total:.2f}", "fee": "0.00"},
+        )
+        failed = error(
+            err,
+            account=account.title,
+            shortfall=money(short, bal.currency),
+            available=money(bal.available, bal.currency),
+            required=money(total, bal.currency),
+        )
         f_short = ctx.facts.money(texts.label("shortfall"), short, bal.currency, step=ctx.step_id, event=ev,
                                   source="calc", derived_from=[f_av.id])  # fmt: skip
         failed.fact_ids = [f_short.id, f_av.id]

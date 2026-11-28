@@ -25,8 +25,10 @@ def test_every_catalog_phrase_reaches_its_operation(op: str, phrase: str) -> Non
 def test_specific_phrases() -> None:
     assert match("Карту украли, блокируй срочно")[0] == "manage_card"
     assert match("Закажи справку об остатках") == ("create_certificate_request", {"kind": "certificate_balance"})
-    assert match("Переведи себе на карту 2 000") == ("create_own_transfer", {"personal_income": True,
-                                                                              "amount": "2 000"})
+    assert match("Переведи себе на карту 2 000") == (
+        "create_own_transfer",
+        {"personal_income": True, "amount": "2 000"},
+    )
     op, args = match("Оплати всё со сроком до пятницы, но оставь 2 000")
     assert op == "create_payment_batch" and args == {"period": "до пятницы", "keep_min": "2 000"}
     op, args = match("Плати аренду 5-го числа каждого месяца")
