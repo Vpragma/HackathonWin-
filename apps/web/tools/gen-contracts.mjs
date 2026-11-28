@@ -1,6 +1,7 @@
 // Типы TypeScript из общих контрактов: apps/common/schemas/*.schema.json → src/contracts/*.ts.
-// Контракты ведёт lead; интерфейс их не правит, а только перегенерирует типы:  npm run gen:contracts
-// С флагом --check ничего не пишет и падает, если типы отстали от схем (так делает тест).
+// Контракты ведёт lead; интерфейс их не правит, а только перегенерирует типы. Сборка (npm run typecheck/build)
+// перегенерирует их сама: совместимое изменение контракта сборку не ломает, несовместимое ловит tsc.
+// С флагом --check ничего не пишет и падает, если типы в репозитории отстали от схем (npm run check:contracts).
 
 import { compile } from "json-schema-to-typescript";
 import { readFile, readdir, writeFile, mkdir } from "node:fs/promises";
