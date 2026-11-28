@@ -20,8 +20,8 @@ export function ChatPanel({ onBankChanged, suggestions }: { onBankChanged: () =>
   const [tooLong, setTooLong] = useState(false);
 
   const onAnswer = useCallback(
-    (answer: AgentResponse) => {
-      if (answer.pending_action || answer.pending_actions?.length) onBankChanged();
+    (_answer: AgentResponse) => {
+      onBankChanged();
     },
     [onBankChanged],
   );

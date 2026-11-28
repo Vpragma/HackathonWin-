@@ -15,7 +15,7 @@
 | `npm run dev:mock` | то же на заглушке API, без банка и помощника |
 | `npm run build` | проверка контрактов и типов (включая ключи текстов), сборка в `dist/` с CSP |
 | `npm test` | модульные тесты (Vitest) |
-| `npm run e2e` | браузерные тесты: Playwright через установленный Edge (`PW_CHANNEL=chrome` — Chrome), 1440 и 390 px; снимки — `work/screens/$SCREENS_STAGE/` |
+| `npm run test:e2e` | браузерные тесты: Playwright через установленный Edge (`PW_CHANNEL=chrome` — Chrome), 1440 и 390 px. Сам поднимает и гасит банк А, помощника (заглушка модели), сборку на настоящих сервисах и сборку на заглушке API. `e2e/mock/` — заглушка (снимки в `work/screens/mock/`), `e2e/real/` — настоящие сервисы (снимки в `work/screens/stage-1/`), тест безопасности страницы — `e2e/real/security.spec.ts` (`@security`, отключать нельзя) |
 | `npm run gen:contracts` | типы `src/contracts/*.ts` из `apps/common/schemas` после изменения контрактов |
 
 ## Устройство

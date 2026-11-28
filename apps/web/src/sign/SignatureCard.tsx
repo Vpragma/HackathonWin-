@@ -17,6 +17,8 @@ import { useNarrow } from "../components/useNarrow";
 import { DocumentPath, isFinal, pathResultText } from "./DocumentPath";
 
 type Load<T> = { status: "loading" } | { status: "error"; error: unknown } | { status: "ready"; value: T };
+/** none — у помощника проверок этого документа нет: он создан не в чате (банк, внешний клиент). */
+type ChecksLoad = Load<DocumentChecks> | { status: "none" };
 
 interface SignatureCardProps {
   documentId: string;
@@ -65,9 +67,9 @@ const BY_KEY = { agent: "sign.card.prepared_by.agent", mcp: "sign.card.prepared_
  * «Подписать» идёт в модуль подтверждения с sign_token, код человек переносит из окна «телефон» сам.
  */
 export function SignatureCard({ documentId, documentNumber, expectedFingerprint, onBankChanged, onAsk, onPrefill, pollMs = 1000, embedded = false, onDocument }: SignatureCardProps) {
-  const { api, session, expire } = useSession();
+  const { api, session, expire, expectPhone } = useSession();
   const [doc, setDoc] = useState<Load<Document>>({ status: "loading" });
-  const [checks, setChecks] = useState<Load<DocumentChecks>>({ status: "loading" });
+  const [checks, setChecks] = useState<ChecksLoad>({ status: "loading" });
   const [fpAck, setFpAck] = useState(false);
   const [phase, setPhase] = useState<SignPhase>("idle");
   const [challenge, setChallenge] = useState<CodeChallenge | null>(null);
@@ -111,7 +113,11 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
     try {
       setChecks({ status: "ready", value: await api.agent.getDocumentChecks(access, documentId) });
     } catch (err) {
-      if (!fail(err)) setChecks({ status: "error", error: err });
+      if (fail(err)) return;
+      // 404 — помощник этот документ не готовил и не проверял: говорим это честно, подпись не блокируем
+      // (банк проверяет реквизиты и остаток сам, решение — за человеком, поля перед ним).
+      if (err instanceof ApiError && err.status === 404) setChecks({ status: "none" });
+      else setChecks({ status: "error", error: err });
     }
   }, [api, access, documentId, fail]);
 
@@ -214,6 +220,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
       setChallenge(ch);
       setCode("");
       setPhase("code");
+      expectPhone();
       onBankChanged?.();
       setDoc((prev) => (prev.status === "ready" ? { status: "ready", value: { ...prev.value, status: "AWAITING_SIGNATURE" } } : prev));
       queueMicrotask(() => codeInput.current?.focus());
@@ -348,7 +355,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   const balanceAfter = checksValue?.facts?.find((f) => f.kind === "money" && /остан/i.test(f.label));
   const by = BY_KEY[d.created_via ?? "agent"];
   const signBlocked = mismatch && !fpAck;
-  const checksReady = checks.status === "ready" && !checksStale;
+  const checksReady = (checks.status === "ready" && !checksStale) || checks.status === "none";
   const canSign = !signBlocked && checksReady && phase === "idle";
   const payerIban = d.payer?.iban;
 
@@ -401,7 +408,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
               <h4 className="answer__section-title">{t("sign.warnings_title")}</h4>
               <ul>
                 {flags.map((f) => (
-                  <li key={f} className="check" data-check="warning">
+                  <li key={f} className="check check--wide" data-check="warning">
                     {t(`sign.flags.${f}` as Parameters<typeof t>[0])}
                   </li>
                 ))}
@@ -483,9 +490,14 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
 
           {checks.status === "loading" ? <p className="sign-card__muted">{t("sign.card.checks_loading")}</p> : null}
           {checksStale ? <p className="sign-card__muted" role="status">{t("sign.card.checks_stale")}</p> : null}
+          {checks.status === "none" ? (
+            <p className="check check--wide" data-check="not_checked">
+              {t("sign.card.checks_none")}
+            </p>
+          ) : null}
           {checks.status === "error" ? (
             <div className="notice notice--warn">
-              <p>{t("sign.errors.bank_unavailable")}</p>
+              <p>{t("sign.card.checks_loading")}</p>
               <button type="button" className="button button--secondary" onClick={() => void loadChecks()}>
                 {t("actions.retry")}
               </button>

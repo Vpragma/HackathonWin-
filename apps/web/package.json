@@ -18,10 +18,11 @@
     "preview": "vite preview",
     "preview:mock": "vite preview --mode mock --outDir dist-mock",
     "test": "vitest run",
-    "e2e": "playwright test",
     "test:e2e": "playwright test",
     "check": "npm run build && npm run test",
-    "check:dev-csp": "node tools/check-dev-csp.mjs"
+    "check:dev-csp": "node tools/check-dev-csp.mjs",
+    "build:e2e": "vite build --outDir dist-e2e",
+    "preview:e2e": "vite preview --outDir dist-e2e"
   },
   "dependencies": {
     "@fontsource/fira-sans": "5.3.0",

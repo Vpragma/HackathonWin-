@@ -790,3 +790,9 @@
   z-index: 1;
   margin-left: calc(-1 * (var(--route-gate-w) + var(--space-2)));
 }
+
+/* Строка проверки или предупреждения без слова результата — во всю ширину. */
+.check--wide {
+  display: block;
+  color: var(--tone);
+}

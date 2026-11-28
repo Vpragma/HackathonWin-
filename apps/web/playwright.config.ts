@@ -1,38 +1,115 @@
-import { defineConfig } from "@playwright/test";
+import { defineConfig, devices } from "@playwright/test";
+import { randomBytes } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
 
 // Браузеры не скачиваем: используем установленный Edge (или Chrome через PW_CHANNEL=chrome).
+// Все сервисы поднимает и гасит сам Playwright (webServer); порты — от базы роли dev-web (8230):
+//   банк А — база + 0, помощник — база + 1 (как в CONTRACTS.md, раздел 3),
+//   интерфейс на настоящих сервисах — база + 7, интерфейс на заглушке API — база + 8.
 const channel = process.env.PW_CHANNEL ?? "msedge";
-const portBase = Number(process.env.HW_PORT_BASE ?? 8230);
-// База + 7: не пересекается ни с сервисами (база + 0…3), ни с сервером разработки (+5) и просмотром (+6).
-const port = portBase + 7;
+const base = Number(process.env.HW_PORT_BASE ?? 8230);
+const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
+const python = path.join(repoRoot, ".venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
+
+const bankUrl = `http://127.0.0.1:${base}`;
+const agentUrl = `http://127.0.0.1:${base + 1}`;
+const realWebPort = base + 7;
+const mockWebPort = base + 8;
+
+// Служебный ключ банка (Р-37): свой на каждый прогон; уходит только банку и тестам, нигде не печатается.
+process.env.HW_BANK_SERVICE_KEY ||= randomBytes(24).toString("base64url");
+process.env.E2E_BANK_URL = bankUrl;
+
+const dataDir = path.join(repoRoot, "data", "dev-web-e2e");
+const services: Record<string, string> = {
+  ...(process.env as Record<string, string>),
+  PYTHONUTF8: "1",
+  PYTHONIOENCODING: "utf-8",
+  PYTHONPATH: repoRoot,
+  HW_PORT_BASE: String(base),
+  // Профиль роли — значит заглушка модели (Р-42): тесты не тратят деньги.
+  HW_PROFILE: "dev-web",
+  AGENT_LLM_PROVIDER: "stub",
+  HW_DATA_DIR: dataDir,
+  AGENT_DATA_DIR: path.join(dataDir, "agent"),
+  HW_BANK_URL: bankUrl,
+  HW_BANK_A_URL: bankUrl,
+  AGENT_BANK_URL: bankUrl,
+  HW_AGENT_URL: agentUrl,
+  HW_WEB_URL: `http://127.0.0.1:${realWebPort}`,
+  HW_BANK_SERVICE_KEY: process.env.HW_BANK_SERVICE_KEY,
+};
+
+const uvicorn = (module: string, port: number) => `"${python}" -m uvicorn ${module} --host 127.0.0.1 --port ${port} --no-access-log`;
+
+const desktop = { viewport: { width: 1440, height: 900 } };
+const mobile = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 
 export default defineConfig({
   testDir: "e2e",
-  timeout: 30_000,
-  expect: { timeout: 5_000 },
+  timeout: 60_000,
+  expect: { timeout: 10_000 },
   fullyParallel: false,
   workers: 1,
   retries: 0,
   reporter: [["list"]],
   outputDir: "test-results",
   use: {
-    baseURL: `http://127.0.0.1:${port}`,
     channel,
     locale: "ru-RU",
     timezoneId: "Europe/Minsk",
     trace: "off",
   },
   projects: [
-    { name: "desktop", use: { viewport: { width: 1440, height: 900 } } },
-    { name: "mobile", use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
+    // На заглушке API: быстро и детерминированно, интерфейс без сервисов.
+    { name: "desktop", testDir: "e2e/mock", use: { ...devices["Desktop Edge"], ...desktop, channel, baseURL: `http://127.0.0.1:${mockWebPort}` } },
+    { name: "mobile", testDir: "e2e/mock", use: { ...mobile, channel, baseURL: `http://127.0.0.1:${mockWebPort}` } },
+    // На настоящих банке А и помощнике (BACKLOG 1.15).
+    { name: "real-desktop", testDir: "e2e/real", use: { ...devices["Desktop Edge"], ...desktop, channel, baseURL: `http://127.0.0.1:${realWebPort}` } },
+    { name: "real-mobile", testDir: "e2e/real", use: { ...mobile, channel, baseURL: `http://127.0.0.1:${realWebPort}` } },
   ],
-  // Сервис для теста поднимает и гасит сам Playwright: сборка на заглушке API и её просмотр.
-  webServer: {
-    command: `npm run build:mock && npm run preview:mock -- --port ${port} --strictPort`,
-    url: `http://127.0.0.1:${port}/`,
-    reuseExistingServer: false,
-    timeout: 180_000,
-    stdout: "ignore",
-    stderr: "pipe",
-  },
+  webServer: [
+    {
+      name: "bank-a",
+      command: uvicorn("apps.mockbank.main:app", base),
+      cwd: repoRoot,
+      env: services,
+      url: `${bankUrl}/health`,
+      reuseExistingServer: false,
+      timeout: 120_000,
+      stdout: "ignore",
+      stderr: "pipe",
+    },
+    {
+      name: "agent",
+      command: uvicorn("apps.agent.main:app", base + 1),
+      cwd: repoRoot,
+      env: services,
+      url: `${agentUrl}/health`,
+      reuseExistingServer: false,
+      timeout: 120_000,
+      stdout: "ignore",
+      stderr: "pipe",
+    },
+    {
+      name: "web",
+      command: `npm run build:e2e && npm run preview:e2e -- --port ${realWebPort} --strictPort`,
+      env: { ...(process.env as Record<string, string>), HW_PORT_BASE: String(base), HW_BANK_URL: bankUrl, HW_AGENT_URL: agentUrl },
+      url: `http://127.0.0.1:${realWebPort}/`,
+      reuseExistingServer: false,
+      timeout: 180_000,
+      stdout: "ignore",
+      stderr: "pipe",
+    },
+    {
+      name: "web-mock",
+      command: `npm run build:mock && npm run preview:mock -- --port ${mockWebPort} --strictPort`,
+      url: `http://127.0.0.1:${mockWebPort}/`,
+      reuseExistingServer: false,
+      timeout: 180_000,
+      stdout: "ignore",
+      stderr: "pipe",
+    },
+  ],
 });

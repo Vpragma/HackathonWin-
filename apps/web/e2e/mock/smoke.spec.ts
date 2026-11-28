@@ -3,8 +3,8 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 // Сборка на заглушке API: вход → главный экран → помощник. Снимки — в work/screens/<этап>/.
-const stage = process.env.SCREENS_STAGE ?? "skeleton";
-const screensDir = fileURLToPath(new URL(`../../../work/screens/${stage}/`, import.meta.url));
+const stage = process.env.SCREENS_STAGE ?? "mock";
+const screensDir = fileURLToPath(new URL(`../../../../work/screens/${stage}/`, import.meta.url));
 
 async function snap(page: Page, info: TestInfo, name: string) {
   // На телефоне — по размеру экрана: прилипшие шапка и вкладки в снимке «всей страницы» встают не на место.
@@ -30,7 +30,7 @@ test("вход демо-ИП и главный экран банка с помо
   await expect(page.getByText("3 870,40 BYN").first()).toBeVisible();
   await snap(page, info, "02-home");
 
-  if (info.project.name === "mobile") {
+  if (info.project.name.includes("mobile")) {
     await page.getByRole("button", { name: "Помощник", exact: true }).click();
   }
   const input = page.getByLabel("Сообщение помощнику");

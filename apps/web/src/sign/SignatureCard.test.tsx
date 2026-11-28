@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { createApi, type Api } from "../api";
+import { ApiError, createApi, type Api } from "../api";
 import type { AgentResponse } from "../contracts/agent_response";
 import { SessionProvider } from "../session/SessionProvider";
 import { TurnView } from "../chat/TurnView";
@@ -132,5 +132,15 @@ describe("карточка подписи", () => {
     wrap(api, <SignatureCard documentId="doc_57" documentNumber="57" expectedFingerprint="fp_57_v1" />);
     expect(await screen.findByText(t("sign.card.load_failed", { doc_number: "57" }))).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: t("actions.sign_payment") })).toBeNull();
+  });
+
+  it("документ создан не в чате (у помощника нет проверок) — честная строка, подписать можно", async () => {
+    const api = await loggedIn();
+    api.agent.getDocumentChecks = async () => {
+      throw new ApiError(404, { code: "NOT_FOUND", message: "" });
+    };
+    wrap(api, <SignatureCard documentId="doc_57" />);
+    expect(await screen.findByText(t("sign.card.checks_none"))).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: t("actions.sign_payment") })).toBeEnabled());
   });
 });

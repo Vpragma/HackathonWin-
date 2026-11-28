@@ -222,6 +222,10 @@ export type Text3 = string | null;
  */
 export type SummaryParts = SummaryPart[];
 /**
+ * Почему итог собран по шаблону: no_model — модели нет или работает заглушка (это не ошибка, интерфейс ничего не пишет); number_mismatch — в тексте модели было число без источника; model_error — модель не ответила. Для summary_source=model — None
+ */
+export type SummaryReason = ("no_model" | "number_mismatch" | "model_error") | null;
+/**
  * template — сверка не прошла или модели нет
  */
 export type SummarySource = "model" | "template";
@@ -407,6 +411,7 @@ export interface AgentResponse {
   steps?: Steps;
   summary: Summary;
   summary_parts?: SummaryParts;
+  summary_reason?: SummaryReason;
   summary_source?: SummarySource;
   trace_id: TraceId;
   turn?: Turn;

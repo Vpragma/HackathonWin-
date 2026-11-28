@@ -18,7 +18,7 @@ export function groupCode(code: string): string {
  * через полминуты оно сворачивается само.
  */
 export function PhoneWindow({ pollMs = 1500, collapseMs = 30_000 }: { pollMs?: number; collapseMs?: number }) {
-  const { api, session } = useSession();
+  const { api, session, phoneUntil } = useSession();
   const [messages, setMessages] = useState<PhoneMessage[]>([]);
   const [open, setOpen] = useState(false);
   const [unseen, setUnseen] = useState(0);
@@ -26,10 +26,12 @@ export function PhoneWindow({ pollMs = 1500, collapseMs = 30_000 }: { pollMs?: n
   const phoneToken = session?.phone_token;
 
   useEffect(() => {
-    if (!phoneToken) return;
+    // Слушаем банк только пока человек ждёт код: после нажатия «Подписать» и до конца срока кода.
+    if (!phoneToken || phoneUntil <= Date.now()) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
+      if (Date.now() > phoneUntil) return;
       try {
         const fresh = await api.bank.phoneMessages(phoneToken, lastId.current);
         if (!stopped && fresh.length) {
@@ -49,7 +51,7 @@ export function PhoneWindow({ pollMs = 1500, collapseMs = 30_000 }: { pollMs?: n
       stopped = true;
       clearTimeout(timer);
     };
-  }, [api, phoneToken, pollMs]);
+  }, [api, phoneToken, pollMs, phoneUntil]);
 
   const latest = messages[messages.length - 1];
 

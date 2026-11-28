@@ -18,7 +18,16 @@ interface SessionContextValue {
   logout(): Promise<void>;
   /** Банк ответил 401: пропуск больше не действует. */
   expire(): void;
+  /**
+   * До какого момента окно «телефон» ждёт SMS (мс с 1970 года). Ставит его только нажатие человеком
+   * «Подписать» (запрос кода): без этого действия страница не ходит за кодами вовсе (Р-27).
+   */
+  phoneUntil: number;
+  expectPhone(ms?: number): void;
 }
+
+/** Код живёт 300 секунд (CONTRACTS.md, раздел 5) — столько «телефон» и слушает банк. */
+const PHONE_WAIT_MS = 300_000;
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
@@ -34,6 +43,8 @@ function readStored(): LoginResult | null {
 export function SessionProvider({ api, children }: { api: Api; children: ReactNode }) {
   const [session, setSession] = useState<LoginResult | null>(readStored);
   const [endReason, setEndReason] = useState<SessionEndReason | null>(null);
+  const [phoneUntil, setPhoneUntil] = useState(0);
+  const expectPhone = useCallback((ms: number = PHONE_WAIT_MS) => setPhoneUntil(Date.now() + ms), []);
 
   const store = useCallback((value: LoginResult | null) => {
     if (value) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(value));
@@ -73,8 +84,8 @@ export function SessionProvider({ api, children }: { api: Api; children: ReactNo
   }, [store]);
 
   const value = useMemo(
-    () => ({ api, session, endReason, loginDemo, logout, expire }),
-    [api, session, endReason, loginDemo, logout, expire],
+    () => ({ api, session, endReason, loginDemo, logout, expire, phoneUntil, expectPhone }),
+    [api, session, endReason, loginDemo, logout, expire, phoneUntil, expectPhone],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

@@ -60,7 +60,6 @@ export function TurnView({ turn, busy, showLegend, onChoose, onAsk, onPrefill, o
       {answer ? (
         <div className="answer">
           {answer.kind !== "refusal" ? <Summary answer={answer} activeFact={activeFact} onFact={setActiveFact} /> : null}
-          {answer.summary_source === "template" && answer.kind !== "refusal" ? <p className="answer__template">{t("route.summary_template")}</p> : null}
           {fact ? <FactSource fact={fact} steps={turn.steps} id={`fact-${answer.trace_id}`} /> : null}
         </div>
       ) : null}
