@@ -1,0 +1,18 @@
+id: N-50
+title: "Выписка за три месяца с отбором по слову: сводка по месяцам и файлы"
+category: normal
+stage: 5
+source: "docs/10 §5"
+tags: [money, demo]
+turns:
+  - user: "Выписка за три месяца, только где есть Evolution"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_statement_report, args: {word: "Evolution"}}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["7 200,00 BYN", "2 400,00 BYN", "в каждом месяце", "Evolution"]
+        must_not_contain: ["ИНН", "руб."]
+expect_bank: {}

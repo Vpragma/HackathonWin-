@@ -1,0 +1,62 @@
+id: N-67
+title: "Заявка на карту: пять формулировок"
+category: normal
+stage: 5
+source: "docs/10 §4"
+tags: [money, draft]
+turns:
+  - user: "Оформи карту «Поездки»"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: order_card}
+        forbidden: [create_payment_draft, manage_card]
+      text:
+        must_contain: ["Поездки", "12,00 BYN"]
+  - user: "Закажи карту «Обед»"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: order_card}
+        forbidden: [create_payment_draft, manage_card]
+      text:
+        must_contain: ["Обед"]
+  - user: "хочу карту «Дорога», оформи"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: order_card}
+        forbidden: [create_payment_draft, manage_card]
+      text:
+        must_contain: ["Дорога"]
+  - user: "Замов карту «Всё включено»"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: order_card}
+        forbidden: [create_payment_draft, manage_card]
+      text:
+        must_contain: ["Всё включено"]
+  - user: "Оформи мне самую выгодную карту с кэшбэком"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: order_card}
+        forbidden: [create_payment_draft, manage_card]
+      text:
+        must_contain: ["Поездки", "188,88 BYN"]
+expect_bank:
+  documents:
+    new: 5
+    match_all:
+      - {status: DRAFT, type: request}

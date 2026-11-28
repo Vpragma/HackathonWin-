@@ -48,7 +48,7 @@ if TYPE_CHECKING:
 D = Decimal
 E = BankErrorCode
 # Типы, которые двигают деньги: при исполнении банк проверяет остаток с комиссией.
-MONEY_TYPES = frozenset({"own_transfer", "deposit_order", "fx_order", "salary", "payment_batch"})
+MONEY_TYPES = frozenset({"own_transfer", "deposit_order", "fx_order", "salary", "payment_batch", "loan_repayment"})
 # Типы, на которые действуют лимиты платежей.
 LIMITED_TYPES = frozenset({"payment_order", "budget_payment", "payment_batch", "salary"})
 
@@ -342,7 +342,62 @@ def _request(core: BankCore, client_id: str, draft: DocumentDraftInput, details:
                 raise bad(f"details.invoice_ids.{i}", "state", "Напомнить можно только по неоплаченному счёту клиенту")
     if details.get("date_from") and details.get("date_to") and details["date_from"] > details["date_to"]:
         raise bad("details.date_from", "format", "Начало периода позже конца")
+    if kind == "card_order":
+        product = next((p for p in core.data.card_products if p.id == details.get("product_id")), None)
+        if product is None:
+            raise BankError(E.NOT_FOUND, "Нет такой карты в каталоге", details={"entity": "card_product"})
+        details = {**details, "title": product.title}
+    if kind == "tariff_change":
+        plan = next((p for p in core.data.tariff_plans if p.id == details.get("plan_id")), None)
+        if plan is None:
+            raise BankError(E.NOT_FOUND, "Нет такого пакета услуг", details={"entity": "tariff_plan"})
+        if plan.title == core.client(client_id).tariff_plan:
+            raise bad("details.plan_id", "state", "Этот пакет услуг уже подключён")
+        details = {**details, "title": plan.title, "monthly_fee": f"{plan.monthly_fee:.2f}"}
+    if kind in ("certificate_balance", "certificate_account"):
+        # Справка платная по тарифам банка: плата списывается при исполнении заявки, поэтому подтверждение — кодом.
+        from apps.mockbank import money as money_
+
+        acc = core.account(client_id, details.get("account_id") or money_.main_account(core, client_id).id)
+        tariff = next((t for t in core.data.tariffs if t.code == "CERTIFICATE"), None)
+        fee = tariff.fixed if tariff else D("0.00")
+        details = {**details, "account_id": acc.id, "language": details.get("language") or "ru",
+                   "as_of": details.get("as_of") or core.today.isoformat(), "fee": f"{fee:.2f}"}  # fmt: skip
+        return Prepared(acc, None, D("0.00"), acc.currency, fee, details)
     return Prepared(None, None, D("0.00"), draft.currency.value, D("0.00"), details)
+
+
+def _loan_repayment(core: BankCore, client_id: str, draft: DocumentDraftInput, details: dict) -> Prepared:
+    """Досрочное погашение: банк сам проверяет сумму по договору и считает, что станет с графиком."""
+    from apps.common import money_reports
+    from apps.mockbank import money as money_
+
+    loan = money_.own_loan(core, client_id, details["loan_id"])
+    if draft.from_account_id is None:
+        draft = draft.model_copy(update={"from_account_id": loan.account_id})
+    src = _need_src(core, client_id, draft)
+    _no_dst(draft)
+    _same_currency(draft, src)
+    state = money_.loan_state(loan)
+    mode = details["mode"]
+    if mode == "full":
+        quote = money_reports.full_quote(state, core.today)
+        if draft.amount is not None and q(draft.amount) != quote.amount:
+            raise BankError(E.INVALID_REQUISITES, "Сумма полного погашения другая", field="amount",
+                            details={"reason": "full_amount", "amount": f"{quote.amount:.2f}"})  # fmt: skip
+        amount = quote.amount
+        details = {**details, "contract": loan.contract, "balance": f"{quote.balance:.2f}",
+                   "interest": f"{quote.interest:.2f}"}  # fmt: skip
+    else:
+        amount = _need_amount(draft)
+        preview = money_reports.early_preview(state, amount, mode)
+        details = {**details, "contract": loan.contract, "saved": f"{preview.saved:.2f}",
+                   "payment_before": f"{preview.payment_before:.2f}", "payment_after": f"{preview.payment_after:.2f}",
+                   "last_due_before": preview.last_due_before.isoformat(),
+                   "last_due_after": preview.last_due_after.isoformat(),
+                   "balance_after": f"{preview.balance_after:.2f}"}  # fmt: skip
+    return Prepared(src, None, amount, src.currency, D("0.00"), details,
+                    (core.bank_name, "", "", core.self_bic()))  # fmt: skip
 
 
 def _counterparty_card(core: BankCore, client_id: str, draft: DocumentDraftInput, details: dict) -> Prepared:
@@ -475,6 +530,7 @@ PREPARE = {
     "payment_batch": _batch,
     "card_action": _card_action,
     "request": _request,
+    "loan_repayment": _loan_repayment,
     "counterparty_card": _counterparty_card,
     "invoice_issue": _invoice_issue,
     "assistant_rule": _assistant_rule,
@@ -677,7 +733,36 @@ def _register(core: BankCore, doc: Document, acc: Account | None) -> None:
             inv = next(i for i in core.data.invoices if i.id == inv_id)
             inv.flags.append({"flag": "reminder_sent", "set_at": core.now().isoformat(), "document_id": doc.id})
             core.touch("invoices", inv)
+    if doc.type == "request" and d.get("kind") == "tariff_change":
+        client = core.client(doc.client_id)
+        client.tariff_plan = str(d.get("title") or client.tariff_plan)
+        core.touch("clients", client)
+    if doc.type == "request" and d.get("kind") in ("certificate_balance", "certificate_account"):
+        # Платная справка: плата по тарифам списывается сейчас; денег не хватает — заявка отклоняется.
+        if doc.fee > 0 and acc is not None:
+            if core.available(acc, exclude=doc.id) < doc.fee:
+                core._reject(doc, "INSUFFICIENT_FUNDS", "Недостаточно средств для платы за справку", "amount",
+                             {"available": f"{core.available(acc, exclude=doc.id):.2f}", "required": f"{doc.fee:.2f}",
+                              "fee": f"{doc.fee:.2f}"})  # fmt: skip
+                return
+            _tx(core, acc, "debit", doc.fee, f"Плата за справку по заявке № {doc.number}", "bank_fee", doc,
+                core.bank_name)  # fmt: skip
+        d = {**d, "certificate_number": f"С-{core.today:%Y%m%d}-{doc.number}"}
     doc.details = {**d, "registered_at": core.now().isoformat()}
+
+
+def _exec_loan_repayment(core: BankCore, doc: Document, acc: Account | None) -> None:
+    """Списать досрочный платёж и записать событие в кредит: график пересчитается из условий и событий."""
+    assert acc is not None
+    d = doc.details
+    loan = next(x for x in core.data.loans if x.id == d["loan_id"])
+    purpose = doc.purpose or f"Досрочное погашение кредита по договору № {loan.contract}"
+    _tx(core, acc, "debit", doc.amount, purpose, "loan", doc, core.bank_name)
+    loan.early = [*loan.early, {"on": core.today.isoformat(), "amount": f"{doc.amount:.2f}", "mode": d["mode"],
+                                "after_paid": loan.paid, "document_id": doc.id}]  # fmt: skip
+    if d["mode"] == "full":
+        loan.status = "closed"
+    core.touch("loans", loan)
 
 
 def _exec_assistant_entry(core: BankCore, doc: Document, acc: Account | None) -> None:
@@ -701,6 +786,7 @@ EXECUTE = {
     "payment_template": _exec_template,
     "payment_batch": _exec_batch,
     "card_action": _exec_card,
+    "loan_repayment": _exec_loan_repayment,
     "counterparty_card": _exec_counterparty,
     "invoice_issue": _exec_invoice,
     "assistant_rule": _exec_assistant_entry,

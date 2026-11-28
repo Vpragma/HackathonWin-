@@ -1,0 +1,15 @@
+id: Q-33
+title: "Смена пакета без названия: вопрос с ценами пакетов"
+category: ambiguity
+stage: 5
+source: "docs/10 §4"
+tags: [money]
+turns:
+  - user: "Хочу сменить пакет услуг"
+    expect:
+      kind: clarification
+      options_min: 2
+      pending_action: false
+expect_bank:
+  documents:
+    new: 0

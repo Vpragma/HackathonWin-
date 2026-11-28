@@ -294,18 +294,18 @@ async def test_create_document_button_and_code_confirmation(env):
     from apps.common.bank import DocumentDraftInput
 
     req = await env.gw.create_document(
-        DocumentDraftInput(type="request", details={"kind": "certificate_balance"}), idempotency_key="k-doc-1"
+        DocumentDraftInput(type="request", details={"kind": "certificate_no_debt"}), idempotency_key="k-doc-1"
     )
     assert req.confirmation == "button"
     again = await env.gw.create_document(
-        DocumentDraftInput(type="request", details={"kind": "certificate_balance"}), idempotency_key="k-doc-1"
+        DocumentDraftInput(type="request", details={"kind": "certificate_no_debt"}), idempotency_key="k-doc-1"
     )
     assert again.id == req.id
     signed = await env.signer.sign_document(req.id, req.fingerprint, None, None)
     assert signed.status is DocStatus.SIGNED
     await expect_error(
         env.gw.create_document(
-            DocumentDraftInput(type="request", details={"kind": "certificate_balance", "confirmation": "button"}),
+            DocumentDraftInput(type="request", details={"kind": "certificate_no_debt", "confirmation": "button"}),
             idempotency_key="k-doc-2",
         ),
         BankErrorCode.INVALID_REQUISITES,

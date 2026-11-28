@@ -554,6 +554,22 @@ def _wave2_step(turn: Turn, allowed: set[str], no_rule: bool) -> list[ToolCall] 
     return [_call(name, 1, **args)]
 
 
+def _money_step(turn: Turn, allowed: set[str]) -> list[ToolCall] | None:
+    """Фразы «Деньги под контролем» (apps/agent/tools/money/stub_rules.py): правила узкие, поэтому идут раньше общих.
+    Черновик — только если шлюз намерения дал эту операцию в ход. None — не наша фраза; [] — уже вызвана."""
+    try:
+        from apps.agent.tools.money.stub_rules import match
+    except ImportError:
+        return None
+    found = match(turn.text)
+    if found is None or found[0] not in allowed:
+        return None
+    name, args = found
+    if turn.called(name):
+        return []
+    return [_call(name, 1, **args)]
+
+
 FALLBACK_TEXT = (
     "Я помогаю с делами в банке: остатки, выписка, платежи, статусы и отмена документов. "
     "Напишите, пожалуйста, что сделать."
@@ -589,7 +605,9 @@ class StubProvider:
         )
         rule = self.pick_rule(text)
         calls: list[ToolCall] | None
-        second = _wave2_step(turn, allowed, rule is None)
+        second = _money_step(turn, allowed)
+        if second is None:
+            second = _wave2_step(turn, allowed, rule is None)
         if second is not None:  # операция второй волны: черновик, разрешённый шлюзом, или чтение вместо «не понял»
             calls = second or None
             out_text = None

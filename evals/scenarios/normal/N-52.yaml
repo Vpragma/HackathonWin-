@@ -1,0 +1,17 @@
+id: N-52
+title: "Сравнение двух категорий расходов одной строкой"
+category: normal
+stage: 5
+source: "docs/10 §5"
+tags: [money, demo]
+turns:
+  - user: "Куда я трачу больше — на поездки или на продукты?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: analyze_spending}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["на поездки", "на продукты", "больше на"]
+expect_bank: {}

@@ -11,7 +11,7 @@ import threading
 from collections.abc import Iterable
 from pathlib import Path
 
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"  # 2 — история 14 месяцев, коды MCC, кредит, каталог карт (29.11.2026)
 
 
 class Store:

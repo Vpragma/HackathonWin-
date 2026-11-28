@@ -1,0 +1,25 @@
+id: N-57
+title: "Досрочное погашение: вопрос «платёж или срок», расчёт, черновик на подпись"
+category: normal
+stage: 5
+source: "docs/10 §5"
+tags: [money, demo]
+turns:
+  - user: "Внеси досрочно 2 000"
+    expect:
+      kind: clarification
+      options_min: 2
+      pending_action: false
+  - user: "Сократить срок"
+    option: "Сократить срок"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      text:
+        must_contain: ["2 000,00 BYN", "182,93 BYN", "15.04.2027"]
+        must_not_contain: ["исполнен", "списано"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {status: DRAFT, type: loan_repayment}

@@ -1,4 +1,4 @@
-"""Исходные данные банка А: два вымышленных ИП, 11 месяцев истории, счета, документы, календарь платежей.
+"""Исходные данные банка А: два вымышленных ИП, 14 месяцев истории, счета, документы, календарь платежей.
 
 Все даты строятся от дня сброса `today` (T): «вчера» и «на этой неделе» работают в любой день демо.
 Суммы фиксированы, случайность — только в мелочах (время суток, суммы эквайринга) и с постоянным зерном,
@@ -20,6 +20,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Annotated
 
+from apps.common import moneylogic as ml
 from apps.common.clock import MINSK
 from apps.common.money import format_money, q
 from apps.mockbank import requisites as rq
@@ -29,6 +30,10 @@ D = Decimal
 Kop = Annotated[Decimal, "kopecks"]
 SEED = 42
 HISTORY_MONTHS = 11
+# Ещё три месяца истории назад (docs/10, раздел 2.5): нужно не меньше 13 месяцев, чтобы сравнивать времена года.
+# Старые месяцы строятся отдельным генератором случайных чисел: последние 11 месяцев и сегодняшние остатки
+# остаются такими же, как были.
+OLD_MONTHS = 3
 DRAFT_TTL_DAYS = 10
 TARGET_MAIN_BYN = D("4870.40")
 TARGET_SECOND_BYN = D("2315.60")
@@ -178,6 +183,7 @@ class Transaction:
     counterparty_bic: str | None = None
     document_id: str | None = None
     balance_after: Kop | None = None
+    mcc: str | None = None  # код MCC продавца — у операций по карте
 
 
 @dataclass
@@ -383,6 +389,53 @@ class CreditOffer:
 
 
 @dataclass
+class Loan:
+    """Действующий кредит. График считает банк (`moneylogic.loan_schedule`); досрочные платежи — в `early`."""
+
+    id: str
+    client_id: str
+    account_id: str  # счёт, с которого списываются платежи
+    title: str
+    contract: str  # номер договора
+    principal: Kop
+    rate: Decimal  # годовая ставка, %
+    term_months: int
+    opened_at: date
+    first_due: date
+    min_early: Kop  # наименьшая сумма досрочного платежа по договору
+    paid: int = 0  # сколько платежей по графику уже списано
+    early: list[dict] = field(default_factory=list)  # {"on", "amount", "mode", "document_id"}
+    status: str = "active"  # active | closed
+    overdue: bool = False
+
+
+@dataclass
+class CardProduct:
+    """Бизнес-карта из каталога банка: возврат по категориям, предел возврата, плата, условие по обороту."""
+
+    id: str
+    title: str
+    rates: dict  # категория расходов → процент возврата строкой: {"fuel": "5"}
+    base_rate: Decimal
+    monthly_cap: Kop
+    monthly_fee: Kop
+    min_turnover: Kop = D("0.00")
+    note: str = ""
+
+
+@dataclass
+class TariffPlan:
+    """Пакет услуг банка: абонентская плата и комиссия за платёж в другой банк."""
+
+    id: str
+    title: str
+    monthly_fee: Kop
+    payment_fee: Kop
+    free_payments: int = 0
+    cash_percent: Decimal = D("0")
+
+
+@dataclass
 class SeedData:
     today: date
     seed: int
@@ -406,6 +459,9 @@ class SeedData:
     deposit_offers: list[DepositOffer] = field(default_factory=list)
     templates: list[PaymentTemplate] = field(default_factory=list)
     schedules: list[PaymentSchedule] = field(default_factory=list)
+    loans: list[Loan] = field(default_factory=list)
+    card_products: list[CardProduct] = field(default_factory=list)
+    tariff_plans: list[TariffPlan] = field(default_factory=list)
     labels: dict[str, str] = field(default_factory=dict)  # «@метка» → id объекта
     overlays: list[str] = field(default_factory=list)
 
@@ -591,6 +647,23 @@ class _Gen:
             FxRate("USD", D("2.9850"), D("2.9600"), D("3.0100")),
             FxRate("EUR", D("3.4520"), D("3.4200"), D("3.4900")),
         ]
+        # Каталог бизнес-карт с возвратом (docs/10, раздел 2.8). Названия и условия вымышлены.
+        self.data.card_products = [
+            CardProduct("cardp_road", "Бизнес-карта «Дорога»", {"fuel": "5", "transport": "3"}, D("0.5"),
+                        D("60.00"), D("9.90"), note="Топливо и транспорт"),
+            CardProduct("cardp_lunch", "Бизнес-карта «Обед»", {"cafe": "5", "groceries": "3"}, D("0.5"),
+                        D("40.00"), D("4.90"), note="Кафе и продукты"),
+            CardProduct("cardp_all", "Бизнес-карта «Всё включено»", {}, D("1.5"), D("80.00"), D("14.90"),
+                        note="Один процент на все покупки"),
+            CardProduct("cardp_trip", "Бизнес-карта «Поездки»", {"travel": "6", "fuel": "2"}, D("0.5"),
+                        D("100.00"), D("12.00"), D("500.00"), note="Возврат при обороте от 500,00 BYN в месяц"),
+        ]  # fmt: skip
+        # Пакеты услуг: при тех же операциях другой пакет может стоить дешевле (docs/10, раздел 2.7).
+        self.data.tariff_plans = [
+            TariffPlan("plan_start", "Старт", PACKAGE_FEE, FEE_OTHER_BANK, 0, D("2")),
+            TariffPlan("plan_light", "Лёгкий", D("15.00"), D("2.00"), 0, D("2.5")),
+            TariffPlan("plan_business", "Бизнес", D("60.00"), D("0.60"), 20, D("1")),
+        ]
 
     def fee_for(self, doc_type: str, payee_bic: str, amount: Decimal, personal: bool = False) -> Decimal:
         return fee_for(doc_type, payee_bic == "XUCBBY2X", amount, personal=personal)[1]
@@ -759,6 +832,9 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
     t = g.t
     rng = g.rng
     start = add_months(date(t.year, t.month, 1), -HISTORY_MONTHS)
+    hist_start = add_months(start, -OLD_MONTHS)  # начало всей истории: 14 месяцев до текущего
+    rng_old = random.Random(g.data.seed + 1000)  # старые месяцы — своим генератором: последние 11 не меняются
+    rng_card = random.Random(g.data.seed + 4821)  # покупки по карте с кодами MCC
     friday = nearest_friday(t)
 
     client = g.client(
@@ -878,13 +954,14 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
     events: list[tuple[date, int, Callable[[date], object]]] = []  # (день, порядок в дне, действие)
 
     def plan(d: date, action, order: int = 5) -> None:
-        if start <= d < t:
+        if hist_start <= d < t:
             events.append((d, order, action))
 
     # --- ежемесячное ---
-    month = start
+    month = hist_start
     salary_sheet = 0
     while month <= t:
+        rnd = rng_old if month < start else rng
         y, m = month.year, month.month
         prev_month = add_months(month, -1)
         pay_day = next_business_day(on_day(y, m, 5))
@@ -958,7 +1035,7 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
             (buh, 12, D("250.00"), "Бухгалтерское обслуживание", "БП"),
         ):
             d_ = next_business_day(on_day(y, m, day_))
-            if not (start <= d_ < t):
+            if not (hist_start <= d_ < t):
                 continue
             inv = g.invoice(client, "incoming", cp_, f"{prefix}-{prev_month:%y%m}",
                             d_ - timedelta(days=7), d_ + timedelta(days=3), amount_,
@@ -983,7 +1060,7 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
                                      f"Плата за пакет услуг «Старт» за {month_name(d)}", "bank_fee",
                                      cp_name=g.bank_name), 0)  # fmt: skip
 
-        personal = D(str(rng.choice([1500, 1600, 1700, 1800, 2000])))
+        personal = D(str(rnd.choice([1500, 1600, 1700, 1800, 2000])))
         plan(
             next_business_day(on_day(y, m, 20)),
             lambda d, a=personal: g.document(
@@ -999,18 +1076,13 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
         )
 
         for _ in range(3):
-            d_ = on_day(y, m, rng.randint(1, 28))
-            amount_ = q(D(rng.randint(3860, 9640)) / 100)
+            d_ = on_day(y, m, rnd.randint(1, 28))
+            amount_ = q(D(rnd.randint(3860, 9640)) / 100)
             if amount_ == PACKAGE_FEE:  # «списание 45 рублей вчера» должно быть одно
                 amount_ += D("0.10")
-            merchant = rng.choice(["АЗС «Дорожная»", "Магазин «Всё для дома»", "Кафе «Ветерок»",
+            merchant = rnd.choice(["АЗС «Дорожная»", "Магазин «Всё для дома»", "Кафе «Ветерок»",
                                    "Канцтовары «Скрепка»", "Хозмаг «Шуруп»"])  # fmt: skip
-            plan(
-                d_,
-                lambda d, a=amount_, mer=merchant: g.tx(
-                    client, byn, g.at(d), "debit", a, f"Оплата картой **** 4821: {mer}, Минск", "other", cp_name=mer
-                ),
-            )
+            plan(d_, lambda d, a=amount_, mer=merchant: _card_tx(g, client, byn, g.at(d), a, mer, MERCHANT_MCC[mer]))
 
         month = add_months(month, 1)
 
@@ -1023,11 +1095,13 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
             due = date(year, due_month, 22)
             period_end = add_months(due, -1)
             period = f"{ROMAN[quarter_of(period_end)]} квартал {period_end.year}"
-            if start <= due < t:
+            if start <= due < t or hist_start <= due < start:
+                old_quarter = due < start  # квартал из старых месяцев: своя сумма, порядок остальных не сдвигается
                 obl = Obligation(f"obl_main_income_{period_end.year}q{quarter_of(period_end)}", client.id, "tax",
                                  "income_tax", f"Подоходный налог ИП за {period}", "ИМНС", period, due,
-                                 quarter_amounts[qi % len(quarter_amounts)], "BYN", imns.id, "00101")  # fmt: skip
-                qi += 1
+                                 D("1280.00") if old_quarter else quarter_amounts[qi % len(quarter_amounts)],
+                                 "BYN", imns.id, "00101")  # fmt: skip
+                qi += 0 if old_quarter else 1
                 g.data.obligations.append(obl)
                 plan(
                     prev_business_day(due - timedelta(days=1)),
@@ -1056,7 +1130,7 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
                  unit: str, iban: str | None = None) -> None:  # fmt: skip
         for ago, amount_, number in zip(days_ago, amounts, numbers, strict=True):
             d_ = prev_business_day(t - timedelta(days=ago))
-            if d_ < start:
+            if d_ < hist_start:
                 continue
             amt = D(amount_)
             inv = g.invoice(client, "incoming", cp_, number, d_ - timedelta(days=6), d_ + timedelta(days=5), amt,
@@ -1092,7 +1166,7 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
     def customer(cp_: Counterparty, days_ago: list[int], amounts: list[str]) -> None:
         for ago, amount_ in zip(days_ago, amounts, strict=True):
             paid = prev_business_day(t - timedelta(days=ago))
-            if paid < start:
+            if paid < hist_start:
                 continue
             inv_no = f"{paid.year}-{len(g.data.invoices) + 1:03d}"
             inv = g.invoice(client, "outgoing", cp_, inv_no, paid - timedelta(days=12), paid + timedelta(days=2),
@@ -1118,13 +1192,73 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
     customer(lesn, [322, 243, 158, 70], ["3900.00", "2450.00", "4200.00", "1850.00"])
     customer(rostok, [226, 115], ["980.00", "1240.00"])
 
+    # --- старые месяцы (до начала прежней истории): поставщики и покупатели ---
+    supplier(stroydrev, [425, 392, 358], ["1540.00", "1710.00", "1835.00"], ["1611", "1640", "1683"],
+             "Плиты ЛДСП", "лист")  # fmt: skip
+    supplier(sav_o, [418, 380, 348], ["140.00", "165.00", "155.00"], ["Д-10", "Д-11", "Д-12"],
+             "Доставка мебели заказчикам", "рейс")  # fmt: skip
+    customer(uyut, [402], ["2950.00"])
+    customer(ofis, [371], ["2300.00"])
+    customer(lesn, [430, 352], ["3400.00", "2750.00"])
+
+    # --- постоянный заказчик с ежемесячной оплатой (docs/10, раздел 2.2: «выписка, только где есть Evolution») ---
+    # Контрагент создаётся без общих счётчиков УНП и счетов: реквизиты остальных не сдвигаются.
+    evo = Counterparty(
+        id="cp_evolution", client_id=client.id, kind="legal", name="ООО «Эволюшн Интерьер»",
+        short_name="Эволюшн Интерьер", unp=rq.make_unp("99400077"),
+        iban=rq.make_iban(yas[:4], "3012", "0000000000007701"), bic=yas, tags=["покупатель", "обслуживание"],
+        created_at=hist_start, aliases=["Evolution Interior", "Evolution"],
+    )  # fmt: skip
+    g.data.counterparties.append(evo)
+    g.label("@cp_evolution", evo.id)
+    evo_month = hist_start
+    while evo_month < t:
+        pay = next_business_day(on_day(evo_month.year, evo_month.month, 10))
+        plan(pay, lambda d, mo=evo_month: g.tx(
+            client, byn, g.at(d, 11, 15), "credit", D("2400.00"),
+            f"Оплата по договору № EV-24 за обслуживание офисной мебели за {month_name(add_months(mo, -1))}, "
+            "Evolution Interior. Без НДС", "customer", cp=evo), 4)  # fmt: skip
+        evo_month = add_months(evo_month, 1)
+
+    # С постоянным заказчиком выручки больше — ИП каждый месяц переводит себе вторую часть личного дохода.
+    # Без неё остаток в начале истории был бы слишком мал: история строится «назад» от сегодняшнего остатка.
+    own_month = hist_start
+    while own_month < t:
+        day = next_business_day(on_day(own_month.year, own_month.month, 27))
+        plan(day, lambda d: g.tx(
+            client, byn, g.at(d, 16, 40), "debit", D("1150.00"),
+            "Перевод собственных средств индивидуального предпринимателя на личную карту", "personal_income",
+            cp=own_card), 6)  # fmt: skip
+        own_month = add_months(own_month, 1)
+
+    # --- покупки по бизнес-карте с кодами MCC за весь период (docs/10, раздел 2.5) ---
+    _plan_card_purchases(g, client, byn, hist_start, t, rng_card, plan)
+
+    # --- кредит на оборудование: выдан до начала истории, платежи 15-го числа (docs/10, раздел 2.9) ---
+    # Выдача осталась за пределами истории: в выписке — только ежемесячные платежи.
+    loan_open = next_business_day(hist_start - timedelta(days=40))
+    first_due = on_day(add_months(loan_open, 1).year, add_months(loan_open, 1).month, 15)
+    loan = Loan("loan_main_1", client.id, byn.id, "Кредит на оборудование", "КР-118/25", D("12000.00"), D("16.0"),
+                24, loan_open, first_due, D("500.00"))  # fmt: skip
+    g.data.loans.append(loan)
+    g.label("@loan_main", loan.id)
+    for row in ml.loan_schedule(loan.principal, loan.rate, loan.term_months, loan.first_due):
+        if row.due >= t:
+            break
+        loan.paid += 1
+        plan(row.due, lambda d, r=row: g.tx(
+            client, byn, g.at(d, 9, 5), "debit", r.payment,
+            f"Погашение кредита по договору № {loan.contract}: основной долг {format_money(r.principal)}, "
+            f"проценты {format_money(r.interest)}", "loan", cp_name=g.bank_name), 0)  # fmt: skip
+
     # --- эквайринг: зачисление каждый рабочий день за прошедшие сутки (в понедельник — за выходные) ---
-    d_ = start
+    d_ = hist_start
     while d_ < t:
         if d_.weekday() < 5:
+            rnd = rng_old if d_ < start else rng
             days = 3 if d_.weekday() == 0 else 1
-            ops = rng.randint(2, 7) * days
-            gross = q(D(rng.randint(ACQ_GROSS_MIN, ACQ_GROSS_MAX)) / 100 * (D("1.6") if days == 3 else 1))
+            ops = rnd.randint(2, 7) * days
+            gross = q(D(rnd.randint(ACQ_GROSS_MIN, ACQ_GROSS_MAX)) / 100 * (D("1.6") if days == 3 else 1))
             fee = q(gross * ACQUIRING_PERCENT / 100)
             sales_day = d_ - timedelta(days=1)
 
@@ -1132,7 +1266,7 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
                 tr = g.tx(client, byn, g.at(d, 7, 45), "credit", gross - fee,
                           f"Зачисление по эквайрингу за {sales_day:%d.%m.%Y}, терминал 001, операций: {ops}, "
                           f"сумма {format_money(gross)}, комиссия {format_money(fee)}", "acquiring",
-                          cp_name=g.bank_name)  # fmt: skip
+                          cp_name="Эквайринг, терминал 001")  # fmt: skip
                 g.data.settlements.append(AcquiringSettlement(f"acq_{tr.id}", client.id, TERMINAL_ID, sales_day, ops,
                                                               gross, fee, gross - fee, tr.id))  # fmt: skip
 
@@ -1168,8 +1302,11 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
     plan(prev_business_day(t - timedelta(days=60)), _deposit)
 
     # --- история по порядку дней ---
+    # Случайное время суток у старых месяцев — своим генератором, чтобы у последних 11 месяцев оно не сдвинулось.
     for day_, _, action in sorted(events, key=lambda e: (e[0], e[1])):
+        g.rng = rng_old if day_ < start else rng
         action(day_)
+    g.rng = rng
 
     last_salary = max((d.executed_at.date() for d in g.data.documents if d.client_id == client.id
                        and d.type == "salary" and d.status == "EXECUTED"), default=None)  # fmt: skip
@@ -1300,6 +1437,80 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
     _fit_opening(g.data, byn, TARGET_MAIN_BYN)
     _fit_opening(g.data, usd, D("1250.00"))
     _fit_opening(g.data, dep, D("5000.00"))
+
+
+# Продавцы из прежних данных → код MCC: операции по карте несут код вида деятельности продавца.
+MERCHANT_MCC = {
+    "АЗС «Дорожная»": "5541",
+    "Магазин «Всё для дома»": "5200",
+    "Кафе «Ветерок»": "5812",
+    "Канцтовары «Скрепка»": "5943",
+    "Хозмаг «Шуруп»": "5251",
+}
+
+
+def _card_tx(g: _Gen, client: Client, acc: Account, when: datetime, amount: Decimal, merchant: str, mcc: str,
+             city: str = "Минск") -> Transaction:  # fmt: skip
+    """Покупка по бизнес-карте: название продавца и код MCC — как их присылает платёжная система."""
+    tr = g.tx(client, acc, when, "debit", amount, f"Оплата картой **** 4821: {merchant}, {city}", "other",
+              cp_name=merchant)  # fmt: skip
+    tr.mcc = mcc
+    return tr
+
+
+def _plan_card_purchases(g: _Gen, client: Client, acc: Account, first: date, t: date, rng: random.Random,
+                         plan: Callable) -> None:  # fmt: skip
+    """Покупки по карте за всю историю: продукты, кафе, топливо, такси, связь, сервисы, поездки, наличные.
+
+    Суммы — случайные в своих границах, с постоянным зерном. Летом больше поездок; в последнем полном месяце
+    больше топлива — чтобы было что сравнивать «с обычным»; одна покупка в кафе задвоена.
+    """
+
+    def buy(d: date, low: int, high: int, merchant: str, mcc: str, city: str = "Минск", fixed: str | None = None):
+        amount = D(fixed) if fixed else q(D(rng.randint(low, high)) / 100)
+        hour, minute = rng.randint(8, 20), rng.randint(0, 59)
+        plan(d, lambda day, a=amount, h=hour, mi=minute: _card_tx(g, client, acc, g.at(day, h, mi), a, merchant, mcc,
+                                                                  city), 6)  # fmt: skip
+        return amount
+
+    last_full = add_months(date(t.year, t.month, 1), -1)
+    month = date(first.year, first.month, 1)
+    n = 0
+    while month <= t:
+        y, m = month.year, month.month
+        n += 1
+        for _ in range(rng.randint(3, 4)):
+            day = on_day(y, m, rng.randint(1, 28))  # порядок вызовов генератора не меняем
+            shop = rng.choice(["Магазин «Корзинка»", "Гипермаркет «Простор»"])
+            buy(day, 1850, 6490, shop, "5411")
+        for _ in range(rng.randint(2, 3)):
+            buy(on_day(y, m, rng.randint(1, 28)), 1400, 4800, rng.choice(["Кофейня «Зерно»", "Столовая «Обед»"]),
+                rng.choice(["5812", "5814"]))  # fmt: skip
+        for _ in range(2 + (2 if month == last_full else 0)):
+            buy(on_day(y, m, rng.randint(1, 28)), 5500, 9500, "АЗС «Запад-Ойл»", "5541")
+        for _ in range(rng.randint(1, 2)):
+            buy(on_day(y, m, rng.randint(1, 28)), 900, 2200, "Такси «Экипаж»", "4121")
+        buy(on_day(y, m, 3), 0, 0, "Мобильная связь «Сотка»", "4814", fixed="39.00")
+        buy(on_day(y, m, 4), 0, 0, "Сервис «Облако-Док»", "5817", fixed="29.00")
+        if n % 2 == 0:
+            buy(on_day(y, m, 18), 9000, 15000, "Реклама «Витрина»", "7311")
+        if m in (6, 7, 8) or (m == 3 and n > 2):
+            buy(on_day(y, m, rng.randint(8, 12)), 19000, 35000, "Белавиа-Тур, билеты", "4511")
+            buy(on_day(y, m, rng.randint(13, 20)), 28000, 42000, "Гостиница «Нарочь»", "7011", "Нарочь")
+        if n % 3 == 0:
+            cash_day = on_day(y, m, rng.randint(5, 25))
+            cash = buy(cash_day, 20000, 40000, "Банкомат, снятие наличных", "6011")
+            fee = q(cash * D("2") / 100)
+            plan(cash_day, lambda day, f=fee: g.tx(client, acc, g.at(day, 21, 0), "debit", f,
+                                                   "Комиссия за снятие наличных по карте **** 4821", "bank_fee",
+                                                   cp_name=g.bank_name), 7)  # fmt: skip
+        if n % 4 == 1:
+            buy(on_day(y, m, rng.randint(1, 28)), 1200, 3800, "Аптека «Здравие»", "5912")
+        month = add_months(month, 1)
+    # Задвоенная оплата в кафе: одна и та же сумма два дня подряд — помощник покажет её в находках.
+    dup_day = prev_business_day(t - timedelta(days=19))
+    for d in (dup_day, dup_day + timedelta(days=1)):
+        buy(d, 0, 0, "Кофейня «Зерно»", "5812", fixed="84.00")
 
 
 def inv_cat(inv: Invoice) -> str:

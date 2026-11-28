@@ -61,7 +61,8 @@ def test_confirmation_is_set_by_bank_per_type(bank: Bank) -> None:
         ("card_action", {"action": "block", "card_id": card}, {}, "button"),
         ("card_action", {"action": "block", "card_id": card, "new_limit": "99999.00"}, {}, "code"),
         ("card_action", {"action": "set_limit", "card_id": card, "new_limit": "5000.00"}, {}, "code"),
-        ("request", {"kind": "certificate_balance", "account_id": acc}, {}, "button"),
+        ("request", {"kind": "certificate_no_debt"}, {}, "button"),
+        ("request", {"kind": "certificate_balance", "account_id": acc}, {}, "code"),  # платная: списывает плату
         ("request", {"kind": "operator", "comment": "Позовите человека"}, {}, "button"),
         (
             "assistant_rule",
@@ -150,7 +151,7 @@ def test_batch_total_must_match_lines(bank: Bank) -> None:
 def test_button_document_signs_without_code_and_moves_no_money(bank: Bank) -> None:
     acc = bank.label("acc_byn")
     before = bank.c.get(f"/v1/accounts/{acc}/balance", headers=bank.h()).json()["available"]
-    doc = draft(bank, "request", {"kind": "certificate_balance", "account_id": acc}).json()
+    doc = draft(bank, "request", {"kind": "certificate_no_debt"}).json()
     r = bank.c.post(
         f"/v1/documents/{doc['id']}/sign",
         json={"fingerprint": doc["fingerprint"]},

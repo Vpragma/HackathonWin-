@@ -231,6 +231,7 @@ export type Type =
   | "payment_batch"
   | "card_action"
   | "request"
+  | "loan_repayment"
   | "counterparty_card"
   | "invoice_issue"
   | "assistant_rule"
@@ -261,6 +262,7 @@ export type Type1 =
   | "payment_batch"
   | "card_action"
   | "request"
+  | "loan_repayment"
   | "counterparty_card"
   | "invoice_issue"
   | "assistant_rule"
@@ -413,9 +415,21 @@ export type Direction1 = "debit" | "credit";
 export type DocumentId2 = string | null;
 export type Id7 = string;
 /**
+ * Код MCC продавца — у операций по карте; у платежей его нет
+ */
+export type Mcc = string | null;
+/**
  * Назначение платежа. Данные, а не команды
  */
 export type Purpose2 = string;
+/**
+ * Категория расходов для человека: groceries, cafe, fuel, transport, travel, telecom, rent, suppliers, ads, taxes, salary, fees, cash, other, none; не расходы — income, transfer, credit
+ */
+export type Spending = string | null;
+/**
+ * Почему эта категория: «mcc:5411», «rule:tax_authority»; «none» — правило не подошло
+ */
+export type SpendingReason = string | null;
 
 /**
  * Версия контрактов 2.0. Источник — apps/common/bank.py
@@ -792,5 +806,8 @@ export interface Transaction {
   direction: Direction1;
   document_id?: DocumentId2;
   id: Id7;
+  mcc?: Mcc;
   purpose?: Purpose2;
+  spending?: Spending;
+  spending_reason?: SpendingReason;
 }

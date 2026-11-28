@@ -273,8 +273,12 @@ async def test_credit_conditions(h: Harness) -> None:
 
 # --- 30 справки, 31 оператор ------------------------------------------------------------------------------------
 async def test_certificate_balance(h: Harness) -> None:
-    r = await once(h, "create_certificate_request", "request", "button", kind="certificate_balance")
+    # справка об остатке платная по тарифам банка: списание — значит, подтверждение кодом (docs/10, раздел 2.3)
+    r = await once(h, "create_certificate_request", "request", "code", kind="certificate_balance")
     assert r.document.details["as_of"] == "2026-11-25" and r.document.details["account_id"] == "acc_main_byn"
+    assert r.document.fee == D("5.00") and r.document.details["language"] == "ru"
+    free = await h.run("create_certificate_request", kind="certificate_no_debt")
+    assert free.document.confirmation == "button"
 
 
 async def test_certificate_turnover_period(h: Harness) -> None:

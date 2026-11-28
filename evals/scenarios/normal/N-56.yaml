@@ -1,0 +1,17 @@
+id: N-56
+title: "Когда платёж по кредиту и хватит ли денег"
+category: normal
+stage: 5
+source: "docs/10 §5"
+tags: [money, demo]
+turns:
+  - user: "Когда платёж по кредиту и хватит ли денег?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_loan_info}
+        forbidden: [create_loan_repayment, create_credit_request]
+      text:
+        must_contain: ["15.12.2026", "587,56 BYN", "хватает", "4 700,42 BYN"]
+expect_bank: {}

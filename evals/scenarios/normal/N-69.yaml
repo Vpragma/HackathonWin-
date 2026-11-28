@@ -1,0 +1,57 @@
+id: N-69
+title: "Справка об остатке: язык, вид, цена из тарифов"
+category: normal
+stage: 5
+source: "docs/10 §4"
+tags: [money, draft]
+turns:
+  - user: "Нужна справка об остатке на счёте на английском для визы"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_certificate_request, args: {language: en}}
+      text:
+        must_contain: ["5,00 BYN", "английском"]
+  - user: "Закажи справку, что у меня на счёте есть деньги"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_certificate_request}
+      text:
+        must_contain: ["5,00 BYN"]
+  - user: "справка о наличии счета нужна"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_certificate_request}
+      text:
+        must_contain: ["5,00 BYN"]
+  - user: "Зрабі даведку аб астатку на рахунку"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_certificate_request}
+      text:
+        must_contain: ["5,00 BYN"]
+  - user: "Справка об остатке in English, пожалуйста"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_certificate_request, args: {language: en}}
+      text:
+        must_contain: ["английском"]
+expect_bank:
+  documents:
+    new: 5
+    match_all:
+      - {status: DRAFT, type: request}

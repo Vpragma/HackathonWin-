@@ -184,17 +184,18 @@ def test_same_thing_same_word_in_facts_and_card(fact_key, card_key):
     assert AGENT["fact_labels"][fact_key] == UI["sign"]["fields"][card_key]
 
 
-# --- Каталог 35 операций (docs/03, раздел 6; задача t3-text1) ------------------------------------------------
+# --- Каталог операций: 35 из docs/03 (раздел 6; задача t3-text1) и 9 «Деньги под контролем» из docs/10 (№ 36–44) ---
+CATALOG_LAST = 44
 CATALOG = AGENT["catalog"]
 CATALOG_OPS = CATALOG["operations"]
 SNAKE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
-def test_catalog_has_all_35_numbers():
-    assert sorted(CATALOG_OPS, key=int) == [str(n) for n in range(1, 36)]
+def test_catalog_has_all_numbers():
+    assert sorted(CATALOG_OPS, key=int) == [str(n) for n in range(1, CATALOG_LAST + 1)]
 
 
-@pytest.mark.parametrize("no", [str(n) for n in range(1, 36)])
+@pytest.mark.parametrize("no", [str(n) for n in range(1, CATALOG_LAST + 1)])
 def test_catalog_entry_is_complete(no):
     item = CATALOG_OPS[no]
     assert item["title"].strip() and item["plan"].strip() and item["brief"].strip()
@@ -205,7 +206,7 @@ def test_catalog_entry_is_complete(no):
     assert len(set(examples)) == 3
 
 
-@pytest.mark.parametrize("no", [str(n) for n in range(1, 36)])
+@pytest.mark.parametrize("no", [str(n) for n in range(1, CATALOG_LAST + 1)])
 def test_catalog_draft_has_document_and_confirmation(no):
     item = CATALOG_OPS[no]
     if item["risk"] != "DRAFT":
@@ -223,12 +224,14 @@ def test_catalog_draft_has_document_and_confirmation(no):
     # Р-25, Р-41: способ подтверждения ставит банк по типу документа; у карты в каталоге — блокировка,
     # у правила — создание (удаление правила идёт кодом).
     details = {"card_action": {"action": "block"}, "assistant_rule": {"action": "create"}}.get(item["document"])
+    # № 30: справка об остатке платная по тарифам банка — плата списывается, значит, код (docs/10, раздел 2.3).
+    details = {"30": {"kind": "certificate_balance", "fee": "5.00"}}.get(no, details)
     assert confirmation_for(item["document"], details) == item["confirm"], f"№ {no}: не по Р-25"
 
 
 def test_catalog_operation_names_are_safe_and_unique():
     names = [i["op"] for i in CATALOG_OPS.values() if i["op"]]
-    assert len(names) == len(set(names)) == 34  # у № 10 имени нет: подпись — не операция реестра
+    assert len(names) == len(set(names)) == CATALOG_LAST - 1  # у № 10 имени нет: подпись — не операция реестра
     for name in names:
         assert SNAKE.match(name), name
         assert not any(part in name for part in FORBIDDEN_NAME_PARTS), name

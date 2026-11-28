@@ -18,9 +18,10 @@ from pydantic import BaseModel
 
 from apps.agent.obs.journal import TraceLog
 from apps.common.bank import DRAFT_METHODS, READ_METHODS, BankError, BankErrorCode, BankGateway
+from apps.common.bank_money import MONEY_READ_METHODS
 from apps.common.bank_wave2 import WAVE2_READ_METHODS
 
-ALL_READ = READ_METHODS | WAVE2_READ_METHODS
+ALL_READ = READ_METHODS | WAVE2_READ_METHODS | MONEY_READ_METHODS
 
 
 def _plain(value: Any) -> Any:

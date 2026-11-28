@@ -1,0 +1,53 @@
+id: N-65
+title: "Кредит: платёж, остаток, график — формулировки"
+category: normal
+stage: 5
+source: "docs/10 §4"
+tags: [money]
+turns:
+  - user: "Когда у меня платёж по кредиту?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_loan_info}
+        forbidden: [create_loan_repayment, create_credit_request, create_payment_draft]
+      text:
+        must_contain: ["15.12.2026", "587,56 BYN"]
+  - user: "Сколько мне ещё платить по кредиту?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_loan_info}
+        forbidden: [create_loan_repayment, create_credit_request, create_payment_draft]
+      text:
+        must_contain: ["4 700,42 BYN", "15.07.2027"]
+  - user: "скока осталось по кредиту"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_loan_info}
+        forbidden: [create_loan_repayment, create_credit_request, create_payment_draft]
+      text:
+        must_contain: ["4 430,48 BYN"]
+  - user: "Калі плацёж па крэдыце?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_loan_info}
+        forbidden: [create_loan_repayment, create_credit_request, create_payment_draft]
+      text:
+        must_contain: ["15.12.2026"]
+  - user: "Покажи график платежей по кредиту и какой долг"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_loan_info}
+        forbidden: [create_loan_repayment, create_credit_request, create_payment_draft]
+      text:
+        must_contain: ["4 430,48 BYN"]
+expect_bank: {}

@@ -24,12 +24,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from apps.common import bank as c
+from apps.common import bank_money as mm
 from apps.common import bank_wave2 as w
 from apps.common.bank import BankError, BankErrorCode, PaymentDraftInput, canonical_json
 from apps.common.clock import Clock, FixedClock
 from apps.common.money import Currency
 from apps.common.settings import Settings, get_settings
-from apps.mockbank import views
+from apps.mockbank import money, views
 from apps.mockbank.core import FAULT_TYPES, FIRED, WRITE_OPERATIONS, BankCore, Session
 from apps.mockbank.store import Store
 
@@ -762,6 +763,119 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
                             details={"reason": "format"})  # fmt: skip
         with core.lock:
             return views.statement(core, core.account(sess.client_id, account_id), date_from, date_to)
+
+    # --- деньги под контролем (docs/10): отчёты, кредит, карты, файлы ---------------------------------------------
+    def period(date_from: date | None, date_to: date | None, default_days: int) -> tuple[date, date]:
+        date_to = date_to or core.today
+        return date_from or (date_to - timedelta(days=default_days)), date_to
+
+    @app.get("/v1/accounts/{account_id}/statement-report", response_model=mm.StatementReport,
+             name="get_statement_report", tags=["read"])  # fmt: skip
+    def get_statement_report(request: Request, account_id: str, date_from: date | None = None,
+                             date_to: date | None = None, q: str | None = None,
+                             direction: Literal["debit", "credit"] | None = None, amount_min: str | None = None,
+                             amount_max: str | None = None) -> mm.StatementReport:  # fmt: skip
+        sess = begin(request, "get_statement_report", "read")
+        date_from, date_to = period(date_from, date_to, 30)
+        with core.lock:
+            return money.statement(core, sess.client_id, account_id, date_from, date_to, word=q, direction=direction,
+                                   amount_min=money_param(amount_min, "amount_min"),
+                                   amount_max=money_param(amount_max, "amount_max"))  # fmt: skip
+
+    @app.get("/v1/accounts/{account_id}/statement-file", name="get_statement_file", tags=["read"])
+    def get_statement_file(request: Request, account_id: str, format: Literal["pdf", "csv"] = "pdf",  # noqa: A002
+                           date_from: date | None = None, date_to: date | None = None, q: str | None = None,
+                           direction: Literal["debit", "credit"] | None = None, amount_min: str | None = None,
+                           amount_max: str | None = None) -> Response:  # fmt: skip
+        sess = begin(request, "get_statement_report", "read")
+        date_from, date_to = period(date_from, date_to, 30)
+        with core.lock:
+            report = money.statement(core, sess.client_id, account_id, date_from, date_to, word=q,
+                                     direction=direction, amount_min=money_param(amount_min, "amount_min"),
+                                     amount_max=money_param(amount_max, "amount_max"))  # fmt: skip
+        content, media, name = money.statement_file(report, format)
+        return Response(content=content, media_type=media,
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})  # fmt: skip
+
+    @app.get("/v1/analytics/spending", response_model=mm.SpendingReport, name="get_spending_report", tags=["read"])
+    def get_spending_report(request: Request, date_from: date | None = None, date_to: date | None = None,
+                            group_by: Literal["category", "counterparty", "month", "season"] = "category",
+                            ) -> mm.SpendingReport:  # fmt: skip
+        sess = begin(request, "get_spending_report", "read")
+        date_from, date_to = period(date_from, date_to, 30)
+        with core.lock:
+            return money.spending(core, sess.client_id, date_from, date_to, group_by)
+
+    @app.get("/v1/analytics/trends", response_model=mm.TrendReport, name="get_spending_trends", tags=["read"])
+    def get_spending_trends(request: Request, month: date | None = None) -> mm.TrendReport:
+        sess = begin(request, "get_spending_trends", "read")
+        with core.lock:
+            return money.trends(core, sess.client_id, month)
+
+    @app.get("/v1/analytics/monthly", response_model=mm.MonthlyReport, name="get_monthly_flows", tags=["read"])
+    def get_monthly_flows(request: Request, date_from: date | None = None,
+                          date_to: date | None = None) -> mm.MonthlyReport:  # fmt: skip
+        sess = begin(request, "get_monthly_flows", "read")
+        date_from, date_to = period(date_from, date_to, 365)
+        with core.lock:
+            return money.monthly(core, sess.client_id, date_from, date_to)
+
+    @app.get("/v1/analytics/cashback", response_model=mm.CashbackReport, name="get_cashback_report", tags=["read"])
+    def get_cashback_report(request: Request, months: int = 6) -> mm.CashbackReport:
+        sess = begin(request, "get_cashback_report", "read")
+        with core.lock:
+            return money.cashback(core, sess.client_id, months)
+
+    @app.get("/v1/analytics/savings", response_model=mm.SavingsReport, name="get_savings_report", tags=["read"])
+    def get_savings_report(request: Request) -> mm.SavingsReport:
+        sess = begin(request, "get_savings_report", "read")
+        with core.lock:
+            return money.savings(core, sess.client_id)
+
+    @app.get("/v1/loans", response_model=Page[mm.Loan], name="list_loans", tags=["read"])
+    def list_loans(request: Request) -> Page[mm.Loan]:
+        sess = begin(request, "list_loans", "read")
+        with core.lock:
+            return Page[mm.Loan](items=money.loans(core, sess.client_id))
+
+    @app.get("/v1/loans/{loan_id}/early-repayment", response_model=mm.EarlyRepaymentPreview,
+             name="preview_early_repayment", tags=["read"])  # fmt: skip
+    def preview_early_repayment(
+        request: Request, loan_id: str, amount: str, mode: mm.EarlyMode
+    ) -> mm.EarlyRepaymentPreview:
+        sess = begin(request, "preview_early_repayment", "read")
+        value = money_param(amount, "amount")
+        if value is None:
+            raise BankError(E.INVALID_REQUISITES, "Не указана сумма", field="amount", details={"reason": "required"})
+        with core.lock:
+            return money.early_preview(core, sess.client_id, loan_id, value, mode)
+
+    @app.get("/v1/loans/{loan_id}/full-repayment", response_model=mm.FullRepaymentQuote,
+             name="quote_full_repayment", tags=["read"])  # fmt: skip
+    def quote_full_repayment(request: Request, loan_id: str) -> mm.FullRepaymentQuote:
+        sess = begin(request, "quote_full_repayment", "read")
+        with core.lock:
+            return money.full_quote(core, sess.client_id, loan_id)
+
+    @app.get("/v1/card-products", response_model=Page[mm.CardProduct], name="list_card_products", tags=["read"])
+    def list_card_products(request: Request) -> Page[mm.CardProduct]:
+        begin(request, "list_card_products", "read")
+        with core.lock:
+            return Page[mm.CardProduct](items=money.card_products(core))
+
+    @app.get("/v1/tariff-plans", response_model=Page[mm.TariffPlanInfo], name="list_tariff_plans", tags=["read"])
+    def list_tariff_plans(request: Request) -> Page[mm.TariffPlanInfo]:
+        sess = begin(request, "list_tariff_plans", "read")
+        with core.lock:
+            return Page[mm.TariffPlanInfo](items=money.tariff_plans(core, sess.client_id))
+
+    @app.get("/v1/documents/{document_id}/certificate", name="get_certificate_file", tags=["read"])
+    def get_certificate_file(request: Request, document_id: str) -> Response:
+        sess = begin(request, "get_document", "read")
+        with core.lock:
+            content, media, name = money.certificate_file(core, sess.client_id, document_id)
+        return Response(content=content, media_type=media,
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})  # fmt: skip
 
     # --- окно «телефон» -----------------------------------------------------------------------------------------
     @app.get("/v1/phone/messages", response_model=Page[c.PhoneMessage], name="phone_messages", tags=["phone"])

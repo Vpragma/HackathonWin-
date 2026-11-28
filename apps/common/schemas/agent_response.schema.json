@@ -263,6 +263,69 @@
       "title": "Assumption",
       "type": "object"
     },
+    "ChartBar": {
+      "description": "Столбец графика в ответе. Своих чисел у него нет: высоту и подпись интерфейс берёт из факта.",
+      "properties": {
+        "bar_label": {
+          "description": "«Продукты», «Октябрь 2026»",
+          "title": "Bar Label",
+          "type": "string"
+        },
+        "baseline_fact_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Факт «обычно»: с чем сравниваем",
+          "title": "Baseline Fact Id"
+        },
+        "delta_fact_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Факт с процентом: доля или разница с обычным",
+          "title": "Delta Fact Id"
+        },
+        "fact_id": {
+          "description": "Факт с суммой столбца",
+          "title": "Fact Id",
+          "type": "string"
+        },
+        "key": {
+          "description": "Категория (groceries), месяц (2026-10) или карта (cardp_trip)",
+          "title": "Key",
+          "type": "string"
+        },
+        "tone": {
+          "default": "neutral",
+          "enum": [
+            "neutral",
+            "up",
+            "down"
+          ],
+          "title": "Tone",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "bar_label",
+        "fact_id"
+      ],
+      "title": "ChartBar",
+      "type": "object"
+    },
     "ChatRequest": {
       "additionalProperties": false,
       "description": "POST /v1/chat и POST /v1/chat/stream. Кто спрашивает — определяет пропуск в заголовке, а не текст.",
@@ -1277,6 +1340,18 @@
     "ResponseView": {
       "description": "Как показать ответ-чтение: главное число, строки таблицы, итог. Собирает код обработчика операции,\nне модель: интерфейс не угадывает, какой факт главный.",
       "properties": {
+        "chart": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewChart"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "График к ответу; те же числа есть в фактах"
+        },
         "file_name": {
           "anyOf": [
             {
@@ -1302,6 +1377,14 @@
           "description": "Ссылка на файл, если ответ — файл (выписка)",
           "title": "File Url"
         },
+        "files": {
+          "description": "Файлы банка: выписка PDF и CSV, справка",
+          "items": {
+            "$ref": "#/$defs/ViewFile"
+          },
+          "title": "Files",
+          "type": "array"
+        },
         "headline_fact_id": {
           "anyOf": [
             {
@@ -1320,6 +1403,39 @@
           "description": "«Потратили за октябрь» — из texts/",
           "title": "Headline Label",
           "type": "string"
+        },
+        "items": {
+          "description": "Карточки: находки, карты, варианты",
+          "items": {
+            "$ref": "#/$defs/ViewItem"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "link_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Link Label"
+        },
+        "link_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Экран банка с подробностями: /analytics, /loans",
+          "title": "Link Url"
         },
         "period_text": {
           "anyOf": [
@@ -1608,6 +1724,137 @@
         "created_at"
       ],
       "title": "TurnRecord",
+      "type": "object"
+    },
+    "ViewChart": {
+      "properties": {
+        "bars": {
+          "items": {
+            "$ref": "#/$defs/ChartBar"
+          },
+          "title": "Bars",
+          "type": "array"
+        },
+        "kind": {
+          "default": "bars",
+          "enum": [
+            "bars",
+            "compare",
+            "trend"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "title_text": {
+          "default": "",
+          "title": "Title Text",
+          "type": "string"
+        }
+      },
+      "title": "ViewChart",
+      "type": "object"
+    },
+    "ViewFile": {
+      "description": "Файл банка к ответу: интерфейс скачивает его по пропуску человека, помощник файла не видит.",
+      "properties": {
+        "file_label": {
+          "description": "«Скачать PDF»",
+          "title": "File Label",
+          "type": "string"
+        },
+        "file_name": {
+          "description": "Имя файла латиницей",
+          "title": "File Name",
+          "type": "string"
+        },
+        "file_url": {
+          "description": "Адрес у банка, относительный: /bank/api/v1/…",
+          "title": "File Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file_label",
+        "file_url",
+        "file_name"
+      ],
+      "title": "ViewFile",
+      "type": "object"
+    },
+    "ViewItem": {
+      "description": "Карточка в ответе: находка экономии, карта с возвратом. Числа — ссылками на факты. Действие — фраза\nв чат: черновик готовит помощник, подписывает человек.",
+      "properties": {
+        "action_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Action Label"
+        },
+        "action_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Фраза, которую кнопка отправит в чат",
+          "title": "Action Text"
+        },
+        "detail_fact_ids": {
+          "description": "Из чего посчитано — раскрывается",
+          "items": {
+            "type": "string"
+          },
+          "title": "Detail Fact Ids",
+          "type": "array"
+        },
+        "fact_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Главное число карточки",
+          "title": "Fact Id"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "kind": {
+          "default": "plain",
+          "description": "Как подписать число",
+          "enum": [
+            "per_year",
+            "once",
+            "plain"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "title_text": {
+          "title": "Title Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "title_text"
+      ],
+      "title": "ViewItem",
       "type": "object"
     }
   },

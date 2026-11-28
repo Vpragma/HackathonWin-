@@ -1,0 +1,16 @@
+id: E-41
+title: "Досрочный платёж больше остатка долга: это полное погашение"
+category: error
+stage: 5
+source: "docs/10 §4"
+tags: [money]
+turns:
+  - user: "Внеси досрочно 4 800 по кредиту, уменьши платёж"
+    expect:
+      kind: error
+      pending_action: false
+      text:
+        must_contain: ["4 430,48 BYN"]
+expect_bank:
+  documents:
+    new: 0

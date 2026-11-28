@@ -5,7 +5,11 @@ import { SessionProvider, useSession } from "./session/SessionProvider";
 import { LoginScreen } from "./screens/LoginScreen";
 import { HomeScreen } from "./screens/HomeScreen";
 import { DocumentScreen } from "./screens/DocumentScreen";
-import { DocumentsScreen, StatementScreen } from "./screens/ListScreens";
+import { DocumentsScreen } from "./screens/ListScreens";
+import { AnalyticsScreen } from "./money/AnalyticsScreen";
+import { CardsScreen } from "./money/CardsScreen";
+import { LoansScreen } from "./money/LoansScreen";
+import { StatementScreen } from "./money/StatementScreen";
 import { PassportScreen } from "./screens/PassportScreen";
 import { PanelProvider } from "./service/ServicePanel";
 import { Shell } from "./shell/Shell";
@@ -38,6 +42,9 @@ export function AppRoutes() {
         <Route path="/" element={<HomeScreen />} />
         <Route path="/documents" element={<DocumentsScreen />} />
         <Route path="/statement" element={<StatementScreen />} />
+        <Route path="/analytics" element={<AnalyticsScreen />} />
+        <Route path="/cards" element={<CardsScreen />} />
+        <Route path="/loans" element={<LoansScreen />} />
         <Route path="/documents/:id/passport" element={<PassportScreen />} />
         <Route path="/documents/:id" element={<DocumentScreen />} />
       </Route>

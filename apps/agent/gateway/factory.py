@@ -16,6 +16,10 @@ try:  # чтение второй волны пишет dev-bank (Р-45); нет
     from apps.agent.gateway.wave2 import BankAGatewayWave2, MemoryGatewayWave2, extend_memory_bank
 except ImportError:  # pragma: no cover
     BankAGatewayWave2, MemoryGatewayWave2, extend_memory_bank = BankAGateway, MemoryGateway, None
+try:  # «Деньги под контролем» (docs/10): отчёты, кредит, карты с возвратом
+    from apps.agent.gateway.money import BankAGatewayMoney, MemoryGatewayMoney, extend_money
+except ImportError:  # pragma: no cover
+    BankAGatewayMoney, MemoryGatewayMoney, extend_money = BankAGatewayWave2, MemoryGatewayWave2, None
 from apps.common.bank import BankError, BankErrorCode, BankGateway
 from apps.common.clock import Clock
 from apps.common.settings import Settings
@@ -41,6 +45,8 @@ class BankConnector:
                 memory_bank = build_demo_bank(clock)
                 if extend_memory_bank is not None:
                     extend_memory_bank(memory_bank)
+                if extend_money is not None:
+                    extend_money(memory_bank)
             self.memory_bank = memory_bank
         elif self.adapter == "a":
             self.http = httpx.AsyncClient(base_url=settings.bank_url, transport=transport)
@@ -53,9 +59,9 @@ class BankConnector:
 
     def gateway(self, access_token: str, *, trace_id: str | None = None, channel: str = "agent") -> BankGateway:
         if self.memory_bank is not None:
-            return MemoryGatewayWave2(self.memory_bank, access_token, trace_id=trace_id)
+            return MemoryGatewayMoney(self.memory_bank, access_token, trace_id=trace_id)
         assert self.http is not None
-        return BankAGatewayWave2(
+        return BankAGatewayMoney(
             self.http,
             access_token,
             trace_id=trace_id,

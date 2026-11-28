@@ -1,0 +1,21 @@
+id: N-70
+title: "Полное погашение: точная сумма на дату от банка"
+category: normal
+stage: 5
+source: "docs/10 §4"
+tags: [money, draft]
+turns:
+  - user: "Хочу закрыть кредит полностью"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_loan_repayment, args: {mode: full}}
+      text:
+        must_contain: ["4 449,90 BYN", "4 430,48 BYN", "19,42 BYN"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {status: DRAFT, type: loan_repayment, amount: "4449.90"}

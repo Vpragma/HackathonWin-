@@ -159,6 +159,7 @@ def test_everything_that_moves_money_is_confirmed_by_code():
         "payment_schedule",
         "payment_template",
         "payment_batch",
+        "loan_repayment",
     ]
     for doc_type in money_types:
         assert bank.confirmation_for(doc_type) == "code", doc_type
@@ -172,6 +173,9 @@ def test_everything_that_moves_money_is_confirmed_by_code():
         assert bank.confirmation_for("card_action", {"action": "block", "card_id": "card_1", **extra}) == "code"
     for doc_type in ("request", "counterparty_card", "invoice_issue", "assistant_reminder"):
         assert bank.confirmation_for(doc_type) == "button"
+    # Заявка с платой (справка по тарифам) списывает деньги — значит, кодом; нулевая плата — кнопкой.
+    assert bank.confirmation_for("request", {"kind": "certificate_balance", "fee": "5.00"}) == "code"
+    assert bank.confirmation_for("request", {"kind": "certificate_balance", "fee": "0.00"}) == "button"
     # Своё правило: создать (ужесточить) — кнопкой; удалить (ослабить) и всё неясное — кодом.
     assert bank.confirmation_for("assistant_rule", {"action": "create", "kind": "min_balance"}) == "button"
     assert bank.confirmation_for("assistant_rule", {"action": "delete", "rule_id": "r1"}) == "code"
@@ -367,5 +371,20 @@ def test_view_refers_to_facts_and_carries_no_numbers_of_its_own():
     view = agent_response.ResponseView(headline_fact_id="f1", table_fact_ids=["f2", "f3"], total_fact_id="f4")
     response = agent_response.AgentResponse(kind="answer", trace_id="t", session_id="s", summary="Готово.", view=view)
     assert response.view.table_fact_ids == ["f2", "f3"]
+    allowed = ("_id", "_ids", "_label", "_text", "_url", "_name")
+    plain = {"key", "kind", "tone"}  # ключ, вид и тон — слова из закрытых списков, не числа
+    containers = {"chart": agent_response.ViewChart, "items": agent_response.ViewItem, "files": agent_response.ViewFile}
     for name in agent_response.ResponseView.model_fields:
-        assert name.endswith(("_id", "_ids", "_label", "_text", "_url", "_name")), name
+        assert name.endswith(allowed) or name in containers, name
+    # Вложенные части раскладки (график, карточки, файлы) — по тому же правилу, на всю глубину.
+    nested = [*containers.values(), agent_response.ChartBar]
+    for model in nested:
+        for name, info in model.model_fields.items():
+            if name == "bars":
+                continue  # список столбцов: каждый проверен как ChartBar
+            assert name.endswith(allowed) or name in plain, f"{model.__name__}.{name}"
+            assert info.annotation not in (int, float, Decimal), f"{model.__name__}.{name}: число в раскладке"
+    bar = agent_response.ChartBar(key="fuel", bar_label="Топливо", fact_id="f5", delta_fact_id="f6")
+    item = agent_response.ViewItem(key="tariff_plan", title_text="Пакет услуг", fact_id="f7", kind="per_year")
+    full = agent_response.ResponseView(chart=agent_response.ViewChart(bars=[bar]), items=[item])
+    assert full.chart.bars[0].fact_id == "f5" and full.items[0].fact_id == "f7"

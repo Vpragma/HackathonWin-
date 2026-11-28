@@ -36,7 +36,7 @@ def transaction(tr: Transaction) -> c.Transaction:
     return c.Transaction(id=tr.id, account_id=tr.account_id, booked_at=tr.booked_at, direction=tr.direction,
                          amount=tr.amount, currency=tr.currency, counterparty_id=tr.counterparty_id,
                          counterparty_name=tr.counterparty_name, purpose=tr.purpose, document_id=tr.document_id,
-                         category=tr.category)  # fmt: skip
+                         category=tr.category, mcc=tr.mcc)  # fmt: skip
 
 
 def counterparty(core: BankCore, cp: Counterparty, with_stats: bool = True) -> c.Counterparty:

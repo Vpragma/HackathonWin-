@@ -1,0 +1,53 @@
+id: N-62
+title: "Больше и меньше обычного: формулировки"
+category: normal
+stage: 5
+source: "docs/10 §4"
+tags: [money]
+turns:
+  - user: "Какие расходы выросли против обычного?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_spending_trends}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["обычно"]
+  - user: "на что я стал больше тратить чем обычно"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_spending_trends}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["октябрь 2026"]
+  - user: "Расходы выросли в октябре — на что?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_spending_trends}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["октябрь 2026"]
+  - user: "На што я стаў траціць больш, чым звычайна?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_spending_trends}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["обычно"]
+  - user: "Что у меня подорожало в сентябре против обычного?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_spending_trends}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["сентябрь 2026"]
+expect_bank: {}

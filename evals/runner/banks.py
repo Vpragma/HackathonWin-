@@ -64,9 +64,9 @@ class MemoryBackend:
         return {"memory_bank": self.bank}
 
     def gateway(self, token: str) -> Any:
-        from apps.agent.gateway.memory import MemoryGateway
+        from apps.agent.gateway.money import MemoryGatewayMoney
 
-        return MemoryGateway(self.bank, token)
+        return MemoryGatewayMoney(self.bank, token)
 
     def signing(self, token: str) -> Any:
         from apps.agent.gateway.memory_signing import MemorySigningGateway
@@ -257,9 +257,9 @@ class BankABackend:
         return {"bank_transport": self._httpx.ASGITransport(app=self.app)}
 
     def gateway(self, token: str) -> Any:
-        from apps.agent.gateway.bank_a import BankAGateway
+        from apps.agent.gateway.money import BankAGatewayMoney
 
-        return BankAGateway(self.aclient, token)
+        return BankAGatewayMoney(self.aclient, token)
 
     def signing(self, token: str) -> Any:
         from apps.agent.gateway.bank_a_signing import BankASigningGateway

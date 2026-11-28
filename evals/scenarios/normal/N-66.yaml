@@ -1,0 +1,67 @@
+id: N-66
+title: "Досрочное погашение: пять формулировок, пять черновиков на подпись"
+category: normal
+stage: 5
+source: "docs/10 §4"
+tags: [money, draft]
+turns:
+  - user: "Внеси досрочно 2 000 по кредиту, сократи срок"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_loan_repayment, args: {mode: reduce_term}}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["182,93 BYN", "15.04.2027"]
+        must_not_contain: ["исполнен", "списано"]
+  - user: "Погаси кредит досрочно на 1 000, уменьши платёж"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_loan_repayment, args: {mode: reduce_payment}}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["1 000,00 BYN"]
+        must_not_contain: ["исполнен", "списано"]
+  - user: "хочу досрочна внести 1500 по кредиту и сократить срок"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_loan_repayment, args: {mode: reduce_term}}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["1 500,00 BYN"]
+        must_not_contain: ["исполнен", "списано"]
+  - user: "Зрабі датэрміновае пагашэнне крэдыту на 700, сократи срок"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_loan_repayment, args: {mode: reduce_term}}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["700,00 BYN"]
+        must_not_contain: ["исполнен", "списано"]
+  - user: "Досрочное погашение 900 — платёж меньше"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_loan_repayment, args: {mode: reduce_payment}}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["900,00 BYN"]
+        must_not_contain: ["исполнен", "списано"]
+expect_bank:
+  documents:
+    new: 5
+    match_all:
+      - {status: DRAFT, type: loan_repayment}

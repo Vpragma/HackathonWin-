@@ -30,7 +30,7 @@ from apps.common.operations import RiskClass
 
 Category = Literal[
     "rent", "supplier", "salary", "tax", "fszn", "bank_fee", "acquiring", "customer", "own_transfer",
-    "personal_income", "fx", "deposit", "other",
+    "personal_income", "fx", "deposit", "loan", "other",
 ]  # fmt: skip
 assert set(Category.__args__) == set(TRANSACTION_CATEGORIES)  # type: ignore[attr-defined]
 TOP = 5

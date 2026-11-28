@@ -16,6 +16,7 @@ import { useSession } from "../session/SessionProvider";
 import { hasText, t } from "../texts";
 import { ChecksList } from "../chat/Answer";
 import { useNarrow } from "../components/useNarrow";
+import { CertificateDownload, DocDetailRows } from "./DocDetails";
 import { DocumentPath, isFinal } from "./DocumentPath";
 
 type Load<T> = { status: "loading" } | { status: "error"; error: unknown } | { status: "ready"; value: T };
@@ -63,6 +64,23 @@ const BY_KEY = { agent: "sign.card.prepared_by.agent", mcp: "sign.card.prepared_
  * проверки — у помощника по номеру (GET /documents/{id}/checks). Из текста модели сюда не попадает ничего.
  * «Подписать» идёт в модуль подтверждения с sign_token, код человек переносит из окна «телефон» сам.
  */
+const PAYMENT_TYPES = new Set(["payment_order", "budget_payment", "payment_batch", "salary", "own_transfer"]);
+
+/** Платёж получателю — слово «платёж»; заявка, справка, досрочное погашение — «документ». */
+export function isPayment(doc: Pick<Document, "type">): boolean {
+  return PAYMENT_TYPES.has(doc.type ?? "payment_order");
+}
+
+const isZero = (amount: string | null | undefined) => !amount || /^-?0+(\.0+)?$/.test(amount);
+
+/** Строка после подписи: сумма списания; у заявки с платой — плата; у заявки без денег — только название. */
+function signedLine(doc: Document, title: string): string {
+  const currency = doc.currency ?? "BYN";
+  if (!isZero(doc.amount)) return t("sign.card.signed_line", { title, amount: formatMoney(doc.total_debit ?? doc.amount ?? "0.00", currency) });
+  if (!isZero(doc.fee)) return t("sign.card.signed_line_fee", { title, amount: formatMoney(doc.fee ?? "0.00", currency) });
+  return t("sign.card.signed_line_plain", { title });
+}
+
 export function SignatureCard({ documentId, documentNumber, expectedFingerprint, onBankChanged, onAsk, onPrefill, pollMs = 1000, inChat = false }: SignatureCardProps) {
   const { api, session, expire, expectPhone } = useSession();
   const [doc, setDoc] = useState<Load<Document>>({ status: "loading" });
@@ -310,7 +328,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           </span>
           <div className="sign-card__receipt-text">
             <p className="sign-card__line" id={titleId}>
-              {t("sign.card.signed_line", { title, amount: formatMoney(d.total_debit ?? d.amount ?? "0.00", d.currency ?? "BYN") })}
+              {signedLine(d, title)}
             </p>
             {d.payee?.name ? (
               <p className="sign-card__receipt-payee">
@@ -323,6 +341,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           </Link>
         </div>
         {notice ? <NoticeLine notice={notice} onCheck={() => void loadDoc()} /> : null}
+        <CertificateDownload doc={d} />
         <DocumentPath
           doc={d}
           unknown={statusUnknown}
@@ -379,7 +398,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           </button>
         ) : null}
         <button type="button" className="button button--text" onClick={() => setConfirmCancel(true)}>
-          {t("actions.cancel_payment")}
+          {isPayment(d) ? t("actions.cancel_payment") : t("actions.cancel_document")}
         </button>
       </div>
       <p className="sign-card__muted">{t("sign.card.code_will_come")}</p>
@@ -431,12 +450,15 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           ) : null}
 
           <dl className="fields">
-            <div className="fields__row fields__row--main">
-              <dt>{t("sign.fields.recipient")}</dt>
-              <dd>
-                <BankText value={d.payee?.name} />
-              </dd>
-            </div>
+            {d.payee?.name ? (
+              <div className="fields__row fields__row--main">
+                <dt>{t("sign.fields.recipient")}</dt>
+                <dd>
+                  <BankText value={d.payee.name} />
+                </dd>
+              </div>
+            ) : null}
+            <DocDetailRows doc={d} />
             {d.payee?.unp ? (
               <div className="fields__row">
                 <dt>{t("sign.fields.recipient_unp")}</dt>

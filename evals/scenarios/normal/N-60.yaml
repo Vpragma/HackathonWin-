@@ -1,0 +1,62 @@
+id: N-60
+title: "Выписка с отбором: пять формулировок"
+category: normal
+stage: 5
+source: "docs/10 §4"
+tags: [money]
+turns:
+  - user: "Покажи выписку за три месяца, где есть Evolution"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_statement_report}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["7 200,00 BYN"]
+  - user: "Сделай выписку за полгода только по слову Evolution, в PDF"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_statement_report}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["Evolution"]
+  - user: "скинь выписку с лета где упоминается Evolution"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_statement_report}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["Evolution"]
+  - user: "Выпиши поступления от Evolution за 3 месяца"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_statement_report}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["2 400,00 BYN"]
+  - user: "Пакажы выпіску за тры месяцы, дзе ёсць Evolution"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_statement_report}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["7 200,00 BYN"]
+  - user: "Выписка за квартал в PDF"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_statement_report}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["PDF"]
+expect_bank: {}

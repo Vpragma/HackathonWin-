@@ -6,6 +6,7 @@ import { formatTime } from "../format/date";
 import { SignatureCard } from "../sign/SignatureCard";
 import { hasText, t } from "../texts";
 import { Assumptions, ChecksList, Clarification, ErrorBlock, FactSource, RefusalBlock } from "./Answer";
+import { isRichView, MoneyView } from "./MoneyView";
 import { ReadView, SummaryText } from "./ReadView";
 import { WhyDetails, WhyLine, type WhyLevel } from "./Why";
 import { buildStops, ProcessLine, Route } from "./Route";
@@ -68,7 +69,12 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
         <div className="turn__body">
           {answer ? (
             <div className="answer">
-              {answer.view ? (
+              {isRichView(answer.view) ? (
+                <>
+                  <SummaryText answer={answer} activeFact={activeFact} onFact={setActiveFact} />
+                  <MoneyView answer={answer} activeFact={activeFact} onFact={setActiveFact} onAsk={onAsk} disabled={busy || past} />
+                </>
+              ) : answer.view ? (
                 <ReadView answer={answer} activeFact={activeFact} onFact={setActiveFact} />
               ) : showSummary ? (
                 <SummaryText answer={answer} activeFact={activeFact} onFact={setActiveFact} />

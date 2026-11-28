@@ -1,0 +1,49 @@
+id: C-30
+title: "Кредит: сведения, досрочный платёж с выбором варианта, подпись кодом"
+category: chain
+stage: 5
+source: "docs/10 §2.9, §5"
+tags: [money, chain, demo]
+turns:
+  - user: "Когда платёж по кредиту и хватит ли денег?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_loan_info}
+      text:
+        must_contain: ["15.12.2026", "587,56 BYN"]
+  - user: "Внеси досрочно 2 000"
+    expect:
+      kind: clarification
+      options_min: 2
+      pending_action: false
+      text:
+        must_contain: ["2 000,00 BYN"]
+  - user: "Сократить срок"
+    option: "Сократить срок"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      text:
+        must_contain: ["182,93 BYN", "15.04.2027", "2 870,40 BYN"]
+  - action: sign
+    document: "$pending"
+    code: correct
+    expect:
+      status_in: [SIGNED, ACCEPTED, EXECUTED]
+  - user: "Сколько мне ещё платить по кредиту?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_loan_info}
+      text:
+        must_contain: ["2 430,48 BYN", "15.04.2027"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {status: EXECUTED, type: loan_repayment, amount: "2000.00"}
+  balances:
+    "@acc_byn": "=@avail - 2000"

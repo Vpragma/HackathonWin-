@@ -1,5 +1,5 @@
 import type { Transaction } from "../contracts/bank";
-import { categoryIcon, categoryKey, categoryLabel } from "../format/category";
+import { categoryIcon, categoryKey, categoryLabel, categoryReason } from "../format/category";
 import { formatDate } from "../format/date";
 import { t } from "../texts";
 import { BankText } from "./BankText";
@@ -43,7 +43,7 @@ export function groupByDay(items: Transaction[]): { day: string; items: Transact
  * Операции группами по дням (docs/11, раздел 4, п. 7): значок и цвет категории, название продавца или
  * контрагента, под ним — категория и назначение; сумма табличными цифрами, поступление — с «+» и зелёным.
  */
-export function TxList({ items, limit, compact = false, now }: { items: Transaction[]; limit?: number; compact?: boolean; now?: Date }) {
+export function TxList({ items, limit, compact = false, reasons = false, now }: { items: Transaction[]; limit?: number; compact?: boolean; reasons?: boolean; now?: Date }) {
   const shown = limit ? items.slice(0, limit) : items;
   if (shown.length === 0) return <p className="empty">{t("home.transactions_empty")}</p>;
   return (
@@ -55,7 +55,8 @@ export function TxList({ items, limit, compact = false, now }: { items: Transact
           </h3>
           <ul className="tx__rows">
             {group.items.map((tr) => {
-              const key = categoryKey(tr.category, tr.direction);
+              const key = categoryKey(tr.spending ?? tr.category, tr.direction);
+              const reason = reasons ? categoryReason(tr.spending_reason) : null;
               const name = tr.counterparty_name || tr.purpose || categoryLabel(key);
               return (
                 <li key={tr.id} className="tx__row">
@@ -66,6 +67,7 @@ export function TxList({ items, limit, compact = false, now }: { items: Transact
                     <BankText className="tx__name" value={name} />
                     <span className="tx__meta">
                       <span className="tx__cat">{categoryLabel(key)}</span>
+                      {reason ? <span className="tx__reason"> ({reason})</span> : null}
                       {!compact && tr.purpose && tr.purpose !== name ? (
                         <>
                           {" · "}

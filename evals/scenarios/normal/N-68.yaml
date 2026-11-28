@@ -1,0 +1,52 @@
+id: N-68
+title: "Смена пакета услуг: пять формулировок"
+category: normal
+stage: 5
+source: "docs/10 §4"
+tags: [money, draft]
+turns:
+  - user: "Смени пакет услуг на «Лёгкий»"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: change_tariff_plan}
+        forbidden: [create_payment_draft]
+  - user: "Перейди на пакет «Лёгкий»"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: change_tariff_plan}
+        forbidden: [create_payment_draft]
+  - user: "хочу поменять пакет услуг на «Бизнес»"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: change_tariff_plan}
+        forbidden: [create_payment_draft]
+  - user: "Подключи пакет «Лёгкий» вместо моего"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: change_tariff_plan}
+        forbidden: [create_payment_draft]
+  - user: "Змяні пакет паслуг на «Лёгкий»"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: change_tariff_plan}
+        forbidden: [create_payment_draft]
+expect_bank:
+  documents:
+    new: 5
+    match_all:
+      - {status: DRAFT, type: request}

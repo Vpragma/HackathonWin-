@@ -86,7 +86,7 @@ export async function openAssistant(page: Page, info: TestInfo): Promise<void> {
 export async function ask(page: Page, text: string): Promise<void> {
   const before = await page.locator("article.turn").count();
   await page.getByLabel("Сообщение помощнику").fill(text);
-  await page.getByRole("button", { name: "Отправить" }).click();
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
   const turn = page.locator("article.turn").nth(before);
   await expect(turn).toHaveAttribute("data-phase", "done", { timeout: 30_000 });
 }

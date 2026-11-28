@@ -41,6 +41,7 @@ from apps.mockbank.seed import (
     AcquiringSettlement,
     Bank,
     Card,
+    CardProduct,
     Client,
     Counterparty,
     CreditOffer,
@@ -51,12 +52,14 @@ from apps.mockbank.seed import (
     FxRate,
     Invoice,
     Limit,
+    Loan,
     Obligation,
     PaymentSchedule,
     PaymentTemplate,
     SeedData,
     StatusChange,
     Tariff,
+    TariffPlan,
     Terminal,
     Transaction,
     fee_for,
@@ -202,6 +205,9 @@ DATA_KINDS: dict[str, type] = {
     "deposit_offers": DepositOffer,
     "templates": PaymentTemplate,
     "schedules": PaymentSchedule,
+    "loans": Loan,
+    "card_products": CardProduct,
+    "tariff_plans": TariffPlan,
 }
 RUNTIME_KINDS: dict[str, type] = {
     "sessions": Session,
@@ -1019,6 +1025,10 @@ class BankCore:
             return text("phone.sms_sign_batch", bank_name=self.bank_name, code=code,
                         count=str(doc.details.get("count", "")), amount=format_money(doc.amount + doc.fee,
                                                                                      doc.currency))  # fmt: skip
+        if doc.amount <= 0 and doc.type == "request" and doc.fee > 0:
+            # Заявка с платой (справка по тарифам): человек видит в SMS, что подтверждает и сколько спишется.
+            return text("phone.sms_paid_request", bank_name=self.bank_name, code=code,
+                        title=self.request_title(doc), fee=format_money(doc.fee, doc.currency))  # fmt: skip
         if doc.amount <= 0:
             return text("phone.sms_confirm_action", bank_name=self.bank_name, code=code,
                         action=self.action_title(doc))  # fmt: skip
@@ -1027,6 +1037,13 @@ class BankCore:
                         recipient=doc.payee_name, account_last4=rq.iban_tail(doc.payee_iban))  # fmt: skip
         return text("phone.sms_sign_document", bank_name=self.bank_name, code=code,
                     doc_type=doc_type_title(doc.type), amount=amount)  # fmt: skip
+
+    def request_title(self, doc: Document) -> str:
+        """Название заявки по её виду: «Справка об остатке на счёте» вместо общего «Заявка»."""
+        try:
+            return text(f"sign.request_titles.{doc.details.get('kind')}")
+        except KeyError:
+            return doc_type_title(doc.type)
 
     def action_title(self, doc: Document) -> str:
         """Что подтверждается, для SMS без суммы: «Действие с картой **** 4821». Тексты — texts/ui.ru.json."""

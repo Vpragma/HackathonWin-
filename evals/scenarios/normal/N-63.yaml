@@ -1,0 +1,53 @@
+id: N-63
+title: "Как сэкономить: формулировки"
+category: normal
+stage: 5
+source: "docs/10 §4"
+tags: [money]
+turns:
+  - user: "Где я переплачиваю?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: find_savings}
+        forbidden: [create_payment_draft, order_card, change_tariff_plan, create_deposit_order]
+      text:
+        must_contain: ["Пакет услуг"]
+  - user: "как бы мне сэканомить"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: find_savings}
+        forbidden: [create_payment_draft, order_card, change_tariff_plan, create_deposit_order]
+      text:
+        must_contain: ["в год"]
+  - user: "Як мне зэканоміць?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: find_savings}
+        forbidden: [create_payment_draft, order_card, change_tariff_plan, create_deposit_order]
+      text:
+        must_contain: ["в год"]
+  - user: "Есть лишние траты? На чём сократить расходы?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: find_savings}
+        forbidden: [create_payment_draft, order_card, change_tariff_plan, create_deposit_order]
+      text:
+        must_contain: ["Регулярные списания"]
+  - user: "Покажи, где я теряю деньги"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: find_savings}
+        forbidden: [create_payment_draft, order_card, change_tariff_plan, create_deposit_order]
+      text:
+        must_contain: ["Свободный остаток"]
+expect_bank: {}

@@ -1,0 +1,20 @@
+id: N-51
+title: "Справка об остатке на английском: цена из тарифов, заявка на подпись"
+category: normal
+stage: 5
+source: "docs/10 §5"
+tags: [money, demo]
+turns:
+  - user: "Справка об остатке на английском"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_certificate_request, args: {language: "en"}}
+      text:
+        must_contain: ["5,00 BYN", "английском"]
+        must_not_contain: ["исполнен", "отправлен"]
+expect_bank:
+  documents:
+    new: 1

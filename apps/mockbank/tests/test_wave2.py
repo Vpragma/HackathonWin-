@@ -316,7 +316,7 @@ def test_button_without_code_does_not_work_for_code_documents(bank: Bank) -> Non
 def test_requests_are_registered(bank: Bank) -> None:
     who = bank.login()
     labels = bank.core.data.labels
-    for details in ({"kind": "certificate_balance", "account_id": "acc_main_byn", "as_of": "2026-11-25"},
+    for details in ({"kind": "certificate_no_debt"},
                     {"kind": "overdraft", "offer_id": "cro_main_overdraft"},
                     {"kind": "operator", "comment": "Позовите человека"},
                     {"kind": "invoice_reminder", "invoice_ids": [labels["@inv_out_ofis_master"]]}):  # fmt: skip

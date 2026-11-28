@@ -1,0 +1,40 @@
+id: C-31
+title: "Экономия → карта: находки, сравнение карт, заявка, подтверждение"
+category: chain
+stage: 5
+source: "docs/10 §2.7, §2.8"
+tags: [money, chain, demo]
+turns:
+  - user: "Как мне сэкономить?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: find_savings}
+      text:
+        must_contain: ["188,88 BYN"]
+  - user: "Какая карта с кэшбэком мне выгоднее?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: compare_cards}
+      text:
+        must_contain: ["188,88 BYN", "Поездки"]
+  - user: "Оформи карту «Поездки»"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: order_card}
+  - action: sign
+    document: "$pending"
+    code: correct
+    expect:
+      status_in: [SIGNED, ACCEPTED, EXECUTED]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {type: request}

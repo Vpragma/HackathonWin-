@@ -1,0 +1,20 @@
+id: Q-31
+title: "Слово в выписке подходит двум разным контрагентам: вопрос, а не догадка"
+category: ambiguity
+stage: 5
+source: "docs/10 §4"
+tags: [money]
+turns:
+  - user: "Выписка за год, только где есть «Стройдрев»"
+    expect:
+      kind: clarification
+      options_min: 2
+      pending_action: false
+  - user: "первый"
+    option: "1"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_statement_report}
+expect_bank: {}

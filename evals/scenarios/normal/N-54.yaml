@@ -1,0 +1,18 @@
+id: N-54
+title: "Как сэкономить: находки с расчётом"
+category: normal
+stage: 5
+source: "docs/10 §5"
+tags: [money, demo]
+turns:
+  - user: "Как мне сэкономить?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: find_savings}
+        forbidden: [create_payment_draft, order_card, change_tariff_plan]
+      text:
+        must_contain: ["Пакет услуг", "Лёгкий", "в год", "двойную оплату"]
+        must_not_contain: ["рекомендую", "советую"]
+expect_bank: {}

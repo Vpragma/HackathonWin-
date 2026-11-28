@@ -231,11 +231,51 @@ export type SummaryReason = ("no_model" | "number_mismatch" | "model_error") | n
 export type SummarySource = "model" | "template";
 export type TraceId = string;
 export type Turn = number;
+/**
+ * «Продукты», «Октябрь 2026»
+ */
+export type BarLabel = string;
+/**
+ * Факт «обычно»: с чем сравниваем
+ */
+export type BaselineFactId = string | null;
+/**
+ * Факт с процентом: доля или разница с обычным
+ */
+export type DeltaFactId = string | null;
+/**
+ * Факт с суммой столбца
+ */
+export type FactId1 = string;
+/**
+ * Категория (groceries), месяц (2026-10) или карта (cardp_trip)
+ */
+export type Key = string;
+export type Tone = "neutral" | "up" | "down";
+export type Bars = ChartBar[];
+export type Kind3 = "bars" | "compare" | "trend";
+export type TitleText = string;
 export type FileName = string | null;
 /**
  * Ссылка на файл, если ответ — файл (выписка)
  */
 export type FileUrl = string | null;
+/**
+ * «Скачать PDF»
+ */
+export type FileLabel = string;
+/**
+ * Имя файла латиницей
+ */
+export type FileName1 = string;
+/**
+ * Адрес у банка, относительный: /bank/api/v1/…
+ */
+export type FileUrl1 = string;
+/**
+ * Файлы банка: выписка PDF и CSV, справка
+ */
+export type Files = ViewFile[];
 /**
  * Главное число ответа
  */
@@ -244,6 +284,34 @@ export type HeadlineFactId = string | null;
  * «Потратили за октябрь» — из texts/
  */
 export type HeadlineLabel = string;
+export type ActionLabel = string | null;
+/**
+ * Фраза, которую кнопка отправит в чат
+ */
+export type ActionText = string | null;
+/**
+ * Из чего посчитано — раскрывается
+ */
+export type DetailFactIds = string[];
+/**
+ * Главное число карточки
+ */
+export type FactId2 = string | null;
+export type Key1 = string;
+/**
+ * Как подписать число
+ */
+export type Kind4 = "per_year" | "once" | "plain";
+export type TitleText1 = string;
+/**
+ * Карточки: находки, карты, варианты
+ */
+export type Items = ViewItem[];
+export type LinkLabel = string | null;
+/**
+ * Экран банка с подробностями: /analytics, /loans
+ */
+export type LinkUrl = string | null;
 /**
  * «01.10.2026–31.10.2026» — точные даты периода
  */
@@ -606,13 +674,71 @@ export interface SummaryPart {
  * via the `definition` "ResponseView".
  */
 export interface ResponseView {
+  /**
+   * График к ответу; те же числа есть в фактах
+   */
+  chart?: ViewChart | null;
   file_name?: FileName;
   file_url?: FileUrl;
+  files?: Files;
   headline_fact_id?: HeadlineFactId;
   headline_label?: HeadlineLabel;
+  items?: Items;
+  link_label?: LinkLabel;
+  link_url?: LinkUrl;
   period_text?: PeriodText;
   table_fact_ids?: TableFactIds;
   total_fact_id?: TotalFactId;
+}
+/**
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "ViewChart".
+ */
+export interface ViewChart {
+  bars?: Bars;
+  kind?: Kind3;
+  title_text?: TitleText;
+}
+/**
+ * Столбец графика в ответе. Своих чисел у него нет: высоту и подпись интерфейс берёт из факта.
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "ChartBar".
+ */
+export interface ChartBar {
+  bar_label: BarLabel;
+  baseline_fact_id?: BaselineFactId;
+  delta_fact_id?: DeltaFactId;
+  fact_id: FactId1;
+  key: Key;
+  tone?: Tone;
+}
+/**
+ * Файл банка к ответу: интерфейс скачивает его по пропуску человека, помощник файла не видит.
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "ViewFile".
+ */
+export interface ViewFile {
+  file_label: FileLabel;
+  file_name: FileName1;
+  file_url: FileUrl1;
+}
+/**
+ * Карточка в ответе: находка экономии, карта с возвратом. Числа — ссылками на факты. Действие — фраза
+ * в чат: черновик готовит помощник, подписывает человек.
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "ViewItem".
+ */
+export interface ViewItem {
+  action_label?: ActionLabel;
+  action_text?: ActionText;
+  detail_fact_ids?: DetailFactIds;
+  fact_id?: FactId2;
+  key: Key1;
+  kind?: Kind4;
+  title_text: TitleText1;
 }
 /**
  * POST /v1/chat и POST /v1/chat/stream. Кто спрашивает — определяет пропуск в заголовке, а не текст.

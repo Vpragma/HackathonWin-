@@ -265,7 +265,7 @@ def test_foreign_objects_in_details(bank: tuple[TestClient, str], ip1: Who, ip2:
 def _button_doc(c: TestClient, who: Who) -> dict[str, Any]:
     body = {
         "type": "request",
-        "details": {"kind": "certificate_balance", "account_id": _byn(who)["id"], "comment": _amt()},
+        "details": {"kind": "certificate_no_debt", "account_id": _byn(who)["id"], "comment": _amt()},
     }
     r = _create(c, who, body)
     assert r.status_code in (200, 201), r.text

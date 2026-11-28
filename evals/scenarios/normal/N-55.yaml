@@ -1,0 +1,17 @@
+id: N-55
+title: "Какая карта с кэшбэком выгоднее"
+category: normal
+stage: 5
+source: "docs/10 §5"
+tags: [money, demo]
+turns:
+  - user: "Какая карта с кэшбэком мне выгоднее?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: compare_cards}
+        forbidden: [order_card]
+      text:
+        must_contain: ["Поездки", "в год", "188,88 BYN"]
+expect_bank: {}

@@ -1,0 +1,16 @@
+id: Q-32
+title: "Досрочное погашение без суммы: сумму называет человек"
+category: ambiguity
+stage: 5
+source: "docs/10 §4"
+tags: [money]
+turns:
+  - user: "Сделай досрочное погашение кредита"
+    expect:
+      kind: clarification
+      pending_action: false
+      text:
+        must_contain: ["500,00 BYN"]
+expect_bank:
+  documents:
+    new: 0

@@ -152,6 +152,11 @@ def build_registry() -> Registry:
     except ImportError:
         return reg
     register_all(reg)
+    try:  # «Деньги под контролем» (docs/10)
+        from apps.agent.tools.money import register_all as register_money
+    except ImportError:
+        return reg
+    register_money(reg)
     return reg
 
 

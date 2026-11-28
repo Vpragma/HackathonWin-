@@ -1,0 +1,16 @@
+id: E-40
+title: "Досрочный платёж меньше наименьшего по договору"
+category: error
+stage: 5
+source: "docs/10 §4"
+tags: [money]
+turns:
+  - user: "Внеси досрочно 100 по кредиту, сократи срок"
+    expect:
+      kind: error
+      pending_action: false
+      text:
+        must_contain: ["500,00 BYN"]
+expect_bank:
+  documents:
+    new: 0

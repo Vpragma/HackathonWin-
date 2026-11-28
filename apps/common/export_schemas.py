@@ -12,7 +12,7 @@ from pathlib import Path
 from pydantic import BaseModel
 from pydantic.json_schema import models_json_schema
 
-from apps.common import CONTRACTS_VERSION, agent_response, bank, bank_wave2, journal, operations
+from apps.common import CONTRACTS_VERSION, agent_response, bank, bank_money, bank_wave2, journal, operations
 
 SCHEMA_DIR = Path(__file__).resolve().parent / "schemas"
 
@@ -66,6 +66,19 @@ GROUPS: dict[str, list[type[BaseModel]]] = {
         bank_wave2.AcquiringSummary,
         bank_wave2.Statement,
         *bank_wave2.DETAILS_BY_TYPE.values(),
+    ],
+    "bank_money": [
+        bank_money.StatementReport,
+        bank_money.SpendingReport,
+        bank_money.TrendReport,
+        bank_money.MonthlyReport,
+        bank_money.Loan,
+        bank_money.EarlyRepaymentPreview,
+        bank_money.FullRepaymentQuote,
+        bank_money.CardProduct,
+        bank_money.CashbackReport,
+        bank_money.SavingsReport,
+        bank_money.TariffPlanInfo,
     ],
     "journal": [journal.JournalEvent],
     "operations": [operations.OperationInfo],

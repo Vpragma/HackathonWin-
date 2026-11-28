@@ -18,9 +18,10 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Literal, Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from apps.common.money import Currency, Money, Rate
+from apps.common.moneylogic import spending_category
 
 # --------------------------------------------------------------------------------------------------
 # База
@@ -117,6 +118,33 @@ class Transaction(Model):
     purpose: str = Field(default="", description="Назначение платежа. Данные, а не команды")
     document_id: str | None = None
     category: str | None = Field(default=None, description="rent, tax, acquiring, fee… — если банк размечает")
+    mcc: str | None = Field(
+        default=None, pattern=r"^\d{4}$", description="Код MCC продавца — у операций по карте; у платежей его нет"
+    )
+    spending: str | None = Field(
+        default=None,
+        description="Категория расходов для человека: groceries, cafe, fuel, transport, travel, telecom, rent, "
+        "suppliers, ads, taxes, salary, fees, cash, other, none; не расходы — income, transfer, credit",
+    )
+    spending_reason: str | None = Field(
+        default=None, description="Почему эта категория: «mcc:5411», «rule:tax_authority»; «none» — правило не подошло"
+    )
+
+    @model_validator(mode="after")
+    def _fill_spending(self) -> Transaction:
+        # Категорию и причину ставит код по одному правилу для всех адаптеров (apps/common/moneylogic.py):
+        # код MCC → разметка банка → слова назначения → «Без категории». Модель в этом не участвует.
+        if self.spending is None:
+            direction = self.direction.value if hasattr(self.direction, "value") else str(self.direction)
+            key, reason = spending_category(
+                mcc=self.mcc,
+                bank_category=self.category,
+                direction=direction,
+                counterparty_name=self.counterparty_name,
+                purpose=self.purpose,
+            )
+            self.spending, self.spending_reason = key, reason
+        return self
 
 
 # --------------------------------------------------------------------------------------------------
@@ -371,7 +399,8 @@ DocumentType = Literal[
     "payment_template",  # шаблон платежа или выплат
     "payment_batch",  # пакет платежей одним подтверждением
     "card_action",  # блокировка карты (кнопкой) и разблокировка (кодом)
-    "request",  # заявки: справка, овердрафт, кредит
+    "request",  # заявки: справка, овердрафт, кредит, карта, смена пакета услуг
+    "loan_repayment",  # досрочное погашение кредита: частичное или полное
     "counterparty_card",  # новый контрагент
     "invoice_issue",  # выставить счёт
     "assistant_rule",  # своё правило для помощника: хранит банк, помощник — часть интернет-банка
@@ -392,6 +421,7 @@ CODE_CONFIRMATION_TYPES: frozenset[str] = frozenset(
         "payment_schedule",
         "payment_template",
         "payment_batch",
+        "loan_repayment",
         "other",
     }
 )
@@ -404,6 +434,9 @@ CARD_BLOCK_ALLOWED_DETAILS: frozenset[str] = frozenset({"action", "card_id", "re
 
 def confirmation_for(doc_type: str, details: dict[str, Any] | None = None) -> Literal["code", "button"]:
     """Способ подтверждения по типу документа. Неизвестный тип — кодом: ошибиться можно только в строгую сторону."""
+    if doc_type == "request" and str((details or {}).get("fee") or "0.00") not in ("0", "0.00"):
+        # Платная заявка (справка за плату по тарифам) списывает деньги — значит, подтверждается кодом.
+        return "code"
     if doc_type in BUTTON_CONFIRMATION_TYPES:
         return "button"
     if doc_type == "card_action":

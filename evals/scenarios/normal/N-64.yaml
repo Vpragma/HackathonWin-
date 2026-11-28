@@ -1,0 +1,53 @@
+id: N-64
+title: "Подбор карты с возвратом: формулировки"
+category: normal
+stage: 5
+source: "docs/10 §4"
+tags: [money]
+turns:
+  - user: "Подбери мне карту с кэшбэком"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: compare_cards}
+        forbidden: [order_card, create_payment_draft, manage_card]
+      text:
+        must_contain: ["Поездки"]
+  - user: "какая карта выгоднее при моих тратах"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: compare_cards}
+        forbidden: [order_card, create_payment_draft, manage_card]
+      text:
+        must_contain: ["в год"]
+  - user: "Какая карта с кешбеком выгаднее?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: compare_cards}
+        forbidden: [order_card, create_payment_draft, manage_card]
+      text:
+        must_contain: ["в год"]
+  - user: "Посчитай кэшбэк по картам за год"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: compare_cards}
+        forbidden: [order_card, create_payment_draft, manage_card]
+      text:
+        must_contain: ["12 мес."]
+  - user: "С какой картой у меня будет больше возврат?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: compare_cards}
+        forbidden: [order_card, create_payment_draft, manage_card]
+      text:
+        must_contain: ["в год"]
+expect_bank: {}

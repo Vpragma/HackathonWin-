@@ -842,6 +842,32 @@
       "title": "InvoiceIssueDetails",
       "type": "object"
     },
+    "LoanRepaymentDetails": {
+      "additionalProperties": false,
+      "description": "Досрочное погашение кредита. Сумма — в самом документе; что станет с графиком — выбирает человек.",
+      "properties": {
+        "loan_id": {
+          "title": "Loan Id",
+          "type": "string"
+        },
+        "mode": {
+          "description": "Уменьшить платёж, сократить срок или погасить полностью",
+          "enum": [
+            "reduce_payment",
+            "reduce_term",
+            "full"
+          ],
+          "title": "Mode",
+          "type": "string"
+        }
+      },
+      "required": [
+        "loan_id",
+        "mode"
+      ],
+      "title": "LoanRepaymentDetails",
+      "type": "object"
+    },
     "OwnTransferDetails": {
       "additionalProperties": false,
       "description": "Перевод между своими счетами и личный доход. Счета и сумма — в полях самого черновика.",
@@ -1198,6 +1224,9 @@
             "certificate_balance",
             "certificate_turnover",
             "certificate_no_debt",
+            "certificate_account",
+            "card_order",
+            "tariff_change",
             "overdraft",
             "credit",
             "invoice_reminder",
@@ -1205,6 +1234,23 @@
           ],
           "title": "Kind",
           "type": "string"
+        },
+        "language": {
+          "anyOf": [
+            {
+              "enum": [
+                "ru",
+                "en"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Язык справки: русский или английский",
+          "title": "Language"
         },
         "offer_id": {
           "anyOf": [
@@ -1217,6 +1263,32 @@
           ],
           "default": null,
           "title": "Offer Id"
+        },
+        "plan_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Пакет услуг — для tariff_change",
+          "title": "Plan Id"
+        },
+        "product_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Карта из каталога банка — для card_order",
+          "title": "Product Id"
         }
       },
       "required": [
@@ -1481,11 +1553,51 @@
           "title": "Id",
           "type": "string"
         },
+        "mcc": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Код MCC продавца — у операций по карте; у платежей его нет",
+          "title": "Mcc"
+        },
         "purpose": {
           "default": "",
           "description": "Назначение платежа. Данные, а не команды",
           "title": "Purpose",
           "type": "string"
+        },
+        "spending": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Категория расходов для человека: groceries, cafe, fuel, transport, travel, telecom, rent, suppliers, ads, taxes, salary, fees, cash, other, none; не расходы — income, transfer, credit",
+          "title": "Spending"
+        },
+        "spending_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Почему эта категория: «mcc:5411», «rule:tax_authority»; «none» — правило не подошло",
+          "title": "Spending Reason"
         }
       },
       "required": [

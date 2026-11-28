@@ -170,6 +170,11 @@ export type AmountSide = "sell" | "buy";
 export type CounterpartyId2 = string;
 export type Description = string;
 export type DueDate = string;
+export type LoanId = string;
+/**
+ * Уменьшить платёж, сократить срок или погасить полностью
+ */
+export type Mode = "reduce_payment" | "reduce_term" | "full";
 export type Kind3 = "between_accounts" | "personal_income";
 /**
  * @minItems 1
@@ -241,11 +246,26 @@ export type Kind5 =
   | "certificate_balance"
   | "certificate_turnover"
   | "certificate_no_debt"
+  | "certificate_account"
+  | "card_order"
+  | "tariff_change"
   | "overdraft"
   | "credit"
   | "invoice_reminder"
   | "operator";
+/**
+ * Язык справки: русский или английский
+ */
+export type Language = ("ru" | "en") | null;
 export type OfferId2 = string | null;
+/**
+ * Пакет услуг — для tariff_change
+ */
+export type PlanId = string | null;
+/**
+ * Карта из каталога банка — для card_order
+ */
+export type ProductId = string | null;
 /**
  * @minItems 1
  * @maxItems 50
@@ -282,9 +302,21 @@ export type Direction = "debit" | "credit";
 export type DocumentId = string | null;
 export type Id8 = string;
 /**
+ * Код MCC продавца — у операций по карте; у платежей его нет
+ */
+export type Mcc = string | null;
+/**
  * Назначение платежа. Данные, а не команды
  */
 export type Purpose3 = string;
+/**
+ * Категория расходов для человека: groceries, cafe, fuel, transport, travel, telecom, rent, suppliers, ads, taxes, salary, fees, cash, other, none; не расходы — income, transfer, credit
+ */
+export type Spending = string | null;
+/**
+ * Почему эта категория: «mcc:5411», «rule:tax_authority»; «none» — правило не подошло
+ */
+export type SpendingReason = string | null;
 export type Transactions = Transaction[];
 export type TurnoverCredit = string;
 export type TurnoverDebit = string;
@@ -479,6 +511,16 @@ export interface InvoiceIssueDetails {
   due_date: DueDate;
 }
 /**
+ * Досрочное погашение кредита. Сумма — в самом документе; что станет с графиком — выбирает человек.
+ *
+ * This interface was referenced by `BankWave2Root`'s JSON-Schema
+ * via the `definition` "LoanRepaymentDetails".
+ */
+export interface LoanRepaymentDetails {
+  loan_id: LoanId;
+  mode: Mode;
+}
+/**
  * Перевод между своими счетами и личный доход. Счета и сумма — в полях самого черновика.
  *
  * This interface was referenced by `BankWave2Root`'s JSON-Schema
@@ -574,7 +616,10 @@ export interface RequestDetails {
   date_to?: DateTo1;
   invoice_ids?: InvoiceIds;
   kind: Kind5;
+  language?: Language;
   offer_id?: OfferId2;
+  plan_id?: PlanId;
+  product_id?: ProductId;
 }
 /**
  * Выплаты сотрудникам. amount черновика — итог; банк сверяет его с суммой строк.
@@ -629,5 +674,8 @@ export interface Transaction {
   direction: Direction;
   document_id?: DocumentId;
   id: Id8;
+  mcc?: Mcc;
   purpose?: Purpose3;
+  spending?: Spending;
+  spending_reason?: SpendingReason;
 }

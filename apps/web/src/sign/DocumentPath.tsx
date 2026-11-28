@@ -50,7 +50,8 @@ export function rejectText(doc: Document): string | null {
 /** Одна фраза о том, где документ сейчас: исполнен, отклонён (с причиной), отменён, подписан. */
 export function pathResultText(doc: Document): string | null {
   const executedAt = when(doc, "EXECUTED");
-  if (doc.status === "EXECUTED" && executedAt) return t("sign.result.executed", { date: formatDate(executedAt), time: formatTime(executedAt) });
+  const done = doc.type === "request" ? "sign.result.executed_request" : doc.type === "loan_repayment" ? "sign.result.executed_loan" : "sign.result.executed";
+  if (doc.status === "EXECUTED" && executedAt) return t(done, { date: formatDate(executedAt), time: formatTime(executedAt) });
   if (doc.status === "REJECTED") return rejectText(doc);
   if (doc.status === "CANCELLED") return t("sign.result.cancelled");
   if (doc.status === "EXPIRED") return t("sign.card.expired");

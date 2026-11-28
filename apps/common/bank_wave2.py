@@ -233,6 +233,9 @@ class RequestDetails(Details):
         "certificate_balance",  # справка об остатках
         "certificate_turnover",  # справка об оборотах
         "certificate_no_debt",  # справка об отсутствии задолженности
+        "certificate_account",  # справка о наличии счёта
+        "card_order",  # заявка на бизнес-карту из каталога банка
+        "tariff_change",  # смена пакета услуг
         "overdraft",  # заявка на овердрафт
         "credit",  # заявка на кредит
         "invoice_reminder",  # напомнить должнику
@@ -243,8 +246,20 @@ class RequestDetails(Details):
     date_from: date | None = None
     date_to: date | None = None
     offer_id: str | None = None
+    product_id: str | None = Field(default=None, description="Карта из каталога банка — для card_order")
+    plan_id: str | None = Field(default=None, description="Пакет услуг — для tariff_change")
+    language: Literal["ru", "en"] | None = Field(default=None, description="Язык справки: русский или английский")
     invoice_ids: list[str] = Field(default_factory=list, max_length=30)
     comment: str = Field(default="", max_length=500)
+
+
+class LoanRepaymentDetails(Details):
+    """Досрочное погашение кредита. Сумма — в самом документе; что станет с графиком — выбирает человек."""
+
+    loan_id: str
+    mode: Literal["reduce_payment", "reduce_term", "full"] = Field(
+        description="Уменьшить платёж, сократить срок или погасить полностью"
+    )
 
 
 class CounterpartyCardDetails(Details):
@@ -340,6 +355,7 @@ DETAILS_BY_TYPE: dict[str, type[Details]] = {
     "payment_batch": PaymentBatchDetails,
     "card_action": CardActionDetails,
     "request": RequestDetails,
+    "loan_repayment": LoanRepaymentDetails,
     "counterparty_card": CounterpartyCardDetails,
     "invoice_issue": InvoiceIssueDetails,
     "assistant_rule": AssistantRuleDetails,
@@ -432,5 +448,6 @@ TRANSACTION_CATEGORIES: tuple[str, ...] = (
     "personal_income",  # личный доход
     "fx",  # конвертация
     "deposit",  # депозит
+    "loan",  # выдача и погашение кредита
     "other",
 )

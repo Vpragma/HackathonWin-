@@ -28,6 +28,9 @@ export const NAV: NavItem[] = [
   { to: "/", icon: "home", label: "nav.home", short: "nav.home" },
   { to: "/documents", icon: "documents", label: "nav.payments_documents", short: "nav.documents" },
   { to: "/statement", icon: "statement", label: "nav.statement", short: "nav.statement" },
+  { to: "/analytics", icon: "analytics", label: "nav.analytics", short: "nav.analytics" },
+  { to: "/cards", icon: "card", label: "nav.cards", short: "nav.cards" },
+  { to: "/loans", icon: "credit", label: "nav.loans", short: "nav.loans" },
 ];
 
 /**

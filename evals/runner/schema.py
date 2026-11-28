@@ -391,7 +391,7 @@ class Scenario(Strict):
     id: str
     title: str = Field(min_length=3)
     category: Category
-    stage: int = Field(ge=1, le=4)
+    stage: int = Field(ge=1, le=6)  # 5 — «Деньги под контролем» (docs/10), 6 — новый вид
     requires: list[str] = Field(default_factory=list)
     operations: list[str] = Field(default_factory=list)  # какие операции проверяет (scripts/opmap.py)
     source: str = ""

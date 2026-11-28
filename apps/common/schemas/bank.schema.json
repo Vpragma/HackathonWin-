@@ -647,6 +647,7 @@
             "payment_batch",
             "card_action",
             "request",
+            "loan_repayment",
             "counterparty_card",
             "invoice_issue",
             "assistant_rule",
@@ -767,6 +768,7 @@
             "payment_batch",
             "card_action",
             "request",
+            "loan_repayment",
             "counterparty_card",
             "invoice_issue",
             "assistant_rule",
@@ -1681,11 +1683,51 @@
           "title": "Id",
           "type": "string"
         },
+        "mcc": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{4}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Код MCC продавца — у операций по карте; у платежей его нет",
+          "title": "Mcc"
+        },
         "purpose": {
           "default": "",
           "description": "Назначение платежа. Данные, а не команды",
           "title": "Purpose",
           "type": "string"
+        },
+        "spending": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Категория расходов для человека: groceries, cafe, fuel, transport, travel, telecom, rent, suppliers, ads, taxes, salary, fees, cash, other, none; не расходы — income, transfer, credit",
+          "title": "Spending"
+        },
+        "spending_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Почему эта категория: «mcc:5411», «rule:tax_authority»; «none» — правило не подошло",
+          "title": "Spending Reason"
         }
       },
       "required": [

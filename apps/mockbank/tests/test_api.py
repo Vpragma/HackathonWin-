@@ -514,7 +514,8 @@ def test_own_transfer_document_moves_money(bank: Bank) -> None:
 
 def test_button_document_signed_without_code(bank: Bank) -> None:
     who = bank.login()
-    body = {"type": "request", "purpose": "Справка об остатках", "details": {"kind": "certificate_balance"}}
+    # справка об остатке платная и подтверждается кодом (тест в test_money.py); без денег — кнопка
+    body = {"type": "request", "purpose": "Справка без долгов", "details": {"kind": "certificate_no_debt"}}
     doc = bank.http.post("/v1/documents/draft", json=body, headers={**who.a, **key()}).json()
     assert doc["confirmation"] == "button" and doc["amount"] is None
     r = bank.http.post(f"/v1/documents/{doc['id']}/sign", json={"fingerprint": doc["fingerprint"]},

@@ -439,7 +439,8 @@ class Orchestrator:
         run.log.emit(
             "clarification", "user", input={"option_id": option.id, "resolved": resolved}, result_brief=option.label
         )
-        run.assumptions.append(Assumption(kind="other", text=option.label))
+        chosen = texts.t_or("assumptions.chosen", option.label, option=option.label)
+        run.assumptions.append(Assumption(kind="other", text=chosen))
         pending.resolved = resolved
         return True
 

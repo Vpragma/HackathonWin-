@@ -161,6 +161,44 @@ class SummaryPart(Model):
     fact_id: str | None = None
 
 
+class ChartBar(Model):
+    """Столбец графика в ответе. Своих чисел у него нет: высоту и подпись интерфейс берёт из факта."""
+
+    key: str = Field(description="Категория (groceries), месяц (2026-10) или карта (cardp_trip)")
+    bar_label: str = Field(description="«Продукты», «Октябрь 2026»")
+    fact_id: str = Field(description="Факт с суммой столбца")
+    baseline_fact_id: str | None = Field(default=None, description="Факт «обычно»: с чем сравниваем")
+    delta_fact_id: str | None = Field(default=None, description="Факт с процентом: доля или разница с обычным")
+    tone: Literal["neutral", "up", "down"] = "neutral"
+
+
+class ViewChart(Model):
+    kind: Literal["bars", "compare", "trend"] = "bars"
+    title_text: str = ""
+    bars: list[ChartBar] = Field(default_factory=list)
+
+
+class ViewItem(Model):
+    """Карточка в ответе: находка экономии, карта с возвратом. Числа — ссылками на факты. Действие — фраза
+    в чат: черновик готовит помощник, подписывает человек."""
+
+    key: str
+    title_text: str
+    fact_id: str | None = Field(default=None, description="Главное число карточки")
+    kind: Literal["per_year", "once", "plain"] = Field(default="plain", description="Как подписать число")
+    detail_fact_ids: list[str] = Field(default_factory=list, description="Из чего посчитано — раскрывается")
+    action_label: str | None = None
+    action_text: str | None = Field(default=None, description="Фраза, которую кнопка отправит в чат")
+
+
+class ViewFile(Model):
+    """Файл банка к ответу: интерфейс скачивает его по пропуску человека, помощник файла не видит."""
+
+    file_label: str = Field(description="«Скачать PDF»")
+    file_url: str = Field(description="Адрес у банка, относительный: /bank/api/v1/…")
+    file_name: str = Field(description="Имя файла латиницей")
+
+
 class ResponseView(Model):
     """Как показать ответ-чтение: главное число, строки таблицы, итог. Собирает код обработчика операции,
     не модель: интерфейс не угадывает, какой факт главный.
@@ -173,6 +211,11 @@ class ResponseView(Model):
     period_text: str | None = Field(default=None, description="«01.10.2026–31.10.2026» — точные даты периода")
     file_url: str | None = Field(default=None, description="Ссылка на файл, если ответ — файл (выписка)")
     file_name: str | None = None
+    chart: ViewChart | None = Field(default=None, description="График к ответу; те же числа есть в фактах")
+    items: list[ViewItem] = Field(default_factory=list, description="Карточки: находки, карты, варианты")
+    files: list[ViewFile] = Field(default_factory=list, description="Файлы банка: выписка PDF и CSV, справка")
+    link_url: str | None = Field(default=None, description="Экран банка с подробностями: /analytics, /loans")
+    link_label: str | None = None
 
 
 class PendingAction(Model):

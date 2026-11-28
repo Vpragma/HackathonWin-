@@ -1,0 +1,71 @@
+id: N-61
+title: "Расходы по категориям и сравнение: формулировки"
+category: normal
+stage: 5
+source: "docs/10 §4"
+tags: [money]
+turns:
+  - user: "На что уходит больше — на продукты или на топливо?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: analyze_spending}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["на продукты", "на топливо"]
+  - user: "Сколько ушло на топливо с лета?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: analyze_spending}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["на топливо"]
+  - user: "скока я трачу на кафе за полгода"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: analyze_spending}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["кафе"]
+  - user: "Кому я плачу чаще всего?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: analyze_spending}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["Чаще всего"]
+  - user: "Колькі пайшло на паліва за паўгода?"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: analyze_spending}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["на топливо"]
+  - user: "Покажи расходы по месяцам за полгода"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: analyze_spending}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["месяц"]
+  - user: "Сравни траты на такси и на связь за три месяца"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: analyze_spending}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["на транспорт и такси", "на связь и интернет"]
+expect_bank: {}
