@@ -374,6 +374,8 @@ DocumentType = Literal[
     "request",  # заявки: справка, овердрафт, кредит
     "counterparty_card",  # новый контрагент
     "invoice_issue",  # выставить счёт
+    "assistant_rule",  # своё правило для помощника: хранит банк, помощник — часть интернет-банка
+    "assistant_reminder",  # напоминание
     "other",
 ]
 
@@ -393,7 +395,9 @@ CODE_CONFIRMATION_TYPES: frozenset[str] = frozenset(
         "other",
     }
 )
-BUTTON_CONFIRMATION_TYPES: frozenset[str] = frozenset({"request", "counterparty_card", "invoice_issue"})
+BUTTON_CONFIRMATION_TYPES: frozenset[str] = frozenset(
+    {"request", "counterparty_card", "invoice_issue", "assistant_reminder"}
+)
 # Какие поля details допустимы у блокировки карты, подтверждаемой кнопкой.
 CARD_BLOCK_ALLOWED_DETAILS: frozenset[str] = frozenset({"action", "card_id", "reason"})
 
@@ -409,6 +413,10 @@ def confirmation_for(doc_type: str, details: dict[str, Any] | None = None) -> Li
         data = details or {}
         is_plain_block = data.get("action") == "block" and set(data) <= CARD_BLOCK_ALLOWED_DETAILS
         return "button" if is_plain_block else "code"
+    if doc_type == "assistant_rule":
+        # Своё правило только ужесточает проверки — его создание идёт кнопкой. Удаление правила проверки
+        # ослабляет, поэтому подтверждается кодом. Что-либо кроме явного «создать» — тоже кодом.
+        return "button" if (details or {}).get("action") == "create" else "code"
     return "code"
 
 

@@ -95,3 +95,17 @@ def test_statement_and_summary_money_is_serialized_as_strings():
         date_from="2026-11-21", date_to="2026-11-27", total="1240", fee_total="18.60", net_total="1221.40", count=37
     )
     assert summary.model_dump(mode="json")["net_total"] == "1221.40"
+
+
+@pytest.mark.security
+def test_assistant_rules_can_only_tighten():
+    """Своё правило не может ничего разрешить или отключить: таких видов нет в схеме."""
+    kinds = set(bank_wave2.AssistantRuleDetails.model_fields["kind"].annotation.__args__[0].__args__)
+    assert kinds == {"min_balance", "max_payment", "ask_above", "never_pay_to"}
+    for bad in ("allow_without_code", "disable_checks", "skip_confirmation", "raise_limit"):
+        with pytest.raises(ValueError):
+            validate_details("assistant_rule", {"action": "create", "kind": bad})
+    with pytest.raises(ValueError):
+        validate_details("assistant_rule", {"action": "create", "kind": "min_balance", "skip_code": True})
+    rule = validate_details("assistant_rule", {"action": "create", "kind": "min_balance", "amount": "2000"})
+    assert rule["amount"] == "2000.00"

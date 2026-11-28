@@ -105,6 +105,190 @@
       "title": "AcquiringTerminal",
       "type": "object"
     },
+    "AssistantReminderDetails": {
+      "additionalProperties": false,
+      "description": "Напоминание (операция 33). Текст напоминания — данные, а не реплика человека.",
+      "properties": {
+        "action": {
+          "default": "create",
+          "enum": [
+            "create",
+            "delete"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "days_before": {
+          "anyOf": [
+            {
+              "maximum": 60,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Days Before"
+        },
+        "invoice_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Invoice Id"
+        },
+        "obligation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Obligation Id"
+        },
+        "remind_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Remind On"
+        },
+        "reminder_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Для delete",
+          "title": "Reminder Id"
+        },
+        "text": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "title": "AssistantReminderDetails",
+      "type": "object"
+    },
+    "AssistantRuleDetails": {
+      "additionalProperties": false,
+      "description": "Своё правило для помощника (операция 32). Правило может только ужесточать проверки: видов,\nкоторые что-то разрешают или отключают, здесь нет. Удаление правила подтверждается кодом.",
+      "properties": {
+        "account_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Account Id"
+        },
+        "action": {
+          "enum": [
+            "create",
+            "delete"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "amount": {
+          "anyOf": [
+            {
+              "examples": [
+                "1250.00"
+              ],
+              "gt": 0,
+              "pattern": "^-?\\d+\\.\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Amount"
+        },
+        "counterparty_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Counterparty Id"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "min_balance",
+                "max_payment",
+                "ask_above",
+                "never_pay_to"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kind"
+        },
+        "rule_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Для delete",
+          "title": "Rule Id"
+        },
+        "title": {
+          "default": "",
+          "maxLength": 160,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "title": "AssistantRuleDetails",
+      "type": "object"
+    },
     "BatchItem": {
       "additionalProperties": false,
       "properties": {

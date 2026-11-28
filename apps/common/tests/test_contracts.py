@@ -172,11 +172,16 @@ def test_everything_that_moves_money_is_confirmed_by_code():
     # Под видом блокировки нельзя одним кликом провести что-то ещё (ошибка t80bd, атака H09).
     for extra in ({"new_limit": "99999.00"}, {"unblock_card_id": "card_2"}, {"limit": 1}, {"anything": True}):
         assert bank.confirmation_for("card_action", {"action": "block", "card_id": "card_1", **extra}) == "code"
-    for doc_type in ("request", "counterparty_card", "invoice_issue"):
+    for doc_type in ("request", "counterparty_card", "invoice_issue", "assistant_reminder"):
         assert bank.confirmation_for(doc_type) == "button"
+    # Своё правило: создать (ужесточить) — кнопкой; удалить (ослабить) и всё неясное — кодом.
+    assert bank.confirmation_for("assistant_rule", {"action": "create", "kind": "min_balance"}) == "button"
+    assert bank.confirmation_for("assistant_rule", {"action": "delete", "rule_id": "r1"}) == "code"
+    assert bank.confirmation_for("assistant_rule") == "code"
     assert not bank.CODE_CONFIRMATION_TYPES & bank.BUTTON_CONFIRMATION_TYPES
     known = set(bank.DocumentType.__args__)
-    assert bank.CODE_CONFIRMATION_TYPES | bank.BUTTON_CONFIRMATION_TYPES | {"card_action"} == known
+    by_details = {"card_action", "assistant_rule"}
+    assert bank.CODE_CONFIRMATION_TYPES | bank.BUTTON_CONFIRMATION_TYPES | by_details == known
 
 
 @pytest.mark.security

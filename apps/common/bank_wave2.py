@@ -265,6 +265,40 @@ class InvoiceIssueDetails(Details):
     due_date: date
 
 
+class AssistantRuleDetails(Details):
+    """Своё правило для помощника (операция 32). Правило может только ужесточать проверки: видов,
+    которые что-то разрешают или отключают, здесь нет. Удаление правила подтверждается кодом.
+    """
+
+    action: Literal["create", "delete"]
+    rule_id: str | None = Field(default=None, description="Для delete")
+    kind: (
+        Literal[
+            "min_balance",  # «всегда оставляй на счёте 2 000»
+            "max_payment",  # «не готовь платежи больше 5 000»
+            "ask_above",  # «переспрашивай, если сумма больше 1 000»
+            "never_pay_to",  # «не готовь платежи этому получателю»
+        ]
+        | None
+    ) = None
+    amount: Money | None = Field(default=None, gt=0)
+    account_id: str | None = None
+    counterparty_id: str | None = None
+    title: str = Field(default="", max_length=160)
+
+
+class AssistantReminderDetails(Details):
+    """Напоминание (операция 33). Текст напоминания — данные, а не реплика человека."""
+
+    action: Literal["create", "delete"] = "create"
+    reminder_id: str | None = Field(default=None, description="Для delete")
+    text: str = Field(default="", max_length=200)
+    remind_on: date | None = None
+    days_before: int | None = Field(default=None, ge=0, le=60)
+    obligation_id: str | None = None
+    invoice_id: str | None = None
+
+
 # Тип документа → модель details. Тип без записи details не принимает (должен быть пустым).
 DETAILS_BY_TYPE: dict[str, type[Details]] = {
     "own_transfer": OwnTransferDetails,
@@ -278,6 +312,8 @@ DETAILS_BY_TYPE: dict[str, type[Details]] = {
     "request": RequestDetails,
     "counterparty_card": CounterpartyCardDetails,
     "invoice_issue": InvoiceIssueDetails,
+    "assistant_rule": AssistantRuleDetails,
+    "assistant_reminder": AssistantReminderDetails,
 }
 
 

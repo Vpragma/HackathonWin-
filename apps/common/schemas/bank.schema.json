@@ -649,6 +649,8 @@
             "request",
             "counterparty_card",
             "invoice_issue",
+            "assistant_rule",
+            "assistant_reminder",
             "other"
           ],
           "title": "Type",
@@ -767,6 +769,8 @@
             "request",
             "counterparty_card",
             "invoice_issue",
+            "assistant_rule",
+            "assistant_reminder",
             "other"
           ],
           "title": "Type",
