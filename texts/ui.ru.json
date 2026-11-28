@@ -441,6 +441,12 @@
       "payment_schedule": "{bank_name}: код {code} для подписи регулярного платежа: {amount} получателю {recipient}, {schedule}. Никому не сообщайте код, даже сотруднику банка.",
       "payment_template": "{bank_name}: код {code} для подписи шаблона платежа получателю {recipient} на {amount}. Никому не сообщайте код, даже сотруднику банка.",
       "assistant_rule": "{bank_name}: код {code} для удаления правила помощника: {rule}. Никому не сообщайте код, даже сотруднику банка."
+    },
+    "card_actions": {
+      "_about": "Подставляется в phone.sms_confirm_action вместо {action}. {card} — маска карты от банка, «**** 4821».",
+      "block": "блокировка карты {card}",
+      "unblock": "разблокировка карты {card}",
+      "set_limit": "новый дневной лимит по карте {card}"
     }
   },
   "passport": {
