@@ -27,6 +27,9 @@ ENV_FILE = ROOT / ".env"
 
 LlmProviderName = Literal["auto", "stub", "claude", "gigachat", "openai_compat"]
 
+# Профили запуска, которым разрешена настоящая модель: start.bat человека и режим «попробуйте сами».
+LIVE_PROFILES: tuple[str, ...] = ("demo", "public")
+
 # Служебный ключ банка для тестов. Действует только в режиме тестов (load_settings при HW_TESTING=1):
 # вне тестов значения по умолчанию у ключа нет.
 TEST_SERVICE_KEY = "test-only-service-key"  # noqa: S105 — это не секрет, а метка тестового стенда
@@ -71,7 +74,9 @@ class Settings(BaseSettings):
     port_base: int = Field(default=8100, validation_alias="HW_PORT_BASE")
     host: str = Field(default="127.0.0.1", validation_alias="HW_HOST")
     data_dir_raw: str = Field(default="data/demo", validation_alias="HW_DATA_DIR")
-    profile: str = Field(default="demo", validation_alias="HW_PROFILE")
+    # Чей это запуск. «demo» ставит только start.bat человека, «public» — режим «попробуйте сами»;
+    # у ролей — имя роли. По умолчанию «dev»: случайный процесс без профиля настоящую модель не вызовет.
+    profile: str = Field(default="dev", validation_alias="HW_PROFILE")
     web_url_raw: str | None = Field(default=None, validation_alias="HW_WEB_URL")
     agent_url_raw: str | None = Field(default=None, validation_alias="HW_AGENT_URL")
 
@@ -178,10 +183,26 @@ class Settings(BaseSettings):
         return FixedClock(self.frozen_now) if self.frozen_now else SystemClock()
 
     @property
+    def live_llm_allowed(self) -> bool:
+        """Можно ли этому процессу тратить деньги на настоящую модель.
+
+        Да — только в запуске человека (профиль demo или public) или при явном HW_LIVE_LLM=1: это контрольные
+        прогоны tester по задаче от lead. Любой другой процесс — сценарии, проверки, запуск роли — работает
+        на заглушке, даже если в .env лежит рабочий ключ.
+        """
+        return self.profile in LIVE_PROFILES or is_live_llm_allowed()
+
+    @property
     def effective_llm_provider(self) -> Literal["stub", "claude", "gigachat", "openai_compat"]:
-        """auto: есть ключ Claude — работает Claude, нет — заглушка."""
+        """auto: есть ключ Claude и запуску разрешена настоящая модель — работает Claude, иначе заглушка."""
+        if self.llm_provider == "stub":
+            return "stub"
+        if not self.live_llm_allowed:
+            return "stub"
         if self.llm_provider == "auto":
             return "claude" if self.has_claude_key else "stub"
+        if self.llm_provider == "claude" and not self.has_claude_key:
+            return "stub"
         return self.llm_provider
 
 

@@ -73,11 +73,34 @@ def test_service_data_dir_is_created_under_data_dir(tmp_path):
 
 
 @pytest.mark.security
-def test_auto_provider_is_stub_without_key_and_claude_with_key():
-    assert clean(AGENT_LLM_PROVIDER="auto").effective_llm_provider == "stub"
-    assert clean(AGENT_LLM_PROVIDER="auto", AGENT_CLAUDE_API_KEY="  ").effective_llm_provider == "stub"
-    assert clean(AGENT_LLM_PROVIDER="auto", AGENT_CLAUDE_API_KEY="k").effective_llm_provider == "claude"
-    assert clean(AGENT_LLM_PROVIDER="stub", AGENT_CLAUDE_API_KEY="k").effective_llm_provider == "stub"
+def test_auto_provider_is_stub_without_key_and_claude_with_key(monkeypatch):
+    monkeypatch.delenv("HW_LIVE_LLM", raising=False)
+    demo = {"HW_PROFILE": "demo"}
+    assert clean(AGENT_LLM_PROVIDER="auto", **demo).effective_llm_provider == "stub"
+    assert clean(AGENT_LLM_PROVIDER="auto", AGENT_CLAUDE_API_KEY="  ", **demo).effective_llm_provider == "stub"
+    assert clean(AGENT_LLM_PROVIDER="auto", AGENT_CLAUDE_API_KEY="k", **demo).effective_llm_provider == "claude"
+    assert clean(AGENT_LLM_PROVIDER="stub", AGENT_CLAUDE_API_KEY="k", **demo).effective_llm_provider == "stub"
+    assert clean(AGENT_LLM_PROVIDER="claude", **demo).effective_llm_provider == "stub", "нет ключа — заглушка"
+
+
+@pytest.mark.security
+def test_real_model_only_for_human_launch_or_explicit_permission(monkeypatch):
+    """Случай 28.11: прогон сценариев вне pytest взял ключ из .env и потратил деньги.
+
+    Теперь настоящая модель доступна только профилям demo и public (запуск человека) или при HW_LIVE_LLM=1.
+    Процесс без профиля, запуск роли, раннер сценариев — всегда заглушка, даже с рабочим ключом.
+    """
+    monkeypatch.delenv("HW_LIVE_LLM", raising=False)
+    monkeypatch.delenv("HW_PROFILE", raising=False)
+    key = {"AGENT_CLAUDE_API_KEY": "k"}
+    assert clean(**key).profile == "dev"
+    for provider in ("auto", "claude"):
+        assert clean(AGENT_LLM_PROVIDER=provider, **key).effective_llm_provider == "stub"
+        assert clean(AGENT_LLM_PROVIDER=provider, HW_PROFILE="tester", **key).effective_llm_provider == "stub"
+        assert clean(AGENT_LLM_PROVIDER=provider, HW_PROFILE="demo", **key).effective_llm_provider == "claude"
+        assert clean(AGENT_LLM_PROVIDER=provider, HW_PROFILE="public", **key).effective_llm_provider == "claude"
+    monkeypatch.setenv("HW_LIVE_LLM", "1")
+    assert clean(AGENT_LLM_PROVIDER="auto", HW_PROFILE="tester", **key).effective_llm_provider == "claude"
 
 
 @pytest.mark.security
