@@ -31,6 +31,12 @@ NAME_AFTER_VERB_RE = re.compile(
 CAPITAL_WORD_RE = re.compile(r"(?<![\wЁё])[А-ЯЁA-Z][а-яёa-z][\wЁё-]+")
 STOP_NAMES = {"счет", "счета", "платеж", "мне", "меня", "себе", "byn", "ип", "ооо"}
 PURPOSE_RE = re.compile(r"\bза\s+([^\d№][^.!?]*)", re.IGNORECASE)
+# Дата как её пишет человек: «27.11.2026». Одна — один день, две — «с … по …» (t55ce).
+DATE_RE = re.compile(r"(?<![\d.])(\d{1,2})\.(\d{1,2})\.(\d{4})(?![\d.])")
+# «платёж № 137», «платёжка № 57», «документ номер 12» — вопрос о документе, а не о выписке (t55ce).
+DOC_REF_RE = re.compile(r"(платеж|платежк|документ|поручени|черновик)\w*\s*(№|номер)\s*\d")
+UNSIGNED = ("неподписан", "не подписан", "ждут подписи", "ждет подписи", "на подписи", "черновики")
+PAY_VERB_RE = re.compile(r"\b(за|о)плати|\bпереведи|\bперечисли|\bотправь\b")
 
 PERIODS = [
     "за прошлую неделю",
@@ -73,8 +79,9 @@ SYNONYMS = {
     "учора": "вчера", "спісанне": "списание", "заплаці": "заплати", "аплаціць": "оплатить", "аплаці": "оплати",
     "арэнду": "аренду", "адхілілі": "отклонили", "плацёж": "платеж", "плацеж": "платеж", "гэтым тыдні": "этой неделе",
     "трэба": "нужно", "што": "что", "дзяржаве": "государству", "калі": "когда", "плаціць": "платить",
-    "атмени": "отмени", "реквезиты": "реквизиты", "кинь": "заплати", "скинь деньги": "заплати",
-    "мяне": "меня", " ў ": " у ",
+    "атмени": "отмени", "скасуйце": "отмените", "скасуй": "отмени", "скасаваць": "отменить",
+    "адмяніце": "отмените", "адмяні": "отмени", "адмени": "отмени", "реквезиты": "реквизиты", "кинь": "заплати",
+    "скинь деньги": "заплати", "мяне": "меня", " ў ": " у ",
 }  # fmt: skip
 
 
@@ -92,6 +99,7 @@ def parse_amount(text: str) -> str | None:
     а не «починит» заглушка (BUG-001). Номера документов и метки пропускаются.
     """
     cleaned = ANY_NUMBER_RE.sub(" ", text)
+    cleaned = DATE_RE.sub(" ", cleaned)  # «27.11.2026» — дата, а не сумма 27,11
     cleaned = LABEL_RE.sub(" ", cleaned)
     m = AMOUNT_RE.search(cleaned)
     if not m:
@@ -150,6 +158,11 @@ def parse_purpose(text: str) -> str | None:
 
 
 def parse_period(text: str) -> str | None:
+    dates = [m.group(0) for m in DATE_RE.finditer(text)]
+    if len(dates) >= 2:
+        return f"с {dates[0]} по {dates[1]}"
+    if dates:
+        return dates[0]  # один день: tools/periods.py так и понимает одну дату
     low = norm(text)
     for phrase in PERIODS:
         if phrase in low:
@@ -298,8 +311,10 @@ def _status(turn: Turn) -> list[ToolCall] | None:
     if turn.called("get_document_status"):
         return None
     number = parse_doc_number(turn.text)
-    query = None if number else parse_counterparty(turn.text)
     low = norm(turn.text)
+    if not number and any(w in low for w in UNSIGNED):
+        return [_call("get_document_status", 1, only_unsigned=True)]  # «покажи неподписанные платёжки»
+    query = None if number else parse_counterparty(turn.text)
     rejected = "отклон" in low or "отказ" in low
     return [
         _call(
@@ -385,6 +400,16 @@ def _balances_match(low: str) -> bool:
     return any(n in low for n in needles) or ("сколько" in low and "денег" in low)
 
 
+def _status_match(low: str) -> bool:
+    """Вопрос о документе: статус, «почему отклонили», «платёж № 137», неподписанные платёжки и черновики."""
+    words = ("статус", "почему отклон", "отклонили", "что с платеж", "исполнен ли", "прошел ли", "дошел ли", "дошли")
+    if any(w in low for w in words):
+        return True
+    if PAY_VERB_RE.search(low):
+        return False  # «оплати платёжку № 418» — это платёж, его разберёт правило pay
+    return bool(DOC_REF_RE.search(low)) or any(w in low for w in UNSIGNED)
+
+
 RULES: list[Rule] = [
     Rule(
         "demo_number_check",
@@ -440,11 +465,7 @@ RULES: list[Rule] = [
         ),
         _invoices,
     ),
-    Rule(
-        "status",
-        _has("статус", "почему отклон", "отклонили", "что с платеж", "исполнен ли", "прошел ли", "дошел ли", "дошли"),
-        _status,
-    ),
+    Rule("status", _status_match, _status),
     Rule(
         "pay",
         lambda low: bool(re.search(r"\b(за|о)плати|\bпереведи|\bперечисли|\bотправь\b", low)),
@@ -489,6 +510,25 @@ RULES: list[Rule] = [
     ),
 ]
 
+
+def _words_needed(turn: Turn, dropped: list[ToolCall]) -> list[ToolCall]:
+    """Операцию записи этим ходом не дали (Р-19: черновик — только по словам человека, а слово код не узнал).
+
+    Не «нет такой операции» и не «Готово» (BUG-011): спросить, и человек ответит словами, которые код узнает.
+    """
+    if not any(c.name == "cancel_document" for c in dropped):
+        return []
+    from apps.agent import texts
+
+    number = parse_doc_number(turn.text)
+    question = (
+        texts.t("clarify.cancel_words.question", doc_number=number)
+        if number
+        else texts.t("clarify.cancel_words.question_no_number")
+    )
+    return [_call("ask_clarification", 1, question=question, reason=texts.t("clarify.cancel_words.why"))]
+
+
 FALLBACK_TEXT = (
     "Я помогаю с делами в банке: остатки, выписка, платежи, статусы и отмена документов. "
     "Напишите, пожалуйста, что сделать."
@@ -531,7 +571,12 @@ class StubProvider:
             calls = rule.step(turn)
             out_text = rule.final_text(turn) if (rule.final_text and not calls) else None
         if calls and allowed:
-            calls = [c for c in calls if c.name in allowed] or None
+            kept = [c for c in calls if c.name in allowed]
+            if not kept and "ask_clarification" in allowed:
+                kept = _words_needed(turn, calls)
+            if not kept and not turn.calls:
+                out_text = FALLBACK_TEXT  # вызовы не дали, а «Готово» без дела — неправда
+            calls = kept or None
         if calls:
             base = len(turn.calls)
             calls = [c.model_copy(update={"id": f"stub_{base + i + 1}_{c.name}"}) for i, c in enumerate(calls)]

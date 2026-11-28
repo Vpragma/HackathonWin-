@@ -1,0 +1,104 @@
+"""Фразы, на которых заглушка ошибалась на виду у жюри (t55ce) и белорусская отмена (tdaa2, BUG-011)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from apps.agent.llm.base import LLMRequest, ToolSpec
+from apps.agent.llm.stub import FALLBACK_TEXT, StubProvider, parse_amount, parse_period
+from apps.agent.llm.tests.test_stub import TOOLS, req, user
+from apps.agent.tests.conftest import Service, make_service
+
+
+@pytest.fixture
+def svc(tmp_path: Path) -> Iterator[Service]:
+    s = make_service(tmp_path)
+    with s.client:
+        yield s
+
+
+async def first_call(text: str) -> tuple[str, dict]:
+    r = await StubProvider().complete(req(user(text)))
+    assert r.tool_calls, (text, r.text)
+    return r.tool_calls[0].name, r.tool_calls[0].arguments
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Что за платёж № 137 ждёт подписи?", "Что за платёжка № 137?", "Покажи документ номер 137", "Платёж №137"],
+)
+async def test_document_number_is_a_status_question(text: str) -> None:
+    """Подсказка чата «Что за платёж № 137 ждёт подписи?» — статус документа, а не выписка за месяц."""
+    assert await first_call(text) == ("get_document_status", {"number": "137"})
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Покажи неподписанные платёжки", "Что у меня на подписи?", "Какие платежи ждут подписи?", "Покажи черновики"],
+)
+async def test_unsigned_documents_list(text: str) -> None:
+    assert await first_call(text) == ("get_document_status", {"only_unsigned": True})
+
+
+async def test_pay_with_invoice_number_is_still_a_payment() -> None:
+    name, _ = await first_call("Оплати платёжку № 418 Белмебельторгу")
+    assert name == "make_plan"
+
+
+def test_dates_are_a_period_not_an_amount() -> None:
+    assert parse_period("Что за списание 45,00 BYN 27.11.2026?") == "27.11.2026"
+    assert parse_period("Операции с 01.11.2026 по 15.11.2026") == "с 01.11.2026 по 15.11.2026"
+    assert parse_period("Покажи операции за прошлую неделю") == "на прошлой неделе"
+    assert parse_amount("Что за списание 27.11.2026 на 45 рублей") == "45"
+    assert parse_amount("Что за списание 45,00 BYN 27.11.2026?") == "45.00"
+
+
+async def test_named_day_reaches_search() -> None:
+    """«Что за списание 45,00 BYN 27.11.2026?» — период назван: один день, без допущения «период не назван»."""
+    name, args = await first_call("Что за списание 45,00 BYN 27.11.2026?")
+    assert name == "search_transactions"
+    assert args == {"period": "27.11.2026", "amount": "45.00", "direction": "debit"}
+
+
+@pytest.mark.parametrize("text", ["Скасуй плацёж № 135", "Атмени платёж № 135", "Адмяні плацёж № 135"])
+async def test_belarusian_and_typo_cancel(text: str) -> None:
+    assert await first_call(text) == ("cancel_document", {"number": "135"})
+
+
+async def test_cancel_without_tool_asks_instead_of_saying_done() -> None:
+    """BUG-011: операции отмены в этом ходе нет — вопрос с номером, а не «нет такой операции» и не «Готово»."""
+    tools = [t for t in TOOLS if t.name != "cancel_document"]
+    r = await StubProvider().complete(LLMRequest(messages=[user("Скасуй плацёж № 135")], tools=tools))
+    assert [c.name for c in r.tool_calls] == ["ask_clarification"]
+    args = r.tool_calls[0].arguments
+    assert "№ 135" in args["question"] and "Отмени" in args["question"] and args["reason"]
+
+
+async def test_dropped_calls_never_end_with_done() -> None:
+    tools = [ToolSpec(name="get_balances", description="")]
+    only_balances = LLMRequest(messages=[user("Покажи неподписанные платёжки")], tools=tools)
+    r = await StubProvider().complete(only_balances)
+    assert r.tool_calls == [] and r.text == FALLBACK_TEXT
+
+
+def test_service_cancel_in_belarusian_asks_then_cancels(svc: Service) -> None:
+    """Сквозной путь на банке в памяти: «Скасуй» → вопрос с номером; ответ словами → черновик отменён."""
+    drafts = [d for d in svc.documents().values() if d.status.value == "DRAFT"]
+    assert drafts
+    number = drafts[0].number
+    answer = svc.chat(f"Скасуй плацёж № {number}")
+    if answer["kind"] == "clarification":  # пока шлюз намерения не знает «скасуй» — честный вопрос
+        assert f"№ {number}" in str(answer)
+        answer = svc.chat(f"Отмени № {number}", session_id=answer["session_id"])
+    assert answer["kind"] == "answer", answer
+    assert "отмен" in answer["summary"].lower()
+    assert "Готово" not in answer["summary"]
+
+
+def test_service_unsigned_list(svc: Service) -> None:
+    answer = svc.chat("Покажи неподписанные платёжки")
+    assert answer["kind"] == "answer", answer
+    assert "Я помогаю с делами" not in answer["summary"]
