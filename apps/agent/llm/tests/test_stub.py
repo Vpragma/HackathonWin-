@@ -149,7 +149,8 @@ async def test_transactions_search_args():
 
 
 async def test_unknown_phrase_gives_fallback_text():
-    r = await StubProvider().complete(req(user("Привет")))
+    # «Привет» теперь получает вежливый ответ со списком (test_stub_phrases); общий ответ — на непонятное
+    r = await StubProvider().complete(req(user("Трам-пам-пам")))
     assert r.tool_calls == []
     assert r.text == FALLBACK_TEXT
 

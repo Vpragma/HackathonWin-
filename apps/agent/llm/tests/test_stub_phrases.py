@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from apps.agent.llm.base import LLMRequest, ToolSpec
-from apps.agent.llm.stub import FALLBACK_TEXT, StubProvider, not_yet_text, parse_amount, parse_period
+from apps.agent.llm.stub import FALLBACK_TEXT, StubProvider, help_text, not_yet_text, parse_amount, parse_period
 from apps.agent.llm.tests.test_stub import TOOLS, req, user
 from apps.agent.tests.conftest import Service, make_service
 
@@ -131,3 +131,62 @@ def test_not_yet_does_not_swallow_working_phrases(text: str) -> None:
 )
 async def test_unsigned_documents_other_words(text: str) -> None:
     assert await first_call(text) == ("get_document_status", {"only_unsigned": True})
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Что ты умеешь?", "Привет! Что ты умеешь?", "Чем можешь помочь", "Што ты ўмееш?", "Что умеет помощник", "помощь"],
+)
+async def test_what_can_you_do_gets_the_list(text: str) -> None:
+    """Круг улучшений: на вопрос про самого помощника — список из текстов и подсказка, где полный перечень;
+    к банку заглушка при этом не ходит."""
+    r = await StubProvider().complete(req(user(text)))
+    assert r.tool_calls == [], (text, r.tool_calls)
+    assert r.text is not None and r.text.startswith("Что я умею:"), (text, r.text)
+    assert "Подписываете вы" in r.text and "«Что умеет помощник»" in r.text
+    assert not any(ch.isdigit() for ch in r.text)  # чисел в таком ответе нет: проверять по фактам нечего
+
+
+@pytest.mark.parametrize(
+    "text", ["Какой остаток?", "Заплати Ковалёву 500 за аренду", "Покажи выписку за ноябрь", "Что за платёж № 137?"]
+)
+def test_help_does_not_swallow_working_phrases(text: str) -> None:
+    assert help_text(text) is None
+
+
+@pytest.mark.parametrize("text", ["Привет", "Добрый день!", "Здравствуйте"])
+async def test_greeting_gets_a_polite_list(text: str) -> None:
+    r = await StubProvider().complete(req(user(text)))
+    assert r.tool_calls == [] and r.text is not None
+    assert r.text.startswith("Здравствуйте. Что я умею:"), r.text
+
+
+@pytest.mark.parametrize("text", ["Спасибо", "Спасибо большое!", "Дзякуй"])
+async def test_thanks_gets_a_short_reply(text: str) -> None:
+    r = await StubProvider().complete(req(user(text)))
+    assert r.tool_calls == [] and r.text is not None
+    assert r.text.startswith("Пожалуйста.") and r.text != FALLBACK_TEXT
+
+
+@pytest.mark.parametrize(
+    ("text", "kind", "needle"),
+    [
+        ("Есть ли у меня кредиты?", "answer", "кредит"),
+        ("Расскажи про мой кредит", "answer", "кредит"),
+        ("Сколько я должен налогов?", "answer", "календарь обязательных платежей"),
+        ("Хочу поговорить с человеком", "confirmation_required", ""),
+        ("Свяжи меня с банком", "confirmation_required", ""),
+    ],
+)
+def test_service_natural_questions_reach_their_operation(svc: Service, text: str, kind: str, needle: str) -> None:
+    """Круг улучшений 29.11: естественные формулировки без модели доходят до своей операции, а не до общего ответа."""
+    answer = svc.chat(text)
+    assert answer["kind"] == kind, answer
+    assert "Я помогаю с делами" not in answer["summary"]
+    assert needle in answer["summary"], answer["summary"]
+
+
+def test_greeting_with_a_question_is_still_a_question(svc: Service) -> None:
+    answer = svc.chat("Привет, какой остаток?")
+    assert answer["kind"] == "answer" and "Что я умею" not in answer["summary"]
+    assert "BYN" in answer["summary"]

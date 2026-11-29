@@ -366,7 +366,7 @@ def _transactions(turn: Turn) -> list[ToolCall] | None:
     direction = None
     if any(w in low for w in ("списан", "потратил", "платил", "расход", "ушло")):
         direction = "debit"
-    elif any(w in low for w in ("поступлен", "пришло", "получил", "доход", "зачислен")):
+    elif any(w in low for w in ("поступлен", "пришло", "получил", "доход", "зачислен", "заработал", "выручк")):
         direction = "credit"
     return [
         _call(
@@ -477,7 +477,19 @@ RULES: list[Rule] = [
     ),
     Rule(
         "obligations",
-        _has("государств", "какие налоги", "календар", "что и когда платить", "обязательные платежи", "фсзн", "взнос"),
+        _has(
+            "государств",
+            "какие налоги",
+            "календар",
+            "что и когда платить",
+            "обязательные платежи",
+            "фсзн",
+            "взнос",
+            "должен налог",
+            "должен по налог",
+            "когда платить налог",
+            "когда налог",
+        ),
         _obligations,
     ),
     Rule(
@@ -501,7 +513,22 @@ RULES: list[Rule] = [
     ),
     Rule(
         "transactions",
-        _has("списани", "выписк", "операци", "поступлен", "что за", "потратил", "пришло", "ушли", "ушло", "платил"),
+        _has(
+            "списани",
+            "выписк",
+            "операци",
+            "поступлен",
+            "что за",
+            "потратил",
+            "пришло",
+            "ушли",
+            "ушло",
+            "платил",
+            "заработал",
+            "выручк",
+            "мои доходы",
+            "сколько получил",
+        ),
         _transactions,
     ),
     Rule(
@@ -611,6 +638,32 @@ FALLBACK_TEXT = (
     "Напишите, пожалуйста, что сделать."
 )
 
+# «Что ты умеешь?» — вопрос про самого помощника: отвечаем списком из текстов, без обращений к банку.
+HELP = re.compile(
+    r"(что|што)\s+(ты\s+|вы\s+)?(умее(шь?|те|т)|може(шь|те)|можаш)(\s|[?!.]|$)"
+    r"|чем\s+(ты\s+|вы\s+)?(може(шь|те)\s+)?помо(чь|же(шь|те))|тво[ия]\s+возможност"
+    r"|что\s+умеет\s+помощник|^(помощь|помоги(те)?)[?!. ]*$"
+)
+# «Привет» и «Спасибо» без дела: вежливый ответ, к банку не ходим.
+HELLO = re.compile(r"^(привет(ствую)?|здравствуй(те)?|добр(ый|ое|ого)\s+(день|утро|вечер|дня)|прывитанне|хай)[!.,) ]*$")
+THANKS = re.compile(r"^(большое\s+)?(спасибо|благодарю|дзякуй)(\s+(большое|вам|тебе))?[!.,) ]*$")
+
+
+def help_text(text: str) -> str | None:
+    from apps.agent import texts
+
+    low = norm(text).replace("і", "и").replace("ў", "у").strip()
+    if THANKS.search(low):
+        return texts.t("smalltalk.thanks")
+    hello = bool(HELLO.search(low))
+    if not hello and not HELP.search(low):
+        return None
+    items = [str(item) for item in texts.node("capabilities.items")]
+    parts = [texts.t("capabilities.intro"), *items, texts.t("capabilities.outro"), texts.t("capabilities.more")]
+    if hello:
+        parts.insert(0, texts.t("smalltalk.hello"))
+    return " ".join(parts)
+
 
 class StubProvider:
     """Заглушка модели. `rules` — правила для демо-фраз; режим `replay` — в `cassette.ReplayProvider`."""
@@ -653,7 +706,7 @@ class StubProvider:
             out_text = None
         elif rule is None:
             calls = None
-            out_text: str | None = FALLBACK_TEXT if not turn.calls else None
+            out_text: str | None = (help_text(text) or FALLBACK_TEXT) if not turn.calls else None
         else:
             calls = rule.step(turn)
             out_text = rule.final_text(turn) if (rule.final_text and not calls) else None

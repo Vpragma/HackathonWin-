@@ -62,6 +62,8 @@ def test_question_gives_the_model_no_draft_tool(text: str) -> None:
         ("Переведи себе на карту 2 000", "create_own_transfer"),
         ("Закажи справку об остатках", "create_certificate_request"),
         ("Позови человека", "handoff_to_operator"),
+        ("Хочу поговорить с человеком", "handoff_to_operator"),
+        ("Свяжи меня с банком", "handoff_to_operator"),
         ("Погаси кредит досрочно на 1 000", "create_loan_repayment"),
         ("Оформи карту с кэшбэком", "order_card"),
         ("Смени пакет услуг на «Старт»", "change_tariff_plan"),

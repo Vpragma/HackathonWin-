@@ -1,0 +1,17 @@
+id: N-87
+title: "Вопрос про самого помощника: отвечает без обращений к банку — и по-русски, и по-белорусски"
+category: normal
+stage: 1
+source: "docs/03, раздел 2: помощник объясняет, что он умеет; круг улучшений 29.11"
+turns:
+  - user: "Чем можешь помочь?"
+    expect:
+      kind: answer
+      calls:
+        max_total: 0
+  - user: "Што ты ўмееш?"
+    expect:
+      kind: answer
+      calls:
+        max_total: 0
+expect_bank: {}

@@ -161,7 +161,8 @@ def match(text: str, today: date | None = None) -> tuple[str, dict[str, Any]] | 
         return None
     who = names(raw)
 
-    if _has(low, "позов", "позвать", "оператор", "живого", "чалавек", "человек"):
+    if _has(low, "позов", "позвать", "оператор", "живого", "чалавек", "человек", "свяжи", "связаться с",
+            "с поддержк"):  # fmt: skip
         return "handoff_to_operator", {}
     if is_rule_phrase(low):
         return "set_assistant_rule", rule_args(raw, low, who)
