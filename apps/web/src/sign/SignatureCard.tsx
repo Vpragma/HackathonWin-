@@ -89,6 +89,35 @@ function signedLine(doc: Document, title: string): string {
   return t("sign.card.signed_line_plain", { title });
 }
 
+/** Последнее состояние документа, полученное от банка в этой вкладке: показать его, если банк сейчас молчит. */
+const KNOWN_KEY = "hw.signcard.known.v1";
+type Known = { doc: Document; at: number };
+
+function knownDocs(): Record<string, Known> {
+  try {
+    return JSON.parse(sessionStorage.getItem(KNOWN_KEY) ?? "{}") as Record<string, Known>;
+  } catch {
+    return {};
+  }
+}
+
+export function rememberDocument(doc: Document, at: number = Date.now()): void {
+  try {
+    const all = knownDocs();
+    all[doc.id] = { doc, at };
+    const keep = Object.entries(all)
+      .sort((a, b) => b[1].at - a[1].at)
+      .slice(0, 20);
+    sessionStorage.setItem(KNOWN_KEY, JSON.stringify(Object.fromEntries(keep)));
+  } catch {
+    /* хранилище вкладки недоступно — просто не запоминаем */
+  }
+}
+
+export function knownDocument(id: string): Known | null {
+  return knownDocs()[id] ?? null;
+}
+
 export function SignatureCard({ documentId, documentNumber, expectedFingerprint, onBankChanged, onAsk, onPrefill, pollMs = 1000, inChat = false }: SignatureCardProps) {
   const { api, session, expire, expectPhone } = useSession();
   const [doc, setDoc] = useState<Load<Document>>({ status: "loading" });
@@ -100,6 +129,8 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   const [notice, setNotice] = useState<Notice | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [statusUnknown, setStatusUnknown] = useState(false);
+  // банк сейчас не отвечает: показываем последнее известное состояние (время — когда его получили)
+  const [staleAt, setStaleAt] = useState<number | null>(null);
   const busy = useRef(false);
   const prevDoc = useRef<Document | null>(null);
   const [showPassed, setShowPassed] = useState(false);
@@ -125,10 +156,17 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   const loadDoc = useCallback(async () => {
     try {
       const d = await api.bank.getDocument(access, documentId);
+      rememberDocument(d);
+      setStaleAt(null);
       setDoc({ status: "ready", value: d });
       return d;
     } catch (err) {
-      if (!fail(err)) setDoc({ status: "error", error: err });
+      if (fail(err)) return null;
+      const known = knownDocument(documentId);
+      if (known) {
+        setStaleAt(known.at);
+        setDoc({ status: "ready", value: known.doc });
+      } else setDoc({ status: "error", error: err });
       return null;
     }
   }, [api, access, documentId, fail]);
@@ -322,6 +360,29 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
 
   const d = doc.value;
   const title = docTitle(d);
+  const staleNote =
+    staleAt !== null ? (
+      <div className="notice notice--warn" role="status">
+        <p>{t("sign.card.stale", { time: new Date(staleAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) })}</p>
+        <button type="button" className="button button--secondary" onClick={() => void loadDoc()}>
+          {t("actions.retry")}
+        </button>
+      </div>
+    ) : null;
+
+  // Банк молчит, а документ ещё ждёт подписи: показываем, что знаем, но подписать по старому состоянию нельзя
+  if (staleAt !== null && (d.status === "DRAFT" || d.status === "AWAITING_SIGNATURE")) {
+    return (
+      <section className="sign-card" aria-labelledby={titleId}>
+        <div className="sign-card__human" data-by="human">
+          <h3 id={titleId} className="sign-card__title">
+            {title}
+          </h3>
+          {staleNote}
+        </div>
+      </section>
+    );
+  }
 
   // ---------- После подписи: строка платежа и путь документа ----------
 
@@ -348,6 +409,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
             {t("actions.passport")}
           </Link>
         </div>
+        {staleNote}
         {notice ? <NoticeLine notice={notice} onCheck={() => void loadDoc()} /> : null}
         <CertificateDownload doc={d} />
         <DocumentPath
@@ -374,6 +436,15 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   const flags = (d.flags ?? []).filter((f) => hasText(`sign.flags.${f}`) && !warnings.some((c) => c.code === CHECK_OF_FLAG[f]));
   const warnCount = warnings.length + flags.length;
   const balanceAfter = checksValue?.facts?.find((f) => f.kind === "money" && /остан/i.test(f.label));
+  // поля из файла счёта (docs/14): пометка «из счёта», неуверенные — выделены, человек смотрит сам
+  const fromFile = new Set(checksValue?.file_fields ?? []);
+  const unsure = new Set(checksValue?.uncertain_fields ?? []);
+  const mark = (field: string) =>
+    fromFile.has(field) ? (
+      <span className="from-file" data-unsure={unsure.has(field) ? "true" : undefined}>
+        {t(unsure.has(field) ? "sign.file.unsure" : "sign.file.from_file")}
+      </span>
+    ) : null;
   const by = BY_KEY[d.created_via ?? "agent"];
   const signBlocked = mismatch && !fpAck;
   const checksReady = (checks.status === "ready" && !checksStale) || checks.status === "none";
@@ -458,10 +529,13 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
             </div>
           ) : null}
 
+          {checksValue?.attachment_id ? <InvoiceFile attachmentId={checksValue.attachment_id} /> : null}
           <dl className="fields">
             {d.payee?.name ? (
-              <div className="fields__row fields__row--main">
-                <dt>{t("sign.fields.recipient")}</dt>
+              <div className="fields__row fields__row--main" data-unsure={unsure.has("payee_name") ? "true" : undefined}>
+                <dt>
+                  {t("sign.fields.recipient")} {mark("payee_name")}
+                </dt>
                 <dd>
                   <BankText value={d.payee.name} />
                 </dd>
@@ -475,8 +549,14 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
               </div>
             ) : null}
             {d.payee?.iban ? (
-              <div className="fields__row" data-changed={changed.includes("sign.fields.recipient_account") ? "true" : undefined}>
-                <dt>{t("sign.fields.recipient_account")}</dt>
+              <div
+                className="fields__row"
+                data-changed={changed.includes("sign.fields.recipient_account") ? "true" : undefined}
+                data-unsure={unsure.has("iban") ? "true" : undefined}
+              >
+                <dt>
+                  {t("sign.fields.recipient_account")} {mark("iban")}
+                </dt>
                 <dd className="iban">{formatIban(d.payee.iban)}</dd>
               </div>
             ) : null}
@@ -495,8 +575,14 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
               </div>
             ) : null}
             {d.amount ? (
-              <div className="fields__row" data-changed={changed.includes("sign.fields.amount") ? "true" : undefined}>
-                <dt>{t("sign.fields.amount")}</dt>
+              <div
+                className="fields__row"
+                data-changed={changed.includes("sign.fields.amount") ? "true" : undefined}
+                data-unsure={unsure.has("amount") ? "true" : undefined}
+              >
+                <dt>
+                  {t("sign.fields.amount")} {mark("amount")}
+                </dt>
                 <dd>
                   <Money amount={d.amount} currency={d.currency ?? undefined} />
                 </dd>
@@ -517,8 +603,10 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
               </div>
             ) : null}
             {d.fields?.purpose ? (
-              <div className="fields__row fields__row--wide">
-                <dt>{t("sign.fields.purpose")}</dt>
+              <div className="fields__row fields__row--wide" data-unsure={unsure.has("purpose") ? "true" : undefined}>
+                <dt>
+                  {t("sign.fields.purpose")} {mark("purpose")}
+                </dt>
                 <dd>
                   <BankText value={d.fields.purpose} />
                 </dd>
@@ -702,5 +790,42 @@ function NoticeLine({ notice, onCheck }: { notice: Notice; onCheck: () => void }
         </button>
       ) : null}
     </div>
+  );
+}
+
+/** Файл счёта, по которому подготовлен документ: миниатюра снимка или значок PDF; нажатие открывает файл целиком. */
+function InvoiceFile({ attachmentId }: { attachmentId: string }) {
+  const { api, session } = useSession();
+  const token = session?.access_token ?? "";
+  const [file, setFile] = useState<{ url: string; pdf: boolean } | null>(null);
+  useEffect(() => {
+    if (!token || typeof URL.createObjectURL !== "function") return;
+    let alive = true;
+    let made: string | null = null;
+    api.agent
+      .getAttachment(token, attachmentId)
+      .then((blob) => {
+        if (!alive) return;
+        made = URL.createObjectURL(blob);
+        setFile({ url: made, pdf: blob.type === "application/pdf" });
+      })
+      .catch(() => setFile(null)); // файл не получить — карточка без миниатюры, поля и пометки остаются
+    return () => {
+      alive = false;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [api, token, attachmentId]);
+  if (!file) return null;
+  return (
+    <a className="sign-file" href={file.url} target="_blank" rel="noreferrer">
+      {file.pdf ? (
+        <span className="sign-file__icon" aria-hidden="true">
+          <Icon name="statement" size={20} />
+        </span>
+      ) : (
+        <img className="sign-file__thumb" src={file.url} alt="" />
+      )}
+      <span>{t("sign.file.open")}</span>
+    </a>
   );
 }

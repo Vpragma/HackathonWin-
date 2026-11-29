@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(description="Корпус живой речи")
-    p.add_argument("--provider", choices=["stub", "live"], default="stub")
+    p.add_argument("--provider", choices=["stub", "live", "replay"], default="stub")
     p.add_argument("--model", default=None)
     p.add_argument("--bank", choices=["a", "b", "memory"], default="a")
     p.add_argument("--id", action="append", default=[])

@@ -2,6 +2,18 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
+/** Разговор с помощником: на телефоне — «Помощник» в нижнем меню, на большом экране — раздел по адресу
+ *  (поле в шапке открывает панель, а на главной поле своё; помощник — не вкладка разделов). */
+async function openChat(page: import("@playwright/test").Page) {
+  const tab = page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Помощник", exact: true });
+  if (await tab.isVisible()) await tab.click();
+  else
+    await page.evaluate(() => {
+      window.history.pushState({}, "", "/assistant");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+}
+
 // Сквозной путь в интерфейсе на заглушке API: реплика → план и шаги → ворота подписи с карточкой (поля — из банка) →
 // код в окне «телефон» → человек вводит его сам → путь документа до «исполнен». Снимки — work/screens/<этап>/,
 // по размеру окна (замечание дизайнера: без пустого полотна «всей страницы»).
@@ -22,7 +34,7 @@ async function login(page: Page, _mobile: boolean) {
   await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
   await expect(page.getByRole("button", { name: "Меню профиля" })).toBeVisible();
   // разговор с помощником — свой экран (docs/12, раздел 2)
-  await go(page, "Помощник");
+  await openChat(page);
   await expect(page.getByLabel("Сообщение помощнику")).toBeVisible();
 }
 
@@ -82,7 +94,7 @@ test("платёж Ковалёву: маршрут, ворота подписи
   await go(page, "Главная");
   await expect(page.getByRole("region", { name: /Ждут подписи/ })).not.toContainText("№ 58");
   // В названии пункта навигации может быть счётчик документов на подписи — поэтому по началу имени.
-  await go(page, /^Платежи/);
+  await go(page, /Платежи/);
   const row = page.locator(".doc-row").filter({ hasText: "№ 58" });
   await expect(row).toContainText("Исполнен");
 });

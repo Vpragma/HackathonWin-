@@ -134,6 +134,14 @@ class DocumentChecks(Model):
     facts: list[Fact] = Field(default_factory=list)
     trace_id: str | None = None
     stale: bool = Field(default=False, description="Черновик изменился после проверок: их нужно пересчитать")
+    file_fields: list[str] = Field(
+        default_factory=list,
+        description="Поля, взятые из файла счёта (docs/14): payee_name, iban, amount… — пометка «из счёта»",
+    )
+    uncertain_fields: list[str] = Field(
+        default_factory=list, description="Поля из файла, в которых распознавание не уверено: карточка их выделяет"
+    )
+    attachment_id: str | None = Field(default=None, description="Файл счёта, по которому подготовлен документ")
 
 
 class Assumption(Model):
@@ -217,6 +225,11 @@ class ResponseView(Model):
     files: list[ViewFile] = Field(default_factory=list, description="Файлы банка: выписка PDF и CSV, справка")
     link_url: str | None = Field(default=None, description="Экран банка с подробностями: /analytics, /loans")
     note_text: str | None = Field(default=None, description="Тихая строка под ответом: оговорка расчёта")
+    more_text: list[str] = Field(
+        default_factory=list,
+        description="Продолжение текста ответа строками списка под ним: длинный перечень из шаблона (числа в нём — "
+        "те же, что прошли сверку, как в самом тексте)",
+    )
     link_label: str | None = None
 
 
@@ -312,6 +325,11 @@ class ChatRequest(RequestModel):
     session_id: str | None = Field(default=None, description="Диалог. Нет — сервис заведёт новый")
     option_id: str | None = Field(default=None, description="Выбранный вариант уточнения или действия")
     channel: Channel = "web"
+    attachment_id: str | None = Field(
+        default=None,
+        pattern=r"^att_[0-9a-f]{16}$",
+        description="Файл, приложенный к этой реплике (POST /v1/attachments): счёт на оплату PDF или фото",
+    )
 
 
 class ConfirmCodeRequest(RequestModel):

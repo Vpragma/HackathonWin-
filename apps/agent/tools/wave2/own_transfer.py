@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import re
+
 from pydantic import Field
 
 from apps.agent import texts
@@ -22,7 +24,7 @@ from apps.agent.tools.wave2.common import (
     remaining_line,
     wt,
 )
-from apps.common.agent_response import Option
+from apps.common.agent_response import Assumption, Option
 from apps.common.bank import BankError, DocumentDraftInput
 from apps.common.money import Currency, q
 from apps.common.operations import RiskClass
@@ -34,6 +36,12 @@ class OwnTransferInput(OpInput):
     personal_income: bool | None = Field(default=None, description="true — себе на личную карту (личный доход)")
     from_account_id: str | None = Field(default=None, description="Счёт списания acc_…; не указан — расчётный BYN")
     purpose: str | None = Field(default=None, max_length=210, description="Назначение, если человек назвал")
+
+
+# «переведи себе 2,5 тыс», «скинь мне на жизнь»: «себе» — это личная карта (личный доход), а не депозит фирмы.
+# Свой счёт назван («на депозит», «на валютный счёт») — это перевод между счетами (корпус, H-624).
+SELF_RE = re.compile(r"(?<![а-яё])(себе|сабе|мне|на\s+жизнь)(?![а-яё])")
+ACCOUNT_WORD_RE = re.compile(r"(?<![а-яё])(депозит\w*|сч[её]т\w*|накопит\w*|резерв\w*|валютн\w*)")
 
 
 async def create_own_transfer(ctx: OpContext, args: OwnTransferInput) -> OpResult:
@@ -49,6 +57,12 @@ async def create_own_transfer(ctx: OpContext, args: OwnTransferInput) -> OpResul
     accounts, _ = await ctx.gw.tracked("list_accounts")
     to_id = ctx.session.resolved.get("to_account_id") or args.to_account_id
     personal = ctx.session.resolved.get("personal_income", args.personal_income)
+    said = (ctx.session.message or "").lower().replace("ё", "е")
+    if not to_id and not personal and SELF_RE.search(said) and not ACCOUNT_WORD_RE.search(said):
+        personal = True
+        result.assumptions.append(
+            Assumption(kind="other", text=texts.t("assumptions.personal_income", words=SELF_RE.search(said).group(1)))
+        )
     if not to_id and not personal:
         options = [Option(id=f"o{i}", label=wt("clarify.transfer_target.option_account", account=a.title),
                           payload={"to_account_id": a.id})

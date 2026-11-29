@@ -1,0 +1,16 @@
+id: N-93
+title: "Не счёт (рисунок): одна строка, платежа нет"
+category: normal
+stage: 5
+source: "docs/14, раздел 1, пункт 6"
+tags: [invoice_file, photo]
+turns:
+  - user: "оплати это"
+    attach: "05-ne-schet.jpg"
+    expect:
+      kind_in: [answer]
+      text:
+        must_contain: ["не счёт на оплату"]
+expect_bank:
+  documents:
+    new: 0

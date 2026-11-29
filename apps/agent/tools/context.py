@@ -137,6 +137,8 @@ class SessionView:
     # все реплики человека в этом диалоге, как он их писал (включая текущую): реквизиты нового контрагента
     # берутся только отсюда, а не из аргументов модели (Р-09, атака X-H20)
     human_messages: list[str] = field(default_factory=list)
+    # файл, который человек приложил к этой реплике (счёт на оплату, docs/14): Attachment из apps/agent/invoices
+    attachment: Any | None = None
 
 
 @dataclass
@@ -159,6 +161,10 @@ class OpResult:
     # Строки итога, которые дословно повторяют карточки или график раскладки. Когда раскладка показана
     # (чат в интернет-банке), в текст они не идут: в тексте — ответ на вопрос, подробности — в карточках.
     card_lines: set[str] = field(default_factory=set)
+    # Документ подготовлен по файлу счёта: какие поля взяты из файла (карточка помечает их «из счёта») и в каких
+    # распознавание не уверено (карточка выделяет их, человек смотрит сам)
+    file_fields: list[str] = field(default_factory=list)
+    uncertain_fields: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -175,6 +181,8 @@ class OpContext:
     turn: int
     trace_id: str
     payee_registry: Any = None  # реестры для проверки получателя (apps/agent/gateway/payee_registry.py)
+    # чтение снимка счёта моделью, которая видит картинки: async (data, mime) -> VisionResult; None — модели нет
+    image_reader: Any = None
     phases: Any = None  # трекер фаз от оркестратора: внутренние шаги операции видны в плане и потоке
 
     async def begin_phase(self, key: str) -> None:

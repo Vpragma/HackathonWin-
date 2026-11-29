@@ -353,7 +353,7 @@ def print_busy(busy: list[Unit], profile: hw.Profile) -> None:
         print(f"Похоже, остался прошлый запуск роли {profile.name} или порт занят другой ролью.")
 
 
-def service_env(profile: hw.Profile, stub: bool, console: bool = True) -> dict[str, str]:
+def service_env(profile: hw.Profile, stub: bool, console: bool = True, llm_mode: str = "live") -> dict[str, str]:
     """Окружение сервисов запуска.
 
     Служебный ключ банка (Р-37) — случайный на каждый запуск, если человек не задал свой в окружении.
@@ -378,6 +378,8 @@ def service_env(profile: hw.Profile, stub: bool, console: bool = True) -> dict[s
         extra["AGENT_BANK_URL"] = bank  # так его читают настройки помощника
     if stub:
         extra["AGENT_LLM_PROVIDER"] = "stub"
+    if llm_mode in ("record", "replay"):
+        extra["AGENT_LLM_MODE"] = llm_mode  # docs/14, раздел 2: запись ответов модели или показ по записи без сети
     return hw.base_env(extra)
 
 
@@ -398,6 +400,9 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--dev", action="store_true", help="интерфейс — сервер разработки Vite (у ролей по умолчанию)")
     parser.add_argument("--only", help="только эти сервисы через запятую: mockbank,agent,web")
     parser.add_argument("--reset", action="store_true", help="перед запуском сбросить демо-данные к исходным")
+    replay = parser.add_mutually_exclusive_group()
+    replay.add_argument("--record", action="store_true", help="настоящая модель, каждый её ответ — в demo/replay/")
+    replay.add_argument("--replay", action="store_true", help="показ без модели и сети: ответы — из demo/replay/")
     args = parser.parse_args(argv)
 
     def fail(code: int) -> int:
@@ -452,7 +457,8 @@ def main(argv: list[str] | None = None) -> int:
         print_busy(busy, profile)
         return fail(2)
 
-    env = service_env(profile, stub=args.stub or args.check, console=not args.public)
+    llm_mode = "record" if args.record else "replay" if args.replay else "live"
+    env = service_env(profile, stub=args.stub or args.check, console=not args.public, llm_mode=llm_mode)
     if args.public:
         env["HW_PROFILE"] = "public"  # Р-42: режим «попробуйте сами» — профиль public
     if not args.check:

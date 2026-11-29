@@ -6,6 +6,7 @@ import type { AccountWithBalance } from "../components/AccountsPanel";
 import { awaitingHuman } from "../components/BankRail";
 import { BankText } from "../components/BankText";
 import { docTitle } from "../components/docTitle";
+import { ATTACH_ACCEPT } from "../chat/Attachment";
 import { Icon, type IconName } from "../components/Icon";
 import { Money } from "../components/Money";
 import { TxList } from "../components/TxList";
@@ -66,17 +67,37 @@ const ACTIONS: { key: DraftAction; icon: IconName }[] = [
 ];
 
 /** Ряд круглых быстрых действий под остатком. Ничего не отправляют сами: открывают разговор с начатой фразой. */
-export function QuickActions({ onDraft }: { onDraft: (text: string) => void }) {
+export function QuickActions({ onDraft, onFile }: { onDraft: (text: string) => void; onFile?: (file: File) => void }) {
   return (
     <nav className="actions" aria-label={t("v2.actions_label")}>
-      {ACTIONS.map((a) => (
-        <button key={a.key} type="button" className="action" onClick={() => onDraft(t(`v2.action_ask.${a.key}`))}>
-          <span className="action__circle">
-            <Icon name={a.icon} size={22} />
-          </span>
-          <span className="action__label">{t(`v2.action.${a.key}`)}</span>
-        </button>
-      ))}
+      {ACTIONS.map((a) =>
+        a.key === "invoice" && onFile ? (
+          // «Счёт по фото»: одно касание — выбор файла или снимок; файл сразу уходит помощнику (docs/14)
+          <label key={a.key} className="action">
+            <input
+              type="file"
+              accept={ATTACH_ACCEPT}
+              className="visually-hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) onFile(file);
+              }}
+            />
+            <span className="action__circle">
+              <Icon name={a.icon} size={22} />
+            </span>
+            <span className="action__label">{t(`v2.action.${a.key}`)}</span>
+          </label>
+        ) : (
+          <button key={a.key} type="button" className="action" onClick={() => onDraft(t(`v2.action_ask.${a.key}`))}>
+            <span className="action__circle">
+              <Icon name={a.icon} size={22} />
+            </span>
+            <span className="action__label">{t(`v2.action.${a.key}`)}</span>
+          </button>
+        ),
+      )}
       <Link className="action" to="/statement">
         <span className="action__circle">
           <Icon name="statement" size={22} />
@@ -95,7 +116,7 @@ export function AwaitingTile({ documents }: { documents: Document[] }) {
       <header className="tile__head">
         <h2 id="awaiting-tile-title" className="tile__title">
           {t("v2.tile.awaiting")}
-          {waiting.length ? <span className="count-badge num">{waiting.length}</span> : null}
+          {waiting.length ? <span className="count-badge count-badge--quiet num">{waiting.length}</span> : null}
         </h2>
         <Link className="tile__more" to="/documents">
           {t("v2.tile.all")}
@@ -131,20 +152,47 @@ export function AwaitingTile({ documents }: { documents: Document[] }) {
   );
 }
 
-/** «Траты в ноябре»: сумма месяца и мини-график по категориям. Считает банк, интерфейс только рисует. */
-export function SpendingTile({ report, monthIndex }: { report: SpendingReport | null; monthIndex: number }) {
+/**
+ * Траты за месяц: итог и мини-график по категориям; «Разобрать траты» — вопрос помощнику в одно касание.
+ * Банк не ответил — так и сказано, с «Повторить»: «трат нет» — только когда банк ответил, что их нет.
+ */
+export function SpendingTile({
+  report,
+  monthIndex,
+  failed = false,
+  onRetry,
+  onAsk,
+}: {
+  report: SpendingReport | null;
+  monthIndex: number;
+  failed?: boolean;
+  onRetry?: () => void;
+  onAsk?: (text: string) => void;
+}) {
   const month = tList("v2.months_in")[monthIndex] ?? "";
   const groups = useMemo(() => (report?.groups ?? []).filter((g) => Number(g.amount) > 0).slice(0, 5), [report]);
   const top = groups.reduce((m, g) => Math.max(m, Number(g.share_percent)), 0) || 1;
   return (
-    <Link className="tile tile--spending" to="/analytics" aria-labelledby="spending-tile-title">
+    <section className="tile tile--spending" aria-labelledby="spending-tile-title">
       <header className="tile__head">
         <h2 id="spending-tile-title" className="tile__title">
           {t("v2.tile.spending", { month })}
         </h2>
-        <Icon name="chevron-right" size={18} className="tile__go" />
+        <Link className="tile__more" to="/analytics">
+          {t("v2.tile.all")}
+          <Icon name="chevron-right" size={16} />
+        </Link>
       </header>
-      {report ? (
+      {failed ? (
+        <div className="notice notice--danger" role="alert">
+          <p>{t("v2.tile.spending_failed")}</p>
+          {onRetry ? (
+            <button type="button" className="button button--secondary" onClick={onRetry}>
+              {t("actions.retry")}
+            </button>
+          ) : null}
+        </div>
+      ) : report ? (
         <>
           <p className="tile__amount">
             <HeroMoney amount={report.total} currency={report.currency ?? "BYN"} />
@@ -160,16 +208,21 @@ export function SpendingTile({ report, monthIndex }: { report: SpendingReport | 
           ) : (
             <p className="tile__empty">{t("v2.tile.spending_none")}</p>
           )}
+          {onAsk && groups.length ? (
+            <button type="button" className="button button--secondary button--small tile__ask" onClick={() => onAsk(t("v2.tile.spending_ask", { month }))}>
+              {t("v2.tile.spending_ask_label")}
+            </button>
+          ) : null}
         </>
       ) : (
-        <span className="skeleton skeleton--amount" />
+        <span className="skeleton skeleton--amount" role="status" aria-label={t("home.loading")} />
       )}
-    </Link>
+    </section>
   );
 }
 
 /** Ближайшие обязательные платежи и платёж по кредиту — из календаря банка. */
-export function UpcomingTile({ obligations, loans }: { obligations: Obligation[]; loans: Loan[] }) {
+export function UpcomingTile({ obligations, loans, failed = false }: { obligations: Obligation[]; loans: Loan[]; failed?: boolean }) {
   const rows = upcomingRows(obligations, loans).slice(0, 3);
   return (
     <section className="tile tile--upcoming" aria-labelledby="upcoming-tile-title">
@@ -178,7 +231,9 @@ export function UpcomingTile({ obligations, loans }: { obligations: Obligation[]
           {t("v2.tile.upcoming")}
         </h2>
       </header>
-      {rows.length === 0 ? (
+      {rows.length === 0 && failed ? (
+        <p className="tile__empty">{t("v2.tile.upcoming_failed")}</p>
+      ) : rows.length === 0 ? (
         <p className="tile__empty">{t("dash.upcoming_empty")}</p>
       ) : (
         <ul className="rows">

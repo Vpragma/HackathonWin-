@@ -1,11 +1,14 @@
 /*
- * Главный экран второго вида (docs/12-design-v2.md): остаток — самый крупный элемент, ряд круглых действий,
- * поле «Спросить» со свечением главного цвета, ниже — плитки-виджеты. Вариант раскладки на большом экране —
- * data-layout="a" (всё по центру, плитки сеткой) или "b" (слева остаток и действия, справа плитки).
+ * Главный экран (docs/12-design-v2.md; work/HUMAN.md, 16:20): сначала помощник — приветствие, поле, «Ждут подписи»
+ * и «Помощник заметил» на первом экране; банк — фон ниже: остаток, ряд быстрых действий, плитки. Без свечений и
+ * украшений: порядок задают размер и насыщенность шрифта. Вариант раскладки «b» — для сравнения (?home=b).
  */
 
 .home2 {
   display: grid;
+  /* колонка не шире экрана: ряд подсказок на телефоне листается вбок и не распирает страницу (7.10) */
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: var(--space-6);
   width: 100%;
   max-width: var(--layout-page);
@@ -15,36 +18,33 @@
 
 .home2__top {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: var(--space-5);
   padding: var(--space-6) 0 var(--space-2);
   text-align: center;
 }
 
-/* Приветствие — тихой строкой: главное на экране — цифра. */
+/* Приветствие — заголовок экрана, дата — своей строкой под ним (не склеены точкой). */
 .greeting {
-  display: flex;
-  gap: var(--space-2);
-  align-items: baseline;
-  justify-content: center;
+  display: grid;
+  gap: var(--space-1);
+  justify-items: center;
   margin: 0;
-  color: var(--color-text-muted);
 }
 
 .greeting__title {
   margin: 0;
-  font-size: var(--text-md);
-  font-weight: var(--weight-medium);
+  color: var(--color-text);
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.01em;
 }
 
 .greeting__date {
   margin: 0;
-  color: var(--color-text-subtle);
-  font-size: var(--text-md);
-}
-
-.greeting__date::before {
-  content: "· ";
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
 }
 
 /* ---------- Остаток ---------- */
@@ -164,9 +164,10 @@
 
 .askfield {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
-  width: min(100%, 720px);
-  margin-top: var(--space-4);
+  width: min(100%, 760px);
+  min-width: 0;
 }
 
 .askfield__box {
@@ -175,19 +176,19 @@
   align-items: center;
   gap: var(--space-3);
   min-height: 64px;
-  padding: 0 var(--space-2) 0 var(--space-5);
-  border-radius: var(--radius-pill);
+  padding: 0 var(--space-2) 0 var(--space-4);
+  border-radius: var(--radius-md);
   background: var(--color-surface);
-  box-shadow: inset 0 0 0 var(--border-thin) var(--color-border), 0 0 64px var(--color-brand-glow);
+  box-shadow: inset 0 0 0 var(--border-thin) var(--color-border-strong);
 }
 
+/* фокус — тонкая ровная линия, без ореола */
 .askfield__box:focus-within {
-  box-shadow: inset 0 0 0 var(--border-thick) var(--color-focus), 0 0 64px var(--color-brand-glow);
+  box-shadow: inset 0 0 0 var(--border-thick) var(--color-focus);
 }
 
 .askfield__icon {
   flex: none;
-  color: var(--color-brand-text);
 }
 
 .askfield__input {
@@ -216,7 +217,7 @@
   width: 48px;
   height: 48px;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-sm);
   background: var(--color-brand);
   color: var(--color-on-brand);
   cursor: pointer;
@@ -236,6 +237,47 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* ---------- Что помощник подготовил и заметил: первым экраном ---------- */
+
+.home2__assistant {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+  width: min(100%, 1040px);
+  margin: 0 auto;
+}
+
+/* ---------- Банк — фон: остаток и быстрые действия одной плиткой ---------- */
+
+.home2__bank {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  padding: var(--space-6);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card), inset 0 0 0 var(--border-thin) var(--tile-border, transparent);
+}
+
+.home2__bank .hero {
+  justify-items: start;
+  text-align: left;
+}
+
+@media (max-width: 1023px) {
+  .home2__assistant {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home2__bank {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }
 
 /* ---------- Плитки ---------- */
@@ -519,11 +561,16 @@
   }
 
   .home2__top {
-    gap: var(--space-4);
-    padding: var(--space-4) 0 0;
+    gap: var(--space-3);
+    padding: var(--space-2) 0 0;
   }
 
-  .greeting {
+  /* на телефоне первый экран — тоже помощник: приветствие короче, поле и то, что он подготовил и заметил */
+  .greeting__title {
+    font-size: var(--text-xl);
+  }
+
+  .greeting__date {
     display: none;
   }
 
@@ -537,8 +584,31 @@
     width: 76px;
   }
 
-  .askfield {
-    display: none; /* на телефоне «Спросить» — в шапке */
+  .askfield__box {
+    min-height: 52px;
+  }
+
+  .askfield__input {
+    height: 48px;
+    font-size: var(--text-md);
+  }
+
+  .askfield__send {
+    width: 40px;
+    height: 40px;
+  }
+
+  /* подсказки — одной прокручиваемой строкой, чтобы «Ждут подписи» оставались на первом экране */
+  .askfield__chips {
+    flex-wrap: nowrap;
+    justify-content: start;
+    margin: 0 calc(-1 * var(--space-4));
+    padding: 0 var(--space-4);
+    overflow-x: auto;
+  }
+
+  .askfield__chips > li {
+    flex: none;
   }
 
   .home2__tiles {

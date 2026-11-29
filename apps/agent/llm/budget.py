@@ -55,6 +55,25 @@ def cost_usd(
     return (Decimal(input_tokens) * price_in + Decimal(output_tokens) * price_out) / MILLION
 
 
+def estimate_tokens(req: LLMRequest) -> int:
+    """Вход запроса в токенах — грубо, по длине текста (около 2,5 знака на токен для русского). Нужен, когда ответа
+    модели не дождались: запрос ушёл и оплачен, а счётчика токенов в ответе нет."""
+    size = len(req.system) + len(req.system_dynamic)
+    for m in req.messages:
+        size += len(m.content or "")
+        if m.tool_calls:
+            size += len(json.dumps([c.model_dump() for c in m.tool_calls], ensure_ascii=False))
+    for t in req.tools:
+        size += len(t.name) + len(t.description) + len(json.dumps(t.input_schema, ensure_ascii=False))
+    return int(size / 2.5)
+
+
+def estimated_usage(model: str, req: LLMRequest) -> LLMUsage:
+    """Расход прерванного запроса: весь вход по цене входа без кэша, выход — ноль. С запасом, не в обрез."""
+    tokens = estimate_tokens(req)
+    return LLMUsage(input_tokens=tokens, cost_usd=cost_usd(model, tokens, 0))
+
+
 def _today() -> date:
     return SystemClock().today()
 
@@ -138,7 +157,13 @@ class BudgetGuard:
                 }
             )
             return await self.fallback.complete(req)
-        resp = await self.inner.complete(req)
+        try:
+            resp = await self.inner.complete(req)
+        except asyncio.CancelledError:
+            # ход не дождался ответа (предел ожидания чтения): запрос ушёл — расход по оценке, чтобы предохранитель
+            # не занижал траты
+            self.ledger.add(estimated_usage(getattr(self.inner, "model", self.name), req))
+            raise
         usage = resp.usage
         if usage.cost_usd == 0 and (usage.input_tokens or usage.output_tokens):
             usage = usage.model_copy(update={"cost_usd": cost_usd(resp.model, usage.input_tokens, usage.output_tokens)})

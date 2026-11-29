@@ -173,32 +173,35 @@ export function StatementScreen() {
                         : undefined
                     }
                   >
-                    <table className="table" aria-label={t("money.statement.months_title")}>
-                      <thead>
-                        <tr>
-                          <th scope="col">{t("money.table.month")}</th>
-                          <th scope="col" className="amount-col">
-                            {t("money.statement.credit")}
-                          </th>
-                          <th scope="col" className="amount-col">
-                            {t("money.statement.debit")}
-                          </th>
-                          <th scope="col" className="amount-col">
-                            {t("money.table.count")}
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {st.months.map((m) => (
-                          <tr key={m.month}>
-                            <th scope="row">{monthLabel(m.month)}</th>
-                            <td className="amount-col num">{formatMoney(m.credit, st.currency)}</td>
-                            <td className="amount-col num">{formatMoney(m.debit, st.currency)}</td>
-                            <td className="amount-col num">{m.credit_count + m.debit_count}</td>
+                    <div className="table-scroll">
+                      <table className="table" aria-label={t("money.statement.months_title")}>
+                        <thead>
+                          <tr>
+                            <th scope="col">{t("money.table.month")}</th>
+                            {/* валюта — в заголовке, а не в каждой ячейке: на телефоне таблица помещается в экран (7.10) */}
+                            <th scope="col" className="amount-col">
+                              {`${t("money.statement.credit")}, ${st.currency}`}
+                            </th>
+                            <th scope="col" className="amount-col">
+                              {`${t("money.statement.debit")}, ${st.currency}`}
+                            </th>
+                            <th scope="col" className="amount-col">
+                              {t("money.table.count")}
+                            </th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody>
+                          {st.months.map((m) => (
+                            <tr key={m.month}>
+                              <th scope="row">{monthLabel(m.month)}</th>
+                              <td className="amount-col num">{formatMoney(m.credit)}</td>
+                              <td className="amount-col num">{formatMoney(m.debit)}</td>
+                              <td className="amount-col num">{m.credit_count + m.debit_count}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </Panel>
                 ) : null}
 

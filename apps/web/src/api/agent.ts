@@ -55,6 +55,15 @@ export interface Capabilities {
   models: { id: string; active: boolean }[];
 }
 
+/** Файл, приложенный к реплике (POST /v1/attachments): счёт PDF или фото. */
+export interface AttachmentInfo {
+  attachment_id: string;
+  session_id: string;
+  name: string;
+  size: number;
+  kind: "pdf" | "image";
+}
+
 export interface AgentApi {
   /** «Что умеет помощник»: операции, банки, каналы и модель — из реестра помощника (BACKLOG 3.10). */
   capabilities(accessToken: string): Promise<Capabilities>;
@@ -72,6 +81,10 @@ export interface AgentApi {
   getPassport(accessToken: string, documentId: string): Promise<PaymentPassport>;
   /** Выгрузка журнала файлом JSONL. */
   exportTrace(accessToken: string, traceId: string): Promise<Blob>;
+  /** Приложить файл к разговору (docs/14): нет разговора — сервис заведёт его и вернёт session_id. */
+  uploadAttachment(accessToken: string, file: File, sessionId?: string | null): Promise<AttachmentInfo>;
+  /** Сам файл — для миниатюры в карточке подписи: картинке в &lt;img&gt; пропуск не передать. */
+  getAttachment(accessToken: string, attachmentId: string): Promise<Blob>;
 }
 
 const enc = encodeURIComponent;
@@ -89,6 +102,8 @@ export const agentPaths = {
   llm: (traceId: string) => `/traces/${enc(traceId)}/llm`,
   exportTrace: (traceId: string) => `/traces/${enc(traceId)}/export`,
   passport: (documentId: string) => `/documents/${enc(documentId)}/passport`,
+  attachments: "/attachments",
+  attachment: (attachmentId: string) => `/attachments/${enc(attachmentId)}`,
 } as const;
 
 const KNOWN = new Set(["state", "plan", "step", "answer", "error"]);
@@ -167,6 +182,46 @@ export function createHttpAgentApi(base: string = config.agentBase): AgentApi {
     },
     getLlm: (token, traceId) => requestJson<LlmExchange[]>(base, agentPaths.llm(traceId), { token }),
     getPassport: (token, id) => requestJson<PaymentPassport>(base, agentPaths.passport(id), { token }),
+    async uploadAttachment(token, file, sessionId) {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      if (sessionId) form.append("session_id", sessionId);
+      let res: Response;
+      try {
+        res = await fetch(`${base}${agentPaths.attachments}`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "X-Channel": "web", ...bankHeaders(base) },
+          body: form,
+          credentials: "same-origin",
+        });
+      } catch {
+        throw new ApiError(0, null, "network");
+      }
+      let body: unknown = null;
+      try {
+        body = await res.json();
+      } catch {
+        body = null;
+      }
+      if (!res.ok) {
+        const error = body && typeof body === "object" && "error" in body ? (body as { error: object }).error : null;
+        throw new ApiError(res.status, error as never, res.statusText);
+      }
+      return body as AttachmentInfo;
+    },
+    async getAttachment(token, attachmentId) {
+      let res: Response;
+      try {
+        res = await fetch(`${base}${agentPaths.attachment(attachmentId)}`, {
+          headers: { Authorization: `Bearer ${token}`, ...bankHeaders(base) },
+          credentials: "same-origin",
+        });
+      } catch {
+        throw new ApiError(0, null, "network");
+      }
+      if (!res.ok) throw new ApiError(res.status, null, res.statusText);
+      return res.blob();
+    },
     exportTrace: async (token, traceId) => {
       let res: Response;
       try {

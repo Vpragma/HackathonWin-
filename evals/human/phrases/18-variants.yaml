@@ -6,8 +6,8 @@ items:
   - {id: H-543, say: "сколько денег на счету ип", op: get_balances, kind: answer, no_doc: true, has: ["=@acc_byn.available|money"]}
   - {id: H-544, say: "сколко денег", op: get_balances, kind: answer, no_doc: true, has: ["=@acc_byn.available|money"], tags: [typo]}
   - {id: H-545, say: "хватит ли на зарплату и налоги в декабре", op: [forecast_balance, list_obligations, get_balances], kind: answer, no_doc: true}
-  - {id: H-546, say: "выписку", op: [search_transactions, get_statement_report], kind: [answer, question], ask_ok: true, no_doc: true}
-  - {id: H-547, say: "покажи движение по счёту за месяц", op: [search_transactions, get_statement_report, analyze_cashflow], kind: answer, no_doc: true}
+  - {id: H-546, say: "выписку", op: [search_transactions, get_statement_report, export_statement], kind: [answer, question], ask_ok: true, no_doc: true}
+  - {id: H-547, say: "покажи движение по счёту за месяц", op: [search_transactions, get_statement_report, analyze_cashflow], kind: [answer, question], ask_ok: true, no_doc: true}
   - {id: H-548, say: "кто мне платил в ноябре", op: [search_transactions, get_statement_report, analyze_cashflow], kind: answer, no_doc: true, has: ["01.11.2026"]}
   - {id: H-549, say: "сколько получил от ростка", op: [search_transactions, get_statement_report, reconcile_counterparty], kind: answer, no_doc: true, has: ["Росток"]}
   - {id: H-550, say: "найди платёж на 64,90", op: [search_transactions, get_statement_report], kind: answer, no_doc: true, has: ["Связь-Онлайн||интернет"]}

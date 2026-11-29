@@ -27,15 +27,18 @@ function schedule(): LoanPayment[] {
   for (let n = 1; n <= 4; n += 1) {
     const principal = 300_00n;
     balance -= principal;
-    rows.push({ n, due: `2026-${String(8 + n).padStart(2, "0")}-15`, payment: "312.00", principal: fromKopecks(principal), interest: "12.00", balance: fromKopecks(balance), paid: n <= 2 });
+    // сроки — от даты данных заглушки (25.11.2026): два платежа внесены, ближайший — 15.12.2026, а не прошедший 15.11
+    const month = 9 + n;
+    const due = month <= 12 ? `2026-${String(month).padStart(2, "0")}-15` : `2027-${String(month - 12).padStart(2, "0")}-15`;
+    rows.push({ n, due, payment: "312.00", principal: fromKopecks(principal), interest: "12.00", balance: fromKopecks(balance), paid: n <= 2 });
   }
   return rows;
 }
 
 const LOAN: Loan = {
   id: "loan_mock_1", title: "Кредит на пополнение оборотных средств", contract: "КР-118/25", account_id: "acc_byn_main", principal: "1200.00",
-  rate_percent: "16", term_months: 4, opened_at: "2026-08-15", status: "active", overdue: false, balance: "600.00", interest_left: "24.00",
-  total_left: "624.00", payments_left: 2, next_payment: schedule()[2], last_due: "2026-12-15", min_early: "100.00", schedule: schedule(),
+  rate_percent: "16", term_months: 4, opened_at: "2026-09-15", status: "active", overdue: false, balance: "600.00", interest_left: "24.00",
+  total_left: "624.00", payments_left: 2, next_payment: schedule()[2], last_due: "2027-01-15", min_early: "100.00", schedule: schedule(),
 };
 
 function offer(product: CardProduct, cashback: string, months: number): CashbackOffer {
@@ -119,7 +122,7 @@ export function createMockMoneyApi(state: MockBankState): MoneyApi {
       return {
         loan_id: loanId, mode, amount, balance_before: LOAN.balance, balance_after: after, interest_before: "24.00", interest_after: "12.00", saved: "12.00",
         payment_before: "312.00", payment_after: mode === "reduce_payment" ? "156.00" : "312.00", last_due_before: "2026-12-15",
-        last_due_after: mode === "reduce_term" ? "2026-11-15" : "2026-12-15", payments_before: 2, payments_after: mode === "reduce_term" ? 1 : 2,
+        last_due_after: mode === "reduce_term" ? "2026-12-15" : "2027-01-15", payments_before: 2, payments_after: mode === "reduce_term" ? 1 : 2,
       };
     },
     async fullQuote(_token, loanId) {

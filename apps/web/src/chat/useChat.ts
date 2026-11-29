@@ -11,6 +11,8 @@ import type { AgentResponse, PlanStep, RequestState, StepRecord, StreamError, Tu
 export interface ChatTurn {
   key: string;
   text: string;
+  /** Файл, приложенный к реплике: имя, размер и вид — для показа в реплике человека. */
+  file?: { name: string; size: number; type: string };
   optionId?: string;
   askedAt: string;
   traceId?: string;
@@ -152,20 +154,30 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
   );
 
   const send = useCallback(
-    async (text: string, optionId?: string) => {
+    async (text: string, optionId?: string, file?: File) => {
       const message = text.trim();
-      if ((!message && !optionId) || busyRef.current) return;
+      if ((!message && !optionId && !file) || busyRef.current) return;
       busyRef.current = true;
       setBusy(true);
       const key = `t${++localSeq}`;
-      const turn: ChatTurn = { key, text: message, optionId, askedAt: new Date().toISOString(), plan: [], steps: [], phase: "streaming", recoverTries: 0 };
+      const shown = file ? { name: file.name, size: file.size, type: file.type } : undefined;
+      const turn: ChatTurn = { key, text: message, file: shown, optionId, askedAt: new Date().toISOString(), plan: [], steps: [], phase: "streaming", recoverTries: 0 };
       setTurns((all) => [...all, turn]);
 
       let traceId: string | undefined;
       let answered = false;
       let serviceError = false;
       try {
-        await agent.streamChat(accessToken, { message, session_id: sessionId, option_id: optionId ?? null, channel: "web" }, (e) => {
+        // файл счёта сначала ложится в разговор (вид проверяет сервис по содержимому), потом уходит реплика с ним
+        let attachmentId: string | null = null;
+        let session = sessionId;
+        if (file) {
+          const info = await agent.uploadAttachment(accessToken, file, session);
+          attachmentId = info.attachment_id;
+          session = info.session_id;
+          rememberSession(info.session_id);
+        }
+        await agent.streamChat(accessToken, { message, session_id: session, option_id: optionId ?? null, channel: "web", attachment_id: attachmentId }, (e) => {
           if (e.type === "state") {
             traceId = e.data.trace_id;
             rememberSession(e.data.session_id);

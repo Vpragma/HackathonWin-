@@ -83,7 +83,7 @@ test("вход → остатки → платёж Ковалёву → подп
   // Отменённый документ больше не ждёт человека: он уходит из «Ждут подписи» и виден в «Все документы».
   await openBank(page, info);
   await expect(awaiting.locator(".row").filter({ hasText: `№ ${other}` })).toHaveCount(0, { timeout: 15_000 });
-  await openSection(page, /^Платежи/); // в имени ссылки может быть счётчик документов на подписи
+  await openSection(page, /Платежи/); // в имени ссылки может быть счётчик документов на подписи
   await expect(page.locator(".doc-row").filter({ hasText: `№ ${other}` }).first()).toContainText("Отменён");
 });
 

@@ -268,6 +268,13 @@ button:disabled {
   font-weight: var(--weight-bold);
 }
 
+/* Счётчик в заголовке плитки — тихий: малиновый счётчик того же числа уже есть в меню («Платежи»), а малинового на
+   экране — не больше двух мест (запись человека 16:20, замечание 3) */
+.count-badge--quiet {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
 .empty {
   padding: var(--space-3) 0 0;
   color: var(--color-text-muted);
@@ -342,23 +349,31 @@ button:disabled {
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-md);
   border: 0;
-  box-shadow: inset 3px 0 0 var(--color-info);
-  background: var(--color-info-surface);
+  background: var(--color-surface-raised);
   font-size: var(--text-sm);
+}
+
+/* спокойная строка: значок тоном, текст, действие — без цветной полосы и бурой подложки */
+.notice::before {
+  content: "";
+  flex: none;
+  width: 18px;
+  height: 18px;
+  background: var(--color-info);
+  -webkit-mask: var(--icon-alert) center / contain no-repeat;
+  mask: var(--icon-alert) center / contain no-repeat;
 }
 
 .notice > p {
   flex: 1 1 14rem;
 }
 
-.notice--warn {
-  box-shadow: inset 3px 0 0 var(--color-warn);
-  background: var(--color-warn-surface);
+.notice--warn::before {
+  background: var(--color-warn);
 }
 
-.notice--danger {
-  box-shadow: inset 3px 0 0 var(--color-danger);
-  background: var(--color-danger-surface);
+.notice--danger::before {
+  background: var(--color-danger);
 }
 
 /* ---------- Статус документа: слово всегда, цвет — второй признак ---------- */
@@ -459,10 +474,13 @@ textarea:focus-visible {
 
 .page__main {
   width: 100%;
+  min-width: 0;
   max-width: var(--layout-page);
   margin: 0 auto;
   padding: var(--space-6) var(--space-8) var(--space-16);
   display: grid;
+  /* колонка не шире экрана: широкое содержимое (поиск, таблица) не распирает страницу на телефоне (7.10) */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
   align-content: start;
 }
@@ -560,7 +578,8 @@ textarea:focus-visible {
 
 .doc-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  /* значок · кто и что · дата · статус · сумма — каждое на своём месте, без склейки точкой (запись 16:20, п. 8) */
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
   align-items: center;
   gap: var(--space-4);
   min-height: 64px;
@@ -593,6 +612,16 @@ textarea:focus-visible {
   font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.doc-row__by {
+  color: var(--color-text-subtle);
+  font-size: var(--text-sm);
+}
+
+.doc-row__date {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
 }
 
 .doc-row__status {
@@ -637,9 +666,7 @@ textarea:focus-visible {
   display: grid;
   place-items: center;
   padding: var(--space-6);
-  background:
-    radial-gradient(60rem 30rem at 85% -10%, var(--color-brand-surface), transparent 70%),
-    var(--color-bg);
+  background: var(--color-bg);
 }
 
 .login__box {
@@ -746,8 +773,14 @@ textarea:focus-visible {
   }
 
   .doc-row__status {
-    grid-column: 2 / -1;
+    grid-column: 2;
     grid-row: 2;
+  }
+
+  .doc-row__date {
+    grid-column: 3;
+    grid-row: 2;
+    text-align: right;
   }
 
   .doc-row__amount {
@@ -767,6 +800,7 @@ textarea:focus-visible {
    под каркасом открывается пустота. Каждая область прокрутки — предок для таких подписей. */
 
 .shell__main,
+.app__main,
 .assistant__scroll,
 .home__aside,
 .service-panel__body,

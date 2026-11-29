@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Icon } from "../components/Icon";
 import type { Option } from "../contracts/agent_response";
+import { AttachButton, AttachmentChip, useAttachment } from "./Attachment";
 import { t, tList } from "../texts";
 import { TurnView } from "./TurnView";
 import type { ChatTurn } from "./useChat";
@@ -11,7 +12,7 @@ const MAX_LEN = 4000;
 interface ChatPanelProps {
   turns: ChatTurn[];
   busy: boolean;
-  send: (text: string, optionId?: string) => Promise<void> | void;
+  send: (text: string, optionId?: string, file?: File) => Promise<void> | void;
   onBankChanged: () => void;
   suggestions?: string[];
   /** Над полем ввода, пока разговора нет: приветствие. */
@@ -34,6 +35,8 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
   const feed = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
   const [tooLong, setTooLong] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const attach = useAttachment();
   const empty = turns.length === 0;
 
   // Новая реплика — видна без прокрутки руками. Пока человек у нижнего края, лента держится за ним и когда
@@ -67,14 +70,17 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
   function submit(e: FormEvent) {
     e.preventDefault();
     const message = text.trim();
-    if (!message || busy) return;
+    const file = attach.file ?? undefined;
+    // с файлом счёта можно ничего не писать: «оплати» подразумевается
+    if ((!message && !file) || busy) return;
     if (message.length > MAX_LEN) {
       setTooLong(true);
       return;
     }
     setTooLong(false);
     setText("");
-    void send(message);
+    attach.clear();
+    void send(message, undefined, file);
   }
 
   const prefill = useCallback((value: string) => {
@@ -119,9 +125,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
         <label htmlFor={inputId} className="visually-hidden">
           {t("chat.input_label")}
         </label>
-        <span className="composer__attach" aria-hidden="true">
-          <Icon name="paperclip" size={20} />
-        </span>
+        <AttachButton onPick={attach.offer} disabled={busy || disabled} />
         <textarea
           id={inputId}
           ref={input}
@@ -132,6 +136,11 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
           disabled={disabled}
           aria-invalid={tooLong || undefined}
           onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => {
+            // снимок счёта из буфера обмена — вложение, а не текст
+            const pasted = Array.from(e.clipboardData?.files ?? [])[0];
+            if (pasted && attach.offer(pasted)) e.preventDefault();
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
@@ -139,10 +148,16 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
             }
           }}
         />
-        <button type="submit" className="composer__send" disabled={!text.trim() || busy || disabled} aria-label={t("chat.send")} title={t("chat.send")}>
+        <button type="submit" className="composer__send" disabled={(!text.trim() && !attach.file) || busy || disabled} aria-label={t("chat.send")} title={t("chat.send")}>
           <Icon name="arrow-up" size={20} />
         </button>
       </div>
+      {attach.file ? <AttachmentChip file={attach.file} preview={attach.preview} onRemove={attach.clear} /> : null}
+      {attach.problem ? (
+        <p className="notice notice--warn" role="alert">
+          {t(`chat.attach.problem_${attach.problem}`)}
+        </p>
+      ) : null}
       {tooLong ? (
         <p className="notice notice--warn" role="alert">
           {t("chat.errors.too_long")}
@@ -152,7 +167,26 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
   );
 
   return (
-    <section className="assistant" data-empty={empty ? "true" : undefined} aria-labelledby="assistant-title">
+    <section
+      className="assistant"
+      data-empty={empty ? "true" : undefined}
+      data-dragging={dragging ? "true" : undefined}
+      aria-labelledby="assistant-title"
+      onDragOver={(e) => {
+        if (!e.dataTransfer?.types?.includes("Files") || disabled) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragging(false);
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer?.files?.length) return;
+        e.preventDefault();
+        setDragging(false);
+        attach.offer(e.dataTransfer.files[0]);
+      }}
+    >
       <h2 id="assistant-title" className="visually-hidden">
         {t("chat.title")}
       </h2>

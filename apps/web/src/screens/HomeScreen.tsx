@@ -1,9 +1,11 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useLocation } from "react-router";
-import { Icon } from "../components/Icon";
+import { BankMark, Icon } from "../components/Icon";
+import { currentBank } from "../bankChoice";
 import { buildInsights, Greeting, useHomeExtras } from "../home/Dashboard";
 import { AccountsTiles, AwaitingTile, HeroBalance, QuickActions, RecentTile, SpendingTile, UpcomingTile } from "../home/Widgets";
 import { BankText } from "../components/BankText";
+import { useNarrow } from "../components/useNarrow";
 import { useLoad } from "../money/useLoad";
 import { todayIso } from "../money/num";
 import { useSession } from "../session/SessionProvider";
@@ -42,20 +44,32 @@ function safeSession(): Storage | null {
  */
 export function HomeScreen() {
   const { session } = useSession();
-  const { overview, reloadOverview, refreshKey, ask, draft, busy } = useShell();
-  const { obligations, invoices, loans } = useHomeExtras(refreshKey);
+  const { overview, reloadOverview, refreshKey, ask, draft, busy, send, openChat } = useShell();
+  const { obligations, invoices, loans, failed: extrasFailed } = useHomeExtras(refreshKey);
   const ready = overview.status === "ready" ? overview.data : null;
   const today = todayIso();
   const monthStart = `${today.slice(0, 7)}-01`;
   const spending = useLoad((api, token) => api.money.spending(token, monthStart, today, "category"), [monthStart, today, refreshKey]);
-  const insights = useMemo(() => (ready ? buildInsights(ready.documents, invoices, obligations) : []), [ready, invoices, obligations]);
+  const insights = useMemo(() => (ready ? buildInsights(ready.documents, invoices, obligations, { drafts: false }) : []), [ready, invoices, obligations]);
   const layout = homeLayout(useLocation().search);
   if (!session) return null;
 
   return (
     <div className="home2" data-layout={layout} aria-busy={overview.status === "loading"}>
+      {/* Сначала помощник: поле и то, что он подготовил и заметил (work/HUMAN.md, 16:20, раздел А) */}
       <div className="home2__top">
         <Greeting />
+        <AskField onAsk={ask} busy={busy} />
+      </div>
+      {ready ? (
+        <div className="home2__assistant">
+          <AwaitingTile documents={ready.documents} />
+          <InsightTile items={insights} onAsk={ask} disabled={busy} />
+        </div>
+      ) : null}
+
+      {/* Банк — фон: остаток, быстрые действия, траты и платежи */}
+      <div className="home2__bank">
         {overview.status === "loading" ? (
           <div className="hero hero--loading" role="status" aria-label={t("home.loading")}>
             <span className="skeleton skeleton--title" />
@@ -71,16 +85,24 @@ export function HomeScreen() {
         ) : ready ? (
           <HeroBalance accounts={ready.accounts} />
         ) : null}
-        <QuickActions onDraft={draft} />
-        <AskField onAsk={ask} busy={busy} />
+        <QuickActions
+          onDraft={draft}
+          onFile={(file) => {
+            openChat();
+            void send("", undefined, file);
+          }}
+        />
       </div>
-
       {ready ? (
         <div className="home2__tiles">
-          <AwaitingTile documents={ready.documents} />
-          <SpendingTile report={spending.state.status === "ready" ? spending.state.data : null} monthIndex={Number(today.slice(5, 7)) - 1} />
-          <UpcomingTile obligations={obligations} loans={loans} />
-          <InsightTiles items={insights} onAsk={ask} disabled={busy} />
+          <SpendingTile
+            report={spending.state.status === "ready" ? spending.state.data : null}
+            failed={spending.state.status === "error"}
+            onRetry={spending.reload}
+            onAsk={ask}
+            monthIndex={Number(today.slice(5, 7)) - 1}
+          />
+          <UpcomingTile obligations={obligations} loans={loans} failed={extrasFailed} />
           <AccountsTiles accounts={ready.accounts} />
           <RecentTile transactions={ready.transactions} />
         </div>
@@ -91,6 +113,7 @@ export function HomeScreen() {
 
 /** Крупное поле «Спросить» со скрепкой и подсказками-«таблетками» — как у трёх ИИ. */
 function AskField({ onAsk, busy }: { onAsk: (text: string) => void; busy: boolean }) {
+  const narrow = useNarrow(); // на телефоне подсказка короче: длинная обрезалась на полуслове
   const [text, setText] = useState("");
   const chips = tList("chat.suggestions").slice(0, 3);
   function submit(e: FormEvent) {
@@ -105,8 +128,11 @@ function AskField({ onAsk, busy }: { onAsk: (text: string) => void; busy: boolea
         <label htmlFor="home-ask" className="visually-hidden">
           {t("actions.ask_assistant")}
         </label>
-        <Icon name="sparkle" size={20} className="askfield__icon" />
-        <input id="home-ask" className="askfield__input" value={text} maxLength={4000} placeholder={t("v2.ask_hint")} onChange={(e) => setText(e.target.value)} />
+        {/* знак банка, а не «искра»: помощник — часть банка (образец Erica; запись человека 16:20, п. 2) */}
+        <span className="askfield__icon" aria-hidden="true">
+          <BankMark bank={currentBank()} size={22} />
+        </span>
+        <input id="home-ask" className="askfield__input" value={text} maxLength={4000} placeholder={narrow ? t("v2.ask_hint_short") : t("v2.ask_hint")} onChange={(e) => setText(e.target.value)} />
         <button type="submit" className="askfield__send" disabled={!text.trim() || busy} aria-label={t("chat.send")} title={t("chat.send")}>
           <Icon name="arrow-up" size={18} />
         </button>
@@ -124,31 +150,32 @@ function AskField({ onAsk, busy }: { onAsk: (text: string) => void; busy: boolea
   );
 }
 
-/** Находки помощника — плитками с одной кнопкой «Спросить». Составлены кодом из данных банка, без модели. */
-function InsightTiles({ items, onAsk, disabled }: { items: ReturnType<typeof buildInsights>; onAsk: (text: string) => void; disabled?: boolean }) {
-  if (!items.length) return null;
+/** «Помощник заметил» — одна плитка строками: что заметил и вопрос ему в одно касание. Без цветных значков. */
+function InsightTile({ items, onAsk, disabled }: { items: ReturnType<typeof buildInsights>; onAsk: (text: string) => void; disabled?: boolean }) {
   return (
-    <section className="insights2" aria-labelledby="insights2-title">
-      <h2 id="insights2-title" className="section-title">
-        {t("v2.tile.insights")}
-      </h2>
-      <ul className="insights2__list">
-        {items.map((it) => (
-          <li key={it.id}>
-            <button type="button" className="insight2" data-tone={it.tone} disabled={disabled} onClick={() => onAsk(it.ask)}>
-              <span className="insight2__badge" data-tone={it.tone}>
-                <Icon name={it.icon} size={20} />
-              </span>
-              <BankText className="insight2__title" value={it.title} />
-              <BankText className="insight2__text" value={it.text} />
-              <span className="insight2__ask">
-                {t("v2.tile.ask")}
-                <Icon name="arrow-right" size={16} />
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
+    <section className="tile tile--insights" aria-labelledby="insights-tile-title">
+      <header className="tile__head">
+        <h2 id="insights-tile-title" className="tile__title">
+          {t("v2.tile.insights")}
+        </h2>
+      </header>
+      {items.length === 0 ? (
+        <p className="tile__empty">{t("v2.tile.insights_none")}</p>
+      ) : (
+        <ul className="rows">
+          {items.slice(0, 3).map((it) => (
+            <li key={it.id}>
+              <button type="button" className="row row--button" disabled={disabled} onClick={() => onAsk(it.ask)}>
+                <span className="row__who">
+                  <BankText className="row__name" value={it.title} />
+                  <BankText className="row__meta" value={it.text} />
+                </span>
+                <Icon name="chevron-right" size={18} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

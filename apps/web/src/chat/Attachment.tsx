@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Icon } from "../components/Icon";
+import { useNarrow } from "../components/useNarrow";
 import { t } from "../texts";
 
 /** Что можно прикрепить: счёт в PDF или снимок (docs/14, раздел 1). Проверяет и сервис — по содержимому файла. */
@@ -58,8 +59,38 @@ export function useAttachment() {
 
 export function AttachButton({ onPick, disabled }: { onPick: (file: File | null | undefined) => void; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
+  const narrow = useNarrow();
   return (
     <>
+      {narrow ? (
+        // на телефоне — сразу камера: счёт снимают, а не ищут в файлах (docs/14, раздел 1, пункт 1)
+        <>
+          <button
+            type="button"
+            className="composer__attach"
+            onClick={() => camera.current?.click()}
+            disabled={disabled}
+            aria-label={t("chat.attach.camera")}
+            title={t("chat.attach.camera")}
+          >
+            <Icon name="camera" size={20} />
+          </button>
+          <input
+            ref={camera}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="visually-hidden"
+            tabIndex={-1}
+            aria-hidden="true"
+            onChange={(e: ChangeEvent<HTMLInputElement>) => {
+              onPick(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+        </>
+      ) : null}
       <button
         type="button"
         className="composer__attach"

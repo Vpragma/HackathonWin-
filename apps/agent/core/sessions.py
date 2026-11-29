@@ -65,6 +65,7 @@ class Session:
     last_draft_call: tuple[str, str, str, dict[str, Any]] | None = None
     # операции записи, которые человек просил прошлым ходом: продолжение «и ему же 200» их наследует
     last_allowed_drafts: set[str] = field(default_factory=set)
+    last_read_op: str | None = None  # последняя операция чтения: из неё следует действие («оформи её», FOLLOW_UPS)
     lock: Any = field(default_factory=lambda: None)
 
 
@@ -93,6 +94,10 @@ class Store:
         self.documents: dict[str, DocRecord] = {}
         # Выключатель помощника (BACKLOG 2.18): целиком и по клиентам. Банк и подпись от него не зависят.
         self.assistant_enabled: bool = True
+        # файлы, которые люди приложили в чат (счета на оплату, docs/14): только в памяти, у каждого — свои
+        from apps.agent.invoices.store import AttachmentStore
+
+        self.attachments = AttachmentStore()
         self.disabled_clients: set[str] = set()
 
     def assistant_on(self, client_id: str) -> bool:
@@ -136,6 +141,9 @@ class Store:
         trace_id: str,
         checks: list[Check],
         facts: list[Fact],
+        file_fields: list[str] | None = None,
+        uncertain_fields: list[str] | None = None,
+        attachment_id: str | None = None,
     ) -> None:
         with self._lock:
             self.documents[document_id] = DocRecord(
@@ -144,7 +152,14 @@ class Store:
                 session_id=session_id,
                 trace_id=trace_id,
                 checks=DocumentChecks(
-                    document_id=document_id, fingerprint=fingerprint, checks=checks, facts=facts, trace_id=trace_id
+                    document_id=document_id,
+                    fingerprint=fingerprint,
+                    checks=checks,
+                    facts=facts,
+                    trace_id=trace_id,
+                    file_fields=list(file_fields or []),
+                    uncertain_fields=list(uncertain_fields or []),
+                    attachment_id=attachment_id,
                 ),
             )
 

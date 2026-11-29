@@ -331,6 +331,20 @@
       "additionalProperties": false,
       "description": "POST /v1/chat и POST /v1/chat/stream. Кто спрашивает — определяет пропуск в заголовке, а не текст.",
       "properties": {
+        "attachment_id": {
+          "anyOf": [
+            {
+              "pattern": "^att_[0-9a-f]{16}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Файл, приложенный к этой реплике (POST /v1/attachments): счёт на оплату PDF или фото",
+          "title": "Attachment Id"
+        },
         "channel": {
           "default": "web",
           "enum": [
@@ -512,6 +526,19 @@
     "DocumentChecks": {
       "description": "Проверки для карточки подписи. Хранятся по паре «черновик + отпечаток» (GET /v1/documents/{id}/checks).",
       "properties": {
+        "attachment_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Файл счёта, по которому подготовлен документ",
+          "title": "Attachment Id"
+        },
         "checks": {
           "items": {
             "$ref": "#/$defs/Check"
@@ -528,6 +555,14 @@
             "$ref": "#/$defs/Fact"
           },
           "title": "Facts",
+          "type": "array"
+        },
+        "file_fields": {
+          "description": "Поля, взятые из файла счёта (docs/14): payee_name, iban, amount… — пометка «из счёта»",
+          "items": {
+            "type": "string"
+          },
+          "title": "File Fields",
           "type": "array"
         },
         "fingerprint": {
@@ -551,6 +586,14 @@
           ],
           "default": null,
           "title": "Trace Id"
+        },
+        "uncertain_fields": {
+          "description": "Поля из файла, в которых распознавание не уверено: карточка их выделяет",
+          "items": {
+            "type": "string"
+          },
+          "title": "Uncertain Fields",
+          "type": "array"
         }
       },
       "required": [
@@ -1437,6 +1480,14 @@
           "default": null,
           "description": "Экран банка с подробностями: /analytics, /loans",
           "title": "Link Url"
+        },
+        "more_text": {
+          "description": "Продолжение текста ответа строками списка под ним: длинный перечень из шаблона (числа в нём — те же, что прошли сверку, как в самом тексте)",
+          "items": {
+            "type": "string"
+          },
+          "title": "More Text",
+          "type": "array"
         },
         "note_text": {
           "anyOf": [

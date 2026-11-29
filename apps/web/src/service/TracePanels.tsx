@@ -183,6 +183,12 @@ export function ModelView({ traceId }: { traceId: string }) {
         ? state.value.map((x) => (
             <section key={x.event_id} className="model-view__call">
               <h3 className="faults__title">{word("model_view.purpose", x.purpose)}</h3>
+              {/^запись (\S+):/.test(x.model ?? "") ? (
+                // режим повтора (docs/14, раздел 2): честно видно, что ответ — из записи, а модель не вызывалась
+                <p className="model-view__replay" role="note">
+                  {t("model_view.replayed", { date: /^запись (\S+):/.exec(x.model ?? "")?.[1] ?? "" })}
+                </p>
+              ) : null}
               <p className="model-view__meta">
                 {t("model_view.model", { model: x.model })}
                 {x.tokens_in != null ? `, ${t("model_view.tokens", { tokens_in: String(x.tokens_in), tokens_out: String(x.tokens_out ?? 0) })}` : ""}

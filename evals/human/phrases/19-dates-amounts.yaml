@@ -10,7 +10,7 @@ items:
   - {id: H-606, say: "хватит ли до конца месяца", op: forecast_balance, kind: answer, no_doc: true, has: ["30.11.2026"]}
   - {id: H-607, say: "поступления за ноябрь прошлого года", op: [search_transactions, get_statement_report, analyze_cashflow], kind: answer, no_doc: true, has: ["01.11.2025"]}
   - {id: H-608, say: "траты за позапрошлый месяц", op: [analyze_cashflow, analyze_spending], kind: answer, no_doc: true, has: ["01.09.2026"]}
-  - {id: H-609, say: "выписка с 1 по 15 ноября", op: [search_transactions, get_statement_report], kind: answer, no_doc: true, has: ["01.11.2026", "15.11.2026"]}
+  - {id: H-609, say: "выписка с 1 по 15 ноября", op: [search_transactions, get_statement_report, export_statement], kind: answer, no_doc: true, has: ["01.11.2026", "15.11.2026"]}
   - {id: H-610, say: "что было 10 ноября", op: [search_transactions, get_statement_report], kind: answer, no_doc: true, has: ["10.11.2026"]}
   - {id: H-611, say: "расходы за последние 30 дней", op: [analyze_cashflow, analyze_spending], kind: answer, no_doc: true, has: ["26.10.2026||27.10.2026"]}
   - {id: H-612, say: "запланируй платёж ковалёву 800 на 31-е за аренду", op: schedule_payment, kind: [card, question], ask_ok: true, tags: [schedule]}

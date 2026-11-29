@@ -134,6 +134,23 @@ describe("карточка подписи", () => {
     expect(screen.queryByRole("button", { name: t("actions.sign_payment") })).toBeNull();
   });
 
+  it("банк замолчал после того, как документ уже был получен, — последнее состояние с пометкой и «Повторить», подписать нельзя", async () => {
+    // переписка человека 16:00, замечание 6: заявка исполнена, банк остановили — карточка не говорит о подписи
+    const api = await loggedIn();
+    sessionStorage.removeItem("hw.signcard.known.v1");
+    const first = wrap(api, <SignatureCard documentId="doc_57" documentNumber="57" expectedFingerprint="fp_57_v1" />);
+    expect(await screen.findByRole("button", { name: t("actions.sign_payment") })).toBeInTheDocument();
+    first.unmount();
+    api.bank.getDocument = async () => {
+      throw new Error("bank down");
+    };
+    wrap(api, <SignatureCard documentId="doc_57" documentNumber="57" expectedFingerprint="fp_57_v1" />);
+    expect(await screen.findByText(/Банк сейчас не отвечает/)).toBeInTheDocument();
+    expect(screen.queryByText(/подписать нельзя/)).toBeNull();
+    expect(screen.queryByRole("button", { name: t("actions.sign_payment") })).toBeNull();
+    expect(screen.getByRole("button", { name: t("actions.retry") })).toBeInTheDocument();
+  });
+
   it("документ создан не в чате (у помощника нет проверок) — честная строка, подписать можно", async () => {
     const api = await loggedIn();
     api.agent.getDocumentChecks = async () => {
@@ -144,5 +161,24 @@ describe("карточка подписи", () => {
     wrap(api, <SignatureCard documentId="doc_57" />);
     expect(await screen.findByText(t("sign.card.checks_none"))).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: t("actions.sign_payment") })).toBeEnabled());
+  });
+
+  it("документ по файлу счёта: «из счёта» у суммы и назначения, неуверенное поле выделено (docs/14)", async () => {
+    const api = await loggedIn();
+    api.agent.getDocumentChecks = async () => ({
+      document_id: "doc_57",
+      fingerprint: "fp_57_v1",
+      checks: [],
+      facts: [],
+      stale: false,
+      file_fields: ["amount", "purpose"],
+      uncertain_fields: ["amount"],
+      attachment_id: null,
+    });
+    wrap(api, <SignatureCard documentId="doc_57" />);
+    expect(await screen.findByText(t("sign.file.from_file"))).toBeInTheDocument();
+    expect(screen.getByText(t("sign.file.unsure"))).toBeInTheDocument();
+    const unsure = document.querySelectorAll('.fields__row[data-unsure="true"]');
+    expect(unsure.length).toBe(1);
   });
 });

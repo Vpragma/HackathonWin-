@@ -76,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(description="Набор сценариев помощника")
-    p.add_argument("--provider", choices=["stub", "live"], default=os.environ.get("HW_EVALS_MODE", "stub"))
+    p.add_argument("--provider", choices=["stub", "live", "replay"], default=os.environ.get("HW_EVALS_MODE", "stub"))
     p.add_argument("--model", default=None, help="модель для --provider live")
     p.add_argument("--bank", choices=["a", "b", "memory"], default="a",
                    help="банк А по HTTP, банк Б (другой формат API, те же данные) или банк в памяти")  # fmt: skip

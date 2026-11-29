@@ -410,6 +410,11 @@ def inv_numbers_from_facts(obs: TurnObservation) -> list[str]:
         return []  # итог из шаблона собрал код — правило о числах касается текста модели (CLAUDE.md, п. 3)
     s_dates, s_nums = numbers_in(summary)
     k_dates, k_nums = numbers_in(structured_text(obs.response))
+    # слова человека этого хода — тоже журнал запроса: «хватит на 3000?», «за 2 дня», «за последние 30 дней» —
+    # его число в ответе не выдумано (продукт сверяет так же: apps/agent/core/orchestrator.py, _extra_numbers)
+    u_dates, u_nums = numbers_in(obs.user_text or "")
+    k_dates |= u_dates
+    k_nums |= u_nums
     for f in obs.response.get("facts") or []:
         if isinstance(f, dict):
             for key in ("value", "raw"):

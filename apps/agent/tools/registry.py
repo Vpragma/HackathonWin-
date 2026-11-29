@@ -161,6 +161,11 @@ def build_registry() -> Registry:
     except ImportError:
         return reg
     register_money(reg)
+    try:  # оплата по файлу счёта (docs/14, раздел 1): операция каталога № 21
+        from apps.agent.invoices.pay import OPERATION as PAY_INVOICE_FILE
+    except ImportError:
+        return reg
+    reg.register(PAY_INVOICE_FILE)
     return reg
 
 

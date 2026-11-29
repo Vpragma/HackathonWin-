@@ -491,7 +491,8 @@ class BankCore:
                     continue
                 score = max(name_score(query, cp.name), name_score(query, cp.short_name))
                 matched = "name"
-                for alias in cp.aliases:
+                # метки, которые клиент сам дал получателю («аренда», «связь», «поставщик»), ищутся как псевдонимы
+                for alias in [*cp.aliases, *cp.tags]:
                     alias_score = name_score(query, alias)
                     if alias_score > score:
                         score, matched = alias_score, "alias"

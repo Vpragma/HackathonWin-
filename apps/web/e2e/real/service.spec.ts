@@ -70,6 +70,6 @@ test("служебные экраны: «Почему так?», журнал з
   await expect(page.locator(".passport__quote")).toContainText("Заплати ИП Ковалёв Сергей Михайлович 800 за аренду");
   await expect(page.locator("main")).not.toContainText("[КОНТРАГЕНТ_1]");
   await snap(page, info, "05-passport", FOLDER);
-  await page.locator(".shell__main").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await page.locator(".app__main").evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await snap(page, info, "06-passport-bottom", FOLDER);
 });

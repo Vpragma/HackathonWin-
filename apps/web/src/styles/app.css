@@ -87,8 +87,7 @@ ul {
 
 .notice {
   padding: var(--space-3) var(--space-4);
-  border-left: var(--border-thick) solid var(--color-info);
-  background: var(--color-info-surface);
+  background: var(--color-surface-raised);
   color: var(--color-text);
 }
 
@@ -588,7 +587,6 @@ ul {
   gap: 0 var(--space-3);
   align-items: baseline;
   padding: var(--space-2) var(--space-3);
-  border-left: var(--line-width-done) var(--line-prepared) var(--tone);
   color: var(--color-text);
   text-decoration: none;
 }

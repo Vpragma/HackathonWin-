@@ -76,7 +76,7 @@ test("вариант Б экрана подписи — для сравнени�
   test.skip(info.project.name !== "real-desktop", "сравнение вариантов — на 1440");
   await page.goto("/login?variant=b");
   await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
-  await expect(page.getByLabel("Сообщение помощнику")).toBeVisible();
+  await openAssistant(page, info);
   await ask(page, "Заплати Ковалёву 800 за аренду");
   const card = page.locator("article.turn").last().locator(".sign-card");
   await expect(card.getByRole("button", { name: "Подписать платёж" })).toBeInViewport();

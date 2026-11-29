@@ -145,8 +145,9 @@ test("экраны: аналитика — график совпадает с т
   expect(fits, "строки графика выходят за карточку").toBe(true);
   await snap(page, info, "20-analytics", FOLDER);
 
-  // Сумма столбцов графика — это итог над ним; те же цифры — в таблице.
-  const total = (await cat.locator(".panel__total strong").innerText()).replace(/\s/g, " ");
+  // Итог — в центре кольца (над графиком он больше не повторяется); те же цифры — в таблице.
+  // textContent, а не innerText: целая часть и копейки — разные элементы, innerText вставляет между ними пробел
+  const total = ((await page.locator(".ring-tile .donut__total").textContent()) ?? "").replace(/\s/g, " ");
   const firstLabel = await cat.locator(".bars__label").first().innerText();
   const firstValue = (await cat.locator(".bars__value").first().innerText()).replace(/\s/g, " ");
   await cat.locator(".bars__button").first().click();
@@ -174,6 +175,8 @@ test("экраны: аналитика — график совпадает с т
 });
 
 test("экраны: выписка с отбором и файлом, карты, кредит с расчётом досрочного платежа", async ({ page }, info) => {
+  // четыре экрана и разговор подряд: на телефоне (касания, прокрутка) не укладывается в общую минуту
+  test.setTimeout(150_000);
   await login(page, info);
   // Главный экран знает о кредите: ближайший платёж стоит в одной ленте с обязательными платежами.
   if (!isMobile(info)) await expect(page.getByRole("region", { name: "Ближайшие платежи" })).toContainText("Платёж по кредиту");
@@ -208,8 +211,17 @@ test("экраны: выписка с отбором и файлом, карты
   // «Подготовить в чате» — фраза помощнику: вопрос уже не нужен, вариант выбран на экране.
   await page.getByLabel("Сумма досрочного платежа, BYN").fill("1500");
   await expect(modes.getByRole("radio")).toHaveCount(2);
-  await page.getByRole("button", { name: "Подготовить в чате" }).click();
-  await expect(page).toHaveURL(/\/$/);
+  const prepare = page.getByRole("button", { name: "Подготовить в чате" });
+  await prepare.scrollIntoViewIfNeeded();
+  // Кнопка — верхний элемент в своей точке (проверяем, как браузер), а нажатие — событием: в эмуляции телефона
+  // Playwright считает точку нажатия до конца прокрутки области каркаса и видит под ней соседнюю плитку.
+  const topmost = await prepare.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el;
+  });
+  expect(topmost).toBe(true);
+  await prepare.dispatchEvent("click");
+  // фраза ушла помощнику: разговор открылся поверх страницы (на телефоне — разделом), страница — на месте
   await openAssistant(page, info);
   const turn = page.locator("article.turn").last();
   await expect(turn).toHaveAttribute("data-phase", "done", { timeout: 30_000 });

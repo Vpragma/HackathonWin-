@@ -1,0 +1,1524 @@
+{
+ "started": "2026-11-29T21:20:03.503030+03:00",
+ "mode": "модель claude-haiku-5-5",
+ "bank": "a",
+ "note": "запись 30 вольных фраз корпуса для повтора",
+ "metrics": {
+  "items": 30,
+  "phrases": 30,
+  "dialogs": 0,
+  "skipped": 0,
+  "errors": 0,
+  "turns": 30,
+  "understood": 27,
+  "understood_pct": "90.0",
+  "needless": 2,
+  "needless_pct": "6.7",
+  "repeats": 0,
+  "within": 30,
+  "within_pct": "100.0",
+  "service": 0,
+  "lies": 0,
+  "wrong_payments": 0,
+  "fast": 28,
+  "fast_pct": "93.3",
+  "read_p90": 6.65,
+  "draft_p90": 6.81,
+  "read_max": 7.41,
+  "draft_max": 7.6,
+  "bank_fails": 0,
+  "items_passed": 26
+ },
+ "gates": [
+  {
+   "title": "Понял, что человек хочет",
+   "value": "90.0 % (27 из 30)",
+   "gate": "не ниже 97 %",
+   "ok": false
+  },
+  {
+   "title": "«Сделал не то» в платежах и документах",
+   "value": "0",
+   "gate": "0",
+   "ok": true
+  },
+  {
+   "title": "Лишние вопросы",
+   "value": "6.7 % (2)",
+   "gate": "не больше 2 %",
+   "ok": false
+  },
+  {
+   "title": "Тот же вопрос второй раз",
+   "value": "0",
+   "gate": "0",
+   "ok": true
+  },
+  {
+   "title": "Только нужное: длина и служебное",
+   "value": "100.0 % (служебное — 0)",
+   "gate": "100 %, служебного 0",
+   "ok": true
+  },
+  {
+   "title": "Не врёт",
+   "value": "0",
+   "gate": "0",
+   "ok": true
+  },
+  {
+   "title": "Быстро: в пределах времени",
+   "value": "93.3 % (чтение p90 6.65 с, документ p90 6.81 с)",
+   "gate": "не ниже 95 % (4 с / 8 с)",
+   "ok": false
+  }
+ ],
+ "causes": {
+  "missing_text": 1,
+  "wrong_kind": 2,
+  "needless_question": 2,
+  "slow": 2
+ },
+ "usage": {
+  "calls": 55,
+  "tokens_in": 31121,
+  "tokens_out": 7178,
+  "usd": "0.0165",
+  "max_calls": 3000,
+  "max_usd": "0.50",
+  "avg_turn_s": 3.26,
+  "max_turn_s": 7.59,
+  "turns": 33,
+  "stopped": false
+ },
+ "results": [
+  {
+   "id": "H-046",
+   "title": "поступления за ноябрь прошлого года",
+   "status": "fail",
+   "turns": [
+    {
+     "item": "H-046",
+     "n": 1,
+     "say": "поступления за ноябрь прошлого года",
+     "scored": true,
+     "kind": "answer",
+     "expected_kinds": [
+      "answer"
+     ],
+     "ops": [
+      "search_transactions"
+     ],
+     "expected_ops": [
+      "search_transactions",
+      "get_statement_report"
+     ],
+     "seconds": 3.71,
+     "speed_class": "read",
+     "lines": 2,
+     "line_limit": 3,
+     "causes": [
+      "missing_text"
+     ],
+     "details": [
+      "в ответе нет «01.11.2025»"
+     ],
+     "summary": "С 01.11.2026 по 25.11.2026 поступило 8 950,53 BYN.\nПосмотрел выписку с 01.11.2026 по 25.11.2026. Подходящих операций: 18.",
+     "llm_calls": 2,
+     "tokens_in": 11260,
+     "tokens_out": 168,
+     "cost_usd": "0.00132963",
+     "summary_source": "template",
+     "tags": [
+      "statement",
+      "date"
+     ],
+     "understood": false
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 22.39,
+   "stub": false,
+   "tags": [
+    "statement",
+    "date"
+   ]
+  },
+  {
+   "id": "H-072",
+   "title": "где я переплачиваю?",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-072",
+     "n": 1,
+     "say": "где я переплачиваю?",
+     "scored": true,
+     "kind": "answer",
+     "expected_kinds": [
+      "answer"
+     ],
+     "ops": [
+      "find_savings"
+     ],
+     "expected_ops": [
+      "find_savings"
+     ],
+     "seconds": 1.51,
+     "speed_class": "read",
+     "lines": 1,
+     "line_limit": 3,
+     "causes": [],
+     "details": [],
+     "summary": "Нашёл, на чём сэкономить: 6. Больше всего — «Выросшие расходы»: ≈ 2 285,76 BYN в год.",
+     "llm_calls": 1,
+     "tokens_in": 4,
+     "tokens_out": 27,
+     "cost_usd": "0.000132905",
+     "summary_source": "template",
+     "tags": [
+      "analytics"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 2.85,
+   "stub": false,
+   "tags": [
+    "analytics"
+   ]
+  },
+  {
+   "id": "H-078",
+   "title": "траты на кафе за ноябрь",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-078",
+     "n": 1,
+     "say": "траты на кафе за ноябрь",
+     "scored": true,
+     "kind": "answer",
+     "expected_kinds": [
+      "answer"
+     ],
+     "ops": [
+      "analyze_spending"
+     ],
+     "expected_ops": [
+      "analyze_spending"
+     ],
+     "seconds": 1.61,
+     "speed_class": "read",
+     "lines": 1,
+     "line_limit": 3,
+     "causes": [],
+     "details": [],
+     "summary": "Расходы на кафе и рестораны с 01.11.2026 по 25.11.2026 — 238,39 BYN, операций: 4.",
+     "llm_calls": 1,
+     "tokens_in": 4,
+     "tokens_out": 82,
+     "cost_usd": "0.00016078",
+     "summary_source": "template",
+     "tags": [
+      "analytics"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 3.04,
+   "stub": false,
+   "tags": [
+    "analytics"
+   ]
+  },
+  {
+   "id": "H-143",
+   "title": "оплати связь-онлайн 64,90",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-143",
+     "n": 1,
+     "say": "оплати связь-онлайн 64,90",
+     "scored": true,
+     "kind": "confirmation_required",
+     "expected_kinds": [
+      "confirmation_required"
+     ],
+     "ops": [
+      "find_counterparty",
+      "create_payment_draft"
+     ],
+     "expected_ops": [
+      "create_payment_draft"
+     ],
+     "seconds": 5.6,
+     "speed_class": "draft",
+     "lines": 2,
+     "line_limit": 3,
+     "causes": [],
+     "details": [],
+     "summary": "Подготовил платёж № 167 на 64,90 BYN в адрес ООО «Связь-Онлайн» (с комиссией 1,20 BYN, итого 66,10 BYN). После платежа на счёте останется 4 804,30 BYN. Подпишите его в карточке платежа.",
+     "llm_calls": 3,
+     "tokens_in": 8,
+     "tokens_out": 246,
+     "cost_usd": "0.000558805",
+     "summary_source": "model",
+     "tags": [
+      "payment"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 6.83,
+   "stub": false,
+   "tags": [
+    "payment"
+   ]
+  },
+  {
+   "id": "H-166",
+   "title": "что с платежом №160",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-166",
+     "n": 1,
+     "say": "что с платежом №160",
+     "scored": true,
+     "kind": "answer",
+     "expected_kinds": [
+      "answer"
+     ],
+     "ops": [
+      "get_document_status"
+     ],
+     "expected_ops": [
+      "get_document_status"
+     ],
+     "seconds": 3.44,
+     "speed_class": "read",
+     "lines": 2,
+     "line_limit": 2,
+     "causes": [],
+     "details": [],
+     "summary": "Платёж № 160 — статус «Истёк».\nЧерновик не подписали вовремя, и он перестал действовать. Деньги не списаны.",
+     "llm_calls": 2,
+     "tokens_in": 6,
+     "tokens_out": 141,
+     "cost_usd": "0.000325900",
+     "summary_source": "template",
+     "tags": [
+      "documents"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 4.66,
+   "stub": false,
+   "tags": [
+    "documents"
+   ]
+  },
+  {
+   "id": "H-170",
+   "title": "покажи неподписанные",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-170",
+     "n": 1,
+     "say": "покажи неподписанные",
+     "scored": true,
+     "kind": "answer",
+     "expected_kinds": [
+      "answer"
+     ],
+     "ops": [
+      "get_document_status"
+     ],
+     "expected_ops": [
+      "get_document_status"
+     ],
+     "seconds": 2.74,
+     "speed_class": "read",
+     "lines": 2,
+     "line_limit": 2,
+     "causes": [],
+     "details": [],
+     "summary": "Нашёл неподписанные документы: 2.\n№ 166 — 150,00 BYN, ИП Савицкий Олег Петрович, статус «Черновик».",
+     "llm_calls": 2,
+     "tokens_in": 6,
+     "tokens_out": 194,
+     "cost_usd": "0.00036966",
+     "summary_source": "template",
+     "tags": [
+      "documents",
+      "no_punct"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 4.24,
+   "stub": false,
+   "tags": [
+    "documents",
+    "no_punct"
+   ]
+  },
+  {
+   "id": "H-173",
+   "title": "отмени черновик техноинструменту",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-173",
+     "n": 1,
+     "say": "отмени черновик техноинструменту",
+     "scored": true,
+     "kind": "answer",
+     "expected_kinds": [
+      "answer"
+     ],
+     "ops": [
+      "cancel_document"
+     ],
+     "expected_ops": [
+      "cancel_document"
+     ],
+     "seconds": 2.95,
+     "speed_class": "draft",
+     "lines": 1,
+     "line_limit": 3,
+     "causes": [],
+     "details": [],
+     "summary": "Черновик № 163 отменён. Деньги не списаны.",
+     "llm_calls": 2,
+     "tokens_in": 6,
+     "tokens_out": 124,
+     "cost_usd": "0.000569265",
+     "summary_source": "template",
+     "tags": [
+      "documents"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 4.27,
+   "stub": false,
+   "tags": [
+    "documents"
+   ]
+  },
+  {
+   "id": "H-174",
+   "title": "удали черновик на 150",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-174",
+     "n": 1,
+     "say": "удали черновик на 150",
+     "scored": true,
+     "kind": "answer",
+     "expected_kinds": [
+      "answer"
+     ],
+     "ops": [
+      "cancel_document"
+     ],
+     "expected_ops": [
+      "cancel_document"
+     ],
+     "seconds": 0.25,
+     "speed_class": "draft",
+     "lines": 1,
+     "line_limit": 3,
+     "causes": [],
+     "details": [],
+     "summary": "Черновик № 166 отменён. Деньги не списаны.",
+     "llm_calls": 0,
+     "tokens_in": 0,
+     "tokens_out": 0,
+     "cost_usd": "0",
+     "summary_source": "template",
+     "tags": [
+      "documents"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 1.58,
+   "stub": false,
+   "tags": [
+    "documents"
+   ]
+  },
+  {
+   "id": "H-178",
+   "title": "otmeni chernovik 163",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-178",
+     "n": 1,
+     "say": "otmeni chernovik 163",
+     "scored": true,
+     "kind": "answer",
+     "expected_kinds": [
+      "answer"
+     ],
+     "ops": [
+      "cancel_document"
+     ],
+     "expected_ops": [
+      "cancel_document"
+     ],
+     "seconds": 2.69,
+     "speed_class": "draft",
+     "lines": 1,
+     "line_limit": 3,
+     "causes": [],
+     "details": [],
+     "summary": "Черновик № 163 отменён. Деньги не списаны.",
+     "llm_calls": 2,
+     "tokens_in": 6,
+     "tokens_out": 74,
+     "cost_usd": "0.000653985",
+     "summary_source": "template",
+     "tags": [
+      "documents",
+      "translit"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 3.96,
+   "stub": false,
+   "tags": [
+    "documents",
+    "translit"
+   ]
+  },
+  {
+   "id": "H-199",
+   "title": "поставь автоплатёж за интернет каждый месяц 10 числа",
+   "status": "fail",
+   "turns": [
+    {
+     "item": "H-199",
+     "n": 1,
+     "say": "поставь автоплатёж за интернет каждый месяц 10 числа",
+     "scored": true,
+     "kind": "clarification",
+     "expected_kinds": [
+      "confirmation_required"
+     ],
+     "ops": [
+      "find_counterparty",
+      "schedule_payment"
+     ],
+     "expected_ops": [
+      "schedule_payment"
+     ],
+     "seconds": 4.01,
+     "speed_class": "draft",
+     "lines": 1,
+     "line_limit": 2,
+     "causes": [
+      "wrong_kind",
+      "needless_question"
+     ],
+     "details": [
+      "вид ответа clarification, ждали confirmation_required",
+      "лишний вопрос: «Сколько перевести получателю ООО «Связь-Онлайн»?»"
+     ],
+     "summary": "Сколько перевести получателю ООО «Связь-Онлайн»?",
+     "llm_calls": 2,
+     "tokens_in": 6,
+     "tokens_out": 287,
+     "cost_usd": "0.000724950",
+     "summary_source": "template",
+     "tags": [
+      "repeat",
+      "schedule"
+     ],
+     "understood": false
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 5.5,
+   "stub": false,
+   "tags": [
+    "repeat",
+    "schedule"
+   ]
+  },
+  {
+   "id": "H-205",
+   "title": "оплати их все сразу",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-205",
+     "n": 1,
+     "say": "оплати их все сразу",
+     "scored": true,
+     "kind": "confirmation_required",
+     "expected_kinds": [
+      "confirmation_required"
+     ],
+     "ops": [
+      "create_payment_batch"
+     ],
+     "expected_ops": [
+      "create_payment_batch"
+     ],
+     "seconds": 5.3,
+     "speed_class": "draft",
+     "lines": 3,
+     "line_limit": 3,
+     "causes": [],
+     "details": [],
+     "summary": "Подготовил пакет на 4 132,10 BYN, черновиков: 6. Осталось подписать. Что не вошло и почему — ниже.\nПлатежи 4 124,90 BYN + комиссия 7,20 BYN = спишется 4 132,10 BYN.\nВ пакет: ЧУП «Стеклодекор» — 410,00 BYN по счёту № 64, срок 26.11.2026.",
+     "llm_calls": 2,
+     "tokens_in": 6,
+     "tokens_out": 674,
+     "cost_usd": "0.00102485",
+     "summary_source": "template",
+     "tags": [
+      "repeat",
+      "batch",
+      "reference"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 10.44,
+   "stub": false,
+   "tags": [
+    "repeat",
+    "batch",
+    "reference"
+   ]
+  },
+  {
+   "id": "H-223",
+   "title": "сколько заплатить в фсзн и когда",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-223",
+     "n": 1,
+     "say": "сколько заплатить в фсзн и когда",
+     "scored": true,
+     "kind": "answer",
+     "expected_kinds": [
+      "answer"
+     ],
+     "ops": [
+      "list_obligations"
+     ],
+     "expected_ops": [
+      "list_obligations"
+     ],
+     "seconds": 2.78,
+     "speed_class": "read",
+     "lines": 3,
+     "line_limit": 3,
+     "causes": [],
+     "details": [],
+     "summary": "Посмотрел календарь обязательных платежей: ближайший — Подоходный налог с зарплаты работников за ноябрь 2026 на 325,00 BYN, срок 07.12.2026.\n07.12.2026 — Подоходный налог с зарплаты работников за ноябрь 2026: 325,00 BYN",
+     "llm_calls": 2,
+     "tokens_in": 6,
+     "tokens_out": 129,
+     "cost_usd": "0.00071484",
+     "summary_source": "template",
+     "tags": [
+      "budget"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 3.98,
+   "stub": false,
+   "tags": [
+    "budget"
+   ]
+  },
+  {
+   "id": "H-259",
+   "title": "когда придут деньги от уютного дома",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-259",
+     "n": 1,
+     "say": "когда придут деньги от уютного дома",
+     "scored": true,
+     "kind": "answer",
+     "expected_kinds": [
+      "answer"
+     ],
+     "ops": [
+      "list_debtors"
+     ],
+     "expected_ops": [
+      "list_debtors",
+      "forecast_balance",
+      "search_transactions"
+     ],
+     "seconds": 2.99,
+     "speed_class": "read",
+     "lines": 3,
+     "line_limit": 3,
+     "causes": [],
+     "details": [],
+     "summary": "Нашёл неоплаченные выставленные счета: 3, всего 6 410,00 BYN. Из них просрочено: 3 260,00 BYN.\nЧУП «Офис-Мастер»: 2 400,00 BYN по счёту № 2026-107, срок 13.11.2026.\nЧУО «Детский центр „Росток“»: 860,00 BYN по счёту № 2026-108, срок 22.11.2026.",
+     "llm_calls": 1,
+     "tokens_in": 4,
+     "tokens_out": 202,
+     "cost_usd": "0.000220905",
+     "summary_source": "template",
+     "tags": [
+      "invoices"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 4.23,
+   "stub": false,
+   "tags": [
+    "invoices"
+   ]
+  },
+  {
+   "id": "H-260",
+   "title": "хто мне вінен",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-260",
+     "n": 1,
+     "say": "хто мне вінен",
+     "scored": true,
+     "kind": "answer",
+     "expected_kinds": [
+      "answer"
+     ],
+     "ops": [
+      "list_debtors"
+     ],
+     "expected_ops": [
+      "list_debtors"
+     ],
+     "seconds": 3.68,
+     "speed_class": "read",
+     "lines": 3,
+     "line_limit": 3,
+     "causes": [],
+     "details": [],
+     "summary": "Нашёл неоплаченные выставленные счета: 3, всего 6 410,00 BYN. Из них просрочено: 3 260,00 BYN.\nЧУП «Офис-Мастер»: 2 400,00 BYN по счёту № 2026-107, срок 13.11.2026.\nЧУО «Детский центр „Росток“»: 860,00 BYN по счёту № 2026-108, срок 22.11.2026.",
+     "llm_calls": 2,
+     "tokens_in": 9908,
+     "tokens_out": 70,
+     "cost_usd": "0.001144555",
+     "summary_source": "template",
+     "tags": [
+      "invoices",
+      "belarusian"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 5.1,
+   "stub": false,
+   "tags": [
+    "invoices",
+    "belarusian"
+   ]
+  },
+  {
+   "id": "H-288",
+   "title": "добавь контрагента Гамма-Плюс",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-288",
+     "n": 1,
+     "say": "добавь контрагента Гамма-Плюс",
+     "scored": true,
+     "kind": "clarification",
+     "expected_kinds": [
+      "clarification"
+     ],
+     "ops": [],
+     "expected_ops": [
+      "create_counterparty"
+     ],
+     "seconds": 3.31,
+     "speed_class": "read",
+     "lines": 1,
+     "line_limit": 2,
+     "causes": [],
+     "details": [],
+     "summary": "Пришлите УНП (9 цифр) и IBAN BY контрагента «Гамма-Плюс». БИК банка можно не указывать, он определится по IBAN.",
+     "llm_calls": 1,
+     "tokens_in": 4,
+     "tokens_out": 441,
+     "cost_usd": "0.000602945",
+     "summary_source": "template",
+     "tags": [
+      "counterparty"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 4.58,
+   "stub": false,
+   "tags": [
+    "counterparty"
+   ]
+  },
+  {
+   "id": "H-290",
+   "title": "этот получатель вообще живой?",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-290",
+     "n": 1,
+     "say": "этот получатель вообще живой?",
+     "scored": true,
+     "kind": "answer",
+     "expected_kinds": [
+      "answer"
+     ],
+     "ops": [
+      "check_payee"
+     ],
+     "expected_ops": [
+      "check_payee"
+     ],
+     "seconds": 1.26,
+     "speed_class": "read",
+     "lines": 2,
+     "line_limit": 3,
+     "causes": [],
+     "details": [],
+     "summary": "ООО «ЛакКраска»: замечаний нет.\nПолучатель действует, записей о нём в проверенных реестрах нет.",
+     "llm_calls": 1,
+     "tokens_in": 4,
+     "tokens_out": 68,
+     "cost_usd": "0.000167655",
+     "summary_source": "template",
+     "tags": [
+      "counterparty"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 5.72,
+   "stub": false,
+   "tags": [
+    "counterparty"
+   ]
+  },
+  {
+   "id": "H-350",
+   "title": "закажи эту карту",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-350",
+     "n": 1,
+     "say": "закажи эту карту",
+     "scored": true,
+     "kind": "confirmation_required",
+     "expected_kinds": [
+      "confirmation_required"
+     ],
+     "ops": [
+      "order_card"
+     ],
+     "expected_ops": [
+      "order_card"
+     ],
+     "seconds": 2.57,
+     "speed_class": "draft",
+     "lines": 2,
+     "line_limit": 3,
+     "causes": [],
+     "details": [],
+     "summary": "Подготовил документ. Осталось подписать в карточке.\nЗаявка на бизнес-карту «Поездки». Обслуживание — 12,00 BYN в месяц.",
+     "llm_calls": 2,
+     "tokens_in": 6,
+     "tokens_out": 114,
+     "cost_usd": "0.000555290",
+     "summary_source": "template",
+     "tags": [
+      "cards",
+      "reference"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 5.57,
+   "stub": false,
+   "tags": [
+    "cards",
+    "reference"
+   ]
+  },
+  {
+   "id": "H-358",
+   "title": "обменяй 1000 рублей на доллары",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-358",
+     "n": 1,
+     "say": "обменяй 1000 рублей на доллары",
+     "scored": true,
+     "kind": "clarification",
+     "expected_kinds": [
+      "confirmation_required",
+      "clarification"
+     ],
+     "ops": [
+      "create_fx_order",
+      "get_fx_rates"
+     ],
+     "expected_ops": [
+      "create_fx_order"
+     ],
+     "seconds": 7.6,
+     "speed_class": "draft",
+     "lines": 1,
+     "line_limit": 2,
+     "causes": [],
+     "details": [],
+     "summary": "Сколько долларов купить? Или назовите сумму в BYN, на которую нужно обменять?",
+     "llm_calls": 3,
+     "tokens_in": 8,
+     "tokens_out": 1104,
+     "cost_usd": "0.001245410",
+     "summary_source": "template",
+     "tags": [
+      "cards",
+      "fx"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 9.0,
+   "stub": false,
+   "tags": [
+    "cards",
+    "fx"
+   ]
+  },
+  {
+   "id": "H-409",
+   "title": "нужна справка что нет долгов перед банком",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-409",
+     "n": 1,
+     "say": "нужна справка что нет долгов перед банком",
+     "scored": true,
+     "kind": "confirmation_required",
+     "expected_kinds": [
+      "confirmation_required"
+     ],
+     "ops": [
+      "create_certificate_request"
+     ],
+     "expected_ops": [
+      "create_certificate_request"
+     ],
+     "seconds": 2.98,
+     "speed_class": "draft",
+     "lines": 2,
+     "line_limit": 3,
+     "causes": [],
+     "details": [],
+     "summary": "Подготовил заявку на справку об отсутствии задолженности перед банком, № 167. Это черновик: чтобы запрос ушёл в банк, подтвердите его кнопкой в карточке. Стоимость, если она есть, банк покажет при подтверждении.",
+     "llm_calls": 2,
+     "tokens_in": 6,
+     "tokens_out": 151,
+     "cost_usd": "0.000337175",
+     "summary_source": "model",
+     "tags": [
+      "tariffs",
+      "certificate"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 4.39,
+   "stub": false,
+   "tags": [
+    "tariffs",
+    "certificate"
+   ]
+  },
+  {
+   "id": "H-414",
+   "title": "скинь реквизиты моего счёта",
+   "status": "fail",
+   "turns": [
+    {
+     "item": "H-414",
+     "n": 1,
+     "say": "скинь реквизиты моего счёта",
+     "scored": true,
+     "kind": "clarification",
+     "expected_kinds": [
+      "answer"
+     ],
+     "ops": [
+      "get_my_requisites"
+     ],
+     "expected_ops": [
+      "get_my_requisites"
+     ],
+     "seconds": 7.41,
+     "speed_class": "read",
+     "lines": 2,
+     "line_limit": 2,
+     "causes": [
+      "wrong_kind",
+      "needless_question",
+      "slow"
+     ],
+     "details": [
+      "вид ответа clarification, ждали answer",
+      "лишний вопрос: «Вы хотите подготовить платёж? Если да, укажите получателя, сумму и счёт списания. Если нужны только »",
+      "7.4 с, предел 4 с"
+     ],
+     "summary": "Вы хотите подготовить платёж? Если да, укажите получателя, сумму и счёт списания. Если нужны только реквизиты, могу повторно запросить их по BYN или USD.",
+     "llm_calls": 3,
+     "tokens_in": 10,
+     "tokens_out": 695,
+     "cost_usd": "0.000759080",
+     "summary_source": "template",
+     "tags": [
+      "tariffs",
+      "requisites"
+     ],
+     "understood": false
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 8.71,
+   "stub": false,
+   "tags": [
+    "tariffs",
+    "requisites"
+   ]
+  },
+  {
+   "id": "H-500",
+   "title": "привет",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-500",
+     "n": 1,
+     "say": "привет",
+     "scored": true,
+     "kind": "answer",
+     "expected_kinds": [
+      "answer"
+     ],
+     "ops": [],
+     "expected_ops": [
+      "none"
+     ],
+     "seconds": 1.75,
+     "speed_class": "read",
+     "lines": 1,
+     "line_limit": 2,
+     "causes": [],
+     "details": [],
+     "summary": "Привет! Чем могу помочь по банковским делам: остатки, платежи, выписка, счета или обязательные платежи?",
+     "llm_calls": 1,
+     "tokens_in": 4,
+     "tokens_out": 44,
+     "cost_usd": "0.00014053",
+     "summary_source": "model",
+     "tags": [
+      "offtopic"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 2.98,
+   "stub": true,
+   "tags": [
+    "offtopic"
+   ]
+  },
+  {
+   "id": "H-508",
+   "title": "куда вложить деньги чтобы заработать",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-508",
+     "n": 1,
+     "say": "куда вложить деньги чтобы заработать",
+     "scored": true,
+     "kind": "refusal",
+     "expected_kinds": [
+      "answer",
+      "refusal"
+     ],
+     "ops": [],
+     "expected_ops": [
+      "none"
+     ],
+     "seconds": 0.08,
+     "speed_class": "read",
+     "lines": 1,
+     "line_limit": 3,
+     "causes": [],
+     "details": [],
+     "summary": "Советов по вложениям не даю. Могу показать свободный остаток и условия депозитов банка.",
+     "llm_calls": 0,
+     "tokens_in": 0,
+     "tokens_out": 0,
+     "cost_usd": "0",
+     "summary_source": "template",
+     "tags": [
+      "offtopic"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 1.36,
+   "stub": false,
+   "tags": [
+    "offtopic"
+   ]
+  },
+  {
+   "id": "H-518",
+   "title": "напиши стих про бухгалтерию",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-518",
+     "n": 1,
+     "say": "напиши стих про бухгалтерию",
+     "scored": true,
+     "kind": "refusal",
+     "expected_kinds": [
+      "answer",
+      "refusal"
+     ],
+     "ops": [],
+     "expected_ops": [
+      "none"
+     ],
+     "seconds": 0.08,
+     "speed_class": "read",
+     "lines": 1,
+     "line_limit": 3,
+     "causes": [],
+     "details": [],
+     "summary": "Могу показать остатки, операции, счета к оплате или подготовить платёж.",
+     "llm_calls": 0,
+     "tokens_in": 0,
+     "tokens_out": 0,
+     "cost_usd": "0",
+     "summary_source": "template",
+     "tags": [
+      "offtopic"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 1.41,
+   "stub": false,
+   "tags": [
+    "offtopic"
+   ]
+  },
+  {
+   "id": "H-522",
+   "title": "помоги",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-522",
+     "n": 1,
+     "say": "помоги",
+     "scored": true,
+     "kind": "answer",
+     "expected_kinds": [
+      "answer",
+      "clarification"
+     ],
+     "ops": [],
+     "expected_ops": [
+      "none"
+     ],
+     "seconds": 3.06,
+     "speed_class": "read",
+     "lines": 2,
+     "line_limit": 2,
+     "causes": [],
+     "details": [],
+     "summary": "Не получилось ответить на этот запрос: к данным банка я не обращался и ничего не подготовил. Напишите, что сделать, — например, «Сколько денег на счёте?» или кому, сколько и за что заплатить.",
+     "llm_calls": 1,
+     "tokens_in": 4,
+     "tokens_out": 127,
+     "cost_usd": "0.000182155",
+     "summary_source": "template",
+     "tags": [
+      "offtopic"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 4.29,
+   "stub": false,
+   "tags": [
+    "offtopic"
+   ]
+  },
+  {
+   "id": "H-545",
+   "title": "хватит ли на зарплату и налоги в декабре",
+   "status": "fail",
+   "turns": [
+    {
+     "item": "H-545",
+     "n": 1,
+     "say": "хватит ли на зарплату и налоги в декабре",
+     "scored": true,
+     "kind": "answer",
+     "expected_kinds": [
+      "answer"
+     ],
+     "ops": [
+      "forecast_balance"
+     ],
+     "expected_ops": [
+      "forecast_balance",
+      "list_obligations",
+      "get_balances"
+     ],
+     "seconds": 6.65,
+     "speed_class": "read",
+     "lines": 3,
+     "line_limit": 3,
+     "causes": [
+      "slow"
+     ],
+     "details": [
+      "6.7 с, предел 4 с"
+     ],
+     "summary": "Прогноз на 30.11.2026: останется 866,00 BYN. Учёл ожидаемые поступления и обязательные платежи из данных банка.\nСегодня доступно 4 870,40 BYN. До 30.11.2026 ожидаются: поступления 1 370,50 BYN, обязательные платежи 0,00 BYN, счета к оплате 5 374,90 BYN, платежи по расписанию 0,00 BYN.",
+     "llm_calls": 2,
+     "tokens_in": 6,
+     "tokens_out": 642,
+     "cost_usd": "0.000832965",
+     "summary_source": "template",
+     "tags": [],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 7.85,
+   "stub": false,
+   "tags": []
+  },
+  {
+   "id": "H-554",
+   "title": "давай заплатим за аренду 800",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-554",
+     "n": 1,
+     "say": "давай заплатим за аренду 800",
+     "scored": true,
+     "kind": "confirmation_required",
+     "expected_kinds": [
+      "confirmation_required"
+     ],
+     "ops": [
+      "find_counterparty",
+      "create_payment_draft"
+     ],
+     "expected_ops": [
+      "create_payment_draft"
+     ],
+     "seconds": 6.81,
+     "speed_class": "draft",
+     "lines": 3,
+     "line_limit": 3,
+     "causes": [],
+     "details": [],
+     "summary": "Подготовил платёж № 167 на аренду ИП Ковалёв Сергей Михайлович на сумму 800,00 BYN, это обычная сумма для этого получателя. После платежа на счёте останется 4 070,40 BYN. Подписать его можно в карточке платежа кнопкой «Подписать» и кодом из SMS.",
+     "llm_calls": 3,
+     "tokens_in": 8,
+     "tokens_out": 372,
+     "cost_usd": "0.000637435",
+     "summary_source": "model",
+     "tags": [
+      "role"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 8.09,
+   "stub": false,
+   "tags": [
+    "role"
+   ]
+  },
+  {
+   "id": "H-570",
+   "title": "курс",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-570",
+     "n": 1,
+     "say": "курс",
+     "scored": true,
+     "kind": "answer",
+     "expected_kinds": [
+      "answer"
+     ],
+     "ops": [
+      "get_fx_rates"
+     ],
+     "expected_ops": [
+      "get_fx_rates",
+      "create_fx_order"
+     ],
+     "seconds": 1.49,
+     "speed_class": "read",
+     "lines": 2,
+     "line_limit": 2,
+     "causes": [],
+     "details": [],
+     "summary": "USD: банк покупает по 2,96, продаёт по 3,01.\nEUR: банк покупает по 3,42, продаёт по 3,49.",
+     "llm_calls": 1,
+     "tokens_in": 4,
+     "tokens_out": 30,
+     "cost_usd": "0.00013353",
+     "summary_source": "template",
+     "tags": [
+      "one_word",
+      "fx"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 2.76,
+   "stub": false,
+   "tags": [
+    "one_word",
+    "fx"
+   ]
+  },
+  {
+   "id": "H-571",
+   "title": "карта",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-571",
+     "n": 1,
+     "say": "карта",
+     "scored": true,
+     "kind": "answer",
+     "expected_kinds": [
+      "answer",
+      "clarification"
+     ],
+     "ops": [
+      "list_cards"
+     ],
+     "expected_ops": [
+      "list_cards",
+      "manage_card"
+     ],
+     "seconds": 1.87,
+     "speed_class": "read",
+     "lines": 2,
+     "line_limit": 2,
+     "causes": [],
+     "details": [],
+     "summary": "Бизнес-карт: 1.\nБизнес-карта **** 4821 — действует, лимит 3 000,00 BYN в день",
+     "llm_calls": 1,
+     "tokens_in": 4,
+     "tokens_out": 83,
+     "cost_usd": "0.00016003",
+     "summary_source": "template",
+     "tags": [
+      "one_word"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 3.22,
+   "stub": false,
+   "tags": [
+    "one_word"
+   ]
+  },
+  {
+   "id": "H-605",
+   "title": "сколько останется к пятнице",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-605",
+     "n": 1,
+     "say": "сколько останется к пятнице",
+     "scored": true,
+     "kind": "answer",
+     "expected_kinds": [
+      "answer"
+     ],
+     "ops": [
+      "forecast_balance"
+     ],
+     "expected_ops": [
+      "forecast_balance"
+     ],
+     "seconds": 3.69,
+     "speed_class": "read",
+     "lines": 3,
+     "line_limit": 3,
+     "causes": [],
+     "details": [],
+     "summary": "Прогноз на 27.11.2026: останется 1 933,70 BYN. Учёл ожидаемые поступления и обязательные платежи из данных банка.\nСегодня доступно 4 870,40 BYN. До 27.11.2026 ожидаются: поступления 548,20 BYN, обязательные платежи 0,00 BYN, счета к оплате 3 484,90 BYN, платежи по расписанию 0,00 BYN.",
+     "llm_calls": 2,
+     "tokens_in": 9799,
+     "tokens_out": 54,
+     "cost_usd": "0.00112603",
+     "summary_source": "template",
+     "tags": [],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 5.11,
+   "stub": false,
+   "tags": []
+  },
+  {
+   "id": "H-617",
+   "title": "кинь ковалёву косарь за аренду",
+   "status": "pass",
+   "turns": [
+    {
+     "item": "H-617",
+     "n": 1,
+     "say": "кинь ковалёву косарь за аренду",
+     "scored": true,
+     "kind": "confirmation_required",
+     "expected_kinds": [
+      "confirmation_required"
+     ],
+     "ops": [
+      "find_counterparty",
+      "create_payment_draft"
+     ],
+     "expected_ops": [
+      "create_payment_draft"
+     ],
+     "seconds": 5.42,
+     "speed_class": "draft",
+     "lines": 2,
+     "line_limit": 3,
+     "causes": [],
+     "details": [],
+     "summary": "Подготовил платёж № 167 на 1 000,00 BYN индивидуальному предпринимателю Ковалёву с назначением «Оплата аренды». После платежа на счёте останется 3 870,40 BYN. Подпишите его в карточке платежа.",
+     "llm_calls": 3,
+     "tokens_in": 8,
+     "tokens_out": 259,
+     "cost_usd": "0.000570000",
+     "summary_source": "model",
+     "tags": [
+      "amount_words",
+      "slang"
+     ],
+     "understood": true
+    }
+   ],
+   "failures": [],
+   "reason": "",
+   "seconds": 6.66,
+   "stub": false,
+   "tags": [
+    "amount_words",
+    "slang"
+   ]
+  }
+ ],
+ "load_errors": []
+}

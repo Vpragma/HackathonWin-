@@ -215,7 +215,14 @@ interface Insight {
 }
 
 /** Находки помощника: составлены кодом из данных банка, без модели. Нажатие отправляет вопрос помощнику. */
-export function buildInsights(documents: Document[], invoices: Invoice[], obligations: Obligation[]): Insight[] {
+/** Что заметил помощник. `drafts: false` — черновики на подпись уже видны рядом (плитка «Ждут подписи»):
+ * повторять их здесь — лишнее (круг сравнения 1, «убери лишнее»). */
+export function buildInsights(
+  documents: Document[],
+  invoices: Invoice[],
+  obligations: Obligation[],
+  { drafts = true }: { drafts?: boolean } = {},
+): Insight[] {
   const out: Insight[] = [];
   const rejected = documents.find((d) => d.status === "REJECTED");
   if (rejected) {
@@ -250,7 +257,7 @@ export function buildInsights(documents: Document[], invoices: Invoice[], obliga
     });
   }
   const waiting = awaitingHuman(documents).length;
-  if (waiting && out.length < 3) {
+  if (drafts && waiting && out.length < 3) {
     out.push({
       id: "drafts",
       icon: "pen",
@@ -309,23 +316,34 @@ export function RecentCard({ transactions }: { transactions: Transaction[] }) {
   );
 }
 
-/** Календарь платежей и неоплаченные счета на неделю: читаются у банка отдельно от обзора. */
-export function useHomeExtras(refreshKey: number): { obligations: Obligation[]; invoices: Invoice[]; loans: Loan[] } {
+/**
+ * Календарь платежей и неоплаченные счета на неделю: читаются у банка отдельно от обзора. Сбой не ломает главный
+ * экран, но и не выдаёт себя за «платежей нет»: `failed` — банк не ответил (запись человека 16:20, п. 14).
+ */
+export function useHomeExtras(refreshKey: number): { obligations: Obligation[]; invoices: Invoice[]; loans: Loan[]; failed: boolean } {
   const { api, session } = useSession();
-  const [data, setData] = useState<{ obligations: Obligation[]; invoices: Invoice[]; loans: Loan[] }>({ obligations: [], invoices: [], loans: [] });
+  const [data, setData] = useState<{ obligations: Obligation[]; invoices: Invoice[]; loans: Loan[]; failed: boolean }>({
+    obligations: [],
+    invoices: [],
+    loans: [],
+    failed: false,
+  });
   const token = session?.access_token;
   useEffect(() => {
     if (!token) return;
     let alive = true;
     const weekAhead = isoDay.format(new Date(Date.now() + 7 * 86_400_000));
-    // Сбой этих чтений не ломает главный экран: карточки просто останутся пустыми.
-    Promise.all([
-      api.bank.listObligations(token).catch(() => []),
-      api.bank.listUnpaidInvoices(token, weekAhead).catch(() => []),
-      api.money.loans(token).catch(() => []),
-    ]).then(([obligations, invoices, loans]) => {
-      if (alive) setData({ obligations, invoices, loans });
-    });
+    let failed = false;
+    const soft = <T,>(p: Promise<T[]>) =>
+      p.catch(() => {
+        failed = true;
+        return [] as T[];
+      });
+    Promise.all([soft(api.bank.listObligations(token)), soft(api.bank.listUnpaidInvoices(token, weekAhead)), soft(api.money.loans(token))]).then(
+      ([obligations, invoices, loans]) => {
+        if (alive) setData({ obligations, invoices, loans, failed });
+      },
+    );
     return () => {
       alive = false;
     };

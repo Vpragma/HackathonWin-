@@ -1,5 +1,4 @@
 import { useSearchParams } from "react-router";
-import type { Card } from "../contracts/bank_wave2";
 import { BankText } from "../components/BankText";
 import { Icon } from "../components/Icon";
 import { Money } from "../components/Money";
@@ -61,7 +60,7 @@ export function ProductsScreen() {
 
 function CardsTab() {
   const { draft, refreshKey } = useShell();
-  const cards = useLoad((api, token) => api.bank.listCards(token).catch(() => [] as Card[]), [refreshKey]);
+  const cards = useLoad((api, token) => api.bank.listCards(token), [refreshKey]);
   return (
     <>
       <Loaded state={cards.state} reload={cards.reload}>
@@ -97,7 +96,7 @@ function CardsTab() {
         }
       </Loaded>
       <CardsScreen embedded />
-      <button type="button" className="button button--outline button--wide products__new" onClick={() => draft(t("v2.products.new_card_ask"))}>
+      <button type="button" className="button button--secondary products__new" onClick={() => draft(t("v2.products.new_card_ask"))}>
         {t("v2.products.new_card")}
       </button>
     </>
@@ -133,7 +132,7 @@ function AccountsTab() {
           </li>
         ))}
       </ul>
-      <button type="button" className="button button--outline button--wide products__new" onClick={() => draft(t("v2.products.statement_ask"))}>
+      <button type="button" className="button button--secondary products__new" onClick={() => draft(t("v2.products.statement_ask"))}>
         {t("v2.products.certificate")}
       </button>
     </>
@@ -165,7 +164,7 @@ function DepositTab() {
           ))}
         </ul>
       )}
-      <button type="button" className="button button--outline button--wide products__new" onClick={() => draft(t("v2.products.deposit_ask"))}>
+      <button type="button" className="button button--secondary products__new" onClick={() => draft(t("v2.products.deposit_ask"))}>
         {t("v2.products.new_deposit")}
       </button>
     </>

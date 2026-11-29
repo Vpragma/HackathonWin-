@@ -6,20 +6,12 @@ import { useShell } from "../shell/ShellContext";
 import { hasText, t } from "../texts";
 import { BarList, Legend, MonthColumns, type BarRow, type Column } from "./charts";
 import { SpendingDonut } from "./Donut";
-import { lastMonths, monthBounds, todayIso } from "./num";
+import { lastMonths, monthBounds } from "./num";
 import { Loaded, monthLabel, Operations, Panel, seasonLabel, Segmented } from "./parts";
 import { useLoad } from "./useLoad";
 
 type View = "chart" | "table";
-type Scope = "week" | "month" | "year";
 
-/** Границы периода кольца: неделя — последние семь дней, месяц — с первого числа, год — двенадцать месяцев. */
-function scopePeriod(scope: Scope, now: Date = new Date()): { from: string; to: string } {
-  const to = todayIso(now);
-  if (scope === "week") return { from: todayIso(new Date(now.getTime() - 6 * 86_400_000)), to };
-  if (scope === "month") return { from: `${to.slice(0, 7)}-01`, to };
-  return lastMonths(12, now);
-}
 type Pick = { kind: "category" | "month"; key: string } | null;
 
 const share = (value: string) => value.replace(".", ",").replace(/,0$/, "");
@@ -34,10 +26,7 @@ export function AnalyticsScreen() {
   const [months, setMonths] = useState<3 | 6 | 12>(6);
   const [view, setView] = useState<View>("chart");
   const [pick, setPick] = useState<Pick>(null);
-  const [scope, setScope] = useState<Scope>("month");
   const [ringPick, setRingPick] = useState<string | null>(null);
-  const ringPeriod = useMemo(() => scopePeriod(scope), [scope]);
-  const ring = useLoad((api, token) => api.money.spending(token, ringPeriod.from, ringPeriod.to, "category"), [ringPeriod.from, ringPeriod.to]);
   const period = useMemo(() => lastMonths(months), [months]);
   const year = useMemo(() => lastMonths(12), []);
   const account = overview.status === "ready" ? (overview.data.accounts.find((a) => a.account.is_default) ?? overview.data.accounts[0])?.account.id : undefined;
@@ -86,6 +75,7 @@ export function AnalyticsScreen() {
             onChange={(m) => {
               setMonths(m);
               setPick(null);
+              setRingPick(null);
             }}
             options={[
               { value: 3, label: t("money.period.m3") },
@@ -98,23 +88,11 @@ export function AnalyticsScreen() {
         <section className="tile ring-tile" aria-labelledby="ring-title">
           <header className="tile__head">
             <h2 id="ring-title" className="tile__title">
-              {t("money.analytics.ring_title")} <span className="ring-tile__when">{t(`money.analytics.ring_${scope}`)}</span>
+              {t("money.analytics.ring_title")}
             </h2>
-            <Segmented<Scope>
-              value={scope}
-              label={t("money.analytics.scope.label")}
-              onChange={(s) => {
-                setScope(s);
-                setRingPick(null);
-              }}
-              options={[
-                { value: "week", label: t("money.analytics.scope.week") },
-                { value: "month", label: t("money.analytics.scope.month") },
-                { value: "year", label: t("money.analytics.scope.year") },
-              ]}
-            />
           </header>
-          <Loaded state={ring.state} reload={ring.reload}>
+          {/* кольцо — за тот же период, что и всё на экране: переключатель один (запись человека 16:20, п. 10) */}
+          <Loaded state={categories.state} reload={categories.reload}>
             {(rep) => <SpendingDonut report={rep} selected={ringPick} onSelect={(key) => setRingPick(ringPick === key ? null : key)} />}
           </Loaded>
         </section>
@@ -136,10 +114,7 @@ export function AnalyticsScreen() {
                   }));
                   return (
                     <>
-                      <p className="panel__total">
-                        <span>{t("money.analytics.total")}</span>
-                        <strong className="num">{formatMoney(rep.total, currency)}</strong>
-                      </p>
+                      {/* итог — в центре кольца выше и в строке «Итого» таблицы: здесь не повторяем (круг 3) */}
                       {groups.length === 0 ? <p className="empty">{t("money.analytics.empty")}</p> : null}
                       {view === "chart" ? (
                         <BarList rows={bars} label={t("money.analytics.by_category")} selected={pick?.kind === "category" ? pick.key : null} onSelect={(key) => setPick(pick?.key === key ? null : { kind: "category", key })} />

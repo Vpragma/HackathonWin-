@@ -28,6 +28,16 @@ const SCREENS = [
   ["products", "/products"],
   ["products-credit", "/products?tab=credit"],
   ["capabilities", "/capabilities"],
+  // разговор поверх страницы (запись человека 16:20, раздел А): поле в шапке открывает панель
+  ["operations-panel", "/statement", "panel"],
+  // карточка подписи в разговоре: помощник подготовил платёж
+  ["assistant-pay", "/assistant", "pay"],
+  // служебные экраны (7.7) — из строки под ответом про платёж и из шапки; открываются поверх разговора
+  ["service-why", "/assistant", "open:Почему так?"],
+  ["service-journal", "/assistant", "open:Журнал запроса"],
+  ["service-model", "/assistant", "open:Что видела модель"],
+  ["service-faults", "/assistant", "faults"],
+  ["document", "/documents", "document"],
 ];
 const only = process.argv.slice(2);
 
@@ -69,6 +79,9 @@ try {
         colorScheme: theme === "light" ? "light" : "dark",
       });
       const page = await context.newPage();
+      // Часы страницы — на дату данных заглушки (25.11.2026, 10:00): иначе «сегодня» в приветствии и сроки в данных
+      // расходятся («до 25.11.2026» при «Воскресенье, 29 ноября»). Время идёт дальше от этой точки.
+      await page.clock.install({ time: new Date(process.env.SHOOT_NOW ?? "2026-11-25T10:00:00+03:00") });
       await page.goto(`${base}/login?theme=${theme}${query}`);
       if (!only.length || only.includes("login")) {
         await page.waitForTimeout(400);
@@ -76,7 +89,7 @@ try {
       }
       await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
       await page.waitForURL(/\/$/);
-      for (const [name, url] of SCREENS) {
+      for (const [name, url, action] of SCREENS) {
         if (only.length && !only.includes(name)) continue;
         // Переход внутри приложения: у заглушки API данные живут в памяти страницы, перезагрузка их сбросит.
         await page.evaluate((to) => {
@@ -84,7 +97,39 @@ try {
           window.dispatchEvent(new PopStateEvent("popstate"));
         }, `${url}${query ? (url.includes("?") ? "&" : "?") + query.slice(1) : ""}`);
         await page.waitForTimeout(1000);
+        if (action === "pay") {
+          await page.getByLabel("Сообщение помощнику").fill("Заплати Ковалёву 800 за аренду");
+          await page.getByRole("button", { name: "Отправить", exact: true }).click();
+          await page.locator(".sign-card").first().waitFor({ timeout: 15000 });
+          await page.waitForTimeout(800);
+        }
+        if (action?.startsWith("open:")) {
+          // кнопка из строки под последним ответом; диалог закрывается после снимка
+          await page.getByRole("button", { name: action.slice(5) }).last().click();
+          await page.waitForTimeout(800);
+        }
+        if (action === "faults") {
+          // на телефоне кнопка пульта в шапке видна, только когда сбой включён: открываем из меню профиля
+          const head = page.getByRole("button", { name: "Пульт сбоев" }).first();
+          if (await head.isVisible()) await head.click();
+          else {
+            await page.getByRole("button", { name: "Меню профиля" }).click();
+            await page.getByRole("menuitem", { name: /Пульт сбоев/ }).first().click();
+          }
+          await page.waitForTimeout(800);
+        }
+        if (action === "document") {
+          await page.locator("a[href^='/documents/doc']").first().click();
+          await page.waitForTimeout(1000);
+        }
+        if (action === "panel") {
+          const pill = page.getByRole("button", { name: "Открыть разговор с помощником" });
+          if (await pill.isVisible()) await pill.click();
+          else await page.getByRole("link", { name: "Помощник", exact: true }).filter({ visible: true }).first().click();
+          await page.waitForTimeout(600);
+        }
         await page.screenshot({ path: path.join(dir, `${name}${suffix}-${width}.png`) });
+        if (action?.startsWith("open:") || action === "faults") await page.keyboard.press("Escape");
       }
       await context.close();
     }

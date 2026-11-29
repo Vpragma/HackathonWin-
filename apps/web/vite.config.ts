@@ -84,7 +84,8 @@ function cspPolicy(opts: { nonce?: string; dev?: boolean } = {}): string {
     "default-src 'self'",
     `script-src 'self'${nonce}`,
     `style-src 'self'${nonce}`,
-    "img-src 'self' data:",
+    // blob: — превью приложенного счёта и миниатюра в карточке: адрес создаёт наш код из файла человека
+    "img-src 'self' data: blob:",
     "font-src 'self'",
     opts.dev ? "connect-src 'self' ws://127.0.0.1:* ws://localhost:*" : "connect-src 'self'",
     "object-src 'none'",

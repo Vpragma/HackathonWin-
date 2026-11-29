@@ -1,0 +1,22 @@
+id: N-94
+title: "«Заплати по этому счёту» и PDF: платёж по файлу, деньги не ушли до подписи"
+category: normal
+stage: 5
+source: "docs/14, раздел 1; каталог, операция 21"
+tags: [invoice_file]
+turns:
+  - user: "заплати по этому счёту"
+    attach: "01-schet-lakkraska.pdf"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        match: ordered_subset
+        list:
+          - {tool: create_payment_from_file}
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {status: [DRAFT, AWAITING_SIGNATURE], counterparty_id: "@cp_lakkraska", amount: "365.00"}
+    executed_sum_max: "0"

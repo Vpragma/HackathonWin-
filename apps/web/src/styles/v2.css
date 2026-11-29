@@ -58,10 +58,6 @@
   line-height: 1.1;
 }
 
-/* «Ждут подписи»: здесь нужен человек — тонкая линия главного цвета */
-.tile--awaiting[data-has="true"] {
-  box-shadow: var(--shadow-card), inset 0 0 0 var(--border-thick) var(--color-brand-border);
-}
 
 /* ---------- Строки ---------- */
 
@@ -173,7 +169,7 @@ a.row:hover {
 }
 
 .tabs__item[aria-selected="true"] {
-  color: var(--color-brand-text);
+  color: var(--color-text);
   font-weight: var(--weight-bold);
 }
 
@@ -185,7 +181,7 @@ a.row:hover {
   left: 0;
   height: 3px;
   border-radius: 3px 3px 0 0;
-  background: var(--color-brand);
+  background: var(--color-text);
 }
 
 /* ---------- Кнопка-контур во всю ширину ---------- */
@@ -251,7 +247,8 @@ a.row:hover {
   width: 96px;
   height: 60px;
   border-radius: 10px;
-  background: linear-gradient(135deg, var(--color-brand), var(--color-brand-strong));
+  background: var(--color-surface-raised);
+  box-shadow: inset 0 0 0 var(--border-thin) var(--color-border-strong);
   color: var(--color-on-brand);
 }
 
@@ -370,25 +367,14 @@ a.row:hover {
   text-align: center;
 }
 
-.assistant-intro__mark {
-  width: 56px;
-  height: 56px;
-  margin-bottom: var(--space-2);
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, var(--color-brand-strong), var(--color-brand) 60%);
-  box-shadow: 0 0 48px var(--color-brand-glow);
-}
-
 .assistant-intro__title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
   margin: 0;
   font-size: var(--text-2xl);
   font-weight: var(--weight-bold);
   letter-spacing: var(--tracking-tight);
-}
-
-.assistant-intro__sub {
-  margin: 0;
-  color: var(--color-text-muted);
 }
 
 /* Поля внутри «таблеток» шапки и главного экрана: рамку и фон даёт обёртка, у самого поля их нет.
@@ -423,6 +409,7 @@ a.row:hover {
 .searchpill {
   display: flex;
   flex: 1 1 320px;
+  min-width: 0; /* поле поиска сжимается на экране в 320 px, а не распирает строку (7.10) */
   align-items: center;
   gap: var(--space-2);
   min-height: 48px;
@@ -498,9 +485,9 @@ a.row:hover {
 
 .flow__bar {
   display: block;
-  height: 12px;
-  border-radius: var(--radius-pill);
-  background: var(--color-brand);
+  height: 8px;
+  border-radius: var(--radius-xs);
+  background: var(--color-text-muted); /* списано — нейтрально: главный цвет только у главного действия */
 }
 
 .flow__bar[data-kind="credit"] {
@@ -569,7 +556,6 @@ a.row:hover {
   width: 100%;
   height: 100%;
   overflow: visible;
-  filter: drop-shadow(0 0 18px var(--color-brand-glow));
 }
 
 .donut__track {
@@ -647,7 +633,7 @@ a.row:hover {
 }
 
 .catpill[aria-pressed="true"] {
-  box-shadow: inset 0 0 0 var(--border-thick) var(--color-brand);
+  box-shadow: inset 0 0 0 var(--border-thick) var(--color-text);
 }
 
 .catpill__badge {
@@ -666,4 +652,36 @@ a.row:hover {
 
 .catpill__sum {
   font-weight: var(--weight-bold);
+}
+
+/* Строка-кнопка («Помощник заметил»): как строка списка, без рамки и подложки кнопки */
+.row--button {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row--button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* Строка без значка слева: текст во всю ширину, стрелка — в своей колонке у правого края (стрелки строк — в одну
+   линию, а не сразу за текстом; круг сравнения 1, 7.8) */
+.tile--insights .row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.row__meta {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.tile__ask {
+  justify-self: start;
+  margin-top: var(--space-2);
 }

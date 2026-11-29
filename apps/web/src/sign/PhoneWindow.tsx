@@ -73,6 +73,9 @@ export function PhoneWindow({ pollMs = 1500, collapseMs = 30_000 }: { pollMs?: n
     }
   }, [open, messages.length]);
 
+  // Сообщений нет — «телефона» на экране нет: он нужен, только когда банк прислал код (запись человека 16:20, п. 13)
+  if (!latest) return null;
+
   return (
     <aside className="phone" data-has={latest ? "true" : undefined} data-open={open ? "true" : undefined} aria-label={t("phone.demo_title")}>
       <button type="button" className="phone__head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>

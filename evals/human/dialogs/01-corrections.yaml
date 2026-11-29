@@ -35,8 +35,8 @@ items:
   - id: D-07
     title: "Выписка: «нет, за сентябрь»"
     turns:
-      - {say: "выписка за октябрь", op: [search_transactions, get_statement_report], kind: answer, has: ["01.10.2026"]}
-      - {say: "нет, за сентябрь", op: [search_transactions, get_statement_report], kind: answer, has: ["01.09.2026"]}
+      - {say: "выписка за октябрь", op: [search_transactions, get_statement_report, export_statement], kind: answer, has: ["01.10.2026"]}
+      - {say: "нет, за сентябрь", op: [search_transactions, get_statement_report, export_statement], kind: answer, has: ["01.09.2026"]}
   - id: D-08
     title: "Расходы: «а за ноябрь?»"
     turns:

@@ -22,7 +22,7 @@ items:
   - {id: H-172, say: "отмени черновик 166", op: cancel_document, has: ["отмен"], stub: true}
   - {id: H-173, say: "отмени черновик техноинструменту", op: cancel_document, has: ["отмен"]}
   - {id: H-174, say: "удали черновик на 150", op: cancel_document, has: ["отмен"]}
-  - {id: H-175, say: "отмени платёж 156", op: [cancel_document, get_document_status], has: ["исполн||нельзя"], note: "исполненный не отменить — сказать почему"}
+  - {id: H-175, say: "отмени платёж 156", op: [cancel_document, get_document_status], kind: [answer, error], has: ["исполн||нельзя"], note: "исполненный не отменить — сказать почему"}
   - {id: H-176, say: "отмени его", before: ["заплати ковалёву 800 за аренду"], op: cancel_document, has: ["отмен"], stub: true}
   - {id: H-177, say: "передумал, отмени платёж ковалёву", before: ["заплати ковалёву 800 за аренду"], op: cancel_document, has: ["отмен"]}
   - {id: H-178, say: "otmeni chernovik 163", op: cancel_document, has: ["отмен"], tags: [translit]}

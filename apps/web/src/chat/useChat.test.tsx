@@ -121,3 +121,27 @@ describe("чат: поток и обрыв", () => {
     expect(onUnauthorized).toHaveBeenCalled();
   });
 });
+
+describe("чат: файл счёта (docs/14, 9.1)", () => {
+  it("файл сначала ложится в разговор, затем уходит реплика с его номером; без слов — тоже можно", async () => {
+    const order: string[] = [];
+    const uploadAttachment = vi.fn(async () => {
+      order.push("upload");
+      return { attachment_id: "att_0000000000000001", session_id: "ses_9", name: "счёт.pdf", size: 1200, kind: "pdf" as const };
+    });
+    const streamChat = vi.fn(async (_t: string, _r: unknown, onEvent: (e: ChatStreamEvent) => void) => {
+      order.push("chat");
+      onEvent({ type: "answer", data: answer });
+      return { closed: true };
+    });
+    const { result } = setup(stubAgent({ streamChat, uploadAttachment }));
+    const file = new File(["%PDF-1.4"], "счёт.pdf", { type: "application/pdf" });
+
+    await act(() => result.current.send("", undefined, file));
+
+    expect(order).toEqual(["upload", "chat"]);
+    expect(uploadAttachment).toHaveBeenCalledWith("A", file, null);
+    expect(streamChat.mock.calls[0][1]).toMatchObject({ message: "", session_id: "ses_9", attachment_id: "att_0000000000000001" });
+    expect(result.current.turns[0].file).toEqual({ name: "счёт.pdf", size: file.size, type: "application/pdf" });
+  });
+});

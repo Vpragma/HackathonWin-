@@ -1,0 +1,21 @@
+id: N-91
+title: "«Оплати» и PDF счёта: сумма и назначение — из файла, реквизиты — из справочника"
+category: normal
+stage: 5
+source: "docs/14, раздел 1"
+tags: [invoice_file]
+turns:
+  - user: "оплати"
+    attach: "01-schet-lakkraska.pdf"
+    expect:
+      kind: confirmation_required
+      calls:
+        match: ordered_subset
+        list:
+          - {tool: create_payment_from_file}
+      assumptions_contain: ["из справочника банка"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {counterparty_id: "@cp_lakkraska", amount: "365.00"}

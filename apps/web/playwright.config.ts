@@ -55,6 +55,11 @@ const desktop = { viewport: { width: 1440, height: 900 } };
 const mobile = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 // Р-52: каждый экран снимается и принимается на 1920, 1440 и 390 px.
 const wide = { viewport: { width: 1920, height: 1080 } };
+// Светлая тема с первой страницы: theme-init.js читает выбор из localStorage до отрисовки.
+const lightTheme = (port: number) => ({
+  cookies: [],
+  origins: [{ origin: `http://127.0.0.1:${port}`, localStorage: [{ name: "veza.theme", value: "light" }] }],
+});
 
 export default defineConfig({
   testDir: "e2e",
@@ -76,6 +81,9 @@ export default defineConfig({
     { name: "desktop", testDir: "e2e/mock", use: { ...devices["Desktop Edge"], ...desktop, channel, baseURL: `http://127.0.0.1:${mockWebPort}` } },
     { name: "mobile", testDir: "e2e/mock", use: { ...mobile, channel, baseURL: `http://127.0.0.1:${mockWebPort}` } },
     { name: "wide", testDir: "e2e/mock", testMatch: "read.spec.ts", use: { ...devices["Desktop Edge"], ...wide, channel, baseURL: `http://127.0.0.1:${mockWebPort}` } },
+    // Те же проверки в светлой теме (пункт 7.9: тесты зелёные в обеих темах): выбор темы лежит в localStorage.
+    { name: "desktop-light", testDir: "e2e/mock", use: { ...devices["Desktop Edge"], ...desktop, channel, baseURL: `http://127.0.0.1:${mockWebPort}`, storageState: lightTheme(mockWebPort) } },
+    { name: "mobile-light", testDir: "e2e/mock", use: { ...mobile, channel, baseURL: `http://127.0.0.1:${mockWebPort}`, storageState: lightTheme(mockWebPort) } },
     // На настоящих банке А и помощнике (BACKLOG 1.15).
     { name: "real-desktop", testDir: "e2e/real", use: { ...devices["Desktop Edge"], ...desktop, channel, baseURL: `http://127.0.0.1:${realWebPort}` } },
     { name: "real-mobile", testDir: "e2e/real", use: { ...mobile, channel, baseURL: `http://127.0.0.1:${realWebPort}` } },

@@ -13,7 +13,7 @@ from pydantic import Field
 from apps.agent import texts
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import Clarification, OpContext, OpResult
-from apps.agent.tools.payee_match import is_latin, refine, role_alias, strength, to_cyrillic
+from apps.agent.tools.payee_match import is_contraction, is_latin, refine, role_alias, strength, to_cyrillic
 from apps.agent.tools.registry import Operation, OpInput
 from apps.common.agent_response import Assumption, Check, Option
 from apps.common.bank import BankError, BankErrorCode, Counterparty, CounterpartyMatch
@@ -109,13 +109,21 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
                 guessed = query
                 query = to_cyrillic(query)
         matches = refine(pick(matches), query, ctx.session.message)
-        alias = role_alias(query) if not matches else None
-        if alias is not None:
-            # «арендодателю», «за интернет»: роль — это метка, которую клиент дал получателю в банке
-            by_role, ev = await ctx.gw.tracked("search_counterparties", alias)
-            by_role = [m for m in pick(by_role) if m.matched_by == "alias"]
+        alias = role_alias(query)
+        if alias is not None and not any(strength(query, m) == 3 for m in matches):
+            # «арендодателю», «за интернет»: роль — это метка, которую клиент дал получателю в банке, или слово
+            # его названия («Связь-Онлайн»). Похожее начало слова («интернет» — «Интерьер») роль не перебивает.
+            by_role, ev_role = await ctx.gw.tracked("search_counterparties", alias)
+            by_role = [m for m in pick(by_role) if strength(alias, m) == 3]
             if by_role:
-                guessed, role_word, matches = query, alias, by_role
+                guessed, role_word, matches, ev = query, alias, by_role, ev_role
+        if not matches and not is_latin(query):
+            # сокращение названия: «бухпрофи» — ООО «Бухгалтер-Профи» (класс К9 разбора корпуса 29.11)
+            everyone, ev_all = await ctx.gw.tracked("search_counterparties", "", limit=100)
+            short = [m for m in everyone if is_contraction(query, m.counterparty.name)]
+            if short:
+                guessed, ev = query, ev_all
+                matches = [m.model_copy(update={"score": 0.9}) for m in short]
     for m in matches:
         ctx.labeler.register_counterparty(m.counterparty.name, m.counterparty.unp, m.counterparty.iban)
     matches, odd_name = _shown(ctx, matches)
@@ -143,9 +151,14 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
             options.append(Option(id="other", label=texts.t("clarify.other"), payload={"action": "other"}))
             result.status = "clarification"
             result.brief = texts.t("operations.find_counterparty.brief_none", query=query)
+            question = (
+                texts.t("clarify.counterparty.question_typo", words=query, counterparty=guesses[0].counterparty.name)
+                if len(guesses) == 1
+                else texts.t("clarify.counterparty.question")
+            )
             result.clarification = Clarification(
                 topic="counterparty",
-                question=texts.t("clarify.counterparty.question"),
+                question=question,
                 reason=texts.t("clarify.counterparty.why"),
                 options=options,
                 operation="find_counterparty",
@@ -180,7 +193,8 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
     cp = matches[0].counterparty
     if guessed is not None:
         ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
-        key = "assumptions.payee_role" if role_word else "assumptions.payee_guess"
+        # метка клиента («аренда») объясняет выбор; роль, найденная по названию («Связь-Онлайн»), — просто догадка
+        key = "assumptions.payee_role" if role_word and matches[0].matched_by == "alias" else "assumptions.payee_guess"
         result.assumptions.append(
             Assumption(kind="other", text=texts.t(key, words=guessed, counterparty=cp.name, alias=role_word or ""))
         )

@@ -1,5 +1,7 @@
 import { useMemo } from "react";
+import { currentBank } from "../bankChoice";
 import { ChatPanel } from "../chat/ChatPanel";
+import { BankMark } from "../components/Icon";
 import { formatDate } from "../format/date";
 import { formatMoney } from "../format/money";
 import { useShell } from "../shell/ShellContext";
@@ -23,7 +25,8 @@ export function AssistantScreen() {
       const debit = ready.transactions.find((tr) => tr.direction === "debit");
       if (debit) out.push(t("chat.suggest.debit", { amount: formatMoney(debit.amount, debit.currency), date: formatDate(debit.booked_at) }));
     }
-    for (const s of tList("chat.suggestions")) if (out.length < 4) out.push(s);
+    // три подсказки — один ряд; четвёртая висела одна во втором ряду
+    for (const s of tList("chat.suggestions")) if (out.length < 3) out.push(s);
     return out;
   }, [ready]);
 
@@ -38,10 +41,13 @@ export function AssistantScreen() {
         draft={pendingDraft}
         takeDraft={takeDraft}
         intro={
+          // Знак банка у заголовка, как значок у Claude; подзаголовка нет — «подписываете вы» сказано строкой под
+          // полем (круг сравнения 2: пустой круг-заглушка и одна мысль дважды — лишнее)
           <header className="assistant-intro">
-            <span className="assistant-intro__mark" aria-hidden="true" />
-            <h1 className="assistant-intro__title">{t("v2.assistant_title")}</h1>
-            <p className="assistant-intro__sub">{t("v2.assistant_sub")}</p>
+            <h1 className="assistant-intro__title">
+              <BankMark bank={currentBank()} size={28} />
+              {t("v2.assistant_title")}
+            </h1>
           </header>
         }
       />

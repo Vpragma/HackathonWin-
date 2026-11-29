@@ -19,30 +19,32 @@
   color-scheme: dark;
 
   /* ---------- Поверхности и текст: глубина — разницей тонов, без рамок и теней ---------- */
-  --color-bg: #0b0b0e;               /* фон экрана: почти чёрный */
-  --color-surface: #17171c;          /* плитка */
-  --color-surface-raised: #202028;   /* строка в плитке, наведение, второй уровень */
-  --color-surface-sunken: #111115;   /* поле ввода в плитке, подложка */
-  --color-surface-overlay: #1d1d24;  /* всплывающее: справка, панель */
-  --color-text: #f4f4f6;             /* 16,3 : 1 к плитке */
-  --color-text-muted: #a6a6b2;       /* 7,4 : 1 к плитке */
-  --color-text-subtle: #8e8e9b;      /* 5,5 : 1 к плитке */
-  --color-text-inverse: #0b0b0e;
-  --color-border: #26262e;           /* разделитель строк — едва виден */
+  /* нейтральный серый без цветного оттенка (запись человека 16:20, п. 4): выбран по примерке ?bg=a|b|c */
+  --color-bg: #0c0c0c;               /* фон экрана: почти чёрный */
+  --color-surface: #171717;          /* плитка */
+  --color-surface-raised: #212121;   /* строка в плитке, наведение, второй уровень */
+  --color-surface-sunken: #111111;   /* поле ввода в плитке, подложка */
+  --color-surface-overlay: #1c1c1c;  /* всплывающее: справка, панель */
+  --color-text: #f3f3f3;             /* 16,4 : 1 к плитке */
+  --color-text-muted: #a8a8a8;       /* 7,5 : 1 к плитке */
+  --color-text-subtle: #8f8f8f;      /* 5,5 : 1 к плитке */
+  --color-text-inverse: #0c0c0c;
+  --color-border: #272727;           /* разделитель строк — едва виден */
   --tile-border: transparent;        /* у плиток в тёмной нет рамок: глубина — тоном */
-  --color-border-strong: #6b6b78;    /* рамка поля: 3,4 : 1 к плитке */
-  --color-focus: #ff6f9f;            /* кольцо фокуса: 6,8 : 1 к плитке */
-  --color-link: #ff6f9f;
+  --color-border-strong: #6e6e6e;    /* рамка поля: 3,5 : 1 к плитке */
+  --color-focus: #d9d9d9;            /* фокус — тонкая ровная светлая линия, не цвет акцента */
+  --color-link: #f3f3f3;             /* ссылки — цветом текста, с подчёркиванием при наведении */
   --color-disabled: #75757f;
   --color-disabled-surface: #1c1c22;
 
   /* ---------- Главный цвет: малиновый ---------- */
   --color-brand: #d6336c;            /* заливка кнопки, выбранная вкладка, первая серия графика */
   --color-brand-strong: #e24a80;     /* наведение и нажатие */
-  --color-brand-text: #ff6f9f;       /* главный цвет как текст и значок на тёмном */
-  --color-brand-surface: #2a1520;    /* выбранная «таблетка», подсветка */
-  --color-brand-border: #5c2240;
-  --color-brand-glow: rgb(214 51 108 / 0.28); /* свечение за полем «Спросить» и кольцом */
+  /* главный цвет — только заливка главного действия, счётчик и знак банка; как текст, значок и подложка
+     «выбранного» — нейтральный (запись человека 16:20, п. 3: не больше двух малиновых в поле зрения) */
+  --color-brand-text: #f3f3f3;
+  --color-brand-surface: #262626;
+  --color-brand-border: #3a3a3a;
   --color-on-brand: #ffffff;
 
   /* ---------- «Подписываете вы»: половина человека в карточке подписи и «телефон» ---------- */
@@ -101,7 +103,8 @@
   --cat-travel: #a98bff;      --cat-travel-ink: #c0a8ff;     --cat-travel-surface: #201a36;
   --cat-telecom: #44b8ff;     --cat-telecom-ink: #75caff;    --cat-telecom-surface: #10233a;
   --cat-rent: #e07ae6;        --cat-rent-ink: #eb9ef0;       --cat-rent-surface: #2c1630;
-  --cat-suppliers: #ff6f9f;   --cat-suppliers-ink: #ff93b7;  --cat-suppliers-surface: #2a1520;
+  /* «Поставщики» — песочный, а не малиновый: главный цвет — только у главного действия и счётчика (круг 3) */
+  --cat-suppliers: #d9a066;   --cat-suppliers-ink: #e6b885;  --cat-suppliers-surface: #2a2015;
   --cat-ads: #ffc847;         --cat-ads-ink: #ffd574;        --cat-ads-surface: #2c2410;
   --cat-taxes: #9ea9c2;       --cat-taxes-ink: #b9c2d6;      --cat-taxes-surface: #1d2029;
   --cat-salary: #2fd3a0;      --cat-salary-ink: #5fe0b8;     --cat-salary-surface: #11281f;
@@ -131,17 +134,16 @@
   --color-border: #e6e6ec;           /* тонкий контур плитки */
   --tile-border: #e6e6ec;            /* в светлой — тонкий контур вместо тени (N26) */
   --color-border-strong: #8a8a97;    /* рамка поля: 3,4 : 1 к белому */
-  --color-focus: #c2255c;
-  --color-link: #b8235a;             /* 6,1 : 1 к белому */
+  --color-focus: #2b2b2b;            /* фокус — тонкая ровная тёмная линия */
+  --color-link: #111116;             /* ссылки — цветом текста */
   --color-disabled: #6c6c79;
   --color-disabled-surface: #ededf1;
 
   --color-brand: #c2255c;            /* белый текст 5,7 : 1 */
   --color-brand-strong: #a31d4d;
-  --color-brand-text: #b8235a;
-  --color-brand-surface: #fbe9f0;
-  --color-brand-border: #f2c2d4;
-  --color-brand-glow: rgb(194 37 92 / 0.12);
+  --color-brand-text: #111116;
+  --color-brand-surface: #efeff2;
+  --color-brand-border: #d9d9de;
   --color-on-brand: #ffffff;
 
   --color-night: #16161c;
@@ -194,7 +196,7 @@
   --cat-travel: #7048e8;      --cat-travel-ink: #5a36c9;     --cat-travel-surface: #efeafd;
   --cat-telecom: #1098ad;     --cat-telecom-ink: #0b7889;    --cat-telecom-surface: #e2f5f8;
   --cat-rent: #ae3ec9;        --cat-rent-ink: #8b2fa3;       --cat-rent-surface: #f6e9fa;
-  --cat-suppliers: #c2255c;   --cat-suppliers-ink: #a31d4d;  --cat-suppliers-surface: #fbe9f0;
+  --cat-suppliers: #a5662b;   --cat-suppliers-ink: #84511f;  --cat-suppliers-surface: #f8eee3;
   --cat-ads: #c98a00;         --cat-ads-ink: #8f5f00;        --cat-ads-surface: #fbf2dc;
   --cat-taxes: #5c6f8a;       --cat-taxes-ink: #46566e;      --cat-taxes-surface: #ebeef3;
   --cat-salary: #099268;      --cat-salary-ink: #077552;     --cat-salary-surface: #e3f5ef;
@@ -237,4 +239,23 @@
 
   --color-amount-in: var(--color-ok);   /* поступление; знак «+» пишется всегда, цвет — второй признак */
   --color-amount-out: var(--color-text);
+}
+
+/* ---------- Примерка нейтральных тёмных фонов: ?bg=b | c (по умолчанию — a) ---------- */
+:root[data-theme="dark"][data-bg="b"] {
+  --color-bg: #000000;
+  --color-surface: #141414;
+  --color-surface-raised: #1e1e1e;
+  --color-surface-sunken: #0d0d0d;
+  --color-surface-overlay: #191919;
+  --color-border: #242424;
+}
+
+:root[data-theme="dark"][data-bg="c"] {
+  --color-bg: #121212;
+  --color-surface: #1d1d1d;
+  --color-surface-raised: #272727;
+  --color-surface-sunken: #171717;
+  --color-surface-overlay: #222222;
+  --color-border: #2e2e2e;
 }

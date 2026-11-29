@@ -138,6 +138,43 @@ ROLES: tuple[tuple[re.Pattern[str], str], ...] = (
 )
 
 
+LEGAL_FORMS = {"ооо", "одо", "оао", "зао", "чуп", "чтуп", "уп", "ип", "чуо", "уо", "ао"}
+CAMEL_RE = re.compile(r"(?<=[а-яёa-z])(?=[А-ЯЁA-Z])")
+CASE_ENDINGS = {"", "у", "ю", "а", "я", "е", "и", "ы", "ом", "ем", "ой", "ей"}
+
+
+def name_parts(name: str) -> list[str]:
+    """Части названия без формы собственности: «ООО «Бухгалтер-Профи»» → бухгалтер, профи; «СтройДревПром» →
+    строй, древ, пром."""
+    parts = re.split(r"[^А-Яа-яЁёA-Za-z]+", CAMEL_RE.sub(" ", name or ""))
+    out = [normalize(p) for p in parts if len(p) >= 2]
+    return [p for p in out if p not in LEGAL_FORMS]
+
+
+def is_contraction(query: str, name: str) -> bool:
+    """Сокращение названия из начал его частей по порядку: «бухпрофи» — «Бухгалтер-Профи», «стройдреву» —
+    «СтройДревПром». Частей не меньше двух, первое начало — от трёх букв, остальные — от двух; в конце может
+    стоять падежное окончание."""
+    q = re.sub(r"[^а-яёa-z]", "", normalize(query))
+    parts = name_parts(name)
+    if len(q) < 5 or len(parts) < 2:
+        return False
+
+    def fits(i: int, pos: int, used: int) -> bool:
+        if used >= 2 and q[pos:] in CASE_ENDINGS:
+            return True
+        if i >= len(parts) or pos >= len(q):
+            return False
+        for k in range(min(len(parts[i]), len(q) - pos), 1, -1):
+            if used == 0 and k < 3:
+                break
+            if q[pos : pos + k] == parts[i][:k] and fits(i + 1, pos + k, used + 1):
+                return True
+        return False
+
+    return any(fits(start, 0, 0) for start in range(len(parts) - 1))
+
+
 def role_alias(text: str) -> str | None:
     """Метка получателя по роли в словах человека: «арендодателю» → «аренда». Не роль — None."""
     low = normalize(text)

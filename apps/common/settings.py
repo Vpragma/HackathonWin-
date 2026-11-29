@@ -94,7 +94,14 @@ class Settings(BaseSettings):
     llm_model: str = Field(default="claude-haiku-5-5", validation_alias="AGENT_LLM_MODEL")
     llm_budget_usd: Decimal = Field(default=Decimal("15"), validation_alias="AGENT_LLM_BUDGET_USD")
     llm_timeout_s: float = Field(default=30.0, validation_alias="AGENT_LLM_TIMEOUT_S")
+    # Чтение: к этой секунде от начала хода ответ уже на экране (docs/13, «чтение — до 4 секунд»). Данные получены,
+    # а текст модели не успевает — показываем итог, собранный кодом из тех же данных. 0 — не ограничивать.
+    read_deadline_s: float = Field(default=3.6, validation_alias="AGENT_READ_DEADLINE_S")
     stub_mode: Literal["rules", "replay"] = Field(default="rules", validation_alias="AGENT_STUB_MODE")
+    # Режим модели для показа (docs/14, раздел 2): live — как настроено; record — настоящая модель, каждый её ответ
+    # записывается в demo/replay/; replay — модель не вызывается и сеть не нужна: записанные ответы по смыслу,
+    # незнакомый запрос — встроенные правила
+    llm_mode: Literal["live", "record", "replay"] = Field(default="live", validation_alias="AGENT_LLM_MODE")
 
     # --- банк -------------------------------------------------------------------------------------
     bank_adapter: Literal["a", "b", "memory"] = Field(default="a", validation_alias="AGENT_BANK_ADAPTER")

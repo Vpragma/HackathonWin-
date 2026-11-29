@@ -1,7 +1,6 @@
 import { Link } from "react-router";
 import type { Document } from "../contracts/bank";
 import { formatDate } from "../format/date";
-import { MiniPath } from "../sign/DocumentPath";
 import { t } from "../texts";
 import { BankText } from "./BankText";
 import { docTitle } from "./docTitle";
@@ -40,18 +39,13 @@ export function DocumentsList({ items }: { items: Document[] }) {
                 </span>
                 <span className="doc-row__who">
                   <BankText className="doc-row__payee" value={doc.payee?.name ?? doc.title} />
-                  <span className="doc-row__meta">
-                    <span className="doc-row__title">{docTitle(doc)}</span>
-                    {" · "}
-                    <time className="num" dateTime={doc.created_at}>
-                      {formatDate(doc.created_at)}
-                    </time>
-                    {" · "}
-                    {preparedBy(doc) === "agent" ? t("lists.by_agent") : t("lists.by_human")}
-                  </span>
+                  <span className="doc-row__meta">{docTitle(doc)}</span>
+                  <span className="doc-row__by">{preparedBy(doc) === "agent" ? t("lists.by_agent") : t("lists.by_human")}</span>
                 </span>
+                <time className="doc-row__date num" dateTime={doc.created_at}>
+                  {formatDate(doc.created_at)}
+                </time>
                 <span className="doc-row__status">
-                  <MiniPath status={doc.status} />
                   <StatusBadge status={doc.status} />
                 </span>
                 <span className="doc-row__amount">{doc.amount ? <Money amount={doc.amount} currency={doc.currency ?? undefined} /> : null}</span>

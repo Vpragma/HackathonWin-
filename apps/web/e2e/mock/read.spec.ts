@@ -2,6 +2,18 @@ import { expect, test } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
+/** Разговор с помощником: на телефоне — «Помощник» в нижнем меню, на большом экране — раздел по адресу
+ *  (поле в шапке открывает панель, а на главной поле своё; помощник — не вкладка разделов). */
+async function openChat(page: import("@playwright/test").Page) {
+  const tab = page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Помощник", exact: true });
+  if (await tab.isVisible()) await tab.click();
+  else
+    await page.evaluate(() => {
+      window.history.pushState({}, "", "/assistant");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+}
+
 // Ответ-чтение по AgentResponse.view (Р-48, work/DESIGN.md 6.29) на заглушке: настоящее ядро заполняет view
 // в своих задачах; здесь — как это выглядит, на 1920, 1440 и 390 px.
 const stage = process.env.SCREENS_STAGE ?? "mock";
@@ -11,7 +23,7 @@ test("«сколько я потратил в последнем месяце» 
   await page.goto("/login");
   await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
   await expect(page.getByRole("button", { name: "Меню профиля" })).toBeVisible();
-  await page.getByRole("link", { name: "Помощник", exact: true }).filter({ visible: true }).first().click();
+  await openChat(page);
 
   await page.getByLabel("Сообщение помощнику").fill("сколько я потратил в последнем месяце");
   await page.getByRole("button", { name: "Отправить" }).click();
@@ -24,5 +36,6 @@ test("«сколько я потратил в последнем месяце» 
   await expect(page.getByRole("list", { name: "План" })).toHaveCount(0);
 
   const device = info.project.name.includes("mobile") ? "mobile" : info.project.name.includes("wide") ? "1920" : "desktop";
-  await page.screenshot({ path: path.join(screensDir, `12-read-${device}.png`) });
+  const theme = info.project.name.includes("light") ? "-light" : "";
+  await page.screenshot({ path: path.join(screensDir, `12-read-${device}${theme}.png`) });
 });

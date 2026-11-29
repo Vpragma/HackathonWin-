@@ -125,6 +125,15 @@ def test_counterparty_search_kovalev_single_result(bank: Bank) -> None:
     assert cp["payments_count"] >= 11 and cp["usual_amount"] == "800.00" and cp["bank_name"] == "Банк Вежа"
 
 
+def test_counterparty_search_by_the_clients_own_label(bank: Bank) -> None:
+    """Метка, которую клиент дал получателю («аренда», «бухгалтерия»), находит его как псевдоним (корпус, H-130)."""
+    who = bank.login()
+    for query, cp_id in (("аренда", "cp_kovalev"), ("бухгалтерия", "cp_buhprofi"), ("фурнитура", "cp_belmebeltorg")):
+        items = bank.http.get("/v1/counterparties", params={"q": query}, headers=who.a).json()["items"]
+        assert [m["counterparty"]["id"] for m in items] == [cp_id], query
+        assert items[0]["matched_by"] == "alias"
+
+
 def test_counterparty_search_ambiguous_pairs_and_unp(bank: Bank) -> None:
     who = bank.login()
     items = bank.http.get("/v1/counterparties", params={"q": "Стройдреву"}, headers=who.a).json()["items"]

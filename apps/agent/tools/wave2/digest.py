@@ -100,7 +100,8 @@ async def daily_digest(ctx: OpContext, args: DailyDigestInput) -> OpResult:  # n
         except ValueError:
             when = None
         if when is not None and when <= today and d.get("text"):
-            lines.append(texts.t("reminders.due", text=d["text"]))
+            # напоминание человека на сегодня — главное в сводке: сразу под заголовком, а не в конце списка
+            lines.insert(1, texts.t("reminders.due", text=d["text"]))
 
     if len(lines) <= 2 and not waiting:  # ни движений, ни документов, ни сроков — так и говорим
         lines.append(texts.t("digest.nothing"))

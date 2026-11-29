@@ -76,8 +76,7 @@
   min-width: 0;
   padding: 4px;
   border-radius: var(--radius-pill);
-  background: var(--color-surface);
-  box-shadow: inset 0 0 0 var(--border-thin) var(--color-border);
+  background: transparent;
 }
 
 .topnav__item {
@@ -186,12 +185,19 @@
   cursor: default;
 }
 
+/* Поле в шапке — кнопка, которая открывает разговор поверх страницы (запись человека 16:20, раздел А):
+   само поле ввода одно — в панели разговора. Широкое — главный элемент шапки, разделы банка — тихим текстом. */
 .askpill--button {
-  display: none;
+  display: flex;
+  max-width: 520px;
   border: 0;
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+.askpill--button:hover {
+  box-shadow: inset 0 0 0 var(--border-thin) var(--color-border-strong);
 }
 
 .topbar__tools {
@@ -300,17 +306,6 @@
   letter-spacing: 0.02em;
 }
 
-.client-menu__dot {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 10px;
-  height: 10px;
-  border: 2px solid var(--color-bg);
-  border-radius: 50%;
-  background: var(--color-brand);
-}
-
 .client-menu__panel {
   position: absolute;
   z-index: var(--z-overlay);
@@ -378,15 +373,6 @@
   display: none;
 }
 
-@media (max-width: 1279px) {
-  .askpill:not(.askpill--button) {
-    display: none;
-  }
-
-  .askpill--button {
-    display: flex;
-  }
-}
 
 @media (max-width: 1023px) {
   .app {
@@ -495,8 +481,9 @@
 }
 
 @media (max-width: 640px) {
-  /* На телефоне пульт сбоев — в меню профиля: шапке нужно место для «Спросить» */
-  .icon-button[data-role="faults"] {
+  /* На телефоне пульт сбоев — в меню профиля: шапке нужно место. Включён сбой — кнопка со счётчиком видна:
+     на показе сразу ясно, что банк сейчас «ломается» нарочно */
+  .icon-button[data-role="faults"]:not([data-active="true"]) {
     display: none;
   }
 }
@@ -514,6 +501,12 @@
 .app .service-panel__head {
   padding: var(--space-3) var(--space-5);
   background: var(--color-surface);
+  /* шапка служебной панели — цветом обычного текста: прежний инверсный цвет на светлой плитке пропадал (7.7) */
+  color: var(--color-text);
+}
+
+.app .service-panel__close {
+  color: var(--color-text-muted);
 }
 
 .app .service-panel__title {
@@ -528,4 +521,69 @@
   .topbar {
     padding: 0 var(--space-10);
   }
+}
+
+/* ---------- Помощник поверх страницы (work/HUMAN.md, 16:20, раздел А) ---------- */
+
+.chat-drawer {
+  position: fixed;
+  z-index: 40;
+  top: var(--layout-topbar);
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(520px, 100vw);
+  background: var(--color-bg);
+  border-left: var(--border-thin) solid var(--color-border);
+  box-shadow: var(--shadow-overlay);
+}
+
+.chat-drawer__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-5);
+  border-bottom: var(--border-thin) solid var(--color-border);
+}
+
+.chat-drawer__title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold, 600);
+}
+
+.chat-drawer__full {
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+
+.chat-drawer__full:hover {
+  color: var(--color-text);
+  text-decoration: underline;
+}
+
+.chat-drawer .assistant {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+@media (max-width: 640px) {
+  .chat-drawer {
+    top: 0;
+    width: 100vw;
+    border-left: 0;
+  }
+}
+
+/* поле ввода в панели — обычного размера: «крупное» поле — только на пустом экране помощника */
+.chat-drawer .composer[data-hero="true"] .composer__input {
+  font-size: var(--text-md);
+}
+
+.chat-drawer .composer[data-hero="true"] .composer__box {
+  padding: var(--space-2);
 }

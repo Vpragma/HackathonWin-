@@ -18,7 +18,7 @@ const withUnit = (f: Fact) => `${f.value}${f.unit ? ` ${f.unit}` : ""}`;
 
 /** Ответ «с картинкой»: у раскладки есть график, карточки, файлы или ссылка на экран банка. */
 export function isRichView(view: AgentResponse["view"]): view is View {
-  return Boolean(view && (view.chart || view.items?.length || view.files?.length || view.link_url));
+  return Boolean(view && (view.chart || view.items?.length || view.files?.length || view.link_url || view.more_text?.length));
 }
 
 /**
@@ -93,6 +93,11 @@ export function MoneyView({ answer, activeFact, onFact, onAsk, disabled }: { ans
                     </button>
                   ) : null}
                 </div>
+                {item.note_text ? (
+                  <p className="finding__note">
+                    <BankText value={item.note_text} />
+                  </p>
+                ) : null}
                 {details.length ? (
                   <details className="finding__details">
                     <summary>{t("money.view.details")}</summary>
@@ -118,6 +123,18 @@ export function MoneyView({ answer, activeFact, onFact, onAsk, disabled }: { ans
           })}
         </ul>
       ) : null}
+
+      {view.more_text?.length ? (
+        <ul className="money-view__list">
+          {view.more_text.map((line, i) => (
+            <li key={i}>
+              <BankText value={line} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {view.note_text ? <p className="money-view__note">{view.note_text}</p> : null}
 
       {view.files?.length || view.link_url ? (
         <div className="money-view__actions">

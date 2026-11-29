@@ -112,15 +112,33 @@ async def _resolve_counterparty(ctx: OpContext, raw: str | None) -> Counterparty
     return cp
 
 
+INVOICE_NUMBER_RE = re.compile(
+    r"(?<![а-яё])сч[её]т(?:у|а|ом)?\s+(?:№\s*|номер\s*)?(?P<number>(?:[a-zа-яё]{1,4}-?)?\d+(?:[-/]\w+)*)",
+    re.IGNORECASE,
+)
+
+
+def invoice_number_in(message: str | None) -> str | None:
+    """Номер счёта в словах человека: «по счёту ТИ-0640», «счёт № 418» — модель могла его не передать."""
+    m = INVOICE_NUMBER_RE.search(message or "")
+    return m.group("number") if m else None
+
+
 async def _find_invoice(
-    ctx: OpContext, cp: Counterparty, number: str | None, want_any: bool, invoice_id: str | None = None
+    ctx: OpContext,
+    cp: Counterparty,
+    number: str | None,
+    want_any: bool,
+    invoice_id: str | None = None,
+    amount: Decimal | None = None,
 ) -> tuple[Invoice | None, OpResult | None]:
-    """Счёт на оплату: по номеру или, если сумма не названа, — единственный неоплаченный этого получателя (Р-43).
+    """Счёт на оплату: по номеру; если сумма не названа — единственный неоплаченный этого получателя (Р-43); если
+    названа и ровно один неоплаченный счёт на эту сумму — он («оплати связь-онлайн 64,90»: назначение — из счёта).
 
     Несколько неоплаченных — вопрос с вариантами; ни одного — вернёмся к вопросу о сумме.
     """
-    number = ctx.session.resolved.get("invoice_number") or number
-    if not number and not want_any and not invoice_id:
+    number = ctx.session.resolved.get("invoice_number") or number or invoice_number_in(ctx.session.message)
+    if not number and not want_any and not invoice_id and amount is None:
         return None, None
     invoices = await ctx.gw.list_invoices("incoming", counterparty_id=cp.id)
     if invoice_id:
@@ -128,9 +146,13 @@ async def _find_invoice(
         if found is not None:
             return found, None
     if number:
-        clean = str(number).strip().lstrip("№ ").strip()
-        return next((i for i in invoices if i.number == clean), None), None
+        clean = str(number).strip().lstrip("№ ").strip().upper()
+        return next((i for i in invoices if i.number.upper() == clean), None), None
     unpaid = [i for i in invoices if i.status in ("unpaid", "partially_paid", "overdue")]
+    if not want_any:
+        # сумма названа: счёт берём, только если он один и на эту же сумму — иначе платёж без привязки к счёту
+        same = [i for i in unpaid if amount is not None and q(i.amount - i.paid_amount) == q(amount)]
+        return (same[0] if len(same) == 1 else None), None
     if len(unpaid) == 1:
         return unpaid[0], None
     if not unpaid:
@@ -324,6 +346,65 @@ async def purpose_options(ctx: OpContext, cp: Counterparty, account_id: str | No
                 )
     options.append(Option(id="other", label=texts.t("clarify.other"), payload={"action": "other"}))
     return options
+
+
+FOREIGN_AMOUNT_RE = re.compile(
+    r"(?<![\d.,])(?P<num>\d{1,3}(?:[ \u00a0]\d{3})+|\d+)(?:[.,](?P<frac>\d{1,2}))?\s*"
+    r"(?P<cur>бакс\w*|доллар\w*|долл\.?|usd|\$|евро|eur|€)(?![a-zа-яё])",
+    re.IGNORECASE,
+)
+
+
+def foreign_amount(message: str | None) -> tuple[Decimal, str] | None:
+    """«50 баксов», «100 евро», «200 USD» — сумма в валюте в словах человека: (сумма, код валюты) или None."""
+    m = FOREIGN_AMOUNT_RE.search(message or "")
+    if m is None:
+        return None
+    digits = re.sub(r"[ \u00a0]", "", m.group("num"))
+    value = Decimal(f"{digits}.{m.group('frac') or '0'}")
+    cur = m.group("cur").lower()
+    code = "EUR" if cur.startswith(("евро", "eur", "€")) else "USD"
+    return value, code
+
+
+async def _clarify_foreign_amount(ctx: OpContext, cp: Counterparty, value: Decimal, code: str) -> OpResult:
+    """Сумма названа в валюте, платёж — в BYN: один вопрос с пересчётом по курсу продажи банка."""
+    options: list[Option] = []
+    try:
+        rates, ev = await ctx.gw.tracked("get_fx_rates")
+        rate = next((r for r in rates if r.currency.value == code), None)
+    except BankError:
+        rate, ev = None, None
+    if rate is not None:
+        byn = q(value * rate.sell)
+        ctx.facts.money(
+            texts.label("fx_converted", amount=format_money(value, code)),
+            byn,
+            "BYN",
+            step=ctx.step_id,
+            event=ev,
+            source="calc",
+        )
+        options.append(
+            Option(
+                id="o1",
+                label=texts.t("clarify.amount.option_fx", byn=format_money(byn), amount=format_money(value, code)),
+                payload={"amount": f"{byn:.2f}"},
+            )
+        )
+    options.append(Option(id="other", label=texts.t("clarify.amount.option_byn"), payload={"action": "other"}))
+    question = texts.t("clarify.amount.question_fx", amount=format_money(value, code), counterparty=cp.name)
+    return OpResult(
+        status="clarification",
+        brief=question,
+        clarification=Clarification(
+            topic="amount",
+            question=question,
+            reason=texts.t("clarify.amount.why_fx"),
+            options=options,
+            operation="create_payment_draft",
+        ),
+    )
 
 
 def _clarify_amount(
@@ -584,7 +665,12 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         cp = cp.model_copy(update={"name": shown_name})
     raw_amount = ctx.session.resolved.get("amount") or args.amount
     invoice, invoice_question = await _find_invoice(
-        ctx, cp, args.invoice_number, want_any=raw_amount is None, invoice_id=args.invoice_id
+        ctx,
+        cp,
+        args.invoice_number,
+        want_any=raw_amount is None,
+        invoice_id=args.invoice_id,
+        amount=parse_amount(str(raw_amount)) if raw_amount else None,
     )
     if invoice_question is not None:
         return invoice_question
@@ -599,6 +685,10 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             invoice_id=invoice.id,
             known_iban=cp.iban,
         )
+    foreign = foreign_amount(ctx.session.message) if not ctx.session.resolved.get("amount") else None
+    if foreign is not None and invoice is None:
+        # «кинь 50 баксов ковалёву»: это не 50,00 BYN — пересчёт по курсу банка или сумма в BYN словами человека
+        return await _clarify_foreign_amount(ctx, cp, *foreign)
     said = _amounts_to_choose(ctx.session.message) if not ctx.session.resolved.get("amount") else []
     if len(said) >= 2:
         # «800 или 900, не помню» — сумму не угадываем, ни модель, ни код: вопрос с суммами человека

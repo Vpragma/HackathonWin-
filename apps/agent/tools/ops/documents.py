@@ -6,7 +6,9 @@
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 
 from pydantic import Field
 
@@ -109,6 +111,51 @@ async def _find_document(
     return None
 
 
+CANCEL_AMOUNT_RE = re.compile(
+    r"(?<![а-яё])(?:черновик\w*|плат[её]ж\w*|платежк\w*|документ\w*|перевод\w*)\s+(?:\w+\s+)?на\s+"
+    r"(?P<amount>\d{1,3}(?:[ \u00a0]\d{3})+|\d+)(?:[.,](?P<frac>\d{1,2}))?(?![\d.,]?\d)",
+    re.IGNORECASE,
+)
+
+
+def cancel_amount(message: str | None) -> Decimal | None:
+    """«Удали черновик на 150», «отмени платёж Савицкому на 150»: сумма документа, а не его номер (корпус, H-174)."""
+    m = CANCEL_AMOUNT_RE.search(message or "")
+    if m is None:
+        return None
+    try:
+        return Decimal(re.sub(r"[ \u00a0]", "", m.group("amount")) + "." + (m.group("frac") or "0"))
+    except InvalidOperation:
+        return None
+
+
+async def _by_amount(ctx: OpContext, amount: Decimal) -> tuple[Document, str | None] | OpResult | None:
+    """Неподписанный документ на эту сумму: один — он; несколько — тот, что подготовлен в этом разговоре, иначе
+    вопрос с вариантами; ни одного — None."""
+    docs, ev = await ctx.gw.tracked("list_documents")
+    same = [d for d in docs if d.status in EDITABLE_STATUSES and d.amount is not None and d.amount == amount]
+    ours = [d for d in same if d.id == ctx.session.last_document_id]
+    if len(same) == 1 or ours:
+        return (ours or same)[0], ev
+    if not same:
+        return None
+    options = [
+        Option(id=f"o{i}", label=f"№ {d.number} — {format_money(d.amount)}", payload={"document_id": d.id})
+        for i, d in enumerate(same[:5], start=1)
+    ]
+    return OpResult(
+        status="clarification",
+        brief=texts.t("clarify.reference.question"),
+        clarification=Clarification(
+            topic="reference",
+            question=texts.t("clarify.reference.question"),
+            reason=texts.t("clarify.reference.why"),
+            options=options,
+            operation="cancel_document",
+        ),
+    )
+
+
 def _not_found(query: str) -> OpResult:
     return OpResult(
         status="error",
@@ -142,16 +189,15 @@ def _describe(ctx: OpContext, doc: Document, ev: str | None, result: OpResult) -
             texts.label("reject_reason"), reason, step=ctx.step_id, event=ev, raw=doc.reject_reason.code.value
         )
         result.brief = texts.t("operations.get_document_status.brief_rejected", doc_number=doc.number, reason=reason)
-        lines = [result.brief]
+        first = result.brief
         rr = doc.reject_reason
         if rr.field:
-            # причина уже в первой строке — дальше только подробность: что именно не так (t55ce)
+            # причина уже в первой строке — к ней только подробность: что именно не так (t55ce). Одна строка с
+            # «Деньги не списаны.», вторая — реквизиты сейчас и следующий шаг (_rejected_next): до двух строк
             problem = texts.t_or(f"requisite_problems.{rr.details.get('reason')}", "") if rr.details else ""
             if problem:
-                lines.append(problem[:1].upper() + problem[1:].rstrip(".") + ".")
-        lines.append(texts.t_or("doc_status.REJECTED.not_debited", "Деньги не списаны."))
-        lines = [line for line in lines if line]
-        result.summary_lines = lines
+                first = f"{first.rstrip('.')}: {problem.rstrip('.')}."
+        result.summary_lines = [f"{first} {texts.t_or('doc_status.REJECTED.not_debited', 'Деньги не списаны.')}"]
     else:
         result.brief = texts.t(
             "operations.get_document_status.brief", doc_number=doc.number, status=status_label(doc.status)
@@ -338,6 +384,22 @@ async def _unsigned_for(ctx: OpContext, query: str) -> tuple[Document, str | Non
 
 
 async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult:
+    amount = cancel_amount(ctx.session.message) if not args.document_id else None
+    if amount is not None and (not args.number or Decimal(re.sub(r"\D", "", args.number) or "-1") == amount):
+        # «удали черновик на 150»: 150 — сумма, а не номер документа (модель могла передать её как номер)
+        hit = await _by_amount(ctx, amount)
+        if isinstance(hit, OpResult):
+            return hit
+        if hit is None:
+            return OpResult(
+                status="error",
+                brief=texts.t("operations.cancel_document.none_for_amount", amount=format_money(amount)),
+                error=explain_bank_error(
+                    BankError(BankErrorCode.NOT_FOUND, details={"entity": "document"}),
+                    values={"query": format_money(amount), "place": texts.t("search_places.documents")},
+                ),
+            )
+        args = args.model_copy(update={"number": None, "document_id": hit[0].id})
     found = await _find_document(ctx, args.number, args.document_id)
     if found is None and args.counterparty_query:
         found = await _unsigned_for(ctx, args.counterparty_query)

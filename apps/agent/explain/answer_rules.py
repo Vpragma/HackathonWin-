@@ -67,6 +67,17 @@ def line_limit(kind: str | None, ops: list[str] | None = None) -> int:
     return LINE_LIMITS.get(kind or "answer", 3)
 
 
+def split_head(text: str, limit: int) -> tuple[str, list[str]]:
+    """Шаблон по строкам: первые строки, которые укладываются в предел, — и остальные строки отдельно."""
+    lines = [ln for ln in (text or "").splitlines() if ln.strip()]
+    head: list[str] = []
+    for i, line in enumerate(lines):
+        if head and visual_lines("\n".join([*head, line])) > limit:
+            return "\n".join(head), lines[i:]
+        head.append(line)
+    return "\n".join(head), []
+
+
 def strip_preamble(text: str) -> str:
     """«Конечно! На счёте 4 870,40 BYN.» → «На счёте 4 870,40 BYN.»: первая строка — сам ответ."""
     stripped = PREAMBLE_RE.sub("", text or "", count=1)

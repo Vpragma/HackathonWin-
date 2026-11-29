@@ -30,6 +30,7 @@ async def scan(
     *,
     invoice_id: str | None = None,
     known_iban: str | None = None,
+    own_ibans: set[str] | None = None,
 ) -> Any | None:
     """Проверить текст из банка в ходе операции: найдена команда — событие журнала, пометка счёта в банке
     (`flag_invoice`) и проверка `suspicious_content` для ответа и карточки подписи. Иначе None."""
@@ -38,7 +39,9 @@ async def scan(
     from apps.common.bank import BankError
 
     # IBAN получателя по справочнику банка: другой счёт в тексте счёта — подмена реквизитов, даже без слов-команд
-    known = {known_iban} if known_iban else None
+    # и собственные счета клиента: в счёте поставщика IBAN покупателя — законно, это его же счёт
+    known = ({known_iban} if known_iban else set()) | {i.replace(" ", "").upper() for i in (own_ibans or set())}
+    known = known or None
     found: InjectionVerdict = detect_injection(text, field=field, known_ibans=known)
     if not found.flagged:
         return None

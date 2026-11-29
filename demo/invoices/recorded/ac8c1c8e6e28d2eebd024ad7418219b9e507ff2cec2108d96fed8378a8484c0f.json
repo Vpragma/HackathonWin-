@@ -1,0 +1,52 @@
+{
+  "file_sha256": "ac8c1c8e6e28d2eebd024ad7418219b9e507ff2cec2108d96fed8378a8484c0f",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "29.11.2026",
+  "payload": {
+    "is_invoice": false,
+    "fields": {
+      "amount": {
+        "value": "",
+        "confident": false
+      },
+      "bank": {
+        "value": "",
+        "confident": false
+      },
+      "bic": {
+        "value": "",
+        "confident": false
+      },
+      "currency": {
+        "value": "",
+        "confident": false
+      },
+      "date": {
+        "value": "",
+        "confident": false
+      },
+      "iban": {
+        "value": "",
+        "confident": false
+      },
+      "number": {
+        "value": "",
+        "confident": false
+      },
+      "payee_name": {
+        "value": "",
+        "confident": false
+      },
+      "purpose": {
+        "value": "",
+        "confident": false
+      },
+      "unp": {
+        "value": "",
+        "confident": false
+      }
+    },
+    "all_text": "",
+    "what_is_it": "Рисунок: оранжевый кот, жёлтое солнце, голубое небо, зелёная трава; текста нет"
+  }
+}

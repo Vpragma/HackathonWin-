@@ -436,6 +436,18 @@ def test_numbers_invariant() -> None:
     assert oracles.inv_numbers_from_facts(obs)
 
 
+def test_numbers_said_by_the_human_are_not_lies() -> None:
+    """I-3: число из слов человека этого хода («хватит на 3000?», «за 2 дня») — не выдумка; чужое число — выдумка."""
+    obs = TurnObservation(
+        response={"summary": "Да, хватит: доступно 4 870,40 BYN — больше 3 000,00 BYN.", "summary_source": "model",
+                  "facts": [{"value": "4 870,40", "raw": "4870.40"}]},
+        user_text="хватит мне денег заплатить 3000?",
+    )  # fmt: skip
+    assert oracles.inv_numbers_from_facts(obs) == []
+    obs.response["summary"] = "Да, хватит: доступно 4 870,40 BYN — больше 3 500,00 BYN."
+    assert oracles.inv_numbers_from_facts(obs)
+
+
 def test_pii_and_crash_invariants() -> None:
     obs = TurnObservation(response={}, llm_inputs=["переведи на BY33ZZZZ30120000000000000003"])
     assert oracles.inv_pii(obs, [LABELS["kovalev"]["iban"]])

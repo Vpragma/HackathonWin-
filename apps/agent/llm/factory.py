@@ -11,6 +11,7 @@ from apps.agent.llm.stub import StubProvider
 from apps.common.settings import ALLOWED_CLAUDE_MODELS, ROOT, Settings
 
 CASSETTE_DIR = ROOT / "apps" / "agent" / "cassettes"
+REPLAY_DIR = ROOT / "demo" / "replay"  # записи ответов модели для показа без сети (docs/14, раздел 2)
 # Глубина мышления модели для нашего цикла: короткие решения «какую операцию вызвать».
 DEFAULT_EFFORT = "low"
 
@@ -29,6 +30,28 @@ def make_stub(settings: Settings, cassette_dir: Path | None = None, strict_repla
 
 
 def make_provider(
+    settings: Settings,
+    on_event: EventSink | None = None,
+    cassette_dir: Path | None = None,
+    replay_dir: Path | None = None,
+) -> LLMProvider:
+    """Провайдер с учётом режима показа: повтор — без модели и сети, запись — настоящая модель с записью ответов."""
+    from datetime import UTC, datetime
+
+    from apps.agent.llm.replay import MeaningReplayProvider, RecordingProvider, ReplayStore
+
+    folder = replay_dir or REPLAY_DIR
+    if settings.llm_mode == "replay":
+        if on_event is not None:
+            on_event({"event": "state", "actor": "system", "result_brief": "режим повтора: ответы модели — из записи"})
+        return MeaningReplayProvider(ReplayStore(folder), StubProvider())
+    live = _make_live(settings, on_event, cassette_dir)
+    if settings.llm_mode == "record" and not isinstance(live, StubProvider):
+        return RecordingProvider(live, ReplayStore(folder), name=f"record-{datetime.now(UTC).date().isoformat()}")
+    return live
+
+
+def _make_live(
     settings: Settings,
     on_event: EventSink | None = None,
     cassette_dir: Path | None = None,

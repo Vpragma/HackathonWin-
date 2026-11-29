@@ -139,7 +139,12 @@ def run_scenario(scenario: Scenario, harness: Harness) -> ScenarioResult:
                         break
                     option_id = pick.get("id")
                 t0 = time.perf_counter()
-                obs = harness.send(text, option_id=option_id) if option_id else harness.send(text)
+                extra: dict[str, Any] = {}
+                if option_id:
+                    extra["option_id"] = option_id
+                if getattr(turn, "attach", None):
+                    extra["attach"] = turn.attach  # файл счёта ложится в разговор перед репликой
+                obs = harness.send(text, **extra)
                 res.turn_seconds.append(round(time.perf_counter() - t0, 2))
                 for e in obs.events:
                     if e.get("event") == "llm_call":

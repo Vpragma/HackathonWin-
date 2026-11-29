@@ -317,6 +317,10 @@ export type LinkLabel = string | null;
  */
 export type LinkUrl = string | null;
 /**
+ * Продолжение текста ответа строками списка под ним: длинный перечень из шаблона (числа в нём — те же, что прошли сверку, как в самом тексте)
+ */
+export type MoreText = string[];
+/**
  * Тихая строка под ответом: оговорка расчёта
  */
 export type NoteText1 = string | null;
@@ -332,6 +336,10 @@ export type TableFactIds = string[];
  * Строка «Итого»; считает код в Decimal
  */
 export type TotalFactId = string | null;
+/**
+ * Файл, приложенный к этой реплике (POST /v1/attachments): счёт на оплату PDF или фото
+ */
+export type AttachmentId = string | null;
 export type Channel1 = "web" | "telegram" | "voice" | "mcp";
 export type Message = string;
 /**
@@ -349,15 +357,27 @@ export type Fingerprint1 = string;
 export type ChallengeId = string | null;
 export type Code3 = string | null;
 export type Fingerprint2 = string;
+/**
+ * Файл счёта, по которому подготовлен документ
+ */
+export type AttachmentId1 = string | null;
 export type Checks1 = Check[];
 export type DocumentId1 = string;
 export type Facts1 = Fact[];
+/**
+ * Поля, взятые из файла счёта (docs/14): payee_name, iban, amount… — пометка «из счёта»
+ */
+export type FileFields = string[];
 export type Fingerprint3 = string;
 /**
  * Черновик изменился после проверок: их нужно пересчитать
  */
 export type Stale = boolean;
 export type TraceId1 = string | null;
+/**
+ * Поля из файла, в которых распознавание не уверено: карточка их выделяет
+ */
+export type UncertainFields = string[];
 export type CostUsd = string | null;
 export type EventId1 = string;
 /**
@@ -694,6 +714,7 @@ export interface ResponseView {
   items?: Items;
   link_label?: LinkLabel;
   link_url?: LinkUrl;
+  more_text?: MoreText;
   note_text?: NoteText1;
   period_text?: PeriodText;
   table_fact_ids?: TableFactIds;
@@ -757,6 +778,7 @@ export interface ViewItem {
  * via the `definition` "ChatRequest".
  */
 export interface ChatRequest {
+  attachment_id?: AttachmentId;
   channel?: Channel1;
   message?: Message;
   option_id?: OptionId;
@@ -789,12 +811,15 @@ export interface ConfirmSignRequest {
  * via the `definition` "DocumentChecks".
  */
 export interface DocumentChecks {
+  attachment_id?: AttachmentId1;
   checks?: Checks1;
   document_id: DocumentId1;
   facts?: Facts1;
+  file_fields?: FileFields;
   fingerprint: Fingerprint3;
   stale?: Stale;
   trace_id?: TraceId1;
+  uncertain_fields?: UncertainFields;
 }
 /**
  * Одно обращение к модели — для переключателя «Что видела модель» (GET /v1/traces/{trace_id}/llm).

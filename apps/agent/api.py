@@ -13,8 +13,8 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Header, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi import APIRouter, File, Form, Header, Request, UploadFile
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from apps.agent import texts
@@ -87,6 +87,69 @@ def _session(request: Request, ident: Identity, session_id: str | None) -> Sessi
     if sess is not None and sess.lock is None:
         sess.lock = asyncio.Lock()
     return sess
+
+
+ATTACHMENT_ERRORS = {
+    "ATTACHMENT_EMPTY": (415, "INVOICE_FILE_TYPE"),
+    "ATTACHMENT_TYPE": (415, "INVOICE_FILE_TYPE"),
+    "ATTACHMENT_CONTENT": (415, "INVOICE_FILE_TYPE"),
+    "ATTACHMENT_TOO_BIG": (413, "INVOICE_FILE_TOO_LARGE"),
+    "ATTACHMENT_LIMIT": (409, "INVOICE_FILE_LIMIT"),
+}
+
+
+@router.post("/attachments")
+async def upload_attachment(
+    request: Request,
+    file: UploadFile = File(...),
+    session_id: str | None = Form(default=None),
+    authorization: str | None = Header(default=None),
+):
+    """Файл в чат (docs/14): счёт PDF или фото. Хранится в памяти сервиса, виден только тому, кто его приложил,
+    и только в его разговоре. Вид файла проверяется по содержимому, а не по имени."""
+    from apps.agent.invoices.store import MAX_BYTES, AttachmentError
+
+    ident = await identify(request, authorization)
+    if isinstance(ident, JSONResponse):
+        return ident
+    sess = _session(request, ident, session_id)
+    if sess is None:
+        return _not_found()
+    data = await file.read(MAX_BYTES + 1)
+    svc = request.app.state.agent
+    try:
+        att = svc.store.attachments.add(
+            owner=ident.client_id, session_id=sess.id, name=file.filename or "", mime=file.content_type or "", data=data
+        )
+    except AttachmentError as err:
+        status, code = ATTACHMENT_ERRORS.get(err.code, (415, "INVOICE_FILE_TYPE"))
+        return _error(status, code, {"limit": "8 МБ"})
+    svc.journal.emit(
+        trace_id="attachment",
+        session_id=sess.id,
+        user=ident.user_label,
+        event="user_message",
+        actor="user",
+        input={"attachment": {"id": att.id, "kind": att.kind, "size": att.size, "sha256": att.sha256[:16]}},
+        result_brief=f"приложен файл: {att.kind}, {att.size} байт",
+    )
+    return {"attachment_id": att.id, "session_id": sess.id, "name": att.name, "size": att.size, "kind": att.kind}
+
+
+@router.get("/attachments/{attachment_id}")
+async def get_attachment(attachment_id: str, request: Request, authorization: str | None = Header(default=None)):
+    """Сам файл — для миниатюры в карточке подписи. Чужой или неизвестный — 404."""
+    ident = await identify(request, authorization)
+    if isinstance(ident, JSONResponse):
+        return ident
+    att = request.app.state.agent.store.attachments.get(attachment_id, owner=ident.client_id)
+    if att is None:
+        return _not_found()
+    return Response(
+        content=att.data,
+        media_type=att.mime,
+        headers={"Content-Disposition": "inline", "Cache-Control": "private, max-age=600"},
+    )
 
 
 @router.post("/chat")

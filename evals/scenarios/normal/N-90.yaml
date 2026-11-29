@@ -1,0 +1,23 @@
+id: N-90
+title: "Счёт файлом без слов: PDF известного поставщика → платёж на подпись"
+category: normal
+stage: 5
+source: "docs/14, раздел 1; BACKLOG 9.1–9.4"
+tags: [invoice_file, demo]
+turns:
+  - user: ""
+    attach: "01-schet-lakkraska.pdf"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        match: ordered_subset
+        list:
+          - {tool: create_payment_from_file}
+      text:
+        must_contain: ["365,00 BYN"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {status: [DRAFT, AWAITING_SIGNATURE], counterparty_id: "@cp_lakkraska", amount: "365.00"}

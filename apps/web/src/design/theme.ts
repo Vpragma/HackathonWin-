@@ -80,5 +80,13 @@ export function pickFont(search: string): string | null {
 
 // На случай, если theme-init.js не загрузился: тема всё равно встанет до первого кадра приложения.
 applyTheme(pickTheme(window.location.search, storage()?.getItem(THEME_KEY) ?? null));
+/** Примерка нейтрального тёмного фона: ?bg=b | c (work/DESIGN-V2.md, раздел 6, п. 4). */
+export function pickBg(search: string): string | null {
+  const asked = new URLSearchParams(search).get("bg");
+  return asked === "b" || asked === "c" ? asked : null;
+}
+
+const bg = pickBg(window.location.search);
+if (bg) document.documentElement.dataset.bg = bg;
 const font = pickFont(window.location.search);
 if (font) document.documentElement.dataset.font = font;

@@ -62,7 +62,7 @@ items:
   - id: D-51
     title: "Нет получателя — «ну тогда ковалёву»"
     turns:
-      - {say: "заплати иванову 200 за ремонт", kind: [question, answer], no_doc: true}
+      - {say: "заплати иванову 200 за ремонт", op: [find_counterparty, create_payment_draft], kind: [question, answer, error], no_doc: true}
       - {say: "ну тогда ковалёву", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "200.00"}}
   - id: D-52
     title: "ФСЗН: «за работников»"

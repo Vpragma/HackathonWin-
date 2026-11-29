@@ -10,7 +10,9 @@
 
 :root {
   /* ---------- Линии маршрута: до подписи и после ---------- */
-  --line-prepared: dashed;  /* подготовил помощник, деньги не двигались */
+  /* значок «внимание» для плашек: маска, цвет задаёт тон (ui.css, .notice::before) */
+  --icon-alert: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7.5v5.5M12 16.5v.01'/%3E%3C/svg%3E");
+  --line-prepared: solid;  /* подготовил помощник, деньги не двигались */
   --line-done: solid;       /* после подписи человека */
   --line-width: 2px;
   --line-width-done: 3px;
@@ -68,8 +70,8 @@
   --radius-sm: 12px;    /* поля, мелкие кнопки */
   --radius-md: 16px;    /* строки-плитки, кнопки */
   --radius-lg: 24px;    /* плитки-виджеты */
-  --radius-xl: 28px;    /* карточка подписи, большие плитки, «телефон» */
-  --radius-pill: 999px; /* «таблетки», поле «Спросить», круглые кнопки */
+  --radius-xl: 24px;    /* карточка подписи, большие плитки, «телефон» — как плитка */
+  --radius-pill: 12px;  /* бывшие «таблетки»: подсказки, меню, поле в шапке — прямоугольные (запись 16:20, п. 5) */
   --border-thin: 1px;
   --border-thick: 2px;
   --border-human: 2px;

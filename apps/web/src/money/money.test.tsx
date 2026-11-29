@@ -61,7 +61,8 @@ describe("экраны «Деньги под контролем»", () => {
   it("«Аналитика»: категории графиком и таблицей, нажатие на строку открывает операции", async () => {
     const user = await openScreen(t("nav.analytics"));
     const cat = await screen.findByRole("region", { name: t("money.analytics.by_category") });
-    expect(await within(cat).findByText("622,10 BYN")).toBeInTheDocument();
+    // итог — в центре кольца (над графиком категорий он больше не повторяется), строки графика — по категориям
+    expect(await within(cat).findByText("412,00 BYN")).toBeInTheDocument();
     await user.click(within(cat).getByRole("button", { name: /Поездки/ }));
     const ops = await screen.findByRole("region", { name: t("money.operations_of", { name: "Поездки" }) });
     expect(within(ops).getByText("Авиакасса «Крыло»")).toBeInTheDocument();
@@ -69,6 +70,7 @@ describe("экраны «Деньги под контролем»", () => {
     await user.click(within(cat).getByRole("button", { name: t("money.view_table") }));
     expect(within(cat).getByRole("table", { name: t("money.analytics.by_category") })).toBeInTheDocument();
     expect(within(cat).getByRole("rowheader", { name: "Поездки" })).toBeInTheDocument();
+    expect(within(cat).getByText("622,10 BYN")).toBeInTheDocument(); // «Итого» таблицы
     // находки экономии: кнопка действия ведёт в чат
     const save = screen.getByRole("region", { name: t("money.savings.title") });
     expect(await within(save).findByText("≈ 279,68 BYN в год")).toBeInTheDocument();

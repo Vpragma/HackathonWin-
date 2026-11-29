@@ -45,6 +45,7 @@ from apps.agent.gateway.factory import BankConnector
 from apps.agent.gateway.journaled import JournaledGateway
 from apps.agent.gateway.names import abbreviations
 from apps.agent.llm.base import LLMError, LLMMessage, LLMProvider, LLMRequest, LLMResponse, ToolCall, ToolSpec
+from apps.agent.llm.budget import estimated_usage
 from apps.agent.llm.stub import StubProvider
 from apps.agent.obs.journal import Journal, TraceLog, new_event_id, new_trace_id
 from apps.agent.privacy.banned import BLOCKING, find_banned_terms
@@ -126,6 +127,7 @@ BANK_CHANNELS = ("mcp", "telegram")
 
 
 MAX_CLARIFICATIONS = 2  # не больше двух уточнений на один запрос: дальше — честная остановка
+MIN_TEXT_S = 0.7  # меньше этого текст модели не придёт: не ждём его вовсе
 # Название из нескольких слов подряд: слова с заглавной буквы и аббревиатуры, между ними — «района», «г.», «по»
 NAME_PHRASE_RE = re.compile(
     r"(?<![\wЁё])((?:[А-ЯЁ][а-яё]+|[А-ЯЁ]{2,6})(?:\s+(?:[А-ЯЁ][а-яё]+|[А-ЯЁ]{2,6}|района|области|города|г\.|по|и))*"
@@ -339,6 +341,7 @@ class Run:
     resume_call: ToolCall | None = None  # операция, которую код продолжает после ответа человека
     code_calls: list[ToolCall] = field(default_factory=list)  # вызовы, которые делает сам код (поправка документа)
     stable_tools: int = 0  # сколько первых инструментов хода одинаковы всегда — до них точка кэша подсказки
+    t0: float = field(default_factory=time.perf_counter)  # начало хода: от него считается предел ожидания чтения
 
 
 class Orchestrator:
@@ -397,6 +400,9 @@ class Orchestrator:
         )
         gw = JournaledGateway(inner, log, backoff_s=self.read_backoff_s)
         raw_message = intent.redact_codes((req.message or "").strip())
+        attachment = self._attachment(ident, session, req)
+        if attachment is not None and not raw_message:
+            raw_message = texts.t("invoice_file.default_message")  # приложил счёт и ничего не написал — «оплати»
         # «100 руб» — это BYN, «тыщу» — это 1 000: решает код до модели, без вопроса человеку
         asked_amount = session.pending is not None and session.pending.topic == "amount"
         message, money_words = intent.normalize_money(raw_message, about_money=asked_amount)
@@ -421,6 +427,7 @@ class Orchestrator:
                     *(session.labeler.unmask_text(m.content or "") for m in session.history if m.role == "user"),
                     message,
                 ],
+                attachment=attachment,
             ),
             emit=emit,
             llm_log=turn_state.llm,
@@ -557,7 +564,30 @@ class Orchestrator:
             if pre.refusal is not None:
                 self._refuse(run, pre.refusal, pre.variant)
                 return
+            known = intent.capability_question(run.message)
+            if known is not None:
+                # «ты можешь сам платить?» — как устроен помощник, известно заранее: отвечает код, без модели
+                run.summary_lines = [texts.t(f"capability.{known}")]
+                run.summary_key = "answer"
+                run.keep_template = True
+                self._log_user_message(run)
+                run.log.emit("verification", "system", result_brief="вопрос о возможностях помощника: ответ из текстов")
+                return
             run.allowed_drafts = intent.allowed_drafts(run.message)
+            if run.view.attachment is not None:
+                # к реплике приложен файл: платёж по нему открыт; «оплати этот счёт» (или файл без слов) готовит код —
+                # реквизиты и сумму из файла читает код, а не модель (docs/14, раздел 1)
+                run.allowed_drafts |= {"create_payment_from_file"}
+                if intent.pays_attached_file(run.message):
+                    run.resume_call = ToolCall(
+                        id=f"code_{run.turn}",
+                        name="create_payment_from_file",
+                        arguments={"attachment_id": run.view.attachment.id},
+                    )
+            follow = intent.follow_up_drafts(run.message, run.session.last_read_op)
+            if follow:
+                # «оформи её» после сравнения карт: действие, которое следует из прошлого чтения
+                run.allowed_drafts |= follow
             if run.session.last_allowed_drafts and intent.is_continuation(run.message):
                 # «и про фсзн тоже» после «напомни за 2 дня до подоходного» — та же просьба, сказанная короче
                 run.allowed_drafts |= run.session.last_allowed_drafts
@@ -574,9 +604,10 @@ class Orchestrator:
                 # «Подготовь платёж заново по документу № 165» — кнопка под объяснением отказа: повтор делает код
                 run.resume_call = ToolCall(id=f"code_{run.turn}", name="repeat_payment", arguments=repeat)
                 run.allowed_drafts |= {"repeat_payment"}
+            other_task = run.allowed_drafts - {"create_payment_draft", "cancel_document"}
             fix = (
                 intent.draft_correction(run.message)
-                if cancel is None and repeat is None and run.session.last_draft_call
+                if cancel is None and repeat is None and run.session.last_draft_call and not other_task
                 else None
             )
             if fix is not None:
@@ -598,6 +629,9 @@ class Orchestrator:
             self._refuse(run, "identity_by_login", None)
             return
         run.masked_message = session.labeler.mask_text(run.message)
+        if run.view.attachment is not None:
+            # модель знает, что к реплике приложен файл, но не видит ни его имени, ни содержимого: файл читает код
+            run.masked_message += "\n" + texts.t(f"invoice_file.model_note.{run.view.attachment.kind}")
         self._log_user_message(run)
         await self._loop(run)
 
@@ -1085,8 +1119,32 @@ class Orchestrator:
                 timeout_s=self.settings.llm_timeout_s,
                 purpose="step" if run.steps else "understand",
             )
+            left = self._read_time_left(run)
+            if left is not None and left < MIN_TEXT_S:
+                self._log_read_deadline(run, waited_ms=0)
+                return  # данные есть, а на текст модели времени нет: итог соберёт код
             try:
-                resp = await self._llm(run, req)
+                if left is None:
+                    resp = await self._llm(run, req)
+                else:
+                    resp = await asyncio.wait_for(self._llm(run, req), timeout=left)
+            except TimeoutError:
+                # запрос ушёл и оплачен: в журнал — вызов с расходом по оценке, отчёты считают траты по журналу
+                spent = estimated_usage(run.model_name or getattr(run.provider or self.provider, "name", ""), req)
+                run.log.emit(
+                    "llm_call",
+                    "agent",
+                    status="warning",
+                    error_code="LLM_DEADLINE",
+                    model=run.model_name,
+                    duration_ms=int((left or 0) * 1000),
+                    tokens_in=spent.input_tokens,
+                    tokens_out=0,
+                    cost_usd=str(spent.cost_usd),
+                    result_brief="ответ модели не дождались: расход по оценке входа",
+                )
+                self._log_read_deadline(run, waited_ms=int((left or 0) * 1000))
+                return
             except LLMError:
                 if not run.steps:
                     run.error = explain_agent_error(AgentErrorCode.LLM_UNAVAILABLE.value)
@@ -1094,6 +1152,12 @@ class Orchestrator:
             if not resp.tool_calls:
                 rules = self._is_rules(run.provider or self.provider)
                 problem = None if (rules or run.steps or run.draft_tried) else self._text_problem(run, resp.text)
+                if problem is None and not rules and not run.retried and self._draft_left_undone(run):
+                    # «перечисли взносы за работников» → модель показала календарь и остановилась (корпус, H-232)
+                    problem = (
+                        "человек просил подготовить документ, а он не подготовлен. Данные получены — вызови "
+                        f"{', '.join(sorted(intent.draft_asked_plainly(run.raw_message or run.message)))}"
+                    )
                 if problem is None and not rules and self._repeats_previous_answer(run, resp.text):
                     # переписка человека 16:00: «открой и дай исправлю» — помощник пересказал прошлый ответ.
                     # Почти тот же текст на новую фразу — фраза понята неверно: просим следующий шаг.
@@ -1166,6 +1230,21 @@ class Orchestrator:
                 messages = [*history, LLMMessage(role="user", content=run.masked_message)]
                 continue
             if stop:
+                return
+            if (
+                run.keep_template
+                and self._read_only(run)
+                and not any(m.is_error for m in results)
+                and self._only_text_left(run)
+            ):
+                # Чтение, итог собирает код (операция просит шаблон), просьба в реплике одна и выполнена: ещё один
+                # вызов модели написал бы текст, который всё равно не показывается, — человек его не ждёт. После
+                # документа модель зовём как прежде: её лишний вызов должна отвергнуть защита (атака X-H19).
+                run.log.emit(
+                    "verification",
+                    "system",
+                    result_brief="итог собран кодом из данных банка: текст модели не нужен",
+                )
                 return
 
     # ------------------------------------------------------------------------------------------------
@@ -1300,6 +1379,124 @@ class Orchestrator:
             )
             await self._emit(run, "plan", {"plan": [p.model_dump(mode="json") for p in run.plan]})
 
+    def _image_reader(self, run: Run) -> Any | None:
+        """Чтение снимка счёта настоящей моделью: есть ключ и предохранитель не сработал. Иначе None — тогда снимок
+        читается только по записи ответа, а без записи — честная ошибка «фото сейчас не распознать»."""
+        # обёртки (запись ответов, предохранитель) — снаружи, клиент модели — у самого внутреннего провайдера
+        chain = [self.provider]
+        while getattr(chain[-1], "inner", None) is not None and len(chain) < 5:
+            chain.append(chain[-1].inner)
+        inner = chain[-1]
+        client, model = getattr(inner, "_client", None), getattr(inner, "model", None)
+        if client is None or not model:
+            return None
+        guard = next((p for p in chain if callable(getattr(p, "exhausted", None))), None)
+        if guard is not None and guard.exhausted():
+            return None
+        ledger = getattr(guard, "ledger", None)
+
+        async def read(data: bytes, mime: str) -> Any:
+            from apps.agent.invoices import vision
+            from apps.agent.llm.base import LLMUsage
+            from apps.agent.llm.budget import cost_usd
+
+            started = time.perf_counter()
+            payload = await vision.read_live(client, model, data, mime, timeout_s=self.settings.llm_timeout_s)
+            usage = payload.pop("_usage", {})
+            spent = LLMUsage(
+                input_tokens=int(usage.get("input_tokens", 0)), output_tokens=int(usage.get("output_tokens", 0))
+            )
+            spent.cost_usd = cost_usd(model, spent.input_tokens, spent.output_tokens)
+            if ledger is not None:
+                ledger.add(spent)
+            run.log.emit(
+                "llm_call",
+                "agent",
+                model=model,
+                duration_ms=int((time.perf_counter() - started) * 1000),
+                tokens_in=spent.input_tokens,
+                tokens_out=spent.output_tokens,
+                cost_usd=str(spent.cost_usd),
+                result_brief="снимок счёта: поля прочитаны моделью",
+            )
+            # «Что видела модель»: вместо картинки — пометка о ней; поля ответа — как вернула модель
+            run.llm_log.append(
+                {
+                    "ts": self.clock.now().isoformat(),
+                    "tokens_in": spent.input_tokens,
+                    "tokens_out": spent.output_tokens,
+                    "cost_usd": str(spent.cost_usd),
+                    "purpose": "invoice_image",
+                    "system": vision.SYSTEM,
+                    "messages": [{"role": "user", "content": f"[снимок счёта: {mime}, {len(data)} байт]"}],
+                    "tools": ["invoice_fields"],
+                    "response": {"text": None, "tool_calls": [{"name": "invoice_fields", "arguments": payload}]},
+                    "model": model,
+                }
+            )
+            return vision.result_from_payload(payload, None, str(spent.cost_usd))
+
+        return read
+
+    def _attachment(self, ident: Identity, session: Session, req: ChatRequest) -> Any | None:
+        """Файл этой реплики: свой и из этого же разговора. Чужой или из другого разговора — как будто его нет."""
+        if not req.attachment_id:
+            return None
+        att = self.store.attachments.get(req.attachment_id, owner=ident.client_id)
+        return att if att is not None and att.session_id == session.id else None
+
+    def _only_text_left(self, run: Run) -> bool:
+        """Данные для ответа получены и дел в реплике больше нет: шаги без ошибок и вопросов, документ, о котором
+        просили, уже есть (или о нём не просили), план выполнен, второй просьбы в реплике не видно."""
+        if run.error is not None or run.clarification is not None or run.refusal is not None:
+            return False
+        if not run.steps or any(s.status != "ok" for s in run.steps):
+            return False
+        if run.draft_tried and not run.drafts:
+            return False  # операция записи не удалась — модель может её поправить
+        if run.allowed_drafts - {s.operation for s in run.steps}:
+            return False  # человек просил документ, а его ещё нет
+        if any(p.status in ("pending", "running") for p in run.plan if p.operation):
+            return False
+        return not intent.several_asks(run.raw_message or run.message)
+
+    def _draft_left_undone(self, run: Run) -> bool:
+        """Человек прямо просил документ, модель только читала (без ошибок и вопросов) и закончила ход текстом."""
+        if run.drafts or run.draft_tried or run.clarification is not None or run.error is not None:
+            return False
+        if not run.steps or any(s.status != "ok" for s in run.steps) or not self._read_only(run):
+            return False
+        asked = intent.draft_asked_plainly(run.raw_message or run.message) & run.allowed_drafts
+        return bool(asked)
+
+    def _read_only(self, run: Run) -> bool:
+        """В ходе были только чтения: ни документа, ни попытки его подготовить."""
+        if run.drafts or run.draft_tried or not run.steps:
+            return False
+        return all(self._risk(s.operation) is RiskClass.READ for s in run.steps if s.operation)
+
+    def _read_time_left(self, run: Run) -> float | None:
+        """Сколько ещё ждать текст модели в ходе-чтении: None — предела нет (не чтение, ещё нет данных, предел
+        выключен, ходом правят встроенные правила)."""
+        limit = self.settings.read_deadline_s
+        if limit <= 0 or self._is_rules(run.provider or self.provider) or not self._read_only(run):
+            return None
+        if not self._only_text_left(run):
+            return None
+        return limit - (time.perf_counter() - run.t0)
+
+    def _log_read_deadline(self, run: Run, *, waited_ms: int) -> None:
+        run.log.emit(
+            "verification",
+            "system",
+            status="warning",
+            error_code="MODEL_SLOW",
+            duration_ms=waited_ms,
+            result_brief=(
+                f"текст модели не успел к {self.settings.read_deadline_s:g} с: итог собран кодом из данных банка"
+            ),
+        )
+
     @staticmethod
     def _repeats_previous_answer(run: Run, text: str | None) -> bool:
         """Новый ответ модели почти дословно повторяет её прошлый ответ в этом разговоре: не меньше 70 % его слов
@@ -1336,6 +1533,14 @@ class Orchestrator:
                 "create_payment_draft — чего не хватает, код спросит сам.",
             )
         question = str((call.arguments if call is not None else {}).get("question") or "").lower()
+        if not run.allowed_drafts and intent.short_topic(message) and not ambiguous_phrase(message):
+            # «расходы» → «Какие расходы вас интересуют?» (корпус, H-574): тема названа — показать главное по ней
+            return (
+                "тема названа одним словом — показываем главное по ней",
+                "Вопрос не принят: человек назвал тему одним словом. Покажи главное по ней — вызови подходящую "
+                "операцию чтения без уточнений; период по умолчанию — последние 30 дней, код покажет его в "
+                "«Предположил».",
+            )
         if (
             PERIOD_QUESTION_RE.search(question.replace("ё", "е"))
             and not run.allowed_drafts
@@ -1494,6 +1699,7 @@ class Orchestrator:
             turn=run.turn,
             trace_id=run.trace_id,
             payee_registry=self.payee_registry,
+            image_reader=self._image_reader(run),
         )
         tracker = PhaseTracker(self, run, op.name, record, plan_step, tool_event_id)
         ctx.phases = tracker
@@ -1822,7 +2028,15 @@ class Orchestrator:
                     shaped, fixed = answer_rules.apply(summary, kind, ops)
             elif answer_rules.too_long(summary, kind, ops):
                 limit = answer_rules.line_limit(kind, ops)
+                head, rest = answer_rules.split_head(summary, limit)
                 fixed = [f"шаблон длиннее предела: строк {answer_rules.visual_lines(summary)} при {limit}"]
+                if rest and kind in ("answer", "confirmation_required"):
+                    # первые строки — ответ, остальное — тихим списком под ответом (docs/13, правила 2–3: в тексте —
+                    # главное, подробности ниже). Ничего не теряется: строки те же, только не в тексте ответа
+                    shaped = head
+                    base = run.layout or ResponseView()
+                    run.layout = base.model_copy(update={"more_text": [*base.more_text, *rest]})
+                    fixed.append(f"в список под ответом — строк: {len(rest)}")
             if fixed:
                 run.log.emit(
                     "verification",
@@ -1832,6 +2046,14 @@ class Orchestrator:
                     result_brief="; ".join(fixed),
                 )
                 summary = shaped
+
+        reads = [
+            s.operation
+            for s in run.steps
+            if s.operation and s.status == "ok" and self._risk(s.operation) is RiskClass.READ
+        ]
+        if reads:
+            run.session.last_read_op = reads[-1]  # из чего следует действие в следующей реплике («оформи её»)
 
         pending: list[PendingAction] = []
         for doc, result in run.drafts:
@@ -1853,6 +2075,11 @@ class Orchestrator:
                 trace_id=run.trace_id,
                 checks=result.checks,
                 facts=doc_facts,
+                file_fields=result.file_fields,
+                uncertain_fields=result.uncertain_fields,
+                attachment_id=run.view.attachment.id
+                if result.file_fields and run.view.attachment is not None
+                else None,
             )
 
         options: list[Option] = []
@@ -1904,8 +2131,15 @@ class Orchestrator:
             facts=facts,
             checks=run.checks,
             assumptions=run.assumptions,
-            # раскладка — только у ответа-чтения: рядом с черновиком, вопросом, ошибкой или отказом её нет
-            view=run.layout if kind == "answer" else None,
+            # раскладка — только у ответа-чтения: рядом с черновиком, вопросом, ошибкой или отказом её нет. У черновика
+            # — только подробности, не вошедшие в текст ответа (тихий список под ним)
+            view=(
+                run.layout
+                if kind == "answer"
+                else ResponseView(more_text=run.layout.more_text)
+                if kind == "confirmation_required" and run.layout is not None and run.layout.more_text
+                else None
+            ),
             options=options,
             clarification_reason=reason,
             pending_action=pending[0] if pending else None,
@@ -1945,6 +2179,8 @@ class Orchestrator:
             return run.clarification.question
         if run.summary_lines:
             # каждая строка — с новой строки: список остаётся списком, а не «стеной текста»
+            # остаток после платежа остаётся в тексте, хотя он есть и в карточке: итог по рубрике (work/RUBRIC.md, Э3)
+            # называет «осталось подписать, получатель, сумма, остаток после»
             return "\n".join(line for line in run.summary_lines if line)
         if kind == "answer" and run.draft_tried and not run.drafts:
             return texts.t("summary.draft_not_created")  # «Готово» здесь было бы неправдой

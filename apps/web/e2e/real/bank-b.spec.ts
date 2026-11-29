@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import { ask, login, logout, openAssistant, openBank, snap } from "./bank";
+import { ask, goTo, login, logout, openAssistant, openBank, snap } from "./bank";
 
 // Пункт 3.8: второй банк с другим форматом API. Интернет-банк тот же, помощник тот же — меняется банк:
 // помощник ходит к нему через другой адаптер (/open-api/v2, свои имена полей, деньги числом, свои статусы).
@@ -79,11 +79,12 @@ test("банк Б: вход во второй банк → остаток из �
   expect(["ACCEPTED", "EXECUTED"]).toContain(paid[0].status);
 
   // 5. разделы банка работают на данных второго банка: аналитика, кредит и «Что умеет помощник»
-  await page.locator('a[href="/analytics"]:visible').first().click();
+  await goTo(page, "/analytics");
   await expect(page.getByRole("heading", { level: 1, name: "Аналитика" })).toBeVisible();
   await expect(page.locator(".bars__button").first()).toBeVisible({ timeout: 15_000 });
-  await page.locator('a[href="/loans"]:visible').first().click();
-  await expect(page.getByRole("heading", { level: 1, name: "Кредит" })).toBeVisible();
+  // кредит — вкладка «Продуктов»
+  await goTo(page, "/products?tab=credit");
+  await expect(page.getByRole("heading", { level: 1, name: "Продукты" })).toBeVisible();
   await expect(page.locator(".loan__grid").first()).toBeVisible({ timeout: 15_000 });
   await page.goto("/capabilities");
   await expect(page.getByRole("region", { name: "С чем работает" }).locator('li[data-active="true"]')).toContainText("Учебный банк Б");

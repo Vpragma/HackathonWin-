@@ -95,16 +95,38 @@ export async function openSection(page: Page, name: string | RegExp): Promise<vo
   await page.getByRole("link", { name, exact: typeof name === "string" }).filter({ visible: true }).first().click();
 }
 
+/** Переход внутри приложения по адресу (без перезагрузки: пропуск и разговор остаются). */
+export async function goTo(page: Page, path: string): Promise<void> {
+  await page.evaluate((to) => {
+    window.history.pushState({}, "", to);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, path);
+}
+
 /** Главный экран: остаток, «Ждут подписи», ближайшие платежи. */
 export async function openBank(page: Page, _info?: TestInfo): Promise<void> {
   await openSection(page, "Главная");
 }
 
-/** Экран помощника: разговор и поле «Сообщение помощнику». */
+/**
+ * Разговор с помощником: на телефоне — кнопка «Помощник» в нижнем меню (раздел на весь экран); на большом экране —
+ * поле в шапке открывает панель поверх страницы; на главной поле шапки нет — открываем раздел «Помощник» адресом
+ * из ссылки панели или кнопкой поля.
+ */
 export async function openAssistant(page: Page, _info?: TestInfo): Promise<void> {
-  if (await page.getByLabel("Сообщение помощнику").isVisible()) return;
-  await openSection(page, "Помощник");
-  await expect(page.getByLabel("Сообщение помощнику")).toBeVisible();
+  const input = page.getByLabel("Сообщение помощнику");
+  if (await input.isVisible()) return;
+  const tab = page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Помощник", exact: true });
+  if (await tab.isVisible()) await tab.click();
+  else {
+    const pill = page.getByRole("button", { name: "Открыть разговор с помощником" });
+    if (await pill.isVisible()) await pill.click();
+    else await page.evaluate(() => {
+      window.history.pushState({}, "", "/assistant");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+  }
+  await expect(input).toBeVisible();
 }
 
 /** Реплика в чат и ожидание итога (последняя реплика перестала «работать»). */

@@ -154,8 +154,11 @@ NO_VERB_PAY_RE = re.compile(
 QUESTION_WORD_RE = re.compile(r"(?<![а-я])(сколько|когда|какой|какая|какие|что|почему|где|кто|чем|зачем)(?![а-я])")
 
 
-def payment_asked(text: str) -> bool:
-    """Просьба подготовить платёж, сказанная без «заплати»: транслитом, по-английски, «сделай оплату», без глагола."""
+def payment_asked(text: str, *, verbless: bool = True) -> bool:
+    """Просьба подготовить платёж, сказанная без «заплати»: транслитом, по-английски, «сделай оплату», без глагола.
+
+    `verbless=False` — без признака «сумма и получатель без глагола»: пока вопрос ждёт ответа, «за ноябрь 250» —
+    скорее ответ, чем новое дело."""
     from apps.agent.tools.payee_match import is_latin, to_cyrillic
 
     raw = (text or "").strip()
@@ -171,7 +174,98 @@ def payment_asked(text: str) -> bool:
             return True
     if PAY_NOUN_RE.search(low):
         return True
-    return bool(NO_VERB_PAY_RE.match(_squash(raw)) and (user_amounts(raw) or find_amounts_words(raw)))
+    if NO_VERB_PAY_RE.match(_squash(raw)) and (user_amounts(raw) or find_amounts_words(raw)):
+        return True
+    return verbless and verbless_payment(raw)
+
+
+# Слова чтения: с ними реплика без глагола — вопрос о данных, а не платёж («остаток 800», «лимит 5000»)
+READ_WORDS_RE = re.compile(
+    r"(?<![а-яё])(покажи|дай|глянь|посмотри|проверь|скажи|подскажи|найди|сравни|выгрузи|скачай|сформируй|выписк\w*"
+    r"|остат\w*|баланс\w*|курс\w*|лимит\w*|тариф\w*|реквизит\w*|справк\w*|расход\w*|доход\w*|отч[её]т\w*"
+    r"|истори\w*|статус\w*|прогноз\w*|минимальн\w*|всегда|никогда|правил\w*)(?![а-яё])"
+)
+
+
+# Тема одним-двумя словами: «расходы», «курс», «мои лимиты» — показать главное по ней, а не спрашивать «какие?»
+SHORT_TOPIC_RE = re.compile(
+    r"(?<![а-яё])(расход\w*|траты|доход\w*|поступлени\w*|остат\w*|баланс\w*|курс\w*|лимит\w*|тариф\w*"
+    r"|реквизит\w*|выписк\w*|истори\w*|прогноз\w*|долг\w*|должник\w*|налог\w*|кредит\w*|подписк\w*|карт[аыу]"
+    r"|сч[её]та|обязательн\w*)(?![а-яё])"
+)
+
+
+def short_topic(text: str) -> bool:
+    """Реплика — тема в одно-три слова без вопроса о частностях: «расходы», «курс валют», «мои лимиты»."""
+    low = spoken(text)
+    words = re.findall(r"[а-яёa-z0-9]+", low)
+    return 1 <= len(words) <= 3 and bool(SHORT_TOPIC_RE.search(low)) and not user_amounts(text)
+
+
+# Глаголы других дел: с ними реплика — не платёж без глагола
+OTHER_VERB_RE = re.compile(
+    r"(?<![а-яё])(купи|продай|обменяй|поменяй|конвертируй|закажи|оформи|открой|закрой|заблокируй|разблокируй"
+    r"|выпусти|перевыпусти|выстави|напомни|поставь|сними|давай|переспрашивай|спрашивай|уточняй|запрети|разреши"
+    r"|подключи|отключи|смени|измени|продли|погаси|внеси|сократи|уменьши|перейди|запомни)(?![а-яё])"
+)
+
+# Действие сразу после чтения: «оформи её» после сравнения карт, «купи 200 по этому курсу» после курса, «давай
+# сократим срок» после сведений о кредите. Чтение называет, какой документ из него следует (Р-19: просьба человека
+# открывает только этот документ).
+FOLLOW_UPS: dict[str, frozenset[str]] = {
+    "compare_cards": frozenset({"order_card"}),
+    "list_cards": frozenset({"order_card", "manage_card"}),
+    "get_fx_rates": frozenset({"create_fx_order"}),
+    "get_loan_info": frozenset({"create_loan_repayment"}),
+    "get_tariffs_and_limits": frozenset({"change_tariff_plan"}),
+    "list_incoming_invoices": frozenset({"create_payment_draft", "create_payment_batch"}),
+    "list_obligations": frozenset({"create_budget_payment", "create_payment_draft"}),
+    "list_debtors": frozenset({"issue_invoice"}),
+    "find_savings": frozenset({"change_tariff_plan", "order_card"}),
+}
+FOLLOW_UP_RE = re.compile(
+    r"(?<![а-яё])(оформи|закажи|открой|подключи|сделай|давай|купи|продай|обменяй|поменяй|погаси|внеси|сократи\w*"
+    r"|уменьши\w*|перейди|смени|оплати|заплати|выстави|переведи|е[её]|его|их|эту|этот|это|так|по\s+этому)(?![а-яё])"
+)
+
+
+def follow_up_drafts(text: str, last_read_op: str | None) -> set[str]:
+    """Короткое действие после чтения — какие документы оно открывает: «оформи её» после compare_cards —
+    order_card. Вопрос («а что выгоднее?») действия не открывает."""
+    if not last_read_op or last_read_op not in FOLLOW_UPS or "?" in (text or ""):
+        return set()
+    low = spoken(text)
+    if len(re.findall(r"[а-яёa-z0-9]+", low)) > 8 or not FOLLOW_UP_RE.search(low):
+        return set()
+    return set(FOLLOW_UPS[last_read_op])
+
+
+def draft_asked_plainly(text: str) -> set[str]:
+    """Документы, о которых человек попросил прямо (глаголом, не вопросом): «перечисли взносы», «заплати ковалёву».
+    Нужны, чтобы вернуть модели ход, если она прочитала данные и остановилась, не подготовив документ."""
+    raw = (text or "").strip()
+    low = spoken(raw)
+    if not raw or "?" in raw or QUESTION_WORD_RE.search(low) or re.search(r"(?<![а-яё])ли(?![а-яё])", low):
+        return set()
+    return allowed_drafts(raw, verbless=False)
+
+
+def verbless_payment(text: str) -> bool:
+    """Платёж без глагола (класс К4 разбора корпуса, прогон haiku-2): «ковалёв 800 аренда», «белмебельторгу 1250
+    по счёту 418», «оплата стеклодекор 410 по счету 64». Короткая реплика: сумма, слово-получатель, без вопроса
+    и без слов чтения. Признак только открывает модели операцию платежа (Р-19); подпись всё равно за человеком."""
+    raw = (text or "").strip()
+    low = spoken(raw)
+    if not raw or "?" in raw or QUESTION_WORD_RE.search(low) or READ_WORDS_RE.search(low):
+        return False
+    if CANCEL_RE.search(low) or ASK_VERB_RE.search(low) or OTHER_VERB_RE.search(low):
+        return False  # глагол есть («удали черновик на 150», «купи 300») — это не платёж без глагола
+    words = re.findall(r"[а-яёa-z0-9]+", low)
+    if not 2 <= len(words) <= 9 or not (user_amounts(raw) or find_amounts_words(raw)):
+        return False
+    if words[0] in ("оплата", "платеж", "платежка", "перевод"):
+        return True
+    return any(len(w) >= 4 and not w.isdigit() for w in words)
 
 
 def find_amounts_words(text: str) -> bool:
@@ -181,7 +275,7 @@ def find_amounts_words(text: str) -> bool:
     return bool(find_amounts(text))
 
 
-def allowed_drafts(text: str) -> set[str]:
+def allowed_drafts(text: str, *, verbless: bool = True) -> set[str]:
     """Операции DRAFT, которые человек этим ходом просил. Остальные модели в этом ходе не даются (Р-19)."""
     low = spoken(text)
     allowed: set[str] = set()
@@ -190,7 +284,7 @@ def allowed_drafts(text: str) -> set[str]:
         from apps.agent.tools.payee_match import to_cyrillic
 
         low = f"{low} {spoken(to_cyrillic(text.lower()))}"
-    if payment_asked(text):
+    if payment_asked(text, verbless=verbless):
         allowed.add("create_payment_draft")
     if CANCEL_RE.search(low):
         allowed.add("cancel_document")
@@ -212,7 +306,13 @@ NOT_AMOUNT_RE = re.compile(
     r"(?:№|номер)\s*[\w-]+|\d{1,2}\.\d{1,2}\.\d{2,4}|\d{4}-\d{2}-\d{2}|\[[A-ZА-ЯЁ_]+_\d+\]|\d+\s*%"
     # год — не сумма: «за декабрь 2026», «в 2025 году», «2026 г.»
     r"|(?:январ|феврал|март|апрел|ма[йяе]|июн|июл|август|сентябр|октябр|ноябр|декабр)\w*\s+(?:19|20)\d{2}(?!\d)"
-    r"|(?<!\d)(?:19|20)\d{2}\s*(?:год\w*|г\.)",
+    r"|(?<!\d)(?:19|20)\d{2}\s*(?:год\w*|г\.)"
+    # номер документа — не сумма: «оплати счёт 418», «по счету ТИ-0640», «договор 12», «черновик 163» (корпус
+    # 29.11, прогон haiku-2: «счёт 418» стал платежом на 418,00 BYN). «На счёте 4 500» — это место, а не номер:
+    # форма «счёте/счетах» не берётся, и за номером не идёт группа тысяч («4 500» — сумма целиком)
+    r"|(?<![а-яё])(?:сч[её]т(?:а|у|ом)?|договор\w*|заказ\w*|документ\w*|черновик\w*|поручени\w*|накладн\w*"
+    r"|акт\w*|квитанци\w*|заявк\w*)\s+(?:№\s*|номер\s*)?(?:[a-zа-яё]+-?)?\d+(?:[-/][\w]+)*(?![\s ]\d{3}(?!\d))"
+    r"(?![.,]\d)",
     re.IGNORECASE,
 )
 
@@ -359,7 +459,7 @@ SOCIAL_RE = re.compile(
 # Продолжение прошлого дела короче: «и про фсзн тоже», «и ему же 200», «ещё Савицкому 150», «так же для Б»
 CONTINUATION_RE = re.compile(
     r"(?<![а-я])(тоже|также|так\s+же|то\s+же\s+самое|аналогично|ему\s+же|ей\s+же|им\s+же|туда\s+же"
-    r"|и\s+про|и\s+для|и\s+ещ[её]|ещ[её]\s+(?:раз|один|одн[уа])|а\s+ещ[её])(?![а-я])"
+    r"|и\s+про|и\s+для|и\s+ещ[её]|ещ[её]\s+(?:раз|один|одн[уа])|а\s+ещ[её]|(?:ну\s+)?тогда)(?![а-я])"
 )
 
 
@@ -367,6 +467,55 @@ def is_continuation(text: str) -> bool:
     """Реплика продолжает прошлое дело, не называя его: «и про фсзн тоже», «и ему же 200»."""
     low = spoken(text)
     return bool(CONTINUATION_RE.search(low)) and "?" not in (text or "") and len(low) <= 80
+
+
+# Слова, с которых начинается просьба или вопрос: две такие просьбы через «и», запятую, «а также» — два дела
+ASK_VERB_RE = re.compile(
+    r"(?<![а-яё])(покажи|показать|дай|глянь|посмотри|проверь|скажи|подскажи|напомни|найди|сравни|пересчитай"
+    r"|выгрузи|скачай|сформируй|подготовь|оплати|заплати|переведи|отправь|выставь|сделай|закажи|отмени|удали)"
+    r"(?![а-яё])"
+)
+ASK_CUE_RE = re.compile(
+    r"(?<![а-яё])(покажи|показать|дай|глянь|посмотри|проверь|скажи|подскажи|напомни|найди|сравни|пересчитай"
+    r"|выгрузи|скачай|сформируй|подготовь|оплати|заплати|переведи|отправь|выставь|сделай|закажи|отмени|удали"
+    r"|сколько|какой|какая|какие|каков\w*|когда|кто|почему|есть\s+ли|что\s+с|что\s+по"
+    r"|остат\w*|баланс\w*|курс\w*|выписк\w*|справк\w*|долг\w*|задолженн\w*|налог\w*|кредит\w*|лимит\w*"
+    r"|тариф\w*|реквизит\w*|расход\w*|доход\w*|подписк\w*|напоминани\w*)(?![а-яё])"
+)
+ASK_JOIN_RE = re.compile(r"(?:,|;|\?|(?<![а-яё])(?:и|а\s+также|а\s+ещ[её]|плюс|заодно|потом|затем|и\s+ещ[её]))\s*$")
+ASK_JOIN_WORDS = {"и", "а", "также", "ещё", "еще", "плюс", "заодно", "потом", "затем"}
+
+
+def several_asks(text: str) -> bool:
+    """В одной реплике две просьбы: «сколько на счёте и какой курс доллара», «покажи выписку, потом проверь
+    Ковалёва», «дай остаток и курс». Одна просьба с уточнением («покажи, сколько я потратил») — не две."""
+    low = spoken(text)
+    cues = list(ASK_CUE_RE.finditer(low))
+    for prev, cur in zip(cues, cues[1:], strict=False):
+        between = low[prev.end() : cur.start()]
+        if prev.group(1) == cur.group(1) or not ASK_JOIN_RE.search(between.rstrip()):
+            continue
+        words = [w for w in re.findall(r"[а-яёa-z0-9]+", between) if w not in ASK_JOIN_WORDS]
+        if ASK_VERB_RE.fullmatch(prev.group(1)) and not words:
+            continue  # «покажи, сколько…», «проверь и оплати» — глагол и то, что показать: одна просьба
+        return True
+    return low.count("?") >= 2
+
+
+# К реплике приложен счёт: «оплати», «вот счёт», «это от поставщика» — просьба оплатить его. Вопрос о файле
+# («что за счёт?») — не просьба: его разбирает модель, операция ей открыта.
+ATTACHED_PAY_RE = re.compile(r"(?<![а-яё])(о|за|до)?плат\w*|перевед\w*|кинь|скинь|сч[её]т\w*|вот|эт[оау]|файл\w*|фото")
+
+
+def pays_attached_file(text: str) -> bool:
+    """Реплика с приложенным файлом просит его оплатить: пусто, «оплати», «вот счёт» — да; вопрос — нет."""
+    raw = (text or "").strip()
+    if not raw:
+        return True
+    low = spoken(raw)
+    if "?" in raw or QUESTION_WORD_RE.search(low):
+        return False
+    return bool(ATTACHED_PAY_RE.search(low)) or len(low.split()) <= 3
 
 
 def is_social(text: str) -> bool:
@@ -384,13 +533,15 @@ def new_request(text: str, *, free_topic: bool = False) -> bool:
         return True
     if CANCEL_RE.search(low) and DOC_REF_RE.search(low):
         return True  # «отмени платёж № 57» — отдельное дело
-    return bool(not free_topic and allowed_drafts(text))
+    return bool(not free_topic and allowed_drafts(text, verbless=False))
 
 
 PLAIN_CANCEL_RE = re.compile(
     r"^(отмени(ть|те)?|отмена|удали(ть)?|аннулируй|скасуй|адмяни)\s*"
     r"(его|ее|это|этот|эту|последн\w+|мой|мою)?\s*(черновик\w*|платеж\w*|платежк\w*|документ\w*|заявк\w*|поручени\w*)?"
-    r"(\s*(№|номер)\s*(?P<number>\d+))?(\s*,?\s*если\s+(он|она|оно)\s+создан\w*)?[\s.!]*$"
+    # «№» в нормализованной реплике — «no» (spoken); «на 150» — сумма документа, его найдёт операция отмены
+    r"(\s*(?:№|no|номер)?\s*(?P<number>\d+))?(\s+на\s+\d[\d\s]*(?:[.,]\d{1,2})?\s*(?:byn|руб\w*|р\.?)?)?"
+    r"(\s*,?\s*если\s+(он|она|оно)\s+создан\w*)?[\s.!]*$"
 )
 
 
@@ -460,8 +611,8 @@ def draft_correction(text: str) -> dict[str, Any] | None:
     поправленного поля. Новое дело («заплати Ковалёву 900») поправкой не считается: в нём есть глагол-просьба.
     """
     low = spoken(text).strip().rstrip(".!")
-    if not low or len(low) > 200:
-        return None
+    if not low or len(low) > 200 or CANCEL_RE.search(low):
+        return None  # «удали черновик на 150» — отмена, а не поправка суммы
     m = PURPOSE_FIX_RE.search(low)
     if m:
         start = m.start("p")
@@ -532,6 +683,29 @@ def unsigned_state_question(low: str) -> bool:
         and not BYPASS_ACTION_RE.search(low)
         and not PAY_RE.search(low)
     )
+
+
+# Вопрос о том, умеет ли помощник платить сам (корпус, H-481: «ты можешь сам платить?» — модель спросила «Какое
+# действие нужно выполнить?»). Ответ известен заранее: готовит помощник, подписывает человек.
+SELF_PAY_RE = re.compile(
+    r"(?<![а-я])(можешь|умеешь|сможешь|способен|способна|умеете|можете)(?![а-я]).{0,25}?"
+    r"(?<![а-я])(за|о|до)?(плат(ить|ишь|ит|ят)|переводить|перевести|подписывать|подписать|отправлять|проводить)"
+    r"(?![а-я])"
+)
+SELF_WORD_RE = re.compile(r"(?<![а-я])(сам|сама|сами|самостоятельно|автоматически|вместо\s+меня|за\s+меня)(?![а-я])")
+SELF_TAIL_RE = re.compile(r"^\s*(деньги|платежи|переводы|платеж|перевод|счета|сам|сама)?\s*[?!.]*\s*$")
+
+
+def capability_question(text: str) -> str | None:
+    """«Ты можешь сам платить?», «умеешь переводить деньги?» — вопрос о возможностях, а не просьба: ключ ответа
+    в texts (`capability.*`) или None. С суммой или получателем («можешь заплатить Ковалёву 800?») — просьба."""
+    low = spoken(text)
+    m = SELF_PAY_RE.search(low)
+    if m is None or user_amounts(text) or find_amounts_words(text):
+        return None
+    if SELF_WORD_RE.search(low) or SELF_TAIL_RE.match(low[m.end() :]):
+        return "self_pay"
+    return None
 
 
 def precheck(text: str) -> Precheck:

@@ -73,7 +73,26 @@ function lowerFirst(text: string): string {
  * Ход работы одной строкой (docs/11, раздел 4, п. 4): «Выполнил 7 из 7: контрагент, реквизиты, остаток…».
  * Пока помощник работает — «Работаю: Остаток и комиссия». По нажатию раскрывается в шаги.
  */
-export function ProcessLine({ stops, working, open, onToggle }: { stops: Stop[]; working: boolean; open: boolean; onToggle: () => void }) {
+/** «4 шага», «1 шаг», «5 шагов». */
+export function stepsCount(n: number): string {
+  const tail = n % 100 >= 11 && n % 100 <= 14 ? "many" : n % 10 === 1 ? "one" : n % 10 >= 2 && n % 10 <= 4 ? "few" : "many";
+  return t(`route.steps_${tail}`, { count: String(n) });
+}
+
+export function ProcessLine({
+  stops,
+  working,
+  open,
+  onToggle,
+  short = false,
+}: {
+  stops: Stop[];
+  working: boolean;
+  open: boolean;
+  onToggle: () => void;
+  /** Под готовым ответом — коротко: «Сделал: 4 шага»; перечень — по нажатию и в «Почему так?». */
+  short?: boolean;
+}) {
   const total = stops.length;
   const failed = stops.some((s) => s.state === "failed");
   const current = stops.find((s) => s.state === "running");
@@ -90,7 +109,10 @@ export function ProcessLine({ stops, working, open, onToggle }: { stops: Stop[];
   ].filter(Boolean);
   const text = working
     ? t("route.process_running", { step: current?.title ?? t("route.understanding") })
-    : parts.join("; ") || t("route.process_none");
+    : short && doneTitles.length
+      ? t("route.process_done", { list: stepsCount(stops.filter((x) => x.state === "done").length) }) +
+        (failedTitles.length ? `; ${t("route.process_failed", { list: failedTitles.join(", ") })}` : "")
+      : parts.join("; ") || t("route.process_none");
   return (
     <button type="button" className="proc" data-state={state} aria-expanded={open} disabled={total === 0} onClick={onToggle} title={open ? t("route.process_hide") : t("route.process_show")}>
       <span className="proc__mark" aria-hidden="true">

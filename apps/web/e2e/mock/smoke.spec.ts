@@ -2,6 +2,18 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
+/** Разговор с помощником: на телефоне — «Помощник» в нижнем меню, на большом экране — раздел по адресу
+ *  (поле в шапке открывает панель, а на главной поле своё; помощник — не вкладка разделов). */
+async function openChat(page: import("@playwright/test").Page) {
+  const tab = page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Помощник", exact: true });
+  if (await tab.isVisible()) await tab.click();
+  else
+    await page.evaluate(() => {
+      window.history.pushState({}, "", "/assistant");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+}
+
 // Сборка на заглушке API: вход → главный экран → помощник. Снимки — в work/screens/<этап>/.
 const stage = process.env.SCREENS_STAGE ?? "mock";
 const screensDir = fileURLToPath(new URL(`../../../../work/screens/${stage}/`, import.meta.url));
@@ -34,7 +46,7 @@ test("вход демо-ИП и главный экран банка с помо
   await expect(menu.getByRole("menuitem", { name: "Выйти" })).toBeVisible();
   await page.keyboard.press("Escape");
 
-  await page.getByRole("link", { name: "Помощник", exact: true }).filter({ visible: true }).first().click();
+  await openChat(page);
   const input = page.getByLabel("Сообщение помощнику");
   await expect(input).toBeVisible();
   await input.fill("Сколько у меня денег?");

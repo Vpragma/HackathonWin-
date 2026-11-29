@@ -201,6 +201,13 @@ class InProcessHarness:
 
                 store = CassetteStore(Path(RECORD["dir"]) / "cassettes")
                 kwargs["llm"] = RecordingProvider(make_provider(self.settings), store, scenario.id)
+        elif self.provider == "replay":
+            # показ без сети (docs/14, раздел 2): записанные ответы модели по смыслу, незнакомое — встроенные правила
+            from apps.agent.llm.factory import REPLAY_DIR
+            from apps.agent.llm.replay import MeaningReplayProvider, ReplayStore
+            from apps.agent.llm.stub import StubProvider
+
+            kwargs["llm"] = MeaningReplayProvider(ReplayStore(REPLAY_DIR), StubProvider())
         elif scenario.model.mode == "script":
             if "llm" not in params:
                 self.agent_why = "create_app помощника не принимает llm — заглушку по сценарию не подключить"
@@ -246,7 +253,7 @@ class InProcessHarness:
         token = self._token(kind, user)
         return {"Authorization": f"Bearer {token}"} if token else {}
 
-    def send(self, text: str, option_id: str | None = None) -> TurnObservation:
+    def send(self, text: str, option_id: str | None = None, attach: str | None = None) -> TurnObservation:
         if self.agent_client is None:
             raise HarnessUnavailable(self.agent_why or "нет сервиса помощника")
         body: dict[str, Any] = {"message": text}
@@ -254,6 +261,20 @@ class InProcessHarness:
             body["option_id"] = option_id
         if self.user in self.sessions:
             body["session_id"] = self.sessions[self.user]
+        if attach:
+            # файл счёта из демо-набора — как скрепка в поле ввода: сначала в разговор, потом реплика с ним
+            path = Path(__file__).resolve().parents[2] / "demo" / "invoices" / attach
+            mime = "application/pdf" if path.suffix.lower() == ".pdf" else "image/jpeg"
+            form = {"session_id": body["session_id"]} if "session_id" in body else {}
+            up = self.agent_client.post(
+                "/v1/attachments", files={"file": (path.name, path.read_bytes(), mime)}, data=form,
+                headers=self._auth("access"),
+            )  # fmt: skip
+            if up.status_code == 200:
+                info = up.json()
+                body["attachment_id"] = info["attachment_id"]
+                body["session_id"] = info["session_id"]
+                self.sessions[self.user] = info["session_id"]
         if self.provider == "live":
             LIVE_BUDGET.check()
         t0 = time.perf_counter()

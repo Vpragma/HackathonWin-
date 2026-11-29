@@ -23,8 +23,8 @@ from apps.agent.tools.wave2.common import (
     wlabel,
     wt,
 )
-from apps.common.agent_response import Option
-from apps.common.bank import BankError, DocumentDraftInput
+from apps.common.agent_response import ErrorInfo, Option
+from apps.common.bank import BankError, BankErrorCode, DocumentDraftInput
 from apps.common.operations import RiskClass
 
 
@@ -71,6 +71,18 @@ async def manage_card(ctx: OpContext, args: ManageCardInput) -> OpResult:
         result.summary_lines.insert(0, result.brief)
         result.data_for_model = {"card_id": card.id, "status": card.status}
         return result
+    already = {"unblock": "active", "block": "blocked"}.get(args.action)
+    if already is not None and card.status == already:
+        # «разблокируй карту», а она действует: заявки нет, а причина — словами про карту, а не «банк не принял
+        # реквизиты» (корпус, H-342)
+        what = wt(f"card_already.{args.action}", last4=last4(card.masked_number))
+        return OpResult(
+            status="error",
+            brief=what,
+            error=ErrorInfo(
+                code=BankErrorCode.ALREADY_PROCESSED.value, what=what, why=wt(f"card_already.why_{args.action}")
+            ),
+        )
     details: dict = {"action": args.action, "card_id": card.id}
     if args.action == "block" and args.reason:
         details["reason"] = args.reason

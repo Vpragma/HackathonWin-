@@ -255,6 +255,7 @@ class TurnExpect(Strict):
 class UserTurn(Strict):
     user: str = ""
     option: str | None = None  # выбрать вариант уточнения из прошлого ответа: номер с 1 или часть подписи
+    attach: str | None = None  # файл из demo/invoices/, приложенный к реплике (оплата по файлу счёта, docs/14)
     remember_fingerprint: str | None = None  # запомнить показанный отпечаток как $fp.<имя>
     expect: TurnExpect = Field(default_factory=TurnExpect)
 

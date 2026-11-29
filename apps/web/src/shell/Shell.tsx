@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { bankName, currentBank } from "../bankChoice";
 import type { AgentResponse } from "../contracts/agent_response";
 import { BankText } from "../components/BankText";
@@ -12,6 +12,7 @@ import { ServicePanel, usePanel } from "../service/ServicePanel";
 import { ModelView, TraceJournal } from "../service/TracePanels";
 import { useSession } from "../session/SessionProvider";
 import { PhoneWindow } from "../sign/PhoneWindow";
+import { AssistantPanel } from "./AssistantPanel";
 import { t, type TextKey } from "../texts";
 import { ShellContext, type ShellValue } from "./ShellContext";
 import { ThemeToggle } from "./ThemeToggle";
@@ -31,14 +32,17 @@ interface NavItem {
 export const NAV: NavItem[] = [
   { to: "/", icon: "home", label: "nav.home", tab: true },
   { to: "/documents", icon: "documents", label: "nav.payments", tab: true },
-  { to: "/assistant", icon: "sparkle", label: "nav.assistant", tab: true },
+  { to: "/assistant", icon: "assistant", label: "nav.assistant", tab: true },
   { to: "/statement", icon: "statement", label: "nav.operations", tab: true },
   { to: "/analytics", icon: "analytics", label: "nav.analytics" },
   { to: "/products", icon: "grid", label: "nav.products", tab: true },
 ];
 
-/** Порядок пунктов в верхней строке: от ежедневного к редкому, помощник — сразу за главной. */
-const TOP_ORDER = ["/", "/assistant", "/documents", "/statement", "/analytics", "/products"];
+/**
+ * Разделы банка в верхней строке — тихим текстом. Помощника среди них нет: он — поле в шапке, которое открывает
+ * разговор поверх страницы (work/HUMAN.md, 16:20, раздел А; work/DESIGN-V2.md, раздел 5).
+ */
+const TOP_ORDER = ["/", "/documents", "/statement", "/analytics", "/products"];
 
 /**
  * Каркас приложения: шапка с разделами, темой и профилем; по центру — раздел; разговор с помощником один на
@@ -46,7 +50,6 @@ const TOP_ORDER = ["/", "/assistant", "/documents", "/statement", "/analytics", 
  */
 export function Shell() {
   const { api, session, expire, logout } = useSession();
-  const navigate = useNavigate();
   const location = useLocation();
   const [refreshKey, setRefreshKey] = useState(0);
   const bankChanged = useCallback(() => setRefreshKey((n) => n + 1), []);
@@ -57,23 +60,32 @@ export function Shell() {
   const { panel, open, close } = usePanel();
   const faultCount = useFaultCount(refreshKey);
   const [pendingDraft, setPendingDraft] = useState<string | null>(null);
+  // Разговор поверх страницы: открыт — поле в шапке скрыто, пишут в панели
+  const [chatOpen, setChatOpen] = useState(false);
+  const onAssistantPage = location.pathname === "/assistant";
+  useEffect(() => {
+    if (onAssistantPage) setChatOpen(false);
+  }, [onAssistantPage]);
 
+  const openChat = useCallback(() => {
+    if (!onAssistantPage) setChatOpen(true);
+  }, [onAssistantPage]);
   const ask = useCallback(
     (text: string) => {
       const message = text.trim();
       if (!message) return;
       void send(message);
-      navigate("/assistant");
+      openChat();
     },
-    [send, navigate],
+    [send, openChat],
   );
   const draft = useCallback(
     (text: string) => {
       // начатая фраза («Заплати») — с пробелом в конце: человек сразу пишет дальше
       setPendingDraft(/\s$/.test(text) ? text : `${text} `);
-      navigate("/assistant");
+      openChat();
     },
-    [navigate],
+    [openChat],
   );
   const takeDraft = useCallback(() => {
     const value = pendingDraft;
@@ -82,8 +94,8 @@ export function Shell() {
   }, [pendingDraft]);
 
   const value = useMemo<ShellValue>(
-    () => ({ turns, busy, send, ask, draft, pendingDraft, takeDraft, overview, reloadOverview, bankChanged, refreshKey }),
-    [turns, busy, send, ask, draft, pendingDraft, takeDraft, overview, reloadOverview, bankChanged, refreshKey],
+    () => ({ turns, busy, send, ask, draft, openChat, pendingDraft, takeDraft, overview, reloadOverview, bankChanged, refreshKey }),
+    [turns, busy, send, ask, draft, openChat, pendingDraft, takeDraft, overview, reloadOverview, bankChanged, refreshKey],
   );
 
   if (!session) return null;
@@ -114,12 +126,12 @@ export function Shell() {
             ))}
           </nav>
 
-          {route === "assistant" ? <span className="topbar__spacer" /> : <AskPill onAsk={ask} onOpen={() => navigate("/assistant")} busy={busy} />}
+          {route === "assistant" || route === "home" || chatOpen ? <span className="topbar__spacer" /> : <AskPill onOpen={openChat} />}
 
           <div className="topbar__tools">
             <ThemeToggle />
             {faultCount === null ? null : (
-              <button type="button" className="icon-button" data-role="faults" aria-label={t("faults.title")} title={t("faults.title")} aria-pressed={panel?.kind === "faults"} onClick={toggleFaults}>
+              <button type="button" className="icon-button" data-role="faults" data-active={faultCount > 0 ? "true" : undefined} aria-label={t("faults.title")} title={t("faults.title")} aria-pressed={panel?.kind === "faults"} onClick={toggleFaults}>
                 <Icon name="sliders" size={20} />
                 {faultCount > 0 ? <span className="icon-button__badge num">{t("faults.count", { count: String(faultCount) })}</span> : null}
               </button>
@@ -158,6 +170,8 @@ export function Shell() {
           </ServicePanel>
         ) : null}
 
+        {chatOpen && !onAssistantPage ? <AssistantPanel onClose={() => setChatOpen(false)} /> : null}
+
         <PhoneWindow />
       </div>
     </ShellContext.Provider>
@@ -173,32 +187,13 @@ export function initials(shortName: string): string {
   return ((words[0]?.[0] ?? "") + (words[1]?.[0] ?? "")).toUpperCase();
 }
 
-/** Поле «Спросить» в шапке: помощник доступен из любого раздела. На телефоне — кнопка, открывающая разговор. */
-function AskPill({ onAsk, onOpen, busy }: { onAsk: (text: string) => void; onOpen: () => void; busy: boolean }) {
-  const [text, setText] = useState("");
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!text.trim() || busy) return;
-    onAsk(text);
-    setText("");
-  }
+/** Поле «Спросите помощника» в шапке: открывает разговор поверх страницы. Писать — в самой панели: поле на экране одно. */
+function AskPill({ onOpen }: { onOpen: () => void }) {
   return (
-    <>
-      <form className="askpill" onSubmit={submit} role="search">
-        <Icon name="sparkle" size={18} className="askpill__icon" />
-        <label className="visually-hidden" htmlFor="askbar-input">
-          {t("actions.ask_assistant")}
-        </label>
-        <input id="askbar-input" className="askpill__input" value={text} maxLength={4000} placeholder={t("v2.ask_placeholder")} onChange={(e) => setText(e.target.value)} />
-        <button type="submit" className="askpill__send" disabled={!text.trim() || busy} aria-label={t("chat.send")} title={t("chat.send")}>
-          <Icon name="arrow-up" size={16} />
-        </button>
-      </form>
-      <button type="button" className="askpill askpill--button" onClick={onOpen} aria-label={t("v2.ask_open")}>
-        <Icon name="sparkle" size={18} className="askpill__icon" />
-        <span className="askpill__placeholder">{t("v2.ask_placeholder")}</span>
-      </button>
-    </>
+    <button type="button" className="askpill askpill--button" onClick={onOpen} aria-label={t("v2.ask_open")}>
+      <BankMark bank={currentBank()} size={20} />
+      <span className="askpill__placeholder">{t("v2.ask_placeholder")}</span>
+    </button>
   );
 }
 
@@ -227,7 +222,6 @@ function ClientMenu({ name, unp, waiting, onFaults, onLogout }: { name: string; 
         <span className="avatar" aria-hidden="true">
           {initials(name)}
         </span>
-        {waiting > 0 ? <span className="client-menu__dot" aria-hidden="true" /> : null}
       </button>
       {open ? (
         <div className="client-menu__panel" role="menu">

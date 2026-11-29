@@ -79,10 +79,11 @@
   letter-spacing: var(--tracking-tight);
 }
 
+/* Строка поля ввода: кнопки слева (на телефоне — камера и скрепка), поле, «Отправить». Гибкая раскладка, а не
+   сетка на три колонки: с кнопкой камеры элементов четыре, и в сетке поле наезжало на скрепку (7.10) */
 .composer__box {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: end;
+  display: flex;
+  align-items: flex-end;
   gap: var(--space-2);
   padding: var(--space-2);
   border-radius: var(--radius-xl);
@@ -97,6 +98,7 @@
 
 /* Скрепка: приложить счёт файлом или снимком (docs/14, раздел 1) */
 .composer__attach {
+  flex: none;
   display: grid;
   place-items: center;
   width: 44px;
@@ -117,6 +119,8 @@ button.composer__attach:hover {
 }
 
 textarea.composer__input {
+  flex: 1 1 auto;
+  min-width: 0;
   width: 100%;
   min-height: 44px;
   max-height: 9rem;
@@ -142,11 +146,11 @@ textarea.composer__input::placeholder {
 
 .composer[data-hero="true"] .composer__box {
   padding: var(--space-3);
-  box-shadow: var(--shadow-raised), inset 0 0 0 var(--border-thin) var(--color-border), 0 0 72px var(--color-brand-glow);
+  box-shadow: inset 0 0 0 var(--border-thin) var(--color-border-strong);
 }
 
 .composer[data-hero="true"] .composer__box:focus-within {
-  box-shadow: var(--shadow-raised), inset 0 0 0 var(--border-thick) var(--color-focus), 0 0 72px var(--color-brand-glow);
+  box-shadow: inset 0 0 0 var(--border-thick) var(--color-focus);
 }
 
 .composer[data-hero="true"] textarea.composer__input {
@@ -156,6 +160,7 @@ textarea.composer__input::placeholder {
 }
 
 .composer__send {
+  flex: none;
   display: grid;
   place-items: center;
   width: 44px;
@@ -264,8 +269,10 @@ textarea.composer__input::placeholder {
   overflow-wrap: anywhere;
 }
 
+/* Ответ — обычным начертанием, как у ChatGPT и Claude: полужирный абзац тяжёл (круг сравнения 2, 7.8). Выделены
+   только цифры-ссылки на источник. */
 .answer__summary > p:first-child {
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-regular);
 }
 
 .answer__list {
@@ -285,14 +292,14 @@ textarea.composer__input::placeholder {
   font-size: var(--text-xs);
 }
 
-/* Цифра-ссылка на факт: пунктирное подчёркивание — «у числа есть источник». */
+/* Цифра-ссылка на факт: тонкое подчёркивание — «у числа есть источник». */
 .fact-link {
   padding: 0 1px;
   border: 0;
-  border-bottom: 1px dashed var(--color-source);
+  border-bottom: 1px solid var(--color-border-strong);
   border-radius: 3px 3px 0 0;
   background: none;
-  font-weight: var(--weight-bold);
+  font-weight: var(--weight-medium);
   white-space: nowrap;
   transition: background-color var(--motion-fast) var(--ease-standard);
 }
@@ -456,8 +463,8 @@ textarea.composer__input::placeholder {
   width: 100%;
   min-height: 36px;
   padding: 6px var(--space-3);
-  border: var(--border-thin) dashed var(--color-border-strong);
-  border-radius: var(--radius-md);
+  border: 0;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--color-text-muted);
   font-size: var(--text-sm);
@@ -549,8 +556,7 @@ textarea.composer__input::placeholder {
 }
 
 .stop[data-stop="running"] .stop__dot {
-  border-color: var(--color-brand);
-  box-shadow: 0 0 0 4px var(--color-brand-surface);
+  border-color: var(--color-text);
 }
 
 .stop[data-stop="failed"] .stop__dot {
@@ -648,9 +654,8 @@ textarea.composer__input::placeholder {
 .check--wide {
   display: block;
   padding: var(--space-2) var(--space-3);
-  border-left: 3px solid var(--tone);
   border-radius: var(--radius-sm);
-  background: var(--tone-surface);
+  background: var(--color-surface-raised);
 }
 
 /* ---------- Допущения: тонкая черта слева, без рамки ---------- */
@@ -740,7 +745,6 @@ textarea.composer__input::placeholder {
   gap: var(--space-3);
   padding: var(--space-4);
   border: var(--border-thin) solid var(--color-border);
-  border-left: 3px solid var(--tone);
   border-radius: var(--radius-md);
   background: var(--color-surface);
   font-size: var(--text-md);
@@ -979,7 +983,84 @@ button.composer__attach:disabled {
 
 /* файл тянут в окно разговора: видно, куда отпустить */
 .assistant[data-dragging="true"] {
-  outline: 2px dashed var(--color-brand-text);
+  outline: var(--border-thick) solid var(--color-border-strong);
   outline-offset: -8px;
   border-radius: var(--radius-lg);
+}
+
+/* одна тихая строка служебного под ответом: ход работы, источники, «Почему так?» — без рамок (запись 16:20, п. 12) */
+.turn__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.turn__foot > * {
+  margin: 0;
+}
+
+.turn__foot .proc {
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--text-sm);
+}
+
+/* одна строка: длинный перечень шагов и источников обрезается многоточием — целиком он в «Почему так?» */
+.turn__foot {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.turn__foot .proc {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.turn__foot .proc__text,
+.turn__foot .answer__sources {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.turn__foot .answer__sources {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.turn__foot > :last-child {
+  flex: none;
+}
+
+@media (max-width: 640px) {
+  .turn__foot {
+    flex-wrap: wrap;
+  }
+
+  .turn__foot .proc,
+  .turn__foot .answer__sources {
+    max-width: 100%;
+  }
+}
+
+/* строка служебного — мельче и плотнее, «Сделал» не обрезается; обрезаются только источники (полностью — в «Почему так?») */
+.turn__foot {
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--text-xs);
+}
+
+.turn__foot .proc,
+.turn__foot button,
+.turn__foot a {
+  font-size: var(--text-xs);
+}
+
+.turn__foot .proc {
+  flex: none;
 }

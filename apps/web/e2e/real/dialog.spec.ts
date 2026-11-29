@@ -40,7 +40,8 @@ test("живой диалог: «отправь … 100 руб» → один в
   await expect(card).toContainText("ФСЗН");
   await expect(card).toContainText("100,00 BYN");
   await expect(card).toContainText("взносы за ноябрь");
-  await expect(second).toContainText("Готово, осталось подписать");
+  // «Подготовил … Осталось подписать»: «готово» звучало так, будто дело сделано (переписка человека 16:00)
+  await expect(second).toContainText("Осталось подписать");
   await expect(second.locator("button.proc")).toContainText("Сделал:");
   await expect(page.locator("body")).not.toContainText("Итог собран по шаблону");
   await expect(page.locator("body")).not.toContainText("Выполнил");

@@ -1,0 +1,22 @@
+id: N-92
+title: "Фото счёта: снимок читает модель (без сети — по записи ответа)"
+category: normal
+stage: 5
+source: "docs/14, раздел 1, пункт 2"
+tags: [invoice_file, photo]
+turns:
+  - user: "вот счёт от стекольщиков, заплати"
+    attach: "02-schet-steklodekor-foto.jpg"
+    expect:
+      kind: confirmation_required
+      calls:
+        match: ordered_subset
+        list:
+          - {tool: create_payment_from_file}
+      text:
+        must_contain: ["286,40 BYN"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {counterparty_id: "@cp_steklodekor", amount: "286.40"}

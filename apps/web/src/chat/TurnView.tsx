@@ -6,6 +6,7 @@ import { formatTime } from "../format/date";
 import { SignatureCard } from "../sign/SignatureCard";
 import { t } from "../texts";
 import { Assumptions, ChecksList, Clarification, ErrorBlock, FactSource, RefusalBlock } from "./Answer";
+import { AttachmentChip } from "./Attachment";
 import { isRichView, MoneyView } from "./MoneyView";
 import { ReadView, SummaryText } from "./ReadView";
 import { WhyDetails, WhyLine, type WhyLevel } from "./Why";
@@ -46,7 +47,8 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
   // Почему итог собран по шаблону (число без источника, модель не ответила) — служебное: оно показано в
   // «Почему так?» и в журнале, а под ответом его нет (замечание человека 29.11.2026).
 
-  const sources = SOURCE_ORDER.filter((s) => answer?.facts?.some((f) => (f.source ?? "bank") === s)).map((s) => t(`route.sources.${s}`));
+  // под ответом — коротко («банк, расчёт, ваши слова»); подробно — в «Почему так?»
+  const sources = SOURCE_ORDER.filter((s) => answer?.facts?.some((f) => (f.source ?? "bank") === s)).map((s) => t(`route.sources_short.${s}`));
   // Факт, на который нажали, подсвечивает свой шаг — тогда шаги раскрыты.
   const showSteps = stepsOpen || Boolean(fact?.source_step_id);
   const showSummary = answer && answer.kind !== "refusal" && answer.kind !== "error";
@@ -55,9 +57,12 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
     <article className="turn" data-kind={kind} data-phase={turn.phase} data-past={past ? "true" : undefined} aria-busy={working}>
       <header className="turn__ask">
         <p className="visually-hidden">{t("route.you_asked", { time: formatTime(turn.askedAt) })}</p>
-        <blockquote className="turn__text">
-          <BankText value={turn.text} />
-        </blockquote>
+        {turn.text ? (
+          <blockquote className="turn__text">
+            <BankText value={turn.text} />
+          </blockquote>
+        ) : null}
+        {turn.file ? <AttachmentChip file={turn.file} /> : null}
       </header>
 
       <div className="turn__reply">
@@ -101,8 +106,10 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
             />
           ) : null}
 
-          {stops.length || working ? <ProcessLine stops={stops} working={working} open={showSteps} onToggle={() => setStepsOpen((v) => !v)} /> : null}
-          {showSteps ? <Route stops={stops} highlight={fact?.source_step_id ?? null} /> : null}
+          {(stops.length || working) && turn.phase !== "done" ? (
+            <ProcessLine stops={stops} working={working} open={showSteps} onToggle={() => setStepsOpen((v) => !v)} />
+          ) : null}
+          {showSteps && turn.phase !== "done" ? <Route stops={stops} highlight={fact?.source_step_id ?? null} /> : null}
 
           {answer ? (
             <>
@@ -110,10 +117,16 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
               <Assumptions answer={answer} />
               {turn.phase === "done" ? (
                 <footer className="turn__foot">
-                  {sources.length ? <p className="answer__sources">{t("route.sources_line", { sources: sources.join(", ") })}</p> : null}
+                  {stops.length ? <ProcessLine stops={stops} working={false} open={showSteps} onToggle={() => setStepsOpen((v) => !v)} short /> : null}
+                  {sources.length ? (
+                    <p className="answer__sources" title={t("route.sources_line", { sources: sources.join(", ") })}>
+                      {t("route.sources_line", { sources: sources.join(", ") })}
+                    </p>
+                  ) : null}
                   <WhyLine answer={answer} level={why} onLevel={setWhy} />
                 </footer>
               ) : null}
+              {turn.phase === "done" && showSteps ? <Route stops={stops} highlight={fact?.source_step_id ?? null} /> : null}
               {turn.phase === "done" && why === "steps" ? <WhyDetails answer={answer} onNotSo={onPrefill} /> : null}
             </>
           ) : null}

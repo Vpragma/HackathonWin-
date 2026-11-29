@@ -365,14 +365,35 @@ function journalOf(userMessage: string, r: AgentResponse | null, traceId: string
 
 export function createMockAgentApi(state: MockBankState): AgentApi {
   let sessionSeq = 0;
+  let attachSeq = 0;
+  const files = new Map<string, { profile: string; blob: Blob; name: string }>();
   return {
+    async uploadAttachment(token, file, sessionId) {
+      const profile = state.profileOf(token, ["access"]);
+      const id = `att_${(++attachSeq).toString(16).padStart(16, "0")}`;
+      files.set(id, { profile, blob: file, name: file.name });
+      const kind = file.type === "application/pdf" ? "pdf" : "image";
+      return { attachment_id: id, session_id: sessionId ?? `ses_${profile}_${++sessionSeq}`, name: file.name, size: file.size, kind };
+    },
+
+    async getAttachment(token, attachmentId) {
+      const profile = state.profileOf(token, ["access"]);
+      const f = files.get(attachmentId);
+      if (!f || f.profile !== profile) throw notFound();
+      return f.blob;
+    },
+
     async streamChat(token, req, onEvent, signal) {
       const profile = state.profileOf(token, ["access"]);
       const sessionId = req.session_id ?? `ses_${profile}_${++sessionSeq}`;
       const traceId = state.nextId("tr_m");
       const turn = (state.sessions.get(sessionId)?.traces.length ?? 0) + 1;
       const head = base(state, sessionId, turn, traceId);
-      const sc = scenarioFor(state, profile, req.message ?? "", head);
+      // файл счёта заглушка не читает — честно говорит об этом; читает его помощник на настоящем сервисе
+      const attached = req.attachment_id ? files.get(req.attachment_id) : undefined;
+      const sc = attached
+        ? refusal(head, "out_of_scope", t("chat.attach.mock_note", { name: attached.name }))
+        : scenarioFor(state, profile, req.message ?? "", head);
       const record = { turn, trace_id: traceId, user_message: req.message ?? "", option_id: req.option_id ?? null, created_at: state.iso() };
       state.saveTurn(profile, record, null);
       state.sessions.set(sessionId, { profile, traces: [...(state.sessions.get(sessionId)?.traces ?? []), traceId] });
