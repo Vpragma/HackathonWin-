@@ -3,6 +3,7 @@ import type { SavingFinding } from "../contracts/bank_money";
 import { categoryKey, categoryLabel } from "../format/category";
 import { formatMoney } from "../format/money";
 import { useShell } from "../shell/ShellContext";
+import { AssistantNote } from "../v4/AssistantNote";
 import { hasText, t } from "../texts";
 import { BarList, Legend, MonthColumns, type BarRow, type Column } from "./charts";
 import { SpendingDonut } from "./Donut";
@@ -84,6 +85,10 @@ export function AnalyticsScreen() {
             ]}
           />
         </div>
+
+        {categories.state.status === "ready" && (categories.state.data.groups ?? []).length ? (
+          <AnalyticsNote groups={categories.state.data.groups ?? []} />
+        ) : null}
 
         <section className="tile ring-tile" aria-labelledby="ring-title">
           <header className="tile__head">
@@ -298,4 +303,13 @@ function Finding({ finding, currency, onAsk }: { finding: SavingFinding; currenc
       ) : null}
     </li>
   );
+}
+
+/** Голос помощника над кольцом: главная категория трат и вопрос, который можно задать (круг 2 проверки вида). */
+function AnalyticsNote({ groups }: { groups: { key: string; share_percent: string }[] }) {
+  const top = [...groups].sort((a, b) => Number(b.share_percent) - Number(a.share_percent))[0];
+  const label = categoryLabel(categoryKey(top.key));
+  const category = label.charAt(0).toLowerCase() + label.slice(1); // «на поездки», а не «на Поездки»
+  const pct = share(top.share_percent);
+  return <AssistantNote text={t("v4.an.note", { category, share: pct })} ask={t("v4.an.ask", { category })} askLabel={t("v4.an.ask_label")} />;
 }

@@ -1741,3 +1741,1144 @@
   color: var(--color-text-muted);
   font-size: var(--text-sm);
 }
+
+/* ======================= Круг 3 (work/design-v4/review-2.md) ======================= */
+
+/* Свой знак помощника: пузырь разговора с «глазами» */
+.assistant-mark__eye {
+  fill: var(--color-on-brand);
+}
+
+/* Предметы: карта банка и щит */
+.card-art {
+  flex: none;
+  display: block;
+  filter: drop-shadow(0 10px 18px color-mix(in oklab, var(--color-bg) 70%, transparent));
+}
+
+.card-art__hi {
+  stop-color: color-mix(in oklab, var(--color-accent) 85%, var(--color-text));
+}
+
+.card-art__lo {
+  stop-color: color-mix(in oklab, var(--color-accent) 45%, var(--color-bg));
+}
+
+.card-art__shine {
+  fill: var(--color-text);
+  opacity: 0.08;
+}
+
+.card-art__chip {
+  fill: color-mix(in oklab, var(--color-attention) 70%, var(--color-text));
+  opacity: 0.85;
+}
+
+.card-art__mark,
+.card-art__num {
+  fill: var(--color-on-brand);
+}
+
+.card-art__num {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.04em;
+}
+
+.card-art__dot {
+  fill: var(--color-on-brand);
+  opacity: 0.55;
+}
+
+.card-art__dot--b {
+  opacity: 0.3;
+}
+
+.shield-art {
+  flex: none;
+  display: block;
+}
+
+.shield-art__hi {
+  stop-color: color-mix(in oklab, var(--color-danger) 85%, var(--color-text));
+}
+
+.shield-art__lo {
+  stop-color: color-mix(in oklab, var(--color-danger) 80%, var(--color-bg));
+}
+
+.shield-art__mark {
+  fill: var(--color-text);
+}
+
+/* Значки — залитые круги цветом бренда (донор: оранжевые круги с белым знаком), уверенный цвет */
+.row4__icon,
+.row4 .row4__icon,
+.quick4__icon {
+  background: var(--color-accent);
+  color: var(--color-on-brand);
+}
+
+/* Голос помощника на экранах банка */
+.note4 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.note4__text {
+  flex: 1;
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: var(--leading-snug);
+}
+
+.note4__ask {
+  flex: none;
+  min-height: 36px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+
+/* Главная: остаток и карта рядом */
+.sees__hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  width: 100%;
+}
+
+.app4 .sees .hero {
+  justify-items: start;
+  text-align: left;
+}
+
+/* Разговор: протокол — значками, не словами */
+.app4 .assumptions {
+  display: none;
+}
+
+.app4 .proc__text,
+.app4 .why__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.app4 .turn__foot {
+  justify-content: flex-start;
+}
+
+.app4 .sign-card__passed,
+.app4 [data-in-chat="true"] .sign-card__iso,
+.app4 .sign-card__actions > .sign-card__muted {
+  display: none;
+}
+
+/* Карточка подписи: одна поверхность, тонкий шов */
+.app4 .sign-card__human {
+  background: var(--color-surface);
+  color: var(--color-text);
+  border-left: var(--border-thin) solid var(--color-border);
+}
+
+.app4 .sign-card__human .sign-card__by,
+.app4 .sign-card__human .sign-card__label {
+  color: var(--color-text-muted);
+}
+
+.sign-card[data-compact="true"] .fields__row:not(.fields__row--main):not(.fields__row--wide) {
+  display: none;
+}
+
+.sign-card__all-fields {
+  justify-self: start;
+  padding-left: 0;
+  color: var(--color-accent-text);
+}
+
+/* «Похоже на обман»: нейтральная плитка, красные щит и заголовок; кому и сколько — крупно */
+.app4 .fraud-stop {
+  background: var(--color-surface-raised);
+}
+
+.app4 .fraud-stop__title {
+  color: var(--color-danger);
+  font-size: 1.375rem;
+}
+
+.fraud-stop__who {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+
+.fraud-stop__amount {
+  font-size: 1.75rem;
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.02em;
+}
+
+.fraud-stop__payee {
+  color: var(--color-text-muted);
+}
+
+.app4 .fraud-stop__advice {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+.app4 .fraud-stop__signals {
+  display: grid;
+  gap: var(--space-1);
+  padding-left: var(--space-4);
+  list-style: disc;
+  font-size: var(--text-sm);
+}
+
+/* Платежи: ряд плиток во всю ширину, одна колонка списков */
+@media (min-width: 1024px) {
+  .pay4 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .quick4 {
+    grid-auto-columns: minmax(128px, 1fr);
+  }
+}
+
+/* Аналитика: те же данные второй раз не показываем — категории уже в кольце и списке рядом */
+.app4 #an-cat {
+  display: none;
+}
+
+/* Телефон: шапка легче, на главной — сначала что вижу в банке, потом поле и подсказки */
+@media (max-width: 1023px) {
+  .mtop .bank-switch__button {
+    border: 0;
+    background: none;
+    color: var(--color-text-muted);
+  }
+
+  .home4[data-empty="true"] .assistant__start > .hello { order: 0; }
+  .home4[data-empty="true"] .assistant__start > .sees { order: 1; margin-top: 0; }
+  .home4[data-empty="true"] .assistant__start > .composer { order: 2; }
+  .home4[data-empty="true"] .assistant__start > .assistant__examples { order: 3; }
+
+  .home4 .sees__title {
+    display: none;
+  }
+
+  .hello {
+    grid-auto-flow: column;
+    justify-content: start;
+    align-items: center;
+    text-align: left;
+  }
+
+  .hello .assistant-mark {
+    width: 36px;
+    height: 36px;
+  }
+
+  .hello__title {
+    margin: 0;
+    font-size: 1.25rem;
+  }
+
+  .app4 .sees .hero {
+    justify-items: start;
+  }
+
+  .note4 {
+    flex-wrap: wrap;
+  }
+
+  .app4 .sign-card__human {
+    border-left: 0;
+    border-top: var(--border-thin) solid var(--color-border);
+  }
+}
+
+/* ======================= Круг 3, второй проход (свои снимки до проверяющего) ======================= */
+
+/* Под карточкой — одна фраза помощника и тихое «Подробнее» */
+.answer__more {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Стоп антимошенника первым — без второй подложки вокруг */
+.app4 .sign-card[data-stop-first="true"] {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.app4 .fraud-stop__more > summary {
+  width: max-content;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.app4 .fraud-stop__more > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Лица получателей: буквы на цвете категории, цвет постоянный для имени */
+.row4 .row4__face {
+  background: var(--face, var(--color-accent));
+  color: var(--color-bg);
+  font-size: 0.9375rem;
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.02em;
+}
+
+.row4__face[data-face="travel"] { --face: var(--cat-travel); }
+.row4__face[data-face="fuel"] { --face: var(--cat-fuel); }
+.row4__face[data-face="groceries"] { --face: var(--cat-groceries); }
+.row4__face[data-face="cafe"] { --face: var(--cat-cafe); }
+.row4__face[data-face="rent"] { --face: var(--cat-rent); }
+.row4__face[data-face="taxes"] { --face: var(--cat-taxes); }
+
+:root[data-theme="light"] .row4 .row4__face {
+  color: var(--color-surface);
+}
+
+/* «Исполнен» в каждой строке — шум: статус виден, только когда он не обычный */
+.app4 .row4 .status-badge[data-status="EXECUTED"] {
+  display: none;
+}
+
+/* Аналитика: одни и те же категории не повторяем — у кольца нет своего списка, рядом с ним панель категорий
+   (суммы, доли, таблица); дальше — по месяцам во всю ширину, потом две панели рядом */
+.app4 .ring-tile .catpills {
+  display: none;
+}
+
+.app4 .page__main:has(> .ring-tile) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.app4 .page__main:has(> .ring-tile) > .analytics,
+.app4 .page__main:has(> .ring-tile) .analytics__col {
+  display: contents;
+}
+
+.app4 .ring-tile {
+  display: grid;
+  place-items: center;
+  padding: var(--tile-pad);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+@media (min-width: 1024px) {
+  .app4 .page__main:has(> .ring-tile) {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+
+  .app4 .page__main:has(> .ring-tile) > :not(.ring-tile):not(.panel),
+  .app4 .page__main:has(> .ring-tile) .panel:has(#an-month),
+  .app4 .page__main:has(> .ring-tile) .panel[data-wide="true"] {
+    grid-column: 1 / -1;
+  }
+}
+
+.app4 .donut__center {
+  pointer-events: none;
+}
+
+.app4 .donut__center .donut__total {
+  font-size: 2rem;
+}
+
+.app4 .catpills {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  overflow: visible;
+}
+
+.app4 .catpill {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.app4 .catpill__sum {
+  margin-left: auto;
+}
+
+@media (min-width: 1024px) {
+  .app4 .donut {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-8, 48px);
+  }
+
+  .app4 .donut__ring {
+    width: 280px;
+    margin: 0;
+  }
+}
+
+/* Телефон: поле ввода внизу (оно в общей нижней панели), на главной — приветствие, счёт, подсказки, карточки */
+@media (max-width: 1023px) {
+  .home4[data-empty="true"] .sees,
+  .home4[data-empty="true"] .sees__grid {
+    display: contents;
+  }
+
+  .home4[data-empty="true"] .assistant__start > .hello { order: 0; }
+  .home4[data-empty="true"] .sees__balance { order: 1; }
+  .home4[data-empty="true"] .assistant__start > .assistant__examples { order: 2; }
+  .home4[data-empty="true"] .signcard { order: 3; }
+  .home4[data-empty="true"] .spend4 { order: 4; }
+  .home4[data-empty="true"] .assistant__start > .assistant__disclaimer { order: 5; }
+
+  .home4[data-empty="true"] .assistant__examples {
+    justify-content: flex-start;
+  }
+
+  .app4 .sees .hero__amount {
+    font-size: 2.5rem;
+  }
+
+  .sees__hero .card-art {
+    width: 92px;
+    height: auto;
+  }
+
+  .note4 {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .note4__ask {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  /* карточка подписи в разговоре на телефоне — короче: без строки «кто подготовил / черновик», плотнее */
+  .sign-card[data-compact="true"][data-in-chat="true"] .sign-card__top {
+    display: none;
+  }
+
+  .sign-card[data-compact="true"] .sign-card__title {
+    font-size: 1.0625rem;
+  }
+
+  .sign-card[data-compact="true"] .sign-card__total {
+    font-size: 2.25rem;
+  }
+
+  .app4 .donut__ring {
+    width: min(240px, 64vw);
+  }
+}
+
+/* телефон: знак помощника — в начале ответа, текст обтекает (не отдельной строкой); карточка подписи плотнее,
+   чтобы реплика целиком помещалась на экран */
+@media (max-width: 1023px) {
+  .app4 .turn__reply {
+    display: block;
+  }
+
+  .app4 .turn__avatar {
+    display: block;
+    float: left;
+    margin: 2px 10px 0 0;
+  }
+
+  .app4 .turn__avatar .assistant-mark {
+    width: 24px;
+    height: 24px;
+  }
+
+  .app4 .turn__body > * {
+    clear: none;
+  }
+
+  .app4 .turn__body .sign-card,
+  .app4 .turn__body .turn__foot {
+    clear: both;
+  }
+
+  .sign-card[data-compact="true"] .sign-card__prepared {
+    gap: var(--space-2);
+    padding: var(--space-4) var(--space-4) var(--space-3);
+  }
+
+  .sign-card[data-compact="true"] .sign-card__human {
+    gap: var(--space-1);
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .sign-card[data-compact="true"] .fields__row--main dd {
+    font-size: 1.25rem;
+  }
+
+  .sign-card[data-compact="true"] .sign-card__all-fields {
+    min-height: 36px;
+  }
+}
+
+/* телефон: знак помощника — в начале первой строки ответа (поверх отступа), карточки — во всю ширину */
+@media (max-width: 1023px) {
+  .app4 .turn__reply {
+    position: relative;
+    display: block;
+  }
+
+  .app4 .turn__avatar {
+    position: absolute;
+    top: 2px;
+    left: 0;
+    float: none;
+    margin: 0;
+  }
+
+  .app4 .turn__body .answer__summary > p:first-child {
+    text-indent: 34px;
+  }
+
+  .app4 .turn__body .answer--working {
+    padding-left: 34px;
+  }
+}
+
+@media (max-width: 1023px) {
+  .app4 .ring-tile .donut__ring {
+    width: min(208px, 56vw);
+  }
+
+  .app4 .donut__center .donut__total {
+    font-size: 1.375rem;
+  }
+
+  .app4 .donut__center .donut__caption {
+    font-size: var(--text-sm);
+  }
+}
+
+/* названия получателей — в две строки, а не обрезка «ООО «Белмебел…» (круг 2: 4 из 5 названий обрезаны) */
+.app4 .row4__title {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+/* телефон: нижняя полоса «Подписать» — та же поверхность, что и карточка (в светлой теме была чёрной плитой) */
+.app4 .sign-card__sticky {
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.app4 .sign-card__sticky .sign-card__muted,
+.app4 .sign-card__sticky .button--text {
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 1023px) {
+  .app4 .ring-tile .donut__ring {
+    width: min(224px, 60vw);
+  }
+}
+
+/* ======================= Круг 4 (work/design-v4/review-3.md) ======================= */
+
+/* 1. Лицо: сфера со светом вместо талисмана; шрифт с засечками — только приветствие и заголовки */
+.assistant-mark__hi { stop-color: var(--orb-light); }
+.assistant-mark__mid { stop-color: var(--color-accent); }
+.assistant-mark__lo { stop-color: color-mix(in oklab, var(--color-accent) 45%, var(--orb-deep)); }
+
+.assistant-mark__shine {
+  fill: var(--orb-light);
+  opacity: 0.55;
+}
+
+.assistant-mark[data-glow="true"] {
+  filter: drop-shadow(0 0 24px color-mix(in oklab, var(--color-accent) 60%, transparent));
+}
+
+.hello__title,
+.app4 .page4__title,
+.app4 .page__title,
+.assistant-name__text {
+  font-family: var(--font-serif);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  font-optical-sizing: auto;
+}
+
+/* 2. Главная на компьютере — как у Gemini: приветствие и поле по центру, свет за полем, банк — небольшим рядом */
+.home4[data-empty="true"] .assistant {
+  background:
+    radial-gradient(46% 32% at 50% 44%, color-mix(in oklab, var(--color-accent) 13%, transparent), transparent 72%),
+    var(--color-bg);
+}
+
+.home4 .assistant__disclaimer,
+.home4 .sees__title {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .home4[data-empty="true"] .assistant__start {
+    width: min(720px, 100%);
+    margin: 0 auto;
+    padding-top: 15vh;
+    gap: var(--space-5);
+  }
+
+  .home4 .hello {
+    display: grid;
+    justify-items: center;
+    gap: var(--space-4);
+    text-align: center;
+  }
+
+  .home4 .hello__title {
+    margin: 0;
+    font-size: 2.375rem;
+    line-height: 1.15;
+  }
+
+  .home4 .composer[data-hero="true"] {
+    width: min(640px, 100%);
+    margin: 0 auto;
+  }
+
+  .home4 .assistant__examples {
+    flex-wrap: nowrap;
+    justify-content: center;
+  }
+
+  .home4 .sees {
+    margin-top: var(--space-6, 32px);
+  }
+
+  .home4 .sees__grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+}
+
+/* карточки банка на главной — небольшие и одного веса: подпись, одно число, одна строка */
+.home4 .sees__balance,
+.home4 .signcard,
+.home4 .spend4 {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.home4 .sees__balance .hero__label,
+.home4 .tile4__title,
+.home4 .tile4__title a {
+  color: var(--color-text-muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.home4 .sees .hero__amount,
+.home4 .spend4__total {
+  font-size: 1.625rem;
+  line-height: 1.15;
+}
+
+.home4 .sees .hero__sub,
+.home4 .spend4__legend,
+.home4 .spend4__ask,
+.home4 .signcard .rows4 > li + li {
+  display: none;
+}
+
+.home4 .signcard .row4 {
+  padding: 0;
+}
+
+.home4 .signcard .row4__icon {
+  display: none;
+}
+
+.home4 .signcard .row4__title {
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+}
+
+/* 3. Один акцент: счётчики — акцентом; лица и значки — нейтральные круги, рисунок значка — акцентом */
+.count-badge,
+.side__count,
+.tabs3__badge,
+.icon-button__badge {
+  background: var(--color-accent);
+  color: var(--color-on-brand);
+}
+
+.row4 .row4__face {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+.row4__icon,
+.row4 .row4__icon,
+.quick4__icon {
+  background: var(--color-surface-raised);
+  color: var(--color-accent-text);
+}
+
+.app4 .status-badge {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.app4 .status-badge::before {
+  display: none;
+}
+
+.app4 .status-badge[data-status="AWAITING_SIGNATURE"],
+.app4 .status-badge[data-status="DRAFT"] {
+  color: var(--color-accent-text);
+}
+
+/* активный раздел в колонке — видно сразу */
+.side__link.active {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+}
+
+.side__link.active .side__icon {
+  color: var(--color-accent-text);
+}
+
+/* 4. Разговор: под ответом — слова, а не ряд безымянных значков; поле внизу не режет ленту ровной линией */
+.app4 .turn__foot .proc {
+  display: none;
+}
+
+.app4 .why__label {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+  white-space: nowrap;
+}
+
+.app4 .why {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+}
+
+.app4 .why__link {
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.app4 .why__link .icon {
+  display: none;
+}
+
+.app4 .why__link:hover {
+  color: var(--color-text);
+}
+
+.app4 .assistant__scroll {
+  -webkit-mask-image: linear-gradient(to bottom, var(--color-bg) calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, var(--color-bg) calc(100% - 28px), transparent);
+}
+
+/* 5. Карточка подписи: три ступени текста — подпись 13, значение 15, главное 17; сумма одна крупная */
+.app4 .sign-card__top {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.app4 .sign-card__top .sign-card__by {
+  display: none;
+}
+
+.app4 .sign-card__date {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.app4 .sign-card__top .status-badge + .sign-card__date::before {
+  content: "· ";
+}
+
+.app4 .sign-card__title {
+  font-size: 1.0625rem;
+  font-weight: var(--weight-bold);
+  line-height: 1.3;
+}
+
+.app4 .sign-card .fields dt {
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+}
+
+.app4 .sign-card .fields dd {
+  font-size: 0.9375rem;
+}
+
+.app4 .sign-card .fields__row--main dd {
+  font-size: 1.0625rem;
+  font-weight: var(--weight-bold);
+}
+
+.sign-card[data-compact="true"] .fields__row[data-key="payee_iban"] {
+  display: grid;
+}
+
+.app4 .sign-card__total {
+  font-size: 2rem;
+  letter-spacing: -0.02em;
+}
+
+.app4 .sign-card__human .sign-card__muted,
+.app4 .sign-card__after {
+  font-size: var(--text-sm);
+}
+
+.app4 .sign-card__secondary .button--text,
+.app4 .sign-card__actions > .button--text,
+.app4 .sign-card__actions .sign-card__secondary > button {
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: var(--border-thin) solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  color: var(--color-text);
+}
+
+.app4 .sign-card__human {
+  border-left: 0;
+}
+
+.app4 .sign-card__halves {
+  background: var(--color-surface);
+}
+
+/* 6. «Стоп»: та же ширина, что у карточки платежа; свет беды из угла; кнопки — одной системы */
+.app4 .fraud-stop {
+  margin: 0;
+  background:
+    radial-gradient(90% 70% at 0% 0%, color-mix(in oklab, var(--color-danger) 18%, transparent), transparent 70%),
+    var(--color-surface);
+}
+
+.app4 .fraud-stop__actions {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.app4 .fraud-stop__title {
+  font-family: var(--font-serif);
+  font-weight: 600;
+}
+
+/* 7. «Платежи»: строка ввода помощнику — главная; строки — как у доноров: значок, имя, подпись, сумма, стрелка */
+.askbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 56px;
+  padding: 6px 6px 6px var(--space-5);
+  border: var(--border-thin) solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background:
+    radial-gradient(60% 140% at 50% 0%, color-mix(in oklab, var(--color-accent) 10%, transparent), transparent 70%),
+    var(--color-surface);
+}
+
+.askbar:focus-within {
+  border-color: var(--color-accent);
+}
+
+.askbar__input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-md);
+}
+
+.askbar__input::placeholder {
+  color: var(--color-text-muted);
+}
+
+.askbar__send {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: var(--color-on-brand);
+  cursor: pointer;
+}
+
+.askbar__send:disabled {
+  background: var(--color-surface-raised);
+  color: var(--color-text-subtle);
+  cursor: default;
+}
+
+.row4__go {
+  flex: none;
+  color: var(--color-text-subtle);
+}
+
+@media (min-width: 1024px) {
+  .app4 .page4 {
+    width: min(880px, 100%);
+    margin-inline: auto;
+  }
+}
+
+/* 8. «Аналитика»: итог первым; переключатели одной формы; без подписей, объясняющих графики */
+.app4 .panel__hint,
+.app4 .panel:has(#an-month) .panel__sub,
+.app4 #an-cat {
+  display: none;
+}
+
+.app4 .panel .segmented {
+  background: var(--color-surface-raised);
+}
+
+.app4 .panel .segmented__item[aria-pressed="true"] {
+  background: color-mix(in oklab, var(--color-text) 14%, var(--color-surface-raised));
+}
+
+.app4 .page__main:has(> .ring-tile) > .page__head { order: 0; }
+.app4 .page__main:has(> .ring-tile) > .ring-tile { order: 1; }
+.app4 .page__main:has(> .ring-tile) .panel:has(#an-cat) { order: 2; }
+.app4 .page__main:has(> .ring-tile) > .note4 { order: 3; }
+.app4 .page__main:has(> .ring-tile) .panel:has(#an-month) { order: 4; }
+.app4 .page__main:has(> .ring-tile) .panel:has(#an-trend) { order: 5; }
+.app4 .page__main:has(> .ring-tile) .panel:has(#an-season) { order: 6; }
+.app4 .page__main:has(> .ring-tile) .panel[data-wide="true"] { order: 7; }
+
+/* 9. Телефон: одна шапка потоньше, без знака в шапке; приветствие с крупной сферой по центру */
+@media (max-width: 1023px) {
+  .mtop .assistant-mark {
+    display: none;
+  }
+
+  .app4 .page4__title,
+  .app4 .page__title {
+    font-size: 1.625rem;
+  }
+
+  .home4[data-empty="true"] .assistant__start {
+    padding-top: var(--space-6, 32px);
+  }
+
+  .home4 .hello {
+    display: grid;
+    grid-auto-flow: row;
+    justify-items: center;
+    gap: var(--space-3);
+    text-align: center;
+  }
+
+  .home4 .hello .assistant-mark {
+    width: 64px;
+    height: 64px;
+  }
+
+  .home4 .hello__title {
+    font-size: 1.625rem;
+    line-height: 1.2;
+  }
+
+  .home4[data-empty="true"] .sees,
+  .home4[data-empty="true"] .sees__grid {
+    display: contents;
+  }
+
+  .home4[data-empty="true"] .sees__balance { order: 1; }
+  .home4[data-empty="true"] .signcard { order: 2; }
+  .home4[data-empty="true"] .spend4 { order: 3; }
+
+  .assistant__composer .assistant__examples {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: var(--space-2);
+    margin: 0 0 var(--space-2);
+    padding: 0;
+    overflow-x: auto;
+    list-style: none;
+    scrollbar-width: none;
+  }
+
+  .assistant__composer .assistant__examples .chip {
+    white-space: nowrap;
+  }
+
+  .askbar {
+    min-height: 52px;
+  }
+}
+
+/* круг 4, второй проход: счётчик в карточке — тоже акцентом; телефон — без распора по ширине */
+.app4 .count-badge {
+  background: var(--color-accent);
+  color: var(--color-on-brand);
+}
+
+.home4 .sees__balance {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  text-align: left;
+}
+
+.home4 .sees .hero {
+  justify-items: start;
+  text-align: left;
+}
+
+.home4[data-empty="true"] .assistant__start > *,
+.home4 .hello__title {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* телефон: ряд подсказок над полем прокручивается сам и не распирает разговор по ширине */
+.home4,
+.home4 .assistant,
+.home4 .assistant__composer,
+.home4 .assistant__composer .conv,
+.home4 .assistant__composer .assistant__examples {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* круг 4, третий проход */
+.app4 .askbar .askbar__input {
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  appearance: none;
+}
+
+.app4 .fraud-stop .button--primary {
+  background: var(--color-accent);
+  color: var(--color-on-brand);
+}
+
+.app4 .fraud-stop__more > summary {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  text-decoration: none;
+}
+
+.note4 {
+  padding-left: var(--space-5);
+}
+
+@media (max-width: 1023px) {
+  .app4 .row4__go {
+    display: none;
+  }
+
+  .app4 .rows4 .row4__amount {
+    font-size: var(--text-md);
+  }
+}
+
+/* цепочка действий под ответом — словами в том же тихом ряду, что «Почему так? · Журнал запроса» (критерии оценки:
+   ход работы виден), без значка-галочки */
+.app4 .turn__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+}
+
+.app4 .turn__foot .proc {
+  display: inline-flex;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.app4 .turn__foot .proc__mark {
+  display: none;
+}
+
+.app4 .turn__foot .proc__text {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+  white-space: nowrap;
+}
+
+.app4 .turn__foot .proc:hover {
+  color: var(--color-text);
+}

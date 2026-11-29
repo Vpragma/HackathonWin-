@@ -9,6 +9,11 @@
  */
 
 :root {
+  /* круг 4 этапа 12: приветствие и заголовки — шрифт с засечками (как у Claude), остальное — Onest */
+  --font-serif: "Literata Variable", Georgia, "Times New Roman", serif;
+  /* свет сферы помощника: блик и глубина — одинаковые в обеих темах */
+  --orb-light: oklch(0.97 0.025 205);
+  --orb-deep: oklch(0.24 0.07 255);
   /* ---------- Линии маршрута: до подписи и после ---------- */
   /* значок «внимание» для плашек: маска, цвет задаёт тон (ui.css, .notice::before) */
   --icon-alert: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7.5v5.5M12 16.5v.01'/%3E%3C/svg%3E");

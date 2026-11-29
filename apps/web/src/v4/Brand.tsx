@@ -6,22 +6,63 @@ import { useSession } from "../session/SessionProvider";
 import { t } from "../texts";
 
 /**
- * Знак помощника (docs/17-design-v4.md, «Продукт — ИИ-помощник»): свой предмет, не знак банка. Круг с мягким
- * переливом акцента и четырёхлучевая искра — то, по чему продукт узнают как ИИ-помощника. Градиент разрешён
- * (запреты штаба на украшения сняты, docs/17, п. 2); цвета — токены акцента.
+ * Знак помощника (docs/17, «Продукт — ИИ-помощник»): светящаяся сфера — свет, а не талисман. Круг 3: пузырь с
+ * «глазами» проверяющий назвал самой «нейросетевой» деталью (предмет, названный дешёвым, убирается); круг 2: искра —
+ * знак Gemini. Перелив цвета акцента и блик — токенами; свечение — только у крупной сферы на главной.
  */
 export function AssistantMark({ size = 32, glow = false }: { size?: number; glow?: boolean }) {
   const id = useId().replace(/:/g, "");
   return (
     <svg className="assistant-mark" data-glow={glow ? "true" : undefined} width={size} height={size} viewBox="0 0 40 40" aria-hidden="true" focusable="false">
       <defs>
-        <radialGradient id={`am-${id}`} cx="30%" cy="25%" r="85%">
+        <radialGradient id={`am-${id}`} cx="0.36" cy="0.3" r="0.8">
           <stop offset="0" className="assistant-mark__hi" />
+          <stop offset="0.55" className="assistant-mark__mid" />
           <stop offset="1" className="assistant-mark__lo" />
         </radialGradient>
       </defs>
-      <circle cx="20" cy="20" r="20" fill={`url(#am-${id})`} />
-      <path className="assistant-mark__spark" d="M20 8.5c.9 5.9 4.6 9.6 10.5 10.5v2c-5.9.9-9.6 4.6-10.5 10.5h-2c-.9-5.9-4.6-9.6-10.5-10.5v-2C13.4 18.1 17.1 14.4 18 8.5z" transform="translate(1 0)" />
+      <circle cx="20" cy="20" r="17" fill={`url(#am-${id})`} />
+      <ellipse className="assistant-mark__shine" cx="14.5" cy="12" rx="6.5" ry="3.6" transform="rotate(-28 14.5 12)" />
+    </svg>
+  );
+}
+
+/** Карта банка — нарисованный предмет (docs/17, шаг 4): поле с переливом, знак банка, скрытый номер, своя отметка. */
+export function CardArt({ last4 = "4821", width = 132 }: { last4?: string; width?: number }) {
+  const id = useId().replace(/:/g, "");
+  return (
+    <svg className="card-art" width={width} height={Math.round(width * 0.63)} viewBox="0 0 132 83" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id={`ca-${id}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" className="card-art__hi" />
+          <stop offset="1" className="card-art__lo" />
+        </linearGradient>
+      </defs>
+      <rect width="132" height="83" rx="10" fill={`url(#ca-${id})`} />
+      <rect className="card-art__shine" x="-20" y="-40" width="60" height="180" rx="30" transform="rotate(35)" />
+      <rect className="card-art__chip" x="14" y="28" width="18" height="14" rx="3" />
+      <path className="card-art__mark" d="M110 12h3v2.400h2V12h3v2.400h2V12h3v5.600l-1.600 1.600V26h-3.200v-3.800a1.600 1.600 0 0 0-3.200 0V26h-3.200v-6.800L110 17.600z" />
+      <text className="card-art__num" x="14" y="66">•• {last4}</text>
+      <circle className="card-art__dot" cx="108" cy="64" r="6" />
+      <circle className="card-art__dot card-art__dot--b" cx="116" cy="64" r="6" />
+    </svg>
+  );
+}
+
+/** Щит для «Похоже на обман» — предмет вместо значка «минус в круге» (круг 2: ⊖ читается как «удалить»). */
+export function ShieldArt({ size = 48 }: { size?: number }) {
+  const id = useId().replace(/:/g, "");
+  return (
+    <svg className="shield-art" width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id={`sa-${id}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" className="shield-art__hi" />
+          <stop offset="1" className="shield-art__lo" />
+        </linearGradient>
+      </defs>
+      <path fill={`url(#sa-${id})`} d="M24 3 41 9.500v12.200C41 33 33.800 41.600 24 45 14.200 41.600 7 33 7 21.700V9.500z" />
+      <rect className="shield-art__mark" x="21.800" y="13" width="4.400" height="16" rx="2.200" />
+      <circle className="shield-art__mark" cx="24" cy="35" r="2.600" />
     </svg>
   );
 }

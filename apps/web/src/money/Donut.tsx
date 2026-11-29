@@ -28,11 +28,6 @@ export function SpendingDonut({ report, selected, onSelect }: { report: Spending
   const label = groups.map((g) => `${categoryLabel(categoryKey(g.key))}: ${formatMoney(g.amount, currency)}, ${g.share_percent} %`).join("; ");
   return (
     <div className="donut">
-      {/* донор (docs/17): крупное число над кольцом, под ним — что это; кольцо со свечением */}
-      <div className="donut__head">
-        <HeroMoney amount={report.total} currency={currency} className="donut__total" />
-        <span className="donut__caption">{t("money.analytics.total")}</span>
-      </div>
       <div className="donut__ring">
         <svg viewBox="0 0 200 200" className="donut__svg" role="img" aria-label={label || t("money.analytics.empty")}>
           <defs>
@@ -65,19 +60,23 @@ export function SpendingDonut({ report, selected, onSelect }: { report: Spending
             />
           ))}
         </svg>
-        {selected ? (
-          <div className="donut__center">
-            {(() => {
-              const g = groups.find((x) => x.key === selected);
-              return g ? (
-                <>
-                  <span className="donut__pick num">{formatMoney(g.amount, currency)}</span>
-                  <span className="donut__caption">{categoryLabel(categoryKey(g.key))}</span>
-                </>
-              ) : null;
-            })()}
-          </div>
-        ) : null}
+        {/* итог — в центре кольца, как у доноров; выбрана категория — её сумма */}
+        <div className="donut__center">
+          {(() => {
+            const g = selected ? groups.find((x) => x.key === selected) : undefined;
+            return g ? (
+              <>
+                <span className="donut__pick num">{formatMoney(g.amount, currency)}</span>
+                <span className="donut__caption">{categoryLabel(categoryKey(g.key))}</span>
+              </>
+            ) : (
+              <>
+                <HeroMoney amount={report.total} currency={currency} className="donut__total" />
+                <span className="donut__caption">{t("money.analytics.total")}</span>
+              </>
+            );
+          })()}
+        </div>
       </div>
       <ul className="catpills" aria-label={t("money.analytics.by_category")}>
         {groups.map((g) => {

@@ -6,10 +6,8 @@ import { BankText } from "../components/BankText";
 import { awaitingHuman } from "../components/BankRail";
 import { Icon } from "../components/Icon";
 import { Money } from "../components/Money";
-import { formatDate } from "../format/date";
-import { formatMoney } from "../format/money";
 import { greetName } from "../home/Dashboard";
-import { HeroBalance, HeroMoney, QuickActions } from "../home/Widgets";
+import { HeroBalance, HeroMoney } from "../home/Widgets";
 import type { SpendingReport } from "../contracts/bank_money";
 import { categoryKey, categoryLabel } from "../format/category";
 import { useLoad } from "../money/useLoad";
@@ -18,6 +16,7 @@ import { useSession } from "../session/SessionProvider";
 import { useShell } from "../shell/ShellContext";
 import { t, tList } from "../texts";
 import { AssistantMark } from "./Brand";
+import { splitLegal } from "./PaymentsScreen";
 
 /**
  * Главный экран — помощник (docs/17-design-v4.md, «Продукт — ИИ-помощник», п. 1): открыл продукт — видишь
@@ -26,23 +25,14 @@ import { AssistantMark } from "./Brand";
  */
 export function AssistantHome() {
   const { session } = useSession();
-  const { turns, busy, send, overview, bankChanged, takeDraft, pendingDraft, draft, refreshKey, ask } = useShell();
+  const { turns, busy, send, overview, bankChanged, takeDraft, pendingDraft, refreshKey, ask } = useShell();
   const ready = overview.status === "ready" ? overview.data : null;
   const today = todayIso();
   const monthStart = `${today.slice(0, 7)}-01`;
   const spending = useLoad((api, token) => api.money.spending(token, monthStart, today, "category"), [monthStart, today, refreshKey]);
 
-  const suggestions = useMemo(() => {
-    const out: string[] = [];
-    if (ready) {
-      const waiting = awaitingHuman(ready.documents)[0];
-      if (waiting) out.push(t("chat.suggest.document", { doc_number: waiting.number }));
-      const debit = ready.transactions.find((tr) => tr.direction === "debit");
-      if (debit) out.push(t("chat.suggest.debit", { amount: formatMoney(debit.amount, debit.currency), date: formatDate(debit.booked_at) }));
-    }
-    for (const s of tList("chat.suggestions")) if (out.length < 3) out.push(s);
-    return out;
-  }, [ready]);
+  // Подсказки — короткие, без сумм и дат (круг 3: «подсказки с суммами и датами звучат как нейросеть»)
+  const suggestions = useMemo(() => tList("v4.chips"), []);
 
   if (!session) return null;
   const name = greetName(session.client.name, session.client.short_name);
@@ -63,7 +53,6 @@ export function AssistantHome() {
           <header className="hello">
             <AssistantMark size={64} glow />
             <h1 className="hello__title">{t(`dash.greeting.${part}`, { name })}</h1>
-            <p className="hello__sub">{t("v4.hello_sub")}</p>
           </header>
         }
         below={
@@ -73,10 +62,9 @@ export function AssistantHome() {
                 {t("v4.sees_title")}
               </h2>
               <div className="sees__grid">
-                <div className="sees__balance">
+                <Link className="sees__balance" to="/bank">
                   <HeroBalance accounts={ready.accounts} />
-                  <QuickActions onDraft={draft} onFile={(file) => void send("", undefined, file)} />
-                </div>
+                </Link>
                 <SignCard documents={ready.documents} />
                 <SpendCard report={spending.state.status === "ready" ? spending.state.data : null} monthIndex={Number(today.slice(5, 7)) - 1} onAsk={ask} />
               </div>
@@ -111,8 +99,10 @@ function SignCard({ documents }: { documents: Document[] }) {
                 <Icon name="pen" size={18} />
               </span>
               <span className="row4__text">
-                <span className="row4__title">{d.payee?.name ? <BankText value={d.payee.name} /> : d.title || t("v4.document")}</span>
-                <span className="row4__sub num">№ {d.number}</span>
+                <span className="row4__title">{d.payee?.name ? <BankText value={splitLegal(d.payee.name).short} /> : d.title || t("v4.document")}</span>
+                <span className="row4__sub num">
+                  {d.payee?.name && splitLegal(d.payee.name).form ? `${splitLegal(d.payee.name).form} · ` : ""}№ {d.number}
+                </span>
               </span>
               {d.amount ? (
                 <span className="row4__amount">

@@ -137,6 +137,8 @@ try {
           else await page.getByRole("link", { name: "Помощник", exact: true }).filter({ visible: true }).first().click();
           await page.waitForTimeout(600);
         }
+        await page.mouse.move(1, 1); // без наведения: плитка под пальцем входа не подсвечивается на снимке
+        await page.waitForTimeout(150);
         await page.screenshot({ path: path.join(dir, `${name}${suffix}-${width}.png`) });
         if (action?.startsWith("open:") || action === "faults") await page.keyboard.press("Escape");
       }

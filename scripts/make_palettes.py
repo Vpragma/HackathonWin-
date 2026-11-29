@@ -109,6 +109,10 @@ class Theme:
     tint: float = 0.014  # насыщенность нейтральных (OKLCH C); 0 — чистый серый, как у доноров docs/17
     cat_lc: tuple[float, float] | None = None  # светлота и насыщенность категорий, если не по умолчанию
     slot_hues: tuple[float, ...] | None = None  # свои оттенки восьми мест категорий (у «v» — без бирюзы и лайма)
+    # своя светлота и насыщенность у каждого места: категории — ступени одного цвета (круг 3 этапа 12: «у образцов
+    # кольцо — один бирюзовый со свечением, у нас четыре несвязанных цвета»)
+    slot_lc: tuple[tuple[float, float], ...] | None = None
+    income_text: bool = False  # доход на графиках — цветом текста (белая линия, как у образца), а не зелёным
 
 
 @dataclass
@@ -231,10 +235,14 @@ SYSTEMS.append(
         "Ночь",
         dark=Theme("#232326", "#f5f6f8", "#a7acb4", "#101012", "#1c1c1e", "#2a2a2d", "#2c2c2f", "#f5f6f8", "#9399a2",
                    "#3fc8e4", "#03222b", "#ffc53d", 250, tint=0.0, cat_lc=(0.75, 0.14),
-                   slot_hues=(240, 265, 290, 315, 160, 252, 278, 302)),
+                   slot_hues=(225, 240, 255, 192, 200, 212, 248, 232),
+                   slot_lc=((0.88, 0.06), (0.70, 0.11), (0.60, 0.11), (0.74, 0.10), (0.66, 0.09), (0.84, 0.12),
+                            (0.80, 0.08), (0.60, 0.08)), income_text=True),
         light=Theme("#232326", "#f5f6f8", "#a7acb4", "#f2f3f5", "#ffffff", "#f7f7f8", "#e4e5e8", "#111113", "#5f6670",
                     "#1f1f22", "#ffffff", "#a86400", 250, tint=0.0, cat_lc=(0.6, 0.15),
-                    slot_hues=(240, 265, 290, 315, 160, 252, 278, 302)),
+                    slot_hues=(225, 240, 255, 192, 200, 212, 248, 232),
+                    slot_lc=((0.40, 0.08), (0.50, 0.11), (0.60, 0.10), (0.55, 0.10), (0.64, 0.08), (0.47, 0.12),
+                             (0.57, 0.09), (0.65, 0.07)), income_text=True),
     )
 )  # fmt: skip
 DEFAULT = "v"
@@ -383,8 +391,11 @@ def build(theme: Theme, dark: bool) -> Out:
 
     # категории: восемь оттенков по кругу от бренда, одна светлота и насыщенность
     cat_l, cat_c = theme.cat_lc or ((0.76, 0.115) if dark else (0.6, 0.125))
+    base_l = cat_l
     for name, slot in SLOTS.items():
         hue = theme.slot_hues[slot] if theme.slot_hues else (h + slot * 45) % 360
+        if theme.slot_lc:
+            cat_l, cat_c = theme.slot_lc[slot]
         t[f"cat-{name}"] = oklch(cat_l, cat_c, hue)
         if dark:
             ink = _fit(cat_l + 0.06, cat_c, hue, theme.surface, 4.6, 0.01)
@@ -393,11 +404,11 @@ def build(theme: Theme, dark: bool) -> Out:
         t[f"cat-{name}-ink"] = ink
         t[f"cat-{name}-surface"] = oklch(0.28 if dark else 0.95, 0.05 if dark else 0.035, hue)
     for name in NEUTRAL_CATS:
-        t[f"cat-{name}"] = oklch(cat_l - 0.08, 0.02, h)
+        t[f"cat-{name}"] = oklch(base_l - 0.08, 0.02, h)
         t[f"cat-{name}-ink"] = t["color-text-muted"]
         t[f"cat-{name}-surface"] = theme.raised
-    t["cat-income"] = t["color-ok"]
-    t["cat-income-ink"] = t["color-ok"]
+    t["cat-income"] = t["color-text"] if theme.income_text else t["color-ok"]
+    t["cat-income-ink"] = t["color-text"] if theme.income_text else t["color-ok"]
     t["cat-income-surface"] = t["color-ok-surface"]
 
     # проверка: текст — 4,5 : 1, крупный текст и графика — 3 : 1

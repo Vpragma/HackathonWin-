@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import type { FraudAssessment } from "../contracts/agent_response";
 import type { FraudHold } from "../contracts/bank";
-import { Icon } from "../components/Icon";
+import { ShieldArt } from "../v4/Brand";
 import { t } from "../texts";
 
 /**
@@ -13,6 +13,8 @@ export function FraudStop({
   fraud,
   hold,
   payment,
+  payee,
+  amount,
   onCancel,
   onAnswer,
   onReleased,
@@ -20,6 +22,9 @@ export function FraudStop({
   fraud: FraudAssessment;
   hold: FraudHold | null | undefined;
   payment: boolean;
+  /** Кому и сколько — крупно, сразу под заголовком (круг 2: это было серой сноской внизу). */
+  payee?: string | null;
+  amount?: string | null;
   onCancel: () => void;
   onAnswer: (answer: "nobody" | "someone") => Promise<void>;
   onReleased: () => void;
@@ -45,31 +50,30 @@ export function FraudStop({
   return (
     <section className="fraud-stop" role="alert" aria-labelledby={titleId} data-acknowledged={acknowledged ? "true" : undefined}>
       <div className="fraud-stop__head">
-        <span className="fraud-stop__mark" aria-hidden="true">
-          <Icon name="stop" size={20} />
-        </span>
+        <ShieldArt size={44} />
         <h4 className="fraud-stop__title" id={titleId}>
           {t(payment ? "sign.fraud.title" : "sign.fraud.title_card")}
         </h4>
       </div>
-      <p className="fraud-stop__label">{t("sign.fraud.signals")}</p>
-      <ul className="fraud-stop__signals">
-        {(fraud.signals ?? []).map((s) => (
-          <li key={s.code}>
-            <b>{s.title}</b> — {s.text}
-          </li>
-        ))}
-      </ul>
-      {fraud.scheme ? <p className="fraud-stop__scheme">{fraud.scheme}</p> : null}
+      {payee || amount ? (
+        <p className="fraud-stop__who">
+          {amount ? <span className="fraud-stop__amount num">{amount}</span> : null}
+          {payee ? <span className="fraud-stop__payee">{payee}</span> : null}
+        </p>
+      ) : null}
       {fraud.advice ? <p className="fraud-stop__advice">{fraud.advice}</p> : null}
       {hold?.answer === "someone" ? <p className="fraud-stop__advice">{t("sign.fraud.someone_advice")}</p> : null}
-
+      <ul className="fraud-stop__signals" aria-label={t("sign.fraud.signals")}>
+        {(fraud.signals ?? []).map((s) => (
+          <li key={s.code}>{s.text}</li>
+        ))}
+      </ul>
       {!acknowledged && !asking ? (
         <div className="fraud-stop__actions">
-          <button type="button" className="button button--primary" onClick={onCancel}>
+          <button type="button" className="button button--primary button--wide" onClick={onCancel}>
             {t(payment ? "actions.cancel_payment" : "actions.cancel_document")}
           </button>
-          <button type="button" className="button button--text" onClick={() => setAsking(true)}>
+          <button type="button" className="button button--secondary button--wide" onClick={() => setAsking(true)}>
             {t("sign.fraud.continue")}
           </button>
         </div>
@@ -99,7 +103,7 @@ export function FraudStop({
       ) : null}
       {/* учебные оговорки — под значком «?», а не текстом на карточке (docs/17, шаг 5) */}
       <details className="fraud-stop__more">
-        <summary aria-label={t("sign.fraud.more")}>?</summary>
+        <summary>{t("sign.fraud.more")}</summary>
         <p className="fraud-stop__note">{t("sign.fraud.note", { pause: String(hold?.pause_s ?? fraud.pause_s ?? 60) })}</p>
       </details>
     </section>

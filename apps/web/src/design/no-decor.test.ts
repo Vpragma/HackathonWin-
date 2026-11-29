@@ -32,14 +32,15 @@ function blocks(text: string): { selector: string; body: string }[] {
   return out;
 }
 
-const GLOW_PLACES = [".assistant-mark", ".donut__glow"];
+// + тень у нарисованных предметов (docs/17, шаг 4: «SVG, градиенты и тени разрешены»): карта банка
+const GLOW_PLACES = [".assistant-mark", ".donut__glow", ".card-art"];
 
 describe("украшения по правилам четвёртого круга", () => {
   it("стилей достаточно, чтобы проверка что-то значила", () => {
     expect(FILES.length).toBeGreaterThan(5);
   });
 
-  it("свечение (drop-shadow) — только у знака помощника и кольца трат", () => {
+  it("свечение (drop-shadow) — только у знака помощника, кольца трат и нарисованной карты", () => {
     const found: string[] = [];
     for (const f of FILES) {
       for (const b of blocks(f.text)) {

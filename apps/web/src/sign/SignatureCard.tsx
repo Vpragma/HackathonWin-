@@ -135,7 +135,11 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   const busy = useRef(false);
   const prevDoc = useRef<Document | null>(null);
   const [showPassed, setShowPassed] = useState(false);
+  // на телефоне — главное (получатель, назначение), остальные реквизиты — по кнопке (круг 2: карточка длиннее экрана)
+  const [allFields, setAllFields] = useState(false);
   const narrow = useNarrow();
+  // короткая карточка — на телефоне и в разговоре (круг 3: «60 слов в одной карточке, в 2,5 раза больше образца»)
+  const compact = (narrow || inChat) && !allFields;
   const codeInput = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const codeId = useId();
@@ -471,6 +475,8 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
       fraud={fraud ?? { level: 2, signals: [], pause_s: hold?.pause_s ?? 60 }}
       hold={hold}
       payment={isPayment(d)}
+      payee={d.payee?.name ?? null}
+      amount={d.amount ? formatMoney(d.total_debit ?? d.amount, d.currency ?? undefined) : null}
       onCancel={() => setConfirmCancel(true)}
       onAnswer={async (answer) => {
         try {
@@ -532,7 +538,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   );
 
   return (
-    <section className="sign-card" aria-labelledby={titleId} data-doc-status={d.status} data-in-chat={inChat ? "true" : undefined}>
+    <section className="sign-card" aria-labelledby={titleId} data-doc-status={d.status} data-in-chat={inChat ? "true" : undefined} data-compact={compact ? "true" : undefined} data-stop-first={stopFirst ? "true" : undefined}>
       {mismatch && !fpAck ? (
         <div className="sign-card__alert notice notice--warn" role="alert">
           <p>{t("sign.card.fingerprint_mismatch")}</p>
@@ -552,13 +558,6 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
       {stopFirst ? (
         <>
           {stopBlock}
-          <p className="sign-card__docline">
-            {t("sign.fraud.doc_line", {
-              doc_type: title,
-              payee: d.payee?.name ?? "—",
-              amount: d.amount ? formatMoney(d.total_debit ?? d.amount, d.currency ?? undefined) : "—",
-            })}
-          </p>
           {cancelDialog}
         </>
       ) : null}
@@ -571,9 +570,10 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
               {t("sign.card.prepared_title", { who: t(by) })}
             </p>
             <StatusBadge status={d.status} />
+            {compact ? <span className="sign-card__date num">{formatDate(d.created_at)}</span> : null}
           </div>
           <h3 className="sign-card__title" id={titleId}>
-            {t("sign.card.dated", { title, date: formatDate(d.created_at) })}
+            {compact ? title : t("sign.card.dated", { title, date: formatDate(d.created_at) })}
           </h3>
 
           {flags.length || warnings.length ? (
@@ -612,6 +612,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
             {d.payee?.iban ? (
               <div
                 className="fields__row"
+                data-key="payee_iban"
                 data-changed={changed.includes("sign.fields.recipient_account") ? "true" : undefined}
                 data-unsure={unsure.has("iban") ? "true" : undefined}
               >
@@ -680,6 +681,11 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
               </div>
             ) : null}
           </dl>
+          {compact ? (
+            <button type="button" className="button button--text sign-card__all-fields" onClick={() => setAllFields(true)}>
+              {t("sign.card.all_fields")}
+            </button>
+          ) : null}
 
           {checks.status === "loading" ? <p className="sign-card__muted">{t("sign.card.checks_loading")}</p> : null}
           {checksStale ? <p className="sign-card__muted" role="status">{t("sign.card.checks_stale")}</p> : null}
@@ -770,6 +776,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
                 disabled={phase === "signing"}
               />
+              {challenge?.delivered_to === "telegram" ? <p className="sign-card__muted">{t("sign.card.code_in_telegram")}</p> : null}
               {challenge ? <p className="sign-card__muted">{t("sign.card.code_expires", { time: formatTime(challenge.expires_at) })}</p> : null}
               <button type="submit" className="button button--sign button--wide" disabled={phase === "signing" || code.length < 4} aria-busy={phase === "signing"}>
                 {phase === "signing" ? t("sign.card.signing") : signLabel(d)}

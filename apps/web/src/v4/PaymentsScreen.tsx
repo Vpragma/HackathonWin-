@@ -8,6 +8,7 @@ import { Money } from "../components/Money";
 import { StatusBadge } from "../components/StatusBadge";
 import { formatDate } from "../format/date";
 import { useShell } from "../shell/ShellContext";
+import { AskBar } from "./AskBar";
 import { t } from "../texts";
 
 /** Плитки быстрых платежей: каждая открывает разговор с начатой фразой — готовит помощник, подписываете вы. */
@@ -28,13 +29,14 @@ export function PaymentsScreen() {
   const { overview, draft, reloadOverview } = useShell();
   const docs = overview.status === "ready" ? overview.data.documents : [];
   const waiting = awaitingHuman(docs);
-  const recent = docs.filter((d) => !waiting.includes(d)).slice(0, 12);
+  const recent = docs.filter((d) => !waiting.includes(d)).slice(0, 12); // ждущие подписи — в колонке и во вкладке «Подпись»
 
   return (
     <div className="page4 pay4">
       <header className="page4__head">
         <h1 className="page4__title">{t("v4.nav.payments")}</h1>
       </header>
+      <AskBar placeholder={t("v4.pay.ask_placeholder")} />
 
       <section aria-labelledby="pay4-quick">
         <h2 className="sect4" id="pay4-quick">
@@ -63,23 +65,6 @@ export function PaymentsScreen() {
         </div>
       ) : null}
 
-      {waiting.length ? (
-        <section className="tile4" aria-labelledby="pay4-waiting">
-          <header className="tile4__head">
-            <h2 className="tile4__title" id="pay4-waiting">
-              {t("v4.tabs.sign_long")}
-            </h2>
-            <span className="count-badge num">{waiting.length}</span>
-          </header>
-          <ul className="rows4">
-            {waiting.map((d) => (
-              <li key={d.id}>
-                <DocRow doc={d} to={`/sign?doc=${encodeURIComponent(d.id)}`} tone="rent" icon="pen" />
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
 
       <section className="tile4" aria-labelledby="pay4-recent">
         <header className="tile4__head">
@@ -101,15 +86,23 @@ export function PaymentsScreen() {
 }
 
 function DocRow({ doc, to, tone, icon }: { doc: Document; to: string; tone: string; icon: IconName }) {
+  const face = doc.payee?.name ? faceOf(doc.payee.name) : null;
+  const legal = doc.payee?.name ? splitLegal(doc.payee.name) : null;
   return (
     <Link className="row4" to={to}>
-      <span className="row4__icon" data-tone={tone}>
-        <Icon name={icon} size={18} />
-      </span>
+      {face ? (
+        <span className="row4__icon row4__face" data-face={face.tone} aria-hidden="true">
+          {face.letters}
+        </span>
+      ) : (
+        <span className="row4__icon" data-tone={tone}>
+          <Icon name={icon} size={18} />
+        </span>
+      )}
       <span className="row4__text">
-        <span className="row4__title">{doc.payee?.name ? <BankText value={doc.payee.name} /> : docTitle(doc)}</span>
+        <span className="row4__title">{legal ? <BankText value={legal.short} /> : doc.payee?.name ? <BankText value={doc.payee.name} /> : docTitle(doc)}</span>
         <span className="row4__sub num">
-          № {doc.number} · {formatDate(doc.created_at)}
+          {legal?.form ? `${legal.form} · ` : ""}№ {doc.number} · {formatDate(doc.created_at)}
         </span>
       </span>
       <span className="row4__side">
@@ -120,6 +113,37 @@ function DocRow({ doc, to, tone, icon }: { doc: Document; to: string; tone: stri
         ) : null}
         <StatusBadge status={doc.status} />
       </span>
+      <Icon name="chevron-right" size={18} className="row4__go" />
     </Link>
   );
+}
+
+/** Цвета лиц — из цветов категорий: один получатель — всегда один цвет. */
+const FACES = ["travel", "fuel", "groceries", "cafe", "rent", "taxes"] as const;
+
+/**
+ * Лицо получателя (круг 2: «тонкие контуры одного значка» у всех строк): буквы имени без формы собственности и
+ * кавычек — как аватар в мессенджере; цвет — по имени, постоянный.
+ */
+export function faceOf(name: string): { letters: string; tone: string } {
+  const clean = name
+    .replace(/^(ООО|ОАО|ЗАО|ОДО|ЧУП|ЧТУП|УП|РУП|ИП)\s+/u, "")
+    .replace(/[«»"'„“]/g, "")
+    .trim();
+  const words = clean.split(/[\s-]+/).filter(Boolean);
+  const second = words.length > 1 && /^[А-ЯЁA-Z]/.test(words[1]) ? words[1][0] : "";
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return { letters: ((words[0]?.[0] ?? "?") + second).toUpperCase(), tone: FACES[h % FACES.length] };
+}
+
+const LEGAL = /^(ООО|ОАО|ЗАО|ОДО|ЧУП|ЧТУП|УП|РУП|ИП)\s+/u;
+
+/** «ООО «Белмебельторг»» → форма «ООО» и имя «Белмебельторг»: крупно — имя, форма — в подстрочке (круг 3: «ООО» одно в строке). */
+export function splitLegal(name: string): { form: string | null; short: string } {
+  const m = LEGAL.exec(name);
+  if (!m) return { form: null, short: name };
+  const rest = name.slice(m[0].length).trim();
+  const unquoted = /^«[^«»]+»$/u.test(rest) ? rest.slice(1, -1) : rest;
+  return { form: m[1], short: unquoted };
 }

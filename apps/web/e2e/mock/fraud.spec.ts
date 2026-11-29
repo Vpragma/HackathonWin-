@@ -29,8 +29,8 @@ async function scam(page: Page) {
 
 test("стоп: признаки, совет и подпись на паузе до ответа и конца паузы", async ({ page }) => {
   const stop = await scam(page);
-  await expect(stop.getByRole("heading", { name: "Похоже на обман — платёж на паузе" })).toBeVisible();
-  await expect(stop).toContainText("«Безопасный счёт»");
+  await expect(stop.getByRole("heading", { name: "Похоже на обман" })).toBeVisible();
+  await expect(stop).toContainText(/«безопасный счёт»/i); // признак — своими словами (круг 3 этапа 12)
   await expect(stop).toContainText("Положите трубку и позвоните в банк по номеру на карте.");
   // до ответа на вопрос документа и кнопки подписи на экране нет: сначала тревога (круг 1 проверки вида)
   await expect(page.getByRole("button", { name: "Подписать платёж" }).filter({ visible: true })).toHaveCount(0);

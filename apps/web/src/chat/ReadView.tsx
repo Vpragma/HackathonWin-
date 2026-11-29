@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { t } from "../texts";
 import type { AgentResponse, Fact } from "../contracts/agent_response";
 import { BankText } from "../components/BankText";
 
@@ -26,7 +28,19 @@ const LIST_MARK = /^\s*(?:[-–—•*]|\d+[.)])\s+/;
  * Итог текстом: переносы строк — переносы, строки «- …», «• …», «1. …» — список (hq-web: список одной строкой
  * читать нельзя). Каждая цифра — ссылка на факт (summary_parts).
  */
-export function SummaryText({ answer, activeFact, onFact }: { answer: AgentResponse; activeFact: string | null; onFact: (id: string | null) => void }) {
+export function SummaryText({
+  answer,
+  activeFact,
+  onFact,
+  lead = false,
+}: {
+  answer: AgentResponse;
+  activeFact: string | null;
+  onFact: (id: string | null) => void;
+  /** Под карточкой подписи — только первая фраза: остальное карточка показывает сама (круг 2: «800» пять раз). */
+  lead?: boolean;
+}) {
+  const [all, setAll] = useState(false);
   const facts = new Map((answer.facts ?? []).map((f) => [f.id, f]));
   const parts: Part[] = answer.summary_parts?.length ? answer.summary_parts : [{ text: answer.summary }];
   const controls = `fact-${answer.trace_id}`;
@@ -62,8 +76,16 @@ export function SummaryText({ answer, activeFact, onFact }: { answer: AgentRespo
       return <FactButton key={`${key}-${i}`} fact={fact} label={label} active={activeFact === fact.id} onFact={onFact} controls={controls} />;
     });
 
+  let shown = lines.filter((l) => l.length);
+  let cut = false;
+  if (lead && !all && shown.length) {
+    const first = firstSentence(shown[0]);
+    cut = first.cut || shown.length > 1;
+    shown = [first.line];
+  }
+
   const blocks: { list: boolean; lines: Part[][] }[] = [];
-  for (const line of lines.filter((l) => l.length)) {
+  for (const line of shown) {
     const head = line[0];
     const isItem = !head.fact_id && LIST_MARK.test(head.text ?? "");
     const clean = isItem ? [{ text: (head.text ?? "").replace(LIST_MARK, "") }, ...line.slice(1)] : line;
@@ -82,11 +104,56 @@ export function SummaryText({ answer, activeFact, onFact }: { answer: AgentRespo
             ))}
           </ul>
         ) : (
-          b.lines.map((l, j) => <p key={`${i}-${j}`}>{render(l, i * 100 + j)}</p>)
+          b.lines.map((l, j) => (
+            <p key={`${i}-${j}`}>
+              {render(l, i * 100 + j)}
+              {cut && i === 0 && j === 0 ? (
+                <>
+                  {" "}
+                  <button type="button" className="answer__more" onClick={() => setAll(true)}>
+                    {t("v4.more")}
+                  </button>
+                </>
+              ) : null}
+            </p>
+          ))
         ),
       )}
     </div>
   );
+}
+
+/** Конец фразы: точка, «!» или «?» перед пробелом и заглавной — но не точка инициала («С. М.»). */
+const SENTENCE_END = /(?<![\s.(«][А-ЯЁA-Z])[.!?](?=\s+[А-ЯЁA-Z«])/;
+
+/**
+ * Первая фраза строки, а в ней — только сказанное до двоеточия: «Подготовил платёж: ИП Ковалёв С. М., 800,00 BYN.» →
+ * «Подготовил платёж.» Кому и сколько — в карточке под фразой (круг 3: строка-пересказ над каждой карточкой).
+ * Числа-факты не режутся.
+ */
+function firstSentence(line: Part[]): { line: Part[]; cut: boolean } {
+  const out: Part[] = [];
+  for (let i = 0; i < line.length; i += 1) {
+    const p = line[i];
+    if (p.fact_id) {
+      out.push(p);
+      continue;
+    }
+    const text = p.text ?? "";
+    const m = SENTENCE_END.exec(text);
+    const colon = text.indexOf(":");
+    if (colon >= 0 && (!m || colon < m.index)) {
+      out.push({ text: `${text.slice(0, colon).trimEnd()}.` });
+      return { line: out, cut: true };
+    }
+    if (m) {
+      out.push({ text: text.slice(0, m.index + 1) });
+      const rest = text.slice(m.index + 1).trim() || i < line.length - 1;
+      return { line: out, cut: Boolean(rest) };
+    }
+    out.push(p);
+  }
+  return { line: out, cut: false };
 }
 
 /** Сумма строкой → целые копейки (BigInt): только для ширины полосы, без parseFloat и без арифметики денег. */

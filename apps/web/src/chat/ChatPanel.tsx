@@ -58,8 +58,19 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
     const onScroll = () => {
       stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
     };
+    // Ответ длиннее экрана — начало реплики остаётся наверху (видно, кто спросил и кто отвечает), как в
+    // чат-помощниках; короткий — лента у нижнего края (круг 2: «разговор на телефоне прокручен до формы»).
     const observer = new ResizeObserver(() => {
-      if (stick.current && !empty) el.scrollTop = el.scrollHeight;
+      if (!stick.current || empty) return;
+      const turnsNow = content.querySelectorAll<HTMLElement>(":scope > .turn");
+      const lastTurn = turnsNow[turnsNow.length - 1];
+      const bottom = el.scrollHeight - el.clientHeight;
+      if (!lastTurn) {
+        el.scrollTop = bottom;
+        return;
+      }
+      const top = el.scrollTop + lastTurn.getBoundingClientRect().top - el.getBoundingClientRect().top - 12;
+      el.scrollTop = Math.min(bottom, Math.max(0, top));
     });
     el.addEventListener("scroll", onScroll, { passive: true });
     observer.observe(content);
@@ -121,8 +132,20 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
   const last = turns.length - 1;
   const chips = suggestions?.length ? suggestions : tList("chat.suggestions");
 
+  const chipList = (
+    <ul className="assistant__examples" aria-label={t("chat.suggestions_title")}>
+      {chips.map((s) => (
+        <li key={s}>
+          <button type="button" className="chip" onClick={() => prefill(s)}>
+            {s}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+
   const composer = (
-    <form className="composer" data-hero={empty ? "true" : undefined} onSubmit={submit}>
+    <form className="composer" data-hero={empty && !narrow ? "true" : undefined} onSubmit={submit}>
       <div className="composer__box">
         <label htmlFor={inputId} className="visually-hidden">
           {t("chat.input_label")}
@@ -198,16 +221,8 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
           {empty ? (
             <div className="assistant__start">
               {intro}
-              {composer}
-              <ul className="assistant__examples" aria-label={t("chat.suggestions_title")}>
-                {chips.map((s) => (
-                  <li key={s}>
-                    <button type="button" className="chip" onClick={() => prefill(s)}>
-                      {s}
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              {narrow ? null : composer}
+              {narrow ? null : chipList}
               <p className="assistant__disclaimer">
                 <Icon name="shield" size={16} />
                 <span>
@@ -237,7 +252,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
         </div>
       </div>
 
-      {empty ? null : (
+      {empty && !narrow ? null : (
         <div className="assistant__composer">
           <div className="conv">
             {disabled ? (
@@ -245,6 +260,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
                 {t("chat.disabled_block")}
               </p>
             ) : null}
+            {empty && narrow ? chipList : null}
             {composer}
           </div>
         </div>

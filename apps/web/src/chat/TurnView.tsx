@@ -80,7 +80,7 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
               ) : answer.view ? (
                 <ReadView answer={answer} activeFact={activeFact} onFact={setActiveFact} />
               ) : showSummary ? (
-                <SummaryText answer={answer} activeFact={activeFact} onFact={setActiveFact} />
+                <SummaryText answer={answer} activeFact={activeFact} onFact={setActiveFact} lead={Boolean(pending)} />
               ) : null}
               {fact ? <FactSource fact={fact} facts={answer.facts ?? []} steps={turn.steps} id={`fact-${answer.trace_id}`} /> : null}
               <RefusalBlock answer={answer} />
