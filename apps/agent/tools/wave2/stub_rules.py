@@ -89,6 +89,8 @@ def match(text: str, today: date | None = None) -> tuple[str, dict[str, Any]] | 
 
     if _has(low, "позов", "позвать", "оператор", "живого", "чалавек", "человек"):
         return "handoff_to_operator", {}
+    if _has(low, "что нового", "што новага", "важное на сегодня", "сводка дня", "сводку дня", "сводка за день"):
+        return "daily_digest", {}
     if _has(low, "справк", "даведк"):
         kind = "certificate_balance"
         if _has(low, "оборот", "абарот"):

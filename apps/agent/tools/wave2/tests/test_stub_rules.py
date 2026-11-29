@@ -1,4 +1,4 @@
-"""Разбор фраз второй волны без модели (stub_rules): 63 фразы каталога доходят до своей операции, а операция
+"""Разбор фраз второй волны без модели (stub_rules): 66 фраз каталога доходят до своей операции, а операция
 на банке А отрабатывает их без падений — ответом, вопросом или понятной ошибкой."""
 
 from __future__ import annotations
@@ -12,8 +12,8 @@ from apps.agent.tools.wave2.tests.conftest import Harness
 CASES = [(op, phrase) for op, phrases in PHRASES.items() for phrase in phrases]
 
 
-def test_catalog_has_63_phrases() -> None:
-    assert len(CASES) == 63
+def test_catalog_has_three_phrases_per_operation() -> None:
+    assert len(CASES) == 66  # 22 операции по три фразы; 29.11.2026 добавилась «Сводка дня»
 
 
 @pytest.mark.parametrize(("op", "phrase"), CASES)

@@ -19,6 +19,7 @@ from apps.agent.tools.wave2 import (
     credit,
     debtors,
     deposit,
+    digest,
     forecast,
     fx,
     invoice_issue,
@@ -40,6 +41,7 @@ READ_OPERATIONS: list[Operation] = [
     debtors.OPERATION,
     acquiring.OPERATION,
     tariffs.OPERATION,
+    digest.OPERATION,
 ]
 DRAFT_OPERATIONS: list[Operation] = [
     counterparty_new.OPERATION,

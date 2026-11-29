@@ -33,7 +33,8 @@ def make_provider(
     on_event: EventSink | None = None,
     cassette_dir: Path | None = None,
 ) -> LLMProvider:
-    """`auto`: ключ есть — Claude с предохранителем бюджета, нет — заглушка."""
+    """`auto`: ключ есть — Claude с предохранителем бюджета, нет — заглушка. `openai_compat` — свой сервер с API
+    Chat Completions (локальная модель), `gigachat` — GigaChat API. Не настроено — заглушка и запись в журнал."""
     kind = settings.effective_llm_provider
     fallback = make_stub(settings, cassette_dir)
 
@@ -64,5 +65,31 @@ def make_provider(
             return fallback
         ledger = SpendLedger(spend_file(settings))
         return BudgetGuard(inner, fallback, ledger, settings.llm_budget_usd, on_event=on_event)
+    if kind == "openai_compat":
+        url = (settings.openai_compat_url or "").strip()
+        model = (settings.openai_compat_model or "").strip()
+        if not url or not model:
+            note("LLM_NOT_CONFIGURED", "Адрес или имя модели сервера не заданы, отвечает заглушка")
+            return fallback
+        from apps.agent.llm.openai_compat import OpenAICompatProvider
+
+        # свой сервер: счёт за токены не выставляется, предохранитель расхода не нужен
+        return OpenAICompatProvider(url, model, api_key=settings.openai_compat_key, timeout_s=settings.llm_timeout_s)
+    if kind == "gigachat":
+        key = settings.gigachat_auth_key
+        if key is None or not key.get_secret_value().strip():
+            note("LLM_NO_KEY", "Ключа GigaChat нет, отвечает заглушка")
+            return fallback
+        from apps.agent.llm.gigachat import GigaChatProvider
+
+        giga = GigaChatProvider(
+            key,
+            model=settings.gigachat_model,
+            scope=settings.gigachat_scope,
+            ca_bundle=settings.gigachat_ca_bundle,
+            timeout_s=settings.llm_timeout_s,
+        )
+        ledger = SpendLedger(spend_file(settings))
+        return BudgetGuard(giga, fallback, ledger, settings.llm_budget_usd, on_event=on_event)
     note("LLM_PROVIDER_NOT_READY", f"Провайдер {kind} ещё не подключён, отвечает заглушка")
     return fallback

@@ -534,7 +534,14 @@ def _words_needed(turn: Turn, dropped: list[ToolCall]) -> list[ToolCall]:
 
 
 WAVE2_PRIORITY_READS = frozenset(
-    {"export_statement", "reconcile_counterparty", "list_debtors", "get_acquiring_income", "analyze_cashflow"}
+    {
+        "export_statement",
+        "reconcile_counterparty",
+        "list_debtors",
+        "get_acquiring_income",
+        "analyze_cashflow",
+        "daily_digest",
+    }
 )
 
 
@@ -586,7 +593,6 @@ def _money_step(turn: Turn, allowed: set[str]) -> list[ToolCall] | None:
 NOT_YET: list[tuple[str, re.Pattern[str]]] = [
     ("reminders", re.compile(r"напомни|нагадай|пни\s+меня")),
     ("rules", re.compile(r"^(всегда|никогда)\b|без\s+вопроса|запомни\s+правил")),
-    ("digest", re.compile(r"(что|што)\s+(нового|новага)|важное\s+на\s+сегодня|сводк\w*\s+(дня|за\s+день)")),
     ("payee_check", re.compile(r"(провер|правер)\w*\s+(этого\s+|гэтага\s+)?(поставщик|пастау|получател|контрагент)"
                                r"|вообще\s+жив|по\s+реестр")),
     ("invoice_file", re.compile(r"сч[её]т\s+в\s+pdf|(оплати|аплати|заплати)\s+этот\s+сч[её]т|фото\s+сч[её]т")),

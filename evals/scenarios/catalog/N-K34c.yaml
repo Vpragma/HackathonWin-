@@ -1,0 +1,15 @@
+id: N-K34c
+title: "Каталог, № 34: «Што новага за дзень?» доходит до операции daily_digest"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 34; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Што новага за дзень?"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        list:
+          - {tool: daily_digest}
+expect_bank: {}

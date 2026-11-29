@@ -1,0 +1,15 @@
+id: N-K34b
+title: "Каталог, № 34: «Есть что важное на сегодня?» доходит до операции daily_digest"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 34; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Есть что важное на сегодня?"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        list:
+          - {tool: daily_digest}
+expect_bank: {}

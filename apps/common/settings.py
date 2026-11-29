@@ -86,6 +86,11 @@ class Settings(BaseSettings):
     gigachat_auth_key: SecretStr | None = Field(default=None, validation_alias="AGENT_GIGACHAT_AUTH_KEY")
     openai_compat_url: str | None = Field(default=None, validation_alias="AGENT_OPENAI_COMPAT_URL")
     openai_compat_model: str | None = Field(default=None, validation_alias="AGENT_OPENAI_COMPAT_MODEL")
+    openai_compat_key: SecretStr | None = Field(default=None, validation_alias="AGENT_OPENAI_COMPAT_KEY")
+    gigachat_model: str = Field(default="GigaChat", validation_alias="AGENT_GIGACHAT_MODEL")
+    gigachat_scope: str = Field(default="GIGACHAT_API_PERS", validation_alias="AGENT_GIGACHAT_SCOPE")
+    # путь к файлу сертификата, которого требует GigaChat; проверка сертификата не отключается
+    gigachat_ca_bundle: str | None = Field(default=None, validation_alias="AGENT_GIGACHAT_CA_BUNDLE")
     llm_model: str = Field(default="claude-haiku-5-5", validation_alias="AGENT_LLM_MODEL")
     llm_budget_usd: Decimal = Field(default=Decimal("15"), validation_alias="AGENT_LLM_BUDGET_USD")
     llm_timeout_s: float = Field(default=30.0, validation_alias="AGENT_LLM_TIMEOUT_S")

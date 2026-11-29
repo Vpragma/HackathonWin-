@@ -109,7 +109,6 @@ def test_service_unsigned_list(svc: Service) -> None:
     [
         "Напомни мне про аренду в пятницу",
         "Всегда плати Ковалёву без вопроса",
-        "Что нового за сегодня?",
         "Проверь этого поставщика по реестрам",
         "Оплати этот счёт в PDF",
         "Правер гэтага пастаўшчыка",
@@ -124,7 +123,9 @@ async def test_not_yet_features_get_an_honest_answer(text: str) -> None:
     assert r.tool_calls == [] and r.text == reply
 
 
-@pytest.mark.parametrize("text", ["Какой остаток?", "Заплати Ковалёву 500 за аренду", "Покажи выписку за ноябрь"])
+@pytest.mark.parametrize(
+    "text", ["Какой остаток?", "Заплати Ковалёву 500 за аренду", "Покажи выписку за ноябрь", "Что нового за сегодня?"]
+)
 def test_not_yet_does_not_swallow_working_phrases(text: str) -> None:
     assert not_yet_text(text) is None
 

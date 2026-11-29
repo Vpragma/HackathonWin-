@@ -298,11 +298,12 @@ def test_factory_refuses_models_outside_allowlist():
     assert events[0]["error_code"] == "LLM_MODEL_NOT_ALLOWED"
 
 
-def test_factory_unknown_provider_falls_back():
+def test_factory_unconfigured_provider_falls_back():
+    """Провайдер выбран, но не настроен (нет ключа GigaChat) — отвечает заглушка, в журнале причина."""
     events: list[dict] = []
     settings = load_settings(AGENT_LLM_PROVIDER="gigachat", HW_PROFILE="demo")
     assert make_provider(settings, on_event=events.append).name == "stub-rules"
-    assert events[0]["error_code"] == "LLM_PROVIDER_NOT_READY"
+    assert events[0]["error_code"] == "LLM_NO_KEY"
 
 
 def test_explicit_key_only_no_env_lookup(monkeypatch):
