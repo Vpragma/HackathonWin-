@@ -3528,3 +3528,196 @@
     font-size: 2.25rem;
   }
 }
+
+/* ======================= Круг 7 (work/design-v4/review-6.md) ======================= */
+
+/* Свой знак — монограмма: буква имени продукта шрифтом с засечками на переливе бирюзы в глубокий синий */
+.assistant-mark__hi { stop-color: color-mix(in oklab, var(--color-accent) 92%, var(--orb-light)); }
+.assistant-mark__lo { stop-color: color-mix(in oklab, var(--color-accent) 30%, var(--orb-deep)); }
+
+.assistant-mark__letter {
+  fill: var(--orb-light);
+  font-family: var(--font-serif);
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.assistant-mark[data-glow="true"] {
+  filter: none;
+}
+
+/* Главная: глубина как у Gemini — свет бирюзы сверху и глубокий синий снизу на большей части экрана */
+.home4[data-empty="true"] .assistant {
+  background:
+    radial-gradient(70% 55% at 50% 18%, color-mix(in oklab, var(--color-accent) 20%, transparent), transparent 72%),
+    radial-gradient(90% 60% at 60% 105%, color-mix(in oklab, var(--orb-deep) 85%, transparent), transparent 75%),
+    var(--color-bg);
+}
+
+:root[data-theme="light"] .home4[data-empty="true"] .assistant {
+  background:
+    radial-gradient(70% 55% at 50% 18%, color-mix(in oklab, var(--color-accent) 12%, transparent), transparent 72%),
+    radial-gradient(90% 60% at 60% 105%, color-mix(in oklab, var(--color-accent) 10%, transparent), transparent 75%),
+    var(--color-bg);
+}
+
+/* приветствие — тише суммы: обычное начертание, меньше */
+.home4 .hello__title {
+  font-weight: 400;
+}
+
+@media (min-width: 1024px) {
+  .home4 .hello__title {
+    font-size: 2rem;
+  }
+}
+
+/* круглые действия под сводкой — только на телефоне; на компьютере подсказки под полем, как у Gemini */
+.home4__actions {
+  display: none;
+}
+
+@media (max-width: 1023px) {
+  .home4[data-empty="true"] .home4__actions {
+    display: block;
+    order: 4;
+    margin-top: var(--space-2);
+  }
+
+  .home4 .home4__actions .actions {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-2);
+    width: 100%;
+  }
+
+  /* текстовые подсказки над полем на главной телефона не нужны: их место заняли круглые действия */
+  .app4:has(.home4[data-empty="true"]) .assistant__composer .assistant__examples {
+    display: none;
+  }
+
+  /* ровный ритм: сверху вниз, промежутки одинаковые */
+  .home4[data-empty="true"] .assistant__scroll > .conv {
+    display: block;
+    min-height: 0;
+  }
+
+  .home4[data-empty="true"] .assistant__start {
+    margin-block: 0;
+    padding-top: var(--space-5);
+    gap: var(--space-5);
+  }
+
+  .home4 .hello .assistant-mark {
+    width: 48px;
+    height: 48px;
+  }
+
+  .home4 .hello__title {
+    font-size: 1.5rem;
+  }
+
+  .home4 .says__big {
+    font-size: 2.75rem;
+  }
+}
+
+/* Значки — сочные: глиф толще, на сплошном круге бренда (у образца — белые глифы в залитых кругах) */
+.row4__icon,
+.row4 .row4__icon,
+.row4 .row4__kind,
+.quick4__icon {
+  background: var(--color-accent);
+  color: var(--color-on-brand);
+}
+
+.row4__icon .icon,
+.quick4__icon .icon,
+.actions .icon,
+.icon-tile .icon,
+.donut__badge .icon {
+  stroke-width: 2.1;
+}
+
+.row4 .row4__face {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+/* значки категорий — сплошной цвет категории, тёмный глиф */
+.app4 .icon-tile[data-cat] {
+  background: var(--arc, var(--color-accent));
+  color: var(--color-bg);
+}
+
+.icon-tile[data-cat="travel"], .donut__badge[data-cat="travel"] { --arc: var(--cat-travel); }
+.icon-tile[data-cat="fuel"], .donut__badge[data-cat="fuel"] { --arc: var(--cat-fuel); }
+.icon-tile[data-cat="groceries"], .donut__badge[data-cat="groceries"] { --arc: var(--cat-groceries); }
+.icon-tile[data-cat="cafe"], .donut__badge[data-cat="cafe"] { --arc: var(--cat-cafe); }
+.icon-tile[data-cat="transport"], .donut__badge[data-cat="transport"] { --arc: var(--cat-transport); }
+.icon-tile[data-cat="rent"], .donut__badge[data-cat="rent"] { --arc: var(--cat-rent); }
+.icon-tile[data-cat="suppliers"], .donut__badge[data-cat="suppliers"] { --arc: var(--cat-suppliers); }
+.icon-tile[data-cat="taxes"], .donut__badge[data-cat="taxes"] { --arc: var(--cat-taxes); }
+.icon-tile[data-cat="telecom"], .donut__badge[data-cat="telecom"] { --arc: var(--cat-telecom); }
+.icon-tile[data-cat="salary"], .donut__badge[data-cat="salary"] { --arc: var(--cat-salary); }
+
+/* значки на кольце: круг цвета категории с обводкой фоном карточки */
+.donut__badge-bg {
+  fill: var(--arc, var(--color-accent));
+  stroke: var(--color-surface);
+  stroke-width: 3;
+}
+
+.donut__badge {
+  color: var(--color-bg);
+}
+
+/* «Стоп»: рамка и кнопка цвета беды; отмена — по длине текста; сумма — обычным начертанием */
+.app4 .fraud-stop {
+  border: 1px solid color-mix(in oklab, var(--color-danger) 45%, transparent);
+}
+
+.app4 .fraud-stop .button--primary {
+  justify-self: start;
+  width: auto;
+  min-width: 200px;
+  background: var(--color-danger);
+  color: var(--color-bg);
+}
+
+:root[data-theme="light"] .app4 .fraud-stop .button--primary {
+  color: var(--color-surface);
+}
+
+.app4 .fraud-stop__amount {
+  font-weight: 400;
+}
+
+.app4 .fraud-stop__advice {
+  font-weight: var(--weight-medium, 500);
+}
+
+@media (max-width: 1023px) {
+  .app4 .fraud-stop .button--primary {
+    justify-self: stretch;
+    width: 100%;
+  }
+}
+
+/* колонка: «На паузе» — отдельным заголовком под «Ждут подписи» */
+.side__subtitle {
+  margin: var(--space-3) var(--space-3) var(--space-1);
+  color: var(--color-danger);
+  font-size: 0.8125rem;
+  font-weight: var(--weight-medium, 500);
+}
+
+/* голос помощника на экранах банка: только знак и имя, текст крупнее */
+.says__who .assistant-mark {
+  border-radius: 6px;
+}
+
+/* под заголовком «На паузе» метка «Пауза» у строки не нужна */
+.side__subtitle + .side__docs .side__doc-hold {
+  display: none;
+}

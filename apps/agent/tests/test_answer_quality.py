@@ -342,3 +342,16 @@ def test_model_period_word_is_not_a_question(svc):
     assert ambiguous_phrase("почему у меня списали 84 рубля два раза") is None
     resp = svc.chat("почему у меня списали 84 рубля два раза")
     assert resp["kind"] != "clarification" or resp.get("clarification", {}).get("topic") != "period", resp
+
+
+def test_polite_reply_is_answered_by_code(svc):
+    """haiku-3, D-79.3 «дзякуй» и D-64.16 «всё, пока»: вежливость целиком — ответ из текстов, без операций и модели."""
+    from apps.agent import texts as tx
+
+    first = svc.chat("Заплати Ковалёву 800 за аренду")
+    for said, key in (("дзякуй", "social.thanks"), ("всё, пока", "social.bye"), ("привет", "social.hello")):
+        resp = svc.chat(said, session_id=first["session_id"])
+        assert resp["kind"] == "answer" and resp["summary"] == tx.t(key), (said, resp)
+        assert not resp.get("pending_action") and not resp.get("clarification")
+    resp = svc.chat("спасибо, а сколько у меня денег?", session_id=first["session_id"])
+    assert resp["summary"] != tx.t("social.thanks")  # с делом — не вежливость, а вопрос

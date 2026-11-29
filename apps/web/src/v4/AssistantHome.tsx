@@ -7,7 +7,7 @@ import type { SpendingReport } from "../contracts/bank_money";
 import { awaitingHuman } from "../components/BankRail";
 import { formatMoney } from "../format/money";
 import { greetName } from "../home/Dashboard";
-import { HeroMoney } from "../home/Widgets";
+import { HeroMoney, QuickActions } from "../home/Widgets";
 import { useLoad } from "../money/useLoad";
 import { todayIso } from "../money/num";
 import { useSession } from "../session/SessionProvider";
@@ -25,7 +25,7 @@ import { splitLegal } from "./PaymentsScreen";
  */
 export function AssistantHome() {
   const { session } = useSession();
-  const { turns, busy, send, overview, bankChanged, takeDraft, pendingDraft, refreshKey } = useShell();
+  const { turns, busy, send, overview, bankChanged, takeDraft, pendingDraft, refreshKey, draft } = useShell();
   const ready = overview.status === "ready" ? overview.data : null;
   const today = todayIso();
   const monthStart = `${today.slice(0, 7)}-01`;
@@ -57,12 +57,18 @@ export function AssistantHome() {
         }
         below={
           ready ? (
-            <Briefing
-              accounts={ready.accounts}
-              documents={ready.documents}
-              spend={spending.state.status === "ready" ? spending.state.data : null}
-              monthIndex={Number(today.slice(5, 7)) - 1}
-            />
+            <>
+              <Briefing
+                accounts={ready.accounts}
+                documents={ready.documents}
+                spend={spending.state.status === "ready" ? spending.state.data : null}
+                monthIndex={Number(today.slice(5, 7)) - 1}
+              />
+              {/* круглые действия со значками — что поручить помощнику (круг 6: «у образца 4 круглые кнопки со значками») */}
+              <div className="home4__actions">
+                <QuickActions onDraft={draft} onFile={(file) => void send("", undefined, file)} />
+              </div>
+            </>
           ) : null
         }
       />

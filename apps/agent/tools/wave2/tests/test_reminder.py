@@ -89,3 +89,15 @@ async def test_list_is_empty_until_the_human_confirms(h: Harness) -> None:
     r = await h.run("create_reminder", action="list")
     assert r.status == "ok" and r.document is None
     assert r.summary_lines == ["Напоминаний нет."]  # черновик без подтверждения — ещё не напоминание
+
+
+def test_weekday_is_a_date() -> None:
+    """haiku-3, H-437: «пни меня в пятницу оплатить аренду» — дата есть, вопроса «Когда напомнить?» быть не должно."""
+    from datetime import date
+
+    from apps.agent.tools.wave2.reminder import parse_when
+
+    wednesday = date(2026, 11, 25)
+    assert parse_when("пни меня в пятницу оплатить аренду", wednesday) == date(2026, 11, 27)
+    assert parse_when("в среду", wednesday) == date(2026, 12, 2)  # сегодня среда — следующая
+    assert parse_when("напомни позвонить", wednesday) is None

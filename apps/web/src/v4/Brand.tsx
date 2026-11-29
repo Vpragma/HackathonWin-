@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { bankName, chooseBank, currentBank, type BankId } from "../bankChoice";
+import { bankDative, bankName, chooseBank, currentBank, type BankId } from "../bankChoice";
 import { BankMark, Icon } from "../components/Icon";
 import { config } from "../config";
 import { useSession } from "../session/SessionProvider";
@@ -12,17 +12,22 @@ import { t } from "../texts";
  */
 export function AssistantMark({ size = 32, glow = false }: { size?: number; glow?: boolean }) {
   const id = useId().replace(/:/g, "");
+  // Круг 6: глянцевый шар — «стоковый ИИ-шар». Свой знак — монограмма: первая буква имени продукта шрифтом с
+  // засечками (тем же, что приветствие) в скруглённом квадрате с переливом бирюзы в глубокий синий. Имя продукта
+  // ещё не выбрано — буква берётся из настройки PRODUCT_NAME.
+  const letter = (config.productName.trim()[0] ?? "П").toUpperCase();
   return (
     <svg className="assistant-mark" data-glow={glow ? "true" : undefined} width={size} height={size} viewBox="0 0 40 40" aria-hidden="true" focusable="false">
       <defs>
-        <radialGradient id={`am-${id}`} cx="0.36" cy="0.3" r="0.8">
+        <linearGradient id={`am-${id}`} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" className="assistant-mark__hi" />
-          <stop offset="0.55" className="assistant-mark__mid" />
           <stop offset="1" className="assistant-mark__lo" />
-        </radialGradient>
+        </linearGradient>
       </defs>
-      <circle cx="20" cy="20" r="17" fill={`url(#am-${id})`} />
-      <ellipse className="assistant-mark__shine" cx="14.5" cy="12" rx="6.5" ry="3.6" transform="rotate(-28 14.5 12)" />
+      <rect x="1" y="1" width="38" height="38" rx="11" fill={`url(#am-${id})`} />
+      <text className="assistant-mark__letter" x="20" y="28.5" textAnchor="middle">
+        {letter}
+      </text>
     </svg>
   );
 }
@@ -114,7 +119,7 @@ export function BankSwitch({ compact = false }: { compact?: boolean }) {
         <BankMark bank={bank} size={compact ? 18 : 20} />
         <span className="bank-switch__text">
           {compact ? null : <span className="bank-switch__label">{t("v4.connected_to")}</span>}
-          <span className="bank-switch__name">{bankName(bank)}</span>
+          <span className="bank-switch__name">{compact ? bankName(bank) : bankDative(bankName(bank))}</span>
         </span>
         <Icon name="chevron-down" size={16} />
       </button>

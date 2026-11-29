@@ -20,7 +20,7 @@ test("платёж новому получателю из реестра пов�
   await expect(card).toContainText("ПромСнабКомплект");
   // причина, источник и дата — словами; решение за человеком
   await expect(card).toContainText("повышенным риском");
-  await expect(card).toContainText(/данные на \d{2}\.\d{2}\.\d{4}/);
+  await expect(card).toContainText(/данные\s+на\s+\d{2}\.\d{2}\.\d{4}/);
   await expect(card).toContainText("Решение за вами");
   // проверка ничего не блокирует: кнопка подписи доступна
   await expect(card.getByRole("button", { name: "Подписать платёж" })).toBeEnabled();

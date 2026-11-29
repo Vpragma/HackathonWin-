@@ -50,6 +50,9 @@ class ReminderInput(OpInput):
     days_before: int | None = Field(default=None, ge=0, le=60, description="За сколько дней до срока платежа")
 
 
+WEEKDAY_STEMS = ("понедельник", "вторник", "сред[уеы]", "четверг", "пятниц", "суббот", "воскресень")
+
+
 def parse_when(phrase: str | None, today: date) -> date | None:
     """Дата из слов человека: «завтра», «послезавтра», «через 5 дней», «05.12.2026», «5 декабря». Нет даты — None."""
     low = (phrase or "").lower().replace("ё", "е")
@@ -70,6 +73,11 @@ def parse_when(phrase: str | None, today: date) -> date | None:
         return today + timedelta(days=int(m.group(1)))
     if "через неделю" in low:
         return today + timedelta(days=7)
+    # «в пятницу», «в понедельник», «во вторник» — ближайший такой день после сегодняшнего (сегодня — через неделю)
+    for i, stem in enumerate(WEEKDAY_STEMS):
+        if re.search(r"\b(в|во|на|к|до)\s+" + stem, low) or re.search(r"\b" + stem + r"\w*\b", low):
+            ahead = (i - today.weekday()) % 7 or 7
+            return today + timedelta(days=ahead)
     for i, stem in enumerate(MONTH_STEMS, start=1):
         m = re.search(r"(\d{1,2})\s*(?:-?го\s+)?" + stem + r"[а-я]*", low)
         if m and (stem != "ма" or re.search(r"\d{1,2}\s*(?:-?го\s+)?ма[яй]\b", low)):
@@ -145,7 +153,8 @@ async def create_reminder(ctx: OpContext, args: ReminderInput) -> OpResult:
         reminder = target.title
     else:
         text = (ctx.session.resolved.get("text") or args.text or "").strip()
-        when_raw = args.remind_on or parse_when(args.when, today)
+        # дата — из аргумента модели или из слов человека этого хода (модель могла не передать «в пятницу»)
+        when_raw = args.remind_on or parse_when(args.when, today) or parse_when(ctx.session.message, today)
         if not text:
             return clarify("other", "reminder_text", [], "create_reminder")
         if when_raw is None:

@@ -51,7 +51,7 @@ try {
       for (const el of Array.from(document.querySelectorAll(s)).slice(0, 3)) {
         const r = el.getBoundingClientRect();
         const cs = getComputedStyle(el);
-        rows.push(`${s}: x=${Math.round(r.x)} w=${Math.round(r.width)} display=${cs.display} ws=${cs.whiteSpace} minw=${cs.minWidth} gtc=${cs.gridTemplateColumns.slice(0, 60)}`);
+        rows.push(`${s}: x=${Math.round(r.x)} w=${Math.round(r.width)} display=${cs.display} fill=${cs.fill} stroke=${cs.stroke} color=${cs.color} arc=${cs.getPropertyValue("--arc")}`);
       }
     }
     // кто шире окна

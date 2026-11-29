@@ -8,7 +8,6 @@ import { Money } from "../components/Money";
 import { StatusBadge } from "../components/StatusBadge";
 import { formatDate } from "../format/date";
 import { useShell } from "../shell/ShellContext";
-import { AskBar } from "./AskBar";
 import { AssistantSays } from "./AssistantSays";
 import { formatMoney } from "../format/money";
 import { t } from "../texts";
@@ -39,7 +38,6 @@ export function PaymentsScreen() {
         <h1 className="page4__title">{t("v4.nav.payments")}</h1>
       </header>
       {overview.status === "ready" ? <PaymentsSays waiting={waiting.filter((d) => !d.fraud_hold)} executed={docs.filter((d) => d.status === "EXECUTED").length} /> : null}
-      <AskBar placeholder={t("v4.ask_short")} />
 
       <section aria-labelledby="pay4-quick">
         <h2 className="sect4" id="pay4-quick">
@@ -162,7 +160,7 @@ function PaymentsSays({ waiting, executed }: { waiting: Document[]; executed: nu
   const first = waiting[0];
   if (!first) {
     return (
-      <AssistantSays>
+      <AssistantSays status={false}>
         <p>{t("v4.pay.says_none", { count: String(executed) })}</p>
       </AssistantSays>
     );
@@ -171,6 +169,7 @@ function PaymentsSays({ waiting, executed }: { waiting: Document[]; executed: nu
   const amount = formatMoney(first.total_debit ?? first.amount ?? "0", first.currency ?? "BYN");
   return (
     <AssistantSays
+      status={false}
       actions={
         <Link className="chip chip--strong" to={`/sign?doc=${encodeURIComponent(first.id)}`}>
           {t("v4.brief.open")}

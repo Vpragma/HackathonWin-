@@ -55,3 +55,8 @@ export async function bankBAvailable(signal?: AbortSignal): Promise<boolean> {
     return false;
   }
 }
+
+/** «Банк Вежа» → «Банку Вежа»: «подключён к Банку Вежа». Название без слова «Банк» в начале — как есть. */
+export function bankDative(name: string): string {
+  return name.replace(/^Банк /u, "Банку ");
+}

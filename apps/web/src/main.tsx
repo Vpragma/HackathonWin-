@@ -20,6 +20,7 @@ import "./styles/v4.css";
 import { App } from "./App";
 import { createApi } from "./api";
 import { bankName } from "./bankChoice";
+import { startTypography } from "./format/typo";
 
 document.title = bankName();
 // Вариант Б экрана подписи — только для сравнения на защите (work/DESIGN.md, 9.2): ?variant=b.
@@ -33,3 +34,5 @@ createRoot(root).render(
     <App api={createApi()} />
   </StrictMode>,
 );
+// Типографика показа: без висячих предлогов и разрывов «66,2 / %» (круг 6 проверки вида) — по узлам текста
+startTypography(root);

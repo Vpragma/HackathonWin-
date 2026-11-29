@@ -585,6 +585,15 @@ class Orchestrator:
                         update={"text": f"{run.refusal.text} {texts.t('refuse.codes_revoked')}"}
                     )
                 return
+            social = intent.social_kind(run.message)
+            if social is not None:
+                # «спасибо», «всё, пока», «дзякуй» — ответ кодом, без модели и операций (haiku-3, D-79.3, D-64.16)
+                run.summary_lines = [texts.t(f"social.{social}")]
+                run.summary_key = "answer"
+                run.keep_template = True
+                self._log_user_message(run)
+                run.log.emit("verification", "system", result_brief="вежливая реплика: ответ из текстов, без модели")
+                return
             known = intent.capability_question(run.message)
             if known is not None:
                 # «ты можешь сам платить?» — как устроен помощник, известно заранее: отвечает код, без модели

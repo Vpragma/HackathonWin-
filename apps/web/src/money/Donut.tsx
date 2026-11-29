@@ -20,7 +20,9 @@ export function SpendingDonut({ report, selected, onSelect }: { report: Spending
   let offset = 0;
   const arcs = groups.map((g) => {
     const len = Math.max(0, (Number(g.share_percent) / 100) * C - (groups.length > 1 ? GAP : 0));
-    const arc = { key: g.key, cat: categoryKey(g.key), len, offset };
+    const share = Number(g.share_percent);
+    const mid = ((offset + ((share / 100) * C) / 2) / C) * 2 * Math.PI - Math.PI / 2; // середина дуги, от «12 часов»
+    const arc = { key: g.key, cat: categoryKey(g.key), len, offset, share, bx: 100 + R * Math.cos(mid), by: 100 + R * Math.sin(mid) };
     offset += (Number(g.share_percent) / 100) * C;
     return arc;
   });
@@ -58,6 +60,17 @@ export function SpendingDonut({ report, selected, onSelect }: { report: Spending
               transform="rotate(-90 100 100)"
             />
           ))}
+          {/* значки категорий на кольце, как у образца (круг 6: «немое кольцо»): на дугах от 7 % */}
+          {arcs
+            .filter((a) => a.share >= 7)
+            .map((a) => (
+              <g key={`b-${a.key}`} className="donut__badge" data-cat={a.cat} transform={`translate(${a.bx - 11} ${a.by - 11})`}>
+                <circle cx="11" cy="11" r="11" className="donut__badge-bg" />
+                <g transform="translate(4 4)">
+                  <Icon name={categoryIcon(a.cat)} size={14} />
+                </g>
+              </g>
+            ))}
         </svg>
         {/* итог — в центре кольца, как у доноров; выбрана категория — её сумма */}
         <div className="donut__center">

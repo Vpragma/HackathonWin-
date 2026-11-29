@@ -176,6 +176,14 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
         if not matches:
             return not_found("counterparty", value)
         if len(matches) > 1:
+            # «савицкому алексею» при Савицком Олеге и Савицком Алексее — имя в словах человека решает (haiku-3,
+            # H-440); как у поиска получателя для платежа (apps/agent/tools/payee_match.py, refine)
+            from apps.agent.tools.payee_match import refine
+
+            narrowed = refine(matches, value, ctx.session.message or "")
+            if len(narrowed) == 1:
+                matches = narrowed
+        if len(matches) > 1:
             options = []
             for i, m in enumerate(matches[:5], start=1):
                 cp = m.counterparty

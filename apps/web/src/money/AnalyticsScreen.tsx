@@ -123,7 +123,7 @@ export function AnalyticsScreen() {
                       {/* итог — в центре кольца выше и в строке «Итого» таблицы: здесь не повторяем (круг 3) */}
                       {groups.length === 0 ? <p className="empty">{t("money.analytics.empty")}</p> : null}
                       {view === "chart" ? (
-                        <BarList rows={bars} label={t("money.analytics.by_category")} selected={pick?.kind === "category" ? pick.key : null} onSelect={(key) => setPick(pick?.key === key ? null : { kind: "category", key })} />
+                        <BarList rows={bars} total={rep.total} label={t("money.analytics.by_category")} selected={pick?.kind === "category" ? pick.key : null} onSelect={(key) => setPick(pick?.key === key ? null : { kind: "category", key })} />
                       ) : (
                         <table className="table" aria-label={t("money.analytics.by_category")}>
                           <thead>
@@ -315,6 +315,7 @@ function AnalyticsNote({ groups, currency, total }: { groups: { key: string; sha
   const { ask } = useShell();
   return (
     <AssistantSays
+      status={false}
       actions={
         <button type="button" className="chip chip--strong" onClick={() => ask(t("v4.an.ask", { category }))}>
           {t("v4.an.ask_label")}

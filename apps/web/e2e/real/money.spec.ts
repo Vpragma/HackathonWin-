@@ -98,7 +98,7 @@ test("фразы показа: карта с возвратом и заявка,
   await ask(page, "Когда платёж по кредиту и хватит ли денег?");
   turn = last(page);
   await expect(turn).toContainText("Ближайший платёж по кредиту");
-  await expect(turn).toContainText(/Денег (хватает|может не хватить)/);
+  await expect(turn).toContainText(/Денег\s+(хватает|может\s+не\s+хватить)/);
   await shot(page, info, "07-chat-loan");
 
   await ask(page, "Внеси досрочно 2 000");

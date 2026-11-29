@@ -27,8 +27,22 @@ export interface BarRow {
 }
 
 /** Горизонтальные столбцы: что больше, что меньше. */
-export function BarList({ rows, selected, onSelect, label }: { rows: BarRow[]; selected?: string | null; onSelect?: (key: string) => void; label: string }) {
-  const max = Math.max(1, ...rows.map((r) => Math.max(Math.abs(kop(r.value)), Math.abs(kop(r.baseline ?? "0")))));
+export function BarList({
+  rows,
+  selected,
+  onSelect,
+  label,
+  total,
+}: {
+  rows: BarRow[];
+  selected?: string | null;
+  onSelect?: (key: string) => void;
+  label: string;
+  /** Длина полосы — доля от этой суммы (все траты), а не от наибольшей строки: «66,2 %» — две трети дорожки. */
+  total?: string;
+}) {
+  const biggest = Math.max(1, ...rows.map((r) => Math.max(Math.abs(kop(r.value)), Math.abs(kop(r.baseline ?? "0")))));
+  const max = total ? Math.max(biggest, Math.abs(kop(total))) : biggest;
   return (
     <ul className="bars" aria-label={label}>
       {rows.map((r) => {

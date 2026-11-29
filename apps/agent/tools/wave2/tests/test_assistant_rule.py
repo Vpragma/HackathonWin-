@@ -86,3 +86,14 @@ async def test_list_and_delete_before_any_rule(h: Harness) -> None:
     assert r.status == "ok" and r.document is None and "Правил пока нет" in r.summary_lines[0]
     r = await h.run("set_assistant_rule", action="delete")
     assert r.status == "ok" and r.document is None and "Правил пока нет" in r.summary_lines[0]
+
+
+async def test_first_name_picks_one_of_namesakes(h: Harness) -> None:
+    """haiku-3, H-440: «никогда не плати савицкому алексею» — имя в словах человека выбирает одного из двух
+    Савицких, вопроса «кому платим?» нет; без имени — вопрос с вариантами, как раньше."""
+    h.session.message = "никогда не плати савицкому алексею"
+    r = await h.run("set_assistant_rule", kind="never_pay_to", counterparty_id="савицкому алексею")
+    assert r.status != "clarification", r
+    h.session.message = "никогда не плати савицкому"
+    r = await h.run("set_assistant_rule", kind="never_pay_to", counterparty_id="савицкому")
+    assert r.status == "clarification" and r.clarification is not None

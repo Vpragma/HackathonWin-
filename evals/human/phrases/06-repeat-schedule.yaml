@@ -12,7 +12,8 @@ items:
   - {id: H-196, say: "по шаблону аренда", op: [repeat_payment, create_payment_draft], doc: {counterparty_id: "@kovalev", amount: "800.00"}}
   - {id: H-197, say: "povtori arendu", op: repeat_payment, doc: {counterparty_id: "@kovalev"}, tags: [translit]}
   - {id: H-198, say: "плати аренду ковалёву каждый месяц 5-го числа по 800", op: schedule_payment, args: {day: 5}, tags: [schedule]}
-  - {id: H-199, say: "поставь автоплатёж за интернет каждый месяц 10 числа", op: schedule_payment, args: {day: 10}, tags: [schedule]}
+  # Р-09 (work/DECISIONS.md): суммы нет в словах человека — вопрос с вариантом «как в прошлый раз», не догадка
+  - {id: H-199, say: "поставь автоплатёж за интернет каждый месяц 10 числа", op: schedule_payment, kind: [card, question], ask_ok: true, tags: [schedule]}
   - {id: H-200, say: "запланируй платеж ковалёву 800 на 1 декабря за аренду", op: schedule_payment, tags: [schedule, date]}
   - {id: H-201, say: "сними автоплатёж аренды", op: schedule_payment, args: {action: cancel}, tags: [schedule]}
   - {id: H-202, say: "каждую неделю по понедельникам 100 савицкому олегу за доставку", op: schedule_payment, kind: [card, question, answer], ask_ok: true, tags: [schedule], note: "по неделям расписания нет — сказать, что есть: каждый месяц"}

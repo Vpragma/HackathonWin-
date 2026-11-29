@@ -218,12 +218,24 @@ export function Shell() {
                 <p className="side__empty">{t("v4.sign_none")}</p>
               ) : null}
               <ul className="side__docs">
-                {[...waitingDocs.slice(0, 3), ...pausedDocs.slice(0, 2)].map((d) => (
+                {waitingDocs.slice(0, 3).map((d) => (
                   <li key={d.id}>
                     <SideDoc doc={d} />
                   </li>
                 ))}
               </ul>
+              {pausedDocs.length ? (
+                <>
+                  <h3 className="side__subtitle">{t("v4.paused_title")}</h3>
+                  <ul className="side__docs">
+                    {pausedDocs.slice(0, 2).map((d) => (
+                      <li key={d.id}>
+                        <SideDoc doc={d} />
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
             </section>
 
             <nav className="side__group" aria-label={t("nav.main")}>

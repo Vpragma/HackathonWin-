@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentApi, ChatStreamEvent } from "../api/agent";
 import { ApiError } from "../api/errors";
 import type { AgentResponse, PlanStep, RequestState, StepRecord, StreamError, TurnRecord } from "../contracts/agent_response";
+import { plainSpaces } from "../format/typo";
 
 /**
  * Одна реплика человека и всё, что помощник по ней прислал. Фаза:
@@ -155,7 +156,7 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
 
   const send = useCallback(
     async (text: string, optionId?: string, file?: File) => {
-      const message = text.trim();
+      const message = plainSpaces(text).trim(); // неразрывные пробелы подсказок — только для показа
       if ((!message && !optionId && !file) || busyRef.current) return;
       busyRef.current = true;
       setBusy(true);

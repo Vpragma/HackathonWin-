@@ -103,7 +103,7 @@ test("не хватает денег — разбор ошибки по четы
   await login(page, info.project.name.includes("mobile"));
   await ask(page, "Заплати Ковалёву 9000 за аренду");
   const block = page.locator(".error-block");
-  await expect(block).toContainText(/не хватает/i);
+  await expect(block).toContainText(/не\s+хватает/i); // типограф ставит неразрывный пробел после «не»
   await expect(block).toContainText("Платёж не создан, деньги не списаны.");
   await expect(block.getByRole("button").first()).toBeVisible();
   await expect(page.locator(".sign-card")).toHaveCount(0);
