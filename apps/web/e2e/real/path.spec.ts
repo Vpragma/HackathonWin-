@@ -30,7 +30,7 @@ test("вход → остатки → платёж Ковалёву → подп
   await ask(page, "Заплати Ковалёву 800 за аренду");
   const turn = page.locator("article.turn").nth(1);
   const proc = turn.locator("button.proc");
-  await expect(proc).toContainText("Выполнил");
+  await expect(proc).toContainText("Сделал:");
   const card = turn.getByRole("region", { name: /Платёжное поручение № \d+/ });
   await expect(card).toContainText("Ковалёв");
   await expect(card).toContainText("800,00 BYN");

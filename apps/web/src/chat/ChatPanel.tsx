@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Icon } from "../components/Icon";
+import type { Option } from "../contracts/agent_response";
 import { t, tList } from "../texts";
 import { TurnView } from "./TurnView";
 import type { ChatTurn } from "./useChat";
@@ -82,6 +83,20 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
       el.setSelectionRange(value.length, value.length);
     });
   }, []);
+
+  // Вариант «Напишу сам» и кнопка «Начать заново» ничего не отправляют: курсор встаёт в поле ввода, человек
+  // пишет сам. Заданный вопрос помощник помнит — следующая реплика станет ответом на него.
+  const choose = useCallback(
+    (o: Option) => {
+      const action = (o.payload as { action?: unknown } | undefined)?.action;
+      if (action === "write" || action === "other" || action === "restart") {
+        prefill("");
+        return;
+      }
+      void send(o.label, o.id);
+    },
+    [prefill, send],
+  );
 
   // Помощник отключён банком: разговор виден, поле ввода неактивно, банк работает как обычно.
   const disabled = turns.length > 0 && turns[turns.length - 1].answer?.refusal?.code === "assistant_disabled";
@@ -167,7 +182,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
                 turn={turn}
                 busy={busy}
                 past={i < last}
-                onChoose={(o) => void send(o.label, o.id)}
+                onChoose={choose}
                 onAsk={(value) => void send(value)}
                 onPrefill={prefill}
                 onBankChanged={onBankChanged}

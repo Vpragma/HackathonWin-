@@ -4,7 +4,7 @@ import { BankText } from "../components/BankText";
 import { Icon } from "../components/Icon";
 import { formatTime } from "../format/date";
 import { SignatureCard } from "../sign/SignatureCard";
-import { hasText, t } from "../texts";
+import { t } from "../texts";
 import { Assumptions, ChecksList, Clarification, ErrorBlock, FactSource, RefusalBlock } from "./Answer";
 import { isRichView, MoneyView } from "./MoneyView";
 import { ReadView, SummaryText } from "./ReadView";
@@ -43,10 +43,8 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
   const pending = answer?.pending_action;
   const kind = answer?.kind ?? (turn.phase === "failed" ? "error" : undefined);
 
-  // Подпись под итогом — только когда шаблон не норма (Р-47): число без источника или модель не ответила.
-  const reason = answer?.summary_reason;
-  const reasonKey = reason ? `route.summary_reasons.${reason}` : "";
-  const reasonNote = reason && reason !== "no_model" && hasText(reasonKey) ? t(reasonKey) : null;
+  // Почему итог собран по шаблону (число без источника, модель не ответила) — служебное: оно показано в
+  // «Почему так?» и в журнале, а под ответом его нет (замечание человека 29.11.2026).
 
   const sources = SOURCE_ORDER.filter((s) => answer?.facts?.some((f) => (f.source ?? "bank") === s)).map((s) => t(`route.sources.${s}`));
   // Факт, на который нажали, подсвечивает свой шаг — тогда шаги раскрыты.
@@ -79,7 +77,6 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
               ) : showSummary ? (
                 <SummaryText answer={answer} activeFact={activeFact} onFact={setActiveFact} />
               ) : null}
-              {reasonNote ? <p className="answer__template">{reasonNote}</p> : null}
               {fact ? <FactSource fact={fact} facts={answer.facts ?? []} steps={turn.steps} id={`fact-${answer.trace_id}`} /> : null}
               <RefusalBlock answer={answer} />
               <ErrorBlock answer={answer} disabled={busy} onChoose={onChoose} />

@@ -136,6 +136,29 @@ def _same_question(a: str, b: str) -> bool:
     return squash(a) == squash(b)
 
 
+def _merge_views(old: ResponseView | None, new: ResponseView) -> ResponseView:
+    """Раскладка ответа из нескольких чтений: главное — от последнего, график и карточки прежних не теряются
+    («сколько потратил и как сэкономить» — и категории, и находки)."""
+    if old is None:
+        return new
+    keys = {item.key for item in new.items}
+    names = {f.file_name for f in new.files}
+    return new.model_copy(
+        update={
+            "chart": new.chart or old.chart,
+            "items": [*new.items, *[item for item in old.items if item.key not in keys]],
+            "files": [*new.files, *[f for f in old.files if f.file_name not in names]],
+            "headline_fact_id": new.headline_fact_id or old.headline_fact_id,
+            "headline_label": new.headline_label or old.headline_label,
+            "table_fact_ids": new.table_fact_ids or old.table_fact_ids,
+            "total_fact_id": new.total_fact_id or old.total_fact_id,
+            "period_text": new.period_text or old.period_text,
+            "link_url": new.link_url or old.link_url,
+            "link_label": new.link_label or old.link_label,
+        }
+    )
+
+
 class StepLimit(Exception):
     pass
 
@@ -509,6 +532,11 @@ class Orchestrator:
                 return
             run.allowed_drafts = intent.allowed_drafts(run.message)
             run.root_message = run.message
+            cancel = intent.plain_cancel(run.message) if run.allowed_drafts == {"cancel_document"} else None
+            if cancel is not None:
+                # «Отмени черновик № 167», «отмени его» — делает код: операция отмены вызывается напрямую,
+                # модель не может вместо отмены показать список или спросить ещё раз.
+                run.resume_call = ToolCall(id=f"code_{run.turn}", name="cancel_document", arguments=cancel)
         await self._prefetch_names(run)
         if not run.allowed_drafts and await self._asks_about_other_client(run):
             self._log_user_message(run)
@@ -1337,17 +1365,21 @@ class Orchestrator:
             return reply("error", {"error": result.error.code, "what": result.error.what}, error=True), True
         record.status = "ok"
         if result.view is not None and result.document is None:
-            run.layout = result.view
+            run.layout = _merge_views(run.layout, result.view)
         if result.keep_template:
             run.keep_template = True
         if result.summary_lines:
+            lines = list(result.summary_lines)
+            if result.card_lines and result.view is not None and run.request.channel == "web":
+                # те же цифры человек видит карточками и графиком — в тексте остаётся ответ на вопрос
+                lines = [line for line in lines if line not in result.card_lines] or lines[:1]
             if result.document is not None and not run.drafts:
-                run.summary_blocks = [list(result.summary_lines)]  # первый черновик — главное в ответе
+                run.summary_blocks = [lines]  # первый черновик — главное в ответе
             elif result.document is not None:
-                run.summary_blocks.append(list(result.summary_lines))
+                run.summary_blocks.append(lines)
             else:
                 # чтение: последний ответ ближе всего к вопросу — его строки первыми
-                run.summary_blocks.insert(0 if not run.drafts else len(run.summary_blocks), list(result.summary_lines))
+                run.summary_blocks.insert(0 if not run.drafts else len(run.summary_blocks), lines)
             run.summary_lines = [line for block in run.summary_blocks for line in block]
             run.summary_key = result.summary_key or run.summary_key
         for value in _strings(result.data_for_model):
@@ -1359,7 +1391,9 @@ class Orchestrator:
             run.drafts.append((result.document, result))
             doc = result.document
             run.session.drafts[doc.id] = (doc.number, doc.fields.counterparty_id if doc.fields else None)
-            kind = doc.title or texts.t_or(f"doc_kinds.{doc.type}", "документ")
+            kind = texts.t_or(f"doc_kinds.{doc.type}", texts.t("doc_kinds.other"))
+            if doc.title and any("а" <= ch <= "я" for ch in doc.title.lower()):
+                kind = doc.title
             if doc.payee is not None:
                 kind += f", получатель {doc.payee.name}"
             if doc.amount is not None:

@@ -156,8 +156,11 @@ async def get_statement_report(ctx: OpContext, args: StatementReportInput) -> Op
     base = f"{WEB_PREFIX_BANK}/v1/accounts/{acc.id}/statement-file"
     stem = f"statement_{a:%Y%m%d}_{b:%Y%m%d}"
     files = [
-        ViewFile(file_label=mt(f"statement.file_{kind}"), file_url=f"{base}?{urlencode({'format': kind, **query})}",
-                 file_name=f"{stem}.{kind}")
+        ViewFile(
+            file_label=mt(f"statement.file_{kind}"),
+            file_url=f"{base}?{urlencode({'format': kind, **query})}",
+            file_name=f"{stem}.{kind}",
+        )
         for kind in ("pdf", "csv")
     ]
     head = f_out if direction == "debit" or (st.turnover_credit == 0 and st.turnover_debit > 0) else f_in
@@ -287,8 +290,10 @@ async def analyze_spending(ctx: OpContext, args: AnalyzeSpendingInput) -> OpResu
                                    event=ev, raw=f"{g.share_percent}")  # fmt: skip
             result.fact_ids += [f.id, n.id, share.id]
             table.append(f.id)
-            result.summary_lines.append(mt("spending.line", name=title, amount=money(g.amount), count=g.count,
-                                           share=percent(g.share_percent)))  # fmt: skip
+            line = mt("spending.line", name=title, amount=money(g.amount), count=g.count,
+                      share=percent(g.share_percent))  # fmt: skip
+            result.summary_lines.append(line)
+            result.card_lines.add(line)  # та же строка — столбец графика
             bars.append(ChartBar(key=g.key, bar_label=title, fact_id=f.id, delta_fact_id=share.id))
         chart = ViewChart(kind="bars", title_text=mt(f"spending.chart_{args.group_by}", **dates), bars=bars)
     result.view = _view(ctx, head.id, table, f_total.id if not cats else None, (a, b), chart=chart,
@@ -480,6 +485,7 @@ def _finding_item(ctx: OpContext, result: OpResult, f: object, ev: str | None) -
         return None
     line = mt(f"savings.{kind}", **values)
     result.summary_lines.append(line)
+    result.card_lines.add(line)  # та же находка — карточка
     return ViewItem(key=kind, title_text=mt(f"savings.titles.{kind}"), fact_id=year.id,
                     kind="once" if kind == "duplicates" else "per_year", detail_fact_ids=details,
                     action_label=action_label, action_text=action_phrase)  # fmt: skip
@@ -591,6 +597,7 @@ async def compare_cards(ctx: OpContext, args: CompareCardsInput) -> OpResult:
     else:
         result.summary_lines.append(mt("cards.none_pays_off"))
     result.summary_lines += lines
+    result.card_lines.update(lines)  # те же карты — карточки
     if not rep.reliable:
         result.summary_lines.append(mt("cards.unreliable"))
     head = table[0] if table else None

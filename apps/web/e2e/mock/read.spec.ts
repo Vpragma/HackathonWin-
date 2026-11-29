@@ -20,7 +20,7 @@ test("«сколько я потратил в последнем месяце» 
   await expect(read.locator(".read__table tbody tr")).toHaveCount(5);
   await expect(read.locator(".read__table tfoot")).toContainText("12 209,00");
   // Ход работы свёрнут в одну строку; шаги списком не показаны, пока человек их не раскроет.
-  await expect(page.locator("button.proc").last()).toContainText("Выполнил");
+  await expect(page.locator("button.proc").last()).toContainText("Сделал:");
   await expect(page.getByRole("list", { name: "План" })).toHaveCount(0);
 
   const device = info.project.name.includes("mobile") ? "mobile" : info.project.name.includes("wide") ? "1920" : "desktop";

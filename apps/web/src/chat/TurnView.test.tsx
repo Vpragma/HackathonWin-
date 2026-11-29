@@ -24,17 +24,14 @@ function renderTurn(answer: AgentResponse) {
 
 const base: AgentResponse = { kind: "answer", trace_id: "tr", session_id: "s", summary: "Готово." };
 
-describe("подпись «собрано по шаблону» (Р-47)", () => {
-  it.each([
-    [undefined, null],
-    ["no_model", null],
-    ["number_mismatch", "route.summary_reasons.number_mismatch"],
-    ["model_error", "route.summary_reasons.model_error"],
-  ] as const)("summary_reason=%s", (reason, key) => {
+describe("служебная подпись «собрано по шаблону» (Р-47)", () => {
+  // Замечание человека 29.11.2026: «Итог собран по шаблону: в тексте модели было число без источника» —
+  // служебное, под ответом ему не место. Оно остаётся в «Почему так?» и в журнале.
+  it.each([[undefined], ["no_model"], ["number_mismatch"], ["model_error"]] as const)("summary_reason=%s — под ответом подписи нет", (reason) => {
     const { container } = renderTurn({ ...base, summary_source: "template", summary_reason: reason });
-    const note = container.querySelector(".answer__template");
-    if (key) expect(note?.textContent).toBe(t(key));
-    else expect(note).toBeNull();
+    expect(container.querySelector(".answer__template")).toBeNull();
+    expect(container.textContent ?? "").not.toContain(t("route.summary_reasons.number_mismatch"));
+    expect(container.textContent ?? "").not.toContain(t("route.summary_reasons.model_error"));
   });
 });
 

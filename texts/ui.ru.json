@@ -204,7 +204,7 @@
     "step_status": {
       "pending": "Ждёт",
       "running": "Выполняется",
-      "done": "Готово",
+      "done": "Сделано",
       "failed": "Ошибка",
       "skipped": "Пропущен"
     },
@@ -274,7 +274,10 @@
     "process_hide": "Свернуть шаги",
     "assumed": "Предположил",
     "took": "{seconds} с",
-    "fact_names": "{left} − {right}"
+    "fact_names": "{left} − {right}",
+    "process_done": "Сделал: {list}",
+    "process_failed": "не получилось: {list}",
+    "process_none": "Шаги запроса"
   },
   "sign": {
     "title": "{doc_type} № {doc_number}",

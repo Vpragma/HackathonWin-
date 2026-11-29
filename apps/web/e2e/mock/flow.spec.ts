@@ -31,7 +31,7 @@ test("платёж Ковалёву: маршрут, ворота подписи
 
   // Сначала результат — карточка подписи; ход работы — одной строкой, по нажатию раскрывается в шаги.
   const proc = page.locator("button.proc").first();
-  await expect(proc).toContainText("Выполнил 4 из 4");
+  await expect(proc).toContainText("Сделал:");
   await proc.click();
   const route = page.getByRole("list", { name: "План" }).first();
   await expect(route.locator('.stop[data-stop="done"]')).toHaveCount(4);

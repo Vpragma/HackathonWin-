@@ -42,10 +42,18 @@ def status_label(status: DocStatus) -> str:
     return texts.t_or(f"doc_status.{status.value}.label", status.value)
 
 
+def _kind(doc: Document) -> str:
+    """Вид документа словами: название из данных банка, а если его нет — из текстов."""
+    if doc.title and any("а" <= ch <= "я" or ch == "ё" for ch in doc.title.lower()):
+        return doc.title
+    return texts.t_or(f"doc_kinds.{doc.type}", texts.t("doc_kinds.other"))
+
+
 def doc_row(doc: Document) -> dict:
     return {
         "document_id": doc.id,
         "number": doc.number,
+        "kind": doc.title or doc.type,  # «Заявка на карту» — чтобы черновик не приняли за платёж
         "status": doc.status.value,
         "status_label": status_label(doc.status),
         "amount": f"{doc.amount:.2f}" if doc.amount is not None else None,
@@ -117,7 +125,10 @@ def _describe(ctx: OpContext, doc: Document, ev: str | None, result: OpResult) -
             "operations.get_document_status.brief", doc_number=doc.number, status=status_label(doc.status)
         )
         hint = texts.t_or(f"doc_status.{doc.status.value}.hint", "", reason="")
-        result.summary_lines = [texts.t("summary.status", doc_number=doc.number, status=status_label(doc.status))]
+        if doc.type != "payment_order":
+            hint = texts.t_or(f"doc_status.{doc.status.value}.hint_doc", hint, reason="")
+        key = "summary.status" if doc.type == "payment_order" else "summary.status_doc"
+        result.summary_lines = [texts.t(key, doc_number=doc.number, status=status_label(doc.status), title=_kind(doc))]
         if hint:
             result.summary_lines.append(hint)
     result.data_for_model = {"document": doc_row(doc)}
@@ -145,13 +156,17 @@ async def get_document_status(ctx: OpContext, args: GetDocumentStatusInput) -> O
             ctx.facts.text(texts.label("doc_number"), d.number, step=ctx.step_id, event=ev)
             if d.amount is not None:
                 ctx.facts.money(texts.label("doc_amount"), d.amount, d.currency, step=ctx.step_id, event=ev)
+            # в строке — только то, что у документа есть: у заявки нет ни суммы, ни получателя
+            what = [format_money(d.amount, d.currency)] if d.amount is not None else []
+            if d.payee:
+                what.append(d.payee.name)
+            if not d.payee or d.amount is None:
+                what.insert(0, _kind(d))
             lines.append(
-                texts.t_or(
+                texts.t(
                     "step_results.unsigned_line",
-                    f"№ {d.number} — {format_money(d.amount) if d.amount is not None else ''}",
                     doc_number=d.number,
-                    amount=format_money(d.amount) if d.amount is not None else "",
-                    counterparty=d.payee.name if d.payee else "",
+                    what=", ".join(what),
                     status=status_label(d.status),
                 )
             )

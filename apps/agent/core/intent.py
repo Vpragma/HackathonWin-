@@ -320,6 +320,22 @@ def new_request(text: str, *, free_topic: bool = False) -> bool:
     return bool(not free_topic and allowed_drafts(text))
 
 
+PLAIN_CANCEL_RE = re.compile(
+    r"^(отмени(ть|те)?|отмена|удали(ть)?|аннулируй|скасуй|адмяни)\s*"
+    r"(его|ее|это|этот|эту|последн\w+|мой|мою)?\s*(черновик\w*|платеж\w*|платежк\w*|документ\w*|заявк\w*|поручени\w*)?"
+    r"(\s*(№|номер)\s*(?P<number>\d+))?(\s*,?\s*если\s+(он|она|оно)\s+создан\w*)?[\s.!]*$"
+)
+
+
+def plain_cancel(text: str) -> dict[str, str] | None:
+    """Простая просьба об отмене: «Отмени черновик № 167», «отмени его». Что отменять — номер или последний
+    документ разговора. Если в просьбе есть что-то ещё (получатель, второе дело) — None: разберёт модель."""
+    m = PLAIN_CANCEL_RE.match(spoken(text).strip())
+    if m is None:
+        return None
+    return {"number": m.group("number")} if m.group("number") else {}
+
+
 def text_without_amounts(text: str) -> str:
     """Что осталось от ответа, если убрать сумму: «500 за аренду» → «за аренду»."""
     cleaned = USER_AMOUNT_RE.sub(" ", text or "")

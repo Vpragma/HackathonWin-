@@ -106,6 +106,13 @@ def response_text(response: dict[str, Any]) -> str:
             parts.append(_flatten(item))
     if response.get("error"):
         parts.append(_flatten(response["error"]))
+    # карточки и график — тоже ответ: человек читает их вместо строк, которые раньше стояли в тексте
+    for fact in response.get("facts") or []:
+        if fact.get("unit"):
+            parts.append(f"{fact.get('value')} {fact.get('unit')}")
+    view = response.get("view")
+    if view:
+        parts.append(_flatten(view))
     return "\n".join(p for p in parts if p)
 
 
@@ -166,6 +173,52 @@ def human_text(response: dict[str, Any]) -> str:
         value = response.get(key)
         if value:
             parts.append(_flatten(value, skip=MACHINE_KEYS))
+    parts.append(view_text(response))
+    return "\n".join(p for p in parts if p)
+
+
+VIEW_KEYS = frozenset(
+    {
+        "key",
+        "fact_id",
+        "detail_fact_ids",
+        "headline_fact_id",
+        "table_fact_ids",
+        "total_fact_id",
+        "delta_fact_id",
+        "baseline_fact_id",
+        "kind",
+        "tone",
+        "link_url",
+        "file_url",
+        "file_name",
+    }
+)
+
+
+def view_text(response: dict[str, Any]) -> str:
+    """Карточки и график ответа так, как их читает человек: название, число с единицей, «в год», состав.
+
+    С 29.11.2026 строки, которые повторяли карточки, в текст ответа не идут — значит, карточки и есть ответ.
+    """
+    view = response.get("view")
+    if not view:
+        return ""
+    facts = {f.get("id"): f for f in response.get("facts") or []}
+
+    def shown(fact_id: Any) -> str:
+        f = facts.get(fact_id)
+        if not f:
+            return ""
+        return " ".join(str(x) for x in (f.get("label"), "=", f.get("value"), f.get("unit")) if x)
+
+    parts = [_flatten(view, skip=MACHINE_KEYS | VIEW_KEYS)]
+    for item in view.get("items") or []:
+        suffix = {"per_year": "в год", "once": "один раз"}.get(item.get("kind") or "", "")
+        parts.append(f"{item.get('title_text')}: {shown(item.get('fact_id'))} {suffix}".strip())
+        parts += [shown(d) for d in item.get("detail_fact_ids") or []]
+    for bar in (view.get("chart") or {}).get("bars") or []:
+        parts.append(f"{bar.get('bar_label')}: {shown(bar.get('fact_id'))}")
     return "\n".join(p for p in parts if p)
 
 

@@ -48,7 +48,8 @@
     "received": "С {date_from} по {date_to} поступило {amount}.",
     "spent_nothing": "С {date_from} по {date_to} списаний не было.",
     "draft_not_created": "Черновик не создан. Я готовлю платёж только на ту сумму и тому получателю, которых назвали вы. Напишите, кому и сколько заплатить.",
-    "nothing_done": "Не получилось ответить на этот запрос: к данным банка я не обращался и ничего не подготовил. Напишите, что сделать, — например, «Сколько денег на счёте?» или кому, сколько и за что заплатить."
+    "nothing_done": "Не получилось ответить на этот запрос: к данным банка я не обращался и ничего не подготовил. Напишите, что сделать, — например, «Сколько денег на счёте?» или кому, сколько и за что заплатить.",
+    "status_doc": "{title} № {doc_number} — статус «{status}»."
   },
   "operations": {
     "_about": "Операции реестра: title_key = operations.<имя>.title, brief_template_key = operations.<имя>.brief (или brief_*), шаг плана — operations.<имя>.plan, итог из шаблона без модели или после непрошедшей сверки — operations.<имя>.summary (если операции нет — summary.fallback.<kind>).",
@@ -444,7 +445,7 @@
     "transaction_line": "{date} — {direction} {amount}: {counterparty}, «{purpose}».",
     "transaction_line_no_purpose": "{date} — {counterparty}: {direction} {amount}.",
     "unsigned_count": "Нашёл неподписанные документы: {count}.",
-    "unsigned_line": "№ {doc_number} — {amount}, {counterparty}, статус «{status}».",
+    "unsigned_line": "№ {doc_number} — {what}, статус «{status}».",
     "spent_total": "С {date_from} по {date_to} потрачено {amount}.",
     "received_total": "С {date_from} по {date_to} поступило {amount}."
   },
@@ -842,7 +843,8 @@
     "DRAFT": {
       "label": "Черновик",
       "path_label": "Создан",
-      "hint": "Платёж подготовлен, но не подписан. Деньги не списаны."
+      "hint": "Платёж подготовлен, но не подписан. Деньги не списаны.",
+      "hint_doc": "Документ подготовлен, но не подтверждён. Он ждёт вашего решения в карточке."
     },
     "AWAITING_SIGNATURE": {
       "label": "Ждёт подписи",
@@ -2687,5 +2689,24 @@
   "smalltalk": {
     "hello": "Здравствуйте.",
     "thanks": "Пожалуйста. Если понадобится что-то ещё по делам в банке — напишите."
+  },
+  "doc_kinds": {
+    "payment_order": "Платёжное поручение",
+    "budget_payment": "Платёж в бюджет",
+    "own_transfer": "Перевод между своими счетами",
+    "fx_order": "Заявка на конвертацию",
+    "salary": "Выплата сотрудникам",
+    "deposit_order": "Заявка на депозит",
+    "payment_schedule": "Регулярный платёж",
+    "payment_template": "Шаблон платежа",
+    "payment_batch": "Пакет платежей",
+    "card_action": "Действие с картой",
+    "request": "Заявка",
+    "counterparty_card": "Новый контрагент",
+    "invoice_issue": "Счёт на оплату",
+    "assistant_rule": "Правило для помощника",
+    "assistant_reminder": "Напоминание",
+    "other": "Документ",
+    "loan_repayment": "Досрочное погашение кредита"
   }
 }

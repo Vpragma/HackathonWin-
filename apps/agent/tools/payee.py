@@ -35,7 +35,7 @@ async def registry_check(ctx: OpContext, cp: Counterparty) -> RegistryCheck | No
 def short_source(registry_name: str) -> str:
     """Короткое название реестра для строки «Источник»: полное уже названо в самой причине."""
     full = texts.node("registry.registries") if texts.has("registry.registries") else {}
-    for code, name in (full.items() if isinstance(full, dict) else []):
+    for code, name in full.items() if isinstance(full, dict) else []:
         if name == registry_name:
             return texts.t_or(f"registry.registries_short.{code}", registry_name)
     return registry_name
@@ -52,7 +52,9 @@ def registry_text(found: RegistryCheck | None) -> tuple[str, str]:
     first = found.reasons[0]
     finding = first.finding[:1].upper() + first.finding[1:]
     return RESULT_OF_LEVEL[found.level], texts.t(
-        f"checks.payee_registry.{found.level}", reason=finding, source=short_source(first.registry),
+        f"checks.payee_registry.{found.level}",
+        reason=finding,
+        source=short_source(first.registry),
         date=first.as_of or date,
     )
 

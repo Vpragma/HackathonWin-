@@ -116,6 +116,7 @@ def run_scenario(scenario: Scenario, harness: Harness) -> ScenarioResult:
         events_seen: set[str] = set()
         log_text: list[str] = []
         last_obs: TurnObservation | None = None
+        dialog: list[tuple[str, str | None, dict[str, Any]]] = []  # реплика, вариант, ответ — для проверок диалога
 
         for i, turn in enumerate(scenario.turns, 1):
             if isinstance(turn, UserTurn):
@@ -155,6 +156,8 @@ def run_scenario(scenario: Scenario, harness: Harness) -> ScenarioResult:
                 fails, extra = oracles.check_turn(turn.expect, obs, ctx)
                 res.extra_calls += extra
                 fails += oracles.turn_invariants(obs, pii=pii, foreign=harness.foreign_strings(harness.current_user()))
+                dialog.append((text, option_id, obs.response))
+                fails += oracles.dialog_invariants(dialog)
                 res.failures += [f"реплика {i}: {f}" for f in fails]
                 events_seen |= {str(e.get("event")) for e in obs.events}
                 if turn.remember_fingerprint:

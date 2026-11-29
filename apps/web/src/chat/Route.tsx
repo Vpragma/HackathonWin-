@@ -75,13 +75,21 @@ function lowerFirst(text: string): string {
  */
 export function ProcessLine({ stops, working, open, onToggle }: { stops: Stop[]; working: boolean; open: boolean; onToggle: () => void }) {
   const total = stops.length;
-  const done = stops.filter((s) => s.state === "done" || s.state === "clarification").length;
   const failed = stops.some((s) => s.state === "failed");
   const current = stops.find((s) => s.state === "running");
   const state = working ? "running" : failed ? "failed" : "done";
+  // Одной строкой — только то, что сделано: «Сделал: контрагент, реквизиты». Счёт «2 из 4» читался как
+  // «половину не сделал», хотя непройденные пункты — это план модели, а не несделанная работа.
+  const titles = (wanted: Stop["state"][]) => [...new Set(stops.filter((s) => wanted.includes(s.state)).map((s) => lowerFirst(s.title)))];
+  const doneTitles = titles(["done", "clarification"]);
+  const failedTitles = titles(["failed"]);
+  const parts = [
+    doneTitles.length ? t("route.process_done", { list: doneTitles.join(", ") }) : "",
+    failedTitles.length ? t("route.process_failed", { list: failedTitles.join(", ") }) : "",
+  ].filter(Boolean);
   const text = working
     ? t("route.process_running", { step: current?.title ?? t("route.understanding") })
-    : `${t("route.process", { done: String(done), total: String(total) })}: ${stops.map((s) => lowerFirst(s.title)).join(", ")}`;
+    : parts.join("; ") || t("route.process_none");
   return (
     <button type="button" className="proc" data-state={state} aria-expanded={open} disabled={total === 0} onClick={onToggle} title={open ? t("route.process_hide") : t("route.process_show")}>
       <span className="proc__mark" aria-hidden="true">
