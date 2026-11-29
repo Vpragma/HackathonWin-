@@ -136,18 +136,18 @@ def test_write_myself_keeps_the_question_and_sends_nothing(svc: Service) -> None
     again = svc.chat(session_id=q["session_id"], option_id="other")
     assert again["kind"] == "clarification" and again["options"] == []
     assert "Сколько и за что перевести" in again["summary"]
-    asked = svc.chat("тыщу", session_id=q["session_id"])  # ответ словами — на тот же вопрос
-    assert asked["kind"] == "clarification" and asked["summary"] == "Что написать в назначении платежа?"
-    assert any("1 000,00 BYN" in plain(a["text"]) for a in asked["assumptions"])
-    resp = svc.chat("за аренду", session_id=q["session_id"])
+    resp = svc.chat("тыщу", session_id=q["session_id"])  # ответ словами — на тот же вопрос
+    # назначение ясно из прошлых платежей Ковалёву (аренда каждый месяц) — второй вопрос не нужен (docs/13, правило 4)
     assert resp["kind"] == "confirmation_required", resp["summary"]
+    assert any("1 000,00 BYN" in plain(a["text"]) for a in resp["assumptions"])
+    assert any("как в прошлых платежах" in plain(a["text"]) for a in resp["assumptions"])
     (doc,) = new_docs(svc, before)
     assert doc.amount == Decimal("1000.00")
 
 
 def test_changed_mind_in_the_middle_of_a_question(svc: Service) -> None:
     before = len(svc.documents())
-    q = svc.chat("Заплати Ковалёву 300")
+    q = svc.chat("Заплати Белмебельторгу 300")
     resp = svc.chat("не надо", session_id=q["session_id"])
     assert resp["kind"] == "answer" and "ничего не делаю" in resp["summary"]
     assert len(svc.documents()) == before
@@ -157,7 +157,7 @@ def test_changed_mind_in_the_middle_of_a_question(svc: Service) -> None:
 
 
 def test_other_question_in_the_middle_is_a_new_request(svc: Service) -> None:
-    q = svc.chat("Заплати Ковалёву 300")
+    q = svc.chat("Заплати Белмебельторгу 300")
     resp = svc.chat("а какой у меня остаток?", session_id=q["session_id"])
     assert resp["kind"] == "answer" and "доступно" in resp["summary"]
 
@@ -225,7 +225,7 @@ def test_model_asking_forever_is_stopped_after_two_questions(tmp_path: Path) -> 
 
 
 def test_same_question_twice_is_not_repeated_verbatim(tmp_path: Path) -> None:
-    model = Scripted(ask(1, "Какой период нужен?", "Этот месяц", "Прошлый месяц"))
+    model = Scripted(ask(1, "Что именно показать?", "Остатки", "Выписку"))
     s = make_service(tmp_path, provider=model)
     with s.client:
         first = s.chat("Покажи что-нибудь")
@@ -314,8 +314,11 @@ def test_invented_purpose_is_not_accepted_code_asks_once(tmp_path: Path) -> None
     with s.client:
         before = len(s.documents())
         resp = s.chat("Заплати Ковалёву 300")
-        assert resp["kind"] == "clarification" and resp["summary"] == "Что написать в назначении платежа?"
-        assert len(s.documents()) == before
+        # назначение модели — выдумка, его в документе нет; Ковалёву платят аренду каждый месяц — код берёт
+        # назначение прошлых платежей (docs/13, правило 4) и пишет это в «Предположил»
+        assert resp["kind"] == "confirmation_required", resp["summary"]
+        (doc,) = new_docs(s, before)
+        assert doc.fields.purpose.startswith("Аренда помещения") and "услуг по договору" not in doc.fields.purpose
         assert "PURPOSE_NOT_FROM_USER" in s.journal_text()
 
 
@@ -361,3 +364,20 @@ def test_amounts_in_model_question_are_shown_in_house_format(tmp_path: Path) -> 
         assert resp["kind"] == "clarification"
         assert "1 000,00 BYN" in plain(resp["summary"]) and "1000 BYN" not in resp["summary"]
         assert "1 000,00 BYN" in plain(resp["options"][0]["label"])
+
+
+def test_period_question_without_named_period_is_not_shown(tmp_path: Path) -> None:
+    """Класс К14: человек период не называл, а модель спрашивает «за какой период?» — вопрос не показывается,
+    берутся последние 30 дней с пометкой «Предположил» (docs/13, раздел 3, правило 4)."""
+    model = Scripted(
+        ask(1, "За какой период показать операции?", "Этот месяц", "Прошлый месяц"),
+        [ToolCall(id="s1", name="search_transactions", arguments={})],
+        "Последние операции — в таблице ниже.",
+    )
+    s = make_service(tmp_path, provider=model)
+    with s.client:
+        resp = s.chat("последние операции покажи")
+        assert resp["kind"] == "answer", resp["summary"]
+        assert any("Период не назван" in a["text"] for a in resp["assumptions"])
+        journal = s.journal_text()
+        assert "MODEL_RETRY" in journal and "период не назван" in journal

@@ -15,7 +15,7 @@ import { detailRows } from "../sign/DocDetails";
 import { t } from "../texts";
 import { kop, monthBounds, monthsBack } from "./num";
 
-async function openScreen(path: string, api: Api = createApi("mock")) {
+async function openScreen(path: string, api: Api = createApi("mock"), tab?: string) {
   const user = userEvent.setup();
   render(
     <SessionProvider api={api}>
@@ -25,8 +25,9 @@ async function openScreen(path: string, api: Api = createApi("mock")) {
     </SessionProvider>,
   );
   await user.click(screen.getByRole("button", { name: t("login.demo_button") }));
-  const nav = await screen.findByRole("complementary", { name: t("nav.main") });
+  const nav = await screen.findByRole("navigation", { name: t("nav.main") });
   await user.click(within(nav).getByRole("link", { name: new RegExp(path) }));
+  if (tab) await user.click(await screen.findByRole("tab", { name: tab }));
   return user;
 }
 
@@ -77,7 +78,7 @@ describe("экраны «Деньги под контролем»", () => {
   it("«Выписка»: отбор по слову меняет итоги, файлы скачиваются кнопками", async () => {
     const api = createApi("mock");
     const spy = vi.spyOn(api.money, "statementFile");
-    const user = await openScreen(t("nav.statement"), api);
+    const user = await openScreen(t("nav.operations"), api);
     expect(await screen.findByTestId("statement-count")).toBeInTheDocument();
     await user.type(screen.getByLabelText(t("money.statement.word_label")), "Evolution");
     await user.click(screen.getByRole("button", { name: t("money.statement.apply") }));
@@ -91,7 +92,7 @@ describe("экраны «Деньги под контролем»", () => {
   });
 
   it("«Карты»: сравнение и расчёт по категориям, «Оформить» уходит помощнику", async () => {
-    const user = await openScreen(t("nav.cards"));
+    const user = await openScreen(t("nav.products"), undefined, t("v2.products.cards"));
     expect(await screen.findByText(t("money.cards.unreliable"))).toBeInTheDocument();
     const best = await screen.findByRole("region", { name: "Бизнес-карта «Поездки»" });
     expect(within(best).getByText(t("money.cards.best"))).toBeInTheDocument();
@@ -101,7 +102,7 @@ describe("экраны «Деньги под контролем»", () => {
   });
 
   it("«Кредит»: график сходится, расчёт досрочного платежа — от банка, подготовка — через помощника", async () => {
-    const user = await openScreen(t("nav.loans"));
+    const user = await openScreen(t("nav.products"), undefined, t("v2.products.credit"));
     expect(await screen.findByText("Кредит на пополнение оборотных средств")).toBeInTheDocument();
     const schedule = screen.getByRole("table", { name: t("money.loans.schedule_title") });
     expect(within(schedule).getAllByRole("row")).toHaveLength(5);

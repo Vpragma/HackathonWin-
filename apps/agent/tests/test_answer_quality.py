@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from apps.agent.llm.base import LLMError, LLMResponse, ToolCall
@@ -64,10 +66,9 @@ def test_spent_question_answers_with_total_first_then_categories(svc):
     ask = svc.chat("Сколько я потратил в последнем месяце")
     resp = svc.chat(session_id=ask["session_id"], option_id="o3")
     lines = normalize_spaces(resp["summary"]).split("\n")
-    assert lines[0] == "С 27.10.2026 по 25.11.2026 потрачено 845,00 BYN.", lines
-    # ниже — «Категория — сумма», с заглавной, без нулевых, без списка операций и строки «Посмотрел выписку»
-    assert lines[1:] == ["Аренда — 800,00 BYN", "Комиссии банка — 45,00 BYN"], lines
-    assert len(lines) <= 9 and not any("Посмотрел" in line or line.endswith("— 0,00 BYN") for line in lines)
+    # docs/13, раздел 3, правило 2: итог — первой строкой, категории — таблицей под ответом, в тексте не повторяются
+    assert lines == ["С 27.10.2026 по 25.11.2026 потрачено 845,00 BYN."], lines
+    assert view_rows(resp) == ["Аренда = 800,00 BYN", "Комиссии банка = 45,00 BYN"]
     assert [s["operation"] for s in resp["steps"]] == ["search_transactions"]  # без лишних «Остатков»
     assert any("27.10.2026" in a["text"] for a in resp["assumptions"])
 
@@ -76,8 +77,8 @@ def test_clear_period_is_not_asked_and_quotes_the_human_phrase(svc):
     resp = svc.chat("Сколько я потратил в прошлом месяце")
     assert resp["kind"] == "answer"
     lines = normalize_spaces(resp["summary"]).split("\n")
-    assert lines[0] == "С 01.10.2026 по 31.10.2026 потрачено 2 050,00 BYN."
-    assert lines[1:] == ["Поставщики — 1 250,00 BYN", "Аренда — 800,00 BYN"]
+    assert lines == ["С 01.10.2026 по 31.10.2026 потрачено 2 050,00 BYN."]
+    assert view_rows(resp) == ["Поставщики = 1 250,00 BYN", "Аренда = 800,00 BYN"]
     assert any(a["text"].startswith("«в прошлом месяце»") for a in resp["assumptions"])
 
 
@@ -90,8 +91,9 @@ def test_balances_are_lines_in_display_format(svc):
 
 
 def test_model_amounts_in_machine_format_are_replaced(tmp_path):
+    # «4870.40» — машинная запись (сырое значение): текст модели не показывается, итог — из шаблона (Р-23, E-27)
     resp, s = run_with(
-        tmp_path,
+        tmp_path / "machine",
         Scripted([ToolCall(id="a", name="get_balances")], "Доступно на счетах: - Расчётный счёт BYN: 4870.40 BYN"),
         "Сколько у меня денег?",
     )
@@ -99,6 +101,17 @@ def test_model_amounts_in_machine_format_are_replaced(tmp_path):
     assert resp["summary_reason"] == "number_mismatch"
     assert "4870.40" not in resp["summary"]
     assert "NUMBER_FORMAT" in s.journal_text()
+
+
+def test_model_amounts_without_kopecks_are_written_the_accepted_way(tmp_path):
+    # «4 870,4 BYN» — запись человека без копеек: код дописывает копейки, текст модели остаётся (класс К8)
+    resp, _ = run_with(
+        tmp_path,
+        Scripted([ToolCall(id="a", name="get_balances")], "На расчётном счёте доступно 4 870,4 BYN."),
+        "Сколько у меня денег?",
+    )
+    assert resp["summary_source"] == "model", resp["summary"]
+    assert "4 870,40 BYN" in resp["summary"]
 
 
 # --- причина шаблона ------------------------------------------------------------------------------------------
@@ -307,3 +320,15 @@ def test_daily_limit_counts_unsigned_drafts(svc):
     # сумма черновиков в тексте — факт с источником, а не число «из воздуха»
     fact_values = {f["value"] for f in second["facts"]}
     assert any(v in daily[0]["text"] for v in fact_values)
+
+
+def view_rows(resp: dict) -> list[str]:
+    """Строки таблицы под ответом: «Категория = сумма» — хвост подписи факта и значение."""
+    facts = {f["id"]: f for f in resp["facts"]}
+    rows = []
+    for fid in (resp.get("view") or {}).get("table_fact_ids") or []:
+        f = facts[fid]
+        quoted = re.search(r"«([^»]+)»", f["label"])
+        label = quoted.group(1) if quoted else f["label"].split(":")[-1].strip()
+        rows.append(normalize_spaces(f"{label} = {f['value']} {f.get('unit') or ''}").strip())
+    return rows

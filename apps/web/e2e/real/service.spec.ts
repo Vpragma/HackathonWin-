@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { ask, isMobile, login, openAssistant, readCode, resetBank, snap } from "./bank";
+import { ask, isMobile, login, openAssistant, profileMenu, readCode, resetBank, snap } from "./bank";
 
 // Служебные экраны в новой системе (docs/11, пункт 6.8): «Почему так?», журнал запроса, «Что видела модель»,
 // пульт сбоев, паспорт платежа. Снимки — в work/screens/solo/service на трёх ширинах.
@@ -47,8 +47,9 @@ test("служебные экраны: «Почему так?», журнал з
   await model.getByRole("button", { name: "Закрыть окно" }).click();
 
   // Пульт сбоев.
-  const faults = isMobile(info) ? page.getByRole("banner").getByRole("button", { name: "Пульт сбоев" }) : page.getByRole("complementary", { name: "Разделы банка" }).getByRole("button", { name: /Пульт сбоев/ });
-  await faults.click();
+  // Пульт сбоев: на большом экране — кнопка в шапке, на телефоне — пункт меню профиля.
+  if (isMobile(info)) await (await profileMenu(page)).getByRole("menuitem", { name: "Пульт сбоев" }).click();
+  else await page.getByRole("banner").getByRole("button", { name: "Пульт сбоев" }).click();
   const console_ = page.getByRole("dialog", { name: "Пульт сбоев" });
   await expect(console_).toBeVisible();
   await snap(page, info, "04-faults", FOLDER);

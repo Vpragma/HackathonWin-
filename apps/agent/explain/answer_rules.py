@@ -1,0 +1,110 @@
+"""Правила ответа (docs/13, раздел 3) — в коде, на каждом ответе.
+
+Тексты правил — `texts/agent.ru.json`, раздел `answer_rules`; те же пределы мерит корпус живой речи
+(`evals/runner/corpus.py` берёт их отсюда). Что проверяется кодом:
+
+1. Первая строка — ответ: вступление («Конечно!», «Хорошо,», «Сейчас посмотрю.») убирается.
+3. Предел длины по виду ответа: простой факт — до двух строк; документ, аналитика, отказ, ошибка — до трёх;
+   вопрос — до двух. Строка — до 120 знаков (столько помещается в колонке разговора).
+
+Длиннее предела — текст укорачивается по целым предложениям: подробности уже стоят ниже — в карточке,
+таблице или на графике (правило 2), а «Почему так?» раскрывает всё остальное.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+
+LINE_WIDTH = 120
+LINE_LIMITS: dict[str, int] = {
+    "fact": 2,
+    "answer": 3,
+    "confirmation_required": 3,
+    "clarification": 2,
+    "refusal": 3,
+    "error": 3,
+}
+# Операции-«факты»: ответ на них — до двух строк. Проверка получателя — не факт, а вывод с причиной, источником
+# и датой: до трёх строк
+FACT_OPS = frozenset(
+    {
+        "get_balances",
+        "find_counterparty",
+        "get_document_status",
+        "get_tariffs_and_limits",
+        "get_fx_rates",
+        "list_cards",
+        "get_my_requisites",
+        "get_loan_info",
+    }
+)
+
+PREAMBLE_RE = re.compile(
+    # «да» и «нет» — не вступление: это ответ на «хватит ли?»
+    r"^\s*(?:конечно|хорошо|отлично|понял[а]?|ок(?:ей)?|итак|ага|секунду|сейчас\s+(?:посмотрю|проверю|гляну)"
+    r"|давайте\s+(?:посмотрим|разберёмся|разберемся)|с\s+удовольствием)(?:\s*[,!.:…—-]+\s*|\s+(?=[А-ЯЁ]))",
+    re.IGNORECASE,
+)
+SENTENCE_END_RE = re.compile(r"(?<=[.!?…])\s+(?=[А-ЯЁA-Z«\d])")
+
+
+def visual_lines(text: str) -> int:
+    """Сколько строк займёт текст в колонке разговора: абзац длиннее 120 знаков — несколько строк."""
+    total = 0
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if line:
+            total += max(1, math.ceil(len(line) / LINE_WIDTH))
+    return total
+
+
+def line_limit(kind: str | None, ops: list[str] | None = None) -> int:
+    """Предел строк для вида ответа. Ответ на чтение «факта» — две строки, остальные ответы — три."""
+    ops = ops or []
+    if kind == "answer":
+        return LINE_LIMITS["fact"] if (not ops or all(o in FACT_OPS for o in ops)) else LINE_LIMITS["answer"]
+    return LINE_LIMITS.get(kind or "answer", 3)
+
+
+def strip_preamble(text: str) -> str:
+    """«Конечно! На счёте 4 870,40 BYN.» → «На счёте 4 870,40 BYN.»: первая строка — сам ответ."""
+    stripped = PREAMBLE_RE.sub("", text or "", count=1)
+    if stripped == text or not stripped.strip():
+        return text
+    return stripped[:1].upper() + stripped[1:]
+
+
+def shorten(text: str, limit: int) -> str:
+    """Оставить столько целых предложений, сколько помещается в `limit` строк. Первое предложение остаётся всегда."""
+    if visual_lines(text) <= limit:
+        return text
+    lines: list[str] = []  # абзацы оставленного текста
+    for paragraph in (p.strip() for p in (text or "").splitlines() if p.strip()):
+        for first, sentence in ((i == 0, s) for i, s in enumerate(SENTENCE_END_RE.split(paragraph)) if s):
+            trial = [*lines, sentence] if first else [*lines[:-1], f"{lines[-1]} {sentence}"]
+            if lines and visual_lines("\n".join(trial)) > limit:
+                return "\n".join(lines)
+            lines = trial
+    return "\n".join(lines)
+
+
+def too_long(text: str, kind: str | None, ops: list[str] | None = None) -> bool:
+    return visual_lines(text) > line_limit(kind, ops)
+
+
+def apply(text: str, kind: str | None, ops: list[str] | None = None, *, preamble: bool = True) -> tuple[str, list[str]]:
+    """Привести текст ответа к правилам. Возвращает текст и что поправлено — для журнала.
+
+    `preamble=False` — текст из шаблона `texts/`: его «Хорошо, ничего не делаю» написал редактор, вступлением это
+    не считается."""
+    fixed: list[str] = []
+    out = strip_preamble(text) if preamble else text
+    if out != text:
+        fixed.append("вступление убрано")
+    limit = line_limit(kind, ops)
+    if visual_lines(out) > limit:
+        before = visual_lines(out)
+        out = shorten(out, limit)
+        fixed.append(f"строк {before} при пределе {limit}: оставлено главное")
+    return out, fixed

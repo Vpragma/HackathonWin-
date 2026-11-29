@@ -9,6 +9,7 @@ import type {
   PhoneMessage,
   Transaction,
 } from "../contracts/bank";
+import type { Card } from "../contracts/bank_wave2";
 import { config } from "../config";
 import { itemsOf, requestJson, type Page } from "./http";
 
@@ -35,6 +36,8 @@ export interface BankApi {
   /** Отмена черновика кнопкой человека — напрямую в банке (CONTRACTS.md, раздел 6). */
   cancelDocument(accessToken: string, documentId: string, idempotencyKey: string): Promise<Document>;
   phoneMessages(phoneToken: string, afterId?: string): Promise<PhoneMessage[]>;
+  /** Бизнес-карты клиента: маскированный номер, статус, дневной лимит. Полного номера банк не отдаёт. */
+  listCards(accessToken: string): Promise<Card[]>;
 }
 
 const enc = encodeURIComponent;
@@ -53,6 +56,7 @@ export const bankPaths = {
   document: (id: string) => `/documents/${enc(id)}`,
   cancel: (id: string) => `/documents/${enc(id)}/cancel`,
   phoneMessages: (after?: string) => (after ? `/phone/messages?after=${enc(after)}` : "/phone/messages"),
+  cards: "/cards",
 } as const;
 
 export function createHttpBankApi(base: string = config.bankBase): BankApi {
@@ -73,7 +77,8 @@ export function createHttpBankApi(base: string = config.bankBase): BankApi {
       requestJson<Document>(base, bankPaths.cancel(id), { method: "POST", token, body: {}, idempotencyKey: key }),
     phoneMessages: async (phoneToken, after) =>
       itemsOf(await requestJson<Page<PhoneMessage>>(base, bankPaths.phoneMessages(after), { token: phoneToken })),
+    listCards: async (token) => itemsOf(await requestJson<Page<Card>>(base, bankPaths.cards, { token })),
   };
 }
 
-export type { Account, Balance, ClientProfile, Document, Invoice, LoginResult, Obligation, PhoneMessage, Transaction };
+export type { Account, Balance, Card, ClientProfile, Document, Invoice, LoginResult, Obligation, PhoneMessage, Transaction };

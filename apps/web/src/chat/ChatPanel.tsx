@@ -18,6 +18,9 @@ interface ChatPanelProps {
   intro?: ReactNode;
   /** Под полем ввода, пока разговора нет: находки и последние операции. */
   below?: ReactNode;
+  /** Начатая фраза из быстрого действия: встаёт в поле ввода один раз, ничего не отправляется. */
+  draft?: string | null;
+  takeDraft?: () => string | null;
 }
 
 /**
@@ -25,7 +28,7 @@ interface ChatPanelProps {
  * по центру; есть разговор — лента ответов и поле ввода, закреплённое внизу.
  * Подписать можно только в карточке подписи — кнопкой и кодом; текст в чате ничего не подписывает.
  */
-export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro, below }: ChatPanelProps) {
+export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro, below, draft, takeDraft }: ChatPanelProps) {
   const inputId = useId();
   const input = useRef<HTMLTextAreaElement>(null);
   const feed = useRef<HTMLDivElement>(null);
@@ -84,6 +87,13 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
     });
   }, []);
 
+  // Быстрое действие главного экрана открыло разговор с начатой фразой: она встаёт в поле, курсор — в конец.
+  useEffect(() => {
+    if (draft == null || !takeDraft) return;
+    const value = takeDraft();
+    if (value !== null) prefill(value);
+  }, [draft, takeDraft, prefill]);
+
   // Вариант «Напишу сам» и кнопка «Начать заново» ничего не отправляют: курсор встаёт в поле ввода, человек
   // пишет сам. Заданный вопрос помощник помнит — следующая реплика станет ответом на него.
   const choose = useCallback(
@@ -105,22 +115,20 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
 
   const composer = (
     <form className="composer" data-hero={empty ? "true" : undefined} onSubmit={submit}>
-      {empty ? (
-        <label htmlFor={inputId} className="composer__title">
-          {t("dash.ask_title")}
-        </label>
-      ) : null}
       <div className="composer__box">
         <label htmlFor={inputId} className="visually-hidden">
           {t("chat.input_label")}
         </label>
+        <span className="composer__attach" aria-hidden="true">
+          <Icon name="paperclip" size={20} />
+        </span>
         <textarea
           id={inputId}
           ref={input}
           className="composer__input"
           rows={1}
           value={text}
-          placeholder={disabled ? t("chat.disabled_input") : empty ? t("dash.ask_placeholder") : t("chat.input_placeholder")}
+          placeholder={disabled ? t("chat.disabled_input") : empty ? t("v2.ask_hint") : t("chat.input_placeholder")}
           disabled={disabled}
           aria-invalid={tooLong || undefined}
           onChange={(e) => setText(e.target.value)}
@@ -132,7 +140,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
           }}
         />
         <button type="submit" className="composer__send" disabled={!text.trim() || busy || disabled} aria-label={t("chat.send")} title={t("chat.send")}>
-          <Icon name="send" size={20} />
+          <Icon name="arrow-up" size={20} />
         </button>
       </div>
       {tooLong ? (

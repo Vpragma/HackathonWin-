@@ -13,6 +13,7 @@ from pydantic import Field
 from apps.agent import texts
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.payee_match import is_latin, refine, role_alias, strength, to_cyrillic
 from apps.agent.tools.registry import Operation, OpInput
 from apps.common.agent_response import Assumption, Check, Option
 from apps.common.bank import BankError, BankErrorCode, Counterparty, CounterpartyMatch
@@ -82,6 +83,8 @@ def _shown(ctx: OpContext, matches: list[CounterpartyMatch]) -> tuple[list[Count
 async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpResult:
     result = OpResult(summary_key="answer")
     query = ctx.labeler.unmask_text(args.query).strip()
+    guessed: str | None = None  # слово человека, понятое по похожему написанию, транслиту или роли
+    role_word: str | None = None  # метка получателя, найденного по роли («аренда»)
     chosen = ctx.session.resolved.get("counterparty_id")
     if not chosen and REFERENCE_RE.fullmatch(query.lower()) and ctx.session.last_counterparty_id:
         # «оплати его», «а этому?» — код называет, что именно понял (docs/03, раздел 7)
@@ -99,7 +102,20 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
         matches = [CounterpartyMatch(counterparty=cp, score=1.0, matched_by="name")]
     else:
         matches, ev = await ctx.gw.tracked("search_counterparties", query)
-        matches = pick(matches)
+        if not matches and is_latin(query):
+            # транслит: «kovalevu» — это «ковалеву» (docs/13, раздел 2)
+            matches, ev = await ctx.gw.tracked("search_counterparties", to_cyrillic(query))
+            if matches:
+                guessed = query
+                query = to_cyrillic(query)
+        matches = refine(pick(matches), query, ctx.session.message)
+        alias = role_alias(query) if not matches else None
+        if alias is not None:
+            # «арендодателю», «за интернет»: роль — это метка, которую клиент дал получателю в банке
+            by_role, ev = await ctx.gw.tracked("search_counterparties", alias)
+            by_role = [m for m in pick(by_role) if m.matched_by == "alias"]
+            if by_role:
+                guessed, role_word, matches = query, alias, by_role
     for m in matches:
         ctx.labeler.register_counterparty(m.counterparty.name, m.counterparty.unp, m.counterparty.iban)
     matches, odd_name = _shown(ctx, matches)
@@ -114,6 +130,11 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
             for m in pick(await ctx.gw.search_counterparties(prefix)):
                 found.setdefault(m.counterparty.id, m)
         guesses = list(found.values())
+        close = [m for m in guesses if strength(query, m) >= 2]
+        if close:
+            # опечатка («кавалеву» — Ковалёв): сначала близкие по написанию; платёж сам не готовится — вопрос
+            # «вы имели в виду…» (docs/13, раздел 6: защиты не ослабляются ради удобства)
+            guesses = close
         if guesses:
             for m in guesses:
                 ctx.labeler.register_counterparty(m.counterparty.name, m.counterparty.unp, m.counterparty.iban)
@@ -157,6 +178,12 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
         return result
 
     cp = matches[0].counterparty
+    if guessed is not None:
+        ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
+        key = "assumptions.payee_role" if role_word else "assumptions.payee_guess"
+        result.assumptions.append(
+            Assumption(kind="other", text=texts.t(key, words=guessed, counterparty=cp.name, alias=role_word or ""))
+        )
     if odd_name:
         result.checks.append(
             Check(code="suspicious_content", result="warning", source="policy",

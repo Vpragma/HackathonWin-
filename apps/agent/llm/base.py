@@ -42,8 +42,13 @@ class LLMMessage(BaseModel):
 
 class LLMRequest(BaseModel):
     system: str = ""
+    # Изменчивая часть подсказки этого хода (документы разговора, «человек уже ответил»): идёт после `system`,
+    # чтобы неизменная `system` читалась из кэша (docs/13, раздел 4, пункт 5)
+    system_dynamic: str = ""
     messages: list[LLMMessage]
     tools: list[ToolSpec] = Field(default_factory=list)
+    # Сколько первых инструментов одинаковы в каждом ходе (чтение и служебные): до них — точка кэша
+    stable_tools: int = 0
     max_tokens: int = 4096
     temperature: float = 0.0
     timeout_s: float = 30.0
@@ -112,8 +117,10 @@ class LLMRequest(BaseModel):
 
 
 class LLMUsage(BaseModel):
-    input_tokens: int = 0
+    input_tokens: int = 0  # без кэша
     output_tokens: int = 0
+    cache_write_tokens: int = 0  # записано в кэш (дороже входа в 1,25 раза)
+    cache_read_tokens: int = 0  # прочитано из кэша (дешевле входа в 10 раз)
     cost_usd: Decimal = Decimal("0")
 
 

@@ -1,20 +1,22 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { saveBlob } from "../api/money";
+import { Icon } from "../components/Icon";
 import { TxList } from "../components/TxList";
 import { formatDate } from "../format/date";
 import { formatMoney } from "../format/money";
 import { useSession } from "../session/SessionProvider";
 import { useShell } from "../shell/ShellContext";
 import { t } from "../texts";
-import { lastMonths } from "./num";
+import { kop, lastMonths } from "./num";
 import { Loaded, monthLabel, Panel, Segmented } from "./parts";
 import { useLoad } from "./useLoad";
 
 type Direction = "all" | "credit" | "debit";
 
 /**
- * «Выписка» (docs/10, разделы 2.1–2.2): период, отбор по слову и направлению, итоги и сводка по месяцам,
- * файл PDF или CSV с тем же отбором. Итоги считает банк — они равны сумме показанных строк.
+ * «Операции» (docs/10, разделы 2.1–2.2; вид — docs/12 по образцу T-Bank «Операции»): период «таблетками»,
+ * поиск по слову и направление, две плитки «Списано / Поступило» с полосками, сводка по месяцам, операции
+ * по дням; файл PDF или CSV с тем же отбором. Итоги считает банк — они равны сумме показанных строк.
  */
 export function StatementScreen() {
   const { api, session } = useSession();
@@ -51,10 +53,10 @@ export function StatementScreen() {
   }
 
   return (
-    <div className="page">
+    <div className="page statement">
       <main className="page__main page__main--wide">
         <div className="page__head">
-          <h1 className="page__title">{t("nav.statement")}</h1>
+          <h1 className="page__title">{t("nav.operations")}</h1>
           <Segmented<1 | 3 | 6 | 12>
             value={months}
             label={t("money.period_label")}
@@ -68,10 +70,28 @@ export function StatementScreen() {
           />
         </div>
 
-        <form className="card filter" onSubmit={submit} role="search" aria-label={t("money.statement.filter_label")}>
-          <label className="field filter__word">
-            <span className="field__label">{t("money.statement.word_label")}</span>
-            <input className="input" value={draft} maxLength={80} placeholder={t("money.statement.word_placeholder")} onChange={(e) => setDraft(e.target.value)} />
+        <form className="filterbar" onSubmit={submit} role="search" aria-label={t("money.statement.filter_label")}>
+          <label className="searchpill">
+            <Icon name="search" size={18} />
+            <span className="visually-hidden">{t("money.statement.word_label")}</span>
+            <input className="searchpill__input" value={draft} maxLength={80} placeholder={t("money.statement.word_placeholder")} onChange={(e) => setDraft(e.target.value)} />
+            {word ? (
+              <button
+                type="button"
+                className="searchpill__clear"
+                aria-label={t("money.statement.reset")}
+                title={t("money.statement.reset")}
+                onClick={() => {
+                  setDraft("");
+                  setWord("");
+                }}
+              >
+                <Icon name="close" size={16} />
+              </button>
+            ) : null}
+            <button type="submit" className="searchpill__go">
+              {t("money.statement.apply")}
+            </button>
           </label>
           <Segmented<Direction>
             value={direction}
@@ -83,80 +103,89 @@ export function StatementScreen() {
               { value: "debit", label: t("money.statement.direction.debit") },
             ]}
           />
-          <button type="submit" className="button button--primary">
-            {t("money.statement.apply")}
-          </button>
-          {word ? (
-            <button
-              type="button"
-              className="button button--quiet"
-              onClick={() => {
-                setDraft("");
-                setWord("");
-              }}
-            >
-              {t("money.statement.reset")}
-            </button>
-          ) : null}
         </form>
 
         <Loaded state={report.state} reload={report.reload}>
-          {(st) =>
-            st === null ? null : (
+          {(st) => {
+            if (st === null) return null;
+            // Длина полосок — только для рисования: суммы показываются строками банка, интерфейс их не считает.
+            const debit = Math.abs(kop(st.turnover_debit));
+            const credit = Math.abs(kop(st.turnover_credit));
+            const top = Math.max(debit, credit, 1);
+            return (
               <>
-                <section className="card totals" aria-label={t("money.statement.totals_label")}>
-                  <p className="totals__period">
-                    {t("money.statement.period", { from: formatDate(st.date_from), to: formatDate(st.date_to) })}
-                    {st.filter?.word ? ` · ${t("money.statement.filter_note", { word: st.filter.word })}` : ""}
-                  </p>
-                  <dl className="totals__grid">
-                    <div>
-                      <dt>{t("money.statement.credit")}</dt>
-                      <dd className="num" data-dir="in" data-testid="statement-credit">
-                        {formatMoney(st.turnover_credit, st.currency)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>{t("money.statement.debit")}</dt>
-                      <dd className="num" data-testid="statement-debit">
-                        {formatMoney(st.turnover_debit, st.currency)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>{t("money.statement.count")}</dt>
-                      <dd className="num" data-testid="statement-count">
-                        {st.count}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>{t("money.statement.closing")}</dt>
-                      <dd className="num">{formatMoney(st.closing_balance, st.currency)}</dd>
-                    </div>
-                  </dl>
-                  <div className="totals__files">
-                    <button type="button" className="button button--secondary button--sm" disabled={busy !== null} onClick={() => void download("pdf")}>
-                      {t("money.statement.download_pdf")}
-                    </button>
-                    <button type="button" className="button button--secondary button--sm" disabled={busy !== null} onClick={() => void download("csv")}>
-                      {t("money.statement.download_csv")}
-                    </button>
-                    {fileError ? (
-                      <span className="totals__error" role="alert">
-                        {t("money.file_error")}
-                      </span>
-                    ) : null}
+                <section className="flows" aria-label={t("money.statement.totals_label")}>
+                  <div className="flow tile">
+                    <p className="flow__amount num" data-testid="statement-debit">
+                      {formatMoney(st.turnover_debit, st.currency)}
+                    </p>
+                    <p className="flow__label">{t("money.statement.debit")}</p>
+                    <span className="flow__bar" data-kind="debit" style={{ width: `${Math.max(4, (debit / top) * 100)}%` }} aria-hidden="true" />
+                  </div>
+                  <div className="flow tile">
+                    <p className="flow__amount num" data-dir="in" data-testid="statement-credit">
+                      {formatMoney(st.turnover_credit, st.currency)}
+                    </p>
+                    <p className="flow__label">{t("money.statement.credit")}</p>
+                    <span className="flow__bar" data-kind="credit" style={{ width: `${Math.max(4, (credit / top) * 100)}%` }} aria-hidden="true" />
                   </div>
                 </section>
+                <div className="flows__meta">
+                  <span className="totals__period">
+                    {t("money.statement.period", { from: formatDate(st.date_from), to: formatDate(st.date_to) })}
+                    {st.filter?.word ? ` · ${t("money.statement.filter_note", { word: st.filter.word })}` : ""}
+                  </span>
+                  <span>
+                    {t("money.statement.count")}:{" "}
+                    <span className="num" data-testid="statement-count">
+                      {st.count}
+                    </span>
+                  </span>
+                  <span>
+                    {t("money.statement.closing")}: <span className="num">{formatMoney(st.closing_balance, st.currency)}</span>
+                  </span>
+                  <span className="flows__files">
+                    <button type="button" className="chip" disabled={busy !== null} onClick={() => void download("pdf")}>
+                      <Icon name="download" size={16} />
+                      {t("money.statement.download_pdf")}
+                    </button>
+                    <button type="button" className="chip" disabled={busy !== null} onClick={() => void download("csv")}>
+                      <Icon name="download" size={16} />
+                      {t("money.statement.download_csv")}
+                    </button>
+                  </span>
+                  {fileError ? (
+                    <span className="totals__error" role="alert">
+                      {t("money.file_error")}
+                    </span>
+                  ) : null}
+                </div>
 
                 {st.months && st.months.length > 1 ? (
-                  <Panel id="st-months" title={t("money.statement.months_title")} sub={st.filter?.word && Number(st.turnover_credit) > 0 ? (st.months_without_credit?.length ? t("money.statement.gaps", { months: st.months_without_credit.map((m) => monthLabel(m)).join(", ") }) : t("money.statement.every_month")) : undefined}>
+                  <Panel
+                    id="st-months"
+                    title={t("money.statement.months_title")}
+                    sub={
+                      st.filter?.word && Number(st.turnover_credit) > 0
+                        ? st.months_without_credit?.length
+                          ? t("money.statement.gaps", { months: st.months_without_credit.map((m) => monthLabel(m)).join(", ") })
+                          : t("money.statement.every_month")
+                        : undefined
+                    }
+                  >
                     <table className="table" aria-label={t("money.statement.months_title")}>
                       <thead>
                         <tr>
                           <th scope="col">{t("money.table.month")}</th>
-                          <th scope="col" className="amount-col">{t("money.statement.credit")}</th>
-                          <th scope="col" className="amount-col">{t("money.statement.debit")}</th>
-                          <th scope="col" className="amount-col">{t("money.table.count")}</th>
+                          <th scope="col" className="amount-col">
+                            {t("money.statement.credit")}
+                          </th>
+                          <th scope="col" className="amount-col">
+                            {t("money.statement.debit")}
+                          </th>
+                          <th scope="col" className="amount-col">
+                            {t("money.table.count")}
+                          </th>
                         </tr>
                       </thead>
                       <tbody>
@@ -173,15 +202,15 @@ export function StatementScreen() {
                   </Panel>
                 ) : null}
 
-                <section className="card" aria-labelledby="statement-title">
-                  <h2 id="statement-title" className="card__title">
+                <section className="tile" aria-labelledby="statement-title">
+                  <h2 id="statement-title" className="tile__title">
                     {t("home.transactions_title")}
                   </h2>
                   {st.count === 0 ? <p className="empty">{t("money.statement.empty")}</p> : <TxList items={[...(st.transactions ?? [])].reverse()} reasons />}
                 </section>
               </>
-            )
-          }
+            );
+          }}
         </Loaded>
       </main>
     </div>

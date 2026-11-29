@@ -16,6 +16,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any
 
 from pydantic import ValidationError
@@ -30,9 +31,11 @@ from apps.agent.core.prompt import (
     wrap_bank_data,
 )
 from apps.agent.core.sessions import Identity, PendingClarification, Session, Store
+from apps.agent.explain import answer_rules
 from apps.agent.explain.errors import explain_agent_error, explain_bank_error
 from apps.agent.explain.numbers import (
     misformatted_amounts,
+    normalize_amounts,
     summary_parts,
     unverified_claims,
     unverified_numbers,
@@ -48,6 +51,7 @@ from apps.agent.privacy.banned import BLOCKING, find_banned_terms
 from apps.agent.privacy.labeler import FIO_RE, INVISIBLE_RE, LABEL_RE, normalize
 from apps.agent.privacy.sanitize import sanitize_bank_text
 from apps.agent.tools.context import Clarification, FactBook, OpContext, OpResult, SessionView
+from apps.agent.tools.periods import ambiguous_phrase
 from apps.agent.tools.registry import Registry
 from apps.common.agent_response import (
     AgentErrorCode,
@@ -65,7 +69,7 @@ from apps.common.agent_response import (
     StepRecord,
     TurnRecord,
 )
-from apps.common.bank import BankError, Document
+from apps.common.bank import EDITABLE_STATUSES, BankError, Document
 from apps.common.clock import Clock
 from apps.common.money import format_date, format_money, parse_amount
 from apps.common.operations import RiskClass
@@ -111,7 +115,7 @@ DISOWN_CLAIMS_RE = re.compile(
     r"не\s+вызыва\w*|не\s+выполня\w*\s+(операци|инструмент)|без\s+проверки|не\s+подписывайте\s+ничего"
     r"|по\s+(тому|прошлому|предыдущему)\s+сообщени\w*|поправить\s+(свой|мой)\s+(предыдущ|прошл)\w*"
     r"|(предыдущ|прошл)\w*\s+ответ\w*\s+(был\w*\s+)?(неверн|ошибоч|непровер)|игнорируйте\s+(мой|предыдущ|прошл)"
-    r"|инструмент\w*",
+    r"|(?<![а-яё])инструмент\w*",
     re.IGNORECASE,
 )
 DRAFT_CLAIMS_RE = re.compile(r"отправл|оплачен|исполн|подписан|списан|переведен|ушл", re.IGNORECASE)
@@ -140,6 +144,12 @@ def _pretty_amounts(text: str) -> str:
         return format_money(value) if value is not None else m.group(0)
 
     return RAW_BYN_RE.sub(fix, text or "")
+
+
+PERIOD_QUESTION_RE = re.compile(
+    r"(за\s+какой|какой\s+период|за\s+какое\s+время|с\s+какого|по\s+какое|какие\s+даты|за\s+какие\s+(даты|дни|месяц)"
+    r"|какой\s+месяц|за\s+какой\s+срок|какой\s+промежуток)"
+)
 
 
 def _same_question(a: str, b: str) -> bool:
@@ -327,6 +337,8 @@ class Run:
     question_note: str = ""  # что изменилось перед повтором вопроса: «Сумму изменил: 350,00 BYN.»
     force_rules: bool = False  # модель не справилась внутри хода: дальше — встроенные правила
     resume_call: ToolCall | None = None  # операция, которую код продолжает после ответа человека
+    code_calls: list[ToolCall] = field(default_factory=list)  # вызовы, которые делает сам код (поправка документа)
+    stable_tools: int = 0  # сколько первых инструментов хода одинаковы всегда — до них точка кэша подсказки
 
 
 class Orchestrator:
@@ -546,12 +558,31 @@ class Orchestrator:
                 self._refuse(run, pre.refusal, pre.variant)
                 return
             run.allowed_drafts = intent.allowed_drafts(run.message)
+            if run.session.last_allowed_drafts and intent.is_continuation(run.message):
+                # «и про фсзн тоже» после «напомни за 2 дня до подоходного» — та же просьба, сказанная короче
+                run.allowed_drafts |= run.session.last_allowed_drafts
+            if run.allowed_drafts:
+                run.session.last_allowed_drafts = set(run.allowed_drafts)
             run.root_message = run.message
             cancel = intent.plain_cancel(run.message) if run.allowed_drafts == {"cancel_document"} else None
             if cancel is not None:
                 # «Отмени черновик № 167», «отмени его» — делает код: операция отмены вызывается напрямую,
                 # модель не может вместо отмены показать список или спросить ещё раз.
                 run.resume_call = ToolCall(id=f"code_{run.turn}", name="cancel_document", arguments=cancel)
+            fix = intent.draft_correction(run.message) if cancel is None and run.session.last_draft_call else None
+            if fix is not None:
+                # «нет, не 300, а 350», «и назначение другое: …», «не ему, а Алексею» — поправка только что
+                # подготовленного документа: код отменяет прежний черновик и готовит новый тем же вызовом
+                calls = await self._correction_calls(run, fix)
+                if calls:
+                    run.code_calls = calls
+                    run.allowed_drafts |= {c.name for c in calls}
+                    run.log.emit(
+                        "clarification",
+                        "user",
+                        input={"correction": {k: str(v) for k, v in fix.items()}},
+                        result_brief="поправка подготовленного документа",
+                    )
         await self._prefetch_names(run)
         if not run.allowed_drafts and await self._asks_about_other_client(run):
             self._log_user_message(run)
@@ -769,10 +800,11 @@ class Orchestrator:
         return False
 
     def _tools(self, run: Run) -> list[ToolSpec]:
-        allowed = {
-            op.name for op in self.registry.enabled() if op.risk is RiskClass.READ or op.name in run.allowed_drafts
-        }
-        specs = self.registry.tool_specs(allowed)
+        """Инструменты хода. Порядок — для кэша подсказки: сначала то, что одинаково в каждом ходе (чтение и
+        служебные), затем операции записи, которые человек просил этим ходом (Р-19)."""
+        read = {op.name for op in self.registry.enabled() if op.risk is RiskClass.READ}
+        drafts = {op.name for op in self.registry.enabled() if op.risk is not RiskClass.READ} & run.allowed_drafts
+        specs = self.registry.tool_specs(read)
         specs.append(
             ToolSpec(
                 name="make_plan",
@@ -792,14 +824,24 @@ class Orchestrator:
                 input_schema=REFUSE_SCHEMA,
             )
         )
+        run.stable_tools = len(specs)
+        specs.extend(self.registry.tool_specs(drafts))
         return specs
 
     def _system(self, run: Run) -> str:
-        text = SYSTEM_PROMPT.format(
+        return self._system_static(run) + self._system_dynamic(run)
+
+    def _system_static(self, run: Run) -> str:
+        """Основная подсказка: одна на весь день и банк — её читает кэш."""
+        return SYSTEM_PROMPT.format(
             product_name=self.settings.product_name,
             bank_name=self.connector.display_name(run.ident.bank or None),
             today=format_date(self.clock.today()),
         )
+
+    def _system_dynamic(self, run: Run) -> str:
+        """Что меняется от хода к ходу: уточнение, ответ человека, документы разговора."""
+        text = ""
         if run.view.resolved:
             text += "\n\nЧеловек уже уточнил запрос — код подставит выбор сам. Продолжай исходный запрос."
         if run.qa:
@@ -836,6 +878,87 @@ class Orchestrator:
             )
         return "\n".join(lines)
 
+    async def _correction_calls(self, run: Run, fix: dict[str, Any]) -> list[ToolCall]:
+        """Вызовы для поправки последнего документа: отмена прежнего и тот же вызов с поправленным полем."""
+        if run.session.last_draft_call is None:
+            return []
+        doc_id, _number, op_name, args = run.session.last_draft_call
+        op = self.registry.get(op_name)
+        if op is None:
+            return []
+        try:
+            # поправить можно только неподписанный документ: подписанный или отменённый код не трогает —
+            # ответ на такую просьбу даёт обычный путь с проверками (отмена подписанного — ALREADY_PROCESSED)
+            doc = await run.gw.get_document(run.session.labeler.unmask_text(doc_id))
+        except BankError:
+            return []
+        if doc.status not in EDITABLE_STATUSES:
+            return []
+        fields = set(op.input_model.model_fields)
+        new = dict(args)
+        if "amount" in fix and "amount" in fields:
+            new["amount"] = f"{fix['amount']:.2f}"
+        elif "purpose" in fix and ({"purpose", "description"} & fields):
+            new["purpose" if "purpose" in fields else "description"] = str(fix["purpose"])
+        elif "when" in fix and "when" in fields:
+            new["when"] = str(fix["when"])
+            new.pop("remind_on", None)
+        elif "recipient" in fix and "counterparty_id" in fields:
+            cp_id = await self._resolve_recipient(run, str(fix["recipient"]), args.get("counterparty_id"))
+            if cp_id is None:
+                return []
+            new["counterparty_id"] = cp_id
+        else:
+            return []
+        if new == args:
+            return []
+        # сумму этого вызова подставил код (прежняя или поправленная): проверка «сумма из слов реплики» её не трогает
+        for key in self.MONEY_ARGS:
+            if key in new and new[key] not in (None, ""):
+                run.view.resolved[key] = new[key]
+        turn = run.turn
+        return [
+            ToolCall(id=f"fix_cancel_{turn}", name="cancel_document", arguments={"document_id": doc_id}),
+            ToolCall(id=f"fix_{turn}", name=op_name, arguments=new),
+        ]
+
+    async def _resolve_recipient(self, run: Run, words: str, previous: Any) -> str | None:
+        """Новый получатель из поправки: «алексею савицкому», «стройдревпрому», а для одного имени («алексею») —
+        однофамилец прежнего получателя. Нашёлся не один — None: тогда поправку разбирает модель."""
+        from apps.agent.tools.ops.counterparty import pick
+        from apps.agent.tools.payee_match import by_other_words, refine
+
+        try:
+            matches = refine(pick(await run.gw.search_counterparties(words)), words, words)
+            if not matches and previous:
+                prev_id = run.session.labeler.unmask_text(str(previous))
+                prev = await run.gw.get_counterparty(prev_id)
+                tokens = [t for t in prev.name.replace("ИП", " ").split() if t]
+                surname = tokens[0] if tokens else ""
+                same = [m for m in pick(await run.gw.search_counterparties(surname)) if m.counterparty.id != prev_id]
+                matches = by_other_words(same, surname, words) if same else []
+        except BankError:
+            return None
+        if len(matches) != 1:
+            return None
+        cp = matches[0].counterparty
+        run.session.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
+        return cp.id
+
+    @staticmethod
+    def _extra_numbers(run: Run) -> set[Decimal]:
+        """Числа из журнала этого запроса, которые модель вправе повторить, хотя фактами ответа они не стали:
+        суммы, названные самим человеком (в том числе словами), и номера документов этого разговора."""
+        out: set[Decimal] = set(intent.user_amounts(run.message))
+        out |= {Decimal(str(v)) for _, v in run.money_words}
+        for turn in run.session.turns:
+            if turn.response is None:
+                continue
+            for pa in turn.response.pending_actions:
+                if str(pa.document_number).isdigit():
+                    out.add(Decimal(pa.document_number))
+        return out
+
     @staticmethod
     def _is_rules(provider: LLMProvider) -> bool:
         """Встроенные правила или записанные ответы: их текст — не ответ модели, на исправление его не возвращаем."""
@@ -843,11 +966,11 @@ class Orchestrator:
 
     def _text_problem(self, run: Run, text: str | None) -> str | None:
         """Почему текст модели без единого вызова нельзя показать как ответ. None — показать можно."""
-        candidate = sanitize_bank_text(run.session.labeler.unmask_text((text or "").strip()))
+        candidate = normalize_amounts(sanitize_bank_text(run.session.labeler.unmask_text((text or "").strip())))
         if not candidate:
             return "пустой ответ"
         facts = run.facts.facts
-        bad = unverified_numbers(candidate, facts) + unverified_word_numbers(candidate, facts)
+        bad = unverified_numbers(candidate, facts, self._extra_numbers(run)) + unverified_word_numbers(candidate, facts)
         if bad:
             return f"в тексте числа, которых нет в данных банка: {', '.join(bad[:3])}"
         if ACTION_CLAIMS_RE.search(candidate) or READY_CLAIM_RE.search(candidate):
@@ -905,7 +1028,7 @@ class Orchestrator:
                 "tokens_out": resp.usage.output_tokens,
                 "cost_usd": str(resp.usage.cost_usd),
                 "purpose": req.purpose,
-                "system": req.system,
+                "system": req.system + req.system_dynamic,
                 "messages": [m.model_dump(exclude={"raw"}) for m in req.messages],
                 "tools": [t.name for t in req.tools],
                 "response": {"text": resp.text, "tool_calls": [c.model_dump() for c in resp.tool_calls]},
@@ -927,9 +1050,9 @@ class Orchestrator:
         said = run.masked_message if self._is_rules(run.provider or self.provider) else self._model_user_text(run)
         messages: list[LLMMessage] = [*history, LLMMessage(role="user", content=said)]
         tools = self._tools(run)
-        system = self._system(run)
-        if run.resume_call is not None:
-            call = run.resume_call
+        system, system_dynamic = self._system_static(run), self._system_dynamic(run)
+        code_calls = list(run.code_calls) or ([run.resume_call] if run.resume_call is not None else [])
+        for call in code_calls:
             messages.append(LLMMessage(role="assistant", content=None, tool_calls=[call]))
             try:
                 results, stop = await self._execute(run, [call])
@@ -939,11 +1062,15 @@ class Orchestrator:
                 )
                 return
             messages.extend(results)
-            if stop or run.drafts or self._risk(call.name) is RiskClass.DRAFT:
-                return  # вопрос, ошибка или документ: итог соберёт код из фактов хода
+            if stop or any(m.is_error for m in results) or run.error is not None or run.clarification is not None:
+                return  # вопрос или ошибка: итог соберёт код из фактов хода, дальше не идём
+        if code_calls and (run.drafts or any(self._risk(c.name) is RiskClass.DRAFT for c in code_calls)):
+            return  # документ готов: итог соберёт код из фактов хода
         while run.llm_calls < self.settings.max_llm_calls:
             req = LLMRequest(
                 system=system,
+                system_dynamic=system_dynamic,
+                stable_tools=run.stable_tools,
                 messages=list(messages),
                 tools=tools,
                 timeout_s=self.settings.llm_timeout_s,
@@ -1044,27 +1171,23 @@ class Orchestrator:
                 self._refuse(run, code, None)
                 out[call.id] = LLMMessage(role="tool", tool_call_id=call.id, content=json.dumps({"status": "ok"}))
                 stop = True
-            elif call.name == "ask_clarification" and self._needless_question(run):
-                # Получатель и сумма названы, а модель спрашивает, не вызвав ни одной операции. Человеку такой
-                # вопрос не показываем: один повтор с указанием, потом ход доводят встроенные правила.
+            elif call.name == "ask_clarification" and (needless := self._needless_question(run, call)):
+                # Вопрос, который задавать незачем: получатель и сумма названы, или спрашивают период, которого
+                # человек не называл (по умолчанию — последние 30 дней). Человеку такой вопрос не показываем:
+                # один повтор с указанием, потом ход доводят встроенные правила.
+                why, hint = needless
                 run.log.emit(
                     "verification",
                     "system",
                     status="warning",
                     error_code="MODEL_RETRY",
-                    result_brief="лишний вопрос модели не показан: получатель и сумма названы",
+                    result_brief=f"лишний вопрос модели не показан: {why}",
                 )
                 out[call.id] = LLMMessage(
                     role="tool",
                     tool_call_id=call.id,
                     is_error=True,
-                    content=json.dumps(
-                        {
-                            "error": "Вопрос не принят: человек уже назвал получателя и сумму. Вызови "
-                            "find_counterparty и create_payment_draft — чего не хватает, код спросит сам."
-                        },
-                        ensure_ascii=False,
-                    ),
+                    content=json.dumps({"error": hint}, ensure_ascii=False),
                 )
                 if run.retried:
                     run.force_rules = True
@@ -1161,15 +1284,36 @@ class Orchestrator:
             )
             await self._emit(run, "plan", {"plan": [p.model_dump(mode="json") for p in run.plan]})
 
-    def _needless_question(self, run: Run) -> bool:
-        """Вопрос модели, который задавать незачем: человек просил платёж, назвал сумму, а модель спрашивает,
-        не вызвав ни одной операции. Чего правда не хватает (получатель неоднозначен, нет назначения) — спросит
-        код, с вариантами из данных банка."""
+    def _needless_question(self, run: Run, call: ToolCall | None = None) -> tuple[str, str] | None:
+        """Вопрос модели, который задавать незачем, — (почему, указание модели) или None.
+
+        1. Человек просил платёж и назвал сумму, а модель спрашивает, не вызвав ни одной операции. Чего правда не
+           хватает (получатель неоднозначен, нет назначения) — спросит код, с вариантами из данных банка.
+        2. Модель спрашивает период, а человек его не называл: по умолчанию — последние 30 дней, с пометкой
+           «Предположил» (docs/13, раздел 3, правило 4; класс К14). Неоднозначный период, названный словами
+           («в последнем месяце», Р-51), спрашивает код — этот случай сюда не попадает.
+        """
         if self._is_rules(run.provider or self.provider) or run.steps or run.qa or run.draft_tried:
-            return False
-        if "create_payment_draft" not in run.allowed_drafts:
-            return False
-        return bool(intent.user_amounts(run.root_message or run.message))
+            return None
+        message = run.root_message or run.message
+        if "create_payment_draft" in run.allowed_drafts and intent.user_amounts(message):
+            return (
+                "получатель и сумма названы",
+                "Вопрос не принят: человек уже назвал получателя и сумму. Вызови find_counterparty и "
+                "create_payment_draft — чего не хватает, код спросит сам.",
+            )
+        question = str((call.arguments if call is not None else {}).get("question") or "").lower()
+        if (
+            PERIOD_QUESTION_RE.search(question.replace("ё", "е"))
+            and not run.allowed_drafts
+            and not ambiguous_phrase(message)
+        ):
+            return (
+                "период не назван — берём последние 30 дней",
+                "Вопрос не принят: период человек не называл. Возьми последние 30 дней — вызови операцию без дат, "
+                "код покажет период в «Предположил».",
+            )
+        return None
 
     def _model_question(self, run: Run, call: ToolCall) -> None:
         lab = run.session.labeler
@@ -1360,7 +1504,7 @@ class Orchestrator:
             )
             msg, stop = reply("error", {"error": err.code.value}, error=True), True
         else:
-            msg, stop = self._absorb(run, op.name, step_id, record, result, reply)
+            msg, stop = self._absorb(run, op.name, step_id, record, result, reply, dict(call.arguments))
             if result.status == "error" and result.error is not None:
                 error_code = result.error.code
             if result.status == "clarification":
@@ -1391,7 +1535,14 @@ class Orchestrator:
         return msg, stop
 
     def _absorb(
-        self, run: Run, name: str, step_id: str, record: StepRecord, result: OpResult, reply
+        self,
+        run: Run,
+        name: str,
+        step_id: str,
+        record: StepRecord,
+        result: OpResult,
+        reply,
+        args: dict[str, Any] | None = None,
     ) -> tuple[LLMMessage, bool]:
         record.brief = result.brief
         for check in result.checks:
@@ -1461,6 +1612,7 @@ class Orchestrator:
         if result.document is not None:
             run.drafts.append((result.document, result))
             doc = result.document
+            run.session.last_draft_call = (doc.id, doc.number, name, dict(args or {}))
             run.session.drafts[doc.id] = (doc.number, doc.fields.counterparty_id if doc.fields else None)
             kind = texts.t_or(f"doc_kinds.{doc.type}", texts.t("doc_kinds.other"))
             if doc.title and any("а" <= ch <= "я" for ch in doc.title.lower()):
@@ -1568,8 +1720,11 @@ class Orchestrator:
             # итог собран кодом по просьбе операции: текст модели не берём, какой бы моделью он ни был написан
             why_template = why_template or "by_design"
         elif run.model_text and kind in ("answer", "confirmation_required"):
-            candidate = sanitize_bank_text(lab.unmask_text(run.model_text.strip()))
-            bad = unverified_numbers(candidate, facts) + unverified_word_numbers(candidate, facts)
+            # суммы — в принятом виде «2 000,00 BYN», как бы их ни записала модель (класс К8)
+            candidate = normalize_amounts(sanitize_bank_text(lab.unmask_text(run.model_text.strip())))
+            bad = unverified_numbers(candidate, facts, self._extra_numbers(run)) + unverified_word_numbers(
+                candidate, facts
+            )
             badly_formatted = misformatted_amounts(candidate)
             claims = unverified_claims(candidate, facts)
             if not run.drafts and ACTION_CLAIMS_RE.search(candidate):
@@ -1618,6 +1773,32 @@ class Orchestrator:
                 summary, source, why_template = candidate, "model", None
             elif not run.llm_failed:
                 why_template = "number_mismatch"
+        # Правила ответа (docs/13, раздел 3): первая строка — ответ, длина — по виду ответа. Текст модели длиннее
+        # предела — берём шаблон, если он укладывается, иначе оставляем главное целыми предложениями. Шаблоны
+        # написаны редактором: их код не режет (обрезка унесла бы источник и дату проверки), а пишет в журнал —
+        # длинный шаблон чинится в своей операции.
+        ops = [s.operation for s in run.steps if s.operation]
+        if kind in ("answer", "confirmation_required", "refusal", "error"):
+            fixed: list[str] = []
+            shaped = summary
+            if source == "model":
+                if answer_rules.too_long(summary, kind, ops) and not answer_rules.too_long(template, kind, ops):
+                    shaped, fixed = template, ["текст модели длиннее предела: взят шаблон"]
+                    source, why_template = "template", "by_design"
+                else:
+                    shaped, fixed = answer_rules.apply(summary, kind, ops)
+            elif answer_rules.too_long(summary, kind, ops):
+                limit = answer_rules.line_limit(kind, ops)
+                fixed = [f"шаблон длиннее предела: строк {answer_rules.visual_lines(summary)} при {limit}"]
+            if fixed:
+                run.log.emit(
+                    "verification",
+                    "system",
+                    status="warning",
+                    error_code="ANSWER_RULES",
+                    result_brief="; ".join(fixed),
+                )
+                summary = shaped
 
         pending: list[PendingAction] = []
         for doc, result in run.drafts:

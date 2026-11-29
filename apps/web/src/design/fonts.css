@@ -1,26 +1,21 @@
 /*
- * Шрифты направлений. Владелец — designer. Пакеты @fontsource/* ставит dev-web в apps/web/package.json.
- * Подключается из theme.ts, когда пакеты стоят. После выбора направления остаются только шрифты победителя.
- * Все гарнитуры проверены по файлам: «ў», «Ў», «і», «І» есть, табличные цифры есть (work/DESIGN.md, раздел 4).
+ * Шрифты (docs/12-design-v2.md, раздел 2): нужен шрифт с характером, полной кириллицей с «ў» и «і» и
+ * табличными цифрами, который законно ставится в проект (лицензия OFL, пакеты @fontsource-variable).
+ * Файлы шрифтов лежат в проекте: сети для них не нужно.
+ *
+ * Примерка трёх гарнитур на живом главном экране — ?font=manrope | onest | rubik (work/DESIGN-V2.md, раздел 2).
+ * Выбрана Onest (снимки — work/screens/v2/fonts/); она — в tokens.css (--font-sans). Две другие остаются для
+ * сравнения: браузер скачивает файл шрифта, только когда тот нужен на странице.
  */
+@import "@fontsource-variable/manrope/wght.css";
+@import "@fontsource-variable/onest/wght.css";
+@import "@fontsource-variable/rubik/wght.css";
 
-/* Новый вид (docs/11): Inter — кириллица с «ў», «і», табличные цифры (font-feature tnum). Одна гарнитура. */
-@import "@fontsource-variable/inter/wght.css";
-
-/* Ниже — гарнитуры прежних направлений: нужны только для сравнения ?theme=chernila | sverka | marshrut. */
-/* А. «Два чернила» */
-@import "@fontsource/ibm-plex-sans/400.css";
-@import "@fontsource/ibm-plex-sans/500.css";
-@import "@fontsource/ibm-plex-sans/600.css";
-
-/* Б. «Сверка» */
-@import "@fontsource/source-sans-3/400.css";
-@import "@fontsource/source-sans-3/600.css";
-@import "@fontsource/source-sans-3/700.css";
-
-/* В. «Маршрут» */
-@import "@fontsource/fira-sans/400.css";
-@import "@fontsource/fira-sans/500.css";
-@import "@fontsource/fira-sans/600.css";
-@import "@fontsource/fira-sans-condensed/500.css";
-@import "@fontsource/fira-sans-condensed/600.css";
+:root[data-font="manrope"] {
+  --font-sans: "Manrope Variable", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Manrope Variable", "Segoe UI", system-ui, sans-serif;
+}
+:root[data-font="rubik"] {
+  --font-sans: "Rubik Variable", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Rubik Variable", "Segoe UI", system-ui, sans-serif;
+}

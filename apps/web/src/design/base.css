@@ -13,8 +13,7 @@ html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
-  /* Inter: «открытые» цифры и однозначные l, I — суммы и номера счетов читаются без ошибок */
-  font-feature-settings: "ss01" 1, "cv05" 1, "calt" 1;
+  font-feature-settings: "calt" 1;
 }
 
 body {
@@ -34,13 +33,13 @@ body {
 /* Числа: табличные цифры, чтобы суммы стояли по разрядам. */
 .num {
   font-variant-numeric: var(--font-numeric);
-  font-feature-settings: "tnum" 1, "lnum" 1, "ss01" 1;
+  font-feature-settings: "tnum" 1, "lnum" 1;
 }
 
 /* Сумма целиком: без переноса между разрядами и валютой. */
 .amount {
   font-variant-numeric: var(--font-numeric);
-  font-feature-settings: "tnum" 1, "lnum" 1, "ss01" 1;
+  font-feature-settings: "tnum" 1, "lnum" 1;
   white-space: nowrap;
 }
 
@@ -52,7 +51,7 @@ body {
 /* Номер счёта группами по четыре знака: группы расставляет код, здесь — без переноса. */
 .iban {
   font-variant-numeric: var(--font-numeric);
-  font-feature-settings: "tnum" 1, "lnum" 1, "ss01" 1;
+  font-feature-settings: "tnum" 1, "lnum" 1;
   white-space: nowrap;
 }
 

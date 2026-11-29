@@ -12,11 +12,18 @@ async function snap(page: Page, info: TestInfo, name: string) {
   await page.screenshot({ path: path.join(screensDir, `${name}-${info.project.name}.png`) });
 }
 
-async function login(page: Page, mobile: boolean) {
+/** Раздел банка: на большом экране — верхняя строка, на телефоне — нижнее меню; видна одна ссылка. */
+async function go(page: Page, name: string | RegExp) {
+  await page.getByRole("link", { name, exact: typeof name === "string" }).filter({ visible: true }).first().click();
+}
+
+async function login(page: Page, _mobile: boolean) {
   await page.goto("/login");
   await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
-  await expect(page.getByRole("button", { name: "Выйти" })).toBeVisible();
-  if (mobile) await page.getByRole("button", { name: "Помощник", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Меню профиля" })).toBeVisible();
+  // разговор с помощником — свой экран (docs/12, раздел 2)
+  await go(page, "Помощник");
+  await expect(page.getByLabel("Сообщение помощнику")).toBeVisible();
 }
 
 async function ask(page: Page, text: string) {
@@ -72,10 +79,10 @@ test("платёж Ковалёву: маршрут, ворота подписи
   await snap(page, info, "07-document-path");
 
   // Исполненный документ больше не ждёт человека: в «Ждут вашей подписи» его нет, в документах он «Исполнен».
-  if (mobile) await page.getByRole("button", { name: "Обзор", exact: true }).click();
-  await expect(page.locator(".awaiting-row").filter({ hasText: "№ 58" })).toHaveCount(0);
-  // В названии пункта навигации есть счётчик документов на подписи, поэтому на широком экране — по началу имени.
-  await page.getByRole("link", { name: mobile ? /^Документы$/ : /^Платежи и документы/ }).click();
+  await go(page, "Главная");
+  await expect(page.getByRole("region", { name: /Ждут подписи/ })).not.toContainText("№ 58");
+  // В названии пункта навигации может быть счётчик документов на подписи — поэтому по началу имени.
+  await go(page, /^Платежи/);
   const row = page.locator(".doc-row").filter({ hasText: "№ 58" });
   await expect(row).toContainText("Исполнен");
 });

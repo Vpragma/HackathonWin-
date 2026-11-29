@@ -35,9 +35,19 @@ LONG_PROMPT_PRICES: dict[str, tuple[Decimal, Decimal]] = {
 }
 
 
-def cost_usd(model: str, input_tokens: int, output_tokens: int) -> Decimal:
+CACHE_WRITE_FACTOR = Decimal("1.25")  # запись в кэш на 5 минут
+CACHE_READ_FACTOR = Decimal("0.1")  # чтение из кэша
+
+
+def cost_usd(
+    model: str, input_tokens: int, output_tokens: int, cache_write_tokens: int = 0, cache_read_tokens: int = 0
+) -> Decimal:
     if model.startswith(FREE_PREFIXES):
         return Decimal("0")
+    if cache_write_tokens or cache_read_tokens:
+        price_in, price_out = PRICES.get(model, FALLBACK_PRICE)
+        cached = Decimal(cache_write_tokens) * CACHE_WRITE_FACTOR + Decimal(cache_read_tokens) * CACHE_READ_FACTOR
+        return ((Decimal(input_tokens) + cached) * price_in + Decimal(output_tokens) * price_out) / MILLION
     if input_tokens > LONG_PROMPT_TOKENS and model in LONG_PROMPT_PRICES:
         price_in, price_out = LONG_PROMPT_PRICES[model]
         return (Decimal(input_tokens) * price_in + Decimal(output_tokens) * price_out) / MILLION

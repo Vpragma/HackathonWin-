@@ -25,8 +25,8 @@ async function openScreen(api: Api) {
     </SessionProvider>,
   );
   await user.click(screen.getByRole("button", { name: t("login.demo_button") }));
-  const nav = await screen.findByRole("complementary", { name: t("nav.main") });
-  await user.click(within(nav).getByRole("link", { name: t("nav.capabilities") }));
+  await user.click(await screen.findByRole("button", { name: t("v2.client_menu") }));
+  await user.click(screen.getByRole("menuitem", { name: t("nav.capabilities") }));
   await screen.findByRole("heading", { level: 1, name: t("capabilities.title") });
   return user;
 }

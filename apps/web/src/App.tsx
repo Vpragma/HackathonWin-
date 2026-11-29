@@ -4,12 +4,12 @@ import type { Api } from "./api";
 import { SessionProvider, useSession } from "./session/SessionProvider";
 import { LoginScreen } from "./screens/LoginScreen";
 import { HomeScreen } from "./screens/HomeScreen";
+import { AssistantScreen } from "./screens/AssistantScreen";
+import { ProductsScreen } from "./money/ProductsScreen";
 import { CapabilitiesScreen } from "./screens/CapabilitiesScreen";
 import { DocumentScreen } from "./screens/DocumentScreen";
 import { DocumentsScreen } from "./screens/ListScreens";
 import { AnalyticsScreen } from "./money/AnalyticsScreen";
-import { CardsScreen } from "./money/CardsScreen";
-import { LoansScreen } from "./money/LoansScreen";
 import { StatementScreen } from "./money/StatementScreen";
 import { PassportScreen } from "./screens/PassportScreen";
 import { PanelProvider } from "./service/ServicePanel";
@@ -41,11 +41,13 @@ export function AppRoutes() {
         }
       >
         <Route path="/" element={<HomeScreen />} />
+        <Route path="/assistant" element={<AssistantScreen />} />
+        <Route path="/products" element={<ProductsScreen />} />
         <Route path="/documents" element={<DocumentsScreen />} />
         <Route path="/statement" element={<StatementScreen />} />
         <Route path="/analytics" element={<AnalyticsScreen />} />
-        <Route path="/cards" element={<CardsScreen />} />
-        <Route path="/loans" element={<LoansScreen />} />
+        <Route path="/cards" element={<Navigate to="/products?tab=cards" replace />} />
+        <Route path="/loans" element={<Navigate to="/products?tab=credit" replace />} />
         <Route path="/capabilities" element={<CapabilitiesScreen />} />
         <Route path="/documents/:id/passport" element={<PassportScreen />} />
         <Route path="/documents/:id" element={<DocumentScreen />} />

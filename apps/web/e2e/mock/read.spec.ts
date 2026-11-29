@@ -10,8 +10,8 @@ const screensDir = fileURLToPath(new URL(`../../../../work/screens/${stage}/`, i
 test("«сколько я потратил в последнем месяце» — главное число, период, таблица с итогом", async ({ page }, info) => {
   await page.goto("/login");
   await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
-  await expect(page.getByRole("button", { name: "Выйти" })).toBeVisible();
-  if (info.project.name.includes("mobile")) await page.getByRole("button", { name: "Помощник", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Меню профиля" })).toBeVisible();
+  await page.getByRole("link", { name: "Помощник", exact: true }).filter({ visible: true }).first().click();
 
   await page.getByLabel("Сообщение помощнику").fill("сколько я потратил в последнем месяце");
   await page.getByRole("button", { name: "Отправить" }).click();

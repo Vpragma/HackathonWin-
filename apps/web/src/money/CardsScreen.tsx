@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { categoryKey, categoryLabel } from "../format/category";
 import { formatMoney } from "../format/money";
 import { useShell } from "../shell/ShellContext";
@@ -14,16 +14,16 @@ const pct = (value: string) => value.replace(/\.0+$/, "").replace(".", ",");
  * возврат по категориям с пределом, минус обслуживание. «Оформить» — фраза помощнику: он готовит заявку,
  * отправляет её человек.
  */
-export function CardsScreen() {
+export function CardsScreen({ embedded = false }: { embedded?: boolean }) {
   const { ask } = useShell();
   const [months, setMonths] = useState<3 | 6 | 12>(6);
   const report = useLoad((api, token) => api.money.cashback(token, months), [months]);
+  const Outer = embedded ? EmbeddedOuter : PageOuter;
 
   return (
-    <div className="page">
-      <main className="page__main page__main--wide">
+    <Outer>
         <div className="page__head">
-          <h1 className="page__title">{t("nav.cards")}</h1>
+          {embedded ? <h2 className="section-title">{t("v2.products.compare_title")}</h2> : <h1 className="page__title">{t("nav.cards")}</h1>}
           <Segmented<3 | 6 | 12>
             value={months}
             label={t("money.cards.period_label")}
@@ -121,7 +121,18 @@ export function CardsScreen() {
             );
           }}
         </Loaded>
-      </main>
+    </Outer>
+  );
+}
+
+function PageOuter({ children }: { children: ReactNode }) {
+  return (
+    <div className="page">
+      <main className="page__main page__main--wide">{children}</main>
     </div>
   );
+}
+
+function EmbeddedOuter({ children }: { children: ReactNode }) {
+  return <section className="products__compare">{children}</section>;
 }

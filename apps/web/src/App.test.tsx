@@ -9,6 +9,12 @@ import { t } from "./texts";
 import { docTitle } from "./components/docTitle";
 import { TransactionsList } from "./components/TransactionsList";
 
+/** Меню клиента в шапке: кто вошёл, УНП, «Выйти» (docs/12, раздел 2). */
+async function clientMenu(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: t("v2.client_menu") }));
+  return screen.getByRole("menu");
+}
+
 function renderApp(api: Api = createApi("mock"), path = "/") {
   return render(
     <SessionProvider api={api}>
@@ -32,12 +38,13 @@ describe("вход и главный экран", () => {
     renderApp();
     await user.click(screen.getByRole("button", { name: t("login.demo_button") }));
 
-    expect((await screen.findAllByText("ИП Кравченко О. Н.")).length).toBeGreaterThan(0);
-    const accounts = await screen.findByRole("region", { name: t("home.accounts_title") });
-    expect(within(accounts).getByText("•• 0001")).toBeInTheDocument();
-    expect(within(accounts).getAllByText("3 870,40 BYN").length).toBeGreaterThan(0);
+    expect(within(await clientMenu(user)).getByText("ИП Кравченко О. Н.")).toBeInTheDocument();
+    // главный счёт — крупной суммой наверху; диктор читает её целиком, в принятом виде
+    const hero = await screen.findByRole("region", { name: /0001/ });
+    expect(within(hero).getByLabelText(`${t("v2.available")}: 3 870,40 BYN`)).toBeInTheDocument();
     expect(screen.getByText(docTitle({ type: "payment_order", number: "57" }))).toBeInTheDocument();
-    expect(screen.getByLabelText(t("chat.input_label"))).toBeInTheDocument();
+    // помощник на главном — поле «Спросить» (сам разговор — на экране помощника)
+    expect(screen.getAllByLabelText(t("actions.ask_assistant")).some((el) => el.tagName === "INPUT")).toBe(true);
   });
 
   it("второй ИП видит только свои данные", async () => {
@@ -45,11 +52,11 @@ describe("вход и главный экран", () => {
     renderApp();
     await user.click(screen.getByRole("button", { name: t("login.demo_second_button") }));
 
-    expect((await screen.findAllByText("ИП Мельник Д. А.")).length).toBeGreaterThan(0);
-    expect((await screen.findAllByText("512,75 BYN")).length).toBeGreaterThan(0);
+    expect(within(await clientMenu(user)).getByText("ИП Мельник Д. А.")).toBeInTheDocument();
+    expect(await screen.findByLabelText(`${t("v2.available")}: 512,75 BYN`)).toBeInTheDocument();
     expect(screen.queryByText("ИП Кравченко О. Н.")).not.toBeInTheDocument();
     expect(screen.queryByText(/Белмебельторг/)).not.toBeInTheDocument();
-    expect(screen.getAllByText(t("home.documents_empty")).length).toBeGreaterThan(0);
+    expect(screen.getByText(t("v2.tile.awaiting_none"))).toBeInTheDocument();
   });
 
   it("истёкший пропуск возвращает на вход с объяснением", async () => {
@@ -78,7 +85,7 @@ describe("вход и главный экран", () => {
     await user.click(screen.getByRole("button", { name: t("login.demo_button") }));
     expect(await screen.findByText(t("home.load_error"))).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: t("actions.retry") }));
-    expect((await screen.findAllByText("ИП Кравченко О. Н.")).length).toBeGreaterThan(0);
+    expect(within(await clientMenu(user)).getByText("ИП Кравченко О. Н.")).toBeInTheDocument();
     expect(await screen.findByRole("region", { name: t("home.accounts_title") })).toBeInTheDocument();
   });
 
@@ -86,7 +93,7 @@ describe("вход и главный экран", () => {
     const user = userEvent.setup();
     renderApp();
     await user.click(screen.getByRole("button", { name: t("login.demo_button") }));
-    await user.click((await screen.findAllByRole("button", { name: t("actions.logout") }))[0]);
+    await user.click(within(await clientMenu(user)).getByRole("menuitem", { name: t("actions.logout") }));
     expect(screen.getByRole("heading", { name: t("login.title") })).toBeInTheDocument();
     expect(sessionStorage.getItem("hw.session.v1")).toBeNull();
   });

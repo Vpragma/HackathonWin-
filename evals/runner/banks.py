@@ -47,11 +47,11 @@ def _money(v: Any) -> str | None:
 # =====================================================================================================
 
 
-
 def _doc_order(doc: Any) -> tuple[Any, int, str]:
     """Порядок создания документов: время, затем номер числом («99» раньше «100»), затем id."""
     number = str(doc.number)
     return (doc.created_at, int(number) if number.isdigit() else 0, doc.id)
+
 
 class MemoryBackend:
     name = "memory"

@@ -17,22 +17,26 @@ const AMOUNT_RE = /^\d{1,7}([.,]\d{1,2})?$/;
  * «Кредит» (docs/10, раздел 2.9): ближайший платёж, остаток, весь график и расчёт досрочного погашения.
  * Расчёт делает банк по договору; «Подготовить» — фраза помощнику: он готовит черновик, подписывает человек.
  */
-export function LoansScreen() {
+export function LoansScreen({ embedded = false }: { embedded?: boolean }) {
   const { refreshKey } = useShell();
   const loans = useLoad((api, token) => api.money.loans(token), [refreshKey]);
+  const body = (
+    <Loaded state={loans.state} reload={loans.reload}>
+      {(items) => {
+        const loan = items.find((x) => x.status === "active") ?? items[0];
+        if (!loan) return <p className="card empty">{t("money.loans.none")}</p>;
+        return <LoanView loan={loan} />;
+      }}
+    </Loaded>
+  );
+  if (embedded) return body;
   return (
     <div className="page">
       <main className="page__main page__main--wide">
         <div className="page__head">
           <h1 className="page__title">{t("nav.loans")}</h1>
         </div>
-        <Loaded state={loans.state} reload={loans.reload}>
-          {(items) => {
-            const loan = items.find((x) => x.status === "active") ?? items[0];
-            if (!loan) return <p className="card empty">{t("money.loans.none")}</p>;
-            return <LoanView loan={loan} />;
-          }}
-        </Loaded>
+        {body}
       </main>
     </div>
   );

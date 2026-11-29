@@ -81,7 +81,7 @@ items:
   - id: D-16
     title: "Не тому: Стройдрев → СтройДревПром"
     turns:
-      - {say: "заплати стройдреву 500 за плиты", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_stroydrev", amount: "500.00"}}
+      - {say: "заплати стройдреву 500 за плиты", op: create_payment_draft, kind: [card, question], ask_ok: true, doc: {counterparty_id: "@cp_stroydrev", amount: "500.00"}, note: "Стройдрев и СтройДревПром — похожие названия: вопрос «кому» допустим"}
       - {say: "ой не тому, стройдревпрому", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_stroydrevprom", amount: "500.00"}}
   - id: D-17
     title: "Напоминание: «нет, послезавтра»"

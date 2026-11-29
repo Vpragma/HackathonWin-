@@ -64,17 +64,34 @@ def allowed_values(facts: list[Fact]) -> tuple[set[Decimal], set[date]]:
     return numbers, dates
 
 
-def unverified_numbers(text: str, facts: list[Fact]) -> list[str]:
-    """Числа и даты из текста, которых нет среди фактов. Пустой список — сверка прошла."""
+# «01.11», «25.11» — дата без года: так её пишут человек и модель, сверяется по дню и месяцу
+SHORT_DATE_RE = re.compile(r"(?<![\d.,])(\d{1,2})\.(\d{1,2})(?![\d]|\.\d)")
+
+
+def unverified_numbers(text: str, facts: list[Fact], extra: set[Decimal] | None = None) -> list[str]:
+    """Числа и даты из текста, которых нет среди фактов. Пустой список — сверка прошла.
+
+    `extra` — числа из журнала этого запроса, которые не стали фактами ответа: суммы, названные самим человеком
+    в реплике, и номера документов этого разговора, которые банк вернул в прошлых ходах (модель видит их в
+    подсказке). Остальное — только факты.
+    """
     if not text:
         return []
     numbers, dates = allowed_values(facts)
+    numbers |= extra or set()
     body = LABEL_RE.sub(" ", normalize_spaces(text))
     bad: list[str] = []
     for raw, d in _dates_in(body):
         if d is None or d not in dates:
             bad.append(raw)
     body = ISO_DATE_RE.sub(" ", DATE_RE.sub(" ", body))
+    day_months = {(d.day, d.month) for d in dates}
+
+    def short_date(m: re.Match[str]) -> str:
+        day, month = int(m.group(1)), int(m.group(2))
+        return " " if 1 <= month <= 12 and (day, month) in day_months else m.group(0)
+
+    body = SHORT_DATE_RE.sub(short_date, body)
     for m in NUMBER_RE.finditer(body):
         n = _dec(m.group(0))
         if n is None or n not in numbers:
@@ -139,9 +156,11 @@ CLAIMS: list[tuple[re.Pattern[str], frozenset[str]]] = [
     ),
     (re.compile(r"(?<!не )\b(отменил\w*|отмен[её]н\w*)", re.IGNORECASE), frozenset({"CANCELLED"})),
     (
+        # «списано», «списания», «оплачен» (о счёте), «переведено» — слова выписки и списка счетов, а не рассказ
+        # о платеже: их здесь нет. О документе: «исполнен», «проведён», «оплатил», «отправил», «перевёл».
         re.compile(
-            r"(?<!не )\b(исполн[её]н\w*|исполнил\w*|провед[её]н\w*|провёл|провел|списан\w*|списал\w*|оплачен\w*"
-            r"|оплатил\w*|отправил\w*|отправлен\w*|перев[её]л\w*|переведен\w*|переведён\w*|деньги ушли|ушли деньги)",
+            r"(?<!не )\b(исполн[её]н\w*|исполнил\w*|провед[её]н\w*|провёл|провел"
+            r"|оплатил\w*|отправил\w*|перев[её]л(?![а-яё])|перевел[аи](?![а-яё])|деньги ушли|ушли деньги)",
             re.IGNORECASE,
         ),
         frozenset({"EXECUTED", "ACCEPTED"}),
@@ -205,3 +224,49 @@ def word_numbers(text: str) -> list[tuple[str, Decimal]]:
 def unverified_word_numbers(text: str, facts: list[Fact]) -> list[str]:
     numbers, _ = allowed_values(facts)
     return [raw for raw, value in word_numbers(text) if value not in numbers]
+
+
+# --- суммы в тексте модели — в принятом виде «2 000,00 BYN» (класс К8 разбора корпуса 29.11) -----------------
+# Модель пишет «2000 BYN», «500 USD», «800 рублей», «1 250 руб.». Числа сверены с фактами (Р-17); здесь
+# меняется только запись: разряды, копейки, код валюты. Белорусский рубль — «BYN». Машинная запись с точкой
+# («4870.40») не переписывается: это сырое значение из данных, такой текст отвергает проверка формата (Р-23, E-27).
+_CURRENCY_WORDS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"BYN|бел\.?\s*руб(?:лей|ля|ль)?\.?|руб(?:лей|ля|ль)?\.?|р\.(?!\w)", re.IGNORECASE), "BYN"),
+    (re.compile(r"USD|долл(?:аров|ара|ар)?\.?|\$", re.IGNORECASE), "USD"),
+    (re.compile(r"EUR|евро|€", re.IGNORECASE), "EUR"),
+]
+_MONEY_IN_TEXT_RE = re.compile(
+    r"(?<![\w.,])(?P<num>\d{1,3}(?:[   ]\d{3})+|\d+)(?:[.,](?P<frac>\d{1,2}))?(?![\w.,]\d)"
+    r"(?P<gap>[   ]?)"
+    r"(?P<cur>BYN|USD|EUR|бел\.?\s*руб(?:лей|ля|ль)?\.?|руб(?:лей|ля|ль)?\.?|р\.(?!\w)|долл(?:аров|ара|ар)?\.?|евро)"
+    r"(?![а-яёa-z])",
+    re.IGNORECASE,
+)
+
+
+def normalize_amounts(text: str) -> str:
+    """«2000 BYN» → «2 000,00 BYN», «500 USD» → «500,00 USD», «800 рублей» → «800,00 BYN»."""
+    from apps.common.money import format_money
+
+    def fix(m: re.Match[str]) -> str:
+        if m.group("frac") is not None and m.string[m.start("frac") - 1] == ".":
+            return m.group(0)  # «4870.40» — машинная запись: её отвергает misformatted_amounts
+        digits = re.sub(r"[   ]", "", m.group("num"))
+        if len(digits) > 12:
+            return m.group(0)
+        frac = (m.group("frac") or "").ljust(2, "0")
+        value = _dec(f"{digits}.{frac}" if frac else digits)
+        if value is None:
+            return m.group(0)
+        cur = m.group("cur").strip()
+        code = next((c for rx, c in _CURRENCY_WORDS if rx.fullmatch(cur)), None)
+        if code is None:
+            return m.group(0)
+        out = format_money(value, code)
+        # «…800 руб.» в конце предложения: точка сокращения была и точкой предложения — её оставляем
+        rest = m.string[m.end() :]
+        if cur.endswith(".") and (not rest.strip() or rest.lstrip()[:1].isupper() or rest.startswith(chr(10))):
+            out += "."
+        return out
+
+    return _MONEY_IN_TEXT_RE.sub(fix, text or "")

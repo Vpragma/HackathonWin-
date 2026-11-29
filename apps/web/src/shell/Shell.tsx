@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useState, type FormEvent } from "react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { bankName, currentBank } from "../bankChoice";
 import type { AgentResponse } from "../contracts/agent_response";
 import { BankText } from "../components/BankText";
@@ -14,29 +14,35 @@ import { useSession } from "../session/SessionProvider";
 import { PhoneWindow } from "../sign/PhoneWindow";
 import { t, type TextKey } from "../texts";
 import { ShellContext, type ShellValue } from "./ShellContext";
+import { ThemeToggle } from "./ThemeToggle";
 
 interface NavItem {
   to: string;
   icon: IconName;
   label: TextKey;
-  /** Короткая подпись для нижней навигации на телефоне. */
-  short: TextKey;
+  /** Пункт нижнего меню на телефоне. */
+  tab?: boolean;
 }
 
-/** Разделы банка. Порядок — как в docs/11: от ежедневного к редкому. */
+/**
+ * Разделы банка (docs/12, раздел 2): на большом экране — верхняя строка, на телефоне — нижнее меню из пяти
+ * пунктов, помощник посередине. Колонки меню слева больше нет: это приложение, а не панель управления.
+ */
 export const NAV: NavItem[] = [
-  { to: "/", icon: "home", label: "nav.home", short: "nav.home" },
-  { to: "/documents", icon: "documents", label: "nav.payments_documents", short: "nav.documents" },
-  { to: "/statement", icon: "statement", label: "nav.statement", short: "nav.statement" },
-  { to: "/analytics", icon: "analytics", label: "nav.analytics", short: "nav.analytics" },
-  { to: "/cards", icon: "card", label: "nav.cards", short: "nav.cards" },
-  { to: "/loans", icon: "credit", label: "nav.loans", short: "nav.loans" },
+  { to: "/", icon: "home", label: "nav.home", tab: true },
+  { to: "/documents", icon: "documents", label: "nav.payments", tab: true },
+  { to: "/assistant", icon: "sparkle", label: "nav.assistant", tab: true },
+  { to: "/statement", icon: "statement", label: "nav.operations", tab: true },
+  { to: "/analytics", icon: "analytics", label: "nav.analytics" },
+  { to: "/products", icon: "grid", label: "nav.products", tab: true },
 ];
 
+/** Порядок пунктов в верхней строке: от ежедневного к редкому, помощник — сразу за главной. */
+const TOP_ORDER = ["/", "/assistant", "/documents", "/statement", "/analytics", "/products"];
+
 /**
- * Каркас приложения (docs/11, раздел 4, п. 1): слева — разделы банка со значками, по центру — раздел.
- * Разговор с помощником один на все разделы; окно «телефон» и служебные панели живут здесь же.
- * На телефоне разделы — в нижней навигации.
+ * Каркас приложения: шапка с разделами, темой и профилем; по центру — раздел; разговор с помощником один на
+ * все разделы; окно «телефон» и служебные панели живут здесь же.
  */
 export function Shell() {
   const { api, session, expire, logout } = useSession();
@@ -50,45 +56,57 @@ export function Shell() {
   const { state: overview, reload: reloadOverview } = useBankOverview(refreshKey);
   const { panel, open, close } = usePanel();
   const faultCount = useFaultCount(refreshKey);
+  const [pendingDraft, setPendingDraft] = useState<string | null>(null);
 
   const ask = useCallback(
     (text: string) => {
       const message = text.trim();
       if (!message) return;
       void send(message);
-      navigate("/");
+      navigate("/assistant");
     },
     [send, navigate],
   );
+  const draft = useCallback(
+    (text: string) => {
+      // начатая фраза («Заплати») — с пробелом в конце: человек сразу пишет дальше
+      setPendingDraft(/\s$/.test(text) ? text : `${text} `);
+      navigate("/assistant");
+    },
+    [navigate],
+  );
+  const takeDraft = useCallback(() => {
+    const value = pendingDraft;
+    if (value !== null) setPendingDraft(null);
+    return value;
+  }, [pendingDraft]);
 
   const value = useMemo<ShellValue>(
-    () => ({ turns, busy, send, ask, overview, reloadOverview, bankChanged, refreshKey }),
-    [turns, busy, send, ask, overview, reloadOverview, bankChanged, refreshKey],
+    () => ({ turns, busy, send, ask, draft, pendingDraft, takeDraft, overview, reloadOverview, bankChanged, refreshKey }),
+    [turns, busy, send, ask, draft, pendingDraft, takeDraft, overview, reloadOverview, bankChanged, refreshKey],
   );
 
   if (!session) return null;
   const waiting = overview.status === "ready" ? awaitingHuman(overview.data.documents).length : 0;
-  const onHome = location.pathname === "/";
+  const route = location.pathname === "/" ? "home" : location.pathname.split("/")[1] || "home";
+  const top = TOP_ORDER.map((to) => NAV.find((n) => n.to === to)).filter((n): n is NavItem => Boolean(n));
+  const toggleFaults = () => (panel?.kind === "faults" ? close() : open({ kind: "faults" }));
 
   return (
     <ShellContext.Provider value={value}>
-      <div className="shell" data-home={onHome ? "true" : undefined}>
-        <aside className="nav" aria-label={t("nav.main")}>
-          <div className="nav__brand">
-            <BankMark bank={currentBank()} />
-            <span className="nav__brand-text">
-              <span className="nav__brand-name">{bankName()}</span>
-              <span className="nav__brand-sub">{t("nav.for_business")}</span>
-            </span>
-          </div>
+      <div className="app" data-route={route}>
+        <header className="topbar">
+          <Link to="/" className="topbar__brand" aria-label={t("nav.home")}>
+            <BankMark bank={currentBank()} size={32} />
+            <span className="topbar__brand-name">{bankName()}</span>
+          </Link>
 
-          <nav className="nav__items">
-            {NAV.map((item) => (
-              <NavLink key={item.to} to={item.to} end={item.to === "/"} className="nav__item">
-                <Icon name={item.icon} />
-                <span className="nav__label">{t(item.label)}</span>
+          <nav className="topnav" aria-label={t("nav.main")}>
+            {top.map((item) => (
+              <NavLink key={item.to} to={item.to} end={item.to === "/"} className="topnav__item">
+                <span className="topnav__label">{t(item.label)}</span>
                 {item.to === "/documents" && waiting > 0 ? (
-                  <span className="nav__badge num" title={t("home.documents_awaiting_count", { count: String(waiting) })}>
+                  <span className="topnav__badge num" title={t("home.documents_awaiting_count", { count: String(waiting) })}>
                     {waiting}
                   </span>
                 ) : null}
@@ -96,72 +114,38 @@ export function Shell() {
             ))}
           </nav>
 
-          <div className="nav__foot">
-            <NavLink to="/capabilities" className="nav__item nav__item--service">
-              <Icon name="shield" />
-              <span className="nav__label">{t("nav.capabilities")}</span>
-            </NavLink>
+          {route === "assistant" ? <span className="topbar__spacer" /> : <AskPill onAsk={ask} onOpen={() => navigate("/assistant")} busy={busy} />}
+
+          <div className="topbar__tools">
+            <ThemeToggle />
             {faultCount === null ? null : (
-              <button
-                type="button"
-                className="nav__item nav__item--service"
-                aria-pressed={panel?.kind === "faults"}
-                onClick={() => (panel?.kind === "faults" ? close() : open({ kind: "faults" }))}
-              >
-                <Icon name="sliders" />
-                <span className="nav__label">{t("faults.title")}</span>
-                {faultCount > 0 ? <span className="nav__badge nav__badge--warn num">{t("faults.count", { count: String(faultCount) })}</span> : null}
+              <button type="button" className="icon-button" data-role="faults" aria-label={t("faults.title")} title={t("faults.title")} aria-pressed={panel?.kind === "faults"} onClick={toggleFaults}>
+                <Icon name="sliders" size={20} />
+                {faultCount > 0 ? <span className="icon-button__badge num">{t("faults.count", { count: String(faultCount) })}</span> : null}
               </button>
             )}
-            <div className="nav__client">
-              <span className="nav__avatar" aria-hidden="true">
-                {initials(session.client.short_name)}
-              </span>
-              <span className="nav__client-text">
-                <span className="visually-hidden">{t("home.client_label")}: </span>
-                <BankText className="nav__client-name" value={session.client.short_name} />
-                <span className="nav__client-unp num">{t("home.client_unp", { unp: session.client.unp })}</span>
-              </span>
-              <button type="button" className="nav__logout" onClick={() => void logout()} title={t("actions.logout")}>
-                <Icon name="logout" size={18} />
-                <span className="visually-hidden">{t("actions.logout")}</span>
-              </button>
-            </div>
-            <p className="nav__demo">{t("nav.demo_data")}</p>
+            <ClientMenu
+              name={session.client.short_name}
+              unp={session.client.unp}
+              waiting={waiting}
+              onFaults={faultCount === null ? undefined : toggleFaults}
+              onLogout={() => void logout()}
+            />
           </div>
-        </aside>
-
-        <header className="mobilebar">
-          <BankMark size={24} bank={currentBank()} />
-          <span className="mobilebar__name">{bankName()}</span>
-          <BankText className="mobilebar__client" value={session.client.short_name} />
-          {faultCount === null ? null : (
-            <button
-              type="button"
-              className="mobilebar__service"
-              aria-label={t("faults.title")}
-              aria-pressed={panel?.kind === "faults"}
-              onClick={() => (panel?.kind === "faults" ? close() : open({ kind: "faults" }))}
-            >
-              <Icon name="sliders" size={18} />
-              {faultCount > 0 ? <span className="num">{t("faults.count", { count: String(faultCount) })}</span> : null}
-            </button>
-          )}
-          <button type="button" className="mobilebar__logout" onClick={() => void logout()}>
-            {t("actions.logout")}
-          </button>
         </header>
 
-        <div className="shell__main">
-          {onHome ? null : <AskBar onAsk={ask} busy={busy} />}
+        <div className="app__main">
           <Outlet />
         </div>
 
         <nav className="tabbar" aria-label={t("nav.menu")}>
-          {NAV.map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.to === "/"} className="tabbar__item">
-              <Icon name={item.icon} size={22} />
-              <span>{t(item.short)}</span>
+          {NAV.filter((n) => n.tab).map((item) => (
+            <NavLink key={item.to} to={item.to} end={item.to === "/"} className="tabbar__item" data-center={item.to === "/assistant" ? "true" : undefined}>
+              <span className="tabbar__icon">
+                <Icon name={item.icon} size={item.to === "/assistant" ? 24 : 22} />
+                {item.to === "/documents" && waiting > 0 ? <span className="tabbar__badge num">{waiting}</span> : null}
+              </span>
+              <span className="tabbar__label">{t(item.label)}</span>
             </NavLink>
           ))}
         </nav>
@@ -180,7 +164,7 @@ export function Shell() {
   );
 }
 
-/** «ИП Кравченко О. Н.» → «КО»: кружок рядом с именем клиента. */
+/** «ИП Кравченко О. Н.» → «КО»: кружок профиля в шапке. */
 export function initials(shortName: string): string {
   const words = shortName
     .replace(/[«»"().]/g, " ")
@@ -189,8 +173,8 @@ export function initials(shortName: string): string {
   return ((words[0]?.[0] ?? "") + (words[1]?.[0] ?? "")).toUpperCase();
 }
 
-/** Строка «Спросить помощника» над любым разделом, кроме главного: помощник доступен отовсюду. */
-function AskBar({ onAsk, busy }: { onAsk: (text: string) => void; busy: boolean }) {
+/** Поле «Спросить» в шапке: помощник доступен из любого раздела. На телефоне — кнопка, открывающая разговор. */
+function AskPill({ onAsk, onOpen, busy }: { onAsk: (text: string) => void; onOpen: () => void; busy: boolean }) {
   const [text, setText] = useState("");
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -199,15 +183,90 @@ function AskBar({ onAsk, busy }: { onAsk: (text: string) => void; busy: boolean 
     setText("");
   }
   return (
-    <form className="askbar" onSubmit={submit} role="search">
-      <Icon name="assistant" />
-      <label className="visually-hidden" htmlFor="askbar-input">
-        {t("actions.ask_assistant")}
-      </label>
-      <input id="askbar-input" className="askbar__input" value={text} maxLength={4000} placeholder={t("dash.ask_bar_placeholder")} onChange={(e) => setText(e.target.value)} />
-      <button type="submit" className="button button--primary button--sm" disabled={!text.trim() || busy}>
-        {t("dash.ask_action")}
+    <>
+      <form className="askpill" onSubmit={submit} role="search">
+        <Icon name="sparkle" size={18} className="askpill__icon" />
+        <label className="visually-hidden" htmlFor="askbar-input">
+          {t("actions.ask_assistant")}
+        </label>
+        <input id="askbar-input" className="askpill__input" value={text} maxLength={4000} placeholder={t("v2.ask_placeholder")} onChange={(e) => setText(e.target.value)} />
+        <button type="submit" className="askpill__send" disabled={!text.trim() || busy} aria-label={t("chat.send")} title={t("chat.send")}>
+          <Icon name="arrow-up" size={16} />
+        </button>
+      </form>
+      <button type="button" className="askpill askpill--button" onClick={onOpen} aria-label={t("v2.ask_open")}>
+        <Icon name="sparkle" size={18} className="askpill__icon" />
+        <span className="askpill__placeholder">{t("v2.ask_placeholder")}</span>
       </button>
-    </form>
+    </>
+  );
+}
+
+/** Профиль: кружок с буквами; по нажатию — имя, УНП, «Что умеет помощник», выход. */
+function ClientMenu({ name, unp, waiting, onFaults, onLogout }: { name: string; unp: string; waiting: number; onFaults?: () => void; onLogout: () => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  return (
+    <div className="client-menu" ref={box}>
+      <button type="button" className="client-menu__button" aria-expanded={open} aria-haspopup="true" aria-label={t("v2.client_menu")} onClick={() => setOpen((v) => !v)}>
+        <span className="avatar" aria-hidden="true">
+          {initials(name)}
+        </span>
+        {waiting > 0 ? <span className="client-menu__dot" aria-hidden="true" /> : null}
+      </button>
+      {open ? (
+        <div className="client-menu__panel" role="menu">
+          <p className="client-menu__who">
+            <span className="visually-hidden">{t("home.client_label")}: </span>
+            <BankText className="client-menu__name" value={name} />
+            <span className="client-menu__unp num">{t("v2.client_unp", { unp })}</span>
+          </p>
+          {waiting > 0 ? (
+            <Link role="menuitem" className="client-menu__item" to="/documents" onClick={() => setOpen(false)}>
+              <Icon name="pen" size={18} />
+              {t("v2.notifications_awaiting", { count: String(waiting) })}
+            </Link>
+          ) : null}
+          <Link role="menuitem" className="client-menu__item" to="/capabilities" onClick={() => setOpen(false)}>
+            <Icon name="shield" size={18} />
+            {t("nav.capabilities")}
+          </Link>
+          {onFaults ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="client-menu__item"
+              onClick={() => {
+                setOpen(false);
+                onFaults();
+              }}
+            >
+              <Icon name="sliders" size={18} />
+              {t("faults.title")}
+            </button>
+          ) : null}
+          <button type="button" role="menuitem" className="client-menu__item" onClick={onLogout}>
+            <Icon name="logout" size={18} />
+            {t("actions.logout")}
+          </button>
+          <p className="client-menu__demo">{t("nav.demo_data")}</p>
+        </div>
+      ) : null}
+    </div>
   );
 }

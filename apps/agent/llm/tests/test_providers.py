@@ -227,7 +227,7 @@ async def test_claude_provider_request_shape_and_parsing():
     resp = await provider.complete(LLMRequest(system="sys", messages=[LLMMessage(role="user", content="hi")]))
     assert fake.params is not None
     assert fake.params["model"] == "claude-haiku-5-5"
-    assert fake.params["system"] == "sys"
+    assert fake.params["system"] == [{"type": "text", "text": "sys", "cache_control": {"type": "ephemeral"}}]
     assert fake.params["output_config"] == {"effort": "low"}
     # Haiku 5.5 отклоняет параметры выборки — их нет в запросе
     for forbidden in ("temperature", "top_p", "top_k", "tool_choice"):
@@ -325,3 +325,38 @@ def test_factory_role_profile_never_calls_real_model():
     """Запуск роли или теста (профиль не demo/public) — заглушка, даже с ключом (решение lead)."""
     settings = load_settings(AGENT_LLM_PROVIDER="auto", AGENT_CLAUDE_API_KEY="sk-test-not-real", HW_PROFILE="dev-agent")
     assert make_provider(settings).name == "stub-rules"
+
+
+async def test_claude_prompt_cache_points():
+    """Кэш подсказки (docs/13, раздел 4, пункт 5): точка после неизменных инструментов, после основной подсказки
+    и на последнем блоке разговора; изменчивая часть подсказки — отдельным блоком после точки."""
+    from apps.agent.llm.base import ToolSpec
+
+    fake = FakeMessages(fake_response())
+    provider = ClaudeProvider(SecretStr("sk-test"), client=FakeClient(fake))
+    tools = [ToolSpec(name=n, description=n, input_schema={"type": "object"}) for n in ("a", "b", "draft")]
+    await provider.complete(
+        LLMRequest(
+            system="основная",
+            system_dynamic="\n\nДокументы разговора: № 58.",
+            stable_tools=2,
+            tools=tools,
+            messages=[LLMMessage(role="user", content="сколько денег")],
+        )
+    )
+    params = fake.params
+    assert params is not None
+    assert params["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert params["system"][1] == {"type": "text", "text": "Документы разговора: № 58."}
+    assert "cache_control" not in params["tools"][0]
+    assert params["tools"][1]["cache_control"] == {"type": "ephemeral"}
+    assert "cache_control" not in params["tools"][2]  # операция записи этого хода — после точки кэша
+    last = params["messages"][-1]["content"][-1]
+    assert last["text"] == "сколько денег" and last["cache_control"] == {"type": "ephemeral"}
+
+
+def test_cost_counts_cache_reads_and_writes():
+    plain = cost_usd("claude-haiku-5-5", 10_000, 100)
+    cached = cost_usd("claude-haiku-5-5", 0, 100, cache_read_tokens=10_000)
+    written = cost_usd("claude-haiku-5-5", 0, 100, cache_write_tokens=10_000)
+    assert cached < plain < written

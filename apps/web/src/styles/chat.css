@@ -81,31 +81,50 @@
 
 .composer__box {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: end;
   gap: var(--space-2);
   padding: var(--space-2);
-  border: var(--border-thin) solid var(--color-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-xl);
   background: var(--color-surface);
-  box-shadow: var(--shadow-raised);
-  transition:
-    border-color var(--motion-fast) var(--ease-standard),
-    box-shadow var(--motion-fast) var(--ease-standard);
+  box-shadow: var(--shadow-raised), inset 0 0 0 var(--border-thin) var(--color-border);
+  transition: box-shadow var(--motion-fast) var(--ease-standard);
 }
 
 .composer__box:focus-within {
-  border-color: var(--color-brand);
-  box-shadow: var(--shadow-raised), var(--shadow-focus);
+  box-shadow: var(--shadow-raised), inset 0 0 0 var(--border-thick) var(--color-focus);
+}
+
+/* Скрепка: приложить счёт файлом или снимком (docs/14, раздел 1) */
+.composer__attach {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--color-text-muted);
+}
+
+button.composer__attach {
+  cursor: pointer;
+}
+
+button.composer__attach:hover {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
 }
 
 textarea.composer__input {
   width: 100%;
   min-height: 44px;
   max-height: 9rem;
-  padding: 11px var(--space-3);
+  padding: 11px var(--space-1);
   border: 0;
+  border-radius: 0;
   background: transparent;
+  color: var(--color-text);
   font-size: var(--text-lg);
   line-height: var(--leading-snug);
   resize: none;
@@ -123,12 +142,16 @@ textarea.composer__input::placeholder {
 
 .composer[data-hero="true"] .composer__box {
   padding: var(--space-3);
-  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-raised), inset 0 0 0 var(--border-thin) var(--color-border), 0 0 72px var(--color-brand-glow);
+}
+
+.composer[data-hero="true"] .composer__box:focus-within {
+  box-shadow: var(--shadow-raised), inset 0 0 0 var(--border-thick) var(--color-focus), 0 0 72px var(--color-brand-glow);
 }
 
 .composer[data-hero="true"] textarea.composer__input {
-  min-height: 56px;
-  padding: var(--space-4);
+  min-height: 52px;
+  padding: 13px var(--space-1);
   font-size: var(--text-xl);
 }
 
@@ -138,18 +161,19 @@ textarea.composer__input::placeholder {
   width: 44px;
   height: 44px;
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: 50%;
   background: var(--color-brand);
   color: var(--color-on-brand);
+  cursor: pointer;
   transition:
     background-color var(--motion-fast) var(--ease-standard),
     transform var(--motion-fast) var(--ease-standard);
 }
 
-.composer[data-hero="true"] .composer__send {
+.composer[data-hero="true"] .composer__send,
+.composer[data-hero="true"] .composer__attach {
   width: 52px;
   height: 52px;
-  border-radius: 14px;
 }
 
 .composer__send:hover:not(:disabled) {
@@ -160,11 +184,11 @@ textarea.composer__input::placeholder {
   transform: scale(0.96);
 }
 
-/* Пустое поле — кнопка бледная своего цвета, а не серая «будто сломана». */
+/* Пустое поле — кнопка тихая, а не серая «будто сломана». */
 .composer__send:disabled {
-  background: var(--color-brand-surface);
-  color: var(--color-brand);
-  opacity: 0.7;
+  background: var(--color-surface-raised);
+  color: var(--color-text-subtle);
+  cursor: default;
 }
 
 /* ---------- Реплика ---------- */
@@ -876,4 +900,86 @@ textarea.composer__input::placeholder {
   .assistant__composer {
     padding-bottom: var(--space-3);
   }
+}
+
+/* ---------- Вложение: счёт в PDF или фото (docs/14, раздел 1) ---------- */
+
+button.composer__attach:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.attach-chip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: fit-content;
+  max-width: 100%;
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  box-shadow: inset 0 0 0 var(--border-thin) var(--color-border);
+}
+
+.attach-chip__thumb,
+.attach-chip__icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+}
+
+.attach-chip__icon {
+  display: grid;
+  place-items: center;
+  background: var(--color-brand-surface);
+  color: var(--color-brand-text);
+}
+
+.attach-chip__text {
+  display: grid;
+  min-width: 0;
+}
+
+.attach-chip__name {
+  overflow: hidden;
+  font-weight: var(--weight-semibold, 600);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attach-chip__meta {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.attach-chip__remove {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.attach-chip__remove:hover {
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.turn__file {
+  margin-top: var(--space-2);
+}
+
+/* файл тянут в окно разговора: видно, куда отпустить */
+.assistant[data-dragging="true"] {
+  outline: 2px dashed var(--color-brand-text);
+  outline-offset: -8px;
+  border-radius: var(--radius-lg);
 }

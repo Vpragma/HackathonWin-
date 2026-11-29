@@ -60,6 +60,11 @@ class Session:
     drafts: dict[str, tuple[str, str | None]] = field(default_factory=dict)
     # документы этого разговора: id → вид словами («Заявка на карту», «Платёжное поручение, получатель …»)
     doc_kinds: dict[str, str] = field(default_factory=dict)
+    # последний подготовленный документ и вызов, которым он создан: (id, номер, операция, аргументы) — по нему код
+    # делает поправку «нет, не 300, а 350» без вопроса: прежний черновик отменяется, новый готовится тем же вызовом
+    last_draft_call: tuple[str, str, str, dict[str, Any]] | None = None
+    # операции записи, которые человек просил прошлым ходом: продолжение «и ему же 200» их наследует
+    last_allowed_drafts: set[str] = field(default_factory=set)
     lock: Any = field(default_factory=lambda: None)
 
 

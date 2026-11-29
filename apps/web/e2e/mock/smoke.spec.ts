@@ -25,16 +25,16 @@ test("вход демо-ИП и главный экран банка с помо
 
   await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
   await expect(page).toHaveURL(/\/$/);
-  // На 390 после входа открыт помощник; счета — под переключателем «Обзор».
-  if (info.project.name.includes("mobile")) await page.getByRole("button", { name: "Обзор", exact: true }).click();
-  await expect(page.getByText("ИП Кравченко О. Н.").filter({ visible: true })).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "Выйти" })).toBeVisible();
-  await expect(page.getByText("3 870,40 BYN").first()).toBeVisible();
+  // Главный экран: остаток главного счёта крупно; кто вошёл — в меню профиля, там же «Выйти».
+  await expect(page.getByLabel("Доступно: 3 870,40 BYN")).toBeVisible();
   await snap(page, info, "02-home");
+  await page.getByRole("button", { name: "Меню профиля" }).click();
+  const menu = page.getByRole("menu");
+  await expect(menu).toContainText("ИП Кравченко О. Н.");
+  await expect(menu.getByRole("menuitem", { name: "Выйти" })).toBeVisible();
+  await page.keyboard.press("Escape");
 
-  if (info.project.name.includes("mobile")) {
-    await page.getByRole("button", { name: "Помощник", exact: true }).click();
-  }
+  await page.getByRole("link", { name: "Помощник", exact: true }).filter({ visible: true }).first().click();
   const input = page.getByLabel("Сообщение помощнику");
   await expect(input).toBeVisible();
   await input.fill("Сколько у меня денег?");
@@ -47,11 +47,12 @@ test("вход демо-ИП и главный экран банка с помо
   await snap(page, info, "03-assistant");
 });
 
-test("второй ИП видит только свои данные", async ({ page }, info) => {
+test("второй ИП видит только свои данные", async ({ page }) => {
   await page.goto("/login");
   await page.getByRole("button", { name: "Войти как другой демо-ИП" }).click();
-  if (info.project.name.includes("mobile")) await page.getByRole("button", { name: "Обзор", exact: true }).click();
-  await expect(page.getByText("ИП Мельник Д. А.").filter({ visible: true })).toHaveCount(1);
+  await expect(page.getByLabel("Доступно: 512,75 BYN")).toBeVisible();
+  await page.getByRole("button", { name: "Меню профиля" }).click();
+  await expect(page.getByRole("menu")).toContainText("ИП Мельник Д. А.");
   await expect(page.getByText("ИП Кравченко О. Н.")).toHaveCount(0);
   await expect(page.getByText(/Белмебельторг/)).toHaveCount(0);
 });

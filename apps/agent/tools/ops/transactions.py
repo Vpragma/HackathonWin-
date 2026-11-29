@@ -15,11 +15,15 @@ from apps.agent.policy.injection import scan
 from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.periods import ambiguous_phrase, period_options, resolve_period
 from apps.agent.tools.registry import Operation, OpInput
-from apps.common.agent_response import Assumption, Option
+from apps.common.agent_response import Assumption, Option, ResponseView
 from apps.common.money import format_date, format_money, parse_amount
 from apps.common.operations import RiskClass
 
 MAX_LINES = 10
+
+
+# Сколько найденных операций показывать строками текста; больше — таблицей под ответом
+FEW_LINES = 2
 
 
 class SearchTransactionsInput(OpInput):
@@ -176,6 +180,7 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
             totals[key] = totals.get(key, Decimal("0")) + tx.amount
     rows = []
     lines = []
+    tx_fact_ids: list[str] = []
     total = 0
     first_event = None
     for txs, ev in found:
@@ -193,7 +198,7 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
             if len(rows) >= MAX_LINES:
                 continue
             direction_word = texts.t_or(f"directions.{tx.direction}", tx.direction)
-            ctx.facts.money(
+            tx_fact = ctx.facts.money(
                 texts.label(
                     "transaction_amount",
                     direction=direction_word[:1].upper() + direction_word[1:],
@@ -204,6 +209,7 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
                 step=ctx.step_id,
                 event=ev,
             )
+            tx_fact_ids.append(tx_fact.id)
             ctx.facts.date(texts.label("transaction_date"), tx.booked_at.date(), step=ctx.step_id, event=ev)
             rows.append(
                 {
@@ -264,6 +270,20 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
             )
             totals_for_model[f"{direction}_{currency}_text"] = format_money(value, currency)
     result.summary_lines = [*head, result.brief, *lines] if head else [result.brief, *lines]
+    if 0 < len(tx_fact_ids) <= FEW_LINES and not head:
+        # Одна-две операции — это и есть ответ («что за списание 45 рублей вчера»): первой строкой сама операция,
+        # без «Посмотрел выписку…» и без таблицы из одной строки (docs/13, раздел 3, правила 1 и 2).
+        result.summary_lines = lines
+    elif tx_fact_ids:
+        # Операции — таблицей под ответом, а не строками текста: в тексте — итог и сколько нашлось
+        # (docs/13, раздел 3, правило 2: не повторять то, что видно ниже).
+        result.view = ResponseView(
+            table_fact_ids=tx_fact_ids,
+            period_text=f"{format_date(date_from)}–{format_date(date_to)}",
+            link_url="/statement",
+            link_label=texts.t_or("views.statement_link", "Выписка"),
+        )
+        result.card_lines.update(lines)
     result.data_for_model = {
         "date_from": date_from.isoformat(),
         "date_to": date_to.isoformat(),
@@ -299,6 +319,7 @@ def _totals_answer(
     ctx.facts.date(texts.label("period_from"), date_from, step=ctx.step_id, event=None, source="calc")
     ctx.facts.date(texts.label("period_to"), date_to, step=ctx.step_id, event=None, source="calc")
     lines: list[str] = []
+    table: list[str] = []
     for_model: dict[str, object] = {}
     for direction in directions:
         sums = [(c, v) for (d, c), v in sorted(totals.items()) if d == direction and v]
@@ -326,10 +347,13 @@ def _totals_answer(
         line_key = "steps.category_expense_line" if direction == "debit" else "steps.category_income_line"
         cats = []
         for cur, name, value in rows:
-            ctx.facts.money(
+            cat_fact = ctx.facts.money(
                 texts.label("category_total", category=name), value, cur, step=ctx.step_id, event=None, source="calc"
             )
-            lines.append(texts.t(line_key, category=name, amount=format_money(value, cur)))
+            table.append(cat_fact.id)
+            line = texts.t(line_key, category=name, amount=format_money(value, cur))
+            lines.append(line)
+            result.card_lines.add(line)  # та же строка — в таблице категорий под ответом
             cats.append({"category": name, "amount_text": format_money(value, cur)})
         for_model[f"{direction}_by_category"] = cats
     result.brief = texts.t(
@@ -338,6 +362,8 @@ def _totals_answer(
         **dates,
     )
     result.summary_lines = lines
+    if table:
+        result.view = ResponseView(table_fact_ids=table, period_text=f"{dates['date_from']}–{dates['date_to']}")
     result.data_for_model = {
         "date_from": date_from.isoformat(),
         "date_to": date_to.isoformat(),

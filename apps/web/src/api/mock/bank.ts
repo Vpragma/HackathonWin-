@@ -188,5 +188,25 @@ export function createMockBankApi(state = new MockBankState()): BankApi {
       const from = after ? all.findIndex((m) => m.id === after) + 1 : 0;
       return structuredClone(all.slice(from));
     },
+    async listCards(token) {
+      const data = state.owner(token, ["access"]);
+      const main = data.accounts.find((a) => a.is_default) ?? data.accounts[0];
+      if (!main) return [];
+      // У заглушки одна карта к расчётному счёту: вид экрана «Карты» и без сервисов банка.
+      return [
+        {
+          id: `card_${main.id}`,
+          account_id: main.id,
+          title: "Бизнес-карта",
+          masked_number: "**** 4821",
+          holder: data.client.short_name,
+          status: "active",
+          expires: "08/28",
+          daily_limit: "3000.00",
+          daily_used: "120.00",
+          currency: "BYN",
+        },
+      ];
+    },
   };
 }

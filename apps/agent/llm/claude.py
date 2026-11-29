@@ -41,6 +41,22 @@ def _block_to_dict(block: Any) -> dict[str, Any]:
     return block.model_dump(mode="json", exclude_none=True)
 
 
+CACHE: dict[str, str] = {"type": "ephemeral"}
+
+
+def _mark_last_block(messages: list[dict[str, Any]]) -> None:
+    """Точка кэша на последнем блоке последнего сообщения (текст реплики или результат операции)."""
+    if not messages:
+        return
+    last = messages[-1]
+    content = last.get("content")
+    if isinstance(content, str):
+        if content:
+            last["content"] = [{"type": "text", "text": content, "cache_control": CACHE}]
+    elif isinstance(content, list) and content and isinstance(content[-1], dict):
+        content[-1] = {**content[-1], "cache_control": CACHE}
+
+
 def to_api_messages(messages: list[LLMMessage]) -> list[dict[str, Any]]:
     """Сообщения в формат Messages API. Результаты операций подряд — одним сообщением `user`."""
     out: list[dict[str, Any]] = []
@@ -101,18 +117,28 @@ class ClaudeProvider:
             )
 
     def _params(self, req: LLMRequest) -> dict[str, Any]:
+        """Запрос к Messages API. Точки кэша (не больше четырёх): после неизменных инструментов, после основной
+        подсказки и на последнем блоке разговора — следующий шаг того же хода читает всё до него из кэша."""
+        messages = to_api_messages(req.messages)
         params: dict[str, Any] = {
             "model": self.model,
             "max_tokens": req.max_tokens,
-            "messages": to_api_messages(req.messages),
+            "messages": messages,
             "output_config": {"effort": self.effort},
         }
         if req.system:
-            params["system"] = req.system
+            system: list[dict[str, Any]] = [{"type": "text", "text": req.system, "cache_control": CACHE}]
+            if req.system_dynamic.strip():
+                system.append({"type": "text", "text": req.system_dynamic.strip()})
+            params["system"] = system
+        elif req.system_dynamic:
+            params["system"] = req.system_dynamic
         if req.tools:
-            params["tools"] = [
-                {"name": t.name, "description": t.description, "input_schema": t.input_schema} for t in req.tools
-            ]
+            tools = [{"name": t.name, "description": t.description, "input_schema": t.input_schema} for t in req.tools]
+            if 0 < req.stable_tools < len(tools):
+                tools[req.stable_tools - 1]["cache_control"] = CACHE
+            params["tools"] = tools
+        _mark_last_block(messages)
         return params
 
     async def complete(self, req: LLMRequest) -> LLMResponse:
@@ -163,8 +189,12 @@ class ClaudeProvider:
         usage = LLMUsage(
             input_tokens=int(getattr(resp.usage, "input_tokens", 0) or 0),
             output_tokens=int(getattr(resp.usage, "output_tokens", 0) or 0),
+            cache_write_tokens=int(getattr(resp.usage, "cache_creation_input_tokens", 0) or 0),
+            cache_read_tokens=int(getattr(resp.usage, "cache_read_input_tokens", 0) or 0),
         )
-        usage.cost_usd = cost_usd(self.model, usage.input_tokens, usage.output_tokens)
+        usage.cost_usd = cost_usd(
+            self.model, usage.input_tokens, usage.output_tokens, usage.cache_write_tokens, usage.cache_read_tokens
+        )
         stop = STOP_MAP.get(resp.stop_reason or "end_turn", "end")
         if calls:
             stop = "tool_use"

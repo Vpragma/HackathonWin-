@@ -1,104 +1,240 @@
 /*
- * Два проигравших направления — для сравнения на защите: «выбрали по сравнению, а не наугад».
- * Выбранный «Маршрут» живёт в tokens.css (:root). Включение: ?theme=chernila | sverka (см. theme.ts).
- * Каждый блок переопределяет всё, чем направление отличается от «Маршрута», — иначе в него протечёт
- * сигнальный цвет и шрифт победителя. Все пары «текст — фон» посчитаны на AA.
+ * Две темы оформления (docs/12-design-v2.md, раздел 2): тёмная — главная, светлая — своя, а не перевёрнутая.
+ * Тема — атрибут data-theme на <html>: его ставит public/theme-init.js до первой отрисовки, меняет переключатель
+ * (design/theme.ts). Без атрибута — тёмная.
+ *
+ * Только здесь и в tokens.css живут цвета. В компонентах — только var(--…): это проверяет
+ * design/no-raw-colors.test.ts.
+ *
+ * Главный цвет — малиновый. Его нет ни у одного образца (оранжевый, жёлтый, бирюзовый, коралловый, фиолетовый,
+ * синий заняты). Один тон на всё действие и выбранное; у каждой темы своя светлота, чтобы держать контраст:
+ *   тёмная: заливка кнопки #d6336c (белый текст 4,6 : 1), текст и значки #ff6f9f (6,8 : 1 к плитке);
+ *   светлая: заливка #c2255c (белый текст 5,7 : 1, к фону 5,1 : 1), текст #b8235a (6,1 : 1 к белому).
+ * Пары «текст — фон» посчитаны на AA (4,5 : 1), рамки полей и фокус — не ниже 3 : 1.
  */
 
-/* ---------- А. «Два чернила»: печать — помощник и банк, синие чернила — человек ---------- */
-:root[data-theme="chernila"] {
-  --color-bg: #e9ecea;               /* стол */
-  --color-surface: #ffffff;          /* бумага */
-  --color-surface-sunken: #f3f5f4;
-  --color-text: #1a1f26;             /* типографская краска */
-  --color-text-muted: #59626c;
-  --color-border: #d3d8dd;
-  --color-border-strong: #7a838d;    /* графа бланка */
-  --color-focus: #1f3fcf;
-  --color-link: #1f3fcf;
-  --color-disabled: #59626c;
-  --color-disabled-surface: #e6e9e7;
+/* ===================================== Тёмная: «ночь» ===================================== */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
 
-  --color-signal: #1f3fcf;           /* «нужны вы» — те же синие чернила */
-  --color-signal-surface: #eef1fd;
+  /* ---------- Поверхности и текст: глубина — разницей тонов, без рамок и теней ---------- */
+  --color-bg: #0b0b0e;               /* фон экрана: почти чёрный */
+  --color-surface: #17171c;          /* плитка */
+  --color-surface-raised: #202028;   /* строка в плитке, наведение, второй уровень */
+  --color-surface-sunken: #111115;   /* поле ввода в плитке, подложка */
+  --color-surface-overlay: #1d1d24;  /* всплывающее: справка, панель */
+  --color-text: #f4f4f6;             /* 16,3 : 1 к плитке */
+  --color-text-muted: #a6a6b2;       /* 7,4 : 1 к плитке */
+  --color-text-subtle: #8e8e9b;      /* 5,5 : 1 к плитке */
+  --color-text-inverse: #0b0b0e;
+  --color-border: #26262e;           /* разделитель строк — едва виден */
+  --tile-border: transparent;        /* у плиток в тёмной нет рамок: глубина — тоном */
+  --color-border-strong: #6b6b78;    /* рамка поля: 3,4 : 1 к плитке */
+  --color-focus: #ff6f9f;            /* кольцо фокуса: 6,8 : 1 к плитке */
+  --color-link: #ff6f9f;
+  --color-disabled: #75757f;
+  --color-disabled-surface: #1c1c22;
 
-  --color-agent: #1a1f26;
-  --color-agent-surface: #ffffff;
-  --color-human: #1f3fcf;            /* синие чернила */
-  --color-human-surface: #eef1fd;
+  /* ---------- Главный цвет: малиновый ---------- */
+  --color-brand: #d6336c;            /* заливка кнопки, выбранная вкладка, первая серия графика */
+  --color-brand-strong: #e24a80;     /* наведение и нажатие */
+  --color-brand-text: #ff6f9f;       /* главный цвет как текст и значок на тёмном */
+  --color-brand-surface: #2a1520;    /* выбранная «таблетка», подсветка */
+  --color-brand-border: #5c2240;
+  --color-brand-glow: rgb(214 51 108 / 0.28); /* свечение за полем «Спросить» и кольцом */
+  --color-on-brand: #ffffff;
+
+  /* ---------- «Подписываете вы»: половина человека в карточке подписи и «телефон» ---------- */
+  --color-night: #24242c;
+  --color-night-raised: #2e2e37;
+  --color-night-border: #3b3b46;
+  --color-on-night: #ffffff;
+  --color-on-night-muted: #b4b4c0;   /* 7,9 : 1 к «ночи» */
+  --color-on-night-signal: #ff8fb4;  /* «нужны вы» на «ночи»: число сообщений, счётчик предупреждений */
+  --color-on-night-signal-surface: rgb(214 51 108 / 0.22);
+  --color-on-night-danger: #ff8a80;
+
+  /* ---------- «Нужны вы» — тот же главный цвет: одно яркое на экране ---------- */
+  --color-signal: #ff6f9f;
+  --color-signal-strong: #ff8fb4;
+  --color-signal-bright: #d6336c;    /* кнопка подписи; текст на ней — белый */
+  --color-signal-bright-strong: #e24a80;
+  --color-on-signal: #ffffff;
+  --color-signal-surface: #2a1520;
+  --color-signal-border: #5c2240;
+
+  /* ---------- Кто подготовил, кто подписал, откуда цифра ---------- */
+  --color-agent: #9a9aa8;            /* подготовил помощник: пунктир, 6,4 : 1 к плитке */
+  --color-agent-surface: #17171c;
+  --color-human: #f4f4f6;            /* действие человека: сплошная линия */
+  --color-human-surface: #24242c;
   --color-on-human: #ffffff;
-  --color-source: #59626c;
-  --color-source-surface: #f3f5f4;
+  --color-source: #6b6b78;           /* пунктир под цифрой-ссылкой на факт */
+  --color-source-surface: #2a1520;
 
-  --color-ok: #17703f;
-  --color-ok-surface: #e5f2ea;
-  --color-warn: #8a5200;
-  --color-danger: #b3261e;
-  --color-info: #3f4852;
-  --color-info-surface: #f3f5f4;
-  --color-neutral: #59626c;
-  --color-neutral-surface: #eceeed;
-  --color-status-signed: #1f3fcf;
-  --color-status-signed-surface: #eef1fd;
-  --color-status-accepted: #1a1f26;
-  --color-status-executed: #6b2a86;  /* штемпель банка */
-  --color-status-executed-surface: #f4edf7;
+  /* ---------- Тона ---------- */
+  --color-ok: #3dd68c;               /* приход и «готово»: 9,5 : 1 к плитке */
+  --color-ok-surface: #12261c;
+  --color-success: #3dd68c;
+  --color-warn: #f2b84b;
+  --color-warn-surface: #2b2210;
+  --color-danger: #ff7b6b;           /* ошибка — коралловый, не путается с малиновым */
+  --color-danger-surface: #2d1614;
+  --color-info: #8fb0ff;
+  --color-info-surface: #151c2e;
+  --color-neutral: #a6a6b2;
+  --color-neutral-surface: #202028;
 
-  --font-sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
-  --font-display: var(--font-sans);
+  /* ---------- Тени: в тёмной — почти нет, глубина тоном ---------- */
+  --shadow-card: none;
+  --shadow-button: none;
+  --shadow-raised: 0 12px 32px rgb(0 0 0 / 0.45);
+  --shadow-overlay: 0 24px 64px rgb(0 0 0 / 0.6);
+  --shadow-focus: 0 0 0 3px rgb(255 111 159 / 0.35);
 
-  --radius-sm: 2px;
-  --radius-md: 2px;
-  --radius-lg: 2px;                  /* документ — без скруглений */
+  /* ---------- Категории: яркие на тёмном; подложка значка — тёмный тон того же цвета ---------- */
+  --cat-groceries: #4cc87a;   --cat-groceries-ink: #6fdc96;  --cat-groceries-surface: #15291d;
+  --cat-cafe: #ff9248;        --cat-cafe-ink: #ffab73;       --cat-cafe-surface: #2e1d11;
+  --cat-fuel: #5aa2ff;        --cat-fuel-ink: #82b9ff;       --cat-fuel-surface: #142035;
+  --cat-transport: #30c5d2;   --cat-transport-ink: #5fd8e2;  --cat-transport-surface: #10272a;
+  --cat-travel: #a98bff;      --cat-travel-ink: #c0a8ff;     --cat-travel-surface: #201a36;
+  --cat-telecom: #44b8ff;     --cat-telecom-ink: #75caff;    --cat-telecom-surface: #10233a;
+  --cat-rent: #e07ae6;        --cat-rent-ink: #eb9ef0;       --cat-rent-surface: #2c1630;
+  --cat-suppliers: #ff6f9f;   --cat-suppliers-ink: #ff93b7;  --cat-suppliers-surface: #2a1520;
+  --cat-ads: #ffc847;         --cat-ads-ink: #ffd574;        --cat-ads-surface: #2c2410;
+  --cat-taxes: #9ea9c2;       --cat-taxes-ink: #b9c2d6;      --cat-taxes-surface: #1d2029;
+  --cat-salary: #2fd3a0;      --cat-salary-ink: #5fe0b8;     --cat-salary-surface: #11281f;
+  --cat-fees: #9a9aa8;        --cat-fees-ink: #b4b4c0;       --cat-fees-surface: #202028;
+  --cat-cash: #e6c04a;        --cat-cash-ink: #f0d06f;       --cat-cash-surface: #29230f;
+  --cat-credit: #ff8a70;      --cat-credit-ink: #ffa894;     --cat-credit-surface: #2d1813;
+  --cat-other: #8e8e9b;       --cat-other-ink: #a6a6b2;      --cat-other-surface: #202028;
+  --cat-none: #75757f;        --cat-none-ink: #a6a6b2;       --cat-none-surface: #1c1c22;
+  --cat-income: #3dd68c;      --cat-income-ink: #3dd68c;     --cat-income-surface: #12261c;
+  --cat-transfer: #a6a6b2;    --cat-transfer-ink: #b4b4c0;   --cat-transfer-surface: #202028;
 }
 
-/* ---------- Б. «Сверка»: синий карандаш — сверено, красный — расхождение ---------- */
-:root[data-theme="sverka"] {
-  --color-bg: #f3f4f6;
+/* ===================================== Светлая: «день» ===================================== */
+/* Своя, по образцу N26: светло-серый фон, белые плитки, тонкий контур вместо тени, спокойный главный цвет. */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --color-bg: #f3f3f6;
   --color-surface: #ffffff;
-  --color-surface-sunken: #f3f4f6;
-  --color-text: #22252a;             /* графит */
-  --color-text-muted: #5a616b;
-  --color-border: #e2e5e9;
-  --color-border-strong: #80878f;
-  --color-focus: #1d5fb4;
-  --color-link: #1d5fb4;
-  --color-disabled: #5a616b;
-  --color-disabled-surface: #e8eaed;
+  --color-surface-raised: #f7f7fa;
+  --color-surface-sunken: #ededf1;
+  --color-surface-overlay: #ffffff;
+  --color-text: #111116;             /* 18,8 : 1 к белому */
+  --color-text-muted: #5e5e6b;       /* 6,4 : 1 к белому, 5,8 : 1 к фону */
+  --color-text-subtle: #6c6c79;      /* 5,2 : 1 к белому */
+  --color-text-inverse: #ffffff;
+  --color-border: #e6e6ec;           /* тонкий контур плитки */
+  --tile-border: #e6e6ec;            /* в светлой — тонкий контур вместо тени (N26) */
+  --color-border-strong: #8a8a97;    /* рамка поля: 3,4 : 1 к белому */
+  --color-focus: #c2255c;
+  --color-link: #b8235a;             /* 6,1 : 1 к белому */
+  --color-disabled: #6c6c79;
+  --color-disabled-surface: #ededf1;
 
-  --color-signal: #22252a;           /* «нужны вы» — графитом под итоговой чертой */
-  --color-signal-surface: #e8eaed;
+  --color-brand: #c2255c;            /* белый текст 5,7 : 1 */
+  --color-brand-strong: #a31d4d;
+  --color-brand-text: #b8235a;
+  --color-brand-surface: #fbe9f0;
+  --color-brand-border: #f2c2d4;
+  --color-brand-glow: rgb(194 37 92 / 0.12);
+  --color-on-brand: #ffffff;
 
-  --color-agent: #22252a;
+  --color-night: #16161c;
+  --color-night-raised: #22222a;
+  --color-night-border: #34343e;
+  --color-on-night: #ffffff;
+  --color-on-night-muted: #b4b4c0;
+  --color-on-night-signal: #ff8fb4;
+  --color-on-night-signal-surface: rgb(214 51 108 / 0.22);
+  --color-on-night-danger: #ff8a80;
+
+  --color-signal: #b8235a;
+  --color-signal-strong: #a31d4d;
+  --color-signal-bright: #d6336c;    /* кнопка подписи на «ночи»; текст на ней — белый (4,6 : 1) */
+  --color-signal-bright-strong: #e24a80;
+  --color-on-signal: #ffffff;
+  --color-signal-surface: #fbe9f0;
+  --color-signal-border: #f2c2d4;
+
+  --color-agent: #6b6b78;
   --color-agent-surface: #ffffff;
-  --color-human: #22252a;
-  --color-human-surface: #f3f4f6;
+  --color-human: #16161c;
+  --color-human-surface: #16161c;
   --color-on-human: #ffffff;
-  --color-source: #1d5fb4;           /* синий карандаш */
-  --color-source-surface: #e7effa;
+  --color-source: #8a8a97;
+  --color-source-surface: #fbe9f0;
 
-  --color-ok: #1c6b43;
-  --color-ok-surface: #e5f2ea;
-  --color-warn: #8f5600;
-  --color-danger: #c0312a;           /* красный карандаш */
-  --color-danger-surface: #fbeae8;
-  --color-info: #1d5fb4;
-  --color-info-surface: #e7effa;
-  --color-neutral: #5a616b;
-  --color-neutral-surface: #e8eaed;
-  --color-status-signed: #1d5fb4;
-  --color-status-signed-surface: #e7effa;
-  --color-status-accepted: #22252a;
-  --color-status-executed: #1d5fb4;  /* двойная синяя галочка */
-  --color-status-executed-surface: #e7effa;
+  --color-ok: #0e7a4e;               /* 5,4 : 1 к белому */
+  --color-ok-surface: #e6f4ec;
+  --color-success: #0e7a4e;
+  --color-warn: #8f5800;
+  --color-warn-surface: #fdf3dc;
+  --color-danger: #b42318;
+  --color-danger-surface: #fdeceb;
+  --color-info: #2b59c3;
+  --color-info-surface: #ebf0fb;
+  --color-neutral: #5e5e6b;
+  --color-neutral-surface: #ededf1;
 
-  --font-sans: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
-  --font-display: var(--font-sans);
-  --text-md: 1.0625rem;              /* у Source Sans 3 мелкий кегль: 17 вместо 16 */
-  --text-amount: 1.875rem;
-  --text-amount-hero: 1.875rem;
+  --shadow-card: 0 1px 2px rgb(17 17 22 / 0.04);
+  --shadow-button: 0 1px 2px rgb(194 37 92 / 0.25);
+  --shadow-raised: 0 8px 24px rgb(17 17 22 / 0.08);
+  --shadow-overlay: 0 20px 48px rgb(17 17 22 / 0.16);
+  --shadow-focus: 0 0 0 3px rgb(194 37 92 / 0.22);
 
-  --radius-sm: 3px;
-  --radius-md: 3px;
-  --radius-lg: 3px;
+  --cat-groceries: #2f9e44;   --cat-groceries-ink: #1f7a33;  --cat-groceries-surface: #e9f6ec;
+  --cat-cafe: #e8590c;        --cat-cafe-ink: #b3440a;       --cat-cafe-surface: #fdeee4;
+  --cat-fuel: #1c7ed6;        --cat-fuel-ink: #1565ad;       --cat-fuel-surface: #e7f1fb;
+  --cat-transport: #0c8599;   --cat-transport-ink: #0a6c7c;  --cat-transport-surface: #e3f4f7;
+  --cat-travel: #7048e8;      --cat-travel-ink: #5a36c9;     --cat-travel-surface: #efeafd;
+  --cat-telecom: #1098ad;     --cat-telecom-ink: #0b7889;    --cat-telecom-surface: #e2f5f8;
+  --cat-rent: #ae3ec9;        --cat-rent-ink: #8b2fa3;       --cat-rent-surface: #f6e9fa;
+  --cat-suppliers: #c2255c;   --cat-suppliers-ink: #a31d4d;  --cat-suppliers-surface: #fbe9f0;
+  --cat-ads: #c98a00;         --cat-ads-ink: #8f5f00;        --cat-ads-surface: #fbf2dc;
+  --cat-taxes: #5c6f8a;       --cat-taxes-ink: #46566e;      --cat-taxes-surface: #ebeef3;
+  --cat-salary: #099268;      --cat-salary-ink: #077552;     --cat-salary-surface: #e3f5ef;
+  --cat-fees: #868e96;        --cat-fees-ink: #5f676f;       --cat-fees-surface: #eff1f3;
+  --cat-cash: #b08900;        --cat-cash-ink: #8a6b00;       --cat-cash-surface: #faf2d9;
+  --cat-credit: #d9480f;      --cat-credit-ink: #a8380b;     --cat-credit-surface: #fdebe3;
+  --cat-other: #7b7b88;       --cat-other-ink: #5e5e6b;      --cat-other-surface: #ededf1;
+  --cat-none: #9a9aa6;        --cat-none-ink: #5e5e6b;       --cat-none-surface: #f1f1f4;
+  --cat-income: #0e7a4e;      --cat-income-ink: #0e7a4e;     --cat-income-surface: #e6f4ec;
+  --cat-transfer: #5e5e6b;    --cat-transfer-ink: #5e5e6b;   --cat-transfer-surface: #ededf1;
+}
+
+/* Смысловые цвета от тем: статусы документа, проверки, деньги — одни имена для обеих. */
+:root {
+  --color-status-draft: var(--color-neutral);
+  --color-status-draft-surface: var(--color-neutral-surface);
+  --color-status-awaiting: var(--color-signal);
+  --color-status-awaiting-surface: var(--color-signal-surface);
+  --color-status-signed: var(--color-info);
+  --color-status-signed-surface: var(--color-info-surface);
+  --color-status-accepted: var(--color-info);
+  --color-status-accepted-surface: var(--color-info-surface);
+  --color-status-executed: var(--color-ok);
+  --color-status-executed-surface: var(--color-ok-surface);
+  --color-status-rejected: var(--color-danger);
+  --color-status-rejected-surface: var(--color-danger-surface);
+  --color-status-cancelled: var(--color-neutral);
+  --color-status-cancelled-surface: var(--color-neutral-surface);
+  --color-status-expired: var(--color-neutral);
+  --color-status-expired-surface: var(--color-neutral-surface);
+
+  --color-check-pass: var(--color-ok);
+  --color-check-warn: var(--color-warn);
+  --color-check-fail: var(--color-danger);
+  --color-check-unknown: var(--color-neutral);
+  --color-check-unknown-surface: var(--color-neutral-surface);
+  --color-light-green: var(--color-ok);
+  --color-light-yellow: var(--color-warn);
+  --color-light-red: var(--color-danger);
+
+  --color-amount-in: var(--color-ok);   /* поступление; знак «+» пишется всегда, цвет — второй признак */
+  --color-amount-out: var(--color-text);
 }

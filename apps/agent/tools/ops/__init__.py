@@ -1,6 +1,6 @@
 """Операции реестра. Новая операция — новый файл здесь и строка в списке ниже."""
 
-from apps.agent.tools.ops import balances, counterparty, documents, obligations, payment, transactions
+from apps.agent.tools.ops import balances, counterparty, documents, obligations, payment, reference, transactions
 
 ALL_OPERATIONS = [
     balances.OPERATION,
@@ -11,4 +11,7 @@ ALL_OPERATIONS = [
     documents.CANCEL_OPERATION,
     obligations.OBLIGATIONS_OPERATION,
     obligations.INVOICES_OPERATION,
+    reference.FX_OPERATION,
+    reference.CARDS_OPERATION,
+    reference.REQUISITES_OPERATION,
 ]

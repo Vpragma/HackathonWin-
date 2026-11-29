@@ -87,7 +87,7 @@ describe("этап 2", () => {
     api.service.faults = async () => null;
     const { AppRoutes } = await import("../App");
     wrap(api, <AppRoutes />);
-    await screen.findAllByText("ИП Кравченко О. Н.");
+    await screen.findByRole("button", { name: t("v2.client_menu") });
     await waitFor(() => expect(screen.queryByRole("button", { name: t("faults.title") })).toBeNull());
   });
 });

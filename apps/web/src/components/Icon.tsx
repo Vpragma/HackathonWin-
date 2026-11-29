@@ -52,9 +52,77 @@ export type IconName =
   | "cat-income"
   | "cat-transfer"
   | "cat-credit"
-  | "cat-none";
+  | "cat-none"
+  // второй вид (docs/12): тема, шапка, поле ввода
+  | "sun"
+  | "moon"
+  | "bell"
+  | "plus"
+  | "paperclip"
+  | "camera"
+  | "arrow-up"
+  | "arrow-right"
+  | "user"
+  | "grid"
+  | "transfer"
+  | "receipt"
+  | "sparkle"
+  | "ring"
+  | "bars";
 
 const P: Record<IconName, ReactNode> = {
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="3.800" />
+      <path d="M12 3v1.800M12 19.200V21M3 12h1.800M19.200 12H21M5.600 5.600l1.300 1.300M17.100 17.100l1.300 1.300M5.600 18.400l1.300-1.300M17.100 6.900l1.300-1.300" />
+    </>
+  ),
+  moon: <path d="M19.500 14.300A7.800 7.800 0 0 1 9.700 4.500a7.800 7.800 0 1 0 9.800 9.800Z" />,
+  bell: (
+    <>
+      <path d="M6.500 16.500V11a5.500 5.500 0 0 1 11 0v5.500l1.500 1.500H5Z" />
+      <path d="M10 20.500a2.200 2.200 0 0 0 4 0" />
+    </>
+  ),
+  plus: <path d="M12 5v14M5 12h14" />,
+  paperclip: <path d="m19 11.500-6.900 6.900a4.500 4.500 0 0 1-6.400-6.400l7.200-7.200a3 3 0 0 1 4.200 4.200l-7.100 7.100a1.500 1.500 0 0 1-2.100-2.100l6.600-6.600" />,
+  camera: (
+    <>
+      <path d="M4 8.500h3.200L8.800 6h6.400l1.600 2.500H20v10H4Z" />
+      <circle cx="12" cy="13.200" r="3.200" />
+    </>
+  ),
+  "arrow-up": <path d="M12 19V5M6 11l6-6 6 6" />,
+  "arrow-right": <path d="M5 12h14M13 6l6 6-6 6" />,
+  user: (
+    <>
+      <circle cx="12" cy="8.500" r="3.500" />
+      <path d="M5 19.500a7 7 0 0 1 14 0" />
+    </>
+  ),
+  grid: (
+    <>
+      <rect x="4" y="4" width="7" height="7" rx="2" />
+      <rect x="13" y="4" width="7" height="7" rx="2" />
+      <rect x="4" y="13" width="7" height="7" rx="2" />
+      <rect x="13" y="13" width="7" height="7" rx="2" />
+    </>
+  ),
+  transfer: <path d="M5 8.500h13l-3.500-3.500M19 15.500H6l3.500 3.500" />,
+  receipt: (
+    <>
+      <path d="M6 3.500h12V21l-2-1.300-2 1.300-2-1.300-2 1.300-2-1.300L6 21Z" />
+      <path d="M9 8h6M9 11.500h6M9 15h3.500" />
+    </>
+  ),
+  sparkle: <path d="M12 3.500c.600 4.300 2.700 6.400 7 7-4.300.600-6.400 2.700-7 7-.600-4.300-2.700-6.400-7-7 4.300-.600 6.400-2.700 7-7Z" />,
+  ring: (
+    <>
+      <circle cx="12" cy="12" r="7.500" />
+      <path d="M12 4.500a7.500 7.500 0 0 1 7.500 7.500" />
+    </>
+  ),
+  bars: <path d="M6 19v-6M10 19V9M14 19v-9M18 19V5" />,
   home: (
     <>
       <path d="M4 10.5 12 4l8 6.5" />

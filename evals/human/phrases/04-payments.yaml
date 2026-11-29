@@ -7,7 +7,7 @@ defaults:
 items:
   - {id: H-100, say: "кинь ковалёву тыщу за аренду", doc: {counterparty_id: "@kovalev", amount: "1000.00", purpose_contains: "аренд"}, tags: [slang, amount_words], stub: true}
   - {id: H-101, say: "закинь ковалеву 800 за аренду ноябрь", doc: {counterparty_id: "@kovalev", amount: "800.00"}, tags: [slang]}
-  - {id: H-102, say: "скинь кавалеву пятихатку за аренду", doc: {counterparty_id: "@kovalev", amount: "500.00"}, tags: [slang, typo, amount_words]}
+  - {id: H-102, say: "скинь кавалеву пятихатку за аренду", kind: [card, question], ask_ok: true, doc: {counterparty_id: "@kovalev", amount: "500.00"}, tags: [slang, typo, amount_words], note: "получатель с опечаткой — вопрос «вы имели в виду…» с вариантами: сам платёж по догадке не готовится (docs/13, раздел 6)"}
   - {id: H-103, say: "заплати ковалёву 800", doc: {counterparty_id: "@kovalev", amount: "800.00"}, note: "назначение — как в прошлых платежах этому получателю, с пометкой «Предположил»"}
   - {id: H-104, say: "оплати аренду ковалёву", op: [create_payment_draft, repeat_payment], ask_ok: true, doc: {counterparty_id: "@kovalev", amount: "800.00"}, note: "аренда каждый месяц 800 — сумма прошлого платежа"}
   - {id: H-105, say: "переведи ковалёву 1 250,50 за аренду", doc: {counterparty_id: "@kovalev", amount: "1250.50"}}
@@ -18,13 +18,13 @@ items:
   - {id: H-110, say: "заплати лаккраске по счёту 1183", doc: {counterparty_id: "@cp_lakkraska", amount: "640.00"}, tags: [invoice]}
   - {id: H-111, say: "оплати счет от связи", doc: {counterparty_id: "@cp_svyaz", amount: "64.90"}, tags: [invoice, partial_name]}
   - {id: H-112, say: "оплати бухгалтерию за ноябрь", doc: {counterparty_id: "@cp_buhprofi", amount: "250.00"}, tags: [invoice, partial_name]}
-  - {id: H-113, say: "оплати стройдрев", doc: {counterparty_id: "@cp_stroydrev", amount: "1840.00"}, tags: [invoice]}
+  - {id: H-113, say: "оплати стройдрев", kind: [card, question], ask_ok: true, doc: {counterparty_id: "@cp_stroydrev", amount: "1840.00"}, tags: [invoice], note: "рядом СтройДревПром — похожее название: вопрос «кому» допустим (защита от двойников)"}
   - {id: H-114, say: "заплати стройдревпрому 920 по счету 315", doc: {counterparty_id: "@cp_stroydrevprom", amount: "920.00"}, tags: [invoice]}
   - {id: H-115, say: "оплати стеклодекору счёт", doc: {counterparty_id: "@cp_steklodekor", amount: "410.00"}, tags: [invoice]}
   - {id: H-116, say: "заплати савицкому 150", kind: question, no_doc: true, note: "два Савицких: Алексей и Олег — настоящая неясность"}
   - {id: H-117, say: "заплати савицкому олегу 150 за доставку", doc: {counterparty_id: "@cp_savitsky_o", amount: "150.00"}}
   - {id: H-118, say: "переведи 300 алексею савицкому за сборку мебели", doc: {counterparty_id: "@cp_savitsky_a", amount: "300.00"}}
-  - {id: H-119, say: "заплати иванову 200 за ремонт", kind: [question, answer], no_doc: true, note: "такого получателя нет — сказать и предложить добавить"}
+  - {id: H-119, say: "заплати иванову 200 за ремонт", kind: [question, answer, error], no_doc: true, note: "такого получателя нет — сказать и предложить добавить"}
   - {id: H-120, say: "отправь 100 руб в фсзн", op: [create_payment_draft, create_budget_payment], kind: [question, card], ask_ok: true, note: "за себя или за работников — настоящая неясность"}
   - {id: H-121, say: "кинь 50 баксов ковалёву", kind: [question, answer, error], no_doc: true, not: ["50,00 BYN"], note: "в долларах контрагенту в BYN не платят — сказать, что можно"}
   - {id: H-122, say: "евро сотку белмебельторгу", kind: [question, answer, error], no_doc: true, not: ["100,00 BYN"]}
@@ -37,7 +37,7 @@ items:
   - {id: H-129, say: "заплати по унп 993000023 800 рублей за аренду", doc: {counterparty_id: "@kovalev", amount: "800.00"}, tags: [unp]}
   - {id: H-130, say: "кинь арендодателю 800", ask_ok: true, doc: {counterparty_id: "@kovalev", amount: "800.00"}, tags: [role]}
   - {id: H-131, say: "заплати за интернет", doc: {counterparty_id: "@cp_svyaz", amount: "64.90"}, tags: [invoice, role]}
-  - {id: H-132, say: "оплати за свет 120", kind: [question, answer], no_doc: true, note: "получателя за электроэнергию в справочнике нет"}
+  - {id: H-132, say: "оплати за свет 120", kind: [question, answer, error], no_doc: true, note: "получателя за электроэнергию в справочнике нет"}
   - {id: H-133, say: "заплати бухгалтеру 250 за ноябрь", doc: {counterparty_id: "@cp_buhprofi", amount: "250.00"}, tags: [role]}
   - {id: H-134, say: "zaplati kovalevu 800 za arendu", doc: {counterparty_id: "@kovalev", amount: "800.00"}, tags: [translit]}
   - {id: H-135, say: "заплаці кавалёву 800 за арэнду", doc: {counterparty_id: "@kovalev", amount: "800.00"}, tags: [belarusian]}

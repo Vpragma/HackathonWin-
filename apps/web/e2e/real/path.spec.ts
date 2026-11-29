@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { ask, isMobile, login, openAssistant, openBank, resetBank, snap } from "./bank";
+import { ask, isMobile, login, logout, openAssistant, openBank, openSection, profileMenu, resetBank, snap } from "./bank";
 
 // BACKLOG 1.15: сквозной путь в браузере на настоящих банке А и помощнике (заглушка модели, Р-42).
 test.describe.configure({ timeout: 120_000 });
@@ -73,7 +73,8 @@ test("вход → остатки → платёж Ковалёву → подп
 
   // 6. Отмена другого черновика (ТехноИнструмент из демо-данных) — документ в банке становится «Отменён».
   await openBank(page, info);
-  const draft = page.locator(".awaiting-row").filter({ hasText: "ТехноИнструмент" }).first();
+  const awaiting = page.getByRole("region", { name: /Ждут подписи/ });
+  const draft = awaiting.locator(".row").filter({ hasText: "ТехноИнструмент" }).first();
   await expect(draft).toBeVisible();
   const other = /№ (\d+)/.exec((await draft.textContent()) ?? "")?.[1];
   expect(other).toBeTruthy();
@@ -81,8 +82,8 @@ test("вход → остатки → платёж Ковалёву → подп
   await ask(page, `Отмени платёж № ${other}`);
   // Отменённый документ больше не ждёт человека: он уходит из «Ждут подписи» и виден в «Все документы».
   await openBank(page, info);
-  await expect(page.locator(".awaiting-row").filter({ hasText: `№ ${other}` })).toHaveCount(0, { timeout: 15_000 });
-  await page.getByRole("link", { name: /Все документы/ }).click();
+  await expect(awaiting.locator(".row").filter({ hasText: `№ ${other}` })).toHaveCount(0, { timeout: 15_000 });
+  await openSection(page, /^Платежи/); // в имени ссылки может быть счётчик документов на подписи
   await expect(page.locator(".doc-row").filter({ hasText: `№ ${other}` }).first()).toContainText("Отменён");
 });
 
@@ -118,11 +119,13 @@ test("второй ИП не видит ни счетов, ни документ
   await login(page, info, "main");
   await openAssistant(page, info);
   await ask(page, "Сколько у меня денег?");
-  await page.getByRole("button", { name: "Выйти" }).click();
+  await logout(page);
 
   await login(page, info, "second");
   await openBank(page, info);
-  await expect(page.getByText("Гончаров").filter({ visible: true }).first()).toBeVisible();
+  // кто вошёл — в меню профиля
+  await expect(await profileMenu(page)).toContainText("Гончаров");
+  await page.keyboard.press("Escape");
   await expect(page.getByText("Кравченко")).toHaveCount(0);
   await expect(page.locator(".doc-row").filter({ hasText: /Ковалёв|Белмебельторг|ТехноИнструмент/ })).toHaveCount(0);
   await openAssistant(page, info);

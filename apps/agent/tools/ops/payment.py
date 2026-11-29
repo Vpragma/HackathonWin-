@@ -227,6 +227,60 @@ def _purpose_in_words(message: str) -> str:
     return words[:120]
 
 
+MONTHS_NOM = ("январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь",
+              "декабрь")  # fmt: skip
+PERIOD_RE = re.compile(r"(?<![а-яё])за\s+(" + "|".join(MONTHS_NOM) + r")\s+((?:19|20)\d{2})(?!\d)", re.IGNORECASE)
+INVOICE_IN_PURPOSE_RE = re.compile(r"сч[её]т\w*\s*№", re.IGNORECASE)
+
+
+def _purpose_shape(purpose: str) -> str:
+    """Назначение без периода: «Аренда … за ноябрь 2026» и «… за октябрь 2026» — одно и то же назначение."""
+    return PERIOD_RE.sub("за <период>", re.sub(r"\s+", " ", purpose.strip().lower()))
+
+
+def _next_period(purpose: str) -> str:
+    """«за ноябрь 2026» → «за декабрь 2026»: прошлый платёж этот период уже закрыл."""
+
+    def bump(m: re.Match[str]) -> str:
+        i = MONTHS_NOM.index(m.group(1).lower())
+        year = int(m.group(2)) + (1 if i == 11 else 0)
+        return f"за {MONTHS_NOM[(i + 1) % 12]} {year}"
+
+    return PERIOD_RE.sub(bump, purpose, count=1)
+
+
+async def _periodic_purpose(ctx: OpContext, cp: Counterparty, account_id: str | None) -> tuple[str, str] | None:
+    """Назначение, которое ясно из прошлых платежей этому получателю: два последних — одно и то же назначение
+    (кроме периода), и это не оплата по счёту. Бюджет и ФСЗН сюда не попадают — там вариантов несколько.
+    Возвращает новое назначение (со следующим периодом) и прошлое — для пометки «Предположил»."""
+    name = cp.name.lower()
+    if not account_id or "фсзн" in name or "имнс" in name or "налог" in name or getattr(cp, "kind", "") == "budget":
+        return None
+    try:
+        rows, _ = await ctx.gw.tracked(
+            "list_transactions",
+            account_id,
+            ctx.today - timedelta(days=120),
+            ctx.today,
+            counterparty_id=cp.id,
+            direction="debit",
+            limit=20,
+        )
+    except BankError:
+        return None
+    rows = sorted(
+        (t for t in rows if t.category != "bank_fee" and (t.purpose or "").strip()),
+        key=lambda t: t.booked_at,
+        reverse=True,
+    )
+    if len(rows) < 2:
+        return None
+    last, before = rows[0].purpose.strip(), rows[1].purpose.strip()
+    if INVOICE_IN_PURPOSE_RE.search(last) or _purpose_shape(last) != _purpose_shape(before):
+        return None
+    return _next_period(last)[:210], last[:210]
+
+
 async def purpose_options(ctx: OpContext, cp: Counterparty, account_id: str | None, hint: str | None) -> list[Option]:
     """Варианты назначения платежа — сразу, вместе с вопросом: по виду получателя и «как в прошлый раз» из выписки.
 
@@ -625,6 +679,18 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
                 text=texts.t("assumptions.purpose_from_invoice", invoice_number=invoice.number, purpose=purpose),
             )
         )
+    if not purpose and not args.obligation_hint:
+        # Человек не сказал, за что, но этому получателю он платит одно и то же каждый период (аренда): назначение
+        # прошлого платежа со следующим периодом — разумное предположение (docs/13, раздел 3, правило 4).
+        # Оно видно в «Предположил» и в карточке; подписывает человек.
+        periodic = await _periodic_purpose(ctx, cp, account.id)
+        if periodic is not None:
+            purpose, previous = periodic
+            result.assumptions.append(
+                Assumption(
+                    kind="other", text=texts.t("assumptions.purpose_periodic", purpose=purpose, previous=previous)
+                )
+            )
     if not purpose:
         return OpResult(
             status="clarification",

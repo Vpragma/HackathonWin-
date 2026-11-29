@@ -11,7 +11,7 @@ items:
   - {id: H-033, say: "что это за списание на 45 рублей", args: {amount: "45"}, op: search_transactions}
   - {id: H-034, say: "сколько я заплатил ковалеву в этом году", op: [search_transactions, get_statement_report, analyze_spending, reconcile_counterparty], has: ["01.01.2026"], tags: [date]}
   - {id: H-035, say: "приходы от эволюшн с лета", has: ["Эволюшн"], tags: [typo]}
-  - {id: H-036, say: "выписка за ноябрь", has: ["01.11.2026"]}
+  - {id: H-036, op: [search_transactions, get_statement_report, export_statement], say: "выписка за ноябрь", has: ["01.11.2026"]}
   - {id: H-037, say: "сделай выписку за октябрь в эксель для бухгалтера", op: [export_statement, get_statement_report], has: ["01.10.2026"]}
   - {id: H-038, say: "скинь выписку за квартал бухгалтеру", op: [export_statement, get_statement_report], ask_ok: true}
   - {id: H-039, say: "выписка за 3 месяца в pdf", op: get_statement_report}
@@ -19,10 +19,10 @@ items:
   - {id: H-041, say: "когда последний раз платил за интернет", has: ["Связь-Онлайн||интернет"]}
   - {id: H-042, say: "были сегодня поступления?", has: ["25.11.2026"], tags: [date]}
   - {id: H-043, say: "что пришло от уютного дома", has: ["Уютный дом"]}
-  - {id: H-044, say: "выписка по валютному счету за ноябрь", has: ["USD"]}
+  - {id: H-044, op: [search_transactions, get_statement_report, export_statement], say: "выписка по валютному счету за ноябрь", has: ["USD"]}
   - {id: H-045, say: "последние операции покажи", tags: [no_punct]}
   - {id: H-046, say: "поступления за ноябрь прошлого года", has: ["01.11.2025"], tags: [date]}
   - {id: H-047, say: "что списали в прошлом квартале за связь", has: ["01.07.2026"], tags: [date]}
-  - {id: H-048, say: "vypiska za oktyabr", has: ["01.10.2026"], tags: [translit]}
-  - {id: H-049, say: "выпіска за кастрычнік", has: ["01.10.2026"], tags: [belarusian]}
+  - {id: H-048, op: [search_transactions, get_statement_report, export_statement], say: "vypiska za oktyabr", has: ["01.10.2026"], tags: [translit]}
+  - {id: H-049, op: [search_transactions, get_statement_report, export_statement], say: "выпіска за кастрычнік", has: ["01.10.2026"], tags: [belarusian]}
   - {id: H-050, say: "куда ушли деньги за последние три дня", op: [search_transactions, get_statement_report, analyze_spending, analyze_cashflow], has: ["23.11.2026||22.11.2026"]}

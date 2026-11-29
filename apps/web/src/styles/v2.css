@@ -1,0 +1,669 @@
+/*
+ * Общие детали второго вида (docs/12-design-v2.md): плитка-виджет, строки «круглый значок — название —
+ * подпись — сумма», вкладки с подчёркиванием, кнопка-контур во всю ширину, плитки продуктов.
+ */
+
+/* ---------- Плитка ---------- */
+
+.tile {
+  display: block;
+  min-width: 0;
+  padding: var(--space-5);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card), inset 0 0 0 var(--border-thin) var(--tile-border);
+  color: var(--color-text);
+}
+
+.tile__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.tile__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-tight);
+}
+
+.tile__more {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--color-brand-text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+.tile__more:hover {
+  text-decoration: none;
+}
+
+.tile__empty {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.tile__amount {
+  margin: 0;
+  font-size: var(--text-3xl);
+  line-height: 1.1;
+}
+
+/* «Ждут подписи»: здесь нужен человек — тонкая линия главного цвета */
+.tile--awaiting[data-has="true"] {
+  box-shadow: var(--shadow-card), inset 0 0 0 var(--border-thick) var(--color-brand-border);
+}
+
+/* ---------- Строки ---------- */
+
+.rows {
+  display: grid;
+  gap: 2px;
+  margin: 0 calc(-1 * var(--space-2));
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+}
+
+a.row:hover {
+  background: var(--color-surface-raised);
+  text-decoration: none;
+}
+
+.row__badge {
+  --tile: var(--color-surface-raised);
+  --tile-ink: var(--color-text-muted);
+  display: grid;
+  place-items: center;
+  width: var(--icon-badge);
+  height: var(--icon-badge);
+  border-radius: 50%;
+  background: var(--tile);
+  color: var(--tile-ink);
+}
+
+/* Подготовил помощник — пунктир; документ человека — сплошная линия (наше правило) */
+.row__badge[data-by="agent"] {
+  --tile: var(--color-brand-surface);
+  --tile-ink: var(--color-brand-text);
+  outline: var(--line-width) var(--line-prepared) var(--color-brand-border);
+  outline-offset: 2px;
+}
+
+.row__badge[data-by="human"] {
+  outline: var(--line-width) var(--line-done) var(--color-border-strong);
+  outline-offset: 2px;
+}
+
+.row__badge[data-cat="taxes"] { --tile: var(--cat-taxes-surface); --tile-ink: var(--cat-taxes-ink); }
+.row__badge[data-cat="credit"] { --tile: var(--cat-credit-surface); --tile-ink: var(--cat-credit-ink); }
+
+.row__who {
+  display: grid;
+  min-width: 0;
+}
+
+.row__name {
+  overflow: hidden;
+  color: var(--color-text);
+  font-weight: var(--weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row__meta {
+  color: var(--color-text-subtle);
+  font-size: var(--text-sm);
+}
+
+.row__sum {
+  font-weight: var(--weight-bold);
+  text-align: right;
+}
+
+.row[data-overdue="true"] .row__meta {
+  color: var(--color-danger);
+}
+
+/* ---------- Вкладки с подчёркиванием (белорусский банк) ---------- */
+
+.tabs {
+  display: flex;
+  gap: var(--space-1);
+  overflow-x: auto;
+  border-bottom: var(--border-thin) solid var(--color-border);
+  scrollbar-width: none;
+}
+
+.tabs__item {
+  position: relative;
+  flex: none;
+  min-height: 48px;
+  padding: 0 var(--space-4);
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+
+.tabs__item:hover {
+  color: var(--color-text);
+}
+
+.tabs__item[aria-selected="true"] {
+  color: var(--color-brand-text);
+  font-weight: var(--weight-bold);
+}
+
+.tabs__item[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--color-brand);
+}
+
+/* ---------- Кнопка-контур во всю ширину ---------- */
+
+.button--outline {
+  min-height: 56px;
+  border-color: var(--color-brand);
+  background: transparent;
+  color: var(--color-brand-text);
+  font-size: var(--text-lg);
+}
+
+.button--outline:hover:not(:disabled) {
+  background: var(--color-brand-surface);
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-neutral-surface);
+  color: var(--color-neutral);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+}
+
+.status-pill[data-tone="warn"] {
+  background: var(--color-warn-surface);
+  color: var(--color-warn);
+}
+
+/* ---------- Продукты ---------- */
+
+.products__panel {
+  display: grid;
+  gap: var(--space-5);
+  padding-top: var(--space-5);
+}
+
+.product-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.product {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-5);
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card), inset 0 0 0 var(--border-thin) var(--tile-border);
+}
+
+.product__card {
+  position: relative;
+  display: block;
+  width: 96px;
+  height: 60px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--color-brand), var(--color-brand-strong));
+  color: var(--color-on-brand);
+}
+
+.product__card-chip {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  width: 18px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--color-on-brand);
+  opacity: 0.7;
+}
+
+.product__card-num {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+}
+
+.product__badge {
+  display: grid;
+  place-items: center;
+  gap: 2px;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--color-brand-surface);
+  color: var(--color-brand-text);
+}
+
+.product__code {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+}
+
+.product__body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.product__amount {
+  font-size: var(--text-3xl);
+  line-height: 1.1;
+}
+
+.product__sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+}
+
+.product__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-brand);
+}
+
+.product__meta {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  color: var(--color-text-subtle);
+  font-size: var(--text-sm);
+}
+
+.products__new {
+  margin-top: var(--space-2);
+}
+
+.products__compare {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+@media (max-width: 640px) {
+  .product {
+    gap: var(--space-4);
+    padding: var(--space-4);
+  }
+
+  .product__card {
+    width: 72px;
+    height: 46px;
+  }
+
+  .product__badge {
+    width: 52px;
+    height: 52px;
+  }
+
+  .product__amount {
+    font-size: var(--text-2xl);
+  }
+}
+
+/* ---------- Помощник: экран разговора ---------- */
+
+.assistant-screen {
+  display: grid;
+  height: 100%;
+  min-height: 0;
+}
+
+.assistant-intro {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  text-align: center;
+}
+
+.assistant-intro__mark {
+  width: 56px;
+  height: 56px;
+  margin-bottom: var(--space-2);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, var(--color-brand-strong), var(--color-brand) 60%);
+  box-shadow: 0 0 48px var(--color-brand-glow);
+}
+
+.assistant-intro__title {
+  margin: 0;
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-tight);
+}
+
+.assistant-intro__sub {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+/* Поля внутри «таблеток» шапки и главного экрана: рамку и фон даёт обёртка, у самого поля их нет.
+   Предок в селекторе — чтобы перебить общее правило полей (input:not([type=radio]):not([type=checkbox])). */
+.askpill input.askpill__input,
+.askfield input.askfield__input,
+.searchpill input.searchpill__input {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--color-text);
+}
+
+.askpill input.askpill__input:focus-visible,
+.askfield input.askfield__input:focus-visible,
+.searchpill input.searchpill__input:focus-visible {
+  box-shadow: none;
+}
+
+/* ---------- Операции: строка поиска и фильтров, две плитки «Списано / Поступило» (T-Bank) ---------- */
+
+.filterbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.searchpill {
+  display: flex;
+  flex: 1 1 320px;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 48px;
+  padding: 0 4px 0 var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 var(--border-thin) var(--color-border);
+  color: var(--color-text-subtle);
+}
+
+.searchpill:focus-within {
+  box-shadow: inset 0 0 0 var(--border-thick) var(--color-focus);
+}
+
+.searchpill__input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+}
+
+.searchpill__clear {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--color-text-subtle);
+  cursor: pointer;
+}
+
+.searchpill__go {
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-brand);
+  color: var(--color-on-brand);
+  font: inherit;
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+}
+
+.flows {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.flow {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-5) var(--space-6);
+}
+
+.flow__amount {
+  margin: 0;
+  font-size: var(--text-3xl);
+  font-weight: var(--weight-hero);
+  letter-spacing: var(--tracking-tight);
+  line-height: 1.1;
+}
+
+.flow__amount[data-dir="in"] {
+  color: var(--color-amount-in);
+}
+
+.flow__label {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-muted);
+}
+
+.flow__bar {
+  display: block;
+  height: 12px;
+  border-radius: var(--radius-pill);
+  background: var(--color-brand);
+}
+
+.flow__bar[data-kind="credit"] {
+  background: var(--color-ok);
+}
+
+.flows__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.flows__files {
+  display: inline-flex;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+@media (max-width: 640px) {
+  .flows {
+    gap: var(--space-3);
+  }
+
+  .flow {
+    padding: var(--space-4);
+  }
+
+  .flow__amount {
+    font-size: var(--text-xl);
+  }
+
+  .flows__files {
+    margin-left: 0;
+  }
+}
+
+/* ---------- Аналитика: кольцо трат со свечением и категории «таблетками» (T-Bank) ---------- */
+
+.ring-tile .tile__head {
+  flex-wrap: wrap;
+}
+
+.ring-tile__when {
+  color: var(--color-text-subtle);
+  font-weight: var(--weight-medium);
+}
+
+.donut {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-5);
+  padding: var(--space-2) 0 var(--space-2);
+}
+
+.donut__ring {
+  position: relative;
+  width: min(280px, 72vw);
+  aspect-ratio: 1;
+}
+
+.donut__svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 0 18px var(--color-brand-glow));
+}
+
+.donut__track {
+  stroke: var(--color-surface-raised);
+}
+
+.donut__arc {
+  stroke: var(--arc, var(--color-brand));
+  transition: opacity var(--motion-base) var(--ease-standard);
+}
+
+.donut__arc[data-dim="true"] {
+  opacity: 0.25;
+}
+
+.donut__arc[data-cat="groceries"], .catpill__badge[data-cat="groceries"] { --arc: var(--cat-groceries); }
+.donut__arc[data-cat="cafe"], .catpill__badge[data-cat="cafe"] { --arc: var(--cat-cafe); }
+.donut__arc[data-cat="fuel"], .catpill__badge[data-cat="fuel"] { --arc: var(--cat-fuel); }
+.donut__arc[data-cat="transport"], .catpill__badge[data-cat="transport"] { --arc: var(--cat-transport); }
+.donut__arc[data-cat="travel"], .catpill__badge[data-cat="travel"] { --arc: var(--cat-travel); }
+.donut__arc[data-cat="telecom"], .catpill__badge[data-cat="telecom"] { --arc: var(--cat-telecom); }
+.donut__arc[data-cat="rent"], .catpill__badge[data-cat="rent"] { --arc: var(--cat-rent); }
+.donut__arc[data-cat="suppliers"], .catpill__badge[data-cat="suppliers"] { --arc: var(--cat-suppliers); }
+.donut__arc[data-cat="ads"], .catpill__badge[data-cat="ads"] { --arc: var(--cat-ads); }
+.donut__arc[data-cat="taxes"], .catpill__badge[data-cat="taxes"] { --arc: var(--cat-taxes); }
+.donut__arc[data-cat="salary"], .catpill__badge[data-cat="salary"] { --arc: var(--cat-salary); }
+.donut__arc[data-cat="fees"], .catpill__badge[data-cat="fees"] { --arc: var(--cat-fees); }
+.donut__arc[data-cat="cash"], .catpill__badge[data-cat="cash"] { --arc: var(--cat-cash); }
+.donut__arc[data-cat="credit"], .catpill__badge[data-cat="credit"] { --arc: var(--cat-credit); }
+.donut__arc[data-cat="other"], .catpill__badge[data-cat="other"] { --arc: var(--cat-other); }
+.donut__arc[data-cat="none"], .catpill__badge[data-cat="none"] { --arc: var(--cat-none); }
+
+.donut__center {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 2px;
+  text-align: center;
+}
+
+.donut__total {
+  font-size: var(--text-2xl);
+}
+
+.donut__caption {
+  color: var(--color-text-subtle);
+  font-size: var(--text-sm);
+}
+
+.catpills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.catpill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding: 0 var(--space-4) 0 6px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.catpill[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 var(--border-thick) var(--color-brand);
+}
+
+.catpill__badge {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--arc, var(--color-brand));
+  color: var(--color-bg);
+}
+
+.catpill__name {
+  color: var(--color-text-muted);
+}
+
+.catpill__sum {
+  font-weight: var(--weight-bold);
+}

@@ -124,3 +124,50 @@ def resolve_period(text: str | None, today: date, default_days: int = 30) -> Per
         a, b = date(year, 1, 1), date(year, 12, 31)
         return Period(a, b if b <= today or a > today else today, m.group(0), True)
     return Period(today - timedelta(days=default_days - 1), today, "период не назван", False)
+
+
+# --- одна дата словами: «на 1 ноября», «на конец октября», «20.11», «вчера» (остаток на дату) -------------------
+DAY_MONTH_RE = re.compile(r"(?<!\d)(\d{1,2})\s+(" + "|".join(MONTH_STEMS) + r")[а-я]*(?:\s+(\d{4}))?", re.IGNORECASE)
+SHORT_DAY_RE = re.compile(r"(?<![\d.])(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?(?![\d.])")
+EDGE_RE = re.compile(
+    r"(конец|окончание|начало)\s+(прошлого\s+месяца|(" + "|".join(MONTH_STEMS) + r")[а-я]*)", re.IGNORECASE
+)
+
+
+def day_from_words(text: str | None, today: date) -> date | None:
+    """Одна дата из слов человека: «на 1 ноября» — 01.11, «на конец октября» — 31.10, «20.11» — 20.11, «вчера».
+    Год не назван — ближайший прошедший. Будущее не берём: остаток бывает только на прошедший день."""
+    low = (text or "").lower().replace("ё", "е")
+    if not low.strip():
+        return None
+
+    def past(year: int | None, month: int, day: int) -> date | None:
+        y = year or today.year
+        try:
+            d = date(y, month, day)
+        except ValueError:
+            return None
+        if year is None and d > today:
+            d = date(y - 1, month, min(day, monthrange(y - 1, month)[1]))
+        return d if d <= today else None
+
+    if m := EDGE_RE.search(low):
+        if m.group(2).startswith("прошлого"):
+            last = today.replace(day=1) - timedelta(days=1)
+            return last if m.group(1).startswith(("конец", "оконч")) else last.replace(day=1)
+        month = next(i for i, stem in enumerate(MONTH_STEMS, start=1) if m.group(3).startswith(stem))
+        year = today.year if month <= today.month else today.year - 1
+        a, b = _month(year, month)
+        return min(b, today) if m.group(1).startswith(("конец", "оконч")) else a
+    if m := DAY_MONTH_RE.search(low):
+        month = next(i for i, stem in enumerate(MONTH_STEMS, start=1) if m.group(2).startswith(stem))
+        return past(int(m.group(3)) if m.group(3) else None, month, int(m.group(1)))
+    if m := SHORT_DAY_RE.search(low):
+        month = int(m.group(2))
+        if 1 <= month <= 12:
+            return past(int(m.group(3)) if m.group(3) else None, month, int(m.group(1)))
+    if "позавчера" in low:
+        return today - timedelta(days=2)
+    if "вчера" in low:
+        return today - timedelta(days=1)
+    return None

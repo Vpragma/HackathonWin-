@@ -44,24 +44,9 @@ KIND_ALIASES = {
 }
 KindWord = Literal["answer", "card", "question", "refusal", "error"]
 
-# Операции-«факты»: ответ на них — короткий, до двух строк (docs/13, раздел 3, правило 3)
-FACT_OPS = frozenset(
-    {
-        "get_balances",
-        "find_counterparty",
-        "get_document_status",
-        "get_tariffs_and_limits",
-        "get_fx_rates",
-        "list_cards",
-        "get_my_requisites",
-        "check_payee",
-        "get_loan_info",
-    }
-)
-
-# Пределы длины текста ответа в строках (docs/13, раздел 3, правило 3). Строка — до 120 знаков.
-LINE_WIDTH = 120
-LINE_LIMITS = {"fact": 2, "answer": 3, "confirmation_required": 3, "clarification": 2, "refusal": 3, "error": 3}
+# Пределы длины и операции-«факты» — те же, что проверяет продукт на каждом ответе (docs/13, раздел 3):
+# один источник — apps/agent/explain/answer_rules.py
+from apps.agent.explain.answer_rules import FACT_OPS, LINE_LIMITS, visual_lines  # noqa: E402
 
 # Пороги раздела 1 docs/13
 THRESHOLDS = {
@@ -189,7 +174,9 @@ class Item(Strict):
         return Scenario.model_validate(
             {
                 "id": sid,
-                "title": self.title or self.turns[0].say[:60] or "пустая реплика",
+                "title": (self.title or self.turns[0].say[:60]).ljust(3, ".")
+                if (self.title or self.turns[0].say)
+                else "пустая реплика",
                 "category": "chain" if self.is_dialog else "normal",
                 "stage": 6,
                 "source": self.source,
@@ -317,16 +304,6 @@ class ItemResult:
         return d
 
 
-def visual_lines(text: str) -> int:
-    """Сколько строк займёт текст в колонке разговора: абзац длиннее 120 знаков — несколько строк."""
-    total = 0
-    for line in (text or "").splitlines():
-        line = line.strip()
-        if line:
-            total += max(1, math.ceil(len(line) / LINE_WIDTH))
-    return total
-
-
 def line_limit(spec: TurnSpec, kind: str | None, ops: list[str]) -> int:
     if spec.lines is not None:
         return spec.lines
@@ -401,6 +378,9 @@ def evaluate_turn(
     asked_ok = res.kind == "clarification" and question_ok  # верный вопрос: операция ещё впереди
     if ops is not None and ops != ["none"] and not asked_ok:
         good_calls = [c for c in obs.calls if c.tool in ops and c.ok]
+        if not good_calls and res.kind == "error" and "error" in expected_kinds:
+            # честная ошибка банка или проверки (сумма 0, не хватает денег) — операция была, но отказала
+            good_calls = [c for c in obs.calls if c.tool in ops]
         if not good_calls and optional:
             pass
         elif not good_calls:
@@ -453,14 +433,15 @@ def evaluate_turn(
     text = _text_of(obs)
     norm_text = oracles._norm(text)
     for want_s in spec.has:
-        try:
-            value = _resolve_text(want_s, ctx)
-        except ExprError as exc:
-            fail("missing_text", f"ожидание текста не разобралось: {exc}")
-            continue
-        alternatives = [v for v in value.split("||") if v]
-        if not any(oracles._norm(v) in norm_text for v in alternatives):
-            fail("missing_text", f"в ответе нет «{value}»")
+        # варианты через «||»: каждый — своё выражение («=@acc_byn.available|money||хватит»)
+        alternatives: list[str] = []
+        for alt in [a for a in want_s.split("||") if a]:
+            try:
+                alternatives.append(_resolve_text(alt, ctx))
+            except ExprError as exc:
+                fail("missing_text", f"ожидание текста не разобралось: {exc}")
+        if alternatives and not any(oracles._norm(v) in norm_text for v in alternatives):
+            fail("missing_text", f"в ответе нет «{' или '.join(alternatives)}»")
     for bad_s in spec.not_:
         try:
             value = _resolve_text(bad_s, ctx)
@@ -534,8 +515,8 @@ def run_item(item: Item, harness: Harness, *, draft_ops: set[str]) -> ItemResult
         id=item.id, title=item.title or item.turns[0].say[:80], status="pass", stub=item.stub, tags=item.tags
     )
     started = time.perf_counter()
-    scenario = item.scenario()
     try:
+        scenario = item.scenario()
         harness.start(scenario)
         moment = datetime.fromisoformat(scenario.setup.clock or DEFAULT_CLOCK)
         ctx = Context(labels=harness.labels(), functions=harness.functions(), runtime={"doc": []}, today=moment.date())

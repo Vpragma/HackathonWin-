@@ -12,12 +12,11 @@ test.beforeEach(async ({ request }) => {
 test("новый вид: главный экран, ответ-чтение, карточка подписи, код, путь документа", async ({ page }, info) => {
   await login(page, info);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Ольга Николаевна");
-  if (isMobile(info)) await page.getByRole("button", { name: "Обзор", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Счета" })).toContainText("4 870,40 BYN");
-  await expect(page.getByRole("region", { name: "Ждут вашей подписи" })).toBeVisible();
-  if (isMobile(info)) await snap(page, info, "01b-overview", FOLDER);
-  await openAssistant(page, info);
+  await expect(page.getByLabel("Доступно: 4 870,40 BYN")).toBeVisible();
+  await expect(page.getByRole("region", { name: /Ждут подписи/ })).toBeVisible();
   await snap(page, info, "01-home", FOLDER);
+  await openAssistant(page, info);
+  await snap(page, info, "01b-assistant", FOLDER);
 
   await ask(page, "Сколько у меня денег?");
   await expect(page.locator("article.turn").last()).toContainText("4 870,40 BYN");

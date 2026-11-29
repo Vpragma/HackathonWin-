@@ -206,8 +206,8 @@
   align-self: start;
   padding: 2px var(--space-2);
   border-radius: var(--radius-xs);
-  background: rgb(249 115 22 / 0.16);
-  color: #ffb27a;
+  background: var(--color-on-night-signal-surface);
+  color: var(--color-on-night-signal);
   font-size: var(--text-sm);
   font-weight: var(--weight-bold);
 }
@@ -280,11 +280,11 @@ input.code-entry__input {
 
 input.code-entry__input:focus-visible {
   border-color: var(--color-signal-bright);
-  box-shadow: 0 0 0 3px rgb(249 115 22 / 0.3);
+  box-shadow: var(--shadow-focus);
 }
 
 input.code-entry__input[aria-invalid="true"] {
-  border-color: #ff8a80;
+  border-color: var(--color-on-night-danger);
 }
 
 /* ---------- После подписи: квитанция и путь документа ---------- */
@@ -528,7 +528,7 @@ input.code-entry__input[aria-invalid="true"] {
 }
 
 .phone:not([data-open="true"]) .phone__count.num {
-  color: #ffb27a;
+  color: var(--color-on-night-signal);
   font-weight: var(--weight-bold);
 }
 

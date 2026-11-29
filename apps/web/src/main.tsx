@@ -1,9 +1,9 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-// Токены и общие правила — от дизайнера (apps/web/src/design/), раскладка экранов — наша.
+// Токены и общие правила (apps/web/src/design/): цвета двух тем — themes.css, остальное — tokens.css.
 import "./design/tokens.css";
 import "./design/base.css";
-// Направление дизайна (?theme=chernila|sverka|marshrut|neutral) — модуль дизайнера.
+// Тема оформления: тёмная или светлая, выбор человека запоминается (docs/12-design-v2.md, раздел 2).
 import "./design/theme";
 import "./styles/ui.css";
 import "./styles/shell.css";
@@ -15,6 +15,7 @@ import "./styles/money.css";
 import "./styles/service.css";
 import "./styles/caps.css";
 import "./styles/variant-b.css";
+import "./styles/v2.css";
 import { App } from "./App";
 import { createApi } from "./api";
 import { bankName } from "./bankChoice";

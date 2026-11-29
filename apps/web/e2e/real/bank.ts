@@ -73,21 +73,43 @@ export const isMobile = (info: TestInfo) => info.project.name.includes("mobile")
 export async function login(page: Page, info: TestInfo, profile: "main" | "second" = "main"): Promise<void> {
   await page.goto("/login");
   await page.getByRole("button", { name: profile === "main" ? "Войти как демо-ИП" : "Войти как другой демо-ИП" }).click();
-  await expect(page.getByRole("button", { name: "Выйти" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Меню профиля" })).toBeVisible();
+  // главный счёт крупной суммой: заголовок «Расчётный счёт •• 0001» (между точками и цифрами — неразрывный пробел)
+  await expect(page.getByRole("region", { name: /••\s\d{4}/ })).toBeVisible();
+}
+
+/** Пункт меню профиля в шапке: кто вошёл, «Что умеет помощник», «Пульт сбоев», «Выйти» (docs/12, раздел 2). */
+export async function profileMenu(page: Page): Promise<import("@playwright/test").Locator> {
+  await page.getByRole("button", { name: "Меню профиля" }).click();
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+export async function logout(page: Page): Promise<void> {
+  await (await profileMenu(page)).getByRole("menuitem", { name: "Выйти" }).click();
+}
+
+/** Раздел банка: на большом экране — верхняя строка, на телефоне — нижнее меню; ссылка видна одна. */
+export async function openSection(page: Page, name: string | RegExp): Promise<void> {
+  await page.getByRole("link", { name, exact: typeof name === "string" }).filter({ visible: true }).first().click();
+}
+
+/** Главный экран: остаток, «Ждут подписи», ближайшие платежи. */
+export async function openBank(page: Page, _info?: TestInfo): Promise<void> {
+  await openSection(page, "Главная");
+}
+
+/** Экран помощника: разговор и поле «Сообщение помощнику». */
+export async function openAssistant(page: Page, _info?: TestInfo): Promise<void> {
+  if (await page.getByLabel("Сообщение помощнику").isVisible()) return;
+  await openSection(page, "Помощник");
   await expect(page.getByLabel("Сообщение помощнику")).toBeVisible();
-}
-
-/** На 390 — переключатель «Обзор»: счета, ждущие подписи, ближайшие платежи. */
-export async function openBank(page: Page, info: TestInfo): Promise<void> {
-  if (isMobile(info)) await page.getByRole("button", { name: "Обзор", exact: true }).click();
-}
-
-export async function openAssistant(page: Page, info: TestInfo): Promise<void> {
-  if (isMobile(info)) await page.getByRole("button", { name: "Помощник", exact: true }).click();
 }
 
 /** Реплика в чат и ожидание итога (последняя реплика перестала «работать»). */
 export async function ask(page: Page, text: string): Promise<void> {
+  await openAssistant(page);
   const before = await page.locator("article.turn").count();
   await page.getByLabel("Сообщение помощнику").fill(text);
   await page.getByRole("button", { name: "Отправить", exact: true }).click();

@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import { ask, isMobile, login, openAssistant, openBank, snap } from "./bank";
+import { ask, login, logout, openAssistant, openBank, snap } from "./bank";
 
 // Пункт 3.8: второй банк с другим форматом API. Интернет-банк тот же, помощник тот же — меняется банк:
 // помощник ходит к нему через другой адаптер (/open-api/v2, свои имена полей, деньги числом, свои статусы).
@@ -31,10 +31,10 @@ test("банк Б: вход во второй банк → остаток из �
   await snap(page, info, "01-login-bank-b", FOLDER);
 
   await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
-  await expect(page.getByRole("button", { name: "Выйти" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Меню профиля" })).toBeVisible();
   // имя банка в шапке и остаток — второго банка: 12 640,25 BYN, а не 4 870,40 BYN банка А
   await openBank(page, info);
-  await expect(page.locator(isMobile(info) ? ".mobilebar__name" : ".nav__brand-name")).toHaveText("Учебный банк Б");
+  await expect(page.locator(".topbar__brand-name")).toHaveText("Учебный банк Б");
   await expect(page.getByText(/12\s640,25/).first()).toBeVisible();
   await expect(page.getByText(/4\s870,40/)).toHaveCount(0);
   await snap(page, info, "02-home-bank-b", FOLDER);
@@ -89,10 +89,10 @@ test("банк Б: вход во второй банк → остаток из �
   await expect(page.getByRole("region", { name: "С чем работает" }).locator('li[data-active="true"]')).toContainText("Учебный банк Б");
 
   // 6. выход возвращает к выбору банка; вход в первый банк — снова его данные
-  await page.getByRole("button", { name: "Выйти" }).click();
+  await logout(page);
   await page.getByRole("group", { name: "Банк" }).getByRole("button", { name: "Банк Вежа" }).click();
   await login(page, info);
   await openBank(page, info);
-  await expect(page.locator(isMobile(info) ? ".mobilebar__name" : ".nav__brand-name")).toHaveText("Банк Вежа");
+  await expect(page.locator(".topbar__brand-name")).toHaveText("Банк Вежа");
   await expect(page.getByText(/12\s640,25/)).toHaveCount(0);
 });
