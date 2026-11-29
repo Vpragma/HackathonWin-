@@ -8,6 +8,7 @@ from decimal import Decimal
 from apps.agent import texts
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import OpContext, OpResult
+from apps.agent.tools.rules import rule_checks
 from apps.agent.tools.wave2.common import check, money
 from apps.common.bank import Account, BankError, BankErrorCode, Counterparty, PaymentDraftInput, Precheck
 from apps.common.money import q
@@ -49,6 +50,8 @@ async def precheck_or_error(ctx: OpContext, draft: PaymentDraftInput, account: A
     result.checks.append(check("balance_with_fee", "passed", [f_avail.id, f_total.id], **values))
     if cp.is_new:
         result.checks.append(check("new_payee", "warning"))
+    # свои правила человека (операция 32) — как и в обычном платеже: предупреждение в карточке, решает человек
+    result.checks += await rule_checks(ctx, cp, draft.amount, q(pre.available - pre.total_debit))
     result.fact_ids += [f_avail.id, f_total.id]
     return pre, ev
 

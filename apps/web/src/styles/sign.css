@@ -684,4 +684,19 @@ input.code-entry__input[aria-invalid="true"] {
   .phone:not([data-has="true"]):not([data-open="true"]) {
     display: none;
   }
+
+  /* Свёрнутый «телефон» на узком экране — значок без подписи: с подписью плашка закрывала «Отменить платёж»
+     в карточке подписи. Название остаётся для экранных читалок. */
+  .phone:not([data-open="true"]) .phone__title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .phone:not([data-open="true"]) .phone__head {
+    padding: 0 var(--space-3);
+  }
 }

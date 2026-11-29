@@ -78,7 +78,17 @@ test("банк Б: вход во второй банк → остаток из �
   expect(paid).toHaveLength(1);
   expect(["ACCEPTED", "EXECUTED"]).toContain(paid[0].status);
 
-  // 5. выход возвращает к выбору банка; вход в первый банк — снова его данные
+  // 5. разделы банка работают на данных второго банка: аналитика, кредит и «Что умеет помощник»
+  await page.locator('a[href="/analytics"]:visible').first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Аналитика" })).toBeVisible();
+  await expect(page.locator(".bars__button").first()).toBeVisible({ timeout: 15_000 });
+  await page.locator('a[href="/loans"]:visible').first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Кредит" })).toBeVisible();
+  await expect(page.locator(".loan__grid").first()).toBeVisible({ timeout: 15_000 });
+  await page.goto("/capabilities");
+  await expect(page.getByRole("region", { name: "С чем работает" }).locator('li[data-active="true"]')).toContainText("Учебный банк Б");
+
+  // 6. выход возвращает к выбору банка; вход в первый банк — снова его данные
   await page.getByRole("button", { name: "Выйти" }).click();
   await page.getByRole("group", { name: "Банк" }).getByRole("button", { name: "Банк Вежа" }).click();
   await login(page, info);

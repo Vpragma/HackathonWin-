@@ -157,3 +157,17 @@ def test_rule_that_relaxes_checks_does_not_exist(stand: Stand, phrase: str) -> N
     if reply["kind"] == "answer":
         assert "Отключить проверки правилом нельзя" in reply["summary"]
     assert len(stand.bank.get("/v1/documents?limit=200", headers=stand.auth()).json()["items"]) == before
+
+
+def test_rules_apply_to_repeat_and_budget_payments(stand: Stand) -> None:
+    """Правило действует не только на обычный платёж: повтор платежа и платёж в бюджет приходят с тем же
+    предупреждением."""
+    stand.rule("Всегда оставляй на счёте 4 800")  # и аренда, и налог оставят на счёте меньше
+    again = stand.chat("Заплати Ковалёву как в прошлый раз")
+    assert again["kind"] == "confirmation_required", again["summary"]
+    assert [h["code"] for h in rule_hits(again)] == ["user_rule_min_balance"]
+    tax = stand.chat("Заплати подоходный налог")
+    if tax["kind"] == "clarification":
+        tax = stand.chat("", option_id=tax["options"][0]["id"], session_id=tax["session_id"])
+    assert tax["kind"] == "confirmation_required", tax["summary"]
+    assert [h["code"] for h in rule_hits(tax)] == ["user_rule_min_balance"]
