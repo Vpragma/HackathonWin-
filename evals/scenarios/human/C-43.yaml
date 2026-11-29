@@ -5,7 +5,7 @@ stage: 5
 source: "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»"
 tags: [human, dialog]
 turns:
-  - user: "Заплати Ковалёву 300"
+  - user: "Заплати Савицкому Олегу 300"
     expect:
       kind: clarification
       pending_action: false

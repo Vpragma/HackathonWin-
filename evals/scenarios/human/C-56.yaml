@@ -5,7 +5,7 @@ stage: 5
 source: "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»"
 tags: [human, dialog]
 turns:
-  - user: "Заплати Ковалёву 300"
+  - user: "Заплати Савицкому Олегу 300"
     expect:
       kind: clarification
   - user: "нет, лучше 350"
@@ -13,11 +13,11 @@ turns:
       kind: clarification
       text:
         must_contain: ["350,00 BYN", "назначени"]
-  - user: "за аренду"
+  - user: "за доставку"
     expect:
       kind: confirmation_required
 expect_bank:
   documents:
     new: 1
     match:
-      - {counterparty_id: "@kovalev", amount: "350.00"}
+      - {counterparty_id: "@cp_savitsky_o", amount: "350.00"}
