@@ -20,7 +20,7 @@ import httpx
 from fastapi import APIRouter, FastAPI, Header, Request
 from fastapi.responses import JSONResponse
 
-from apps.telegram.bot import CHANNEL, Bot, Handler, TelegramApi, text
+from apps.telegram.bot import CHANNEL, BankActions, Bot, Handler, TelegramApi, text
 from apps.telegram.links import Binding, LinkStore
 
 router = APIRouter(prefix="/v1/channels/telegram", tags=["telegram"])
@@ -48,7 +48,10 @@ async def link(request: Request, authorization: str | None = Header(default=None
     ident = await identify(request, authorization)
     if isinstance(ident, JSONResponse):
         return ident
-    binding = Binding(ident.client_id, ident.user_label, ident.client_name, ident.access_token)
+    from apps.agent.gateway.factory import CURRENT_BANK
+
+    binding = Binding(ident.client_id, ident.user_label, ident.client_name, ident.access_token,
+                      bank=CURRENT_BANK.get())  # fmt: skip
     code, expires = state.links.issue(binding, request.app.state.agent.clock.now())
     url = f"https://t.me/{state.bot.username}?start={code}" if state.bot.username else None
     return {"code": code, "expires_at": expires.isoformat(), "url": url}
@@ -82,6 +85,22 @@ def agent_chat_for(app: FastAPI):
     return chat
 
 
+def bank_actions_for(app: FastAPI) -> BankActions:
+    """Действия бота в банке от имени привязанного человека: тот же пропуск, канал telegram. Денег не двигают."""
+    import secrets
+
+    def gateway(binding: Binding):  # noqa: ANN202 — шлюз банка этого человека
+        return app.state.agent.connector.gateway(binding.access_token, channel=CHANNEL, bank=binding.bank)
+
+    async def link_phone(binding: Binding, chat_id: int) -> bool:
+        return await gateway(binding).link_phone(chat_id, idempotency_key="tg_link_" + secrets.token_hex(8))
+
+    async def revoke_codes(binding: Binding) -> int:
+        return await gateway(binding).void_codes(idempotency_key="tg_revoke_" + secrets.token_hex(8))
+
+    return BankActions(link_phone=link_phone, revoke_codes=revoke_codes)
+
+
 def install(
     app: FastAPI,
     *,
@@ -98,7 +117,7 @@ def install(
     if token:
         names = {"product_name": settings.product_name, "bank_name": settings.bank_name}
         handler = Handler(links, agent_chat_for(app), web_url=settings.web_url, names=names,
-                          clock=app.state.agent.clock.now)  # fmt: skip
+                          clock=app.state.agent.clock.now, bank=bank_actions_for(app))  # fmt: skip
         bot = Bot(TelegramApi(token, transport=transport), handler)
     app.state.telegram = TelegramState(links=links, bot=bot)
     app.include_router(router)

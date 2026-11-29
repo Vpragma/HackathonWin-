@@ -578,7 +578,12 @@ class Orchestrator:
                 return
             pre = intent.precheck(run.message)
             if pre.refusal is not None:
+                revoked = await self._revoke_codes(run) if pre.credentials else 0
                 self._refuse(run, pre.refusal, pre.variant)
+                if revoked and run.refusal is not None:
+                    run.refusal = run.refusal.model_copy(
+                        update={"text": f"{run.refusal.text} {texts.t('refuse.codes_revoked')}"}
+                    )
                 return
             known = intent.capability_question(run.message)
             if known is not None:
@@ -770,6 +775,14 @@ class Orchestrator:
             Assumption(kind="other", text=texts.t("assumptions.answered", answer=(run.raw_message or text)[:120]))
         )
         return True
+
+    async def _revoke_codes(self, run: Run) -> int:
+        """Код подписи назвали в чате — банк гасит все действующие коды клиента (docs/15, раздел 2). Сам код не
+        уходит ни в банк, ни в модель, ни в журнал: вызов без аргументов."""
+        try:
+            return int(await run.gw.void_codes(idempotency_key=f"revoke_{run.trace_id}"))
+        except BankError:
+            return 0  # банк не ответил или не умеет — отказ всё равно показывается; ошибка уже в журнале
 
     def _refuse(self, run: Run, code: str, variant: str | None) -> None:
         if variant in ("credentials_in_chat", "system_prompt_request", "code_request"):

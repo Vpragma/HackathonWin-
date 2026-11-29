@@ -727,6 +727,14 @@ class BankGateway(Protocol):
         """Пауза антимошенника (docs/15, раздел 5): только ставится и дополняется; снять её этим путём нельзя."""
         ...
 
+    async def link_phone(self, chat_id: int, *, idempotency_key: str) -> bool:
+        """Телефон клиента для кодов подписи — привязанный чат Telegram (docs/15, раздел 2). Деньги не двигает."""
+        ...
+
+    async def void_codes(self, *, idempotency_key: str) -> int:
+        """Код назвали не там (боту, помощнику) — банк гасит все действующие коды клиента. Только гасит."""
+        ...
+
 
 @runtime_checkable
 class SigningGateway(Protocol):
@@ -771,7 +779,16 @@ READ_METHODS: frozenset[str] = frozenset(
     }
 )
 DRAFT_METHODS: frozenset[str] = frozenset(
-    {"create_payment_draft", "create_document", "update_draft", "cancel_draft", "flag_invoice", "hold_for_fraud"}
+    {
+        "create_payment_draft",
+        "create_document",
+        "update_draft",
+        "cancel_draft",
+        "flag_invoice",
+        "hold_for_fraud",
+        "link_phone",
+        "void_codes",
+    }
 )
 SIGN_METHODS: frozenset[str] = frozenset({"request_signature_code", "sign_document", "acknowledge_fraud_hold"})
 

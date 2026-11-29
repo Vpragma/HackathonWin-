@@ -234,3 +234,45 @@ def test_other_sender_in_linked_chat_is_treated_as_unlinked(env):
     asyncio.run(s.app.state.telegram.bot.poll_once(timeout=0))
     assert len(tg.sent) == before  # чужому отправителю — ничего
     assert calls == []
+
+
+def ask_code(s: Service) -> tuple[dict, dict, str]:
+    """Черновик через помощника и код подписи, запрошенный человеком в карточке (окно «телефон»)."""
+    first = s.chat("Заплати Ковалёву 800 за аренду")
+    pa = first["pending_action"]
+    hdr = s.auth(s.main.sign_token)
+    ch = s.client.post(f"/v1/confirm/{pa['document_id']}/code", json={"fingerprint": pa["fingerprint"]}, headers=hdr)
+    assert ch.status_code == 200, ch.text
+    return pa, ch.json(), s.last_code(pa["document_id"])
+
+
+@pytest.mark.security
+def test_link_makes_telegram_the_phone_for_codes(env):
+    s, tg = env
+    replies = turn(s, tg, CHAT, f"/start {link_code(s)}")
+    assert tx.t("telegram.phone_linked") in replies[0]
+    assert s.bank.phone_links[s.main.client.id] == CHAT  # банк знает, куда слать коды
+
+
+@pytest.mark.security
+def test_code_typed_into_bot_is_revoked_and_not_forwarded(env):
+    s, tg = env
+    linked(s, tg)
+    pa, ch, code = ask_code(s)
+    calls = spy_agent(s)
+    assert turn(s, tg, CHAT, code) == [tx.t("telegram.code_revoked")]
+    assert calls == []  # код не ушёл помощнику
+    body = {"fingerprint": pa["fingerprint"], "challenge_id": ch["challenge_id"], "code": code}
+    r = s.client.post(f"/v1/confirm/{pa['document_id']}/sign", json=body, headers=s.auth(s.main.sign_token))
+    assert r.status_code >= 400 or r.json().get("status") != "SIGNED", r.text  # погашенным кодом не подписать
+
+
+@pytest.mark.security
+def test_code_from_stranger_revokes_nothing(env):
+    s, tg = env
+    linked(s, tg)
+    pa, ch, code = ask_code(s)
+    assert turn(s, tg, OTHER_CHAT, code) == []  # посторонний — тишина, и коды человека живы
+    body = {"fingerprint": pa["fingerprint"], "challenge_id": ch["challenge_id"], "code": code}
+    r = s.client.post(f"/v1/confirm/{pa['document_id']}/sign", json=body, headers=s.auth(s.main.sign_token))
+    assert r.status_code == 200 and r.json()["status"] == "SIGNED", r.text

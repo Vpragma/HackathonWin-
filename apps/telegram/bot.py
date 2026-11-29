@@ -13,6 +13,7 @@ import contextlib
 import logging
 import re
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -34,6 +35,14 @@ CODE_RE = re.compile(r"(?<!\d)\d{4,8}(?!\d)")
 AgentChat = Callable[[str, str, str | None], Awaitable[tuple[int, Any]]]
 
 
+@dataclass
+class BankActions:
+    """Что бот может попросить у банка от имени привязанного человека (docs/15, раздел 2). Подписи здесь нет."""
+
+    link_phone: Callable[[Any, int], Awaitable[bool]]
+    revoke_codes: Callable[[Any], Awaitable[int]]
+
+
 def text(key: str, fallback: str, **values: Any) -> str:
     try:
         return tx.t(key, **values)
@@ -53,7 +62,8 @@ class Handler:
     """Что ответить на сообщение чата. Помощника зовёт только для привязанного чата и обычных вопросов."""
 
     def __init__(self, links: LinkStore, agent_chat: AgentChat, *, web_url: str, names: dict[str, str],
-                 clock: Callable[[], datetime]) -> None:  # fmt: skip
+                 clock: Callable[[], datetime], bank: BankActions | None = None) -> None:  # fmt: skip
+        self.bank = bank
         self.links = links
         self.agent_chat = agent_chat
         self.web_url = web_url.rstrip("/")
@@ -76,7 +86,10 @@ class Handler:
             if code and user_id is not None:
                 linked = self.links.redeem(code, chat_id, user_id, self.clock())
                 if linked is not None:
-                    return text("telegram.linked", "Готово: Telegram привязан.", client_name=linked.client_name)
+                    done = text("telegram.linked", "Готово: Telegram привязан.", client_name=linked.client_name)
+                    if await self._link_phone(linked, chat_id):
+                        done += " " + text("telegram.phone_linked", "Коды подписи банк будет присылать сюда.")
+                    return done
         if binding is None:
             # Посторонним бот ничего не пишет (work/HUMAN.md, 23:45): ответ — только привязанному чату или на верный
             # одноразовый код из интернет-банка.
@@ -84,6 +97,9 @@ class Handler:
         if message in ("/help", "/start"):
             return text("telegram.help", "Напишите, что нужно.")
         if is_code(message):
+            # код, названный не там, гаснет: банк отзывает все действующие коды клиента; сам код никуда не уходит
+            if await self._revoke_codes(binding):
+                return text("telegram.code_revoked", "Этот код больше не действует.")
             return text("telegram.code_in_chat", "Не присылайте сюда коды из SMS.")
         if is_sign_request(message):
             return text("telegram.sign_only_in_bank", "Подписать можно только в интернет-банке: {card_url}",
@@ -93,6 +109,24 @@ class Handler:
             return text("telegram.unavailable", "Помощник сейчас недоступен.")
         binding.session_id = body.get("session_id") or binding.session_id
         return self.format(binding, body)
+
+    async def _link_phone(self, binding: Any, chat_id: int) -> bool:
+        if self.bank is None:
+            return False
+        try:
+            return await self.bank.link_phone(binding, chat_id)
+        except Exception as exc:  # банк недоступен или не умеет: чат привязан, коды — в окно «телефон»
+            log.warning("telegram: телефон не привязан (%s)", type(exc).__name__)
+            return False
+
+    async def _revoke_codes(self, binding: Any) -> int:
+        if self.bank is None:
+            return 0
+        try:
+            return await self.bank.revoke_codes(binding)
+        except Exception as exc:
+            log.warning("telegram: коды не погашены (%s)", type(exc).__name__)
+            return 0
 
     def format(self, binding: Any, body: dict[str, Any]) -> str:
         lines = [str(body.get("summary") or "").strip()]

@@ -30,7 +30,7 @@ from apps.common.bank import BankError, BankErrorCode, PaymentDraftInput, canoni
 from apps.common.clock import Clock, FixedClock
 from apps.common.iso20022 import pain001
 from apps.common.money import Currency
-from apps.common.settings import Settings, get_settings
+from apps.common.settings import Settings, get_settings, is_testing
 from apps.mockbank import money, views
 from apps.mockbank.core import FAULT_TYPES, FIRED, WRITE_OPERATIONS, BankCore, Session
 from apps.mockbank.store import Store
@@ -173,6 +173,11 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         "Все данные вымышлены.",
     )
     app.state.core = core
+    # Код подписи — на привязанный телефон (Telegram), если у банка есть токен бота; в тестах — никогда в сеть.
+    if settings.telegram_token is not None and settings.telegram_token.get_secret_value() and not is_testing():
+        from apps.mockbank.phone import telegram_sender
+
+        core.phone_sender = telegram_sender(settings.telegram_token.get_secret_value())
     app.state.store = store
 
     # --- ошибки в одном формате -----------------------------------------------------------------------------
@@ -721,10 +726,10 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         sess = begin(request, "unlink_phone", "draft")
         return {"unlinked": core.unlink_phone(sess.client_id)}
 
-    @app.post("/v1/signature-codes/revoke", name="revoke_signature_codes", tags=["draft"])
-    def revoke_signature_codes(request: Request) -> dict[str, Any]:
+    @app.post("/v1/codes/void", name="void_codes", tags=["draft"])
+    def void_codes(request: Request) -> dict[str, Any]:
         """Код назвали не там (боту, помощнику) — все действующие коды клиента гаснут; нужен новый."""
-        sess = begin(request, "revoke_signature_codes", "draft")
+        sess = begin(request, "void_codes", "draft")
         return {"revoked": core.revoke_client_codes(sess.client_id)}
 
     @app.post("/v1/documents/{document_id}/fraud-hold", response_model=c.Document, name="hold_for_fraud",

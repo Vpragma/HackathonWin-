@@ -42,3 +42,12 @@ class BankBWire:
 
 class BankBGateway(BankBWire, BankAGatewayMoney):
     """`BankGateway` банка Б: чтение и черновики по пропуску человека."""
+
+
+async def _not_in_bank_b(*_args: object, **_kwargs: object) -> None:
+    raise BankError(BankErrorCode.BANK_UNAVAILABLE, "Банк Б не присылает коды подписи в Telegram")
+
+
+# Банк Б кодов в Telegram не шлёт и гасить коды по просьбе не умеет: честный отказ, а не вызов в пустоту.
+BankBGateway.link_phone = _not_in_bank_b  # type: ignore[method-assign,assignment]
+BankBGateway.void_codes = _not_in_bank_b  # type: ignore[method-assign,assignment]

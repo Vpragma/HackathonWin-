@@ -168,6 +168,7 @@ class MemoryBank:
         self._tokens: dict[str, tuple[str, Scope]] = {}
         self._idem: dict[tuple[str, str, str], _Idem] = {}
         self._challenges: dict[str, _Challenge] = {}
+        self.phone_links: dict[str, int] = {}  # клиент → чат Telegram, куда банк шлёт коды (docs/15, раздел 2)
         self.fraud_pause_s = 60  # пауза антимошенника после ответа человека (как HW_FRAUD_PAUSE_S у банка)
         self._doc_seq = itertools.count(57)
         self._id_seq = itertools.count(1)
@@ -910,6 +911,23 @@ class MemoryGateway:
         else:
             doc.fraud_hold.signals = sorted({*doc.fraud_hold.signals, *signals})
         return self._copy(doc)
+
+    async def link_phone(self, chat_id: int, *, idempotency_key: str) -> bool:
+        """Телефон клиента — один: новая привязка заменяет прежнюю."""
+        client = self._client("link_phone")
+        self.bank.phone_links[client.profile.id] = int(chat_id)
+        return True
+
+    async def void_codes(self, *, idempotency_key: str) -> int:
+        """Все действующие коды клиента гаснут: код назвали не там."""
+        client = self._client("void_codes")
+        mine = set(client.documents)
+        n = 0
+        for ch in self.bank._challenges.values():
+            if ch.document_id in mine and not ch.used and not ch.revoked:
+                ch.revoked = True
+                n += 1
+        return n
 
 
 def _name_score(needle: str, name: str) -> float:

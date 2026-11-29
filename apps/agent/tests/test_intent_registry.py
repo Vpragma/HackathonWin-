@@ -72,3 +72,14 @@ def test_question_gives_the_model_no_draft_tool(text: str) -> None:
 )
 def test_request_opens_exactly_its_draft(text: str, op: str) -> None:
     assert op in allowed_drafts(text), (text, allowed_drafts(text))
+
+
+def test_invoice_question_is_not_a_batch_payment():
+    """haiku-3, H-252: «входящие счета со сроком до пятницы» — вопрос; пакет платежей без просьбы оплатить не даётся."""
+    from apps.agent.core.intent import allowed_drafts
+
+    assert "create_payment_batch" not in allowed_drafts("входящие счета со сроком до пятницы")
+    assert "create_payment_batch" not in allowed_drafts("покажи все счета")
+    for asked in ("Оплати всё со сроком до пятницы, но оставь 2 000", "оплати их все сразу", "закрой все счета до пятницы",
+                  "оплати мне все входящие счета"):  # fmt: skip
+        assert "create_payment_batch" in allowed_drafts(asked), asked

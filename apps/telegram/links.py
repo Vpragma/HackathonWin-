@@ -23,6 +23,7 @@ class Binding:
     session_id: str | None = None
     last_card_url: str | None = None
     telegram_user_id: int | None = None  # кто именно привязал: сообщения от других отправителей — как без привязки
+    bank: str | None = None  # банк, в который человек вошёл, когда нажал «Привязать Telegram»
 
 
 @dataclass
@@ -58,6 +59,7 @@ class LinkStore:
                 client_name=pending.binding.client_name,
                 access_token=pending.binding.access_token,
                 telegram_user_id=user_id,
+                bank=pending.binding.bank,
             )
             self._chats[chat_id] = binding
             return binding

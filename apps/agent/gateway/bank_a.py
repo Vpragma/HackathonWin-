@@ -334,3 +334,13 @@ class BankAGateway(HttpBank):
             idempotency_key=idempotency_key,
         )
         return self._one(Document, payload)
+
+    async def link_phone(self, chat_id: int, *, idempotency_key: str) -> bool:
+        payload = await self._request(
+            "POST", "/phone/telegram", json={"chat_id": int(chat_id)}, idempotency_key=idempotency_key
+        )
+        return bool(isinstance(payload, dict) and payload.get("linked"))
+
+    async def void_codes(self, *, idempotency_key: str) -> int:
+        payload = await self._request("POST", "/codes/void", idempotency_key=idempotency_key)
+        return int(payload.get("revoked", 0)) if isinstance(payload, dict) else 0

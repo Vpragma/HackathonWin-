@@ -231,8 +231,12 @@
           "type": "string"
         },
         "delivered_to": {
-          "const": "phone",
           "default": "phone",
+          "description": "Куда ушёл код: окно «телефон» или привязанный Telegram (docs/15, раздел 2)",
+          "enum": [
+            "phone",
+            "telegram"
+          ],
           "title": "Delivered To",
           "type": "string"
         },
