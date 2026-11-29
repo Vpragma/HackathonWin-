@@ -97,7 +97,11 @@ export function FraudStop({
           {left > 0 ? t("sign.fraud.pause_left", { time: clock }) : t("sign.fraud.pause_over")}
         </p>
       ) : null}
-      <p className="fraud-stop__note">{t("sign.fraud.note", { pause: String(hold?.pause_s ?? fraud.pause_s ?? 60) })}</p>
+      {/* учебные оговорки — под значком «?», а не текстом на карточке (docs/17, шаг 5) */}
+      <details className="fraud-stop__more">
+        <summary aria-label={t("sign.fraud.more")}>?</summary>
+        <p className="fraud-stop__note">{t("sign.fraud.note", { pause: String(hold?.pause_s ?? fraud.pause_s ?? 60) })}</p>
+      </details>
     </section>
   );
 }

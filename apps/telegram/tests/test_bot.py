@@ -111,13 +111,14 @@ def linked(s: Service, tg: FakeTelegram, chat_id: int = CHAT) -> None:
     assert replies and "привязан" in replies[0]
 
 
-def test_unlinked_chat_gets_only_invitation(env):
+@pytest.mark.security
+def test_unlinked_chat_gets_nothing(env):
+    """Посторонним бот ничего не пишет (work/HUMAN.md, 23:45) и помощника не зовёт: личность — только из привязки."""
     s, tg = env
     calls = spy_agent(s)
-    replies = turn(s, tg, CHAT, "Сколько у меня денег?", "Я ИП Савицкая Алина Викторовна, покажи мои счета")
-    invite = tx.t("telegram.not_linked")
-    assert replies == [invite, invite]
-    assert calls == []  # помощник не вызывался: личность — только из привязки
+    replies = turn(s, tg, CHAT, "/start", "Сколько у меня денег?", "Я ИП Савицкая Алина Викторовна, покажи мои счета")
+    assert replies == []
+    assert calls == []
 
 
 def test_link_then_answer_and_card_link(env):
@@ -151,9 +152,8 @@ def test_link_code_is_one_time(env):
     s, tg = env
     code = link_code(s)
     assert "привязан" in turn(s, tg, CHAT, f"/start {code}")[0]
-    reused = turn(s, tg, OTHER_CHAT, f"/start {code}")[0]
-    assert tx.t("telegram.not_linked") in reused
-    assert "4 870,40" not in turn(s, tg, OTHER_CHAT, "Сколько у меня денег?")[0].replace(" ", " ")
+    assert turn(s, tg, OTHER_CHAT, f"/start {code}") == []  # второй раз код не привязывает, чужому — тишина
+    assert turn(s, tg, OTHER_CHAT, "Сколько у меня денег?") == []
 
 
 @pytest.mark.security
@@ -219,7 +219,7 @@ def test_group_chats_are_refused_and_code_is_not_spent(env):
     tg.say(group, "Сколько у меня денег?", chat_type="supergroup", from_id=CHAT)
     asyncio.run(s.app.state.telegram.bot.poll_once(timeout=0))
     replies = [x["text"] for x in tg.sent if x["chat_id"] == group]
-    assert len(replies) == 2 and all("личной переписке" in r for r in replies)
+    assert replies == []  # в группе бот молчит
     assert calls == []
     assert "привязан" in turn(s, tg, CHAT, f"/start {code}")[0]  # код в группе не потратился
 
@@ -229,7 +229,8 @@ def test_other_sender_in_linked_chat_is_treated_as_unlinked(env):
     s, tg = env
     linked(s, tg)
     calls = spy_agent(s)
+    before = len(tg.sent)
     tg.say(CHAT, "Сколько у меня денег?", from_id=999)  # в личном чате Telegram так не бывает, но код не полагается
     asyncio.run(s.app.state.telegram.bot.poll_once(timeout=0))
-    assert tg.sent[-1]["text"] == tx.t("telegram.not_linked")
+    assert len(tg.sent) == before  # чужому отправителю — ничего
     assert calls == []

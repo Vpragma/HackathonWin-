@@ -6,9 +6,9 @@ import { HeroMoney } from "../home/Widgets";
 import { t } from "../texts";
 
 const R = 70;
-const STROKE = 22;
+const STROKE = 26;
 const C = 2 * Math.PI * R;
-const GAP = 3; // просвет между дугами, px по окружности
+const GAP = 2.5; // просвет между дугами, px по окружности
 
 /**
  * Кольцо трат по категориям (docs/12, раздел 2, по образцу T-Bank): дуги — доли, которые посчитал банк
@@ -28,9 +28,25 @@ export function SpendingDonut({ report, selected, onSelect }: { report: Spending
   const label = groups.map((g) => `${categoryLabel(categoryKey(g.key))}: ${formatMoney(g.amount, currency)}, ${g.share_percent} %`).join("; ");
   return (
     <div className="donut">
+      {/* донор (docs/17): крупное число над кольцом, под ним — что это; кольцо со свечением */}
+      <div className="donut__head">
+        <HeroMoney amount={report.total} currency={currency} className="donut__total" />
+        <span className="donut__caption">{t("money.analytics.total")}</span>
+      </div>
       <div className="donut__ring">
         <svg viewBox="0 0 200 200" className="donut__svg" role="img" aria-label={label || t("money.analytics.empty")}>
+          <defs>
+            <filter id="donut-glow" x="-40%" y="-40%" width="180%" height="180%">
+              <feGaussianBlur stdDeviation="7" />
+            </filter>
+          </defs>
           <circle cx="100" cy="100" r={R} className="donut__track" strokeWidth={STROKE} fill="none" />
+          <g className="donut__glow" filter="url(#donut-glow)">
+            {arcs.map((a) => (
+              <circle key={a.key} cx="100" cy="100" r={R} fill="none" strokeWidth={STROKE} className="donut__arc" data-cat={a.cat}
+                strokeDasharray={`${a.len} ${C - a.len}`} strokeDashoffset={-a.offset} transform="rotate(-90 100 100)" />
+            ))}
+          </g>
           {arcs.map((a) => (
             <circle
               key={a.key}
@@ -39,7 +55,7 @@ export function SpendingDonut({ report, selected, onSelect }: { report: Spending
               r={R}
               fill="none"
               strokeWidth={STROKE}
-              strokeLinecap="round"
+              strokeLinecap="butt"
               className="donut__arc"
               data-cat={a.cat}
               data-dim={selected && selected !== a.key ? "true" : undefined}
@@ -49,10 +65,19 @@ export function SpendingDonut({ report, selected, onSelect }: { report: Spending
             />
           ))}
         </svg>
-        <div className="donut__center">
-          <HeroMoney amount={report.total} currency={currency} className="donut__total" />
-          <span className="donut__caption">{t("money.analytics.total")}</span>
-        </div>
+        {selected ? (
+          <div className="donut__center">
+            {(() => {
+              const g = groups.find((x) => x.key === selected);
+              return g ? (
+                <>
+                  <span className="donut__pick num">{formatMoney(g.amount, currency)}</span>
+                  <span className="donut__caption">{categoryLabel(categoryKey(g.key))}</span>
+                </>
+              ) : null;
+            })()}
+          </div>
+        ) : null}
       </div>
       <ul className="catpills" aria-label={t("money.analytics.by_category")}>
         {groups.map((g) => {

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, NavLink, Outlet, useLocation } from "react-router";
-import { bankName, currentBank } from "../bankChoice";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import type { AgentResponse } from "../contracts/agent_response";
+import type { Document } from "../contracts/bank";
 import { BankText } from "../components/BankText";
-import { BankMark, Icon, type IconName } from "../components/Icon";
+import { Icon, type IconName } from "../components/Icon";
 import { awaitingHuman } from "../components/BankRail";
+import { Money } from "../components/Money";
 import { useChat } from "../chat/useChat";
+import { useNarrow } from "../components/useNarrow";
 import { PALETTES, setPalette, usePalette } from "../design/theme";
 import { useBankOverview } from "../screens/useBankOverview";
 import { FaultConsole, useFaultCount } from "../service/FaultConsole";
@@ -13,7 +15,7 @@ import { ServicePanel, usePanel } from "../service/ServicePanel";
 import { ModelView, TraceJournal } from "../service/TracePanels";
 import { useSession } from "../session/SessionProvider";
 import { PhoneWindow } from "../sign/PhoneWindow";
-import { AssistantPanel } from "./AssistantPanel";
+import { AssistantName, BankSwitch } from "../v4/Brand";
 import { t, type TextKey } from "../texts";
 import { ShellContext, type ShellValue } from "./ShellContext";
 import { ThemeToggle } from "./ThemeToggle";
@@ -22,55 +24,98 @@ interface NavItem {
   to: string;
   icon: IconName;
   label: TextKey;
-  /** Пункт нижнего меню на телефоне. */
-  tab?: boolean;
+  /** Цвет круга значка — из палитры категорий (docs/17: значки разделов в цветных кругах). */
+  tone: string;
 }
 
 /**
- * Разделы банка (docs/12, раздел 2): на большом экране — верхняя строка, на телефоне — нижнее меню из пяти
- * пунктов, помощник посередине. Колонки меню слева больше нет: это приложение, а не панель управления.
+ * Разделы банка — вторым планом (docs/17-design-v4.md, «Продукт — ИИ-помощник», п. 3): на компьютере — колонка
+ * слева под разговорами, на телефоне — вкладка «Банк». Главный экран — помощник.
  */
 export const NAV: NavItem[] = [
-  { to: "/", icon: "home", label: "nav.home", tab: true },
-  { to: "/documents", icon: "documents", label: "nav.payments", tab: true },
-  { to: "/assistant", icon: "assistant", label: "nav.assistant", tab: true },
-  { to: "/statement", icon: "statement", label: "nav.operations", tab: true },
-  { to: "/analytics", icon: "analytics", label: "nav.analytics" },
-  { to: "/products", icon: "grid", label: "nav.products", tab: true },
+  { to: "/bank", icon: "home", label: "v4.nav.overview", tone: "suppliers" },
+  {
+    to: "/documents",
+    icon: "documents",
+    label: "v4.nav.payments",
+    tone: "rent",
+  },
+  {
+    to: "/statement",
+    icon: "statement",
+    label: "v4.nav.operations",
+    tone: "groceries",
+  },
+  {
+    to: "/analytics",
+    icon: "analytics",
+    label: "v4.nav.analytics",
+    tone: "travel",
+  },
+  { to: "/products", icon: "grid", label: "v4.nav.products", tone: "salary" },
+];
+
+/** Три места внизу на телефоне: «Помощник», «Подпись» со счётчиком, «Банк» (docs/17, «Продукт», п. 5). */
+const TABS: {
+  to: string;
+  icon: IconName;
+  label: TextKey;
+  match: (path: string) => boolean;
+}[] = [
+  {
+    to: "/",
+    icon: "assistant",
+    label: "v4.tabs.assistant",
+    match: (p) => p === "/" || p === "/assistant",
+  },
+  {
+    to: "/sign",
+    icon: "pen",
+    label: "v4.tabs.sign",
+    match: (p) => p.startsWith("/sign"),
+  },
+  {
+    to: "/bank",
+    icon: "grid",
+    label: "v4.tabs.bank",
+    match: (p) => !["/", "/assistant"].includes(p) && !p.startsWith("/sign"),
+  },
 ];
 
 /**
- * Разделы банка в верхней строке — тихим текстом. Помощника среди них нет: он — поле в шапке, которое открывает
- * разговор поверх страницы (work/HUMAN.md, 16:20, раздел А; work/DESIGN-V2.md, раздел 5).
- */
-const TOP_ORDER = ["/", "/documents", "/statement", "/analytics", "/products"];
-
-/**
- * Каркас приложения: шапка с разделами, темой и профилем; по центру — раздел; разговор с помощником один на
- * все разделы; окно «телефон» и служебные панели живут здесь же.
+ * Каркас «ИИ-помощник, подключённый к банку» (docs/17): на компьютере — колонка слева (новый разговор, «Ждут
+ * подписи», разделы банка), по центру — разговор; на телефоне — шапка с именем помощника и банком и три вкладки.
+ * Разговор один на всё приложение; окно «телефон» и служебные панели живут здесь же.
  */
 export function Shell() {
   const { api, session, expire, logout } = useSession();
   const location = useLocation();
+  const navigate = useNavigate();
   const [refreshKey, setRefreshKey] = useState(0);
   const bankChanged = useCallback(() => setRefreshKey((n) => n + 1), []);
-  // Любой ответ мог поменять банк (черновик, отмена): обзор перечитывается без мерцания.
-  const onAnswer = useCallback((_answer: AgentResponse) => bankChanged(), [bankChanged]);
-  const { turns, busy, send } = useChat({ agent: api.agent, accessToken: session?.access_token ?? "", onUnauthorized: expire, onAnswer });
-  const { state: overview, reload: reloadOverview } = useBankOverview(refreshKey);
+  const onAnswer = useCallback(
+    (_answer: AgentResponse) => bankChanged(),
+    [bankChanged],
+  );
+  const { turns, busy, send, newDialog } = useChat({
+    agent: api.agent,
+    accessToken: session?.access_token ?? "",
+    onUnauthorized: expire,
+    onAnswer,
+  });
+  const { state: overview, reload: reloadOverview } =
+    useBankOverview(refreshKey);
   const { panel, open, close } = usePanel();
   const faultCount = useFaultCount(refreshKey);
   const [pendingDraft, setPendingDraft] = useState<string | null>(null);
-  // Разговор поверх страницы: открыт — поле в шапке скрыто, пишут в панели
-  const [chatOpen, setChatOpen] = useState(false);
-  const onAssistantPage = location.pathname === "/assistant";
-  useEffect(() => {
-    if (onAssistantPage) setChatOpen(false);
-  }, [onAssistantPage]);
+  const onAssistant =
+    location.pathname === "/" || location.pathname === "/assistant";
+  // колонка слева — на компьютере, шапка и три вкладки — на телефоне: в разметке только одно из двух
+  const narrow = useNarrow();
 
   const openChat = useCallback(() => {
-    if (!onAssistantPage) setChatOpen(true);
-  }, [onAssistantPage]);
+    if (!onAssistant) navigate("/");
+  }, [onAssistant, navigate]);
   const ask = useCallback(
     (text: string) => {
       const message = text.trim();
@@ -82,7 +127,6 @@ export function Shell() {
   );
   const draft = useCallback(
     (text: string) => {
-      // начатая фраза («Заплати») — с пробелом в конце: человек сразу пишет дальше
       setPendingDraft(/\s$/.test(text) ? text : `${text} `);
       openChat();
     },
@@ -95,48 +139,148 @@ export function Shell() {
   }, [pendingDraft]);
 
   const value = useMemo<ShellValue>(
-    () => ({ turns, busy, send, ask, draft, openChat, pendingDraft, takeDraft, overview, reloadOverview, bankChanged, refreshKey }),
-    [turns, busy, send, ask, draft, openChat, pendingDraft, takeDraft, overview, reloadOverview, bankChanged, refreshKey],
+    () => ({
+      turns,
+      busy,
+      send,
+      ask,
+      draft,
+      openChat,
+      pendingDraft,
+      takeDraft,
+      overview,
+      reloadOverview,
+      bankChanged,
+      refreshKey,
+    }),
+    [
+      turns,
+      busy,
+      send,
+      ask,
+      draft,
+      openChat,
+      pendingDraft,
+      takeDraft,
+      overview,
+      reloadOverview,
+      bankChanged,
+      refreshKey,
+    ],
   );
 
   if (!session) return null;
-  const waiting = overview.status === "ready" ? awaitingHuman(overview.data.documents).length : 0;
-  const route = location.pathname === "/" ? "home" : location.pathname.split("/")[1] || "home";
-  const top = TOP_ORDER.map((to) => NAV.find((n) => n.to === to)).filter((n): n is NavItem => Boolean(n));
-  const toggleFaults = () => (panel?.kind === "faults" ? close() : open({ kind: "faults" }));
+  const waitingDocs =
+    overview.status === "ready" ? awaitingHuman(overview.data.documents) : [];
+  const waiting = waitingDocs.length;
+  const route = onAssistant
+    ? "assistant"
+    : location.pathname.split("/")[1] || "assistant";
+  const toggleFaults = () =>
+    panel?.kind === "faults" ? close() : open({ kind: "faults" });
+  const startNew = () => {
+    newDialog();
+    navigate("/");
+  };
 
   return (
     <ShellContext.Provider value={value}>
-      <div className="app" data-route={route}>
-        <header className="topbar">
-          <Link to="/" className="topbar__brand" aria-label={t("nav.home")}>
-            <BankMark bank={currentBank()} size={32} />
-            <span className="topbar__brand-name">{bankName()}</span>
-          </Link>
+      <div className="app4" data-route={route}>
+        {narrow ? null : (
+          <aside className="side" aria-label={t("v4.side")}>
+            <div className="side__head">
+              <Link
+                to="/"
+                className="side__brand"
+                aria-label={t("v4.tabs.assistant")}
+              >
+                <AssistantName size={32} />
+              </Link>
+              <BankSwitch />
+            </div>
 
-          <nav className="topnav" aria-label={t("nav.main")}>
-            {top.map((item) => (
-              <NavLink key={item.to} to={item.to} end={item.to === "/"} className="topnav__item">
-                <span className="topnav__label">{t(item.label)}</span>
-                {item.to === "/documents" && waiting > 0 ? (
-                  <span className="topnav__badge num" title={t("home.documents_awaiting_count", { count: String(waiting) })}>
-                    {waiting}
-                  </span>
+            <button type="button" className="side__new" onClick={startNew}>
+              <Icon name="plus" size={18} />
+              {t("v4.new_chat")}
+            </button>
+
+            <section className="side__group" aria-labelledby="side-sign">
+              <h2 className="side__title" id="side-sign">
+                <Link to="/sign">{t("v4.tabs.sign_long")}</Link>
+                {waiting > 0 ? (
+                  <span className="side__count num">{waiting}</span>
                 ) : null}
-              </NavLink>
-            ))}
-          </nav>
+              </h2>
+              {waiting === 0 ? (
+                <p className="side__empty">{t("v4.sign_none")}</p>
+              ) : null}
+              <ul className="side__docs">
+                {waitingDocs.slice(0, 3).map((d) => (
+                  <li key={d.id}>
+                    <SideDoc doc={d} />
+                  </li>
+                ))}
+              </ul>
+            </section>
 
-          {route === "assistant" || route === "home" || chatOpen ? <span className="topbar__spacer" /> : <AskPill onOpen={openChat} />}
+            <nav className="side__group" aria-label={t("nav.main")}>
+              <h2 className="side__title">{t("v4.bank_sections")}</h2>
+              <ul className="side__nav">
+                {NAV.map((item) => (
+                  <li key={item.to}>
+                    <NavLink to={item.to} className="side__link">
+                      <span className="side__icon" data-tone={item.tone}>
+                        <Icon name={item.icon} size={18} />
+                      </span>
+                      <span>{t(item.label)}</span>
+                    </NavLink>
+                  </li>
+                ))}
+              </ul>
+            </nav>
 
-          <div className="topbar__tools">
-            <ThemeToggle />
-            {faultCount === null ? null : (
-              <button type="button" className="icon-button" data-role="faults" data-active={faultCount > 0 ? "true" : undefined} aria-label={t("faults.title")} title={t("faults.title")} aria-pressed={panel?.kind === "faults"} onClick={toggleFaults}>
-                <Icon name="sliders" size={20} />
-                {faultCount > 0 ? <span className="icon-button__badge num">{t("faults.count", { count: String(faultCount) })}</span> : null}
-              </button>
-            )}
+            <div className="side__foot">
+              <ClientMenu
+                name={session.client.short_name}
+                unp={session.client.unp}
+                waiting={waiting}
+                onFaults={faultCount === null ? undefined : toggleFaults}
+                onLogout={() => void logout()}
+                wide
+              />
+              {faultCount === null ? null : (
+                <button
+                  type="button"
+                  className="icon-button"
+                  data-role="faults"
+                  data-active={faultCount > 0 ? "true" : undefined}
+                  aria-label={t("faults.title")}
+                  title={t("faults.title")}
+                  aria-pressed={panel?.kind === "faults"}
+                  onClick={toggleFaults}
+                >
+                  <Icon name="sliders" size={20} />
+                  {faultCount > 0 ? (
+                    <span className="icon-button__badge num">
+                      {t("faults.count", { count: String(faultCount) })}
+                    </span>
+                  ) : null}
+                </button>
+              )}
+            </div>
+          </aside>
+        )}
+
+        {narrow ? (
+          <header className="mtop">
+            <Link
+              to="/"
+              className="mtop__brand"
+              aria-label={t("v4.tabs.assistant")}
+            >
+              <AssistantName size={28} />
+            </Link>
+            <BankSwitch compact />
             <ClientMenu
               name={session.client.short_name}
               unp={session.client.unp}
@@ -144,34 +288,56 @@ export function Shell() {
               onFaults={faultCount === null ? undefined : toggleFaults}
               onLogout={() => void logout()}
             />
-          </div>
-        </header>
-
-        <div className="app__main">
-          <Outlet />
-        </div>
-
-        <nav className="tabbar" aria-label={t("nav.menu")}>
-          {NAV.filter((n) => n.tab).map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.to === "/"} className="tabbar__item" data-center={item.to === "/assistant" ? "true" : undefined}>
-              <span className="tabbar__icon">
-                <Icon name={item.icon} size={item.to === "/assistant" ? 24 : 22} />
-                {item.to === "/documents" && waiting > 0 ? <span className="tabbar__badge num">{waiting}</span> : null}
-              </span>
-              <span className="tabbar__label">{t(item.label)}</span>
-            </NavLink>
-          ))}
-        </nav>
-
-        {panel ? (
-          <ServicePanel title={panel.kind === "faults" ? t("faults.title") : panel.kind === "journal" ? t("journal.title") : t("model_view.title")} onClose={close}>
-            {panel.kind === "faults" ? <FaultConsole onChanged={bankChanged} /> : null}
-            {panel.kind === "journal" ? <TraceJournal traceId={panel.traceId} /> : null}
-            {panel.kind === "model" ? <ModelView traceId={panel.traceId} /> : null}
-          </ServicePanel>
+          </header>
         ) : null}
 
-        {chatOpen && !onAssistantPage ? <AssistantPanel onClose={() => setChatOpen(false)} /> : null}
+        <main className="app4__main">
+          <Outlet />
+        </main>
+
+        {narrow ? (
+          <nav className="tabs3" aria-label={t("nav.menu")}>
+            {TABS.map((tab) => (
+              <Link
+                key={tab.to}
+                to={tab.to}
+                className="tabs3__item"
+                aria-current={tab.match(location.pathname) ? "page" : undefined}
+              >
+                <span className="tabs3__icon">
+                  <Icon name={tab.icon} size={24} />
+                  {tab.to === "/sign" && waiting > 0 ? (
+                    <span className="tabs3__badge num">{waiting}</span>
+                  ) : null}
+                </span>
+                <span className="tabs3__label">{t(tab.label)}</span>
+              </Link>
+            ))}
+          </nav>
+        ) : null}
+
+        {panel ? (
+          <ServicePanel
+            title={
+              panel.kind === "faults"
+                ? t("faults.title")
+                : panel.kind === "journal"
+                  ? t("journal.title")
+                  : t("model_view.title")
+            }
+            onClose={close}
+          >
+            {panel.kind === "faults" ? (
+              <FaultConsole onChanged={bankChanged} />
+            ) : null}
+            {panel.kind === "journal" ? (
+              <TraceJournal traceId={panel.traceId} />
+            ) : null}
+            {panel.kind === "model" ? (
+              <ModelView traceId={panel.traceId} />
+            ) : null}
+          </ServicePanel>
+        ) : null}
 
         <PhoneWindow />
       </div>
@@ -179,7 +345,38 @@ export function Shell() {
   );
 }
 
-/** «ИП Кравченко О. Н.» → «КО»: кружок профиля в шапке. */
+/** Документ на подписи в колонке слева: получатель, сумма, номер — открывает очередь подписи. */
+function SideDoc({ doc }: { doc: Document }) {
+  return (
+    <Link
+      className="side__doc"
+      to={`/sign?doc=${encodeURIComponent(doc.id)}`}
+      data-hold={doc.fraud_hold ? "true" : undefined}
+    >
+      <span className="side__doc-name">
+        {doc.fraud_hold ? (
+          <span className="side__doc-hold">{t("v4.on_hold")}</span>
+        ) : null}
+        {doc.payee?.name ? (
+          <BankText value={doc.payee.name} />
+        ) : (
+          doc.title || t("v4.document")
+        )}
+      </span>
+      <span className="side__doc-meta">
+        {doc.amount ? (
+          <Money
+            amount={doc.total_debit ?? doc.amount}
+            currency={doc.currency ?? undefined}
+          />
+        ) : null}
+        <span className="num">№ {doc.number}</span>
+      </span>
+    </Link>
+  );
+}
+
+/** «ИП Кравченко О. Н.» → «КО»: кружок профиля. */
 export function initials(shortName: string): string {
   const words = shortName
     .replace(/[«»"().]/g, " ")
@@ -188,25 +385,30 @@ export function initials(shortName: string): string {
   return ((words[0]?.[0] ?? "") + (words[1]?.[0] ?? "")).toUpperCase();
 }
 
-/** Поле «Спросите помощника» в шапке: открывает разговор поверх страницы. Писать — в самой панели: поле на экране одно. */
-function AskPill({ onOpen }: { onOpen: () => void }) {
-  return (
-    <button type="button" className="askpill askpill--button" onClick={onOpen} aria-label={t("v2.ask_open")}>
-      <BankMark bank={currentBank()} size={20} />
-      <span className="askpill__placeholder">{t("v2.ask_placeholder")}</span>
-    </button>
-  );
-}
-
-/** Профиль: кружок с буквами; по нажатию — имя, УНП, «Что умеет помощник», выход. */
-function ClientMenu({ name, unp, waiting, onFaults, onLogout }: { name: string; unp: string; waiting: number; onFaults?: () => void; onLogout: () => void }) {
+/** Профиль: кружок с буквами; по нажатию — имя, УНП, «Что умеет помощник», палитра, выход. */
+function ClientMenu({
+  name,
+  unp,
+  waiting,
+  onFaults,
+  onLogout,
+  wide = false,
+}: {
+  name: string;
+  unp: string;
+  waiting: number;
+  onFaults?: () => void;
+  onLogout: () => void;
+  wide?: boolean;
+}) {
   const palette = usePalette();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
+      if (box.current && !box.current.contains(e.target as Node))
+        setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
@@ -219,29 +421,61 @@ function ClientMenu({ name, unp, waiting, onFaults, onLogout }: { name: string; 
     };
   }, [open]);
   return (
-    <div className="client-menu" ref={box}>
-      <button type="button" className="client-menu__button" aria-expanded={open} aria-haspopup="true" aria-label={t("v2.client_menu")} onClick={() => setOpen((v) => !v)}>
+    <div
+      className="client-menu"
+      ref={box}
+      data-wide={wide ? "true" : undefined}
+    >
+      <button
+        type="button"
+        className="client-menu__button"
+        aria-expanded={open}
+        aria-haspopup="true"
+        aria-label={t("v2.client_menu")}
+        onClick={() => setOpen((v) => !v)}
+      >
         <span className="avatar" aria-hidden="true">
           {initials(name)}
         </span>
+        {wide ? (
+          <span className="client-menu__who-short">
+            <BankText className="client-menu__short" value={name} />
+            <span className="client-menu__unp num">
+              {t("v2.client_unp", { unp })}
+            </span>
+          </span>
+        ) : null}
       </button>
       {open ? (
         <div className="client-menu__panel" role="menu">
           <p className="client-menu__who">
             <span className="visually-hidden">{t("home.client_label")}: </span>
             <BankText className="client-menu__name" value={name} />
-            <span className="client-menu__unp num">{t("v2.client_unp", { unp })}</span>
+            <span className="client-menu__unp num">
+              {t("v2.client_unp", { unp })}
+            </span>
           </p>
           {waiting > 0 ? (
-            <Link role="menuitem" className="client-menu__item" to="/documents" onClick={() => setOpen(false)}>
+            <Link
+              role="menuitem"
+              className="client-menu__item"
+              to="/sign"
+              onClick={() => setOpen(false)}
+            >
               <Icon name="pen" size={18} />
               {t("v2.notifications_awaiting", { count: String(waiting) })}
             </Link>
           ) : null}
-          <Link role="menuitem" className="client-menu__item" to="/capabilities" onClick={() => setOpen(false)}>
+          <Link
+            role="menuitem"
+            className="client-menu__item"
+            to="/capabilities"
+            onClick={() => setOpen(false)}
+          >
             <Icon name="shield" size={18} />
             {t("nav.capabilities")}
           </Link>
+          <TelegramItem />
           {onFaults ? (
             <button
               type="button"
@@ -256,9 +490,18 @@ function ClientMenu({ name, unp, waiting, onFaults, onLogout }: { name: string; 
               {t("faults.title")}
             </button>
           ) : null}
-          {/* три цветовые системы (docs/16-design-v3.md): человек сравнит и выберет; выбор запоминается, как тема */}
-          <div className="client-menu__palette" role="group" aria-label={t("v2.palette.title")}>
-            <span className="client-menu__palette-title">{t("v2.palette.title")}</span>
+          <div className="client-menu__theme">
+            <span>{t("v4.theme")}</span>
+            <ThemeToggle />
+          </div>
+          <div
+            className="client-menu__palette"
+            role="group"
+            aria-label={t("v2.palette.title")}
+          >
+            <span className="client-menu__palette-title">
+              {t("v2.palette.title")}
+            </span>
             {PALETTES.map((p) => (
               <button
                 key={p}
@@ -268,12 +511,20 @@ function ClientMenu({ name, unp, waiting, onFaults, onLogout }: { name: string; 
                 className="client-menu__palette-item"
                 onClick={() => setPalette(p)}
               >
-                <span className={`client-menu__swatch client-menu__swatch--${p}`} aria-hidden="true" />
+                <span
+                  className={`client-menu__swatch client-menu__swatch--${p}`}
+                  aria-hidden="true"
+                />
                 {t(`v2.palette.${p}`)}
               </button>
             ))}
           </div>
-          <button type="button" role="menuitem" className="client-menu__item" onClick={onLogout}>
+          <button
+            type="button"
+            role="menuitem"
+            className="client-menu__item"
+            onClick={onLogout}
+          >
             <Icon name="logout" size={18} />
             {t("actions.logout")}
           </button>
@@ -281,5 +532,49 @@ function ClientMenu({ name, unp, waiting, onFaults, onLogout }: { name: string; 
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** «Привязать Telegram»: одноразовая ссылка на бота; открыл — чат привязан к этому клиенту (docs/15, раздел 2). */
+function TelegramItem() {
+  const { api, session } = useSession();
+  const [state, setState] = useState<{
+    kind: "idle" | "busy" | "off" | "ready";
+    url?: string | null;
+  }>({ kind: "idle" });
+  async function link() {
+    if (!session) return;
+    setState({ kind: "busy" });
+    try {
+      const res = await api.agent.telegramLink(session.access_token);
+      setState({ kind: "ready", url: res.url });
+      if (res.url) window.open(res.url, "_blank", "noopener");
+    } catch {
+      setState({ kind: "off" });
+    }
+  }
+  return (
+    <>
+      <button
+        type="button"
+        role="menuitem"
+        className="client-menu__item"
+        onClick={() => void link()}
+        aria-busy={state.kind === "busy"}
+      >
+        <Icon name="phone" size={18} />
+        {t("v4.telegram_link")}
+      </button>
+      {state.kind === "off" ? (
+        <p className="client-menu__note">{t("v4.telegram_off")}</p>
+      ) : null}
+      {state.kind === "ready" && state.url ? (
+        <p className="client-menu__note">
+          <a href={state.url} target="_blank" rel="noopener noreferrer">
+            {t("v4.telegram_open")}
+          </a>
+        </p>
+      ) : null}
+    </>
   );
 }

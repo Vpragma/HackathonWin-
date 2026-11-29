@@ -15,6 +15,11 @@ async function clientMenu(user: ReturnType<typeof userEvent.setup>) {
   return screen.getByRole("menu");
 }
 
+/** Банк — вторым планом (docs/17): обзор открывается из колонки разделов, главный экран — помощник. */
+async function openBank(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("link", { name: t("v4.nav.overview") }));
+}
+
 function renderApp(api: Api = createApi("mock"), path = "/") {
   return render(
     <SessionProvider api={api}>
@@ -37,6 +42,7 @@ describe("вход и главный экран", () => {
     const user = userEvent.setup();
     renderApp();
     await user.click(screen.getByRole("button", { name: t("login.demo_button") }));
+    await openBank(user);
 
     expect(within(await clientMenu(user)).getByText("ИП Кравченко О. Н.")).toBeInTheDocument();
     // главный счёт — крупной суммой наверху; диктор читает её целиком, в принятом виде
@@ -51,6 +57,7 @@ describe("вход и главный экран", () => {
     const user = userEvent.setup();
     renderApp();
     await user.click(screen.getByRole("button", { name: t("login.demo_second_button") }));
+    await openBank(user);
 
     expect(within(await clientMenu(user)).getByText("ИП Мельник Д. А.")).toBeInTheDocument();
     expect(await screen.findByLabelText(`${t("v2.available")}: 512,75 BYN`)).toBeInTheDocument();
@@ -83,6 +90,7 @@ describe("вход и главный экран", () => {
     };
     renderApp(api);
     await user.click(screen.getByRole("button", { name: t("login.demo_button") }));
+    await openBank(user);
     expect(await screen.findByText(t("home.load_error"))).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: t("actions.retry") }));
     expect(within(await clientMenu(user)).getByText("ИП Кравченко О. Н.")).toBeInTheDocument();
@@ -103,6 +111,7 @@ describe("вход и главный экран", () => {
     localStorage.clear();
     renderApp();
     await user.click(screen.getByRole("button", { name: t("login.demo_button") }));
+    await openBank(user);
     await screen.findByRole("region", { name: t("home.accounts_title") });
     expect(localStorage.length).toBe(0);
   });
@@ -125,6 +134,7 @@ describe("вход и главный экран", () => {
     };
     const { container } = renderApp(api);
     await user.click(screen.getByRole("button", { name: t("login.demo_button") }));
+    await openBank(user);
     expect(await screen.findByText('<img src=x onerror="window.__pwned=1">ООО «Ловушка»')).toBeInTheDocument();
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector("script")).toBeNull();

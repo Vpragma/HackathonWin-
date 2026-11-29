@@ -94,6 +94,8 @@ export interface AgentApi {
   /** «Что видела модель»: обезличенные обращения к модели (BACKLOG 2.7). */
   getLlm(accessToken: string, traceId: string): Promise<LlmExchange[]>;
   getPassport(accessToken: string, documentId: string): Promise<PaymentPassport>;
+  /** Одноразовая ссылка на бота Telegram: открыть — и чат привязан к этому клиенту (docs/15, раздел 2). */
+  telegramLink(accessToken: string): Promise<{ code: string; expires_at: string; url: string | null }>;
   /** Проверка целостности всего журнала: цепочка отпечатков и якоря (docs/15, раздел 3). */
   verifyJournal(accessToken: string): Promise<JournalIntegrity>;
   /** Выгрузка журнала файлом JSONL. */
@@ -196,6 +198,7 @@ export function createHttpAgentApi(base: string = config.agentBase): AgentApi {
       requestJson<Document>(base, agentPaths.confirmSign(id), { method: "POST", token: signToken, body: input, idempotencyKey: key }),
     confirmStatus: (signToken, id) => requestJson<Document>(base, agentPaths.confirmStatus(id), { token: signToken }),
     verifyJournal: (token) => requestJson<JournalIntegrity>(base, agentPaths.verifyJournal, { token }),
+    telegramLink: (token) => requestJson<{ code: string; expires_at: string; url: string | null }>(base, "/channels/telegram/link", { method: "POST", token, body: {} }),
     confirmFraudAck: (signToken, id, answer, key) =>
       requestJson<Document>(base, agentPaths.confirmFraudAck(id), { method: "POST", token: signToken, body: { answer }, idempotencyKey: key }),
     getTrace: async (token, traceId) => {

@@ -600,7 +600,9 @@ class CodeChallenge(Model):
     document_id: str
     fingerprint: str
     expires_at: datetime
-    delivered_to: Literal["phone"] = "phone"
+    delivered_to: Literal["phone", "telegram"] = Field(
+        default="phone", description="Куда ушёл код: окно «телефон» или привязанный Telegram (docs/15, раздел 2)"
+    )
     attempts_left: int = 3
 
 

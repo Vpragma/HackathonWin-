@@ -32,17 +32,18 @@ test("стоп: признаки, совет и подпись на паузе �
   await expect(stop.getByRole("heading", { name: "Похоже на обман — платёж на паузе" })).toBeVisible();
   await expect(stop).toContainText("«Безопасный счёт»");
   await expect(stop).toContainText("Положите трубку и позвоните в банк по номеру на карте.");
-  const sign = page.getByRole("button", { name: "Подписать платёж" }).filter({ visible: true }).first();
-  await expect(sign).toBeDisabled();
+  // до ответа на вопрос документа и кнопки подписи на экране нет: сначала тревога (круг 1 проверки вида)
+  await expect(page.getByRole("button", { name: "Подписать платёж" }).filter({ visible: true })).toHaveCount(0);
 
   await stop.getByRole("button", { name: "Всё равно продолжить" }).click();
   await expect(stop.getByText("Вам кто-то говорит, что делать?")).toBeVisible();
   await stop.getByRole("button", { name: "Нет, решаю сам" }).click();
-  await expect(stop).toContainText("Подписать можно будет через 1:00");
+  await expect(page.locator(".fraud-stop").first()).toContainText("Подписать можно будет через 1:00");
+  const sign = page.getByRole("button", { name: "Подписать платёж" }).filter({ visible: true }).first();
   await expect(sign).toBeDisabled();
 
   await page.clock.fastForward(61_000);
-  await expect(stop).toContainText("Пауза закончилась");
+  await expect(page.locator(".fraud-stop").first()).toContainText("Пауза закончилась");
   await expect(sign).toBeEnabled();
 });
 

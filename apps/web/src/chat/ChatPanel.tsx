@@ -1,4 +1,5 @@
 import { Link } from "react-router";
+import { useNarrow } from "../components/useNarrow";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Icon } from "../components/Icon";
 import type { Option } from "../contracts/agent_response";
@@ -37,6 +38,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
   const [tooLong, setTooLong] = useState(false);
   const [dragging, setDragging] = useState(false);
   const attach = useAttachment();
+  const narrow = useNarrow(); // на телефоне подсказка в поле короче: длинная переносилась на три строки
   const empty = turns.length === 0;
 
   // Новая реплика — видна без прокрутки руками. Пока человек у нижнего края, лента держится за ним и когда
@@ -132,7 +134,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
           className="composer__input"
           rows={1}
           value={text}
-          placeholder={disabled ? t("chat.disabled_input") : empty ? t("v2.ask_hint") : t("chat.input_placeholder")}
+          placeholder={disabled ? t("chat.disabled_input") : empty ? (narrow ? t("v4.ask_short") : t("v2.ask_hint")) : narrow ? t("v4.message") : t("chat.input_placeholder")}
           disabled={disabled}
           aria-invalid={tooLong || undefined}
           onChange={(e) => setText(e.target.value)}

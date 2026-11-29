@@ -85,6 +85,12 @@ class FraudHoldRequest(Strict):
     signals: list[Annotated[str, Field(pattern=r"^[a-z_]{2,32}$")]] = Field(min_length=1, max_length=12)
 
 
+class PhoneLink(Strict):
+    """Привязка Telegram как телефона клиента: номер чата, который бот получил по одноразовому коду."""
+
+    chat_id: int
+
+
 class JournalAnchor(Strict):
     seq: int = Field(ge=0)
     hash: str = Field(pattern=r"^[0-9a-f]{8}(?:-[0-9a-f]{8}){7}$")
@@ -702,6 +708,24 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
                 return 200, views.document(core, doc)
 
         return idempotent(request, sess, {"document_id": document_id}, run)
+
+    @app.post("/v1/phone/telegram", name="link_phone", tags=["draft"])
+    def link_phone(request: Request, body: PhoneLink) -> dict[str, Any]:
+        """Телефон клиента для кодов подписи — привязанный чат Telegram (docs/15, раздел 2, пункт 1)."""
+        sess = begin(request, "link_phone", "draft")
+        core.link_phone(sess.client_id, body.chat_id)
+        return {"linked": True}
+
+    @app.delete("/v1/phone/telegram", name="unlink_phone", tags=["draft"])
+    def unlink_phone(request: Request) -> dict[str, Any]:
+        sess = begin(request, "unlink_phone", "draft")
+        return {"unlinked": core.unlink_phone(sess.client_id)}
+
+    @app.post("/v1/signature-codes/revoke", name="revoke_signature_codes", tags=["draft"])
+    def revoke_signature_codes(request: Request) -> dict[str, Any]:
+        """Код назвали не там (боту, помощнику) — все действующие коды клиента гаснут; нужен новый."""
+        sess = begin(request, "revoke_signature_codes", "draft")
+        return {"revoked": core.revoke_client_codes(sess.client_id)}
 
     @app.post("/v1/documents/{document_id}/fraud-hold", response_model=c.Document, name="hold_for_fraud",
               tags=["draft"])  # fmt: skip

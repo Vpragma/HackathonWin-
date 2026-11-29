@@ -16,6 +16,7 @@ import "./styles/service.css";
 import "./styles/caps.css";
 import "./styles/variant-b.css";
 import "./styles/v2.css";
+import "./styles/v4.css";
 import { App } from "./App";
 import { createApi } from "./api";
 import { bankName } from "./bankChoice";

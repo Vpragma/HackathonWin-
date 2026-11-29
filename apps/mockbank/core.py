@@ -119,6 +119,7 @@ class Challenge:
     expires_at: datetime
     attempts_left: int = CODE_ATTEMPTS
     state: str = "active"  # active | used | revoked | burned
+    delivered_to: str = "phone"  # phone | telegram — куда банк отправил код
 
 
 @dataclass
@@ -281,6 +282,8 @@ class BankCore:
                  fraud_pause_s: int = 60) -> None:  # fmt: skip
         self.store = store
         self.fraud_pause_s = fraud_pause_s  # пауза антимошенника после ответа человека, секунд (учебное значение)
+        # отправка кода на привязанный телефон (docs/15, раздел 2): функция «чат, текст → отправлено ли»; нет — окно
+        self.phone_sender: Any = None
         self.clock = clock
         self.bank_name = bank_name
         self.variant = variant  # "b" — данные банка Б (apps/mockbank_b)
@@ -980,6 +983,55 @@ class BankCore:
             urgent=doc.urgent,
         )
 
+    # --- телефон человека: привязанный Telegram (docs/15, раздел 2) ---------------------------------------------
+    def phone_links(self) -> dict[str, int]:
+        raw = self.store.meta().get("phone_links")
+        return {k: int(v) for k, v in json.loads(raw).items()} if raw else {}
+
+    def link_phone(self, client_id: str, chat_id: int) -> None:
+        """Телефон клиента — один (docs/15, 2.1): новая привязка заменяет прежнюю."""
+        with self.lock:
+            links = self.phone_links()
+            links[client_id] = int(chat_id)
+            self.store.set_meta("phone_links", json.dumps(links))
+
+    def unlink_phone(self, client_id: str) -> bool:
+        with self.lock:
+            links = self.phone_links()
+            gone = links.pop(client_id, None) is not None
+            self.store.set_meta("phone_links", json.dumps(links))
+            return gone
+
+    def revoke_client_codes(self, client_id: str) -> int:
+        """Код, названный не там (боту, помощнику), гаснет: все действующие коды клиента отзываются."""
+        with self.lock:
+            n = 0
+            for ch in self.rt["challenges"]:
+                if ch.client_id == client_id and ch.state == "active":
+                    ch.state = "revoked"
+                    self.touch("challenges", ch)
+                    n += 1
+            self.flush()
+            return n
+
+    def _send_code_to_phone(self, client_id: str, doc: Document, code: str) -> bool:
+        chat = self.phone_links().get(client_id)
+        if chat is None or self.phone_sender is None:
+            return False
+        message = self.telegram_text(doc, code)
+        try:
+            return bool(self.phone_sender(chat, message))
+        except Exception:  # noqa: BLE001 — Telegram недоступен: код уйдёт в окно «телефон»
+            return False
+
+    def telegram_text(self, doc: Document, code: str) -> str:
+        """Суть документа рядом с кодом — те же поля, к которым привязан код: что видишь, то и подписываешь."""
+        amount = format_money(doc.amount + doc.fee, doc.currency) if doc.amount > 0 else "—"
+        return text("phone.telegram_sign", bank_name=self.bank_name, code=code, doc_type=doc_type_title(doc.type),
+                    doc_number=str(doc.number), amount=amount, recipient=doc.payee_name or "—",
+                    account_last4=rq.iban_tail(doc.payee_iban) if doc.payee_iban else "—",
+                    fingerprint=self.fingerprint_short(self.fingerprint(doc)))  # fmt: skip
+
     # --- пауза антимошенника (docs/15, раздел 5) ---------------------------------------------------------------
     def hold_for_fraud(self, client_id: str, doc_id: str, signals: list[str]) -> Document:
         """Поставить паузу: её ставит код помощника по признакам обмана. Только добавляет: повторный вызов дописывает
@@ -1080,6 +1132,8 @@ class BankCore:
                 created_at=now,
                 expires_at=now + CODE_TTL,
             )
+            sent = self._send_code_to_phone(sess.client_id, doc, code)
+            ch.delivered_to = "telegram" if sent else "phone"
             self.add("challenges", ch)
             if doc.status == "DRAFT":
                 self._set_status(doc, "AWAITING_SIGNATURE", "client")
@@ -1088,8 +1142,9 @@ class BankCore:
                 client_id=sess.client_id,
                 received_at=now,
                 sender=self.bank_name,
-                text=self.sms_text(doc, code),
-                code=code,
+                # код ушёл на привязанный телефон — в окне «телефон» только отметка, без кода (запасной путь — с кодом)
+                text=text("phone.sent_to_telegram", bank_name=self.bank_name) if sent else self.sms_text(doc, code),
+                code=None if sent else code,
                 document_id=doc.id,
                 seq=max((m.seq for m in self.rt["phone"]), default=0) + 1,
             ))  # fmt: skip

@@ -123,6 +123,11 @@ def create_app(
     app.include_router(service_router)  # выключатель помощника: только по служебному ключу
     # целостность журнала: проверка, якорь в банке, правка задним числом для пульта (docs/15, раздел 3)
     install_integrity(app, journal, settings, connect_bank=settings.bank_adapter != "memory" and not is_testing())
+    # бот Telegram (docs/15, раздел 2): только с HW_TELEGRAM_TOKEN и не в тестах — тесты подключают бота сами
+    if settings.telegram_token is not None and not is_testing():
+        from apps.telegram import install as install_telegram
+
+        install_telegram(app)
 
     @app.get("/health")
     async def health() -> dict[str, str]:

@@ -68,8 +68,8 @@ class Handler:
     async def reply(self, chat_id: int, message: str, *, user_id: int | None, chat_type: str = "private") -> str:
         message = (message or "").strip()
         if chat_type != "private":
-            # В группе, супергруппе и канале чужие люди увидели бы данные владельца — там бот не работает вовсе.
-            return text("telegram.private_only", "Я работаю только в личной переписке. Напишите мне напрямую.")
+            # В группе, супергруппе и канале бот не работает вовсе и молчит (work/HUMAN.md, 23:45).
+            return ""
         binding = self.links.get(chat_id, user_id)
         if message.startswith("/start"):
             code = message[len("/start") :].strip()
@@ -77,11 +77,10 @@ class Handler:
                 linked = self.links.redeem(code, chat_id, user_id, self.clock())
                 if linked is not None:
                     return text("telegram.linked", "Готово: Telegram привязан.", client_name=linked.client_name)
-            if binding is None:
-                start = text("telegram.start", "Здравствуйте.", **self.names)
-                return start + "\n\n" + text("telegram.not_linked", "Привяжите Telegram в интернет-банке.")
         if binding is None:
-            return text("telegram.not_linked", "Привяжите Telegram в интернет-банке.")
+            # Посторонним бот ничего не пишет (work/HUMAN.md, 23:45): ответ — только привязанному чату или на верный
+            # одноразовый код из интернет-банка.
+            return ""
         if message in ("/help", "/start"):
             return text("telegram.help", "Напишите, что нужно.")
         if is_code(message):
@@ -170,7 +169,8 @@ class Bot:
             sender = (msg.get("from") or {}).get("id")
             chat_type = str((msg.get("chat") or {}).get("type") or "")
             answer = await self.handler.reply(int(chat_id), msg["text"], user_id=sender, chat_type=chat_type)
-            await self.api.send_message(int(chat_id), answer)
+            if answer:
+                await self.api.send_message(int(chat_id), answer)
             handled += 1
         return handled
 

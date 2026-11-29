@@ -36,6 +36,25 @@ export const KOVALEV: Counterparty = {
   payments_count: 11,
 };
 
+const SVYAZ: Counterparty = { id: "cp_svyaz", name: "ООО «Связь-Онлайн»", unp: "991000047", iban: "BY21XYAS30120000000400010001", bic: "XYASBY2X", bank_name: "Банк «Ясень»", payments_count: 9 };
+const BUH: Counterparty = { id: "cp_buh", name: "ООО «Бухгалтер-Профи»", unp: "991000055", iban: "BY63XYAS30120000000500010001", bic: "XYASBY2X", bank_name: "Банк «Ясень»", payments_count: 4 };
+const FSZN: Counterparty = { id: "cp_fszn", name: "Отдел ФСЗН Ленинского района", unp: "991000063", iban: "BY19XKAZ36020000000600010001", bic: "XKAZBY2X", bank_name: "Учебное казначейство", payments_count: 10 };
+
+/** Исполненный платёж прошлых месяцев — чтобы список документов был похож на настоящий (учебные данные). */
+function executed(n: number, date: string, amount: string, payee: Counterparty, purpose: string, type: Document["type"] = "payment_order"): Document {
+  const at = `${date}T10:15:00+03:00`;
+  return {
+    id: `doc_${n}`, number: String(n), type, title: type === "budget_payment" ? "Платёж в бюджет" : "Платёжное поручение", status: "EXECUTED",
+    amount, currency: "BYN", fee: "0.00", total_debit: amount, fingerprint: `fp_${n}_v1`, fingerprint_short: `${n}A0-0000`,
+    created_via: "agent", confirmation: "code",
+    payer: { account_id: "acc_byn_main", iban: "BY97XUCB30130000000100010001", name: "ИП Кравченко О. Н.", unp: "991000016" },
+    created_at: at,
+    fields: { from_account_id: "acc_byn_main", counterparty_id: payee.id, amount, currency: "BYN", purpose },
+    payee,
+    status_history: [{ status: "DRAFT", at }, { status: "SIGNED", at }, { status: "EXECUTED", at }],
+  };
+}
+
 function main(): Dataset {
   return {
     client: {
@@ -89,6 +108,11 @@ function main(): Dataset {
           { status: "EXECUTED", at: "2026-10-28T11:03:04+03:00" },
         ],
       },
+      executed(55, "2026-10-24", "875.00", FSZN, "Взносы в ФСЗН за сентябрь 2026", "budget_payment"),
+      executed(54, "2026-10-20", "45.00", SVYAZ, "Интернет и телефония за октябрь 2026"),
+      executed(53, "2026-10-15", "250.00", BUH, "Бухгалтерское сопровождение за сентябрь 2026"),
+      executed(52, "2026-09-28", "800.00", KOVALEV, "Аренда помещения по договору № 12-А за сентябрь 2026"),
+      executed(51, "2026-09-18", "2400.00", BELMEBEL, "Оплата по счёту № 391 от 12.09.2026 за фурнитуру"),
     ],
     counterparties: [BELMEBEL, KOVALEV],
     phone: [],

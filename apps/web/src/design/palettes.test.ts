@@ -14,7 +14,7 @@ const CSS = readFileSync(join(SRC, "design", "palettes.css"), "utf-8");
 /** Блоки вида :root[data-palette="a"][data-theme="dark"] { --имя: #значение; … } */
 function blocks(): Map<string, Map<string, string>> {
   const out = new Map<string, Map<string, string>>();
-  const re = /:root\[data-palette="([abc])"\]\[data-theme="(dark|light)"\]\s*\{([^}]*)\}/g;
+  const re = /:root\[data-palette="([abcv])"\]\[data-theme="(dark|light)"\]\s*\{([^}]*)\}/g;
   for (const m of CSS.matchAll(re)) {
     const tokens = new Map<string, string>();
     for (const t of m[3].matchAll(/--([\w-]+):\s*([^;]+);/g)) tokens.set(t[1], t[2].trim());

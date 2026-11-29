@@ -3,12 +3,13 @@ import type { ReactNode } from "react";
 import type { Api } from "./api";
 import { SessionProvider, useSession } from "./session/SessionProvider";
 import { LoginScreen } from "./screens/LoginScreen";
-import { HomeScreen } from "./screens/HomeScreen";
-import { AssistantScreen } from "./screens/AssistantScreen";
+import { BankScreen } from "./v4/BankScreen";
+import { AssistantHome } from "./v4/AssistantHome";
+import { SignQueue } from "./v4/SignQueue";
 import { ProductsScreen } from "./money/ProductsScreen";
 import { CapabilitiesScreen } from "./screens/CapabilitiesScreen";
 import { DocumentScreen } from "./screens/DocumentScreen";
-import { DocumentsScreen } from "./screens/ListScreens";
+import { PaymentsScreen } from "./v4/PaymentsScreen";
 import { AnalyticsScreen } from "./money/AnalyticsScreen";
 import { StatementScreen } from "./money/StatementScreen";
 import { PassportScreen } from "./screens/PassportScreen";
@@ -40,10 +41,12 @@ export function AppRoutes() {
           </RequireSession>
         }
       >
-        <Route path="/" element={<HomeScreen />} />
-        <Route path="/assistant" element={<AssistantScreen />} />
+        <Route path="/" element={<AssistantHome />} />
+        <Route path="/assistant" element={<AssistantHome />} />
+        <Route path="/sign" element={<SignQueue />} />
+        <Route path="/bank" element={<BankScreen />} />
         <Route path="/products" element={<ProductsScreen />} />
-        <Route path="/documents" element={<DocumentsScreen />} />
+        <Route path="/documents" element={<PaymentsScreen />} />
         <Route path="/statement" element={<StatementScreen />} />
         <Route path="/analytics" element={<AnalyticsScreen />} />
         <Route path="/cards" element={<Navigate to="/products?tab=cards" replace />} />

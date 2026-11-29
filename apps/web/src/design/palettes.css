@@ -10,6 +10,7 @@
   --swatch-a: #1b3fd0;
   --swatch-b: #0e4a3b;
   --swatch-c: #6b1433;
+  --swatch-v: #232326;
 }
 
 /* A «Ультрамарин» — тёмная */
@@ -497,7 +498,6 @@
 }
 
 /* C «Вишня» — тёмная */
-:root[data-theme="dark"],
 :root[data-palette="c"][data-theme="dark"] {
   --color-bg: #0e0b0c;
   --color-surface: #171314;
@@ -619,7 +619,6 @@
 }
 
 /* C «Вишня» — светлая */
-:root[data-theme="light"],
 :root[data-palette="c"][data-theme="light"] {
   --color-bg: #f4f1f1;
   --color-surface: #ffffff;
@@ -738,4 +737,348 @@
   --cat-income: #0a7e3a;
   --cat-income-ink: #0a7e3a;
   --cat-income-surface: #e0f7e4;
+}
+
+/* V «Ночь» — тёмная */
+:root[data-theme="dark"],
+:root[data-palette="v"][data-theme="dark"] {
+  --color-bg: #101012;
+  --color-surface: #1c1c1e;
+  --color-surface-raised: #2a2a2d;
+  --color-surface-sunken: #161616;
+  --color-surface-overlay: #2a2a2d;
+  --color-text: #f5f6f8;
+  --color-text-muted: #9399a2;
+  --color-text-subtle: #818790;
+  --color-text-inverse: #101012;
+  --color-border: #2c2c2f;
+  --tile-border: transparent;
+  --color-border-strong: #696969;
+  --color-focus: #f5f6f8;
+  --color-link: #f5f6f8;
+  --color-disabled: #5d5d5d;
+  --color-disabled-surface: #2a2a2d;
+  --color-brand: #3fc8e4;
+  --color-brand-strong: #1fb5d0;
+  --color-on-brand: #03222b;
+  --color-brand-text: #f5f6f8;
+  --color-brand-surface: #2a2a2d;
+  --color-brand-border: #2c2c2f;
+  --color-field: #232326;
+  --color-field-raised: #323235;
+  --color-field-line: #575759;
+  --color-on-field: #f5f6f8;
+  --color-on-field-muted: #a7acb4;
+  --color-night: #232326;
+  --color-night-raised: #323235;
+  --color-night-border: #575759;
+  --color-on-night: #f5f6f8;
+  --color-on-night-muted: #a7acb4;
+  --color-signal: #ffc53d;
+  --color-signal-strong: #ffd683;
+  --color-signal-bright: #3fc8e4;
+  --color-signal-bright-strong: #1fb5d0;
+  --color-on-signal: #03222b;
+  --color-attention: #ffc53d;
+  --color-on-attention: #241801;
+  --color-signal-surface: #322405;
+  --color-signal-border: #61490c;
+  --color-on-night-signal: #f9ca65;
+  --color-on-night-signal-surface: #4b3912;
+  --color-on-night-danger: #febfb9;
+  --color-ok: #67d283;
+  --color-ok-surface: #122a18;
+  --color-success: #67d283;
+  --color-success-surface: #122a18;
+  --color-warn: #f5b75b;
+  --color-warn-surface: #312108;
+  --color-danger: #f9786c;
+  --color-danger-surface: #371b18;
+  --color-info: #79b6f4;
+  --color-info-surface: #122539;
+  --color-neutral: #a4a4a4;
+  --color-neutral-surface: #2a2a2d;
+  --color-agent: #9399a2;
+  --color-agent-surface: #2a2a2d;
+  --color-human: #f5f6f8;
+  --color-human-surface: #2a2a2d;
+  --color-on-human: #f5f6f8;
+  --color-source: #696969;
+  --color-source-surface: #322405;
+  --cat-suppliers: #4ab8fd;
+  --cat-suppliers-ink: #7ecaff;
+  --cat-suppliers-surface: #0e2c3f;
+  --cat-rent: #87acfe;
+  --cat-rent-ink: #a3c0fe;
+  --cat-rent-surface: #1d2842;
+  --cat-taxes: #ad9eff;
+  --cat-taxes-ink: #c0b6ff;
+  --cat-taxes-surface: #292440;
+  --cat-ads: #ad9eff;
+  --cat-ads-ink: #c0b6ff;
+  --cat-ads-surface: #292440;
+  --cat-fuel: #cf91eb;
+  --cat-fuel-ink: #e3a4ff;
+  --cat-fuel-surface: #32213a;
+  --cat-telecom: #cf91eb;
+  --cat-telecom-ink: #e3a4ff;
+  --cat-telecom-surface: #32213a;
+  --cat-groceries: #4bc98f;
+  --cat-groceries-ink: #61dca1;
+  --cat-groceries-surface: #0e3020;
+  --cat-transport: #4bc98f;
+  --cat-transport-ink: #61dca1;
+  --cat-transport-surface: #0e3020;
+  --cat-travel: #6cb2ff;
+  --cat-travel-ink: #92c5ff;
+  --cat-travel-surface: #152a41;
+  --cat-credit: #6cb2ff;
+  --cat-credit-ink: #92c5ff;
+  --cat-credit-surface: #152a41;
+  --cat-salary: #9ba5fe;
+  --cat-salary-ink: #b2bbff;
+  --cat-salary-surface: #232641;
+  --cat-cafe: #bf97f7;
+  --cat-cafe-ink: #ceaffe;
+  --cat-cafe-surface: #2d233d;
+  --cat-cash: #bf97f7;
+  --cat-cash-ink: #ceaffe;
+  --cat-cash-surface: #2d233d;
+  --cat-fees: #8c96a1;
+  --cat-fees-ink: #9399a2;
+  --cat-fees-surface: #2a2a2d;
+  --cat-other: #8c96a1;
+  --cat-other-ink: #9399a2;
+  --cat-other-surface: #2a2a2d;
+  --cat-none: #8c96a1;
+  --cat-none-ink: #9399a2;
+  --cat-none-surface: #2a2a2d;
+  --cat-transfer: #8c96a1;
+  --cat-transfer-ink: #9399a2;
+  --cat-transfer-surface: #2a2a2d;
+  --cat-income: #67d283;
+  --cat-income-ink: #67d283;
+  --cat-income-surface: #122a18;
+}
+
+/* V «Ночь» — светлая */
+:root[data-theme="light"],
+:root[data-palette="v"][data-theme="light"] {
+  --color-bg: #f2f3f5;
+  --color-surface: #ffffff;
+  --color-surface-raised: #f7f7f8;
+  --color-surface-sunken: #f2f3f5;
+  --color-surface-overlay: #ffffff;
+  --color-text: #111113;
+  --color-text-muted: #5f6670;
+  --color-text-subtle: #6d747f;
+  --color-text-inverse: #f2f3f5;
+  --color-border: #e4e5e8;
+  --tile-border: #e4e5e8;
+  --color-border-strong: #868686;
+  --color-focus: #111113;
+  --color-link: #111113;
+  --color-disabled: #929292;
+  --color-disabled-surface: #f7f7f8;
+  --color-brand: #1f1f22;
+  --color-brand-strong: #2e2e31;
+  --color-on-brand: #ffffff;
+  --color-brand-text: #111113;
+  --color-brand-surface: #f7f7f8;
+  --color-brand-border: #e4e5e8;
+  --color-field: #232326;
+  --color-field-raised: #323235;
+  --color-field-line: #575759;
+  --color-on-field: #f5f6f8;
+  --color-on-field-muted: #a7acb4;
+  --color-night: #232326;
+  --color-night-raised: #323235;
+  --color-night-border: #575759;
+  --color-on-night: #f5f6f8;
+  --color-on-night-muted: #a7acb4;
+  --color-signal: #a86400;
+  --color-signal-strong: #985a03;
+  --color-signal-bright: #1f1f22;
+  --color-signal-bright-strong: #2e2e31;
+  --color-on-signal: #ffffff;
+  --color-attention: #a86400;
+  --color-on-attention: #ffffff;
+  --color-signal-surface: #ffefe0;
+  --color-signal-border: #efc093;
+  --color-on-night-signal: #ffc48a;
+  --color-on-night-signal-surface: #523517;
+  --color-on-night-danger: #febfb9;
+  --color-ok: #0a7e3a;
+  --color-ok-surface: #e0f7e4;
+  --color-success: #0a7e3a;
+  --color-success-surface: #e0f7e4;
+  --color-warn: #9c6900;
+  --color-warn-surface: #feedd7;
+  --color-danger: #ba2b28;
+  --color-danger-surface: #feebe9;
+  --color-info: #0465af;
+  --color-info-surface: #e6f2fe;
+  --color-neutral: #636363;
+  --color-neutral-surface: #f7f7f8;
+  --color-agent: #5f6670;
+  --color-agent-surface: #f7f7f8;
+  --color-human: #111113;
+  --color-human-surface: #f7f7f8;
+  --color-on-human: #111113;
+  --color-source: #868686;
+  --color-source-surface: #ffefe0;
+  --cat-suppliers: #0689c8;
+  --cat-suppliers-ink: #026a9d;
+  --cat-suppliers-surface: #e0f1fe;
+  --cat-rent: #537bd9;
+  --cat-rent-ink: #385db8;
+  --cat-rent-surface: #e7efff;
+  --cat-taxes: #816dd2;
+  --cat-taxes-ink: #644fb1;
+  --cat-taxes-surface: #eeecff;
+  --cat-ads: #816dd2;
+  --cat-ads-ink: #644fb1;
+  --cat-ads-surface: #eeecff;
+  --cat-fuel: #a161bd;
+  --cat-fuel-ink: #82439d;
+  --cat-fuel-surface: #f7e8fe;
+  --cat-telecom: #a161bd;
+  --cat-telecom-ink: #82439d;
+  --cat-telecom-surface: #f7e8fe;
+  --cat-groceries: #099864;
+  --cat-groceries-ink: #04764c;
+  --cat-groceries-surface: #dbf6e7;
+  --cat-transport: #099864;
+  --cat-transport-ink: #04764c;
+  --cat-transport-surface: #dbf6e7;
+  --cat-travel: #2f82d6;
+  --cat-travel-ink: #0364b4;
+  --cat-travel-surface: #e4f0fe;
+  --cat-credit: #2f82d6;
+  --cat-credit-ink: #0364b4;
+  --cat-credit-surface: #e4f0fe;
+  --cat-salary: #6d74d8;
+  --cat-salary-ink: #5255b6;
+  --cat-salary-surface: #eaedfe;
+  --cat-cafe: #9267ca;
+  --cat-cafe-ink: #7449a9;
+  --cat-cafe-surface: #f2ebfe;
+  --cat-cash: #9267ca;
+  --cat-cash-ink: #7449a9;
+  --cat-cash-surface: #f2ebfe;
+  --cat-fees: #606a74;
+  --cat-fees-ink: #5f6670;
+  --cat-fees-surface: #f7f7f8;
+  --cat-other: #606a74;
+  --cat-other-ink: #5f6670;
+  --cat-other-surface: #f7f7f8;
+  --cat-none: #606a74;
+  --cat-none-ink: #5f6670;
+  --cat-none-surface: #f7f7f8;
+  --cat-transfer: #606a74;
+  --cat-transfer-ink: #5f6670;
+  --cat-transfer-surface: #f7f7f8;
+  --cat-income: #0a7e3a;
+  --cat-income-ink: #0a7e3a;
+  --cat-income-surface: #e0f7e4;
+}
+
+/* Система «v»: варианты акцента (?accent=amber|orange|blue|cyan) — выбирает проверяющий */
+:root[data-palette="v"][data-accent="amber"][data-theme="dark"] {
+  --color-brand: #ffc53d;
+  --color-brand-strong: #ebb21d;
+  --color-on-brand: #1d1500;
+  --color-signal-bright: #ffc53d;
+  --color-signal-bright-strong: #ebb21d;
+  --color-on-signal: #1d1500;
+  --color-accent: #ffc53d;
+  --color-accent-text: #ffc53d;
+  --color-accent-soft: color-mix(in oklab, #ffc53d 16%, transparent);
+}
+
+:root[data-palette="v"][data-accent="amber"][data-theme="light"] {
+  --color-brand: #b8860b;
+  --color-brand-strong: #a27500;
+  --color-on-brand: #1d1500;
+  --color-signal-bright: #b8860b;
+  --color-signal-bright-strong: #a27500;
+  --color-on-signal: #1d1500;
+  --color-accent: #b8860b;
+  --color-accent-text: #976d06;
+  --color-accent-soft: color-mix(in oklab, #b8860b 16%, transparent);
+}
+
+:root[data-palette="v"][data-accent="orange"][data-theme="dark"] {
+  --color-brand: #ff9a3c;
+  --color-brand-strong: #ea8722;
+  --color-on-brand: #1f0e00;
+  --color-signal-bright: #ff9a3c;
+  --color-signal-bright-strong: #ea8722;
+  --color-on-signal: #1f0e00;
+  --color-accent: #ff9a3c;
+  --color-accent-text: #ff9a3c;
+  --color-accent-soft: color-mix(in oklab, #ff9a3c 16%, transparent);
+}
+
+:root[data-palette="v"][data-accent="orange"][data-theme="light"] {
+  --color-brand: #b35300;
+  --color-brand-strong: #c76522;
+  --color-on-brand: #ffffff;
+  --color-signal-bright: #b35300;
+  --color-signal-bright-strong: #c76522;
+  --color-on-signal: #ffffff;
+  --color-accent: #b35300;
+  --color-accent-text: #b35300;
+  --color-accent-soft: color-mix(in oklab, #b35300 16%, transparent);
+}
+
+:root[data-palette="v"][data-accent="blue"][data-theme="dark"] {
+  --color-brand: #5b95ff;
+  --color-brand-strong: #4982ea;
+  --color-on-brand: #04122e;
+  --color-signal-bright: #5b95ff;
+  --color-signal-bright-strong: #4982ea;
+  --color-on-signal: #04122e;
+  --color-accent: #5b95ff;
+  --color-accent-text: #5b95ff;
+  --color-accent-soft: color-mix(in oklab, #5b95ff 16%, transparent);
+}
+
+:root[data-palette="v"][data-accent="blue"][data-theme="light"] {
+  --color-brand: #2f6fec;
+  --color-brand-strong: #4383ff;
+  --color-on-brand: #ffffff;
+  --color-signal-bright: #2f6fec;
+  --color-signal-bright-strong: #4383ff;
+  --color-on-signal: #ffffff;
+  --color-accent: #2f6fec;
+  --color-accent-text: #2c6ce9;
+  --color-accent-soft: color-mix(in oklab, #2f6fec 16%, transparent);
+}
+
+:root:not([data-palette]):not([data-accent])[data-theme="dark"],
+:root[data-palette="v"]:not([data-accent])[data-theme="dark"],
+:root[data-palette="v"][data-accent="cyan"][data-theme="dark"] {
+  --color-brand: #3fc8e4;
+  --color-brand-strong: #1fb5d0;
+  --color-on-brand: #03222b;
+  --color-signal-bright: #3fc8e4;
+  --color-signal-bright-strong: #1fb5d0;
+  --color-on-signal: #03222b;
+  --color-accent: #3fc8e4;
+  --color-accent-text: #3fc8e4;
+  --color-accent-soft: color-mix(in oklab, #3fc8e4 16%, transparent);
+}
+
+:root[data-palette="v"]:not([data-accent])[data-theme="light"],
+:root[data-palette="v"][data-accent="cyan"][data-theme="light"] {
+  --color-brand: #0e7f97;
+  --color-brand-strong: #2d91aa;
+  --color-on-brand: #ffffff;
+  --color-signal-bright: #0e7f97;
+  --color-signal-bright-strong: #2d91aa;
+  --color-on-signal: #ffffff;
+  --color-accent: #0e7f97;
+  --color-accent-text: #0e7f97;
+  --color-accent-soft: color-mix(in oklab, #0e7f97 16%, transparent);
 }

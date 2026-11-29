@@ -464,6 +464,42 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   const passed = quiet.filter((c) => c.result === "passed");
   const unchecked = quiet.filter((c) => c.result !== "passed");
 
+  // «Похоже на обман» до ответа человека — первым и без документа: сначала тревога, потом реквизиты (круг 1, п. 5–6)
+  const stopFirst = stopShown && !hold?.acknowledged_at;
+  const stopBlock = stopShown ? (
+    <FraudStop
+      fraud={fraud ?? { level: 2, signals: [], pause_s: hold?.pause_s ?? 60 }}
+      hold={hold}
+      payment={isPayment(d)}
+      onCancel={() => setConfirmCancel(true)}
+      onAnswer={async (answer) => {
+        try {
+          const next = await api.agent.confirmFraudAck(signToken, documentId, answer, newIdempotencyKey("fraud"));
+          setDoc({ status: "ready", value: next });
+        } catch (err) {
+          signError(err);
+        }
+      }}
+      onReleased={() => void loadDoc()}
+    />
+  ) : null;
+  const cancelDialog = confirmCancel ? (
+    <div className="confirm" role="alertdialog" aria-labelledby={`${titleId}-cancel`}>
+      <p className="confirm__title" id={`${titleId}-cancel`}>
+        {t("sign.result.cancel_confirm_title")}
+      </p>
+      <p>{t("sign.result.cancel_confirm_text", { doc_number: d.number })}</p>
+      <div className="sign-card__secondary">
+        <button type="button" className="button button--secondary" onClick={() => void cancelDocument()}>
+          {t("sign.result.cancel_confirm_yes")}
+        </button>
+        <button type="button" className="button button--quiet" onClick={() => setConfirmCancel(false)}>
+          {t("sign.result.cancel_confirm_no")}
+        </button>
+      </div>
+    </div>
+  ) : null;
+
   const actions = (
     <div className={narrow ? "sign-card__actions sign-card__sticky" : "sign-card__actions"}>
       {narrow && d.total_debit ? (
@@ -513,7 +549,21 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
         </div>
       ) : null}
 
-      <div className="sign-card__halves">
+      {stopFirst ? (
+        <>
+          {stopBlock}
+          <p className="sign-card__docline">
+            {t("sign.fraud.doc_line", {
+              doc_type: title,
+              payee: d.payee?.name ?? "—",
+              amount: d.amount ? formatMoney(d.total_debit ?? d.amount, d.currency ?? undefined) : "—",
+            })}
+          </p>
+          {cancelDialog}
+        </>
+      ) : null}
+
+      <div className="sign-card__halves" hidden={stopFirst}>
         <div className="sign-card__prepared" data-by={d.created_via === "web" ? "human" : "agent"} data-created={d.created_via ?? "agent"}>
           <div className="sign-card__top">
             <p className="sign-card__by">
@@ -747,42 +797,11 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
 
           {notice ? <NoticeLine notice={notice} onCheck={() => void reloadAfterChange()} /> : null}
 
-          {confirmCancel ? (
-            <div className="confirm" role="alertdialog" aria-labelledby={`${titleId}-cancel`}>
-              <p className="confirm__title" id={`${titleId}-cancel`}>
-                {t("sign.result.cancel_confirm_title")}
-              </p>
-              <p>{t("sign.result.cancel_confirm_text", { doc_number: d.number })}</p>
-              <div className="sign-card__secondary">
-                <button type="button" className="button button--secondary" onClick={() => void cancelDocument()}>
-                  {t("sign.result.cancel_confirm_yes")}
-                </button>
-                <button type="button" className="button button--quiet" onClick={() => setConfirmCancel(false)}>
-                  {t("sign.result.cancel_confirm_no")}
-                </button>
-              </div>
-            </div>
-          ) : null}
+          {stopFirst ? null : cancelDialog}
         </div>
       </div>
-      {hold || (fraud && fraud.level === 2) ? (
-        <FraudStop
-          fraud={fraud ?? { level: 2, signals: [], pause_s: hold?.pause_s ?? 60 }}
-          hold={hold}
-          payment={isPayment(d)}
-          onCancel={() => setConfirmCancel(true)}
-          onAnswer={async (answer) => {
-            try {
-              const next = await api.agent.confirmFraudAck(signToken, documentId, answer, newIdempotencyKey("fraud"));
-              setDoc({ status: "ready", value: next });
-            } catch (err) {
-              signError(err);
-            }
-          }}
-          onReleased={() => void loadDoc()}
-        />
-      ) : null}
-      {narrow && (phase === "idle" || phase === "requesting") ? actions : null}
+      {stopShown && !stopFirst ? stopBlock : null}
+      {!stopFirst && narrow && (phase === "idle" || phase === "requesting") ? actions : null}
     </section>
   );
 }

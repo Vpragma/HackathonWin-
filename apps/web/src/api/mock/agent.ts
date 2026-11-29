@@ -562,6 +562,12 @@ export function createMockAgentApi(state: MockBankState): AgentApi {
       return structuredClone(doc);
     },
 
+    async telegramLink(token) {
+      state.profileOf(token, ["access"]);
+      // заглушка: бота нет — как у сервиса без HW_TELEGRAM_TOKEN
+      throw new ApiError(503, { code: "BANK_UNAVAILABLE", message: "Telegram-бот не настроен." });
+    },
+
     async verifyJournal(token) {
       state.profileOf(token, ["access"]);
       const records = 1248;

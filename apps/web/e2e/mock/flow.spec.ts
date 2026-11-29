@@ -91,11 +91,11 @@ test("платёж Ковалёву: маршрут, ворота подписи
   await snap(page, info, "07-document-path");
 
   // Исполненный документ больше не ждёт человека: в «Ждут вашей подписи» его нет, в документах он «Исполнен».
-  await go(page, "Главная");
-  await expect(page.getByRole("region", { name: /Ждут подписи/ })).not.toContainText("№ 58");
-  // В названии пункта навигации может быть счётчик документов на подписи — поэтому по началу имени.
-  await go(page, /Платежи/);
-  const row = page.locator(".doc-row").filter({ hasText: "№ 58" });
+  // Банк — вторым планом (docs/17): на компьютере — колонка слева, на телефоне — вкладка «Банк»
+  await go(page, mobile ? "Банк" : "Обзор");
+  await expect(page.getByRole("region", { name: /Ждут подписи/ }).first()).not.toContainText("№ 58");
+  await go(page, "Платежи и документы");
+  const row = page.locator(".row4").filter({ hasText: "№ 58" });
   await expect(row).toContainText("Исполнен");
 });
 

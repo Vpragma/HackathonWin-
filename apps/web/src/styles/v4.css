@@ -1,0 +1,1743 @@
+/*
+ * Четвёртый круг вида (docs/17-design-v4.md): продукт — ИИ-помощник, подключённый к банку. Мерки — с доноров
+ * человека (work/DESIGN-V4.md): почти чёрный нейтральный фон, тёмно-серые плитки со скруглением 20, отступ от края
+ * 16, крупные заголовки 600, обычный текст 400, подписи 500, жирнее — только главное число экрана; один яркий
+ * акцент. Цвета — только токены (palettes.css, система «v»).
+ */
+
+:root[data-palette="v"] {
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-bold: 600;
+  --weight-hero: 700;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-xl: 24px;
+  --radius-pill: 999px;
+  --text-md: 1rem;          /* 16 — обычный текст */
+  --text-sm: 0.875rem;      /* 14 — подписи */
+  --text-xs: 0.75rem;       /* 12 — вкладки внизу, метки */
+  --text-lg: 1.0625rem;     /* 17 — заголовки строк */
+  --text-xl: 1.25rem;       /* 20 — заголовки плиток */
+  --text-2xl: 1.75rem;      /* 28 — заголовок экрана */
+  --text-amount-hero: 2.75rem; /* 44 — главное число экрана */
+  --layout-side: 288px;
+  --layout-conv: 760px;
+  --page4: 960px;
+  --tile-pad: 20px;
+  --row-h: 64px;
+  --icon-circle: 40px;
+  --round-action: 56px;
+  --tabs3-h: 64px;
+  --mtop-h: 56px;
+}
+
+/* ---------- Каркас ---------- */
+
+.app4 {
+  display: grid;
+  grid-template-columns: var(--layout-side) minmax(0, 1fr);
+  height: 100dvh;
+  max-width: 100vw;
+  overflow: hidden;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-weight: var(--weight-regular);
+}
+
+.app4__main {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.app4[data-route="assistant"] .app4__main {
+  overflow: hidden;
+}
+
+.mtop,
+.tabs3 {
+  display: none;
+}
+
+/* ---------- Колонка слева: как у ИИ-приложений ---------- */
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-height: 0;
+  padding: var(--space-4) var(--space-3) var(--space-3);
+  overflow-y: auto;
+  background: var(--color-surface-sunken);
+  border-right: var(--border-thin) solid var(--color-border);
+}
+
+.side__head {
+  display: grid;
+  gap: var(--space-3);
+  padding: 0 var(--space-2);
+}
+
+.side__brand {
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.assistant-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.assistant-name__text {
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.01em;
+}
+
+.side__new {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: var(--border-thin) solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-standard);
+}
+
+.side__new:hover {
+  background: var(--color-surface-raised);
+}
+
+.side__group {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.side__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0 var(--space-2) var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.side__title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.side__count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-attention);
+  color: var(--color-on-attention);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+}
+
+.side__empty {
+  margin: 0;
+  padding: 0 var(--space-2);
+  color: var(--color-text-subtle);
+  font-size: var(--text-sm);
+}
+
+.side__docs,
+.side__nav {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.side__doc {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.side__doc:hover,
+.side__link:hover {
+  background: var(--color-surface);
+}
+
+.side__doc-name {
+  overflow: hidden;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.side__doc-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.side__link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+}
+
+.side__link.active {
+  background: var(--color-surface);
+}
+
+.side__icon,
+.row4__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--tone, var(--color-accent)) 20%, var(--color-surface));
+  color: var(--tone, var(--color-accent));
+}
+
+[data-tone="suppliers"] { --tone: var(--cat-suppliers); }
+[data-tone="rent"] { --tone: var(--cat-rent); }
+[data-tone="taxes"] { --tone: var(--cat-taxes); }
+[data-tone="fuel"] { --tone: var(--cat-fuel); }
+[data-tone="groceries"] { --tone: var(--cat-groceries); }
+[data-tone="travel"] { --tone: var(--cat-travel); }
+[data-tone="salary"] { --tone: var(--cat-salary); }
+[data-tone="cafe"] { --tone: var(--cat-cafe); }
+[data-tone="danger"] { --tone: var(--color-danger); }
+[data-tone="accent"] { --tone: var(--color-accent); }
+
+.side__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: auto;
+  padding-top: var(--space-3);
+  border-top: var(--border-thin) solid var(--color-border);
+}
+
+.client-menu[data-wide="true"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.client-menu[data-wide="true"] .client-menu__button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-1);
+  border-radius: var(--radius-md);
+  text-align: left;
+}
+
+.client-menu__who-short {
+  display: grid;
+  min-width: 0;
+}
+
+.client-menu__short {
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.client-menu[data-wide="true"] .client-menu__panel {
+  top: auto;
+  right: auto;
+  bottom: calc(100% + var(--space-2));
+  left: 0;
+}
+
+.client-menu__swatch--v {
+  background: var(--swatch-v);
+}
+
+/* ---------- Знак помощника ---------- */
+
+.assistant-mark {
+  flex: none;
+  display: block;
+}
+
+.assistant-mark__hi {
+  stop-color: color-mix(in oklab, var(--color-accent) 70%, var(--color-text));
+}
+
+.assistant-mark__lo {
+  stop-color: color-mix(in oklab, var(--color-accent) 75%, var(--color-bg));
+}
+
+.assistant-mark__spark {
+  fill: var(--color-on-brand);
+}
+
+.assistant-mark[data-glow="true"] {
+  filter: drop-shadow(0 0 28px color-mix(in oklab, var(--color-accent) 45%, transparent));
+}
+
+/* ---------- «Подключён к: банк ▾» ---------- */
+
+.bank-switch {
+  position: relative;
+}
+
+.bank-switch__button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-1) var(--space-3);
+  border: var(--border-thin) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bank-switch__text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.bank-switch__label {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.bank-switch__name {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.bank-switch[data-compact="true"] .bank-switch__button {
+  width: auto;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+}
+
+.bank-switch__menu {
+  position: absolute;
+  z-index: var(--z-overlay);
+  top: calc(100% + var(--space-2));
+  left: 0;
+  display: grid;
+  gap: var(--space-1);
+  width: 280px;
+  padding: var(--space-2);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-overlay);
+  box-shadow: var(--shadow-overlay), inset 0 0 0 var(--border-thin) var(--color-border);
+}
+
+.bank-switch__hint {
+  margin: 0;
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.bank-switch__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 48px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bank-switch__item:hover {
+  background: var(--color-surface-raised);
+}
+
+.bank-switch__item > span:nth-child(2) {
+  flex: 1;
+}
+
+.bank-switch__go {
+  color: var(--color-accent-text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+/* ---------- Главный экран — помощник ---------- */
+
+.home4 {
+  height: 100%;
+  min-height: 0;
+}
+
+.home4 .assistant__scroll > .conv {
+  padding-top: var(--space-8);
+}
+
+.home4[data-empty="true"] .assistant__start {
+  gap: var(--space-6);
+  padding-top: clamp(var(--space-8), 10vh, 120px);
+}
+
+.hello {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  text-align: center;
+}
+
+.hello__title {
+  margin: var(--space-2) 0 0;
+  font-size: 2rem;
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.02em;
+  line-height: var(--leading-tight);
+}
+
+.hello__sub {
+  max-width: 34rem;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+  line-height: var(--leading-normal);
+}
+
+/* Поле ввода — капсула, как у ИИ-приложений: широкое, спокойное, акцент — только на кнопке отправки */
+.app4 .composer__box {
+  border: var(--border-thin) solid var(--color-border);
+  border-radius: 28px;
+  background: var(--color-surface);
+  box-shadow: none;
+}
+
+.app4 .composer__box:focus-within {
+  border-color: var(--color-border-strong);
+}
+
+.app4 .composer[data-hero="true"] .composer__box {
+  min-height: 64px;
+  border-radius: 32px;
+}
+
+.app4 .composer__send {
+  border-radius: 50%;
+  background: var(--color-brand);
+  color: var(--color-on-brand);
+}
+
+.app4 .composer__send:disabled {
+  background: var(--color-surface-raised);
+  color: var(--color-text-subtle);
+}
+
+.app4 .composer__input {
+  font-size: var(--text-md);
+  font-weight: var(--weight-regular);
+}
+
+.app4 .assistant__examples {
+  justify-content: center;
+}
+
+/* Подсказки — капсулы с контуром цветом акцента (донор: подсказки-ответы поддержки) */
+.app4 .chip {
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  border: var(--border-thin) solid color-mix(in oklab, var(--color-accent) 55%, transparent);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-accent-text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.app4 .chip:hover {
+  background: var(--color-accent-soft);
+}
+
+.app4 .assistant__disclaimer {
+  justify-content: center;
+  color: var(--color-text-subtle);
+}
+
+/* «Что я вижу в банке»: карточки под полем */
+.sees {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+}
+
+.sees__title {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.sees__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.sees__balance {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--tile-pad);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.app4 .sees .hero {
+  display: grid;
+  gap: 2px;
+  padding: 0;
+  background: none;
+  color: var(--color-text);
+}
+
+.app4 .sees .hero__label {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.app4 .sees .hero__amount {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 2.5rem;
+  font-weight: var(--weight-hero);
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.app4 .sees .hero__sub {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.app4 .actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.app4 .action {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  width: 76px;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.app4 .action__circle {
+  display: grid;
+  place-items: center;
+  width: var(--round-action);
+  height: var(--round-action);
+  border-radius: 50%;
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+.app4 .action:hover .action__circle {
+  background: color-mix(in oklab, var(--color-surface-raised) 80%, var(--color-text));
+}
+
+.app4 .action__label {
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  line-height: 1.2;
+  text-align: center;
+}
+
+/* Плитки четвёртого круга */
+.tile4,
+.app4 .sees .tile {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  padding: var(--tile-pad);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: none;
+}
+
+.tile4__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.tile4__title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+.tile4__title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.tile4__more {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  color: var(--color-text-muted);
+}
+
+.tile4__empty {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.app4 .count-badge {
+  background: var(--color-attention);
+  color: var(--color-on-attention);
+  font-weight: var(--weight-bold);
+}
+
+.rows4 {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row4 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--row-h);
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.row4 .row4__icon {
+  width: var(--icon-circle);
+  height: var(--icon-circle);
+}
+
+.row4__text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+
+.row4__title {
+  overflow: hidden;
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.row4__sub {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.row4__amount {
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.row4[aria-current="true"] .row4__title {
+  color: var(--color-accent-text);
+}
+
+/* ---------- Страница раздела ---------- */
+
+.page4 {
+  display: grid;
+  gap: var(--space-4);
+  max-width: var(--page4);
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-6) var(--space-12);
+}
+
+.page4__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.page4__title {
+  margin: 0;
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.02em;
+}
+
+.empty4 {
+  justify-items: center;
+  padding: var(--space-10) var(--space-6);
+  text-align: center;
+}
+
+.empty4__icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--color-ok) 18%, var(--color-surface));
+  color: var(--color-ok);
+}
+
+.empty4__title {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+}
+
+.empty4__sub {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+/* ---------- Разговор ---------- */
+
+.app4 .turn__text {
+  border-radius: 22px 22px 6px 22px;
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font-size: var(--text-md);
+  font-weight: var(--weight-regular);
+}
+
+.app4 .sign-card {
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  box-shadow: none;
+}
+
+.app4 .button--sign {
+  border-radius: var(--radius-pill);
+  background: var(--color-brand);
+  color: var(--color-on-brand);
+}
+
+.app4 .fraud-stop {
+  border-radius: var(--radius-lg);
+}
+
+/* ---------- Телефон: шапка с помощником и банком, три вкладки внизу ---------- */
+
+@media (max-width: 1023px) {
+  .app4 {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: var(--mtop-h) minmax(0, 1fr) calc(var(--tabs3-h) + env(safe-area-inset-bottom));
+  }
+
+  .side {
+    display: none;
+  }
+
+  .mtop {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 0 var(--space-4);
+    background: var(--color-bg);
+  }
+
+  .mtop__brand {
+    color: var(--color-text);
+    text-decoration: none;
+  }
+
+  .mtop .assistant-name__text {
+    font-size: var(--text-lg);
+  }
+
+  .mtop .bank-switch {
+    margin-left: auto;
+  }
+
+  .tabs3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: var(--border-thin) solid var(--color-border);
+    background: var(--color-bg);
+  }
+
+  .tabs3__item {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 2px;
+    color: var(--color-text-subtle);
+    text-decoration: none;
+  }
+
+  .tabs3__item[aria-current="page"] {
+    color: var(--color-accent-text);
+  }
+
+  .tabs3__icon {
+    position: relative;
+    display: grid;
+    place-items: center;
+  }
+
+  .tabs3__badge {
+    position: absolute;
+    top: -6px;
+    right: -12px;
+    display: grid;
+    place-items: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: var(--radius-pill);
+    background: var(--color-attention);
+    color: var(--color-on-attention);
+    font-size: 11px;
+    font-weight: var(--weight-bold);
+  }
+
+  .tabs3__label {
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+  }
+
+  .hello__title {
+    font-size: 1.625rem;
+  }
+
+  .home4[data-empty="true"] .assistant__start {
+    padding-top: var(--space-6);
+  }
+
+  .home4 .conv {
+    padding: 0 var(--space-4);
+  }
+
+  .sees__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* донор «Главная на телефоне»: огромное число по центру, ряд круглых действий с подписями */
+  .sees__balance {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    text-align: center;
+  }
+
+  .app4 .sees .hero {
+    justify-items: center;
+  }
+
+  .app4 .sees .hero__amount {
+    font-size: var(--text-amount-hero);
+  }
+
+  .app4 .actions {
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  .page4 {
+    padding: var(--space-5) var(--space-4) var(--space-10);
+  }
+}
+
+/* ---------- Платежи и документы: ряд плиток, списки с круглыми значками ---------- */
+
+.sect4 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+}
+
+.quick4 {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 128px;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0 0 var(--space-1);
+  overflow-x: auto;
+  list-style: none;
+  scrollbar-width: none;
+}
+
+.quick4__tile {
+  display: grid;
+  align-content: space-between;
+  justify-items: start;
+  width: 100%;
+  height: 128px;
+  padding: var(--space-4);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-standard);
+}
+
+.quick4__tile:hover {
+  background: var(--color-surface-raised);
+}
+
+.quick4__icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--tone);
+  color: var(--color-bg);
+}
+
+.quick4__label {
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+  line-height: 1.25;
+}
+
+.row4__side {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+}
+
+.app4 .status-badge {
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+}
+
+.rows4 > li + li .row4 {
+  border-top: var(--border-thin) solid var(--color-border);
+}
+
+/* ---------- Разделы старой раскладки в новом каркасе: страница, переключатели, аналитика ---------- */
+
+.app4 .page {
+  max-width: var(--page4);
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-6) var(--space-12);
+}
+
+.app4 .page__main,
+.app4 .page__main--wide {
+  max-width: none;
+  padding: 0;
+}
+
+.app4 .page__title {
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.02em;
+}
+
+/* переключатель — капсула-дорожка, выбранное — светлее (донор «Нед / Мес / Год») */
+.app4 .segmented {
+  padding: 4px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+}
+
+.app4 .segmented__item {
+  min-height: 36px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-pill);
+  color: var(--color-text-muted);
+  font-weight: var(--weight-medium);
+}
+
+.app4 .segmented__item[aria-pressed="true"] {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  box-shadow: none;
+}
+
+.app4 .tile,
+.app4 .panel {
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: none;
+}
+
+/* кольцо трат: без плитки, крупное число над кольцом, свечение, категории капсулами в ряд */
+.app4 .ring-tile {
+  padding: 0;
+  background: none;
+}
+
+.app4 .ring-tile .tile__head {
+  display: none;
+}
+
+.app4 .donut {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.donut__head {
+  display: grid;
+  gap: 2px;
+}
+
+.app4 .donut__total {
+  font-size: 2.5rem;
+  font-weight: var(--weight-hero);
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.app4 .donut__caption {
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.app4 .donut__ring {
+  width: min(280px, 72vw);
+  margin: 0 auto;
+}
+
+.donut__glow {
+  opacity: 0.55;
+}
+
+.app4 .donut__track {
+  stroke: var(--color-surface);
+}
+
+.donut__pick {
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+}
+
+.app4 .catpills {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.app4 .catpill {
+  flex: none;
+  min-height: 44px;
+  padding: 0 var(--space-4) 0 6px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: color-mix(in oklab, var(--arc, var(--color-accent)) 14%, var(--color-surface));
+}
+
+.app4 .catpill__badge {
+  width: 32px;
+  height: 32px;
+  background: var(--arc);
+  color: var(--color-bg);
+}
+
+.app4 .catpill__name {
+  color: var(--color-text);
+  font-weight: var(--weight-medium);
+}
+
+.app4 .catpill__sum {
+  color: var(--color-text);
+  font-weight: var(--weight-bold);
+}
+
+@media (max-width: 1023px) {
+  .app4 .page {
+    padding: var(--space-5) var(--space-4) var(--space-10);
+  }
+}
+
+@media (max-width: 1023px) {
+  .app4 .composer[data-hero="true"] .composer__box {
+    min-height: 56px;
+    border-radius: 28px;
+  }
+
+  .app4 .assistant__examples {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    margin: 0 calc(-1 * var(--space-4));
+    padding: 0 var(--space-4);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .app4 .chip {
+    flex: none;
+  }
+}
+
+/* поправки круга 1: колонка страницы не раздвигается рядом плиток; подсказки — в одну строку; поле — шире */
+.page4 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.row4:hover {
+  text-decoration: none;
+}
+
+.app4 .chip {
+  white-space: nowrap;
+}
+
+.app4 .composer[data-hero="true"] textarea.composer__input {
+  font-size: var(--text-md);
+}
+
+@media (max-width: 1023px) {
+  .app4 .composer[data-hero="true"] .composer__box {
+    padding: 4px 6px;
+  }
+
+  .app4 .composer[data-hero="true"] .composer__send,
+  .app4 .composer[data-hero="true"] .composer__attach {
+    width: 44px;
+    height: 44px;
+  }
+
+  .app4 .composer[data-hero="true"] textarea.composer__input {
+    min-height: 44px;
+    padding: 11px var(--space-1);
+  }
+}
+
+.app4 .donut,
+.app4 .donut__head {
+  justify-items: start;
+  text-align: left;
+}
+
+.app4 .donut .catpills {
+  justify-content: flex-start;
+}
+
+/* выключенная кнопка подписи — тихая (пауза антимошенника, проверки ещё идут) */
+.app4 .button--sign:disabled {
+  background: var(--color-surface-raised);
+  color: var(--color-text-subtle);
+  cursor: default;
+}
+
+@media (max-width: 1023px) {
+  .app4 .composer__box {
+    padding: 4px 6px;
+  }
+
+  .app4 .composer__attach,
+  .app4 .composer__send {
+    width: 40px;
+    height: 40px;
+  }
+
+  .app4 textarea.composer__input {
+    padding: 9px var(--space-1);
+  }
+}
+
+/* акцентом — мало (выбор проверяющего): главная подсказка — контуром акцента, остальные — серые капсулы */
+.app4 .assistant__examples li:not(:first-child) .chip {
+  border-color: transparent;
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+.app4 .assistant__examples li:not(:first-child) .chip:hover {
+  background: color-mix(in oklab, var(--color-surface-raised) 85%, var(--color-text));
+}
+
+/* круглое главное действие на акценте — тёмный значок */
+.app4 .action:first-child .action__circle {
+  background: var(--color-brand);
+  color: var(--color-on-brand);
+}
+
+/* ---------- «Банк»: разделы строками (телефон), ниже — обзор ---------- */
+.bank4__sections {
+  display: none;
+}
+
+@media (max-width: 1023px) {
+  .bank4__sections {
+    display: grid;
+    margin: var(--space-4) var(--space-4) 0;
+    padding: var(--space-1) var(--space-4);
+  }
+}
+
+/* ======================= Круг 2 (work/design-v4/review-1.md) ======================= */
+
+/* Цвет: один акцент. Значки — серые круги с акцентным знаком (донор: один синий на одинаковых серых кругах);
+   в колонке слева — простые значки без кругов. Категории в графиках — своя холодная гамма. */
+.side__icon {
+  width: 24px;
+  height: 24px;
+  background: none;
+  color: var(--color-text-muted);
+}
+
+.side__link.active .side__icon {
+  color: var(--color-accent-text);
+}
+
+.row4__icon,
+.row4 .row4__icon,
+.quick4__icon {
+  background: var(--color-surface-raised);
+  color: var(--color-accent-text);
+}
+
+.quick4__icon {
+  width: 40px;
+  height: 40px;
+}
+
+/* Текст: середина шкалы — 500 и 600, жирнее 600 только главное число */
+.side__link {
+  font-weight: var(--weight-regular);
+}
+
+.side__link.active {
+  font-weight: var(--weight-medium);
+}
+
+.side__new {
+  font-weight: var(--weight-medium);
+}
+
+.page4__title,
+.app4 .page__title {
+  font-size: 1.625rem;
+  font-weight: var(--weight-bold);
+}
+
+.sect4,
+.tile4__title {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+.quick4__label,
+.row4__title {
+  font-weight: var(--weight-medium);
+}
+
+/* Профиль внизу колонки: имя целиком, служебные кнопки — в меню профиля */
+.side__foot .icon-button[data-role="faults"] {
+  display: none;
+}
+
+.client-menu__short {
+  white-space: normal;
+}
+
+/* Документ на паузе антимошенника — отметка в колонке слева */
+.side__doc-hold {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in oklab, var(--color-danger) 22%, transparent);
+  color: var(--color-danger);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  vertical-align: 1px;
+}
+
+/* ---------- Главный экран: одна точка внимания ---------- */
+.hello {
+  gap: var(--space-2);
+}
+
+.hello__title {
+  font-size: 2rem;
+  font-weight: var(--weight-medium);
+  letter-spacing: -0.02em;
+}
+
+.hello__sub {
+  font-size: var(--text-md);
+}
+
+.app4 .assistant__disclaimer {
+  display: none;
+}
+
+.app4 .assistant__examples {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.app4 .assistant__examples .chip,
+.app4 .assistant__examples li:not(:first-child) .chip {
+  border-color: transparent;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-weight: var(--weight-regular);
+}
+
+.app4 .assistant__examples .chip:hover {
+  background: var(--color-surface-raised);
+}
+
+/* на компьютере «Ждут подписи» уже в колонке слева — второй раз под полем не повторяем */
+@media (min-width: 1024px) {
+  .sees .signcard {
+    display: none;
+  }
+
+  .sees__grid {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  }
+
+  .sees__balance {
+    grid-column: auto;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app4 .sees .actions {
+    justify-content: space-between;
+  }
+}
+
+/* ---------- Разговор: у помощника — лицо, служебное — тихо ---------- */
+.app4 .turn__avatar {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  background: none;
+}
+
+.app4 .fact-link {
+  border-bottom: 0;
+  text-decoration: none;
+  color: inherit;
+}
+
+.app4 .fact-link:hover,
+.app4 .fact-link[aria-expanded="true"] {
+  background: var(--color-accent-soft);
+}
+
+.app4 .answer__sources {
+  display: none;
+}
+
+.app4 .assumptions {
+  border-left: 0;
+  padding-left: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.app4 .assumptions__title {
+  font-weight: var(--weight-medium);
+}
+
+.app4 .turn__foot {
+  gap: var(--space-2) var(--space-4);
+  color: var(--color-text-subtle);
+  font-size: var(--text-sm);
+}
+
+.app4 .why__link {
+  color: var(--color-text-muted);
+  font-weight: var(--weight-regular);
+}
+
+/* ---------- Карточка подписи: меньше слов, одна сумма, кнопки по одной линии ---------- */
+.sign-card__halves[hidden] {
+  display: none;
+}
+
+.app4 .sign-card__by,
+.app4 .sign-card__iso .sign-card__muted,
+.app4 .sign-card__human > .sign-card__muted {
+  display: none;
+}
+
+.app4 .sign-card__human {
+  align-content: start;
+  gap: var(--space-3);
+}
+
+.app4 .sign-card__secondary {
+  justify-content: flex-start;
+  gap: var(--space-4);
+}
+
+.app4 .sign-card__secondary .button--text {
+  padding-left: 0;
+  color: var(--color-text-muted);
+  font-weight: var(--weight-medium);
+}
+
+.app4 .sign-card__sticky-sum {
+  display: none;
+}
+
+.sign-card__docline {
+  margin: 0 var(--space-4) var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+/* ---------- «Похоже на обман»: настоящий красный, заголовок — главное, отмена — не цветом «Подписать» ---------- */
+.app4 .fraud-stop {
+  margin: var(--space-3);
+  border: 0;
+  background: color-mix(in oklab, var(--color-danger) 14%, var(--color-surface));
+}
+
+.app4 .fraud-stop__mark {
+  background: var(--color-danger);
+  color: var(--color-bg);
+}
+
+.app4 .fraud-stop__title {
+  color: var(--color-text);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+}
+
+.app4 .fraud-stop__label {
+  display: none;
+}
+
+.app4 .fraud-stop__signals {
+  padding-left: 0;
+  list-style: none;
+  color: var(--color-text-muted);
+}
+
+.app4 .fraud-stop__signals b {
+  color: var(--color-text);
+  font-weight: var(--weight-medium);
+}
+
+.app4 .fraud-stop__advice {
+  font-weight: var(--weight-medium);
+}
+
+.app4 .fraud-stop .button--primary {
+  border-color: transparent;
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+
+.app4 .fraud-stop .button--text {
+  color: var(--color-text-muted);
+  font-weight: var(--weight-regular);
+}
+
+/* ---------- Платежи: короткие строки ---------- */
+.row4__sub {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pay4 .status-badge {
+  padding: 0;
+  background: none;
+}
+
+.pay4 .status-badge::before {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .pay4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .pay4 > .page4__head,
+  .pay4 > section:first-of-type,
+  .pay4 > .notice {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ---------- Аналитика: кольцо меньше, без наезда концов, данные на первом экране ---------- */
+.app4 .donut__ring {
+  width: min(232px, 60vw);
+}
+
+.donut__glow {
+  opacity: 0.3;
+}
+
+@media (min-width: 1024px) {
+  .app4 .ring-tile .donut {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--space-10);
+  }
+
+  .app4 .ring-tile .donut__head {
+    grid-column: 1 / -1;
+  }
+
+  .app4 .ring-tile .catpills {
+    display: grid;
+    gap: var(--space-2);
+    overflow: visible;
+  }
+
+  .app4 .ring-tile .catpill {
+    justify-content: flex-start;
+    width: 100%;
+    border-radius: var(--radius-md);
+  }
+
+  .app4 .ring-tile .catpill__sum {
+    margin-left: auto;
+  }
+}
+
+/* ---------- Телефон ---------- */
+@media (max-width: 1023px) {
+  .hello__title {
+    font-size: 1.5rem;
+  }
+
+  .app4 .why__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .app4 .why {
+    gap: var(--space-4);
+  }
+}
+
+/* ---------- Круг 2, поправки по снимкам ---------- */
+@media (min-width: 1024px) {
+  .app4 .assistant__examples {
+    flex-wrap: wrap;
+    justify-content: center;
+    overflow: visible;
+  }
+}
+
+.spend4 {
+  gap: var(--space-3);
+}
+
+.app4 .spend4__total {
+  font-size: 2rem;
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.02em;
+}
+
+.spend4__bar {
+  display: flex;
+  gap: 3px;
+  height: 10px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+}
+
+.spend4__part {
+  flex-basis: 0;
+  min-width: 6px;
+  background: var(--cat);
+}
+
+.spend4__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.spend4__legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.spend4__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cat);
+}
+
+[data-cat="groceries"] { --cat: var(--cat-groceries); }
+[data-cat="cafe"] { --cat: var(--cat-cafe); }
+[data-cat="fuel"] { --cat: var(--cat-fuel); }
+[data-cat="transport"] { --cat: var(--cat-transport); }
+[data-cat="travel"] { --cat: var(--cat-travel); }
+[data-cat="telecom"] { --cat: var(--cat-telecom); }
+[data-cat="rent"] { --cat: var(--cat-rent); }
+[data-cat="suppliers"] { --cat: var(--cat-suppliers); }
+[data-cat="ads"] { --cat: var(--cat-ads); }
+[data-cat="taxes"] { --cat: var(--cat-taxes); }
+[data-cat="salary"] { --cat: var(--cat-salary); }
+[data-cat="cash"] { --cat: var(--cat-cash); }
+[data-cat="credit"] { --cat: var(--cat-credit); }
+[data-cat="other"],
+[data-cat="none"],
+[data-cat="fees"] { --cat: var(--cat-other); }
+
+.spend4__ask {
+  justify-self: start;
+  min-height: 36px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+
+.client-menu__theme {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 1023px) {
+  .app4 .donut .catpills {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+}
+
+/* круг 2: карточка подписи без «карточки в карточке», без пустоты в панели подписи; отпечаток — в паспорте */
+.app4 .sign-card__prepared {
+  border: 0;
+  border-radius: var(--radius-xl) 0 0 var(--radius-xl);
+}
+
+.app4 .sign-card__fingerprint {
+  display: none;
+}
+
+.app4 .sign-card__human {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: var(--space-3);
+}
+
+.app4 .sign-card__human .sign-card__actions {
+  margin-top: var(--space-4);
+}
+
+@media (max-width: 1023px) {
+  .hello__sub {
+    display: none;
+  }
+
+  .hello .assistant-mark {
+    width: 48px;
+    height: 48px;
+  }
+
+  .hello__title {
+    font-size: 1.375rem;
+  }
+
+  .home4[data-empty="true"] .assistant__start {
+    gap: var(--space-4);
+    padding-top: var(--space-4);
+  }
+}
+
+.client-menu__note {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}

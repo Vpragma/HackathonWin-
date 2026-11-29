@@ -144,7 +144,8 @@ def _payee_kind(core: BankCore, doc: Document) -> str:
 
 def challenge(ch: Challenge) -> c.CodeChallenge:
     return c.CodeChallenge(challenge_id=ch.id, document_id=ch.document_id, fingerprint=ch.fingerprint,
-                           expires_at=ch.expires_at, attempts_left=ch.attempts_left)  # fmt: skip
+                           expires_at=ch.expires_at, attempts_left=ch.attempts_left,
+                           delivered_to="telegram" if ch.delivered_to == "telegram" else "phone")  # fmt: skip
 
 
 def phone_message(m: PhoneMsg) -> c.PhoneMessage:

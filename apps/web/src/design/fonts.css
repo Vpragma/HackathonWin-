@@ -10,6 +10,15 @@
 @import "@fontsource-variable/manrope/wght.css";
 @import "@fontsource-variable/onest/wght.css";
 @import "@fontsource-variable/rubik/wght.css";
+@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource/ibm-plex-sans/cyrillic-400.css";
+@import "@fontsource/ibm-plex-sans/cyrillic-500.css";
+@import "@fontsource/ibm-plex-sans/cyrillic-600.css";
+@import "@fontsource/ibm-plex-sans/cyrillic-700.css";
+@import "@fontsource/ibm-plex-sans/latin-400.css";
+@import "@fontsource/ibm-plex-sans/latin-500.css";
+@import "@fontsource/ibm-plex-sans/latin-600.css";
+@import "@fontsource/ibm-plex-sans/latin-700.css";
 
 :root[data-font="manrope"] {
   --font-sans: "Manrope Variable", "Segoe UI", system-ui, sans-serif;
@@ -18,4 +27,12 @@
 :root[data-font="rubik"] {
   --font-sans: "Rubik Variable", "Segoe UI", system-ui, sans-serif;
   --font-display: "Rubik Variable", "Segoe UI", system-ui, sans-serif;
+}
+:root[data-font="inter"] {
+  --font-sans: "Inter Variable", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Inter Variable", "Segoe UI", system-ui, sans-serif;
+}
+:root[data-font="plex"] {
+  --font-sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-display: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
 }

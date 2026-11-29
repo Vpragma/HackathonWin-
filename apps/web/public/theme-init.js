@@ -13,15 +13,21 @@
     theme = "dark";
   }
   root.setAttribute("data-theme", theme);
-  // Цветовая система (docs/16-design-v3.md): ?palette=a|b|c → выбор человека → «Вишня»
-  var palette = "c";
+  // Цветовая система: ?palette=v|a|b|c → выбор человека → «v» (docs/17-design-v4.md); акцент — ?accent=…
+  var palette = "v";
+  var known = { v: 1, a: 1, b: 1, c: 1 };
   try {
     var askedPalette = new URLSearchParams(window.location.search).get("palette");
     var savedPalette = window.localStorage.getItem("veza.palette");
-    if (askedPalette === "a" || askedPalette === "b" || askedPalette === "c") palette = askedPalette;
-    else if (savedPalette === "a" || savedPalette === "b" || savedPalette === "c") palette = savedPalette;
+    if (known[askedPalette]) palette = askedPalette;
+    else if (known[savedPalette]) palette = savedPalette;
+    var accent = new URLSearchParams(window.location.search).get("accent") || window.sessionStorage.getItem("veza.accent");
+    if (accent === "amber" || accent === "orange" || accent === "blue" || accent === "cyan") {
+      root.setAttribute("data-accent", accent);
+      window.sessionStorage.setItem("veza.accent", accent);
+    }
   } catch (e) {
-    palette = "c";
+    palette = "v";
   }
   root.setAttribute("data-palette", palette);
 })();

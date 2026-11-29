@@ -106,6 +106,9 @@ class Theme:
     on_primary: str
     attention: str
     hue: float  # оттенок бренда: от него — нейтральные и категории
+    tint: float = 0.014  # насыщенность нейтральных (OKLCH C); 0 — чистый серый, как у доноров docs/17
+    cat_lc: tuple[float, float] | None = None  # светлота и насыщенность категорий, если не по умолчанию
+    slot_hues: tuple[float, ...] | None = None  # свои оттенки восьми мест категорий (у «v» — без бирюзы и лайма)
 
 
 @dataclass
@@ -220,7 +223,31 @@ SYSTEMS = [
         ),  # fmt: skip
     ),
 ]
-DEFAULT = "c"  # до выбора по листу сравнения (шаг 4) — «Вишня»: дальше всех от цветов известных банков
+# Четвёртый круг (docs/17-design-v4.md): тона сняты пипеткой с доноров человека — почти чёрный нейтральный фон,
+# тёмно-серые плитки, светлый текст, один яркий акцент. Акцент выбирает проверяющий из вариантов ACCENTS.
+SYSTEMS.append(
+    System(
+        "v",
+        "Ночь",
+        dark=Theme("#232326", "#f5f6f8", "#a7acb4", "#101012", "#1c1c1e", "#2a2a2d", "#2c2c2f", "#f5f6f8", "#9399a2",
+                   "#3fc8e4", "#03222b", "#ffc53d", 250, tint=0.0, cat_lc=(0.75, 0.14),
+                   slot_hues=(240, 265, 290, 315, 160, 252, 278, 302)),
+        light=Theme("#232326", "#f5f6f8", "#a7acb4", "#f2f3f5", "#ffffff", "#f7f7f8", "#e4e5e8", "#111113", "#5f6670",
+                    "#1f1f22", "#ffffff", "#a86400", 250, tint=0.0, cat_lc=(0.6, 0.15),
+                    slot_hues=(240, 265, 290, 315, 160, 252, 278, 302)),
+    )
+)  # fmt: skip
+DEFAULT = "v"
+
+# Варианты акцента системы «v»: кнопка, ссылки, выбранное (docs/17, шаг 3). Текст на кнопке — по контрасту.
+ACCENTS = {
+    "amber": ("#ffc53d", "#1d1500", "#b8860b"),  # (тёмная тема, текст на нём, светлая тема)
+    "orange": ("#ff9a3c", "#1f0e00", "#b35300"),
+    "blue": ("#5b95ff", "#04122e", "#2f6fec"),
+    "cyan": ("#3fc8e4", "#03222b", "#0e7f97"),
+}
+DEFAULT_ACCENT = "cyan"  # выбрал проверяющий (work/design-v4/choice.md): чище всех на чёрном и «умный помощник»
+
 
 # Категории: восемь мест по кругу от оттенка бренда; категория → место постоянное
 SLOTS = {
@@ -269,7 +296,7 @@ def build(theme: Theme, dark: bool) -> Out:
     out = Out()
     t = out.tokens
     h = theme.hue
-    tint = 0.014  # нейтральные: лёгкий оттенок бренда
+    tint = theme.tint  # нейтральные: лёгкий оттенок бренда (у «v» — чистый серый)
     surf_l = rgb_oklch(theme.surface)[0]
 
     t["color-bg"] = theme.bg
@@ -355,9 +382,9 @@ def build(theme: Theme, dark: bool) -> Out:
     t["color-source-surface"] = t["color-signal-surface"]
 
     # категории: восемь оттенков по кругу от бренда, одна светлота и насыщенность
-    cat_l, cat_c = (0.76, 0.115) if dark else (0.6, 0.125)
+    cat_l, cat_c = theme.cat_lc or ((0.76, 0.115) if dark else (0.6, 0.125))
     for name, slot in SLOTS.items():
-        hue = (h + slot * 45) % 360
+        hue = theme.slot_hues[slot] if theme.slot_hues else (h + slot * 45) % 360
         t[f"cat-{name}"] = oklch(cat_l, cat_c, hue)
         if dark:
             ink = _fit(cat_l + 0.06, cat_c, hue, theme.surface, 4.6, 0.01)
@@ -425,7 +452,35 @@ def css() -> tuple[str, list[str]]:
                 lines.append(f"  --{key}: {value};")
             lines.append("}")
             lines.append("")
+    lines += accent_blocks(problems)
     return "\n".join(lines), problems
+
+
+def accent_blocks(problems: list[str]) -> list[str]:
+    """Акцент системы «v»: только токены главной кнопки и выбранного; остальное — от системы."""
+    out = ["/* Система «v»: варианты акцента (?accent=amber|orange|blue|cyan) — выбирает проверяющий */"]
+    v = next(x for x in SYSTEMS if x.key == "v")
+    for name, (dark_hex, ink, light_hex) in ACCENTS.items():
+        for theme_name, theme, hexv in (("dark", v.dark, dark_hex), ("light", v.light, light_hex)):
+            dark = theme_name == "dark"
+            on = ink if contrast(ink, hexv) >= 4.5 else "#ffffff"
+            for fg, bg, minimum, what in ((on, hexv, 4.5, "текст на кнопке"), (hexv, theme.surface, 3.0, "акцент на плитке")):
+                if contrast(fg, bg) + 1e-9 < minimum:
+                    problems.append(f"v/{theme_name}/{name}: {what} {contrast(fg, bg):.2f} < {minimum}")
+            l_, c_, h_ = rgb_oklch(hexv)
+            strong = oklch(l_ - 0.06 if l_ > 0.6 else l_ + 0.06, c_, h_)
+            text = hexv if dark else _fit(l_, c_, h_, theme.surface, 4.6, -0.01)
+            sel = f':root[data-palette="v"][data-accent="{name}"][data-theme="{theme_name}"]'
+            if name == DEFAULT_ACCENT:
+                sel = f':root[data-palette="v"]:not([data-accent])[data-theme="{theme_name}"],\n' + sel
+                if theme_name == "dark":
+                    sel = f':root:not([data-palette]):not([data-accent])[data-theme="dark"],\n' + sel
+            out += [sel + " {", f"  --color-brand: {hexv};", f"  --color-brand-strong: {strong};",
+                    f"  --color-on-brand: {on};", f"  --color-signal-bright: {hexv};",
+                    f"  --color-signal-bright-strong: {strong};", f"  --color-on-signal: {on};",
+                    f"  --color-accent: {hexv};", f"  --color-accent-text: {text};",
+                    f"  --color-accent-soft: color-mix(in oklab, {hexv} 16%, transparent);", "}", ""]  # fmt: skip
+    return out
 
 
 def main() -> int:

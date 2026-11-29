@@ -16,7 +16,7 @@ export type Theme = (typeof THEMES)[number];
 export const DEFAULT_THEME: Theme = "dark";
 export const THEME_KEY = "veza.theme";
 
-const FONTS = ["manrope", "onest", "rubik"] as const;
+const FONTS = ["manrope", "onest", "rubik", "inter", "plex"] as const;
 
 function isTheme(value: unknown): value is Theme {
   return typeof value === "string" && (THEMES as readonly string[]).includes(value);
@@ -81,9 +81,9 @@ export function pickFont(search: string): string | null {
 
 /* ---------- Цветовая система (docs/16-design-v3.md, шаг 2): A «Ультрамарин», B «Пуща», C «Вишня» ---------- */
 
-export const PALETTES = ["a", "b", "c"] as const;
+export const PALETTES = ["v", "a", "b", "c"] as const;
 export type Palette = (typeof PALETTES)[number];
-export const DEFAULT_PALETTE: Palette = "c";
+export const DEFAULT_PALETTE: Palette = "v";
 export const PALETTE_KEY = "veza.palette";
 
 function isPalette(value: unknown): value is Palette {

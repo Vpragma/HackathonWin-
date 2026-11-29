@@ -38,7 +38,8 @@ export function SummaryText({ answer, activeFact, onFact }: { answer: AgentRespo
       lines[lines.length - 1].push(p);
       continue;
     }
-    const pieces = (p.text ?? "").split(/\r?\n/);
+    // «№» не отрывается от номера при переносе строки (круг 1: «№» в конце строки, «58» — на следующей)
+    const pieces = (p.text ?? "").replace(/№ (?=\d)/g, "№ ").split(/\r?\n/);
     pieces.forEach((piece, i) => {
       if (i > 0) lines.push([]);
       if (piece) lines[lines.length - 1].push({ text: piece });

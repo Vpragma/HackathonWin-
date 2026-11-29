@@ -1,0 +1,35 @@
+import { Link } from "react-router";
+import { Icon } from "../components/Icon";
+import { HomeScreen } from "../screens/HomeScreen";
+import { NAV } from "../shell/Shell";
+import { t } from "../texts";
+
+/**
+ * «Банк» — то, что помощник видит в банке (docs/17, «Продукт», п. 3): на телефоне сверху — разделы банка строками
+ * с цветными кругами (донор: список переводов белорусского банка), ниже — обзор: остаток, «Ждут подписи», траты.
+ * На компьютере разделы и так в колонке слева.
+ */
+export function BankScreen() {
+  return (
+    <div className="bank4">
+      <nav className="bank4__sections tile4" aria-label={t("v4.bank_sections")}>
+        <ul className="rows4">
+          {NAV.filter((n) => n.to !== "/bank").map((n) => (
+            <li key={n.to}>
+              <Link className="row4" to={n.to}>
+                <span className="row4__icon" data-tone={n.tone}>
+                  <Icon name={n.icon} size={18} />
+                </span>
+                <span className="row4__text">
+                  <span className="row4__title">{t(n.label)}</span>
+                </span>
+                <Icon name="chevron-right" size={18} />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <HomeScreen />
+    </div>
+  );
+}

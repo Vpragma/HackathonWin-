@@ -21,15 +21,15 @@ export function WhyLine({ answer, level, onLevel }: { answer: AgentResponse; lev
     <div className="why" role="group" aria-label={t("why.title")}>
       <button type="button" className="why__link" aria-expanded={level === "steps"} onClick={() => onLevel(level === "steps" ? "short" : "steps")}>
         <Icon name="info" size={15} />
-        {t("why.title")}
+        <span className="why__label">{t("why.title")}</span>
       </button>
       <button type="button" className="why__link" onClick={() => open({ kind: "journal", traceId: answer.trace_id })}>
         <Icon name="table" size={15} />
-        {t("journal.title")}
+        <span className="why__label">{t("journal.title")}</span>
       </button>
       <button type="button" className="why__link" aria-pressed={modelOpen} onClick={() => (modelOpen ? close() : open({ kind: "model", traceId: answer.trace_id }))}>
         <Icon name="shield" size={15} />
-        {t("why.model_toggle")}
+        <span className="why__label">{t("why.model_toggle")}</span>
       </button>
     </div>
   );

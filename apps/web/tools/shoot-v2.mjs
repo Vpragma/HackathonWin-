@@ -75,6 +75,7 @@ try {
       const context = await browser.newContext({
         viewport: { width, height: mobile ? 844 : width >= 1900 ? 1080 : 900 },
         isMobile: mobile,
+        deviceScaleFactor: Number(process.env.SHOOT_DPR ?? (mobile ? 3 : 2)),
         hasTouch: mobile,
         locale: "ru-RU",
         timezoneId: "Europe/Minsk",
