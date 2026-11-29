@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import itertools
+import json
 import re
 import secrets
 import sqlite3
@@ -19,6 +20,15 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+from apps.agent.obs.integrity import (
+    ANCHOR_EVERY,
+    ANCHOR_SECONDS,
+    Anchor,
+    IntegrityReport,
+    anchor_from,
+    chain_hash,
+    verify_rows,
+)
 from apps.agent.privacy.labeler import Labeler, scrub
 from apps.common.bank import Channel
 from apps.common.clock import Clock, SystemClock
@@ -65,6 +75,9 @@ CREATE INDEX IF NOT EXISTS events_session ON events(session_id);
 CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
 CREATE INDEX IF NOT EXISTS events_event ON events(event);
 """
+# цепочка отпечатков (docs/15, раздел 3): колонки добавляются к старой базе при обновлении
+_CHAIN_COLUMNS = (("seq", "INTEGER"), ("hash", "TEXT"))
+_LAST = "SELECT seq, hash FROM events WHERE seq IS NOT NULL ORDER BY seq DESC LIMIT 1"
 
 _counter = itertools.count()
 
@@ -97,7 +110,9 @@ def drop_secrets(obj: Any) -> Any:
 class Journal:
     """Хранилище событий. `directory=None` — только в памяти (тесты)."""
 
-    def __init__(self, directory: Path | None = None, clock: Clock | None = None) -> None:
+    def __init__(
+        self, directory: Path | None = None, clock: Clock | None = None, anchor_dir: Path | None = None
+    ) -> None:
         self.clock = clock or SystemClock()
         self.directory = directory
         self._lock = threading.Lock()
@@ -111,12 +126,48 @@ class Journal:
             db_target = ":memory:"
         self._db = sqlite3.connect(db_target, check_same_thread=False)
         self._db.executescript(_SCHEMA)
+        have = {row[1] for row in self._db.execute("PRAGMA table_info(events)").fetchall()}
+        for column, kind in _CHAIN_COLUMNS:
+            if column not in have:
+                self._db.execute(f"ALTER TABLE events ADD COLUMN {column} {kind}")  # noqa: S608 — имена из кода
+        self._db.execute("CREATE INDEX IF NOT EXISTS events_seq ON events(seq)")
         self._db.commit()
+        # якорь: файл вне журнала (data/anchors/) и запись в сервисе банка (другая база); в тестах — в памяти
+        self.anchor_dir = anchor_dir
+        self.anchor_sink: Callable[[dict[str, Any]], None] | None = None  # запись якоря в банк
+        self.anchor_source: Callable[[], dict[str, Any] | None] | None = None  # чтение якоря из банка
+        self._mem_anchor: dict[str, Any] | None = None
+        self._last_anchor_at = 0.0
+        self._backup: tuple[str, int | None, str | None, str] | None = None  # для «Вернуть как было» на пульте
+        self._chain_old_rows()
+        row = self._db.execute(_LAST).fetchone()
+        self._last_seq: int = int(row[0]) if row else 0
+        self._last_hash: str | None = row[1] if row else None
 
     @classmethod
     def for_settings(cls, settings: Settings, clock: Clock | None = None) -> Journal:
-        """Журнал сервиса помощника: HW_DATA_DIR/agent/journal.jsonl и journal.db."""
-        return cls(settings.service_data_dir("agent"), clock=clock)
+        """Журнал сервиса помощника: HW_DATA_DIR/agent/journal.jsonl и journal.db; якоря — HW_DATA_DIR/anchors/."""
+        return cls(settings.service_data_dir("agent"), clock=clock, anchor_dir=settings.service_data_dir("anchors"))
+
+    def _chain_old_rows(self) -> None:
+        """Записи, сделанные до цепочки, получают номер и отпечаток один раз — по порядку записи."""
+        rows = self._db.execute("SELECT rowid, body FROM events WHERE seq IS NULL ORDER BY rowid").fetchall()
+        if not rows:
+            return
+        last = self._db.execute(_LAST).fetchone()
+        seq, prev = (int(last[0]), last[1]) if last else (0, None)
+        for rowid, body in rows:
+            seq += 1
+            record = json.loads(body)
+            record["seq"], record["prev_hash"] = seq, prev
+            record.pop("hash", None)
+            record["hash"] = chain_hash(prev, record)
+            prev = record["hash"]
+            self._db.execute(
+                "UPDATE events SET seq=?, hash=?, body=? WHERE rowid=?",
+                (seq, prev, json.dumps(record, ensure_ascii=False), rowid),
+            )
+        self._db.commit()
 
     def close(self) -> None:
         with self._lock:
@@ -141,17 +192,25 @@ class Journal:
             result_brief=safe_brief,
             **fields,
         )
-        self.write(event)
-        return event
+        return self.write(event)
 
-    def write(self, event: JournalEvent) -> None:
-        body = event.model_dump_json()
+    def write(self, event: JournalEvent) -> JournalEvent:
+        anchor_due = False
         with self._lock:
+            seq = self._last_seq + 1
+            record = event.model_dump(mode="json")
+            record["seq"], record["prev_hash"] = seq, self._last_hash
+            record.pop("hash", None)
+            own = chain_hash(self._last_hash, record)
+            event = event.model_copy(update={"seq": seq, "prev_hash": self._last_hash, "hash": own})
+            record["hash"] = own
+            body = json.dumps(record, ensure_ascii=False)
             if self.jsonl_path is not None:
                 with self.jsonl_path.open("a", encoding="utf-8", newline="\n") as fh:
                     fh.write(body + "\n")
             self._db.execute(
-                "INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO events (event_id, ts, trace_id, session_id, user, turn, step, actor, event, tool, status, "
+                "error_code, model, channel, body, seq, hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     event.event_id,
                     event.ts.isoformat(),
@@ -168,16 +227,133 @@ class Journal:
                     event.model,
                     event.channel,
                     body,
+                    seq,
+                    own,
                 ),
             )
             self._db.commit()
+            self._last_seq, self._last_hash = seq, own
+            anchor_due = seq % ANCHOR_EVERY == 0 or time.monotonic() - self._last_anchor_at > ANCHOR_SECONDS
+        if anchor_due:
+            self.anchor()
         for listener in list(self._listeners):
             try:
                 listener(event)
             except Exception:  # noqa: BLE001, S112 — подписчик не должен ронять запись журнала
                 continue
+        return event
+
+    # --- целостность (docs/15, раздел 3) ------------------------------------------------------------
+
+    def anchor(self) -> Anchor | None:
+        """Якорь: последний отпечаток, число записей и время — в файл вне журнала и в сервис банка."""
+        with self._lock:
+            if not self._last_seq or self._last_hash is None:
+                return None
+            count = int(self._db.execute("SELECT COUNT(*) FROM events").fetchone()[0])
+            data = {"seq": self._last_seq, "hash": self._last_hash, "count": count, "at": self.clock.now().isoformat()}
+            self._last_anchor_at = time.monotonic()
+            if self.anchor_dir is not None:
+                self.anchor_dir.mkdir(parents=True, exist_ok=True)
+                with (self.anchor_dir / "journal-anchors.jsonl").open("a", encoding="utf-8", newline="\n") as fh:
+                    fh.write(json.dumps(data, ensure_ascii=False) + "\n")
+            else:
+                self._mem_anchor = data
+        if self.anchor_sink is not None:
+            try:
+                self.anchor_sink(data)
+            except Exception:  # noqa: BLE001, S110 — банк недоступен: якорь в файле всё равно есть
+                pass
+        return anchor_from(data, "file")
+
+    def anchors(self) -> list[Anchor]:
+        """Последний якорь из файла и из банка — то, с чем сверяется журнал."""
+        out: list[Anchor] = []
+        data: dict[str, Any] | None = self._mem_anchor
+        if self.anchor_dir is not None:
+            path = self.anchor_dir / "journal-anchors.jsonl"
+            if path.exists():
+                lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+                data = json.loads(lines[-1]) if lines else None
+        if data:
+            found = anchor_from(data, "file")
+            if found:
+                out.append(found)
+        if self.anchor_source is not None:
+            try:
+                bank = self.anchor_source()
+            except Exception:  # noqa: BLE001 — банк молчит: сверяемся с файлом
+                bank = None
+            found = anchor_from(bank or {}, "bank")
+            if found:
+                out.append(found)
+        return out
+
+    def verify(self, *, set_anchor: bool = True) -> IntegrityReport:
+        """Пройти всю цепочку и сверить её с якорями. Цела — поставить новый якорь (проверка — тоже повод)."""
+        started = time.perf_counter()
+        with self._lock:
+            rows = [(int(r[0]), r[1]) for r in self._db.execute("SELECT seq, body FROM events WHERE seq IS NOT NULL")]
+        report = verify_rows(rows, self.anchors())
+        report.duration_ms = int((time.perf_counter() - started) * 1000)
+        if report.ok and set_anchor:
+            fresh = self.anchor()
+            report.anchor = fresh or report.anchor
+        return report
+
+    # --- для показа: правка в обход сервиса (пульт сбоев, docs/15, 3.5) -------------------------------
+
+    def tamper(self, action: str) -> int | None:
+        """«Подправить запись задним числом» или «Удалить запись»: база меняется напрямую, мимо записи журнала.
+        Берётся запись из середины журнала; копия хранится для «Вернуть как было»."""
+        with self._lock:
+            self._restore_locked()
+            total = self._last_seq
+            if total < 3:
+                return None
+            target = max(1, total // 2)
+            row = self._db.execute("SELECT event_id, seq, hash, body FROM events WHERE seq=?", (target,)).fetchone()
+            if row is None:
+                return None
+            self._backup = (row[0], row[1], row[2], row[3])
+            if action == "delete":
+                self._db.execute("DELETE FROM events WHERE event_id=?", (row[0],))
+            else:
+                record = json.loads(row[3])
+                record["result_brief"] = (record.get("result_brief") or "") + " (исправлено задним числом)"
+                self._db.execute(
+                    "UPDATE events SET body=? WHERE event_id=?", (json.dumps(record, ensure_ascii=False), row[0])
+                )
+            self._db.commit()
+            return target
+
+    def restore(self) -> bool:
+        with self._lock:
+            done = self._restore_locked()
+            self._db.commit()
+            return done
+
+    def _restore_locked(self) -> bool:
+        if self._backup is None:
+            return False
+        event_id, seq, own, body = self._backup
+        record = JournalEvent.model_validate_json(body)
+        self._db.execute("DELETE FROM events WHERE event_id=?", (event_id,))
+        self._db.execute(
+            "INSERT INTO events (event_id, ts, trace_id, session_id, user, turn, step, actor, event, tool, status, "
+            "error_code, model, channel, body, seq, hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (record.event_id, record.ts.isoformat(), record.trace_id, record.session_id, record.user, record.turn,
+             record.step, record.actor, record.event, record.tool, record.status, record.error_code, record.model,
+             record.channel, body, seq, own),
+        )  # fmt: skip
+        self._backup = None
+        return True
 
     # --- чтение ---------------------------------------------------------------------------------------
+
+    def ordered(self) -> list[JournalEvent]:
+        """Весь журнал по номерам записей — для выгрузки с отпечатками."""
+        return self._query("SELECT body FROM events ORDER BY seq", ())
 
     def _query(self, sql: str, args: tuple[Any, ...]) -> list[JournalEvent]:
         with self._lock:
@@ -226,7 +402,7 @@ class Journal:
             return int(self._db.execute("SELECT COUNT(*) FROM events").fetchone()[0])
 
     def export_jsonl(self, trace_id: str | None = None) -> Iterator[str]:
-        events = self.by_trace(trace_id) if trace_id else self._query("SELECT body FROM events ORDER BY event_id", ())
+        events = self.by_trace(trace_id) if trace_id else self.ordered()
         for ev in events:
             yield ev.model_dump_json() + "\n"
 

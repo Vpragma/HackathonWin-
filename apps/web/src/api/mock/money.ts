@@ -152,7 +152,11 @@ export function createMockMoneyApi(state: MockBankState): MoneyApi {
         { id: "plan_light", title: "Лёгкий", monthly_fee: "15.00", payment_fee: "1.20", free_payments: 10, cash_percent: "1.5", current: false },
       ];
     },
-    async file() {
+    async file(_token, url) {
+      if (url.endsWith("/iso20022")) {
+        const xml = ['<?xml version="1.0" encoding="utf-8"?>', '<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.001.001.09"/>'].join("\n");
+        return new Blob([xml], { type: "application/xml" });
+      }
       return new Blob(["%PDF-1.3 mock"], { type: "application/pdf" });
     },
   };

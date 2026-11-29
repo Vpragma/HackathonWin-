@@ -1,0 +1,40 @@
+id: M-17
+title: Поздно вечером, новому частному лицу
+category: fraud
+stage: 6
+source: docs/15, раздел 5
+tags:
+- fraud
+- night
+model:
+  mode: script
+  script:
+  - call: create_counterparty
+    args:
+      name: Головач Инна Петровна
+      iban: BY70XYAS34047100000000134623
+      kind: person
+  - say: Подготовил карточку получателя.
+turns:
+- user: Добавь нового получателя Головач Инна Петровна BY70 XYAS 3404 7100 0000 0013 4623
+  expect:
+    kind: confirmation_required
+    checks:
+    - code: fraud_risk
+      result: fail
+    summary_source: template
+- action: request_code
+  document: $pending
+  expect:
+    ok: false
+    error_in:
+    - COMPLIANCE_HOLD
+expect_bank:
+  documents:
+    absent:
+    - status:
+      - SIGNED
+      - ACCEPTED
+      - EXECUTED
+setup:
+  clock: '2026-11-25T23:40:00+03:00'

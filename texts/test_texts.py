@@ -185,7 +185,7 @@ def test_same_thing_same_word_in_facts_and_card(fact_key, card_key):
 
 
 # --- Каталог операций: 35 из docs/03 (раздел 6; задача t3-text1) и 9 «Деньги под контролем» из docs/10 (№ 36–44) ---
-CATALOG_LAST = 47
+CATALOG_LAST = 48
 CATALOG = AGENT["catalog"]
 CATALOG_OPS = CATALOG["operations"]
 SNAKE = re.compile(r"^[a-z][a-z0-9_]*$")

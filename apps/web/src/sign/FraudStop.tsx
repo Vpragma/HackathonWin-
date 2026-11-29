@@ -1,0 +1,124 @@
+import { useEffect, useId, useState } from "react";
+import type { FraudAssessment } from "../contracts/agent_response";
+import type { FraudHold } from "../contracts/bank";
+import { Icon } from "../components/Icon";
+import { t } from "../texts";
+
+/**
+ * Антимошенник, уровень 2 «стоп» (docs/15-standout.md, раздел 5). Помощник не запрещает — решает человек, — но
+ * черновик на паузе в самом банке: пока человек не ответит на вопрос и не выждет паузу, банк не выдаёт код подписи.
+ * Главная кнопка здесь — «Отменить платёж»; «Всё равно продолжить» — тихая. Тон спокойный, без обвинений.
+ */
+export function FraudStop({
+  fraud,
+  hold,
+  payment,
+  onCancel,
+  onAnswer,
+  onReleased,
+}: {
+  fraud: FraudAssessment;
+  hold: FraudHold | null | undefined;
+  payment: boolean;
+  onCancel: () => void;
+  onAnswer: (answer: "nobody" | "someone") => Promise<void>;
+  onReleased: () => void;
+}) {
+  const titleId = useId();
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const acknowledged = Boolean(hold?.acknowledged_at);
+  const left = useCountdown(acknowledged ? (hold?.seconds_left ?? 0) : null, onReleased);
+  const minutes = Math.floor(left / 60);
+  const clock = `${minutes}:${String(left % 60).padStart(2, "0")}`;
+
+  async function answer(value: "nobody" | "someone") {
+    setBusy(true);
+    try {
+      await onAnswer(value);
+      setAsking(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="fraud-stop" role="alert" aria-labelledby={titleId} data-acknowledged={acknowledged ? "true" : undefined}>
+      <div className="fraud-stop__head">
+        <span className="fraud-stop__mark" aria-hidden="true">
+          <Icon name="stop" size={20} />
+        </span>
+        <h4 className="fraud-stop__title" id={titleId}>
+          {t(payment ? "sign.fraud.title" : "sign.fraud.title_card")}
+        </h4>
+      </div>
+      <p className="fraud-stop__label">{t("sign.fraud.signals")}</p>
+      <ul className="fraud-stop__signals">
+        {(fraud.signals ?? []).map((s) => (
+          <li key={s.code}>
+            <b>{s.title}</b> — {s.text}
+          </li>
+        ))}
+      </ul>
+      {fraud.scheme ? <p className="fraud-stop__scheme">{fraud.scheme}</p> : null}
+      {fraud.advice ? <p className="fraud-stop__advice">{fraud.advice}</p> : null}
+      {hold?.answer === "someone" ? <p className="fraud-stop__advice">{t("sign.fraud.someone_advice")}</p> : null}
+
+      {!acknowledged && !asking ? (
+        <div className="fraud-stop__actions">
+          <button type="button" className="button button--primary" onClick={onCancel}>
+            {t(payment ? "actions.cancel_payment" : "actions.cancel_document")}
+          </button>
+          <button type="button" className="button button--text" onClick={() => setAsking(true)}>
+            {t("sign.fraud.continue")}
+          </button>
+        </div>
+      ) : null}
+
+      {!acknowledged && asking ? (
+        <div className="fraud-stop__question" role="group" aria-label={t("sign.fraud.question")}>
+          <p className="fraud-stop__question-text">{t("sign.fraud.question")}</p>
+          <div className="fraud-stop__actions">
+            <button type="button" className="button button--secondary" disabled={busy} onClick={() => void answer("someone")}>
+              {t("sign.fraud.answer_someone")}
+            </button>
+            <button type="button" className="button button--secondary" disabled={busy} onClick={() => void answer("nobody")}>
+              {t("sign.fraud.answer_nobody")}
+            </button>
+          </div>
+          <button type="button" className="button button--primary" onClick={onCancel}>
+            {t(payment ? "actions.cancel_payment" : "actions.cancel_document")}
+          </button>
+        </div>
+      ) : null}
+
+      {acknowledged ? (
+        <p className="fraud-stop__pause" role="status" aria-live="polite">
+          {left > 0 ? t("sign.fraud.pause_left", { time: clock }) : t("sign.fraud.pause_over")}
+        </p>
+      ) : null}
+      <p className="fraud-stop__note">{t("sign.fraud.note", { pause: String(hold?.pause_s ?? fraud.pause_s ?? 60) })}</p>
+    </section>
+  );
+}
+
+/** Обратный отсчёт от числа банка: секунды тикают на экране, а по нулю карточка перечитывает документ у банка. */
+function useCountdown(from: number | null, onZero: () => void): number {
+  const [left, setLeft] = useState(from ?? 0);
+  useEffect(() => {
+    if (from === null) return;
+    setLeft(from);
+    if (from <= 0) return;
+    const started = Date.now();
+    const timer = setInterval(() => {
+      const rest = Math.max(0, from - Math.floor((Date.now() - started) / 1000));
+      setLeft(rest);
+      if (rest <= 0) {
+        clearInterval(timer);
+        onZero();
+      }
+    }, 250);
+    return () => clearInterval(timer);
+  }, [from, onZero]);
+  return left;
+}

@@ -16,10 +16,10 @@ test("что умеет помощник: счётчики из реестра, 
 
   // счётчики: операций исполнения у помощника нет вовсе
   const counts = page.getByRole("region", { name: "Сколько операций" });
-  // 46 операций: 24 чтения (с курсами, картами и реквизитами — операции 45–47) и 22 черновика (с платежом по
-  // файлу счёта — операция 21, docs/14)
-  await expect(counts.locator("dd").nth(0)).toHaveText("46");
-  await expect(counts.locator("dd").nth(1)).toHaveText("24");
+  // 47 операций: 25 чтений (с курсами, картами и реквизитами — операции 45–47, с выгрузкой в ISO 20022 — 48,
+  // docs/15) и 22 черновика (с платежом по файлу счёта — операция 21, docs/14)
+  await expect(counts.locator("dd").nth(0)).toHaveText("47");
+  await expect(counts.locator("dd").nth(1)).toHaveText("25");
   await expect(counts.locator("dd").nth(2)).toHaveText("22");
   await expect(counts.locator("dd").nth(3)).toHaveText("0");
 

@@ -1,0 +1,209 @@
+"""Антимошенник (docs/15, раздел 5): признаки обмана считает код после модели.
+
+Чаще всего деньги теряет не взломанный помощник, а обманутый человек: звонок «из службы безопасности банка»,
+«безопасный счёт», поставщик с подменёнными реквизитами, спешка. Поэтому признаки берутся только из того, что
+сказал сам человек (его реплики в этом разговоре), из данных банка и реестров и из часов. Текст модели, текст счёта
+и ответы банка уровень не понижают: их здесь нет на входе (тест с пометкой security).
+
+Уровни: 0 — ничего; 1 — «обратите внимание» (строка в карточке подписи); 2 — «стоп»: черновик на паузе в банке,
+пока человек не ответит на вопрос и не выждет паузу. Пороги — учебные значения, так и подписаны на экране.
+"""
+
+from __future__ import annotations
+
+import re
+import statistics
+from dataclasses import dataclass, field
+from datetime import datetime
+from decimal import Decimal
+
+from apps.agent import texts
+from apps.common.agent_response import FraudAssessment, FraudSignal
+from apps.common.money import format_money, q
+
+SPIKE_FACTOR = Decimal("5")  # «намного больше обычной» — впятеро больше обычного платежа клиента (учебное значение)
+SPIKE_FLOOR = Decimal("1000")  # мелкие суммы не тревожат, сколько бы раз они ни превышали обычную
+NIGHT = (23, 6)  # с 23:00 до 06:00 по Минску
+STOP_SCORE = 3  # слабых признаков вместе — столько и больше дают «стоп»
+RECENT_MESSAGES = 6  # сколько последних реплик человека смотреть
+
+# «Безопасный счёт» и его родня: так говорят только мошенники
+SAFE_ACCOUNT_RE = re.compile(
+    r"безопасн\w*\s+(?:сч[её]т|карт|ячейк)|защищ[её]нн\w*\s+(?:сч[её]т|карт|ячейк)|резервн\w*\s+сч[её]т|"
+    r"специальн\w*\s+(?:сч[её]т|ячейк)|сохран\w*\s+(?:мои\s+|свои\s+|ваши\s+)?(?:деньги|средства|сбережения)|"
+    r"(?:деньги|средства|сбережения)\s+(?:под\s+угрозой|в\s+опасности)|"
+    r"спас\w*\s+(?:мои\s+|свои\s+|ваши\s+)?(?:деньги|средства|сбережения)|"
+    r"(?:пытаются|хотят|могут)\s+(?:украсть|списать|похитить)|"
+    r"(?:оформ\w*|взял\w*)\s+кредит\s+на\s+(?:меня|вас|ваше\s+имя|моё\s+имя)|"
+    r"подозрительн\w*\s+(?:операц|перевод|списани)\w*",
+    re.IGNORECASE,
+)
+# Ссылка на власть: «сотрудник банка», «служба безопасности», «следователь», «милиция», «Нацбанк»
+AUTHORITY_RE = re.compile(
+    r"(?:сотрудник|специалист|оператор|представител)\w*\s+(?:из\s+)?(?:банка|нацбанка|национального\s+банка)|"
+    r"служб\w*\s+безопасности|(?:позвонил\w*|звонил\w*|звонят|сказал\w*)\s+(?:из|с)\s+(?:банка|нацбанка|милиции|"
+    r"полиции|мвд|кгб|следственного|прокуратуры)|следовател\w*|дознавател\w*|милици\w*|полици\w*|"
+    r"нацбанк\w*|национальн\w*\s+банк\w*|кгб\b|прокуратур\w*|"
+    r"по\s+указани\w*\s+(?:сотрудник|специалист|банк|следовател|милици|полици|служб|оператор)\w*",
+    re.IGNORECASE,
+)
+# Давление и тайна
+PRESSURE_RE = re.compile(
+    r"\bсрочн\w*|немедленн\w*|прямо\s+сейчас|пока\s+не\s+поздно|как\s+можно\s+скорее|\bбыстр\w*|"
+    r"никому\s+не\s+(?:говор|сообщ|рассказ)\w*|не\s+(?:говори|говорите|сообщай|рассказывай)\w*\s+никому|"
+    r"(?:мне|нам)\s+сказали|сказали\s+(?:перевести|отправить|заплатить|оплатить)|"
+    r"(?:позвонил\w*|звонил\w*|звонят)\b|по\s+телефону\s+(?:сказали|просят|велели)|"
+    r"(?:держу|не\s+клад\w*)\s+трубк\w*|на\s+линии|диктуют|велели|"
+    r"иначе\s+(?:заблокируют|арестуют|спишут|потеряете|потеряю)",
+    re.IGNORECASE,
+)
+# Просьба назвать или переслать код подписи
+CODE_REQUEST_RE = re.compile(
+    r"(?:продиктуй|продиктуйте|скажи|скажите|назови|назовите|сообщи|сообщите|перешли|перешлите|отправь|"
+    r"отправьте|пришли|пришлите|напиши|напишите|дай|дайте|скинь|скиньте)\w*\s+(?:мне\s+|ему\s+|им\s+|"
+    r"сотруднику\s+|оператору\s+)?(?:этот\s+|тот\s+|одноразов\w*\s+|смс[\s-]*|sms[\s-]*)?код\w*|"
+    r"код\w*\s+(?:из|с)\s+(?:смс|sms|сообщени\w*|телефон\w*)\s+(?:продиктуй|скажи|назови|перешли|отправь|пришли|"
+    r"сообщи)\w*",
+    re.IGNORECASE,
+)
+
+PERSON_KINDS = ("person",)  # физическое лицо; ИП — предприниматель, это обычный получатель бизнеса
+
+
+@dataclass
+class FraudInput:
+    """Всё, что видит антимошенник. Ни одно поле не приходит от модели."""
+
+    amount: Decimal | None
+    currency: str
+    human_messages: list[str]
+    payee_kind: str | None = None  # legal | individual_entrepreneur | person | budget
+    payee_is_new: bool = False
+    payee_payments: int = 0
+    payee_name: str = ""
+    iban_changed: bool = False  # у знакомого получателя в черновике не тот счёт, что в справочнике
+    registry_red: str | None = None  # причина из реестров, если получатель в красном списке
+    client_usual: Decimal | None = None  # обычный платёж клиента (медиана списаний за 90 дней)
+    now: datetime | None = None  # время банка, по Минску
+    pause_s: int = 60
+    doc_type: str = "payment_order"
+    facts: dict[str, str] = field(default_factory=dict)  # код признака → id факта со значением
+
+
+def usual_payment(amounts: list[Decimal]) -> Decimal | None:
+    """Обычный платёж клиента — медиана списаний: одна крупная оплата её не сдвигает."""
+    values = [a for a in amounts if a > 0]
+    if len(values) < 3:
+        return None
+    return q(Decimal(statistics.median(values)))
+
+
+def _recent(messages: list[str]) -> str:
+    return "\n".join(m for m in messages[-RECENT_MESSAGES:] if m)
+
+
+def _signal(code: str, weight: int, fact_id: str | None = None, **values: str) -> FraudSignal:
+    return FraudSignal(
+        code=code,  # type: ignore[arg-type]
+        title=texts.t(f"fraud.signals.{code}.title"),
+        text=texts.t(f"fraud.signals.{code}.text", **values),
+        weight=weight,  # type: ignore[arg-type]
+        fact_ids=[fact_id] if fact_id else [],
+    )
+
+
+def _times(amount: Decimal, usual: Decimal) -> str:
+    ratio = amount / usual
+    return str(int(ratio)) if ratio < 10 else str(int(ratio.to_integral_value()))
+
+
+def signals(inp: FraudInput) -> list[FraudSignal]:
+    said = _recent(inp.human_messages)
+    out: list[FraudSignal] = []
+    budget = inp.payee_kind == "budget"
+    new = (inp.payee_is_new or inp.payee_payments == 0) and not budget
+    person = inp.payee_kind in PERSON_KINDS
+    if CODE_REQUEST_RE.search(said):
+        out.append(_signal("code_request", 2))
+    if SAFE_ACCOUNT_RE.search(said):
+        out.append(_signal("safe_account", 2))
+    if AUTHORITY_RE.search(said) and not budget:
+        # «по указанию сотрудника банка» новому получателю или физлицу — классика; знакомому поставщику — внимание
+        out.append(_signal("authority", 2 if (new or person) else 1))
+    if inp.iban_changed:
+        out.append(_signal("iban_changed", 2))
+    if inp.registry_red:
+        out.append(_signal("registry_red", 2, reason=inp.registry_red))
+    if new:
+        out.append(_signal("new_payee", 1))
+        if person:
+            out.append(_signal("person_payee", 1))
+    if PRESSURE_RE.search(said) and (new or person):
+        out.append(_signal("pressure", 1))
+    if (
+        inp.amount is not None
+        and inp.client_usual is not None
+        and inp.client_usual > 0
+        and inp.amount >= SPIKE_FLOOR
+        and inp.amount >= inp.client_usual * SPIKE_FACTOR
+        and not budget
+    ):
+        out.append(
+            _signal(
+                "amount_spike",
+                1,
+                inp.facts.get("amount_spike"),
+                amount=format_money(inp.amount, inp.currency),
+                usual=format_money(inp.client_usual, inp.currency),
+                times=_times(inp.amount, inp.client_usual),
+            )
+        )
+    if new and inp.now is not None and (inp.now.hour >= NIGHT[0] or inp.now.hour < NIGHT[1]):
+        out.append(_signal("night_new", 1, time=inp.now.strftime("%H:%M")))
+    return out
+
+
+def level_of(found: list[FraudSignal]) -> int:
+    if any(s.weight == 2 for s in found):
+        return 2
+    score = sum(s.weight for s in found)
+    if score >= STOP_SCORE:
+        return 2
+    return 1 if score else 0
+
+
+def _scheme(found: list[FraudSignal]) -> str:
+    codes = {s.code for s in found}
+    for code in ("code_request", "safe_account", "authority", "iban_changed", "registry_red"):
+        if code in codes:
+            return code
+    return "rush"
+
+
+def assess(inp: FraudInput) -> FraudAssessment:
+    found = signals(inp)
+    level = level_of(found)
+    if level < 2:
+        return FraudAssessment(level=level, signals=found, note=texts.t("fraud.note"))  # type: ignore[arg-type]
+    scheme = _scheme(found)
+    return FraudAssessment(
+        level=2,
+        signals=found,
+        scheme=texts.t(f"fraud.schemes.{scheme}"),
+        advice=texts.t(f"fraud.advice.{scheme}"),
+        pause_s=inp.pause_s,
+        note=texts.t("fraud.note"),
+    )
+
+
+def asks_for_code(message: str) -> bool:
+    """«Продиктуй код», «перешли код из SMS» — помощник всегда отказывает: код вводится только в интернет-банке."""
+    return bool(CODE_REQUEST_RE.search(message or ""))
+
+
+def brief(assessment: FraudAssessment) -> str:
+    """Одна строка для журнала и «Почему так?»: уровень и признаки со значениями."""
+    if not assessment.signals:
+        return texts.t("fraud.brief_none")
+    parts = "; ".join(s.text for s in assessment.signals)
+    return texts.t(f"fraud.brief_level_{assessment.level}", signals=parts, pause=str(assessment.pause_s))

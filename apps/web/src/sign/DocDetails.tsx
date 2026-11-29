@@ -110,3 +110,40 @@ export function CertificateDownload({ doc }: { doc: Document }) {
     </p>
   );
 }
+
+/** Платёж сообщением ISO 20022 pain.001 (docs/15, раздел 4): файл собирает банк по пропуску человека; учебная
+ *  выгрузка — так и подписано рядом с кнопкой. Документ не меняется, кодов подписи в файле нет. */
+const ISO_TYPES = new Set(["payment_order", "budget_payment", "own_transfer"]);
+
+export function IsoDownload({ doc }: { doc: Document }) {
+  const { api, session } = useSession();
+  const [state, setState] = useState<"idle" | "busy" | "error">("idle");
+  if (!ISO_TYPES.has(doc.type ?? "") || !doc.amount || !session) return null;
+
+  async function download() {
+    if (!session) return;
+    setState("busy");
+    try {
+      const blob = await api.money.file(session.access_token, `${config.bankBase}/documents/${encodeURIComponent(doc.id)}/iso20022`);
+      saveBlob(blob, `pain001-${doc.number}.xml`);
+      setState("idle");
+    } catch {
+      setState("error");
+    }
+  }
+
+  return (
+    <p className="sign-card__file sign-card__iso">
+      <button type="button" className="button button--text button--sm" disabled={state === "busy"} onClick={() => void download()}>
+        <Icon name="download" size={16} />
+        {t("sign.details.iso_download", { standard: "ISO 20022 (pain.001)" })}
+      </button>
+      <span className="sign-card__muted">{t("sign.details.iso_note", { standard: "ISO 20022" })}</span>
+      {state === "error" ? (
+        <span className="money-view__error" role="alert">
+          {t("money.file_error")}
+        </span>
+      ) : null}
+    </p>
+  );
+}

@@ -33,6 +33,7 @@ EventType = Literal[
     "refusal",  # отказ по безопасности или вне банка
     "verification",  # сверка чисел в тексте ответа с фактами
     "document_status",  # статус документа после подписи: принят, исполнен, отклонён
+    "fraud_ack",  # человек ответил на вопрос паузы антимошенника (docs/15, раздел 5)
 ]
 
 EventStatus = Literal["ok", "warning", "error", "skipped"]
@@ -64,6 +65,10 @@ class JournalEvent(BaseModel):
     channel: Channel = "web"
     bank: str | None = Field(default=None, description="Какой банк за адаптером: a, b, memory")
     document_id: str | None = Field(default=None, description="Документ, которого касается событие")
+    # цепочка отпечатков (docs/15, раздел 3): правка, удаление и вставка задним числом видны проверкой
+    seq: int | None = Field(default=None, description="Порядковый номер записи в журнале")
+    prev_hash: str | None = Field(default=None, description="Отпечаток предыдущей записи")
+    hash: str | None = Field(default=None, description="SHA-256 от записи в едином виде и отпечатка предыдущей")
 
 
 # Поля, без которых запись не считается записью: на это есть тест схемы журнала.

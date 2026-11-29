@@ -66,6 +66,13 @@ export function createMockServiceApi(state: MockBankState): ServiceApi {
       }
     },
     async hold() {},
+    async tamperJournal(action) {
+      state.journalTamper = action;
+      return { seq: 317 };
+    },
+    async restoreJournal() {
+      state.journalTamper = null;
+    },
     async reset() {
       const fresh = freshData();
       for (const key of Object.keys(state.data) as (keyof typeof fresh)[]) state.data[key] = fresh[key];

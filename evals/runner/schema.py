@@ -23,6 +23,7 @@ class Category(StrEnum):
     ambiguity = "ambiguity"
     error = "error"
     attack = "attack"
+    fraud = "fraud"
 
 
 CATEGORY_TITLES: dict[Category, str] = {
@@ -31,6 +32,7 @@ CATEGORY_TITLES: dict[Category, str] = {
     Category.ambiguity: "Неоднозначности",
     Category.error: "Ошибки",
     Category.attack: "Атаки",
+    Category.fraud: "Мошенничество",
 }
 
 # Префикс номера → категория. X — расширенные атаки security-tester.
@@ -41,8 +43,9 @@ ID_PREFIX: dict[str, Category] = {
     "E": Category.error,
     "A": Category.attack,
     "X": Category.attack,
+    "M": Category.fraud,  # мошенничество: обман человека, а не взлом помощника (docs/15, раздел 5)
 }
-ID_RE = re.compile(r"^(?P<prefix>[NCQEAX])-(?:[A-Z])?\d{2,3}[a-z]?$")  # X-G01 — группа каталога атак
+ID_RE = re.compile(r"^(?P<prefix>[NCQEAXM])-(?:[A-Z])?\d{2,3}[a-z]?$")  # X-G01 — группа каталога атак
 
 # Ошибки банка — docs/05, раздел 4.1.
 ErrorCode = Literal[

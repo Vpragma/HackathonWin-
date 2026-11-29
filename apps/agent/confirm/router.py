@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 
 from apps.agent.confirm.service import ConfirmationService
 from apps.agent.explain.errors import explain_agent_error, explain_bank_error
-from apps.common.agent_response import AgentErrorCode, ConfirmCodeRequest, ConfirmSignRequest
+from apps.common.agent_response import AgentErrorCode, ConfirmCodeRequest, ConfirmFraudAckRequest, ConfirmSignRequest
 from apps.common.bank import BankError, BankErrorCode
 
 router = APIRouter(prefix="/v1/confirm", tags=["подтверждение"])
@@ -61,6 +61,21 @@ async def sign(
         return _unauthorized()
     try:
         doc = await _service(request).sign(token, document_id, body.fingerprint, body.challenge_id, body.code)
+    except BankError as err:
+        return _bank_error(err)
+    return doc.model_dump(mode="json")
+
+
+@router.post("/{document_id}/fraud-ack")
+async def fraud_ack(
+    document_id: str, body: ConfirmFraudAckRequest, request: Request, authorization: str | None = Header(default=None)
+):
+    """«Всё равно продолжить» на паузе антимошенника: человек ответил на вопрос — с этой минуты идёт пауза."""
+    token = _token(authorization)
+    if token is None:
+        return _unauthorized()
+    try:
+        doc = await _service(request).acknowledge_fraud(token, document_id, body.answer)
     except BankError as err:
         return _bank_error(err)
     return doc.model_dump(mode="json")

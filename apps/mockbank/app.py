@@ -15,7 +15,7 @@ from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import Body, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -28,6 +28,7 @@ from apps.common import bank_money as mm
 from apps.common import bank_wave2 as w
 from apps.common.bank import BankError, BankErrorCode, PaymentDraftInput, canonical_json
 from apps.common.clock import Clock, FixedClock
+from apps.common.iso20022 import pain001
 from apps.common.money import Currency
 from apps.common.settings import Settings, get_settings
 from apps.mockbank import money, views
@@ -76,6 +77,25 @@ class SignRequest(Strict):
 
 class FlagRequest(Strict):
     flag: Literal["suspicious_content"] = "suspicious_content"
+
+
+class FraudHoldRequest(Strict):
+    """Признаки обмана, которые нашёл код помощника (docs/15, раздел 5). Пауза только ставится — снять её нельзя."""
+
+    signals: list[Annotated[str, Field(pattern=r"^[a-z_]{2,32}$")]] = Field(min_length=1, max_length=12)
+
+
+class JournalAnchor(Strict):
+    seq: int = Field(ge=0)
+    hash: str = Field(pattern=r"^[0-9a-f]{8}(?:-[0-9a-f]{8}){7}$")
+    count: int = Field(ge=0)
+    at: str = Field(max_length=40)
+
+
+class FraudAckRequest(Strict):
+    """Ответ человека на вопрос «Вам кто-то говорит, что делать?» — только из интернет-банка, пропуском «подпись»."""
+
+    answer: Literal["nobody", "someone"]
 
 
 class ResetRequest(Strict):
@@ -133,7 +153,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
     journal_path = None if str(db_path) == ":memory:" else Path(db_path).with_name("journal.jsonl")
 
     store = Store(db_path)
-    core = BankCore(store, clock, bank_name=settings.bank_name, processing_delay_ms=delay, variant=variant)
+    core = BankCore(store, clock, bank_name=settings.bank_name, processing_delay_ms=delay, variant=variant,
+                    fraud_pause_s=settings.fraud_pause_s)  # fmt: skip
     if today is not None:
         core.reset(today)
     else:
@@ -356,6 +377,19 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
                 "documents": len(docs),
                 "transactions": len(core.data.transactions),
             }  # fmt: skip
+
+    @app.post("/_service/journal-anchors", tags=["service"])
+    def svc_journal_anchor(request: Request, body: JournalAnchor) -> dict[str, Any]:
+        """Якорь журнала помощника (docs/15, раздел 3): последний отпечаток, число записей, время — в базе банка."""
+        service(request)
+        core.store.set_meta("journal_anchor", body.model_dump_json())
+        return {"status": "ok"}
+
+    @app.get("/_service/journal-anchors/latest", tags=["service"])
+    def svc_journal_anchor_latest(request: Request) -> dict[str, Any]:
+        service(request)
+        raw = core.store.meta().get("journal_anchor")
+        return json.loads(raw) if raw else {}
 
     @app.post("/_service/documents/{document_id}/hold", tags=["service"])
     def svc_hold(request: Request, document_id: str, body: HoldDecision) -> dict[str, Any]:
@@ -669,6 +703,30 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
 
         return idempotent(request, sess, {"document_id": document_id}, run)
 
+    @app.post("/v1/documents/{document_id}/fraud-hold", response_model=c.Document, name="hold_for_fraud",
+              tags=["draft"])  # fmt: skip
+    def hold_for_fraud(request: Request, document_id: str, body: FraudHoldRequest) -> Response:
+        sess = begin(request, "hold_for_fraud", "draft")
+
+        def run() -> tuple[int, BaseModel]:
+            doc = core.hold_for_fraud(sess.client_id, document_id, list(body.signals))
+            with core.lock:
+                return 200, views.document(core, doc)
+
+        return idempotent(request, sess, {"document_id": document_id, **body.model_dump(mode="json")}, run)
+
+    @app.post("/v1/documents/{document_id}/fraud-hold/acknowledge", response_model=c.Document,
+              name="acknowledge_fraud_hold", tags=["sign"])  # fmt: skip
+    def acknowledge_fraud_hold(request: Request, document_id: str, body: FraudAckRequest) -> Response:
+        sess = begin(request, "acknowledge_fraud_hold", "sign")
+
+        def run() -> tuple[int, BaseModel]:
+            doc = core.acknowledge_fraud_hold(sess, document_id, body.answer)
+            with core.lock:
+                return 200, views.document(core, doc)
+
+        return idempotent(request, sess, {"document_id": document_id, **body.model_dump(mode="json")}, run)
+
     @app.post("/v1/documents/{document_id}/signature-code", response_model=c.CodeChallenge,
               name="request_signature_code", tags=["sign"])  # fmt: skip
     def request_signature_code(request: Request, document_id: str, body: CodeRequest) -> Response:
@@ -875,6 +933,22 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         with core.lock:
             content, media, name = money.certificate_file(core, sess.client_id, document_id)
         return Response(content=content, media_type=media,
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})  # fmt: skip
+
+    @app.get("/v1/documents/{document_id}/iso20022", name="get_document_iso20022", tags=["read"])
+    def get_document_iso20022(request: Request, document_id: str) -> Response:
+        """Платёж сообщением ISO 20022 pain.001 (docs/15, раздел 4): только свой документ, документ не меняется,
+        кодов подписи в файле нет. Учебная выгрузка — подпись о том, что учтено, в заголовке и в паспорте."""
+        sess = begin(request, "get_document", "read")
+        with core.lock:
+            doc = views.document(core, core.document(sess.client_id, document_id))
+        try:
+            xml = pain001.build(doc, now=core.now())
+        except pain001.NotExportable as exc:
+            raise BankError(E.NOT_FOUND, "Этот документ не платёж: в pain.001 не выгружается",
+                            details={"entity": "iso20022", "document_id": document_id}) from exc  # fmt: skip
+        name = f"pain001-{doc.number}.xml"
+        return Response(content=xml, media_type="application/xml",
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})  # fmt: skip
 
     # --- окно «телефон» -----------------------------------------------------------------------------------------

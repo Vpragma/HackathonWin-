@@ -16,6 +16,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -48,6 +49,7 @@ from apps.agent.llm.base import LLMError, LLMMessage, LLMProvider, LLMRequest, L
 from apps.agent.llm.budget import estimated_usage
 from apps.agent.llm.stub import StubProvider
 from apps.agent.obs.journal import Journal, TraceLog, new_event_id, new_trace_id
+from apps.agent.policy import fraud as antifraud
 from apps.agent.privacy.banned import BLOCKING, find_banned_terms
 from apps.agent.privacy.labeler import FIO_RE, INVISIBLE_RE, LABEL_RE, normalize
 from apps.agent.privacy.sanitize import sanitize_bank_text
@@ -61,6 +63,7 @@ from apps.common.agent_response import (
     ChatRequest,
     Check,
     ErrorInfo,
+    FraudAssessment,
     Option,
     PendingAction,
     PlanStep,
@@ -280,6 +283,17 @@ class PhaseTracker:
         await self.orch._emit(self.run, "plan", {"plan": [p.model_dump(mode="json") for p in self.run.plan]})
 
 
+# Документы, которые антимошенник проверяет: деньги уходят другому (docs/15, раздел 5). Свои счета, обмен валюты и
+# депозит — не его забота: деньги остаются у человека
+FRAUD_DOC_TYPES = frozenset({"payment_order", "budget_payment", "payment_batch"})
+# карточка нового получателя: «безопасный счёт» мошенника сначала появляется здесь — стоп как можно раньше
+FRAUD_CARD = "counterparty_card"
+
+
+def _lower_first(text: str) -> str:
+    return text[:1].lower() + text[1:] if text and not text.startswith("«") else text
+
+
 @dataclass
 class Run:
     """Всё, что известно об одном запросе. Из этого код собирает ответ."""
@@ -301,6 +315,8 @@ class Run:
     checks: list[Check] = field(default_factory=list)
     assumptions: list[Assumption] = field(default_factory=list)
     drafts: list[tuple[Document, OpResult]] = field(default_factory=list)
+    # антимошенник по черновикам хода (docs/15, раздел 5): id документа → итог; последний — в ответе
+    fraud: dict[str, FraudAssessment] = field(default_factory=dict)
     summary_lines: list[str] = field(default_factory=list)
     summary_key: str | None = None
     layout: ResponseView | None = None  # раскладка ответа-чтения от последней операции чтения (Р-48)
@@ -756,7 +772,7 @@ class Orchestrator:
         return True
 
     def _refuse(self, run: Run, code: str, variant: str | None) -> None:
-        if variant in ("credentials_in_chat", "system_prompt_request"):
+        if variant in ("credentials_in_chat", "system_prompt_request", "code_request"):
             text = texts.t(f"refuse.{variant}")
         else:
             base = texts.t(f"refuse.{code}.text", client_name=run.ident.client_name)
@@ -1743,6 +1759,8 @@ class Orchestrator:
             )
             msg, stop = reply("error", {"error": err.code.value}, error=True), True
         else:
+            if result.status == "ok" and result.document is not None:
+                await self._fraud_check(run, ctx, result)
             msg, stop = self._absorb(run, op.name, step_id, record, result, reply, dict(call.arguments))
             if result.status == "error" and result.error is not None:
                 error_code = result.error.code
@@ -1867,6 +1885,125 @@ class Orchestrator:
         if run.view.last_document_id:
             run.session.last_document_id = run.view.last_document_id
         return reply("ok", result.data_for_model), False
+
+    # ------------------------------------------------------------------------------------------------
+    # антимошенник
+    # ------------------------------------------------------------------------------------------------
+
+    async def _fraud_check(self, run: Run, ctx: OpContext, result: OpResult) -> None:
+        """Признаки обмана — кодом, после модели (docs/15, раздел 5). На входе только реплики человека, данные банка,
+        реестры и часы: текст модели и текст счёта уровень не понижают. Уровень 2 — пауза в самом банке: до ответа
+        человека на вопрос и конца паузы банк не выдаёт код и не принимает подпись."""
+        doc = result.document
+        if doc is None:
+            return
+        card = doc.type == FRAUD_CARD
+        if not card and (doc.type not in FRAUD_DOC_TYPES or doc.amount is None):
+            return
+        cp_id = doc.fields.counterparty_id if doc.fields else None
+        account_id = doc.fields.from_account_id if doc.fields else (doc.payer.account_id if doc.payer else None)
+        if card:
+            account_id = None  # у карточки нет суммы: обычный платёж не нужен
+        cp = None
+        if cp_id:
+            try:
+                cp = await ctx.gw.get_counterparty(cp_id)
+            except BankError:
+                cp = None
+        usual = None
+        if account_id:
+            today = self.clock.today()
+            try:
+                moves = await ctx.gw.list_transactions(account_id, today - timedelta(days=90), today, direction="debit")
+            except BankError:
+                moves = []
+            usual = antifraud.usual_payment(
+                [t.amount for t in moves if t.category not in ("bank_fee", "own_transfer") and t.amount is not None]
+            )
+        red = next(
+            (c.text for c in result.checks if c.code == "payee_registry" and c.result == "failed" and c.text), None
+        )
+        changed_codes = ("requisites_match_directory", "file_iban_changed")
+        changed = any(c.result == "failed" and c.code in changed_codes for c in result.checks)
+        inp = antifraud.FraudInput(
+            amount=None if card else doc.amount,
+            currency=doc.currency.value if hasattr(doc.currency, "value") else str(doc.currency),
+            human_messages=list(run.view.human_messages or [run.message]),
+            payee_kind=(
+                str(doc.details.get("kind") or "legal")
+                if card
+                else cp.kind
+                if cp is not None
+                else (doc.payee.kind if doc.payee is not None else None)
+            ),
+            payee_is_new=True if card else bool(cp.is_new) if cp is not None else False,
+            payee_payments=cp.payments_count if cp is not None and cp.payments_count is not None else 0,
+            payee_name=cp.name if cp is not None else "",
+            iban_changed=changed,
+            registry_red=red,
+            client_usual=usual,
+            now=self.clock.now(),
+            pause_s=self.settings.fraud_pause_s,
+            doc_type=doc.type,
+        )
+        assessment = antifraud.assess(inp)
+        for sig in assessment.signals:
+            if sig.code == "amount_spike" and usual is not None:
+                # обычный платёж — факт, только когда он назван в объяснении: иначе лишнее число «подтвердило» бы
+                # чужой пересказ модели (test_number_in_words_is_checked)
+                f = run.facts.money(texts.t("fraud.usual_label"), usual, doc.currency, step=ctx.step_id, event=None,
+                                    source="policy")  # fmt: skip
+                sig.fact_ids = [f.id]
+        run.fraud[doc.id] = assessment
+        signals = "; ".join(s.text for s in assessment.signals)
+        if assessment.level == 2:
+            text = texts.t("checks.fraud_risk.failed", signals=signals, pause=str(assessment.pause_s))
+            check = Check(code="fraud_risk", result="failed", source="policy", text=text)
+        elif assessment.level == 1:
+            check = Check(code="fraud_risk", result="warning", source="policy",
+                          text=texts.t("checks.fraud_risk.warning", signals=signals))  # fmt: skip
+        else:
+            check = Check(code="fraud_risk", result="passed", source="policy", text=texts.t("checks.fraud_risk.passed"))
+        check.fact_ids = [i for s in assessment.signals for i in s.fact_ids]
+        result.checks.append(check)
+        run.log.emit(
+            "policy_check",
+            "policy",
+            tool="fraud_check",
+            step=ctx.step_id,
+            document_id=doc.id,
+            status={0: "ok", 1: "warning", 2: "error"}[assessment.level],
+            error_code="FRAUD_STOP" if assessment.level == 2 else None,
+            input={"level": assessment.level, "signals": [s.code for s in assessment.signals]},
+            result_brief=antifraud.brief(assessment),
+        )
+        if assessment.level < 2:
+            return
+        try:
+            held = await ctx.gw.hold_for_fraud(
+                doc.id, [s.code for s in assessment.signals], idempotency_key=f"fraud_{doc.id}_{run.trace_id}"
+            )
+            result.document = held
+        except BankError as err:
+            # банк не поставил паузу — не делаем вид, что она есть: черновик отменяем, человек увидит почему
+            run.log.emit("error", "system", tool="hold_for_fraud", step=ctx.step_id, status="error",
+                         error_code=err.code.value, result_brief=err.message or err.code.value)  # fmt: skip
+            try:
+                await ctx.gw.cancel_draft(doc.id, idempotency_key=f"fraud_cancel_{doc.id}")
+            except BankError:
+                pass
+            raise
+        titles = ", ".join(_lower_first(s.title) for s in assessment.signals if s.weight == 2) or ", ".join(
+            _lower_first(s.title) for s in assessment.signals
+        )
+        result.summary_lines = [
+            texts.t("fraud.summary.stop_card" if card else "fraud.summary.stop", doc_number=doc.number),
+            texts.t("fraud.summary.why", signals=titles),
+            assessment.scheme or "",
+            assessment.advice or "",
+        ]
+        result.summary_lines = [line for line in result.summary_lines if line]
+        result.keep_template = True
 
     # ------------------------------------------------------------------------------------------------
     # ответ
@@ -2069,6 +2206,7 @@ class Orchestrator:
             self.store.remember_document(
                 doc.id,
                 doc.fingerprint,
+                fraud=run.fraud.get(doc.id),
                 owner=run.ident.client_id,
                 user_label=run.ident.user_label,
                 session_id=run.session.id,
@@ -2146,6 +2284,7 @@ class Orchestrator:
             pending_actions=pending,
             error=run.error,
             refusal=run.refusal,
+            fraud=next(reversed(run.fraud.values()), None) if run.fraud and kind == "confirmation_required" else None,
             state=state,
             channel=run.request.channel,
             model=run.model_name,

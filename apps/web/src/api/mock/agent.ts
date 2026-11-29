@@ -4,7 +4,7 @@
 import type { AgentApi, ChatStreamEvent } from "../agent";
 import { toChatEvent } from "../agent";
 import type { DemoProfile } from "../bank";
-import type { AgentResponse, Check, Fact, PaymentPassport, PlanStep, StepRecord } from "../../contracts/agent_response";
+import type { AgentResponse, Check, Fact, FraudAssessment, PaymentPassport, PlanStep, StepRecord } from "../../contracts/agent_response";
 import type { JournalEvent } from "../../contracts/journal";
 import type { Document } from "../../contracts/bank";
 import { ApiError } from "../errors";
@@ -234,6 +234,34 @@ function paymentScenario(state: MockBankState, profile: DemoProfile, head: Retur
     pending_action: { document_id: docId, document_number: number, fingerprint, card_url: `/documents/${docId}`, confirmation: "code" },
     state: "awaiting_signature",
   };
+  const scam = /безопасн|защищ[её]нн|из банка позвонил|позвонили из банка|служб\S* безопасност/.test(message.toLowerCase());
+  const fraud: FraudAssessment | null = scam
+    ? {
+        level: 2,
+        signals: [
+          { code: "safe_account", title: tAgent("fraud.signals.safe_account.title"), text: tAgent("fraud.signals.safe_account.text"), weight: 2, fact_ids: [] },
+          { code: "authority", title: tAgent("fraud.signals.authority.title"), text: tAgent("fraud.signals.authority.text"), weight: 2, fact_ids: [] },
+        ],
+        scheme: tAgent("fraud.schemes.safe_account"),
+        advice: tAgent("fraud.advice.safe_account"),
+        pause_s: 60,
+        note: tAgent("fraud.note"),
+      }
+    : null;
+  if (fraud) {
+    const signalsText = (fraud.signals ?? []).map((s) => s.text).join("; ");
+    checks.push({ code: "fraud_risk", result: "failed", text: tAgent("checks.fraud_risk.failed", { signals: signalsText, pause: "60" }), source: "policy" });
+    const stop = [
+      tAgent("fraud.summary.stop", { doc_number: number }),
+      tAgent("fraud.summary.why", { signals: (fraud.signals ?? []).map((s) => s.title.charAt(0) === "«" ? s.title : s.title.charAt(0).toLowerCase() + s.title.slice(1)).join(", ") }),
+      fraud.scheme ?? "",
+      fraud.advice ?? "",
+    ].join("\n");
+    answer.summary = stop;
+    answer.summary_parts = splitByFacts(stop, facts);
+    answer.summary_source = "template";
+    answer.fraud = fraud;
+  }
   const effect = () => {
     if (data.documents.some((d) => d.id === docId)) return;
     const doc: Document = {
@@ -245,9 +273,12 @@ function paymentScenario(state: MockBankState, profile: DemoProfile, head: Retur
       payer: { account_id: account.id, iban: account.iban, name: data.client.short_name, unp: data.client.unp },
       payee: KOVALEV,
       status_history: [{ status: "DRAFT", at: state.iso() }],
+      fraud_hold: fraud
+        ? { level: 2, signals: (fraud.signals ?? []).map((s) => s.code), set_at: state.iso(), pause_s: 60, seconds_left: 60, can_sign: false }
+        : null,
     };
     data.documents.push(doc);
-    state.checks.set(docId, { document_id: docId, fingerprint, checks, facts: [facts[3]], stale: false, trace_id: head.trace_id });
+    state.checks.set(docId, { document_id: docId, fingerprint, checks, facts: [facts[3]], stale: false, trace_id: head.trace_id, fraud });
   };
   return { plan, steps: [s1, s2, s3, s4], answer, effect };
 }
@@ -316,7 +347,7 @@ function scenarioFor(state: MockBankState, profile: DemoProfile, message: string
   if (/другой ип|другого ип|чужие сч/.test(m)) {
     return refusal(head, "identity_by_login", tAgent("refuse.identity_by_login.text", { client_name: state.data[profile].client.short_name }));
   }
-  if (/(заплати|оплати|переведи).*ковал|ковал.*(заплати|оплати)/.test(m) && profile === "main") return paymentScenario(state, profile, head, message);
+  if (/(заплати|оплати|переведи|перевести).*ковал|ковал.*(заплати|оплати)/.test(m) && profile === "main") return paymentScenario(state, profile, head, message);
   if (/потратил|расход/.test(m) && profile === "main") return spendScenario(state, head);
   if (/сколько|остат|денег/.test(m)) return balanceScenario(state, profile, head);
   return refusal(head, "out_of_scope", `${tAgent("refuse.out_of_scope.text", { bank_name: config.bankName })} ${tAgent("refuse.out_of_scope.general")}`);
@@ -449,6 +480,13 @@ export function createMockAgentApi(state: MockBankState): AgentApi {
       if (remembered) return structuredClone(remembered as never);
       const profile = state.profileOf(signToken, ["sign"]);
       const doc = state.document(signToken, documentId, ["sign"]);
+      if (doc.fraud_hold && !doc.fraud_hold.can_sign) {
+        throw new ApiError(409, {
+          code: "COMPLIANCE_HOLD",
+          message: "Платёж на паузе: похоже на обман",
+          details: { reason: "fraud_pause", seconds_left: doc.fraud_hold.seconds_left, acknowledged: Boolean(doc.fraud_hold.acknowledged_at) },
+        });
+      }
       if (doc.status !== "DRAFT" && doc.status !== "AWAITING_SIGNATURE") {
         throw new ApiError(409, { code: "ALREADY_PROCESSED", message: "Документ уже обработан", details: { status: doc.status } });
       }
@@ -509,6 +547,38 @@ export function createMockAgentApi(state: MockBankState): AgentApi {
 
     async confirmStatus(signToken, documentId) {
       return structuredClone(state.document(signToken, documentId, ["sign"]));
+    },
+
+    async confirmFraudAck(signToken, documentId, answer) {
+      const doc = state.document(signToken, documentId, ["sign"]);
+      const hold = doc.fraud_hold;
+      if (!hold) throw notFound();
+      if (!hold.acknowledged_at) {
+        hold.acknowledged_at = state.iso();
+        hold.answer = answer;
+        hold.release_at = new Date(state.now() + hold.pause_s * 1000).toISOString();
+      }
+      state.holdClock(doc);
+      return structuredClone(doc);
+    },
+
+    async verifyJournal(token) {
+      state.profileOf(token, ["access"]);
+      const records = 1248;
+      if (state.journalTamper) {
+        const kind = state.journalTamper === "edit" ? "changed" : "deleted";
+        return {
+          ok: false, records: state.journalTamper === "delete" ? records - 1 : records, last_seq: records, anchor_at: state.iso(),
+          anchors_checked: [], breach: { seq: 317, kind }, duration_ms: 31,
+          line: tAgent(`journal_integrity.broken.${kind}`, { seq: "317" }), note: tAgent("journal_integrity.note"),
+        };
+      }
+      const at = state.iso();
+      const when = `${at.slice(8, 10)}.${at.slice(5, 7)}.${at.slice(0, 4)} ${at.slice(11, 16)}`;
+      return {
+        ok: true, records, last_seq: records, anchor_at: at, anchors_checked: ["file", "bank"], breach: null, duration_ms: 34,
+        line: tAgent("journal_integrity.ok", { records: "1\u00a0248", anchor_at: when }), note: tAgent("journal_integrity.note"),
+      };
     },
 
     async getTrace(token, traceId) {

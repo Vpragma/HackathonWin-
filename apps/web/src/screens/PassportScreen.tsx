@@ -218,6 +218,43 @@ export function PassportScreen() {
                 <dt>{t("passport.checks")}</dt>
                 <dd>{(p.checks ?? []).length ? <ChecksList checks={(p.checks ?? []).map((c) => ({ ...c, text: named(c.text) }))} title={t("passport.checks")} /> : "—"}</dd>
               </div>
+              {p.iso ? (
+                <div className="passport__row" data-iso={p.iso.version}>
+                  <dt>{t("passport.iso_title")}</dt>
+                  <dd>
+                    <table className="why-details__facts passport__iso">
+                      <tbody>
+                        {(p.iso.rows ?? []).map((r) => (
+                          <tr key={r.element}>
+                            <th scope="row">{r.field}</th>
+                            <td>
+                              <code>{r.element}</code>
+                            </td>
+                            <td className="why-details__source">{r.rule}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <p className="passport__sub">{p.iso.label}</p>
+                  </dd>
+                </div>
+              ) : null}
+              {p.fraud && (p.fraud.level ?? 0) > 0 ? (
+                <div className="passport__row" data-fraud-level={p.fraud.level}>
+                  <dt>{t("passport.fraud")}</dt>
+                  <dd>
+                    <p>{t(p.fraud.level === 2 ? "passport.fraud_stop" : "passport.fraud_attention", { pause: String(p.fraud.pause_s ?? 0) })}</p>
+                    <ul className="passport__fraud">
+                      {(p.fraud.signals ?? []).map((s) => (
+                        <li key={s.code}>
+                          <b>{s.title}</b> — {named(s.text)}
+                        </li>
+                      ))}
+                    </ul>
+                    {p.fraud_answer ? <p className="passport__sub">{p.fraud_answer}</p> : null}
+                  </dd>
+                </div>
+              ) : null}
               <div className="passport__row">
                 <dt>{t("passport.signed_by")}</dt>
                 <dd>

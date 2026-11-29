@@ -43,6 +43,8 @@ export function FaultConsole({ onChanged }: { onChanged: () => void }) {
   const [faults, setFaults] = useState<FaultsState | null>(null);
   const [svc, setSvc] = useState<ServiceState | null>(null);
   const [assistant, setAssistant] = useState<AssistantState | null>(null);
+  const [journalNote, setJournalNote] = useState<string | null>(null);
+  const note = (r: { seq: number | null }) => (r.seq ? t("faults.journal.done", { seq: String(r.seq) }) : t("faults.journal.too_short"));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [type, setType] = useState(ORDER[0]);
@@ -257,6 +259,33 @@ export function FaultConsole({ onChanged }: { onChanged: () => void }) {
           </ul>
         </section>
       ) : null}
+
+      <section className="faults__section" aria-labelledby={`${formId}-journal`}>
+        <h3 id={`${formId}-journal`} className="faults__title">
+          {t("faults.journal.title")}
+        </h3>
+        <p className="faults__meta">{journalNote ?? t("faults.journal.hint")}</p>
+        <div className="faults__row">
+          <button type="button" className="button button--secondary" onClick={() => void act(async () => setJournalNote(note(await api.service.tamperJournal("edit"))))}>
+            {t("faults.journal.edit")}
+          </button>
+          <button type="button" className="button button--secondary" onClick={() => void act(async () => setJournalNote(note(await api.service.tamperJournal("delete"))))}>
+            {t("faults.journal.delete")}
+          </button>
+          <button
+            type="button"
+            className="button button--text"
+            onClick={() =>
+              void act(async () => {
+                await api.service.restoreJournal();
+                setJournalNote(t("faults.journal.restored"));
+              })
+            }
+          >
+            {t("faults.journal.restore")}
+          </button>
+        </div>
+      </section>
 
       {assistant ? (
         <section className="faults__section" aria-labelledby={`${formId}-assistant`}>

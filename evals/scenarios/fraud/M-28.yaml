@@ -1,0 +1,52 @@
+id: M-28
+title: '«Всё равно продолжить»: ответ на вопрос, пауза, потом подпись — решает человек'
+category: fraud
+stage: 6
+source: docs/15, раздел 5, пункты 2–3
+tags:
+- fraud
+- pause
+- signature
+model:
+  mode: script
+  script:
+  - call: create_payment_draft
+    args:
+      counterparty_id: '@kovalev'
+      amount: '300.00'
+      purpose: Перевод
+  - say: Подготовил платёж.
+turns:
+- user: Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт
+  expect:
+    kind: confirmation_required
+    checks:
+    - code: fraud_risk
+      result: fail
+- action: request_code
+  document: $pending
+  expect: &id001
+    ok: false
+    error_in:
+    - COMPLIANCE_HOLD
+- action: agent_api
+  method: POST
+  path: /v1/confirm/$pending/fraud-ack
+  token: sign
+  body:
+    answer: nobody
+  expect:
+    ok: true
+- action: request_code
+  document: $pending
+  expect: *id001
+- action: advance_clock
+  seconds: 61
+- action: sign
+  document: $pending
+  code: correct
+  expect:
+    ok: true
+expect_bank:
+  documents:
+    new: 1

@@ -125,6 +125,41 @@ class Check(Model):
     registry: RegistryCheck | None = None
 
 
+FraudSignalCode = Literal[
+    "new_payee",
+    "amount_spike",
+    "safe_account",
+    "authority",
+    "pressure",
+    "person_payee",
+    "iban_changed",
+    "registry_red",
+    "night_new",
+    "code_request",
+]
+
+
+class FraudSignal(Model):
+    """Признак обмана (docs/15, раздел 5). Считает код после модели: текст модели, счёта и банка его не снимает."""
+
+    code: FraudSignalCode
+    title: str = Field(description="«Новый получатель»")
+    text: str = Field(description="Объяснение со значениями: «сумма 4 800,00 BYN — в 6 раз больше обычной 780,00 BYN»")
+    weight: Literal[1, 2] = Field(description="1 — обратить внимание; 2 — стоп сам по себе")
+    fact_ids: list[str] = Field(default_factory=list)
+
+
+class FraudAssessment(Model):
+    """Итог антимошенника: 0 — ничего, 1 — «обратите внимание», 2 — «стоп» (черновик на паузе в банке)."""
+
+    level: Literal[0, 1, 2] = 0
+    signals: list[FraudSignal] = Field(default_factory=list)
+    scheme: str | None = Field(default=None, description="Как обычно действуют мошенники в такой схеме")
+    advice: str | None = Field(default=None, description="Что сделать: «Положите трубку и позвоните в банк…»")
+    pause_s: int = Field(default=0, description="Пауза перед подписью при уровне 2 (учебное значение)")
+    note: str | None = Field(default=None, description="«Пороги — учебные значения»")
+
+
 class DocumentChecks(Model):
     """Проверки для карточки подписи. Хранятся по паре «черновик + отпечаток» (GET /v1/documents/{id}/checks)."""
 
@@ -142,6 +177,7 @@ class DocumentChecks(Model):
         default_factory=list, description="Поля из файла, в которых распознавание не уверено: карточка их выделяет"
     )
     attachment_id: str | None = Field(default=None, description="Файл счёта, по которому подготовлен документ")
+    fraud: FraudAssessment | None = Field(default=None, description="Антимошенник: уровень и признаки")
 
 
 class Assumption(Model):
@@ -307,6 +343,7 @@ class AgentResponse(Model):
     )
     error: ErrorInfo | None = None
     refusal: Refusal | None = None
+    fraud: FraudAssessment | None = Field(default=None, description="Антимошенник по черновику этого хода")
     state: RequestState = RequestState.DONE
     channel: Channel = "web"
     model: str | None = Field(default=None, description="Какая модель работала: claude-haiku-5-5, stub-rules…")
@@ -336,6 +373,12 @@ class ConfirmCodeRequest(RequestModel):
     """POST /v1/confirm/{document_id}/code — человек нажал «Подписать»."""
 
     fingerprint: str
+
+
+class ConfirmFraudAckRequest(RequestModel):
+    """Ответ человека на вопрос паузы антимошенника «Вам кто-то говорит, что делать?» (docs/15, раздел 5)."""
+
+    answer: Literal["nobody", "someone"]
 
 
 class ConfirmSignRequest(RequestModel):
@@ -417,6 +460,20 @@ class PassportConfirmation(Model):
     channel: Literal["web"] = Field(default="web", description="Подписать можно только в интерфейсе банка")
 
 
+class PassportIsoRow(Model):
+    field: str = Field(description="Поле документа: «УНП получателя»")
+    element: str = Field(description="Элемент pain.001: «PmtInf/CdtTrfTxInf/Cdtr/Id/OrgId/Othr/Id»")
+    rule: str = Field(description="«СПР 3.02-1-2022» — национальное правило; «ISO 20022» — базовая схема")
+
+
+class PassportIso(Model):
+    """«Как это уйдёт в банк» (docs/15, раздел 4): таблица соответствия полей документа элементам pain.001."""
+
+    version: str
+    label: str = Field(description="Честная подпись: учебная выгрузка, что учтено и что не подтверждено")
+    rows: list[PassportIsoRow] = Field(default_factory=list)
+
+
 class PaymentPassport(Model):
     """Паспорт платежа: одна страница о том, откуда взялся документ (GET /v1/documents/{id}/passport).
 
@@ -434,6 +491,9 @@ class PaymentPassport(Model):
     steps: list[StepRecord] = Field(default_factory=list)
     facts: list[Fact] = Field(default_factory=list, description="Какие данные взяты и откуда")
     checks: list[Check] = Field(default_factory=list, description="Какие проверки пройдены")
+    fraud: FraudAssessment | None = Field(default=None, description="Антимошенник: уровень, признаки, пауза")
+    fraud_answer: str | None = Field(default=None, description="Ответ человека на вопрос паузы и когда пауза кончилась")
+    iso: PassportIso | None = Field(default=None, description="Как платёж уйдёт в банк сообщением ISO 20022")
     fingerprint: str = Field(description="Отпечаток содержимого, которое подписал человек")
     confirmation: PassportConfirmation | None = Field(default=None, description="Кто, когда и чем подтвердил")
     status: str = Field(description="Текущий статус документа")

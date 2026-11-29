@@ -530,6 +530,18 @@
           "title": "Flags",
           "type": "array"
         },
+        "fraud_hold": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FraudHold"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Пауза антимошенника, если её поставили"
+        },
         "id": {
           "description": "doc_…",
           "title": "Id",
@@ -783,6 +795,97 @@
         "type"
       ],
       "title": "DocumentDraftInput",
+      "type": "object"
+    },
+    "FraudHold": {
+      "description": "Пауза антимошенника (docs/15, раздел 5). Ставит код помощника по признакам обмана; снять её не может никто:\nчеловек отвечает на вопрос «Вам кто-то говорит, что делать?» и ждёт паузу — до её конца банк не выдаёт код и\nне принимает подпись. Пауза в показе — минута (учебное значение; в настоящем банке — часы).",
+      "properties": {
+        "acknowledged_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Когда человек ответил на вопрос",
+          "title": "Acknowledged At"
+        },
+        "answer": {
+          "anyOf": [
+            {
+              "enum": [
+                "nobody",
+                "someone"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ответ: подсказывает ли кто-то",
+          "title": "Answer"
+        },
+        "can_sign": {
+          "default": false,
+          "title": "Can Sign",
+          "type": "boolean"
+        },
+        "level": {
+          "const": 2,
+          "default": 2,
+          "title": "Level",
+          "type": "integer"
+        },
+        "pause_s": {
+          "description": "Сколько ждать после ответа человека, секунд",
+          "title": "Pause S",
+          "type": "integer"
+        },
+        "release_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "С какого момента подпись снова доступна",
+          "title": "Release At"
+        },
+        "seconds_left": {
+          "description": "Сколько ещё ждать на момент ответа банка; до ответа человека — вся пауза",
+          "title": "Seconds Left",
+          "type": "integer"
+        },
+        "set_at": {
+          "format": "date-time",
+          "title": "Set At",
+          "type": "string"
+        },
+        "signals": {
+          "description": "Коды признаков: safe_account, new_payee…",
+          "items": {
+            "type": "string"
+          },
+          "title": "Signals",
+          "type": "array"
+        }
+      },
+      "required": [
+        "set_at",
+        "pause_s",
+        "seconds_left"
+      ],
+      "title": "FraudHold",
       "type": "object"
     },
     "FxRate": {

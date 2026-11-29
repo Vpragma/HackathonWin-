@@ -33,6 +33,8 @@ export class MockBankState {
   readonly signedAt = new Map<string, number>();
   /** Помощник отключён банком (выключатель пульта, BACKLOG 2.18). */
   assistantOff = false;
+  /** Правка журнала на пульте сбоев (заглушка): проверка целостности её «находит». */
+  journalTamper: "edit" | "delete" | null = null;
   /** Пауза между событиями потока помощника; в тестах — 0. */
   streamDelayMs = 150;
   private seq = 100;
@@ -71,7 +73,17 @@ export class MockBankState {
     const doc = this.owner(token, allowed).documents.find((d) => d.id === documentId);
     if (!doc) throw notFound();
     this.advance(token, doc);
+    this.holdClock(doc);
     return doc;
+  }
+
+  /** Пауза антимошенника: сколько ещё ждать — на момент чтения, как в apps/mockbank (fraud_seconds_left). */
+  holdClock(doc: Document): void {
+    const hold = doc.fraud_hold;
+    if (!hold) return;
+    const left = hold.release_at ? Math.max(0, Math.ceil((Date.parse(hold.release_at) - this.now()) / 1000)) : hold.pause_s;
+    hold.seconds_left = left;
+    hold.can_sign = Boolean(hold.acknowledged_at) && left === 0;
   }
 
   setStatus(doc: Document, status: Document["status"], at = this.iso()): void {

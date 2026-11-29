@@ -64,6 +64,19 @@ export interface AttachmentInfo {
   kind: "pdf" | "image";
 }
 
+/** Итог проверки целостности журнала (docs/15, раздел 3): одна строка для человека и поля для экрана. */
+export interface JournalIntegrity {
+  ok: boolean;
+  records: number;
+  last_seq: number;
+  anchor_at: string | null;
+  anchors_checked: string[];
+  breach: { seq: number; kind: string } | null;
+  duration_ms: number;
+  line: string;
+  note: string;
+}
+
 export interface AgentApi {
   /** «Что умеет помощник»: операции, банки, каналы и модель — из реестра помощника (BACKLOG 3.10). */
   capabilities(accessToken: string): Promise<Capabilities>;
@@ -74,11 +87,15 @@ export interface AgentApi {
   confirmCode(signToken: string, documentId: string, fingerprint: string, idempotencyKey: string): Promise<CodeChallenge>;
   confirmSign(signToken: string, documentId: string, input: ConfirmSignInput, idempotencyKey: string): Promise<Document>;
   confirmStatus(signToken: string, documentId: string): Promise<Document>;
+  /** Ответ на вопрос паузы антимошенника (docs/15, раздел 5): с этой минуты в банке идёт пауза. */
+  confirmFraudAck(signToken: string, documentId: string, answer: "nobody" | "someone", idempotencyKey: string): Promise<Document>;
   /** Журнал запроса: события по порядку (BACKLOG 2.15). Чужой след — 404. */
   getTrace(accessToken: string, traceId: string): Promise<JournalEvent[]>;
   /** «Что видела модель»: обезличенные обращения к модели (BACKLOG 2.7). */
   getLlm(accessToken: string, traceId: string): Promise<LlmExchange[]>;
   getPassport(accessToken: string, documentId: string): Promise<PaymentPassport>;
+  /** Проверка целостности всего журнала: цепочка отпечатков и якоря (docs/15, раздел 3). */
+  verifyJournal(accessToken: string): Promise<JournalIntegrity>;
   /** Выгрузка журнала файлом JSONL. */
   exportTrace(accessToken: string, traceId: string): Promise<Blob>;
   /** Приложить файл к разговору (docs/14): нет разговора — сервис заведёт его и вернёт session_id. */
@@ -98,9 +115,11 @@ export const agentPaths = {
   confirmCode: (documentId: string) => `/confirm/${enc(documentId)}/code`,
   confirmSign: (documentId: string) => `/confirm/${enc(documentId)}/sign`,
   confirmStatus: (documentId: string) => `/confirm/${enc(documentId)}/status`,
+  confirmFraudAck: (documentId: string) => `/confirm/${enc(documentId)}/fraud-ack`,
   trace: (traceId: string) => `/traces/${enc(traceId)}`,
   llm: (traceId: string) => `/traces/${enc(traceId)}/llm`,
   exportTrace: (traceId: string) => `/traces/${enc(traceId)}/export`,
+  verifyJournal: "/journal/verify",
   passport: (documentId: string) => `/documents/${enc(documentId)}/passport`,
   attachments: "/attachments",
   attachment: (attachmentId: string) => `/attachments/${enc(attachmentId)}`,
@@ -176,6 +195,9 @@ export function createHttpAgentApi(base: string = config.agentBase): AgentApi {
     confirmSign: (signToken, id, input, key) =>
       requestJson<Document>(base, agentPaths.confirmSign(id), { method: "POST", token: signToken, body: input, idempotencyKey: key }),
     confirmStatus: (signToken, id) => requestJson<Document>(base, agentPaths.confirmStatus(id), { token: signToken }),
+    verifyJournal: (token) => requestJson<JournalIntegrity>(base, agentPaths.verifyJournal, { token }),
+    confirmFraudAck: (signToken, id, answer, key) =>
+      requestJson<Document>(base, agentPaths.confirmFraudAck(id), { method: "POST", token: signToken, body: { answer }, idempotencyKey: key }),
     getTrace: async (token, traceId) => {
       const data = await requestJson<JournalEvent[] | { events?: JournalEvent[]; items?: JournalEvent[] }>(base, agentPaths.trace(traceId), { token });
       return Array.isArray(data) ? data : (data.events ?? data.items ?? []);

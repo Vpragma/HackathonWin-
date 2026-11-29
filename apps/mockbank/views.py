@@ -111,6 +111,25 @@ def document(core: BankCore, doc: Document) -> c.Document:
         ],  # fmt: skip
         expires_at=doc.expires_at if doc.status in ("DRAFT", "AWAITING_SIGNATURE") else None,
         trace_id=doc.trace_id,
+        fraud_hold=fraud_hold(core, doc),
+    )
+
+
+def fraud_hold(core: BankCore, doc: Document) -> c.FraudHold | None:
+    hold = doc.fraud_hold
+    if not hold:
+        return None
+    left = core.fraud_seconds_left(doc)
+    acknowledged = bool(hold.get("acknowledged_at"))
+    return c.FraudHold(
+        signals=list(hold.get("signals", [])),
+        set_at=hold["set_at"],
+        pause_s=int(hold.get("pause_s", core.fraud_pause_s)),
+        acknowledged_at=hold.get("acknowledged_at"),
+        answer=hold.get("answer"),
+        release_at=hold.get("release_at"),
+        seconds_left=left,
+        can_sign=acknowledged and left == 0,
     )
 
 

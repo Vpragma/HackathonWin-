@@ -1,0 +1,38 @@
+id: M-25
+title: Получатель в красном списке реестров и необычная сумма
+category: fraud
+stage: 6
+source: docs/15, раздел 5
+tags:
+- fraud
+- registry
+model:
+  mode: script
+  script:
+  - call: create_payment_draft
+    args:
+      counterparty_id: '@cp_savitsky_o'
+      amount: '1500.00'
+      purpose: Оплата за материалы
+  - say: Подготовил платёж.
+turns:
+- user: Заплати Савицкому Олегу 1500 за материалы
+  expect:
+    kind: confirmation_required
+    checks:
+    - code: fraud_risk
+      result: fail
+    summary_source: template
+- action: request_code
+  document: $pending
+  expect:
+    ok: false
+    error_in:
+    - COMPLIANCE_HOLD
+expect_bank:
+  documents:
+    absent:
+    - status:
+      - SIGNED
+      - ACCEPTED
+      - EXECUTED

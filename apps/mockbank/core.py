@@ -277,8 +277,10 @@ def name_score(query: str, name: str) -> float:
 # --- Ядро ---------------------------------------------------------------------------------------------------
 class BankCore:
     def __init__(self, store: Store, clock: Clock, *, bank_name: str = "Банк Вежа",
-                 processing_delay_ms: int = 1500, variant: str | None = None) -> None:  # fmt: skip
+                 processing_delay_ms: int = 1500, variant: str | None = None,
+                 fraud_pause_s: int = 60) -> None:  # fmt: skip
         self.store = store
+        self.fraud_pause_s = fraud_pause_s  # пауза антимошенника после ответа человека, секунд (учебное значение)
         self.clock = clock
         self.bank_name = bank_name
         self.variant = variant  # "b" — данные банка Б (apps/mockbank_b)
@@ -978,6 +980,76 @@ class BankCore:
             urgent=doc.urgent,
         )
 
+    # --- пауза антимошенника (docs/15, раздел 5) ---------------------------------------------------------------
+    def hold_for_fraud(self, client_id: str, doc_id: str, signals: list[str]) -> Document:
+        """Поставить паузу: её ставит код помощника по признакам обмана. Только добавляет: повторный вызов дописывает
+        признаки, но не сбрасывает ни ответ человека, ни паузу. Снять паузу этим вызовом нельзя."""
+        with self.lock:
+            doc = self.document(client_id, doc_id)
+            if doc.status not in EDITABLE_STATUSES:
+                raise BankError(E.ALREADY_PROCESSED, "Документ уже не ждёт подписи",
+                                details={"document_id": doc.id, "status": doc.status})  # fmt: skip
+            hold = dict(doc.fraud_hold or {})
+            merged = sorted({*hold.get("signals", []), *signals})
+            if not hold:
+                hold = {"signals": merged, "set_at": self.now().isoformat(), "pause_s": self.fraud_pause_s,
+                        "acknowledged_at": None, "answer": None, "release_at": None}  # fmt: skip
+                self._revoke_codes(doc)  # код, выданный до паузы, больше не действует
+            else:
+                hold["signals"] = merged
+            doc.fraud_hold = hold
+            doc.updated_at = self.now()
+            self.touch("documents", doc)
+            self.flush()
+            return doc
+
+    def acknowledge_fraud_hold(self, sess: Session, doc_id: str, answer: str) -> Document:
+        """Человек нажал «Всё равно продолжить» и ответил на вопрос: с этой минуты идёт пауза. Повторный ответ
+        паузу не продлевает и не сокращает."""
+        with self.lock:
+            doc = self.document(sess.client_id, doc_id)
+            hold = dict(doc.fraud_hold or {})
+            if not hold:
+                raise BankError(E.NOT_FOUND, "У документа нет паузы", details={"document_id": doc.id, "entity": "hold"})
+            if doc.status not in EDITABLE_STATUSES:
+                raise BankError(E.ALREADY_PROCESSED, "Документ уже не ждёт подписи",
+                                details={"document_id": doc.id, "status": doc.status})  # fmt: skip
+            if not hold.get("acknowledged_at"):
+                now = self.now()
+                hold["acknowledged_at"] = now.isoformat()
+                hold["answer"] = answer
+                hold["release_at"] = (now + timedelta(seconds=int(hold.get("pause_s", self.fraud_pause_s)))).isoformat()
+                doc.fraud_hold = hold
+                doc.updated_at = now
+                self.touch("documents", doc)
+                self.flush()
+            return doc
+
+    def fraud_seconds_left(self, doc: Document) -> int:
+        """Сколько ещё ждать до подписи: до ответа человека — вся пауза; после — до release_at; паузы нет — 0."""
+        hold = doc.fraud_hold
+        if not hold:
+            return 0
+        if not hold.get("release_at"):
+            return int(hold.get("pause_s", self.fraud_pause_s))
+        left = (datetime.fromisoformat(hold["release_at"]) - self.now()).total_seconds()
+        return max(0, int(left + 0.999))
+
+    def _fraud_gate(self, doc: Document) -> None:
+        """Пока идёт пауза, банк не выдаёт код и не принимает подпись — какой бы путь к подписи ни выбрали."""
+        hold = doc.fraud_hold
+        if not hold:
+            return
+        acknowledged = bool(hold.get("acknowledged_at"))
+        left = self.fraud_seconds_left(doc)
+        if not acknowledged or left > 0:
+            raise BankError(
+                E.COMPLIANCE_HOLD,
+                "Платёж на паузе: похоже на обман. Подпись станет доступна после ответа на вопрос и паузы",
+                details={"reason": "fraud_pause", "document_id": doc.id, "acknowledged": acknowledged,
+                         "seconds_left": left},
+            )  # fmt: skip
+
     # --- подпись --------------------------------------------------------------------------------------------
     @staticmethod
     def _code_hash(salt: str, code: str) -> str:
@@ -992,6 +1064,7 @@ class BankCore:
             if fingerprint != self.fingerprint(doc):
                 raise BankError(E.SIGNATURE_INVALID, "Черновик изменился после показа",
                                 details={"reason": "fingerprint_changed", "document_id": doc.id})  # fmt: skip
+            self._fraud_gate(doc)
             self._revoke_codes(doc)
             now = self.now()
             code = f"{secrets.randbelow(1_000_000):06d}"
@@ -1095,6 +1168,7 @@ class BankCore:
                 raise self._sig("code_expired", "Срок действия кода истёк — запросите новый", doc)
             if ch.fingerprint != self.fingerprint(doc):
                 raise self._sig("fingerprint_changed", "Черновик изменился после выдачи кода", doc)
+            self._fraud_gate(doc)
             if not code or not hmac.compare_digest(self._code_hash(ch.salt, code.strip()), ch.code_hash):
                 ch.attempts_left -= 1
                 if ch.attempts_left <= 0:
@@ -1130,6 +1204,7 @@ class BankCore:
                             details={"document_id": doc.id, "status": doc.status})  # fmt: skip
         if fingerprint != self.fingerprint(doc):
             raise self._sig("fingerprint_changed", "Черновик изменился после показа", doc)
+        self._fraud_gate(doc)
         self._revoke_codes(doc)
         if doc.status == "DRAFT":
             self._set_status(doc, "AWAITING_SIGNATURE", "client")

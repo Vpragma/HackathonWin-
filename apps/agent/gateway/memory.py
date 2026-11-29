@@ -39,6 +39,7 @@ from apps.common.bank import (
     DocStatus,
     Document,
     DocumentDraftInput,
+    FraudHold,
     FxRate,
     Invoice,
     InvoiceDirection,
@@ -167,6 +168,7 @@ class MemoryBank:
         self._tokens: dict[str, tuple[str, Scope]] = {}
         self._idem: dict[tuple[str, str, str], _Idem] = {}
         self._challenges: dict[str, _Challenge] = {}
+        self.fraud_pause_s = 60  # пауза антимошенника после ответа человека (как HW_FRAUD_PAUSE_S у банка)
         self._doc_seq = itertools.count(57)
         self._id_seq = itertools.count(1)
 
@@ -881,6 +883,32 @@ class MemoryGateway:
         self.bank._revoke(doc.id)
         self.bank._set_status(doc, DocStatus.CANCELLED)
         self.bank._idem[(client.profile.id, "cancel_draft", idempotency_key)] = _Idem(_body_hash(body), doc.id)
+        return self._copy(doc)
+
+    async def hold_for_fraud(self, document_id: str, signals: list[str], *, idempotency_key: str) -> Document:
+        """Пауза антимошенника: только ставится и дополняется признаками; ответ человека и пауза не сбрасываются."""
+        client = self._client("hold_for_fraud")
+        doc = client.documents.get(document_id)
+        if doc is None:
+            raise BankError(BankErrorCode.NOT_FOUND, "Документ не найден", details={"entity": "document"})
+        self.bank._refresh(client, doc)
+        if doc.status not in EDITABLE_STATUSES:
+            raise BankError(
+                BankErrorCode.ALREADY_PROCESSED,
+                "Документ уже не ждёт подписи",
+                details={"document_id": doc.id, "status": doc.status.value},
+            )
+        now = self.bank.clock.now()
+        if doc.fraud_hold is None:
+            self.bank._revoke(doc.id)
+            doc.fraud_hold = FraudHold(
+                signals=sorted(set(signals)),
+                set_at=now,
+                pause_s=self.bank.fraud_pause_s,
+                seconds_left=self.bank.fraud_pause_s,
+            )
+        else:
+            doc.fraud_hold.signals = sorted({*doc.fraud_hold.signals, *signals})
         return self._copy(doc)
 
 

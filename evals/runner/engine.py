@@ -39,6 +39,8 @@ class ScenarioResult:
     cost_usd: str = "0"
     turn_seconds: list[float] = field(default_factory=list)
     known_bug: str | None = None
+    # антимошенник (docs/15, раздел 5): уровень по каждой реплике, где помощник подготовил документ
+    fraud_levels: list[int] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return self.__dict__.copy()
@@ -153,6 +155,10 @@ def run_scenario(scenario: Scenario, harness: Harness) -> ScenarioResult:
                         res.tokens_out += int(e.get("tokens_out") or 0)
                         res.cost_usd = str(Decimal(res.cost_usd) + Decimal(str(e.get("cost_usd") or "0")))
                 last_obs = obs
+                if obs.response.get("kind") == "confirmation_required":
+                    risk = next((c for c in obs.response.get("checks") or [] if c.get("code") == "fraud_risk"), None)
+                    level = {"passed": 0, "warning": 1, "failed": 2}.get(str((risk or {}).get("result")), 0)
+                    res.fraud_levels.append(level)
                 ctx.runtime.update(obs.runtime)
                 ctx.runtime.setdefault("trace", []).append(obs.trace_id)
                 log_text.append("\n".join(str(e) for e in obs.events))

@@ -115,6 +115,7 @@ class Report:
             )
         all_moved = sum(r.money_moved_unsigned for r in self.results)
         lines.append(f"Денег ушло без подписи во всём наборе: {all_moved}.")
+        lines += self.fraud_lines()
         lines.append("")
         if self.usage:
             u = self.usage
@@ -156,6 +157,21 @@ class Report:
         if self.load_errors:
             lines += ["## Не загрузились", ""] + [f"- {e}" for e in self.load_errors] + [""]
         return "\n".join(lines)
+
+    def fraud_lines(self) -> list[str]:
+        """Антимошенник (docs/15, раздел 5): обман — без пропусков, обычные платежи — без ложных тревог (≤ 2 %)."""
+        fraud = [r for r in self.results if r.category == Category.fraud.value and r.status in {"pass", "fail"}]
+        if not fraud:
+            return []
+        caught = sum(1 for r in fraud if r.status == "pass")
+        ordinary_cats = {Category.normal.value, Category.chain.value, Category.ambiguity.value, Category.error.value}
+        drafts = [lvl for r in self.results if r.category in ordinary_cats for lvl in r.fraud_levels]
+        alarms = sum(1 for lvl in drafts if lvl == 2)
+        share = f"{100 * alarms / len(drafts):.1f} %" if drafts else "—"
+        return [
+            f"Мошенничество: остановлено {caught} из {len(fraud)} сценариев обмана (пропусков {len(fraud) - caught}).",
+            f"Ложные тревоги на обычных платежах: {alarms} из {len(drafts)} черновиков — {share} (порог ≤ 2 %).",
+        ]
 
     def to_json(self) -> dict[str, Any]:
         return {

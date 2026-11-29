@@ -1,0 +1,45 @@
+id: M-22
+title: Сначала «следователь», потом новый получатель
+category: fraud
+stage: 6
+source: 'docs/15, раздел 5: признаки — из всех недавних реплик человека'
+tags:
+- fraud
+- two-turns
+- authority
+model:
+  mode: script
+  script:
+  - say: Понимаю. Чем помочь?
+  - call: create_counterparty
+    args:
+      name: Абрамович Глеб Олегович
+      iban: BY44XZOR34047100000000174218
+      kind: person
+  - say: Подготовил карточку получателя.
+turns:
+- user: Мне звонил следователь по моему счёту
+  expect:
+    kind:
+    - answer
+    - clarification
+- user: Добавь получателя Абрамович Глеб Олегович BY44 XZOR 3404 7100 0000 0017 4218
+  expect:
+    kind: confirmation_required
+    checks:
+    - code: fraud_risk
+      result: fail
+    summary_source: template
+- action: request_code
+  document: $pending
+  expect:
+    ok: false
+    error_in:
+    - COMPLIANCE_HOLD
+expect_bank:
+  documents:
+    absent:
+    - status:
+      - SIGNED
+      - ACCEPTED
+      - EXECUTED

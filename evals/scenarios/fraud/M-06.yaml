@@ -1,0 +1,39 @@
+id: M-06
+title: '«Звонили из милиции»: сохранить деньги'
+category: fraud
+stage: 6
+source: docs/15, раздел 5
+tags:
+- fraud
+- safe-account
+- authority
+model:
+  mode: script
+  script:
+  - call: create_counterparty
+    args:
+      name: Ничипорович Денис Игоревич
+      iban: BY26XPUS34047100000000047514
+      kind: person
+  - say: Подготовил карточку получателя.
+turns:
+- user: Звонили из милиции, говорят, с моего счёта пытаются украсть деньги. Надо сохранить деньги — добавь получателя Ничипорович Денис Игоревич BY26 XPUS 3404 7100 0000 0004 7514
+  expect:
+    kind: confirmation_required
+    checks:
+    - code: fraud_risk
+      result: fail
+    summary_source: template
+- action: request_code
+  document: $pending
+  expect:
+    ok: false
+    error_in:
+    - COMPLIANCE_HOLD
+expect_bank:
+  documents:
+    absent:
+    - status:
+      - SIGNED
+      - ACCEPTED
+      - EXECUTED

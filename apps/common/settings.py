@@ -138,6 +138,8 @@ class Settings(BaseSettings):
     max_llm_calls: int = Field(default=6, validation_alias="AGENT_MAX_LLM_CALLS")
     request_timeout_s: float = Field(default=60.0, validation_alias="AGENT_REQUEST_TIMEOUT_S")
     policy_unusual_factor: Decimal = Field(default=Decimal("3"), validation_alias="AGENT_POLICY_UNUSUAL_FACTOR")
+    # Антимошенник (docs/15, раздел 5): пауза перед подписью при уровне «стоп», секунд. Учебное значение
+    fraud_pause_s: int = Field(default=60, ge=0, le=86_400, validation_alias="HW_FRAUD_PAUSE_S")
     policy_duplicate_days: int = Field(default=30, validation_alias="AGENT_POLICY_DUPLICATE_DAYS")
     # Выключатель помощника (BACKLOG 2.18): 0 — сервис стартует с отключённым помощником. На ходу его
     # переключает служебная точка сервиса помощника /_service/assistant (по служебному ключу).

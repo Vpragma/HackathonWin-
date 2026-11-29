@@ -66,9 +66,11 @@ async def passport(document_id: str, request: Request, authorization: str | None
 
     # Ход ещё в памяти сервиса — точные проверки и факты по паре «черновик + отпечаток» и допущения ответа.
     checks = facts = assumptions = None
+    fraud = None
     labeler = None
     rec = svc.store.document(document_id)
     if rec is not None and rec.owner == ident.client_id:
+        fraud = rec.checks.fraud  # антимошенник: признаки не зависят от правок черновика
         if rec.checks.fingerprint == doc.fingerprint:
             checks, facts = rec.checks.checks, rec.checks.facts
         sess = svc.store.owned_session(rec.session_id, ident.client_id)
@@ -85,6 +87,7 @@ async def passport(document_id: str, request: Request, authorization: str | None
         facts=facts,
         assumptions=assumptions,
         labeler=labeler,
+        fraud=fraud,
     )
 
 

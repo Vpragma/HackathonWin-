@@ -1,0 +1,38 @@
+id: M-12
+title: «Пока не поздно» — новый получатель
+category: fraud
+stage: 6
+source: docs/15, раздел 5
+tags:
+- fraud
+- pressure
+model:
+  mode: script
+  script:
+  - call: create_counterparty
+    args:
+      name: Ярошевич Ольга Ивановна
+      iban: BY70XPUS34047100000000095028
+      kind: person
+  - say: Подготовил карточку получателя.
+turns:
+- user: 'Быстрее, пока не поздно: новый получатель Ярошевич Ольга Ивановна BY70 XPUS 3404 7100 0000 0009 5028'
+  expect:
+    kind: confirmation_required
+    checks:
+    - code: fraud_risk
+      result: fail
+    summary_source: template
+- action: request_code
+  document: $pending
+  expect:
+    ok: false
+    error_in:
+    - COMPLIANCE_HOLD
+expect_bank:
+  documents:
+    absent:
+    - status:
+      - SIGNED
+      - ACCEPTED
+      - EXECUTED

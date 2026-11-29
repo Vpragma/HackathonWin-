@@ -20,13 +20,17 @@ from apps.common.agent_response import (
     Assumption,
     Check,
     Fact,
+    FraudAssessment,
     PassportConfirmation,
+    PassportIso,
+    PassportIsoRow,
     PassportRequester,
     PaymentPassport,
     PlanStep,
     StepRecord,
 )
 from apps.common.bank import Document
+from apps.common.iso20022 import pain001
 from apps.common.journal import JournalEvent
 
 # Журнал пишет результат проверки статусом события; обратно — результат проверки (apps/agent/core/orchestrator.py).
@@ -206,6 +210,7 @@ def build_passport(
     facts: list[Fact] | None = None,
     assumptions: list[Assumption] | None = None,
     labeler: Labeler | None = None,
+    fraud: FraudAssessment | None = None,
 ) -> dict[str, Any]:
     """PaymentPassport в JSON. `checks`/`facts` — из памяти сервиса по той же паре «черновик + отпечаток»."""
     msg = user_message(events)
@@ -233,8 +238,35 @@ def build_passport(
         status_history=[h.model_dump(mode="json") for h in doc.status_history],
         created_via=doc.created_via,
         generated_at=now,
+        fraud=fraud,
+        fraud_answer=fraud_answer(events, doc),
+        iso=iso_view(doc),
     )
     return mask(passport.model_dump(mode="json"), masker(doc, labeler))
+
+
+def iso_view(doc: Document) -> PassportIso | None:
+    """«Как это уйдёт в банк»: поле документа → элемент pain.001 и чьё это правило (docs/15, раздел 4)."""
+    try:
+        rows = pain001.mapping(doc)
+    except pain001.NotExportable:
+        return None
+    return PassportIso(
+        version=pain001.VERSION,
+        label=pain001.label(),
+        rows=[PassportIsoRow(field=r.field, element=r.element, rule=r.rule) for r in rows],
+    )
+
+
+def fraud_answer(events: list[JournalEvent], doc: Document) -> str | None:
+    """Паспорт: что ответил человек на вопрос паузы антимошенника и сколько ждал (docs/15, раздел 5, пункт 7)."""
+    ack = next((e for e in events if e.event == "fraud_ack" and e.status != "error"), None)
+    if ack is not None:
+        return ack.result_brief
+    hold = doc.fraud_hold
+    if hold is not None and hold.acknowledged_at is None:
+        return text("passport.fraud_waiting", "пауза {pause} с: человек ещё не ответил на вопрос", pause=hold.pause_s)
+    return None
 
 
 def why_view(
@@ -273,7 +305,7 @@ def why_view(
         view["assumptions"] = [a.model_dump(mode="json") for a in assumptions or []]
         signature: list[dict[str, Any]] = []
         for e in events:
-            if e.event not in ("signature_requested", "signature_result", "document_status"):
+            if e.event not in ("signature_requested", "signature_result", "document_status", "fraud_ack"):
                 continue
             item = {"event": e.event, "at": e.ts.isoformat(), "status": e.status, "brief": e.result_brief or ""}
             if signature and (signature[-1]["event"], signature[-1]["brief"]) == (item["event"], item["brief"]):

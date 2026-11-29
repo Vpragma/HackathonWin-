@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import time
 
+from apps.agent import texts
 from apps.agent.confirm.signing import signing_gateway
 from apps.agent.core.sessions import Store
 from apps.agent.gateway.factory import BankConnector
@@ -117,6 +118,30 @@ class ConfirmationService:
             input={"document_id": document_id, "challenge_id": challenge_id},
             duration_ms=int((time.perf_counter() - started) * 1000),
             result_brief=f"статус {doc.status.value}",
+        )
+        return doc
+
+    async def acknowledge_fraud(self, sign_token: str, document_id: str, answer: str) -> Document:
+        """Ответ на вопрос паузы антимошенника. Пишется в журнал: в паспорте и «Почему так?» видно, что человек
+        ответил и сколько ждал. Пауза идёт в банке: модуль её не сокращает."""
+        await self.ensure_sign_token(sign_token)
+        log = self._log(document_id)
+        signer = signing_gateway(self.connector, sign_token, trace_id=log.trace_id)
+        try:
+            doc = await signer.acknowledge_fraud_hold(document_id, answer)  # type: ignore[arg-type]
+        except BankError as err:
+            log.emit("fraud_ack", "user", tool="acknowledge_fraud_hold", document_id=document_id, status="error",
+                     error_code=err.code.value, input={"document_id": document_id, "answer": answer},
+                     result_brief=str(err.details.get("reason") or err.code.value))  # fmt: skip
+            raise
+        hold = doc.fraud_hold
+        log.emit(
+            "fraud_ack",
+            "user",
+            tool="acknowledge_fraud_hold",
+            document_id=document_id,
+            input={"document_id": document_id, "answer": answer},
+            result_brief=texts.t(f"fraud.ack.{answer}", pause=str(hold.pause_s if hold else 0)),
         )
         return doc
 

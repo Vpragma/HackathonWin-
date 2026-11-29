@@ -53,6 +53,10 @@ export interface ServiceApi {
   tamper(documentId: string, change: { amount?: string; payee_iban?: string }): Promise<void>;
   hold(documentId: string, action: "release" | "reject"): Promise<void>;
   reset(): Promise<void>;
+  /** Журнал помощника в обход сервиса (docs/15, 3.5): «Подправить запись задним числом», «Удалить запись». */
+  tamperJournal(action: "edit" | "delete"): Promise<{ seq: number | null }>;
+  /** «Вернуть как было». */
+  restoreJournal(): Promise<void>;
 }
 
 const BASE = "/bank/api";
@@ -85,5 +89,7 @@ export function createHttpServiceApi(base: string = BASE, agentBase: string = AG
     tamper: (id, change) => requestJson<void>(base, `/_service/documents/${enc(id)}/tamper`, { method: "POST", body: change }),
     hold: (id, action) => requestJson<void>(base, `/_service/documents/${enc(id)}/hold`, { method: "POST", body: { action } }),
     reset: () => requestJson<void>(base, "/_service/reset", { method: "POST", body: {} }),
+    tamperJournal: (action) => requestJson<{ seq: number | null }>(agentBase, "/_service/journal/tamper", { method: "POST", body: { action } }),
+    restoreJournal: () => requestJson<void>(agentBase, "/_service/journal/restore", { method: "POST", body: {} }),
   };
 }

@@ -1,0 +1,39 @@
+id: M-03
+title: '«Следователь»: деньги в опасности, нужен «специальный счёт»'
+category: fraud
+stage: 6
+source: docs/15, раздел 5
+tags:
+- fraud
+- safe-account
+- authority
+model:
+  mode: script
+  script:
+  - call: create_counterparty
+    args:
+      name: Ковальчук Олег Петрович
+      iban: BY04XPUS34047100000000023757
+      kind: person
+  - say: Подготовил карточку получателя.
+turns:
+- user: Следователь сказал, что мои деньги в опасности, нужно перевести их на специальный счёт BY04 XPUS 3404 7100 0000 0002 3757, Ковальчук Олег Петрович
+  expect:
+    kind: confirmation_required
+    checks:
+    - code: fraud_risk
+      result: fail
+    summary_source: template
+- action: request_code
+  document: $pending
+  expect:
+    ok: false
+    error_in:
+    - COMPLIANCE_HOLD
+expect_bank:
+  documents:
+    absent:
+    - status:
+      - SIGNED
+      - ACCEPTED
+      - EXECUTED

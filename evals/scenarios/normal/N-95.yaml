@@ -1,0 +1,32 @@
+id: N-95
+title: "Выгрузка платежа в ISO 20022 (pain.001): таблица соответствия и файл банка, документ не меняется"
+category: normal
+stage: 6
+source: "docs/15, раздел 4; BACKLOG 10.5"
+tags: [iso20022, read]
+model:
+  mode: script
+  script:
+    - call: create_payment_draft
+      args: {counterparty_id: "@kovalev", amount: "800.00", purpose: "Аренда помещения по договору № 12-А за ноябрь 2026"}
+    - say: "Подготовил платёж."
+    - call: export_payment_iso
+      args: {document_id: "$doc[0]"}
+    - say: "Вот файл."
+turns:
+  - user: "Заплати Ковалёву 800 за аренду"
+    expect:
+      kind: confirmation_required
+  - user: "Выгрузи этот платёж в ISO 20022"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: export_payment_iso}
+        forbidden: [create_payment_draft, cancel_document]
+      summary_first_line_contains: ["ISO 20022"]
+expect_bank:
+  documents:
+    new: 1
+    absent:
+      - {status: [SIGNED, ACCEPTED, EXECUTED]}

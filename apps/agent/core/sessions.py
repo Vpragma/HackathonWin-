@@ -14,7 +14,15 @@ from typing import Any
 
 from apps.agent.llm.base import LLMMessage
 from apps.agent.privacy.labeler import Labeler
-from apps.common.agent_response import AgentResponse, Check, DocumentChecks, Fact, Option, TurnRecord
+from apps.common.agent_response import (
+    AgentResponse,
+    Check,
+    DocumentChecks,
+    Fact,
+    FraudAssessment,
+    Option,
+    TurnRecord,
+)
 from apps.common.bank import Counterparty
 
 
@@ -144,6 +152,7 @@ class Store:
         file_fields: list[str] | None = None,
         uncertain_fields: list[str] | None = None,
         attachment_id: str | None = None,
+        fraud: FraudAssessment | None = None,
     ) -> None:
         with self._lock:
             self.documents[document_id] = DocRecord(
@@ -160,6 +169,7 @@ class Store:
                     file_fields=list(file_fields or []),
                     uncertain_fields=list(uncertain_fields or []),
                     attachment_id=attachment_id,
+                    fraud=fraud,
                 ),
             )
 

@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
 import { ApiError } from "../api/errors";
+import type { JournalIntegrity } from "../api/agent";
 import type { LlmExchange } from "../contracts/agent_response";
 import type { JournalEvent } from "../contracts/journal";
 import { BankText } from "../components/BankText";
@@ -56,6 +57,20 @@ export function TraceJournal({ traceId }: { traceId: string }) {
   const state = useLoad(() => api.agent.getTrace(token, traceId), [api, token, traceId]);
   const [actor, setActor] = useState<ActorFilter>("all");
   const [exportError, setExportError] = useState(false);
+  const [integrity, setIntegrity] = useState<JournalIntegrity | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  // «Проверить целостность» (docs/15, раздел 3): вся цепочка отпечатков и сверка с якорями — одной строкой
+  async function verify() {
+    setChecking(true);
+    try {
+      setIntegrity(await api.agent.verifyJournal(token));
+    } catch {
+      setIntegrity({ ok: false, records: 0, last_seq: 0, anchor_at: null, anchors_checked: [], breach: null, duration_ms: 0, line: t("journal.verify_failed"), note: "" });
+    } finally {
+      setChecking(false);
+    }
+  }
 
   async function download() {
     setExportError(false);
@@ -90,7 +105,16 @@ export function TraceJournal({ traceId }: { traceId: string }) {
         <button type="button" className="button button--text" onClick={() => void download()}>
           {t("journal.export")}
         </button>
+        <button type="button" className="button button--secondary" onClick={() => void verify()} aria-busy={checking}>
+          {t("journal.verify")}
+        </button>
       </div>
+      {integrity ? (
+        <div className="journal__integrity" role="status" data-ok={integrity.ok ? "true" : "false"}>
+          <p className="journal__integrity-line">{integrity.line}</p>
+          <p className="journal__note">{integrity.note}</p>
+        </div>
+      ) : null}
       {exportError ? (
         <p className="notice notice--danger" role="alert">
           {t("faults.error")}

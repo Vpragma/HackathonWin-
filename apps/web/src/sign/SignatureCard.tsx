@@ -6,6 +6,7 @@ import type { Check, DocumentChecks } from "../contracts/agent_response";
 import type { CodeChallenge, Document } from "../contracts/bank";
 import { BankText } from "../components/BankText";
 import { docTitle } from "../components/docTitle";
+import { FraudStop } from "./FraudStop";
 import { Icon } from "../components/Icon";
 import { Money } from "../components/Money";
 import { StatusBadge } from "../components/StatusBadge";
@@ -16,7 +17,7 @@ import { useSession } from "../session/SessionProvider";
 import { hasText, t } from "../texts";
 import { ChecksList } from "../chat/Answer";
 import { useNarrow } from "../components/useNarrow";
-import { CertificateDownload, DocDetailRows } from "./DocDetails";
+import { CertificateDownload, DocDetailRows, IsoDownload } from "./DocDetails";
 import { DocumentPath, isFinal } from "./DocumentPath";
 
 type Load<T> = { status: "loading" } | { status: "error"; error: unknown } | { status: "ready"; value: T };
@@ -412,6 +413,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
         {staleNote}
         {notice ? <NoticeLine notice={notice} onCheck={() => void loadDoc()} /> : null}
         <CertificateDownload doc={d} />
+        <IsoDownload doc={d} />
         <DocumentPath
           doc={d}
           unknown={statusUnknown}
@@ -430,8 +432,12 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   // ---------- Черновик: две половины ----------
 
   const allChecks: Check[] = checksValue?.checks ?? [];
-  const warnings = allChecks.filter((c) => c.result === "warning" || c.result === "failed" || (c.registry && c.registry.level !== "green"));
-  const quiet = allChecks.filter((c) => !warnings.includes(c));
+  // «стоп» антимошенника показан отдельным блоком — в списке предупреждений его не повторяем
+  const stopShown = Boolean(d.fraud_hold || checksValue?.fraud?.level === 2);
+  const warnings = allChecks.filter(
+    (c) => !(stopShown && c.code === "fraud_risk") && (c.result === "warning" || c.result === "failed" || (c.registry && c.registry.level !== "green")),
+  );
+  const quiet = allChecks.filter((c) => !warnings.includes(c) && !(stopShown && c.code === "fraud_risk"));
   // Пометка банка и проверка помощника об одном и том же («новый получатель») — один раз, словами проверки.
   const flags = (d.flags ?? []).filter((f) => hasText(`sign.flags.${f}`) && !warnings.some((c) => c.code === CHECK_OF_FLAG[f]));
   const warnCount = warnings.length + flags.length;
@@ -448,7 +454,11 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   const by = BY_KEY[d.created_via ?? "agent"];
   const signBlocked = mismatch && !fpAck;
   const checksReady = (checks.status === "ready" && !checksStale) || checks.status === "none";
-  const canSign = !signBlocked && checksReady && phase === "idle";
+  // пауза антимошенника: пока банк держит документ, кнопка подписи недоступна (банк и сам не выдаст код)
+  const fraud = checksValue?.fraud;
+  const hold = d.fraud_hold;
+  const held = Boolean(hold && !hold.can_sign);
+  const canSign = !signBlocked && checksReady && phase === "idle" && !held;
   const payerIban = d.payer?.iban;
   const changed = changedFields(prevDoc.current, d);
   const passed = quiet.filter((c) => c.result === "passed");
@@ -495,6 +505,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           </button>
         </div>
       ) : null}
+
 
       {changed.length ? (
         <div className="sign-card__alert notice notice--warn" role="status">
@@ -653,6 +664,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           <p className="sign-card__fingerprint" title={t("sign.fingerprint_hint")}>
             {t("sign.card.fingerprint_line", { fingerprint: d.fingerprint_short ?? d.fingerprint.slice(0, 12) })}
           </p>
+          <IsoDownload doc={d} />
         </div>
 
         <div className="sign-card__human" data-by="human">
@@ -753,6 +765,23 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           ) : null}
         </div>
       </div>
+      {hold || (fraud && fraud.level === 2) ? (
+        <FraudStop
+          fraud={fraud ?? { level: 2, signals: [], pause_s: hold?.pause_s ?? 60 }}
+          hold={hold}
+          payment={isPayment(d)}
+          onCancel={() => setConfirmCancel(true)}
+          onAnswer={async (answer) => {
+            try {
+              const next = await api.agent.confirmFraudAck(signToken, documentId, answer, newIdempotencyKey("fraud"));
+              setDoc({ status: "ready", value: next });
+            } catch (err) {
+              signError(err);
+            }
+          }}
+          onReleased={() => void loadDoc()}
+        />
+      ) : null}
       {narrow && (phase === "idle" || phase === "requesting") ? actions : null}
     </section>
   );

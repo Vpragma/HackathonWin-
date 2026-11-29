@@ -48,6 +48,8 @@ function bankProxy(target: string, prefix = "/bank/api") {
  * Остальные /_service/* помощника через интерфейс закрыты всегда.
  */
 const AGENT_SWITCH = "/_service/assistant";
+// правка журнала задним числом для показа целостности (docs/15, раздел 3) — тоже только с пультом
+const AGENT_CONSOLE = new Set([AGENT_SWITCH, "/_service/journal/tamper", "/_service/journal/restore"]);
 function agentProxy(target: string) {
   const pathOf = (url?: string) => (url ?? "").split("?")[0];
   return {
@@ -58,12 +60,12 @@ function agentProxy(target: string) {
       bypass: (req: { url?: string }) => {
         const path = pathOf(req.url);
         if (!path.startsWith("/agent/api/_service")) return undefined;
-        return demoConsole && path === `/agent/api${AGENT_SWITCH}` ? undefined : false;
+        return demoConsole && AGENT_CONSOLE.has(path.slice("/agent/api".length)) ? undefined : false;
       },
       configure: (proxy: { on: (ev: "proxyReq", fn: (proxyReq: { setHeader: (k: string, v: string) => void; removeHeader: (k: string) => void }, req: { url?: string }) => void) => void }) => {
         proxy.on("proxyReq", (proxyReq, req) => {
           proxyReq.removeHeader("X-Service-Key"); // ключ от браузера не принимается
-          if (demoConsole && pathOf(req.url) === AGENT_SWITCH) proxyReq.setHeader("X-Service-Key", process.env.HW_BANK_SERVICE_KEY ?? "");
+          if (demoConsole && AGENT_CONSOLE.has(pathOf(req.url))) proxyReq.setHeader("X-Service-Key", process.env.HW_BANK_SERVICE_KEY ?? "");
         });
       },
     },

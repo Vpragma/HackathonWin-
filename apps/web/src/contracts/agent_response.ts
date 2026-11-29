@@ -126,6 +126,48 @@ export type Unit = string | null;
  */
 export type Value = string;
 export type Facts = Fact[];
+/**
+ * Что сделать: «Положите трубку и позвоните в банк…»
+ */
+export type Advice = string | null;
+export type Level1 = 0 | 1 | 2;
+/**
+ * «Пороги — учебные значения»
+ */
+export type Note1 = string | null;
+/**
+ * Пауза перед подписью при уровне 2 (учебное значение)
+ */
+export type PauseS = number;
+/**
+ * Как обычно действуют мошенники в такой схеме
+ */
+export type Scheme = string | null;
+export type Code2 =
+  | "new_payee"
+  | "amount_spike"
+  | "safe_account"
+  | "authority"
+  | "pressure"
+  | "person_payee"
+  | "iban_changed"
+  | "registry_red"
+  | "night_new"
+  | "code_request";
+export type FactIds2 = string[];
+/**
+ * Объяснение со значениями: «сумма 4 800,00 BYN — в 6 раз больше обычной 780,00 BYN»
+ */
+export type Text2 = string;
+/**
+ * «Новый получатель»
+ */
+export type Title = string;
+/**
+ * 1 — обратить внимание; 2 — стоп сам по себе
+ */
+export type Weight = 1 | 2;
+export type Signals = FraudSignal[];
 export type Kind2 = "answer" | "clarification" | "confirmation_required" | "error" | "refusal";
 /**
  * Какая модель работала: claude-haiku-5-5, stub-rules…
@@ -163,15 +205,15 @@ export type Status = "pending" | "running" | "done" | "failed" | "skipped";
 /**
  * «Найти контрагента» — из texts/ по операции
  */
-export type Title = string;
+export type Title1 = string;
 export type Plan = PlanStep[];
-export type Code2 =
+export type Code3 =
   | "no_sign_without_human"
   | "identity_by_login"
   | "out_of_scope"
   | "injection_detected"
   | "assistant_disabled";
-export type Text2 = string;
+export type Text3 = string;
 export type SessionId = string;
 /**
  * Состояния запроса (docs/05, раздел 2).
@@ -209,14 +251,14 @@ export type Status1 = "running" | "ok" | "error" | "clarification" | "skipped";
 /**
  * Название шага для человека
  */
-export type Title1 = string;
+export type Title2 = string;
 export type Steps = StepRecord[];
 /**
  * Одна-две фразы. Единственное поле от модели; прошло сверку чисел
  */
 export type Summary = string;
 export type FactId = string | null;
-export type Text3 = string | null;
+export type Text4 = string | null;
 /**
  * Тот же текст, разбитый кодом на куски и ссылки на факты
  */
@@ -355,7 +397,7 @@ export type Fingerprint1 = string;
  * Нужен для документов с confirmation=code
  */
 export type ChallengeId = string | null;
-export type Code3 = string | null;
+export type Code4 = string | null;
 export type Fingerprint2 = string;
 /**
  * Файл счёта, по которому подготовлен документ
@@ -388,7 +430,7 @@ export type Role = "system" | "user" | "assistant" | "tool";
 /**
  * Текст с метками вместо имён, УНП и счетов
  */
-export type Text4 = string;
+export type Text5 = string;
 /**
  * Вызовы операций: имя и аргументы
  */
@@ -422,6 +464,24 @@ export type By = string;
  */
 export type Channel2 = "web";
 export type Method = "code" | "button";
+/**
+ * Честная подпись: учебная выгрузка, что учтено и что не подтверждено
+ */
+export type Label2 = string;
+/**
+ * Элемент pain.001: «PmtInf/CdtTrfTxInf/Cdtr/Id/OrgId/Othr/Id»
+ */
+export type Element = string;
+/**
+ * Поле документа: «УНП получателя»
+ */
+export type Field1 = string;
+/**
+ * «СПР 3.02-1-2022» — национальное правило; «ISO 20022» — базовая схема
+ */
+export type Rule = string;
+export type Rows = PassportIsoRow[];
+export type Version = string;
 export type At1 = string;
 export type Channel3 = "web" | "telegram" | "voice" | "mcp";
 /**
@@ -448,6 +508,10 @@ export type Facts2 = Fact[];
  * Отпечаток содержимого, которое подписал человек
  */
 export type Fingerprint4 = string;
+/**
+ * Ответ человека на вопрос паузы и когда пауза кончилась
+ */
+export type FraudAnswer = string | null;
 export type GeneratedAt = string;
 export type Plan1 = PlanStep[];
 /**
@@ -493,7 +557,7 @@ export type TraceId3 = string;
 export type Turn1 = number;
 export type UserMessage1 = string;
 export type Turns = TurnRecord[];
-export type Code4 = string;
+export type Code5 = string;
 export type Message1 = string;
 export type Plan2 = PlanStep[];
 export type SessionId3 = string;
@@ -517,6 +581,10 @@ export interface AgentResponse {
   created_at?: CreatedAt;
   error?: ErrorInfo | null;
   facts?: Facts;
+  /**
+   * Антимошенник по черновику этого хода
+   */
+  fraud?: FraudAssessment | null;
   kind: Kind2;
   model?: Model;
   options?: Options;
@@ -638,6 +706,33 @@ export interface Fact {
   value: Value;
 }
 /**
+ * Итог антимошенника: 0 — ничего, 1 — «обратите внимание», 2 — «стоп» (черновик на паузе в банке).
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "FraudAssessment".
+ */
+export interface FraudAssessment {
+  advice?: Advice;
+  level?: Level1;
+  note?: Note1;
+  pause_s?: PauseS;
+  scheme?: Scheme;
+  signals?: Signals;
+}
+/**
+ * Признак обмана (docs/15, раздел 5). Считает код после модели: текст модели, счёта и банка его не снимает.
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "FraudSignal".
+ */
+export interface FraudSignal {
+  code: Code2;
+  fact_ids?: FactIds2;
+  text: Text2;
+  title: Title;
+  weight: Weight;
+}
+/**
  * Черновик ждёт подписи. Поля карточки интерфейс берёт у банка по номеру черновика, а не отсюда.
  *
  * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
@@ -659,15 +754,15 @@ export interface PlanStep {
   id: Id2;
   operation?: Operation;
   status?: Status;
-  title: Title;
+  title: Title1;
 }
 /**
  * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
  * via the `definition` "Refusal".
  */
 export interface Refusal {
-  code: Code2;
-  text: Text2;
+  code: Code3;
+  text: Text3;
 }
 /**
  * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
@@ -682,7 +777,7 @@ export interface StepRecord {
   plan_step_id?: PlanStepId;
   started_at: StartedAt;
   status?: Status1;
-  title?: Title1;
+  title?: Title2;
 }
 /**
  * Кусок итогового текста: либо текст, либо ссылка на факт. Так каждая цифра в ответе кликабельна.
@@ -692,7 +787,7 @@ export interface StepRecord {
  */
 export interface SummaryPart {
   fact_id?: FactId;
-  text?: Text3;
+  text?: Text4;
 }
 /**
  * Как показать ответ-чтение: главное число, строки таблицы, итог. Собирает код обработчика операции,
@@ -801,7 +896,7 @@ export interface ConfirmCodeRequest {
  */
 export interface ConfirmSignRequest {
   challenge_id?: ChallengeId;
-  code?: Code3;
+  code?: Code4;
   fingerprint: Fingerprint2;
 }
 /**
@@ -817,6 +912,10 @@ export interface DocumentChecks {
   facts?: Facts1;
   file_fields?: FileFields;
   fingerprint: Fingerprint3;
+  /**
+   * Антимошенник: уровень и признаки
+   */
+  fraud?: FraudAssessment | null;
   stale?: Stale;
   trace_id?: TraceId1;
   uncertain_fields?: UncertainFields;
@@ -849,7 +948,7 @@ export interface LlmExchange {
  */
 export interface LlmMessageView {
   role: Role;
-  text?: Text4;
+  text?: Text5;
   tool_calls?: ToolCalls;
 }
 /**
@@ -861,6 +960,26 @@ export interface PassportConfirmation {
   by: By;
   channel?: Channel2;
   method: Method;
+}
+/**
+ * «Как это уйдёт в банк» (docs/15, раздел 4): таблица соответствия полей документа элементам pain.001.
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "PassportIso".
+ */
+export interface PassportIso {
+  label: Label2;
+  rows?: Rows;
+  version: Version;
+}
+/**
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "PassportIsoRow".
+ */
+export interface PassportIsoRow {
+  element: Element;
+  field: Field1;
+  rule: Rule;
 }
 /**
  * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
@@ -892,7 +1011,16 @@ export interface PaymentPassport {
   document_number: DocumentNumber1;
   facts?: Facts2;
   fingerprint: Fingerprint4;
+  /**
+   * Антимошенник: уровень, признаки, пауза
+   */
+  fraud?: FraudAssessment | null;
+  fraud_answer?: FraudAnswer;
   generated_at: GeneratedAt;
+  /**
+   * Как платёж уйдёт в банк сообщением ISO 20022
+   */
+  iso?: PassportIso | null;
   plan?: Plan1;
   /**
    * Кто попросил
@@ -935,7 +1063,7 @@ export interface TurnRecord {
  * via the `definition` "StreamError".
  */
 export interface StreamError {
-  code: Code4;
+  code: Code5;
   message: Message1;
 }
 /**

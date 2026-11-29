@@ -103,7 +103,8 @@
             "state",
             "refusal",
             "verification",
-            "document_status"
+            "document_status",
+            "fraud_ack"
           ],
           "title": "Event",
           "type": "string"
@@ -112,6 +113,19 @@
           "description": "Сортируемый по времени идентификатор",
           "title": "Event Id",
           "type": "string"
+        },
+        "hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "SHA-256 от записи в едином виде и отпечатка предыдущей",
+          "title": "Hash"
         },
         "input": {
           "anyOf": [
@@ -153,6 +167,19 @@
           "description": "bank_response → его tool_call",
           "title": "Parent Id"
         },
+        "prev_hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Отпечаток предыдущей записи",
+          "title": "Prev Hash"
+        },
         "result_brief": {
           "anyOf": [
             {
@@ -165,6 +192,19 @@
           "default": null,
           "description": "Обезличен",
           "title": "Result Brief"
+        },
+        "seq": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Порядковый номер записи в журнале",
+          "title": "Seq"
         },
         "session_id": {
           "title": "Session Id",

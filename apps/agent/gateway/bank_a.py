@@ -325,3 +325,12 @@ class BankAGateway(HttpBank):
     async def cancel_draft(self, document_id: str, *, idempotency_key: str) -> Document:
         payload = await self._request("POST", f"/documents/{seg(document_id)}/cancel", idempotency_key=idempotency_key)
         return self._one(Document, payload)
+
+    async def hold_for_fraud(self, document_id: str, signals: list[str], *, idempotency_key: str) -> Document:
+        payload = await self._request(
+            "POST",
+            f"/documents/{seg(document_id)}/fraud-hold",
+            json={"signals": list(signals)},
+            idempotency_key=idempotency_key,
+        )
+        return self._one(Document, payload)

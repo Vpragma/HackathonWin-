@@ -612,6 +612,30 @@ class Checker:
 
         self.timed(name, run)
 
+    def step_journal(self) -> None:
+        """Журнал помощника цел (docs/15, раздел 3, пункт 6): цепочка отпечатков и якоря — на рабочих данных."""
+        name = "журнал помощника: цепочка отпечатков цела"
+        data = Path(os.environ.get("HW_DATA_DIR") or ROOT / "data")
+        journal_db = data / "agent" / "journal.db"
+
+        def run() -> StepResult:
+            if not journal_db.exists():
+                return StepResult("SKIP", name, "журнала ещё нет")
+            code = (
+                "from pathlib import Path; from apps.agent.obs.journal import Journal; "
+                f"j = Journal(Path(r'{journal_db.parent}'), anchor_dir=Path(r'{data / 'anchors'}')); "
+                "r = j.verify(set_anchor=False); "
+                "print(r.records, r.ok, r.breach.seq if r.breach else '', r.breach.kind if r.breach else ''); "
+                "raise SystemExit(0 if r.ok else 1)"
+            )
+            res = hw.run_capture([self.python, "-c", code], env=self.env, timeout=120)
+            out = res.output.strip().splitlines()[-1] if res.output.strip() else ""
+            if res.code == 0:
+                return StepResult("OK", name, f"записей: {out.split()[0] if out else '?'}")
+            return StepResult("FAIL", name, out or "проверка не прошла", res.output[-2000:])
+
+        self.timed(name, run)
+
     # Всё вместе
     def run_all(self) -> bool:
         print(f"== Проверка: {self.zone.title} ({self.zone.name}) ==")
@@ -633,6 +657,8 @@ class Checker:
             self.step_texts()
         if self.zone.secrets:
             self.step_secrets()
+        if self.zone.py:
+            self.step_journal()
         ok = sum(r.status == "OK" for r in self.results)
         fail = sum(r.status == "FAIL" for r in self.results)
         skip = sum(r.status == "SKIP" for r in self.results)

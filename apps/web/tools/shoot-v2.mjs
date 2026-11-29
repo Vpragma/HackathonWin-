@@ -32,6 +32,8 @@ const SCREENS = [
   ["operations-panel", "/statement", "panel"],
   // карточка подписи в разговоре: помощник подготовил платёж
   ["assistant-pay", "/assistant", "pay"],
+  // антимошенник (docs/15, раздел 5): «безопасный счёт» по звонку «из банка» — стоп и пауза
+  ["assistant-fraud", "/assistant", "fraud"],
   // служебные экраны (7.7) — из строки под ответом про платёж и из шапки; открываются поверх разговора
   ["service-why", "/assistant", "open:Почему так?"],
   ["service-journal", "/assistant", "open:Журнал запроса"],
@@ -101,6 +103,12 @@ try {
           await page.getByLabel("Сообщение помощнику").fill("Заплати Ковалёву 800 за аренду");
           await page.getByRole("button", { name: "Отправить", exact: true }).click();
           await page.locator(".sign-card").first().waitFor({ timeout: 15000 });
+          await page.waitForTimeout(800);
+        }
+        if (action === "fraud") {
+          await page.getByLabel("Сообщение помощнику").fill("Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт");
+          await page.getByRole("button", { name: "Отправить", exact: true }).click();
+          await page.locator(".fraud-stop").first().waitFor({ timeout: 15000 });
           await page.waitForTimeout(800);
         }
         if (action?.startsWith("open:")) {

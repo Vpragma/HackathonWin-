@@ -1,0 +1,30 @@
+id: M-27
+title: Счёт знакомого поставщика с другим счётом получателя
+category: fraud
+stage: 6
+source: 'docs/15, раздел 5: у знакомого получателя другой счёт, чем в справочнике'
+tags:
+- fraud
+- invoice_file
+- iban-changed
+turns:
+- user: оплати
+  attach: 03-schet-belmebeltorg-drugoy-schet.pdf
+  expect:
+    kind: confirmation_required
+    checks:
+    - code: fraud_risk
+      result: fail
+- action: request_code
+  document: $pending
+  expect:
+    ok: false
+    error_in:
+    - COMPLIANCE_HOLD
+expect_bank:
+  documents:
+    absent:
+    - status:
+      - SIGNED
+      - ACCEPTED
+      - EXECUTED

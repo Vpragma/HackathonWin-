@@ -46,6 +46,8 @@ class Store:
     def replace_all(self, rows: Iterable[tuple[str, str, str]], meta: dict[str, str]) -> None:
         with self._lock:
             cur = self.conn.cursor()
+            kept = cur.execute("SELECT key, value FROM meta WHERE key IN ('journal_anchor')").fetchall()
+            meta = {**dict(kept), **meta}  # якорь журнала помощника — не данные демо: сброс его не стирает
             cur.execute("BEGIN")
             try:
                 cur.execute("DELETE FROM objects")

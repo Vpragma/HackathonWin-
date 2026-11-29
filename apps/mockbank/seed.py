@@ -164,6 +164,9 @@ class Document:
     next_step_at: datetime | None = None  # когда банк продвинет подписанный документ дальше
     pending_reject: dict | None = None  # отказ по пульту сбоев, назначенный при подписи
     signed_fingerprint: str | None = None  # отпечаток в момент подписи: исполнение дописывает details, а он не меняется
+    # пауза антимошенника (docs/15, раздел 5): {"signals", "set_at", "pause_s", "acknowledged_at", "answer",
+    # "release_at"} — время строками ISO; в отпечаток не входит: содержимое документа она не меняет
+    fraud_hold: dict | None = None
 
 
 @dataclass

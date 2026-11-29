@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import hmac
 import secrets
+from datetime import timedelta
 
 from apps.agent.gateway.memory import CODE_TTL, ClientData, MemoryBank, _Challenge, _hash_code
 from apps.common.bank import (
@@ -38,7 +39,43 @@ class MemorySigningGateway:
         doc = client.documents.get(document_id)
         if doc is None:
             raise BankError(BankErrorCode.NOT_FOUND, "Документ не найден", details={"entity": "document"})
-        return self.bank._refresh(client, doc)
+        doc = self.bank._refresh(client, doc)
+        hold = doc.fraud_hold
+        if hold is not None:
+            left = hold.pause_s
+            if hold.release_at is not None:
+                left = max(0, int((hold.release_at - self.bank.clock.now()).total_seconds() + 0.999))
+            hold.seconds_left = left
+            hold.can_sign = hold.acknowledged_at is not None and left == 0
+        return doc
+
+    def _fraud_gate(self, doc: Document) -> None:
+        """Пока идёт пауза антимошенника, код не выдаётся и подпись не принимается."""
+        hold = doc.fraud_hold
+        if hold is not None and not hold.can_sign:
+            raise BankError(
+                BankErrorCode.COMPLIANCE_HOLD,
+                "Платёж на паузе: похоже на обман",
+                details={
+                    "reason": "fraud_pause",
+                    "document_id": doc.id,
+                    "acknowledged": hold.acknowledged_at is not None,
+                    "seconds_left": hold.seconds_left,
+                },
+            )
+
+    async def acknowledge_fraud_hold(self, document_id: str, answer: str) -> Document:
+        client = self._client("acknowledge_fraud_hold")
+        doc = self._doc(client, document_id)
+        hold = doc.fraud_hold
+        if hold is None:
+            raise BankError(BankErrorCode.NOT_FOUND, "У документа нет паузы", details={"entity": "hold"})
+        if hold.acknowledged_at is None:
+            now = self.bank.clock.now()
+            hold.acknowledged_at = now
+            hold.answer = answer  # type: ignore[assignment]
+            hold.release_at = now + timedelta(seconds=hold.pause_s)
+        return copy.deepcopy(self._doc(client, document_id))
 
     async def request_signature_code(self, document_id: str, fingerprint: str) -> CodeChallenge:
         client = self._client("request_signature_code")
@@ -59,6 +96,7 @@ class MemorySigningGateway:
             raise BankError(
                 BankErrorCode.SIGNATURE_INVALID, "Черновик изменился", details={"reason": "fingerprint_changed"}
             )
+        self._fraud_gate(doc)
         self.bank._revoke(doc.id)
         code = f"{secrets.randbelow(1_000_000):06d}"
         now = self.bank.clock.now()
@@ -99,6 +137,7 @@ class MemorySigningGateway:
     ) -> Document:
         client = self._client("sign_document")
         doc = self._doc(client, document_id)
+        self._fraud_gate(doc)
         if doc.confirmation == "button":
             return self._confirm_button(doc, fingerprint)
         if challenge_id is None or code is None:
@@ -155,6 +194,7 @@ class MemorySigningGateway:
             raise BankError(
                 BankErrorCode.SIGNATURE_INVALID, "Черновик изменился", details={"reason": "fingerprint_changed"}
             )
+        self._fraud_gate(doc)
         if doc.status is DocStatus.DRAFT:
             self.bank._set_status(doc, DocStatus.AWAITING_SIGNATURE)
         self.bank._set_status(doc, DocStatus.SIGNED)

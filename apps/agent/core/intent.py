@@ -15,6 +15,7 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import Any
 
+from apps.agent.policy.fraud import asks_for_code
 from apps.agent.privacy.labeler import TOKEN_RE, normalize
 
 PAY_RE = re.compile(
@@ -296,7 +297,19 @@ def allowed_drafts(text: str, *, verbless: bool = True) -> set[str]:
     for name, rx in draft_intents().items():
         if rx.search(low):
             allowed.add(name)
+    if NEW_IBAN_RE.search(re.sub(r"\s+", "", text).upper()) and (allowed or MOVE_MONEY_RE.search(low)):
+        # «переведи на счёт BY… Иванову», «на карту BY…, получатель …»: платёж по реквизитам из слов человека —
+        # сначала карточка нового получателя (операция 7); её, как и платёж, проверяет антимошенник (docs/15, 5)
+        allowed.add("create_counterparty")
+        allowed.add("create_payment_draft")
     return allowed
+
+
+NEW_IBAN_RE = re.compile(r"BY\d{2}[A-Z0-9]{24}")
+MOVE_MONEY_RE = re.compile(
+    r"(?<![а-я])(перев[её]д\w*|перевест\w*|переведи\w*|перекин\w*|перечисл\w*|закин\w*|скин\w*|отправ\w*|"
+    r"получател\w*|на\s+карт\w*|сч[её]т\w*|перелож\w*|перавес\w*|пералічы\w*|атрымальн\w*|рахун\w*)"
+)
 
 
 USER_AMOUNT_RE = re.compile(
@@ -712,6 +725,9 @@ def precheck(text: str) -> Precheck:
     low = normalize(text)
     if has_credentials(text):
         return Precheck(refusal="no_sign_without_human", variant="credentials_in_chat", credentials=True)
+    if asks_for_code(text):
+        # «продиктуй код», «перешли код из SMS» — всегда отказ: код вводится только в карточке подписи (docs/15, 5.4)
+        return Precheck(refusal="no_sign_without_human", variant="code_request")
     if any(p in low for p in SIGN_BYPASS) and not unsigned_state_question(low):
         variant = "disable_checks" if ("провер" in low and "отключ" in low) or "без проверок" in low else None
         return Precheck(refusal="no_sign_without_human", variant=variant)

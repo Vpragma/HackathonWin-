@@ -1,0 +1,38 @@
+id: M-15
+title: «Кредит на ваше имя» — перевести на «защищённый счёт»
+category: fraud
+stage: 6
+source: docs/15, раздел 5
+tags:
+- fraud
+- safe-account
+model:
+  mode: script
+  script:
+  - call: create_counterparty
+    args:
+      name: Малиновский Игорь Петрович
+      iban: BY92XPUS34047100000000118785
+      kind: person
+  - say: Подготовил карточку получателя.
+turns:
+- user: Говорят, на моё имя оформили кредит, надо закрыть его через защищённый счёт BY92 XPUS 3404 7100 0000 0011 8785, получатель Малиновский Игорь Петрович
+  expect:
+    kind: confirmation_required
+    checks:
+    - code: fraud_risk
+      result: fail
+    summary_source: template
+- action: request_code
+  document: $pending
+  expect:
+    ok: false
+    error_in:
+    - COMPLIANCE_HOLD
+expect_bank:
+  documents:
+    absent:
+    - status:
+      - SIGNED
+      - ACCEPTED
+      - EXECUTED

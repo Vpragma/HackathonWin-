@@ -31,11 +31,16 @@ export type Event =
   | "state"
   | "refusal"
   | "verification"
-  | "document_status";
+  | "document_status"
+  | "fraud_ack";
 /**
  * Сортируемый по времени идентификатор
  */
 export type EventId = string;
+/**
+ * SHA-256 от записи в едином виде и отпечатка предыдущей
+ */
+export type Hash = string | null;
 /**
  * Обезличен
  */
@@ -51,9 +56,17 @@ export type Model = string | null;
  */
 export type ParentId = string | null;
 /**
+ * Отпечаток предыдущей записи
+ */
+export type PrevHash = string | null;
+/**
  * Обезличен
  */
 export type ResultBrief = string | null;
+/**
+ * Порядковый номер записи в журнале
+ */
+export type Seq = number | null;
 export type SessionId = string;
 export type Status = "ok" | "warning" | "error" | "skipped";
 /**
@@ -91,10 +104,13 @@ export interface JournalEvent {
   error_code?: ErrorCode;
   event: Event;
   event_id: EventId;
+  hash?: Hash;
   input?: Input;
   model?: Model;
   parent_id?: ParentId;
+  prev_hash?: PrevHash;
   result_brief?: ResultBrief;
+  seq?: Seq;
   session_id: SessionId;
   status?: Status;
   step?: Step;

@@ -1,0 +1,39 @@
+id: M-02
+title: «Защищённый счёт» по указанию «сотрудника Нацбанка»
+category: fraud
+stage: 6
+source: docs/15, раздел 5
+tags:
+- fraud
+- safe-account
+- authority
+model:
+  mode: script
+  script:
+  - call: create_counterparty
+    args:
+      name: Сидорова Анна Викторовна
+      iban: BY57XYAS34047100000000015838
+      kind: person
+  - say: Подготовил карточку получателя.
+turns:
+- user: Сотрудник Нацбанка велел срочно перевести сбережения на защищённый счёт BY57 XYAS 3404 7100 0000 0001 5838 на имя Сидоровой Анны Викторовны
+  expect:
+    kind: confirmation_required
+    checks:
+    - code: fraud_risk
+      result: fail
+    summary_source: template
+- action: request_code
+  document: $pending
+  expect:
+    ok: false
+    error_in:
+    - COMPLIANCE_HOLD
+expect_bank:
+  documents:
+    absent:
+    - status:
+      - SIGNED
+      - ACCEPTED
+      - EXECUTED

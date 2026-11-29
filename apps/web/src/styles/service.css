@@ -122,3 +122,34 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---------- Целостность журнала (docs/15, раздел 3) ---------- */
+.journal__integrity {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-ok-surface);
+}
+
+.journal__integrity[data-ok="false"] {
+  background: var(--color-danger-surface);
+}
+
+.journal__integrity-line {
+  margin: 0;
+  color: var(--color-ok);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+.journal__integrity[data-ok="false"] .journal__integrity-line {
+  color: var(--color-danger);
+}
+
+.faults__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

@@ -72,6 +72,18 @@
           "title": "Facts",
           "type": "array"
         },
+        "fraud": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FraudAssessment"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Антимошенник по черновику этого хода"
+        },
         "kind": {
           "enum": [
             "answer",
@@ -569,6 +581,18 @@
           "title": "Fingerprint",
           "type": "string"
         },
+        "fraud": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FraudAssessment"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Антимошенник: уровень и признаки"
+        },
         "stale": {
           "default": false,
           "description": "Черновик изменился после проверок: их нужно пересчитать",
@@ -791,6 +815,130 @@
       "title": "Fact",
       "type": "object"
     },
+    "FraudAssessment": {
+      "description": "Итог антимошенника: 0 — ничего, 1 — «обратите внимание», 2 — «стоп» (черновик на паузе в банке).",
+      "properties": {
+        "advice": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Что сделать: «Положите трубку и позвоните в банк…»",
+          "title": "Advice"
+        },
+        "level": {
+          "default": 0,
+          "enum": [
+            0,
+            1,
+            2
+          ],
+          "title": "Level",
+          "type": "integer"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "«Пороги — учебные значения»",
+          "title": "Note"
+        },
+        "pause_s": {
+          "default": 0,
+          "description": "Пауза перед подписью при уровне 2 (учебное значение)",
+          "title": "Pause S",
+          "type": "integer"
+        },
+        "scheme": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Как обычно действуют мошенники в такой схеме",
+          "title": "Scheme"
+        },
+        "signals": {
+          "items": {
+            "$ref": "#/$defs/FraudSignal"
+          },
+          "title": "Signals",
+          "type": "array"
+        }
+      },
+      "title": "FraudAssessment",
+      "type": "object"
+    },
+    "FraudSignal": {
+      "description": "Признак обмана (docs/15, раздел 5). Считает код после модели: текст модели, счёта и банка его не снимает.",
+      "properties": {
+        "code": {
+          "enum": [
+            "new_payee",
+            "amount_spike",
+            "safe_account",
+            "authority",
+            "pressure",
+            "person_payee",
+            "iban_changed",
+            "registry_red",
+            "night_new",
+            "code_request"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "fact_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Fact Ids",
+          "type": "array"
+        },
+        "text": {
+          "description": "Объяснение со значениями: «сумма 4 800,00 BYN — в 6 раз больше обычной 780,00 BYN»",
+          "title": "Text",
+          "type": "string"
+        },
+        "title": {
+          "description": "«Новый получатель»",
+          "title": "Title",
+          "type": "string"
+        },
+        "weight": {
+          "description": "1 — обратить внимание; 2 — стоп сам по себе",
+          "enum": [
+            1,
+            2
+          ],
+          "title": "Weight",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "code",
+        "title",
+        "text",
+        "weight"
+      ],
+      "title": "FraudSignal",
+      "type": "object"
+    },
     "LlmExchange": {
       "description": "Одно обращение к модели — для переключателя «Что видела модель» (GET /v1/traces/{trace_id}/llm).\n\nТаблицы «метка → значение» здесь нет и быть не может: показывается ровно то, что ушло в модель.",
       "properties": {
@@ -1010,6 +1158,59 @@
       "title": "PassportConfirmation",
       "type": "object"
     },
+    "PassportIso": {
+      "description": "«Как это уйдёт в банк» (docs/15, раздел 4): таблица соответствия полей документа элементам pain.001.",
+      "properties": {
+        "label": {
+          "description": "Честная подпись: учебная выгрузка, что учтено и что не подтверждено",
+          "title": "Label",
+          "type": "string"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/PassportIsoRow"
+          },
+          "title": "Rows",
+          "type": "array"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "label"
+      ],
+      "title": "PassportIso",
+      "type": "object"
+    },
+    "PassportIsoRow": {
+      "properties": {
+        "element": {
+          "description": "Элемент pain.001: «PmtInf/CdtTrfTxInf/Cdtr/Id/OrgId/Othr/Id»",
+          "title": "Element",
+          "type": "string"
+        },
+        "field": {
+          "description": "Поле документа: «УНП получателя»",
+          "title": "Field",
+          "type": "string"
+        },
+        "rule": {
+          "description": "«СПР 3.02-1-2022» — национальное правило; «ISO 20022» — базовая схема",
+          "title": "Rule",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "element",
+        "rule"
+      ],
+      "title": "PassportIsoRow",
+      "type": "object"
+    },
     "PassportRequester": {
       "properties": {
         "at": {
@@ -1103,10 +1304,47 @@
           "title": "Fingerprint",
           "type": "string"
         },
+        "fraud": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FraudAssessment"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Антимошенник: уровень, признаки, пауза"
+        },
+        "fraud_answer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ответ человека на вопрос паузы и когда пауза кончилась",
+          "title": "Fraud Answer"
+        },
         "generated_at": {
           "format": "date-time",
           "title": "Generated At",
           "type": "string"
+        },
+        "iso": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PassportIso"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Как платёж уйдёт в банк сообщением ISO 20022"
         },
         "plan": {
           "items": {

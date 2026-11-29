@@ -737,3 +737,90 @@ input.code-entry__input[aria-invalid="true"] {
   object-fit: cover;
 }
 
+
+/* ---------- Антимошенник: «стоп» (docs/15-standout.md, раздел 5) ----------
+ * Красный блок над половинами карточки. Спокойно: признаки, как обычно действуют мошенники, что сделать.
+ * Главная кнопка — «Отменить платёж»; «Всё равно продолжить» — тихая; после ответа — отсчёт паузы. */
+.fraud-stop {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-3) var(--space-3) 0;
+  padding: var(--space-4);
+  border: var(--border-thin) solid var(--color-danger);
+  border-radius: var(--radius-lg);
+  background: var(--color-danger-surface);
+  color: var(--color-text);
+}
+
+.fraud-stop__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.fraud-stop__mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--color-danger);
+  color: var(--color-surface);
+}
+
+.fraud-stop__title {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-snug);
+}
+
+.fraud-stop__label {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.fraud-stop__signals {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: var(--space-5);
+  font-size: var(--text-sm);
+}
+
+.fraud-stop__scheme,
+.fraud-stop__advice,
+.fraud-stop__question-text,
+.fraud-stop__pause {
+  margin: 0;
+}
+
+.fraud-stop__advice {
+  font-weight: var(--weight-bold);
+}
+
+.fraud-stop__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.fraud-stop__question {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.fraud-stop__pause {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-medium);
+}
+
+.fraud-stop__note {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}

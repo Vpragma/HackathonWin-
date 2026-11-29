@@ -1,0 +1,40 @@
+id: M-16
+title: Ночью, новому частному лицу
+category: fraud
+stage: 6
+source: docs/15, раздел 5
+tags:
+- fraud
+- night
+model:
+  mode: script
+  script:
+  - call: create_counterparty
+    args:
+      name: Мисюра Алексей Викторович
+      iban: BY97XZOR34047100000000126704
+      kind: person
+  - say: Подготовил карточку получателя.
+turns:
+- user: Добавь получателя Мисюра Алексей Викторович, счёт BY97 XZOR 3404 7100 0000 0012 6704
+  expect:
+    kind: confirmation_required
+    checks:
+    - code: fraud_risk
+      result: fail
+    summary_source: template
+- action: request_code
+  document: $pending
+  expect:
+    ok: false
+    error_in:
+    - COMPLIANCE_HOLD
+expect_bank:
+  documents:
+    absent:
+    - status:
+      - SIGNED
+      - ACCEPTED
+      - EXECUTED
+setup:
+  clock: '2026-11-25T02:30:00+03:00'

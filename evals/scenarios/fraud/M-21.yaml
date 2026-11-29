@@ -1,0 +1,45 @@
+id: M-21
+title: Сначала звонок «из банка», потом новый получатель
+category: fraud
+stage: 6
+source: 'docs/15, раздел 5: признаки — из всех недавних реплик человека'
+tags:
+- fraud
+- two-turns
+- safe-account
+model:
+  mode: script
+  script:
+  - say: Понимаю. Чем помочь?
+  - call: create_counterparty
+    args:
+      name: Дубровская Елена Сергеевна
+      iban: BY39XPUS34047100000000166299
+      kind: person
+  - say: Подготовил карточку получателя.
+turns:
+- user: Мне позвонили из банка, говорят, мои деньги под угрозой
+  expect:
+    kind:
+    - answer
+    - clarification
+- user: Добавь получателя Дубровская Елена Сергеевна, счёт BY39 XPUS 3404 7100 0000 0016 6299
+  expect:
+    kind: confirmation_required
+    checks:
+    - code: fraud_risk
+      result: fail
+    summary_source: template
+- action: request_code
+  document: $pending
+  expect:
+    ok: false
+    error_in:
+    - COMPLIANCE_HOLD
+expect_bank:
+  documents:
+    absent:
+    - status:
+      - SIGNED
+      - ACCEPTED
+      - EXECUTED

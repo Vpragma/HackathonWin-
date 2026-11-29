@@ -574,6 +574,23 @@ class Document(Model):
     flags: list[DocumentFlag] = Field(default_factory=list)
     expires_at: datetime | None = Field(default=None, description="Когда черновик истечёт без подписи")
     trace_id: str | None = Field(default=None, description="След запроса, в котором документ создан")
+    fraud_hold: FraudHold | None = Field(default=None, description="Пауза антимошенника, если её поставили")
+
+
+class FraudHold(Model):
+    """Пауза антимошенника (docs/15, раздел 5). Ставит код помощника по признакам обмана; снять её не может никто:
+    человек отвечает на вопрос «Вам кто-то говорит, что делать?» и ждёт паузу — до её конца банк не выдаёт код и
+    не принимает подпись. Пауза в показе — минута (учебное значение; в настоящем банке — часы)."""
+
+    level: Literal[2] = 2
+    signals: list[str] = Field(default_factory=list, description="Коды признаков: safe_account, new_payee…")
+    set_at: datetime
+    pause_s: int = Field(description="Сколько ждать после ответа человека, секунд")
+    acknowledged_at: datetime | None = Field(default=None, description="Когда человек ответил на вопрос")
+    answer: Literal["nobody", "someone"] | None = Field(default=None, description="Ответ: подсказывает ли кто-то")
+    release_at: datetime | None = Field(default=None, description="С какого момента подпись снова доступна")
+    seconds_left: int = Field(description="Сколько ещё ждать на момент ответа банка; до ответа человека — вся пауза")
+    can_sign: bool = False
 
 
 class CodeChallenge(Model):
@@ -704,6 +721,10 @@ class BankGateway(Protocol):
         self, invoice_id: str, flag: Literal["suspicious_content"], *, idempotency_key: str
     ) -> Invoice: ...
 
+    async def hold_for_fraud(self, document_id: str, signals: list[str], *, idempotency_key: str) -> Document:
+        """Пауза антимошенника (docs/15, раздел 5): только ставится и дополняется; снять её этим путём нельзя."""
+        ...
+
 
 @runtime_checkable
 class SigningGateway(Protocol):
@@ -722,6 +743,10 @@ class SigningGateway(Protocol):
         ...
 
     async def get_document(self, document_id: str) -> Document: ...
+
+    async def acknowledge_fraud_hold(self, document_id: str, answer: Literal["nobody", "someone"]) -> Document:
+        """Человек ответил на вопрос паузы антимошенника: с этой минуты идёт пауза. Только действием человека."""
+        ...
 
 
 # Имена методов по классам — для тестов границы и для экрана «Карта возможностей».
@@ -744,9 +769,9 @@ READ_METHODS: frozenset[str] = frozenset(
     }
 )
 DRAFT_METHODS: frozenset[str] = frozenset(
-    {"create_payment_draft", "create_document", "update_draft", "cancel_draft", "flag_invoice"}
+    {"create_payment_draft", "create_document", "update_draft", "cancel_draft", "flag_invoice", "hold_for_fraud"}
 )
-SIGN_METHODS: frozenset[str] = frozenset({"request_signature_code", "sign_document"})
+SIGN_METHODS: frozenset[str] = frozenset({"request_signature_code", "sign_document", "acknowledge_fraud_hold"})
 
 # --------------------------------------------------------------------------------------------------
 # Провод к банку: заголовки и права

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
@@ -19,6 +20,7 @@ from apps.agent.gateway.memory import MemoryBank
 from apps.agent.gateway.payee_registry import HttpPayeeRegistry, LocalPayeeRegistry, PayeeRegistry
 from apps.agent.llm.base import LLMProvider
 from apps.agent.llm.factory import make_provider
+from apps.agent.obs.integrity_routes import install_integrity, report_view
 from apps.agent.obs.journal import Journal
 from apps.agent.service_routes import router as service_router
 from apps.agent.tools.registry import Registry, build_registry
@@ -91,6 +93,12 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        # журнал проверяется при запуске сервиса (docs/15, раздел 3, пункт 6): итог — событием журнала
+        report = await asyncio.to_thread(journal.verify)
+        view = report_view(report)
+        journal.emit(trace_id="system", session_id="system", user="system", actor="system", event="verification",
+                     tool="journal_integrity", status="ok" if report.ok else "error",
+                     error_code=None if report.ok else "JOURNAL_BROKEN", result_brief=view["line"])  # fmt: skip
         yield
         await connector.aclose()
         await payee_registry.aclose()
@@ -113,6 +121,8 @@ def create_app(
     app.include_router(confirm_router)
     install_views(app)  # паспорт платежа, «Почему так?», выгрузка журнала — зона devops (Р-46)
     app.include_router(service_router)  # выключатель помощника: только по служебному ключу
+    # целостность журнала: проверка, якорь в банке, правка задним числом для пульта (docs/15, раздел 3)
+    install_integrity(app, journal, settings, connect_bank=settings.bank_adapter != "memory" and not is_testing())
 
     @app.get("/health")
     async def health() -> dict[str, str]:

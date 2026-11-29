@@ -39,3 +39,12 @@ class BankASigningGateway(HttpBank):
 
     async def get_document(self, document_id: str) -> Document:
         return self._one(Document, await self._request("GET", f"/documents/{seg(document_id)}"))
+
+    async def acknowledge_fraud_hold(self, document_id: str, answer: str) -> Document:
+        payload = await self._request(
+            "POST",
+            f"/documents/{seg(document_id)}/fraud-hold/acknowledge",
+            json={"answer": answer},
+            idempotency_key="ack_" + secrets.token_hex(8),
+        )
+        return self._one(Document, payload)

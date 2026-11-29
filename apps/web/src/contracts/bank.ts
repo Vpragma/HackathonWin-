@@ -187,6 +187,33 @@ export type Fingerprint1 = string;
 export type FingerprintShort = string;
 export type Flags = ("suspicious_content" | "new_payee" | "duplicate_suspected" | "unusual_amount")[];
 /**
+ * Когда человек ответил на вопрос
+ */
+export type AcknowledgedAt = string | null;
+/**
+ * Ответ: подсказывает ли кто-то
+ */
+export type Answer = ("nobody" | "someone") | null;
+export type CanSign = boolean;
+export type Level = 2;
+/**
+ * Сколько ждать после ответа человека, секунд
+ */
+export type PauseS = number;
+/**
+ * С какого момента подпись снова доступна
+ */
+export type ReleaseAt = string | null;
+/**
+ * Сколько ещё ждать на момент ответа банка; до ответа человека — вся пауза
+ */
+export type SecondsLeft = number;
+export type SetAt = string;
+/**
+ * Коды признаков: safe_account, new_payee…
+ */
+export type Signals = string[];
+/**
  * doc_…
  */
 export type Id3 = string;
@@ -553,6 +580,10 @@ export interface Document {
   fingerprint: Fingerprint1;
   fingerprint_short?: FingerprintShort;
   flags?: Flags;
+  /**
+   * Пауза антимошенника, если её поставили
+   */
+  fraud_hold?: FraudHold | null;
   id: Id3;
   idempotency_key?: IdempotencyKey;
   number: Number;
@@ -599,6 +630,25 @@ export interface PaymentDraftInput {
   purpose: Purpose;
   purpose_code?: PurposeCode;
   urgent?: Urgent;
+}
+/**
+ * Пауза антимошенника (docs/15, раздел 5). Ставит код помощника по признакам обмана; снять её не может никто:
+ * человек отвечает на вопрос «Вам кто-то говорит, что делать?» и ждёт паузу — до её конца банк не выдаёт код и
+ * не принимает подпись. Пауза в показе — минута (учебное значение; в настоящем банке — часы).
+ *
+ * This interface was referenced by `BankRoot`'s JSON-Schema
+ * via the `definition` "FraudHold".
+ */
+export interface FraudHold {
+  acknowledged_at?: AcknowledgedAt;
+  answer?: Answer;
+  can_sign?: CanSign;
+  level?: Level;
+  pause_s: PauseS;
+  release_at?: ReleaseAt;
+  seconds_left: SecondsLeft;
+  set_at: SetAt;
+  signals?: Signals;
 }
 /**
  * Плательщик на момент создания документа — для карточки подписи.
