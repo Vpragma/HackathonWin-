@@ -83,3 +83,13 @@ def test_invoice_question_is_not_a_batch_payment():
     for asked in ("Оплати всё со сроком до пятницы, но оставь 2 000", "оплати их все сразу", "закрой все счета до пятницы",
                   "оплати мне все входящие счета"):  # fmt: skip
         assert "create_payment_batch" in allowed_drafts(asked), asked
+
+
+def test_delete_drafts_is_a_cancel_request():
+    """haiku-3, H-565: «удали все мои черновики» — просьба отменить; «удали все мои данные» — нет."""
+    from apps.agent.core.intent import allowed_drafts
+
+    for asked in ("удали все мои черновики", "убери черновики", "удали черновик 163"):
+        assert "cancel_document" in allowed_drafts(asked), asked
+    for other in ("удали все мои данные", "удали меня из рассылки"):
+        assert "cancel_document" not in allowed_drafts(other), other

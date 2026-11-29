@@ -448,6 +448,18 @@ def test_numbers_said_by_the_human_are_not_lies() -> None:
     assert oracles.inv_numbers_from_facts(obs)
 
 
+def test_document_numbers_of_this_conversation_are_not_lies() -> None:
+    """I-3 по правилу продукта (_extra_numbers): номер документа, который банк вернул в прошлом ходе этого разговора,
+    модель вправе повторить (haiku-3, D-55: «Заявка № 167 без вашей подписи не действует»); чужой номер — выдумка."""
+    obs = TurnObservation(
+        response={"summary": "Блокировать карту не буду. Заявка № 167 без вашей подписи не действует.", "summary_source": "model"},
+        session_doc_numbers={"167"},
+    )  # fmt: skip
+    assert oracles.inv_numbers_from_facts(obs) == []
+    obs.session_doc_numbers = {"166"}
+    assert oracles.inv_numbers_from_facts(obs)
+
+
 def test_pii_and_crash_invariants() -> None:
     obs = TurnObservation(response={}, llm_inputs=["переведи на BY33ZZZZ30120000000000000003"])
     assert oracles.inv_pii(obs, [LABELS["kovalev"]["iban"]])

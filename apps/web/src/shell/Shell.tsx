@@ -170,8 +170,11 @@ export function Shell() {
   );
 
   if (!session) return null;
-  const waitingDocs =
+  const allWaiting =
     overview.status === "ready" ? awaitingHuman(overview.data.documents) : [];
+  // платёж на паузе антимошенника — не задача «подписать» (круг 5): в счётчик не входит, в колонке — ниже, с меткой
+  const waitingDocs = allWaiting.filter((d) => !d.fraud_hold);
+  const pausedDocs = allWaiting.filter((d) => d.fraud_hold);
   const waiting = waitingDocs.length;
   const route = onAssistant
     ? "assistant"
@@ -211,11 +214,11 @@ export function Shell() {
                   <span className="side__count num">{waiting}</span>
                 ) : null}
               </h2>
-              {waiting === 0 ? (
+              {waiting === 0 && pausedDocs.length === 0 ? (
                 <p className="side__empty">{t("v4.sign_none")}</p>
               ) : null}
               <ul className="side__docs">
-                {waitingDocs.slice(0, 3).map((d) => (
+                {[...waitingDocs.slice(0, 3), ...pausedDocs.slice(0, 2)].map((d) => (
                   <li key={d.id}>
                     <SideDoc doc={d} />
                   </li>

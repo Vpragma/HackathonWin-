@@ -2,7 +2,6 @@ import type { SpendingReport } from "../contracts/bank_money";
 import { Icon } from "../components/Icon";
 import { categoryIcon, categoryKey, categoryLabel } from "../format/category";
 import { formatMoney } from "../format/money";
-import { HeroMoney } from "../home/Widgets";
 import { t } from "../texts";
 
 const R = 70;
@@ -69,12 +68,7 @@ export function SpendingDonut({ report, selected, onSelect }: { report: Spending
                 <span className="donut__pick num">{formatMoney(g.amount, currency)}</span>
                 <span className="donut__caption">{categoryLabel(categoryKey(g.key))}</span>
               </>
-            ) : (
-              <>
-                <HeroMoney amount={report.total} currency={currency} className="donut__total" />
-                <span className="donut__caption">{t("money.analytics.total")}</span>
-              </>
-            );
+            ) : null;
           })()}
         </div>
       </div>

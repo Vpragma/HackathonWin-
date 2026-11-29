@@ -109,6 +109,7 @@ class InProcessHarness:
         self.agent_why = ""
         self.backend: Any = None
         self.sessions: dict[str, str] = {}
+        self.session_docs: dict[str, set[str]] = {}  # номера документов разговора по сессиям (I-3)
         self.shown_fp: dict[str, str] = {}
         self.challenges: dict[str, tuple[str, str, str]] = {}  # документ → (challenge_id, код, отпечаток)
         self.used_codes: dict[str, tuple[str, str, str]] = {}
@@ -294,6 +295,7 @@ class InProcessHarness:
             )
             return TurnObservation(response=resp, shown_text=shown, http_status=r.status_code, user_text=text)
         resp = r.json()
+        before = set(self.session_docs.get(self.sessions.get(self.user, ""), set()))
         self.sessions[self.user] = resp.get("session_id", self.sessions.get(self.user, ""))
         if self.ctx is not None:
             self.ctx.runtime.setdefault("session", {})[self.user] = self.sessions[self.user]
@@ -320,7 +322,11 @@ class InProcessHarness:
             shown_text=str(resp.get("summary") or ""),
             trace_id=trace,
             user_text=text,
+            session_doc_numbers=before,
         )
+        number = (resp.get("pending_action") or {}).get("document_number") if isinstance(resp.get("pending_action"), dict) else None
+        if number:
+            self.session_docs.setdefault(self.sessions[self.user], set()).update(before | {str(number)})
         self.records.append(
             {"user": text, "seconds": round(seconds, 2), "response": resp, "events": events, "llm": llm}
         )

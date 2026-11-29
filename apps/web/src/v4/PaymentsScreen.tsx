@@ -38,7 +38,7 @@ export function PaymentsScreen() {
       <header className="page4__head">
         <h1 className="page4__title">{t("v4.nav.payments")}</h1>
       </header>
-      {overview.status === "ready" ? <PaymentsSays waiting={waiting} executed={docs.filter((d) => d.status === "EXECUTED").length} /> : null}
+      {overview.status === "ready" ? <PaymentsSays waiting={waiting.filter((d) => !d.fraud_hold)} executed={docs.filter((d) => d.status === "EXECUTED").length} /> : null}
       <AskBar placeholder={t("v4.ask_short")} />
 
       <section aria-labelledby="pay4-quick">
@@ -90,10 +90,15 @@ export function PaymentsScreen() {
 
 function DocRow({ doc, to, tone, icon }: { doc: Document; to: string; tone: string; icon: IconName }) {
   const face = doc.payee?.name ? faceOf(doc.payee.name) : null;
+  const kind = kindIcon(doc);
   const legal = doc.payee?.name ? splitLegal(doc.payee.name) : null;
   return (
     <Link className="row4" to={to}>
-      {face ? (
+      {kind ? (
+        <span className="row4__icon row4__kind" data-kind={kind} aria-hidden="true">
+          <Icon name={kind} size={20} />
+        </span>
+      ) : face ? (
         <span className="row4__icon row4__face" data-face={face.tone} aria-hidden="true">
           {face.letters}
         </span>
@@ -175,4 +180,16 @@ function PaymentsSays({ waiting, executed }: { waiting: Document[]; executed: nu
       <p>{t(waiting.length > 1 ? "v4.brief.waiting_many" : "v4.brief.waiting", { payee, amount, count: String(waiting.length) })}</p>
     </AssistantSays>
   );
+}
+
+/** Значок по типу платежа (круг 5: «у образца у каждого пункта свой значок»): налоги и взносы, аренда, связь,
+ *  бухгалтерия, зарплата; остальное — лицо получателя буквами. */
+function kindIcon(doc: Document): IconName | null {
+  const text = `${doc.payee?.name ?? ""} ${doc.fields?.purpose ?? ""}`.toLowerCase();
+  if (doc.type === "budget_payment" || /фсзн|имнс|налог|взнос/u.test(text)) return "cat-taxes";
+  if (/аренд/u.test(text)) return "cat-rent";
+  if (/связ|интернет|телефон/u.test(text)) return "cat-telecom";
+  if (/бухгалтер|учёт|учет/u.test(text)) return "receipt";
+  if (/зарплат|заработн/u.test(text)) return "cat-salary";
+  return null;
 }

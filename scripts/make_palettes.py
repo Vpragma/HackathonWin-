@@ -233,7 +233,7 @@ SYSTEMS.append(
     System(
         "v",
         "Ночь",
-        dark=Theme("#232326", "#f5f6f8", "#a7acb4", "#101012", "#1c1c1e", "#2a2a2d", "#2c2c2f", "#f5f6f8", "#9399a2",
+        dark=Theme("#232326", "#f5f6f8", "#a7acb4", "#0b0b0d", "#1c1c1e", "#2a2a2d", "#2c2c2f", "#f5f6f8", "#9399a2",
                    "#3fc8e4", "#03222b", "#ffc53d", 250, tint=0.0, cat_lc=(0.74, 0.12),
                    slot_hues=(245, 320, 95, 290, 150, 212, 185, 45), income_text=True),
         light=Theme("#232326", "#f5f6f8", "#a7acb4", "#f2f3f5", "#ffffff", "#f7f7f8", "#e4e5e8", "#111113", "#5f6670",

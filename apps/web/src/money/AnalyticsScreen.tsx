@@ -4,6 +4,7 @@ import { categoryKey, categoryLabel } from "../format/category";
 import { formatMoney } from "../format/money";
 import { useShell } from "../shell/ShellContext";
 import { AssistantSays } from "../v4/AssistantSays";
+import { HeroMoney } from "../home/Widgets";
 import { hasText, t } from "../texts";
 import { BarList, Legend, MonthColumns, type BarRow, type Column } from "./charts";
 import { SpendingDonut } from "./Donut";
@@ -15,7 +16,7 @@ type View = "chart" | "table";
 
 type Pick = { kind: "category" | "month"; key: string } | null;
 
-const share = (value: string) => value.replace(".", ",").replace(/,0$/, "");
+const share = (value: string) => (value.includes(".") ? value : `${value}.0`).replace(".", ","); // «19,0 %» рядом с «66,2 %»
 
 /**
  * «Аналитика» (docs/10, раздел 2.6): куда уходят деньги — по категориям, по месяцам с линией дохода,
@@ -87,7 +88,7 @@ export function AnalyticsScreen() {
         </div>
 
         {categories.state.status === "ready" && (categories.state.data.groups ?? []).length ? (
-          <AnalyticsNote groups={categories.state.data.groups ?? []} currency={categories.state.data.currency ?? "BYN"} />
+          <AnalyticsNote groups={categories.state.data.groups ?? []} currency={categories.state.data.currency ?? "BYN"} total={categories.state.data.total} />
         ) : null}
 
         <section className="tile ring-tile" aria-labelledby="ring-title">
@@ -306,7 +307,7 @@ function Finding({ finding, currency, onAsk }: { finding: SavingFinding; currenc
 }
 
 /** Голос помощника над кольцом: главная категория трат и вопрос, который можно задать (круг 2 проверки вида). */
-function AnalyticsNote({ groups, currency }: { groups: { key: string; share_percent: string; amount: string }[]; currency: string }) {
+function AnalyticsNote({ groups, currency, total }: { groups: { key: string; share_percent: string; amount: string }[]; currency: string; total: string }) {
   const top = [...groups].sort((a, b) => Number(b.share_percent) - Number(a.share_percent))[0];
   const label = categoryLabel(categoryKey(top.key));
   const category = label.charAt(0).toLowerCase() + label.slice(1); // «на поездки», а не «на Поездки»
@@ -320,7 +321,13 @@ function AnalyticsNote({ groups, currency }: { groups: { key: string; share_perc
         </button>
       }
     >
-      <p>{t("v4.an.says", { category, amount: formatMoney(top.amount, currency), share: pct })}</p>
+      <div className="says__hero">
+        <p className="says__big">
+          <HeroMoney amount={total} currency={currency} />
+        </p>
+        <p className="says__caption">{t("money.analytics.total")}</p>
+      </div>
+      <p>{t("v4.an.says", { category, share: pct })}</p>
     </AssistantSays>
   );
 }

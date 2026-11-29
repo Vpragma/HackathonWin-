@@ -7,6 +7,7 @@ import type { SpendingReport } from "../contracts/bank_money";
 import { awaitingHuman } from "../components/BankRail";
 import { formatMoney } from "../format/money";
 import { greetName } from "../home/Dashboard";
+import { HeroMoney } from "../home/Widgets";
 import { useLoad } from "../money/useLoad";
 import { todayIso } from "../money/num";
 import { useSession } from "../session/SessionProvider";
@@ -72,7 +73,7 @@ export function AssistantHome() {
 /** Сводка помощника: что ждёт подписи, сколько на счёте, сколько потрачено за месяц — и что с этим сделать. */
 function Briefing({ accounts, documents, spend, monthIndex }: { accounts: AccountWithBalance[]; documents: Document[]; spend: SpendingReport | null; monthIndex: number }) {
   const { ask } = useShell();
-  const waiting = awaitingHuman(documents);
+  const waiting = awaitingHuman(documents).filter((d) => !d.fraud_hold); // платёж на паузе антимошенника — не «ждёт подписи»
   const first = waiting[0];
   const main = accounts.find((a) => a.account.is_default) ?? accounts[0];
   const month = tList("v2.months_in")[monthIndex] ?? "";
@@ -96,17 +97,20 @@ function Briefing({ accounts, documents, spend, monthIndex }: { accounts: Accoun
         </>
       }
     >
+      {main?.balance ? (
+        <div className="says__hero">
+          <p className="says__big" aria-label={`${t("v2.available")}: ${balance}`}>
+            <HeroMoney amount={main.balance.available} currency={main.balance.currency} />
+          </p>
+          <p className="says__caption">{t("v4.brief.balance_caption")}</p>
+        </div>
+      ) : null}
       <p>
         {first
           ? t(waiting.length > 1 ? "v4.brief.waiting_many" : "v4.brief.waiting", { payee, amount: firstAmount, count: String(waiting.length) })
           : t("v4.brief.nothing")}
       </p>
-      {balance ? (
-        <p aria-label={`${t("v2.available")}: ${balance}`}>
-          {t("v4.brief.balance", { amount: balance })}
-          {spend ? ` ${t("v4.brief.spend", { month, amount: formatMoney(spend.total, spend.currency ?? "BYN") })}` : ""}
-        </p>
-      ) : null}
+      {spend ? <p>{t("v4.brief.spend", { month, amount: formatMoney(spend.total, spend.currency ?? "BYN") })}</p> : null}
     </AssistantSays>
   );
 }

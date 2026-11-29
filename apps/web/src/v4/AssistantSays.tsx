@@ -15,10 +15,15 @@ export function AssistantSays({ children, actions, label }: { children: ReactNod
       <p className="says__who">
         <AssistantMark size={18} />
         <span className="says__name">{config.productName}</span>
-        <span className="says__status">{t("v4.says_status", { bank: bankName() })}</span>
+        <span className="says__status">{t("v4.says_status", { bank: bankDative(bankName()) })}</span>
       </p>
       <div className="says__text">{children}</div>
       {actions ? <div className="says__actions">{actions}</div> : null}
     </section>
   );
+}
+
+/** «Банк Вежа» → «Банку Вежа»: «подключён к Банку Вежа». Название без слова «Банк» в начале — как есть. */
+export function bankDative(name: string): string {
+  return name.replace(/^Банк /u, "Банку ");
 }

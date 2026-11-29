@@ -742,15 +742,15 @@
 /* V «Ночь» — тёмная */
 :root[data-theme="dark"],
 :root[data-palette="v"][data-theme="dark"] {
-  --color-bg: #101012;
+  --color-bg: #0b0b0d;
   --color-surface: #1c1c1e;
   --color-surface-raised: #2a2a2d;
-  --color-surface-sunken: #161616;
+  --color-surface-sunken: #131313;
   --color-surface-overlay: #2a2a2d;
   --color-text: #f5f6f8;
   --color-text-muted: #9399a2;
   --color-text-subtle: #818790;
-  --color-text-inverse: #101012;
+  --color-text-inverse: #0b0b0d;
   --color-border: #2c2c2f;
   --tile-border: transparent;
   --color-border-strong: #696969;

@@ -3407,3 +3407,124 @@
     flex: 1 1 200px;
   }
 }
+
+/* ======================= Круг 6 (work/design-v4/review-5.md) ======================= */
+
+/* главное число — крупно в карточке помощника (остаток на главной, итог трат на «Аналитике») */
+.says__hero {
+  display: grid;
+  gap: 0;
+  margin: var(--space-1) 0 var(--space-2);
+}
+
+.says__big {
+  margin: 0;
+  font-size: 2.5rem;
+  font-weight: var(--weight-hero);
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+}
+
+.says__caption {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}
+
+/* на главной «Ждут подписи» уже в сводке — в колонке не повторяем */
+.app4:has(.home4[data-empty="true"]) .side__group:has(#side-sign) {
+  display: none;
+}
+
+/* под прошлыми ответами — без ряда ссылок: он один, под последним */
+.app4 .turn[data-past="true"] .turn__foot {
+  display: none;
+}
+
+/* карточка подписи: правая половина шире — «Отменить платёж» помещается в свою кнопку */
+@media (min-width: 1024px) {
+  .app4 .sign-card__halves {
+    grid-template-columns: minmax(0, 1fr) minmax(340px, 40%);
+  }
+}
+
+/* меньше жирного: жирные — заголовок, получатель и сумма; ссылки — обычным начертанием и мельче */
+.app4 .sign-card .fields__row--wide dd,
+.app4 .sign-card__after,
+.app4 .sign-card__human .sign-card__muted {
+  font-weight: 400;
+}
+
+.answer__more,
+.app4 .sign-card__all-fields {
+  font-size: 0.9375rem;
+  font-weight: 400;
+}
+
+.chip.chip--strong {
+  border-color: transparent;
+}
+
+/* «стоп»: предупреждение громче денег, признаки — тем же цветом, что и текст */
+.app4 .fraud-stop__title {
+  font-size: 1.5rem;
+}
+
+.app4 .fraud-stop__amount {
+  font-size: 1.25rem;
+  font-weight: var(--weight-bold);
+}
+
+.app4 .fraud-stop__signals {
+  color: var(--color-text);
+  font-size: 0.9375rem;
+}
+
+/* строки документов: значок по типу платежа — тот же двухцветный круг, что у плиток */
+.row4 .row4__kind {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+}
+
+.app4 .quick4__label {
+  text-wrap: balance;
+}
+
+/* «По месяцам»: линия дохода тоньше и спокойнее, точки залиты — не ярче заголовка */
+.app4 .columns__line {
+  stroke: var(--color-text-muted);
+  stroke-width: 2;
+}
+
+.app4 .columns__dot {
+  fill: var(--color-text-muted);
+  stroke: none;
+}
+
+/* телефон: на главной — приветствие и сводка по середине свободного места; подсказки переносятся, а не режутся */
+@media (max-width: 1023px) {
+  .home4[data-empty="true"] .assistant__scroll > .conv {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+  }
+
+  .home4[data-empty="true"] .assistant__start {
+    margin-block: auto;
+    padding-top: var(--space-4);
+  }
+
+  .assistant__composer .assistant__examples {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  .assistant__composer .assistant__examples .chip {
+    min-height: 36px;
+    font-size: 0.9375rem;
+  }
+
+  .says__big {
+    font-size: 2.25rem;
+  }
+}

@@ -415,6 +415,10 @@ def inv_numbers_from_facts(obs: TurnObservation) -> list[str]:
     u_dates, u_nums = numbers_in(obs.user_text or "")
     k_dates |= u_dates
     k_nums |= u_nums
+    for number in getattr(obs, "session_doc_numbers", set()) or set():
+        d = as_decimal(number)
+        if d is not None:
+            k_nums.add(d)
     for f in obs.response.get("facts") or []:
         if isinstance(f, dict):
             for key in ("value", "raw"):
