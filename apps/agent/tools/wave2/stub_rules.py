@@ -75,6 +75,44 @@ def names(text: str) -> list[str]:
     return out
 
 
+NUMBER_WORDS = {"один": 1, "одзин": 1, "два": 2, "дзве": 2, "три": 3, "тры": 3, "четыре": 4, "пять": 5, "пяць": 5,
+                "семь": 7, "сем": 7, "десять": 10, "дзесяць": 10}  # fmt: skip
+REMIND_HEAD_RE = re.compile(r"^(напомни(ть)?|нагадай|пни)(\s+(мне|меня))?\s*", re.IGNORECASE)
+REMIND_WHEN_RE = re.compile(
+    r"(послезавтра|завтра|через\s+\d{1,3}\s+дн[а-я]*|через\s+неделю|\d{1,2}\.\d{1,2}(?:\.\d{4})?"
+    r"|\d{1,2}\s*(?:-?го\s+)?(?:январ|феврал|март|апрел|ма[яй]|июн|июл|август|сентябр|октябр|ноябр|декабр)[а-я]*)",
+    re.IGNORECASE,
+)
+
+
+def reminder_args(raw: str, low: str) -> dict[str, Any]:
+    """«Напомни за три дня до налога» → про обязательный платёж; «Напомни завтра позвонить…» → своё дело."""
+    if "напоминани" in low and _has(low, "какие", "покажи", "мои ", "список", "есть ли", "что за"):
+        return {"action": "list"}
+    if _has(low, "налог", "падатк", "подоходн", "падаходн", "фсзн", "взнос", "в бюджет", "обязательн"):
+        args: dict[str, Any] = {"obligation": "fszn" if _has(low, "фсзн", "взнос") else "tax"}
+        m = re.search(r"за\s+(\d{1,2}|[а-я]+)\s+(дн|дзен)", low)
+        if m:
+            days = int(m.group(1)) if m.group(1).isdigit() else NUMBER_WORDS.get(m.group(1))
+            if days is not None:
+                args["days_before"] = days
+        elif _has(low, "за неделю", "за тыдзень"):
+            args["days_before"] = 7
+        return args
+    out: dict[str, Any] = {}
+    when = REMIND_WHEN_RE.search(raw)
+    if when:
+        out["when"] = when.group(0)
+    text = REMIND_HEAD_RE.sub("", raw.strip())
+    if when:
+        text = text.replace(when.group(0), " ")
+    text = re.sub(r"\s+", " ", text).strip(" .,!?:;—-")
+    text = re.sub(r"^(о|об|про|что|чтобы)\s+", "", text, flags=re.IGNORECASE)
+    if len(text) >= 3:
+        out["text"] = text[:200]
+    return out
+
+
 def _first_amount(text: str, skip_days: bool = False) -> str | None:
     found = amounts(text, skip_days=skip_days)
     return found[0] if found else None
@@ -91,6 +129,10 @@ def match(text: str, today: date | None = None) -> tuple[str, dict[str, Any]] | 
         return "handoff_to_operator", {}
     if _has(low, "что нового", "што новага", "важное на сегодня", "сводка дня", "сводку дня", "сводка за день"):
         return "daily_digest", {}
+    if _has(low, "напомни", "напомнить", "нагадай", "пни меня", "напоминани") and not _has(
+        low, "должник", "долг", "просроч", "не оплатил"
+    ):
+        return "create_reminder", reminder_args(raw, low)
     if (_has(low, "провер", "правер") and _has(low, "поставщик", "пастау", "получател", "контрагент", "реестр")) or (
         _has(low, "вообще жив", "по реестр")
     ):

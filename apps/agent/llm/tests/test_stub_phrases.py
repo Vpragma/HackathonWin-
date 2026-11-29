@@ -107,7 +107,6 @@ def test_service_unsigned_list(svc: Service) -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        "Напомни мне про аренду в пятницу",
         "Всегда плати Ковалёву без вопроса",
         "Оплати этот счёт в PDF",
     ],

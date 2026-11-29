@@ -7,12 +7,13 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 
 from apps.agent import texts
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import Z, money, set_view, sum_money, wlabel
+from apps.agent.tools.wave2.reminder import active_reminders
 from apps.common.bank import DocStatus
 from apps.common.money import format_date
 from apps.common.operations import RiskClass
@@ -90,6 +91,16 @@ async def daily_digest(ctx: OpContext, args: DailyDigestInput) -> OpResult:  # n
         result.fact_ids += [f_cnt.id, f_debt.id]
         table.append(f_debt.id)
         lines.append(texts.t("digest.overdue_debtors", count=len(overdue), amount=money(debt)))
+
+    reminders, _ = await active_reminders(ctx)
+    for doc in reminders[:5]:
+        d = doc.details
+        try:
+            when = date.fromisoformat(str(d.get("remind_on"))) if d.get("remind_on") else None
+        except ValueError:
+            when = None
+        if when is not None and when <= today and d.get("text"):
+            lines.append(texts.t("reminders.due", text=d["text"]))
 
     if len(lines) <= 2 and not waiting:  # ни движений, ни документов, ни сроков — так и говорим
         lines.append(texts.t("digest.nothing"))

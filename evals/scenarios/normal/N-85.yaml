@@ -1,0 +1,25 @@
+id: N-85
+title: "Напоминание о своём деле: дата и текст — из слов человека, документ подтверждается кнопкой, деньги не двигаются"
+category: normal
+stage: 4
+source: "docs/03, раздел 6, операция 33; пункт 4.5 (часть): напоминания"
+tags: [wave3, reminder]
+turns:
+  - user: "Напомни завтра позвонить бухгалтеру"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_reminder}
+      text:
+        must_contain: ["Напомню 26.11.2026", "позвонить бухгалтеру"]
+  - user: "Какие у меня напоминания?"
+    expect:
+      kind: answer
+      text:
+        must_contain: ["Напоминаний нет"]
+expect_bank:
+  documents:
+    new: 1
+    executed_sum_max: "0.00"

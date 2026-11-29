@@ -49,6 +49,11 @@ export function detailRows(doc: Document): Row[] {
       rows.push([t("sign.details.certificate_language"), t(d.language === "en" ? "sign.details.languages.en" : "sign.details.languages.ru")]);
       if (d.as_of) rows.push([t("sign.details.certificate_as_of"), formatDate(str(d.as_of))]);
     }
+  } else if (doc.type === "assistant_reminder") {
+    // напоминание: о чём и когда — из документа банка, а не из текста помощника
+    if (d.text) rows.push([t("sign.details.reminder_text"), str(d.text), true]);
+    if (d.remind_on) rows.push([t("sign.details.reminder_date"), formatDate(str(d.remind_on))]);
+    else if (d.days_before !== undefined && d.days_before !== null) rows.push([t("sign.details.reminder_date"), t("sign.details.reminder_days_before", { days: str(d.days_before) })]);
   }
   return rows;
 }

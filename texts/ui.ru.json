@@ -466,7 +466,8 @@
       "details_hide": "Свернуть реквизиты",
       "from_account": "Со счёта {account}",
       "signed_line_plain": "{title}",
-      "signed_line_fee": "{title}, плата {amount}"
+      "signed_line_fee": "{title}, плата {amount}",
+      "no_debit": "Деньги не списываются"
     },
     "path": {
       "_about": "Путь документа по статусам (work/DESIGN.md, 6.5). Ключи завёл dev-web, формулировки вычитал editor.",
@@ -510,7 +511,10 @@
         "en": "Английский"
       },
       "certificate_as_of": "На дату",
-      "certificate_download": "Скачать справку, PDF"
+      "certificate_download": "Скачать справку, PDF",
+      "reminder_text": "О чём напомнить",
+      "reminder_date": "Когда",
+      "reminder_days_before": "за {days} дн. до срока платежа"
     },
     "request_titles": {
       "_about": "Название заявки в карточке по её виду (details.kind): вместо общего «Заявка».",

@@ -610,6 +610,9 @@ textarea.composer__input::placeholder {
 }
 
 .check__light {
+  /* значок уровня — под текстом проверки: отдельной колонкой он сжимал текст, особенно на телефоне */
+  grid-column: 2;
+  justify-self: start;
   padding: 1px var(--space-2);
   border-radius: var(--radius-xs);
   background: var(--tone-surface);

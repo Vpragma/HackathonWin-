@@ -572,12 +572,19 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
             <Icon name="pen" size={14} />
             {t("sign.card.human_title")}
           </p>
-          <p className="sign-card__debit-label">{t("sign.card.debit")}</p>
-          <p className="sign-card__total">
-            {d.total_debit ? <Money amount={d.total_debit} currency={d.currency ?? undefined} /> : "—"}
-          </p>
-          {payerIban ? <p className="sign-card__muted">{t("sign.card.debit_from", { account: shortIban(payerIban) })}</p> : null}
-          <p className="sign-card__muted">{t("sign.card.debit_source")}</p>
+          {d.total_debit || isPayment(d) ? (
+            <>
+              <p className="sign-card__debit-label">{t("sign.card.debit")}</p>
+              <p className="sign-card__total">
+                {d.total_debit ? <Money amount={d.total_debit} currency={d.currency ?? undefined} /> : "—"}
+              </p>
+              {payerIban ? <p className="sign-card__muted">{t("sign.card.debit_from", { account: shortIban(payerIban) })}</p> : null}
+              <p className="sign-card__muted">{t("sign.card.debit_source")}</p>
+            </>
+          ) : (
+            // документ денег не двигает (напоминание, заявка без платы) — так и говорим, без прочерка вместо суммы
+            <p className="sign-card__debit-label">{t("sign.card.no_debit")}</p>
+          )}
           {balanceAfter ? (
             <p className="sign-card__after">
               {t("sign.fields.balance_after")}:{" "}

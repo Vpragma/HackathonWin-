@@ -27,6 +27,7 @@ from apps.agent.tools.wave2 import (
     own_transfer,
     payee_check,
     reconcile,
+    reminder,
     repeat,
     salary,
     schedule,
@@ -60,6 +61,7 @@ DRAFT_OPERATIONS: list[Operation] = [
     credit.OPERATION,
     certificate.OPERATION,
     operator_handoff.OPERATION,
+    reminder.OPERATION,
 ]
 OPERATIONS: list[Operation] = [*READ_OPERATIONS, *DRAFT_OPERATIONS]
 

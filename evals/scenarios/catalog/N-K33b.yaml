@@ -1,0 +1,17 @@
+id: N-K33b
+title: "Каталог, № 33: «Пни меня перед налогом» доходит до операции create_reminder"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 33; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Пни меня перед налогом"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_reminder}
+expect_bank:
+  documents:
+    new: 1

@@ -1,0 +1,188 @@
+"""Операция 33: напоминания (DRAFT, подтверждается кнопкой). Документ `assistant_reminder`: хранит банк.
+
+Два вида: «напомни про обязательный платёж за N дней до срока» — срок и сумму даёт календарь банка, помощник их
+не вычисляет; и «напомни такого-то числа о том-то» — дата и текст только из слов человека. Чего не сказано —
+помощник спрашивает. Показать действующие напоминания — тем же вызовом с `action="list"`.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date, timedelta
+from typing import Literal
+
+from pydantic import Field
+
+from apps.agent import texts
+from apps.agent.tools.context import OpContext, OpResult
+from apps.agent.tools.periods import MONTH_STEMS
+from apps.agent.tools.registry import Operation, OpInput
+from apps.agent.tools.wave2.common import (
+    bad_input,
+    bank_error_result,
+    clarify,
+    create_document_once,
+    document_result,
+    money,
+    not_found,
+    wlabel,
+)
+from apps.common.bank import BankError, DocStatus, DocumentDraftInput
+from apps.common.bank_wave2 import validate_details
+from apps.common.money import format_date
+from apps.common.operations import RiskClass
+
+DEFAULT_DAYS_BEFORE = 3
+OBLIGATION_HORIZON_DAYS = 120
+MAX_LINES = 8
+
+
+class ReminderInput(OpInput):
+    action: Literal["create", "list"] = Field(default="create", description="create — поставить, list — показать")
+    text: str | None = Field(default=None, max_length=200, description="О чём напомнить — словами человека")
+    when: str | None = Field(
+        default=None, max_length=80, description="Когда напомнить — словами человека: «завтра», «5 декабря»"
+    )
+    remind_on: date | None = Field(default=None, description="Дата напоминания, если названа точно")
+    obligation: Literal["tax", "fszn", "any"] | None = Field(
+        default=None, description="Напомнить про обязательный платёж из календаря: налог, взносы или ближайший"
+    )
+    days_before: int | None = Field(default=None, ge=0, le=60, description="За сколько дней до срока платежа")
+
+
+def parse_when(phrase: str | None, today: date) -> date | None:
+    """Дата из слов человека: «завтра», «послезавтра», «через 5 дней», «05.12.2026», «5 декабря». Нет даты — None."""
+    low = (phrase or "").lower().replace("ё", "е")
+    m = re.search(r"(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?", low)
+    if m:
+        year = int(m.group(3)) if m.group(3) else today.year
+        try:
+            when = date(year, int(m.group(2)), int(m.group(1)))
+        except ValueError:
+            return None
+        return when if m.group(3) or when >= today else date(year + 1, when.month, when.day)
+    if "послезавтра" in low:
+        return today + timedelta(days=2)
+    if "завтра" in low:
+        return today + timedelta(days=1)
+    m = re.search(r"через\s+(\d{1,3})\s+д", low)
+    if m:
+        return today + timedelta(days=int(m.group(1)))
+    if "через неделю" in low:
+        return today + timedelta(days=7)
+    for i, stem in enumerate(MONTH_STEMS, start=1):
+        m = re.search(r"(\d{1,2})\s*(?:-?го\s+)?" + stem + r"[а-я]*", low)
+        if m and (stem != "ма" or re.search(r"\d{1,2}\s*(?:-?го\s+)?ма[яй]\b", low)):
+            try:
+                when = date(today.year, i, int(m.group(1)))
+            except ValueError:
+                return None
+            return when if when >= today else date(today.year + 1, i, when.day)
+    return None
+
+
+async def active_reminders(ctx: OpContext) -> tuple[list, str | None]:
+    docs, ev = await ctx.gw.tracked("list_documents_by_type", "assistant_reminder", status=DocStatus.EXECUTED)
+    rows = [d for d in docs if d.details.get("action", "create") == "create" and d.details.get("active", True)]
+    return [d for d in rows if not d.details.get("deleted_at")], ev
+
+
+async def _list(ctx: OpContext) -> OpResult:
+    result = OpResult(summary_key="answer", keep_template=True)
+    rows, ev = await active_reminders(ctx)
+    f_count = ctx.facts.count(wlabel("reminders_count"), len(rows), step=ctx.step_id, event=ev)
+    result.fact_ids.append(f_count.id)
+    if not rows:
+        result.summary_lines = [texts.t("reminders.empty")]
+    else:
+        result.summary_lines = [texts.t("reminders.title") + ":"]
+        for doc in rows[:MAX_LINES]:
+            d = doc.details
+            when = d.get("remind_on")
+            if when:
+                f_when = ctx.facts.date(wlabel("reminder_date"), date.fromisoformat(when), step=ctx.step_id, event=ev)
+                result.fact_ids.append(f_when.id)
+                result.summary_lines.append(texts.t("reminders.created", date=f_when.value, text=d.get("text") or ""))
+            else:
+                result.summary_lines.append(texts.t("reminders.due", text=d.get("text") or ""))
+    result.brief = result.summary_lines[0]
+    result.data_for_model = {"count": len(rows)}
+    return result
+
+
+async def create_reminder(ctx: OpContext, args: ReminderInput) -> OpResult:
+    if args.action == "list":
+        return await _list(ctx)
+    result = OpResult()
+    step = ctx.step_id
+    today = ctx.today
+    details: dict = {"action": "create"}
+    if args.obligation:
+        obligations, ev = await ctx.gw.tracked(
+            "list_obligations", today, today + timedelta(days=OBLIGATION_HORIZON_DAYS)
+        )
+        upcoming = sorted(
+            (o for o in obligations if o.status != "paid" and args.obligation in ("any", o.kind)),
+            key=lambda o: (o.due_date, o.id),
+        )
+        if not upcoming:
+            return not_found("obligation")
+        target = upcoming[0]
+        days = DEFAULT_DAYS_BEFORE if args.days_before is None else args.days_before
+        when = max(target.due_date - timedelta(days=days), today)
+        details.update(obligation_id=target.id, days_before=days, text=target.title[:200])
+        # срок и сумма — из календаря банка: помощник их не вычисляет
+        f_amount = ctx.facts.money(target.title, target.amount, target.currency, step=step, event=ev)
+        f_due = ctx.facts.date(texts.label("due_date"), target.due_date, step=step, event=ev)
+        result.fact_ids += [f_amount.id, f_due.id]
+        result.summary_lines.append(
+            texts.t(
+                "reminders.about_obligation",
+                amount=money(target.amount, target.currency),
+                due_date=format_date(target.due_date),
+            )
+        )
+        reminder = target.title
+    else:
+        text = (ctx.session.resolved.get("text") or args.text or "").strip()
+        when_raw = args.remind_on or parse_when(args.when, today)
+        if not text:
+            return clarify("other", "reminder_text", [], "create_reminder")
+        if when_raw is None:
+            return clarify("other", "reminder_date", [], "create_reminder")
+        if when_raw < today:
+            return bad_input("details.remind_on", "date_out_of_range")
+        when = when_raw
+        reminder = ctx.labeler.unmask_text(text)[:200]
+        details.update(text=reminder, remind_on=when.isoformat())
+    f_when = ctx.facts.date(wlabel("reminder_date"), when, step=step, event=None, source="calc")
+    result.fact_ids.append(f_when.id)
+    details = validate_details("assistant_reminder", details)
+    try:
+        doc = await create_document_once(
+            ctx, "create_reminder", DocumentDraftInput(type="assistant_reminder", details=details)
+        )
+    except BankError as err:
+        return bank_error_result(err)
+    result.summary_lines.insert(0, texts.t("reminders.created", date=format_date(when), text=reminder))
+    brief = texts.t("operations.create_reminder.brief", reminder=reminder, date=format_date(when))
+    return document_result(ctx, result, doc, brief)
+
+
+OPERATION = Operation(
+    name="create_reminder",
+    catalog_no=33,
+    risk=RiskClass.DRAFT,
+    input_model=ReminderInput,
+    handler=create_reminder,
+    description_for_model=(
+        "Напоминание. Про обязательный платёж: obligation=tax (налог), fszn (взносы) или any и days_before — за "
+        "сколько дней до срока; срок и сумму даёт календарь банка. Про своё дело: text — о чём, when — когда, "
+        "словами человека. Подтверждается кнопкой. action=list — показать действующие напоминания. «Напомни за три "
+        "дня до налога», «Напомни завтра позвонить бухгалтеру»."
+    ),
+    section="service",
+    wave=3,
+    example="Напомни за три дня до налога",
+    intent=r"напомни|напомнить|нагадай|пни\s+меня|напоминани",
+)
