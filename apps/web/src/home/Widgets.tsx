@@ -116,7 +116,7 @@ export function AwaitingTile({ documents }: { documents: Document[] }) {
       <header className="tile__head">
         <h2 id="awaiting-tile-title" className="tile__title">
           {t("v2.tile.awaiting")}
-          {waiting.length ? <span className="count-badge count-badge--quiet num">{waiting.length}</span> : null}
+          {waiting.length ? <span className="count-badge num">{waiting.length}</span> : null}
         </h2>
         <Link className="tile__more" to="/documents">
           {t("v2.tile.all")}

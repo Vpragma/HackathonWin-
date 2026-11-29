@@ -13,4 +13,15 @@
     theme = "dark";
   }
   root.setAttribute("data-theme", theme);
+  // Цветовая система (docs/16-design-v3.md): ?palette=a|b|c → выбор человека → «Вишня»
+  var palette = "c";
+  try {
+    var askedPalette = new URLSearchParams(window.location.search).get("palette");
+    var savedPalette = window.localStorage.getItem("veza.palette");
+    if (askedPalette === "a" || askedPalette === "b" || askedPalette === "c") palette = askedPalette;
+    else if (savedPalette === "a" || savedPalette === "b" || savedPalette === "c") palette = savedPalette;
+  } catch (e) {
+    palette = "c";
+  }
+  root.setAttribute("data-palette", palette);
 })();

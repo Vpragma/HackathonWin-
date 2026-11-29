@@ -262,17 +262,10 @@ button:disabled {
   height: 22px;
   padding: 0 6px;
   border-radius: var(--radius-pill);
-  background: var(--color-brand);
-  color: var(--color-on-brand);
+  background: var(--color-attention);
+  color: var(--color-on-attention);
   font-size: var(--text-xs);
   font-weight: var(--weight-bold);
-}
-
-/* Счётчик в заголовке плитки — тихий: малиновый счётчик того же числа уже есть в меню («Платежи»), а малинового на
-   экране — не больше двух мест (запись человека 16:20, замечание 3) */
-.count-badge--quiet {
-  background: var(--color-surface-raised);
-  color: var(--color-text);
 }
 
 .empty {
@@ -286,8 +279,6 @@ button:disabled {
   color: var(--color-text-muted);
   font-size: var(--text-xs);
   font-weight: var(--weight-bold);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
 }
 
 /* ---------- Плитка значка: категория, тон, документ ---------- */
@@ -513,8 +504,6 @@ textarea:focus-visible {
   color: var(--color-text-subtle);
   font-size: var(--text-xs);
   font-weight: var(--weight-bold);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
 }
 
 .tx__row {
@@ -727,8 +716,6 @@ textarea:focus-visible {
   color: var(--color-text-muted);
   font-size: var(--text-xs);
   font-weight: var(--weight-bold);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
 }
 
 .login__option {
@@ -755,7 +742,7 @@ textarea:focus-visible {
   gap: var(--space-2);
   padding: var(--space-4);
   border-radius: var(--radius-md);
-  background: var(--color-night-raised);
+  background: var(--color-surface-raised);
 }
 
 .confirm__title {

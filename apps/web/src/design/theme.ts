@@ -9,6 +9,7 @@
 import { useSyncExternalStore } from "react";
 import "./fonts.css";
 import "./themes.css";
+import "./palettes.css";
 
 export const THEMES = ["dark", "light"] as const;
 export type Theme = (typeof THEMES)[number];
@@ -78,15 +79,42 @@ export function pickFont(search: string): string | null {
   return asked && (FONTS as readonly string[]).includes(asked) && asked !== "onest" ? asked : null;
 }
 
-// На случай, если theme-init.js не загрузился: тема всё равно встанет до первого кадра приложения.
-applyTheme(pickTheme(window.location.search, storage()?.getItem(THEME_KEY) ?? null));
-/** Примерка нейтрального тёмного фона: ?bg=b | c (work/DESIGN-V2.md, раздел 6, п. 4). */
-export function pickBg(search: string): string | null {
-  const asked = new URLSearchParams(search).get("bg");
-  return asked === "b" || asked === "c" ? asked : null;
+/* ---------- Цветовая система (docs/16-design-v3.md, шаг 2): A «Ультрамарин», B «Пуща», C «Вишня» ---------- */
+
+export const PALETTES = ["a", "b", "c"] as const;
+export type Palette = (typeof PALETTES)[number];
+export const DEFAULT_PALETTE: Palette = "c";
+export const PALETTE_KEY = "veza.palette";
+
+function isPalette(value: unknown): value is Palette {
+  return typeof value === "string" && (PALETTES as readonly string[]).includes(value);
 }
 
-const bg = pickBg(window.location.search);
-if (bg) document.documentElement.dataset.bg = bg;
+/** Какую систему показать: адрес ?palette=… (для снимков и сравнения) → выбор человека → «Вишня». */
+export function pickPalette(search: string, saved: string | null): Palette {
+  const asked = new URLSearchParams(search).get("palette");
+  if (isPalette(asked)) return asked;
+  if (isPalette(saved)) return saved;
+  return DEFAULT_PALETTE;
+}
+
+export function currentPalette(root: HTMLElement = document.documentElement): Palette {
+  return isPalette(root.dataset.palette) ? root.dataset.palette : DEFAULT_PALETTE;
+}
+
+/** Выбор человека в меню «Палитра»: сразу на экране и запомнен, как тема. */
+export function setPalette(palette: Palette): void {
+  document.documentElement.dataset.palette = palette;
+  storage()?.setItem(PALETTE_KEY, palette);
+  for (const fn of listeners) fn();
+}
+
+export function usePalette(): Palette {
+  return useSyncExternalStore(subscribe, () => currentPalette(), () => DEFAULT_PALETTE);
+}
+
+// На случай, если theme-init.js не загрузился: тема и система всё равно встанут до первого кадра приложения.
+applyTheme(pickTheme(window.location.search, storage()?.getItem(THEME_KEY) ?? null));
+document.documentElement.dataset.palette = pickPalette(window.location.search, storage()?.getItem(PALETTE_KEY) ?? null);
 const font = pickFont(window.location.search);
 if (font) document.documentElement.dataset.font = font;

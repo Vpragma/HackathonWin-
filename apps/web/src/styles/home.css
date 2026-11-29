@@ -252,6 +252,8 @@
 
 /* ---------- Банк — фон: остаток и быстрые действия одной плиткой ---------- */
 
+/* Блок счёта — сплошное поле цвета банка со светлым текстом (docs/16, шаг 2, правило 1): главное место первого
+   экрана, на котором останавливается взгляд. Первое действие — светлый круг, остальные — контуром по полю. */
 .home2__bank {
   display: flex;
   flex-wrap: wrap;
@@ -260,13 +262,46 @@
   gap: var(--space-6);
   padding: var(--space-6);
   border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-card), inset 0 0 0 var(--border-thin) var(--tile-border, transparent);
+  background: var(--color-field);
+  color: var(--color-on-field);
 }
 
 .home2__bank .hero {
   justify-items: start;
   text-align: left;
+}
+
+.home2__bank .hero__label,
+.home2__bank .hero__label .iban,
+.home2__bank .hero__sub,
+.home2__bank .hero-money__minor,
+.home2__bank .action__label {
+  color: var(--color-on-field-muted);
+}
+
+.home2__bank .hero__amount,
+.home2__bank .action {
+  color: var(--color-on-field);
+}
+
+.home2__bank .action__circle {
+  background: transparent;
+  box-shadow: inset 0 0 0 var(--border-thin) var(--color-field-line);
+  color: var(--color-on-field);
+}
+
+.home2__bank .action:first-child .action__circle {
+  background: var(--color-on-field);
+  box-shadow: none;
+  color: var(--color-field);
+}
+
+.home2__bank .action:not(:first-child):hover .action__circle {
+  background: var(--color-field-raised);
+}
+
+.home2__bank :focus-visible {
+  outline-color: var(--color-on-field);
 }
 
 @media (max-width: 1023px) {

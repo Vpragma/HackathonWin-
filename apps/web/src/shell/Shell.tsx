@@ -6,6 +6,7 @@ import { BankText } from "../components/BankText";
 import { BankMark, Icon, type IconName } from "../components/Icon";
 import { awaitingHuman } from "../components/BankRail";
 import { useChat } from "../chat/useChat";
+import { PALETTES, setPalette, usePalette } from "../design/theme";
 import { useBankOverview } from "../screens/useBankOverview";
 import { FaultConsole, useFaultCount } from "../service/FaultConsole";
 import { ServicePanel, usePanel } from "../service/ServicePanel";
@@ -199,6 +200,7 @@ function AskPill({ onOpen }: { onOpen: () => void }) {
 
 /** Профиль: кружок с буквами; по нажатию — имя, УНП, «Что умеет помощник», выход. */
 function ClientMenu({ name, unp, waiting, onFaults, onLogout }: { name: string; unp: string; waiting: number; onFaults?: () => void; onLogout: () => void }) {
+  const palette = usePalette();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -254,6 +256,23 @@ function ClientMenu({ name, unp, waiting, onFaults, onLogout }: { name: string; 
               {t("faults.title")}
             </button>
           ) : null}
+          {/* три цветовые системы (docs/16-design-v3.md): человек сравнит и выберет; выбор запоминается, как тема */}
+          <div className="client-menu__palette" role="group" aria-label={t("v2.palette.title")}>
+            <span className="client-menu__palette-title">{t("v2.palette.title")}</span>
+            {PALETTES.map((p) => (
+              <button
+                key={p}
+                type="button"
+                role="menuitemradio"
+                aria-checked={palette === p}
+                className="client-menu__palette-item"
+                onClick={() => setPalette(p)}
+              >
+                <span className={`client-menu__swatch client-menu__swatch--${p}`} aria-hidden="true" />
+                {t(`v2.palette.${p}`)}
+              </button>
+            ))}
+          </div>
           <button type="button" role="menuitem" className="client-menu__item" onClick={onLogout}>
             <Icon name="logout" size={18} />
             {t("actions.logout")}

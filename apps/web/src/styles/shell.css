@@ -31,12 +31,13 @@
   display: block;
 }
 
+/* Знак банка — цветом поля банка, как блок счёта и вход */
 .bank-mark__bg {
-  fill: var(--color-brand);
+  fill: var(--color-field);
 }
 
 .bank-mark__fg {
-  fill: var(--color-on-brand);
+  fill: var(--color-on-field);
 }
 
 /* ---------- Шапка ---------- */
@@ -113,8 +114,9 @@
   height: 20px;
   padding: 0 6px;
   border-radius: var(--radius-pill);
-  background: var(--color-brand);
-  color: var(--color-on-brand);
+  /* «нужны вы» — один тёплый янтарный во всех системах, не цвет банка (docs/16, шаг 2, правило 4) */
+  background: var(--color-attention);
+  color: var(--color-on-attention);
   font-size: var(--text-xs);
   font-weight: var(--weight-bold);
   line-height: 1;
@@ -365,6 +367,69 @@
 
 .client-menu__item .icon {
   color: var(--color-text-muted);
+}
+
+/* «Палитра»: три системы цвета (docs/16-design-v3.md) — подпись и три кнопки в ряд */
+.client-menu__palette {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  border-top: var(--border-thin) solid var(--color-border);
+  border-bottom: var(--border-thin) solid var(--color-border);
+  margin: var(--space-1) 0;
+}
+
+.client-menu__palette-title {
+  grid-column: 1 / -1;
+  padding: 0 var(--space-1) var(--space-1);
+  color: var(--color-text-subtle);
+  font-size: var(--text-sm);
+}
+
+.client-menu__palette-item {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  min-height: 64px;
+  padding: var(--space-2) var(--space-1);
+  border: var(--border-thin) solid transparent;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.client-menu__palette-item:hover {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+.client-menu__palette-item[aria-checked="true"] {
+  border-color: var(--color-border-strong);
+  color: var(--color-text);
+  font-weight: var(--weight-bold);
+}
+
+.client-menu__swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 var(--border-thin) var(--color-border);
+}
+
+.client-menu__swatch--a {
+  background: var(--swatch-a);
+}
+
+.client-menu__swatch--b {
+  background: var(--swatch-b);
+}
+
+.client-menu__swatch--c {
+  background: var(--swatch-c);
 }
 
 /* ---------- Нижнее меню: только на телефоне ---------- */

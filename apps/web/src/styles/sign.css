@@ -51,8 +51,6 @@
   color: var(--color-text-muted);
   font-size: var(--text-xs);
   font-weight: var(--weight-bold);
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
   white-space: nowrap;
 }
 
@@ -102,8 +100,9 @@
   grid-column: 1 / -1;
 }
 
+/* Счёт — во всю ширину: 28 знаков группами по четыре не помещаются в две трети левой половины (снимок 22:00). */
 .fields__row:has(.iban) {
-  grid-column: span 2;
+  grid-column: 1 / -1;
 }
 
 .sign-card__passed {
@@ -145,6 +144,8 @@
 .fields__row dd.iban {
   font-size: 0.8125rem;
   letter-spacing: -0.01em;
+  /* на совсем узкой половине — перенос между группами, а не внутри группы */
+  white-space: normal;
 }
 
 .fields__row[data-changed="true"] dd {

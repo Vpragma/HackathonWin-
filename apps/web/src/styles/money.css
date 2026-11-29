@@ -319,7 +319,8 @@ button.bars__button:focus-visible {
 
 .columns__line {
   fill: none;
-  stroke: var(--color-night);
+  /* доход — цветом прихода: поле бренда на тёмной плитке не видно (снимок 22:00) */
+  stroke: var(--cat-income);
   stroke-width: 2;
   stroke-linejoin: round;
   stroke-linecap: round;
@@ -328,7 +329,7 @@ button.bars__button:focus-visible {
 
 .columns__dot {
   fill: var(--color-surface);
-  stroke: var(--color-night);
+  stroke: var(--cat-income);
   stroke-width: 2;
   pointer-events: none;
 }
@@ -361,7 +362,7 @@ button.bars__button:focus-visible {
   width: 16px;
   height: 2px;
   border-radius: 2px;
-  background: var(--color-night);
+  background: var(--cat-income);
 }
 
 /* ---------- Таблицы ---------- */
