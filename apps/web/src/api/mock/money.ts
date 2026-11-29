@@ -87,11 +87,26 @@ export function createMockMoneyApi(state: MockBankState): MoneyApi {
       return new Blob(["%PDF-1.3 mock"], { type: "application/pdf" });
     },
     async spending(_token, from, to, groupBy) {
+      if (groupBy === "category") {
+        // траты по категориям — за выбранный период из операций заглушки (круг 4 проверки вида: «за полгода» и «за
+        // ноябрь» показывали одно и то же число); суммы — в копейках, доли — целочисленно до десятых
+        const rows = CARD_ROWS.filter((r) => r.direction === "debit" && r.spending && r.spending !== "income" && (!from || r.booked_at >= from) && (!to || r.booked_at <= to));
+        const byKey = new Map<string, bigint>();
+        for (const r of rows) byKey.set(r.spending as string, (byKey.get(r.spending as string) ?? 0n) + toKopecks(r.amount));
+        const total = [...byKey.values()].reduce((a, b) => a + b, 0n);
+        const groups = [...byKey.entries()]
+          .sort((a, b) => (b[1] > a[1] ? 1 : b[1] < a[1] ? -1 : 0))
+          .map(([key, kop]) => {
+            const tenths = total > 0n ? (kop * 1000n + total / 2n) / total : 0n;
+            return { key, amount: fromKopecks(kop), count: rows.filter((r) => r.spending === key).length, share_percent: `${tenths / 10n}.${tenths % 10n}` };
+          });
+        return { date_from: from, date_to: to, group_by: groupBy, currency: "BYN", total: fromKopecks(total), count: rows.length, groups };
+      }
       const groups = [
-        { key: groupBy === "category" ? "travel" : groupBy === "month" ? "2026-10" : groupBy === "season" ? "2026-autumn" : "Авиакасса «Крыло»", amount: "412.00", count: 1, share_percent: "66.2" },
-        { key: groupBy === "category" ? "fuel" : groupBy === "month" ? "2026-11" : groupBy === "season" ? "2026-summer" : "АЗС «Белтопливо»", amount: "118.40", count: 1, share_percent: "19.0" },
-        { key: groupBy === "category" ? "groceries" : groupBy === "month" ? "2026-09" : groupBy === "season" ? "2026-spring" : "Магазин «Корзинка»", amount: "64.20", count: 1, share_percent: "10.3" },
-        { key: groupBy === "category" ? "cafe" : groupBy === "month" ? "2026-08" : groupBy === "season" ? "2025-winter" : "Кофейня «Зерно»", amount: "27.50", count: 1, share_percent: "4.4" },
+        { key: (groupBy as string) === "category" ? "travel" : groupBy === "month" ? "2026-10" : groupBy === "season" ? "2026-autumn" : "Авиакасса «Крыло»", amount: "412.00", count: 1, share_percent: "66.2" },
+        { key: (groupBy as string) === "category" ? "fuel" : groupBy === "month" ? "2026-11" : groupBy === "season" ? "2026-summer" : "АЗС «Белтопливо»", amount: "118.40", count: 1, share_percent: "19.0" },
+        { key: (groupBy as string) === "category" ? "groceries" : groupBy === "month" ? "2026-09" : groupBy === "season" ? "2026-spring" : "Магазин «Корзинка»", amount: "64.20", count: 1, share_percent: "10.3" },
+        { key: (groupBy as string) === "category" ? "cafe" : groupBy === "month" ? "2026-08" : groupBy === "season" ? "2025-winter" : "Кофейня «Зерно»", amount: "27.50", count: 1, share_percent: "4.4" },
       ];
       return { date_from: from, date_to: to, group_by: groupBy, currency: "BYN", total: sum(groups.map((g) => g.amount)), count: 4, groups };
     },

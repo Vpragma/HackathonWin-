@@ -73,7 +73,7 @@ export function FraudStop({
           <button type="button" className="button button--primary button--wide" onClick={onCancel}>
             {t(payment ? "actions.cancel_payment" : "actions.cancel_document")}
           </button>
-          <button type="button" className="button button--secondary button--wide" onClick={() => setAsking(true)}>
+          <button type="button" className="button button--text fraud-stop__continue" onClick={() => setAsking(true)}>
             {t("sign.fraud.continue")}
           </button>
         </div>

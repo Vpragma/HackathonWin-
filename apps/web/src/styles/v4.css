@@ -3081,3 +3081,278 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ======================= Круг 5 (work/design-v4/review-4.md) ======================= */
+
+/* Голос помощника: кто говорит (знак, имя, к какому банку подключён) и фраза о том, что он видит */
+.says {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.says__who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.2;
+}
+
+.says__name {
+  font-weight: var(--weight-bold);
+}
+
+.says__status {
+  color: var(--color-text-muted);
+}
+
+.says__text {
+  display: grid;
+  gap: 2px;
+  font-size: 1.0625rem;
+  line-height: 1.45;
+}
+
+.says__text p {
+  margin: 0;
+}
+
+.says__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.chip.chip--strong {
+  background: var(--color-text);
+  color: var(--color-bg);
+  text-decoration: none;
+}
+
+/* Ответ в разговоре: сверху — знак и имя, текст и карточки — с одного левого края, по ширине поля ввода */
+.app4 .turn__reply {
+  position: static;
+  display: block;
+}
+
+.app4 .turn__avatar {
+  position: static;
+  display: flex;
+  float: none;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 var(--space-2);
+  color: var(--color-text);
+  font-size: 0.8125rem;
+  font-weight: var(--weight-bold);
+}
+
+.app4 .turn__avatar .assistant-mark {
+  width: 20px;
+  height: 20px;
+}
+
+.app4 .turn__body .answer__summary > p:first-child {
+  text-indent: 0;
+}
+
+.app4 .turn__body .answer--working {
+  padding-left: 0;
+}
+
+/* Шрифт с засечками — одна фраза на экран, светлое начертание (как у Claude): только приветствие */
+.app4 .page4__title,
+.app4 .page__title,
+.assistant-name__text,
+.app4 .fraud-stop__title {
+  font-family: var(--font-sans);
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.01em;
+}
+
+.hello__title {
+  font-family: var(--font-serif);
+  font-weight: 400;
+}
+
+/* Сфера — без глянцевого блика и без свечения; свет — один на экран: за полем ввода на главной, у кольца трат */
+.assistant-mark__shine {
+  display: none;
+}
+
+.assistant-mark[data-glow="true"] {
+  filter: none;
+}
+
+.home4[data-empty="true"] .assistant {
+  background:
+    radial-gradient(52% 38% at 50% 40%, color-mix(in oklab, var(--color-accent) 18%, transparent), transparent 74%),
+    var(--color-bg);
+}
+
+.askbar {
+  background: var(--color-surface);
+}
+
+/* Главная: сводка помощника — по ширине поля ввода, на одной оси */
+@media (min-width: 1024px) {
+  .home4 .says {
+    width: min(640px, 100%);
+    margin: var(--space-5) auto 0;
+  }
+
+  .home4 .assistant__examples {
+    width: min(640px, 100%);
+    margin-inline: auto;
+  }
+}
+
+.home4[data-empty="true"] .assistant__start > * {
+  overflow-wrap: normal;
+}
+
+.home4 .hello__title {
+  overflow-wrap: break-word;
+}
+
+/* Карточка подписи: шапка «Черновик · дата» рядом, вторые действия — одной строкой равной ширины */
+.app4 .sign-card__top {
+  justify-content: flex-start;
+}
+
+.app4 .sign-card__secondary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.app4 .sign-card__secondary > button {
+  width: 100%;
+  justify-content: center;
+}
+
+@media (max-width: 1023px) {
+  .app4 .sign-card__prepared {
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  }
+}
+
+/* «Стоп»: без бурого пятна, красное — только щит и заголовок; отмена — нейтральной крупной кнопкой, продолжить — тихо */
+.app4 .fraud-stop {
+  background: var(--color-surface);
+}
+
+.app4 .fraud-stop .button--primary {
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+
+.app4 .fraud-stop__continue {
+  justify-self: start;
+  min-height: 44px;
+  padding: 0;
+  color: var(--color-text-muted);
+}
+
+.app4 .fraud-stop__advice {
+  font-size: 1.125rem;
+}
+
+/* «Платежи»: дата — справа под суммой, подстрока светлее и мельче имени; значки плиток — двухцветные, крупнее */
+.app4 .row4__side {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+
+.app4 .row4__date {
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+}
+
+.app4 .row4__sub {
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+}
+
+.app4 .quick4__icon {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+}
+
+.app4 .quick4__icon .icon {
+  width: 24px;
+  height: 24px;
+}
+
+/* «Аналитика»: доля — рядом с суммой в той же строке, а не отдельной строкой под полосой */
+.app4 .panel:has(#an-cat) .bars__main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "label note value"
+    "track track track";
+  align-items: baseline;
+  column-gap: var(--space-3);
+}
+
+.app4 .panel:has(#an-cat) .bars__head,
+.app4 .panel:has(#an-cat) .bars__foot {
+  display: contents;
+}
+
+.app4 .panel:has(#an-cat) .bars__label { grid-area: label; }
+.app4 .panel:has(#an-cat) .bars__note { grid-area: note; color: var(--color-text-muted); font-size: 0.875rem; }
+.app4 .panel:has(#an-cat) .bars__value { grid-area: value; }
+.app4 .panel:has(#an-cat) .bars__track { grid-area: track; margin-top: 6px; }
+.app4 .panel:has(#an-cat) .bars__baseline { display: none; }
+
+.app4 .page__main:has(> .ring-tile) > .says { order: 1; }
+.app4 .page__main:has(> .ring-tile) > .ring-tile { order: 2; }
+.app4 .page__main:has(> .ring-tile) .panel:has(#an-cat) { order: 3; }
+
+@media (min-width: 1024px) {
+  .app4 .page__main:has(> .ring-tile) > .says {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 1023px) {
+  .app4 .ring-tile {
+    padding-block: var(--space-4);
+  }
+}
+
+/* круг 5, второй проход: поле ввода в разговоре — по ширине колонки; углы карточки; вторые действия в одну строку */
+@media (min-width: 1024px) {
+  .app4 .assistant__composer > .conv {
+    width: min(760px, 100%);
+    max-width: 760px;
+    margin-inline: auto;
+  }
+}
+
+.app4 .sign-card__halves {
+  background: transparent;
+}
+
+.app4 .sign-card__secondary > button {
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  font-size: 0.9375rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 1023px) {
+  .app4 .ring-tile {
+    min-height: 0;
+    padding: var(--space-4);
+  }
+}

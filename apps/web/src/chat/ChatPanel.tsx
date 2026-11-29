@@ -157,7 +157,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
           className="composer__input"
           rows={1}
           value={text}
-          placeholder={disabled ? t("chat.disabled_input") : empty ? (narrow ? t("v4.ask_short") : t("v2.ask_hint")) : narrow ? t("v4.message") : t("chat.input_placeholder")}
+          placeholder={disabled ? t("chat.disabled_input") : t("v4.ask_short")}
           disabled={disabled}
           aria-invalid={tooLong || undefined}
           onChange={(e) => setText(e.target.value)}

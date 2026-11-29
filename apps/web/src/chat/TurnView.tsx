@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AssistantMark } from "../v4/Brand";
+import { config } from "../config";
 import type { Option } from "../contracts/agent_response";
 import { BankText } from "../components/BankText";
 import { formatTime } from "../format/date";
@@ -68,6 +69,7 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
       <div className="turn__reply">
         <span className="turn__avatar" aria-hidden="true">
           <AssistantMark size={28} />
+          <span className="turn__who">{config.productName}</span>
         </span>
         <div className="turn__body">
           {answer ? (

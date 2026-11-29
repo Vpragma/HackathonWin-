@@ -3,7 +3,7 @@ import type { SavingFinding } from "../contracts/bank_money";
 import { categoryKey, categoryLabel } from "../format/category";
 import { formatMoney } from "../format/money";
 import { useShell } from "../shell/ShellContext";
-import { AssistantNote } from "../v4/AssistantNote";
+import { AssistantSays } from "../v4/AssistantSays";
 import { hasText, t } from "../texts";
 import { BarList, Legend, MonthColumns, type BarRow, type Column } from "./charts";
 import { SpendingDonut } from "./Donut";
@@ -87,7 +87,7 @@ export function AnalyticsScreen() {
         </div>
 
         {categories.state.status === "ready" && (categories.state.data.groups ?? []).length ? (
-          <AnalyticsNote groups={categories.state.data.groups ?? []} />
+          <AnalyticsNote groups={categories.state.data.groups ?? []} currency={categories.state.data.currency ?? "BYN"} />
         ) : null}
 
         <section className="tile ring-tile" aria-labelledby="ring-title">
@@ -306,10 +306,21 @@ function Finding({ finding, currency, onAsk }: { finding: SavingFinding; currenc
 }
 
 /** Голос помощника над кольцом: главная категория трат и вопрос, который можно задать (круг 2 проверки вида). */
-function AnalyticsNote({ groups }: { groups: { key: string; share_percent: string }[] }) {
+function AnalyticsNote({ groups, currency }: { groups: { key: string; share_percent: string; amount: string }[]; currency: string }) {
   const top = [...groups].sort((a, b) => Number(b.share_percent) - Number(a.share_percent))[0];
   const label = categoryLabel(categoryKey(top.key));
   const category = label.charAt(0).toLowerCase() + label.slice(1); // «на поездки», а не «на Поездки»
   const pct = share(top.share_percent);
-  return <AssistantNote text={t("v4.an.note", { category, share: pct })} ask={t("v4.an.ask", { category })} askLabel={t("v4.an.ask_label")} />;
+  const { ask } = useShell();
+  return (
+    <AssistantSays
+      actions={
+        <button type="button" className="chip chip--strong" onClick={() => ask(t("v4.an.ask", { category }))}>
+          {t("v4.an.ask_label")}
+        </button>
+      }
+    >
+      <p>{t("v4.an.says", { category, amount: formatMoney(top.amount, currency), share: pct })}</p>
+    </AssistantSays>
+  );
 }

@@ -42,6 +42,9 @@ const SCREENS = [
   ["document", "/documents", "document"],
   // табло стенда для жюри (docs/15, раздел 1) — на весь экран проектора
   ["stand", "/stand"],
+  // каркас помощника (этап 12): банк вторым планом и очередь подписи
+  ["bank", "/bank"],
+  ["sign", "/sign"],
 ];
 const only = process.argv.slice(2);
 

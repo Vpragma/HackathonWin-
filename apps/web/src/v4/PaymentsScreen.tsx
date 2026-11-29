@@ -9,6 +9,8 @@ import { StatusBadge } from "../components/StatusBadge";
 import { formatDate } from "../format/date";
 import { useShell } from "../shell/ShellContext";
 import { AskBar } from "./AskBar";
+import { AssistantSays } from "./AssistantSays";
+import { formatMoney } from "../format/money";
 import { t } from "../texts";
 
 /** Плитки быстрых платежей: каждая открывает разговор с начатой фразой — готовит помощник, подписываете вы. */
@@ -36,7 +38,8 @@ export function PaymentsScreen() {
       <header className="page4__head">
         <h1 className="page4__title">{t("v4.nav.payments")}</h1>
       </header>
-      <AskBar placeholder={t("v4.pay.ask_placeholder")} />
+      {overview.status === "ready" ? <PaymentsSays waiting={waiting} executed={docs.filter((d) => d.status === "EXECUTED").length} /> : null}
+      <AskBar placeholder={t("v4.ask_short")} />
 
       <section aria-labelledby="pay4-quick">
         <h2 className="sect4" id="pay4-quick">
@@ -102,7 +105,7 @@ function DocRow({ doc, to, tone, icon }: { doc: Document; to: string; tone: stri
       <span className="row4__text">
         <span className="row4__title">{legal ? <BankText value={legal.short} /> : doc.payee?.name ? <BankText value={doc.payee.name} /> : docTitle(doc)}</span>
         <span className="row4__sub num">
-          {legal?.form ? `${legal.form} · ` : ""}№ {doc.number} · {formatDate(doc.created_at)}
+          {legal?.form ? `${legal.form} · ` : ""}№ {doc.number}
         </span>
       </span>
       <span className="row4__side">
@@ -111,6 +114,7 @@ function DocRow({ doc, to, tone, icon }: { doc: Document; to: string; tone: stri
             <Money amount={doc.total_debit ?? doc.amount} currency={doc.currency ?? undefined} />
           </span>
         ) : null}
+        <span className="row4__date num">{formatDate(doc.created_at)}</span>
         <StatusBadge status={doc.status} />
       </span>
       <Icon name="chevron-right" size={18} className="row4__go" />
@@ -146,4 +150,29 @@ export function splitLegal(name: string): { form: string | null; short: string }
   const rest = name.slice(m[0].length).trim();
   const unquoted = /^«[^«»]+»$/u.test(rest) ? rest.slice(1, -1) : rest;
   return { form: m[1], short: unquoted };
+}
+
+/** Что помощник видит в документах — первой строкой экрана; дальше — данные банка, из которых это видно. */
+function PaymentsSays({ waiting, executed }: { waiting: Document[]; executed: number }) {
+  const first = waiting[0];
+  if (!first) {
+    return (
+      <AssistantSays>
+        <p>{t("v4.pay.says_none", { count: String(executed) })}</p>
+      </AssistantSays>
+    );
+  }
+  const payee = first.payee?.name ? splitLegal(first.payee.name).short : t("v4.document");
+  const amount = formatMoney(first.total_debit ?? first.amount ?? "0", first.currency ?? "BYN");
+  return (
+    <AssistantSays
+      actions={
+        <Link className="chip chip--strong" to={`/sign?doc=${encodeURIComponent(first.id)}`}>
+          {t("v4.brief.open")}
+        </Link>
+      }
+    >
+      <p>{t(waiting.length > 1 ? "v4.brief.waiting_many" : "v4.brief.waiting", { payee, amount, count: String(waiting.length) })}</p>
+    </AssistantSays>
+  );
 }

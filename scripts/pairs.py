@@ -38,8 +38,8 @@ def pair(left: Path, right: Path, out: Path, height: int) -> None:
     canvas.paste(a, (0, 40))
     canvas.paste(b, (a.width + gap, 40))
     draw = ImageDraw.Draw(canvas)
-    draw.text((8, 12), "ОБРАЗЕЦ", fill=(230, 230, 230))
-    draw.text((a.width + gap + 8, 12), "НАШ ЭКРАН", fill=(230, 230, 230))
+    draw.text((8, 12), "SAMPLE", fill=(230, 230, 230))  # шрифт PIL по умолчанию без кириллицы
+    draw.text((a.width + gap + 8, 12), "OURS", fill=(230, 230, 230))
     out.parent.mkdir(parents=True, exist_ok=True)
     canvas.save(out, optimize=True)
 
