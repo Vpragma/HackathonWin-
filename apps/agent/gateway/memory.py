@@ -439,10 +439,13 @@ class MemoryGateway:
 
     name = "memory"
 
-    def __init__(self, bank: MemoryBank, access_token: str, *, trace_id: str | None = None) -> None:
+    def __init__(self, bank: MemoryBank, access_token: str, *, trace_id: str | None = None,
+                 channel: str = "agent") -> None:  # fmt: skip
         self.bank = bank
         self.token = access_token
         self.trace_id = trace_id
+        # откуда пришёл запрос — в документ (created_via), как это делает банк А по заголовку X-Channel
+        self.channel = channel if channel in ("agent", "web", "mcp", "telegram") else "agent"
 
     def _client(self, method: str) -> ClientData:
         client = self.bank.client_for(self.token, "access")
@@ -745,7 +748,7 @@ class MemoryGateway:
             confirmation=confirmation_for("budget_payment" if payee.kind == "budget" else "payment_order"),
             created_at=now,
             updated_at=now,
-            created_via="agent",
+            created_via=self.channel,
             idempotency_key=idempotency_key,
             status_history=[StatusChange(status=DocStatus.DRAFT, at=now)],
             expires_at=now + DRAFT_TTL,

@@ -25,6 +25,7 @@ from apps.agent.tools.wave2 import (
     invoice_issue,
     operator_handoff,
     own_transfer,
+    payee_check,
     reconcile,
     repeat,
     salary,
@@ -42,6 +43,7 @@ READ_OPERATIONS: list[Operation] = [
     acquiring.OPERATION,
     tariffs.OPERATION,
     digest.OPERATION,
+    payee_check.OPERATION,
 ]
 DRAFT_OPERATIONS: list[Operation] = [
     counterparty_new.OPERATION,

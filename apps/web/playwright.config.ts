@@ -16,6 +16,8 @@ const bankUrl = `http://127.0.0.1:${base}`;
 const agentUrl = `http://127.0.0.1:${base + 1}`;
 // Банк Б — второй банк с другим форматом API (пункт 3.8): база + 2, как в CONTRACTS.md.
 const bankBUrl = `http://127.0.0.1:${base + 2}`;
+// Реестры для проверки получателя (пункт 4.1): база + 3.
+const registryUrl = `http://127.0.0.1:${base + 3}`;
 const realWebPort = base + 7;
 const mockWebPort = base + 8;
 
@@ -41,6 +43,7 @@ const services: Record<string, string> = {
   AGENT_BANK_URL: bankUrl,
   HW_BANK_B_URL: bankBUrl,
   AGENT_BANK_B_URL: bankBUrl,
+  HW_REGISTRY_URL: registryUrl,
   HW_AGENT_URL: agentUrl,
   HW_WEB_URL: `http://127.0.0.1:${realWebPort}`,
   HW_BANK_SERVICE_KEY: process.env.HW_BANK_SERVICE_KEY,
@@ -96,6 +99,17 @@ export default defineConfig({
       cwd: repoRoot,
       env: services,
       url: `${bankBUrl}/health`,
+      reuseExistingServer: false,
+      timeout: 120_000,
+      stdout: "ignore",
+      stderr: "pipe",
+    },
+    {
+      name: "registry",
+      command: uvicorn("apps.registry.main:app", base + 3),
+      cwd: repoRoot,
+      env: services,
+      url: `${registryUrl}/health`,
       reuseExistingServer: false,
       timeout: 120_000,
       stdout: "ignore",

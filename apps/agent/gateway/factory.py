@@ -113,7 +113,7 @@ class BankConnector:
     def gateway(self, access_token: str, *, trace_id: str | None = None, channel: str = "agent",
                 bank: str | None = None) -> BankGateway:  # fmt: skip
         if self.memory_bank is not None:
-            return MemoryGatewayMoney(self.memory_bank, access_token, trace_id=trace_id)
+            return MemoryGatewayMoney(self.memory_bank, access_token, trace_id=trace_id, channel=channel)
         assert self.http is not None and self.http_b is not None
         timeouts = {
             "read_timeout_s": self.settings.bank_read_timeout_s,

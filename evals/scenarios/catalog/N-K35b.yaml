@@ -1,0 +1,15 @@
+id: N-K35b
+title: "Каталог, № 35: «Этот ПромСнабКомплект вообще живой?» доходит до операции check_payee"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 35; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Этот ПромСнабКомплект вообще живой?"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        list:
+          - {tool: check_payee}
+expect_bank: {}

@@ -16,13 +16,14 @@ from apps.agent.core.sessions import Identity, Store
 from apps.agent.explain.views import install as install_views
 from apps.agent.gateway.factory import BankChoice, BankConnector
 from apps.agent.gateway.memory import MemoryBank
+from apps.agent.gateway.payee_registry import HttpPayeeRegistry, LocalPayeeRegistry, PayeeRegistry
 from apps.agent.llm.base import LLMProvider
 from apps.agent.llm.factory import make_provider
 from apps.agent.obs.journal import Journal
 from apps.agent.service_routes import router as service_router
 from apps.agent.tools.registry import Registry, build_registry
 from apps.common.clock import Clock, SystemClock
-from apps.common.settings import Settings, get_settings
+from apps.common.settings import Settings, get_settings, is_testing
 
 
 @dataclass
@@ -49,6 +50,7 @@ def create_app(
     bank_transport: httpx.AsyncBaseTransport | None = None,
     bank_b_transport: httpx.AsyncBaseTransport | None = None,
     read_backoff_s: tuple[float, ...] = (0.2, 0.6),
+    payee_registry: PayeeRegistry | None = None,
 ) -> FastAPI:
     """Сервис помощника. `llm` — подменённая модель (стенд сценариев), `memory_bank` — банк в памяти,
     `bank_transport` — транспорт httpx к банку А внутри процесса (тесты без сети)."""
@@ -64,6 +66,11 @@ def create_app(
     )
     store = Store()
     store.assistant_enabled = settings.assistant_enabled
+    if payee_registry is None:
+        # Реестры для проверки получателя: по сети — сервис `apps/registry`; в тестах и с банком в памяти — те же
+        # записи той же функцией, без сети.
+        local = settings.bank_adapter == "memory" or is_testing()
+        payee_registry = LocalPayeeRegistry(clock) if local else HttpPayeeRegistry(settings.registry_url)
     registry = build_registry()
 
     def system_event(payload: dict) -> None:
@@ -79,12 +86,14 @@ def create_app(
         connector=connector,
         store=store,
         read_backoff_s=read_backoff_s,
+        payee_registry=payee_registry,
     )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         yield
         await connector.aclose()
+        await payee_registry.aclose()
 
     app = FastAPI(title=f"{settings.product_name}: сервис помощника", version="1.0", lifespan=lifespan)
     app.state.agent = AgentService(

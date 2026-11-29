@@ -116,6 +116,10 @@ DISOWN_CLAIMS_RE = re.compile(
 DRAFT_CLAIMS_RE = re.compile(r"отправл|оплачен|исполн|подписан|списан|переведен|ушл", re.IGNORECASE)
 
 
+# Каналы, которые банк записывает в документ как есть; остальное (чат в интернет-банке) — «agent».
+BANK_CHANNELS = ("mcp", "telegram")
+
+
 class StepLimit(Exception):
     pass
 
@@ -256,6 +260,7 @@ class Run:
     summary_blocks: list[list[str]] = field(default_factory=list)
     user_event: tuple[str, Any] | None = None
     provider: LLMProvider | None = None
+    direct: ToolCall | None = None  # прямой вызов одной операции внешней программой (канал MCP): модели в ходе нет
 
 
 class Orchestrator:
@@ -270,7 +275,9 @@ class Orchestrator:
         connector: BankConnector,
         store: Store,
         read_backoff_s: tuple[float, ...] = (0.2, 0.6),
+        payee_registry: Any = None,
     ) -> None:
+        self.payee_registry = payee_registry  # реестры для проверки получателя (пункт 4.1)
         self.settings = settings
         self.clock = clock
         self.journal = journal
@@ -286,7 +293,12 @@ class Orchestrator:
     # ------------------------------------------------------------------------------------------------
 
     async def handle(
-        self, ident: Identity, req: ChatRequest, session: Session, emit: Emit | None = None
+        self,
+        ident: Identity,
+        req: ChatRequest,
+        session: Session,
+        emit: Emit | None = None,
+        direct: ToolCall | None = None,
     ) -> AgentResponse:
         trace_id = new_trace_id()
         turn = len(session.turns) + 1
@@ -300,7 +312,11 @@ class Orchestrator:
             labeler=session.labeler,
         )
         turn_state = self.store.start_turn(trace_id, ident.client_id, session.id)
-        inner = self.connector.gateway(ident.access_token, trace_id=trace_id, channel="agent", bank=ident.bank or None)
+        # Канал запроса доходит до банка: черновик из внешней программы или Telegram так и помечен (created_via).
+        bank_channel = req.channel if req.channel in BANK_CHANNELS else "agent"
+        inner = self.connector.gateway(
+            ident.access_token, trace_id=trace_id, channel=bank_channel, bank=ident.bank or None
+        )
         gw = JournaledGateway(inner, log, backoff_s=self.read_backoff_s)
         message = intent.redact_codes((req.message or "").strip())
         run = Run(
@@ -327,6 +343,7 @@ class Orchestrator:
             ),
             emit=emit,
             llm_log=turn_state.llm,
+            direct=direct,
         )
         created = self.clock.now()
         # Реплику пишем в журнал после того, как код узнал имена из банка (метки), но с номером и временем начала:
@@ -406,6 +423,22 @@ class Orchestrator:
             # помощник отключён банком (BACKLOG 2.18): ни модели, ни банка — только понятный отказ
             session.pending = None
             self._refuse(run, "assistant_disabled", None)
+            return
+        if run.direct is not None:
+            # Прямой вызов операции внешней программой: модели в этом ходе нет вовсе. Операция идёт через те же
+            # границы, проверки и журнал, что и в чате, а черновик встаёт в ту же очередь на подпись человеку.
+            session.pending = None
+            if self._risk(run.direct.name) is RiskClass.DRAFT:
+                run.allowed_drafts = {run.direct.name}  # явный вызов и есть просьба (Р-19)
+            run.masked_message = session.labeler.mask_text(run.message)
+            self._log_user_message(run)
+            await self._state(run, RequestState.PLANNING)
+            try:
+                await self._execute(run, [run.direct])
+            except StepLimit:
+                run.error = explain_agent_error(
+                    AgentErrorCode.STEP_LIMIT.value, {"max_steps": str(self.settings.max_steps)}
+                )
             return
         if req.option_id:
             if not await self._resume(run):
@@ -915,6 +948,7 @@ class Orchestrator:
             session_id=run.session.id,
             turn=run.turn,
             trace_id=run.trace_id,
+            payee_registry=self.payee_registry,
         )
         tracker = PhaseTracker(self, run, op.name, record, plan_step, tool_event_id)
         ctx.phases = tracker

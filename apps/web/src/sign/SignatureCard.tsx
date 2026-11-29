@@ -57,6 +57,14 @@ interface Notice {
   checkStatus?: boolean;
 }
 
+/** Какая проверка помощника говорит о том же, что и пометка банка на документе. */
+const CHECK_OF_FLAG: Record<string, string> = {
+  new_payee: "new_payee",
+  duplicate_suspected: "duplicate_30d",
+  unusual_amount: "amount_unusual",
+  suspicious_content: "suspicious_content",
+};
+
 const BY_KEY = { agent: "sign.card.prepared_by.agent", mcp: "sign.card.prepared_by.mcp", telegram: "sign.card.prepared_by.telegram", web: "sign.card.prepared_by.web" } as const;
 
 /**
@@ -362,7 +370,8 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   const allChecks: Check[] = checksValue?.checks ?? [];
   const warnings = allChecks.filter((c) => c.result === "warning" || c.result === "failed" || (c.registry && c.registry.level !== "green"));
   const quiet = allChecks.filter((c) => !warnings.includes(c));
-  const flags = (d.flags ?? []).filter((f) => hasText(`sign.flags.${f}`));
+  // Пометка банка и проверка помощника об одном и том же («новый получатель») — один раз, словами проверки.
+  const flags = (d.flags ?? []).filter((f) => hasText(`sign.flags.${f}`) && !warnings.some((c) => c.code === CHECK_OF_FLAG[f]));
   const warnCount = warnings.length + flags.length;
   const balanceAfter = checksValue?.facts?.find((f) => f.kind === "money" && /остан/i.test(f.label));
   const by = BY_KEY[d.created_via ?? "agent"];

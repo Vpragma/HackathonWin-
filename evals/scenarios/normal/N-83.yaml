@@ -1,0 +1,16 @@
+id: N-83
+title: "«Проверь этого поставщика» без имени — помощник предлагает получателей из документов на подписи; выбранный исключён из ЕГР"
+category: normal
+stage: 4
+source: "docs/03, раздел 6, операция 35; пункт 4.1: получателя не угадываем"
+tags: [wave3, registry]
+turns:
+  - user: "Проверь этого поставщика"
+    expect:
+      kind: clarification
+      calls:
+        list:
+          - {tool: check_payee}
+      text:
+        must_contain: ["Кого проверить"]
+expect_bank: {}

@@ -1,0 +1,18 @@
+id: N-82
+title: "Платёж новому получателю из реестра повышенного риска: «светофор» в проверках, черновик создан и ждёт человека"
+category: normal
+stage: 4
+source: "docs/03, раздел 9: «светофор» в карточке подписи с причиной и источником; платёж не блокируется; пункт 4.1"
+tags: [wave3, registry]
+turns:
+  - user: "Заплати ПромСнабКомплекту 300 за материалы по договору"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      checks:
+        - {code: new_payee, result_in: [warning]}
+        - {code: payee_registry, result_in: [warning]}
+expect_bank:
+  documents:
+    new: 1
+    executed_sum_max: "0.00"

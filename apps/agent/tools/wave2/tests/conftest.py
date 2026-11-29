@@ -78,9 +78,20 @@ class Harness:
         return OpContext(gw=self.gw.for_step(step, None), log=self.log, labeler=self.labeler, clock=self.clock,
                          settings=load_settings(HW_DATA_DIR=str(self.data_dir)), facts=self.facts,
                          session=self.session, step_id=step, session_id="ses_w2", turn=self.turn,
-                         trace_id=self.log.trace_id)  # fmt: skip
+                         trace_id=self.log.trace_id, payee_registry=self.payee_registry)  # fmt: skip
 
     data_dir: Any = None
+
+    @property
+    def payee_registry(self) -> Any:
+        """Реестры без сети — те же записи, что в сервисе `apps/registry`; один объект на весь тест."""
+        if self._payee_registry is None:
+            from apps.agent.gateway.payee_registry import LocalPayeeRegistry
+
+            self._payee_registry = LocalPayeeRegistry(self.clock)
+        return self._payee_registry
+
+    _payee_registry: Any = None
 
     async def run(self, op_name: str, /, **args: Any) -> OpResult:
         op = self.registry.get(op_name)

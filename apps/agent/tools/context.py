@@ -171,6 +171,7 @@ class OpContext:
     session_id: str
     turn: int
     trace_id: str
+    payee_registry: Any = None  # реестры для проверки получателя (apps/agent/gateway/payee_registry.py)
     phases: Any = None  # трекер фаз от оркестратора: внутренние шаги операции видны в плане и потоке
 
     async def begin_phase(self, key: str) -> None:

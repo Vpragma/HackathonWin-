@@ -16,8 +16,8 @@ test("что умеет помощник: счётчики из реестра, 
 
   // счётчики: операций исполнения у помощника нет вовсе
   const counts = page.getByRole("region", { name: "Сколько операций" });
-  await expect(counts.locator("dd").nth(0)).toHaveText("39");
-  await expect(counts.locator("dd").nth(1)).toHaveText("20");
+  await expect(counts.locator("dd").nth(0)).toHaveText("40");
+  await expect(counts.locator("dd").nth(1)).toHaveText("21");
   await expect(counts.locator("dd").nth(2)).toHaveText("19");
   await expect(counts.locator("dd").nth(3)).toHaveText("0");
 

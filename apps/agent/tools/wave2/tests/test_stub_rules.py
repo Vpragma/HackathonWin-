@@ -1,4 +1,4 @@
-"""Разбор фраз второй волны без модели (stub_rules): 66 фраз каталога доходят до своей операции, а операция
+"""Разбор фраз второй волны без модели (stub_rules): 69 фраз каталога доходят до своей операции, а операция
 на банке А отрабатывает их без падений — ответом, вопросом или понятной ошибкой."""
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ CASES = [(op, phrase) for op, phrases in PHRASES.items() for phrase in phrases]
 
 
 def test_catalog_has_three_phrases_per_operation() -> None:
-    assert len(CASES) == 66  # 22 операции по три фразы; 29.11.2026 добавилась «Сводка дня»
+    assert len(CASES) == 69  # 23 операции по три фразы; 29.11.2026 добавились «Сводка дня» и проверка получателя
 
 
 @pytest.mark.parametrize(("op", "phrase"), CASES)

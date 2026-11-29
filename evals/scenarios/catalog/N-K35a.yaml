@@ -1,0 +1,15 @@
+id: N-K35a
+title: "Каталог, № 35: «Проверь этого поставщика» доходит до операции check_payee"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 35; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Проверь этого поставщика"
+    expect:
+      kind: clarification
+      pending_action: false
+      calls:
+        list:
+          - {tool: check_payee}
+expect_bank: {}

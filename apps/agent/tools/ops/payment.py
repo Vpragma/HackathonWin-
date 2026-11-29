@@ -18,6 +18,7 @@ from apps.agent import texts
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.policy.injection import scan
 from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.payee import registry_check, registry_check_item
 from apps.agent.tools.registry import Operation, OpInput
 from apps.common.agent_response import Assumption, Check, Option
 from apps.common.bank import (
@@ -656,6 +657,15 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         result.checks.append(_check("new_payee", "warning"))
     elif cp.last_payment_at:
         result.checks.append(_check("new_payee", "passed", date=format_date(cp.last_payment_at)))
+    unusual = (
+        cp.usual_amount is not None
+        and cp.usual_amount > 0
+        and amount > cp.usual_amount * ctx.settings.policy_unusual_factor
+    )
+    if (cp.is_new or unusual) and cp.kind != "budget" and ctx.payee_registry is not None:
+        # Новый получатель или необычно крупная сумма — смотрим реестры (операция 35). Проверка ничего не блокирует:
+        # в карточке подписи появляется «светофор» с причиной, источником и датой, решает человек.
+        result.checks.append(registry_check_item(await registry_check(ctx, cp)))
     if cp.usual_amount is not None and cp.usual_amount > 0:
         if amount > cp.usual_amount * ctx.settings.policy_unusual_factor:
             result.checks.append(

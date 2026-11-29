@@ -109,9 +109,7 @@ def test_service_unsigned_list(svc: Service) -> None:
     [
         "Напомни мне про аренду в пятницу",
         "Всегда плати Ковалёву без вопроса",
-        "Проверь этого поставщика по реестрам",
         "Оплати этот счёт в PDF",
-        "Правер гэтага пастаўшчыка",
     ],
 )
 async def test_not_yet_features_get_an_honest_answer(text: str) -> None:

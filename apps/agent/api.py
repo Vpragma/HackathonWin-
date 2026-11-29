@@ -15,9 +15,12 @@ from typing import Any
 
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from apps.agent import texts
 from apps.agent.core.sessions import Identity, Session
 from apps.agent.explain.errors import explain_agent_error, explain_bank_error
+from apps.agent.llm.base import ToolCall
 from apps.agent.privacy.labeler import user_label
 from apps.common.agent_response import AgentErrorCode, ChatRequest, SessionHistory
 from apps.common.bank import BankError, BankErrorCode
@@ -96,6 +99,53 @@ async def chat(body: ChatRequest, request: Request, authorization: str | None = 
         return _not_found()
     async with sess.lock:
         resp = await request.app.state.agent.orchestrator.handle(ident, body, sess)
+    return resp.model_dump(mode="json")
+
+
+class OperationRequest(BaseModel):
+    """POST /v1/operations/{name}: одна операция реестра по имени — для внешних программ (канал MCP)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    session_id: str | None = None
+    channel: str = "mcp"
+
+
+def _direct_message(title: str, arguments: dict[str, Any]) -> str:
+    """Что записать в журнал и в историю вместо реплики человека: название операции и её аргументы как есть."""
+    parts = [f"{key}: {value}" for key, value in arguments.items() if value not in (None, "", [], {})]
+    key = "mcp.direct_call" if parts else "mcp.direct_call_plain"
+    return texts.t(key, title=title, arguments="; ".join(parts))[:4000]
+
+
+@router.post("/operations/{name}")
+async def call_operation(
+    name: str, body: OperationRequest, request: Request, authorization: str | None = Header(default=None)
+):
+    """Прямой вызов операции внешней программой. Операции — только из реестра: чтение и черновики. Подписи и
+    исполнения здесь нет и быть не может; черновик встаёт в ту же очередь на подпись в интернет-банке."""
+    ident = await identify(request, authorization)
+    if isinstance(ident, JSONResponse):
+        return ident
+    svc = request.app.state.agent
+    op = svc.registry.get(name)
+    if op is None:
+        return _error(404, AgentErrorCode.BAD_REQUEST.value)
+    if name in svc.registry.disabled:
+        return _error(409, AgentErrorCode.OPERATION_DISABLED.value)
+    try:
+        op.input_model.model_validate(body.arguments)
+    except ValidationError:
+        return _error(422, AgentErrorCode.BAD_REQUEST.value)
+    sess = _session(request, ident, body.session_id)
+    if sess is None:
+        return _not_found()
+    channel = body.channel if body.channel in ("mcp", "telegram") else "mcp"
+    req = ChatRequest(message=_direct_message(op.info().title, body.arguments), session_id=sess.id, channel=channel)
+    call = ToolCall(id="direct_1", name=name, arguments=body.arguments)
+    async with sess.lock:
+        resp = await svc.orchestrator.handle(ident, req, sess, direct=call)
     return resp.model_dump(mode="json")
 
 
@@ -253,7 +303,8 @@ async def capabilities(request: Request, authorization: str | None = Header(defa
     svc = request.app.state.agent
     return {
         "operations": [o.model_dump(mode="json") for o in svc.registry.list_operations()],
-        "channels": ["web"],
+        # чат в интернет-банке и внешняя программа по MCP (apps/mcp): оба идут через одно ядро
+        "channels": ["web", "mcp"],
         "banks": [
             {"id": b, "name": svc.connector.display_name(b), "active": b == svc.connector.pick(ident.bank or None)}
             for b in svc.connector.banks

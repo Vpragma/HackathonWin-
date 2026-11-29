@@ -91,6 +91,10 @@ def match(text: str, today: date | None = None) -> tuple[str, dict[str, Any]] | 
         return "handoff_to_operator", {}
     if _has(low, "что нового", "што новага", "важное на сегодня", "сводка дня", "сводку дня", "сводка за день"):
         return "daily_digest", {}
+    if (_has(low, "провер", "правер") and _has(low, "поставщик", "пастау", "получател", "контрагент", "реестр")) or (
+        _has(low, "вообще жив", "по реестр")
+    ):
+        return "check_payee", ({"counterparty_id": who[0]} if who else {})
     if _has(low, "справк", "даведк"):
         kind = "certificate_balance"
         if _has(low, "оборот", "абарот"):
