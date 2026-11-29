@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import type { Document, Invoice, Obligation, Transaction } from "../contracts/bank";
+import type { Loan } from "../contracts/bank_money";
 import type { AccountWithBalance } from "../components/AccountsPanel";
 import { awaitingHuman } from "../components/BankRail";
 import { BankText } from "../components/BankText";
@@ -146,8 +147,30 @@ export function AwaitingCard({ documents }: { documents: Document[] }) {
 }
 
 /** Ближайшие обязательные платежи: суммы и сроки — из календаря банка, помощник их не вычисляет. */
-export function UpcomingCard({ obligations }: { obligations: Obligation[] }) {
-  const upcoming = obligations.filter((o) => o.status !== "paid").sort((a, b) => a.due_date.localeCompare(b.due_date));
+interface UpcomingRow {
+  id: string;
+  title: string;
+  due: string;
+  amount: string;
+  currency: string;
+  overdue: boolean;
+  loan: boolean;
+}
+
+/** Обязательные платежи из календаря банка и ближайший платёж по кредиту — одной лентой по датам. */
+export function upcomingRows(obligations: Obligation[], loans: Loan[]): UpcomingRow[] {
+  const rows: UpcomingRow[] = obligations
+    .filter((o) => o.status !== "paid")
+    .map((o) => ({ id: o.id, title: o.title, due: o.due_date, amount: o.amount, currency: o.currency ?? "BYN", overdue: o.status === "overdue", loan: false }));
+  for (const loan of loans) {
+    const next = loan.status === "active" ? loan.next_payment : null;
+    if (next) rows.push({ id: loan.id, title: t("dash.upcoming_loan"), due: next.due, amount: next.payment, currency: "BYN", overdue: Boolean(loan.overdue), loan: true });
+  }
+  return rows.sort((a, b) => a.due.localeCompare(b.due));
+}
+
+export function UpcomingCard({ obligations, loans = [] }: { obligations: Obligation[]; loans?: Loan[] }) {
+  const upcoming = upcomingRows(obligations, loans);
   return (
     <section className="card upcoming-card" aria-labelledby="upcoming-card-title">
       <h2 id="upcoming-card-title" className="card__title">
@@ -157,16 +180,22 @@ export function UpcomingCard({ obligations }: { obligations: Obligation[] }) {
         <p className="empty">{t("dash.upcoming_empty")}</p>
       ) : (
         <ul className="upcoming-card__rows">
-          {upcoming.slice(0, 3).map((o) => (
-            <li key={o.id} className="upcoming-row" data-overdue={o.status === "overdue" ? "true" : undefined}>
-              <span className="icon-tile" data-cat="taxes">
-                <Icon name="calendar" size={18} />
+          {upcoming.slice(0, 4).map((o) => (
+            <li key={o.id} className="upcoming-row" data-overdue={o.overdue ? "true" : undefined}>
+              <span className="icon-tile" data-cat={o.loan ? "credit" : "taxes"}>
+                <Icon name={o.loan ? "credit" : "calendar"} size={18} />
               </span>
               <span className="upcoming-row__who">
-                <BankText className="upcoming-row__name" value={o.title} />
-                <span className="upcoming-row__meta num">{t("dash.upcoming_due", { date: formatDate(o.due_date) })}</span>
+                {o.loan ? (
+                  <Link className="upcoming-row__name" to="/loans">
+                    {o.title}
+                  </Link>
+                ) : (
+                  <BankText className="upcoming-row__name" value={o.title} />
+                )}
+                <span className="upcoming-row__meta num">{t("dash.upcoming_due", { date: formatDate(o.due) })}</span>
               </span>
-              <Money amount={o.amount} currency={o.currency ?? "BYN"} className="upcoming-row__sum" />
+              <Money amount={o.amount} currency={o.currency} className="upcoming-row__sum" />
             </li>
           ))}
         </ul>
@@ -281,17 +310,21 @@ export function RecentCard({ transactions }: { transactions: Transaction[] }) {
 }
 
 /** Календарь платежей и неоплаченные счета на неделю: читаются у банка отдельно от обзора. */
-export function useHomeExtras(refreshKey: number): { obligations: Obligation[]; invoices: Invoice[] } {
+export function useHomeExtras(refreshKey: number): { obligations: Obligation[]; invoices: Invoice[]; loans: Loan[] } {
   const { api, session } = useSession();
-  const [data, setData] = useState<{ obligations: Obligation[]; invoices: Invoice[] }>({ obligations: [], invoices: [] });
+  const [data, setData] = useState<{ obligations: Obligation[]; invoices: Invoice[]; loans: Loan[] }>({ obligations: [], invoices: [], loans: [] });
   const token = session?.access_token;
   useEffect(() => {
     if (!token) return;
     let alive = true;
     const weekAhead = isoDay.format(new Date(Date.now() + 7 * 86_400_000));
     // Сбой этих чтений не ломает главный экран: карточки просто останутся пустыми.
-    Promise.all([api.bank.listObligations(token).catch(() => []), api.bank.listUnpaidInvoices(token, weekAhead).catch(() => [])]).then(([obligations, invoices]) => {
-      if (alive) setData({ obligations, invoices });
+    Promise.all([
+      api.bank.listObligations(token).catch(() => []),
+      api.bank.listUnpaidInvoices(token, weekAhead).catch(() => []),
+      api.money.loans(token).catch(() => []),
+    ]).then(([obligations, invoices, loans]) => {
+      if (alive) setData({ obligations, invoices, loans });
     });
     return () => {
       alive = false;

@@ -50,6 +50,10 @@ export async function snap(page: Page, info: TestInfo, name: string, folder?: st
   mkdirSync(dir, { recursive: true });
   // На 390 страница не шире экрана: иначе появляется горизонтальная прокрутка, а мобильный браузер уменьшает масштаб.
   if (device === "mobile") expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name}: ширина страницы`).toBeLessThanOrEqual(390);
+  // Документ не выше окна: прокручиваются только области внутри каркаса. Иначе страницу можно утянуть вверх
+  // (на телефоне — пальцем), и под каркасом откроется пустота.
+  const tall = await page.evaluate(() => (document.scrollingElement?.scrollHeight ?? 0) - window.innerHeight);
+  expect(tall, `${name}: документ выше окна на ${tall} px`).toBeLessThanOrEqual(1);
   await expectNoServiceTraces(page, name);
   await page.screenshot({ path: path.join(dir, `${name}-${device}.png`) });
 }

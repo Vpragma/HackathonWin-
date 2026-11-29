@@ -6,6 +6,7 @@
 
 .page__main--wide {
   max-width: 1180px;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* Сетка страницы не даёт содержимому распирать её шире экрана: длинная сумма сжимает колонку, а не страницу. */
@@ -196,11 +197,13 @@ button.bars__button:focus-visible {
   flex: 1 1 auto;
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* длинное название сжимается с многоточием, а не распирает строку */
   gap: 6px;
 }
 
 .bars__head,
 .bars__foot {
+  min-width: 0;
   display: flex;
   align-items: baseline;
   justify-content: space-between;

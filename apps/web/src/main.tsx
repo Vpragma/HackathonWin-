@@ -12,6 +12,7 @@ import "./styles/chat.css";
 import "./styles/sign.css";
 import "./styles/stage2.css";
 import "./styles/money.css";
+import "./styles/service.css";
 import "./styles/variant-b.css";
 import { App } from "./App";
 import { createApi } from "./api";

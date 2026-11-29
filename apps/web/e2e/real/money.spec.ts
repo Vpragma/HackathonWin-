@@ -137,6 +137,12 @@ test("экраны: аналитика — график совпадает с т
   await expect(page.getByRole("region", { name: "По месяцам" }).locator(".columns__seg").first()).toBeVisible();
   await expect(page.getByRole("region", { name: "Больше и меньше обычного" }).locator(".bars__row").first()).toBeVisible();
   await expect(page.getByRole("region", { name: "Где можно сэкономить" }).locator(".finding").first()).toBeVisible();
+  // Строки графика не выходят за карточку (на 390 длинное название сжимается, а не распирает строку).
+  const fits = await cat.evaluate((panel) => {
+    const edge = panel.getBoundingClientRect().right;
+    return Array.from(panel.querySelectorAll(".bars__value, .bars__track")).every((el) => el.getBoundingClientRect().right <= edge - 8);
+  });
+  expect(fits, "строки графика выходят за карточку").toBe(true);
   await snap(page, info, "20-analytics", FOLDER);
 
   // Сумма столбцов графика — это итог над ним; те же цифры — в таблице.
@@ -169,6 +175,8 @@ test("экраны: аналитика — график совпадает с т
 
 test("экраны: выписка с отбором и файлом, карты, кредит с расчётом досрочного платежа", async ({ page }, info) => {
   await login(page, info);
+  // Главный экран знает о кредите: ближайший платёж стоит в одной ленте с обязательными платежами.
+  if (!isMobile(info)) await expect(page.getByRole("region", { name: "Ближайшие платежи" })).toContainText("Платёж по кредиту");
   await page.goto("/statement");
   await expect(page.getByTestId("statement-count")).toBeVisible();
   await page.getByLabel("Слово в названии или назначении").fill("Evolution");

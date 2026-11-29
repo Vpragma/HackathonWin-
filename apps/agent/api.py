@@ -9,6 +9,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import re
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Header, Request
@@ -169,6 +171,44 @@ async def trace(trace_id: str, request: Request, authorization: str | None = Hea
     return [e.model_dump(mode="json") for e in svc.journal.by_trace(trace_id)]
 
 
+LLM_TEXT_LIMIT = 4000
+LLM_LABEL_RE = re.compile(r"\[[A-ZА-ЯЁ_]+_\d+\]")
+
+
+def llm_exchange(trace_id: str, index: int, entry: dict[str, Any]) -> dict[str, Any]:
+    """Запись журнала обращения к модели → `LlmExchange` (apps/common/agent_response.py).
+
+    Показывается то, что ушло в модель из разговора и данных банка, — с метками вместо имён, УНП и счетов.
+    Служебная инструкция помощнику наружу не отдаётся: просьба показать её — отказ, и маршрут её не раскрывает.
+    """
+    from apps.common.agent_response import LlmExchange, LlmMessageView
+
+    def calls(items: Any) -> list[dict[str, Any]]:
+        return [{"name": c.get("name"), "arguments": c.get("arguments") or c.get("args") or {}} for c in items or []]
+
+    messages = [
+        LlmMessageView(role=m.get("role", "user"), text=(m.get("content") or "")[:LLM_TEXT_LIMIT],
+                       tool_calls=calls(m.get("tool_calls")))
+        for m in entry.get("messages", [])
+    ]  # fmt: skip
+    response = entry.get("response") or {}
+    seen = " ".join([*(m.text for m in messages), response.get("text") or ""])
+    return LlmExchange(
+        event_id=f"{trace_id}:llm:{index}",
+        ts=entry.get("ts") or datetime.now(UTC).isoformat(),
+        model=entry.get("model") or "",
+        purpose=entry.get("purpose") or "",
+        messages=messages,
+        tools=list(entry.get("tools") or []),
+        response_text=response.get("text"),
+        response_tool_calls=calls(response.get("tool_calls")),
+        tokens_in=entry.get("tokens_in"),
+        tokens_out=entry.get("tokens_out"),
+        cost_usd=entry.get("cost_usd"),
+        labels_used=sorted(set(LLM_LABEL_RE.findall(seen))),
+    ).model_dump(mode="json")
+
+
 @router.get("/traces/{trace_id}/llm")
 async def trace_llm(trace_id: str, request: Request, authorization: str | None = Header(default=None)):
     """«Что видела модель»: обезличенные запросы к модели и её ответы."""
@@ -178,7 +218,7 @@ async def trace_llm(trace_id: str, request: Request, authorization: str | None =
     state = request.app.state.agent.store.owned_turn(trace_id, ident.client_id)
     if state is None:
         return _not_found()
-    return state.llm
+    return [llm_exchange(trace_id, i, entry) for i, entry in enumerate(state.llm, start=1)]
 
 
 @router.get("/documents/{document_id}/checks")

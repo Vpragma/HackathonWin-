@@ -600,6 +600,10 @@ class Orchestrator:
         )
         run.llm_log.append(
             {
+                "ts": self.clock.now().isoformat(),
+                "tokens_in": resp.usage.input_tokens,
+                "tokens_out": resp.usage.output_tokens,
+                "cost_usd": str(resp.usage.cost_usd),
                 "purpose": req.purpose,
                 "system": req.system,
                 "messages": [m.model_dump(exclude={"raw"}) for m in req.messages],

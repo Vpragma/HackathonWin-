@@ -1,0 +1,126 @@
+/* Служебные экраны в новой системе (docs/11, пункт 6.8): паспорт платежа, журнал, «Что видела модель», пульт сбоев.
+   Те же поверхности и шрифт, что у разделов банка; служебное не кричит, но и не выглядит чужим. */
+
+/* ---------- Паспорт платежа ---------- */
+
+.passport__payment {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.passport__payment .card__title {
+  color: var(--color-text);
+  font-size: var(--text-lg);
+}
+
+.passport__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-6);
+  margin: 0;
+}
+
+.passport__grid dt {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.passport__grid dd {
+  margin: 2px 0 0;
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.passport__grid dd .passport__sub {
+  display: block;
+  font-weight: var(--weight-regular);
+}
+
+.passport__grid dd.passport__amount {
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-tight);
+}
+
+.passport__wide {
+  grid-column: 1 / -1;
+}
+
+.passport__rows.card {
+  padding-block: var(--space-2);
+}
+
+/* ---------- Пульт сбоев: варианты — карточками, поля — в общей системе ---------- */
+
+.faults select,
+.faults input[type="text"],
+.faults input[type="number"] {
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  border: var(--border-thin) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-md);
+}
+
+.faults select:focus-visible,
+.faults input:focus-visible {
+  outline: none;
+  border-color: var(--color-brand);
+  box-shadow: var(--shadow-focus);
+}
+
+/* ---------- Журнал запроса: число и время — табличными цифрами, длинный результат не распирает панель ---------- */
+
+.journal__result {
+  overflow-wrap: anywhere;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.journal__tool {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- «Что видела модель» ---------- */
+
+.model-view__msg {
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+}
+
+.model-view__msg + .model-view__msg {
+  margin-top: var(--space-2);
+}
+
+.model-view__msg[data-role="assistant"] {
+  background: var(--color-brand-surface);
+}
+
+.model-view__role {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+
+.model-view__text {
+  margin-top: var(--space-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 1023px) {
+  .passport__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

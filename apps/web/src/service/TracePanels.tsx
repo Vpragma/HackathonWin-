@@ -125,7 +125,7 @@ export function TraceJournal({ traceId }: { traceId: string }) {
                     <td>{word("journal.events", e.event)}</td>
                     <td className="journal__tool">{e.tool ?? ""}</td>
                     <td className="journal__result">
-                      <BankText value={e.result_brief ?? ""} />
+                      <BankText value={stateWord(e.result_brief ?? "")} />
                     </td>
                     <td>{word("journal.statuses", e.status ?? "ok")}</td>
                     <td className="num">{e.duration_ms ? t("why.step_duration", { duration: String(e.duration_ms) }) : ""}</td>
@@ -137,6 +137,12 @@ export function TraceJournal({ traceId }: { traceId: string }) {
       ) : null}
     </div>
   );
+}
+
+/** Состояние запроса в журнале — по-русски («understanding» → «Понимаю запрос»); остальное — как записано. */
+function stateWord(brief: string): string {
+  const key = `journal.states.${brief}`;
+  return /^[a-z_]+$/.test(brief) && hasText(key) ? t(key) : brief;
 }
 
 const LABEL = /(\[[A-ZА-ЯЁ_]+_\d+\])/;
@@ -181,31 +187,48 @@ export function ModelView({ traceId }: { traceId: string }) {
                 {t("model_view.model", { model: x.model })}
                 {x.tokens_in != null ? `, ${t("model_view.tokens", { tokens_in: String(x.tokens_in), tokens_out: String(x.tokens_out ?? 0) })}` : ""}
               </p>
-              {(x.messages ?? []).map((m, i) => (
-                <div key={i} className="model-view__msg" data-role={m.role}>
-                  <p className="model-view__role">{word("model_view.roles", m.role)}</p>
-                  <p className="model-view__text">
-                    <Labelled text={m.text ?? ""} />
-                  </p>
-                </div>
-              ))}
+              {(x.messages ?? [])
+                .filter((m) => (m.text ?? "").trim() || (m.tool_calls ?? []).length)
+                .map((m, i) => (
+                  <div key={i} className="model-view__msg" data-role={m.role}>
+                    <p className="model-view__role">{word("model_view.roles", m.role)}</p>
+                    {(m.text ?? "").trim() ? (
+                      <p className="model-view__text">
+                        <Labelled text={m.text ?? ""} />
+                      </p>
+                    ) : null}
+                    {(m.tool_calls ?? []).length ? (
+                      <p className="model-view__meta">
+                        {t("model_view.tool_calls")}: {(m.tool_calls ?? []).map((c) => String((c as { name?: unknown }).name ?? "")).join(", ")}
+                      </p>
+                    ) : null}
+                  </div>
+                ))}
               {x.tools?.length ? (
                 <p className="model-view__meta">
                   {t("model_view.tools")}: {x.tools.join(", ")}
                 </p>
               ) : null}
-              {x.response_text ? (
+              {x.response_text || (x.response_tool_calls ?? []).length ? (
                 <div className="model-view__msg" data-role="assistant">
                   <p className="model-view__role">{t("model_view.response")}</p>
-                  <p className="model-view__text">
-                    <Labelled text={x.response_text} />
-                  </p>
+                  {x.response_text ? (
+                    <p className="model-view__text">
+                      <Labelled text={x.response_text} />
+                    </p>
+                  ) : null}
+                  {(x.response_tool_calls ?? []).length ? (
+                    <p className="model-view__meta">
+                      {t("model_view.tool_calls")}: {(x.response_tool_calls ?? []).map((c) => String((c as { name?: unknown }).name ?? "")).join(", ")}
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
             </section>
           ))
         : null}
       <p className="model-view__meta">{t("model_view.labels_note")}</p>
+      <p className="model-view__meta">{t("model_view.system_hidden")}</p>
     </div>
   );
 }

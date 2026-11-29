@@ -10,6 +10,7 @@ import type { ChatTurn } from "../chat/useChat";
 import type { AgentResponse } from "../contracts/agent_response";
 import type { Document } from "../contracts/bank";
 import { SessionProvider } from "../session/SessionProvider";
+import { upcomingRows } from "../home/Dashboard";
 import { detailRows } from "../sign/DocDetails";
 import { t } from "../texts";
 import { kop, monthBounds, monthsBack } from "./num";
@@ -165,6 +166,20 @@ describe("график и карточки в ответе помощника (�
     expect(screen.getByRole("link", { name: /Открыть аналитику/ })).toHaveAttribute("href", "/analytics");
     // итог текстом остаётся: график его не заменяет
     expect(screen.getByText(/на поездки больше на/)).toBeInTheDocument();
+  });
+});
+
+describe("главный экран: платёж по кредиту в «Ближайших платежах»", () => {
+  it("кредит и обязательные платежи — одной лентой по датам; закрытый кредит и оплаченное не показываются", () => {
+    const obligations = [
+      { id: "o1", kind: "tax", title: "Подоходный налог", amount: "325.00", currency: "BYN", due_date: "2026-12-07", recipient_id: "cp", status: "upcoming" },
+      { id: "o2", kind: "fszn", title: "Взносы в ФСЗН", amount: "875.00", currency: "BYN", due_date: "2026-12-25", recipient_id: "cp", status: "upcoming" },
+      { id: "o3", kind: "tax", title: "Уже оплачено", amount: "1.00", currency: "BYN", due_date: "2026-12-01", recipient_id: "cp", status: "paid" },
+    ] as never[];
+    const loan = { id: "loan_1", status: "active", overdue: false, next_payment: { n: 17, due: "2026-12-15", payment: "587.56", principal: "528.49", interest: "59.07", balance: "3901.99", paid: false } };
+    const rows = upcomingRows(obligations, [loan, { ...loan, id: "loan_2", status: "closed" }] as never[]);
+    expect(rows.map((r) => r.id)).toEqual(["o1", "loan_1", "o2"]);
+    expect(rows[1]).toMatchObject({ title: t("dash.upcoming_loan"), amount: "587.56", loan: true });
   });
 });
 

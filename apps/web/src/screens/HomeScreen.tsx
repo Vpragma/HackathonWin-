@@ -22,7 +22,7 @@ export function HomeScreen() {
   const { turns, busy, send, overview, reloadOverview, bankChanged, refreshKey } = useShell();
   const narrow = useNarrow();
   const [view, setView] = useState<View>("assistant");
-  const { obligations, invoices } = useHomeExtras(refreshKey);
+  const { obligations, invoices, loans } = useHomeExtras(refreshKey);
   const ready = overview.status === "ready" ? overview.data : null;
 
   // Подсказки помощнику из данных банка: документ на подписи, последнее списание.
@@ -86,7 +86,7 @@ export function HomeScreen() {
           <>
             <AccountsCard accounts={ready.accounts} />
             <AwaitingCard documents={ready.documents} />
-            <UpcomingCard obligations={obligations} />
+            <UpcomingCard obligations={obligations} loans={loans} />
           </>
         ) : null}
       </aside>

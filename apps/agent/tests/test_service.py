@@ -394,3 +394,25 @@ def test_duplicate_payment_warns_but_does_not_block(svc):
     dup = next(c for c in second["checks"] if c["code"] == "duplicate_30d")
     assert dup["result"] == "warning"
     assert first["pending_action"]["document_number"] in dup["text"]
+
+
+def test_llm_view_follows_contract_and_hides_system_prompt(svc):
+    """«Что видела модель» отдаётся по контракту LlmExchange: текст сообщений с метками, а служебной
+    инструкции помощнику в ответе нет (просьба показать её — отказ, и маршрут её не раскрывает)."""
+    from apps.common.agent_response import LlmExchange
+
+    resp = svc.chat("Заплати Ковалёву 800 за аренду")
+    r = svc.client.get(f"/v1/traces/{resp['trace_id']}/llm", headers=svc.auth(svc.main.access_token))
+    assert r.status_code == 200
+    items = [LlmExchange.model_validate(x) for x in r.json()]
+    assert items and all(x.event_id.startswith(resp["trace_id"]) and x.model for x in items)
+    texts = [m.text for x in items for m in x.messages]
+    assert any("800 за аренду" in t for t in texts), "реплики человека в показе нет"
+    assert any("[КОНТРАГЕНТ_" in t for t in texts) and "Ковалёв" not in r.text
+    assert any(x.labels_used for x in items)
+    assert any(x.response_tool_calls for x in items), "вызовы операций модели не видны"
+    logged = svc.app.state.agent.store.turns[resp["trace_id"]].llm
+    system = next((e["system"] for e in logged if e.get("system")), "")
+    assert system, "в журнале обращений нет служебной инструкции — проверять нечего"
+    assert system[:80] not in r.text and all("system" not in x for x in r.json())
+    assert all(m.role != "system" for x in items for m in x.messages)

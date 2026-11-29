@@ -2,15 +2,39 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError } from "../api/errors";
 import type { PaymentPassport } from "../contracts/agent_response";
-import type { DocStatus } from "../contracts/bank";
+import type { DocStatus, Document } from "../contracts/bank";
 import { BankText } from "../components/BankText";
 import { StatusBadge } from "../components/StatusBadge";
 import { formatDate, formatTime } from "../format/date";
+import { formatIban } from "../format/iban";
+import { formatMoney } from "../format/money";
 import { useSession } from "../session/SessionProvider";
 import { hasAgentText, hasText, t, tAgent } from "../texts";
 import { ChecksList } from "../chat/Answer";
 
 const when = (iso?: string | null) => (iso ? t("sign.path_time", { date: formatDate(iso), time: formatTime(iso) }) : "—");
+
+const LABEL_RE = /\[(КОНТРАГЕНТ|УНП)_\d+\]/g;
+
+/**
+ * Имена вместо меток — только там, где это однозначно: в паспорте встретилась одна метка контрагента (или УНП),
+ * и у документа банка один получатель. Помощник паспорт отдаёт обезличенным (в журнале и у модели — метки),
+ * настоящие имена интерфейс берёт у банка по пропуску человека. Неоднозначные метки остаются метками.
+ */
+export function labelResolver(passport: PaymentPassport, doc: Document | null): (text: string | null | undefined) => string {
+  const found = new Map<string, Set<string>>();
+  for (const m of JSON.stringify(passport).matchAll(LABEL_RE)) {
+    if (!found.has(m[1])) found.set(m[1], new Set());
+    found.get(m[1])?.add(m[0]);
+  }
+  const map = new Map<string, string>();
+  const one = (kind: string) => (found.get(kind)?.size === 1 ? [...(found.get(kind) ?? [])][0] : null);
+  const cp = one("КОНТРАГЕНТ");
+  if (cp && doc?.payee?.name) map.set(cp, doc.payee.name);
+  const unp = one("УНП");
+  if (unp && doc?.payee?.unp) map.set(unp, doc.payee.unp);
+  return (text) => (text ?? "").replace(LABEL_RE, (label) => map.get(label) ?? label);
+}
 
 /**
  * Паспорт платежа (work/DESIGN.md, 6.15): одна страница для разбора — кто попросил, как понял, что сделал, какие
@@ -21,10 +45,16 @@ export function PassportScreen() {
   const { id = "" } = useParams();
   const [state, setState] = useState<{ status: "loading" } | { status: "error" } | { status: "ready"; value: PaymentPassport }>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const [doc, setDoc] = useState<Document | null>(null);
 
   useEffect(() => {
     if (!session) return;
     let alive = true;
+    // Настоящие имена и счета — из документа банка; не ответил банк — паспорт остаётся с метками.
+    api.bank.getDocument(session.access_token, id).then(
+      (value) => alive && setDoc(value),
+      () => alive && setDoc(null),
+    );
     api.agent.getPassport(session.access_token, id).then(
       (value) => alive && setState({ status: "ready", value }),
       (err: unknown) => {
@@ -42,6 +72,7 @@ export function PassportScreen() {
   const p = state.status === "ready" ? state.value : null;
   const manual = p?.created_via === "web";
   const status = (p?.status ?? "DRAFT") as DocStatus;
+  const named = p ? labelResolver(p, doc) : (text: string | null | undefined) => text ?? "";
 
   return (
     <div className="page">
@@ -69,7 +100,50 @@ export function PassportScreen() {
             </header>
             <p className="passport__meta">{t("passport.generated_at", { date: formatDate(p.generated_at), time: formatTime(p.generated_at) })}</p>
             <p className="passport__meta">{t("passport.model_note")}</p>
-            <dl className="passport__rows">
+            {doc ? (
+              <section className="card passport__payment" aria-label={t("passport.payment_title")}>
+                <h2 className="card__title">{t("passport.payment_title")}</h2>
+                <dl className="passport__grid">
+                  {doc.payee?.name ? (
+                    <div>
+                      <dt>{t("passport.payee")}</dt>
+                      <dd>
+                        <BankText value={doc.payee.name} />
+                        {doc.payee.unp ? <span className="passport__sub num">{t("home.client_unp", { unp: doc.payee.unp })}</span> : null}
+                      </dd>
+                    </div>
+                  ) : null}
+                  {doc.amount ? (
+                    <div>
+                      <dt>{t("passport.amount")}</dt>
+                      <dd className="num passport__amount">{formatMoney(doc.amount, doc.currency ?? "BYN")}</dd>
+                    </div>
+                  ) : null}
+                  {doc.payee?.iban ? (
+                    <div>
+                      <dt>{t("passport.payee_account")}</dt>
+                      <dd className="iban">{formatIban(doc.payee.iban)}</dd>
+                    </div>
+                  ) : null}
+                  {doc.payer?.iban ? (
+                    <div>
+                      <dt>{t("passport.payer_account")}</dt>
+                      <dd className="iban">{formatIban(doc.payer.iban)}</dd>
+                    </div>
+                  ) : null}
+                  {doc.fields?.purpose ? (
+                    <div className="passport__wide">
+                      <dt>{t("passport.purpose")}</dt>
+                      <dd>
+                        <BankText value={doc.fields.purpose} />
+                      </dd>
+                    </div>
+                  ) : null}
+                </dl>
+                <p className="passport__sub">{t("passport.names_note")}</p>
+              </section>
+            ) : null}
+            <dl className="passport__rows card">
               {manual ? (
                 <div className="passport__row">
                   <dt>{t("passport.created_via")}</dt>
@@ -89,7 +163,7 @@ export function PassportScreen() {
                       )}
                       {p.user_message ? (
                         <blockquote className="passport__quote">
-                          <BankText value={p.user_message} />
+                          <BankText value={named(p.user_message)} />
                         </blockquote>
                       ) : null}
                     </dd>
@@ -100,7 +174,7 @@ export function PassportScreen() {
                       <BankText value={p.understood_as || "—"} />
                       {(p.assumptions ?? []).map((a, i) => (
                         <p key={i} className="passport__sub">
-                          <BankText value={a.text} />
+                          <BankText value={named(a.text)} />
                         </p>
                       ))}
                     </dd>
@@ -111,7 +185,7 @@ export function PassportScreen() {
                       <ol className="passport__steps">
                         {(p.steps ?? []).map((s) => (
                           <li key={s.id}>
-                            <span className="passport__step-title">{s.title || s.operation}</span> <BankText value={s.brief} /> <span className="num passport__sub">{formatTime(s.started_at)}</span>
+                            <span className="passport__step-title">{s.title || s.operation}</span> <BankText value={named(s.brief)} /> <span className="num passport__sub">{formatTime(s.started_at)}</span>
                           </li>
                         ))}
                       </ol>
@@ -127,10 +201,10 @@ export function PassportScreen() {
                       {(p.facts ?? []).map((f) => (
                         <tr key={f.id}>
                           <th scope="row">
-                            <BankText value={f.label} />
+                            <BankText value={named(f.label)} />
                           </th>
                           <td className="amount-col num">
-                            {f.value}
+                            {named(f.value)}
                             {f.unit ? ` ${f.unit}` : ""}
                           </td>
                           <td className="why-details__source">{t(`route.sources.${f.source ?? "bank"}`)}</td>
@@ -142,7 +216,7 @@ export function PassportScreen() {
               </div>
               <div className="passport__row">
                 <dt>{t("passport.checks")}</dt>
-                <dd>{(p.checks ?? []).length ? <ChecksList checks={p.checks ?? []} title={t("passport.checks")} /> : "—"}</dd>
+                <dd>{(p.checks ?? []).length ? <ChecksList checks={(p.checks ?? []).map((c) => ({ ...c, text: named(c.text) }))} title={t("passport.checks")} /> : "—"}</dd>
               </div>
               <div className="passport__row">
                 <dt>{t("passport.signed_by")}</dt>
