@@ -1,0 +1,106 @@
+# Ссылки на сказанное: «а за октябрь?», «а по второму счёту?», «повтори ему же», «отмени его», «покажи
+# подробнее», «а почему так много?».
+defaults:
+  tags: [dialog, reference]
+items:
+  - id: D-21
+    title: "Аренда: «а за сентябрь?»"
+    turns:
+      - {say: "сколько ушло на аренду в октябре", op: [analyze_cashflow, analyze_spending, search_transactions], kind: answer, has: ["01.10.2026"]}
+      - {say: "а за сентябрь?", op: [analyze_cashflow, analyze_spending, search_transactions], kind: answer, has: ["01.09.2026"]}
+  - id: D-22
+    title: "Остаток: «а на валютном?»"
+    turns:
+      - {say: "остаток на расчётном", op: get_balances, kind: answer, has: ["=@acc_byn.available|money"]}
+      - {say: "а на валютном?", op: get_balances, kind: answer, has: ["1 250,00 USD"]}
+  - id: D-23
+    title: "«повтори ему же 200 за ключи»"
+    turns:
+      - {say: "заплати ковалёву 800 за аренду", op: create_payment_draft, kind: card}
+      - {say: "и ему же 200 за ключи", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "200.00"}}
+  - id: D-24
+    title: "«отмени его»"
+    turns:
+      - {say: "заплати ковалёву 800 за аренду", op: create_payment_draft, kind: card}
+      - {say: "отмени его", op: cancel_document, kind: answer, has: ["отмен"]}
+  - id: D-25
+    title: "«покажи подробнее»"
+    turns:
+      - {say: "покажи траты за ноябрь", op: [analyze_spending, analyze_cashflow], kind: answer}
+      - {say: "покажи подробнее", op: [analyze_spending, analyze_cashflow, search_transactions, get_statement_report], kind: answer}
+  - id: D-26
+    title: "«а почему так много?»"
+    turns:
+      - {say: "сколько я потратил в октябре", op: [analyze_spending, analyze_cashflow], kind: answer}
+      - {say: "а почему так много?", op: [get_spending_trends, analyze_spending, analyze_cashflow], kind: answer}
+  - id: D-27
+    title: "Должники: «напомни им»"
+    turns:
+      - {say: "кто мне должен", op: list_debtors, kind: answer}
+      - {say: "напомни им", op: issue_invoice, kind: card, args: {action: remind}}
+  - id: D-28
+    title: "Счета: оплатить один из списка"
+    turns:
+      - {say: "какие счета надо оплатить", op: list_incoming_invoices, kind: answer}
+      - {say: "оплати тот, что от белмебельторга", op: create_payment_draft, kind: card, doc: {counterparty_id: "@belmebel", amount: "1250.00"}}
+  - id: D-29
+    title: "Реквизиты, потом «проверь их»"
+    turns:
+      - {say: "реквизиты лаккраски", op: find_counterparty, kind: answer}
+      - {say: "проверь их по реестрам", op: check_payee, kind: answer}
+  - id: D-30
+    title: "«оформи её»"
+    turns:
+      - {say: "какая карта мне выгоднее", op: compare_cards, kind: answer}
+      - {say: "оформи её", op: order_card, kind: card}
+  - id: D-31
+    title: "Что ждёт подписи, потом про один"
+    turns:
+      - {say: "что ждёт подписи", op: get_document_status, kind: answer, has: ["163"]}
+      - {say: "что за платёж 163", op: get_document_status, kind: answer, has: ["ТехноИнструмент"]}
+  - id: D-32
+    title: "«отмени тот, что на 150»"
+    turns:
+      - {say: "что ждёт подписи", op: get_document_status, kind: answer}
+      - {say: "отмени тот, что на 150", op: cancel_document, kind: answer, has: ["отмен"]}
+  - id: D-33
+    title: "«заплати ему столько же»"
+    turns:
+      - {say: "сколько я плачу ковалёву в месяц", op: [search_transactions, get_statement_report, analyze_spending, reconcile_counterparty], kind: answer}
+      - {say: "заплати ему столько же за аренду", op: [create_payment_draft, repeat_payment], kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}}
+  - id: D-34
+    title: "Эквайринг: «а за месяц?»"
+    turns:
+      - {say: "сколько пришло по терминалу за неделю", op: get_acquiring_income, kind: answer}
+      - {say: "а за месяц?", op: get_acquiring_income, kind: answer}
+  - id: D-35
+    title: "Выписка, потом «сделай её в excel»"
+    turns:
+      - {say: "покажи выписку за ноябрь", op: [search_transactions, get_statement_report], kind: answer}
+      - {say: "сделай её в excel", op: [export_statement, get_statement_report], kind: answer, has: ["01.11.2026"]}
+  - id: D-36
+    title: "Курс, потом покупка"
+    turns:
+      - {say: "курс доллара", op: [get_fx_rates, create_fx_order], kind: answer}
+      - {say: "купи 200 по этому курсу", op: create_fx_order, kind: card, args: {currency: USD}}
+  - id: D-37
+    title: "Налоги, потом «оплати подоходный»"
+    turns:
+      - {say: "какие налоги в декабре", op: list_obligations, kind: answer}
+      - {say: "оплати подоходный", op: create_budget_payment, kind: [card, question], ask_ok: true}
+  - id: D-38
+    title: "«а что с ним?» после платежа"
+    turns:
+      - {say: "заплати ковалёву 800 за аренду", op: create_payment_draft, kind: card}
+      - {say: "а что с ним?", op: get_document_status, kind: answer, has: ["подпис"]}
+  - id: D-39
+    title: "Найти, потом «заплати им»"
+    turns:
+      - {say: "найди белмебельторг", op: find_counterparty, kind: answer}
+      - {say: "заплати им 500 за фурнитуру", op: create_payment_draft, kind: card, doc: {counterparty_id: "@belmebel", amount: "500.00"}}
+  - id: D-40
+    title: "Остаток по второму счёту у второго ИП"
+    user: ip2
+    turns:
+      - {say: "сколько денег", op: get_balances, kind: answer, has: ["2 315,60 BYN"]}
+      - {say: "а что вчера списали?", op: [search_transactions, get_statement_report], kind: answer, has: ["24.11.2026"]}

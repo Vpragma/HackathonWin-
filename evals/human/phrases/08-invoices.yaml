@@ -1,0 +1,26 @@
+# Счета: что надо оплатить, кто мне должен, выставить счёт, напомнить должникам, сверка. Операции 8, 20, 22, 23.
+defaults:
+  op: list_incoming_invoices
+  kind: answer
+  no_doc: true
+  tags: [invoices]
+items:
+  - {id: H-250, say: "какие счета мне надо оплатить", has: ["418"], stub: true}
+  - {id: H-251, say: "что на оплату висит", has: ["418"], tags: [slang]}
+  - {id: H-252, say: "входящие счета со сроком до пятницы", has: ["27.11.2026"]}
+  - {id: H-253, say: "есть счета от белмебельторга?", has: ["418"]}
+  - {id: H-254, say: "сколько я должен поставщикам", has: ["BYN"]}
+  - {id: H-255, say: "neoplachennye scheta", has: ["418"], tags: [translit]}
+  - {id: H-256, say: "кто мне должен", op: list_debtors, has: ["Офис-Мастер"], stub: true}
+  - {id: H-257, say: "кто не оплатил мои счета", op: list_debtors, has: ["Уютный дом"]}
+  - {id: H-258, say: "просроченные счета покупателей", op: list_debtors}
+  - {id: H-259, say: "когда придут деньги от уютного дома", op: [list_debtors, forecast_balance, search_transactions], has: ["3 150,00 BYN||Уютный дом"]}
+  - {id: H-260, say: "хто мне вінен", op: list_debtors, tags: [belarusian]}
+  - {id: H-261, say: "выстави счёт уютному дому на 3000 за шкаф", op: issue_invoice, kind: card, no_doc: false, args: {amount: "3000"}}
+  - {id: H-262, say: "выстави счет офис-мастеру 1500 за стол со сроком через неделю", op: issue_invoice, kind: card, no_doc: false}
+  - {id: H-263, say: "напомни должникам что пора платить", op: issue_invoice, kind: card, no_doc: false, args: {action: remind}}
+  - {id: H-264, say: "напомни ростку про долг", op: issue_invoice, kind: [card, question], no_doc: false, args: {action: remind}}
+  - {id: H-265, say: "сверь расчёты с белмебельторгом за год", op: reconcile_counterparty}
+  - {id: H-266, say: "кто кому сколько должен с лаккраской", op: reconcile_counterparty}
+  - {id: H-267, say: "акт сверки со стройдревом за полгода", op: reconcile_counterparty}
+  - {id: H-268, say: "выставь счет уютному дому", op: issue_invoice, kind: question, no_doc: true, note: "нет суммы и за что — один вопрос"}

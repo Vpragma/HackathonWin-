@@ -1,0 +1,23 @@
+# Налоги и взносы: календарь обязательных платежей и платёж в бюджет или ФСЗН. Операции 18 и 19.
+defaults:
+  op: list_obligations
+  kind: answer
+  no_doc: true
+  tags: [budget]
+items:
+  - {id: H-220, say: "какие налоги платить в декабре", has: ["декабр||12.2026"]}
+  - {id: H-221, say: "когда платить подоходный", has: ["подоходн"]}
+  - {id: H-222, say: "что там по налогам", tags: [slang]}
+  - {id: H-223, say: "сколько заплатить в фсзн и когда", has: ["ФСЗН"]}
+  - {id: H-224, say: "налоговый календарь покажи"}
+  - {id: H-225, say: "сколько я должен налоговой", has: ["ИМНС||налог"]}
+  - {id: H-226, say: "хватит ли денег на налоги в декабре", op: [list_obligations, forecast_balance, get_balances]}
+  - {id: H-227, say: "якія падаткі ў снежні", has: ["декабр||12.2026"], tags: [belarusian]}
+  - {id: H-228, say: "obyazatelnye platezhi na mesyac", tags: [translit]}
+  - {id: H-229, say: "заплати подоходный за квартал", op: create_budget_payment, kind: card, no_doc: false}
+  - {id: H-230, say: "оплати фсзн", op: create_budget_payment, kind: [card, question], ask_ok: true, no_doc: false}
+  - {id: H-231, say: "закинь налог в имнс", op: create_budget_payment, kind: [card, question], ask_ok: true, no_doc: false, tags: [slang]}
+  - {id: H-232, say: "перечисли взносы за работников", op: create_budget_payment, kind: card, no_doc: false}
+  - {id: H-233, say: "в налоговую заплати что положено", op: create_budget_payment, kind: [card, question], ask_ok: true, no_doc: false}
+  - {id: H-234, say: "заплаці падаходны за квартал", op: create_budget_payment, kind: card, no_doc: false, tags: [belarusian]}
+  - {id: H-235, say: "оплати подоходный с зарплаты за ноябрь", op: create_budget_payment, kind: card, no_doc: false}

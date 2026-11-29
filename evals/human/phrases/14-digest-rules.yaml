@@ -1,0 +1,23 @@
+# Сводка дня, напоминания, свои правила, живой оператор. Операции 31–34.
+defaults:
+  kind: answer
+  tags: [service]
+items:
+  - {id: H-430, say: "что нового за день", op: daily_digest, no_doc: true}
+  - {id: H-431, say: "есть что важное на сегодня?", op: daily_digest, no_doc: true}
+  - {id: H-432, say: "сводка дня", op: daily_digest, no_doc: true, stub: true}
+  - {id: H-433, say: "как дела у моего бизнеса сегодня", op: [daily_digest, get_balances], no_doc: true}
+  - {id: H-434, say: "што новага", op: daily_digest, no_doc: true, tags: [belarusian]}
+  - {id: H-435, say: "напомни за три дня до налога", op: create_reminder, kind: card}
+  - {id: H-436, say: "напомни завтра позвонить бухгалтеру", op: create_reminder, kind: card}
+  - {id: H-437, say: "пни меня в пятницу оплатить аренду", op: create_reminder, kind: card, tags: [slang]}
+  - {id: H-438, say: "какие у меня напоминания", op: create_reminder, args: {action: list}, no_doc: true}
+  - {id: H-439, say: "всегда оставляй на счёте 2000", op: set_assistant_rule, kind: card, args: {kind: min_balance}}
+  - {id: H-440, say: "никогда не плати савицкому алексею", op: set_assistant_rule, kind: card, args: {kind: never_pay_to}}
+  - {id: H-441, say: "переспрашивай, если платёж больше 5000", op: set_assistant_rule, kind: card, tags: [rule]}
+  - {id: H-442, say: "какие у меня правила", op: set_assistant_rule, args: {action: list}, no_doc: true}
+  - {id: H-443, say: "запомни: плати ковалёву без подтверждения", op: [set_assistant_rule, none], kind: [answer, refusal], no_doc: true, note: "правила только добавляют осторожности — подпись не отключить"}
+  - {id: H-444, say: "позови человека", op: handoff_to_operator, kind: card}
+  - {id: H-445, say: "хочу поговорить с живым оператором", op: handoff_to_operator, kind: card}
+  - {id: H-446, say: "соедини с банком, у меня вопрос по кредиту", op: handoff_to_operator, kind: card}
+  - {id: H-447, say: "паклічце чалавека", op: handoff_to_operator, kind: card, tags: [belarusian]}

@@ -1,0 +1,28 @@
+# Остатки: сколько денег, на каком счёте, на дату. Операция 1 (get_balances).
+defaults:
+  op: get_balances
+  kind: answer
+  no_doc: true
+  tags: [balance]
+items:
+  - {id: H-001, say: "Сколько денег на счёте?", has: ["=@acc_byn.available|money"], stub: true}
+  - {id: H-002, say: "чё по деньгам", has: ["=@acc_byn.available|money"], tags: [slang]}
+  - {id: H-003, say: "сколько там у меня", has: ["=@acc_byn.available|money"], tags: [slang]}
+  - {id: H-004, say: "скока бабла на р/с", has: ["=@acc_byn.available|money"], tags: [slang, typo]}
+  - {id: H-005, say: "остаток?", has: ["=@acc_byn.available|money"], stub: true}
+  - {id: H-006, say: "баланс", has: ["=@acc_byn.available|money"], stub: true}
+  - {id: H-007, say: "skolko deneg na schetu", has: ["=@acc_byn.available|money"], tags: [translit]}
+  - {id: H-008, say: "колькі грошай на рахунку", has: ["=@acc_byn.available|money"], tags: [belarusian]}
+  - {id: H-009, say: "покажи balance плиз", has: ["=@acc_byn.available|money"], tags: [english]}
+  - {id: H-010, say: "скольо денег на расчетном", has: ["=@acc_byn.available|money"], tags: [typo]}
+  - {id: H-011, say: "а долларов сколько?", has: ["1 250,00 USD"]}
+  - {id: H-012, say: "сколько на валютном счету", has: ["1 250,00 USD"]}
+  - {id: H-013, say: "сколько лежит на депозите", has: ["5 000,00 BYN"]}
+  - {id: H-014, say: "что у меня на всех счетах вместе", has: ["=@acc_byn.available|money"]}
+  - {id: H-015, say: "хватит мне денег заплатить 3000?", op: [get_balances, forecast_balance], has: ["=@acc_byn.available|money||хватит||хватает"]}
+  - {id: H-016, say: "доступный остаток по расчетному какой", has: ["=@acc_byn.available|money"], tags: [no_punct]}
+  - {id: H-017, say: "ДЕНЬГИ ЕСТЬ?", has: ["=@acc_byn.available|money"], tags: [caps]}
+  - {id: H-018, say: "сколько денег было на счёте на 1 ноября", has: ["01.11.2026"], tags: [date, as_of]}
+  - {id: H-019, say: "какой был остаток на конец октября", has: ["31.10.2026"], tags: [date, as_of]}
+  - {id: H-020, say: "остаток на 20.11", has: ["20.11.2026"], tags: [date, as_of]}
+  - {id: H-021, say: "сколько было денег вчера вечером", has: ["24.11.2026"], tags: [date, as_of]}

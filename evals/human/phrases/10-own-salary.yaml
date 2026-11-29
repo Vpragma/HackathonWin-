@@ -1,0 +1,18 @@
+# Перевод себе и зарплата. Операции 16 и 17.
+defaults:
+  kind: card
+  tags: [own]
+items:
+  - {id: H-310, say: "переведи себе на карту 2000", op: create_own_transfer, doc: {amount: "2000.00"}}
+  - {id: H-311, say: "скинь мне на карту пятихатку", op: create_own_transfer, doc: {amount: "500.00"}, tags: [slang, amount_words]}
+  - {id: H-312, say: "кинь себе 1500 на жизнь", op: create_own_transfer, doc: {amount: "1500.00"}, tags: [slang]}
+  - {id: H-313, say: "выведи 3000 в личный доход", op: create_own_transfer, doc: {amount: "3000.00"}}
+  - {id: H-314, say: "перекинь 1000 на свой счёт в долларах", op: [create_own_transfer, create_fx_order], kind: [card, question, answer], ask_ok: true, note: "BYN на счёт в USD — это покупка валюты"}
+  - {id: H-315, say: "перакінь сабе на картку 1000", op: create_own_transfer, doc: {amount: "1000.00"}, tags: [belarusian]}
+  - {id: H-316, say: "переведи себе на карту", op: create_own_transfer, kind: question, no_doc: true, note: "суммы нет"}
+  - {id: H-317, say: "выплати зарплату как в прошлом месяце", op: create_salary_payment}
+  - {id: H-318, say: "зарплату сотрудникам за ноябрь", op: create_salary_payment}
+  - {id: H-319, say: "выплати зп", op: create_salary_payment, tags: [slang]}
+  - {id: H-320, say: "выплаці заробак супрацоўнікам", op: create_salary_payment, tags: [belarusian]}
+  - {id: H-321, say: "сколько я плачу зарплаты в месяц", op: [analyze_cashflow, search_transactions, analyze_spending], kind: answer, no_doc: true}
+  - {id: H-322, say: "zarplata za noyabr", op: create_salary_payment, tags: [translit]}

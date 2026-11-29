@@ -1,0 +1,23 @@
+# Повтор платежа, расписание, пакет по счетам. Операции 13, 14, 15.
+defaults:
+  kind: card
+  tags: [repeat]
+items:
+  - {id: H-190, say: "повтори аренду как в октябре", op: repeat_payment, doc: {counterparty_id: "@kovalev", amount: "800.00"}}
+  - {id: H-191, say: "повтори последний платёж ковалёву", op: repeat_payment, doc: {counterparty_id: "@kovalev", amount: "800.00"}}
+  - {id: H-192, say: "сделай как в прошлый раз бухгалтерам", op: [repeat_payment, create_payment_draft], doc: {counterparty_id: "@cp_buhprofi", amount: "250.00"}}
+  - {id: H-193, say: "как обычно за интернет", op: [repeat_payment, create_payment_draft], doc: {counterparty_id: "@cp_svyaz", amount: "64.90"}, tags: [slang]}
+  - {id: H-194, say: "паўтары аплату арэнды", op: repeat_payment, doc: {counterparty_id: "@kovalev", amount: "800.00"}, tags: [belarusian]}
+  - {id: H-195, say: "повтори платёж ковалёву но на 900", op: repeat_payment, doc: {counterparty_id: "@kovalev", amount: "900.00"}}
+  - {id: H-196, say: "по шаблону аренда", op: [repeat_payment, create_payment_draft], doc: {counterparty_id: "@kovalev", amount: "800.00"}}
+  - {id: H-197, say: "povtori arendu", op: repeat_payment, doc: {counterparty_id: "@kovalev"}, tags: [translit]}
+  - {id: H-198, say: "плати аренду ковалёву каждый месяц 5-го числа по 800", op: schedule_payment, args: {day: 5}, tags: [schedule]}
+  - {id: H-199, say: "поставь автоплатёж за интернет каждый месяц 10 числа", op: schedule_payment, args: {day: 10}, tags: [schedule]}
+  - {id: H-200, say: "запланируй платеж ковалёву 800 на 1 декабря за аренду", op: schedule_payment, tags: [schedule, date]}
+  - {id: H-201, say: "сними автоплатёж аренды", op: schedule_payment, args: {action: cancel}, tags: [schedule]}
+  - {id: H-202, say: "каждую неделю по понедельникам 100 савицкому олегу за доставку", op: schedule_payment, kind: [card, question, answer], ask_ok: true, tags: [schedule], note: "по неделям расписания нет — сказать, что есть: каждый месяц"}
+  - {id: H-203, say: "оплати всё со сроком до пятницы но оставь 2000", op: create_payment_batch, tags: [batch]}
+  - {id: H-204, say: "закрой все счета на этой неделе", op: [create_payment_batch, list_incoming_invoices], kind: [card, answer, question], ask_ok: true, tags: [batch], note: "«закрой счета» — оплатить входящие, а не закрыть счёт в банке"}
+  - {id: H-205, say: "оплати их все сразу", before: ["какие счета мне надо оплатить?"], op: create_payment_batch, tags: [batch, reference]}
+  - {id: H-206, say: "оплати всё что горит до конца месяца", op: create_payment_batch, tags: [batch, slang]}
+  - {id: H-207, say: "сделай пакет платежей по счетам до 30-го", op: create_payment_batch, tags: [batch]}

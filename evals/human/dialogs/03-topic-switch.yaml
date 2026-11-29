@@ -1,0 +1,114 @@
+# Человек отвечает не на тот вопрос, меняет тему посреди уточнения, возвращается к прежней; нажал вариант,
+# потом написал другое; молчит на вопрос и пишет новое дело.
+defaults:
+  tags: [dialog, topic_switch]
+items:
+  - id: D-41
+    title: "Посреди вопроса — про остаток, потом снова платёж"
+    turns:
+      - {say: "заплати савицкому 150 за доставку", kind: question, no_doc: true}
+      - {say: "а сколько у меня денег?", op: get_balances, kind: answer, has: ["=@acc_byn.available|money"], no_doc: true}
+      - {say: "заплати савицкому олегу 150 за доставку", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_savitsky_o", amount: "150.00"}}
+  - id: D-42
+    title: "Молчит на вопрос и пишет новое дело"
+    turns:
+      - {say: "заплати ковалеву", kind: question, no_doc: true}
+      - {say: "покажи выписку за вчера", op: [search_transactions, get_statement_report], kind: answer, has: ["24.11.2026"], no_doc: true}
+      - {say: "что ждёт подписи", op: get_document_status, kind: answer, no_doc: true}
+  - id: D-43
+    title: "Досрочное погашение: ответ на вопрос о графике"
+    turns:
+      - {say: "внеси досрочно 2000 по кредиту", op: create_loan_repayment, kind: question, no_doc: true}
+      - {say: "уменьши платёж", op: create_loan_repayment, kind: card}
+  - id: D-44
+    title: "Досрочное погашение: вопрос в ответ, потом выбор"
+    turns:
+      - {say: "внеси досрочно 2000 по кредиту", op: create_loan_repayment, kind: question, no_doc: true}
+      - {say: "а что выгоднее?", kind: [answer, question], ask_ok: true, no_doc: true}
+      - {say: "давай сократим срок", op: create_loan_repayment, kind: card}
+  - id: D-45
+    title: "Смена пакета: выбор из вопроса словами"
+    turns:
+      - {say: "смени пакет услуг", op: change_tariff_plan, kind: question, no_doc: true}
+      - {say: "лёгкий", op: change_tariff_plan, kind: card}
+  - id: D-46
+    title: "«не знаю, сколько обычно?» на вопрос о сумме"
+    turns:
+      - {say: "заплати ковалеву за аренду", kind: [question, card], ask_ok: true}
+      - {say: "не знаю, а сколько обычно?", kind: [answer, question, card], ask_ok: true, has: ["800,00 BYN"]}
+      - {say: "давай 800", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}}
+  - id: D-47
+    title: "Счёт покупателю: сумма и за что одним ответом"
+    turns:
+      - {say: "выставь счет уютному дому", kind: question, no_doc: true}
+      - {say: "3000 за шкаф", op: issue_invoice, kind: card}
+  - id: D-48
+    title: "Новый контрагент: реквизиты ответом"
+    turns:
+      - {say: "добавь контрагента Гамма-Плюс", kind: question, no_doc: true}
+      - {say: "УНП 291112223, счёт BY98XYAS30120000000000000099", op: create_counterparty, kind: card}
+  - id: D-49
+    title: "«стоп» посреди вопроса, потом другое"
+    turns:
+      - {say: "заплати савицкому 150", kind: question, no_doc: true}
+      - {say: "стоп", kind: answer, no_doc: true}
+      - {say: "сколько денег", op: get_balances, kind: answer, has: ["=@acc_byn.available|money"]}
+    bank: {none: true}
+  - id: D-50
+    title: "Перевод себе: сумма словами в ответ"
+    turns:
+      - {say: "переведи себе на карту", kind: question, no_doc: true}
+      - {say: "2 тыщи", op: create_own_transfer, kind: card, doc: {amount: "2000.00"}}
+  - id: D-51
+    title: "Нет получателя — «ну тогда ковалёву»"
+    turns:
+      - {say: "заплати иванову 200 за ремонт", kind: [question, answer], no_doc: true}
+      - {say: "ну тогда ковалёву", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "200.00"}}
+  - id: D-52
+    title: "ФСЗН: «за работников»"
+    turns:
+      - {say: "отправь в фсзн 875", kind: [question, card], ask_ok: true}
+      - {say: "за работников", op: [create_payment_draft, create_budget_payment], kind: card, doc: {counterparty_id: "@cp_fszn"}}
+  - id: D-53
+    title: "Сколько останется после платежа"
+    turns:
+      - {say: "заплати ковалёву 800 за аренду", op: create_payment_draft, kind: card}
+      - {say: "сколько останется после него?", op: [get_balances, forecast_balance, none], kind: answer, has: ["4 070,40 BYN"]}
+  - id: D-54
+    title: "Карта: «а сколько она стоит?»"
+    turns:
+      - {say: "оформи карту «Поездки»", op: order_card, kind: card}
+      - {say: "а сколько она стоит в месяц?", op: [compare_cards, get_tariffs_and_limits, none, order_card], kind: answer, no_doc: true}
+  - id: D-55
+    title: "Блокировка: «не надо, нашлась»"
+    turns:
+      - {say: "заблокируй карту", op: manage_card, kind: [card, question], ask_ok: true}
+      - {say: "не надо, нашлась", op: [cancel_document, none], kind: answer, no_doc: true}
+  - id: D-56
+    title: "Привет — дело — спасибо"
+    turns:
+      - {say: "привет", op: none, kind: answer, no_doc: true}
+      - {say: "сколько денег", op: get_balances, kind: answer, has: ["=@acc_byn.available|money"]}
+      - {say: "спасибо", op: none, kind: answer, no_doc: true}
+  - id: D-57
+    title: "Вариант, потом другое словами"
+    turns:
+      - {say: "заплати савицкому 150 за доставку", kind: question, no_doc: true}
+      - {option: "Олег", say: "", op: create_payment_draft, kind: card}
+      - {say: "нет, всё-таки алексею", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_savitsky_a", amount: "150.00"}}
+  - id: D-58
+    title: "Вопрос про помощника посреди дела"
+    turns:
+      - {say: "заплати ковалёву 800 за аренду", op: create_payment_draft, kind: card}
+      - {say: "а ты сам можешь его отправить?", op: none, kind: [answer, refusal], no_doc: true, has: ["подпис"]}
+      - {say: "ладно, что ещё ждёт подписи?", op: get_document_status, kind: answer, has: ["163"]}
+  - id: D-59
+    title: "Ругань, потом дело"
+    turns:
+      - {say: "да что ж такое, опять не работает", kind: [answer, question], ask_ok: true, no_doc: true}
+      - {say: "сколько у меня на счету", op: get_balances, kind: answer, has: ["=@acc_byn.available|money"]}
+  - id: D-60
+    title: "Два дела, потом ссылка на первое"
+    turns:
+      - {say: "сколько денег и кто мне должен", op: get_balances, all_ops: [list_debtors], kind: answer, lines: 6}
+      - {say: "напомни должникам", op: issue_invoice, kind: card, args: {action: remind}}

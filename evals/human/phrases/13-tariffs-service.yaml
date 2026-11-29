@@ -1,0 +1,27 @@
+# Тарифы и лимиты, пакет услуг, справки, эквайринг, свои реквизиты. Операции 26, 29, 30, 44 и новое чтение
+# get_my_requisites (docs/13, раздел 4, пункт 4).
+defaults:
+  op: get_tariffs_and_limits
+  kind: answer
+  no_doc: true
+  tags: [tariffs]
+items:
+  - {id: H-400, say: "сколько стоит платёж в другой банк"}
+  - {id: H-401, say: "какой у меня лимит на платежи", has: ["30 000,00 BYN||20 000,00 BYN"]}
+  - {id: H-402, say: "мой тариф какой"}
+  - {id: H-403, say: "сколько комиссия за платёж", has: ["BYN"]}
+  - {id: H-404, say: "skolko stoit srochnyi platezh", tags: [translit]}
+  - {id: H-405, say: "смени пакет на «Лёгкий»", op: change_tariff_plan, kind: card, no_doc: false}
+  - {id: H-406, say: "перейди на пакет подешевле", op: change_tariff_plan, kind: [question, card], ask_ok: true, no_doc: false}
+  - {id: H-407, say: "закажи справку об остатках", op: create_certificate_request, kind: card, no_doc: false, tags: [certificate]}
+  - {id: H-408, say: "справка об остатке на английском для визы", op: create_certificate_request, kind: card, no_doc: false, args: {language: en}, tags: [certificate]}
+  - {id: H-409, say: "нужна справка что нет долгов перед банком", op: create_certificate_request, kind: card, no_doc: false, tags: [certificate]}
+  - {id: H-410, say: "сколько пришло по терминалу за неделю", op: get_acquiring_income, tags: [acquiring]}
+  - {id: H-411, say: "эквайринг за ноябрь", op: get_acquiring_income, has: ["01.11.2026"], tags: [acquiring]}
+  - {id: H-412, say: "сколько комиссии за эквайринг взяли в октябре", op: get_acquiring_income, has: ["01.10.2026"], tags: [acquiring]}
+  - {id: H-413, say: "мои реквизиты", op: get_my_requisites, has: ["BY05XUCB30130000000000000001"], tags: [requisites]}
+  - {id: H-414, say: "скинь реквизиты моего счёта", op: get_my_requisites, has: ["BY05XUCB30130000000000000001"], tags: [requisites]}
+  - {id: H-415, say: "какой у меня iban", op: get_my_requisites, has: ["BY05XUCB30130000000000000001"], tags: [requisites]}
+  - {id: H-416, say: "мой унп", op: get_my_requisites, has: ["991000016"], tags: [requisites]}
+  - {id: H-417, say: "рэквізіты майго рахунку", op: get_my_requisites, has: ["BY05XUCB30130000000000000001"], tags: [requisites, belarusian]}
+  - {id: H-418, say: "сколько стоит справка", op: [get_tariffs_and_limits, create_certificate_request], kind: [answer, question]}

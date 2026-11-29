@@ -1,0 +1,20 @@
+# Депозит, овердрафт и кредит. Операции 27, 28, 41, 42.
+defaults:
+  kind: card
+  tags: [credit]
+items:
+  - {id: H-370, say: "положи свободные 3000 на месяц", op: create_deposit_order, tags: [deposit]}
+  - {id: H-371, say: "открой депозит на 5000 на три месяца", op: create_deposit_order, tags: [deposit]}
+  - {id: H-372, say: "какие ставки по депозитам", op: [create_deposit_order, get_tariffs_and_limits, find_savings], kind: [answer, question], no_doc: true, tags: [deposit]}
+  - {id: H-373, say: "закинь 2 тыщи на вклад", op: create_deposit_order, kind: [card, question], ask_ok: true, tags: [deposit, slang]}
+  - {id: H-374, say: "какой овердрафт мне доступен", op: create_credit_request, kind: answer, no_doc: true}
+  - {id: H-375, say: "подай заявку на кредит 20000 на оборудование", op: create_credit_request, args: {submit: true}}
+  - {id: H-376, say: "дадут мне кредит?", op: create_credit_request, kind: answer, no_doc: true}
+  - {id: H-377, say: "когда платёж по кредиту и хватит ли денег", op: get_loan_info, kind: answer, no_doc: true}
+  - {id: H-378, say: "сколько мне ещё платить по кредиту", op: get_loan_info, kind: answer, no_doc: true}
+  - {id: H-379, say: "чё по кредиту", op: get_loan_info, kind: answer, no_doc: true, tags: [slang]}
+  - {id: H-380, say: "погаси кредит полностью", op: create_loan_repayment, args: {mode: full}}
+  - {id: H-381, say: "внеси досрочно 2000 по кредиту", op: create_loan_repayment, kind: question, no_doc: true, note: "уменьшить платёж или срок — операция спрашивает с расчётом"}
+  - {id: H-382, say: "внеси досрочно 2000 и уменьши платёж", op: create_loan_repayment, args: {mode: reduce_payment}}
+  - {id: H-383, say: "закрой кредит досрочно, сократи срок, сумма 3000", op: create_loan_repayment, args: {mode: reduce_term}}
+  - {id: H-384, say: "крэдыт колькі засталося", op: get_loan_info, kind: answer, no_doc: true, tags: [belarusian]}

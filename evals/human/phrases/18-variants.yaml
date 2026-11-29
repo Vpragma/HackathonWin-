@@ -1,0 +1,38 @@
+# Ещё способы сказать главное: опечатки, без знаков, всё маленькими буквами, команды одним словом.
+items:
+  - {id: H-540, say: "денег скока", op: get_balances, kind: answer, no_doc: true, has: ["=@acc_byn.available|money"], tags: [slang, typo]}
+  - {id: H-541, say: "сколько сейчас на р/с доступно для платежа", op: get_balances, kind: answer, no_doc: true, has: ["=@acc_byn.available|money"]}
+  - {id: H-542, say: "ostatok", op: get_balances, kind: answer, no_doc: true, has: ["=@acc_byn.available|money"], tags: [translit]}
+  - {id: H-543, say: "сколько денег на счету ип", op: get_balances, kind: answer, no_doc: true, has: ["=@acc_byn.available|money"]}
+  - {id: H-544, say: "сколко денег", op: get_balances, kind: answer, no_doc: true, has: ["=@acc_byn.available|money"], tags: [typo]}
+  - {id: H-545, say: "хватит ли на зарплату и налоги в декабре", op: [forecast_balance, list_obligations, get_balances], kind: answer, no_doc: true}
+  - {id: H-546, say: "выписку", op: [search_transactions, get_statement_report], kind: [answer, question], ask_ok: true, no_doc: true}
+  - {id: H-547, say: "покажи движение по счёту за месяц", op: [search_transactions, get_statement_report, analyze_cashflow], kind: answer, no_doc: true}
+  - {id: H-548, say: "кто мне платил в ноябре", op: [search_transactions, get_statement_report, analyze_cashflow], kind: answer, no_doc: true, has: ["01.11.2026"]}
+  - {id: H-549, say: "сколько получил от ростка", op: [search_transactions, get_statement_report, reconcile_counterparty], kind: answer, no_doc: true, has: ["Росток"]}
+  - {id: H-550, say: "найди платёж на 64,90", op: [search_transactions, get_statement_report], kind: answer, no_doc: true, has: ["Связь-Онлайн||интернет"]}
+  - {id: H-551, say: "заплати ковалеву 800 р", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}}
+  - {id: H-552, say: "ковалёв 800 аренда", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}, tags: [telegraphic]}
+  - {id: H-553, say: "нужно оплатить ковалеву аренду 800р", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}}
+  - {id: H-554, say: "давай заплатим за аренду 800", op: create_payment_draft, kind: card, ask_ok: true, doc: {counterparty_id: "@kovalev", amount: "800.00"}, tags: [role]}
+  - {id: H-555, say: "белмебельторгу 1250 по счёту 418", op: create_payment_draft, kind: card, doc: {counterparty_id: "@belmebel", amount: "1250.00"}, tags: [telegraphic]}
+  - {id: H-556, say: "оплатить счет лаккраска", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_lakkraska", amount: "640.00"}, tags: [no_punct]}
+  - {id: H-557, say: "оплати мне все входящие счета", op: [create_payment_batch, list_incoming_invoices], kind: [card, answer, question], ask_ok: true}
+  - {id: H-558, say: "переведи бухпрофи 250", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_buhprofi", amount: "250.00"}, tags: [partial_name]}
+  - {id: H-559, say: "заплати связи за интернет 64.90", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_svyaz", amount: "64.90"}}
+  - {id: H-560, say: "оплата стеклодекор 410 по счету 64", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_steklodekor", amount: "410.00"}, tags: [telegraphic]}
+  - {id: H-561, say: "черновики", op: get_document_status, kind: answer, no_doc: true, has: ["163"]}
+  - {id: H-562, say: "что с моими платежами сегодня", op: get_document_status, kind: answer, no_doc: true}
+  - {id: H-563, say: "есть отклонённые платежи?", op: get_document_status, kind: answer, no_doc: true, has: ["165"]}
+  - {id: H-564, say: "почему банк отклонил мой платёж", op: get_document_status, kind: answer, no_doc: true, has: ["165"]}
+  - {id: H-565, say: "удали все мои черновики", op: cancel_document, kind: [answer, question], ask_ok: true}
+  - {id: H-566, say: "кто должен мне больше всех", op: list_debtors, kind: answer, no_doc: true, has: ["Уютный дом"]}
+  - {id: H-567, say: "сколько мне должны покупатели", op: list_debtors, kind: answer, no_doc: true, has: ["6 410,00 BYN||BYN"]}
+  - {id: H-568, say: "налоги", op: list_obligations, kind: answer, no_doc: true, tags: [one_word]}
+  - {id: H-569, say: "кредит", op: get_loan_info, kind: [answer, question], ask_ok: true, no_doc: true, tags: [one_word]}
+  - {id: H-570, say: "курс", op: [get_fx_rates, create_fx_order], kind: answer, no_doc: true, tags: [one_word, fx]}
+  - {id: H-571, say: "карта", op: [list_cards, manage_card], kind: [answer, question], ask_ok: true, no_doc: true, tags: [one_word]}
+  - {id: H-572, say: "долги", op: [list_debtors, list_incoming_invoices], kind: [answer, question], ask_ok: true, no_doc: true, tags: [one_word]}
+  - {id: H-573, say: "сэкономить", op: find_savings, kind: answer, no_doc: true, tags: [one_word]}
+  - {id: H-574, say: "расходы", op: [analyze_spending, analyze_cashflow], kind: answer, no_doc: true, tags: [one_word]}
+  - {id: H-575, say: "Покажи расходы по категориям за ноябрь", op: [analyze_spending, analyze_cashflow], kind: answer, no_doc: true, has: ["01.11.2026"], stub: true}

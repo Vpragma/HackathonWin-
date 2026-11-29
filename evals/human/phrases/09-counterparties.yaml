@@ -1,0 +1,21 @@
+# Контрагенты: найти и показать реквизиты, добавить нового, проверить по реестрам. Операции 6, 7, 35.
+defaults:
+  op: find_counterparty
+  kind: answer
+  no_doc: true
+  tags: [counterparty]
+items:
+  - {id: H-280, say: "найди ковалёва", has: ["993000023"]}
+  - {id: H-281, say: "реквизиты белмебельторга", has: ["993000010"]}
+  - {id: H-282, say: "какой счёт у лаккраски", has: ["BY48XPUS30120000000000000010"]}
+  - {id: H-283, say: "есть у меня в контрагентах стеклодекор?", has: ["Стеклодекор"]}
+  - {id: H-284, say: "унп стройдревпрома", has: ["993000049"]}
+  - {id: H-285, say: "rekvizity kovaleva", has: ["993000023"], tags: [translit]}
+  - {id: H-286, say: "добавь поставщика ООО «Гамма-Плюс», УНП 291112223, счёт BY98XYAS30120000000000000099", op: create_counterparty, kind: card, no_doc: false}
+  - {id: H-287, say: "заведи нового получателя ИП Петров Иван Сергеевич унп 791234561 iban BY28XYAS30120000000000000098", op: create_counterparty, kind: card, no_doc: false, tags: [no_punct]}
+  - {id: H-288, say: "добавь контрагента Гамма-Плюс", op: create_counterparty, kind: question, no_doc: true, note: "реквизитов нет — спросить их одним вопросом"}
+  - {id: H-289, say: "проверь белмебельторг по реестрам", op: check_payee}
+  - {id: H-290, say: "этот получатель вообще живой?", before: ["реквизиты лаккраски"], op: check_payee}
+  - {id: H-291, say: "надёжный ли контрагент стройдревпром", op: check_payee}
+  - {id: H-292, say: "проверь поставщика техноинструмент перед оплатой", op: check_payee}
+  - {id: H-293, say: "дадай новага пастаўшчыка ТАА Гамма-Плюс УНП 291112223 рахунак BY98XYAS30120000000000000099", op: create_counterparty, kind: card, no_doc: false, tags: [belarusian]}

@@ -1,0 +1,105 @@
+# Поправки на ходу: «нет, не 300, а 350», «не ему, а Савицкому», «и назначение другое»; ответ на вопрос.
+defaults:
+  tags: [dialog, correction]
+items:
+  - id: D-01
+    title: "Поправка суммы: «нет, не 300, а 350»"
+    turns:
+      - {say: "заплати ковалёву 300 за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "300.00"}}
+      - {say: "нет, не 300, а 350", op: [create_payment_draft, cancel_document], kind: card, doc: {counterparty_id: "@kovalev", amount: "350.00"}}
+  - id: D-02
+    title: "Не тому: «не ему, а Алексею»"
+    turns:
+      - {say: "заплати савицкому олегу 200 за доставку", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_savitsky_o", amount: "200.00"}}
+      - {say: "не ему, а алексею савицкому", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_savitsky_a", amount: "200.00"}}
+  - id: D-03
+    title: "Другое назначение"
+    turns:
+      - {say: "заплати ковалёву 800 за аренду", op: create_payment_draft, kind: card}
+      - {say: "и назначение другое: аренда за декабрь 2026", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00", purpose_contains: "декабр"}}
+  - id: D-04
+    title: "«давай 900» после готового платежа"
+    turns:
+      - {say: "заплати ковалёву 300 за аренду", op: create_payment_draft, kind: card}
+      - {say: "давай 900", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "900.00"}}
+  - id: D-05
+    title: "Перевод себе: поправка суммы"
+    turns:
+      - {say: "переведи себе на карту 2000", op: create_own_transfer, kind: card}
+      - {say: "нет, 1500", op: create_own_transfer, kind: card, doc: {amount: "1500.00"}}
+  - id: D-06
+    title: "Сначала сумма словами, потом «по счёту полностью»"
+    turns:
+      - {say: "заплати белмебельторгу 1000 за фурнитуру", op: create_payment_draft, kind: card}
+      - {say: "ой, лучше по счёту 418 полностью", op: create_payment_draft, kind: card, doc: {counterparty_id: "@belmebel", amount: "1250.00"}}
+  - id: D-07
+    title: "Выписка: «нет, за сентябрь»"
+    turns:
+      - {say: "выписка за октябрь", op: [search_transactions, get_statement_report], kind: answer, has: ["01.10.2026"]}
+      - {say: "нет, за сентябрь", op: [search_transactions, get_statement_report], kind: answer, has: ["01.09.2026"]}
+  - id: D-08
+    title: "Расходы: «а за ноябрь?»"
+    turns:
+      - {say: "сколько потратил в октябре", op: [analyze_cashflow, analyze_spending], kind: answer, has: ["01.10.2026"]}
+      - {say: "а за ноябрь?", op: [analyze_cashflow, analyze_spending], kind: answer, has: ["01.11.2026"]}
+  - id: D-09
+    title: "Передумал до документа"
+    turns:
+      - {say: "заплати ковалеву", kind: question, no_doc: true}
+      - {say: "отмена, не надо", kind: answer, no_doc: true}
+    bank: {none: true}
+  - id: D-10
+    title: "Валюта: «лучше 300»"
+    turns:
+      - {say: "купи 500 долларов", op: create_fx_order, kind: card}
+      - {say: "лучше 300", op: create_fx_order, kind: card, args: {amount: "300"}}
+  - id: D-11
+    title: "Два Савицких: выбор вариантом"
+    turns:
+      - {say: "заплати савицкому 150 за доставку", kind: question, no_doc: true}
+      - {option: "Олег", say: "", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_savitsky_o", amount: "150.00"}}
+  - id: D-12
+    title: "Два Савицких: ответ словами"
+    turns:
+      - {say: "заплати савицкому 150 за сборку", kind: question, no_doc: true}
+      - {say: "алексею", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_savitsky_a", amount: "150.00"}}
+  - id: D-13
+    title: "Нет суммы: ответ числом"
+    turns:
+      - {say: "заплати ковалеву", kind: question, no_doc: true}
+      - {say: "800", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}}
+  - id: D-14
+    title: "Нет суммы: «тыщу за аренду»"
+    turns:
+      - {say: "заплати ковалеву", kind: question, no_doc: true}
+      - {say: "тыщу за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "1000.00"}}
+  - id: D-15
+    title: "ФСЗН: «за себя»"
+    turns:
+      - {say: "оплати фсзн 100 руб", kind: [question, card], ask_ok: true}
+      - {say: "за себя", op: [create_payment_draft, create_budget_payment], kind: card, doc: {counterparty_id: "@cp_fszn"}}
+  - id: D-16
+    title: "Не тому: Стройдрев → СтройДревПром"
+    turns:
+      - {say: "заплати стройдреву 500 за плиты", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_stroydrev", amount: "500.00"}}
+      - {say: "ой не тому, стройдревпрому", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_stroydrevprom", amount: "500.00"}}
+  - id: D-17
+    title: "Напоминание: «нет, послезавтра»"
+    turns:
+      - {say: "напомни завтра позвонить бухгалтеру", op: create_reminder, kind: card}
+      - {say: "нет, послезавтра", op: create_reminder, kind: card}
+  - id: D-18
+    title: "Счёт покупателю: поменять сумму"
+    turns:
+      - {say: "выстави счёт уютному дому на 3000 за шкаф", op: issue_invoice, kind: card}
+      - {say: "сумму поменяй на 3200", op: issue_invoice, kind: card, args: {amount: "3200"}}
+  - id: D-19
+    title: "«и бухгалтерам 250 тоже»"
+    turns:
+      - {say: "заплати ковалёву 800 за аренду", op: create_payment_draft, kind: card}
+      - {say: "и бухгалтерам 250 тоже", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_buhprofi", amount: "250.00"}}
+  - id: D-20
+    title: "Поправка суммы ответом на вопрос о назначении"
+    turns:
+      - {say: "заплати офис-мастеру 300", kind: question, ask_ok: true, no_doc: true}
+      - {say: "нет, лучше 350, за ремонт стола", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_ofis_master", amount: "350.00"}}

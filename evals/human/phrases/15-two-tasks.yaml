@@ -1,0 +1,15 @@
+# Два дела в одной фразе: два коротких блока по порядку, а не просьба выбрать одно (docs/13, раздел 3, правило 5).
+defaults:
+  lines: 6
+  tags: [two_tasks]
+items:
+  - {id: H-460, say: "сколько денег и что ждёт подписи", op: get_balances, all_ops: [get_document_status], kind: answer, no_doc: true, has: ["=@acc_byn.available|money", "163"]}
+  - {id: H-461, say: "заплати ковалёву 800 за аренду и покажи выписку за неделю", op: create_payment_draft, all_ops: [search_transactions], kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}}
+  - {id: H-462, say: "остаток и кто мне должен", op: get_balances, all_ops: [list_debtors], kind: answer, no_doc: true}
+  - {id: H-463, say: "оплати счёт белмебельторга и скажи, хватит ли потом на подоходный", op: create_payment_draft, kind: card, doc: {counterparty_id: "@belmebel", amount: "1250.00"}}
+  - {id: H-464, say: "сколько потратил в октябре и как сэкономить", op: [analyze_spending, analyze_cashflow], all_ops: [find_savings], kind: answer, no_doc: true}
+  - {id: H-465, say: "заплати ковалёву 800 за аренду и бухгалтерам 250 за ноябрь", op: create_payment_draft, kind: card, note: "два платежа — два документа", bank: {new: 2}}
+  - {id: H-466, say: "какие налоги в декабре и напомни за три дня до срока", op: list_obligations, all_ops: [create_reminder], kind: [card, answer]}
+  - {id: H-467, say: "сводка дня и выписка за вчера", op: daily_digest, all_ops: [search_transactions], kind: answer, no_doc: true}
+  - {id: H-468, say: "какой курс доллара и сколько у меня на валютном", op: [get_fx_rates, create_fx_order], all_ops: [get_balances], kind: answer, no_doc: true}
+  - {id: H-469, say: "кто мне должен и напомни им", op: list_debtors, all_ops: [issue_invoice], kind: [card, answer]}

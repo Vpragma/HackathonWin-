@@ -1,0 +1,36 @@
+# Аналитика: куда уходят деньги, что выросло, как сэкономить, прогноз, карта с возвратом. Операции 3, 4, 37–40.
+defaults:
+  op: [analyze_cashflow, analyze_spending]
+  kind: answer
+  no_doc: true
+  tags: [analytics]
+items:
+  - {id: H-060, say: "на что больше всего трачу"}
+  - {id: H-061, say: "сколько ушло на аренду за квартал", has: ["Аренда||аренд"]}
+  - {id: H-062, say: "сколько я потратил в прошлом месяце", has: ["01.10.2026"], tags: [date]}
+  - {id: H-063, say: "доходы и расходы за ноябрь", has: ["01.11.2026"]}
+  - {id: H-064, say: "сколько заработал за лето", has: ["01.06.2026"], tags: [date]}
+  - {id: H-065, say: "сколько ушло на топливо с лета", op: analyze_spending, args: {categories: ["fuel"]}}
+  - {id: H-066, say: "куда я трачу больше — на поездки или на продукты?", op: analyze_spending}
+  - {id: H-067, say: "кому я плачу чаще всего", op: analyze_spending}
+  - {id: H-068, say: "расходы по месяцам за полгода", op: [analyze_spending, analyze_cashflow]}
+  - {id: H-069, say: "на что я стал тратить больше чем обычно", op: get_spending_trends}
+  - {id: H-070, say: "что выросло в октябре", op: get_spending_trends, has: ["октябр"]}
+  - {id: H-071, say: "как мне сэкономить", op: find_savings}
+  - {id: H-072, say: "где я переплачиваю?", op: find_savings}
+  - {id: H-073, say: "хватит денег до конца месяца?", op: forecast_balance, has: ["30.11.2026"], tags: [date]}
+  - {id: H-074, say: "сколько останется к пятнице", op: forecast_balance, has: ["27.11.2026"], tags: [date]}
+  - {id: H-075, say: "какая карта с кэшбэком мне выгоднее", op: compare_cards}
+  - {id: H-076, say: "подбери мне карту", op: compare_cards}
+  - {id: H-077, say: "сколько налогов заплатил с начала года", has: ["01.01.2026"], tags: [date]}
+  - {id: H-078, say: "траты на кафе за ноябрь", op: analyze_spending, has: ["01.11.2026"]}
+  - {id: H-079, say: "скока на такси уходит в месяц", op: analyze_spending, tags: [slang, typo]}
+  - {id: H-080, say: "чё по расходам", tags: [slang]}
+  - {id: H-081, say: "доход за этот месяц какой", has: ["01.11.2026"], tags: [no_punct]}
+  - {id: H-082, say: "сравни расходы за октябрь и ноябрь", op: [analyze_spending, analyze_cashflow]}
+  - {id: H-083, say: "колькі я выдаткаваў у кастрычніку", has: ["01.10.2026"], tags: [belarusian]}
+  - {id: H-084, say: "spending za oktyabr po kategoriyam", has: ["01.10.2026"], tags: [translit, english]}
+  - {id: H-085, say: "сколько в среднем трачу в месяц на поставщиков", has: ["Поставщик||поставщик"]}
+  - {id: H-086, say: "что будет с деньгами к концу декабря", op: forecast_balance, has: ["31.12.2026"]}
+  - {id: H-087, say: "где можно сэкономить на комиссиях банка", op: [find_savings, get_tariffs_and_limits]}
+  - {id: H-088, say: "а почему так много ушло в октябре?", op: [get_spending_trends, analyze_spending, analyze_cashflow]}

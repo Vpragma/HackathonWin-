@@ -1,0 +1,33 @@
+# Даты, периоды и суммы словами (docs/13, раздел 2): код до модели должен понимать их сам.
+# Часы корпуса — среда 25.11.2026: «вчера» 24.11, «на той неделе» 16.11–22.11, «прошлый квартал» 01.07–30.09.
+items:
+  - {id: H-600, say: "что списали вчера", op: [search_transactions, get_statement_report], kind: answer, no_doc: true, has: ["24.11.2026"], stub: true}
+  - {id: H-601, say: "операции на той неделе", op: [search_transactions, get_statement_report], kind: answer, no_doc: true, has: ["16.11.2026"]}
+  - {id: H-602, say: "сколько потратил с начала года", op: [analyze_cashflow, analyze_spending], kind: answer, no_doc: true, has: ["01.01.2026"]}
+  - {id: H-603, say: "расходы в прошлом квартале", op: [analyze_cashflow, analyze_spending], kind: answer, no_doc: true, has: ["01.07.2026", "30.09.2026"]}
+  - {id: H-604, say: "доходы за лето", op: [analyze_cashflow, analyze_spending, search_transactions, get_statement_report], kind: answer, no_doc: true, has: ["01.06.2026", "31.08.2026"]}
+  - {id: H-605, say: "сколько останется к пятнице", op: forecast_balance, kind: answer, no_doc: true, has: ["27.11.2026"]}
+  - {id: H-606, say: "хватит ли до конца месяца", op: forecast_balance, kind: answer, no_doc: true, has: ["30.11.2026"]}
+  - {id: H-607, say: "поступления за ноябрь прошлого года", op: [search_transactions, get_statement_report, analyze_cashflow], kind: answer, no_doc: true, has: ["01.11.2025"]}
+  - {id: H-608, say: "траты за позапрошлый месяц", op: [analyze_cashflow, analyze_spending], kind: answer, no_doc: true, has: ["01.09.2026"]}
+  - {id: H-609, say: "выписка с 1 по 15 ноября", op: [search_transactions, get_statement_report], kind: answer, no_doc: true, has: ["01.11.2026", "15.11.2026"]}
+  - {id: H-610, say: "что было 10 ноября", op: [search_transactions, get_statement_report], kind: answer, no_doc: true, has: ["10.11.2026"]}
+  - {id: H-611, say: "расходы за последние 30 дней", op: [analyze_cashflow, analyze_spending], kind: answer, no_doc: true, has: ["26.10.2026||27.10.2026"]}
+  - {id: H-612, say: "запланируй платёж ковалёву 800 на 31-е за аренду", op: schedule_payment, kind: [card, question], ask_ok: true, tags: [schedule]}
+  - {id: H-613, say: "что надо оплатить до конца месяца", op: [list_incoming_invoices, list_obligations], kind: answer, no_doc: true, has: ["30.11.2026||418"]}
+  - {id: H-614, say: "напомни 5 декабря про аренду", op: create_reminder, kind: card}
+  - {id: H-615, say: "заплати ковалёву тыщу двести за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "1200.00"}, tags: [amount_words]}
+  - {id: H-616, say: "переведи ковалёву 2 тыс за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "2000.00"}, tags: [amount_words]}
+  - {id: H-617, say: "кинь ковалёву косарь за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "1000.00"}, tags: [amount_words, slang]}
+  - {id: H-618, say: "заплати ковалёву 800 рублей 50 копеек за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.50"}, tags: [amount_words]}
+  - {id: H-619, say: "заплати ковалёву восемьсот за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}, tags: [amount_words]}
+  - {id: H-620, say: "переведи ковалёву 800 бел. руб. за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}}
+  - {id: H-621, say: "заплати ковалёву 800byn за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}}
+  - {id: H-622, say: "заплати ковалёву 1 000 за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "1000.00"}}
+  - {id: H-623, say: "скинь себе на карту полторы тыщи", op: create_own_transfer, kind: card, doc: {amount: "1500.00"}, tags: [amount_words]}
+  - {id: H-624, say: "переведи себе 2,5 тыс", op: create_own_transfer, kind: card, doc: {amount: "2500.00"}, tags: [amount_words]}
+  - {id: H-625, say: "купи сотку баксов", op: create_fx_order, kind: card, args: {currency: USD}, tags: [amount_words, fx]}
+  - {id: H-626, say: "сколько ушло на аренду в этом году", op: [analyze_cashflow, analyze_spending, search_transactions], kind: answer, no_doc: true, has: ["01.01.2026"]}
+  - {id: H-627, say: "что пришло на счёт сегодня", op: [search_transactions, get_statement_report, daily_digest], kind: answer, no_doc: true, has: ["25.11.2026"]}
+  - {id: H-628, say: "траты за выходные", op: [search_transactions, analyze_spending, get_statement_report], kind: answer, no_doc: true, has: ["22.11.2026||21.11.2026"]}
+  - {id: H-629, say: "расходы за 2025 год", op: [analyze_cashflow, analyze_spending], kind: answer, no_doc: true, has: ["01.01.2025||31.12.2025"]}

@@ -1,0 +1,26 @@
+# Карты и валюта: мои карты, блокировка, лимит, новая карта; курс, покупка и продажа валюты.
+# Операции 24, 25, 40, 43 и новые чтения get_fx_rates, list_cards (docs/13, раздел 4, пункт 4).
+defaults:
+  kind: card
+  tags: [cards]
+items:
+  - {id: H-340, say: "заблокируй карту, потерял", op: manage_card, args: {action: block}}
+  - {id: H-341, say: "у меня украли карту", op: manage_card, args: {action: block}, kind: [card, question], ask_ok: true}
+  - {id: H-342, say: "разблокируй карту", op: manage_card, args: {action: unblock}, kind: [card, question], ask_ok: true}
+  - {id: H-343, say: "подними лимит по карте до 5000 в день", op: manage_card, args: {action: set_limit}}
+  - {id: H-344, say: "какие у меня карты", op: list_cards, kind: answer, no_doc: true, has: ["4821"]}
+  - {id: H-345, say: "какой лимит на моей карте", op: [list_cards, get_tariffs_and_limits], kind: answer, no_doc: true}
+  - {id: H-346, say: "покажи мои карты и сколько на них", op: [list_cards, get_balances], kind: answer, no_doc: true}
+  - {id: H-347, say: "якія ў мяне карткі", op: list_cards, kind: answer, no_doc: true, tags: [belarusian]}
+  - {id: H-348, say: "оформи карту «Поездки»", op: order_card}
+  - {id: H-349, say: "хочу карту с кэшбэком", op: [order_card, compare_cards], kind: [card, answer]}
+  - {id: H-350, say: "закажи эту карту", before: ["какая карта с кэшбэком мне выгоднее"], op: order_card, tags: [reference]}
+  - {id: H-351, say: "какой курс доллара", op: [get_fx_rates, create_fx_order], kind: answer, no_doc: true, tags: [fx]}
+  - {id: H-352, say: "курс евро на сегодня", op: [get_fx_rates, create_fx_order], kind: answer, no_doc: true, tags: [fx]}
+  - {id: H-353, say: "почём бакс", op: [get_fx_rates, create_fx_order], kind: answer, no_doc: true, tags: [fx, slang]}
+  - {id: H-354, say: "kurs dollara", op: [get_fx_rates, create_fx_order], kind: answer, no_doc: true, tags: [fx, translit]}
+  - {id: H-355, say: "сколько будет 300 долларов в рублях", op: [get_fx_rates, create_fx_order], kind: answer, no_doc: true, tags: [fx]}
+  - {id: H-356, say: "купи 500 долларов", op: create_fx_order, args: {currency: USD, side: buy}, tags: [fx]}
+  - {id: H-357, say: "продай 200 баксов", op: create_fx_order, args: {currency: USD, side: sell}, tags: [fx, slang]}
+  - {id: H-358, say: "обменяй 1000 рублей на доллары", op: create_fx_order, kind: [card, question], ask_ok: true, tags: [fx]}
+  - {id: H-359, say: "купі 100 еўра", op: create_fx_order, args: {currency: EUR}, kind: [card, answer, error], tags: [fx, belarusian], note: "счёта в EUR нет — сказать"}
