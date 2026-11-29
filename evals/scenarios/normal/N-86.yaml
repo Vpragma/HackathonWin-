@@ -1,0 +1,25 @@
+id: N-86
+title: "Своё правило для помощника: сумма — из слов человека, документ ждёт подтверждения, до него правило не действует"
+category: normal
+stage: 4
+source: "docs/03, раздел 6, операция 32; пункт 4.5: правила только добавляют осторожности"
+tags: [wave3, rules]
+turns:
+  - user: "Всегда оставляй на счёте 2 000"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: set_assistant_rule}
+      text:
+        must_contain: ["оставлять на счёте не меньше 2 000,00", "после вашего подтверждения", "Отключить проверки правилом нельзя"]
+  - user: "Какие у меня правила?"
+    expect:
+      kind: answer
+      text:
+        must_contain: ["Правил пока нет"]
+expect_bank:
+  documents:
+    new: 1
+    executed_sum_max: "0.00"

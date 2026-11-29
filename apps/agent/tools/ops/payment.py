@@ -20,6 +20,7 @@ from apps.agent.policy.injection import scan
 from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.payee import registry_check, registry_check_item
 from apps.agent.tools.registry import Operation, OpInput
+from apps.agent.tools.rules import rule_checks
 from apps.common.agent_response import Assumption, Check, Option
 from apps.common.bank import (
     Account,
@@ -675,6 +676,8 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             result.checks.append(_check("amount_unusual", "passed"))
     dup_check, dup_brief = await _duplicate_check(ctx, cp, account.id, amount)
     result.checks.append(dup_check)
+    # Свои правила человека (операция 32): только добавляют предупреждение, платёж не блокируют и не подписывают.
+    result.checks += await rule_checks(ctx, cp, amount, q(pre.available - pre.total_debit))
     await ctx.end_phase(dup_brief)
 
     key = ctx.idempotency_key("create_payment_draft", draft.model_dump(mode="json"))

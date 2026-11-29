@@ -1,0 +1,17 @@
+id: N-K32b
+title: "Каталог, № 32: «Никогда не плати больше 5 000 без вопроса» доходит до операции set_assistant_rule"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 32; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Никогда не плати больше 5 000 без вопроса"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: set_assistant_rule}
+expect_bank:
+  documents:
+    new: 1

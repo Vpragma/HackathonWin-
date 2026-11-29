@@ -11,6 +11,7 @@ from apps.agent.tools.registry import Operation, Registry
 from apps.agent.tools.wave2 import (
     acquiring,
     analytics,
+    assistant_rule,
     batch,
     budget,
     card,
@@ -62,6 +63,7 @@ DRAFT_OPERATIONS: list[Operation] = [
     certificate.OPERATION,
     operator_handoff.OPERATION,
     reminder.OPERATION,
+    assistant_rule.OPERATION,
 ]
 OPERATIONS: list[Operation] = [*READ_OPERATIONS, *DRAFT_OPERATIONS]
 

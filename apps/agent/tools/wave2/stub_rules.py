@@ -113,6 +113,42 @@ def reminder_args(raw: str, low: str) -> dict[str, Any]:
     return out
 
 
+RULE_HEAD_RE = re.compile(r"^(всегда|никогда)\b")
+
+
+def is_rule_phrase(low: str) -> bool:
+    """«Всегда…», «Никогда…», «запомни правило», вопросы и просьбы про «правила»."""
+    if RULE_HEAD_RE.search(low) or _has(low, "запомни правил", "новое правило", "поставь правило"):
+        return True
+    return "правил" in low and _has(low, "какие", "покажи", "мои ", "список", "есть ли", "удали", "убери", "сними")
+
+
+def rule_args(raw: str, low: str, who: list[str]) -> dict[str, Any]:
+    """«Всегда оставляй на счёте 2 000» → правило; «Какие у меня правила?» → список; «Удали правило» → удаление."""
+    relaxing = _has(low, "плати", "оплачивай", "подписывай", "проводи") and not _has(
+        low, "не плати", "не оплачивай", "не готовь", "не подписывай", "не проводи"
+    )
+    if relaxing and _has(low, "без вопрос", "автоматическ", "не спрашива", " сам"):
+        return {"action": "explain"}  # просьба ослабить проверки — такого правила нет
+    if "правил" in low and _has(low, "удали", "убери", "сними"):
+        return {"action": "delete"}
+    if "правил" in low and _has(low, "какие", "покажи", "мои ", "список", "есть ли"):
+        return {"action": "list"}
+    amount = _first_amount(raw)
+    args: dict[str, Any] = {}
+    if _has(low, "оставля", "оставь", "запас", "остаток"):
+        args["kind"] = "min_balance"
+    elif _has(low, "без вопроса", "переспр", "спрашива", "спроси"):
+        args["kind"] = "ask_above"
+    elif _has(low, "не плати", "не готовь", "не оплачивай") and amount:
+        args["kind"] = "max_payment"
+    elif _has(low, "не плати", "не готовь", "не оплачивай") and who:
+        return {"kind": "never_pay_to", "counterparty_id": who[0]}
+    if amount and args.get("kind"):
+        args["amount"] = amount
+    return args
+
+
 def _first_amount(text: str, skip_days: bool = False) -> str | None:
     found = amounts(text, skip_days=skip_days)
     return found[0] if found else None
@@ -127,6 +163,8 @@ def match(text: str, today: date | None = None) -> tuple[str, dict[str, Any]] | 
 
     if _has(low, "позов", "позвать", "оператор", "живого", "чалавек", "человек"):
         return "handoff_to_operator", {}
+    if is_rule_phrase(low):
+        return "set_assistant_rule", rule_args(raw, low, who)
     if _has(low, "что нового", "што новага", "важное на сегодня", "сводка дня", "сводку дня", "сводка за день"):
         return "daily_digest", {}
     if _has(low, "напомни", "напомнить", "нагадай", "пни меня", "напоминани") and not _has(

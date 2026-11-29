@@ -1,0 +1,17 @@
+id: N-K32a
+title: "Каталог, № 32: «Всегда оставляй на счёте 2 000» доходит до операции set_assistant_rule"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 32; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Всегда оставляй на счёте 2 000"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: set_assistant_rule}
+expect_bank:
+  documents:
+    new: 1

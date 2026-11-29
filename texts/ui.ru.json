@@ -514,7 +514,9 @@
       "certificate_download": "Скачать справку, PDF",
       "reminder_text": "О чём напомнить",
       "reminder_date": "Когда",
-      "reminder_days_before": "за {days} дн. до срока платежа"
+      "reminder_days_before": "за {days} дн. до срока платежа",
+      "rule": "Правило",
+      "rule_delete": "Удаление правила — проверок станет меньше"
     },
     "request_titles": {
       "_about": "Название заявки в карточке по её виду (details.kind): вместо общего «Заявка».",
