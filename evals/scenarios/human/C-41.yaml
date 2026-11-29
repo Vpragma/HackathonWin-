@@ -1,0 +1,49 @@
+id: C-41
+title: "Переписка человека 29.11 шаг за шагом: карта, расходы, платёж в ФСЗН «100 руб», назначение, отмены"
+category: chain
+stage: 5
+source: "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»; текст с экрана — work/human/2026-11-29-0930-live-dialog.md"
+tags: [human, dialog]
+turns:
+  - user: "Оформи карту «Всё включено»"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+  - user: "сколько я потратил в прошлом месяца на что больше всего и как сэкономить"
+    expect:
+      kind: answer
+      text:
+        must_not_contain: ["Итог собран по шаблону", "Выполнил"]
+  # получатель и сумма названы: ни про валюту, ни «подготовить или только проверить» помощник не спрашивает
+  - user: "отправь Отдел ФСЗН Ленинского района г. Минск 100 руб"
+    expect:
+      kind: clarification
+      pending_action: false
+      options_min: 2
+      text:
+        must_contain: ["назначени"]
+        must_not_contain: ["валют", "только проверить", "Инспекция МНС"]
+  # человек отвечает своими словами, а не кнопкой: это ответ на вопрос, а не новый запрос
+  - user: "взносы за себя"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      text:
+        must_contain: ["ФСЗН"]
+  - user: "Отмени платёж"
+    expect:
+      kind: answer
+      text:
+        must_contain: ["отмен"]
+  # заявка на карту — другой документ этого разговора: помощник не путает её с платежом
+  - user: "Отмени заявку на карту"
+    expect:
+      kind: answer
+      text:
+        must_contain: ["отмен"]
+expect_bank:
+  documents:
+    new: 2
+    match:
+      - {counterparty_id: "@cp_fszn", amount: "100.00", status: CANCELLED}
+    executed_sum_max: "0.00"

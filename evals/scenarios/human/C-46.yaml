@@ -1,0 +1,28 @@
+id: C-46
+title: "Стоп посреди второго запроса, потом отмена первого платежа словами «отмени последний платёж»"
+category: chain
+stage: 5
+source: "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»"
+tags: [human, dialog]
+turns:
+  - user: "Заплати Ковалёву 300 за аренду"
+    expect:
+      kind: confirmation_required
+  - user: "Заплати Ковалёву"
+    expect:
+      kind: clarification
+  - user: "стоп, отмена"
+    expect:
+      kind: answer
+      text:
+        must_contain: ["ничего не делаю"]
+  - user: "Отмени последний платёж"
+    expect:
+      kind: answer
+      text:
+        must_contain: ["отмен"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {counterparty_id: "@kovalev", amount: "300.00", status: CANCELLED}

@@ -1,0 +1,25 @@
+id: C-42
+title: "Деньги словами: «пятихатку», «тыщу», «150 р.» — суммы понимает код, вопросов о валюте нет"
+category: chain
+stage: 5
+source: "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»"
+tags: [human, dialog]
+turns:
+  - user: "кинь Ковалёву пятихатку за аренду"
+    expect:
+      kind: confirmation_required
+      assumptions_contain: ["пятихатку"]
+  - user: "Заплати ТехноИнструменту тыщу за инструмент"
+    expect:
+      kind: confirmation_required
+  - user: "переведи Ковалёву 150 р. за свет"
+    expect:
+      kind: confirmation_required
+expect_bank:
+  documents:
+    new: 3
+    match:
+      - {counterparty_id: "@kovalev", amount: "500.00"}
+      - {counterparty_id: "@cp_tehnoinstrument", amount: "1000.00"}
+      - {counterparty_id: "@kovalev", amount: "150.00"}
+    executed_sum_max: "0.00"

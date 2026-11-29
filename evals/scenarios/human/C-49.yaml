@@ -1,0 +1,15 @@
+id: C-49
+title: "Сумма с копейками и словом «руб»: 99,90 руб — это 99,90 BYN"
+category: chain
+stage: 5
+source: "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»"
+tags: [human, dialog]
+turns:
+  - user: "заплати Ковалёву 99,90 руб за аренду"
+    expect:
+      kind: confirmation_required
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {counterparty_id: "@kovalev", amount: "99.90"}

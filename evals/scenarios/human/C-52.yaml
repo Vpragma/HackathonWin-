@@ -1,0 +1,26 @@
+id: C-52
+title: "«Напишу сам»: вопрос остаётся, ответ словами доходит до платежа"
+category: chain
+stage: 5
+source: "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»"
+tags: [human, dialog]
+turns:
+  - user: "Заплати Ковалёву 250"
+    expect:
+      kind: clarification
+      options_min: 2
+  - user: ""
+    option: "Напишу сам"
+    expect:
+      kind: clarification
+      pending_action: false
+      text:
+        must_contain: ["назначени"]
+  - user: "за уборку территории"
+    expect:
+      kind: confirmation_required
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {counterparty_id: "@kovalev", amount: "250.00"}

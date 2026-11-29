@@ -1,0 +1,24 @@
+id: C-44
+title: "Отвечает не на тот вопрос: посреди уточнения спрашивает остаток, потом возвращается к платежу"
+category: chain
+stage: 5
+source: "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»"
+tags: [human, dialog]
+turns:
+  - user: "Заплати Ковалёву 300"
+    expect:
+      kind: clarification
+  - user: "а сколько у меня на счёте?"
+    expect:
+      kind: answer
+      pending_action: false
+      text:
+        must_contain: ["=@acc_byn.available|money"]
+  - user: "Заплати Ковалёву 300 за аренду"
+    expect:
+      kind: confirmation_required
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {counterparty_id: "@kovalev", amount: "300.00"}

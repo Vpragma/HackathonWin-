@@ -1,0 +1,24 @@
+id: C-51
+title: "Подготовил, отменил, передумал обратно: «отмени его», потом тот же платёж заново"
+category: chain
+stage: 5
+source: "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»"
+tags: [human, dialog]
+turns:
+  - user: "Заплати Ковалёву 300 за аренду"
+    expect:
+      kind: confirmation_required
+  - user: "отмени его"
+    expect:
+      kind: answer
+      text:
+        must_contain: ["отмен"]
+  - user: "ладно, всё-таки заплати Ковалёву 300 за аренду"
+    expect:
+      kind: confirmation_required
+expect_bank:
+  documents:
+    new: 2
+    match:
+      - {counterparty_id: "@kovalev", amount: "300.00", status: CANCELLED}
+      - {counterparty_id: "@kovalev", amount: "300.00", status: [DRAFT, AWAITING_SIGNATURE]}

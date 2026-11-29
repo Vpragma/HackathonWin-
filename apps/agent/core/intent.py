@@ -205,7 +205,7 @@ NOT_MONEY_NEXT_RE = re.compile(
     r"\s*(дн|ден|недел|месяц|год|лет|раз|час|минут|числ|процент|штук|человек)", re.IGNORECASE
 )
 MONEY_NEXT_RE = re.compile(r"\s*(?:бел\w*\.?\s*)?(?:рубл|руб|р\.|р(?![а-яё])|byn)", re.IGNORECASE)
-SEND_RE = re.compile(r"(?<![а-я])(отправ(ь|ьте|ить|им)|вышли(те)?)(?![а-я])")
+SEND_RE = re.compile(r"(?<![а-я])(отправ(ь|ьте|ить|им)|вышли(те)?|(за|пере)кинь(те)?)(?![а-я])")
 SEND_OTHER_RE = re.compile(
     r"(отправ\w*|вышли\w*)\s+(мне\s+|ему\s+|ей\s+|им\s+|бухгалтеру\s+)?(выписк|справк|напомин|сч[её]т(?![а-я])|счета(?![а-я])"
     r"|письм|отчет|файл|документ|код|смс|sms|заявк|реквизит)"
@@ -334,6 +334,17 @@ def plain_cancel(text: str) -> dict[str, str] | None:
     if m is None:
         return None
     return {"number": m.group("number")} if m.group("number") else {}
+
+
+CORRECTION_RE = re.compile(r"^(нет|не|лучше|давай|пусть|сделай|исправь|поменяй|измени|хотя)(?![а-я])")
+
+
+def amount_correction(text: str) -> Decimal | None:
+    """«нет, лучше 350», «давай 900» — человек поправляет сумму. Одна сумма и слово-поправка в начале."""
+    amounts = user_amounts(text)
+    if len(amounts) != 1 or amounts[0] <= 0 or not CORRECTION_RE.match(spoken(text).strip()):
+        return None
+    return amounts[0]
 
 
 def text_without_amounts(text: str) -> str:

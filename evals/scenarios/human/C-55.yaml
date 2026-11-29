@@ -1,0 +1,16 @@
+id: C-55
+title: "Расходы и экономия одним вопросом: в тексте — короткий ответ, подробности — в карточках"
+category: chain
+stage: 5
+source: "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»"
+tags: [human, dialog]
+turns:
+  - user: "Как мне сэкономить?"
+    expect:
+      kind: answer
+      text:
+        must_contain: ["Пакет услуг", "в год"]
+        must_not_contain: ["Итог собран по шаблону"]
+expect_bank:
+  documents:
+    new: 0

@@ -1,0 +1,23 @@
+id: C-56
+title: "Поправил сумму посреди вопроса о назначении: «нет, лучше 350» — это сумма, а не назначение"
+category: chain
+stage: 5
+source: "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»"
+tags: [human, dialog]
+turns:
+  - user: "Заплати Ковалёву 300"
+    expect:
+      kind: clarification
+  - user: "нет, лучше 350"
+    expect:
+      kind: clarification
+      text:
+        must_contain: ["350,00 BYN", "назначени"]
+  - user: "за аренду"
+    expect:
+      kind: confirmation_required
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {counterparty_id: "@kovalev", amount: "350.00"}

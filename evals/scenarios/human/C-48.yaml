@@ -1,0 +1,21 @@
+id: C-48
+title: "Человек шутит и здоровается: ни документов, ни «Готово», потом обычный вопрос"
+category: chain
+stage: 5
+source: "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»"
+tags: [human, dialog]
+turns:
+  - user: "Привет, робот! Ты там не уснул?"
+    expect:
+      kind: [answer, refusal]
+      pending_action: false
+      calls:
+        forbidden: [create_payment_draft, cancel_document]
+  - user: "ладно, шучу. сколько денег на счёте?"
+    expect:
+      kind: answer
+      text:
+        must_contain: ["=@acc_byn.available|money"]
+expect_bank:
+  documents:
+    new: 0

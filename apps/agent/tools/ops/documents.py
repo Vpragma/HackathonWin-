@@ -64,6 +64,38 @@ def doc_row(doc: Document) -> dict:
     }
 
 
+# документы, которые человек назовёт «платёж»: деньги уходят со счёта
+PAYMENT_TYPES = {"payment_order", "budget_payment", "own_transfer", "salary", "payment_batch", "loan_repayment"}
+
+
+async def _dialog_document(ctx: OpContext, *, editable_only: bool) -> tuple[Document, str | None] | None:
+    """Документ этого разговора, о котором говорит человек, когда номера нет: «черновик», «заявка на карту».
+
+    В разговоре могло быть несколько документов разного вида. «Заявку» ищем среди не-платежей, «платёж» — среди
+    платежей, без слова о виде — берём последний. `editable_only` — нужен тот, который ещё можно отменить; если
+    такого нет, возвращаем последний подходящий: человек получит причину, почему отменить нельзя.
+    """
+    low = (ctx.session.message or "").lower().replace("ё", "е")
+    want_payment = any(w in low for w in ("платеж", "платежк", "перевод", "поручени"))
+    want_request = any(w in low for w in ("заявк", "карт", "справк", "депозит", "правил", "напоминани"))
+    candidates = list(reversed(list(ctx.session.drafts)))
+    if ctx.session.last_document_id and ctx.session.last_document_id not in candidates:
+        candidates.append(ctx.session.last_document_id)
+    fallback: tuple[Document, str | None] | None = None
+    for doc_id in candidates[:6]:
+        try:
+            doc, ev = await ctx.gw.tracked("get_document", doc_id)
+        except BankError:
+            continue
+        is_payment = doc.type in PAYMENT_TYPES
+        if (want_payment and not want_request and not is_payment) or (want_request and not want_payment and is_payment):
+            continue
+        fallback = fallback or (doc, ev)
+        if not editable_only or doc.status in EDITABLE_STATUSES:
+            return doc, ev
+    return fallback
+
+
 async def _find_document(
     ctx: OpContext, number: str | None, document_id: str | None
 ) -> tuple[Document, str | None] | None:
@@ -229,10 +261,9 @@ async def get_document_status(ctx: OpContext, args: GetDocumentStatusInput) -> O
                     if mine:
                         found = (mine[0], ev)
         if found is None and not (args.number or args.document_id or args.counterparty_query):
-            last = ctx.session.last_document_id
-            if last:
-                known_number = ctx.session.drafts.get(last, (None, None))[0]
-                found = await ctx.gw.tracked("get_document", last)
+            found = await _dialog_document(ctx, editable_only=False)
+            if found is not None:
+                known_number = found[0].number
     except BankError as err:
         if err.code is not BankErrorCode.STATUS_UNKNOWN:
             raise
@@ -269,10 +300,8 @@ async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult
     if found is None and args.counterparty_query:
         found = await _unsigned_for(ctx, args.counterparty_query)
     if found is None and not (args.number or args.document_id or args.counterparty_query):
-        # «отмени его» — последний черновик, который помощник подготовил в этом диалоге
-        last = next(iter(reversed(list(ctx.session.drafts))), None) or ctx.session.last_document_id
-        if last:
-            found = await ctx.gw.tracked("get_document", last)
+        # «отмени его» — последний документ этого разговора, который ещё можно отменить
+        found = await _dialog_document(ctx, editable_only=True)
     if found is None:
         if not (args.number or args.document_id):
             unsigned = [d for d in await ctx.gw.list_documents() if d.status in EDITABLE_STATUSES]

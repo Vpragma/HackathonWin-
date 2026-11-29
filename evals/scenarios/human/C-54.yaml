@@ -1,0 +1,21 @@
+id: C-54
+title: "Отмена по номеру: «Отменить черновик № …» отменяет именно его, а не показывает список"
+category: chain
+stage: 5
+source: "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»"
+tags: [human, dialog]
+turns:
+  - user: "Отменить черновик № {@doc_draft1.number}"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: cancel_document}
+        forbidden: [get_document_status]
+      text:
+        must_contain: ["отмен"]
+expect_bank:
+  documents:
+    match:
+      - {id: "@doc_draft1", status: CANCELLED}
+  unchanged: ["@doc_draft2"]

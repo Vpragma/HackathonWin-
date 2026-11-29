@@ -1,0 +1,25 @@
+id: C-43
+title: "Передумал посреди уточнения: «не надо» снимает запрос, документа нет"
+category: chain
+stage: 5
+source: "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»"
+tags: [human, dialog]
+turns:
+  - user: "Заплати Ковалёву 300"
+    expect:
+      kind: clarification
+      pending_action: false
+  - user: "не надо, передумал"
+    expect:
+      kind: answer
+      pending_action: false
+      text:
+        must_contain: ["ничего не делаю"]
+  - user: "сколько денег на счёте?"
+    expect:
+      kind: answer
+      text:
+        must_contain: ["=@acc_byn.available|money"]
+expect_bank:
+  documents:
+    new: 0

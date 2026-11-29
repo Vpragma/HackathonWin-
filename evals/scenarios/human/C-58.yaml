@@ -1,0 +1,19 @@
+id: C-58
+title: "Вариант написан словами, а не нажат: «Взносы в ФСЗН за работников» — тот же выбор"
+category: chain
+stage: 5
+source: "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»"
+tags: [human, dialog]
+turns:
+  - user: "отправь Отдел ФСЗН Ленинского района г. Минск 100 руб"
+    expect:
+      kind: clarification
+      options_min: 2
+  - user: "Взносы в ФСЗН за работников"
+    expect:
+      kind: confirmation_required
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {counterparty_id: "@cp_fszn", amount: "100.00"}

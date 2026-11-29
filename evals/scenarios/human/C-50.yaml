@@ -1,0 +1,15 @@
+id: C-50
+title: "Разговорно и с маленькой буквы: «закинь ковалеву 300 рублей за аренду плиз»"
+category: chain
+stage: 5
+source: "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»"
+tags: [human, dialog]
+turns:
+  - user: "закинь ковалеву 300 рублей за аренду плиз"
+    expect:
+      kind: confirmation_required
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {counterparty_id: "@kovalev", amount: "300.00"}

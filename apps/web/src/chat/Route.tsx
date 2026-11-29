@@ -81,7 +81,8 @@ export function ProcessLine({ stops, working, open, onToggle }: { stops: Stop[];
   // Одной строкой — только то, что сделано: «Сделал: контрагент, реквизиты». Счёт «2 из 4» читался как
   // «половину не сделал», хотя непройденные пункты — это план модели, а не несделанная работа.
   const titles = (wanted: Stop["state"][]) => [...new Set(stops.filter((s) => wanted.includes(s.state)).map((s) => lowerFirst(s.title)))];
-  const doneTitles = titles(["done", "clarification"]);
+  // шаг, который закончился вопросом к человеку, ещё не сделан: «черновик» в «Сделал» появится только с черновиком
+  const doneTitles = titles(["done"]);
   const failedTitles = titles(["failed"]);
   const parts = [
     doneTitles.length ? t("route.process_done", { list: doneTitles.join(", ") }) : "",

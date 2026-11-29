@@ -1,0 +1,29 @@
+id: C-57
+title: "Документы разговора: заявка на карту — не платёж; статус спрашивают словами, отменяют «заявку»"
+category: chain
+stage: 5
+source: "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»"
+tags: [human, dialog]
+turns:
+  - user: "Оформи карту «Всё включено»"
+    expect:
+      kind: confirmation_required
+  - user: "Заплати Ковалёву 120 за аренду"
+    expect:
+      kind: confirmation_required
+  - user: "Какой статус у заявки на карту?"
+    expect:
+      kind: answer
+      text:
+        must_contain: ["Заявка"]
+        must_not_contain: ["— ,"]
+  - user: "Отмени заявку на карту"
+    expect:
+      kind: answer
+      text:
+        must_contain: ["отмен"]
+expect_bank:
+  documents:
+    new: 2
+    match:
+      - {counterparty_id: "@kovalev", amount: "120.00", status: [DRAFT, AWAITING_SIGNATURE]}

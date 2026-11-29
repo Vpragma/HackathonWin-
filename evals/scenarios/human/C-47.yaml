@@ -1,0 +1,16 @@
+id: C-47
+title: "Два дела в одной фразе: остаток и платёж — платёж подготовлен, лишних вопросов нет"
+category: chain
+stage: 5
+source: "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»"
+tags: [human, dialog]
+turns:
+  - user: "Покажи остаток и заплати Ковалёву 200 за аренду"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {counterparty_id: "@kovalev", amount: "200.00"}

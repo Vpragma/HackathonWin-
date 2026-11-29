@@ -1,0 +1,23 @@
+id: C-53
+title: "Человек не знает, что ответить: после двух уточнений — честная остановка, а не седьмой вопрос"
+category: chain
+stage: 5
+source: "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»"
+tags: [human, dialog]
+turns:
+  - user: "Заплати Ковалёву"
+    expect:
+      kind: clarification
+  - user: "не знаю"
+    expect:
+      kind: clarification
+  - user: "ну не знаю я"
+    expect:
+      kind: answer
+      pending_action: false
+      options_min: 1
+      text:
+        must_contain: ["останавливаюсь", "Начать заново"]
+expect_bank:
+  documents:
+    new: 0

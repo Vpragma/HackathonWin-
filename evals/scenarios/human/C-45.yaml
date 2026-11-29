@@ -1,0 +1,25 @@
+id: C-45
+title: "Нажал вариант, а дальше пишет словами: сумма кнопкой, назначение текстом"
+category: chain
+stage: 5
+source: "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»"
+tags: [human, dialog]
+turns:
+  - user: "Заплати Ковалёву"
+    expect:
+      kind: clarification
+      options_min: 2
+  - user: ""
+    option: "1"
+    expect:
+      kind: clarification
+      text:
+        must_contain: ["назначени"]
+  - user: "за аренду склада в ноябре"
+    expect:
+      kind: confirmation_required
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {counterparty_id: "@kovalev", amount: "800.00"}

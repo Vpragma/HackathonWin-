@@ -311,6 +311,7 @@ class Run:
     model_gave_up: bool = False  # модель не справилась дважды: ход довели встроенные правила
     extra_options: list[Option] = field(default_factory=list)  # кнопки под ответом-не-вопросом («Начать заново»)
     clarify_call: ToolCall | None = None  # вызов операции, которая задала вопрос в этом ходе
+    question_note: str = ""  # что изменилось перед повтором вопроса: «Сумму изменил: 350,00 BYN.»
     resume_call: ToolCall | None = None  # операция, которую код продолжает после ответа человека
 
 
@@ -645,7 +646,12 @@ class Orchestrator:
         if intent.new_request(text, free_topic=free_topic):
             return None
         payload: dict[str, Any]
-        if pending.topic == "purpose":
+        fixed = intent.amount_correction(text) if pending.topic == "purpose" else None
+        if fixed is not None:
+            # «нет, лучше 350» в ответ на вопрос о назначении — человек поправил сумму, а не назвал назначение
+            payload = {"amount": f"{fixed:.2f}"}
+            run.question_note = texts.t("clarify.amount_changed", amount=format_money(fixed))
+        elif pending.topic == "purpose":
             payload = {"purpose": text[:210]}
         elif pending.topic == "amount" and len(intent.user_amounts(text)) == 1:
             payload = {"amount": f"{intent.user_amounts(text)[0]:.2f}"}
@@ -1455,6 +1461,10 @@ class Orchestrator:
                 run.extra_options = [
                     Option(id="restart", label=texts.t("clarify.restart"), payload={"action": "restart"})
                 ]
+            elif again and run.question_note:
+                # вопрос тот же, потому что человек поправил другое поле: говорим, что учли, и спрашиваем дальше
+                run.clarification.question = f"{run.question_note} {run.clarification.question}"
+                rounds = run.rounds  # поправка — не новое уточнение
             elif again:
                 # тот же вопрос второй раз подряд дословно не повторяем: говорим, что ответ не подошёл
                 run.clarification.question = texts.t("clarify.again", question=run.clarification.question)

@@ -183,6 +183,35 @@ def _amounts_to_choose(message: str) -> list[Decimal]:
     return out if len(out) >= 2 else []
 
 
+# слова, которые сами по себе назначением не являются: по ним не понять, говорил ли человек, за что платёж
+PURPOSE_FILLERS = {"оплата", "оплату", "оплаты", "платеж", "платежа", "перевод", "перевода", "без", "ндс"}
+
+
+def _purpose_from_human(purpose: str, human_messages: list[str], payee_name: str) -> bool:
+    """Есть ли в словах человека хоть одно значимое слово назначения. Слова из названия получателя и общие слова
+    («оплата», «платёж») не считаются: «Взносы в ФСЗН» для реплики «отправь Отделу ФСЗН 100 руб» — выдумка,
+    а «Оплата по договору» для «заплати 300 по договору» — слова человека."""
+
+    def words(text: str) -> list[str]:
+        return re.findall(r"[a-zа-я0-9]{3,}", (text or "").lower().replace("ё", "е"))
+
+    def same_root(a: str, b: str) -> bool:
+        """«арендная» и «аренду», «уборку» и «уборка»: общее начало от четырёх букв и не короче 60 % слова."""
+        n = 0
+        for x, y in zip(a, b, strict=False):
+            if x != y:
+                break
+            n += 1
+        return n >= 4 and n * 10 >= 6 * min(len(a), len(b))
+
+    payee = words(payee_name)
+    said = [w for m in human_messages for w in words(m)]
+    meaningful = [
+        w for w in words(purpose) if w not in PURPOSE_FILLERS and not any(same_root(w, p) or w == p for p in payee)
+    ]
+    return any(w == h or same_root(w, h) for w in meaningful for h in said)
+
+
 async def purpose_options(ctx: OpContext, cp: Counterparty, account_id: str | None, hint: str | None) -> list[Option]:
     """Варианты назначения платежа — сразу, вместе с вопросом: по виду получателя и «как в прошлый раз» из выписки.
 
@@ -555,7 +584,19 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             )
         )
 
-    purpose = (ctx.session.resolved.get("purpose") or args.purpose or "").strip()
+    purpose = (ctx.session.resolved.get("purpose") or "").strip()
+    if not purpose and args.purpose:
+        # Назначение из аргументов модели берём, только если оно из слов человека («за аренду» → «Оплата аренды»).
+        # Человек не сказал, за что платёж, — модель его не придумывает: код спросит сам, с вариантами.
+        said = ctx.labeler.unmask_text(str(args.purpose)).strip()
+        human = [m for m in (ctx.session.human_messages or [ctx.session.message]) if m and m.strip()]
+        # слов человека нет вовсе (операцию вызвали напрямую, не из чата) — сверять не с чем, назначение берём
+        if not human or _purpose_from_human(said, human, cp.name):
+            purpose = said
+        else:
+            ctx.log.emit("policy_check", "policy", tool="purpose_from_user", step=ctx.step_id, status="warning",
+                         error_code="PURPOSE_NOT_FROM_USER", input={"field": "purpose"},
+                         result_brief="назначения нет в словах человека — спрашиваем")  # fmt: skip
     if not purpose and invoice is not None:
         purpose = texts.t(
             "purpose_templates.invoice", invoice_number=invoice.number, invoice_date=format_date(invoice.issued_at)
