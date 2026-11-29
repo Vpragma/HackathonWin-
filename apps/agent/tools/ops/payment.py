@@ -212,6 +212,21 @@ def _purpose_from_human(purpose: str, human_messages: list[str], payee_name: str
     return any(w == h or same_root(w, h) for w in meaningful for h in said)
 
 
+OWN_PURPOSE_RE = re.compile(r"(?<![а-яё])за\s+(?!\d)([а-яё][^.!?,;]{1,80})", re.IGNORECASE)
+PURPOSE_TAIL_RE = re.compile(r"\s+(плиз|пожалуйста|пж|срочно|быстро|сегодня|сейчас|спасибо)\s*$", re.IGNORECASE)
+
+
+def _purpose_in_words(message: str) -> str:
+    """За что платёж — словами человека: «переведи Ковалёву 150 BYN за свет» → «свет». Нет «за …» — пусто."""
+    m = OWN_PURPOSE_RE.search(message or "")
+    if m is None:
+        return ""
+    words = m.group(1).strip()
+    while (cut := PURPOSE_TAIL_RE.sub("", words)) != words:
+        words = cut
+    return words[:120]
+
+
 async def purpose_options(ctx: OpContext, cp: Counterparty, account_id: str | None, hint: str | None) -> list[Option]:
     """Варианты назначения платежа — сразу, вместе с вопросом: по виду получателя и «как в прошлый раз» из выписки.
 
@@ -593,6 +608,9 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         # слов человека нет вовсе (операцию вызвали напрямую, не из чата) — сверять не с чем, назначение берём
         if not human or _purpose_from_human(said, human, cp.name):
             purpose = said
+        elif own := _purpose_in_words(ctx.session.message):
+            # модель пересказала по-своему («за свет» → «электроэнергия») — в документ идут слова человека
+            purpose = texts.t("purpose_templates.from_words", words=own)
         else:
             ctx.log.emit("policy_check", "policy", tool="purpose_from_user", step=ctx.step_id, status="warning",
                          error_code="PURPOSE_NOT_FROM_USER", input={"field": "purpose"},

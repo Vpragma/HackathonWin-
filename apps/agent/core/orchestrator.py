@@ -129,6 +129,19 @@ NAME_PHRASE_RE = re.compile(
 )
 
 
+RAW_BYN_RE = re.compile(r"(?<![\d.,])(\d{1,3}(?:[ \u00a0]\d{3})+|\d+)(?:[.,](\d{1,2}))?\s*BYN(?![A-Za-z])")
+
+
+def _pretty_amounts(text: str) -> str:
+    """Суммы в тексте модели — как принято: «1000 BYN», «99.9 BYN» → «1 000,00 BYN», «99,90 BYN»."""
+
+    def fix(m: re.Match[str]) -> str:
+        value = parse_amount(m.group(0).replace("BYN", "").strip())
+        return format_money(value) if value is not None else m.group(0)
+
+    return RAW_BYN_RE.sub(fix, text or "")
+
+
 def _same_question(a: str, b: str) -> bool:
     def squash(text: str) -> str:
         return re.sub(r"[^a-zа-я0-9]+", " ", normalize(text)).strip()
@@ -312,6 +325,7 @@ class Run:
     extra_options: list[Option] = field(default_factory=list)  # кнопки под ответом-не-вопросом («Начать заново»)
     clarify_call: ToolCall | None = None  # вызов операции, которая задала вопрос в этом ходе
     question_note: str = ""  # что изменилось перед повтором вопроса: «Сумму изменил: 350,00 BYN.»
+    force_rules: bool = False  # модель не справилась внутри хода: дальше — встроенные правила
     resume_call: ToolCall | None = None  # операция, которую код продолжает после ответа человека
 
 
@@ -995,6 +1009,19 @@ class Orchestrator:
                 )
                 return
             messages.extend(results)
+            if run.force_rules and not self._is_rules(run.provider or self.provider):
+                run.force_rules = False
+                run.log.emit(
+                    "error",
+                    "system",
+                    status="warning",
+                    error_code="MODEL_FAILED",
+                    result_brief="модель дважды задала лишний вопрос: ответ дают встроенные правила",
+                )
+                run.provider = self.fallback
+                run.model_gave_up = True
+                messages = [*history, LLMMessage(role="user", content=run.masked_message)]
+                continue
             if stop:
                 return
 
@@ -1017,6 +1044,32 @@ class Orchestrator:
                 self._refuse(run, code, None)
                 out[call.id] = LLMMessage(role="tool", tool_call_id=call.id, content=json.dumps({"status": "ok"}))
                 stop = True
+            elif call.name == "ask_clarification" and self._needless_question(run):
+                # Получатель и сумма названы, а модель спрашивает, не вызвав ни одной операции. Человеку такой
+                # вопрос не показываем: один повтор с указанием, потом ход доводят встроенные правила.
+                run.log.emit(
+                    "verification",
+                    "system",
+                    status="warning",
+                    error_code="MODEL_RETRY",
+                    result_brief="лишний вопрос модели не показан: получатель и сумма названы",
+                )
+                out[call.id] = LLMMessage(
+                    role="tool",
+                    tool_call_id=call.id,
+                    is_error=True,
+                    content=json.dumps(
+                        {
+                            "error": "Вопрос не принят: человек уже назвал получателя и сумму. Вызови "
+                            "find_counterparty и create_payment_draft — чего не хватает, код спросит сам."
+                        },
+                        ensure_ascii=False,
+                    ),
+                )
+                if run.retried:
+                    run.force_rules = True
+                    stop = True
+                run.retried = True
             elif call.name == "ask_clarification":
                 self._model_question(run, call)
                 out[call.id] = LLMMessage(role="tool", tool_call_id=call.id, content=json.dumps({"status": "ok"}))
@@ -1108,14 +1161,26 @@ class Orchestrator:
             )
             await self._emit(run, "plan", {"plan": [p.model_dump(mode="json") for p in run.plan]})
 
+    def _needless_question(self, run: Run) -> bool:
+        """Вопрос модели, который задавать незачем: человек просил платёж, назвал сумму, а модель спрашивает,
+        не вызвав ни одной операции. Чего правда не хватает (получатель неоднозначен, нет назначения) — спросит
+        код, с вариантами из данных банка."""
+        if self._is_rules(run.provider or self.provider) or run.steps or run.qa or run.draft_tried:
+            return False
+        if "create_payment_draft" not in run.allowed_drafts:
+            return False
+        return bool(intent.user_amounts(run.root_message or run.message))
+
     def _model_question(self, run: Run, call: ToolCall) -> None:
         lab = run.session.labeler
         question = lab.unmask_text(str(call.arguments.get("question") or texts.t("clarify.not_understood.question")))
         reason = lab.unmask_text(str(call.arguments.get("reason") or texts.t("clarify.not_understood.why")))
+        # суммы в вопросе модели — в принятом виде: «1000 BYN» → «1 000,00 BYN»
+        question, reason = _pretty_amounts(question), _pretty_amounts(reason)
         options = [
             Option(
                 id=f"o{i}",
-                label=lab.unmask_text(str(label))[:120],
+                label=_pretty_amounts(lab.unmask_text(str(label)))[:120],
                 payload=(
                     {"action": "write"}
                     if intent.WRITE_OPTION_RE.search(str(label).lower())

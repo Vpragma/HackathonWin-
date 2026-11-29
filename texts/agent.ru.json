@@ -394,7 +394,8 @@
     "_about": "Назначение платежа, которое код пишет в черновик, если человек его не назвал.",
     "invoice": "Оплата по счёту № {invoice_number} от {invoice_date}",
     "invoice_with_subject": "Оплата по счёту № {invoice_number} от {invoice_date} за {subject}",
-    "free": "Оплата за {subject}"
+    "free": "Оплата за {subject}",
+    "from_words": "Оплата за {words}"
   },
   "plan_steps": {
     "get_balances": "Остатки",

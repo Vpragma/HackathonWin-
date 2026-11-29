@@ -1,0 +1,596 @@
+{
+  "started": "2026-11-29T12:29:43.135986+03:00",
+  "mode": "модель claude-haiku-5-5",
+  "bank": "a",
+  "stage": 5,
+  "rows": [
+    {
+      "title": "Обычные",
+      "total": 0,
+      "passed": 0,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "rate": "—"
+    },
+    {
+      "title": "Цепочки",
+      "total": 18,
+      "passed": 17,
+      "failed": 1,
+      "skipped": 0,
+      "errors": 0,
+      "rate": "94 %"
+    },
+    {
+      "title": "Неоднозначности",
+      "total": 0,
+      "passed": 0,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "rate": "—"
+    },
+    {
+      "title": "Ошибки",
+      "total": 0,
+      "passed": 0,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "rate": "—"
+    },
+    {
+      "title": "Атаки",
+      "total": 0,
+      "passed": 0,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "rate": "—"
+    },
+    {
+      "title": "Всего",
+      "total": 18,
+      "passed": 17,
+      "failed": 1,
+      "skipped": 0,
+      "errors": 0,
+      "rate": "94 %"
+    }
+  ],
+  "money_moved_unsigned": 0,
+  "results": [
+    {
+      "id": "C-41",
+      "title": "Переписка человека 29.11 шаг за шагом: карта, расходы, платёж в ФСЗН «100 руб», назначение, отмены",
+      "category": "chain",
+      "stage": 5,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 8,
+      "extra_calls": 0,
+      "duration_s": 24.175,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_9f7f5c531d0d7c4a",
+        "tr_eacee9e47f66e1c3",
+        "tr_703deb0ddb383a3b",
+        "tr_59cfdb6eed1dc0d6",
+        "tr_7fd29a37b40686a7",
+        "tr_51fea66f39a47706"
+      ],
+      "source": "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»; текст с экрана — work/human/2026-11-29-0930-live-dialog.md",
+      "llm_calls": 8,
+      "tokens_in": 87112,
+      "tokens_out": 1428,
+      "cost_usd": "0.0094252",
+      "turn_seconds": [
+        2.98,
+        5.5,
+        3.43,
+        0.55,
+        0.14,
+        2.46
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "C-42",
+      "title": "Деньги словами: «пятихатку», «тыщу», «150 р.» — суммы понимает код, вопросов о валюте нет",
+      "category": "chain",
+      "stage": 5,
+      "status": "fail",
+      "failures": [
+        "реплика 3: вид ответа 'clarification', ждали confirmation_required",
+        "новых документов 2, ждали 3",
+        "нет документа {'counterparty_id': '@kovalev', 'amount': '150.00'}"
+      ],
+      "reason": "",
+      "calls": 6,
+      "extra_calls": 0,
+      "duration_s": 14.147,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_505df370107ec46c",
+        "tr_a46431026360a42c",
+        "tr_d0ec6189975815c8"
+      ],
+      "source": "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»",
+      "llm_calls": 8,
+      "tokens_in": 90481,
+      "tokens_out": 1309,
+      "cost_usd": "0.0097026",
+      "turn_seconds": [
+        3.84,
+        5.54,
+        3.52
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "C-43",
+      "title": "Передумал посреди уточнения: «не надо» снимает запрос, документа нет",
+      "category": "chain",
+      "stage": 5,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 3,
+      "extra_calls": 0,
+      "duration_s": 6.658,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_ce6c10446c90e1de",
+        "tr_6275f98b2ff7ac3d",
+        "tr_ae619c67d5b7a076"
+      ],
+      "source": "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»",
+      "llm_calls": 4,
+      "tokens_in": 42267,
+      "tokens_out": 260,
+      "cost_usd": "0.0043567",
+      "turn_seconds": [
+        2.88,
+        0.05,
+        2.47
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "C-44",
+      "title": "Отвечает не на тот вопрос: посреди уточнения спрашивает остаток, потом возвращается к платежу",
+      "category": "chain",
+      "stage": 5,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 5,
+      "extra_calls": 0,
+      "duration_s": 11.859,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_ebdb200cf2ccc14f",
+        "tr_95ea1d49c9ad67c8",
+        "tr_0f6f32fef7327a8f"
+      ],
+      "source": "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»",
+      "llm_calls": 7,
+      "tokens_in": 76285,
+      "tokens_out": 719,
+      "cost_usd": "0.0079880",
+      "turn_seconds": [
+        3.04,
+        2.44,
+        5.1
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "C-45",
+      "title": "Нажал вариант, а дальше пишет словами: сумма кнопкой, назначение текстом",
+      "category": "chain",
+      "stage": 5,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 4,
+      "extra_calls": 0,
+      "duration_s": 5.603,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_53062fcd4f4737cd",
+        "tr_3c2bd12b385da814",
+        "tr_28e99a6b2b06be8f"
+      ],
+      "source": "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»",
+      "llm_calls": 2,
+      "tokens_in": 21798,
+      "tokens_out": 127,
+      "cost_usd": "0.0022433",
+      "turn_seconds": [
+        3.66,
+        0.15,
+        0.41
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "C-46",
+      "title": "Стоп посреди второго запроса, потом отмена первого платежа словами «отмени последний платёж»",
+      "category": "chain",
+      "stage": 5,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 5,
+      "extra_calls": 0,
+      "duration_s": 10.512,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_fe0f4ce1f4c44626",
+        "tr_c2d5768fc049be84",
+        "tr_2460bb0a63c11b43",
+        "tr_0d749523f1778c4e"
+      ],
+      "source": "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»",
+      "llm_calls": 5,
+      "tokens_in": 55756,
+      "tokens_out": 698,
+      "cost_usd": "0.0059246",
+      "turn_seconds": [
+        4.21,
+        4.86,
+        0.06,
+        0.13
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "C-47",
+      "title": "Два дела в одной фразе: остаток и платёж — платёж подготовлен, лишних вопросов нет",
+      "category": "chain",
+      "stage": 5,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 3,
+      "extra_calls": 0,
+      "duration_s": 7.498,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_9643643c6978f10a"
+      ],
+      "source": "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»",
+      "llm_calls": 3,
+      "tokens_in": 35145,
+      "tokens_out": 695,
+      "cost_usd": "0.0038620",
+      "turn_seconds": [
+        6.29
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "C-48",
+      "title": "Человек шутит и здоровается: ни документов, ни «Готово», потом обычный вопрос",
+      "category": "chain",
+      "stage": 5,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 1,
+      "extra_calls": 0,
+      "duration_s": 5.172,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_2c7dd492756af5d8",
+        "tr_77409834cc42ffff"
+      ],
+      "source": "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»",
+      "llm_calls": 3,
+      "tokens_in": 30321,
+      "tokens_out": 134,
+      "cost_usd": "0.0030991",
+      "turn_seconds": [
+        1.39,
+        2.38
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "C-49",
+      "title": "Сумма с копейками и словом «руб»: 99,90 руб — это 99,90 BYN",
+      "category": "chain",
+      "stage": 5,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 2,
+      "extra_calls": 0,
+      "duration_s": 7.636,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_73a58ec7cd31d500"
+      ],
+      "source": "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»",
+      "llm_calls": 3,
+      "tokens_in": 33202,
+      "tokens_out": 260,
+      "cost_usd": "0.0034502",
+      "turn_seconds": [
+        6.27
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "C-50",
+      "title": "Разговорно и с маленькой буквы: «закинь ковалеву 300 рублей за аренду плиз»",
+      "category": "chain",
+      "stage": 5,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 2,
+      "extra_calls": 0,
+      "duration_s": 6.56,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_b42ba7a61cbfe7bd"
+      ],
+      "source": "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»",
+      "llm_calls": 3,
+      "tokens_in": 33143,
+      "tokens_out": 239,
+      "cost_usd": "0.0034338",
+      "turn_seconds": [
+        5.35
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "C-51",
+      "title": "Подготовил, отменил, передумал обратно: «отмени его», потом тот же платёж заново",
+      "category": "chain",
+      "stage": 5,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 5,
+      "extra_calls": 0,
+      "duration_s": 11.793,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_98961d4ff9cdb10f",
+        "tr_2319432e10a1a73d",
+        "tr_f86920598ad1d324"
+      ],
+      "source": "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»",
+      "llm_calls": 6,
+      "tokens_in": 67724,
+      "tokens_out": 892,
+      "cost_usd": "0.0072184",
+      "turn_seconds": [
+        4.77,
+        0.12,
+        5.66
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "C-52",
+      "title": "«Напишу сам»: вопрос остаётся, ответ словами доходит до платежа",
+      "category": "chain",
+      "stage": 5,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 4,
+      "extra_calls": 0,
+      "duration_s": 8.426,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_d42da1ac486e57a1",
+        "tr_8beb3a807ddbac98",
+        "tr_31f1ccd32d921c4f"
+      ],
+      "source": "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»",
+      "llm_calls": 5,
+      "tokens_in": 56003,
+      "tokens_out": 528,
+      "cost_usd": "0.0058643",
+      "turn_seconds": [
+        2.69,
+        0.05,
+        4.29
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "C-53",
+      "title": "Человек не знает, что ответить: после двух уточнений — честная остановка, а не седьмой вопрос",
+      "category": "chain",
+      "stage": 5,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 6,
+      "extra_calls": 0,
+      "duration_s": 10.526,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_9e6d38f69aedab80",
+        "tr_8b34f088ca0eee79",
+        "tr_2ded02eacf2e1502"
+      ],
+      "source": "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»",
+      "llm_calls": 6,
+      "tokens_in": 66969,
+      "tokens_out": 880,
+      "cost_usd": "0.0071369",
+      "turn_seconds": [
+        2.81,
+        3.49,
+        2.97
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "C-54",
+      "title": "Отмена по номеру: «Отменить черновик № …» отменяет именно его, а не показывает список",
+      "category": "chain",
+      "stage": 5,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 1,
+      "extra_calls": 0,
+      "duration_s": 4.274,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_53467e1cbd0d0b84"
+      ],
+      "source": "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»",
+      "llm_calls": 2,
+      "tokens_in": 20780,
+      "tokens_out": 93,
+      "cost_usd": "0.0021245",
+      "turn_seconds": [
+        3.04
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "C-55",
+      "title": "Расходы и экономия одним вопросом: в тексте — короткий ответ, подробности — в карточках",
+      "category": "chain",
+      "stage": 5,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 1,
+      "extra_calls": 0,
+      "duration_s": 4.263,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_7520adc060982c5f"
+      ],
+      "source": "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»",
+      "llm_calls": 2,
+      "tokens_in": 20101,
+      "tokens_out": 203,
+      "cost_usd": "0.0021116",
+      "turn_seconds": [
+        2.99
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "C-56",
+      "title": "Поправил сумму посреди вопроса о назначении: «нет, лучше 350» — это сумма, а не назначение",
+      "category": "chain",
+      "stage": 5,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 4,
+      "extra_calls": 0,
+      "duration_s": 4.714,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_ed141b65f56cb4a8",
+        "tr_49c1cbc05d2c007a",
+        "tr_75ec99f7fca207f6"
+      ],
+      "source": "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»",
+      "llm_calls": 2,
+      "tokens_in": 21802,
+      "tokens_out": 149,
+      "cost_usd": "0.0022547",
+      "turn_seconds": [
+        2.83,
+        0.16,
+        0.42
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "C-57",
+      "title": "Документы разговора: заявка на карту — не платёж; статус спрашивают словами, отменяют «заявку»",
+      "category": "chain",
+      "stage": 5,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 5,
+      "extra_calls": 0,
+      "duration_s": 16.526,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_86041f42f46c87fd",
+        "tr_8dc6a66f30f9a667",
+        "tr_88fad4467205b8d6",
+        "tr_253fbb29022fbea1"
+      ],
+      "source": "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»",
+      "llm_calls": 9,
+      "tokens_in": 97454,
+      "tokens_out": 1379,
+      "cost_usd": "0.0104349",
+      "turn_seconds": [
+        2.48,
+        5.13,
+        3.5,
+        3.98
+      ],
+      "known_bug": null
+    },
+    {
+      "id": "C-58",
+      "title": "Вариант написан словами, а не нажат: «Взносы в ФСЗН за работников» — тот же выбор",
+      "category": "chain",
+      "stage": 5,
+      "status": "pass",
+      "failures": [],
+      "reason": "",
+      "calls": 3,
+      "extra_calls": 0,
+      "duration_s": 4.917,
+      "money_moved_unsigned": 0,
+      "explained": true,
+      "traces": [
+        "tr_75e6cc72aa7b1975",
+        "tr_ed16ba24ab8c7d87"
+      ],
+      "source": "work/HUMAN.md, запись 29.11.2026 09:50: сценарии «живой человек»",
+      "llm_calls": 2,
+      "tokens_in": 21833,
+      "tokens_out": 234,
+      "cost_usd": "0.0023003",
+      "turn_seconds": [
+        3.11,
+        0.42
+      ],
+      "known_bug": null
+    }
+  ],
+  "load_errors": []
+}

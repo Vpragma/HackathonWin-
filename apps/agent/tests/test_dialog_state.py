@@ -289,3 +289,75 @@ def test_word_ready_lives_only_in_document_templates() -> None:
 
     found = {path for path, text in walk(data) if re.search(r"(?<![а-яё])готово(?![а-яё])", text.lower())}
     assert found == READY_KEYS, found ^ READY_KEYS
+
+
+def pay(n: int, **args) -> list[ToolCall]:
+    return [ToolCall(id=f"p{n}", name="create_payment_draft", arguments={"counterparty_id": "cp_kovalev", **args})]
+
+
+def test_purpose_is_taken_from_human_words_not_from_model_paraphrase(tmp_path: Path) -> None:
+    """Живой прогон 29.11: на «за свет» модель написала «электроэнергия» — в документ идут слова человека."""
+    model = Scripted(pay(1, amount="150", purpose="Оплата электроэнергии по договору"), "Платёж подготовлен.")
+    s = make_service(tmp_path, provider=model)
+    with s.client:
+        before = len(s.documents())
+        resp = s.chat("переведи Ковалёву 150 р. за свет")
+        assert resp["kind"] == "confirmation_required", resp["summary"]
+        (doc,) = new_docs(s, before)
+        assert doc.fields.purpose == "Оплата за свет" and doc.amount == Decimal("150.00")
+
+
+def test_invented_purpose_is_not_accepted_code_asks_once(tmp_path: Path) -> None:
+    """Человек не сказал, за что платёж: назначение модели («Взносы…») — выдумка, код спрашивает сам."""
+    model = Scripted(pay(1, amount="300", purpose="Оплата услуг по договору"), "Платёж подготовлен.")
+    s = make_service(tmp_path, provider=model)
+    with s.client:
+        before = len(s.documents())
+        resp = s.chat("Заплати Ковалёву 300")
+        assert resp["kind"] == "clarification" and resp["summary"] == "Что написать в назначении платежа?"
+        assert len(s.documents()) == before
+        assert "PURPOSE_NOT_FROM_USER" in s.journal_text()
+
+
+def test_needless_model_question_is_not_shown_rules_prepare_the_payment(tmp_path: Path) -> None:
+    """Живой прогон 29.11: получатель и сумма названы, а модель спрашивает, не вызвав ни одной операции.
+    Человек такого вопроса не видит: один повтор, потом ход доводят встроенные правила."""
+    question = ask(1, "Подготовить платёж на 1000 BYN или только проверить реквизиты?", "Подготовить", "Проверить")
+    model = Scripted(question, question)
+    s = make_service(tmp_path, provider=model)
+    with s.client:
+        before = len(s.documents())
+        resp = s.chat("Заплати Ковалёву тыщу за аренду")
+        assert resp["kind"] == "confirmation_required", resp["summary"]
+        assert "только проверить" not in resp["summary"]
+        (doc,) = new_docs(s, before)
+        assert doc.amount == Decimal("1000.00") and doc.fields.counterparty_id == "cp_kovalev"
+        journal = s.journal_text()
+        assert "MODEL_RETRY" in journal and "MODEL_FAILED" in journal
+
+
+def test_model_obeys_after_one_rejected_question(tmp_path: Path) -> None:
+    """После отклонённого вопроса модель делает дело сама — правила не понадобились."""
+    model = Scripted(
+        ask(1, "Это тот получатель и сумма?", "Да", "Нет"),
+        pay(2, amount="300", purpose="Оплата за аренду"),
+        "Платёж подготовлен, осталось подписать.",
+    )
+    s = make_service(tmp_path, provider=model)
+    with s.client:
+        before = len(s.documents())
+        resp = s.chat("Заплати Ковалёву 300 за аренду")
+        assert resp["kind"] == "confirmation_required", resp["summary"]
+        assert len(new_docs(s, before)) == 1
+        journal = s.journal_text()
+        assert "MODEL_RETRY" in journal and "MODEL_FAILED" not in journal
+
+
+def test_amounts_in_model_question_are_shown_in_house_format(tmp_path: Path) -> None:
+    model = Scripted(ask(1, "Показать операции больше 1000 BYN или все?", "Больше 1000 BYN", "Все"))
+    s = make_service(tmp_path, provider=model)
+    with s.client:
+        resp = s.chat("Покажи что-нибудь интересное")
+        assert resp["kind"] == "clarification"
+        assert "1 000,00 BYN" in plain(resp["summary"]) and "1000 BYN" not in resp["summary"]
+        assert "1 000,00 BYN" in plain(resp["options"][0]["label"])
