@@ -446,6 +446,8 @@ def _finding_item(ctx: OpContext, result: OpResult, f: object, ev: str | None) -
         action_phrase = mt("savings.phrases.switch_plan", plan=v["best_plan"])
     elif kind == "subscriptions":
         values.update(count=n("count", "subscriptions_count"))
+        action_label = mt("savings.actions.review_subscriptions")
+        action_phrase = mt("savings.phrases.review_subscriptions")
         for item in v.get("items", [])[:5]:
             name = _core_name(str(item["name"]))
             per_month = fact_money(ctx, mlabel("subscription_amount", name=name), dec(item["amount"]), ev)
@@ -457,8 +459,12 @@ def _finding_item(ctx: OpContext, result: OpResult, f: object, ev: str | None) -
         values.update(category=category(str(v["category"])), month=month_name(str(v["month"])),
                       current=m("current", "growth_current"), usual=m("usual", "growth_usual"),
                       diff=m("diff", "growth_diff"), percent=n("percent", "growth_percent"))  # fmt: skip
+        action_label = mt("savings.actions.review_growth")
+        action_phrase = mt("savings.phrases.review_growth", category=values["category"], month=values["month"])
     elif kind == "duplicates":
         values.update(count=n("count", "duplicates_count"))
+        action_label = mt("savings.actions.review_duplicates")
+        action_phrase = mt("savings.phrases.review_duplicates")
         for item in v.get("items", [])[:3]:
             first, second = date.fromisoformat(item["first"]), date.fromisoformat(item["second"])
             name = _core_name(str(item["name"]))
@@ -469,6 +475,8 @@ def _finding_item(ctx: OpContext, result: OpResult, f: object, ev: str | None) -
             details += ids
     elif kind == "cash_fees":
         values.update(fees=m("total", "cash_fees_period"), count=n("count", "cash_count"))
+        action_label = mt("savings.actions.review_cash")
+        action_phrase = mt("savings.phrases.review_cash")
     elif kind == "idle_balance":
         rate = ctx.facts.text(mlabel("deposit_rate"), percent(D(str(v["rate"]))), step=ctx.step_id, event=ev,
                               raw=str(v["rate"]))  # fmt: skip
@@ -488,7 +496,8 @@ def _finding_item(ctx: OpContext, result: OpResult, f: object, ev: str | None) -
     result.card_lines.add(line)  # та же находка — карточка
     return ViewItem(key=kind, title_text=mt(f"savings.titles.{kind}"), fact_id=year.id,
                     kind="once" if kind == "duplicates" else "per_year", detail_fact_ids=details,
-                    action_label=action_label, action_text=action_phrase)  # fmt: skip
+                    action_label=action_label, action_text=action_phrase,
+                    note_text=mt(f"savings.notes.{kind}"))  # fmt: skip
 
 
 async def find_savings(ctx: OpContext, args: SavingsInput) -> OpResult:  # noqa: ARG001 — у операции нет аргументов
@@ -496,7 +505,7 @@ async def find_savings(ctx: OpContext, args: SavingsInput) -> OpResult:  # noqa:
     rep, ev = await ctx.gw.tracked("get_savings_report")
     dates = {"date_from": format_date(rep.date_from), "date_to": format_date(rep.date_to)}
     result.fact_ids += period_facts(ctx, rep.date_from, rep.date_to, ev)
-    findings = sorted(rep.findings, key=lambda f: (f.kind == "category_growth", -f.amount_year))
+    findings = sorted(rep.findings, key=lambda f: -f.amount_year)
     if not findings:
         result.summary_lines.append(mt("savings.nothing", **dates))
         result.brief = texts.t("operations.find_savings.brief", count=0)
@@ -504,11 +513,21 @@ async def find_savings(ctx: OpContext, args: SavingsInput) -> OpResult:  # noqa:
         return result
     f_cnt = fact_count(ctx, mlabel("findings_count"), len(findings), ev)
     result.fact_ids.append(f_cnt.id)
-    result.summary_lines.append(mt("savings.head", count=len(findings), **dates))
+    main = findings[0]
+    result.summary_lines.append(
+        mt(
+            "savings.head_main",
+            count=len(findings),
+            title=mt(f"savings.titles.{main.kind}"),
+            amount=mt("savings.per_year", year=money(main.amount_year))
+            if main.kind != "duplicates"
+            else money(main.amount_year),
+        )  # fmt: skip
+    )
     items = [item for f in findings if (item := _finding_item(ctx, result, f, ev)) is not None]
-    result.assumptions.append(Assumption(kind="other", text=mt("savings.assumption")))
     result.view = _view(ctx, None, [], None, (rep.date_from, rep.date_to), items=items, link_url="/analytics",
                         link_label=mt("links.analytics"))  # fmt: skip
+    result.view.note_text = mt("savings.note")
     result.brief = texts.t("operations.find_savings.brief", count=len(findings))
     result.data_for_model = {"findings": [{"kind": f.kind, "amount_year": f"{f.amount_year:.2f}"} for f in findings]}
     return result

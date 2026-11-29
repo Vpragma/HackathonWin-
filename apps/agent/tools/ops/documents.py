@@ -15,7 +15,7 @@ from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.periods import resolve_period
 from apps.agent.tools.registry import Operation, OpInput
-from apps.common.agent_response import Assumption, Option
+from apps.common.agent_response import Assumption, Option, ResponseView, ViewItem
 from apps.common.bank import EDITABLE_STATUSES, BankError, BankErrorCode, DocStatus, Document
 from apps.common.money import format_date, format_money
 from apps.common.operations import RiskClass
@@ -235,6 +235,7 @@ async def get_document_status(ctx: OpContext, args: GetDocumentStatusInput) -> O
                     )
                 )
             _describe(ctx, docs[0], ev, result)
+            await _rejected_next(ctx, docs[0], result)
             return result
     try:
         found = await _find_document(ctx, args.number, args.document_id)
@@ -274,7 +275,48 @@ async def get_document_status(ctx: OpContext, args: GetDocumentStatusInput) -> O
         return _not_found(args.number or args.counterparty_query or "")
     doc, ev = found
     _describe(ctx, doc, ev, result)
+    await _rejected_next(ctx, doc, result)
     return result
+
+
+def _spaced_iban(iban: str) -> str:
+    """«BY48XPUS30120000000000000010» → «BY48 XPUS 3012 0000 0000 0000 0010»: так счёт читают и сверяют."""
+    compact = (iban or "").replace(" ", "").upper()
+    return " ".join(compact[i : i + 4] for i in range(0, len(compact), 4))
+
+
+async def _rejected_next(ctx: OpContext, doc: Document, result: OpResult) -> None:
+    """После объяснения отказа — следующий шаг (переписка человека 16:00, замечания 1–2): реквизиты получателя в
+    справочнике сейчас и кнопка «Подготовить платёж заново». Итог собирает код: обещать то, чего помощник не умеет,
+    модели здесь негде."""
+    if doc.status is not DocStatus.REJECTED or doc.payee is None or doc.type != "payment_order":
+        return
+    try:
+        cp = await ctx.gw.get_counterparty(doc.payee.id)
+    except BankError:
+        cp = None
+    if cp is not None:
+        ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
+        ctx.facts.text(
+            texts.label("payee_iban_now"), _spaced_iban(cp.iban), step=ctx.step_id, event=ctx.gw.last_event_id
+        )
+        changed = cp.iban.replace(" ", "").upper() != (doc.payee.iban or "").replace(" ", "").upper()
+        key = "doc_status.REJECTED.iban_changed" if changed else "doc_status.REJECTED.requisites_now"
+        result.summary_lines.append(
+            texts.t(key, iban=_spaced_iban(cp.iban), bank=cp.bank_name or "—", unp=cp.unp or "—")
+        )
+    amount = format_money(doc.amount, doc.currency) if doc.amount is not None else "—"
+    result.view = ResponseView(
+        items=[
+            ViewItem(
+                key="repeat",
+                title_text=texts.t("doc_status.REJECTED.next_title"),
+                action_label=texts.t("doc_status.REJECTED.repeat_label", amount=amount),
+                action_text=texts.t("doc_status.REJECTED.repeat_phrase", doc_number=doc.number),
+            )
+        ]
+    )
+    result.keep_template = True
 
 
 async def _unsigned_for(ctx: OpContext, query: str) -> tuple[Document, str | None] | None:

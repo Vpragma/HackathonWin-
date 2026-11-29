@@ -262,19 +262,13 @@ def test_ready_is_never_said_without_a_document(tmp_path: Path) -> None:
         assert not resp["pending_actions"]
 
 
-READY_KEYS = {
-    "summary.draft_ready",
-    "summary.draft_ready_invoice",
-    "summary.batch_ready",
-    "summary.batch_partial",
-    "summary.fallback.confirmation_required",
-    "summary.document_ready",
-    "operations.create_payment_draft.summary",
-}
+# «Готово» звучит так, будто дело сделано, — его нет ни в одном шаблоне: документ подготовлен, подписывает
+# человек («Подготовил … Осталось подписать»; переписка человека 16:00, замечание 5)
+READY_KEYS: set[str] = set()
 
 
 def test_word_ready_lives_only_in_document_templates() -> None:
-    """«Готово» без созданного документа не должно появляться ни в одном шаблоне ответа помощника."""
+    """«Готово» не появляется ни в одном шаблоне ответа помощника (переписка 16:00, замечание 5)."""
     data = json.loads((Path(__file__).resolve().parents[3] / "texts" / "agent.ru.json").read_text(encoding="utf-8"))
 
     def walk(node, path=""):

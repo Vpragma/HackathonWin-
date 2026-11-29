@@ -74,6 +74,16 @@ class LoanRepaymentInput(OpInput):
     )
 
 
+def card_accusative(title: str) -> str:
+    """«Бизнес-карта «Поездки»» → «бизнес-карту «Поездки»»: заявка — на что (без склейки «на карту Бизнес-карта»)."""
+    words = title.strip().split(" ", 1)
+    head, rest = words[0], (words[1] if len(words) > 1 else "")
+    low = head.lower()
+    if low.endswith("карта"):
+        return (low[:-1] + "у " + rest).strip()
+    return f"карту {title.strip()}"
+
+
 async def create_loan_repayment(ctx: OpContext, args: LoanRepaymentInput) -> OpResult:
     result = OpResult(keep_template=True)
     loans, ev = await ctx.gw.tracked("list_loans")
@@ -260,8 +270,9 @@ async def order_card(ctx: OpContext, args: OrderCardInput) -> OpResult:
             type="request", details={"kind": "card_order", "product_id": product.id}))  # fmt: skip
     except BankError as err:
         return bank_error_result(err)
-    result.summary_lines.append(mt("cards.order_ready", card=product.title, fee=money(product.monthly_fee)))
-    return document_result(ctx, result, doc, texts.t("operations.order_card.brief", card=product.title))
+    card_acc = card_accusative(product.title)
+    result.summary_lines.append(mt("cards.order_ready", card_acc=card_acc, fee=money(product.monthly_fee)))
+    return document_result(ctx, result, doc, texts.t("operations.order_card.brief", card_acc=card_acc))
 
 
 ORDER_CARD = Operation(

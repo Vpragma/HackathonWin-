@@ -243,6 +243,21 @@ async def test_savings_do_not_call_business_growth_a_saving(h: Harness) -> None:
     assert not any(line.startswith("Выросли расходы") and "Поставщики" in line for line in sv.summary_lines)
 
 
+async def test_savings_name_the_main_finding_first_and_explain_each(h: Harness) -> None:
+    """Переписка человека 16:00, замечания 3–4: первой строкой — итог своими словами и главная находка; находки по
+    убыванию суммы; у каждой одна строка «что это» и действие; оговорка «расчёт, а не совет» — не в «Предположил»."""
+    sv = await h.run("find_savings")
+    items = sv.view.items
+    assert items, "в демо-данных есть находки"
+    first = sv.summary_lines[0]
+    assert first.startswith("Нашёл, на чём сэкономить"), first
+    assert items[0].title_text in first
+    assert all(item.note_text for item in items)
+    assert all(item.action_label and item.action_text for item in items)
+    assert not any("расчёт, а не совет" in a.text for a in sv.assumptions)
+    assert "расчёт, а не совет" in (sv.view.note_text or "")
+
+
 async def test_loan_info(hh: Harness) -> None:
     r = await hh.run("get_loan_info")
     assert r.status == "ok"

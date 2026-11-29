@@ -35,7 +35,8 @@ async def test_2_batch_one_debit_in_chat_and_document(h: Harness) -> None:
     r = await h.run("create_payment_batch", period="до пятницы", keep_min="2 000")
     doc = r.document
     lines = [norm(x) for x in r.summary_lines]
-    assert sum(1 for x in lines if x.startswith("Готово")) == 1
+    # «Подготовил … Осталось подписать» — одна строка о документе (переписка 16:00, замечание 5)
+    assert sum(1 for x in lines if x.startswith("Подготовил")) == 1
     assert any("1 644,90 BYN + комиссия 4,80 BYN = спишется 1 649,70 BYN" in x for x in lines)
     assert doc.total_debit == D("1649.70") and "1 649,70" in norm(r.brief)
 

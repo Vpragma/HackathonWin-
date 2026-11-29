@@ -189,6 +189,7 @@ class ViewItem(Model):
     detail_fact_ids: list[str] = Field(default_factory=list, description="Из чего посчитано — раскрывается")
     action_label: str | None = None
     action_text: str | None = Field(default=None, description="Фраза, которую кнопка отправит в чат")
+    note_text: str | None = Field(default=None, description="Одна строка «что это» под заголовком карточки")
 
 
 class ViewFile(Model):
@@ -215,6 +216,7 @@ class ResponseView(Model):
     items: list[ViewItem] = Field(default_factory=list, description="Карточки: находки, карты, варианты")
     files: list[ViewFile] = Field(default_factory=list, description="Файлы банка: выписка PDF и CSV, справка")
     link_url: str | None = Field(default=None, description="Экран банка с подробностями: /analytics, /loans")
+    note_text: str | None = Field(default=None, description="Тихая строка под ответом: оговорка расчёта")
     link_label: str | None = None
 
 

@@ -41,6 +41,12 @@ class RepeatPaymentInput(OpInput):
         default=None, description="Что повторить, если получатель не назван: rent — аренда"
     )
     from_account_id: str | None = Field(default=None, description="Счёт списания acc_…")
+    document_number: str | None = Field(
+        default=None,
+        max_length=12,
+        description="Повторить документ № N (например, отклонённый): получатель, сумма и назначение — из него, "
+        "счёт получателя — нынешний из справочника",
+    )
 
 
 async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
@@ -50,7 +56,16 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
     sample_purpose = ""
     sample_date: date | None = None
     cp_raw = args.counterparty_id
-    if args.template_id:
+    if args.document_number:
+        number = "".join(ch for ch in args.document_number if ch.isdigit())
+        docs, _ = await ctx.gw.tracked("list_documents", limit=100)
+        sample = next((d for d in docs if d.number == number and d.type == "payment_order"), None)
+        if sample is None or sample.payee is None:
+            return bank_error_result(BankError("NOT_FOUND", details={"entity": "document"}))
+        cp_raw, sample_amount = sample.payee.id, sample.amount
+        sample_purpose = (sample.fields.purpose if sample.fields else "") or ""
+        sample_date = sample.created_at.date()
+    elif args.template_id:
         templates, ev_t = await ctx.gw.tracked("list_templates")
         tpl = next((t for t in templates if t.id == args.template_id), None)
         if tpl is None:
@@ -65,7 +80,11 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
     acc = await pick_account(ctx, args.from_account_id, Currency.BYN, "repeat_payment", result)
     if isinstance(acc, OpResult):
         return acc
-    if not args.template_id:
+    if args.document_number and sample_date is not None:
+        # образец — названный документ (например, отклонённый): сумма и назначение из него, счёт — нынешний
+        result.summary_lines.append(wt("steps.repeat_from", date=format_date(sample_date),
+                                       amount=money(sample_amount), purpose=sample_purpose))  # fmt: skip
+    elif not args.template_id:
         default_from = ctx.today - timedelta(days=120)
         period = period_of(ctx, args.period, None, None) if args.period else None
         a, b = (period.date_from, period.date_to) if period else (default_from, ctx.today)
@@ -128,5 +147,8 @@ OPERATION = Operation(
     section="payments",
     wave=2,
     example="Повтори аренду как в октябре",
-    intent=r"повтори|паутары|как в прошл\w*\s+(раз|месяц)|як у |как обычно|по шаблону|шаблон",
+    intent=(
+        r"повтори|паутары|как в прошл\w*\s+(раз|месяц)|як у |как обычно|по шаблону|шаблон"
+        r"|платеж\w*\s+заново|заново\s+платеж|такой\s+же\s+платеж"
+    ),
 )

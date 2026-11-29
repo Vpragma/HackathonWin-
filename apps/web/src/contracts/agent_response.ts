@@ -302,6 +302,10 @@ export type Key1 = string;
  * Как подписать число
  */
 export type Kind4 = "per_year" | "once" | "plain";
+/**
+ * Одна строка «что это» под заголовком карточки
+ */
+export type NoteText = string | null;
 export type TitleText1 = string;
 /**
  * Карточки: находки, карты, варианты
@@ -312,6 +316,10 @@ export type LinkLabel = string | null;
  * Экран банка с подробностями: /analytics, /loans
  */
 export type LinkUrl = string | null;
+/**
+ * Тихая строка под ответом: оговорка расчёта
+ */
+export type NoteText1 = string | null;
 /**
  * «01.10.2026–31.10.2026» — точные даты периода
  */
@@ -686,6 +694,7 @@ export interface ResponseView {
   items?: Items;
   link_label?: LinkLabel;
   link_url?: LinkUrl;
+  note_text?: NoteText1;
   period_text?: PeriodText;
   table_fact_ids?: TableFactIds;
   total_fact_id?: TotalFactId;
@@ -738,6 +747,7 @@ export interface ViewItem {
   fact_id?: FactId2;
   key: Key1;
   kind?: Kind4;
+  note_text?: NoteText;
   title_text: TitleText1;
 }
 /**

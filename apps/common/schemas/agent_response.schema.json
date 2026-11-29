@@ -1438,6 +1438,19 @@
           "description": "Экран банка с подробностями: /analytics, /loans",
           "title": "Link Url"
         },
+        "note_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Тихая строка под ответом: оговорка расчёта",
+          "title": "Note Text"
+        },
         "period_text": {
           "anyOf": [
             {
@@ -1845,6 +1858,19 @@
           ],
           "title": "Kind",
           "type": "string"
+        },
+        "note_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Одна строка «что это» под заголовком карточки",
+          "title": "Note Text"
         },
         "title_text": {
           "title": "Title Text",

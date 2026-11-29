@@ -569,7 +569,16 @@ class Orchestrator:
                 # «Отмени черновик № 167», «отмени его» — делает код: операция отмены вызывается напрямую,
                 # модель не может вместо отмены показать список или спросить ещё раз.
                 run.resume_call = ToolCall(id=f"code_{run.turn}", name="cancel_document", arguments=cancel)
-            fix = intent.draft_correction(run.message) if cancel is None and run.session.last_draft_call else None
+            repeat = intent.repeat_document(run.message) if cancel is None else None
+            if repeat is not None and run.resume_call is None:
+                # «Подготовь платёж заново по документу № 165» — кнопка под объяснением отказа: повтор делает код
+                run.resume_call = ToolCall(id=f"code_{run.turn}", name="repeat_payment", arguments=repeat)
+                run.allowed_drafts |= {"repeat_payment"}
+            fix = (
+                intent.draft_correction(run.message)
+                if cancel is None and repeat is None and run.session.last_draft_call
+                else None
+            )
             if fix is not None:
                 # «нет, не 300, а 350», «и назначение другое: …», «не ему, а Алексею» — поправка только что
                 # подготовленного документа: код отменяет прежний черновик и готовит новый тем же вызовом
@@ -1085,6 +1094,13 @@ class Orchestrator:
             if not resp.tool_calls:
                 rules = self._is_rules(run.provider or self.provider)
                 problem = None if (rules or run.steps or run.draft_tried) else self._text_problem(run, resp.text)
+                if problem is None and not rules and self._repeats_previous_answer(run, resp.text):
+                    # переписка человека 16:00: «открой и дай исправлю» — помощник пересказал прошлый ответ.
+                    # Почти тот же текст на новую фразу — фраза понята неверно: просим следующий шаг.
+                    problem = (
+                        "ответ почти дословно повторяет прошлый, а человек сказал другое. Сделай следующий шаг: "
+                        "покажи нужные данные операцией или подготовь документ"
+                    )
                 if problem is not None and not run.retried:
                     # Код страхует модель: ответ не подошёл — один повтор с указанием, что не так.
                     run.retried = True
@@ -1283,6 +1299,23 @@ class Orchestrator:
                 result_brief=f"шагов в плане: {len(plan)}",
             )
             await self._emit(run, "plan", {"plan": [p.model_dump(mode="json") for p in run.plan]})
+
+    @staticmethod
+    def _repeats_previous_answer(run: Run, text: str | None) -> bool:
+        """Новый ответ модели почти дословно повторяет её прошлый ответ в этом разговоре: не меньше 70 % его слов
+        (по основе — первые пять букв: «отклонили» и «отклонён» — одно) уже были в прошлом ответе."""
+
+        def stems(value: str) -> set[str]:
+            return {w[:5] for w in re.findall(r"[а-яёa-z0-9]{3,}", value.lower().replace("ё", "е"))}
+
+        new = stems(text or "")
+        if len(new) < 8:
+            return False  # короткие ответы («Пожалуйста!») совпадают законно
+        previous = next((m.content for m in reversed(run.session.history) if m.role == "assistant" and m.content), None)
+        if not previous:
+            return False
+        old = stems(run.session.labeler.unmask_text(previous))
+        return len(new & old) / len(new) >= 0.7
 
     def _needless_question(self, run: Run, call: ToolCall | None = None) -> tuple[str, str] | None:
         """Вопрос модели, который задавать незачем, — (почему, указание модели) или None.
