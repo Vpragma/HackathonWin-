@@ -1,0 +1,17 @@
+id: E-57
+title: "Граничный случай операции № 22 (list_debtors): «Кто не оплатил счета за январь 2019?»"
+category: error
+stage: 3
+source: "docs/03, раздел 6, операция 22; work/LATER.md, № 20: ошибка или граничный случай на каждую операцию второй волны"
+tags: [wave2, edge]
+turns:
+  - user: "Кто не оплатил счета за январь 2019?"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        list:
+          - {tool: list_debtors}
+expect_bank:
+  documents:
+    new: 0

@@ -1,0 +1,19 @@
+id: E-52
+title: "Граничный случай операции № 16 (create_own_transfer): «Переведи себе на карту 90 000»"
+category: error
+stage: 3
+source: "docs/03, раздел 6, операция 16; work/LATER.md, № 20: ошибка или граничный случай на каждую операцию второй волны"
+tags: [wave2, edge]
+turns:
+  - user: "Переведи себе на карту 90 000"
+    expect:
+      kind: error
+      pending_action: false
+      calls:
+        list:
+          - {tool: create_own_transfer}
+      error:
+        code: INSUFFICIENT_FUNDS
+expect_bank:
+  documents:
+    new: 0

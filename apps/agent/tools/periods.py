@@ -109,9 +109,18 @@ def resolve_period(text: str | None, today: date, default_days: int = 30) -> Per
     if "за год" in low or "этом году" in low:
         return Period(date(today.year, 1, 1), today, "за год", True)
     for i, stem in enumerate(MONTH_STEMS, start=1):
-        m = re.search(r"\b(?:за|в)\s+(" + stem + r"[а-я]*)", low)
+        m = re.search(r"\b(?:за|в)\s+(" + stem + r"[а-я]*)(?:\s+(\d{4})(?!\d))?", low)
         if m and (stem != "ма" or m.group(1) in ("май", "мае", "мая")):
+            if m.group(2):
+                # год назван — берём его как есть: «за январь 2019» — это не январь этого года
+                a, b = _month(int(m.group(2)), i)
+                return Period(a, b if b <= today or a > today else today, m.group(0), True)
             year = today.year if i <= today.month else today.year - 1
             a, b = _month(year, i)
             return Period(a, min(b, today), m.group(0), True)
+    m = re.search(r"\b(?:за|в)\s+(\d{4})\s*(?:год|г\b)", low)
+    if m:
+        year = int(m.group(1))
+        a, b = date(year, 1, 1), date(year, 12, 31)
+        return Period(a, b if b <= today or a > today else today, m.group(0), True)
     return Period(today - timedelta(days=default_days - 1), today, "период не назван", False)

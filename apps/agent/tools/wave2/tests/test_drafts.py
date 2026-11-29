@@ -127,6 +127,24 @@ async def test_schedule_needs_amount_and_future_date(h: Harness) -> None:
     assert r.status == "error" and r.document is None
 
 
+async def test_schedule_day_after_28_asks_instead_of_refusing(h: Harness) -> None:
+    """31-го числа нет в части месяцев: помощник спрашивает, на какой день поставить, а не молча отказывает."""
+    args = {"counterparty_id": "cp_svyaz", "amount": "64,90", "day": 31, "purpose": "Услуги связи"}
+    r = await h.run("schedule_payment", **args)
+    assert r.status == "clarification" and r.document is None
+    assert "31-го числа" in r.clarification.question
+    assert [o.payload for o in r.clarification.options] == [{"day": "28"}, {"day": "1"}]
+    h.session.resolved = {"day": "28"}  # человек выбрал вариант
+    r = await once(h, "schedule_payment", "payment_schedule", "code", **args)
+    assert r.document.details["rule"] == {"kind": "monthly", "day": 28}
+
+
+async def test_batch_error_explains_why_nothing_fits(h: Harness) -> None:
+    r = await h.run("create_payment_batch", period="до пятницы", keep_min="100 000")
+    assert r.status == "error" and r.error.code == "INSUFFICIENT_FUNDS"
+    assert "вы просили оставить" in r.error.why and "100\u00a0000,00" in r.error.why
+
+
 # --- 15 пакетная оплата с условием ----------------------------------------------------------------------------------
 async def test_batch_until_friday_keep_2000(h: Harness) -> None:
     r = await once(h, "create_payment_batch", "payment_batch", "code", period="до пятницы", keep_min="2 000")

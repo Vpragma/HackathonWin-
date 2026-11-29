@@ -1,0 +1,17 @@
+id: E-55
+title: "Граничный случай операции № 23 (issue_invoice): «Выставь счёт Уютному дому»"
+category: error
+stage: 3
+source: "docs/03, раздел 6, операция 23; work/LATER.md, № 20: ошибка или граничный случай на каждую операцию второй волны"
+tags: [wave2, edge]
+turns:
+  - user: "Выставь счёт Уютному дому"
+    expect:
+      kind: clarification
+      pending_action: false
+      calls:
+        list:
+          - {tool: issue_invoice}
+expect_bank:
+  documents:
+    new: 0

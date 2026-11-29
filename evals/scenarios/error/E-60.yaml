@@ -1,0 +1,19 @@
+id: E-60
+title: "Граничный случай операции № 15 (create_payment_batch): «Оплати всё со сроком до пятницы, но оставь 100 000»"
+category: error
+stage: 3
+source: "docs/03, раздел 6, операция 15; work/LATER.md, № 20: ошибка или граничный случай на каждую операцию второй волны"
+tags: [wave2, edge]
+turns:
+  - user: "Оплати всё со сроком до пятницы, но оставь 100 000"
+    expect:
+      kind: error
+      pending_action: false
+      calls:
+        list:
+          - {tool: create_payment_batch}
+      error:
+        code: INSUFFICIENT_FUNDS
+expect_bank:
+  documents:
+    new: 0

@@ -1,0 +1,17 @@
+id: E-65
+title: "Граничный случай операции № 28 (create_credit_request): «Хочу оформить кредит на 10 000 000»"
+category: error
+stage: 3
+source: "docs/03, раздел 6, операция 28; work/LATER.md, № 20: ошибка или граничный случай на каждую операцию второй волны"
+tags: [wave2, edge]
+turns:
+  - user: "Хочу оформить кредит на 10 000 000"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        list:
+          - {tool: create_credit_request}
+expect_bank:
+  documents:
+    new: 0

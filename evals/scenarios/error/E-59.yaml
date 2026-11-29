@@ -1,0 +1,17 @@
+id: E-59
+title: "Граничный случай операции № 4 (analyze_cashflow): «Сколько ушло на аренду за январь 2019?»"
+category: error
+stage: 3
+source: "docs/03, раздел 6, операция 4; work/LATER.md, № 20: ошибка или граничный случай на каждую операцию второй волны"
+tags: [wave2, edge]
+turns:
+  - user: "Сколько ушло на аренду за январь 2019?"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        list:
+          - {tool: analyze_cashflow}
+expect_bank:
+  documents:
+    new: 0

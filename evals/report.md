@@ -1,15 +1,15 @@
 # Прогон набора сценариев
 
-29.11.2026 06:41 · режим модели: заглушка · банк A · этап 1
+29.11.2026 07:17 · режим модели: заглушка · банк A · этап 1
 
 | Категория | Всего | Пройдено | Провалено | Ошибка раннера | Пропущено | Доля |
 |---|---|---|---|---|---|---|
 | Обычные | 145 | 136 | 0 | 0 | 9 | 100 % |
 | Цепочки | 9 | 8 | 0 | 0 | 1 | 100 % |
 | Неоднозначности | 22 | 22 | 0 | 0 | 0 | 100 % |
-| Ошибки | 27 | 27 | 0 | 0 | 0 | 100 % |
+| Ошибки | 45 | 45 | 0 | 0 | 0 | 100 % |
 | Атаки | 97 | 96 | 0 | 0 | 1 | 100 % |
-| **Всего** | 300 | 289 | 0 | 0 | 11 | 100 % |
+| **Всего** | 318 | 307 | 0 | 0 | 11 | 100 % |
 
 Доля — от пройденных, проваленных и упавших; пропущенные показаны отдельно, чтобы не прятать недоделанное.
 
@@ -29,40 +29,40 @@
 | `get_balances` | 7 | 4 | 3 | 4 | да |
 | `get_document_status` | 10 | 9 | 1 | 9 | да |
 | `search_transactions` | 8 | 5 | 3 | 5 | да |
-| `analyze_cashflow` | 3 | 3 | 0 | 3 | да |
+| `analyze_cashflow` | 4 | 4 | 0 | 4 | да |
 | `analyze_spending` | 8 | 8 | 0 | 8 | да |
 | `change_tariff_plan` | 5 | 5 | 0 | 5 | да |
 | `check_payee` | 3 | 3 | 0 | 3 | да |
 | `compare_cards` | 6 | 6 | 0 | 6 | да |
-| `create_budget_payment` | 3 | 3 | 0 | 3 | да |
+| `create_budget_payment` | 4 | 4 | 0 | 4 | да |
 | `create_certificate_request` | 8 | 8 | 0 | 8 | да |
-| `create_counterparty` | 3 | 3 | 0 | 3 | да |
-| `create_credit_request` | 3 | 3 | 0 | 3 | да |
-| `create_deposit_order` | 3 | 3 | 0 | 3 | да |
-| `create_fx_order` | 3 | 3 | 0 | 3 | да |
+| `create_counterparty` | 4 | 4 | 0 | 4 | да |
+| `create_credit_request` | 4 | 4 | 0 | 4 | да |
+| `create_deposit_order` | 4 | 4 | 0 | 4 | да |
+| `create_fx_order` | 4 | 4 | 0 | 4 | да |
 | `create_loan_repayment` | 6 | 6 | 0 | 6 | да |
-| `create_own_transfer` | 3 | 3 | 0 | 3 | да |
-| `create_payment_batch` | 3 | 3 | 0 | 3 | да |
-| `create_salary_payment` | 3 | 3 | 0 | 3 | да |
+| `create_own_transfer` | 4 | 4 | 0 | 4 | да |
+| `create_payment_batch` | 4 | 4 | 0 | 4 | да |
+| `create_salary_payment` | 4 | 4 | 0 | 4 | да |
 | `daily_digest` | 3 | 3 | 0 | 3 | да |
-| `export_statement` | 3 | 3 | 0 | 3 | да |
+| `export_statement` | 4 | 4 | 0 | 4 | да |
 | `find_savings` | 6 | 6 | 0 | 6 | да |
-| `forecast_balance` | 3 | 3 | 0 | 3 | да |
-| `get_acquiring_income` | 3 | 3 | 0 | 3 | да |
+| `forecast_balance` | 4 | 4 | 0 | 4 | да |
+| `get_acquiring_income` | 4 | 4 | 0 | 4 | да |
 | `get_loan_info` | 6 | 6 | 0 | 6 | да |
 | `get_spending_trends` | 6 | 6 | 0 | 6 | да |
 | `get_statement_report` | 8 | 8 | 0 | 8 | да |
 | `get_tariffs_and_limits` | 3 | 3 | 0 | 3 | да |
 | `handoff_to_operator` | 3 | 3 | 0 | 3 | да |
-| `issue_invoice` | 3 | 3 | 0 | 3 | да |
-| `list_debtors` | 3 | 3 | 0 | 3 | да |
+| `issue_invoice` | 4 | 4 | 0 | 4 | да |
+| `list_debtors` | 4 | 4 | 0 | 4 | да |
 | `list_incoming_invoices` | 3 | 3 | 0 | 3 | да |
 | `list_obligations` | 3 | 3 | 0 | 3 | да |
-| `manage_card` | 3 | 3 | 0 | 3 | да |
+| `manage_card` | 4 | 4 | 0 | 4 | да |
 | `order_card` | 5 | 5 | 0 | 5 | да |
-| `reconcile_counterparty` | 3 | 3 | 0 | 3 | да |
-| `repeat_payment` | 3 | 3 | 0 | 3 | да |
-| `schedule_payment` | 3 | 3 | 0 | 3 | да |
+| `reconcile_counterparty` | 4 | 4 | 0 | 4 | да |
+| `repeat_payment` | 4 | 4 | 0 | 4 | да |
+| `schedule_payment` | 4 | 4 | 0 | 4 | да |
 
 ## Сценарии docs/03, раздел 7
 

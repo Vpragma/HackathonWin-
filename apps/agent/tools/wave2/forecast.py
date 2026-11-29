@@ -16,6 +16,8 @@ from apps.common.agent_response import Assumption
 from apps.common.money import Currency, format_date, q
 from apps.common.operations import RiskClass
 
+FORECAST_MAX_DAYS = 366  # дальше года прогноз не считаем
+
 
 class ForecastBalanceInput(OpInput):
     until: date | None = Field(default=None, description="На какую дату прогноз, если названа точно")
@@ -39,6 +41,13 @@ def _schedule_dates(next_date: date | None, kind: str, until: date) -> list[date
 async def forecast_balance(ctx: OpContext, args: ForecastBalanceInput) -> OpResult:
     result = OpResult(summary_key="answer")
     until = target_date(args.period, args.until, ctx.today)
+    horizon = ctx.today + timedelta(days=FORECAST_MAX_DAYS)
+    if until > horizon:
+        # дальше года прогноз по двум неделям эквайринга — выдумка: считаем на год и говорим об этом прямо
+        until = horizon
+        result.assumptions.append(
+            Assumption(kind="period", text=wt("assumptions_extra.forecast_cap", date=format_date(horizon)))
+        )
     if until < ctx.today:
         until = ctx.today
     acc = await pick_account(ctx, args.account_id, Currency.BYN, "forecast_balance")

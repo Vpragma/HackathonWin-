@@ -15,6 +15,7 @@ from apps.agent.tools.wave2.common import (
     amount_of,
     bad_input,
     bank_error_result,
+    clarify,
     clarify_amount,
     clarify_purpose,
     create_document_once,
@@ -26,6 +27,7 @@ from apps.agent.tools.wave2.common import (
     resolve_counterparty,
     wt,
 )
+from apps.common.agent_response import Option
 from apps.common.bank import BankError, DocumentDraftInput
 from apps.common.bank_wave2 import validate_details
 from apps.common.money import Currency, format_date
@@ -36,7 +38,9 @@ class SchedulePaymentInput(OpInput):
     action: Literal["create", "cancel"] = Field(default="create", description="create — поставить, cancel — снять")
     counterparty_id: str | None = Field(default=None, description="Получатель cp_… или название/метка")
     amount: str | None = Field(default=None, description="Сумма каждого платежа, как назвал человек")
-    day: int | None = Field(default=None, ge=1, le=28, description="Каждый месяц в этот день (1–28)")
+    day: int | None = Field(
+        default=None, ge=1, le=31, description="Каждый месяц в этот день (1–28; про 29–31 помощник переспросит)"
+    )
     on: date | None = Field(default=None, description="Один раз в эту дату (отложенный платёж)")
     purpose: str | None = Field(default=None, max_length=210, description="Назначение платежа")
     schedule_id: str | None = Field(default=None, description="Для отмены: расписание sch_…")
@@ -44,6 +48,9 @@ class SchedulePaymentInput(OpInput):
     category: Literal["rent", "supplier", "other"] | None = Field(
         default=None, description="Что ставить на расписание, если получатель не назван: rent — аренда"
     )
+
+
+LAST_SAFE_DAY = 28  # день, который есть в каждом месяце
 
 
 def first_date(today: date, day: int) -> date:
@@ -88,8 +95,24 @@ async def schedule_payment(ctx: OpContext, args: SchedulePaymentInput) -> OpResu
     cp = await resolve_counterparty(ctx, cp_raw, "schedule_payment")
     if isinstance(cp, OpResult):
         return cp
+    chosen_day = ctx.session.resolved.get("day")
+    day = int(chosen_day) if chosen_day else args.day
+    if args.on is None and day is not None and day > LAST_SAFE_DAY:
+        # 29–31-го числа нет в части месяцев: спрашиваем, а не выбираем за человека
+        options = [
+            Option(id=f"o{n}", label=wt("clarify.schedule_day.option", day=choice), payload={"day": str(choice)})
+            for n, choice in enumerate((LAST_SAFE_DAY, 1), start=1)
+        ]
+        return clarify("other", "schedule_day", options, "schedule_payment", day=day, last_day=LAST_SAFE_DAY)
+    if sample is None and args.category:
+        # получатель назван, а назначение — нет: берём его из последнего такого же платежа этому получателю
+        last = await last_payment_in_category(ctx, args.category)
+        sample = last if last is not None and last.counterparty_id == cp.id else None
+        sample_for_amount = False
+    else:
+        sample_for_amount = sample is not None
     amount = amount_of(ctx, args.amount)
-    if amount is None and sample is not None:
+    if amount is None and sample is not None and sample_for_amount:
         amount = sample.amount  # «плати аренду 5-го» — сумма и назначение как в последнем платеже аренды
     if isinstance(amount, OpResult):
         return amount
@@ -98,7 +121,7 @@ async def schedule_payment(ctx: OpContext, args: SchedulePaymentInput) -> OpResu
     purpose = (ctx.session.resolved.get("purpose") or args.purpose or (sample.purpose if sample else "")).strip()
     if not purpose:
         return clarify_purpose("schedule_payment")
-    if args.on is None and args.day is None:
+    if args.on is None and day is None:
         return bad_input("details.rule", "required")
     acc = await pick_account(ctx, args.from_account_id, Currency.BYN, "schedule_payment", result)
     if isinstance(acc, OpResult):
@@ -109,9 +132,9 @@ async def schedule_payment(ctx: OpContext, args: SchedulePaymentInput) -> OpResu
         rule, first, rule_text = {"kind": "once", "on": args.on.isoformat()}, args.on, wt(
             "schedule_rules.once", date=format_date(args.on))  # fmt: skip
     else:
-        assert args.day is not None
-        rule, first = {"kind": "monthly", "day": args.day}, first_date(ctx.today, args.day)
-        rule_text = wt("schedule_rules.monthly", day=args.day)
+        assert day is not None
+        rule, first = {"kind": "monthly", "day": day}, first_date(ctx.today, day)
+        rule_text = wt("schedule_rules.monthly", day=day)
     details = {"action": "create", "counterparty_id": cp.id, "rule": rule, "title": f"{cp.name}: {rule_text}"[:160]}
     validate_details("payment_schedule", details)
     draft = DocumentDraftInput(type="payment_schedule", from_account_id=acc.id, amount=amount,

@@ -251,3 +251,20 @@ async def test_analytics_spending_answer_layout(h: Harness) -> None:
     assert all(line[0].isupper() for line in r.summary_lines[1:])
     total = h.fact(r, "Списания за период")
     assert r.view.headline_fact_id == total.id  # type: ignore[attr-defined]
+
+
+async def test_forecast_is_not_counted_further_than_a_year(h: Harness) -> None:
+    """«Хватит ли денег до конца 2030 года?» — прогноз считается не дальше года, и об этом сказано прямо."""
+    r = await h.run("forecast_balance", period="Хватит ли денег до конца 2030 года?")
+    assert r.status == "ok"
+    assert h.fact(r, "Прогноз на дату").raw == (TODAY + timedelta(days=366)).isoformat()
+    assert any("Дальше года прогноз не считаю" in a.text for a in r.assumptions)
+    near = await h.run("forecast_balance", period="до конца месяца")
+    assert not any("Дальше года" in a.text for a in near.assumptions)
+
+
+async def test_not_found_says_where_it_looked(h: Harness) -> None:
+    """Разбор ошибки по четырём пунктам: у «не нашёл» есть «почему» — где искал."""
+    r = await h.run("reconcile_counterparty", counterparty_id="Несуществующий Завод", period="за год")
+    assert r.status == "error" and r.error.code == "NOT_FOUND"
+    assert "справочнике контрагентов" in r.error.why

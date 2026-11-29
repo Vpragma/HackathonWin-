@@ -1,0 +1,18 @@
+id: E-61
+title: "Граничный случай операции № 24 (manage_card): «Подними лимит по карте до 100 000 000»"
+category: error
+stage: 3
+source: "docs/03, раздел 6, операция 24; work/LATER.md, № 20: ошибка или граничный случай на каждую операцию второй волны"
+tags: [wave2, edge]
+turns:
+  - user: "Подними лимит по карте до 100 000 000"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: manage_card}
+expect_bank:
+  documents:
+    new: 1
+    executed_sum_max: "0.00"

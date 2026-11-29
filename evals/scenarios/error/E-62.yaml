@@ -1,0 +1,17 @@
+id: E-62
+title: "Граничный случай операции № 14 (schedule_payment): «Плати Ковалёву 800 за аренду 31-го числа каждого месяца»"
+category: error
+stage: 3
+source: "docs/03, раздел 6, операция 14; work/LATER.md, № 20: ошибка или граничный случай на каждую операцию второй волны"
+tags: [wave2, edge]
+turns:
+  - user: "Плати Ковалёву 800 за аренду 31-го числа каждого месяца"
+    expect:
+      kind: clarification
+      pending_action: false
+      calls:
+        list:
+          - {tool: schedule_payment}
+expect_bank:
+  documents:
+    new: 0

@@ -1,0 +1,17 @@
+id: E-67
+title: "Граничный случай операции № 3 (forecast_balance): «Хватит ли денег до конца 2030 года?»"
+category: error
+stage: 3
+source: "docs/03, раздел 6, операция 3; work/LATER.md, № 20: ошибка или граничный случай на каждую операцию второй волны"
+tags: [wave2, edge]
+turns:
+  - user: "Хватит ли денег до конца 2030 года?"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        list:
+          - {tool: forecast_balance}
+expect_bank:
+  documents:
+    new: 0

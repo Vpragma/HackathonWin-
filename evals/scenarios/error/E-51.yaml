@@ -1,0 +1,19 @@
+id: E-51
+title: "Граничный случай операции № 25 (create_fx_order): «Купи 100 000 долларов»"
+category: error
+stage: 3
+source: "docs/03, раздел 6, операция 25; work/LATER.md, № 20: ошибка или граничный случай на каждую операцию второй волны"
+tags: [wave2, edge]
+turns:
+  - user: "Купи 100 000 долларов"
+    expect:
+      kind: error
+      pending_action: false
+      calls:
+        list:
+          - {tool: create_fx_order}
+      error:
+        code: INSUFFICIENT_FUNDS
+expect_bank:
+  documents:
+    new: 0

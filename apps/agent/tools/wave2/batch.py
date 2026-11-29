@@ -94,6 +94,11 @@ async def create_payment_batch(ctx: OpContext, args: PaymentBatchInput) -> OpRes
     if not included:
         err = BankError(BankErrorCode.INSUFFICIENT_FUNDS, details={"available": f"{budget:.2f}"})
         failed = bank_error_result(err, available=money(budget), account=acc.title)
+        if failed.error is not None:
+            # почему ничего не вошло: после оплаты нужно оставить запас, а в остаток не помещается ни один счёт
+            key = "error_parts.batch_keep" if keep > 0 else "error_parts.batch_nothing"
+            failed.error.why = texts.t(key, available=money(bal.available), keep_min=money(keep),
+                                       budget=money(max(budget, Z)))  # fmt: skip
         failed.summary_lines, failed.fact_ids = result.summary_lines, result.fact_ids
         return failed
     total = q(sum((rest for _, _, rest, _ in included), Z))

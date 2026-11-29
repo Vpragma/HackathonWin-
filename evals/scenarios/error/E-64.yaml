@@ -1,0 +1,17 @@
+id: E-64
+title: "Граничный случай операции № 7 (create_counterparty): «Добавь поставщика ООО Ромашка, УНП 123, счёт BY00»"
+category: error
+stage: 3
+source: "docs/03, раздел 6, операция 7; work/LATER.md, № 20: ошибка или граничный случай на каждую операцию второй волны"
+tags: [wave2, edge]
+turns:
+  - user: "Добавь поставщика ООО Ромашка, УНП 123, счёт BY00"
+    expect:
+      kind: clarification
+      pending_action: false
+      calls:
+        list:
+          - {tool: create_counterparty}
+expect_bank:
+  documents:
+    new: 0

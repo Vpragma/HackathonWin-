@@ -75,8 +75,9 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
                                         direction="debit", limit=200)  # fmt: skip
         rows = [t for t in rows if t.category != "bank_fee"]
         if not rows:
+            place = texts.t("search_places.statement", date_from=format_date(a), date_to=format_date(b))
             return bank_error_result(BankError("NOT_FOUND", details={"entity": "transaction"}),
-                                     query=cp.name, place="")  # fmt: skip
+                                     query=cp.name, place=place)  # fmt: skip
         last = max(rows, key=lambda t: t.booked_at)
         sample_amount, sample_purpose, sample_date = last.amount, last.purpose, last.booked_at.date()
         f_from = ctx.facts.date(texts.t_or("fact_labels.template_from", "Образец — платёж от"), sample_date,

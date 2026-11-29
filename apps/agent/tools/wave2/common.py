@@ -93,8 +93,23 @@ def error(err: BankError, **values: Any) -> OpResult:
     return OpResult(status="error", error=explain_bank_error(err, values=values))
 
 
+# Где искали — для пункта «почему» в разборе ошибки «не нашёл» (texts: search_places.*)
+SEARCH_PLACES = {
+    "counterparty": "counterparties",
+    "invoice": "invoices",
+    "document": "documents",
+    "obligation": "calendar",
+}
+
+
+def search_place(entity: str) -> str:
+    return texts.t_or(f"search_places.{SEARCH_PLACES.get(entity, '')}", texts.t("search_places.bank"))
+
+
 def not_found(entity: str, query: str = "") -> OpResult:
-    return error(BankError(BankErrorCode.NOT_FOUND, details={"entity": entity}), query=query, place="")
+    return error(
+        BankError(BankErrorCode.NOT_FOUND, details={"entity": entity}), query=query, place=search_place(entity)
+    )
 
 
 def bad_input(field: str, reason: str = "format") -> OpResult:
@@ -376,6 +391,9 @@ def target_date(phrase: str | None, explicit: date | None, today: date) -> date:
         return date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
     if "пятниц" in low or "конца недели" in low:
         return today + timedelta(days=(4 - today.weekday()) % 7)
+    m = re.search(r"конца\s+(\d{4})\s*(?:года|г\b)", low)
+    if m:
+        return date(int(m.group(1)), 12, 31)
     if "конца года" in low:
         return date(today.year, 12, 31)
     m = re.search(r"через\s+(\d{1,3})\s+д", low)
