@@ -183,8 +183,58 @@ def _amounts_to_choose(message: str) -> list[Decimal]:
     return out if len(out) >= 2 else []
 
 
+async def purpose_options(ctx: OpContext, cp: Counterparty, account_id: str | None, hint: str | None) -> list[Option]:
+    """Варианты назначения платежа — сразу, вместе с вопросом: по виду получателя и «как в прошлый раз» из выписки.
+
+    Назначение помощник не придумывает: варианты для ФСЗН и налоговой — из текстов, прошлое назначение — из данных
+    банка. Последний вариант — «Напишу сам»: он ничего не отправляет, человек просто пишет ответ.
+    """
+    options: list[Option] = []
+    name = cp.name.lower()
+    kind = hint or ("fszn" if "фсзн" in name else "tax" if ("имнс" in name or "налог" in name) else None)
+    for key in {"fszn": ("fszn_self", "fszn_staff"), "tax": ("tax_income", "tax_single")}.get(kind or "", ()):
+        options.append(
+            Option(
+                id=f"o{len(options) + 1}",
+                label=texts.t(f"clarify.purpose.options.{key}.label"),
+                payload={"purpose": texts.t(f"clarify.purpose.options.{key}.purpose")},
+            )
+        )
+    if account_id:
+        try:
+            rows, _ = await ctx.gw.tracked(
+                "list_transactions",
+                account_id,
+                ctx.today - timedelta(days=180),
+                ctx.today,
+                counterparty_id=cp.id,
+                direction="debit",
+                limit=50,
+            )
+        except BankError:
+            rows = []
+        rows = [t for t in rows if t.category != "bank_fee" and (t.purpose or "").strip()]
+        if rows:
+            last = max(rows, key=lambda t: t.booked_at).purpose.strip()
+            if all(o.payload.get("purpose") != last for o in options):
+                options.append(
+                    Option(
+                        id=f"o{len(options) + 1}",
+                        label=texts.t("clarify.purpose.option_last", purpose=last[:90]),
+                        payload={"purpose": last[:210]},
+                    )
+                )
+    options.append(Option(id="other", label=texts.t("clarify.other"), payload={"action": "other"}))
+    return options
+
+
 def _clarify_amount(
-    ctx: OpContext, cp: Counterparty, invoice: Invoice | None, *, said: list[Decimal] | None = None
+    ctx: OpContext,
+    cp: Counterparty,
+    invoice: Invoice | None,
+    *,
+    said: list[Decimal] | None = None,
+    need_purpose: bool = False,
 ) -> OpResult:
     options: list[Option] = []
     for value in said or []:
@@ -212,12 +262,14 @@ def _clarify_amount(
             )
         )
     options.append(Option(id="other", label=texts.t("clarify.amount.option_other"), payload={"action": "other"}))
+    # суммы и назначения нет — спрашиваем одним вопросом: «500 за аренду» код разберёт сам
+    key = "clarify.amount.question_purpose" if need_purpose and not said else "clarify.amount.question"
     return OpResult(
         status="clarification",
-        brief=texts.t("clarify.amount.question", counterparty=cp.name),
+        brief=texts.t(key, counterparty=cp.name),
         clarification=Clarification(
             topic="amount",
-            question=texts.t("clarify.amount.question", counterparty=cp.name),
+            question=texts.t(key, counterparty=cp.name),
             reason=texts.t("clarify.amount.why"),
             options=options,
             operation="create_payment_draft",
@@ -470,7 +522,8 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             ),
         )
     if amount is None:
-        return _clarify_amount(ctx, cp, invoice)
+        no_purpose = not (ctx.session.resolved.get("purpose") or args.purpose) and invoice is None
+        return _clarify_amount(ctx, cp, invoice, need_purpose=no_purpose)
     if amount <= 0:
         return OpResult(
             status="error",
@@ -521,7 +574,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
                 topic="purpose",
                 question=texts.t("clarify.purpose.question"),
                 reason=texts.t("clarify.purpose.why"),
-                options=[],
+                options=await purpose_options(ctx, cp, account.id, args.obligation_hint),
                 operation="create_payment_draft",
             ),
         )

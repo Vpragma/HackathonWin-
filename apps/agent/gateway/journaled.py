@@ -16,6 +16,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from apps.agent.gateway.names import refine_matches
 from apps.agent.obs.journal import TraceLog
 from apps.common.bank import DRAFT_METHODS, READ_METHODS, BankError, BankErrorCode, BankGateway
 from apps.common.bank_money import MONEY_READ_METHODS
@@ -219,6 +220,9 @@ class JournaledGateway:
                     continue
                 raise
             ms = int((time.perf_counter() - started) * 1000)
+            if name == "search_counterparties" and args:
+                # банк мог «уверенно» найти не того по одному общему слову — такие совпадения отбрасываем
+                result = refine_matches(str(args[0]), result)
             learn_names(self._log.labeler, result)
             if name == "search_counterparties" and result and self._log.labeler is not None and args:
                 # запрос, по которому банк нашёл контрагентов, — тоже часть имени: в журнал — меткой

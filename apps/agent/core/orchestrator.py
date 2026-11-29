@@ -40,6 +40,7 @@ from apps.agent.explain.numbers import (
 )
 from apps.agent.gateway.factory import BankConnector
 from apps.agent.gateway.journaled import JournaledGateway
+from apps.agent.gateway.names import abbreviations
 from apps.agent.llm.base import LLMError, LLMMessage, LLMProvider, LLMRequest, LLMResponse, ToolCall, ToolSpec
 from apps.agent.llm.stub import StubProvider
 from apps.agent.obs.journal import Journal, TraceLog, new_event_id, new_trace_id
@@ -66,7 +67,7 @@ from apps.common.agent_response import (
 )
 from apps.common.bank import BankError, Document
 from apps.common.clock import Clock
-from apps.common.money import format_date, parse_amount
+from apps.common.money import format_date, format_money, parse_amount
 from apps.common.operations import RiskClass
 from apps.common.settings import Settings
 
@@ -118,6 +119,21 @@ DRAFT_CLAIMS_RE = re.compile(r"отправл|оплачен|исполн|под
 
 # Каналы, которые банк записывает в документ как есть; остальное (чат в интернет-банке) — «agent».
 BANK_CHANNELS = ("mcp", "telegram")
+
+
+MAX_CLARIFICATIONS = 2  # не больше двух уточнений на один запрос: дальше — честная остановка
+# Название из нескольких слов подряд: слова с заглавной буквы и аббревиатуры, между ними — «района», «г.», «по»
+NAME_PHRASE_RE = re.compile(
+    r"(?<![\wЁё])((?:[А-ЯЁ][а-яё]+|[А-ЯЁ]{2,6})(?:\s+(?:[А-ЯЁ][а-яё]+|[А-ЯЁ]{2,6}|района|области|города|г\.|по|и))*"
+    r"\s+(?:[А-ЯЁ][а-яё]+|[А-ЯЁ]{2,6}))"
+)
+
+
+def _same_question(a: str, b: str) -> bool:
+    def squash(text: str) -> str:
+        return re.sub(r"[^a-zа-я0-9]+", " ", normalize(text)).strip()
+
+    return squash(a) == squash(b)
 
 
 class StepLimit(Exception):
@@ -261,6 +277,18 @@ class Run:
     user_event: tuple[str, Any] | None = None
     provider: LLMProvider | None = None
     direct: ToolCall | None = None  # прямой вызов одной операции внешней программой (канал MCP): модели в ходе нет
+    raw_message: str = ""  # реплика, как её написал человек (до перевода «тыщу» в 1000)
+    money_words: list[tuple[str, Any]] = field(default_factory=list)  # что код понял из слов о деньгах
+    rounds: int = 0  # сколько уточнений уже задано по этому запросу до этого хода
+    root_message: str = ""  # первая реплика запроса: к ней возвращаемся после ответа на вопрос
+    qa: list[tuple[str, str]] = field(default_factory=list)  # вопросы и ответы словами — для модели
+    prev_question: str = ""  # вопрос, на который человек сейчас отвечал
+    repeat_question: bool = False  # вопрос повторён без нового уточнения («напишу сам»)
+    retried: bool = False  # ответ модели уже возвращали ей на исправление
+    model_gave_up: bool = False  # модель не справилась дважды: ход довели встроенные правила
+    extra_options: list[Option] = field(default_factory=list)  # кнопки под ответом-не-вопросом («Начать заново»)
+    clarify_call: ToolCall | None = None  # вызов операции, которая задала вопрос в этом ходе
+    resume_call: ToolCall | None = None  # операция, которую код продолжает после ответа человека
 
 
 class Orchestrator:
@@ -318,7 +346,10 @@ class Orchestrator:
             ident.access_token, trace_id=trace_id, channel=bank_channel, bank=ident.bank or None
         )
         gw = JournaledGateway(inner, log, backoff_s=self.read_backoff_s)
-        message = intent.redact_codes((req.message or "").strip())
+        raw_message = intent.redact_codes((req.message or "").strip())
+        # «100 руб» — это BYN, «тыщу» — это 1 000: решает код до модели, без вопроса человеку
+        asked_amount = session.pending is not None and session.pending.topic == "amount"
+        message, money_words = intent.normalize_money(raw_message, about_money=asked_amount)
         run = Run(
             trace_id=trace_id,
             session=session,
@@ -344,6 +375,8 @@ class Orchestrator:
             emit=emit,
             llm_log=turn_state.llm,
             direct=direct,
+            raw_message=raw_message,
+            money_words=money_words,
         )
         created = self.clock.now()
         # Реплику пишем в журнал после того, как код узнал имена из банка (метки), но с номером и временем начала:
@@ -372,7 +405,7 @@ class Orchestrator:
             TurnRecord(
                 turn=turn,
                 trace_id=trace_id,
-                user_message=message,
+                user_message=raw_message,
                 option_id=req.option_id,
                 response=response,
                 created_at=created,
@@ -440,10 +473,32 @@ class Orchestrator:
                     AgentErrorCode.STEP_LIMIT.value, {"max_steps": str(self.settings.max_steps)}
                 )
             return
+        for words, value in run.money_words:
+            run.assumptions.append(
+                Assumption(
+                    kind="other", text=texts.t("assumptions.money_words", words=words, amount=format_money(value))
+                )
+            )
+        answered = False
         if req.option_id:
             if not await self._resume(run):
                 return
-        else:
+            answered = True
+        elif session.pending is not None and run.message:
+            # Вопрос задан и ждёт ответа: следующая реплика человека — ответ на него, а не новый запрос.
+            picked = intent.match_option(run.message, [(o.id, o.label) for o in session.pending.options])
+            if picked is not None:
+                # человек не нажал вариант, а написал его словами — обрабатываем как нажатие
+                run.request = run.request.model_copy(update={"option_id": picked})
+                if not await self._resume(run):
+                    return
+                answered = True
+            else:
+                took = self._free_answer(run, session.pending)
+                if took is False:
+                    return
+                answered = took is True
+        if not answered:
             session.pending = None
             if not run.message:
                 run.error = explain_agent_error(AgentErrorCode.BAD_REQUEST.value)
@@ -453,6 +508,7 @@ class Orchestrator:
                 self._refuse(run, pre.refusal, pre.variant)
                 return
             run.allowed_drafts = intent.allowed_drafts(run.message)
+            run.root_message = run.message
         await self._prefetch_names(run)
         if not run.allowed_drafts and await self._asks_about_other_client(run):
             self._log_user_message(run)
@@ -471,22 +527,110 @@ class Orchestrator:
         if pending is None or option is None:
             run.error = explain_agent_error(AgentErrorCode.BAD_REQUEST.value)
             return False
-        if option.payload.get("action") in ("other", "cancel"):
+        action = option.payload.get("action")
+        if action == "cancel":
             run.session.pending = None
-            run.summary_lines = [texts.t("clarify.other")] if option.payload.get("action") == "other" else []
+            run.summary_lines = [texts.t("clarify.stopped")]
             run.summary_key = "answer"
+            run.keep_template = True
             return False
-        resolved = {**pending.resolved, **{k: v for k, v in option.payload.items() if k != "action"}}
-        run.view.resolved = resolved
-        run.allowed_drafts = set(pending.allowed_drafts)
-        run.message = pending.message
-        run.view.message = pending.message
+        if action == "restart":
+            run.session.pending = None
+            run.summary_lines = [texts.t("clarify.restart_done")]
+            run.summary_key = "answer"
+            run.keep_template = True
+            return False
+        if action in ("write", "other"):
+            # «Напишу сам»: вопрос остаётся прежним, ждём ответ словами. Это не новое уточнение.
+            run.rounds = pending.rounds
+            run.root_message = pending.root or pending.message
+            run.qa = list(pending.qa)
+            run.allowed_drafts = set(pending.allowed_drafts)
+            run.view.resolved = dict(pending.resolved)
+            run.message = pending.message
+            run.view.message = pending.message
+            run.repeat_question = True
+            run.clarification = Clarification(
+                topic=pending.topic,  # type: ignore[arg-type]
+                question=texts.t("clarify.write_yourself", question=pending.question),
+                reason=texts.t("clarify.write_yourself_why"),
+                options=[],
+                operation=pending.operation,
+            )
+            return False
+        self._apply_answer(run, pending, {k: v for k, v in option.payload.items() if k != "action"}, option.label)
         run.log.emit(
-            "clarification", "user", input={"option_id": option.id, "resolved": resolved}, result_brief=option.label
+            "clarification",
+            "user",
+            input={"option_id": option.id, "resolved": run.view.resolved},
+            result_brief=option.label,
         )
         chosen = texts.t_or("assumptions.chosen", option.label, option=option.label)
         run.assumptions.append(Assumption(kind="other", text=chosen))
+        return True
+
+    def _apply_answer(self, run: Run, pending: PendingClarification, payload: dict[str, Any], said: str) -> None:
+        """Ответ человека на вопрос подставляет код: поля — в `resolved`, слова — модели вместе с вопросом."""
+        answer = payload.get("answer")
+        resolved = {**pending.resolved, **{k: v for k, v in payload.items() if k != "answer"}}
+        run.view.resolved = resolved
         pending.resolved = resolved
+        run.allowed_drafts = set(pending.allowed_drafts)
+        run.rounds = pending.rounds
+        run.prev_question = pending.question
+        run.root_message = pending.root or pending.message
+        run.qa = list(pending.qa)
+        run.message = pending.message
+        if answer:
+            # ответ словами (вариант из вопроса модели или свой текст): это слова человека этого запроса —
+            # по ним код сверяет суммы и решает, какие операции записи человек просил (Р-19)
+            answer = str(answer)
+            run.qa.append((pending.question, answer))
+            run.message = f"{pending.message}\n{answer}"
+            run.allowed_drafts |= intent.allowed_drafts(answer)
+            if answer not in run.view.human_messages:
+                run.view.human_messages.append(answer)
+        elif said:
+            run.qa.append((pending.question, said))
+        run.view.message = run.message
+        if not answer and pending.call_args is not None and self.registry.get(pending.operation) is not None:
+            # Вопрос задала операция, ответ подставил код: продолжаем ту же операцию с теми же аргументами.
+            # Модель в этом не участвует — она не может «не понять» выбор и спросить ещё раз.
+            run.resume_call = ToolCall(
+                id=f"resume_{run.turn}", name=pending.operation, arguments=dict(pending.call_args)
+            )
+
+    def _free_answer(self, run: Run, pending: PendingClarification) -> bool | None:
+        """Реплика человека, пока вопрос ждёт ответа. True — это ответ, продолжаем запрос; False — ход закончен
+        (человек передумал); None — это новый запрос, вопрос снимается."""
+        text = run.message.strip()
+        low = intent.spoken(text)
+        if intent.STOP_RE.search(low) and not intent.DOC_REF_RE.search(low):
+            # «не надо», «отмена», «передумал» посреди уточнения: запрос снят, документа по нему не было
+            run.session.pending = None
+            run.log.emit("clarification", "user", status="warning", result_brief="человек снял запрос")
+            run.summary_lines = [texts.t("clarify.stopped")]
+            run.summary_key = "answer"
+            run.keep_template = True
+            return False
+        free_topic = pending.topic in ("purpose", "amount")
+        if intent.new_request(text, free_topic=free_topic):
+            return None
+        payload: dict[str, Any]
+        if pending.topic == "purpose":
+            payload = {"purpose": text[:210]}
+        elif pending.topic == "amount" and len(intent.user_amounts(text)) == 1:
+            payload = {"amount": f"{intent.user_amounts(text)[0]:.2f}"}
+            rest = intent.text_without_amounts(text)
+            if len(rest) >= 3 and "purpose" not in pending.resolved:
+                payload["purpose"] = rest[:210]  # «500 за аренду» — и сумма, и назначение одним ответом
+        else:
+            payload = {"answer": text}
+        self._apply_answer(run, pending, payload, text)
+        run.log.emit("clarification", "user", input={"answer": text, "topic": pending.topic}, result_brief=text[:120])
+        run.assumptions.append(
+            Assumption(kind="other", text=texts.t("assumptions.answered", answer=(run.raw_message or text)[:120]))
+        )
         return True
 
     def _refuse(self, run: Run, code: str, variant: str | None) -> None:
@@ -524,11 +668,20 @@ class Orchestrator:
         tokens: list[str] = []
         for quoted in re.findall(r"[«\"]([^»\"]{3,60})[»\"]", run.message):
             tokens.append(quoted)
+        # название из нескольких слов — целиком: «Отдел ФСЗН Ленинского района г. Минск» ищем как одно имя,
+        # а не по слову «Минск», которое есть у половины справочника
+        for phrase in NAME_PHRASE_RE.findall(run.message):
+            words = phrase.split()
+            while words and words[0].lower().replace("ё", "е") in NAME_STOPWORDS:
+                words = words[1:]  # «Оплати Белмебель» — глагол в начале фразы не часть названия
+            if len(words) >= 2:
+                tokens.append(" ".join(words))
         for word in re.findall(r"(?<![\wЁё])([А-ЯЁ][а-яё]+(?:-[А-ЯЁ]?[а-яё]+)?)", run.message):
             if len(word) >= 4 and word.lower() not in NAME_STOPWORDS:
                 tokens.append(word)
         seen: set[str] = set()
-        for token in tokens[:3]:
+        abbrs = abbreviations(run.message)
+        for token in tokens[:4]:
             key = token.lower()
             if key in seen or LABEL_RE.search(token):
                 continue
@@ -539,7 +692,10 @@ class Orchestrator:
                 matches, ev = await run.gw.tracked("search_counterparties", token)
             except BankError:
                 return
-            good = [m for m in matches if m.score >= 0.85]
+            # найденное не должно противоречить остальным словам реплики: в ней «ФСЗН» — значит, не ИМНС
+            good = [
+                m for m in matches if m.score >= 0.85 and all(a.lower() in m.counterparty.name.lower() for a in abbrs)
+            ]
             if len(good) == 1:
                 cp = good[0].counterparty
                 label = run.session.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
@@ -598,7 +754,59 @@ class Orchestrator:
         )
         if run.view.resolved:
             text += "\n\nЧеловек уже уточнил запрос — код подставит выбор сам. Продолжай исходный запрос."
+        if run.qa:
+            text += (
+                "\n\nЧеловек ответил на уточняющий вопрос — ответ в его сообщении. Тот же вопрос второй раз не "
+                "задавай: продолжай запрос с этим ответом и вызови нужную операцию."
+            )
+        docs = self._session_documents(run)
+        if docs:
+            text += "\n\nДокументы этого разговора (самый новый — последний): " + "; ".join(docs) + "."
         return text
+
+    def _session_documents(self, run: Run) -> list[str]:
+        """Какие документы созданы в этом разговоре и какого они вида — чтобы «черновик» не путался с чужим."""
+        out: list[str] = []
+        for turn in run.session.turns[-HISTORY_TURNS:]:
+            resp = turn.response
+            if resp is None:
+                continue
+            for pa in resp.pending_actions:
+                kind = run.session.labeler.mask_text(run.session.doc_kinds.get(pa.document_id, ""))
+                out.append(f"№ {pa.document_number}" + (f" — {kind}" if kind else ""))
+        return out
+
+    def _model_user_text(self, run: Run) -> str:
+        """Что получит модель как реплику человека: исходный запрос и его ответы на вопросы — словами."""
+        lab = run.session.labeler
+        if not run.qa:
+            return run.masked_message
+        lines = [lab.mask_text(run.root_message or run.message)]
+        for question, answer in run.qa:
+            lines.append(
+                f"Уточнение. На вопрос «{lab.mask_text(question)}» человек ответил: «{lab.mask_text(answer)}»."
+            )
+        return "\n".join(lines)
+
+    @staticmethod
+    def _is_rules(provider: LLMProvider) -> bool:
+        """Встроенные правила или записанные ответы: их текст — не ответ модели, на исправление его не возвращаем."""
+        return isinstance(provider, StubProvider) or str(getattr(provider, "name", "")).startswith(("stub", "replay"))
+
+    def _text_problem(self, run: Run, text: str | None) -> str | None:
+        """Почему текст модели без единого вызова нельзя показать как ответ. None — показать можно."""
+        candidate = sanitize_bank_text(run.session.labeler.unmask_text((text or "").strip()))
+        if not candidate:
+            return "пустой ответ"
+        facts = run.facts.facts
+        bad = unverified_numbers(candidate, facts) + unverified_word_numbers(candidate, facts)
+        if bad:
+            return f"в тексте числа, которых нет в данных банка: {', '.join(bad[:3])}"
+        if ACTION_CLAIMS_RE.search(candidate) or READY_CLAIM_RE.search(candidate):
+            return "в тексте сказано, что что-то сделано, а ни одна операция не вызвана"
+        if run.allowed_drafts and not run.steps:
+            return "человек просил действие, а операция не вызвана"
+        return None
 
     async def _llm(self, run: Run, req: LLMRequest) -> LLMResponse:
         started = time.perf_counter()
@@ -667,9 +875,24 @@ class Orchestrator:
             LLMMessage(role=m.role, content=lab.mask_text(m.content or ""))
             for m in run.session.history[-2 * HISTORY_TURNS :]
         ]
-        messages: list[LLMMessage] = [*history, LLMMessage(role="user", content=run.masked_message)]
+        # встроенным правилам — реплика с ответом как есть; модели — запрос и ответы на вопросы словами
+        said = run.masked_message if self._is_rules(run.provider or self.provider) else self._model_user_text(run)
+        messages: list[LLMMessage] = [*history, LLMMessage(role="user", content=said)]
         tools = self._tools(run)
         system = self._system(run)
+        if run.resume_call is not None:
+            call = run.resume_call
+            messages.append(LLMMessage(role="assistant", content=None, tool_calls=[call]))
+            try:
+                results, stop = await self._execute(run, [call])
+            except StepLimit:
+                run.error = explain_agent_error(
+                    AgentErrorCode.STEP_LIMIT.value, {"max_steps": str(self.settings.max_steps)}
+                )
+                return
+            messages.extend(results)
+            if stop or run.drafts or self._risk(call.name) is RiskClass.DRAFT:
+                return  # вопрос, ошибка или документ: итог соберёт код из фактов хода
         while run.llm_calls < self.settings.max_llm_calls:
             req = LLMRequest(
                 system=system,
@@ -685,6 +908,44 @@ class Orchestrator:
                     run.error = explain_agent_error(AgentErrorCode.LLM_UNAVAILABLE.value)
                 return
             if not resp.tool_calls:
+                rules = self._is_rules(run.provider or self.provider)
+                problem = None if (rules or run.steps or run.draft_tried) else self._text_problem(run, resp.text)
+                if problem is not None and not run.retried:
+                    # Код страхует модель: ответ не подошёл — один повтор с указанием, что не так.
+                    run.retried = True
+                    run.log.emit(
+                        "verification",
+                        "system",
+                        status="warning",
+                        error_code="MODEL_RETRY",
+                        result_brief=f"ответ модели возвращён на исправление: {problem}",
+                    )
+                    messages.append(LLMMessage(role="assistant", content=resp.text or "…"))
+                    messages.append(
+                        LLMMessage(
+                            role="user",
+                            content=(
+                                f"Проверка кода: ответ не принят — {problem}. Человеку он не показан. Вызови "
+                                "подходящую операцию; если без ответа человека нельзя — задай один вопрос через "
+                                "ask_clarification. Не пиши чисел, которых нет в данных банка, и не говори, что "
+                                "что-то сделано, пока операция не вызвана."
+                            ),
+                        )
+                    )
+                    continue
+                if problem is not None:
+                    # Второй раз не подошло: ход доводят встроенные правила, в журнале — что модель не справилась.
+                    run.log.emit(
+                        "error",
+                        "system",
+                        status="warning",
+                        error_code="MODEL_FAILED",
+                        result_brief=f"модель не справилась ({problem}): ответ дают встроенные правила",
+                    )
+                    run.provider = self.fallback
+                    run.model_gave_up = True
+                    messages = [*history, LLMMessage(role="user", content=run.masked_message)]
+                    continue
                 run.model_text = resp.text
                 return
             messages.append(resp.as_message())
@@ -818,7 +1079,15 @@ class Orchestrator:
         question = lab.unmask_text(str(call.arguments.get("question") or texts.t("clarify.not_understood.question")))
         reason = lab.unmask_text(str(call.arguments.get("reason") or texts.t("clarify.not_understood.why")))
         options = [
-            Option(id=f"o{i}", label=lab.unmask_text(str(label))[:120], payload={"answer": lab.unmask_text(str(label))})
+            Option(
+                id=f"o{i}",
+                label=lab.unmask_text(str(label))[:120],
+                payload=(
+                    {"action": "write"}
+                    if intent.WRITE_OPTION_RE.search(str(label).lower())
+                    else {"answer": lab.unmask_text(str(label))}
+                ),
+            )
             for i, label in enumerate(call.arguments.get("options") or [], start=1)
         ]
         run.clarification = Clarification(
@@ -995,6 +1264,8 @@ class Orchestrator:
             msg, stop = self._absorb(run, op.name, step_id, record, result, reply)
             if result.status == "error" and result.error is not None:
                 error_code = result.error.code
+            if result.status == "clarification":
+                run.clarify_call = call
         if tracker.current is not None:
             # операция закончилась посреди фазы (вопрос или ошибка) — фаза закрывается тем же итогом
             phase_status = {"ok": "ok", "clarification": "clarification"}.get(record.status, "error")
@@ -1088,6 +1359,12 @@ class Orchestrator:
             run.drafts.append((result.document, result))
             doc = result.document
             run.session.drafts[doc.id] = (doc.number, doc.fields.counterparty_id if doc.fields else None)
+            kind = doc.title or texts.t_or(f"doc_kinds.{doc.type}", "документ")
+            if doc.payee is not None:
+                kind += f", получатель {doc.payee.name}"
+            if doc.amount is not None:
+                kind += f", {format_money(doc.amount, doc.currency)}"
+            run.session.doc_kinds[doc.id] = kind
             run.session.last_document_id = result.document.id
         if run.view.last_counterparty_id:
             run.session.last_counterparty_id = run.view.last_counterparty_id
@@ -1122,6 +1399,31 @@ class Orchestrator:
         await self._state(run, RequestState.VERIFYING)
         lab = run.session.labeler
         facts = run.facts.facts
+        rounds = run.rounds
+        if run.clarification is not None and run.refusal is None and run.error is None and not run.repeat_question:
+            rounds = run.rounds + 1
+            again = bool(run.prev_question) and _same_question(run.prev_question, run.clarification.question)
+            if rounds > MAX_CLARIFICATIONS:
+                # Два уточнения уже было: третий вопрос не задаём — честно останавливаемся и говорим, чего не хватило.
+                missing = run.clarification.question
+                run.log.emit(
+                    "clarification",
+                    "system",
+                    status="warning",
+                    error_code="CLARIFICATION_LIMIT",
+                    result_brief=f"третий вопрос по одному запросу не задаём: {missing[:120]}",
+                )
+                run.clarification = None
+                run.summary_lines = [texts.t("clarify.gave_up", question=missing)]
+                run.summary_key = "answer"
+                run.keep_template = True
+                run.model_text = None
+                run.extra_options = [
+                    Option(id="restart", label=texts.t("clarify.restart"), payload={"action": "restart"})
+                ]
+            elif again:
+                # тот же вопрос второй раз подряд дословно не повторяем: говорим, что ответ не подошёл
+                run.clarification.question = texts.t("clarify.again", question=run.clarification.question)
         if run.refusal is not None:
             kind = "refusal"
         elif run.error is not None:
@@ -1243,9 +1545,20 @@ class Orchestrator:
                 options=options,
                 allowed_drafts=set(run.allowed_drafts),
                 resolved=dict(run.view.resolved),
+                question=run.prev_question if run.repeat_question else run.clarification.question,
+                rounds=rounds,
+                root=run.root_message or run.message,
+                qa=list(run.qa),
+                call_args=(
+                    dict(run.clarify_call.arguments)
+                    if run.clarify_call is not None and run.clarify_call.name == run.clarification.operation
+                    else None
+                ),
             )
         elif kind != "error" or run.session.pending is None:
             run.session.pending = None
+        if kind == "answer" and run.extra_options:
+            options = run.extra_options
 
         state = {
             "answer": RequestState.DONE,
@@ -1312,4 +1625,11 @@ class Orchestrator:
             return "\n".join(line for line in run.summary_lines if line)
         if kind == "answer" and run.draft_tried and not run.drafts:
             return texts.t("summary.draft_not_created")  # «Готово» здесь было бы неправдой
+        if kind == "answer":
+            # Итог собирается из фактов хода. Операции отработали — их короткие итоги; ни одной операции не было —
+            # честно говорим, что ответа нет. «Готово» без созданного документа не пишем никогда.
+            done = [s.brief for s in run.steps if s.status == "ok" and s.brief]
+            if done:
+                return "\n".join(dict.fromkeys(done))
+            return texts.t("summary.nothing_done")
         return texts.t(f"summary.fallback.{kind}")

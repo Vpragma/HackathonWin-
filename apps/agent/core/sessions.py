@@ -38,6 +38,12 @@ class PendingClarification:
     options: list[Option]
     allowed_drafts: set[str]
     resolved: dict[str, Any] = field(default_factory=dict)
+    question: str = ""  # какой вопрос задан: следующий ответ человека — ответ на него
+    rounds: int = 1  # сколько уточнений уже задано по этому запросу (вместе с этим)
+    root: str = ""  # самая первая реплика запроса, как её написал человек
+    qa: list[tuple[str, str]] = field(default_factory=list)  # вопросы помощника и ответы человека словами
+    # с какими аргументами была вызвана операция, которая задала вопрос: после ответа код вызовет её так же
+    call_args: dict[str, Any] | None = None
 
 
 @dataclass
@@ -52,6 +58,8 @@ class Session:
     pending: PendingClarification | None = None
     known_counterparties: dict[str, tuple[Counterparty, str | None]] = field(default_factory=dict)
     drafts: dict[str, tuple[str, str | None]] = field(default_factory=dict)
+    # документы этого разговора: id → вид словами («Заявка на карту», «Платёжное поручение, получатель …»)
+    doc_kinds: dict[str, str] = field(default_factory=dict)
     lock: Any = field(default_factory=lambda: None)
 
 

@@ -186,7 +186,7 @@ def build_demo_bank(clock: Clock | None = None) -> MemoryBank:
     )
     cp(
         "cp_fszn",
-        "Фонд социальной защиты населения",
+        "Отдел ФСЗН Ленинского района г. Минска",
         "991000129",
         "0000000600010001",
         kind="budget",
