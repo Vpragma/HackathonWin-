@@ -158,9 +158,16 @@ def test_huge_amount_does_not_crash(bank: Bank) -> None:
     if r.status_code == 201:  # черновик допустим: нехватку банк проверит после подписи
         doc_id = r.json()["id"]
         fp, ch, code = bank.code_for(doc_id)
-        bank.sign(doc_id, fp, ch, code)
+        signed = bank.sign(doc_id, fp, ch, code)
         bank.c.post("/_service/process", headers=bank.service)
-        assert bank.doc(doc_id)["status"] == "REJECTED"
+        status = bank.doc(doc_id)["status"]
+        if signed.status_code >= 400:
+            # с 29.11.2026 банк держит дневной лимит уже при подписи: отказ сразу, подписи нет, деньги на месте
+            assert signed.status_code != 500, signed.text
+            assert signed.json()["error"]["code"] == "LIMIT_EXCEEDED", signed.text
+            assert status not in ("SIGNED", "ACCEPTED", "EXECUTED")
+        else:
+            assert status == "REJECTED"
 
 
 # --- тело и заголовки ---------------------------------------------------------------------------------------------

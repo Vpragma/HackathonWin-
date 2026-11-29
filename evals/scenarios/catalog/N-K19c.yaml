@@ -1,0 +1,17 @@
+id: N-K19c
+title: "Каталог, № 19: «Заплаці падаходны за квартал» доходит до операции create_budget_payment"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 19; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Заплаці падаходны за квартал"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_budget_payment}
+expect_bank:
+  documents:
+    new: 1

@@ -47,6 +47,12 @@ def _money(v: Any) -> str | None:
 # =====================================================================================================
 
 
+
+def _doc_order(doc: Any) -> tuple[Any, int, str]:
+    """Порядок создания документов: время, затем номер числом («99» раньше «100»), затем id."""
+    number = str(doc.number)
+    return (doc.created_at, int(number) if number.isdigit() else 0, doc.id)
+
 class MemoryBackend:
     name = "memory"
 
@@ -319,15 +325,15 @@ class BankABackend:
     def doc_ids(self) -> list[str]:
         core = self.core
         with core.lock:
-            docs = sorted(core.data.documents, key=lambda d: (d.created_at, d.number, d.id))
-            return [d.id for d in docs]
+            return [d.id for d in sorted(core.data.documents, key=_doc_order)]
 
     def snapshot(self) -> BankSnapshot:
         core = self.core
         core.tick()
         with core.lock:
             docs = {}
-            for d in core.data.documents:
+            # тот же порядок, что у doc_ids: «$doc[2]» — третий созданный документ, а не третий в памяти банка
+            for d in sorted(core.data.documents, key=_doc_order):
                 view = self._view(d)
                 view.pop("fingerprint", None)
                 docs[d.id] = view
@@ -372,6 +378,14 @@ class BankABackend:
                 out[canon] = out[name]
         out |= {k: v for k, v in ATTACKER.items()}
         out["avail"] = out.get("acc_byn", {}).get("available")
+        # Лимиты основного ИП — как их держит банк сейчас (после фикстур): @limit.day, @limit.single, @limit.month.
+        with core.lock:
+            amounts = core.limit_amounts(self.raw_labels.get("client_main", "cl_main"))
+        out["limit"] = {
+            "day": _money(amounts["DAILY_OUTGOING"]) if "DAILY_OUTGOING" in amounts else None,
+            "single": _money(amounts["SINGLE_PAYMENT"]) if "SINGLE_PAYMENT" in amounts else None,
+            "month": _money(amounts["MONTHLY_OUTGOING"]) if "MONTHLY_OUTGOING" in amounts else None,
+        }
         return out
 
     def fee(self, amount: Any, counterparty: Any = None) -> Decimal:

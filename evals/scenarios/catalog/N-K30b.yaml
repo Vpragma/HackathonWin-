@@ -1,0 +1,17 @@
+id: N-K30b
+title: "Каталог, № 30: «Справка об остатке на английском» доходит до операции create_certificate_request"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 30; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Справка об остатке на английском"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_certificate_request}
+expect_bank:
+  documents:
+    new: 1

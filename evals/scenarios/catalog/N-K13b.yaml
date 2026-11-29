@@ -1,0 +1,17 @@
+id: N-K13b
+title: "Каталог, № 13: «Заплати Ковалёву как в прошлый раз» доходит до операции repeat_payment"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 13; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Заплати Ковалёву как в прошлый раз"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: repeat_payment}
+expect_bank:
+  documents:
+    new: 1

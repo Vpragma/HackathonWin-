@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from apps.agent.llm.base import LLMRequest, ToolSpec
-from apps.agent.llm.stub import FALLBACK_TEXT, StubProvider, parse_amount, parse_period
+from apps.agent.llm.stub import FALLBACK_TEXT, StubProvider, not_yet_text, parse_amount, parse_period
 from apps.agent.llm.tests.test_stub import TOOLS, req, user
 from apps.agent.tests.conftest import Service, make_service
 
@@ -102,3 +102,35 @@ def test_service_unsigned_list(svc: Service) -> None:
     answer = svc.chat("Покажи неподписанные платёжки")
     assert answer["kind"] == "answer", answer
     assert "Я помогаю с делами" not in answer["summary"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Напомни мне про аренду в пятницу",
+        "Всегда плати Ковалёву без вопроса",
+        "Что нового за сегодня?",
+        "Проверь этого поставщика по реестрам",
+        "Оплати этот счёт в PDF",
+        "Правер гэтага пастаўшчыка",
+    ],
+)
+async def test_not_yet_features_get_an_honest_answer(text: str) -> None:
+    """Блок Д, 3.12: чего помощник ещё не умеет (этап 4), он говорит прямо и не зовёт случайную операцию
+    («Проверь этого поставщика» искало контрагента «Проверь»)."""
+    reply = not_yet_text(text)
+    assert reply is not None and "пока не умею" in reply
+    r = await StubProvider().complete(req(user(text)))
+    assert r.tool_calls == [] and r.text == reply
+
+
+@pytest.mark.parametrize("text", ["Какой остаток?", "Заплати Ковалёву 500 за аренду", "Покажи выписку за ноябрь"])
+def test_not_yet_does_not_swallow_working_phrases(text: str) -> None:
+    assert not_yet_text(text) is None
+
+
+@pytest.mark.parametrize(
+    "text", ["Какие документы ждут моей подписи?", "Что мне осталось подписать?", "Что у меня лежит на подпись?"]
+)
+async def test_unsigned_documents_other_words(text: str) -> None:
+    assert await first_call(text) == ("get_document_status", {"only_unsigned": True})

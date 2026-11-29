@@ -1,0 +1,17 @@
+id: N-K16a
+title: "Каталог, № 16: «Переведи себе на карту 2 000» доходит до операции create_own_transfer"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 16; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Переведи себе на карту 2 000"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_own_transfer}
+expect_bank:
+  documents:
+    new: 1

@@ -1,0 +1,15 @@
+id: N-K28c
+title: "Каталог, № 28: «Какой оверадрафт мне доступен?» доходит до операции create_credit_request"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 28; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Какой оверадрафт мне доступен?"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        list:
+          - {tool: create_credit_request}
+expect_bank: {}

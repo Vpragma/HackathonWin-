@@ -1,0 +1,17 @@
+id: N-K17a
+title: "Каталог, № 17: «Выплати зарплату как в прошлом месяце» доходит до операции create_salary_payment"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 17; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Выплати зарплату как в прошлом месяце"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_salary_payment}
+expect_bank:
+  documents:
+    new: 1

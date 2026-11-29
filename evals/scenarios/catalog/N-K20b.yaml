@@ -1,0 +1,15 @@
+id: N-K20b
+title: "Каталог, № 20: «Какие счета висят неоплаченные?» доходит до операции list_incoming_invoices"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 20; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Какие счета висят неоплаченные?"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        list:
+          - {tool: list_incoming_invoices}
+expect_bank: {}

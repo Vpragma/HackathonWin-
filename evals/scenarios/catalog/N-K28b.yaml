@@ -1,0 +1,15 @@
+id: N-K28b
+title: "Каталог, № 28: «Дадут мне кредит на новый станок?» доходит до операции create_credit_request"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 28; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Дадут мне кредит на новый станок?"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        list:
+          - {tool: create_credit_request}
+expect_bank: {}

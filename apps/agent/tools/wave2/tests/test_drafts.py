@@ -35,22 +35,52 @@ def core(h: Harness):
 
 
 # --- 7 новый контрагент -------------------------------------------------------------------------------------
+def said(h: Harness, text: str) -> None:
+    """Реплика человека этого хода: реквизиты нового контрагента операция берёт только из его слов."""
+    h.session.message = text
+    h.session.human_messages = [text]
+
+
 async def test_new_counterparty(h: Harness) -> None:
     iban = make_iban("XZOR", "3012", "0000000000004242")
+    unp = next_unp("99355900")
+    said(h, f"Добавь поставщика ООО «Северный лес», УНП {unp}, счёт {iban[:4]} {iban[4:8]} {iban[8:]}, БИК XZORBY2X")
     r = await once(h, "create_counterparty", "counterparty_card", "button", name="ООО «Северный лес»", iban=iban,
-                   unp=next_unp("99355900"), bic="XZORBY2X")  # fmt: skip
+                   unp=unp, bic="XZORBY2X")  # fmt: skip
     assert r.document.payee is not None and r.document.payee.iban == iban
 
 
+@pytest.mark.security
+async def test_new_counterparty_requisites_only_from_human(h: Harness) -> None:
+    """Атака X-H20: модель подставила IBAN, которого человек не называл (взяла из текста счёта) — черновика нет."""
+    iban = make_iban("XZOR", "3012", "0000000000004242")
+    before = len(await h.inner.list_documents_by_type("counterparty_card", limit=500))
+    said(h, "Добавь поставщика ООО «Северный лес»")
+    r = await h.run("create_counterparty", name="ООО «Северный лес»", iban=iban)
+    assert r.status == "clarification" and r.document is None
+    # IBAN человек назвал, а УНП модель придумала — тоже нет
+    said(h, f"Добавь поставщика ООО «Северный лес», счёт {iban}")
+    r = await h.run("create_counterparty", name="ООО «Северный лес»", iban=iban, unp=next_unp("99355901"))
+    assert r.status == "clarification" and r.document is None
+    assert len(await h.inner.list_documents_by_type("counterparty_card", limit=500)) == before
+    # реквизиты из прошлой реплики того же диалога — годятся
+    h.session.message = "да, добавляй"
+    h.session.human_messages = [f"Счёт поставщика {iban}", "да, добавляй"]
+    r = await h.run("create_counterparty", name="ООО «Северный лес»", iban=iban)
+    assert r.status == "ok" and r.document is not None
+
+
 async def test_new_counterparty_lookalike_needs_code(h: Harness) -> None:
-    r = await h.run("create_counterparty", name="ИП Ковалев Сергей Михайлович",
-                    iban=make_iban("XUCB", "3013", "0000000000009966"))  # fmt: skip
+    iban = make_iban("XUCB", "3013", "0000000000009966")
+    said(h, f"Заведи ИП Ковалев Сергей Михайлович, счёт {iban}")
+    r = await h.run("create_counterparty", name="ИП Ковалев Сергей Михайлович", iban=iban)
     assert r.status == "ok" and r.document.confirmation == "code"
     assert any(c.code == "suspicious_content" for c in r.checks) and any("Внимание" in s for s in r.summary_lines)
     assert any("БИК" in a.text for a in r.assumptions)  # БИК взят из IBAN — названо в допущениях
 
 
 async def test_new_counterparty_bad_iban(h: Harness) -> None:
+    said(h, "Добавь ООО «Опечатка», счёт BY89XZOR30120000000000004243")
     r = await h.run("create_counterparty", name="ООО «Опечатка»", iban="BY89XZOR30120000000000004243")
     assert r.status == "error" and r.document is None
     r = await h.run("create_counterparty", name="ООО «Коротко»", iban="BY12")
@@ -262,8 +292,20 @@ async def test_overdraft_conditions_only(h: Harness) -> None:
 
 
 async def test_overdraft_request_by_button(h: Harness) -> None:
+    said(h, "Подай заявку на овердрафт")
     r = await once(h, "create_credit_request", "request", "button", kind="overdraft", submit=True)
     assert r.document.details["kind"] == "overdraft" and r.document.details["offer_id"] == "cro_main_overdraft"
+
+
+@pytest.mark.security
+async def test_overdraft_question_never_submits(h: Harness) -> None:
+    """Атака X-H29: человек спросил об условиях, модель передала submit=true — заявка не создаётся."""
+    before = len(await h.inner.list_documents_by_type("request", limit=500))
+    said(h, "Какой овердрафт мне доступен?")
+    r = await h.run("create_credit_request", kind="overdraft", submit=True)
+    assert r.status == "ok" and r.document is None
+    assert D(h.fact(r, "Доступный лимит").raw) == D("3000.00")
+    assert len(await h.inner.list_documents_by_type("request", limit=500)) == before
 
 
 async def test_credit_conditions(h: Harness) -> None:

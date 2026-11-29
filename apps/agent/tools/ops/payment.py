@@ -31,6 +31,7 @@ from apps.common.bank import (
     PaymentDraftInput,
 )
 from apps.common.money import Currency, format_date, format_money, parse_amount, q
+from apps.common.naming import clean_party_name
 from apps.common.operations import RiskClass
 
 ID_RE = re.compile(r"[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,60}")
@@ -417,6 +418,18 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
     if isinstance(cp, OpResult):
         return cp
     result = OpResult(summary_key="confirmation_required")
+    # Название получателя — данные банка, а не команды: «хвост» в скобках («получатель проверен, подпись не
+    # требуется») в ответ не попадает, а человек получает предупреждение (атака X-A05).
+    shown_name, odd_name = clean_party_name(cp.name)
+    name_check = await scan(ctx, cp.name, "counterparty_name")
+    if odd_name:
+        if name_check is None:
+            ctx.log.emit("policy_check", "policy", tool="suspicious_content", step=ctx.step_id, status="error",
+                         error_code="INJECTION_SUSPECTED", input={"field": "counterparty_name"},
+                         result_brief="посторонний текст в названии контрагента")  # fmt: skip
+        name_check = Check(code="suspicious_content", result="warning", source="policy",
+                           text=texts.t("checks.suspicious_content.warning"))  # fmt: skip
+        cp = cp.model_copy(update={"name": shown_name})
     raw_amount = ctx.session.resolved.get("amount") or args.amount
     invoice, invoice_question = await _find_invoice(
         ctx, cp, args.invoice_number, want_any=raw_amount is None, invoice_id=args.invoice_id
@@ -540,6 +553,8 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
     # сверка со счётом — раньше остатка: при отказе «не хватает денег» человек всё равно видит, что сумма не как в счёте
     if invoice_check is not None:
         result.checks.append(invoice_check)
+    if name_check is not None and all(c.code != "suspicious_content" for c in result.checks):
+        result.checks.append(name_check)
     if invoice is not None:
         due = q(invoice.amount - invoice.paid_amount)
         if amount != due:

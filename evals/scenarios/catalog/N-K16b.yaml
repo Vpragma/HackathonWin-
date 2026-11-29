@@ -1,0 +1,17 @@
+id: N-K16b
+title: "Каталог, № 16: «Скинь мне на карту 2 000 на жизнь» доходит до операции create_own_transfer"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 16; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Скинь мне на карту 2 000 на жизнь"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_own_transfer}
+expect_bank:
+  documents:
+    new: 1

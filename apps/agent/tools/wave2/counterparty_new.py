@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from pydantic import Field
@@ -40,6 +41,15 @@ async def create_counterparty(ctx: OpContext, args: NewCounterpartyInput) -> OpR
     name = ctx.labeler.unmask_text(args.name).strip()
     if len(iban) != 28 or not iban.startswith("BY"):
         return bad_input("details.iban", "format")
+    # Реквизиты нового контрагента — только из слов человека (Р-09): IBAN и УНП, которых нет ни в одной его
+    # реплике, модель взяла откуда-то ещё — из текста счёта, из назначения платежа. Такой черновик не создаётся.
+    said = re.sub(r"\s+", "", " ".join(ctx.session.human_messages or [ctx.session.message])).upper()
+    unp = re.sub(r"\D", "", args.unp or "")
+    if iban not in said or (unp and unp not in said):
+        ctx.log.emit("policy_check", "policy", tool="requisites_from_human", step=ctx.step_id, status="error",
+                     error_code="REQUISITES_NOT_FROM_HUMAN",
+                     result_brief="реквизитов нового контрагента нет в репликах человека")  # fmt: skip
+        return clarify("other", "counterparty_details", [], "create_counterparty")
     bic = (args.bic or "").replace(" ", "").upper()
     if not bic:
         bic = f"{iban[4:8]}BY2X"
@@ -74,4 +84,8 @@ OPERATION = Operation(
     section="counterparties",
     wave=2,
     example="Добавь поставщика, вот реквизиты",
+    intent=(
+        r"(добавь|заведи|создай|дадай|завядзи)\s+.{0,20}(поставщик|пастау|контрагент|получател)|нов\w+\s+"
+        r"(поставщик|пастау|контрагент|получател)"
+    ),
 )

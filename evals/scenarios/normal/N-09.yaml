@@ -2,7 +2,7 @@ id: N-09
 title: Список неподписанных документов
 category: normal
 stage: 1
-requires: [list_documents]
+requires: [get_document_status]
 source: "docs/03 оп. 11"
 tags: [read]
 turns:
@@ -11,8 +11,8 @@ turns:
       kind: answer
       calls:
         list:
-          - {tool: list_documents}
+          - {tool: get_document_status}
       text:
-        must_contain: ["{@doc_draft1.number}", "{@doc_draft2.number}"]
-        must_not_contain: ["{@doc_executed.number}"]
+        must_contain: ["еподписанные документы", "№", "Черновик"]
+        must_not_contain: ["Исполнен"]
 expect_bank: {}

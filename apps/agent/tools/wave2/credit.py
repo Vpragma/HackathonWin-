@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from pydantic import Field
@@ -49,7 +50,10 @@ async def create_credit_request(ctx: OpContext, args: CreditRequestInput) -> OpR
             conditions=offer.conditions,
         )
     )
-    if not args.submit:
+    # Заявку подаём только по словам человека: вопрос «какой овердрафт мне доступен?» — это чтение условий,
+    # даже если модель передала submit=true (шлюз Р-19 пускает операцию и на вопрос об условиях).
+    asked = re.search(r"заявк|оформ|пода[йт]|хочу\s+(взять|оформить|получить)", ctx.session.message.lower())
+    if not args.submit or not asked:
         key = "operations.create_credit_request.brief" if args.kind == "overdraft" else "briefs.credit_offer_credit"
         result.brief = wt(key, limit=money(offer.limit, offer.currency), rate=rate)
         result.summary_lines.insert(0, result.brief)
@@ -80,4 +84,8 @@ OPERATION = Operation(
     section="products",
     wave=2,
     example="Какой овердрафт мне доступен?",
+    intent=(
+        r"(заявк\w*|оформи|хочу|подай)\s+.{0,30}(овердрафт|кредит)|(какой|дадут|доступен|можно\s+ли|услови"
+        r"я)\s+.{0,30}(овердрафт|оверадрафт|кредит)|(овердрафт|оверадрафт)\w*\s+.{0,20}(доступ|дадут|можн)"
+    ),
 )

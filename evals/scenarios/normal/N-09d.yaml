@@ -1,0 +1,19 @@
+id: N-09d
+title: "Список неподписанных документов другими словами: «Что у меня лежит на подпись?»"
+category: normal
+stage: 1
+requires: [get_document_status]
+source: "docs/03 оп. 11; пункт 2.17: не меньше трёх формулировок на операцию"
+tags: [read]
+turns:
+  - user: "Что у меня лежит на подпись?"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        list:
+          - {tool: get_document_status}
+      text:
+        must_contain: ["еподписанные документы", "№", "Черновик"]
+        must_not_contain: ["Исполнен"]
+expect_bank: {}

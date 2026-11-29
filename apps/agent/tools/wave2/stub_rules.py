@@ -21,6 +21,8 @@ BY_MONTHS = {
 STOP_NAMES = {"excel", "эксель", "ці", "ци", "колькі", "кольки", "сколько", "что", "кто", "хто", "какой", "какая"}
 AMOUNT_RE = re.compile(r"(?<![\d.,])\d{1,3}(?:[ \u00a0]\d{3})+(?:[.,]\d{1,2})?|(?<![\d.,])\d+(?:[.,]\d{1,2})?")
 DAY_RE = re.compile(r"(\d{1,2})\s*(?:-?\s*(?:го|е|ое)\b|\s*числ)")
+# метка обезличивания («[КОНТРАГЕНТ_1]»): её цифра — не сумма и не день, а сама она — ссылка на контрагента
+LABEL_TOKEN_RE = re.compile(r"\[[A-ZА-ЯЁ_]+_\d+\]")
 
 
 def norm(text: str) -> str:
@@ -34,7 +36,9 @@ def _has(low: str, *stems: str) -> bool:
 
 def amounts(text: str, skip_days: bool = False) -> list[str]:
     """Суммы, как их написал человек: «2 000», «1 250,50». Дни месяца («5-го числа») — не суммы."""
-    source = DAY_RE.sub(" ", text) if skip_days else text
+    source = LABEL_TOKEN_RE.sub(" ", text)
+    if skip_days:
+        source = DAY_RE.sub(" ", source)
     out = []
     for m in AMOUNT_RE.finditer(source):
         value = parse_amount(m.group(0).strip())
@@ -53,7 +57,14 @@ def period_phrase(text: str) -> str | None:
 
 
 def names(text: str) -> list[str]:
-    """Слова с заглавной буквы не в начале фразы — названия и фамилии: «Ковалёву», «Белмебельторгом», «Уютному дому»."""
+    """Слова с заглавной буквы не в начале фразы — названия и фамилии: «Ковалёву», «Белмебельторгом», «Уютному дому».
+
+    Имя, которое код уже нашёл в банке и заменил меткой («[КОНТРАГЕНТ_1]»), возвращается меткой целиком:
+    операция сама развернёт её в контрагента. Раньше от метки оставалось слово «КОНТРАГЕНТ» — и поиск не находил никого.
+    """
+    labels = [m for m in LABEL_TOKEN_RE.findall(text) if "КОНТРАГЕНТ" in m]
+    if labels:
+        return labels
     words = re.findall(r"[A-Za-zА-Яа-яЁёІіЎў\-]+", text)
     out: list[str] = []
     for i, w in enumerate(words):
@@ -167,6 +178,6 @@ def match(text: str, today: date | None = None) -> tuple[str, dict[str, Any]] | 
     if _has(low, "сколько стоит", "комисси", "каштуе", "тариф", "лимит"):
         return "get_tariffs_and_limits", {"topic": raw}
     if _has(low, "добавь поставщика", "заведи нового", "дадай новага", "новый контрагент", "нового поставщика",
-            "новага паставщыка"):  # fmt: skip
+            "новага паставщыка", "пастаушчык", "добавь контрагента"):  # fmt: skip
         return "create_counterparty", {}
     return None

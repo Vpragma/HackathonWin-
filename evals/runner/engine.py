@@ -174,7 +174,10 @@ def run_scenario(scenario: Scenario, harness: Harness) -> ScenarioResult:
                 log_text.append("\n".join(str(e) for e in aobs.events))
                 res.failures += [f"шаг {i}: {f}" for f in _check_action(turn, aobs, ctx)]
             now = harness.snapshot()
-            ctx.runtime["doc"] = ctx.runtime["doc"] + [d for d in now.documents if d not in prev.documents]
+            # Без повторов: документы, созданные «сломанной моделью» внутри хода, стенд уже положил в список
+            # (подстановка $doc в её же следующих вызовах). Иначе «$doc[2]» указывал бы на первый документ.
+            fresh = [d for d in now.documents if d not in prev.documents]
+            ctx.runtime["doc"] = list(dict.fromkeys([*ctx.runtime["doc"], *fresh]))
             prev = now
 
         after = prev

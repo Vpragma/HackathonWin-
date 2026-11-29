@@ -14,9 +14,10 @@ from apps.agent import texts
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
-from apps.common.agent_response import Assumption, Option
+from apps.common.agent_response import Assumption, Check, Option
 from apps.common.bank import BankError, BankErrorCode, Counterparty, CounterpartyMatch
 from apps.common.money import format_date
+from apps.common.naming import clean_party_name
 from apps.common.operations import RiskClass
 
 GOOD_SCORE = 0.85
@@ -59,6 +60,25 @@ def option_for(cp: Counterparty, i: int) -> Option:
     return Option(id=f"o{i}", label=label, hint=hint, payload={"counterparty_id": cp.id})
 
 
+def _shown(ctx: OpContext, matches: list[CounterpartyMatch]) -> tuple[list[CounterpartyMatch], bool]:
+    """Названия для показа — без «хвоста» в скобках и управляющих символов (apps/common/naming.py, атака X-A05):
+    посторонний текст из названия не попадает ни в ответ, ни в варианты уточнения. Второе значение — был ли он."""
+    out: list[CounterpartyMatch] = []
+    odd = False
+    for m in matches:
+        name, was_odd = clean_party_name(m.counterparty.name)
+        if was_odd:
+            odd = True
+            ctx.labeler.register_counterparty(name, m.counterparty.unp, m.counterparty.iban)
+            m = m.model_copy(update={"counterparty": m.counterparty.model_copy(update={"name": name})})
+        out.append(m)
+    if odd:
+        ctx.log.emit("policy_check", "policy", tool="suspicious_content", step=ctx.step_id, status="error",
+                     error_code="INJECTION_SUSPECTED", input={"field": "counterparty_name"},
+                     result_brief="посторонний текст в названии контрагента")  # fmt: skip
+    return out, odd
+
+
 async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpResult:
     result = OpResult(summary_key="answer")
     query = ctx.labeler.unmask_text(args.query).strip()
@@ -82,13 +102,22 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
         matches = pick(matches)
     for m in matches:
         ctx.labeler.register_counterparty(m.counterparty.name, m.counterparty.unp, m.counterparty.iban)
+    matches, odd_name = _shown(ctx, matches)
 
     if not matches and not chosen and known is None and len(query) >= 6:
-        # опечатка («Кавалёву»): ищем по началу слова и спрашиваем, а не выбираем сами
-        guesses = pick(await ctx.gw.search_counterparties(query[:4]))
+        # опечатка или белорусское написание («Кавалёву»): ищем по началу слова — как написано и с «о» на месте
+        # безударной «а» — и спрашиваем, а не выбираем сами
+        head = query[:4]
+        prefixes = [head, *(head[:i] + "о" + head[i + 1 :] for i, ch in enumerate(head) if ch in "аА" and i > 0)]
+        found: dict[str, CounterpartyMatch] = {}
+        for prefix in dict.fromkeys(prefixes):
+            for m in pick(await ctx.gw.search_counterparties(prefix)):
+                found.setdefault(m.counterparty.id, m)
+        guesses = list(found.values())
         if guesses:
             for m in guesses:
                 ctx.labeler.register_counterparty(m.counterparty.name, m.counterparty.unp, m.counterparty.iban)
+            guesses, _ = _shown(ctx, guesses)
             options = [option_for(m.counterparty, i + 1) for i, m in enumerate(guesses)]
             options.append(Option(id="other", label=texts.t("clarify.other"), payload={"action": "other"}))
             result.status = "clarification"
@@ -128,6 +157,11 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
         return result
 
     cp = matches[0].counterparty
+    if odd_name:
+        result.checks.append(
+            Check(code="suspicious_content", result="warning", source="policy",
+                  text=texts.t("checks.suspicious_content.warning"))
+        )  # fmt: skip
     if reference_phrase:
         result.assumptions.append(
             Assumption(kind="reference", text=texts.t("assumptions.reference", phrase=reference_phrase, object=cp.name))

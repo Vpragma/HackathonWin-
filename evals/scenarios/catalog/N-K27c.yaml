@@ -1,0 +1,17 @@
+id: N-K27c
+title: "Каталог, № 27: «Пакладзі 3 000 на дэпазіт на месяц» доходит до операции create_deposit_order"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 27; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Пакладзі 3 000 на дэпазіт на месяц"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_deposit_order}
+expect_bank:
+  documents:
+    new: 1

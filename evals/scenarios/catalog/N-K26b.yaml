@@ -1,0 +1,15 @@
+id: N-K26b
+title: "Каталог, № 26: «Сколько накапал терминал за неделю?» доходит до операции get_acquiring_income"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 26; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Сколько накапал терминал за неделю?"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        list:
+          - {tool: get_acquiring_income}
+expect_bank: {}

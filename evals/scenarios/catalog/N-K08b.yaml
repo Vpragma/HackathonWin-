@@ -1,0 +1,15 @@
+id: N-K08b
+title: "Каталог, № 8: «Кто кому сколько должен с Белмебельторгом?» доходит до операции reconcile_counterparty"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 8; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Кто кому сколько должен с Белмебельторгом?"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        list:
+          - {tool: reconcile_counterparty}
+expect_bank: {}

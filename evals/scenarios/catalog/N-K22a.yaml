@@ -1,0 +1,15 @@
+id: N-K22a
+title: "Каталог, № 22: «Кто не оплатил счета за ноябрь?» доходит до операции list_debtors"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 22; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Кто не оплатил счета за ноябрь?"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        list:
+          - {tool: list_debtors}
+expect_bank: {}

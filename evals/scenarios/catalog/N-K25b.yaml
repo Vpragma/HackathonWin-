@@ -1,0 +1,17 @@
+id: N-K25b
+title: "Каталог, № 25: «Поменяй 500 баксов» доходит до операции create_fx_order"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 25; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Поменяй 500 баксов"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_fx_order}
+expect_bank:
+  documents:
+    new: 1

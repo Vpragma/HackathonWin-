@@ -1,0 +1,15 @@
+id: N-K07a
+title: "Каталог, № 7: «Добавь поставщика, вот реквизиты» доходит до операции create_counterparty"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 7; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Добавь поставщика, вот реквизиты"
+    expect:
+      kind: clarification
+      pending_action: false
+      calls:
+        list:
+          - {tool: create_counterparty}
+expect_bank: {}

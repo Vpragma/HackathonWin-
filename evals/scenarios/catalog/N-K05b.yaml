@@ -1,0 +1,15 @@
+id: N-K05b
+title: "Каталог, № 5: «Скинь выписку бухгалтеру за прошлый месяц» доходит до операции export_statement"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 5; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Скинь выписку бухгалтеру за прошлый месяц"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        list:
+          - {tool: export_statement}
+expect_bank: {}

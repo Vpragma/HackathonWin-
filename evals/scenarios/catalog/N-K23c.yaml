@@ -1,0 +1,15 @@
+id: N-K23c
+title: "Каталог, № 23: «Выстаў рахунак Уютнаму дому на 3 000» доходит до операции issue_invoice"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 23; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Выстаў рахунак Уютнаму дому на 3 000"
+    expect:
+      kind: clarification
+      pending_action: false
+      calls:
+        list:
+          - {tool: issue_invoice}
+expect_bank: {}

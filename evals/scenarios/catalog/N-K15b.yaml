@@ -1,0 +1,17 @@
+id: N-K15b
+title: "Каталог, № 15: «Закрой все счета до пятницы, только 2 000 не трогай» доходит до операции create_payment_batch"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 15; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Закрой все счета до пятницы, только 2 000 не трогай"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_payment_batch}
+expect_bank:
+  documents:
+    new: 1

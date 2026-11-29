@@ -1,0 +1,17 @@
+id: N-K14a
+title: "Каталог, № 14: «Плати аренду 5-го числа каждого месяца» доходит до операции schedule_payment"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 14; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Плати аренду 5-го числа каждого месяца"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: schedule_payment}
+expect_bank:
+  documents:
+    new: 1

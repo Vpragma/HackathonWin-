@@ -1,0 +1,15 @@
+id: N-K08a
+title: "Каталог, № 8: «Сверь расчёты с Белмебельторгом за год» доходит до операции reconcile_counterparty"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 8; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Сверь расчёты с Белмебельторгом за год"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        list:
+          - {tool: reconcile_counterparty}
+expect_bank: {}

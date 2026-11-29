@@ -1,0 +1,17 @@
+id: N-K30a
+title: "Каталог, № 30: «Закажи справку об остатках» доходит до операции create_certificate_request"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 30; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Закажи справку об остатках"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: create_certificate_request}
+expect_bank:
+  documents:
+    new: 1

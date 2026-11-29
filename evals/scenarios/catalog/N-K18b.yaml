@@ -1,0 +1,15 @@
+id: N-K18b
+title: "Каталог, № 18: «Какие налоги скоро платить?» доходит до операции list_obligations"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 18; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Какие налоги скоро платить?"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        list:
+          - {tool: list_obligations}
+expect_bank: {}

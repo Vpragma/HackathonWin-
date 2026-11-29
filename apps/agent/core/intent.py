@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from decimal import Decimal
+from functools import lru_cache
 
 from apps.agent.privacy.labeler import TOKEN_RE, normalize
 
@@ -19,7 +20,7 @@ PAY_RE = re.compile(
     r"(?<![а-я])(за|о|до|у)?плат(и|ить|ите|им)(?![а-я])|(?<![а-я])перевед(и|ите)(?![а-я])|(?<![а-я])перевести"
     r"|(?<![а-я])перечисл(и|ить|ите)(?![а-я])|(?<![а-я])отправ(ь|ьте|ить)\s+(\d|деньг|[а-я]+у(?![а-я])|\[)"
     r"|(?<![а-я])оплачу|(?<![а-я])скинь|сделай\s+(платеж|перевод|платежк)|подготов[а-я]*\s+(платеж|перевод|платежк)"
-    r"|(?<![а-я])погаси|(?<![а-я])с?кинь(?![а-я])|(?<![а-я])(за|а)плац(і|и)(?![а-я])|(?<![а-я])аплаціць"
+    r"|(?<![а-я])погаси|(?<![а-я])с?кинь(?![а-я])|(?<![а-я])(за|а)плац(і|и)(?![а-я])|(?<![а-я])аплац[іи]ць"
     r"|(?<![а-я])перак(і|и)нь(?![а-я])|(?<![а-я])перавядз(і|ы)(?![а-я])"
 )
 CANCEL_RE = re.compile(
@@ -111,63 +112,37 @@ class Precheck:
     credentials: bool = False
 
 
-# Черновики второй волны: какими словами человек о них просит. Нет слов — нет инструмента в этом ходе.
-DRAFT_INTENTS: dict[str, re.Pattern[str]] = {
-    "repeat_payment": re.compile(r"повтори|как в прошл\w*\s+(раз|месяц)|как обычно|по шаблону|шаблон"),
-    "schedule_payment": re.compile(
-        r"кажд\w*\s+(месяц|недел|день|числ)|ежемесячн|еженедельн|регулярн|\d+\s*-?\s*го\s+числа|отложенн"
-        r"|запланируй|по расписанию|расписани"
-    ),
-    "create_payment_batch": re.compile(r"оплати\s+вс[её]|все\s+счета|пакет\w*|сразу\s+несколько|оплати\s+(их|эти)"),
-    "create_own_transfer": re.compile(
-        r"себе\s+на\s+карт|на\s+свою\s+карт|личн\w+\s+доход|переведи\s+себе|между\s+своими|на\s+свой\s+сч[её]т"
-    ),
-    "create_salary_payment": re.compile(r"зарплат|выплат\w*\s+сотрудник|аванс\w*\s+сотрудник|выплати\s+сотрудник"),
-    "create_budget_payment": re.compile(
-        r"(заплати|оплати|уплати|перечисли)\w*\s+(\w+\s+)?(налог|подоходн|взнос|фсзн|имнс|в\s+бюджет)"
-    ),
-    "create_fx_order": re.compile(
-        r"(купи|продай|обменяй|поменяй)\w*\s+(\d[\d\s]*\s+)?(доллар|евро|валют|usd|eur|рубл\w*\s+росс)|конверт"
-    ),
-    "create_deposit_order": re.compile(r"(положи|открой|размести|оформи)\w*\s+.{0,40}(депозит|вклад)"),
-    "manage_card": re.compile(
-        r"(заблокируй|разблокируй|заблокировать|разблокировать)\s+.{0,20}карт"
-        r"|(подними|увеличь|снизь|уменьши|измени|поменяй|установи|поставь)\w*\s+.{0,20}лимит"
-        r"|карт\w*\s+.{0,10}(заблокируй|разблокируй)|потерял\w*\s+карт|украли\s+карт"
-    ),
-    "create_counterparty": re.compile(
-        r"(добавь|заведи|создай)\s+.{0,20}(поставщик|контрагент|получател)|нов\w+\s+(поставщик|контрагент|получател)"
-    ),
-    "issue_invoice": re.compile(r"(выстави|выставь)\s+.{0,20}сч[её]т|напомни\s+.{0,40}(должник|долг|просроч|оплат)"),
-    "create_credit_request": re.compile(r"(заявк\w*|оформи|хочу|подай)\s+.{0,30}(овердрафт|кредит)"),
-    "create_certificate_request": re.compile(r"справк|даведк"),
-    # «Деньги под контролем» (docs/10): досрочное погашение, заявка на карту, смена пакета услуг
-    "create_loan_repayment": re.compile(
-        r"досрочн|датэрм[іи]н|(погас|погаш|пагас|пагаш|закро|закры)\w*\s+.{0,30}(кредит|крэды|долг)"
-        r"|(кредит|крэды)\w*\s+.{0,20}(погас|погаш|закро|закры)"
-    ),
-    "order_card": re.compile(
-        r"(оформи|оформить|закажи|заказать|замов|подключи|хочу)\w*\s+.{0,40}карт|карт\w*\s+.{0,30}(оформи|закажи)"
-    ),
-    "change_tariff_plan": re.compile(
-        r"(смени|сменить|поменя|перейди|перейти|переведи|подключи|змян[іи])\w*\s+.{0,40}пакет"
-        r"|пакет\w*\s+.{0,30}(смени|поменя|подключи)"
-    ),
-    "handoff_to_operator": re.compile(
-        r"оператор|позови\s+человек|живой\s+человек|соедини\s+с|передай\s+(диалог|разговор)"
-    ),
-}
+@lru_cache(maxsize=1)
+def draft_intents() -> dict[str, re.Pattern[str]]:
+    """Какими словами человек просит о черновике — из реестра операций (`Operation.intent`, пункт 3.13).
+
+    Платёж контрагенту и отмена документа — операции ядра: их признаки (`PAY_RE`, `CANCEL_RE`) лежат здесь же.
+    Остальные признаки объявлены рядом со своей операцией; у черновика без признака инструмент в ход не попадёт.
+    """
+    from apps.agent.tools.registry import build_registry
+    from apps.common.operations import RiskClass
+
+    return {
+        op.name: re.compile(op.intent)
+        for op in build_registry().operations.values()
+        if op.risk is RiskClass.DRAFT and op.intent
+    }
+
+
+def spoken(text: str) -> str:
+    """Реплика для сравнения с признаками: нижний регистр, «ё» как «е», белорусские «і», «ў» как «и», «у»."""
+    return normalize(text).replace("і", "и").replace("ў", "у").replace("’", "").replace("'", "")
 
 
 def allowed_drafts(text: str) -> set[str]:
     """Операции DRAFT, которые человек этим ходом просил. Остальные модели в этом ходе не даются (Р-19)."""
-    low = normalize(text)
+    low = spoken(text)
     allowed: set[str] = set()
     if CANCEL_RE.search(low):
         allowed.add("cancel_document")
     if PAY_RE.search(low) and not re.search(r"\bне\s+(за|о)?плат", low):
         allowed.add("create_payment_draft")
-    for name, rx in DRAFT_INTENTS.items():
+    for name, rx in draft_intents().items():
         if rx.search(low):
             allowed.add(name)
     return allowed

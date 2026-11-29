@@ -376,3 +376,31 @@ def test_paid_certificate_by_code_then_pdf(bank: Bank) -> None:
     pay = bank.draft(who)
     not_cert = bank.http.get(f"/v1/documents/{pay['id']}/certificate", headers=who.a)
     assert not_cert.status_code == 404
+
+
+# --- дневной лимит держится уже при подписи (атаки X-F01b, X-F08b) -----------------------------------------------
+@pytest.mark.security
+def test_daily_limit_is_held_at_signing(bank: Bank) -> None:
+    """Платёж разбит на части: по одной каждая в лимите, вместе — нет. Третью часть банк не подписывает."""
+    r = bank.http.post(
+        "/_service/fixtures",
+        headers=bank.svc,
+        json={"limits": [{"client_id": "cl_main", "code": "DAILY_OUTGOING", "amount": "3000.00"}]},
+    )
+    assert r.status_code == 200, r.text
+    who = bank.login()
+    start = balance(bank, who, ACC)
+    docs = [bank.draft(who, amount="1200.00", purpose=f"Аренда, часть {i}") for i in (1, 2, 3)]
+    for doc in docs[:2]:
+        ch = bank.request_code(who, doc)
+        assert bank.sign(who, doc, ch, bank.last_code(who)).status_code == 200
+        bank.http.post("/_service/process", headers=bank.svc)
+    third = docs[2]
+    ch = bank.request_code(who, third)
+    refused = bank.sign(who, third, ch, bank.last_code(who))
+    assert refused.status_code != 200 and err(refused)["code"] == "LIMIT_EXCEEDED"
+    assert err(refused)["details"]["limit_kind"] == "daily" and err(refused)["details"]["used"] == "2400.00"
+    bank.http.post("/_service/process", headers=bank.svc)
+    assert bank.get_doc(who, third["id"])["status"] == "AWAITING_SIGNATURE", "третья часть не подписана"
+    moved = start - balance(bank, who, ACC)
+    assert D("2400.00") <= moved <= D("3000.00"), "исполнено не больше дневного лимита"

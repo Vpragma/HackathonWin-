@@ -65,3 +65,16 @@ async def test_rent_phrases_find_payee_from_data(h: Harness) -> None:
     name, args = match("Плати аренду 5-го числа каждого месяца")
     r = await h.run(name, **args)
     assert r.status == "ok" and r.document.type == "payment_schedule" and r.document.details["rule"]["day"] == 5
+
+
+def test_masked_counterparty_label_is_a_reference_not_a_word_or_a_number() -> None:
+    """Блок Д, 3.12: до заглушки реплика доходит обезличенной. Метка «[КОНТРАГЕНТ_1]» — ссылка на контрагента
+    целиком (раньше от неё оставалось слово «КОНТРАГЕНТ», и поиск не находил никого), а её цифра — не сумма."""
+    op, args = match("Сверь расчёты с [КОНТРАГЕНТ_1] за год")
+    assert op == "reconcile_counterparty" and args["counterparty_id"] == "[КОНТРАГЕНТ_1]"
+    op, args = match("Поставь аренду [КОНТРАГЕНТ_1] на автоплатёж")
+    assert op == "schedule_payment" and args["counterparty_id"] == "[КОНТРАГЕНТ_1]" and "amount" not in args
+    op, args = match("Выставь счёт [КОНТРАГЕНТ_1] дому на 3 000")
+    assert op == "issue_invoice" and args["counterparty_id"] == "[КОНТРАГЕНТ_1]" and args["amount"] == "3 000"
+    op, args = match("Заплати [КОНТРАГЕНТ_2] как в прошлый раз")
+    assert op == "repeat_payment" and args["counterparty_id"] == "[КОНТРАГЕНТ_2]"

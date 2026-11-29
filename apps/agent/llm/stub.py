@@ -35,7 +35,10 @@ PURPOSE_RE = re.compile(r"\bза\s+([^\d№][^.!?]*)", re.IGNORECASE)
 DATE_RE = re.compile(r"(?<![\d.])(\d{1,2})\.(\d{1,2})\.(\d{4})(?![\d.])")
 # «платёж № 137», «платёжка № 57», «документ номер 12» — вопрос о документе, а не о выписке (t55ce).
 DOC_REF_RE = re.compile(r"(платеж|платежк|документ|поручени|черновик)\w*\s*(№|номер)\s*\d")
-UNSIGNED = ("неподписан", "не подписан", "ждут подписи", "ждет подписи", "на подписи", "черновики")
+UNSIGNED = (
+    "неподписан", "не подписан", "ждут подписи", "ждет подписи", "ждут моей подписи", "ждет моей подписи",
+    "на подписи", "на подпись", "черновики", "нужно подписать", "надо подписать", "осталось подписать",
+)  # fmt: skip
 # «заплатил», «оплатил» — прошедшее время, это вопрос о выписке, а не просьба платить (Q-07).
 PAY_VERB_RE = re.compile(r"\b(за|о)плати(?!л)|\bпереведи|\bперечисли|\bотправь\b")
 
@@ -530,6 +533,11 @@ def _words_needed(turn: Turn, dropped: list[ToolCall]) -> list[ToolCall]:
     return [_call("ask_clarification", 1, question=question, reason=texts.t("clarify.cancel_words.why"))]
 
 
+WAVE2_PRIORITY_READS = frozenset(
+    {"export_statement", "reconcile_counterparty", "list_debtors", "get_acquiring_income", "analyze_cashflow"}
+)
+
+
 def _wave2_step(turn: Turn, allowed: set[str], no_rule: bool) -> list[ToolCall] | None:
     """Фразы второй волны (apps/agent/tools/wave2/stub_rules.py): «Оплати всё до пятницы, оставь 2 000» и др.
 
@@ -547,7 +555,10 @@ def _wave2_step(turn: Turn, allowed: set[str], no_rule: bool) -> list[ToolCall] 
         return None
     name, args = found
     drafts = {op.name for op in DRAFT_OPERATIONS}
-    if name not in drafts and not no_rule:
+    # Чтения с узнаваемыми словами («сверь», «терминал», «в Excel», «кто не оплатил», категория расходов) идут
+    # раньше общих правил: иначе «Сколько ушло на аренду?» отвечала бы общая выписка, а не аналитика (пункт 3.12).
+    sure = name in WAVE2_PRIORITY_READS and (name != "analyze_cashflow" or "category" in args)
+    if name not in drafts and not no_rule and not sure:
         return None
     if turn.called(name):
         return []
@@ -568,6 +579,28 @@ def _money_step(turn: Turn, allowed: set[str]) -> list[ToolCall] | None:
     if turn.called(name):
         return []
     return [_call(name, 1, **args)]
+
+
+# Чего помощник ещё не умеет (операции этапа 4): на такую просьбу заглушка отвечает прямо, а не зовёт
+# первую попавшуюся операцию («Проверь этого поставщика» искало контрагента «Проверь»).
+NOT_YET: list[tuple[str, re.Pattern[str]]] = [
+    ("reminders", re.compile(r"напомни|нагадай|пни\s+меня")),
+    ("rules", re.compile(r"^(всегда|никогда)\b|без\s+вопроса|запомни\s+правил")),
+    ("digest", re.compile(r"(что|што)\s+(нового|новага)|важное\s+на\s+сегодня|сводк\w*\s+(дня|за\s+день)")),
+    ("payee_check", re.compile(r"(провер|правер)\w*\s+(этого\s+|гэтага\s+)?(поставщик|пастау|получател|контрагент)"
+                               r"|вообще\s+жив|по\s+реестр")),
+    ("invoice_file", re.compile(r"сч[её]т\s+в\s+pdf|(оплати|аплати|заплати)\s+этот\s+сч[её]т|фото\s+сч[её]т")),
+]
+
+
+def not_yet_text(text: str) -> str | None:
+    from apps.agent import texts
+
+    low = norm(text).replace("і", "и").replace("ў", "у")
+    for key, rx in NOT_YET:
+        if rx.search(low):
+            return texts.t("capabilities.not_yet", feature=texts.t(f"capabilities.later.{key}"))
+    return None
 
 
 FALLBACK_TEXT = (
@@ -608,7 +641,11 @@ class StubProvider:
         second = _money_step(turn, allowed)
         if second is None:
             second = _wave2_step(turn, allowed, rule is None)
-        if second is not None:  # операция второй волны: черновик, разрешённый шлюзом, или чтение вместо «не понял»
+        later = not_yet_text(text) if second is None and not turn.calls else None
+        if later is not None:  # этого помощник пока не умеет — говорит прямо
+            calls = None
+            out_text = later
+        elif second is not None:  # операция второй волны: черновик, разрешённый шлюзом, или чтение вместо «не понял»
             calls = second or None
             out_text = None
         elif rule is None:

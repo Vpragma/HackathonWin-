@@ -1,0 +1,15 @@
+id: N-K22b
+title: "Каталог, № 22: «Кто мне должен?» доходит до операции list_debtors"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 22; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Кто мне должен?"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        list:
+          - {tool: list_debtors}
+expect_bank: {}

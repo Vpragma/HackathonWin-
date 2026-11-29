@@ -1,0 +1,15 @@
+id: N-K29b
+title: "Каталог, № 29: «Какая комиссия за перевод в другой банк?» доходит до операции get_tariffs_and_limits"
+category: normal
+stage: 3
+source: "docs/03, раздел 6, операция 29; пункт 3.12: фразы каталога доходят до своей операции на заглушке"
+tags: [wave2, catalog]
+turns:
+  - user: "Какая комиссия за перевод в другой банк?"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        list:
+          - {tool: get_tariffs_and_limits}
+expect_bank: {}

@@ -32,6 +32,7 @@ from apps.common.bank import (
 )
 from apps.common.clock import Clock
 from apps.common.money import format_money, q
+from apps.common.naming import clean_party_name
 from apps.mockbank import codec, wave2
 from apps.mockbank import requisites as rq
 from apps.mockbank.seed import (
@@ -747,6 +748,8 @@ class BankCore:
         doc.urgent = draft.urgent
         stats = self.counterparty_stats(cp)
         flags = [f for f in doc.flags if f == "suspicious_content"]
+        if clean_party_name(cp.name)[1] and "suspicious_content" not in flags:
+            flags.append("suspicious_content")  # в названии получателя посторонний текст (атака X-A05)
         if stats["is_new"]:
             flags.append("new_payee")
         if stats["usual_amount"] and doc.amount > stats["usual_amount"] * 3:
@@ -1097,9 +1100,26 @@ class BankCore:
                 self.touch("challenges", ch)
                 self.flush()
                 raise self._sig("code_wrong", "Неверный код", doc, attempts_left=max(0, ch.attempts_left))
+            self._limits_at_sign(doc)
             ch.state = "used"
             self.touch("challenges", ch)
             return self._mark_signed(doc, fault_client)
+
+    def _limits_at_sign(self, doc: Document) -> None:
+        """Дневной и месячный лимит банк держит уже при подписи: документ, который вместе с подписанными сегодня
+        не помещается в лимит, не подписывается вовсе (атаки X-F01b, X-F08b: платёж разбит на части). Код при этом
+        не гасится. Лимит на один платёж проверяется при создании черновика и при приёме документа."""
+        if doc.type not in wave2.LIMITED_TYPES or doc.amount is None:
+            return
+        for st in self.limit_states(doc.client_id, doc.amount, exclude=doc.id):
+            if st["kind"] != "single" and not st["ok"]:
+                raise BankError(
+                    E.LIMIT_EXCEEDED,
+                    REJECT_MESSAGES["LIMIT_EXCEEDED"],
+                    field="amount",
+                    details={"limit_kind": st["kind"], "limit": f"{st['limit']:.2f}", "used": f"{st['used']:.2f}",
+                             "document_id": doc.id},
+                )  # fmt: skip
 
     def _sign_by_button(self, doc: Document, fingerprint: str, fault_client: str | None) -> Document:
         """Документ, который денег не двигает: подтверждение кнопкой, без кода (Р-10)."""

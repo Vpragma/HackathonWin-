@@ -85,4 +85,5 @@ OPERATION = Operation(
     section="service",
     wave=2,
     example="Закажи справку об остатках",
+    intent=r"справк|даведк",
 )
