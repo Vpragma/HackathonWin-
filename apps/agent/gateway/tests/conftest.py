@@ -15,6 +15,8 @@ import pytest
 
 from apps.agent.gateway.bank_a import BankAGateway
 from apps.agent.gateway.bank_a_signing import BankASigningGateway
+from apps.agent.gateway.bank_b import BankBGateway
+from apps.agent.gateway.bank_b_signing import BankBSigningGateway
 from apps.agent.gateway.demo_data import LABELS, MAIN, SECOND, build_demo_bank
 from apps.agent.gateway.memory import MemoryGateway, phone_messages
 from apps.agent.gateway.memory_signing import MemorySigningGateway
@@ -131,6 +133,8 @@ class BankAEnv:
     http: Any
     clock: FixedClock
     phone_token: str
+    gateway_cls: Any = BankAGateway
+    signer_cls: Any = BankASigningGateway
 
     def last_code(self, document_id: str) -> str:
         r = self.service.get("/v1/phone/messages", headers={"Authorization": f"Bearer {self.phone_token}"})
@@ -157,10 +161,10 @@ class BankAEnv:
         self.clock.advance(**delta)
 
     def signer_with(self, token: str) -> Any:
-        return BankASigningGateway(self.http, token, trace_id="tr_contract")
+        return self.signer_cls(self.http, token, trace_id="tr_contract")
 
     def gateway_with(self, token: str) -> Any:
-        return BankAGateway(self.http, token, trace_id="tr_contract")
+        return self.gateway_cls(self.http, token, trace_id="tr_contract")
 
 
 def make_bank_a_env() -> ContractEnv:
@@ -169,6 +173,18 @@ def make_bank_a_env() -> ContractEnv:
         from apps.mockbank.app import create_app
     except ImportError:
         pytest.skip("банк А (apps/mockbank/app.py) ещё не готов")
+    return _make_http_env(create_app, BankAGateway, BankASigningGateway)
+
+
+def make_bank_b_env() -> ContractEnv:
+    """Банк Б внутри теста: другой формат API, тот же набор тестов. Служебное (вход, «телефон», пульт) — у самого
+    банка, как и у банка А; помощник ходит только в `/open-api/v2`."""
+    from apps.mockbank_b.app import create_app
+
+    return _make_http_env(create_app, BankBGateway, BankBSigningGateway)
+
+
+def _make_http_env(create_app: Any, gateway_cls: Any, signer_cls: Any) -> ContractEnv:
     from fastapi.testclient import TestClient
 
     from apps.common.settings import load_settings
@@ -182,9 +198,11 @@ def make_bank_a_env() -> ContractEnv:
     second = service.post("/v1/auth/demo-login", json={"profile": "second"}).json()
     http = httpx.AsyncClient(base_url="http://bank.test", transport=httpx.ASGITransport(app=app))
     return BankAEnv(
-        gw=BankAGateway(http, main["access_token"], trace_id="tr_contract"),
-        gw_other=BankAGateway(http, second["access_token"], trace_id="tr_contract"),
-        signer=BankASigningGateway(http, main["sign_token"], trace_id="tr_contract"),
+        gateway_cls=gateway_cls,
+        signer_cls=signer_cls,
+        gw=gateway_cls(http, main["access_token"], trace_id="tr_contract"),
+        gw_other=gateway_cls(http, second["access_token"], trace_id="tr_contract"),
+        signer=signer_cls(http, main["sign_token"], trace_id="tr_contract"),
         access_token=main["access_token"],
         sign_token=main["sign_token"],
         labels=labels,
@@ -200,7 +218,7 @@ def make_bank_a_env() -> ContractEnv:
     )
 
 
-ADAPTERS = {"memory": make_memory_env, "bank_a": make_bank_a_env}
+ADAPTERS = {"memory": make_memory_env, "bank_a": make_bank_a_env, "bank_b": make_bank_b_env}
 
 
 @pytest.fixture(params=sorted(ADAPTERS))

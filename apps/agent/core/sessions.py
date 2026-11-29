@@ -26,6 +26,7 @@ class Identity:
     user_label: str
     client_name: str
     access_token: str = field(repr=False)
+    bank: str = ""  # в какой банк вошёл человек ("a", "b"); пусто — банк по умолчанию
 
 
 @dataclass

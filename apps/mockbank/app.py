@@ -122,7 +122,7 @@ def page[T](items: list[T], limit: int, cursor: str | None) -> Page[T]:
 # --- сборка сервиса -----------------------------------------------------------------------------------------
 def create_app(settings: Settings | None = None, clock: Clock | None = None, *, db_path: str | Path | None = None,
                service_key: str | None = None, processing_delay_ms: int | None = None,
-               today: date | None = None) -> FastAPI:  # fmt: skip
+               today: date | None = None, variant: str | None = None) -> FastAPI:  # fmt: skip
     settings = settings or get_settings()
     clock = clock or settings.make_clock()
     if db_path is None:
@@ -133,7 +133,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
     journal_path = None if str(db_path) == ":memory:" else Path(db_path).with_name("journal.jsonl")
 
     store = Store(db_path)
-    core = BankCore(store, clock, bank_name=settings.bank_name, processing_delay_ms=delay)
+    core = BankCore(store, clock, bank_name=settings.bank_name, processing_delay_ms=delay, variant=variant)
     if today is not None:
         core.reset(today)
     else:

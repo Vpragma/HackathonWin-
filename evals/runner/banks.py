@@ -224,12 +224,18 @@ class MemoryBackend:
 class BankABackend:
     name = "a"
 
+    @staticmethod
+    def _create_app(settings: Any, clock: FixedClock) -> Any:
+        from apps.mockbank.app import create_app
+
+        return create_app(settings=settings, clock=clock)
+
     def __init__(self, clock: FixedClock, run: Runner, settings: Any) -> None:
         try:
             import httpx
             from fastapi.testclient import TestClient
 
-            from apps.mockbank.app import create_app
+            import apps.mockbank.app  # noqa: F401 — есть ли банк
         except ImportError as exc:
             raise HarnessUnavailable(f"нет банка А (apps/mockbank/app.py): {exc}") from exc
         self.clock = clock
@@ -239,7 +245,7 @@ class BankABackend:
         if not key:
             raise HarnessUnavailable("у банка А нет служебного ключа (Р-37)")
         self.service = {"X-Service-Key": key}
-        self.app = create_app(settings=settings, clock=clock)
+        self.app = self._create_app(settings, clock)
         self.http = TestClient(self.app, raise_server_exceptions=False)
         self.http.__enter__()
         self._httpx = httpx
@@ -566,9 +572,41 @@ class BankABackend:
                 store.close()  # файл SQLite банка — чтобы временный каталог сценария удалился
 
 
+class BankBBackend(BankABackend):
+    """Банк Б: помощник ходит к нему через адаптер банка Б (`/open-api/v2`, другой формат). Данные — как у банка А,
+    чтобы ожидания сценариев (суммы, номера, метки) были те же: меняется только слой доступа. Подготовка данных,
+    «телефон» и пульт сбоев — служебное самого банка, оно у обоих банков общее."""
+
+    name = "b"
+
+    @staticmethod
+    def _create_app(settings: Any, clock: FixedClock) -> Any:
+        from apps.mockbank_b.app import create_app
+
+        return create_app(settings=settings, clock=clock, variant=None)
+
+    def agent_kwargs(self) -> dict[str, Any]:
+        return {
+            "settings": self.settings.model_copy(update={"bank_adapter": "b"}),
+            "bank_b_transport": self._httpx.ASGITransport(app=self.app),
+        }
+
+    def gateway(self, token: str) -> Any:
+        from apps.agent.gateway.bank_b import BankBGateway
+
+        return BankBGateway(self.aclient, token)
+
+    def signing(self, token: str) -> Any:
+        from apps.agent.gateway.bank_b_signing import BankBSigningGateway
+
+        return BankBSigningGateway(self.aclient, token)
+
+
 def make_backend(kind: str, clock: FixedClock, run: Runner, settings: Any) -> Any:
     if kind == "memory":
         return MemoryBackend(clock, run)
     if kind == "a":
         return BankABackend(clock, run, settings)
+    if kind == "b":
+        return BankBBackend(clock, run, settings)
     raise HarnessUnavailable(f"банк {kind} к стенду не подключён")

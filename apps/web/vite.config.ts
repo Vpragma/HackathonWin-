@@ -26,13 +26,13 @@ function proxyTo(prefix: string, target: string) {
  * (HW_DEMO_CONSOLE=1) — тогда ключ подставляет прокси, а не интерфейс. Иначе — 404, и кнопки пульта нет.
  */
 const demoConsole = process.env.HW_DEMO_CONSOLE === "1" && Boolean(process.env.HW_BANK_SERVICE_KEY);
-function bankProxy(target: string) {
+function bankProxy(target: string, prefix = "/bank/api") {
   return {
-    "/bank/api": {
+    [prefix]: {
       target,
       changeOrigin: false,
-      rewrite: (p: string) => p.slice("/bank/api".length) || "/",
-      bypass: (req: { url?: string }) => (!demoConsole && (req.url ?? "").startsWith("/bank/api/_service") ? false : undefined),
+      rewrite: (p: string) => p.slice(prefix.length) || "/",
+      bypass: (req: { url?: string }) => (!demoConsole && (req.url ?? "").startsWith(`${prefix}/_service`) ? false : undefined),
       configure: (proxy: { on: (ev: "proxyReq", fn: (proxyReq: { setHeader: (k: string, v: string) => void }, req: { url?: string }) => void) => void }) => {
         proxy.on("proxyReq", (proxyReq, req) => {
           // К этому моменту Vite уже срезал префикс: путь банка — «/_service/…».
@@ -113,6 +113,7 @@ export default defineConfig(({ mode, command }) => ({
     // Имя продукта и банка не выбраны: рабочие значения, настоящие задаются при запуске.
     __PRODUCT_NAME__: JSON.stringify(process.env.PRODUCT_NAME ?? "Помощник"),
     __BANK_NAME__: JSON.stringify(process.env.BANK_NAME ?? "Банк Вежа"),
+    __BANK_B_NAME__: JSON.stringify(process.env.BANK_B_NAME ?? "Учебный банк Б"),
   },
   server: {
     host: "127.0.0.1",
@@ -123,7 +124,7 @@ export default defineConfig(({ mode, command }) => ({
     proxy: {
       ...bankProxy(bankUrl),
       ...agentProxy(agentUrl),
-      ...proxyTo("/bank-b/api", bankBUrl),
+      ...bankProxy(bankBUrl, "/bank-b/api"),
       ...proxyTo("/registry/api", registryUrl),
     },
   },

@@ -44,7 +44,9 @@ async def identify(request: Request, authorization: str | None) -> Identity | JS
         return _error(401, AgentErrorCode.UNAUTHORIZED.value)
     token = authorization[7:].strip()
     svc = request.app.state.agent
-    cached = svc.identities.get(token)
+    bank = svc.connector.pick()  # банк, в который вошёл человек (X-Bank); пропуск проверит этот же банк
+    cache_key = token if bank == svc.connector.default_bank else f"{bank}|{token}"
+    cached = svc.identities.get(cache_key)
     if cached is not None:
         return cached
     backoff = svc.orchestrator.read_backoff_s
@@ -52,7 +54,7 @@ async def identify(request: Request, authorization: str | None) -> Identity | JS
     while True:
         attempt += 1
         try:
-            profile = await svc.connector.gateway(token, channel="agent").get_profile()
+            profile = await svc.connector.gateway(token, channel="agent", bank=bank).get_profile()
             break
         except BankError as err:
             if err.code is BankErrorCode.ACCESS_DENIED:
@@ -64,13 +66,16 @@ async def identify(request: Request, authorization: str | None) -> Identity | JS
             details = {**(err.details or {}), "attempts": attempt}
             info = explain_bank_error(BankError(err.code, err.message, field=err.field, details=details))
             return JSONResponse(status_code=503, content={"error": info.model_dump(mode="json")})
+    # клиент второго банка — другой клиент: свои диалоги и свой журнал, даже если идентификаторы совпали
+    client_id = profile.id if bank == svc.connector.default_bank else f"{profile.id}-{bank}"
     ident = Identity(
-        client_id=profile.id,
-        user_label=user_label(profile.id),
+        client_id=client_id,
+        user_label=user_label(client_id),
         client_name=profile.short_name or profile.name,
         access_token=token,
+        bank=bank,
     )
-    svc.identities[token] = ident
+    svc.identities[cache_key] = ident
     return ident
 
 
@@ -232,7 +237,8 @@ async def document_checks(document_id: str, request: Request, authorization: str
         return _not_found()
     checks = rec.checks.model_copy(deep=True)
     try:
-        doc = await svc.connector.gateway(ident.access_token, channel="agent").get_document(document_id)
+        gw = svc.connector.gateway(ident.access_token, channel="agent", bank=ident.bank or None)
+        doc = await gw.get_document(document_id)
         checks.stale = doc.fingerprint != checks.fingerprint
     except BankError:
         pass
@@ -248,6 +254,9 @@ async def capabilities(request: Request, authorization: str | None = Header(defa
     return {
         "operations": [o.model_dump(mode="json") for o in svc.registry.list_operations()],
         "channels": ["web"],
-        "banks": [{"id": svc.connector.adapter, "active": True}],
+        "banks": [
+            {"id": b, "name": svc.connector.display_name(b), "active": b == svc.connector.pick(ident.bank or None)}
+            for b in svc.connector.banks
+        ],
         "models": [{"id": svc.orchestrator.provider.name, "active": True}],
     }

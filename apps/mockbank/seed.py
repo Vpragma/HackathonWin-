@@ -1605,8 +1605,12 @@ def _sort(data: SeedData) -> None:
     data.documents.sort(key=lambda d: (d.client_id, d.number))
 
 
-def generate(today: date, seed: int = SEED, bank_name: str = "Банк Вежа", overlay: str | None = None) -> SeedData:
-    """Собрать исходные данные на день `today`. Один и тот же день и зерно дают одинаковые данные."""
+def generate(today: date, seed: int = SEED, bank_name: str = "Банк Вежа", overlay: str | None = None,
+             variant: str | None = None) -> SeedData:  # fmt: skip
+    """Собрать исходные данные на день `today`. Один и тот же день и зерно дают одинаковые данные.
+
+    `variant="b"` — данные банка Б (`apps/mockbank_b`): тот же клиент, другие остатки.
+    """
     g = _Gen(today, seed, bank_name)
     g.banks()
     g.tariffs()
@@ -1620,6 +1624,12 @@ def generate(today: date, seed: int = SEED, bank_name: str = "Банк Вежа"
         g.data.overlays.append("attacks")
     elif overlay:
         raise ValueError(f"Неизвестный набор поверх данных: {overlay}")
+    if variant == "b":
+        from apps.mockbank.overlays import apply_bank_b
+
+        apply_bank_b(g.data)
+    elif variant:
+        raise ValueError(f"Неизвестный вариант данных: {variant}")
     _sort(g.data)
     return g.data
 

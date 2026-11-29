@@ -1,5 +1,6 @@
 // Тексты интерфейса — из texts/ui.ru.json (владелец — editor). Ключ — путь через точку: "login.demo_button".
 // Тип ключа выводится из самого файла: ключа нет — сборка не проходит, а не человек видит «login.demo_button».
+import { bankName } from "../bankChoice";
 import ui from "../../../../texts/ui.ru.json";
 import agent from "../../../../texts/agent.ru.json";
 import { config } from "../config";
@@ -52,9 +53,12 @@ function lookup(path: string, root: unknown = ui): unknown {
   return node;
 }
 
+// Имя банка — того, в который вошёл человек (банков на стенде два), поэтому читается при каждой подстановке.
 const BUILT_IN: TextParams = {
   product_name: config.productName,
-  bank_name: config.bankName,
+  get bank_name() {
+    return bankName();
+  },
 };
 
 function fill(key: string, template: string, params: TextParams): string {
@@ -100,6 +104,12 @@ export function tAgentOptions(key: string, params: TextParams = {}): { id: strin
   return value
     .filter((o): o is { id: string; label: string } => Boolean(o && typeof o === "object" && "id" in o && "label" in o))
     .map((o) => ({ id: o.id, label: fill(`${key}.${o.id}`, o.label, params) }));
+}
+
+/** Список строк из texts/agent.ru.json (примеры фраз операции); списка нет — пусто. */
+export function tAgentList(key: string): string[] {
+  const value = lookup(key, agent);
+  return Array.isArray(value) ? value.map(String) : [];
 }
 
 /** Список строк по ключу, например примеры фраз для чата. */

@@ -4,6 +4,7 @@ import type { Api } from "./api";
 import { SessionProvider, useSession } from "./session/SessionProvider";
 import { LoginScreen } from "./screens/LoginScreen";
 import { HomeScreen } from "./screens/HomeScreen";
+import { CapabilitiesScreen } from "./screens/CapabilitiesScreen";
 import { DocumentScreen } from "./screens/DocumentScreen";
 import { DocumentsScreen } from "./screens/ListScreens";
 import { AnalyticsScreen } from "./money/AnalyticsScreen";
@@ -45,6 +46,7 @@ export function AppRoutes() {
         <Route path="/analytics" element={<AnalyticsScreen />} />
         <Route path="/cards" element={<CardsScreen />} />
         <Route path="/loans" element={<LoansScreen />} />
+        <Route path="/capabilities" element={<CapabilitiesScreen />} />
         <Route path="/documents/:id/passport" element={<PassportScreen />} />
         <Route path="/documents/:id" element={<DocumentScreen />} />
       </Route>

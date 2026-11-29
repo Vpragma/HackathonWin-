@@ -1,3 +1,4 @@
+import { bankUrl } from "../bankChoice";
 import type {
   CardProduct,
   CashbackReport,
@@ -81,7 +82,7 @@ export function isBankFileUrl(url: string): boolean {
 async function requestBlob(url: string, token: string): Promise<Blob> {
   let res: Response;
   try {
-    res = await fetch(url, { headers: { Authorization: `Bearer ${token}`, "X-Channel": "web" }, credentials: "same-origin" });
+    res = await fetch(bankUrl(url), { headers: { Authorization: `Bearer ${token}`, "X-Channel": "web" }, credentials: "same-origin" });
   } catch {
     throw new ApiError(0, null, "network");
   }

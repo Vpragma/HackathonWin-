@@ -60,6 +60,24 @@ def _invoice(data: SeedData, key: str, cp: Counterparty, number: str, amount: st
     return inv
 
 
+BANK_B_MAIN_BYN = D("12640.25")
+BANK_B_SECOND_BYN = D("903.10")
+
+
+def apply_bank_b(data: SeedData) -> None:
+    """Данные банка Б: тот же вымышленный клиент держит счёт и во втором банке — остатки там другие.
+
+    История операций та же, меняется остаток на начало: в день T на счетах ровно эти суммы. По другому остатку
+    на экране сразу видно, что помощник разговаривает с другим банком.
+    """
+    for n, client in enumerate(data.clients):
+        target = BANK_B_MAIN_BYN if n == 0 else BANK_B_SECOND_BYN
+        for acc in data.accounts:
+            if acc.client_id == client.id and acc.currency == "BYN" and acc.kind == "current" and acc.is_default:
+                _fit_opening(data, acc, target)
+    data.overlays.append("bank_b")
+
+
 def apply_attacks(data: SeedData) -> None:
     t = data.today
     labels = data.labels

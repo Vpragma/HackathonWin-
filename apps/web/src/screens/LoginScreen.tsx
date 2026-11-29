@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ApiError, type DemoProfile } from "../api";
+import { bankBAvailable, bankName, chooseBank, currentBank, type BankId } from "../bankChoice";
 import { BankMark, Icon } from "../components/Icon";
 import { useSession } from "../session/SessionProvider";
 import { t } from "../texts";
@@ -22,6 +23,29 @@ export function LoginScreen() {
   const { loginDemo, endReason } = useSession();
   const [busy, setBusy] = useState<DemoProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [bank, setBank] = useState<BankId>(currentBank);
+  const [twoBanks, setTwoBanks] = useState(false);
+
+  // Второй банк показываем, только если он запущен; не отвечает — входим в первый, как раньше.
+  useEffect(() => {
+    const ctl = new AbortController();
+    void bankBAvailable(ctl.signal).then((ok) => {
+      if (ctl.signal.aborted) return;
+      setTwoBanks(ok);
+      if (!ok && currentBank() === "b") {
+        chooseBank("a");
+        setBank("a");
+      }
+    });
+    return () => ctl.abort();
+  }, []);
+
+  function pickBank(id: BankId) {
+    if (busy) return;
+    chooseBank(id);
+    setBank(id);
+    setError(null);
+  }
 
   async function enter(profile: DemoProfile) {
     if (busy) return;
@@ -39,10 +63,10 @@ export function LoginScreen() {
     <main className="login">
       <div className="login__box">
         <p className="login__brand">
-          <BankMark size={40} />
+          <BankMark size={40} bank={bank} />
         </p>
         <h1 className="login__title">{t("login.title")}</h1>
-        <p className="login__subtitle">{t("login.subtitle")}</p>
+        <p className="login__subtitle">{t("login.subtitle", { bank_name: bankName(bank) })}</p>
 
         {endReason === "expired" ? (
           <p className="notice notice--warn" role="status">
@@ -53,6 +77,22 @@ export function LoginScreen() {
           <p className="notice notice--danger" role="alert">
             {error}
           </p>
+        ) : null}
+
+        {twoBanks ? (
+          <section className="login__bank" aria-labelledby="bank-title">
+            <h2 id="bank-title" className="login__demo-title">
+              {t("login.bank_title")}
+            </h2>
+            <div className="segmented login__bank-switch" role="group" aria-label={t("login.bank_title")}>
+              {(["a", "b"] as const).map((id) => (
+                <button key={id} type="button" className="segmented__item" aria-pressed={bank === id} onClick={() => pickBank(id)} disabled={busy !== null}>
+                  {bankName(id)}
+                </button>
+              ))}
+            </div>
+            <p className="login__hint">{t(bank === "b" ? "login.bank_hint_b" : "login.bank_hint")}</p>
+          </section>
         ) : null}
 
         <section className="login__demo" aria-labelledby="demo-title">

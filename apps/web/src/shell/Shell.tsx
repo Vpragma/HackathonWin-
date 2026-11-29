@@ -1,11 +1,11 @@
 import { useCallback, useMemo, useState, type FormEvent } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { bankName, currentBank } from "../bankChoice";
 import type { AgentResponse } from "../contracts/agent_response";
 import { BankText } from "../components/BankText";
 import { BankMark, Icon, type IconName } from "../components/Icon";
 import { awaitingHuman } from "../components/BankRail";
 import { useChat } from "../chat/useChat";
-import { config } from "../config";
 import { useBankOverview } from "../screens/useBankOverview";
 import { FaultConsole, useFaultCount } from "../service/FaultConsole";
 import { ServicePanel, usePanel } from "../service/ServicePanel";
@@ -75,9 +75,9 @@ export function Shell() {
       <div className="shell" data-home={onHome ? "true" : undefined}>
         <aside className="nav" aria-label={t("nav.main")}>
           <div className="nav__brand">
-            <BankMark />
+            <BankMark bank={currentBank()} />
             <span className="nav__brand-text">
-              <span className="nav__brand-name">{config.bankName}</span>
+              <span className="nav__brand-name">{bankName()}</span>
               <span className="nav__brand-sub">{t("nav.for_business")}</span>
             </span>
           </div>
@@ -97,6 +97,10 @@ export function Shell() {
           </nav>
 
           <div className="nav__foot">
+            <NavLink to="/capabilities" className="nav__item nav__item--service">
+              <Icon name="shield" />
+              <span className="nav__label">{t("nav.capabilities")}</span>
+            </NavLink>
             {faultCount === null ? null : (
               <button
                 type="button"
@@ -128,8 +132,8 @@ export function Shell() {
         </aside>
 
         <header className="mobilebar">
-          <BankMark size={24} />
-          <span className="mobilebar__name">{config.bankName}</span>
+          <BankMark size={24} bank={currentBank()} />
+          <span className="mobilebar__name">{bankName()}</span>
           <BankText className="mobilebar__client" value={session.client.short_name} />
           {faultCount === null ? null : (
             <button

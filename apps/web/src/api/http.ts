@@ -1,3 +1,4 @@
+import { bankHeaders, bankUrl } from "../bankChoice";
 import { ApiError } from "./errors";
 
 export interface RequestOptions {
@@ -14,14 +15,15 @@ export function newIdempotencyKey(prefix = "web"): string {
 }
 
 export async function requestJson<T>(base: string, path: string, opts: RequestOptions = {}): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json", "X-Channel": "web" };
+  const url = bankUrl(`${base}${path}`);
+  const headers: Record<string, string> = { Accept: "application/json", "X-Channel": "web", ...bankHeaders(url) };
   if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
   if (opts.idempotencyKey) headers["Idempotency-Key"] = opts.idempotencyKey;
 
   let res: Response;
   try {
-    res = await fetch(`${base}${path}`, {
+    res = await fetch(url, {
       method: opts.method ?? "GET",
       headers,
       body: opts.body === undefined ? undefined : JSON.stringify(opts.body),

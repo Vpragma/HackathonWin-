@@ -13,12 +13,13 @@ import "./styles/sign.css";
 import "./styles/stage2.css";
 import "./styles/money.css";
 import "./styles/service.css";
+import "./styles/caps.css";
 import "./styles/variant-b.css";
 import { App } from "./App";
 import { createApi } from "./api";
-import { config } from "./config";
+import { bankName } from "./bankChoice";
 
-document.title = config.bankName;
+document.title = bankName();
 // Вариант Б экрана подписи — только для сравнения на защите (work/DESIGN.md, 9.2): ?variant=b.
 if (new URLSearchParams(window.location.search).get("variant") === "b") document.documentElement.dataset.variant = "b";
 

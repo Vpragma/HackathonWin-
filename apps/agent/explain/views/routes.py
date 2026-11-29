@@ -55,7 +55,8 @@ async def passport(document_id: str, request: Request, authorization: str | None
         return ident
     svc = request.app.state.agent
     try:
-        doc = await svc.connector.gateway(ident.access_token, channel="agent").get_document(document_id)
+        gw = svc.connector.gateway(ident.access_token, channel="agent", bank=ident.bank or None)
+        doc = await gw.get_document(document_id)
     except BankError as err:
         if err.code in (BankErrorCode.NOT_FOUND, BankErrorCode.ACCESS_DENIED):
             return not_found()

@@ -14,7 +14,7 @@ from apps.agent.confirm.service import ConfirmationService
 from apps.agent.core.orchestrator import Orchestrator
 from apps.agent.core.sessions import Identity, Store
 from apps.agent.explain.views import install as install_views
-from apps.agent.gateway.factory import BankConnector
+from apps.agent.gateway.factory import BankChoice, BankConnector
 from apps.agent.gateway.memory import MemoryBank
 from apps.agent.llm.base import LLMProvider
 from apps.agent.llm.factory import make_provider
@@ -47,6 +47,7 @@ def create_app(
     memory_bank: MemoryBank | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
     bank_transport: httpx.AsyncBaseTransport | None = None,
+    bank_b_transport: httpx.AsyncBaseTransport | None = None,
     read_backoff_s: tuple[float, ...] = (0.2, 0.6),
 ) -> FastAPI:
     """Сервис помощника. `llm` — подменённая модель (стенд сценариев), `memory_bank` — банк в памяти,
@@ -58,7 +59,9 @@ def create_app(
         settings = settings.model_copy(update={"bank_adapter": "memory"})
     clock = clock or SystemClock()
     journal = journal or Journal.for_settings(settings, clock=clock)
-    connector = BankConnector(settings, memory_bank=memory_bank, transport=transport, clock=clock)
+    connector = BankConnector(
+        settings, memory_bank=memory_bank, transport=transport, transport_b=bank_b_transport, clock=clock
+    )
     store = Store()
     store.assistant_enabled = settings.assistant_enabled
     registry = build_registry()
@@ -93,6 +96,7 @@ def create_app(
         store=store,
         orchestrator=orchestrator,
     )
+    app.add_middleware(BankChoice)  # банк запроса — из заголовка X-Bank (пункт 3.8)
     app.state.confirm = ConfirmationService(connector, journal, store)
     app.state.connector = connector
     app.state.llm = provider

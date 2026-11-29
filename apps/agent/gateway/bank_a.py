@@ -91,12 +91,13 @@ class HttpBank:
         write = method != "GET"
         timeout = self.write_timeout_s if write else self.read_timeout_s
         clean = {k: _param(v) for k, v in (params or {}).items() if v is not None}
+        url, query, body = self._outgoing(path, clean or None, json)
         try:
             resp = await self._client.request(
                 method,
-                self.prefix + path,
-                params=clean or None,
-                json=json,
+                url,
+                params=query,
+                json=body,
                 headers=self._headers(idempotency_key),
                 timeout=timeout,
             )
@@ -111,18 +112,33 @@ class HttpBank:
                 payload = resp.json()
             except ValueError:
                 payload = None
-            if resp.status_code in (502, 503) and not (isinstance(payload, dict) and "error" in payload):
+            error = self._error_body(payload)
+            if resp.status_code in (502, 503) and error is None:
                 raise BankError(BankErrorCode.BANK_UNAVAILABLE, "Банк недоступен")
-            if resp.status_code == 504 and not (isinstance(payload, dict) and "error" in payload):
+            if resp.status_code == 504 and error is None:
                 code = BankErrorCode.STATUS_UNKNOWN if write else BankErrorCode.BANK_UNAVAILABLE
                 raise BankError(code, "Банк не ответил вовремя")
-            raise BankError.from_wire(payload)
+            raise BankError.from_wire(error)  # не ошибка этого банка — «ответ не по контракту»
         if resp.status_code == 204 or not resp.content:
             return None
         try:
-            return resp.json()
+            payload = resp.json()
         except ValueError as exc:
             raise BankError(BankErrorCode.BANK_UNAVAILABLE, "Ответ банка не по контракту") from exc
+        return self._incoming(payload)
+
+    # --- формат банка: три места, которыми один HTTP-адаптер отличается от другого (банк Б — bank_b.py) ---------
+    def _outgoing(self, path: str, params: dict[str, Any] | None, json: Any) -> tuple[str, Any, Any]:
+        """Что уходит в банк: адрес, параметры строки запроса, тело."""
+        return self.prefix + path, params, json
+
+    def _incoming(self, payload: Any) -> Any:
+        """Тело успешного ответа банка → тело общего контракта."""
+        return payload
+
+    def _error_body(self, payload: Any) -> Any:
+        """Тело ошибки банка → тело ошибки общего контракта; None — банк ответил не своей ошибкой."""
+        return payload if isinstance(payload, dict) and "error" in payload else None
 
     @staticmethod
     def _one(model: type[T], payload: Any) -> T:
@@ -247,10 +263,9 @@ class BankAGateway(HttpBank):
         return self._one(Precheck, payload)
 
     async def _request_read_post(self, path: str, body: Any) -> Any:
+        url, _, out = self._outgoing(path, None, body)
         try:
-            resp = await self._client.post(
-                self.prefix + path, json=body, headers=self._headers(), timeout=self.read_timeout_s
-            )
+            resp = await self._client.post(url, json=out, headers=self._headers(), timeout=self.read_timeout_s)
         except httpx.HTTPError as exc:
             raise BankError(BankErrorCode.BANK_UNAVAILABLE, "Банк не ответил") from exc
         if resp.status_code >= 400:
@@ -258,8 +273,9 @@ class BankAGateway(HttpBank):
                 payload = resp.json()
             except ValueError:
                 payload = None
-            raise BankError.from_wire(payload)
-        return resp.json()
+            error = self._error_body(payload)
+            raise BankError.from_wire(error)  # не ошибка этого банка — «ответ не по контракту»
+        return self._incoming(resp.json())
 
     async def get_document(self, document_id: str) -> Document:
         return self._one(Document, await self._request("GET", f"/documents/{seg(document_id)}"))

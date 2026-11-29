@@ -45,22 +45,34 @@ def memory_env() -> MoneyEnv:
 
 
 def bank_a_env() -> MoneyEnv:
+    from apps.mockbank.app import create_app
+
+    return http_env(create_app, BankAGatewayMoney)
+
+
+def bank_b_env() -> MoneyEnv:
+    from apps.agent.gateway.bank_b import BankBGateway
+    from apps.mockbank_b.app import create_app
+
+    return http_env(create_app, BankBGateway)
+
+
+def http_env(create_app: Any, gateway_cls: Any) -> MoneyEnv:
     from fastapi.testclient import TestClient
 
     from apps.common.settings import load_settings
-    from apps.mockbank.app import create_app
 
     app = create_app(load_settings(), FixedClock(NOW), db_path=":memory:", service_key="k", processing_delay_ms=0)
     service = TestClient(app)
     main = service.post("/v1/auth/demo-login", json={"profile": "main"}).json()
     second = service.post("/v1/auth/demo-login", json={"profile": "second"}).json()
     http = httpx.AsyncClient(base_url="http://bank.test", transport=httpx.ASGITransport(app=app))
-    return MoneyEnv(BankAGatewayMoney(http, main["access_token"], trace_id="tr_money"),
-                    BankAGatewayMoney(http, second["access_token"], trace_id="tr_money"),
+    return MoneyEnv(gateway_cls(http, main["access_token"], trace_id="tr_money"),
+                    gateway_cls(http, second["access_token"], trace_id="tr_money"),
                     "acc_main_byn", "loan_main_1", "Evolution")  # fmt: skip
 
 
-ENVS = {"bank_a": bank_a_env, "memory": memory_env}
+ENVS = {"bank_a": bank_a_env, "bank_b": bank_b_env, "memory": memory_env}
 
 
 @pytest.fixture(params=sorted(ENVS))

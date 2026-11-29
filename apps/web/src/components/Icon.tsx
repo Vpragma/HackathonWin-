@@ -334,7 +334,16 @@ export function Icon({ name, size = 20, title, className }: { name: IconName; si
 }
 
 /** Знак банка: башня-«вежа» в скруглённом квадрате. Свой, простой, читается на 24 px. */
-export function BankMark({ size = 28 }: { size?: number }) {
+export function BankMark({ size = 28, bank = "a" }: { size?: number; bank?: "a" | "b" }) {
+  if (bank === "b") {
+    // у второго банка свой знак: простая буква, чтобы его нельзя было спутать с первым
+    return (
+      <svg className="bank-mark bank-mark--b" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+        <rect className="bank-mark__bg" width="32" height="32" rx="9" />
+        <path className="bank-mark__fg" d="M10.500 8.500h11v3h-7.600v3.300h3.700c3 0 5 1.800 5 4.600s-2 4.600-5 4.600h-7.100V8.500Zm3.400 9.200v3.400h3.400c1.100 0 1.800-.700 1.800-1.700s-.700-1.700-1.800-1.700h-3.400Z" />
+      </svg>
+    );
+  }
   return (
     <svg className="bank-mark" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" focusable="false">
       <rect className="bank-mark__bg" width="32" height="32" rx="9" />

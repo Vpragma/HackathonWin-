@@ -11,7 +11,7 @@ import { ApiError } from "../errors";
 import { formatSse, readSse, type SseEvent } from "../sse";
 import { formatMoney } from "../../format/money";
 import { config } from "../../config";
-import { t, tAgent, tAgentOptions } from "../../texts";
+import { hasAgentText, t, tAgent, tAgentList, tAgentOptions } from "../../texts";
 import { KOVALEV } from "./data";
 import { fromKopecks, toKopecks } from "./kopecks";
 import { MockBankState, notFound } from "./bank";
@@ -502,6 +502,35 @@ export function createMockAgentApi(state: MockBankState): AgentApi {
       const t = state.turns.get(traceId);
       if (!t || t.profile !== profile) throw notFound();
       return []; // заглушка-правила: модель не вызывалась
+    },
+
+    async capabilities(token) {
+      state.profileOf(token, ["access"]);
+      // заглушка умеет первую волну: столько же показывает и экран
+      const rows: [number, string, "READ" | "DRAFT"][] = [
+        [1, "get_balances", "READ"],
+        [2, "search_transactions", "READ"],
+        [6, "find_counterparty", "READ"],
+        [9, "create_payment_draft", "DRAFT"],
+        [11, "get_document_status", "READ"],
+        [12, "cancel_document", "DRAFT"],
+      ];
+      const text = (key: string, fallback = "") => (hasAgentText(key) ? tAgent(key) : fallback);
+      return {
+        operations: rows.map(([no, name, risk]) => ({
+          name,
+          catalog_no: no,
+          title: text(`catalog.operations.${no}.title`, name),
+          section: text(`catalog.sections.${text(`catalog.operations.${no}.section`)}`),
+          risk,
+          wave: 1,
+          enabled: true,
+          example: tAgentList(`catalog.operations.${no}.examples`)[0] ?? "",
+        })),
+        channels: ["web"],
+        banks: [{ id: "a", name: config.bankName, active: true }],
+        models: [{ id: "stub", active: true }],
+      };
     },
 
     async getPassport(token, documentId) {

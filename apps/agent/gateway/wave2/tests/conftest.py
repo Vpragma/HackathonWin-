@@ -38,10 +38,22 @@ def make_memory() -> Env:
 
 
 def make_bank_a() -> Env:
+    from apps.mockbank.app import create_app
+
+    return _make_http("bank_a", create_app, BankAGatewayWave2)
+
+
+def make_bank_b() -> Env:
+    from apps.agent.gateway.bank_b import BankBGateway
+    from apps.mockbank_b.app import create_app
+
+    return _make_http("bank_b", create_app, BankBGateway)
+
+
+def _make_http(name: str, create_app: Any, gateway_cls: Any) -> Env:
     from fastapi.testclient import TestClient
 
     from apps.common.settings import load_settings
-    from apps.mockbank.app import create_app
 
     clock = FixedClock(NOW)
     app = create_app(load_settings(), clock, db_path=":memory:", service_key=SERVICE_KEY, processing_delay_ms=0)
@@ -49,11 +61,11 @@ def make_bank_a() -> Env:
     main = service.post("/v1/auth/demo-login", json={"profile": "main"}).json()
     second = service.post("/v1/auth/demo-login", json={"profile": "second"}).json()
     http = httpx.AsyncClient(base_url="http://bank.test", transport=httpx.ASGITransport(app=app))
-    return Env("bank_a", BankAGatewayWave2(http, main["access_token"], trace_id="tr_w2"),
-               BankAGatewayWave2(http, second["access_token"], trace_id="tr_w2"), "acc_main_byn", "acc_second_byn",
+    return Env(name, gateway_cls(http, main["access_token"], trace_id="tr_w2"),
+               gateway_cls(http, second["access_token"], trace_id="tr_w2"), "acc_main_byn", "acc_second_byn",
                clock.today())  # fmt: skip
 
 
-@pytest.fixture(params=["memory", "bank_a"])
+@pytest.fixture(params=["memory", "bank_a", "bank_b"])
 def env(request: pytest.FixtureRequest) -> Env:
-    return {"memory": make_memory, "bank_a": make_bank_a}[request.param]()
+    return {"memory": make_memory, "bank_a": make_bank_a, "bank_b": make_bank_b}[request.param]()

@@ -277,10 +277,11 @@ def name_score(query: str, name: str) -> float:
 # --- Ядро ---------------------------------------------------------------------------------------------------
 class BankCore:
     def __init__(self, store: Store, clock: Clock, *, bank_name: str = "Банк Вежа",
-                 processing_delay_ms: int = 1500) -> None:  # fmt: skip
+                 processing_delay_ms: int = 1500, variant: str | None = None) -> None:  # fmt: skip
         self.store = store
         self.clock = clock
         self.bank_name = bank_name
+        self.variant = variant  # "b" — данные банка Б (apps/mockbank_b)
         self.processing_delay = timedelta(milliseconds=processing_delay_ms)
         self.lock = threading.RLock()
         self.data = SeedData(today=clock.today(), seed=SEED)
@@ -299,7 +300,7 @@ class BankCore:
     def reset(self, today: date | None = None, seed: int = SEED, overlay: str | None = None) -> SeedData:
         with self.lock:
             today = today or self.clock.today()
-            data = generate(today, seed, bank_name=self.bank_name, overlay=overlay)
+            data = generate(today, seed, bank_name=self.bank_name, overlay=overlay, variant=self.variant)
             self.data = data
             self.rt = {k: [] for k in RUNTIME_KINDS}
             self._dirty = {}

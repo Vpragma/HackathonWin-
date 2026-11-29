@@ -14,12 +14,15 @@ const python = path.join(repoRoot, ".venv", process.platform === "win32" ? "Scri
 
 const bankUrl = `http://127.0.0.1:${base}`;
 const agentUrl = `http://127.0.0.1:${base + 1}`;
+// Банк Б — второй банк с другим форматом API (пункт 3.8): база + 2, как в CONTRACTS.md.
+const bankBUrl = `http://127.0.0.1:${base + 2}`;
 const realWebPort = base + 7;
 const mockWebPort = base + 8;
 
 // Служебный ключ банка (Р-37): свой на каждый прогон; уходит только банку и тестам, нигде не печатается.
 process.env.HW_BANK_SERVICE_KEY ||= randomBytes(24).toString("base64url");
 process.env.E2E_BANK_URL = bankUrl;
+process.env.E2E_BANK_B_URL = bankBUrl;
 
 const dataDir = path.join(repoRoot, "data", "dev-web-e2e");
 const services: Record<string, string> = {
@@ -36,6 +39,8 @@ const services: Record<string, string> = {
   HW_BANK_URL: bankUrl,
   HW_BANK_A_URL: bankUrl,
   AGENT_BANK_URL: bankUrl,
+  HW_BANK_B_URL: bankBUrl,
+  AGENT_BANK_B_URL: bankBUrl,
   HW_AGENT_URL: agentUrl,
   HW_WEB_URL: `http://127.0.0.1:${realWebPort}`,
   HW_BANK_SERVICE_KEY: process.env.HW_BANK_SERVICE_KEY,
@@ -86,6 +91,17 @@ export default defineConfig({
       stderr: "pipe",
     },
     {
+      name: "bank-b",
+      command: uvicorn("apps.mockbank_b.main:app", base + 2),
+      cwd: repoRoot,
+      env: services,
+      url: `${bankBUrl}/health`,
+      reuseExistingServer: false,
+      timeout: 120_000,
+      stdout: "ignore",
+      stderr: "pipe",
+    },
+    {
       name: "agent",
       command: uvicorn("apps.agent.main:app", base + 1),
       cwd: repoRoot,
@@ -100,7 +116,7 @@ export default defineConfig({
       name: "web",
       command: `npm run build:e2e && npm run preview:e2e -- --port ${realWebPort} --strictPort`,
       // Пульт сбоев открыт: прокси просмотра подставляет служебный ключ в /bank/api/_service/* (Р-37).
-      env: { ...(process.env as Record<string, string>), HW_PORT_BASE: String(base), HW_BANK_URL: bankUrl, HW_AGENT_URL: agentUrl, HW_DEMO_CONSOLE: "1" },
+      env: { ...(process.env as Record<string, string>), HW_PORT_BASE: String(base), HW_BANK_URL: bankUrl, HW_BANK_B_URL: bankBUrl, HW_AGENT_URL: agentUrl, HW_DEMO_CONSOLE: "1" },
       url: `http://127.0.0.1:${realWebPort}/`,
       reuseExistingServer: false,
       timeout: 180_000,

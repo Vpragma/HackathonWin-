@@ -300,7 +300,7 @@ class Orchestrator:
             labeler=session.labeler,
         )
         turn_state = self.store.start_turn(trace_id, ident.client_id, session.id)
-        inner = self.connector.gateway(ident.access_token, trace_id=trace_id, channel="agent")
+        inner = self.connector.gateway(ident.access_token, trace_id=trace_id, channel="agent", bank=ident.bank or None)
         gw = JournaledGateway(inner, log, backoff_s=self.read_backoff_s)
         message = intent.redact_codes((req.message or "").strip())
         run = Run(
@@ -560,7 +560,7 @@ class Orchestrator:
     def _system(self, run: Run) -> str:
         text = SYSTEM_PROMPT.format(
             product_name=self.settings.product_name,
-            bank_name=self.settings.bank_name,
+            bank_name=self.connector.display_name(run.ident.bank or None),
             today=format_date(self.clock.today()),
         )
         if run.view.resolved:

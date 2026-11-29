@@ -78,7 +78,8 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Набор сценариев помощника")
     p.add_argument("--provider", choices=["stub", "live"], default=os.environ.get("HW_EVALS_MODE", "stub"))
     p.add_argument("--model", default=None, help="модель для --provider live")
-    p.add_argument("--bank", choices=["a", "memory"], default="a", help="банк А по HTTP или банк в памяти")
+    p.add_argument("--bank", choices=["a", "b", "memory"], default="a",
+                   help="банк А по HTTP, банк Б (другой формат API, те же данные) или банк в памяти")  # fmt: skip
     p.add_argument("--stage", type=int, default=int(os.environ.get("HW_STAGE", "1")))
     p.add_argument("--category", action="append", default=[])
     p.add_argument("--id", action="append", default=[])

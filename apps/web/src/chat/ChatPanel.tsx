@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Icon } from "../components/Icon";
 import { t, tList } from "../texts";
@@ -150,7 +151,12 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
               </ul>
               <p className="assistant__disclaimer">
                 <Icon name="shield" size={16} />
-                {t("chat.disclaimer")}
+                <span>
+                  {t("chat.disclaimer")}{" "}
+                  <Link className="assistant__caps" to="/capabilities">
+                    {t("chat.capabilities_link")}
+                  </Link>
+                </span>
               </p>
               {below}
             </div>

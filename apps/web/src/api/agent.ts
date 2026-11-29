@@ -1,3 +1,4 @@
+import { bankHeaders } from "../bankChoice";
 import type {
   AgentResponse,
   ChatRequest,
@@ -34,7 +35,29 @@ export interface ConfirmSignInput {
  * Помощник и модуль подтверждения. Чат и проверки — с access_token; подтверждение — с sign_token и только
  * по нажатию человека. phone_token сюда не передаётся никогда.
  */
+/** Операция из реестра помощника (GET /v1/capabilities): что в реестре, то и на экране. */
+export interface CapabilityOperation {
+  name: string;
+  catalog_no: number;
+  title: string;
+  section: string;
+  /** READ — читает данные банка; DRAFT — готовит документ, который подписывает человек. Других классов нет. */
+  risk: "READ" | "DRAFT";
+  wave: number;
+  enabled: boolean;
+  example: string;
+}
+
+export interface Capabilities {
+  operations: CapabilityOperation[];
+  channels: string[];
+  banks: { id: string; name?: string; active: boolean }[];
+  models: { id: string; active: boolean }[];
+}
+
 export interface AgentApi {
+  /** «Что умеет помощник»: операции, банки, каналы и модель — из реестра помощника (BACKLOG 3.10). */
+  capabilities(accessToken: string): Promise<Capabilities>;
   streamChat(accessToken: string, req: ChatRequest, onEvent: (e: ChatStreamEvent) => void, signal?: AbortSignal): Promise<SseResult>;
   getTurn(accessToken: string, traceId: string): Promise<AgentResponse | null>;
   getSession(accessToken: string, sessionId: string): Promise<SessionHistory>;
@@ -54,6 +77,7 @@ export interface AgentApi {
 const enc = encodeURIComponent;
 
 export const agentPaths = {
+  capabilities: "/capabilities",
   chatStream: "/chat/stream",
   turn: (traceId: string) => `/chat/turns/${enc(traceId)}`,
   session: (sessionId: string) => `/sessions/${enc(sessionId)}`,
@@ -81,6 +105,7 @@ export function toChatEvent(event: string, data: string, id?: string): ChatStrea
 
 export function createHttpAgentApi(base: string = config.agentBase): AgentApi {
   return {
+    capabilities: (token) => requestJson<Capabilities>(base, agentPaths.capabilities, { token }),
     async streamChat(token, req, onEvent, signal) {
       let res: Response;
       try {
@@ -91,6 +116,7 @@ export function createHttpAgentApi(base: string = config.agentBase): AgentApi {
             "Content-Type": "application/json",
             Authorization: `Bearer ${token}`,
             "X-Channel": "web",
+            ...bankHeaders(base),
           },
           body: JSON.stringify({ ...req, channel: "web" }),
           signal,
@@ -144,7 +170,7 @@ export function createHttpAgentApi(base: string = config.agentBase): AgentApi {
     exportTrace: async (token, traceId) => {
       let res: Response;
       try {
-        res = await fetch(`${base}${agentPaths.exportTrace(traceId)}`, { headers: { Authorization: `Bearer ${token}` }, credentials: "same-origin" });
+        res = await fetch(`${base}${agentPaths.exportTrace(traceId)}`, { headers: { Authorization: `Bearer ${token}`, ...bankHeaders(base) }, credentials: "same-origin" });
       } catch {
         throw new ApiError(0, null, "network");
       }

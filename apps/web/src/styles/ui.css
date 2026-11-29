@@ -672,6 +672,19 @@ textarea:focus-visible {
   color: var(--color-text-muted);
 }
 
+/* Выбор банка на входе: показывается, только когда на стенде запущен второй банк */
+.login__bank {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: var(--border-thin) solid var(--color-border);
+}
+
+.segmented.login__bank-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .login__demo {
   display: grid;
   gap: var(--space-4);
