@@ -135,7 +135,7 @@ export function AwaitingCard({ documents }: { documents: Document[] }) {
                     </span>
                   </span>
                 </span>
-                <span className="awaiting-row__sum">{doc.amount ? <Money amount={doc.amount} currency={doc.currency ?? undefined} /> : null}</span>
+                <span className="awaiting-row__sum">{doc.amount ? <Money amount={doc.total_debit ?? doc.amount} currency={doc.currency ?? undefined} /> : null}</span>
                 <Icon name="chevron-right" size={16} className="awaiting-row__go" />
               </Link>
             </li>

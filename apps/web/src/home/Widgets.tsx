@@ -142,7 +142,7 @@ export function AwaitingTile({ documents }: { documents: Document[] }) {
                     </span>
                   </span>
                 </span>
-                {doc.amount ? <Money amount={doc.amount} currency={doc.currency ?? undefined} className="row__sum" /> : null}
+                {doc.amount ? <Money amount={doc.total_debit ?? doc.amount} currency={doc.currency ?? undefined} className="row__sum" /> : null}
               </Link>
             </li>
           ))}

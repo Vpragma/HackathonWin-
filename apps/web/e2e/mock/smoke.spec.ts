@@ -26,7 +26,7 @@ async function snap(page: Page, info: TestInfo, name: string) {
 test("вход демо-ИП и главный экран банка с помощником", async ({ page }, info) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/login$/);
-  await expect(page.getByRole("heading", { name: "Вход в интернет-банк" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Подключите помощника к банку" })).toBeVisible();
   // Без входа чата нет.
   await expect(page.getByLabel("Сообщение помощнику")).toHaveCount(0);
 

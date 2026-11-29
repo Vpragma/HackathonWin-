@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { ApiError, type DemoProfile } from "../api";
 import { bankBAvailable, bankName, chooseBank, currentBank, type BankId } from "../bankChoice";
-import { BankMark, Icon } from "../components/Icon";
+import { Icon } from "../components/Icon";
 import { useSession } from "../session/SessionProvider";
 import { t } from "../texts";
+import { config } from "../config";
+import { AssistantMark } from "../v4/Brand";
 
 /**
  * Что сказать человеку, если вход не удался. Текст банка (BankErrorBody.message) человеку как есть
@@ -63,7 +65,8 @@ export function LoginScreen() {
     <main className="login">
       <div className="login__box">
         <p className="login__brand">
-          <BankMark size={40} bank={bank} />
+          <AssistantMark size={44} />
+          <span className="login__product">{config.productName}</span>
         </p>
         <h1 className="login__title">{t("login.title")}</h1>
         <p className="login__subtitle">{t("login.subtitle", { bank_name: bankName(bank) })}</p>

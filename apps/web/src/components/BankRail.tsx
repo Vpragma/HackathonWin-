@@ -81,7 +81,7 @@ export function BankRail({ accounts, documents, transactions, footer }: BankRail
                     <span className="rail-doc__title">
                       № {doc.number} <BankText value={doc.payee?.name ?? doc.title} />
                     </span>
-                    <span className="rail-doc__amount">{doc.amount ? <Money amount={doc.amount} currency={doc.currency ?? undefined} /> : null}</span>
+                    <span className="rail-doc__amount">{doc.amount ? <Money amount={doc.total_debit ?? doc.amount} currency={doc.currency ?? undefined} /> : null}</span>
                     <StatusBadge status={doc.status} />
                     <time className="rail-doc__date num" dateTime={doc.created_at}>
                       {formatDate(doc.created_at)}

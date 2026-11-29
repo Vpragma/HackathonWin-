@@ -14,7 +14,7 @@ for (const theme of THEMES) {
   test(`направление ${theme}: вход, главный экран, помощник`, async ({ page }, info) => {
     await page.goto(`/login?theme=${theme}`);
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-    await expect(page.getByRole("heading", { name: "Вход в интернет-банк" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Подключите помощника к банку" })).toBeVisible();
     await snap(page, info, theme, "01-login");
 
     await page.getByRole("button", { name: "Войти как демо-ИП" }).click();

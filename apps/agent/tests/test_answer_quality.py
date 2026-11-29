@@ -332,3 +332,13 @@ def view_rows(resp: dict) -> list[str]:
         label = quoted.group(1) if quoted else f["label"].split(":")[-1].strip()
         rows.append(normalize_spaces(f"{label} = {f['value']} {f.get('unit') or ''}").strip())
     return rows
+
+
+def test_model_period_word_is_not_a_question(svc):
+    """haiku-3, D-73: человек периода не называл, модель сама подставила «последний месяц» — вопроса нет, берутся
+    последние тридцать дней, даты видны в ответе."""
+    from apps.agent.tools.ops.transactions import ambiguous_phrase
+
+    assert ambiguous_phrase("почему у меня списали 84 рубля два раза") is None
+    resp = svc.chat("почему у меня списали 84 рубля два раза")
+    assert resp["kind"] != "clarification" or resp.get("clarification", {}).get("topic") != "period", resp

@@ -1,6 +1,7 @@
 """Пары «донор — наш экран» для проверяющего (docs/17-design-v4.md, шаг 6): в одном масштабе, рядом.
 
     py scripts/pairs.py 1        → work/design-v4/pairs-1/*.png из work/screens/v4/r1/dark/
+    py scripts/pairs.py 5 light  → work/design-v4/pairs-5-light/*.png из work/screens/v4/r5/light/
 """
 
 from __future__ import annotations
@@ -46,8 +47,9 @@ def pair(left: Path, right: Path, out: Path, height: int) -> None:
 
 def main(argv: list[str]) -> int:
     n = argv[0] if argv else "1"
-    shots = ROOT / "work" / "screens" / "v4" / f"r{n}" / "dark"
-    out = ROOT / "work" / "design-v4" / f"pairs-{n}"
+    theme = argv[1] if len(argv) > 1 else "dark"  # light — пары светлой темы (12.8): work/design-v4/pairs-N-light/
+    shots = ROOT / "work" / "screens" / "v4" / f"r{n}" / theme
+    out = ROOT / "work" / "design-v4" / (f"pairs-{n}" if theme == "dark" else f"pairs-{n}-{theme}")
     made = []
     for screen, (phone, desk) in PAIRS.items():
         ours_phone = shots / f"{screen}-390.png"

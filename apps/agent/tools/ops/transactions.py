@@ -101,7 +101,10 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
     result = OpResult(summary_key="answer")
     chosen = ctx.session.resolved
     picked = bool(chosen.get("date_from") and chosen.get("date_to"))
-    ambiguous = ambiguous_phrase(ctx.session.message) or ambiguous_phrase(args.period)
+    # Спрашиваем период, только если двусмысленно сказал человек. Слово модели («последний месяц» там, где человек
+    # периода не называл) — не повод для вопроса: берётся его обычное прочтение, даты видны в ответе
+    # (haiku-3, D-73: «почему у меня списали 84 рубля два раза» → лишний вопрос «За какой период посчитать?»).
+    ambiguous = ambiguous_phrase(ctx.session.message)
     if picked:
         # человек выбрал вариант периода: даты из варианта, фраза — его
         date_from = date.fromisoformat(str(chosen["date_from"]))

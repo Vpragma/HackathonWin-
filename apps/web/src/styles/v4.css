@@ -3356,3 +3356,54 @@
     padding: var(--space-4);
   }
 }
+
+/* ======================= Остальные экраны (12.9) ======================= */
+
+/* «Обзор» во вкладке «Банк»: без второго приветствия и второго поля ввода — помощник живёт на главной */
+.bank4 .home2__top {
+  display: none;
+}
+
+/* вход — в помощника: сфера и имя, а не знак банка */
+.login__brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.login__product {
+  font-size: 1.25rem;
+  font-weight: var(--weight-bold);
+}
+
+/* карточка подписи: «ISO 20022» — тихой ссылкой с значком, не второй по величине кнопкой */
+.app4 .sign-card__iso,
+.app4 .sign-card__iso .button {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: auto;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+  text-align: left;
+}
+
+/* табло стенда на узком экране: заголовок и состояние — в две строки, без вылезания за край */
+.stand__head {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 900px) {
+  .stand__status {
+    margin-left: 0;
+  }
+
+  .stand__title {
+    flex: 1 1 200px;
+  }
+}

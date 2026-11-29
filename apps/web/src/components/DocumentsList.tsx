@@ -48,7 +48,7 @@ export function DocumentsList({ items }: { items: Document[] }) {
                 <span className="doc-row__status">
                   <StatusBadge status={doc.status} />
                 </span>
-                <span className="doc-row__amount">{doc.amount ? <Money amount={doc.amount} currency={doc.currency ?? undefined} /> : null}</span>
+                <span className="doc-row__amount">{doc.amount ? <Money amount={doc.total_debit ?? doc.amount} currency={doc.currency ?? undefined} /> : null}</span>
               </Link>
             </li>
           ))}
