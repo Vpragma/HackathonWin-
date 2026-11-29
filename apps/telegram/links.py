@@ -24,6 +24,7 @@ class Binding:
     last_card_url: str | None = None
     telegram_user_id: int | None = None  # кто именно привязал: сообщения от других отправителей — как без привязки
     bank: str | None = None  # банк, в который человек вошёл, когда нажал «Привязать Telegram»
+    stand: bool = False  # участник стенда для жюри: свой учебный ИП, пределы, счётчики (apps/telegram/stand.py)
 
 
 @dataclass
@@ -64,6 +65,11 @@ class LinkStore:
             self._chats[chat_id] = binding
             return binding
 
+    def bind(self, chat_id: int, binding: Binding) -> None:
+        """Привязка без кода из интернет-банка — только для участника стенда, который вошёл по коду стенда."""
+        with self._lock:
+            self._chats[chat_id] = binding
+
     def get(self, chat_id: int, user_id: int | None) -> Binding | None:
         """Привязка чата — только для того отправителя, который её сделал."""
         with self._lock:
@@ -71,6 +77,14 @@ class LinkStore:
         if binding is None or user_id is None or binding.telegram_user_id != user_id:
             return None
         return binding
+
+    def unlink_stand(self) -> int:
+        """Сброс стенда: привязки участников снимаются, обычные привязки остаются."""
+        with self._lock:
+            gone = [chat for chat, b in self._chats.items() if b.stand]
+            for chat in gone:
+                del self._chats[chat]
+            return len(gone)
 
     def unlink_client(self, client_id: str) -> int:
         with self._lock:

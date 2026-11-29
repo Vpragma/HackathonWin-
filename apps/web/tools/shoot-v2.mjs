@@ -40,6 +40,8 @@ const SCREENS = [
   ["service-model", "/assistant", "open:Что видела модель"],
   ["service-faults", "/assistant", "faults"],
   ["document", "/documents", "document"],
+  // табло стенда для жюри (docs/15, раздел 1) — на весь экран проектора
+  ["stand", "/stand"],
 ];
 const only = process.argv.slice(2);
 

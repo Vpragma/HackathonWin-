@@ -412,7 +412,12 @@ class BankCore:
 
     def login(self, profile: str) -> tuple[Client, dict[str, str], datetime]:
         with self.lock:
-            client = self.client_by_profile(profile)
+            return self.login_client(self.client_by_profile(profile).id)
+
+    def login_client(self, client_id: str) -> tuple[Client, dict[str, str], datetime]:
+        """Вход клиента по номеру (участник стенда — служебной точкой); пропуска те же, что у демо-входа."""
+        with self.lock:
+            client = self.client(client_id)
             now = self.now()
             expires = now + ACCESS_TTL
             session_id = "ses_" + secrets.token_hex(8)

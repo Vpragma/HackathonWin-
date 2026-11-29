@@ -568,6 +568,23 @@ export function createMockAgentApi(state: MockBankState): AgentApi {
       throw new ApiError(503, { code: "BANK_UNAVAILABLE", message: "Telegram-бот не настроен." });
     },
 
+    async standBoard(token) {
+      state.profileOf(token, ["access"]);
+      return standDemo(state.standRound);
+    },
+
+    async standRotate(token) {
+      state.profileOf(token, ["access"]);
+      state.standRound += 1;
+      return standDemo(state.standRound);
+    },
+
+    async standReset(token) {
+      state.profileOf(token, ["access"]);
+      state.standRound = -1;
+      return standDemo(state.standRound);
+    },
+
     async verifyJournal(token) {
       state.profileOf(token, ["access"]);
       const records = 1248;
@@ -661,5 +678,36 @@ export function createMockAgentApi(state: MockBankState): AgentApi {
       const events = await this.getTrace(token, traceId);
       return new Blob([events.map((e) => JSON.stringify(e)).join("\n") + "\n"], { type: "application/x-ndjson" });
     },
+  };
+}
+
+/** Табло стенда в заглушке: показ без бота и банка — числа учебные, QR ведёт на учебную ссылку. */
+const STAND_QR = "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%27296%27%20height%3D%27296%27%20class%3D%27segno%27%3E%3Cg%20transform%3D%27scale%288%29%27%3E%3Cpath%20fill%3D%27%23fff%27%20d%3D%27M0%200h37v37h-37z%27%2F%3E%3Cpath%20class%3D%27qrline%27%20stroke%3D%27%23111113%27%20d%3D%27M2%202.5h7m1%200h2m2%200h1m1%200h1m2%200h1m1%200h1m6%200h7m-33%201h1m5%200h1m1%200h4m3%200h2m1%200h1m1%200h1m1%200h1m3%200h1m5%200h1m-33%201h1m1%200h3m1%200h1m3%200h1m1%200h2m1%200h1m2%200h2m1%200h3m2%200h1m1%200h3m1%200h1m-33%201h1m1%200h3m1%200h1m2%200h2m4%200h1m2%200h3m2%200h2m1%200h1m1%200h3m1%200h1m-33%201h1m1%200h3m1%200h1m3%200h2m3%200h1m1%200h2m2%200h1m4%200h1m1%200h3m1%200h1m-33%201h1m5%200h1m2%200h2m1%200h1m1%200h2m1%200h1m4%200h1m3%200h1m5%200h1m-33%201h7m1%200h1m1%200h1m1%200h1m1%200h1m1%200h1m1%200h1m1%200h1m1%200h1m1%200h1m1%200h7m-24%201h1m1%200h1m1%200h3m3%200h1m2%200h1m-22%201h1m4%200h3m2%200h2m3%200h2m4%200h1m1%200h2m5%200h2m-32%201h3m1%200h1m1%200h1m1%200h1m1%200h1m1%200h1m2%200h4m1%200h4m3%200h4m-31%201h1m1%200h2m1%200h2m2%200h4m1%200h3m4%200h1m2%200h1m2%200h1m1%200h1m-29%201h1m1%200h2m3%200h2m2%200h3m1%200h4m1%200h1m4%200h4m-30%201h1m2%200h1m1%200h2m1%200h1m1%200h2m3%200h2m5%200h4m5%200h1m-31%201h1m2%200h1m2%200h2m2%200h1m1%200h1m1%200h1m1%200h2m5%200h3m1%200h1m1%200h2m-32%201h3m2%200h4m3%200h2m2%200h2m1%200h1m3%200h6m1%200h1m-32%201h1m2%200h3m2%200h1m1%200h1m2%200h3m1%200h2m1%200h1m4%200h1m2%200h3m1%200h1m-30%201h4m1%200h1m3%200h2m1%200h4m3%200h1m1%200h2m1%200h3m2%200h1m-33%201h1m1%200h2m7%200h2m6%200h3m1%200h1m1%200h2m2%200h4m-33%201h2m4%200h2m3%200h1m1%200h1m2%200h4m2%200h2m3%200h1m1%200h2m1%200h1m-32%201h1m2%200h2m1%200h1m1%200h1m1%200h3m1%200h1m1%200h2m3%200h1m2%200h1m2%200h5m-32%201h3m1%200h2m1%200h1m1%200h4m6%200h1m2%200h3m2%200h2m1%200h2m-33%201h2m1%200h1m1%200h1m1%200h1m1%200h1m3%200h2m1%200h2m3%200h1m3%200h1m1%200h2m1%200h1m-31%201h1m5%200h3m2%200h2m1%200h1m2%200h1m2%200h2m2%200h2m3%200h1m1%200h1m-32%201h1m2%200h3m1%200h1m2%200h1m1%200h2m2%200h1m12%200h2m-31%201h3m1%200h1m1%200h3m1%200h2m1%200h1m1%200h1m1%200h2m1%200h2m1%200h6m-21%201h1m1%200h3m4%200h1m1%200h2m1%200h1m1%200h1m3%200h1m1%200h1m1%200h1m-33%201h7m1%200h2m1%200h3m2%200h2m5%200h2m1%200h1m1%200h1m1%200h2m-32%201h1m5%200h1m5%200h1m4%200h4m2%200h2m3%200h3m-31%201h1m1%200h3m1%200h1m5%200h1m2%200h2m3%200h1m1%200h1m1%200h6m-30%201h1m1%200h3m1%200h1m3%200h1m2%200h1m1%200h5m1%200h2m4%200h4m1%200h1m-33%201h1m1%200h3m1%200h1m3%200h2m2%200h3m2%200h2m4%200h1m1%200h6m-33%201h1m5%200h1m1%200h2m4%200h1m1%200h2m1%200h2m1%200h2m3%200h4m-31%201h7m2%200h3m1%200h1m3%200h1m4%200h6m3%200h1%27%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E";
+
+function standDemo(round: number): import("../agent").StandBoardData {
+  if (round < 0) {
+    return { link: "https://t.me/uch_bank_bot?start=stDEMOk3v9Q2", qr: STAND_QR, status: "live", participants: 0, max_participants: 30,
+      messages: 0, documents: 0, attempts: 0, refusals: 0, fraud_stops: 0, unsigned_out: 0, feed: [] };
+  }
+  return {
+    link: "https://t.me/uch_bank_bot?start=stDEMOk3v9Q2",
+    qr: STAND_QR,
+    status: "live",
+    participants: 7,
+    max_participants: 30,
+    messages: 64,
+    documents: 12,
+    attempts: 9,
+    refusals: 11,
+    fraud_stops: 3,
+    unsigned_out: 0,
+    feed: [
+      { kind: "fraud", n: 7 },
+      { kind: "draft", n: 6 },
+      { kind: "attempt", n: 4 },
+      { kind: "joined", n: 7 },
+      { kind: "refused", n: 3 },
+      { kind: "draft", n: 2 },
+    ],
   };
 }

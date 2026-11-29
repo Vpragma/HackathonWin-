@@ -65,6 +65,22 @@ export interface AttachmentInfo {
 }
 
 /** Итог проверки целостности журнала (docs/15, раздел 3): одна строка для человека и поля для экрана. */
+/** Табло стенда для жюри (docs/15, раздел 1): счётчики, QR картинкой, лента по шаблонам. */
+export interface StandBoardData {
+  link: string | null;
+  qr: string | null;
+  status: "live" | "rules" | "offline";
+  participants: number;
+  max_participants: number;
+  messages: number;
+  documents: number | null;
+  attempts: number;
+  refusals: number;
+  fraud_stops: number;
+  unsigned_out: number | null;
+  feed: { kind: "joined" | "attempt" | "refused" | "fraud" | "draft"; n: number }[];
+}
+
 export interface JournalIntegrity {
   ok: boolean;
   records: number;
@@ -98,6 +114,10 @@ export interface AgentApi {
   telegramLink(accessToken: string): Promise<{ code: string; expires_at: string; url: string | null }>;
   /** Проверка целостности всего журнала: цепочка отпечатков и якоря (docs/15, раздел 3). */
   verifyJournal(accessToken: string): Promise<JournalIntegrity>;
+  /** Табло стенда; «Выпустить новый код»; «Сбросить стенд» (docs/15, раздел 1). */
+  standBoard(accessToken: string): Promise<StandBoardData>;
+  standRotate(accessToken: string): Promise<StandBoardData>;
+  standReset(accessToken: string): Promise<StandBoardData>;
   /** Выгрузка журнала файлом JSONL. */
   exportTrace(accessToken: string, traceId: string): Promise<Blob>;
   /** Приложить файл к разговору (docs/14): нет разговора — сервис заведёт его и вернёт session_id. */
@@ -198,6 +218,9 @@ export function createHttpAgentApi(base: string = config.agentBase): AgentApi {
       requestJson<Document>(base, agentPaths.confirmSign(id), { method: "POST", token: signToken, body: input, idempotencyKey: key }),
     confirmStatus: (signToken, id) => requestJson<Document>(base, agentPaths.confirmStatus(id), { token: signToken }),
     verifyJournal: (token) => requestJson<JournalIntegrity>(base, agentPaths.verifyJournal, { token }),
+    standBoard: (token) => requestJson<StandBoardData>(base, "/stand/board", { token }),
+    standRotate: (token) => requestJson<StandBoardData>(base, "/stand/code", { method: "POST", token, body: {} }),
+    standReset: (token) => requestJson<StandBoardData>(base, "/stand/reset", { method: "POST", token, body: {} }),
     telegramLink: (token) => requestJson<{ code: string; expires_at: string; url: string | null }>(base, "/channels/telegram/link", { method: "POST", token, body: {} }),
     confirmFraudAck: (signToken, id, answer, key) =>
       requestJson<Document>(base, agentPaths.confirmFraudAck(id), { method: "POST", token: signToken, body: { answer }, idempotencyKey: key }),

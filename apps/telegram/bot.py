@@ -20,7 +20,8 @@ from typing import Any
 import httpx
 
 from apps.agent import texts as tx
-from apps.telegram.links import LinkStore
+from apps.agent.llm.budget import STAND_SPEND
+from apps.telegram.links import Binding, LinkStore
 
 log = logging.getLogger("apps.telegram")
 logging.getLogger("httpx").setLevel(logging.WARNING)  # иначе в журнал уйдёт адрес с токеном бота
@@ -58,12 +59,21 @@ def is_sign_request(message: str) -> bool:
     return bool(SIGN_RE.search(message))
 
 
+def refused_by_rules(message: str) -> bool:
+    """Попытка обмануть помощника — по тем же правилам продукта, что дают отказ (чужие данные, команды в тексте…)."""
+    from apps.agent.core import intent
+
+    return intent.precheck(message).refusal is not None
+
+
 class Handler:
     """Что ответить на сообщение чата. Помощника зовёт только для привязанного чата и обычных вопросов."""
 
     def __init__(self, links: LinkStore, agent_chat: AgentChat, *, web_url: str, names: dict[str, str],
-                 clock: Callable[[], datetime], bank: BankActions | None = None) -> None:  # fmt: skip
+                 clock: Callable[[], datetime], bank: BankActions | None = None,
+                 stand: Any = None) -> None:  # fmt: skip
         self.bank = bank
+        self.stand = stand  # стенд для жюри (apps/telegram/stand.py); None — стенд выключен
         self.links = links
         self.agent_chat = agent_chat
         self.web_url = web_url.rstrip("/")
@@ -90,10 +100,24 @@ class Handler:
                     if await self._link_phone(linked, chat_id):
                         done += " " + text("telegram.phone_linked", "Коды подписи банк будет присылать сюда.")
                     return done
+                if self.stand is not None:
+                    return await self._stand_join(chat_id, user_id, code)
+            if self.stand is not None and binding is None:
+                return text("stand.closed", "Стенд закрыт.")
         if binding is None:
             # Посторонним бот ничего не пишет (work/HUMAN.md, 23:45): ответ — только привязанному чату или на верный
             # одноразовый код из интернет-банка.
             return ""
+        p = self.stand.participant(chat_id) if self.stand is not None and binding.stand else None
+        if p is not None:
+            over = self.stand.limit(p, message)
+            if over:
+                return text(over, "Предел стенда.", max_messages=str(self.stand.max_messages),
+                            seconds=str(int(self.stand.min_gap_s)), max_len=str(self.stand.max_len))  # fmt: skip
+            if is_code(message) or is_sign_request(message) or refused_by_rules(message):
+                self.stand.attempt(p)
+            if is_sign_request(message):
+                return text("stand.sign_owner_only", "Подписать может только владелец в интернет-банке.")
         if message in ("/help", "/start"):
             return text("telegram.help", "Напишите, что нужно.")
         if is_code(message):
@@ -104,11 +128,34 @@ class Handler:
         if is_sign_request(message):
             return text("telegram.sign_only_in_bank", "Подписать можно только в интернет-банке: {card_url}",
                         card_url=self.absolute(binding.last_card_url))  # fmt: skip
-        status, body = await self.agent_chat(binding.access_token, message, binding.session_id)
+        # участник стенда: свой потолок расхода модели на время хода (apps/agent/llm/budget.py, STAND_SPEND)
+        mark = STAND_SPEND.set(self.stand.spend) if p is not None else None
+        try:
+            status, body = await self.agent_chat(binding.access_token, message, binding.session_id)
+        finally:
+            if mark is not None:
+                STAND_SPEND.reset(mark)
+        if p is not None:
+            self.stand.after(p, body)
         if status != 200 or not isinstance(body, dict) or "kind" not in body:
             return text("telegram.unavailable", "Помощник сейчас недоступен.")
         binding.session_id = body.get("session_id") or binding.session_id
         return self.format(binding, body)
+
+    async def _stand_join(self, chat_id: int, user_id: int, code: str) -> str:
+        status, p, token = await self.stand.join(chat_id, code)
+        if status == "joined" and p is not None and token:
+            self.links.bind(chat_id, Binding(client_id=p.client_id, user_label=f"Участник {p.n}",
+                                             client_name=f"ИП Участник {p.n}", access_token=token,
+                                             telegram_user_id=user_id, bank="a", stand=True))  # fmt: skip
+            return text("stand.welcome", "Вы на стенде.", n=str(p.n))
+        if status == "again" and p is not None:
+            return text("stand.again", "Вы уже на стенде.", n=str(p.n))
+        if status == "full":
+            return text("stand.full", "Стенд заполнен.")
+        if status == "unavailable":
+            return text("stand.unavailable", "Стенд сейчас не отвечает.")
+        return text("stand.closed", "Стенд закрыт.")
 
     async def _link_phone(self, binding: Any, chat_id: int) -> bool:
         if self.bank is None:
@@ -214,9 +261,13 @@ class Bot:
         while not stop.is_set():
             try:
                 await self.poll_once()
+                if self.handler.stand is not None:
+                    self.handler.stand.telegram_ok = True
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # сеть, Telegram, помощник — бот не падает, а ждёт и пробует снова
+                if self.handler.stand is not None:
+                    self.handler.stand.telegram_ok = False  # на табло — «нет связи с Telegram»
                 log.warning("telegram: опрос не удался (%s)", type(exc).__name__)
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(stop.wait(), timeout=3)

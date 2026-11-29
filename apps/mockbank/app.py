@@ -91,6 +91,12 @@ class PhoneLink(Strict):
     chat_id: int
 
 
+class StandParticipant(Strict):
+    """Участник стенда — порядковый номер; имён и номеров из Telegram банк не получает."""
+
+    n: int = Field(ge=1, le=999)
+
+
 class JournalAnchor(Strict):
     seq: int = Field(ge=0)
     hash: str = Field(pattern=r"^[0-9a-f]{8}(?:-[0-9a-f]{8}){7}$")
@@ -352,6 +358,32 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         data = core.reset(body.today, body.seed, body.overlay)
         return {"status": "ok", "today": data.today.isoformat(), "seed": data.seed, "overlay": body.overlay,
                 "labels": len(data.labels)}  # fmt: skip
+
+    # --- стенд для жюри (docs/15, раздел 1): свой учебный ИП у каждого участника ---------------------------
+    @app.post("/_service/stand/participants", tags=["service"])
+    def svc_stand_participant(request: Request, body: StandParticipant) -> dict[str, Any]:
+        """Завести «Участника N» (копия главного учебного ИП) и выдать пропуск чтения и черновиков — без подписи."""
+        service(request)
+        from apps.mockbank import stand
+
+        client = stand.add_participant(core, body.n)
+        _, tokens, expires = core.login_client(client.id)
+        return {"client_id": client.id, "name": client.display_name, "access_token": tokens["access"],
+                "expires_at": expires.isoformat()}  # fmt: skip
+
+    @app.get("/_service/stand/stats", tags=["service"])
+    def svc_stand_stats(request: Request) -> dict[str, Any]:
+        service(request)
+        from apps.mockbank import stand
+
+        return stand.stats(core)
+
+    @app.delete("/_service/stand", tags=["service"])
+    def svc_stand_reset(request: Request) -> dict[str, Any]:
+        service(request)
+        from apps.mockbank import stand
+
+        return {"removed": stand.remove_all(core)}
 
     @app.post("/_service/process", tags=["service"])
     def svc_process(request: Request) -> dict[str, Any]:

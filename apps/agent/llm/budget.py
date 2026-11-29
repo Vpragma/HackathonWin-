@@ -10,6 +10,8 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Callable
+from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -119,6 +121,22 @@ class SpendLedger:
 EventSink = Callable[[dict[str, Any]], None]
 
 
+@dataclass
+class StandSpend:
+    """Свой потолок расхода стенда для жюри за запуск (docs/15, раздел 1, п. 9) — поверх суточного предохранителя."""
+
+    cap_usd: Decimal
+    spent_usd: Decimal = Decimal("0")
+
+    @property
+    def exhausted(self) -> bool:
+        return self.spent_usd >= self.cap_usd
+
+
+# Реплика участника стенда: бот ставит его счёт расхода на время хода; выбран потолок — отвечает запасной провайдер.
+STAND_SPEND: ContextVar[StandSpend | None] = ContextVar("hw_stand_spend", default=None)
+
+
 class BudgetGuard:
     """Обёртка над провайдером: считает расход и при превышении бюджета переключает на запасной."""
 
@@ -146,6 +164,9 @@ class BudgetGuard:
             self.on_event(payload)
 
     async def complete(self, req: LLMRequest) -> LLMResponse:
+        stand = STAND_SPEND.get()
+        if stand is not None and stand.exhausted:
+            return await self.fallback.complete(req)  # стенд выбрал свой потолок: дальше правила, главный показ не страдает
         if self.exhausted():
             self._emit(
                 {
@@ -170,6 +191,8 @@ class BudgetGuard:
             resp = resp.model_copy(update={"usage": usage})
         async with self._lock:
             total = self.ledger.add(usage)
+            if stand is not None:
+                stand.spent_usd += usage.cost_usd
         if total >= self.budget_usd:
             self._emit(
                 {

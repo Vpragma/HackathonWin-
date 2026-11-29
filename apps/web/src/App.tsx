@@ -15,6 +15,7 @@ import { StatementScreen } from "./money/StatementScreen";
 import { PassportScreen } from "./screens/PassportScreen";
 import { PanelProvider } from "./service/ServicePanel";
 import { Shell } from "./shell/Shell";
+import { StandBoard } from "./screens/StandBoard";
 
 /** Без входа в банк нет ни главного экрана, ни чата. */
 function RequireSession({ children }: { children: ReactNode }) {
@@ -55,6 +56,15 @@ export function AppRoutes() {
         <Route path="/documents/:id/passport" element={<PassportScreen />} />
         <Route path="/documents/:id" element={<DocumentScreen />} />
       </Route>
+      {/* табло стенда для жюри — на весь экран проектора, без колонки и вкладок (docs/15, раздел 1) */}
+      <Route
+        path="/stand"
+        element={
+          <RequireSession>
+            <StandBoard />
+          </RequireSession>
+        }
+      />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

@@ -123,6 +123,11 @@ class Settings(BaseSettings):
     # --- каналы (этап 4) --------------------------------------------------------------------------
     # Токен Telegram-бота. Нет токена — бот не запускается; в журнал и вывод токен не попадает.
     telegram_token: SecretStr | None = Field(default=None, validation_alias="HW_TELEGRAM_TOKEN")
+    # Стенд для жюри (docs/15, раздел 1): участники входят по QR в бот, у каждого свой учебный ИП. Включается явно.
+    stand: bool = Field(default=False, validation_alias="HW_STAND")
+    stand_max_participants: int = Field(default=30, ge=1, le=200, validation_alias="HW_STAND_MAX_PARTICIPANTS")
+    # Свой потолок расхода стенда за запуск, сверх суточного предохранителя; выбран — стенд отвечает правилами.
+    stand_budget_usd: Decimal = Field(default=Decimal("3"), ge=0, validation_alias="HW_STAND_BUDGET_USD")
     # Пропуск «чтение и черновики», с которым MCP-сервер ходит в помощника от имени вошедшего клиента.
     # Пропуска подписи и телефона у каналов нет и быть не может.
     mcp_access_token: SecretStr | None = Field(default=None, validation_alias="HW_MCP_ACCESS_TOKEN")

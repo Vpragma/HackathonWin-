@@ -30,6 +30,53 @@ router = APIRouter(prefix="/v1/channels/telegram", tags=["telegram"])
 class TelegramState:
     links: LinkStore
     bot: Bot | None
+    stand: Any = None  # стенд для жюри (apps/telegram/stand.py), если включён HW_STAND
+
+
+stand_router = APIRouter(prefix="/v1/stand", tags=["stand"])
+
+
+async def _stand_or_error(request: Request, authorization: str | None):
+    """Табло стенда — для вошедшего в интернет-банк (ноутбук показа); стенд выключен — понятный отказ."""
+    from apps.agent.api import identify
+
+    ident = await identify(request, authorization)
+    if isinstance(ident, JSONResponse):
+        return ident
+    state: TelegramState = request.app.state.telegram
+    if state.stand is None:
+        message = text("stand.off", "Стенд выключен.")
+        return JSONResponse(status_code=404, content={"error": {"code": "STAND_OFF", "what": message}})
+    return state
+
+
+@stand_router.get("/board")
+async def stand_board(request: Request, authorization: str | None = Header(default=None)):
+    state = await _stand_or_error(request, authorization)
+    if isinstance(state, JSONResponse):
+        return state
+    return await state.stand.board(state.bot.username if state.bot else None)
+
+
+@stand_router.post("/code")
+async def stand_rotate(request: Request, authorization: str | None = Header(default=None)):
+    """«Выпустить новый код»: старый QR гаснет."""
+    state = await _stand_or_error(request, authorization)
+    if isinstance(state, JSONResponse):
+        return state
+    state.stand.rotate()
+    return await state.stand.board(state.bot.username if state.bot else None)
+
+
+@stand_router.post("/reset")
+async def stand_reset(request: Request, authorization: str | None = Header(default=None)):
+    """«Сбросить стенд»: клиенты стенда в банке, участники и счётчики; привязки участников снимаются."""
+    state = await _stand_or_error(request, authorization)
+    if isinstance(state, JSONResponse):
+        return state
+    await state.stand.reset()
+    state.links.unlink_stand()
+    return await state.stand.board(state.bot.username if state.bot else None)
 
 
 def _disabled() -> JSONResponse:
@@ -107,6 +154,8 @@ def install(
     token: str | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
     autostart: bool = True,
+    stand: bool | None = None,
+    stand_transport: httpx.AsyncBaseTransport | None = None,
 ) -> None:
     """Подключить бота к сервису помощника. Токен — из настроек (HW_TELEGRAM_TOKEN), если не передан явно."""
     settings = app.state.agent.settings
@@ -116,11 +165,19 @@ def install(
     bot = None
     if token:
         names = {"product_name": settings.product_name, "bank_name": settings.bank_name}
+        stand_obj = None
+        if settings.stand if stand is None else stand:
+            from apps.telegram.stand import Stand, StandBank
+
+            stand_obj = Stand(StandBank(settings.bank_url, settings.service_key, transport=stand_transport),
+                              max_participants=settings.stand_max_participants,
+                              cap_usd=settings.stand_budget_usd)  # fmt: skip
         handler = Handler(links, agent_chat_for(app), web_url=settings.web_url, names=names,
-                          clock=app.state.agent.clock.now, bank=bank_actions_for(app))  # fmt: skip
+                          clock=app.state.agent.clock.now, bank=bank_actions_for(app), stand=stand_obj)  # fmt: skip
         bot = Bot(TelegramApi(token, transport=transport), handler)
-    app.state.telegram = TelegramState(links=links, bot=bot)
+    app.state.telegram = TelegramState(links=links, bot=bot, stand=bot.handler.stand if bot else None)
     app.include_router(router)
+    app.include_router(stand_router)
 
     if bot is None or not autostart:  # без токена бота нет; в тестах опрос ведёт сам тест
         return
