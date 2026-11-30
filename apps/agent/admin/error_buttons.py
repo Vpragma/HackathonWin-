@@ -45,6 +45,15 @@ ENTITY_OF = {
     "create_own_transfer": "account", "create_deposit_request": "account", "search_transactions": "transaction",
 }  # fmt: skip
 NUMBER_RE = re.compile(r"№\s*(\d+)")
+# кнопка под последней ошибкой, названная своими словами: в Telegram и голосом кнопок нет
+WORDS = {
+    "show_all": re.compile(r"(?:ну\s+|да,?\s+|давай\s+)?(?:покажи(?:те)?|показать|выведи|давай|дай)\s+(?:весь\s+|мне\s+)?список"),
+    "other_account": re.compile(r"(?:выбери|выбрать|давай|возьми)?\s*(?:с\s+)?(?:друго(?:й|го)|иной)\s+сч[её]т\w*"),
+    "cancel": re.compile(r"(?:отмена|отменяй|отменить|отбой|не\s+надо|не\s+нужно|передумал[аи]?)"),
+    "rephrase": re.compile(r"(?:уточню|уточняю|уточнить)(?:\s+запрос)?"),
+    "operator": re.compile(r"(?:позови|позвать|позовите|дай|дайте)\s+оператора"),
+    "retry": re.compile(r"(?:повтори|повторить|повторите|ещё\s+раз|еще\s+раз|попробуй\s+(?:ещё|еще)(?:\s+раз)?)"),
+}
 QUERY_RE = re.compile(r"«([^»]+)»")
 
 
@@ -115,7 +124,8 @@ def _spoken(turns: list[TurnRecord], pending: Any, said: str) -> str:
     shown = last.response.error.next if last.response.error is not None else []
     if last.response.kind == "answer":
         shown = last.response.options
-    pressed = next((o.id for o in shown if _same(o.label, said)), "")
+    plain = " ".join(said.lower().split()).strip(" .!?,")
+    pressed = next((o.id for o in shown if _same(o.label, said) or (o.id in WORDS and WORDS[o.id].fullmatch(plain))), "")
     if pressed or pending is not None or last.response.kind != "answer" or last.response.steps:
         return pressed
     before = _pressed(turns, len(turns) - 1)

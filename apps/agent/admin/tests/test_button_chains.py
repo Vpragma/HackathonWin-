@@ -257,6 +257,9 @@ WORDS = [
     ("заплати ковалёву 100000 за аренду", "выбрать другой счёт", "answer", "Другого счёта"),
     ("заплати ковалёву 100000 за аренду", "позвать оператора", "confirmation_required", "Позвал сотрудника"),
     ("заплати иванову 200 за ремонт", "показать список", "clarification", "Кого выбрать"),
+    ("заплати иванову 200 за ремонт", "покажи весь список", "clarification", "Кого выбрать"),
+    ("заплати ковалёву 100000 за аренду", "не надо", "answer", "ничего не делаю"),
+    ("заплати ковалёву 100000 за аренду", "другой счёт", "answer", "Другого счёта"),
     ("заплати 300", "второй", "clarification", "назначении"),
     ("заплати 300", "напишу сам", "clarification", "своими словами"),
 ]
@@ -268,6 +271,45 @@ def test_words_of_a_button_work_without_buttons(site, said, words, kind, has):
     talk.send(said)
     done = talk.send(words)
     assert done["kind"] == kind and has in done["summary"].replace("\xa0", " "), done["summary"]
+
+
+def test_words_of_a_button_mean_the_button_only_right_under_it(site):
+    """«Не надо» и «покажи список» — кнопка, только пока ошибка на экране последняя: дальше это обычные слова."""
+    talk = Talk(site, site.guest()["access_token"])
+    talk.send("заплати иванову 200 за ремонт")
+    talk.send("сколько денег на счёте")
+    assert "Кого выбрать" not in talk.send("показать список")["summary"]
+
+
+def test_guest_presses_at_once_but_not_twice(tmp_path):
+    """Гость пишет не чаще раза в две секунды, а кнопку под ответом нажимает сразу; двойное нажатие вторым сообщением не станет."""
+    s = Site(tmp_path, HW_GUEST_GAP_S=2)
+    mono = [100.0]
+    s.app.state.agent.guests._mono = lambda: mono[0]
+    with s.client:
+        talk = Talk(s, s.guest()["access_token"])
+        talk.send("заплати иванову 200 за ремонт")
+        mono[0] += 0.5
+        assert s.say(talk.token, "сколько денег", session_id=talk.sid).status_code == 429
+        assert talk.press("show_all")["kind"] == "clarification"
+        mono[0] += 0.1
+        label = talk.last["options"][0]["label"]
+        assert s.say(talk.token, label, session_id=talk.sid, option_id="o1").status_code == 429
+        mono[0] += 0.4
+        assert talk.press("", like="Ковалёв")["kind"] == "confirmation_required"
+
+
+def test_telegram_names_what_can_be_done(site):
+    """В чате Telegram кнопок нет: что можно сделать, написано строками, и слова строки работают."""
+    from apps.telegram.bot import Handler
+    from apps.telegram.links import LinkStore
+
+    talk = Talk(site, site.guest()["access_token"], channel="telegram")
+    body = talk.send("заплати иванову 200 за ремонт")
+    handler = Handler.__new__(Handler)
+    handler.links = LinkStore()
+    text = Handler.format(handler, None, body)
+    assert "— Показать список" in text and "— Уточню запрос" in text
 
 
 def test_words_of_a_cursor_button_then_the_answer(site):
