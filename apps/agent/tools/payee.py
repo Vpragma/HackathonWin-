@@ -168,7 +168,11 @@ async def stored_document_checks(gw: Any, registry: Any, doc: Document, settings
     ctx: Any = SimpleNamespace(gw=gw, payee_registry=registry, settings=settings, log=quiet, step_id=None)
     result = OpResult()
     await guard(ctx, result, doc)
-    return result.checks
+    if not result.checks:
+        return []
+    code = "not_prepared"
+    note = texts.t("step_results.not_from_chat")
+    return [*result.checks, Check(code=code, result="not_checked", text=texts.t(f"checks.{code}.not_checked"), note=note, source="policy")]
 
 
 def registry_check_item(found: RegistryCheck | None) -> Check:

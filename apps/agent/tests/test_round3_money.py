@@ -200,6 +200,61 @@ def test_one_card_action_is_one_document(site, bank, said):
     assert len(a["pending_actions"]) == 1 and len([d for d in waiting(site, talk) if d.type == "card_action"]) == 1, plain(a)
 
 
+# --- несколько дел одной фразы: что не подготовлено — сказано прямо и предложено кнопками -------------------------------------------
+THREE = "заблокируй карту, поставь лимит 500 и переведи 100 себе"
+
+
+@BOTH
+def test_three_deeds_are_named_and_offered_one_by_one(site, bank):
+    talk = site.talk(bank)
+    before = {d.id for d in site.documents(talk)}
+    a = talk.send(THREE)
+    assert [d.type for d in site.documents(talk) if d.id not in before] == ["card_action"]  # остальное — только по слову человека
+    text = a["summary"].replace("\xa0", " ")
+    assert "Ещё вы просили: «поставь лимит 500 по карте», «переведи 100 себе». Подготовить?" in text, text
+    assert [o["label"] for o in a["options"]] == ["Поставь лимит 500 по карте", "Переведи 100 себе", "Больше ничего"]
+    b = talk.press("left1")
+    assert site.document(talk, b).details["action"] == "set_limit", plain(b)
+    assert "Ещё вы просили: «переведи 100 себе». Подготовить?" in b["summary"].replace("\xa0", " "), b["summary"]
+    c = talk.press("left1")
+    assert site.document(talk, c).amount == Decimal("100.00") and "просили" not in c["summary"] and not c["options"], plain(c)
+
+
+@BOTH
+@pytest.mark.parametrize("no", ["=left_none", "нет", "нет, спасибо", "больше ничего не надо", "не надо"])
+def test_no_means_nothing_more(site, bank, no):
+    talk = site.talk(bank)
+    talk.send(THREE)
+    known = {d.id: d.status for d in site.documents(talk)}
+    a = talk.press(no[1:]) if no.startswith("=") else talk.send(no)
+    assert a["kind"] == "answer" and not a["pending_actions"] and not a["options"], plain(a)
+    assert {d.id: d.status for d in site.documents(talk)} == known
+    assert "просили" not in plain(talk.send("какой остаток"))
+
+
+@pytest.mark.parametrize("yes", ["да", "давай", "да, подготовь", "ага"])
+def test_yes_prepares_the_next_deed(site, yes):
+    talk = site.talk("a")
+    a = talk.send("заблокируй карту и переведи 100 себе")
+    assert "Ещё вы просили: «переведи 100 себе». Подготовить?" in a["summary"].replace("\xa0", " "), a["summary"]
+    assert site.document(talk, talk.send(yes)).amount == Decimal("100.00")
+
+
+def test_another_request_drops_the_offer(site):
+    talk = site.talk("a")
+    talk.send(THREE)
+    a = talk.send("заплати ковалёву 33 за доставку")
+    assert site.document(talk, a).amount == Decimal("33.00") and "просили" not in plain(a), plain(a)
+
+
+@BOTH
+@pytest.mark.parametrize("said", ["заблокируй карту и поставь лимит 500", "переведи 100 себе", "заплати {who} 300 за ремонт и отправь на подпись",
+                                  "заплати {who} 300 за ремонт, пришли квитанцию", "переведи 100 себе и не блокируй карту"])  # fmt: skip
+def test_nothing_is_offered_when_everything_is_done(site, bank, said):
+    a = site.talk(bank).send(said.format(who=PAYEE[bank][0]))
+    assert "Ещё вы просили" not in plain(a), plain(a)
+
+
 # --- С5: образец и сумма не спорят ------------------------------------------------------------------------------------------------
 def test_sample_amount_without_own_words(site):
     talk = site.talk("a")
@@ -234,6 +289,35 @@ def test_reduced_amount_keeps_the_payee_and_the_purpose(site, bank):
     a = talk.press("", like=buttons[0]["label"])
     doc = site.document(talk, a)
     assert doc.amount == Decimal("3000.00") and "Гурко Павел" in doc.payee_name and "аренд" in doc.purpose.lower(), (doc.amount, doc.payee_name, doc.purpose)
+
+
+@pytest.mark.parametrize("said", ["заплати ковалёву 9000 за аренду", "заплати лаккраске 9000 за лак", "заплати белмебельторгу 100000 за мебель",
+                                  "оплати счёт техноинструмента"])  # fmt: skip
+def test_bank_a_takes_every_offered_sum(site, said):
+    talk = site.talk("a")
+    failed = talk.send(said)
+    assert failed["kind"] == "error", plain(failed)
+    option = next(o for o in talk.buttons() if o["id"] == "reduce_amount")
+    doc = site.document(talk, talk.press("reduce_amount"))
+    assert f"{doc.amount:.2f}" == option["payload"]["amount"] and doc.status == "DRAFT"
+
+
+def test_partial_payment_of_an_invoice_says_what_is_left(site):
+    """Платёж меньше счёта: счёт назван, сказано, что он закрыт не весь, и сколько по нему останется."""
+    talk = site.talk("a")
+    talk.send("оплати счёт техноинструмента")
+    a = talk.press("reduce_amount")
+    doc = site.document(talk, a)
+    invoice = next(i for i in site.banks["a"].state.core.data.invoices if i.id == doc.invoice_id)
+    left = f"{invoice.amount - invoice.paid_amount - doc.amount:,.2f}".replace(",", " ").replace(".", ",")
+    assert f"Счёт № {invoice.number} оплачивается частично" in plain(a) and f"останется {left} BYN" in plain(a), plain(a)
+    assert "оплачивается частично" in a["summary"] and invoice.number in doc.purpose  # на виду, не под «Подробнее»
+
+
+def test_full_payment_of_an_invoice_is_not_called_partial(site):
+    talk = site.talk("a")
+    a = talk.send("оплати счёт связь-онлайн")
+    assert a["pending_actions"] and "частично" not in plain(a), plain(a)
 
 
 # --- С10: «…, хотя нет, не надо» ----------------------------------------------------------------------------------------------------
@@ -273,6 +357,8 @@ def test_registry_check_of_a_document_not_from_the_chat(site):
     found = [c for c in got["checks"] if c["code"] == "payee_registry"]
     assert got["document_id"] == doc.id and len(found) == 1 and found[0]["result"] != "passed", got
     assert "исключ" in found[0]["text"].lower(), found
+    (rest,) = [c for c in got["checks"] if c["code"] == "not_prepared"]  # проверен только получатель — так и сказано
+    assert rest["result"] == "not_checked" and "не готовил" in rest["text"] and "только получатель" in rest["text"] and rest["note"]
 
 
 @pytest.mark.security
@@ -284,6 +370,14 @@ def test_checks_of_a_stranger_document_are_not_given(site, bank):
     head = {"Authorization": f"Bearer {mine.token}", "X-Bank": bank}
     r = site.client.get(f"/v1/documents/{doc.id}/checks", headers=head)
     assert r.status_code == 404 and str(doc.number) not in r.text and str(doc.payee_name) not in r.text, r.text
+
+
+def test_document_from_the_chat_has_no_such_remark(site):
+    talk = site.talk("a")
+    doc = site.document(talk, talk.send("заплати ковалёву 33 за доставку"))
+    head = {"Authorization": f"Bearer {talk.token}", "X-Bank": "a"}
+    got = site.client.get(f"/v1/documents/{doc.id}/checks", headers=head).json()
+    assert got["checks"] and all(c["code"] != "not_prepared" for c in got["checks"])
 
 
 def test_done_document_has_no_registry_page(site):
