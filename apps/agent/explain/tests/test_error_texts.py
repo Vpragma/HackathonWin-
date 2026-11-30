@@ -57,7 +57,7 @@ def test_bank_unavailable_attempts():
 
 def test_status_unknown_without_number_reads_naturally():
     info = explain_bank_error(BankError(BankErrorCode.STATUS_UNKNOWN))
-    assert info.what.startswith("Статус платежа сейчас неизвестен")
+    assert info.what.startswith("Статус документа сейчас неизвестен")
 
 
 @pytest.mark.parametrize("code", [c for c in BankErrorCode])
@@ -106,9 +106,9 @@ def test_not_found_without_details_is_a_sentence():
 
 def test_plain_phrase_keeps_known_document_number():
     info = explain_bank_error(BankError(BankErrorCode.ALREADY_PROCESSED), values={"doc_number": "139"})
-    assert info.what.startswith("Платёж № 139 уже обработан банком")
+    assert info.what.startswith("Документ № 139 уже обработан банком")
     signed = explain_bank_error(BankError(BankErrorCode.LIMIT_EXCEEDED), stage="sign")
-    assert signed.what == "Банк отклонил платёж: превышен лимит."
+    assert signed.what == "Банк отклонил документ: превышен лимит."
     err = BankError(BankErrorCode.INSUFFICIENT_FUNDS)
     numbered = explain_bank_error(err, stage="sign", values={"doc_number": "57"})
-    assert numbered.what.startswith("Банк отклонил платёж № 57: не хватило денег")
+    assert numbered.what.startswith("Банк отклонил документ № 57: не хватило денег")

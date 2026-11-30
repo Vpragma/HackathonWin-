@@ -14,6 +14,7 @@ import { shortIban } from "../format/iban";
 import { formatMoney } from "../format/money";
 import { useSession } from "../session/SessionProvider";
 import { t, tList } from "../texts";
+import { docValues } from "../sign/words";
 
 const hourFmt = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Minsk", hour: "2-digit", hour12: false });
 const weekdayIdx = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Minsk", weekday: "short" });
@@ -230,9 +231,9 @@ export function buildInsights(
       id: `rej-${rejected.id}`,
       icon: "alert",
       tone: "warn",
-      title: t("dash.insight.rejected_title", { doc_number: rejected.number }),
+      title: t("dash.insight.rejected_title", { ...docValues(rejected), doc_number: rejected.number }),
       text: t("dash.insight.rejected_text"),
-      ask: t("dash.insight.rejected_ask", { doc_number: rejected.number }),
+      ask: t("dash.insight.rejected_ask", { ...docValues(rejected), doc_number: rejected.number }),
     });
   }
   if (invoices.length) {

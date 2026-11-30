@@ -1,0 +1,123 @@
+"""Ответ на вопрос не теряется (круг живых проверяющих, А2): новый вопрос операции — не «снова не понял», а после
+остановки названное помнится."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from apps.agent.tests.test_dialog_state import make_service
+
+
+def pick(reply: dict, part: str) -> str:
+    return next(o["id"] for o in reply["options"] if part.lower() in o["label"].lower())
+
+
+def asked(s) -> dict:
+    """Получатель выбран, помощник спросил «Сколько и за что?»."""
+    one = s.chat("заплати белмебелю")
+    assert one["kind"] == "clarification" and "Кому" in one["summary"], one["summary"]
+    two = s.chat(session_id=one["session_id"], option_id=pick(one, "сервис"))
+    assert two["kind"] == "clarification" and "Белмебельсервис" in two["summary"], two["summary"]
+    return two
+
+
+def test_payee_then_amount_then_purpose_is_one_request(tmp_path: Path) -> None:
+    s = make_service(tmp_path)
+    with s.client:
+        sid = asked(s)["session_id"]
+        three = s.chat("просто сотку переведи", session_id=sid)
+        assert three["kind"] in ("confirmation_required", "clarification"), three["summary"]
+        assert "останавливаюсь" not in three["summary"]
+        if three["kind"] == "clarification":
+            three = s.chat("за доставку", session_id=sid)
+        assert three["kind"] == "confirmation_required", three["summary"]
+        assert "Белмебельсервис" in three["summary"] and "100,00" in three["summary"]
+
+
+def test_stop_only_after_same_question_twice(tmp_path: Path) -> None:
+    """Дважды не ответили на один и тот же вопрос — остановка; названное до этого (получатель) помнится и после неё."""
+    s = make_service(tmp_path)
+    with s.client:
+        sid = asked(s)["session_id"]
+        seen = []
+        for text in ("ну ты понял", "ага", "блин ну короче"):
+            reply = s.chat(text, session_id=sid)
+            seen.append((reply["kind"], reply["summary"]))
+            assert not reply["pending_actions"], seen
+            if reply["kind"] == "answer":
+                break
+        assert reply["kind"] == "answer" and "продолжу с того же места" in reply["summary"], seen
+        done = s.chat("100 рублей за доставку", session_id=sid)
+        assert done["kind"] == "confirmation_required", (seen, done["summary"])
+        assert "Белмебельсервис" in done["summary"] and "100,00" in done["summary"], done["summary"]
+
+
+NEW = [
+    "сколько денег на счёте",
+    "какие счета надо оплатить до пятницы",
+    "покажи выписку за неделю",
+    "какой курс доллара",
+]
+
+
+@pytest.mark.parametrize("new", NEW)
+@pytest.mark.parametrize("vague", [0, 2, 3])
+def test_new_question_is_never_taken_for_the_answer(tmp_path: Path, new: str, vague: int) -> None:
+    """«какие счета надо оплатить…» созвучно варианту «как в прошлый раз» — платежа из этого быть не должно."""
+    s = make_service(tmp_path)
+    with s.client:
+        sid = asked(s)["session_id"]
+        for text in ("ну ты понял", "ага", "блин ну короче")[:vague]:
+            s.chat(text, session_id=sid)
+        reply = s.chat(new, session_id=sid)
+        assert reply["kind"] == "answer" and not reply["pending_actions"], reply["summary"]
+
+
+@pytest.mark.parametrize("said", ["как в прошлый раз", "столько же", "ну как обычно", "300"])
+def test_last_amount_by_words(tmp_path: Path, said: str) -> None:
+    """Прямо сказанное «как в прошлый раз» — вариант; «ага» и «ну ты понял» — нет."""
+    s = make_service(tmp_path)
+    with s.client:
+        reply = s.chat(said, session_id=asked(s)["session_id"])
+        if reply["kind"] == "clarification":
+            reply = s.chat("за обслуживание", session_id=reply["session_id"])
+        assert reply["kind"] == "confirmation_required" and "300,00" in reply["summary"], reply["summary"]
+
+
+def test_purpose_is_not_made_of_filler_words(tmp_path: Path) -> None:
+    s = make_service(tmp_path)
+    with s.client:
+        sid = asked(s)["session_id"]
+        s.chat("ну ты понял", session_id=sid)
+        reply = s.chat("300", session_id=sid)
+        docs = [d for d in s.documents().values() if d.status == "DRAFT" and d.amount == 300]
+        assert all("понял" not in (d.fields.purpose or "") for d in docs), reply["summary"]
+
+
+@pytest.mark.parametrize("said", ["за доставку", "ну это за доставку", "оплата за доставку", "за доставку, пожалуйста"])
+def test_purpose_named_after_the_card_changes_the_purpose(tmp_path: Path, said: str) -> None:
+    s = make_service(tmp_path)
+    with s.client:
+        sid = asked(s)["session_id"]
+        card = s.chat("просто сотку переведи", session_id=sid)
+        assert card["kind"] == "confirmation_required", card["summary"]
+        fixed = s.chat(said, session_id=sid)
+        assert fixed["kind"] == "confirmation_required", fixed["summary"]
+        assert "Белмебельсервис" in fixed["summary"] and "100,00" in fixed["summary"], fixed["summary"]
+        drafts = [d for d in s.documents().values() if d.status == "DRAFT" and d.amount == 100]
+        assert len(drafts) == 1 and "доставку" in drafts[0].fields.purpose.lower(), [d.fields.purpose for d in drafts]
+
+
+@pytest.mark.parametrize("said", ["за ноябрь", "за прошлый месяц", "а за доставку сколько?", "за что списали деньги"])
+def test_period_or_question_after_the_card_is_not_a_purpose(tmp_path: Path, said: str) -> None:
+    s = make_service(tmp_path)
+    with s.client:
+        sid = asked(s)["session_id"]
+        card = s.chat("просто сотку переведи", session_id=sid)
+        assert card["kind"] == "confirmation_required"
+        s.chat(said, session_id=sid)
+        drafts = [d for d in s.documents().values() if d.status == "DRAFT" and d.amount == 100]
+        words = said.split()[-1].strip("?")
+        assert len(drafts) == 1 and words not in (drafts[0].fields.purpose or ""), [d.fields.purpose for d in drafts]

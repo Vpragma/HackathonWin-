@@ -146,7 +146,7 @@ export function MoneyView({ answer, activeFact, onFact, onAsk, disabled }: { ans
                 {f.file_label}
               </button>
             ))}
-          {view.link_url && SCREENS.has(view.link_url) ? (
+          {view.link_url && SCREENS.has(view.link_url.split("?")[0]) ? (
             <Link className="button button--quiet button--sm" to={view.link_url}>
               {view.link_label || t("money.view.open")}
               <Icon name="chevron-right" size={16} />
