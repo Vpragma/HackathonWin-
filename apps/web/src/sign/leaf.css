@@ -106,7 +106,7 @@
 .leaf .lf-long[data-cut] .lf-long__text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .leaf .lf-long__more { min-height: 44px; margin: -6px 0 -12px; font-size: var(--p7-15); color: var(--p7-text2); text-decoration: underline; text-underline-offset: 3px; }
 
-.leaf .lf-more { display: flex; flex-wrap: wrap; gap: 0 24px; padding: 0 var(--p7-pad); }
+.leaf .lf-more { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 24px; padding: 0 var(--p7-pad); border-top: 1px solid var(--p7-rule); }
 .leaf .lf-more:empty { display: none; }
 .leaf .lf-more > button { min-height: 44px; font-size: var(--p7-15); color: var(--p7-text2); text-decoration: underline; text-underline-offset: 3px; text-align: left; }
 .leaf .lf-more > .checks { flex-basis: 100%; padding: 8px 0 14px; }
@@ -190,7 +190,9 @@
 .leaf[data-coding] .sign-card__papers { display: none; }
 .leaf[data-coding] .fields__row { padding-top: 6px; padding-bottom: 7px; }
 .leaf[data-coding] .fields__row:last-child { border-bottom: 0; }
-.leaf[data-coding] .lf-long__text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+@media (max-width: 1023px) {
+  .leaf[data-coding] .lf-long__text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+}
 .leaf[data-coding] .lf-long__more { display: none; }
 .leaf[data-coding] .p7-amount { padding-top: 14px; padding-bottom: 12px; }
 .leaf[data-coding] .p7-amount .p7-label { margin-bottom: 4px; }
@@ -504,4 +506,21 @@
   :root[data-keyboard="true"] .leaf[data-coding] .code-cells__cell { height: 44px; line-height: 42px; font-size: 28px; }
   :root[data-keyboard="true"] .leaf[data-coding] .code-entry > .button--sign { min-height: 52px; }
   :root[data-keyboard="true"] .app4:has(.code-entry) > .mtop { display: none; }
+}
+
+@media (max-width: 1023px) {
+  .leaf .p7-amount__n { --fs: min(104px, calc((100cqi - 44px) / var(--k))); }
+  .leaf .p7-place { min-height: 74px; }
+  .app4 .turn:last-of-type:has(.sign-card[data-stop-first]),
+  .app4 .turn:last-of-type:has(.sign-card[data-stop-first]) :is(.turn__reply, .turn__body, .past, .sign-card) { margin-top: 0; padding-top: 0; gap: 0; }
+  .fraud-stop:not([data-acknowledged]) { padding-top: 8px; }
+}
+@media (min-width: 1024px) {
+  .app4 .turn.p7-turn[data-sheet]:last-of-type:has(.sign-card[data-stop-first]) :is(.past, .sign-card) { grid-column: 1 / -1; grid-row: 1; max-width: none; }
+  @container leaf (min-width: 900px) {
+    .fraud-stop:not([data-acknowledged]) { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 0 56px; }
+    .fraud-stop .fraud-stop__order { font-size: 112px; }
+    .fraud-stop .fraud-stop__paper .p7-stop b { font-size: 44px; }
+    .fraud-stop .fraud-stop__paper .p7-amount__n { --fs: min(112px, calc((100cqi - 44px) / var(--k))); }
+  }
 }
