@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Literal
 
@@ -522,7 +522,24 @@ async def _clarify_foreign_amount(ctx: OpContext, cp: Counterparty, value: Decim
     )
 
 
-def _clarify_amount(
+async def last_paid(ctx: OpContext, cp: Counterparty) -> tuple[Decimal, date] | None:
+    """Последний платёж получателю, каким он был: сумма и дата из выписки. «Обычная сумма» справочника — не она (круг
+    проверяющих 2: «162,50 — как в прошлый раз, 06.11», а 06.11 ушло 175,00)."""
+    try:
+        rows: list = []
+        for acc in await ctx.gw.list_accounts():
+            if acc.currency == Currency.BYN:
+                rows += await ctx.gw.list_transactions(
+                    acc.id, ctx.today - timedelta(days=365), ctx.today, counterparty_id=cp.id, direction="debit"
+                )
+    except BankError:
+        return None
+    rows = [t for t in rows if t.category != "bank_fee"]
+    last = max(rows, key=lambda t: t.booked_at, default=None)
+    return (q(last.amount), last.booked_at.date()) if last is not None else None
+
+
+async def _clarify_amount(
     ctx: OpContext,
     cp: Counterparty,
     invoice: Invoice | None,
@@ -543,18 +560,15 @@ def _clarify_amount(
                 payload={"amount": f"{invoice.amount:.2f}"},
             )
         )
-    if cp.usual_amount is not None and cp.last_payment_at is not None and q(cp.usual_amount) not in (said or []):
-        options.append(
-            Option(
-                id=f"o{len(options) + 1}",
-                label=texts.t(
-                    "clarify.amount.option_last",
-                    amount=format_money(cp.usual_amount),
-                    date=format_date(cp.last_payment_at),
-                ),
-                payload={"amount": f"{cp.usual_amount:.2f}"},
-            )
-        )
+    last = await last_paid(ctx, cp)
+    if last is not None:
+        offer, label = last[0], texts.t("clarify.amount.option_last", amount=format_money(last[0]), date=format_date(last[1]))
+    elif cp.usual_amount is not None:  # выписки за год нет — только «обычная сумма» справочника, без «прошлого раза»
+        offer, label = q(cp.usual_amount), texts.t("clarify.amount.option_usual", amount=format_money(cp.usual_amount))
+    else:
+        offer, label = None, ""
+    if offer is not None and offer not in (said or []):
+        options.append(Option(id=f"o{len(options) + 1}", label=label, payload={"amount": f"{offer:.2f}"}))
     options.append(Option(id="other", label=texts.t("clarify.amount.option_other"), payload={"action": "other"}))
     # суммы и назначения нет — спрашиваем одним вопросом: «500 за аренду» код разберёт сам
     key = "clarify.amount.question_purpose" if need_purpose and not said else "clarify.amount.question"
@@ -912,7 +926,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
     said = _amounts_to_choose(ctx.session.message) if not ctx.session.resolved.get("amount") else []
     if len(said) >= 2:
         # «800 или 900, не помню» — сумму не угадываем, ни модель, ни код: вопрос с суммами человека
-        return _clarify_amount(ctx, cp, None, said=said)
+        return await _clarify_amount(ctx, cp, None, said=said)
     amount: Decimal | None = parse_amount(str(raw_amount)) if raw_amount else None
     if amount is None and raw_amount is None and invoice is not None:
         amount = invoice.amount - invoice.paid_amount
@@ -925,7 +939,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         return amount_error(raw_amount)
     if amount is None:
         no_purpose = not (ctx.session.resolved.get("purpose") or args.purpose) and invoice is None
-        return _clarify_amount(ctx, cp, invoice, need_purpose=no_purpose)
+        return await _clarify_amount(ctx, cp, invoice, need_purpose=no_purpose)
     if amount <= 0:
         return amount_error(raw_amount, amount)
     amount = q(amount)

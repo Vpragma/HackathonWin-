@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from typing import Literal
 
@@ -26,10 +27,16 @@ def _rate(value: Decimal) -> str:
 
 
 # --- курсы валют ------------------------------------------------------------------------------------------------
+IF_WORD_RE = re.compile(r"(?i)(?<![а-яё])(?:если|кали|прода|купить|куплю|обменя)")
+
+
 class FxRatesInput(OpInput):
     currency: Literal["USD", "EUR"] | None = Field(default=None, description="Одна валюта; не указана — все")
     amount: str | None = Field(
         default=None, description="Сколько стоит эта сумма в валюте по курсу банка: «300» для «300 долларов в рублях»"
+    )
+    side: Literal["sell", "buy"] = Field(
+        default="sell", description="sell — клиент продаёт валюту (курс покупки банка), buy — покупает"
     )
 
 
@@ -64,7 +71,11 @@ async def get_fx_rates(ctx: OpContext, args: FxRatesInput) -> OpResult:
         except ArithmeticError:
             amount = None
         if amount is not None and amount > 0:
-            byn = (amount * rates[0].buy).quantize(Decimal("0.01"))
+            rate = rates[0].sell if args.side == "buy" else rates[0].buy
+            byn = (amount * rate).quantize(Decimal("0.01"))
+            ctx.facts.money(
+                texts.label("amount"), amount, rates[0].currency.value, step=ctx.step_id, event=None, source="user"
+            )
             f = ctx.facts.money(
                 texts.label("fx_converted", amount=format_money(amount, rates[0].currency)),
                 byn,
@@ -77,9 +88,12 @@ async def get_fx_rates(ctx: OpContext, args: FxRatesInput) -> OpResult:
             lines.insert(
                 0,
                 texts.t(
-                    "step_results.fx_converted", amount=format_money(amount, rates[0].currency), byn=format_money(byn)
+                    "step_results.fx_bought" if args.side == "buy" else "step_results.fx_converted",
+                    amount=format_money(amount, rates[0].currency), rate=_rate(rate), byn=format_money(byn),
                 ),
-            )
+            )  # fmt: skip
+            if IF_WORD_RE.search(ctx.session.message or ""):
+                lines.insert(1, texts.t("step_results.fx_offer"))
     if not lines:
         result.summary_lines = [texts.t("step_results.fx_none")]
         return result

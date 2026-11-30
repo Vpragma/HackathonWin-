@@ -151,6 +151,8 @@ def period_of(ctx: OpContext, phrase: str | None, date_from: date | None, date_t
 
 
 def period_assumption(result: OpResult, period: Period) -> None:
+    if period.phrase == f"{format_date(period.date_from)}–{format_date(period.date_to)}":
+        return  # период взят из прошлого ответа числами: «понял 01.11–25.11 как 01.11–25.11» ни о чём не говорит
     result.assumptions.append(Assumption(kind="period", text=texts.t(
         "assumptions.period", phrase=period.phrase, date_from=format_date(period.date_from),
         date_to=format_date(period.date_to))))  # fmt: skip
@@ -525,8 +527,7 @@ def clarify_amount(ctx: OpContext, cp: Counterparty, operation: str) -> OpResult
     """Суммы нет — вопрос, а не догадка (Р-09). Вариант «как в прошлый раз» — если банк знает обычную сумму."""
     options: list[Option] = []
     if cp.usual_amount is not None and cp.last_payment_at is not None:
-        options.append(Option(id="o1", label=texts.t("clarify.amount.option_last", amount=money(cp.usual_amount),
-                                                      date=format_date(cp.last_payment_at)),
+        options.append(Option(id="o1", label=texts.t("clarify.amount.option_usual", amount=money(cp.usual_amount)),
                               payload={"amount": f"{cp.usual_amount:.2f}"}))  # fmt: skip
     options.append(Option(id="other", label=texts.t("clarify.amount.option_other"), payload={"action": "other"}))
     question = texts.t("clarify.amount.question", counterparty=cp.name)

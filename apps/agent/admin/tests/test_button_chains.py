@@ -375,3 +375,13 @@ def test_guest_moves_money_to_own_card_in_three_turns(site, stream):
     done = talk.send("100")
     assert done["kind"] == "confirmation_required" and "100,00" in done["summary"], (done["summary"], done["error"])
     assert "личную карту" in done["summary"]
+
+
+@pytest.mark.parametrize("said", ["нет, 150", "лучше 150", "не 300, а 150"])
+def test_own_transfer_amount_is_corrected_without_a_crash(site, said):
+    """Круг проверяющих 2: «кинь мне на карту 300» → «нет, 150» — сбой помощника (у документа без назначения искали его)."""
+    talk = Talk(site, site.guest()["access_token"])
+    first = talk.send("кинь мне на карту 300")
+    assert first["kind"] == "confirmation_required" and "300,00" in first["summary"], first["summary"]
+    second = talk.send(said)
+    assert second["kind"] == "confirmation_required" and "150,00" in second["summary"], (second["summary"], second["error"])

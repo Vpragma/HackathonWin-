@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -71,6 +72,59 @@ async def _habit(ctx: OpContext, account_id: str, planned: set, days: int) -> tu
     return q(total * days / max((month - start).days, 1)), ev
 
 
+@dataclass(frozen=True)
+class Outlook:
+    """Что придёт и что уйдёт со счёта до даты: одни и те же числа у прогноза и у «хватает ли на платёж по кредиту»."""
+
+    available: Decimal
+    income: Decimal
+    acquiring: Decimal
+    per_day: Decimal
+    duties: Decimal
+    to_pay: Decimal
+    planned: Decimal
+    habit: Decimal
+    events: dict[str, str | None]
+
+    @property
+    def outgo(self) -> Decimal:
+        return q(self.duties + self.to_pay + self.planned + self.habit)
+
+    @property
+    def balance(self) -> Decimal:
+        return q(self.available + self.income + self.acquiring - self.outgo)
+
+
+WINDOW = 14  # по скольким дням эквайринга считаем поступления
+
+
+async def outlook(ctx: OpContext, account_id: str, until: date, *, spend: bool = False) -> Outlook:
+    """`spend` — спросили о тратах; привычные траты учитываются и на срок от двадцати дней."""
+    bal, ev_bal = await ctx.gw.tracked("get_balance", account_id)
+    outgoing, ev_out = await ctx.gw.tracked("list_invoices", "outgoing", status="unpaid")
+    incoming, ev_in = await ctx.gw.tracked("list_invoices", "incoming", status="unpaid")
+    obligations, ev_obl = await ctx.gw.tracked("list_obligations", ctx.today, until)
+    schedules, ev_sch = await ctx.gw.tracked("list_schedules", status="active")
+    acq, ev_acq = await ctx.gw.tracked("get_acquiring_summary", ctx.today - timedelta(days=WINDOW), ctx.today)
+    per_day = q(acq.net_total / WINDOW)
+    days = max((until - ctx.today).days, 0)
+    habit, ev_hab = Z, None
+    if spend or days >= 20:
+        habit, ev_hab = await _habit(ctx, account_id, {s.counterparty_id for s in schedules}, days)
+    return Outlook(
+        available=bal.available,
+        income=sum_money(i.amount - i.paid_amount for i in outgoing if ctx.today <= i.due_date <= until),
+        acquiring=q(per_day * days),
+        per_day=per_day,
+        duties=sum_money(o.amount for o in obligations if o.status != "paid" and o.due_date <= until),
+        to_pay=sum_money(i.amount - i.paid_amount for i in incoming if i.due_date <= until),
+        planned=sum_money(s.amount for s in schedules if s.from_account_id == account_id
+                          for _ in _schedule_dates(s.next_date, s.rule.kind, until)),
+        habit=habit,
+        events={"bal": ev_bal, "out": ev_out, "in": ev_in, "obl": ev_obl, "sch": ev_sch, "acq": ev_acq, "hab": ev_hab},
+    )  # fmt: skip
+
+
 async def forecast_balance(ctx: OpContext, args: ForecastBalanceInput) -> OpResult:
     result = OpResult(summary_key="answer")
     said = (ctx.session.message or "").lower().replace("ё", "е").replace("і", "и")
@@ -89,30 +143,16 @@ async def forecast_balance(ctx: OpContext, args: ForecastBalanceInput) -> OpResu
     if isinstance(acc, OpResult):
         return acc
     step = ctx.step_id
-    bal, ev_bal = await ctx.gw.tracked("get_balance", acc.id)
-    outgoing, ev_out = await ctx.gw.tracked("list_invoices", "outgoing", status="unpaid")
-    incoming, ev_in = await ctx.gw.tracked("list_invoices", "incoming", status="unpaid")
-    obligations, ev_obl = await ctx.gw.tracked("list_obligations", ctx.today, until)
-    schedules, ev_sch = await ctx.gw.tracked("list_schedules", status="active")
-
-    income = sum_money(i.amount - i.paid_amount for i in outgoing if ctx.today <= i.due_date <= until)
-    to_pay = sum_money(i.amount - i.paid_amount for i in incoming if i.due_date <= until)
-    duties = sum_money(o.amount for o in obligations if o.status != "paid" and o.due_date <= until)
-    planned = sum_money(s.amount for s in schedules if s.from_account_id == acc.id
-                        for _ in _schedule_dates(s.next_date, s.rule.kind, until))  # fmt: skip
-    window = 14
-    acq, ev_acq = await ctx.gw.tracked("get_acquiring_summary", ctx.today - timedelta(days=window), ctx.today)
-    per_day = q(acq.net_total / window)
-    days_ahead = max((until - ctx.today).days, 0)
-    acquiring = q(per_day * days_ahead)
-    forecast = bal.available + income + acquiring - duties - to_pay - planned
     # «сколько я потрачу», «хватит ли до Нового года» — привычные траты тоже в счёт: в среднем за три полных месяца
-    habit, ev_hab = Z, None
-    if SPEND_RE.search(said) or days_ahead >= 20:
-        habit, ev_hab = await _habit(ctx, acc.id, {s.counterparty_id for s in schedules}, days_ahead)
-        forecast = q(forecast - habit)
+    look = await outlook(ctx, acc.id, until, spend=bool(SPEND_RE.search(said)))
+    income, acquiring, per_day, window = look.income, look.acquiring, look.per_day, WINDOW
+    duties, to_pay, planned = look.duties, look.to_pay, look.planned
+    ev_bal, ev_out, ev_in = look.events["bal"], look.events["out"], look.events["in"]
+    ev_obl, ev_sch, ev_acq = look.events["obl"], look.events["sch"], look.events["acq"]
+    days_ahead = max((until - ctx.today).days, 0)
+    forecast, habit, ev_hab = look.balance, look.habit, look.events["hab"]
 
-    f_av = ctx.facts.money(texts.label("available_on", account=acc.title), bal.available, step=step, event=ev_bal)
+    f_av = ctx.facts.money(texts.label("available_on", account=acc.title), look.available, step=step, event=ev_bal)
     f_inc = ctx.facts.money(wlabel("expected_income"), income, step=step, event=ev_out)
     f_obl = ctx.facts.money(wlabel("expected_obligations"), duties, step=step, event=ev_obl)
     f_inv = ctx.facts.money(wlabel("expected_invoices"), to_pay, step=step, event=ev_in)
@@ -136,7 +176,7 @@ async def forecast_balance(ctx: OpContext, args: ForecastBalanceInput) -> OpResu
     period_text = texts.t("assumptions.period", phrase=phrase, date_from=format_date(ctx.today),
                           date_to=format_date(until))  # fmt: skip
     result.assumptions.append(Assumption(kind="period", text=period_text))
-    result.summary_lines.append(wt("steps.forecast", available=money(bal.available), date=format_date(until),
+    result.summary_lines.append(wt("steps.forecast", available=money(look.available), date=format_date(until),
                                    income=money(income + acquiring), obligations=money(duties),
                                    invoices=money(to_pay), schedules=money(planned)))  # fmt: skip
     result.summary_lines.append(wt("steps.forecast_acquiring", days=window, per_day=money(per_day)))
@@ -160,7 +200,7 @@ async def forecast_balance(ctx: OpContext, args: ForecastBalanceInput) -> OpResu
             result.summary_lines[0] = wt("steps.forecast_short", date=format_date(until), shortfall=short)
         result.brief = result.summary_lines[0]
     result.data_for_model = {"date": until.isoformat(), "forecast": f"{forecast:.2f}",
-                             "available": f"{bal.available:.2f}", "expected_income": f"{income:.2f}",
+                             "available": f"{look.available:.2f}", "expected_income": f"{income:.2f}",
                              "obligations": f"{duties:.2f}", "invoices_to_pay": f"{to_pay:.2f}",
                              "scheduled": f"{planned:.2f}"}  # fmt: skip
     return result
