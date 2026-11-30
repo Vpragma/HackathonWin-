@@ -588,7 +588,7 @@
 }
 @media (min-width: 1024px) {
   .app4 .segmented .segmented__item,
-  .app4 .page__main .segmented:not(:has(> [data-icon])) > .segmented__item { min-width: 0; }
+  .app4 .page__main .segmented:not(:has(> [data-icon])) > .segmented__item { justify-content: flex-start; min-width: 32px; text-align: left; }
 }
 .app4 .p7 .segmented .segmented__item,
 .app4 .p7-scope .segmented .segmented__item { color: var(--p7-text2); }
@@ -908,7 +908,8 @@
 .app4 .products .tabs__item::after { content: none; }
 .app4 .products .tabs__item[aria-selected="true"] { border-bottom-color: var(--p7-on); color: var(--p7-on); font-weight: 600; }
 .app4 .products .products__panel { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; }
-.app4 .products .products__compare { display: flex; flex-direction: column; gap: 10px; }
+.app4 .products .products__compare { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; }
+.app4 .products .products__compare > * { margin: 0; }
 .app4 .products .products__compare > .page__head { padding: 0 8px; }
 .app4 .products .products__compare .section-title { color: var(--p7-on); }
 .app4 .products .product-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; background: var(--p7-paper); box-shadow: var(--p7-shadow); border-radius: 2px; }
@@ -924,6 +925,9 @@
   border-radius: 4px;
   background: repeating-linear-gradient(115deg, transparent 0 4px, var(--p7-engr-thin) 4px 5px), var(--p7-ink);
 }
+.app4 .products .product--card > .row__badge::before,
+.app4 .products .product--card > .row__badge::after { position: absolute; content: ""; }
+.app4 .products .product--card > .row__badge > * { display: none; }
 .app4 .products .product--card > .row__badge::before { top: 10px; left: 8px; width: 12px; height: 9px; border-radius: 1px; background: var(--p7-on-ink); opacity: 0.8; }
 .app4 .products .product--card > .row__badge::after { right: 8px; bottom: 8px; width: 20px; height: 2px; border-radius: 0; background: var(--p7-on-ink); opacity: 0.6; }
 .app4 .products .product__name { color: var(--p7-text); font-size: var(--p7-17); font-weight: 500; }
@@ -933,11 +937,12 @@
 .app4 .products .offer__bar .bars__rail { fill: var(--p7-tint); rx: 0; }
 .app4 .products .offer__bar .offer__bar-fill { fill: var(--p7-ink); rx: 0; }
 .app4 .products .offers .offer { padding: 12px 0; }
+.app4 .products .offer__head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 2px 12px; margin: 0; }
 .app4 .products .offers > li + li { border-top: 1px solid var(--p7-rule); }
 .app4 .products .offer__title { color: var(--p7-text); font-size: var(--p7-17); font-weight: 600; }
-.app4 .products .offer__net { color: var(--p7-text); font-size: var(--p7-22); font-weight: 600; }
-.app4 .products .offer__net-label { color: var(--p7-text2); font-size: var(--p7-13); font-weight: 400; }
-.app4 .products .offer__badge { padding: 0 8px; border-radius: 0; background: var(--p7-ink); color: var(--p7-on-ink); font-size: var(--p7-13); line-height: 1.6; }
+.app4 .products .offer__net { display: block; grid-column: 2; grid-row: 1; margin: 0; color: var(--p7-text); font-size: var(--p7-22); font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; text-align: right; }
+.app4 .products .offer__net-label { display: block; color: var(--p7-text2); font-size: var(--p7-13); font-weight: 400; letter-spacing: 0; }
+.app4 .products .offer__badge { display: block; width: fit-content; margin: 5px 0 0; padding: 0 8px; border-radius: 0; background: var(--p7-ink); color: var(--p7-on-ink); font-size: var(--p7-13); font-weight: 600; line-height: 1.6; }
 .app4 .products .offer__row { gap: 4px 20px; }
 .app4 .products .offer__row > .button { min-height: 48px; border-radius: 2px; font: 600 var(--p7-17) / 1.2 var(--font-sans); }
 .app4 .products .offer__row > .button--primary { background: var(--p7-ink); color: var(--p7-on-ink); }
@@ -957,6 +962,9 @@
 .app4 .products .calc .input { border: 0; border-bottom: 2px solid var(--p7-text); border-radius: 0; background: none; color: var(--p7-ink); font-size: var(--p7-22); font-weight: 600; }
 
 @media (min-width: 1024px) {
+  .app4 .products .tabs,
+  .app4 .products .products__compare > .page__head,
+  .app4 .products .page__note { padding: 0; }
   .app4 .pay4 .quick6__tile { min-height: 88px; padding: 14px 16px; }
   .app4 :is(.statement, .an6, .products, .caps7, .pay4) :is(.panel, .card, .tile4, .offers.tile) { padding: 16px var(--p7-pad); }
 }
