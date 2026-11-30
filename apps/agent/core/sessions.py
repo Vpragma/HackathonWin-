@@ -10,10 +10,12 @@ import secrets
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from apps.agent.llm.base import LLMMessage
 from apps.agent.privacy.labeler import Labeler
+from apps.agent.tools.context import Shown
 from apps.common.agent_response import (
     AgentResponse,
     Check,
@@ -55,6 +57,18 @@ class PendingClarification:
 
 
 @dataclass
+class LastAsk:
+    """Что человек просил, когда помощник подготовил документ: по этому отвечаем на «почему 229,20?»."""
+
+    document_id: str
+    number: str
+    operation: str
+    said: list[str]  # слова человека: запрос и ответы на вопросы
+    turn: int
+    summary: str = ""
+
+
+@dataclass
 class Session:
     id: str
     owner: str
@@ -77,6 +91,15 @@ class Session:
     # сколько реплик человека уже разобрал «стоп» антимошенника: по ним он предупредил, и следующие платежи
     # разговора они второй раз не тревожат («безопасный счёт» из прошлой реплики — не признак платежа бухгалтеру)
     fraud_said_upto: int = 0
+    # на что человек может сослаться (docs/19): строки последнего ответа со списком, главный получатель последнего
+    # ответа (id или None, название) и последняя названная в ответе сумма
+    shown: list[Shown] = field(default_factory=list)
+    focus: tuple[str | None, str] | None = None
+    last_amount: Decimal | None = None
+    # документ, подготовленный последним, и что человек о нём просил: слова запроса и ответов на вопросы
+    last_ask: LastAsk | None = None
+    # платёж, в котором коду понятно всё, кроме «кого из похожих»: сумма и назначение ждут выбора человека
+    pending_payment: dict[str, Any] | None = None
     lock: Any = field(default_factory=lambda: None)
 
 

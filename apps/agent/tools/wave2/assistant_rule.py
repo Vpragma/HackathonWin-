@@ -125,7 +125,7 @@ async def set_assistant_rule(ctx: OpContext, args: AssistantRuleInput) -> OpResu
     result = OpResult()
     details: dict = {"action": "create", "kind": kind}
     if kind in AMOUNT_KINDS:
-        amount = amount_of(ctx, args.amount)
+        amount = amount_of(ctx, args.amount, operation="set_assistant_rule")
         if isinstance(amount, OpResult):
             return amount
         if amount is None:

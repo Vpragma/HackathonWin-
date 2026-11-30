@@ -120,6 +120,20 @@ class Clarification:
     operation: str
 
 
+@dataclass(frozen=True)
+class Shown:
+    """Одна строка ответа, на которую человек может сослаться в следующей реплике: «этим ребятам», «вторую»,
+    «подключи дорогу» (docs/19). Строки собирает операция, помнит их разговор (`Session.shown`)."""
+
+    kind: str  # counterparty | card_product | plan | deposit | invoice | debtor | transaction | document | obligation
+    id: str = ""
+    title: str = ""
+    counterparty_id: str | None = None
+    counterparty_name: str = ""
+    amount: Decimal | None = None
+    main: bool = False  # об этой строке сам ответ («больше всего платите ООО „Стройдрев“»)
+
+
 @dataclass
 class SessionView:
     """Что операция знает о диалоге: последние упомянутые сущности и выбор человека из уточнения."""
@@ -139,6 +153,13 @@ class SessionView:
     human_messages: list[str] = field(default_factory=list)
     # файл, который человек приложил к этой реплике (счёт на оплату, docs/14): Attachment из apps/agent/invoices
     attachment: Any | None = None
+    # получатель, на которого человек сослался («этим ребятам», «ему же»): (id, название, слова-ссылка). Имени в
+    # реплике нет, модель получает метку, а операция берёт этого получателя, что бы модель ни передала
+    reference: tuple[str, str, str] | None = None
+    # сумма, часть которой не названа или двояка («полторы тысячи с копейками»): операция спросит, а не угадает
+    unsure_amount: Any | None = None
+    # строки прошлого ответа: то, что человек видел
+    shown: list[Shown] = field(default_factory=list)
 
 
 @dataclass
@@ -161,6 +182,8 @@ class OpResult:
     # Строки итога, которые дословно повторяют карточки или график раскладки. Когда раскладка показана
     # (чат в интернет-банке), в текст они не идут: в тексте — ответ на вопрос, подробности — в карточках.
     card_lines: set[str] = field(default_factory=set)
+    # Строки ответа, на которые человек может сослаться дальше: получатели, счета, карты, пакеты
+    shown: list[Shown] = field(default_factory=list)
     # Документ подготовлен по файлу счёта: какие поля взяты из файла (карточка помечает их «из счёта») и в каких
     # распознавание не уверено (карточка выделяет их, человек смотрит сам)
     file_fields: list[str] = field(default_factory=list)

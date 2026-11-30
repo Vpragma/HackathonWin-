@@ -62,7 +62,7 @@ async def issue_invoice(ctx: OpContext, args: IssueInvoiceInput) -> OpResult:
     cp = await resolve_counterparty(ctx, args.counterparty_id, "issue_invoice")
     if isinstance(cp, OpResult):
         return cp
-    amount = amount_of(ctx, args.amount)
+    amount = amount_of(ctx, args.amount, operation="issue_invoice")
     if isinstance(amount, OpResult):
         return amount
     description = (ctx.session.resolved.get("description") or args.description or "").strip()

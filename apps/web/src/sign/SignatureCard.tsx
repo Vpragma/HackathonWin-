@@ -735,7 +735,14 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
                 {d.total_debit ? <Money amount={d.total_debit} currency={d.currency ?? undefined} /> : "—"}
               </p>
               {payerIban ? <p className="sign-card__muted">{t("sign.card.debit_from", { account: shortIban(payerIban) })}</p> : null}
-              <p className="sign-card__muted">{t("sign.card.debit_source")}</p>
+              {d.amount && !isZero(d.fee) ? (
+                // те же числа, что в тексте помощника: «Сумма 228,50 + комиссия банка 1,20» (docs/19, пункт 2)
+                <p className="sign-card__muted" data-part="breakdown">
+                  {t("sign.card.debit_breakdown", { amount: formatMoney(d.amount), fee: formatMoney(d.fee ?? "0.00", d.currency ?? undefined) })}
+                </p>
+              ) : (
+                <p className="sign-card__muted">{t("sign.card.debit_source")}</p>
+              )}
             </>
           ) : (
             // документ денег не двигает (напоминание, заявка без платы) — так и говорим, без прочерка вместо суммы

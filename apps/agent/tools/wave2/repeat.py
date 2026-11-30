@@ -104,7 +104,7 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
         result.fact_ids.append(f_from.id)
         result.summary_lines.append(wt("steps.repeat_from", date=format_date(sample_date),
                                        amount=money(sample_amount), purpose=sample_purpose))  # fmt: skip
-    amount = amount_of(ctx, args.amount)
+    amount = amount_of(ctx, args.amount, operation="repeat_payment")
     if isinstance(amount, OpResult):
         return amount
     amount = amount or sample_amount

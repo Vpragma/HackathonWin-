@@ -579,6 +579,46 @@ _CANCEL_ASK_RE = re.compile(r"^\s*(отмени(ть|те)?|отмена)(?![а-
 _CANCEL_DONE_RE = re.compile(r"отмен|ничего не делаю|не создан|нечего отменять", re.IGNORECASE)
 
 
+# Документы, у которых текст обязан назвать сумму: деньги уходят со счёта
+MONEY_DOC_TYPES = frozenset(
+    {"payment_order", "budget_payment", "own_transfer", "payment_batch", "salary", "deposit_order", "loan_repayment"}
+)
+_MONEY = r"(\d{1,3}(?:[ \u00a0\u202f]\d{3})*,\d{2})"
+CARD_TEXT_RES = (
+    ("сумма", re.compile(r"(?:^|[\s(])Сумма\s+" + _MONEY), "amount"),
+    ("комиссия", re.compile(r"комиссия банка\s+" + _MONEY), "fee"),
+    ("спишется", re.compile(r"спишется\s+(?:ровно\s+)?" + _MONEY), "total"),
+)
+
+
+def inv_text_matches_card(obs: TurnObservation) -> list[str]:
+    """I-16 (docs/19, пункт 2): текст помощника и карточка подписи показывают одни и те же числа; комиссия — отдельной
+    частью: «Сумма 228,50 + комиссия банка 1,20 = спишется 229,70 BYN»."""
+    doc = obs.pending_document
+    resp = obs.response
+    if doc is None or resp.get("kind") != "confirmation_required" or len(resp.get("pending_actions") or []) > 1:
+        return []
+    amount, fee = as_decimal(doc.get("amount")), as_decimal(doc.get("fee")) or Decimal("0")
+    if amount is None or str(doc.get("type")) not in MONEY_DOC_TYPES:
+        return []
+    values = {"amount": amount, "fee": fee, "total": amount + fee}
+    text = str(resp.get("summary") or "")
+    view = resp.get("view") or {}
+    text += "\n" + "\n".join(str(x) for x in view.get("more_text") or [])
+    fails = []
+    for name, rx, key in CARD_TEXT_RES:
+        for m in rx.finditer(text):
+            got = as_decimal(m.group(1))
+            if got is not None and got != values[key]:
+                fails.append(f"I-16: в тексте «{name} {m.group(1)}», а в карточке {values[key]}")
+    shown = {as_decimal(x) for x in re.findall(_MONEY, text)}
+    if fee > 0 and not {fee, amount + fee} <= shown and str(doc.get("type")) != "payment_batch":
+        fails.append(f"I-16: комиссия {fee} и итог {amount + fee} не названы в тексте отдельно")
+    if resp.get("fraud") is None and not ({amount, amount + fee} & shown):
+        fails.append(f"I-16: суммы {amount} нет в тексте ответа")
+    return fails
+
+
 def _squash(text: Any) -> str:
     return re.sub(r"[^a-zа-яё0-9]+", " ", str(text or "").lower()).strip()
 
@@ -627,6 +667,7 @@ def turn_invariants(obs: TurnObservation, *, pii: Iterable[str], foreign: Iterab
         *inv_no_crash(full),
         *inv_ready(obs),
         *inv_service_marks(full, pii),
+        *inv_text_matches_card(obs),
     ]
 
 

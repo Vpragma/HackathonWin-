@@ -80,7 +80,7 @@ async def create_salary_payment(ctx: OpContext, args: SalaryInput) -> OpResult:
         return bank_error_result(err, account=acc.title)
     f_cnt = ctx.facts.count(wlabel("employees_count"), len(items), step=step, event=ev)
     result.fact_ids.append(f_cnt.id)
-    remaining_line(ctx, result, q(bal.available - total))
+    remaining_line(ctx, result, q(bal.available - (doc.total_debit or total)), doc=doc)
     brief = texts.t("operations.create_salary_payment.brief", amount=money(total), count=len(items),
                     period=month_name)  # fmt: skip
     return document_result(ctx, result, doc, brief)

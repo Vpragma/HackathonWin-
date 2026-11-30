@@ -21,6 +21,7 @@ from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.payee import registry_check, registry_check_item
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.rules import rule_checks
+from apps.agent.tools.wave2.common import balance_text, clarify_unsure
 from apps.common.agent_response import Assumption, Check, Option
 from apps.common.bank import (
     Account,
@@ -70,6 +71,9 @@ def _check(code: str, result: str, fact_ids: list[str] | None = None, **values: 
 
 async def _resolve_counterparty(ctx: OpContext, raw: str | None) -> Counterparty | OpResult:
     value = ctx.session.resolved.get("counterparty_id") or raw or ctx.session.last_counterparty_id
+    if ctx.session.reference is not None and not ctx.session.resolved.get("counterparty_id"):
+        # «скинь этим ребятам»: получателя назвал человек ссылкой, и его уже нашёл код — что бы ни передала модель
+        value = ctx.session.reference[0]
     if not value:
         return OpResult(
             status="error",
@@ -689,6 +693,10 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
     if foreign is not None and invoice is None:
         # «кинь 50 баксов ковалёву»: это не 50,00 BYN — пересчёт по курсу банка или сумма в BYN словами человека
         return await _clarify_foreign_amount(ctx, cp, *foreign)
+    unsure = ctx.session.unsure_amount if not ctx.session.resolved.get("amount") else None
+    if unsure is not None and invoice is None:
+        # «полторы тысячи с копейками», «сотку с полтиной»: часть суммы не названа или двояка — не угадываем (Р-09)
+        return clarify_unsure(ctx, unsure, "create_payment_draft")
     said = _amounts_to_choose(ctx.session.message) if not ctx.session.resolved.get("amount") else []
     if len(said) >= 2:
         # «800 или 900, не помню» — сумму не угадываем, ни модель, ни код: вопрос с суммами человека
@@ -1001,7 +1009,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
     result.summary_lines = [
         head,
         *result.summary_lines,
-        texts.t("after_payment.balance", balance_after=format_money(after)),
+        balance_text(after, amount=amount, fee=pre.fee, total=pre.total_debit),
     ]
     calendar_line = await _after_payment_calendar(ctx, after, f_after.id, args.obligation_hint)
     if calendar_line:

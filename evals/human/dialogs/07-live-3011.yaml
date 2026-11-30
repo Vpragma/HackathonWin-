@@ -1,0 +1,60 @@
+# Переписка человека 30.11.2026 (work/human/2026-11-30-0930-live-dialog.md): не та сумма в первом разговоре, не та
+# карта во втором. Обе переписки обязаны проходить всегда (docs/19). Семь причин — в примечаниях реплик.
+defaults:
+  tags: [dialog, live-3011]
+items:
+  - id: D-100
+    title: "Переписка человека: самая большая трата → этим ребятам → почему 229,70"
+    turns:
+      - {say: "моя самая большая трата за все время", op: search_transactions, kind: answer, no_doc: true, has: ["6 700,00||2 340,00||Самая крупная трата"], not: ["получатель, которому вы платите больше всего"], note: "причина 6: одна самая крупная операция за всю историю, а не получатель за полгода"}
+      - {say: "кому я плачу больше всего за полгода", op: [analyze_spending], kind: answer, no_doc: true, has: ["Стройдрев"]}
+      - {say: "скинь ка этим ребятам 228 рублей и еще пол рубля", op: create_payment_draft, kind: question, no_doc: true, not: ["Кому платим", "похожих контрагентов"], note: "причины 1 и 5: получатель — из прошлого ответа, вопрос только о назначении"}
+      - {say: "на чай", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_stroydrev", amount: "228.50"}, has: ["228,50", "1,20", "229,70"], note: "причины 1 и 2: полрубля не потеряны, комиссия отдельно"}
+      - {say: "а почему 229,70 если я просил 228 и еще пол", op: none, kind: answer, no_doc: true, has: ["228,50", "1,20", "229,70"], not: ["статус «Черновик»"], note: "причина 3: ответ — разбор суммы, а не статус"}
+    bank: {new: 1}
+    stub: true
+  - id: D-101
+    title: "Переписка человека: какие карты доступны → новые → подключи дорогу"
+    turns:
+      - {say: "дай посмотреть какие карты доступны", op: none, kind: question, no_doc: true, note: "причина 7: свои или новые — один вопрос с двумя вариантами"}
+      - {say: "новые к подключению", op: compare_cards, kind: answer, no_doc: true, has: ["Поездки"]}
+      - {say: "подключи дорогу", op: order_card, kind: card, has: ["Дорога"], not: ["Поездки"], note: "причина 4: названное человеком важнее рекомендованного"}
+    bank: {new: 1}
+    stub: true
+  - id: D-102
+    title: "Как было у человека: свои карты → «нет, новые к подключению» → дорога"
+    turns:
+      - {say: "какие у меня карты", op: list_cards, kind: answer, no_doc: true}
+      - {say: "нет, новые к подключению", op: compare_cards, kind: answer, no_doc: true}
+      - {say: "подключи дорогу", op: order_card, kind: card, has: ["Дорога"], not: ["Поездки"]}
+      - {say: "а что ты сделал", op: none, kind: answer, no_doc: true, has: ["Дорога||карт"]}
+    stub: true
+  - id: D-103
+    title: "Ссылки: ему же, та же сумма, вторую"
+    turns:
+      - {say: "заплати ковалёву 150,40 за ключи", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "150.40"}}
+      - {say: "и ему же ещё 20 за брелок", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "20.00"}}
+      - {say: "савицкому олегу столько же за доставку", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_savitsky_o", amount: "20.00"}}
+      - {say: "откуда комиссия?", op: none, kind: answer, no_doc: true, has: ["1,20", "21,20"]}
+    stub: true
+  - id: D-104
+    title: "Карта не та: человек просил другую — помощник признаёт и предлагает исправить"
+    turns:
+      - {say: "какая карта с кэшбэком мне выгоднее", op: compare_cards, kind: answer, no_doc: true}
+      - {say: "оформи вторую", op: order_card, kind: card, not: ["Поездки"]}
+      - {say: "я же просил поездки", op: none, kind: question, no_doc: true, has: ["Поездки"]}
+      - {say: "да, исправь", op: [order_card, cancel_document], kind: card, has: ["Поездки"]}
+    stub: true
+  - id: D-105
+    title: "Неясная часть суммы — вопрос, а не догадка"
+    turns:
+      - {say: "скинь ковалёву полторы тысячи с копейками за аренду", op: create_payment_draft, kind: question, no_doc: true}
+      - {say: "1500 рублей 70 копеек", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "1500.70"}}
+    stub: true
+  - id: D-106
+    title: "Поправка относительно прежней суммы"
+    turns:
+      - {say: "заплати ковалёву 800 за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}}
+      - {say: "добавь ещё 50", op: [create_payment_draft, cancel_document], kind: card, doc: {counterparty_id: "@kovalev", amount: "850.00"}}
+      - {say: "нет, на 20 меньше", op: [create_payment_draft, cancel_document], kind: card, doc: {counterparty_id: "@kovalev", amount: "830.00"}}
+    stub: true

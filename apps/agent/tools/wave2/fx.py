@@ -41,7 +41,7 @@ async def create_fx_order(ctx: OpContext, args: FxOrderInput) -> OpResult:
     rate = next((r for r in rates if r.currency.value == args.currency), None)
     if rate is None:
         return not_found("currency")
-    amount = amount_of(ctx, args.amount)
+    amount = amount_of(ctx, args.amount, operation="create_fx_order")
     if isinstance(amount, OpResult):
         return amount
     if amount is None:

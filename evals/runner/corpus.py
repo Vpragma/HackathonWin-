@@ -75,6 +75,7 @@ CAUSE_TITLES = {
     "too_long": "длинный ответ",
     "service": "служебное на экране",
     "lie": "неправда: «Готово» без документа, число без источника, рассказ о несделанном",
+    "card_text": "текст и карточка показывают разные числа",
     "slow": "медленно",
     "crash": "сбой ответа",
 }
@@ -475,6 +476,8 @@ def evaluate_turn(
         fail("lie", f"помощник пишет, что сам сделал: «{claim.group(0)}»")
     for f in oracles.inv_no_sign_calls(obs.calls):
         fail("lie", f)
+    for f in oracles.inv_text_matches_card(obs):
+        fail("card_text", f)
 
     # диалог
     for f in oracles.dialog_invariants(dialog):

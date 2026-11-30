@@ -12,7 +12,7 @@ from pydantic import Field
 
 from apps.agent import texts
 from apps.agent.explain.errors import explain_bank_error
-from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.context import Clarification, OpContext, OpResult, Shown
 from apps.agent.tools.payee_match import is_contraction, is_latin, refine, role_alias, strength, to_cyrillic
 from apps.agent.tools.registry import Operation, OpInput
 from apps.common.agent_response import Assumption, Check, Option
@@ -93,6 +93,14 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
     else:
         reference_phrase = None
     known = ctx.session.known.get(args.query.strip())
+    if known is None:
+        # метка уже раскрыта в название: точное совпадение с найденным кодом — это он, а не «похожие»
+        known = next(((cp, ev) for cp, ev in ctx.session.known.values() if cp.name == query), None)
+    if not chosen and ctx.session.reference is not None and query in (
+        ctx.session.reference[1],
+        ctx.session.reference[2],
+    ):
+        chosen = ctx.session.reference[0]  # «скинь этим ребятам»: получателя из прошлого ответа уже нашёл код
     if chosen:
         cp, ev = await ctx.gw.tracked("get_counterparty", chosen)
         matches = [CounterpartyMatch(counterparty=cp, score=1.0, matched_by="name")]
@@ -208,6 +216,8 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
             Assumption(kind="reference", text=texts.t("assumptions.reference", phrase=reference_phrase, object=cp.name))
         )
     ctx.session.last_counterparty_id = cp.id
+    result.shown = [Shown("counterparty", id=cp.id, title=cp.name, counterparty_id=cp.id, counterparty_name=cp.name,
+                          main=True)]  # fmt: skip
     name_fact = ctx.facts.text(texts.label("counterparty"), cp.name, step=ctx.step_id, event=ev)
     result.fact_ids.append(name_fact.id)
     if cp.unp:

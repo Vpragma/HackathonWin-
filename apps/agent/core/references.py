@@ -1,0 +1,231 @@
+"""Ссылки человека на показанное выше (docs/19, «Что починить сразу», пункты 4 и 5).
+
+«Скинь этим ребятам», «ему же», «туда же», «вторую», «последнюю», «ту же сумму», «подключи дорогу» — человек
+говорит о том, что видел в прошлом ответе. Что он видел, помнит код (`Session.shown`, `Session.focus`), и ссылку
+разбирает код до модели: вопроса человеку это не стоит, а рекомендация помощника в выборе не участвует.
+
+Здесь только разбор слов: ни банка, ни модели.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Any
+
+from apps.agent.tools.context import Shown
+from apps.agent.tools.payee_match import _distance_le1, stem_forms
+from apps.agent.tools.payee_match import normalize as norm_name
+from apps.common.money import format_amount
+
+
+@dataclass(frozen=True)
+class Reference:
+    """Что человек назвал ссылкой: получатель, сумма или строка прошлого ответа."""
+
+    phrase: str = ""
+    start: int = -1
+    end: int = -1
+    item: Shown | None = None
+
+
+def spoken(text: str) -> str:
+    """Нижний регистр, «ё» как «е», белорусские «і» и «ў» как «и» и «у». Длина строки не меняется."""
+    return (text or "").lower().replace("ё", "е").replace("і", "и").replace("ў", "у")
+
+
+# --- ссылка на получателя ------------------------------------------------------------------------------------------
+_WHO = (
+    r"(?:ребят\w*|парн\w*|товарищ\w*|людям|господам|чувак\w*|мужик\w*|деятел\w*|фирмам|конторам|друзьям|"
+    r"фирме|конторе|компании|организации|шараге|ип|ооо|контрагенту|контрагентам|поставщику|поставщикам|получателю|"
+    r"получателям|человеку|предпринимателю|челу|парню|мужику|дядьке|тетке|типу|типам|хлопцам|хлопцу|людзям)"
+)
+# «этим ребятам», «этой фирме», «тому ип», «тем же товарищам», «этому», «ему же», «туда же»
+PAYEE_REF_RE = re.compile(
+    r"(?<![а-я])(?:"
+    r"(?:вот\s+)?(?:этим|этой|этому|тем|той|тому|гэтым|гэтай|гэтаму|данному|указанному)(?:\s+(?:же|самым|самому|самой))*"
+    r"\s+" + _WHO + r"|"
+    r"(?:ему|ей|им|тому|той|тем|яму|ей)\s+ж[еэ]?(?![а-я])(?:\s+(?:самому|самым|самой))?|"
+    r"туда\s+ж[еэ]|туды\s+ж|на\s+тот\s+же\s+счет|на\s+(?:их|его|ее)\s+счет|по\s+тем\s+же\s+реквизитам|"
+    r"тому\s+самому|тем\s+самым|той\s+самой"
+    r")(?![а-я])"
+)
+# короткие местоимения: ссылка, только если в реплике действие с получателем («скинь им 300»), а имени нет
+PAYEE_PRONOUN_RE = re.compile(r"(?<![а-я])(?:этим|этому|этой|ему|ей|им|яму|туда|туды)(?![а-я])(?!\s+же)")
+# вопрос о нём же: «сколько я им заплатил», «когда платил ему», «что у него за реквизиты»
+PAYEE_ABOUT_RE = re.compile(
+    r"(?<![а-я])(?:этим\s+ребятам|этих\s+ребят|у\s+них|у\s+него|у\s+нее|с\s+ними|с\s+ним|с\s+ней|от\s+них|от\s+него|"
+    r"их|его|ее)(?![а-я])"
+)
+
+
+def payee_reference(text: str) -> Reference | None:
+    """Слова-ссылка на получателя прошлого ответа: «этим ребятам», «ему же», «туда же». Имени в них нет."""
+    low = spoken(text)
+    m = PAYEE_REF_RE.search(low)
+    if m is None:
+        return None
+    return Reference(phrase=text[m.start() : m.end()], start=m.start(), end=m.end())
+
+
+def payee_pronoun(text: str) -> Reference | None:
+    """«скинь им 300», «переведи ему ещё 20» — местоимение вместо получателя."""
+    low = spoken(text)
+    m = PAYEE_PRONOUN_RE.search(low)
+    if m is None:
+        return None
+    return Reference(phrase=text[m.start() : m.end()], start=m.start(), end=m.end())
+
+
+# --- ссылка на строку списка ---------------------------------------------------------------------------------------
+_ORDINALS = (
+    (r"перв", 0), (r"втор", 1), (r"друг", 1), (r"трет", 2), (r"четверт", 3), (r"пят", 4), (r"шест", 5),
+    (r"последн", -1), (r"апошн", -1), (r"предпоследн", -2),
+)  # fmt: skip
+_ORD_END = r"(?:ый|ий|ой|ое|ее|ая|яя|ую|юю|ому|ему|ого|его|ым|им|ом|ем|ье|ья|ью|ьей|ьему|ьего|ые|ие|ых|их)"
+_NOUN = (
+    r"(?:\s+(?:карт[ауые]|строк[ауе]|позици[юяи]|счет[ау]?|операци[юяи]|трат[ауы]|вариант\w*|пункт\w*|пакет\w*|"
+    r"депозит\w*|вклад\w*|платеж\w*|документ\w*|из\s+(?:списка|них|этих|этого)|в\s+списке|по\s+списку|сверху|снизу))?"
+)
+ORDINAL_RE = re.compile(
+    r"(?<![а-я])(?P<ord>предпоследн|последн|апошн|перв|втор|трет|четверт|пят(?=ы|у|о|а)|шест(?=о|у))"
+    + _ORD_END
+    + _NOUN
+    + r"(?![а-я])"
+)
+NUMBERED_RE = re.compile(
+    r"(?<![а-я\d])(?:номер|вариант|пункт|под\s+номером|№|no)\s*(?P<n>[1-9])(?![\d.,])"
+    r"|(?<![\d.,])(?P<n2>[1-9])\s*(?:-?(?:ю|й|я|е|ую|ый|ой|го|му))(?![а-я])"
+)
+
+
+def ordinal(text: str) -> tuple[int, int, int] | None:
+    """«вторую», «последнюю карту», «вариант 2» — номер строки (с нуля; −1 — последняя) и место в реплике."""
+    low = spoken(text)
+    m = ORDINAL_RE.search(low)
+    if m is not None:
+        stem = m.group("ord")
+        n = next(v for k, v in _ORDINALS if stem.startswith(k)) if not stem.startswith("предпосл") else -2
+        return n, m.start(), m.end()
+    m = NUMBERED_RE.search(low)
+    if m is not None:
+        return int(m.group("n") or m.group("n2")) - 1, m.start(), m.end()
+    return None
+
+
+def pick_ordinal(text: str, shown: list[Shown]) -> Reference | None:
+    got = ordinal(text)
+    if got is None or not shown:
+        return None
+    n, a, b = got
+    if n >= len(shown) or n < -len(shown):
+        return None
+    return Reference(phrase=text[a:b], start=a, end=b, item=shown[n])
+
+
+# --- названное по имени ---------------------------------------------------------------------------------------------
+_TITLE_STOP = frozenset(
+    "бизнес карта карты карту пакет услуг депозит вклад счет счёт на по за для и в с от до ооо ип чуп оао зао уп "
+    "банк плюс мебели изготовление договору подряда услуги оплата".split()
+)
+
+
+def title_words(title: str) -> list[str]:
+    """Значимые слова названия: имя в кавычках, иначе все слова, кроме общих («карта», «пакет»)."""
+    quoted = re.findall(r"[«\"„]([^»\"“]{2,60})[»\"“]", title or "")
+    source = " ".join(quoted) if quoted else title or ""
+    words = [w for w in norm_name(source).split() if len(w) >= 3 and w not in _TITLE_STOP]
+    return words or [w for w in norm_name(source).split() if len(w) >= 2]
+
+
+def same_word(a: str, b: str) -> int:
+    """Одно слово в разных падежах — 3 («дорогу» и «дорога»), начало слова — 2, опечатка в одну букву — 1, нет — 0."""
+    fa, fb = stem_forms(a), stem_forms(b)
+    if fa & fb and max(map(len, fa & fb)) >= 3:
+        return 3
+    n = 0
+    for x, y in zip(a, b, strict=False):
+        if x != y:
+            break
+        n += 1
+    short = min(len(a), len(b))
+    if n >= 4 and n >= short - 1 and abs(len(a) - len(b)) <= 3:
+        return 2
+    if n >= 5 and n == min(map(len, fa)) and len(b) > n:
+        return 2  # «стройдрев» — начало «стройдревпром»
+    close = any(_distance_le1(x, y) for x in fa for y in fb if min(len(x), len(y)) >= 4)
+    return 1 if len(a) >= 5 and len(b) >= 5 and close else 0
+
+
+def named_in(text: str, candidates: Iterable[tuple[Any, str]]) -> list[Any]:
+    """Какие из вещей назвал человек: по имени целиком или по части, в любом падеже. Кто назван полнее — тот и есть:
+    «всё включено» — пакет «Всё включено», а не каждая вещь, где есть слово «всё»."""
+    said = [w for w in norm_name(text).split() if len(w) >= 3]
+    if not said:
+        return []
+    scored: list[tuple[int, int, Any]] = []
+    for key, title in candidates:
+        words = title_words(title)
+        points = [max(same_word(s, w) for s in said) for w in words]
+        if any(points):
+            scored.append((sum(points), -len(words), key))
+    if not scored:
+        return []
+    best = max((h, n) for h, n, _ in scored)
+    return list(dict.fromkeys(k for h, n, k in scored if (h, n) == best))
+
+
+def pick_named(text: str, shown: list[Shown]) -> Reference | None:
+    """Строка прошлого ответа, которую человек назвал по имени или части имени. Назвал две — None: это вопрос."""
+    keys = named_in(text, [(i, s.title or s.counterparty_name) for i, s in enumerate(shown)])
+    if len(keys) != 1:
+        return None
+    return Reference(item=shown[keys[0]])
+
+
+# --- та же сумма ----------------------------------------------------------------------------------------------------
+SAME_AMOUNT_RE = re.compile(
+    r"(?<![а-я])(?:на\s+)?(?:ту\s+же(?:\s+самую)?\s+сумму|такую\s+же\s+сумму|столько\s+же|сколько\s+же|"
+    r"ту\s+же\s+суму|такую\s+ж\s+сумму|стольки\s+ж)(?![а-я])"
+)
+
+
+def same_amount(text: str, amount: Decimal | None) -> tuple[str, str] | None:
+    """«ту же сумму», «столько же» → сумма цифрами. Возвращает (новая реплика, слова-ссылка)."""
+    if amount is None:
+        return None
+    low = spoken(text)
+    m = SAME_AMOUNT_RE.search(low)
+    if m is None:
+        return None
+    phrase = text[m.start() : m.end()]
+    return f"{text[: m.start()]}{format_amount(amount)} BYN{text[m.end() :]}", phrase
+
+
+# --- относительная поправка: «на 20 больше», «добавь ещё 50», «вдвое меньше» ------------------------------------------
+PLUS_RE = re.compile(
+    r"(?<![а-я])(?:добавь|накинь|прибавь|увеличь\s+на|плюс|еще\s+плюс|докинь|на\s+(?P<a>[\d\s.,]+)\s*(?:byn)?\s*больше)"
+)
+MINUS_RE = re.compile(
+    r"(?<![а-я])(?:убавь|отними|вычти|уменьши\s+на|минус|сними|скинь\s+с\s+суммы|на\s+(?P<a>[\d\s.,]+)\s*(?:byn)?\s*меньше)"
+)
+DOUBLE_RE = re.compile(r"(?<![а-я])(?:вдвое|в\s+два\s+раза|в\s+2\s+раза)\s+(?P<d>больше|меньше)(?![а-я])")
+
+
+def relative_amount(text: str, amount: Decimal | None, said: list[Decimal]) -> Decimal | None:
+    """Новая сумма из поправки относительно прежней: «добавь ещё 50», «на 20 меньше», «вдвое больше»."""
+    if amount is None:
+        return None
+    low = spoken(text)
+    m = DOUBLE_RE.search(low)
+    if m:
+        return amount * 2 if m.group("d") == "больше" else (amount / 2)
+    if len(said) != 1 or said[0] <= 0:
+        return None
+    if PLUS_RE.search(low):
+        return amount + said[0]
+    if MINUS_RE.search(low):
+        return amount - said[0]
+    return None

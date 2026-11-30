@@ -13,7 +13,7 @@ from pydantic import Field
 
 from apps.agent import texts
 from apps.agent.policy.injection import scan
-from apps.agent.tools.context import OpContext, OpResult
+from apps.agent.tools.context import OpContext, OpResult, Shown
 from apps.agent.tools.periods import resolve_period
 from apps.agent.tools.registry import Operation, OpInput
 from apps.common.agent_response import Assumption
@@ -76,6 +76,7 @@ async def list_obligations(ctx: OpContext, args: ListObligationsInput) -> OpResu
                 amount=format_money(o.amount, o.currency),
             )
         )
+        result.shown.append(Shown("obligation", id=o.id, title=o.title, amount=o.amount))
         rows.append(
             {
                 "obligation_id": o.id,
@@ -174,6 +175,16 @@ async def list_incoming_invoices(ctx: OpContext, args: ListIncomingInvoicesInput
                 due_date=format_date(inv.due_date),
             )
             + (f" — {names[inv.counterparty_id]}" if names[inv.counterparty_id] else "")
+        )
+        result.shown.append(
+            Shown(
+                "invoice",
+                id=inv.id,
+                title=f"{names[inv.counterparty_id]} {inv.description or ''}".strip(),
+                counterparty_id=inv.counterparty_id,
+                counterparty_name=names[inv.counterparty_id],
+                amount=due,
+            )
         )
         rows.append(
             {

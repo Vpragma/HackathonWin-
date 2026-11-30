@@ -120,7 +120,7 @@ async def create_loan_repayment(ctx: OpContext, args: LoanRepaymentInput) -> OpR
             remaining_line(ctx, result, left)
         return document_result(ctx, result, doc, texts.t("operations.create_loan_repayment.brief",
                                                          amount=money(quote.amount)))  # fmt: skip
-    amount = amount_of(ctx, args.amount)
+    amount = amount_of(ctx, args.amount, operation="create_loan_repayment")
     if isinstance(amount, OpResult):
         return amount
     if amount is None:
@@ -228,10 +228,27 @@ def _norm(text: str) -> str:
     return (text or "").lower().replace("ё", "е").strip(" «»\"'.,")
 
 
+def named_by_human(ctx: OpContext, items: list[tuple[str, str]]) -> list[str]:
+    """Какую вещь из каталога назвал человек в этой реплике — по имени или части имени, в любом падеже; «не дорогу, а
+    обед» — «Обед». Названное человеком сильнее того, что передала модель (docs/19, пункт 4)."""
+    from apps.agent.core.dialog import after_negation
+    from apps.agent.core.references import named_in
+
+    return named_in(after_negation(ctx.session.message or ""), items)
+
+
 async def order_card(ctx: OpContext, args: OrderCardInput) -> OpResult:
     result = OpResult(keep_template=True)
     products, ev = await ctx.gw.tracked("list_card_products")
     wanted = ctx.session.resolved.get("product_id") or args.product
+    chosen = bool(ctx.session.resolved.get("product_id"))
+    named = [] if chosen else named_by_human(ctx, [(p.id, p.title) for p in products])
+    if len(named) == 1 and wanted != named[0]:
+        # человек назвал карту («подключи дорогу») — она и берётся, что бы ни советовал помощник и ни передала модель
+        ctx.log.emit("policy_check", "policy", tool="named_by_human", step=ctx.step_id, status="warning",
+                     input={"asked": named[0], "model": str(args.product or "")},
+                     result_brief="карту назвал человек: рекомендация в выборе не участвует")  # fmt: skip
+        wanted = named[0]
     product = None
     if wanted:
         low = _norm(str(wanted))
@@ -304,6 +321,9 @@ async def change_tariff_plan(ctx: OpContext, args: ChangePlanInput) -> OpResult:
     result = OpResult(keep_template=True)
     plans, ev = await ctx.gw.tracked("list_tariff_plans")
     wanted = ctx.session.resolved.get("plan_id") or args.plan
+    named = named_by_human(ctx, [(p.id, p.title) for p in plans]) if not ctx.session.resolved.get("plan_id") else []
+    if len(named) == 1:
+        wanted = named[0]  # пакет назвал человек
     plan = None
     if wanted:
         low = _norm(str(wanted))

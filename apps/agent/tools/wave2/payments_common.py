@@ -9,7 +9,7 @@ from apps.agent import texts
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.rules import rule_checks
-from apps.agent.tools.wave2.common import check, money
+from apps.agent.tools.wave2.common import balance_text, check, money
 from apps.common.bank import Account, BankError, BankErrorCode, Counterparty, PaymentDraftInput, Precheck
 from apps.common.money import q
 
@@ -60,5 +60,7 @@ def after_balance(ctx: OpContext, pre: Precheck, result: OpResult) -> Decimal:
     after = q(pre.available - pre.total_debit)
     f = ctx.facts.money(texts.label("balance_after"), after, step=ctx.step_id, event=None, source="calc")
     result.fact_ids.append(f.id)
-    result.summary_lines.append(texts.t("after_payment.balance", balance_after=money(after)))
+    result.summary_lines.append(
+        balance_text(after, amount=q(pre.total_debit - pre.fee), fee=pre.fee, total=pre.total_debit)
+    )
     return after

@@ -328,6 +328,7 @@
     "unp": "УНП",
     "amount": "Сумма платежа",
     "fee": "Комиссия банка",
+    "tariff": "Тариф банка",
     "total": "Всего спишется",
     "balance_after": "Останется на счёте",
     "shortfall": "Не хватает",
@@ -456,6 +457,20 @@
     "read_invoice_file": "Счёт из файла"
   },
   "step_results": {
+    "largest_line": "{amount}, {counterparty}, {date}. Назначение: «{purpose}».",
+    "largest_line_plain": "{amount}, {counterparty}, {date}.",
+    "largest_debit": "Самая крупная трата с {date_from} по {date_to}:",
+    "largest_credit": "Самое крупное поступление с {date_from} по {date_to}:",
+    "largest_any": "Самая крупная операция с {date_from} по {date_to}:",
+    "smallest_debit": "Самая маленькая трата с {date_from} по {date_to}:",
+    "smallest_credit": "Самое маленькое поступление с {date_from} по {date_to}:",
+    "smallest_any": "Самая маленькая операция с {date_from} по {date_to}:",
+    "largest_debit_many": "Самые крупные траты с {date_from} по {date_to} — {count}:",
+    "largest_credit_many": "Самые крупные поступления с {date_from} по {date_to} — {count}:",
+    "largest_any_many": "Самые крупные операции с {date_from} по {date_to} — {count}:",
+    "smallest_debit_many": "Самые маленькие траты с {date_from} по {date_to} — {count}:",
+    "smallest_credit_many": "Самые маленькие поступления с {date_from} по {date_to} — {count}:",
+    "smallest_any_many": "Самые маленькие операции с {date_from} по {date_to} — {count}:",
     "list_accounts": "Получил список счетов. Счетов: {count}.",
     "get_balance": "{account}: доступно {available}.",
     "list_transactions": "Посмотрел выписку с {date_from} по {date_to}. Операций: {count}.",
@@ -526,6 +541,7 @@
   "after_payment": {
     "title": "Что будет после платежа",
     "balance": "На счёте останется {balance_after}.",
+    "breakdown": "Сумма {amount} + комиссия банка {fee} = спишется {total}. На счёте останется {balance_after}.",
     "obligation_enough": "Хватит и на «{obligation}»: {amount} до {due_date}.",
     "obligation_short": "На «{obligation}» ({amount} до {due_date}) не хватит {shortfall}, если не будет поступлений.",
     "no_obligations": "До {date} обязательных платежей в календаре нет."
@@ -541,7 +557,22 @@
   "clarify": {
     "why_payment": "Для платежа я не выбираю наугад: ошибка стоила бы денег.",
     "other": "Напишу сам",
+    "ambiguous": {
+      "_about": "Двоякие слова: один вопрос с двумя вариантами, вместо ответа наугад (docs/19).",
+      "why": "Это можно понять двумя способами.",
+      "cards": {
+        "question": "Показать ваши карты или новые, которые можно оформить?",
+        "own": "Мои карты",
+        "new": "Новые, к оформлению"
+      },
+      "credits": {
+        "question": "Показать ваш кредит или предложения банка?",
+        "own": "Мой кредит",
+        "new": "Предложения банка"
+      }
+    },
     "counterparty": {
+      "question_shown": "Кого из них вы имеете в виду?",
       "question": "Нашёл несколько похожих контрагентов. Кому платим?",
       "why": "Названия похожи, а для платежа я не выбираю наугад.",
       "option": "{counterparty}, УНП {unp}",
@@ -556,6 +587,8 @@
       "option_invoice": "{amount} — по счёту № {invoice_number}",
       "option_other": "Другая сумма",
       "question_purpose": "Сколько и за что перевести получателю {counterparty}?",
+      "question_kopecks": "«{words}» — назовите сумму точно, с копейками.",
+      "question_poltina": "«{words}» — какая сумма?",
       "question_fx": "Сумма названа в валюте — {amount}, а платёж получателю {counterparty} идёт в BYN. Сколько перевести?",
       "option_fx": "Пересчитать по курсу банка: {byn} за {amount}",
       "option_byn": "Напишу сумму в BYN",
@@ -697,8 +730,38 @@
     "again": "Не понял ответ. {question}",
     "amount_changed": "Сумму изменил: {amount}."
   },
+  "about_doc": {
+    "_about": "Ответы на вопросы о только что подготовленном документе (docs/19): «почему 229,20», «что ты сделал», «я просил другое». Числа — из полей документа банка.",
+    "breakdown": "Сумма {amount} + комиссия банка {fee} = спишется {total}.",
+    "no_fee": "Комиссии нет: спишется ровно {total}.",
+    "fee_reason": "Комиссия — по тарифу банка «{tariff}».",
+    "fee_plain": "Комиссию берёт банк по тарифу.",
+    "what": "{kind} № {number}: {what}.",
+    "what_purpose": "{kind} № {number}: {what}. Назначение: «{purpose}».",
+    "payee_line": "Получатель — {payee}, сумма {amount}.",
+    "purpose_line": "Назначение: «{purpose}».",
+    "account_line": "Списание со счёта «{account}».",
+    "see_card": "Все поля — в карточке документа № {number}.",
+    "state_DRAFT": "Не подписан: деньги не списаны. Подписать или отменить можно в карточке.",
+    "state_AWAITING_SIGNATURE": "Не подписан: деньги не списаны. Подписать или отменить можно в карточке.",
+    "state_SIGNED": "Вы его подписали, банк обрабатывает.",
+    "state_ACCEPTED": "Вы его подписали, банк обрабатывает.",
+    "state_EXECUTED": "Вы его подписали, банк исполнил.",
+    "state_CANCELLED": "Отменён: деньги не списаны.",
+    "state_other": "Что с ним сейчас — в карточке документа.",
+    "mismatch": "Вы просили {asked}, а я подготовил {amount} — моя ошибка. Исправить?",
+    "mismatch_product": "Вы просили «{wanted}», а я подготовил «{was}» — моя ошибка. Исправить?",
+    "mismatch_why": "В документе не то, что вы назвали. Прежний черновик отменю и подготовлю новый, подписать его можете только вы.",
+    "same_product": "В документе «{product}» — то, что вы назвали.",
+    "fix": "Исправить на {amount}",
+    "keep": "Оставить {amount}",
+    "fix_product": "Исправить на «{product}»",
+    "keep_product": "Оставить «{product}»",
+    "kept": "Хорошо, оставил как есть."
+  },
   "assumptions": {
     "title": "Что я предположил",
+    "reference_amount": "«{phrase}» понял как {amount} — сумму из прошлого ответа.",
     "period": "«{phrase}» понял как период с {date_from} по {date_to}.",
     "period_day": "«{phrase}» понял как {date}.",
     "today": "Сегодня {date}.",

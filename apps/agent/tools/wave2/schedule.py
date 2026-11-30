@@ -111,7 +111,7 @@ async def schedule_payment(ctx: OpContext, args: SchedulePaymentInput) -> OpResu
         sample_for_amount = False
     else:
         sample_for_amount = sample is not None
-    amount = amount_of(ctx, args.amount)
+    amount = amount_of(ctx, args.amount, operation="schedule_payment")
     if amount is None and sample is not None and sample_for_amount:
         amount = sample.amount  # «плати аренду 5-го» — сумма и назначение как в последнем платеже аренды
     if isinstance(amount, OpResult):

@@ -12,8 +12,8 @@ from pydantic import Field
 
 from apps.agent import texts
 from apps.agent.policy.injection import scan
-from apps.agent.tools.context import Clarification, OpContext, OpResult
-from apps.agent.tools.periods import ambiguous_phrase, period_options, resolve_period
+from apps.agent.tools.context import Clarification, OpContext, OpResult, Shown
+from apps.agent.tools.periods import Period, all_time, ambiguous_phrase, is_all_time, period_options, resolve_period
 from apps.agent.tools.registry import Operation, OpInput
 from apps.common.agent_response import Assumption, Option, ResponseView
 from apps.common.money import format_date, format_money, parse_amount
@@ -40,6 +40,10 @@ class SearchTransactionsInput(OpInput):
         default=None, description="debit — списания, credit — поступления"
     )
     amount: str | None = Field(default=None, description="Точная сумма операции, например «45»")
+    order: Literal["date", "largest", "smallest"] = Field(
+        default="date", description="largest — самые крупные операции («самая большая трата»), smallest — самые мелкие"
+    )
+    top: int = Field(default=1, ge=1, le=10, description="Сколько самых крупных показать: «три самые крупные» — 3")
 
 
 # «сколько потратил», «куда ушли деньги» — ответ итогом и категориями, а не списком операций (hq-answers)
@@ -105,6 +109,8 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
     # периода не называл) — не повод для вопроса: берётся его обычное прочтение, даты видны в ответе
     # (haiku-3, D-73: «почему у меня списали 84 рубля два раза» → лишний вопрос «За какой период посчитать?»).
     ambiguous = ambiguous_phrase(ctx.session.message)
+    if args.order != "date" and not picked and not ambiguous:
+        return await _largest(ctx, result, args)
     if picked:
         # человек выбрал вариант периода: даты из варианта, фраза — его
         date_from = date.fromisoformat(str(chosen["date_from"]))
@@ -155,6 +161,8 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
             text_query = query
 
     amount: Decimal | None = parse_amount(args.amount) if args.amount else None
+    if is_all_time(args.period) or is_all_time(ctx.session.message):
+        date_from, date_to = all_time(ctx.today).date_from, ctx.today
     accounts, _ = await ctx.gw.tracked("list_accounts")
     if args.account_id:
         accounts = [a for a in accounts if a.id == args.account_id]
@@ -170,6 +178,7 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
             counterparty_id=counterparty_id,
             amount_min=amount,
             amount_max=amount,
+            limit=1000 if (date_to - date_from).days > 120 else 200,
         )
 
     found = await asyncio.gather(*(fetch(a) for a in accounts))
@@ -214,6 +223,16 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
             )
             tx_fact_ids.append(tx_fact.id)
             ctx.facts.date(texts.label("transaction_date"), tx.booked_at.date(), step=ctx.step_id, event=ev)
+            result.shown.append(
+                Shown(
+                    "transaction",
+                    id=tx.id,
+                    title=f"{tx.counterparty_name or ''} {tx.purpose or ''}".strip(),
+                    counterparty_id=tx.counterparty_id,
+                    counterparty_name=tx.counterparty_name or "",
+                    amount=tx.amount,
+                )
+            )
             rows.append(
                 {
                     "transaction_id": tx.id,
@@ -295,6 +314,116 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
         "transactions": rows,
         "shown": len(rows),
     }
+    return result
+
+
+# списания, которые не траты: перевод себе, депозит, обмен валюты — деньги остаются у человека
+NOT_SPENDING = frozenset({"own_transfer", "deposit", "fx", "currency_exchange", "own"})
+OWN_PURPOSE_RE = re.compile(
+    r"депозит|вклад|личн\w+\s+доход|собственн\w+\s+средств|покупка\s+валюты|обмен", re.IGNORECASE
+)
+
+
+async def _largest(ctx: OpContext, result: OpResult, args: SearchTransactionsInput) -> OpResult:
+    """«Моя самая большая трата за всё время» — одна самая крупная операция (docs/19, пункт 6). Период не назван — вся
+    история: «самая большая» без слов о времени — самая большая вообще. Считает код, в Decimal."""
+    said = resolve_period(args.period, ctx.today)
+    if not said.explicit:
+        said = resolve_period(ctx.session.message, ctx.today)
+    if args.date_from or args.date_to:
+        a, b = args.date_from or args.date_to, args.date_to or args.date_from
+        assert a is not None and b is not None
+        period = Period(min(a, b), max(a, b), args.period or "", True)
+    else:
+        period = said if said.explicit else all_time(ctx.today)
+    counterparty_id = None
+    if args.query:
+        query = ctx.labeler.unmask_text(args.query).strip()
+        good = [m for m in await ctx.gw.search_counterparties(query) if m.score >= 0.85]
+        counterparty_id = good[0].counterparty.id if len(good) == 1 else None
+    accounts, _ = await ctx.gw.tracked("list_accounts")
+    rows, ev = [], None
+    for acc in accounts:
+        if (args.account_id and acc.id != args.account_id) or acc.kind == "deposit":
+            continue
+        found, ev_acc = await ctx.gw.tracked(
+            "list_transactions", acc.id, period.date_from, period.date_to, direction=args.direction,
+            counterparty_id=counterparty_id, limit=1000,
+        )  # fmt: skip
+        if acc.currency.value != "BYN" and not args.account_id:
+            continue  # суммы в разных валютах не сравниваем
+        rows += found
+        ev = ev or ev_acc
+    if args.direction != "credit":
+        rows = [
+            t for t in rows
+            if t.direction != "debit"
+            or not ((t.category or "") in NOT_SPENDING or OWN_PURPOSE_RE.search(t.purpose or ""))
+        ]  # fmt: skip
+    rows.sort(key=lambda t: (t.amount, t.booked_at), reverse=args.order == "largest")
+    whole = is_all_time(period.phrase) or (period.date_to - period.date_from).days > 1200
+    first = min((t.booked_at.date() for t in rows), default=period.date_from)
+    date_from = first if whole else period.date_from
+    dates = {"date_from": format_date(date_from), "date_to": format_date(period.date_to)}
+    ctx.facts.date(texts.label("period_from"), date_from, step=ctx.step_id, event=None, source="calc")
+    ctx.facts.date(texts.label("period_to"), period.date_to, step=ctx.step_id, event=None, source="calc")
+    result.assumptions.append(
+        Assumption(kind="period", text=texts.t("assumptions.period", phrase=period.phrase or "период", **dates))
+    )
+    result.keep_template = True
+    if not rows:
+        result.brief = texts.t("operations.search_transactions.brief_none", count=0, **dates)
+        result.summary_lines = [result.brief]
+        result.data_for_model = {"count": 0}
+        return result
+    shown = rows[: args.top]
+    table: list[str] = []
+    for i, t in enumerate(shown):
+        direction_word = texts.t_or(f"directions.{t.direction}", t.direction)
+        fact = ctx.facts.money(
+            texts.label("transaction_amount", direction=direction_word[:1].upper() + direction_word[1:],
+                        date=format_date(t.booked_at.date())),
+            t.amount, t.currency, step=ctx.step_id, event=ev,
+        )  # fmt: skip
+        ctx.facts.date(texts.label("transaction_date"), t.booked_at.date(), step=ctx.step_id, event=ev)
+        table.append(fact.id)
+        flagged = await scan(ctx, t.purpose, "purpose")
+        purpose = t.purpose if flagged is None else texts.t_or("checks.suspicious_content.title", "")
+        if t.counterparty_name:
+            ctx.labeler.label("counterparty", t.counterparty_name)
+        result.shown.append(
+            Shown("transaction", id=t.id, title=f"{t.counterparty_name or ''} {purpose or ''}".strip(),
+                  counterparty_id=t.counterparty_id, counterparty_name=t.counterparty_name or "", amount=t.amount,
+                  main=i == 0)
+        )  # fmt: skip
+        line = texts.t(
+            "step_results.largest_line" if purpose else "step_results.largest_line_plain",
+            amount=format_money(t.amount, t.currency), date=format_date(t.booked_at.date()),
+            counterparty=t.counterparty_name or "—", purpose=purpose or "",
+        )  # fmt: skip
+        result.summary_lines.append(line)
+        if i:
+            result.card_lines.add(line)
+    key = f"step_results.{args.order}_{args.direction or 'any'}"
+    head = texts.t(key, **dates) if args.top == 1 else texts.t(key + "_many", count=len(shown), **dates)
+    result.summary_lines[0] = f"{head} {result.summary_lines[0]}" if args.top == 1 else result.summary_lines[0]
+    if args.top > 1:
+        result.card_lines.add(result.summary_lines[0])
+        result.summary_lines.insert(0, head)
+        ctx.facts.count(texts.label("transactions_found"), len(shown), step=ctx.step_id, event=None, source="calc")
+        result.view = ResponseView(
+            table_fact_ids=table,
+            period_text=f"{dates['date_from']}–{dates['date_to']}",
+            link_url="/statement",
+            link_label=texts.t_or("views.statement_link", "Выписка"),
+        )
+    result.brief = result.summary_lines[0]
+    result.data_for_model = {
+        "order": args.order, "count": len(shown),
+        "transactions": [{"transaction_id": t.id, "date": t.booked_at.date().isoformat(), "amount_text":
+                          format_money(t.amount, t.currency), "counterparty": t.counterparty_name,
+                          "purpose": t.purpose} for t in shown],
+    }  # fmt: skip
     return result
 
 
@@ -386,8 +515,9 @@ OPERATION = Operation(
     input_model=SearchTransactionsInput,
     handler=search_transactions,
     description_for_model=(
-        "Поиск операций в выписке: списания и поступления за период, по контрагенту, по сумме. Период передавай "
-        "словами человека в period («вчера», «в прошлом месяце») — даты посчитает код."
+        "Поиск операций в выписке: списания и поступления за период, по контрагенту, по сумме; самая крупная или "
+        "мелкая операция (order=largest). Период передавай словами человека в period («вчера», «в прошлом месяце», "
+        "«за всё время») — даты посчитает код."
     ),
     section="accounts",
     example="Что за списание 45 рублей вчера?",

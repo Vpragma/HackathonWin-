@@ -13,7 +13,7 @@ from typing import Any
 
 from apps.agent import texts
 from apps.agent.tools.context import OpContext
-from apps.agent.tools.periods import Period
+from apps.agent.tools.periods import Period, all_time, is_all_time
 from apps.agent.tools.wave2.common import period_of
 from apps.common import moneylogic as ml
 from apps.common.money import Currency, format_date, format_money
@@ -101,6 +101,9 @@ def money_period(ctx: OpContext, phrase: str | None, date_from: date | None, dat
     """Период для отчётов по деньгам: «за три месяца», «за полгода», «с лета», «с марта» — календарными месяцами;
     остальное разбирает общий разбор периодов. Не сказано — последние `default_months` месяцев, как допущение."""
     today = ctx.today
+    if is_all_time(phrase) or is_all_time(ctx.session.message):
+        # «за всё время» — весь срок данных, какие бы даты ни передала модель
+        return all_time(today)
     if date_from or date_to:
         return period_of(ctx, phrase, date_from, date_to)
     low = _norm(phrase or "")

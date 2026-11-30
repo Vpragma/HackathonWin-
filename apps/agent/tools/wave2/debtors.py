@@ -7,7 +7,7 @@ from datetime import date
 from pydantic import Field
 
 from apps.agent import texts
-from apps.agent.tools.context import OpContext, OpResult
+from apps.agent.tools.context import OpContext, OpResult, Shown
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import money, period_assumption, period_of, set_view, sum_money, wlabel, wt
 from apps.common.money import format_date
@@ -49,6 +49,9 @@ async def list_debtors(ctx: OpContext, args: ListDebtorsInput) -> OpResult:
         f = ctx.facts.money(wlabel("debt_line", counterparty=names[inv.counterparty_id], invoice_number=inv.number),
                             rest, inv.currency, step=step, event=ev)  # fmt: skip
         result.fact_ids.append(f.id)
+        result.shown.append(Shown("debtor", id=inv.id, title=names[inv.counterparty_id], amount=rest,
+                                  counterparty_id=inv.counterparty_id,
+                                  counterparty_name=names[inv.counterparty_id]))  # fmt: skip
         mark = wt("steps.overdue_mark") if inv.status == "overdue" or inv.due_date < ctx.today else ""
         result.summary_lines.append(wt("steps.debtor_line", counterparty=names[inv.counterparty_id],
                                        amount=money(rest, inv.currency), invoice_number=inv.number,

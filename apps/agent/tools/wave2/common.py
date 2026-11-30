@@ -17,7 +17,7 @@ from typing import Any
 from apps.agent import texts
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import Clarification, OpContext, OpResult
-from apps.agent.tools.periods import Period, resolve_period
+from apps.agent.tools.periods import Period, all_time, is_all_time, resolve_period
 from apps.common.agent_response import Assumption, Check, Option
 from apps.common.bank import (
     Account,
@@ -28,7 +28,7 @@ from apps.common.bank import (
     DocumentDraftInput,
     PaymentDraftInput,
 )
-from apps.common.money import Currency, format_date, format_money, parse_amount, q
+from apps.common.money import Currency, format_amount, format_date, format_money, parse_amount, q
 
 DRAFT_TEXTS = Path(__file__).with_name("texts_draft.json")
 D = Decimal
@@ -131,6 +131,8 @@ def clarify(topic: str, key: str, options: list[Option], operation: str, **value
 # --- период ---------------------------------------------------------------------------------------------------
 def period_of(ctx: OpContext, phrase: str | None, date_from: date | None, date_to: date | None,
               default_days: int = 30) -> Period:  # fmt: skip
+    if is_all_time(phrase) or is_all_time(ctx.session.message):
+        return all_time(ctx.today)
     if date_from or date_to:
         a = date_from or date_to
         b = date_to or date_from
@@ -152,10 +154,27 @@ def period_assumption(result: OpResult, period: Period) -> None:
         date_to=format_date(period.date_to))))  # fmt: skip
 
 
+def clarify_unsure(ctx: OpContext, found: Any, operation: str) -> OpResult:
+    """Сумма названа не до конца («300 рублей с копейками») или двояко («сотку с полтиной»): один вопрос."""
+    for value in found.choices:
+        ctx.facts.money(texts.label("amount"), value, step=ctx.step_id, event=None, source="user")
+    options = [Option(id=f"o{i}", label=money(v), payload={"amount": f"{v:.2f}"})
+               for i, v in enumerate(found.choices, start=1)]  # fmt: skip
+    key = "clarify.amount.question_poltina" if found.choices else "clarify.amount.question_kopecks"
+    question = texts.t(key, words=found.text.strip())
+    if options:
+        options.append(Option(id="other", label=texts.t("clarify.amount.option_other"), payload={"action": "other"}))
+    return OpResult(status="clarification", brief=question, clarification=Clarification(
+        topic="amount", question=question, reason=texts.t("clarify.amount.why"), options=options,
+        operation=operation))  # fmt: skip
+
+
 def amount_of(ctx: OpContext, raw: str | None, *, allow_zero: bool = False,
-              resolved_key: str | None = "amount") -> Decimal | None | OpResult:  # fmt: skip
+              resolved_key: str | None = "amount", operation: str = "") -> Decimal | None | OpResult:  # fmt: skip
     """Сумма из слов человека. Нет — None (вопрос задаст операция). Не сумма или не больше нуля — ошибка."""
     value = (ctx.session.resolved.get(resolved_key) if resolved_key else None) or raw
+    if ctx.session.unsure_amount is not None and not (resolved_key and ctx.session.resolved.get(resolved_key)):
+        return clarify_unsure(ctx, ctx.session.unsure_amount, operation)  # «с копейками» — сколько, не сказано
     if value in (None, ""):
         return None
     amount = parse_amount(str(value))
@@ -168,6 +187,8 @@ def amount_of(ctx: OpContext, raw: str | None, *, allow_zero: bool = False,
 async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) -> Counterparty | OpResult:
     """Получатель по id, метке или названию. Несколько похожих — вопрос с вариантами (Р-09), не угадываем."""
     value = ctx.session.resolved.get("counterparty_id") or raw or ctx.session.last_counterparty_id
+    if ctx.session.reference is not None and not ctx.session.resolved.get("counterparty_id"):
+        value = ctx.session.reference[0]  # «выставь этим ребятам счёт»: получателя назвал человек ссылкой
     if not value:
         return not_found("counterparty")
     value = ctx.labeler.unmask_text(str(value)).strip()
@@ -325,11 +346,26 @@ async def funds_or_error(ctx: OpContext, account: Account, total: Decimal, resul
     return q(bal.available - total)
 
 
-def remaining_line(ctx: OpContext, result: OpResult, after: Decimal, currency: Currency | str = Currency.BYN) -> None:
-    """Строка «На счёте останется …» — как у платежа контрагенту."""
+def balance_text(after: Decimal, currency: Currency | str = Currency.BYN, *, amount: Decimal | None = None,
+                 fee: Decimal | None = None, total: Decimal | None = None) -> str:  # fmt: skip
+    """«Сумма 228,50 + комиссия банка 1,20 = спишется 229,70 BYN. На счёте останется …» — те же числа, что в карточке
+    подписи (docs/19, пункт 2). Комиссии нет — только остаток: спишется ровно названная сумма."""
+    if amount is not None and fee is not None and fee > 0:
+        return texts.t("after_payment.breakdown", amount=format_amount(amount), fee=format_amount(fee),
+                       total=money(total if total is not None else q(amount + fee), currency),
+                       balance_after=money(after, currency))  # fmt: skip
+    return texts.t("after_payment.balance", balance_after=money(after, currency))
+
+
+def remaining_line(ctx: OpContext, result: OpResult, after: Decimal, currency: Currency | str = Currency.BYN,
+                   doc: Document | None = None) -> None:  # fmt: skip
+    """Строка «На счёте останется …» — как у платежа контрагенту; с документом — и разбор «сумма + комиссия»."""
     f = ctx.facts.money(texts.label("balance_after"), after, currency, step=ctx.step_id, event=None, source="calc")
     result.fact_ids.append(f.id)
-    result.summary_lines.append(texts.t("after_payment.balance", balance_after=money(after, currency)))
+    amount = doc.amount if doc is not None else None
+    fee = doc.fee if doc is not None else None
+    total = doc.total_debit if doc is not None else None
+    result.summary_lines.append(balance_text(after, currency, amount=amount, fee=fee, total=total))
 
 
 def bank_error_result(err: BankError, **values: Any) -> OpResult:

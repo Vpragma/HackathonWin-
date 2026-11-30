@@ -119,7 +119,7 @@ async def create_payment_batch(ctx: OpContext, args: PaymentBatchInput) -> OpRes
                    count=len(items))  # fmt: skip
     result.summary_lines.insert(0, wt("briefs.batch_total", amount=money(total), fee=money(doc.fee),
                                       total=money(debit)))  # fmt: skip
-    remaining_line(ctx, result, q(bal.available - debit))
+    remaining_line(ctx, result, q(bal.available - debit), doc=doc)
     result.data_for_model = {"count": len(items), "total": f"{total:.2f}", "excluded": len(excluded),
                              "budget": f"{budget:.2f}"}  # fmt: skip
     return document_result(ctx, result, doc, brief, head=head)

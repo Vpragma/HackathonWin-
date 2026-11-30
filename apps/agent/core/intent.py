@@ -334,9 +334,14 @@ NOT_AMOUNT_RE = re.compile(
 
 def user_amounts(text: str) -> list[Decimal]:
     """Суммы, которые человек назвал словами реплики: номера, даты и проценты не в счёт."""
+    from apps.agent.core.money_words import MONEY_NEXT, NOT_MONEY_NEXT
+
     cleaned = NOT_AMOUNT_RE.sub(" ", text or "")
     out: list[Decimal] = []
     for m in USER_AMOUNT_RE.finditer(cleaned):
+        tail = cleaned[m.end() :]
+        if NOT_MONEY_NEXT.match(tail) and not MONEY_NEXT.match(tail):
+            continue  # «за 2 месяца», «3 стула», «15 числа», «25 ноября» — не суммы
         whole = re.sub(r"[ \u00a0]", "", m.group(2))
         frac = m.group(3) or "0"
         try:
@@ -384,6 +389,9 @@ SEND_OTHER_RE = re.compile(
 )
 
 
+DOT_THOUSANDS_RE = re.compile(r"(?<![\d.,])\d{1,3}(?:\.\d{3})+,\d{2}(?!\d)")
+
+
 def _plain(value: Decimal) -> str:
     return f"{value:.2f}".removesuffix(".00") if value == value.to_integral_value() else f"{value:.2f}"
 
@@ -396,28 +404,56 @@ def normalize_money(text: str, *, about_money: bool = False) -> tuple[str, list[
     деньгах: рядом слово «рублей» или в реплике просьба заплатить. Что понято из слов — возвращаем отдельно:
     человек увидит это в «Предположил».
     """
-    from apps.agent.core.money_words import Found, find_amounts, is_money_context, plain_kopecks
+    from apps.agent.core.money_words import is_money_context
 
-    out = text or ""
+    out = DOT_THOUSANDS_RE.sub(lambda m: m.group(0).replace(".", ""), text or "")  # «1.250,50» → «1250,50»
     notes: list[tuple[str, Decimal]] = []
     low = spoken(out)
     # о деньгах ли речь: просьба заплатить в самой реплике или ответ на вопрос «сколько?» (about_money)
-    money_talk = about_money or bool(PAY_RE.search(low) or SEND_RE.search(low))
+    money_talk = about_money or bool(PAY_RE.search(low) or SEND_RE.search(low) or MOVE_MONEY_RE.search(low))
 
     # Суммы словами и сокращениями — разборщик money_words: «две с половиной тысячи», «тыщу двести», «2,5 тыс»,
-    # «1.5к», «косарь», «800 рублей 50 копеек». Заменяем с конца, чтобы не сбить позиции.
-    found = [f for f in plain_kopecks(out) + find_amounts(out) if is_money_context(out, f, money_talk)]
-    found.sort(key=lambda f: f.start)
-    picked: list[Found] = []
-    for f in found:
-        if picked and f.start < picked[-1].end:
-            continue  # пересечение: «800 рублей 50 копеек» уже взято целиком
-        picked.append(f)
+    # «1.5к», «косарь», «228 рублей и ещё пол рубля». Заменяем с конца, чтобы не сбить позиции.
+    found = [f for f in _money_found(out) if f.unsure is None and is_money_context(out, f, money_talk)]
+    strong = [f for f in found if not f.weak]
+    picked = strong or ([] if _plain_numbers(out, found) else found)
     for f in reversed(picked):
-        out = out[: f.start] + _plain(f.value) + out[f.end :]
+        value = _plain(f.value)
+        if re.search(r"руб|коп|капе|byn|(?<![а-яё])р(?![а-яё])", f.text, re.IGNORECASE):
+            value += " BYN"
+        out = out[: f.start] + value + out[f.end :]
     notes.extend((f.text, f.value) for f in picked)
     out = CURRENCY_RE.sub(lambda m: f"{m.group('num')} BYN", out)
     return out, notes
+
+
+def _money_found(text: str) -> list[Any]:
+    """Суммы реплики (money_words), кроме номеров и дат: «счёт 418», «№ 77» — не суммы."""
+    from apps.agent.core.money_words import find_money
+
+    blocked = [m.span() for m in NOT_AMOUNT_RE.finditer(text or "")]
+    out = []
+    for f in find_money(text or ""):
+        if any(a < f.end and f.start < b for a, b in blocked) and not f.money:
+            continue
+        out.append(f)
+    return out
+
+
+def _plain_numbers(text: str, found: list[Any]) -> bool:
+    """Есть ли в реплике сумма цифрами вне найденных выражений: тогда «две штуки» — это штуки, а не тысячи."""
+    spans = [(f.start, f.end) for f in found]
+    cleaned = NOT_AMOUNT_RE.sub(lambda m: " " * len(m.group(0)), text or "")
+    for m in USER_AMOUNT_RE.finditer(cleaned):
+        if not any(a <= m.start() < b for a, b in spans):
+            return True
+    return False
+
+
+def unsure_amount(text: str) -> Any | None:
+    """Сумма, часть которой не названа или двояка: «полторы тысячи с копейками», «сотку с полтиной». Её не угадывает
+    ни модель, ни код: операция задаст вопрос (Р-09)."""
+    return next((f for f in _money_found(text) if f.unsure is not None), None)
 
 
 # --- ответ человека на заданный вопрос ------------------------------------------------------------------------

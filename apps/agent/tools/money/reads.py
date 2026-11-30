@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 from pydantic import Field
 
 from apps.agent import texts
-from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.context import Clarification, OpContext, OpResult, Shown
 from apps.agent.tools.money.common import (
     Z,
     cap,
@@ -295,6 +295,10 @@ async def analyze_spending(ctx: OpContext, args: AnalyzeSpendingInput) -> OpResu
             result.summary_lines.append(line)
             result.card_lines.add(line)  # та же строка — столбец графика
             bars.append(ChartBar(key=g.key, bar_label=title, fact_id=f.id, delta_fact_id=share.id))
+            if args.group_by == "counterparty":
+                # «скинь этим ребятам» после «кому плачу больше всего» — первая строка, о ней и ответ
+                result.shown.append(Shown("counterparty", title=title, counterparty_name=g.key, amount=g.amount,
+                                          main=g is top))  # fmt: skip
         chart = ViewChart(kind="bars", title_text=mt(f"spending.chart_{args.group_by}", **dates), bars=bars)
     result.view = _view(ctx, head.id, table, f_total.id if not cats else None, (a, b), chart=chart,
                         link_url="/analytics", link_label=mt("links.analytics"))  # fmt: skip
@@ -608,6 +612,8 @@ async def compare_cards(ctx: OpContext, args: CompareCardsInput) -> OpResult:
             ))  # fmt: skip
         bars.append(ChartBar(key=o.product.id, bar_label=o.product.title, fact_id=f_year.id,
                              tone="up" if o.net_year > 0 else "down"))  # fmt: skip
+        result.shown.append(Shown("card_product", id=o.product.id, title=o.product.title, amount=o.net_year,
+                                  main=is_best))  # fmt: skip
     if best is None:
         result.summary_lines.append(mt("cards.no_products"))
     elif best.net_year > 0:

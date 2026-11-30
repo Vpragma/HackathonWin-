@@ -1,0 +1,973 @@
+"""Разговор как у живого человека: что код понимает по сказанному и показанному раньше (docs/19, раздел «Что починить
+сразу»). Оркестратор зовёт эти функции до модели; ответ или вызов операции делает код — модель в них не участвует.
+
+1. Вопрос о только что подготовленном документе («почему 229,20», «откуда комиссия», «что ты сделал»,
+   «я просил 228,50») — ответ из полей документа; расхождение с просьбой называется прямо и предлагается исправить.
+2. Двоякие слова («какие карты доступны» — свои или новые) — один вопрос с двумя вариантами.
+3. «Самая большая трата» — одна операция, а не получатель с наибольшей суммой.
+4. Названное и показанное («дорогу», «вторую», «этим ребятам») берётся кодом; рекомендация в выборе не участвует.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import TYPE_CHECKING, Any
+
+from apps.agent import texts
+from apps.agent.core import intent, references
+from apps.agent.llm.base import ToolCall
+from apps.agent.tools.context import Clarification, Shown
+from apps.agent.tools.money.common import short_title
+from apps.common.agent_response import Assumption, Option
+from apps.common.bank import EDITABLE_STATUSES, BankError, Document
+from apps.common.money import format_amount, format_money, q
+from apps.common.operations import RiskClass
+
+if TYPE_CHECKING:
+    from apps.agent.core.orchestrator import Orchestrator, Run
+
+S = references.spoken
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 1. вопрос о только что подготовленном документе
+# ---------------------------------------------------------------------------------------------------------------------
+_WHY = r"(?:почему|откуда|с\s+чего|зачем|за\s+что|отчего|чего\s+это|чаму|адкуль)"
+WHY_MONEY_RE = re.compile(
+    r"(?<![а-я])" + _WHY + r"(?![а-я])(?:.{0,40}?(?:столько|сумм|комисси|спис|спиш|больше|меньше|больш|лишн|так\s+мало|"
+    r"так\s+много|разниц|взял|взялась|взялись|бер[её]т|\d)|\s*\??$)"
+)
+FEE_RE = re.compile(r"(?<![а-я])(?:комисси\w*|камiси\w*|камиси\w*)(?![а-я])")
+WHAT_DONE_RE = re.compile(
+    r"(?<![а-я])(?:что|чего|што|че|чё)\s+(?:ты|вы)\s+(?:мне\s+|там\s+|тут\s+|сейчас\s+)?(?:сделал|"
+    r"подготовил|создал|оформил|"
+    r"натворил|сформировал|зробил|зрабил|наделал)\w*|(?:что|че)\s+(?:там\s+)?(?:получилось|вышло|"
+    r"подготовлено|в\s+итоге)"
+    r"(?![а-я])|(?:ты|вы)\s+(?:что|чего|че)\s+(?:сделал|подготовил|создал|натворил)\w*|что\s+это\s+(?:за\s+(?:документ|"
+    r"плат[её]ж|платежка|заявка|сумма|черновик)|такое|было)"
+)
+WHAT_SUM_RE = re.compile(
+    r"(?<![а-я])(?:что|шо)\s+за\s+(?:\d|сумм|комисси|списани|цифр|числ|разниц|деньг|\+)"
+    r"|(?:сколько|скольки)\s+(?:в\s+итоге\s+)?(?:спишется|спишут|списывается|спишешь|уйдет|снимут|"
+    r"снимется|всего\s+спиш)"
+    r"|(?:итого|всего)\s+сколько|из\s+чего\s+(?:сложил|состоит|складыва)"
+)
+FIELD_RE = re.compile(
+    r"(?<![а-я])(?:какое\s+(?:там\s+|у\s+него\s+)?назначени\w*|за\s+что\s+(?:этот\s+)?плат[её]ж|"
+    r"кому\s+(?:это|он|этот\s+плат|"
+    r"уйд[её]т|плат[её]ж|платим|ты\s+(?:это\s+)?(?:подготовил|отправ))|с\s+какого\s+(?:сч[её]та|"
+    r"счета)|куда\s+(?:это|уйдут|уйд[её]т)|"
+    r"на\s+какой\s+сч[её]т)"
+)
+CLAIM_RE = re.compile(
+    r"(?<![а-я])(?:я\s+(?:же|ж|ведь|тебе|вам|там)?\s*(?:же\s+|ж\s+|ведь\s+)?(?:прос\w+|говор\w+|"
+    r"сказал\w*|писал\w*|написал\w*|"
+    r"хотел\w*|имел\w*\s+в\s+виду|назвал\w*|велел\w*|казал\w*)|должно\s+быть|надо\s+было|нужно\s+было|"
+    r"если\s+я\s+прос\w+|просил\w*\s+же|сказал\w*\s+же|говорил\w*\s+же|прасил\w*|прасиу)"
+)
+WRONG_RE = re.compile(
+    r"(?<![а-я])(?:не\s+та\s+(?:сумма|карта|цифра)|не\s+ту\s+(?:сумму|карту)|не\s+такая\s+сумма|сумма\s+не\s+та|"
+    r"неправильн\w+\s+(?:сумм|карт|платеж)|неверн\w+\s+(?:сумм|карт)|ошиб\w*\s+(?:в|с)\s+сумм|"
+    r"не\s+тот\s+(?:пакет|получатель)|"
+    r"карта\s+не\s+та|ты\s+ошиб\w*|вы\s+ошиб\w*|это\s+не\s+(?:то|та|тот)\b)"
+)
+# о другом деле: прошлые списания, отказ банка, расходы — на это отвечают операции
+OTHER_TOPIC_RE = re.compile(
+    r"отклон|вернул|не\s+прош|вчера|позавчера|прошл|за\s+(?:октябр|ноябр|сентябр|месяц|недел|квартал|год)|расход|трат|"
+    r"поступлен|пришл|эквайр|курс|выписк|зарплат|списал[иа]|блокир|тариф|овердрафт|справк"
+)
+YES_RE = re.compile(
+    r"^(?:ну\s+)?(?:да|ага|угу|так|ок|окей|конечно|давай(?:те)?|исправ\w*|поменяй\w*|верно|точно|правильно|йес|yes|"
+    r"можно|хорошо|пожалуйста|будь\s+добр\w*|исправляй\w*|зрабi|выправ\w*|так\s+так)(?![а-я])"
+)
+NO_RE = re.compile(
+    r"^(?:ну\s+)?(?:нет|не|оставь\w*|пусть\s+так|не\s+надо|не\s+нужно|ничего|норм|так\s+оставь)(?![а-я])"
+)
+
+
+def about_document(text: str, *, fresh: bool) -> str | None:
+    """О чём вопрос про подготовленный документ: "sum" — сумма и комиссия, "what" — что сделано, "claim" — «я просил
+    другое», "field" — назначение, получатель, счёт. None — вопрос не о нём. `fresh` — документ готов прошлым ходом."""
+    low = S(text).strip()
+    if not low or re.search(r"(?:№|no|номер)\s*\d", low):
+        return None
+    if CLAIM_RE.search(low) and (intent.user_amounts(text) or "?" in text or fresh):
+        return "claim"
+    if WRONG_RE.search(low):
+        return "claim"
+    if OTHER_TOPIC_RE.search(low):
+        return None
+    if WHY_MONEY_RE.search(low) or WHAT_SUM_RE.search(low):
+        return "sum"
+    if FEE_RE.search(low) and (re.search(_WHY, low) or "?" in text or re.search(r"что\s+за|какая|сколько", low)):
+        return "sum"
+    if WHAT_DONE_RE.search(low):
+        return "what"
+    if fresh and FIELD_RE.search(low):
+        return "field"
+    if fresh and re.fullmatch(r"(?:а\s+)?(?:почему|зачем|откуда|что\s+это)\s*\??", low):
+        return "sum"
+    return None
+
+
+@dataclass
+class _DocView:
+    doc: Document
+    amount: Decimal | None
+    fee: Decimal
+    total: Decimal | None
+
+
+async def explain_document(orch: Orchestrator, run: Run) -> bool:
+    """Ответ на вопрос о документе, подготовленном в этом разговоре. True — ответ готов, модель не нужна."""
+    ask = run.session.last_ask
+    if ask is None or run.request.option_id:
+        return False
+    distance = run.turn - ask.turn
+    if distance < 1 or distance > 4:
+        return False
+    kind = about_document(run.message, fresh=distance == 1)
+    if kind is None:
+        return False
+    if (
+        kind != "claim"
+        and (run.allowed_drafts - {"cancel_document"})
+        and not intent.QUESTION_WORD_RE.search(S(run.message))
+    ):
+        return False  # «заплати … почему-то» — новое дело, а не вопрос
+    try:
+        doc = await run.gw.get_document(ask.document_id)
+    except BankError:
+        return False
+    ev = run.gw.last_event_id
+    view = _DocView(doc, doc.amount, doc.fee or Decimal("0"), doc.total_debit)
+    claim = _claim(run, ask, kind)
+    product = await _claimed_product(run, doc) if kind == "claim" else None
+    if kind == "claim" and claim is None and product is None:
+        return False  # «я просил не это» без того, что именно: разберёт модель или поправка документа
+    run.log.emit(
+        "verification", "system", document_id=doc.id,
+        result_brief=f"вопрос о подготовленном документе ({kind}): ответ из его полей",
+    )  # fmt: skip
+    _facts(run, view, ev)
+    lines: list[str] = []
+    if product is not None:
+        wanted, was = product
+        if wanted.id == str(doc.details.get("product_id") or doc.details.get("plan_id") or ""):
+            lines.append(texts.t("about_doc.same_product", product=short_title(wanted.title)))
+            return _answer(run, lines, doc)
+        run.clarification = Clarification(
+            topic="fix",
+            question=texts.t("about_doc.mismatch_product", wanted=short_title(wanted.title), was=short_title(was)),
+            reason=texts.t("about_doc.mismatch_why"),
+            options=[
+                Option(id="fix", label=texts.t("about_doc.fix_product", product=short_title(wanted.title)),
+                       payload={"action": "fix", "product": wanted.id}),
+                Option(id="keep", label=texts.t("about_doc.keep_product", product=short_title(was)),
+                       payload={"action": "keep"}),
+            ],
+            operation=ask.operation,
+        )  # fmt: skip
+        return True
+    if claim is not None and view.amount is not None and claim != view.amount and doc.status in EDITABLE_STATUSES:
+        run.facts.money(texts.label("amount"), claim, doc.currency, step=None, event=None, source="user")
+        asked_total = view.total is not None and claim == view.total
+        if not asked_total:
+            head = ""
+            if view.fee > 0 and view.total is not None and view.total in intent.user_amounts(run.message):
+                head = _breakdown(view) + " "
+            run.clarification = Clarification(
+                topic="fix",
+                question=head + texts.t("about_doc.mismatch", asked=format_money(claim, doc.currency),
+                                        amount=format_money(view.amount, doc.currency)),
+                reason=texts.t("about_doc.mismatch_why"),
+                options=[
+                    Option(id="fix", label=texts.t("about_doc.fix", amount=format_money(claim, doc.currency)),
+                           payload={"action": "fix", "amount": f"{claim:.2f}"}),
+                    Option(id="keep", label=texts.t("about_doc.keep", amount=format_money(view.amount, doc.currency)),
+                           payload={"action": "keep"}),
+                ],
+                operation=ask.operation,
+            )  # fmt: skip
+            return True
+    if kind == "what":
+        lines.append(_what(run, doc, ask.summary))
+        if view.fee > 0:
+            lines.append(_breakdown(view))
+        lines.append(_state(doc))
+    elif kind == "field":
+        lines += _fields(doc)
+        if view.fee > 0:
+            lines.append(_breakdown(view))
+    else:
+        if view.amount is None:
+            lines += [_what(run, doc, ask.summary), _state(doc)]
+        elif view.fee > 0:
+            lines += [_breakdown(view), await _fee_reason(run, doc, view)]
+        else:
+            lines.append(texts.t("about_doc.no_fee", total=format_money(view.total or view.amount, doc.currency)))
+    return _answer(run, [x for x in lines if x], doc)
+
+
+def _answer(run: Run, lines: list[str], doc: Document) -> bool:
+    run.summary_lines = lines
+    run.summary_key = "answer"
+    run.keep_template = True
+    run.session.last_document_id = doc.id
+    return True
+
+
+def _facts(run: Run, view: _DocView, ev: str | None) -> None:
+    doc = view.doc
+    run.facts.text(texts.label("doc_number"), doc.number, step=None, event=ev)
+    if view.amount is not None:
+        run.facts.money(texts.label("amount"), view.amount, doc.currency, step=None, event=ev)
+    if view.fee > 0:
+        run.facts.money(texts.label("fee"), view.fee, doc.currency, step=None, event=ev)
+    if view.total is not None:
+        run.facts.money(texts.label("total"), view.total, doc.currency, step=None, event=ev)
+    if doc.payee is not None:
+        run.session.labeler.register_counterparty(doc.payee.name, doc.payee.unp, doc.payee.iban)
+        run.facts.text(texts.label("payee"), doc.payee.name, step=None, event=ev)
+
+
+def _breakdown(view: _DocView) -> str:
+    doc = view.doc
+    total = view.total if view.total is not None else q((view.amount or Decimal("0")) + view.fee)
+    return texts.t("about_doc.breakdown", amount=format_amount(view.amount or Decimal("0")),
+                   fee=format_amount(view.fee), total=format_money(total, doc.currency))  # fmt: skip
+
+
+async def _fee_reason(run: Run, doc: Document, view: _DocView) -> str:
+    """Откуда комиссия — словами тарифа банка."""
+    try:
+        tariffs, ev = await run.gw.tracked("get_tariffs")
+    except BankError:
+        return texts.t("about_doc.fee_plain")
+    same = [t for t in tariffs if t.fixed == view.fee and not t.percent]
+    urgent = bool(doc.fields and doc.fields.urgent)
+    want = ("PAY_URGENT",) if urgent else ("PAY_OTHER_BANK", "PAY_SAME_BANK", "PERSONAL_INCOME")
+    best = next((t for t in same if t.code in want), same[0] if same else None)
+    if best is None:
+        best = next((t for t in tariffs if t.code == "PERSONAL_INCOME" and doc.type == "own_transfer"), None)
+    if best is None:
+        return texts.t("about_doc.fee_plain")
+    run.facts.text(texts.label("tariff"), best.title, step=None, event=ev)
+    return texts.t("about_doc.fee_reason", tariff=best.title)
+
+
+def _what(run: Run, doc: Document, summary: str) -> str:
+    kind = texts.t_or(f"doc_kinds.{doc.type}", texts.t("doc_kinds.other"))
+    if doc.title and any("а" <= ch <= "я" for ch in doc.title.lower()):
+        kind = doc.title
+    parts = []
+    if doc.payee is not None:
+        parts.append(doc.payee.name)
+    if doc.amount is not None:
+        parts.append(format_money(doc.amount, doc.currency))
+    purpose = (doc.fields.purpose if doc.fields else "") or ""
+    product = doc.details.get("product_title") or doc.details.get("plan_title")
+    if product:
+        parts.append(str(product))
+    if not parts and summary:
+        return f"№ {doc.number}: {summary.splitlines()[0]}"
+    what = ", ".join(parts)
+    key = "about_doc.what_purpose" if purpose else "about_doc.what"
+    return texts.t(key, kind=kind, number=doc.number, what=what, purpose=purpose)
+
+
+def _fields(doc: Document) -> list[str]:
+    out = []
+    purpose = (doc.fields.purpose if doc.fields else "") or ""
+    payee = doc.payee.name if doc.payee is not None else ""
+    account = (getattr(doc.payer, "account_title", "") or "") if doc.payer is not None else ""
+    if payee:
+        amount = format_money(doc.amount, doc.currency) if doc.amount is not None else ""
+        out.append(texts.t("about_doc.payee_line", payee=payee, amount=amount))
+    if purpose:
+        out.append(texts.t("about_doc.purpose_line", purpose=purpose))
+    if account:
+        out.append(texts.t("about_doc.account_line", account=account))
+    return out or [texts.t("about_doc.see_card", number=doc.number)]
+
+
+def _state(doc: Document) -> str:
+    return texts.t_or(f"about_doc.state_{doc.status.value}", texts.t("about_doc.state_other"))
+
+
+def _claim(run: Run, ask: Any, kind: str) -> Decimal | None:
+    """Сумма, которую человек считает верной: названная в этой реплике («я просил 228 и ещё пол») или в его просьбе."""
+    text, _ = intent.normalize_money(run.raw_message or run.message, about_money=True)
+    said = [a for a in intent.user_amounts(text) if a > 0]
+    m = CLAIM_RE.search(S(text))
+    if m is not None:
+        after = [a for a in intent.user_amounts(text[m.end() :]) if a > 0]
+        if len(after) == 1:
+            return after[0]
+    if kind == "claim" and len(said) == 1:
+        return said[0]
+    asked: list[Decimal] = []
+    for phrase in ask.said:
+        clean, _ = intent.normalize_money(phrase, about_money=True)
+        asked += [a for a in intent.user_amounts(clean) if a > 0]
+    asked = list(dict.fromkeys(asked))
+    # в просьбе одна сумма — по ней и сверяем: расхождение помощник называет сам
+    return asked[0] if len(asked) == 1 else None
+
+
+async def _claimed_product(run: Run, doc: Document) -> tuple[Shown, str] | None:
+    """«Я просил дорогу»: какую карту или пакет назвал человек и что в документе."""
+    product_id = doc.details.get("product_id")
+    plan_id = doc.details.get("plan_id")
+    if not product_id and not plan_id:
+        return None
+    try:
+        if product_id:
+            items = [Shown("card_product", id=p.id, title=p.title) for p in await run.gw.list_card_products()]
+        else:
+            items = [Shown("plan", id=p.id, title=p.title) for p in await run.gw.list_tariff_plans()]
+    except BankError:
+        return None
+    was = next((i.title for i in items if i.id == (product_id or plan_id)), "")
+    named = references.named_in(run.message, [(i.id, i.title) for i in items])
+    if len(named) != 1:
+        return None
+    wanted = next(i for i in items if i.id == named[0])
+    return wanted, was
+
+
+def match_answer(text: str, pending: Any) -> str | None:
+    """Ответ человека своими словами на вопрос с вариантами — какой это вариант: «второй», «тому что пром», «новые»,
+    «да, исправь». Не похоже на вариант — None."""
+    options = [o for o in pending.options if o.payload.get("action") not in ("write", "other")]
+    if not options:
+        return None
+    low = S(text).strip()
+    said, _ = intent.normalize_money(text, about_money=True)
+    amounts = [a for a in intent.user_amounts(said) if a > 0]
+    if pending.topic == "fix":
+        if len(amounts) == 1 and not intent.PAY_RE.search(low) and "amount" in options[0].payload:
+            options[0].payload["amount"] = f"{amounts[0]:.2f}"  # «нет, 230» — назвал сумму сам
+            return options[0].id
+        if NO_RE.match(low):
+            return next((o.id for o in options if o.payload.get("action") == "keep"), None)
+        if YES_RE.match(low):
+            return options[0].id
+        return None
+    if pending.topic == "ambiguous":
+        hits = [o.id for o in options if re.search(str(o.payload.get("match") or "$^"), low)]
+        return hits[0] if len(hits) == 1 else None
+    if len(low.split()) > 8 or "?" in text:
+        return None
+    if pending.topic == "amount" and amounts:
+        same = [o.id for o in options if o.payload.get("amount") == f"{amounts[0]:.2f}" and len(amounts) == 1]
+        return same[0] if len(same) == 1 and not intent.text_without_amounts(said) else None
+    if pending.topic in ("purpose",):
+        return None  # назначение — свободный текст, его не подгоняем под вариант
+    got = references.ordinal(text)
+    if got is not None and len(low.split()) <= 4 and -len(options) <= got[0] < len(options):
+        return options[got[0]].id
+    if amounts and pending.topic not in ("counterparty", "reference", "other", "account"):
+        return None
+    named = references.named_in(text, [(o.id, o.label) for o in options])
+    return named[0] if len(named) == 1 else None
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 2. двоякие слова
+# ---------------------------------------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Ambiguity:
+    key: str
+    ask: re.Pattern[str]  # о чём речь
+    own: re.Pattern[str]  # сказано «мои» — не двояко
+    other: re.Pattern[str]  # сказано «новые», «оформить» — не двояко
+    options: tuple[tuple[str, str, dict[str, Any], str], ...]  # (ключ текста, операция, аргументы, слова ответа)
+
+
+_OWN = (
+    r"(?<![а-я])(?:у\s+меня|мо[ийеяюих]+|мою|моей|своих?|привязан\w*|лимит\w*|номер\w*|заблок\w*|"
+    r"статус\w*|открыт[аоы]?)(?![а-я])"
+)
+_NEW = (
+    r"(?<![а-я])(?:нов\w+|оформ\w*|подключ\w*|заказ\w*|выпуст\w*|открыть|открыт[ьи]|предлага\w*|"
+    r"у\s+вас|в\s+банке|банка|"
+    r"каталог\w*|выгодн\w*|кэшб\w*|кешб\w*|возврат\w*|бывают|бывает|получить|взять|завести|новых|возьму|сравн\w*|лучше|"
+    r"лучшая|подобр\w*|подбер\w*|можно|могу)(?![а-я])"
+)
+_LOOK = (
+    r"(?:какие|какая|каки[ея]|што\s+за|что\s+за|доступн\w*|есть|имеются|вариант\w*|посмотр\w*|"
+    r"глян\w*|показ\w*|список|перечень)"
+)
+AMBIGUITIES: tuple[Ambiguity, ...] = (
+    Ambiguity(
+        key="cards",
+        ask=re.compile(
+            r"(?:какие|какая|што\s+за|что\s+за)\s+(?:есть\s+|тут\s+|там\s+)?карт\w*(?:\s+(?:доступн\w*|есть|"
+            r"имеются|можно\s+посмотр\w*|"
+            r"вообще|тут|там|сейчас))*\s*\??$|карт\w*\s+(?:доступн\w*|имеются)|доступн\w*\s+карт\w*|"
+            r"(?:посмотр\w*|глян\w*|показ\w*|покаж\w*)\s+(?:какие\s+|доступн\w*\s+)+карт\w*"
+        ),
+        own=re.compile(_OWN),
+        other=re.compile(_NEW),
+        options=(
+            ("own", "list_cards", {}, r"мо[ийеяю]|сво[ийею]|действующ|текущ|что\s+есть|имеющ|перв|старые|уже"),
+            ("new", "compare_cards", {}, r"нов|подключ|оформ|заказ|каталог|банк|друг|втор|можно"),
+        ),
+    ),
+    Ambiguity(
+        key="credits",
+        ask=re.compile(
+            r"(?:какие|какой)\s+(?:есть\s+)?кредит\w*(?:\s+(?:доступн\w*|есть|имеются))*\s*\??$|доступн\w*\s+кредит\w*|"
+            r"кредит\w*\s+доступн\w*"
+        ),
+        own=re.compile(_OWN),
+        other=re.compile(_NEW + r"|овердрафт"),
+        options=(
+            ("own", "get_loan_info", {}, r"мо[ийеяю]|сво[ийею]|действующ|текущ|что\s+есть|перв|уже"),
+            (
+                "new",
+                "create_credit_request",
+                {"kind": "credit", "submit": False},
+                r"нов|оформ|взять|получ|втор|банк|предлож",
+            ),
+        ),
+    ),
+)
+
+
+def ambiguous_topic(text: str) -> Ambiguity | None:
+    """Вопрос, который можно понять двояко: «какие карты доступны» — свои или новые. Сказано «мои» или «новые» —
+    не двояко."""
+    low = S(text).strip().rstrip("?!. ")
+    if not low or len(low) > 90:
+        return None
+    for a in AMBIGUITIES:
+        if a.ask.search(low) and not a.own.search(low) and not a.other.search(low):
+            return a
+    return None
+
+
+def ask_ambiguous(run: Run, a: Ambiguity) -> None:
+    run.clarification = Clarification(
+        topic="ambiguous",
+        question=texts.t(f"clarify.ambiguous.{a.key}.question"),
+        reason=texts.t("clarify.ambiguous.why"),
+        options=[
+            Option(id=f"o{i}", label=texts.t(f"clarify.ambiguous.{a.key}.{name}"),
+                   payload={"action": "call", "operation": op, "args": dict(args), "match": words})
+            for i, (name, op, args, words) in enumerate(a.options, start=1)
+        ],
+        operation="",
+    )  # fmt: skip
+
+
+# «нет, новые к подключению» после своих карт — та же двоякость, понятая не так
+SWITCHES: tuple[tuple[str, re.Pattern[str], str, dict[str, Any]], ...] = (
+    (
+        "list_cards",
+        re.compile(
+            r"^(?:нет|не|а|не\s+те|не\s+эти)?[,\s]*(?:я\s+про\s+|мне\s+|покажи\s+|дай\s+)?(?:нов\w+|другие|"
+            r"котор\w+\s+можно|"
+            r"доступн\w+|к\s+подключ\w*|что\s+можно\s+(?:оформ|подключ|взять)\w*|для\s+(?:оформ|подключ)\w*)"
+        ),
+        "compare_cards",
+        {},
+    ),
+    (
+        "compare_cards",
+        re.compile(
+            r"^(?:нет|не|а|не\s+те)?[,\s]*(?:я\s+про\s+|мне\s+|покажи\s+|дай\s+)?(?:мои|свои|"
+            r"те\s+что\s+(?:у\s+меня\s+)?есть|уже)"
+        ),
+        "list_cards",
+        {},
+    ),
+)
+
+
+def switched(text: str, last_read_op: str | None) -> tuple[str, dict[str, Any]] | None:
+    low = S(text).strip()
+    if len(low) > 60:
+        return None
+    for op, rx, target, args in SWITCHES:
+        if last_read_op == op and rx.search(low):
+            return target, dict(args)
+    return None
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 3. самая большая операция
+# ---------------------------------------------------------------------------------------------------------------------
+_BIG = r"(?:больш\w*|крупн\w*|жирн\w*|дорог\w*|огромн\w*|значительн\w*|вяли\w*|найбольш\w*|найбуйн\w*)"
+_SMALL = r"(?:маленьк\w*|мелк\w*|меньш\w*|дешев\w*|найменш\w*)"
+_THING_OUT = r"(?:трат\w*|расход\w*|списани\w*|покупк\w*|платеж\w*|оплат\w*|перевод\w*|выдатк\w*|выплат\w*)"
+_THING_IN = r"(?:поступлени\w*|приход\w*|зачислени\w*|доход\w*|пополнени\w*)"
+_THING_ANY = r"(?:операци\w*|транзакци\w*|сумм\w*)"
+SUPER_RE = re.compile(
+    r"(?<![а-я])(?:(?P<sam>сам\w{2})\s+(?:(?P<big>" + _BIG + r")|(?P<small>" + _SMALL + r"))"
+    r"|(?P<big2>наибольш\w*|максимальн\w*|крупнейш\w*|найбольш\w*)|(?P<small2>наименьш\w*|минимальн\w*))"
+    r"(?:\s+(?:мо[яйеию]\w*|моей|по\s+сумме|разов\w+|одн\w+|карточн\w+|из\s+всех|наша?|за\s+[а-я]+\s+[а-я]+))*"
+    r"\s+(?:(?P<out>" + _THING_OUT + r")|(?P<in>" + _THING_IN + r")|(?P<any>" + _THING_ANY + r"))"
+)
+SUPER_VERB_RE = re.compile(
+    r"(?<![а-я])(?:на\s+что|куда)\s+(?:я\s+)?(?:больше\s+всего\s+|"
+    r"сам\w+\s+больш\w+\s+)?(?:потратил\w*|заплатил\w*|отдал\w*)\s+"
+    r"(?:больше\s+всего\s+)?(?:за\s+(?:один\s+)?раз|одним\s+платежом|одной\s+операцией|разом)"
+)
+TOP_N_RE = re.compile(
+    r"(?<![а-я])(?:топ[\s-]?(?P<n1>\d{1,2})|(?P<n2>\d{1,2}|две|три|четыре|пять|десять)\s+сам\w{2}\s+(?:" + _BIG + r"))"
+)
+_NUM = {"две": 2, "три": 3, "четыре": 4, "пять": 5, "десять": 10}
+# «самая большая категория», «самый крупный получатель», «больше всего плачу» — это группа, а не одна операция
+GROUP_WORD_RE = re.compile(
+    r"категори|получател|контрагент|поставщик|клиент|месяц\b|по\s+месяц|по\s+категори|стать[яеи]|"
+    r"на\s+что\s+больше\s+всего|"
+    r"кому|группа"
+)
+
+
+@dataclass
+class Superlative:
+    order: str  # largest | smallest
+    direction: str | None  # debit | credit | None — любая
+    top: int = 1
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+def superlative(text: str) -> Superlative | None:
+    """«Моя самая большая трата за всё время» — одна операция; «три самые крупные» — три. Группа — не операция."""
+    low = S(text)
+    if GROUP_WORD_RE.search(low):
+        return None
+    top = 1
+    n = TOP_N_RE.search(low)
+    if n is not None:
+        raw = n.group("n1") or n.group("n2")
+        top = int(raw) if raw.isdigit() else _NUM.get(raw, 3)
+    m = SUPER_RE.search(low)
+    if m is None:
+        if SUPER_VERB_RE.search(low):
+            return Superlative("largest", "debit", top)
+        if n is not None and (re.search(_THING_OUT, low) or re.search(_THING_ANY, low)):
+            return Superlative("largest", "debit" if re.search(_THING_OUT, low) else None, top)
+        return None
+    if m.group("any") == "сумма" or (m.group("any") or "").startswith("сумм"):
+        return None  # «минимальная сумма депозита» — условие продукта
+    word = low[m.start() : m.end()]
+    if re.search(r"платеж", word) and re.search(r"лимит|кредит|по\s+кредиту", low):
+        return None
+    if re.search(r"лимит|тариф|комисси|депозит|вклад|овердрафт", low):
+        return None
+    order = "smallest" if (m.group("small") or m.group("small2")) else "largest"
+    direction = "debit" if m.group("out") else "credit" if m.group("in") else None
+    plural = bool(
+        re.search(
+            r"(трат[ыа]?м?и?|расход(?:ы|ов)|платеж(?:и|ей)|операци(?:и|й)|списани(?:я|й)|покупк(?:и|ок)|переводы)$",
+            word,
+        )
+    )
+    if plural and top == 1 and re.search(r"сам(?:ые|ых)|крупнейши|наибольши|максимальны[ех]", word):
+        top = 3
+    return Superlative(order, direction, min(max(top, 1), 10))
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 4. названное и показанное
+# ---------------------------------------------------------------------------------------------------------------------
+CHOOSE_RE = re.compile(
+    r"(?<![а-я])(?:подключ\w*|оформ\w*|закаж\w*|заказ\w*|хочу|давай\w*|беру|возьм\w*|бери|выбир\w*|выбер\w*|пусть|"
+    r"открой|открыв\w*|смени\w*|поменяй\w*|перейд\w*|перевед\w*\s+на|переключ\w*|заведи|выпусти\w*|нужн[аы]|надо|"
+    r"вот\s+эту|эту|остановлюсь|падключ\w*|зама[ув]\w*|хачу)(?![а-я])"
+)
+PRODUCT_CALLS = {
+    "card_product": ("order_card", "product"),
+    "plan": ("change_tariff_plan", "plan"),
+    "deposit": ("create_deposit_order", "offer_id"),
+}
+PRODUCT_WORD_RE = re.compile(r"карт|пакет|тариф|депозит|вклад|дэпазит|пакеты")
+
+
+def _negated(text: str) -> bool:
+    """«не дорогу, а обед»: названное после «не» человек как раз не хочет — имя берём только после «а»."""
+    return bool(re.search(r"(?<![а-я])не\s+(?!могу|знаю|понял|понимаю)", S(text)))
+
+
+def after_negation(text: str) -> str:
+    low = S(text)
+    m = re.search(r"(?<![а-я])не\s+[^,]+?[,\s]+а\s+", low)
+    return text[m.end() :] if m else text
+
+
+def choose_shown(text: str, shown: list[Shown]) -> Shown | None:
+    """Что из показанного человек выбрал: по имени или по месту («вторую», «последнюю»). Вопрос — не выбор."""
+    if not shown or "?" in text:
+        return None
+    low = S(text)
+    if intent.QUESTION_WORD_RE.search(low) or intent.READ_WORDS_RE.search(low):
+        return None
+    words = re.findall(r"[а-яёіў\w]+", low)
+    if len(words) > 10:
+        return None
+    part = after_negation(text) if _negated(text) else text
+    ref = references.pick_named(part, shown) or references.pick_ordinal(part, shown)
+    if ref is None or ref.item is None:
+        return None
+    if not CHOOSE_RE.search(low) and len(words) > 3:
+        return None
+    return ref.item
+
+
+async def name_product(run: Run) -> Shown | None:
+    """«Подключи дорогу», «перейди на лёгкий» без показанного списка: продукт банка, названный по имени или части
+    имени. Ищем в каталоге банка, только если в реплике просьба выбрать или оформить."""
+    text = run.message
+    low = S(text)
+    if "?" in text or not CHOOSE_RE.search(low) or intent.QUESTION_WORD_RE.search(low) or intent.user_amounts(text):
+        return None
+    if len(low.split()) > 9:
+        return None
+    try:
+        items = [Shown("card_product", id=p.id, title=p.title) for p in await run.gw.list_card_products()]
+        items += [Shown("plan", id=p.id, title=p.title) for p in await run.gw.list_tariff_plans()]
+    except BankError:
+        return None
+    part = after_negation(text) if _negated(text) else text
+    ref = references.pick_named(part, items)
+    if ref is None or ref.item is None:
+        return None
+    if len(low.split()) > 4 and not PRODUCT_WORD_RE.search(low):
+        return None  # «хочу поехать в дорогу за товаром» — не выбор продукта
+    return ref.item
+
+
+def product_call(item: Shown, turn: int) -> ToolCall | None:
+    got = PRODUCT_CALLS.get(item.kind)
+    if got is None:
+        return None
+    op, arg = got
+    return ToolCall(id=f"code_{turn}", name=op, arguments={arg: item.id})
+
+
+async def focus_counterparty(run: Run) -> tuple[str, str] | None:
+    """Получатель, о котором шла речь в прошлом ответе: (id, название). Название без id — ищем в справочнике."""
+    focus = run.session.focus
+    if focus is None:
+        return None
+    cp_id, name = focus
+    try:
+        if cp_id:
+            cp = await run.gw.get_counterparty(cp_id)
+            return cp.id, cp.name
+        matches = await run.gw.search_counterparties(name)
+    except BankError:
+        return None
+    exact = [m.counterparty for m in matches if m.counterparty.name == name]
+    if len(exact) != 1:
+        return None
+    return exact[0].id, exact[0].name
+
+
+async def counterparty_by_item(run: Run, item: Shown) -> tuple[str, str] | None:
+    """Получатель строки списка: «второму», «последнему»."""
+    try:
+        if item.counterparty_id:
+            cp = await run.gw.get_counterparty(item.counterparty_id)
+            return cp.id, cp.name
+        name = item.counterparty_name or item.title
+        matches = await run.gw.search_counterparties(name)
+    except BankError:
+        return None
+    exact = [m.counterparty for m in matches if m.counterparty.name == name]
+    return (exact[0].id, exact[0].name) if len(exact) == 1 else None
+
+
+def ask_which(run: Run, items: list[Shown]) -> None:
+    """«этим ребятам» после списка, где главного нет: один вопрос с теми, кто показан."""
+    seen: dict[str, Shown] = {}
+    for it in items:
+        key = it.counterparty_id or it.counterparty_name or it.title
+        if key:
+            seen.setdefault(key, it)
+    options = [
+        Option(id=f"o{i}", label=it.counterparty_name or it.title,
+               payload={"counterparty_id": it.counterparty_id} if it.counterparty_id
+               else {"answer": it.counterparty_name or it.title})
+        for i, it in enumerate(list(seen.values())[:5], start=1)
+    ]  # fmt: skip
+    run.clarification = Clarification(
+        topic="counterparty", question=texts.t("clarify.counterparty.question_shown"),
+        reason=texts.t("clarify.counterparty.why"), options=options, operation="create_payment_draft",
+    )  # fmt: skip
+
+
+PAY_FILLERS = frozenset(
+    "ка же ж мне надо нужно давай пожалуйста плиз пж еще и а ну вот сейчас быстро срочно хочу будь "
+    "добр прошу денег деньги "
+    "byn руб рублей за на по от с со в бы так тогда теперь сразу просто".split()
+)
+
+
+async def apply_references(orch: Orchestrator, run: Run) -> None:
+    """Ссылки на прошлый ответ: «этим ребятам», «ему же», «вторую», «ту же сумму», «дорогу». Что понято — в
+    «Предположил»; вызов, которому хватает понятого, делает код."""
+    session = run.session
+    # «ту же сумму», «столько же»
+    got = references.same_amount(run.message, session.last_amount)
+    if got is not None:
+        run.message, phrase = got
+        run.view.message = run.message
+        run.view.human_messages[-1:] = [run.message]
+        run.allowed_drafts |= intent.allowed_drafts(run.message)
+        run.assumptions.append(
+            Assumption(kind="reference", text=texts.t("assumptions.reference_amount", phrase=phrase.strip(),
+                                                       amount=format_money(session.last_amount)))
+        )  # fmt: skip
+    if run.resume_call is not None or run.code_calls:
+        return
+    # названное из показанного или из каталога банка: «подключи дорогу», «вторую», «перейди на лёгкий»
+    products = [s for s in session.shown if s.kind in PRODUCT_CALLS]
+    item = choose_shown(run.message, products) if products else None
+    if item is None and not (run.allowed_drafts - {"order_card", "change_tariff_plan"}):
+        item = await name_product(run)
+    if item is not None:
+        call = product_call(item, run.turn)
+        if call is not None and orch._risk(call.name) is RiskClass.DRAFT:
+            run.resume_call = call
+            run.allowed_drafts |= {call.name}
+            run.log.emit(
+                "clarification", "user", input={"named": item.title},
+                result_brief=f"человек назвал «{item.title}» — берётся названное",
+            )  # fmt: skip
+            return
+    await _payee_reference(orch, run)
+
+
+async def _payee_reference(orch: Orchestrator, run: Run) -> None:
+    session = run.session
+    low = S(run.message)
+    paying = bool(run.allowed_drafts & {"create_payment_draft", "issue_invoice", "repeat_payment", "schedule_payment"})
+    ref = references.payee_reference(run.message)
+    if ref is None:
+        about = references.payee_pronoun(run.message) or (None if paying else _about_phrase(run.message))
+        ref = (
+            about
+            if about is not None
+            and (
+                paying
+                or re.search(
+                    r"плат|перев|операц|реквизит|оборот|долг|сверк|сч[её]т|"
+                    r"провер|унп|скинул|отправ",
+                    low,
+                )
+            )
+            else None
+        )
+    by_order = None
+    if ref is None and paying:
+        by_order = references.pick_ordinal(
+            run.message, [s for s in session.shown if s.counterparty_name or s.counterparty_id]
+        )
+    if ref is None and by_order is None:
+        return
+    if by_order is not None and by_order.item is not None:
+        found, phrase = await counterparty_by_item(run, by_order.item), by_order.phrase
+        a, b = by_order.start, by_order.end
+    else:
+        found, phrase = await focus_counterparty(run), ref.phrase
+        a, b = ref.start, ref.end
+    if found is None:
+        people = [s for s in session.shown if s.counterparty_name or s.counterparty_id]
+        names = {s.counterparty_id or s.counterparty_name for s in people}
+        if paying and references.payee_reference(run.message) is not None and len(names) > 1:
+            ask_which(run, people)
+        return
+    cp_id, name = found
+    if await _names_another(run, cp_id, phrase):
+        return  # в реплике есть имя другого получателя: имя сильнее местоимения
+    label = session.labeler.register_counterparty(name)
+    cp = await run.gw.get_counterparty(cp_id)
+    session.known_counterparties[label] = (cp, run.gw.last_event_id)
+    run.view.reference = (cp_id, name, phrase.strip())
+    run.view.last_counterparty_id = cp_id
+    run.reference_span = (a, b, label)
+    run.assumptions.append(
+        Assumption(kind="reference", text=texts.t("assumptions.reference", phrase=phrase.strip(), object=name))
+    )
+    run.log.emit("clarification", "user", input={"reference": phrase.strip()},
+                 result_brief="ссылка на получателя прошлого ответа")  # fmt: skip
+    amounts = [x for x in intent.user_amounts(run.message) if x > 0]
+    simple = run.allowed_drafts == {"create_payment_draft"} and not intent.several_asks(run.message)
+    if simple and (len(amounts) == 1 or run.view.unsure_amount is not None) and _nothing_left(run.message, a, b):
+        # получатель и сумма известны коду: с этим сверяется вызов модели, а не справилась — платёж готовит код
+        run.expected = ExpectedPayment(
+            counterparty_id=cp_id, query=name, amount=f"{amounts[0]:.2f}" if len(amounts) == 1 else None
+        )
+
+
+def _about_phrase(text: str) -> references.Reference | None:
+    low = S(text)
+    m = references.PAYEE_ABOUT_RE.search(low)
+    if m is None:
+        return None
+    return references.Reference(phrase=text[m.start() : m.end()], start=m.start(), end=m.end())
+
+
+async def _names_another(run: Run, cp_id: str, phrase: str) -> bool:
+    """В реплике есть имя (слово) другого контрагента из справочника банка."""
+    skip = {w for w in re.findall(r"[а-я]+", S(phrase))}
+    for word in re.findall(r"[а-яёіў]{4,}", S(run.message)):
+        if word in skip or word in intent_stop_words() or word in PAY_FILLERS:
+            continue
+        try:
+            matches = await run.gw.search_counterparties(word)
+        except BankError:
+            return False
+        good = [m for m in matches if m.score >= 0.9]
+        if good and all(m.counterparty.id != cp_id for m in good):
+            return True
+    return False
+
+
+def intent_stop_words() -> frozenset[str]:
+    from apps.agent.core.orchestrator import NAME_STOPWORDS
+
+    return frozenset(NAME_STOPWORDS) | frozenset(
+        "рублей рубля рубль копеек копейки полтиной половиной еще этим этой этому ребятам парням "
+        "товарищам фирме конторе "
+        "скинь кинь перекинь закинь отправь переведи перечисли заплати оплати деньги денег чтобы потом "
+        "тоже также назначение "
+        "аренду аренда доставку доставка материалы работу работы услуги услугу товар чай".split()
+    )
+
+
+def _nothing_left(text: str, a: int, b: int) -> bool:
+    """Кроме просьбы, получателя, суммы и назначения («за …», «на …») в реплике ничего нет: условие («если», «когда»,
+    «завтра», «частями») код не отбрасывает — такую реплику разбирает модель."""
+    rest = text[:a] + " " + text[b:]
+    low = S(rest)
+    if re.search(r"(?<![а-я])(?:если|когда|пока|кроме|завтра|послезавтра|числа|каждый|каждую|ежемесячно|частями|"
+                 r"пополам|половину|остаток|все\s+деньги|после|до\s+\d|валют\w*|доллар\w*|евро|usd|eur|с\s+депозита|"
+                 r"с\s+валютного|"
+                 r"срочн\w*|и\s+(?:покажи|скажи|выставь|отмени|напомни))(?![а-я])", low):  # fmt: skip
+        return False
+    return True
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 5. платёж, в котором коду понятно всё: просьба, получатель, сумма и (если назвали) назначение
+# ---------------------------------------------------------------------------------------------------------------------
+PAY_WORD_RE = re.compile(
+    r"(?<![а-я])(?:(?:за|о|до|у)?плат(?:и|ить|ите|им|ишь|и-ка)|оплачу|перевед(?:и|ите|ем)|перевести|"
+    r"перечисл(?:и|ить|ите)|"
+    r"отправ(?:ь|ьте|ить|им|ляй)|вышли(?:те)?|пере?шли(?:те)?|(?:за|пере|под|с|на)?кинь(?:те)?|(?:за|пере|с)?кидай|"
+    r"скидывай|кидани|(?:за|а)плаци|аплацить|заплацить|перакинь|перавядзи|отдай|внеси|сделай|подготовь|проведи|оформи|"
+    r"платеж\w*|перевод\w*|оплат[уа]|платежк\w*|закин\w*|скин\w*)(?![а-я])"
+)
+PURPOSE_CUT_RE = re.compile(r"(?<![а-яё])(?:за|на)\s+(?!\d|счет|счёт|карт)(?P<what>[а-яёіў].*)$", re.IGNORECASE)
+CURRENCY_WORD_RE = re.compile(r"(?<![а-яa-z])(?:byn|руб\w*|бел\w*\s+руб\w*|р|коп\w*)(?![а-яa-z])\.?", re.IGNORECASE)
+PURPOSE_TAIL_WORDS = re.compile(
+    r"[\s,]+(?:плиз|плз|пожалуйста|пж|пжл|пожалуста|спасибо|спс|быстро|сейчас|сегодня|ок|давай|ладно)\s*[.!]*$",
+    re.IGNORECASE,
+)
+
+
+@dataclass
+class ExpectedPayment:
+    """Платёж, который код понял из реплики целиком: с ним сверяется вызов модели (получатель и сумма — код), а если
+    модель спросила лишнее или ответила текстом, платёж готовит код."""
+
+    counterparty_id: str | None
+    query: str
+    amount: str | None = None
+    purpose: str = ""
+
+    def calls(self, turn: int) -> list[ToolCall]:
+        if self.counterparty_id is None:
+            return [ToolCall(id=f"code_find_{turn}", name="find_counterparty", arguments={"query": self.query})]
+        args: dict[str, Any] = {"counterparty_id": self.counterparty_id}
+        if self.amount:
+            args["amount"] = self.amount
+        if self.purpose:
+            args["purpose"] = self.purpose
+        return [ToolCall(id=f"code_{turn}", name="create_payment_draft", arguments=args)]
+
+
+async def plain_payment(orch: Orchestrator, run: Run) -> ExpectedPayment | None:
+    """«Заплати Ковалёву 800 за аренду»: получатель найден в справочнике, сумма одна, лишних слов нет — код понял
+    платёж целиком. Хоть одно непонятое слово — None: реплику разберёт модель."""
+    if run.allowed_drafts != {"create_payment_draft"} or run.view.attachment is not None or run.qa:
+        return None
+    text = run.message
+    low = S(text)
+    if "?" in text or intent.several_asks(text) or intent.FOLLOW_UP_RE.search(low) and len(low.split()) <= 2:
+        return None
+    if not _nothing_left(text, 0, 0) or run.scam_said or intent.NEW_IBAN_RE.search(re.sub(r"\s+", "", text).upper()):
+        return None
+    amounts = [x for x in intent.user_amounts(text) if x > 0]
+    unsure = run.view.unsure_amount
+    if not (len(amounts) == 1 and unsure is None or not amounts and unsure is not None):
+        return None
+    from apps.agent.tools.ops.payment import foreign_amount, invoice_number_in
+
+    if foreign_amount(text) is not None or invoice_number_in(text):
+        return None
+    rest = text
+    if unsure is not None and unsure.text in rest:
+        rest = rest.replace(unsure.text, " ", 1)
+    cut = PURPOSE_CUT_RE.search(rest)
+    purpose = ""
+    if cut is not None:
+        purpose = PURPOSE_TAIL_WORDS.sub("", cut.group("what").strip()).strip(" .,!")
+        head = "на" if S(rest[cut.start() : cut.start() + 2]) == "на" else "за"
+        if (
+            len(purpose) > 120
+            or intent.user_amounts(purpose)
+            or re.search(r"(?<![а-я])(?:и|а\s+также|потом|затем|но|чтобы)(?![а-я])", S(purpose))
+        ):
+            return None
+        rest = rest[: cut.start()]
+        purpose = (
+            texts.t("purpose_templates.from_words", words=purpose)
+            if head == "за"
+            else f"{purpose[:1].upper()}{purpose[1:]}"
+        )
+    rest = intent.USER_AMOUNT_RE.sub(" ", rest)
+    rest = CURRENCY_WORD_RE.sub(" ", rest)
+    rest = PAY_WORD_RE.sub(" ", S(rest).replace("-ка", " ").replace("-то", " "))
+    words = [w for w in re.findall(r"[а-яёa-z0-9][а-яёa-z0-9-]*", rest) if w not in PAY_FILLERS and not w.isdigit()]
+    words = [w for w in words if w not in ("ип", "ооо", "чуп", "оао", "зао", "уп", "мне", "пожалуйста", "срочный")]
+    if not words or len(words) > 5:
+        return None
+    from apps.agent.tools.ops.counterparty import pick
+    from apps.agent.tools.payee_match import refine, strength
+
+    query = " ".join(words)
+    try:
+        found = pick(await run.gw.search_counterparties(query))
+        if not found and len(words) > 1:
+            found = pick(await run.gw.search_counterparties(words[0]))
+    except BankError:
+        return None
+    found = refine(found, words[0] if len(words) > 1 else query, text)
+    if not found:
+        return None
+    # каждое слово, которое осталось, обязано быть словом из названия получателя
+    for w in words:
+        if not any(strength(w, m) >= 2 for m in found):
+            return None
+    amount = f"{amounts[0]:.2f}" if len(amounts) == 1 else None
+    for m in found:
+        run.session.labeler.register_counterparty(m.counterparty.name, m.counterparty.unp, m.counterparty.iban)
+    if len(found) == 1 and all(strength(w, found[0]) == 3 for w in words):
+        return ExpectedPayment(found[0].counterparty.id, query, amount, purpose)
+    # похожих несколько или опечатка — «кого именно» спросит поиск получателя, с вариантами; сумма и назначение ждут
+    args: dict[str, Any] = {}
+    if amount:
+        args["amount"] = amount
+    if purpose:
+        args["purpose"] = purpose
+    run.session.pending_payment = args
+    return ExpectedPayment(None, query, amount, purpose)

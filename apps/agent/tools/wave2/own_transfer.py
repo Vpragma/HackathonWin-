@@ -46,7 +46,7 @@ ACCOUNT_WORD_RE = re.compile(r"(?<![а-яё])(депозит\w*|сч[её]т\w*|
 
 async def create_own_transfer(ctx: OpContext, args: OwnTransferInput) -> OpResult:
     result = OpResult()
-    amount = amount_of(ctx, args.amount)
+    amount = amount_of(ctx, args.amount, operation="create_own_transfer")
     if isinstance(amount, OpResult):
         return amount
     if amount is None:
@@ -90,7 +90,7 @@ async def create_own_transfer(ctx: OpContext, args: OwnTransferInput) -> OpResul
         doc = await create_document_once(ctx, "create_own_transfer", draft)
     except BankError as err:
         return bank_error_result(err, account=src.title, amount=money(amount))
-    remaining_line(ctx, result, q(after - doc.fee), src.currency)
+    remaining_line(ctx, result, q(after - doc.fee), src.currency, doc)
     brief = texts.t("operations.create_own_transfer.brief", amount=money(amount), account=src.title,
                     to_account=to_title)  # fmt: skip
     return document_result(ctx, result, doc, brief)

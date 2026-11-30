@@ -96,11 +96,32 @@ def _month(year: int, month: int) -> tuple[date, date]:
     return date(year, month, 1), date(year, month, monthrange(year, month)[1])
 
 
+# «за всё время», «за всю историю», «с самого начала», «вообще за всё» — весь срок данных банка (docs/19, пункт 6).
+# Начало — заведомо раньше любых данных; операция показывает человеку настоящие даты первой и последней операции.
+ALL_TIME_RE = re.compile(
+    r"(?:за|на)\s+все\s+время|за\s+всю\s+(?:историю|жизнь)|за\s+весь\s+(?:срок|период|час)|с\s+самого\s+начала"
+    r"|с\s+начала\s+времен|вообще\s+за\s+все|за\s+все\s+(?:годы|месяцы)|когда[\s-]?либо|за\s+увесь\s+час|"
+    r"за\s+усе\s+час|с\s+открытия\s+счета|все\s+время"
+)
+ALL_TIME_YEARS = 5
+
+
+def is_all_time(text: str | None) -> bool:
+    low = (text or "").lower().replace("ё", "е").replace("і", "и").replace("ў", "у")
+    return bool(ALL_TIME_RE.search(low))
+
+
+def all_time(today: date, phrase: str = "за всё время") -> Period:
+    return Period(date(today.year - ALL_TIME_YEARS, 1, 1), today, phrase, True)
+
+
 def resolve_period(text: str | None, today: date, default_days: int = 30, *, future: bool = False) -> Period:
     """Период словами человека. По умолчанию — прошедший (выписка, траты). `future` — для того, что впереди
     (календарь обязательных платежей, сроки счетов): месяц без года — ближайший предстоящий, кроме двух
     только что прошедших («в октябре» в ноябре — прошлый октябрь), «в следующем месяце» — следующий."""
     low = (text or "").lower().replace("ё", "е").replace("і", "и").replace("ў", "у").strip()
+    if is_all_time(low):
+        return all_time(today)
     dates = [date(int(y), int(m), int(d)) for d, m, y in DATE_RE.findall(low)]
     if len(dates) >= 2:
         a, b = sorted(dates[:2])
