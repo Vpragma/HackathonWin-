@@ -8,8 +8,9 @@
     py scripts/new_operation.py create --spec work/ops/cash.yaml   # то же самое файлом
     py scripts/new_operation.py check  --name list_my_staff        # проверить: тест, сценарии, границы реестра
     py scripts/new_operation.py remove --name list_my_staff        # убрать без следа
-    py scripts/new_operation.py list                               # какие операции сделаны заготовкой
+    py scripts/new_operation.py list                               # что сделано заготовкой и какие описания готовы
     py scripts/new_operation.py demo                               # показать всё на выдуманных операциях в копии
+    py scripts/new_operation.py demo --ready                       # то же на готовых описаниях из scripts/ready_ops
 
 Класс операции — только READ (показать) или DRAFT (подготовить документ, подписывает человек). Исполнения нет и не
 будет: так устроен реестр, и заготовка такое не создаст. Последняя строка вывода — NEWOP=OK или NEWOP=FAIL.
@@ -22,6 +23,7 @@ import importlib.util
 import json
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -43,6 +45,7 @@ TEXTS_TEST = "texts/test_texts.py"
 WEB_COUNTS = "apps/web/e2e/real/capabilities.spec.ts"
 TEST_DIR = "apps/agent/tests"
 SCENARIO_DIR = "evals/scenarios/catalog"
+READY_DIR = ROOT / "scripts" / "ready_ops"  # готовые описания того, что просят чаще всего и чего в каталоге нет
 SCENARIO_STAGE = 3
 PLAN_MAX = 18  # texts/test_texts.py: название остановки маршрута — в одну строку
 MCP_MAX = 140
@@ -131,6 +134,7 @@ class Spec:
     shown_kinds: dict[str, str] = field(default_factory=dict)  # поле → money, rate, date, count, status, text
     private: dict[str, str] = field(default_factory=dict)  # поле → какие личные данные: person, counterparty, iban, unp
     many: bool = True
+    hidden_names: bool = False  # в строках есть получатель, но без имени: имя бывает в названии и назначении
     confirm: str = ""
 
     @property
@@ -325,6 +329,7 @@ def inspect_method(spec: Spec) -> None:
         problems.append(f"укажите --show: какие поля показать. Есть: {', '.join(sorted(known))}")
     if problems:
         raise SpecError(problems)
+    spec.hidden_names = "counterparty_id" in known and not known & {"counterparty_name", "payee", "name"}
     for name, _ in spec.show:
         spec.shown_kinds[name] = kind_of(model, name)
         spec.private[name] = private_of(model, name)
@@ -410,7 +415,7 @@ def validate(spec: Spec, root: Path) -> None:
     catalog = json.loads((root / TEXTS).read_text(encoding="utf-8"))["catalog"]["operations"]
     if sorted(catalog, key=int) != [str(n) for n in range(1, spec.no)]:
         bad.append(f"в каталоге {TEXTS} номера идут не подряд до {spec.no - 1}: сначала приведите их в порядок")
-    bad += words_problems(spec)
+    bad += words_problems(spec) or taken_problems(spec, catalog)
     if spec.is_draft:
         bad += draft_problems(spec)
         details = {"kind": spec.kind} if spec.document == "request" else {}
@@ -459,6 +464,15 @@ def words_problems(spec: Spec) -> list[str]:
         if rx.search(spoken(question)):
             bad.append(f"слова подходят к обычному вопросу «{question}»: черновик открывался бы без просьбы")
     return bad
+
+
+def taken_problems(spec: Spec, catalog: dict[str, Any]) -> list[str]:
+    """Слова новой операции не забирают просьбы, на которые уже отвечает другая (примеры каталога)."""
+    rx = re.compile(spec.words)
+    taken = [(phrase, entry["title"]) for entry in catalog.values() for phrase in entry.get("examples", [])
+             if rx.search(spoken(phrase))]  # fmt: skip
+    lost = "она перестала бы работать"
+    return [f"слова подходят к просьбе «{phrase}» — это «{title}»: {lost}" for phrase, title in taken[:3]]
 
 
 def read_problems(spec: Spec) -> list[str]:
@@ -512,6 +526,11 @@ def draft_problems(spec: Spec) -> list[str]:
     return bad
 
 
+def lower_first(title: str) -> str:
+    """Подпись в середине строки — со строчной; сокращения («УНП») остаются как есть."""
+    return title if title[:2].isupper() else title[:1].lower() + title[1:]
+
+
 def text_values(spec: Spec) -> dict[str, dict[str, Any]]:
     """Ключи texts/agent.ru.json: раздел → ключ → значение. По ним же операция убирается."""
     op: dict[str, Any] = {"title": spec.title, "plan": spec.plan, "brief": spec.brief}
@@ -526,8 +545,9 @@ def text_values(spec: Spec) -> dict[str, dict[str, Any]]:
             clarify[f"{spec.name}__{f.name}"] = item
     elif spec.reads:
         op["empty"] = f"{spec.title}: в банке записей нет."
-        first, *rest = [f"{{{n}}}" for n, _ in spec.show]
-        op["line"] = f"{first} — {', '.join(rest)}" if rest else first
+        first, *rest = spec.show  # «Новик — должность: Сборщик, прошлая выплата: 1 400,00 BYN»
+        tail = ", ".join(f"{lower_first(title)}: {{{n}}}" for n, title in rest)
+        op["line"] = f"{{{first[0]}}} — {tail}" if rest else f"{{{first[0]}}}"
         labels[f"{spec.name}__count"] = f"{spec.title}: найдено"
         for name, title in spec.show:
             labels[f"{spec.name}__{name}"] = title
@@ -674,8 +694,9 @@ async def @@NAME@@(ctx: OpContext, args: @@MODEL@@) -> OpResult:
             if fact_id is not None:
                 table.append(fact_id)
         lines.append(texts.t(f"operations.{NAME}.line", **values))
-        # имена, УНП и счета модель видит только метками
-        data.append({field: ctx.labeler.mask_text(value) for field, value in values.items()})
+        # модель видит числа, даты, состояния и метки; свободный текст банка (название, назначение) ей не отдаётся:
+        # в нём бывают имена и чужие команды. Человеку он показан целиком
+        data.append({f: ctx.labeler.mask_text(values[f]) for f, kind, private in SHOW if kind != "text" or private})
     result.brief = texts.t(f"operations.{NAME}.brief", count=len(rows))
     result.summary_lines = [result.brief, "; ".join(lines[:2])]
     result.view = ResponseView(table_fact_ids=table, more_text=lines[2:])
@@ -1112,6 +1133,7 @@ def _new_step(name: str) -> Step:
 {HELPER_END}
 '''
 RULES_ANCHOR = "RULES: list[Rule] = [\n"
+SCOPE_ANCHOR = '    Rule(\n        "refuse_scope",\n'  # отказы «подпиши сам», «я другой ИП» — раньше новых правил
 
 
 # --- Сборка файлов -----------------------------------------------------------------------------------------
@@ -1215,8 +1237,14 @@ def render_read(spec: Spec) -> str:
         call += ["period.date_from", "period.date_to"]
     for name, value in spec.args.items():
         call.append(f"{name}={py_str(value)}")
+    body.append("    try:")
+    if spec.hidden_names:
+        body += [
+            "        # имена получателей — заранее метками: в названиях и назначениях их не увидят журнал и модель",
+            "        for payee in await ctx.gw.directory():",
+            "            ctx.labeler.register_counterparty(payee.name, payee.unp, payee.iban)",
+        ]
     body += [
-        "    try:",
         f"        found, event = await ctx.gw.tracked({', '.join(call)})",
         "    except BankError as err:",
         "        return bank_error_result(err)",
@@ -1448,6 +1476,8 @@ def edit_stub(text: str, name: str, words: str, *, add: bool) -> str:
         )
         if HELPER_BEGIN not in text:
             text = text.replace(RULES_ANCHOR, STUB_HELPER + "\n" + RULES_ANCHOR, 1)
+        if text.count(SCOPE_ANCHOR) == 1:
+            return text.replace(SCOPE_ANCHOR, rule + SCOPE_ANCHOR, 1)
         return text.replace(RULES_ANCHOR, RULES_ANCHOR + rule, 1)
     text = re.sub(re.escape(begin) + r".*?" + re.escape(end), "", text, count=1, flags=re.DOTALL)
     if HELPER_BEGIN in text and "_new_step(\"" not in text.split(HELPER_END, 1)[1]:
@@ -1666,24 +1696,25 @@ def shadow_spec(op: Made) -> Spec:
 COPY = ("apps/__init__.py", "apps/agent", "apps/common", "apps/mcp", "apps/mockbank", "apps/mockbank_b",
         "apps/registry", "apps/telegram", WEB_COUNTS, "texts", "evals", "tests", "scripts", "demo",
         "docs/03-concept.md", "conftest.py", "pyproject.toml")  # fmt: skip
+# Выдуманные операции для показа: таких в банке не бывает, поэтому с настоящими новыми они не столкнутся.
 DEMO: dict[str, dict[str, Any]] = {
     "read": {
-        "name": "list_my_staff", "title": "Мои сотрудники", "class": "READ", "section": "service",
+        "name": "list_badge_names", "title": "Имена для бейджей", "class": "READ", "section": "service",
         "reads": "list_employees", "show": ["name=Сотрудник", "position=Должность"],
-        "phrase": ["Кто у меня в штате?", "Покажи мой штат", "Пакажы мой штат"],
-        "words": r"(?<![а-я])штат", "requirement": "Клиент видит список своих сотрудников с должностями.",
+        "phrase": ["Кому печатать бейджи?", "Покажи имена для бейджей", "Пакажы імёны для бэйджаў"],
+        "words": r"бейдж|бэйдж", "requirement": "Клиент видит, кому из сотрудников печатать бейдж.",
     },
     "draft": {
-        "name": "order_cash_collection", "title": "Заявка на инкассацию", "class": "DRAFT", "section": "service",
+        "name": "order_gift_coins", "title": "Сувенирные монеты", "class": "DRAFT", "section": "service",
         "document": "other",
         "field": [
-            "pickup_date:date:Дата выезда:На какую дату заказать инкассацию?",
-            "amount:money:Сумма наличных:Какую сумму забрать?",
-            "address:text?:Адрес:Куда приехать?",
+            "pickup_date:date:Когда забрать:На какую дату заказать монеты?",
+            "amount:money:Сумма:На какую сумму заказать монеты?",
+            "address:text?:Адрес:Куда привезти?",
         ],
-        "phrase": ["Закажи инкассацию на 05.12.2026, 1 200 рублей", "Нужна инкассация завтра, заберите 800 рублей",
-                   "Замові інкасацыю на заўтра"],
-        "words": r"инкасс?ац", "requirement": "Клиент заказывает инкассацию наличных на дату; сумму называет сам.",
+        "phrase": ["Закажи сувенирные монеты на 05.12.2026, 1 200 рублей",
+                   "Нужны сувенирные монеты завтра, на 800 рублей", "Замові сувенірныя манеты на заўтра"],
+        "words": r"сувенирн", "requirement": "Клиент заказывает сувенирные монеты на дату; сумму называет сам.",
     },
     "payment": {
         "name": "pay_market_place", "title": "Плата за торговое место", "class": "DRAFT", "section": "payments",
@@ -1716,9 +1747,14 @@ def snapshot(root: Path) -> dict[str, bytes]:
     }
 
 
-def demo(only: str | None) -> bool:
-    """Создать → проверить → убрать выдуманные операции в копии проекта; след не остаётся."""
-    chosen = [DEMO[only]] if only else list(DEMO.values())
+def ready_specs() -> dict[str, dict[str, Any]]:
+    """Готовые описания: короткое имя файла → описание."""
+    return {p.stem: load_spec_file(p) for p in sorted(READY_DIR.glob("*.yaml"))}
+
+
+def demo(only: str | None, ready: bool = False) -> bool:
+    """Создать → проверить → убрать операции в копии проекта; след не остаётся. ready — готовые описания."""
+    chosen = list(ready_specs().values()) if ready else [DEMO[only]] if only else list(DEMO.values())
     names = [str(v["name"]) for v in chosen]
     with tempfile.TemporaryDirectory(prefix="demo-", dir=hw.cache_dir("newop"), ignore_cleanup_errors=True) as raw:
         root = Path(raw)
@@ -1755,12 +1791,25 @@ def demo(only: str | None) -> bool:
 
 # --- Команды ------------------------------------------------------------------------------------------------
 def load_spec_file(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        raise SpecError([f"нет файла описания {path}"])
     text = path.read_text(encoding="utf-8-sig")
-    if path.suffix == ".json":
-        return json.loads(text)
-    import yaml
+    try:
+        if path.suffix == ".json":
+            found = json.loads(text)
+        else:
+            import yaml
 
-    return yaml.safe_load(text) or {}
+            found = yaml.safe_load(text)
+    except Exception as exc:  # noqa: BLE001 — у json и yaml свои исключения, человеку нужна строка
+        mark = getattr(exc, "problem_mark", None)
+        at = f", строка {mark.line + 1}" if mark is not None else ""
+        why = getattr(exc, "problem", None) or str(exc)
+        hint = " — слова с обратной чертой пишите в одинарных кавычках" if "escape" in str(why) else ""
+        raise SpecError([f"описание {path.name} не читается{at}: {why}{hint}"]) from exc
+    if not isinstance(found, dict):
+        raise SpecError([f"описание {path.name}: нужны строки «имя: значение»"])
+    return found
 
 
 def cmd_create(args: argparse.Namespace) -> int:
@@ -1812,6 +1861,11 @@ def cmd_list(_: argparse.Namespace) -> int:
     print(f"Сделано заготовкой: {len(made)}")
     for m in made:
         print(f"  № {m.no}  {m.risk:5}  {m.name}")
+    here = {m.name for m in made}
+    print("Готовые описания (scripts/ready_ops):")
+    for stem, values in ready_specs().items():
+        state = " — уже создана" if values.get("name") in here else ""
+        print(f"  {stem + '.yaml':24} {values.get('title')}{state}")
     return 0
 
 
@@ -1845,7 +1899,8 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--name", required=True)
     sub.add_parser("list", help="операции, сделанные заготовкой")
     d = sub.add_parser("demo", help="показать на выдуманных операциях в копии проекта")
-    d.add_argument("--only", choices=sorted(DEMO))
+    d.add_argument("--only", choices=sorted(DEMO), help="одна из выдуманных операций")
+    d.add_argument("--ready", action="store_true", help="готовые описания из scripts/ready_ops")
     return p
 
 
@@ -1857,9 +1912,9 @@ def ensure_venv(argv: list[str]) -> int | None:
     if not found:
         print("Нет .venv с библиотеками проекта: сначала py scripts\\setup.py")
         return 1
-    res = hw.run_capture([python, str(Path(__file__).resolve()), *argv], env=hw.base_env(), timeout=3600)
-    print(res.output, end="")
-    return res.code
+    # вывод идёт сразу на экран: проверка длится минуты, человек видит, что она не зависла
+    again = [python, "-u", str(Path(__file__).resolve()), *argv]
+    return subprocess.run(again, env=hw.base_env(), check=False, timeout=3600).returncode
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1877,7 +1932,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "check":
             code = 0 if check_operations(args.name, ROOT) else 1
         elif args.command == "demo":
-            code = 0 if demo(args.only) else 1
+            code = 0 if demo(args.only, args.ready) else 1
         else:
             code = {"create": cmd_create, "remove": cmd_remove, "list": cmd_list}[args.command](args)
     except SpecError as exc:

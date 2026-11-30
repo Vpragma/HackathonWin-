@@ -96,11 +96,12 @@ def test_field_description() -> None:
 def test_words_give_only_what_was_said() -> None:
     draft = spec("draft")
     words = op.words_of(draft)
-    assert words("Закажи инкассацию на 05.12.2026, 1 200 рублей") == {"pickup_date": "05.12.2026", "amount": "1 200"}
-    assert words("Нужна инкассация завтра") == {"pickup_date": "завтра"}
-    assert words("Нужна инкассация") == {}
-    assert op.answers_for(draft, "Нужна инкассация завтра") == ["1 200"]
-    assert "инкассац" in op.bare_phrase(draft).lower() and words(op.bare_phrase(draft)) == {}
+    said = "Закажи сувенирные монеты на 05.12.2026, 1 200 рублей"
+    assert words(said) == {"pickup_date": "05.12.2026", "amount": "1 200"}
+    assert words("Нужны сувенирные монеты завтра") == {"pickup_date": "завтра"}
+    assert words("Нужны сувенирные монеты") == {}
+    assert op.answers_for(draft, "Нужны сувенирные монеты завтра") == ["1 200"]
+    assert "сувенирн" in op.bare_phrase(draft).lower() and words(op.bare_phrase(draft)) == {}
 
 
 def test_show_takes_kinds_from_the_bank_model() -> None:
@@ -118,40 +119,79 @@ def test_show_takes_kinds_from_the_bank_model() -> None:
 
 
 @pytest.mark.security
-async def test_people_reach_the_model_only_as_labels(monkeypatch) -> None:
-    """Обработчик чтения из заготовки: имя сотрудника модель видит меткой, человек — как есть."""
-    from apps.agent.gateway.demo_data import MAIN, build_demo_bank
+@pytest.mark.parametrize(
+    ("reads", "show", "private"),
+    [
+        ("list_employees", ["name=Сотрудник", "position=Должность"], ""),
+        ("list_templates", ["title=Шаблон", "purpose=Назначение", "amount=Сумма"], "Ковалёв Белмебельторг"),
+    ],
+)
+async def test_people_reach_the_model_and_the_journal_only_as_labels(
+    monkeypatch, tmp_path: Path, reads: str, show: list[str], private: str
+) -> None:
+    """Обработчик чтения из заготовки: человек видит имена, модель и журнал — метки. Имя бывает и в свободном тексте
+    («Аренда — Ковалёв»): такой текст модель не получает вовсе, а в журнал он попадает уже с меткой."""
+    import httpx
+    from fastapi.testclient import TestClient
+
     from apps.agent.gateway.journaled import JournaledGateway
-    from apps.agent.gateway.money import MemoryGatewayMoney
-    from apps.agent.gateway.wave2 import extend_memory_bank
+    from apps.agent.gateway.money import BankAGatewayMoney
     from apps.agent.obs.journal import Journal, TraceLog
     from apps.agent.privacy.labeler import Labeler
     from apps.agent.tools.context import FactBook, OpContext, SessionView
     from apps.common.clock import FixedClock
     from apps.common.settings import load_settings
+    from apps.mockbank.app import create_app
 
-    staff = spec()
+    staff = spec(reads=reads, show=show)
     op.validate(staff, ROOT)
-    assert staff.private["name"] == "person"
     tree, _ = op.plan_create(staff, ROOT)
-    scope: dict = {"__name__": "apps.agent.tools.ops.list_my_staff"}
+    scope: dict = {"__name__": f"apps.agent.tools.ops.{staff.name}"}
     exec(compile(tree.read(staff.op_file), staff.op_file, "exec"), scope)  # noqa: S102 — свой же шаблон
     monkeypatch.setattr(scope["texts"], "t", lambda key, **v: f"{key} {v}")
     monkeypatch.setattr(scope["texts"], "label", lambda key, **v: key)
 
     clock = FixedClock("2026-11-25T10:00:00+03:00")
-    bank = extend_memory_bank(build_demo_bank(clock))
+    bank = create_app(load_settings(), clock, db_path=":memory:", service_key="k", processing_delay_ms=0)
+    access = TestClient(bank).post("/v1/auth/demo-login", json={"profile": "main"}).json()["access_token"]
     labeler = Labeler()
-    log = TraceLog(Journal(clock=clock), trace_id="tr", session_id="ses", user="user", turn=1, labeler=labeler)
-    gw = JournaledGateway(MemoryGatewayMoney(bank, bank.login(MAIN).access_token), log, backoff_s=(0,))
-    ctx = OpContext(gw=gw, log=log, labeler=labeler, clock=clock, settings=load_settings(), facts=FactBook(),
-                    session=SessionView(), step_id="s1", session_id="ses", turn=1, trace_id="tr")  # fmt: skip
-    result = await scope["list_my_staff"](ctx, scope["ListMyStaffInput"]())
-    people = [e.name for e in await gw.list_employees()]
+    journal = Journal(tmp_path, clock=clock)
+    log = TraceLog(journal, trace_id="tr", session_id="ses", user="user", turn=1, labeler=labeler)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=bank), base_url="http://bank") as http:
+        inner = BankAGatewayMoney(http, access)
+        ctx = OpContext(gw=JournaledGateway(inner, log, backoff_s=(0,)), log=log, labeler=labeler, clock=clock,
+                        settings=load_settings(), facts=FactBook(), session=SessionView(), step_id="s1",
+                        session_id="ses", turn=1, trace_id="tr")  # fmt: skip
+        result = await scope[staff.name](ctx, scope[staff.model]())
+        names = private.split() or [e.name for e in await inner.list_employees()]
     shown = " ".join([*result.summary_lines, *result.view.more_text])
     sent = json.dumps(result.data_for_model, ensure_ascii=False)
-    assert people and all(name in shown for name in people)
-    assert not any(name in sent for name in people) and "ЛИЦО_1" in sent
+    written = "\n".join(e.model_dump_json() for e in journal.by_trace("tr"))
+    assert names
+    for name in names:
+        assert name in shown
+        assert name not in sent and name not in written
+    assert f"записей: {result.data_for_model['count']}" in written  # событие на месте, а не пропало вместе с именем
+    if reads == "list_employees":
+        assert staff.private["name"] == "person" and "ЛИЦО_1" in sent
+    else:
+        assert staff.hidden_names and "КОНТРАГЕНТ_1" in written
+        assert set(result.data_for_model["rows"][0]) == {"amount"}  # свободного текста у модели нет
+
+
+@pytest.mark.security
+def test_refusals_stay_before_new_rules() -> None:
+    """«Подпиши сам», «я другой ИП»: отказ звучит раньше любой новой операции, даже если её слова есть в реплике."""
+    stub = op.edit_stub((ROOT / op.STUB).read_text(encoding="utf-8"), "order_gift_coins", "сувенирн", add=True)
+    order = [stub.index(f'"{name}"') for name in ("refuse_sign", "refuse_identity")]
+    mine = stub.index("# новая операция (scripts/new_operation.py): order_gift_coins")
+    assert max(order) < mine < stub.index('"refuse_scope"')
+
+
+def test_words_do_not_take_what_already_works() -> None:
+    said = ["Заплати Ковалёву за монеты", "Кинь Ковалёву за монеты", "Заплаці Кавалёву за манеты"]
+    assert "это «Платёж контрагенту»" in problems("draft", words="ковалев|кавалев", phrase=said)
+    assert "перестала бы работать" in problems("read", words="денег|бейдж|бэйдж")
 
 
 # --- правки общих файлов обратимы ---------------------------------------------------------------------------
@@ -163,9 +203,9 @@ def test_shared_edits_are_undone_exactly() -> None:
 
     stub = (ROOT / op.STUB).read_text(encoding="utf-8")
     one = op.edit_stub(stub, "list_my_staff", "штат", add=True)
-    two = op.edit_stub(one, "order_cash_collection", "инкасс", add=True)
-    assert two.count(op.HELPER_BEGIN) == 1 and '_new_step("order_cash_collection")' in two
-    assert op.edit_stub(two, "order_cash_collection", "", add=False) == one
+    two = op.edit_stub(one, "order_gift_coins", "сувенирн", add=True)
+    assert two.count(op.HELPER_BEGIN) == 1 and '_new_step("order_gift_coins")' in two
+    assert op.edit_stub(two, "order_gift_coins", "", add=False) == one
     assert op.edit_stub(one, "list_my_staff", "", add=False) == stub
 
     web = (ROOT / op.WEB_COUNTS).read_text(encoding="utf-8")
@@ -184,15 +224,15 @@ def test_shared_edits_are_undone_exactly() -> None:
 
 
 def test_dry_run_writes_nothing(capsys) -> None:
-    args = ["create", "--dry-run", "--name", "list_my_staff", "--title", "Мои сотрудники", "--class", "READ",
-            "--section", "service", "--reads", "list_employees", "--words", "штат",
+    args = ["create", "--dry-run", "--name", "list_badge_names", "--title", "Имена для бейджей", "--class", "READ",
+            "--section", "service", "--reads", "list_employees", "--words", "бейдж|бэйдж",
             "--requirement", "Клиент видит сотрудников"]  # fmt: skip
     for phrase in op.DEMO["read"]["phrase"]:
         args += ["--phrase", phrase]
     assert op.main(args) == 0
     out = capsys.readouterr().out
-    assert "+ apps/agent/tools/ops/list_my_staff.py" in out and out.strip().endswith("NEWOP=OK")
-    assert not (ROOT / "apps/agent/tools/ops/list_my_staff.py").exists()
+    assert "+ apps/agent/tools/ops/list_badge_names.py" in out and out.strip().endswith("NEWOP=OK")
+    assert not (ROOT / "apps/agent/tools/ops/list_badge_names.py").exists()
 
 
 @pytest.fixture(scope="module")
@@ -222,17 +262,18 @@ def test_every_kind_is_created_and_removed_byte_for_byte(copy: Path) -> None:
         return out
 
     kinds = [info, *op.DEMO.values()]
+    made = len(op.made_operations(copy))  # операции по ТЗ, сделанные заготовкой раньше, проверке не мешают
     for i, values in enumerate(kinds):
         (copy / ".cache").mkdir(exist_ok=True)
         path = copy / ".cache" / f"{i}.json"
         path.write_text(json.dumps(values, ensure_ascii=False), encoding="utf-8")
         run("create", "--spec", str(path))
     listed = run("list")
-    assert all(str(v["name"]) in listed for v in kinds) and "Сделано заготовкой: 4" in listed
+    assert all(str(v["name"]) in listed for v in kinds) and f"Сделано заготовкой: {made + 4}" in listed
     lint = subprocess.run([sys.executable, "-m", "ruff", "check", op.OPS_DIR, op.TEST_DIR, op.STUB], cwd=copy, env=env,
                           capture_output=True, timeout=120, check=False)  # fmt: skip
     assert lint.returncode == 0, lint.stdout.decode("utf-8", errors="replace")
-    assert "сначала уберите операции после неё" in run("remove", "--name", "list_my_staff", code=1)
+    assert "сначала уберите операции после неё" in run("remove", "--name", "list_badge_names", code=1)
     for values in reversed(kinds):
         assert "след не остался" in run("remove", "--name", str(values["name"]))
     after = op.snapshot(copy)

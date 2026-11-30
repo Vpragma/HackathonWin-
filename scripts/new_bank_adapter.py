@@ -20,6 +20,7 @@ import inspect
 import json
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -2195,9 +2196,9 @@ def ensure_venv(argv: list[str]) -> int | None:
     if not found:
         print("Нет .venv с библиотеками проекта: сначала py scripts\\setup.py")
         return 1
-    res = hw.run_capture([python, str(Path(__file__).resolve()), *argv], env=hw.base_env(), timeout=3600)
-    print(res.output, end="")
-    return res.code
+    # вывод идёт сразу на экран: проверка длится минуту, человек видит, что она не зависла
+    again = [python, "-u", str(Path(__file__).resolve()), *argv]
+    return subprocess.run(again, env=hw.base_env(), check=False, timeout=3600).returncode
 
 
 def main(argv: list[str] | None = None) -> int:
