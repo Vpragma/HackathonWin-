@@ -312,12 +312,12 @@ def corpus() -> list[Num]:
     from evals.runner.corpus import load_corpus
 
     items, errors = load_corpus()
-    if errors:
-        raise ValueError(f"не загрузилось записей корпуса: {len(errors)}")
     dialogs = [i for i in items if i.id.startswith("D-")]
     phrases = [i for i in items if not i.id.startswith("D-")]
     turns = sum(len(i.turns) for i in items)
     where = "файлы `evals/human/*/*.yaml` (загрузчик `evals/runner/corpus.py`)"
+    if errors:  # записи не считаются, но и не прячутся: видно, сколько их и почему
+        where += f"; не загрузилось записей: {len(errors)} ({errors[0].path.name}: {errors[0].message[:80]})"
     return [
         Num("phrases", "Живых фраз в корпусе", ru(len(phrases)), where, len(phrases)),
         Num("dialogs", "Диалогов в корпусе", ru(len(dialogs)), where, len(dialogs)),
