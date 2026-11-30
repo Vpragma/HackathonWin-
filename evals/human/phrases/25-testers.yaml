@@ -68,3 +68,8 @@ items:
   - {id: H-682, say: "справка", op: none, kind: question, no_doc: true, has: ["справк"], stub: true}
   - {id: H-683, say: "заплати взносы в", op: none, kind: answer, no_doc: true, has: ["оборвалась"], stub: true}
   - {id: H-684, say: "заплати взносы в фсзн", op: create_budget_payment, kind: card, note: "обратное: сказано целиком", stub: true}
+  # --- «как в том месяце» — повтор с прежним назначением (проверяющий с браузером, п. 22) ---------------------------------------------------
+  - {id: H-685, say: "заплати за аренду как в том месяце", op: repeat_payment, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}, stub: true}
+  - {id: H-686, say: "аплаці арэнду як у мінулым месяцы", op: repeat_payment, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}, tags: [belarusian], stub: true}
+  - {id: H-687, say: "заплати ковалёву то же, что в октябре", op: repeat_payment, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}, stub: true}
+  - {id: H-688, say: "заплати ковалёву как в том месяце, но за ремонт", op: [find_counterparty, create_payment_draft], kind: [question, card], ask_ok: true, note: "обратное: новое назначение — новый платёж", stub: true}

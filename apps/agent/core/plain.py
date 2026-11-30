@@ -17,7 +17,7 @@ from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
 from apps.agent import texts
-from apps.agent.core import intent, wishes
+from apps.agent.core import intent, repeats, wishes
 from apps.agent.core.references import spoken as S
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification
@@ -237,7 +237,7 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
         return False
     if await _accounts(orch, run, low):
         return True
-    if run.resume_call is not None or await _plan(orch, run, low):
+    if run.resume_call is not None or await _plan(orch, run, low) or await repeats.as_before(orch, run, low):
         return False
     found = FIND_RE.match(low)
     if found and not intent.user_amounts(text) and not re.search(r"операци|плат[её]ж|перевод|сч[её]т|карт|документ|выписк|остат|списани|черновик|курс|тариф|налог", found.group("who")):
