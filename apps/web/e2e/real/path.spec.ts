@@ -129,7 +129,7 @@ test("второй ИП не видит ни счетов, ни документ
   await expect(await profileMenu(page)).toContainText("Гончаров");
   await page.keyboard.press("Escape");
   await expect(page.getByText("Кравченко")).toHaveCount(0);
-  await expect(page.locator(".row, .row4, .side__doc").filter({ hasText: /Ковалёв|Белмебельторг|ТехноИнструмент/ })).toHaveCount(0);
+  await expect(page.locator(".row, .row4, .side__doc, .p7-paperlink").filter({ hasText: /Ковалёв|Белмебельторг|ТехноИнструмент/ })).toHaveCount(0);
   await openAssistant(page, info);
   await expect(page.locator("article.turn")).toHaveCount(0);
   // Банк отвечает данными только того, кто вошёл.
