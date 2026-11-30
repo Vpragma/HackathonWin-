@@ -685,3 +685,12 @@ def test_described_payee_is_asked(shared: Stand) -> None:
     reply = shared.say("b", "Хочу настроить регулярный платеж: каждый месяц 3-го числа списывать 75 рублей. Получатель — организация, которая вывозит у меня отходы из кабинета.")
     shared.spy.script = []
     assert reply.kind == "clarification" and "Не нашёл" not in reply.text, reply.text
+
+
+@pytest.mark.parametrize(("text", "both"), [
+    ("кто мне должен и сколько денег на счёте?", ("олж", "4 870,40")), ("сравни мои доходы и расходы за октябрь и скажи, сколько сейчас денег на счёте", ("пришло", "4 870,40")),
+])  # fmt: skip
+def test_second_question_next_to_a_clear_read(shared: Stand, text: str, both: tuple[str, str]) -> None:
+    """Чтение, выбранное по словам, второй вопрос той же реплики не съедает."""
+    reply = shared.say("a", text)
+    assert all(x in reply.text for x in both), reply.text
