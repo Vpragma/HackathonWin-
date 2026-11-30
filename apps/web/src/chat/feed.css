@@ -472,6 +472,11 @@
 @media (max-width: 640px) {
   .app4 .turn .replies { flex-direction: row; align-items: stretch; }
 }
+.app4 .turn .turn__who { flex-wrap: nowrap; }
+.app4 .turn .error-block:not(.error-block--plain) .clarification__options > li:not(:first-child) .option-button { display: flex; align-items: center; }
+@media (max-width: 480px) {
+  .app4 .turn .turn__who:has(> .proc[data-state="failed"]) > .turn__time { display: none; }
+}
 /* шаг с кодом на телефоне: на экране один документ, прежние реплики и слова убраны; карточка лежит в обёртке листа */
 @media (max-width: 1023px) {
   .app4:has(.code-entry) .conv > .turn:not(:has(.code-entry)),

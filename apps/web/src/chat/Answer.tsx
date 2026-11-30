@@ -264,7 +264,7 @@ export function ErrorBlock({ answer, disabled, onChoose }: { answer: AgentRespon
     const cancel = next.find((o) => !main.includes(o));
     const details = Boolean(e.why || e.next_text);
     return (
-      <section className="error-block" data-tone={warn ? "warn" : "danger"} data-lack={lack ? "true" : undefined} aria-label={t("chat.sections.error")}>
+      <section className="error-block p7-scope" data-tone={warn ? "warn" : "danger"} data-lack={lack ? "true" : undefined} aria-label={t("chat.sections.error")}>
         {lack ? (
           <div className="error-block__lack">
             <p className="visually-hidden">
@@ -334,7 +334,7 @@ export function ErrorBlock({ answer, disabled, onChoose }: { answer: AgentRespon
     );
   }
   return (
-    <section className="error-block" data-tone={warn ? "warn" : "danger"} aria-label={t("chat.sections.error")}>
+    <section className="error-block p7-scope" data-tone={warn ? "warn" : "danger"} aria-label={t("chat.sections.error")}>
       <div className="error-block__head">
         <Duo name={ERROR_DUO[e.code] ?? "alert"} size={32} className="error-block__art" />
         <p className="error-block__what">

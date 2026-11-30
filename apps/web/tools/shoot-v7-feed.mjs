@@ -39,16 +39,17 @@ try {
     const mobile = Number(w) < 600;
     const ctx = await browser.newContext({ viewport: { width: Number(w), height: Number(h) }, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: mobile ? 2 : 1, locale: "ru-RU", timezoneId: "Europe/Minsk", colorScheme: theme, reducedMotion: "reduce" });
     const page = await ctx.newPage();
+    page.setDefaultTimeout(90000);
     const snap = (name) => page.screenshot({ path: path.join(out, `${name}-${bank}-${w}x${h}-${theme}.png`), timeout: 60000 }).catch((e) => console.log(name, String(e).slice(0, 80)));
     await page.clock.install({ time: new Date("2026-11-25T10:00:00+03:00") });
-    await page.goto(`${base}/login?theme=${theme}&bank=${bank}`);
+    await page.goto(`${base}/login?theme=${theme}&bank=${bank}`, { timeout: 150000, waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
     await page.waitForURL(/\/$/);
     for (const [name, text] of SAY) {
       const before = await page.locator("article.turn").count();
       await page.getByLabel("Сообщение помощнику").fill(text);
       await page.getByRole("button", { name: "Отправить", exact: true }).click();
-      await page.locator("article.turn").nth(before).and(page.locator("[data-phase='done'], [data-phase='failed']")).waitFor({ timeout: 20000 });
+      await page.locator("article.turn").nth(before).and(page.locator("[data-phase='done'], [data-phase='failed']")).waitFor({ timeout: 90000 });
       await page.waitForTimeout(900);
       await snap(name);
     }
