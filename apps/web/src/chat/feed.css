@@ -398,18 +398,20 @@
 .app4 .turn .assumptions__list li { display: inline; }
 .app4 .turn .assumptions__title { margin-right: 4px; color: var(--p7-on2); }
 
-/* ---------- что спросить дальше: одной строкой, листается вбок ---------- */
+/* ---------- что спросить дальше: строкой, лишнее переносится; вбок ничего не листается ---------- */
 .app4 .turn .replies {
   display: flex;
-  flex-wrap: nowrap;
+  flex-flow: row wrap;
+  justify-content: flex-start;
+  align-items: stretch;
   gap: 8px;
-  margin: 6px calc(-1 * var(--p7-edge)) 0;
-  padding: 0 var(--p7-edge);
-  overflow-x: auto;
-  scrollbar-width: none;
+  min-width: 0;
+  max-width: 100%;
+  margin: 6px 0 0;
+  padding: 0;
   list-style: none;
 }
-.app4 .turn .replies::-webkit-scrollbar { display: none; }
+.app4 .turn .replies > li { min-width: 0; max-width: 100%; }
 .app4 .turn .replies .reply {
   min-height: 44px;
   padding: 0 14px;
@@ -419,7 +421,8 @@
   box-shadow: none;
   color: var(--p7-on);
   font: 400 var(--p7-15) / 1.2 var(--font-sans);
-  white-space: nowrap;
+  max-width: 100%;
+  white-space: normal;
 }
 
 /* ---------- сообщения о связи, сотрудник банка ---------- */
@@ -468,7 +471,6 @@
 .app4 .turn .error-block__row > .answer__more { color: var(--p7-text2); }
 .app4 .turn .error-block__row { justify-content: space-between; margin-block: 0; }
 .app4 .turn .rate__btn svg { width: 20px; height: 20px; }
-.app4 .turn .replies { flex-direction: row; justify-content: flex-start; align-items: stretch; }
 @media (max-width: 640px) {
   .app4 .turn .replies { flex-direction: row; align-items: stretch; }
 }
