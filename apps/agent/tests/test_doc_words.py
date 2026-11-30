@@ -90,3 +90,10 @@ def test_status_line_speaks_the_kind(status: c.DocStatus) -> None:
     words = doc_words.values(doc("payment_order", "Платёжная инструкция"))
     line = texts.t("summary.status", doc_number="57", status=status.value, **words)
     assert line.startswith("Инструкция № 57")
+
+
+@pytest.mark.parametrize("status", list(c.DocStatus))
+def test_status_hint_of_a_request_is_not_about_a_payment(status: c.DocStatus) -> None:
+    """«Что с заявкой № 167» → «Банк провёл платёж: деньги отправлены получателю» — про заявку на карту так нельзя."""
+    hint = texts.t(f"doc_status.{status.value}.hint_doc")
+    assert hint and not any(w in hint.lower() for w in ("платёж", "платеж", "получател"))

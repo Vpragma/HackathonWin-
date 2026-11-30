@@ -219,7 +219,9 @@ def _describe(ctx: OpContext, doc: Document, ev: str | None, result: OpResult) -
         if doc.type != "payment_order":
             hint = texts.t_or(f"doc_status.{doc.status.value}.hint_doc", hint, reason="")
         key = "summary.status" if doc.type == "payment_order" else "summary.status_doc"
-        words = {**doc_words.values(doc), "title": _kind(doc)}
+        words = doc_words.values(doc)
+        # «Заявка на карту», а не просто «Заявка»: вид заявки человек называл сам
+        words["title"] = words["doc_cap"] if doc.type == "request" else _kind(doc)
         result.summary_lines = [texts.t(key, doc_number=doc.number, status=status_label(doc.status), **words)]
         if hint:
             result.summary_lines.append(hint)
