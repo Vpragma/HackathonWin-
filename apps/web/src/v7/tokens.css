@@ -148,7 +148,9 @@
 /* Лист: всё, что на нём лежит, берёт чернила и бумагу. Прежние компоненты внутри листа перекрашиваются сами. */
 .p7,
 .p7-scope,
-.sheet__box {
+.sheet__box,
+.client-menu__panel,
+.bank-switch__menu {
   --color-bg: var(--p7-paper);
   --color-surface: var(--p7-paper);
   --color-surface-raised: var(--p7-tint);
@@ -334,5 +336,17 @@
     --p7-pad: 28px;
     --p7-strip: 68px;
     --p7-amount-cap: 148px;
+  }
+}
+@media (min-width: 1700px) {
+  :root[data-theme] {
+    --p7-13: 1.0625rem;
+    --p7-15: 1.1875rem;
+    --p7-17: 1.375rem;
+    --p7-22: 1.75rem;
+    --p7-27: 2.75rem;
+    --p7-pad: 36px;
+    --p7-strip: 84px;
+    --p7-amount-cap: 188px;
   }
 }
