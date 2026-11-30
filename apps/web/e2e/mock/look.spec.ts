@@ -29,6 +29,7 @@ test("старые параметры адреса и сохранённый в�
   await page.goto(`${baseURL}/login?theme=${theme}`);
   const clean = await look(page);
   expect(clean.marks).toEqual([]);
+  expect(clean.bank).toBe("a");
 
   for (const query of ["palette=b", "palette=vishnya", "variant=b", "font=rubik", "home=b", "accent=amber", "look=b"]) {
     await page.goto(`${baseURL}/login?theme=${theme}&${query}`);
@@ -330,7 +331,12 @@ test("окно «телефон» — там, где ждут кода: на д�
     await go(page, route);
     await expect(phone, route).toBeHidden();
   }
+  // вернулись к карточке: кода никто не ждёт — окна нет; нажали «Подписать» снова — код ждут, и окно снова на экране
   await go(page, "/");
+  const again = page.locator(".sign-card").last().getByRole("button", { name: "Подписать платёж" });
+  await expect(again).toBeVisible();
+  await expect(phone).toBeHidden();
+  await again.click();
   await expect(phone).toBeVisible();
 });
 
