@@ -4226,3 +4226,85 @@
     align-content: start;
   }
 }
+
+/* ======================= Круг 9 (контрольный, work/design-v4/review-9.md): брак вёрстки ======================= */
+
+/* лента разговора уходит под край мягко с обеих сторон: срезанная сверху карточка и строка у поля ввода
+   читаются как «дальше есть ещё», а не как обрезка */
+.app4 .assistant__scroll {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    var(--color-bg) 24px,
+    var(--color-bg) calc(100% - 40px),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    var(--color-bg) 24px,
+    var(--color-bg) calc(100% - 40px),
+    transparent
+  );
+}
+
+/* «Изменить» и «Отменить платёж»: не впритык к краям — в узкой колонке кнопки встают друг под другом */
+.app4 .sign-card__secondary {
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+}
+
+.app4 .sign-card__secondary > button {
+  padding-inline: var(--space-4);
+}
+
+/* плитки «Поручить помощнику» в ряду — одной высоты */
+@media (min-width: 1024px) {
+  .app4 .quick4 > li {
+    display: grid;
+  }
+
+  .app4 .quick4__tile {
+    height: 100%;
+  }
+}
+
+/* признаки работы ИИ под ответом («Сделал: 4 шага», «Почему так?», «Журнал запроса», «Что видела модель») — не самый
+   мелкий серый текст экрана, а заметные пилюли со значками цвета банка (review-9, общий вывод, п. 1) */
+.app4 .turn__foot,
+.app4 .why {
+  gap: var(--space-2);
+}
+
+.app4 .turn__foot {
+  margin-top: var(--space-3);
+}
+
+.app4 .turn__foot .proc,
+.app4 .why__link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--t-caption);
+}
+
+.app4 .turn__foot .proc__mark,
+.app4 .why__link .icon {
+  display: inline-flex;
+  color: var(--color-accent-text);
+}
+
+.app4 .turn__foot .proc:hover,
+.app4 .why__link:hover {
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+}
+
+:root[data-theme="light"] .app4 .turn__foot .proc,
+:root[data-theme="light"] .app4 .why__link {
+  box-shadow: var(--edge);
+}
