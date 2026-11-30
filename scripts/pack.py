@@ -62,6 +62,40 @@ CORE_TESTS = (
     "apps/agent/privacy/tests", "apps/agent/gateway/tests/test_contract.py", "apps/agent/llm/tests",
     "tests/test_mandatory_checks.py",
 )  # fmt: skip
+# То же, что делает start.bat, но внутри одного процесса: без портов и сети. Выполняется из распакованной папки.
+SMOKE = """
+import os, sys
+sys.path[:0] = [os.getcwd(), os.path.join(os.getcwd(), "scripts")]
+import httpx
+from fastapi.testclient import TestClient
+import apps.agent.main, apps.mockbank.main, apps.mockbank_b.main, apps.registry.main, serve
+from apps.agent.app import create_app as assistant
+from apps.agent.llm.stub import StubProvider
+from apps.common.clock import FixedClock
+from apps.common.settings import load_settings
+from apps.mockbank.app import create_app as bank
+
+assert os.path.samefile(apps.agent.main.__file__, "apps/agent/main.py"), "код взят не из этой папки"
+for name, module in (("банк А", apps.mockbank.main), ("банк Б", apps.mockbank_b.main), ("реестры", apps.registry.main),
+                     ("помощник", apps.agent.main)):
+    with TestClient(module.app) as client:
+        assert client.get("/health").status_code == 200, name
+with TestClient(serve.create_app()) as client:
+    assert client.get("/_serve/health").status_code == 200, "интерфейс"
+    if os.path.isfile("apps/web/dist/index.html"):
+        page = client.get("/")
+        assert page.status_code == 200 and 'id="root"' in page.text, "страница"
+clock = FixedClock("2026-11-25T10:00:00+03:00")
+app = bank(load_settings(), clock, db_path=":memory:", service_key="k", processing_delay_ms=0)
+settings = load_settings(AGENT_BANK_ADAPTER="a", AGENT_BANK_URL="http://bank.test")
+agent = assistant(settings, clock, provider=StubProvider(), bank_transport=httpx.ASGITransport(app=app))
+with TestClient(app) as money, TestClient(agent) as chat:
+    access = money.post("/v1/auth/demo-login", json={"profile": "main"}).json()["access_token"]
+    ask = {"message": "Сколько у меня денег?"}
+    said = chat.post("/v1/chat", json=ask, headers={"Authorization": f"Bearer {access}"}).json()
+    assert said["kind"] == "answer" and "BYN" in said["summary"], said["kind"]
+print("банки, реестры, помощник и интерфейс отвечают; вход и «Сколько у меня денег?» — ответ с остатком")
+"""
 RUN_TXT = """Как запустить на этом компьютере (Windows 10 или 11)
 
 1. Поставьте Python 3.12 с python.org (отметьте «Add python.exe to PATH») и Node.js LTS с nodejs.org.
@@ -203,6 +237,10 @@ def verify(archive: Path, web: bool, tests: bool = True) -> bool:
         res = hw.run_capture([python, "scripts/setup.py", "--check"], cwd=root, env=env, timeout=120)
         last = res.output.strip().splitlines()[-1:] or [""]
         step("установка (только посмотреть)", [] if res.code == 0 else [hw.tail(res.output, 8)], last[0])
+        env |= {"HW_TESTING": "1", "HW_DATA_DIR": "data/check", "PYTHONDONTWRITEBYTECODE": "1"}
+        res = hw.run_capture([python, "-c", SMOKE], cwd=root, env=env, timeout=300)
+        last = res.output.strip().splitlines()[-1:] or [""]
+        step("запуск из этой папки", [] if res.code == 0 else [hw.tail(res.output, 12)], last[0])
         if tests:
             res = hw.run_capture([python, "-m", "pytest", "--no-header", *CORE_TESTS], cwd=root, env=env, timeout=1800)
             step("тесты ядра из распакованной папки", [] if res.code == 0 else [hw.tail(res.output, 30)],

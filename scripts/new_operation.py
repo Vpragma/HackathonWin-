@@ -199,12 +199,74 @@ class Tree:
         return done
 
 
-def dump_json(data: Any) -> str:
-    return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+# --- Правка JSON по месту: остальной файл — байт в байт, как бы он ни был отформатирован ---------------
+@dataclass
+class Member:
+    key: str
+    start: int  # начало ключа
+    value: int  # начало значения
+    end: int  # конец значения
 
 
-def load_json(tree: Tree, rel: str) -> dict[str, Any]:
-    return json.loads(tree.read(rel))
+JSON_SPACE = re.compile(r"\s*")
+JSON_DECODER = json.JSONDecoder()
+
+
+def json_members(text: str, path: str) -> list[Member]:
+    """Члены объекта по пути «catalog.operations» с местами в тексте файла."""
+    from json.decoder import scanstring
+
+    def skip(i: int) -> int:
+        found = JSON_SPACE.match(text, i)
+        return found.end() if found else i
+
+    def inside(at: int) -> list[Member]:
+        out: list[Member] = []
+        i = skip(at + 1)
+        while text[i] != "}":
+            start = i
+            key, i = scanstring(text, i + 1)
+            value = skip(skip(i) + 1)  # за двоеточием
+            end = JSON_DECODER.raw_decode(text, value)[1]
+            out.append(Member(key, start, value, end))
+            i = skip(end)
+            if text[i] == ",":
+                i = skip(i + 1)
+        return out
+
+    members = inside(skip(0))
+    for part in path.split("."):
+        at = [m.value for m in members if m.key == part and text[m.value] == "{"]
+        if not at:
+            raise SpecError([f"{TEXTS}: нет раздела «{path}»"])
+        members = inside(at[0])
+    if not members:
+        raise SpecError([f"{TEXTS}: раздел «{path}» пуст — первую запись добавьте руками"])
+    return members
+
+
+def json_insert(text: str, path: str, key: str, value: Any) -> str:
+    members = json_members(text, path)
+    if any(m.key == key for m in members):
+        raise SpecError([f"{TEXTS}: ключ «{path}.{key}» уже есть"])
+    first, last = members[0], members[-1]
+    pad = text[text.rfind("\n", 0, first.start) + 1 : first.start]  # отступ как у соседей
+    if pad.strip():  # раздел записан в одну строку — новое туда же
+        return f'{text[: last.end]}, "{key}": {json.dumps(value, ensure_ascii=False)}{text[last.end :]}'
+    block = json.dumps(value, ensure_ascii=False, indent=2).replace("\n", "\n" + pad)
+    return f'{text[: last.end]},\n{pad}"{key}": {block}{text[last.end :]}'
+
+
+def json_remove(text: str, path: str, key: str) -> str:
+    members = json_members(text, path)
+    for i, m in enumerate(members):
+        if m.key != key:
+            continue
+        if i:
+            return text[: members[i - 1].end] + text[m.end :]
+        follow = members[1].start if len(members) > 1 else m.end
+        return text[: m.start] + text[follow:]
+    return text
 
 
 # --- Описание операции: из параметров или файла --------------------------------------------------------
@@ -1535,21 +1597,22 @@ def edit_web_counts(text: str, risk: str, step: int) -> str | None:
     return out if done == 2 else None
 
 
-def edit_texts(data: dict[str, Any], spec: Spec) -> None:
+def edit_texts(text: str, spec: Spec) -> str:
     for section, values in text_values(spec).items():
-        node = data
-        for part in section.split("."):
-            node = node[part]
-        node.update(values)
+        for key, value in values.items():
+            text = json_insert(text, section, key, value)
+    json.loads(text)  # файл текстов остался файлом JSON
+    return text
 
 
-def drop_texts(data: dict[str, Any], name: str, no: int) -> None:
-    data["operations"].pop(name, None)
-    data["mcp"]["operations"].pop(name, None)
-    data["catalog"]["operations"].pop(str(no), None)
+def drop_texts(text: str, name: str, no: int) -> str:
     for section in ("fact_labels", "clarify"):
-        for key in [k for k in data[section] if k.startswith(f"{name}__")]:
-            del data[section][key]
+        for key in [m.key for m in json_members(text, section) if m.key.startswith(f"{name}__")]:
+            text = json_remove(text, section, key)
+    for section, key in (("operations", name), ("mcp.operations", name), ("catalog.operations", str(no))):
+        text = json_remove(text, section, key)
+    json.loads(text)
+    return text
 
 
 CATALOG_LAST_RE = re.compile(r"^CATALOG_LAST = (\d+)$", re.MULTILINE)
@@ -1566,11 +1629,7 @@ def plan_create(spec: Spec, root: Path) -> tuple[Tree, list[str]]:
         tree.write(rel, text)
     tree.write(OPS_INIT, edit_init(tree.read(OPS_INIT), spec.name, add=True))
     tree.write(STUB, edit_stub(tree.read(STUB), spec.name, spec.words, add=True))
-    data = load_json(tree, TEXTS)
-    if dump_json(data) != tree.read(TEXTS):
-        notes.append(f"{TEXTS}: файл отформатирован иначе, чем пишет заготовка, — в правке будут лишние строки")
-    edit_texts(data, spec)
-    tree.write(TEXTS, dump_json(data))
+    tree.write(TEXTS, edit_texts(tree.read(TEXTS), spec))
     text = tree.read(TEXTS_TEST)
     if CATALOG_LAST_RE.search(text):
         tree.write(TEXTS_TEST, CATALOG_LAST_RE.sub(f"CATALOG_LAST = {spec.no}", text, count=1))
@@ -1617,8 +1676,7 @@ def plan_remove(name: str, root: Path) -> tuple[Tree, list[str]]:
         raise SpecError([f"операции {name}, сделанной заготовкой, нет. Есть: {', '.join(made) or 'ни одной'}"])
     op = made[name]
     tree, notes = Tree(root), []
-    data = load_json(tree, TEXTS)
-    later = [n for n in data["catalog"]["operations"] if int(n) > op.no]
+    later = [m.key for m in json_members(tree.read(TEXTS), "catalog.operations") if int(m.key) > op.no]
     if later:
         numbers = ", ".join(sorted(later, key=int))
         raise SpecError([f"номера операций идут подряд: сначала уберите операции после неё — № {numbers}"])
@@ -1632,8 +1690,7 @@ def plan_remove(name: str, root: Path) -> tuple[Tree, list[str]]:
         tree.delete(rel)
     tree.write(OPS_INIT, edit_init(tree.read(OPS_INIT), name, add=False))
     tree.write(STUB, edit_stub(tree.read(STUB), name, "", add=False))
-    drop_texts(data, name, op.no)
-    tree.write(TEXTS, dump_json(data))
+    tree.write(TEXTS, drop_texts(tree.read(TEXTS), name, op.no))
     tree.write(TEXTS_TEST, CATALOG_LAST_RE.sub(f"CATALOG_LAST = {op.no - 1}", tree.read(TEXTS_TEST), count=1))
     notes += web_counts(tree, op.risk, -1)
     return tree, notes

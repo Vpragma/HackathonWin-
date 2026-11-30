@@ -243,14 +243,37 @@ def test_shared_edits_are_undone_exactly() -> None:
     assert more is not None and more != web and op.edit_web_counts(more, "DRAFT", -1) == web
     assert op.edit_web_counts("ничего похожего", "READ", 1) is None
 
-    data = json.loads((ROOT / op.TEXTS).read_text(encoding="utf-8"))
+    text = (ROOT / op.TEXTS).read_text(encoding="utf-8")
     draft = spec("draft")
     op.validate(draft, ROOT)
-    changed = json.loads(json.dumps(data))
-    op.edit_texts(changed, draft)
-    assert changed["catalog"]["operations"][str(draft.no)]["confirm"] == "code"
-    op.drop_texts(changed, draft.name, draft.no)
-    assert changed == data
+    changed = op.edit_texts(text, draft)
+    assert json.loads(changed)["catalog"]["operations"][str(draft.no)]["confirm"] == "code"
+    assert op.drop_texts(changed, draft.name, draft.no) == text
+
+
+def test_texts_file_is_edited_in_place_whatever_its_formatting() -> None:
+    """Файл текстов правят разные руки: массив в одну строку, свой отступ, без перевода строки в конце — не трогаем."""
+    text = (
+        '{"operations": {\n   "a": {"title": "А, \\"б\\" {в}"},\n   "b": 1},\n'
+        '  "fact_labels": {"x": [1, 2],  "y": "з"},\n'
+        '\t"clarify": {\n\t\t"q": {}\n\t},\n"mcp": {"operations": {"a": "м"}}, "catalog": {"operations": {"1": {}}}}'
+    )
+    draft = spec("draft", no=2)
+    draft.no, draft.plan, draft.brief, draft.confirm = 2, "П", "К", "code"
+    changed = op.edit_texts(text, draft)
+    data, before = json.loads(changed), json.loads(text)
+    assert data["operations"].pop(draft.name) == {"title": draft.title, "plan": "П", "brief": "К"}
+    assert data["catalog"]["operations"].pop("2")["op"] == draft.name and draft.name in data["mcp"]["operations"]
+    assert data["fact_labels"][f"{draft.name}__amount"] == "Сумма"
+    assert '"x": [1, 2],  "y": "з"' in changed  # соседние строки остались как были
+    assert op.drop_texts(changed, draft.name, 2) == text
+    assert before["operations"] == data["operations"]
+    with pytest.raises(op.SpecError):
+        op.edit_texts(changed, draft)  # второй раз то же самое не вставить
+    with pytest.raises(op.SpecError):
+        op.json_members(text, "nothing")
+    first = op.json_remove('{"a": {"x": 1, "y": 2}}', "a", "x")
+    assert json.loads(first) == {"a": {"y": 2}} and op.json_remove(first, "a", "z") == first
 
 
 def test_dry_run_writes_nothing(capsys) -> None:
