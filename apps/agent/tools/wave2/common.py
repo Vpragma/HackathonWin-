@@ -295,6 +295,13 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
                 cp = await payee_by_id(ctx.gw, value, requisites=True)
             except BankError as err:
                 return error(err)
+            if cp is None and operation in ("repeat_payment", "schedule_payment") and described(value):
+                from apps.agent.tools.ops.counterparty import _ask_whom
+
+                asked = await _ask_whom(ctx, OpResult())
+                if asked.clarification is not None:
+                    asked.clarification.operation = operation
+                return asked
             if cp is None:
                 return not_found("counterparty", value)
         if len(matches) > 1:
@@ -324,6 +331,11 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
     ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
     ctx.session.last_counterparty_id = cp.id
     return cp
+
+
+def described(value: str) -> bool:
+    """Не имя, а описание: «вывоз отходов», «уборка офиса» — два слова и больше, строчными, без цифр."""
+    return value == value.lower() and len(value.split()) >= 2 and not re.search(r"\d", value)
 
 
 async def pick_account(ctx: OpContext, wanted: str | None, currency: Currency | str, operation: str,

@@ -644,3 +644,44 @@ def test_journal_keeps_what_the_person_typed(stand: Stand) -> None:
     log = stand.agent.get(f"/v1/traces/{reply.body['trace_id']}", headers=stand.headers("a")).json()
     said = [e["input"]["text"] for e in log if e["event"] == "user_message"]
     assert said == ["Нужно выплаьить запрлату сотрудникам за октябрь"], said
+
+
+# --- круг c2: чего в банке нет по-английски и по-белорусски, зарплата, операции, получатель описанием ---------------------------------
+@pytest.mark.parametrize(("text", "what"), [
+    ("what is the dollar rate", "валют"), ("Hi, I'm a sole proprietor with a vet clinic in Grodno. I need to know about my next loan payment: how much I owe and when it's due. Can you check that for me?", "кредитов нет"),
+    ("Добры дзень! Я ІП, ветэрынарны кабінет у Гродна. Мне трэба даведацца, ці выплачаны мой чарговы платёж па крэдыце. Калі ласка, падкажыце.", "кредитов нет"),
+    ("Добры дзень. Я ИП, ветэрынарны кабінет у Гродна. Мне патрэбны крэдыт на абсталяванне. Ці можаце вы разгледзець яго для мяне?", "кредитов нет"),
+])  # fmt: skip
+def test_absent_product_in_other_languages(shared: Stand, text: str, what: str) -> None:
+    reply = shared.say("b", text)
+    assert what in reply.text and "нет" in reply.text and reply.doc is None and reply.kind == "answer", reply.text
+
+
+@pytest.mark.parametrize("text", [
+    "Добры дзень. Мне трэба выплаціць зарплату сваім працаўнікам, столькі ж, колькі ў мінулым месяцы. Калі ласка, падкажыце, як гэта зрабіць праз банк.",
+    "нужно выплатить зарплату работникам, столько же, сколько в прошлом месяце", "выплатите, пожалуйста, зарплату сотрудникам",
+])  # fmt: skip
+def test_salary_request_is_the_payroll(stand: Stand, text: str) -> None:
+    reply = stand.say("a", text)
+    assert reply.kind == "confirmation_required" and reply.doc["type"] == "salary", reply.text
+
+
+@pytest.mark.parametrize("text", ["сколько я выплатил зарплаты в октябре?", "хватит ли денег выплатить зарплату?", "когда выплатить зарплату?", "не надо выплачивать зарплату"])
+def test_salary_question_is_not_the_payroll(shared: Stand, text: str) -> None:
+    before = shared.documents("a")
+    assert shared.say("a", text).kind != "confirmation_required" and shared.documents("a") == before
+
+
+def test_last_operations_are_shown(shared: Stand) -> None:
+    reply = shared.say("a", "Привет! Слушай, мне бы посмотреть че там по счёту, последние операции кинь, пжлст.")
+    assert reply.kind == "answer" and reply.doc is None and "перац" in reply.text, reply.text
+
+
+def test_described_payee_is_asked(shared: Stand) -> None:
+    from apps.agent.tools.wave2.common import described
+
+    assert described("вывоз отходов") and not described("Теплодом") and not described("связь-онлайн") and not described("№ 15 от 12")
+    shared.spy.script = [ToolCall(id="m1", name="schedule_payment", arguments={"counterparty_id": "вывоз отходов", "amount": "75", "day": 3})]
+    reply = shared.say("b", "Хочу настроить регулярный платеж: каждый месяц 3-го числа списывать 75 рублей. Получатель — организация, которая вывозит у меня отходы из кабинета.")
+    shared.spy.script = []
+    assert reply.kind == "clarification" and "Не нашёл" not in reply.text, reply.text

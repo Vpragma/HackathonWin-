@@ -313,6 +313,8 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
         run.allowed_drafts = {"create_own_transfer"}
         run.resume_call = ToolCall(id=f"code_{run.turn}", name="create_own_transfer", arguments={})
         return False
+    if await _salary(run, low):
+        return False
     if await _old_month(orch, run, low):
         return True
     if _rule_question(run, low):
@@ -414,6 +416,29 @@ def _period_words(text: str, today: date) -> str:
     return (hit or text)[:300]
 
 
+SALARY_DO_RE = re.compile(
+    r"(?<![а-я])(?:выплат|заплат|перечисл|перевед|перевес|выда(?:ть|й)|выплац|заплац|пералич|перавес|перавядз)\w*[\s,]+(?:\S+\s+){0,3}?(?:зарплат\w*|заработн\w+\s+плат\w*|заробк\w*|заробак|заробатн\w+\s+плат\w*)"
+)
+SALARY_ASK_RE = re.compile(r"(?<![а-я])(?:сколько|кольки\s+(?:будзе|каштуе)|когда|хватит|хопиць|какая|какие|кому|почему|уже|выплатил\w*|заплатил\w*)(?![а-я])|не\s+(?:надо|нужно|плат|выплат)")
+
+
+SAME_AS_RE = re.compile(r"столько(?:\s+же)?[\s,]+сколько|стольки(?:\s+ж)?[\s,]+кольки")
+
+
+async def _salary(run: Run, low: str) -> bool:
+    """«Трэба выплаціць зарплату працаўнікам, столькі ж, колькі ў мінулым месяцы»: просьба одна и ясная — выплата по ведомости."""
+    if "create_salary_payment" not in run.allowed_drafts or run.allowed_drafts - {"create_salary_payment", "create_payment_draft"}:
+        return False
+    asks = SALARY_ASK_RE.search(SAME_AS_RE.sub(" ", low))  # «столько же, сколько в прошлом месяце» — не вопрос
+    if not SALARY_DO_RE.search(low) or asks or intent.user_amounts(run.message) or intent.several_asks(run.raw_message or run.message):
+        return False
+    if await _one_name(run):
+        return False
+    run.allowed_drafts = {"create_salary_payment"}
+    run.resume_call = ToolCall(id=f"code_{run.turn}", name="create_salary_payment", arguments={})
+    return True
+
+
 RULE_Q_RE = re.compile(
     r"(?:останется|астанецца|застанецца|будет)\s+(?:\S+\s+){0,3}?(?:меньше|менш\w*|ниже)\s+[^.!?]{0,60}?(?:скажешь|скажете|предупредишь|предупредите\s+ли|сообщишь|сообщите\s+ли|"
     r"папярэдзіш|папярэдзиш|узнаю|увижу)"
@@ -444,6 +469,10 @@ def _rule_question(run: Run, low: str) -> bool:
 DEBTORS_RE = re.compile(
     r"(?<![а-я])(?:кто|хто|которые|какие|яки[яе])\s+(?:\S+\s+){0,6}?(?:покупател|клиент|заказчик|кліент|клиент|пакупник)\w*\s+(?:\S+\s+){0,7}?не\s+(?:за|о|рас)?(?:плат|плац)|"
     r"(?<![а-я])(?:кто|хто)\s+(?:\S+\s+){0,4}?(?:мне|нам|мною)\s+(?:\S+\s+){0,2}?(?:должен|должны|вин[еа]н)|(?:клиент|покупател|заказчик)\w*\s+(?:\S+\s+){0,3}?должн"
+)
+LAST_OPS_RE = re.compile(
+    r"(?:последн|крайн|свеж|апошн)\w*\s+(?:\S+\s+)?(?:операци|аперацы|движени|списани|проводк)[а-я]*(?![а-я])(?!\s+(?:по|на|с)\s+карт)"
+    r"(?!.*(?:за\s+(?:последн|апошн)\w*\s+(?:время|час|дни|дней)|выписк|файл|сравн|катег|итог|сколько|кольки))"
 )
 RECON_RE = re.compile(r"(?<![а-я])(?:сверить|сверь(?:те)?|сверим|звер[ыi]ць|сделай(?:те)?\s+сверку|провести\s+сверку)\s+(?:\S+\s+){0,3}?(?:расч[её]т|взаиморасч|платеж|перевод|разлiк|разлик)")
 SPENT_MOST_RE = re.compile(r"(?<![а-я])на\s+(?:что|што|чего)\s+(?:\S+\s+){0,6}?(?:ушло|уходит|уходят|потратил\w*|трачу|тратим|трат[яи]\w*|пошло|выдатк\w*)\s+(?:\S+\s+){0,4}?(?:больше|больш|основн|денег|деньги)")
@@ -477,6 +506,9 @@ async def _clear_read(orch: Orchestrator, run: Run, low: str) -> bool:
         return True
     if SPENT_MOST_RE.search(low) and not intent.user_amounts(run.message) and not run.allowed_drafts - {"create_payment_draft"}:
         _read(run, "analyze_cashflow", {"direction": "expense", "period": _period_words(run.raw_message or run.message, orch.clock.today())})
+        return True
+    if LAST_OPS_RE.search(low) and not re.search(r"сколько|кольки", low) and not intent.user_amounts(run.message) and run.allowed_drafts <= {"create_payment_draft", "create_own_transfer"} and not await _one_name(run):
+        _read(run, "search_transactions", {})  # «последние операции кинь» — показать, а не заплатить
         return True
     if FLOW_RE.search(low) and not intent.user_amounts(run.message) and not wishes.pay_clause(low):
         # «сколько заработал и сколько потратил за октябрь, и разница»: три числа, а не одни траты
