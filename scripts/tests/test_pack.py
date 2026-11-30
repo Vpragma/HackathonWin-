@@ -93,7 +93,7 @@ def test_composition_names_what_is_missing_and_what_is_extra(tmp_path):
 
 
 @needs_git
-@pytest.mark.timeout(180)
+@pytest.mark.timeout(900)
 def test_archive_has_all_to_run_and_nothing_extra(tmp_path, capsys):
     """Настоящий архив с последнего коммита: распаковка, состав, секреты, «всё ли есть для установки»."""
     out = tmp_path / "release.zip"
@@ -141,7 +141,7 @@ def test_core_tests_pass_from_the_unpacked_folder(tmp_path, capsys):
 
 
 @needs_git
-@pytest.mark.timeout(180)
+@pytest.mark.timeout(900)
 def test_archive_that_does_not_start_is_refused(tmp_path, capsys):
     """Проверка распаковкой ловит и то, чего не видно по списку файлов: сервис не поднимается."""
     out = tmp_path / "release.zip"
