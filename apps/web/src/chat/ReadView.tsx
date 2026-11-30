@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router";
 import { useNarrow } from "../components/useNarrow";
 import { t, tAgent } from "../texts";
 import { Sheet } from "../v4/Sheet";
@@ -6,11 +7,11 @@ import type { AgentResponse, Fact } from "../contracts/agent_response";
 import { BankText } from "../components/BankText";
 
 /** Сколько знаков ответа телефон показывает целиком: длиннее — суть и «Подробнее». */
-const LONG = 200;
+export const LONG = 200;
 /** Сколько строк ответа-чтения видно сразу на телефоне. */
 const ROWS = 4;
 
-type Part = NonNullable<AgentResponse["summary_parts"]>[number];
+export type Part = NonNullable<AgentResponse["summary_parts"]>[number];
 
 /** Кусок текста итога: строка или ссылка на факт. */
 function FactButton({ fact, label, active, onFact, controls, big = false }: { fact: Fact; label: string; active: boolean; onFact: (id: string | null) => void; controls: string; big?: boolean }) {
@@ -252,7 +253,7 @@ const SENTENCE_END = /(?<![\s.(«][А-ЯЁA-Z])[.!?](?=\s+[А-ЯЁA-Z«])/;
  * «Подготовил платёж.» Кому и сколько — в карточке под фразой (круг 3: строка-пересказ над каждой карточкой).
  * Числа-факты не режутся.
  */
-function firstSentence(line: Part[]): { line: Part[]; cut: boolean } {
+export function firstSentence(line: Part[]): { line: Part[]; cut: boolean } {
   const out: Part[] = [];
   for (let i = 0; i < line.length; i += 1) {
     const p = line[i];
@@ -290,6 +291,12 @@ export function shareOf(raw: string, max: string): number {
   if (b <= 0n) return 0;
   const pct = Number((a * 100n) / b);
   return Math.max(0, Math.min(100, Math.round(pct / 5) * 5));
+}
+
+/** «Операции» за период ответа: там же файлы выписки — PDF и CSV. Период не прочитался — без отбора. */
+export function statementLink(period: string | null | undefined): string {
+  const found = [...(period ?? "").matchAll(/(\d{2})\.(\d{2})\.(\d{4})/g)].map((m) => `${m[3]}-${m[2]}-${m[1]}`);
+  return found.length === 2 && found[0] <= found[1] ? `/statement?from=${found[0]}&to=${found[1]}` : "/statement";
 }
 
 /** Ссылка только на свой адрес: «/agent/api/…», без «//чужой.домен» и без «javascript:». */
@@ -384,6 +391,11 @@ export function ReadView({ answer, activeFact, onFact }: { answer: AgentResponse
         <Sheet title={view.headline_label ?? t("v4.more")} onClose={() => setAllRows(false)}>
           <div className="read read--sheet">{list(rows, true)}</div>
         </Sheet>
+      ) : null}
+      {view.file_name && !view.file_url ? (
+        <p className="read__file">
+          <Link to={statementLink(view.period_text)}>{t("v6.file_on_statement")}</Link>
+        </p>
       ) : null}
       {view.file_url && isOwnLink(view.file_url) ? (
         <p className="read__file">

@@ -411,6 +411,10 @@ test("журнал запроса: имена операций не рвутся
   await page.getByRole("button", { name: "Отправить", exact: true }).click();
   await page.locator(".sign-card").first().waitFor();
   await page.getByRole("button", { name: /Журнал/ }).last().click();
+  // на телефоне журнал — словами, таблица с именами операций — по «Показать как есть»
+  const raw = page.getByRole("button", { name: "Показать как есть" });
+  await page.locator(".journal__table tbody tr, .journal__item").first().waitFor();
+  if (await raw.isVisible()) await raw.click();
   await page.locator(".journal__table tbody tr").first().waitFor();
   const broken = await page.locator(".journal__tool").evaluateAll((cells) =>
     cells
@@ -442,12 +446,17 @@ test("очередь подписи: «Подписать» на экране б
   expect(free).toBeGreaterThanOrEqual(0);
 });
 
-test("разбор ошибки: предмет вместо значка в круге, шаг остановки — коротко, проверка не повторяется", async ({ page, baseURL }) => {
+test("разбор ошибки: предмет вместо значка в круге, шаг остановки — коротко, проверка не повторяется", async ({ page, baseURL }, info) => {
   await login(page, baseURL);
   await page.getByLabel("Сообщение помощнику").fill("Заплати Ковалёву 9000 за аренду");
   await page.getByRole("button", { name: "Отправить", exact: true }).click();
   const block = page.locator(".error-block");
-  await expect(block.locator(".art")).toHaveAttribute("data-art", "coins");
+  // на компьютере — свой знак «о чём беда» (двухтоновый, второй проход v6), на телефоне первым стоит число: сколько не хватает
+  if (info.project.name.includes("mobile")) await expect(block.locator(".error-block__sum")).toContainText("5 129,60");
+  else {
+    await expect(block.locator(".error-block__art")).toBeVisible();
+    expect(await block.locator(".error-block__art").evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)"); // без круга под ним
+  }
   await expect(page.locator("button.proc").last()).toHaveText(/^Остановился:/);
   await expect(page.locator("article.turn").last().locator(".checks")).toHaveCount(0);
 });

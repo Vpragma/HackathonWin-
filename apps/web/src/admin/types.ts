@@ -1,3 +1,5 @@
+import type { ShownAnswer } from "../chat/shown";
+
 // Что отдаёт пульт банка (apps/agent/admin/routes.py). Персональных данных здесь нет: имена, УНП и счета — метками.
 
 export type RoleName = "operator" | "analyst" | "security" | "admin";
@@ -157,6 +159,7 @@ export interface Turn extends TurnRow {
 export interface Handoff {
   id: string;
   session_id: string;
+  client_id?: string;
   name: string;
   user: string;
   channel: string;
@@ -170,7 +173,16 @@ export interface Handoff {
 
 export interface HandoffFull extends Handoff {
   messages: { n: number; at: string; author: "client" | "operator" | "system"; text: string; name: string }[];
-  talk?: { trace_id: string; question: string; answer: string; at: string }[];
+  talk?: {
+    trace_id: string;
+    question: string;
+    answer: string;
+    at: string;
+    /** Из чего экран клиента сложил этот ответ. */
+    shown?: ShownAnswer | null;
+    /** Что клиент поставил под ответом и что написал. */
+    rating?: { value: "good" | "bad"; comment: string };
+  }[];
   mine?: boolean;
 }
 

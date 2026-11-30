@@ -158,7 +158,9 @@ def check_string(where: str, text: str, rules, *, user_phrase: bool = False) -> 
     bare = PLACEHOLDER.sub("", text)
     if "{" in bare or "}" in bare:
         problems.append(f"{where}: непарная фигурная скобка")
-    if re.search(r"\d", bare) and not user_phrase:
+    # «за 1 {currency}» — единица валюты в курсе, а не число из данных
+    without_unit = PLACEHOLDER.sub("", re.sub(r"(?<!\d)1 (?=\{currency\})", "", text))
+    if re.search(r"\d", without_unit) and not user_phrase:
         problems.append(f"{where}: цифра в шаблоне — числа передаются подстановкой")
     if "!" in bare:
         problems.append(f"{where}: восклицательный знак — пишем спокойно")
@@ -281,7 +283,7 @@ def run() -> tuple[list[str], str]:
         if raw.startswith(b"\xef\xbb\xbf"):
             problems.append(f"{path.name}: файл с BOM — нужен UTF-8 без BOM")
         try:
-            data = json.loads(raw.decode("utf-8-sig"))
+            data = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=one_of_each(path.name, problems))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             problems.append(f"{path.name}: не читается как JSON в UTF-8: {exc}")
             continue
@@ -293,6 +295,21 @@ def run() -> tuple[list[str], str]:
         if path.name.startswith("agent."):
             problems.extend(check_agent_structure(data))
     return problems, f"файлов {len(json_files)}, строк {strings}, правил {len(rules)}, коды: {source}"
+
+
+def one_of_each(name: str, problems: list[str]):
+    """Ключ дважды в одном разделе: JSON молча берёт последний, и первый текст пропадает. 30.11.2026 так пропал разбор
+    ошибки «предел одного платежа со временем не обновляется» — два раздела reasons рядом."""
+
+    def hook(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        out: dict[str, object] = {}
+        for key, value in pairs:
+            if key in out:
+                problems.append(f"{name}: ключ «{key}» в одном разделе дважды — первый пропадёт")
+            out[key] = value
+        return out
+
+    return hook
 
 
 def main() -> int:

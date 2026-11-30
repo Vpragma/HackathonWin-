@@ -63,7 +63,18 @@ def filter_text(report: StatementReport) -> str:
         parts.append(f"сумма от {format_money(f.amount_min, report.currency)}")
     if f.amount_max is not None:
         parts.append(f"сумма до {format_money(f.amount_max, report.currency)}")
+    if f.category:
+        parts.append(f"категория «{CATEGORY_NAMES.get(f.category, f.category)}»")
     return "; ".join(parts)
+
+
+# Категории операций банка словами — для условия отбора в файле выписки
+CATEGORY_NAMES = {
+    "rent": "Аренда", "supplier": "Поставщики", "salary": "Выплаты сотрудникам", "tax": "Налоги",
+    "fszn": "Взносы в ФСЗН", "bank_fee": "Комиссии банка", "acquiring": "Поступления по эквайрингу",
+    "customer": "Оплата от клиентов", "own_transfer": "Переводы между своими счетами", "fx": "Конвертация",
+    "personal_income": "Личный доход", "deposit": "Депозит", "other": "Прочее",
+}  # fmt: skip
 
 
 def statement_csv(report: StatementReport) -> bytes:
@@ -99,6 +110,62 @@ def statement_csv(report: StatementReport) -> bytes:
         w.writerow(["Остаток на начало", f"{report.opening_balance:.2f}".replace(".", ",")])
         w.writerow(["Остаток на конец", f"{report.closing_balance:.2f}".replace(".", ",")])
     return ("﻿" + out.getvalue()).encode("utf-8")
+
+
+def statement_xlsx(report: StatementReport) -> bytes:
+    """Таблица Excel для бухгалтера: те же строки и итоги, что в CSV; суммы — числами с двумя знаками."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    check_totals(report)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Выписка"
+    for label, value in (
+        ("Выписка", report.number),
+        ("Банк", report.bank_name),
+        ("Владелец счёта", report.owner_name),
+        ("УНП", report.owner_unp),
+        ("Счёт", report.iban),
+        ("Период", f"{format_date(report.date_from)}–{format_date(report.date_to)}"),
+    ):
+        ws.append([label, _cell(value)])
+    ws["A1"].font = ws["B1"].font = Font(bold=True, size=12)
+    if report.filter.active:
+        ws.append(["Отбор", _cell(filter_text(report))])
+    else:
+        ws.append(["Остаток на начало", report.opening_balance])
+    ws.append(["Поступило", report.turnover_credit])
+    ws.append(["Списано", report.turnover_debit])
+    if not report.filter.active:
+        ws.append(["Остаток на конец", report.closing_balance])
+    for row in ws.iter_rows(min_row=7, max_row=ws.max_row, min_col=2, max_col=2):
+        row[0].number_format = MONEY_XLSX
+    ws.append([])
+    ws.append(["Дата", "Поступление", "Списание", "Контрагент", "Назначение платежа", "Категория"])
+    for cell in ws[ws.max_row]:
+        cell.font = Font(bold=True)
+    for t in report.transactions:
+        credit = t.amount if t.direction == "credit" else None
+        debit = t.amount if t.direction == "debit" else None
+        ws.append([format_date(t.booked_at.date()), credit, debit, _cell(t.counterparty_name), _cell(t.purpose),
+                   _cell(t.spending or "")])  # fmt: skip
+        ws.cell(row=ws.max_row, column=2).number_format = MONEY_XLSX
+        ws.cell(row=ws.max_row, column=3).number_format = MONEY_XLSX
+    for col, width in zip("ABCDEF", (20, 22, 16, 36, 60, 22), strict=True):
+        ws.column_dimensions[col].width = width
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+MONEY_XLSX = "#,##0.00"
+
+
+def _cell(value: str) -> str:
+    """Чужой текст в таблице — только текст: начало «=», «+», «-», «@» таблица приняла бы за формулу."""
+    text = str(value)
+    return f"'{text}" if text[:1] in {"=", "+", "-", "@"} else text
 
 
 class _Doc(FPDF):
@@ -252,6 +319,14 @@ def statement_pdf(report: StatementReport) -> bytes:
     return bytes(pdf.output())
 
 
+CERTIFICATE_TITLES = {
+    "certificate_balance": ("Справка об остатке на счёте", "Account Balance Certificate"),
+    "certificate_account": ("Справка о наличии счёта", "Account Certificate"),
+    "certificate_turnover": ("Справка об оборотах по счёту", "Account Turnover Certificate"),
+    "certificate_no_debt": ("Справка об отсутствии задолженности", "No Debt Certificate"),
+}
+
+
 def certificate_pdf(
     *,
     bank_name: str,
@@ -265,9 +340,22 @@ def certificate_pdf(
     balance: Decimal,
     currency: str,
     language: str = "ru",
+    kind: str = "certificate_balance",
+    turnover: tuple[date, date, Decimal, Decimal, Decimal, Decimal] | None = None,
+    debt: Decimal = Decimal("0.00"),
+    overdue: bool = False,
+    purpose: str = "",
 ) -> bytes:
-    """Справка об остатке на счёте: русский вариант и английский (для визы). Данные — из банка, текст — шаблон."""
+    """Справка банка: остаток, наличие счёта, обороты за период, нет задолженности. Русский вариант и английский (для
+    визы). Данные — из банка, текст — шаблон. `turnover` — период, остаток на начало, поступило, списано, на конец."""
     en = language == "en"
+
+    def day(d: date) -> str:
+        return f"{MONTHS_EN[d.month - 1]} {d.day}, {d.year}" if en else format_date(d)
+
+    def amount(value: Decimal) -> str:
+        return f"{value:,.2f} {currency}" if en else format_money(value, currency)
+
     footer = (
         f"Certificate No. {number}. Issued electronically; valid without signature and stamp."
         if en
@@ -277,39 +365,69 @@ def certificate_pdf(
     pdf.add_page()
     pdf.set_font(FONT, "B", 15)
     pdf.set_text_color(*INK)
-    pdf.cell(
-        0, 8, "Account Balance Certificate" if en else "Справка об остатке на счёте", new_x="LMARGIN", new_y="NEXT"
-    )
+    title = CERTIFICATE_TITLES.get(kind, CERTIFICATE_TITLES["certificate_balance"])[1 if en else 0]
+    pdf.cell(0, 8, title, new_x="LMARGIN", new_y="NEXT")
     pdf.set_font(FONT, "", 9)
     pdf.set_text_color(*MUTED)
-    when = f"{MONTHS_EN[issued.month - 1]} {issued.day}, {issued.year}" if en else format_date(issued)
-    pdf.cell(0, 5.5, f"No. {number}, {when}" if en else f"№ {number} от {when}", new_x="LMARGIN", new_y="NEXT")
+    head = f"No. {number}, {day(issued)}" if en else f"№ {number} от {day(issued)}"
+    pdf.cell(0, 5.5, head, new_x="LMARGIN", new_y="NEXT")
     pdf.ln(4)
-    grouped = " ".join(iban[i : i + 4] for i in range(0, len(iban), 4))
-    as_of_text = f"{MONTHS_EN[as_of.month - 1]} {as_of.day}, {as_of.year}" if en else format_date(as_of)
-    amount = f"{balance:,.2f} {currency}" if en else format_money(balance, currency)
     pdf.pair("Account holder" if en else "Владелец счёта", owner_name)
     pdf.pair("Taxpayer ID (UNP)" if en else "УНП", owner_unp)
-    pdf.pair("Account (IBAN)" if en else "Счёт", grouped)
+    pdf.pair("Account (IBAN)" if en else "Счёт", " ".join(iban[i : i + 4] for i in range(0, len(iban), 4)))
     if opened_at is not None:
-        opened = f"{MONTHS_EN[opened_at.month - 1]} {opened_at.day}, {opened_at.year}" if en else format_date(opened_at)
-        pdf.pair("Account opened" if en else "Счёт открыт", opened)
-    pdf.pair("As of" if en else "На дату", as_of_text)
+        pdf.pair("Account opened" if en else "Счёт открыт", day(opened_at))
+    if turnover is not None:
+        pdf.pair("Period" if en else "Период", f"{day(turnover[0])} – {day(turnover[1])}")
+    else:
+        pdf.pair("As of" if en else "На дату", day(as_of))
+    if purpose:
+        pdf.pair("Purpose" if en else "Для чего", purpose)
     pdf.rule()
-    pdf.set_font(FONT, "", 9)
-    pdf.set_text_color(*MUTED)
-    pdf.cell(0, 5.5, "Account balance" if en else "Остаток на счёте", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_font(FONT, "B", 18)
-    pdf.set_text_color(*INK)
-    pdf.cell(0, 10, amount, new_x="LMARGIN", new_y="NEXT")
+    figures: list[tuple[str, str]] = []
+    if turnover is not None:
+        _, _, opening, credit, debit, closing = turnover
+        figures = [
+            ("Opening balance" if en else "Остаток на начало периода", amount(opening)),
+            ("Received" if en else "Поступило за период", amount(credit)),
+            ("Spent" if en else "Списано за период", amount(debit)),
+            ("Closing balance" if en else "Остаток на конец периода", amount(closing)),
+        ]
+    elif kind == "certificate_no_debt":
+        figures = [("Outstanding loan principal" if en else "Остаток основного долга по кредитам", amount(debt)),
+                   ("Overdue debt" if en else "Просроченная задолженность",
+                    ("yes" if en else "есть") if overdue else ("none" if en else "нет"))]  # fmt: skip
+    else:
+        figures = [("Account balance" if en else "Остаток на счёте", amount(balance))]
+    for label, value in figures:
+        pdf.set_font(FONT, "", 9)
+        pdf.set_text_color(*MUTED)
+        pdf.cell(0, 5.5, label, new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font(FONT, "B", 18 if len(figures) == 1 else 13)
+        pdf.set_text_color(*INK)
+        pdf.cell(0, 10 if len(figures) == 1 else 8, value, new_x="LMARGIN", new_y="NEXT")
     pdf.ln(3)
     pdf.set_font(FONT, "", 9.5)
-    text = (
-        f"{bank_name} hereby confirms that the above account is held with the bank and that the balance stated "
-        f"is correct as of {as_of_text}. This certificate is issued at the account holder's request."
-        if en
-        else f"{bank_name} подтверждает, что указанный счёт открыт в банке и остаток на нём на {as_of_text} "
-        "соответствует указанному. Справка выдана по запросу владельца счёта для предъявления по месту требования."
-    )
-    pdf.multi_cell(0, 5.8, text, new_x="LMARGIN", new_y="NEXT")
+    if turnover is not None:
+        facts = ("that the turnover stated above is correct for the period" if en
+                 else "что обороты по указанному счёту за этот период соответствуют указанным")  # fmt: skip
+    elif kind == "certificate_no_debt":
+        facts = (
+            f"that the debt stated above is correct as of {day(as_of)}"
+            if en
+            else f"что задолженность владельца счёта перед банком на {day(as_of)} соответствует указанной"
+        )
+    else:
+        facts = (
+            f"that the above account is held with the bank and that the balance stated is correct as of {day(as_of)}"
+            if en
+            else f"что указанный счёт открыт в банке и остаток на нём на {day(as_of)} соответствует указанному"
+        )
+    pdf.multi_cell(
+        0, 5.8,
+        f"{bank_name} hereby confirms {facts}. This certificate is issued at the account holder's request." if en
+        else f"{bank_name} подтверждает, {facts}. Справка выдана по запросу владельца счёта для предъявления по месту "
+        "требования.",
+        new_x="LMARGIN", new_y="NEXT",
+    )  # fmt: skip
     return bytes(pdf.output())

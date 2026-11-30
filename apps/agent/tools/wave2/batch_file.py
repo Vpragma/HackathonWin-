@@ -33,8 +33,8 @@ from apps.agent.invoices.sheet_match import Found, find
 from apps.agent.llm.base import ToolCall
 from apps.agent.privacy.injection import detect_injection
 from apps.agent.privacy.sanitize import sanitize_bank_text
+from apps.agent.tools import repeats
 from apps.agent.tools.context import Clarification, OpContext, OpResult
-from apps.agent.tools.payee import registry_check, registry_check_item
 from apps.agent.tools.payee_match import refine
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.rules import active_rules, rule_checks
@@ -44,7 +44,10 @@ from apps.agent.tools.wave2.common import (
     bank_error_result,
     create_document_once,
     document_result,
+    enough_check,
+    know_overdraft,
     money,
+    own_money,
     pick_account,
     remaining_line,
     wlabel,
@@ -70,7 +73,6 @@ MAX_QUESTIONS = 2  # вопросов на один файл; дальше не�
 LOOK_UPS = 30  # сколько незнакомых получателей ищем в банке по одному
 PARALLEL = 8  # предпроверок в банке одновременно
 OUT_LINES = 8  # о скольких не вошедших строках говорим словами; остальные — в карточке
-REGISTRY_CHECKS = 5  # новых получателей, которых смотрим по реестрам
 LIVE = (DocStatus.DRAFT, DocStatus.AWAITING_SIGNATURE, DocStatus.SIGNED, DocStatus.ACCEPTED, DocStatus.EXECUTED)
 DOWN = (BankErrorCode.BANK_UNAVAILABLE, BankErrorCode.STATUS_UNKNOWN, BankErrorCode.ACCESS_DENIED)
 # какая причина главнее, если их у строки несколько
@@ -394,17 +396,18 @@ def _already(ctx: OpContext, lines: list[Line], docs: list[Document]) -> None:
             line.out("already", doc_number=doc.number, date=format_date(doc.created_at.date()))
 
 
-def _paid_before(ctx: OpContext, line: Line, history: list[Transaction]) -> None:
+def _paid_before(ctx: OpContext, line: Line, history: list[Transaction], docs: list[Document]) -> None:
     """Столько же этому получателю недавно, назначение другое, — пометка, а не отказ (как в одном платеже)."""
     if line.cp is None:
         return
-    mine = [t for t in history if t.counterparty_id == line.cp.id and t.category != "bank_fee"]
-    same = sorted((t for t in mine if t.amount == line.amount), key=lambda t: t.booked_at)
-    gaps = [(b.booked_at.date() - a.booked_at.date()).days for a, b in zip(same, same[1:], strict=False)]
-    regular = len(same) >= 3 and all(25 <= g <= 35 for g in gaps[-2:])
-    window = 3 if regular else int(ctx.settings.policy_duplicate_days)
-    if same and same[-1].booked_at.date() >= ctx.today - timedelta(days=window):
-        line.note("paid", date=format_date(same[-1].booked_at.date()))
+    past = repeats.look(history, docs, cp_id=line.cp.id, amount=line.amount, today=ctx.today, purpose=line.row.purpose,
+                        days=int(ctx.settings.policy_duplicate_days))  # fmt: skip
+    if past.period is not None:
+        line.note("paid", date=format_date(past.period[1]))
+    elif past.kind in ("recent", "month"):
+        line.note("paid", date=format_date((past.recent or past.month)[-1][0]))
+    elif past.kind == "pending":
+        line.note("pending", doc_number=past.waiting[0].number)
 
 
 # --- банк -----------------------------------------------------------------------------------------------------------
@@ -550,25 +553,17 @@ async def _row_checks(ctx: OpContext, lines: list[Line], sheet: Sheet) -> list[C
             ctx.facts.money(label, value, step=ctx.step_id, event=None, source="user")
         out.append(_check("sheet_total", "warning", total=money(sheet.total), sum=money(sheet.sum)))
     factor = ctx.settings.policy_unusual_factor
-    look: dict[str, Counterparty] = {}
     for x in taken:
         assert x.cp is not None
         if x.cp.is_new:
             x.note("new_payee")
         if x.cp.usual_amount and x.amount > x.cp.usual_amount * factor:
             x.note("unusual", usual=money(x.cp.usual_amount))
-        if (x.noted("new_payee") or x.noted("unusual")) and x.cp.kind != "budget":
-            look[x.cp.id] = x.cp
-    for code in ("new_payee", "unusual", "same_sum", "paid"):
+    for code in ("new_payee", "unusual", "same_sum", "paid", "pending"):
         rows = [x for x in taken if x.noted(code)]
         if rows:
             out.append(_check(f"sheet_{code}", "warning", rows=_numbers(rows)))
-    # новый получатель или необычно крупная сумма — смотрим реестры, как в одном платеже; решает человек
-    for cp in list(look.values())[:REGISTRY_CHECKS] if ctx.payee_registry is not None else []:
-        item = registry_check_item(await registry_check(ctx, cp))
-        if item.result != "passed":
-            out.append(item.model_copy(update={"text": f"{cp.name}: {item.text}"}))
-    return out
+    return out  # получателей по реестрам проверяет ядро — в каждом платеже одинаково (tools/payee.py, guard)
 
 
 def _assumptions(sheet: Sheet, name: str) -> list[Assumption]:
@@ -655,14 +650,15 @@ async def create_batch_from_file(ctx: OpContext, args: BatchFileInput) -> OpResu
         return acc
     # 3. повторы: в самом файле, среди документов банка, в выписке
     _repeats(lines)
-    _already(ctx, lines, await ctx.gw.list_documents(date_from=ctx.today - timedelta(days=30), limit=200))
+    docs = await ctx.gw.list_documents(date_from=ctx.today - timedelta(days=31), limit=200)
+    _already(ctx, lines, docs)
     if any(x.taken for x in lines):
         history = await ctx.gw.list_transactions(
             acc.id, ctx.today - timedelta(days=120), ctx.today, direction="debit", limit=1000
         )
         for line in lines:
             if line.taken:
-                _paid_before(ctx, line, history)
+                _paid_before(ctx, line, history, docs)
     # 4. банк: реквизиты и комиссия каждой строки
     await _precheck(ctx, acc, lines)
     taken = [x for x in lines if x.taken]
@@ -714,11 +710,13 @@ async def create_batch_from_file(ctx: OpContext, args: BatchFileInput) -> OpResu
         return bank_error_result(err, account=acc.title)
     debit = doc.total_debit if doc.total_debit is not None else total
     after = q(pre.available - debit)
-    enough = _check("balance_with_fee", "passed", [f_av.id], available=money(pre.available), required=money(debit))
+    await know_overdraft(ctx, acc)
+    enough = enough_check(ctx, pre.available, debit, [f_av.id])
     result.checks.append(enough)
     largest = max(taken, key=lambda x: x.amount)
     assert largest.cp is not None
-    result.checks += await rule_checks(ctx, largest.cp, largest.amount, after)  # свои правила человека (операция 32)
+    # свои правила человека (операция 32); «оставлять не меньше» — о своих деньгах, без овердрафта
+    result.checks += await rule_checks(ctx, largest.cp, largest.amount, own_money(ctx, after))
     await ctx.end_phase(enough.text)
     f_cnt = ctx.facts.count(wlabel("batch_count"), len(items), step=ctx.step_id, event=ctx.gw.last_event_id)
     result.fact_ids += [f_av.id, f_cnt.id]

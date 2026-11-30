@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 D = Decimal
 E = BankErrorCode
 Z = D("0.00")
-CERTIFICATE_KINDS = ("certificate_balance", "certificate_account")
+CERTIFICATE_KINDS = ("certificate_balance", "certificate_account", "certificate_turnover", "certificate_no_debt")
 
 
 def main_account(core: BankCore, client_id: str) -> Account:
@@ -62,6 +62,7 @@ def statement(
     amount_min: Decimal | None = None,
     amount_max: Decimal | None = None,
     counterparty_id: str | None = None,
+    category: str | None = None,
 ) -> m.StatementReport:
     if date_from > date_to:
         raise BankError(
@@ -69,9 +70,8 @@ def statement(
         )
     acc = core.account(client_id, account_id)
     client = core.client(client_id)
-    digest = hashlib.sha256(
-        f"{acc.id}|{date_from}|{date_to}|{word}|{direction}|{amount_min}|{amount_max}|{counterparty_id or ''}".encode()
-    ).hexdigest()
+    parts = (acc.id, date_from, date_to, word, direction, amount_min, amount_max, counterparty_id, category)
+    digest = hashlib.sha256("|".join("" if x is None else str(x) for x in parts).encode()).hexdigest()
     return money_reports.statement_report(
         number=f"В-{core.today:%Y%m%d}-{digest[:6].upper()}",
         account_id=acc.id,
@@ -90,6 +90,7 @@ def statement(
         direction=direction,
         amount_min=amount_min,
         amount_max=amount_max,
+        category=category,
         counterparty_id=counterparty_id,
     )
 
@@ -204,6 +205,9 @@ def savings(core: BankCore, client_id: str) -> m.SavingsReport:
     )
 
 
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
 # --- файлы ----------------------------------------------------------------------------------------------------------
 def statement_file(report: m.StatementReport, kind: str) -> tuple[bytes, str, str]:
     """(содержимое, тип, имя файла). Имя — латиницей: заголовки HTTP не любят кириллицу."""
@@ -212,11 +216,15 @@ def statement_file(report: m.StatementReport, kind: str) -> tuple[bytes, str, st
         return docfiles.statement_csv(report), "text/csv; charset=utf-8", f"{stem}.csv"
     if kind == "pdf":
         return docfiles.statement_pdf(report), "application/pdf", f"{stem}.pdf"
-    raise BankError(E.INVALID_REQUISITES, "Формат файла — pdf или csv", field="format", details={"reason": "format"})
+    if kind == "xlsx":
+        return docfiles.statement_xlsx(report), XLSX, f"{stem}.xlsx"
+    raise BankError(
+        E.INVALID_REQUISITES, "Формат файла — pdf, csv или xlsx", field="format", details={"reason": "format"}
+    )
 
 
 def certificate_file(core: BankCore, client_id: str, document_id: str) -> tuple[bytes, str, str]:
-    """Справка об остатке по исполненной заявке: PDF на языке заявки."""
+    """Справка по исполненной заявке (остаток, счёт, обороты, нет долга): PDF на языке заявки."""
     doc = core.document(client_id, document_id)
     d = doc.details or {}
     if doc.type != "request" or d.get("kind") not in CERTIFICATE_KINDS:
@@ -229,7 +237,19 @@ def certificate_file(core: BankCore, client_id: str, document_id: str) -> tuple[
     client = core.client(client_id)
     as_of = date.fromisoformat(str(d.get("as_of") or core.today.isoformat()))
     language = str(d.get("language") or "ru")
+    kind = str(d["kind"])
+    turnover = None
+    if kind == "certificate_turnover":
+        a, b = date.fromisoformat(str(d["date_from"])), date.fromisoformat(str(d["date_to"]))
+        st = statement(core, client_id, acc.id, a, b)
+        turnover = (a, b, st.opening_balance, st.turnover_credit, st.turnover_debit, st.closing_balance)
+    debts = [loan_state(x) for x in core.data.loans if x.client_id == client_id and x.status == "active"]
     content = docfiles.certificate_pdf(
+        kind=kind,
+        turnover=turnover,
+        debt=sum((money_reports.loan_view(x).balance for x in debts), Decimal("0.00")),
+        overdue=any(x.overdue for x in debts),
+        purpose=str(d.get("comment") or ""),
         bank_name=core.bank_name,
         number=str(d.get("certificate_number") or doc.number),
         issued=date.fromisoformat(str(d.get("registered_at", core.now().isoformat()))[:10]),

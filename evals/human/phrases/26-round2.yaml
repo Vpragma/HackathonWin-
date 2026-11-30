@@ -1,0 +1,26 @@
+# Круг проверяющих 2 (30.11): повтор и двойная оплата, реестры в каждом платеже, сумма человека, «все деньги».
+# Часы корпуса — 25.11.2026: аренда за ноябрь уплачена 05.11, зарплата за октябрь — 05.11, последний платёж — «Бухгалтер-Профи» 12.11.
+defaults:
+  tags: [testers, round2]
+items:
+  # --- последний платёж — по дате, без вопроса «кому» (А-50) --------------------------------------------------------------------
+  - {id: H-385, say: "повтори последний платёж", op: repeat_payment, kind: card, doc: {counterparty_id: "@cp_buhprofi", amount: "250.00"}, not: ["Названия похожи", "Кому платим"], stub: true}
+  - {id: H-386, say: "повтори последний платеж", op: repeat_payment, kind: card, doc: {counterparty_id: "@cp_buhprofi", amount: "250.00"}, stub: true}
+  - {id: H-387, say: "давай ещё раз последний перевод", op: repeat_payment, kind: card, doc: {counterparty_id: "@cp_buhprofi"}, stub: true}
+  - {id: H-388, say: "паўтары апошні плацеж", op: repeat_payment, kind: card, doc: {counterparty_id: "@cp_buhprofi"}, tags: [belarusian], stub: true}
+  - {id: H-389, say: "повтори последний платёж на 12 рублей", op: repeat_payment, kind: card, doc: {counterparty_id: "@cp_buhprofi", amount: "12.00"}, stub: true}
+  - {id: H-390, say: "повтори последний платёж ковалёву", op: repeat_payment, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}, note: "обратное: получатель назван", stub: true}
+  - {id: H-391, say: "какой был последний платёж", op: [search_transactions, get_document_status, none], kind: [answer, question], no_doc: true, note: "обратное: вопрос, а не просьба повторить"}
+  # --- второй раз за тот же месяц (А-51) --------------------------------------------------------------------------------------------
+  - {id: H-392, say: "повтори аренду", op: repeat_payment, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}, has: ["уже платили"], stub: true}
+  - {id: H-393, say: "выплати зарплату", op: create_salary_payment, kind: card, has: ["ноябрь 2026"], note: "за октябрь уже выплачено — готовим за ноябрь", stub: true}
+  - {id: H-394, say: "выплати зарплату за октябрь", op: create_salary_payment, kind: question, no_doc: true, has: ["уже выплатили", "Всё равно готовить"], stub: true}
+  - {id: H-395, say: "выплати зарплату за ноябрь", op: create_salary_payment, kind: card, has: ["ноябрь 2026"], stub: true}
+  - {id: H-396, say: "плати аренду ковалёву каждый месяц 5-го числа по 800", op: schedule_payment, kind: card, has: ["уже действует"], stub: true}
+  # --- реестры — в каждом платеже (Б-2) ------------------------------------------------------------------------------------------------
+  - {id: H-397, say: "заплати Савицкому Олегу 163,70 за доставку", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_savitsky_o", amount: "163.70"}, has: ["исключении"], stub: true}
+  - {id: H-398, say: "повтори платёж Савицкому Олегу", op: repeat_payment, kind: card, doc: {counterparty_id: "@cp_savitsky_o"}, has: ["исключении"], stub: true}
+  - {id: H-399, say: "заплати ковалёву 45 за воду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "45.00"}, not: ["реестр"], note: "обратное: о чистом получателе лишнего не говорим", stub: true}
+  # --- сумма человека главнее календаря (Б-10) ----------------------------------------------------------------------------------------
+  - {id: H-419, say: "заплати подоходный с зарплаты работников 111 рублей", op: create_budget_payment, kind: card, doc: {amount: "111.00"}, has: ["В календаре", "111,00"], stub: true}
+  - {id: H-420, say: "заплати подоходный с зарплаты работников", op: create_budget_payment, kind: card, has: ["взял из календаря"], note: "обратное: суммы человек не называл", stub: true}

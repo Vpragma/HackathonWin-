@@ -614,7 +614,33 @@ export function createMockAgentApi(state: MockBankState): AgentApi {
 
     async handoff(token) {
       state.profileOf(token, ["access"]);
+      state.humanNews = { ...state.humanNews, items: [], unread: 0 };
       return state.handoff;
+    },
+
+    async recentTalks(token) {
+      const profile = state.profileOf(token, ["access"]);
+      const items = [...state.sessions.entries()]
+        .filter(([, s]) => s.profile === profile && s.traces.length)
+        .map(([id, s]) => {
+          const turns = s.traces.map((tr) => state.turns.get(tr)!.record);
+          const news = state.humanNews.items.find((n) => n.session_id === id);
+          return { session_id: id, title: turns[0].user_message, at: turns[turns.length - 1].created_at, human: news?.status ?? ("none" as const), unread: news?.unread ?? 0 };
+        });
+      return { items: items.reverse() };
+    },
+
+    async humanNews(token) {
+      state.profileOf(token, ["access"]);
+      return structuredClone(state.humanNews);
+    },
+
+    async turnWords(token, traceId) {
+      const profile = state.profileOf(token, ["access"]);
+      const found = state.turns.get(traceId);
+      const own = [...state.sessions.values()].some((s) => s.profile === profile && s.traces.includes(traceId));
+      if (!found || !own) throw notFound();
+      return { text: found.record.user_message };
     },
 
     async callHuman(token) {
@@ -630,7 +656,7 @@ export function createMockAgentApi(state: MockBankState): AgentApi {
     },
 
     async assistantMode() {
-      return { rules_only: false, note: null };
+      return { rules_only: false, note: null, max_message: 4000 };
     },
     async standBoard(token) {
       state.profileOf(token, ["access"]);

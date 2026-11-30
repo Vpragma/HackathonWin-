@@ -136,9 +136,13 @@ class Admin:
         if item is None:
             return None
         out = handoff_module.client_view(item, after)
+        item.mark_seen()
         if not after:
             # разговор открыт заново: прежние разговоры с сотрудником встают в ленте на свои места
-            out["past"] = [handoff_module.client_view(h) for h in self.handoffs.past_of_session(session_id)]
+            past = self.handoffs.past_of_session(session_id)
+            out["past"] = [handoff_module.client_view(h) for h in past]
+            for h in past:
+                h.mark_seen()
         return out
 
 

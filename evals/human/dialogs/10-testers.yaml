@@ -65,3 +65,82 @@ items:
       - {say: "сколько ушло на рекламу в ноябре", op: [analyze_spending, analyze_cashflow], kind: answer, no_doc: true, has: ["279,00"]}
       - {say: "а на аренду?", op: [analyze_spending, analyze_cashflow], kind: answer, no_doc: true, has: ["Расходы на аренду", "01.11.2026", "800,00"]}
     stub: true
+  - id: D-181
+    title: "Ответ с поправкой внутри: «с зарплаты работников, ой нет, налог ип»"
+    turns:
+      - {say: "заплати налог", op: create_budget_payment, kind: question, no_doc: true}
+      - {say: "с зарплаты работников, ой нет, налог ип", op: create_budget_payment, kind: card, doc: {amount: "1480.00"}}
+    stub: true
+  # Круг проверяющих 2 (30.11, вечер): отмена, отказ от карточки, второй документ о том же, «Изменить» (помощник Е)
+  - id: D-182
+    title: "Несколько номеров в одной просьбе — отменяются все, каждый назван"
+    turns:
+      - {say: "отмени 163 и 166", op: cancel_document, kind: answer, has: ["163", "166", "Деньги не списаны"], no_doc: true}
+    stub: true
+  - id: D-183
+    title: "«Отмени все» — список, вопрос и все"
+    turns:
+      - {say: "отмени все черновики", op: cancel_document, kind: question, has: ["Отменить все"], no_doc: true}
+      - {say: "да, отменяй", op: cancel_document, kind: answer, has: ["163", "166"], no_doc: true}
+    stub: true
+  - id: D-184
+    title: "Отказ от карточки обычными словами"
+    turns:
+      - {say: "положи на депозит 1000 на 3 месяца", op: create_deposit_order, kind: card}
+      - {say: "я просто спросил, убери эту заявку", op: cancel_document, kind: answer, has: ["Убрал"], no_doc: true}
+      - {say: "положи на депозит 1000 на 3 месяца", op: create_deposit_order, kind: card}
+      - {say: "не надо мне депозит", op: cancel_document, kind: answer, has: ["Убрал"], no_doc: true}
+    stub: true
+  - id: D-185
+    title: "Взятое назад в ответе: отменяется последнее названное"
+    turns:
+      - {say: "отмени документ", op: cancel_document, kind: question, no_doc: true}
+      - {say: "№ 163, ой нет, № 166", op: cancel_document, kind: answer, has: ["166"], no_doc: true}
+    stub: true
+  - id: D-186
+    title: "«Ну продай 200» следом за заявкой на обмен — замена, прежняя названа"
+    turns:
+      - {say: "продай 300 долларов", op: create_fx_order, kind: card}
+      - {say: "ну продай 200", op: create_fx_order, kind: card, has: ["Прежний документ"]}
+      - {say: "продай 100 долларов", op: create_fx_order, kind: question, has: ["ещё один"], no_doc: true}
+      - {say: "заменить", op: create_fx_order, kind: card, has: ["Прежний документ"]}
+    stub: true
+  - id: D-187
+    title: "Выплата зарплаты дважды — вопрос, а не вторая ведомость"
+    turns:
+      - {say: "выплати зарплату", op: create_salary_payment, kind: card}
+      - {say: "выплати зарплату", op: create_salary_payment, kind: question, has: ["уже ждёт подписи"], no_doc: true}
+      - {say: "нет", op: none, kind: answer, no_doc: true}
+    stub: true
+  - id: D-188
+    title: "«Изменить» на карточке — правка этого документа"
+    turns:
+      - {say: "Измени платёж № 166: ", op: none, kind: question, has: ["166", "что изменить"], no_doc: true}
+      - {say: "сто двадцать", op: create_payment_draft, kind: card, doc: {amount: "120.00"}}
+    stub: true
+  - id: D-189
+    title: "Ругань рядом с ответом в назначение не идёт"
+    turns:
+      - {say: "заплати 20 за провод", op: find_counterparty, kind: question, no_doc: true}
+      - {say: "ты тупой, я сказал связь-онлайн", op: create_payment_draft, kind: card, doc: {amount: "20.00", purpose_contains: "провод"}}
+    stub: true
+  - id: D-190
+    title: "«Нашёл карту, не надо блокировать» — заявка отменена, второй нет"
+    turns:
+      - {say: "заблокируй карту", op: manage_card, kind: card}
+      - {say: "нашел карту, не надо блокировать", op: cancel_document, kind: answer, has: ["Убрал"], no_doc: true}
+    stub: true
+  - id: D-191
+    title: "«Это сумма платежа» после чужого дела — вопрос «кому», получатель прошлого дела молча не берётся"
+    turns:
+      - {say: "переведи ковалёву 300 рублей за аренду", op: create_payment_draft, kind: card}
+      - {say: "сколько денег на счёте", op: get_balances, kind: answer}
+      - {say: "2000", op: none, kind: question, no_doc: true}
+      - {say: "это сумма платежа", op: create_payment_draft, kind: question, has: ["Кому"], no_doc: true}
+    stub: true
+  - id: D-192
+    title: "Номер, похожий на вариант, — не он"
+    turns:
+      - {say: "отмени документ", op: cancel_document, kind: question, no_doc: true}
+      - {say: "169", op: cancel_document, kind: question, has: ["169"], no_doc: true}
+    stub: true

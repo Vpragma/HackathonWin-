@@ -27,6 +27,7 @@ from apps.agent.admin.code_guard import asks_code, hide_codes
 from apps.agent.admin.controls import MODELS, WEAK_SIGNALS, model_title
 from apps.agent.admin.guests import clean, valid_since
 from apps.agent.admin.service import AdminError
+from apps.agent.admin.shown import shown
 from apps.agent.admin.staff import RIGHTS, SECTIONS, STAFF, Staff
 from apps.agent.admin.state import new_id
 from apps.agent.obs.integrity_routes import report_view
@@ -318,10 +319,17 @@ async def handoff(handoff_id: str, request: Request, authorization: str | None =
         item.opened_by.add(staff.id)
         admin.service.log(staff, "handoff_view", data={"handoff": item.id})
     sess = admin.agent.store.sessions.get(item.session_id)
+    marks = {r["trace_id"]: r for r in admin.service.state.ratings(limit=2000) if r["session_id"] == item.session_id}
     talk = []
     for t in sess.turns if sess is not None else []:
-        talk.append({"trace_id": t.trace_id, "question": hide_codes(t.user_message), "at": t.created_at.isoformat(),
-                     "answer": t.response.summary if t.response else "", "kind": t.response.kind if t.response else ""})  # fmt: skip
+        turn = {"trace_id": t.trace_id, "question": hide_codes(t.user_message), "at": t.created_at.isoformat(),
+                "answer": t.response.summary if t.response else "", "kind": t.response.kind if t.response else "",
+                "shown": shown(t.response)}  # fmt: skip
+        if (mark := marks.get(t.trace_id)) is not None:
+            # что не так — словами клиента: причину он написал под этим ответом, сотруднику она важнее всего (круг 2, 49)
+            said = admin.handoffs.reason(t.trace_id) or hide_codes(sess.labeler.unmask_text(mark["comment"] or ""))
+            turn["rating"] = {"value": mark["value"], "comment": said}
+        talk.append(turn)
     return {**handoff_module.view(item), "talk": talk, "mine": item.operator_id == staff.id}
 
 
@@ -358,7 +366,8 @@ async def reply(handoff_id: str, body: ReplyBody, request: Request, authorizatio
     item.say("operator", said, admin.service.clock.now(), item.operator_name)
     admin.service.log(staff, "reply", data={"handoff": item.id, "length": len(body.text)})
     admin.note(item, "handoff_reply")
-    await admin.push(item, texts.t("handoff.telegram", name=item.operator_name, text=said))
+    if await admin.push(item, texts.t("handoff.telegram", name=item.operator_name, text=said)):
+        item.mark_seen()  # разговор идёт в Telegram, и ответ туда дошёл
     return handoff_module.view(item)
 
 

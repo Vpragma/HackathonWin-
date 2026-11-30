@@ -22,11 +22,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from apps.agent import texts
-from apps.agent.core import bank_rules, intent, wishes
+from apps.agent.core import bank_rules, english, intent, wishes
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification, OpResult
 from apps.common.agent_response import Assumption, Option, ResponseView, ViewItem
-from apps.common.bank import BankError, BankErrorCode, DocStatus, PaymentDraftInput
+from apps.common.bank import BankError, BankErrorCode, Counterparty, DocStatus, PaymentDraftInput
 from apps.common.bank_caps import BankCapabilities, BankFeature, FieldChoice, RequiredField
 from apps.common.operations import RiskClass
 from apps.common.settings import Settings
@@ -65,9 +65,9 @@ TOPICS: dict[str, str] = {
     "credits": r"(?<![а-я])кредит(?!ор|ов?к)|крэдыт",
 }
 # Овердрафт к счёту: вопрос и просьба сменить лимит понятны коду целиком, модель для них не нужна.
-OVERDRAFT_RE = re.compile(r"овердрафт|оверадрафт|авердрафт|аувердрафт")
+OVERDRAFT_RE = re.compile(r"овердрафт|оверадрафт|авердрафт|аувердрафт|оввердрафт")
 OVERDRAFT_ASK_RE = re.compile(
-    r"(?:сколько|скока|кольки|какой|який|яки|остал\w*|использов\w*|доступ\w*|покажи|пакажы|есть\s+ли|что\s+(?:там\s+)?(?:с|по))"
+    r"(?:сколько|скока|кольки|какой|який|яки|информаци\w*|инфармацы\w*|узнать|даведацца|расскаж\w*|возможно|остал\w*|использов\w*|доступ\w*|покажи|пакажы|есть\s+ли|что\s+(?:там\s+)?(?:с|по))"
     r"[^.!?]{0,40}(?:овердрафт|оверадрафт|авердрафт)|(?:овердрафт|оверадрафт|авердрафт)\w*\s+(?:сколько|есть|остал\w*|доступ\w*)"
     r"|(?:уйти|уходить|выйти|пайсци)\s+в\s+минус"
 )
@@ -93,7 +93,7 @@ async def attach(orch: Orchestrator, gw: JournaledGateway, inner: Any, bank: str
 def known(run: Run) -> None:
     """Овердрафт к счёту: что просит человек, коду понятно сразу. Операции есть не в каждом банке: нет — честный ответ
     даст `stopped`, есть — вызывает код. Сумму лимита берём только из слов человека."""
-    low = intent.spoken(run.message)
+    low = english.low_of(run.message)
     if not (OVERDRAFT_RE.search(low) or OVERDRAFT_ASK_RE.search(low)) or PAY_WORDS_RE.search(low):
         return
     if "change_overdraft" in run.allowed_drafts:
@@ -197,6 +197,7 @@ async def stopped(orch: Orchestrator, run: Run) -> bool:
         named = {calls[0].name} & set(absent)
     elif drafts:
         named = drafts if drafts <= set(absent) else _only_wish(run, absent, drafts)
+        named = named or await _about_absent(run, absent, drafts)
     elif run.expected is None:
         probe = await bank_rules._rules_pick(orch, run)
         named = {probe} & set(absent) if probe else _topic_ops(run, absent)
@@ -218,6 +219,35 @@ def _only_wish(run: Run, absent: dict[str, BankFeature], drafts: set[str]) -> se
         return _topic_ops(run, absent) if TARGET_RE.search(low) else set()
     asked = wishes.wished(run.raw_message or run.message) & drafts
     return asked if asked <= set(absent) else set()
+
+
+OWN_OBJECT_RE = re.compile(
+    r"(?<![а-я])(?:на|с|со)\s+(?:мой\s+|наш\s+|расчетн\w*\s+|текущ\w*\s+)*(?:счет|рахунак)|(?<![а-я])(?:бабк|деньг|остат|сумм|его|ее|их|одним|досрочн)"
+)
+
+
+async def _about_absent(run: Run, absent: dict[str, BankFeature], drafts: set[str]) -> set[str]:
+    """«Закинуть бабки на депозит», «нужен кредит, закиньте 5 000 на счёт», «хочу закрыть его досрочно одним платежом»: речь
+    только о том, чего в банке нет, получатель не назван — глагол платежа тут про сам продукт."""
+    if not drafts & set(absent) or drafts - set(absent) - {"create_payment_draft", "create_own_transfer", "schedule_payment"}:
+        return set()
+    low = english.low_of(run.message)
+    topics = {key for key, rx in TOPICS.items() if re.search(rx, low)}
+    if len(topics) != 1 or not any(f.key in topics for f in absent.values()) or intent.NEW_IBAN_RE.search(run.message.upper()):
+        return set()
+    topic = TOPICS[next(iter(topics))]
+    for part in intent.clauses(low):
+        pays = PAY_WORDS_RE.search(part) or re.search(r"(?<![а-я])(?:за|с|пере|под)?кин(?:у|ь)", part)
+        if pays and not re.search(r"(?<![а-я])(?:на|во?|под|по)\s+(?:\S+\s+){0,2}?(?:" + topic + r")\w{0,3}(?![а-я])", part) and not OWN_OBJECT_RE.search(part):
+            return set()  # «…и заплати за свет 50» — второе дело
+    from apps.agent.core import payees
+
+    try:
+        if payees.mentions(run.message, await payees.book(run)):
+            return set()
+    except BankError:
+        return set()
+    return {name for name, f in absent.items() if f.key in topics}
 
 
 def _topic_ops(run: Run, absent: dict[str, BankFeature]) -> set[str]:
@@ -399,6 +429,14 @@ def pick(choices: list[FieldChoice], text: str | None) -> FieldChoice | None:
     return best[2] if best else None
 
 
+def without_name(text: str, name: str) -> str:
+    """Реплика без слов названия получателя: «связь» в «Нить-Связь» — не «за связь» (круг проверяющих 2)."""
+    out = intent.spoken(text or "")
+    for word in re.findall(r"[а-яa-z]{3,}", intent.spoken(name)):
+        out = re.sub(r"(?<![а-яa-z])" + re.escape(word[: max(3, len(word) - 1)]) + r"[а-яa-z]*", " ", out)
+    return out
+
+
 class FieldFiller:
     """Подставляет в платёж поля, которые требует банк. Живёт на одном ходе; операции о нём не знают: каждый вызов
     банка с платежом проходит через обёртку шлюза (`JournaledGateway`)."""
@@ -407,6 +445,7 @@ class FieldFiller:
         self.orch = orch
         self.run = run
         self.known: dict[tuple[str, str], Choice] = {}
+        self.payees: dict[str, Counterparty | None] = {}
 
     def _required(self) -> RequiredField | None:
         return next((f for f in caps_of(self.run).required_fields if f.field == "purpose_code" and f.choices), None)
@@ -415,6 +454,9 @@ class FieldFiller:
         required = self._required()
         if required is None or draft.purpose_code or draft.obligation_id:
             return draft
+        payee = await self._payee(draft, gw)
+        if payee is not None and payee.kind == "budget":
+            return draft  # платёж в бюджет: код ставит сам банк, «Услуги и работы» к налогу не относится
         key = (draft.counterparty_id, draft.purpose)
         choice = self.known.get(key) or await self._choose(required, draft, gw)
         if choice is None:
@@ -445,9 +487,12 @@ class FieldFiller:
             return Choice(by_invoice.code, by_invoice.title, "по счёту на оплату")
         if found is not None:
             return Choice(found.code, found.title, "по словам назначения")
+        if "purpose" in self.run.fix:
+            return None  # назначение сменили: ни прежние слова, ни прошлый платёж к нему не относятся — спросит банк
         mine = [m for m in (self.run.view.human_messages or [])[-2:] if m] or [self.run.message]
+        payee = await self._payee(draft, gw)
         for message in reversed(mine):
-            if by_words := pick(required.choices, message):
+            if by_words := pick(required.choices, without_name(message, payee.name if payee is not None else "")):
                 return Choice(by_words.code, by_words.title, "по словам человека")
         last = await self._last_code(draft.counterparty_id, gw)
         if last in by_code:
@@ -467,6 +512,14 @@ class FieldFiller:
         except BankError:
             return ""
         return next((i.description for i in rows if i.id == draft.invoice_id), "")
+
+    async def _payee(self, draft: PaymentDraftInput, gw: JournaledGateway) -> Counterparty | None:
+        if draft.counterparty_id not in self.payees:
+            try:
+                self.payees[draft.counterparty_id] = await gw.get_counterparty(draft.counterparty_id)
+            except BankError:
+                self.payees[draft.counterparty_id] = None
+        return self.payees[draft.counterparty_id]
 
     @staticmethod
     async def _last_code(counterparty_id: str, gw: JournaledGateway) -> str | None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -102,6 +103,111 @@ def test_words_give_only_what_was_said() -> None:
     assert words("Нужны сувенирные монеты") == {}
     assert op.answers_for(draft, "Нужны сувенирные монеты завтра") == ["1 200"]
     assert "сувенирн" in op.bare_phrase(draft).lower() and words(op.bare_phrase(draft)) == {}
+
+
+DEVICE = {
+    "name": "order_pos_device", "title": "Заявление на терминал", "class": "DRAFT", "section": "service",
+    "document": "other", "requirement": "Клиент готовит заявление на установку платёжного терминала.",
+    "field": ["device:choice(Стационарный|Переносной):Вид терминала:Какой терминал нужен?",
+              "place:text:Адрес точки:По какому адресу поставить?", "install_on:date:Дата установки:Когда поставить?",
+              "turnover:money?:Оборот в месяц:Какой оборот вы ждёте?"],
+    "phrase": ["Оформи заявление на переносной терминал: Минск, ул. Учебная, 7, с 10.12.2026, оборот 15 000",
+               "Хочу поставить терминал: Минск, Учебная, 7, с 10.12.2026",
+               "Аформі заяву на стацыянарны тэрмінал: Мінск, вул. Вучэбная, 7, усталяваць 10.12.2026"],
+    "words": r"(заяв|оформ|поставить|аформ)\w* .*(терминал|т[эе]рм[іи]нал)",
+}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("said", "money"),
+    [
+        ("Переносной терминал: Минск, ул. Учебная, 7, с 10.12.2026, оборот 15 000", "15 000"),
+        ("Терминал: Минск, ул. Учебная, 7", None),
+        ("Терминал: Минск, Учебная, 7, с 10.12.2026", None),
+        ("Тэрмінал: Мінск, вул. Вучэбная, 7, усталяваць 10.12.2026", None),
+        ("Терминал по договору № 12/4, оборот 300 рублей", "300"),
+        ("Терминал, офис 12, оборот 45,20", "45,20"),
+        ("Терминал в дом 5, кв. 3", None),
+        ("Терминал на 3 дня, 2 шт., оборот 700 BYN", "700"),
+        ("Терминал, телефон 375291234567", None),
+        ("Терминал, оборот 900 в месяц", "900"),
+    ],
+)  # fmt: skip
+def test_a_number_that_is_not_money_is_not_taken_for_money(said: str, money: str | None) -> None:
+    """«Учебная, 7» — дом, а не оборот 7,00: выдуманная сумма в документе хуже вопроса."""
+    assert op.words_of(op.spec_from(DEVICE))(said).get("turnover") == money
+
+
+def test_a_needed_sum_after_a_comma_stays_a_sum_and_a_house_does_not_become_one() -> None:
+    words = op.words_of(spec("draft"))  # сумма обязательна, адрес — словами
+    assert words("Сувенирные монеты завтра, 500")["amount"] == "500"
+    assert "amount" not in words("Сувенирные монеты завтра, Минск, Учебная, 7")
+
+
+def test_phrases_another_operation_would_take_are_named() -> None:
+    """Слова новой операции подходят, а ответит другая: её правило стоит раньше. Заготовка называет её и место."""
+    lines = op.stolen_phrases(op.spec_from(DEVICE))
+    assert len(lines) >= 2
+    for line in lines:
+        assert "get_acquiring_income" in line and "Поступления по эквайрингу" in line
+        assert "apps/agent/tools/wave2/stub_rules.py" in line and "сузьте" in line
+    assert op.stolen_phrases(spec("draft")) == [] and op.stolen_phrases(spec("read")) == []
+
+
+def test_interception_is_shown_before_anything_is_written(capsys) -> None:
+    args = ["create", "--dry-run"]
+    for key, value in DEVICE.items():
+        for item in value if isinstance(value, list) else [value]:
+            args += [f"--{key}", item]
+    assert op.main(args) == 0
+    out = capsys.readouterr().out
+    assert "ВНИМАНИЕ: фразу «" in out and "заберёт «Поступления по эквайрингу»" in out
+    assert out.strip().endswith("NEWOP=OK"), "это предупреждение, а не отказ: решает тот, кто создаёт"
+
+
+@pytest.mark.parametrize("ready", sorted(op.ready_specs()))
+def test_ready_operations_keep_their_phrases(ready: str) -> None:
+    """Готовые описания проверены заранее: их фразы никто раньше не забирает."""
+    assert op.stolen_phrases(op.spec_from(op.ready_specs()[ready])) == []
+
+
+class _Facts:
+    def __init__(self) -> None:
+        self.said: list[tuple[str, object]] = []
+
+    def date(self, label: str, value: object, **_: object) -> None:
+        self.said.append((label, value))
+
+    text = date
+
+
+def _date_question(monkeypatch, said: str, day: date | None) -> tuple[str, _Facts]:
+    from types import SimpleNamespace
+
+    from apps.agent.tools.wave2 import common
+
+    facts = _Facts()
+    ctx = SimpleNamespace(facts=facts, step_id="s1", labeler=SimpleNamespace(unmask_text=lambda t: t))
+    monkeypatch.setattr(common, "wt", lambda key, **_: "Когда поставить?")
+    monkeypatch.setattr(common.texts, "label", lambda key, **_: "Дата установки")
+    got = common.ask_date_again(ctx, "order_pos_device", "install_on", said, day)
+    assert got.status == "clarification" and got.clarification.operation == "order_pos_device"
+    return got.brief, facts
+
+
+def test_a_date_that_does_not_fit_is_explained_and_asked_again(monkeypatch) -> None:
+    question, facts = _date_question(monkeypatch, "01.11.2026", date(2026, 11, 1))
+    assert question == "Дата 01.11.2026 уже прошла. Когда поставить?" and facts.said[0][1] == date(2026, 11, 1)
+    question, facts = _date_question(monkeypatch, "31.11.2026", None)
+    assert question == "Не понял дату «31.11.2026». Когда поставить?" and facts.said[0][1] == "31.11.2026"
+
+
+def test_generated_draft_explains_a_bad_date_and_tells_the_fee_of_the_document() -> None:
+    code = op.render_draft(op.spec_from(DEVICE))
+    assert "return ask_date_again(ctx, NAME, field, str(raw), day)" in code
+    assert code.split("NAME = ", 1)[0].count("ask_date_again") == 1, "помощник даты не подключён"
+    pay = op.render_draft(op.spec_from(op.DEMO["payment"])) if "payment" in op.DEMO else None
+    assert pay is None or "after_balance(ctx, checked[0], result, doc)" in pay
 
 
 def test_show_takes_kinds_from_the_bank_model() -> None:
@@ -239,7 +345,9 @@ def test_shared_edits_are_undone_exactly() -> None:
     assert op.edit_stub(one, "list_my_staff", "", add=False) == stub
 
     web = (ROOT / op.WEB_COUNTS).read_text(encoding="utf-8")
-    more = op.edit_web_counts(web, "DRAFT", 1)
+    assert op.edit_web_counts(web, "DRAFT", 1) == web, "числа экрана берутся из реестра: править нечего"
+    web = "".join(f'counts.locator("dd").nth({i})).toHaveText("{n}");\n' for i, n in enumerate((52, 28, 24)))
+    more = op.edit_web_counts(web, "DRAFT", 1)  # числа, вписанные в тест руками
     assert more is not None and more != web and op.edit_web_counts(more, "DRAFT", -1) == web
     assert op.edit_web_counts("ничего похожего", "READ", 1) is None
 

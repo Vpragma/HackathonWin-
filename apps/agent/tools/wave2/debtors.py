@@ -10,6 +10,7 @@ from apps.agent import texts
 from apps.agent.tools.context import OpContext, OpResult, Shown
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import money, period_assumption, period_of, set_view, sum_money, wlabel, wt
+from apps.common.agent_response import Assumption
 from apps.common.money import format_date
 from apps.common.operations import RiskClass
 
@@ -29,7 +30,13 @@ async def list_debtors(ctx: OpContext, args: ListDebtorsInput) -> OpResult:
     if args.period or args.date_from or args.date_to:
         period = period_of(ctx, args.period, args.date_from, args.date_to)
         period_assumption(result, period)
-        invoices = [i for i in invoices if period.date_from <= i.issued_at <= period.date_to]
+        mine = [i for i in invoices if period.date_from <= i.issued_at <= period.date_to]
+        if mine or not invoices:
+            invoices = mine
+        else:
+            result.assumptions[:] = [Assumption(kind="period", text=wt(
+                "assumptions_extra.debtors_all", date_from=format_date(period.date_from),
+                date_to=format_date(period.date_to)))]  # fmt: skip
     if args.overdue_only:
         invoices = [i for i in invoices if i.status == "overdue" or i.due_date < ctx.today]
     invoices.sort(key=lambda i: (i.due_date, i.id))

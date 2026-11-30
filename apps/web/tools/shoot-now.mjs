@@ -48,7 +48,7 @@ async function open(browser, theme, device, bank = "a") {
   await page.clock.setFixedTime(new Date("2026-11-25T10:00:00+03:00"));
   let removed = 0;
   await page.route(/\/assets\/.*\.js$/, async (route) => {
-    const response = await route.fetch();
+    const response = await route.fetch({ timeout: 180_000 });
     const body = (await response.text()).replace(EXTRA, () => {
       removed += 1;
       return "";

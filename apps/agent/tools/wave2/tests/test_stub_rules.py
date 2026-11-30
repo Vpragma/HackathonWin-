@@ -24,6 +24,26 @@ def test_every_catalog_phrase_reaches_its_operation(op: str, phrase: str) -> Non
     assert found is not None and found[0] == op, (phrase, found)
 
 
+@pytest.mark.parametrize(("text", "found"), [
+    # кнопка совета по экономии: тройка — срок из названия депозита, сумму спросит операция
+    ("Открой депозит «Бизнес-резерв 3 месяца»", ("create_deposit_order", {"term": "на 3 месяца"})),
+    ("положи 1000 на депозит на 3 месяца", ("create_deposit_order", {"amount": "1000", "term": "на 3 месяца"})),
+    ("на 3 месяца положи 1000 на депозит", ("create_deposit_order", {"amount": "1000", "term": "на 3 месяца"})),
+])  # fmt: skip
+def test_deposit_term_is_not_an_amount(text: str, found: tuple) -> None:
+    op, args = match(text)
+    assert op == found[0] and args.get("amount") == found[1].get("amount"), args
+
+
+@pytest.mark.parametrize("text", [
+    "Подготовь подоходный налог с зарплаты работников за ноябрь 2026",
+    "Заплати подоходный налог с зарплаты работников за ноябрь 2026",
+])  # fmt: skip
+def test_tax_on_salary_is_a_tax(text: str) -> None:
+    """Плитка «ближайший срок» главной: налог с зарплаты — платёж в бюджет, а не выплата сотрудникам."""
+    assert match(text)[0] == "create_budget_payment"
+
+
 def test_specific_phrases() -> None:
     assert match("Карту украли, блокируй срочно")[0] == "manage_card"
     assert match("Закажи справку об остатках") == ("create_certificate_request", {"kind": "certificate_balance"})

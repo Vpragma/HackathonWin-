@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -104,6 +105,8 @@ async def list_obligations(ctx: OpContext, args: ListObligationsInput) -> OpResu
 async def list_incoming_invoices(ctx: OpContext, args: ListIncomingInvoicesInput) -> OpResult:
     result = OpResult(summary_key="answer")
     counterparty_id = None
+    if args.counterparty_query and not await _payee_meant(ctx):
+        args = args.model_copy(update={"counterparty_query": None})  # «что нужно оплатить» — обо всех, а не о прошлом
     if args.counterparty_query:
         query = ctx.labeler.unmask_text(args.counterparty_query)
         known = ctx.session.known.get(args.counterparty_query.strip())
@@ -212,7 +215,44 @@ async def list_incoming_invoices(ctx: OpContext, args: ListIncomingInvoicesInput
     )
     result.summary_lines = [result.brief, *lines]
     result.data_for_model = {"invoices": rows, "total_text": format_money(total)}
+    if counterparty_id is None and NEED_PAY_RE.search((ctx.session.message or "").lower().replace("ё", "е")):
+        await _enough(ctx, result, total)
     return result
+
+
+NEED_PAY_RE = re.compile(
+    r"(?:нужно|надо|трэба|предстоит|пора)\s+(?:\S+\s+){0,2}?(?:оплатить|заплатить|аплацiць|аплаціць)|хватит|хопиць|хопіць"
+)
+PRONOUN_RE = re.compile(
+    r"(?<![а-я])(?:ему|ей|им|них|него|нее|этот|этому|этого|эту|этой|тот|той|тому|поставщик\w*)(?![а-я])"
+)
+
+
+async def _payee_meant(ctx: OpContext) -> bool:
+    """Поставщика назвал человек — именем, меткой или ссылкой («ему», «этому»), а не помощник по памяти разговора."""
+    from apps.agent.core import payees
+
+    said = ctx.session.message or ""
+    if ctx.session.reference is not None or "[" in said or PRONOUN_RE.search(said.lower().replace("ё", "е")):
+        return True
+    return bool(payees.mentions(said, await ctx.gw.directory()))
+
+
+async def _enough(ctx: OpContext, result: OpResult, total: Decimal) -> None:
+    """Хватит ли на все эти счета того, что доступно сейчас: второй строкой ответа."""
+    accounts, _ = await ctx.gw.tracked("list_accounts")
+    mine = [a for a in accounts if a.kind == "current" and a.currency.value == "BYN" and a.status == "active"]
+    acc = mine[0] if mine else None
+    if acc is None:
+        return
+    bal, ev = await ctx.gw.tracked("get_balance", acc.id)
+    ctx.facts.money(texts.label("available_on", account=acc.title), bal.available, step=ctx.step_id, event=ev)
+    left = bal.available - total
+    label = texts.label("after_payment") if left >= 0 else texts.label("shortfall")
+    ctx.facts.money(label, abs(left), step=ctx.step_id, event=None, source="calc")
+    key = "step_results.invoices_enough" if left >= 0 else "step_results.invoices_short"
+    line = texts.t(key, available=format_money(bal.available), left=format_money(abs(left)))
+    result.summary_lines.insert(1, line)
 
 
 OBLIGATIONS_OPERATION = Operation(

@@ -26,6 +26,9 @@ export interface Due {
 
 const DAY = 86_400_000;
 
+/** «Взносы в ФСЗН…» → «взносы в ФСЗН…»; сокращение в начале («ФСЗН, взносы») остаётся как есть. */
+const lower = (text: string): string => (/^[А-ЯЁ][а-яё]/.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text);
+
 export function nearestDue(obligations: Obligation[], today: string): Due | null {
   const next = obligations.filter((o) => o.status !== "paid").sort((a, b) => a.due_date.localeCompare(b.due_date))[0];
   if (!next) return null;
@@ -44,6 +47,7 @@ export function nearestDue(obligations: Obligation[], today: string): Due | null
     currency: next.currency ?? "BYN",
     voice: t(`v7.due.${when}`, { of: hasText(`v7.due.of.${next.kind}`) ? t(`v7.due.of.${next.kind}`) : t("v7.due.of.other"), date: formatDate(next.due_date) }),
     what: what.charAt(0).toUpperCase() + what.slice(1),
-    ask: t("v6.due.ask", { what }),
+    // полным именем из календаря банка: обязательных платежей с одним словом «налог» бывает два, и помощник спросил бы, какой
+    ask: t("v6.due.ask", { what: lower(next.title || what) }),
   };
 }

@@ -364,7 +364,7 @@ function route(me: Person | null, path: string, opts: RequestOptions): unknown {
         ],
       };
     case "security":
-      if (parts[1] === "verify") return { ok: true, line: "8 214 записей, цепочка цела, последний якорь от 30.11.2026 14:18", records: 8214 };
+      if (parts[1] === "verify") return { ok: true, line: "Журнал цел: ни одна запись не изменена и не удалена. Проверено записей: 8 214, последняя контрольная отметка — 30.11.2026 14:18.", records: 8214 };
       if (parts[1] === "attacks") {
         const row = { id: `a${desk.n++}`, at: NOW, text: String(body.text), kind: String(body.kind), by: me };
         desk.attacks.unshift(row);

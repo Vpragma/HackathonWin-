@@ -32,6 +32,13 @@ from apps.common.operations import RiskClass
 IBAN_IN_TEXT_RE = re.compile(r"BY\s?\d{2}(?:\s?[A-Z0-9]{4}){6}", re.IGNORECASE)
 
 
+# «платить пока не надо», «не оплачивай», «только проверь», «просто посмотри»
+NOT_PAY_RE = re.compile(
+    r"(?:плат\w*|оплат\w*|оплач\w*|перевод\w*)\s+(?:\S+\s+)?не\s+(?:надо|нужно|буду|хочу|спеши)|(?<![а-я])не\s+(?:надо|нужно)?\s*(?:пока\s+)?(?:плат|оплач|перевод)\w*|"
+    r"(?:только|просто)\s+(?:провер|посмотр|глян)\w*|без\s+оплаты"
+)
+
+
 class PayInvoiceFileInput(OpInput):
     attachment_id: str | None = Field(
         default=None, pattern=r"^att_[0-9a-f]{16}$", description="Вложение att_… этого разговора; нет — последнее"
@@ -113,6 +120,15 @@ async def create_payment_from_file(ctx: OpContext, args: PayInvoiceFileInput) ->
         if exact:
             cp = exact[0].counterparty
             break
+    if NOT_PAY_RE.search((ctx.session.message or "").lower().replace("ё", "е")):
+        # «проверь, надёжный ли поставщик, платить пока не надо»: проверка получателя из счёта, документа нет
+        from apps.agent.tools.wave2.payee_check import CheckPayeeInput, check_payee
+
+        who = cp.id if cp is not None else unp or fields.get("name")
+        seen = await check_payee(ctx, CheckPayeeInput(counterparty_id=who))
+        seen.checks = [*checks, *seen.checks]
+        seen.assumptions.insert(0, file_note)
+        return seen
     if cp is None:
         from apps.agent.invoices.new_payee import new_payee_card
 

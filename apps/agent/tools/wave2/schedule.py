@@ -6,12 +6,14 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import Field
 
 from apps.agent import texts
 from apps.agent.core.purposes import from_words as purpose_from_words
+from apps.agent.tools import repeats
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
@@ -26,13 +28,14 @@ from apps.agent.tools.wave2.common import (
     last_payment_in_category,
     money,
     not_found,
+    payee_by_category,
     pick_account,
     resolve_counterparty,
     wt,
 )
 from apps.agent.tools.wave2.lists import list_schedules
-from apps.common.agent_response import Option
-from apps.common.bank import BankError, DocumentDraftInput
+from apps.common.agent_response import Check, Option
+from apps.common.bank import Account, BankError, Counterparty, DocumentDraftInput
 from apps.common.bank_wave2 import validate_details
 from apps.common.money import Currency, format_date
 from apps.common.operations import RiskClass
@@ -98,7 +101,9 @@ async def schedule_payment(ctx: OpContext, args: SchedulePaymentInput) -> OpResu
     cp_raw = args.counterparty_id
     sample = None
     if not cp_raw and args.category and not ctx.session.resolved.get("counterparty_id"):
-        sample = await last_payment_in_category(ctx, args.category)
+        sample = await payee_by_category(ctx, args.category, None, "schedule_payment")
+        if isinstance(sample, OpResult):
+            return sample
         cp_raw = sample.counterparty_id if sample else None
     cp = await resolve_counterparty(ctx, cp_raw, "schedule_payment")
     if isinstance(cp, OpResult):
@@ -152,6 +157,9 @@ async def schedule_payment(ctx: OpContext, args: SchedulePaymentInput) -> OpResu
     draft = DocumentDraftInput(type="payment_schedule", from_account_id=acc.id, amount=amount,
                                currency=Currency.BYN, purpose=ctx.labeler.unmask_text(purpose)[:210],
                                details=details)  # fmt: skip
+    found = await _repeated(ctx, cp, acc, amount, draft.purpose, first)
+    result.checks += found
+    result.summary_lines += [c.text for c in found if c.result == "warning"]
     try:
         doc = await create_document_once(ctx, "schedule_payment", draft)
     except BankError as err:
@@ -161,6 +169,28 @@ async def schedule_payment(ctx: OpContext, args: SchedulePaymentInput) -> OpResu
     brief = texts.t("operations.schedule_payment.brief", amount=money(amount), counterparty=cp.name,
                     schedule=rule_text, date=format_date(first))  # fmt: skip
     return document_result(ctx, result, doc, brief)
+
+
+async def _repeated(ctx: OpContext, cp: Counterparty, acc: Account, amount: Decimal, purpose: str, first: date) -> list[Check]:
+    """Такой же регулярный платёж уже действует, или за этот месяц этому получателю уже заплачено."""
+    out: list[Check] = []
+    try:
+        active, ev = await ctx.gw.tracked("list_schedules", status="active")
+    except (BankError, AttributeError):  # банк без списка расписаний: сравнить не с чем
+        active, ev = [], None
+    same = next((s for s in active if s.counterparty_id == cp.id and s.amount == amount), None)
+    if same is not None:
+        rule = wt("schedule_rules.monthly", day=same.rule.day) if same.rule.kind == "monthly" else wt(
+            "schedule_rules.once", date=format_date(same.rule.on))  # fmt: skip
+        if same.rule.kind == "monthly":
+            ctx.facts.count(wt("fact_labels.schedule_day"), same.rule.day or 0, step=ctx.step_id, event=ev)
+        f = ctx.facts.money(texts.label("same_payment"), same.amount, step=ctx.step_id, event=ev)
+        text = texts.t(f"checks.{repeats.CODE}.warning_schedule", schedule=f"{money(same.amount)} {rule}")
+        out.append(Check(code=repeats.CODE, result="warning", text=text, fact_ids=[f.id], source="policy"))
+    if first.replace(day=1) == ctx.today.replace(day=1):
+        check, _ = await repeats.check(ctx, cp.id, acc.id, amount, purpose=purpose)
+        out.append(check)
+    return out
 
 
 OPERATION = Operation(
