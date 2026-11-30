@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from apps.agent import texts
 from apps.agent.core.references import spoken
+from apps.agent.core.wishes import clauses
 from apps.agent.llm.base import ToolCall
 
 if TYPE_CHECKING:
@@ -98,6 +99,9 @@ def both(text: str, read_name: str, drafts: set[str]) -> bool:
     if any(op in drafts and rx.search(spoken(text)) for op, rx in NEEDS_PAPER.items()):
         return True
     plain = intent.draft_asked_plainly(text) & drafts
+    if not plain:
+        # «сколько денег на счетах и подготовь налог 325»: просьба видна в своей части, вопрос — в своей
+        plain = {op for part in clauses(text) for op in intent.draft_asked_plainly(part)} & drafts
     return bool(plain) and bool(intent.user_amounts(text)) and any(c.name == read_name for c in asks(text))
 
 
