@@ -80,7 +80,7 @@ ERRORS = [
     ("заплати ковалёву 100000 за аренду", "reduce_amount", "confirmation_required"),
     ("заплати ковалёву 100000 за аренду", "other_account", "answer"),
     ("заплати ковалёву 100000 за аренду", "cancel", "answer"),
-    ("оплати счёт техноинструмента", "reduce_amount", "clarification"),
+    ("оплати счёт техноинструмента", "reduce_amount", "confirmation_required"),
     ("открой депозит на 5000 на три месяца", "other_account", "answer"),
     ("заплати ковалеву 0 рублей", "edit_requisites", "answer"),
     ("заплати ковалеву 0 рублей", "cancel", "answer"),
