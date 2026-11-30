@@ -98,7 +98,13 @@ def low_of(text: str) -> str:
     """Запись для распознавания: английская реплика — словами дела, остальные — как обычно."""
     from apps.agent.core.references import spoken
 
-    return spoken(gloss(text)) if is_english(text) else spoken(text)
+    if is_english(text):
+        return spoken(gloss(text))
+    if not re.search(r"[а-яё]", text or "", re.IGNORECASE) and re.search(r"[a-z]{3}", text or "", re.IGNORECASE):
+        from apps.agent.tools.payee_match import to_cyrillic
+
+        return f"{spoken(text)} {spoken(to_cyrillic(text.lower()))}"
+    return spoken(text)
 
 
 def gloss(text: str) -> str:
