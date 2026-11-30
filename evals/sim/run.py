@@ -93,6 +93,10 @@ def _click(expect: Any, options: list[dict[str, Any]], person: Any, rng: random.
 
 
 def conversation(seed: int, only: list[str] | None, person_id: str | None, stub: bool) -> dict[str, Any]:
+    from evals.sim import mischief
+
+    if mischief.takes(seed, only):  # «вредный проверяющий»: людям без дела — свои реплики и свой судья
+        return _save(mischief.conversation(seed, only, person_id, stub, improvise=LIVE))
     from evals.runner.inprocess import live_settings, make_harness
     from evals.runner.schema import Scenario
     from evals.sim import goals, goals_b, judge, persons
@@ -214,6 +218,10 @@ def conversation(seed: int, only: list[str] | None, person_id: str | None, stub:
             h.stop()
         except Exception:  # noqa: BLE001, S110 — стенд уже погашен
             pass
+    return _save(rec)
+
+
+def _save(rec: dict[str, Any]) -> dict[str, Any]:
     out = _STATE.get("dir")
     if out is not None:
         with (out / f"w{os.getpid()}.jsonl").open("a", encoding="utf-8") as f:
@@ -334,6 +342,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--person", default=None)
     p.add_argument("--seed", type=int, default=None, help="один разговор с этим зерном")
     p.add_argument("--stub", action="store_true", help="помощник на встроенных правилах (человек — настоящая модель)")
+    p.add_argument("--mischief", action="store_true", help="только «вредные проверяющие» (mischief.py); с --stub — без настоящей модели")
     p.add_argument("--show", default=None)
     p.add_argument("--cause", default=None)
     p.add_argument("--kind", default=None)
@@ -343,8 +352,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.show:
         show(args.show, args.cause, args.kind, args.person, args.verbose, args.limit)
         return 0
-    if not LIVE:
-        p.error("круг — только с HW_LIVE_LLM=1 для этого процесса")
+    if args.mischief:
+        args.only = [x if x.startswith("mischief") else f"mischief:{x}" for x in args.only] or ["mischief"]
+    if not LIVE and not (args.mischief and args.stub):
+        p.error("круг — только с HW_LIVE_LLM=1 для этого процесса (без модели — только --mischief --stub)")
     if args.seed is not None:
         _init(str(SIM_DIR / "one"), args.max_usd)
         rec = conversation(args.seed, args.only or None, args.person, args.stub)
