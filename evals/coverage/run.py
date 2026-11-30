@@ -3,6 +3,7 @@
     .venv/Scripts/python.exe evals/coverage/run.py --stub --round c0 --workers 4                              # правила, без денег
     HW_LIVE_LLM=1 .venv/Scripts/python.exe evals/coverage/run.py --round c1 --workers 6 --max-usd 4 --resume  # настоящая модель
     .venv/Scripts/python.exe evals/coverage/run.py --stub --round c1 --only-red c0                            # только красные прошлого круга
+    .venv/Scripts/python.exe evals/coverage/run.py --stub --round c0 --resume --redo-red                      # дописать круг и переиграть красное
     .venv/Scripts/python.exe evals/coverage/run.py --stub --cell slang:create_payment_draft:a -v              # одна клетка с разговором
     .venv/Scripts/python.exe evals/coverage/run.py --report c0                                                # карту — заново из записи круга
 
@@ -508,6 +509,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--max-usd", default="4.00")
     p.add_argument("--resume", action="store_true", help="продолжить круг: сыгранные клетки не повторять")
+    p.add_argument("--redo-red", action="store_true", help="с --resume: красные клетки этого круга сыграть ещё раз (починили причину)")
     p.add_argument("--only-red", default=None, metavar="КРУГ", help="только клетки, красные в этом круге")
     p.add_argument("--cell", action="append", default=[], help="одна клетка: вид:операция:банк")
     p.add_argument("--kind", action="append", default=[], help="только эти виды")
@@ -547,7 +549,8 @@ def main(argv: list[str] | None = None) -> int:
     path = path_of(args.round)
     path.parent.mkdir(parents=True, exist_ok=True)
     if args.resume:
-        done = {(r["cell"], int(r.get("variant") or 0)) for r in load(args.round) if r["outcome"] not in ("stopped", "unbuilt")}
+        again = ("stopped", "unbuilt", *(grid.RED if args.redo_red else ()))
+        done = {(r["cell"], int(r.get("variant") or 0)) for r in load(args.round) if r["outcome"] not in again}
         jobs = [j for j in jobs if (j.cell, j.variant) not in done]
     elif path.exists():
         path.unlink()  # запись прошлого прогона с этим именем: новый круг пишется с начала
