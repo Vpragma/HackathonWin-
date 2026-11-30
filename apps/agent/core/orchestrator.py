@@ -49,7 +49,7 @@ from apps.agent.gateway.factory import BankConnector
 from apps.agent.gateway.journaled import JournaledGateway
 from apps.agent.gateway.names import abbreviations
 from apps.agent.llm.base import LLMError, LLMMessage, LLMProvider, LLMRequest, LLMResponse, ToolCall, ToolSpec
-from apps.agent.llm.budget import estimated_usage
+from apps.agent.llm.budget import STAND_SPEND, estimated_usage
 from apps.agent.llm.stub import StubProvider
 from apps.agent.obs.journal import Journal, TraceLog, new_event_id, new_trace_id
 from apps.agent.policy import fraud as antifraud
@@ -2035,6 +2035,9 @@ class Orchestrator:
         if guard is not None and guard.exhausted():
             return None
         ledger = getattr(guard, "ledger", None)
+        own = STAND_SPEND.get()  # потолок гостей сайта или участника стенда: чтение снимка — тоже их деньги
+        if own is not None and own.exhausted:
+            return None
 
         async def read(data: bytes, mime: str) -> Any:
             from apps.agent.invoices import vision
@@ -2050,6 +2053,8 @@ class Orchestrator:
             spent.cost_usd = cost_usd(model, spent.input_tokens, spent.output_tokens)
             if ledger is not None:
                 ledger.add(spent)
+            if own is not None:
+                own.add(spent.cost_usd)
             run.log.emit(
                 "llm_call",
                 "agent",

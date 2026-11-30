@@ -268,3 +268,32 @@ def test_files_of_all_talks_have_common_ceiling(monkeypatch):
     ids = [files.add(owner="cl_guest1", session_id=f"s{i}", name="a.pdf", mime="application/pdf", data=pdf).id for i in range(5)]
     kept = [i for i in ids if files.get(i, owner="cl_guest1")]
     assert kept == ids[-3:]  # старые ушли, новые на месте
+
+
+@pytest.mark.security
+async def test_reading_a_photo_is_on_guests_money(tmp_path, monkeypatch):
+    """Снимок читает модель: его цена идёт в потолок гостей, а выбранный потолок закрывает и чтение снимков."""
+    from types import SimpleNamespace
+
+    from apps.agent.invoices import vision
+
+    site = Site(tmp_path, HW_GUEST_BUDGET_USD="0.0001")
+    orch = site.app.state.agent.orchestrator
+    inner = SimpleNamespace(_client=object(), model="claude-sonnet-5-5", name="claude")
+    orch.provider = SimpleNamespace(inner=inner, exhausted=lambda: False, ledger=None, name="claude")
+
+    async def read_live(*_args, **_kw):
+        return {"is_invoice": True, "fields": {}, "all_text": "", "_usage": {"input_tokens": 2000, "output_tokens": 100}}
+
+    monkeypatch.setattr(vision, "read_live", read_live)
+    run = SimpleNamespace(log=SimpleNamespace(emit=lambda *a, **k: None), llm_log=[])
+    spend = site.app.state.agent.guests.spend
+    mark = STAND_SPEND.set(spend)
+    try:
+        reader = orch._image_reader(run)
+        await reader(b"x", "image/png")
+        assert spend.exhausted and spend.spent_usd > 0
+        assert orch._image_reader(run) is None  # дальше снимок читается только по записи или честная ошибка
+    finally:
+        STAND_SPEND.reset(mark)
+    assert orch._image_reader(run) is not None  # остальным чтение снимков открыто
