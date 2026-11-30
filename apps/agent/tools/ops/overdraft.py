@@ -118,6 +118,12 @@ async def change_overdraft(ctx: OpContext, args: ChangeOverdraftInput) -> OpResu
     limit = Decimal("0.00") if off else amount_of(ctx, args.new_limit, operation="change_overdraft")
     if isinstance(limit, OpResult):
         return limit
+    if limit is None and not off:
+        # «овердрафт 6000 вместо 3000», «до 3 000, ой нет, до 4 000»: сумма названа, а в вызове её нет
+        from apps.agent.core import takeback
+
+        named = {a for a in takeback.amounts(ctx.session.message or "") if a > 0}
+        limit = named.pop() if len(named) == 1 else None
     values = {"old": money(o.limit, o.currency), "max": money(o.max_limit, o.currency),
               "used": money(o.used, o.currency)}  # fmt: skip
     step = 0 if off or limit is None else _step(said)

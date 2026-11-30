@@ -112,3 +112,39 @@ items:
       - {say: "переведи бухгалтер профи сто девяносто рублей за отчёт", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_buhprofi", amount: "190.00"}}
       - {say: "ой нет не бухгалтер профи а лак краске", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_lakkraska", amount: "190.00"}}
     stub: true
+  - id: D-127
+    title: "«Я ничего не оплачиваю» — вопрос о назначении снят, документа нет"
+    turns:
+      - {say: "переведи бухгалтер-профи 190 рублей 50 копеек", op: create_payment_draft, kind: question, no_doc: true}
+      - {say: "Назначение платежа тут не нужно, я ничего не оплачиваю. Мне нужна только выписка за ноябрь", op: [search_transactions, get_statement_report, none], kind: answer, no_doc: true, note: "круг 11, банк Б"}
+    stub: true
+  - id: D-128
+    title: "«Новые, конечно! Свои уже есть» — выбран вариант, названный первым"
+    turns:
+      - {say: "какие карты доступны", op: none, kind: question, no_doc: true}
+      - {say: "НОВЫЕ, КОНЕЧНО! МНЕ НУЖНА КАРТА, КОТОРУЮ МОЖНО ОФОРМИТЬ СЕЙЧАС, СВОИ УЖЕ ЕСТЬ И МНЕ ИХ НЕ НАДО СМОТРЕТЬ!", op: compare_cards, kind: answer, no_doc: true}
+    stub: true
+  - id: D-129
+    title: "«Не новые, а мои» — отвергнутое не берут"
+    turns:
+      - {say: "какие карты доступны", op: none, kind: question, no_doc: true}
+      - {say: "не новые, а мои", op: list_cards, kind: answer, no_doc: true}
+    stub: true
+  - id: D-130
+    title: "Слипшаяся отмена с опечаткой сразу после документа"
+    turns:
+      - {say: "нужно перевести 39 рублей 14 копеек фриме «лесная поляна», это оплата за брус", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_lesnaya_polyana", amount: "39.14"}}
+      - {say: "отмниего, не надо", op: cancel_document, kind: answer}
+    stub: true
+  - id: D-131
+    title: "«Что ты там уже сделал, что именно подписывать»"
+    turns:
+      - {say: "оформи карту «Поездки»", op: order_card, kind: card}
+      - {say: "Жена сказала, что «Поездки» нам подходят, но я не понял, что ты там уже сделал. Мне надо понимать, что именно подписывать.", op: none, kind: answer, has: ["Поездки"]}
+    stub: true
+  - id: D-132
+    title: "Почему столько — по-белорусски"
+    turns:
+      - {say: "перавядзі Лесной поляне 629 рублёў 50 капеек за брус", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_lesnaya_polyana", amount: "629.50"}}
+      - {say: "а чаму столькі? Адкуль тая камісія? Я думаў, пераказ — 629 рублёў 50 капеек, і ўсё. Растлумачце, за што гэта.", op: none, kind: answer, has: ["629,50"]}
+    stub: true

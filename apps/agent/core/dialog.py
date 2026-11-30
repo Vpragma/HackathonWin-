@@ -43,7 +43,8 @@ WHY_MONEY_RE = re.compile(
 )
 FEE_RE = re.compile(r"(?<![а-я])(?:комисси\w*|камiси\w*|камиси\w*)(?![а-я])")
 WHAT_DONE_RE = re.compile(
-    r"(?<![а-я])(?:что|чего|што|че|чё)\s+(?:ты|вы)\s+(?:мне\s+|там\s+|тут\s+|сейчас\s+)?(?:сделал|"
+    r"(?<![а-я])(?:что|чего|што)\s+(?:именно\s+|конкретно\s+)?(?:мне\s+|я\s+|надо\s+|нужно\s+){0,2}(?:подписыва(?:ть|ю)|подписать)(?![а-я])|"
+    r"(?<![а-я])(?:что|чего|што|че|чё)\s+(?:ты|вы)\s+(?:(?:мне|там|тут|сейчас|уже|только|именно)\s+){0,3}(?:сделал|"
     r"подготовил|создал|оформил|"
     r"натворил|сформировал|зробил|зрабил|наделал)\w*|(?:что|че)\s+(?:там\s+)?(?:получилось|вышло|"
     r"подготовлено|в\s+итоге)"
@@ -133,6 +134,9 @@ class _DocView:
     total: Decimal | None
 
 
+ALL_MONEY_RE = re.compile(r"(?<![а-я])(?:все|усе)\s+(?:\S+\s+)?(?:деньги|средства|бабки|грошы)(?![а-я])|весь\s+(?:\S+\s+)?(?:остаток|баланс)")
+
+
 async def explain_document(orch: Orchestrator, run: Run) -> bool:
     """Ответ на вопрос о документе, подготовленном в этом разговоре. True — ответ готов, модель не нужна."""
     ask = run.session.last_ask
@@ -158,6 +162,8 @@ async def explain_document(orch: Orchestrator, run: Run) -> bool:
         return False
     ev = run.gw.last_event_id
     view = _DocView(doc, doc.amount, doc.fee or Decimal("0"), doc.total_debit)
+    if kind == "claim" and ALL_MONEY_RE.search(S(run.message)) and not intent.user_amounts(run.message):
+        kind = "sum"  # «я же сказал ВСЕ деньги»: сумма документа и есть весь остаток — её и объясняем
     claim = _claim(run, ask, kind)
     product = await _claimed_product(run, doc) if kind == "claim" else None
     if kind == "claim" and claim is None and product is None:
@@ -448,8 +454,14 @@ def match_answer(text: str, pending: Any) -> str | None:
             return options[0].id
         return None
     if pending.topic == "ambiguous":
-        hits = [o.id for o in options if re.search(str(o.payload.get("match") or "$^"), low)]
-        return hits[0] if len(hits) == 1 else None
+        # «новые, конечно! свои уже есть», «не мои, а новые»: названное первым и не отвергнутое
+        spots = [
+            (m.start(), o.id)
+            for o in options
+            if (m := re.search(r"(?<!не )(?<!без )(?:" + str(o.payload.get("match") or "$^") + ")", low)) is not None
+        ]
+        spots.sort()
+        return spots[0][1] if len(spots) == 1 or (spots and spots[0][0] <= 12) else None
     if len(low.split()) > 8 or "?" in text:
         return None
     if pending.topic == "amount" and amounts:
