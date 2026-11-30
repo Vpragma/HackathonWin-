@@ -906,6 +906,9 @@
 }
 .app4 .pay4 .quick6__tile > .duo { display: none; }
 .app4 .pay4 .quick6__label { color: inherit; font: 500 var(--p7-17) / 1.2 var(--font-sans); }
+@media (max-width: 374px) {
+  .app4 .pay4 .quick6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (hover: hover) {
   .app4 .pay4 .quick6__tile:hover { background: var(--p7-tint); }
 }
@@ -1095,7 +1098,7 @@
 .app4 .bb .bb-share rect { fill: var(--p7-ink); }
 .app4 .bb .bb-bars__icon { display: none; }
 .app4 .bb .bb-bars__name { grid-column: 1 / 3; } /* место знака — словам; доля и сумма стоят в своих колонках */
-.app4 .bb .bb-plastic { background: var(--p7-ink); color: var(--p7-on-ink); }
+.app4 .bb .bb-plastic { width: min(100%, 340px); background: var(--p7-ink); color: var(--p7-on-ink); }
 .app4 .bb .bb-plastic .bb-plastic__gate { background: var(--p7-engr-thin); }
 .app4 .bb .bb-plastic .bb-plastic__foot { color: var(--p7-on-ink); }
 .app4 .bb .bb-plan { border: 1px solid var(--p7-rule); border-radius: 2px; background: none; }
