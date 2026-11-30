@@ -707,14 +707,10 @@ class Orchestrator:
         run.message = run.view.message = words
         run.view.resolved, run.view.refused, run.view.offered, run.view.ask_cancel = {}, None, [], "aside"
         run.allowed_drafts = {"cancel_document"}
-        done, known = list(run.steps), {f.id for f in run.facts.facts}
         try:
             await self._execute(run, [ToolCall(id=f"aside_{run.turn}", name="cancel_document", arguments={})])
         except StepLimit:
             pass
-        # вопрос — не сделанное дело: шага у него нет, а его числа держатся на ответе банка
-        run.steps = [s for s in run.steps if s in done]
-        run.facts.facts[:] = [f if f.id in known else f.model_copy(update={"source_step_id": None}) for f in run.facts.facts]
         asked, lines = run.clarification, list(run.summary_lines)
         run.clarification = run.clarify_call = None
         run.error, run.refusal, run.summary_lines, run.summary_blocks, run.summary_block_ops, run.summary_key, run.layout, run.keep_template = kept

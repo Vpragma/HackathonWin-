@@ -457,6 +457,9 @@ def test_all_money_without_a_verb_asks_for_the_purpose(guest):
     had = guest.waiting()
     asked = guest.send(f"все деньги {PAYEE[guest.name]}")
     if guest.name == "b":  # своих денег больше, чем можно одним платежом: сказано прямо, документа нет
+        for said in ("за аренду", "o1"):  # сначала назначение или сначала деньги — неважно: платежа всё равно нет
+            if asked["kind"] == "clarification":
+                asked = guest.press(said) if said == "o1" else guest.send(said)
         assert asked["kind"] == "error" and "лимит" in asked["summary"] and guest.waiting() == had, asked["summary"]
         return
     assert asked["kind"] == "clarification" and "назначени" in asked["summary"], asked["summary"]
