@@ -473,6 +473,8 @@
   .app4 .b7-account .action { min-height: 58px; }
   .app4 .b7 .tile { padding: 14px 20px 12px; }
   .app4 .b7 .b7__left > .tile { padding-inline: var(--p7-pad); }
+  .app4 .b7 .b7__left > .minitiles { order: 1; margin: -8px 0; }
+  .app4 .b7 .b7__left > .minitiles > * { border-top: 0; }
   .app4 .b7 .b7__left > .tile--spending { order: 2; }
   .app4 .b7 .tile--upcoming,
   .app4 .b7 .bank4__sections { display: none; }
