@@ -18,7 +18,7 @@ from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
 from apps.agent import texts
-from apps.agent.core import hypo, intent, repeats, wishes
+from apps.agent.core import hypo, intent, next_step, repeats, wishes
 from apps.agent.core.references import spoken as S
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification
@@ -288,6 +288,8 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
     if (rude or WHO_RE.search(low) or TRANSLATE_RE.search(low)) and not intent.user_amounts(text) and not await _one_name(run):
         # ругань, «ты человек?», «переведи текст»: короткий человеческий ответ; ни поиска получателя, ни данных банка
         return _say(run, "who" if WHO_RE.search(low) else "translate" if TRANSLATE_RE.search(low) else "insult")
+    if await next_step.budget(orch, run):
+        return False  # подсказка под ответом про налоги: операция и её строка календаря уже известны
     if EMPTY_PAY_RE.match(low) and run.session.focus is None:
         # «заплати» — дело названо, кому — нет: операция сама спросит «кому платим» и запомнит дело
         run.allowed_drafts = {"create_payment_draft"}
