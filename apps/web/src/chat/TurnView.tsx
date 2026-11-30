@@ -21,6 +21,8 @@ interface TurnViewProps {
   busy: boolean;
   /** Прошлая реплика (не последняя в разговоре). */
   past?: boolean;
+  /** Уже нажатые кнопки под ошибкой этой реплики. */
+  used?: ReadonlySet<string>;
   onChoose: (o: Option) => void;
   onAsk: (text: string) => void;
   onPrefill: (text: string) => void;
@@ -47,7 +49,7 @@ const SOURCE_ORDER = ["bank", "registry", "policy", "calc", "user"] as const;
  * (12.16: признаки работы ИИ были самым мелким серым текстом экрана). Дальше слова помощника, карточка подписи, а под
  * ними — «Почему так?», «Журнал запроса», «Что видела модель» и оценка ответа.
  */
-export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill, onBankChanged, onRetry, onCallHuman, withReplies = false }: TurnViewProps) {
+export function TurnView({ turn, busy, past = false, used, onChoose, onAsk, onPrefill, onBankChanged, onRetry, onCallHuman, withReplies = false }: TurnViewProps) {
   const [activeFact, setActiveFact] = useState<string | null>(null);
   const [stepsOpen, setStepsOpen] = useState(false);
   const [why, setWhy] = useState<WhyLevel>("short");
@@ -109,7 +111,7 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
               ) : null}
               {fact ? <FactSource fact={fact} facts={answer.facts ?? []} steps={turn.steps} id={`fact-${answer.trace_id}`} /> : null}
               <RefusalBlock answer={answer} />
-              <ErrorBlock answer={answer} disabled={busy} onChoose={onChoose} />
+              <ErrorBlock answer={answer} disabled={busy} used={used} onChoose={onChoose} />
               <Clarification answer={answer} disabled={busy || past} onChoose={onChoose} />
             </div>
           ) : working ? (
@@ -163,7 +165,7 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
           ) : null}
           {turn.phase === "failed" ? (
             <div className="notice notice--danger" role="alert">
-              <p>{turn.failure?.kind === "service" ? t("chat.errors.timeout") : t("chat.errors.send_failed")}</p>
+              <p>{turn.failure?.what ?? (turn.failure?.kind === "service" ? t("chat.errors.timeout") : t("chat.errors.send_failed"))}</p>
               {turn.failure?.kind === "send" ? (
                 <button type="button" className="button button--secondary" disabled={busy} onClick={() => onRetry(turn)}>
                   {t("actions.retry")}

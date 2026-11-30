@@ -1,0 +1,278 @@
+"""Каждая кнопка под любым ответом — по делу: гость и клиент, потоком и обычным запросом, словами вместо нажатия (А1, 30.11).
+
+Живые проверяющие нажимали кнопки и получали «Сообщение пустое или слишком длинное». Здесь кнопки нажимаются на том же банке, что
+и на сайте, цепочкой: просьба → кнопка → выбор или набранное → итог. Общее требование — `sense`: ответ не пустой и не BAD_REQUEST.
+"""
+
+# ruff: noqa: E501  — длинные строки: живая речь и тексты
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from apps.agent.tests.test_public_site import Site
+
+EMPTY = "пустое или слишком длинное"
+
+
+class Talk:
+    """Разговор: реплика, нажатие по номеру (`press`) или по словам подписи, набранное после кнопки (`send` с номером)."""
+
+    def __init__(self, site: Site, token: str, stream: bool = False, channel: str = "web") -> None:
+        self.site, self.token, self.stream, self.channel = site, token, stream, channel
+        self.sid: str | None = None
+        self.last: dict = {}
+
+    def send(self, text: str, option_id: str | None = None) -> dict:
+        body = {"message": text, "session_id": self.sid, "option_id": option_id, "channel": self.channel}
+        head = {"Authorization": f"Bearer {self.token}"}
+        path = "/v1/chat/stream" if self.stream else "/v1/chat"
+        r = self.site.client.post(path, json={k: v for k, v in body.items() if v is not None}, headers=head)
+        assert r.status_code == 200, r.text
+        self.last = self.answer(r.text) if self.stream else r.json()
+        self.sid = self.last["session_id"]
+        return self.sense()
+
+    @staticmethod
+    def answer(text: str) -> dict:
+        events = [block.splitlines() for block in text.replace("\r\n", "\n").split("\n\n") if block.strip()]
+        data = [line[6:] for lines in events if "event: answer" in lines for line in lines if line.startswith("data: ")]
+        assert len(data) == 1, text[-400:]
+        return json.loads(data[0])
+
+    def buttons(self) -> list[dict]:
+        return self.last["options"] + ((self.last.get("error") or {}).get("next") or [])
+
+    def press(self, what: str, like: str = "") -> dict:
+        option = next(o for o in self.buttons() if (like in o["label"] if like else o["id"] == what))
+        # экран шлёт подпись с обычными пробелами
+        return self.send(option["label"].replace("\xa0", " "), option["id"])
+
+    def sense(self) -> dict:
+        a = self.last
+        assert EMPTY not in json.dumps(a, ensure_ascii=False), a
+        assert (a.get("error") or {}).get("code") != "BAD_REQUEST"
+        assert a["summary"].strip() or a["error"] or a["refusal"], a
+        return a
+
+
+@pytest.fixture(scope="module")
+def site(tmp_path_factory):
+    s = Site(tmp_path_factory.mktemp("site"), HW_GUEST_MESSAGES=100000, HW_GUESTS_MAX=500, HW_PUBLIC_GUEST_LOGINS_PER_HOUR=100000)
+    with s.client:
+        yield s
+
+
+@pytest.fixture
+def talk(site):
+    return Talk(site, site.guest()["access_token"])
+
+
+def number(a: dict) -> str:
+    (card,) = a["pending_actions"]
+    return card["document_number"]
+
+
+# --- каждый вид кнопки: просьба, которая её показывает, и что обязан сделать ответ -----------------------------------------
+ERRORS = [
+    ("заплати ковалёву 100000 за аренду", "reduce_amount", "confirmation_required"),
+    ("заплати ковалёву 100000 за аренду", "other_account", "answer"),
+    ("заплати ковалёву 100000 за аренду", "cancel", "answer"),
+    ("оплати счёт техноинструмента", "reduce_amount", "clarification"),
+    ("открой депозит на 5000 на три месяца", "other_account", "answer"),
+    ("Погаси кредит полностью", "other_account", "answer"),
+    ("Погаси кредит полностью", "cancel", "answer"),
+    ("заплати ковалеву 0 рублей", "edit_requisites", "answer"),
+    ("заплати ковалеву 0 рублей", "cancel", "answer"),
+    ("заплати иванову 200 за ремонт", "show_all", "clarification"),
+    ("заплати иванову 200 за ремонт", "rephrase", "answer"),
+    ("Покажи реквизиты Ромашки", "show_all", "clarification"),
+    ("отмени документ № 999999", "show_all", "clarification"),
+    ("статус платежа 156", "show_all", "clarification"),
+    ("статус платежа 156", "rephrase", "answer"),
+]
+QUESTIONS = [
+    ("заплати 300", "o1", "confirmation_required"), ("заплати 300", "o2", "clarification"), ("заплати 300", "other", "clarification"),
+    ("скинь кавалеву пятихатку за аренду", "o1", "confirmation_required"),
+    ("заплати ковалеву", "o1", "confirmation_required"), ("заплати ковалеву", "other", "clarification"),
+    ("кинь 50 баксов ковалёву", "o1", "confirmation_required"), ("кинь 50 баксов ковалёву", "other", "clarification"),
+    ("отправь 100 руб в фсзн", "o1", "confirmation_required"), ("отправь 100 руб в фсзн", "other", "clarification"),
+    ("закинь налог в имнс", "o1", "confirmation_required"), ("Сколько я потратил в последнем месяце?", "o2", "answer"),
+    ("закинь 2 тыщи на вклад", "o1", "confirmation_required"), ("внеси досрочно 2000 по кредиту", "o2", "confirmation_required"),
+    ("перейди на пакет подешевле", "o1", "confirmation_required"), ("повтори платёж", "o1", "confirmation_required"),
+    ("внеси досрочно", "other", "clarification"),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("stream", [False, True], ids=["plain", "stream"])
+@pytest.mark.parametrize(("said", "what", "kind"), ERRORS + QUESTIONS, ids=lambda x: str(x))
+def test_every_kind_of_button_answers_to_the_point(site, said, what, kind, stream):
+    talk = Talk(site, site.guest()["access_token"], stream=stream)
+    talk.send(said)
+    assert any(o["id"] == what for o in talk.buttons()), (said, talk.last["kind"], [o["id"] for o in talk.buttons()])
+    done = talk.press(what)
+    assert done["kind"] == kind, (done["summary"], done["error"])
+    assert bool(done["pending_actions"]) is (kind == "confirmation_required")
+
+
+@pytest.mark.parametrize(
+    ("said", "what", "kind"), [x for x in ERRORS if x[1] in ("show_all", "reduce_amount", "cancel")] + QUESTIONS[:3], ids=lambda x: str(x)
+)
+def test_client_by_password_presses_the_same_buttons(site, said, what, kind):
+    talk = Talk(site, site.ready()["access_token"])
+    talk.send(said)
+    assert talk.press(what)["kind"] == kind
+
+
+# --- цепочки ----------------------------------------------------------------------------------------------------------
+def test_list_of_payees_continues_the_payment(talk):
+    talk.send("заплати иванову 200 за ремонт")
+    asked = talk.press("show_all")
+    assert len(asked["options"]) >= 4 and asked["options"][-1]["label"] == "Напишу сам"
+    done = talk.press("", like="Ковалёв")
+    assert done["kind"] == "confirmation_required" and "Ковалёв" in done["summary"] and "200,00" in done["summary"]
+
+
+def test_list_then_own_words(talk):
+    talk.send("заплати иванову 200 за ремонт")
+    talk.press("show_all")
+    done = talk.send("ковалёву")  # «Напишу сам» на экране ничего не шлёт: ответ приходит словами
+    assert done["kind"] == "confirmation_required" and "Ковалёв" in done["summary"]
+
+
+def test_list_continues_a_question_and_an_invoice(site):
+    talk = Talk(site, site.guest()["access_token"])
+    talk.send("Покажи реквизиты Ромашки")
+    talk.press("show_all")
+    assert "УНП 993000010" in talk.press("", like="Белмебельторг")["summary"]
+    talk = Talk(site, site.guest()["access_token"])
+    talk.send("выставь счёт Пупкинзону 300 за доски")
+    asked = talk.press("show_all")
+    assert not any("ФСЗН" in o["label"] or "Инспекция" in o["label"] for o in asked["options"])  # им счёт не выставляют
+    done = talk.press("", like="Уютный дом")
+    assert done["kind"] == "confirmation_required" and "300,00" in done["summary"]
+
+
+def test_list_of_documents(site):
+    talk = Talk(site, site.guest()["access_token"])
+    talk.send("статус платежа 156")
+    talk.press("show_all")
+    shown = talk.press("", like="№ 158")
+    assert shown["kind"] == "answer" and "№ 158" in shown["summary"]
+    talk = Talk(site, site.guest()["access_token"])
+    talk.send("отмени документ № 999999")
+    asked = talk.press("show_all")
+    assert "отменить" in asked["summary"].lower()
+    assert "отменён" in talk.press("o1")["summary"]
+
+
+TYPED = [
+    ("заплати иванову 200 за ремонт", "rephrase", "ковалёву", "confirmation_required", "Ковалёв"),
+    ("Покажи реквизиты Ромашки", "rephrase", "Белмебельторг", "answer", "УНП 993000010"),
+    ("найди контрагента Пупкинзон", "rephrase", "ковалёв", "answer", "Ковалёв"),
+    ("статус платежа 156", "rephrase", "158", "answer", "№ 158"),
+    ("переведи 100", "rephrase", "ковалёву", "confirmation_required", "100,00"),
+    ("заплати ковалеву 0 рублей", "edit_requisites", "150", "confirmation_required", "150,00"),
+    ("найди контрагента Пупкинзон", "rephrase", "сколько денег на счёте?", "answer", "4 870,40"),
+]
+
+
+@pytest.mark.parametrize("stream", [False, True], ids=["plain", "stream"])
+@pytest.mark.parametrize(("said", "what", "typed", "kind", "has"), TYPED, ids=lambda x: str(x))
+def test_typed_after_a_cursor_button_answers_the_same_question(site, said, what, typed, kind, has, stream):
+    """На экране кнопка только ставит курсор; набранное приходит с её номером и продолжает ту же просьбу."""
+    talk = Talk(site, site.guest()["access_token"], stream=stream)
+    talk.send(said)
+    if not any(o["id"] == what for o in talk.buttons()):
+        pytest.skip("помощник понял эту просьбу — кнопки нет")
+    done = talk.send(typed, what)
+    assert done["kind"] == kind and has in done["summary"].replace("\xa0", " "), done["summary"]
+
+
+def test_new_payment_after_a_finished_document(site):
+    talk = Talk(site, site.guest()["access_token"])
+    talk.send("отмени платёж № 156")
+    assert "new_payment" in [o["id"] for o in talk.buttons()]
+    done = talk.send("ковалёву 150 за аренду", "new_payment")
+    assert done["kind"] == "confirmation_required" and "150,00" in done["summary"]
+
+
+# --- повторное нажатие и кнопки, которых уже нет ---------------------------------------------------------------------------
+def test_second_press_makes_no_second_document(talk):
+    talk.send("заплати ковалёву 100000 за аренду")
+    old = talk.buttons()
+    first = number(talk.press("reduce_amount"))
+    again = talk.send(next(o["label"] for o in old if o["id"] == "reduce_amount"), "reduce_amount")
+    assert again["pending_actions"] == [] and first in again["summary"]
+
+
+def test_second_press_of_an_answered_question(talk):
+    talk.send("заплати 300")
+    old = talk.buttons()
+    first = number(talk.press("o1"))
+    again = talk.send(old[0]["label"], "o1")
+    assert again["pending_actions"] == [] and first in again["summary"]
+
+
+def test_old_question_is_answered_later(talk):
+    """Между вопросом и ответом человек спросил другое: вариант прежнего вопроса продолжает прежнее дело."""
+    talk.send("заплати 300")
+    old = talk.buttons()
+    talk.send("сколько денег на счёте")
+    done = talk.send(old[0]["label"], "o1")
+    assert done["kind"] == "confirmation_required" and "300,00" in done["summary"]
+
+
+GONE = [
+    ("show_all", "Показать список"), ("rephrase", "Уточню запрос"), ("other_account", "Выбрать другой счёт"), ("cancel", "Отменить"),
+    ("reduce_amount", "Заплатить 100,00 BYN"), ("new_payment", "Новый платёж"), ("check_status", "Проверить статус"), ("o1", "ИП Ковалёв"),
+    ("restart", "Начать заново"), ("operator", "Позвать оператора"), ("retry", "Повторить"),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("what", "label"), GONE, ids=lambda x: str(x))
+def test_button_of_a_talk_that_is_gone(talk, what, label):
+    """Сервис перезапустили, разговор на экране остался: кнопка отвечает по-человечески и ничего не делает с деньгами."""
+    done = talk.send(label, what)
+    if what != "operator":
+        assert done["pending_actions"] == [] and done["kind"] in ("answer", "clarification"), done["kind"]
+
+
+def test_give_up_and_start_again(site):
+    for words in ("Начать заново", None):
+        talk = Talk(site, site.guest()["access_token"])
+        for said in ("заплати ковалеву", "не знаю", "ну не знаю я"):
+            talk.send(said)
+        assert [o["id"] for o in talk.last["options"]] == ["restart"]
+        assert "Начнём заново" in (talk.send(words) if words else talk.press("restart"))["summary"]
+        assert "4 870,40" in talk.send("сколько денег на счёте")["summary"].replace("\xa0", " ")
+
+
+# --- слова вместо нажатия: Telegram и голос -------------------------------------------------------------------------------
+WORDS = [
+    ("заплати ковалёву 100000 за аренду", "отменить", "answer", "ничего не делаю"),
+    ("заплати ковалёву 100000 за аренду", "Заплатить 4 870,40 BYN", "confirmation_required", "4 870,40"),
+    ("заплати ковалёву 100000 за аренду", "выбрать другой счёт", "answer", "Другого счёта"),
+    ("заплати ковалёву 100000 за аренду", "позвать оператора", "confirmation_required", "Позвал сотрудника"),
+    ("заплати иванову 200 за ремонт", "показать список", "clarification", "Кого выбрать"),
+    ("заплати 300", "второй", "clarification", "назначении"),
+    ("заплати 300", "напишу сам", "clarification", "своими словами"),
+]
+
+
+@pytest.mark.parametrize(("said", "words", "kind", "has"), WORDS, ids=lambda x: str(x))
+def test_words_of_a_button_work_without_buttons(site, said, words, kind, has):
+    talk = Talk(site, site.guest()["access_token"], channel="telegram")
+    talk.send(said)
+    done = talk.send(words)
+    assert done["kind"] == kind and has in done["summary"].replace("\xa0", " "), done["summary"]
+
+
+def test_words_of_a_cursor_button_then_the_answer(site):
+    talk = Talk(site, site.guest()["access_token"], channel="telegram")
+    talk.send("заплати иванову 200 за ремонт")
+    assert "Напишите" in talk.send("уточню запрос")["summary"]
+    done = talk.send("ковалёву")
+    assert done["kind"] == "confirmation_required" and "Ковалёв" in done["summary"] and "200,00" in done["summary"]
