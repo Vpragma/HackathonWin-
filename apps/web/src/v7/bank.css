@@ -401,13 +401,21 @@
 
 @media (min-width: 1024px) {
   .app4:has(.b7) .app4__scroll { scrollbar-gutter: auto; }
+  .app4 {
+    --d7-a: 600px;
+    --d7-b0: 340px;
+    --d7-b: 480px;
+    --d7-gap: 64px;
+    --d7-l: 24px;
+    --d7-r: 48px;
+  }
   .app4 .home2.b7 {
     display: grid;
-    grid-template-columns: minmax(0, 600px) minmax(320px, 420px);
-    column-gap: 56px;
+    grid-template-columns: minmax(0, var(--d7-a)) minmax(var(--d7-b0), var(--d7-b));
+    column-gap: var(--d7-gap);
     justify-content: center;
     align-items: start;
-    padding: 36px 40px 32px 24px;
+    padding: 36px var(--d7-r) 32px var(--d7-l);
   }
   .b7__left,
   .b7__right {
@@ -439,16 +447,27 @@
 
   /* поле помощника — внизу правых полей */
   .app4:has(.b7) .app4__main { position: relative; }
-  .app4:has(.b7) .askbar {
+  .app4:has(.b7, .statement, .an6, .products, .pay4, .caps7) .askbar {
     position: absolute;
     z-index: 2;
-    right: max(40px, calc((100% - 1076px) / 2 + 8px));
+    right: calc(var(--d7-r) + max(0px, (100% - var(--d7-l) - var(--d7-r) - var(--d7-a) - var(--d7-gap) - var(--d7-b)) / 2));
     bottom: 0;
-    width: min(420px, calc(100% - 64px - 656px));
-    padding: 12px 0 28px;
+    box-sizing: border-box;
+    width: clamp(var(--d7-b0), calc(100% - var(--d7-l) - var(--d7-r) - var(--d7-a) - var(--d7-gap)), var(--d7-b));
+    padding: 12px 0 40px;
     background: var(--p7-desk);
   }
-  .app4:has(.b7) .askbar .composer { width: 100%; max-width: none; margin: 0; }
+  .app4:has(.b7, .statement, .an6, .products, .pay4, .caps7) .askbar .composer { width: 100%; max-width: none; margin: 0; }
+}
+@media (min-width: 1024px) and (max-width: 1360px) {
+  .app4 {
+    --d7-a: 560px;
+    --d7-b0: 300px;
+    --d7-b: 400px;
+    --d7-gap: 44px;
+    --d7-l: 16px;
+    --d7-r: 28px;
+  }
 }
 
 /* ======================= Страницы банка: операции, аналитика, продукты, документы, «Что умеет» ======================= */
@@ -715,24 +734,26 @@
   .app4:has(.statement, .an6, .products, .pay4, .caps7) .app4__scroll { scrollbar-gutter: auto; }
   .app4 :is(.statement, .an6, .products, .caps7) > .page__main,
   .app4 .page4.pay4 {
-    box-sizing: border-box;
-    gap: 16px;
-    width: min(1116px, 100%);
-    margin: 0 auto;
-    padding: 36px calc(16px + min(420px, 100% - 64px - 656px) + 40px) 40px 24px;
+    display: grid;
+    grid-template-columns: minmax(0, var(--d7-a)) minmax(var(--d7-b0), var(--d7-b));
+    gap: 16px var(--d7-gap);
+    justify-content: center;
+    align-items: start;
+    padding: 36px var(--d7-r) 40px var(--d7-l);
   }
+  .app4 :is(.statement, .an6, .products, .caps7) > .page__main > *,
+  .app4 .page4.pay4 > * { grid-column: 1; min-width: 0; }
   .app4 :is(.statement, .an6, .products, .caps7, .pay4) :is(.page__head, .page4__head) { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 0; }
   .app4 :is(.statement, .an6, .products, .caps7, .pay4) .says {
-    position: absolute;
-    top: 70px;
-    right: 24px;
-    width: min(400px, 100% - 64px - 656px);
-    padding: 0 !important;
+    position: relative;
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    padding: 34px 0 0 !important;
   }
   .app4 :is(.statement, .an6, .products, .caps7, .pay4) .says::before {
     position: absolute;
-    left: -44px;
-    top: 22px;
+    left: -46px;
+    top: 56px;
     width: 30px;
     border-top: 1px solid var(--p7-on2);
     content: "";
@@ -743,16 +764,6 @@
   .app4 .an6 .duo6 .ring-tile { padding: 22px 0 22px var(--p7-pad); }
   .app4 .an6 .duo6 .duo6__list { padding: 14px var(--p7-pad) 16px; }
   .app4:has(.statement, .an6, .products, .pay4, .caps7) .app4__main { position: relative; }
-  .app4:has(.statement, .an6, .products, .pay4, .caps7) .askbar {
-    position: absolute;
-    z-index: 2;
-    right: max(24px, calc((100% - 1116px) / 2 + 24px));
-    bottom: 0;
-    width: min(400px, calc(100% - 64px - 656px));
-    padding: 12px 0 28px;
-    background: var(--p7-desk);
-  }
-  .app4:has(.statement, .an6, .products, .pay4, .caps7) .askbar .composer { width: 100%; max-width: none; margin: 0; }
 }
 
 /* ---------- «Платежи и документы»: бланки пунктиром, ниже — бумаги строками ---------- */
@@ -846,7 +857,7 @@
   width: 64px;
   height: 42px;
   border-radius: 4px;
-  background: repeating-linear-gradient(115deg, transparent 0 4px, rgb(255 255 255 / 0.14) 4px 5px), var(--p7-ink);
+  background: repeating-linear-gradient(115deg, transparent 0 4px, var(--p7-engr-thin) 4px 5px), var(--p7-ink);
 }
 .app4 .products .product--card > .row__badge::before { top: 10px; left: 8px; width: 12px; height: 9px; border-radius: 1px; background: var(--p7-on-ink); opacity: 0.8; }
 .app4 .products .product--card > .row__badge::after { right: 8px; bottom: 8px; width: 20px; height: 2px; border-radius: 0; background: var(--p7-on-ink); opacity: 0.6; }
@@ -953,7 +964,7 @@
 .app4 .bb .bb-share rect { fill: var(--p7-ink); }
 .app4 .bb .bb-bars__icon { display: none; }
 .app4 .bb .bb-bars > li { grid-template-columns: minmax(0, 1fr) auto auto; }
-.app4 .bb .bb-plastic { border-radius: 4px; background: repeating-linear-gradient(115deg, transparent 0 6px, rgb(255 255 255 / 0.1) 6px 7px), var(--p7-ink); color: var(--p7-on-ink); }
+.app4 .bb .bb-plastic { border-radius: 4px; background: repeating-linear-gradient(115deg, transparent 0 6px, var(--p7-engr-thin) 6px 7px), var(--p7-ink); color: var(--p7-on-ink); }
 .app4 .bb .bb-plan { border: 1px solid var(--p7-rule); border-radius: 2px; background: none; }
 .app4 .bb .bb-plan[data-current="true"] { border: 2px solid var(--p7-ink); }
 
@@ -1000,3 +1011,34 @@
 .adm,
 .adm-login { --font-serif: var(--font-sans); }
 .adm-login h1 { font-weight: 600; }
+
+/* ======================= Служебная панель компьютера: бумага сбоку; журнал и «Что видел» строками ======================= */
+
+@media (min-width: 1024px) {
+  .app4 > .service-panel {
+    border: 0;
+    border-radius: 2px;
+    background: var(--p7-paper);
+    box-shadow: var(--p7-shadow);
+    color: var(--p7-text);
+  }
+  .app4 > .service-panel .service-panel__head {
+    min-height: 64px;
+    padding: 0 12px 0 var(--p7-pad);
+    border: 0;
+    border-radius: 2px 2px 0 0;
+    background: var(--p7-ink);
+    color: var(--p7-on-ink);
+  }
+  .app4 > .service-panel .service-panel__title { color: var(--p7-on-ink); font: 600 var(--p7-22) / 1.25 var(--font-sans); }
+  .app4 > .service-panel .service-panel__close { width: 44px; height: 44px; border-radius: 2px; background: none; color: var(--p7-on-ink); }
+  .app4 > .service-panel .service-panel__body { padding: 18px var(--p7-pad) 28px; }
+}
+:is(.service-panel, .sheet) .journal__table tr { border-color: var(--p7-rule); }
+:is(.service-panel, .sheet) .model-view__msg { border-radius: 2px; background: var(--p7-tint); }
+:is(.service-panel, .sheet) .model-view__pair > div { border-radius: 2px; background: var(--p7-tint); }
+:is(.service-panel, .sheet) .label-chip { border: 1px solid var(--p7-ink); border-radius: 0; background: none; color: var(--p7-ink); }
+:is(.service-panel, .sheet) .faults__title { color: var(--p7-text); font: 600 var(--p7-17) / 1.3 var(--font-sans); }
+:is(.service-panel, .sheet) .segments { display: flex; gap: 4px 18px; padding: 0; border: 0; border-radius: 0; background: none; }
+:is(.service-panel, .sheet) .segments__item { min-height: 44px; padding: 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--p7-text2); font: 400 var(--p7-15) / 1.2 var(--font-sans); }
+:is(.service-panel, .sheet) .segments__item[aria-pressed="true"] { border-bottom-color: var(--p7-ink); background: none; color: var(--p7-ink); font-weight: 600; }
