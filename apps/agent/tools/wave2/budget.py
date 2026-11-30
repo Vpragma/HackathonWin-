@@ -13,6 +13,7 @@ from decimal import Decimal
 from pydantic import Field
 
 from apps.agent import texts
+from apps.agent.gateway.journaled import NOT_IN_API
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
@@ -79,8 +80,14 @@ def select(obligations: list, query: str) -> list:
 
 async def create_budget_payment(ctx: OpContext, args: BudgetPaymentInput) -> OpResult:
     result = OpResult()
-    obligations, ev = await ctx.gw.tracked("list_obligations", ctx.today - timedelta(days=60),
-                                           ctx.today + timedelta(days=120))  # fmt: skip
+    try:
+        obligations, ev = await ctx.gw.tracked("list_obligations", ctx.today - timedelta(days=60),
+                                               ctx.today + timedelta(days=120))  # fmt: skip
+    except BankError as err:
+        failed = bank_error_result(err)
+        if (err.details or {}).get("reason") == NOT_IN_API and failed.error is not None:
+            failed.error.next_text = texts.t("error_parts.no_calendar")  # обычный платёж — можно
+        return failed
     open_ = [o for o in obligations if o.status != "paid"]
     wanted = ctx.session.resolved.get("obligation_id") or args.obligation_id
     if wanted:
