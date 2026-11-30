@@ -279,7 +279,7 @@ async def test_loan_info_matches_demo(h: Harness) -> None:
     left = avail + income - out - D("587.56")
     # «хватает ли» — тем же расчётом, что прогноз на этот день: неоплаченные счета не забыты (проверяющий, п. 42)
     f = await h.run("forecast_balance", until="2026-12-15")
-    assert D(h.fact(f, "Останется по прогнозу").raw) - D("587.56") == left
+    assert D(h.fact(f, "Останется по прогнозу").raw) == left  # платёж по кредиту прогноз уже вычел (круг 3, А17)
     if left >= 0:
         assert "Денег хватает" in text and D(h.fact(r, "Останется после платежа по кредиту").raw) == left
     else:

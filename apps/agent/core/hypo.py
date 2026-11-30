@@ -1,8 +1,10 @@
 """«А если …»: вопрос о том, что получится, отвечает расчёт чтением, а не документ (проверяющий с браузером, п. 36 и 40).
 
-«Если все мои баксы продать, сколько выйдет» — курс банка на остаток валютного счёта; «сколько дадут на депозит, если положу
-1000 на 3 месяца» — доход по предложениям банка; «сколько платить в месяц, если взять 5000» — платёж по кредиту; «сколько
-спишется, если заплатить Ковалёву 500» — сумма и комиссия. Сумму и получателя называет человек, считает код.
+«Если все мои баксы продать, сколько выйдет» — курс банка на остаток валютного счёта; «сколько рублей надо, чтобы купить 100
+евро» — то же по курсу продажи, и без счёта в евро; «сколько дадут на депозит, если положу 1000 на 3 месяца» — доход по
+предложениям банка; «сколько платить в месяц, если взять 5000» — платёж по кредиту; «сколько выйдет, если закрыть кредит» —
+сумма полного погашения на сегодня; «сколько спишется, если заплатить Ковалёву 500» — сумма и комиссия. Сумму и получателя
+называет человек, считает код.
 """
 
 # ruff: noqa: E501  — длинные строки: регулярные выражения живой речи
@@ -15,6 +17,8 @@ from typing import TYPE_CHECKING
 
 from apps.agent.core import intent, payees
 from apps.agent.llm.base import ToolCall
+from apps.agent.tools.money.common import mlabel
+from apps.agent.tools.money.reads import asks_closing
 from apps.common.bank import BankError
 
 if TYPE_CHECKING:
@@ -33,6 +37,32 @@ MONTHLY_RE = re.compile(r"(?<![а-я])(?:плат[ией]\w*|платеж\w*|в�
 PAY_RE = re.compile(r"(?<![а-я])(?:за|о|у)?плат(?:ить|ил\w*|ю|им)|(?<![а-я])заплачу|(?<![а-я])(?:перев(?:ести|еду|едем)|отправ(?:ить|лю)|перечисл(?:ить|ю)|скинуть|скину)(?![а-я])")
 ORDER_RE = re.compile(r"(?<![а-я])(?:подготовь|оформи|сделай|создай|положи|заплати|переведи|продай|купи|открой)(?:те)?(?![а-я])")
 FULL_LOAN_RE = re.compile(r"(?<![а-я])(?:погас\w*|закр\w*|досрочн\w*)")
+LOAN_RE = re.compile(r"(?<![а-я])(?:кредит\w*|займ\w*|заем\w*|крэдыт\w*)")
+# «скока рублей надо чтоб купить 100 евро», «во сколько обойдутся 200 долларов»: расчёт покупки
+NEED_RE = re.compile(
+    r"(?<![а-я])(?:сколько|скока|скок|скольки|кольки)(?![а-я])(?:\s+\S+){0,4}?\s+(?:надо|нужно|понадоб\w*|потребу\w*|трэба|потратить|отдать)(?![а-я])"
+    r"|(?<![а-я])во\s+сколько\s+(?:\S+\s+){0,3}?(?:обойд|встан|выйд|стан)\w*"
+)
+# «а че так много», «почему столько» сразу после ответа о кредите
+WHY_MUCH_RE = re.compile(
+    r"^(?:[а-я]{1,7}[\s,!]+){0,3}?(?:чего|че|чо|что|почему|с\s+чего|отчего|откуда|чаму|за\s+что|из\s+чего)(?:\s+(?:это|оно|вдруг|там))?\s+"
+    r"(?:(?:столько|стока|стольки)|(?:так|такая|такой)\s+(?:много|дорого|дофига|большая|большой|сумма|набежало|выходит|получилось|получается|насчитали))(?:\s+[а-я]{1,12}){0,2}[?!.\s]*$"
+    r"|^(?:(?:а|ну|и|ого|блин)[\s,!]+)?(?:чего\s+|что\s+|че\s+)?так\s+(?:много|дорого)[?!.\s]*$"
+)
+
+
+def currency_of(low: str) -> str | None:
+    return "USD" if DOLLAR_RE.search(low) else "EUR" if EURO_RE.search(low) else None
+
+
+def _loan_why(run: Run, low: str) -> str:
+    """О чём спрашивают «а че так много»: о сумме закрытия или о ближайшем платеже. Не о кредите — пусто."""
+    last = run.session.turns[-1].response if run.session.turns else None
+    if last is None or run.session.last_read_op != "get_loan_info" or last.error is not None or not WHY_MUCH_RE.search(low):
+        return ""
+    if not any(s.operation == "get_loan_info" for s in last.steps):
+        return ""
+    return "why_closing" if any(f.label == mlabel("full_amount") for f in last.facts) else "why_payment"
 
 
 async def _currency_balance(run: Run, code: str) -> Decimal | None:
@@ -45,7 +75,14 @@ async def _currency_balance(run: Run, code: str) -> Decimal | None:
 
 async def answer(run: Run, low: str) -> bool:
     """Расчёт по вопросу «а если»: True — операция чтения выбрана кодом. Прямая просьба рядом — обычный путь."""
+    if why := _loan_why(run, low):
+        run.allowed_drafts = set()
+        run.resume_call = ToolCall(id=f"code_{run.turn}", name="get_loan_info", arguments={"about": why})
+        run.code_only = True
+        run.log.emit("verification", "system", result_brief="«почему так много» после ответа о кредите: состав суммы")
+        return True
     hypo = bool(intent.HYPO_RE.search(low)) or (bool(IF_RE.search(low)) and bool(HOW_MUCH_RE.search(low)))
+    hypo = hypo or bool(NEED_RE.search(low) and currency_of(low)) or (bool(LOAN_RE.search(low)) and asks_closing(low))
     if not hypo or ORDER_RE.search(low) or run.view.attachment is not None or run.resume_call is not None:
         return False
     amounts = list(dict.fromkeys(a for a in intent.user_amounts(run.message) if a > 0))
@@ -78,6 +115,8 @@ def _draft(name: str, args: dict) -> tuple[str, dict] | None:
     """Какой документ готовить, если человек скажет «подготовь»: та же сумма, тот же получатель."""
     if name == "get_fx_rates":
         return "create_fx_order", {"currency": args["currency"], "side": args["side"], "amount": args["amount"]}
+    if name == "get_loan_info":
+        return "create_loan_repayment", {"mode": "full"}
     if args["about"] == "deposit":
         return "create_deposit_order", {"amount": args["amount"], "term": args["term"]}
     if args["about"] == "credit":
@@ -99,12 +138,15 @@ def do_it(run: Run, low: str) -> bool:
 
 
 async def _args(run: Run, low: str, amount: Decimal | None) -> tuple[str, dict] | None:
-    code = "USD" if DOLLAR_RE.search(low) else "EUR" if EURO_RE.search(low) else None
-    if code is not None and (SELL_RE.search(low) or BUY_RE.search(low)):
-        side = "buy" if BUY_RE.search(low) and not SELL_RE.search(low) else "sell"
+    code = currency_of(low)
+    need = bool(NEED_RE.search(low))
+    if code is not None and (SELL_RE.search(low) or BUY_RE.search(low) or need):
+        side = "buy" if (BUY_RE.search(low) or need) and not SELL_RE.search(low) else "sell"
         if amount is None and side == "sell" and (ALL_RE.search(low) or re.search(r"(?<![а-я])(?:мои|мае|остаток)", low)):
             amount = await _currency_balance(run, code)
         return ("get_fx_rates", {"currency": code, "amount": f"{amount:.2f}", "side": side}) if amount else None
+    if LOAN_RE.search(low) and asks_closing(low):
+        return "get_loan_info", {"about": "closing"}
     if amount is None or FULL_LOAN_RE.search(low):
         return None
     said = {"amount": f"{amount:.2f}", "term": (run.raw_message or run.message)[:200]}
