@@ -114,7 +114,7 @@
 .m7__axis {
   position: relative;
   height: 1.4em;
-  padding: 5px var(--p7-pad) 6px;
+  padding: 6px var(--p7-pad) 10px;
   border-top: 2px solid var(--p7-ink);
   color: var(--p7-text2);
   font-size: var(--p7-13);
