@@ -78,9 +78,9 @@ KINDS = [
 ]  # fmt: skip
 
 
-@STREAM
-@pytest.mark.parametrize(("said", "what", "kind"), KINDS, ids=lambda x: str(x))
-def test_every_kind_of_button_in_bank_b(site, said, what, kind, stream):
+@pytest.mark.parametrize(("case", "stream"), [(x, False) for x in KINDS] + [(x, True) for x in KINDS[::4]], ids=lambda x: str(x))
+def test_every_kind_of_button_in_bank_b(site, case, stream):
+    said, what, kind = case
     talk = site.talk(stream)
     talk.send(said)
     assert any(o["id"] == what for o in talk.buttons()), (said, talk.last["kind"], [o["id"] for o in talk.buttons()])

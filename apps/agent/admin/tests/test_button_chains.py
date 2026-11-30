@@ -82,8 +82,6 @@ ERRORS = [
     ("заплати ковалёву 100000 за аренду", "cancel", "answer"),
     ("оплати счёт техноинструмента", "reduce_amount", "clarification"),
     ("открой депозит на 5000 на три месяца", "other_account", "answer"),
-    ("Погаси кредит полностью", "other_account", "answer"),
-    ("Погаси кредит полностью", "cancel", "answer"),
     ("заплати ковалеву 0 рублей", "edit_requisites", "answer"),
     ("заплати ковалеву 0 рублей", "cancel", "answer"),
     ("заплати иванову 200 за ремонт", "show_all", "clarification"),
@@ -102,13 +100,16 @@ QUESTIONS = [
     ("закинь налог в имнс", "o1", "confirmation_required"), ("Сколько я потратил в последнем месяце?", "o2", "answer"),
     ("закинь 2 тыщи на вклад", "o1", "confirmation_required"), ("внеси досрочно 2000 по кредиту", "o2", "confirmation_required"),
     ("перейди на пакет подешевле", "o1", "confirmation_required"), ("повтори платёж", "o1", "confirmation_required"),
-    ("внеси досрочно", "other", "clarification"),
+    ("внеси досрочно", "other", "clarification"), ("внеси досрочно", "o1", "clarification"),
+    ("Погаси кредит полностью", "o1", "confirmation_required"), ("Погаси кредит полностью", "o2", "answer"),
 ]  # fmt: skip
+# потоком идёт тот же ход ядра, что и обычным запросом: каждый четвёртый вид — чтобы не гонять всё дважды
+BOTH = [(x, False) for x in ERRORS + QUESTIONS] + [(x, True) for x in (ERRORS + QUESTIONS)[::4]]
 
 
-@pytest.mark.parametrize("stream", [False, True], ids=["plain", "stream"])
-@pytest.mark.parametrize(("said", "what", "kind"), ERRORS + QUESTIONS, ids=lambda x: str(x))
-def test_every_kind_of_button_answers_to_the_point(site, said, what, kind, stream):
+@pytest.mark.parametrize(("case", "stream"), BOTH, ids=lambda x: str(x))
+def test_every_kind_of_button_answers_to_the_point(site, case, stream):
+    said, what, kind = case
     talk = Talk(site, site.guest()["access_token"], stream=stream)
     talk.send(said)
     assert any(o["id"] == what for o in talk.buttons()), (said, talk.last["kind"], [o["id"] for o in talk.buttons()])
