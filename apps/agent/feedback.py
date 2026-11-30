@@ -164,9 +164,8 @@ def summary_of(sess: Session) -> str:
     for t in sess.turns[-4:]:
         answer = _first_words(t.response)
         lines.append(texts.t("handoff.line", question=hide_codes(t.user_message)[:140], answer=answer[:140]))
-    docs = [p.document_number for t in sess.turns for p in (t.response.pending_actions if t.response else [])]
-    if docs:
-        lines.append(texts.t("handoff.documents", numbers=", ".join(docs[-4:])))
+    # подготовленные документы — не здесь: изложение пишется раз, а документ могли отменить или подписать. Их список с
+    # состоянием из банка пульт показывает отдельно (круг 3 проверяющих, А33)
     return "\n".join(lines)
 
 

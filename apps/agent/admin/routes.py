@@ -259,7 +259,7 @@ async def turn(trace_id: str, request: Request, authorization: str | None = Head
         found["seen_by_model"] = [_without_codes(llm_exchange(trace_id, i, e)) for i, e in enumerate(state.llm, start=1)]
     else:
         found["seen_by_model"] = []
-    found["documents"] = _documents(found, state.response if state is not None else None)
+    found["documents"] = await _with_states(admin, _documents(found, state.response if state is not None else None))
     found["rating"] = admin.service.state.rating_of(trace_id)
     found["can_reveal"] = staff.can("reveal") and state is not None
     return found
@@ -273,6 +273,27 @@ def _documents(found: dict[str, Any], resp: Any) -> list[dict[str, Any]]:
         return [{"id": p.document_id, "number": p.document_number, "signed_at": signed.get(p.document_id)} for p in resp.pending_actions]
     only = next(iter(signed.values()), None)
     return [{"id": "", "number": n, "signed_at": only if len(found["numbers"]) == 1 else None} for n in found["numbers"]]
+
+
+async def _with_states(admin: Any, documents: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """К каждому документу — его состояние в банке словами: «отменён», «исполнен», «ждёт подписи»."""
+    states = await admin.document_states([d["id"] for d in documents if d.get("id")])
+    for d in documents:
+        found = states.get(d.get("id") or "")
+        status = found["status"] if found else ""
+        d["status"] = status
+        d["status_text"] = texts.t_or(f"doc_status.{status}.label", status).lower() if status else ""
+        d["status_at"] = found["at"] if found else None
+    return documents
+
+
+def _session_documents(sess: Any) -> list[dict[str, Any]]:
+    """Документы, которые помощник подготовил в этом разговоре, — по порядку, каждый один раз."""
+    out: dict[str, dict[str, Any]] = {}
+    for t in sess.turns if sess is not None else []:
+        for p in t.response.pending_actions if t.response is not None else []:
+            out[p.document_id] = {"id": p.document_id, "number": p.document_number}
+    return list(out.values())
 
 
 def _without_codes(exchange: dict[str, Any]) -> dict[str, Any]:
@@ -330,7 +351,9 @@ async def handoff(handoff_id: str, request: Request, authorization: str | None =
             said = admin.handoffs.reason(t.trace_id) or hide_codes(sess.labeler.unmask_text(mark["comment"] or ""))
             turn["rating"] = {"value": mark["value"], "comment": said}
         talk.append(turn)
-    return {**handoff_module.view(item), "talk": talk, "mine": item.operator_id == staff.id}
+    documents = await _with_states(admin, _session_documents(sess))
+    shown_docs = [{k: d[k] for k in ("number", "status", "status_text", "status_at")} for d in documents]
+    return {**handoff_module.view(item), "talk": talk, "documents": shown_docs, "mine": item.operator_id == staff.id}
 
 
 @router.post("/handoffs/{handoff_id}/take")

@@ -51,6 +51,20 @@ class Admin:
     def banks(self) -> list[BankServicePoint]:
         return [self.bank, *self.other_banks]
 
+    async def document_states(self, ids: list[str]) -> dict[str, dict[str, Any]]:
+        """Что с документами сейчас — по ответу банка: клиент отменил или подписал их, и помощник об этом не знает. Банк не
+        ответил — пусто: сотруднику честнее «статус неизвестен», чем «ждёт подписи» (круг 3 проверяющих, А33)."""
+        out: dict[str, dict[str, Any]] = {}
+        for bank in self.banks:
+            missing = [i for i in ids if i and i not in out]
+            if not missing:
+                break
+            try:
+                out.update({row["id"]: row for row in await bank.documents(missing)})
+            except BankServiceError:
+                continue
+        return out
+
     # --- имена для пульта: в журнале только метки ----------------------------------------------------------------
     def names(self) -> dict[str, dict[str, str]]:
         out = {i.user_label: {"client_id": i.client_id, "name": i.client_name} for i in self.agent.identities.values()}
