@@ -83,6 +83,11 @@ WEB_E2E_SCRIPTS = ("test:e2e", "e2e")
 # Публичная сборка глазами гостя: кнопки под ответами, разговор, подпись, списки, печать. Идёт в полной проверке всегда:
 # именно этого не ловили остальные проверки (круг живых проверяющих 30.11.2026). С --e2e входит в test:e2e.
 WEB_SITE_SCRIPT = "test:site"
+# Предел шага бережёт от зависания, а не от медленной машины. Весь apps/agent идёт одним шагом, и прежних 20 минут
+# на занятом компьютере ему не хватает: проверка падала бы по тайм-ауту без единого красного теста.
+PYTEST_LIMIT = 5400
+EVALS_LIMIT = 5400
+WEB_LIMIT = 1800
 
 
 # --- Зоны -------------------------------------------------------------------------------------------
@@ -391,7 +396,7 @@ class Checker:
                 # -q уже стоит в pyproject.toml: второй -q спрятал бы итоговую строку «N passed».
                 args = [self.python, "-m", "pytest", path, *self.zone.ignores(path), "-p", "no:cacheprovider"]
                 args += ["-m", markers]
-                res = hw.run_capture(args, env=self.env, timeout=1200)
+                res = hw.run_capture(args, env=self.env, timeout=PYTEST_LIMIT)
                 if res.code == 0:
                     return StepResult("OK", name, summary_line(res.output), res.output)
                 if res.code == 5:
@@ -420,7 +425,7 @@ class Checker:
             markers = "security and not live_llm" + ("" if self.e2e else " and not browser")
             ignores = [flag for path in paths for flag in self.zone.ignores(path)]
             args = [self.python, "-m", "pytest", *paths, *ignores, "-p", "no:cacheprovider", "-m", markers]
-            res = hw.run_capture(args, env=self.env, timeout=1200)
+            res = hw.run_capture(args, env=self.env, timeout=PYTEST_LIMIT)
             if res.code == 0:
                 return StepResult("OK", name, summary_line(res.output), res.output)
             if res.code == 5:
@@ -461,7 +466,7 @@ class Checker:
                 name = f"npm run {script} · {d}"
 
                 def run(script: str = script, name: str = name, base: Path = base) -> StepResult:
-                    limit = 2400 if script in (*WEB_E2E_SCRIPTS, WEB_SITE_SCRIPT) else 900
+                    limit = 2400 if script in (*WEB_E2E_SCRIPTS, WEB_SITE_SCRIPT) else WEB_LIMIT
                     res = hw.run_capture([npm, "run", script], cwd=base, env=self.env, timeout=limit)
                     found = VITEST_COUNT_RE.findall(res.output) if script == "test" else []
                     note = f"тесты: {found[-1].strip()}" if found else ""
@@ -483,7 +488,7 @@ class Checker:
 
         def run() -> StepResult:
             env = dict(self.env, HW_EVALS_MODE="stub")
-            res = hw.run_capture([self.python, str(runner)], env=env, timeout=1800)
+            res = hw.run_capture([self.python, str(runner)], env=env, timeout=EVALS_LIMIT)
             if res.code == 0:
                 return StepResult("OK", "сценарии на заглушке", summary_line(res.output), res.output)
             why = "тайм-аут" if res.timed_out else f"код {res.code}"
