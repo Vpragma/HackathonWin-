@@ -15,11 +15,12 @@ from pydantic import Field
 from apps.agent import doc_words, texts
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.doc_number import by_number
 from apps.agent.tools.ops import cancel_target
 from apps.agent.tools.periods import resolve_period
 from apps.agent.tools.registry import Operation, OpInput
 from apps.common.agent_response import Assumption, Option, ResponseView, ViewItem
-from apps.common.bank import EDITABLE_STATUSES, BankError, BankErrorCode, DocStatus, Document
+from apps.common.bank import EDITABLE_STATUSES, BankError, BankErrorCode, DocStatus, Document, RejectReason
 from apps.common.money import format_date, format_money
 from apps.common.operations import RiskClass
 
@@ -78,6 +79,29 @@ def doc_row(doc: Document) -> dict:
 
 
 # документы, которые человек назовёт «платёж»: деньги уходят со счёта
+# Причина отказа словами, когда банк прислал только свой текст: текст банка — данные, человеку его не показываем, а
+# узнаём по нему причину из своего списка (requisite_problems).
+REJECT_WORDS: tuple[tuple[str, str], ...] = (
+    (r"сч[её]т\w*[^.]{0,40}закрыт|закрыт\w*[^.]{0,40}сч[её]т", "closed_account"),
+    (r"account[^.]{0,30}closed|closed[^.]{0,30}account", "closed_account"),
+    (r"контрольн\w+ (?:цифр|сумм|разряд|ключ)|checksum|check digit", "checksum"),
+    (r"унп", "unp_mismatch"),
+    (r"бик|bic\b|swift", "unknown_bic"),
+)
+
+
+def reject_detail(rr: RejectReason) -> str:
+    """Что именно не так: по коду причины (`details.reason`), а нет его — по словам банка. Не узнали — пусто: причина
+    общими словами уже сказана, лишнего не придумываем."""
+    reason = str((rr.details or {}).get("reason") or "")
+    known = texts.t_or(f"requisite_problems.{reason}", "") if reason else ""
+    if known or rr.code is not BankErrorCode.INVALID_REQUISITES:
+        return known
+    low = (rr.bank_message or "").lower()
+    key = next((k for rx, k in REJECT_WORDS if re.search(rx, low)), None)
+    return texts.t_or(f"requisite_problems.{key}", "") if key else ""
+
+
 PAYMENT_TYPES = {"payment_order", "budget_payment", "own_transfer", "salary", "payment_batch", "loan_repayment"}
 
 
@@ -126,6 +150,11 @@ async def _find_document(
     if number:
         clean = number.strip().lstrip("№").strip()
         docs, ev = await ctx.gw.tracked("list_documents", number=clean)
+        if not docs:
+            # номер у этого банка с буквами («ПП-4012»), а человек назвал цифры
+            docs, ev = await ctx.gw.tracked("list_documents", limit=100)
+            alike = by_number(docs, clean)
+            docs = [alike] if alike is not None else []
         return (docs[0], ev) if docs else None
     return None
 
@@ -210,12 +239,11 @@ def _describe(ctx: OpContext, doc: Document, ev: str | None, result: OpResult) -
         result.brief = texts.t("operations.get_document_status.brief_rejected", doc_number=doc.number, reason=reason)
         first = result.brief
         rr = doc.reject_reason
-        if rr.field:
+        detail = reject_detail(rr)
+        if detail:
             # причина уже в первой строке — к ней только подробность: что именно не так (t55ce). Одна строка с
             # «Деньги не списаны.», вторая — реквизиты сейчас и следующий шаг (_rejected_next): до двух строк
-            problem = texts.t_or(f"requisite_problems.{rr.details.get('reason')}", "") if rr.details else ""
-            if problem:
-                first = f"{first.rstrip('.')}: {problem.rstrip('.')}."
+            first = f"{first.rstrip('.')}: {detail.rstrip('.')}."
         result.summary_lines = [f"{first} {texts.t_or('doc_status.REJECTED.not_debited', 'Деньги не списаны.')}"]
     else:
         result.brief = texts.t(

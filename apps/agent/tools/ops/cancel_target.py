@@ -21,6 +21,7 @@ from typing import Any
 from apps.agent import texts
 from apps.agent.core import intent, payees, references
 from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.doc_number import by_number
 from apps.agent.tools.payee_match import role_alias
 from apps.common.agent_response import Option
 from apps.common.bank import EDITABLE_STATUSES, BankError, Document
@@ -72,7 +73,7 @@ async def resolve(ctx: OpContext, args: Any) -> tuple[Document, str | None] | Op
     said = _Said(view.message, low, docs, unsigned)
     named = await _by_payee(ctx, said, unsigned, args)
     if said.number:
-        hit = next((d for d in docs if d.number == said.number), None)
+        hit = by_number(docs, said.number)
         if hit is None:
             return None  # такого номера нет — обычное «не нашёл»
         if named.wrong(hit) and hit.status in EDITABLE_STATUSES:

@@ -11,6 +11,7 @@ from pydantic import Field
 from apps.agent import texts
 from apps.agent.core.corrections import without_vat_sum
 from apps.agent.tools.context import OpContext, OpResult
+from apps.agent.tools.doc_number import by_number
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
     amount_of,
@@ -64,9 +65,8 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
     sample_date: date | None = None
     cp_raw = args.counterparty_id
     if args.document_number:
-        number = "".join(ch for ch in args.document_number if ch.isdigit())
         docs, _ = await ctx.gw.tracked("list_documents", limit=100)
-        sample = next((d for d in docs if d.number == number and d.type == "payment_order"), None)
+        sample = by_number([d for d in docs if d.type == "payment_order"], args.document_number)
         if sample is None or sample.payee is None:
             return bank_error_result(BankError("NOT_FOUND", details={"entity": "document"}))
         cp_raw, sample_amount = sample.payee.id, sample.amount
@@ -136,7 +136,7 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
         doc = await create_payment_once(ctx, "repeat_payment", draft)
     except BankError as err:
         return bank_error_result(err, counterparty=cp.name)
-    after_balance(ctx, pre, result)
+    after_balance(ctx, pre, result, doc)
     brief = texts.t("operations.repeat_payment.brief", doc_number=doc.number,
                     date=format_date(sample_date) if sample_date else "—", amount=money(amount),
                     counterparty=cp.name)  # fmt: skip

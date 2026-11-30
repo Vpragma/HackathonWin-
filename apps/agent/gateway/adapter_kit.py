@@ -783,12 +783,13 @@ class Fallbacks:
         return Limits(account_id=account_id)
 
     async def precheck_locally(self, draft: PaymentDraftInput) -> Precheck:
-        """Предпроверки в API нет: остаток — у банка, комиссию банк заранее не называет (в ответе — ноль)."""
+        """Предпроверки в API нет: остаток — у банка, комиссию банк заранее не называет (`fee_known` — нет)."""
         bal: Balance = await self.get_balance(draft.from_account_id)  # type: ignore[attr-defined]
         await self.get_counterparty(draft.counterparty_id)  # type: ignore[attr-defined]
         after = q(bal.available - draft.amount)
         return Precheck(
             fee=Z,
+            fee_known=False,
             total_debit=draft.amount,
             account_id=draft.from_account_id,
             available=bal.available,

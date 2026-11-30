@@ -18,6 +18,7 @@ from typing import Any
 from apps.agent import texts
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.payee_ref import payee_by_id
 from apps.agent.tools.periods import Period, all_time, is_all_time, resolve_period
 from apps.common.agent_response import Assumption, Check, Option
 from apps.common.bank import (
@@ -88,7 +89,8 @@ def money(amount: Decimal, currency: Currency | str = Currency.BYN) -> str:
 
 def check(code: str, result: str, fact_ids: list[str] | None = None, **values: Any) -> Check:
     text = texts.t_or(f"checks.{code}.{result}", texts.t_or(f"checks.{code}.title", code), **values)
-    return Check(code=code, result=result, text=text, fact_ids=fact_ids or [], source="policy")  # type: ignore[arg-type]
+    base = result.removesuffix("_no_fee")  # «денег хватает, комиссию назовёт банк» — тот же результат проверки
+    return Check(code=code, result=base, text=text, fact_ids=fact_ids or [], source="policy")  # type: ignore[arg-type]
 
 
 def error(err: BankError, **values: Any) -> OpResult:
@@ -205,8 +207,9 @@ def amount_of(ctx: OpContext, raw: str | None, *, allow_zero: bool = False,
 async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) -> Counterparty | OpResult:
     """Получатель по id, метке или названию. Несколько похожих — вопрос с вариантами (Р-09), не угадываем."""
     value = ctx.session.resolved.get("counterparty_id") or raw or ctx.session.last_counterparty_id
+    sure = bool(ctx.session.resolved.get("counterparty_id")) or (bool(value) and not raw)  # точно номер, а не имя
     if ctx.session.reference is not None and not ctx.session.resolved.get("counterparty_id"):
-        value = ctx.session.reference[0]  # «выставь этим ребятам счёт»: получателя назвал человек ссылкой
+        value, sure = ctx.session.reference[0], True  # «выставь этим ребятам счёт»: получателя назвал человек ссылкой
     if not value and operation in ("repeat_payment", "schedule_payment"):
         # «повтори, как в прошлый раз», а кому — не сказано: спросить, а не «ничего не нашёл» (круг 10)
         from apps.agent.tools.ops.counterparty import _ask_whom
@@ -226,7 +229,14 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
     if not value:
         return not_found("counterparty")
     value = ctx.labeler.unmask_text(str(value)).strip()
-    if not value.startswith("cp"):
+    known = ctx.session.known.get(value)
+    if known is not None:
+        value, sure = known[0].id, True
+    try:
+        cp = await payee_by_id(ctx.gw, value, requisites=sure)
+    except BankError as err:
+        return error(err)
+    if cp is None:
         matches = [m for m in await ctx.gw.search_counterparties(value) if m.score >= 0.85]
         if not matches or len(matches) > 1:
             # «Лакраска» от модели, «Савицкий» из двух: имя, названное в реплике, — в справочнике клиента
@@ -243,7 +253,13 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
             if not matches:
                 matches = (await look_up(ctx.gw, value, ctx.session.message or ""))[0]
         if not matches:
-            return not_found("counterparty", value)
+            # номер получателя, похожий на УНП или счёт: по реквизитам не нашёлся — спрашиваем банк по номеру
+            try:
+                cp = await payee_by_id(ctx.gw, value, requisites=True)
+            except BankError as err:
+                return error(err)
+            if cp is None:
+                return not_found("counterparty", value)
         if len(matches) > 1:
             # «савицкому алексею» при Савицком Олеге и Савицком Алексее — имя в словах человека решает (haiku-3,
             # H-440); как у поиска получателя для платежа (apps/agent/tools/payee_match.py, refine)
@@ -263,11 +279,11 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
             return OpResult(status="clarification", brief=question, clarification=Clarification(
                 topic="counterparty", question=question, reason=texts.t("clarify.counterparty.why"),
                 options=options, operation=operation))  # fmt: skip
-        value = matches[0].counterparty.id
-    try:
-        cp = await ctx.gw.get_counterparty(value)
-    except BankError as err:
-        return error(err)
+        if cp is None:
+            try:
+                cp = await ctx.gw.get_counterparty(matches[0].counterparty.id)
+            except BankError as err:
+                return error(err)
     ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
     ctx.session.last_counterparty_id = cp.id
     return cp

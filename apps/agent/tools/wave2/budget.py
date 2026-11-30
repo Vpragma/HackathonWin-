@@ -92,7 +92,7 @@ async def create_budget_payment(ctx: OpContext, args: BudgetPaymentInput) -> OpR
         doc = await create_payment_once(ctx, "create_budget_payment", draft)
     except BankError as err:
         return bank_error_result(err, counterparty=cp.name)
-    after_balance(ctx, pre, result)
+    after_balance(ctx, pre, result, doc)
     brief = texts.t("operations.create_budget_payment.brief", obligation=obl.title, amount=money(obl.amount),
                     counterparty=cp.name)  # fmt: skip
     return document_result(ctx, result, doc, brief)

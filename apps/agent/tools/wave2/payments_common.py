@@ -8,10 +8,11 @@ from decimal import Decimal
 from apps.agent import texts
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import OpContext, OpResult
+from apps.agent.tools.cost import cost_of
 from apps.agent.tools.payable import payable
 from apps.agent.tools.rules import rule_checks
-from apps.agent.tools.wave2.common import balance_text, check, money
-from apps.common.bank import Account, BankError, BankErrorCode, Counterparty, PaymentDraftInput, Precheck
+from apps.agent.tools.wave2.common import check, money
+from apps.common.bank import Account, BankError, BankErrorCode, Counterparty, Document, PaymentDraftInput, Precheck
 from apps.common.money import q
 
 
@@ -25,7 +26,9 @@ async def precheck_or_error(ctx: OpContext, draft: PaymentDraftInput, account: A
     step = ctx.step_id
     f_avail = ctx.facts.money(texts.label("available_on", account=account.title), pre.available, step=step,
                               event=ev)  # fmt: skip
-    f_total = ctx.facts.money(texts.label("total"), pre.total_debit, step=step, event=ev)
+    total_ids = []
+    if pre.fee_known:
+        total_ids = [ctx.facts.money(texts.label("total"), pre.total_debit, step=step, event=ev).id]
     values = {"amount": money(draft.amount), "fee": money(pre.fee), "required": money(pre.total_debit),
               "available": money(pre.available), "account": account.title, "counterparty": cp.name}  # fmt: skip
     if pre.account_status != "active":
@@ -39,29 +42,39 @@ async def precheck_or_error(ctx: OpContext, draft: PaymentDraftInput, account: A
         if max_amount > 0:
             values["max_amount"] = money(max_amount)
         info = explain_bank_error(BankError(BankErrorCode.INSUFFICIENT_FUNDS), values=values)
+        if not pre.fee_known:
+            info.why = texts.t("error_parts.no_money_no_fee", **values)
         info.next = [o for o in info.next if o.id != "reduce_amount" or max_amount > 0]
-        return OpResult(status="error", error=info, fact_ids=[f_short.id, f_avail.id, f_total.id],
-                        checks=[check("balance_with_fee", "failed", [f_short.id], **values)])  # fmt: skip
+        return OpResult(status="error", error=info, fact_ids=[f_short.id, f_avail.id, *total_ids],
+                        checks=[check("balance_with_fee", "failed" if pre.fee_known else "failed_no_fee", [f_short.id],
+                                      **values)])  # fmt: skip
     for lim in pre.limits:
         if not lim.ok:
             err = BankError(BankErrorCode.LIMIT_EXCEEDED, details={"limit_kind": lim.kind, "reason": lim.kind})
             return OpResult(status="error", error=explain_bank_error(err, values={
                 **values, "limit_name": texts.t_or(f"limit_names.{lim.kind}", lim.kind),
                 "limit": money(lim.limit) if lim.limit is not None else ""}))  # fmt: skip
-    result.checks.append(check("balance_with_fee", "passed", [f_avail.id, f_total.id], **values))
+    passed = "passed" if pre.fee_known else "passed_no_fee"
+    result.checks.append(check("balance_with_fee", passed, [f_avail.id, *total_ids], **values))
     if cp.is_new:
         result.checks.append(check("new_payee", "warning"))
     # свои правила человека (операция 32) — как и в обычном платеже: предупреждение в карточке, решает человек
     result.checks += await rule_checks(ctx, cp, draft.amount, q(pre.available - pre.total_debit))
-    result.fact_ids += [f_avail.id, f_total.id]
+    result.fact_ids += [f_avail.id, *total_ids]
     return pre, ev
 
 
-def after_balance(ctx: OpContext, pre: Precheck, result: OpResult) -> Decimal:
-    after = q(pre.available - pre.total_debit)
-    f = ctx.facts.money(texts.label("balance_after"), after, step=ctx.step_id, event=None, source="calc")
+def after_balance(ctx: OpContext, pre: Precheck, result: OpResult, doc: Document | None = None) -> Decimal:
+    """«На счёте останется …». Комиссию банк назвал только в документе (`doc`) — берём оттуда; нет — так и скажем."""
+    amount = q(pre.total_debit - pre.fee)
+    cost = cost_of(pre, doc, amount)
+    if cost.late and cost.fee is not None and cost.total is not None:
+        for key, value in (("fee", cost.fee), ("total", cost.total)):
+            f = ctx.facts.money(texts.label(key), value, step=ctx.step_id, event=ctx.gw.last_event_id)
+            result.fact_ids.append(f.id)
+        if cost.shortfall:
+            ctx.facts.money(texts.label("shortfall"), cost.shortfall, step=ctx.step_id, event=None, source="calc")
+    f = ctx.facts.money(texts.label("balance_after"), cost.after, step=ctx.step_id, event=None, source="calc")
     result.fact_ids.append(f.id)
-    result.summary_lines.append(
-        balance_text(after, amount=q(pre.total_debit - pre.fee), fee=pre.fee, total=pre.total_debit)
-    )
-    return after
+    result.summary_lines.append(cost.line(amount))
+    return cost.after

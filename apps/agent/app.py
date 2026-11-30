@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 import httpx
 from fastapi import FastAPI
 
+from apps.agent import texts
 from apps.agent.admin.install import install_admin, install_talks
 from apps.agent.api import router as chat_router
 from apps.agent.confirm.router import router as confirm_router
@@ -27,6 +28,7 @@ from apps.agent.obs.integrity_routes import install_integrity, report_view
 from apps.agent.obs.journal import Journal
 from apps.agent.service_routes import router as service_router
 from apps.agent.tools.registry import Registry, build_registry
+from apps.common.agent_response import AgentErrorCode
 from apps.common.clock import Clock, SystemClock
 from apps.common.settings import Settings, get_settings, is_testing
 
@@ -42,6 +44,11 @@ class AgentService:
     orchestrator: Orchestrator
     guests: Guests
     identities: dict[str, Identity] = field(default_factory=dict)
+
+
+def _unknown_bank() -> dict:
+    info = texts.error_info(AgentErrorCode.BAD_REQUEST.value, reason="unknown_bank")
+    return {"error": info.model_dump(mode="json")}
 
 
 def create_app(
@@ -118,7 +125,8 @@ def create_app(
         orchestrator=orchestrator,
         guests=Guests(settings, clock),
     )
-    app.add_middleware(BankChoice)  # банк запроса — из заголовка X-Bank (пункт 3.8)
+    # банк запроса — из заголовка X-Bank (пункт 3.8); неизвестный — отказ 400, а не банк по умолчанию
+    app.add_middleware(BankChoice, known=connector.known_names, refusal=_unknown_bank)
     app.state.confirm = ConfirmationService(connector, journal, store)
     app.state.connector = connector
     app.state.llm = provider
