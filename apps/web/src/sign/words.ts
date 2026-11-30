@@ -10,14 +10,14 @@ type Gender = "m" | "f" | "n";
 type Agree = "unsigned" | "signed" | "sent" | "cancelled" | "rejected";
 
 function entry(doc: Named): string {
+  const title = (doc.title ?? "").toLowerCase();
+  const own = agentKeys("doc_words.own").find((piece) => title.includes(piece));
+  if (own) return tAgent(`doc_words.own.${own}` as AgentTextKey);
   const details = doc.details !== null && typeof doc.details === "object" ? (doc.details as Record<string, unknown>) : {};
   const raw = doc.type === "request" && typeof details.kind === "string" ? details.kind : "";
   const kind = raw.startsWith("certificate") ? "certificate" : raw;
   const asked: string = `doc_words.forms.request_${kind}`;
   if (kind && hasAgentText(asked)) return tAgent(asked);
-  const title = (doc.title ?? "").toLowerCase();
-  const own = agentKeys("doc_words.own").find((piece) => title.includes(piece));
-  if (own) return tAgent(`doc_words.own.${own}` as AgentTextKey);
   const key: string = `doc_words.forms.${doc.type ?? "other"}`;
   return tAgent(hasAgentText(key) ? key : "doc_words.forms.other");
 }

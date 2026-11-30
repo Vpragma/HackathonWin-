@@ -63,7 +63,7 @@ export interface AttachmentInfo {
   session_id: string;
   name: string;
   size: number;
-  kind: "pdf" | "image";
+  kind: "pdf" | "image" | "sheet";
 }
 
 /** Итог проверки целостности журнала (docs/15, раздел 3): одна строка для человека и поля для экрана. */

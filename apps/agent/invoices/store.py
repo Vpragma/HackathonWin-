@@ -12,6 +12,8 @@ import threading
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
+from apps.agent.invoices import sheet
+
 MAX_BYTES = 8 * 1024 * 1024  # 8 МБ: снимок телефона и многостраничный PDF помещаются
 MAX_PER_SESSION = 10
 KINDS = {
@@ -19,6 +21,8 @@ KINDS = {
     "image/jpeg": "image",
     "image/png": "image",
     "image/webp": "image",
+    sheet.CSV_MIME: "sheet",
+    sheet.XLSX_MIME: "sheet",
 }
 MAGIC = {
     "pdf": (b"%PDF-",),
@@ -52,6 +56,11 @@ class Attachment:
         return KINDS[self.mime]
 
     @property
+    def operation(self) -> str:
+        """Какая операция читает этот файл: таблица — пакет платежей, счёт — один платёж."""
+        return "create_batch_from_file" if self.kind == "sheet" else "create_payment_from_file"
+
+    @property
     def sha256(self) -> str:
         return hashlib.sha256(self.data).hexdigest()
 
@@ -60,9 +69,20 @@ class Attachment:
         return len(self.data)
 
 
-def sniff(mime: str, data: bytes) -> str:
+SHEET_ERRORS = {"macros": "ATTACHMENT_MACROS", "old_format": "ATTACHMENT_OLD_SHEET", "too_heavy": "ATTACHMENT_HEAVY"}
+
+
+def sniff(mime: str, data: bytes, name: str = "") -> str:
     """Вид файла по содержимому, а не по имени: «счёт.pdf», который на деле исполняемый файл, не принимается."""
     mime = (mime or "").lower().split(";")[0].strip()
+    if sheet.is_sheet(name, mime):
+        # ведомость: CSV или XLSX без макросов; объявленный вид не важен, решает содержимое
+        if len(data) > sheet.MAX_BYTES:
+            raise AttachmentError("ATTACHMENT_SHEET_BIG")
+        try:
+            return sheet.sniff(data)
+        except sheet.SheetError as err:
+            raise AttachmentError(SHEET_ERRORS.get(err.code, "ATTACHMENT_SHEET")) from err
     if mime not in KINDS:
         raise AttachmentError("ATTACHMENT_TYPE")
     signatures = MAGIC["pdf"] if KINDS[mime] == "pdf" else MAGIC[mime]
@@ -85,8 +105,8 @@ class AttachmentStore:
         if not data:
             raise AttachmentError("ATTACHMENT_EMPTY")
         if len(data) > MAX_BYTES:
-            raise AttachmentError("ATTACHMENT_TOO_BIG")
-        mime = sniff(mime, data)
+            raise AttachmentError("ATTACHMENT_SHEET_BIG" if sheet.is_sheet(name, mime) else "ATTACHMENT_TOO_BIG")
+        mime = sniff(mime, data, name)
         with self._lock:
             mine = [a for a in self._items.values() if a.owner == owner and a.session_id == session_id]
             if len(mine) >= MAX_PER_SESSION:

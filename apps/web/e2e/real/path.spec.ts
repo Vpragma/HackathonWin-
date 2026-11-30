@@ -37,11 +37,12 @@ test("вход → остатки → платёж Ковалёву → подп
   const number = /№ (\d+)/.exec((await card.getByRole("heading").first().textContent()) ?? "")?.[1];
   expect(number, "номер черновика из банка").toBeTruthy();
   await proc.click();
-  const route = turn.getByRole("list", { name: "План" });
+  const route = page.getByRole("list", { name: "План" }).first(); // на телефоне — листом снизу, вне реплики
   await expect(route).toContainText("Остаток и комиссия");
   await route.scrollIntoViewIfNeeded();
   await snap(page, info, "04-chat-plan");
-  await proc.click();
+  if (isMobile(info)) await page.keyboard.press("Escape");
+  else await proc.click();
   await card.scrollIntoViewIfNeeded();
   await snap(page, info, "05-sign-card");
 

@@ -61,7 +61,9 @@ def test_second_bank_words() -> None:
     assert doc_words.values(doc("budget_payment", "Инструкция в бюджет"))["doc_acc"] == "инструкцию"
     assert doc_words.values(doc("salary", "Зарплатный реестр"))["doc_gen"] == "реестра"
     assert doc_words.values(doc("request", "Обращение в банк"))["doc_unsigned"] == "не подписано"
-    assert doc_words.values(doc("request", "Обращение в банк", "certificate_balance"))["doc"] == "справка"
+    # банк называет все заявки обращениями — и карточка, и ответ, и кнопка говорят одинаково
+    for kind in ("certificate_balance", "overdraft_change", "card_order"):
+        assert doc_words.values(doc("request", "Обращение в банк", kind))["doc"] == "обращение"
 
 
 def test_request_for_tariff_is_a_request() -> None:
@@ -90,3 +92,10 @@ def test_status_line_speaks_the_kind(status: c.DocStatus) -> None:
     words = doc_words.values(doc("payment_order", "Платёжная инструкция"))
     line = texts.t("summary.status", doc_number="57", status=status.value, **words)
     assert line.startswith("Инструкция № 57")
+
+
+@pytest.mark.parametrize("status", list(c.DocStatus))
+def test_status_hint_of_a_request_is_not_about_a_payment(status: c.DocStatus) -> None:
+    """«Что с заявкой № 167» → «Банк провёл платёж: деньги отправлены получателю» — про заявку на карту так нельзя."""
+    hint = texts.t(f"doc_status.{status.value}.hint_doc")
+    assert hint and not any(w in hint.lower() for w in ("платёж", "платеж", "получател"))

@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import type { AgentResponse } from "../contracts/agent_response";
-import type { Document } from "../contracts/bank";
 import { BankText } from "../components/BankText";
 import { Icon, type IconName } from "../components/Icon";
 import { awaitingHuman } from "../components/BankRail";
 import { sectionsOf } from "../bankb/look";
 import { useBankCaps } from "../bankb/useBankCaps";
-import { Money } from "../components/Money";
 import { useChat } from "../chat/useChat";
 import { useNarrow } from "../components/useNarrow";
 import { useBankOverview } from "../screens/useBankOverview";
@@ -24,6 +22,7 @@ import { AssistantMark } from "../v4/Brand";
 import { assistantName, FACES, setFace, useFace } from "../v4/face";
 import { ShellContext, type ShellValue } from "./ShellContext";
 import { ThemeToggle } from "./ThemeToggle";
+import { useViewport } from "./useViewport";
 
 interface NavItem {
   to: string;
@@ -75,7 +74,7 @@ const TABS: {
   },
   {
     to: "/sign",
-    icon: "pen",
+    icon: "sign",
     label: "v4.tabs.sign",
     match: (p) => p.startsWith("/sign"),
   },
@@ -119,6 +118,12 @@ export function Shell() {
     location.pathname === "/" || location.pathname === "/assistant";
   // колонка слева — на компьютере, шапка и три вкладки — на телефоне: в разметке только одно из двух
   const narrow = useNarrow();
+  useViewport();
+  // новый экран — с начала: прокрутка прошлого раздела на нём не остаётся
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }, [location.pathname]);
   const face = useFace();
 
   const openChat = useCallback(() => {
@@ -182,11 +187,7 @@ export function Shell() {
     overview.status === "ready" ? awaitingHuman(overview.data.documents) : [];
   // платёж на паузе антимошенника — не задача «подписать» (круг 5): в счётчик не входит, в колонке — ниже, с меткой
   const waitingDocs = allWaiting.filter((d) => !d.fraud_hold);
-  const pausedDocs = allWaiting.filter((d) => d.fraud_hold);
-  // документ, который сейчас открыт карточкой в разговоре, в колонке не повторяется (круг 9: «Ковалёв — пять раз»)
-  const inTalk = new Set(onAssistant ? turns.map((x) => x.answer?.pending_action?.document_id) : []);
   const waiting = waitingDocs.length;
-  const sideDocs = waitingDocs.filter((d) => !inTalk.has(d.id));
   const route = onAssistant
     ? "assistant"
     : location.pathname.split("/")[1] || "assistant";
@@ -236,33 +237,14 @@ export function Shell() {
               </ul>
             </nav>
 
-            {sideDocs.length || pausedDocs.length ? (
-              <section className="side__group" aria-labelledby="side-sign">
-                <h2 className="side__title" id="side-sign">
-                  <Link to="/sign">{t("v4.tabs.sign_long")}</Link>
-                  {sideDocs.length ? <span className="side__count num">{sideDocs.length}</span> : null}
-                </h2>
-                <ul className="side__docs">
-                  {sideDocs.slice(0, 3).map((d) => (
-                    <li key={d.id}>
-                      <SideDoc doc={d} />
-                    </li>
-                  ))}
-                  {sideDocs.length > 3 ? (
-                    <li>
-                      <Link className="side__ask" to="/sign">
-                        {t("v4.sign_more", { count: String(sideDocs.length - 3) })}
-                      </Link>
-                    </li>
-                  ) : null}
-                  {pausedDocs.filter((d) => !inTalk.has(d.id)).slice(0, 2).map((d) => (
-                    <li key={d.id}>
-                      <SideDoc doc={d} />
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
+            {/* одна строка на любом экране: число — сколько ждёт, сами документы — на «Подписи» и «Обзоре» */}
+            <section className="side__group" aria-label={t("v4.tabs.sign_long")}>
+              <NavLink to="/sign" className="side__link side__sign">
+                <Icon name="sign" size={20} />
+                <span>{t("v4.tabs.sign_long")}</span>
+                {waiting > 0 ? <span className="side__count num">{waiting}</span> : null}
+              </NavLink>
+            </section>
 
             {past.length ? (
               <section className="side__group side__group--past" aria-labelledby="side-past">
@@ -346,7 +328,7 @@ export function Shell() {
         ) : null}
 
         <main className="app4__main">
-          <div className="app4__scroll">
+          <div className="app4__scroll" ref={scroller}>
             <Outlet />
           </div>
           {onAssistant ? null : <AskBar />}
@@ -380,7 +362,7 @@ export function Shell() {
                 ? t("faults.title")
                 : panel.kind === "journal"
                   ? t("journal.title")
-                  : t("model_view.title")
+                  : t("v6.seen_by", { name: assistantName(face.id) })
             }
             onClose={close}
           >
@@ -399,37 +381,6 @@ export function Shell() {
         <PhoneWindow />
       </div>
     </ShellContext.Provider>
-  );
-}
-
-/** Документ на подписи в колонке слева: получатель, сумма, номер — открывает очередь подписи. */
-function SideDoc({ doc }: { doc: Document }) {
-  return (
-    <Link
-      className="side__doc"
-      to={`/sign?doc=${encodeURIComponent(doc.id)}`}
-      data-hold={doc.fraud_hold ? "true" : undefined}
-    >
-      <span className="side__doc-name">
-        {doc.fraud_hold ? (
-          <span className="side__doc-hold">{t("v4.on_hold")}</span>
-        ) : null}
-        {doc.payee?.name ? (
-          <BankText value={doc.payee.name} />
-        ) : (
-          doc.title || t("v4.document")
-        )}
-      </span>
-      <span className="side__doc-meta">
-        {doc.amount ? (
-          <Money
-            amount={doc.total_debit ?? doc.amount}
-            currency={doc.currency ?? undefined}
-          />
-        ) : null}
-        <span className="num">№ {doc.number}</span>
-      </span>
-    </Link>
   );
 }
 
@@ -518,7 +469,7 @@ function ClientMenu({
               to="/sign"
               onClick={() => setOpen(false)}
             >
-              <Icon name="pen" size={18} />
+              <Icon name="sign" size={18} />
               {t("v2.notifications_awaiting", { count: String(waiting) })}
             </Link>
           ) : null}

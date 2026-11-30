@@ -16,7 +16,7 @@ from typing import Any, Literal
 from apps.agent.gateway.journaled import JournaledGateway
 from apps.agent.obs.journal import TraceLog
 from apps.agent.privacy.labeler import Labeler
-from apps.common.agent_response import Assumption, Check, ErrorInfo, Fact, Option, ResponseView
+from apps.common.agent_response import Assumption, BatchRow, Check, ErrorInfo, Fact, Option, ResponseView
 from apps.common.bank import Document
 from apps.common.clock import Clock
 from apps.common.money import Currency, format_amount, format_date, format_money, q
@@ -188,6 +188,7 @@ class OpResult:
     # распознавание не уверено (карточка выделяет их, человек смотрит сам)
     file_fields: list[str] = field(default_factory=list)
     uncertain_fields: list[str] = field(default_factory=list)
+    rows: list[BatchRow] = field(default_factory=list)  # строки ведомости для карточки пакета: вошло и нет, почему
 
 
 @dataclass

@@ -84,9 +84,10 @@ test("«Почему так?», журнал запроса, «Что видел
 
   // «Почему так?» раскрывает допущения, проверки и источники цифр под ответом.
   await turn.getByRole("button", { name: "Почему так?" }).click();
-  await expect(turn.locator(".why-details")).toBeVisible();
-  await turn.locator(".why-details").scrollIntoViewIfNeeded();
+  await expect(page.locator(".why-details").first()).toBeVisible();
+  await page.locator(".why-details").first().scrollIntoViewIfNeeded();
   await snap(page, info, "16-why", STAGE);
+  if (info.project.name.includes("mobile")) await page.keyboard.press("Escape"); // на телефоне — листом снизу
 
   // Журнал запроса — служебная панель: события по порядку.
   await turn.getByRole("button", { name: "Журнал запроса" }).click();
@@ -96,8 +97,8 @@ test("«Почему так?», журнал запроса, «Что видел
   await closePanel(page);
 
   // Что видела модель — на заглушке модели обращений нет, это и написано.
-  await turn.getByRole("button", { name: "Что видела модель" }).click();
-  const model = page.getByRole("dialog", { name: "Что видела модель" });
+  await turn.getByRole("button", { name: /^Что видел/ }).click();
+  const model = page.getByRole("dialog", { name: /^Что видел/ });
   await expect(model).toBeVisible();
   await expect(model.locator(".model-view__call, .empty").first()).toBeVisible();
   await snap(page, info, "18-model", STAGE);

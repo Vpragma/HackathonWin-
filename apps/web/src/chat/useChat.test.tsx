@@ -144,6 +144,31 @@ describe("чат: файл счёта (docs/14, 9.1)", () => {
     expect(streamChat.mock.calls[0][1]).toMatchObject({ message: "", session_id: "ses_9", attachment_id: "att_0000000000000001" });
     expect(result.current.turns[0].file).toEqual({ name: "счёт.pdf", size: file.size, type: "application/pdf" });
   });
+
+  it("файл не приняли (таблица гостя, макросы, размер) — причина словами сервиса, реплика без файла не уходит", async () => {
+    const refusal = { code: "GUEST_FILE_KIND", what: "Таблицу гость приложить не может.", next_text: "Приложите счёт в PDF или фото." };
+    const uploadAttachment = vi.fn(async () => {
+      throw new ApiError(415, refusal as never, "Unsupported Media Type");
+    });
+    const streamChat = vi.fn();
+    const { result } = setup(stubAgent({ streamChat, uploadAttachment }));
+    await act(() => result.current.send("оплати", undefined, new File(["a;b"], "ведомость.csv", { type: "text/csv" })));
+    expect(streamChat).not.toHaveBeenCalled();
+    expect(result.current.turns[0]).toMatchObject({ phase: "failed", failure: { kind: "refused", text: "Таблицу гость приложить не может. Приложите счёт в PDF или фото." } });
+    expect(result.current.busy).toBe(false);
+  });
+
+  it("сбой без объяснения — прежняя строка «не отправилось» и «Повторить»", async () => {
+    for (const err of [new ApiError(0, null, "network"), new ApiError(500, { what: "x" } as never), new ApiError(413, null, "Payload Too Large")]) {
+      const uploadAttachment = vi.fn(async () => {
+        throw err;
+      });
+      const { result, unmount } = setup(stubAgent({ uploadAttachment }));
+      await act(() => result.current.send("оплати", undefined, new File(["x"], "счёт.pdf", { type: "application/pdf" })));
+      expect(result.current.turns.at(-1)).toMatchObject({ phase: "failed", failure: { kind: "send" } });
+      unmount();
+    }
+  });
 });
 
 describe("чат: прошлые разговоры этой вкладки", () => {

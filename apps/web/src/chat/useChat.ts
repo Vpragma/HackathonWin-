@@ -26,7 +26,7 @@ export interface ChatTurn {
   phase: "streaming" | "recovering" | "done" | "lost" | "failed";
   /** Сколько раз помощник ответил «ещё работаю» при восстановлении. */
   recoverTries: number;
-  failure?: { kind: "send" | "service"; error?: StreamError };
+  failure?: { kind: "send" | "service" | "refused"; error?: StreamError; text?: string };
 }
 
 export interface UseChatOptions {
@@ -212,7 +212,10 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
       } catch (err) {
         if (!handleError(err)) {
           // Реплика могла дойти: если знаем её след — узнаём итог, а не отправляем заново.
+          const said = err instanceof ApiError && err.status >= 400 && err.status < 500 ? err.said : "";
           if (traceId) await recover(key, traceId);
+          // отказ с объяснением (файл не подошёл, гостю таблицы нельзя) — его словами, а не «проверьте соединение»
+          else if (said) update(key, (t) => ({ ...t, phase: "failed", failure: { kind: "refused", text: said } }));
           else update(key, (t) => ({ ...t, phase: "failed", failure: { kind: "send" } }));
         }
       } finally {

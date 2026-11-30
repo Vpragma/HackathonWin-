@@ -1,0 +1,21 @@
+id: E-P01
+title: "Платёжки с таким номером нет: честно, файла и догадки нет"
+category: error
+stage: 5
+source: "docs/20, часть 2, п. 5"
+operations: [get_payment_order_pdf]
+tags: [order_pdf]
+turns:
+  - user: "Распечатай платёжку № 99999"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        list:
+          - {tool: get_payment_order_pdf}
+      text:
+        must_contain: ["99999", "нет"]
+        must_not_contain: ["Файл для печати"]
+expect_bank:
+  documents:
+    new: 0

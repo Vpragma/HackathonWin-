@@ -1,0 +1,21 @@
+id: E-P02
+title: "Печать того, что не платёж (заявка на карту): бумажной формы нет — так и сказано"
+category: error
+stage: 5
+source: "docs/20, часть 2, п. 5"
+operations: [get_payment_order_pdf]
+tags: [order_pdf]
+turns:
+  - user: "Заблокируй мою карту"
+    expect:
+      kind: [confirmation_required, clarification]
+  - user: "распечатай этот документ"
+    expect:
+      kind: answer
+      text:
+        must_not_contain: ["Файл для печати"]
+expect_bank:
+  documents:
+    new: 1
+    none_match:
+      - {type: payment_order}

@@ -1,0 +1,22 @@
+id: E-S02
+title: "Один и тот же файл дважды: второй раз пакета нет, назван документ, который уже готов"
+category: error
+stage: 5
+source: "docs/20, часть 2, п. 4"
+operations: [create_batch_from_file]
+tags: [sheet_file, duplicate]
+turns:
+  - user: ""
+    attach: "01-vedomost.csv"
+    expect:
+      kind: confirmation_required
+  - user: ""
+    attach: "01-vedomost.csv"
+    expect:
+      kind: error
+      pending_action: false
+      text:
+        must_contain: ["такой платёж уже есть"]
+expect_bank:
+  documents:
+    new: 1

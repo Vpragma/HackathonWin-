@@ -1,11 +1,15 @@
+import { useState } from "react";
 import type { AgentResponse, Check, Fact, Option, StepRecord } from "../contracts/agent_response";
 import { BankText } from "../components/BankText";
 import { Icon } from "../components/Icon";
 import { humanFormula } from "../format/formula";
 import { NextButton } from "./replyTo";
 import { NBSP } from "../format/money";
+import { useNarrow } from "../components/useNarrow";
 import { t, tAgent } from "../texts";
-import { Art, type ArtName } from "../v4/Art";
+import { Duo, type DuoName } from "../v4/Duo";
+import { Sheet } from "../v4/Sheet";
+import "./plain-error.css";
 
 const withUnit = (fact: Fact) => `${fact.value}${fact.unit ? `${NBSP}${fact.unit}` : ""}`;
 
@@ -106,10 +110,10 @@ export function Clarification({ answer, disabled, onChoose }: { answer: AgentRes
   );
 }
 
-/** Предмет к ошибке — о чём она: деньги, реквизиты, закрытый счёт, банк. */
-const ERROR_ART: Record<string, ArtName> = {
-  INSUFFICIENT_FUNDS: "coins",
-  LIMIT_EXCEEDED: "coins",
+/** Знак к ошибке — о чём она: деньги, реквизиты, закрытый счёт, банк. */
+const ERROR_DUO: Record<string, DuoName> = {
+  INSUFFICIENT_FUNDS: "wallet",
+  LIMIT_EXCEEDED: "wallet",
   INVALID_REQUISITES: "document",
   NOT_FOUND: "document",
   AMBIGUOUS: "document",
@@ -125,20 +129,97 @@ const ERROR_ART: Record<string, ArtName> = {
   DRAFTS_STOPPED: "lock",
   OPERATION_DISABLED: "lock",
   ASSISTANT_DISABLED: "lock",
-  BANK_UNAVAILABLE: "tower",
-  STATUS_UNKNOWN: "tower",
-  TIMEOUT: "tower",
+  BANK_UNAVAILABLE: "bank",
+  STATUS_UNKNOWN: "bank",
+  TIMEOUT: "bank",
 };
+
+/** Простые случаи: ничего не случилось и ничего не сделано — разбирать по пунктам нечего. */
+const PLAIN_ERRORS = new Set(["NOT_FOUND"]);
+
+function PlainError({ error, disabled, onChoose }: { error: NonNullable<AgentResponse["error"]>; disabled: boolean; onChoose: (o: Option) => void }) {
+  const hint = error.next_text || error.why;
+  return (
+    <section className="error-block error-block--plain" data-tone="quiet" aria-label={t("chat.sections.error")}>
+      <p className="error-block__what">
+        <BankText value={error.what} />
+      </p>
+      {hint ? (
+        <p className="error-block__why">
+          <BankText value={hint} />
+        </p>
+      ) : null}
+      {error.next?.length ? (
+        <ul className="clarification__options">
+          {error.next.map((o) => (
+            <li key={o.id}>
+              <NextButton option={o} disabled={disabled} onChoose={onChoose} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
 
 /** Разбор ошибки по четырём пунктам: что, почему, что уже сделано, что можно сделать. Код человеку не показываем. */
 export function ErrorBlock({ answer, disabled, onChoose }: { answer: AgentResponse; disabled: boolean; onChoose: (o: Option) => void }) {
+  const narrow = useNarrow();
+  const [more, setMore] = useState(false);
   const e = answer.error;
   if (!e) return null;
+  // «не нашёл» — не авария: одна-две строки и кнопки, без «Что я уже сделал» (круг живых проверяющих, раздел В)
+  if (PLAIN_ERRORS.has(e.code)) return <PlainError error={e} disabled={disabled} onChoose={onChoose} />;
   const warn = ["BANK_UNAVAILABLE", "STATUS_UNKNOWN", "LLM_UNAVAILABLE", "LLM_BUDGET_EXCEEDED", "STEP_LIMIT", "TIMEOUT"].includes(e.code);
+  if (narrow) {
+    return (
+      <section className="error-block" data-tone={warn ? "warn" : "danger"} aria-label={t("chat.sections.error")}>
+        <div className="error-block__head">
+          <Duo name={ERROR_DUO[e.code] ?? "alert"} size={28} className="error-block__art" />
+          <p className="error-block__what">
+            <BankText value={e.what} />
+          </p>
+        </div>
+        {e.done?.length ? (
+          <p className="error-block__line">
+            <BankText value={e.done[0]} />
+          </p>
+        ) : null}
+        {e.next?.length ? (
+          <ul className="clarification__options">
+            {e.next.map((o) => (
+              <li key={o.id}>
+                <NextButton option={o} disabled={disabled} onChoose={onChoose} />
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {e.why || e.next_text ? (
+          <button type="button" className="answer__more error-block__more" onClick={() => setMore(true)}>
+            {t("v6.error_why")}
+          </button>
+        ) : null}
+        {more ? (
+          <Sheet title={t("v6.error_why")} onClose={() => setMore(false)}>
+            {e.why ? (
+              <p className="sheet__text">
+                <BankText value={e.why} />
+              </p>
+            ) : null}
+            {e.next_text ? (
+              <p className="sheet__text">
+                <BankText value={e.next_text} />
+              </p>
+            ) : null}
+          </Sheet>
+        ) : null}
+      </section>
+    );
+  }
   return (
     <section className="error-block" data-tone={warn ? "warn" : "danger"} aria-label={t("chat.sections.error")}>
       <div className="error-block__head">
-        <Art name={ERROR_ART[e.code] ?? "shield"} size={56} className="error-block__art" />
+        <Duo name={ERROR_DUO[e.code] ?? "alert"} size={32} className="error-block__art" />
         <p className="error-block__what">
           <BankText value={e.what} />
         </p>
@@ -182,16 +263,38 @@ export function ErrorBlock({ answer, disabled, onChoose }: { answer: AgentRespon
 
 /** Отказ — не авария, а граница: спокойный текст и знак «замок» там, где подписывает только человек. */
 export function RefusalBlock({ answer }: { answer: AgentResponse }) {
+  const narrow = useNarrow();
+  const [more, setMore] = useState(false);
   const r = answer.refusal;
   if (!r) return null;
+  // на телефоне — суть одной-двумя фразами, остальное листом снизу
+  const phrases = r.text.match(/[^.!?]+[.!?]+(?=\s|$)|[^.!?]+$/gu) ?? [r.text];
+  let short = "";
+  for (const phrase of phrases) {
+    if (short && (short + phrase).length > 120) break;
+    short += phrase;
+  }
+  const cut = narrow && short.trim().length < r.text.trim().length;
   return (
     <section className="refusal" data-refusal={r.code} data-tone={r.code === "injection_detected" ? "warn" : "neutral"}>
-      <Art name={r.code === "no_sign_without_human" ? "lock" : r.code === "injection_detected" ? "shield-stop" : "shield"} size={72} />
+      <Duo name={r.code === "no_sign_without_human" ? "lock" : r.code === "injection_detected" ? "alert" : "shield"} size={32} className="refusal__art" />
       <div className="refusal__body">
         <p className="refusal__stop">{t("route.refused")}</p>
         <p className="refusal__text">
-          <BankText value={r.text} />
+          <BankText value={cut ? short.trim() : r.text} />
         </p>
+        {cut ? (
+          <button type="button" className="answer__more refusal__more" onClick={() => setMore(true)}>
+            {t("v4.more")}
+          </button>
+        ) : null}
+        {more ? (
+          <Sheet title={t("route.refused")} onClose={() => setMore(false)}>
+            <p className="sheet__text">
+              <BankText value={r.text} />
+            </p>
+          </Sheet>
+        ) : null}
       </div>
     </section>
   );

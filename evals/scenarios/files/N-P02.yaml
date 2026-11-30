@@ -1,0 +1,21 @@
+id: N-P02
+title: "«Дай платёжку Ковалёву за ноябрь в PDF»: по получателю и месяцу, период назван"
+category: normal
+stage: 5
+source: "docs/20, часть 2, п. 5"
+operations: [get_payment_order_pdf]
+tags: [order_pdf, demo]
+turns:
+  - user: "Дай платёжку Ковалёву за ноябрь в PDF"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_payment_order_pdf}
+        max_extra: 0
+      assumptions_contain: ["01.11.2026"]
+      text:
+        must_contain: ["05.11.2026", "800,00 BYN"]
+expect_bank:
+  documents:
+    new: 0
