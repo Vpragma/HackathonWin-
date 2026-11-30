@@ -796,11 +796,23 @@ async def _whole_balance(
     return amount
 
 
-def amount_error() -> OpResult:
+def _amount_problem(raw: object, amount: Decimal | None) -> str:
+    """Чем плоха сумма — по-человечески: не больше нуля, лишние знаки после запятой или не число."""
+    m = re.search(r"-?\s*\d+(?:\.\d+)?", str(raw or "").replace("−", "-").replace(",", "."))
+    number = m.group(0).replace(" ", "") if m else ""
+    if (amount is not None and amount <= 0) or number.startswith("-") or (number and not number.strip("0.")):
+        return "amount_not_positive"
+    if "." in number and len(number.split(".")[1]) > 2:
+        return "amount_precision"
+    return "format"
+
+
+def amount_error(raw: object = None, amount: Decimal | None = None) -> OpResult:
+    reason = _amount_problem(raw, amount)
     return OpResult(
         status="error",
         checks=[_check("amount_positive", "failed")],
-        error=explain_bank_error(BankError(BankErrorCode.INVALID_REQUISITES, field="amount", details={"reason": "format"})),
+        error=explain_bank_error(BankError(BankErrorCode.INVALID_REQUISITES, field="amount", details={"reason": reason})),
     )
 
 
@@ -870,24 +882,12 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             )
         )
     if amount is None and raw_amount is not None:
-        return OpResult(
-            status="error",
-            checks=[_check("amount_positive", "failed")],
-            error=explain_bank_error(
-                BankError(BankErrorCode.INVALID_REQUISITES, field="amount", details={"reason": "format"})
-            ),
-        )
+        return amount_error(raw_amount)
     if amount is None:
         no_purpose = not (ctx.session.resolved.get("purpose") or args.purpose) and invoice is None
         return _clarify_amount(ctx, cp, invoice, need_purpose=no_purpose)
     if amount <= 0:
-        return OpResult(
-            status="error",
-            checks=[_check("amount_positive", "failed")],
-            error=explain_bank_error(
-                BankError(BankErrorCode.INVALID_REQUISITES, field="amount", details={"reason": "format"})
-            ),
-        )
+        return amount_error(raw_amount, amount)
     amount = q(amount)
     requisites_brief = [texts.t("step_results.get_counterparty", counterparty=cp.name)]
     if cp.payments_count and cp.last_payment_at:

@@ -162,7 +162,10 @@ def clarify_unsure(ctx: OpContext, found: Any, operation: str) -> OpResult:
         ctx.facts.money(texts.label("amount"), value, step=ctx.step_id, event=None, source="user")
     options = [Option(id=f"o{i}", label=money(v), payload={"amount": f"{v:.2f}"})
                for i, v in enumerate(found.choices, start=1)]  # fmt: skip
-    key = "clarify.amount.question_poltina" if found.choices else "clarify.amount.question_kopecks"
+    odd = found.unsure == "odd"  # «1e9 рублей»
+    if odd:
+        ctx.facts.text(texts.label("amount"), found.text, step=ctx.step_id, event=None, source="user")
+    key = "clarify.amount.question_poltina" if found.choices or odd else "clarify.amount.question_kopecks"
     question = texts.t(key, words=found.text.strip())
     if options:
         options.append(Option(id="other", label=texts.t("clarify.amount.option_other"), payload={"action": "other"}))

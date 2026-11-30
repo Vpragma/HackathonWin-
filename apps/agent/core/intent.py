@@ -379,10 +379,11 @@ MOVE_MONEY_RE = re.compile(
 
 
 USER_AMOUNT_RE = re.compile(
-    r"(?<![\d.,])(?P<sign>(?<!\w)[-−–]\s?)?(\d{1,3}(?:[ \u00a0]\d{3})+|\d+)(?:[.,](\d{1,2}))?(?![\d.,]?\d)"
+    r"(?<![\d.,])(?P<sign>(?<!\w)(?:[-−–]|(?:минус|мінус)(?=\s))\s?)?(\d{1,3}(?:[ \u00a0]\d{3})+|\d+)(?:[.,](\d{1,2}))?(?![\d.,]?\d)"
 )
 NOT_AMOUNT_RE = re.compile(
     r"(?<!\d)\d{9}(?!\d)|"  # УНП — не сумма: «УНП 993000036», «стройдрев, 993000036»
+    r"(?<![\w-])\d+(?:[.,]\d+)?[eе][+-]?\d+(?![\w-])|"  # «1e9 рублей» — не сумма: ни один рубль, ни девять
     # «счёт 60 от 26.09», «до 05.12» — день и месяц, а не 26 рублей 9 копеек
     r"(?:(?<=от )|(?<=до )|(?<=за )|(?<=по )|(?<=на )|(?<=с )|(?<=к ))(?:0[1-9]|[12]\d|3[01])\.(?:0[1-9]|1[0-2])(?![\d.,]*\d)|"
     r"(?<=нумар )\d+|"
@@ -398,6 +399,9 @@ NOT_AMOUNT_RE = re.compile(
     r"(?![.,]?\d)(?!\s*(?:бел\w*\.?\s*)?(?:рубл|руб|р\.|р(?![а-яё])|byn|коп))",
     re.IGNORECASE,
 )
+
+
+ODD_NUMBER_RE = re.compile(r"(?<![\w-])\d+(?:[.,]\d+)?[eе][+-]?\d+(?![\w-])", re.IGNORECASE)
 
 
 def user_amounts(text: str) -> list[Decimal]:
@@ -610,6 +614,12 @@ def _plain_numbers(text: str, found: list[Any]) -> bool:
 def unsure_amount(text: str) -> Any | None:
     """Сумма, часть которой не названа или двояка: «полторы тысячи с копейками», «сотку с полтиной». Её не угадывает
     ни модель, ни код: операция задаст вопрос (Р-09)."""
+    odd = ODD_NUMBER_RE.search(text or "")
+    if odd is not None:
+        from apps.agent.core.money_words import Found
+
+        # «1e9 рублей»: ни рубль, ни девять — сумму назовёт человек
+        return Found(odd.start(), odd.end(), odd.group(0), Decimal("0"), words=False, money=True, unsure="odd")
     return next((f for f in _money_found(text) if f.unsure is not None), None)
 
 
