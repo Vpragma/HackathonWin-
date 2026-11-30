@@ -382,3 +382,14 @@ def test_overdraft_cost_where_there_is_no_overdraft(shared: Stand) -> None:
 
 def test_arithmetic_is_still_arithmetic(shared: Stand) -> None:
     assert "овердрафт" not in shared.say("b", "сколько будет 5 минус 3").text.lower()
+
+
+@pytest.mark.parametrize(("text", "operation"), [
+    ("Добры дзень! Мне патрэбна даведка ад банка аб тым, колькі грошай зараз на маім рахунку. Калі ласка, падкажыце, як мне яе атрымаць?", "create_certificate_request"),
+    ("Добры дзень! Мне трэба аплаціць узносы ў ФСЗН за маіх работнікаў. Ведаеце, колькі і да якога тэрміну? Калі ласка, падкажыце, як зрабіць гэта праз вас.", "create_budget_payment"),
+    ("Привет! Нужно обменять рубли на доллары, хочу получить 50 USD по курсу банка. Сможете помочь? Ещё хотел уточнить по balance на карте, хватит ли для этого.", "create_fx_order"),
+])  # fmt: skip
+def test_please_in_belarusian_is_not_if(text: str, operation: str) -> None:
+    """«Калі ласка» — «пожалуйста», а не «если»; просьба рядом с вопросом «хватит ли» остаётся просьбой (круги c1 и c2)."""
+    assert not intent.counts_only(text) and intent.about_payment(text) is None
+    assert operation in intent.allowed_drafts(text)

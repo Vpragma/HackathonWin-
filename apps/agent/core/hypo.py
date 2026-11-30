@@ -21,7 +21,7 @@ from apps.common.bank import BankError
 if TYPE_CHECKING:
     from apps.agent.core.orchestrator import Run
 
-IF_RE = re.compile(r"(?<![а-я])(?:если|кали|кабы|а\s+вот\s+(?:прода|полож|возьм|заплач))")
+IF_RE = re.compile(r"(?<![а-я])(?:если|кали(?!\s+ласка)|кабы|а\s+вот\s+(?:прода|полож|возьм|заплач))")
 HOW_MUCH_RE = re.compile(r"(?<![а-я])(?:сколько|скока|скок|кольки|какой|какая|что|чё|че|на\s+сколько)(?![а-я])")
 DOLLAR_RE = re.compile(r"(?<![а-яa-z])(?:бакс\w*|доллар\w*|доляр\w*|далар\w*|usd|\$)")
 EURO_RE = re.compile(r"(?<![а-яa-z])(?:евро|еур\w*|eur|€)")
