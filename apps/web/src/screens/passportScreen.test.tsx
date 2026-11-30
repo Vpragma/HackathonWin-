@@ -1,0 +1,83 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { createApi, type Api } from "../api";
+import { AppRoutes } from "../App";
+import type { PaymentPassport } from "../contracts/agent_response";
+import type { Document } from "../contracts/bank";
+import { SessionProvider } from "../session/SessionProvider";
+import { t } from "../texts";
+import { sheetScale } from "./oneSheet";
+
+// Паспорт документа (круг живых проверяющих, А8, снимок 9): служебных номеров и пустых строк на экране нет.
+
+const FULL = "3d8d13226c4f73b860617126ce74ea79cdbabd15a8b9b75310195f20bbcbe288";
+
+const passport = (over: Partial<PaymentPassport>): PaymentPassport =>
+  ({
+    document_id: "doc_57", document_number: "168", fingerprint: FULL, status: "EXECUTED", generated_at: "2026-11-30T18:16:00+03:00", created_via: "agent",
+    requested_by: { user: "user_f99c74d1", channel: "web", at: "2026-11-30T18:16:00+03:00" }, user_message: "Оформи карту «Поездки»", understood_as: "Заявка на карту",
+    steps: [], facts: [], checks: [], assumptions: [], trace_id: "tr_0c4bfe5fb7a1d2d3",
+    confirmation: { by: "user_f99c74d1", method: "button", at: "2026-11-30T18:16:00+03:00" },
+    status_history: [{ status: "DRAFT", at: "2026-11-30T18:16:00+03:00" }],
+    ...over,
+  }) as unknown as PaymentPassport;
+
+async function open(over: Partial<PaymentPassport> = {}, doc: Partial<Document> = {}): Promise<HTMLElement> {
+  const api: Api = createApi("mock");
+  sessionStorage.setItem("hw.session.v1", JSON.stringify(await api.bank.demoLogin("main")));
+  const get = api.bank.getDocument;
+  api.bank.getDocument = async (token, id) => ({ ...(await get(token, id)), ...doc });
+  api.agent.getPassport = async () => passport(over);
+  render(
+    <SessionProvider api={api}>
+      <MemoryRouter initialEntries={["/documents/doc_57/passport"]}>
+        <AppRoutes />
+      </MemoryRouter>
+    </SessionProvider>,
+  );
+  await screen.findByRole("heading", { level: 1, name: /^Паспорт/ }, { timeout: 4000 });
+  return document.querySelector<HTMLElement>(".passport")!;
+}
+
+const request: Partial<Document> = { type: "request", title: "Заявка на карту", payee: null, amount: null, fields: null, details: { kind: "card_order", title: "Карта «Поездки»" } };
+
+beforeEach(() => sessionStorage.clear());
+
+describe("паспорт без служебного", () => {
+  it("заявка названа заявкой, подписал человек по имени, отпечаток короткий, номер запроса — кнопка", async () => {
+    const page = await open({}, request);
+    expect(await within(page).findByRole("heading", { level: 1, name: /Паспорт заявки на карту № 168/ })).toBeInTheDocument();
+    expect(page.textContent).not.toMatch(/user_|tr_0c4bfe/);
+    expect(page.textContent).not.toContain(FULL);
+    expect(page.textContent).toContain(FULL.slice(0, 12));
+    expect(page.textContent).toMatch(/ИП Кравченко О\. Н\., кнопкой в интернет-банке/);
+    expect(page.textContent).toContain(t("passport.button_note"));
+    expect(within(page).getByRole("button", { name: t("passport.trace_open") })).toHaveAttribute("title", "tr_0c4bfe5fb7a1d2d3");
+  });
+
+  it("пустых строк нет: ни прочерков, ни заголовков без содержимого", async () => {
+    const page = await open({ requested_by: null, user_message: null, understood_as: null, trace_id: null, status_history: [] } as never, request);
+    expect(page.textContent).not.toContain("—\n");
+    const rows = Array.from(page.querySelectorAll(".passport__row:not([hidden])"));
+    expect(rows.map((r) => r.querySelector("dt")?.textContent)).toEqual([t("passport.signed_by")]);
+    for (const dd of rows.map((r) => r.querySelector("dd")!)) expect(dd.textContent?.trim()).not.toMatch(/^—?$/);
+    // у заявки без получателя и суммы пояснения про имена нет
+    expect(page.textContent).not.toContain(t("passport.names_note", {}));
+  });
+
+  it("платёж подписан кодом — без пояснения про кнопку", async () => {
+    const page = await open({ confirmation: { by: "user_f99c74d1", method: "code", at: "2026-11-30T18:16:00+03:00" } } as never);
+    expect(page.textContent).toMatch(/кодом из SMS/);
+    expect(page.textContent).not.toContain(t("passport.button_note"));
+  });
+});
+
+describe("печать одним листом", () => {
+  it("короче листа — как есть, длиннее — ужимается, но не мельче 0,4", () => {
+    expect(sheetScale(500)).toBe(1);
+    expect(sheetScale(2050, 1025)).toBe(0.5);
+    expect(sheetScale(100000)).toBe(0.4);
+    expect(sheetScale(0)).toBe(1);
+  });
+});
