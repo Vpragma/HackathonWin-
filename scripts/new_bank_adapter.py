@@ -1393,7 +1393,10 @@ def p_transactions(plan: Plan, point: Point) -> str:
     holes = ["account_id"] if point.holes else []
     args = ["date_from", "date_to", "query", "direction", "counterparty_id", "amount_min", "amount_max", "limit"]
     values = {"direction": "DIRECTIONS"} if "DIRECTIONS" in enum_tables(plan) else None
-    params, known = params_code(point, ([] if holes else ["account_id"]) + args, plan, values)
+    asked = ([] if holes else ["account_id"]) + args
+    if any(point.query(a) is None for a in args[:7]):
+        asked.remove("limit")  # отбираем сами: предел строк до отбора потерял бы подходящие
+    params, known = params_code(point, asked, plan, values)
     found = pages_code(point, "Transaction", "TRANSACTION", holes, params, extra="account_id=account_id")
     lines = [f"        rows = {found}"]
     if {"date_from", "date_to"} - known:
@@ -1481,7 +1484,8 @@ def p_document(plan: Plan, point: Point) -> str:
 def p_documents(plan: Plan, point: Point) -> str:
     args = ["status", "date_from", "date_to", "idempotency_key", "number"]
     values = {"status": "STATUSES"} if "STATUSES" in enum_tables(plan) else None
-    params, known = params_code(point, [*args, "limit"], plan, values)
+    whole = all(point.query(a) is not None for a in args)
+    params, known = params_code(point, [*args, "limit"] if whole else args, plan, values)
     if "idempotency_key" not in known:
         plan.gap_codes.add("find_by_key")
         plan.gaps.append(f"{point}: найти документ по ключу нельзя — после обрыва связи статус останется неизвестен")

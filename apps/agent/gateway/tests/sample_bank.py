@@ -184,7 +184,7 @@ class SampleBank(httpx.AsyncBaseTransport):
         for code in ("200", "201", "202", "default"):
             answer = self.schema((op.get("responses") or {}).get(code))
             for mime, part in (answer.get("content") or {}).items():
-                if "json" in mime and part.get("schema") is not None:
+                if ("json" in mime or mime == "*/*") and part.get("schema") is not None:
                     if "example" in part:
                         return httpx.Response(200, json=part["example"])
                     return httpx.Response(200, json=self.sample(part["schema"], "", said))

@@ -249,6 +249,17 @@ async def refused(coro: Awaitable[Any], *codes: BankErrorCode) -> BankError:
     return err.value
 
 
+async def failed(coro: Awaitable[Any], wire: Broken, *codes: BankErrorCode) -> BankError | None:
+    """Вызов, дошедший до сломанного банка, обязан упасть ошибкой банка; замена, которая в банк не ходит, — нет."""
+    try:
+        await coro
+    except BankError as err:
+        assert not codes or err.code in codes, err
+        return err
+    assert wire.hits == 0, "банк ответил мусором, а переходник принял это за данные"
+    return None
+
+
 def adapter_modules(cls: type) -> Iterator[tuple[str, str]]:
     """Исходники классов переходника: сам модуль и его предки из нашего проекта."""
     for base in cls.__mro__:
@@ -535,10 +546,10 @@ class AdapterContract:
     async def test_read_timeout_and_lost_connection_mean_unavailable(self, case: AdapterCase) -> None:
         seed = await seed_of(case)
         for error in (httpx.ReadTimeout, httpx.ConnectTimeout, httpx.ConnectError, httpx.RemoteProtocolError):
-            gw = case.gateway(Broken(case.transport(), error=error))
             for name, call in reads(case, seed).items():
-                err = await refused(call(gw), E.BANK_UNAVAILABLE)
-                assert err.retryable, name
+                wire = Broken(case.transport(), error=error)
+                err = await failed(call(case.gateway(wire)), wire, E.BANK_UNAVAILABLE)
+                assert err is None or err.retryable, name
 
     @pytest.mark.contract
     async def test_write_timeout_means_status_unknown(self, case: AdapterCase) -> None:
@@ -553,9 +564,9 @@ class AdapterContract:
     @pytest.mark.parametrize("junk", sorted(JUNK))
     async def test_junk_never_becomes_data(self, case: AdapterCase, junk: str) -> None:
         seed = await seed_of(case)
-        gw = case.gateway(Broken(case.transport(), reply=JUNK[junk]))
         for call in [*reads(case, seed).values(), *writes(case, seed).values()]:
-            await refused(call(gw))
+            wire = Broken(case.transport(), reply=JUNK[junk])
+            await failed(call(case.gateway(wire)), wire)
 
     @pytest.mark.contract
     @pytest.mark.security
