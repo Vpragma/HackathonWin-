@@ -34,7 +34,7 @@ export function AccountScreen() {
     <Page title={t("bankb.nav.account")}>
       {overview.status === "loading" ? <Waiting /> : null}
       {overview.status === "error" ? <LoadError onRetry={reloadOverview} /> : null}
-      {ready && main ? <AccountCard item={main} overdraft={overdraft.state.status === "ready" ? overdraft.state.data : null} /> : null}
+      {ready && main ? <AccountCard item={main} items={ready.transactions} overdraft={overdraft.state.status === "ready" ? overdraft.state.data : null} /> : null}
       <Sections caps={caps} />
       {ready && main ? (
         <div className="bb-cols">

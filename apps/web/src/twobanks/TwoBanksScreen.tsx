@@ -128,7 +128,7 @@ export default function TwoBanksScreen({ client }: { client?: TwoBanksClient }) 
 function Intro() {
   const face = useFace();
   return (
-    <section className="tb-intro" aria-label={t("twobanks.title")}>
+    <section className="tb-intro p7-scope" aria-label={t("twobanks.title")}>
       <div className="tb-intro__marks" aria-hidden="true">
         <BankMark bank="a" size={96} />
         <span className="tb-intro__line" />

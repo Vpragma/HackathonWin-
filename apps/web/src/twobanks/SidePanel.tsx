@@ -19,7 +19,7 @@ export function SidePanel({ bank, side, state, known, pick, onPick }: { bank: Ba
   // формат банка виден и тогда, когда к банку за ответом не ходили: его называет отчёт помощника
   const api = (state.phase === "done" ? state.wire?.api : undefined) ?? known;
   return (
-    <section className="tb-side" data-bank={bank} aria-label={bankName(bank)} aria-busy={state.phase === "busy"}>
+    <section className="tb-side p7-scope" data-bank={bank} aria-label={bankName(bank)} aria-busy={state.phase === "busy"}>
       <header className="tb-side__head">
         <BankMark bank={bank} size={40} />
         <div className="tb-side__who">
