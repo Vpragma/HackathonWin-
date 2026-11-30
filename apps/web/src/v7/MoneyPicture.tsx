@@ -1,4 +1,4 @@
-import { useId, useMemo, type ReactNode } from "react";
+import { Fragment, useId, useMemo, type ReactNode } from "react";
 import { dayOf } from "../components/TxList";
 import type { Transaction } from "../contracts/bank";
 import { formatMoney } from "../format/money";
@@ -72,9 +72,33 @@ export function events(days: DayBalance[], items: Transaction[]): Event[] {
   return [pick("credit"), pick("debit")].filter((x): x is Event => x !== null);
 }
 
+export type Side = "start" | "mid" | "end";
+
+/** С какой стороны от дня стоит подпись: у краёв поля — внутрь. */
+export const sideOf = (at: number, days: number): Side => ((at + 0.5) / days > 0.72 ? "end" : (at + 0.5) / days < 0.28 ? "start" : "mid");
+
+/** Сколько точек подпись занимает левее и правее своего дня (кегль 15, «+12 300,00»). */
+const REACH: Record<Side, [number, number]> = { start: [12, 76], mid: [44, 44], end: [76, 12] };
+/** Самое узкое поле рисунка: телефон 360. */
+const NARROW = 336;
+
 /** Подписи, которым тесно друг с другом, не показываем: остаётся приход. */
-function spaced(list: Event[], days: number): Event[] {
-  return list.length === 2 && Math.abs(list[0].at - list[1].at) / Math.max(1, days) < 0.24 ? list.slice(0, 1) : list;
+export function spaced(list: Event[], days: number): Event[] {
+  if (list.length < 2 || days < 1) return list;
+  const [a, b] = [...list].sort((x, y) => x.at - y.at).map((e) => {
+    const x = ((e.at + 0.5) / days) * NARROW;
+    const [l, r] = REACH[sideOf(e.at, days)];
+    return { from: x - l, to: x + r };
+  });
+  return b.from - a.to >= 6 ? list : list.slice(0, 1);
+}
+
+/** На какой высоте стоит подпись: выше всех ступеней, над которыми она лежит. Иначе она попадёт на толстые линии соседа. */
+export function markLevel(level: number[], at: number, side: Side): number {
+  const wide = Math.ceil(level.length * 0.25); // ширина подписи на самом узком поле — четверть его
+  const from = side === "start" ? at - 2 : side === "end" ? at - wide : at - Math.ceil(wide / 2);
+  const to = side === "start" ? at + wide : side === "end" ? at + 2 : at + Math.ceil(wide / 2);
+  return Math.max(...level.slice(Math.max(0, from), to + 1));
 }
 
 /**
@@ -110,11 +134,17 @@ export function MoneyNet({ days, items, label, left, right }: { days: DayBalance
           <path className="m7__edge" d={edge} />
         </svg>
         {marks.map((m) => {
-          const x = ((m.at + 0.5) / days.length) * 100;
+          const left = `${((m.at + 0.5) / days.length) * 100}%`;
+          const side = sideOf(m.at, days.length);
+          const at = ((level[m.at] * (H - TOP)) / H) * 100;
+          const up = ((markLevel(level, m.at, side) * (H - TOP)) / H) * 100;
           return (
-            <span key={m.kind} className="m7__mark num" data-kind={m.kind} data-side={x > 72 ? "end" : x < 28 ? "start" : "mid"} style={{ left: `${x}%`, bottom: `${((level[m.at] * (H - TOP)) / H) * 100}%` }}>
-              {m.text}
-            </span>
+            <Fragment key={m.kind}>
+              {up - at > 4 ? <i className="m7__lead" style={{ left, bottom: `${at}%`, height: `${up - at}%` }} /> : null}
+              <span className="m7__mark num" data-kind={m.kind} data-side={side} style={{ left, bottom: `${up}%` }}>
+                {m.text}
+              </span>
+            </Fragment>
           );
         })}
       </div>
