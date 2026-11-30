@@ -42,7 +42,7 @@
 .app4 .turn .turn__by { margin: 0; }
 .app4 .turn .turn__by > span { font-weight: 600; }
 .app4 .turn blockquote.turn__text {
-  width: auto;
+  width: fit-content;
   max-width: none;
   margin: 0;
   padding: 0;
@@ -158,7 +158,7 @@
   white-space: nowrap;
 }
 .app4 .turn .read__headline .big-money { font: inherit; letter-spacing: inherit; }
-.app4 .turn .read__headline .big-money__cur { font: 500 var(--p7-17) / 1 var(--font-sans); letter-spacing: 0.02em; color: var(--p7-text2); }
+.app4 .turn .read__headline .big-money__cur { font: 500 0.5em/1 var(--font-sans); letter-spacing: 0.02em; color: var(--p7-text2); }
 .app4 .turn .read__period { padding: 2px var(--p7-pad) 12px; font-size: var(--p7-13); line-height: 1.4; color: var(--p7-text2); }
 .app4 .turn .read .read__table { display: table; width: 100%; margin: 6px 0 0; border-collapse: collapse; table-layout: auto; }
 .app4 .turn .read__table tbody { display: table-row-group; }
@@ -307,7 +307,7 @@
 .app4 .turn .error-block__label { margin: 0; font-size: var(--p7-15); color: var(--p7-text2); }
 .app4 .turn .error-block__sum { margin: 0; container-type: inline-size; }
 .app4 .turn .error-block__sum .big-money { font: 600 min(4rem, 15cqi) / 1.15 var(--font-sans); letter-spacing: -0.04em; color: var(--p7-text); }
-.app4 .turn .error-block__sum .big-money__cur { font: 500 var(--p7-17) / 1 var(--font-sans); letter-spacing: 0.02em; color: var(--p7-text2); }
+.app4 .turn .error-block__sum .big-money__cur { font: 500 0.5em/1 var(--font-sans); letter-spacing: 0.02em; color: var(--p7-text2); }
 .app4 .turn .error-block__line { margin: 4px 0 0; font-size: var(--p7-15); line-height: 1.4; color: var(--p7-text2); }
 .app4 .turn .error-block:not(.error-block--plain) .clarification__options {
   display: block;
@@ -439,6 +439,52 @@
 .app4 .reply-to { border: 0; border-radius: 0; background: none; padding: 0 0 0 8px; }
 .app4 .reply-to__label { color: var(--p7-on2); }
 
+/* ---------- поверх прежних телефонных правил ---------- */
+.app4 .turn .turn__ask { justify-items: start; justify-self: stretch; }
+.app4 .turn .turn__who:has(> .proc) > .turn__name {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+}
+.app4 .turn .clarification .option-button:not([data-own])::after { content: none; }
+.app4 .turn .clarification .option-button:not([data-own]) { padding-right: var(--p7-pad); }
+.app4 .turn .clarification .option-button[data-own] { padding: 9px var(--p7-pad); width: 100%; }
+/* выход из ошибки: первый — полосой чернил, остальные — строками */
+.app4 .turn .error-block:not(.error-block--plain) .clarification__options > li:first-child .option-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--p7-strip);
+  background: var(--p7-ink);
+  color: var(--p7-on-ink);
+  font: 600 var(--p7-22) / 1.2 var(--font-sans);
+  letter-spacing: -0.01em;
+  text-align: center;
+}
+.app4 .turn .error-block:not(.error-block--plain) .clarification__options > li:first-child .option-button:disabled { opacity: 1; background: var(--p7-tint); color: var(--p7-text2); }
+.app4 .turn .error-block:not(.error-block--plain) .clarification__options > li:not(:first-child) .option-button { justify-content: flex-start; background: none; color: var(--p7-ink); text-align: left; }
+.app4 .turn .error-block__row > .answer__more { color: var(--p7-text2); }
+.app4 .turn .error-block__row { justify-content: space-between; margin-block: 0; }
+.app4 .turn .rate__btn svg { width: 20px; height: 20px; }
+.app4 .turn .replies { flex-direction: row; justify-content: flex-start; align-items: stretch; }
+@media (max-width: 640px) {
+  .app4 .turn .replies { flex-direction: row; align-items: stretch; }
+}
+/* шаг с кодом на телефоне: на экране один документ, прежние реплики и слова убраны; карточка лежит в обёртке листа */
+@media (max-width: 1023px) {
+  .app4:has(.code-entry) .conv > .turn:not(:has(.code-entry)),
+  .app4 .turn:has(.code-entry) > .turn__ask,
+  .app4 .turn:has(.code-entry) .turn__who,
+  .app4 .turn:has(.code-entry) .turn__body > :not(.past),
+  .app4 .turn:has(.code-entry) .past__row,
+  .app4 .turn:has(.code-entry) .replies { display: none; }
+  .app4 .turn:has(.code-entry) .turn__body > .past { display: block; }
+  .app4 .assistant__scroll .turn:has(.code-entry) { padding: 0; border: 0; }
+  .app4 .turn:has(.code-entry) .turn__reply { margin: 0; }
+}
+
 /* ---------- компьютер: слова на полях справа, лист слева ---------- */
 @media (min-width: 1024px) {
   .app4 .home4:not([data-empty="true"]) .assistant__scroll > .conv,
@@ -471,11 +517,27 @@
   .app4 .turn[data-sheet] :is(.turn__who, .answer__summary, .turn__foot, .assumptions, .why-details, .fact-source, .answer__sources, .route, .refusal, .checks) { grid-column: 2; }
   .app4 .turn[data-sheet] :is(.past, .read, .money-view, .clarification, .error-block) { grid-column: 1; grid-row: 1 / -1; min-width: 0; }
   .app4 .turn[data-sheet] .turn__who { margin-top: 18px; }
-  .app4 .turn:not([data-sheet]) { max-width: 600px; margin-inline: auto; }
-  .app4 .turn:not([data-sheet]) > * { max-width: 600px; }
-  .app4 .turn .replies { margin-inline: 0; padding: 0; flex-wrap: wrap; overflow: visible; gap: 8px; }
+  /* слова без листа стоят в первом столбце на той же сетке: лента не скачет */
+  .app4 .turn.p7-turn:not([data-sheet]) {
+    display: grid;
+    grid-template-columns: minmax(0, 640px) minmax(260px, 440px);
+    column-gap: 56px;
+    justify-content: center;
+    align-items: start;
+  }
+  .app4 .turn:not([data-sheet]) > * { grid-column: 1; }
+  .app4 .turn:not([data-sheet]) .rate { margin-left: auto; }
+  .app4 .turn[data-sheet] .rate { margin-left: -12px; }
+  .app4 .turn[data-sheet] > .replies { justify-content: flex-start; }
+  .app4 .turn .replies { margin-inline: 0; padding: 0; flex-wrap: wrap; justify-content: flex-start; overflow: visible; gap: 8px; }
   .app4 .turn[data-past="true"] .past[data-folded] .past__row { width: 100%; }
 }
 @media (min-width: 1024px) and (max-width: 1360px) {
-  .app4 .turn.p7-turn[data-sheet] { grid-template-columns: minmax(0, 560px) minmax(260px, 400px); column-gap: 40px; }
+  .app4 .turn.p7-turn[data-sheet],
+  .app4 .turn.p7-turn:not([data-sheet]) { grid-template-columns: minmax(0, 560px) minmax(260px, 400px); column-gap: 40px; }
 }
+
+/* лист без подписи и главного числа начинается сразу с первой строки */
+.app4 .turn .read[data-bare] { padding-top: 6px; }
+.app4 .turn .read[data-bare] .read__table { margin-top: 0; }
+.app4 .turn .read[data-bare] .read__table tbody tr:first-child :is(th, td) { border-top: 0; }

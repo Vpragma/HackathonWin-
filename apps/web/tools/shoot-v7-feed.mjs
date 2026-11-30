@@ -39,6 +39,7 @@ try {
     const mobile = Number(w) < 600;
     const ctx = await browser.newContext({ viewport: { width: Number(w), height: Number(h) }, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: mobile ? 2 : 1, locale: "ru-RU", timezoneId: "Europe/Minsk", colorScheme: theme, reducedMotion: "reduce" });
     const page = await ctx.newPage();
+    const snap = (name) => page.screenshot({ path: path.join(out, `${name}-${bank}-${w}x${h}-${theme}.png`), timeout: 60000 }).catch((e) => console.log(name, String(e).slice(0, 80)));
     await page.clock.install({ time: new Date("2026-11-25T10:00:00+03:00") });
     await page.goto(`${base}/login?theme=${theme}&bank=${bank}`);
     await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
@@ -49,12 +50,16 @@ try {
       await page.getByRole("button", { name: "Отправить", exact: true }).click();
       await page.locator("article.turn").nth(before).and(page.locator("[data-phase='done'], [data-phase='failed']")).waitFor({ timeout: 20000 });
       await page.waitForTimeout(900);
-      await page.screenshot({ path: path.join(out, `${name}-${bank}-${w}x${h}-${theme}.png`) });
+      await snap(name);
     }
     const tall = await page.locator(".assistant__scroll").evaluate((el) => el.scrollHeight);
-    await page.setViewportSize({ width: Number(w), height: Math.min(6000, tall + 220) });
+    await page.setViewportSize({ width: Number(w), height: Math.min(3600, tall + 220) });
     await page.waitForTimeout(400);
-    await page.screenshot({ path: path.join(out, `all-${bank}-${w}x${h}-${theme}.png`) });
+    await page.locator(".assistant__scroll").hover();
+    await page.mouse.wheel(0, -20000);
+    await page.locator(".assistant__scroll").evaluate((el) => el.scrollTo(0, 0));
+    await page.waitForTimeout(200);
+    await snap("all");
     await ctx.close();
   }
   await browser.close();

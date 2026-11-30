@@ -3,6 +3,7 @@ import type { AgentResponse, Check, Fact, Option, StepRecord } from "../contract
 import { BankText } from "../components/BankText";
 import { Icon } from "../components/Icon";
 import { humanFormula } from "../format/formula";
+import { PaperHead } from "../v7/Paper";
 import { NextButton } from "./replyTo";
 import { NBSP } from "../format/money";
 import { useNarrow } from "../components/useNarrow";
@@ -127,6 +128,8 @@ export function Clarification({ answer, disabled, onChoose }: { answer: AgentRes
   const field = askedField(choices);
   // что человек уже сказал сам — остальные графы бланка; числа — из фактов ответа
   const said = (answer.facts ?? []).filter((f) => f.source === "user").slice(0, 2);
+  // платёж ещё не собран — бланк-черновик
+  const blank = !disabled && (field === "payee" || field === "amount" || field === "account");
   const words = find.trim().toLowerCase();
   const shown = words ? choices.filter((o) => `${o.label} ${o.hint ?? ""}`.toLowerCase().includes(words)) : choices;
   const button = (o: Option, quiet: boolean) => (
@@ -141,7 +144,8 @@ export function Clarification({ answer, disabled, onChoose }: { answer: AgentRes
     </li>
   );
   return (
-    <section className="clarification p7" data-state="ready" data-live={disabled ? undefined : "true"} aria-label={t("chat.clarify_choose")}>
+    <section className="clarification p7" data-state={blank ? "draft" : "ready"} aria-label={t("chat.clarify_choose")}>
+      {blank ? <PaperHead as="p" title={t("v7.home.order")} note={t("v7.feed.blank")} /> : null}
       {said.length && !disabled ? (
         <dl className="p7-cells clarification__said">
           {said.map((f) => (

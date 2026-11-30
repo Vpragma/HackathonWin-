@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AssistantMark } from "../v4/Brand";
 import { assistantName, useFace } from "../v4/face";
 import type { Option } from "../contracts/agent_response";
@@ -17,6 +17,7 @@ import { SeenLink, WhyDetails, WhyLine, type WhyLevel } from "./Why";
 import { buildStops, ProcessLine, Route } from "./Route";
 import type { ChatTurn } from "./useChat";
 import { PastPaper } from "./PastPaper";
+import { useFitLines } from "./useFitLines";
 
 interface TurnViewProps {
   turn: ChatTurn;
@@ -66,6 +67,8 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
   const [why, setWhy] = useState<WhyLevel>("short");
   const face = useFace();
   const narrow = useNarrow();
+  const bubble = useRef<HTMLQuoteElement>(null);
+  useFitLines(bubble, turn.text);
 
   const answer = turn.answer;
   const stops = buildStops(turn.plan, turn.steps);
@@ -97,7 +100,7 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
           <time className="num">{formatTime(turn.askedAt)}</time>
         </p>
         {turn.text ? (
-          <blockquote className="turn__text">
+          <blockquote className="turn__text" ref={bubble}>
             <BankText value={turn.text} />
           </blockquote>
         ) : null}
@@ -124,7 +127,7 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
           ) : null}
 
           {answer ? (
-            <div className="answer" data-hand={hand ? "true" : undefined} data-voice={showSummary && !isRichView(answer.view) ? "true" : undefined}>
+            <div className="answer" data-hand={hand ? "true" : undefined}>
               {isRichView(answer.view) ? (
                 <>
                   <SummaryText answer={answer} activeFact={activeFact} onFact={setActiveFact} lead={narrow && Boolean(pending)} rest={answer.view.more_text ?? undefined} />
