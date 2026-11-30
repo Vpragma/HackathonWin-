@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -19,6 +19,7 @@ from apps.agent.tools.context import Clarification, OpContext, OpResult, Shown
 from apps.agent.tools.periods import Period, all_time, ambiguous_phrase, is_all_time, period_options, resolve_period
 from apps.agent.tools.registry import Operation, OpInput
 from apps.common.agent_response import Assumption, Option, ResponseView
+from apps.common.bank_wave2 import TRANSACTION_CATEGORIES
 from apps.common.money import format_date, format_money, parse_amount
 from apps.common.operations import RiskClass
 
@@ -43,6 +44,9 @@ class SearchTransactionsInput(OpInput):
         default=None, description="debit — списания, credit — поступления"
     )
     amount: str | None = Field(default=None, description="Точная сумма операции, например «45»")
+    category: str | None = Field(
+        default=None, description="Категория выписки словом, если спрашивают, из чего она состоит: «Прочее», «Аренда»"
+    )
     order: Literal["date", "largest", "smallest"] = Field(
         default="date", description="largest — самые крупные операции («самая большая трата»), smallest — самые мелкие"
     )
@@ -66,8 +70,23 @@ NAMED_PERIOD_RE = re.compile(
 )
 
 
+SHOWN_LINES = 8  # сколько операций видно сразу под ответом; остальные — по ссылке «Выписка»
+
+
 def S(text: str | None) -> str:
     return (text or "").lower().replace("ё", "е").replace("і", "и").replace("ў", "у")
+
+
+def category_code(name: str | None) -> str | None:
+    """Код категории по её слову: «Прочее», «аренда», «комиссии»."""
+    low = S(name).strip(" «»\".")
+    if len(low) < 4:
+        return None
+    for code in TRANSACTION_CATEGORIES:
+        title = S(texts.t_or(f"categories.{code}", ""))
+        if title and (low == code or title.startswith(low[:6]) or low[:6] in title.split()[0]):
+            return code
+    return None
 
 
 async def _named_payee(ctx: OpContext, query: str, good: list) -> Any:
@@ -204,8 +223,16 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
             text_query = query
 
     amount: Decimal | None = parse_amount(args.amount) if args.amount else None
-    if is_all_time(args.period) or is_all_time(ctx.session.message):
+    category = category_code(args.category)
+    if is_all_time(ctx.session.message) or (is_all_time(args.period) and amount is None):
         date_from, date_to = all_time(ctx.today).date_from, ctx.today
+    elif amount is not None and not resolve_period(ctx.session.message, ctx.today).explicit and not args.date_from:
+        # «найди, куда 800 рублей пропало»: ищут недавнее — три месяца, а не вся история и не один месяц
+        date_from, date_to = ctx.today - timedelta(days=90), ctx.today
+        result.assumptions[:] = [
+            Assumption(kind="period", text=texts.t("assumptions.period_default", date_from=format_date(date_from),
+                                                   date_to=format_date(date_to)))
+        ]  # fmt: skip
     accounts, _ = await ctx.gw.tracked("list_accounts")
     if args.account_id:
         accounts = [a for a in accounts if a.id == args.account_id]
@@ -225,7 +252,9 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
         )
 
     found = await asyncio.gather(*(fetch(a) for a in accounts))
-    if TOTALS_RE.search(ctx.session.message or "") and not (args.query or args.amount):
+    if category is not None:
+        found = [([t for t in txs if (t.category or "other") == category], ev) for txs, ev in found]
+    if category is None and TOTALS_RE.search(ctx.session.message or "") and not (args.query or args.amount):
         return _totals_answer(ctx, result, args, found, date_from, date_to)
     # итоги за период — ответ на «сколько потратил / сколько пришло» одним числом; считает код в Decimal
     totals: dict[tuple[str, str], Decimal] = {}
@@ -334,6 +363,15 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
                 )
             )
             totals_for_model[f"{direction}_{currency}_text"] = format_money(value, currency)
+    if category is not None and total:
+        # «прочее — это что конкретно»: итог категории одной строкой и сами операции под ним
+        spent = sum((t.amount for txs, _ in found for t in txs if t.direction == "debit"), Decimal("0"))
+        ctx.facts.money(texts.label("spent_total"), spent, step=ctx.step_id, event=None, source="calc")
+        name = texts.t_or(f"categories.{category}", args.category or "")
+        head = []
+        result.brief = texts.t("step_results.category_rows", category=name, date_from=format_date(date_from),
+                               date_to=format_date(date_to), amount=format_money(spent), count=total)  # fmt: skip
+        ctx.facts.text(texts.label("category"), name, step=ctx.step_id, event=None, source="calc")
     result.summary_lines = [*head, result.brief, *lines] if head else [result.brief, *lines]
     if 0 < len(tx_fact_ids) <= FEW_LINES and not head:
         # Одна-две операции — это и есть ответ («что за списание 45 рублей вчера»): первой строкой сама операция,
@@ -342,11 +380,13 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
     elif tx_fact_ids:
         # Операции — таблицей под ответом, а не строками текста: в тексте — итог и сколько нашлось
         # (docs/13, раздел 3, правило 2: не повторять то, что видно ниже).
+        # первые строки — сразу в ответе: «нашёл 15» без самих операций человеку ни о чём не говорит (круг проверяющих)
         result.view = ResponseView(
             table_fact_ids=tx_fact_ids,
             period_text=f"{format_date(date_from)}–{format_date(date_to)}",
             link_url="/statement",
             link_label=texts.t_or("views.statement_link", "Выписка"),
+            more_text=lines[:SHOWN_LINES],
         )
         result.card_lines.update(lines)
     result.data_for_model = {
@@ -459,6 +499,7 @@ async def _largest(ctx: OpContext, result: OpResult, args: SearchTransactionsInp
             period_text=f"{dates['date_from']}–{dates['date_to']}",
             link_url="/statement",
             link_label=texts.t_or("views.statement_link", "Выписка"),
+            more_text=result.summary_lines[1:][:SHOWN_LINES],
         )
     result.brief = result.summary_lines[0]
     result.data_for_model = {
