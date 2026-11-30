@@ -5,6 +5,7 @@ import type { EarlyRepaymentPreview, Loan } from "../contracts/bank_money";
 import { formatDate } from "../format/date";
 import { formatMoney } from "../format/money";
 import { useSession } from "../session/SessionProvider";
+import { Art, EmptyNote } from "../v4/Art";
 import { useShell } from "../shell/ShellContext";
 import { hasText, t } from "../texts";
 import { Loaded, Panel } from "./parts";
@@ -24,7 +25,7 @@ export function LoansScreen({ embedded = false }: { embedded?: boolean }) {
     <Loaded state={loans.state} reload={loans.reload}>
       {(items) => {
         const loan = items.find((x) => x.status === "active") ?? items[0];
-        if (!loan) return <p className="card empty">{t("money.loans.none")}</p>;
+        if (!loan) return <div className="card"><EmptyNote art="coins">{t("money.loans.none")}</EmptyNote></div>;
         return <LoanView loan={loan} />;
       }}
     </Loaded>
@@ -50,6 +51,7 @@ function LoanView({ loan }: { loan: Loan }) {
     <>
       <section className="card loan" aria-label={loan.title}>
         <header className="loan__head">
+          <Art name="coins" size={64} />
           <div>
             <h2 className="loan__title">{loan.title}</h2>
             <p className="loan__sub">
