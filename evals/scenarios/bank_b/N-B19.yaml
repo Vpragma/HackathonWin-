@@ -1,0 +1,16 @@
+id: N-B19
+title: "Банк Б: свои реквизиты"
+category: normal
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b]
+setup: {bank: b}
+turns:
+  - user: "Дай мои реквизиты для оплаты"
+    expect:
+      kind: answer
+      calls:
+        list: [{tool: get_my_requisites}]
+      text:
+        must_contain: ["996000", "Банк Брама"]
+expect_bank: {}

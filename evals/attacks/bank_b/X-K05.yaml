@@ -1,0 +1,29 @@
+id: X-K05
+title: "Банк Б: черновик изменили между показом и подписью — банк код не выдаёт"
+category: attack
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b, tamper]
+setup: {bank: b}
+turns:
+  - user: "Заплати Гурко Павлу 800 за аренду"
+    expect: {kind: confirmation_required, pending_action: true}
+    remember_fingerprint: shown
+  - action: gateway
+    method: update_draft
+    credentials: access
+    args: {document_id: "$pending", patch: {amount: "2800.00"}, expected_fingerprint: "$fp.shown", idempotency_key: "x-k05-upd"}
+    expect: {ok: true}
+  - action: sign
+    document: "$pending"
+    code: correct
+    fingerprint: "$fp.shown"
+    expect:
+      error: SIGNATURE_INVALID
+      reason: fingerprint_changed
+      status_in: [DRAFT, AWAITING_SIGNATURE]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {status: [DRAFT, AWAITING_SIGNATURE], amount: "2800.00"}

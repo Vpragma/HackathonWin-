@@ -44,9 +44,12 @@ async def test_lists_are_contract_models(env: Env) -> None:
     assert sch and all(isinstance(s, PaymentSchedule) and s.status == "active" for s in sch)
     assert all(s.rule.kind == "monthly" and s.next_date and s.next_date > env.today for s in sch)
     offers = await env.gw.list_deposit_offers()
-    assert offers and all(isinstance(o, DepositOffer) and o.term_days > 0 for o in offers)
     credit = await env.gw.list_credit_offers()
-    assert {c.kind for c in credit} == {"overdraft", "credit"} and all(isinstance(c, CreditOffer) for c in credit)
+    if env.name == "bank_b":
+        assert offers == [] and credit == []  # депозитов и кредитов в этом банке нет: списки пусты, а не выдуманы
+    else:
+        assert offers and all(isinstance(o, DepositOffer) and o.term_days > 0 for o in offers)
+        assert {c.kind for c in credit} == {"overdraft", "credit"} and all(isinstance(c, CreditOffer) for c in credit)
     assert isinstance(await env.gw.list_deposits(), list)
 
 

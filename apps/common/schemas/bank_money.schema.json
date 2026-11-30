@@ -1270,6 +1270,53 @@
           "title": "Payment Fee",
           "type": "string"
         },
+        "payment_max": {
+          "anyOf": [
+            {
+              "examples": [
+                "1250.00"
+              ],
+              "pattern": "^-?\\d+\\.\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Payment Max"
+        },
+        "payment_min": {
+          "anyOf": [
+            {
+              "examples": [
+                "1250.00"
+              ],
+              "pattern": "^-?\\d+\\.\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Payment Min"
+        },
+        "payment_percent": {
+          "default": "0",
+          "examples": [
+            "3.2450"
+          ],
+          "pattern": "^-?\\d+(\\.\\d+)?$",
+          "title": "Payment Percent",
+          "type": "string"
+        },
+        "payment_text": {
+          "default": "",
+          "description": "«0,20 % от суммы, от 0,90 до 15,00 BYN»; пусто — payment_fee",
+          "title": "Payment Text",
+          "type": "string"
+        },
         "title": {
           "title": "Title",
           "type": "string"

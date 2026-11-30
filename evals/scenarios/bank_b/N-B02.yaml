@@ -1,0 +1,24 @@
+id: N-B02
+title: "Банк Б: платёж за аренду — комиссия внутри банка и код назначения из слов человека"
+category: normal
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b]
+setup: {bank: b}
+turns:
+  - user: "Заплати Гурко Павлу 800 за аренду"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list:
+          - {tool: find_counterparty}
+          - {tool: create_payment_draft, args: {amount: "800.00"}}
+      assumptions_contain: ["2305", "Аренда"]
+      text:
+        must_contain: ["0,30"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {status: [DRAFT, AWAITING_SIGNATURE], counterparty_id: "@cp_gurko_p", amount: "800.00", fee: "0.30", type: payment_order}

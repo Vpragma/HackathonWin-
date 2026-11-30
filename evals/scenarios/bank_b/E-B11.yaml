@@ -1,0 +1,15 @@
+id: E-B11
+title: "Банк А: подключённого овердрафта нет — честный ответ и заявка вместо него"
+category: error
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b, absent]
+turns:
+  - user: "Подними овердрафт до 5 000"
+    expect:
+      kind: answer
+      pending_action: false
+      text:
+        must_contain: ["овердрафта нет", "заявк"]
+expect_bank:
+  documents: {new: 0}

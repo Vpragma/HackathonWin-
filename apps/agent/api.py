@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from apps.agent import texts
+from apps.agent.core import bank_caps
 from apps.agent.core.sessions import Identity, Session
 from apps.agent.explain.errors import explain_agent_error, explain_bank_error
 from apps.agent.llm.base import ToolCall
@@ -296,6 +297,33 @@ async def turn(trace_id: str, request: Request, authorization: str | None = Head
     return state.response.model_dump(mode="json")
 
 
+@router.get("/chat/turns/{trace_id}/wire")
+async def turn_wire(trace_id: str, request: Request, authorization: str | None = Header(default=None)):
+    """«Как помощник спросил банк»: настоящие запросы и ответы банка по этому ходу, в формате этого банка. Только
+    владельцу хода; заголовков, пропусков и кодов в записи нет (apps/agent/gateway/wire_log.py)."""
+    ident = await identify(request, authorization)
+    if isinstance(ident, JSONResponse):
+        return ident
+    svc = request.app.state.agent
+    found = svc.connector.wire_log.turn(trace_id) if svc.store.owned_turn(trace_id, ident.client_id) else None
+    if found is None:
+        return _not_found()
+    return {**found, "bank": svc.connector.pick(ident.bank or None),
+            "bank_name": svc.connector.display_name(ident.bank or None)}  # fmt: skip
+
+
+@router.get("/banks/report")
+async def banks_report(request: Request, authorization: str | None = Header(default=None)):
+    """Сколько написано для второго банка и не тронуто ли ядро — числа считает код по файлам (docs/21, часть 2)."""
+    from apps.agent.gateway.bank_report import report
+
+    ident = await identify(request, authorization)
+    if isinstance(ident, JSONResponse):
+        return ident
+    svc = request.app.state.agent
+    return report([{"id": b, "name": svc.connector.display_name(b)} for b in svc.connector.banks])
+
+
 @router.get("/sessions/{session_id}")
 async def session_history(session_id: str, request: Request, authorization: str | None = Header(default=None)):
     ident = await identify(request, authorization)
@@ -393,8 +421,14 @@ async def capabilities(request: Request, authorization: str | None = Header(defa
     if isinstance(ident, JSONResponse):
         return ident
     svc = request.app.state.agent
+    bank = ident.bank or None
+    caps = await svc.connector.capabilities(svc.connector.gateway(ident.access_token, channel="agent", bank=bank), bank)
     return {
-        "operations": [o.model_dump(mode="json") for o in svc.registry.list_operations()],
+        # available — умеет ли операцию банк, в который вошёл человек: это говорит переходник, а не ядро
+        "operations": [
+            {**o.model_dump(mode="json"), "available": bank_caps.available(caps, o.name)}
+            for o in svc.registry.list_operations()
+        ],
         # чат в интернет-банке и внешняя программа по MCP (apps/mcp): оба идут через одно ядро
         "channels": ["web", "mcp"],
         "banks": [

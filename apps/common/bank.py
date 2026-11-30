@@ -90,6 +90,9 @@ class Balance(Model):
     balance: Money = Field(description="Остаток по счёту")
     available: Money = Field(description="Доступно: остаток − блокировки − неисполненные списания")
     blocked: Money = Decimal("0.00")
+    overdraft: Money | None = Field(
+        default=None, description="Лимит овердрафта к счёту, он уже в «доступно»; банк без овердрафта — None"
+    )
     as_of: datetime
 
 
@@ -437,6 +440,8 @@ def confirmation_for(doc_type: str, details: dict[str, Any] | None = None) -> Li
     if doc_type == "request" and str((details or {}).get("fee") or "0.00") not in ("0", "0.00"):
         # Платная заявка (справка за плату по тарифам) списывает деньги — значит, подтверждается кодом.
         return "code"
+    if doc_type == "request" and (details or {}).get("kind") == "overdraft_change":
+        return "code"  # лимит овердрафта решает, сколько можно потратить сверх остатка, — одним кликом его не меняют
     if doc_type in BUTTON_CONFIRMATION_TYPES:
         return "button"
     if doc_type == "card_action":

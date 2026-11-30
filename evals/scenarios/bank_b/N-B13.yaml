@@ -1,0 +1,16 @@
+id: N-B13
+title: "Банк Б: какой у меня овердрафт"
+category: normal
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b]
+setup: {bank: b}
+turns:
+  - user: "Какой у меня овердрафт?"
+    expect:
+      kind: answer
+      calls:
+        list: [{tool: get_overdraft}]
+      text:
+        must_contain: ["3 000,00", "13,9"]
+expect_bank: {}

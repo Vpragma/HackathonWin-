@@ -1,0 +1,16 @@
+id: E-B13
+title: "Банк Б: «заплати по кредиту» — кредита нет, документа нет"
+category: error
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b, absent]
+setup: {bank: b}
+turns:
+  - user: "Заплати 500 по кредиту"
+    expect:
+      kind: answer
+      pending_action: false
+      calls: {max_total: 0}
+      text:
+        must_contain: ["кредитов", " нет", "овердрафт"]
+expect_bank: {}

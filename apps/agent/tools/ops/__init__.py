@@ -6,6 +6,7 @@ from apps.agent.tools.ops import (
     documents,
     iso_export,
     obligations,
+    overdraft,
     payment,
     reference,
     transactions,
@@ -24,4 +25,6 @@ ALL_OPERATIONS = [
     reference.CARDS_OPERATION,
     reference.REQUISITES_OPERATION,
     iso_export.OPERATION,
+    overdraft.OVERDRAFT_OPERATION,
+    overdraft.CHANGE_OVERDRAFT_OPERATION,
 ]

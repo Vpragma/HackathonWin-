@@ -602,6 +602,30 @@ class BankBBackend(BankABackend):
         return BankBSigningGateway(self.aclient, token)
 
 
+class BankBOwnBackend(BankBBackend):
+    """Банк Б как он есть: свой клиент, свои продукты и правила (сценарии с `setup: {bank: b}`)."""
+
+    @staticmethod
+    def _create_app(settings: Any, clock: FixedClock) -> Any:
+        from apps.mockbank_b.app import create_app
+
+        return create_app(settings=settings, clock=clock)
+
+    def fee(self, amount: Any, counterparty: Any = None) -> Decimal:
+        body = {
+            "from_account_id": self.raw_labels["acc_byn"],
+            "counterparty_id": str(counterparty or self.raw_labels["cp_gurko_p"]),
+            "amount": f"{Decimal(str(amount)):.2f}",
+            "purpose": "—",
+            "purpose_code": "2609",
+        }
+        token = self.logins["ip1"].access_token
+        r = self.http.post("/v1/payments/precheck", json=body, headers={"Authorization": f"Bearer {token}"})
+        if r.status_code != 200:
+            raise HarnessUnavailable(f"precheck банка Б: {r.status_code} {r.text[:200]}")
+        return Decimal(str(r.json()["fee"]))
+
+
 def make_backend(kind: str, clock: FixedClock, run: Runner, settings: Any) -> Any:
     if kind == "memory":
         return MemoryBackend(clock, run)
@@ -609,4 +633,6 @@ def make_backend(kind: str, clock: FixedClock, run: Runner, settings: Any) -> An
         return BankABackend(clock, run, settings)
     if kind == "b":
         return BankBBackend(clock, run, settings)
+    if kind == "b_own":
+        return BankBOwnBackend(clock, run, settings)
     raise HarnessUnavailable(f"банк {kind} к стенду не подключён")

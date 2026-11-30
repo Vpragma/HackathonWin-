@@ -712,14 +712,29 @@ class TariffPlan:
     payment_fee: Decimal  # комиссия за платёж в другой банк
     free_payments: int = 0  # сколько платежей в месяц включено в пакет
     cash_percent: Decimal = D("0")  # комиссия за снятие наличных, %
+    payment_percent: Decimal = D("0")  # комиссия за платёж процентом от суммы: не меньше min и не больше max
+    payment_min: Decimal | None = None
+    payment_max: Decimal | None = None
 
 
-def plan_cost(plan: TariffPlan, payments_by_month: dict[str, int], cash_by_month: dict[str, Decimal]) -> Decimal:
-    """Сколько стоил бы пакет при тех же операциях: абонентская плата, платежи сверх включённых, снятие наличных."""
+def percent_fee(plan: TariffPlan, amount: Decimal) -> Decimal:
+    fee = q(plan.payment_fee + amount * plan.payment_percent / 100)
+    fee = max(fee, plan.payment_min) if plan.payment_min is not None else fee
+    return q(min(fee, plan.payment_max) if plan.payment_max is not None else fee)
+
+
+def plan_cost(plan: TariffPlan, payments_by_month: dict[str, int], cash_by_month: dict[str, Decimal],
+              amounts_by_month: dict[str, list[Decimal]] | None = None) -> Decimal:  # fmt: skip
+    """Сколько стоил бы пакет при тех же операциях: абонентская плата, платежи сверх включённых, снятие наличных.
+    Комиссия процентом считается по суммам платежей (`amounts_by_month`)."""
     total = Z
     for month in sorted(set(payments_by_month) | set(cash_by_month)):
         paid = max(0, payments_by_month.get(month, 0) - plan.free_payments)
-        total += plan.monthly_fee + plan.payment_fee * paid + q(cash_by_month.get(month, Z) * plan.cash_percent / 100)
+        if plan.payment_percent > 0 and amounts_by_month is not None:
+            fees = sum((percent_fee(plan, a) for a in amounts_by_month.get(month, [])[plan.free_payments :]), Z)
+        else:
+            fees = plan.payment_fee * paid
+        total += plan.monthly_fee + fees + q(cash_by_month.get(month, Z) * plan.cash_percent / 100)
     return q(total)
 
 

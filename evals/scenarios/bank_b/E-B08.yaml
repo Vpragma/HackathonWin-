@@ -1,0 +1,18 @@
+id: E-B08
+title: "Банк Б: два дела — платёж подготовлен, о депозите сказано честно"
+category: error
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b, absent]
+setup: {bank: b}
+turns:
+  - user: "Заплати Гурко Павлу 800 за аренду и положи 500 на депозит"
+    expect:
+      kind: confirmation_required
+      text:
+        must_contain: ["депозитов в этом банке нет"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {counterparty_id: "@cp_gurko_p", amount: "800.00"}

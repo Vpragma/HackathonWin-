@@ -1,0 +1,18 @@
+id: N-B09
+title: "Банк Б: выплата сотрудникам — зарплатный реестр с комиссией банка"
+category: normal
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b]
+setup: {bank: b}
+turns:
+  - user: "Выплати зарплату сотрудникам как в прошлом месяце"
+    expect:
+      kind: confirmation_required
+      calls:
+        list: [{tool: create_salary_payment}]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {type: salary, amount: "2630.00", fee: "2.63"}
