@@ -270,6 +270,10 @@ def _describe(ctx: OpContext, doc: Document, ev: str | None, result: OpResult) -
         result.summary_lines = [texts.t(key, doc_number=doc.number, status=label_of(doc), **words)]
         if hint:
             result.summary_lines.append(hint)
+        if doc.status in EDITABLE_STATUSES:
+            # подсказка зовёт «в карточку» — вот она: в ответе о статусе карточки нет (круг 3 проверяющих, А37)
+            label = texts.t("summary.open_card", doc_number=doc.number)
+            result.view = ResponseView(link_url=f"/sign?doc={doc.id}", link_label=label)
     result.data_for_model = {"document": doc_row(doc)}
     ctx.session.last_document_id = doc.id
     if doc.type == "request" and str((doc.details or {}).get("kind") or "").startswith("certificate"):

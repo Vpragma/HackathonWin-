@@ -89,3 +89,18 @@ def test_other_documents_keep_their_names(bank):
     for doc in bank.get("/v1/documents", params={"limit": 200}, headers=head(bank)).json()["items"]:
         if doc["type"] != "card_action":
             assert doc["title"] == bank.core.doc_title(doc["type"])
+
+
+# --- состояние документов для пульта (А33) ----------------------------------------------------------------------------------------
+@pytest.mark.security
+def test_document_states_need_the_service_key_and_carry_no_personal_data(bank):
+    doc = draft(bank, action="block", card_id=card(bank)["id"])
+    body = {"ids": [doc["id"], "doc_нет"]}
+    assert bank.post("/_service/documents/status", json=body).status_code in (401, 403, 404)
+    assert bank.post("/_service/documents/status", json=body, headers=head(bank)).status_code in (401, 403, 404)
+    got = bank.post("/_service/documents/status", json=body, headers={"X-Service-Key": TEST_SERVICE_KEY}).json()["items"]
+    assert [set(x) for x in got] == [{"id", "number", "status", "at"}]
+    assert (got[0]["id"], got[0]["number"], got[0]["status"]) == (doc["id"], doc["number"], "DRAFT")
+    bank.post(f"/v1/documents/{doc['id']}/cancel", headers={**head(bank), "Idempotency-Key": "c1"})
+    got = bank.post("/_service/documents/status", json=body, headers={"X-Service-Key": TEST_SERVICE_KEY}).json()["items"]
+    assert got[0]["status"] == "CANCELLED"

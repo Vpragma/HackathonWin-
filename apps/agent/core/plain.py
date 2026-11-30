@@ -18,7 +18,7 @@ from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
 from apps.agent import texts
-from apps.agent.core import hypo, intent, next_step, repeats, wishes
+from apps.agent.core import hypo, intent, last_paid, new_payee, next_step, repeats, wishes
 from apps.agent.core.references import spoken as S
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification
@@ -281,6 +281,8 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
     if run.view.attachment is not None or run.qa or not low:
         return False
     fresh_doc = run.session.last_ask is not None and run.turn - run.session.last_ask.turn <= 1
+    if await new_payee.go_on(run, low):
+        return run.resume_call is None  # «готово» после карточки нового получателя: платёж, который ждал её подписи
     if (done := arithmetic(run.raw_message or text)) is not None:
         expr, value = done
         shown = f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",")
@@ -355,7 +357,9 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
         return run.resume_call is None
     if hypo.do_it(run, low) or await hypo.answer(run, low):
         return False
-    if await _accounts(orch, run, low):
+    if await last_paid.answer(run, low):
+        return False
+    if await new_payee.ask(run) or await _accounts(orch, run, low):
         return True
     if run.resume_call is not None or await _plan(orch, run, low) or await repeats.as_before(orch, run, low):
         return False

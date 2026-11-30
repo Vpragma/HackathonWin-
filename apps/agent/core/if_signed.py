@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from apps.agent import texts
 from apps.agent.core.references import spoken
+from apps.agent.tools.repeats import status_day
 from apps.common.bank import EDITABLE_STATUSES, BankError, DocStatus, Document
 from apps.common.money import format_amount, format_date, format_money, q
 
@@ -25,6 +26,7 @@ IF_RE = re.compile(
     r"(?<![а-я])(?:если|кали|когда)\s+(?:\S+\s+){0,5}?" + _SIGN + r"(?![а-я])"
     r"|(?<![а-я])" + _SIGN + r"\s+(?:\S+\s+){0,4}?(?:и\s+)?(?:что|сколько)\s+(?:тогда\s+|потом\s+)?(?:будет|останется|спишется|уйдет)"
     r"|(?:после|от)\s+(?:моей\s+)?подписи\s+(?:\S+\s+){0,3}?(?:останется|спишется|будет|уйдет)"
+    r"|(?:останется|спишется|будет|уйдет)\s+(?:\S+\s+){0,3}?после\s+(?:моей\s+)?подписи"
 )
 ASK_RE = re.compile(r"(?<![а-я])(?:что|шт?о|сколько|кольки|куда|кому|как\w*|хватит|останется|спишется|уйдет)(?![а-я])")
 ALL_RE = re.compile(r"(?<![а-я])(?:все|оба|обе|усе|их)(?![а-я])")
@@ -123,7 +125,7 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
         if not open_:
             d = docs[0]
             status = texts.t_or(f"doc_status.{d.status.value}.label", d.status.value)
-            day = format_date((d.executed_at or d.created_at).date())
+            day = format_date(status_day(d))
             lines = [texts.t("if_signed.done", doc_number=d.number, status=status, date=day)]
         elif (held := [d for d in open_ if d.fraud_hold is not None and not d.fraud_hold.can_sign]) and len(open_) == len(held):
             lines = [texts.t("if_signed.held", doc_number=held[0].number), *await _lines(run, held)]

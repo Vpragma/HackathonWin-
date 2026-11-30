@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import Field
 
 from apps.agent import texts
+from apps.agent.core import purposes
 from apps.agent.core.corrections import again_purpose, without_vat_sum
 from apps.agent.core.references import spoken
 from apps.agent.llm.base import ToolCall
@@ -52,7 +53,9 @@ NAME = "repeat_payment"
 INVOICE_RE = re.compile(r"сч[её]т\w*\s*№", re.IGNORECASE)
 # не платёж контрагенту: комиссия, перевод себе, зарплата, кредит, налоги и взносы — их готовят другие операции
 NOT_PAYEE = frozenset({"bank_fee", "personal_income", "own_transfer", "salary", "loan", "tax", "fszn"})
-_SUM = r"на\s+\d[\d\s]*(?:[.,]\d{1,2})?\s*(?:byn|руб\w*|р\.?)?"
+_SUM = r"(?:(?:но|только|лишь|а|уже)\s+)*(?:на\s+)?\d[\d\s]*(?:[.,]\d{1,2})?\s*(?:byn|руб\w*|р\.?)?"
+# «…, но 90», «на 90 рублей», «только 90»: сумма нового платежа словами человека
+OTHER_SUM_RE = re.compile(r"(?<![а-я])(?:на|но|только|лишь|всего|сумм\w*)\s+(?:на\s+|сумм\w*\s+)?\d[\d\s]*(?:[.,]\d{1,2})?(?!\s*\d|[.:])")
 # «повтори последний платёж», «ещё раз прошлый перевод», «паўтары апошні плацеж» — и больше в реплике ничего
 LAST_RE = re.compile(
     r"(?:(?:пожалуйста|давай(?:те)?|ну|а|и|мне|плиз|можешь|можно|нужно|надо|хочу|теперь|тогда)[\s,]+)*"
@@ -108,24 +111,33 @@ async def route(run: Run) -> None:
     run.allowed_drafts = {NAME}
 
 
-async def _last_payment(ctx: OpContext, acc: Account, result: OpResult) -> tuple[Transaction | None, str | None]:
-    """Самый поздний платёж контрагенту. Позже него были налог или перевод себе — говорим, что их пропустили."""
+async def _last_payment(
+    ctx: OpContext, acc: Account, result: OpResult
+) -> tuple[Transaction | None, Transaction | None]:
+    """Самый поздний платёж контрагенту и платёж в бюджет, если он был позже: его пропустили, и это надо сказать. Позже
+    был перевод себе — говорим в допущениях."""
     rows, ev = await ctx.gw.tracked("list_transactions", acc.id, ctx.today - timedelta(days=repeats.HISTORY_DAYS),
                                     ctx.today, direction="debit", limit=1000)  # fmt: skip
     skipped = False
+    budget: Transaction | None = None  # позже был платёж в бюджет: говорим, почему образцом взят не он
     for t in sorted((t for t in rows if t.counterparty_id), key=lambda t: t.booked_at, reverse=True):
         if t.category in NOT_PAYEE:
             skipped = skipped or t.category != "bank_fee"
+            budget = budget or (t if t.category in ("tax", "fszn") else None)
             continue
         cp = await ctx.gw.get_counterparty(str(t.counterparty_id))
         if cp.kind == "budget":
             skipped = True
+            budget = budget or t
             continue
+        if budget is not None:
+            ctx.facts.date(texts.label("transaction_date"), budget.booked_at.date(), step=ctx.step_id, event=ev)
+            ctx.facts.money(texts.label("same_payment"), budget.amount, step=ctx.step_id, event=ev)
         if skipped:
             text = texts.t("assumptions.repeat_last", counterparty=cp.name, date=format_date(t.booked_at.date()))
             result.assumptions.append(Assumption(kind="other", text=text))
-        return t, ev
-    return None, ev
+        return t, budget
+    return None, None
 
 
 async def _by_role(ctx: OpContext) -> str | None:
@@ -141,14 +153,36 @@ async def _by_role(ctx: OpContext) -> str | None:
 
 def _said_purpose(ctx: OpContext, args: RepeatPaymentInput, name: str) -> str:
     """Назначение, которое назвал человек: ответом на вопрос, поправкой или в самой просьбе. Придуманное моделью — нет."""
-    chosen = str(ctx.session.resolved.get("purpose") or "").strip()
+    chosen = purposes.guard(str(ctx.session.resolved.get("purpose") or ""))
     if chosen or not args.purpose:
         return chosen
     from apps.agent.tools.ops.payment import _purpose_from_human
 
     said = ctx.labeler.unmask_text(str(args.purpose)).strip()
     human = [m for m in (ctx.session.human_messages or [ctx.session.message or ""]) if m and m.strip()]
-    return said if not human or _purpose_from_human(said, human, name) else ""
+    return purposes.guard(said) if not human or _purpose_from_human(said, human, name) else ""
+
+
+async def _named_amount(ctx: OpContext, raw: str | None) -> str | None:
+    """«повтори платёж бухгалтеру, но 90»: модель (или правила) сумму не передала, а человек её назвал — берём его сумму, а не
+    сумму образца. Только если она одна, стоит словами «но / на / только N» и в реплике не больше одного получателя."""
+    from apps.agent.core import intent, payees
+
+    text = ctx.session.message or ""
+    kept = _said_amount(ctx, raw)
+    if kept or ctx.session.resolved.get("amount") or re.search(r"(?<![а-я])(?:если|кали|когда|больше|меньше)(?![а-я])", spoken(text)):
+        return kept
+    clean, _ = intent.normalize_money(text, about_money=True)
+    said = {a for a in intent.user_amounts(clean) if a > 0}
+    if len(said) != 1 or not OTHER_SUM_RE.search(spoken(clean)):
+        return None
+    try:
+        book = await ctx.gw.directory()
+    except BankError:
+        return None
+    if len({c.id for m in payees.mentions(text, book) for c in m.cps}) > 1:
+        return None
+    return f"{said.pop():.2f}"
 
 
 def _said_amount(ctx: OpContext, raw: str | None) -> str | None:
@@ -166,14 +200,18 @@ def _said_amount(ctx: OpContext, raw: str | None) -> str | None:
     return raw if value is None or value in said else None
 
 
-def again(sample: str, history: list[Transaction]) -> tuple[str, str]:
-    """Назначение нового платежа по образцу: (назначение, какое допущение назвать). Ежемесячный — следующий период."""
+def again(sample: str, history: list[Transaction], today: date | None = None) -> tuple[str, str]:
+    """Назначение нового платежа по образцу: (назначение, какое допущение назвать). Ежемесячный — следующий период; если до него
+    далеко («за январь 2027» первого декабря) — без месяца: его человек не называл."""
     sample = sample.strip()
     if repeats.period_of(sample) and not INVOICE_RE.search(sample):
         shape = repeats.purpose_shape(sample)
         same = [t for t in history if repeats.purpose_shape(t.purpose or "") == shape]
         last = max(same, key=lambda t: t.booked_at).purpose if same else sample
-        return repeats.next_period(last.strip())[:210], "purpose_periodic"
+        new = repeats.next_period(last.strip())[:210]
+        if today is not None and repeats.too_early(new, today):
+            return (again_purpose(repeats.without_period(last)) or new)[:210], "purpose_periodic_plain"
+        return new, "purpose_periodic"
     text = again_purpose(sample)[:210]
     return text, "purpose_again" if text != sample else ""
 
@@ -190,11 +228,12 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
     from_history = not args.document_number and not args.template_id
     the_last = args.last and from_history and not cp_raw and not ctx.session.resolved.get("counterparty_id")
     acc: Account | OpResult | None = None
+    budget: Transaction | None = None
     if the_last:
         acc = await pick_account(ctx, args.from_account_id, Currency.BYN, NAME, result)
         if isinstance(acc, OpResult):
             return acc
-        found, _ = await _last_payment(ctx, acc, result)
+        found, budget = await _last_payment(ctx, acc, result)
         cp_raw = found.counterparty_id if found is not None else None
     if args.document_number:
         docs, _ = await ctx.gw.tracked("list_documents", limit=100)
@@ -249,7 +288,7 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
         result.fact_ids.append(f_from.id)
         result.summary_lines.append(wt("steps.repeat_from", date=format_date(sample_date),
                                        amount=money(sample_amount), purpose=sample_purpose))  # fmt: skip
-    amount = amount_of(ctx, _said_amount(ctx, args.amount), operation=NAME)
+    amount = amount_of(ctx, await _named_amount(ctx, args.amount), operation=NAME)
     if isinstance(amount, OpResult):
         return amount
     if amount is not None and sample_amount is not None and amount != sample_amount:
@@ -261,7 +300,7 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
     if said := _said_purpose(ctx, args, cp.name):
         sample_purpose = said
     elif from_history:
-        sample_purpose, why = again(sample_purpose, data[0] if data is not None else [])
+        sample_purpose, why = again(sample_purpose, data[0] if data is not None else [], ctx.today)
         if why and sample_purpose:
             text = texts.t(f"assumptions.{why}", purpose=sample_purpose)
             result.assumptions.append(Assumption(kind="other", text=text))
@@ -295,9 +334,11 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
             return found
         doc = found
     after_balance(ctx, pre, result, doc)
-    brief = texts.t("operations.repeat_payment.brief", doc_number=doc.number,
+    later = {} if budget is None else {"last_date": format_date(budget.booked_at.date()),
+                                       "last_amount": money(budget.amount)}  # fmt: skip
+    brief = texts.t("operations.repeat_payment." + ("brief_budget" if later else "brief"), doc_number=doc.number,
                     date=format_date(sample_date) if sample_date else "—", amount=money(amount),
-                    counterparty=cp.name)  # fmt: skip
+                    counterparty=cp.name, **later)  # fmt: skip
     return document_result(ctx, result, doc, brief)
 
 

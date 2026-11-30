@@ -13,7 +13,7 @@ from decimal import Decimal
 import pytest
 
 from apps.agent.tests.test_bank_caps import Stand
-from apps.agent.tools.wave2.forecast import LOAN_RE, SAID_TERM_RE, SALARY_RE, TAX_RE
+from apps.agent.tools.wave2.forecast import LOAN_RE, SAID_TERM_RE, SALARY_RE, TAX_RE, said_until
 
 D = Decimal
 MONEY_RE = re.compile(r"(−?\d[\d ]*,\d\d) BYN")
@@ -113,6 +113,18 @@ def test_said_term(text: str, term: str | None) -> None:
     assert (m.group(0) if m else None) == term
 
 
+@pytest.mark.parametrize(("text", "day"), [
+    ("прогноз остатка на 10.12.2026", "2026-12-10"), ("хватит ли до 15.12", "2026-12-15"), ("что останется к 15 декабря", "2026-12-15"),
+    ("хватит ли до 5 января", "2027-01-05"), ("хватит до пятницы?", "2026-11-27"), ("хватит ли на эту среду, к среде", "2026-11-25"),
+    ("сколько останется к концу недели", "2026-11-27"), ("через 10 дней сколько останется", "2026-12-05"), ("хватит ли на завтра", "2026-11-26"),
+    ("через неделю хватит?", "2026-12-02"), ("хватит ли до нового года", "2026-12-31"), ("хватит ли на зарплату в декабре", None),
+    ("хватит ли денег", None), ("хватит ли на 31.02.2026", None),
+])  # fmt: skip
+def test_date_named_by_the_person(text: str, day: str | None) -> None:
+    """«Прогноз на 10.12.2026» считался до конца месяца, а приписка цитировала названный день."""
+    assert said_until(text, date(2026, 11, 25)) == (date.fromisoformat(day) if day else None)
+
+
 @pytest.mark.parametrize(("text", "salary", "tax", "loan"), [
     ("хватит на зарплату", True, False, False), ("хватит ли на зп и налоги", True, True, False),
     ("ці хопіць на зарплату і падаткі", True, True, False), ("хватит на выплату сотрудникам", True, False, False),
@@ -151,6 +163,14 @@ def test_salary_draft_is_counted_once(stand: Stand) -> None:
     whole = " ".join(lines(reply.body))
     if doc is not None and doc["type"] == "salary":
         assert "(как в" not in whole and f"№ {doc['number']}" in whole, whole
+
+
+@pytest.mark.parametrize("text", ["хватит ли денег заплатить ковалёву 100?", "если заплачу ковалёву 100, хватит денег?"])
+def test_calculation_of_a_payment_is_not_contradicted_by_the_forecast(shared: Stand, text: str) -> None:
+    """«Хватит: останется 4 770,40» и тут же «Не хватит 406,40 к 30.11.2026» — два ответа на один вопрос."""
+    reply = shared.say("a", text)
+    assert reply.text.startswith("Хватит") and "Не хватит" not in " ".join(lines(reply.body)), reply.text
+    assert "forecast_balance" not in [s["operation"] for s in reply.body["steps"]]
 
 
 def test_date_of_the_salary_is_said_by_month(shared: Stand) -> None:

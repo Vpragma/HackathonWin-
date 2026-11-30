@@ -17,7 +17,7 @@ from typing import Any
 
 from apps.agent import texts
 from apps.agent.admin.code_guard import hide_codes
-from apps.agent.admin.outcome import unclear
+from apps.agent.admin.outcome import not_understood, unclear
 from apps.agent.obs.journal import Journal
 from apps.common.clock import Clock
 from apps.common.operations import RiskClass
@@ -89,19 +89,20 @@ class Stats:
             "SELECT trace_id, session_id, user, MIN(CASE WHEN event='user_message' OR event='state' THEN event_id END), "
             "MAX(CASE WHEN event='answer' THEN event_id END), MAX(CASE WHEN event='answer' THEN json_extract(body,'$.result_brief') END), "
             "MAX(CASE WHEN event='answer' THEN error_code END), "
-            "MAX(event='tool_call' AND actor='agent' AND status='ok'), MAX(event='handoff' AND tool='handoff_message') FROM events "
+            "MAX(event='tool_call' AND actor='agent' AND status='ok'), MAX(event='handoff' AND tool='handoff_message'), "
+            "MAX(CASE WHEN event='rating' THEN event_id || json_extract(body,'$.result_brief') END) FROM events "
             f"WHERE ts>=? AND {TURN} GROUP BY trace_id HAVING MAX(event='user_message')=1",
             (since,),
         )
         kinds: dict[str, int] = {}
         times: list[int] = []
         failed = 0
-        for _trace, _sess, _user, first, last, brief, code, helped, human in rows:
+        for _trace, _sess, _user, first, last, brief, code, helped, human, rated in rows:
             kind, text = split_answer(brief)
             kinds[kind or "none"] = kinds.get(kind or "none", 0) + 1
             # «Напишите, что сделать» без единой операции — не понял, хотя ответ и есть; разговор у сотрудника — не в счёт
             missed = kind == "answer" and not helped and not human and unclear(text)
-            if not kind or code in FAILED_CODES or missed:
+            if not kind or code in FAILED_CODES or missed or not_understood(kind, text) or str(rated or "").endswith("плохо"):
                 failed += 1
             if first and last:
                 times.append(max(0, (nanos(last) - nanos(first)) // 1_000_000))

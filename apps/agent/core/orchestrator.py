@@ -40,6 +40,7 @@ from apps.agent.core import (
     intent,
     missing,
     money_words,
+    new_payee,
     papers,
     payees,
     plain,
@@ -92,6 +93,7 @@ from apps.agent.tools.periods import ambiguous_phrase
 from apps.agent.tools.registry import Registry
 from apps.agent.tools.wave2 import batch_file, order_pdf
 from apps.agent.tools.wave2 import repeat as repeat_last
+from apps.agent.tools.wave2.certificate import language_fix
 from apps.common.agent_response import (
     AgentErrorCode,
     AgentResponse,
@@ -386,6 +388,7 @@ class Run:
     # ответ на вопрос о платеже из нескольких — только его вызову: остальным платежам фразы он не достаётся
     part_resolved: dict[str, dict[str, Any]] = field(default_factory=dict)
     part_text: dict[str, str] = field(default_factory=dict)  # кусок фразы, из которого этот платёж
+    keep_lines: int = 0  # сколько первых строк ответа остаются на виду: строки документов, когда их несколько (core/second.py)
     summary_notes: list[str] = field(default_factory=list)  # что сказать рядом с документами: «неоплаченных счетов нет»
     # антимошенник по черновикам хода (docs/15, раздел 5): id документа → итог; последний — в ответе
     fraud: dict[str, FraudAssessment] = field(default_factory=dict)
@@ -1178,6 +1181,7 @@ class Orchestrator:
             return
         await self._loop(run)
         await second.finish(self, run)  # «…и подскажите, сколько сейчас денег на счёте»: второй вопрос той же реплики
+        new_payee.after(run)  # карточка нового получателя готова: что будет после её подписи
         self._notes(run)
 
     @staticmethod
@@ -2028,6 +2032,8 @@ class Orchestrator:
         op_name = session.last_draft_call[2]
         if intent.counts_only(run.message):
             return None  # «скока выйдет, если поменять 100 евро в рубли» после заявки на доллары — расчёт, а не её правка
+        if op_name == "create_certificate_request" and (lang := language_fix(run.raw_message or run.message)) is not None:
+            return {"language": lang}  # «на русском» следом за справкой для визы
         message = corrections.without_questions(run.raw_message or run.message)
         if not message:
             return None  # вопрос документа не меняет: «а что за счета на 16 тысяч?» — не «исправь на 16 000»
@@ -2262,6 +2268,12 @@ class Orchestrator:
             new[next(k for k in ("product", "plan", "offer_id") if k in fields)] = fix["product"]
         elif "side" in fix and "side" in fields:
             new["side"] = fix["side"]
+        elif "language" in fix and "language" in fields:
+            new["language"] = fix["language"]
+            for key in ("date_from", "date_to"):  # период справки и для чего она — прежние
+                if (doc.details or {}).get(key):
+                    run.view.resolved[key] = doc.details[key]
+            run.view.resolved["certificate_for"] = str((doc.details or {}).get("comment") or "")
         elif "when" in fix and "when" in fields:
             new["when"] = str(fix["when"])
             new.pop("remind_on", None)
@@ -3052,7 +3064,7 @@ class Orchestrator:
             if not isinstance(raw, str) or not raw.strip() or raw in run.session.known_counterparties:
                 continue
             said = run.session.labeler.unmask_text(raw).strip()
-            if nobody_named(run.raw_message or run.message, said) and not any(said in (c.id, c.name, c.short_name) for c in run.book or []):
+            if nobody_named(run.raw_message or run.message, said) and not any(said in (c.id, c.name) for c in run.book or []):
                 drop.append(key)
         if not drop:
             return call
@@ -3772,8 +3784,8 @@ class Orchestrator:
             result.summary_lines = [said]
         if result.shown and result.document is None:
             run.shown = list(result.shown)  # строки последнего чтения: на них человек сошлётся в следующей реплике
-        if result.view is not None and result.document is None:
-            run.layout = _merge_views(run.layout, result.view)
+        if result.view is not None and (result.document is None or name == "create_certificate_request"):
+            run.layout = _merge_views(run.layout, result.view)  # у справки — кнопка «Русский» рядом с карточкой
         if result.keep_template:
             run.keep_template = True
         if result.summary_lines:
@@ -4182,6 +4194,8 @@ class Orchestrator:
                     shaped, fixed = answer_rules.apply(summary, kind, ops)
             elif answer_rules.too_long(summary, kind, ops):
                 limit = answer_rules.line_limit(kind, ops)
+                if run.keep_lines:
+                    limit = max(limit, answer_rules.visual_lines("\n".join(run.summary_lines[: run.keep_lines])))
                 head, rest = answer_rules.split_head(summary, limit)
                 fixed = [f"шаблон длиннее предела: строк {answer_rules.visual_lines(summary)} при {limit}"]
                 if rest and kind in ("answer", "confirmation_required"):

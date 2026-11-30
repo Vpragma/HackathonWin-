@@ -89,8 +89,8 @@ def _check(code: str, result: str, fact_ids: list[str] | None = None, **values: 
 def _reduce_payload(amount: Decimal, cp: Counterparty, purpose: str, account: Account) -> dict[str, str]:
     """Кнопка «Подготовить платёж на …»: кому, за что и с какого счёта — из этого же платежа. Получатель и назначение могли
     быть ответами на вопросы, в словах исходной просьбы их нет (круг проверяющих 3, С8)."""
-    return {"action": "reduce_amount", "amount": f"{amount:.2f}", "counterparty_id": cp.id, "purpose": purpose[:210],
-            "from_account_id": account.id}  # fmt: skip
+    out = {"action": "reduce_amount", "amount": f"{amount:.2f}", "counterparty_id": cp.id, "from_account_id": account.id}
+    return {**out, "purpose": purpose[:210]} if purpose else out  # «за что» ещё не сказано — кнопка его не придумывает
 
 
 async def _own_payee(ctx: OpContext, raw: str | None, chosen: str) -> str:
@@ -914,6 +914,12 @@ async def _say_what_was_guessed(ctx: OpContext, cp: Counterparty, amount: Decima
         result.assumptions.append(Assumption(kind="other", text=text))
 
 
+def _asks_fee(message: str | None) -> bool:
+    from apps.agent.core import intent
+
+    return bool(intent.FEE_ASK_RE.search(intent.spoken(message or "")))
+
+
 async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) -> OpResult:
     await ctx.begin_phase("get_requisites")
     cp = await _resolve_counterparty(ctx, args.counterparty_id)
@@ -1090,20 +1096,13 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         result.assumptions.append(
             Assumption(kind="other", text=texts.t("assumptions.purpose_own", purpose=purpose))
         )
-    if not purpose:
-        return OpResult(
-            status="clarification",
-            brief=texts.t("clarify.purpose.question"),
-            clarification=Clarification(
-                topic="purpose",
-                question=texts.t("clarify.purpose.question"),
-                reason=texts.t("clarify.purpose.why"),
-                options=await purpose_options(ctx, cp, account.id, args.obligation_hint),
-                operation="create_payment_draft",
-            ),
-        )
+    ask_purpose = not purpose
+    if ask_purpose:
+        # за что платёж, ещё не сказано — но сначала деньги: не хватает — говорим сразу, а не после вопроса «за что?»
+        purpose = texts.t("purpose_templates.own")
     purpose = ctx.labeler.unmask_text(purpose)
-    await _say_what_was_guessed(ctx, cp, amount, result)
+    if not ask_purpose:
+        await _say_what_was_guessed(ctx, cp, amount, result)
 
     draft = PaymentDraftInput(
         from_account_id=account.id,
@@ -1131,6 +1130,9 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         "account": account.title,
         "counterparty": cp.name,
     }
+    if pre.fee_known and pre.fee == 0 and _asks_fee(ctx.session.message):
+        # «…какая комиссия?»: нулевая в строке «сумма + комиссия» не видна — называем прямо
+        result.summary_lines.append(texts.t("step_results.fee_zero", fee=money["fee"]))
     result.checks.append(_check("amount_positive", "passed", [f_amount.id]))
     # сверка со счётом — раньше остатка: при отказе «не хватает денег» человек всё равно видит, что сумма не как в счёте
     if invoice_check is not None:
@@ -1189,9 +1191,21 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             info.why = texts.t("error_parts.no_money_no_fee", **values)
         for opt in info.next:
             if opt.id == "reduce_amount" and options_ok:
-                opt.payload = _reduce_payload(max_amount, cp, purpose, account)
+                opt.payload = _reduce_payload(max_amount, cp, "" if ask_purpose else purpose, account)
         info.next = [o for o in info.next if o.id != "reduce_amount" or options_ok]
         return OpResult(status="error", checks=result.checks, error=info, fact_ids=[f_short.id])
+    if ask_purpose:
+        return OpResult(
+            status="clarification",
+            brief=texts.t("clarify.purpose.question"),
+            clarification=Clarification(
+                topic="purpose",
+                question=texts.t("clarify.purpose.question"),
+                reason=texts.t("clarify.purpose.why"),
+                options=await purpose_options(ctx, cp, account.id, args.obligation_hint),
+                operation="create_payment_draft",
+            ),
+        )
     ids = [f.id for f in (f_avail, f_total) if f is not None]
     result.checks.append(enough_check(ctx, pre.available, pre.total_debit, ids, fee_known=pre.fee_known))
     await ctx.end_phase(result.checks[-1].text)

@@ -24,10 +24,11 @@ def shared(tmp_path_factory) -> Iterator[Stand]:  # noqa: ANN001
 
 
 @pytest.fixture
-def stand(tmp_path) -> Iterator[Stand]:  # noqa: ANN001
-    s = Stand(str(tmp_path))
-    with s.agent, s.banks["a"], s.banks["b"]:
-        yield s
+def stand(shared: Stand) -> Iterator[Stand]:
+    """Общий на файл стенд: разговор у каждого теста свой, суммы разные, чтобы документы не считались повторами."""
+    shared.spy.script = []
+    yield shared
+    shared.spy.script = []
 
 
 # --- Н6: спросил, хватит ли, — выписал платёж -------------------------------------------------------------------------------------
@@ -148,7 +149,7 @@ def test_guard_keeps_a_good_purpose(purpose: str) -> None:
 
 
 def _purpose(reply) -> str:  # noqa: ANN001
-    return str((reply.doc.get("fields") or {}).get("purpose") or reply.doc.get("purpose") or reply.doc.get("details", {}).get("purpose"))
+    return str((reply.doc.get("fields") or {}).get("purpose") or "")
 
 
 @pytest.mark.parametrize(("text", "kept"), [
@@ -233,14 +234,14 @@ def test_usual_sum_takes_the_usual_purpose_without_a_future_month(stand: Stand) 
     assert any("Назначение" in a for a in reply.assumptions), reply.assumptions
 
 
-@pytest.mark.parametrize("text", ["заплати ковалёву 111 как обычно", "заплати ковалёву 111 за аренду", "заплати ковалёву 111, за то же, что и раньше"])
+@pytest.mark.parametrize("text", ["заплати ковалёву 112 как обычно", "заплати ковалёву 113 за аренду", "заплати ковалёву 114, за то же, что и раньше"])
 def test_reference_to_the_past_is_enough(stand: Stand, text: str) -> None:
     reply = stand.say("a", text)
     assert reply.kind == "confirmation_required" and "ренд" in _purpose(reply), reply.text
 
 
 def test_chosen_purpose_is_the_previous_one(stand: Stand) -> None:
-    asked = stand.say("a", "заплати ковалёву 111")
+    asked = stand.say("a", "заплати ковалёву 115")
     done = stand.say("a", "1", session=asked.body["session_id"])
     assert done.kind == "confirmation_required" and "Аренда" in _purpose(done) and "январь" not in _purpose(done), done.text
 
@@ -283,12 +284,12 @@ def test_rule_about_the_balance_is_not_a_calculation(shared: Stand) -> None:
 
 
 # --- проверяющий А: расчёт посреди разговора (А3, А15, А16, А21, А23, А26) ---------------------------------------------------------------
-@pytest.mark.parametrize("ask", [
+@pytest.mark.parametrize(("n", "ask"), list(enumerate((
     "скока выйдет если поменять 100 евро в рубли", "сколько будет, если продать 100 евро?", "а если 100 евро?", "какая комиссия за такую покупку?", "сколько получу, если продам 50 долларов",
-])  # fmt: skip
-def test_calculation_never_touches_the_order(stand: Stand, ask: str) -> None:
+))))  # fmt: skip
+def test_calculation_never_touches_the_order(stand: Stand, n: int, ask: str) -> None:
     """А3 (а): вопрос-расчёт документа не создаёт и прежний не отменяет — есть документ в разговоре или нет."""
-    first = stand.say("a", "купи 50 долларов")
+    first = stand.say("a", f"купи {51 + n} долларов")
     assert first.doc is not None and first.doc["type"] == "fx_order", first.text
     before = stand.documents("a")
     reply = stand.say("a", ask, session=first.body["session_id"])
@@ -306,7 +307,7 @@ def test_what_only_counts(text: str, only: bool) -> None:
 
 
 def test_correction_of_the_order_still_works(stand: Stand) -> None:
-    first = stand.say("a", "купи 50 долларов")
+    first = stand.say("a", "купи 60 долларов")
     second = stand.say("a", "нет, лучше 70", session=first.body["session_id"])
     assert second.kind == "confirmation_required" and "70,00" in second.text.replace(" ", " "), second.text
 

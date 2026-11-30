@@ -302,7 +302,9 @@ export function SecuritySection() {
 /** Вход гостей сайта: одна кнопка на оба банка. Дома гостей нет — нет и панели. */
 function GuestEntryPanel({ allowed }: { allowed: boolean }) {
   const desk = useDesk();
-  const state = useLoad(() => desk.api.guestEntry().catch(() => null), [], 10000);
+  // дома гостей нет — и спрашивать о них раз в десять секунд незачем: в консоли копились 404 (круг 3, С18)
+  const site = desk.header.public === true;
+  const state = useLoad(async () => (site ? await desk.api.guestEntry().catch(() => null) : null), [site], site ? 10000 : 0);
   const action = useAction();
   const now = state.data;
   if (!now) return null;
