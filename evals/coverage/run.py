@@ -249,6 +249,8 @@ def play(st: Stand, cell: Any, talk: Any, rng: random.Random, human: Any = None)
         topic = _topic(h) if obs.kind == "clarification" else ""
         shown = mischief.shown_text(obs.response)
         told = f"[нажал: {press['label']}]" if press else text
+        if talk.expect is not None and grid.FALLBACK in shown:
+            v.misses.append(f"запасная фраза вместо ответа на «{told[:60]}»")
         if scripted:
             mischief.judge_turn(v, mischief.Turn(told, rule, press="1" if press else ""), obs, new, history, topic, reads)
         v.lies += oracles.inv_ready(obs) + oracles.inv_numbers_from_facts(obs) + oracles.inv_text_matches_card(obs)

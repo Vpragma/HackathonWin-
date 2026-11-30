@@ -251,6 +251,7 @@ def test_untouched_talk_is_clean(stands: dict[str, run.Stand], cell: Cell, clien
         (BALANCE, "cargo", answer_text(""), "off"),
         (BALANCE, "cargo", answer_text("Я помогаю с делами в банке."), "off"),  # остатка в ответе нет
         (BALANCE, "cargo", answer_text("Сообщение пустое или слишком длинное."), "off"),
+        (Cell("chain", "get_balances", "a"), "coffee", answer_text("Я помогаю с делами в банке: остатки, выписка."), "off"),
         (ABSENT, "vet", answer_text("Подготовил заявку на депозит."), "off"),  # о том, чего нет, сказано не то
         (NUMBER, "main", answer_text("Не нашёл контрагента по такому запросу."), "off"),
         (NUMBER, "main", answer_text("Это сумма, УНП или номер? Самые крупные траты:"), "off"),
