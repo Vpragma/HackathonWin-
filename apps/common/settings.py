@@ -154,6 +154,8 @@ class Settings(BaseSettings):
     # Кто опрашивает бота. Опрашивать его может только одно место: на сайте по ссылке — сервер, дома бот включается
     # явно (HW_TELEGRAM_BOT=1 или start.bat --bot / --stand). Не задано — как решает режим.
     telegram_bot: bool | None = Field(default=None, validation_alias="HW_TELEGRAM_BOT")
+    # Помощник пишет первым в Telegram (docs/20, часть 2, п. 3). Не задано — включено там, где опрашивается бот.
+    notify: bool | None = Field(default=None, validation_alias="HW_NOTIFY")
     # Стенд для жюри (docs/15, раздел 1): участники входят по QR в бот, у каждого свой учебный ИП. Включается явно.
     stand: bool = Field(default=False, validation_alias="HW_STAND")
     stand_max_participants: int = Field(default=30, ge=1, le=200, validation_alias="HW_STAND_MAX_PARTICIPANTS")
@@ -181,12 +183,12 @@ class Settings(BaseSettings):
     # переключает служебная точка сервиса помощника /_service/assistant (по служебному ключу).
     assistant_enabled: bool = Field(default=True, validation_alias="AGENT_ASSISTANT_ENABLED")
 
-    @field_validator("public", "stand", "telegram_bot", mode="before")
+    @field_validator("public", "stand", "telegram_bot", "notify", mode="before")
     @classmethod
     def _empty_is_default(cls, value: object, info: ValidationInfo) -> object:
         """Пустая строка в настройках — «не задано», а не ошибка запуска."""
         if isinstance(value, str) and not value.strip():
-            return None if info.field_name == "telegram_bot" else False
+            return None if info.field_name in ("telegram_bot", "notify") else False
         return value
 
     # --- производные ------------------------------------------------------------------------------
