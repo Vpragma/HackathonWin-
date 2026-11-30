@@ -197,6 +197,7 @@ async def stopped(orch: Orchestrator, run: Run) -> bool:
         named = {calls[0].name} & set(absent)
     elif drafts:
         named = drafts if drafts <= set(absent) else _only_wish(run, absent, drafts)
+        named = named or await _about_absent(run, absent, drafts)
     elif run.expected is None:
         probe = await bank_rules._rules_pick(orch, run)
         named = {probe} & set(absent) if probe else _topic_ops(run, absent)
@@ -218,6 +219,35 @@ def _only_wish(run: Run, absent: dict[str, BankFeature], drafts: set[str]) -> se
         return _topic_ops(run, absent) if TARGET_RE.search(low) else set()
     asked = wishes.wished(run.raw_message or run.message) & drafts
     return asked if asked <= set(absent) else set()
+
+
+OWN_OBJECT_RE = re.compile(
+    r"(?<![а-я])(?:на|с|со)\s+(?:мой\s+|наш\s+|расчетн\w*\s+|текущ\w*\s+)*(?:счет|рахунак)|(?<![а-я])(?:бабк|деньг|остат|сумм|его|ее|их|одним|досрочн)"
+)
+
+
+async def _about_absent(run: Run, absent: dict[str, BankFeature], drafts: set[str]) -> set[str]:
+    """«Закинуть бабки на депозит», «нужен кредит, закиньте 5 000 на счёт», «хочу закрыть его досрочно одним платежом»: речь
+    только о том, чего в банке нет, получатель не назван — глагол платежа тут про сам продукт."""
+    if not drafts & set(absent) or drafts - set(absent) - {"create_payment_draft", "create_own_transfer"}:
+        return set()
+    low = english.low_of(run.message)
+    topics = {key for key, rx in TOPICS.items() if re.search(rx, low)}
+    if len(topics) != 1 or not any(f.key in topics for f in absent.values()) or intent.NEW_IBAN_RE.search(run.message.upper()):
+        return set()
+    topic = TOPICS[next(iter(topics))]
+    for part in intent.clauses(low):
+        pays = PAY_WORDS_RE.search(part) or re.search(r"(?<![а-я])(?:за|с|пере|под)?кин(?:у|ь)", part)
+        if pays and not re.search(r"(?<![а-я])(?:на|во?|под|по)\s+(?:\S+\s+){0,2}?(?:" + topic + r")\w{0,3}(?![а-я])", part) and not OWN_OBJECT_RE.search(part):
+            return set()  # «…и заплати за свет 50» — второе дело
+    from apps.agent.core import payees
+
+    try:
+        if payees.mentions(run.message, await payees.book(run)):
+            return set()
+    except BankError:
+        return set()
+    return {name for name, f in absent.items() if f.key in topics}
 
 
 def _topic_ops(run: Run, absent: dict[str, BankFeature]) -> set[str]:
