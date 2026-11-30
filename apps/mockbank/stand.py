@@ -69,7 +69,10 @@ def copy_main(core: BankCore, *, profile: str, tail: str, display: str, full: st
             return existing
         main = core.client_by_profile("main")
         objs = owned(core, {main.id})
-        mapping: dict[str, str] = {main.id: f"cl_{profile}"}
+        # УНП главного клиента — в его личной карте и в плательщике документов: у копии он свой. Иначе «личная карта не
+        # найдена»: «скинь мне денег» → «100» → «ничего не нашёл» (круг живых проверяющих, снимок 7)
+        unp = rq.next_unp(f"{unp_seed:08d}")
+        mapping: dict[str, str] = {main.id: f"cl_{profile}", main.unp: unp}
         for kind, o in objs:
             obj_id = getattr(o, "id", None)
             if obj_id:
@@ -81,7 +84,7 @@ def copy_main(core: BankCore, *, profile: str, tail: str, display: str, full: st
         client.profile = profile
         client.display_name = display
         client.full_name = full
-        client.unp = rq.next_unp(f"{unp_seed:08d}")
+        client.unp = unp
         core.add("clients", client)
         for kind, o in objs:
             core.add(kind, _remap(o, mapping))
