@@ -71,7 +71,7 @@ def test_row_matches_the_registry(no: int) -> None:
 def test_every_operation_has_a_row() -> None:
     """Новую операцию по ТЗ, сделанную заготовкой, вписывают в столбец «Из ТЗ» в день ТЗ — тест её не ждёт."""
     made = {m.no for m in new_operation.made_operations(ROOT)}
-    assert sorted(no for no in REGISTRY if no <= 48 and no not in made and no not in ROWS) == []
+    assert sorted(no for no in REGISTRY if no <= 50 and no not in made and no not in ROWS) == []
 
 
 def test_ready_descriptions_are_all_in_the_map() -> None:
