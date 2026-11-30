@@ -13,6 +13,7 @@ import re
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
+from apps.agent import texts
 from apps.agent.core import intent, payees
 from apps.agent.llm.base import ToolCall
 from apps.common.bank import BankError
@@ -45,14 +46,16 @@ async def _currency_balance(run: Run, code: str) -> Decimal | None:
 
 async def answer(run: Run, low: str) -> bool:
     """Расчёт по вопросу «а если»: True — операция чтения выбрана кодом. Прямая просьба рядом — обычный путь."""
-    hypo = bool(intent.HYPO_RE.search(low)) or (bool(IF_RE.search(low)) and bool(HOW_MUCH_RE.search(low)))
+    fee = intent.fee_question(low)
+    offer = bool(OFFER_ASK_RE.search(low)) and bool(DEPOSIT_TALK_RE.search(low))
+    hypo = fee or offer or bool(intent.HYPO_RE.search(low)) or (bool(IF_RE.search(low)) and bool(HOW_MUCH_RE.search(low)))
     if not hypo or ORDER_RE.search(low) or run.view.attachment is not None or run.resume_call is not None:
         return False
     amounts = list(dict.fromkeys(a for a in intent.user_amounts(run.message) if a > 0))
     if len(amounts) > 1 or run.view.unsure_amount is not None:
         return False
     try:
-        args = await _args(run, low, amounts[0] if amounts else None)
+        args = await _args(run, low, amounts[0] if amounts else None, fee=fee, offer=offer)
     except BankError:
         return False
     if args is None:
@@ -76,6 +79,8 @@ DO_IT_RE = re.compile(
 
 def _draft(name: str, args: dict) -> tuple[str, dict] | None:
     """Какой документ готовить, если человек скажет «подготовь»: та же сумма, тот же получатель."""
+    if "topic" in args:
+        return None  # ответили тарифом: ни суммы, ни получателя в расчёте не было
     if name == "get_fx_rates":
         return "create_fx_order", {"currency": args["currency"], "side": args["side"], "amount": args["amount"]}
     if args["about"] == "deposit":
@@ -98,7 +103,18 @@ def do_it(run: Run, low: str) -> bool:
     return True
 
 
-async def _args(run: Run, low: str, amount: Decimal | None) -> tuple[str, dict] | None:
+OTHER_BANK_RE = re.compile(r"(?<![а-я])(?:друг(?:ой|ом|ого|им|ие)|чуж(?:ой|ом|ого|им)|инш(?:ы|ага|ым))\s+банк")
+
+
+# «что можете предложить», «якія ў вас умовы», «что посоветуете» — вопрос об условиях
+OFFER_ASK_RE = re.compile(
+    r"(?<![а-я])(?:что|чем|что-нибудь|што|какие|какой|какое|якия|яки|якое)\s+(?:[^\s.!?]+\s+){0,4}?(?:предлож\w*|предлага\w*|прапан\w*|посовет\w*|порекоменд\w*|параи\w*|услови\w*|умов\w*|вариант\w*|варыянт\w*)"
+    r"|(?<![а-я])(?:предлож(?:и|ите)|прапануй(?:це)?|посовету(?:й|йте))(?![а-я])"
+)
+DEPOSIT_TALK_RE = re.compile(r"(?<![а-я])(?:депозит\w*|вклад(?!ыш)\w*|дэпазит\w*|под\s*процент\w*|пад\s*працэнт\w*)")
+
+
+async def _args(run: Run, low: str, amount: Decimal | None, *, fee: bool = False, offer: bool = False) -> tuple[str, dict] | None:
     code = "USD" if DOLLAR_RE.search(low) else "EUR" if EURO_RE.search(low) else None
     if code is not None and (SELL_RE.search(low) or BUY_RE.search(low)):
         side = "buy" if BUY_RE.search(low) and not SELL_RE.search(low) else "sell"
@@ -108,11 +124,14 @@ async def _args(run: Run, low: str, amount: Decimal | None) -> tuple[str, dict] 
     if amount is None or FULL_LOAN_RE.search(low):
         return None
     said = {"amount": f"{amount:.2f}", "term": (run.raw_message or run.message)[:200]}
-    if DEPOSIT_RE.search(low) and not re.search(r"(?<![а-я])кредит", low):
+    if (offer or DEPOSIT_RE.search(low)) and not re.search(r"(?<![а-я])кредит", low):
         return "get_tariffs_and_limits", {"about": "deposit", **said}
     if CREDIT_RE.search(low) and (MONTHLY_RE.search(low) or re.search(r"(?<![а-я])(?:кредит|крэдыт)", low)):
         return "get_tariffs_and_limits", {"about": "credit", **said}
-    if PAY_RE.search(low):
+    if fee and OTHER_BANK_RE.search(low):
+        # «…ковалёву в другой банк, сколько вы берёте за такой перевод» — тариф другого банка, а не расчёт по справочнику
+        return "get_tariffs_and_limits", {"topic": texts.t("plain.fee_other_bank"), "include_limits": False}
+    if PAY_RE.search(low) or fee:
         found = {c.id: c for m in payees.mentions(run.message, await payees.book(run)) for c in m.cps}
         if len(found) == 1:
             return "get_tariffs_and_limits", {"about": "payment", "amount": said["amount"], "counterparty_id": next(iter(found))}

@@ -132,11 +132,18 @@ SAD_RE = re.compile(
 NO_MONEY_RE = re.compile(r"(?<![а-я])(?:денег\s+(?:совсем\s+|больше\s+|вообще\s+)?нет(?:у)?|нет(?:у)?\s+(?:совсем\s+)?денег|без\s+денег|грошай\s+няма|няма\s+грошай|жить\s+не\s+на\s+что|на\s+нуле|банкрот|разор)")
 # --- кривой счёт ---------------------------------------------------------------------------------------------------------
 NEW_PAYEE_RE = re.compile(
-    r"(?<![а-я])(?:созда(?:й|ть|йте)|добав(?:ь|ить|ьте)|завед(?:и|ите)|завести|внес(?:и|ти)|дадай\w*|завядзи\w*|нов\w+)\s+(?:\S+\s+){0,2}?(?:контрагент|получател|поставщик|пастаушчык|атрымальник|справочник)"
+    r"(?<![а-я])(?:созда(?:й|ть|йте)|добав(?:ь|ить|ьте)?(?![а-я])|завед(?:и|ите)|завести|внес(?:и|ти)|дадай\w*|завядзи\w*|нов\w+)\s+(?:\S+\s+){0,2}?(?:контрагент|получател|поставщик|пастаушчык|атрымальник|справочник)"
 )
 # слитно или четвёрками: «BE10 0015 9490 3504»; число после счёта («… 100 рублей») — сумма, а не хвост счёта
 ACCOUNT_RE = re.compile(
     r"(?<![A-Za-zА-Яа-я0-9])([A-Z]{2}\d{2}(?:[A-Z0-9]{8,30}|(?: [A-Z0-9]{4}){1,7}(?: [A-Z0-9]{1,3}(?!\s*(?:руб|р(?![а-я])|byn|usd|eur|долл|евро|бакс|\$|€)))?)|[A-Z]{2} ?\d{8,30})(?![A-Za-z0-9])",
+)
+NUMBER_WORD_RE = re.compile(
+    r"(?<![а-я])(?:ноль|нуль|один|одна|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|[а-я]{2,8}надцать|двадцать|тридцать|сорок|[а-я]{4,6}десят|девяносто|сто|двести|триста|"
+    r"четыреста|[а-я]{4,6}сот)(?![а-я])"
+)
+FORM_NAME_RE = re.compile(
+    r"(?<![А-Яа-яЁёA-Za-z])(?P<name>(?:ООО|ОАО|ЗАО|ОДО|ЧУП|ЧТУП|ЧУО|УП|ИП)\s+(?:[«\"„][^»\"“]{2,80}[»\"“]|[А-ЯЁ][\w-]+(?:\s+[А-ЯЁ][\w-]+){0,2}))"
 )
 FIND_RE = re.compile(r"^(?:найди|найти|поищи|поиск|есть\s+ли|покажи)\s+(?:мне\s+|у\s+меня\s+|в\s+справочнике\s+|среди\s+\S+\s+){0,3}(?:(?:у\s+меня\s+)?(?:контрагент\w*|получател\w*|поставщик\w*|фирм\w*|компани\w*)\s+)?(?P<who>.{3,60}?)[\s?.!]*$")
 NAME_RE = re.compile(r"(?i)(?:контрагент\w*|получател\w*|поставщик\w*|пастаушчык\w*|атрымальник\w*)[\s:—-]+(?P<name>.+?)(?=[\s,;:—-]*(?:унп|упн|сч[её]т|р/с|рахун|iban|by\d{2}|бик|$))")
@@ -562,9 +569,10 @@ async def _accounts(orch: Orchestrator, run: Run, low: str) -> bool:
     pays = bool(intent.user_amounts(text)) or wishes.pay_clause(low) or bool(FOREIGN_MONEY_RE.search(text))
     if new and account and not wrong and not re.search(r"(?<![а-я])(?:переве|оплат|заплат|скин|отправ)", low):
         # реквизиты продиктованы целиком: карточку нового контрагента готовит операция, проверяет банк, подписывает человек
-        name = NAME_RE.search(text)
+        formed = FORM_NAME_RE.search(text)
+        name = formed or NAME_RE.search(text)
         unp = re.search(r"(?<!\d)\d{9}(?!\d)", text.replace(m.group(1), " "))  # type: ignore[union-attr]
-        args = {"iban": account, "name": (name.group("name") if name else "").strip(" ,.«»\"") or None, "unp": unp.group(0) if unp else None}
+        args = {"iban": account, "name": formed.group("name") if formed else (name.group("name") if name else "").strip(" ,.«»\"") or None, "unp": unp.group(0) if unp else None}
         run.allowed_drafts = {"create_counterparty"}
         run.resume_call = ToolCall(id=f"code_{run.turn}", name="create_counterparty", arguments={k: v for k, v in args.items() if v})
         return False
@@ -583,7 +591,8 @@ async def _accounts(orch: Orchestrator, run: Run, low: str) -> bool:
     ask = texts.t("plain.ask_payee" if new or not pays else "plain.ask_payment")
     run.allowed_drafts = set()
     if not problems:
-        run.summary_lines = [texts.t("plain.new_payee")]
+        spelled = not account and len(NUMBER_WORD_RE.findall(low)) >= 6 and re.search(r"(?<![а-я])(?:унп|сч[её]т|рахун|iban)", low)
+        run.summary_lines = [texts.t("plain.new_payee_words" if spelled else "plain.new_payee")]
     else:
         run.summary_lines = [texts.t("plain.obstacles_one", what=problems[0]) if len(problems) == 1 else texts.t("plain.obstacles"), ask]
         if len(problems) > 1 and run.request.channel == "web":

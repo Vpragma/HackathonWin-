@@ -516,7 +516,7 @@ class Orchestrator:
         )
         gw = JournaledGateway(inner, log, backoff_s=self.read_backoff_s)
         await bank_caps.attach(self, gw, inner, ident.bank or None)  # что умеет банк — от его переходника
-        raw_message = intent.redact_codes((req.message or "").strip())
+        raw_message = intent.fix_accounts(intent.redact_codes((req.message or "").strip()))
         # «pfgkfnb rjdfk`de 300» — русские слова не в той раскладке: читаем их так, как человек их набирал
         if not intent.translit_like(raw_message):
             raw_message = intent.fix_layout(raw_message)
