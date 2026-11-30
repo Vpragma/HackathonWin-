@@ -55,7 +55,9 @@ class Ask:
     fixed_expect: Expect | None = None
 
     def asking(self, **kw: Any) -> Rule:
-        return Rule(docs=(), search=True, data=ANY, kinds=("clarification",), about=self.about, **kw)
+        """Помощник спрашивает. Модель иногда спрашивает обычным ответом («Какого получателя показать?») или сразу отвечает за
+        разумный период — это не ошибка: судят, чем кончилось дело. Запасная фраза — не вопрос и не ответ."""
+        return Rule(docs=(), search=True, data=ANY, kinds=("clarification", "answer"), about=self.about, **{"never": FALLBACK, **kw})
 
     def answering(self, **kw: Any) -> Rule:
         return Rule(docs=self.docs, search=True, data=ANY, **({"kinds": ("answer",)} if not self.docs and self.expect.kind == "answer" else {}), **kw)
@@ -122,7 +124,8 @@ def ask_of(ctx: Ctx) -> Ask:
     docs = (str(d.expect.doc["type"]),) if d.expect.doc.get("type") else ()
     expect = replace(d.expect, questions=max(1, d.expect.questions))
     fixed, fixed_expect = fixed_answer(ctx, d, part, expect)
-    return Ask((say or d.phrase([pid])).format(currency=currency), part.answer, expect, d.phrase(), docs, ABOUT.get(pid, ""), d, fixed, fixed_expect)
+    about = ABOUT.get(pid, "") + (r"|валют|доллар|евро|чего" if op == "create_fx_order" else "")  # «купи 50» — сумма есть, нет валюты
+    return Ask((say or d.phrase([pid])).format(currency=currency), part.answer, expect, d.phrase(), docs, about, d, fixed, fixed_expect)
 
 
 def fixed_answer(ctx: Ctx, d: Deed, part: Part, expect: Expect) -> tuple[str, Expect | None]:
