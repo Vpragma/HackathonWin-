@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Iterator
 from datetime import date
 from decimal import Decimal
@@ -18,7 +19,7 @@ from apps.agent.core.references import spoken
 from apps.agent.privacy.labeler import Labeler
 from apps.agent.tests.test_bank_caps import Stand
 from apps.agent.tools.ops.counterparty import BARE_PAY_RE, asked_for_payee
-from apps.agent.tools.ops.payment import ALL_MONEY_RE, _amount_problem, _thing_not_money
+from apps.agent.tools.ops.payment import ALL_MONEY_RE, _amount_problem, _amounts_to_choose, _thing_not_money
 from apps.agent.tools.ops.transactions import category_code
 from apps.agent.tools.wave2.common import named_target
 from apps.agent.tools.wave2.forecast import ENOUGH_RE, SPEND_RE
@@ -198,6 +199,7 @@ def test_clear_sum_stays_a_sum(words: str, amount: str) -> None:
     ("заплати ковалёву не больше 300", True), ("заплати ковалёву от 300 до 500", True), ("заплати ковалёву примерно 300", True), ("кинь ковалёву в два раза больше чем 300", True),
     ("заплати ковалёву 300, если комиссия не больше 5", False), ("покажи все траты больше 1000 за ноябрь", False), ("переспрашивай, если платёж больше 5000", False),
     ("оплати счета, оставь не меньше 2000", False), ("нет, на 20 меньше", False),
+    ("заплати ковалёву за склад 16а", False), ("заплати ковалёву по договору 12/34", False),  # номер места и бумаги
 ])  # fmt: skip
 def test_bounds_are_a_sum_only_in_a_search(text: str, asks: bool) -> None:
     """«Не больше 300», «от 300 до 500», «примерно 300» в платеже — вопрос; в поиске, правиле и остатке — условие."""
@@ -207,9 +209,12 @@ def test_bounds_are_a_sum_only_in_a_search(text: str, asks: bool) -> None:
 
 @pytest.mark.parametrize(("text", "thing"), [
     ("переведи ковалёву 300 саморезов", "300 саморезов"), ("300 хрюшек ковалёву", "300 хрюшек"),
+    ("стройдреву 868 рбулей за плиты", ""), ("стройдреву 576 рблей за плиты", ""), ("стройдреву 576 рубей", ""),
     ("переведи 300 ковалёв", ""), ("ковалёву 300 рублей за 5 саморезов", ""), ("стеклодекору 415,60 зеркал", ""), ("ростку 300 за кружок", ""),
 ])  # fmt: skip
 def test_number_of_things_is_not_money(text: str, thing: str) -> None:
+    assert _amounts_to_choose("заплати ковалёву по договору 12/34 300 рублей") == []
+    assert _amounts_to_choose("заплати ковалёву 800 или 900") == [D("800.00"), D("900.00")]
     from types import SimpleNamespace
 
     from apps.agent.tests.test_namesakes import _cp
@@ -275,6 +280,52 @@ def test_everyday_words_are_not_typos_of_names() -> None:
 ])  # fmt: skip
 def test_aside_before_a_question_is_a_new_request(text: str, new: bool) -> None:
     assert intent.new_request(text, free_topic=True) is new
+
+
+@pytest.mark.parametrize("unit", ["1", "1 ", "9 999 ", "1.1,", "1+", "миллион ", "1а ", "от 1 до ", "минус 1 ", "да ну ", "просто ", "AB12 3456 "])
+def test_rules_are_fast_on_a_long_message(unit: str) -> None:
+    """Четыре тысячи знаков чисел и слов подряд: разбор не зависает (у прежних выражений время росло как степень длины)."""
+    text = (unit * (4000 // len(unit) + 1))[:4000]
+    began = time.perf_counter()
+    intent.user_amounts(text)
+    intent.odd_number(text)
+    plain.arithmetic(text)
+    for name in dir(plain):
+        if name.endswith("_RE"):
+            getattr(plain, name).search(text)
+    assert time.perf_counter() - began < 5
+
+
+@pytest.mark.parametrize(("said", "args", "unsaid"), [
+    (["заплати ковалёву за аренду"], {"amount": "800.00"}, True),  # модель взяла 800 из выписки
+    (["заплати ковалёву за склад 16а"], {"amount": "16"}, True),
+    (["заплати ковалёву 50% за аренду"], {"amount": "50"}, True),
+    (["заплати ковалёву 800 за аренду"], {"amount": "800.00"}, False),
+    (["заплати ковалёву", "восемьсот"], {"amount": "800.00"}, False),  # названа ответом
+    (["заплати ковалёву как в прошлый раз"], {"amount": "800.00"}, False),
+    (["заплати ковалёву столько же"], {"amount": "800.00"}, False),
+    (["заплати ковалёву за аренду"], {}, False),
+])  # fmt: skip
+def test_sum_never_said_is_not_taken_from_the_model(said: list[str], args: dict, unsaid: bool) -> None:
+    """Сумма — только из слов человека, счёта или выбора: сумму, которую модель взяла сама, операция спросит."""
+    from types import SimpleNamespace
+
+    from apps.agent.core.orchestrator import Orchestrator
+    from apps.agent.llm.base import ToolCall
+
+    class _Orch:
+        _amounts_in = staticmethod(Orchestrator._amounts_in)
+        _amount_unsaid = Orchestrator._amount_unsaid
+
+        async def _amount_of_invoice(self, run: object, call: object) -> bool:
+            return False
+
+    view = SimpleNamespace(attachment=None, resolved={}, human_messages=said)
+    run = SimpleNamespace(view=view, direct=None, expected=None, message=said[-1], qa=[], session=SimpleNamespace(doc_amount=None, last_amount=None))
+    call = ToolCall(id="call_1", name="create_payment_draft", arguments={"counterparty_id": "cp_kovalev", **args})
+    assert asyncio.run(_Orch()._amount_unsaid(run, call)) is unsaid  # type: ignore[arg-type]
+    code = call.model_copy(update={"id": "code_1"})
+    assert asyncio.run(_Orch()._amount_unsaid(run, code)) is False  # type: ignore[arg-type]
 
 
 # --- разговор на встроенных правилах ----------------------------------------------------------------------------------------------

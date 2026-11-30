@@ -18,11 +18,12 @@ from pydantic import Field
 
 from apps.agent import texts
 from apps.agent.core.corrections import again_purpose
-from apps.agent.core.money_words import Found
+from apps.agent.core.money_words import RUB_WORD, Found
 from apps.agent.core.purposes import from_words as purpose_from_words
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.policy.injection import scan
 from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.payable import payable
 from apps.agent.tools.payee import registry_check, registry_check_item
 from apps.agent.tools.payee_match import is_latin, to_cyrillic
 from apps.agent.tools.registry import Operation, OpInput
@@ -204,9 +205,11 @@ AMOUNT_CHOICE_RE = re.compile(
 
 def _amounts_to_choose(message: str) -> list[Decimal]:
     """Две суммы через «или» в реплике человека: 800 или 900."""
+    from apps.agent.core import intent
+
     m = AMOUNT_CHOICE_RE.search(message or "")
-    if m is None:
-        return []
+    if m is None or (not re.search(r"или|либо", m.group(0).lower()) and len(intent.user_amounts(message)) == 1):
+        return []  # «по договору 12/34 300 рублей»: 12/34 — номер, сумма названа одна
     out: list[Decimal] = []
     for whole, frac in ((m.group(1), m.group(2)), (m.group(3), m.group(4))):
         value = Decimal(f"{re.sub(r'[  ]', '', whole)}.{frac or '0'}")
@@ -801,7 +804,7 @@ async def _whole_balance(
 
 
 THING_RE = re.compile(
-    r"(?<![\d.,/])(?P<n>\d[\d  ]*)\s+(?:[а-яё]+(?:ых|их)\s+)?(?P<thing>[а-яё]{3,}(?:ов|ев|ёв|ей|ек|ёк|ок|аций|иц|ств))(?![а-яё])"
+    r"(?<![\d.,/])(?P<n>\d[\d  ]{0,15})\s+(?:[а-яё]+(?:ых|их)\s+)?(?P<thing>[а-яё]{3,}(?:ов|ев|ёв|ей|ек|ёк|ок|аций|иц|ств))(?![а-яё])"
 )
 MONEY_WORD_RE = re.compile(r"(?:руб|коп|тысяч|тыщ|косар|долл|доляр|евро|бакс|копеек|рублёв|рублев|сот(?:ен|ок)|десят)")
 
@@ -814,7 +817,10 @@ async def _thing_not_money(ctx: OpContext) -> str:
     text = ctx.session.message or ""
     for m in THING_RE.finditer(text.lower()):
         amounts = intent.user_amounts(text)
-        if MONEY_WORD_RE.match(m.group("thing")) or len(set(amounts)) != 1 or amounts[0] != parse_amount(m.group("n").strip()):
+        word = m.group("thing")
+        # «868 рбулей», «576 рблей» — рубли с опечаткой, а не вещи
+        rub = RUB_WORD.fullmatch(word) or re.fullmatch(r"р\w{0,4}л(?:ей|ёв|ев|я|ь|и)", word)
+        if rub or MONEY_WORD_RE.match(word) or len(set(amounts)) != 1 or amounts[0] != parse_amount(m.group("n").strip()):
             continue
         if payees.mentions(m.group("thing"), await ctx.gw.directory()):
             continue
@@ -1068,7 +1074,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         f_short = ctx.facts.money(
             texts.label("shortfall"), pre.shortfall, step=ctx.step_id, event=pre_ev, source="bank"
         )
-        max_amount = q(pre.available - pre.fee)
+        max_amount = payable(pre)
         values = {**money, "shortfall": format_money(pre.shortfall)}
         result.checks.append(_check("balance_with_fee", "failed", [f_short.id, f_avail.id, f_total.id], **values))
         err_values = dict(values)
@@ -1081,7 +1087,8 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
                 event=None,
                 source="calc",
                 derived_from=[f_avail.id, f_fee.id],
-                formula=f"{f_avail.id} − {f_fee.id}",
+                # меньше, чем остаток без комиссии, — значит, мешает предел банка: он и есть эта сумма
+                formula=f"{f_avail.id} − {f_fee.id}" if max_amount == q(pre.available - pre.fee) else None,
             )
             err_values["max_amount"] = format_money(max_amount)
         info = explain_bank_error(BankError(BankErrorCode.INSUFFICIENT_FUNDS), values=err_values)
@@ -1128,7 +1135,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             "limit": values["limit"],
             "total": format_money(amount),
             "excess": format_money(amount - remaining),
-            "max_amount": format_money(max(remaining, Decimal("0"))),
+            **({"max_amount": format_money(payable(pre))} if payable(pre) > 0 else {}),
             "reset_date": format_date(ctx.today + timedelta(days=1)),
         }
         info = explain_bank_error(

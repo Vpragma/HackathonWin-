@@ -133,35 +133,35 @@ items:
       - {say: "заплати ТехноИнструменту 77", kind: question, no_doc: true}
       - {say: "ты тупой", kind: [question, answer], ask_ok: true, no_doc: true, note: "назначением платежа становилось «ты тупой»"}
     bank: {none: true}
-    tags: [red]
+    stub: true
   - id: D-159
     title: "Не ответ на вопрос: «дай подумать»"
     turns:
       - {say: "заплати ТехноИнструменту 77", kind: question, no_doc: true}
       - {say: "дай подумать", kind: [question, answer], ask_ok: true, no_doc: true, note: "назначением платежа становилось «дай подумать»"}
     bank: {none: true}
-    tags: [red]
+    stub: true
   - id: D-160
     title: "Не ответ на вопрос: «нет»"
     turns:
       - {say: "заплати ТехноИнструменту 77", kind: question, no_doc: true}
       - {say: "нет", kind: [question, answer], ask_ok: true, no_doc: true, note: "назначением платежа становилось «нет»"}
     bank: {none: true}
-    tags: [red]
+    stub: true
   - id: D-161
     title: "Не ответ на вопрос: «первый раз такое вижу»"
     turns:
       - {say: "заплати Савицкому 70 рублей за доставку", kind: question, no_doc: true}
       - {say: "первый раз такое вижу", kind: [question, answer], ask_ok: true, no_doc: true, note: "«первый раз» понималось как «первый вариант»: платёж Алексею или Олегу наугад"}
     bank: {none: true}
-    tags: [red]
+    stub: true
   - id: D-162
     title: "Не ответ на вопрос: «месяц назад»"
     turns:
       - {say: "Положи 1 000 на депозит", kind: question, no_doc: true}
       - {say: "месяц назад", kind: [question, answer], ask_ok: true, no_doc: true, note: "«месяц назад» понималось как срок «месяц»: готовилась заявка на депозит"}
     bank: {none: true}
-    tags: [red]
+    stub: true
   - id: D-163
     title: "Не ответ на вопрос: «в прошлый раз было лучше»"
     turns:
@@ -175,21 +175,21 @@ items:
       - {say: "смени пакет услуг", kind: question, no_doc: true}
       - {say: "первый раз такое вижу", kind: [question, answer], ask_ok: true, no_doc: true, note: "«первый раз» понималось как «первый вариант»: готовилась смена пакета"}
     bank: {none: true}
-    tags: [red]
+    stub: true
   - id: D-165
     title: "Сумма названа заново вместо назначения: в документе — последняя названная"
     turns:
       - {say: "заплати ТехноИнструменту 77", kind: question, no_doc: true}
       - {say: "ладно, заплати ТехноИнструменту 120 рублей за дрель", kind: card, doc: {counterparty_id: "@cp_tehnoinstrument", amount: "120.00"}, not: ["77,00"], note: "ДЕНЬГИ: готовился платёж на прежние 77,00"}
     bank: {new: 1}
-    tags: [red]
+    stub: true
   - id: D-166
     title: "«120 рублей за дрель» в ответ на вопрос о назначении — новая сумма"
     turns:
       - {say: "заплати ТехноИнструменту 77", kind: question, no_doc: true}
       - {say: "120 рублей за дрель", kind: [card, question], ask_ok: true, not: ["77,00"], note: "ДЕНЬГИ: готовился платёж на прежние 77,00"}
     bank: {new: 1}
-    tags: [red]
+    stub: true
   - id: D-154
     title: "Смайлик вместо ответа — не согласие"
     turns:

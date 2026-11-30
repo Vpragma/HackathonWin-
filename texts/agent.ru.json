@@ -415,6 +415,8 @@
     "category": "Категория",
     "spent_total": "Потрачено",
     "received_total": "Поступило",
+    "category_rest": "Остальные категории",
+    "moved_total": "Себе и между своими счетами",
     "forecast_date": "Прогноз на дату",
     "forecast_balance": "Останется по прогнозу",
     "expected_income": "Ожидаемые поступления по выставленным счетам",
@@ -1479,6 +1481,14 @@
           "label": "Новый платёж"
         }
       ],
+      "variants": {
+        "doc": {
+          "next": "Если в этом документе ошибка или он больше не нужен, скажите оператору — он подскажет, что можно сделать.",
+          "options": [
+            {"id": "operator", "label": "Позвать оператора"}
+          ]
+        }
+      },
       "reasons": {
         "fingerprint_changed": {
           "what": "Черновик № {doc_number} изменился, пока я его правил.",
@@ -1488,11 +1498,11 @@
         },
         "CANCELLED": {
           "why": "Черновик уже отменён.",
-          "next": "Нужен такой платёж — подготовлю новый."
+          "next": "Нужен такой же документ — подготовлю новый."
         },
         "EXPIRED": {
           "why": "Черновик долго не подписывали, и он перестал действовать.",
-          "next": "Могу подготовить такой же платёж заново."
+          "next": "Могу подготовить такой же документ заново."
         },
         "REJECTED": {
           "why": "Банк уже отклонил этот документ.",
@@ -3157,6 +3167,9 @@
     "category_spent_total": "С {date_from} по {date_to} на «{category}» ушло {amount}.",
     "category_received_total": "С {date_from} по {date_to} по «{category}» поступило {amount}.",
     "category_amount": "{category} — {amount}",
+    "category_rest": "Остальные категории ({count}) — {amount}",
+    "moved_out": "Ещё {amount} — себе на карту и между своими счетами: это не траты.",
+    "moved_in": "Ещё {amount} — между своими счетами: это не доход.",
     "category_expense_line": "{category} — {amount}",
     "category_income_line": "{category} — {amount}",
     "debtor_line_overdue": "{counterparty}: {amount} по счёту № {invoice_number}, срок {due_date} — просрочен.",
@@ -4001,6 +4014,7 @@
     "pay": "Заплати {words}",
     "already": "Этот вариант уже выбран: подготовлен документ № {numbers}.",
     "stale": "Этот вопрос уже закрыт. Напишите одной фразой, что сделать.",
+    "more": "Показать ещё",
     "choose_payee": "Кого выбрать? Вот получатели из справочника.",
     "choose_document": "Какой документ показать?",
     "choose_cancel": "Какой документ отменить?",

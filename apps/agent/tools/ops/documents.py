@@ -56,6 +56,11 @@ def _named(doc: Document) -> dict[str, str]:
     return {"doc_number": doc.number, **doc_words.values(doc)}
 
 
+def _stage(doc: Document) -> str | None:
+    """Советы об отправленных деньгах и «Новый платёж» — только про платежи; у заявки и справки — свои."""
+    return None if doc.type in PAYMENT_TYPES else "doc"
+
+
 def doc_row(doc: Document) -> dict:
     return {
         "document_id": doc.id,
@@ -462,7 +467,7 @@ async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult
         ctx.labeler.register_counterparty(doc.payee.name, doc.payee.unp, doc.payee.iban)
     if doc.status not in EDITABLE_STATUSES:
         err = BankError(BankErrorCode.ALREADY_PROCESSED, details={"document_id": doc.id, "status": doc.status.value})
-        result = OpResult(status="error", error=explain_bank_error(err, values=_named(doc)))
+        result = OpResult(status="error", error=explain_bank_error(err, stage=_stage(doc), values=_named(doc)))
         result.fact_ids.append(ctx.facts.text(texts.label("doc_number"), doc.number, step=ctx.step_id, event=ev).id)
         return result
     key = ctx.idempotency_key("cancel_document", {"document_id": doc.id})
@@ -470,7 +475,7 @@ async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult
         cancelled = await ctx.gw.cancel_draft(doc.id, idempotency_key=key)
     except BankError as err:
         if err.code is BankErrorCode.ALREADY_PROCESSED:
-            return OpResult(status="error", error=explain_bank_error(err, values=_named(doc)))
+            return OpResult(status="error", error=explain_bank_error(err, stage=_stage(doc), values=_named(doc)))
         raise
     result = OpResult(summary_key="answer")
     ev2 = ctx.gw.last_event_id
