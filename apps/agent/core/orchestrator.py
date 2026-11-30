@@ -36,6 +36,7 @@ from apps.agent.core import (
     corrections,
     dialog,
     expected,
+    if_signed,
     intent,
     money_words,
     papers,
@@ -375,6 +376,7 @@ class Run:
     assumptions: list[Assumption] = field(default_factory=list)
     drafts: list[tuple[Document, OpResult]] = field(default_factory=list)
     fix: dict[str, Any] = field(default_factory=dict)  # поправка документа в этой реплике: поле → новое значение
+    reopen: Document | None = None  # «Открыть карточку»: показать карточку уже готового документа, проверки — прежние
     # антимошенник по черновикам хода (docs/15, раздел 5): id документа → итог; последний — в ответе
     fraud: dict[str, FraudAssessment] = field(default_factory=dict)
     summary_lines: list[str] = field(default_factory=list)
@@ -744,6 +746,9 @@ class Orchestrator:
                 self._log_user_message(run)
                 return  # «Измени платёж № 167:» — что изменить, спрашивает код
             changing = bool(run.code_calls)
+            if not changing and await if_signed.answer(self, run):
+                self._log_user_message(run)
+                return  # «что будет, если я подпишу 179?»: спишется, останется, кому — считает код, ничего не подписывая
             if not changing and await plain.answer(self, run):
                 self._log_user_message(run)
                 return
@@ -3775,6 +3780,10 @@ class Orchestrator:
             )
             pending.append(pa)
             doc_facts = [f for f in facts if f.source_step_id in {s.id for s in run.steps}]
+            if len(run.drafts) > 1:
+                # у каждого документа — свои числа: «Останется на счёте» соседнего в его карточку не идёт
+                mine = {i for c in result.checks for i in c.fact_ids} | set(result.fact_ids)
+                doc_facts = [f for f in doc_facts if f.id in mine]
             self.store.remember_document(
                 doc.id,
                 doc.fingerprint,
@@ -3792,6 +3801,11 @@ class Orchestrator:
                 else None,
                 rows=result.rows,
             )
+
+        if run.reopen is not None and all(p.document_id != run.reopen.id for p in pending):
+            d = run.reopen
+            pending.append(PendingAction(document_id=d.id, document_number=d.number, fingerprint=d.fingerprint,
+                                         card_url=f"/sign/{d.id}", confirmation=d.confirmation))  # fmt: skip
 
         options: list[Option] = []
         reason = None

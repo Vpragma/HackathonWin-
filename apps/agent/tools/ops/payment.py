@@ -1198,7 +1198,9 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             raise
         existing = await _duplicate_document(ctx, err)
         if existing is None:
-            raise
+            # такой же платёж уже подписан или исполнен: номер, день и состояние — из банка
+            done = await repeats.same_document(ctx, err)
+            return OpResult(status="error", checks=result.checks, error=repeats.already_done(done, err, cp.name))
         # точный дубль за сутки: второй черновик банк не создаёт — показываем первый, он ждёт подписи. Сам себя документ
         # повтором не считает: предупреждение о «таком же черновике» было бы о нём же (круг проверяющих 2, п. 13)
         again, _ = await repeats.check(ctx, cp.id, account.id, amount, purpose=purpose, exclude=existing.id)

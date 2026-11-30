@@ -108,6 +108,8 @@ async def error_button(run: Any) -> bool:
     if chosen == "cancel_draft" and number:
         _say(run, texts.t("error_buttons.cancel_draft", number=number.group(1)))
         return False
+    if chosen == "open_card" and (doc_id := str(option.payload.get("document_id") or "")):
+        return await _open_card(run, doc_id)
     if chosen in ("check_status", "open_card"):
         return _read(run, *(("get_document_status", {"number": number.group(1)}) if number else UNSIGNED))
     if chosen == "show_all":
@@ -118,6 +120,18 @@ async def error_button(run: Any) -> bool:
         run.session.unfulfilled = set()
         return _answer(run, "", said=texts.t("clarify.stopped"))
     return _answer(run, _ask_key(chosen, error), label=option.label)
+
+
+async def _open_card(run: Any, doc_id: str) -> bool:
+    """«Открыть карточку»: карточка того самого документа. Подписан или исполнен — что с ним сейчас."""
+    try:
+        doc = await run.gw.get_document(doc_id)
+    except BankError:
+        return _read(run, *UNSIGNED)
+    if doc.status not in EDITABLE_STATUSES:
+        return _read(run, "get_document_status", {"document_id": doc_id})
+    run.reopen = doc
+    return _answer(run, "open_card", number=doc.number)
 
 
 # --- разбор нажатия --------------------------------------------------------------------------------------------------

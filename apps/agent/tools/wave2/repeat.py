@@ -41,7 +41,7 @@ from apps.agent.tools.wave2.common import (
 from apps.agent.tools.wave2.lists import list_templates
 from apps.agent.tools.wave2.payments_common import after_balance, precheck_or_error
 from apps.common.agent_response import Assumption, Check
-from apps.common.bank import Account, BankError, PaymentDraftInput, Transaction
+from apps.common.bank import Account, BankError, BankErrorCode, PaymentDraftInput, Transaction
 from apps.common.money import Currency, format_date
 from apps.common.operations import RiskClass
 
@@ -257,7 +257,13 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
     try:
         doc = await create_payment_once(ctx, NAME, draft)
     except BankError as err:
-        return bank_error_result(err, counterparty=cp.name)
+        if err.code is not BankErrorCode.DUPLICATE_SUSPECTED:
+            return bank_error_result(err, counterparty=cp.name)
+        found = await repeats.same_or_error(ctx, err, result, cp_id=cp.id, counterparty=cp.name, account_id=acc.id,
+                                            amount=amount, purpose=sample_purpose)  # fmt: skip
+        if isinstance(found, OpResult):
+            return found
+        doc = found
     after_balance(ctx, pre, result, doc)
     brief = texts.t("operations.repeat_payment.brief", doc_number=doc.number,
                     date=format_date(sample_date) if sample_date else "—", amount=money(amount),
