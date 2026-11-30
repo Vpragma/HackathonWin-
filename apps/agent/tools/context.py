@@ -178,8 +178,9 @@ class SessionView:
     cancel_offer: list[str] = field(default_factory=list)
     # что уже отменено этим ходом: второй вызов модели о том же — не ошибка
     cancelled: list[str] = field(default_factory=list)
-    # документ, который поправка заменяет новым: его отменяет код, а не слова просьбы
-    replacing: str | None = None
+    gone: list[str] = field(default_factory=list)  # номера прежних документов, которые заменил новый
+    # документы, которые поправка заменяет новыми: их отменяет код, а не слова просьбы, и только когда новый готов
+    replacing: list[str] = field(default_factory=list)
     # что банк в этом ходе не дал («invoice» — счета на оплату): платёж готовится, а проверка — «не проверено»
     unchecked: set[str] = field(default_factory=set)
 

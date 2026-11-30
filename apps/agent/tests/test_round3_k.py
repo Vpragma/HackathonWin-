@@ -128,7 +128,7 @@ def test_new_payee_card_first_then_the_payment(stand: Stand) -> None:
     assert labels[0] == "Добавить получателя", labels
     sid = asked.body["session_id"]
     card = stand.say("a", "Добавить получателя", session=sid, option=asked.body["options"][0]["id"])
-    assert card.doc is not None and card.doc["type"] == "counterparty_card" and "напишите «готово»" in card.text, card.text
+    assert card.doc is not None and card.doc["type"] == "counterparty_card" and "напишите «подписал»" in card.text, card.text
     assert card.doc["status"] in ("DRAFT", "AWAITING_SIGNATURE")  # подписывает человек
     early = stand.say("a", "готово", session=sid)
     assert early.doc is None and "ещё не подписана" in early.text, early.text
@@ -144,6 +144,16 @@ def test_new_payee_by_words(stand: Stand, answer: str) -> None:
     sid = stand.say("a", PAY_NEW).body["session_id"]
     card = stand.say("a", answer, session=sid)
     assert card.doc is not None and card.doc["type"] == "counterparty_card", card.text
+
+
+def test_lookalike_warning_stays_in_sight(stand: Stand) -> None:
+    """Похож на известного получателя, а счёт другой: предупреждение видно в тексте, а не под «Подробнее»."""
+    asked = stand.say("b", PAY_NEW)
+    card = stand.say("b", "Добавить получателя", session=asked.body["session_id"], option="add_payee")
+    assert card.doc is not None, card.text
+    if "suspicious_content" in card.doc["flags"]:
+        assert "похож на известного получателя" in card.text, card.text
+    assert "напишите «готово»" in shown(card)
 
 
 def test_new_payee_refused(stand: Stand) -> None:

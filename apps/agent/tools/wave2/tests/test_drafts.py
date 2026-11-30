@@ -264,7 +264,8 @@ async def test_issue_invoice_needs_amount_and_description(h: Harness) -> None:
 # --- 24 карта ------------------------------------------------------------------------------------------------------
 async def test_card_block_by_button(h: Harness) -> None:
     r = await once(h, "manage_card", "card_action", "button", action="block", reason="Потерял")
-    assert r.document.details == {"action": "block", "card_id": "card_main_4821", "card": "•• 4821", "reason": "Потерял"}
+    said = {"action": "block", "card_id": "card_main_4821", "card": "•• 4821", "reason": "Потерял"}
+    assert r.document.details == said
 
 
 async def test_card_limit_by_code_and_info(h: Harness) -> None:

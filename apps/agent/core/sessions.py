@@ -56,6 +56,7 @@ class PendingClarification:
     rounds: int = 1  # сколько уточнений уже задано по этому запросу (вместе с этим)
     root: str = ""  # самая первая реплика запроса, как её написал человек
     qa: list[tuple[str, str]] = field(default_factory=list)  # вопросы помощника и ответы человека словами
+    replaces: list[str] = field(default_factory=list)  # что поправка заменит, когда новый документ будет готов
     rest: str = ""  # второе дело той же реплики: «отмени платёж и заплати Ковалёву 300» — после ответа на вопрос
     # с какими аргументами была вызвана операция, которая задала вопрос: после ответа код вызовет её так же
     call_args: dict[str, Any] | None = None
@@ -118,6 +119,11 @@ class Session:
     # что предлагалось отменить последним вопросом и когда последний раз отменяли: «а остальные?» — продолжение отмены
     cancel_offer: list[str] = field(default_factory=list)
     cancel_turn: int = 0
+    # что отменено последним: «верни как было» — подготовить такой же заново
+    last_cancelled: list[str] = field(default_factory=list)
+    # что и чем заменено последним: «верни как было» — подготовить прежний заново вместо нового
+    replaced_turn: int = -1
+    last_replaced: list[tuple[str, str]] = field(default_factory=list)
     # документы этого разговора: что ушло в банк и какими словами просили (apps/agent/core/again.py)
     made: dict[str, Any] = field(default_factory=dict)
     # операции записи, о которых человек просил прошлым ходом, а документа не получилось

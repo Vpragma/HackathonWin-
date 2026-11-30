@@ -349,6 +349,10 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
         return True
     if _rule_question(run, low):
         return True
+    if _adds_payee(run.raw_message or text, low):
+        from apps.agent.core import missing
+
+        return missing.new_payee(run, run.raw_message or text)  # «добавь нового получателя ООО „Ромашка“, УНП …»: счёта нет — спросим
     if await _clear_read(orch, run, low):
         return run.resume_call is None
     if hypo.do_it(run, low) or await hypo.answer(run, low):
@@ -711,6 +715,13 @@ async def _accounts(orch: Orchestrator, run: Run, low: str) -> bool:
     run.keep_template = True
     run.log.emit("verification", "system", result_brief=f"реквизиты не подходят: помех — {len(problems)}, документ не готовится")
     return True
+
+
+def _adds_payee(text: str, low: str) -> bool:
+    """Просят завести получателя, а счёта в реплике нет. Поиск, вопрос и платёж новому получателю — не оно."""
+    if NEW_PAYEE_RE.search(low) is None or ACCOUNT_RE.search(text) or "?" in text or wishes.pay_clause(low) or intent.user_amounts(text):
+        return False
+    return not re.search(r"(?<![а-я])(?:найди|найти|есть\s+ли|провер\w*|чей|чья|покаж\w*|кто|заплат\w*|оплат\w*|перевед\w*|переведи\w*|скин\w*|отправ\w*)(?![а-я])", low)
 
 
 def _before(run: Run) -> str:
