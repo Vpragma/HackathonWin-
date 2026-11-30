@@ -13,7 +13,7 @@ import { BackToBank } from "../v4/BackToBank";
 import { t } from "../texts";
 import { EmptyNote } from "../v4/Art";
 import { balanceByDay, MoneyNet } from "../v7/MoneyPicture";
-import { Paper, PaperHead } from "../v7/Paper";
+import { amountStep, Paper, PaperHead } from "../v7/Paper";
 import { kop, lastMonths } from "./num";
 import { chooseAccount, FixedNote, hidden } from "./FixedNote";
 import { Loaded, monthLabel, Panel, Segmented } from "./parts";
@@ -176,14 +176,14 @@ function Statement({ preset }: { preset: Preset | null }) {
                 ) : null}
                 <section className="flows" aria-label={t("money.statement.totals_label")}>
                   <button type="button" className="flow" aria-pressed={direction === "debit"} onClick={() => setDirection(direction === "debit" ? "all" : "debit")}>
-                    <span className="flow__amount num" data-testid="statement-debit" data-hidden={hidden("debit", direction) ? "true" : undefined}>
+                    <span className="flow__amount num" data-testid="statement-debit" data-step={amountStep(st.turnover_debit)} data-hidden={hidden("debit", direction) ? "true" : undefined}>
                       {hidden("debit", direction) ? t("money.statement.not_shown") : formatMoney(st.turnover_debit, st.currency)}
                     </span>
                     <span className="flow__label">{t("money.statement.debit")}</span>
                     {hidden("debit", direction) ? null : <span className="flow__bar" data-kind="debit" style={{ width: `${Math.max(4, (debit / top) * 100)}%` }} aria-hidden="true" />}
                   </button>
                   <button type="button" className="flow" aria-pressed={direction === "credit"} onClick={() => setDirection(direction === "credit" ? "all" : "credit")}>
-                    <span className="flow__amount num" data-testid="statement-credit" data-hidden={hidden("credit", direction) ? "true" : undefined}>
+                    <span className="flow__amount num" data-testid="statement-credit" data-step={amountStep(st.turnover_credit)} data-hidden={hidden("credit", direction) ? "true" : undefined}>
                       {hidden("credit", direction) ? t("money.statement.not_shown") : formatMoney(st.turnover_credit, st.currency)}
                     </span>
                     <span className="flow__label">{t("money.statement.credit")}</span>
