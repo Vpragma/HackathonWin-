@@ -2029,3 +2029,42 @@ textarea.composer__input,
     display: inline;
   }
 }
+
+/* ======================= Движение: главная собирается за треть секунды, нажатие чувствуется ======================= */
+
+@media (prefers-reduced-motion: no-preference) {
+  .home4[data-empty="true"] .hello,
+  .home4[data-empty="true"] .otile {
+    animation: rise6 320ms var(--ease-out) both;
+  }
+
+  .home4[data-empty="true"] .otile:nth-child(2) {
+    animation-delay: 40ms;
+  }
+
+  .home4[data-empty="true"] .otile:nth-child(3) {
+    animation-delay: 80ms;
+  }
+
+  .home4[data-empty="true"] .otile:nth-child(4) {
+    animation-delay: 120ms;
+  }
+
+  .otile:active,
+  .quick6__tile:active,
+  .flow:active {
+    transform: scale(0.98);
+  }
+}
+
+@keyframes rise6 {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

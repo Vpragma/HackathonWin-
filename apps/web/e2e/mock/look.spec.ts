@@ -222,3 +222,44 @@ test("«Недавние»: прошлый разговор — в колонк�
   await past.getByRole("button", { name: "Сколько у меня денег?" }).click();
   await expect(page.locator("article.turn .turn__text")).toHaveText(["Сколько у меня денег?"]);
 });
+
+test("крупные суммы набраны одинаково: цифры с копейками одним размером, код валюты — вдвое мельче", async ({ page, baseURL }) => {
+  test.setTimeout(90_000);
+  await login(page, baseURL);
+  const bad = new Set<string>();
+  let seen = 0;
+  const collect = async (where: string) => {
+    const found = await page.evaluate(() => {
+      const out: { text: string; big: boolean; ratio: number }[] = [];
+      const walker = document.createTreeWalker(document.querySelector(".app4")!, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const el = n.parentElement;
+        const text = (n.textContent ?? "").trim();
+        if (!el || !/^[\d\s\u00a0]+,\d{2}/.test(text) || !el.checkVisibility()) continue;
+        const size = parseFloat(getComputedStyle(el).fontSize);
+        if (size < 28) continue;
+        const box = el.closest(".big-money");
+        const cur = box?.querySelector(".big-money__cur");
+        out.push({ text, big: Boolean(box), ratio: cur ? parseFloat(getComputedStyle(cur).fontSize) / size : 0 });
+      }
+      return out;
+    });
+    for (const m of found) {
+      seen += 1;
+      if (!m.big) bad.add(`${where}: «${m.text}» набрана по-своему`);
+      else if (Math.abs(m.ratio - 0.5) > 0.02) bad.add(`${where}: у «${m.text}» код валюты ${m.ratio}`);
+    }
+  };
+  for (const route of ROUTES) {
+    await go(page, route);
+    await collect(route);
+  }
+  await go(page, "/");
+  await page.getByLabel("Сообщение помощнику").fill("Заплати Ковалёву 800 за аренду");
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await page.locator(".sign-card").first().waitFor();
+  await page.waitForTimeout(500);
+  await collect("карточка подписи");
+  expect([...bad], [...bad].join("\n")).toEqual([]);
+  expect(seen).toBeGreaterThanOrEqual(4);
+});

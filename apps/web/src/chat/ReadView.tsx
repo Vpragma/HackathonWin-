@@ -6,7 +6,9 @@ import { BankText } from "../components/BankText";
 type Part = NonNullable<AgentResponse["summary_parts"]>[number];
 
 /** Кусок текста итога: строка или ссылка на факт. */
-function FactButton({ fact, label, active, onFact, controls }: { fact: Fact; label: string; active: boolean; onFact: (id: string | null) => void; controls: string }) {
+function FactButton({ fact, label, active, onFact, controls, big = false }: { fact: Fact; label: string; active: boolean; onFact: (id: string | null) => void; controls: string; big?: boolean }) {
+  // главное число ответа — по общему правилу крупных сумм: код валюты вдвое мельче цифр
+  const unit = big && fact.unit && label.endsWith(fact.unit) ? fact.unit : "";
   return (
     <button
       type="button"
@@ -17,7 +19,14 @@ function FactButton({ fact, label, active, onFact, controls }: { fact: Fact; lab
       aria-label={`${fact.label}: ${label}`}
       onClick={() => onFact(active ? null : fact.id)}
     >
-      {label}
+      {unit ? (
+        <span className="big-money">
+          {label.slice(0, -unit.length)}
+          <span className="big-money__cur">{unit}</span>
+        </span>
+      ) : (
+        label
+      )}
     </button>
   );
 }
@@ -199,7 +208,7 @@ export function ReadView({ answer, activeFact, onFact }: { answer: AgentResponse
       {view.headline_label ? <p className="read__label">{view.headline_label}</p> : null}
       {headline ? (
         <p className="read__headline">
-          <FactButton fact={headline} label={withUnit(headline)} active={activeFact === headline.id} onFact={onFact} controls={controls} />
+          <FactButton fact={headline} label={withUnit(headline)} active={activeFact === headline.id} onFact={onFact} controls={controls} big />
         </p>
       ) : null}
       {view.period_text || assumptions ? (
