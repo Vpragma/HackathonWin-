@@ -1204,6 +1204,8 @@ async def _same_as_last(run: Run) -> list[ToolCall] | None:
 
 async def documents(orch: Orchestrator, run: Run) -> list[ToolCall]:
     """Вызовы операций записи, которые понятны из реплики целиком. Не понятно — пусто."""
+    if run.list_call is not None and not run.allowed_drafts:
+        return [run.list_call]  # «какие счета я выставил»: модель списка не показала
     if run.view.attachment is not None or not run.allowed_drafts:
         return []
     if run.scam_said:
@@ -1230,12 +1232,16 @@ def missing(run: Run, calls: list[ToolCall]) -> list[ToolCall]:
     done_cp = {d.payee.id for d, _ in run.drafts if getattr(d, "payee", None) is not None}
     done_ops = {s.operation for s in run.steps if s.status == "ok"} - {"create_payment_draft", "find_counterparty"}
     out = []
+    asked = [c for c in calls if c.name == "create_payment_draft"]
+    made = [d for d, _ in run.drafts if getattr(d, "payee", None) is not None]
     for c in calls:
         if c.name in done_ops:
             continue  # отмена или заявка этим ходом уже сделана
         if c.name == "create_payment_draft":
             if c.arguments.get("counterparty_id") in done_cp:
                 continue
+            if len(made) >= len(asked):
+                continue  # просили один платёж, один и подготовлен: второй — другому человеку — не нужен никогда
         elif run.drafts:
             continue
         out.append(c)
@@ -1348,13 +1354,16 @@ async def read(orch: Orchestrator, run: Run) -> ToolCall | None:
     from apps.agent.tools.ops.counterparty import asks_requisites
 
     listed = list_question(run) if not run.qa and not intent.several_asks(run.raw_message or text) else None
+    from apps.agent.llm.stub import StubProvider
+
+    rules = isinstance(run.provider or orch.provider, StubProvider)  # без модели: вызов её всё равно выбирал бы код
     if listed is not None and orch.registry.get(listed.name) is not None:
-        run.allowed_drafts = set()
-        run.list_only = {listed.name}
-        return listed
+        # создание закрыто, показ открыт по действию; список показывает модель, а не показала — код (`documents`)
+        run.allowed_drafts, run.list_only, run.list_call = set(), {listed.name}, listed
+        return listed if rules else None
 
     named_sum = bool(_plus(text))
-    if not run.qa and asks_why_failed(low) and not (run.allowed_drafts - {"handoff_to_operator"}) and not intent.several_asks(run.raw_message or text):
+    if rules and not run.qa and asks_why_failed(low) and not (run.allowed_drafts - {"handoff_to_operator"}) and not intent.several_asks(run.raw_message or text):
         cp = await _one_payee(run, text)
         return _call(run, "get_document_status", {"rejected_only": True} | ({"counterparty_query": cp.name} if cp is not None else {}))
     if not run.qa and not named_sum and not run.allowed_drafts and UNSIGNED_RE.search(low) and UNSIGNED_ASK_RE.search(low):

@@ -74,6 +74,18 @@ def stem_forms(word: str) -> set[str]:
     return forms
 
 
+# беглая гласная: «Павлу» — Павел, «Льву» — Лев
+FLEETING = {"павел": "павл", "лев": "льв"}
+PATRONYMIC_RE = re.compile(r"[а-я]{2,}(?:вич|ьич|нич|тич|мич|вна|чна)$")
+SAID_PATRONYMIC_RE = re.compile(r"[а-я]{2,}(?:вич|ьич|нич|тич|мич|вн|чн)(?:у|а|ем|ом|е|ы|ой|ей|и)?$")
+
+
+def full_name(name: str) -> tuple[str, str, str] | None:
+    """Фамилия, имя и отчество человека; не человек — None. Отчество — третье слово с «вич», «вна»."""
+    toks = [t for t in normalize(re.sub(r"\(.*?\)", " ", name or "")).split() if len(t) >= 2]
+    return (toks[0], toks[1], toks[2]) if len(toks) == 3 and PATRONYMIC_RE.search(toks[2]) else None
+
+
 def _name_tokens(m: CounterpartyMatch) -> set[str]:
     cp = m.counterparty
     out: set[str] = set()
@@ -82,7 +94,20 @@ def _name_tokens(m: CounterpartyMatch) -> set[str]:
         out.update(toks)
         if len(toks) > 1:
             out.add("".join(toks))
+    fio = full_name(cp.name)
+    if fio is not None:
+        # имя склоняется: «Андрею» — Андрей, «Павлу» — Павел, «Илье» — Илья
+        out |= stem_forms(fio[1]) | {FLEETING.get(fio[1], fio[1])}
     return out
+
+
+def _names_for(token: str, m: CounterpartyMatch, names: set[str]) -> set[str]:
+    """С чем сравнивать слово человека по началу и с опечаткой: имя — не отчество. «Гурко Павлу» — Павел Андреевич, а не
+    Андрей Павлович."""
+    fio = full_name(m.counterparty.name)
+    if fio is None or SAID_PATRONYMIC_RE.search(token):
+        return names
+    return {n for n in names if n != fio[2] and not n.startswith(fio[2])}
 
 
 def _distance_le1(a: str, b: str) -> bool:
@@ -122,12 +147,16 @@ def strength(query: str, m: CounterpartyMatch) -> int:
     exact = all(stem_forms(t) & names for t in q_tokens)
     if exact:
         return 3
-    prefix = all(any(n.startswith(f) and len(f) >= 4 for f in stem_forms(t) for n in names) for t in q_tokens)
+    prefix = all(
+        any(n.startswith(f) and len(f) >= 4 for f in stem_forms(t) for n in _names_for(t, m, names)) for t in q_tokens
+    )
     if prefix:
         return 2
     typo = all(
         any(
-            len(f) >= 5 and (_distance_le1(f, n) or _distance_le1(f, n[: len(f)])) for f in stem_forms(t) for n in names
+            len(f) >= 5 and (_distance_le1(f, n) or _distance_le1(f, n[: len(f)]))
+            for f in stem_forms(t)
+            for n in _names_for(t, m, names)
         )
         for t in q_tokens
     )
@@ -203,7 +232,8 @@ def by_other_words(matches: list[CounterpartyMatch], query: str, message: str) -
         hits = sum(
             1
             for t in extra
-            if stem_forms(t) & names or any(len(f) >= 4 and n.startswith(f) for f in stem_forms(t) for n in names)
+            if stem_forms(t) & names
+            or any(len(f) >= 4 and n.startswith(f) for f in stem_forms(t) for n in _names_for(t, m, names))
         )
         scored.append((hits, m))
     best = max(h for h, _ in scored)

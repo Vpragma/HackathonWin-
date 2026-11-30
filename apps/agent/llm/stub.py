@@ -341,6 +341,14 @@ def _pay(turn: Turn) -> list[ToolCall] | None:
     ]
 
 
+def _why_failed(low: str) -> bool:
+    """«Платёж не прошёл, почему?» — вопрос о прежнем платеже, а не просьба заплатить."""
+    from apps.agent.core.expected import asks_why_failed
+    from apps.agent.core.intent import spoken
+
+    return asks_why_failed(spoken(low))
+
+
 def _status(turn: Turn) -> list[ToolCall] | None:
     if turn.called("get_document_status"):
         return None
@@ -349,7 +357,7 @@ def _status(turn: Turn) -> list[ToolCall] | None:
     if not number and any(w in low for w in UNSIGNED):
         return [_call("get_document_status", 1, only_unsigned=True)]  # «покажи неподписанные платёжки»
     query = None if number else parse_counterparty(turn.text)
-    rejected = "отклон" in low or "отказ" in low
+    rejected = "отклон" in low or "отказ" in low or _why_failed(low)
     return [
         _call(
             "get_document_status",
@@ -468,7 +476,7 @@ def _balances_match(low: str) -> bool:
 def _status_match(low: str) -> bool:
     """Вопрос о документе: статус, «почему отклонили», «платёж № 137», неподписанные платёжки и черновики."""
     words = ("статус", "почему отклон", "отклонили", "что с платеж", "исполнен ли", "прошел ли", "дошел ли", "дошли")
-    if any(w in low for w in words):
+    if any(w in low for w in words) or _why_failed(low):
         return True
     if PAY_VERB_RE.search(low):
         return False  # «оплати платёжку № 418» — это платёж, его разберёт правило pay

@@ -399,6 +399,7 @@ class Run:
     code_only: bool = False  # ответ даёт операция, которую вызвал код: модель в этом ходе не нужна
     code_documents: list[ToolCall] = field(default_factory=list)  # документы, понятые целиком: их доводит код
     list_only: set[str] = field(default_factory=set)  # операции записи, которым открыт только показ (действие list)
+    list_call: ToolCall | None = None  # «какие у меня напоминания»: чем показать список, если модель его не показала
     verbless: bool = False  # платёж телеграфом, без глагола: «стройдревпром 213,51 мдф»
     book: list[Any] | None = None  # справочник клиента, прочитанный один раз за ход (payees.book)
     expected: dialog.ExpectedPayment | None = None  # платёж, который код понял целиком: с ним сверяется вызов модели
@@ -795,6 +796,11 @@ class Orchestrator:
             session.pending_payment = None
             run.expected = run.expected or await expected.referred_payment(run)
             run.expected = run.expected or await dialog.plain_payment(self, run)
+            if run.expected is not None and not run.expected.counterparty_id:
+                # «Заплати Гурко Павлу 800»: банк нашёл двоих Гурко, а имя названо — получателя знает разбор реплики
+                full = await expected.single_payment(run)
+                if full is not None and full.counterparty_id and full.amount == run.expected.amount:
+                    run.expected = full
             run.expected = run.expected or await expected.single_payment(run)
             if run.expected is not None:
                 run.log.emit(
@@ -1287,7 +1293,7 @@ class Orchestrator:
     def _list_tools(run: Run) -> set[str]:
         """Операции записи, которые даются только ради показа: в реплике есть их слово («напоминания», «шаблоны»)."""
         words = intent.allowed_drafts(run.message) | intent.allowed_drafts(run.raw_message or run.message)
-        return run.list_only & (words | {c.name for c in [run.resume_call] if c is not None})
+        return run.list_only & (words | {c.name for c in (run.resume_call, run.list_call) if c is not None})
 
     def _system(self, run: Run) -> str:
         return self._system_static(run) + self._system_dynamic(run)
@@ -2165,8 +2171,11 @@ class Orchestrator:
         cp = next((c for c in book if c.id == cp_id), None)
         if cp is None or cp.id in roles or (cp.unp and cp.unp in text):
             return []
-        if any(cp.id == c.id for m in payees.mentions(text, book) for c in m.cps):
+        said_cps = [c for m in payees.mentions(text, book) for c in m.cps]
+        if any(cp.id == c.id for c in said_cps):
             return []
+        if same := payees.namesakes(cp, said_cps):
+            return [*same, cp]  # назван однофамилец («Гурко Павлу»), а модель выбрала другого Гурко: спросить, не платить
         names = normalize_name(cp.name)
         words = [w for w in re.findall(r"[а-яa-z]{4,}", low)]
         hits = {n for w in words for n in names if payees.word_level(w, n) or near_word(w, n)}

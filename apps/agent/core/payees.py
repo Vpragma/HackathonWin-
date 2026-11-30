@@ -16,7 +16,7 @@ from typing import Any
 
 from apps.agent.core.references import spoken
 from apps.agent.privacy.labeler import fix_homoglyphs
-from apps.agent.tools.payee_match import _distance_le1, is_contraction, normalize, stem_forms, to_cyrillic
+from apps.agent.tools.payee_match import FLEETING, _distance_le1, is_contraction, normalize, stem_forms, to_cyrillic
 from apps.common.bank import Counterparty
 
 TOKEN_RE = re.compile(r"[A-Za-zА-Яа-яЁёІіЎў]+")
@@ -91,6 +91,8 @@ def word_level(said: str, name: str) -> int:
         return 3
     if len(name) >= 5 and name.endswith(("ок", "ек")) and re.fullmatch(re.escape(name[:-2]) + "к(?:а|у|ом|е|и)", said):
         return 3  # беглая гласная: «росток» — «ростку»
+    if name in FLEETING and re.fullmatch(re.escape(FLEETING[name]) + "(?:а|у|ом|ем|е|ю)", said):
+        return 3  # «Павлу» — Павел, «Льву» — Лев
     if any(len(x) >= 4 for x in {skeleton(x) for x in a} & {skeleton(x) for x in b}):
         return 2
     if len(said) >= 5 and len(name) >= 5 and said[0] == name[0]:
@@ -367,6 +369,13 @@ GLUE_HEAD_RE = re.compile(r"(?i)(?:платить|плати|платим|пер
 def said_of(text: str, m: Mention) -> str:
     """Слова человека, которыми назван получатель."""
     return text[m.start : m.end]
+
+
+def namesakes(cp: Counterparty, others: list[Counterparty]) -> list[Counterparty]:
+    """Однофамильцы этого человека среди других."""
+    if not is_person(cp):
+        return []
+    return [c for c in others if c.id != cp.id and is_person(c) and core(c)[0] == core(cp)[0]]
 
 
 def exact_said(text: str, cp: Counterparty) -> bool:
