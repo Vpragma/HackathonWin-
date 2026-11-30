@@ -4,6 +4,7 @@
     .venv/Scripts/python.exe scripts/release_check.py --role tester # на портах другой роли
     .venv/Scripts/python.exe scripts/release_check.py --strict      # нет банка, помощника или интерфейса — ошибка
     .venv/Scripts/python.exe scripts/release_check.py --public      # режим «попробуйте сами» (BACKLOG 4.8)
+    .venv/Scripts/python.exe scripts/release_check.py --browser     # плюс браузерный тест публичной сборки (15 минут)
 
 Что проверяется:
 1. Интерфейс собирается (npm run build), в сборке нет ключей.
@@ -28,6 +29,7 @@ import argparse
 import http.client
 import json
 import re
+import shutil
 import sys
 import time
 import urllib.error
@@ -376,6 +378,20 @@ def check_public(report: Report, front: str, by_name: dict[str, dev.Unit]) -> No
         report.missing("потолок гостя переводит на заглушку", f"summary_reason={reason} — ждёт задачу dev-agent t7053")
 
 
+def browser_check(report: Report) -> None:
+    """Публичная сборка глазами гостя (apps/web/e2e/site): кнопки под ответами, разговор, подпись, списки, печать."""
+    npm = shutil.which("npm")
+    web = ROOT / "apps" / "web"
+    if npm is None or not (web / "node_modules").is_dir():
+        report.missing("публичная сборка в браузере", "нет npm или node_modules: py scripts/setup.py")
+        return
+    env = hw.base_env({"HW_SITE_DIST": str(web / "dist")})
+    res = hw.run_capture([npm, "run", "test:site"], cwd=web, env=env, timeout=3600)
+    said = [line.strip() for line in res.output.splitlines() if re.match(r"\s*\d+ (?:passed|failed)", line)]
+    note = "; ".join(said[-2:]) or hw.tail(res.output, 3)
+    report.add("OK" if res.code == 0 else "FAIL", "публичная сборка в браузере", note)
+
+
 def main(argv: list[str] | None = None) -> int:
     hw.setup_console()
     parser = argparse.ArgumentParser(description="Проверка сборки для показа")
@@ -383,6 +399,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port-base", type=int, help="своя база портов вместо базы роли")
     parser.add_argument("--strict", action="store_true", help="отсутствие банка, помощника или интерфейса — ошибка")
     parser.add_argument("--public", action="store_true", help="проверить режим «попробуйте сами» (BACKLOG 4.8)")
+    parser.add_argument("--browser", action="store_true", help="плюс браузерный тест публичной сборки глазами гостя")
     args = parser.parse_args(argv)
     report = Report(strict=args.strict)
 
@@ -465,6 +482,8 @@ def main(argv: list[str] | None = None) -> int:
             report.add("FAIL", "всё остановлено", f"живы процессы {alive}, заняты порты {still_busy}")
         else:
             report.add("OK", "всё остановлено", "процессов не осталось, порты свободны")
+        if args.browser:
+            browser_check(report)
         print("RELEASE=OK" if report.ok else "RELEASE=FAIL")
     return 0 if report.ok else 1
 
