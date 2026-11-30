@@ -241,8 +241,36 @@ def _said_name(message: str, cp: Counterparty) -> str:
     return message[toks[a].start : toks[b].end]
 
 
+FIND_WORDS_RE = re.compile(r"(?<![а-я])(?:найди\w*|найти|поищи\w*|покаж\w*|показать|пакаж\w*|кто\s+так\w+|что\s+за|расскаж\w*|знайдзи\w*|карточк\w*)")
+ONLY_REQUISITES_RE = re.compile(
+    r"(?:(?:покаж\w*|показать|пакаж\w*|дай\w*|скинь\w*|пришли\w*|скажи\w*|напиши\w*|подскажи\w*|нужны?|нужно|мне|нам|можно|можешь|пожалуйста|плиз|кали|ласка|ещ[её]|а|и|для|оплаты|платежа|"
+    r"какие|какая|какой|где|есть|хочу|посмотреть|узнать|глянуть|банковск\w*|полн\w*|все|данные|реквизит\w*|рэквизит\w*|получател\w*|атрымальник\w*|контрагент\w*|поставщик\w*|пастаушчык\w*|"
+    r"фирм\w*|компани\w*|организаци\w*|клиент\w*|партн[её]р\w*|одного|какого-нибудь|кого-нибудь)[\s,.!?:-]*)+"
+)
+
+
+def _reading(ctx: OpContext) -> str:
+    """Получателя ищут, чтобы посмотреть, а не заплатить: «requisites» — реквизиты, «who» — просто найти. Платёж — пусто."""
+    from apps.agent.core import intent
+
+    said = ctx.session.message or ""
+    low = said.lower().replace("ё", "е").replace("і", "и").replace("ў", "у")
+    if intent.allowed_drafts(said, verbless=False) or intent.user_amounts(said):
+        return ""
+    return "requisites" if asks_requisites(said) else "who" if FIND_WORDS_RE.search(low) else ""
+
+
+def _which(ctx: OpContext) -> tuple[str, str]:
+    """Вопрос «кого из похожих» и почему: платёж — «Кому платим?», реквизиты — «Чьи реквизиты показать?»."""
+    kind = _reading(ctx)
+    if not kind:
+        return texts.t("clarify.counterparty.question"), texts.t("clarify.counterparty.why")
+    return texts.t(f"clarify.counterparty.question_{kind}"), texts.t("clarify.counterparty.why_read")
+
+
 async def _ask_whom(ctx: OpContext, result: OpResult) -> OpResult:
     """Кому платить, в реплике не сказано (запрос — вся фраза целиком): один вопрос с теми, кому платят чаще всего."""
+    kind = _reading(ctx)
     book = [c for c in await ctx.gw.directory() if c.payments_count and c.kind in ("legal", "ip", "individual_entrepreneur")]
     book.sort(key=lambda c: -(c.payments_count or 0))
     options = [option_for(c, i) for i, c in enumerate(book[:3], start=1)]
@@ -250,10 +278,9 @@ async def _ask_whom(ctx: OpContext, result: OpResult) -> OpResult:
         ctx.labeler.register_counterparty(c.name, c.unp, c.iban)
     options.append(Option(id="other", label=texts.t("clarify.other"), payload={"action": "other"}))
     result.status = "clarification"
-    result.brief = texts.t("clarify.counterparty.question_unsaid")
+    result.brief = texts.t(f"clarify.counterparty.unsaid_{kind}" if kind else "clarify.counterparty.question_unsaid")
     result.clarification = Clarification(
-        topic="counterparty", question=texts.t("clarify.counterparty.question_unsaid"),
-        reason=texts.t("clarify.counterparty.why"), options=options, operation="find_counterparty",
+        topic="counterparty", question=result.brief, reason=texts.t("clarify.counterparty.why_unsaid"), options=options, operation="find_counterparty",
     )  # fmt: skip
     result.data_for_model = {"matches": [], "ambiguous": True}
     return result
@@ -284,19 +311,28 @@ def asked_for_payee(message: str | None, query: str) -> bool:
     return any(not said.lstrip().startswith(w) for w in words) or (len(said.split()) <= 2 and bool(words) and not query.islower())
 
 
+# слова дела, просьбы и приветствия: ни одно из них не имя. Падежи — без «-ов» и «-ев»: «Рублёв», «Банков» — фамилии
+_NOUN_END = r"(?:[аяуюыиеоьй]|ом|ем|ой|ей|ам|ям|ами|ями|ах|ях)?"
 NOBODY_RE = re.compile(
-    r"(?:получател|контрагент|поставщик|пастаушчык|атрымальник|клиент|покупател|кліент|продавец|продавц|партн[её]р|подрядчик|исполнител|заказчик|арендодател|фирм|компани|организаци|магазин|"
-    r"кредит|счет|перевод|платеж|деньги|сумм|хочу|хотел|нужно|надо|здравствуй|привет|подскаж|сделай|пожалуйста|добры|голубчик)\w*|я|мы|вы|он|она|мне|нам|вам|вас|меня|это|тут|там|за|по|на|как"
+    r"(?:получател|контрагент|поставщик|пастаушчык|атрымальник|клиент|кліент|покупател|продавец|продавц|партнер|подрядчик|исполнител|заказчик|арендодател|фирм|компани|организаци|"
+    r"магазин|кредит|счет|перевод|платеж|плацеж|деньг|денег|сумм|зарплат|налог|депозит|вклад|овердрафт|справк|выписк|документ|черновик|карт|рубл|бабк|банк|бот|помощник)" + _NOUN_END
+    + r"|(?:здравствуй|слушай|смотри|скажи|подскажи|расскажи|покажи|помоги|заплати|оплати|переведи|отправь|повтори|оформи|выстави|выставь|отмени|закажи|подготовь|создай|добавь|найди|"
+    r"проверь|пришли|скинь|кинь|дай|давай|напомни|поставь|настрой|сверь|выгрузи|сделай)(?:те)?"
+    r"|(?:сделать|настроить|сверить|выгрузить|оформить|повторить|перевести|заплатить|оплатить|отправить|выставить|добавить|подготовить|узнать|отменить|заказать)"
+    r"|хочу|хотел(?:а|и|ось)?|хотим|хачу|нужно|нужна|нужны|нужен|надо|трэба|треба|патрэбна|привет|приветствую|пожалуйста|голубчик|можете|можешь|сможете|можно|спасибо|"
+    r"добр(?:ый|ая|ое|ого|ай)|дзень|день|дня|утро|раницы|вечер|я|мы|вы|он|она|они|мне|нам|вам|вас|нас|меня|ему|ей|им|это|этот|этому|тут|там|за|по|на|в|с|к|и|а|как|еще|также|потом|"
+    r"теперь|сегодня|завтра|мой|моя|мои|мое|моему|моей|свой|своему|один|одному|другому|каждый|каждого|месяц|раз|что|кому|кто|какой|какая|какие|когда|сколько|да|нет|ну"
 )
 ROLE_OF_RE = re.compile(r"(?:поставщик|пастаушчык|продавц|продавец|исполнител|подрядчик|партн[её]р|клиент|покупател|фирм|компани|магазин)\w*\s+(?P<what>[а-яё]{4,}(?:\s+[а-яё]{4,})?)")
 
 
-def _nobody_named(message: str, query: str) -> bool:
+def nobody_named(message: str, query: str) -> bool:
     """Запрос — слово дела («Получатель», «Кредит») или товар после него («поставщику фурнитуры»), а не имя."""
     low = query.lower().replace("ё", "е").replace("і", "и").replace("ў", "у").strip(" .,!?«»\"")
     if not low or re.search(r"\d{9}", query):
         return False
-    if NOBODY_RE.fullmatch(low):
+    words = re.findall(r"[а-яa-z0-9]+", low)
+    if words and all(NOBODY_RE.fullmatch(w) for w in words):
         return True
     said = message.lower().replace("ё", "е").replace("і", "и").replace("ў", "у")
     return any(low[:5] == m.group("what")[:5] and query.lower() not in re.findall(r"[«\"]([^»\"]+)", said) for m in ROLE_OF_RE.finditer(said))
@@ -327,8 +363,11 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
         cp, ev = await ctx.gw.tracked("get_counterparty", chosen)
         matches = [CounterpartyMatch(counterparty=cp, score=1.0, matched_by="name")]
     elif known is not None:
-        # уже найден кодом при обезличивании реплики — повторно в банк не ходим
+        # уже найден кодом при обезличивании реплики — искать заново нечего; если нашли ходом раньше, платежи с тех пор могли
+        # пройти, и «Платежей: 15» разошлось бы с «Операциями»: карточку читаем заново (круг проверяющих 3, С16)
         cp, ev = known
+        if ev is None or all(e.event_id != ev for e in ctx.log.events()):
+            cp, ev = await ctx.gw.tracked("get_counterparty", cp.id)
         matches = [CounterpartyMatch(counterparty=cp, score=1.0, matched_by="name")]
     else:
         matches, ev = await ctx.gw.tracked("search_counterparties", query)
@@ -388,6 +427,9 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
         # «Кузнецову Алексею» при Савицком Алексее, «мастеру» при «Офис-Мастере»: получателя по одному общему слову код не
         # выбирает — спрашивает, его ли имели в виду (Р-09)
         return _ask_if_him(ctx, result, query, matches[0].counterparty)
+    low = (ctx.session.message or "").lower().replace("ё", "е").replace("і", "и").replace("ў", "у").strip()
+    if not matches and not chosen and known is None and asks_requisites(low) and ONLY_REQUISITES_RE.fullmatch(low):
+        return await _ask_whom(ctx, result)  # «покажи реквизиты получателя»: чьи — не сказано
     verbal = re.match(r"(?:за|о|у|про)?(?:плат|отправ|скин|кин|аплат|заплац)\w*\s", query.lower()) or (
         # «переведи 100»: сумма есть — это платёж, спросить, кому; «переведи текст на английский» — нет
         re.match(r"(?:перев[ео]д|перевес|перавод|перавя|перавед|перавес)\w*\s", query.lower()) and re.search(r"\d", query)
@@ -395,7 +437,7 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
     verbal = verbal or BARE_PAY_RE.fullmatch(query.lower())  # «просто 100 переведи»: имени в этих словах нет
     if not matches and not chosen and known is None and len(query) >= 6 and (len(query.split()) > 4 or verbal):
         return await _ask_whom(ctx, result)  # «заплати за свет»: имени нет — спросить, кому
-    if not matches and not chosen and known is None and _nobody_named(ctx.session.message or "", query):
+    if not matches and not chosen and known is None and nobody_named(ctx.session.message or "", query):
         return await _ask_whom(ctx, result)  # «поставщику фурнитуры», «получатель знакомый»: слово дела, а не имя
     if not matches and not chosen and known is None and 3 <= len(query) <= 5 and query.isalpha() and query.islower():
         return await _ask_whom(ctx, result)  # «такую же сумму за лак»: «лак» — предмет, а не имя
@@ -429,12 +471,12 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
             question = (
                 texts.t("clarify.counterparty.question_typo", words=query, counterparty=guesses[0].counterparty.name)
                 if len(guesses) == 1
-                else texts.t("clarify.counterparty.question")
+                else _which(ctx)[0]
             )
             result.clarification = Clarification(
                 topic="counterparty",
                 question=question,
-                reason=texts.t("clarify.counterparty.why"),
+                reason=_which(ctx)[1],
                 options=options,
                 operation="find_counterparty",
             )
@@ -469,8 +511,8 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
         ctx.facts.count(texts.label("similar_counterparties"), len(matches), step=ctx.step_id, event=ev)
         result.clarification = Clarification(
             topic="counterparty",
-            question=texts.t("clarify.counterparty.question"),
-            reason=texts.t("clarify.counterparty.why"),
+            question=_which(ctx)[0],
+            reason=_which(ctx)[1],
             options=options,
             operation="find_counterparty",
         )

@@ -14,8 +14,9 @@ from decimal import Decimal
 from typing import Any
 
 from apps.agent import texts
-from apps.agent.tools.context import OpContext
-from apps.common.agent_response import Check
+from apps.agent.explain.errors import explain_bank_error
+from apps.agent.tools.context import OpContext, OpResult
+from apps.common.agent_response import Check, ErrorInfo
 from apps.common.bank import BankError, DocStatus, Document, Transaction
 from apps.common.money import format_date, format_money
 
@@ -44,6 +45,23 @@ def next_period(purpose: str) -> str:
         return f"за {MONTHS_NOM[(i + 1) % 12]} {year}"
 
     return PERIOD_RE.sub(bump, purpose, count=1)
+
+
+LEAD_DAYS = 10  # за следующий месяц платят в последние дни текущего: раньше этот месяц в назначение сам не попадает
+
+
+def too_early(purpose: str, today: date) -> bool:
+    """Период назначения ещё далеко: «за январь 2027» первого декабря. «За декабрь 2026» 25 ноября и 1 декабря — нет."""
+    m = PERIOD_RE.search(purpose or "")
+    if m is None:
+        return False
+    start = date(int(m.group(2)), MONTHS_NOM.index(m.group(1).lower()) + 1, 1)
+    return (start - today).days > LEAD_DAYS
+
+
+def without_period(purpose: str) -> str:
+    """«Аренда … за ноябрь 2026. Без НДС» → «Аренда …. Без НДС»."""
+    return re.sub(r"\s+([.,;])", r"\1", re.sub(r"\s{2,}", " ", PERIOD_RE.sub("", purpose or ""))).strip()
 
 
 def period_of(purpose: str | None) -> str:
@@ -168,6 +186,69 @@ def short(past: Past, amount: Decimal) -> str:
     if past.kind == "recent" and not values["doc_number"]:
         return texts.t(f"repeat_short.{past.kind}_plain", **values)
     return texts.t(f"repeat_short.{past.kind}", **values)
+
+
+async def same_document(ctx: OpContext, err: BankError) -> Document | None:
+    """Документ, из-за которого банк не создал второй такой же (`DUPLICATE_SUSPECTED`). Не прочитался — None."""
+    d = err.details or {}
+    dup = d.get("duplicate_of")
+    doc_id = (dup or {}).get("id") if isinstance(dup, dict) else None
+    doc_id = doc_id or d.get("duplicate_document_id") or d.get("document_id")
+    try:
+        return await ctx.gw.get_document(str(doc_id)) if doc_id else None
+    except BankError:
+        return None
+
+
+def status_day(doc: Document) -> date:
+    """Когда документ пришёл в нынешнее состояние: по истории банка, а нет её — последнее изменение."""
+    moved = [s.at for s in doc.status_history if s.status == doc.status]
+    return (moved[-1] if moved else doc.updated_at or doc.created_at).date()
+
+
+def already_done(doc: Document | None, err: BankError, counterparty: str) -> ErrorInfo:
+    """Такой же платёж уже подписан или исполнен: номер, день и состояние — из банка. «Уже был» — только про него."""
+    if doc is None:
+        return explain_bank_error(err, values={"counterparty": counterparty})
+    values = {
+        "doc_number": doc.number,
+        "date": format_date(status_day(doc)),
+        "status": texts.t_or(f"doc_status.{doc.status.value}.label", doc.status.value),
+        "counterparty": counterparty,
+        "amount": format_money(doc.amount) if doc.amount is not None else "",
+    }
+    info = texts.error_info("DUPLICATE_SUSPECTED", reason="done", values=values)
+    for option in info.next:
+        if option.id == "open_card":
+            option.payload = {**option.payload, "document_id": doc.id}
+    return info
+
+
+async def same_or_error(
+    ctx: OpContext,
+    err: BankError,
+    result: OpResult,
+    *,
+    cp_id: str,
+    counterparty: str,
+    account_id: str,
+    amount: Decimal,
+    purpose: str,
+) -> Document | OpResult:
+    """Второй такой же документ банк не создал. Прежний ещё не подписан — показываем его; подписан или исполнен — так и
+    говорим. Сам себя документ повтором не считает."""
+    doc = await same_document(ctx, err)
+    if doc is None or doc.status not in WAITING:
+        return OpResult(status="error", checks=result.checks, error=already_done(doc, err, counterparty))
+    again, _ = await check(ctx, cp_id, account_id, amount, purpose=purpose, exclude=doc.id)
+    said = texts.t(f"checks.{CODE}.passed_same", doc_number=doc.number)
+    if again.result == "passed":
+        again = Check(code=CODE, result="passed", text=said, source="policy")
+    result.checks = [c for c in result.checks if c.code != CODE] + [again]
+    result.summary_lines = [said, *[x for x in result.summary_lines if doc.number not in x]]
+    ctx.session.last_document_id = doc.id
+    ctx.facts.text(texts.label("draft_number"), doc.number, step=ctx.step_id, event=ctx.gw.last_event_id)
+    return doc
 
 
 async def read(

@@ -2,7 +2,7 @@ import type { AgentResponse } from "../contracts/agent_response";
 import { t } from "../texts";
 import { PLAIN_ERRORS, refusalLead } from "./Answer";
 import { isRichView } from "./MoneyView";
-import { firstSentence, LONG, opening, spoken, type Part } from "./ReadView";
+import { firstRows, firstSentence, LONG, opening, spoken, type Part } from "./ReadView";
 
 // Что из ответа помощника клиент видит сразу, что — под «Подробнее», что — в карточке и какие кнопки у него есть (круг 2
 // проверяющих, 48): на пульте сотрудник читал слова, которых у клиента на экране не было. Правила — экрана телефона, самого
@@ -78,6 +78,11 @@ export function shown(a: ShownAnswer, whole = false): Shown {
     const cut = first.cut || lines.length > 1 || tail.length > 0;
     if (stopped) return { ...out, words: plain(firstSentence([{ text: t("v6.fraud_lead", { doc_number: a.pending_action.document_number }) }]).line), more: join(lines) };
     return { ...out, words: plain(first.line), more: cut ? [join(lines), ...tail].join("\n") : "" };
+  }
+  const list = firstRows([...lines, ...tail.map((text): Part[] => [{ text }])]);
+  if (list) {
+    const words = join(list.lines);
+    return { ...out, words, more: list.cut ? [join(lines), ...tail].filter(Boolean).join("\n").slice(words.length).trim() : "" };
   }
   const size = lines.reduce((sum, l) => sum + l.reduce((n, p) => n + (p.text ?? "").length, 0), 0);
   const start = size > LONG ? opening(lines) : { lines, cut: false };

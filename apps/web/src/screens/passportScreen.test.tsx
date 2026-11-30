@@ -166,6 +166,38 @@ describe("паспорт: слова человека и метки", () => {
   });
 });
 
+// Круг 3 проверяющих, А29: «Кто попросил» — надпись кнопки вместо просьбы; «Как это уйдёт в банк» — элементы без значений.
+describe("паспорт: с чего началось дело и что уйдёт в банк", () => {
+  const BUTTON = "Услуги связи за ноябрь — как в прошлый раз";
+
+  it("просьба — первая реплика дела, нажатая кнопка — отдельной строкой", async () => {
+    const page = await open(MASKED, {}, { turnWords: async () => ({ text: BUTTON, asked: SAID, answers: ["45", BUTTON] }) });
+    expect((await within(page).findByText(SAID)).closest("blockquote")).toBeTruthy();
+    expect(await within(page).findByText(t("passport.clarified", { words: `«45», «${BUTTON}»` }))).toBeInTheDocument();
+    expect(Array.from(page.querySelectorAll("blockquote")).map((q) => q.textContent)).toEqual([SAID]);
+  });
+
+  it("уточнений не было — строки нет", async () => {
+    const page = await open(MASKED, {}, { turnWords: async () => ({ text: SAID, asked: SAID, answers: [] }) });
+    await within(page).findByText(SAID);
+    expect(page.textContent).not.toContain("Уточнили");
+  });
+
+  const ISO = { iso: { version: "pain.001", label: "учебная выгрузка", rows: [{ field: "Сумма", element: "CdtTrfTxInf/Amt/InstdAmt @Ccy", rule: "ISO 20022" }, { field: "Код назначения", element: "CdtTrfTxInf/Purp/Prtry", rule: "СПР" }] } } as Partial<PaymentPassport>;
+
+  it("значения стоят рядом с элементами; пустое значение строку не портит", async () => {
+    const page = await open(ISO, {}, { isoValues: async () => ({ values: { "CdtTrfTxInf/Amt/InstdAmt @Ccy": "45.00 BYN", "CdtTrfTxInf/Purp/Prtry": "" } }) });
+    const value = await within(page).findByText("45.00 BYN");
+    expect(value.closest("tr")).toHaveTextContent("CdtTrfTxInf/Amt/InstdAmt @Ccy");
+    expect(within(page).getByText("CdtTrfTxInf/Purp/Prtry").closest("td")?.textContent).toBe("CdtTrfTxInf/Purp/Prtry");
+  });
+
+  it("сервис значений не дал — таблица прежняя", async () => {
+    const page = await open(ISO, {}, { isoValues: forgotten });
+    expect(await within(page).findByText("CdtTrfTxInf/Amt/InstdAmt @Ccy")).toBeInTheDocument();
+  });
+});
+
 describe("журнал для человека", () => {
   it("его слова — дословно, остальное — без меток", async () => {
     const api: Api = createApi("mock");

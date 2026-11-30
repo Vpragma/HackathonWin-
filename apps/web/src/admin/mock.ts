@@ -172,6 +172,7 @@ function header(me: Person): Header {
   return {
     me: { ...me, sections: SECTIONS[me.role], rights: RIGHTS[me.role] },
     stop_level: Number(desk.values["stop.level"]) as 0 | 1 | 2,
+    public: onSite(),
     pending: pending.map((c) => ({ ...c, can_confirm: RIGHTS[me.role].includes("confirm") && c.by?.role !== me.role })),
     waiting: desk.handoffs.filter((h) => h.status === "waiting").length,
     bad_ratings: desk.ratings.filter((r) => r.value === "bad" && r.status === "new").length,
@@ -270,7 +271,7 @@ function route(me: Person | null, path: string, opts: RequestOptions): unknown {
         ],
         usd: "0.0006", calls_to_model: 2, calls_to_bank: 9,
         seen_by_model: [{ event_id: "l1", model: "claude-haiku-5-5", messages: [{ role: "user", text: found.question }], response_text: null, response_tool_calls: [{ name: "find_counterparty" }, { name: "create_payment_draft" }] }],
-        documents: found.document ? [{ id: "doc_1", number: "167", signed_at: found.signed ? "2026-11-30T14:18:38+03:00" : null }] : [], neighbours: TURNS.slice(0, 3).map((t) => ({ trace_id: t.trace_id, question: t.question, at: t.at })), can_reveal: RIGHTS[me.role].includes("reveal"),
+        documents: found.document ? [{ id: "doc_1", number: "167", signed_at: found.signed ? "2026-11-30T14:18:38+03:00" : null, status: found.signed ? "EXECUTED" : "AWAITING_SIGNATURE", status_text: found.signed ? "исполнен" : "ждёт подписи" }] : [], neighbours: TURNS.slice(0, 3).map((t) => ({ trace_id: t.trace_id, question: t.question, at: t.at })), can_reveal: RIGHTS[me.role].includes("reveal"),
       };
     }
     case "handoffs": {

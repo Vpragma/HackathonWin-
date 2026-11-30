@@ -70,6 +70,12 @@ def talk(site):
     return Talk(site, site.guest()["access_token"])
 
 
+def in_the_queue(talk: Talk, done: dict) -> None:
+    """Сотрудника позвали на деле: разговор стоит в очереди пульта, документа не появилось (круг 2, п. 60)."""
+    queue = [h for h in talk.site.client.app.state.admin.handoffs.items() if h.session_id == talk.sid]
+    assert [h.status for h in queue] == ["waiting"] and "Позвал сотрудника" in done["summary"] and not done["pending_actions"], (queue, done["summary"])
+
+
 def number(a: dict) -> str:
     (card,) = a["pending_actions"]
     return card["document_number"]
@@ -80,7 +86,7 @@ ERRORS = [
     ("заплати ковалёву 100000 за аренду", "reduce_amount", "confirmation_required"),
     ("заплати ковалёву 100000 за аренду", "other_account", "answer"),
     ("заплати ковалёву 100000 за аренду", "cancel", "answer"),
-    ("оплати счёт техноинструмента", "reduce_amount", "clarification"),
+    ("оплати счёт техноинструмента", "reduce_amount", "confirmation_required"),
     ("открой депозит на 5000 на три месяца", "other_account", "answer"),
     ("заплати ковалеву 0 рублей", "edit_requisites", "answer"),
     ("заплати ковалеву 0 рублей", "cancel", "answer"),
@@ -92,7 +98,7 @@ ERRORS = [
     ("статус платежа 156", "rephrase", "answer"),
 ]
 QUESTIONS = [
-    ("заплати 300", "o1", "confirmation_required"), ("заплати 300", "o2", "clarification"), ("заплати 300", "other", "clarification"),
+    ("заплати 300 за ремонт", "o1", "confirmation_required"), ("заплати 300", "o1", "clarification"), ("заплати 300", "o2", "clarification"), ("заплати 300", "other", "clarification"),
     ("скинь кавалеву пятихатку за аренду", "o1", "confirmation_required"),
     ("заплати ковалеву", "o1", "confirmation_required"), ("заплати ковалеву", "other", "clarification"),
     ("кинь 50 баксов ковалёву", "o1", "confirmation_required"), ("кинь 50 баксов ковалёву", "other", "clarification"),
@@ -220,7 +226,7 @@ TYPED = [
     ("найди контрагента Пупкинзон", "rephrase", "ковалёв", "answer", "Ковалёв"),
     ("статус платежа 156", "rephrase", "158", "answer", "№ 158"),
     ("переведи 100", "rephrase", "ковалёву", "confirmation_required", "100,00"),
-    ("заплати ковалеву 0 рублей", "edit_requisites", "150", "confirmation_required", "150,00"),
+    ("заплати ковалеву 0 рублей за ремонт", "edit_requisites", "150", "confirmation_required", "150,00"),
     ("найди контрагента Пупкинзон", "rephrase", "сколько денег на счёте?", "answer", "4 870,40"),
 ]
 
@@ -255,7 +261,7 @@ def test_second_press_makes_no_second_document(talk):
 
 
 def test_second_press_of_an_answered_question(talk):
-    talk.send("заплати 300")
+    talk.send("заплати 300 за ремонт")
     old = talk.buttons()
     first = number(talk.press("o1"))
     again = talk.send(old[0]["label"], "o1")
@@ -264,7 +270,7 @@ def test_second_press_of_an_answered_question(talk):
 
 def test_old_question_is_answered_later(talk):
     """Между вопросом и ответом человек спросил другое: вариант прежнего вопроса продолжает прежнее дело."""
-    talk.send("заплати 300")
+    talk.send("заплати 300 за ремонт")
     old = talk.buttons()
     talk.send("сколько денег на счёте")
     done = talk.send(old[0]["label"], "o1")
@@ -301,7 +307,7 @@ WORDS = [
     ("заплати ковалёву 100000 за аренду", "отменить", "answer", "ничего не делаю"),
     ("заплати ковалёву 100000 за аренду", "Подготовить платёж на 4 870,40 BYN", "confirmation_required", "4 870,40"),
     ("заплати ковалёву 100000 за аренду", "выбрать другой счёт", "answer", "Другого счёта"),
-    ("заплати ковалёву 100000 за аренду", "позвать оператора", "confirmation_required", "Позвал сотрудника"),
+    ("заплати ковалёву 100000 за аренду", "позвать оператора", "answer", "Позвал сотрудника"),
     ("заплати иванову 200 за ремонт", "показать список", "clarification", "Кого выбрать"),
     ("заплати иванову 200 за ремонт", "покажи весь список", "clarification", "Кого выбрать"),
     ("заплати ковалёву 100000 за аренду", "не надо", "answer", "ничего не делаю"),
@@ -317,6 +323,8 @@ def test_words_of_a_button_work_without_buttons(site, said, words, kind, has):
     talk.send(said)
     done = talk.send(words)
     assert done["kind"] == kind and has in done["summary"].replace("\xa0", " "), done["summary"]
+    if has == "Позвал сотрудника":
+        in_the_queue(talk, done)
 
 
 def test_words_of_a_button_mean_the_button_only_right_under_it(site):

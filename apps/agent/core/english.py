@@ -53,7 +53,7 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"overdraft limit|overdraft", "овердрафт"), (r"increase|raise|lift|boost", "увеличить"), (r"decrease|reduce|lower", "уменьшить"),
     (r"(?:put|place|move|deposit)\s+(?:it|them|(?:\S+\s+){1,4}?)\s*(?:into|on|in)\s+(?:a|the|my)\s+deposit(?: account)?", "положить на депозит"),
     (r"open (?:a|an) (?:new )?(?:term )?deposit(?: account)?", "открыть депозит"), (r"deposit account|term deposit|deposits?", "депозит"), (r"with interest|at interest", "под проценты"),
-    (r"exchange|convert", "обменять"), (r"buy|purchase", "купить"), (r"sell", "продать"), (r"u\.?s\.? dollars|dollars|bucks|usd", "долларов"), (r"euros?|eur", "евро"),
+    (r"exchange|convert", "обменять"), (r"buy|purchase", "купить"), (r"sell", "продать"), (r"u\.?s\.? dollars?|dollars?|bucks|usd", "долларов"), (r"euros?|eur", "евро"),
     # справки, карты, пакет
     (r"official (?:certificate|letter|paper|document)(?: from the bank)?|certificates?|bank reference", "справка"),
     (r"(?:showing|confirming|about|of)\s+(?:the |my )?(?:current )?balance(?: on| of)?", "об остатке"), (r"turnover", "об оборотах"), (r"no debts?|absence of debt", "об отсутствии задолженности"),

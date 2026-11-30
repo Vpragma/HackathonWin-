@@ -12,6 +12,8 @@ from typing import Literal
 from pydantic import Field
 
 from apps.agent import texts
+from apps.agent.core import purposes
+from apps.agent.core.corrections import again_purpose
 from apps.agent.core.purposes import from_words as purpose_from_words
 from apps.agent.tools import repeats
 from apps.agent.tools.context import OpContext, OpResult
@@ -131,11 +133,14 @@ async def schedule_payment(ctx: OpContext, args: SchedulePaymentInput) -> OpResu
         return amount
     if amount is None:
         return clarify_amount(ctx, cp, "schedule_payment")
-    purpose = (ctx.session.resolved.get("purpose") or args.purpose or (sample.purpose if sample else "")).strip()
+    purpose = purposes.guard(str(ctx.session.resolved.get("purpose") or args.purpose or ""))
+    if not purpose and sample is not None:
+        # у ежемесячного платежа месяца в назначении нет: «за ноябрь 2026» относилось к прошлому платежу
+        purpose = (again_purpose(repeats.without_period(sample.purpose)) or sample.purpose).strip()
     if not purpose:
         # «это за интернет в мастерскую»: за что платёж, человек уже сказал
         own = purpose_from_words([m for m in (ctx.session.human_messages or [])[-3:] if m] or [ctx.session.message or ""], cp.name)
-        purpose = texts.t("purpose_templates.from_words", words=own) if own else ""
+        purpose = purposes.guard(texts.t("purpose_templates.from_words", words=own)) if own else ""
     if not purpose:
         return clarify_purpose("schedule_payment")
     if args.on is None and day is None:

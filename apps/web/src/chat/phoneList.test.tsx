@@ -55,6 +55,24 @@ describe("длинный список в ответе", () => {
     expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
 
+  // Круг 3 проверяющих, А32: два предложения над списком — и на первом экране не было ни одного счёта, только «Показать все 6».
+  it("телефон: слова над списком и первые три строки, сколько бы слов ни было; остальное — по кнопке", () => {
+    const heading = "Нашёл неоплаченные счета: 6, всего на 4 124,90 BYN. Ближайший срок — 03.12.2026.\nХватит на все: доступно 4 870,40 BYN, после оплаты останется 745,50 BYN.";
+    panel(true, { ...invoices, summary: `${heading}\n${row(64, "410,00")}`, view: { ...invoices.view!, more_text: [row(2051, "1 840,00"), ...invoices.view!.more_text!] } });
+    const answer = document.querySelector(".answer") as HTMLElement;
+    for (const n of [64, 2051, 315]) expect(answer.textContent).toContain(`Поставщик ${n}`);
+    for (const n of [2611, 2612, 1183]) expect(answer.textContent).not.toContain(`Поставщик ${n}`);
+    expect(answer.textContent).toContain("Хватит на все");
+    expect(screen.getByRole("button", { name: t("v6.all_rows", { count: "6" }) })).toBeInTheDocument();
+  });
+
+  it("телефон: трёх строк и меньше прятать нечего — кнопки нет", () => {
+    panel(true, { summary: ["Нашёл счета: 3.", row(1, "410,00"), row(2, "1 840,00"), row(3, "64,90")].join("\n"), view: { headline_label: "", table_fact_ids: [], link_url: "/documents", link_label: "Документы" } as AgentResponse["view"] });
+    const answer = document.querySelector(".answer") as HTMLElement;
+    for (const n of [1, 2, 3]) expect(answer.textContent).toContain(`Поставщик ${n}`);
+    expect(screen.queryByRole("button", { name: /Показать все/ })).toBeNull();
+  });
+
   it("компьютер: все строки на виду, кнопки нет", () => {
     panel(false, invoices);
     const answer = document.querySelector(".answer") as HTMLElement;

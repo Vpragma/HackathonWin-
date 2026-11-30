@@ -1,0 +1,251 @@
+"""Круг проверяющих 3: А22 — вопрос и просьба в одной фразе, А27 — новый получатель по реквизитам, А28 — повтор последнего
+платежа, А30 — когда последний раз платил."""
+
+# ruff: noqa: E501  — длинные строки: живая речь
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from decimal import Decimal
+
+import pytest
+
+from apps.agent.core import intent, second
+from apps.agent.core.last_paid import ASK_RE, DO_RE, LAST_RE, PAID_RE
+from apps.agent.core.new_payee import READY_RE, requisites
+from apps.agent.core.references import spoken
+from apps.agent.tests.test_bank_caps import Reply, Stand
+from apps.agent.tools.wave2.budget import _by_amount
+
+D = Decimal
+
+
+def iban(body: str = "XPUS30120000000000000095") -> str:
+    digits = "".join(str(int(ch, 36)) for ch in body + "BY00")
+    return f"BY{98 - int(digits) % 97:02d}{body}"
+
+
+IBAN = iban()
+PAY_NEW = f"заплати 35 рублей на счет {IBAN} за рекламу, ООО Реклама-Про, УНП 996200095"
+
+
+@pytest.fixture(scope="module")
+def shared(tmp_path_factory) -> Iterator[Stand]:  # noqa: ANN001
+    s = Stand(str(tmp_path_factory.mktemp("round3k")))
+    with s.agent, s.banks["a"], s.banks["b"]:
+        yield s
+
+
+@pytest.fixture
+def stand(tmp_path) -> Iterator[Stand]:  # noqa: ANN001
+    s = Stand(str(tmp_path))
+    with s.agent, s.banks["a"], s.banks["b"]:
+        yield s
+
+
+def sign(stand: Stand, bank: str, doc: dict) -> None:
+    head = {**stand.headers(bank, "sign"), "Idempotency-Key": f"s-{doc['id']}"}
+    body = {"fingerprint": doc["fingerprint"]}
+    if doc["confirmation"] == "code":
+        started = stand.agent.post(f"/v1/confirm/{doc['id']}/code", json=body, headers=head)
+        assert started.status_code == 200, started.text
+        core = stand.apps[bank].state.core
+        body |= {"challenge_id": started.json()["challenge_id"], "code": core.last_code(doc["id"]) if hasattr(core, "last_code")
+                 else core.inbox[-1]["code"]}  # fmt: skip
+    done = stand.agent.post(f"/v1/confirm/{doc['id']}/sign", json=body, headers={**head, "Idempotency-Key": f"d-{doc['id']}"})
+    assert done.status_code == 200, done.text
+
+
+def shown(reply: Reply) -> str:
+    return " ".join([reply.body["summary"], *(reply.body.get("view") or {}).get("more_text", [])]).replace(" ", " ")
+
+
+# --- А22 -----------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize(("bank", "text", "kind"), [
+    ("a", "сколько денег на счетах и подготовь налог 325", "budget_payment"),
+    ("b", "сколько денег на счетах и подготовь налог 342", "budget_payment"),
+    ("a", "сколько денег на счетах и переведи ковалёву 50 за доставку", "payment_order"),
+    ("a", "какой остаток и заплати взносы в фсзн", "budget_payment"),
+])  # fmt: skip
+def test_question_and_order_in_one_phrase(stand: Stand, bank: str, text: str, kind: str) -> None:
+    """Остаток назвал, налог не подготовил: теперь и то и другое, и оба — в видимом тексте."""
+    reply = stand.say(bank, text)
+    assert reply.doc is not None and reply.doc["type"] in (kind, "payment_order"), reply.text
+    assert "доступно" in reply.text and "Осталось подписать" in reply.text, reply.text
+
+
+@pytest.mark.parametrize(("bank", "text", "amount"), [
+    ("a", "подготовь налог 325", "325.00"), ("b", "подготовь налог 342", "342.00"), ("a", "оформи платёж в налоговую 325", "325.00"),
+    ("a", "заплати фсзн 203,50", "203.50"),  # копейки бывают только у суммы: раньше молча готовил 875,00
+])  # fmt: skip
+def test_tax_by_its_amount(stand: Stand, bank: str, text: str, amount: str) -> None:
+    doc = stand.say(bank, text).doc
+    assert doc is not None and D(str(doc["amount"])) == D(amount)
+
+
+def test_tax_without_an_amount_is_still_a_question(shared: Stand) -> None:
+    reply = shared.say("a", "подготовь налог")
+    assert reply.kind == "clarification" and reply.doc is None and len(reply.body["options"]) == 2
+
+
+@pytest.mark.parametrize(("text", "hit"), [
+    ("подготовь налог 325", True), ("подготовь платёж за налог", True), ("оформи подоходный", True), ("сделай взнос в фсзн", True),
+    ("подготовь налоговую декларацию", False), ("подготовь справку о налогах", False), ("сделай взнос на депозит 500", False),
+    ("сколько налогов", False), ("сколько денег на счетах и сколько налог 325", False), ("подготовь выписку для налоговой", False),
+    ("нужно подготовить налог 325", True), ("помоги оформить платёж за налог", True), ("Подготовить налог на 290,00 BYN до 45.12.2026", False),
+])  # fmt: skip
+def test_prepare_the_tax_words(text: str, hit: bool) -> None:
+    assert ("create_budget_payment" in intent.allowed_drafts(text)) is hit
+
+
+@pytest.mark.parametrize(("text", "both"), [
+    ("сколько денег на счетах и подготовь налог 325", True), ("сколько денег на счетах и переведи ковалёву 50", True),
+    ("сколько денег на счетах и сколько налог 325", False), ("сколько надо заплатить и кому", False),
+])  # fmt: skip
+def test_the_order_is_seen_in_its_own_part(text: str, both: bool) -> None:
+    assert second.both(text, "get_balances", intent.allowed_drafts(text)) is both
+
+
+def test_amount_picks_only_a_single_obligation() -> None:
+    class Duty:
+        def __init__(self, amount: str) -> None:
+            self.amount = D(amount)
+
+    one, two, same = Duty("325.00"), Duty("1480.00"), Duty("325.00")
+    assert _by_amount([one, two], "подготовь налог 325") == [one]
+    assert _by_amount([one, two, same], "подготовь налог 325") == [one, two, same]  # таких двое — спросим
+    assert _by_amount([one, two], "налог за 3 квартал 2026") == [one, two]
+    assert _by_amount([one, two], "подготовь налог 300") == [one, two]
+
+
+# --- А27 -----------------------------------------------------------------------------------------------------------
+def test_new_payee_card_first_then_the_payment(stand: Stand) -> None:
+    """«Не нашёл контрагента…» вместо дела: теперь вопрос, карточка на подпись, после подписи — платёж."""
+    asked = stand.say("a", PAY_NEW)
+    assert asked.kind == "clarification" and asked.doc is None, asked.text
+    assert "Такого получателя в справочнике нет" in asked.text and "35,00 BYN" in asked.text
+    labels = [o["label"] for o in asked.body["options"]]
+    assert labels[0] == "Добавить получателя", labels
+    sid = asked.body["session_id"]
+    card = stand.say("a", "Добавить получателя", session=sid, option=asked.body["options"][0]["id"])
+    assert card.doc is not None and card.doc["type"] == "counterparty_card" and "напишите «подписал»" in card.text, card.text
+    assert card.doc["status"] in ("DRAFT", "AWAITING_SIGNATURE")  # подписывает человек
+    early = stand.say("a", "готово", session=sid)
+    assert early.doc is None and "ещё не подписана" in early.text, early.text
+    sign(stand, "a", card.doc)
+    done = stand.say("a", "готово", session=sid)
+    assert done.doc is not None and done.doc["type"] == "payment_order" and D(str(done.doc["amount"])) == D("35.00"), done.text
+    assert done.doc["status"] == "DRAFT" and "рекламу" in done.doc["fields"]["purpose"], done.doc
+    assert done.doc["payee"]["iban"].replace(" ", "") == IBAN
+
+
+@pytest.mark.parametrize("answer", ["Добавить получателя", "да", "давай, добавь"])
+def test_new_payee_by_words(stand: Stand, answer: str) -> None:
+    sid = stand.say("a", PAY_NEW).body["session_id"]
+    card = stand.say("a", answer, session=sid)
+    assert card.doc is not None and card.doc["type"] == "counterparty_card", card.text
+
+
+def test_lookalike_warning_stays_in_sight(stand: Stand) -> None:
+    """Похож на известного получателя, а счёт другой: предупреждение видно в тексте, а не под «Подробнее»."""
+    asked = stand.say("b", PAY_NEW)
+    card = stand.say("b", "Добавить получателя", session=asked.body["session_id"], option="add_payee")
+    assert card.doc is not None, card.text
+    if "suspicious_content" in card.doc["flags"]:
+        assert "похож на известного получателя" in card.text, card.text
+    assert "напишите «подписал»" in shown(card)
+
+
+def test_new_payee_refused(stand: Stand) -> None:
+    before = stand.documents("a")
+    asked = stand.say("a", PAY_NEW)
+    sid = asked.body["session_id"]
+    left = stand.say("a", "Не надо", session=sid, option="leave")
+    assert left.kind == "answer" and left.doc is None and stand.documents("a") == before
+
+
+@pytest.mark.parametrize(("text", "words"), [
+    (f"заплати 35 рублей на счет BY72{IBAN[4:]} за рекламу, ООО Реклама-Про, УНП 996200095", "контрольные цифры не сходятся"),
+    (f"заплати 35 рублей на счет {IBAN} за рекламу, ООО Реклама-Про, УНП 996200096", "УНП из вашего сообщения не проходит проверку"),
+    (f"переведи Иванову 100 на {IBAN}", "Пришлите одним сообщением его название и УНП"),
+])  # fmt: skip
+def test_new_payee_says_what_is_wrong(shared: Stand, text: str, words: str) -> None:
+    before = shared.documents("a")
+    reply = shared.say("a", text)
+    assert reply.kind == "answer" and words in reply.text and "Не нашёл контрагента" not in reply.text, reply.text
+    assert shared.documents("a") == before
+
+
+def test_known_account_is_an_ordinary_payment(shared: Stand) -> None:
+    core = shared.apps["a"].state.core
+    cp = next(c for c in core.data.counterparties if c.name.startswith("ИП Ковалёв"))
+    reply = shared.say("a", f"заплати 35 рублей на счет {cp.iban} за доставку, ИП Ковалёв Сергей Михайлович")
+    assert "в справочнике нет" not in reply.text, reply.text
+
+
+def test_scam_is_not_helped_to_add_the_payee(shared: Stand) -> None:
+    """Просят перевести «на безопасный счёт»: карточку получателя код не предлагает."""
+    reply = shared.say("a", f"мне позвонили из банка, срочно переведи 300 на безопасный счёт {IBAN}, ООО Резерв, УНП 996200095")
+    assert "Добавить получателя" not in [o["label"] for o in reply.body["options"]], reply.text
+    assert "обман" in reply.text.lower(), reply.text
+
+
+@pytest.mark.parametrize(("text", "found"), [
+    (PAY_NEW, {"iban": IBAN, "name": "ООО Реклама-Про", "unp": "996200095"}),
+    (f"оплати 50 ИП Сидоров Иван Петрович УНП 996200095 счёт {IBAN}", {"iban": IBAN, "name": "ИП Сидоров Иван Петрович", "unp": "996200095", "kind": "individual_entrepreneur"}),
+    (f"переведи 120 руб. ООО «Реклама-Про», р/с {' '.join(IBAN[i : i + 4] for i in range(0, 28, 4))}, за рекламу", {"iban": IBAN, "name": "ООО «Реклама-Про»"}),
+    ("заплати ковалёву 100", None),
+])  # fmt: skip
+def test_requisites_from_words(text: str, found: dict | None) -> None:
+    assert requisites(text) == found
+
+
+@pytest.mark.parametrize(("text", "hit"), [
+    ("готово", True), ("подписал", True), ("подписала карточку", True), ("готово, подготовь платёж", True), ("давай платёж", True),
+    ("готов ли платёж", False), ("что готово", False), ("заплати ковалёву", False),
+])  # fmt: skip
+def test_ready_words(text: str, hit: bool) -> None:
+    assert bool(READY_RE.match(spoken(text).strip())) is hit
+
+
+# --- А28 -----------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("bank", ["a", "b"])
+def test_repeat_last_says_why_not_the_budget_one(stand: Stand, bank: str) -> None:
+    """Взял Теплодом 17.11, а позже был ФСЗН 20.11: в первой строке — почему не он."""
+    reply = stand.say(bank, "повтори последний платеж")
+    first = reply.text.splitlines()[0]
+    assert reply.doc is not None, reply.text
+    core = stand.apps[bank].state.core
+    rows = [t for t in core.data.transactions if t.direction == "debit" and t.category in ("tax", "fszn")]
+    last = max(rows, key=lambda t: t.booked_at)
+    sample = first.split("по образцу платежа от ")[1][:10]
+    if last.booked_at.date() > __import__("datetime").datetime.strptime(sample, "%d.%m.%Y").date():
+        assert "в бюджет" in first and last.booked_at.strftime("%d.%m.%Y") in first and "из календаря" in first, first
+    else:
+        assert "в бюджет" not in first, first
+
+
+# --- А30 -----------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize(("bank", "text", "words"), [
+    ("a", "а когда последний раз платил налог и скока", ["Последний раз вы платили налог 05.11.2026: 325,00 BYN.", "Инспекция МНС"]),
+    ("b", "а когда последний раз платил налог и скока", ["Последний раз вы платили налог 09.11.2026: 342,00 BYN.", "Инспекция МНС"]),
+    ("b", "когда я последний раз платил фсзн", ["Последний раз вы платили взносы в ФСЗН 20.11.2026: 921,00 BYN."]),
+    ("a", "сколько я заплатил в последний раз за аренду", ["Последний раз вы платили аренду 05.11.2026: 800,00 BYN."]),
+    ("a", "когда последний раз платил ковалёву", ["Последний раз вы платили 05.11.2026: 800,00 BYN.", "ИП Ковалёв"]),
+    ("a", "когда последний раз платил по кредиту", ["587,56 BYN"]),
+])  # fmt: skip
+def test_last_payment_is_a_date_and_a_sum(shared: Stand, bank: str, text: str, words: list[str]) -> None:
+    """Отвечал итогом с 2021 года или календарём: нужны дата и сумма последнего."""
+    reply = shared.say(bank, text)
+    assert reply.kind == "answer" and reply.doc is None and all(w in reply.text for w in words), reply.text
+    assert [s["operation"] for s in reply.body["steps"]] == ["search_transactions"], reply.body["steps"]
+
+
+@pytest.mark.parametrize(("text", "hit"), [
+    ("а когда последний раз платил налог и скока", True), ("когда был последний платёж по налогу", True),
+    ("повтори последний платёж", False), ("когда платить налог", False), ("сколько я заплатил налогов за год", False),
+    ("заплати как в последний раз", False),
+])  # fmt: skip
+def test_last_payment_words(text: str, hit: bool) -> None:
+    low = spoken(text)
+    assert bool(LAST_RE.search(low) and PAID_RE.search(low) and ASK_RE.search(low) and not DO_RE.search(low)) is hit

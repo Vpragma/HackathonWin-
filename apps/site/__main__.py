@@ -93,10 +93,17 @@ def secret_state(name: str, env: dict[str, str]) -> str:
     return "есть"
 
 
+# Сервисы внутри сайта держат простаивающее соединение дольше, чем пул прокси (у httpx — 5 секунд): при равных сроках
+# запрос уходил в соединение, которое сервис уже закрыл, и человек получал 502 «сервис не отвечает» (круг 3, С18).
+SERVICE_KEEPALIVE_S = 75
+
+
 def serve_in_thread(app, port: int, name: str) -> threading.Thread:
     import uvicorn
 
-    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", access_log=False)
+    config = uvicorn.Config(
+        app, host="127.0.0.1", port=port, log_level="warning", access_log=False, timeout_keep_alive=SERVICE_KEEPALIVE_S
+    )
     thread = threading.Thread(target=uvicorn.Server(config).run, name=name, daemon=True)
     thread.start()
     return thread

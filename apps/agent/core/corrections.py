@@ -91,6 +91,7 @@ class Correction:
     recipient: str = ""
     purpose: str = ""
     when: str = ""
+    exact: bool = False  # назначение продиктовано после «назначение -/:» — дословно
 
     def fields(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
@@ -100,6 +101,8 @@ class Correction:
             out["recipient"] = self.recipient
         if self.purpose:
             out["purpose"] = self.purpose
+            if self.exact:
+                out["purpose_exact"] = True
         if self.when:
             out["when"] = self.when
         return out
@@ -195,7 +198,27 @@ _NOT_THAT = re.compile(
 )
 
 
+# «назначение - оплата по счету 1183 от 24.11.2026»: после тире или двоеточия — дословно до конца реплики (круг 3, А8)
+EXPLICIT_PURPOSE_RE = re.compile(r"(?:^|[\s,.;:(])(?:назначени[еяю]|прызначэнне)(?:\s+плат[её]жа|\s+плацяжу)?\s*[-–—:=]\s*(?P<p>\S.*)$", re.IGNORECASE | re.DOTALL)
+
+
+def explicit_purpose(text: str) -> str:
+    m = EXPLICIT_PURPOSE_RE.search(text or "")
+    said = m.group("p").strip() if m is not None else ""
+    if len(said) > 2 and (said[0], said[-1]) in (("«", "»"), ('"', '"'), ("„", "“")):
+        said = said[1:-1].strip()
+    return said[:210] if len(said) >= 3 else ""
+
+
 def _purpose_fix(text: str) -> str:
+    """Новое назначение из поправки — через того же сторожа, что и перед документом: «не аренда, а за воду» — «за воду»."""
+    from apps.agent.core import purposes
+
+    found = _purpose_said(text)
+    return purposes.guard(found) if found else ""
+
+
+def _purpose_said(text: str) -> str:
     text = re.sub(r"\s+", " ", _POLITE.sub(" ", text)).replace(" :", ":")
     low = spoken(text)
     for rx in PURPOSE_RES:
@@ -274,6 +297,22 @@ NOT_HIM_RE = re.compile(
 )
 
 
+# явная поправка: без неё «заплати ковалёву 16 за аренду кинь давай быстрее» — новый платёж, а не замена прежнего
+EXPLICIT_RE = re.compile(
+    r"^(?:(?:ну|а|да|слушай|блин)[\s,.!]+)*(?:нет|не|неа|ой|стоп)(?![а-я])|(?<![а-я])(?:лучше|исправ\w*|поправ\w*|поменя\w*|помен\w*|измен\w*|замен\w*|передела\w*|вместо|заместо|ошиб\w*|перепут\w*|точнее|вернее|"
+    r"надо\s+было|нужно\s+было|должно\s+быть|змян\w*|выправ\w*|не\s+то|не\s+так|не\s+тот|не\s+та)(?![а-я])|(?<![а-я])а\s+не\s|(?<![а-я])не\s+\S+(?:\s+\S+){0,5}?\s*,?\s+а\s"
+)
+FILLER_RE = re.compile(r"(?<![а-я])(?:ну|давай(?:те)?|тогда|пусть)(?![а-я])")
+
+
+def filler_only(message: str, current: Decimal | None, total: Decimal | None = None) -> bool:
+    """Вся «поправка» держится на слове-присказке: без «ну», «давай», «тогда» её в реплике нет (круг 3, Н14)."""
+    low = spoken(message)
+    if EXPLICIT_RE.search(low.strip()) or not FILLER_RE.search(low):
+        return False
+    return find(FILLER_RE.sub(" ", low).strip(), current, fresh=False, total=total) is None
+
+
 # «ой не ему, пчёлке 45 рублей», «не туда, бинтснабу»: прежний получатель отвергнут — ему по такой реплике не платим никогда
 NOT_THIS_PAYEE_RE = re.compile(r"(?<![а-я])не\s+(?:ему|ей|им|тому|той|туда|этому|этой|тем|этим|яму|ёй|таму)(?![а-я])")
 _WHO_TAIL = re.compile(
@@ -337,6 +376,8 @@ def find(
 ) -> Correction | None:
     """Поправка документа или None. `fresh` — документ подготовлен прошлым ходом: тогда хватает и слабого знака.
     `total` — сумма к списанию: её человек называет, когда спрашивает о комиссии, а не когда поправляет."""
+    if said := explicit_purpose(text):
+        return Correction(purpose=said, exact=True)  # в явном назначении ни сумму, ни получателя не ищем: «счёт 1183» — его слова
     if EXPLAIN_RE.search(spoken(text)) and not ORDER_FIX_RE.search(spoken(text)):
         return None  # «я просил 177, а спишется 178,20 — откуда комиссия?» — вопрос, а не поправка
     text = WHY_SENTENCE.sub(lambda m: " " * len(m.group(0)), spoken(text)) if WHY_SENTENCE.search(spoken(text)) else text

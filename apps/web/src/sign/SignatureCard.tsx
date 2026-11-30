@@ -28,6 +28,7 @@ import { CertificateDownload, DocDetailRows, IsoDownload, OrderPrint, OWN_MOVES 
 import { DocumentPath, isFinal, signedAt } from "./DocumentPath";
 import { GoneRow } from "./GoneRow";
 import { Autograph } from "./Seal";
+import { mainMoney } from "./money";
 import { docValues, docWord } from "./words";
 import "./result.css";
 
@@ -945,6 +946,14 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
                     {t("sign.card.debit_source")}
                   </p>
                 )}
+              </>
+            ) : mainMoney(d) ? (
+              // суммы нет, но есть плата (справка): деньги спишутся — плата и стоит главным числом
+              <>
+                <p className="sign-card__debit-label">{t("sign.card.fee_debit")}</p>
+                <p className="sign-card__total">
+                  <BigMoney amount={mainMoney(d)!.amount} currency={d.currency ?? undefined} />
+                </p>
               </>
             ) : (
               // документ денег не двигает (напоминание, заявка без платы) — так и говорим, без прочерка вместо суммы

@@ -56,9 +56,14 @@ class PendingClarification:
     rounds: int = 1  # сколько уточнений уже задано по этому запросу (вместе с этим)
     root: str = ""  # самая первая реплика запроса, как её написал человек
     qa: list[tuple[str, str]] = field(default_factory=list)  # вопросы помощника и ответы человека словами
+    replaces: list[str] = field(default_factory=list)  # что поправка заменит, когда новый документ будет готов
+    rest: str = ""  # второе дело той же реплики: «отмени платёж и заплати Ковалёву 300» — после ответа на вопрос
     # с какими аргументами была вызвана операция, которая задала вопрос: после ответа код вызовет её так же
     call_args: dict[str, Any] | None = None
     attachment_id: str | None = None  # файл реплики, по которому задан вопрос: после ответа он снова при деле
+    # несколько платежей одной фразы (core/several.py): все они и о каком из них вопрос — ответ относится только к нему
+    plan: list[dict[str, Any]] | None = None
+    plan_at: int = -1
 
 
 @dataclass
@@ -95,6 +100,8 @@ class Session:
     last_read_op: str | None = None  # последняя операция чтения: из неё следует действие («оформи её», FOLLOW_UPS)
     # расчёт «а если» прошлого ответа: (ход, операция, аргументы) — «подготовь» следом готовит документ по нему
     last_hypo: tuple[int, str, dict[str, Any]] | None = None
+    # новый получатель: карточка ждёт подписи, после неё — платёж (apps/agent/core/new_payee.py)
+    after_card: dict[str, Any] | None = None
     last_spend_period: tuple[str, str] | None = None  # период последнего ответа о тратах: «а на аренду?» — за него же
     # сколько реплик человека уже разобрал «стоп» антимошенника: по ним он предупредил, и следующие платежи
     # разговора они второй раз не тревожат («безопасный счёт» из прошлой реплики — не признак платежа бухгалтеру)
@@ -112,10 +119,18 @@ class Session:
     # что предлагалось отменить последним вопросом и когда последний раз отменяли: «а остальные?» — продолжение отмены
     cancel_offer: list[str] = field(default_factory=list)
     cancel_turn: int = 0
+    # что отменено последним: «верни как было» — подготовить такой же заново
+    last_cancelled: list[str] = field(default_factory=list)
+    # что и чем заменено последним: «верни как было» — подготовить прежний заново вместо нового
+    replaced_turn: int = -1
+    last_replaced: list[tuple[str, str]] = field(default_factory=list)
     # документы этого разговора: что ушло в банк и какими словами просили (apps/agent/core/again.py)
     made: dict[str, Any] = field(default_factory=dict)
     # операции записи, о которых человек просил прошлым ходом, а документа не получилось
     unfulfilled: set[str] = field(default_factory=set)
+    # дела прошлой фразы, которые ещё не подготовлены, и ход, в котором о них шла речь (core/more_deeds.py)
+    leftover: list[str] = field(default_factory=list)
+    leftover_turn: int = -100
     # платёж, в котором коду понятно всё, кроме «кого из похожих»: сумма и назначение ждут выбора человека
     pending_payment: dict[str, Any] | None = None
     lock: Any = field(default_factory=lambda: None)
@@ -136,6 +151,7 @@ class TurnState:
     session_id: str
     response: AgentResponse | None = None
     llm: list[dict[str, Any]] = field(default_factory=list)  # «Что видела модель»: обезличенные запросы и ответы
+    parent: str = ""  # ход, на вопрос которого человек ответил этим: дело началось раньше
 
 
 # Память сервиса не бесконечна (на сервере — полгигабайта): старое уходит, журнал остаётся на диске.

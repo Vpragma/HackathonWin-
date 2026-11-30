@@ -169,6 +169,7 @@ class JournaledGateway:
         step: str | None = None,
         parent_id: str | None = None,
         calls: list[tuple[str, dict[str, Any]]] | None = None,
+        event_ids: set[str] | None = None,
     ) -> None:
         self._inner = inner
         self._log = log
@@ -179,6 +180,8 @@ class JournaledGateway:
         self.last_event_id: str | None = None
         # общий для всех шагов запроса список вызовов: по нему ищут повторы и считают цепочку
         self.calls: list[tuple[str, dict[str, Any]]] = calls if calls is not None else []
+        # события этого хода: по ним видно, прочитано ли сейчас или ходом раньше (операция поиска получателя)
+        self.event_ids: set[str] = event_ids if event_ids is not None else set()
         self.caps: BankCapabilities | None = None  # возможности банка: ставит ход (core/bank_caps.py)
         self.filler: Any = None  # заполняет обязательные поля платежа; у прямых вызовов его нет
         self.guard: Any = None  # второй документ о том же — только по слову человека (core/again.py)
@@ -193,6 +196,7 @@ class JournaledGateway:
             step=step,
             parent_id=parent_id,
             calls=self.calls,
+            event_ids=self.event_ids,
         )
         view.caps, view.filler, view.guard = self.caps, self.filler, self.guard
         return view
@@ -278,6 +282,7 @@ class JournaledGateway:
                     result_brief=(f"попытка {attempt}: {err.message}" + (", повторяю" if retry else ""))[:300],
                 )
                 self.last_event_id = ev.event_id
+                self.event_ids.add(ev.event_id)
                 if holder is not None:
                     holder["event_id"] = ev.event_id
                 if self.filler is not None and name in COMPLETED and (need := self.filler.needed(err)) is not None:
@@ -318,6 +323,7 @@ class JournaledGateway:
                 + (brief_of(result) if learn else f"справочник целиком, записей: {len(result)}"),
             )
             self.last_event_id = ev.event_id
+            self.event_ids.add(ev.event_id)
             if holder is not None:
                 holder["event_id"] = ev.event_id
             return result

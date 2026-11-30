@@ -1088,7 +1088,7 @@ class BankCore:
     def telegram_text(self, doc: Document, code: str) -> str:
         """Суть документа рядом с кодом — те же поля, к которым привязан код: что видишь, то и подписываешь."""
         amount = format_money(doc.amount + doc.fee, doc.currency) if doc.amount > 0 else "—"
-        return text("phone.telegram_sign", bank_name=self.bank_name, code=code, doc_type=self.doc_title(doc.type),
+        return text("phone.telegram_sign", bank_name=self.bank_name, code=code, doc_type=self.shown_title(doc),
                     doc_number=str(doc.number), amount=amount, recipient=doc.payee_name or "—",
                     account_last4=rq.iban_tail(doc.payee_iban) if doc.payee_iban else "—",
                     fingerprint=self.fingerprint_short(self.fingerprint(doc)))  # fmt: skip
@@ -1241,6 +1241,26 @@ class BankCore:
         return text("phone.sms_sign_document", bank_name=self.bank_name, code=code,
                     doc_type=self.doc_title(doc.type), amount=amount)  # fmt: skip
 
+    def shown_title(self, doc: Document) -> str:
+        """Как документ назван человеку. Действие с картой — делом и картой: «Блокировка карты •• 7302», «Лимит карты
+        •• 7302: 500,00 BYN в день», а не «Действие с картой» (круг 3 проверяющих, А13: подписывали вслепую)."""
+        named = self.card_title(doc) if doc.type == "card_action" else ""
+        return named or self.doc_title(doc.type)
+
+    def card_title(self, doc: Document) -> str:
+        card = next((c for c in self.data.cards if c.id == doc.details.get("card_id")), None)
+        if card is None:
+            return ""
+        limit = doc.details.get("new_limit")
+        values = {"card": f"•• {card.masked_pan[-4:]}"}
+        if doc.details.get("action") == "set_limit" and limit:
+            acc = next((a for a in self.data.accounts if a.id == card.account_id), None)
+            values["limit"] = format_money(D(str(limit)), acc.currency if acc else "BYN")
+        try:
+            return text(f"sign.card_titles.{doc.details.get('action')}", **values)
+        except KeyError:
+            return ""
+
     def request_title(self, doc: Document) -> str:
         """Название заявки по её виду: «Справка об остатке на счёте» вместо общего «Заявка»."""
         try:
@@ -1261,7 +1281,8 @@ class BankCore:
             return f"{named}: {what}" if what and what not in named else named
         if doc.type == "card_action":
             try:
-                return text(f"phone.card_actions.{doc.details.get('action')}", card=self._card_mask(doc))
+                return text(f"phone.card_actions.{doc.details.get('action')}", card=self._card_mask(doc),
+                            limit=self._card_limit(doc))  # fmt: skip
             except KeyError:
                 return f"{title} {self._card_mask(doc)}".strip()
         return title
@@ -1274,6 +1295,12 @@ class BankCore:
         a, b = date.fromisoformat(str(d["date_from"])), date.fromisoformat(str(d["date_to"]))
         start = f"{a:%d.%m}" if a.year == b.year else format_date(a)
         return text("phone.certificate_period", title=title, date_from=start, date_to=format_date(b))
+
+    def _card_limit(self, doc: Document) -> str:
+        """Новый лимит — в валюте счёта карты: сумму человек сверяет и в SMS."""
+        card = next((c for c in self.data.cards if c.id == doc.details.get("card_id")), None)
+        acc = next((a for a in self.data.accounts if card is not None and a.id == card.account_id), None)
+        return format_money(D(str(doc.details.get("new_limit") or "0")), acc.currency if acc else "BYN")
 
     def _card_mask(self, doc: Document) -> str:
         card = next((c for c in self.data.cards if c.id == doc.details.get("card_id")), None)

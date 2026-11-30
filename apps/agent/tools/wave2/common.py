@@ -18,6 +18,7 @@ from typing import Any
 from apps.agent import texts
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.cost import fee_of
 from apps.agent.tools.payee_ref import payee_by_id
 from apps.agent.tools.periods import Period, all_time, is_all_time, resolve_period
 from apps.common.agent_response import Assumption, Check, Fact, Option
@@ -189,8 +190,12 @@ def clarify_unsure(ctx: OpContext, found: Any, operation: str) -> OpResult:
     if odd and not plain:
         ctx.facts.text(texts.label("amount"), found.text, step=ctx.step_id, event=None, source="user")
     kind = "odd_plain" if plain else "odd" if odd else "poltina" if found.choices else "kopecks"
+    amount = ""
+    if found.unsure == "letter":  # «1О0»: буква вместо цифры — называем, каким числом это похоже
+        kind, amount = "letter", money(found.choices[0])
+        ctx.facts.text(texts.label("amount"), found.text, step=ctx.step_id, event=None, source="user")
     key = f"clarify.amount.question_{kind}"
-    question = texts.t(key, words=found.text.strip())
+    question = texts.t(key, words=found.text.strip(), amount=amount)
     if options:
         options.append(Option(id="other", label=texts.t("clarify.amount.option_other"), payload={"action": "other"}))
     return OpResult(status="clarification", brief=question, clarification=Clarification(
@@ -198,12 +203,25 @@ def clarify_unsure(ctx: OpContext, found: Any, operation: str) -> OpResult:
         operation=operation))  # fmt: skip
 
 
+# операции, у которых граница — сама суть просьбы: правило, лимит карты, лимит овердрафта, «оставь не меньше 2 000»
+BOUND_OPS = ("set_assistant_rule", "manage_card", "change_overdraft", "create_payment_batch")
+
+
+def _bound(found: Any, operation: str) -> bool:
+    """«Лимит не больше 300», «никогда не плати больше 500»: число понято до конца, спрашивать о нём нечего."""
+    from apps.agent.core import intent
+
+    return operation in BOUND_OPS and found.unsure == "odd" and intent.is_bound(found.text)
+
+
 def amount_of(ctx: OpContext, raw: str | None, *, allow_zero: bool = False,
               resolved_key: str | None = "amount", operation: str = "") -> Decimal | None | OpResult:  # fmt: skip
     """Сумма из слов человека. Нет — None (вопрос задаст операция). Не сумма или не больше нуля — ошибка."""
     value = (ctx.session.resolved.get(resolved_key) if resolved_key else None) or raw
-    if ctx.session.unsure_amount is not None and not (resolved_key and ctx.session.resolved.get(resolved_key)):
-        return clarify_unsure(ctx, ctx.session.unsure_amount, operation)  # «с копейками» — сколько, не сказано
+    unsure = ctx.session.unsure_amount
+    chosen = bool(resolved_key and ctx.session.resolved.get(resolved_key))
+    if unsure is not None and not chosen and not _bound(unsure, operation):
+        return clarify_unsure(ctx, unsure, operation)  # «с копейками» — сколько, не сказано
     if value in (None, ""):
         return None
     amount = parse_amount(str(value))
@@ -231,18 +249,37 @@ def _kept_amount(ctx: OpContext, amount: Decimal) -> Decimal:
 
 
 # --- получатель и счёт -----------------------------------------------------------------------------------------
+async def _usual(ctx: OpContext, operation: str) -> list[Option]:
+    """Варианты к вопросу «кому?»: кому уже выставляли счета, а для сверки — с кем рассчитываются чаще всего."""
+    from apps.agent.tools.ops.counterparty import option_for
+
+    if operation not in ("issue_invoice", "reconcile_counterparty"):
+        return []
+    try:
+        book = {c.id: c for c in await ctx.gw.directory()}
+        if operation == "issue_invoice":
+            invoices = await ctx.gw.list_invoices("outgoing")
+            recent = sorted(invoices, key=lambda i: i.issued_at, reverse=True)
+            ids = list(dict.fromkeys(i.counterparty_id for i in recent))
+        else:
+            ids = [c.id for c in sorted(book.values(), key=lambda c: -(c.payments_count or 0)) if c.payments_count]
+    except BankError:
+        return []
+    found = [book[i] for i in ids if i in book][:3]
+    for cp in found:
+        ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
+    options = [option_for(cp, n) for n, cp in enumerate(found, start=1)]
+    other = Option(id="other", label=texts.t("clarify.other"), payload={"action": "other"})
+    return [*options, other] if options else []
+
+
 async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) -> Counterparty | OpResult:
     """Получатель по id, метке или названию. Несколько похожих — вопрос с вариантами (Р-09), не угадываем."""
-    value = ctx.session.resolved.get("counterparty_id") or raw or ctx.session.last_counterparty_id
+    last = None if ctx.session.nobody else ctx.session.last_counterparty_id
+    value = ctx.session.resolved.get("counterparty_id") or raw or last
     sure = bool(ctx.session.resolved.get("counterparty_id")) or (bool(value) and not raw)  # точно номер, а не имя
     if ctx.session.reference is not None and not ctx.session.resolved.get("counterparty_id"):
         value, sure = ctx.session.reference[0], True  # «выставь этим ребятам счёт»: получателя назвал человек ссылкой
-    asks_whom = ("repeat_payment", "schedule_payment", "issue_invoice", "reconcile_counterparty")
-    if value and not sure and operation in asks_whom:
-        from apps.agent.tools.ops.counterparty import _nobody_named
-
-        if _nobody_named(ctx.session.message or "", ctx.labeler.unmask_text(str(value)).strip()):
-            value = None  # «Я тут по поводу оплаты за лак»: слово дела или местоимение — не имя
     if not value and operation in ("issue_invoice", "reconcile_counterparty", "get_tariffs_and_limits"):
         from apps.agent.tools.ops.counterparty import named_in_message
 
@@ -250,9 +287,16 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
             # «выставь счёт на 300», «сверь расчёты»: кому и с кем — не сказано, это вопрос, а не «ничего не нашёл»
             question = texts.t(f"clarify.counterparty.question_{operation}")
             return OpResult(status="clarification", brief=question, clarification=Clarification(
-                topic="counterparty", question=question, reason=texts.t("clarify.counterparty.why"), options=[],
-                operation=operation))  # fmt: skip
-    if not value and operation in ("repeat_payment", "schedule_payment"):
+                topic="counterparty", question=question, reason=texts.t("clarify.counterparty.why_unsaid"),
+                options=await _usual(ctx, operation), operation=operation))  # fmt: skip
+    if not value and ctx.session.nobody:
+        # вместо имени пришло служебное слово, а имя в реплике есть: «Нужно повторить платёж Ковалёву»
+        from apps.agent.core import payees
+        from apps.agent.tools.ops.counterparty import named_in_message
+
+        named = await named_in_message(ctx)
+        value = " ".join(payees.core(named)) if named is not None else None
+    if not value and (operation in ("repeat_payment", "schedule_payment") or ctx.session.nobody):
         # «повтори, как в прошлый раз», а кому — не сказано: спросить, а не «ничего не нашёл» (круг 10)
         from apps.agent.tools.ops.counterparty import _ask_whom
 
@@ -300,6 +344,13 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
                 cp = await payee_by_id(ctx.gw, value, requisites=True)
             except BankError as err:
                 return error(err)
+            if cp is None and operation in ("repeat_payment", "schedule_payment") and described(value):
+                from apps.agent.tools.ops.counterparty import _ask_whom
+
+                asked = await _ask_whom(ctx, OpResult())
+                if asked.clarification is not None:
+                    asked.clarification.operation = operation
+                return asked
             if cp is None:
                 return not_found("counterparty", value)
         if len(matches) > 1:
@@ -329,6 +380,11 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
     ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
     ctx.session.last_counterparty_id = cp.id
     return cp
+
+
+def described(value: str) -> bool:
+    """Не имя, а описание: «вывоз отходов», «уборка офиса» — два слова и больше, строчными, без цифр."""
+    return value == value.lower() and len(value.split()) >= 2 and not re.search(r"\d", value)
 
 
 async def pick_account(ctx: OpContext, wanted: str | None, currency: Currency | str, operation: str,
@@ -551,6 +607,8 @@ def remaining_line(ctx: OpContext, result: OpResult, after: Decimal, currency: C
     fee = doc.fee if doc is not None else None
     total = doc.total_debit if doc is not None else None
     line = balance_text(after, currency, amount=amount, fee=fee, total=total, overdraft=ctx.overdraft)
+    if doc is not None and amount is not None and fee_of(doc) == (None, None):
+        line = f"{line} {texts.t('after_payment.fee_unknown')}"  # банк комиссию не назвал — это не «комиссии нет»
     result.summary_lines.append(line)
 
 

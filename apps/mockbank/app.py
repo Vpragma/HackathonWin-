@@ -127,6 +127,10 @@ class FaultRequest(Strict):
     params: dict[str, Any] = Field(default_factory=dict)
 
 
+class DocumentIds(Strict):
+    ids: list[str] = Field(default_factory=list, max_length=200)
+
+
 class HoldDecision(Strict):
     action: Literal["release", "reject"]
 
@@ -460,6 +464,19 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         service(request)
         raw = core.store.meta().get("journal_anchor")
         return json.loads(raw) if raw else {}
+
+    @app.post("/_service/documents/status", tags=["service"])
+    def svc_document_status(request: Request, body: DocumentIds) -> dict[str, Any]:
+        """В каком состоянии документы, которые подготовил помощник, — для пульта. Ни сумм, ни имён: номер и статус."""
+        service(request)
+        core.tick()
+        wanted = set(body.ids)
+        with core.lock:
+            docs = [d for d in core.data.documents if d.id in wanted]
+            return {"items": [
+                {"id": d.id, "number": str(d.number), "status": d.status,
+                 "at": (d.status_history[-1].at if d.status_history else d.updated_at).isoformat()} for d in docs
+            ]}  # fmt: skip
 
     @app.post("/_service/documents/{document_id}/hold", tags=["service"])
     def svc_hold(request: Request, document_id: str, body: HoldDecision) -> dict[str, Any]:

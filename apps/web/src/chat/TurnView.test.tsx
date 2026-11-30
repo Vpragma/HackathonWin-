@@ -108,3 +108,21 @@ describe("что спросить дальше", () => {
     expect(nextReplies(turn({ error: { code: "BANK_UNAVAILABLE", what: "Банк не ответил" } as AgentResponse["error"] }))).toEqual([]);
   });
 });
+
+describe("несколько документов в одном ответе (круг проверяющих 3, А4)", () => {
+  // «50 Савицкому и 100 Стройдреву»: второй документ был готов, а на экране — только первая карточка
+  const card = (n: string) => ({ document_id: `doc_${n}`, document_number: n, fingerprint: "fp", card_url: `/sign/doc_${n}`, confirmation: "code" }) as NonNullable<AgentResponse["pending_action"]>;
+
+  it("карточка — у каждого документа, по порядку", () => {
+    const { container } = renderTurn({ ...base, kind: "confirmation_required", pending_action: card("57"), pending_actions: [card("57"), card("56")] });
+    expect(container.querySelectorAll(".sign-card")).toHaveLength(2);
+  });
+
+  it("один документ — одна карточка, и без списка тоже", () => {
+    const one = renderTurn({ ...base, kind: "confirmation_required", pending_action: card("57"), pending_actions: [card("57")] });
+    expect(one.container.querySelectorAll(".sign-card")).toHaveLength(1);
+    one.unmount();
+    const old = renderTurn({ ...base, kind: "confirmation_required", pending_action: card("57") });
+    expect(old.container.querySelectorAll(".sign-card")).toHaveLength(1);
+  });
+});

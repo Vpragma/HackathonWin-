@@ -354,7 +354,7 @@ async def verbless(run: Run) -> bool:
         head = head[: q.start()]
     if wishes.QUESTION_RE.search(head) or wishes.READ_RE.search(head) or wishes.PAST_RE.search(low):
         return False
-    if intent.CANCEL_RE.search(low) or intent.is_social(text):
+    if intent.CANCEL_RE.search(low) or intent.is_social(text) or intent.about_payment(text) is not None or intent.fee_question(text):
         return False
     slots = await payments(run)
     # «савицкий алексей 222,15 сборка савицкий олег петрович 210 доставка» — два платежа телеграфом
@@ -736,6 +736,7 @@ def _leftover(run: Run) -> str:
         text = text[: m.start] + " " * (m.end - m.start) + text[m.end :]
     text = intent.USER_AMOUNT_RE.sub(" ", text)
     rest = [w for w in re.findall(r"[А-Яа-яЁё-]{3,}", text) if not re.fullmatch(r"(?i)сч[её]т\w*|руб\w*|коп\w*|byn|нов\w+|для|нужен|надо|клиент\w*", w)]
+    rest = [w for w in rest if not purposes._NOT_LEFT.fullmatch(S(w))]  # «выставь счёт Лесной поляне на 201» — «выставь» не товар
     return " ".join(rest) if 0 < len(rest) <= 4 else ""
 
 
