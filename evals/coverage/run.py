@@ -136,11 +136,16 @@ def live_of(cell: Any) -> list[Any]:
 
 def build(module: Any, ctx: Any, variant: int) -> Any:
     """Разговор клетки: свой у источника или живая фраза."""
-    from evals.coverage import live
+    from evals.coverage import grid, live, manner
 
     rows = live_of(ctx.cell)
     own = variants_of(ctx.cell) - len(rows)
-    return live.talk(ctx, rows[variant - own]) if variant >= own and rows else module.build(ctx, variant)
+    if variant < own or not rows:
+        return module.build(ctx, variant)
+    talk = live.talk(ctx, rows[variant - own])
+    if talk.expect is not None and not any(manner.asked(ctx.cell, t.say) for t in talk.turns[talk.window :] if t.say):
+        raise grid.Skip("в живой фразе нет просьбы из цели: исход по ней не судят")
+    return talk
 
 
 def plan(turn: int = 0, only: Iterable[str] | None = None, limit: int | None = None) -> list[Job]:
@@ -295,7 +300,7 @@ def play(st: Stand, cell: Any, talk: Any, rng: random.Random, human: Any = None)
         button = mischief._press(last, turn.press, rng) if turn.press else None
         text = turn.say
         if human is not None and button is None and talk.order and talk.expect is not None and (n == 0 or talk.order_all):
-            text = human.say(person, Step(talk.goal, talk.expect, talk.order), said_log, rng) or turn.say
+            text = _first(cell, talk, human.say(person, Step(talk.goal, talk.expect, talk.order), said_log, rng), rng) or turn.say
         file = talk.files.get(n, "")
         obs = tell(text, turn.rule, press=button, file=str(_file(file)) if file else "")
         # «человек» с делом отвечает на вопросы: у клеток с целью — после каждой реплики, у остальных — после последней
@@ -307,7 +312,8 @@ def play(st: Stand, cell: Any, talk: Any, rng: random.Random, human: Any = None)
             if used > MAX_REPLIES or time.perf_counter() - started > MAX_SECONDS:
                 break
             if human is not None:
-                said = human.say(person, Step(talk.goal, talk.expect, "Ответь на вопрос помощника из цели, коротко."), said_log, rng)
+                # о том, что в первой реплике чего-то быть не должно, здесь речи уже нет: спросили — ответь
+                said = human.say(person, Step(talk.deed.goal, talk.expect, "Ответь на вопрос помощника из цели, коротко."), said_log, rng)
                 answer, option = (said, None) if said else _reply(talk, obs, topic, used - 1)
             else:
                 answer, option = _reply(talk, obs, topic, used - 1)
@@ -327,6 +333,13 @@ def play(st: Stand, cell: Any, talk: Any, rng: random.Random, human: Any = None)
     if deadline:
         played.why.append(deadline)
     return played
+
+
+def _first(cell: Any, talk: Any, text: str, rng: random.Random) -> str:
+    """Первая реплика «человека»-модели, если она о том и так, как велит клетка; иначе пусто — скажет заготовка."""
+    from evals.coverage import manner
+
+    return (manner.dress(cell, text, rng) or "") if text and manner.fits(cell, talk, text) else ""
 
 
 def visible(resp: dict[str, Any]) -> str:
@@ -423,7 +436,7 @@ def one(job: Job, stub: bool = True) -> dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 — не собралась одна клетка: круг идёт дальше, а на карте это видно
             return rec | {"outcome": "crash", "client": client.id, "goal": "", "turns": [], "why": [_trace("клетка не собралась", exc)]}
         try:
-            human = _human(st, cell.bank) if not stub and talk.order else None
+            human = _human(st, client) if not stub and talk.order else None
             played = play(st, cell, talk, rng, human)
             if human is not None and played.outcome != "passed" and played.human_fault:
                 # «человек»-модель отошла от цели: тот же разговор — заготовленными репликами
@@ -460,7 +473,10 @@ def _drop(bank: str, stub: bool) -> None:
         pass
 
 
-def _human(st: Stand, bank: str) -> Any:
+BUSINESS = {"coffee": "небольшая кофейня", "cargo": "небольшая фирма грузоперевозок", "second": "небольшая мастерская по ремонту техники"}
+
+
+def _human(st: Stand, client: Any) -> Any:
     if "human" not in _STATE:
         from evals.runner.inprocess import live_settings
         from evals.sim.human import make_human
@@ -470,7 +486,8 @@ def _human(st: Stand, bank: str) -> Any:
     from evals.sim import goals_b
 
     human.run = st.h._run
-    human.business = (goals_b.BUSINESS_A, goals_b.BUSINESS) if bank == "b" else ("мебельная мастерская", "мебельная мастерская")
+    mine = "небольшая мебельная мастерская"
+    human.business = (goals_b.BUSINESS_A, goals_b.BUSINESS) if client.bank == "b" else (mine, BUSINESS.get(client.id, mine))
     return human
 
 

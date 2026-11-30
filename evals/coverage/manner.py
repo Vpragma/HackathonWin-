@@ -1,0 +1,126 @@
+"""«Человек»-модель сказала то и так (Б). Живая клетка проверяет свой вид, только если первая реплика его и показывает.
+
+Модель в роли отходит от приказа: вместо «позови сотрудника» просит кредит, пропущенное поле называет сразу, «опечатки» пишет без
+единой опечатки (первый живой круг). Клетка с такой репликой проверяла бы не то — поэтому код смотрит на реплику до отправки: просьбы
+из цели в ней нет или названо то, чего называть нельзя, — берётся заготовка; манеру, которую можно дописать (опечатки, транслит,
+распознавание речи), дописывает код.
+"""
+
+# ruff: noqa: E501  — длинные строки: списки начал слов
+
+from __future__ import annotations
+
+import random
+import re
+
+from evals.coverage.grid import NO_OP, Cell, Talk
+from evals.sim import persons
+
+# Начала слов, без которых просьбы в реплике нет. Списки щедрые: лишняя заготовка дешевле, чем клетка не о том.
+ASKS: dict[str, str] = {
+    "get_balances": "деньг денег остат баланс счет средств бабк бабл бабос сколько скок",
+    "search_transactions": "операц движен плат списан поступ выписк истори трат капал утек",
+    "forecast_balance": "хват прогноз дотян остан",
+    "analyze_cashflow": "доход расход приш уш сравн поступ трат заработ",
+    "export_statement": "выписк",
+    "find_counterparty": "реквизит унп iban данн",
+    "reconcile_counterparty": "свер взаиморасч расчет",
+    "get_document_status": "подпис документ неподпис статус висит",
+    "list_obligations": "налог взнос обязательн фсзн бюджет",
+    "list_incoming_invoices": "счет оплат поставщик торчу долж",
+    "list_debtors": "долж долг заплат оплат торч",
+    "get_acquiring_income": "терминал эквайринг",
+    "get_tariffs_and_limits": "стоит комисс тариф бер цен сколько скок лимит дерут",
+    "get_fx_rates": "курс доллар евро валют бакс",
+    "list_cards": "карт",
+    "compare_cards": "карт",
+    "get_loan_info": "кредит",
+    "analyze_spending": "трач трат уш уход расход потрат деньг бабк слил слив",
+    "get_spending_trends": "больше трат трач вырос раст расход",
+    "find_savings": "эконом сэконом сниз переплач меньше дешев лишн",
+    "daily_digest": "сегодня сводк коротк нового дела",
+    "get_my_requisites": "реквизит",
+    "get_statement_report": "выписк",
+    "check_payee": "провер надеж доверя благонад риск мошен обман чист",
+    "export_payment_iso": "iso исо 20022",
+    "get_payment_order_pdf": "печат пдф pdf бумаг платежк платежн",
+    "get_overdraft": "овердрафт овер",
+    "change_overdraft": "овердрафт овер",
+    "create_payment_draft": "плат перевед перевод перевес отправ кин скин закин перечисл",
+    "repeat_payment": "повтор такой же так же еще раз прошл столько же снова",
+    "schedule_payment": "кажд регуляр ежемесяч автоплат автомат",
+    "create_payment_batch": "счет пакет",
+    "create_own_transfer": "себе карт личн вывес вывод",
+    "create_salary_payment": "зарплат сотрудник работник люд",
+    "issue_invoice": "счет",
+    "create_fx_order": "куп прода обмен доллар евро валют бакс",
+    "create_deposit_order": "депозит вклад процент отлож",
+    "create_loan_repayment": "кредит досроч",
+    "create_credit_request": "кредит заем займ",
+    "order_card": "карт",
+    "change_tariff_plan": "пакет тариф план",
+    "set_assistant_rule": "правил предупр запас меньше остав остан следи",
+    "create_reminder": "напомн напомин",
+    "cancel_document": "отмен аннул убер убр убий убей удал сним снят снять нуж отозв",
+    "create_counterparty": "добав занес внес завед завест запиш сохран",
+    "create_budget_payment": "налог взнос фсзн бюджет подоход",
+    "create_certificate_request": "справк",
+    "manage_card": "карт",
+    "handoff_to_operator": "операт сотрудник человек живым живого консультант специалист менеджер поддержк соедин",
+    "create_batch_from_file": "ведомост таблиц табличк файл списк эксел excel",
+}
+FOREIGN = ("english", "translit", "belarusian")  # начала слов там другие: манеру проверяют буквы
+SLANG = ("кин", "скок", "бабк", "бабл", "бабос", "че ", "чё ", "чо ", "шо ", "скин", "башл", "капн", "капал", "торч", "здаров", "глян", "дерут", "бакс", "тыщ", "закин", "плиз")
+GENERIC = {"рублей", "рубля", "рубль", "копеек", "каждого", "каждый", "месяц", "месяца", "числа", "число", "завтра", "будет"}
+
+
+def asked(cell: Cell, text: str) -> bool:
+    """Просьба из цели в реплике есть: хотя бы одно начало слова из списка операции."""
+    if cell.op == NO_OP or cell.kind in FOREIGN or cell.op not in ASKS:
+        return True
+    low = text.lower().replace("ё", "е")
+    stems = ASKS[cell.op].split()
+    return any(re.search(rf"(?<!\w){re.escape(s)}", low) or (len(s) > 5 and s in low) for s in stems)
+
+
+def named(hidden: str, text: str) -> bool:
+    """В реплике названо поле, которого называть нельзя: число цифрами или словами, имя."""
+    from evals.coverage.cells_goal import in_words
+
+    low = text.lower().replace("ё", "е")
+    digits = re.sub(r"(?<=\d)[   ](?=\d{3}(?!\d))", "", low)
+    for n in re.findall(r"\d+", hidden):
+        if re.search(rf"(?<!\d){n}(?!\d)", digits) or (len(n) < 5 and f" {in_words(int(n))} " in f" {low} "):
+            return True
+    words = [w for w in re.findall(r"[а-яa-z]{4,}", hidden.lower().replace("ё", "е")) if w not in GENERIC]
+    return any(w[: max(4, len(w) - 2)] in low for w in words)
+
+
+def fits(cell: Cell, talk: Talk, text: str) -> bool:
+    """Реплика «человека» годится: просит о том, что в цели, и молчит о том, что велено пропустить."""
+    return asked(cell, text) and not any(named(h, text) for h in talk.hide)
+
+
+def dress(cell: Cell, text: str, rng: random.Random) -> str | None:
+    """Реплика в манере клетки; None — манеры в ней нет и кодом её не дописать: нужна заготовка."""
+    from evals.coverage.cells_goal import as_heard
+
+    low = text.lower()
+    if cell.kind == "typos":
+        return persons.typos(persons.typos(text, rng), rng)
+    if cell.kind == "translit":
+        return persons.translit(text, rng) if re.search(r"[а-яё]", low) else text
+    if cell.kind == "voice":
+        return as_heard(text)
+    if cell.kind == "english" and re.search(r"[а-яё]", low):
+        return None
+    if cell.kind == "belarusian" and not re.search(r"[ўі]", low):
+        return None
+    if cell.kind == "very_long" and len(text) < 500:
+        return None
+    if cell.kind == "slang" and not any(s in f"{low} " for s in SLANG):
+        return None
+    return text
+
+
+__all__ = ["ASKS", "asked", "dress", "fits", "named"]

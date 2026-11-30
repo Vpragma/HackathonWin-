@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from evals.coverage import cells_goal, grid, ops, report, run
+from evals.coverage import cells_goal, grid, manner, ops, report, run
 from evals.coverage.grid import NO_OP, Cell, Expect, Rule, Skip, Talk, Turn
 from evals.sim import judge, mischief
 
@@ -555,3 +555,79 @@ def test_echo_of_the_persons_own_words_is_not_an_answer() -> None:
     words = ["распечатай платёжку", "№ 7, ой нет, № 6"]
     assert run._unseen(want, [seen("Платёжное поручение № 7 от 13.11.2026", words[1])], words), "показан чужой номер"
     assert not run._unseen(want, [seen("Платёжное поручение № 6 от 04.11.2026", words[1])], words)
+
+
+# --- «человек»-модель: сказала то и так ---------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("op", "text", "ok"),
+    [
+        ("handoff_to_operator", "Хочу узнать, можно ли получить кредит на пополнение оборотных средств. Подскажите, с чего начать?", False),
+        ("handoff_to_operator", "Мне нужно поговорить с живым человеком из банка по моему счёту.", True),
+        ("set_assistant_rule", "Хочу перевести поставщику фурнитуры 1 200 рублей за заказ. Что нужно от меня, чтобы подтвердить?", False),
+        ("set_assistant_rule", "если после платежа останется меньше 500 рублей, можешь предупредить?", True),
+        ("check_payee", "Мне нужно перевести деньги. Получатель уже знакомый, с ним работаю давно.", False),
+        ("check_payee", "Можно проверить получателя «Пчёлка-Учёт» перед переводом?", True),
+        ("get_spending_trends", "ковалев 800 аренда за май", False),
+        ("create_payment_draft", "кинь 122 рубля Пчёлке", True),
+        ("repeat_payment", "закинь ещё раз такой же платёж, как последний", True),
+    ],
+)  # fmt: skip
+def test_live_phrase_must_ask_for_the_deed(op: str, text: str, ok: bool) -> None:
+    """Реплики первого живого круга: «человек» просил не о том — клетка проверяла бы чужое дело."""
+    assert manner.asked(Cell("whole", op, "a"), text) is ok
+
+
+def test_every_deed_phrase_asks_for_its_deed(stands: dict[str, run.Stand]) -> None:
+    """Список начал слов не строже самих дел: заготовка каждой операции проходит — и обычная, и сленгом."""
+    assert set(manner.ASKS) >= set(grid.operations()) - {"create_payment_from_file"}
+    for op in manner.ASKS:
+        for client in grid.CLIENTS:
+            if op in grid.absent(client.bank):
+                phrases = ops.ABSENT_PHRASES[op][:3:2]
+            else:
+                try:
+                    d = ops.deed(ctx_of(stands, Cell("whole", op, client.bank), client), op)
+                except Skip:
+                    continue
+                phrases = (d.phrase(), d.slang)
+            for text in phrases:
+                assert manner.asked(Cell("whole", op, client.bank), text), (op, text)
+
+
+def test_first_phrase_keeps_silent_about_the_missing_field() -> None:
+    assert manner.named("93", "каждого 5-го числа переводить 93 рубля") and manner.named("719", "сумма семьсот девятнадцать рублей")
+    assert manner.named("1200", "переведи 1 200 рублей") and not manner.named("93", "переводи 930 рублей каждое 5 число")
+    assert manner.named("Лесная поляна", "поставщику лесная поляна") and not manner.named("Лесная поляна", "поставщику досок")
+    talk = Talk("x", [Turn("плати каждый месяц", Rule())], hide=("Лесная поляна", "93"))
+    cell = Cell("no_two", "schedule_payment", "a")
+    assert manner.fits(cell, talk, "хочу платить каждый месяц за доски") and not manner.fits(cell, talk, "плати 93 рубля каждый месяц")
+
+
+def test_manner_of_the_cell_is_really_there() -> None:
+    """«Опечатки» без опечаток, «по-английски» по-русски — клетка проверяла бы обычную речь (первый живой круг)."""
+    say = "Здравствуйте. Мне нужны реквизиты получателя Ковалёв, сумма 120 рублей."
+    at = lambda kind, text=say: manner.dress(Cell(kind, "find_counterparty", "a"), text, random.Random(3))  # noqa: E731
+    assert at("typos") != say and "120" in str(at("typos"))
+    assert not any("а" <= ch <= "я" for ch in str(at("translit")).lower())
+    assert at("voice") == "здравствуйте мне нужны реквизиты получателя ковалёв сумма сто двадцать рублей"
+    assert at("english") is None and at("english", "show the details of Kovalev") == "show the details of Kovalev"
+    assert at("belarusian") is None and at("belarusian", "пакажы рэквізіты") and at("slang") is None and at("slang", "кинь реквизиты")
+    assert at("very_long") is None and at("whole") == say
+
+
+class Parrot:
+    """«Человек», который всегда говорит одно и то же."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    def say(self, *args: Any, **kw: Any) -> str:
+        return self.text
+
+
+@pytest.mark.parametrize(("said", "kept"), [("Хочу кредит, с чего начать?", False), ("скажи, пожалуйста, какой остаток на счёте", True)])
+def test_play_takes_the_prepared_phrase_when_the_person_leaves_the_goal(stands: dict[str, run.Stand], said: str, kept: bool) -> None:
+    cell, main = Cell("whole", "get_balances", "a"), next(c for c in grid.CLIENTS if c.id == "main")
+    talk = cells_goal.build(ctx_of(stands, cell, main), 0)
+    played = run.play(stands["a"], cell, talk, random.Random(1), Parrot(said))
+    assert (played.log[0]["sent"] == said) is kept and played.outcome == "passed", (played.why, played.log)

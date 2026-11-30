@@ -201,7 +201,7 @@ def _find(me: Me) -> Deed:
 def _reconcile(me: Me) -> Deed:
     p = me.b
     return read("reconcile_counterparty", "сверь расчёты", f"Сверить расчёты с получателем {p.nom} за этот год.", word="сверка", fragment="сверь расчёты с",
-                ops=["reconcile_counterparty", "search_transactions"], parts=[Part("payee", f"с получателем {p.nom}", p.nom, topic="counterparty"),
+                ops=["reconcile_counterparty", "search_transactions", "get_statement_report"], parts=[Part("payee", f"с получателем {p.nom}", p.nom, topic="counterparty"),
                                                                              Part("period", "за этот год", "за этот год", False, "period")],
                 slang=f"глянь че у нас по взаиморасчётам с {p.nom} за год", en=f"reconcile settlements with {p.en} for this year",
                 by=f"звер разлікі з атрымальнікам {p.nom} за гэты год")  # fmt: skip

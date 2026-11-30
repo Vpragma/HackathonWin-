@@ -290,6 +290,7 @@ class Talk:
     sense: bool = False  # показать судье здравого смысла
     window: int = 0  # с какой реплики судят исход (до неё — подготовка: «заплати Ковалёву», чтобы было «ему же»)
     files: dict[int, str] = field(default_factory=dict)  # номер реплики → файл из demo/invoices или evals/coverage/files
+    hide: tuple[str, ...] = ()  # чего в первой реплике быть не должно: «без одного поля» с этим полем — не та клетка
     note: str = ""
 
 

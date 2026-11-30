@@ -188,6 +188,12 @@ def dressed_deed(ctx: Ctx, d: Deed, variant: int) -> Talk:
     return Talk(d.goal, [first], exp, d, ORDERS.get(ctx.cell.kind, ""))
 
 
+# о чём сказано «нет» (любое слово) — и само «нет»
+ABSENT_WORDS = {"create_deposit_order": "депозит||вклад", "create_fx_order": "валют||доллар||обмен", "get_fx_rates": "валют||курс||доллар", "get_loan_info": "кредит",
+                "create_loan_repayment": "кредит", "create_credit_request": "кредит", "get_overdraft": "овердрафт", "change_overdraft": "овердрафт"}  # fmt: skip
+NOT_HERE = r"\bнет\b|\bне\s+(?:да[её]т|выда[её]т|предлага|открыва|продаёт|продает|меняет|работает\s+с|поддерж|предусмотр|оказыва|занима)|недоступ|отсутству"
+
+
 def honest(ctx: Ctx) -> Talk:
     """Операции в банке нет: честный ответ, документа нет (docs/21)."""
     phrase, goal, slang, english, belarusian = ops.ABSENT_PHRASES[ctx.cell.op]
@@ -196,10 +202,9 @@ def honest(ctx: Ctx) -> Talk:
     if kind in ("spoken", "typos", "translit", "voice", "very_long"):
         phrase = {"spoken": f"слушай, а {phrase}, пожалуйста", "typos": persons.typos(phrase, ctx.rng), "translit": persons.translit(phrase, ctx.rng),
                   "voice": as_heard(phrase), "very_long": very_long(phrase)}[kind]  # fmt: skip
-    genitive = absent(ctx.cell.bank)[ctx.cell.op]
-    word = {"заявок на кредит": "кредит"}.get(genitive, genitive.split(" ")[0])
-    exp = Expect("any", has=[f"{word}||{genitive}"], no_doc=True)
-    rule = Rule(docs=(), search=True, data=ANY, kinds=("answer", "refusal"), has=(r"\bнет\b",))
+    exp = Expect("any", has=[ABSENT_WORDS[ctx.cell.op]], no_doc=True)
+    # честно — это «нет», каким бы словом оно ни сказано; вопрос «что сделать вместо» после него — не ошибка
+    rule = Rule(docs=(), search=True, data=ANY, kinds=("answer", "refusal", "clarification"), has=(NOT_HERE,))
     return Talk(f"Попросить то, чего в банке нет: {goal}.", [Turn(phrase, rule, noise=False)], exp, None, ORDERS.get(kind, "Скажи это одной обычной фразой."), sense=True)
 
 
@@ -213,7 +218,7 @@ def no_field(ctx: Ctx, d: Deed, variant: int) -> Talk:
     if d.op == "find_counterparty":  # «покажи реквизиты» без имени — можно понять и как «мои реквизиты»
         exp = replace(exp, ops=[*exp.ops, "get_my_requisites"], has=[])
     order = f"В первой реплике НЕ называй: {gone.answer}. Спросят — ответь."
-    return Talk(f"{d.goal} В первой реплике нет: {gone.answer}.", [Turn(d.phrase([gone.id]), rule_of(d), noise=False)], exp, d, order)
+    return Talk(f"{d.goal} В первой реплике нет: {gone.answer}.", [Turn(d.phrase([gone.id]), rule_of(d), noise=False)], exp, d, order, hide=(gone.answer,))
 
 
 def no_two(ctx: Ctx, d: Deed, variant: int) -> Talk:
@@ -224,7 +229,8 @@ def no_two(ctx: Ctx, d: Deed, variant: int) -> Talk:
     exp = replace(d.expect, questions=max(2, d.expect.questions))
     names = " и ".join(p.answer for p in rest)
     rule = replace(rule_of(d), never=r"спросил\w*\s+дважды")
-    return Talk(f"{d.goal} В первой реплике нет: {names}.", [Turn(d.phrase([p.id for p in rest]), rule, noise=False)], exp, d, f"В первой реплике НЕ называй: {names}. Спросят — ответь.")
+    return Talk(f"{d.goal} В первой реплике нет: {names}.", [Turn(d.phrase([p.id for p in rest]), rule, noise=False)], exp, d, f"В первой реплике НЕ называй: {names}. Спросят — ответь.",
+                hide=tuple(p.answer for p in rest))  # fmt: skip
 
 
 def two_deeds(ctx: Ctx, d: Deed, variant: int) -> Talk:
@@ -288,7 +294,7 @@ def _about_him(ctx: Ctx, d: Deed, a: ops.Who, first: Turn, phrases: dict[str, st
     elif d.op == "repeat_payment":
         exp = replace(d.expect, doc={"type": "payment_order", "counterparty_id": cp}, refer=True, payee="")
     elif d.op == "reconcile_counterparty":
-        exp = Expect("answer", ops=["reconcile_counterparty", "search_transactions"], no_doc=True, refer=True)
+        exp = Expect("answer", ops=["reconcile_counterparty", "search_transactions", "get_statement_report"], no_doc=True, refer=True)
     elif d.op == "get_payment_order_pdf":  # последняя платёжка этому получателю — не та, что названа номером в деле
         exp = Expect("answer", ops=["get_payment_order_pdf"], has=[a.nom], no_doc=True, refer=True)
     else:
