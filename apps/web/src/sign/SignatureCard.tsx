@@ -306,6 +306,13 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
     return () => clearTimeout(timer);
   }, [justSigned, narrow]);
 
+  // «Отменить?» встаёт на место кнопки — и виден целиком, где бы кнопка ни стояла
+  useEffect(() => {
+    if (!confirmCancel) return;
+    const timer = setTimeout(() => card.current?.querySelector(".confirm")?.scrollIntoView?.({ block: "nearest" }), 60);
+    return () => clearTimeout(timer);
+  }, [confirmCancel]);
+
   const reloadAfterChange = useCallback(async () => {
     // Запоминаем, что человек видел: после перечитывания карточка покажет, что изменилось.
     prevDoc.current = doc.status === "ready" ? doc.value : prevDoc.current;
@@ -885,6 +892,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
 
   return (
     <section
+      ref={card}
       className="sign-card leaf"
       aria-labelledby={titleId}
       data-doc-status={d.status}

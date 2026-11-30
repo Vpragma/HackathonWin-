@@ -310,12 +310,13 @@
 .fraud-stop .fraud-stop__paper { overflow: hidden; color: var(--p7-text); }
 .fraud-stop .fraud-stop__paper .p7-head { padding-top: 8px; padding-bottom: 8px; }
 .fraud-stop .fraud-stop__paper .p7-head__sub { display: none; }
-.fraud-stop .fraud-stop__doc { padding: 10px var(--p7-pad) 12px; min-height: 96px; }
+.fraud-stop .fraud-stop__doc { padding: 10px var(--p7-pad) 8px; }
 .fraud-stop .fraud-stop__paper .p7-amount { padding: 0 0 4px; }
 .fraud-stop .fraud-stop__paper .p7-amount__n { --fs: min(44px, calc((100cqi - 44px) / var(--k))); }
 .fraud-stop .fraud-stop__payee { font-size: var(--p7-17); line-height: 1.27; font-weight: 600; }
-.fraud-stop .p7-stop { position: absolute; right: 14px; bottom: 12px; border-width: 3px; padding: 5px 12px 6px; font-size: var(--p7-13); }
-.fraud-stop .p7-stop b { font-size: 21px; }
+/* штамп — своей строкой: ни суммы, ни имени любой длины он не касается */
+.fraud-stop .p7-stop { display: flex; align-self: flex-start; align-items: baseline; gap: 12px; margin: 0 var(--p7-pad) 14px; border-width: 3px; padding: 3px 12px 4px; font-size: var(--p7-13); transform: rotate(-1.6deg); transform-origin: 0 100%; }
+.fraud-stop .p7-stop b { font-size: 19px; }
 .fraud-stop .fraud-stop__actions { display: grid; gap: 8px; margin-top: 14px; }
 .fraud-stop .fraud-stop__actions .button { min-height: 54px; border-radius: 2px; font-weight: 500; text-align: center; box-shadow: inset 0 0 0 1.5px var(--p7-on-ink); color: var(--p7-on-ink); }
 .fraud-stop .fraud-stop__actions .button--primary { min-height: 60px; background: var(--p7-on-ink); color: var(--p7-red); font-size: var(--p7-22); font-weight: 600; letter-spacing: -0.01em; box-shadow: none; }
@@ -340,8 +341,8 @@
   .fraud-stop .fraud-stop__say { padding: 0 0 22px; }
   .fraud-stop .fraud-stop__order { font-size: min(104px, 17.5cqi); margin: 8px 0 18px -5px; }
   .fraud-stop .fraud-stop__paper .p7-amount__n { --fs: min(72px, calc((100cqi - 44px) / var(--k))); }
-  .fraud-stop .p7-stop { right: 28px; bottom: 22px; padding: 8px 20px 10px; border-width: 4px; }
-  .fraud-stop .p7-stop b { font-size: 34px; }
+  .fraud-stop .p7-stop { padding: 5px 18px 7px; border-width: 4px; margin-bottom: 20px; }
+  .fraud-stop .p7-stop b { font-size: 32px; }
   .fraud-stop .fraud-stop__doc { padding: 18px var(--p7-pad) 20px; }
 }
 
@@ -368,4 +369,90 @@
 @media (max-width: 1023px) and (max-height: 720px) {
   .fraud-stop .fraud-stop__paper { display: none; }
   .fraud-stop { padding-top: 6px; }
+}
+
+/* компьютер: лист целиком в окне — число скромнее, графы плотнее */
+@media (min-width: 1024px) {
+  .leaf .p7-amount__n { --fs: min(112px, calc((100cqi - 44px) / var(--k))); }
+  .leaf .p7-amount { padding-top: 16px; padding-bottom: 14px; }
+  .leaf .p7-cell { padding-top: 8px; padding-bottom: 9px; }
+  .leaf .p7-tick { top: 12px; }
+  .leaf .p7-place { min-height: 88px; }
+  .leaf .confirm__buttons { grid-template-columns: 1fr 1fr; }
+  .leaf .code-cells__row { gap: 12px; }
+  .leaf .lf-codeline { padding-right: calc(var(--p7-pad) + 46px); }
+  .leaf .lf-signed .p7-seal { right: 32px; top: 24px; font-size: 14px; }
+  .leaf .lf-signed .p7-seal b { font-size: 15px; }
+}
+@media (min-width: 1024px) and (max-height: 860px) {
+  .leaf .p7-amount__n { --fs: min(80px, calc((100cqi - 44px) / var(--k))); }
+  .leaf .p7-amount { padding-top: 10px; padding-bottom: 10px; }
+  .leaf .p7-place { min-height: 76px; }
+}
+
+/* ---------- «Ждут подписи»: лист и стопка остальных бумаг строками ---------- */
+.signq .p7-row { cursor: pointer; }
+.signq .rows4,
+.signq .held4 ul { list-style: none; margin: 0; padding: 0; box-shadow: var(--p7-shadow); background: var(--p7-paper); border-radius: 2px; }
+.signq .rows4 li + li { border-top: 1px solid var(--p7-rule); }
+.signq .p7-row[aria-current] { box-shadow: inset 4px 0 0 var(--p7-ink); }
+.signq .p7-row:focus-visible { outline: 2px solid var(--p7-ink); outline-offset: -4px; }
+.signq .held4__title { margin: 0 0 8px; font: 500 var(--p7-15) / 1.3 var(--font-sans); color: var(--p7-on2); }
+.signq .hold-mark { padding: 0; margin: 0; background: none; border: 0; font: inherit; font-weight: 600; color: var(--p7-red); }
+.signq .count-badge { border-radius: 2px; }
+.signq .page4__card > .button { margin-top: 12px; border-radius: 2px; }
+@media (min-width: 1024px) {
+  .signq.page4 { display: grid; width: 100%; grid-template-columns: minmax(0, 600px) minmax(240px, 340px); grid-template-rows: auto auto 1fr; gap: 16px 48px; align-items: start; max-width: 1000px; }
+  .signq > .page4__head { grid-column: 1 / -1; }
+  .signq > .page4__card { grid-column: 1; grid-row: 2 / span 3; }
+  .signq > .rows4,
+  .signq > .held4 { grid-column: 2; }
+  .signq > .empty4 { grid-column: 1; }
+}
+
+/* телефон: до полосы «Подписать» — один экран */
+@media (max-width: 1023px) {
+  .leaf .p7-amount { padding-top: 12px; padding-bottom: 10px; }
+  .leaf .p7-amount .p7-label { margin-bottom: 5px; }
+  .leaf .p7-cell { padding-top: 7px; padding-bottom: 8px; }
+  .leaf .p7-place { min-height: 80px; }
+  .leaf .p7-place__by { padding-bottom: 4px; }
+  .leaf .p7-rule { bottom: 24px; }
+  .leaf .p7-place .p7-flag { bottom: 9px; }
+}
+@media (max-width: 1023px) and (max-height: 720px) {
+  .leaf .p7-amount__n { --fs: min(84px, calc((100cqi - 44px) / var(--k))); }
+  .leaf .p7-head { padding-top: 7px; padding-bottom: 8px; }
+}
+
+/* ---------- паспорт: тот же лист, под ним — приложение с разбором ---------- */
+@media screen {
+  .passport .card { padding: 0; border: 0; border-radius: 2px; background: var(--p7-paper); color: var(--p7-text); box-shadow: var(--p7-shadow); overflow: hidden; }
+  .passport__payment .passport__top { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 12px var(--p7-pad); background: var(--p7-ink); color: var(--p7-on-ink); }
+  .passport__payment .passport__top .card__title { margin: 0; padding: 0; font: 600 var(--p7-17) / 1.3 var(--font-sans); color: var(--p7-on-ink); }
+  .passport__payment .stamp { position: relative; padding: 4px 12px 5px; border-color: var(--p7-ink); border-radius: 0; background: var(--p7-paper); color: var(--p7-ink); }
+  .passport__payment .passport__sum { margin: 0; padding: 18px var(--p7-pad) 14px; font-size: clamp(44px, 15vw, 84px); line-height: 1; font-weight: 600; letter-spacing: -0.04em; color: var(--p7-text); }
+  .passport__payment .passport__sum .big-money { font: inherit; letter-spacing: inherit; }
+  .passport__payment .passport__sum .big-money__cur { font-size: var(--p7-17); letter-spacing: 0.02em; color: var(--p7-text2); }
+  .passport__payment .passport__grid { display: grid; gap: 0; margin: 0; padding: 0; border: 0; }
+  .passport__payment .passport__grid > div { padding: 9px var(--p7-pad) 11px; border: 0; border-top: 1px solid var(--p7-rule); }
+  .passport__payment .passport__grid dt { margin: 0; font-size: var(--p7-13); color: var(--p7-text2); }
+  .passport__payment .passport__grid dd { margin: 0; font-size: var(--p7-17); line-height: 1.32; font-weight: 400; }
+  .passport__payment .passport__grid:first-of-type > div:first-child dd { font-size: var(--p7-22); font-weight: 600; }
+  .passport__payment .passport__sub { margin: 0; font-size: var(--p7-13); font-weight: 400; color: var(--p7-text2); }
+  .passport__payment > .passport__sub { padding: 10px var(--p7-pad); border-top: 1px solid var(--p7-rule); }
+  .passport__payment .tear { height: 8px; margin: 0; border: 0; background: radial-gradient(circle, var(--p7-hole) 2.6px, transparent 3px) 0 50% / 12px 8px; }
+  .passport__payment .passport__signed { padding: 10px var(--p7-pad) 16px; }
+  .passport__payment .autograph__stroke { stroke: var(--p7-ink); }
+  .passport__payment .autograph__line { border-color: var(--p7-text); font-size: var(--p7-15); }
+  .passport__payment .passport__print { margin: 8px 0 0; font-size: var(--p7-13); color: var(--p7-text2); }
+  .passport__rows .passport__row { margin: 0; padding: 11px var(--p7-pad) 12px; border: 0; border-top: 1px solid var(--p7-rule); }
+  .passport__rows .passport__row:first-child { border-top: 0; }
+  .passport__rows dt { font-size: var(--p7-13); font-weight: 400; color: var(--p7-text2); }
+  .passport__rows dd { margin: 0; font-size: var(--p7-15); line-height: 1.42; }
+  .passport__quote { margin: 6px 0 0; padding: 0 0 0 14px; border: 0; border-left: 2px solid var(--p7-ink); border-radius: 0; background: none; color: var(--p7-text); }
+}
+@media screen and (min-width: 1024px) {
+  .passport__payment .passport__accounts { grid-template-columns: 1fr 1fr; }
+  .passport__rows .passport__row { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 0 24px; }
 }

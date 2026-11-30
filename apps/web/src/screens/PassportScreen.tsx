@@ -16,6 +16,7 @@ import { usePanel } from "../service/ServicePanel";
 import { Autograph, Stamp } from "../sign/Seal";
 import { BackToBank } from "../v4/BackToBank";
 import "./passport-print.css";
+import "../sign/leaf.css";
 import { useOneSheet } from "./oneSheet";
 import { detailRows } from "../sign/DocDetails";
 import { docValues } from "../sign/words";
@@ -126,7 +127,7 @@ export function PassportScreen() {
               {t("passport.generated_at", { date: formatDate(p.generated_at), time: formatTime(p.generated_at) })} {t("passport.model_note")}
             </p>
             {doc && paper ? (
-              <section className="card passport__payment" aria-label={words.doc_cap}>
+              <section className="card p7-scope passport__payment" aria-label={words.doc_cap}>
                 <div className="passport__top">
                   <h2 className="card__title">{kind}</h2>
                   {final ? <Stamp status={status} at={finalAt ? String(finalAt) : null} /> : null}
@@ -194,7 +195,7 @@ export function PassportScreen() {
                 ) : null}
               </section>
             ) : null}
-            <dl className="passport__rows card">
+            <dl className="passport__rows card p7-scope">
               {manual ? (
                 <div className="passport__row">
                   <dt>{t("passport.created_via")}</dt>
