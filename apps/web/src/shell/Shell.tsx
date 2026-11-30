@@ -257,13 +257,13 @@ export function Shell() {
             </nav>
 
             {/* одна строка на любом экране: число — сколько ждёт, сами документы — на «Подписи» и «Обзоре» */}
-            <section className="side__group" aria-label={t("v4.tabs.sign_long")}>
+            <div className="side__group">
               <NavLink to="/sign" className="side__link side__sign">
                 <Icon name="sign" size={20} />
                 <span>{t("v4.tabs.sign_long")}</span>
                 {waiting > 0 ? <span className="side__count num">{waiting}</span> : null}
               </NavLink>
-            </section>
+            </div>
 
             {others.length ? (
               <section className="side__group side__group--past" aria-labelledby="side-past">
