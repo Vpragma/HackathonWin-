@@ -51,16 +51,17 @@ function newest(dir) {
   return latest;
 }
 
-/** Готовая сборка экрана; нет или старее исходников — собирается здесь же. HW_SITE_DIST — взять чужую готовую. */
-function ensureDist() {
-  if (process.env.HW_SITE_DIST) return process.env.HW_SITE_DIST;
-  const index = path.join(webDir, "dist", "index.html");
+/** Готовая сборка экрана; нет или старее исходников — собирается здесь же. `mock` — сборка на заглушке API. */
+export function ensureDist(mock = false) {
+  const dir = path.join(webDir, mock ? "dist-mock" : "dist");
+  const index = path.join(dir, "index.html");
   const sources = Math.max(newest(path.join(webDir, "src")), newest(path.join(repoRoot, "texts")));
   if (!existsSync(index) || statSync(index).mtimeMs < sources) {
-    console.log("Собираю экран (сборки нет или она старее исходников)…");
-    execFileSync(process.execPath, [path.join(webDir, "node_modules/vite/bin/vite.js"), "build"], { cwd: webDir, stdio: "ignore", timeout: 600_000 });
+    console.log(`Собираю экран${mock ? " на заглушке" : ""} (сборки нет или она старее исходников)…`);
+    const mode = mock ? ["--mode", "mock", "--outDir", "dist-mock"] : [];
+    execFileSync(process.execPath, [path.join(webDir, "node_modules/vite/bin/vite.js"), "build", ...mode], { cwd: webDir, stdio: "ignore", timeout: 900_000 });
   }
-  return path.join(webDir, "dist");
+  return dir;
 }
 
 const free = (port) =>
@@ -96,7 +97,7 @@ const ROLES = { admin: "st_admin", security: "st_security", operator: "st_operat
  * Процесс гаснет и сам: при ошибке, Ctrl+C и в конце скрипта.
  */
 export async function startSite({ bankDelayMs = 300, guestsMax = 400 } = {}) {
-  const dist = ensureDist();
+  const dist = process.env.HW_SITE_DIST ?? ensureDist(); // HW_SITE_DIST — взять чужую готовую сборку
   const portBase = await freeBase();
   mkdirSync(cacheDir, { recursive: true });
   const data = mkdtempSync(path.join(cacheDir, "final-site-"));

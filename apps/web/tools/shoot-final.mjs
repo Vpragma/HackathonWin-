@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import net from "node:net";
 import path from "node:path";
 import { clipped } from "../e2e/lib/legible.ts";
-import { BANKS, enterGuest, goTo, on, openDesk, outDir, pause, pickBank, repoRoot, startSite, warmUp, webDir } from "./local-site.mjs";
+import { BANKS, ensureDist, enterGuest, goTo, on, openDesk, outDir, pause, pickBank, repoRoot, startSite, warmUp, webDir } from "./local-site.mjs";
 
 // Экраны в том порядке, в каком их стоит показывать: имя файла, название, что на нём видно. `one` — снимок не зависит от банка.
 const SCREENS = [
@@ -308,7 +308,7 @@ async function shared(site, context, where) {
 async function stand(context, where, mock) {
   const page = await context.newPage();
   await step(page, where, "stand", async () => {
-    if (!mock) throw new Error("нет сборки на заглушке (dist-mock): node node_modules/vite/bin/vite.js build --mode mock --outDir dist-mock");
+    if (!mock) throw new Error("сборка на заглушке не собралась: node node_modules/vite/bin/vite.js build --mode mock --outDir dist-mock");
     await page.goto(`${mock}/login?theme=${where.theme}`, { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
     await on.field(page).waitFor({ timeout: 20_000 });
@@ -319,9 +319,13 @@ async function stand(context, where, mock) {
   await page.close();
 }
 
-/** Просмотр сборки на заглушке: нужен только табло стенда. Нет сборки — null. */
+/** Просмотр сборки на заглушке: нужен только табло стенда. Не собралась — null. */
 async function startMock() {
-  if (!existsSync(path.join(webDir, "dist-mock", "index.html"))) return null;
+  try {
+    ensureDist(true);
+  } catch {
+    return null;
+  }
   const port = await new Promise((done, fail) => {
     const probe = net.createServer();
     probe.once("error", fail);
