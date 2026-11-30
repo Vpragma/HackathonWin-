@@ -103,7 +103,7 @@ export default function TwoBanksScreen({ client }: { client?: TwoBanksClient }) 
             {started ? (
               <div className="tb-sides">
                 {BANKS.map((id) => (
-                  <SidePanel key={id} bank={id} side={sides[id]} state={state[id]} pick={pick} onPick={setPick} />
+                  <SidePanel key={id} bank={id} side={sides[id]} state={state[id]} known={report?.banks.find((b) => b.id === id)?.api} pick={pick} onPick={setPick} />
                 ))}
               </div>
             ) : (
