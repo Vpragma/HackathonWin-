@@ -321,6 +321,8 @@ def test_outcome_of_a_remark(field: str, text: str, outcome: str) -> None:
 def test_the_worst_remark_gives_the_outcome() -> None:
     v = mischief.Verdict(misses=["а"], needless=["б"], wrong_amount=["amount: в"])
     assert run.verdict(v, None).outcome == "money" and len(run.verdict(v, None).why) == 3
+    v.crash.append("внутренний сбой")
+    assert run.verdict(v, None).outcome == "crash", "после сбоя «сумма не та» — только его следствие"
     assert run.verdict(mischief.Verdict(), judge.Verdict(ok=True)).outcome == "passed"
 
 
@@ -489,3 +491,13 @@ def test_replayed_cell_forgets_the_opinion_about_its_old_talk(tmp_path: Path, mo
     left = sense.opinions_of(tmp_path / "coverage-t-sense.jsonl")
     assert list(left) == [sense.key_of(rows[1])]
     assert run.forget_opinions("no-such-round", rows) == 0
+
+
+def test_correction_that_was_not_made_is_not_a_wrong_amount(stands: dict[str, run.Stand]) -> None:
+    """Попросили поправить, а помощник не сделал ничего: документ прежний — ответ не по делу, а не чужая сумма."""
+    cell = Cell("fix", "create_payment_draft", "a")
+    main = next(c for c in grid.CLIENTS if c.id == "main")
+    talk = cells_goal.build(ctx_of(stands, cell, main), 0)
+    talk.turns[1] = Turn("спасибо", talk.turns[1].rule)
+    played = spoiled(stands, cell, "main", None, talk=talk)
+    assert played.outcome == "off" and any("поправка не сделана" in w for w in played.why), played.why
