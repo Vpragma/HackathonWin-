@@ -287,6 +287,32 @@ def test_answer_to_the_question_names_several_or_corrects_itself(guest, answer, 
     assert guest.cancelled() - before == {rows[i][0] for i in which}, (done["kind"], done["summary"])
 
 
+@pytest.mark.security
+@pytest.mark.parametrize("ask", ["{}", "№ {}", "номер {}"])
+def test_similar_number_is_not_that_document(guest, ask):
+    """Карта покрытия, банк Б: «отмени документ» → «26110010» — отменялся № 26110012, отличный на цифру."""
+    (n1, _, _), (n2, _, _) = both_of(guest)
+    before = guest.cancelled()
+    for near in (str(int(n1) + 1), str(int(n2) - 1), n1[:-1] + "0", n1[:-2] + "99", "9" + n1[1:], DONE[guest.name]):
+        if near in (n1, n2) or near in {s for _, _, s in WAITING[guest.name]}:
+            continue  # «150» в ответе — сумма одного из них
+        g = Guest(guest.site, guest.name)
+        start, docs = g.cancelled(), g.docs()
+        g.send("отмени документ")
+        done = g.send(ask.format(near))
+        assert g.cancelled() == start, (near, done["summary"])
+        assert near in done["summary"] or near in (done["error"] or {}).get("what", ""), (near, done["kind"], done["summary"])
+        assert (near in docs) or done["kind"] == "clarification"
+    assert guest.cancelled() == before
+
+
+def test_similar_number_is_not_printed(guest):
+    (n1, _, _), _ = both_of(guest)
+    guest.send("распечатай платёжку")
+    done = guest.send(n1[:-2] + "99")
+    assert n1 not in done["summary"] and "нет" in done["summary"].lower(), done["summary"]
+
+
 def test_all_drafts_of_one_payee_and_the_rest(guest):
     """«отмени все черновики ковалёву» отменял один и молчал, а «а остальные?» отменял чужой."""
     payee = "ковалёву" if guest.name == "a" else "гурко павлу"

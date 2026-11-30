@@ -145,6 +145,9 @@ class _Pick:
         if undo.excepted(low)[1] and (several := undo.many(undo.excepted(low)[0])):
             return await self._several(low, several)  # «все, кроме 157»: 157 как раз не трогать
         found = undo.numbers(low, [d.number for d in self.docs], [f"{d.amount:.0f}" for d in self.pool if d.amount is not None])
+        alone = re.fullmatch(r"[^\d]*(\d{3,10})[^\d]*", low)
+        if not found and view.resolved.get("cancel_words") and alone and all(f"{d.amount:.0f}" != alone.group(1) for d in self.pool if d.amount is not None):
+            found = [alone.group(1)]  # в ответе одно число, и это не сумма: номер, хотя бы такого и не было
         if len(found) > 1:
             by_number = {d.number: d for d in self.docs}
             return Target([by_number[n] for n in found if n in by_number], self.ev, [n for n in found if n not in by_number])
@@ -185,6 +188,8 @@ class _Pick:
     async def _one_number(self, low: str, number: str) -> Target | OpResult | None:
         hit = next((d for d in self.docs if d.number == number), None)
         if hit is None:
+            if self.ctx.session.resolved.get("cancel_words") and self.pool:
+                return self._ask(self.pool, "no_number", number=number)  # «26110010» — не «26110012»: такого нет, есть эти
             return None  # такого номера нет — обычное «не нашёл»
         rest = re.sub(rf"(?<!\d){number}(?!\d)", " ", low, count=1)
         pieces = undo.parts(low)
