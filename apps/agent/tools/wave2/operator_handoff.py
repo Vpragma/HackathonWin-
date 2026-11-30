@@ -1,4 +1,6 @@
-"""Операция 31: передать диалог оператору банка (DRAFT, кнопкой). Заявка `request` с видом `operator`."""
+"""Операция 31: передать диалог оператору банка. В чате разговор сразу встаёт в очередь сотрудников, документа нет
+(круг проверяющих 2, п. 62: «позвал — и заодно сделал заявку, которую надо подписывать»). Очереди нет (прямой вызов
+чужой программы) — заявка `request` с видом `operator`, подтверждается кнопкой."""
 
 from __future__ import annotations
 
@@ -16,6 +18,9 @@ class OperatorInput(OpInput):
 
 
 async def handoff_to_operator(ctx: OpContext, args: OperatorInput) -> OpResult:
+    if ctx.session.desk:
+        said = wt("briefs.operator_called")
+        return OpResult(summary_key="answer", brief=said, summary_lines=[said])
     details: dict = {"kind": "operator"}
     if args.comment:
         details["comment"] = ctx.labeler.mask_text(args.comment)[:500]

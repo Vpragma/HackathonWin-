@@ -112,6 +112,8 @@ class Session:
     # что предлагалось отменить последним вопросом и когда последний раз отменяли: «а остальные?» — продолжение отмены
     cancel_offer: list[str] = field(default_factory=list)
     cancel_turn: int = 0
+    # документы этого разговора: что ушло в банк и какими словами просили (apps/agent/core/again.py)
+    made: dict[str, Any] = field(default_factory=dict)
     # операции записи, о которых человек просил прошлым ходом, а документа не получилось
     unfulfilled: set[str] = field(default_factory=set)
     # платёж, в котором коду понятно всё, кроме «кого из похожих»: сумма и назначение ждут выбора человека

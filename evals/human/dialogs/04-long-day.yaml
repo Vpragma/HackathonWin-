@@ -121,7 +121,7 @@ items:
     title: "Оператор после неудачного ответа"
     turns:
       - {say: "почему у меня списали 84 рубля два раза", op: [search_transactions, get_statement_report, find_savings], kind: answer}
-      - {say: "позови человека, пусть разберутся", op: handoff_to_operator, kind: card}
+      - {say: "позови человека, пусть разберутся", op: handoff_to_operator, kind: answer, no_doc: true}
   - id: D-74
     title: "Повтор и расписание"
     turns:

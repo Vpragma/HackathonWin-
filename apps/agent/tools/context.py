@@ -162,6 +162,8 @@ class SessionView:
     shown: list[Shown] = field(default_factory=list)
     # операцию зовёт чужая программа: что отменить, она называет сама (apps/agent/tools/ops/cancel_target.py)
     direct: bool = False
+    # разговор можно передать сотрудникам банка прямо здесь: документ для этого не нужен
+    desk: bool = False
     # документы, подготовленные прошлым ходом; если он один, «отмени» сразу после карточки — о нём
     prepared: list[str] = field(default_factory=list)
     # документы из вариантов вопроса, на который человек ответил словами («оба», «176 и 177»)
