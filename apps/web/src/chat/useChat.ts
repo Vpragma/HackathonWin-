@@ -270,17 +270,32 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
     setTurns([]);
   }, [storage, keep]);
 
-  /** Вернуться к прошлому разговору: его реплики на экране, следующая реплика уйдёт в него же. */
+  /**
+   * Вернуться к прошлому разговору: его реплики на экране, следующая реплика уйдёт в него же. В этой вкладке его нет
+   * (перезагрузка, другое устройство) — история приходит с сервера; разговор забыт и там — начинается новый.
+   */
   const openDialog = useCallback(
     (id: string) => {
+      if (busyRef.current || storage.getItem(SESSION_KEY) === id) return;
       const wanted = past.find((x) => x.id === id);
-      if (busyRef.current || !wanted) return;
       setPast((list) => keep(list).filter((x) => x.id !== id));
       storage.setItem(SESSION_KEY, id);
       setSessionId(id);
-      setTurns(wanted.turns);
+      setTurns(wanted?.turns ?? []);
+      if (wanted) return;
+      const here = () => alive.current && storage.getItem(SESSION_KEY) === id;
+      agent.getSession(accessToken, id).then(
+        (history) => {
+          if (here()) setTurns((history.turns ?? []).map(fromRecord));
+        },
+        (err: unknown) => {
+          if (!here() || handleError(err)) return;
+          storage.removeItem(SESSION_KEY);
+          setSessionId(null);
+        },
+      );
     },
-    [past, storage, keep],
+    [agent, accessToken, past, storage, keep, handleError],
   );
 
   return { turns, busy, send, sessionId, newDialog, past, openDialog };

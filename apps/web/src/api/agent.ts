@@ -103,6 +103,23 @@ export interface HandoffState {
   messages: { n: number; at: string; author: "client" | "operator" | "system"; text: string; name: string }[];
 }
 
+/** Недавний разговор клиента: как назван, когда говорили и говорит ли в нём сотрудник банка. */
+export interface RecentTalk {
+  session_id: string;
+  title: string;
+  at: string;
+  human: HandoffState["status"];
+  /** Сколько ответов сотрудника клиент в нём ещё не видел. */
+  unread: number;
+}
+
+/** Где ответил сотрудник, а клиент ответа ещё не видел; open — ответ ещё может прийти. */
+export interface HumanNews {
+  items: { session_id: string; status: HandoffState["status"]; unread: number; operator: string; text: string; at: string }[];
+  unread: number;
+  open: boolean;
+}
+
 export interface AgentApi {
   /** Чем помощник отвечает сейчас: моделью или встроенными правилами (docs/21, раздел 1.2). */
   assistantMode(accessToken: string): Promise<{ rules_only: boolean; note: string | null }>;
@@ -142,6 +159,12 @@ export interface AgentApi {
   handoff(accessToken: string, sessionId: string, after: number): Promise<HandoffState>;
   callHuman(accessToken: string, sessionId: string): Promise<HandoffState>;
   sayToHuman(accessToken: string, sessionId: string, text: string): Promise<HandoffState>;
+  /** Недавние разговоры этого клиента. */
+  recentTalks(accessToken: string): Promise<{ items: RecentTalk[] }>;
+  /** Ответы сотрудника, которых клиент ещё не видел. */
+  humanNews(accessToken: string): Promise<HumanNews>;
+  /** Что человек написал, слово в слово — для паспорта и журнала на его экране; ход забыт — 404. */
+  turnWords(accessToken: string, traceId: string): Promise<{ text: string }>;
 }
 
 const enc = encodeURIComponent;
@@ -239,6 +262,9 @@ export function createHttpAgentApi(base: string = config.agentBase): AgentApi {
     handoff: (token, sessionId, after) => requestJson(base, `${agentPaths.session(sessionId)}/handoff?after=${after}`, { token }),
     callHuman: (token, sessionId) => requestJson(base, `${agentPaths.session(sessionId)}/handoff`, { method: "POST", token, body: {} }),
     sayToHuman: (token, sessionId, text) => requestJson(base, `${agentPaths.session(sessionId)}/handoff/messages`, { method: "POST", token, body: { text } }),
+    recentTalks: (token) => requestJson<{ items: RecentTalk[] }>(base, "/sessions", { token }),
+    humanNews: (token) => requestJson<HumanNews>(base, "/handoffs", { token }),
+    turnWords: (token, traceId) => requestJson<{ text: string }>(base, `${agentPaths.turn(traceId)}/words`, { token }),
     verifyJournal: (token) => requestJson<JournalIntegrity>(base, agentPaths.verifyJournal, { token }),
     assistantMode: (token) => requestJson<{ rules_only: boolean; note: string | null }>(base, "/assistant/mode", { token }),
     standBoard: (token) => requestJson<StandBoardData>(base, "/stand/board", { token }),
