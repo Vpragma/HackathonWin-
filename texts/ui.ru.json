@@ -572,7 +572,7 @@
       "percent": "{rate} % годовых",
       "fx_get": "Поступит",
       "fx_rate": "Курс банка",
-      "fx_rate_value": "{rate} BYN за 1 {currency}",
+      "fx_rate_value": "{rate} BYN за один {currency}",
       "own_to": "Куда",
       "own_account": "Ваш счёт {account}",
       "own_card": "Ваша личная карта, счёт {account}",

@@ -404,8 +404,8 @@ def test_sms_names_what_is_confirmed(bank: Bank) -> None:
     who = bank.login()
     card = new_doc(bank, who, {"type": "request", "details": {"kind": "card_order", "product_id": "cardp_trip"}})
     bank.request_code(who, card)
-    fx = new_doc(bank, who, {"type": "fx_order", "from_account_id": "acc_main_usd", "to_account_id": ACC, "amount": "200.00",
-                             "currency": "USD", "details": {"amount_side": "sell"}})  # fmt: skip
+    fx = new_doc(bank, who, {"type": "fx_order", "from_account_id": "acc_main_usd", "to_account_id": ACC,
+                             "amount": "200.00", "currency": "USD", "details": {"amount_side": "sell"}})  # fmt: skip
     bank.request_code(who, fx)
     texts = [normalize_spaces(m["text"]) for m in bank.http.get("/v1/phone/messages", headers=who.p).json()["items"]]
     assert "Заявка на карту: " in texts[-2] and "Поездки" in texts[-2]
