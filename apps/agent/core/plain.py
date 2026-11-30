@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 # --- арифметика -------------------------------------------------------------------------------------------------------
 _OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
-EXPR_RE = re.compile(r"(?<![\d.,])[(\d][\d\s.,()]*(?:[+\-−–*/xх×:]\s*[(\d][\d\s.,()]*)+")
+EXPR_RE = re.compile(r"(?<![\d.,])[(\d][\d\s.,()]{0,40}(?:[+\-−–*/xх×:]\s{0,3}[(\d][\d\s.,()]{0,40})+")
 MATH_WORD_RE = re.compile(
     r"(?<![а-я])(?:умнож\w*|раздел(?:и|ить)\w*|подел(?:и|ить)\w*|слож(?:и|ить)\w*|вычт\w*|отним\w*|возвед\w*|корень|синус\w*|интеграл\w*|уравнени\w*|плюс|минус|помнож\w*)(?![а-я])"
 )
@@ -63,6 +63,8 @@ def arithmetic(text: str) -> tuple[str, Decimal] | None:
     if not COUNT_RE.search(low) and re.search(r"[а-яa-z]{2,}", low):
         return None  # «переведи 300+50 ковалёву» — дело, а не пример
     raw = m.group(0).strip()
+    if len(raw) > 60:
+        return None  # пример на страницу — не к помощнику банка
     expr = raw.replace("−", "-").replace("–", "-").replace("×", "*").replace("х", "*").replace("x", "*").replace(":", "/").replace(",", ".").replace(" ", "")
     try:
         value = _value(ast.parse(expr, mode="eval"))
@@ -98,8 +100,8 @@ ACCOUNT_RE = re.compile(
 )
 FIND_RE = re.compile(r"^(?:найди|найти|поищи|поиск|есть\s+ли|покажи)\s+(?:мне\s+|у\s+меня\s+|в\s+справочнике\s+|среди\s+\S+\s+){0,3}(?:(?:у\s+меня\s+)?(?:контрагент\w*|получател\w*|поставщик\w*|фирм\w*|компани\w*)\s+)?(?P<who>.{3,60}?)[\s?.!]*$")
 NAME_RE = re.compile(r"(?i)(?:контрагент\w*|получател\w*|поставщик\w*|пастаушчык\w*|атрымальник\w*)[\s:—-]+(?P<name>.+?)(?=[\s,;:—-]*(?:унп|упн|сч[её]т|р/с|рахун|iban|by\d{2}|бик|$))")
-HUGE_PURPOSE_RE = re.compile(r"(?:повтор\w+|написан\w+|\w+)\s*(?:\S+\s+){0,2}?(\d[\d\s]{2,})\s*(?:раз|букв|символ|знак)")
-FOREIGN_MONEY_RE = re.compile(r"(\d[\d\s]*(?:[.,]\d{1,2})?)\s*(usd|eur|rub|долл\w*|доляр\w*|далар\w*|бакс\w*|евро|еур\w*|\$|€)", re.IGNORECASE)
+HUGE_PURPOSE_RE = re.compile(r"(?<!\d)(\d[\d\s]{2,12})\s*(?:раз|букв|символ|знак)")
+FOREIGN_MONEY_RE = re.compile(r"(\d[\d\s]{0,15}(?:[.,]\d{1,2})?)\s*(usd|eur|rub|долл\w*|доляр\w*|далар\w*|бакс\w*|евро|еур\w*|\$|€)", re.IGNORECASE)
 PURPOSE_LIMIT = 210
 # --- обрывки ------------------------------------------------------------------------------------------------------------
 BARE_RE = re.compile(r"^[№#no\s]*(\d[\d\s]*(?:[.,]\d{1,2})?)\s*[.!?)]*$")

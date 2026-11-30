@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Iterator
 from datetime import date
 from decimal import Decimal
@@ -275,6 +276,20 @@ def test_everyday_words_are_not_typos_of_names() -> None:
 ])  # fmt: skip
 def test_aside_before_a_question_is_a_new_request(text: str, new: bool) -> None:
     assert intent.new_request(text, free_topic=True) is new
+
+
+@pytest.mark.parametrize("unit", ["1", "1 ", "9 999 ", "1.1,", "1+", "миллион ", "1а ", "от 1 до ", "минус 1 ", "да ну ", "просто ", "AB12 3456 "])
+def test_rules_are_fast_on_a_long_message(unit: str) -> None:
+    """Четыре тысячи знаков чисел и слов подряд: разбор не зависает (у прежних выражений время росло как степень длины)."""
+    text = (unit * (4000 // len(unit) + 1))[:4000]
+    began = time.perf_counter()
+    intent.user_amounts(text)
+    intent.odd_number(text)
+    plain.arithmetic(text)
+    for name in dir(plain):
+        if name.endswith("_RE"):
+            getattr(plain, name).search(text)
+    assert time.perf_counter() - began < 5
 
 
 # --- разговор на встроенных правилах ----------------------------------------------------------------------------------------------
