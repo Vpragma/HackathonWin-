@@ -5,6 +5,7 @@ import { formatMoney } from "../format/money";
 import { useShell } from "../shell/ShellContext";
 import { EmptyNote } from "../v4/Art";
 import { AssistantSays } from "../v4/AssistantSays";
+import { BackToBank } from "../v4/BackToBank";
 import { hasText, t } from "../texts";
 import { BarList, Legend, MonthColumns, type BarRow, type Column } from "./charts";
 import { shareText as share, SpendingDonut } from "./Donut";
@@ -71,6 +72,7 @@ export function AnalyticsScreen() {
     <div className="page an6">
       <main className="page__main page__main--wide">
         <div className="page__head">
+          <BackToBank />
           <h1 className="page__title">{t("nav.analytics")}</h1>
           <Segmented<3 | 6 | 12>
             value={months}

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { orderName } from "../bankb/docs";
 import { BankText } from "../components/BankText";
+import { Icon } from "../components/Icon";
 import { awaitingHuman } from "../components/BankRail";
 import { docTitle } from "../components/docTitle";
 import { Money } from "../components/Money";
@@ -55,6 +56,7 @@ export function SignQueue() {
             <Money amount={d.total_debit ?? d.amount} currency={d.currency ?? undefined} />
           </span>
         ) : null}
+        <Icon name="chevron-right" size={18} className="row4__go" />
       </button>
     </li>
   );
@@ -67,9 +69,14 @@ export function SignQueue() {
     ) : null;
   const paused =
     held.length && (docs.length > 1 || done) ? (
-      <ul key="held" className="rows4 tile4" aria-label={t("v4.on_hold")}>
-        {held.map(row)}
-      </ul>
+      <section key="held" className="held4" aria-labelledby="held4-title">
+        <h2 className="held4__title" id="held4-title">
+          {t("v6.held_title")}
+        </h2>
+        <ul className="rows4 tile4" aria-label={t("v4.on_hold")}>
+          {held.map(row)}
+        </ul>
+      </section>
     ) : null;
   // одна и та же карточка до и после подписи: она переезжает над списком, а не открывается заново
   const card = opened ? (

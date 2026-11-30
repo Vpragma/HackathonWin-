@@ -63,7 +63,7 @@ test.describe("карточка «не хватает денег»", () => {
 
   test("«Заплатить …» готовит платёж на доступную сумму", async ({ home: page }) => {
     const turn = await ask(page, PHRASE);
-    const button = option(turn, /^Заплатить/);
+    const button = option(turn, /^Подготовить платёж на/);
     await expect(button).toBeVisible();
     const next = await press(page, button);
     await expectSense(next!, "«Заплатить …»");

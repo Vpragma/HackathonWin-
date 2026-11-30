@@ -8,6 +8,7 @@ import { Money } from "../components/Money";
 import { StatusBadge } from "../components/StatusBadge";
 import { formatDate } from "../format/date";
 import { useShell } from "../shell/ShellContext";
+import { BackToBank } from "./BackToBank";
 import { t } from "../texts";
 import { EmptyNote } from "./Art";
 import { AssistantSays } from "./AssistantSays";
@@ -37,6 +38,7 @@ export function PaymentsScreen() {
   return (
     <div className="page4 pay4">
       <header className="page4__head">
+        <BackToBank />
         <h1 className="page4__title">{t("v4.nav.payments")}</h1>
       </header>
 
