@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import sys
 import threading
@@ -36,6 +37,9 @@ def prepare_env(env: dict[str, str]) -> None:
     if domain:
         env.setdefault("HW_WEB_URL", f"https://{domain}")
         env.setdefault("HW_TRUST_FORWARDED", "1")  # адрес посетителя сообщает прокси хостинга
+    for name in SECRET_NAMES:
+        if name in env:
+            env[name] = clean_secret(name, env[name])
     env["HW_BANK_SERVICE_KEY"] = secrets.token_urlsafe(32)
     env["HW_DEMO_CONSOLE"] = "0"
     env["HW_HOST"] = "127.0.0.1"
@@ -43,6 +47,28 @@ def prepare_env(env: dict[str, str]) -> None:
 
 SECRET_NAMES = ("AGENT_CLAUDE_API_KEY", "HW_TELEGRAM_TOKEN", "HW_PASSWORD_CLIENT", "HW_PASSWORD_OPERATOR",
                 "HW_PASSWORD_ANALYST", "HW_PASSWORD_SECURITY", "HW_PASSWORD_ADMIN")  # fmt: skip
+
+
+# Как выглядит настоящее значение: по виду отличаем ключ от случайно вставленного рядом текста.
+SHAPES = {
+    "AGENT_CLAUDE_API_KEY": re.compile(r"sk-[A-Za-z0-9_-]{20,}"),
+    "HW_TELEGRAM_TOKEN": re.compile(r"\d{6,12}:[A-Za-z0-9_-]{30,}"),
+}
+
+
+def clean_secret(name: str, value: str) -> str:
+    """Значение без следов вставки: пробелы и переносы по краям, кавычки, «ИМЯ=» в начале, пояснение рядом с ключом."""
+    value = value.strip()
+    for _ in range(3):
+        value = value.removeprefix(f"{name}=").strip()
+        if len(value) > 1 and value[0] == value[-1] and value[0] in "\"'`":
+            value = value[1:-1].strip()
+    shape = SHAPES.get(name)
+    if shape is not None and not shape.fullmatch(value):
+        found = shape.findall(value)
+        if len(set(found)) == 1:
+            return found[0]
+    return value
 
 
 def secret_state(name: str, env: dict[str, str]) -> str:
@@ -56,8 +82,14 @@ def secret_state(name: str, env: dict[str, str]) -> str:
         return "ссылка не подставлена"
     if name.startswith("HW_PASSWORD_") and len(value) < PASSWORD_MIN:
         return f"короче {PASSWORD_MIN} знаков"
-    if name == "AGENT_CLAUDE_API_KEY" and not value.startswith("sk-"):
-        return "не похож на ключ"
+    if name in SHAPES and not SHAPES[name].fullmatch(value):
+        notes = [text for text, bad in (
+            ("пробелы внутри", bool(re.search(r"\s", value))),
+            ("не латинские буквы", not value.isascii()),
+            ("кавычки", value[:1] in "\"'«`"),
+            ("короче настоящего", len(value) < 20),
+        ) if bad]  # fmt: skip
+        return "не того вида" + (f" ({', '.join(notes)})" if notes else "")
     return "есть"
 
 
