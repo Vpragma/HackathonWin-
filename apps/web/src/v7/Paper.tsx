@@ -3,7 +3,7 @@ import { Link, type LinkProps } from "react-router";
 import { BankText } from "../components/BankText";
 import { NBSP, splitAmount, MINUS } from "../format/money";
 import { t } from "../texts";
-import { Flag, Net, Tick } from "./marks";
+import { BankSign, Flag, Net, Tick } from "./marks";
 import { bankName } from "../bankChoice";
 import { assistantName, useFace } from "../v4/face";
 
@@ -35,6 +35,7 @@ export function PaperHead({ title, number, date, note, as: As = "h3", id, seed }
   return (
     <header className="p7-head">
       <Net seed={seed ?? `${number ?? ""}${title}`} />
+      <BankSign className="p7-head__sign" size={40} />
       <As className="p7-head__title" id={id}>
         <BankText value={title} />
         {number ? <span className="num">{` №${NBSP}${number}`}</span> : null}

@@ -31,6 +31,7 @@ import "./v7/tokens.css";
 import "./v7/paper.css";
 import "./v7/shell.css";
 import "./v7/bank.css";
+import "./v7/home.css";
 import { App } from "./App";
 import { createApi } from "./api";
 import { bankName } from "./bankChoice";

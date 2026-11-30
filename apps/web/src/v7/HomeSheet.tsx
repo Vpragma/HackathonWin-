@@ -30,26 +30,34 @@ interface Props {
 }
 
 /**
- * Лист на столе: что помощник заметил по датам (черновик — его ещё нет в банке), иначе документ, который ждёт подписи, иначе
- * остаток. Остальные ждущие бумаги — один край под листом с числом, сколько бы их ни было.
+ * Лист на столе: что помощник заметил по датам (бланк — документа в банке ещё нет), иначе документ, который ждёт подписи, иначе
+ * остаток. У бланка места подписи нет: подписывать ещё нечего. Остальные ждущие бумаги — под листом.
  */
 export function HomeSheet({ accounts, waiting, due, today, onAsk, onDraft }: Props) {
   const first = waiting[0];
   const main = accounts.find((a) => a.account.is_default) ?? accounts[0];
-  const rest = due ? waiting : waiting.slice(1);
-  const next = rest[0];
+  const narrow = useNarrow();
   return (
-    <div className="p7-home__pile">
+    <div className="h7-pile">
       {due ? (
         <Paper className="ph__lead" state="draft" data-enter="true">
-          <PaperHead as="h2" title={t("v7.home.order")} note={t("v7.home.draft", { date: formatDate(today) })} seed={due.id} />
+          <PaperHead as="h2" title={t("v7.home.order")} note={t("v7.home.blank")} seed={due.id} />
           <PaperAmount className="ph__amount" amount={due.sum} currency={due.currency} />
           <PaperCells>
-            <PaperCell label={t("v7.home.what")} size="name">
-              {due.what}
+            {due.payee ? (
+              <PaperCell label={t("v7.home.payee")} half size={narrow ? "text" : "name"}>
+                {due.payee}
+              </PaperCell>
+            ) : null}
+            {narrow ? null : (
+              <PaperCell label={t("v7.home.until")} half size="name">
+                <span className="num">{due.date}</span>
+              </PaperCell>
+            )}
+            <PaperCell label={t("v7.home.what")} half={narrow && Boolean(due.payee)}>
+              {narrow ? due.what : due.full}
             </PaperCell>
           </PaperCells>
-          <PaperPlace byLabel={t("v7.will_fill")} />
           <PaperStrip className="ph__go" onClick={() => onAsk(due.ask)}>
             {t("v6.due.action")}
           </PaperStrip>
@@ -62,6 +70,11 @@ export function HomeSheet({ accounts, waiting, due, today, onAsk, onDraft }: Pro
             {first.payee?.name && !OWN_MOVES.has(first.type ?? "") ? (
               <PaperCell label={t("v7.home.payee")} size="name">
                 {splitLegal(first.payee.name).short}
+              </PaperCell>
+            ) : null}
+            {!narrow && first.fields?.purpose ? (
+              <PaperCell label={t("v7.home.what")}>
+                <BankText value={first.fields.purpose} />
               </PaperCell>
             ) : null}
           </PaperCells>
@@ -79,15 +92,26 @@ export function HomeSheet({ accounts, waiting, due, today, onAsk, onDraft }: Pro
           </PaperStrip>
         </Paper>
       )}
-      {next ? (
-        <PaperEdge
-          to={rest.length > 1 ? "/sign" : signTo(next)}
-          title={rest.length > 1 ? t("v6.home.waiting_many", { count: String(rest.length) }) : payeeOf(next)}
-          sub={rest.length > 1 ? t("v6.home.first_of", { payee: payeeOf(next), amount: sumOf(next) }) : t("v7.home.number_waits", { number: next.number })}
-          amount={rest.length > 1 ? undefined : sumOf(next)}
-        />
-      ) : null}
+      {narrow ? null : <WaitingEdges waiting={waiting} due={due} each />}
     </div>
+  );
+}
+
+/** Остальные ждущие бумаги: по одной (до двух, на компьютере) или одной строкой с числом — сколько бы их ни было. */
+function WaitingEdges({ waiting, due, each = false }: { waiting: Document[]; due: Due | null; each?: boolean }) {
+  const rest = due ? waiting : waiting.slice(1);
+  const next = rest[0];
+  if (!next) return null;
+  if (each && rest.length === 2) {
+    return rest.map((doc) => <PaperEdge key={doc.id} to={signTo(doc)} title={payeeOf(doc)} sub={t("v7.home.number_waits", { number: doc.number })} amount={sumOf(doc)} />);
+  }
+  return (
+    <PaperEdge
+      to={rest.length > 1 ? "/sign" : signTo(next)}
+      title={rest.length > 1 ? t("v6.home.waiting_many", { count: String(rest.length) }) : payeeOf(next)}
+      sub={rest.length > 1 ? t("v6.home.first_of", { payee: payeeOf(next), amount: sumOf(next) }) : t("v7.home.number_waits", { number: next.number })}
+      amount={rest.length > 1 ? undefined : sumOf(next)}
+    />
   );
 }
 
@@ -99,31 +123,40 @@ const payeeOf = (doc: Document) => (OWN_MOVES.has(doc.type ?? "") ? orderName(do
 const sumOf = (doc: Document) => formatMoney(mainMoney(doc)?.amount ?? "0", doc.currency ?? "BYN");
 const balanceTitle = (a?: AccountWithBalance) => (a?.balance && overdraftLimit(a.balance) ? t("bankb.account.with_overdraft") : t("v6.home.balance"));
 
-/** Тихие строки на столе: сколько на счёте (вход в банк), траты месяца, счёт по фото. */
-export function HomeRows({ accounts, spend, monthIndex, onAsk, onFile, skipBalance = false }: { accounts: AccountWithBalance[]; spend: SpendingReport | null; monthIndex: number; onAsk: (text: string) => void; onFile: (file: File) => void; skipBalance?: boolean }) {
+/** Ровные строки: ждёт подписи (на телефоне), сколько на счёте — вход в банк, траты месяца, счёт по фото. */
+export function HomeRows({ accounts, spend, monthIndex, onAsk, onFile, skipBalance = false, waiting = [], due = null }: { accounts: AccountWithBalance[]; spend: SpendingReport | null; monthIndex: number; onAsk: (text: string) => void; onFile: (file: File) => void; skipBalance?: boolean; waiting?: Document[]; due?: Due | null }) {
   const narrow = useNarrow();
   const main = accounts.find((a) => a.account.is_default) ?? accounts[0];
   const month = tList("v2.months_in")[monthIndex] ?? "";
   const balance = main?.balance ? formatMoney(main.balance.available, main.balance.currency) : null;
+  const go = <Icon name="chevron-right" size={18} />;
   return (
-    <ul className="p7-lines ph__rows">
+    <ul className={narrow ? "ph__rows h7-rows p7-scope" : "ph__rows h7-margin"}>
+      {narrow && (due ? waiting : waiting.slice(1)).length ? (
+        <li data-row="sign">
+          <WaitingEdges waiting={waiting} due={due} />
+        </li>
+      ) : null}
       {balance && !skipBalance ? (
-        <li>
+        <li data-row="balance">
           <Link className="p7-line ph__row" to="/bank">
-            {/* на телефоне строка делит ширину с тратами и «Счётом по фото»: полное название заходило на соседа */}
+            {/* на телефоне полное «Доступно с овердрафтом» заходило на соседа */}
             <span>{narrow && main?.balance && overdraftLimit(main.balance) ? t("v7.home.with_overdraft") : balanceTitle(main)}</span>
             <b className="amount" aria-label={`${t("v2.available")}: ${balance}`}>
               {balance}
             </b>
-            <Icon name="chevron-right" size={18} />
+            {go}
           </Link>
         </li>
       ) : null}
-      <li className="p7-lines__pair">
+      <li data-row="spend">
         <button type="button" className="p7-line ph__row" onClick={() => onAsk(t("v4.spend_ask", { month }))}>
           <span>{t("v6.home.spend", { month })}</span>
-          {spend ? <b className="amount p7-line__wide">{formatMoney(spend.total, spend.currency ?? "BYN")}</b> : null}
+          {spend ? <b className="amount">{formatMoney(spend.total, spend.currency ?? "BYN")}</b> : null}
+          {go}
         </button>
+      </li>
+      <li data-row="photo">
         <label className="p7-line ph__row">
           <input
             type="file"
@@ -136,6 +169,7 @@ export function HomeRows({ accounts, spend, monthIndex, onAsk, onFile, skipBalan
             }}
           />
           <span>{t("v6.home.photo")}</span>
+          {go}
         </label>
       </li>
     </ul>

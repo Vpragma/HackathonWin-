@@ -13,7 +13,7 @@ for (const theme of ["dark", "light"] as const)
     test.setTimeout(150_000);
     mkdirSync(dir, { recursive: true });
     await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
-    await expect(page.locator(".p7-home__pile .ph__lead")).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(".h7-pile .ph__lead")).toBeVisible({ timeout: 20_000 });
     await expect(page.locator(".site-line").filter({ visible: true }), "строка «учебный банк» на месте").toHaveCount(1);
     for (const [width, height] of isMobile(info) ? PHONE : DESK) {
       await page.setViewportSize({ width, height });
