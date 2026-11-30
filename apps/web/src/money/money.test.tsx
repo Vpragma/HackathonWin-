@@ -72,6 +72,8 @@ describe("экраны «Деньги под контролем»", () => {
     const user = await openScreen(t("nav.analytics"));
     const cat = await screen.findByRole("region", { name: t("money.analytics.by_category") });
     // итог — в центре кольца (над графиком категорий он больше не повторяется), строки графика — по категориям
+    // сразу видны главные категории, остальные — по кнопке: месяцы помещаются на первый экран
+    await user.click(await within(cat).findByRole("button", { name: /Ещё категории/ }));
     expect(await within(cat).findByText("412,00 BYN")).toBeInTheDocument();
     await user.click(within(cat).getByRole("button", { name: /Поездки/ }));
     const ops = await screen.findByRole("region", { name: t("money.operations_of", { name: "Поездки" }) });

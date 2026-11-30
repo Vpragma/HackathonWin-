@@ -4,6 +4,7 @@ import { Money } from "../components/Money";
 import { shortIban } from "../format/iban";
 import { HeroMoney } from "../home/Widgets";
 import { useShell } from "../shell/ShellContext";
+import { BackToBank } from "../v4/BackToBank";
 import { t, type TextKey } from "../texts";
 import { EmptyNote } from "../v4/Art";
 import { AssistantSays } from "../v4/AssistantSays";
@@ -37,6 +38,7 @@ export function ProductsScreen() {
     <div className="page products">
       <main className="page__main page__main--wide">
         <div className="page__head">
+          <BackToBank />
           <h1 className="page__title">{t("nav.products")}</h1>
         </div>
         <div className="tabs" role="tablist" aria-label={t("nav.products")}>

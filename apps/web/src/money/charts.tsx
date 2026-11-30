@@ -122,7 +122,7 @@ const PAD = { top: 26, right: 4, bottom: 30, left: 4 };
 export function MonthColumns({ columns, selected, onSelect, label, lineLabel }: { columns: Column[]; selected?: string | null; onSelect?: (key: string) => void; label: string; lineLabel: string }) {
   const narrow = useNarrow();
   const W = narrow ? 326 : 700;
-  const H = narrow ? 200 : 190;
+  const H = narrow ? 200 : 150;
   const max = Math.max(1, ...columns.map((c) => Math.max(kop(c.total), kop(c.line ?? "0"))));
   const innerW = W - PAD.left - PAD.right;
   const innerH = H - PAD.top - PAD.bottom;

@@ -1227,7 +1227,7 @@
       "options": [
         {
           "id": "reduce_amount",
-          "label": "Заплатить {max_amount}"
+          "label": "Подготовить платёж на {max_amount}"
         },
         {
           "id": "other_account",
@@ -1319,7 +1319,7 @@
       "options": [
         {
           "id": "reduce_amount",
-          "label": "Заплатить {max_amount}"
+          "label": "Подготовить платёж на {max_amount}"
         },
         {
           "id": "cancel",

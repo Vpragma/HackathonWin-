@@ -10,6 +10,7 @@ import { useShell } from "../shell/ShellContext";
 import { t } from "../texts";
 import { AssistantSays } from "../v4/AssistantSays";
 import { nearestDue } from "../v4/due";
+import { assistantName } from "../v4/face";
 
 /**
  * «Обзор» — то, что помощник видит в банке (docs/17, «Продукт», п. 3): остаток с быстрыми действиями — единственное
@@ -98,7 +99,7 @@ function InsightTile({ items, onAsk, disabled }: { items: ReturnType<typeof buil
     <section className="tile tile--insights" aria-labelledby="insights-tile-title">
       <header className="tile__head">
         <h2 id="insights-tile-title" className="tile__title">
-          {t("v2.tile.insights")}
+          {t("v6.noticed", { name: assistantName() })}
         </h2>
       </header>
       {items.length === 0 ? (

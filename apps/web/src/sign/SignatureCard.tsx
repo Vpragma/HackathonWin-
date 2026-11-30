@@ -21,8 +21,10 @@ import { Sheet } from "../v4/Sheet";
 import { ChecksList } from "../chat/Answer";
 import { useNarrow } from "../components/useNarrow";
 import { BatchRows } from "./BatchRows";
+import { CodeCells } from "./CodeCells";
 import { CertificateDownload, DocDetailRows, IsoDownload, OrderPrint } from "./DocDetails";
-import { DocumentPath, isFinal } from "./DocumentPath";
+import { DocumentPath, isFinal, signedAt } from "./DocumentPath";
+import { Autograph } from "./Seal";
 import { docValues, docWord } from "./words";
 import "./result.css";
 
@@ -152,6 +154,8 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   const [notice, setNotice] = useState<Notice | null>(null);
   // код больше не годится (попытки закончились, устарел, уже использован): одна главная кнопка — новый код
   const [spent, setSpent] = useState(false);
+  // подписали сейчас, на этом экране: росчерк рисуется на глазах; документ открыт позже — он уже стоит
+  const [justSigned, setJustSigned] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [statusUnknown, setStatusUnknown] = useState(false);
   // банк сейчас не отвечает: показываем последнее известное состояние (время — когда его получили)
@@ -261,6 +265,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   // шаг с кодом виден целиком: поле, кнопка и «Назад» — над полем разговора
   useEffect(() => {
     if (phase !== "code") return;
+    codeInput.current?.focus({ preventScroll: true });
     const timer = setTimeout(() => codeForm.current?.scrollIntoView?.({ block: "nearest" }), 60);
     return () => clearTimeout(timer);
   }, [phase]);
@@ -329,7 +334,6 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
       expectPhone();
       onBankChanged?.();
       setDoc((prev) => (prev.status === "ready" ? { status: "ready", value: { ...prev.value, status: "AWAITING_SIGNATURE" } } : prev));
-      queueMicrotask(() => codeInput.current?.focus());
     } catch (err) {
       setPhase(challenge ? "code" : "idle");
       signError(err);
@@ -352,6 +356,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
         newIdempotencyKey("sign"),
       );
       setDoc({ status: "ready", value: signed });
+      setJustSigned(true);
       expectPhone(0);
       setChallenge(null);
       setCode("");
@@ -434,6 +439,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
 
   if (d.status !== "DRAFT" && d.status !== "AWAITING_SIGNATURE") {
     const duo = d.status === "EXECUTED" ? "check" : d.status === "REJECTED" ? "alert" : "document";
+    const signedOn = signedAt(d);
     return (
       <section className="sign-card sign-card--done" aria-labelledby={titleId} data-doc-status={d.status} data-in-chat={inChat ? "true" : undefined}>
         <div className="sign-card__receipt">
@@ -455,6 +461,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
             {t("actions.passport", docValues(d))}
           </Link>
         </div>
+        {signedOn && session ? <Autograph name={session.client.short_name} at={signedOn} draw={justSigned} /> : null}
         {staleNote}
         {notice ? <NoticeLine notice={notice} onCheck={() => void loadDoc()} /> : null}
         <CertificateDownload doc={d} />
@@ -612,7 +619,8 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
                 </dt>
                 <dd>
                   <BankText value={d.payee.name} />
-                  {!full && d.payee.iban ? <span className="sign-card__acc num"> {shortIban(d.payee.iban)}</span> : null}
+                  {/* контрольные цифры счёта — рядом с последними: у своего счёта последние такие же, и «•• 0001» было бы у обеих сторон */}
+                  {!full && d.payee.iban ? <span className="sign-card__acc num"> {`${d.payee.iban.slice(0, 4)} ${shortIban(d.payee.iban)}`}</span> : null}
                 </dd>
               </div>
             ) : null}
@@ -653,6 +661,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
             {d.amount ? (
               <div
                 className="fields__row"
+                data-key="amount"
                 data-changed={changed.includes("sign.fields.amount") ? "true" : undefined}
                 data-unsure={unsure.has("amount") ? "true" : undefined}
               >
@@ -870,19 +879,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
                   <label htmlFor={codeId} className="code-entry__label">
                     {t("sign.code_step.label")}
                   </label>
-                  <input
-                    id={codeId}
-                    ref={codeInput}
-                    className="code-entry__input num"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    pattern="[0-9]*"
-                    maxLength={8}
-                    value={code}
-                    aria-invalid={notice?.tone === "danger" ? true : undefined}
-                    onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-                    disabled={phase === "signing"}
-                  />
+                  <CodeCells id={codeId} inputRef={codeInput} value={code} invalid={notice?.tone === "danger"} disabled={phase === "signing"} onChange={setCode} />
                   {challenge?.delivered_to === "telegram" ? <p className="sign-card__muted">{t("sign.card.code_in_telegram")}</p> : null}
                   {challenge ? <p className="sign-card__muted">{t("sign.card.code_expires", { time: formatTime(challenge.expires_at) })}</p> : null}
                   <button type="submit" className="button button--sign button--wide" disabled={phase === "signing" || code.length < 4} aria-busy={phase === "signing"}>

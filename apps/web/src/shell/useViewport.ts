@@ -16,8 +16,11 @@ export function useViewport(): void {
       if (view.scale > 1.01) return; // человек увеличил страницу пальцами — высоту не трогаем
       root.style.setProperty("--app-h", `${Math.round(view.height)}px`);
       const hidden = window.innerHeight - view.height;
+      const opened = hidden > KEYBOARD && root.dataset.keyboard !== "true";
       if (hidden > KEYBOARD) root.dataset.keyboard = "true";
       else delete root.dataset.keyboard;
+      // клавиатура только что открылась: то, во что печатают, остаётся на экране вместе со своей кнопкой
+      if (opened) requestAnimationFrame(() => document.activeElement?.closest(".code-entry")?.scrollIntoView?.({ block: "end" }));
       if (view.offsetTop > 0) window.scrollTo(0, 0);
     };
     fit();
