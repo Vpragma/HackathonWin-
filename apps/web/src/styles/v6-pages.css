@@ -2430,7 +2430,8 @@ p.notice {
 
 @media (min-width: 1024px) {
   /* выше поля ввода: кнопка «Отправить» остаётся открытой */
-  .phone[data-open="true"] {
+  .phone,
+  .phone:not([data-open="true"]) {
     bottom: 104px;
   }
 }

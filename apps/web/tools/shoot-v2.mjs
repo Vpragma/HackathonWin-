@@ -28,6 +28,8 @@ const SCREENS = [
   ["analytics", "/analytics"],
   ["products", "/products"],
   ["products-credit", "/products?tab=credit"],
+  ["products-accounts", "/products?tab=accounts"],
+  ["products-deposit", "/products?tab=deposit"],
   ["capabilities", "/capabilities"],
   // разговор поверх страницы (запись человека 16:20, раздел А): поле в шапке открывает панель
   ["operations-panel", "/statement", "panel"],
