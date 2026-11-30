@@ -35,7 +35,7 @@ test("служебные экраны: «Почему так?», журнал з
   await panel.getByRole("button", { name: "Закрыть окно" }).click();
 
   // «Что видела модель»: вместо имён, УНП и счетов — метки.
-  await turn.getByRole("button", { name: "Что видела модель" }).click();
+  await turn.getByRole("button", { name: /^Что видел/ }).click();
   const model = page.getByRole("dialog", { name: "Что видела модель" });
   await expect(model).toBeVisible();
   await expect(model).not.toContainText("Ковалёв");

@@ -28,9 +28,9 @@ test("«сколько я потратил в последнем месяце» 
   await page.getByLabel("Сообщение помощнику").fill("сколько я потратил в последнем месяце");
   await page.getByRole("button", { name: "Отправить" }).click();
   const read = page.locator(".read").last();
-  await expect(read.locator(".read__headline")).toContainText("12 209,00 BYN");
-  await expect(read.locator(".read__table tbody tr")).toHaveCount(5);
-  await expect(read.locator(".read__table tfoot")).toContainText("12 209,00");
+  await expect(read.locator(".read__headline")).toContainText("2 815,30 BYN");
+  await expect(read.locator(".read__table tbody tr")).toHaveCount(7);
+  await expect(read.locator(".read__table tfoot")).toContainText("2 815,30");
   // Ход работы свёрнут в одну строку; шаги списком не показаны, пока человек их не раскроет.
   await expect(page.locator("button.proc").last()).toContainText("Сделал:");
   await expect(page.getByRole("list", { name: "План" })).toHaveCount(0);

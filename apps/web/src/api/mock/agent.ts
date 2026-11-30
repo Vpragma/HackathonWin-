@@ -9,6 +9,7 @@ import type { JournalEvent } from "../../contracts/journal";
 import type { Document } from "../../contracts/bank";
 import { ApiError } from "../errors";
 import { formatSse, readSse, type SseEvent } from "../sse";
+import { categoryKey, categoryLabel } from "../../format/category";
 import { formatMoney } from "../../format/money";
 import { config } from "../../config";
 import { hasAgentText, t, tAgent, tAgentList, tAgentOptions } from "../../texts";
@@ -285,25 +286,22 @@ function paymentScenario(state: MockBankState, profile: DemoProfile, head: Retur
 }
 
 function spendScenario(state: MockBankState, head: ReturnType<typeof base>): Scenario {
-  // Заглушка — имитация ответа ядра: суммы по категориям «из выписки», итог — копейками, как в банке.
-  const rows: [string, string][] = [
-    ["Поставщики", "5314.00"],
-    ["Выплаты сотрудникам", "2500.00"],
-    ["Личный доход", "1800.00"],
-    ["Налоги", "1720.00"],
-    ["Взносы в ФСЗН", "875.00"],
-  ];
+  // Заглушка — имитация ответа ядра: суммы по категориям из того же реестра операций, итог — копейками, как в банке.
+  const october = state.data.main.transactions.filter((x) => x.booked_at.startsWith("2026-10") && x.direction === "debit");
+  const byKey = new Map<string, bigint>();
+  for (const x of october) byKey.set(x.spending ?? "none", (byKey.get(x.spending ?? "none") ?? 0n) + toKopecks(x.amount));
+  const rows: [string, string][] = [...byKey.entries()].sort((x, y) => (y[1] > x[1] ? 1 : y[1] < x[1] ? -1 : 0)).map(([key, kop]) => [categoryLabel(categoryKey(key)), fromKopecks(kop)]);
   const total = fromKopecks(rows.reduce((sum, [, raw]) => sum + toKopecks(raw), 0n));
   const plan: PlanStep[] = [
     { id: "p1", title: tAgent("plan_steps.get_balances"), operation: "get_balances", status: "pending" },
     { id: "p2", title: tAgent("plan_steps.find_transactions"), operation: "search_transactions", status: "pending" },
   ];
   const s1 = step(state, "s1", "p1", "get_balances", plan[0].title, tAgent("step_results.list_accounts", { count: "3" }));
-  const s2 = step(state, "s2", "p2", "search_transactions", plan[1].title, tAgent("step_results.list_transactions", { date_from: "01.10.2026", date_to: "31.10.2026", count: "41" }));
+  const s2 = step(state, "s2", "p2", "search_transactions", plan[1].title, tAgent("step_results.list_transactions", { date_from: "01.10.2026", date_to: "31.10.2026", count: String(october.length) }));
   const facts: Fact[] = rows.map(([label, raw], i) => ({ id: `f${i + 2}`, label, value: plain(raw), raw, unit: "BYN", kind: "money", source: "calc", source_step_id: "s2" }));
   const totalFact: Fact = { id: "f1", label: "Итого", value: plain(total), raw: total, unit: "BYN", kind: "money", source: "calc", source_step_id: "s2", formula: rows.map((_, i) => `f${i + 2}`).join(" + ") };
   const all = [totalFact, ...facts];
-  const summary = `Потратили за октябрь 2026 ${withUnit(totalFact)}.`;
+  const summary = `Траты за октябрь 2026: ${withUnit(totalFact)}.`;
   return {
     plan,
     steps: [s1, s2],
@@ -322,7 +320,7 @@ function spendScenario(state: MockBankState, head: ReturnType<typeof base>): Sce
       options: [],
       view: {
         headline_fact_id: "f1",
-        headline_label: "Потратили за октябрь 2026",
+        headline_label: "Траты за октябрь 2026",
         table_fact_ids: facts.map((f) => f.id),
         total_fact_id: "f1",
         period_text: "с 01.10.2026 по 31.10.2026, расчётный счёт •• 0001",
@@ -351,7 +349,7 @@ function scenarioFor(state: MockBankState, profile: DemoProfile, message: string
   if (/(заплати|оплати|переведи|перевести).*ковал|ковал.*(заплати|оплати)/.test(m) && profile === "main") return paymentScenario(state, profile, head, message);
   const own = bankScenario(state, profile, message, head); // то, чем банки отличаются: docs/21, часть 2
   if (own) return own;
-  if (/потратил|расход/.test(m) && profile === "main") return spendScenario(state, head);
+  if (/трат|расход/.test(m) && profile === "main") return spendScenario(state, head);
   if (/сколько|остат|денег/.test(m)) return balanceScenario(state, profile, head);
   return refusal(head, "out_of_scope", `${tAgent("refuse.out_of_scope.text", { bank_name: config.bankName })} ${tAgent("refuse.out_of_scope.general")}`);
 }

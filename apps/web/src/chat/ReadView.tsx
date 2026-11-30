@@ -42,12 +42,15 @@ export function SummaryText({
   activeFact,
   onFact,
   lead = false,
+  instead,
 }: {
   answer: AgentResponse;
   activeFact: string | null;
   onFact: (id: string | null) => void;
   /** Под карточкой подписи — только первая фраза: остальное карточка показывает сама (круг 2: «800» пять раз). */
   lead?: boolean;
+  /** Первая фраза вместо слов ответа: над остановленным платежом — «Остановил», слова целиком — по «Подробнее». */
+  instead?: string;
 }) {
   const [all, setAll] = useState(false);
   const facts = new Map((answer.facts ?? []).map((f) => [f.id, f]));
@@ -84,6 +87,8 @@ export function SummaryText({
       const label = p.text || `${fact.value}${fact.unit ? ` ${fact.unit}` : ""}`;
       return <FactButton key={`${key}-${i}`} fact={fact} label={label} active={activeFact === fact.id} onFact={onFact} controls={controls} />;
     });
+
+  if (lead && instead && !all) lines.unshift([{ text: instead }]);
 
   let shown = lines.filter((l) => l.length);
   let cut = false;

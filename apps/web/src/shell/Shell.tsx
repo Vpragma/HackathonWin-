@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import type { AgentResponse } from "../contracts/agent_response";
-import type { Document } from "../contracts/bank";
 import { BankText } from "../components/BankText";
 import { Icon, type IconName } from "../components/Icon";
 import { awaitingHuman } from "../components/BankRail";
 import { sectionsOf } from "../bankb/look";
 import { useBankCaps } from "../bankb/useBankCaps";
-import { Money } from "../components/Money";
 import { useChat } from "../chat/useChat";
 import { useNarrow } from "../components/useNarrow";
 import { useBankOverview } from "../screens/useBankOverview";
@@ -75,7 +73,7 @@ const TABS: {
   },
   {
     to: "/sign",
-    icon: "pen",
+    icon: "sign",
     label: "v4.tabs.sign",
     match: (p) => p.startsWith("/sign"),
   },
@@ -182,9 +180,6 @@ export function Shell() {
     overview.status === "ready" ? awaitingHuman(overview.data.documents) : [];
   // платёж на паузе антимошенника — не задача «подписать» (круг 5): в счётчик не входит, в колонке — ниже, с меткой
   const waitingDocs = allWaiting.filter((d) => !d.fraud_hold);
-  const pausedDocs = allWaiting.filter((d) => d.fraud_hold);
-  // документ, который сейчас открыт карточкой в разговоре, в колонке не повторяется (круг 9: «Ковалёв — пять раз»)
-  const inTalk = new Set(onAssistant ? turns.map((x) => x.answer?.pending_action?.document_id) : []);
   const waiting = waitingDocs.length;
   const route = onAssistant
     ? "assistant"
@@ -235,28 +230,14 @@ export function Shell() {
               </ul>
             </nav>
 
-            {waiting || pausedDocs.length ? (
-              <section className="side__group" aria-labelledby="side-sign">
-                <h2 className="side__title" id="side-sign">
-                  <Link to="/sign">{t("v4.tabs.sign_long")}</Link>
-                  {waiting > 0 ? (
-                    <span className="side__count num">{waiting}</span>
-                  ) : null}
-                </h2>
-                <ul className="side__docs">
-                  {waitingDocs.filter((d) => !inTalk.has(d.id)).slice(0, 3).map((d) => (
-                    <li key={d.id}>
-                      <SideDoc doc={d} />
-                    </li>
-                  ))}
-                  {pausedDocs.filter((d) => !inTalk.has(d.id)).slice(0, 2).map((d) => (
-                    <li key={d.id}>
-                      <SideDoc doc={d} />
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
+            {/* одна строка на любом экране: число — сколько ждёт, сами документы — на «Подписи» и «Обзоре» */}
+            <section className="side__group" aria-label={t("v4.tabs.sign_long")}>
+              <NavLink to="/sign" className="side__link side__sign">
+                <Icon name="sign" size={20} />
+                <span>{t("v4.tabs.sign_long")}</span>
+                {waiting > 0 ? <span className="side__count num">{waiting}</span> : null}
+              </NavLink>
+            </section>
 
             {past.length ? (
               <section className="side__group side__group--past" aria-labelledby="side-past">
@@ -393,37 +374,6 @@ export function Shell() {
         <PhoneWindow />
       </div>
     </ShellContext.Provider>
-  );
-}
-
-/** Документ на подписи в колонке слева: получатель, сумма, номер — открывает очередь подписи. */
-function SideDoc({ doc }: { doc: Document }) {
-  return (
-    <Link
-      className="side__doc"
-      to={`/sign?doc=${encodeURIComponent(doc.id)}`}
-      data-hold={doc.fraud_hold ? "true" : undefined}
-    >
-      <span className="side__doc-name">
-        {doc.fraud_hold ? (
-          <span className="side__doc-hold">{t("v4.on_hold")}</span>
-        ) : null}
-        {doc.payee?.name ? (
-          <BankText value={doc.payee.name} />
-        ) : (
-          doc.title || t("v4.document")
-        )}
-      </span>
-      <span className="side__doc-meta">
-        {doc.amount ? (
-          <Money
-            amount={doc.total_debit ?? doc.amount}
-            currency={doc.currency ?? undefined}
-          />
-        ) : null}
-        <span className="num">№ {doc.number}</span>
-      </span>
-    </Link>
   );
 }
 

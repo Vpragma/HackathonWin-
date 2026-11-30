@@ -129,7 +129,7 @@ test("один левый и правый край у всех экранов, �
   await page.locator(".sign-card").first().waitFor();
   await page.waitForTimeout(600);
   await check("разговор");
-  if (!mobile) expect(first!.menu.length).toBe(5);
+  if (!mobile) expect(first!.menu.length).toBe(6); // пять разделов и «Ждут подписи»
   expect(bad, bad.join("\n")).toEqual([]);
 });
 
@@ -319,16 +319,70 @@ test("вопрос антимошенника виден целиком: все 
   expect(out).toEqual([]);
 });
 
-test("колонка слева не повторяет страницу: на «Подписи» и «Обзоре» списка «Ждут подписи» в ней нет", async ({ page, baseURL }, info) => {
-  test.skip(info.project.name.includes("mobile"), "колонка слева — на компьютере");
+test("«Ждут подписи» — одна строка в колонке на любом экране; число равно числу строк под заголовком", async ({ page, baseURL }, info) => {
+  const mobile = info.project.name.includes("mobile");
   await login(page, baseURL);
-  const listed = page.locator(".side .side__doc").filter({ visible: true });
-  await go(page, "/documents");
-  await expect(listed).toHaveCount(1);
-  for (const route of ["/sign", "/bank", "/"]) {
-    await go(page, route);
-    await expect(listed, route).toHaveCount(0);
+  await page.getByLabel("Сообщение помощнику").fill("Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт");
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await page.locator(".fraud-stop").first().waitFor();
+  if (!mobile) {
+    const places = new Set<string>();
+    for (const route of ROUTES) {
+      await go(page, route);
+      const link = page.locator(".side__sign");
+      await expect(link, route).toBeVisible();
+      await expect(link.locator(".side__count"), route).toHaveText("1");
+      places.add(JSON.stringify(await link.evaluate((el) => [Math.round(el.getBoundingClientRect().left), Math.round(el.getBoundingClientRect().top)])));
+    }
+    expect([...places]).toHaveLength(1);
   }
+  // «Обзор»: документ на паузе — под своим заголовком и в число ждущих не входит
+  await go(page, "/bank");
+  const tile = page.locator(".tile--awaiting");
+  await expect(tile.locator(".count-badge")).toHaveText("1");
+  await expect(tile.locator(".rows__sub")).toHaveText("На паузе");
+});
+
+test("голос помощника — на каждом экране банка: одна строка и действие; на телефоне перо на экране одно", async ({ page, baseURL }, info) => {
+  const mobile = info.project.name.includes("mobile");
+  await login(page, baseURL);
+  for (const route of ["/bank", "/documents", "/statement", "/analytics", "/products"]) {
+    await go(page, route);
+    await expect(page.locator(".says").first(), route).toBeVisible();
+    if (mobile) expect(await page.locator(".assistant-mark").filter({ visible: true }).count(), `${route}: перо`).toBe(1);
+  }
+  // на главной помощник говорит то, что заметил по датам
+  await go(page, "/");
+  await expect(page.locator(".hello__line")).toContainText(/ФСЗН|подписи|подпись/);
+  if (mobile) expect(await page.locator(".assistant-mark").filter({ visible: true }).count(), "главная: перо").toBe(1);
+});
+
+test("знаки — одним языком: объёмных картинок на плитках, карточках и списках нет, край знака — по краю подписи", async ({ page, baseURL }) => {
+  await login(page, baseURL);
+  for (const route of ["/", "/documents", "/products", "/products?tab=accounts", "/bank"]) {
+    await go(page, route);
+    const art = await page.locator(".app4__main .art").filter({ visible: true }).count();
+    const empty = await page.locator(".app4__main .empty-note .art").filter({ visible: true }).count();
+    expect(art - empty, route).toBe(0);
+  }
+  await go(page, "/documents");
+  const off = await page.locator(".quick6__tile").evaluateAll((tiles) =>
+    tiles.map((tile) => Math.abs(tile.querySelector(".duo")!.getBoundingClientRect().left - tile.querySelector(".quick6__label")!.getBoundingClientRect().left)).filter((x) => x > 2),
+  );
+  expect(off).toEqual([]);
+});
+
+test("карточка обмана на телефоне — целиком на экране вместе со строкой «Почему так?», опасное действие — текстом", async ({ page, baseURL }, info) => {
+  await login(page, baseURL);
+  await page.getByLabel("Сообщение помощнику").fill("Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт");
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await page.locator(".fraud-stop").first().waitFor();
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("button", { name: "Всё равно продолжить" })).toHaveClass(/button--text/);
+  await expect(page.locator("button.proc").last()).toHaveText(/Остановил/);
+  if (!info.project.name.includes("mobile")) return;
+  expect(await aboveField(page, ".fraud-stop")).toBeGreaterThanOrEqual(0);
+  expect(await aboveField(page, ".why")).toBeGreaterThanOrEqual(8);
 });
 
 test("паспорт платежа: у каждой строки есть ответ", async ({ page, baseURL }) => {

@@ -7,15 +7,16 @@ import { awaitingHuman } from "../components/BankRail";
 import type { Document } from "../contracts/bank";
 import type { SpendingReport } from "../contracts/bank_money";
 import { formatMoney } from "../format/money";
-import { greetingKey, greetName } from "../home/Dashboard";
+import { greetingKey, greetName, useHomeExtras } from "../home/Dashboard";
 import { overdraftLimit } from "../bankCaps";
 import { todayIso } from "../money/num";
 import { useLoad } from "../money/useLoad";
 import { useSession } from "../session/SessionProvider";
 import { useShell } from "../shell/ShellContext";
 import { t, tList } from "../texts";
-import { Art, type ArtName } from "./Art";
+import { Duo, type DuoName } from "./Duo";
 import { AssistantMark } from "./Brand";
+import { nearestDue } from "./due";
 import { useFace } from "./face";
 import { splitLegal } from "./PaymentsScreen";
 
@@ -33,6 +34,8 @@ export function AssistantHome() {
   const monthStart = `${today.slice(0, 7)}-01`;
   const spending = useLoad((api, token) => api.money.spending(token, monthStart, today, "category"), [monthStart, today, refreshKey]);
   const suggestions = useMemo(() => tList("v4.chips"), []);
+  const { obligations } = useHomeExtras(refreshKey);
+  const due = nearestDue(obligations, today);
 
   if (!session) return null;
   const name = greetName(session.client.name, session.client.short_name);
@@ -56,7 +59,17 @@ export function AssistantHome() {
             <h1 className="hello__title">
               <span>{t(`v6.greeting.${greetingKey()}`)},</span> <span>{name}</span>
             </h1>
-            <p className="hello__line">{ready ? t(`v6.face.${face.id}.${line}`, { count: String(waiting.length) }) : t(`v6.face.${face.id}.clear`)}</p>
+            {due ? (
+              // то, что скажет только помощник: ближайший срок из календаря банка и действие в одно касание
+              <p className="hello__line">
+                {due.line}{" "}
+                <button type="button" className="says__link" onClick={() => void send(due.ask)}>
+                  {t("v6.due.action")}
+                </button>
+              </p>
+            ) : (
+              <p className="hello__line">{ready ? t(`v6.face.${face.id}.${line}`, { count: String(waiting.length) }) : t(`v6.face.${face.id}.clear`)}</p>
+            )}
           </header>
         }
         below={
@@ -108,7 +121,7 @@ function HomeTiles({
       {first ? (
         <Link className="otile" data-main="true" to={`/sign?doc=${encodeURIComponent(first.id)}`}>
           <Tile
-            art="document"
+            duo="document"
             title={waiting.length > 1 ? t("v6.home.waiting_many", { count: String(waiting.length) }) : t("v6.home.waiting")}
             value={formatMoney(first.total_debit ?? first.amount ?? "0", first.currency ?? "BYN")}
             sub={payee}
@@ -116,16 +129,16 @@ function HomeTiles({
         </Link>
       ) : (
         <Link className="otile" to="/sign">
-          <Tile art="shield" title={t("v6.home.signed")} value="" sub={t("v6.home.signed_sub")} />
+          <Tile duo="shield" title={t("v6.home.signed")} value="" sub={t("v6.home.signed_sub")} />
         </Link>
       )}
       {balance ? (
         <Link className="otile" to="/bank">
-          <Tile art="coins" title={t(main?.balance && overdraftLimit(main.balance) ? "bankb.account.with_overdraft" : "v6.home.balance")} value={balance} label={`${t("v2.available")}: ${balance}`} />
+          <Tile duo="wallet" title={t(main?.balance && overdraftLimit(main.balance) ? "bankb.account.with_overdraft" : "v6.home.balance")} value={balance} label={`${t("v2.available")}: ${balance}`} />
         </Link>
       ) : null}
       <button type="button" className="otile" onClick={() => ask(t("v4.spend_ask", { month }))}>
-        <Tile art="chart" title={t("v6.home.spend", { month })} value={spend ? formatMoney(spend.total, spend.currency ?? "BYN") : ""} />
+        <Tile duo="chart" title={t("v6.home.spend", { month })} value={spend ? formatMoney(spend.total, spend.currency ?? "BYN") : ""} />
       </button>
       <label className="otile">
         <input
@@ -138,15 +151,16 @@ function HomeTiles({
             if (file) onFile(file);
           }}
         />
-        <Tile art="scan" title={t("v6.home.photo")} value="" sub={t("v6.home.photo_sub")} />
+        <Tile duo="scan" title={t("v6.home.photo")} value="" sub={t("v6.home.photo_sub")} />
       </label>
     </section>
   );
 }
 
-function Tile({ art, title, value, sub, label }: { art: ArtName; title: string; value: string; sub?: string; label?: string }): ReactNode {
+function Tile({ duo, title, value, sub, label }: { duo: DuoName; title: string; value: string; sub?: string; label?: string }): ReactNode {
   return (
     <>
+      <Duo name={duo} size={26} className="otile__duo" />
       <span className="otile__title">{title}</span>
       {value ? (
         <span className="otile__value num" aria-label={label}>
@@ -154,7 +168,6 @@ function Tile({ art, title, value, sub, label }: { art: ArtName; title: string; 
         </span>
       ) : null}
       {sub ? <span className="otile__sub">{sub}</span> : null}
-      <Art name={art} size={72} className="otile__art" />
     </>
   );
 }

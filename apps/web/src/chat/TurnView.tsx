@@ -89,7 +89,7 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
           <AssistantMark size={40} />
           <span className="turn__name">{assistantName(face.id)}</span>
           {stops.length || working ? (
-            <ProcessLine stops={stops} working={working} open={showSteps} onToggle={() => setStepsOpen((v) => !v)} short={turn.phase === "done"} />
+            <ProcessLine stops={stops} working={working} open={showSteps} onToggle={() => setStepsOpen((v) => !v)} short={turn.phase === "done"} halted={answer?.fraud?.level === 2} />
           ) : null}
         </div>
         <div className="turn__body">
@@ -105,7 +105,13 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
               ) : answer.view ? (
                 <ReadView answer={answer} activeFact={activeFact} onFact={setActiveFact} />
               ) : showSummary ? (
-                <SummaryText answer={answer} activeFact={activeFact} onFact={setActiveFact} lead={Boolean(pending)} />
+                <SummaryText
+                  answer={answer}
+                  activeFact={activeFact}
+                  onFact={setActiveFact}
+                  lead={Boolean(pending)}
+                  instead={answer.fraud?.level === 2 && pending ? t("v6.fraud_lead", { doc_number: pending.document_number }) : undefined}
+                />
               ) : null}
               {fact ? <FactSource fact={fact} facts={answer.facts ?? []} steps={turn.steps} id={`fact-${answer.trace_id}`} /> : null}
               <RefusalBlock answer={answer} />

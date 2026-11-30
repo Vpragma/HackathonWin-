@@ -15,7 +15,7 @@ import { formatIban, shortIban } from "../format/iban";
 import { formatMoney } from "../format/money";
 import { useSession } from "../session/SessionProvider";
 import { hasText, t } from "../texts";
-import { Art } from "../v4/Art";
+import { Duo } from "../v4/Duo";
 import { ChecksList } from "../chat/Answer";
 import { useNarrow } from "../components/useNarrow";
 import { CertificateDownload, DocDetailRows, IsoDownload } from "./DocDetails";
@@ -40,6 +40,8 @@ interface SignatureCardProps {
   pollMs?: number;
   /** Карточка стоит в ответе помощника (а не на странице документа): только для вида. */
   inChat?: boolean;
+  /** Короткая карточка: главное и «Все реквизиты» — чтобы кнопка подписи была на экране без прокрутки. */
+  dense?: boolean;
 }
 
 /**
@@ -120,7 +122,7 @@ export function knownDocument(id: string): Known | null {
   return knownDocs()[id] ?? null;
 }
 
-export function SignatureCard({ documentId, documentNumber, expectedFingerprint, onBankChanged, onAsk, onPrefill, pollMs = 1000, inChat = false }: SignatureCardProps) {
+export function SignatureCard({ documentId, documentNumber, expectedFingerprint, onBankChanged, onAsk, onPrefill, pollMs = 1000, inChat = false, dense = false }: SignatureCardProps) {
   const { api, session, expire, expectPhone } = useSession();
   const [doc, setDoc] = useState<Load<Document>>({ status: "loading" });
   const [checks, setChecks] = useState<ChecksLoad>({ status: "loading" });
@@ -140,7 +142,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   const [allFields, setAllFields] = useState(false);
   const narrow = useNarrow();
   // короткая карточка — на телефоне и в разговоре (круг 3: «60 слов в одной карточке, в 2,5 раза больше образца»)
-  const compact = (narrow || inChat) && !allFields;
+  const compact = (narrow || inChat || dense) && !allFields;
   const codeInput = useRef<HTMLInputElement>(null);
   const codeForm = useRef<HTMLFormElement>(null);
   const titleId = useId();
@@ -401,11 +403,11 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   // ---------- После подписи: строка платежа и путь документа ----------
 
   if (d.status !== "DRAFT" && d.status !== "AWAITING_SIGNATURE") {
-    const art = d.status === "EXECUTED" ? "shield" : d.status === "REJECTED" ? "shield-stop" : "document";
+    const duo = d.status === "EXECUTED" ? "check" : d.status === "REJECTED" ? "alert" : "document";
     return (
       <section className="sign-card sign-card--done" aria-labelledby={titleId} data-doc-status={d.status} data-in-chat={inChat ? "true" : undefined}>
         <div className="sign-card__receipt">
-          <Art name={art} size={56} className="sign-card__art" />
+          <Duo name={duo} size={32} className="sign-card__art" />
           <div className="sign-card__receipt-text">
             <p className="sign-card__line" id={titleId}>
               {signedLine(d, title)}
@@ -570,7 +572,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
 
       <div className="sign-card__halves" hidden={stopFirst}>
         <header className="sign-card__head">
-          <Art name={isPayment(d) ? "document" : "lock"} size={56} className="sign-card__art" />
+          <Duo name={isPayment(d) ? "document" : "shield"} size={32} className="sign-card__art" />
           <div className="sign-card__what">
             <h3 className="sign-card__title" id={titleId}>
               {compact ? title : t("sign.card.dated", { title, date: formatDate(d.created_at) })}
@@ -780,7 +782,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
             narrow ? null : actions
           ) : (
             <form ref={codeForm} className="code-entry" onSubmit={(e) => void submitCode(e)}>
-              <Art name="phone-code" size={72} className="code-entry__art" />
+              
               <label htmlFor={codeId} className="code-entry__label">
                 {t("sign.code_step.label")}
               </label>

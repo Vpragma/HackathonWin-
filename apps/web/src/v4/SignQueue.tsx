@@ -1,13 +1,13 @@
 import { Link, useSearchParams } from "react-router";
 import { BankText } from "../components/BankText";
 import { signable } from "../components/BankRail";
-import { Icon } from "../components/Icon";
 import { Money } from "../components/Money";
 import { formatDate } from "../format/date";
 import { useShell } from "../shell/ShellContext";
 import { SignatureCard } from "../sign/SignatureCard";
 import { t } from "../texts";
 import { Art } from "./Art";
+import { Duo, duoOf } from "./Duo";
 import { kindIcon, payeeShort } from "./PaymentsScreen";
 
 /**
@@ -39,17 +39,17 @@ export function SignQueue() {
       ) : null}
       {docs.length > 1 ? (
         <ul className="rows4 tile4" aria-label={t("v4.tabs.sign_long")}>
-          {docs.map((d) => (
+          {docs.map((d, i) => (
             <li key={d.id}>
+              {d.fraud_hold && !docs[i - 1]?.fraud_hold ? <p className="rows__sub">{t("v6.held")}</p> : null}
               <button type="button" className="row4" aria-current={d.id === current?.id ? "true" : undefined} onClick={() => setParams({ doc: d.id })}>
-                <span className="row4__icon">
-                  <Icon name={d.fraud_hold ? "alert" : kindIcon(d)} size={22} />
+                <span className="row4__icon" data-hold={d.fraud_hold ? "true" : undefined}>
+                  <Duo name={duoOf(d.fraud_hold ? "alert" : kindIcon(d))} size={22} />
                 </span>
                 <span className="row4__text">
                   <span className="row4__title">{d.payee?.name ? <BankText value={payeeShort(d.payee.name)} /> : d.title || t("v4.document")}</span>
                   <span className="row4__sub num">
-                    {d.fraud_hold ? <span className="hold-mark">{t("v4.on_hold")}</span> : `${formatDate(d.created_at)} · `}
-                    {`№ ${d.number}`}
+                    {`${formatDate(d.created_at)} · № ${d.number}`}
                   </span>
                 </span>
                 {d.amount ? (
@@ -64,7 +64,7 @@ export function SignQueue() {
       ) : null}
       {current ? (
         <div className="page4__card">
-          <SignatureCard key={current.id} documentId={current.id} documentNumber={current.number} onBankChanged={bankChanged} onAsk={ask} />
+          <SignatureCard key={current.id} documentId={current.id} documentNumber={current.number} onBankChanged={bankChanged} onAsk={ask} dense />
         </div>
       ) : null}
     </div>

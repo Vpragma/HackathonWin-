@@ -85,6 +85,7 @@ export function ProcessLine({
   open,
   onToggle,
   short = false,
+  halted = false,
 }: {
   stops: Stop[];
   working: boolean;
@@ -92,11 +93,13 @@ export function ProcessLine({
   onToggle: () => void;
   /** Под готовым ответом — коротко: «Сделал: 4 шага»; перечень — по нажатию и в «Почему так?». */
   short?: boolean;
+  /** Антимошенник остановил готовый черновик: тон предупреждения, а не галочка «Сделал». */
+  halted?: boolean;
 }) {
   const total = stops.length;
   const failed = stops.some((s) => s.state === "failed");
   const current = stops.find((s) => s.state === "running");
-  const state = working ? "running" : failed ? "failed" : "done";
+  const state = working ? "running" : failed || halted ? "failed" : "done";
   // Одной строкой — только то, что сделано: «Сделал: контрагент, реквизиты». Счёт «2 из 4» читался как
   // «половину не сделал», хотя непройденные пункты — это план модели, а не несделанная работа.
   const titles = (wanted: Stop["state"][]) => [...new Set(stops.filter((s) => wanted.includes(s.state)).map((s) => lowerFirst(s.title)))];
@@ -109,7 +112,9 @@ export function ProcessLine({
   ].filter(Boolean);
   const text = working
     ? t("route.process_running", { step: current?.title ?? t("route.understanding") })
-    : short && failedTitles.length
+    : short && halted
+      ? t("v6.halted")
+      : short && failedTitles.length
       ? t("v6.stopped", { list: failedTitles.join(", ") })
       : short && doneTitles.length
         ? t("route.process_done", { list: stepsCount(stops.filter((x) => x.state === "done").length) })
@@ -117,7 +122,7 @@ export function ProcessLine({
   return (
     <button type="button" className="proc" data-state={state} aria-expanded={open} disabled={total === 0} onClick={onToggle} title={open ? t("route.process_hide") : t("route.process_show")}>
       <span className="proc__mark" aria-hidden="true">
-        {working ? <span className="spinner" /> : <Icon name={failed ? "alert" : "check"} size={14} />}
+        {working ? <span className="spinner" /> : <Icon name={failed || halted ? "alert" : "check"} size={14} />}
       </span>
       <span className="proc__text" role={working ? "status" : undefined}>
         <BankText value={text} />

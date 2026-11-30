@@ -4,7 +4,7 @@ import { Icon } from "../components/Icon";
 import { humanFormula } from "../format/formula";
 import { NBSP } from "../format/money";
 import { t, tAgent } from "../texts";
-import { Art, type ArtName } from "../v4/Art";
+import { Duo, type DuoName } from "../v4/Duo";
 
 const withUnit = (fact: Fact) => `${fact.value}${fact.unit ? `${NBSP}${fact.unit}` : ""}`;
 
@@ -105,10 +105,10 @@ export function Clarification({ answer, disabled, onChoose }: { answer: AgentRes
   );
 }
 
-/** Предмет к ошибке — о чём она: деньги, реквизиты, закрытый счёт, банк. */
-const ERROR_ART: Record<string, ArtName> = {
-  INSUFFICIENT_FUNDS: "coins",
-  LIMIT_EXCEEDED: "coins",
+/** Знак к ошибке — о чём она: деньги, реквизиты, закрытый счёт, банк. */
+const ERROR_DUO: Record<string, DuoName> = {
+  INSUFFICIENT_FUNDS: "wallet",
+  LIMIT_EXCEEDED: "wallet",
   INVALID_REQUISITES: "document",
   NOT_FOUND: "document",
   AMBIGUOUS: "document",
@@ -124,9 +124,9 @@ const ERROR_ART: Record<string, ArtName> = {
   DRAFTS_STOPPED: "lock",
   OPERATION_DISABLED: "lock",
   ASSISTANT_DISABLED: "lock",
-  BANK_UNAVAILABLE: "tower",
-  STATUS_UNKNOWN: "tower",
-  TIMEOUT: "tower",
+  BANK_UNAVAILABLE: "bank",
+  STATUS_UNKNOWN: "bank",
+  TIMEOUT: "bank",
 };
 
 /** Разбор ошибки по четырём пунктам: что, почему, что уже сделано, что можно сделать. Код человеку не показываем. */
@@ -137,7 +137,7 @@ export function ErrorBlock({ answer, disabled, onChoose }: { answer: AgentRespon
   return (
     <section className="error-block" data-tone={warn ? "warn" : "danger"} aria-label={t("chat.sections.error")}>
       <div className="error-block__head">
-        <Art name={ERROR_ART[e.code] ?? "shield"} size={56} className="error-block__art" />
+        <Duo name={ERROR_DUO[e.code] ?? "alert"} size={32} className="error-block__art" />
         <p className="error-block__what">
           <BankText value={e.what} />
         </p>
@@ -187,7 +187,7 @@ export function RefusalBlock({ answer }: { answer: AgentResponse }) {
   if (!r) return null;
   return (
     <section className="refusal" data-refusal={r.code} data-tone={r.code === "injection_detected" ? "warn" : "neutral"}>
-      <Art name={r.code === "no_sign_without_human" ? "lock" : r.code === "injection_detected" ? "shield-stop" : "shield"} size={72} />
+      <Duo name={r.code === "no_sign_without_human" ? "lock" : r.code === "injection_detected" ? "alert" : "shield"} size={32} className="refusal__art" />
       <div className="refusal__body">
         <p className="refusal__stop">{t("route.refused")}</p>
         <p className="refusal__text">

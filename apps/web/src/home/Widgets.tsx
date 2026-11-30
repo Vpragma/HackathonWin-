@@ -16,7 +16,8 @@ import { shortIban } from "../format/iban";
 import { formatMoney } from "../format/money";
 import type { Obligation } from "../contracts/bank";
 import { t, tList } from "../texts";
-import { Art, EmptyNote } from "../v4/Art";
+import { EmptyNote } from "../v4/Art";
+import { Duo, duoOf } from "../v4/Duo";
 import { kindIcon, payeeShort } from "../v4/PaymentsScreen";
 import { upcomingRows } from "./Dashboard";
 
@@ -116,16 +117,16 @@ export function AwaitingTile({ documents }: { documents: Document[] }) {
         <EmptyNote art="shield">{t("v2.tile.awaiting_none")}</EmptyNote>
       ) : (
         <ul className="rows">
-          {waiting.slice(0, 3).map((doc) => (
+          {waiting.slice(0, 3).map((doc, i) => (
             <li key={doc.id}>
+              {doc.fraud_hold && !waiting[i - 1]?.fraud_hold ? <p className="rows__sub">{t("v6.held")}</p> : null}
               <Link className="row" data-by={doc.created_via === "web" ? "human" : "agent"} to={`/documents/${encodeURIComponent(doc.id)}`} aria-label={t("lists.doc_open", { doc_number: doc.number })}>
-                <span className="row__badge" data-by={doc.created_via === "web" ? "human" : "agent"}>
-                  <Icon name={doc.fraud_hold ? "alert" : kindIcon(doc)} size={22} />
+                <span className="row__badge" data-hold={doc.fraud_hold ? "true" : undefined} data-by={doc.created_via === "web" ? "human" : "agent"}>
+                  <Duo name={duoOf(doc.fraud_hold ? "alert" : kindIcon(doc))} size={22} />
                 </span>
                 <span className="row__who">
                   <BankText className="row__name" value={doc.payee?.name ? payeeShort(doc.payee.name) : doc.title} />
                   <span className="row__meta" title={docTitle(doc)}>
-                    {doc.fraud_hold ? <span className="hold-mark">{t("v4.on_hold")}</span> : null}
                     <span className="visually-hidden">{docTitle(doc)}</span>
                     <span className="num" aria-hidden="true">
                       {t("lists.doc_short", { doc_number: doc.number, date: formatDate(doc.created_at) })}
@@ -230,7 +231,7 @@ export function UpcomingTile({ obligations, loans, failed = false }: { obligatio
           {rows.map((o) => (
             <li key={o.id} className="row" data-overdue={o.overdue ? "true" : undefined}>
               <span className="row__badge" data-cat={o.loan ? "credit" : "taxes"}>
-                <Icon name={o.loan ? "credit" : "calendar"} size={18} />
+                <Duo name={o.loan ? "percent" : "bank"} size={20} />
               </span>
               <span className="row__who">
                 {o.loan ? (
@@ -260,7 +261,7 @@ export function AccountsTiles({ accounts }: { accounts: AccountWithBalance[] }) 
     <section className="minitiles" aria-label={t("v2.tile.accounts")}>
       {others.map(({ account, balance }) => (
         <Link key={account.id} to="/products?tab=accounts" className="minitile">
-          <Art name={account.kind === "deposit" ? "lock" : "coins"} size={48} />
+          <span className="row__badge"><Duo name={account.kind === "deposit" ? "lock" : "wallet"} size={22} /></span>
           <span className="minitile__amount num">{balance ? <Money amount={balance.balance} currency={balance.currency} /> : null}</span>
           <BankText className="minitile__name" value={account.title} />
         </Link>

@@ -4,6 +4,7 @@ import { Icon } from "../components/Icon";
 import { humanFormula } from "../format/formula";
 import { usePanel } from "../service/ServicePanel";
 import { hasText, t } from "../texts";
+import { assistantName, useFace } from "../v4/face";
 import { ChecksList } from "./Answer";
 
 export type WhyLevel = "short" | "steps";
@@ -16,6 +17,7 @@ const NUMERIC = new Set(["money", "date", "count", "rate", "percent"]);
  */
 export function WhyLine({ answer, level, onLevel }: { answer: AgentResponse; level: WhyLevel; onLevel: (l: WhyLevel) => void }) {
   const { panel, open, close } = usePanel();
+  const seen = t("v6.seen_by", { name: assistantName(useFace().id) });
   const modelOpen = panel?.kind === "model" && panel.traceId === answer.trace_id;
   return (
     <div className="why" role="group" aria-label={t("why.title")}>
@@ -27,9 +29,9 @@ export function WhyLine({ answer, level, onLevel }: { answer: AgentResponse; lev
         <Icon name="table" size={18} />
         <WhyLabel full={t("journal.title")} short={t("why.short.journal")} />
       </button>
-      <button type="button" className="why__link" aria-label={t("why.model_toggle")} aria-pressed={modelOpen} onClick={() => (modelOpen ? close() : open({ kind: "model", traceId: answer.trace_id }))}>
+      <button type="button" className="why__link" aria-label={seen} aria-pressed={modelOpen} onClick={() => (modelOpen ? close() : open({ kind: "model", traceId: answer.trace_id }))}>
         <Icon name="shield" size={18} />
-        <WhyLabel full={t("why.model_toggle")} short={t("why.short.model")} />
+        <WhyLabel full={seen} short={seen} />
       </button>
     </div>
   );
