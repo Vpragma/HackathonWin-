@@ -6,6 +6,7 @@ import { Icon, type IconName } from "../components/Icon";
 import { awaitingHuman } from "../components/BankRail";
 import { sectionsOf } from "../bankb/look";
 import { useBankCaps } from "../bankb/useBankCaps";
+import { useMessageLimit } from "../chat/limit";
 import { useChat } from "../chat/useChat";
 import { useNarrow } from "../components/useNarrow";
 import { useBankOverview } from "../screens/useBankOverview";
@@ -23,6 +24,8 @@ import { assistantName, FACES, setFace, useFace } from "../v4/face";
 import { ShellContext, type ShellValue } from "./ShellContext";
 import { ThemeToggle } from "./ThemeToggle";
 import { Sheet } from "../v4/Sheet";
+import { HumanNotice, RecentSheet } from "./Talks";
+import { useHumanNews, useRecentTalks } from "./useTalks";
 import { useViewport } from "./useViewport";
 
 interface NavItem {
@@ -102,8 +105,10 @@ export function Shell() {
     (_answer: AgentResponse) => bankChanged(),
     [bankChanged],
   );
-  const { turns, busy, send, newDialog, past, openDialog } = useChat({
+  const maxMessage = useMessageLimit(api.agent, session?.access_token ?? "");
+  const { turns, busy, send, sessionId, newDialog, past, openDialog } = useChat({
     agent: api.agent,
+    maxMessage,
     accessToken: session?.access_token ?? "",
     onUnauthorized: expire,
     onAnswer,
@@ -126,6 +131,10 @@ export function Shell() {
     if (scroller.current) scroller.current.scrollTop = 0;
   }, [location.pathname]);
   const face = useFace();
+  // ответ сотрудника банка виден на любом экране; разговор, открытый сейчас, показывает его сам
+  const token = session?.access_token ?? "";
+  const news = useHumanNews(api.agent, token, refreshKey, onAssistant ? sessionId : null);
+  const recent = useRecentTalks(api.agent, token, `${refreshKey}:${sessionId ?? ""}:${news.unread}`);
 
   const openChat = useCallback(() => {
     if (!onAssistant) navigate("/");
@@ -166,6 +175,7 @@ export function Shell() {
       reloadOverview,
       bankChanged,
       refreshKey,
+      maxMessage,
     }),
     [
       turns,
@@ -180,6 +190,7 @@ export function Shell() {
       reloadOverview,
       bankChanged,
       refreshKey,
+      maxMessage,
     ],
   );
 
@@ -204,6 +215,10 @@ export function Shell() {
     openDialog(id);
     navigate("/");
   };
+  // список с сервера переживает перезагрузку; не ответил — разговоры этой вкладки
+  const others = recent
+    ? recent.filter((x) => x.session_id !== sessionId).slice(0, 8).map((x) => ({ id: x.session_id, title: x.title, unread: x.unread }))
+    : past.map((x) => ({ id: x.id, title: x.title, unread: 0 }));
 
   return (
     <ShellContext.Provider value={value}>
@@ -217,6 +232,7 @@ export function Shell() {
                 aria-label={t("v4.tabs.assistant")}
               >
                 <AssistantName size={40} sub={t("v6.role")} />
+                {news.unread ? <span className="side__count num">{news.unread}</span> : null}
               </Link>
               <BankSwitch />
               <SiteLine />
@@ -249,15 +265,15 @@ export function Shell() {
               </NavLink>
             </section>
 
-            {past.length ? (
+            {others.length ? (
               <section className="side__group side__group--past" aria-labelledby="side-past">
                 <h2 className="side__title" id="side-past">
                   {t("v6.past")}
                 </h2>
                 <ul className="side__docs">
-                  {past.map((dialog) => (
+                  {others.map((dialog) => (
                     <li key={dialog.id}>
-                      <button type="button" className="side__ask" onClick={() => openPast(dialog.id)}>
+                      <button type="button" className="side__ask" data-unread={dialog.unread ? "true" : undefined} onClick={() => openPast(dialog.id)}>
                         <BankText value={dialog.title} />
                       </button>
                     </li>
@@ -325,12 +341,14 @@ export function Shell() {
               waiting={waiting}
               onFaults={faultCount === null ? undefined : toggleFaults}
               onLogout={() => void logout()}
+              talks={{ current: sessionId, unread: news.unread, onOpen: openPast }}
             />
             <SiteLine />
           </header>
         ) : null}
 
         <main className="app4__main">
+          <HumanNotice news={news} busy={busy} onOpen={openPast} />
           <div className="app4__scroll" ref={scroller}>
             <Outlet />
           </div>
@@ -350,6 +368,11 @@ export function Shell() {
                   <Icon name={tab.icon} size={24} />
                   {tab.to === "/sign" && waiting > 0 ? (
                     <span className="tabs3__badge num">{waiting}</span>
+                  ) : null}
+                  {tab.to === "/" && news.unread > 0 ? (
+                    <span className="tabs3__badge num" aria-label={t("talks.unread", { count: String(news.unread) })}>
+                      {news.unread}
+                    </span>
                   ) : null}
                 </span>
                 <span className="tabs3__label">{t(tab.label)}</span>
@@ -404,6 +427,7 @@ function ClientMenu({
   onFaults,
   onLogout,
   wide = false,
+  talks,
 }: {
   name: string;
   unp: string;
@@ -411,8 +435,11 @@ function ClientMenu({
   onFaults?: () => void;
   onLogout: () => void;
   wide?: boolean;
+  /** Недавние разговоры — на телефоне, где колонки слева нет. */
+  talks?: { current: string | null; unread: number; onOpen: (sessionId: string) => void };
 }) {
   const [open, setOpen] = useState(false);
+  const [recent, setRecent] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -488,6 +515,21 @@ function ClientMenu({
               )}
             </Link>
           ) : null}
+          {talks ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="client-menu__item"
+              onClick={() => {
+                setOpen(false);
+                setRecent(true);
+              }}
+            >
+              <Icon name="clock" size={18} />
+              {t("talks.recent")}
+              {talks.unread ? <span className="count-badge num">{talks.unread}</span> : null}
+            </button>
+          ) : null}
           <Link
             role="menuitem"
             className="client-menu__item"
@@ -535,6 +577,7 @@ function ClientMenu({
           <p className="client-menu__demo">{t("nav.demo_data")}</p>
         </div>
       ) : null}
+      {recent && talks ? <RecentSheet current={talks.current} onOpen={talks.onOpen} onClose={() => setRecent(false)} /> : null}
     </div>
   );
 }
