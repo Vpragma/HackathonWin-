@@ -1,3 +1,6 @@
+/// <reference types="node" />
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { installFakeSpeech } from "./fakeSpeech";
 import { append, problemOf, recognizer, spoken, type Results } from "./speech";
@@ -75,5 +78,31 @@ describe("распознаватель браузера", () => {
     expect(recognizer()).toBeNull();
     setSecure(true);
     expect(recognizer()).not.toBeNull();
+  });
+});
+
+describe("код голоса (src/voice)", () => {
+  // всё, что попадает в приложение: тесты и подмена распознавания в сборку не входят
+  const dir = join(process.cwd(), "src", "voice");
+  const files = readdirSync(dir).filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) && name !== "fakeSpeech.ts");
+  const code = files.map((name) => readFileSync(join(dir, name), "utf-8").replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:])\/\/.*$/gm, "$1")).join(" ");
+
+  it("не записывает звук и не ходит в сеть: слова даёт браузер", () => {
+    expect(files.sort()).toEqual(["Voice.tsx", "speech.ts", "useVoice.ts"]);
+    for (const word of ["getUserMedia", "mediaDevices", "MediaRecorder", "AudioContext", "fetch(", "XMLHttpRequest", "WebSocket", "EventSource", "sendBeacon", "RTCPeerConnection", "../api"]) {
+      expect(code, word).not.toContain(word);
+    }
+  });
+
+  it("не умеет отправлять: ни формы, ни чата, ни нажатия за человека", () => {
+    for (const word of ["requestSubmit", ".submit(", "send(", "ask(", "useShell", "useChat", ".click(", "dispatchEvent", "type=\"submit\""]) {
+      expect(code, word).not.toContain(word);
+    }
+  });
+
+  it("подмена распознавания в приложение не подключается", () => {
+    const main = readdirSync(join(process.cwd(), "src"), { recursive: true, encoding: "utf-8" }).filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name));
+    const users = main.filter((name) => readFileSync(join(process.cwd(), "src", name), "utf-8").includes("fakeSpeech\""));
+    expect(users).toEqual([]);
   });
 });

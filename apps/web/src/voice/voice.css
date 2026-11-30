@@ -3,15 +3,32 @@
  * Правила вне слоёв, как в v6.css.
  */
 
-/* ---------- Кнопка: тот же кружок, что скрепка; слушает — залита, вокруг расходится кольцо ---------- */
+/* ---------- Кнопка: тот же кружок, что скрепка; слушает — залита, внутри дышит кольцо ---------- */
+
+/* слов прибывает — поле растёт, а кнопки стоят у нижнего края: «стоп» там же, где был микрофон */
+.composer__box:has(> .voice-button) {
+  align-items: flex-end;
+}
+
+.composer__box:has(> .voice-button) > textarea.composer__input {
+  max-height: 180px;
+  padding-block: 6px;
+}
 
 .composer__attach.voice-button {
   position: relative;
+  margin-right: 2px;
   cursor: pointer;
 }
 
 .composer__attach.voice-button:disabled {
   cursor: default;
+}
+
+/* рядом «Отправить»: рамка фокуса — внутрь кружка */
+.composer__attach.voice-button:focus-visible {
+  border-radius: 50%;
+  outline-offset: -2px;
 }
 
 .composer__attach.voice-button[data-state],
@@ -29,6 +46,14 @@
   pointer-events: none;
 }
 
+/* палец не «зависает» над кнопкой: после касания она не остаётся подсвеченной */
+@media (hover: none) {
+  .composer__attach.voice-button:not([data-state]):hover:not(:disabled) {
+    background: none;
+    color: var(--color-text-muted);
+  }
+}
+
 /* ---------- Строка у поля ---------- */
 
 .voice-line {
@@ -39,7 +64,7 @@
   min-height: 44px;
   padding: 6px var(--space-4);
   border-radius: 18px;
-  background: var(--color-accent-soft);
+  background: color-mix(in oklab, var(--color-accent) 16%, var(--color-surface));
   color: var(--color-text);
   font-size: 0.9375rem;
   line-height: 1.35;
@@ -66,7 +91,6 @@
 }
 
 .voice-line__dot {
-  position: relative;
   justify-self: center;
   width: 10px;
   height: 10px;
@@ -79,16 +103,10 @@
   box-shadow: inset 0 0 0 2px var(--color-accent);
 }
 
-.voice-line__text {
-  display: grid;
-  gap: 1px;
+.voice-line__state,
+.voice-line__note {
   margin: 0;
   text-wrap: pretty;
-}
-
-.voice-line__note {
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
 }
 
 .voice-line[data-state="listening"] .voice-line__state,
@@ -96,33 +114,60 @@
   font-weight: 500;
 }
 
+.voice-line__note {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  padding: 0 var(--space-3) 4px 0;
+  color: color-mix(in oklab, var(--color-text) 82%, var(--color-surface));
+  font-size: var(--text-sm);
+}
+
 .voice-line__stop {
   white-space: nowrap;
 }
 
+@media (min-width: 641px) {
+  .voice-line__dot,
+  .voice-line > .icon,
+  .voice-line__stop {
+    grid-row: 1 / span 2;
+  }
+
+  .voice-line__note {
+    grid-column: 2;
+    padding: 1px 0 0;
+  }
+}
+
+/* главная на компьютере: блок стоит по центру, поэтому строка ложится на место подсказок и ничего не сдвигает */
+.composer[data-hero="true"]:has(> .voice-line) {
+  position: relative;
+}
+
+.composer[data-hero="true"] > .voice-line:is([data-state="listening"], [data-state="starting"], [data-state="recognized"]) {
+  position: absolute;
+  inset: calc(100% + var(--space-2)) 0 auto;
+  z-index: var(--z-sticky);
+}
+
+.composer[data-hero="true"]:has(> .voice-line:is([data-state="listening"], [data-state="starting"], [data-state="recognized"])) + .assistant__examples {
+  visibility: hidden;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .voice-button[data-state="listening"]::after {
-    animation: voice-ring 1.6s var(--ease-out) infinite;
+    animation: voice-ring 1.6s var(--ease-standard) infinite;
   }
 
   .voice-line[data-state="listening"] .voice-line__dot {
     animation: voice-dot 1.6s var(--ease-standard) infinite;
   }
-
-  .voice-line {
-    animation: voice-in 160ms var(--ease-out);
-  }
 }
 
 @keyframes voice-ring {
-  from {
-    opacity: 0.9;
-    transform: scale(0.9);
-  }
-
-  to {
-    opacity: 0;
-    transform: scale(1.3);
+  50% {
+    opacity: 0.2;
+    transform: scale(0.86);
   }
 }
 
@@ -133,32 +178,39 @@
   }
 }
 
-@keyframes voice-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-
 /* ---------- Телефон: в поле четыре кнопки, слова подсказки помещаются ---------- */
 
 @media (max-width: 480px) {
-  .composer__box:has(.voice-button) {
+  .composer__box:has(> .voice-button) {
+    --voice-slot: 40px;
     gap: 0;
   }
 
-  .composer__box:has(.voice-button) > .composer__attach,
-  .composer__box:has(.voice-button) > .composer__send {
-    width: 40px;
+  .composer__box:has(> .voice-button) > .composer__attach {
+    width: var(--voice-slot);
   }
 
-  .composer__box:has(.voice-button) > .composer__send {
-    height: 40px;
+  /* залитые кнопки — круги, а не овалы; середина — на одной линии со скрепкой */
+  .composer__box:has(> .voice-button) > .voice-button,
+  .composer__box:has(> .voice-button) > .composer__send {
+    width: var(--voice-slot);
+    height: var(--voice-slot);
+    margin-block: calc((44px - var(--voice-slot)) / 2);
   }
 
   .voice-line {
     gap: 0 var(--space-2);
     padding-left: var(--space-3);
+  }
+}
+
+@media (max-width: 380px) {
+  .composer__box:has(> .voice-button) {
+    --voice-slot: 36px;
+  }
+
+  .composer__box:has(> .voice-button) > .composer__input {
+    padding-inline: 4px;
   }
 }
 

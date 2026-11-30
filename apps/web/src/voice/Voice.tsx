@@ -56,10 +56,8 @@ export function VoiceLine({ voice }: { voice: Voice }) {
       {shown ? (
         <div className="voice-line" data-state={state}>
           {on ? <span className="voice-line__dot" aria-hidden="true" /> : <Icon name={state === "recognized" ? "pen" : "info"} size={20} />}
-          <p className="voice-line__text">
-            <span className="voice-line__state">{t(`voice.${state}`)}</span>
-            {on ? <span className="voice-line__note">{t("voice.note")}</span> : null}
-          </p>
+          <p className="voice-line__state">{t(`voice.${state}`)}</p>
+          {on ? <p className="voice-line__note">{t("voice.note")}</p> : null}
           {on ? (
             <button type="button" className="button button--text button--sm voice-line__stop" onClick={stop}>
               {t("voice.stop")}

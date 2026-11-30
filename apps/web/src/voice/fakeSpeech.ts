@@ -18,6 +18,8 @@ export interface FakeSpeech {
   end(): void;
   /** Человек разрешил микрофон (если браузер спрашивал: ask). */
   allow(): void;
+  /** Запоздалый ответ записи, которую страница уже прервала: слова, ошибка и конец. Страница его принимать не должна. */
+  late(text: string): void;
 }
 
 export interface FakeSpeechOptions {
@@ -33,101 +35,127 @@ export interface FakeSpeechOptions {
   tail?: number;
 }
 
-type Result = { 0: { transcript: string; confidence: number }; length: number; isFinal: boolean };
+interface Result {
+  0: { transcript: string; confidence: number };
+  length: number;
+  isFinal: boolean;
+}
 
+interface Fake {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onstart: (() => void) | null;
+  onresult: ((event: { results: Result[] }) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+}
+
+// Без классов: функция уходит в страницу текстом, вспомогательного кода сборки там нет.
 export function installFakeSpeech(options: FakeSpeechOptions = {}): void {
   let current: Fake | null = null;
+  let recent: Fake | null = null; // последняя начатая запись, даже если она уже прервана
+  let results: Result[] = [];
 
-  class Fake {
-    lang = "";
-    continuous = false;
-    interimResults = false;
-    maxAlternatives = 1;
-    onstart: (() => void) | null = null;
-    onresult: ((event: { results: Result[] }) => void) | null = null;
-    onerror: ((event: { error: string }) => void) | null = null;
-    onend: (() => void) | null = null;
-    results: Result[] = [];
+  const open = (rec: Fake) => {
+    control.live = true;
+    rec.onstart?.();
+  };
+  const close = (rec: Fake, error?: string) => {
+    current = null;
+    control.live = false;
+    if (error) rec.onerror?.({ error });
+    rec.onend?.();
+  };
+  const last = () => results[results.length - 1];
 
-    start() {
-      control.calls.push("start");
-      if (current === this) throw new Error("InvalidStateError");
-      control.asked = { lang: this.lang, continuous: this.continuous, interimResults: this.interimResults };
-      current = this;
-      setTimeout(() => {
-        if (current !== this) return;
-        if (options.deny) this.close(options.deny);
-        else if (!options.ask) this.open();
-      }, 0);
-    }
-
-    stop() {
-      control.calls.push("stop");
-      setTimeout(() => {
-        if (current !== this) return;
-        const last = this.results.at(-1);
-        if (last && !last.isFinal) {
-          last.isFinal = true;
-          this.onresult?.({ results: this.results });
-        }
-        this.close();
-      }, options.tail ?? 0);
-    }
-
-    abort() {
-      control.calls.push("abort");
-      if (current !== this) return;
-      current = null;
-      control.live = false;
-      setTimeout(() => {
-        this.onerror?.({ error: "aborted" });
-        this.onend?.();
-      }, 0);
-    }
-
-    open() {
-      control.live = true;
-      this.onstart?.();
-    }
-
-    close(error?: string) {
-      current = null;
-      control.live = false;
-      if (error) this.onerror?.({ error });
-      this.onend?.();
-    }
-  }
+  const create = (): Fake => {
+    const rec: Fake = {
+      lang: "",
+      continuous: false,
+      interimResults: false,
+      maxAlternatives: 1,
+      onstart: null,
+      onresult: null,
+      onerror: null,
+      onend: null,
+      start: () => {
+        control.calls.push("start");
+        if (current === rec) throw new Error("InvalidStateError");
+        control.asked = { lang: rec.lang, continuous: rec.continuous, interimResults: rec.interimResults };
+        current = rec;
+        recent = rec;
+        results = [];
+        setTimeout(() => {
+          if (current !== rec) return;
+          if (options.deny) close(rec, options.deny);
+          else if (!options.ask) open(rec);
+        }, 0);
+      },
+      stop: () => {
+        control.calls.push("stop");
+        setTimeout(() => {
+          if (current !== rec) return;
+          if (last() && !last().isFinal) {
+            last().isFinal = true;
+            rec.onresult?.({ results });
+          }
+          close(rec);
+        }, options.tail ?? 0);
+      },
+      abort: () => {
+        control.calls.push("abort");
+        if (current !== rec) return;
+        current = null;
+        control.live = false;
+        setTimeout(() => {
+          rec.onerror?.({ error: "aborted" });
+          rec.onend?.();
+        }, 0);
+      },
+    };
+    return rec;
+  };
 
   const control: FakeSpeech = {
     calls: [],
     asked: null,
     live: false,
-    hear(text, final = false, confidence = 0.9) {
-      const rec = current;
-      if (!rec) return;
+    hear: (text, final = false, confidence = 0.9) => {
+      if (!current) return;
       const result: Result = { 0: { transcript: text, confidence }, length: 1, isFinal: final };
-      const last = rec.results.at(-1);
-      if (last && !last.isFinal) rec.results[rec.results.length - 1] = result;
-      else rec.results.push(result);
-      rec.onresult?.({ results: rec.results });
+      if (last() && !last().isFinal) results[results.length - 1] = result;
+      else results.push(result);
+      current.onresult?.({ results });
     },
-    fail(error) {
-      current?.close(error);
+    fail: (error) => {
+      if (current) close(current, error);
     },
-    end() {
-      const last = current?.results.at(-1);
-      if (last) last.isFinal = true;
-      current?.close();
+    end: () => {
+      if (current) close(current);
     },
-    allow() {
-      current?.open();
+    allow: () => {
+      if (current) open(current);
+    },
+    late: (text) => {
+      recent?.onresult?.({ results: [{ 0: { transcript: text, confidence: 0.9 }, length: 1, isFinal: true }] });
+      recent?.onerror?.({ error: "network" });
+      recent?.onend?.();
+      recent?.onstart?.();
     },
   };
 
+  function FakeRecognition() {
+    return create(); // new FakeRecognition() отдаёт то, что вернула функция
+  }
   const own = options.name ?? "webkitSpeechRecognition";
   for (const name of ["SpeechRecognition", "webkitSpeechRecognition"]) {
     // и настоящее распознавание браузера закрыто: тест никогда не включает микрофон и не ходит в сеть
-    Object.defineProperty(window, name, { value: !options.none && name === own ? Fake : undefined, configurable: true, writable: true });
+    Object.defineProperty(window, name, { value: !options.none && name === own ? FakeRecognition : undefined, configurable: true, writable: true });
   }
   (window as unknown as { __speech: FakeSpeech }).__speech = control;
 }

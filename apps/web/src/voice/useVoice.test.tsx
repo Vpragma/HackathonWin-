@@ -14,6 +14,8 @@ import { installFakeSpeech, type FakeSpeech, type FakeSpeechOptions } from "./fa
 const speech = () => (window as unknown as { __speech: FakeSpeech }).__speech;
 const tick = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 5)));
 const hear = (text: string, final = false) => act(() => speech().hear(text, final));
+/** Запись уже прервана, а браузер прислал ещё слова, ошибку и конец. */
+const late = (text: string) => act(() => speech().late(text));
 
 /** Вошли в банк: на экране разговор (поле помощника) и ни одной реплики. */
 async function enter(options: FakeSpeechOptions = {}, path = "/") {
@@ -159,6 +161,7 @@ describe("голосовой ввод: остановка", () => {
     await user.keyboard("{Escape}");
     act(() => speech().allow());
     hear("лишние слова");
+    late("лишние слова");
     expect(field()).toHaveValue("");
     expect(line()).toBeNull();
     expect(aloud()).toContain(t("voice.live.stopped"));
@@ -171,7 +174,7 @@ describe("голосовой ввод: остановка", () => {
     const rec = speech();
     await user.type(field(), "!");
     expect(rec.calls).toContain("abort");
-    hear("заплати ковалёву восемьсот девятьсот");
+    late("заплати ковалёву восемьсот девятьсот");
     await tick();
     expect(field()).toHaveValue("заплати ковалёву восемьсот!");
     expect(line()).toBeNull();
@@ -183,9 +186,10 @@ describe("голосовой ввод: остановка", () => {
     hear("сколько у меня денег");
     await user.click(send());
     expect(speech().live).toBe(false);
-    hear("сколько у меня денег и ещё");
+    late("сколько у меня денег и ещё");
     await tick();
     expect(field()).toHaveValue("");
+    expect(line()).toBeNull();
     expect(sent.map((r) => r.message)).toEqual(["сколько у меня денег"]);
   });
 
@@ -196,7 +200,7 @@ describe("голосовой ввод: остановка", () => {
     hear("найди платёж ковалёву");
     await user.click(screen.getByRole("link", { name: t("v4.nav.operations") }));
     expect(speech().live).toBe(false);
-    hear("лишнее");
+    late("лишнее");
     expect(field()).toHaveValue("найди платёж ковалёву");
     expect(line()).toHaveTextContent(t("voice.recognized"));
   });
@@ -217,7 +221,26 @@ describe("голосовой ввод: остановка", () => {
     Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
     act(() => void document.dispatchEvent(new Event("visibilitychange")));
     expect(speech().live).toBe(false);
+    late("чужой разговор в комнате");
     expect(field()).toHaveValue("найди платёж");
+  });
+
+  it("занялся чем-то ещё (меню, плитка, «Новый разговор») — запись остановлена; нажатия внутри поля её не трогают", async () => {
+    const { user, field } = await enter();
+    await listen(user);
+    hear("найди платёж");
+    await user.click(field());
+    await user.click(screen.getByRole("heading", { level: 1 }));
+    expect(speech().live).toBe(true);
+    await user.click(screen.getByRole("button", { name: t("v2.client_menu") }));
+    expect(speech().live).toBe(false);
+    expect(field()).toHaveValue("найди платёж");
+    expect(line()).toHaveTextContent(t("voice.recognized"));
+    await user.keyboard("{Escape}");
+
+    await listen(user);
+    await user.click(screen.getByRole("button", { name: t("v4.new_chat") }));
+    expect(speech().live).toBe(false);
   });
 
   it("замолчал после сказанного — не ошибка", async () => {

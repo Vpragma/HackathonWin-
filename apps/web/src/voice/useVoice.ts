@@ -41,7 +41,7 @@ interface VoiceField {
 /**
  * Голосовой ввод в поле помощника (15.6). Речь распознаёт браузер; сказанное встаёт в поле по ходу речи и дописывается к
  * набранному. Отправить отсюда нельзя: хук не знает, как отправляется реплика, — ни по паузе, ни по слову «отправь».
- * Запись кончается сама, когда реплика ушла, открыт другой экран, вкладка свёрнута или поле исчезло.
+ * Запись кончается сама, когда реплика ушла, нажато что-то вне поля, открыт другой экран, вкладка свёрнута.
  */
 export function useVoice({ field, text, setText, blocked }: VoiceField): Voice {
   const [supported] = useState(() => recognizer() !== null);
@@ -175,7 +175,8 @@ export function useVoice({ field, text, setText, blocked }: VoiceField): Voice {
     };
   }, [interrupt]);
 
-  // Esc — остановить запись; меню и панели под ним закроет следующее нажатие
+  // Esc — остановить запись; меню и панели под ним закроет следующее нажатие. Занялся чем-то ещё — открыл меню, журнал,
+  // нажал плитку — запись остановлена: под открытой панелью микрофон не слушает
   useEffect(() => {
     if (!on) return;
     const onKey = (e: KeyboardEvent) => {
@@ -184,9 +185,17 @@ export function useVoice({ field, text, setText, blocked }: VoiceField): Voice {
       e.stopPropagation();
       stop();
     };
+    const onClick = (e: MouseEvent) => {
+      const pressed = e.target instanceof Element ? e.target.closest("a, button, input, select, textarea, label, summary") : null;
+      if (pressed && !field.current?.form?.contains(pressed)) interrupt();
+    };
     document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
-  }, [on, stop]);
+    document.addEventListener("click", onClick, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("click", onClick, true);
+    };
+  }, [on, stop, interrupt, field]);
 
   // сказанное видно целиком: поле растёт, а когда расти некуда — показывает последние слова
   useEffect(() => {
