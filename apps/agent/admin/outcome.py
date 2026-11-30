@@ -35,6 +35,16 @@ def unclear(summary: str) -> bool:
     return not summary or bool(UNCLEAR_RE.search(summary)) or summary.startswith(texts.t("summary.nothing_done")[:40])
 
 
+# «Не понял ответ.», «Не понял, о чём речь» — помощник сам сказал, что не понял, хотя формально задал вопрос; «останавливаюсь» —
+# сдался после двух вопросов, что бы он до этого ни прочитал (круг 3 проверяющих, А33: «понято 98,2 %» при десятках непонятых)
+SAID_NO_RE = re.compile(r"^(?:не\s+(?:совсем\s+)?(?:понял|поняла|разобрал|разобрала)(?![а-яё])|я\s+спросил\s+дважды)", re.IGNORECASE)
+
+
+def not_understood(kind: str, summary: str) -> bool:
+    """Помощник прямо сказал, что не понял или сдался, — ответом или вопросом."""
+    return kind in ("answer", "clarification") and bool(SAID_NO_RE.search(summary.strip()))
+
+
 def outcome(run: Any, kind: str, summary: str) -> str:
     """Справился ли помощник с этим ходом: «failed» — нет, и сам не справится; «miss» — не понял; «ok» — справился;
     пусто — ход не в счёт (вопрос клиенту, отказ, вежливая реплика, запрет банка)."""

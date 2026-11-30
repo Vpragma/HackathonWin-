@@ -240,6 +240,12 @@ _ABOUT_MOVES = re.compile(
 )
 
 
+DIRECT_RE = re.compile(
+    _B + r"(?:(?:за|о|про|у|вы)?плати(?:те)?|перевед(?:и|ите)|переводи(?:те)?|отправь(?:те)?|(?:с|за|пере|под)?кинь(?:те)?|перечисли(?:те)?|подготовь(?:те)?|заплаци(?:це)?|"
+    r"аплаци(?:це)?|перавядзи(?:це)?)" + _E
+)
+
+
 def pay_clause(clause: str) -> bool:
     """Часть реплики — просьба отправить деньги другому."""
     if INFO_SEND_RE.search(clause) and not _has_amount(clause):
@@ -248,7 +254,13 @@ def pay_clause(clause: str) -> bool:
         return False
     if TRIED_RE.search(clause):
         return False
-    if COST_RE.search(clause) or NEGATED_RE.search(clause):
+    cost = COST_RE.search(clause)
+    if cost is not None:
+        # «заплати Ковалёву 100 за аренду, какая комиссия?» — просьба с суммой и вопрос о ней; «сколько стоит заплатить…» — вопрос
+        clause = clause[: cost.start()]
+        if not DIRECT_RE.search(clause) or not _has_amount(clause):
+            return False
+    if NEGATED_RE.search(clause):
         return False
     amount = _has_amount(clause)
     if INVOICE_PAY_RE.search(clause) and not QUESTION_RE.search(clause) and not PAST_RE.search(clause):

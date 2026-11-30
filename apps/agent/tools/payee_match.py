@@ -71,6 +71,8 @@ def stem_forms(word: str) -> set[str]:
     for end in ENDINGS:
         if w.endswith(end) and len(w) - len(end) >= 3:
             forms.add(w[: -len(end)])
+    if w in FLEETING:
+        forms.add(FLEETING[w])
     return forms
 
 

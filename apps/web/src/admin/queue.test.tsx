@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import type { Handoff, HandoffFull } from "./types";
 import { at } from "./text";
+import { ClientsSection } from "./Check";
 import { DeskProvider, type Desk } from "./ui";
-import { byClient, QueueSection } from "./Watch";
+import { byClient, docState, QueueSection } from "./Watch";
 
 // Очередь обращений (круг 2 проверяющих, 48 и 49): один клиент — одна строка; переписка — та, что видел клиент; причина под
 // «пальцем вниз» видна; на телефоне список сверху, а не «слева».
@@ -15,6 +16,7 @@ const item = (id: string, over: Partial<Handoff> = {}): Handoff => ({
 });
 const full: HandoffFull = {
   ...item("h1"), messages: [], mine: false,
+  documents: [{ number: "173", status: "CANCELLED", status_text: "отменён", status_at: "2026-11-30T21:45:00+03:00" }, { number: "174", status: "DRAFT", status_text: "черновик" }, { number: "175" }],
   talk: [
     {
       trace_id: "tr_1", question: "нужна справка", at: "2026-11-30T21:40:00+03:00", answer: "Справка готова: обороты за ноябрь. Скачать её можно кнопкой в карточке.",
@@ -88,5 +90,42 @@ describe("переписка — та, что видел клиент", () => {
     open([item("h1")], "h1");
     const said = await screen.findByText((_c, el) => el?.tagName === "P" && el.textContent === `${at("queue.rated_bad")}: «я только спросил, а он отменил платёж»`);
     expect(said.closest("li")).toHaveTextContent("нужна справка");
+  });
+});
+
+// Круг 3 проверяющих, А33: «Подготовленные документы: № 178» и «ждёт подписи» — а клиент его уже отменил.
+describe("что с документами сейчас", () => {
+  it("по ответу банка: отменён — отменён, ждёт — ждёт, банк молчит — так и сказано", async () => {
+    open([item("h1")], "h1");
+    expect((await screen.findByText(at("journal.document", { number: "173" }))).closest("p")).toHaveTextContent(/отменён, /);
+    expect(screen.getByText(at("journal.document", { number: "174" })).closest("p")).toHaveTextContent(at("journal.document_waiting"));
+    expect(screen.getByText(at("journal.document", { number: "175" })).closest("p")).toHaveTextContent(at("journal.document_unknown"));
+  });
+
+  it.each([
+    [{ status: "AWAITING_SIGNATURE", status_text: "ждёт подписи" }, at("journal.document_waiting")],
+    [{ status: "EXECUTED", status_text: "исполнен" }, "исполнен"],
+    [{ status: "CANCELLED", status_text: "" }, "CANCELLED"],
+    [{ status: "" }, at("journal.document_unknown")],
+  ])("%o → «%s»", (doc, words) => {
+    expect(docState(doc)).toBe(words);
+  });
+});
+
+// С18: дома гостей нет, а пульт спрашивал о них раз в десять секунд — в консоли копились 404.
+describe("клиенты: вход гостей", () => {
+  it.each([
+    [false, 0],
+    [true, 1],
+  ])("сайт по ссылке: %s — запросов о гостях: %i", async (site, calls) => {
+    const guestEntry = vi.fn(async () => ({ open: true, count: 2, limit: 60 }));
+    const desk = { api: { guestEntry, clients: async () => ({ items: [] }), changes: async () => ({ items: [] }) }, header: { public: site, pending: [], now: "2026-12-01T00:00:00+03:00", me: { rights: ["clients"], sections: ["clients"] } }, open: vi.fn(), reload: vi.fn() };
+    render(
+      <DeskProvider value={desk as unknown as Desk}>
+        <ClientsSection />
+      </DeskProvider>,
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    expect(guestEntry).toHaveBeenCalledTimes(calls);
   });
 });

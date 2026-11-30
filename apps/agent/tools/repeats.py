@@ -47,6 +47,23 @@ def next_period(purpose: str) -> str:
     return PERIOD_RE.sub(bump, purpose, count=1)
 
 
+LEAD_DAYS = 10  # за следующий месяц платят в последние дни текущего: раньше этот месяц в назначение сам не попадает
+
+
+def too_early(purpose: str, today: date) -> bool:
+    """Период назначения ещё далеко: «за январь 2027» первого декабря. «За декабрь 2026» 25 ноября и 1 декабря — нет."""
+    m = PERIOD_RE.search(purpose or "")
+    if m is None:
+        return False
+    start = date(int(m.group(2)), MONTHS_NOM.index(m.group(1).lower()) + 1, 1)
+    return (start - today).days > LEAD_DAYS
+
+
+def without_period(purpose: str) -> str:
+    """«Аренда … за ноябрь 2026. Без НДС» → «Аренда …. Без НДС»."""
+    return re.sub(r"\s+([.,;])", r"\1", re.sub(r"\s{2,}", " ", PERIOD_RE.sub("", purpose or ""))).strip()
+
+
 def period_of(purpose: str | None) -> str:
     """«ноябрь 2026» из назначения или пусто."""
     m = PERIOD_RE.search(purpose or "")
@@ -183,13 +200,19 @@ async def same_document(ctx: OpContext, err: BankError) -> Document | None:
         return None
 
 
+def status_day(doc: Document) -> date:
+    """Когда документ пришёл в нынешнее состояние: по истории банка, а нет её — последнее изменение."""
+    moved = [s.at for s in doc.status_history if s.status == doc.status]
+    return (moved[-1] if moved else doc.updated_at or doc.created_at).date()
+
+
 def already_done(doc: Document | None, err: BankError, counterparty: str) -> ErrorInfo:
     """Такой же платёж уже подписан или исполнен: номер, день и состояние — из банка. «Уже был» — только про него."""
     if doc is None:
         return explain_bank_error(err, values={"counterparty": counterparty})
     values = {
         "doc_number": doc.number,
-        "date": format_date((doc.executed_at or doc.created_at).date()),
+        "date": format_date(status_day(doc)),
         "status": texts.t_or(f"doc_status.{doc.status.value}.label", doc.status.value),
         "counterparty": counterparty,
         "amount": format_money(doc.amount) if doc.amount is not None else "",
