@@ -30,8 +30,8 @@ from apps.agent.tools.wave2.common import (
     clarify_purpose,
     create_payment_once,
     document_result,
-    last_counterparty_in_category,
     money,
+    payee_by_category,
     period_assumption,
     period_of,
     pick_account,
@@ -186,7 +186,10 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
         cp_raw, sample_amount, sample_purpose = tpl.counterparty_id, tpl.amount, tpl.purpose
         ctx.facts.text(texts.label("payee"), tpl.title, step=step, event=ev_t)
     if not cp_raw and args.category and not ctx.session.resolved.get("counterparty_id"):
-        cp_raw = await last_counterparty_in_category(ctx, args.category, args.period)
+        found = await payee_by_category(ctx, args.category, args.period, NAME)
+        if isinstance(found, OpResult):
+            return found
+        cp_raw = found.counterparty_id if found is not None else None
     cp = await resolve_counterparty(ctx, cp_raw, NAME)
     if isinstance(cp, OpResult):
         return cp

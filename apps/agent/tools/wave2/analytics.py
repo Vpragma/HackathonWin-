@@ -152,8 +152,18 @@ async def analyze_cashflow(ctx: OpContext, args: AnalyzeCashflowInput) -> OpResu
         if args.direction == "both":
             f_net = ctx.facts.money(wlabel("net_flow"), q(income - expense), step=step, event=ev, source="calc",
                                     derived_from=[f_in.id, f_out.id], formula=f"{f_in.id} − {f_out.id}")  # fmt: skip
-            result.fact_ids += [f_in.id, f_net.id]
-            result.summary_lines.append(wt("steps.received_total", amount=money(income), **dates))
+            came = q(income - moved["credit"])  # между своими счетами — не доход, как и не трата
+            diff = q(came - total)
+            f_came = ctx.facts.money(wlabel("received_total"), came, step=step, event=ev, source="calc")
+            f_diff = ctx.facts.money(wlabel("flow_diff"), abs(diff), step=step, event=ev, source="calc",
+                                     derived_from=[f_came.id, total_fact.id],
+                                     formula=f"{f_came.id} − {total_fact.id}")  # fmt: skip
+            result.fact_ids += [f_in.id, f_net.id, f_came.id, f_diff.id]
+            key = "steps.flow_plus" if diff > 0 else "steps.flow_minus" if diff < 0 else "steps.flow_even"
+            result.summary_lines[:] = [
+                line for line in result.summary_lines if line != wt(head_key, amount=money(total), **dates)]
+            shown = {"income": money(came), "spent": money(total), "diff": money(abs(diff))}
+            result.summary_lines.insert(0, wt(key, **shown, **dates))
         result.fact_ids += line_ids
         if not rows:
             result.summary_lines.append(wt("summary.nothing"))

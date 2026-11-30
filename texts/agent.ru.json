@@ -452,6 +452,7 @@
     "expense_total": "Списания за период",
     "category_total": "Сумма по категории «{category}»",
     "net_flow": "Разница поступлений и списаний",
+    "flow_diff": "Разница доходов и расходов",
     "operations_count": "Операций",
     "opening_balance": "Остаток на начало периода",
     "closing_balance": "Остаток на конец периода",
@@ -3092,6 +3093,10 @@
     "deleted": "Правило удалено: {rule}.",
     "applied": "Сработало ваше правило: {rule}.",
     "only_stricter": "Правило может только добавить осторожности: оставить остаток, ограничить сумму, переспросить или не платить получателю. Отключить проверки правилом нельзя.",
+    "warn": {
+      "min_balance": "предупреждать, если после платежа на счёте останется меньше {amount}",
+      "effect": "Платежи правило не запрещает: перед подписью скажу, что останется меньше, а решать вам."
+    },
     "delete_by_code": "Удаление правила ослабляет проверки, поэтому подтверждается кодом из SMS.",
     "kinds": {
       "min_balance": "оставлять на счёте не меньше {amount}",
@@ -3307,6 +3312,9 @@
     "category_received_total": "С {date_from} по {date_to} по «{category}» поступило {amount}.",
     "category_amount": "{category} — {amount}",
     "category_rest": "Остальные категории ({count}) — {amount}",
+    "flow_plus": "С {date_from} по {date_to} пришло {income}, потрачено {spent}: доходов больше на {diff}.",
+    "flow_minus": "С {date_from} по {date_to} пришло {income}, потрачено {spent}: расходов больше на {diff}.",
+    "flow_even": "С {date_from} по {date_to} пришло и потрачено поровну: {income}.",
     "moved_out": "Ещё {amount} — себе на карту и между своими счетами: это не траты.",
     "moved_in": "Ещё {amount} — между своими счетами: это не доход.",
     "category_expense_line": "{category} — {amount}",
