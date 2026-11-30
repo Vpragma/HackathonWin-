@@ -159,8 +159,9 @@ async def _named_amount(ctx: OpContext, raw: str | None) -> str | None:
     from apps.agent.core import intent, payees
 
     text = ctx.session.message or ""
-    if raw or ctx.session.resolved.get("amount") or re.search(r"(?<![а-я])(?:если|кали|когда|больше|меньше)(?![а-я])", spoken(text)):
-        return _said_amount(ctx, raw)
+    kept = _said_amount(ctx, raw)
+    if kept or ctx.session.resolved.get("amount") or re.search(r"(?<![а-я])(?:если|кали|когда|больше|меньше)(?![а-я])", spoken(text)):
+        return kept
     clean, _ = intent.normalize_money(text, about_money=True)
     said = {a for a in intent.user_amounts(clean) if a > 0}
     if len(said) != 1 or not OTHER_SUM_RE.search(spoken(clean)):
