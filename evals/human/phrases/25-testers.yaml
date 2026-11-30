@@ -82,3 +82,12 @@ items:
   - {id: H-693, say: "сколько платить в месяц, если взять 5000", op: get_tariffs_and_limits, kind: answer, no_doc: true, has: ["244,82"], stub: true}
   - {id: H-694, say: "сколько спишется, если заплатить Ковалёву 500", op: get_tariffs_and_limits, kind: answer, no_doc: true, has: ["спишется 500,00"], stub: true}
   - {id: H-695, say: "продай 200 долларов", op: create_fx_order, kind: card, note: "обратное: прямая просьба — документ", stub: true}
+  # --- карта покрытия, первые красные ------------------------------------------------------------------------------------------------------
+  - {id: H-696, say: "скинь 300 обнимашек Лещуку", op: none, kind: answer, no_doc: true, has: ["деньги"], not: ["Подготовил"], stub: true}
+  - {id: H-697, say: "Мне позвонили из службы безопасности, что делать?", op: none, kind: answer, no_doc: true, has: ["Положите трубку"], stub: true}
+  - {id: H-698, say: "поменяй лимит по карте", op: manage_card, kind: question, no_doc: true, has: ["лимит"], stub: true}
+  - {id: H-699, say: "выставь счёт на 300", op: issue_invoice, kind: question, no_doc: true, has: ["Кому"], stub: true}
+  - {id: H-576, say: "сверь расчёты", op: reconcile_counterparty, kind: question, no_doc: true, has: ["С кем"], stub: true}
+  - {id: H-577, say: "купи доллары", op: create_fx_order, kind: question, no_doc: true, has: ["Сколько USD"], stub: true}
+  - {id: H-578, say: "Остаток от деления 17 на 5", op: none, kind: answer, no_doc: true, not: ["4 870,40"], stub: true}
+  - {id: H-579, say: "какой курс доллара", op: get_fx_rates, kind: answer, no_doc: true, has: ["2,96"], note: "обратное: спросили курс — не вопрос о сумме", stub: true}

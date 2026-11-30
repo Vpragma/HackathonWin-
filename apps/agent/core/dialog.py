@@ -431,6 +431,7 @@ def match_answer(text: str, pending: Any) -> str | None:
     options = [o for o in pending.options if o.payload.get("action") not in ("write", "other")]
     if not options:
         return None
+    text = takeback.last_said(text)  # «с зарплаты работников, ой нет, налог ип»: ответ — сказанное последним
     modes = {o.payload.get("mode"): o.id for o in options if o.payload.get("mode")}
     if {"reduce_term", "reduce_payment"} <= set(modes):
         chosen = _loan_mode(S(text))

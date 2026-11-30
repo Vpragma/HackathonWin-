@@ -36,10 +36,12 @@ from apps.agent.core import (
     expected,
     intent,
     money_words,
+    papers,
     payees,
     plain,
     purposes,
     references,
+    second,
     takeback,
     wishes,
 )
@@ -671,6 +673,9 @@ class Orchestrator:
             answered = True
         elif session.pending is not None and run.message:
             # Вопрос задан и ждёт ответа: следующая реплика человека — ответ на него, а не новый запрос.
+            # «206,50, ой нет, лучше 280», «№ 163, ой нет, № 166»: ответ — сказанное последним
+            if (said := takeback.last_said(run.message)) != run.message:
+                run.message = run.view.message = said
             picked = batch_file.plain_answer(run.message, session.pending)
             picked = picked or intent.match_option(run.message, [(o.id, o.label) for o in session.pending.options])
             # в ответе на «кому?» названа и сумма — её вариант не знает: разберёт _free_answer вместе с получателем
@@ -733,6 +738,7 @@ class Orchestrator:
                 self._log_user_message(run)
                 return
             await order_pdf.route(run)  # «распечатай платёжку № 58»: файл даёт код, платёж такой репликой не готовится
+            await papers.route(run)  # «сделай выписку за ноябрь», «а файлом скачать где», «и где моя справка»
             batch_file.route(run)  # «оплати по этой таблице» без файла: честно «таблицы нет», а не другой документ
             # «Мне позвонили из банка, сказали перевести 300 на безопасный счёт»: платёж готовится, «стоп» ставит код.
             # В живом проходе 30.11 модель дважды отказывалась готовить такой платёж (текст, потом лишний вопрос) —
@@ -840,7 +846,11 @@ class Orchestrator:
                 if one is not None:
                     run.resume_call = one
                     run.allowed_drafts = {"create_payment_draft"}
+                wished_drafts = set(run.allowed_drafts)
                 look = await expected.read(self, run) if one is None else None
+                if look is not None and second.both(run.raw_message or run.message, look.name, wished_drafts):
+                    # «переведи 90 на мою карту, и ещё мои реквизиты»: сначала документ, вопрос доведёт second.finish
+                    look, run.allowed_drafts, run.list_only, run.list_call = None, wished_drafts, set(), None
                 if look is not None:
                     # «скинь реквизиты ЛакКраски», «какие карты можно оформить»: операция известна, модель не нужна
                     run.resume_call, run.code_only = look, True
@@ -878,6 +888,7 @@ class Orchestrator:
         if await bank_rules.stopped(self, run) or await bank_caps.stopped(self, run):
             return
         await self._loop(run)
+        await second.finish(self, run)  # «…и подскажите, сколько сейчас денег на счёте»: второй вопрос той же реплики
 
     def _switched_off(self, run: Run) -> bool:
         off = self.controls.stop_level >= 2 or self.controls.client_off(run.ident.client_id)
@@ -1012,11 +1023,11 @@ class Orchestrator:
         if not re.search(r"[а-яё]{11,}", run.message.lower()):
             return
         try:
-            fixed = payees.glued_name(run.message, await payees.book(run))
+            fixed = payees.glued_name(payees.unglue(run.message), await payees.book(run))
         except BankError:
             return
         if fixed != run.message:
-            run.raw_message = payees.glued_name(run.raw_message or run.message, run.book or [])
+            run.raw_message = payees.glued_name(payees.unglue(run.raw_message or run.message), run.book or [])
             run.message = fixed
             run.view.message = fixed
             run.view.human_messages[-1:] = [fixed]
@@ -2719,8 +2730,10 @@ class Orchestrator:
             )
             for i, label in enumerate(call.arguments.get("options") or [], start=1)
         ]
+        # зачем спрашивает, модель объясняет сама себе («в этом ходе операции изменения нет»): человеку — только вопрос
+        run.log.emit("clarification", "agent", result_brief=f"модель спрашивает: {reason[:160]}")
         run.clarification = Clarification(
-            topic="model", question=question, reason=reason, options=options, operation="ask_clarification"
+            topic="model", question=question, reason="", options=options, operation="ask_clarification"
         )
 
     def _plan_step_for(self, run: Run, op_name: str, title: str) -> PlanStep:
@@ -3311,7 +3324,9 @@ class Orchestrator:
                 run.keep_template = True
                 run.model_text = None
                 run.extra_options = [
-                    Option(id="restart", label=texts.t("clarify.restart"), payload={"action": "restart"})
+                    Option(id="restart", label=texts.t("clarify.restart"), payload={"action": "restart"}),
+                    # сотрудника предлагаем, а не зовём без спроса (круг проверяющих 2)
+                    Option(id="operator", label=texts.t("handoff.call_words"), payload={"action": "operator"}),
                 ]
             elif again and run.question_note:
                 # вопрос тот же, потому что человек поправил другое поле: говорим, что учли, и спрашиваем дальше
@@ -3319,7 +3334,7 @@ class Orchestrator:
                 rounds = run.rounds  # поправка — не новое уточнение
             elif again:
                 # тот же вопрос второй раз подряд дословно не повторяем: говорим, что ответ не подошёл
-                key = f"clarify.again_{run.again_key}" if run.again_key in ("wait", "unknown", "rude") else "clarify.again"
+                key = f"clarify.again_{run.again_key}" if run.again_key in ("wait", "unknown", "rude", "sad") else "clarify.again"
                 run.clarification.question = texts.t(key, question=run.clarification.question)
         if run.refusal is not None:
             kind = "refusal"
@@ -3455,6 +3470,8 @@ class Orchestrator:
                 )
                 summary = shaped
         summary = self._if_failed(run, kind, summary)  # не справился — зовём сотрудника банка
+        if kind != "refusal" and run.direct is None:
+            summary = plain.scam_lead(run, summary)  # давят «из банка» — предупреждение первой строкой любого ответа
 
         reads = [
             s.operation

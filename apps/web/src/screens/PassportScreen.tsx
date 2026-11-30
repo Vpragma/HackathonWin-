@@ -18,7 +18,7 @@ import { Autograph, Stamp } from "../sign/Seal";
 import { BackToBank } from "../v4/BackToBank";
 import "./passport-print.css";
 import { useOneSheet } from "./oneSheet";
-import { detailRows } from "../sign/DocDetails";
+import { CertificateDownload, detailRows, OWN_MOVES } from "../sign/DocDetails";
 import { docValues } from "../sign/words";
 
 const when = (iso?: string | null) => (iso ? t("sign.path_time", { date: formatDate(iso), time: formatTime(iso) }) : "—");
@@ -165,7 +165,7 @@ export function PassportScreen() {
                   </p>
                 ) : null}
                 <dl className="passport__grid">
-                  {doc.payee?.name ? (
+                  {doc.payee?.name && !OWN_MOVES.has(doc.type ?? "") ? (
                     <div>
                       <dt>{t("passport.payee")}</dt>
                       <dd>
@@ -208,6 +208,7 @@ export function PassportScreen() {
                   </dl>
                 ) : null}
                 {doc.payee?.name ? <p className="passport__sub">{t("passport.names_note", words)}</p> : null}
+                <CertificateDownload doc={doc} />
                 {p.confirmation ? (
                   <>
                     <hr className="tear" />
@@ -262,7 +263,7 @@ export function PassportScreen() {
                     </div>
                   ) : null}
                   {steps.length ? (
-                    <div className="passport__row">
+                    <div className="passport__row" data-print="no">
                       <dt>{t("passport.steps")}</dt>
                       <dd>
                         <ol className="passport__steps">
@@ -278,7 +279,7 @@ export function PassportScreen() {
                 </>
               )}
               {facts.length ? (
-                <div className="passport__row">
+                <div className="passport__row" data-print="no">
                   <dt>{t("passport.data_used")}</dt>
                   <dd>
                     <table className="why-details__facts">
@@ -309,7 +310,7 @@ export function PassportScreen() {
                 </div>
               ) : null}
               {p.iso ? (
-                <div className="passport__row" data-iso={p.iso.version}>
+                <div className="passport__row" data-print="no" data-iso={p.iso.version}>
                   <dt>{t("passport.iso_title")}</dt>
                   <dd>
                     <table className="why-details__facts passport__iso">

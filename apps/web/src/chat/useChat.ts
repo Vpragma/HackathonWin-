@@ -237,11 +237,16 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
     const id = storage.getItem(SESSION_KEY);
     if (!id) return;
     let cancelled = false;
+    const known = new Set(turns.map((x) => x.key)); // что было на экране до запроса истории — она и заменит
     agent.getSession(accessToken, id).then(
       (history) => {
-        if (cancelled) return;
+        // пока история шла, человек мог начать новый разговор — её не показываем — или уже написать: реплика остаётся
+        if (cancelled || storage.getItem(SESSION_KEY) !== id) return;
         const restored = (history.turns ?? []).map(fromRecord);
-        setTurns(restored);
+        setTurns((now) => {
+          const fresh = now.filter((x) => !known.has(x.key));
+          return [...restored.filter((r) => !fresh.some((x) => x.traceId && x.traceId === r.traceId)), ...fresh];
+        });
         for (const t of restored) if (t.phase === "recovering" && t.traceId) void recover(t.key, t.traceId);
       },
       (err: unknown) => {

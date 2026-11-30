@@ -26,7 +26,7 @@ MINSK = timezone(timedelta(hours=3))
 BASE = "/api/business/v3"
 BIC, OTHER_BIC, BUDGET_BIC = "XPTCBY2X", "XBORBY2X", "XKAZBY2X"
 BANKS = {BIC: "Банк Птичь", OTHER_BIC: "Банк «Бор»", BUDGET_BIC: "Учебное казначейство"}
-SINGLE_LIMIT = 1_000_000  # 10 000,00 BYN за одно поручение
+SINGLE_LIMIT = 500_000  # 5 000,00 BYN за одно поручение
 STEP = timedelta(seconds=2)  # ENDORSED → IN_PROCESS → SETTLED
 LIFETIME = timedelta(days=5)
 

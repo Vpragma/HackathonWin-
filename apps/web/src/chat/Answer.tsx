@@ -37,7 +37,8 @@ export function FactSource({ fact, facts = [], steps, id }: { fact: Fact; facts?
   );
 }
 
-export function ChecksList({ checks, title = t("chat.sections.checks"), bare = false }: { checks: Check[]; title?: string; /** Заголовок уже стоит рядом. */ bare?: boolean }) {
+/** bare — заголовок уже написан рядом (строка паспорта): второй раз не пишем. */
+export function ChecksList({ checks, title = t("chat.sections.checks"), bare = false }: { checks: Check[]; title?: string; bare?: boolean }) {
   if (!checks.length) return null;
   return (
     <section className="checks" aria-label={title}>

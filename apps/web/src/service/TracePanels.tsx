@@ -143,7 +143,12 @@ export function TraceJournal({ traceId }: { traceId: string }) {
           {t(checking ? "v6.verifying" : "journal.verify")}
         </button>
       </div>
-      {integrity ? (
+      {checking ? (
+        // «проверяю» и итог — на одном месте: нажал и сразу видно (круг 2, п. 2)
+        <div className="journal__integrity" role="status" data-checking="true">
+          <p className="journal__integrity-line">{t("v6.verifying_long")}</p>
+        </div>
+      ) : integrity ? (
         <div className="journal__integrity" role="status" data-ok={integrity.ok ? "true" : "false"}>
           <p className="journal__integrity-line">{integrity.line}</p>
           <p className="journal__note">{integrity.note}</p>

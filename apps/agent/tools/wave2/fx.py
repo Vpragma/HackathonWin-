@@ -3,12 +3,13 @@
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from pydantic import Field
 
 from apps.agent import texts
-from apps.agent.tools.context import OpContext, OpResult
+from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
     amount_of,
@@ -28,6 +29,8 @@ from apps.common.bank import BankError, BankErrorCode, DocumentDraftInput
 from apps.common.bank_wave2 import validate_details
 from apps.common.money import Currency, format_date, format_money, q
 from apps.common.operations import RiskClass
+
+BUY_SELL_RE = re.compile(r"(?<![а-я])(?:купи|куплю|купить|прода[йтюм]|продать|обменя|поменя|куп(?:іць|иць)|прада)")
 
 
 class FxOrderInput(OpInput):
@@ -49,6 +52,19 @@ async def create_fx_order(ctx: OpContext, args: FxOrderInput) -> OpResult:
     amount = amount_of(ctx, args.amount, operation="create_fx_order")
     if isinstance(amount, OpResult):
         return amount
+    said = (ctx.session.message or "").lower().replace("ё", "е")
+    if amount is None and BUY_SELL_RE.search(said) and not re.search(r"курс|почем|по\s+чем|сколько\s+стоит", said):
+        # «купи доллары» — просьба без суммы: сколько, и по какому курсу
+        f = ctx.facts.text(wlabel("rate"), f"{rate.sell}", step=step, event=ev_r, raw=str(rate.sell))
+        result.fact_ids.append(f.id)
+        key = "question_fx_buy" if args.side == "buy" else "question_fx_sell"
+        value = rate.sell if args.side == "buy" else rate.buy
+        ctx.facts.text(wlabel("rate"), f"{value}", step=step, event=ev_r, raw=str(value))
+        shown = format(value.normalize(), "f").replace(".", ",")
+        question = texts.t(f"clarify.amount.{key}", currency=args.currency, rate=shown)
+        return OpResult(status="clarification", brief=question, fact_ids=result.fact_ids, clarification=Clarification(
+            topic="amount", question=question, reason=texts.t("clarify.amount.why"), options=[],
+            operation="create_fx_order"))  # fmt: skip
     if amount is None:
         result.summary_key = "answer"
         f = ctx.facts.text(wlabel("rate"), f"{rate.sell}", step=step, event=ev_r, raw=str(rate.sell))

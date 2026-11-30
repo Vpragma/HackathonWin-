@@ -65,3 +65,9 @@ items:
       - {say: "сколько ушло на рекламу в ноябре", op: [analyze_spending, analyze_cashflow], kind: answer, no_doc: true, has: ["279,00"]}
       - {say: "а на аренду?", op: [analyze_spending, analyze_cashflow], kind: answer, no_doc: true, has: ["Расходы на аренду", "01.11.2026", "800,00"]}
     stub: true
+  - id: D-181
+    title: "Ответ с поправкой внутри: «с зарплаты работников, ой нет, налог ип»"
+    turns:
+      - {say: "заплати налог", op: create_budget_payment, kind: question, no_doc: true}
+      - {say: "с зарплаты работников, ой нет, налог ип", op: create_budget_payment, kind: card, doc: {amount: "1480.00"}}
+    stub: true
