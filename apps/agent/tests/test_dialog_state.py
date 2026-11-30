@@ -137,10 +137,11 @@ def test_write_myself_keeps_the_question_and_sends_nothing(svc: Service) -> None
     assert again["kind"] == "clarification" and again["options"] == []
     assert "Сколько и за что перевести" in again["summary"]
     resp = svc.chat("тыщу", session_id=q["session_id"])  # ответ словами — на тот же вопрос
-    # назначение ясно из прошлых платежей Ковалёву (аренда каждый месяц) — второй вопрос не нужен (docs/13, правило 4)
-    assert resp["kind"] == "confirmation_required", resp["summary"]
-    assert any("1 000,00 BYN" in plain(a["text"]) for a in resp["assumptions"])
-    assert any("как в прошлых платежах" in plain(a["text"]) for a in resp["assumptions"])
+    # сумма для Ковалёва непривычная: назначение прошлых платежей молча не берём — спрашиваем, прежнее первым вариантом (Н16)
+    assert resp["kind"] == "clarification" and "назначени" in resp["summary"], resp["summary"]
+    assert "как в прошлый раз" in resp["options"][0]["label"] and len(svc.documents()) == before
+    done = svc.chat(session_id=q["session_id"], option_id=resp["options"][0]["id"])
+    assert done["kind"] == "confirmation_required", done["summary"]
     (doc,) = new_docs(svc, before)
     assert doc.amount == Decimal("1000.00")
 
@@ -308,12 +309,15 @@ def test_invented_purpose_is_not_accepted_code_asks_once(tmp_path: Path) -> None
     with s.client:
         before = len(s.documents())
         resp = s.chat("Заплати Ковалёву 300")
-        # назначение модели — выдумка, его в документе нет; Ковалёву платят аренду каждый месяц — код берёт
-        # назначение прошлых платежей (docs/13, правило 4) и пишет это в «Предположил»
-        assert resp["kind"] == "confirmation_required", resp["summary"]
-        (doc,) = new_docs(s, before)
-        assert doc.fields.purpose.startswith("Аренда помещения") and "услуг по договору" not in doc.fields.purpose
+        # назначение модели — выдумка, документа с ним нет; сумма для Ковалёва непривычная — назначение прошлых платежей
+        # молча не берётся, код спрашивает (круг 3, Н16), прежнее — первым вариантом
+        assert resp["kind"] == "clarification" and "назначени" in resp["summary"], resp["summary"]
+        assert len(s.documents()) == before and "как в прошлый раз" in resp["options"][0]["label"]
         assert "PURPOSE_NOT_FROM_USER" in s.journal_text()
+        done = s.chat("за ремонт двери", session_id=resp["session_id"])
+        assert done["kind"] == "confirmation_required", done["summary"]
+        (doc,) = new_docs(s, before)
+        assert "ремонт двери" in doc.fields.purpose and "услуг по договору" not in doc.fields.purpose
 
 
 def test_needless_model_question_is_not_shown_rules_prepare_the_payment(tmp_path: Path) -> None:
@@ -370,7 +374,7 @@ def test_period_question_without_named_period_is_not_shown(tmp_path: Path) -> No
     )
     s = make_service(tmp_path, provider=model)
     with s.client:
-        resp = s.chat("последние операции покажи")
+        resp = s.chat("глянь, что там было по операциям")
         assert resp["kind"] == "answer", resp["summary"]
         assert any("Период не назван" in a["text"] for a in resp["assumptions"])
         journal = s.journal_text()

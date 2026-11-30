@@ -128,7 +128,7 @@ def test_new_payee_card_first_then_the_payment(stand: Stand) -> None:
     assert labels[0] == "Добавить получателя", labels
     sid = asked.body["session_id"]
     card = stand.say("a", "Добавить получателя", session=sid, option=asked.body["options"][0]["id"])
-    assert card.doc is not None and card.doc["type"] == "counterparty_card" and "напишите «готово»" in card.text, card.text
+    assert card.doc is not None and card.doc["type"] == "counterparty_card" and "напишите «подписал»" in card.text, card.text
     assert card.doc["status"] in ("DRAFT", "AWAITING_SIGNATURE")  # подписывает человек
     early = stand.say("a", "готово", session=sid)
     assert early.doc is None and "ещё не подписана" in early.text, early.text

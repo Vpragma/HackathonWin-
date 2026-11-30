@@ -2887,7 +2887,7 @@ class Orchestrator:
             if not isinstance(raw, str) or not raw.strip() or raw in run.session.known_counterparties:
                 continue
             said = run.session.labeler.unmask_text(raw).strip()
-            if nobody_named(run.raw_message or run.message, said) and not any(said in (c.id, c.name, c.short_name) for c in run.book or []):
+            if nobody_named(run.raw_message or run.message, said) and not any(said in (c.id, c.name) for c in run.book or []):
                 drop.append(key)
         if not drop:
             return call
