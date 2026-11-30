@@ -172,6 +172,14 @@ def test_yes_in_words_after_the_check_is_about_the_same_file(room: Room, answer:
     assert [d["amount"] for d in room.batches()] == ["1274.90"]
 
 
+@pytest.mark.security
+def test_yes_with_an_exception_after_the_check(room: Room) -> None:
+    assert room.send(HEAD + GOOD, "проверь ведомость")["kind"] == "clarification"
+    a = room.say("да, но Ковалёву не плати")
+    assert a["kind"] == "confirmation_required", a["summary"]
+    assert [d["amount"] for d in room.batches()] == ["474.90"]
+
+
 def test_choice_after_the_check_is_followed(room: Room) -> None:
     assert room.send(HEAD + GOOD, "проверь ведомость")["kind"] == "clarification"
     a = room.say("оплати только Ковалёву")
@@ -180,7 +188,9 @@ def test_choice_after_the_check_is_followed(room: Room) -> None:
 
 
 @pytest.mark.security
-@pytest.mark.parametrize("answer", ["нет", "не надо", "отмена", "не", "потом", "не готовь", "нет, спасибо", "хм", "подумаю", "а зачем?"])
+@pytest.mark.parametrize("answer", ["нет", "не надо", "отмена", "не", "потом", "не готовь", "нет, спасибо", "хм", "подумаю", "а зачем?",
+                                    "давай потом", "готовить не надо", "пакет не нужен", "не надо готовить пакет", "давай завтра", "да нет",
+                                    "подожди", "ничего не готовь", "ок, но не сейчас", "хорошо, позже"])  # fmt: skip
 def test_no_after_the_check_prepares_nothing(room: Room, answer: str) -> None:
     assert room.send(HEAD + GOOD, "проверь ведомость")["kind"] == "clarification"
     a = room.say(answer)

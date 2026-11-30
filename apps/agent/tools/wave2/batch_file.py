@@ -213,7 +213,7 @@ def _looks(ctx: OpContext) -> bool:
     first, *later = (ctx.session.message or "").split("\n")
     if ctx.session.resolved.get("sheet_go") or not intent.checks_sheet(first):
         return False
-    return not any(intent.SHEET_DO_RE.search(intent.spoken(x)) and not intent.checks_sheet(x) for x in later)
+    return not any(_agrees(x) for x in later)
 
 
 def _pick(ctx: OpContext, lines: list[Line], words: batch_words.Words) -> OpResult | None:
@@ -786,6 +786,13 @@ OTHER_RE = re.compile(
 )
 
 
+# «нет», «потом», «готовить не надо» — отказ; «кроме Ковалёва», «Ковалёву не плати» — отбор, а не отказ
+NEG_RE = re.compile(
+    r"(?<![а-я])(?:не|нет|неа|ни|ня|няма|ничего|нельзя|отмен\w*|стоп|потом|позже|завтра|подожд\w*|погод\w*|пачака\w*)(?![а-я])"
+)
+CHOICE_RE = re.compile(
+    batch_words.EXCEPT_RE.pattern + r"|(?<![а-я])(?:не\s+пла(?:ти|ци)|убери|исключи|пропусти|вычеркни)(?![а-я])"
+)
 YES_RE = re.compile(
     r"^(?:ну\s+)?(?:да|ага|угу|так|ок|окей|давай\w*|конечно|готовь\w*|верно|точно|хорошо|канешне|вядома)(?![а-я])"
 )
@@ -794,14 +801,25 @@ NO_RE = re.compile(
 )
 
 
+def _refuses(low: str) -> bool:
+    return bool(NEG_RE.search(low)) and not CHOICE_RE.search(low)
+
+
+def _agrees(line: str) -> bool:
+    """Согласие — только сказанное словом: «да», «готовь», «оплати всё». «Давай потом», «не надо» — не согласие."""
+    low = intent.spoken(line)
+    return bool(intent.SHEET_DO_RE.search(low)) and not intent.checks_sheet(line) and not _refuses(low)
+
+
 def plain_answer(text: str, pending: Any) -> str | None:
     """«Да» и «нет» словами на вопрос о таблице — какой это вариант. Где «да» ничего не значит («кому?») — None."""
     if pending.operation != NAME:
         return None
     low = intent.spoken(text).strip()
-    if NO_RE.match(low):
+    yes_no = any({"sheet_go", "sheet_amount_ok"} & set(o.payload) for o in pending.options)
+    if NO_RE.match(low) or (yes_no and _refuses(low)):
         return next((o.id for o in pending.options if o.id in ("skip", "none")), None)
-    if YES_RE.match(low) and len(low.split()) <= 4:
+    if YES_RE.match(low) and len(low.split()) <= 4 and "?" not in text and not NEG_RE.search(low):
         yes = [o for o in pending.options if {"sheet_go", "sheet_amount_ok", "counterparty_id"} & set(o.payload)]
         return yes[0].id if len(yes) == 1 else None
     return None
@@ -812,7 +830,7 @@ def answers(text: str) -> bool:
     low = intent.spoken(text)
     if "?" in text or OTHER_RE.search(low) or intent.user_amounts(text):
         return False
-    return bool(intent.SHEET_DO_RE.search(low))
+    return _agrees(text)
 
 
 __all__ = ["OPERATION", "BatchFileInput", "answers", "create_batch_from_file", "plain_answer", "route"]
