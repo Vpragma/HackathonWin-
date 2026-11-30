@@ -5,14 +5,33 @@ import type { Document } from "../contracts/bank";
 import { BankText } from "../components/BankText";
 import { Icon } from "../components/Icon";
 import { formatDate } from "../format/date";
+import { shortIban } from "../format/iban";
 import { formatMoney } from "../format/money";
 import { useSession } from "../session/SessionProvider";
 import { hasText, t } from "../texts";
 
-type Row = [label: string, value: string, main?: boolean];
+/** main — крупной строкой без подписи на телефоне; key — с подписью и в короткой карточке: без неё число непонятно. */
+type Row = [label: string, value: string, kind?: "main" | "key"];
 const CERTIFICATES = new Set(["certificate_balance", "certificate_account"]);
 
 const str = (v: unknown): string => (v === null || v === undefined ? "" : String(v));
+
+/** Деньги остаются у человека: получатель — он сам, и вместо имени карточка говорит, куда поступит и на каких условиях. */
+export const OWN_MOVES = new Set(["fx_order", "deposit_order", "own_transfer"]);
+
+const percent = (v: unknown): string => t("sign.details.percent", { rate: str(v).replace(".", ",") });
+
+/** «Курс банка»: сколько рублей за одну единицу валюты — курс из документа, его и подписывают. */
+function rateText(d: Record<string, unknown>): string {
+  const foreign = str(d.sell_currency) === "BYN" ? str(d.buy_currency) : str(d.sell_currency);
+  return t("sign.details.fx_rate_value", { rate: str(d.rate).replace(".", ","), currency: foreign });
+}
+
+/** Счёт зачисления свой — так и сказано: имя человека рядом выглядело чужим получателем (круг 2, п. 34). */
+function ownAccount(doc: Document, kind: string): string {
+  const iban = doc.payee?.iban ?? "";
+  return t(kind === "personal_income" ? "sign.details.own_card" : "sign.details.own_account", { account: iban ? `${iban.slice(0, 4)} ${shortIban(iban)}` : "" }).trim();
+}
 
 /**
  * Строки карточки для документов «Деньги под контролем» (docs/10): досрочное погашение, заявка на карту,
@@ -23,46 +42,57 @@ export function detailRows(doc: Document): Row[] {
   const d = (doc.details ?? {}) as Record<string, unknown>;
   const money = (name: string) => formatMoney(str(d[name]), doc.currency ?? "BYN");
   const rows: Row[] = [];
-  if (doc.type === "loan_repayment") {
+  if (doc.type === "fx_order") {
+    if (d.buy_amount) rows.push([t("sign.details.fx_get"), formatMoney(str(d.buy_amount), str(d.buy_currency) || "BYN"), "key"]);
+    if (d.rate) rows.push([t("sign.details.fx_rate"), rateText(d), "key"]);
+    if (doc.payee?.iban) rows.push([t("sign.details.own_to"), ownAccount(doc, ""), "key"]);
+  } else if (doc.type === "deposit_order") {
+    if (d.title) rows.push([t("sign.details.deposit"), str(d.title), "main"]);
+    if (d.rate_percent) rows.push([t("sign.details.deposit_rate"), percent(d.rate_percent), "key"]);
+    if (d.end_on) rows.push([t("sign.details.deposit_term"), t("sign.details.deposit_term_value", { date: formatDate(str(d.end_on)), days: str(d.term_days) }), "key"]);
+    if (d.income) rows.push([t("sign.details.deposit_income"), money("income"), "key"]);
+  } else if (doc.type === "own_transfer") {
+    if (doc.payee?.iban) rows.push([t("sign.details.own_to"), ownAccount(doc, str(d.kind)), "key"]);
+  } else if (doc.type === "loan_repayment") {
     const mode = str(d.mode);
-    if (d.contract) rows.push([t("sign.details.loan_contract"), t("sign.details.loan_contract_value", { contract: str(d.contract) }), true]);
+    if (d.contract) rows.push([t("sign.details.loan_contract"), t("sign.details.loan_contract_value", { contract: str(d.contract) }), "main"]);
     const modeKey = `sign.details.loan_modes.${mode}`;
-    if (hasText(modeKey)) rows.push([t("sign.details.loan_mode"), t(modeKey)]);
-    if (mode === "reduce_payment" && d.payment_after) rows.push([t("sign.details.loan_payment"), t("sign.details.instead", { after: money("payment_after"), before: money("payment_before") })]);
-    if (mode === "reduce_term" && d.last_due_after) rows.push([t("sign.details.loan_last_due"), t("sign.details.instead", { after: formatDate(str(d.last_due_after)), before: formatDate(str(d.last_due_before)) })]);
-    if (d.saved) rows.push([t("sign.details.loan_saved"), money("saved")]);
+    if (hasText(modeKey)) rows.push([t("sign.details.loan_mode"), t(modeKey), "key"]);
+    if (mode === "reduce_payment" && d.payment_after) rows.push([t("sign.details.loan_payment"), t("sign.details.instead", { after: money("payment_after"), before: money("payment_before") }), "key"]);
+    if (mode === "reduce_term" && d.last_due_after) rows.push([t("sign.details.loan_last_due"), t("sign.details.instead", { after: formatDate(str(d.last_due_after)), before: formatDate(str(d.last_due_before)) }), "key"]);
+    if (d.saved) rows.push([t("sign.details.loan_saved"), money("saved"), "key"]);
     if (d.balance_after) rows.push([t("sign.details.loan_balance_after"), money("balance_after")]);
     if (mode === "full" && d.balance) {
-      rows.push([t("sign.details.loan_balance"), money("balance")]);
-      rows.push([t("sign.details.loan_interest"), money("interest")]);
+      rows.push([t("sign.details.loan_balance"), money("balance"), "key"]);
+      rows.push([t("sign.details.loan_interest"), money("interest"), "key"]);
     }
   } else if (doc.type === "request") {
     const kind = str(d.kind);
-    if (kind === "card_order" && d.title) rows.push([t("sign.details.card"), str(d.title), true]);
+    if (kind === "card_order" && d.title) rows.push([t("sign.details.card"), str(d.title), "main"]);
     if (kind === "tariff_change" && d.title) {
-      rows.push([t("sign.details.plan"), str(d.title), true]);
-      if (d.monthly_fee) rows.push([t("sign.details.plan_fee"), t("sign.details.per_month", { amount: money("monthly_fee") })]);
+      rows.push([t("sign.details.plan"), str(d.title), "main"]);
+      if (d.monthly_fee) rows.push([t("sign.details.plan_fee"), t("sign.details.per_month", { amount: money("monthly_fee") }), "key"]);
     }
     if (kind === "overdraft_change" && d.new_limit) {
       // новый лимит овердрафта: сколько станет и сколько было — из документа банка, это и подписывают
-      rows.push([t("bankb.overdraft.new_limit"), d.old_limit ? t("sign.details.instead", { after: money("new_limit"), before: money("old_limit") }) : money("new_limit"), true]);
-      if (d.rate_percent) rows.push([t("bankb.overdraft.rate"), t("bankb.overdraft.rate_value", { rate: str(d.rate_percent).replace(".", ",") })]);
+      rows.push([t("bankb.overdraft.new_limit"), d.old_limit ? t("sign.details.instead", { after: money("new_limit"), before: money("old_limit") }) : money("new_limit"), "main"]);
+      if (d.rate_percent) rows.push([t("bankb.overdraft.rate"), t("bankb.overdraft.rate_value", { rate: str(d.rate_percent).replace(".", ",") }), "key"]);
     }
     if (CERTIFICATES.has(kind)) {
       const kindKey = `sign.details.certificates.${kind}`;
-      rows.push([t("sign.details.certificate"), hasText(kindKey) ? t(kindKey) : kind, true]);
+      rows.push([t("sign.details.certificate"), hasText(kindKey) ? t(kindKey) : kind, "main"]);
       rows.push([t("sign.details.certificate_language"), t(d.language === "en" ? "sign.details.languages.en" : "sign.details.languages.ru")]);
       if (d.as_of) rows.push([t("sign.details.certificate_as_of"), formatDate(str(d.as_of))]);
     }
   } else if (doc.type === "assistant_rule") {
     // своё правило для помощника: что за правило — из документа банка
-    if (d.action === "delete") rows.push([t("sign.details.rule"), t("sign.details.rule_delete"), true]);
-    else if (d.title) rows.push([t("sign.details.rule"), str(d.title), true]);
+    if (d.action === "delete") rows.push([t("sign.details.rule"), t("sign.details.rule_delete"), "main"]);
+    else if (d.title) rows.push([t("sign.details.rule"), str(d.title), "main"]);
   } else if (doc.type === "assistant_reminder") {
     // напоминание: о чём и когда — из документа банка, а не из текста помощника
-    if (d.text) rows.push([t("sign.details.reminder_text"), str(d.text), true]);
-    if (d.remind_on) rows.push([t("sign.details.reminder_date"), formatDate(str(d.remind_on))]);
-    else if (d.days_before !== undefined && d.days_before !== null) rows.push([t("sign.details.reminder_date"), t("sign.details.reminder_days_before", { days: str(d.days_before) })]);
+    if (d.text) rows.push([t("sign.details.reminder_text"), str(d.text), "main"]);
+    if (d.remind_on) rows.push([t("sign.details.reminder_date"), formatDate(str(d.remind_on)), "key"]);
+    else if (d.days_before !== undefined && d.days_before !== null) rows.push([t("sign.details.reminder_date"), t("sign.details.reminder_days_before", { days: str(d.days_before) }), "key"]);
   }
   return rows;
 }
@@ -70,8 +100,8 @@ export function detailRows(doc: Document): Row[] {
 export function DocDetailRows({ doc }: { doc: Document }) {
   return (
     <>
-      {detailRows(doc).map(([label, value, main]) => (
-        <div key={label} className={main ? "fields__row fields__row--main" : "fields__row"}>
+      {detailRows(doc).map(([label, value, kind]) => (
+        <div key={label} className={kind ? `fields__row fields__row--${kind}` : "fields__row"}>
           <dt>{label}</dt>
           <dd>
             <BankText value={value} />

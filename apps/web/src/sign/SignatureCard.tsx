@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useContext, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import { Link } from "react-router";
 import { ApiError } from "../api/errors";
 import { newIdempotencyKey } from "../api/http";
@@ -15,6 +16,7 @@ import { formatDate, formatTime } from "../format/date";
 import { formatIban, shortIban } from "../format/iban";
 import { formatMoney } from "../format/money";
 import { useSession } from "../session/SessionProvider";
+import { ShellContext } from "../shell/ShellContext";
 import { hasText, t, type TextKey } from "../texts";
 import { Duo } from "../v4/Duo";
 import { Sheet } from "../v4/Sheet";
@@ -22,8 +24,9 @@ import { ChecksList } from "../chat/Answer";
 import { useNarrow } from "../components/useNarrow";
 import { BatchRows } from "./BatchRows";
 import { CodeCells } from "./CodeCells";
-import { CertificateDownload, DocDetailRows, IsoDownload, OrderPrint } from "./DocDetails";
+import { CertificateDownload, DocDetailRows, IsoDownload, OrderPrint, OWN_MOVES } from "./DocDetails";
 import { DocumentPath, isFinal, signedAt } from "./DocumentPath";
+import { GoneRow } from "./GoneRow";
 import { Autograph } from "./Seal";
 import { docValues, docWord } from "./words";
 import "./result.css";
@@ -78,6 +81,16 @@ interface Notice {
   tone: "warn" | "danger";
   checkStatus?: boolean;
 }
+
+/** Банк не принял действие: документ уже в другом состоянии — говорим, в каком на самом деле. */
+const ALREADY: Partial<Record<Document["status"], TextKey>> = {
+  SIGNED: "sign.errors.already_signed",
+  ACCEPTED: "sign.errors.already_signed",
+  EXECUTED: "sign.errors.already_signed",
+  REJECTED: "sign.errors.already_rejected",
+  CANCELLED: "sign.errors.already_cancelled",
+  EXPIRED: "sign.errors.already_expired",
+};
 
 /** Какая проверка помощника говорит о том же, что и пометка банка на документе. */
 const CHECK_OF_FLAG: Record<string, string> = {
@@ -157,6 +170,8 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   // подписали сейчас, на этом экране: росчерк рисуется на глазах; документ открыт позже — он уже стоит
   const [justSigned, setJustSigned] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  // отменили сейчас, кнопкой этой карточки: итог виден целиком, а не строкой
+  const [justCancelled, setJustCancelled] = useState(false);
   const [statusUnknown, setStatusUnknown] = useState(false);
   // банк сейчас не отвечает: показываем последнее известное состояние (время — когда его получили)
   const [staleAt, setStaleAt] = useState<number | null>(null);
@@ -263,12 +278,29 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   }, [checksStale, loadChecks]);
 
   // шаг с кодом виден целиком: поле, кнопка и «Назад» — над полем разговора
+  const coding = phase === "code" || (narrow && phase === "requesting");
   useEffect(() => {
-    if (phase !== "code") return;
+    if (!coding) return;
     codeInput.current?.focus({ preventScroll: true });
-    const timer = setTimeout(() => codeForm.current?.scrollIntoView?.({ block: "nearest" }), 60);
+    const show = () => codeForm.current?.scrollIntoView?.({ block: narrow ? "center" : "nearest" });
+    const timer = setTimeout(show, 60);
+    // пришло окно SMS или открылась клавиатура — место под карточкой изменилось: код остаётся на виду
+    const frame = codeForm.current?.closest(".app4__main");
+    const watch = narrow && frame && typeof ResizeObserver !== "undefined" ? new ResizeObserver(show) : null;
+    if (frame) watch?.observe(frame);
+    return () => {
+      clearTimeout(timer);
+      watch?.disconnect();
+    };
+  }, [coding, narrow]);
+
+  // подписали — экран возвращается к карточке с итогом: пока вводили код, остальной разговор был убран
+  const card = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!justSigned || !narrow) return;
+    const timer = setTimeout(() => card.current?.scrollIntoView?.({ block: "start" }), 60);
     return () => clearTimeout(timer);
-  }, [phase]);
+  }, [justSigned, narrow]);
 
   const reloadAfterChange = useCallback(async () => {
     // Запоминаем, что человек видел: после перечитывания карточка покажет, что изменилось.
@@ -278,8 +310,50 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
     setCode("");
     setPhase("idle");
     setFpAck(false);
-    await Promise.all([loadDoc(), loadChecks()]);
+    const [fresh] = await Promise.all([loadDoc(), loadChecks()]);
+    return fresh;
   }, [loadDoc, loadChecks, doc]);
+
+  // Помощник ответил или в банке что-то изменилось: неподписанный документ мог отмениться поправкой («нет, 120»), и
+  // кнопки подписи на нём быть не должно (круг 2, п. 15). Спрашиваем банк только о нём и молча: банк промолчал —
+  // карточка остаётся как была, подпись он всё равно сверит сам.
+  const shell = useContext(ShellContext);
+  const refreshKey = shell?.refreshKey ?? 0;
+  const seenKey = useRef(refreshKey);
+  const refresh = useRef<() => Promise<void>>(async () => undefined);
+  refresh.current = async () => {
+    const before = current;
+    if (!before || (before.status !== "DRAFT" && before.status !== "AWAITING_SIGNATURE") || busy.current) return;
+    let fresh: Document;
+    try {
+      fresh = await api.bank.getDocument(access, documentId);
+    } catch (err) {
+      fail(err);
+      return;
+    }
+    if (busy.current || (fresh.status === before.status && fresh.fingerprint === before.fingerprint)) return;
+    rememberDocument(fresh);
+    if (fresh.fingerprint !== before.fingerprint) {
+      void reloadAfterChange();
+      return;
+    }
+    if (fresh.status !== "DRAFT" && fresh.status !== "AWAITING_SIGNATURE") {
+      // ввод кода в этой карточке больше ни к чему: и поле, и окно «телефон» закрываются
+      if (phase === "code") expectPhone(0);
+      setChallenge(null);
+      setSpent(false);
+      setCode("");
+      setPhase("idle");
+      setNotice(null);
+      setConfirmCancel(false);
+    }
+    setDoc({ status: "ready", value: fresh });
+  };
+  useEffect(() => {
+    if (seenKey.current === refreshKey) return;
+    seenKey.current = refreshKey;
+    void refresh.current();
+  }, [refreshKey]);
 
   const signError = useCallback(
     (err: unknown) => {
@@ -309,8 +383,16 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           }
         }
         if (err.code === "ALREADY_PROCESSED") {
-          setNotice({ tone: "warn", text: reason === "fingerprint_changed" ? t("sign.errors.draft_changed") : t("sign.errors.already_processed") });
-          void reloadAfterChange();
+          if (reason === "fingerprint_changed") {
+            setNotice({ tone: "warn", text: t("sign.errors.draft_changed") });
+            void reloadAfterChange();
+            return;
+          }
+          expectPhone(0);
+          void reloadAfterChange().then((now) => {
+            const key = now ? ALREADY[now.status] : undefined;
+            setNotice({ tone: "warn", text: key && now ? t(key, docValues(now)) : t("sign.errors.already_processed") });
+          });
           return;
         }
       }
@@ -324,12 +406,20 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
     if (busy.current || !current) return;
     busy.current = true;
     setNotice(null);
-    setPhase("requesting");
+    if (narrow) {
+      // на телефоне клавиатура открывается только по самому нажатию: поле появляется и получает курсор, не дожидаясь банка
+      flushSync(() => {
+        setSpent(false);
+        setCode("");
+        setPhase("requesting");
+      });
+      codeInput.current?.focus({ preventScroll: true });
+    } else setPhase("requesting");
     try {
       const ch = await api.agent.confirmCode(signToken, documentId, current.fingerprint, newIdempotencyKey("code"));
       setChallenge(ch);
       setSpent(false);
-      setCode("");
+      if (!narrow) setCode("");
       setPhase("code");
       expectPhone();
       onBankChanged?.();
@@ -376,6 +466,8 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
     setNotice(null);
     try {
       const d = await api.bank.cancelDocument(access, documentId, newIdempotencyKey("cancel"));
+      setJustCancelled(true);
+      rememberDocument(d);
       setDoc({ status: "ready", value: d });
       setConfirmCancel(false);
       setChallenge(null);
@@ -435,13 +527,19 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
     );
   }
 
+  // ---------- Отменён не здесь (поправкой, словами, в банке): в разговоре — одной строкой, чем заменён ----------
+
+  if (inChat && d.status === "CANCELLED" && !justCancelled) {
+    return <GoneRow doc={d} title={signedLine(d, title)} titleId={titleId} turns={shell?.turns ?? []} onAsk={onAsk} />;
+  }
+
   // ---------- После подписи: строка платежа и путь документа ----------
 
   if (d.status !== "DRAFT" && d.status !== "AWAITING_SIGNATURE") {
     const duo = d.status === "EXECUTED" ? "check" : d.status === "REJECTED" ? "alert" : "document";
     const signedOn = signedAt(d);
     return (
-      <section className="sign-card sign-card--done" aria-labelledby={titleId} data-doc-status={d.status} data-in-chat={inChat ? "true" : undefined}>
+      <section ref={card} className="sign-card sign-card--done" aria-labelledby={titleId} data-doc-status={d.status} data-in-chat={inChat ? "true" : undefined}>
         <div className="sign-card__receipt">
           <Duo name={duo} size={32} className="sign-card__art" />
           <div className="sign-card__receipt-text">
@@ -612,7 +710,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           {checksValue?.attachment_id ? <InvoiceFile attachmentId={checksValue.attachment_id} /> : null}
           <BatchRows doc={d} rows={checksStale ? [] : checksValue?.rows} />
           <dl className="fields">
-            {d.payee?.name ? (
+            {d.payee?.name && !OWN_MOVES.has(d.type ?? "") ? (
               <div className="fields__row fields__row--main" data-unsure={unsure.has("payee_name") ? "true" : undefined}>
                 <dt>
                   {t("sign.fields.recipient")} {mark("payee_name")}
@@ -625,6 +723,14 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
               </div>
             ) : null}
             <DocDetailRows doc={d} />
+            {full && d.payee?.name && OWN_MOVES.has(d.type ?? "") ? (
+              <div className="fields__row">
+                <dt>{t("sign.details.own_holder")}</dt>
+                <dd>
+                  <BankText value={d.payee.name} />
+                </dd>
+              </div>
+            ) : null}
             {d.payee?.unp ? (
               <div className="fields__row">
                 <dt>{t("sign.fields.recipient_unp")}</dt>
@@ -685,6 +791,15 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
               <div className="fields__row">
                 <dt>{t("sign.fields.payer_account")}</dt>
                 <dd className="iban">{formatIban(payerIban)}</dd>
+              </div>
+            ) : null}
+            {full && balanceAfter ? (
+              <div className="fields__row">
+                <dt>{t("sign.fields.balance_after")}</dt>
+                <dd className="num">
+                  {balanceAfter.value}
+                  {balanceAfter.unit ? ` ${balanceAfter.unit}` : ""}
+                </dd>
               </div>
             ) : null}
             {d.fields?.purpose ? (
@@ -762,7 +877,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   );
 
   return (
-    <section className="sign-card" aria-labelledby={titleId} data-doc-status={d.status} data-in-chat={inChat ? "true" : undefined} data-compact={compact ? "true" : undefined} data-stop-first={stopFirst ? "true" : undefined} data-ref={refBelow ? "below" : undefined}>
+    <section className="sign-card" aria-labelledby={titleId} data-doc-status={d.status} data-in-chat={inChat ? "true" : undefined} data-compact={compact ? "true" : undefined} data-stop-first={stopFirst ? "true" : undefined} data-confirm={confirmCancel ? "true" : undefined} data-ref={refBelow ? "below" : undefined}>
       {mismatch && !fpAck ? (
         <div className="sign-card__alert notice notice--warn" role="alert">
           <p>{t("sign.card.fingerprint_mismatch")}</p>
@@ -842,15 +957,6 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
         {narrow && allFields ? (
           <Sheet title={t("sign.card.all_fields")} onClose={() => setAllFields(false)}>
             <div className="sheet__fields">
-              {balanceAfter ? (
-                <p className="sheet__after">
-                  {t("sign.fields.balance_after")}:{" "}
-                  <span className="num">
-                    {balanceAfter.value}
-                    {balanceAfter.unit ? ` ${balanceAfter.unit}` : ""}
-                  </span>
-                </p>
-              ) : null}
               {prepared(true)}
             </div>
           </Sheet>
@@ -863,8 +969,8 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
             </p>
           ) : null}
 
-          {phase === "idle" || phase === "requesting" ? (
-            narrow ? null : actions
+          {!coding && phase !== "signing" ? (
+            narrow || confirmCancel ? null : actions
           ) : (
             <form ref={codeForm} className="code-entry" onSubmit={(e) => void submitCode(e)}>
               {spent ? (
@@ -880,23 +986,28 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
                     {t("sign.code_step.label")}
                   </label>
                   <CodeCells id={codeId} inputRef={codeInput} value={code} invalid={notice?.tone === "danger"} disabled={phase === "signing"} onChange={setCode} />
+                  {phase === "requesting" ? (
+                    <p className="sign-card__muted" role="status">
+                      {t("sign.card.requesting_code")}
+                    </p>
+                  ) : null}
                   {challenge?.delivered_to === "telegram" ? <p className="sign-card__muted">{t("sign.card.code_in_telegram")}</p> : null}
-                  {challenge ? <p className="sign-card__muted">{t("sign.card.code_expires", { time: formatTime(challenge.expires_at) })}</p> : null}
-                  <button type="submit" className="button button--sign button--wide" disabled={phase === "signing" || code.length < 4} aria-busy={phase === "signing"}>
+                  {challenge && phase !== "requesting" ? <p className="sign-card__muted">{t("sign.card.code_expires", { time: formatTime(challenge.expires_at) })}</p> : null}
+                  <button type="submit" className="button button--sign button--wide" disabled={phase !== "code" || code.length < 4} aria-busy={phase === "signing"}>
                     {phase === "signing" ? t("sign.card.signing") : signLabel(d)}
                   </button>
                 </>
               )}
               <div className="sign-card__secondary">
                 {spent ? null : (
-                  <button type="button" className="button button--text" disabled={phase === "signing"} onClick={() => void requestCode()}>
+                  <button type="button" className="button button--text" disabled={phase !== "code"} onClick={() => void requestCode()}>
                     {t("sign.code_step.resend")}
                   </button>
                 )}
                 <button
                   type="button"
                   className="button button--text"
-                  disabled={phase === "signing"}
+                  disabled={phase !== "code"}
                   onClick={() => {
                     setPhase("idle");
                     expectPhone(0);
@@ -914,11 +1025,11 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
 
           {notice && !spent ? <NoticeLine notice={notice} onCheck={() => void reloadAfterChange()} /> : null}
 
-          {stopFirst ? null : cancelDialog}
+          {stopFirst || (narrow && phase === "idle") ? null : cancelDialog}
         </div>
       </div>
       {stopShown && !stopFirst ? stopBlock : null}
-      {!stopFirst && narrow && (phase === "idle" || phase === "requesting") ? actions : null}
+      {!stopFirst && narrow && phase === "idle" ? (confirmCancel ? <div className="sign-card__actions sign-card__sticky">{cancelDialog}</div> : actions) : null}
     </section>
   );
 }

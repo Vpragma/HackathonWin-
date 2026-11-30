@@ -6,7 +6,7 @@ import type { JournalEvent } from "../contracts/journal";
 import { BankText } from "../components/BankText";
 import { useNarrow } from "../components/useNarrow";
 import { useSession } from "../session/SessionProvider";
-import { hasText, t } from "../texts";
+import { hasAgentText, hasText, t, tAgent, type AgentTextKey } from "../texts";
 
 type Load<T> = { status: "loading" } | { status: "missing" } | { status: "error" } | { status: "ready"; value: T };
 
@@ -47,6 +47,23 @@ function later(first: string, iso: string): string {
   return ms < 1000 ? t("v6.later_ms", { ms: String(Math.max(0, Math.round(ms))) }) : t("v6.later_s", { s: (ms / 1000).toFixed(1).replace(".", ",") });
 }
 
+/** Имя операции словами: «get_balances» → «Остатки по счетам»; незнакомое — пусто. */
+function toolTitle(name: string): string {
+  const key = `operations.${name}.title`;
+  return hasAgentText(key) ? tAgent(key as AgentTextKey) : "";
+}
+
+const TOOL = /\b[a-z]+(?:_[a-z0-9]+)+\b/g;
+/** Служебная запись: «id=acc_1, kind=current», JSON — человеку её не показываем. */
+const RAW = /(?:^|[\s,(;])[a-z_]+=\S|^\s*(?:\{|\[(?![A-ZА-ЯЁ_]+_\d+\]))/;
+
+/** Строка журнала для человека: служебное убрано, операции названы словами. Сырьё целиком — по «Показать как есть». */
+export function humanBrief(brief: string): string {
+  if (RAW.test(brief)) return "";
+  const words = brief.replace(TOOL, (name) => toolTitle(name) || "…");
+  return /^[\s…,:;.]*$/.test(words) ? "" : words;
+}
+
 const ACTORS = ["all", "user", "agent", "policy", "bank"] as const;
 type ActorFilter = (typeof ACTORS)[number];
 
@@ -68,6 +85,7 @@ export function TraceJournal({ traceId }: { traceId: string }) {
   const [integrity, setIntegrity] = useState<JournalIntegrity | null>(null);
   const [checking, setChecking] = useState(false);
   const narrow = useNarrow();
+  const [raw, setRaw] = useState(false);
 
   // «Проверить целостность» (docs/15, раздел 3): вся цепочка отпечатков и сверка с якорями — одной строкой
   async function verify() {
@@ -117,7 +135,7 @@ export function TraceJournal({ traceId }: { traceId: string }) {
           {t("journal.export")}
         </button>
         <button type="button" className="button button--secondary" onClick={() => void verify()} aria-busy={checking}>
-          {t("journal.verify")}
+          {t(checking ? "v6.verifying" : "journal.verify")}
         </button>
       </div>
       {integrity ? (
@@ -137,10 +155,12 @@ export function TraceJournal({ traceId }: { traceId: string }) {
       {state.status === "ready" ? (
         state.value.length === 0 ? (
           <p className="empty">{t("journal.empty")}</p>
-        ) : narrow ? (
+        ) : shown(state.value).length === 0 ? (
+          <p className="empty">{t("v6.none_by_filter")}</p>
+        ) : narrow && !raw ? (
           <ol className="journal__list">
             {shown(state.value).map((e) => {
-              const brief = e.event === "bank_response" && (e.result_brief ?? "ok") === "ok" ? "" : stateWord(e.result_brief ?? "");
+              const brief = e.event === "bank_response" && (e.result_brief ?? "ok") === "ok" ? "" : humanBrief(stateWord(e.result_brief ?? ""));
               return (
                 <li key={e.event_id} className="journal__item" data-actor={e.actor} data-event-status={e.status ?? "ok"}>
                   <p className="journal__line">
@@ -195,6 +215,11 @@ export function TraceJournal({ traceId }: { traceId: string }) {
           </table>
         )
       ) : null}
+      {narrow && state.status === "ready" && state.value.length ? (
+        <button type="button" className="sheet__go" aria-expanded={raw} onClick={() => setRaw((v) => !v)}>
+          {t(raw ? "v6.raw_hide" : "v6.raw_show")}
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -237,6 +262,7 @@ export function ModelView({ traceId, said }: { traceId: string; said?: string })
   const trace = useLoad<JournalEvent[]>(() => api.agent.getTrace(token, traceId), [api, token, traceId]);
   const safe = trace.status === "ready" ? (trace.value.find((e) => e.event === "user_message")?.result_brief ?? "") : "";
   const none = state.status === "ready" && state.value.length === 0;
+  const [raw, setRaw] = useState(false);
 
   if (narrow && none)
     // модель не вызывалась — показывать нечего, кроме главного: что она увидела бы вместо имён
@@ -269,7 +295,8 @@ export function ModelView({ traceId, said }: { traceId: string; said?: string })
       {state.status === "loading" ? <p role="status">{t("a11y.loading")}</p> : null}
       {state.status === "missing" || state.status === "error" ? <p className="empty">{t("journal.empty")}</p> : null}
       {state.status === "ready" && state.value.length === 0 ? <p className="empty">{t("model_view.empty")}</p> : null}
-      {state.status === "ready"
+      {state.status === "ready" && narrow ? state.value.map((x) => <ExchangeShort key={x.event_id} x={x} raw={raw} />) : null}
+      {state.status === "ready" && (!narrow || raw)
         ? state.value.map((x) => (
             <section key={x.event_id} className="model-view__call">
               <h3 className="faults__title">{word("model_view.purpose", x.purpose)}</h3>
@@ -325,6 +352,51 @@ export function ModelView({ traceId, said }: { traceId: string; said?: string })
         : null}
       <p className="model-view__meta">{t("model_view.labels_note")}</p>
       <p className="model-view__meta">{t("model_view.system_hidden")}</p>
+      {narrow && state.status === "ready" ? (
+        <button type="button" className="sheet__go" aria-expanded={raw} onClick={() => setRaw((v) => !v)}>
+          {t(raw ? "v6.raw_hide" : "v6.raw_show")}
+        </button>
+      ) : null}
     </div>
+  );
+}
+
+/** Обращение к модели для человека: что она прочитала и что выбрала. Служебные имена и поля — только в «Показать как есть». */
+function ExchangeShort({ x, raw }: { x: LlmExchange; raw: boolean }) {
+  if (raw) return null;
+  const said = (x.messages ?? []).filter((m) => m.role === "user" && (m.text ?? "").trim() && !RAW.test(m.text ?? ""));
+  const bank = (x.messages ?? []).some((m) => m.role === "tool" || RAW.test(m.text ?? ""));
+  const chosen = (x.response_tool_calls ?? []).map((c) => toolTitle(String((c as { name?: unknown }).name ?? ""))).filter(Boolean);
+  const replay = /^запись (\S+):/.exec(x.model ?? "")?.[1];
+  return (
+    <section className="model-view__call">
+      <h3 className="faults__title">{word("model_view.purpose", x.purpose)}</h3>
+      {replay ? (
+        <p className="model-view__replay" role="note">
+          {t("model_view.replayed", { date: replay })}
+        </p>
+      ) : null}
+      {said.map((m, i) => (
+        <div key={i} className="model-view__msg" data-role={m.role}>
+          <p className="model-view__role">{word("model_view.roles", m.role)}</p>
+          <p className="model-view__text">
+            <Labelled text={m.text ?? ""} />
+          </p>
+        </div>
+      ))}
+      {bank ? <p className="model-view__meta">{t("v6.bank_data")}</p> : null}
+      {x.tools?.length ? <p className="model-view__meta">{t("v6.model_tools", { count: String(x.tools.length) })}</p> : null}
+      {x.response_text || chosen.length ? (
+        <div className="model-view__msg" data-role="assistant">
+          <p className="model-view__role">{t("model_view.response")}</p>
+          {x.response_text && !RAW.test(x.response_text) ? (
+            <p className="model-view__text">
+              <Labelled text={x.response_text} />
+            </p>
+          ) : null}
+          {chosen.length ? <p className="model-view__text">{t("v6.model_chose", { list: chosen.join(", ") })}</p> : null}
+        </div>
+      ) : null}
+    </section>
   );
 }

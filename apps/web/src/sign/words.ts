@@ -7,7 +7,7 @@ type Named = Pick<Document, "type"> & { title?: string | null; details?: unknown
 
 const FORMS = ["nom", "gen", "dat", "acc"] as const;
 type Gender = "m" | "f" | "n";
-type Agree = "unsigned" | "signed" | "sent" | "cancelled" | "rejected";
+type Agree = "unsigned" | "signed" | "sent" | "cancelled" | "rejected" | "replaced";
 
 function entry(doc: Named): string {
   const title = (doc.title ?? "").toLowerCase();
@@ -27,16 +27,19 @@ export interface DocWord {
   gen: string;
   dat: string;
   acc: string;
+  ins: string;
   gender: Gender;
   /** «Заявка» — с заглавной, для начала фразы. */
   cap: string;
 }
 
-/** «заявка», «заявки», «заявке», «заявку»: вид документа словом, во всех формах. */
+const capital = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
+
+/** «заявка», «заявки», «заявке», «заявку», «заявкой»: вид документа словом, во всех формах. */
 export function docWord(doc: Named): DocWord {
   const parts = entry(doc).split("|");
   const [nom, gen, dat, acc] = FORMS.map((_, i) => parts[i] ?? parts[0]);
-  return { nom, gen, dat, acc, gender: (parts[4] as Gender) ?? "m", cap: nom.charAt(0).toUpperCase() + nom.slice(1) };
+  return { nom, gen, dat, acc, ins: parts[5] ?? nom, gender: (parts[4] as Gender) ?? "m", cap: capital(nom) };
 }
 
 /** «не подписана», «передано»: слово, согласованное с родом документа. */
@@ -47,5 +50,18 @@ export function agree(doc: Named, word: Agree): string {
 /** Подстановки для текстов экрана. */
 export function docValues(doc: Named): Record<string, string> {
   const w = docWord(doc);
-  return { doc: w.nom, doc_cap: w.cap, doc_gen: w.gen, doc_dat: w.dat, doc_acc: w.acc, unsigned: agree(doc, "unsigned"), signed: agree(doc, "signed"), sent: agree(doc, "sent"), cancelled: agree(doc, "cancelled") };
+  return {
+    doc: w.nom,
+    doc_cap: w.cap,
+    doc_gen: w.gen,
+    doc_dat: w.dat,
+    doc_acc: w.acc,
+    doc_ins: w.ins,
+    unsigned: agree(doc, "unsigned"),
+    signed: agree(doc, "signed"),
+    sent: agree(doc, "sent"),
+    cancelled: agree(doc, "cancelled"),
+    rejected: agree(doc, "rejected"),
+    replaced_cap: capital(agree(doc, "replaced")),
+  };
 }
