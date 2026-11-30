@@ -23,8 +23,11 @@ import os
 import re
 import shutil
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -86,6 +89,10 @@ WEB_SITE_SCRIPT = "test:site"
 # Предел шага бережёт от зависания, а не от медленной машины. Весь apps/agent идёт одним шагом, и прежних 20 минут
 # на занятом компьютере ему не хватает: проверка падала бы по тайм-ауту без единого красного теста.
 PYTEST_LIMIT = 5400
+# Тяжёлые шаги (pytest, граница безопасности, сценарии) идут одновременно, состав проверок тот же: одним процессом
+# полная проверка занимала около двух часов. Интерфейс — после них: браузерные проверки чувствительны к занятой машине.
+JOBS = max(1, min(6, (os.cpu_count() or 2) - 2))
+SHARDED = {"apps/agent": 5}  # самый большой каталог тестов делится по файлам на столько частей
 EVALS_LIMIT = 5400
 WEB_LIMIT = 1800
 
@@ -298,6 +305,23 @@ class Checker:
         self.python, self.has_venv = hw.tools_python()
         self.env = hw.base_env({"AGENT_LLM_PROVIDER": "stub", "CI": "1"})
         self._modules: dict[str, bool] = {}
+        self._later: list[tuple[str, Callable[[], StepResult]]] | None = None  # собираем шаги, чтобы пустить вместе
+        self._lock = threading.Lock()
+
+    @contextmanager
+    def together(self) -> Iterator[None]:
+        """Шаги внутри блока пускаются одновременно (не больше JOBS), итог каждого печатается по готовности."""
+        if JOBS < 2:
+            yield
+            return
+        self._later = []
+        try:
+            yield
+        finally:
+            steps, self._later = self._later, None
+            with ThreadPoolExecutor(max_workers=JOBS) as pool:
+                for job in [pool.submit(self._run_step, name, fn) for name, fn in steps]:
+                    job.result()
 
     # Вывод
     def record(self, res: StepResult) -> None:
@@ -317,13 +341,20 @@ class Checker:
         return StepResult("FAIL" if self.strict else "SKIP", name, note)
 
     def timed(self, name: str, fn: Callable[[], StepResult]) -> None:
+        if self._later is not None:
+            self._later.append((name, fn))
+            return
+        self._run_step(name, fn)
+
+    def _run_step(self, name: str, fn: Callable[[], StepResult]) -> None:
         start = time.monotonic()
         try:
             res = fn()
         except Exception as exc:  # шаг проверки упал сам — это ошибка проверки, а не повод молчать
             res = StepResult("FAIL", name, f"шаг проверки упал: {type(exc).__name__}: {exc}")
         res.seconds = time.monotonic() - start
-        self.record(res)
+        with self._lock:
+            self.record(res)
 
     def has_module(self, module: str) -> bool:
         if module not in self._modules:
@@ -376,6 +407,25 @@ class Checker:
 
             self.timed(title, run)
 
+    def pytest_parts(self, paths: list[str]) -> list[tuple[str, list[str]]]:
+        """Что отдать каждому процессу pytest: каталог целиком или его файлы, разложенные поровну по размеру.
+        Ни один файл тестов не теряется и не повторяется: части — разбиение списка, и это проверяет тест."""
+        parts: list[tuple[str, list[str]]] = []
+        for path in paths:
+            ignores = self.zone.ignores(path)
+            count = SHARDED.get(path, 1) if JOBS > 1 and not ignores else 1
+            files = sorted((ROOT / path).rglob("test_*.py"), key=lambda f: -f.stat().st_size) if count > 1 else []
+            if len(files) < count * 2:
+                parts.append((f"pytest · {path}", [path, *ignores]))
+                continue
+            shares: list[tuple[int, list[str]]] = [(0, []) for _ in range(count)]
+            for f in files:
+                at = min(range(count), key=lambda i: shares[i][0])
+                size, mine = shares[at]
+                shares[at] = (size + f.stat().st_size, [*mine, f.relative_to(ROOT).as_posix()])
+            parts += [(f"pytest · {path} ({i}/{count})", mine) for i, (_, mine) in enumerate(shares, 1)]
+        return parts
+
     def step_pytest(self) -> None:
         paths = self.existing(self.zone.py)
         with_tests = [p for p in paths if has_tests(ROOT / p)]
@@ -389,12 +439,11 @@ class Checker:
             self.record(self.not_ready("pytest", "pytest не установлен в .venv"))
             return
         markers = PYTEST_MARKERS_E2E if self.e2e else PYTEST_MARKERS
-        for path in with_tests:
-            name = f"pytest · {path}"
+        for name, targets in self.pytest_parts(with_tests):
 
-            def run(path: str = path, name: str = name) -> StepResult:
+            def run(targets: list[str] = targets, name: str = name) -> StepResult:
                 # -q уже стоит в pyproject.toml: второй -q спрятал бы итоговую строку «N passed».
-                args = [self.python, "-m", "pytest", path, *self.zone.ignores(path), "-p", "no:cacheprovider"]
+                args = [self.python, "-m", "pytest", *targets, "-p", "no:cacheprovider"]
                 args += ["-m", markers]
                 res = hw.run_capture(args, env=self.env, timeout=PYTEST_LIMIT)
                 if res.code == 0:
@@ -661,13 +710,15 @@ class Checker:
         print(f"Python: {venv_note}; модель: заглушка (AGENT_LLM_PROVIDER=stub)")
         if self.zone.py:
             self.step_ruff()
-            self.step_pytest()
-        if self.zone.security:
-            self.step_security()
+        with self.together():
+            if self.zone.py:
+                self.step_pytest()
+            if self.zone.security:
+                self.step_security()
+            if self.zone.evals:
+                self.step_evals()
         if self.zone.web:
             self.step_web()
-        if self.zone.evals:
-            self.step_evals()
         if self.zone.lang:
             self.step_lang()
             self.step_encoding()

@@ -607,6 +607,7 @@ def _totals_answer(
     directions = _totals_directions(args, ctx.session.message)
     totals: dict[tuple[str, str], Decimal] = {}
     by_category: dict[tuple[str, str, str], Decimal] = {}
+    moved: dict[tuple[str, str], Decimal] = {}  # себе и между своими счетами: не трата и не доход, как на главной
     count = 0
     for txs, _ in found:
         for tx in txs:
@@ -616,6 +617,9 @@ def _totals_answer(
             if tx.counterparty_name:
                 ctx.labeler.label("counterparty", tx.counterparty_name)
             cur = tx.currency.value
+            if tx.spending == "transfer" or (tx.direction == "debit" and tx.spending == "income"):
+                moved[(tx.direction, cur)] = moved.get((tx.direction, cur), Decimal("0")) + tx.amount
+                continue
             totals[(tx.direction, cur)] = totals.get((tx.direction, cur), Decimal("0")) + tx.amount
             key = (tx.direction, cur, tx.category or "other")
             by_category[key] = by_category.get(key, Decimal("0")) + tx.amount
@@ -660,6 +664,12 @@ def _totals_answer(
             result.card_lines.add(line)  # та же строка — в таблице категорий под ответом
             cats.append({"category": name, "amount_text": format_money(value, cur)})
         for_model[f"{direction}_by_category"] = cats
+        for (way, cur), value in sorted(moved.items()):
+            if way == direction and value:
+                fact = ctx.facts.money(texts.label("moved_total"), value, cur, step=ctx.step_id, event=None, source="calc")
+                result.fact_ids.append(fact.id)
+                line = "moved_out" if direction == "debit" else "moved_in"
+                lines.append(texts.t(f"steps.{line}", amount=format_money(value, cur)))
     result.brief = texts.t(
         "operations.search_transactions.brief" if count else "operations.search_transactions.brief_none",
         count=count,

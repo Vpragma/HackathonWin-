@@ -28,6 +28,7 @@
   --p7-on: #10151c;
   --p7-on2: #434f63;
   --p7-field: #ffffff;
+  --p7-field-edge: #6f7c95;
   --p7-desk-rule: #b5c0d2;
   --p7-hole: #8f9db5;
   --p7-ink-on-desk: #1e46b8;
@@ -36,21 +37,27 @@
   --p7-veil: rgb(6 9 14 / 0.55);
 }
 :root[data-theme="dark"] {
-  --p7-paper: #e4e8ee;
-  --p7-text2: #434d5a;
-  --p7-faint: #5a6573;
-  --p7-rule: #b3bcc9;
-  --p7-tint: #d5dce6;
+  --p7-paper: #c6ccd5;
+  --p7-text2: #3a434f;
+  --p7-faint: #4c5663;
+  --p7-rule: #98a2b0;
+  --p7-tint: #b9c0cb;
   --p7-desk: #0e121b;
   --p7-on: #eef1f6;
   --p7-on2: #a6afbd;
-  --p7-field: #1c222d;
+  --p7-field: #232b39;
   --p7-ok-on-desk: #5fcf8c;
   --p7-desk-rule: #333c4b;
   --p7-hole: #0e121b;
   --p7-ink-on-desk: #3a66e0;
   --p7-accent-text: #9db8ff;
   --p7-shadow: 0 14px 44px rgb(0 0 0 / 0.5);
+  --p7-text: #0a0d12;
+  --p7-ok: #11602f;
+  --p7-red: #a3221a;
+  --p7-field-edge: #647189;
+  --p7-ink: #1b40aa;
+  --p7-ink-deep: #153287;
 }
 :root[data-bank="b"] {
   --p7-ink: #8f4216;
@@ -63,17 +70,20 @@
   --p7-hole: #b39c88;
   --p7-ink-on-desk: #8f4216;
   --p7-accent-text: #8f4216;
+  --p7-field-edge: #8d7a69;
 }
 :root[data-bank="b"][data-theme="dark"] {
-  --p7-tint: #e3dcd5;
+  --p7-tint: #c9bfb5;
   --p7-desk: #16110d;
   --p7-on: #f5f0eb;
   --p7-on2: #b8aca2;
-  --p7-field: #261d17;
+  --p7-field: #2e241c;
   --p7-desk-rule: #43362c;
   --p7-hole: #16110d;
   --p7-ink-on-desk: #b25a26;
   --p7-accent-text: #f0b48c;
+  --p7-ink: #803a12;
+  --p7-field-edge: #7a6759;
 }
 
 /* Шкала и прежние имена токенов: нынешние экраны берут новые краски, шрифт и углы без переделки разметки. */
@@ -337,6 +347,84 @@
   --color-amount-in: var(--color-ok);
   --color-amount-out: var(--color-text);
   color: var(--p7-text);
+}
+
+/* Тёмная тема: бумага приглушена, поэтому прежние краски на ней темнее (посчитано: текст ≥ 4,5 на бумаге и на подложке). */
+:root[data-theme="dark"] .p7,
+:root[data-theme="dark"] .p7-scope,
+:root[data-theme="dark"] .sheet__box,
+:root[data-theme="dark"] .client-menu__panel,
+:root[data-theme="dark"] .bank-switch__menu,
+:root[data-theme="dark"] .login__box,
+:root[data-theme="dark"] .adm-people,
+:root[data-theme="dark"] .adm-panel,
+:root[data-theme="dark"] .adm-stat,
+:root[data-theme="dark"] .adm-list,
+:root[data-theme="dark"] .adm-sheet,
+:root[data-theme="dark"] .adm-stop {
+  --color-disabled: #484f5b;
+  --color-signal: #704300;
+  --color-signal-strong: #704302;
+  --color-attention: #704300;
+  --color-signal-surface: #d6c9bc;
+  --color-signal-border: #866c52;
+  --color-ok-surface: #bccfc0;
+  --color-success-surface: #bccfc0;
+  --color-warn: #684705;
+  --color-warn-surface: #d5c7b5;
+  --color-danger-surface: #d5c5c4;
+  --color-info: #044f8a;
+  --color-info-surface: #c1cbd5;
+  --color-neutral: #484f5a;
+  --color-source: #656f82;
+  --color-source-surface: #d6c9bc;
+  --cat-suppliers: #1c73c4;
+  --cat-suppliers-ink: #104f8c;
+  --cat-suppliers-surface: #bbc8d4;
+  --cat-rent-ink: #3c439b;
+  --cat-rent-surface: #c2c4d4;
+  --cat-taxes: #9a640e;
+  --cat-taxes-ink: #6a450a;
+  --cat-taxes-surface: #d3c8b4;
+  --cat-ads: #9a640e;
+  --cat-ads-ink: #6a450a;
+  --cat-ads-surface: #d3c8b4;
+  --cat-fuel: #2e6cdf;
+  --cat-fuel-ink: #1949a3;
+  --cat-fuel-surface: #bcc5d5;
+  --cat-telecom: #2e6cdf;
+  --cat-telecom-ink: #1949a3;
+  --cat-telecom-surface: #bcc5d5;
+  --cat-groceries: #616f8a;
+  --cat-groceries-ink: #414d66;
+  --cat-groceries-surface: #c1c6ce;
+  --cat-transport: #616f8a;
+  --cat-transport-ink: #414d66;
+  --cat-transport-surface: #c1c6ce;
+  --cat-travel: #0d7a96;
+  --cat-travel-ink: #085367;
+  --cat-travel-surface: #b5cbd1;
+  --cat-credit: #0d7a96;
+  --cat-credit-ink: #085367;
+  --cat-credit-surface: #b5cbd1;
+  --cat-salary: #0f7e70;
+  --cat-salary-ink: #09564d;
+  --cat-salary-surface: #b6ccc9;
+  --cat-cafe: #9e6206;
+  --cat-cafe-ink: #6c450a;
+  --cat-cafe-surface: #d5c9b3;
+  --cat-cash: #9e6206;
+  --cat-cash-ink: #6c450a;
+  --cat-cash-surface: #d5c9b3;
+  --cat-fees-ink: #434f64;
+  --cat-fees-surface: #c8cbcf;
+  --cat-other-ink: #434f64;
+  --cat-other-surface: #c8cbcf;
+  --cat-none-ink: #434f64;
+  --cat-none-surface: #c8cbcf;
+  --cat-transfer-ink: #434f64;
+  --cat-transfer-surface: #c8cbcf;
+  --cat-income-surface: #bccfc0;
 }
 @media (min-width: 1024px) {
   :root[data-theme] {

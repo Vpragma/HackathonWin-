@@ -37,6 +37,7 @@ export function FraudStop({
   amount,
   currency,
   confirming = false,
+  onCallHuman,
   onCancel,
   onAnswer,
   onReleased,
@@ -57,6 +58,8 @@ export function FraudStop({
   currency?: string;
   /** Открыт вопрос «Отменить?»: свои кнопки убраны, на их месте — ответы на него. */
   confirming?: boolean;
+  /** Позвать сотрудника банка — вторая кнопка. */
+  onCallHuman?: () => void;
   onCancel: () => void;
   onAnswer: (answer: "nobody" | "someone") => Promise<void>;
   onReleased: () => void;
@@ -93,6 +96,8 @@ export function FraudStop({
   const codes = signals.map((x) => x.code);
   const shown = allSignals ? signals : signals.slice(0, FIRST_SIGNALS);
   const order = t(`v7_sign.stop_orders.${orderOf(codes)}`);
+  // совет начинается с того же приказа («Положите трубку и позвоните…») — второй раз его не повторяем
+  const advice = fraud.advice?.startsWith(order) ? fraud.advice.slice(order.length).trim() : fraud.advice;
   const acts = !acknowledged && !confirming;
 
   if (acknowledged)
@@ -125,8 +130,11 @@ export function FraudStop({
           <PenMark size={24} />
           <span>{t("v7_sign.stopped", { ...words, doc_number: number })}</span>
         </p>
-        <p className="fraud-stop__order">{order}</p>
-        {codes.includes("safe_account") ? <p className="fraud-stop__lead">{t("v7_sign.bank_never")}</p> : fraud.scheme ? <p className="fraud-stop__lead">{fraud.scheme}</p> : null}
+        {/* приказ и совет — одной фразой: «Положите трубку и позвоните в банк по номеру на карте.» */}
+        <p className="fraud-stop__todo">
+          <span className="fraud-stop__order">{order}</span>
+          {advice ? <> <span className="fraud-stop__call">{advice}</span></> : null}
+        </p>
       </div>
 
       {acts && !asking ? (
@@ -134,6 +142,11 @@ export function FraudStop({
           <button type="button" className="button button--primary button--danger" onClick={onCancel}>
             {t("actions.cancel_doc", words)}
           </button>
+          {onCallHuman ? (
+            <button type="button" className="button button--secondary" onClick={onCallHuman}>
+              {t("v7_sign.call_human")}
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -166,6 +179,7 @@ export function FraudStop({
           {purpose ? (
             <p className="fraud-stop__purpose">
               <BankText value={purpose} />
+              <span className="fraud-stop__from">{t("v7_sign.purpose_past")}</span>
             </p>
           ) : null}
         </div>
@@ -176,7 +190,7 @@ export function FraudStop({
         <h4 className="fraud-stop__title" id={titleId}>
           {t(payment ? "sign.fraud.title" : "sign.fraud.title_card")}
         </h4>
-        {fraud.advice ? <p className="fraud-stop__advice">{fraud.advice}</p> : null}
+        {codes.includes("safe_account") ? <p className="fraud-stop__lead">{t("v7_sign.bank_never")}</p> : fraud.scheme ? <p className="fraud-stop__lead">{fraud.scheme}</p> : null}
         <ul className="fraud-stop__signals" aria-label={t("sign.fraud.signals")}>
           {shown.map((s) => (
             <li key={s.code}>{s.text}</li>
