@@ -85,7 +85,30 @@ def _check(code: str, result: str, fact_ids: list[str] | None = None, **values: 
     return Check(code=code, result=base, text=text, fact_ids=fact_ids or [], source="policy")  # type: ignore[arg-type]
 
 
+async def _own_payee(ctx: OpContext, raw: str | None, chosen: str) -> str:
+    """Ответ на вопрос «кому?» относится к одному платежу. У вызова свой получатель, и человек назвал его в той же фразе
+    рядом с другим, — платим ему, а не выбранному для соседнего платежа (круг проверяющих 3, А2)."""
+    from apps.agent.core import payees
+
+    value = ctx.labeler.unmask_text(raw or "").strip()
+    known = ctx.session.known.get(value)
+    value = known[0].id if known is not None else value
+    if not value or value == chosen:
+        return chosen
+    try:
+        found = payees.mentions(ctx.session.message or "", await ctx.gw.directory())
+    except BankError:
+        return chosen
+    named = {c.id for m in found for c in m.cps}
+    return value if value in named and chosen in named else chosen
+
+
 async def _resolve_counterparty(ctx: OpContext, raw: str | None) -> Counterparty | OpResult:
+    if (chosen := ctx.session.resolved.get("counterparty_id")) and raw:
+        own = await _own_payee(ctx, raw, str(chosen))
+        if own != chosen:
+            ctx.session.resolved = {k: v for k, v in ctx.session.resolved.items() if k != "counterparty_id"}
+            raw = own
     value = ctx.session.resolved.get("counterparty_id") or raw or ctx.session.last_counterparty_id
     # вариант из вопроса, ссылка или получатель прошлого хода — точно номер; из аргумента модели — номер, имя или УНП
     sure = bool(ctx.session.resolved.get("counterparty_id")) or not raw
@@ -961,13 +984,24 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         # слов человека нет вовсе (операцию вызвали напрямую, не из чата) — сверять не с чем, назначение берём
         if not human or _purpose_from_human(said, human, cp.name):
             purpose = _no_command(said, cp) if human else said
-        elif own := _purpose_in_words(ctx.session.message):
+        elif invoice is None and (own := _purpose_in_words(ctx.session.message)):
             # модель пересказала по-своему («за свет» → «электроэнергия») — в документ идут слова человека
             purpose = texts.t("purpose_templates.from_words", words=own)
         else:
             ctx.log.emit("policy_check", "policy", tool="purpose_from_user", step=ctx.step_id, status="warning",
                          error_code="PURPOSE_NOT_FROM_USER", input={"field": "purpose"},
                          result_brief="назначения нет в словах человека — спрашиваем")  # fmt: skip
+    if not purpose and invoice is not None and (args.invoice_number or args.invoice_id):
+        # платим по счёту: назначение — его номер и дата, а не слово из фразы о соседнем платеже (круг 3, А6)
+        purpose = texts.t(
+            "purpose_templates.invoice", invoice_number=invoice.number, invoice_date=format_date(invoice.issued_at)
+        )
+        result.assumptions.append(
+            Assumption(
+                kind="other",
+                text=texts.t("assumptions.purpose_from_invoice", invoice_number=invoice.number, purpose=purpose),
+            )
+        )
     if not purpose:
         # «это за кромку», «оплатить интернет фирме…»: за что платёж, человек уже сказал — не переспрашиваем
         mine = [m for m in (ctx.session.human_messages or [])[-4:] if m] or [ctx.session.message]

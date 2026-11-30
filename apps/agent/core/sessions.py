@@ -59,6 +59,9 @@ class PendingClarification:
     # с какими аргументами была вызвана операция, которая задала вопрос: после ответа код вызовет её так же
     call_args: dict[str, Any] | None = None
     attachment_id: str | None = None  # файл реплики, по которому задан вопрос: после ответа он снова при деле
+    # несколько платежей одной фразы (core/several.py): все они и о каком из них вопрос — ответ относится только к нему
+    plan: list[dict[str, Any]] | None = None
+    plan_at: int = -1
 
 
 @dataclass

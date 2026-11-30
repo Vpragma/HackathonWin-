@@ -681,6 +681,18 @@
     "done": "Документ № {doc_number} подписывать уже не нужно: его статус — «{status}», {date}.",
     "held": "Документ № {doc_number} на паузе: подписать его можно после ответа на вопрос в карточке."
   },
+  "several": {
+    "_about": "Несколько платежей в одной фразе (apps/agent/core/several.py): вопрос — об одном, с суммой и «за что».",
+    "who": "{what}: кому? Подходят несколько получателей «{said}».",
+    "why": "Вопрос только об этом платеже: остальные из вашей фразы готовлю по вашим словам.",
+    "what": "{amount} за {purpose}",
+    "what_for": "Платёж за {purpose}",
+    "invoice": "счёт № {invoice_number} на {amount}",
+    "invoice_of": "Счёт «{said}»",
+    "payment": "{amount}, {counterparty}",
+    "about": "{payment}. {question}",
+    "no_invoices": "Неоплаченных счетов получателя {counterparty} нет."
+  },
   "second": {
     "_about": "Два документа одной репликой (apps/agent/core/second.py).",
     "ready": "Документов готово: {count}, осталось подписать каждый.",

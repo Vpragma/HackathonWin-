@@ -165,6 +165,7 @@ def intent_word(amount: Any, text: str) -> str:
 
 # строки об остатке и о том, на что его хватит, посчитаны по одному документу: рядом с двумя они противоречат друг другу
 REST_RE = re.compile(r"(?:На счёте останется|Своих денег (?:не )?останется)[^\n]*$")
+WARN_RE = re.compile(r"(?:Проверка получателя|Похоже|Столько же|В этом месяце|За [а-я]+ \d{4} вы|Такой же|Такой черновик|Регулярный платёж|Обратите внимание)")
 SINGLE_RE = re.compile(r"^(?:Хватит и на «|На «[^»]+» \()")
 
 
@@ -181,6 +182,7 @@ async def _several_drafts(run: Run) -> None:
     from apps.agent.tools.wave2.common import rest_text
 
     docs = [d for d, _ in run.drafts]
+    warned: dict[str, list[str]] = {}
     tails: list[str] = []
     at = 0
     for block, op in zip(run.summary_blocks, run.summary_block_ops, strict=False):
@@ -191,7 +193,8 @@ async def _several_drafts(run: Run) -> None:
             at += 1
             rest = [x for line in block if (x := REST_RE.sub("", line).strip()) and not SINGLE_RE.match(line)]
             rest = [texts.t("second.numbered", doc_number=number, text=x[:1].lower() + x[1:]) if x.startswith("Сумма") else x for x in rest]
-            tails += rest
+            warned[number] = [x for x in rest if WARN_RE.match(x)]
+            tails += [x for x in rest if not WARN_RE.match(x)]
         else:
             tails += block
     lead = texts.t("second.ready", count=len(docs))
@@ -214,7 +217,9 @@ async def _several_drafts(run: Run) -> None:
                 run.facts.money(texts.label("available_after"), after, currency, step=None, event=None, source="calc")
             rest = rest_text(after, currency, overdraft)
             lead += " " + texts.t("second.together", total=format_money(total, currency), rest=rest)
-    run.summary_lines = [lead, *[_short(d) for d in docs], *dict.fromkeys(tails)]
+    # предупреждение — рядом со своим документом: под общим списком не видно, к какому оно относится
+    heads = [". ".join([_short(d), *[x.rstrip(".") for x in warned.get(d.number, [])]]) for d in docs]
+    run.summary_lines = [lead, *heads, *dict.fromkeys(tails)]
 
 
 def _account(doc: Any) -> str | None:
@@ -235,13 +240,13 @@ async def finish(orch: Orchestrator, run: Run) -> None:
     """После хода: вопросы этой же реплики, на которые ещё не ответили, — чтением. Вопрос, ошибка, отказ — не трогаем."""
     if run.error is not None or run.refusal is not None or run.clarification is not None or run.gave_up:
         return
-    if run.qa or run.direct is not None or run.request.option_id or not run.steps or run.view.attachment is not None:
-        return
-    text = run.raw_message or run.message
     if len(run.drafts) >= 2 and len(run.summary_blocks) >= 2:
         # два документа — оба в первых строках: иначе второй уходит в «Подробнее», и человек думает, что готов один
         await _several_drafts(run)
         run.keep_template = True
+    if run.qa or run.direct is not None or run.request.option_id or not run.steps or run.view.attachment is not None:
+        return
+    text = run.raw_message or run.message
     calls = asks(text)
     if not calls:
         return
