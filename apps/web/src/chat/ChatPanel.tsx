@@ -56,6 +56,9 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
   // Новая реплика — видна без прокрутки руками. Пока человек у нижнего края, лента держится за ним и когда
   // ответ дорастает: пришли шаги, загрузилась карточка подписи, раскрылся путь документа.
   const stick = useRef(true);
+  // идёт разговор с сотрудником — у нижнего края стоят его слова, а не начало прошлого ответа
+  const staff = useRef(false);
+  staff.current = human.state.status === "waiting" || human.state.status === "active";
   const inner = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = feed.current;
@@ -85,7 +88,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
       const turnsNow = content.querySelectorAll<HTMLElement>(":scope > .turn");
       const lastTurn = turnsNow[turnsNow.length - 1];
       const bottom = el.scrollHeight - el.clientHeight;
-      if (!lastTurn) {
+      if (!lastTurn || staff.current) {
         el.scrollTop = bottom;
         return;
       }
@@ -102,6 +105,13 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
       observer.disconnect();
     };
   }, [empty]);
+
+  useEffect(() => {
+    const el = feed.current;
+    if (!el || !staff.current) return;
+    stick.current = true;
+    el.scrollTop = el.scrollHeight;
+  }, [human.state.status, human.state.messages.length]);
 
   function submit(e: FormEvent) {
     e.preventDefault();

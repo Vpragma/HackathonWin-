@@ -280,6 +280,14 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
     };
   }, [coding, narrow]);
 
+  // ошибка кода и вопрос об отмене появляются под тем, что уже на экране: показываем их целиком
+  const asked = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!notice && !confirmCancel) return;
+    const timer = setTimeout(() => (confirmCancel ? asked : codeForm).current?.scrollIntoView?.({ block: "nearest" }), 60);
+    return () => clearTimeout(timer);
+  }, [notice, confirmCancel]);
+
   // подписали — экран возвращается к карточке с итогом: пока вводили код, остальной разговор был убран
   const card = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -306,18 +314,20 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
       if (err instanceof ApiError) {
         const reason = String(err.details.reason ?? "");
         if (err.code === "SIGNATURE_INVALID") {
-          if (reason === "code_wrong") {
+          const left = Number(err.details.attempts_left ?? 1);
+          if (reason === "code_wrong" && left > 0) {
             setNotice({ tone: "danger", text: t("sign.errors.wrong_code", { ...words, attempts: String(err.details.attempts_left ?? 0) }) });
             setCode("");
             codeInput.current?.focus();
             return;
           }
-          const dead = SPENT_CODE[reason];
+          // последняя попытка не подошла: поле больше ничего не примет — сразу один путь, новый код
+          const dead = SPENT_CODE[reason === "code_wrong" ? "attempts_exceeded" : reason];
           if (dead) {
             setSpent(true);
             expectPhone(0);
             setCode("");
-            setNotice({ tone: reason === "attempts_exceeded" ? "danger" : "warn", text: t(dead, words) });
+            setNotice({ tone: reason === "attempts_exceeded" || reason === "code_wrong" ? "danger" : "warn", text: t(dead, words) });
             return;
           }
           if (reason === "fingerprint_changed") {
@@ -569,7 +579,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
     />
   ) : null;
   const cancelDialog = confirmCancel ? (
-    <div className="confirm" role="alertdialog" aria-labelledby={`${titleId}-cancel`}>
+    <div ref={asked} className="confirm" role="alertdialog" aria-labelledby={`${titleId}-cancel`}>
       <p className="confirm__title" id={`${titleId}-cancel`}>
         {t("sign.result.cancel_confirm_title", docValues(d))}
       </p>
@@ -907,6 +917,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
                     {t("sign.code_step.label")}
                   </label>
                   <CodeCells id={codeId} inputRef={codeInput} value={code} invalid={notice?.tone === "danger"} disabled={phase === "signing"} onChange={setCode} />
+                  {notice ? <NoticeLine notice={notice} onCheck={() => void reloadAfterChange()} /> : null}
                   {phase === "requesting" ? (
                     <p className="sign-card__muted" role="status">
                       {t("sign.card.requesting_code")}
@@ -944,7 +955,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
             </form>
           )}
 
-          {notice && !spent ? <NoticeLine notice={notice} onCheck={() => void reloadAfterChange()} /> : null}
+          {notice && !spent && !coding && phase !== "signing" ? <NoticeLine notice={notice} onCheck={() => void reloadAfterChange()} /> : null}
 
           {stopFirst || (narrow && phase === "idle") ? null : cancelDialog}
         </div>
