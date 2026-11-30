@@ -13,7 +13,7 @@ import http from "node:http";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { transformWithOxc } from "vite";
-import { cacheDir, enterGuest, goTo, openDesk, outDir, pause, startSite, webDir } from "./local-site.mjs";
+import { cacheDir, enterGuest, goTo, on, openDesk, outDir, pause, startSite, webDir } from "./local-site.mjs";
 import { webm } from "./webm.mjs";
 
 const VIEW = { width: 1440, height: 711 }; // окно, в котором идёт показ; в видео оно занимает 1280×632
@@ -165,24 +165,20 @@ class Show {
 
 // --- сцены ------------------------------------------------------------------------------------------------------------
 
-const turns = (page) => page.locator("article.turn");
-const field = (page) => page.getByLabel("Сообщение помощнику").last();
-const card = (page) => page.locator(".sign-card").last();
-
 async function answered(show, page, before, keep = 900) {
-  const turn = turns(page).nth(before);
-  await show.wait(() => turn.and(page.locator("[data-phase='done']")).waitFor({ timeout: 60_000 }), keep);
+  const turn = on.turns(page).nth(before);
+  await show.wait(() => on.answered(turn).waitFor({ timeout: 60_000 }), keep);
   return turn;
 }
 
 /** Написать и отправить, как человек: щёлкнуть в поле, набрать, нажать кнопку. */
 async function ask(show, text, perChar = 42) {
   const page = show.page;
-  const before = await turns(page).count();
-  await show.click(field(page), 120);
+  const before = await on.turns(page).count();
+  await show.click(on.field(page), 120);
   await show.type(text, perChar);
   await show.hold(250);
-  await show.click(page.locator(".composer__send").last(), 100);
+  await show.click(on.send(page), 100);
   return answered(show, page, before);
 }
 
@@ -200,7 +196,7 @@ const SCENES = [
       show.say("login", "Вход гостем — без регистрации и паролей", "Банк учебный: люди, компании и деньги вымышлены. Помощник в этой записи отвечает по правилам, без модели.");
       await show.hold(1900);
       await show.click(world.client.getByRole("button", { name: "Попробовать как гость" }), 100);
-      await show.wait(() => field(world.client).waitFor({ timeout: 40_000 }), 500);
+      await show.wait(() => on.field(world.client).waitFor({ timeout: 40_000 }), 500);
       await show.wait(() => pause(900), 300);
       show.say("home", "Помощник встречает делом", "Что ждёт подписи, сколько на счёте, куда ушли деньги в ноябре — до первого вопроса.");
       await show.hold(2600);
@@ -211,36 +207,34 @@ const SCENES = [
     async run(show, world) {
       const page = world.client;
       show.say("voice", "Просьба голосом, обычными словами", "Голос — только ввод текста: слова встают в поле, отправляет их сам человек.");
-      const before = await turns(page).count();
+      const before = await on.turns(page).count();
       await show.click(page.getByRole("button", { name: "Сказать голосом" }).last(), 600);
       const words = PAY.split(" ");
       for (let i = 1; i <= words.length; i++) await show.timed(300, () => hear(page, words.slice(0, i).join(" "), i === words.length));
       await show.hold(700);
       await show.timed(500, () => page.keyboard.press("Escape"));
       await show.hold(1100);
-      await show.click(page.locator(".composer__send").last(), 100);
+      await show.click(on.send(page), 100);
       await answered(show, page, before);
       show.say("card", "Платёж готов: кому, сколько и за что", "Помощник только готовит документ. Операции «отправить деньги» у него нет — подписывает человек.");
       await show.hold(1200);
-      const sign = card(page).getByRole("button", { name: "Подписать платёж" });
-      await show.move(card(page), -60, -40);
+      await show.move(on.card(page), -60, -40);
       await show.hold(2600);
       show.say("code", "Подпись — кодом с телефона", "Код видит только человек: ни помощник, ни модель его не получают. Код действует только для этого документа.");
-      await show.click(sign, 100);
-      const code = card(page).getByLabel("Код из SMS");
-      await show.wait(() => page.locator(".phone__code").last().waitFor({ timeout: 30_000 }), 700);
-      await show.move(page.locator(".phone__code").last());
+      await show.click(on.sign(page), 100);
+      await show.wait(() => on.phoneCode(page).waitFor({ timeout: 30_000 }), 700);
+      await show.move(on.phoneCode(page));
       await show.hold(1500);
-      const digits = ((await page.locator(".phone__code").last().textContent()) ?? "").replace(/\D/g, "");
-      await show.click(code, 150);
+      const digits = ((await on.phoneCode(page).textContent()) ?? "").replace(/\D/g, "");
+      await show.click(on.code(page), 150);
       await show.type(digits, 190);
       await show.hold(400);
-      await show.click(card(page).getByRole("button", { name: "Подписать платёж" }).first(), 100);
-      await show.wait(() => page.locator(".sign-card--done").last().waitFor({ timeout: 40_000 }), 500);
-      await show.wait(() => page.waitForFunction(() => [...document.querySelectorAll(".sign-card--done")].at(-1)?.getAttribute("data-doc-status") === "EXECUTED", null, { timeout: 40_000 }), 900);
+      await show.click(on.sign(page), 100);
+      await show.wait(() => on.signed(page).waitFor({ timeout: 40_000 }), 500);
+      await show.wait(() => page.waitForFunction(() => [...document.querySelectorAll("[data-doc-status]")].at(-1)?.getAttribute("data-doc-status") === "EXECUTED", null, { timeout: 40_000 }), 900);
       show.say("signed", "Подписано: деньги ушли по слову человека", "Создан, подписан, принят, исполнен — каждый шаг со временем. Паспорт платежа объясняет каждое поле.");
-      await show.click(page.getByRole("complementary", { name: "Телефон, демо" }).getByRole("button", { name: /Телефон, демо/ }), 300);
-      await show.move(page.locator(".sign-card--done").last().getByRole("link", { name: /Паспорт/ }).first());
+      await show.click(on.phoneHead(page), 300);
+      await show.move(on.signed(page).getByRole("link", { name: /Паспорт/ }).first());
       await show.hold(2700);
     },
   },
@@ -270,10 +264,10 @@ const SCENES = [
       const page = world.client;
       await fresh(show);
       show.say("fraud", "Антимошенник говорит «стоп»", "«Безопасный счёт» по звонку «из банка» — обман. Кнопки «Подписать» нет, пауза стоит и в самом банке.");
-      const turn = await ask(show, FRAUD, 36);
-      await show.wait(() => page.locator(".fraud-stop").last().waitFor({ timeout: 20_000 }), 400);
-      await show.scroll(turn.locator(".fraud-stop"), "center");
-      const cancel = page.locator(".fraud-stop").last().getByRole("button", { name: "Отменить платёж" });
+      await ask(show, FRAUD, 36);
+      await show.wait(() => on.stop(page).waitFor({ timeout: 20_000 }), 400);
+      await show.scroll(on.stop(page), "center");
+      const cancel = on.stop(page).getByRole("button", { name: "Отменить платёж" });
       await show.move(cancel, 0, -80);
       await show.hold(3300);
       await show.click(cancel, 250);
@@ -290,22 +284,24 @@ const SCENES = [
       show.say("banks", "Один помощник — два разных банка", "Фраза одна, а правила, комиссия, обязательные поля и формат запросов у банков разные.");
       await show.hold(700);
       await show.click(page.getByRole("button", { name: "Заплати 800 за аренду", exact: true }), 100);
-      await show.wait(() => page.locator(".tb-doc").nth(1).waitFor({ timeout: 60_000 }), 900);
-      await show.move(page.locator(".tb-doc").nth(0));
+      const papers = page.getByRole("article", { name: /№/ });
+      await show.wait(() => papers.nth(1).waitFor({ timeout: 60_000 }), 900);
+      await show.move(papers.nth(0));
       await show.hold(1500);
-      await show.move(page.locator(".tb-doc").nth(1));
+      await show.move(papers.nth(1));
       await show.hold(2300);
       show.say("banks-no", "Чего в банке нет, того помощник не обещает", "В Банке Брама депозитов нет: так и сказано, документа не появилось.");
       await show.click(page.getByRole("button", { name: "Положи 1 000 на депозит", exact: true }), 100);
-      await show.wait(() => page.waitForFunction(() => !document.querySelector(".tb-side[aria-busy='true']") && document.body.innerText.includes("депозитов нет"), null, { timeout: 60_000 }), 900);
+      await show.wait(() => page.waitForFunction(() => !document.querySelector("section[aria-busy='true']") && document.body.innerText.includes("депозитов нет"), null, { timeout: 60_000 }), 900);
       await show.move(page.getByText(/депозитов нет/).first());
       await show.hold(2500);
-      const total = (await page.locator(".tb-total").innerText()).replace(/\s+/g, " ");
+      const totalLine = page.getByText(/изменено на \d+ строк/).first();
+      const total = (await totalLine.innerText()).replace(/\s+/g, " ");
       const zero = /изменено на (\d+) строк/.exec(total)?.[1];
       show.say("banks-diff", "Чем банки отличаются — из ответов самих банков", zero === undefined ? total : `Второй банк — только переходник: ядро помощника ради него изменено на ${zero} строк.`);
       await show.click(page.getByRole("tab", { name: "Отличия" }), 500);
       await show.wait(() => page.getByRole("row", { name: /^Депозиты/ }).waitFor({ timeout: 20_000 }), 300);
-      await show.move(page.locator(".tb-total"), -120, 0);
+      await show.move(totalLine, -60, 0);
       await show.hold(2700);
     },
   },
@@ -315,16 +311,17 @@ const SCENES = [
       const page = world.client;
       await show.to("client");
       show.say("human", "Нужен человек — сотрудник приходит в тот же разговор", "Звонить и повторять не надо: сотрудник видит весь разговор.");
+      const asked = world.operator.getByRole("button", { name: /клиент попросил человека/ }).first();
       await ask(show, "Позовите человека", 50);
       await show.hold(1500);
       await show.wait(async () => {
         await world.operator.reload({ waitUntil: "domcontentloaded" });
-        await world.operator.locator(".adm-list .adm-turn").first().waitFor({ timeout: 30_000 });
+        await asked.waitFor({ timeout: 30_000 });
       }, 60);
       await show.to("operator");
       show.say("operator", "Пульт банка: обращение у сотрудника", "Подписать за клиента он не может: у пульта нет ни кода, ни пропуска клиента.");
       await show.hold(600);
-      await show.click(world.operator.locator(".adm-list .adm-turn").first(), 100);
+      await show.click(asked, 100);
       await show.wait(() => world.operator.getByRole("button", { name: "Взять обращение" }).waitFor({ timeout: 20_000 }), 300);
       await show.click(world.operator.getByRole("button", { name: "Взять обращение" }), 100);
       await show.wait(() => world.operator.getByLabel("Ответ клиенту").waitFor({ timeout: 20_000 }), 300);
