@@ -554,6 +554,7 @@
       "signed_line_plain": "{title}",
       "signed_line_fee": "{title}, плата {amount}",
       "no_debit": "Деньги не списываются",
+      "fee_debit": "Плата",
       "stale": "Банк сейчас не отвечает. Показано последнее состояние на {time} — оно могло измениться.",
       "all_fields": "Все реквизиты",
       "code_in_telegram": "Код отправлен в ваш Telegram."

@@ -10,6 +10,7 @@ import type { Document } from "../contracts/bank";
 import { formatDate } from "../format/date";
 import { useShell } from "../shell/ShellContext";
 import { OWN_MOVES } from "../sign/DocDetails";
+import { mainMoney } from "../sign/money";
 import { SignAll } from "../sign/SignAll";
 import { SignatureCard } from "../sign/SignatureCard";
 import { t } from "../texts";
@@ -58,9 +59,9 @@ export function SignQueue() {
             {`№\u00a0${d.number}`}
           </span>
         </span>
-        {d.amount ? (
+        {mainMoney(d) ? (
           <span className="row4__amount">
-            <Money amount={d.total_debit ?? d.amount} currency={d.currency ?? undefined} />
+            <Money amount={mainMoney(d)!.amount} currency={d.currency ?? undefined} />
           </span>
         ) : null}
         <Icon name="chevron-right" size={18} className="row4__go" />
