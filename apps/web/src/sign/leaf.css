@@ -377,6 +377,11 @@
 
 /* окно «телефон»: другая вещь — другой лист; в потоке, ничего не закрывает */
 .app4 > .phone { border-radius: 2px; }
+@media (min-width: 1024px) {
+  /* «телефон» — над полем помощника, по правому краю полей */
+  .app4 > .phone,
+  .app4 > .phone:not([data-open="true"]) { right: var(--d7-r); bottom: calc(var(--d7-bottom) + 76px); }
+}
 @media (max-width: 1023px) {
   .app4:has(.code-entry) > .phone .phone__text,
   .app4:has(.code-entry) > .phone .phone__sender { font-size: 0.875rem; line-height: 1.3; }
@@ -522,6 +527,8 @@
 }
 @media (min-width: 1024px) {
   .app4 .turn.p7-turn[data-sheet]:last-of-type:has(.sign-card[data-stop-first]) :is(.past, .sign-card) { grid-column: 1 / -1; grid-row: 1; max-width: none; }
+  /* «стоп» занимает обе половины до самого поля: слова под ним — слева, под листом, а не под полем помощника */
+  .app4 .turn.p7-turn[data-sheet]:last-of-type:has(.sign-card[data-stop-first]) :is(.assumptions, .turn__foot, .why-details, .answer__sources, .replies) { grid-column: 1; padding-left: 28px; }
   @container leaf (min-width: 900px) {
     .fraud-stop:not([data-acknowledged]) { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 0 56px; }
     .fraud-stop .fraud-stop__order { font-size: 112px; }
