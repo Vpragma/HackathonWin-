@@ -105,7 +105,9 @@ def hide_codes(text: str) -> str:
             piece = rest.pop(0)
             if piece.strip(" \t\n:=—–-.,;!?"):
                 hidden += 1
-                piece = HIDDEN if _LOOKS_SECRET.search(_LABEL.sub("", piece)) else piece
+                bare = _LABEL.sub("", piece)
+                if _LOOKS_SECRET.search(bare) and not _SECRET_WORD.search(bare):  # «коды из SMS» — слово, а не код
+                    piece = HIDDEN
             parts.append(piece)
         at = len(out) - len("".join(rest))
     parts.append(out[at:])
