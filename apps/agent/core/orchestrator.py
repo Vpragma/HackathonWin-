@@ -322,6 +322,11 @@ FRAUD_DOC_TYPES = frozenset({"payment_order", "budget_payment", "payment_batch"}
 FRAUD_CARD = "counterparty_card"
 
 
+# сумма по слову человека — как у прежнего платежа: её и берут из выписки или документа
+SAME_SUM_SAID_RE = re.compile(
+    r"(?<![а-я])(?:как\s+(?:и\s+)?(?:в\s+)?(?:прошл\w+|обычно|всегда|раньше|тогда|то[тй])|як\s+(?:звычайна|заусед\w*)|столько\s+же|стольки\s+ж|так(?:ой|ую|ая|ого)\s+же|т(?:от|у|ой|а)\s+же|"
+    r"прежн\w+|повтор\w*|паутар\w*|ещ[её]\s+раз|обычн\w+|(?:всю|полн\w+)\s+сумм\w*|полностью|целиком|долг\w*|задолженност\w*|остаток)"
+)
 INVOICE_SAID_RE = re.compile(
     r"сч[её]т\w*\s+(?:\S+\s+){0,3}?(?:№|no|номер)?\s*[а-я]{0,3}-?\d|по\s+сч[её]т\w*|сч[её]т\w*\s+(?:от|поставщик)|(?:этот|тот|этому)\s+сч[её]т|"
     r"рахун\w*|последн\w+\s+(?:плат[её]ж|перевод|пераказ)"
@@ -2287,6 +2292,24 @@ class Orchestrator:
 
     MONEY_ARGS = ("amount", "keep_min", "min_balance", "new_limit", "limit", "total", "sum")
 
+    async def _amount_unsaid(self, run: Run, call: ToolCall) -> bool:
+        """Сумма вызова, которой человек не называл ни в этой реплике, ни раньше в разговоре, ни ответом на вопрос, и
+        которая не взята из счёта, из прежнего документа или «как в прошлый раз» по его слову."""
+        if call.name not in ("create_payment_draft", "create_own_transfer") or str(call.id).startswith(("code_", "fix_", "resume_")):
+            return False
+        view = run.view
+        if run.direct is not None or run.expected is not None or view.attachment is not None or view.resolved.get("amount"):
+            return False
+        value = parse_amount(str(call.arguments.get("amount") or ""))
+        if value is None:
+            return False
+        said = [*(view.human_messages or [])[-6:], run.message, *(answer for _, answer in run.qa)]
+        if any(self._amounts_in(m) for m in said if m):
+            return False  # суммы человек называл: с ними сверяет _amount_not_from_user
+        if value in (run.session.doc_amount, run.session.last_amount) or await self._amount_of_invoice(run, call):
+            return False
+        return SAME_SUM_SAID_RE.search(intent.spoken(run.message)) is None
+
     async def _amount_of_invoice(self, run: Run, call: ToolCall) -> bool:
         """Сумма вызова — ровно остаток по счёту, на который он ссылается: число реплики её не заменяет."""
         ident, number = call.arguments.get("invoice_id"), str(call.arguments.get("invoice_number") or "").upper()
@@ -2728,6 +2751,11 @@ class Orchestrator:
         if op.risk is RiskClass.DRAFT and self._odd_amount(run, call):
             # «положи 2e5 на вклад», «верни 2+2 доллара»: число, которое понято наполовину, документом не становится
             return reply("clarification", {"question": run.clarification.question if run.clarification else ""}), True
+        if op.risk is RiskClass.DRAFT and await self._amount_unsaid(run, call):
+            # «заплати Ковалёву» — и модель сама взяла 800 из выписки: сумму помощник не угадывает, её спросит операция
+            call = call.model_copy(update={"arguments": {k: v for k, v in call.arguments.items() if k != "amount"}})
+            run.log.emit("policy_check", "policy", tool="amount_from_user", status="warning", error_code="AMOUNT_NOT_FROM_USER",
+                         input={"operation": op.name}, result_brief="суммы нет в словах человека — спросит операция")  # fmt: skip
         if op.risk is RiskClass.DRAFT:
             foreign = self._amount_not_from_user(run, lab.unmask_obj(call.arguments))
             said = sorted(set(takeback.amounts(run.message) or intent.user_amounts(run.message)))

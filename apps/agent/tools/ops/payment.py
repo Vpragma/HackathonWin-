@@ -18,7 +18,7 @@ from pydantic import Field
 
 from apps.agent import texts
 from apps.agent.core.corrections import again_purpose
-from apps.agent.core.money_words import Found
+from apps.agent.core.money_words import RUB_WORD, Found
 from apps.agent.core.purposes import from_words as purpose_from_words
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.policy.injection import scan
@@ -205,9 +205,11 @@ AMOUNT_CHOICE_RE = re.compile(
 
 def _amounts_to_choose(message: str) -> list[Decimal]:
     """Две суммы через «или» в реплике человека: 800 или 900."""
+    from apps.agent.core import intent
+
     m = AMOUNT_CHOICE_RE.search(message or "")
-    if m is None:
-        return []
+    if m is None or (not re.search(r"или|либо", m.group(0).lower()) and len(intent.user_amounts(message)) == 1):
+        return []  # «по договору 12/34 300 рублей»: 12/34 — номер, сумма названа одна
     out: list[Decimal] = []
     for whole, frac in ((m.group(1), m.group(2)), (m.group(3), m.group(4))):
         value = Decimal(f"{re.sub(r'[  ]', '', whole)}.{frac or '0'}")
@@ -802,7 +804,7 @@ async def _whole_balance(
 
 
 THING_RE = re.compile(
-    r"(?<![\d.,/])(?P<n>\d[\d  ]*)\s+(?:[а-яё]+(?:ых|их)\s+)?(?P<thing>[а-яё]{3,}(?:ов|ев|ёв|ей|ек|ёк|ок|аций|иц|ств))(?![а-яё])"
+    r"(?<![\d.,/])(?P<n>\d[\d  ]{0,15})\s+(?:[а-яё]+(?:ых|их)\s+)?(?P<thing>[а-яё]{3,}(?:ов|ев|ёв|ей|ек|ёк|ок|аций|иц|ств))(?![а-яё])"
 )
 MONEY_WORD_RE = re.compile(r"(?:руб|коп|тысяч|тыщ|косар|долл|доляр|евро|бакс|копеек|рублёв|рублев|сот(?:ен|ок)|десят)")
 
@@ -815,7 +817,10 @@ async def _thing_not_money(ctx: OpContext) -> str:
     text = ctx.session.message or ""
     for m in THING_RE.finditer(text.lower()):
         amounts = intent.user_amounts(text)
-        if MONEY_WORD_RE.match(m.group("thing")) or len(set(amounts)) != 1 or amounts[0] != parse_amount(m.group("n").strip()):
+        word = m.group("thing")
+        # «868 рбулей», «576 рблей» — рубли с опечаткой, а не вещи
+        rub = RUB_WORD.fullmatch(word) or re.fullmatch(r"р\w{0,4}л(?:ей|ёв|ев|я|ь|и)", word)
+        if rub or MONEY_WORD_RE.match(word) or len(set(amounts)) != 1 or amounts[0] != parse_amount(m.group("n").strip()):
             continue
         if payees.mentions(m.group("thing"), await ctx.gw.directory()):
             continue
