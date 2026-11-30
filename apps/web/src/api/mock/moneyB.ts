@@ -25,7 +25,9 @@ export function createMockMoneyApiB(state: MockBankState): MoneyApi {
   return {
     ...base,
     async statement(token, accountId, q) {
-      return { ...(await base.statement(token, accountId, q)), bank_name: "Банк Брама", opening_balance: "0.00" };
+      const st = await base.statement(token, accountId, q);
+      const opening = toKopecks(st.closing_balance) - toKopecks(st.turnover_credit) + toKopecks(st.turnover_debit);
+      return { ...st, bank_name: "Банк Брама", opening_balance: fromKopecks(opening) };
     },
     async spending(token, from, to, groupBy) {
       const list = rows(token).filter((r) => isSpend(r) && r.booked_at >= from && r.booked_at <= to);

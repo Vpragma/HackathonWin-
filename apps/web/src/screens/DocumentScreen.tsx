@@ -1,4 +1,5 @@
 import { Link, useParams } from "react-router";
+import { sectionName } from "../bankb/look";
 import { Icon } from "../components/Icon";
 import { SignatureCard } from "../sign/SignatureCard";
 import { useSession } from "../session/SessionProvider";
@@ -20,7 +21,7 @@ export function DocumentScreen() {
         <p className="page__back">
           <Link to="/documents">
             <Icon name="chevron-right" size={16} className="icon--back" />
-            {t("nav.payments_documents")}
+            {sectionName("/documents", t("nav.payments_documents"))}
           </Link>
         </p>
         <SignatureCard documentId={id} onBankChanged={bankChanged} onAsk={ask} />

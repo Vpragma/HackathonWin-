@@ -5,6 +5,8 @@ import type { Document } from "../contracts/bank";
 import { BankText } from "../components/BankText";
 import { Icon, type IconName } from "../components/Icon";
 import { awaitingHuman } from "../components/BankRail";
+import { sectionsOf } from "../bankb/look";
+import { useBankCaps } from "../bankb/useBankCaps";
 import { Money } from "../components/Money";
 import { useChat } from "../chat/useChat";
 import { useNarrow } from "../components/useNarrow";
@@ -111,6 +113,8 @@ export function Shell() {
     location.pathname === "/" || location.pathname === "/assistant";
   // колонка слева — на компьютере, шапка и три вкладки — на телефоне: в разметке только одно из двух
   const narrow = useNarrow();
+  // разделы — этого банка: имена его, состав — по его возможностям
+  const nav = sectionsOf(NAV, useBankCaps());
 
   const openChat = useCallback(() => {
     if (!onAssistant) navigate("/");
@@ -240,7 +244,7 @@ export function Shell() {
             <nav className="side__group" aria-label={t("nav.main")}>
               <h2 className="side__title">{t("v4.bank_sections")}</h2>
               <ul className="side__nav">
-                {NAV.map((item) => (
+                {nav.map((item) => (
                   <li key={item.to}>
                     <NavLink to={item.to} className="side__link">
                       <span className="side__icon" data-tone={item.tone}>

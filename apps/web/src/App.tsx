@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { lazy, Suspense, type ReactNode } from "react";
 import type { Api } from "./api";
+import { BankPage } from "./bankb/pages";
 import { SessionProvider, useSession } from "./session/SessionProvider";
 import { LoginScreen } from "./screens/LoginScreen";
 import { BankScreen } from "./v4/BankScreen";
@@ -48,11 +49,12 @@ export function AppRoutes() {
         <Route path="/" element={<AssistantHome />} />
         <Route path="/assistant" element={<AssistantHome />} />
         <Route path="/sign" element={<SignQueue />} />
-        <Route path="/bank" element={<BankScreen />} />
-        <Route path="/products" element={<ProductsScreen />} />
-        <Route path="/documents" element={<PaymentsScreen />} />
-        <Route path="/statement" element={<StatementScreen />} />
-        <Route path="/analytics" element={<AnalyticsScreen />} />
+        <Route path="/bank" element={<BankPage path="/bank"><BankScreen /></BankPage>} />
+        <Route path="/products" element={<BankPage path="/products"><ProductsScreen /></BankPage>} />
+        <Route path="/documents" element={<BankPage path="/documents"><PaymentsScreen /></BankPage>} />
+        <Route path="/statement" element={<BankPage path="/statement"><StatementScreen /></BankPage>} />
+        <Route path="/analytics" element={<BankPage path="/analytics"><AnalyticsScreen /></BankPage>} />
+        <Route path="/overdraft" element={<BankPage path="/overdraft"><Navigate to="/bank" replace /></BankPage>} />
         <Route path="/cards" element={<Navigate to="/products?tab=cards" replace />} />
         <Route path="/loans" element={<Navigate to="/products?tab=credit" replace />} />
         <Route path="/capabilities" element={<CapabilitiesScreen />} />

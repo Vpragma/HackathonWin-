@@ -9,6 +9,7 @@ import { formatMoney } from "../format/money";
 import { greetName } from "../home/Dashboard";
 import { HeroMoney, QuickActions } from "../home/Widgets";
 import { useLoad } from "../money/useLoad";
+import { overdraftLimit } from "../bankCaps";
 import { todayIso } from "../money/num";
 import { useSession } from "../session/SessionProvider";
 import { useShell } from "../shell/ShellContext";
@@ -106,7 +107,7 @@ function Briefing({ accounts, documents, spend, monthIndex }: { accounts: Accoun
       <dl className="brief">
         {main?.balance ? (
           <div className="brief__row brief__row--main">
-            <dt>{t("v4.brief.row_balance")}</dt>
+            <dt>{t(overdraftLimit(main.balance) ? "bankb.account.with_overdraft" : "v4.brief.row_balance")}</dt>
             <dd className="says__big" aria-label={`${t("v2.available")}: ${balance}`}>
               <HeroMoney amount={main.balance.available} currency={main.balance.currency} />
             </dd>

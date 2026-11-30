@@ -154,3 +154,9 @@ export function choiceTitle(caps: BankCapabilities | null, field: string, code: 
   const found = caps?.required_fields.find((f) => f.field === field)?.choices.find((c) => c.code === code);
   return found?.title ?? "";
 }
+
+/** Лимит овердрафта из остатка счёта (поле `overdraft`); овердрафта нет или лимит нулевой — null. */
+export function overdraftLimit(balance: object | null | undefined): string | null {
+  const limit = amount((balance as { overdraft?: unknown } | null | undefined)?.overdraft);
+  return limit && !/^0+(\.0+)?$/.test(limit) ? limit : null;
+}

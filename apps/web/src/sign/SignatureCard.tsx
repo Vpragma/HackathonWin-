@@ -675,9 +675,11 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
               </div>
             ) : null}
             {d.fields?.purpose_code ? (
-              <div className="fields__row">
+              <div className="fields__row" data-key="purpose_code">
                 <dt>{t("sign.fields.purpose_code")}</dt>
-                <dd className="num">{d.fields.purpose_code}</dd>
+                <dd className="num">
+                  {d.fields.purpose_code} <BankText value={String(d.details?.purpose_code_title ?? "")} />
+                </dd>
               </div>
             ) : null}
           </dl>
