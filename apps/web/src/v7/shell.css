@@ -90,7 +90,7 @@ a.p7-line { width: 100%; }
   }
   .app4 .mtop { gap: 10px; padding-inline: 14px 12px; border: 0; }
   .app4 .mtop__who { align-content: center; }
-  .app4 .mtop .bank-switch__button { min-height: 20px; }
+  .app4 .mtop .bank-switch__button { min-height: 24px; }
   .app4 .mtop__brand { display: grid; color: var(--p7-on); }
   .app4 .mtop__name { font-size: 1.0625rem; font-weight: 600; color: var(--p7-on); }
   .app4 .mtop__role { display: none; }
@@ -539,7 +539,8 @@ a.p7-line { width: 100%; }
 @media (max-height: 930px) { .p7-moves li:nth-child(n + 6) { display: none; } }
 @media (max-height: 880px) { .p7-moves li:nth-child(n + 4) { display: none; } }
 @media (max-height: 800px) { .p7-moves li:nth-child(n + 3) { display: none; } }
-@media (max-height: 730px) { .p7-moves { display: none; } }
+@media (max-height: 730px) { .p7-moves { margin-top: 16px; } .p7-moves li:nth-child(n + 2) { display: none; } }
+@media (max-height: 629px) { .p7-moves { display: none; } }
 @media (min-width: 1700px) { .p7-moves__head h2, .p7-moves__head a, .p7-moves li { font-size: 1.25rem; } .p7-moves li { grid-template-columns: 72px minmax(0, 1fr) auto; } }
 
 /* имя получателя целиком: смысл бывает в конце */
