@@ -1178,7 +1178,13 @@
   color: var(--p7-on-ink);
 }
 .tb .tb-side .tb-side__who h2 { color: var(--p7-on-ink); font: 600 var(--p7-22) / 1.2 var(--font-sans); letter-spacing: -0.01em; }
-.tb .tb-side .tb-side__who p { color: var(--p7-on-ink2); }
+.tb .tb-side .tb-side__who p,
+.tb .tb-side .tb-side__who p > span { color: var(--p7-on-ink); }
+/* документ и вызовы — на самой бумаге: на подложке статус и код ответа читались хуже 4,5 */
+.tb .tb-side .tb-doc { border: 1px solid var(--p7-rule); background: none; }
+.tb .tb-side .tb-doc .status-badge { padding: 0; border: 0; background: none; }
+.tb .tb-side .tb-call:hover,
+.tb .tb-side .tb-call[aria-pressed="true"] { background: none; }
 .tb .tb-side .tb-side__api { color: var(--p7-on-ink); }
 .tb .tb-intro__line { height: 2px; background: var(--p7-text); }
 .tb .tb-intro__text { color: var(--p7-text2); }
