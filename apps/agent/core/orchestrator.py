@@ -386,6 +386,7 @@ class Run:
     # ответ на вопрос о платеже из нескольких — только его вызову: остальным платежам фразы он не достаётся
     part_resolved: dict[str, dict[str, Any]] = field(default_factory=dict)
     part_text: dict[str, str] = field(default_factory=dict)  # кусок фразы, из которого этот платёж
+    keep_lines: int = 0  # сколько первых строк ответа остаются на виду: строки документов, когда их несколько (core/second.py)
     summary_notes: list[str] = field(default_factory=list)  # что сказать рядом с документами: «неоплаченных счетов нет»
     # антимошенник по черновикам хода (docs/15, раздел 5): id документа → итог; последний — в ответе
     fraud: dict[str, FraudAssessment] = field(default_factory=dict)
@@ -4001,6 +4002,8 @@ class Orchestrator:
                     shaped, fixed = answer_rules.apply(summary, kind, ops)
             elif answer_rules.too_long(summary, kind, ops):
                 limit = answer_rules.line_limit(kind, ops)
+                if run.keep_lines:
+                    limit = max(limit, answer_rules.visual_lines("\n".join(run.summary_lines[: run.keep_lines])))
                 head, rest = answer_rules.split_head(summary, limit)
                 fixed = [f"шаблон длиннее предела: строк {answer_rules.visual_lines(summary)} при {limit}"]
                 if rest and kind in ("answer", "confirmation_required"):

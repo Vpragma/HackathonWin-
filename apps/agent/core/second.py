@@ -229,6 +229,7 @@ async def _several_drafts(run: Run) -> None:
     # предупреждение — рядом со своим документом: под общим списком не видно, к какому оно относится
     heads = [". ".join([_short(d), *[x.rstrip(".") for x in warned.get(d.number, [])]]) for d in docs]
     run.summary_lines = [lead, *heads, *dict.fromkeys(tails)]
+    run.keep_lines = 1 + min(len(docs), 4)  # каждый документ и его предупреждение — в самом ответе, а не под «Подробнее»
 
 
 def _account(doc: Any) -> str | None:
