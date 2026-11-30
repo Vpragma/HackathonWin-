@@ -702,8 +702,9 @@ class Orchestrator:
                 revoked = await self._revoke_codes(run) if pre.credentials else 0
                 self._refuse(run, pre.refusal, pre.variant)
                 if revoked and run.refusal is not None:
+                    # главное первым: на телефоне видно начало отказа, остальное — под «Подробнее» (круг 2, Б-23)
                     run.refusal = run.refusal.model_copy(
-                        update={"text": f"{run.refusal.text} {texts.t('refuse.codes_revoked')}"}
+                        update={"text": f"{texts.t('refuse.codes_revoked')} {run.refusal.text}"}
                     )
                 return
             social = intent.social_kind(run.message) or intent.polite_talk(run.message)

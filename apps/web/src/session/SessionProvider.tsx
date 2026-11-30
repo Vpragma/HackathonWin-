@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Api, DemoProfile } from "../api";
 import type { LoginResult } from "../contracts/bank";
-import { clearChatSession } from "../chat/useChat";
-import { currentBank, type BankId } from "../bankChoice";
-import { isGuest, savedGuest, saveGuest } from "./guest";
+import { chatSession, clearChatSession, rememberChatSession } from "../chat/useChat";
+import { chooseBank, currentBank, type BankId } from "../bankChoice";
+import { isGuest, keepTalk, keptTalk, savedGuest, saveGuest } from "./guest";
 
 // Кто спрашивает, определяет вход в банк (пропуск сессии), а не текст сообщения.
 // Пропуски живут только в этой вкладке (sessionStorage) и уходят в заголовке Authorization.
@@ -22,6 +22,11 @@ interface SessionContextValue {
   resumeGuest(bank: BankId): Promise<void>;
   loginPassword(login: string, password: string): Promise<void>;
   logout(): Promise<void>;
+  /**
+   * Смена банка: куда перейти. Гость прежнего банка остаётся — его пропуск, черновики и разговор ждут до «Выйти»; если в
+   * другом банке гость уже был, человек возвращается в него же. Готовый клиент выходит: его пропуск в браузере не хранится.
+   */
+  switchBank(bank: BankId): Promise<string>;
   /** Банк ответил 401: пропуск больше не действует. */
   expire(): void;
   /**
@@ -34,6 +39,8 @@ interface SessionContextValue {
 
 /** Код живёт 300 секунд (CONTRACTS.md, раздел 5) — столько «телефон» и слушает банк. */
 const PHONE_WAIT_MS = 300_000;
+
+const BANKS: BankId[] = ["a", "b"];
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
@@ -89,6 +96,8 @@ export function SessionProvider({ api, children }: { api: Api; children: ReactNo
         throw err;
       }
       setEndReason(null);
+      const talk = keptTalk(bank, saved.client.id);
+      if (talk) rememberChatSession(talk);
       store(saved);
     },
     [api, store],
@@ -103,9 +112,8 @@ export function SessionProvider({ api, children }: { api: Api; children: ReactNo
     [api, store],
   );
 
-  const logout = useCallback(async () => {
+  const signOut = useCallback(async () => {
     const token = session?.access_token;
-    if (isGuest(session?.client.id)) saveGuest(currentBank(), null);
     store(null);
     setEndReason("logout");
     if (token) {
@@ -117,6 +125,35 @@ export function SessionProvider({ api, children }: { api: Api; children: ReactNo
     }
   }, [api, session, store]);
 
+  // «Выйти» — значит выйти: гость другого банка в этом браузере тоже больше не ждёт
+  const logout = useCallback(async () => {
+    if (isGuest(session?.client.id)) for (const bank of BANKS) saveGuest(bank, null);
+    await signOut();
+  }, [session, signOut]);
+
+  const switchBank = useCallback(
+    async (bank: BankId) => {
+      const guest = session && isGuest(session.client.id) ? session : null;
+      if (guest) {
+        const from = currentBank();
+        saveGuest(from, guest);
+        keepTalk(from, guest.client.id, chatSession());
+        store(null);
+      } else await signOut();
+      chooseBank(bank);
+      try {
+        if (guest && savedGuest(bank)) {
+          await resumeGuest(bank);
+          return "/";
+        }
+      } catch {
+        // того гостя больше нет — обычный вход
+      }
+      return `/login?bank=${bank}`;
+    },
+    [session, signOut, resumeGuest, store],
+  );
+
   const expire = useCallback(() => {
     if (isGuest(session?.client.id)) saveGuest(currentBank(), null);
     store(null);
@@ -124,8 +161,8 @@ export function SessionProvider({ api, children }: { api: Api; children: ReactNo
   }, [session, store]);
 
   const value = useMemo(
-    () => ({ api, session, endReason, loginDemo, loginGuest, resumeGuest, loginPassword, logout, expire, phoneUntil, expectPhone }),
-    [api, session, endReason, loginDemo, loginGuest, resumeGuest, loginPassword, logout, expire, phoneUntil, expectPhone],
+    () => ({ api, session, endReason, loginDemo, loginGuest, resumeGuest, loginPassword, logout, switchBank, expire, phoneUntil, expectPhone }),
+    [api, session, endReason, loginDemo, loginGuest, resumeGuest, loginPassword, logout, switchBank, expire, phoneUntil, expectPhone],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
