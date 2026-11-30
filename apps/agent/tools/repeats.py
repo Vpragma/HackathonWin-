@@ -183,13 +183,19 @@ async def same_document(ctx: OpContext, err: BankError) -> Document | None:
         return None
 
 
+def status_day(doc: Document) -> date:
+    """Когда документ пришёл в нынешнее состояние: по истории банка, а нет её — последнее изменение."""
+    moved = [s.at for s in doc.status_history if s.status == doc.status]
+    return (moved[-1] if moved else doc.updated_at or doc.created_at).date()
+
+
 def already_done(doc: Document | None, err: BankError, counterparty: str) -> ErrorInfo:
     """Такой же платёж уже подписан или исполнен: номер, день и состояние — из банка. «Уже был» — только про него."""
     if doc is None:
         return explain_bank_error(err, values={"counterparty": counterparty})
     values = {
         "doc_number": doc.number,
-        "date": format_date((doc.executed_at or doc.created_at).date()),
+        "date": format_date(status_day(doc)),
         "status": texts.t_or(f"doc_status.{doc.status.value}.label", doc.status.value),
         "counterparty": counterparty,
         "amount": format_money(doc.amount) if doc.amount is not None else "",
