@@ -22,6 +22,7 @@ try {
     const page = await ctx.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
+    page.on("response", (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url().replace(base, "")}`));
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
     const shot = (n) => page.screenshot({ path: path.join(out, `${n}-${name}.png`) });
     const started = Date.now();
