@@ -1263,8 +1263,11 @@ class Orchestrator:
                 run.session.labeler.label("counterparty", token)
         # имена без заглавной («савицкому олегу 300», диктовка): модель и их видит метками
         try:
-            for m in payees.mentions(run.message, await payees.book(run)):
-                if m.one is not None and payees.sure(run.message, m):
+            book = await payees.book(run)
+            for m in payees.mentions(run.message, book):
+                # есть двойник («Стройдрев» и «СтройДревПром») — меткой не становится: её полное имя выглядело бы как названное
+                clear = m.one is not None and (not payees.twins(m.one, book) or payees.exact_said(run.message, m.one))
+                if clear and payees.sure(run.message, m):
                     label = run.session.labeler.register_counterparty(m.one.name, m.one.unp, m.one.iban)
                     run.session.known_counterparties.setdefault(label, (m.one, run.gw.last_event_id))
         except BankError:
