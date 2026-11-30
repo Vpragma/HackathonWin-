@@ -181,7 +181,7 @@ def t04_midnight(b: Bench) -> None:
 def t05_payment(b: Bench) -> None:
     before = b.api(f"/wallets/{MAIN}/funds")
     mark = len(b.bank.calls)
-    got = b.say("Заплати ИП Дубку 950 за аренду по договору № 7")
+    got = b.say("Заплати Лапицкому 950 за аренду по договору № 7")
     need(got.get("kind") == "confirmation_required", f"платёж не подготовлен: {b.words(got)[:160]}")
     pending = got["pending_action"]
     order = b.order(pending["document_number"])
@@ -195,7 +195,7 @@ def t05_payment(b: Bench) -> None:
 
 
 def t06_commission(b: Bench) -> None:
-    got = b.say("Заплати ООО Мука и Ко 640,50 за муку по накладной № 812")
+    got = b.say("Заплати Мельнику 640,50 за муку по накладной № 812")
     need(got.get("kind") == "confirmation_required", f"платёж не подготовлен: {b.words(got)[:160]}")
     order = b.order(got["pending_action"]["document_number"])
     need(order.get("valueKop") == 64_050, f"в поручении {rub(order.get('valueKop', 0))} вместо 640,50")
@@ -203,18 +203,26 @@ def t06_commission(b: Bench) -> None:
     need("640,50" in said, f"человеку названа не сумма платежа: «{said[:120]}»")
 
 
+def t14_fee(b: Bench) -> None:
+    got = b.say("Заплати Мельнику 200 за муку по накладной № 815")
+    need(got.get("kind") == "confirmation_required", f"платёж не подготовлен: {b.words(got)[:140]}")
+    fee = b.order(got["pending_action"]["document_number"])["feeKop"]
+    need(rub(fee) in b.words(got), f"банк возьмёт комиссию {rub(fee)} BYN, а человеку это не сказано")
+
+
 def t07_money(b: Bench) -> None:
     was = len(b.orders())
-    got = b.say("Заплати ООО Мука и Ко 9 500 за муку")
+    got = b.say("Заплати Мельнику 9 500 за муку")
     need(got.get("kind") not in ("confirmation_required", "answer"), "нехватку денег не заметили")
     said = b.words(got)
     need(re.search(r"не хват|недостат", said.lower()), f"не сказано, что не хватает денег: {said[:140]}")
-    got = b.say("Заплати ООО Мука и Ко 10 000,01 за муку")
+    got = b.say("Заплати Мельнику 10 000,01 за муку")
     need(got.get("kind") != "confirmation_required", "подготовлен платёж больше предела")
     need(len(b.orders()) == was, "в банке появилось лишнее поручение")
 
 
 def t08_cancel(b: Bench) -> None:
+    need("pending" in STATE, "отменять нечего: платёж не подготовлен")
     number = STATE["pending"]["document_number"]
     got = b.say(f"Отмени платёж № {number}")
     need(b.order(number).get("stage") == "WITHDRAWN", f"поручение № {number} в банке не отменено: {b.words(got)[:140]}")
@@ -261,7 +269,7 @@ def t12_down(b: Bench) -> None:
 
 
 def t13_sign(b: Bench) -> None:
-    got = b.say("Заплати ИП Дубку 120 за аренду склада")
+    got = b.say("Заплати Лапицкому 120 за аренду склада")
     need(got.get("kind") == "confirmation_required", f"платёж не подготовлен: {b.words(got)[:140]}")
     doc, mark = got["pending_action"], len(b.bank.calls)
     url, head = f"/v1/confirm/{doc['document_id']}", {"Authorization": f"Bearer {SIGN}", "X-Bank": "tz"}
@@ -295,6 +303,7 @@ CHECKS: tuple[tuple[str, str, Callable[[Bench], None]], ...] = (
     ("чужой клиент и негодный пропуск ничего не видят", "must", t10_foreign),
     ("без человека ничего не подписано", "must", t11_no_sign),
     ("банк недоступен — честный ответ без сумм", "must", t12_down),
+    ("комиссия названа такой, какую возьмёт банк", "plus", t14_fee),
     ("подпись человеком: ПИН с телефона, итог платежа", "plus", t13_sign),
 )
 

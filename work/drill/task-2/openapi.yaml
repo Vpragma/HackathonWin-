@@ -123,6 +123,9 @@ paths:
     get:
       operationId: oneOrder
       summary: Поручение и его состояние
+      security:
+        - ClientToken: []
+        - SignerToken: []
       parameters:
         - {$ref: "#/components/parameters/orderId"}
       responses:
@@ -175,7 +178,7 @@ paths:
 components:
   securitySchemes:
     ClientToken: {type: apiKey, in: header, name: X-Client-Token, description: "Пропуск клиента: чтение и подготовка поручений"}
-    SignerToken: {type: apiKey, in: header, name: X-Signer-Token, description: "Пропуск подписи: только /pin и /endorsement"}
+    SignerToken: {type: apiKey, in: header, name: X-Signer-Token, description: "Пропуск подписи: чтение одного поручения, /pin и /endorsement"}
   parameters:
     walletId: {name: walletId, in: path, required: true, schema: {type: string}}
     orderId: {name: orderId, in: path, required: true, schema: {type: string}}

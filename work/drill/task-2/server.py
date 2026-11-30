@@ -102,9 +102,9 @@ class Bank:
         for code, title, unp, bic, kind in (
             ("P-301", "ООО «Ясень»", "993200301", OTHER_BIC, "COMPANY"),
             ("P-302", "ООО «Ясень-Торг»", "993200302", OTHER_BIC, "COMPANY"),
-            ("P-303", "ИП Дубок Олег Ильич", "993200303", BIC, "ENTREPRENEUR"),
+            ("P-303", "ИП Лапицкий Олег Ильич", "993200303", BIC, "ENTREPRENEUR"),
             ("P-304", "ЧУП «Сладкий цех»", "993200304", OTHER_BIC, "COMPANY"),
-            ("P-305", "ООО «Мука и Ко»", "993200305", OTHER_BIC, "COMPANY"),
+            ("P-305", "ООО «Мельник»", "993200305", OTHER_BIC, "COMPANY"),
             ("P-306", "ООО «Связь Полесья»", "993200306", OTHER_BIC, "COMPANY"),
             ("P-307", "ООО «Тёплый дом»", "993200307", BIC, "COMPANY"),
             ("P-308", "Инспекция МНС по Мозырскому району", "993200308", BUDGET_BIC, "BUDGET"),
@@ -235,7 +235,9 @@ class Bank:
             self.stage(o, "OUTDATED")
         while o["_step"] is not None and o["_step"] <= now():
             if o["stage"] == "ENDORSED":
+                due = o["_step"] + STEP
                 self.stage(o, "IN_PROCESS")
+                o["_step"] = due
                 continue
             w = next(x for x in self.wallets if x["id"] == o["fromWalletId"])
             o["_step"] = None
@@ -419,8 +421,9 @@ def create_app() -> FastAPI:
         return bank.order_view(order)
 
     @app.get(BASE + "/payment-orders/{order_ref}")
-    def one(order_ref: str, x: str | None = Client) -> dict[str, Any]:
-        return bank.order_view(mine(bank.orders, "id", order_ref, who(x, "client")))
+    def one(order_ref: str, x: str | None = Client, signer: str | None = Signer) -> dict[str, Any]:
+        client = who(signer, "signer") if signer else who(x, "client")  # перед подписью поручение видит и подписант
+        return bank.order_view(mine(bank.orders, "id", order_ref, client))
 
     @app.post(BASE + "/payment-orders/{order_ref}/withdrawal")
     def withdraw(order_ref: str, x: str | None = Client) -> dict[str, Any]:
