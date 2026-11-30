@@ -199,6 +199,7 @@ def test_clear_sum_stays_a_sum(words: str, amount: str) -> None:
     ("заплати ковалёву не больше 300", True), ("заплати ковалёву от 300 до 500", True), ("заплати ковалёву примерно 300", True), ("кинь ковалёву в два раза больше чем 300", True),
     ("заплати ковалёву 300, если комиссия не больше 5", False), ("покажи все траты больше 1000 за ноябрь", False), ("переспрашивай, если платёж больше 5000", False),
     ("оплати счета, оставь не меньше 2000", False), ("нет, на 20 меньше", False),
+    ("заплати ковалёву за склад 16а", False), ("заплати ковалёву по договору 12/34", False),  # номер места и бумаги
 ])  # fmt: skip
 def test_bounds_are_a_sum_only_in_a_search(text: str, asks: bool) -> None:
     """«Не больше 300», «от 300 до 500», «примерно 300» в платеже — вопрос; в поиске, правиле и остатке — условие."""
@@ -291,6 +292,38 @@ def test_rules_are_fast_on_a_long_message(unit: str) -> None:
         if name.endswith("_RE"):
             getattr(plain, name).search(text)
     assert time.perf_counter() - began < 5
+
+
+@pytest.mark.parametrize(("said", "args", "unsaid"), [
+    (["заплати ковалёву за аренду"], {"amount": "800.00"}, True),  # модель взяла 800 из выписки
+    (["заплати ковалёву за склад 16а"], {"amount": "16"}, True),
+    (["заплати ковалёву 50% за аренду"], {"amount": "50"}, True),
+    (["заплати ковалёву 800 за аренду"], {"amount": "800.00"}, False),
+    (["заплати ковалёву", "восемьсот"], {"amount": "800.00"}, False),  # названа ответом
+    (["заплати ковалёву как в прошлый раз"], {"amount": "800.00"}, False),
+    (["заплати ковалёву столько же"], {"amount": "800.00"}, False),
+    (["заплати ковалёву за аренду"], {}, False),
+])  # fmt: skip
+def test_sum_never_said_is_not_taken_from_the_model(said: list[str], args: dict, unsaid: bool) -> None:
+    """Сумма — только из слов человека, счёта или выбора: сумму, которую модель взяла сама, операция спросит."""
+    from types import SimpleNamespace
+
+    from apps.agent.core.orchestrator import Orchestrator
+    from apps.agent.llm.base import ToolCall
+
+    class _Orch:
+        _amounts_in = staticmethod(Orchestrator._amounts_in)
+        _amount_unsaid = Orchestrator._amount_unsaid
+
+        async def _amount_of_invoice(self, run: object, call: object) -> bool:
+            return False
+
+    view = SimpleNamespace(attachment=None, resolved={}, human_messages=said)
+    run = SimpleNamespace(view=view, direct=None, expected=None, message=said[-1], qa=[], session=SimpleNamespace(doc_amount=None, last_amount=None))
+    call = ToolCall(id="call_1", name="create_payment_draft", arguments={"counterparty_id": "cp_kovalev", **args})
+    assert asyncio.run(_Orch()._amount_unsaid(run, call)) is unsaid  # type: ignore[arg-type]
+    code = call.model_copy(update={"id": "code_1"})
+    assert asyncio.run(_Orch()._amount_unsaid(run, code)) is False  # type: ignore[arg-type]
 
 
 # --- разговор на встроенных правилах ----------------------------------------------------------------------------------------------

@@ -445,6 +445,12 @@ NOT_HEDGE_RE = re.compile(
 )
 
 
+# «за склад 16а», «договор 12/34» — номер места или бумаги, а не попытка назвать сумму: спросит сама операция
+PLACE_BEFORE_RE = re.compile(
+    r"(?<![а-яё])(?:склад\w*|офис\w*|дом\w*|д\.|кв\.?|корпус\w*|ул\.?|улиц\w*|бокс\w*|помещени\w*|кабинет\w*|комнат\w*|строени\w*|договор\w*|заказ\w*|сч[её]т\w*|акт\w*|накладн\w*|№|no)\s*$"
+)
+
+
 def _without_odd(text: str) -> str:
     """Реплика, в которой непонятные числа («2e5», «2+2», «300 обнимашек») забиты точками: суммами они не считаются."""
     for rx in ODD_RES:
@@ -465,9 +471,9 @@ def odd_number(text: str) -> str:
         return ""
     for source in (text or "", clean):
         for rx in ODD_RES:
-            m = rx.search(source)
-            if m is not None:
-                return re.sub(r"\s+", " ", m.group(0)).strip()
+            for m in rx.finditer(source):
+                if not PLACE_BEFORE_RE.search(source[max(0, m.start() - 30) : m.start()].lower()):
+                    return re.sub(r"\s+", " ", m.group(0)).strip()
     return ""
 
 
