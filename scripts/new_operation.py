@@ -1715,7 +1715,8 @@ def web_counts(tree: Tree, risk: str, step: int) -> list[str]:
     text = edit_web_counts(tree.read(WEB_COUNTS), risk, step)
     if text is None:
         return [f"{WEB_COUNTS}: не нашёл счётчики операций — поправьте числа руками (браузерный тест)"]
-    tree.write(WEB_COUNTS, text)
+    if text != tree.read(WEB_COUNTS):
+        tree.write(WEB_COUNTS, text)
     return []
 
 
