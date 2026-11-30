@@ -92,6 +92,7 @@ from apps.agent.tools.periods import ambiguous_phrase
 from apps.agent.tools.registry import Registry
 from apps.agent.tools.wave2 import batch_file, order_pdf
 from apps.agent.tools.wave2 import repeat as repeat_last
+from apps.agent.tools.wave2.certificate import language_fix
 from apps.common.agent_response import (
     AgentErrorCode,
     AgentResponse,
@@ -1870,6 +1871,8 @@ class Orchestrator:
         op_name = session.last_draft_call[2]
         if intent.counts_only(run.message):
             return None  # «скока выйдет, если поменять 100 евро в рубли» после заявки на доллары — расчёт, а не её правка
+        if op_name == "create_certificate_request" and (lang := language_fix(run.raw_message or run.message)) is not None:
+            return {"language": lang}  # «на русском» следом за справкой для визы
         message = corrections.without_questions(run.raw_message or run.message)
         if not message:
             return None  # вопрос документа не меняет: «а что за счета на 16 тысяч?» — не «исправь на 16 000»
@@ -2090,6 +2093,12 @@ class Orchestrator:
             new[next(k for k in ("product", "plan", "offer_id") if k in fields)] = fix["product"]
         elif "side" in fix and "side" in fields:
             new["side"] = fix["side"]
+        elif "language" in fix and "language" in fields:
+            new["language"] = fix["language"]
+            for key in ("date_from", "date_to"):  # период справки и для чего она — прежние
+                if (doc.details or {}).get(key):
+                    run.view.resolved[key] = doc.details[key]
+            run.view.resolved["certificate_for"] = str((doc.details or {}).get("comment") or "")
         elif "when" in fix and "when" in fields:
             new["when"] = str(fix["when"])
             new.pop("remind_on", None)
@@ -3597,8 +3606,8 @@ class Orchestrator:
             result.summary_lines = [said]
         if result.shown and result.document is None:
             run.shown = list(result.shown)  # строки последнего чтения: на них человек сошлётся в следующей реплике
-        if result.view is not None and result.document is None:
-            run.layout = _merge_views(run.layout, result.view)
+        if result.view is not None and (result.document is None or name == "create_certificate_request"):
+            run.layout = _merge_views(run.layout, result.view)  # у справки — кнопка «Русский» рядом с карточкой
         if result.keep_template:
             run.keep_template = True
         if result.summary_lines:

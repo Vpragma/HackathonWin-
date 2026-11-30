@@ -49,7 +49,7 @@ _NOT_X_BUT_Y = re.compile(r"^(?P<head>(?:оплата|платеж|платёж)
 _Y_NOT_X = re.compile(r"^(?P<y>[^.;]{2,}?)[\s,]+а\s+не\s+(?:за\s+)?[^.;]{2,60}$", re.IGNORECASE)
 
 
-def guard(purpose: str) -> str:
+def guard(purpose: str, *, sums: bool = True) -> str:
     """Сторож назначения перед документом: без слов-команд, без «не X, а Y» (остаётся Y), без сумм и слов валюты, без хвоста
     «и не плати …». Ничего не осталось — пусто: «за что» спросит операция."""
     out = re.sub(r"\s+", " ", purpose or "").strip()
@@ -63,9 +63,10 @@ def guard(purpose: str) -> str:
         out = ("Оплата " + out) if out.lower().startswith("за ") else out
     elif (m := _Y_NOT_X.match(out)) is not None:
         out = m.group("y").strip()
-    before = out
+    before = out if sums else ""
     # сумма налога («в т. ч. НДС 20 % 25,00 BYN») — часть назначения, сумма платежа — нет
-    out = _SUM_IN.sub(lambda m: m.group(0) if re.search(r"НДС[^.;]{0,16}$", before[: m.start()], re.IGNORECASE) else " ", out)
+    if sums:  # в описании счёта покупателю («столы 2 шт. по 100 руб.») цены остаются
+        out = _SUM_IN.sub(lambda m: m.group(0) if re.search(r"НДС[^.;]{0,16}$", before[: m.start()], re.IGNORECASE) else " ", out)
     while (cut := _EDGE.sub("", out)) != out:
         out = cut
     out = re.sub(r"\s+", " ", out).strip(" ,;:—–-")

@@ -914,6 +914,12 @@ async def _say_what_was_guessed(ctx: OpContext, cp: Counterparty, amount: Decima
         result.assumptions.append(Assumption(kind="other", text=text))
 
 
+def _asks_fee(message: str | None) -> bool:
+    from apps.agent.core import intent
+
+    return bool(intent.FEE_ASK_RE.search(intent.spoken(message or "")))
+
+
 async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) -> OpResult:
     await ctx.begin_phase("get_requisites")
     cp = await _resolve_counterparty(ctx, args.counterparty_id)
@@ -1129,6 +1135,9 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         "account": account.title,
         "counterparty": cp.name,
     }
+    if pre.fee_known and pre.fee == 0 and _asks_fee(ctx.session.message):
+        # «…какая комиссия?»: нулевая в строке «сумма + комиссия» не видна — называем прямо
+        result.summary_lines.append(texts.t("step_results.fee_zero", fee=money["fee"]))
     result.checks.append(_check("amount_positive", "passed", [f_amount.id]))
     # сверка со счётом — раньше остатка: при отказе «не хватает денег» человек всё равно видит, что сумма не как в счёте
     if invoice_check is not None:

@@ -47,6 +47,23 @@ def next_period(purpose: str) -> str:
     return PERIOD_RE.sub(bump, purpose, count=1)
 
 
+LEAD_DAYS = 10  # за следующий месяц платят в последние дни текущего: раньше этот месяц в назначение сам не попадает
+
+
+def too_early(purpose: str, today: date) -> bool:
+    """Период назначения ещё далеко: «за январь 2027» первого декабря. «За декабрь 2026» 25 ноября и 1 декабря — нет."""
+    m = PERIOD_RE.search(purpose or "")
+    if m is None:
+        return False
+    start = date(int(m.group(2)), MONTHS_NOM.index(m.group(1).lower()) + 1, 1)
+    return (start - today).days > LEAD_DAYS
+
+
+def without_period(purpose: str) -> str:
+    """«Аренда … за ноябрь 2026. Без НДС» → «Аренда …. Без НДС»."""
+    return re.sub(r"\s+([.,;])", r"\1", re.sub(r"\s{2,}", " ", PERIOD_RE.sub("", purpose or ""))).strip()
+
+
 def period_of(purpose: str | None) -> str:
     """«ноябрь 2026» из назначения или пусто."""
     m = PERIOD_RE.search(purpose or "")
