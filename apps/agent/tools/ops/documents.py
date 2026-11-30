@@ -493,6 +493,9 @@ async def _unsigned_for(ctx: OpContext, query: str) -> tuple[Document, str | Non
 
 async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult:
     target = await cancel_target.resolve(ctx, args)  # что отменить, решают слова человека, а не догадка модели или кода
+    picked = ctx.session.resolved.get("document_id") or ctx.session.resolved.get("document_ids")
+    if ctx.session.ask_cancel and not picked:
+        return cancel_target.offer(ctx, target, args.number)  # вопрос или второе дело: спрашиваем, а не отменяем
     if isinstance(target, OpResult):
         return target
     if target is not None and target.many:

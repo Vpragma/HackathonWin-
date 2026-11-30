@@ -60,9 +60,9 @@ FEATURE_OF: dict[str, str] = {
 SAME_TOPIC: dict[str, tuple[str, str]] = {"create_credit_request": ("get_overdraft", r"овердрафт|оверадрафт")}
 # О чём говорят слова: нужно, когда в реплике два дела и одно из них банк не умеет.
 TOPICS: dict[str, str] = {
-    "deposits": r"депозит|дэпазит|(?<![а-я])вклад(?!ыш)",
+    "deposits": r"депозит|дэпази[тц]|(?<![а-я])вклад(?!ыш)",
     "fx": r"(?<![а-я])валют|доллар|даляр|(?<![а-я])евро(?![а-я])|(?<![а-я])бакс|(?<![a-z])(?:usd|eur)(?![a-z])",
-    "credits": r"(?<![а-я])кредит(?!ор|ов?к)|крэдыт",
+    "credits": r"(?<![а-я])кредит(?!ор|ов?к)|крэды[тц]",
 }
 # Овердрафт к счёту: вопрос и просьба сменить лимит понятны коду целиком, модель для них не нужна.
 OVERDRAFT_RE = re.compile(r"овердрафт|оверадрафт|авердрафт|аувердрафт|оввердрафт")
@@ -95,6 +95,10 @@ def known(run: Run) -> None:
     даст `stopped`, есть — вызывает код. Сумму лимита берём только из слов человека."""
     low = english.low_of(run.message)
     if not (OVERDRAFT_RE.search(low) or OVERDRAFT_ASK_RE.search(low)) or PAY_WORDS_RE.search(low):
+        return
+    if {"change_overdraft", "create_credit_request"} <= run.allowed_drafts and "change_overdraft" in absent_ops(run):
+        # «нужен овердрафт, какие условия?» там, где его подключают по заявке: условия заявки полезнее, чем «нет»
+        run.allowed_drafts = run.allowed_drafts - {"change_overdraft"}
         return
     if "change_overdraft" in run.allowed_drafts:
         # «подними овердрафт до 5 000» — лимит счёта, а не платёж на 5 000 и не лимит карты
@@ -255,7 +259,7 @@ def _topic_ops(run: Run, absent: dict[str, BankFeature]) -> set[str]:
     речь только об этом. Два дела в реплике сюда не попадают."""
     if intent.several_asks(run.raw_message or run.message):
         return set()
-    low = intent.spoken(run.message)
+    low = english.low_of(run.message)
     topics = {key for key, rx in TOPICS.items() if re.search(rx, low)}
     return {name for name, f in absent.items() if f.key in topics}
 

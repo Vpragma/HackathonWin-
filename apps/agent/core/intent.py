@@ -321,7 +321,9 @@ def denies_payment(text: str) -> bool:
 
 
 # «прошу снять документ № 26110012 с оформления и закрыть его»
-DROP_DOC_RE = re.compile(r"(?<![а-я])(?:снять|снимите|сними|закрыть|закройте|закрой|зняць)\s+(?:\S+\s+){0,2}?(?:документ|черновик|плат[её]ж|поручени|заявк)\w*\s+(?:№|номер|no)\s*\d")
+DROP_DOC_RE = re.compile(
+    r"(?<![а-я])(?:документ|черновик|плат[её]ж|поручени|заявк)\w*\s+(?:№|номер|no)\s*\d+\s+(?:был\w*\s+)?(?:снят|отозван|аннулирован|убран|удален|закрыт)\w*|"
+    r"(?<![а-я])(?:снять|снимите|сними|закрыть|закройте|закрой|зняць)\s+(?:\S+\s+){0,2}?(?:документ|черновик|плат[её]ж|поручени|заявк)\w*\s+(?:№|номер|no)\s*\d")
 
 
 def english_drafts(text: str) -> set[str]:
@@ -391,17 +393,21 @@ def allowed_drafts(text: str, *, verbless: bool = True) -> set[str]:
         # «хватит ли денег на зарплату» — вопрос, а не просьба; «обменять рубли, получить 50 USD… и хватит ли для этого» — обе
         rest = " . ".join(c for c in clauses(low) if not ENOUGH_RE.search(c))
         allowed -= MONEY_DRAFTS - (wished(rest) if rest.strip() else set())
-    if HYPO_RE.search(low) and not MOVE_IMP.search(low) and not HYPO_DO_RE.search(low):
+    if what_if_only(low):
         # «а если все мои баксы продать, сколько выйдет» — расчёт, а не просьба: документа из вопроса не бывает
-        allowed.clear()
+        # «а если внести 3000 досрочно?» — операция сама спрашивает, что уменьшить: документа из вопроса нет и там
+        allowed &= {"create_loan_repayment"} if re.search(r"досрочн|датэрм", low) and not HYPO_RE.search(low) else set()
+    if allowed & FEE_CLOSED and (fee_question(low) or about_payment(low) is not None):
+        allowed -= FEE_CLOSED
     if NEW_IBAN_RE.search(re.sub(r"\s+", "", text).upper()) and (allowed or MOVE_MONEY_RE.search(low)):
         # «переведи на счёт BY… Иванову», «на карту BY…, получатель …»: платёж по реквизитам из слов человека —
         # сначала карточка нового получателя (операция 7); её, как и платёж, проверяет антимошенник (docs/15, 5)
         allowed.add("create_counterparty")
         allowed.add("create_payment_draft")
-    if len(text) > STORY_LEN and not english.is_english(text) and allowed - STORY_KEEP:
+    if len(text) > STORY_LEN and not english.is_english(text):
         keep = STORY_KEEP | ({"create_counterparty"} if NEW_IBAN_RE.search(re.sub(r"\s+", "", text).upper()) else set())
-        allowed &= keep | _story_drafts(text)
+        story = _story_drafts(text)
+        allowed = allowed & (keep | story) | (story - FEE_CLOSED)  # деньги из отдельного предложения сами не открываются
     return allowed
 
 
@@ -426,13 +432,123 @@ STORY_OFFER_RE = re.compile(
 )
 
 
+# «знакомые посоветовали бизнес-карту «Всё включено». Мне бы хотелось именно её оформить»
+STORY_IT_RE = re.compile(r"(?<![а-я])(?:ее|его|их|эту|этот|это|такую|такой|такое|именно|гэта|яе|яго)(?![а-я])")
+_PAYROLL = r"(?:зарплат|заработн\w+\s+плат|заробак|заробк|заробатн)\w*"
+STORY_SALARY_RE = re.compile(
+    r"(?<![а-я])(?:выплат|заплат|перечисл|перевед|перевес|выда(?:ть|й)|начисл|отправ|раздай|раскид|выплац|заплац|пералич|перавес|перавядз)\w*[\s,]+(?:\S+\s+){0,3}?" + _PAYROLL
+    + r"|" + _PAYROLL + r"\s+(?:\S+\s+){0,4}?(?:выплат|заплат|перечисл|перевед|перевес|начисл|выплац|заплац)\w*"
+)
+_GET = r"(?:оформ|заказ|завест|откры|выпуст|получ|аформ|замов)\w*"
+STORY_CARD_RE = re.compile(
+    r"(?<![а-я])(?:ее|эту|такую|яе)\s+(?:[^\s.!?]+\s+){0,3}?" + _GET + r"|" + _GET + r"\s+(?:[^\s.!?]+\s+){0,2}?(?:ее|эту|такую|яе)(?![а-я])"
+)
+STORY_NOUN_OPS = frozenset({"create_salary_payment", "create_certificate_request", "schedule_payment"})  # открываются одним словом
+
+
 def _story_drafts(text: str) -> set[str]:
     out: set[str] = set()
+    before = ""
     for sentence in re.split(r"(?<=[.!?…])\s+|\n+", text):
         low = spoken(sentence).strip()
         if low and not STORY_OFFER_RE.search(low) and STORY_ASK_RE.search(low):
-            out |= allowed_drafts(sentence[:STORY_LEN], verbless=False)
+            mine = allowed_drafts(sentence[:STORY_LEN], verbless=False)
+            if before and STORY_IT_RE.search(low):
+                pair = f"{before} {sentence}"[-STORY_LEN:]
+                mine |= allowed_drafts(pair, verbless=False) - STORY_NOUN_OPS
+                if STORY_CARD_RE.search(low) and re.search(r"(?<![а-я])карт(?:а|у|очк)", spoken(before)):
+                    mine.add("order_card")
+            if not STORY_SALARY_RE.search(low):
+                mine.discard("create_salary_payment")
+            out |= mine
+        before = sentence
     return out
+
+
+# «нужно перевести 100 Ковалёву, интересует, сколько вы берёте за такой перевод» — вопрос о комиссии: платёж из него не
+# готовится. «Кинь 122 Пчёлке, скок там комиссия» — прямая просьба, комиссия видна в карточке
+_HOW_MUCH = r"(?<![а-я])(?:сколько|скока|скок|кольки|какая|какую|какой|якая|якую|яки)"
+_TAKES = r"(?:бер[её]т\w*|берут|возьм\w*|возьме\w*|возьмут|бярэ\w*|бяре\w*|бяруць|удерж\w*|снима\w*|сним[её]т\w*|снимут|сдер[её]т\w*|стоит|стоить|кашту\w*)"
+FEE_ASK_RE = re.compile(
+    _HOW_MUCH + r"\s+(?:[^\s.!?]+\s+){0,5}?(?:комисси|камиси)\w*"
+    r"|(?<![а-я])(?:комисси|камиси)\w*\s+(?:[^\s.!?]+\s+){0,3}?(?:какая|сколько|кольки|якая|бер[её]т\w*|возьм\w*)"
+    r"|" + _HOW_MUCH + r"\s+(?:[^\s.!?]+\s+){0,3}?" + _TAKES + r"\s+(?:[^\s.!?]+\s+){0,3}?(?:перевод|плат[её]ж|оплат|пераказ|плацеж)\w*"
+)
+# «сколько комиссии с меня взяли за перевод 300», «откуда комиссия» — о прошлом, а не расчёт
+FEE_PAST_RE = re.compile(r"(?<![а-я])(?:(?:взя|спис|сня|удержа|бра|заплати|перев[её]|оплати|отправи|перечисли|потрати)л\w*|списал\w*|почему|откуда|зачем|чаму|адкуль)(?![а-я])")
+FEE_DO_RE = re.compile(r"(?<![а-я])(?:подготовь|оформи|сделай|создай|проведи|проводи|давай|падрыхтуй|аформи|зраби)(?:те|це)?(?![а-я])")
+
+
+def fee_question(text: str) -> bool:
+    """Спрашивают о комиссии, а заплатить прямо не просят: расчёт или тариф, но не документ."""
+    from apps.agent.core.wishes import MOVE_IMP
+
+    low = spoken(text)
+    return bool(FEE_ASK_RE.search(low)) and not (MOVE_IMP.search(low) or FEE_DO_RE.search(low) or FEE_PAST_RE.search(low))
+
+
+# «а если я заплачу Бондарю 100 за солярку, хватит?», «стоит ли платить Бондарю 200?», «я уже заплатил Бондарю 300?» — вопросы:
+# платёж из них не готовится и «за что» не спрашивается (круг 3, Н6). «Заплачу» в вопросе — не команда
+_PAST_PAY = r"(?:(?:за|о|у|про)?платил|перев[её]л|переводил|отправил|отправлял|перечислил|перечислял|скинул|скидывал|кинул|закинул|оплачивал|плаціл|плацил|заплаціл|заплацил|перавёў|перавеу)[аи]?"
+ENOUGH_ASK_RE = re.compile(
+    r"(?<![а-я])(?:если|кали(?!\s+ласка)|кабы)\s+[^.!]{0,90}?(?<![а-я])(?:хватит|хватает|хопиць|достаточно|потяну|дотяну|уложусь|останется)(?![а-я])"
+    r"|(?<![а-я])(?:хватит|хватает|хопиць|достаточно|потяну|дотяну)(?:\s+(?:ли|ци|денег|средств|мне|нам|грошай|на|для))*[^.!?]{0,80}\?"
+    r"|(?<![а-я])(?:хватит|хватает|хопиць|достаточно)\s+(?:\S+\s+){0,2}?(?:ли|ци)(?![а-я])"
+)
+WORTH_ASK_RE = re.compile(
+    r"(?<![а-я])(?:стоит|стоило|нужно|надо|обязательно|имеет\s+смысл|есть\s+смысл|должен|должна|обязан|обязана|пора)\s+ли(?![а-я])|(?<![а-я])(?:ци\s+варта|ци\s+трэба|варта\s+ли)(?![а-я])"
+)
+PAID_ASK_RE = re.compile(
+    r"(?<![а-я])" + _PAST_PAY + r"\s+(?:я\s+|мы\s+)?(?:ли|ци)(?![а-я])|(?<![а-я])(?:я|мы)\s+(?:уже\s+|вчера\s+|сегодня\s+|точно\s+|недавно\s+|ужо\s+)*" + _PAST_PAY + r"(?![а-я])[^.!?]{0,80}\?"
+    r"|(?<![а-я])(?:уже|ужо)\s+" + _PAST_PAY + r"(?![а-я])[^.!?]{0,80}\?|(?<![а-я])(?:разве|неужели)\s+[^.!?]{0,40}" + _PAST_PAY + r"(?![а-я])|(?<![а-я])ци\s+(?:\S+\s+){0,2}?" + _PAST_PAY + r"(?![а-я])"
+)
+STRICT_PAY_RE = re.compile(
+    r"(?<![а-я])(?:(?:за|о|у|вы|до|про|рас)?плати(?:те)?|перевед(?:и|ите)|переводи(?:те)?|отправь(?:те)?|отправляй(?:те)?|(?:с|за|пере|под)?кинь(?:те)?|перечисли(?:те)?|"
+    r"подготовь(?:те)?|оформи(?:те)?|проведи(?:те)?|сделай(?:те)?\s+(?:платеж|перевод)|заплаци(?:це)?|аплаци(?:це)?|перавядзи(?:це)?|падрыхтуй(?:це)?)(?![а-я])"
+)
+
+
+COUNT_HOW_RE = re.compile(r"(?<![а-я])(?:сколько|скока|скок|кольки|какой|какая|каков|на\s+сколько)(?![а-я])")
+COUNT_IF_RE = re.compile(r"(?<![а-я])(?:если|кали(?!\s+ласка)|кабы)(?![а-я])")
+COUNT_Q_RE = re.compile(r"^(?:а|и|ну|хм)?\s*(?:что|што|как)?\s*(?:если|кали(?!\s+ласка))\s+[^.!]{1,80}\?$")  # «а если 100 евро?»
+
+
+def what_if_only(low: str) -> bool:
+    """«А если 100 евро?», «сколько будет, если продать 50 долларов»: ни документа, ни операции записи из такой реплики."""
+    what_if = bool(HYPO_RE.search(low) or (COUNT_HOW_RE.search(low) and COUNT_IF_RE.search(low)) or COUNT_Q_RE.match(low.strip()))
+    return what_if and not MOVE_IMP.search(low) and not HYPO_DO_RE.search(low)
+
+
+def counts_only(text: str) -> bool:
+    """Просят посчитать: «скока выйдет, если поменять 100 евро в рубли», «какая комиссия», «хватит ли». Документа такая реплика
+    не создаёт и подготовленного не меняет — есть он в разговоре или нет (круг 3, А3)."""
+    low = spoken(text)
+    if STRICT_PAY_RE.search(low):
+        return False
+    return what_if_only(low) or fee_question(low) or about_payment(low) in ("enough", "worth")
+
+
+_DO_INF = (
+    r"(?:(?:(?:за|о|вы|про)?платить|перевести|отправить|перечислить|скинуть|закинуть|кинуть|обменять|поменять|купить|продать|положить|отложить|внести|погасить|закрыть|оформить|"
+    r"подготовить|сделать|получить|взять|заказать|выставить|подключить|заплациць|аплациць|выплациць|перавесци|абмяняць|купиць|пакласци|унесци|пагасиць|аформиць|атрымаць)(?![а-я]))"
+)
+WANT_PAY_RE = re.compile(
+    r"(?<![а-я])(?:хочу|хотел\w*|хотим|нужно|надо|прошу|просим|хачу|хацел\w*|трэба|треба|планирую|собираюсь|решил\w*|помогите|можете|сможете|можаце)\s+"
+    r"(?:[^\s.!?]+\s+){0,6}?" + _DO_INF
+)
+
+
+def about_payment(text: str) -> str | None:
+    """Спрашивают о платеже, а не просят его: «enough» — хватит ли, «worth» — стоит ли, «paid» — платил ли уже. Иначе None.
+    Прямая команда рядом («заплати 100, хватит?») — просьба."""
+    low = spoken(text)
+    if STRICT_PAY_RE.search(low) or WANT_PAY_RE.search(re.sub(r"(?<![а-я])(?:нужно|надо)\s+ли(?![а-я])", " ", low)):
+        return None  # «нужно обменять рубли… и хватит ли для этого», «я уже перевёл 100, хочу ещё 200 перевести, можно?» — просьба
+    if PAID_ASK_RE.search(low):
+        return "paid"
+    if ENOUGH_ASK_RE.search(low):
+        return "enough"
+    return "worth" if WORTH_ASK_RE.search(low) else None
 
 
 WHICH_BILLS_RE = re.compile(r"(?<![а-я])(?:какие|сколько|что|якия|кольки)\s+(?:\S+\s+){0,4}?(?:сч[её]т|рахун|плат[её]ж|оплат)")
@@ -440,7 +556,7 @@ ENOUGH_RE = re.compile(r"(?<![а-я])(хватит|хватает|хватило
 _OUT = r"(?:выйдет|выходит|получится|получу|получим|дадут|дадите|обойд[её]тся|спишется|спишут|верн[её]тся|вернут|заработаю|будет\s+стоить|выйдзе|атрымаецца)"
 HYPO_RE = re.compile(
     r"(?<![а-я])(?:сколько|скока|скок|скольки|кольки|какая\s+сумма|что|чё|че)\s+(?:\S+\s+){0,5}?" + _OUT + r"(?![а-я])"
-    r"|(?<![а-я])(?:если|кали|кабы)\s+(?:\S+\s+){0,9}?(?:сколько|скока|скок|кольки|" + _OUT + r")(?![а-я])"
+    r"|(?<![а-я])(?:если|кали(?!\s+ласка)|кабы)\s+(?:\S+\s+){0,9}?(?:сколько|скока|скок|кольки|" + _OUT + r")(?![а-я])"
 )
 # прямая просьба рядом с расчётом: «оформи продажу 200, сколько выйдет?», «хочу продать 200 — сколько получу?»
 HYPO_DO_RE = re.compile(
@@ -451,6 +567,7 @@ MONEY_DRAFTS = frozenset(
     {"create_payment_draft", "create_salary_payment", "create_budget_payment", "create_own_transfer", "create_payment_batch",
      "create_loan_repayment", "schedule_payment", "create_fx_order"}
 )  # fmt: skip
+FEE_CLOSED = MONEY_DRAFTS | {"create_payment_draft", "repeat_payment", "create_payment_batch", "schedule_payment"}
 NEW_IBAN_RE = re.compile(r"BY\d{2}[A-Z0-9]{24}")
 MOVE_MONEY_RE = re.compile(
     r"(?<![а-я])(перев[её]д\w*|перевест\w*|переведи\w*|перекин\w*|перечисл\w*|закин\w*|скин\w*|отправ\w*|"
@@ -466,6 +583,7 @@ NOT_AMOUNT_RE = re.compile(
     # «счёт 60 от 26.09», «до 05.12» — день и месяц, а не 26 рублей 9 копеек
     r"(?:(?<=от )|(?<=до )|(?<=за )|(?<=по )|(?<=на )|(?<=с )|(?<=к ))(?:0[1-9]|[12]\d|3[01])\.(?:0[1-9]|1[0-2])(?![\d.,]*\d)|"
     r"(?<=нумар )\d+|"
+    r"(?-i:(?<![А-Яа-яЁёA-Za-z0-9])[А-ЯЁA-Z]\d{1,3}(?![\dА-Яа-яЁёA-Za-z]))|"  # «О2 100 рублей», «бумага А4»: буква с числом — название
     r"(?:№|номер)\s*(?:(?:сч[её]та|договора|документа|заказа|акта|накладной)\s+)?[\w-]+|\d{1,2}\.\d{1,2}\.\d{2,4}|\d{4}-\d{2}-\d{2}|\[[A-ZА-ЯЁ_]+_\d+\]|\d+\s*%"
     # год — не сумма: «за декабрь 2026», «в 2025 году», «2026 г.»
     r"|(?:январ|феврал|март|апрел|ма[йяе]|июн|июл|август|сентябр|октябр|ноябр|декабр)\w*\s+(?:19|20)\d{2}(?!\d)"
@@ -490,7 +608,27 @@ NOT_MONEY_THING = (
     r"злот\w*|юан\w*|гривен\w*|гривн\w*|грн|тенге|иен\w*|йен\w*|фунт\w*|франк\w*|крон(?:а|ы)?|лир(?:а|ы)?|шекел\w*|тугрик\w*|динар\w*|песо|рупи\w*|лари|манат\w*|дирхам\w*|"
     r"биткоин\w*|биток\w*|битк(?:а|ов)|btc|usdt|крипт\w*)(?![а-яёa-z])"
 )
+# «1О0», «З00», «l50»: буква вместо цифры. Суммой не читается — спрашиваем, какое это число
+LETTER_IN_RE = re.compile(r"(?<![\w.,/-])(?:[0-9][0-9ОоOoЗзlIіІ|]{0,8}[ОоOoЗзlIіІ|][0-9ОоOoЗзlIіІ|]{0,8}|[ЗзlI|][0-9ОоOo]{2,8})(?:[.,]\d{1,2})?(?![\w])")
+_AS_DIGIT = str.maketrans({"О": "0", "о": "0", "O": "0", "o": "0", "З": "3", "з": "3", "l": "1", "I": "1", "і": "1", "І": "1", "|": "1"})
+
+
+def letter_in_number(text: str) -> tuple[str, Decimal] | None:
+    """Число, в котором вместо цифры буква, и каким оно похоже: («1О0», 100). Номер документа и код — не оно."""
+    from apps.common.money import parse_amount
+
+    for m in LETTER_IN_RE.finditer(text or ""):
+        if PLACE_BEFORE_RE.search(text[max(0, m.start() - 30) : m.start()].lower()):
+            continue
+        word = m.group(0)
+        value = parse_amount(word.translate(_AS_DIGIT).replace(",", "."))
+        if value is not None and value > 0 and sum(c.isdigit() for c in word) >= 1:
+            return word, value
+    return None
+
+
 ODD_RES = (
+    LETTER_IN_RE,
     re.compile(_N + r"\s*(?:byn\s*)?(?:минус|(?:у|по)множ\w*|раздел\w*|подел\w*|делить)\s+(?:на\s+)?" + r"\d[\d  ]{0,15}", re.IGNORECASE),
     re.compile(r"(?<![\w-])\d+(?:[.,]\d+)?[eе][+-]?\d+(?![\w-])", re.IGNORECASE),
     re.compile(r"(?<![\w-])0[xх][0-9a-fа-ф]+(?![\w-])", re.IGNORECASE),
@@ -780,6 +918,9 @@ def unsure_amount(text: str) -> Any | None:
     if odd:
         from apps.agent.core.money_words import Found
 
+        letter = letter_in_number(text)
+        if letter is not None and letter[0] == odd:
+            return Found(0, len(odd), odd, Decimal("0"), words=False, money=True, unsure="letter", choices=(letter[1],))
         # «1e9 рублей»: ни рубль, ни девять — сумму назовёт человек
         return Found(0, len(odd), odd, Decimal("0"), words=False, money=True, unsure="odd")
     return next((f for f in _money_found(text) if f.unsure is not None), None)
@@ -1467,8 +1608,9 @@ _ENGLISH = frozenset(
 
 def translit_like(text: str) -> bool:
     """Русская речь латиницей: «privet, mne nado perevesti…». Английские слова и названия латиницей — не она."""
-    words = re.findall(r"[a-z]+", (text or "").lower())
-    if not words or re.search(r"[а-яёіў]", text or "", re.IGNORECASE):
+    text = _hide_requisites(text)[0]
+    words = re.findall(r"[a-z]+", text.lower())
+    if not words or re.search(r"[а-яёіў]", text, re.IGNORECASE):
         return False
     known = sum(w in _TRANSLIT_WORDS for w in words)
     strong = sum(w in _TRANSLIT_WORDS and len(w) >= 4 for w in words)
@@ -1483,6 +1625,9 @@ def translit_like(text: str) -> bool:
     return not english and (hits >= 2 and hits * 2 >= len(long) or hits == len(long) == 1)
 
 
+_FORMS = {"ooo": "ООО", "oao": "ОАО", "zao": "ЗАО", "odo": "ОДО", "chup": "ЧУП", "chtup": "ЧТУП", "chuo": "ЧУО", "unp": "УНП", "ip": "ИП", "up": "УП"}
+
+
 def from_translit(text: str) -> str:
     """Транслит — кириллицей, с мягким знаком там, где без него слово не узнать: «perevesti» — «перевести», «deneg» —
     «денег», «obmenyat» — «обменять»."""
@@ -1492,12 +1637,15 @@ def from_translit(text: str) -> str:
         raw = m.group(0)
         if raw.upper() == raw and len(raw) in (3,) and raw in ("BYN", "USD", "EUR", "PDF", "CSV"):
             return raw
+        if (form := _FORMS.get(raw.lower())) and (len(raw) > 2 or raw.isupper()):
+            return form  # «OOO», «UNP» — «ООО», «УНП», а не «Ооо», «Унп»
         out = to_cyrillic(raw)
         for rx, right in _SOFT:
             out = rx.sub(right, out)
         return out[:1].upper() + out[1:] if raw[:1].isupper() else out
 
-    out = re.sub(r"[A-Za-z]+", word, text or "")
+    hidden, kept = _hide_requisites(text)
+    out = _show_requisites(re.sub(r"[A-Za-z]+", word, hidden), kept)
     # после «нужно», «хочу», «можно» — инфинитив: «nuzhno vyplatit zarplatu» — «нужно выплатить»
     return _AFTER_MODAL.sub(lambda m: m.group(1) + "ь", out)
 
@@ -1545,8 +1693,55 @@ _LAYOUT_YU = frozenset(
 )
 
 
+# Счёт, БИК и почта — не слова: ни транслит, ни чужая раскладка их не меняют. «BY48XUCB3012…» становился «Бы48Ксукб3012…»:
+# помощник снова просил реквизиты, а обезличивание такого счёта не узнавало (карта c1, translit:create_counterparty).
+_SEP = r"[ \u00a0\u202f\u2009-]?"
+REQUISITE_RE = re.compile(
+    r"(?<![A-Za-z0-9])(?:"
+    r"(?:BY|By|by|bY)\d{2}(?:" + _SEP + r"[A-Za-z0-9]{4}){6}"  # счёт в Беларуси — как в privacy/labeler.IBAN_RE
+    r"|[A-Z]{2}\d{2}(?:" + _SEP + r"[A-Z]{4})?(?:" + _SEP + r"(?=[A-Z0-9]{0,3}\d)[A-Z0-9]{4}){2,7}(?:" + _SEP + r"\d[A-Z0-9]{0,2})?"  # чужой или неполный
+    r"|[A-Z]{4}BY[A-Z0-9]{2}(?:[A-Z0-9]{3})?"  # БИК
+    r"|[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
+    r")(?![A-Za-z0-9])"
+)
+# «ИН48ЧГСИ3012…» — тот же счёт, набранный в русской раскладке
+_RU_ACCOUNT_RE = re.compile(r"(?<![А-Яа-яЁёA-Za-z0-9])[Ии][Нн]\d{2}(?:" + _SEP + r"[А-Яа-яЁё0-9]{4}){6}(?![А-Яа-яЁёA-Za-z0-9])")
+_BACK_LAYOUT = {ord(r): e for e, r in zip(_EN, _RU, strict=True)}
+
+
+def fix_accounts(text: str) -> str:
+    """Счёт в реплике — латиницей и заглавными, как в банке: «by48xucb…», «ИН48ЧГСИ…»."""
+    out = _RU_ACCOUNT_RE.sub(lambda m: m.group(0).translate(_BACK_LAYOUT).upper(), text or "")
+    return REQUISITE_RE.sub(lambda m: m.group(0).upper() if m.group(0)[:2].upper() == "BY" and "@" not in m.group(0) else m.group(0), out)
+
+
+def _hide_requisites(text: str) -> tuple[str, list[str]]:
+    kept: list[str] = []
+
+    def hide(m: re.Match[str]) -> str:
+        kept.append(m.group(0))
+        return f"\x03{len(kept) - 1}\x04"
+
+    return REQUISITE_RE.sub(hide, text or ""), kept
+
+
+def _show_requisites(text: str, kept: list[str]) -> str:
+    # знаки \x03 и \x04 могли прийти и в самой реплике: чужой номер остаётся как есть
+    def back(m: re.Match[str]) -> str:
+        return kept[int(m.group(1))] if int(m.group(1)) < len(kept) else m.group(0)
+
+    return re.sub("\x03([0-9]{1,3})\x04", back, text) if kept else text
+
+
 def fix_layout(text: str) -> str:
-    """Реплика, набранная в английской раскладке, — русскими буквами. Английский текст и транслит не трогаем."""
+    """Реплика, набранная в английской раскладке, — русскими буквами. Английский текст, транслит и реквизиты не трогаем."""
+    if english.is_english(text):
+        return text  # «Hi, I need the bank details for Kovalev» — английский, а не русские слова не в той раскладке
+    hidden, kept = _hide_requisites(text)
+    return _show_requisites(_fix_layout(hidden), kept)
+
+
+def _fix_layout(text: str) -> str:
     raw = text or ""
     letters = re.findall(r"[A-Za-z]", raw)
     if len(letters) < 5 or re.search(r"[а-яёА-ЯЁ]", raw):

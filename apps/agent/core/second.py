@@ -10,12 +10,15 @@
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from apps.agent import texts
-from apps.agent.core import undo
 from apps.agent.core.references import spoken
 from apps.agent.llm.base import ToolCall
+from apps.common.bank import BankError
+from apps.common.money import format_money, q
+from apps.common.operations import RiskClass
 
 if TYPE_CHECKING:
     from apps.agent.core.orchestrator import Orchestrator, Run
@@ -169,6 +172,79 @@ def intent_word(amount: Any, text: str) -> str:
     return next((text[a:b] for a, b, v in intent.amount_spans(text) if v == amount), "")
 
 
+# строки об остатке и о том, на что его хватит, посчитаны по одному документу: рядом с двумя они противоречат друг другу
+REST_RE = re.compile(r"(?:На счёте останется|Своих денег (?:не )?останется)[^\n]*$")
+WARN_RE = re.compile(r"(?:Проверка получателя|Похоже|Столько же|В этом месяце|За [а-я]+ \d{4} вы|Такой же|Такой черновик|Регулярный платёж|Обратите внимание)")
+SINGLE_RE = re.compile(r"^(?:Хватит и на «|На «[^»]+» \()")
+
+
+def _short(doc: Any) -> str:
+    """«№ 170 — 50,00 BYN, ИП Ковалёв Сергей Михайлович»: документ одной строкой."""
+    who = doc.payee.name if doc.payee is not None else texts.t_or(f"doc_kinds.{doc.type}", texts.t("doc_kinds.other"))
+    if doc.amount is None:
+        return texts.t("second.doc_plain", doc_number=doc.number, who=who)
+    return texts.t("second.doc", doc_number=doc.number, amount=format_money(doc.amount, doc.currency), who=who)
+
+
+async def _several_drafts(run: Run) -> None:
+    """Два и больше документов в одном ответе: у каждого — номер и строка, остаток считается после всех, а не после каждого."""
+    from apps.agent.tools.wave2.common import rest_text
+
+    docs = [d for d, _ in run.drafts]
+    warned: dict[str, list[str]] = {}
+    tails: list[str] = []
+    at = 0
+    for block, op in zip(run.summary_blocks, run.summary_block_ops, strict=False):
+        if not block:
+            continue
+        if run_risk(op) and at < len(docs):
+            number = docs[at].number
+            at += 1
+            rest = [x for line in block if (x := REST_RE.sub("", line).strip()) and not SINGLE_RE.match(line)]
+            rest = [texts.t("second.numbered", doc_number=number, text=x[:1].lower() + x[1:]) if x.startswith("Сумма") else x for x in rest]
+            warned[number] = [x for x in rest if WARN_RE.match(x)]
+            tails += [x for x in rest if not WARN_RE.match(x)]
+        else:
+            tails += block
+    lead = texts.t("second.ready", count=len(docs))
+    run.facts.count(texts.label("drafts_count"), len(docs), step=None, event=None, source="calc")
+    accounts = {_account(d) for d in docs if d.amount is not None}
+    same = len(accounts) == 1 and None not in accounts and len({d.currency for d in docs}) == 1
+    if same and all(d.amount is not None for d in docs):
+        currency = docs[0].currency
+        total = q(sum((d.total_debit if d.total_debit is not None else d.amount + (d.fee or 0) for d in docs), Decimal("0")))
+        try:
+            bal = await run.gw.get_balance(next(iter(accounts)))
+        except BankError:
+            bal = None
+        if bal is not None and bal.available >= total:
+            after, overdraft = q(bal.available - total), bal.overdraft or Decimal("0")
+            run.facts.money(texts.label("total"), total, currency, step=None, event=None, source="calc")
+            label = "own_after" if overdraft else "balance_after"
+            run.facts.money(texts.label(label), q(after - overdraft), currency, step=None, event=None, source="calc")
+            if overdraft:
+                run.facts.money(texts.label("available_after"), after, currency, step=None, event=None, source="calc")
+            rest = rest_text(after, currency, overdraft)
+            lead += " " + texts.t("second.together", total=format_money(total, currency), rest=rest)
+    # предупреждение — рядом со своим документом: под общим списком не видно, к какому оно относится
+    heads = [". ".join([_short(d), *[x.rstrip(".") for x in warned.get(d.number, [])]]) for d in docs]
+    run.summary_lines = [lead, *heads, *dict.fromkeys(tails)]
+
+
+def _account(doc: Any) -> str | None:
+    if doc.fields is not None and doc.fields.from_account_id:
+        return doc.fields.from_account_id
+    return doc.payer.account_id if doc.payer is not None else None
+
+
+def run_risk(op_name: str) -> bool:
+    """Строки документа, а не чтения, которое попросили рядом с ним."""
+    from apps.agent.tools.registry import build_registry
+
+    op = build_registry().get(op_name)
+    return op is not None and op.risk is RiskClass.DRAFT
+
+
 async def _named_requisites(run: Run, text: str) -> ToolCall | None:
     """Просят реквизиты названного получателя (не свои) — чтение карточки."""
     from apps.agent.core import expected
@@ -184,19 +260,13 @@ async def finish(orch: Orchestrator, run: Run) -> None:
     """После хода: вопросы этой же реплики, на которые ещё не ответили, — чтением. Вопрос, ошибка, отказ — не трогаем."""
     if run.error is not None or run.refusal is not None or run.clarification is not None or run.gave_up:
         return
+    if len(run.drafts) >= 2 and len(run.summary_blocks) >= 2:
+        # два документа — оба в первых строках: иначе второй уходит в «Подробнее», и человек думает, что готов один
+        await _several_drafts(run)
+        run.keep_template = True
     if run.qa or run.direct is not None or run.request.option_id or not run.steps or run.view.attachment is not None:
         return
     text = run.raw_message or run.message
-    if any(s.operation == "get_payment_order_pdf" for s in run.steps) and undo.asks(text):
-        # печать и отмена в одной фразе: файл отдан, отмену сам не делаем — но и не молчим о ней
-        run.summary_lines = [*run.summary_lines, texts.t("clarify.second_cancel")]
-        run.keep_template = True
-        return
-    if len(run.drafts) >= 2 and len(run.summary_blocks) >= 2:
-        # два документа — оба в первых строках: иначе второй уходит в «Подробнее», и человек думает, что готов один
-        blocks = [b for b in run.summary_blocks if b]
-        run.summary_lines = [*[b[0] for b in blocks], *[line for b in blocks for line in b[1:]]]
-        run.keep_template = True
     calls = asks(text)
     if not calls:
         return

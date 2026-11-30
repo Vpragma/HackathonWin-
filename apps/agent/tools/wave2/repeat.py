@@ -41,8 +41,8 @@ from apps.agent.tools.wave2.common import (
 from apps.agent.tools.wave2.lists import list_templates
 from apps.agent.tools.wave2.payments_common import after_balance, precheck_or_error
 from apps.common.agent_response import Assumption, Check
-from apps.common.bank import Account, BankError, PaymentDraftInput, Transaction
-from apps.common.money import Currency, format_date
+from apps.common.bank import Account, BankError, BankErrorCode, PaymentDraftInput, Transaction
+from apps.common.money import Currency, format_date, parse_amount
 from apps.common.operations import RiskClass
 
 if TYPE_CHECKING:
@@ -128,6 +128,17 @@ async def _last_payment(ctx: OpContext, acc: Account, result: OpResult) -> tuple
     return None, ev
 
 
+async def _by_role(ctx: OpContext) -> str | None:
+    from apps.agent.tools.payee_match import role_alias
+
+    alias = role_alias(ctx.session.message or "")
+    hits = [m.counterparty for m in await ctx.gw.search_counterparties(alias) if m.score >= 0.85] if alias else []
+    if len(hits) != 1:
+        return None
+    ctx.labeler.register_counterparty(hits[0].name, hits[0].unp, hits[0].iban)
+    return hits[0].id
+
+
 def _said_purpose(ctx: OpContext, args: RepeatPaymentInput, name: str) -> str:
     """Назначение, которое назвал человек: ответом на вопрос, поправкой или в самой просьбе. Придуманное моделью — нет."""
     chosen = str(ctx.session.resolved.get("purpose") or "").strip()
@@ -138,6 +149,21 @@ def _said_purpose(ctx: OpContext, args: RepeatPaymentInput, name: str) -> str:
     said = ctx.labeler.unmask_text(str(args.purpose)).strip()
     human = [m for m in (ctx.session.human_messages or [ctx.session.message or ""]) if m and m.strip()]
     return said if not human or _purpose_from_human(said, human, name) else ""
+
+
+def _said_amount(ctx: OpContext, raw: str | None) -> str | None:
+    """Сумма из вызова модели — только если человек её назвал: «как в прошлый раз, но бухгалтеру» суммы не содержит, и берётся
+    сумма образца. Иначе в одном ответе стояли «сумма 125,00» и «взял за образец платёж: 250,00» (круг проверяющих 3, С5)."""
+    if not raw or ctx.session.resolved.get("amount") or not (ctx.session.message or "").strip():
+        return raw
+    from apps.agent.core import intent
+
+    said: set[Any] = set()
+    for text in [ctx.session.message or "", *(ctx.session.human_messages or [])[-1:]]:
+        clean, _ = intent.normalize_money(text, about_money=True)
+        said |= {a for a in intent.user_amounts(clean) if a > 0}
+    value = parse_amount(str(raw))
+    return raw if value is None or value in said else None
 
 
 def again(sample: str, history: list[Transaction]) -> tuple[str, str]:
@@ -190,6 +216,8 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
         if isinstance(found, OpResult):
             return found
         cp_raw = found.counterparty_id if found is not None else None
+    if not cp_raw and from_history and not ctx.session.resolved.get("counterparty_id"):
+        cp_raw = await _by_role(ctx)  # «как в прошлый раз, но бухгалтеру»: получатель назван ролью
     cp = await resolve_counterparty(ctx, cp_raw, NAME)
     if isinstance(cp, OpResult):
         return cp
@@ -221,9 +249,11 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
         result.fact_ids.append(f_from.id)
         result.summary_lines.append(wt("steps.repeat_from", date=format_date(sample_date),
                                        amount=money(sample_amount), purpose=sample_purpose))  # fmt: skip
-    amount = amount_of(ctx, args.amount, operation=NAME)
+    amount = amount_of(ctx, _said_amount(ctx, args.amount), operation=NAME)
     if isinstance(amount, OpResult):
         return amount
+    if amount is not None and sample_amount is not None and amount != sample_amount:
+        result.summary_lines.append(wt("steps.repeat_other_sum", amount=money(amount), was=money(sample_amount)))
     amount = amount or sample_amount
     if amount is None:
         return clarify_amount(ctx, cp, NAME)
@@ -257,7 +287,13 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
     try:
         doc = await create_payment_once(ctx, NAME, draft)
     except BankError as err:
-        return bank_error_result(err, counterparty=cp.name)
+        if err.code is not BankErrorCode.DUPLICATE_SUSPECTED:
+            return bank_error_result(err, counterparty=cp.name)
+        found = await repeats.same_or_error(ctx, err, result, cp_id=cp.id, counterparty=cp.name, account_id=acc.id,
+                                            amount=amount, purpose=sample_purpose)  # fmt: skip
+        if isinstance(found, OpResult):
+            return found
+        doc = found
     after_balance(ctx, pre, result, doc)
     brief = texts.t("operations.repeat_payment.brief", doc_number=doc.number,
                     date=format_date(sample_date) if sample_date else "—", amount=money(amount),

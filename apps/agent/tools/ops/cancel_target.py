@@ -363,6 +363,53 @@ class _Pick:
         )  # fmt: skip
 
 
+def offer(ctx: OpContext, target: Target | OpResult | None, number: str | None) -> OpResult:
+    """Отменить просят не приказом — рядом с другим делом («…и отмени 166») или вопросом («его ещё можно отменить?»): код не
+    отменяет, а спрашивает кнопкой."""
+    how = ctx.session.ask_cancel
+    no = Option(id="no", label=texts.t("clarify.cancel.no"), payload={"action": "kept"})
+    if isinstance(target, OpResult):
+        if target.clarification is not None:
+            first = texts.t(f"clarify.cancel.{how}_which") if how == "aside" else target.clarification.question
+            target.clarification.question = target.brief = first
+            target.clarification.options = [*(o for o in target.clarification.options if o.id != "other"), no]
+        return target
+    docs = target.docs if target is not None else []
+    waiting = [d for d in docs if d.status in EDITABLE_STATUSES]
+    done = [d for d in docs if d.status not in EDITABLE_STATUSES]
+    lines = []
+    for d in done:
+        ctx.facts.text(texts.label("doc_number"), d.number, step=ctx.step_id, event=ctx.gw.last_event_id)
+        lines.append(texts.t(f"clarify.cancel.{how}_done", number=d.number, status=_status(d)))
+    for n in [*(target.missing if target is not None else []), *([] if docs or target is not None or not number else [number])]:
+        ctx.facts.text(texts.label("doc_number"), n, step=ctx.step_id, event=ctx.gw.last_event_id)
+        lines.append(texts.t("clarify.cancel.aside_missing", number=n))
+    if not waiting:
+        lines = lines or [texts.t("clarify.cancel.nothing")]
+        return OpResult(brief=lines[0], summary_lines=lines, summary_key="answer")
+    for d in waiting:
+        if d.payee is not None:
+            ctx.labeler.register_counterparty(d.payee.name, d.payee.unp, d.payee.iban)
+        ctx.facts.text(texts.label("doc_number"), d.number, step=ctx.step_id, event=ctx.gw.last_event_id)
+        if d.amount is not None:
+            ctx.facts.money(texts.label("doc_amount"), d.amount, d.currency, step=ctx.step_id, event=ctx.gw.last_event_id)
+    if len(waiting) == 1:
+        d = waiting[0]
+        question = texts.t(f"clarify.cancel.{how}_one", number=d.number, document=row(d))
+        options = [Option(id="yes", label=texts.t("clarify.cancel.yes", number=d.number), payload={"document_id": d.id}), no]
+    else:
+        ctx.facts.text(texts.label("unsigned_count"), str(len(waiting)), step=ctx.step_id, event=ctx.gw.last_event_id)
+        question = texts.t(f"clarify.cancel.{how}_many", documents="; ".join(row(d) for d in waiting[:4]))
+        every = Option(id="all", label=texts.t("clarify.cancel.all", count=str(len(waiting))), payload={"document_ids": [d.id for d in waiting]})
+        options = [every, *(option(d, n) for n, d in enumerate(waiting[:ROWS], start=1)), no]
+    ctx.session.cancel_offer[:] = [d.id for d in waiting]
+    question = " ".join([*lines, question])
+    return OpResult(
+        status="clarification", brief=question,
+        clarification=Clarification(topic="reference", question=question, reason=texts.t(f"clarify.cancel.{how}_why"), options=options, operation="cancel_document"),
+    )  # fmt: skip
+
+
 def _is_kind_word(words: str) -> bool:
     low = references.spoken(words)
     return any(rx.search(low) for rx, _, _ in KINDS) or bool(PAYMENT_WORD_RE.search(low)) or bool(REQUEST_WORD_RE.search(low))

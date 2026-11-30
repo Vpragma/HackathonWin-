@@ -1061,6 +1061,9 @@ async def _payee_reference(orch: Orchestrator, run: Run) -> None:
     session = run.session
     low = S(run.message)
     paying = bool(run.allowed_drafts & {"create_payment_draft", "issue_invoice", "repeat_payment", "schedule_payment"})
+    part = references.asked_part(run.message)
+    if part != run.message and not (references.payee_reference(part) or references.payee_pronoun(part)):
+        return  # «…я ему вчера говорил… скажи просто, сколько у меня денег»: местоимение из рассказа — не из просьбы
     ref = references.payee_reference(run.message)
     if ref is None:
         about = references.payee_pronoun(run.message) or (None if paying else _about_phrase(run.message))

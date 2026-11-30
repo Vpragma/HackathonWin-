@@ -140,6 +140,8 @@ class SessionView:
 
     last_counterparty_id: str | None = None
     last_document_id: str | None = None
+    # вместо имени получателя — слово дела («Нужно», «Получатель»): операция спрашивает, прошлого получателя не берёт
+    nobody: bool = False
     resolved: dict[str, Any] = field(default_factory=dict)
     # контрагенты, найденные кодом до модели (обезличивание реплики): метка → (контрагент, событие журнала)
     known: dict[str, tuple[Any, str | None]] = field(default_factory=dict)
@@ -168,6 +170,8 @@ class SessionView:
     prepared: list[str] = field(default_factory=list)
     # документы из вариантов вопроса, на который человек ответил словами («оба», «176 и 177»)
     offered: list[str] = field(default_factory=list)
+    # отмену просят не приказом: «aside» — рядом с другим делом, «if» — вопросом. Операция спрашивает, а не отменяет
+    ask_cancel: str = ""
     # карточка, от которой человек отказался: «убери», «не надо её», «я просто спросил» (apps/agent/core/undo.py)
     refused: str | None = None
     # что предлагалось отменить последним вопросом: «а остальные?» — об этих (список живёт в разговоре)

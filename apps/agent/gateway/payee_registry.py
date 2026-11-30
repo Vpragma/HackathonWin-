@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import date, datetime
 from typing import Any, Protocol
 
@@ -22,6 +23,7 @@ from apps.common.money import format_date
 
 RED = {"liquidation", "excluded", "bankruptcy"}
 YELLOW = {"high_risk", "enforcement"}
+DOWN_PAUSE_S = 15.0  # столько не спрашиваем молчащий сервис
 
 
 class RegistryUnavailable(Exception):
@@ -68,11 +70,16 @@ class HttpPayeeRegistry:
     def __init__(self, base_url: str, *, transport: httpx.AsyncBaseTransport | None = None, timeout_s: float = 2.5):
         self._client = httpx.AsyncClient(base_url=base_url.rstrip("/"), transport=transport)
         self._timeout_s = timeout_s
+        self._down_until = 0.0
 
     async def check(self, unp: str) -> RegistryCheck:
+        # реестры входят в каждый платёж: молчащий сервис второй платёж подряд не ждёт — честно «не смог проверить»
+        if time.monotonic() < self._down_until:
+            raise RegistryUnavailable("нет связи с сервисом реестров")
         try:
             resp = await self._client.get("/v1/check", params={"unp": unp}, timeout=self._timeout_s)
         except httpx.HTTPError as exc:
+            self._down_until = time.monotonic() + DOWN_PAUSE_S
             raise RegistryUnavailable("нет связи с сервисом реестров") from exc
         if resp.status_code != 200:
             raise RegistryUnavailable(f"сервис реестров ответил {resp.status_code}")
