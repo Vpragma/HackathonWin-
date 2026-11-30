@@ -61,7 +61,7 @@ def _description(stand: Stand, reply) -> str:  # noqa: ANN001
 
 
 # --- (2) один сторож назначения: регулярный платёж, повтор, счёт покупателю -----------------------------------------------------------
-@pytest.mark.parametrize(("amount", "raw", "kept"), [(91, "за уборку кинь", "за уборку"), (92, "не аренда, а за воду", "Оплата за воду"), (93, "за связь 93 BYN", "за связь")])
+@pytest.mark.parametrize(("amount", "raw", "kept"), [(91, "за уборку кинь", "за уборку"), (92, "не аренда, а за воду", "Оплата за воду"), (93, "за связь 93 BYN", "Оплата за связь")])
 def test_guard_in_a_regular_payment(stand: Stand, amount: int, raw: str, kept: str) -> None:
     asked = stand.say("a", f"каждый месяц 5 числа плати Ковалёву {amount} рублей")
     assert asked.kind == "clarification", asked.text

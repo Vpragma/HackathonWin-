@@ -4392,8 +4392,8 @@ class Orchestrator:
             view=(
                 run.layout
                 if kind == "answer"
-                else ResponseView(more_text=run.layout.more_text)
-                if kind == "confirmation_required" and run.layout is not None and run.layout.more_text
+                else ResponseView(more_text=run.layout.more_text, items=run.layout.items)
+                if kind == "confirmation_required" and run.layout is not None and (run.layout.more_text or run.layout.items)
                 else None
             ),
             options=options,

@@ -156,7 +156,10 @@ async def create_certificate_request(ctx: OpContext, args: CertificateInput) -> 
         )
     except BankError as err:
         return bank_error_result(err)
-    brief = texts.t("operations.create_certificate_request.brief", certificate=wt(f"certificates.{args.kind}"))
+    what = wt(f"certificates.{args.kind}")
+    if doc.details.get("language") == "ru" and language_fix(ctx.session.message) == "ru":
+        what = texts.t("money.certificate.in_russian", certificate=what)  # язык попросили — он в первой строке
+    brief = texts.t("operations.create_certificate_request.brief", certificate=what)
     if doc.fee and doc.fee > 0:  # цена — из тарифов банка, в самом документе
         result.keep_template = True  # цену справки нельзя потерять в пересказе модели
         f_fee = ctx.facts.money(texts.t("money.labels.certificate_fee"), doc.fee, doc.currency, step=ctx.step_id,
@@ -177,8 +180,6 @@ async def create_certificate_request(ctx: OpContext, args: CertificateInput) -> 
                 action_text=texts.t("money.certificate.language_ask"))])  # fmt: skip
         else:
             result.summary_lines.append(texts.t("money.certificate.language_en"))
-    elif language_fix(ctx.session.message) == "ru":
-        result.summary_lines.append(texts.t("money.certificate.language_is_ru"))
     result.summary_lines.append(texts.t("money.certificate.file"))
     return document_result(ctx, result, doc, brief)
 

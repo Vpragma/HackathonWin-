@@ -119,7 +119,7 @@ def known(run: Run) -> None:
         if not said and OVERDRAFT_OFF_RE.search(low):
             args = {"off": True}
         run.resume_call = ToolCall(id=f"code_{run.turn}", name="change_overdraft", arguments=args)
-    elif OVERDRAFT_ASK_RE.search(low) and not run.allowed_drafts:
+    elif OVERDRAFT_ASK_RE.search(low) and not run.allowed_drafts and run.resume_call is None:  # стоимость за срок уже считают
         run.resume_call = ToolCall(id=f"code_{run.turn}", name="get_overdraft", arguments={})
         run.code_only = True
 

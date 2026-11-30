@@ -73,6 +73,8 @@ async def fill(orch: Orchestrator, run: Run) -> bool:
     if cps:
         run.session.labeler.register_counterparty(cps[0].name, cps[0].unp, cps[0].iban)
         args["counterparty_id"] = cps[0].id
+    elif re.search(r"(?<![а-я])(?:аренд|арэнд)", spoken(text)):
+        args["category"] = "rent"  # «плати аренду 5-го числа каждый месяц»: кому вы платите аренду, банк знает; двое — операция спросит
     return _call(run, name, args)
 
 
