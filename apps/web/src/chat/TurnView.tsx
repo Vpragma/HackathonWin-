@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AssistantMark } from "../v4/Brand";
 import { assistantName, useFace } from "../v4/face";
 import type { Option } from "../contracts/agent_response";
@@ -14,6 +14,7 @@ import { ReadView, SummaryText } from "./ReadView";
 import { WhyDetails, WhyLine, type WhyLevel } from "./Why";
 import { buildStops, ProcessLine, Route } from "./Route";
 import type { ChatTurn } from "./useChat";
+import { useFitLines } from "./useFitLines";
 
 interface TurnViewProps {
   turn: ChatTurn;
@@ -51,6 +52,8 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
   const [stepsOpen, setStepsOpen] = useState(false);
   const [why, setWhy] = useState<WhyLevel>("short");
   const face = useFace();
+  const bubble = useRef<HTMLQuoteElement>(null);
+  useFitLines(bubble, turn.text);
 
   const answer = turn.answer;
   const stops = buildStops(turn.plan, turn.steps);
@@ -74,7 +77,7 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
       <header className="turn__ask">
         <p className="visually-hidden">{t("route.you_asked", { time: formatTime(turn.askedAt) })}</p>
         {turn.text ? (
-          <blockquote className="turn__text">
+          <blockquote className="turn__text" ref={bubble}>
             <BankText value={turn.text} />
           </blockquote>
         ) : null}

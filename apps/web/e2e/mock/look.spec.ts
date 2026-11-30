@@ -192,3 +192,33 @@ test("лицо помощника: адрес показывает, меню в�
   await page.goto(`${baseURL}/login`);
   await expect(page.locator("html")).toHaveAttribute("data-face", "3");
 });
+
+test("пузырь по тексту: справа от самой длинной строки нет лишней пустоты", async ({ page, baseURL }) => {
+  await login(page, baseURL);
+  await page.getByLabel("Сообщение помощнику").fill("Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт");
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await page.locator(".fraud-stop").first().waitFor();
+  await page.waitForTimeout(400);
+  const gap = await page.locator(".turn__text").last().evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0);
+    const box = el.getBoundingClientRect();
+    return { left: Math.min(...rects.map((r) => r.left)) - box.left, right: box.right - Math.max(...rects.map((r) => r.right)) };
+  });
+  expect(Math.abs(gap.right - gap.left), JSON.stringify(gap)).toBeLessThanOrEqual(4);
+});
+
+test("«Недавние»: прошлый разговор — в колонке слева, нажатие возвращает его реплики", async ({ page, baseURL }, info) => {
+  test.skip(info.project.name.includes("mobile"), "колонка слева — на компьютере");
+  await login(page, baseURL);
+  const past = page.getByRole("region", { name: "Недавние" });
+  await expect(past).toHaveCount(0);
+  await page.getByLabel("Сообщение помощнику").fill("Сколько у меня денег?");
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await page.locator("article.turn[data-phase='done']").first().waitFor();
+  await page.getByRole("button", { name: "Новый разговор" }).click();
+  await expect(page.locator("article.turn")).toHaveCount(0);
+  await past.getByRole("button", { name: "Сколько у меня денег?" }).click();
+  await expect(page.locator("article.turn .turn__text")).toHaveText(["Сколько у меня денег?"]);
+});

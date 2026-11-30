@@ -1869,9 +1869,26 @@ p.notice {
   gap: var(--space-4);
 }
 
+/* число над подписью: числа стоят в одну линию, сколько бы строк ни заняла подпись */
+.caps__grid > div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+}
+
 .caps__grid dt {
   color: var(--color-text-muted);
   font-size: var(--text-sm);
+  line-height: 1.35;
+}
+
+.caps__tag {
+  border: 0;
+  background: var(--color-surface-raised);
+}
+
+.caps__tag[data-active="true"] {
+  background: var(--color-accent-soft);
 }
 
 .caps__grid dd {
