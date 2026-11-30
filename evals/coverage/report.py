@@ -62,6 +62,9 @@ class Map:
 
 def build(name: str, rows: list[dict[str, Any]]) -> Map:
     by_cell: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    # записи клеток, которых не бывает (сетка уточнилась, пока круг шёл), не играют: ни в карте, ни в счёте
+    alive = {c.key for c in grid.cells() if grid.never(c) is None}
+    rows = [r for r in rows if r["cell"] in alive]
     for r in rows:
         by_cell[r["cell"]].append(r)
     boxes: dict[grid.Cell, Box] = {}

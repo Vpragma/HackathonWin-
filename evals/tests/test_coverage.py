@@ -501,3 +501,10 @@ def test_correction_that_was_not_made_is_not_a_wrong_amount(stands: dict[str, ru
     talk.turns[1] = Turn("спасибо", talk.turns[1].rule)
     played = spoiled(stands, cell, "main", None, talk=talk)
     assert played.outcome == "off" and any("поправка не сделана" in w for w in played.why), played.why
+
+
+def test_record_of_an_impossible_cell_is_not_counted() -> None:
+    """Сетка уточнилась, пока круг шёл: запись клетки, которой не бывает, не делает карту ни хуже, ни лучше."""
+    impossible = next(c for c in grid.cells() if grid.never(c) is not None)
+    m = report.build("t", [rec("whole:get_balances:a", "passed"), rec(impossible.key, "crash"), rec(impossible.key, "passed")])
+    assert len(m.rows) == 1 and m.boxes[impossible].mark == "—" and "Разговоров 1:" in report.headline(m)[0]
