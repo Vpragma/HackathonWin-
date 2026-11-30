@@ -11,7 +11,9 @@
 
 from __future__ import annotations
 
+import json
 import time
+from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 
 import httpx
@@ -41,20 +43,29 @@ CURRENT_BANK: ContextVar[str | None] = ContextVar("hw_current_bank", default=Non
 
 
 class BankChoice:
-    """Прослойка сервиса помощника: запоминает банк запроса на время его обработки."""
+    """Прослойка сервиса помощника: запоминает банк запроса на время его обработки.
 
-    def __init__(self, app) -> None:  # noqa: ANN001 — ASGI-приложение
+    Заголовок назвал банк, которого помощник не знает, — отказ 400 до любой обработки. Молча взять банк по умолчанию
+    нельзя: в него ушёл бы пропуск клиента другого банка. `known` — имена подключённых банков, `refusal` — тело отказа.
+    """
+
+    def __init__(self, app, known: Iterable[str] = (), refusal: Callable[[], dict] | None = None) -> None:  # noqa: ANN001
         self.app = app
+        self.known = frozenset(known)
+        self.refusal = refusal or (lambda: {"error": {"code": "BAD_REQUEST"}})
 
     async def __call__(self, scope, receive, send) -> None:  # noqa: ANN001
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        raw = b""
-        for name, value in scope.get("headers") or []:
-            if name == b"x-bank":
-                raw = value
-        mark = CURRENT_BANK.set(raw.decode("latin-1").strip().lower()[:16] or None)
+        said = {v.decode("latin-1").strip().lower() for n, v in scope.get("headers") or [] if n == b"x-bank"} - {""}
+        if self.known and (len(said) > 1 or said - self.known):
+            body = json.dumps(self.refusal(), ensure_ascii=False).encode("utf-8")
+            head = [(b"content-type", b"application/json; charset=utf-8"), (b"content-length", str(len(body)).encode())]
+            await send({"type": "http.response.start", "status": 400, "headers": head})
+            await send({"type": "http.response.body", "body": body})
+            return
+        mark = CURRENT_BANK.set(next(iter(said), None))
         try:
             await self.app(scope, receive, send)
         finally:
@@ -108,9 +119,20 @@ class BankConnector:
         """Банки, с которыми помощник умеет работать в этом запуске."""
         return ["memory"] if self.memory_bank is not None else ["a", "b"]
 
+    @property
+    def known_names(self) -> frozenset[str]:
+        """Какие имена банков можно назвать в X-Bank. Банк в памяти один, привычные имена значат его же."""
+        return frozenset({*self.banks, "a", "b"}) if self.memory_bank is not None else frozenset(self.banks)
+
     def pick(self, bank: str | None = None) -> str:
-        """Банк запроса: названный явно, выбранный входом человека (X-Bank) или банк по умолчанию."""
+        """Банк запроса: названный явно, выбранный входом человека (X-Bank) или, если никакой не назван, банк по
+        умолчанию. Назван неизвестный — отказ: пропуск одного банка не должен уйти в другой."""
         wanted = bank or CURRENT_BANK.get()
+        if not wanted:
+            return self.default_bank
+        if wanted not in self.known_names:
+            raise BankError(BankErrorCode.ACCESS_DENIED, "Такого банка помощник не знает",
+                            details={"reason": "unknown_bank"})  # fmt: skip
         return wanted if wanted in self.banks else self.default_bank
 
     def client_of(self, bank: str) -> httpx.AsyncClient:
