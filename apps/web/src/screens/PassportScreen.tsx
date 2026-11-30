@@ -99,7 +99,6 @@ export function PassportScreen() {
     <div className="page">
       <main ref={sheet} className="page__main passport">
         <p className="passport__nav">
-          <BackToBank to={`/documents/${encodeURIComponent(id)}`} />
           <Link className="passport__back" to={`/documents/${encodeURIComponent(id)}`}>
             {t("actions.back")}
           </Link>
@@ -119,6 +118,7 @@ export function PassportScreen() {
         {p ? (
           <>
             <header className="passport__head">
+              <BackToBank to={`/documents/${encodeURIComponent(id)}`} />
               <h1 className="passport__title">{t("passport.title", { ...words, doc_number: p.document_number })}</h1>
               {final && paper ? null : <StatusBadge status={status} />}
             </header>
@@ -155,18 +155,6 @@ export function PassportScreen() {
                       </dd>
                     </div>
                   ))}
-                  {doc.payee?.iban ? (
-                    <div>
-                      <dt>{t("passport.payee_account")}</dt>
-                      <dd className="iban">{formatIban(doc.payee.iban)}</dd>
-                    </div>
-                  ) : null}
-                  {doc.payer?.iban ? (
-                    <div>
-                      <dt>{t("passport.payer_account")}</dt>
-                      <dd className="iban">{formatIban(doc.payer.iban)}</dd>
-                    </div>
-                  ) : null}
                   {doc.fields?.purpose ? (
                     <div className="passport__wide">
                       <dt>{t("passport.purpose")}</dt>
@@ -176,6 +164,22 @@ export function PassportScreen() {
                     </div>
                   ) : null}
                 </dl>
+                {doc.payee?.iban || doc.payer?.iban ? (
+                  <dl className="passport__grid passport__accounts">
+                    {doc.payee?.iban ? (
+                      <div>
+                        <dt>{t("passport.payee_account")}</dt>
+                        <dd className="iban">{formatIban(doc.payee.iban)}</dd>
+                      </div>
+                    ) : null}
+                    {doc.payer?.iban ? (
+                      <div>
+                        <dt>{t("passport.payer_account")}</dt>
+                        <dd className="iban">{formatIban(doc.payer.iban)}</dd>
+                      </div>
+                    ) : null}
+                  </dl>
+                ) : null}
                 {doc.payee?.name ? <p className="passport__sub">{t("passport.names_note", words)}</p> : null}
                 {p.confirmation ? (
                   <>

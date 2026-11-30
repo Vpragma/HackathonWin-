@@ -6,7 +6,7 @@ import { useShell } from "../shell/ShellContext";
 import { EmptyNote } from "../v4/Art";
 import { AssistantSays } from "../v4/AssistantSays";
 import { BackToBank } from "../v4/BackToBank";
-import { hasText, t } from "../texts";
+import { hasAgentText, hasText, t, tAgent, type AgentTextKey } from "../texts";
 import { BarList, Legend, MonthColumns, type BarRow, type Column } from "./charts";
 import { shareText as share, SpendingDonut } from "./Donut";
 import { lastMonths, monthBounds } from "./num";
@@ -324,7 +324,7 @@ function AnalyticsNote({ groups }: { groups: { key: string; share_percent: strin
   return (
     <AssistantSays status={false}>
       <p>
-        {t("v4.an.says", { category })}{" "}
+        {t("v4.an.says", { category: hasAgentText(`money.categories_on.${top.key}`) ? tAgent(`money.categories_on.${top.key}` as AgentTextKey) : t("v4.an.on", { category }) })}{" "}
         <button type="button" className="says__link" onClick={() => ask(t("v4.an.ask", { category }))}>
           {t("v4.an.ask_label")}
         </button>
