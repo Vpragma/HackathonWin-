@@ -38,6 +38,8 @@ function FactButton({ fact, label, active, onFact, controls, big = false }: { fa
   );
 }
 
+/** Строка-пункт: со знаком списка или с номером документа. */
+const ITEM = /^\s*(?:[-–—•*]\s|\d+[.)]\s|№)/;
 const LIST_MARK = /^\s*(?:[-–—•*]|\d+[.)])\s+/;
 
 /**
@@ -138,9 +140,11 @@ export function SummaryText({
   return blocks;
   };
 
+  // список не рвётся посередине: видно начало, кнопка под ним называет, сколько строк всего, и открывает список целиком
+  const items = [...whole, ...tail].filter((line) => !line[0].fact_id && ITEM.test(line[0].text ?? "")).length;
   const moreButton = (
     <button type="button" className="answer__more" onClick={() => setAll(true)}>
-      {t(tail.length && !lead ? "v6.show_all" : "v4.more")}
+      {lead || !(tail.length || items > 1) ? t("v4.more") : items > 1 ? t("v6.all_rows", { count: String(items) }) : t("v6.show_all")}
     </button>
   );
 
