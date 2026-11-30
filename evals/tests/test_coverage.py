@@ -349,8 +349,8 @@ def test_worst_variant_paints_the_cell() -> None:
 
 
 def test_unbuilt_and_stopped_cells_are_not_passed() -> None:
-    m = report.build("t", [rec("to_point:get_balances:a", "unbuilt"), rec("whole:get_balances:a", "stopped")])
-    assert m.boxes[Cell.parse("to_point:get_balances:a")].mark == "?" and m.boxes[Cell.parse("whole:get_balances:a")].mark == "?"
+    m = report.build("t", [rec("to_point:create_own_transfer:a", "unbuilt"), rec("whole:get_balances:a", "stopped")])
+    assert m.boxes[Cell.parse("to_point:create_own_transfer:a")].mark == "?" and m.boxes[Cell.parse("whole:get_balances:a")].mark == "?"
     assert "модуль ещё не написан — 1" in " ".join(report.headline(m))
 
 
