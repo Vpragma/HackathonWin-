@@ -18,6 +18,7 @@ import { SeenLink, WhyDetails, WhyLine, type WhyLevel } from "./Why";
 import { buildStops, ProcessLine, Route } from "./Route";
 import type { ChatTurn } from "./useChat";
 import { PastPaper } from "./PastPaper";
+import { Replies } from "./Replies";
 import { useFitLines } from "./useFitLines";
 
 interface TurnViewProps {
@@ -242,15 +243,7 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
       </div>
 
       {replies.length ? (
-        <ul className="replies" aria-label={t("v6.replies.title")}>
-          {replies.map((text) => (
-            <li key={text}>
-              <button type="button" className="reply" onClick={() => onAsk(text)}>
-                {text}
-              </button>
-            </li>
-          ))}
-        </ul>
+        <Replies items={replies} onAsk={onAsk} />
       ) : null}
     </article>
   );

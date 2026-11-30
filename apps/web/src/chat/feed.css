@@ -504,11 +504,11 @@
     width: 100%;
     max-width: none;
     margin: 0;
-    padding: 16px var(--d7-r) 8px var(--d7-l);
+    padding: var(--d7-top) var(--d7-r) 8px var(--d7-l);
     box-sizing: border-box;
   }
   /* поле — на полях справа, на том же месте, что на главной и в разделах; в потоке: ничего не перекрывает */
-  .app4 .home4:not([data-empty="true"]) .assistant__composer { padding: 12px 0 var(--d7-bottom); }
+  .app4 .home4:not([data-empty="true"]) .assistant__composer { padding: 0 0 var(--d7-bottom); }
   .app4 .home4:not([data-empty="true"]) .assistant__composer > .conv {
     box-sizing: border-box;
     width: var(--d7-b);
@@ -596,3 +596,6 @@
   .app4 .assistant__scroll .turn[data-past="true"] { padding-bottom: 12px; }
   .app4 .turn .refusal { padding-bottom: 4px; }
 }
+
+/* подсказки под ответом: видны целиком или не видны — обрезка рамки над полем ввода нет */
+.app4 .turn .replies[data-cut] { opacity: 0; pointer-events: none; }

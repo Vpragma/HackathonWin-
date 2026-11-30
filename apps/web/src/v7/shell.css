@@ -93,7 +93,7 @@ a.p7-line { width: 100%; }
   .app4 .mtop .bank-switch__button { min-height: 24px; }
   .app4 .mtop__brand { display: grid; color: var(--p7-on); }
   .app4 .mtop__name { font-size: 1.0625rem; font-weight: 600; color: var(--p7-on); }
-  .app4 .mtop__role { display: none; }
+  .app4 .mtop__role { display: inline; font-size: 0.8125rem; font-weight: 400; color: var(--p7-on2); white-space: nowrap; }
   .app4 .mtop .bank-switch__text { font-size: 0.8125rem; color: var(--p7-on2); }
   .app4 .mtop .avatar {
     width: 36px;
@@ -302,7 +302,7 @@ a.p7-line { width: 100%; }
     column-gap: 64px;
     justify-content: center;
     height: 100%;
-    padding: 36px 48px 40px 24px;
+    padding: 24px 48px 40px 24px;
     box-sizing: border-box;
   }
   .app4 .home4 .p7-hello { grid-area: hello; padding: 74px 0 0; position: relative; }
@@ -311,8 +311,7 @@ a.p7-line { width: 100%; }
     left: -46px;
     top: 96px;
     width: 30px;
-    border-top: 1px solid var(--p7-on2);
-    content: "";
+    content: none; /* черта к заголовку читалась обрывком линии */
   }
   .app4 .home4 .p7-home { grid-area: sheet; padding: 0; min-height: 0; }
   .p7-home__pile { display: flex; flex-direction: column; flex: 1; min-height: 0; }

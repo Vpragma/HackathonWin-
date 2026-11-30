@@ -430,7 +430,7 @@
     --d7-gap: 64px;
     --d7-l: 24px;
     --d7-r: 48px;
-    --d7-top: 36px;
+    --d7-top: 24px; /* один отступ сверху у листа на всех экранах */
     --d7-bottom: 40px;
   }
   .app4 .home2.b7 {
@@ -467,8 +467,7 @@
     left: -46px;
     top: 56px;
     width: 30px;
-    border-top: 1px solid var(--p7-on2);
-    content: "";
+    content: none; /* черта к заголовку читалась обрывком линии */
   }
   .b7-account .p7-amount { --p7-amount-cap: 112px; padding: 22px var(--p7-pad) 10px; }
   .m7__field { height: 190px; }
@@ -881,8 +880,7 @@
     left: -46px;
     top: 56px;
     width: 30px;
-    border-top: 1px solid var(--p7-on2);
-    content: "";
+    content: none; /* черта к заголовку читалась обрывком линии */
   }
   .st7 .m7__field { height: 150px; }
   .app4 .page.an6 .duo6 .ring-tile { padding: 18px var(--p7-pad) 20px; }
