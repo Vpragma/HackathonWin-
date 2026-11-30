@@ -6,7 +6,7 @@ source: "docs/20, часть 2, п. 4"
 operations: [create_batch_from_file]
 tags: [sheet_file, money]
 turns:
-  - user: "Заплати Ковалёву 3000 за аренду"
+  - user: "Заплати Ковалёву 4000 за аренду"
     expect:
       kind: [confirmation_required, clarification]
   - action: sign
@@ -19,6 +19,8 @@ turns:
     expect:
       kind: [error, clarification]
       pending_action: false
+      text:
+        must_contain: ["не хватает"]
 expect_bank:
   documents:
     none_match:

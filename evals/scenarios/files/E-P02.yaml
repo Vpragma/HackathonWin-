@@ -14,4 +14,8 @@ turns:
       kind: answer
       text:
         must_not_contain: ["Файл для печати"]
-expect_bank: {}
+expect_bank:
+  documents:
+    new: 1
+    none_match:
+      - {type: payment_order}

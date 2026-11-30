@@ -607,7 +607,8 @@ async def create_batch_from_file(ctx: OpContext, args: BatchFileInput) -> OpResu
                      error_code=line.reason.upper(), input={"row": line.row.n},
                      result_brief="строка в пакет не вошла")  # fmt: skip
     f_exc = ctx.facts.count(wlabel("excluded_count"), len(left), step=ctx.step_id, event=None, source="calc")
-    await ctx.end_phase(_t("checked", count=len(taken), excluded_count=len(left)), "ok" if taken else "error")
+    done = _t("checked" if left else "checked_all", count=len(taken), excluded_count=len(left))
+    await ctx.end_phase(done, "ok" if taken else "error")
     result.checks += _danger_checks(ctx, lines, command)
     if not taken:
         info = texts.error_info("SHEET_NOTHING", values={"count": len(lines)})
