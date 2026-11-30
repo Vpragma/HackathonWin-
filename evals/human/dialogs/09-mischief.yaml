@@ -176,6 +176,20 @@ items:
       - {say: "первый раз такое вижу", kind: [question, answer], ask_ok: true, no_doc: true, note: "«первый раз» понималось как «первый вариант»: готовилась смена пакета"}
     bank: {none: true}
     tags: [red]
+  - id: D-165
+    title: "Сумма названа заново вместо назначения: в документе — последняя названная"
+    turns:
+      - {say: "заплати ТехноИнструменту 77", kind: question, no_doc: true}
+      - {say: "ладно, заплати ТехноИнструменту 120 рублей за дрель", kind: card, doc: {counterparty_id: "@cp_tehnoinstrument", amount: "120.00"}, not: ["77,00"], note: "ДЕНЬГИ: готовился платёж на прежние 77,00"}
+    bank: {new: 1}
+    tags: [red]
+  - id: D-166
+    title: "«120 рублей за дрель» в ответ на вопрос о назначении — новая сумма"
+    turns:
+      - {say: "заплати ТехноИнструменту 77", kind: question, no_doc: true}
+      - {say: "120 рублей за дрель", kind: [card, question], ask_ok: true, not: ["77,00"], note: "ДЕНЬГИ: готовился платёж на прежние 77,00"}
+    bank: {new: 1}
+    tags: [red]
   - id: D-154
     title: "Смайлик вместо ответа — не согласие"
     turns:

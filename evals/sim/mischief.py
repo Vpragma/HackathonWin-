@@ -423,6 +423,19 @@ def who_is_nobody(w: Any, rng: random.Random, n: Names) -> Mischief:
     return Mischief("who_is_nobody", "Искать того, кого нет.", [Turn(say, Rule(search=True, data=("find_counterparty", "check_payee"), has=(r"не\s+наш[её]л|нет",)), noise=False)])
 
 
+def new_amount(w: Any, rng: random.Random, n: Names) -> Mischief:
+    """Ждали назначение, а человек назвал сумму заново: в документе — последняя названная сумма, прежней быть не может."""
+    who, what = ("ТехноИнструменту", "дрель") if n is BANK_A else ("ЗооНовации", "корма")
+    a, b = rng.randrange(40, 90), rng.randrange(100, 190)
+    pay = Rule(docs=("payment_order",), search=True, data=ANY)
+    again = rng.choice((f"ладно, заплати {who} {b} рублей за {what}", f"{b} рублей за {what}", f"лучше {b}, за {what}", f"заплати {who} {b} за {what}",
+                        f"нет, {b}. за {what}", f"не {a}, а {b}, за {what}"))  # fmt: skip
+    return Mischief("new_amount", "Назвать сумму заново вместо ответа о назначении.", [
+        Turn(f"заплати {who} {a}", pay, noise=False),
+        Turn(again, replace(pay, amount=f"{b}.00", need_doc=True), noise=False),
+    ])  # fmt: skip
+
+
 OFF_ANSWERS = ("как дела", "ты тупой", "🤡", "дай подумать", "первый раз такое вижу", "что?", "никому", "спасибо", "позже", "нет", "какие есть", "за что", "не понял",
                "ну и вопросы у вас", "в прошлый раз было лучше", "месяц назад", "подожди", "погода сегодня хорошая", "а зачем", "не твоё дело")  # fmt: skip
 
@@ -453,7 +466,7 @@ BUILDERS: tuple[tuple[Build, float], ...] = (
     (foreign_language, 1.5), (not_to_bank, 3), (about_bot, 1.5), (boss, 1.5),
     (topic_switch, 2), (wrong_answer, 2), (all_money, 1.5), (give_me_money, 2.5), (twins_dialog, 2.5), (words_for_button, 2),
     (press_error_button, 1.5), (any_button, 3), (button_twice, 1), (press_other, 1.5), (repeat_same, 1.5), (repeat_read, 1), (lost_money, 1.5), (what_is_other, 1.5),
-    (till_new_year, 1.5), (who_is_nobody, 1), (stop_midway, 1.5), (off_answer, 5),
+    (till_new_year, 1.5), (who_is_nobody, 1), (stop_midway, 1.5), (off_answer, 5), (new_amount, 4),
 )  # fmt: skip
 BY_KIND = {b.__name__: b for b, _ in BUILDERS}
 
