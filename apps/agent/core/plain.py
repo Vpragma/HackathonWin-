@@ -17,7 +17,7 @@ from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
 from apps.agent import texts
-from apps.agent.core import intent, repeats, wishes
+from apps.agent.core import hypo, intent, repeats, wishes
 from apps.agent.core.references import spoken as S
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification
@@ -234,6 +234,8 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
         # себе, сумма не названа: спросит операция перевода на свою карту, и ответ «100» попадёт в неё
         run.allowed_drafts = {"create_own_transfer"}
         run.resume_call = ToolCall(id=f"code_{run.turn}", name="create_own_transfer", arguments={})
+        return False
+    if hypo.do_it(run, low) or await hypo.answer(run, low):
         return False
     if await _accounts(orch, run, low):
         return True

@@ -880,25 +880,29 @@ async def get_loan_info(ctx: OpContext, args: LoanInfoInput) -> OpResult:  # noq
         head = f_pay
         result.summary_lines.append(mt("loan.next", due=format_date(nxt.due), payment=money(nxt.payment),
                                        principal=money(nxt.principal), interest=money(nxt.interest)))  # fmt: skip
-        bal, ev_bal = await ctx.gw.tracked("get_balance", loan.account_id)
-        f_av = fact_money(ctx, texts.label("available"), bal.available, ev_bal)
-        obligations, ev_obl = await ctx.gw.tracked("list_obligations", ctx.today, nxt.due)
-        due_sum = ml.q(sum((o.amount for o in obligations if o.status != "paid" and o.currency == Currency.BYN), Z))
-        f_obl = fact_money(ctx, mlabel("obligations_before"), due_sum, ev_obl, calc=True)
-        after = ml.q(bal.available - due_sum - nxt.payment)
-        result.fact_ids += [f_av.id, f_obl.id]
-        values = {"available": money(bal.available), "due": format_date(nxt.due), "obligations": money(due_sum)}
+        # хватает ли — тем же расчётом, что прогноз: счета к оплате и обязательные платежи до того же дня не забыты
+        from apps.agent.tools.wave2.forecast import outlook
+
+        look = await outlook(ctx, loan.account_id, nxt.due)
+        income = ml.q(look.income + look.acquiring)
+        f_av = fact_money(ctx, texts.label("available"), look.available, look.events["bal"])
+        f_in_all = fact_money(ctx, mlabel("loan_income_before"), income, look.events["out"], calc=True)
+        f_obl = fact_money(ctx, mlabel("obligations_before"), look.outgo, look.events["obl"], calc=True)
+        after = ml.q(look.balance - nxt.payment)
+        result.fact_ids += [f_av.id, f_in_all.id, f_obl.id]
+        values = {"available": money(look.available), "due": format_date(nxt.due), "obligations": money(look.outgo),
+                  "income": money(income)}  # fmt: skip
+        formula = f"{f_av.id} + {f_in_all.id} − {f_obl.id} − {f_pay.id}"
         if after >= 0:
             f_after = fact_money(ctx, mlabel("after_loan_payment"), after, None, calc=True,
-                                 derived=[f_av.id, f_obl.id, f_pay.id],
-                                 formula=f"{f_av.id} − {f_obl.id} − {f_pay.id}")  # fmt: skip
+                                 derived=[f_av.id, f_in_all.id, f_obl.id, f_pay.id], formula=formula)  # fmt: skip
             result.fact_ids.append(f_after.id)
-            key = "loan.enough" if due_sum > 0 else "loan.enough_plain"
+            key = "loan.enough" if look.outgo > 0 or income > 0 else "loan.enough_plain"
             result.summary_lines.append(mt(key, after=money(after), **values))
         else:
             f_short = fact_money(ctx, texts.label("shortfall"), -after, None, calc=True,
-                                 derived=[f_av.id, f_obl.id, f_pay.id],
-                                 formula=f"{f_pay.id} + {f_obl.id} − {f_av.id}")  # fmt: skip
+                                 derived=[f_av.id, f_in_all.id, f_obl.id, f_pay.id],
+                                 formula=f"{f_pay.id} + {f_obl.id} − {f_av.id} − {f_in_all.id}")  # fmt: skip
             result.fact_ids.append(f_short.id)
             result.summary_lines.append(mt("loan.not_enough", shortfall=money(-after), **values))
         result.assumptions.append(Assumption(kind="other", text=mt("loan.assumption")))
@@ -912,7 +916,11 @@ async def get_loan_info(ctx: OpContext, args: LoanInfoInput) -> OpResult:  # noq
         last = format_date(loan.last_due)
     left_line = mt("loan.left", total=money(loan.total_left), balance=money(loan.balance),
                    interest=money(loan.interest_left), last=last, count=loan.payments_left)  # fmt: skip
-    result.summary_lines.append(left_line)
+    if re.search(r"остал|долж|сколько\s+ещ", (ctx.session.message or "").lower().replace("ё", "е")):
+        result.summary_lines.insert(0, left_line)  # «сколько осталось» — ответ первой строкой
+        head = f_total
+    else:
+        result.summary_lines.append(left_line)
     result.view = _view(ctx, head.id, table, None, None, link_url="/loans", link_label=mt("links.loans"))
     result.brief = texts.t("operations.get_loan_info.brief", total=money(loan.total_left))
     result.data_for_model = {
