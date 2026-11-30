@@ -500,9 +500,12 @@
     width: 100%;
     max-width: none;
     margin: 0;
-    padding: var(--d7-top) var(--d7-r) calc(var(--d7-bottom) + 98px) var(--d7-l); /* 98 — поле и просвет над ним: последние слова под поле не уходят */
+    padding: var(--d7-top) var(--d7-r) var(--d7-bottom) var(--d7-l);
     box-sizing: border-box;
   }
+  /* 98 — поле и просвет над ним: последние слова на полях под поле не уходят, а лист стоит до низа окна */
+  .app4 .turn.p7-turn[data-sheet]:last-of-type::after { grid-column: 2; height: 98px; content: ""; }
+  .app4 .home4:not([data-empty="true"]) .assistant__scroll > .conv:has(> .handoff) { padding-bottom: calc(var(--d7-bottom) + 98px); }
   .app4:has(.home4:not([data-empty="true"])) .app4__main { position: relative; }
   .app4 .home4:not([data-empty="true"]) .assistant__composer {
     position: absolute;
