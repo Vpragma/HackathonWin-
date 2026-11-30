@@ -839,8 +839,14 @@ class Orchestrator:
             rows.append(doc)
             if new is not None and new.status in EDITABLE_STATUSES:
                 instead[doc.id] = new
-        sums, who = intent.user_amounts(text), payees.distinct(payees.mentions(text, await payees.book(run)))
-        if not rows or (sums and all(d.amount not in sums for d in rows)) or (who and all(d.payee is None or d.payee.id not in {c.id for c in who} for d in rows)):
+        if not rows:
+            return False
+        try:
+            who = {c.id for c in payees.distinct(payees.mentions(text, await payees.book(run)))}
+        except BankError:
+            return False
+        sums = intent.user_amounts(text)
+        if (sums and all(d.amount not in sums for d in rows)) or (who and all(d.payee is None or d.payee.id not in who for d in rows)):
             return False  # «верни ковалёву 100 рублей за инструмент» — новый платёж, а не об отменённом документе
         session.pending = None
         for d in rows:
