@@ -36,6 +36,7 @@ const PAIRS: [string, string, number][] = [
   ["p7-on", "p7-field", 10],
   ["p7-on-ink", "p7-ink-on-desk", 4.5],
   ["p7-ink-on-desk", "p7-desk", 3],
+  ["p7-field-edge", "p7-desk", 3],
   ["p7-accent-text", "p7-desk", 4.5],
   ["p7-accent-text", "p7-field", 4.5],
   ["p7-on-ink", "p7-red", 5],
@@ -62,6 +63,10 @@ describe("вид v7: краски", () => {
       expect(bad.map((x) => `${x.pair}: ${x.value.toFixed(2)} < ${x.min}`)).toEqual([]);
     });
   }
+
+  it("ночью бумага не слепит: к столу не больше 12 : 1", () => {
+    for (const name of ["Вежа, тёмная", "Брама, тёмная"]) expect(contrast(LOOKS[name]["p7-paper"], LOOKS[name]["p7-desk"]), name).toBeLessThanOrEqual(12);
+  });
 
   it("банк меняет чернила и стол, а не только знак", () => {
     expect(b["p7-ink"]).not.toBe(base["p7-ink"]);
