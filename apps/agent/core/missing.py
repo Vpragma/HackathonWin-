@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 ISO_OPTIONS = 4
 IBAN_RE = re.compile(r"(?<![A-Z0-9])BY\d{2}(?:\s?[A-Z0-9]{4}){6}(?![A-Z0-9])")
 UNP_RE = re.compile(r"(?<!\d)\d{9}(?!\d)")
-FORM_NAME_RE = re.compile(r"(?<![А-ЯЁа-яё])(?P<name>(?:ООО|ОАО|ЗАО|ОДО|ЧУП|ЧТУП|УП|ИП|ЧУО|КФХ)\s+(?:[«\"„][^»\"“]{2,80}[»\"“]|[А-ЯЁ][\w.-]+(?:\s+[А-ЯЁ][\w.-]*){0,3}))")
+FORM_NAME_RE = re.compile(r"(?<![А-ЯЁа-яё])(?P<name>(?:ООО|ОАО|ЗАО|ОДО|ЧУП|ЧТУП|УП|ИП|ЧУО|КФХ)\s+(?:[«\"„][^»\"“]{2,80}[»\"“]|[А-ЯЁ][\w.-]+(?:\s+(?!(?:УНП|УНН|УПН|БИК|IBAN|[Сс]ч[её]т|[Бб]анк|[Аа]дрес|[Дд]оговор)(?![А-Яа-яЁёA-Za-z]))[А-ЯЁ][\w.-]*){0,3}))")
 QUOTED_RE = re.compile(r"[«\"„](?P<name>[^»\"“]{2,80})[»\"“]")
 
 
@@ -73,6 +73,8 @@ async def fill(orch: Orchestrator, run: Run) -> bool:
     if cps:
         run.session.labeler.register_counterparty(cps[0].name, cps[0].unp, cps[0].iban)
         args["counterparty_id"] = cps[0].id
+    elif re.search(r"(?<![а-я])(?:аренд|арэнд)", spoken(text)):
+        args["category"] = "rent"  # «плати аренду 5-го числа каждый месяц»: кому вы платите аренду, банк знает; двое — операция спросит
     return _call(run, name, args)
 
 

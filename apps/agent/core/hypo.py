@@ -16,7 +16,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from apps.agent import texts
-from apps.agent.core import intent, payees, purposes
+from apps.agent.core import bank_caps, intent, payees, purposes
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.money.common import mlabel
 from apps.agent.tools.money.reads import asks_closing
@@ -75,6 +75,11 @@ async def _currency_balance(run: Run, code: str) -> Decimal | None:
     return total or None
 
 
+def opened(run: Run) -> set[str]:
+    """Какие документы открывает реплика: код этого слоя работает раньше, чем `run.allowed_drafts` заполнен."""
+    return run.allowed_drafts or intent.allowed_drafts(run.message)
+
+
 async def answer(run: Run, low: str) -> bool:
     """Расчёт по вопросу «а если»: True — операция чтения выбрана кодом. Прямая просьба рядом — обычный путь."""
     if why := _loan_why(run, low):
@@ -85,11 +90,13 @@ async def answer(run: Run, low: str) -> bool:
         return True
     fee = intent.fee_question(low)
     offer = bool(OFFER_ASK_RE.search(low)) and bool(DEPOSIT_TALK_RE.search(low))
+    if offer and "create_deposit_order" in bank_caps.absent_ops(run):
+        return False  # депозитов в этом банке нет: честный ответ со словами, что вместо них, даст `bank_caps.stopped`
     maybe = bool(IF_RE.search(low)) and bool(HOW_MUCH_RE.search(low)) and not intent.HYPO_DO_RE.search(low)
     if await _holds(run, low):
         return True
     asks = intent.about_payment(low)
-    if asks is not None and run.allowed_drafts - intent.FEE_CLOSED:
+    if asks is not None and opened(run) - intent.FEE_CLOSED:
         asks = None  # «если после платежа останется меньше 500, предупреди» — правило, а не расчёт
     if asks == "paid" and await _paid_before(run):
         return True
@@ -154,7 +161,7 @@ async def _paid_before(run: Run) -> bool:
         return False
     if len(found) != 1:
         return False
-    args: dict = {"query": next(iter(found.values())).name, "direction": "debit"}
+    args: dict = {"query": next(iter(found.values())).name, "direction": "debit", "order": "latest"}  # ответ — дата и сумма, а не «операций: 3»
     amounts = list(dict.fromkeys(a for a in intent.user_amounts(run.message) if a > 0))
     if len(amounts) == 1:
         args["amount"] = f"{amounts[0]:.2f}"

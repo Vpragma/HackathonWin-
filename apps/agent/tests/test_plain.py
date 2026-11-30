@@ -188,7 +188,8 @@ def test_half_understood_number_is_not_a_sum(words: str) -> None:
     clean, _ = intent.normalize_money(text, about_money=True)
     assert [a for a in intent.user_amounts(clean) if a > 0] == []
     found = intent.unsure_amount(text)
-    assert found is not None and found.unsure == "odd"
+    # «3оо» — буквы «о» вместо нулей: тоже вопрос, но с подсказкой, на какое число это похоже
+    assert found is not None and found.unsure == ("letter" if words == "3оо рублей" else "odd")
 
 
 @pytest.mark.parametrize(("words", "amount"), CLEAR)

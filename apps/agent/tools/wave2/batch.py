@@ -48,7 +48,7 @@ async def create_payment_batch(ctx: OpContext, args: PaymentBatchInput) -> OpRes
     period_text = texts.t("assumptions.period", phrase=phrase, date_from=format_date(ctx.today),
                           date_to=format_date(until))  # fmt: skip
     result.assumptions.append(Assumption(kind="period", text=period_text))
-    keep = amount_of(ctx, args.keep_min, allow_zero=True, resolved_key=None)
+    keep = amount_of(ctx, args.keep_min, allow_zero=True, resolved_key=None, operation="create_payment_batch")
     if isinstance(keep, OpResult):
         return keep
     keep = keep or Z

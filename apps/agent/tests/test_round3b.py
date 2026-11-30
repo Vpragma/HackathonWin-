@@ -252,10 +252,13 @@ def test_forecast_shows_every_term(shared: Stand) -> None:
     import re
 
     reply = shared.say("a", "мне грустно, денег нет")
-    numbers = {m.replace(" ", "").replace(",", ".") for m in re.findall(r"(\d[\d ]*,\d\d) BYN", reply.text)}
-    facts = {f["label"]: Decimal(f["raw"]) for f in reply.body["facts"] if f.get("raw") and re.fullmatch(r"-?\d+\.\d\d", str(f["raw"]))}
-    habit = next((v for k, v in facts.items() if "ривычные" in k), None)
-    assert habit and f"{habit:.2f}" in numbers, (reply.text, facts)
+    # до конца месяца пять дней: привычные траты так близко не считаются; слагаемые — сегодня, приход, расход — сходятся с итогом
+    whole = " ".join([reply.text, *((reply.body.get("view") or {}).get("more_text") or [])]).replace(" ", " ")
+    total = re.search(r"останется (-?\d[\d ]*,\d\d) BYN", whole)
+    parts = re.search(r"доступно (\d[\d ]*,\d\d) BYN.*?придёт (\d[\d ]*,\d\d) BYN, уйдёт (\d[\d ]*,\d\d) BYN", whole)
+    assert total is not None and parts is not None, whole
+    have, came, gone = (Decimal(x.replace(" ", "").replace(",", ".")) for x in parts.groups())
+    assert have + came - gone == Decimal(total.group(1).replace(" ", "").replace(",", ".")), whole
 
 
 @pytest.mark.parametrize(("raw", "good"), [
@@ -324,9 +327,9 @@ def test_named_currency_is_never_replaced(stand: Stand) -> None:
 
 def test_waiting_order_is_mentioned_next_to_a_calculation(stand: Stand) -> None:
     """А15: «это расчёт, документа нет» при ждущей заявке — неправда."""
-    first = stand.say("a", "положи 1000 на депозит на год")
+    first = stand.say("a", "положи 1000 на депозит на 3 месяца")
     assert first.kind == "confirmation_required", first.text
-    reply = stand.say("a", "а сколько процентов набежит, если положить 1000 на 3 месяца?", session=first.body["session_id"])
+    reply = stand.say("a", "а сколько процентов набежит, если положить 2000 на 3 месяца?", session=first.body["session_id"])
     assert "документа нет" not in reply.text and f"№ {first.doc['number']}" in reply.text and "ждёт подписи" in reply.text, reply.text
 
 

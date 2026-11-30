@@ -40,6 +40,7 @@ from apps.agent.core import (
     intent,
     missing,
     money_words,
+    more_deeds,
     new_payee,
     papers,
     payees,
@@ -691,6 +692,7 @@ class Orchestrator:
                 run.session.replaced_turn = run.turn
                 run.session.last_replaced = [(o, d.id) for o, (d, _) in zip(old, run.drafts, strict=True)]
             await self._aside_cancel(run)
+            more_deeds.ask(run)  # «заблокируй карту, поставь лимит 500 и переведи 100 себе»: что осталось — сказано прямо
         finally:
             self._log_user_message(run)
 
@@ -767,6 +769,8 @@ class Orchestrator:
         m = undo.NOT_PAY_RE.search(low)
         if m is None or "?" in text or wishes.pay_clause(low[: m.start()] + " . " + low[m.end() :]):
             return False
+        if "set_assistant_rule" in intent.allowed_drafts(text):
+            return False  # «никогда не плати ПромСнабу» — правило на будущее, а не отмена того, что ждёт подписи
         try:
             cps = payees.distinct(payees.mentions(text, await payees.book(run)))
             tail = low[m.end() :]
@@ -868,6 +872,16 @@ class Orchestrator:
         from apps.agent.feedback import asks_human, error_button, only_human
 
         # кнопка под ответом — просьба, а не ответ на вопрос помощника; говорит сотрудник — слова кнопки уйдут ему
+        if not self._operator_leads(run) and (deed := more_deeds.answer(run)) is not None:
+            run.request = run.request.model_copy(update={"option_id": None})
+            if not deed:
+                run.summary_lines, run.summary_key, run.keep_template = [texts.t("leftover.kept")], "answer", True
+                self._log_user_message(run)
+                return
+            run.raw_message = deed
+            run.message, run.money_words = intent.normalize_money(deed)
+            run.masked_message = run.view.message = run.message
+            run.view.human_messages[-1:] = [run.message]
         by_code = not self._operator_leads(run) and not self._switched_off(run) and await error_button(run)
         session = run.session
         req = run.request
@@ -1486,6 +1500,12 @@ class Orchestrator:
         elif said:
             run.qa.append((pending.question, said))
         run.view.message = run.message
+        if answer and pending.operation == "issue_invoice" and (pending.call_args or {}).get("amount") and (pending.call_args or {}).get("counterparty_id"):
+            # «за что выставить счёт?» → «стол и два стула»: покупатель и сумма названы раньше, ответ — описание (через сторожа назначения)
+            what = purposes.guard(answer, sums=False) if "?" not in answer and not intent.allowed_drafts(answer) else ""
+            if what and not intent.user_amounts(answer):
+                run.view.resolved["description"] = what
+                run.resume_call = ToolCall(id=f"resume_{run.turn}", name="issue_invoice", arguments=dict(pending.call_args or {}))
         if not answer and pending.call_args is not None and self.registry.get(pending.operation) is not None:
             # Вопрос задала операция, ответ подставил код: продолжаем ту же операцию с теми же аргументами.
             # Модель в этом не участвует — она не может «не понять» выбор и спросить ещё раз.
@@ -4350,7 +4370,8 @@ class Orchestrator:
             summary, options = "\n".join((summary, asked.question)), list(asked.options)
             run.session.pending = PendingClarification(
                 trace_id=run.trace_id, message=run.message, operation=asked.operation, topic=asked.topic, options=options,
-                allowed_drafts={"cancel_document"}, resolved={}, question=asked.question, base=asked.question, reason=asked.reason or "",
+                allowed_drafts=set() if asked.topic == more_deeds.TOPIC else {"cancel_document"}, resolved={},
+                question=asked.question, base=asked.question, reason=asked.reason or "",
                 rounds=1, root=run.message, qa=[], call_args={},
             )  # fmt: skip
         if kind == "answer" and self._back_to(run):
@@ -4387,8 +4408,8 @@ class Orchestrator:
             view=(
                 run.layout
                 if kind == "answer"
-                else ResponseView(more_text=run.layout.more_text)
-                if kind == "confirmation_required" and run.layout is not None and run.layout.more_text
+                else ResponseView(more_text=run.layout.more_text, items=run.layout.items)
+                if kind == "confirmation_required" and run.layout is not None and (run.layout.more_text or run.layout.items)
                 else None
             ),
             options=options,

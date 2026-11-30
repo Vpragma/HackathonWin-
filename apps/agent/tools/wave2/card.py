@@ -88,7 +88,7 @@ async def manage_card(ctx: OpContext, args: ManageCardInput) -> OpResult:
         details["reason"] = args.reason
     limit_text = ""
     if args.action == "set_limit":
-        limit = amount_of(ctx, args.new_limit)
+        limit = amount_of(ctx, args.new_limit, operation="manage_card")
         if isinstance(limit, OpResult):
             return limit
         if limit is None:

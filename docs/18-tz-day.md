@@ -268,7 +268,24 @@ py scripts\new_bank_adapter.py check --name tz
 | Claude (сейчас) | `AGENT_LLM_PROVIDER=auto` и `AGENT_CLAUDE_API_KEY=<ключ>` |
 | GigaChat | `AGENT_LLM_PROVIDER=gigachat`, `AGENT_GIGACHAT_AUTH_KEY=<ключ авторизации>`, `AGENT_GIGACHAT_SCOPE=GIGACHAT_API_PERS` (для ИП и компаний — `GIGACHAT_API_B2B` или `GIGACHAT_API_CORP`), `AGENT_GIGACHAT_CA_BUNDLE=<путь к файлу сертификата>` |
 | Локальная (Ollama, LM Studio, vLLM) | `AGENT_LLM_PROVIDER=openai_compat`, `AGENT_OPENAI_COMPAT_URL=http://127.0.0.1:11434/v1`, `AGENT_OPENAI_COMPAT_MODEL=<имя модели>`, ключ — если сервер его требует: `AGENT_OPENAI_COMPAT_KEY=<ключ>` |
+| Модель организаторов (сервер, похожий на OpenAI, со своим путём) | те же четыре строки: `AGENT_LLM_PROVIDER=openai_compat`, `AGENT_OPENAI_COMPAT_URL=<адрес до /chat/completions, например http://127.0.0.1:8345/gateway/llm/v2>`, `AGENT_OPENAI_COMPAT_MODEL=<имя модели>`, `AGENT_OPENAI_COMPAT_KEY=<пропуск>`. `/chat/completions` и `/models` код добавит сам. Другие модели при этом не зовутся никогда: выбран один поставщик; не ответил — встроенные правила |
 | Никакую (или нет сети) | `AGENT_LLM_PROVIDER=stub` — встроенные правила; или запуск `.\start.bat --replay` — записанные ответы |
+
+**Без `.env` (просят прислать строки настроек или пустить с ними на их машине).** Любая строка таблицы — обычная переменная
+окружения: задай её процессу перед запуском, файл `.env` не нужен. Переменная сильнее файла. В PowerShell — по строке:
+
+```powershell
+$env:AGENT_LLM_PROVIDER = "openai_compat"
+```
+
+```powershell
+.\start.bat
+```
+
+В файл для сдачи пропуск не вписывай: на его месте — слово, которое просят в задании. Имя модели под ответом берётся из
+`AGENT_OPENAI_COMPAT_MODEL` само, отдельно его задавать не надо. Аргументы вызова объектом вместо строки, `429` с
+`Retry-After`, болтовня вместо вызова, чужая сумма, неверный пропуск, выключенный сервер — разобраны: человек получает
+понятный ответ, больше шести запросов к модели на одну реплику не бывает.
 
 **GigaChat.** «Ключ авторизации» берётся в личном кабинете GigaChat API («Получить ключ»), это одна длинная строка. Сервис
 требует свой корневой сертификат: скачать файл с сайта GigaChat, сохранить рядом с проектом и указать путь. Проверку

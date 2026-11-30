@@ -86,10 +86,12 @@ def _check(code: str, result: str, fact_ids: list[str] | None = None, **values: 
     return Check(code=code, result=base, text=text, fact_ids=fact_ids or [], source="policy")  # type: ignore[arg-type]
 
 
-def _reduce_payload(amount: Decimal, cp: Counterparty, purpose: str, account: Account) -> dict[str, str]:
+def _reduce_payload(amount: Decimal, cp: Counterparty, purpose: str, account: Account, invoice: Invoice | None = None) -> dict[str, str]:
     """Кнопка «Подготовить платёж на …»: кому, за что и с какого счёта — из этого же платежа. Получатель и назначение могли
     быть ответами на вопросы, в словах исходной просьбы их нет (круг проверяющих 3, С8)."""
     out = {"action": "reduce_amount", "amount": f"{amount:.2f}", "counterparty_id": cp.id, "from_account_id": account.id}
+    if invoice is not None:
+        out["invoice_id"] = invoice.id  # платёж по счёту остаётся платежом по этому счёту — частичным
     return {**out, "purpose": purpose[:210]} if purpose else out  # «за что» ещё не сказано — кнопка его не придумывает
 
 
@@ -1191,7 +1193,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             info.why = texts.t("error_parts.no_money_no_fee", **values)
         for opt in info.next:
             if opt.id == "reduce_amount" and options_ok:
-                opt.payload = _reduce_payload(max_amount, cp, "" if ask_purpose else purpose, account)
+                opt.payload = _reduce_payload(max_amount, cp, "" if ask_purpose else purpose, account, invoice)
         info.next = [o for o in info.next if o.id != "reduce_amount" or options_ok]
         return OpResult(status="error", checks=result.checks, error=info, fact_ids=[f_short.id])
     if ask_purpose:
@@ -1243,7 +1245,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             **money,
             "limit_name": texts.t_or(f"limit_names.{lim.kind}", lim.kind),
             "limit": values["limit"],
-            "total": format_money(amount),
+            "total": format_money(amount + (Decimal("0") if lim.kind == "single" else lim.used)),
             "excess": format_money(amount - remaining),
             **({"max_amount": format_money(payable(pre))} if payable(pre) > 0 else {}),
             "reset_date": format_date(ctx.today + timedelta(days=1)),
@@ -1254,7 +1256,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         )
         for opt in info.next:
             if opt.id == "reduce_amount" and payable(pre) > 0:
-                opt.payload = _reduce_payload(payable(pre), cp, purpose, account)
+                opt.payload = _reduce_payload(payable(pre), cp, purpose, account, invoice)
         return OpResult(status="error", checks=result.checks, error=info)
     result.checks.append(_check("account_status", "passed"))
     await ctx.end_phase(limit_brief or texts.t_or("checks.limit_single.passed", ""))
@@ -1349,6 +1351,12 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         )
         ctx.facts.date(texts.label("invoice_date"), invoice.issued_at, step=ctx.step_id, event=None)
         ctx.facts.text(texts.label("invoice_number"), invoice.number, step=ctx.step_id, event=None)
+        if (left := q(invoice.amount - invoice.paid_amount - amount)) > 0:
+            # платим меньше, чем по счёту: сказать, что счёт закрыт не весь и сколько по нему ещё платить
+            ctx.facts.money(texts.label("invoice_left"), left, step=ctx.step_id, event=None, source="calc")
+            result.summary_lines.insert(
+                0, texts.t("step_results.invoice_partial", invoice_number=invoice.number, left=format_money(left))
+            )
     else:
         head = texts.t("summary.draft_ready", counterparty=cp.name, amount=format_money(amount))
     result.summary_lines = [

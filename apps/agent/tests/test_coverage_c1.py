@@ -58,7 +58,7 @@ def test_payee_unsaid_is_found_for_a_schedule(text: str, asked: bool) -> None:
 
     view = SimpleNamespace(reference=None, attachment=None, resolved={}, human_messages=[text])
     session = SimpleNamespace(known_counterparties={}, labeler=SimpleNamespace(unmask_text=lambda x: x), last_draft_call=None, focus=None)
-    run = SimpleNamespace(direct=None, expected=None, view=view, session=session, message=text, book=None,
+    run = SimpleNamespace(direct=None, expected=None, view=view, session=session, message=text, book=None, qa=[], root_message="",
                           gw=SimpleNamespace(directory=directory, search_counterparties=search))  # fmt: skip
     call = ToolCall(id="call_1", name="schedule_payment", arguments={"counterparty_id": "cp_s", "amount": "93"})
     assert bool(asyncio.run(_Orch()._payee_unsaid(run, call))) is asked  # type: ignore[arg-type]
@@ -186,7 +186,7 @@ def test_iso_export_names_the_payment(shared: Stand) -> None:
 
 def test_iso_export_without_a_number_asks(stand: Stand) -> None:
     reply = stand.say("a", "Здравствуйте. Мне нужно выгрузить один платёж в формате ISO 20022, сможете помочь?")
-    assert reply.kind == "answer" and reply.text == texts.t("plain.iso_which"), reply.text
+    assert reply.kind == "clarification" and texts.t("missing.iso") in reply.text, reply.text  # какой — на выбор из последних платежей
     assert reply.doc is None
 
 
@@ -689,7 +689,7 @@ def test_described_payee_is_asked(shared: Stand) -> None:
 
 
 @pytest.mark.parametrize(("text", "both"), [
-    ("кто мне должен и сколько денег на счёте?", ("олж", "4 870,40")), ("сравни мои доходы и расходы за октябрь и скажи, сколько сейчас денег на счёте", ("пришло", "4 870,40")),
+    ("кто мне должен и сколько денег на счёте?", ("выставленные", "4 870,40")), ("сравни мои доходы и расходы за октябрь и скажи, сколько сейчас денег на счёте", ("пришло", "4 870,40")),
 ])  # fmt: skip
 def test_second_question_next_to_a_clear_read(shared: Stand, text: str, both: tuple[str, str]) -> None:
     """Чтение, выбранное по словам, второй вопрос той же реплики не съедает."""

@@ -103,7 +103,7 @@ async def error_button(run: Any) -> bool:
         return _answer(run, "already", numbers=done)
     if chosen == "reduce_amount" and option.payload.get("counterparty_id") and option.payload.get("amount"):
         # кому и за что — из самого платежа: получатель и назначение могли быть ответами на вопросы, а не словами просьбы
-        args = {k: str(option.payload[k]) for k in ("counterparty_id", "amount", "purpose", "from_account_id") if option.payload.get(k)}
+        args = {k: str(option.payload[k]) for k in ("counterparty_id", "amount", "purpose", "from_account_id", "invoice_id") if option.payload.get(k)}
         run.request = run.request.model_copy(update={"option_id": None})
         run.view.resolved = dict(args)
         run.allowed_drafts = {"create_payment_draft"}
