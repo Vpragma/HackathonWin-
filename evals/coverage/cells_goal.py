@@ -180,7 +180,9 @@ def rule_of(d: Deed, *, last: bool = True) -> Rule:
 def dressed_deed(ctx: Ctx, d: Deed, variant: int) -> Talk:
     """Дело целиком — в любой манере."""
     first = Turn(dressed(ctx, d), rule_of(d), noise=False)
-    return Talk(d.goal, [first], d.expect, d, ORDERS.get(ctx.cell.kind, ""))
+    # слово с опечаткой помощник вправе переспросить — один раз
+    exp = replace(d.expect, questions=d.expect.questions + 1) if ctx.cell.kind == "typos" else d.expect
+    return Talk(d.goal, [first], exp, d, ORDERS.get(ctx.cell.kind, ""))
 
 
 def honest(ctx: Ctx) -> Talk:
