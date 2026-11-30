@@ -96,6 +96,10 @@ def known(run: Run) -> None:
     low = english.low_of(run.message)
     if not (OVERDRAFT_RE.search(low) or OVERDRAFT_ASK_RE.search(low)) or PAY_WORDS_RE.search(low):
         return
+    if {"change_overdraft", "create_credit_request"} <= run.allowed_drafts and "change_overdraft" in absent_ops(run):
+        # «нужен овердрафт, какие условия?» там, где его подключают по заявке: условия заявки полезнее, чем «нет»
+        run.allowed_drafts = run.allowed_drafts - {"change_overdraft"}
+        return
     if "change_overdraft" in run.allowed_drafts:
         # «подними овердрафт до 5 000» — лимит счёта, а не платёж на 5 000 и не лимит карты
         run.allowed_drafts = {"change_overdraft"}
