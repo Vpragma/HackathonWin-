@@ -9,6 +9,8 @@ import { ask, login, openAssistant, resetBank, snap } from "./bank";
 async function staff(page: Page, button: string): Promise<void> {
   await page.goto("/admin/");
   await page.getByRole("button", { name: button }).click();
+  // заголовок есть и у экрана входа: ждём сам пульт, иначе на телефоне меню ещё нет
+  await expect(page.getByRole("heading", { name: "Вход для сотрудников" })).toHaveCount(0);
   await expect(page.locator("h1")).toBeVisible();
 }
 
