@@ -31,7 +31,7 @@ export function OverdraftScreen() {
           ) : (
             <>
               <div className="bb-cols bb-cols--even">
-                <section className="bb-overdraft" aria-label={t("bankb.nav.overdraft")}>
+                <section className="bb-overdraft p7-scope" aria-label={t("bankb.nav.overdraft")}>
                   <dl className="bb-account__main">
                     <dt>{t("bankb.overdraft.available")}</dt>
                     <dd aria-label={formatMoney(od.available, od.currency)}>

@@ -1089,7 +1089,7 @@
 .app4 .bb .bb-bars__name { grid-column: 1 / 3; } /* место знака — словам; доля и сумма стоят в своих колонках */
 .app4 .bb .bb-plastic { background: var(--p7-ink); color: var(--p7-on-ink); }
 .app4 .bb .bb-plastic .bb-plastic__gate { background: var(--p7-engr-thin); }
-.app4 .bb .bb-plastic .bb-plastic__foot { color: var(--p7-on-ink2); }
+.app4 .bb .bb-plastic .bb-plastic__foot { color: var(--p7-on-ink); }
 .app4 .bb .bb-plan { border: 1px solid var(--p7-rule); border-radius: 2px; background: none; }
 .app4 .bb .bb-plan[data-current="true"] { border: 2px solid var(--p7-ink); }
 
@@ -1175,8 +1175,12 @@
 .adm-login h1 { font-weight: 600; letter-spacing: -0.01em; }
 .adm .adm-side,
 .adm .adm-top { background: var(--p7-desk); }
+/* слова на бумаге — чернилами бумаги: у части листов пульта стоит color: inherit, а наследовать нечего — вокруг стол */
+.adm :is(.adm-panel, .adm-stat, .adm-list, .adm-sheet, .adm-stop),
+.adm-login .adm-people { color: var(--p7-text); }
 .adm :is(.adm-panel, .adm-stat, .adm-list),
 .adm-login .adm-people { border: 0; box-shadow: var(--p7-shadow); }
+.adm-login .adm-people { gap: 0; padding: 0 var(--p7-pad); background: var(--p7-paper); }
 .adm-login .adm-people li { border-radius: 0; box-shadow: none; background: none; }
 .adm-login .adm-people li + li { border-top: 1px solid var(--p7-rule); }
 
@@ -1331,3 +1335,9 @@
   .service-panel .journal__tools { gap: 4px 24px; }
   .service-panel .journal__tools > .button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--p7-ink); font: 500 var(--p7-15) / 1.2 var(--font-sans); }
 }
+
+/* знак помощника вне рабочего стола: на бумаге и на светлом столе тёмный с белым пером, на тёмном столе — наоборот */
+:is(.tb, .stand) .assistant-mark__pic { filter: grayscale(1) invert(1) brightness(0.5) contrast(1.7); }
+:root[data-theme="dark"] :is(.tb .tb-top, .stand .stand__head) .assistant-mark__pic { filter: grayscale(1) brightness(1.75); }
+.tb .tb-intro .bank-mark__bg { fill: var(--p7-ink-a); rx: 0; }
+.tb .tb-intro .bank-mark__fg { fill: var(--p7-on-ink); }
