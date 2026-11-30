@@ -6,6 +6,7 @@ import { NextButton } from "./replyTo";
 import { NBSP } from "../format/money";
 import { t, tAgent } from "../texts";
 import { Art, type ArtName } from "../v4/Art";
+import "./plain-error.css";
 
 const withUnit = (fact: Fact) => `${fact.value}${fact.unit ? `${NBSP}${fact.unit}` : ""}`;
 
@@ -130,10 +131,42 @@ const ERROR_ART: Record<string, ArtName> = {
   TIMEOUT: "tower",
 };
 
+/** Простые случаи: ничего не случилось и ничего не сделано — разбирать по пунктам нечего. */
+const PLAIN_ERRORS = new Set(["NOT_FOUND"]);
+
+function PlainError({ error, disabled, onChoose }: { error: NonNullable<AgentResponse["error"]>; disabled: boolean; onChoose: (o: Option) => void }) {
+  const hint = error.next_text || error.why;
+  return (
+    <section className="error-block error-block--plain" data-tone="quiet" aria-label={t("chat.sections.error")}>
+      <p className="error-block__what">
+        <BankText value={error.what} />
+      </p>
+      {hint ? (
+        <p className="error-block__why">
+          <BankText value={hint} />
+        </p>
+      ) : null}
+      {error.next?.length ? (
+        <ul className="clarification__options">
+          {error.next.map((o) => (
+            <li key={o.id}>
+              <button type="button" className="option-button" disabled={disabled} onClick={() => onChoose(o)}>
+                <BankText className="option-button__label" value={o.label} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
 /** Разбор ошибки по четырём пунктам: что, почему, что уже сделано, что можно сделать. Код человеку не показываем. */
 export function ErrorBlock({ answer, disabled, onChoose }: { answer: AgentResponse; disabled: boolean; onChoose: (o: Option) => void }) {
   const e = answer.error;
   if (!e) return null;
+  // «не нашёл» — не авария: одна-две строки и кнопки, без «Что я уже сделал» (круг живых проверяющих, раздел В)
+  if (PLAIN_ERRORS.has(e.code)) return <PlainError error={e} disabled={disabled} onChoose={onChoose} />;
   const warn = ["BANK_UNAVAILABLE", "STATUS_UNKNOWN", "LLM_UNAVAILABLE", "LLM_BUDGET_EXCEEDED", "STEP_LIMIT", "TIMEOUT"].includes(e.code);
   return (
     <section className="error-block" data-tone={warn ? "warn" : "danger"} aria-label={t("chat.sections.error")}>

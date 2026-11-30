@@ -108,6 +108,7 @@ describe("экраны «Деньги под контролем»", () => {
     expect(await screen.findByText(t("money.cards.unreliable"))).toBeInTheDocument();
     const best = await screen.findByRole("region", { name: "Бизнес-карта «Поездки»" });
     expect(within(best).getByText(t("money.cards.best"))).toBeInTheDocument();
+    expect(within(best).getByText(t("money.cards.net_label"))).toBeInTheDocument();
     await user.click(within(best).getByRole("button", { name: t("money.cards.order") }));
     // фраза ушла в разговор на главном экране
     expect(await screen.findByText("Оформи карту «Поездки»")).toBeInTheDocument();

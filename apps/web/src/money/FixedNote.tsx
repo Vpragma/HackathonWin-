@@ -14,8 +14,8 @@ export function chooseAccount(accounts: readonly AccountWithBalance[], id: strin
 export function FixedNote({ preset, names, onAll }: { preset: Preset; names: readonly Transaction[]; onAll: () => void }) {
   const payee = preset.payee ? names.find((x) => x.counterparty_id === preset.payee)?.counterparty_name : "";
   const parts = [
-    t("money.statement.period", { from: formatDate(preset.from), to: formatDate(preset.to) }),
-    preset.amount ? t("money.statement.preset_amount", { amount: formatMoney(preset.amount) }) : "",
+    t("money.statement.preset_period", { from: formatDate(preset.from), to: formatDate(preset.to) }),
+    preset.amount ? t("money.statement.preset_amount", { amount: formatMoney(preset.amount, names[0]?.currency) }) : "",
     payee ?? "",
   ].filter(Boolean);
   return (

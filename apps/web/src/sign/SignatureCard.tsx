@@ -53,6 +53,7 @@ interface SignatureCardProps {
 export function signLabel(doc: Pick<Document, "type"> & { title?: string | null; details?: unknown }): string {
   // банк называет платежи по-своему («Платёжная инструкция») — и кнопка говорит его словом
   if (isPayment(doc) && ownDocumentName(doc)) return t("sign.card.sign_doc", { doc_acc: docWord(doc).acc });
+  if (doc.type === "request" && ownDocumentName(doc)) return t("sign.card.send_doc", { doc_acc: docWord(doc).acc });
   const key = `sign.confirm_labels.${doc.type ?? "payment_order"}`;
   if (hasText(key)) return t(key);
   return doc.type && doc.type !== "payment_order" ? t("sign.confirm_labels.other") : t("actions.sign_payment");
@@ -287,6 +288,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           const dead = SPENT_CODE[reason];
           if (dead) {
             setSpent(true);
+            expectPhone(0);
             setCode("");
             setNotice({ tone: reason === "attempts_exceeded" ? "danger" : "warn", text: t(dead, words) });
             return;
@@ -306,7 +308,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
       // Банк или помощник не ответил: подпись повторно вслепую не шлём — предлагаем проверить статус.
       setNotice({ tone: "warn", text: t("sign.errors.bank_unavailable"), checkStatus: true });
     },
-    [current, fail, reloadAfterChange],
+    [current, expectPhone, fail, reloadAfterChange],
   );
 
   async function requestCode() {
@@ -346,6 +348,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
         newIdempotencyKey("sign"),
       );
       setDoc({ status: "ready", value: signed });
+      expectPhone(0);
       setChallenge(null);
       setCode("");
       setPhase("idle");
@@ -861,6 +864,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
                   disabled={phase === "signing"}
                   onClick={() => {
                     setPhase("idle");
+                    expectPhone(0);
                     setChallenge(null);
                     setSpent(false);
                     setCode("");

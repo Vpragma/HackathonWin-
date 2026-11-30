@@ -56,6 +56,11 @@ export function PhoneWindow({ pollMs = 1500, collapseMs = 30_000 }: { pollMs?: n
 
   const latest = messages[messages.length - 1];
 
+  // код больше не ждут (подписали, передумали, код не годится) — окно сворачивается и не закрывает итог
+  useEffect(() => {
+    if (phoneUntil <= Date.now()) setOpen(false);
+  }, [phoneUntil]);
+
   useEffect(() => {
     if (!open || !latest) return;
     const timer = setTimeout(() => setOpen(false), collapseMs);
