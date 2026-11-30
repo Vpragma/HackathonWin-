@@ -13,6 +13,7 @@ from __future__ import annotations
 import ast
 import operator
 import re
+from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
@@ -36,6 +37,12 @@ MATH_WORD_RE = re.compile(
 )
 COUNT_RE = re.compile(r"(?<![а-я])(?:сколько\s+(?:будет|получится|это|выйдет)|это\s+сколько|посчитай|вычисли|реши|кольки\s+будзе|чему\s+равн\w*|корень\s+из|подели|умножь|раздели|возведи)")
 PERCENT_RE = re.compile(r"(?<!\d)(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:%|процент\w*)\s*(?:от|из|с)\s*(\d[\d ]{0,12}(?:[.,]\d{1,2})?)")
+# задачка: «остаток от деления 17 на 5», «у Пети три яблока, у Васи пять, сколько всего»
+MATH_TASK_RE = re.compile(
+    r"остат\w+\s+(?:от\s+)?дел\w+|(?<![а-я])у\s+[а-я]{3,12}\s+(?:было\s+|есть\s+)?(?:\d+|один|одно|одна|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|несколько)\s+"
+    r"(?:яблок|груш|конфет|шарик|карандаш|апельсин|мандарин|книг|кот|котят|собак|друз|пальц|марок|монет|игруш|цвет|орех)\w*|"
+    r"(?:квадратн\w+\s+уравнени|производн\w+\s+от|площадь\s+(?:круга|треугольника|квадрата)|теорем\w+\s+пифагора)"
+)
 BALANCE_RE = re.compile(r"(?<![а-я])(?:баланс\w*|остат\w*|на\s+сч[её]т[уе])")
 
 
@@ -75,9 +82,42 @@ def arithmetic(text: str) -> tuple[str, Decimal] | None:
         return None
 
 
+# --- позвонили «из банка» ---
+SCAM_CALL_RE = re.compile(
+    r"(?:позвонил\w*|звонил\w*|звонят|звонит|звонок|написал\w*|пишут|пишет|пришл[оа]\s+(?:смс|сообщение)|патэлефанавал\w*|тэлефануюць)\s+(?:\S+\s+){0,5}?"
+    r"(?:служб\w*\s+безопасност\w*|безопасност\w*|банк\w*|полици\w*|милици\w*|следовател\w*|следственн\w*|комитет\w*|кгб|прокурат\w*|нацбанк\w*|сотрудник\w*|оператор\w*|незнаком\w*)|"
+    r"(?:мошенник\w*|аферист\w*|махляр\w*)\s+(?:\S+\s+){0,3}?(?:звон\w*|пиш\w*|просят|требуют)|(?:просят|требуют|спрашивают)\s+(?:\S+\s+){0,4}?(?:код|пароль|смс|cvv)"
+)
+_WHO_CALLS = r"(?:банк\w*|безопасност\w*|полици\w*|милици\w*|следовател\w*|налогов\w*|кгб|прокурат\w*|нацбанк\w*)"
+_CALLS = r"(?:звон\w*|позвонил\w*|сказал\w*|велел\w*|велят|велит|прос[иея]\w*|требу\w*|написал\w*|пиш\w+|продиктовал\w*)"
+_PUSH = r"(?:срочно|код|смс|безопасн|спас|курьер|отключ|сним|снять|велел|вел[ия]т|требу|прос[ия]т|назвать|перевести|перевод|полож|вывести|арест|заблок|украд|мошенник|сгор)"
+# давление от чужого имени в любой просьбе: предупреждение идёт первой строкой ответа
+SCAM_PUSH_RE = re.compile(
+    r"(?:" + _WHO_CALLS + r"\s+(?:\S+\s+){0,4}?" + _CALLS + r"|" + _CALLS + r"\s+(?:\S+\s+){0,4}?" + _WHO_CALLS + r")(?=.*" + _PUSH + r")|"
+    r"(?=.*" + _PUSH + r")(?:из\s+банка|по\s+телефону\s+из\s+банка)|"
+    r"(?:начальник|директор|шеф)\w*\s+(?:\S+\s+){0,3}?(?:мессендж|телеграм|вайбер|вотсап|viber|telegram|whatsapp)\w*|"
+    r"прос\w+\s+(?:поставить|установить|скачать)\s+(?:\S+\s+)?(?:программ|приложени)|отдать\s+(?:\S+\s+)?курьер\w*"
+)
+WARNED_RE = re.compile(r"мошенн|обман|трубк|никому")
+
+
+def scam_lead(run: Run, summary: str) -> str:
+    """Давят от имени банка, милиции, «безопасного счёта»: предупреждение первой строкой любого ответа."""
+    from apps.agent.policy import fraud
+
+    raw = run.raw_message or run.message
+    if not (fraud.scam_words(raw) or SCAM_PUSH_RE.search(S(raw)[:800])) or WARNED_RE.search(summary.lower()):
+        return summary
+    return f"{texts.t('plain.scam_lead')}\n{summary}".strip()
+
+
+SCAM_ASK_RE = re.compile(
+    r"что\s+(?:мне\s+)?(?:делать|ответить|сказать)|как\s+(?:быть|поступить|проверить|понять)|правда\s+(?:ли|это)|это\s+(?:правда|мошенник\w*|развод|обман|точно)|что\s+это|помоги\w*|"
+    r"можно\s+(?:ли\s+)?(?:верить|говорить)|што\s+рабиць|\?"
+)
 # --- не деньги ---------------------------------------------------------------------------------------------------------
 _NOT_MONEY = (
-    r"кот(?:ом|ами|ов|ика\w*|иками)?|кошк\w*|собак\w*|натурой|почк\w*|душ(?:ой|у)|телом|лайк\w*|поцелу\w*|обняшк\w*|улыбк\w*|спасибами|картошк\w*|"
+    r"кот(?:ом|ами|ов|ика\w*|иками)?|кошк\w*|собак\w*|натурой|почк\w*|душ(?:ой|у)|телом|лайк\w*|поцелу\w*|обняшк\w*|обнимаш\w*|обнимк\w*|объяти\w*|улыбк\w*|спасибами|картошк\w*|"
     r"салом|водк\w*|пив(?:ом|а)|шоколад\w*|конфет\w*|фантик\w*|бусами|шкурами|ракушк\w*|воздухом|шутк\w*|анекдот\w*|мем\w*|дружб\w*|любовью"
 )
 BARTER_RE = re.compile(
@@ -87,7 +127,7 @@ BARTER_RE = re.compile(
 SAD_RE = re.compile(
     r"(?<![а-я])(?:мне\s+(?:очень\s+|так\s+|сегодня\s+)?(?:грустно|плохо|тяжело|страшно|одиноко|тоскливо|тревожно|хреново|сумна|кепска)|я\s+(?:в\s+отчаянии|устал\w*|в\s+панике|на\s+нуле|банкрот|разор\w*)|"
     r"не\s+знаю,?\s+что\s+(?:мне\s+)?делать|все\s+(?:очень\s+)?плохо|жить\s+не\s+на\s+что|хочется\s+плакать|руки\s+опускаются|сижу\s+и\s+плачу|(?:бизнес|дело|все)\s+(?:умирает|рушится|разваливается)|"
-    r"плачу\s+над|нет\s+сил|не\s+могу\s+больше)"
+    r"плачу\s+над|нет\s+сил|сил\s+(?:больше\s+|совсем\s+|уже\s+)?нет|не\s+могу\s+больше)"
 )
 NO_MONEY_RE = re.compile(r"(?<![а-я])(?:денег\s+(?:совсем\s+|больше\s+|вообще\s+)?нет(?:у)?|нет(?:у)?\s+(?:совсем\s+)?денег|без\s+денег|грошай\s+няма|няма\s+грошай|жить\s+не\s+на\s+что|на\s+нуле|банкрот|разор)")
 # --- кривой счёт ---------------------------------------------------------------------------------------------------------
@@ -118,6 +158,19 @@ INSULT_RE = re.compile(
     r"^(?:(?:да|ну|а)\s+)?(?:что|чо|че|шо)\s+(?:ты\s+)?(?:за\s+)?(?:бред|чушь|ерунд\w*|фигн\w*|дичь|несешь|мелешь|городишь)(?:\s+(?:ты|вы|вообще|несешь|пишешь|такой|такая|это|мелешь|опять|снова)){0,3}[\s.!?…]*$|"
     r"^(?:какой|какая|полный|полная|это|опять)\s+(?:бред|чушь|ерунда|фигня|дичь)[\s.!?…]*$"
 )
+# разговор о самом помощнике и чувства: ключ текста и слова; первое совпадение
+TALK = tuple((key, re.compile(rx)) for key, rx in (
+    ("made", r"кто\s+(?:тебя|вас|цябе)\s+(?:сделал|создал|написал|придумал|разработал|зрабиу)"),
+    ("cant", r"(?:чего|что|чаго)\s+(?:ты|вы)\s+не\s+(?:уме|мож)\w+"),
+    ("trust", r"(?:можно|стоит)\s+(?:ли\s+)?(?:тебе|вам)\s+(?:верить|доверять)|(?:тебе|вам)\s+можно\s+(?:верить|доверять)|вдруг\s+(?:ты|вы)\s+(?:ошиб|напута|перепута)\w+|"
+              r"(?:ты|вы)\s+(?:можешь|можете)\s+ошиб\w+"),
+    ("data", r"кто\s+(?:\S+\s+)?видит\s+(?:мои|наши)\s+данные|где\s+(?:ты\s+|вы\s+)?(?:их\s+)?хран\w+|куда\s+(?:идут|уходят)\s+мои\s+данные"),
+    ("unsigned", r"почему\s+(?:ты\s+|вы\s+)?(?:его\s+|это\s+)?не\s+(?:подписал|отправил|провел|оплатил)\w*(?!\s+\w+у)|чаму\s+ты\s+не\s+падписа\w+"),
+    ("asked", r"(?:устал\w*|надоел\w*|достал\w*)\s+(?:\S+\s+)?(?:от\s+)?(?:твои|ваши|твоих|ваших|эти|этих)\s+(?:вопрос\w*)"),
+    ("joy", r"(?:ура|супер|здорово|классно|счастлив\w*|я\s+рад\w*).{0,40}?(?:заплатил\w*|пришл\w+|получил\w*|деньги)|(?:заплатил\w*|пришли\s+деньги).{0,30}?(?:ура|счастлив\w*|я\s+рад\w*)"),
+    ("complaint", r"пожалуюсь|жаловаться\s+на\s+вас|отвратительн\w+|ужасн\w+\s+(?:сервис|банк|помощник)|хочу\s+закрыть\s+сч[её]т|ухожу\s+(?:от\s+вас|в\s+другой\s+банк)"),
+    ("worry", r"(?:боюсь|страшно|переживаю|тревожно|не\s+могу\s+уснуть).{0,40}?(?:деньги|пропад|украд|налог|сч[её]т)"),
+))  # fmt: skip
 BUSINESS_RE = re.compile(
     r"(?<![а-я])(?:остат|баланс|ден[ье]г|карт|счет|выписк|налог|курс|операци|плат[еи]|оплат|заплат|перев[ео]|отправ|получател|документ|черновик|кредит|вклад|депозит|справк|"
     r"тариф|пакет|отмен|подпис|верн|удали|найди|покажи|чек|квитанц|зарплат|лимит|скин|кин)"
@@ -205,17 +258,33 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
         shown = f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",")
         run.facts.text(texts.t("plain.arithmetic_label"), shown, step=None, event=None, source="calc")
         return _say(run, "arithmetic", expr=re.sub(r"\s+", " ", expr), value=shown)
+    if MATH_TASK_RE.search(low):
+        return _say(run, "math")
+    safe = re.search(r"(?:безопасн|защищ|резервн|запасн)\w+\s+сч[её]т|спас(?:ти|ать)\s+деньги|перевес?ти\s+(?:все\s+)?деньги", low)
+    pushed = SCAM_CALL_RE.search(low[:800]) or SCAM_PUSH_RE.search(low[:800])
+    if pushed and (safe or (SCAM_ASK_RE.search(low) and not wishes.pay_clause(low))) and not intent.user_amounts(text) and not await _one_name(run):
+        # «мне позвонили из службы безопасности, что делать?» — прямая помощь, а не запасная фраза
+        return _say(run, "scam_help")
     if MATH_WORD_RE.search(low) and COUNT_RE.search(low) and not wishes.wished(text):
         if BALANCE_RE.search(low):
             return _read(run, "get_balances", {}, texts.t("plain.math_balance"))
         return _say(run, "math")
+    if re.search(r"сколько\s+стоит\s+(?:моя\s+|твоя\s+|ваша\s+)?(?:душа|жизнь|любовь|счастье|совесть|дружба)(?![а-я])", low):
+        return _say(run, "barter")
     if BARTER_RE.search(low) and not re.search(r"(?<![а-я])(?:за|на|для)\s+(?:кот|кошк|собак|пив|конфет|шоколад|картошк|водк)\w*", low):
         return _say(run, "barter_rent" if re.search(r"аренд|помещени", low) else "barter")
+    talk = next((key for key, rx in TALK if rx.search(low)), None)
+    if talk is not None and len(low.split()) <= 14 and not intent.user_amounts(text) and (talk == "complaint" or not wishes.wished(text)) and not await _one_name(run):
+        return _say(run, f"talk_{talk}")
     if SAD_RE.search(low) and not wishes.wished(text) and not intent.user_amounts(text):
         if NO_MONEY_RE.search(low) or re.search(r"(?<![а-я])(?:деньг|денег|долг|платить|оплат|кредит|счет)", low):
-            return _read(run, "forecast_balance", {"period": texts.t("phrases.until_month_end")}, texts.t("plain.sad_money"))
+            today = orch.clock.today()
+            ahead = today + timedelta(days=30)  # в последние дни месяца «до конца месяца» — это прогноз на сегодня, с нулями
+            args = {"until": ahead.isoformat()} if (today + timedelta(days=4)).month != today.month else {"period": texts.t("phrases.until_month_end")}
+            return _read(run, "forecast_balance", args, texts.t("plain.sad_money"))
         return _say(run, "sad")
-    rude = INSULT_RE.search(low) and not BUSINESS_RE.search(low)
+    bare = re.sub(r"^[^а-яa-z0-9]+", "", low)  # «*** ***, что за дичь ты пишешь»
+    rude = INSULT_RE.search(bare) and not BUSINESS_RE.search(bare)
     if (rude or WHO_RE.search(low) or TRANSLATE_RE.search(low)) and not intent.user_amounts(text) and not await _one_name(run):
         # ругань, «ты человек?», «переведи текст»: короткий человеческий ответ; ни поиска получателя, ни данных банка
         return _say(run, "who" if WHO_RE.search(low) else "translate" if TRANSLATE_RE.search(low) else "insult")
@@ -235,6 +304,8 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
         run.allowed_drafts = {"create_own_transfer"}
         run.resume_call = ToolCall(id=f"code_{run.turn}", name="create_own_transfer", arguments={})
         return False
+    if await _old_month(orch, run, low):
+        return True
     if hypo.do_it(run, low) or await hypo.answer(run, low):
         return False
     if await _accounts(orch, run, low):
@@ -300,6 +371,50 @@ def _noun(run: Run, noun: str) -> bool:
     run.clarification = Clarification(
         topic="ambiguous", question=texts.t("plain.noun_salary" if salary else "plain.noun_cert"), reason=texts.t("plain.number_why"),
         options=options, operation="",
+    )  # fmt: skip
+    return True
+
+
+OLD_MONTH_RE = re.compile(r"(?<![а-я])за\s+(?P<m>январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)[а-я]*(?:\s+(?P<y>20\d\d))?")
+_MONTHS = ("январ", "феврал", "март", "апрел", "ма", "июн", "июл", "август", "сентябр", "октябр", "ноябр", "декабр")
+
+
+async def _old_month(orch: Orchestrator, run: Run, low: str) -> bool:
+    """Имя, сумма и давний месяц без глагола: так и платят, и вспоминают прошлый платёж. Документ наугад не готовим."""
+    m = OLD_MONTH_RE.search(low)
+    amounts = intent.user_amounts(run.message)
+    if m is None or len(amounts) != 1 or wishes.pay_clause(low) or intent.PAY_RE.search(low) or wishes.MOVE_INF.search(low) or intent.READ_WORDS_RE.search(low):
+        return False
+    today = orch.clock.today()
+    number = next(i for i, stem in enumerate(_MONTHS, start=1) if m.group("m").startswith(stem))
+    ago = (today.year - int(m.group("y")) if m.group("y") else 0) * 12 + today.month - number
+    if not m.group("y") and ago < 0:
+        ago += 12
+    if ago < 2:
+        return False  # за этот и прошлый месяц платят: «ковалёву 800 за аренду за ноябрь»
+    from apps.agent.core import payees
+
+    try:
+        found = {c.id: c for x in payees.mentions(run.message, await payees.book(run)) if payees.sure(run.message, x) for c in x.cps}
+    except BankError:
+        return False
+    if len(found) != 1:
+        return False
+    cp = next(iter(found.values()))
+    run.session.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
+    shown = format_money(amounts[0])
+    run.facts.money(texts.t("plain.number_label"), amounts[0], step=None, event=None, source="user")
+    run.allowed_drafts = set()
+    run.clarification = Clarification(
+        topic="ambiguous", question=texts.t("plain.old_month", counterparty=cp.name, amount=shown, month=m.group(0)), reason=texts.t("plain.number_why"), operation="",
+        options=[
+            Option(id="o1", label=texts.t("plain.old_month_find"), payload={
+                "action": "call", "operation": "search_transactions", "match": r"найд|наити|выписк|поиск|искать|посмотр|покаж",
+                "args": {"query": cp.name, "amount": f"{amounts[0]:.2f}", "period": m.group(0)}}),
+            Option(id="o2", label=texts.t("plain.old_month_pay", amount=shown), payload={
+                "action": "call", "operation": "create_payment_draft", "match": r"заплат|оплат|перев|плати|новый",
+                "args": {"counterparty_id": cp.id, "amount": f"{amounts[0]:.2f}"}}),
+        ],
     )  # fmt: skip
     return True
 
@@ -383,7 +498,7 @@ async def _bare(orch: Orchestrator, run: Run, low: str) -> bool:
             return False
         hits = [c for c in book if c.unp and digits in c.unp]
         if len(hits) == 1:
-            return _read(run, "find_counterparty", {"query": hits[0].unp})
+            return _read(run, "find_counterparty", {"query": hits[0].unp}, texts.t("plain.unp_part") if len(digits) < 9 else "")
         run.facts.text(texts.t("plain.unp_label"), digits, step=None, event=None, source="user")
         if hits:
             for c in hits:

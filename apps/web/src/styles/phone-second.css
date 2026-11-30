@@ -189,6 +189,11 @@
   margin: 0 0 10px;
 }
 
+/* окно SMS нужно только там, где ждут код: дальше оно закрывало карточку и подсказки */
+.app4:not(:has(.code-entry)) > .phone {
+  display: none;
+}
+
 .back4 {
   display: none;
 }
@@ -1364,11 +1369,6 @@
 
   .sign-card--done {
     scroll-margin-top: 12px;
-  }
-
-  /* свёрнутое окно SMS на телефоне нужно только там, где ждут код */
-  .app4:not(:has(.code-entry)) > .phone {
-    display: none;
   }
 
   /* «Обзор»: ближайший срок уже стоит на главной слово в слово */

@@ -6,14 +6,13 @@ import { AttachButton, AttachmentChip, useAttachment } from "./Attachment";
 import { t, tList } from "../texts";
 import { useSession } from "../session/SessionProvider";
 import { HandoffFeed, useHandoff } from "./Feedback";
+import { DEFAULT_LIMIT, LengthNote, lengthOf } from "./limit";
 import { ReplyHint, replyTo, usedButtons, UsedButtons, type ReplyTo } from "./replyTo";
 import { TurnView } from "./TurnView";
 import type { ChatTurn } from "./useChat";
 import { useVoice } from "../voice/useVoice";
 import "./feed.css";
 import { VoiceButton, VoiceLine } from "../voice/Voice";
-
-const MAX_LEN = 4000;
 
 interface ChatPanelProps {
   turns: ChatTurn[];
@@ -28,6 +27,8 @@ interface ChatPanelProps {
   /** Начатая фраза из быстрого действия: встаёт в поле ввода один раз, ничего не отправляется. */
   draft?: string | null;
   takeDraft?: () => string | null;
+  /** Предел сообщения для этого входа. */
+  maxMessage?: number;
 }
 
 /**
@@ -35,12 +36,13 @@ interface ChatPanelProps {
  * по центру; есть разговор — лента ответов и поле ввода, закреплённое внизу.
  * Подписать можно только в карточке подписи — кнопкой и кодом; текст в чате ничего не подписывает.
  */
-export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro, below, draft, takeDraft }: ChatPanelProps) {
+export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro, below, draft, takeDraft, maxMessage = DEFAULT_LIMIT }: ChatPanelProps) {
   const inputId = useId();
   const input = useRef<HTMLTextAreaElement>(null);
   const feed = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
-  const [tooLong, setTooLong] = useState(false);
+  // длиннее предела — не уходит: текст остаётся в поле, под ним сказано, сколько лишнего
+  const tooLong = lengthOf(text.trim()) > maxMessage;
   const [reply, setReply] = useState<ReplyTo | null>(null);
   const [dragging, setDragging] = useState(false);
   const attach = useAttachment();
@@ -57,6 +59,9 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
   // Новая реплика — видна без прокрутки руками. Пока человек у нижнего края, лента держится за ним и когда
   // ответ дорастает: пришли шаги, загрузилась карточка подписи, раскрылся путь документа.
   const stick = useRef(true);
+  // идёт разговор с сотрудником — у нижнего края стоят его слова, а не начало прошлого ответа
+  const staff = useRef(false);
+  staff.current = human.state.status === "waiting" || human.state.status === "active";
   const inner = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = feed.current;
@@ -86,7 +91,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
       const turnsNow = content.querySelectorAll<HTMLElement>(":scope > .turn");
       const lastTurn = turnsNow[turnsNow.length - 1];
       const bottom = el.scrollHeight - el.clientHeight;
-      if (!lastTurn) {
+      if (!lastTurn || staff.current) {
         el.scrollTop = bottom;
         return;
       }
@@ -104,17 +109,20 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
     };
   }, [empty]);
 
+  useEffect(() => {
+    const el = feed.current;
+    if (!el || !staff.current) return;
+    stick.current = true;
+    el.scrollTop = el.scrollHeight;
+  }, [human.state.status, human.state.messages.length]);
+
   function submit(e: FormEvent) {
     e.preventDefault();
     const message = text.trim();
     const file = attach.file ?? undefined;
     // с файлом счёта можно ничего не писать: «оплати» подразумевается
     if ((!message && !file) || busy) return;
-    if (message.length > MAX_LEN) {
-      setTooLong(true);
-      return;
-    }
-    setTooLong(false);
+    if (tooLong) return;
     const dictated = voice.finish();
     setText("");
     attach.clear();
@@ -214,7 +222,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
           }}
         />
         <VoiceButton voice={voice} disabled={busy || disabled} />
-        <button type="submit" className="composer__send" disabled={(!text.trim() && !attach.file) || busy || disabled} aria-label={t("chat.send")} title={t("chat.send")}>
+        <button type="submit" className="composer__send" disabled={(!text.trim() && !attach.file) || busy || disabled || tooLong} aria-label={t("chat.send")} title={t("chat.send")}>
           <Icon name="arrow-up" size={20} />
         </button>
       </div>
@@ -225,11 +233,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
           {t(`chat.attach.problem_${attach.problem}`)}
         </p>
       ) : null}
-      {tooLong ? (
-        <p className="notice notice--warn" role="alert">
-          {t("chat.errors.too_long")}
-        </p>
-      ) : null}
+      <LengthNote text={text} limit={maxMessage} />
     </form>
   );
 

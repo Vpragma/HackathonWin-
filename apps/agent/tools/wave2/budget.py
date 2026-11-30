@@ -1,9 +1,14 @@
 """Операция 19: платёж в бюджет (DRAFT, кодом). Сумма и получатель — строго из календаря обязательных платежей
-банка, помощник их не вычисляет; банк сверяет их ещё раз по obligation_id."""
+банка, помощник их не вычисляет; банк сверяет их ещё раз по obligation_id.
+
+Человек назвал другую сумму — готовим её, а не календарную: в ответе и в карточке сказано, сколько в календаре, и что
+обязательство останется неоплаченным (круг проверяющих 2, п. 10)."""
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
+from decimal import Decimal
 
 from pydantic import Field
 
@@ -11,7 +16,9 @@ from apps.agent import texts
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
+    amount_of,
     bank_error_result,
+    check,
     clarify,
     create_payment_once,
     document_result,
@@ -24,7 +31,7 @@ from apps.agent.tools.wave2.common import (
 from apps.agent.tools.wave2.payments_common import after_balance, precheck_or_error
 from apps.common.agent_response import Option
 from apps.common.bank import BankError, PaymentDraftInput
-from apps.common.money import Currency, format_date
+from apps.common.money import Currency, format_date, parse_amount
 from apps.common.operations import RiskClass
 
 KIND_WORDS = (
@@ -36,7 +43,23 @@ KIND_WORDS = (
 class BudgetPaymentInput(OpInput):
     obligation_id: str | None = Field(default=None, description="Обязательный платёж obl_… из календаря")
     query: str | None = Field(default=None, description="Что оплатить словами: «подоходный за квартал», «ФСЗН»")
+    amount: str | None = Field(default=None, description="Другая сумма, только если человек её назвал")
     from_account_id: str | None = Field(default=None, description="Счёт списания acc_…")
+
+
+# в самой просьбе суммой считаем только число с «руб.»/BYN: «за 3 квартал 2026» — не сумма
+SAID_SUM_RE = re.compile(
+    r"(?<![\d.,№])\d[\d\s]*(?:[.,]\d{1,2})?\s*(?:byn|бел\w*\s*руб\w*|руб\w*|р\.?(?![а-яё]))", re.IGNORECASE
+)
+
+
+def _said_amount(ctx: OpContext, args: BudgetPaymentInput) -> Decimal | None | OpResult:
+    """Сумма, которую назвал человек: ответом на вопрос («111»), поправкой или в самой просьбе («налог 200 рублей»)."""
+    if not args.amount and not ctx.session.resolved.get("amount"):
+        found = SAID_SUM_RE.findall(ctx.session.message or "")
+        said = {parse_amount(re.sub(r"[^\d.,]", "", m).strip(".,")) for m in found}
+        return said.pop() if len(said) == 1 else None
+    return amount_of(ctx, args.amount, operation="create_budget_payment")
 
 
 def select(obligations: list, query: str) -> list:
@@ -78,12 +101,24 @@ async def create_budget_payment(ctx: OpContext, args: BudgetPaymentInput) -> OpR
     if isinstance(acc, OpResult):
         return acc
     step = ctx.step_id
+    said = _said_amount(ctx, args)
+    if isinstance(said, OpResult):
+        return said
+    amount = said or obl.amount
     f_obl = ctx.facts.text(wlabel("obligation"), obl.title, step=step, event=ev)
-    f_amt = ctx.facts.money(texts.label("amount"), obl.amount, step=step, event=ev)
+    f_amt = ctx.facts.money(texts.label("amount"), amount, step=step, event=ev, source="user" if said else "bank")
     f_due = ctx.facts.date(wlabel("due_date"), obl.due_date, step=step, event=ev)
     result.fact_ids += [f_obl.id, f_amt.id, f_due.id]
-    draft = PaymentDraftInput(from_account_id=acc.id, counterparty_id=cp.id, amount=obl.amount, currency=Currency.BYN,
-                              purpose=obl.title[:210], obligation_id=obl.id)  # fmt: skip
+    if amount != obl.amount:
+        f_cal = ctx.facts.money(wlabel("calendar_amount"), obl.amount, step=step, event=ev)
+        result.fact_ids.append(f_cal.id)
+        differs = check("calendar_amount", "warning", [f_cal.id], calendar=money(obl.amount), amount=money(amount))
+        result.checks.append(differs)
+        result.summary_lines.append(differs.text)
+    # с другой суммой банк платёж с календарём не свяжет: обязательство остаётся открытым, и это сказано
+    link = obl.id if amount == obl.amount else None
+    draft = PaymentDraftInput(from_account_id=acc.id, counterparty_id=cp.id, amount=amount, currency=Currency.BYN,
+                              purpose=obl.title[:210], obligation_id=link)  # fmt: skip
     checked = await precheck_or_error(ctx, draft, acc, cp, result)
     if isinstance(checked, OpResult):
         return checked
@@ -93,7 +128,8 @@ async def create_budget_payment(ctx: OpContext, args: BudgetPaymentInput) -> OpR
     except BankError as err:
         return bank_error_result(err, counterparty=cp.name)
     after_balance(ctx, pre, result)
-    brief = texts.t("operations.create_budget_payment.brief", obligation=obl.title, amount=money(obl.amount),
+    key = "brief" if link else "brief_said"
+    brief = texts.t(f"operations.create_budget_payment.{key}", obligation=obl.title, amount=money(amount),
                     counterparty=cp.name)  # fmt: skip
     return document_result(ctx, result, doc, brief)
 

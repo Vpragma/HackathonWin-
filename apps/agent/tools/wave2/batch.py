@@ -9,6 +9,7 @@ from datetime import date
 from pydantic import Field
 
 from apps.agent import texts
+from apps.agent.tools import repeats
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
@@ -17,6 +18,7 @@ from apps.agent.tools.wave2.common import (
     bank_error_result,
     create_document_once,
     document_result,
+    know_overdraft,
     money,
     pick_account,
     remaining_line,
@@ -24,8 +26,8 @@ from apps.agent.tools.wave2.common import (
     wlabel,
     wt,
 )
-from apps.common.agent_response import Assumption
-from apps.common.bank import BankError, BankErrorCode, DocumentDraftInput, PaymentDraftInput
+from apps.common.agent_response import Assumption, Check
+from apps.common.bank import Account, BankError, BankErrorCode, DocumentDraftInput, PaymentDraftInput
 from apps.common.money import Currency, format_date, q
 from apps.common.operations import RiskClass
 
@@ -53,6 +55,7 @@ async def create_payment_batch(ctx: OpContext, args: PaymentBatchInput) -> OpRes
     if isinstance(acc, OpResult):
         return acc
     bal, ev_bal = await ctx.gw.tracked("get_balance", acc.id)
+    await know_overdraft(ctx, acc, bal)
     invoices, ev_inv = await ctx.gw.tracked("list_invoices", "incoming", status="unpaid", due_before=until)
     invoices = sorted((i for i in invoices if i.currency.value == acc.currency.value),
                       key=lambda i: (i.due_date, i.amount - i.paid_amount, i.id))  # fmt: skip
@@ -89,6 +92,7 @@ async def create_payment_batch(ctx: OpContext, args: PaymentBatchInput) -> OpRes
     for inv, cp, rest, reason in excluded:
         result.summary_lines.append(wt("steps.batch_excluded", counterparty=cp.name, amount=money(rest),
                                        invoice_number=inv.number, reason=reason))  # fmt: skip
+    result.checks += await _repeat_checks(ctx, acc, included)
     f_exc = ctx.facts.count(wlabel("excluded_count"), len(excluded), step=step, event=ev_inv, source="calc")
     result.fact_ids.append(f_exc.id)
     if not included:
@@ -123,6 +127,19 @@ async def create_payment_batch(ctx: OpContext, args: PaymentBatchInput) -> OpRes
     result.data_for_model = {"count": len(items), "total": f"{total:.2f}", "excluded": len(excluded),
                              "budget": f"{budget:.2f}"}  # fmt: skip
     return document_result(ctx, result, doc, brief, head=head)
+
+
+async def _repeat_checks(ctx: OpContext, acc: Account, included: list[tuple]) -> list[Check]:
+    """Столько же этому получателю уже платили — предупреждение по каждой такой строке: платёж не блокируем."""
+    data = await repeats.read(ctx, acc.id) if included else None
+    out: list[Check] = []
+    for inv, cp, rest, _ in included if data is not None else []:
+        past = repeats.look(*data, cp_id=cp.id, amount=rest, today=ctx.today, purpose=_purpose(inv),
+                            days=int(ctx.settings.policy_duplicate_days))  # fmt: skip
+        if past.kind:
+            found = repeats.check_of(ctx, past, rest)
+            out.append(found.model_copy(update={"text": f"{cp.name}: {found.text}"}))
+    return out
 
 
 def _purpose(inv) -> str:

@@ -219,7 +219,7 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
           {turn.phase === "failed" ? (
             <div className="notice notice--danger" role="alert">
               <p>
-                {turn.failure?.kind === "refused" ? (
+                {turn.failure?.kind === "refused" || turn.failure?.kind === "long" ? (
                   <BankText value={turn.failure.text ?? ""} />
                 ) : turn.failure?.kind === "service" ? (
                   t("chat.errors.timeout")
@@ -227,6 +227,11 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
                   t("chat.errors.send_failed")
                 )}
               </p>
+              {turn.failure?.kind === "long" ? (
+                <button type="button" className="button button--secondary" onClick={() => onPrefill(turn.text)}>
+                  {t("chat.errors.back_to_field")}
+                </button>
+              ) : null}
               {turn.failure?.kind === "send" ? (
                 <button type="button" className="button button--secondary" disabled={busy} onClick={() => onRetry(turn)}>
                   {t("actions.retry")}

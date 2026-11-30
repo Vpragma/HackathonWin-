@@ -10,11 +10,21 @@ export function chooseAccount(accounts: readonly AccountWithBalance[], id: strin
   return accounts.find((a) => a.account.id === id) ?? accounts.find((a) => a.account.is_default) ?? accounts[0];
 }
 
-/** «Отбор из ответа помощника: с … по …, сумма 800,00» и кнопка «Вся выписка». */
-export function FixedNote({ preset, names, onAll }: { preset: Preset; names: readonly Transaction[]; onAll: () => void }) {
+/** Что не показано при отборе: у поступлений — списания, и наоборот. Ноль на их месте — неправда (круг 2, находка 44). */
+export function hidden(side: "credit" | "debit", direction: Preset["direction"]): boolean {
+  return direction !== "all" && direction !== side;
+}
+
+/**
+ * «Отбор из ответа помощника: с … по …, только поступления, сумма 800,00» и кнопка «Вся выписка». Направление и слово — какие
+ * сейчас на экране: человек мог их сменить.
+ */
+export function FixedNote({ preset, names, direction, word, onAll }: { preset: Preset; names: readonly Transaction[]; direction: Preset["direction"]; word: string; onAll: () => void }) {
   const payee = preset.payee ? names.find((x) => x.counterparty_id === preset.payee)?.counterparty_name : "";
   const parts = [
     t("money.statement.preset_period", { from: formatDate(preset.from), to: formatDate(preset.to) }),
+    direction === "all" ? "" : t(`money.statement.preset_${direction}`),
+    word ? t("money.statement.filter_note", { word }) : "",
     preset.amount ? t("money.statement.preset_amount", { amount: formatMoney(preset.amount, names[0]?.currency) }) : "",
     payee ?? "",
   ].filter(Boolean);

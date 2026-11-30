@@ -80,6 +80,14 @@ async def test_payment_draft_created_once_on_repeat(h):
     assert after and after[0].source == "calc" and after[0].derived_from
 
 
+async def test_two_balances_have_two_names(h):
+    """Круг 2, Б-17: «Останется на счёте» стояло в паспорте дважды с разными числами."""
+    await h.run("create_payment_draft", counterparty_id="cp_kovalev", amount="120.00", purpose="Аренда")
+    labels = [f.label for f in h.facts.facts]
+    assert labels.count("Останется на счёте") == 1
+    assert "Останется и после обязательного платежа" in labels or "Не хватает" in labels
+
+
 async def test_insufficient_funds_no_draft_and_shortfall_named(h):
     before = len(h.bank.clients["cl_main"].documents)
     res = await h.run("create_payment_draft", counterparty_id="cp_belmebel", amount="4870.40", purpose="Оплата")
