@@ -675,6 +675,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
       title={title}
       time={hold?.set_at ? formatTime(hold.set_at) : null}
       payee={d.payee?.name ?? null}
+      purpose={d.fields?.purpose ?? null}
       amount={d.amount ? (d.total_debit ?? d.amount) : null}
       currency={d.currency ?? undefined}
       confirming={confirmCancel}
@@ -1135,8 +1136,8 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
                         {formatMoney(mainSum)}
                       </span>
                     ) : null}
+                    <Flag />
                   </button>
-                  <Flag />
                 </>
               )}
               <div className="sign-card__secondary">

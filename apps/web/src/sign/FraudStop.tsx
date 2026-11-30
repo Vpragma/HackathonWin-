@@ -33,6 +33,7 @@ export function FraudStop({
   title,
   time,
   payee,
+  purpose,
   amount,
   currency,
   confirming = false,
@@ -50,6 +51,8 @@ export function FraudStop({
   time?: string | null;
   /** Кому и сколько — крупно, сразу под заголовком (круг 2: это было серой сноской внизу). */
   payee?: string | null;
+  /** За что — на листе компьютера: там между суммой и штампом есть место. */
+  purpose?: string | null;
   amount?: string | null;
   currency?: string;
   /** Открыт вопрос «Отменить?»: свои кнопки убраны, на их месте — ответы на него. */
@@ -158,6 +161,11 @@ export function FraudStop({
           {payee ? (
             <p className="lf-name fraud-stop__payee">
               <BankText value={payee} />
+            </p>
+          ) : null}
+          {purpose ? (
+            <p className="fraud-stop__purpose">
+              <BankText value={purpose} />
             </p>
           ) : null}
         </div>

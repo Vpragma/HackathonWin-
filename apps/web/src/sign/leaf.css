@@ -190,9 +190,9 @@
 .leaf[data-coding] .sign-card__papers { display: none; }
 .leaf[data-coding] .fields__row { padding-top: 6px; padding-bottom: 7px; }
 .leaf[data-coding] .fields__row:last-child { border-bottom: 0; }
-@media (max-width: 1023px) {
-  .leaf[data-coding] .lf-long__text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-}
+/* человек подписывает назначение целиком: на шаге кода оно не сокращается никогда */
+.leaf[data-coding] .lf-long .lf-long__text,
+.leaf[data-coding] .lf-long[data-cut] .lf-long__text { display: block; overflow: visible; -webkit-line-clamp: none; line-clamp: none; }
 .leaf[data-coding] .lf-long__more { display: none; }
 .leaf[data-coding] .p7-amount { padding-top: 14px; padding-bottom: 12px; }
 .leaf[data-coding] .p7-amount .p7-label { margin-bottom: 4px; }
@@ -205,9 +205,9 @@
 .leaf .code-entry__label { font-size: var(--p7-22); line-height: 1.27; font-weight: 600; color: var(--p7-text); }
 .leaf .lf-codeline { position: relative; padding: 6px var(--p7-pad) 18px; }
 /* закладка — на полосе: шести местам кода отдана вся ширина листа */
-.leaf .code-entry > .button--sign:has(+ .p7-flag) { justify-content: flex-start; padding-right: 66px; text-align: left; }
-.leaf .code-entry > .p7-flag { position: relative; display: block; right: auto; bottom: auto; margin: -43px -8px 13px auto; background: var(--p7-paper); color: var(--p7-ink); }
-.leaf .code-entry > .button--sign:disabled + .p7-flag { background: var(--p7-ink); color: var(--p7-on-ink); }
+.leaf .code-entry > .button--sign:has(.p7-flag) { position: relative; justify-content: flex-start; padding-right: 64px; text-align: left; }
+.leaf .code-entry > .button--sign .p7-flag { top: calc(50% - 15px); bottom: auto; background: var(--p7-paper); color: var(--p7-ink); }
+.leaf .code-entry > .button--sign:disabled .p7-flag { background: var(--p7-ink); color: var(--p7-on-ink); }
 .leaf .code-cells { display: block; position: relative; }
 .leaf .code-cells__input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; font-size: 34px; color: transparent; caret-color: transparent; background: none; cursor: text; }
 .leaf .code-cells__row { display: flex; gap: 6px; }
@@ -222,6 +222,9 @@
 .leaf .code-entry > .sign-card__muted { padding: 0 var(--p7-pad) 10px; font-size: var(--p7-15); color: var(--p7-text2); }
 .leaf .lf-btnsum { white-space: nowrap; }
 .leaf .code-entry > .button--sign { flex-wrap: wrap; gap: 0 10px; }
+@media (max-width: 1023px) {
+  .leaf .code-entry > .button--sign:has(.p7-flag) { gap: 0 8px; font-size: 1.25rem; }
+}
 .leaf .code-entry > .sign-card__secondary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; padding: 0 var(--p7-pad); }
 .leaf .code-entry > .sign-card__secondary .button { min-height: 48px; font-size: var(--p7-15); }
 .leaf .code-entry > .sign-card__secondary .button:disabled { color: var(--p7-text2); }
@@ -607,4 +610,21 @@
 @media (max-width: 1023px) {
   .fraud-stop .fraud-stop__say { padding-bottom: 14px; }
   .fraud-stop[data-asking] .fraud-stop__lead { display: none; }
+}
+
+/* шаг кода без клавиатуры: места много — имя бланка строкой, число крупно */
+@media (max-width: 1023px) and (min-height: 780px) {
+  :root:not([data-keyboard="true"]) .leaf[data-coding] .lf-band { grid-template-columns: minmax(0, 1fr); gap: 12px; padding-top: 14px; padding-bottom: 18px; }
+  :root:not([data-keyboard="true"]) .leaf[data-coding] .lf-band .p7-head { order: -1; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; max-width: none; text-align: left; }
+  :root:not([data-keyboard="true"]) .leaf[data-coding] .lf-band .p7-head__title { font-size: var(--p7-15); }
+  :root:not([data-keyboard="true"]) .leaf[data-coding] .lf-band .p7-amount:not([data-step="2"], [data-step="3"]) .p7-amount__n { --fs: min(86px, calc((100cqi - 80px) / var(--k))); }
+  :root:not([data-keyboard="true"]) .leaf[data-coding] .sign-card__prepared > .fields > .p7-cell { padding-top: 11px; padding-bottom: 12px; }
+  :root:not([data-keyboard="true"]) .leaf[data-coding] .lf-say { padding-top: 16px; }
+  :root:not([data-keyboard="true"]) .leaf[data-coding] .lf-codeline { padding-bottom: 24px; }
+}
+/* «стоп» на компьютере: кому и за что — крупно, между суммой и штампом */
+.fraud-stop .fraud-stop__purpose { display: none; }
+@media (min-width: 1024px) {
+  .fraud-stop .fraud-stop__payee { margin-top: 18px; font-size: var(--p7-27); line-height: 1.2; letter-spacing: -0.01em; }
+  .fraud-stop .fraud-stop__purpose { display: block; margin-top: 14px; font-size: var(--p7-22); line-height: 1.32; color: var(--p7-text2); overflow-wrap: anywhere; }
 }
