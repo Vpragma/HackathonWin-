@@ -68,3 +68,46 @@ def test_address_and_data_come_from_the_host():
     env = {"RAILWAY_PUBLIC_DOMAIN": "example.test", "RAILWAY_VOLUME_MOUNT_PATH": "/data"}
     prepare_env(env)
     assert env["HW_WEB_URL"] == "https://example.test" and env["HW_DATA_DIR"] == "/data"
+
+
+def test_services_keep_idle_connections_longer_than_the_proxy(monkeypatch):
+    """502 на ровном месте (круг 3, С18): сервис закрывал простаивающее соединение, когда прокси слал в него запрос.
+
+    Срок у httpx по умолчанию — 5 секунд, у uvicorn — тоже 5. Сервисы сайта держат соединение дольше."""
+    import httpx
+    import uvicorn
+
+    from apps.common.settings import IDLE_CONNECTION_S
+    from apps.site import __main__ as site
+
+    seen: dict[str, object] = {}
+
+    class Config:
+        def __init__(self, app, **kw):
+            seen.update(kw)
+
+    class Server:
+        def __init__(self, config):
+            pass
+
+        def run(self):
+            pass
+
+    monkeypatch.setattr(uvicorn, "Config", Config)
+    monkeypatch.setattr(uvicorn, "Server", Server)
+    site.serve_in_thread(object(), 1, "проба").join()
+    assert seen["timeout_keep_alive"] == site.SERVICE_KEEPALIVE_S >= 60 > httpx.Limits().keepalive_expiry
+    assert seen["host"] == "127.0.0.1"
+    assert IDLE_CONNECTION_S < 5  # свои клиенты бросают простаивающее соединение раньше, чем сервис из dev.py
+
+
+def test_clients_of_the_assistant_drop_idle_connections_first():
+    from apps.agent.admin.bank import BankServicePoint
+    from apps.agent.gateway.factory import BankConnector
+    from apps.agent.gateway.payee_registry import HttpPayeeRegistry
+
+    connector = BankConnector(settings.load_settings(AGENT_BANK_ADAPTER="a"))
+    nowhere = "http://127.0.0.1:1"
+    others = (HttpPayeeRegistry(nowhere)._client, BankServicePoint(nowhere, "k")._client)
+    for client in (connector.http, connector.http_b, *others):
+        assert client._transport._pool._keepalive_expiry == settings.IDLE_CONNECTION_S

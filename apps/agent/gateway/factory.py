@@ -34,7 +34,7 @@ from apps.agent.gateway.wire_log import WireLog
 from apps.common.bank import BankError, BankErrorCode, BankGateway
 from apps.common.bank_caps import BankCapabilities
 from apps.common.clock import Clock
-from apps.common.settings import Settings
+from apps.common.settings import IDLE_CONNECTION_S, Settings
 
 HEADER_BANK = "X-Bank"  # какой банк обслуживает запрос: "a" или "b"; нет заголовка — банк по умолчанию
 CAPS_TTL_S = 60.0  # возможности банка меняются редко: спрашиваем раз в минуту, а не на каждом ходе
@@ -101,8 +101,9 @@ class BankConnector:
             self.memory_bank = memory_bank
         elif self.adapter in ("a", "b"):
             # оба банка подключены сразу; настройка называет только банк по умолчанию
-            self.http = httpx.AsyncClient(base_url=settings.bank_url, transport=transport)
-            self.http_b = httpx.AsyncClient(base_url=settings.bank_b_url, transport=transport_b)
+            idle = httpx.Limits(keepalive_expiry=IDLE_CONNECTION_S)
+            self.http = httpx.AsyncClient(base_url=settings.bank_url, transport=transport, limits=idle)
+            self.http_b = httpx.AsyncClient(base_url=settings.bank_b_url, transport=transport_b, limits=idle)
         else:
             raise BankError(BankErrorCode.BANK_UNAVAILABLE, f"Адаптер банка «{self.adapter}» ещё не подключён")
 

@@ -12,6 +12,8 @@ from typing import Any
 
 import httpx
 
+from apps.common.settings import IDLE_CONNECTION_S
+
 HEADER = "X-Service-Key"
 
 
@@ -23,7 +25,8 @@ class BankServicePoint:
     def __init__(self, base_url: str, key: str | None, transport: httpx.AsyncBaseTransport | None = None, enabled: bool = True) -> None:
         self.enabled = enabled and bool(key)
         headers = {HEADER: key} if key else {}
-        self._client = httpx.AsyncClient(base_url=base_url, transport=transport, timeout=8.0, headers=headers)
+        idle = httpx.Limits(keepalive_expiry=IDLE_CONNECTION_S)
+        self._client = httpx.AsyncClient(base_url=base_url, transport=transport, timeout=8.0, headers=headers, limits=idle)
 
     def __repr__(self) -> str:
         return "BankServicePoint(key=***)"
@@ -50,6 +53,10 @@ class BankServicePoint:
 
     async def state(self) -> dict[str, Any]:
         return await self._call("GET", "/_service/state")
+
+    async def documents(self, ids: list[str]) -> list[dict[str, Any]]:
+        """Состояние документов по их номерам записи: что с ними сейчас, знает только банк."""
+        return (await self._call("POST", "/_service/documents/status", {"ids": ids[:200]}))["items"]
 
     async def faults(self) -> dict[str, Any]:
         return await self._call("GET", "/_service/faults")
