@@ -123,6 +123,38 @@ test.describe("А3: подпись и «Ждут подписи»", () => {
     noProblems(problems);
   });
 
+  // Круг 3, Н1: в публичной сборке (строка «учебный банк» в шапке) окно SMS растягивалось на весь экран и закрывало код
+  for (const [width, height] of [[390, 844], [390, 664], [430, 932]] as const) {
+    test(`шаг с кодом на телефоне ${width}×${height}: SMS, код и «Подписать» видны, ничто их не закрывает`, async ({ home: page }, info) => {
+      test.skip(!info.project.name.includes("mobile"), "только телефон");
+      await page.setViewportSize({ width, height });
+      const turn = await ask(page, "заплати Ковалёву 800 за аренду");
+      await turn.getByRole("button", { name: /^Подписать/ }).first().click();
+      await expect(page.locator(".phone[data-open='true']")).toBeVisible({ timeout: 20_000 });
+      const sms = (await page.locator(".phone").boundingBox())!;
+      expect(sms.height, "окно SMS — короткое сообщение, а не плита").toBeLessThanOrEqual(240);
+      const open = async (selector: string) =>
+        page.locator(selector).filter({ visible: true }).last().evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return r.y >= 0 && r.bottom <= window.innerHeight && (el === top || el.contains(top) || top?.contains(el) === true && !!top.closest(".code-entry"));
+        });
+      expect(await open(".code-entry .code-entry__label"), "подпись поля кода видна").toBe(true);
+      expect(await open(".code-entry .button"), "кнопка «Подписать» видна и нажимается").toBe(true);
+      // неверный код: ошибка видна сразу, без прокрутки
+      await page.locator(".code-entry input").filter({ visible: true }).last().fill("000000");
+      await page.locator(".code-entry").last().getByRole("button", { name: /^Подписать/ }).click();
+      const error = page.locator(".code-entry").getByText(/подош[её]л/).filter({ visible: true }).first();
+      await expect(error).toBeVisible({ timeout: 15_000 });
+      const seen = await error.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return r.y >= 0 && r.bottom <= window.innerHeight && (el === top || el.contains(top) || top?.contains(el) === true);
+      });
+      expect(seen, "ошибка кода видна целиком и ничем не закрыта").toBe(true);
+    });
+  }
+
   test("попытки кончились: карточка сама предлагает новый код главной кнопкой, надписи помещаются", async ({ home: page }, info) => {
     const turn = await ask(page, "заплати Ковалёву 220 за аренду");
     const card = turn.locator(".sign-card").last();
