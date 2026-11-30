@@ -92,6 +92,7 @@ def test_tax_without_an_amount_is_still_a_question(shared: Stand) -> None:
     ("подготовь налог 325", True), ("подготовь платёж за налог", True), ("оформи подоходный", True), ("сделай взнос в фсзн", True),
     ("подготовь налоговую декларацию", False), ("подготовь справку о налогах", False), ("сделай взнос на депозит 500", False),
     ("сколько налогов", False), ("сколько денег на счетах и сколько налог 325", False), ("подготовь выписку для налоговой", False),
+    ("нужно подготовить налог 325", True), ("помоги оформить платёж за налог", True), ("Подготовить налог на 290,00 BYN до 45.12.2026", False),
 ])  # fmt: skip
 def test_prepare_the_tax_words(text: str, hit: bool) -> None:
     assert ("create_budget_payment" in intent.allowed_drafts(text)) is hit
