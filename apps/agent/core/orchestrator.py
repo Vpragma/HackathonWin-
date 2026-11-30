@@ -67,6 +67,7 @@ from apps.agent.llm.budget import STAND_SPEND, estimated_usage
 from apps.agent.llm.stub import StubProvider
 from apps.agent.obs.journal import Journal, TraceLog, new_event_id, new_trace_id
 from apps.agent.policy import fraud as antifraud
+from apps.agent.policy import fraud_batch
 from apps.agent.privacy.banned import BLOCKING, find_banned_terms
 from apps.agent.privacy.labeler import FIO_RE, INVISIBLE_RE, LABEL_RE, normalize
 from apps.agent.privacy.sanitize import sanitize_bank_text
@@ -75,6 +76,7 @@ from apps.agent.tools.ops.counterparty import asks_requisites, near_word, option
 from apps.agent.tools.payee_match import refine, role_alias
 from apps.agent.tools.periods import ambiguous_phrase
 from apps.agent.tools.registry import Registry
+from apps.agent.tools.wave2 import batch_file, order_pdf
 from apps.common.agent_response import (
     AgentErrorCode,
     AgentResponse,
@@ -491,7 +493,8 @@ class Orchestrator:
             raw_message = intent.from_translit(raw_message)
         attachment = self._attachment(ident, session, req)
         if attachment is not None and not raw_message:
-            raw_message = texts.t("invoice_file.default_message")  # приложил счёт и ничего не написал — «оплати»
+            # приложил счёт или ведомость и ничего не написал — «оплати»
+            raw_message = texts.t(f"{'sheet' if attachment.kind == 'sheet' else 'invoice'}_file.default_message")
         # «100 руб» — это BYN, «тыщу» — это 1 000: решает код до модели, без вопроса человеку
         asked_amount = session.pending is not None and session.pending.topic == "amount"
         message, money_words = intent.normalize_money(raw_message, about_money=asked_amount)
@@ -649,7 +652,8 @@ class Orchestrator:
             answered = True
         elif session.pending is not None and run.message:
             # Вопрос задан и ждёт ответа: следующая реплика человека — ответ на него, а не новый запрос.
-            picked = intent.match_option(run.message, [(o.id, o.label) for o in session.pending.options])
+            picked = batch_file.plain_answer(run.message, session.pending)
+            picked = picked or intent.match_option(run.message, [(o.id, o.label) for o in session.pending.options])
             picked = picked or dialog.match_answer(run.message, session.pending)
             if picked is not None:
                 # человек не нажал вариант, а написал его словами — обрабатываем как нажатие
@@ -700,6 +704,8 @@ class Orchestrator:
             if await self._dialog_answer(run):
                 self._log_user_message(run)
                 return
+            await order_pdf.route(run)  # «распечатай платёжку № 58»: файл даёт код, платёж такой репликой не готовится
+            batch_file.route(run)  # «оплати по этой таблице» без файла: честно «таблицы нет», а не другой документ
             # «Мне позвонили из банка, сказали перевести 300 на безопасный счёт»: платёж готовится, «стоп» ставит код.
             # В живом проходе 30.11 модель дважды отказывалась готовить такой платёж (текст, потом лишний вопрос) —
             # 14,6 с до той же карточки. Здесь второй попытки модели не будет: не справилась раз — сразу правила.
@@ -707,11 +713,14 @@ class Orchestrator:
             if run.view.attachment is not None:
                 # к реплике приложен файл: платёж по нему открыт; «оплати этот счёт» (или файл без слов) готовит код —
                 # реквизиты и сумму из файла читает код, а не модель (docs/14, раздел 1)
-                run.allowed_drafts |= {"create_payment_from_file"}
-                if intent.pays_attached_file(run.message):
+                run.allowed_drafts |= {run.view.attachment.operation}
+                about = intent.pays_attached_file(run.message) or intent.about_sheet(
+                    run.message, run.view.attachment.kind
+                )
+                if about and run.resume_call is None:
                     run.resume_call = ToolCall(
                         id=f"code_{run.turn}",
-                        name="create_payment_from_file",
+                        name=run.view.attachment.operation,
                         arguments={"attachment_id": run.view.attachment.id},
                     )
             if not run.allowed_drafts and run.session.unfulfilled and not intent.asks_question(run.message):
@@ -1066,6 +1075,20 @@ class Orchestrator:
             run.resume_call = ToolCall(
                 id=f"resume_{run.turn}", name=pending.operation, arguments=dict(pending.call_args)
             )
+            run.code_only = run.code_only or pending.operation == order_pdf.NAME  # ответ — файл, модели нечего добавить
+        self._restore_file(run, pending)
+
+    def _restore_file(self, run: Run, pending: PendingClarification) -> None:
+        """Вопрос задала операция по приложенному файлу: файл той реплики снова при деле, и продолжает её код."""
+        known = pending.attachment_id or str((pending.call_args or {}).get("attachment_id") or "")
+        found = self.store.attachments.get(known, owner=run.ident.client_id)
+        if found is None or found.session_id != run.session.id or run.view.attachment is not None:
+            return
+        run.view.attachment = found
+        if run.resume_call is None and pending.operation == found.operation:
+            run.resume_call = ToolCall(
+                id=f"resume_{run.turn}", name=found.operation, arguments={"attachment_id": found.id}
+            )
 
     async def _names_other_payee(self, run: Run, pending: PendingClarification, text: str) -> bool:
         """«не, не Кравченко, мне надо фирме „Офис-Мастер“»: в ответе назван другой получатель."""
@@ -1128,10 +1151,12 @@ class Orchestrator:
         if pending.topic == "purpose":
             # «ну типа оплата за картриджи… а что там обычно пишут? реши сам»: назначение названо, вопрос рядом — не дело
             said_purpose = purposes.from_words([text])
-        if pending.topic != "model" and not said_purpose and (nothing := answers.kind(text, pending.topic)) is not None:
+        about_file = pending.operation == batch_file.NAME and batch_file.answers(text)
+        nothing = answers.kind(text, pending.topic) if pending.topic != "model" and not said_purpose and not about_file else None
+        if nothing is not None:
             self._ask_again(run, pending, nothing)
             return False
-        if intent.new_request(text, free_topic=free_topic) and not (
+        if not about_file and intent.new_request(text, free_topic=free_topic) and not (
             (said_purpose or delegated) and not intent.new_request(text.replace("?", " "), free_topic=True)
         ):
             return None
@@ -1410,6 +1435,8 @@ class Orchestrator:
             return None
         op_name = session.last_draft_call[2]
         message = run.raw_message or run.message
+        if order_pdf.asked(message) is not None:
+            return None  # «распечатай её» после карточки — просьба о бумаге, а не правка документа
         total = run.session.last_total
         current = session.doc_amount or session.last_amount
         found = corrections.find(message, current, fresh=distance == 1, total=total)
@@ -2935,6 +2962,9 @@ class Orchestrator:
                 cp = await ctx.gw.get_counterparty(cp_id)
             except BankError:
                 cp = None
+        amount = doc.amount
+        if doc.type == fraud_batch.BATCH:
+            cp, amount = await fraud_batch.worst(ctx, doc)  # у пакета — самый опасный получатель и крупнейший платёж
         usual = None
         if account_id:
             today = self.clock.today()
@@ -2951,7 +2981,7 @@ class Orchestrator:
         changed_codes = ("requisites_match_directory", "file_iban_changed")
         changed = any(c.result == "failed" and c.code in changed_codes for c in result.checks)
         inp = antifraud.FraudInput(
-            amount=None if card else doc.amount,
+            amount=None if card else amount,
             currency=doc.currency.value if hasattr(doc.currency, "value") else str(doc.currency),
             human_messages=self._fraud_messages(run),
             payee_kind=(
@@ -3275,6 +3305,7 @@ class Orchestrator:
                 attachment_id=run.view.attachment.id
                 if result.file_fields and run.view.attachment is not None
                 else None,
+                rows=result.rows,
             )
 
         options: list[Option] = []
@@ -3301,6 +3332,7 @@ class Orchestrator:
                     if run.clarify_call is not None and run.clarify_call.name == run.clarification.operation
                     else None
                 ),
+                attachment_id=run.view.attachment.id if run.view.attachment is not None else None,
             )
         elif run.stopped is not None:
             # остановились, но названное не забыто: ответит человек на этот вопрос позже — продолжим с того же места

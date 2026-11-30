@@ -7,10 +7,18 @@ import { t } from "../texts";
 export const ATTACH_ACCEPT = "application/pdf,image/jpeg,image/png,image/webp";
 export const ATTACH_MAX_BYTES = 8 * 1024 * 1024;
 const TYPES = new Set(ATTACH_ACCEPT.split(","));
+/** В чат — ещё и таблица с платежами (docs/20, часть 2, п. 4). Вид таблицы браузеры называют по-разному: узнаём по имени. */
+export const CHAT_ACCEPT = `${ATTACH_ACCEPT},.csv,.xlsx`;
+export const SHEET_MAX_BYTES = 2 * 1024 * 1024;
 
-export type AttachProblem = "type" | "size" | null;
+export function isSheet(file: Pick<File, "name">): boolean {
+  return /\.(csv|xlsx)$/i.test(file.name);
+}
 
-export function attachProblem(file: Pick<File, "type" | "size">): AttachProblem {
+export type AttachProblem = "type" | "size" | "sheet_size" | null;
+
+export function attachProblem(file: Pick<File, "name" | "type" | "size">): AttachProblem {
+  if (isSheet(file)) return file.size > SHEET_MAX_BYTES || file.size === 0 ? "sheet_size" : null;
   if (!TYPES.has(file.type)) return "type";
   if (file.size > ATTACH_MAX_BYTES || file.size === 0) return "size";
   return null;
@@ -104,7 +112,7 @@ export function AttachButton({ onPick, disabled }: { onPick: (file: File | null 
       <input
         ref={input}
         type="file"
-        accept={ATTACH_ACCEPT}
+        accept={CHAT_ACCEPT}
         className="visually-hidden"
         tabIndex={-1}
         aria-hidden="true"
@@ -119,12 +127,13 @@ export function AttachButton({ onPick, disabled }: { onPick: (file: File | null 
 
 export function AttachmentChip({ file, preview, onRemove }: { file: Pick<File, "name" | "size" | "type">; preview?: string | null; onRemove?: () => void }) {
   const pdf = file.type === "application/pdf";
+  const kind = isSheet(file) ? "sheet" : pdf ? "pdf" : "image";
   return (
-    <div className="attach-chip" data-kind={pdf ? "pdf" : "image"}>
-      {preview ? <img className="attach-chip__thumb" src={preview} alt="" /> : <span className="attach-chip__icon" aria-hidden="true"><Icon name="statement" size={18} /></span>}
+    <div className="attach-chip" data-kind={kind}>
+      {preview ? <img className="attach-chip__thumb" src={preview} alt="" /> : <span className="attach-chip__icon" aria-hidden="true"><Icon name={kind === "sheet" ? "table" : "statement"} size={18} /></span>}
       <span className="attach-chip__text">
         <span className="attach-chip__name">{file.name}</span>
-        <span className="attach-chip__meta">{`${pdf ? "PDF" : t("chat.attach.photo")} · ${fileSize(file.size)}`}</span>
+        <span className="attach-chip__meta">{`${kind === "sheet" ? t("chat.attach.sheet") : pdf ? "PDF" : t("chat.attach.photo")} · ${fileSize(file.size)}`}</span>
       </span>
       {onRemove ? (
         <button type="button" className="attach-chip__remove" onClick={onRemove} aria-label={t("chat.attach.remove", { name: file.name })} title={t("chat.attach.remove", { name: file.name })}>

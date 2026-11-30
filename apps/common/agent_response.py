@@ -50,6 +50,7 @@ class AgentErrorCode(StrEnum):
     GUEST_LENGTH = "GUEST_LENGTH"  # гость сайта: слишком длинное сообщение
     GUEST_FILES = "GUEST_FILES"  # гость сайта: файлы на сегодня кончились
     GUEST_FILE_SIZE = "GUEST_FILE_SIZE"  # гость сайта: файл больше предела
+    GUEST_FILE_KIND = "GUEST_FILE_KIND"  # гость сайта: таблицы принимаются только у клиента банка
     UNAUTHORIZED = "UNAUTHORIZED"  # нет пропуска или он истёк: нужно войти в банк заново
     INTERNAL = "INTERNAL"  # сбой сервиса помощника
 
@@ -171,6 +172,19 @@ class FraudAssessment(Model):
     note: str | None = Field(default=None, description="«Пороги — учебные значения»")
 
 
+class BatchRow(Model):
+    """Строка ведомости в карточке пакета (docs/20, часть 2, п. 4): что в файле и что с ней решено. Что подписывает
+    человек, карточка берёт у банка; отсюда — номер строки в файле, пометка и строки, которые в пакет не вошли."""
+
+    row: int = Field(description="Номер строки в файле, как его видит человек в таблице")
+    payee_text: str = Field(default="", description="Получатель из справочника; не нашёлся — как в файле")
+    amount_text: str = Field(default="", description="«1 250,00»; не прочиталась — как в файле")
+    purpose_text: str = ""
+    taken: bool = Field(description="Строка вошла в пакет")
+    note_text: str = Field(default="", description="Почему не вошла или на что посмотреть")
+    level: Literal["ok", "warning", "failed"] = "ok"
+
+
 class DocumentChecks(Model):
     """Проверки для карточки подписи. Хранятся по паре «черновик + отпечаток» (GET /v1/documents/{id}/checks)."""
 
@@ -188,6 +202,9 @@ class DocumentChecks(Model):
         default_factory=list, description="Поля из файла, в которых распознавание не уверено: карточка их выделяет"
     )
     attachment_id: str | None = Field(default=None, description="Файл счёта, по которому подготовлен документ")
+    rows: list[BatchRow] = Field(
+        default_factory=list, description="Строки ведомости, по которой подготовлен пакет: вошедшие и нет"
+    )
     fraud: FraudAssessment | None = Field(default=None, description="Антимошенник: уровень и признаки")
 
 
@@ -376,7 +393,7 @@ class ChatRequest(RequestModel):
     attachment_id: str | None = Field(
         default=None,
         pattern=r"^att_[0-9a-f]{16}$",
-        description="Файл, приложенный к этой реплике (POST /v1/attachments): счёт на оплату PDF или фото",
+        description="Файл, приложенный к этой реплике (POST /v1/attachments): счёт PDF или фото, таблица CSV или XLSX",
     )
     voice: bool = Field(
         default=False,

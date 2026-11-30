@@ -1,0 +1,17 @@
+id: E-S01
+title: "«Оплати по этой ведомости» без файла: честно — таблицы нет, и что сделать"
+category: error
+stage: 5
+source: "docs/20, часть 2, п. 4"
+operations: [create_batch_from_file]
+tags: [sheet_file]
+turns:
+  - user: "Оплати по этой ведомости"
+    expect:
+      kind: error
+      pending_action: false
+      text:
+        must_contain: ["скрепк"]
+expect_bank:
+  documents:
+    new: 0

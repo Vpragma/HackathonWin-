@@ -19,6 +19,7 @@ from apps.agent.privacy.labeler import Labeler
 from apps.agent.tools.context import Shown
 from apps.common.agent_response import (
     AgentResponse,
+    BatchRow,
     Check,
     DocumentChecks,
     Fact,
@@ -57,6 +58,7 @@ class PendingClarification:
     qa: list[tuple[str, str]] = field(default_factory=list)  # вопросы помощника и ответы человека словами
     # с какими аргументами была вызвана операция, которая задала вопрос: после ответа код вызовет её так же
     call_args: dict[str, Any] | None = None
+    attachment_id: str | None = None  # файл реплики, по которому задан вопрос: после ответа он снова при деле
 
 
 @dataclass
@@ -200,6 +202,7 @@ class Store:
         file_fields: list[str] | None = None,
         uncertain_fields: list[str] | None = None,
         attachment_id: str | None = None,
+        rows: list[BatchRow] | None = None,
         fraud: FraudAssessment | None = None,
     ) -> None:
         with self._lock:
@@ -217,6 +220,7 @@ class Store:
                     file_fields=list(file_fields or []),
                     uncertain_fields=list(uncertain_fields or []),
                     attachment_id=attachment_id,
+                    rows=list(rows or []),
                     fraud=fraud,
                 ),
             )
