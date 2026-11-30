@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from apps.agent.core import money_words
 from apps.agent.core.references import spoken
@@ -24,8 +25,30 @@ CUT_RE = re.compile(
 NOT_PURPOSE_RE = re.compile(
     r"^(?:то\s+же|тоже|это|него|нее|них|раз|один\s+раз|все|всё|\d|январ\w*$|феврал\w*$|март\w*$|апрел\w*$|ма[йя]$|июн\w*$|июл\w*$|"
     r"август\w*$|сентябр\w*$|октябр\w*$|ноябр\w*$|декабр\w*$|месяц$|недел\w+$|год$|квартал$|прошл\w+$|что$|сч[её]т\w*|меня|нас|тебя|ним|ней|"
+    r"трансфер\w*$|транзфер\w*$|перевод\w*$|перавод\w*$|пей\w{0,4}$|пэй\w{0,4}$|сенд\w*$|мани$|"
     r"(?:прошл|последн|предыдущ|эт|текущ|весь|целый|минул|апошн)\w*\s+(?:\S+\s+)?(?:недел|месяц|квартал|год|полгод|полугод|дн|раз|тыдз)\w*)"
 )
+COMMAND_RE = re.compile(
+    r"^(?:(?:пожалуйста|плиз|ну|давай|срочно|быстро)[\s,]+)*(?:за|о|у|про)?(?:плати(?:те|ть)?|платить|плачу)(?![а-яё])\s*|^(?:(?:пожалуйста|ну|давай|срочно)[\s,]+)*"
+    r"(?:переведи(?:те)?|перевести|отправь(?:те)?|отправить|скинь(?:те)?|кинь(?:те)?|закинь|перечисли(?:те)?|аплаци|заплаци|перавядзи|pay|send|transfer)(?![а-яёa-z])\s*",
+    re.IGNORECASE,
+)
+
+
+def without_command(purpose: str, payee: str, names: list[Any] | None = None) -> str:
+    """«заплати ковалёву за аренду» в назначении: глагол и получатель — никогда. Остаётся «Оплата за аренду» или пусто."""
+    low = spoken(purpose)
+    m = COMMAND_RE.match(purpose) or COMMAND_RE.match(low)
+    if m is None:
+        return purpose
+    rest = purpose[m.end() :]
+    for a, b in names or []:
+        if a >= m.end():
+            rest = rest[: a - m.end()] + " " * (b - a) + rest[b - m.end() :]
+    said = from_words([rest], payee)
+    return f"Оплата {said}" if said and said.lower().startswith(("за ", "на ", "по ")) else (f"Оплата за {said}" if said else "")
+
+
 # каждое «за …» — отдельно: «та же сумма, что за дрель, только Савицкому за доставку» — верно последнее
 FOR_RE = re.compile(r"(?<![а-яё])за\s+(?=(?P<what>[а-яёіў«\"a-z][^\n]{1,160}))", re.IGNORECASE)
 NAMED_RE = re.compile(
@@ -171,7 +194,7 @@ def leftover(text: str, payee: str) -> str:
         plain = _PLAIN_WORD.fullmatch(word)
         mine = bool(plain) and (_same_name(word, payee) or _near_name(word, payee))
         named = named or mine
-        bad = not plain or _NOT_LEFT.fullmatch(spoken(word)) or mine or money_words.number_like(word)
+        bad = not plain or _NOT_LEFT.fullmatch(spoken(word)) or mine or money_words.number_like(word) or NOT_PURPOSE_RE.match(spoken(word))
         if bad:
             ended = bool(out)
             continue

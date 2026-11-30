@@ -25,7 +25,7 @@ from apps.agent.policy.injection import scan
 from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.payable import payable
 from apps.agent.tools.payee import registry_check, registry_check_item
-from apps.agent.tools.payee_match import is_latin, to_cyrillic
+from apps.agent.tools.payee_match import is_latin, role_alias, to_cyrillic
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.rules import rule_checks
 from apps.agent.tools.wave2.common import balance_text, clarify_unsure
@@ -868,6 +868,38 @@ def amount_error(raw: object = None, amount: Decimal | None = None) -> OpResult:
     )
 
 
+def _no_command(purpose: str, cp: Counterparty) -> str:
+    """«заплати ковалёву за аренду» от модели: в назначение идёт только «за что», глагол и получатель — никогда."""
+    from apps.agent.core import payees, purposes
+
+    return purposes.without_command(purpose, cp.name, [(m.start, m.end) for m in payees.mentions(purpose, [cp])])
+
+
+ROLE_WORDS = {"аренда": "rent", "связь": "telecom", "бухгалтерия": "books", "доставка": "delivery", "сборка": "fitting"}
+
+
+async def _say_what_was_guessed(ctx: OpContext, cp: Counterparty, amount: Decimal, result: OpResult) -> None:
+    """Что понято не из прямых слов — первой строкой ответа: получатель по роли («аренду вы платите …») и сумма, взятая
+    последней («500 рублей нет 600»)."""
+    from apps.agent.core import intent, payees, takeback
+
+    said = ctx.session.message or ""
+    alias = role_alias(said)
+    key = next((v for k, v in ROLE_WORDS.items() if alias and k[:5] in alias.lower()), None)
+    if key is not None and not ctx.session.resolved.get("counterparty_id") and ctx.session.reference is None and ctx.session.attachment is None:
+        try:
+            named = payees.mentions(said, await ctx.gw.directory())
+        except BankError:
+            named = [None]
+        if not named and not re.search(r"(?<!\d)\d{9}(?!\d)|сч[её]т", said):
+            what = texts.t(f"step_results.role_{key}")
+            result.summary_lines.insert(0, texts.t("step_results.payee_by_role", what=what, counterparty=cp.name))
+    last = takeback.amounts(said)
+    if len(set(last)) == 1 and len(set(intent.user_amounts(said))) > 1 and q(last[0]) == q(amount):
+        text = texts.t("step_results.last_sum_taken", amount=format_money(amount))
+        result.assumptions.append(Assumption(kind="other", text=text))
+
+
 async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) -> OpResult:
     await ctx.begin_phase("get_requisites")
     cp = await _resolve_counterparty(ctx, args.counterparty_id)
@@ -973,7 +1005,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         human = [m for m in (ctx.session.human_messages or [ctx.session.message]) if m and m.strip()]
         # слов человека нет вовсе (операцию вызвали напрямую, не из чата) — сверять не с чем, назначение берём
         if not human or _purpose_from_human(said, human, cp.name):
-            purpose = said
+            purpose = _no_command(said, cp) if human else said
         elif own := _purpose_in_words(ctx.session.message):
             # модель пересказала по-своему («за свет» → «электроэнергия») — в документ идут слова человека
             purpose = texts.t("purpose_templates.from_words", words=own)
@@ -1037,6 +1069,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             ),
         )
     purpose = ctx.labeler.unmask_text(purpose)
+    await _say_what_was_guessed(ctx, cp, amount, result)
 
     draft = PaymentDraftInput(
         from_account_id=account.id,

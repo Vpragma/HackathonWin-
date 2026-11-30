@@ -12,7 +12,7 @@ from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
     amount_of,
-    bad_input,
+    ask_amount,
     bank_error_result,
     clarify,
     create_document_once,
@@ -92,7 +92,7 @@ async def manage_card(ctx: OpContext, args: ManageCardInput) -> OpResult:
         if isinstance(limit, OpResult):
             return limit
         if limit is None:
-            return bad_input("details.new_limit", "required")
+            return ask_amount("manage_card", "question_card_limit")  # «поменяй лимит по карте» — на какой
         details["new_limit"] = f"{limit:.2f}"
         limit_text = money(limit, card.currency)
     try:

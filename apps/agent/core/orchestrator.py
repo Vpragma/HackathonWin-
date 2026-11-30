@@ -672,6 +672,9 @@ class Orchestrator:
             answered = True
         elif session.pending is not None and run.message:
             # Вопрос задан и ждёт ответа: следующая реплика человека — ответ на него, а не новый запрос.
+            # «206,50, ой нет, лучше 280», «№ 163, ой нет, № 166»: ответ — сказанное последним
+            if (said := takeback.last_said(run.message)) != run.message:
+                run.message = run.view.message = said
             picked = batch_file.plain_answer(run.message, session.pending)
             picked = picked or intent.match_option(run.message, [(o.id, o.label) for o in session.pending.options])
             # в ответе на «кому?» названа и сумма — её вариант не знает: разберёт _free_answer вместе с получателем
@@ -1018,11 +1021,11 @@ class Orchestrator:
         if not re.search(r"[а-яё]{11,}", run.message.lower()):
             return
         try:
-            fixed = payees.glued_name(run.message, await payees.book(run))
+            fixed = payees.glued_name(payees.unglue(run.message), await payees.book(run))
         except BankError:
             return
         if fixed != run.message:
-            run.raw_message = payees.glued_name(run.raw_message or run.message, run.book or [])
+            run.raw_message = payees.glued_name(payees.unglue(run.raw_message or run.message), run.book or [])
             run.message = fixed
             run.view.message = fixed
             run.view.human_messages[-1:] = [fixed]
@@ -3329,7 +3332,7 @@ class Orchestrator:
                 rounds = run.rounds  # поправка — не новое уточнение
             elif again:
                 # тот же вопрос второй раз подряд дословно не повторяем: говорим, что ответ не подошёл
-                key = f"clarify.again_{run.again_key}" if run.again_key in ("wait", "unknown", "rude") else "clarify.again"
+                key = f"clarify.again_{run.again_key}" if run.again_key in ("wait", "unknown", "rude", "sad") else "clarify.again"
                 run.clarification.question = texts.t(key, question=run.clarification.question)
         if run.refusal is not None:
             kind = "refusal"
@@ -3465,6 +3468,8 @@ class Orchestrator:
                 )
                 summary = shaped
         summary = self._if_failed(run, kind, summary)  # не справился — зовём сотрудника банка
+        if kind != "refusal" and run.direct is None:
+            summary = plain.scam_lead(run, summary)  # давят «из банка» — предупреждение первой строкой любого ответа
 
         reads = [
             s.operation

@@ -207,6 +207,15 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
     value = ctx.session.resolved.get("counterparty_id") or raw or ctx.session.last_counterparty_id
     if ctx.session.reference is not None and not ctx.session.resolved.get("counterparty_id"):
         value = ctx.session.reference[0]  # «выставь этим ребятам счёт»: получателя назвал человек ссылкой
+    if not value and operation in ("issue_invoice", "reconcile_counterparty", "get_tariffs_and_limits"):
+        from apps.agent.tools.ops.counterparty import named_in_message
+
+        if await named_in_message(ctx) is None:
+            # «выставь счёт на 300», «сверь расчёты»: кому и с кем — не сказано, это вопрос, а не «ничего не нашёл»
+            question = texts.t(f"clarify.counterparty.question_{operation}")
+            return OpResult(status="clarification", brief=question, clarification=Clarification(
+                topic="counterparty", question=question, reason=texts.t("clarify.counterparty.why"), options=[],
+                operation=operation))  # fmt: skip
     if not value and operation in ("repeat_payment", "schedule_payment"):
         # «повтори, как в прошлый раз», а кому — не сказано: спросить, а не «ничего не нашёл» (круг 10)
         from apps.agent.tools.ops.counterparty import _ask_whom

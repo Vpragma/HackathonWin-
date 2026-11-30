@@ -59,6 +59,27 @@ _RELATIVE_BEFORE = re.compile(
 _RELATIVE_AFTER = re.compile(rf"{_CUR}\s*(?:больше|меньше|сверху|менш|больш|дороже|дешевле)(?![а-я])")
 
 
+LAST_SAID_RE = re.compile(r"[,.\s]+(?:(?:ой|ай|а|хотя|стоп|не)[,\s]+(?:нет|не\s+то|не\s+так)|вернее|точнее|то\s+есть|ой)[,.\s]+", re.IGNORECASE)
+
+
+def last_said(text: str) -> str:
+    """Ответ с поправкой внутри: «с зарплаты, ой нет, налог ип» — «налог ип». Поправки нет — реплика целиком."""
+    from apps.agent.core import intent
+
+    parts = [p.strip() for p in LAST_SAID_RE.split(text or "") if p and p.strip(" ,.!?")]
+    if len(parts) < 2:
+        return text
+    last = re.sub(r"^(?:(?:нет|не|лучше|давай|пусть|тогда|это|уж)[,\s]+)+", "", parts[-1], flags=re.IGNORECASE)
+    if not last.strip(" ,.!?"):
+        return text
+    first, now, before = parts[0], intent.user_amounts(last), intent.amount_spans(parts[0])
+    if len(now) == 1 and len(before) == 1 and len(intent.text_without_amounts(last)) < 3:
+        # «300 за аренду, ой нет, 350» — новая сумма, а за что — прежнее
+        a, b, _ = before[0]
+        return f"{first[:a]}{last.strip(' ,.')}{first[b:]}".strip()
+    return last
+
+
 _SAID_BY = re.compile(
     r"[»”\"]?\s*,?\s*(?:(?:мне|нас|нам|вчера|сегодня|утром|там|уже|очень)\s+){0,2}(?:по)?(?:просил\w*|сказал\w*|говорит|говорил\w*|велел\w*|звонил\w*|написал\w*|передал\w*|напомнил\w*|просит|хочет|требует|казал\w*|прасил\w*)(?![а-я])"
 )
