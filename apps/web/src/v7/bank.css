@@ -666,6 +666,18 @@
 .app4 .st7 .flow__amount { font-size: var(--p7-22); font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; }
 .app4 .st7 .flow__label { color: var(--p7-text2); font-size: var(--p7-13); line-height: 1.35; }
 .app4 .st7 .flow:last-child .flow__amount { color: var(--p7-ok); }
+/* большие обороты — мельче, но целиком в своей графе: 12 900 000,00 на телефоне 360 */
+.app4 .st7 .flow__amount[data-step="2"] { font-size: var(--p7-17); }
+.app4 .st7 .flow__amount[data-step="3"] { font-size: 0.875rem; letter-spacing: 0; }
+/* «не показано при отборе» — словами, а не суммой */
+.app4 .st7 .flow .flow__amount[data-hidden="true"] { color: var(--p7-text2); font-size: var(--p7-15); font-weight: 400; letter-spacing: 0; }
+@media (min-width: 390px) {
+  .app4 .st7 .flow__amount[data-step="2"] { font-size: 1.1875rem; }
+}
+@media (min-width: 1024px) {
+  .app4 .st7 .flow__amount[data-step="2"] { font-size: var(--p7-22); }
+  .app4 .st7 .flow__amount[data-step="3"] { font-size: var(--p7-17); }
+}
 .app4 .st7 .flow__bar { display: none; }
 .app4 .st7 .statement__ops {
   margin: 0;
