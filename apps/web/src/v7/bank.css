@@ -1182,6 +1182,7 @@
 .tb .tb-side .tb-side__who p > span { color: var(--p7-on-ink); }
 /* документ и вызовы — на самой бумаге: на подложке статус и код ответа читались хуже 4,5 */
 .tb .tb-side .tb-doc { border: 1px solid var(--p7-rule); background: none; }
+.tb .tb-side .tb-doc .status-badge { padding: 0; border: 0; background: none; }
 .tb .tb-side .tb-call:hover,
 .tb .tb-side .tb-call[aria-pressed="true"] { background: none; }
 .tb .tb-side .tb-side__api { color: var(--p7-on-ink); }
