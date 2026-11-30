@@ -380,3 +380,24 @@ def test_new_purpose_means_a_new_code(site):
         a = talk.press("o1")
     doc = site.document(talk, a)
     assert doc.purpose_code != "2407" and "нитки швейные" in doc.purpose
+
+
+# --- слово «заплати» вариант не выбирает ------------------------------------------------------------------------------------------------
+@BOTH
+def test_pay_is_not_salary(site, bank):
+    """«Какой обязательный платёж?» → «заплати … 100 за воду»: слово «заплати» совпадало с «зарплаты», и готовился налог."""
+    talk = site.talk(bank)
+    assert talk.send("заплати подоходный")["kind"] == "clarification"
+    a = talk.send(f"заплати {LANDLORD[bank]} 100 рублей за воду")
+    made = [d for d in site.documents(talk) if d.status == "DRAFT" and d.obligation_id]
+    assert not made, [d.purpose for d in made]
+    if a["kind"] == "confirmation_required":
+        assert str(site.document(talk, a).amount) == "100.00"
+
+
+@BOTH
+def test_option_is_picked_by_its_own_words(site, bank):
+    talk = site.talk(bank)
+    talk.send("заплати подоходный")
+    doc = site.document(talk, talk.send("заплати налог ип"))
+    assert "ИП" in doc.purpose and "зарплаты" not in doc.purpose
