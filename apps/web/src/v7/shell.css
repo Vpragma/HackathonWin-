@@ -365,7 +365,7 @@ a.p7-line { width: 100%; }
 @media (min-width: 1024px) {
   .app4 .side__head > * { order: -3; }
   .app4 .side__new { order: -2; }
-  .app4 .side > section.side__group[data-papers] { order: -1; margin: 0; padding: 0; }
+  .app4 .side > .side__group[data-papers] { order: -1; margin: 0; padding: 0; }
   .app4 .side__brand { display: flex; align-items: center; gap: 12px; }
 }
 .p7-home__blank { min-height: 420px; }
@@ -416,4 +416,8 @@ a.p7-line { width: 100%; }
   .p7-home__pile > .p7-edge { flex: none; }
   .p7-home__pile .p7-amount { display: flex; flex: 1; flex-direction: column; justify-content: center; }
   .p7-home > .p7-lines { margin-top: auto; }
+}
+/* окно Telegram: строкам на столе места нет — лучше без них, чем половина строки под полем; вход в банк — вкладка */
+@media (max-width: 1023px) and (max-height: 700px) {
+  .app4 .p7-home > .p7-lines { display: none; }
 }
