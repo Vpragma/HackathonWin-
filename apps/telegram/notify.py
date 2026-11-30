@@ -108,7 +108,10 @@ def button_ok(link: str) -> bool:
 
 def safe(name: str | None) -> str:
     """Имя из банка для сообщения. Со ссылкой, телефоном или командой внутри — не показываем вовсе."""
-    clean, _ = clean_party_name(sanitize_bank_text(name))
+    raw = sanitize_bank_text(name).strip()
+    clean, _ = clean_party_name(raw)
+    if raw == clean + ".":
+        clean = raw  # «ИП Ковалёв С. М.» — точка в конце часть имени
     if TAIL_RE.search(clean) or LINK_RE.search(clean) or PHONE_RE.search(clean):
         return ""
     if detect_injection(clean, field="counterparty_name"):
