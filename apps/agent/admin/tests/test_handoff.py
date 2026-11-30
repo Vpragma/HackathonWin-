@@ -530,3 +530,13 @@ def test_web_conversation_does_not_go_to_telegram(svc, operator):
     telegram(svc, api, sid, MAIN)
     operator.post(f"/handoffs/{queue(operator)[0]['id']}/take")
     assert api.sent == []
+
+
+@pytest.mark.parametrize("said", ["позови сотрудника банка", "Хочу поговорить с живым сотрудником банка, если это возможно."])
+def test_asking_for_a_person_is_not_called_a_scam(svc, operator, said):
+    """Карта покрытия c2, причина 1: к «позови сотрудника банка» приклеивалось «Похоже на обман», а следующий платёж вставал на паузу."""
+    r = svc.chat(said)
+    assert CALLED in r["summary"] and "обман" not in r["summary"].lower(), r["summary"]
+    assert len(queue(operator)) == 1
+    r = svc.chat(PAY)
+    assert r["kind"] == "confirmation_required" and "обман" not in r["summary"].lower(), r["summary"]
