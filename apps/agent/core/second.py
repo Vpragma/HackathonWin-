@@ -85,10 +85,19 @@ NEEDS_PAPER = {
         r"(?<![а-я])(?:нужн[аыо]|нужен|закажи\w*|заказать|сдела\w*|хочу|хотел\w*|получить|выда\w*|оформи\w*|дайте|дай|можно|патрэбна|замов\w*)\s+(?:[^\s.!?]+\s+){0,3}?(?:справк|даведк)\w*"
     ),
     "create_reminder": re.compile(
-        r"(?<![а-я])(?:напомни(?:те)?|нагадай(?:це)?)(?![а-я])(?!\s+(?:мне\s+)?(?:пожалуйста\s+)?(?:сколько|какой|какая|какие|мои|мой|реквизит))|"
+        r"(?<![а-я])(?:напомни(?:те)?|нагадай(?:це)?)(?![а-я])(?![\s,]+(?:мне[\s,]+)?(?:пожалуйста[\s,]+)?(?:сколько|какой|какая|какие|мои|мой|реквизит))|"
         r"(?:нужн\w*|хочу|поставь\w*|сдела\w*|созда\w*|завед\w*|добав\w*)\s+(?:[^\s.!?]+\s+){0,3}?напоминани\w*"
     ),
 }
+
+
+def papers(text: str) -> set[str]:
+    """Бумага или напоминание, о которых просят прямо: вопрос рядом («…сколько сейчас денег на счёте») их не отменяет."""
+    from apps.agent.core import intent, wishes
+
+    low = spoken(text)
+    known = intent.allowed_drafts(text) | wishes.wished(text)
+    return {op for op, rx in NEEDS_PAPER.items() if op in known and rx.search(low)}
 
 
 def both(text: str, read_name: str, drafts: set[str]) -> bool:
@@ -159,6 +168,17 @@ def intent_word(amount: Any, text: str) -> str:
     return next((text[a:b] for a, b, v in intent.amount_spans(text) if v == amount), "")
 
 
+async def _named_requisites(run: Run, text: str) -> ToolCall | None:
+    """Просят реквизиты названного получателя (не свои) — чтение карточки."""
+    from apps.agent.core import expected
+
+    low = spoken(text)
+    if not re.search(r"(?<![а-я])р[еэ]квизит", low) or MY_REQ_RE.search(low):
+        return None
+    one = await expected._one_payee(run, run.message)  # noqa: SLF001 — тот же разбор имён, что у первого дела
+    return ToolCall(id="second_req", name="find_counterparty", arguments={"query": one.name}) if one is not None else None
+
+
 async def finish(orch: Orchestrator, run: Run) -> None:
     """После хода: вопросы этой же реплики, на которые ещё не ответили, — чтением. Вопрос, ошибка, отказ — не трогаем."""
     if run.error is not None or run.refusal is not None or run.clarification is not None or run.gave_up:
@@ -175,6 +195,9 @@ async def finish(orch: Orchestrator, run: Run) -> None:
     if not calls:
         return
     done = {s.operation for s in run.steps}
+    if not run.drafts and not (done & {"find_counterparty", "check_payee"}) and await _named_requisites(run, text) is not None:
+        # «покажите реквизиты Ковалёва, и сколько денег на счёте»: ответили на второе, первое не потерять
+        calls.insert(0, await _named_requisites(run, text))  # type: ignore[arg-type]
     # модель могла прочитать остаток перед платежом, но в ответе остались только строки документа: человек его не увидел
     shown = set(run.summary_block_ops) if run.drafts else done
     todo = [c for c in calls if not (COVERS.get(c.name, {c.name}) & shown) and orch.registry.get(c.name) is not None]
