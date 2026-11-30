@@ -243,6 +243,59 @@ def test_reset_on_another_day_moves_the_seed(clean):
     assert money[0] == money[1]
 
 
+def owner_marks(bank: Bank) -> dict[str, str]:
+    """По чему узнают главного клиента: УНП, имя, счета."""
+    main = bank.core.client_by_profile("main")
+    words = main.full_name.removeprefix(stand.ENTREPRENEUR)
+    marks = {"УНП": main.unp, "имя": words, "фамилия": words.split()[0], "короткое имя": main.display_name}
+    return marks | {a.id: a.iban for a in bank.core.data.accounts if a.client_id == main.id}
+
+
+@pytest.mark.security
+def test_nothing_of_the_owner_of_the_original_is_left_in_the_copy(clean):
+    """УНП, имя и счета главного клиента — ни в одном поле гостя и участника стенда, в том числе внутри слов."""
+    name, _, _ = clean
+    bank = Bank(name)
+    guest = bank.guest()["client"]["id"]
+    part = stand.add_participant(bank.core, 3).id
+    for client, own in ((guest, "Гость 7"), (part, "Участник 3")):
+        rows = bank.belongings(client)
+        for what, text in owner_marks(bank).items():
+            assert not [x for x in rows if text in x], (client, what)
+        assert any(f"{own} (личная карта)" in x for x in rows)
+
+
+@pytest.mark.parametrize("who", ["guest", "stand"])
+def test_copy_is_recognized_as_the_owner_everywhere(clean, who):
+    """Где банк узнаёт «своё» по УНП и счёту, копия — сама себе хозяйка: личная карта, её комиссия и вид операции, перевод
+    между своими, взносы, справка и выписка на её имя."""
+    name, _, _ = clean
+    bank = Bank(name)
+    core = bank.core
+    client = core.client(bank.guest()["client"]["id"]) if who == "guest" else stand.add_participant(core, 3)
+    main = core.client_by_profile("main")
+    tokens = [core.login_client(x.id)[1] for x in (client, main)]
+    cards = [[c for c in core.data.counterparties if c.client_id == x.id and c.kind == "person" and c.unp == x.unp] for x in (client, main)]
+    assert len(cards[0]) == len(cards[1]) == 1
+    drafts = []
+    for token, owner in zip(tokens, (client, main), strict=True):
+        src = next(a.id for a in core.data.accounts if a.client_id == owner.id and a.is_default)
+        r = bank.post(token["access"], "/documents/draft", {"type": "own_transfer", "from_account_id": src, "amount": "100.00", "purpose": "Личный доход", "details": {"kind": "personal_income"}})
+        assert r.status_code == 201, r.text
+        drafts.append(r.json())
+    mine, theirs = drafts
+    assert mine["fee"] == theirs["fee"] and mine["payee"]["unp"] == client.unp and "личная карта" in mine["payee"]["name"]
+    if who == "guest":  # участник стенда подписать не может
+        doc = {**mine, "confirmation": "code"}
+        bank.sign({"sign_token": tokens[0]["sign"], "phone_token": tokens[0]["phone"]}, doc)
+        assert [t.category for t in core.data.transactions if t.document_id == mine["id"] and t.amount == Decimal("100.00")] == ["personal_income"]
+    report = bank.http.get(f"/v1/accounts/{next(a.id for a in core.data.accounts if a.client_id == client.id and a.is_default)}/statement-report", headers={"Authorization": f"Bearer {tokens[0]['access']}"}).json()
+    assert report["owner_unp"] == client.unp and report["owner_name"] == client.full_name
+    obligations = [o for o in core.data.obligations if o.client_id == client.id and o.status == "upcoming"]
+    payees = {c.id for c in core.data.counterparties if c.client_id == client.id and c.kind == "budget"}
+    assert obligations and all(o.recipient_id in payees for o in obligations)
+
+
 @pytest.mark.security
 def test_stand_participant_is_a_copy_of_the_seed_too(clean):
     name, _, _ = clean
