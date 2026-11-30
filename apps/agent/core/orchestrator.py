@@ -409,6 +409,7 @@ class Run:
     provider: LLMProvider | None = None
     direct: ToolCall | None = None  # прямой вызов одной операции внешней программой (канал MCP): модели в ходе нет
     raw_message: str = ""  # реплика, как её написал человек (до перевода «тыщу» в 1000)
+    typed: str = ""  # реплика до исправления опечаток в словах дела: её видит журнал
     money_words: list[tuple[str, Any]] = field(default_factory=list)  # что код понял из слов о деньгах
     rounds: int = 0  # сколько уточнений уже задано по этому запросу до этого хода
     root_message: str = ""  # первая реплика запроса: к ней возвращаемся после ответа на вопрос
@@ -532,7 +533,7 @@ class Orchestrator:
         # «100 руб» — это BYN, «тыщу» — это 1 000: решает код до модели, без вопроса человеку
         asked_amount = session.pending is not None and session.pending.topic == "amount"
         message, money_words = intent.normalize_money(raw_message, about_money=asked_amount)
-        message = typos.fix_deeds(message)  # «выплаьить запрлату» — «выплатить зарплату»; в журнале — как написано
+        typed, message = message, typos.fix_deeds(message)  # «выплаьить запрлату» — «выплатить зарплату»
         run = Run(
             trace_id=trace_id,
             session=session,
@@ -566,6 +567,7 @@ class Orchestrator:
             llm_log=turn_state.llm,
             direct=direct,
             raw_message=raw_message,
+            typed=typed,
             money_words=money_words,
         )
         gw.filler = bank_caps.FieldFiller(self, run)  # поля, которые требует банк, — из слов человека или вопросом
@@ -627,7 +629,8 @@ class Orchestrator:
             return
         event_id, ts = run.user_event
         run.user_event = None
-        text = run.message
+        # опечатки в словах дела исправлены для разбора — в журнале реплика, как её написал человек
+        text = run.typed if run.typed and typos.fix_deeds(run.typed) == run.message else run.message
         if run.refusal is not None and not run.names_known:
             # отказ до обращения к банку: имён код ещё не знает — в журнал слова с большой буквы идут без имени (I-5)
             text = intent.hide_names(run.session.labeler.mask_text(text))

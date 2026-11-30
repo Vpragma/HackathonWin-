@@ -637,3 +637,10 @@ def test_one_guard_for_every_operation(stand: Stand, operation: str, word: str) 
     stand.spy.script = []
     assert reply.kind == "clarification" and stand.documents("a") == before, reply.text
     assert "Не нашёл" not in reply.text, reply.text
+
+
+def test_journal_keeps_what_the_person_typed(stand: Stand) -> None:
+    reply = stand.say("a", "Нужно выплаьить запрлату сотрудникам за октябрь")
+    log = stand.agent.get(f"/v1/traces/{reply.body['trace_id']}", headers=stand.headers("a")).json()
+    said = [e["input"]["text"] for e in log if e["event"] == "user_message"]
+    assert said == ["Нужно выплаьить запрлату сотрудникам за октябрь"], said
