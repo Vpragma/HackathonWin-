@@ -272,7 +272,7 @@ def _about_him(ctx: Ctx, d: Deed, a: ops.Who, first: Turn, phrases: dict[str, st
     else:
         exp = replace(d.expect, refer=True, payee="")
     docs = (str(exp.doc.get("type")),) if exp.doc else ()
-    return Talk(f"{first.say} → {say}", [first, Turn(say, Rule(docs=docs, search=True, data=ANY), noise=False)], exp, d, "")
+    return Talk(f"{first.say} → {say}", [first, Turn(say, Rule(docs=docs, search=True, data=ANY), noise=False)], exp, d, "", window=1)
 
 
 def as_before(ctx: Ctx, d: Deed, variant: int) -> Talk:
@@ -300,7 +300,7 @@ def that_payment(ctx: Ctx, d: Deed, variant: int) -> Talk:
     else:
         say, exp = "что с тем платежом?", Expect("answer", no_doc=True)
     docs = ("payment_order",) if exp.doc else ()
-    return Talk(f"{first.say} → {say}", [first, Turn(say, Rule(docs=docs, search=True, data=ANY), noise=False)], exp, d, "")
+    return Talk(f"{first.say} → {say}", [first, Turn(say, Rule(docs=docs, search=True, data=ANY), noise=False)], exp, d, "", window=1)
 
 
 def fix(ctx: Ctx, d: Deed, variant: int) -> Talk:
