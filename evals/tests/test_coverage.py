@@ -324,7 +324,7 @@ def test_the_worst_remark_gives_the_outcome() -> None:
 # --- отчёт -----------------------------------------------------------------------------------------------------------------
 def rec(cell: str, outcome: str, client: str = "main", **more: Any) -> dict[str, Any]:
     log = [{"sent": "заплати", "kind": "answer", "answer": more.pop("answer", "Кому?"), "options": [], "topic": "", "seconds": 0.1, "ops": [], "docs": [], "error": None, "source": "x"}]
-    return {"cell": cell, "variant": 0, "outcome": outcome, "client": client, "goal": "дело", "why": ["сумма не та"] if outcome != "passed" else [], "log": log, **more}
+    return {"cell": cell, "variant": 0, "outcome": outcome, "client": client, "goal": "дело", "why": ["сумма не та"] if outcome != "passed" else [], "turns": log, **more}
 
 
 def test_report_shows_what_was_not_played() -> None:
@@ -373,3 +373,21 @@ def test_last_record_of_a_cell_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     rows = [rec("whole:get_balances:a", "off"), rec("whole:get_balances:a", "passed")]
     (tmp_path / "coverage-t.jsonl").write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows), encoding="utf-8")
     assert [r["outcome"] for r in run.load("t")] == ["passed"] and run.red_cells("t") == []
+
+
+def test_older_round_fills_the_gaps_and_is_counted_apart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(run, "REPORTS", tmp_path)
+    for name, rows in (("c1", [rec("whole:get_balances:a", "off"), rec("slang:get_balances:a", "passed")]), ("c2", [rec("whole:get_balances:a", "passed")])):
+        (tmp_path / f"coverage-{name}.jsonl").write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows), encoding="utf-8")
+    line = report.write("c2", work=tmp_path, older=("c1",))
+    text = (tmp_path / "COVERAGE.md").read_text(encoding="utf-8")
+    assert line.startswith("Клеток 2, чистых 2"), "свежий итог клетки главнее прежнего"
+    assert "Из прежних кругов (в этом не играли): c1 — 1" in text
+
+
+def test_live_round_takes_every_kind_when_the_limit_is_small() -> None:
+    jobs = run.plan(1)
+    short = run.thin(jobs, 200, 1)
+    assert len(short) == 200 and {j.cell.split(":")[0] for j in short} == {j.cell.split(":")[0] for j in jobs}
+    again = run.thin(jobs, 200, 2)
+    assert set(short) != set(again), "следующий круг играет другие клетки"

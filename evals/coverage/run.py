@@ -142,16 +142,27 @@ def plan(turn: int = 0, only: Iterable[str] | None = None, limit: int | None = N
 def thin(jobs: list[Job], limit: int, turn: int) -> list[Job]:
     """Уложить живой круг в предел: у пары «вид, операция» остаётся один банк и один вариант — от круга к кругу другие.
 
-    Пустых клеток не становится: пропущенное сочетание на карте показано итогом своей пары из этого же круга (`≈`), а
-    сыграно будет в следующем."""
+    Пропущенное сочетание на карте показано итогом своей пары (`≈`) или прежнего круга (`--with`), а если не играно нигде —
+    видно значком «?». Пар больше предела — в круг идут разные виды поровну, остальные пары — в следующий."""
     pairs: dict[tuple[str, str], list[Job]] = {}
     for j in jobs:
         kind, op, _ = j.cell.split(":")
         pairs.setdefault((kind, op), []).append(j)
     picked = [rows[(turn + i) % len(rows)] for i, rows in enumerate(pairs.values())]
-    rest = [j for j in jobs if j not in set(picked)]
-    random.Random(turn).shuffle(rest)
-    return (picked + rest)[:limit] if len(picked) < limit else picked[:limit]
+    rng = random.Random(turn)
+    if len(picked) > limit:
+        by_kind: dict[str, list[Job]] = {}
+        for j in picked:
+            by_kind.setdefault(j.cell.split(":")[0], []).append(j)
+        for rows in by_kind.values():
+            rng.shuffle(rows)
+        depth = max(len(rows) for rows in by_kind.values())
+        # по одной клетке каждого вида по очереди: редкие виды входят целиком, частые — насколько хватит места
+        return [rows[i] for i in range(depth) for rows in by_kind.values() if i < len(rows)][:limit]
+    taken = set(picked)
+    rest = [j for j in jobs if j not in taken]
+    rng.shuffle(rest)
+    return (picked + rest)[:limit]
 
 
 # --- разговор --------------------------------------------------------------------------------------------------------------
@@ -353,7 +364,7 @@ def one(job: Job, stub: bool = True) -> dict[str, Any]:
     module = grid.source_of(grid.kind_of(cell.kind).source)
     rec: dict[str, Any] = {"cell": job.cell, "variant": job.variant, "seed": job.seed}
     if module is None:
-        return rec | {"outcome": "unbuilt", "why": [f"модуль {grid.SOURCES[grid.kind_of(cell.kind).source]} ещё не написан"], "client": "", "log": []}
+        return rec | {"outcome": "unbuilt", "why": [f"модуль {grid.SOURCES[grid.kind_of(cell.kind).source]} ещё не написан"], "client": "", "turns": []}
     started = time.perf_counter()
     reasons: list[str] = []
     pool = grid.clients_of(cell.bank)
@@ -370,7 +381,7 @@ def one(job: Job, stub: bool = True) -> dict[str, Any]:
             reasons.append(str(why))
             continue
         except Exception as exc:  # noqa: BLE001 — не собралась одна клетка: круг идёт дальше, а на карте это видно
-            return rec | {"outcome": "crash", "client": client.id, "goal": "", "log": [], "why": [_trace("клетка не собралась", exc)]}
+            return rec | {"outcome": "crash", "client": client.id, "goal": "", "turns": [], "why": [_trace("клетка не собралась", exc)]}
         try:
             human = _human(st, cell.bank) if not stub and talk.order else None
             played = play(st, cell, talk, rng, human)
@@ -381,18 +392,18 @@ def one(job: Job, stub: bool = True) -> dict[str, Any]:
                 rec["replayed"] = True
             usd = sum((Decimal(str(e.get("cost_usd") or "0")) for r in st.h.records for e in r.get("events") or [] if e.get("event") == "llm_call"
                        and not str(e.get("model") or "").startswith("stub")), Decimal("0"))  # fmt: skip
-            rec |= {"client": client.id, "goal": talk.goal, "outcome": played.outcome, "why": played.why, "log": played.log, "sense": talk.sense, "usd": str(usd)}
+            rec |= {"client": client.id, "goal": talk.goal, "outcome": played.outcome, "why": played.why, "turns": played.log, "sense": talk.sense, "usd": str(usd)}
             if human is not None:
                 rec["human_usd"] = str(human.spend.usd)
                 human.spend.usd, human.spend.calls = Decimal("0"), 0
         except Exception as exc:  # noqa: BLE001 — один разговор круг не роняет
             if type(exc).__name__ == "HarnessUnavailable":
-                return rec | {"outcome": "stopped", "client": client.id, "goal": talk.goal, "log": [], "why": [str(exc)]}
+                return rec | {"outcome": "stopped", "client": client.id, "goal": talk.goal, "turns": [], "why": [str(exc)]}
             _drop(cell.bank, stub)
-            rec |= {"client": client.id, "goal": talk.goal, "outcome": "crash", "why": [_trace("сбой разговора", exc)], "log": []}
+            rec |= {"client": client.id, "goal": talk.goal, "outcome": "crash", "why": [_trace("сбой разговора", exc)], "turns": []}
         return rec | {"seconds": round(time.perf_counter() - started, 1)}
     why = "ни у одного клиента банка нет данных для этого дела: " + "; ".join(dict.fromkeys(reasons))
-    return rec | {"outcome": "never", "client": "", "goal": "", "log": [], "why": [why]}
+    return rec | {"outcome": "never", "client": "", "goal": "", "turns": [], "why": [why]}
 
 
 def _trace(what: str, exc: Exception) -> str:
@@ -470,7 +481,7 @@ def tell_cell(key: str, stub: bool, turn: int, verbose: bool) -> Iterator[str]:
     for v in range(variants_of(cell)):
         rec = one(Job(key, v, turn, 1000 * turn + v), stub)
         yield f"{key} · вариант {v} · {rec.get('client')} · {rec['outcome']} · {rec.get('goal', '')}"
-        for t in rec.get("log") or []:
+        for t in rec.get("turns") or []:
             yield f"   Ч: {t['sent']}"
             yield f"   П[{t['kind']}{' ' + t['topic'] if t['topic'] else ''}]: {t['answer']}" + (f" · варианты: {t['options']}" if t["options"] else "")
             if verbose:
@@ -496,6 +507,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--limit", type=int, default=None, help="не больше стольких клеток (живой круг — 1200)")
     p.add_argument("--turn", type=int, default=None, help="номер круга по счёту: сдвигает клиента; по умолчанию — цифры из имени круга")
     p.add_argument("--report", default=None, metavar="КРУГ", help="только написать карту по записи круга")
+    p.add_argument("--with", dest="older", action="append", default=[], metavar="КРУГ", help="показать на карте и прежний круг: там, где в этом клетку не играли")
     p.add_argument("--no-report", action="store_true")
     p.add_argument("-v", "--verbose", action="store_true")
     args = p.parse_args(argv)
@@ -503,7 +515,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.report:
         from evals.coverage import report
 
-        print(report.write(args.report))
+        print(report.write(args.report, older=tuple(args.older)))
         return 0
     if not args.stub and not LIVE:
         p.error("настоящая модель — только с HW_LIVE_LLM=1 для этого процесса; без неё — --stub")
@@ -541,7 +553,7 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 rec = fut.result()
             except Exception as exc:  # noqa: BLE001 — упал процесс: клетка красная, круг идёт
-                rec = {"cell": job.cell, "variant": job.variant, "outcome": "crash", "client": "", "why": [f"процесс упал: {exc}"], "log": []}
+                rec = {"cell": job.cell, "variant": job.variant, "outcome": "crash", "client": "", "why": [f"процесс упал: {exc}"], "turns": []}
             out.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
             out.flush()
             counts[rec["outcome"]] = counts.get(rec["outcome"], 0) + 1
@@ -550,7 +562,7 @@ def main(argv: list[str] | None = None) -> int:
                 tail = ", ".join(f"{grid.OUTCOMES.get(k, k)} {v}" for k, v in sorted(counts.items()))
                 print(f"[{n}/{len(jobs)}] {minutes:.1f} мин: {tail}", flush=True)
     if not args.no_report:
-        print(report.write(args.round))
+        print(report.write(args.round, older=tuple(args.older)))
     return 0
 
 

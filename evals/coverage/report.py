@@ -55,6 +55,7 @@ class Map:
     name: str
     boxes: dict[grid.Cell, Box]
     rows: list[dict[str, Any]]
+    senses: Counter[str] = field(default_factory=Counter)  # мнения судьи здравого смысла
 
     def count(self, mark: str) -> int:
         return sum(b.mark == mark for b in self.boxes.values())
@@ -90,7 +91,7 @@ def pct(part: int, whole: int) -> str:
 
 
 def fell_back(r: dict[str, Any]) -> bool:
-    return bool(r.get("log")) and FALLBACK in str(r["log"][-1].get("answer") or "")
+    return bool(r.get("turns")) and FALLBACK in str(r["turns"][-1].get("answer") or "")
 
 
 def headline(m: Map) -> list[str]:
@@ -101,12 +102,17 @@ def headline(m: Map) -> list[str]:
     clean = sum(b.mark == OK for b in real)
     idle = sum(r["outcome"] == "passed" and fell_back(r) for r in played)
     unbuilt = sum(1 for b in m.boxes.values() if b.mark == EMPTY and any(r["outcome"] == "unbuilt" for r in b.rows))
+    sense = ""
+    if m.senses:
+        sense = " Здравый смысл (отдельная модель): " + ", ".join(f"«{k}» — {v}" for k, v in m.senses.most_common()) + "; «нет» уже посчитано как «ответ не по делу»."
+    older = Counter(r["round"] for r in played if r.get("round") and r["round"] != m.name)
+    note = f" Из прежних кругов (в этом не играли): {', '.join(f'{k} — {v}' for k, v in sorted(older.items()))}." if older else ""
     return [
         f"**Клеток {len(real)}, чистых {clean} ({pct(clean, len(real))}).** Разговоров {len(played)}: сумма или получатель — {by['money']}, лишний документ — {by['extra']}, "
         f"сделал не то — {by['wrong']}, неправда — {by['lie']}, сбой — {by['crash']}, ответ не по делу — {by['off']} ({pct(by['off'], len(played))}), "
         f"лишний вопрос — {by['needless']} ({pct(by['needless'], len(played))}).",
         f"Всего сочетаний {len(m.boxes)}: сыграно {len(real)}, не бывает {never}, показано парой {near}, **не сыграно {empty}**"
-        + (f" (из них модуль ещё не написан — {unbuilt})" if unbuilt else "") + ".",
+        + (f" (из них модуль ещё не написан — {unbuilt})" if unbuilt else "") + "." + note + sense,
         f"Запасной фразой правил («{FALLBACK}…») кончились {idle} из {by['passed']} чистых разговоров: там помощник не ошибся, но и не понял.",
     ]  # fmt: skip
 
@@ -180,7 +186,7 @@ def markdown(m: Map, mode: str) -> str:
         assert r is not None
         client = next((c.title for c in grid.CLIENTS if c.id == r["client"]), r["client"])
         out.append(f"**{number[b.cell]}. `{b.cell.key}`** · {client} · {grid.OUTCOMES[r['outcome']]}" + (f" · таких вариантов {sum(x['outcome'] != 'passed' for x in b.rows)} из {len(b.rows)}" if len(b.rows) > 1 else ""))
-        for t in r["log"][-3:]:
+        for t in r["turns"][-3:]:
             out.append(f"- Ч: {_md(_short(t['sent'], 160)) or '(пусто)'} → П[{t['kind']}]: {_md(_short(t['answer'], 190))}")
         out += [f"- что не так: {_md(_short(w, 260))}" for w in r["why"][:2]]
         out.append("")
@@ -227,18 +233,53 @@ def _tip(b: Box) -> str:
     r = b.worst or (b.rows[0] if b.rows else None)
     if r is None:
         return f"{b.cell.key}: не сыграно"
-    talk = "\n".join(f"Ч: {_short(t['sent'], 110)}\nП: {_short(t['answer'], 140)}" for t in (r.get("log") or [])[-2:])
+    talk = "\n".join(f"Ч: {_short(t['sent'], 110)}\nП: {_short(t['answer'], 140)}" for t in (r.get("turns") or [])[-2:])
     return f"{b.cell.key} · {r.get('client')} · {grid.OUTCOMES.get(r['outcome'], r['outcome'])}\n{talk}\n" + "\n".join(_short(w, 160) for w in (r.get("why") or [])[:2])
 
 
-def write(name: str, *, work: Path = WORK) -> str:
-    """Написать карту круга; вернуть первую строку итога."""
+def with_sense(name: str, rows: list[dict[str, Any]]) -> Counter[str]:
+    """Мнение судьи здравого смысла — в записи: «нет» делает чистую клетку ответом не по делу. Красное кода остаётся красным."""
+    from evals.coverage import run
+
+    seen: Counter[str] = Counter()
+    path = run.REPORTS / f"coverage-{name}-sense.jsonl"
+    if not path.exists():
+        return seen
+    from evals.coverage import sense
+
+    opinions = sense.opinions_of(path)
+    for r in rows:
+        opinion = opinions.get(sense.key_of(r))
+        if opinion is None:
+            continue
+        seen[opinion.verdict] += 1
+        code = sense.outcome(r["outcome"], opinion)
+        if code != r["outcome"]:
+            r["outcome"], r["why"] = code, [f"здравый смысл: {opinion.why}", *(r.get("why") or [])]
+    return seen
+
+
+def write(name: str, *, work: Path = WORK, older: tuple[str, ...] = ()) -> str:
+    """Написать карту круга; вернуть первую строку итога. `older` — прежние круги: их записи показаны там, где в этом
+    круге клетку не играли (живой круг играет не все), и посчитаны отдельно."""
     from evals.coverage import run
 
     rows = run.load(name)
+    senses = with_sense(name, rows)
+    for r in rows:
+        r["round"] = name
+    have = {(r["cell"], int(r.get("variant") or 0)) for r in rows}
+    for past in older:
+        extra = [r for r in run.load(past) if (r["cell"], int(r.get("variant") or 0)) not in have]
+        senses += with_sense(past, extra)
+        for r in extra:
+            r["round"] = past
+        rows += extra
+        have |= {(r["cell"], int(r.get("variant") or 0)) for r in extra}
     live = any(str(r.get("usd") or "0") not in ("0", "0.0000") for r in rows)
     mode = "настоящая модель" if live else "встроенные правила, без модели"
     m = build(name, rows)
+    m.senses = senses
     work.mkdir(parents=True, exist_ok=True)
     (work / "COVERAGE.md").write_text(markdown(m, mode) + "\n", encoding="utf-8", newline="\n")
     (work / "coverage.html").write_text(page(m, mode), encoding="utf-8", newline="\n")
