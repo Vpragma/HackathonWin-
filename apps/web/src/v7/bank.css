@@ -86,6 +86,7 @@
   white-space: nowrap;
   transform: translateX(-50%);
 }
+.m7__lead { position: absolute; width: 1px; background: var(--p7-text); }
 .m7__mark[data-kind="credit"] { color: var(--p7-ok); }
 .m7__mark[data-side="start"] { transform: translateX(-12px); }
 .m7__mark[data-side="end"] { transform: translateX(calc(-100% + 12px)); }
@@ -425,11 +426,22 @@
     min-width: 0;
   }
   .home2.b7 .home2__tiles { display: flex; flex-direction: column; gap: 16px; }
-  .b7__right { position: sticky; top: 0; padding-bottom: 96px; }
+  .b7__right {
+    position: sticky;
+    top: 36px;
+    box-sizing: border-box;
+    max-height: calc(100dvh - 150px);
+    margin: 0 -40px 0 -50px;
+    padding: 0 40px 4px 50px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--p7-desk-rule) transparent;
+  }
+  .b7__right > * { flex: none; }
   .b7__right > .says { position: relative; padding: 34px 0 4px !important; }
   .b7__right > .says::before {
     position: absolute;
-    left: -44px;
+    left: -46px;
     top: 56px;
     width: 30px;
     border-top: 1px solid var(--p7-on2);
@@ -453,7 +465,7 @@
     right: calc(var(--d7-r) + max(0px, (100% - var(--d7-l) - var(--d7-r) - var(--d7-a) - var(--d7-gap) - var(--d7-b)) / 2));
     bottom: 0;
     box-sizing: border-box;
-    width: clamp(var(--d7-b0), calc(100% - var(--d7-l) - var(--d7-r) - var(--d7-a) - var(--d7-gap)), var(--d7-b));
+    width: var(--d7-b);
     padding: 12px 0 40px;
     background: var(--p7-desk);
   }
@@ -467,6 +479,14 @@
     --d7-gap: 44px;
     --d7-l: 16px;
     --d7-r: 28px;
+  }
+}
+@media (min-width: 1700px) {
+  .app4 {
+    --d7-a: 760px;
+    --d7-b0: 400px;
+    --d7-b: 600px;
+    --d7-gap: 84px;
   }
 }
 
@@ -745,7 +765,8 @@
   .app4 .page4.pay4 > * { grid-column: 1; min-width: 0; }
   .app4 :is(.statement, .an6, .products, .caps7, .pay4) :is(.page__head, .page4__head) { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 0; }
   .app4 :is(.statement, .an6, .products, .caps7, .pay4) .says {
-    position: relative;
+    position: sticky;
+    top: 36px;
     grid-column: 2;
     grid-row: 1 / span 3;
     padding: 34px 0 0 !important;
