@@ -309,7 +309,7 @@ def about(run: Run, text: str) -> str:
     for key, pieces in texts.node("bank_caps.about_words").items():
         if not key.startswith("_") and not caps.has(key):
             for piece in pieces:
-                text = text.replace(piece, "")
+                text = re.sub(r"\s?" + re.escape(piece) + r"(?![а-яё])", "", text)
     return text
 
 
