@@ -102,6 +102,16 @@ export function HomeScreen({ sections }: { sections?: ReactNode }) {
             }}
           />
         </Paper>
+        {/* слева — деньги: счёт, на что ушло, операции; справа — голос, сроки и бумаги */}
+        {ready ? (
+          <SpendingTile
+            report={spending.state.status === "ready" ? spending.state.data : null}
+            failed={spending.state.status === "error"}
+            onRetry={spending.reload}
+            onAsk={ask}
+            monthIndex={Number(today.slice(5, 7)) - 1}
+          />
+        ) : null}
         {ready ? <RecentTile transactions={ready.transactions} /> : null}
       </div>
 
@@ -130,13 +140,6 @@ export function HomeScreen({ sections }: { sections?: ReactNode }) {
         {ready ? (
           <div className="home2__tiles">
             <AwaitingTile documents={ready.documents} />
-            <SpendingTile
-              report={spending.state.status === "ready" ? spending.state.data : null}
-              failed={spending.state.status === "error"}
-              onRetry={spending.reload}
-              onAsk={ask}
-              monthIndex={Number(today.slice(5, 7)) - 1}
-            />
             <InsightTile items={insights.filter((x) => !x.id.startsWith("obl-"))} onAsk={ask} disabled={busy} />
             <UpcomingTile obligations={obligations} loans={loans} failed={extrasFailed} />
             <AccountsTiles accounts={ready.accounts} />

@@ -16,7 +16,7 @@ export function DocumentScreen() {
   const { id = "" } = useParams();
   if (!session) return null;
   return (
-    <div className="page">
+    <div className="page doc7">
       <main className="page__main">
         <p className="page__back">
           <Link to="/documents">

@@ -134,13 +134,13 @@ export function MonthColumns({ columns, selected, onSelect, label, lineLabel }: 
   const innerW = W - PAD.left - PAD.right;
   const innerH = H - PAD.top - PAD.bottom;
   const step = innerW / Math.max(1, columns.length);
-  const gap = narrow ? 4 : 8;
+  const gap = narrow ? 4 : 12;
   const barW = Math.min(narrow ? 22 : 34, step * 0.36);
   const y = (v: number) => PAD.top + innerH - (v / max) * innerH;
   const roomy = !narrow && step >= 100; // сумма над каждым столбцом — когда помещается
   const top = { income: Math.max(0, ...columns.map((c) => kop(c.line ?? "0"))), expenses: Math.max(0, ...columns.map((c) => kop(c.total))) };
   const bar = (key: string, x: number, value: number, kind: "income" | "expenses", text: string | undefined, last: boolean) => {
-    const figures = roomy || (step >= 40 && (last || value === top[kind])); // тесно — только последний месяц и самый высокий столбец
+    const figures = roomy || (!narrow && step >= 60 && (last || value === top[kind])); // тесно — только последний месяц и самый высокий столбец
     const h = Math.max(value > 0 ? 3 : 0, (value / max) * innerH);
     if (h <= 0) return null;
     return (
