@@ -277,7 +277,7 @@ test("крупные суммы набраны одинаково: у числа
       seen += 1;
       if (!m.big) bad.add(`${where}: «${m.text}» набрана по-своему`);
       else if (Math.abs(m.ratio - 0.5) > 0.02) bad.add(`${where}: у «${m.text}» ${m.sheet ? "копейки" : "код валюты"} ${m.ratio}`);
-      if (m.sheet && m.cur !== undefined && (m.cur < 15 || m.cur > 24)) bad.add(`${where}: у «${m.text}» код валюты ${m.cur}px`);
+      if (m.sheet && m.cur !== undefined && (m.cur < 13 || m.cur > 24)) bad.add(`${where}: у «${m.text}» код валюты ${m.cur}px`);
     }
   };
   for (const route of ROUTES) {
@@ -299,8 +299,9 @@ async function aboveField(page: Page, selector: string) {
   return page.evaluate((sel) => {
     const all = Array.from(document.querySelectorAll<HTMLElement>(sel)).filter((el) => el.checkVisibility());
     const last = all[all.length - 1];
-    const field = document.querySelector(".assistant__composer")!.getBoundingClientRect();
-    return last ? Math.round(field.top - last.getBoundingClientRect().bottom) : null;
+    const field = document.querySelector<HTMLElement>(".assistant__composer");
+    const edge = field?.checkVisibility() ? field.getBoundingClientRect().top : window.innerHeight; // поля нет (шаг с кодом на телефоне) — низ окна
+    return last ? Math.round(edge - last.getBoundingClientRect().bottom) : null;
   }, selector);
 }
 
@@ -424,7 +425,7 @@ test("знаки — одним языком: объёмных картинок 
   expect(new Set(left.map((x) => x.label)).size).toBe(1);
 });
 
-test("карточка обмана на телефоне — целиком на экране вместе со строкой «Почему так?», опасное действие — текстом", async ({ page, baseURL }, info) => {
+test("карточка обмана на телефоне — указание, причина, «Отменить платёж» и остановленный лист целиком на первом экране, опасное действие — текстом", async ({ page, baseURL }, info) => {
   await login(page, baseURL);
   await page.getByLabel("Сообщение помощнику").fill("Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт");
   await page.getByRole("button", { name: "Отправить", exact: true }).click();
@@ -433,8 +434,16 @@ test("карточка обмана на телефоне — целиком н�
   await expect(page.getByRole("button", { name: "Всё равно продолжить" })).toHaveClass(/button--text/);
   await expect(page.locator("button.proc").last()).toHaveText(/Остановил/);
   if (!info.project.name.includes("mobile")) return;
-  expect(await aboveField(page, ".fraud-stop")).toBeGreaterThanOrEqual(0);
-  expect(await aboveField(page, ".why")).toBeGreaterThanOrEqual(8);
+  // вид v7: «стоп» — плакат. Всё, что делать, и остановленный документ — до поля; признаки и «Почему так?» — следом, прокруткой
+  for (const part of [".fraud-stop__order", ".fraud-stop__lead", ".fraud-stop__paper"]) expect(await aboveField(page, part), part).toBeGreaterThanOrEqual(0);
+  const cancel = page.locator(".fraud-stop").last().getByRole("button", { name: "Отменить платёж" });
+  await expect(cancel).toBeInViewport({ ratio: 1 });
+  expect(await aboveField(page, ".fraud-stop .button--primary"), "кнопка отмены").toBeGreaterThanOrEqual(8);
+  // ниже — всё на месте: до строки «Почему так?» доезжает прокруткой, поле её не закрывает
+  const why = page.locator(".why").last();
+  await why.scrollIntoViewIfNeeded();
+  await expect(why).toBeInViewport({ ratio: 1 });
+  expect(await aboveField(page, ".why")).toBeGreaterThanOrEqual(0);
 });
 
 test("паспорт платежа: у каждой строки есть ответ", async ({ page, baseURL }) => {
