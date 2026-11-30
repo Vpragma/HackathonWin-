@@ -17,6 +17,9 @@ def key(doc: Any) -> str:
     """Ключ слова: своё название банка («Платёжная инструкция») → вид заявки → тип документа."""
     doc_type = str(getattr(doc, "type", "") or "other")
     title = str(getattr(doc, "title", "") or "").lower()
+    for piece in texts.node("doc_words.own"):
+        if piece in title:
+            return f"own.{piece}"
     details = getattr(doc, "details", None)
     if not isinstance(details, dict):
         details = {}
@@ -25,9 +28,6 @@ def key(doc: Any) -> str:
         kind = "certificate"
     if kind and texts.has(f"doc_words.forms.request_{kind}"):
         return f"request_{kind}"
-    for piece in texts.node("doc_words.own"):
-        if piece in title:
-            return f"own.{piece}"
     return doc_type if texts.has(f"doc_words.forms.{doc_type}") else "other"
 
 

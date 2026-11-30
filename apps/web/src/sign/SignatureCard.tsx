@@ -52,6 +52,7 @@ interface SignatureCardProps {
 export function signLabel(doc: Pick<Document, "type"> & { title?: string | null; details?: unknown }): string {
   // банк называет платежи по-своему («Платёжная инструкция») — и кнопка говорит его словом
   if (isPayment(doc) && ownDocumentName(doc)) return t("sign.card.sign_doc", { doc_acc: docWord(doc).acc });
+  if (doc.type === "request" && ownDocumentName(doc)) return t("sign.card.send_doc", { doc_acc: docWord(doc).acc });
   const key = `sign.confirm_labels.${doc.type ?? "payment_order"}`;
   if (hasText(key)) return t(key);
   return doc.type && doc.type !== "payment_order" ? t("sign.confirm_labels.other") : t("actions.sign_payment");

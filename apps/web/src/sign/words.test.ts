@@ -56,6 +56,7 @@ describe("документ называется своим видом", () => {
     expect(docWord(doc("budget_payment", "Инструкция в бюджет")).acc).toBe("инструкцию");
     expect(docWord(doc("salary", "Зарплатный реестр")).gen).toBe("реестра");
     expect(docWord(doc("own_transfer", "Внутренний перевод")).nom).toBe("перевод");
+    for (const kind of ["overdraft_change", "certificate_balance"]) expect(docWord(doc("request", "Обращение в банк", kind)).dat).toBe("обращению");
     for (const d of [doc("payment_order", "Платёжная инструкция"), doc("request", "Обращение в банк")]) {
       for (const text of phrases(d)) expect(text).not.toMatch(/платежа|платёж\b|платежу/i);
     }

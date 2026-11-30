@@ -61,7 +61,9 @@ def test_second_bank_words() -> None:
     assert doc_words.values(doc("budget_payment", "Инструкция в бюджет"))["doc_acc"] == "инструкцию"
     assert doc_words.values(doc("salary", "Зарплатный реестр"))["doc_gen"] == "реестра"
     assert doc_words.values(doc("request", "Обращение в банк"))["doc_unsigned"] == "не подписано"
-    assert doc_words.values(doc("request", "Обращение в банк", "certificate_balance"))["doc"] == "справка"
+    # банк называет все заявки обращениями — и карточка, и ответ, и кнопка говорят одинаково
+    for kind in ("certificate_balance", "overdraft_change", "card_order"):
+        assert doc_words.values(doc("request", "Обращение в банк", kind))["doc"] == "обращение"
 
 
 def test_request_for_tariff_is_a_request() -> None:
