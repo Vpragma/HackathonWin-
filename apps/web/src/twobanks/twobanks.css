@@ -324,6 +324,10 @@
   font-weight: var(--weight-bold);
 }
 
+.tb-doc__label {
+  color: var(--color-text-muted);
+}
+
 .tb-doc__line {
   display: flex;
   flex-wrap: wrap;

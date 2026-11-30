@@ -153,6 +153,15 @@ test("второй банк: документ называет банк, код 
   await snap(page, info, "sign-card");
 });
 
+test("второй банк: новый лимит овердрафта — в карточке видно, сколько станет и сколько было", async ({ page, baseURL }, info) => {
+  await enter(page, baseURL!, info);
+  await go(page, "/assistant");
+  await page.getByLabel("Сообщение помощнику").last().fill("Подними овердрафт до 5 000");
+  await page.getByRole("button", { name: "Отправить", exact: true }).last().click();
+  const card = page.getByRole("region", { name: /Обращение в банк № 26110047/ });
+  await expect(card).toContainText("5 000,00 BYN вместо 3 000,00 BYN", { timeout: 15_000 });
+});
+
 test("второй банк: второй предприниматель — свой счёт, без овердрафта и чужих документов", async ({ page, baseURL }, info) => {
   await page.clock.install({ time: NOW });
   await page.addInitScript(() => sessionStorage.setItem("hw.bank.v1", "b"));

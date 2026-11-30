@@ -121,6 +121,27 @@ test("банк Б: страницы на его данных — разделы 
   await expect(page.locator(".bb-account")).toHaveCount(0);
 });
 
+test("банк Б: овердрафт — спросить, поднять лимит документом, подписать кодом; раздел показывает новый лимит", async ({ page }, info) => {
+  await enter(page);
+  await openAssistant(page, info);
+  await ask(page, "Сколько у меня по овердрафту");
+  await expect(page.locator("article.turn").first()).toContainText(/можно занять ещё\s3\s000,00/);
+  await ask(page, "Подними овердрафт до 5 000");
+  const card = page.locator("article.turn").nth(1).locator(".sign-card");
+  await expect(card).toContainText("Новый лимит овердрафта");
+  await expect(card).toContainText("5 000,00 BYN вместо 3 000,00 BYN");
+  await card.locator(".button--sign").first().click();
+  const code = await readCode(page, info);
+  await card.getByLabel(/Код/).fill(code);
+  await card.locator(".button--sign").first().click();
+  await expect(page.locator("article.turn").nth(1).locator('.sign-card--done[data-doc-status="EXECUTED"]')).toBeVisible({ timeout: 30_000 });
+  await goTo(page, "/overdraft");
+  const terms = page.getByRole("region", { name: "Условия овердрафта" });
+  await expect(terms).toContainText("Лимит сейчас5 000,00 BYN", { timeout: 15_000 });
+  await goTo(page, "/bank");
+  await expect(page.getByRole("region", { name: "Текущий счёт BYN" })).toContainText("использовано 0,00 из 5 000,00 BYN");
+});
+
 test("банк Б: чего в нём нет — честный ответ без документа; предел одного платежа — отказ", async ({ page }, info) => {
   await enter(page);
   await openAssistant(page, info);

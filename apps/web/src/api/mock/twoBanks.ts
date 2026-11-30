@@ -78,6 +78,34 @@ function overdraftB(state: MockBankState, head: Head): Scenario {
   return answer(head, plan, [s1], `Лимит овердрафта ${withUnit(facts[0])}, использовано ${withUnit(facts[1])}. Со счёта доступно ${withUnit(facts[2])}.`, facts);
 }
 
+/** Операция, которой в первом банке нет вовсе: новый лимит овердрафта документом. */
+function overdraftChangeB(state: MockBankState, profile: DemoProfile, head: Head, message: string): Scenario {
+  const data = state.data[profile];
+  const limit = amountFrom(message) ?? "5000.00";
+  const number = nextNumber(state, profile);
+  const id = `doc_m${number}`;
+  const plan: PlanStep[] = [{ id: "p1", title: "Новый лимит овердрафта", operation: "change_overdraft", status: "pending" }];
+  const s1 = step(state, "s1", "p1", "change_overdraft", plan[0].title, `№ ${number}`);
+  const facts = [money("f1", "Новый лимит", limit, "s1", "user"), money("f2", "Лимит сейчас", "3000.00", "s1")];
+  return {
+    ...answer(head, plan, [s1], `Подготовил новый лимит овердрафта: ${withUnit(facts[0])} вместо ${withUnit(facts[1])}. Осталось подписать.`, facts, {
+      kind: "confirmation_required",
+      pending_action: { document_id: id, document_number: number, fingerprint: `fp_${id}_v1`, card_url: `/documents/${id}`, confirmation: "code" },
+      state: "awaiting_signature",
+    }),
+    effect: () => {
+      const account = data.accounts[0];
+      data.documents.push({
+        id, number, type: "request", title: "Обращение в банк", status: "DRAFT", amount: null, currency: "BYN", fee: "0.00", total_debit: null,
+        fingerprint: `fp_${id}_v1`, fingerprint_short: `${number.slice(-3)}V-0D50`, created_via: "agent", confirmation: "code", created_at: state.iso(),
+        payer: { account_id: account.id, iban: account.iban, name: data.client.short_name, unp: data.client.unp },
+        details: { kind: "overdraft_change", account_id: account.id, new_limit: limit, old_limit: "3000.00", rate_percent: "13.9" },
+        status_history: [{ status: "DRAFT", at: state.iso() }],
+      });
+    },
+  };
+}
+
 function depositA(state: MockBankState, profile: DemoProfile, head: Head, message: string): Scenario {
   const data = state.data[profile];
   const amount = amountFrom(message) ?? "1000.00";
@@ -179,6 +207,7 @@ function rent(state: MockBankState, profile: DemoProfile, head: Head, message: s
 export function bankScenario(state: MockBankState, profile: DemoProfile, message: string, head: Head): Scenario | null {
   const m = message.toLowerCase();
   const b = state.bank === "b";
+  if (b && /овердрафт/.test(m) && /подним|увелич|измени|поменя/.test(m)) return overdraftChangeB(state, profile, head, message);
   if (/овердрафт/.test(m)) return b ? overdraftB(state, head) : missing(state, head, "овердрафта к счёту", "Могу подготовить заявку на овердрафт — скажите, на какую сумму.");
   if (/депозит|вклад/.test(m)) return b ? missing(state, head, "депозитов", "Есть овердрафт к счёту, бизнес-карты с возвратом и пакеты услуг.") : depositA(state, profile, head, message);
   if (/курс|доллар|валют|евро/.test(m)) {

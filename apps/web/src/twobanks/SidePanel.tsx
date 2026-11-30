@@ -7,6 +7,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import type { AgentResponse } from "../contracts/agent_response";
 import type { Document } from "../contracts/bank";
 import { formatMoney } from "../format/money";
+import { detailRows } from "../sign/DocDetails";
 import { hasText, t } from "../texts";
 import type { Side } from "./client";
 import { plural } from "./differences";
@@ -145,8 +146,14 @@ function DocumentCard({ doc, bank }: { doc: Document; bank: BankId }) {
           <BankText value={doc.payee.name} />
         </p>
       ) : null}
+      {detailRows(doc).map(([label, value]) => (
+        <p key={label} className="num">
+          <span className="tb-doc__label">{label}: </span>
+          <BankText value={value} />
+        </p>
+      ))}
       <div className="tb-doc__line">
-        <p className="num">{sumLine(doc)}</p>
+        {doc.amount ? <p className="num">{sumLine(doc)}</p> : null}
         {code ? (
           <p className="tb-doc__code num">
             <BankText value={t("twobanks.doc.code", { code, title: String(doc.details?.purpose_code_title ?? "") }).trim()} />
