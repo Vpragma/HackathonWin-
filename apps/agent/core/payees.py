@@ -108,8 +108,16 @@ class _Token:
     end: int
 
 
+# «Добрый день» — не «Добрый хвост», «доброе утро» — не название
+GREETING_RE = re.compile(
+    r"(?i)(?<![а-яёіў])добр(?:ый|ого|ай|ы|ое|ая|ага|аго)\s+(?:день|дня|дзень|дня|вечер|вечера|вечар|вечара|утро|утра|ранак|раницы|ранку|ночи|ноч|время|времени)|(?<![а-яёіў])будьте\s+добры|"
+    r"(?<![а-яёіў])будзьце\s+ласкав\w*"
+)
+
+
 def tokens(text: str) -> list[_Token]:
     out: list[_Token] = []
+    text = GREETING_RE.sub(lambda m: " " * len(m.group(0)), text or "")
     for m in TOKEN_RE.finditer(fix_homoglyphs(text or "")):
         raw = m.group(0)
         low = raw.lower()

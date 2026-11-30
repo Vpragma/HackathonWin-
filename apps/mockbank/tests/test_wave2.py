@@ -570,3 +570,13 @@ def test_clean_new_counterparty_stays_button(bank: Bank) -> None:
                "iban": make_iban("XZOR", "3012", "0000000000004242"), "bic": "XZORBY2X"}  # fmt: skip
     doc = new_doc(bank, who, {"type": "counterparty_card", "details": details})
     assert doc["flags"] == [] and doc["confirmation"] == "button" and doc["payee"]["is_new"] is True
+
+
+def test_deposit_order_names_its_terms(bank: Bank) -> None:
+    """Круг 2, п. 38: на подпись уходят условия — ставка, срок, день возврата и доход; их считает банк."""
+    who = bank.login()
+    doc = new_doc(bank, who, {"type": "deposit_order", "from_account_id": "acc_main_byn", "amount": "1000.00",
+                              "details": {"offer_id": "dpo_1m"}})  # fmt: skip
+    d = doc["details"]
+    assert (d["rate_percent"], d["end_on"]) == ("8.5", "2026-12-25")
+    assert D(d["income"]) == (D("1000.00") * D("8.5") / 100 * d["term_days"] / 365).quantize(D("0.01"))

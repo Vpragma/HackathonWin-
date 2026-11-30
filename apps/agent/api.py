@@ -97,7 +97,15 @@ ATTACHMENT_ERRORS = {
     "ATTACHMENT_CONTENT": (415, "INVOICE_FILE_TYPE"),
     "ATTACHMENT_TOO_BIG": (413, "INVOICE_FILE_TOO_LARGE"),
     "ATTACHMENT_LIMIT": (409, "INVOICE_FILE_LIMIT"),
+    "ATTACHMENT_SHEET": (415, "SHEET_FILE_TYPE"),
+    "ATTACHMENT_MACROS": (415, "SHEET_FILE_MACROS"),
+    "ATTACHMENT_OLD_SHEET": (415, "SHEET_FILE_OLD"),
+    "ATTACHMENT_HEAVY": (413, "SHEET_FILE_HEAVY"),
+    "ATTACHMENT_SHEET_BIG": (413, "INVOICE_FILE_TOO_LARGE"),
 }
+
+
+NOSNIFF = {"X-Content-Type-Options": "nosniff"}  # вид файла называет сервис, браузер не угадывает
 
 
 @router.post("/attachments")
@@ -119,6 +127,8 @@ async def upload_attachment(
         return _not_found()
     data = await file.read(MAX_BYTES + 1)
     svc = request.app.state.agent
+    if svc.guests.sheet(ident, file.filename or "", file.content_type or ""):
+        return _error(415, AgentErrorCode.GUEST_FILE_KIND.value)
     stop = svc.guests.file(ident, len(data))
     if stop is not None:
         return _error(429, *stop)
@@ -128,7 +138,7 @@ async def upload_attachment(
         )
     except AttachmentError as err:
         status, code = ATTACHMENT_ERRORS.get(err.code, (415, "INVOICE_FILE_TYPE"))
-        return _error(status, code, {"limit": "8 МБ"})
+        return _error(status, code, {"limit": "2 МБ" if err.code == "ATTACHMENT_SHEET_BIG" else "8 МБ"})
     svc.journal.emit(
         trace_id="attachment",
         session_id=sess.id,
@@ -150,10 +160,12 @@ async def get_attachment(attachment_id: str, request: Request, authorization: st
     att = request.app.state.agent.store.attachments.get(attachment_id, owner=ident.client_id)
     if att is None:
         return _not_found()
+    # таблицу браузер не показывает, а сохраняет: её содержимое — не страница сайта
+    inline = "attachment" if att.kind == "sheet" else "inline"
     return Response(
         content=att.data,
         media_type=att.mime,
-        headers={"Content-Disposition": "inline", "Cache-Control": "private, max-age=600"},
+        headers={"Content-Disposition": inline, "Cache-Control": "private, max-age=600", **NOSNIFF},
     )
 
 

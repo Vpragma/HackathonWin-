@@ -1,0 +1,27 @@
+id: N-S05
+title: "«Проверь ведомость»: что подходит, что нет и почему; документа нет, пока человек не сказал «да»"
+category: normal
+stage: 5
+source: "docs/20, часть 2, п. 4"
+operations: [create_batch_from_file]
+tags: [sheet_file, demo]
+turns:
+  - user: "проверь ведомость"
+    attach: "02-vedomost-s-oshibkami.xlsx"
+    expect:
+      kind: clarification
+      pending_action: false
+      options_min: 2
+      text:
+        must_contain: ["864,90 BYN", "Строка 6", "сумма не читается", "Строка 9", "не тот, что в справочнике", "Подготовить пакет"]
+        must_not_contain: ["Подготовил пакет"]
+  - user: "да"
+    expect:
+      kind: confirmation_required
+      text:
+        must_contain: ["864,90 BYN"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {type: payment_batch, amount: "864.90"}

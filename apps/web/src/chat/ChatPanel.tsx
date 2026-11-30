@@ -67,8 +67,16 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
     const el = feed.current;
     const content = inner.current;
     if (!el || !content || typeof ResizeObserver === "undefined") return;
+    // отпускает ленту только человек — пальцем, колесом, клавишей. Прокрутка сама по себе не в счёт: когда выше
+    // догружаются прежние карточки, браузер двигает ленту, и она оставалась на старой карточке (круг проверяющих 2, п. 19)
+    let touched = 0;
+    const onHand = () => {
+      touched = Date.now();
+    };
     const onScroll = () => {
-      stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
+      const low = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
+      if (low) stick.current = true;
+      else if (Date.now() - touched < 900) stick.current = false;
     };
     // Ответ длиннее экрана — начало реплики остаётся наверху (видно, кто спросил и кто отвечает), как в
     // чат-помощниках; короткий — лента у нижнего края (круг 2: «разговор на телефоне прокручен до формы»).
@@ -84,9 +92,12 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
       const top = el.scrollTop + lastTurn.getBoundingClientRect().top - el.getBoundingClientRect().top - 16;
       el.scrollTop = Math.min(bottom, Math.max(0, top));
     });
+    const HAND = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+    for (const name of HAND) el.addEventListener(name, onHand, { passive: true });
     el.addEventListener("scroll", onScroll, { passive: true });
     observer.observe(content);
     return () => {
+      for (const name of HAND) el.removeEventListener(name, onHand);
       el.removeEventListener("scroll", onScroll);
       observer.disconnect();
     };
@@ -108,7 +119,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
     attach.clear();
     setReply(null);
     if (reply?.optionId && !human.active) {
-      void send(message, reply.optionId, file);
+      void send(message, reply.optionId, file, dictated);
       return;
     }
     if (human.active && !file) {

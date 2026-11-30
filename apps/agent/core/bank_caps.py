@@ -47,6 +47,7 @@ FEATURE_OF: dict[str, str] = {
     "change_overdraft": "overdraft",
     "create_salary_payment": "salary",
     "create_payment_batch": "batch",
+    "create_batch_from_file": "batch",
     "schedule_payment": "schedules",
     "get_acquiring_income": "acquiring",
     "create_certificate_request": "certificates",

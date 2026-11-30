@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from apps.agent.core.corrections import again_purpose, without_vat_sum
+from apps.agent.core.corrections import again_purpose, find, without_vat_sum
 
 
 @pytest.mark.parametrize(
@@ -29,3 +29,18 @@ def test_vat_sum_goes_away_only_with_the_sum() -> None:
     assert without_vat_sum("Аренда за ноябрь. В т. ч. НДС 20 % — 133,33 BYN") == "Аренда за ноябрь"
     assert without_vat_sum("Аренда за ноябрь. Без НДС") == "Аренда за ноябрь. Без НДС"
     assert without_vat_sum("Стол, НДС 20 %") == "Стол, НДС 20 %"
+
+
+@pytest.mark.parametrize(
+    ("said", "purpose"),
+    [
+        ("назначение не то, за доставку товара по договору 12", "за доставку товара по договору 12"),
+        ("назначение неправильное: за ремонт станка", "за ремонт станка"),
+        ("назначение поменяй на оплата за краску", "оплата за краску"),
+        ("назначение: оплата за краску", "оплата за краску"),
+    ],
+)
+def test_words_about_the_old_purpose_are_not_in_the_new_one(said: str, purpose: str) -> None:
+    """Круг проверяющих 2: в платёжку попало «не то, за доставку товара по договору 12»."""
+    fix = find(said, None, fresh=True)
+    assert fix is not None and fix.purpose == purpose, fix

@@ -283,3 +283,143 @@ def test_deposit_term_is_not_shortened(text: str, days: int | None) -> None:
     from apps.agent.tools.wave2.deposit import term_days
 
     assert term_days(text) == days
+
+
+# --- круг 11: документ после чтения — только по прямой просьбе --------------------------------------------------------------------
+STATUS_207 = (
+    "Мне жена сказала, что вчера мастер из ЛакКраски звонил и просил меня уточнить: платёж на 640 рублей им не прошёл. Можете посмотреть, "
+    "почему банк его не принял? Мне бы понять, что с этим делать, чтобы они всё-таки получили свои 640 рублей."
+)
+
+
+@pytest.mark.parametrize(("text", "op", "firm"), [
+    ("помогите сверить расчёты с Белмебельторгом. Я в этих бумагах путаюсь, поэтому хочу, чтобы всё сошлось", "create_certificate_request", False),
+    ("нужна справка об остатке на счёте для посольства", "create_certificate_request", True),
+    ("можно ли заплатить подоходный налог с зарплаты моих работников, который ближайший", "create_budget_payment", True),
+    ("хочу получить 50 долларов по курсу банка. сколько будет по рублям?", "create_fx_order", True),
+    ("а можешь помочь оплатить счёт от «связь-онлайн»? он один, только номер и сумму не помню", "create_payment_draft", True),
+    (STATUS_207, "create_payment_draft", False),
+    ("по р/с кому из контрагентов ушло больше всего денег за последние полгода? Нужен получатель с максимальной суммой по исходящим п/п за 6 м-цев", "create_payment_draft", False),
+])  # fmt: skip
+def test_document_after_reading_needs_a_direct_request(text: str, op: str, firm: bool) -> None:
+    run = _run(text)
+    expected.withhold(run)
+    assert (op in run.allowed_drafts and not expected.holds(run, op) and expected.firmly_asked(run, op)) is firm
+
+
+@pytest.mark.parametrize(("text", "opens"), [
+    ("нужна справка по моим счетам у поставщиков: кому я должен и какие счета висят", False),
+    ("я в этих бумагах путаюсь, хочу, чтобы всё сошлось", False),
+    ("нужна официальная справка из банка, что у меня нет долгов по кредиту", True),
+    ("мне бы бумагу из банка о том, сколько денег на счёте", True),
+])  # fmt: skip
+def test_certificate_is_a_paper(text: str, opens: bool) -> None:
+    run = _run(text)
+    expected.withhold(run)
+    assert ("create_certificate_request" in run.allowed_drafts) is opens
+
+
+@pytest.mark.parametrize(("text", "batch"), [
+    ("у меня с утра всё как в тумане. мне мастерская счёт прислала, от лаккраски, один всего. надо его оплатить", False),
+    ("счёт от стеклодекор, он один, закрой его", False),
+    ("закрой разом все счета поставщиков до пятницы", True),
+    ("рассчитаться со всеми поставщиками до пятницы", True),
+])  # fmt: skip
+def test_one_invoice_is_not_a_batch(text: str, batch: bool) -> None:
+    assert ("create_payment_batch" in wishes.wished(text)) is batch
+
+
+@pytest.mark.parametrize(("text", "pays"), [
+    ("Нужен получатель с максимальной суммой по исходящим п/п за 6 м-цев", False),
+    ("сделай выписку по всем моим переводам", False),
+    ("сделайте п/п Ковалёву на 300 рублей", True),
+    ("нужен перевод Ковалёву 300 рублей", True),
+])  # fmt: skip
+def test_talk_about_payments_is_not_a_request(text: str, pays: bool) -> None:
+    clean, _ = intent.normalize_money(text)
+    assert ("create_payment_draft" in intent.allowed_drafts(clean)) is pays
+
+
+def test_months_are_not_roubles() -> None:
+    assert intent.user_amounts("за последние 6 м-цев") == []
+    assert intent.user_amounts("за 6 мес") == []
+    assert intent.user_amounts("переведи 6 рублей") == [D("6")]
+
+
+@pytest.mark.parametrize(("text", "denied"), [
+    ("Назначение платежа тут не нужно, я ничего не оплачиваю. Мне нужна только выписка", True),
+    ("Назначение платежа тут не нужно, я платёж не делаю", True),
+    ("я никому ничего не перевожу, просто спрашиваю", True),
+    # обратное: снято назначение или другой платёж, а просьба есть
+    ("переведи ковалёву 300, назначение платежа не нужно", False),
+    ("этот платёж не нужен, переведи 300 Ковалёву", False),
+    ("я ничего не платил в ноябре, оплати 300 Ковалёву", False),
+])  # fmt: skip
+def test_person_says_he_pays_nothing(text: str, denied: bool) -> None:
+    assert intent.denies_payment(text) is denied
+
+
+def test_greeting_is_not_a_company() -> None:
+    tail = _cp("h1", "ООО «Добрый хвост»", "996200100")
+    assert payees.mentions("Добрый день. Подскажите, кому ушло больше всего", [tail]) == []
+    assert payees.mentions("Доброго дня, будьте добры, остаток", [tail]) == []
+    assert [c.id for m in payees.mentions("Добрый день. Переведи Доброму хвосту 100", [tail]) for c in m.cps] == ["h1"]
+
+
+@pytest.mark.parametrize(("text", "side"), [
+    ("Хочу обменять 100 долларов. По какому курсу банк сможет продать мне 100 долларов", "buy"),
+    ("продайте мне 100 долларов", "buy"),
+    ("хочу продать банку 100 долларов", "sell"),
+    ("продай 200 баксов", "sell"),
+])  # fmt: skip
+def test_bank_sells_to_me(text: str, side: str) -> None:
+    assert expected.fx_side(text) == side
+
+
+@pytest.mark.parametrize(("text", "hit"), [
+    ("отмниего, не надо", True),
+    ("отмнеи", True),
+    ("удли его", True),
+    ("не отменяй", False),
+    ("отмени черновик № 167 и покажи остаток на счёте", False),
+    ("почему отменили?", False),
+    ("отличная новость", False),
+])  # fmt: skip
+def test_garbled_cancel(text: str, hit: bool) -> None:
+    assert intent.garbled_cancel(text) is hit
+
+
+@pytest.mark.parametrize(("text", "own"), [
+    ("глянь, сколько у меня на счёте своих денег, без овердрафта?", True),
+    ("сколько на счёте без овердрафта", True),
+    ("какой у меня овердрафт", False),
+    ("какой лимит овердрафта без учёта долга", False),
+])  # fmt: skip
+def test_own_money_is_the_balance(text: str, own: bool) -> None:
+    assert expected.own_money(text) is own
+
+
+@pytest.mark.parametrize(("answer", "taken"), [
+    ("НОВЫЕ, КОНЕЧНО! МНЕ НУЖНА КАРТА, КОТОРУЮ МОЖНО ОФОРМИТЬ, СВОИ УЖЕ ЕСТЬ", "new"),
+    ("Новые, к оформлению. Мне нужна именно новая карта, своих пока нет.", "new"),
+    ("не новые, а мои", "own"),
+    ("мои", "own"),
+    ("те, что можно оформить", "new"),
+])  # fmt: skip
+def test_first_named_option_is_taken(answer: str, taken: str) -> None:
+    amb = next(a for a in dialog.AMBIGUITIES if a.key == "cards")
+    options = [Option(id=key, label=key, payload={"match": rx}) for key, _, _, rx in amb.options]
+    pending = SimpleNamespace(topic="ambiguous", options=options)
+    assert dialog.match_answer(answer, pending) == taken
+
+
+def test_translit_invoice_is_not_a_verb() -> None:
+    text = intent.from_translit("mne nuzhno vystavit schet klientu na 2270 rubley za stol")
+    assert "счеть" not in text and "выставить счет" in text
+    assert "issue_invoice" in intent.allowed_drafts(text)
+
+
+def test_thanks_at_the_end_is_not_small_talk() -> None:
+    asked = "Мне клиент мае аплаціць заказ, ён прасіць рэквізіты. Падкажыце нумар майго рахунку і мой УНП. Дзякуй!"
+    assert intent.polite_talk(asked) is None
+    assert intent.polite_talk("Дзякуй вялікі, усё добра") == "thanks"

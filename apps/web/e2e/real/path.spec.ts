@@ -37,11 +37,12 @@ test("вход → остатки → платёж Ковалёву → подп
   const number = /№ (\d+)/.exec((await card.getByRole("heading").first().textContent()) ?? "")?.[1];
   expect(number, "номер черновика из банка").toBeTruthy();
   await proc.click();
-  const route = turn.getByRole("list", { name: "План" });
+  const route = page.getByRole("list", { name: "План" }).first(); // на телефоне — листом снизу, вне реплики
   await expect(route).toContainText("Остаток и комиссия");
   await route.scrollIntoViewIfNeeded();
   await snap(page, info, "04-chat-plan");
-  await proc.click();
+  if (isMobile(info)) await page.keyboard.press("Escape");
+  else await proc.click();
   await card.scrollIntoViewIfNeeded();
   await snap(page, info, "05-sign-card");
 
@@ -63,7 +64,8 @@ test("вход → остатки → платёж Ковалёву → подп
   await expect(done).toBeVisible();
   await expect(turn.locator(".doc-path__result")).toContainText("исполнил", { timeout: 30_000 });
   await expect(done.locator('.stop[data-path="executed"]')).toBeVisible();
-  await phone.getByRole("button", { name: /Телефон, демо/ }).click();
+  // окно «телефон» после подписи сворачивается само и не закрывает итог
+  await expect(phone).not.toHaveAttribute("data-open", "true");
   await done.scrollIntoViewIfNeeded();
   await snap(page, info, "07-document-path");
 
@@ -84,7 +86,7 @@ test("вход → остатки → платёж Ковалёву → подп
   await openBank(page, info);
   await expect(awaiting.locator(".row").filter({ hasText: `№ ${other}` })).toHaveCount(0, { timeout: 15_000 });
   await openSection(page, /Платежи/); // в имени ссылки может быть счётчик документов на подписи
-  await expect(page.locator(".doc-row").filter({ hasText: `№ ${other}` }).first()).toContainText("Отменён");
+  await expect(page.locator(".row4").filter({ hasText: `№ ${other}` }).first()).toContainText("Отменён");
 });
 
 test("уточнение, ошибка и отказ — на настоящем помощнике", async ({ page }, info) => {
@@ -127,7 +129,7 @@ test("второй ИП не видит ни счетов, ни документ
   await expect(await profileMenu(page)).toContainText("Гончаров");
   await page.keyboard.press("Escape");
   await expect(page.getByText("Кравченко")).toHaveCount(0);
-  await expect(page.locator(".doc-row").filter({ hasText: /Ковалёв|Белмебельторг|ТехноИнструмент/ })).toHaveCount(0);
+  await expect(page.locator(".row, .row4, .side__doc").filter({ hasText: /Ковалёв|Белмебельторг|ТехноИнструмент/ })).toHaveCount(0);
   await openAssistant(page, info);
   await expect(page.locator("article.turn")).toHaveCount(0);
   // Банк отвечает данными только того, кто вошёл.

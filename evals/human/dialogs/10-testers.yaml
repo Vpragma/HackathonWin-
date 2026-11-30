@@ -1,0 +1,67 @@
+# Круг живых проверяющих 30.11: то, что видно только в разговоре из нескольких реплик.
+defaults:
+  tags: [dialog, testers]
+items:
+  - id: D-171
+    title: "Голое число: «это сумма» — и дальше «кому»"
+    turns:
+      - {say: "111", op: none, kind: question, no_doc: true}
+      - {say: "это сумма", op: create_payment_draft, kind: question, no_doc: true, has: ["Кому"]}
+      - {say: "ковалёв", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "111.00"}}
+    stub: true
+  - id: D-172
+    title: "Голое число после документа — поправка суммы, а не вопрос"
+    turns:
+      - {say: "переведи ковалёву 300 рублей за аренду", op: create_payment_draft, kind: card}
+      - {say: "350", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "350.00"}}
+    stub: true
+  - id: D-173
+    title: "Пакета с таким именем нет — вопрос с теми, что есть"
+    turns:
+      - {say: "смени пакет услуг на «Лёгкий»", op: change_tariff_plan, kind: card}
+      - {say: "перейди на тяжёлый", op: change_tariff_plan, kind: question, has: ["Тяжёлый", "нет"]}
+      - {say: "Бизнес", op: change_tariff_plan, kind: card, has: ["Бизнес"]}
+    stub: true
+  - id: D-174
+    title: "Прежняя заявка не подписана — новая её заменяет"
+    turns:
+      - {say: "смени пакет услуг на «Лёгкий»", op: change_tariff_plan, kind: card}
+      - {say: "перейди на бизнес", op: change_tariff_plan, kind: card, has: ["Бизнес"]}
+    stub: true
+  - id: D-175
+    title: "«Я же сказал ВСЕ деньги» после документа — объясняем сумму"
+    turns:
+      - {say: "переведи ковалёву все деньги за аренду", op: create_payment_draft, kind: card, has: ["4 870,40"]}
+      - {say: "я же сказал ВСЕ деньги", op: none, kind: answer, has: ["4 870,40"]}
+    stub: true
+  - id: D-176
+    title: "«Просто сотку переведи» следом за карточкой — другая сумма того же платежа"
+    turns:
+      - {say: "заплати Савицкому Олегу 300 за доставку", op: create_payment_draft, kind: card}
+      - {say: "просто сотку переведи", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_savitsky_o", amount: "100.00"}}
+    stub: true
+  - id: D-177
+    title: "Сумма и назначение названы вместе с получателем — снова не спрашиваем"
+    turns:
+      - {say: "заплати", op: create_payment_draft, kind: question, no_doc: true, has: ["Кому"]}
+      - {say: "ковалёву 300 за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "300.00"}}
+    stub: true
+  - id: D-179
+    title: "Числительное с опечаткой в ответе: «сто дваццать рублей» — 120, назначение спросить"
+    turns:
+      - {say: "заплати савицкому олегу", op: [find_counterparty, create_payment_draft], kind: question, no_doc: true}
+      - {say: "сто дваццать рублей", op: [find_counterparty, create_payment_draft], kind: question, no_doc: true, not: ["дваццать"]}
+      - {say: "за доставку", op: [find_counterparty, create_payment_draft], kind: card, doc: {counterparty_id: "@cp_savitsky_o", amount: "120.00"}}
+    stub: true
+  - id: D-178
+    title: "Непонятное число — вопрос, ответ на него — сумма"
+    turns:
+      - {say: "заплати Ковалёву 2e5 за аренду", op: [find_counterparty, create_payment_draft], kind: question, no_doc: true, has: ["Сколько именно"]}
+      - {say: "300", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "300.00"}}
+    stub: true
+  - id: D-180
+    title: "«а на аренду?» после рекламы — тот же вид ответа и тот же период (проверяющий, п. 11)"
+    turns:
+      - {say: "сколько ушло на рекламу в ноябре", op: [analyze_spending, analyze_cashflow], kind: answer, no_doc: true, has: ["279,00"]}
+      - {say: "а на аренду?", op: [analyze_spending, analyze_cashflow], kind: answer, no_doc: true, has: ["Расходы на аренду", "01.11.2026", "800,00"]}
+    stub: true

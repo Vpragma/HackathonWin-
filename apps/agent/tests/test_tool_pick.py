@@ -28,3 +28,13 @@ def test_every_picked_name_is_a_real_read_operation() -> None:
     for _rx, ops in GROUPS:
         assert ops <= READ, ops - READ
     assert ALWAYS <= READ
+
+
+def test_paper_order_is_offered_by_its_words() -> None:
+    for message in (
+        "заплати ковалёву сто рублей и распечатай платёжку",
+        "нужна плацёжка на паперы для бухгалтера",
+        "дай платёжку в pdf по ковалёву",
+    ):
+        assert "get_payment_order_pdf" in pick_read_ops(message, READ, follow_up=False), message
+    assert "get_payment_order_pdf" not in pick_read_ops("какой курс доллара сегодня в банке", READ, follow_up=False)

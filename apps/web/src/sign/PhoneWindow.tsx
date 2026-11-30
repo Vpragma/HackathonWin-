@@ -12,6 +12,32 @@ export function groupCode(code: string): string {
   return code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
 }
 
+/** Текст SMS с кодом внутри: крупно и один раз. Банк кода в тексте не написал — код отдельной строкой. */
+function PhoneText({ text, code }: { text: string; code?: string | null }) {
+  const big = code ? (
+    <b className="phone__code num" aria-label={`${t("phone.code_label")}: ${code}`}>
+      {groupCode(code)}
+    </b>
+  ) : null;
+  const at = code ? text.indexOf(code) : -1;
+  if (!code || at < 0)
+    return (
+      <>
+        <p className="phone__text">
+          <BankText value={text} />
+        </p>
+        {big ? <p className="phone__text">{big}</p> : null}
+      </>
+    );
+  return (
+    <p className="phone__text">
+      <BankText value={text.slice(0, at)} />
+      {big}
+      <BankText value={text.slice(at + code.length)} />
+    </p>
+  );
+}
+
 /**
  * Окно «телефон» (work/DESIGN.md, 6.4): в демо так приходит SMS. Это «другое устройство»: читает сообщения
  * банка только с phone_token, сам код никуда не передаёт и в поле ввода не подставляет.
@@ -56,6 +82,11 @@ export function PhoneWindow({ pollMs = 1500, collapseMs = 30_000 }: { pollMs?: n
 
   const latest = messages[messages.length - 1];
 
+  // код больше не ждут (подписали, передумали, код не годится) — окно сворачивается и не закрывает итог
+  useEffect(() => {
+    if (phoneUntil <= Date.now()) setOpen(false);
+  }, [phoneUntil]);
+
   useEffect(() => {
     if (!open || !latest) return;
     const timer = setTimeout(() => setOpen(false), collapseMs);
@@ -96,14 +127,7 @@ export function PhoneWindow({ pollMs = 1500, collapseMs = 30_000 }: { pollMs?: n
               <p className="phone__sender">
                 <BankText value={latest.sender} />
               </p>
-              <p className="phone__text">
-                <BankText value={latest.text} />
-              </p>
-              {latest.code ? (
-                <p className="phone__code num" aria-label={`${t("phone.code_label")}: ${latest.code}`}>
-                  {groupCode(latest.code)}
-                </p>
-              ) : null}
+              <PhoneText text={latest.text} code={latest.code} />
             </div>
           ) : (
             <p className="phone__empty">{t("phone.empty")}</p>

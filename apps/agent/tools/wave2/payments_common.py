@@ -8,6 +8,7 @@ from decimal import Decimal
 from apps.agent import texts
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import OpContext, OpResult
+from apps.agent.tools.payable import payable
 from apps.agent.tools.rules import rule_checks
 from apps.agent.tools.wave2.common import balance_text, check, money
 from apps.common.bank import Account, BankError, BankErrorCode, Counterparty, PaymentDraftInput, Precheck
@@ -34,7 +35,7 @@ async def precheck_or_error(ctx: OpContext, draft: PaymentDraftInput, account: A
     if pre.shortfall > 0:
         f_short = ctx.facts.money(texts.label("shortfall"), pre.shortfall, step=step, event=ev)
         values["shortfall"] = money(pre.shortfall)
-        max_amount = q(pre.available - pre.fee)
+        max_amount = payable(pre)
         if max_amount > 0:
             values["max_amount"] = money(max_amount)
         info = explain_bank_error(BankError(BankErrorCode.INSUFFICIENT_FUNDS), values=values)

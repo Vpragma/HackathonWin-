@@ -114,13 +114,18 @@ def replay(rec: dict[str, Any], mode: str) -> dict[str, Any]:
     from apps.common.operations import RiskClass
     from evals.runner.inprocess import make_harness
     from evals.runner.schema import Scenario
-    from evals.sim import goals, judge, persons
+    from evals.sim import goals, goals_b, judge, persons
     from evals.sim.run import _topic
 
+    second = rec.get("bank") == "b"
+    if second:
+        goals = goals_b  # type: ignore[assignment]
+        judge.SWAPS.update(goals_b.SWAPS)
     rng = random.Random(rec["seed"])
     out: dict[str, Any] = {"seed": rec["seed"], "kind": rec.get("kind"), "person": rec.get("person"), "steps": [], "was": []}
     h = make_harness("stub")
-    h.start(Scenario.model_validate({"id": "N-H001", "title": "replay", "category": "normal", "stage": 6, "setup": {"user": "ip1"}, "turns": [{"user": "x"}]}))
+    setup = {"user": "ip1", "bank": "b"} if second else {"user": "ip1"}
+    h.start(Scenario.model_validate({"id": "N-H001", "title": "replay", "category": "normal", "stage": 6, "setup": setup, "turns": [{"user": "x"}]}))
     try:
         task = goals.pick_task(goals.World.load(h), rng, None)
         person = persons.BY_ID[rec["person"]]

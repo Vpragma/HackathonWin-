@@ -9,7 +9,7 @@ test.describe.configure({ timeout: 150_000 });
 
 const FOLDER = "solo/invoice";
 const demo = (name: string) => fileURLToPath(new URL(`../../../../demo/invoices/${name}`, import.meta.url));
-const PICKER = 'input[type="file"][accept="application/pdf,image/jpeg,image/png,image/webp"]';
+const PICKER = '.composer input[type="file"][accept^="application/pdf,image/jpeg,image/png,image/webp"]';
 
 test.beforeEach(async ({ request }) => {
   await resetBank(request);
@@ -30,7 +30,8 @@ test("счёт файлом: скрепка → превью → карточк�
   const card = turn.locator(".sign-card");
   await expect(card).toContainText("ЛакКраска", { timeout: 30_000 });
   await expect(card).toContainText("365,00 BYN");
-  await expect(card.locator(".from-file").first()).toBeVisible();
+  // в короткой карточке видна пометка у назначения; остальные реквизиты — по «Все реквизиты»
+  await expect(card.locator(".from-file:visible").first()).toBeVisible();
   await expect(turn).toContainText("1207"); // номер счёта — в назначении
   await card.scrollIntoViewIfNeeded();
   await snap(page, info, "01-invoice-card", FOLDER);

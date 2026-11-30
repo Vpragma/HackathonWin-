@@ -323,6 +323,13 @@ class BankCore:
             self.store.replace_all(rows, meta)
             return data
 
+    def initial(self) -> SeedData:
+        """Исходные данные главного клиента — какими они были в день сброса, без всего, что случилось потом. Строятся
+        заново из дня и зерна базы (они переживают перезапуск) и нигде не хранятся: второй копии в памяти нет."""
+        overlay = self.data.overlays[0] if self.data.overlays else None
+        return generate(self.data.today, self.data.seed, bank_name=self.bank_name, overlay=overlay,
+                        variant=self.variant, only_main=True)  # fmt: skip
+
     def _load(self) -> None:
         raw = self.store.load()
         meta = self.store.meta()

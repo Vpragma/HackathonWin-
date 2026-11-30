@@ -155,6 +155,15 @@ def rule_args(raw: str, low: str, who: list[str]) -> dict[str, Any]:
     return args
 
 
+def asks_sheet(low: str) -> bool:
+    """«Оплати по этой ведомости», «разнеси платежи по таблице из файла», «аплаці па гэтай табліцы»."""
+    paying = _has(low, "оплат", "плати", "аплац", "аплати", "заплац", "разнес", "разняс", "провед", "провест",
+                  "правяд", "правесц")  # fmt: skip
+    table = _has(low, "ведомост", "ведамасц", "таблиц", "реестр платеж", "рээстр плац")
+    book = _has(low, "эксел", "ексел", "excel", "xlsx", "csv") and not _has(low, "выпис", "отчет")
+    return paying and (table or book)
+
+
 def _first_amount(text: str, skip_days: bool = False) -> str | None:
     found = amounts(text, skip_days=skip_days)
     return found[0] if found else None
@@ -167,6 +176,14 @@ def match(text: str, today: date | None = None) -> tuple[str, dict[str, Any]] | 
         return None
     who = names(raw)
 
+    from apps.agent.tools.wave2.order_pdf import asked as paper_order
+
+    paper = paper_order(raw)
+    if paper is not None:
+        args = dict(paper)
+        if not args:
+            args = {**({"counterparty_query": who[0]} if who else {}), "period": period_phrase(raw) or raw}
+        return "get_payment_order_pdf", args
     if _has(low, "позов", "позвать", "оператор", "живого", "чалавек", "человек", "свяжи", "связаться с",
             "с поддержк"):  # fmt: skip
         return "handoff_to_operator", {}
@@ -186,8 +203,8 @@ def match(text: str, today: date | None = None) -> tuple[str, dict[str, Any]] | 
         kind = "certificate_balance"
         if _has(low, "оборот", "абарот"):
             kind = "certificate_turnover"
-        elif _has(low, "задолж", "долг"):
-            kind = "certificate_no_debt"
+        elif _has(low, "задолж") or re.search(r"(?<![а-я])долг(?:а|у|ом|и|ов)?(?![а-я])", low):
+            kind = "certificate_no_debt"  # «ехали долго» — не долг
         return "create_certificate_request", {"kind": kind}
     if _has(low, "карт") and _has(low, "блок", "блак", "потерял", "украли", "украли", "згубил"):
         action = "unblock" if _has(low, "разблок", "разблак") else "block"
@@ -222,6 +239,8 @@ def match(text: str, today: date | None = None) -> tuple[str, dict[str, Any]] | 
         return "export_statement", {"period": period_phrase(raw)}
     if _has(low, "зарплат", "зарплп", "заробак", "заработн"):
         return "create_salary_payment", {}
+    if asks_sheet(low):
+        return "create_batch_from_file", {}
     if _has(low, "кто мне должен", "кто не оплатил", "хто мне винен", "должник", "задолжал"):
         return "list_debtors", {"period": period_phrase(raw)} if _has(low, " за ") else {}
     if _has(low, "сверь", "сверк", "кто кому"):

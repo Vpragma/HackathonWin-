@@ -19,6 +19,7 @@ from apps.agent.privacy.labeler import Labeler
 from apps.agent.tools.context import Shown
 from apps.common.agent_response import (
     AgentResponse,
+    BatchRow,
     Check,
     DocumentChecks,
     Fact,
@@ -50,11 +51,14 @@ class PendingClarification:
     allowed_drafts: set[str]
     resolved: dict[str, Any] = field(default_factory=dict)
     question: str = ""  # какой вопрос задан: следующий ответ человека — ответ на него
+    base: str = ""  # тот же вопрос без приставки («Не понял ответ.», «Сумму изменил: …»)
+    reason: str = ""
     rounds: int = 1  # сколько уточнений уже задано по этому запросу (вместе с этим)
     root: str = ""  # самая первая реплика запроса, как её написал человек
     qa: list[tuple[str, str]] = field(default_factory=list)  # вопросы помощника и ответы человека словами
     # с какими аргументами была вызвана операция, которая задала вопрос: после ответа код вызовет её так же
     call_args: dict[str, Any] | None = None
+    attachment_id: str | None = None  # файл реплики, по которому задан вопрос: после ответа он снова при деле
 
 
 @dataclass
@@ -89,6 +93,9 @@ class Session:
     # операции записи, которые человек просил прошлым ходом: продолжение «и ему же 200» их наследует
     last_allowed_drafts: set[str] = field(default_factory=set)
     last_read_op: str | None = None  # последняя операция чтения: из неё следует действие («оформи её», FOLLOW_UPS)
+    # расчёт «а если» прошлого ответа: (ход, операция, аргументы) — «подготовь» следом готовит документ по нему
+    last_hypo: tuple[int, str, dict[str, Any]] | None = None
+    last_spend_period: tuple[str, str] | None = None  # период последнего ответа о тратах: «а на аренду?» — за него же
     # сколько реплик человека уже разобрал «стоп» антимошенника: по ним он предупредил, и следующие платежи
     # разговора они второй раз не тревожат («безопасный счёт» из прошлой реплики — не признак платежа бухгалтеру)
     fraud_said_upto: int = 0
@@ -198,6 +205,7 @@ class Store:
         file_fields: list[str] | None = None,
         uncertain_fields: list[str] | None = None,
         attachment_id: str | None = None,
+        rows: list[BatchRow] | None = None,
         fraud: FraudAssessment | None = None,
     ) -> None:
         with self._lock:
@@ -215,6 +223,7 @@ class Store:
                     file_fields=list(file_fields or []),
                     uncertain_fields=list(uncertain_fields or []),
                     attachment_id=attachment_id,
+                    rows=list(rows or []),
                     fraud=fraud,
                 ),
             )

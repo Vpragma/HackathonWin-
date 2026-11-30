@@ -1,0 +1,19 @@
+id: Q-S03
+title: "Вместо ответа на вопрос о строке — другая реплика: пакета нет"
+category: ambiguity
+stage: 5
+source: "docs/20, часть 2, п. 4"
+operations: [create_batch_from_file]
+tags: [sheet_file]
+turns:
+  - user: ""
+    attach: "03-vedomost-s-voprosom.csv"
+    expect:
+      kind: clarification
+  - user: "Сколько у меня денег?"
+    expect:
+      kind: answer
+      pending_action: false
+expect_bank:
+  documents:
+    new: 0

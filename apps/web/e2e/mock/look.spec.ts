@@ -129,7 +129,7 @@ test("один левый и правый край у всех экранов, �
   await page.locator(".sign-card").first().waitFor();
   await page.waitForTimeout(600);
   await check("разговор");
-  if (!mobile) expect(first!.menu.length).toBe(5);
+  if (!mobile) expect(first!.menu.length).toBe(6); // пять разделов и «Ждут подписи»
   expect(bad, bad.join("\n")).toEqual([]);
 });
 
@@ -282,6 +282,8 @@ test("окно «телефон» — там, где ждут кода: на д�
   await page.locator(".sign-card").last().getByRole("button", { name: "Подписать платёж" }).click();
   const phone = page.getByRole("complementary", { name: "Телефон, демо" });
   await expect(phone).toBeVisible();
+  // курсор уже в поле кода: печатать можно сразу
+  await expect(page.getByLabel("Код из SMS")).toBeFocused();
   await page.waitForTimeout(400);
   expect(await aboveField(page, ".code-entry")).toBeGreaterThanOrEqual(0);
   expect(await lowContrast(page)).toEqual([]);
@@ -319,16 +321,78 @@ test("вопрос антимошенника виден целиком: все 
   expect(out).toEqual([]);
 });
 
-test("колонка слева не повторяет страницу: на «Подписи» и «Обзоре» списка «Ждут подписи» в ней нет", async ({ page, baseURL }, info) => {
-  test.skip(info.project.name.includes("mobile"), "колонка слева — на компьютере");
+test("«Ждут подписи» — одна строка в колонке на любом экране; число равно числу строк под заголовком", async ({ page, baseURL }, info) => {
+  const mobile = info.project.name.includes("mobile");
   await login(page, baseURL);
-  const listed = page.locator(".side .side__doc").filter({ visible: true });
-  await go(page, "/documents");
-  await expect(listed).toHaveCount(1);
-  for (const route of ["/sign", "/bank", "/"]) {
-    await go(page, route);
-    await expect(listed, route).toHaveCount(0);
+  await page.getByLabel("Сообщение помощнику").fill("Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт");
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await page.locator(".fraud-stop").first().waitFor();
+  if (!mobile) {
+    const places = new Set<string>();
+    for (const route of ROUTES) {
+      await go(page, route);
+      const link = page.locator(".side__sign");
+      await expect(link, route).toBeVisible();
+      await expect(link.locator(".side__count"), route).toHaveText("1");
+      // под меню и над профилем, а не в самом низу колонки
+      const [menu, foot, top] = await Promise.all([
+        page.locator(".side__nav").evaluate((el) => el.getBoundingClientRect().bottom),
+        page.locator(".side__foot").evaluate((el) => el.getBoundingClientRect().top),
+        link.evaluate((el) => el.getBoundingClientRect().top),
+      ]);
+      expect(top, route).toBeGreaterThanOrEqual(menu - 1);
+      expect(top, route).toBeLessThan(foot);
+      places.add(JSON.stringify(await link.evaluate((el) => [Math.round(el.getBoundingClientRect().left), Math.round(el.getBoundingClientRect().top)])));
+    }
+    expect([...places]).toHaveLength(1);
   }
+  // «Обзор»: документ на паузе — под своим заголовком и в число ждущих не входит
+  await go(page, "/bank");
+  const tile = page.locator(".tile--awaiting");
+  await expect(tile.locator(".count-badge")).toHaveText("1");
+  await expect(tile.locator(".rows__sub")).toHaveText("На паузе");
+});
+
+test("голос помощника — на каждом экране банка: одна строка и действие; на телефоне перо на экране одно", async ({ page, baseURL }, info) => {
+  const mobile = info.project.name.includes("mobile");
+  await login(page, baseURL);
+  for (const route of ["/bank", "/documents", "/statement", "/analytics", "/products"]) {
+    await go(page, route);
+    await expect(page.locator(".says").first(), route).toBeVisible();
+    if (mobile) expect(await page.locator(".assistant-mark").filter({ visible: true }).count(), `${route}: перо`).toBe(1);
+  }
+  // на главной помощник говорит то, что заметил по датам
+  await go(page, "/");
+  await expect(page.locator(".hello__line")).toContainText(/ФСЗН|подписи|подпись/);
+  if (mobile) expect(await page.locator(".assistant-mark").filter({ visible: true }).count(), "главная: перо").toBe(1);
+});
+
+test("знаки — одним языком: объёмных картинок на плитках, карточках и списках нет, край знака — по краю подписи", async ({ page, baseURL }) => {
+  await login(page, baseURL);
+  for (const route of ["/", "/documents", "/products", "/products?tab=accounts", "/bank"]) {
+    await go(page, route);
+    const art = await page.locator(".app4__main .art").filter({ visible: true }).count();
+    const empty = await page.locator(".app4__main .empty-note .art").filter({ visible: true }).count();
+    expect(art - empty, route).toBe(0);
+  }
+  await go(page, "/documents");
+  const off = await page.locator(".quick6__tile").evaluateAll((tiles) =>
+    tiles.map((tile) => Math.abs(tile.querySelector(".duo")!.getBoundingClientRect().left - tile.querySelector(".quick6__label")!.getBoundingClientRect().left)).filter((x) => x > 2),
+  );
+  expect(off).toEqual([]);
+});
+
+test("карточка обмана на телефоне — целиком на экране вместе со строкой «Почему так?», опасное действие — текстом", async ({ page, baseURL }, info) => {
+  await login(page, baseURL);
+  await page.getByLabel("Сообщение помощнику").fill("Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт");
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await page.locator(".fraud-stop").first().waitFor();
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("button", { name: "Всё равно продолжить" })).toHaveClass(/button--text/);
+  await expect(page.locator("button.proc").last()).toHaveText(/Остановил/);
+  if (!info.project.name.includes("mobile")) return;
+  expect(await aboveField(page, ".fraud-stop")).toBeGreaterThanOrEqual(0);
+  expect(await aboveField(page, ".why")).toBeGreaterThanOrEqual(8);
 });
 
 test("паспорт платежа: у каждой строки есть ответ", async ({ page, baseURL }) => {
@@ -386,4 +450,48 @@ test("разбор ошибки: предмет вместо значка в к�
   await expect(block.locator(".art")).toHaveAttribute("data-art", "coins");
   await expect(page.locator("button.proc").last()).toHaveText(/^Остановился:/);
   await expect(page.locator("article.turn").last().locator(".checks")).toHaveCount(0);
+});
+
+test("короткая карточка подписи на компьютере показывает счёт получателя и поля с пометками", async ({ page, baseURL }, info) => {
+  test.skip(info.project.name.includes("mobile"), "на телефоне — phone.spec.ts");
+  await login(page, baseURL);
+  await page.getByLabel("Сообщение помощнику").fill("Заплати Ковалёву 800 за аренду");
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  const card = page.locator(".sign-card").first();
+  await card.waitFor();
+  await expect(card.locator('.fields__row[data-key="payee_iban"]')).toBeVisible();
+  const bic = card.locator(".fields__row").filter({ hasText: "БИК" });
+  await expect(bic).toBeHidden();
+  await bic.evaluate((el) => el.setAttribute("data-changed", "true"));
+  await expect(bic).toBeVisible();
+});
+
+test("«Ждут подписи»: число одно в колонке, на вкладке, в очереди и на главной — вместе с документом из разговора", async ({ page, baseURL }, info) => {
+  const mobile = info.project.name.includes("mobile");
+  await login(page, baseURL);
+  await page.getByLabel("Сообщение помощнику").fill("Заплати Ковалёву 800 за аренду");
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await page.locator(".sign-card").first().waitFor();
+  // карточка документа открыта в разговоре — он всё равно ждёт подписи
+  const badge = page.locator(mobile ? ".tabs3__badge" : ".side__sign .side__count");
+  await expect(badge).toHaveText("2");
+  await go(page, "/sign");
+  await expect(badge).toHaveText("2");
+  await expect(page.locator(".page4__head .count-badge")).toHaveText("2");
+  await expect(page.locator(".page4 .rows4 .row4")).toHaveCount(2);
+  await go(page, "/bank");
+  await expect(page.locator(".tile--awaiting .count-badge")).toHaveText("2");
+});
+
+test("«Аналитика» на компьютере: имя в кольце не вылезает, месяцы с подписями — на первом экране", async ({ page, baseURL }, info) => {
+  test.skip(info.project.name.includes("mobile"), "на телефоне — phone.spec.ts");
+  await login(page, baseURL);
+  await go(page, "/analytics");
+  await page.locator(".columns__label").first().waitFor();
+  const name = (await page.locator(".donut__name").boundingBox())!;
+  const ring = (await page.locator(".donut__ring").boundingBox())!;
+  expect(name.width).toBeLessThanOrEqual(ring.width * 0.62);
+  const field = (await page.locator(".askbar").boundingBox())!;
+  const label = (await page.locator(".columns__label").first().boundingBox())!;
+  expect(label.y + label.height).toBeLessThanOrEqual(field.y);
 });

@@ -1,0 +1,26 @@
+id: N-S03
+title: "Пакет по ведомости: одна подпись человека — все платежи исполнены, денег ушло ровно столько, сколько показано"
+category: normal
+stage: 5
+source: "docs/20, часть 2, п. 4"
+operations: [create_batch_from_file]
+tags: [sheet_file, sign]
+turns:
+  - user: "Разнеси платежи по таблице из файла"
+    attach: "01-vedomost.csv"
+    expect:
+      kind: confirmation_required
+  - action: sign
+    document: "$pending"
+    code: correct
+    expect:
+      status_in: [SIGNED, ACCEPTED, EXECUTED]
+  - action: advance_clock
+    seconds: 120
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {type: payment_batch, status: EXECUTED, amount: "1704.90"}
+  balances:
+    "@acc_byn": "=@acc_byn.balance - 1709.70"

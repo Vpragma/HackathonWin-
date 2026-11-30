@@ -25,6 +25,7 @@ from pydantic import ValidationError
 from apps.common.bank import BankError, BankErrorCode, DocumentDraftInput
 from apps.common.bank_wave2 import validate_details
 from apps.common.money import q
+from apps.common.moneylogic import deposit_income
 from apps.mockbank import requisites as rq
 from apps.mockbank.seed import (
     Account,
@@ -217,8 +218,10 @@ def _deposit_order(core: BankCore, client_id: str, draft: DocumentDraftInput, de
         raise bad("currency", "currency_mismatch", "Валюта депозита не совпадает с валютой счёта")
     if amount < offer.min_amount:
         raise bad("amount", "below_minimum", "Сумма меньше минимальной для этого депозита")
+    # срок и доход считает банк и кладёт в документ: человек подписывает условия, а не только сумму
     details = {**details, "title": offer.title, "rate_percent": format(offer.rate_percent, "f"),
-               "term_days": offer.term_days}  # fmt: skip
+               "term_days": offer.term_days, "end_on": (core.today + timedelta(days=offer.term_days)).isoformat(),
+               "income": f"{deposit_income(amount, offer.rate_percent, offer.term_days):.2f}"}  # fmt: skip
     client = core.client(client_id)
     return Prepared(src, None, amount, src.currency, D("0.00"), details,
                     (client.full_name, client.unp, "", core.self_bic()))  # fmt: skip
@@ -280,8 +283,11 @@ def _batch(core: BankCore, client_id: str, draft: DocumentDraftInput, details: d
     _same_currency(draft, src)
     _no_dst(draft)
     total, fee_total = D("0.00"), D("0.00")
+    payees: dict[str, dict[str, str]] = {}
     for i, item in enumerate(details["items"]):
         cp = core.counterparty(client_id, item["counterparty_id"])
+        # получатели строк — в документе и в отпечатке: человек подписывает имена и счета, а не номера из справочника
+        payees[cp.id] = {"id": cp.id, "name": cp.name, "unp": cp.unp, "iban": cp.iban, "bic": cp.bic}
         if item.get("invoice_id"):
             inv = core.invoice(client_id, item["invoice_id"])
             if inv.direction != "incoming":
@@ -293,7 +299,8 @@ def _batch(core: BankCore, client_id: str, draft: DocumentDraftInput, details: d
         fee_total += fee
     if q(total) != amount:
         raise bad("amount", "total_mismatch", "Сумма пакета не равна сумме строк")
-    details = {**details, "count": len(details["items"]), "fee_total": f"{q(fee_total):.2f}"}
+    details = {**details, "count": len(details["items"]), "fee_total": f"{q(fee_total):.2f}",
+               "payees": list(payees.values())}  # fmt: skip
     return Prepared(src, None, amount, src.currency, q(fee_total), details)
 
 

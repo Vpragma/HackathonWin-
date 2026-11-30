@@ -16,7 +16,7 @@ from typing import Any, Literal
 from apps.agent.gateway.journaled import JournaledGateway
 from apps.agent.obs.journal import TraceLog
 from apps.agent.privacy.labeler import Labeler
-from apps.common.agent_response import Assumption, Check, ErrorInfo, Fact, Option, ResponseView
+from apps.common.agent_response import Assumption, BatchRow, Check, ErrorInfo, Fact, Option, ResponseView
 from apps.common.bank import Document
 from apps.common.clock import Clock
 from apps.common.money import Currency, format_amount, format_date, format_money, q
@@ -160,6 +160,12 @@ class SessionView:
     unsure_amount: Any | None = None
     # строки прошлого ответа: то, что человек видел
     shown: list[Shown] = field(default_factory=list)
+    # операцию зовёт чужая программа: что отменить, она называет сама (apps/agent/tools/ops/cancel_target.py)
+    direct: bool = False
+    # единственный документ, подготовленный прошлым ходом: «отмени» сразу после карточки — о нём
+    just_prepared: str | None = None
+    # документ, который поправка заменяет новым: его отменяет код, а не слова просьбы
+    replacing: str | None = None
 
 
 @dataclass
@@ -188,6 +194,7 @@ class OpResult:
     # распознавание не уверено (карточка выделяет их, человек смотрит сам)
     file_fields: list[str] = field(default_factory=list)
     uncertain_fields: list[str] = field(default_factory=list)
+    rows: list[BatchRow] = field(default_factory=list)  # строки ведомости для карточки пакета: вошло и нет, почему
 
 
 @dataclass
