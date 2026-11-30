@@ -545,3 +545,10 @@ a.p7-line { width: 100%; }
 /* имя получателя целиком: смысл бывает в конце */
 .p7-paperlink b { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.2; }
 .p7-paperlink small { white-space: normal; }
+
+/* подпись с клавиатурой: шапки нет — и места под неё нет, всё до клавиатуры отдано SMS и листу */
+@media (max-width: 1023px) {
+  :root[data-keyboard="true"] .app4:has(.code-entry) {
+    grid-template-rows: env(safe-area-inset-top) auto minmax(0, 1fr);
+  }
+}
