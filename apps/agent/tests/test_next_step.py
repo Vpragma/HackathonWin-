@@ -9,6 +9,10 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
+
+from apps.agent.admin.tests.test_button_chains import Talk
+from apps.agent.admin.tests.test_button_chains_b import SiteB
 
 UI = json.loads((Path(__file__).resolve().parents[3] / "texts" / "ui.ru.json").read_text(encoding="utf-8"))
 REPLIES = UI["v6"]["replies"]
@@ -56,3 +60,26 @@ def test_every_suggestion_is_understood_without_a_model(svc, phrase):
     answer = svc.chat(phrase)
     assert answer["kind"] in ("answer", "confirmation_required"), (phrase, answer["kind"], answer["summary"])
     assert answer["steps"], (phrase, answer["summary"])
+
+
+# --- настоящие банки, гость сайта ---------------------------------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def both(tmp_path_factory):
+    site = SiteB(tmp_path_factory.mktemp("next"))
+    site.bank_a = TestClient(site.banks["a"])
+    with site.client:
+        yield site
+
+
+@pytest.mark.parametrize("bank", ["a", "b"])
+def test_tax_button_works_in_both_banks(both, bank):
+    got = (both.bank_a if bank == "a" else both.bank_client).post("/v1/auth/guest-login", json={}).json()
+    talk = Talk(both, got["access_token"], bank="b" if bank == "b" else "")
+    asked = talk.send("Какие налоги платить?")
+    buttons = from_answer(asked)
+    assert buttons, asked["summary"]
+    done = talk.send(buttons[0])
+    assert done["kind"] == "confirmation_required", (buttons[0], done["summary"], done.get("error"))
+    assert [s["operation"] for s in done["steps"]] == ["create_budget_payment"]
+    amount = buttons[0].split(" на ", 1)[1].split(" до ")[0]
+    assert amount in done["summary"].replace("\u00a0", " "), (buttons[0], done["summary"])
