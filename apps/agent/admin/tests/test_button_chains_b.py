@@ -14,7 +14,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from apps.agent.admin.tests.test_button_chains import Talk, number
+from apps.agent.admin.tests.test_button_chains import Talk, in_the_queue, number
 from apps.agent.app import create_app as create_agent
 from apps.common.clock import FixedClock
 from apps.common.settings import load_settings
@@ -71,7 +71,7 @@ KINDS = [
     ("отмени документ № 999999", "show_all", "clarification"), ("статус платежа 156", "show_all", "clarification"),
     ("Покажи реквизиты Ромашки", "show_all", "clarification"), ("заплати иванову 200 за ремонт", "show_all", "clarification"),
     ("заплати иванову 200 за ремонт", "rephrase", "answer"),
-    ("отмени платёж № 26110011", "new_payment", "answer"), ("отмени платёж № 26110011", "operator", "confirmation_required"),
+    ("отмени платёж № 26110011", "new_payment", "answer"), ("отмени платёж № 26110011", "operator", "answer"),
     ("закинь налог в имнс", "o1", "confirmation_required"), ("отправь 100 руб в фсзн", "o2", "confirmation_required"),
     ("Сколько я потратил в последнем месяце?", "o2", "answer"), ("перейди на пакет подешевле", "o1", "confirmation_required"),
     ("повтори платёж", "o1", "confirmation_required"), ("удали черновик", "o1", "answer"),
@@ -87,6 +87,8 @@ def test_every_kind_of_button_in_bank_b(site, case, stream):
     done = talk.press(what)
     assert done["kind"] == kind, (done["summary"], done["error"])
     assert bool(done["pending_actions"]) is (kind == "confirmation_required")
+    if what == "operator":
+        in_the_queue(talk, done)
 
 
 @STREAM

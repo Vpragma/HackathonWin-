@@ -433,6 +433,14 @@ def test_missing_field_is_one_question_with_options(guest, said, question):
     assert asked["kind"] == "clarification" and question in asked["summary"] and [o for o in asked["options"] if o["id"] != "other"], (asked["kind"], asked["summary"])
 
 
+@pytest.mark.parametrize("said", ["выставь счёт Пупкинзону 300 за доски", "выстави Пупкинзону счёт на 300 за доски", "выстави счёт для Пупкинзона на 300 за доски"])
+def test_unknown_name_is_told_and_not_skipped(guest, said):
+    """Имя названо, но в справочнике его нет: «не нашёл», а не «кому выставить?», будто имени не было."""
+    had = guest.waiting()
+    done = guest.send(said)
+    assert done["kind"] == "error" and "упкинзон" in done["error"]["what"] and guest.waiting() == had, (done["kind"], done["summary"])
+
+
 def test_whose_requisites_is_answered(guest):
     guest.send("покажи реквизиты получателя")
     done = guest.send(PAYEE[guest.name])

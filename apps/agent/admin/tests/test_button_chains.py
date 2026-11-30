@@ -70,6 +70,12 @@ def talk(site):
     return Talk(site, site.guest()["access_token"])
 
 
+def in_the_queue(talk: Talk, done: dict) -> None:
+    """Сотрудника позвали на деле: разговор стоит в очереди пульта, документа не появилось (круг 2, п. 60)."""
+    queue = [h for h in talk.site.client.app.state.admin.handoffs.items() if h.session_id == talk.sid]
+    assert [h.status for h in queue] == ["waiting"] and "Позвал сотрудника" in done["summary"] and not done["pending_actions"], (queue, done["summary"])
+
+
 def number(a: dict) -> str:
     (card,) = a["pending_actions"]
     return card["document_number"]
@@ -301,7 +307,7 @@ WORDS = [
     ("заплати ковалёву 100000 за аренду", "отменить", "answer", "ничего не делаю"),
     ("заплати ковалёву 100000 за аренду", "Подготовить платёж на 4 870,40 BYN", "confirmation_required", "4 870,40"),
     ("заплати ковалёву 100000 за аренду", "выбрать другой счёт", "answer", "Другого счёта"),
-    ("заплати ковалёву 100000 за аренду", "позвать оператора", "confirmation_required", "Позвал сотрудника"),
+    ("заплати ковалёву 100000 за аренду", "позвать оператора", "answer", "Позвал сотрудника"),
     ("заплати иванову 200 за ремонт", "показать список", "clarification", "Кого выбрать"),
     ("заплати иванову 200 за ремонт", "покажи весь список", "clarification", "Кого выбрать"),
     ("заплати ковалёву 100000 за аренду", "не надо", "answer", "ничего не делаю"),
@@ -317,6 +323,8 @@ def test_words_of_a_button_work_without_buttons(site, said, words, kind, has):
     talk.send(said)
     done = talk.send(words)
     assert done["kind"] == kind and has in done["summary"].replace("\xa0", " "), done["summary"]
+    if has == "Позвал сотрудника":
+        in_the_queue(talk, done)
 
 
 def test_words_of_a_button_mean_the_button_only_right_under_it(site):
