@@ -686,12 +686,14 @@
 
 /* цифры: в строках и на карточках — обычные (табличные рвали «1 251,20» и «25.11»), в таблицах — столбиком */
 .app4 .num,
+.app4 .amount,
 .stand .num {
   font-variant-numeric: lining-nums proportional-nums;
   font-feature-settings: "lnum" 1;
 }
 
 .app4 table .num,
+.app4 table .amount,
 .app4 .phone__code,
 .app4 .code-entry__input {
   font-variant-numeric: lining-nums tabular-nums;
@@ -992,6 +994,15 @@ textarea.composer__input,
   line-height: 1.3;
   text-align: left;
   cursor: pointer;
+}
+
+/* остановился на шаге — тем же цветом, что предупреждения */
+.proc[data-state="failed"] {
+  min-height: 32px;
+  padding-block: 4px;
+  border-radius: 16px;
+  background: var(--color-warn-surface);
+  color: var(--color-warn);
 }
 
 .proc:hover:not(:disabled) {
@@ -1536,6 +1547,11 @@ textarea.composer__input,
   margin-left: calc(-1 * var(--space-3));
 }
 
+/* пока ждут код, подсказок следующего шага нет: человек занят кодом */
+.turn:has(.code-entry) .replies {
+  display: none;
+}
+
 /* оба действия здесь безобидны: ни одно не красное */
 .code-entry .sign-card__secondary > .button--text,
 .code-entry .sign-card__secondary > button:last-child:not(:first-child) {
@@ -1593,13 +1609,17 @@ input.code-entry__input:focus-visible {
   }
 
   .code-entry .sign-card__secondary {
+    flex-wrap: nowrap;
     justify-content: space-between;
+    gap: 0;
     margin-inline: calc(-1 * var(--space-2));
   }
 
-  .code-entry .sign-card__secondary > .button--text {
+  .code-entry .sign-card__secondary > .button--text,
+  .code-entry .sign-card__secondary > button:last-child:not(:first-child) {
     flex: none;
     padding: 0 var(--space-2);
+    font-size: 0.9375rem;
   }
 }
 
@@ -1695,8 +1715,8 @@ input.code-entry__input:focus-visible {
     right: 0;
     bottom: 100%;
     left: 0;
-    height: 12px;
-    background: linear-gradient(to top, var(--color-surface), transparent);
+    height: 20px;
+    background: linear-gradient(to top, var(--color-surface) 20%, transparent);
     content: "";
     pointer-events: none;
   }
@@ -1913,7 +1933,7 @@ input.code-entry__input:focus-visible {
   }
 
   .fraud-stop__actions {
-    flex-direction: column;
+    flex-flow: column nowrap;
     align-items: stretch;
   }
 
