@@ -678,6 +678,7 @@
       "question": "Сколько перевести получателю {counterparty}?",
       "why": "В запросе нет суммы, а угадывать её я не буду.",
       "option_last": "{amount} — как в прошлый раз, {date}",
+      "option_usual": "{amount} — обычная сумма этому получателю",
       "option_invoice": "{amount} — по счёту № {invoice_number}",
       "option_other": "Другая сумма",
       "question_purpose": "Сколько и за что перевести получателю {counterparty}?",
@@ -837,6 +838,7 @@
     "again": "Не понял ответ. {question}",
     "again_wait": "Хорошо, не тороплю. Когда будете готовы: {question}",
     "again_unknown": "Можно выбрать вариант ниже или сказать своими словами. {question}",
+    "second_failed": "На второй вопрос из этой фразы ответить не получилось — спросите отдельно.",
     "again_rude": "Понимаю, что раздражаю. Чтобы закончить, нужно одно. {question}",
     "amount_changed": "Сумму изменил: {amount}."
   },
