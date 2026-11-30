@@ -312,6 +312,11 @@ test("вопрос антимошенника виден целиком: все 
   await page.getByRole("button", { name: "Всё равно продолжить" }).click();
   await page.waitForTimeout(400);
   expect(await aboveField(page, ".fraud-stop__question")).toBeGreaterThanOrEqual(0);
+  const out = await page.locator(".fraud-stop").last().evaluate((card) => {
+    const box = card.getBoundingClientRect();
+    return Array.from(card.querySelectorAll(".button")).filter((b) => b.getBoundingClientRect().right > box.right || b.getBoundingClientRect().left < box.left).map((b) => b.textContent);
+  });
+  expect(out).toEqual([]);
 });
 
 test("колонка слева не повторяет страницу: на «Подписи» и «Обзоре» списка «Ждут подписи» в ней нет", async ({ page, baseURL }, info) => {
@@ -355,4 +360,30 @@ test("журнал запроса: имена операций не рвутся
   expect(broken).toEqual([]);
   const rows = await page.locator(".journal__tools .segments__item").evaluateAll((items) => new Set(items.map((el) => Math.round(el.getBoundingClientRect().top))).size);
   expect(rows).toBe(1);
+});
+
+test("очередь подписи: «Подписать» на экране без прокрутки", async ({ page, baseURL }) => {
+  await login(page, baseURL);
+  await page.getByLabel("Сообщение помощнику").fill("Заплати Ковалёву 800 за аренду");
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await page.locator(".sign-card").first().waitFor();
+  await go(page, "/sign");
+  const sign = page.locator(".page4__card").getByRole("button", { name: "Подписать платёж" });
+  await expect(sign).toBeVisible();
+  const free = await sign.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const field = document.querySelector(".askbar")!.getBoundingClientRect();
+    return Math.round(field.top - r.bottom);
+  });
+  expect(free).toBeGreaterThanOrEqual(0);
+});
+
+test("разбор ошибки: предмет вместо значка в круге, шаг остановки — коротко, проверка не повторяется", async ({ page, baseURL }) => {
+  await login(page, baseURL);
+  await page.getByLabel("Сообщение помощнику").fill("Заплати Ковалёву 9000 за аренду");
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  const block = page.locator(".error-block");
+  await expect(block.locator(".art")).toHaveAttribute("data-art", "coins");
+  await expect(page.locator("button.proc").last()).toHaveText(/^Остановился:/);
+  await expect(page.locator("article.turn").last().locator(".checks")).toHaveCount(0);
 });

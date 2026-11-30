@@ -133,7 +133,8 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
 
           {answer ? (
             <>
-              {!pending && !answer.view ? <ChecksList checks={(answer.checks ?? []).filter((c) => c.result !== "passed")} /> : null}
+              {/* разбор ошибки уже назвал непройденную проверку: второй раз — только в «Почему так?» */}
+              {!pending && !answer.view && !answer.error ? <ChecksList checks={(answer.checks ?? []).filter((c) => c.result !== "passed")} /> : null}
               <Assumptions answer={answer} />
               {turn.phase === "done" ? (
                 <footer className="turn__foot">
