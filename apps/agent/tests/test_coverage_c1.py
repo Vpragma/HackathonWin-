@@ -406,6 +406,11 @@ def test_absent_credit_in_transliteration(shared: Stand) -> None:
     assert reply.kind == "answer" and "кредитов нет" in reply.text, reply.text
 
 
+def test_named_iban_in_latin_is_not_asked_again(shared: Stand) -> None:
+    reply = shared.say("b", "zdravstvuyte. nuzhno dobavit poluchatelya v spisok: OOO «Romashka-Plyus», UNP 193006630, schet BY48XUCB30120000077000004431")
+    assert "Пришлите название" not in reply.text, reply.text
+
+
 def test_reconciliation_without_a_name_asks_with_whom(shared: Stand) -> None:
     reply = shared.say("b", "Здравствуйте. Мне нужно сверить расчёты по одному из моих получателей за этот год. Переводы я делал регулярно, но хочу убедиться, что все суммы совпадают.")
     assert reply.kind == "clarification" and "платим" not in reply.text, reply.text
