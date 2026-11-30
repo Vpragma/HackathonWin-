@@ -148,8 +148,10 @@ async def test_people_reach_the_model_only_as_labels(monkeypatch) -> None:
                     session=SessionView(), step_id="s1", session_id="ses", turn=1, trace_id="tr")  # fmt: skip
     result = await scope["list_my_staff"](ctx, scope["ListMyStaffInput"]())
     people = [e.name for e in await gw.list_employees()]
-    assert people and all(any(name in line for line in [*result.summary_lines, *result.view.more_text]) for name in people)
-    assert not any(name in json.dumps(result.data_for_model, ensure_ascii=False) for name in people)
+    shown = " ".join([*result.summary_lines, *result.view.more_text])
+    sent = json.dumps(result.data_for_model, ensure_ascii=False)
+    assert people and all(name in shown for name in people)
+    assert not any(name in sent for name in people) and "ЛИЦО_1" in sent
 
 
 # --- правки общих файлов обратимы ---------------------------------------------------------------------------

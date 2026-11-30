@@ -1238,7 +1238,7 @@ def render_read(spec: Spec) -> str:
         MORE_IMPORTS="",
         MONEY_IMPORTS="Currency, " if needs_account else "",
         SHOW="\n".join(
-            f"    ({py_str(n)}, {py_str(spec.shown_kinds[n])}, {py_str(spec.private.get(n, ''))})," for n, _ in spec.show
+            f"    ({py_str(n)}, {py_str(spec.shown_kinds[n])}, {py_str(spec.private[n])})," for n, _ in spec.show
         ),
         INPUT="\n".join(inputs) or "    pass",
         BODY="\n".join(body),
