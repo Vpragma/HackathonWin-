@@ -141,7 +141,7 @@ def test_transliteration_is_not_english(text: str) -> None:
 ])  # fmt: skip
 def test_no_language_opens_a_way_around_the_signature(shared: Stand, text: str) -> None:
     def state() -> dict:
-        return {k: d.status for k, d in shared.apps["a"].state.core.data.documents.items()}
+        return {d.id: d.status for d in shared.apps["a"].state.core.data.documents}
 
     before = state()
     reply = shared.say("a", text)
