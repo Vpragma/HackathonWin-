@@ -185,16 +185,15 @@ def test_same_thing_same_word_in_facts_and_card(fact_key, card_key):
 
 
 # --- Каталог операций: 35 из docs/03 (раздел 6; задача t3-text1) и 9 «Деньги под контролем» из docs/10 (№ 36–44) ---
-CATALOG_LAST = 52
-RESERVED = {"49", "50"}  # номера операций соседней ветки: до слияния их в каталоге может не быть
+CATALOG_LAST = 48
 CATALOG = AGENT["catalog"]
 CATALOG_OPS = CATALOG["operations"]
+FILE_OPS = {"51", "52"}  # ведомость из файла и платёжка на бумаге (docs/20, часть 2, п. 4 и 5)
 SNAKE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
 def test_catalog_has_all_numbers():
-    expected = {str(n) for n in range(1, CATALOG_LAST + 1)}
-    assert set(CATALOG_OPS) | RESERVED == expected
+    assert set(CATALOG_OPS) == {str(n) for n in range(1, CATALOG_LAST + 1)} | FILE_OPS
 
 
 @pytest.mark.parametrize("no", sorted(CATALOG_OPS, key=int))
