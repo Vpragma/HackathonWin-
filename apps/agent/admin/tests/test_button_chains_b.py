@@ -89,6 +89,17 @@ def test_every_kind_of_button_in_bank_b(site, case, stream):
     assert bool(done["pending_actions"]) is (kind == "confirmation_required")
 
 
+@STREAM
+def test_guest_of_bank_b_moves_money_to_own_card_in_three_turns(site, stream):
+    """Снимок 7 проверяющих, банк Б: «скинь мне денег» → «100» — перевод себе на личную карту, а не «ничего не нашёл»."""
+    talk = site.talk(stream)
+    assert talk.send("скинь мне денег")["kind"] == "clarification"
+    done = talk.send("100")
+    assert done["kind"] == "confirmation_required" and "личную карту" in done["summary"], (done["summary"], done["error"])
+    doc = site.document(done)
+    assert str(doc.amount) == "100.00" and doc.payee_name.startswith("Гость ") and "Жданович" not in str(done)
+
+
 # --- код назначения ---------------------------------------------------------------------------------------------------
 @STREAM
 @pytest.mark.parametrize(("option", "code"), [("o1", "2101"), ("o2", "2203"), ("o3", "2305"), ("o4", "2407"), ("o5", "2609")])
