@@ -98,7 +98,8 @@ def known(run: Run) -> None:
     if "change_overdraft" in run.allowed_drafts:
         # «подними овердрафт до 5 000» — лимит счёта, а не платёж на 5 000 и не лимит карты
         run.allowed_drafts = {"change_overdraft"}
-        said = intent.user_amounts(run.message)
+        # речь о деньгах, поэтому «четыре тысячи» — сумма, хотя слова «рублей» нет
+        said = intent.user_amounts(intent.normalize_money(run.raw_message or run.message, about_money=True)[0])
         args: dict[str, Any] = {"new_limit": f"{said[0]:.2f}"} if len(said) == 1 else {}
         if not said and OVERDRAFT_OFF_RE.search(low):
             args = {"off": True}

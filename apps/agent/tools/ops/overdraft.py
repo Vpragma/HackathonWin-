@@ -22,11 +22,24 @@ from apps.common.bank_caps import Overdraft
 from apps.common.money import format_date
 from apps.common.operations import RiskClass
 
+# «подними на 1 000», «на тысячу меньше» — прибавка к нынешнему лимиту, а не новый лимит
+MORE_RE = re.compile(r"(?<![а-я])(?:подним|увелич|добав|прибав|расшир|павялич|больше|выше)\w*")
+LESS_RE = re.compile(r"(?<![а-я])(?:уменьш|сниз|убав|сократ|зменш|меньше|ниже)\w*")
+BY_RE = re.compile(
+    r"(?<![а-я])на\s+(?:еще\s+)?(?:\d|тысяч|тыщ|сотн|пятьсот|двест|трист|четырест|полторы|две\s|три\s|пять\s)"
+)
 OFF_RE = re.compile(r"(?<![а-яё])(отключ\w*|выключ\w*|убер\w*|убрать|закр(?:ой|ыть|ойте)\w*|отказ\w*|адключ\w*)")
 
 
 def _percent(value: Decimal) -> str:
     return format(value.normalize(), "f").replace(".", ",")
+
+
+def _step(said: str) -> int:
+    """+1 — прибавить к лимиту, −1 — убавить, 0 — названа сама сумма лимита («до 5 000», «поставь 5 000»)."""
+    if not BY_RE.search(said) or re.search(r"(?<![а-я])до\s+\d", said):
+        return 0
+    return 1 if MORE_RE.search(said) else -1 if LESS_RE.search(said) else 0
 
 
 class OverdraftInput(OpInput):
@@ -107,7 +120,14 @@ async def change_overdraft(ctx: OpContext, args: ChangeOverdraftInput) -> OpResu
         return limit
     values = {"old": money(o.limit, o.currency), "max": money(o.max_limit, o.currency),
               "used": money(o.used, o.currency)}  # fmt: skip
-    if limit is None:
+    step = 0 if off or limit is None else _step(said)
+    if step:
+        by, limit = limit, o.limit + step * limit
+        text = texts.t("overdraft.by", by=money(by, o.currency), old=values["old"],
+                       limit=money(limit, o.currency))  # fmt: skip
+        ctx.facts.money(texts.label("overdraft_by"), by, o.currency, step=ctx.step_id, event=None, source="user")
+        result.summary_lines.append(text)
+    if limit is None or limit < 0:
         return _ask(o, texts.t("overdraft.ask.question", **values), texts.t("overdraft.ask.why", **values))
     if limit > o.max_limit:
         return _ask(o, texts.t("overdraft.ask.too_much", **values), texts.t("overdraft.ask.why", **values))

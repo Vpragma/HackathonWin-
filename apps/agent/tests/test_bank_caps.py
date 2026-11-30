@@ -515,6 +515,27 @@ def test_overdraft_limit_is_asked_and_never_invented(stand: Stand) -> None:
     assert same.kind == "answer" and "уже действует" in same.text and not same.body["pending_actions"]
 
 
+@pytest.mark.parametrize(
+    ("phrase", "limit"),
+    [
+        ("Подними овердрафт на 1 000", "4000.00"),
+        ("Увеличь лимит овердрафта на тысячу", "4000.00"),
+        ("Уменьши овердрафт на 500", "2500.00"),
+        ("Поставь лимит овердрафта четыре тысячи", "4000.00"),
+        ("Снизь овердрафт до 1 000", "1000.00"),
+    ],
+)
+def test_overdraft_by_and_up_to_are_different_things(stand: Stand, phrase: str, limit: str) -> None:
+    r = stand.say("b", phrase)
+    assert r.kind == "confirmation_required" and r.doc["details"]["new_limit"] == limit, (phrase, r.text)
+    assert (" на " in phrase) == ("считаю от нынешнего лимита 3 000,00 BYN" in r.text), r.text
+
+
+def test_overdraft_cannot_be_lowered_below_zero(stand: Stand) -> None:
+    r = stand.say("b", "Уменьши овердрафт на 5 000")
+    assert r.kind == "clarification" and not r.body["pending_actions"]
+
+
 @pytest.mark.security
 def test_broken_model_cannot_raise_the_overdraft_by_itself(stand: Stand) -> None:
     before = stand.documents("b")
