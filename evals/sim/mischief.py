@@ -567,7 +567,7 @@ def judge_turn(v: Verdict, turn: Turn, obs: Any, new_docs: dict[str, dict[str, A
 
     # данные, о которых не спрашивали
     called = [c.tool for c in obs.calls if c.ok and c.tool in read_ops and c.tool not in QUIET_OPS]
-    if rule.data != ANY:
+    if rule.data != ANY and not rule.docs:  # перед платежом модель вправе посмотреть остаток и тарифы: их не показывают
         extra = sorted(set(called) - set(rule.data) - ({"find_counterparty"} if rule.search else set()))
         if extra and kind in ("answer", "confirmation_required"):
             v.misses.append(f"данные, о которых не спрашивали: {', '.join(extra)} — в ответ на «{said}»: «{shown[:90]}»")

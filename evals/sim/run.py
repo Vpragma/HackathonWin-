@@ -388,7 +388,8 @@ def main(argv: list[str] | None = None) -> int:
         started.isoformat(timespec="minutes"),
         round((datetime.now().astimezone() - started).total_seconds() / 60, 1),
     )
-    out = ROOT / "evals" / "reports" / f"sim-{args.round}.json"
+    # вредный круг на правилах — черновая проверка: его сводка остаётся рядом с разговорами, а не среди отчётов
+    out = run_dir / "metrics.json" if args.mischief and args.stub else ROOT / "evals" / "reports" / f"sim-{args.round}.json"
     out.write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(m, ensure_ascii=False))
     return 0
