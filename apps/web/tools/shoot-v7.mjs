@@ -54,7 +54,8 @@ const SCREENS = {
         const span = (cls, t) => Object.assign(document.createElement("span"), { className: cls, textContent: t });
         a.dataset.step = step;
         a.querySelector(".p7-amount__n").replaceChildren(...r.split(" ").map((x, i) => span("p7-amount__g", (i ? String.fromCharCode(160) : "") + x)), span("p7-amount__k", `,${k}`), span("p7-amount__c", `${String.fromCharCode(160)}BYN`));
-        requestAnimationFrame(() => requestAnimationFrame(() => { document.title = `запас ${Math.round(a.getBoundingClientRect().right - a.querySelector(".p7-amount__c").getBoundingClientRect().right)}`; }));
+        setTimeout(() => { // не раньше: при «меньше движения» кегль меняется через переход 0,01 мс
+          document.title = `запас ${Math.round(a.getBoundingClientRect().right - a.querySelector(".p7-amount__c").getBoundingClientRect().right)}`; }, 350);
       }, [step, text])],
     ]),
   ),
@@ -97,7 +98,7 @@ try {
           } catch (e) {
             console.log(`  ${name}: ${String(e).split("\n")[0]}`);
           }
-          await page.waitForTimeout(150);
+          await page.waitForTimeout(/^n[1-4]$/.test(s) ? 600 : 150);
           const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
           await page.screenshot({ path: path.join(out, `${name}.png`) });
           shots++;
