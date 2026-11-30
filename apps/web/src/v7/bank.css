@@ -90,6 +90,7 @@
   transform: translateX(-50%);
 }
 .m7__mark b { display: block; font: inherit; }
+.m7__mark[data-side="end"] { text-align: right; }
 .m7__who { display: block; color: var(--p7-text2); font-size: var(--p7-13); font-weight: 400; line-height: 1.2; }
 .m7__lead { position: absolute; width: 1px; background: var(--p7-text); }
 .m7__mark[data-kind="credit"] b { color: var(--p7-ok); }
