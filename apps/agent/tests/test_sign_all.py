@@ -14,7 +14,8 @@ from fastapi.testclient import TestClient
 from apps.agent import sign_all, texts
 from apps.agent.admin.tests.test_button_chains import Talk
 from apps.agent.admin.tests.test_button_chains_b import SiteB
-from apps.common.bank import Account, Balance
+from apps.common.bank import Account, Balance, FraudHold
+from apps.common.clock import MINSK
 from apps.common.money import format_money
 
 NOW = datetime(2026, 12, 1, 10)
@@ -199,3 +200,29 @@ def test_words_of_the_deed_start_with_the_request_not_with_a_button(both, bank):
     plain = [x.replace(" ", " ") for x in pressed]
     assert got["asked"] == "заплати 300" and [x.replace(" ", " ") for x in got["answers"]] == plain
     assert got["text"].replace(" ", " ") == plain[-1]
+
+
+# --- «Ответьте на вопрос в карточке» — и карточка рядом (А37) ------------------------------------------------------------------
+def test_status_of_an_unsigned_document_opens_its_card(svc):
+    made = svc.chat("Заплати Ковалёву 40 за аренду")["pending_action"]
+    answer = svc.chat(f"что с документом № {made['document_number']}")
+    assert answer["kind"] == "answer" and made["document_number"] in answer["summary"]
+    assert answer["view"]["link_url"] == f"/sign?doc={made['document_id']}"
+    assert answer["view"]["link_label"] == f"Открыть карточку № {made['document_number']}"
+
+
+def test_status_of_a_paused_document_opens_its_card(svc):
+    made = svc.chat("Заплати Ковалёву 40 за аренду")["pending_action"]
+    doc = svc.bank.clients["cl_main"].documents[made["document_id"]]
+    held = FraudHold(signals=["new_payee"], set_at=datetime(2026, 11, 25, 10, tzinfo=MINSK), pause_s=60, seconds_left=60)
+    svc.bank.clients["cl_main"].documents[doc.id] = doc.model_copy(update={"fraud_hold": held})
+    answer = svc.chat(f"что с документом № {made['document_number']}")
+    assert texts.t("doc_status.HOLD.hint") in answer["summary"] + " ".join(answer["view"].get("more_text", []))
+    assert answer["view"]["link_url"] == f"/sign?doc={doc.id}"
+
+
+def test_status_of_a_finished_document_needs_no_card(svc):
+    made = svc.chat("Заплати Ковалёву 40 за аренду")["pending_action"]
+    svc.chat(f"Отмени черновик № {made['document_number']}")
+    answer = svc.chat(f"что с документом № {made['document_number']}")
+    assert answer["kind"] == "answer" and not (answer["view"] or {}).get("link_url")
