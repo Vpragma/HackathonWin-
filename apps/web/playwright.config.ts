@@ -51,6 +51,10 @@ const services: Record<string, string> = {
   HW_BANK_SERVICE_KEY: process.env.HW_BANK_SERVICE_KEY,
 };
 
+// Сайт одним процессом (e2e/site) поднимает сервер сам: просят только его — остальные сервисы и сборки не нужны.
+const asked = process.argv.flatMap((arg, i) => (arg === "--project" ? [process.argv[i + 1] ?? ""] : arg.startsWith("--project=") ? [arg.slice(10)] : []));
+const onlySite = asked.length > 0 && asked.every((name) => name.startsWith("site-"));
+
 const uvicorn = (module: string, port: number) => `"${python}" -m uvicorn ${module} --host 127.0.0.1 --port ${port} --no-access-log`;
 
 const desktop = { viewport: { width: 1440, height: 900 } };
@@ -90,8 +94,11 @@ export default defineConfig({
     { name: "real-desktop", testDir: "e2e/real", use: { ...devices["Desktop Edge"], ...desktop, channel, baseURL: `http://127.0.0.1:${realWebPort}` } },
     { name: "real-mobile", testDir: "e2e/real", use: { ...mobile, channel, baseURL: `http://127.0.0.1:${realWebPort}` } },
     { name: "real-wide", testDir: "e2e/real", use: { ...devices["Desktop Edge"], ...wide, channel, baseURL: `http://127.0.0.1:${realWebPort}` } },
+    // Публичная сборка, как на сервере: гость, кнопки под ответами, подпись, списки, печать (круг живых проверяющих 30.11).
+    { name: "site-desktop", testDir: "e2e/site", timeout: 120_000, use: { ...devices["Desktop Edge"], ...desktop, channel } },
+    { name: "site-mobile", testDir: "e2e/site", timeout: 120_000, use: { ...mobile, channel } },
   ],
-  webServer: [
+  webServer: onlySite ? [] : [
     {
       name: "bank-a",
       command: uvicorn("apps.mockbank.main:app", base),
