@@ -1,0 +1,515 @@
+/*
+ * Пятый круг вида (запись человека 30.11.2026, 09:50): светлая тема заново, одна ширина колонки содержимого, ничего не
+ * сливается, не обрезано и не перекрыто. Цвета — только токены. Файл подключается последним.
+ */
+
+/* ---------- Одна колонка на всех экранах компьютера: левый край на одной линии ---------- */
+
+:root[data-theme] {
+  --page4: 960px;
+}
+
+@media (min-width: 1024px) {
+  .app4__main .home2,
+  .app4__main .page,
+  .app4__main .page4,
+  .app4__main .statement,
+  .app4__main .products,
+  .app4__main .analytics,
+  .app4__main .caps,
+  .app4__main .doc-page,
+  .app4__main .passport {
+    width: min(var(--page4), calc(100% - 2 * var(--space-6)));
+    max-width: var(--page4);
+    margin-inline: auto;
+    padding-inline: 0;
+  }
+}
+
+/* ---------- Обзор: ровная сетка без пустот ---------- */
+
+.home2 {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.home2 .home2__assistant,
+.home2 .home2__tiles {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+.home2 .home2__bank {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+
+@media (min-width: 1024px) {
+  .home2 .home2__assistant {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+
+  .home2 .home2__tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+
+  .home2 .home2__tiles > * {
+    grid-column: auto;
+    grid-row: auto;
+    width: auto;
+    max-width: none;
+    margin: 0;
+    height: auto;
+  }
+
+  .home2 .home2__tiles > .tile--recent {
+    grid-column: 1 / -1;
+  }
+
+  .home2 .home2__assistant > .tile:only-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* другие счета — строкой во всю ширину, а не одинокой плиткой с пустотой справа */
+.home2 .minitiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--space-4);
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+
+.home2 .minitile {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  width: auto;
+  min-height: 72px;
+  padding: var(--space-4);
+}
+
+.home2 .minitile__name {
+  order: 1;
+}
+
+.home2 .minitile__amount {
+  order: 2;
+  margin: 0;
+}
+
+/* «Траты»: заголовок сверху, как у соседних плиток, а не посередине */
+.home2 .tile--spending {
+  align-content: space-between;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.home2 .tile--spending > .tile__head {
+  align-self: start;
+}
+
+/* ---------- Блок счёта ---------- */
+
+.home2__bank {
+  background: var(--color-field);
+  color: var(--color-on-field);
+}
+
+.home2__bank .action__label {
+  color: var(--color-on-field);
+}
+
+.home2__bank .hero__label,
+.home2__bank .hero__hint {
+  color: var(--color-on-field-muted);
+}
+
+:root[data-theme="light"] .home2__bank .action:not(:first-child) .action__circle {
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 var(--border-thin) var(--color-field-line);
+  color: var(--color-accent-text);
+}
+
+/* ---------- Ничего не обрезано: длинное имя переносится, а не прячется под многоточием ---------- */
+
+.row__name,
+.row__meta,
+.row4__title,
+.row4__sub,
+.bars__label,
+.side-doc__name,
+.client-menu__short,
+.product__name,
+.awaiting-row__name,
+.upcoming-row__name,
+.doc-row__name {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: block;
+  -webkit-line-clamp: none;
+}
+
+.row__who,
+.row4__text {
+  min-width: 0;
+}
+
+/* ---------- Меню профиля: справа от колонки, ничего в ней не закрывает и не даёт прокрутки вбок ---------- */
+
+.side {
+  overflow-x: hidden;
+}
+
+@media (min-width: 1024px) {
+  .client-menu[data-wide="true"] .client-menu__panel {
+    position: fixed;
+    top: auto;
+    right: auto;
+    bottom: var(--space-3);
+    left: calc(var(--layout-side) + var(--space-2));
+    width: 304px;
+    max-height: calc(100dvh - 2 * var(--space-3));
+    overflow-y: auto;
+    overflow-x: hidden;
+    z-index: 40;
+  }
+}
+
+.client-menu__unp,
+.side__title,
+.side__subtitle,
+.side-doc__meta {
+  color: var(--color-text-muted);
+}
+
+/* ---------- Выбранное: текст акцента на подложке акцента читается в обеих темах ---------- */
+
+.side__link[aria-current="page"],
+.side__link.active,
+.segmented__item[aria-pressed="true"],
+.segmented__item[aria-selected="true"],
+.segmented__item[aria-checked="true"],
+.segmented__item[data-active="true"],
+.chip[aria-pressed="true"],
+.answer__more,
+.sign-card__all-fields,
+.flows__files .chip {
+  color: var(--color-accent-text);
+}
+
+.row4__icon {
+  color: var(--color-accent-text);
+}
+
+/* ---------- Очередь подписи: строки внутри плитки, а не у её края ---------- */
+
+.sign4 .rows4,
+.signq .rows4 {
+  padding-inline: var(--space-4);
+}
+
+/* ---------- Карта продукта видна в обеих темах ---------- */
+
+.product__card {
+  border: 0;
+  background: linear-gradient(135deg, var(--color-accent-text), var(--color-brand));
+  color: var(--color-on-brand);
+}
+
+.product__card-num {
+  color: var(--color-on-brand);
+}
+
+:root[data-theme="dark"] .product__card {
+  background: linear-gradient(135deg, var(--color-surface-raised), var(--color-border-strong));
+  color: var(--color-text);
+}
+
+:root[data-theme="dark"] .product__card-num {
+  color: var(--color-text);
+}
+
+/* ---------- Подпись: «Спишется» и откуда сумма ---------- */
+
+.sign-card__human .sign-card__debit-label,
+.sign-card__human .sign-card__muted,
+.sign-card__human .sign-card__after {
+  color: var(--color-text-muted);
+}
+
+/* ---------- Кнопка, которую сейчас нажать нельзя, читается ---------- */
+
+.button:disabled,
+.button[aria-disabled="true"] {
+  color: var(--color-disabled);
+  opacity: 1;
+}
+
+.button--sign:disabled,
+.button--primary:disabled {
+  background: var(--color-disabled-surface);
+  color: var(--color-disabled);
+  opacity: 1;
+}
+
+/* ---------- Операции: назначение переносится, сумма остаётся справа ---------- */
+
+.tx__name,
+.tx__meta,
+.tx__purpose {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.tx__who {
+  min-width: 0;
+}
+
+/* ---------- Телефон: ничего не уезжает за край ---------- */
+
+@media (max-width: 1023px) {
+  .app4 .quick4 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-2);
+    overflow: visible;
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+
+  .app4 .quick4 > li {
+    min-width: 0;
+    width: auto;
+  }
+
+  .app4 .quick4__tile {
+    width: 100%;
+    min-width: 0;
+    padding: var(--space-3) var(--space-2);
+    align-items: center;
+    text-align: center;
+  }
+
+  .app4 .quick4__label {
+    font-size: var(--text-sm);
+    overflow-wrap: normal;
+    hyphens: manual;
+  }
+
+  /* признаки работы ИИ под ответом — в две строки, а не за край */
+  .why {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  .assistant__scroll {
+    overflow-x: hidden;
+  }
+}
+
+@media (max-width: 640px) {
+  /* таблицы: лишние столбцы убираются, остальное помещается в экран */
+  .table-scroll {
+    overflow: visible;
+  }
+
+  .table-scroll .table {
+    width: 100%;
+    table-layout: auto;
+  }
+
+  .table-scroll .table th,
+  .table-scroll .table td {
+    padding-inline: var(--space-1);
+    white-space: normal;
+  }
+
+  .statement .table-scroll .table th:nth-child(4),
+  .statement .table-scroll .table td:nth-child(4),
+  .loans .table-scroll .table th:nth-child(4),
+  .loans .table-scroll .table td:nth-child(4),
+  .loans .table-scroll .table th:nth-child(5),
+  .loans .table-scroll .table td:nth-child(5),
+  .loan-card .table-scroll .table th:nth-child(4),
+  .loan-card .table-scroll .table td:nth-child(4),
+  .loan-card .table-scroll .table th:nth-child(5),
+  .loan-card .table-scroll .table td:nth-child(5) {
+    display: none;
+  }
+
+  /* журнал: событие — столбиком, а не строкой шире экрана */
+  .service-panel__body {
+    overflow-x: hidden;
+  }
+
+  .journal__table,
+  .journal__table tbody,
+  .journal__table tr,
+  .journal__table td {
+    display: block;
+    width: auto;
+  }
+
+  .journal__table thead {
+    display: none;
+  }
+
+  .journal__table tr {
+    padding: var(--space-2) 0;
+    border-bottom: var(--border-thin) solid var(--color-border);
+  }
+
+  .journal__table td {
+    padding: 2px 0;
+    border: 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  .journal__tools {
+    flex-wrap: wrap;
+  }
+}
+
+/* признаки работы ИИ под ответом — строкой с переносом: на телефоне в две строки */
+.turn__foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  overflow: visible;
+  margin-inline: 0;
+  padding-inline: 0;
+  mask-image: none;
+}
+
+.turn__foot .why {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  /* график кредита: номер, дата, платёж и остаток — проценты и долг видны в расчёте выше */
+  .app4 [aria-labelledby="loan-schedule"] .table th:nth-child(4),
+  .app4 [aria-labelledby="loan-schedule"] .table td:nth-child(4),
+  .app4 [aria-labelledby="loan-schedule"] .table th:nth-child(5),
+  .app4 [aria-labelledby="loan-schedule"] .table td:nth-child(5),
+  .app4 #loan-schedule .table th:nth-child(4),
+  .app4 #loan-schedule .table td:nth-child(4),
+  .app4 #loan-schedule .table th:nth-child(5),
+  .app4 #loan-schedule .table td:nth-child(5) {
+    display: none;
+  }
+}
+
+/* «Почему так? · Журнал запроса · Что видела модель» переносится, а не уходит за край экрана телефона */
+.app4 .turn__foot > :last-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .app4 .turn__foot > :last-child {
+    flex-basis: 100%;
+  }
+}
+
+/* подсказка в поле поиска читается в обеих темах */
+.searchpill input.searchpill__input::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
+/* главное действие в полосе «пока вас не было»: слова на плашке акцента */
+.app4 .says__actions a.chip.chip--strong {
+  background: var(--color-brand);
+  color: var(--color-on-brand);
+}
+
+/* ---------- Колонка разделов — одной ширины: «Платежи», «Аналитика» и «Подпись» не уже «Операций» и «Продуктов» ---------- */
+
+@media (min-width: 1024px) {
+  .app4 .app4__main .page4,
+  .app4 .app4__main .page__main:has(> .ring-tile) {
+    width: min(var(--page4), calc(100% - 2 * var(--space-6)));
+    max-width: var(--page4);
+    margin-inline: auto;
+    padding-inline: 0;
+  }
+
+  .app4 .app4__main .page .page__main:has(> .ring-tile) {
+    width: 100%;
+  }
+}
+
+/* ---------- Очередь подписи: строки внутри плитки, а не у её края ---------- */
+
+.app4 .rows4.tile4 {
+  padding-inline: var(--space-4);
+}
+
+/* ---------- Служебная панель (журнал, «Что видела модель», пульт сбоев): справа, в цветах страницы ---------- */
+
+.app4 .service-panel,
+.service-panel {
+  border: 0;
+}
+
+.service-panel .service-panel__head {
+  padding: var(--space-4) var(--space-6);
+  border-bottom: var(--border-thin) solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.service-panel .service-panel__close {
+  color: var(--color-text-muted);
+}
+
+@media (min-width: 1024px) {
+  .service-panel {
+    inset: 0 0 0 auto;
+    width: min(720px, calc(100vw - var(--layout-side)));
+    border-left: var(--border-thin) solid var(--color-border);
+    border-right: 0;
+    box-shadow: var(--shadow-overlay);
+  }
+}
+
+@media (max-width: 1023px) {
+  /* плитки «Поручить помощнику»: три в ряд, а не пять полосок */
+  .app4 .quick4 {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+  }
+}
+
+@media (max-width: 1023px) {
+  .app4 .quick4 .quick4__tile {
+    display: grid;
+    align-content: start;
+    justify-items: start;
+    gap: var(--space-2);
+    min-height: 104px;
+    padding: var(--space-3);
+    text-align: left;
+  }
+
+  .app4 .quick4 .quick4__label {
+    text-align: left;
+  }
+}

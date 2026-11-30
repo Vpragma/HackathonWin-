@@ -87,7 +87,7 @@ export async function openScreen(page: Page, s: Screen): Promise<boolean> {
 interface Spot {
   text: string;
   color: [number, number, number, number];
-  rects: { x: number; y: number; w: number; h: number }[];
+  rects: { x: number; y: number; w: number; h: number; points: [number, number][] }[];
   where: string;
   size: number;
 }
@@ -95,7 +95,7 @@ interface Spot {
 /** Видимые надписи окна: текст, цвет с учётом прозрачности предков, прямоугольники строк. */
 async function spots(page: Page): Promise<Spot[]> {
   return page.evaluate(() => {
-    const out: { text: string; color: [number, number, number, number]; rects: { x: number; y: number; w: number; h: number }[]; where: string; size: number }[] = [];
+    const out: { text: string; color: [number, number, number, number]; rects: { x: number; y: number; w: number; h: number; points: [number, number][] }[]; where: string; size: number }[] = [];
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const canvas = document.createElement("canvas");
@@ -130,21 +130,44 @@ async function spots(page: Page): Promise<Spot[]> {
     const seen = (el: Element, x: number, y: number): boolean => {
       if (x < 0 || y < 0 || x >= vw || y >= vh) return false;
       const hit = document.elementFromPoint(x, y);
-      return !!hit && (hit === el || el.contains(hit) || hit.contains(el));
+      if (!hit || !(hit === el || el.contains(hit) || hit.contains(el))) return false;
+      // попали в предка: надпись могла уехать за край своей прокрутки — тогда на экране её нет
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        const ps = getComputedStyle(p);
+        if (ps.overflowX === "visible" && ps.overflowY === "visible") continue;
+        const r = p.getBoundingClientRect();
+        if (x < r.left || x > r.right || y < r.top || y > r.bottom) return false;
+      }
+      return true;
     };
+    /** Точки надписи, которые видны: строку, на которую наехала липкая полоса, меряем по открытой части. */
+    const open = (el: Element, r: { x: number; y: number; w: number; h: number }): [number, number][] => {
+      const points: [number, number][] = [];
+      for (const fx of [0.08, 0.3, 0.5, 0.7, 0.92]) for (const fy of [0.25, 0.5, 0.75]) {
+        const x = Math.round(r.x + r.w * fx);
+        const y = Math.round(r.y + r.h * fy);
+        if (seen(el, x, y)) points.push([x, y]);
+      }
+      return points;
+    };
+    // на телефоне открытое меню затемняет страницу под собой: там меряется только само меню
+    const sheet = vw < 1024 ? document.querySelector(".client-menu__panel") : null;
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const text = (n.textContent ?? "").replace(/\s+/g, " ").trim();
       const el = n.parentElement;
       if (!text || !el || ["SCRIPT", "STYLE", "NOSCRIPT", "OPTION", "TITLE"].includes(el.tagName) && !el.closest("svg")) continue;
       if (el.tagName === "TITLE" || el.tagName === "DESC") continue;
+      if (sheet && !sheet.contains(el)) continue;
       if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || hidden(el)) continue;
       const range = document.createRange();
       range.selectNodeContents(n);
       const rects = Array.from(range.getClientRects())
         .filter((r) => r.width > 2 && r.height > 4)
         .filter((r) => seen(el, r.left + r.width / 2, r.top + r.height / 2))
-        .map((r) => ({ x: r.left, y: r.top, w: r.width, h: r.height }));
+        .map((r) => ({ x: r.left, y: r.top, w: r.width, h: r.height }))
+        .map((r) => ({ ...r, points: open(el, r) }))
+        .filter((r) => r.points.length >= 4);
       if (!rects.length) continue;
       const st = getComputedStyle(el);
       const color = rgba(el.closest("svg") ? st.fill : st.color);
@@ -158,7 +181,8 @@ async function spots(page: Page): Promise<Spot[]> {
       const color = rgba(getComputedStyle(el, "::placeholder").color);
       color[3] *= opacity(el) * Number(getComputedStyle(el, "::placeholder").opacity || "1");
       const h = Math.min(r.height, 24);
-      out.push({ text: `подсказка «${el.placeholder.slice(0, 40)}»`, color, rects: [{ x: r.left + 12, y: r.top + (r.height - h) / 2, w: Math.min(120, r.width - 24), h }], where: path(el), size: 16 });
+      const box = { x: r.left + 12, y: r.top + (r.height - h) / 2, w: Math.min(120, r.width - 24), h };
+      out.push({ text: `подсказка «${el.placeholder.slice(0, 40)}»`, color, rects: [{ ...box, points: open(el, box) }], where: path(el), size: 16 });
     }
     return out;
   });
@@ -198,11 +222,7 @@ async function pixelsUnder(page: Page, list: Spot[]): Promise<number[][][]> {
   const blank = await page.context().newPage();
   try {
     const data = `data:image/png;base64,${shot.toString("base64")}`;
-    const wanted = list.map((s) => s.rects.map((r) => {
-      const points: [number, number][] = [];
-      for (const fx of [0.08, 0.3, 0.5, 0.7, 0.92]) for (const fy of [0.25, 0.5, 0.75]) points.push([Math.round(r.x + r.w * fx), Math.round(r.y + r.h * fy)]);
-      return points;
-    }));
+    const wanted = list.map((s) => s.rects.map((r) => r.points));
     return await blank.evaluate(async ({ data, wanted }) => {
       const img = new Image();
       img.src = data;
@@ -224,8 +244,17 @@ async function pixelsUnder(page: Page, list: Spot[]): Promise<number[][][]> {
 
 /** Надписи, которые сливаются с фоном: контраст ниже 4,5. Берётся худшая четверть точек под надписью. */
 export async function lowContrast(page: Page, minimum = 4.5): Promise<string[]> {
-  const list = await spots(page);
-  const under = await pixelsUnder(page, list);
+  let list = await spots(page);
+  let under = await pixelsUnder(page, list);
+  // лента разговора доезжает плавно: пока надписи двигались, пиксели под ними чужие — меряем заново
+  for (let i = 0; i < 4; i++) {
+    const after = await spots(page);
+    const moved = after.length !== list.length || after.some((s, k) => Math.abs(s.rects[0].y - list[k].rects[0].y) > 1 || Math.abs(s.rects[0].x - list[k].rects[0].x) > 1);
+    if (!moved) break;
+    await page.waitForTimeout(450);
+    list = await spots(page);
+    under = await pixelsUnder(page, list);
+  }
   const bad: string[] = [];
   list.forEach((s, i) => {
     const values = under[i].map((bg) => {
@@ -269,6 +298,10 @@ export async function clipped(page: Page): Promise<string[]> {
       if (ownText && ["hidden", "clip"].includes(st.overflowY) && el.scrollHeight > el.clientHeight + 2 && el.tagName !== "TEXTAREA") out.push(`обрезано по высоте: «${name(el)}» (${cls(el)})`);
       if (ownText && r.bottom > 0 && r.top < vh && (r.right > vw + 1 || r.left < -1) && !el.closest("[data-scroll-x]")) {
         out.push(`за краем окна: «${name(el)}» (${cls(el)}) ${Math.round(r.left)}…${Math.round(r.right)} при ${vw}`);
+      }
+      // плитка или кнопка с подписью уже подписи: «р ф к» вместо «По реквизитам»
+      if (["BUTTON", "A"].includes(el.tagName) && (el.textContent ?? "").trim().length > 2 && r.width < 28 && r.bottom > 0 && r.top < vh) {
+        out.push(`кнопка сжата до ${Math.round(r.width)} px: «${name(el)}» (${cls(el)})`);
       }
       // кольца, графики и плитки, которые срезает своя же плитка
       if (el.tagName.toLowerCase() === "svg" || el.tagName === "IMG") {

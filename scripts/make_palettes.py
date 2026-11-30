@@ -236,8 +236,8 @@ SYSTEMS.append(
         dark=Theme("#232326", "#f5f6f8", "#a7acb4", "#0b0b0d", "#1c1c1e", "#2a2a2d", "#2c2c2f", "#f5f6f8", "#9399a2",
                    "#3fc8e4", "#03222b", "#ffc53d", 250, tint=0.0, cat_lc=(0.74, 0.12),
                    slot_hues=(245, 320, 95, 290, 150, 212, 185, 45), income_text=True),
-        light=Theme("#232326", "#f5f6f8", "#a7acb4", "#f2f3f5", "#ffffff", "#f7f7f8", "#e4e5e8", "#111113", "#5f6670",
-                    "#1f1f22", "#ffffff", "#a86400", 250, tint=0.0, cat_lc=(0.56, 0.13),
+        light=Theme("#e1eff3", "#0e1114", "#3f4a55", "#f1f3f5", "#ffffff", "#f4f5f7", "#dfe2e6", "#0e1114", "#4a525d",
+                    "#1f1f22", "#ffffff", "#8f5400", 250, tint=0.0, cat_lc=(0.52, 0.13),
                     slot_hues=(245, 320, 95, 290, 150, 212, 185, 45), income_text=True),
     )
 )  # fmt: skip
@@ -248,7 +248,7 @@ ACCENTS = {
     "amber": ("#ffc53d", "#1d1500", "#b8860b"),  # (тёмная тема, текст на нём, светлая тема)
     "orange": ("#ff9a3c", "#1f0e00", "#b35300"),
     "blue": ("#5b95ff", "#04122e", "#2f6fec"),
-    "cyan": ("#3fc8e4", "#03222b", "#0e7f97"),
+    "cyan": ("#3fc8e4", "#03222b", "#0a6f86"),
 }
 DEFAULT_ACCENT = "cyan"  # выбрал проверяющий (work/design-v4/choice.md): чище всех на чёрном и «умный помощник»
 
@@ -307,19 +307,21 @@ def build(theme: Theme, dark: bool) -> Out:
     t["color-surface"] = theme.surface
     t["color-surface-raised"] = theme.raised
     sunken_l = (rgb_oklch(theme.bg)[0] + surf_l) / 2
-    t["color-surface-sunken"] = oklch(sunken_l, tint, h) if dark else theme.bg
+    t["color-surface-sunken"] = oklch(sunken_l, tint, h) if dark else "#fafbfc"
     t["color-surface-overlay"] = theme.raised if dark else theme.surface
     t["color-text"] = theme.text
     t["color-text-muted"] = theme.muted
     ml, mc, mh = rgb_oklch(theme.muted)
-    t["color-text-subtle"] = _fit(ml - 0.06 if dark else ml + 0.06, mc, mh, theme.surface, 4.6, 0.01 if dark else -0.01)
+    hardest = theme.raised if dark else "#e3e7eb"
+    t["color-text-subtle"] = _fit(ml - 0.06 if dark else ml + 0.06, mc, mh, hardest, 4.6, 0.01 if dark else -0.01)
     t["color-text-inverse"] = theme.bg
     t["color-border"] = theme.line
     t["tile-border"] = "transparent" if dark else theme.line
     t["color-border-strong"] = _fit(0.5 if dark else 0.62, tint * 1.4, h, theme.surface, 3.05, 0.01 if dark else -0.01)
     t["color-focus"] = theme.text
     t["color-link"] = theme.text
-    t["color-disabled"] = _fit(0.48 if dark else 0.66, tint, h, theme.surface, 1.8, 0.0)
+    # выключенная кнопка тоже читается (12.13): тише обычной, но не ниже 4,5
+    t["color-disabled"] = _fit(0.5 if dark else 0.6, tint, h, theme.raised, 4.6, 0.01 if dark else -0.01)
     t["color-disabled-surface"] = theme.raised
 
     # главная кнопка — одна на экран
@@ -334,8 +336,9 @@ def build(theme: Theme, dark: bool) -> Out:
     # поле бренда: блок счёта, вход, карта банка, «Подписываете вы»
     t["color-field"] = theme.field
     fl, fc, fh = rgb_oklch(theme.field)
-    t["color-field-raised"] = oklch(fl + 0.06, fc * 0.92, fh)
-    t["color-field-line"] = oklch(fl + 0.2, fc * 0.6, fh)
+    light_field = fl > 0.6  # светлое поле: приподнятое — белее, линия — темнее
+    t["color-field-raised"] = "#ffffff" if light_field else oklch(fl + 0.06, fc * 0.92, fh)
+    t["color-field-line"] = oklch(fl - 0.12, fc, fh) if light_field else oklch(fl + 0.2, fc * 0.6, fh)
     t["color-on-field"] = theme.on_field
     t["color-on-field-muted"] = theme.on_field_muted
     t["color-night"] = theme.field
@@ -357,9 +360,9 @@ def build(theme: Theme, dark: bool) -> Out:
     t["color-on-attention"] = "#ffffff" if not dark and contrast("#ffffff", theme.attention) >= 4.5 else dark_ink
     t["color-signal-surface"] = oklch(0.27 if dark else 0.96, 0.05 if dark else 0.04, ah)
     t["color-signal-border"] = oklch(0.42 if dark else 0.84, 0.08, ah)
-    t["color-on-night-signal"] = oklch(0.86, 0.13, ah)
-    t["color-on-night-signal-surface"] = oklch(fl + 0.1, 0.06, ah)
-    t["color-on-night-danger"] = oklch(0.86, 0.09, 25)
+    t["color-on-night-signal"] = _fit(0.5, 0.11, ah, theme.field, 4.8, -0.01) if light_field else oklch(0.86, 0.13, ah)
+    t["color-on-night-signal-surface"] = oklch(0.96, 0.04, ah) if light_field else oklch(fl + 0.1, 0.06, ah)
+    t["color-on-night-danger"] = _fit(0.5, 0.17, 25, theme.field, 4.8, -0.01) if light_field else oklch(0.86, 0.09, 25)
 
     # тона: под светлоту темы
     tones = {
@@ -370,9 +373,11 @@ def build(theme: Theme, dark: bool) -> Out:
         "info": (h if abs((h - 255 + 180) % 360 - 180) < 60 else 250, 0.76, 0.11, 0.50, 0.14),
     }
     for name, (hue, ld, cd, ll, cl) in tones.items():
-        base = _fit(ld, cd, hue, theme.surface, 4.6, 0.01) if dark else _fit(ll, cl, hue, theme.surface, 4.6, -0.01)
+        tone_surface = oklch(0.26 if dark else 0.955, 0.045 if dark else 0.035, hue)
+        # текст тона стоит и на плитке, и на своей подложке: контраст — к той, что труднее
+        base = _fit(ld, cd, hue, theme.surface, 4.6, 0.01) if dark else _fit(ll, cl, hue, "#dfe9e2", 4.6, -0.01)
         t[f"color-{name}"] = base
-        t[f"color-{name}-surface"] = oklch(0.26 if dark else 0.955, 0.045 if dark else 0.035, hue)
+        t[f"color-{name}-surface"] = tone_surface
     t["color-neutral"] = _fit(0.72 if dark else 0.5, tint * 1.5, h, theme.surface, 4.6, 0.01 if dark else -0.01)
     t["color-neutral-surface"] = theme.raised
 
@@ -465,11 +470,13 @@ def accent_tokens(theme_name: str, theme: Theme, problems: list[str]) -> dict[st
             problems.append(f"{theme_name}: {what} {contrast(fg, bg):.2f} < {minimum}")
     l_, c_, h_ = rgb_oklch(hexv)
     strong = oklch(l_ - 0.06 if l_ > 0.6 else l_ + 0.06, c_, h_)
-    text = hexv if dark else _fit(l_, c_, h_, theme.surface, 4.6, -0.01)
+    # текст-ссылка и выбранное стоят и на плитке, и на подложке акцента: контраст — к подложке
+    text = hexv if dark else _fit(l_, c_, h_, "#cfe0e5", 4.8, -0.01)
+    soft = 16 if dark else 12
     return {
         "color-brand": hexv, "color-brand-strong": strong, "color-on-brand": on, "color-signal-bright": hexv,
         "color-signal-bright-strong": strong, "color-on-signal": on, "color-accent": hexv, "color-accent-text": text,
-        "color-accent-soft": f"color-mix(in oklab, {hexv} 16%, transparent)",
+        "color-accent-soft": f"color-mix(in oklab, {hexv} {soft}%, transparent)",
     }  # fmt: skip
 
 
