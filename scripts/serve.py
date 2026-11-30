@@ -392,7 +392,11 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
-        async with httpx.AsyncClient(timeout=timeout, transport=transport, follow_redirects=False) as client:
+        # простаивающее соединение закрываем раньше сервиса: иначе запрос уходит в закрытое и человек видит 502 (С18)
+        limits_idle = httpx.Limits(keepalive_expiry=2.0)
+        async with httpx.AsyncClient(
+            timeout=timeout, transport=transport, follow_redirects=False, limits=limits_idle
+        ) as client:
             app.state.client = client
             yield
 
