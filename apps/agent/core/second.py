@@ -74,7 +74,11 @@ def asks(text: str) -> list[ToolCall]:
         m = rx.search(low)
         if m is not None and not (rx is TAX_RE and past(low)):
             found.append((m.start(), name, dict(args)))
-    m = ENOUGH_RE.search(low)
+    from apps.agent.core import intent
+
+    # «хватит ли денег заплатить ковалёву 100?» — ответил расчёт платежа; прогноз рядом сказал бы «не хватит» о другом
+    counted = intent.about_payment(text) is not None and bool(intent.user_amounts(text))
+    m = None if counted else ENOUGH_RE.search(low)
     if m is not None and "?" in text or (m is not None and re.search(r"(?<![а-я])(?:хватит|хватает|хопиць)\s+(?:\S+\s+){0,2}?ли", m.group(0))):
         found.append((m.start(), "forecast_balance", {"period": m.group(0)}))  # type: ignore[union-attr]
     found.sort(key=lambda x: x[0])

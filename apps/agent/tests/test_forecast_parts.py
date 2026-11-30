@@ -153,6 +153,14 @@ def test_salary_draft_is_counted_once(stand: Stand) -> None:
         assert "(как в" not in whole and f"№ {doc['number']}" in whole, whole
 
 
+@pytest.mark.parametrize("text", ["хватит ли денег заплатить ковалёву 100?", "если заплачу ковалёву 100, хватит денег?"])
+def test_calculation_of_a_payment_is_not_contradicted_by_the_forecast(shared: Stand, text: str) -> None:
+    """«Хватит: останется 4 770,40» и тут же «Не хватит 406,40 к 30.11.2026» — два ответа на один вопрос."""
+    reply = shared.say("a", text)
+    assert reply.text.startswith("Хватит") and "Не хватит" not in " ".join(lines(reply.body)), reply.text
+    assert "forecast_balance" not in [s["operation"] for s in reply.body["steps"]]
+
+
 def test_date_of_the_salary_is_said_by_month(shared: Stand) -> None:
     from apps.agent.tools.wave2.forecast import PREPOSITIONAL
 
