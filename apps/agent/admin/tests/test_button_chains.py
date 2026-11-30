@@ -82,8 +82,6 @@ ERRORS = [
     ("заплати ковалёву 100000 за аренду", "cancel", "answer"),
     ("оплати счёт техноинструмента", "reduce_amount", "clarification"),
     ("открой депозит на 5000 на три месяца", "other_account", "answer"),
-    ("Погаси кредит полностью", "other_account", "answer"),
-    ("Погаси кредит полностью", "cancel", "answer"),
     ("заплати ковалеву 0 рублей", "edit_requisites", "answer"),
     ("заплати ковалеву 0 рублей", "cancel", "answer"),
     ("заплати иванову 200 за ремонт", "show_all", "clarification"),
@@ -103,6 +101,8 @@ QUESTIONS = [
     ("закинь 2 тыщи на вклад", "o1", "confirmation_required"), ("внеси досрочно 2000 по кредиту", "o2", "confirmation_required"),
     ("перейди на пакет подешевле", "o1", "confirmation_required"), ("повтори платёж", "o1", "confirmation_required"),
     ("внеси досрочно", "other", "clarification"),
+    # денег на всё не хватает — вариант «на сколько хватает», а не тупик (круг живых проверяющих, Б10)
+    ("Погаси кредит полностью", "o1", "confirmation_required"), ("Погаси кредит полностью", "o2", "answer"),
 ]  # fmt: skip
 
 
