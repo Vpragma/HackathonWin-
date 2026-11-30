@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { bankDative, bankName, chooseBank, currentBank, type BankId } from "../bankChoice";
+import { bankDative, bankName, currentBank, type BankId } from "../bankChoice";
 import { BankMark, Icon } from "../components/Icon";
+import { go } from "../session/go";
+import { isGuest } from "../session/guest";
 import { useSession } from "../session/SessionProvider";
 import { t } from "../texts";
 import { Art } from "./Art";
@@ -68,11 +70,11 @@ export function AssistantName({ size = 32, sub }: { size?: number; sub?: ReactNo
 
 /**
  * «Подключён к: Банк Вежа ▾» — помощник подключается к банку, а не живёт в нём (docs/17, «Продукт», п. 2). В списке —
- * второй банк: переход в него — новый вход (пропуск выдаёт сам банк), разговор и данные не смешиваются. На телефоне —
- * строкой под именем помощника, как «Всегда на связи» у образца чата.
+ * второй банк: переход в него — новый вход (пропуск выдаёт сам банк), разговор и данные не смешиваются. Гость прежнего банка
+ * ждёт до «Выйти»: вернулся — он же, с черновиками и разговором. На телефоне — строкой под именем помощника, как «Всегда на связи» у образца чата.
  */
 export function BankSwitch({ compact = false }: { compact?: boolean }) {
-  const { logout } = useSession();
+  const { session, switchBank } = useSession();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const bank = currentBank();
@@ -93,9 +95,7 @@ export function BankSwitch({ compact = false }: { compact?: boolean }) {
   async function switchTo(id: BankId) {
     setOpen(false);
     if (id === bank) return;
-    await logout();
-    chooseBank(id);
-    window.location.assign(`/login?bank=${id}`);
+    go(await switchBank(id));
   }
 
   return (
@@ -110,7 +110,7 @@ export function BankSwitch({ compact = false }: { compact?: boolean }) {
       </button>
       {open ? (
         <div className="bank-switch__menu" role="menu">
-          <p className="bank-switch__hint">{t("v4.connected_hint")}</p>
+          <p className="bank-switch__hint">{t(isGuest(session?.client.id) ? "v4.connected_hint_guest" : "v4.connected_hint")}</p>
           {(["a", "b"] as BankId[]).map((id) => (
             <button key={id} type="button" role="menuitemradio" aria-checked={id === bank} className="bank-switch__item" onClick={() => void switchTo(id)}>
               <BankPicture bank={id} />

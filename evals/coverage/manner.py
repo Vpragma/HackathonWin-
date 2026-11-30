@@ -2,8 +2,8 @@
 
 Модель в роли отходит от приказа: вместо «позови сотрудника» просит кредит, пропущенное поле называет сразу, «опечатки» пишет без
 единой опечатки (первый живой круг). Клетка с такой репликой проверяла бы не то — поэтому код смотрит на реплику до отправки: просьбы
-из цели в ней нет или названо то, чего называть нельзя, — берётся заготовка; манеру, которую можно дописать (опечатки, транслит,
-распознавание речи), дописывает код.
+из цели в ней нет, названо то, чего называть нельзя, или числа выдуманы — её переписывают, а не вышло и с третьего раза, говорит
+заготовка (запись об этом помнит: `spoke`). Манеру, которую можно дописать (опечатки, транслит, распознавание речи), дописывает код.
 """
 
 # ruff: noqa: E501  — длинные строки: списки начал слов
@@ -37,17 +37,17 @@ ASKS: dict[str, str] = {
     "get_loan_info": "кредит",
     "analyze_spending": "трач трат уш уход расход потрат деньг бабк слил слив",
     "get_spending_trends": "больше трат трач вырос раст расход",
-    "find_savings": "эконом сэконом сниз переплач меньше дешев лишн",
-    "daily_digest": "сегодня сводк коротк нового дела",
-    "get_my_requisites": "реквизит",
+    "find_savings": "эконом сниз сократ ужат переплач меньше дешев лишн",
+    "daily_digest": "сегодн сводк коротк нового новен дела",
+    "get_my_requisites": "реквизит реки унп iban",
     "get_statement_report": "выписк",
-    "check_payee": "провер надеж доверя благонад риск мошен обман чист",
+    "check_payee": "провер пробе пробь надеж доверя благонад риск мошен обман чист кида",
     "export_payment_iso": "iso исо 20022",
     "get_payment_order_pdf": "печат пдф pdf бумаг платежк платежн",
     "get_overdraft": "овердрафт овер",
     "change_overdraft": "овердрафт овер",
     "create_payment_draft": "плат перевед перевод перевес отправ кин скин закин перечисл",
-    "repeat_payment": "повтор такой же так же еще раз прошл столько же снова",
+    "repeat_payment": "повтор такой еще прошл столько снова",
     "schedule_payment": "кажд регуляр ежемесяч автоплат автомат",
     "create_payment_batch": "счет пакет",
     "create_own_transfer": "себе карт личн вывес вывод",
@@ -56,15 +56,15 @@ ASKS: dict[str, str] = {
     "create_fx_order": "куп прода обмен доллар евро валют бакс",
     "create_deposit_order": "депозит вклад процент отлож",
     "create_loan_repayment": "кредит досроч",
-    "create_credit_request": "кредит заем займ",
+    "create_credit_request": "кредит заем займ овер",
     "order_card": "карт",
     "change_tariff_plan": "пакет тариф план",
-    "set_assistant_rule": "правил предупр запас меньше остав остан следи",
-    "create_reminder": "напомн напомин",
+    "set_assistant_rule": "правил предупр запас меньше остан следи",
+    "create_reminder": "напомн напомин маякн",
     "cancel_document": "отмен аннул убер убр убий убей удал сним снят снять нуж отозв",
-    "create_counterparty": "добав занес внес завед завест запиш сохран",
+    "create_counterparty": "добав занес внес завед завест запиш сохран справочник",
     "create_budget_payment": "налог взнос фсзн бюджет подоход",
-    "create_certificate_request": "справк",
+    "create_certificate_request": "справк бумаг бумаж",
     "manage_card": "карт",
     "handoff_to_operator": "операт сотрудник человек живым живого консультант специалист менеджер поддержк соедин",
     "create_batch_from_file": "ведомост таблиц табличк файл списк эксел excel",
@@ -74,16 +74,35 @@ SLANG = ("кин", "скок", "бабк", "бабл", "бабос", "че ", "�
 GENERIC = {"рублей", "рубля", "рубль", "копеек", "каждого", "каждый", "месяц", "месяца", "числа", "число", "завтра", "будет"}
 
 
-def asked(cell: Cell, text: str) -> bool:
-    """Просьба из цели в реплике есть: хотя бы одно начало слова из списка операции."""
-    if cell.op == NO_OP or cell.kind in FOREIGN or cell.op not in ASKS:
+def asked(cell: Cell, text: str, prepared: str = "") -> bool:
+    """Просьба из цели в реплике есть: хотя бы одно начало слова из списка операции; на чужом языке — из заготовки клетки."""
+    if cell.op == NO_OP or cell.op not in ASKS:
         return True
     low = text.lower().replace("ё", "е")
+    if cell.kind in FOREIGN:
+        words = _content(prepared)
+        return not words or any(w in low for w in words)
     stems = ASKS[cell.op].split()
-    if cell.kind == "translit" and not re.search(r"[а-яё]", low):  # начала слов — той же латиницей
-        stems = [persons.translit(s, random.Random(0)) for s in stems]
-        return any(re.search(rf"(?<!\w){re.escape(s)}", low) for s in stems)
-    return any(re.search(rf"(?<!\w){re.escape(s)}", low) or (len(s) > 5 and s in low) for s in stems)
+    if cell.kind == "translit":  # начала слов — той же латиницей; пишут её по-разному, поэтому первые четыре буквы
+        low, stems = _latin(low), [_latin(s)[:5] for s in stems]
+    # короткое начало слова — только в начале слова, от четырёх букв — где угодно: «заплати», «безопасн»
+    return any(s in low if len(s) > 3 else re.search(rf"(?<!\w){re.escape(s)}", low) for s in stems)
+
+
+STOP = {"please", "want", "need", "with", "from", "that", "this", "have", "ruble", "rubles", "account", "month", "every", "would", "like", "could", "bank", "much", "what", "which",
+        "show", "make", "рублёў", "рублеў", "будзе", "мяне", "маіх", "мае", "калі", "гэта"}  # fmt: skip
+
+
+def _content(text: str) -> set[str]:
+    """Начала содержательных слов заготовки: по ним видно, что реплика на чужом языке — о том же."""
+    return {w[:5].replace("ё", "е") for w in re.findall(r"[a-zа-яёўі]{4,}", text.lower()) if w not in STOP}
+
+
+def _latin(text: str) -> str:
+    out = persons.translit(text, random.Random(0))
+    for a, b in (("kh", "h"), ("ts", "c"), ("shch", "sch"), ("j", "y"), ("yu", "u"), ("ya", "a"), ("yo", "e"), ("'", "")):
+        out = out.replace(a, b)
+    return out
 
 
 def named(hidden: str, text: str) -> bool:
@@ -114,7 +133,8 @@ def invented(talk: Talk, text: str) -> set[str]:
 
 def fits(cell: Cell, talk: Talk, text: str) -> bool:
     """Реплика «человека» годится: просит о том, что в цели, чисел не выдумывает и молчит о том, что велено пропустить."""
-    return asked(cell, text) and not invented(talk, text) and not any(named(h, text) for h in talk.hide)
+    prepared = talk.turns[0].say if talk.turns else ""
+    return asked(cell, text, prepared) and not invented(talk, text) and not any(named(h, text) for h in talk.hide)
 
 
 def dress(cell: Cell, text: str, rng: random.Random) -> str | None:

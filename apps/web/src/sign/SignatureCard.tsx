@@ -789,7 +789,8 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
                 </dd>
               </div>
             ) : null}
-            {d.fee ? (
+            {/* у заявки без суммы «комиссия 0,00» читалась как «бесплатно» (круг 2, п. 84): её цена — строкой выше */}
+            {d.fee && (d.amount || !isZero(d.fee)) ? (
               <div className="fields__row">
                 <dt>{t("sign.fields.fee")}</dt>
                 <dd>

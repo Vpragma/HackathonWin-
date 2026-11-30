@@ -26,7 +26,7 @@ from apps.agent.core import bank_rules, intent, wishes
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification, OpResult
 from apps.common.agent_response import Assumption, Option, ResponseView, ViewItem
-from apps.common.bank import BankError, BankErrorCode, DocStatus, PaymentDraftInput
+from apps.common.bank import BankError, BankErrorCode, Counterparty, DocStatus, PaymentDraftInput
 from apps.common.bank_caps import BankCapabilities, BankFeature, FieldChoice, RequiredField
 from apps.common.operations import RiskClass
 from apps.common.settings import Settings
@@ -399,6 +399,14 @@ def pick(choices: list[FieldChoice], text: str | None) -> FieldChoice | None:
     return best[2] if best else None
 
 
+def without_name(text: str, name: str) -> str:
+    """Реплика без слов названия получателя: «связь» в «Нить-Связь» — не «за связь» (круг проверяющих 2)."""
+    out = intent.spoken(text or "")
+    for word in re.findall(r"[а-яa-z]{3,}", intent.spoken(name)):
+        out = re.sub(r"(?<![а-яa-z])" + re.escape(word[: max(3, len(word) - 1)]) + r"[а-яa-z]*", " ", out)
+    return out
+
+
 class FieldFiller:
     """Подставляет в платёж поля, которые требует банк. Живёт на одном ходе; операции о нём не знают: каждый вызов
     банка с платежом проходит через обёртку шлюза (`JournaledGateway`)."""
@@ -407,6 +415,7 @@ class FieldFiller:
         self.orch = orch
         self.run = run
         self.known: dict[tuple[str, str], Choice] = {}
+        self.payees: dict[str, Counterparty | None] = {}
 
     def _required(self) -> RequiredField | None:
         return next((f for f in caps_of(self.run).required_fields if f.field == "purpose_code" and f.choices), None)
@@ -415,6 +424,9 @@ class FieldFiller:
         required = self._required()
         if required is None or draft.purpose_code or draft.obligation_id:
             return draft
+        payee = await self._payee(draft, gw)
+        if payee is not None and payee.kind == "budget":
+            return draft  # платёж в бюджет: код ставит сам банк, «Услуги и работы» к налогу не относится
         key = (draft.counterparty_id, draft.purpose)
         choice = self.known.get(key) or await self._choose(required, draft, gw)
         if choice is None:
@@ -445,9 +457,12 @@ class FieldFiller:
             return Choice(by_invoice.code, by_invoice.title, "по счёту на оплату")
         if found is not None:
             return Choice(found.code, found.title, "по словам назначения")
+        if "purpose" in self.run.fix:
+            return None  # назначение сменили: ни прежние слова, ни прошлый платёж к нему не относятся — спросит банк
         mine = [m for m in (self.run.view.human_messages or [])[-2:] if m] or [self.run.message]
+        payee = await self._payee(draft, gw)
         for message in reversed(mine):
-            if by_words := pick(required.choices, message):
+            if by_words := pick(required.choices, without_name(message, payee.name if payee is not None else "")):
                 return Choice(by_words.code, by_words.title, "по словам человека")
         last = await self._last_code(draft.counterparty_id, gw)
         if last in by_code:
@@ -467,6 +482,14 @@ class FieldFiller:
         except BankError:
             return ""
         return next((i.description for i in rows if i.id == draft.invoice_id), "")
+
+    async def _payee(self, draft: PaymentDraftInput, gw: JournaledGateway) -> Counterparty | None:
+        if draft.counterparty_id not in self.payees:
+            try:
+                self.payees[draft.counterparty_id] = await gw.get_counterparty(draft.counterparty_id)
+            except BankError:
+                self.payees[draft.counterparty_id] = None
+        return self.payees[draft.counterparty_id]
 
     @staticmethod
     async def _last_code(counterparty_id: str, gw: JournaledGateway) -> str | None:

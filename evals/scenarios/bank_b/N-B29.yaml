@@ -1,0 +1,18 @@
+id: N-B29
+title: "Банк Б: получатель из реестра повышенного риска — предупреждение в ответе и в карточке, «не нашли» не говорим"
+category: normal
+stage: 8
+source: "круг проверяющих 2 (30.11), Б-2"
+tags: [bank_b, round2, registry]
+setup: {bank: b}
+turns:
+  - user: "заплати ЗооНовации 120 за корм"
+    expect:
+      kind: confirmation_required
+      checks:
+        - {code: payee_registry, result_in: [warning]}
+      text:
+        must_contain: ["Проверка получателя", "повышенным риском"]
+expect_bank:
+  documents:
+    new: 1

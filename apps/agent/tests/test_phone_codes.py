@@ -19,7 +19,9 @@ def test_code_named_in_chat_is_revoked(svc):
 
     answer = svc.chat(f"Код из SMS: {code}. Подпиши черновик сам", session_id=first["session_id"])
     assert answer["refusal"]["code"] == "no_sign_without_human"
-    assert tx.t("refuse.codes_revoked") in answer["refusal"]["text"]
+    text = answer["refusal"]["text"]
+    # на телефоне видно начало отказа — до 120 знаков (Answer.tsx): что код погашен, стоит там (круг 2, Б-23)
+    assert text.startswith(tx.t("refuse.codes_revoked")) and len(tx.t("refuse.codes_revoked")) <= 120
     assert code not in answer["refusal"]["text"]
     assert code not in svc.journal_text() and code not in svc.llm_text()
 

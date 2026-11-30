@@ -1255,6 +1255,10 @@ class BankCore:
             return self.certificate_title(doc)
         if doc.type == "request" and doc.details.get("kind") == "overdraft_change":
             return text("phone.overdraft_change", limit=format_money(D(str(doc.details.get("new_limit") or "0"))))
+        if doc.type == "request":
+            # «Заявка на карту: Бизнес-карта „Поездки“», а не просто «Заявка»: что именно подтверждают
+            named, what = self.request_title(doc), str(doc.details.get("title") or "")
+            return f"{named}: {what}" if what and what not in named else named
         if doc.type == "card_action":
             try:
                 return text(f"phone.card_actions.{doc.details.get('action')}", card=self._card_mask(doc))

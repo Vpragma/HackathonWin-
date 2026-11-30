@@ -21,6 +21,7 @@ from apps.agent.core.references import spoken
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools import repeats
 from apps.agent.tools.context import OpContext, OpResult
+from apps.agent.tools.doc_number import by_number
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
     amount_of,
@@ -170,9 +171,8 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
         found, _ = await _last_payment(ctx, acc, result)
         cp_raw = found.counterparty_id if found is not None else None
     if args.document_number:
-        number = "".join(ch for ch in args.document_number if ch.isdigit())
         docs, _ = await ctx.gw.tracked("list_documents", limit=100)
-        sample = next((d for d in docs if d.number == number and d.type == "payment_order"), None)
+        sample = by_number([d for d in docs if d.type == "payment_order"], args.document_number)
         if sample is None or sample.payee is None:
             return bank_error_result(BankError("NOT_FOUND", details={"entity": "document"}))
         cp_raw, sample_amount = sample.payee.id, sample.amount
@@ -247,28 +247,28 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
     if isinstance(checked, OpResult):
         return checked
     pre, _ = checked
-    dup = _duplicate(ctx, data, cp.id, amount, sample_purpose)
+    dup, line = _duplicate(ctx, data, cp.id, amount, sample_purpose)
     result.checks.append(dup)
-    if dup.result == "warning":
-        result.summary_lines.insert(0, dup.text)  # «в этом месяце платёж уже был»: сразу в ответе, а не только в карточке
+    if line:
+        result.summary_lines.insert(0, line)  # «в этом месяце платёж уже был»: сразу в ответе, а не только в карточке
     try:
         doc = await create_payment_once(ctx, NAME, draft)
     except BankError as err:
         return bank_error_result(err, counterparty=cp.name)
-    after_balance(ctx, pre, result)
+    after_balance(ctx, pre, result, doc)
     brief = texts.t("operations.repeat_payment.brief", doc_number=doc.number,
                     date=format_date(sample_date) if sample_date else "—", amount=money(amount),
                     counterparty=cp.name)  # fmt: skip
     return document_result(ctx, result, doc, brief)
 
 
-def _duplicate(ctx: OpContext, data: Any, cp_id: str, amount: Any, purpose: str) -> Check:
+def _duplicate(ctx: OpContext, data: Any, cp_id: str, amount: Any, purpose: str) -> tuple[Check, str]:
     if data is None:
         text = texts.t(f"checks.{repeats.CODE}.not_checked")
-        return Check(code=repeats.CODE, result="not_checked", text=text, source="policy")
+        return Check(code=repeats.CODE, result="not_checked", text=text, source="policy"), ""
     past = repeats.look(*data, cp_id=cp_id, amount=amount, today=ctx.today, purpose=purpose,
                         days=int(ctx.settings.policy_duplicate_days))  # fmt: skip
-    return repeats.check_of(ctx, past, amount)
+    return repeats.check_of(ctx, past, amount), repeats.short(past, amount)
 
 
 OPERATION = Operation(
