@@ -1,3 +1,5 @@
+/* Слой legacy2: сильнее прошлых кругов (legacy), слабее вида v7 (вне слоёв). */
+@layer legacy2 {
 /* Сайт по ссылке: строка «учебный банк» в шапке и вход (docs/21, часть 1) */
 .site-line {
   margin: 0;
@@ -143,4 +145,5 @@ button.login__staff {
   padding: var(--space-2) 0;
   color: var(--color-text-muted);
   text-align: center;
+}
 }

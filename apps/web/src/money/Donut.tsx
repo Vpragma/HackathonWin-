@@ -54,6 +54,16 @@ export function SpendingDonut({ report, selected }: { report: SpendingReport; se
       <div className="donut__head">
         <HeroMoney amount={report.total} currency={currency} className="donut__total" />
         <p className="donut__caption">{t("money.analytics.total")}</p>
+        {/* тем, кто слушает экран, те же части читает список ниже */}
+        <ul className="k7 donut__legend" aria-hidden="true">
+          {groups.slice(0, 3).map((g, i) => (
+            <li key={g.key} className="k7__row">
+              <span className="k7__swatch h7" data-hatch={i} />
+              <span>{categoryLabel(categoryKey(g.key))}</span>
+              <span className="k7__sum num">{`${shareText(g.share_percent)} %`}</span>
+            </li>
+          ))}
+        </ul>
       </div>
       <div className="donut__ring">
         <svg viewBox="0 0 200 200" className="donut__svg" role="img" aria-label={label || t("money.analytics.empty")}>

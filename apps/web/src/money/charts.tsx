@@ -128,8 +128,8 @@ const PAD = { top: 26, right: 4, bottom: 30, left: 4 };
 export function MonthColumns({ columns, selected, onSelect, label, lineLabel }: { columns: Column[]; selected?: string | null; onSelect?: (key: string) => void; label: string; lineLabel: string }) {
   const narrow = useNarrow();
   const id = useId().replace(/:/g, "");
-  const W = narrow ? 326 : 700;
-  const H = narrow ? 200 : 150;
+  const W = narrow ? 326 : 456;
+  const H = narrow ? 200 : 170;
   const max = Math.max(1, ...columns.map((c) => Math.max(kop(c.total), kop(c.line ?? "0"))));
   const innerW = W - PAD.left - PAD.right;
   const innerH = H - PAD.top - PAD.bottom;
@@ -137,8 +137,10 @@ export function MonthColumns({ columns, selected, onSelect, label, lineLabel }: 
   const gap = narrow ? 4 : 8;
   const barW = Math.min(narrow ? 22 : 34, step * 0.36);
   const y = (v: number) => PAD.top + innerH - (v / max) * innerH;
-  const figures = !narrow && barW >= 30; // сумма над столбцом — когда помещается
-  const bar = (key: string, x: number, value: number, kind: "income" | "expenses", text: string | undefined) => {
+  const roomy = !narrow && step >= 100; // сумма над каждым столбцом — когда помещается
+  const top = { income: Math.max(0, ...columns.map((c) => kop(c.line ?? "0"))), expenses: Math.max(0, ...columns.map((c) => kop(c.total))) };
+  const bar = (key: string, x: number, value: number, kind: "income" | "expenses", text: string | undefined, last: boolean) => {
+    const figures = roomy || (step >= 40 && (last || value === top[kind])); // тесно — только последний месяц и самый высокий столбец
     const h = Math.max(value > 0 ? 3 : 0, (value / max) * innerH);
     if (h <= 0) return null;
     return (
@@ -181,8 +183,8 @@ export function MonthColumns({ columns, selected, onSelect, label, lineLabel }: 
               }
             >
               <rect className="columns__hit" x={PAD.left + step * i} y={PAD.top} width={step} height={innerH + PAD.bottom} />
-              {c.line ? bar("in", mid - gap / 2 - barW, kop(c.line), "income", whole(c.line)) : null}
-              {c.segments.map((s) => bar(s.key, c.line ? mid + gap / 2 : mid - barW / 2, kop(s.value), "expenses", whole(s.value)))}
+              {c.line ? bar("in", mid - gap / 2 - barW, kop(c.line), "income", whole(c.line), i === columns.length - 1) : null}
+              {c.segments.map((s) => bar(s.key, c.line ? mid + gap / 2 : mid - barW / 2, kop(s.value), "expenses", whole(s.value), i === columns.length - 1))}
               <text className="columns__label" x={mid} y={H - 8} textAnchor="middle">
                 {c.label}
               </text>

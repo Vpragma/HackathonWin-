@@ -150,7 +150,8 @@
 .p7-scope,
 .sheet__box,
 .client-menu__panel,
-.bank-switch__menu {
+.bank-switch__menu,
+.login__box {
   --color-bg: var(--p7-paper);
   --color-surface: var(--p7-paper);
   --color-surface-raised: var(--p7-tint);
