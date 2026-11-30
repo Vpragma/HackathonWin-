@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { ask, isMobile, login, openAssistant, profileMenu, readCode, resetBank, snap } from "./bank";
+import { ask, isMobile, login, openAssistant, openFaults, readCode, resetBank, snap } from "./bank";
 
 // Служебные экраны в новой системе (docs/11, пункт 6.8): «Почему так?», журнал запроса, «Что видела модель»,
 // пульт сбоев, паспорт платежа. Снимки — в work/screens/solo/service на трёх ширинах.
@@ -20,9 +20,10 @@ test("служебные экраны: «Почему так?», журнал з
 
   // «Почему так?» — шаги, проверки и откуда числа.
   await turn.getByRole("button", { name: "Почему так?" }).click();
-  await expect(turn.locator(".why-details")).toBeVisible();
+  await expect(page.locator(".why-details").first()).toBeVisible();
   await turn.getByRole("button", { name: "Почему так?" }).scrollIntoViewIfNeeded();
   await snap(page, info, "01-why", FOLDER);
+  if (isMobile(info)) await page.keyboard.press("Escape"); // на телефоне — листом снизу
 
   // Журнал запроса: события по порядку, состояния — по-русски.
   await turn.getByRole("button", { name: "Журнал запроса" }).click();
@@ -35,8 +36,8 @@ test("служебные экраны: «Почему так?», журнал з
   await panel.getByRole("button", { name: "Закрыть окно" }).click();
 
   // «Что видела модель»: вместо имён, УНП и счетов — метки.
-  await turn.getByRole("button", { name: "Что видела модель" }).click();
-  const model = page.getByRole("dialog", { name: "Что видела модель" });
+  await turn.getByRole("button", { name: /^Что видел/ }).click();
+  const model = page.getByRole("dialog", { name: /^Что видел/ });
   await expect(model).toBeVisible();
   await expect(model).not.toContainText("Ковалёв");
   // В показе — сама реплика с меткой вместо имени, а не пустые заголовки.
@@ -46,10 +47,8 @@ test("служебные экраны: «Почему так?», журнал з
   await snap(page, info, "03-model", FOLDER);
   await model.getByRole("button", { name: "Закрыть окно" }).click();
 
-  // Пульт сбоев.
-  // Пульт сбоев: на большом экране — кнопка в шапке, на телефоне — пункт меню профиля.
-  if (isMobile(info)) await (await profileMenu(page)).getByRole("menuitem", { name: "Пульт сбоев" }).click();
-  else await page.getByRole("banner").getByRole("button", { name: "Пульт сбоев" }).click();
+  // Пульт сбоев: на компьютере — кнопка внизу колонки, на телефоне — пункт меню профиля.
+  await openFaults(page);
   const console_ = page.getByRole("dialog", { name: "Пульт сбоев" });
   await expect(console_).toBeVisible();
   await snap(page, info, "04-faults", FOLDER);
@@ -70,6 +69,6 @@ test("служебные экраны: «Почему так?», журнал з
   await expect(page.locator(".passport__quote")).toContainText("Заплати ИП Ковалёв Сергей Михайлович 800 за аренду");
   await expect(page.locator("main")).not.toContainText("[КОНТРАГЕНТ_1]");
   await snap(page, info, "05-passport", FOLDER);
-  await page.locator(".app__main").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await page.locator(".app4__scroll").evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await snap(page, info, "06-passport-bottom", FOLDER);
 });

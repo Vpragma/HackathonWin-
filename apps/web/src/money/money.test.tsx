@@ -72,6 +72,8 @@ describe("экраны «Деньги под контролем»", () => {
     const user = await openScreen(t("nav.analytics"));
     const cat = await screen.findByRole("region", { name: t("money.analytics.by_category") });
     // итог — в центре кольца (над графиком категорий он больше не повторяется), строки графика — по категориям
+    // сразу видны главные категории, остальные — по кнопке: месяцы помещаются на первый экран
+    await user.click(await within(cat).findByRole("button", { name: /Ещё категории/ }));
     expect(await within(cat).findByText("412,00 BYN")).toBeInTheDocument();
     await user.click(within(cat).getByRole("button", { name: /Поездки/ }));
     const ops = await screen.findByRole("region", { name: t("money.operations_of", { name: "Поездки" }) });
@@ -80,7 +82,7 @@ describe("экраны «Деньги под контролем»", () => {
     await user.click(within(cat).getByRole("button", { name: t("money.view_table") }));
     expect(within(cat).getByRole("table", { name: t("money.analytics.by_category") })).toBeInTheDocument();
     expect(within(cat).getByRole("rowheader", { name: "Поездки" })).toBeInTheDocument();
-    expect(within(cat).getByText("622,10 BYN")).toBeInTheDocument(); // «Итого» таблицы
+    expect(within(cat).getByText(/16.515,70.BYN/)).toBeInTheDocument(); // «Итого» таблицы
     // находки экономии: кнопка действия ведёт в чат
     const save = screen.getByRole("region", { name: t("money.savings.title") });
     expect(await within(save).findByText("≈ 279,68 BYN в год")).toBeInTheDocument();
@@ -105,13 +107,30 @@ describe("экраны «Деньги под контролем»", () => {
 
   it("«Карты»: сравнение и расчёт по категориям, «Оформить» уходит помощнику", async () => {
     const user = await openScreen(t("nav.products"), undefined, t("v2.products.cards"));
-    expect(await screen.findByText(t("money.cards.unreliable"))).toBeInTheDocument();
     const best = await screen.findByRole("region", { name: "Бизнес-карта «Поездки»" });
     expect(within(best).getByText(t("money.cards.best"))).toBeInTheDocument();
     expect(within(best).getByText(t("money.cards.net_label"))).toBeInTheDocument();
+    expect(screen.queryByText(t("money.cards.unreliable"))).toBeNull();
     await user.click(within(best).getByRole("button", { name: t("money.cards.order") }));
     // фраза ушла в разговор на главном экране
     expect(await screen.findByText("Оформи карту «Поездки»")).toBeInTheDocument();
+  });
+
+  it("«Карты»: расчёт ненадёжный — так и сказано, и ни одна карта не названа выгоднее", async () => {
+    const api = createApi("mock");
+    const real = api.money.cashback.bind(api.money);
+    api.money.cashback = async (token, months) => ({ ...(await real(token, months)), reliable: false });
+    await openScreen(t("nav.products"), api, t("v2.products.cards"));
+    expect(await screen.findByText(t("money.cards.unreliable"))).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Бизнес-карта «Поездки»" })).toBeInTheDocument();
+    expect(screen.queryByText(t("money.cards.best"))).toBeNull();
+    expect(screen.getByText(t("v6.voice.cards_none"), { exact: false })).toBeInTheDocument();
+  });
+
+  it("«Карты»: дневной лимит не похож на остаток — сначала слова, потом числа", async () => {
+    await openScreen(t("nav.products"), undefined, t("v2.products.cards"));
+    expect(await screen.findByText(/Лимит на день: потрачено/)).toBeInTheDocument();
+    expect(document.querySelector(".product--card .big-money")).toBeNull();
   });
 
   it("«Кредит»: график сходится, расчёт досрочного платежа — от банка, подготовка — через помощника", async () => {

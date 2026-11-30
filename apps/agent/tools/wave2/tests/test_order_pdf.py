@@ -283,6 +283,16 @@ async def test_personal_data_stays_out_of_the_model_and_the_journal(h: Harness) 
         assert secret not in str(r.data_for_model) and secret not in log, secret
 
 
+@pytest.mark.security
+def test_description_for_the_model_names_nobody() -> None:
+    """Описание операции уходит в модель в каждом запросе: имён из демо-данных в нём нет."""
+    from apps.agent.tools.wave2 import OPERATIONS
+
+    for op in OPERATIONS:
+        for name in ("Ковал", "Савицк", "Кравченко", "Белмебель", "Стеклодекор", "ЛакКраска"):
+            assert name not in op.description_for_model, (op.name, name)
+
+
 async def test_number_with_the_sign_and_spaces(h: Harness) -> None:
     for value in ("58", "№ 58", "№58", " 58 "):
         r = await ask(h, "распечатай", number=value)

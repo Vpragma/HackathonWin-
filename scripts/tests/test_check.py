@@ -138,3 +138,22 @@ def test_public_build_in_the_browser_is_a_part_of_the_full_check():
     assert "test:e2e" in everything and "test:site" not in everything
     config = (check.ROOT / "apps/web/playwright.config.ts").read_text(encoding="utf-8")
     assert 'name: "site-desktop"' in config and 'name: "site-mobile"' in config
+
+
+def test_steps_are_limited_by_a_hang_not_by_a_slow_computer(monkeypatch):
+    """Весь apps/agent — один шаг: тайм-аут короче часа делает красной проверку, в которой не упал ни один тест."""
+    limits = {}
+
+    def fake_run(args, **kwargs):
+        limits[" ".join(args[1:4])] = kwargs["timeout"]
+        return check.hw.RunResult(0, "1 passed in 0.1s")
+
+    monkeypatch.setattr(check.hw, "run_capture", fake_run)
+    checker = check.Checker(check.zones()["all"], strict=False, e2e=False, verbose=False)
+    monkeypatch.setattr(checker, "has_module", lambda name: True)
+    monkeypatch.setattr(checker, "has_venv", True)
+    checker.step_pytest()
+    checker.step_security()
+    checker.step_evals()
+    assert "-m pytest apps/agent" in limits and any(x.endswith("run.py") for x in limits)
+    assert min(limits.values()) >= 3600

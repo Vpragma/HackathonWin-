@@ -4,8 +4,14 @@ import { Money } from "../components/Money";
 import { shortIban } from "../format/iban";
 import { HeroMoney } from "../home/Widgets";
 import { useShell } from "../shell/ShellContext";
+import { BackToBank } from "../v4/BackToBank";
 import { t, type TextKey } from "../texts";
-import { Art, EmptyNote } from "../v4/Art";
+import { EmptyNote } from "../v4/Art";
+import { AssistantSays } from "../v4/AssistantSays";
+import { Duo } from "../v4/Duo";
+import { formatDate } from "../format/date";
+import { formatMoney } from "../format/money";
+import { kop } from "./num";
 import { CardsScreen } from "./CardsScreen";
 import { LoansScreen } from "./LoansScreen";
 import { Loaded } from "./parts";
@@ -32,6 +38,7 @@ export function ProductsScreen() {
     <div className="page products">
       <main className="page__main page__main--wide">
         <div className="page__head">
+          <BackToBank />
           <h1 className="page__title">{t("nav.products")}</h1>
         </div>
         <div className="tabs" role="tablist" aria-label={t("nav.products")}>
@@ -50,6 +57,7 @@ export function ProductsScreen() {
             </button>
           ))}
         </div>
+        <ProductVoice tab={tab} />
         <section role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="products__panel">
           {tab === "cards" ? <CardsTab /> : tab === "accounts" ? <AccountsTab /> : tab === "deposit" ? <DepositTab /> : <LoansScreen embedded />}
         </section>
@@ -58,8 +66,48 @@ export function ProductsScreen() {
   );
 }
 
+/** Одна фраза помощника о том, что на вкладке, и действие: числа и названия — из данных банка на этом же экране. */
+function ProductVoice({ tab }: { tab: Tab }) {
+  const { draft, ask, overview, refreshKey } = useShell();
+  const cashback = useLoad((api, token) => api.money.cashback(token, 6), [refreshKey]);
+  const loans = useLoad((api, token) => api.money.loans(token), [refreshKey]);
+  const say = (line: string, action: string, act: () => void) => (
+    <AssistantSays status={false}>
+      <p>
+        {line}{" "}
+        <button type="button" className="says__link" onClick={act}>
+          {action}
+        </button>
+      </p>
+    </AssistantSays>
+  );
+  if (tab === "cards") {
+    if (cashback.state.status !== "ready") return null;
+    const best = cashback.state.data.reliable ? (cashback.state.data.offers ?? [])[0] : undefined;
+    const name = best?.product.title.replace(/^.*«(.+)».*$/, "$1") ?? "";
+    return best && Number(best.net_year) > 0
+      ? say(t("v6.voice.cards", { card: `«${name}»` }), t("v6.voice.cards_action"), () => ask(t("money.cards.order_phrase", { card: name })))
+      : say(t("v6.voice.cards_none"), t("v2.products.new_card"), () => draft(t("v2.products.new_card_ask")));
+  }
+  if (tab === "accounts") return say(t("v6.voice.accounts"), t("v2.products.certificate"), () => draft(t("v2.products.statement_ask")));
+  if (tab === "deposit") {
+    const has = overview.status === "ready" && overview.data.accounts.some((a) => a.account.kind === "deposit");
+    return has ? null : say(t("v6.voice.deposit"), t("v2.products.new_deposit"), () => draft(t("v2.products.deposit_ask")));
+  }
+  if (loans.state.status !== "ready") return null;
+  const loan = loans.state.data.find((x) => x.status === "active");
+  return loan?.next_payment
+    ? say(t("v6.voice.credit", { date: formatDate(loan.next_payment.due), amount: formatMoney(loan.next_payment.payment, "BYN") }), t("v6.voice.credit_action"), () => draft(t("money.loans.phrase_full")))
+    : null;
+}
+
+/** «**** 4821» → «•• 4821»: номер карты и счёта скрыт одинаково на всех экранах. */
+function maskedCard(value: string): string {
+  return value.replace(/^\*+/, "••");
+}
+
 function CardsTab() {
-  const { draft, refreshKey } = useShell();
+  const { refreshKey } = useShell();
   const cards = useLoad((api, token) => api.bank.listCards(token), [refreshKey]);
   return (
     <>
@@ -71,33 +119,40 @@ function CardsTab() {
             </div>
           ) : (
             <ul className="product-list">
-              {items.map((c) => (
-                <li key={c.id} className="product" data-status={c.status ?? "active"}>
-                  <Art name="card" size={80} />
-                  <span className="product__body">
-                    <span className="product__amount num">
-                      {c.daily_limit ? <HeroMoney amount={c.daily_limit} currency={c.currency ?? "BYN"} /> : null}
+              {items.map((c) => {
+                const limit = kop(c.daily_limit);
+                const used = kop(c.daily_used ?? "0.00");
+                return (
+                  <li key={c.id} className="product product--card" data-status={c.status ?? "active"}>
+                    <span className="row__badge">
+                      <Duo name="card" size={22} />
                     </span>
-                    <span className="product__sub">
-                      <span className="num">{c.masked_number}</span>
-                      <span className="product__dot" aria-hidden="true" />
-                      <BankText value={c.title} />
+                    <span className="product__body">
+                      <span className="product__name">
+                        <BankText value={c.title} /> <span className="num">{maskedCard(c.masked_number)}</span>
+                        {c.status === "blocked" ? <span className="status-pill" data-tone="warn">{t("v2.products.blocked")}</span> : null}
+                      </span>
+                      {/* лимит — это предел трат на день, а не остаток: сначала слово, потом число, и полоска — сколько потрачено */}
+                      {c.daily_limit ? (
+                        <>
+                          <span className="product__meta num">
+                            {t("v6.card_limit", { used: formatMoney(c.daily_used ?? "0.00"), limit: formatMoney(c.daily_limit, c.currency ?? "BYN") })}
+                          </span>
+                          <svg className="offer__bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+                            <rect className="bars__rail" x="0" y="0" width="100" height="6" />
+                            <rect className="offer__bar-fill" x="0" y="0" width={limit > 0 ? Math.min(100, (used / limit) * 100) : 0} height="6" />
+                          </svg>
+                        </>
+                      ) : null}
                     </span>
-                    <span className="product__meta">
-                      {c.daily_limit ? t("v2.products.limit_line", { used: (c.daily_used ?? "0.00").replace(".", ",") }) : null}
-                      {c.status === "blocked" ? <span className="status-pill" data-tone="warn">{t("v2.products.blocked")}</span> : null}
-                    </span>
-                  </span>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
           )
         }
       </Loaded>
       <CardsScreen embedded />
-      <button type="button" className="button button--secondary products__new" onClick={() => draft(t("v2.products.new_card_ask"))}>
-        {t("v2.products.new_card")}
-      </button>
     </>
   );
 }
@@ -111,7 +166,9 @@ function AccountsTab() {
       <ul className="product-list">
         {accounts.map(({ account, balance }) => (
           <li key={account.id} className="product">
-            <Art name="coins" size={72} />
+            <span className="row__badge">
+              <Duo name="wallet" size={22} />
+            </span>
             <span className="product__body">
               <span className="product__amount">{balance ? <HeroMoney amount={balance.available} currency={balance.currency} /> : null}</span>
               <span className="product__sub">
@@ -149,7 +206,9 @@ function DepositTab() {
         <ul className="product-list">
           {deposits.map(({ account, balance }) => (
             <li key={account.id} className="product">
-              <Art name="lock" size={72} />
+              <span className="row__badge">
+                <Duo name="lock" size={22} />
+              </span>
               <span className="product__body">
                 <span className="product__amount">{balance ? <HeroMoney amount={balance.balance} currency={balance.currency} /> : null}</span>
                 <span className="product__sub">

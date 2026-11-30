@@ -1,0 +1,119 @@
+"""«А если …»: вопрос о том, что получится, отвечает расчёт чтением, а не документ (проверяющий с браузером, п. 36 и 40).
+
+«Если все мои баксы продать, сколько выйдет» — курс банка на остаток валютного счёта; «сколько дадут на депозит, если положу
+1000 на 3 месяца» — доход по предложениям банка; «сколько платить в месяц, если взять 5000» — платёж по кредиту; «сколько
+спишется, если заплатить Ковалёву 500» — сумма и комиссия. Сумму и получателя называет человек, считает код.
+"""
+
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи
+
+from __future__ import annotations
+
+import re
+from decimal import Decimal
+from typing import TYPE_CHECKING
+
+from apps.agent.core import intent, payees
+from apps.agent.llm.base import ToolCall
+from apps.common.bank import BankError
+
+if TYPE_CHECKING:
+    from apps.agent.core.orchestrator import Run
+
+IF_RE = re.compile(r"(?<![а-я])(?:если|кали|кабы|а\s+вот\s+(?:прода|полож|возьм|заплач))")
+HOW_MUCH_RE = re.compile(r"(?<![а-я])(?:сколько|скока|скок|кольки|какой|какая|что|чё|че|на\s+сколько)(?![а-я])")
+DOLLAR_RE = re.compile(r"(?<![а-яa-z])(?:бакс\w*|доллар\w*|доляр\w*|далар\w*|usd|\$)")
+EURO_RE = re.compile(r"(?<![а-яa-z])(?:евро|еур\w*|eur|€)")
+SELL_RE = re.compile(r"(?<![а-я])(?:прода\w*|сда(?:ть|м|ю)|обмен\w*|поменя\w*|перевест\w*\s+в\s+рубл|прада\w*)")
+BUY_RE = re.compile(r"(?<![а-я])(?:куп(?:ить|лю|им)|покупк\w*|купиць)")
+ALL_RE = re.compile(r"(?<![а-я])(?:все(?:\s+мои|\s+наши)?|всю|весь|усе)(?![а-я])")
+DEPOSIT_RE = re.compile(r"(?<![а-я])(?:депозит\w*|вклад\w*|дэпазит\w*|полож(?:у|ить|им)|размест\w*|пакладу)")
+CREDIT_RE = re.compile(r"(?<![а-я])(?:кредит\w*|займ\w*|заем\w*|крэдыт\w*|взять|возьму|возьмем)(?![а-я])")
+MONTHLY_RE = re.compile(r"(?<![а-я])(?:плат[ией]\w*|платеж\w*|выплачива\w*|отдава\w*|погаша\w*)")
+PAY_RE = re.compile(r"(?<![а-я])(?:за|о|у)?плат(?:ить|ил\w*|ю|им)|(?<![а-я])заплачу|(?<![а-я])(?:перев(?:ести|еду|едем)|отправ(?:ить|лю)|перечисл(?:ить|ю)|скинуть|скину)(?![а-я])")
+ORDER_RE = re.compile(r"(?<![а-я])(?:подготовь|оформи|сделай|создай|положи|заплати|переведи|продай|купи|открой)(?:те)?(?![а-я])")
+FULL_LOAN_RE = re.compile(r"(?<![а-я])(?:погас\w*|закр\w*|досрочн\w*)")
+
+
+async def _currency_balance(run: Run, code: str) -> Decimal | None:
+    total = Decimal("0")
+    for acc in await run.gw.list_accounts():
+        if acc.currency.value == code and acc.kind != "deposit":
+            total += (await run.gw.get_balance(acc.id)).available
+    return total or None
+
+
+async def answer(run: Run, low: str) -> bool:
+    """Расчёт по вопросу «а если»: True — операция чтения выбрана кодом. Прямая просьба рядом — обычный путь."""
+    hypo = bool(intent.HYPO_RE.search(low)) or (bool(IF_RE.search(low)) and bool(HOW_MUCH_RE.search(low)))
+    if not hypo or ORDER_RE.search(low) or run.view.attachment is not None or run.resume_call is not None:
+        return False
+    amounts = list(dict.fromkeys(a for a in intent.user_amounts(run.message) if a > 0))
+    if len(amounts) > 1 or run.view.unsure_amount is not None:
+        return False
+    try:
+        args = await _args(run, low, amounts[0] if amounts else None)
+    except BankError:
+        return False
+    if args is None:
+        return False
+    name, arguments = args
+    if (draft := _draft(name, arguments)) is not None:
+        run.session.last_hypo = (run.turn, *draft)
+    run.allowed_drafts = set()
+    run.resume_call = ToolCall(id=f"code_{run.turn}", name=name, arguments=arguments)
+    run.code_only = True
+    run.log.emit("verification", "system", result_brief="вопрос «а если»: расчёт чтением, документа нет")
+    return True
+
+
+DO_IT_RE = re.compile(
+    r"^(?:(?:да|ну|ок|окей|хорошо|отлично|ладно|давай(?:те)?|тогда|супер)[\s,.!]+){0,3}(?:давай(?:те)?|подготовь(?:те)?|оформи(?:те)?|оформляй(?:те)?|сделай(?:те)?|подай(?:те)?|"
+    r"создай(?:те)?|заплати(?:те)?|переведи(?:те)?|продай(?:те)?|купи(?:те)?|положи(?:те)?|открой(?:те)?|падрыхтуй\w*|аформи\w*)"
+    r"(?:\s+(?:это|его|ее|заявку|платеж|депозит|вклад|обмен|конвертацию|документ|так|пожалуйста)){0,3}[\s.!]*$"
+)
+
+
+def _draft(name: str, args: dict) -> tuple[str, dict] | None:
+    """Какой документ готовить, если человек скажет «подготовь»: та же сумма, тот же получатель."""
+    if name == "get_fx_rates":
+        return "create_fx_order", {"currency": args["currency"], "side": args["side"], "amount": args["amount"]}
+    if args["about"] == "deposit":
+        return "create_deposit_order", {"amount": args["amount"], "term": args["term"]}
+    if args["about"] == "credit":
+        return "create_credit_request", {"kind": "credit", "submit": True}
+    return "create_payment_draft", {"counterparty_id": args["counterparty_id"], "amount": args["amount"]}
+
+
+def do_it(run: Run, low: str) -> bool:
+    """«Подготовь заявку» сразу после расчёта: документ по его сумме. Слова с новой суммой — обычный путь."""
+    last = run.session.last_hypo
+    if last is None or run.turn - last[0] != 1 or not DO_IT_RE.match(low) or intent.user_amounts(run.message):
+        return False
+    _, name, args = last
+    run.session.last_hypo = None
+    run.allowed_drafts = {name}
+    run.code_calls = [ToolCall(id=f"code_{run.turn}", name=name, arguments=dict(args))]
+    run.log.emit("verification", "system", result_brief="«подготовь» после расчёта: документ по его сумме готовит код")
+    return True
+
+
+async def _args(run: Run, low: str, amount: Decimal | None) -> tuple[str, dict] | None:
+    code = "USD" if DOLLAR_RE.search(low) else "EUR" if EURO_RE.search(low) else None
+    if code is not None and (SELL_RE.search(low) or BUY_RE.search(low)):
+        side = "buy" if BUY_RE.search(low) and not SELL_RE.search(low) else "sell"
+        if amount is None and side == "sell" and (ALL_RE.search(low) or re.search(r"(?<![а-я])(?:мои|мае|остаток)", low)):
+            amount = await _currency_balance(run, code)
+        return ("get_fx_rates", {"currency": code, "amount": f"{amount:.2f}", "side": side}) if amount else None
+    if amount is None or FULL_LOAN_RE.search(low):
+        return None
+    said = {"amount": f"{amount:.2f}", "term": (run.raw_message or run.message)[:200]}
+    if DEPOSIT_RE.search(low) and not re.search(r"(?<![а-я])кредит", low):
+        return "get_tariffs_and_limits", {"about": "deposit", **said}
+    if CREDIT_RE.search(low) and (MONTHLY_RE.search(low) or re.search(r"(?<![а-я])(?:кредит|крэдыт)", low)):
+        return "get_tariffs_and_limits", {"about": "credit", **said}
+    if PAY_RE.search(low):
+        found = {c.id: c for m in payees.mentions(run.message, await payees.book(run)) for c in m.cps}
+        if len(found) == 1:
+            return "get_tariffs_and_limits", {"about": "payment", "amount": said["amount"], "counterparty_id": next(iter(found))}
+    return None

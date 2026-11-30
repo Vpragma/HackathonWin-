@@ -122,21 +122,21 @@ const PAD = { top: 26, right: 4, bottom: 30, left: 4 };
 export function MonthColumns({ columns, selected, onSelect, label, lineLabel }: { columns: Column[]; selected?: string | null; onSelect?: (key: string) => void; label: string; lineLabel: string }) {
   const narrow = useNarrow();
   const W = narrow ? 326 : 700;
-  const H = narrow ? 220 : 240;
+  const H = narrow ? 200 : 150;
   const max = Math.max(1, ...columns.map((c) => Math.max(kop(c.total), kop(c.line ?? "0"))));
   const innerW = W - PAD.left - PAD.right;
   const innerH = H - PAD.top - PAD.bottom;
   const step = innerW / Math.max(1, columns.length);
   const gap = narrow ? 4 : 8;
-  const barW = Math.min(narrow ? 40 : 84, step * 0.36);
+  const barW = Math.min(narrow ? 22 : 34, step * 0.36);
   const y = (v: number) => PAD.top + innerH - (v / max) * innerH;
-  const figures = barW >= 30; // сумма над столбцом — когда помещается
+  const figures = !narrow && barW >= 30; // сумма над столбцом — когда помещается
   const bar = (key: string, x: number, value: number, kind: "income" | "expenses", text: string | undefined) => {
     const h = Math.max(value > 0 ? 3 : 0, (value / max) * innerH);
     if (h <= 0) return null;
     return (
       <g key={key}>
-        <rect className={kind === "income" ? "columns__in" : "columns__seg"} x={x} y={PAD.top + innerH - h} width={barW} height={h} rx={Math.min(6, h / 2)} />
+        <rect className={kind === "income" ? "columns__in" : "columns__seg"} x={x} y={PAD.top + innerH - h} width={barW} height={h} rx={Math.min(4, h / 2)} />
         {figures && text ? (
           <text className="columns__sum" x={x + barW / 2} y={PAD.top + innerH - h - 8} textAnchor="middle">
             {text}

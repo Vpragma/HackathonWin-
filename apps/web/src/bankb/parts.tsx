@@ -10,6 +10,7 @@ import { formatIban } from "../format/iban";
 import { formatMoney } from "../format/money";
 import { HeroMoney } from "../home/Widgets";
 import { t } from "../texts";
+import { BackToBank } from "../v4/BackToBank";
 import { BramaMark } from "./BramaMark";
 import { byDays, percent } from "./days";
 
@@ -18,6 +19,7 @@ export function Page({ title, aside, children }: { title: string; aside?: ReactN
   return (
     <div className="page4 bb">
       <header className="page4__head bb-head">
+        <BackToBank />
         <h1 className="page4__title">{title}</h1>
         {aside}
       </header>

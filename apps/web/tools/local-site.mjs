@@ -1,0 +1,192 @@
+// Местный сайт для снимков и записи показа (shoot-final.mjs, record-show.mjs): тот же один процесс `python -m apps.site`,
+// что стоит на сервере (HW_PUBLIC, гости открыты), — как его поднимает `scripts/site_check.py --local`.
+// Настоящая модель и бот не вызываются никогда: ключа и токена у этого процесса нет, отвечают встроенные правила.
+// Пароли сотрудников — случайные на один запуск; их знает только этот процесс, нигде не печатаются и в кадр не попадают.
+import { execFileSync, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, statSync } from "node:fs";
+import net from "node:net";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const webDir = fileURLToPath(new URL("..", import.meta.url));
+export const repoRoot = path.resolve(webDir, "../..");
+export const cacheDir = path.join(repoRoot, ".cache");
+export const outDir = process.env.FINAL_OUT ?? path.join(repoRoot, "work", "screens", "final");
+
+export const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+function pythonPath() {
+  const tail = process.platform === "win32" ? "Scripts/python.exe" : "bin/python";
+  // рабочая копия помощника лежит внутри общей папки: .venv — там
+  const found = [process.env.HW_PYTHON, path.join(repoRoot, ".venv", tail), path.resolve(repoRoot, "../../..", ".venv", tail)].find((p) => p && existsSync(p));
+  if (!found) throw new Error("нет .venv: py scripts\\setup.py");
+  return found;
+}
+
+function newest(dir) {
+  let latest = 0;
+  for (const item of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, item.name);
+    latest = Math.max(latest, item.isDirectory() ? newest(full) : statSync(full).mtimeMs);
+  }
+  return latest;
+}
+
+/** Готовая сборка экрана; нет или старее исходников — собирается здесь же. HW_SITE_DIST — взять чужую готовую. */
+function ensureDist() {
+  if (process.env.HW_SITE_DIST) return process.env.HW_SITE_DIST;
+  const index = path.join(webDir, "dist", "index.html");
+  const sources = Math.max(newest(path.join(webDir, "src")), newest(path.join(repoRoot, "texts")));
+  if (!existsSync(index) || statSync(index).mtimeMs < sources) {
+    console.log("Собираю экран (сборки нет или она старее исходников)…");
+    execFileSync(process.execPath, [path.join(webDir, "node_modules/vite/bin/vite.js"), "build"], { cwd: webDir, stdio: "ignore", timeout: 600_000 });
+  }
+  return path.join(webDir, "dist");
+}
+
+const free = (port) =>
+  new Promise((done) => {
+    const probe = net.createServer();
+    probe.once("error", () => done(false));
+    probe.listen(port, "127.0.0.1", () => probe.close(() => done(true)));
+  });
+
+/** Шесть свободных портов подряд: от HW_PORT_BASE, занято — выше 9300. Порты человека 8100–8103 и 5173 не трогаем. */
+async function freeBase() {
+  const asked = Number(process.env.HW_PORT_BASE ?? 0);
+  const first = 9300 + Math.floor(Math.random() * 40) * 10;
+  for (const b of [...(asked > 8103 ? [asked] : []), ...Array.from({ length: 40 }, (_, i) => first + i * 10)]) {
+    const ports = await Promise.all([0, 1, 2, 3, 4, 5].map((i) => free(b + i)));
+    if (ports.every(Boolean)) return b;
+  }
+  throw new Error("нет свободных портов");
+}
+
+async function answers(url) {
+  try {
+    return (await fetch(url)).ok;
+  } catch {
+    return false;
+  }
+}
+
+const ROLES = { admin: "st_admin", security: "st_security", operator: "st_operator", analyst: "st_analyst" };
+
+/**
+ * Поднять сайт. `url` — адрес; `staff(роль)` — пропуск сотрудника (вход по паролю идёт мимо экрана); `stop()` — погасить.
+ * Процесс гаснет и сам: при ошибке, Ctrl+C и в конце скрипта.
+ */
+export async function startSite({ bankDelayMs = 300, guestsMax = 400 } = {}) {
+  const dist = ensureDist();
+  const portBase = await freeBase();
+  mkdirSync(cacheDir, { recursive: true });
+  const data = mkdtempSync(path.join(cacheDir, "final-site-"));
+  const logFile = path.join(cacheDir, "final-site.log");
+  const log = openSync(logFile, "w");
+  const url = `http://127.0.0.1:${portBase + 5}`;
+  const secrets = Object.fromEntries(Object.keys(ROLES).map((role) => [role, randomBytes(12).toString("hex")]));
+  const child = spawn(pythonPath(), ["-m", "apps.site"], {
+    cwd: repoRoot,
+    stdio: ["ignore", log, log],
+    env: {
+      ...process.env,
+      PYTHONUTF8: "1",
+      PYTHONPATH: repoRoot,
+      PORT: String(portBase + 5),
+      HW_PORT_BASE: String(portBase),
+      HW_DATA_DIR: data,
+      HW_WEB_DIST: dist,
+      HW_WEB_URL: url,
+      HW_PUBLIC: "1",
+      HW_PROFILE: "public",
+      HW_GUESTS_OPEN: "1",
+      AGENT_LLM_PROVIDER: "stub",
+      AGENT_CLAUDE_API_KEY: "",
+      HW_LIVE_LLM: "",
+      HW_TELEGRAM_TOKEN: "",
+      HW_TELEGRAM_BOT: "0",
+      HW_PASSWORD_ADMIN: secrets.admin,
+      HW_PASSWORD_SECURITY: secrets.security,
+      HW_PASSWORD_OPERATOR: secrets.operator,
+      HW_PASSWORD_ANALYST: secrets.analyst,
+      // пределы частоты проверяет scripts/site_check.py; здесь десятки гостей подряд с одного адреса
+      HW_GUEST_GAP_S: "0",
+      HW_GUEST_MESSAGES: "1000",
+      HW_GUESTS_MAX: String(guestsMax),
+      HW_PUBLIC_RATE_PER_MIN: "5000",
+      HW_PUBLIC_CHAT_PER_DAY: "50000",
+      HW_PUBLIC_GUEST_LOGINS_PER_HOUR: "5000",
+      HW_BANK_PROCESSING_DELAY_MS: String(bankDelayMs),
+    },
+  });
+  closeSync(log);
+  let stopped = false;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    try {
+      if (process.platform === "win32") execFileSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+      else child.kill("SIGKILL");
+    } catch {
+      /* уже погас */
+    }
+  };
+  process.once("exit", stop);
+  for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(1));
+  const deadline = Date.now() + 150_000;
+  while (!(await answers(`${url}/healthz`))) {
+    if (child.exitCode !== null || Date.now() > deadline) {
+      stop();
+      throw new Error(`сайт не поднялся: ${logFile}`);
+    }
+    await pause(400);
+  }
+  const post = async (where, body, token) => {
+    const reply = await fetch(url + where, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+    });
+    if (!reply.ok) throw new Error(`${where}: ${reply.status}`);
+    return reply.json();
+  };
+  const staff = async (role) => (await post("/agent/api/v1/admin/login", { staff_id: ROLES[role], password: secrets[role] })).token;
+  return { url, staff, post, stop };
+}
+
+/** Открыть пульт банка сотрудником: пропуск кладётся в страницу до её загрузки, пароля на экране нет. */
+export async function openDesk(context, site, role, section = "overview", theme = "dark") {
+  const token = await site.staff(role);
+  const page = await context.newPage();
+  await page.addInitScript((value) => sessionStorage.setItem("hw.staff.v1", value), token);
+  await page.goto(`${site.url}/admin/${section}?theme=${theme}`, { waitUntil: "domcontentloaded" });
+  return page;
+}
+
+/** Переход внутри приложения: пропуск гостя и разговор остаются. */
+export async function goTo(page, to) {
+  await page.evaluate((where) => {
+    window.history.pushState({}, "", where);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, to);
+}
+
+/** Выбрать банк и войти гостем. */
+export async function enterGuest(page, site, bank = "a", theme = "dark") {
+  await page.goto(`${site.url}/login?theme=${theme}`, { waitUntil: "domcontentloaded" });
+  const guest = page.getByRole("button", { name: /Попробовать как гость|Новый гость/ }).first();
+  await guest.waitFor({ timeout: 40_000 });
+  if (bank === "b") await pickBank(page, 1);
+  await guest.click();
+  await page.getByLabel("Сообщение помощнику").last().waitFor({ timeout: 40_000 });
+}
+
+/** Переключатель банка на экране входа: 0 — первый банк, 1 — второй. */
+export async function pickBank(page, index) {
+  const button = page.locator(".login__bank-switch button").nth(index);
+  await button.waitFor({ timeout: 20_000 });
+  await button.click();
+  await page.locator(`.login__bank-switch button[aria-pressed='true']`).nth(0).waitFor();
+  await pause(300);
+}

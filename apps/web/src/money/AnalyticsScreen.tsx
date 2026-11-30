@@ -5,7 +5,8 @@ import { formatMoney } from "../format/money";
 import { useShell } from "../shell/ShellContext";
 import { EmptyNote } from "../v4/Art";
 import { AssistantSays } from "../v4/AssistantSays";
-import { hasText, t } from "../texts";
+import { BackToBank } from "../v4/BackToBank";
+import { hasAgentText, hasText, t, tAgent, type AgentTextKey } from "../texts";
 import { BarList, Legend, MonthColumns, type BarRow, type Column } from "./charts";
 import { shareText as share, SpendingDonut } from "./Donut";
 import { lastMonths, monthBounds } from "./num";
@@ -13,6 +14,9 @@ import { Loaded, monthLabel, Operations, Panel, seasonLabel, Segmented } from ".
 import { useLoad } from "./useLoad";
 
 type View = "chart" | "table";
+
+/** Сколько категорий видно сразу: остальные — по кнопке, чтобы месяцы были на первом экране. */
+const TOP_CATS = 5;
 
 type Pick = { kind: "category" | "month"; key: string } | null;
 
@@ -26,6 +30,7 @@ export function AnalyticsScreen() {
   const [months, setMonths] = useState<3 | 6 | 12>(6);
   const [view, setView] = useState<View>("chart");
   const [pick, setPick] = useState<Pick>(null);
+  const [allCats, setAllCats] = useState(false);
   const period = useMemo(() => lastMonths(months), [months]);
   const year = useMemo(() => lastMonths(12), []);
   const account = overview.status === "ready" ? (overview.data.accounts.find((a) => a.account.is_default) ?? overview.data.accounts[0])?.account.id : undefined;
@@ -67,6 +72,7 @@ export function AnalyticsScreen() {
     <div className="page an6">
       <main className="page__main page__main--wide">
         <div className="page__head">
+          <BackToBank />
           <h1 className="page__title">{t("nav.analytics")}</h1>
           <Segmented<3 | 6 | 12>
             value={months}
@@ -115,8 +121,13 @@ export function AnalyticsScreen() {
                     <>
                       {/* итог — в центре кольца выше и в строке «Итого» таблицы: здесь не повторяем (круг 3) */}
                       {groups.length === 0 ? <EmptyNote art="chart">{t("money.analytics.empty")}</EmptyNote> : null}
+                      {view === "chart" && bars.length > TOP_CATS ? (
+                        <button type="button" className="an6__more" aria-expanded={allCats} onClick={() => setAllCats((v) => !v)}>
+                          {allCats ? t("v6.less_cats") : t("v6.more_cats", { count: String(bars.length - TOP_CATS) })}
+                        </button>
+                      ) : null}
                       {view === "chart" ? (
-                        <BarList rows={bars} total={rep.total} label={t("money.analytics.by_category")} selected={pick?.kind === "category" ? pick.key : null} onSelect={(key) => setPick(pick?.key === key ? null : { kind: "category", key })} />
+                        <BarList rows={allCats ? bars : bars.slice(0, TOP_CATS)} total={rep.total} label={t("money.analytics.by_category")} selected={pick?.kind === "category" ? pick.key : null} onSelect={(key) => setPick(pick?.key === key ? null : { kind: "category", key })} />
                       ) : (
                         <table className="table" aria-label={t("money.analytics.by_category")}>
                           <thead>
@@ -158,7 +169,11 @@ export function AnalyticsScreen() {
 
         <div className="analytics">
           <div className="analytics__col">
-            <Panel id="an-month" title={t("money.analytics.by_month")} sub={t("money.analytics.by_month_sub")}>
+            <Panel
+              id="an-month"
+              title={t("money.analytics.by_month")}
+              aside={<Legend items={[{ key: "income", label: t("money.analytics.income"), line: true }, { key: "expenses", label: t("money.table.expenses") }]} />}
+            >
               <Loaded state={monthly.state} reload={monthly.reload}>
                 {(rep) => {
                   const flows = rep.months ?? [];
@@ -177,7 +192,6 @@ export function AnalyticsScreen() {
                   return view === "chart" ? (
                     <>
                       <MonthColumns columns={columns} label={t("money.analytics.by_month")} lineLabel={t("money.analytics.income")} selected={pick?.kind === "month" ? pick.key : null} onSelect={(key) => setPick(pick?.key === key ? null : { kind: "month", key })} />
-                      <Legend items={[{ key: "expenses", label: t("money.table.expenses") }, { key: "income", label: t("money.analytics.income"), line: true }]} />
                     </>
                   ) : (
                     <table className="table" aria-label={t("money.analytics.by_month")}>
@@ -310,7 +324,7 @@ function AnalyticsNote({ groups }: { groups: { key: string; share_percent: strin
   return (
     <AssistantSays status={false}>
       <p>
-        {t("v4.an.says", { category })}{" "}
+        {t("v4.an.says", { category: hasAgentText(`money.categories_on.${top.key}`) ? tAgent(`money.categories_on.${top.key}` as AgentTextKey) : t("v4.an.on", { category }) })}{" "}
         <button type="button" className="says__link" onClick={() => ask(t("v4.an.ask", { category }))}>
           {t("v4.an.ask_label")}
         </button>

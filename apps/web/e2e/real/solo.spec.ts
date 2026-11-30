@@ -13,7 +13,7 @@ test("новый вид: главный экран, ответ-чтение, к�
   await login(page, info);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Ольга Николаевна");
   await expect(page.getByLabel("Доступно: 4 870,40 BYN")).toBeVisible();
-  await expect(page.getByRole("region", { name: /Ждут подписи/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Ждут подписи/ }).filter({ visible: true }).first()).toBeVisible();
   await snap(page, info, "01-home", FOLDER);
   await openAssistant(page, info);
   await snap(page, info, "01b-assistant", FOLDER);
@@ -43,7 +43,7 @@ test("новый вид: главный экран, ответ-чтение, к�
 
   // Шаги раскрываются по нажатию на строку хода работы.
   await turn.locator("button.proc").click();
-  await expect(turn.getByRole("list", { name: "План" })).toContainText("Остаток и комиссия");
+  await expect(page.getByRole("list", { name: "План" }).first()).toContainText("Остаток и комиссия");
   await snap(page, info, "06-steps", FOLDER);
 });
 
@@ -64,7 +64,7 @@ test("новый вид: уточнение, отказ, ошибка, спис�
 
   await page.goto("/documents");
   await expect(page.getByRole("heading", { level: 1, name: "Платежи и документы" })).toBeVisible();
-  await expect(page.locator(".doc-row").first()).toBeVisible();
+  await expect(page.locator(".row4").first()).toBeVisible();
   await snap(page, info, "10-documents", FOLDER);
 
   await page.goto("/statement");

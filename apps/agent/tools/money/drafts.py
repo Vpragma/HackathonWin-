@@ -68,6 +68,28 @@ def _preview_facts(ctx: OpContext, pv: EarlyRepaymentPreview, ev: str | None) ->
     return [f.id for f in facts]
 
 
+async def _affordable(ctx: OpContext, account, loan: Loan, full: Decimal) -> OpResult | None:  # noqa: ANN001
+    """На полное погашение не хватает, а на часть — да: вопрос с вариантом «на сколько хватает» вместо голого отказа."""
+    bal, ev = await ctx.gw.tracked("get_balance", account.id)
+    part = min(bal.available, loan.balance)
+    if part < loan.min_early:
+        return None
+    f_av = fact_money(ctx, texts.label("available_on", account=account.title), bal.available, ev)
+    f_short = ctx.facts.money(texts.label("shortfall"), full - bal.available, step=ctx.step_id, event=ev, source="calc")
+    f_full = ctx.facts.money(texts.label("total"), full, step=ctx.step_id, event=ev, source="calc")
+    ctx.facts.money(texts.label("amount"), part, step=ctx.step_id, event=ev, source="calc")
+    question = mt("loan.partial.question", shortfall=money(full - bal.available), amount=money(full), available=money(bal.available))
+    out = OpResult(status="clarification", brief=question, fact_ids=[f_av.id, f_short.id, f_full.id])
+    out.clarification = Clarification(
+        topic="amount", question=question, reason=mt("loan.partial.why"), operation="create_loan_repayment",
+        options=[
+            Option(id="o1", label=mt("loan.partial.option", amount=money(part)), payload={"amount": f"{part:.2f}", "mode": "reduce_term"}),
+            Option(id="o2", label=mt("loan.partial.leave"), payload={"action": "cancel"}),
+        ],
+    )  # fmt: skip
+    return out
+
+
 class LoanRepaymentInput(OpInput):
     amount: str | None = Field(default=None, description="Сумма досрочного платежа, как написал человек: «2 000»")
     mode: Mode | None = Field(
@@ -108,7 +130,8 @@ async def create_loan_repayment(ctx: OpContext, args: LoanRepaymentInput) -> OpR
         if account is not None:
             left = await funds_or_error(ctx, account, quote.amount, result)
             if isinstance(left, OpResult):
-                return left
+                part = await _affordable(ctx, account, loan, quote.amount)
+                return part if part is not None else left
         f_int = fact_money(ctx, mlabel("full_interest"), quote.interest, ev_q)
         f_on = fact_date(ctx, mlabel("full_on"), quote.on, ev_q)
         result.fact_ids += [f_int.id, f_on.id]
@@ -370,8 +393,9 @@ async def change_tariff_plan(ctx: OpContext, args: ChangePlanInput) -> OpResult:
         for p in others:
             fact_ids.append(fact_money(ctx, mlabel("plan_monthly_fee", plan=p.title), p.monthly_fee, ev).id)
             fact_ids.append(_fee_fact(ctx, p, ev).id)
-        question = mt("plans.ask.question_current" if plan is not None else "plans.ask.question",
-                      plan=plan.title if plan else "")  # fmt: skip
+        unknown = plan is None and bool(args.plan) and not ctx.session.resolved.get("plan_id")
+        key = "question_current" if plan is not None else "question_unknown" if unknown else "question"
+        question = mt(f"plans.ask.{key}", plan=plan.title if plan else str(args.plan or "").capitalize())
         out = OpResult(status="clarification", brief=question, fact_ids=fact_ids)
         out.clarification = Clarification(topic="reference", question=question, reason=mt("plans.ask.why"),
                                           options=options, operation="change_tariff_plan")  # fmt: skip

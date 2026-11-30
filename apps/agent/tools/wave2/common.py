@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 from decimal import Decimal
 from functools import lru_cache
@@ -150,6 +151,8 @@ def period_of(ctx: OpContext, phrase: str | None, date_from: date | None, date_t
 
 
 def period_assumption(result: OpResult, period: Period) -> None:
+    if period.phrase == f"{format_date(period.date_from)}–{format_date(period.date_to)}":
+        return  # период взят из прошлого ответа числами: «понял 01.11–25.11 как 01.11–25.11» ни о чём не говорит
     result.assumptions.append(Assumption(kind="period", text=texts.t(
         "assumptions.period", phrase=period.phrase, date_from=format_date(period.date_from),
         date_to=format_date(period.date_to))))  # fmt: skip
@@ -161,7 +164,13 @@ def clarify_unsure(ctx: OpContext, found: Any, operation: str) -> OpResult:
         ctx.facts.money(texts.label("amount"), value, step=ctx.step_id, event=None, source="user")
     options = [Option(id=f"o{i}", label=money(v), payload={"amount": f"{v:.2f}"})
                for i, v in enumerate(found.choices, start=1)]  # fmt: skip
-    key = "clarify.amount.question_poltina" if found.choices else "clarify.amount.question_kopecks"
+    odd = found.unsure == "odd"  # «1e9 рублей»
+    # «1e9» и «0x64» в ответе не повторяем: число в таком виде человеку не показывается
+    plain = odd and re.search(r"\d[a-zа-я]", found.text, re.IGNORECASE) is not None
+    if odd and not plain:
+        ctx.facts.text(texts.label("amount"), found.text, step=ctx.step_id, event=None, source="user")
+    kind = "odd_plain" if plain else "odd" if odd else "poltina" if found.choices else "kopecks"
+    key = f"clarify.amount.question_{kind}"
     question = texts.t(key, words=found.text.strip())
     if options:
         options.append(Option(id="other", label=texts.t("clarify.amount.option_other"), payload={"action": "other"}))
@@ -462,6 +471,31 @@ def sum_money(values: Any) -> Decimal:
     return q(sum(values, Z))
 
 
+NEW_YEAR_RE = re.compile(r"(?<![а-я])(?:нов(?:ого|ый|ому|ага|ы)\s+год|нг(?![а-я]))")
+
+
+def _month_end(low: str, today: date) -> date | None:
+    """«в декабре», «до конца января», «за декабрь» — последний день этого месяца, ближайшего с сегодняшнего."""
+    import calendar
+
+    from apps.agent.tools.periods import BY_MONTH_STEMS, MONTH_STEMS
+
+    for stems in (MONTH_STEMS, BY_MONTH_STEMS):
+        for i, stem in enumerate(stems, start=1):
+            if re.search(r"(?<![а-я])" + (r"ма[еяй](?![а-я])" if stem == "ма" else stem + r"[а-я]{0,4}(?![а-я])"), low):
+                year = today.year if i >= today.month else today.year + 1
+                return date(year, i, calendar.monthrange(year, i)[1])
+    return None
+
+
+def named_target(message: str | None, today: date) -> date | None:
+    """Дата «до когда», которую назвал сам человек: «до Нового года», «в декабре». Не назвал — None."""
+    low = (message or "").lower().replace("ё", "е").replace("і", "и").replace("ў", "у")
+    if NEW_YEAR_RE.search(low):
+        return date(today.year, 12, 31)
+    return _month_end(low, today)
+
+
 def target_date(phrase: str | None, explicit: date | None, today: date) -> date:
     """Дата «до когда»: названная, «до конца месяца» (по умолчанию), «до пятницы», «до конца недели/года»."""
     import calendar
@@ -479,8 +513,10 @@ def target_date(phrase: str | None, explicit: date | None, today: date) -> date:
     m = re.search(r"конца\s+(\d{4})\s*(?:года|г\b)", low)
     if m:
         return date(int(m.group(1)), 12, 31)
-    if "конца года" in low:
+    if "конца года" in low or NEW_YEAR_RE.search(low):
         return date(today.year, 12, 31)
+    if (month := _month_end(low, today)) is not None:
+        return month
     m = re.search(r"через\s+(\d{1,3})\s+д", low)
     if m:
         return today + timedelta(days=int(m.group(1)))
