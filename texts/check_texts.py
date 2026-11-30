@@ -94,7 +94,11 @@ ERROR_PARTS = ["title", "what", "why", "done", "next"]
 OVERRIDE_PARTS = {"what", "why", "done", "next", "options"}
 ERROR_STAGES = {"read", "draft", "sign"}
 # Фразы, которые интерфейс отправляет или подставляет в чат от имени человека: «ты», цифры, пробел в конце — нарочно.
-USER_PHRASE_KEYS = ("_prefill", ".prepare_again_message", ".why_rejected_message")
+USER_PHRASE_KEYS = (
+    "_prefill", ".prepare_again_message", ".why_rejected_message",
+    # начало просьбы, которую человек допишет сам: пробел в конце нарочно
+    "bankb.overdraft.raise_ask", "bankb.orders.ask.payment_order", "bankb.cards.limit_ask", "v4.pay.quick_ask.repeat",
+)  # fmt: skip
 
 PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
 PLACEHOLDER_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -284,7 +288,7 @@ def run() -> tuple[list[str], str]:
         for where, text in walk(data, ""):
             strings += 1
             # Фразы человека: примеры для каталога и то, что интерфейс подставляет в поле ввода чата.
-            user_phrase = ".examples[" in where or where.endswith(USER_PHRASE_KEYS)
+            user_phrase = ".examples[" in where or "twobanks.phrases[" in where or where.endswith(USER_PHRASE_KEYS)
             problems.extend(check_string(f"{path.name}: {where}", text, rules, user_phrase=user_phrase))
         if path.name.startswith("agent."):
             problems.extend(check_agent_structure(data))

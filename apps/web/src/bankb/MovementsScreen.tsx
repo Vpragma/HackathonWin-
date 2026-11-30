@@ -1,8 +1,11 @@
 import { useMemo, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router";
 import { saveBlob } from "../api/money";
 import { Icon } from "../components/Icon";
 import { formatMoney } from "../format/money";
+import { chooseAccount, FixedNote } from "../money/FixedNote";
 import { lastMonths } from "../money/num";
+import { readPreset, type Preset } from "../money/preset";
 import { Loaded, Segmented } from "../money/parts";
 import { useLoad } from "../money/useLoad";
 import { useSession } from "../session/SessionProvider";
@@ -17,16 +20,26 @@ type Direction = "all" | "credit" | "debit";
  * остатки считает банк; файл выписки — с тем же отбором.
  */
 export function MovementsScreen() {
+  const [params] = useSearchParams();
+  const preset = useMemo(() => readPreset(params), [params]);
+  return <Movements key={params.toString()} preset={preset} />;
+}
+
+function Movements({ preset }: { preset: Preset | null }) {
   const { api, session } = useSession();
   const { overview } = useShell();
   const [months, setMonths] = useState<1 | 3 | 6 | 12>(3);
-  const [direction, setDirection] = useState<Direction>("all");
-  const [text, setText] = useState("");
-  const [word, setWord] = useState("");
+  const [fixed, setFixed] = useState(preset);
+  const [direction, setDirection] = useState<Direction>(preset?.direction ?? "all");
+  const [text, setText] = useState(preset?.word ?? "");
+  const [word, setWord] = useState(preset?.word ?? "");
   const [fileState, setFileState] = useState<"idle" | "busy" | "error">("idle");
-  const period = useMemo(() => lastMonths(months), [months]);
-  const query = useMemo(() => ({ from: period.from, to: period.to, word: word || undefined, direction: direction === "all" ? undefined : direction }), [period, word, direction]);
-  const account = overview.status === "ready" ? (overview.data.accounts.find((a) => a.account.is_default) ?? overview.data.accounts[0])?.account : undefined;
+  const period = useMemo(() => (fixed ? { from: fixed.from, to: fixed.to } : lastMonths(months)), [fixed, months]);
+  const query = useMemo(
+    () => ({ from: period.from, to: period.to, word: word || undefined, direction: direction === "all" ? undefined : direction, amount: fixed?.amount || undefined, payee: fixed?.payee || undefined }),
+    [period, word, direction, fixed],
+  );
+  const account = overview.status === "ready" ? chooseAccount(overview.data.accounts, fixed?.account)?.account : undefined;
   const report = useLoad(async (bank, token) => (account ? bank.money.statement(token, account.id, query) : null), [account?.id, query]);
 
   function submit(e: FormEvent) {
@@ -49,10 +62,13 @@ export function MovementsScreen() {
     <Page
       title={t("bankb.nav.movements")}
       aside={
-        <Segmented<1 | 3 | 6 | 12>
-          value={months}
+        <Segmented<0 | 1 | 3 | 6 | 12>
+          value={fixed ? 0 : months}
           label={t("money.period_label")}
-          onChange={setMonths}
+          onChange={(next) => {
+            setFixed(null);
+            if (next) setMonths(next);
+          }}
           options={[
             { value: 1, label: t("money.period.m1") },
             { value: 3, label: t("money.period.m3") },
@@ -62,6 +78,7 @@ export function MovementsScreen() {
         />
       }
     >
+      {fixed ? <FixedNote preset={fixed} names={report.state.status === "ready" ? (report.state.data?.transactions ?? []) : []} onAll={() => setFixed(null)} /> : null}
       <Loaded state={report.state} reload={report.reload}>
         {(st) =>
           st === null ? null : (
