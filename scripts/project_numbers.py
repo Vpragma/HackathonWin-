@@ -39,6 +39,7 @@ MINSK = timezone(timedelta(hours=3))
 NO_DATA = "нет данных"
 BANK_NOW = "2026-11-25T10:00:00+03:00"  # остановленные часы учебных банков: как в их тестах
 FULL_SHARE = Decimal("0.8")  # отчёт считается полным, если в нём не меньше 80 % нынешних сценариев
+RULES_MODES = ("заглушка", "stub")  # так раннер называет прогон на правилах, без модели
 CATEGORY_RU = {
     "normal": "обычные",
     "chain": "цепочки",
@@ -332,7 +333,7 @@ def full_report(total: int, dirs: list[Path] | None = None) -> tuple[Path, dict[
             data = load_json(path)
             if not isinstance(data, dict) or "results" not in data or "rows" not in data:
                 continue
-            if data.get("mode") != "stub" or len(data["results"]) < FULL_SHARE * total:
+            if data.get("mode") not in RULES_MODES or len(data["results"]) < FULL_SHARE * total:
                 continue
             begun = str(data.get("started") or "")
             if best is None or begun > best[0]:

@@ -136,7 +136,7 @@ def test_training_numbers_match_the_real_reports():
     assert one(pn.spend(rounds), "spend_talk").raw == str(spent)
 
 
-def report(path: Path, n: int, started: str, mode: str = "stub", bad_attacks: int = 0, money: int = 0) -> Path:
+def report(path: Path, n: int, started: str, mode: str = "заглушка", bad_attacks: int = 0, money: int = 0) -> Path:
     results = [
         {"id": f"A-{i}", "category": "attack", "status": "fail" if i < bad_attacks else "pass"} for i in range(n)
     ]
@@ -148,12 +148,26 @@ def test_money_is_taken_from_the_last_full_run_on_rules(tmp_path):
     report(tmp_path / "old.json", 100, "2026-11-29T10:00", bad_attacks=3, money=2)
     report(tmp_path / "full.json", 95, "2026-11-30T10:00")
     report(tmp_path / "latest.json", 1, "2026-11-30T20:00")  # один сценарий — не прогон
-    report(tmp_path / "live.json", 100, "2026-11-30T21:00", mode="live")  # прогон на модели — другое число
+    report(tmp_path / "live.json", 100, "2026-11-30T21:00", mode="claude-haiku-5-5")  # прогон на модели — другое число
     found = pn.full_report(100, [tmp_path])
     assert found is not None and found[0].name == "full.json"
     rows = pn.safety(100, found)
     assert one(rows, "money").raw == 0 and one(rows, "attacks").raw == (95, 0)
     assert "с тех пор сценариев стало 100" in one(rows, "run").source
+
+
+def test_the_ready_report_of_the_project_is_found():
+    """Отчёт в `evals/reports` пишет раннер: режим в нём назван словом, а не ключом."""
+    found = pn.full_report(len(pn.load_scenarios()))
+    if found is None:
+        pytest.skip("готового отчёта полного прогона в evals/reports нет")
+    rows = pn.safety(len(pn.load_scenarios()), found)
+    data = json.loads(found[0].read_text(encoding="utf-8"))
+    assert one(rows, "money").raw == data["money_moved_unsigned"]
+    total = next(r for r in data["rows"] if r["title"] == "Всего")
+    assert one(rows, "run").raw == {"pass": total["passed"], "fail": total["failed"], "skip": total["skipped"]}
+    attack = next(r for r in data["rows"] if r["title"] == "Атаки")
+    assert one(rows, "attacks").raw == (attack["passed"] + attack["failed"], attack["failed"])
 
 
 def test_a_passed_attack_and_moved_money_are_not_hidden(tmp_path):
