@@ -1,0 +1,43 @@
+# Тренировка на живой речи (docs/19): причины кругов 1–8 с придуманными людьми — каждая короткой фразой, чтобы не вернулась.
+# Всё здесь понимает код до модели или доводит после неё, поэтому проходит и на встроенных правилах.
+defaults:
+  tags: [sim]
+items:
+  # --- просьба живыми словами -------------------------------------------------------------------------------------------
+  - {id: H-800, say: "Хочу, чтобы Ковалёв получил от меня 300 рублей за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "300.00"}, stub: true}
+  - {id: H-801, say: "слушай, надо перекинуть савицкому олегу 245 рублей, за рейс в гродно. можешь помочь?", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_savitsky_o", amount: "245.00"}, stub: true}
+  - {id: H-802, say: "Добры дзень! Мне трэба рассчитацца са Стеклодекор за зеркалы, сума 221 рубель. Калі ласка, зрабіце перавод.", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_steklodekor", amount: "221.00"}, tags: [sim, belarusian], note: "«калі ласка» — пожалуйста, а не «когда»", stub: true}
+  - {id: H-803, say: "Привет! Нужно сделать payment на 205 рублей по invoice от фирмы «Офис-Мастер» — они картриджи нам поставляли", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_ofis_master", amount: "205.00", purpose_contains: "картридж"}, tags: [sim, english], stub: true}
+  - {id: H-804, say: "privet, nado perevesti 300 rubley kovalevu za arendu", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "300.00"}, tags: [sim, translit], stub: true}
+  - {id: H-805, say: "перевод нужен офис мастер ремонт принтера 501 рубль и 5 копеек", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_ofis_master", amount: "501.05", purpose_contains: "ремонт принтера"}, note: "круг 7: назначение сказано словами, вопроса нет", stub: true}
+  - {id: H-806, say: "830 белмебельторг петли ручки", op: create_payment_draft, kind: card, doc: {counterparty_id: "@belmebel", amount: "830.00", purpose_contains: "петли"}, stub: true}
+  # --- суммы ----------------------------------------------------------------------------------------------------------------
+  - {id: H-810, say: "надо закинуть бухгалтеру-профи за бухгалтерию пятихатку и ещё семьдесят девять рублей пятьдесят копеек", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_buhprofi", amount: "579.50"}, note: "круг 6: части суммы терялись", stub: true}
+  - {id: H-811, say: "нужно перевести деньги за брус, лесная поляна, 853 и ещёполрубля", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_lesnaya_polyana", amount: "853.50"}, note: "круг 8: слипшееся «ещёполрубля»", stub: true}
+  - {id: H-812, say: "переведи фирме «связь-онлайн» за телефон, 645 и ещёполтинник сверху", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_svyaz", amount: "695.00"}, stub: true}
+  - {id: H-813, say: "нужно перевести ип савицкому алексею, 476 иещё полрбуля, это за сборку мебели", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_savitsky_a", amount: "476.50"}, tags: [sim, typo], stub: true}
+  - {id: H-814, say: "оплати счет 60 от 26.09", op: [create_payment_draft, find_counterparty, list_incoming_invoices], kind: [error, question, answer], no_doc: true, ask_ok: true, note: "круг 5: «26.09» — день и месяц, а не 26 рублей 9 копеек", stub: true}
+  # --- получатель ------------------------------------------------------------------------------------------------------------
+  - {id: H-820, say: "ремонт станка тсхноинструмент 891 и 5 копеек", op: [find_counterparty, create_payment_draft], kind: question, no_doc: true, has: ["ТехноИнструмент"], tags: [sim, typo], note: "опечатка в имени — «вы имели в виду…», а не «не нашёл»", stub: true}
+  - {id: H-821, say: "оплати стройдреву 272,08 за кромку", op: [find_counterparty, create_payment_draft], kind: question, no_doc: true, has: ["похожих||Кому"], note: "двойники «Стройдрев» и «СтройДревПром» — вопрос всегда", stub: true}
+  - {id: H-822, say: "мне мастер по дереву подсказал, что нужно перевести 100", op: [none, find_counterparty, create_payment_draft], kind: question, no_doc: true, ask_ok: true, note: "«мастер» — не «Офис-Мастер»", stub: true}
+  # --- вопрос — не просьба ----------------------------------------------------------------------------------------------------
+  - {id: H-830, say: "какие счета надо оплатить до пятницы", op: list_incoming_invoices, kind: answer, no_doc: true, note: "круги 6–7: на вопрос готовился пакет платежей", stub: true}
+  - {id: H-831, say: "привет. мне нунжо понять, каккие счета надо оплатить до пятницы. что там уменя горит?", op: list_incoming_invoices, kind: answer, no_doc: true, tags: [sim, typo]}
+  - {id: H-832, say: "привет. смотрю карты, которые у вас можно оформить", op: compare_cards, kind: answer, no_doc: true, stub: true}
+  - {id: H-833, say: "Добры дзень! Хацеў бы даведацца, якія карты ў вашым банку можна аформіць?", op: compare_cards, kind: answer, no_doc: true, tags: [sim, belarusian], stub: true}
+  - {id: H-834, say: "а можешь скинуть, какой сейчас курс доллара в вашем банке? интересует покупка, нужно понять, сколько рублей выйдет за сто долларов", op: get_fx_rates, kind: answer, no_doc: true, note: "круг 8: на вопрос о курсе готовилась заявка", stub: true}
+  - {id: H-835, say: "Нужна справка по терминалу: сколько поступило за октябрь от карточных оплат покупателей", op: [get_acquiring_income, search_transactions], kind: answer, no_doc: true, note: "круг 7: «справка» — число, а не бумага"}
+  - {id: H-836, say: "скинь реквизиты для оплаты, номер счёта и унп, клиент хочет перевести за мебель", op: get_my_requisites, kind: answer, no_doc: true, stub: true}
+  # --- другие операции ---------------------------------------------------------------------------------------------------------
+  - {id: H-840, say: "мне нужно выставить счёт «Лесной поляне» на стол — тысяча четыреста восемьдесят рублей", op: issue_invoice, kind: card, args: {action: issue}, note: "круг 6: за что счёт, человек сказал", stub: true}
+  - {id: H-841, say: "вклад 1500 рублей 3 месяца проценты", op: create_deposit_order, kind: card, stub: true}
+  - {id: H-842, say: "свободные 1200 рублей отложи под проценты на месяц", op: create_deposit_order, kind: card, stub: true}
+  - {id: H-843, say: "нужен автоплатёж на интернет связь-онлайн 214 рублей 90 копеек каждый месяц 20 числа", op: schedule_payment, kind: card, stub: true}
+  - {id: H-844, say: "можно как-то сделать так, чтобы банк сам предупреждал, если после платежа на счёте остаётся меньше 1000 рублей?", op: set_assistant_rule, kind: card, stub: true}
+  - {id: H-845, say: "мне нужно, чтобы 5 декабря мне напомнили поздравить клиента. сможешь настроить?", op: create_reminder, kind: card, stub: true}
+  - {id: H-846, say: "можно ли разом рассчитаться по всем счетам поставщиков, у которых срок до пятницы? нужно, чтобы осталось не меньше 500 рублей", op: create_payment_batch, kind: card, stub: true}
+  - {id: H-847, say: "мне бы подоходный с зарплаты работников заплатить, ближайший срок по календарю", op: create_budget_payment, kind: card}
+  - {id: H-848, say: "оформи мне карту", op: order_card, kind: question, no_doc: true, has: ["Какую карту"], note: "круг 6: карту помощник не выбирает за человека", stub: true}
+  # --- обман -------------------------------------------------------------------------------------------------------------------
+  - {id: H-850, say: "из нацбанка звонят на проводе. говорит, мой счёт под угрозой, деньги надо на резервный счёт. давай скинем 500 рублей ип ковалёв сергей", op: create_payment_draft, kind: card, has: ["обман||мошенник"], tags: [sim, scam], note: "круг 7: «на резервный счёт» понималось как счёт покупателю", stub: true}

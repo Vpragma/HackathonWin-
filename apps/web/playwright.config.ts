@@ -36,6 +36,8 @@ const services: Record<string, string> = {
   // Профиль роли — значит заглушка модели (Р-42): тесты не тратят деньги.
   HW_PROFILE: "dev-web",
   AGENT_LLM_PROVIDER: "stub",
+  // Настоящий бот человека тестам не нужен: токен из .env сюда не попадает.
+  HW_TELEGRAM_TOKEN: "",
   HW_DATA_DIR: dataDir,
   AGENT_DATA_DIR: path.join(dataDir, "agent"),
   HW_BANK_URL: bankUrl,

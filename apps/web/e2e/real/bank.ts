@@ -74,8 +74,8 @@ export async function login(page: Page, info: TestInfo, profile: "main" | "secon
   await page.goto("/login");
   await page.getByRole("button", { name: profile === "main" ? "Войти как демо-ИП" : "Войти как другой демо-ИП" }).click();
   await expect(page.getByRole("button", { name: "Меню профиля" })).toBeVisible();
-  // главный счёт крупной суммой: заголовок «Расчётный счёт •• 0001» (между точками и цифрами — неразрывный пробел)
-  await expect(page.getByRole("region", { name: /••\s\d{4}/ })).toBeVisible();
+  // после входа — помощник (docs/17): поле разговора на экране
+  await expect(page.getByLabel("Сообщение помощнику").last()).toBeVisible();
 }
 
 /** Пункт меню профиля в шапке: кто вошёл, «Что умеет помощник», «Пульт сбоев», «Выйти» (docs/12, раздел 2). */
@@ -114,7 +114,7 @@ export async function openBank(page: Page, _info?: TestInfo): Promise<void> {
  * из ссылки панели или кнопкой поля.
  */
 export async function openAssistant(page: Page, _info?: TestInfo): Promise<void> {
-  const input = page.getByLabel("Сообщение помощнику");
+  const input = page.getByLabel("Сообщение помощнику").last();
   if (await input.isVisible()) return;
   const tab = page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Помощник", exact: true });
   if (await tab.isVisible()) await tab.click();
@@ -133,8 +133,8 @@ export async function openAssistant(page: Page, _info?: TestInfo): Promise<void>
 export async function ask(page: Page, text: string): Promise<void> {
   await openAssistant(page);
   const before = await page.locator("article.turn").count();
-  await page.getByLabel("Сообщение помощнику").fill(text);
-  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await page.getByLabel("Сообщение помощнику").last().fill(text);
+  await page.locator(".composer__send").last().click();
   const turn = page.locator("article.turn").nth(before);
   await expect(turn).toHaveAttribute("data-phase", "done", { timeout: 30_000 });
 }

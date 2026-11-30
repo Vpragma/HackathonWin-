@@ -6,6 +6,7 @@ import { BankText } from "../components/BankText";
 import { formatTime } from "../format/date";
 import { SignatureCard } from "../sign/SignatureCard";
 import { t } from "../texts";
+import { Rate } from "./Feedback";
 import { Assumptions, ChecksList, Clarification, ErrorBlock, FactSource, RefusalBlock } from "./Answer";
 import { AttachmentChip } from "./Attachment";
 import { isRichView, MoneyView } from "./MoneyView";
@@ -24,6 +25,8 @@ interface TurnViewProps {
   onPrefill: (text: string) => void;
   onBankChanged: () => void;
   onRetry: (turn: ChatTurn) => void;
+  /** Позвать сотрудника банка в этот же разговор; нет — звать некого. */
+  onCallHuman?: () => void;
 }
 
 const SOURCE_ORDER = ["bank", "registry", "policy", "calc", "user"] as const;
@@ -33,7 +36,7 @@ const SOURCE_ORDER = ["bank", "registry", "policy", "calc", "user"] as const;
  * одной строкой («Выполнил 7 из 7: …»), которая раскрывается в шаги. Под ответом — тихие ссылки
  * «Почему так?», «Журнал запроса», «Что видела модель».
  */
-export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill, onBankChanged, onRetry }: TurnViewProps) {
+export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill, onBankChanged, onRetry, onCallHuman }: TurnViewProps) {
   const [activeFact, setActiveFact] = useState<string | null>(null);
   const [stepsOpen, setStepsOpen] = useState(false);
   const [why, setWhy] = useState<WhyLevel>("short");
@@ -130,6 +133,7 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
               ) : null}
               {turn.phase === "done" && showSteps ? <Route stops={stops} highlight={fact?.source_step_id ?? null} /> : null}
               {turn.phase === "done" && why === "steps" ? <WhyDetails answer={answer} onNotSo={onPrefill} /> : null}
+              {turn.phase === "done" ? <Rate answer={answer} onCallHuman={onCallHuman} /> : null}
             </>
           ) : null}
 

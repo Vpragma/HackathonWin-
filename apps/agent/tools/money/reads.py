@@ -217,7 +217,7 @@ WHO_RE = re.compile(r"(?<![а-яё])(?:кому|каму|кто|какому|п�
 
 async def analyze_spending(ctx: OpContext, args: AnalyzeSpendingInput) -> OpResult:
     result = OpResult(summary_key="answer", keep_template=True)
-    if args.categories and args.group_by == "counterparty" and not WHO_RE.search(ctx.session.message or ""):
+    if args.categories and args.group_by != "category" and not WHO_RE.search(ctx.session.message or ""):
         # «сколько я за октябрь на кафе потратил, куда ушло»: вопрос о категории, а не о получателе
         args = args.model_copy(update={"group_by": "category"})
     period = money_period(ctx, args.period, args.date_from, args.date_to, default_months=6)

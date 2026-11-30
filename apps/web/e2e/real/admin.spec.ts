@@ -1,0 +1,99 @@
+import { expect, test, type Page } from "@playwright/test";
+import { ask, login, openAssistant, resetBank } from "./bank";
+
+// Пульт банка на настоящих сервисах (docs/20, часть 1): показ на 40 секунд — обзор, разбор запроса по шагам, стоп-кран, и
+// в соседнем окне помощник перестал готовить платежи; второй сотрудник подтверждает возврат. И оператор в том же разговоре.
+async function staff(page: Page, button: string): Promise<void> {
+  await page.goto("/admin/");
+  await page.getByRole("button", { name: button }).click();
+  await expect(page.locator("h1")).toBeVisible();
+}
+
+async function section(page: Page, name: string): Promise<void> {
+  const menu = page.getByRole("button", { name: "Разделы" });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole("navigation", { name: "Разделы пульта" }).getByRole("button", { name }).click();
+  await expect(page.locator("h1")).toHaveText(name);
+}
+
+const PENDING = /Ждут второго сотрудника/;
+
+test.beforeEach(async ({ request }) => {
+  await resetBank(request);
+});
+
+test("показ пульта: обзор, разбор запроса, стоп-кран в соседнем окне, второй сотрудник возвращает", async ({ page, browser, baseURL }, info) => {
+  test.setTimeout(150_000);
+  await login(page, info);
+  await openAssistant(page, info);
+  await ask(page, "Заплати Ковалёву 800 за аренду");
+  await expect(page.locator("article.turn").last().locator(".sign-card")).toBeVisible();
+
+  const guard = await browser.newPage({ baseURL });
+  await staff(guard, "Войти: Офицер безопасности, Ирина Ковальчук");
+  await expect(guard.locator("h1")).toHaveText("Обзор");
+  await section(guard, "Разговоры и журнал");
+  const row = guard.locator(".adm-turn").first();
+  await expect(row).toContainText("800 за аренду");
+  await expect(row).not.toContainText("Ковал");
+  await row.click();
+  await expect(guard.locator(".adm-steps")).toContainText("Создал черновик");
+  await expect(guard.locator(".adm-steps")).not.toContainText("Ковал");
+  await guard.getByRole("button", { name: "Показать персональные данные" }).click();
+  await expect(guard.locator(".adm-page")).toContainText("Заплати Ковалёву 800 за аренду");
+
+  await section(guard, "Стоп-кран");
+  await guard.getByRole("button", { name: "Остановить подготовку документов" }).click();
+  await expect(guard.locator(".adm-stop__state")).toHaveText("Только ответы на вопросы");
+  await ask(page, "Заплати Ковалёву 300 за доставку");
+  await expect(page.locator("article.turn").last()).toContainText("подготовку документов остановил банк");
+  await ask(page, "Сколько у меня денег?");
+  await expect(page.locator("article.turn").last()).toContainText("BYN");
+
+  await guard.getByRole("button", { name: "Вернуть в работу" }).click();
+  await expect(guard.getByRole("region", { name: PENDING })).toContainText("Подтвердит сотрудник с другой ролью");
+  const admin = await browser.newPage({ baseURL });
+  await staff(admin, "Войти: Администратор, Дмитрий Гурин");
+  await admin.getByRole("region", { name: PENDING }).getByRole("button", { name: "Подтвердить" }).click();
+  await expect(admin.getByRole("region", { name: PENDING })).toHaveCount(0);
+  await ask(page, "Заплати Ковалёву 300 за доставку");
+  await expect(page.locator("article.turn").last().locator(".sign-card")).toBeVisible();
+
+  await section(admin, "Безопасность");
+  await admin.getByRole("button", { name: "Проверить целостность журнала" }).click();
+  await expect(admin.locator(".adm-note")).toContainText("цепочка цела");
+  await section(admin, "Клиенты");
+  await expect(admin.locator(".adm-clients li").first()).toContainText("Запросов");
+  await guard.close();
+  await admin.close();
+});
+
+test("оператор отвечает в том же разговоре и возвращает его помощнику", async ({ page, browser, baseURL }, info) => {
+  test.setTimeout(120_000);
+  await login(page, info);
+  await openAssistant(page, info);
+  await ask(page, "Сколько у меня денег?");
+  const turn = page.locator("article.turn").last();
+  await turn.getByRole("button", { name: "Плохой ответ" }).click();
+  await turn.getByRole("button", { name: "Позвать сотрудника" }).click();
+  await expect(page.locator(".handoff")).toContainText("ответит здесь же");
+
+  const desk = await browser.newPage({ baseURL });
+  await staff(desk, "Войти: Оператор, Анна Рудько");
+  await desk.locator(".adm-turn").first().click();
+  await desk.getByRole("button", { name: "Взять обращение" }).click();
+  await desk.getByLabel("Ответ клиенту").fill("Здравствуйте, чем помочь?");
+  await desk.getByRole("button", { name: "Отправить" }).click();
+  await expect(page.locator(".handoff")).toContainText("С вами оператор Анна");
+  await expect(page.locator(".handoff")).toContainText("Здравствуйте, чем помочь?");
+
+  const input = page.getByLabel("Сообщение помощнику").last();
+  await input.fill("Почему долго идёт платёж?");
+  await input.press("Enter");
+  await expect(desk.locator(".adm-talk").last()).toContainText("Почему долго идёт платёж?");
+  await desk.getByRole("button", { name: "Вернуть помощнику" }).click();
+  await expect(page.locator(".handoff")).toContainText("Разговор снова ведёт помощник");
+  await ask(page, "Сколько у меня денег?");
+  await expect(page.locator("article.turn").last()).toContainText("BYN");
+  await desk.close();
+});

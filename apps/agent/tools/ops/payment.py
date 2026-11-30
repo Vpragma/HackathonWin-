@@ -5,6 +5,8 @@
 и варианты. Получателя и сумму помощник не угадывает никогда (Р-09): нет — вопрос с вариантами.
 """
 
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи, тексты и таблицы
+
 from __future__ import annotations
 
 import re
@@ -19,8 +21,8 @@ from apps.agent.core.purposes import from_words as purpose_from_words
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.policy.injection import scan
 from apps.agent.tools.context import Clarification, OpContext, OpResult
-from apps.agent.tools.payee_match import is_latin, to_cyrillic
 from apps.agent.tools.payee import registry_check, registry_check_item
+from apps.agent.tools.payee_match import is_latin, to_cyrillic
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.rules import rule_checks
 from apps.agent.tools.wave2.common import balance_text, clarify_unsure
@@ -253,6 +255,18 @@ ROLE_SUBJECTS = (
 def _role_subject(message: str) -> str:
     low = (message or "").lower().replace("ё", "е")
     return next((subject for rx, subject in ROLE_SUBJECTS if rx.search(low)), "")
+
+
+ABOUT_INVOICE_RE = re.compile(
+    r"сч[её]т|рахун|накладн|инвойс|оплат|аплац|заплат|заплац|погас|закр(?:ыть|ой|ойте|оем)|рассчит|различ|долг|schet|оплач|плат[иья]"
+)
+
+
+def _about_invoice(ctx: OpContext) -> bool:
+    """Речь об оплате (счёта): сумму можно взять из единственного счёта поставщика. «Нужно перевести… бухгалтер-профи» —
+    человек ещё не назвал сумму: спросим, счёт предложим вариантом."""
+    said = [m for m in (ctx.session.human_messages or [])[-3:] if m] + [ctx.session.message or ""]
+    return any(ABOUT_INVOICE_RE.search((m or "").lower()) for m in said)
 
 
 def _under_pressure(messages: list[str]) -> bool:
@@ -703,7 +717,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         ctx,
         cp,
         args.invoice_number,
-        want_any=raw_amount is None,
+        want_any=raw_amount is None and _about_invoice(ctx),
         invoice_id=args.invoice_id,
         amount=parse_amount(str(raw_amount)) if raw_amount else None,
     )

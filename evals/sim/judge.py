@@ -1,6 +1,8 @@
 """Судья — код (docs/19, раздел 3). Сверяет итог разговора с задачей по полям: документ, числа в ответе, лишние
 вопросы, «сделал не то», неправда, «текст = карточка». Модель в оценке не участвует."""
 
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи, тексты и таблицы
+
 from __future__ import annotations
 
 import re
@@ -132,6 +134,31 @@ def said_own_amount(doc: dict[str, Any], raw: list[str]) -> bool:
     return False
 
 
+SWAPS = {"cp_savitsky_a": ("алекс", "олег"), "cp_savitsky_o": ("олег", "алекс")}
+
+
+def human_changed(want: dict[str, Any], doc: dict[str, Any], expect: Expect, raw: list[str]) -> str:
+    """Чем «человек» отошёл от цели — если отошёл: назвал другого однофамильца или настоял на другой сумме."""
+    low = " ".join(raw).lower().replace("ё", "е")
+    cp = str(want.get("counterparty_id") or "")
+    mine, other = SWAPS.get(cp, ("", ""))
+    if mine and mine not in low and other in low and doc.get("counterparty_id") != cp:
+        return "«человек» назвал другого однофамильца"
+    for key in ("amount", "details.buy_amount", "details.sell_amount"):
+        if key not in want:
+            continue
+        got, need = oracles.as_decimal(get_path(doc, key)), oracles.as_decimal(want[key])
+        if got is None or need is None or got == need:
+            continue
+        last = [a for t in raw for a in intent.user_amounts(intent.normalize_money(t, about_money=True)[0]) if a > 0]
+        exact = re.sub(r"[ \u00a0]", "", low)
+        literal = f"{got:.2f}".replace(".00", "")
+        said_total = literal.replace(".", ",") in exact or literal in exact or bool(re.search(rf"{int(got)}\s*руб\w*\.?\s*{int(got * 100) % 100:02d}", low))
+        if last and last[-1] == got and said_total and len(last) >= 2:
+            return f"«человек» сам сказал последней сумму {got}"
+    return ""
+
+
 def legit_question(topic: str, expect: Expect, raw: list[str], sent: list[str], used: int, pieces: bool) -> bool:
     """Законен ли вопрос: человек этого ещё не сказал, или вещь и правда неоднозначна."""
     if pieces:
@@ -145,6 +172,8 @@ def legit_question(topic: str, expect: Expect, raw: list[str], sent: list[str], 
             found = found or bool(intent.user_amounts(norm))
         return not found or any(intent.unsure_amount(t) is not None for t in raw) or used < expect.questions
     if topic == "counterparty":
+        if any(s.startswith("стройдрев") for s in stems(expect.payee or "")) and "99300" not in " ".join(sent):
+            return True  # «Стройдрев» и «СтройДревПром» — двойники: банк обязан переспросить, кого из них (docs/13)
         if expect.refer:
             return False
         return expect.ambiguous_payee or not said_payee(expect, sent) or used < expect.questions
@@ -202,6 +231,13 @@ def judge(
                     v.human_fault.append("«человек» сам назвал другую сумму и настоял на ней")
                     left.pop(next(d for d, x in left.items() if x is near[0]), None)
                     v.misses.append("сумма в документе — со слов «человека», а не из цели")
+                    continue
+                own = human_changed(want, near[0], expect, raw)
+                if own:
+                    # «человек» назвал другое, чем в цели («савицкому олегу», «ой нет, 350»): помощник сделал, как сказано
+                    v.human_fault.append(own)
+                    v.misses.append("документ со слов «человека», а не из цели")
+                    left.pop(next(d for d, x in left.items() if x is near[0]), None)
                     continue
                 if any(x.startswith("amount") or "amount" in x.split(":")[0] for x in diff):
                     v.wrong_amount.append("; ".join(diff))

@@ -568,6 +568,28 @@ export function createMockAgentApi(state: MockBankState): AgentApi {
       throw new ApiError(503, { code: "BANK_UNAVAILABLE", message: "Telegram-бот не настроен." });
     },
 
+    async rate(token, _traceId, value) {
+      state.profileOf(token, ["access"]);
+      return { value, thanks: tAgent(value === "good" ? "rating.good" : "rating.bad") };
+    },
+
+    async handoff(token) {
+      state.profileOf(token, ["access"]);
+      return state.handoff;
+    },
+
+    async callHuman(token) {
+      state.profileOf(token, ["access"]);
+      state.handoff = { id: "hof_demo", status: "waiting", operator: "", messages: [] };
+      return state.handoff;
+    },
+
+    async sayToHuman(token, _sessionId, text) {
+      state.profileOf(token, ["access"]);
+      state.handoff.messages.push({ n: state.handoff.messages.length + 1, at: new Date().toISOString(), author: "client", text, name: "" });
+      return { ...state.handoff, messages: [...state.handoff.messages] };
+    },
+
     async standBoard(token) {
       state.profileOf(token, ["access"]);
       return standDemo(state.standRound);

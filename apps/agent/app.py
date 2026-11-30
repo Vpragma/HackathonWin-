@@ -9,12 +9,14 @@ from dataclasses import dataclass, field
 import httpx
 from fastapi import FastAPI
 
+from apps.agent.admin.install import install_admin
 from apps.agent.api import router as chat_router
 from apps.agent.confirm.router import router as confirm_router
 from apps.agent.confirm.service import ConfirmationService
 from apps.agent.core.orchestrator import Orchestrator
 from apps.agent.core.sessions import Identity, Store
 from apps.agent.explain.views import install as install_views
+from apps.agent.feedback import router as feedback_router
 from apps.agent.gateway.factory import BankChoice, BankConnector
 from apps.agent.gateway.memory import MemoryBank
 from apps.agent.gateway.payee_registry import HttpPayeeRegistry, LocalPayeeRegistry, PayeeRegistry
@@ -121,6 +123,8 @@ def create_app(
     app.include_router(confirm_router)
     install_views(app)  # паспорт платежа, «Почему так?», выгрузка журнала — зона devops (Р-46)
     app.include_router(service_router)  # выключатель помощника: только по служебному ключу
+    app.include_router(feedback_router)  # оценка ответа и разговор с сотрудником банка (docs/20, часть 2)
+    install_admin(app, app.state.agent, transport=transport)  # пульт банка: только для пропуска сотрудника
     # целостность журнала: проверка, якорь в банке, правка задним числом для пульта (docs/15, раздел 3)
     install_integrity(app, journal, settings, connect_bank=settings.bank_adapter != "memory" and not is_testing())
     # бот Telegram (docs/15, раздел 2): только с HW_TELEGRAM_TOKEN и не в тестах — тесты подключают бота сами

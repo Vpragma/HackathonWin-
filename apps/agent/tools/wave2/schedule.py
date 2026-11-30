@@ -1,6 +1,8 @@
 """Операция 14: регулярный и отложенный платёж (DRAFT). Документ `payment_schedule` подтверждается кодом:
 деньги потом уходят без человека. Создать или отменить расписание; сумму и получателя не угадываем."""
 
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи, тексты и таблицы
+
 from __future__ import annotations
 
 from datetime import date
@@ -9,6 +11,7 @@ from typing import Literal
 from pydantic import Field
 
 from apps.agent import texts
+from apps.agent.core.purposes import from_words as purpose_from_words
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
@@ -27,7 +30,6 @@ from apps.agent.tools.wave2.common import (
     resolve_counterparty,
     wt,
 )
-from apps.agent.core.purposes import from_words as purpose_from_words
 from apps.common.agent_response import Option
 from apps.common.bank import BankError, DocumentDraftInput
 from apps.common.bank_wave2 import validate_details

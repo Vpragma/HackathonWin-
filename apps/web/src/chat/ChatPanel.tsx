@@ -5,6 +5,8 @@ import { Icon } from "../components/Icon";
 import type { Option } from "../contracts/agent_response";
 import { AttachButton, AttachmentChip, useAttachment } from "./Attachment";
 import { t, tList } from "../texts";
+import { useSession } from "../session/SessionProvider";
+import { HandoffFeed, useHandoff } from "./Feedback";
 import { TurnView } from "./TurnView";
 import type { ChatTurn } from "./useChat";
 
@@ -40,6 +42,11 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
   const attach = useAttachment();
   const narrow = useNarrow(); // на телефоне подсказка в поле короче: длинная переносилась на три строки
   const empty = turns.length === 0;
+  const { api, session } = useSession();
+  const answers = turns.filter((x) => x.answer);
+  const lastAnswer = answers.length ? answers[answers.length - 1].answer : undefined;
+  // сотрудник банка в том же разговоре: пока он на связи, реплики идут ему, а не помощнику
+  const human = useHandoff(api.agent, session?.access_token ?? "", lastAnswer?.session_id, lastAnswer);
 
   // Новая реплика — видна без прокрутки руками. Пока человек у нижнего края, лента держится за ним и когда
   // ответ дорастает: пришли шаги, загрузилась карточка подписи, раскрылся путь документа.
@@ -93,6 +100,10 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
     setTooLong(false);
     setText("");
     attach.clear();
+    if (human.active && !file) {
+      void human.say(message).catch(() => setText(message));
+      return;
+    }
     void send(message, undefined, file);
   }
 
@@ -157,7 +168,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
           className="composer__input"
           rows={1}
           value={text}
-          placeholder={disabled ? t("chat.disabled_input") : t("v4.ask_short")}
+          placeholder={disabled ? t("chat.disabled_input") : human.active ? t("handoff.placeholder", { name: human.state.operator }) : t("v4.ask_short")}
           disabled={disabled}
           aria-invalid={tooLong || undefined}
           onChange={(e) => setText(e.target.value)}
@@ -246,9 +257,11 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
                 onPrefill={prefill}
                 onBankChanged={onBankChanged}
                 onRetry={(failed) => void send(failed.text, failed.optionId)}
+                onCallHuman={human.state.status === "none" || human.state.status === "closed" ? human.call : undefined}
               />
             ))
           )}
+          {empty ? null : <HandoffFeed chat={human} />}
         </div>
       </div>
 

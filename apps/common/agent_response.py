@@ -38,7 +38,13 @@ class AgentErrorCode(StrEnum):
     TIMEOUT = "TIMEOUT"  # запрос не уложился в отведённое время
     BAD_REQUEST = "BAD_REQUEST"  # пустая или слишком длинная реплика, неизвестный вариант
     ASSISTANT_DISABLED = "ASSISTANT_DISABLED"  # помощник отключён сотрудником банка
-    OPERATION_DISABLED = "OPERATION_DISABLED"  # операция выключена в админ-панели
+    OPERATION_DISABLED = "OPERATION_DISABLED"  # операция выключена в пульте банка
+    DRAFTS_STOPPED = "DRAFTS_STOPPED"  # стоп-кран банка, первая ступень: помощник только отвечает на вопросы
+    BANK_LIMIT_OPERATION = "BANK_LIMIT_OPERATION"  # предел банка на сумму этой операции через помощника
+    BANK_LIMIT_DRAFT = "BANK_LIMIT_DRAFT"  # предел банка на один документ через помощника
+    BANK_LIMIT_DAY = "BANK_LIMIT_DAY"  # предел банка на сумму документов за день через помощника
+    BANK_LIMIT_COUNT = "BANK_LIMIT_COUNT"  # предел банка на число документов за день через помощника
+    PAYEE_BLOCKED = "PAYEE_BLOCKED"  # банк запретил платежи этому получателю через помощника
     UNAUTHORIZED = "UNAUTHORIZED"  # нет пропуска или он истёк: нужно войти в банк заново
     INTERNAL = "INTERNAL"  # сбой сервиса помощника
 

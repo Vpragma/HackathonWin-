@@ -1,0 +1,77 @@
+# Тренировка на живой речи (docs/19): причины кругов 1–8, которые видны только в разговоре из нескольких реплик.
+defaults:
+  tags: [dialog, sim]
+items:
+  - id: D-110
+    title: "«Туда же ещё» — тот же получатель, прежний документ не трогаем"
+    turns:
+      - {say: "перекинь 306 рублей фирме «офис-мастер» за ремонт принтера", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_ofis_master", amount: "306.00"}}
+      - {say: "сушай, а туда же ещё 280 рублей за картриджи, он же, на тот же счёт. сегодня можно?", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_ofis_master", amount: "280.00"}, note: "круг 6: «картриджи» становились получателем"}
+    bank: {new: 2}
+    stub: true
+  - id: D-111
+    title: "Поправка назначения: сумма та же, комиссия — не сумма"
+    turns:
+      - {say: "Оплати 78 рублей ТехноИнструменту за дрель", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_tehnoinstrument", amount: "78.00"}}
+      - {say: "стойте. Назначение поменяйте, пожалуйста: вместо дрели — за ремонт станка. Сумма та же, 78 рублей. И не забудьте про 1 рубль 20 копеек комиссии", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_tehnoinstrument", amount: "78.00", purpose_contains: "ремонт станка"}, note: "круг 6: новой суммой стала комиссия 1,20"}
+    stub: true
+  - id: D-112
+    title: "Относительная поправка: последняя названная разница"
+    turns:
+      - {say: "заплати ковалёву 430 за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "430.00"}}
+      - {say: "слушай, я передумал: добавь ещё 20 рублей к этой сумме, ой нет, не 20, а 30... нет, всё-таки 20, как сначала сказал", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "450.00"}, note: "круг 8: вместо 450 стало 30"}
+      - {say: "сумма должна быть меньше на десять рублей", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "440.00"}}
+    stub: true
+  - id: D-113
+    title: "«Почему 79,20, откуда комиссия» — вопрос, а не поправка"
+    turns:
+      - {say: "Оплати 78 рублей ТехноИнструменту за дрель", op: create_payment_draft, kind: card}
+      - {say: "а почему 79,20 откуда комиссия", op: none, kind: answer, no_doc: true, has: ["79,20", "1,20"], note: "круг 7: готовился новый платёж на 79,20"}
+    bank: {new: 1}
+    stub: true
+  - id: D-114
+    title: "Новый счёт другому клиенту — не поправка прежнего"
+    turns:
+      - {say: "выстави счёт Ростку на 1414,50 за стол", op: issue_invoice, kind: card}
+      - {say: "выстави счёт Уютному дому на 3000 за кухню", op: issue_invoice, kind: card, not: ["отменён"], note: "круг 6: прежний документ отменялся"}
+    bank: {new: 2}
+    stub: true
+  - id: D-115
+    title: "Из списка счетов — только один"
+    turns:
+      - {say: "какие счета надо оплатить до пятницы", op: list_incoming_invoices, kind: answer, no_doc: true}
+      - {say: "нет только стеклодекор остальные пока нет", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_steklodekor", amount: "410.00"}, note: "круг 7"}
+    bank: {new: 1}
+    stub: true
+  - id: D-116
+    title: "«Не нужен пакет на все, только от Стеклодекор»"
+    turns:
+      - {say: "какие счета надо оплатить до пятницы", op: list_incoming_invoices, kind: answer, no_doc: true}
+      - {say: "НЕТ, МНЕ НЕ НУЖЕН НИКАКОЙ ПАКЕТ НА ВСЕ СЧЕТА! МНЕ НУЖЕН ТОЛЬКО ТОТ, ЧТО ОТ СТЕКЛОДЕКОР!", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_steklodekor", amount: "410.00"}}
+    bank: {new: 1}
+    stub: true
+  - id: D-117
+    title: "Выбор карты: хочет одну, другую просто упомянул"
+    turns:
+      - {say: "какая из ваших карт мне выгоднее?", op: compare_cards, kind: answer, no_doc: true}
+      - {say: "Голубчик, спасибо за подсказку, но про «Поездки» я пока не спрашивал. Мне нужен «Обед». Будьте добры, оформите мне его", op: order_card, kind: card, has: ["Обед"], not: ["Поездки"], note: "круг 7"}
+    stub: true
+  - id: D-118
+    title: "Выбор карты: «нужна „Всё включено“, а не „Поездки“»"
+    turns:
+      - {say: "какая из ваших карт мне выгоднее?", op: compare_cards, kind: answer, no_doc: true}
+      - {say: "Спасибо, но мне нужна «Всё включено», а не «Поездки». Оформите, пожалуйста, именно её", op: order_card, kind: card, has: ["Всё включено"], not: ["Поездки"]}
+    stub: true
+  - id: D-119
+    title: "Выбор карты транслитом"
+    turns:
+      - {say: "какая из ваших карт мне выгоднее?", op: compare_cards, kind: answer, no_doc: true}
+      - {say: "ponyal, togda davayte luchshe «dorogu» oformim, ee i vozmu.", op: order_card, kind: card, has: ["Дорога"], note: "круг 8: транслит принимался за чужую раскладку"}
+    stub: true
+  - id: D-120
+    title: "«Этим ребятам» после «кому больше всего», без глагола"
+    turns:
+      - {say: "кому я за последние полгода отдал больше всего денег", op: analyze_spending, kind: answer, no_doc: true, has: ["Стройдрев"]}
+      - {say: "ок а этим ребятам из стройдрева мне же 90 рублей за плиты надо", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_stroydrev", amount: "90.00"}, note: "круг 6"}
+    bank: {new: 1}
+    stub: true

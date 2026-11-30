@@ -1,5 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import type { Api } from "./api";
 import { SessionProvider, useSession } from "./session/SessionProvider";
 import { LoginScreen } from "./screens/LoginScreen";
@@ -16,6 +16,9 @@ import { PassportScreen } from "./screens/PassportScreen";
 import { PanelProvider } from "./service/ServicePanel";
 import { Shell } from "./shell/Shell";
 import { StandBoard } from "./screens/StandBoard";
+
+/** Пульт банка — отдельная страница со своим входом; клиенту его код не загружается. */
+const AdminApp = lazy(() => import("./admin/AdminApp"));
 
 /** Без входа в банк нет ни главного экрана, ни чата. */
 function RequireSession({ children }: { children: ReactNode }) {
@@ -63,6 +66,15 @@ export function AppRoutes() {
           <RequireSession>
             <StandBoard />
           </RequireSession>
+        }
+      />
+      {/* пульт банка: свой вход сотрудника, клиентский пропуск сюда не подходит (docs/20, часть 1) */}
+      <Route
+        path="/admin/*"
+        element={
+          <Suspense fallback={null}>
+            <AdminApp />
+          </Suspense>
         }
       />
       <Route path="*" element={<Navigate to="/" replace />} />

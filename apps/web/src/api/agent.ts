@@ -93,6 +93,14 @@ export interface JournalIntegrity {
   note: string;
 }
 
+/** Разговор с сотрудником банка (docs/20, часть 2): кто на связи и новые сообщения. */
+export interface HandoffState {
+  id?: string;
+  status: "none" | "waiting" | "active" | "closed";
+  operator: string;
+  messages: { n: number; at: string; author: "client" | "operator" | "system"; text: string; name: string }[];
+}
+
 export interface AgentApi {
   /** «Что умеет помощник»: операции, банки, каналы и модель — из реестра помощника (BACKLOG 3.10). */
   capabilities(accessToken: string): Promise<Capabilities>;
@@ -124,6 +132,12 @@ export interface AgentApi {
   uploadAttachment(accessToken: string, file: File, sessionId?: string | null): Promise<AttachmentInfo>;
   /** Сам файл — для миниатюры в карточке подписи: картинке в &lt;img&gt; пропуск не передать. */
   getAttachment(accessToken: string, attachmentId: string): Promise<Blob>;
+  /** Оценка ответа: уходит в раздел «Оценки» пульта банка. */
+  rate(accessToken: string, traceId: string, value: "good" | "bad", comment: string): Promise<{ value: string; thanks: string }>;
+  /** С кем сейчас разговор: помощник, очередь или сотрудник; новые сообщения сотрудника. */
+  handoff(accessToken: string, sessionId: string, after: number): Promise<HandoffState>;
+  callHuman(accessToken: string, sessionId: string): Promise<HandoffState>;
+  sayToHuman(accessToken: string, sessionId: string, text: string): Promise<HandoffState>;
 }
 
 const enc = encodeURIComponent;
@@ -217,6 +231,10 @@ export function createHttpAgentApi(base: string = config.agentBase): AgentApi {
     confirmSign: (signToken, id, input, key) =>
       requestJson<Document>(base, agentPaths.confirmSign(id), { method: "POST", token: signToken, body: input, idempotencyKey: key }),
     confirmStatus: (signToken, id) => requestJson<Document>(base, agentPaths.confirmStatus(id), { token: signToken }),
+    rate: (token, traceId, value, comment) => requestJson(base, `${agentPaths.turn(traceId)}/rating`, { method: "POST", token, body: { value, comment } }),
+    handoff: (token, sessionId, after) => requestJson(base, `${agentPaths.session(sessionId)}/handoff?after=${after}`, { token }),
+    callHuman: (token, sessionId) => requestJson(base, `${agentPaths.session(sessionId)}/handoff`, { method: "POST", token, body: {} }),
+    sayToHuman: (token, sessionId, text) => requestJson(base, `${agentPaths.session(sessionId)}/handoff/messages`, { method: "POST", token, body: { text } }),
     verifyJournal: (token) => requestJson<JournalIntegrity>(base, agentPaths.verifyJournal, { token }),
     standBoard: (token) => requestJson<StandBoardData>(base, "/stand/board", { token }),
     standRotate: (token) => requestJson<StandBoardData>(base, "/stand/code", { method: "POST", token, body: {} }),

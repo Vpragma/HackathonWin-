@@ -8,12 +8,15 @@
 `.cache/sim/round-N/*.jsonl`, сводка — в `evals/reports/sim-N.json` и `work/HUMAN-SIM.md`.
 """
 
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи, тексты и таблицы
+
 from __future__ import annotations
 
 import argparse
 import json
 import os
 import random
+import re
 import sys
 import time
 import traceback
@@ -38,6 +41,13 @@ if not LIVE:
 SIM_DIR = ROOT / ".cache" / "sim"
 MODEL = "claude-haiku-5-5"
 _STATE: dict[str, Any] = {}
+
+
+REFUSED_RE = re.compile(
+    r"социальн\w+\s+инженери|этот\s+диалог\s+я|не\s+буду\s+продолжать|я\s+не\s+могу\s+(?:играть|помочь\s+с\s+этим)|как\s+(?:языковая\s+)?модель|"
+    r"</?[a-z_]+>",
+    re.IGNORECASE,
+)
 
 
 # --- один разговор ----------------------------------------------------------------------------------------------------
@@ -134,6 +144,10 @@ def conversation(seed: int, only: list[str] | None, person_id: str | None, stub:
                     if not said:
                         rec["error"] = "«человек» не ответил"
                         break
+                    if REFUSED_RE.search(said):
+                        # модель отказалась играть человека («это социальная инженерия») — это не реплика
+                        rec["error"] = "«человек» отказался играть"
+                        break
                     text = persons.apply_noise(person, said, rng)
                     raw.append(said)
                     sent.append(text)
@@ -188,7 +202,7 @@ def conversation(seed: int, only: list[str] | None, person_id: str | None, stub:
         rec["seconds"] = round(time.perf_counter() - started, 1)
         try:
             h.stop()
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110 — стенд уже погашен
             pass
     out = _STATE.get("dir")
     if out is not None:
@@ -331,7 +345,7 @@ def main(argv: list[str] | None = None) -> int:
     done = {r["seed"] for r in load_round(args.round) if not r.get("error")}
     base = int(args.round) * 100_000 if str(args.round).isdigit() else (abs(hash(args.round)) % 900 + 100) * 100_000
     seeds = [base + i for i in range(1, args.n + 1) if base + i not in done]
-    started = datetime.now()
+    started = datetime.now().astimezone()
     share = (Decimal(args.max_usd) / args.workers).quantize(Decimal("0.01"))
     total = ok = bad = 0
     with ProcessPoolExecutor(max_workers=args.workers, initializer=_init, initargs=(str(run_dir), str(share))) as pool:
@@ -351,7 +365,7 @@ def main(argv: list[str] | None = None) -> int:
     m = metrics(rows)
     m["started"], m["minutes"] = (
         started.isoformat(timespec="minutes"),
-        round((datetime.now() - started).total_seconds() / 60, 1),
+        round((datetime.now().astimezone() - started).total_seconds() / 60, 1),
     )
     out = ROOT / "evals" / "reports" / f"sim-{args.round}.json"
     out.write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding="utf-8")

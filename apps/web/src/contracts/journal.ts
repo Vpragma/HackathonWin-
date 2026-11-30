@@ -1,6 +1,6 @@
 // Создано tools/gen-contracts.mjs из apps/common/schemas. Руками не править: npm run gen:contracts
 
-export type Actor = "user" | "agent" | "policy" | "bank" | "system";
+export type Actor = "user" | "agent" | "policy" | "bank" | "system" | "staff";
 /**
  * Какой банк за адаптером: a, b, memory
  */
@@ -32,7 +32,10 @@ export type Event =
   | "refusal"
   | "verification"
   | "document_status"
-  | "fraud_ack";
+  | "fraud_ack"
+  | "staff_action"
+  | "handoff"
+  | "rating";
 /**
  * Сортируемый по времени идентификатор
  */

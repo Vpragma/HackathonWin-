@@ -6,6 +6,8 @@
 считаются: у названия из нескольких слов должны найтись все.
 """
 
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи, тексты и таблицы
+
 from __future__ import annotations
 
 import re
@@ -50,6 +52,7 @@ def skeleton(word: str) -> str:
     """Костяк слова без разницы русского и белорусского написания: «Алег» и «Олег», «Стройдрэў» и «Стройдрев»."""
     w = (word or "").lower().replace("ў", "в").replace("і", "и").replace("ё", "е")
     w = re.sub(r"[^а-я]", "", w)
+    w = re.sub(r"^сув(?=[яе])", "св", w)  # «Сувязь» — «Связь»
     w = w.replace("дз", "д").replace("ць", "т").replace("ц", "т")
     w = w.replace("о", "а").replace("я", "э").replace("е", "э").replace("ы", "и")
     return re.sub(r"[йьъ']", "", w)
@@ -84,7 +87,7 @@ def forms(word: str) -> set[str]:
 def word_level(said: str, name: str) -> int:
     """3 — слово названия в любом падеже; 2 — белорусское написание или «а» вместо «о»; 1 — опечатка в букву."""
     a, b = forms(said), forms(name)
-    if name in a or any(len(x) >= 4 for x in a & b):
+    if said == name or name in a or any(len(x) >= 4 for x in a & b):
         return 3
     if any(len(x) >= 4 for x in {skeleton(x) for x in a} & {skeleton(x) for x in b}):
         return 2
@@ -118,7 +121,7 @@ def name_like(said: str, name: str) -> bool:
     if word_level(said, name) >= 1:
         return True
     return len(said) >= 4 and len(name) >= 4 and said[0] == name[0] and any(
-        len(x) >= 4 and _distance_le1(x, name) for x in forms(said)
+        len(x) >= 3 and _distance_le1(x, name) for x in forms(said)
     )
 
 
@@ -164,7 +167,7 @@ def _company(cp: Counterparty, toks: list[_Token]) -> list[tuple[int, int, int]]
     out = []
     for i, t in enumerate(toks):
         # одним словом: «белмебельторгу», «лаккраска», «офисмастер»
-        level = word_level(t.text, joined) if len(t.text) >= 4 else 0
+        level = word_level(t.text, joined) if len(t.text) >= max(4, len(joined) - 2) else 0
         if level:
             out.append((i, i, level))
             continue
@@ -195,6 +198,18 @@ def _company(cp: Counterparty, toks: list[_Token]) -> list[tuple[int, int, int]]
     return out
 
 
+def _prefix(word: str, book_: list[Counterparty]) -> Counterparty | None:
+    """«белмебелю» — начало единственного названия («Белмебельторг»)."""
+    stems = sorted((f for f in forms(word) if len(f) >= 6), key=len)
+    if not stems or word in WEAK:
+        return None
+    hits = [
+        cp for cp in book_
+        if _known_by_name(cp) and any(len(n) - len(stems[0]) >= 3 and n.startswith(stems[0]) for n in ["".join(core(cp))])
+    ]  # fmt: skip
+    return hits[0] if len(hits) == 1 else None
+
+
 def mentions(text: str, book: list[Counterparty]) -> list[Mention]:
     """Имена получателей в реплике по порядку. Однофамильцы без имени — одно упоминание с несколькими людьми."""
     toks = tokens(text)
@@ -210,6 +225,10 @@ def mentions(text: str, book: list[Counterparty]) -> list[Mention]:
             continue
         for a, b, level in _company(cp, toks):
             found.setdefault((a, b), []).append((level, 0, cp))
+    covered = {i for a, b in found for i in range(a, b + 1)}
+    for i, t in enumerate(toks):
+        if i not in covered and (cp := _prefix(t.text, book)) is not None:
+            found.setdefault((i, i), []).append((3, 0, cp))
     # вложенное упоминание уступает более полному: «Савицкий Олег» — не отдельно «Савицкий»
     spans = sorted(found, key=lambda s: (-(s[1] - s[0]), s[0]))
     taken: list[tuple[int, int]] = []

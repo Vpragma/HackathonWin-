@@ -122,6 +122,9 @@ class Settings(BaseSettings):
     # В режиме «попробуйте сами» выключено.
     demo_console: bool = Field(default=False, validation_alias="HW_DEMO_CONSOLE")
 
+    # Пульт банка (docs/20): /v1/admin и страница /admin. В режиме «попробуйте сами» (профиль public) его нет всегда.
+    admin_console: bool = Field(default=True, validation_alias="HW_ADMIN")
+
     # --- каналы (этап 4) --------------------------------------------------------------------------
     # Токен Telegram-бота. Нет токена — бот не запускается; в журнал и вывод токен не попадает.
     telegram_token: SecretStr | None = Field(default=None, validation_alias="HW_TELEGRAM_TOKEN")

@@ -4,8 +4,11 @@
 и `SigningGateway` здесь нет.
 """
 
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи, тексты и таблицы
+
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 from typing import Literal
@@ -231,10 +234,21 @@ def _norm(text: str) -> str:
 def named_by_human(ctx: OpContext, items: list[tuple[str, str]]) -> list[str]:
     """Какую вещь из каталога назвал человек в этой реплике — по имени или части имени, в любом падеже; «не дорогу, а
     обед» — «Обед». Названное человеком сильнее того, что передала модель (docs/19, пункт 4)."""
+    from apps.agent.core import products
     from apps.agent.core.dialog import after_negation
     from apps.agent.core.references import named_in
 
-    return named_in(after_negation(ctx.session.message or ""), items)
+    said = ctx.session.message or ""
+    key = products.chosen(said, items)
+    return [key] if key is not None else named_in(after_negation(said), items)
+
+
+# «самую выгодную», «её», «эту», «которую советуешь», «выбери сам» — какую именно, человек сказал; иначе карту не угадываем
+ANY_CARD_RE = re.compile(
+    r"выгодн|лучш|посовет|совету|рекоменд|подбер|подходящ|люб[уо]|на\s+тво[её]|на\s+ваш|сам[аи]?\s+(?:выбер|реш)|выбери\s+сам|"
+    r"(?<![а-яё])(?:её|ее|эту|ту|такую|первую|вторую|третью|последнюю|яе|гэту|найлепш\w*)(?![а-яё])|кэшб|кешб|возврат",
+    re.IGNORECASE,
+)
 
 
 async def order_card(ctx: OpContext, args: OrderCardInput) -> OpResult:
@@ -267,6 +281,13 @@ async def order_card(ctx: OpContext, args: OrderCardInput) -> OpResult:
             return OpResult(status="clarification", brief=question, clarification=Clarification(
                 topic="reference", question=question, reason=mt("cards.ask_product.why"), options=options,
                 operation="order_card"))  # fmt: skip
+    elif (ctx.session.message or "").strip() and not ANY_CARD_RE.search(ctx.session.message or ""):
+        # «хочу, чтобы сотрудник сам мог оформить карту»: какую карту, не сказано — спрашиваем, а не выбираем за человека
+        options = [Option(id=f"o{i}", label=p.title, payload={"product_id": p.id}) for i, p in enumerate(products, start=1)]
+        question = mt("cards.ask_product.question")
+        return OpResult(status="clarification", brief=question, clarification=Clarification(
+            topic="reference", question=question, reason=mt("cards.ask_product.why"), options=options,
+            operation="order_card"))  # fmt: skip
     else:
         rep, ev_rep = await ctx.gw.tracked("get_cashback_report", 6)
         best = rep.offers[0] if rep.offers else None

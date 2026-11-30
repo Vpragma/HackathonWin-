@@ -66,6 +66,18 @@ async def issue_invoice(ctx: OpContext, args: IssueInvoiceInput) -> OpResult:
     if isinstance(amount, OpResult):
         return amount
     description = (ctx.session.resolved.get("description") or args.description or "").strip()
+    if not description:
+        # «выставить счёт „Лесной поляне“ на стол»: за что, человек сказал — вопроса не будет
+        from apps.agent.core import purposes
+
+        said = [m for m in (ctx.session.human_messages or [])[-3:] if m] or [ctx.session.message or ""]
+        description = next((g for g in (purposes.goods(m, cp.name) for m in reversed(said)) if g), "")
+        description = description or purposes.from_words(said, cp.name)
+    if amount is None:
+        from apps.agent.core.intent import user_amounts
+
+        named = {a for a in user_amounts(ctx.session.message or "") if a > 0}
+        amount = named.pop() if len(named) == 1 else None
     if amount is None or not description:
         return clarify("other", "invoice_details", [], "issue_invoice")
     due = args.due_date or ctx.today + timedelta(days=DEFAULT_DUE_DAYS)
@@ -103,7 +115,7 @@ OPERATION = Operation(
     wave=2,
     example="Выставь счёт Уютному дому на 3 000",
     intent=(
-        r"(выстави|выставь|выстау)\s+.{0,20}(сч[её]т|рахунак)|напомни\s+.{0,40}(должник|долг|просроч|оплат"
+        r"(выстави(?!л)|выставь|выстау(?!л))\s+.{0,20}(сч[её]т|рахунак)|напомни\s+.{0,40}(должник|долг|просроч|оплат"
         r")|напомни\s+(им|ему|ей|всем|клиент\w*|покупател\w*)(?![а-я])"
     ),
 )

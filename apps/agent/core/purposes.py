@@ -4,6 +4,8 @@
 из реплики кодом. Чего человек не говорил, назначением не становится: модель его не придумывает (Р-09).
 """
 
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи, тексты и таблицы
+
 from __future__ import annotations
 
 import re
@@ -28,7 +30,7 @@ NAMED_RE = re.compile(
     re.IGNORECASE,
 )
 PAY_WHAT_RE = re.compile(
-    r"(?<![а-яё])(?:оплатить|оплати(?:те)?|оплачу|оплату|оплата|проплатить|аплаціць|аплаци|аплаціце|payment\s+за|оплатим)\s+(?:за\s+)?"
+    r"(?<![а-яё])(?:оплатить|оплаттиь|оплатиь|оплтаить|оплаить|оплати(?:те)?|оплачу|оплату|оплата|проплатить|аплаціць|аплаци|аплаціце|payment\s+за|оплатим)\s+(?:за\s+)?"
     r"(?P<what>[а-яёіў][^\n]{2,120})",
     re.IGNORECASE,
 )
@@ -56,6 +58,8 @@ def _cut(what: str, payee: str) -> str:
             len(joined) >= 6
             and any(n.replace(" ", "").startswith(joined[:6]) for n in (normalize(payee).replace(" ", ""),))
         )
+        if hit and any(low.startswith(n) and re.fullmatch(r"и[юяйи]|ск[а-я]+", low[len(n) :]) for n in normalize(payee).split() if len(n) >= 5):
+            hit = False  # «за бухгалтерию» фирме «Бухгалтер-Профи» — за что, а не кому
         if hit and i > 0:
             words = words[:i]
             while words and spoken(words[-1]) in (
@@ -93,7 +97,13 @@ ON_RE = re.compile(
 _NOUN = r"[а-яё-]{4,}(?:\s+(?!мне|нам|вчера|сегодня|на|у|в)[а-яё-]{4,})?"
 BROUGHT_RE = re.compile(
     r"(?:они|он|она|мне|нам)\s+(?:мне\s+|нам\s+|уже\s+|вчера\s+)*(?P<what>" + _NOUN + r")\s+(?:мне\s+|нам\s+|уже\s+)*"
-    r"(?:привез\w*|привоз\w*|доставил\w*|поставил\w*|отгрузил\w*|починил\w*|собрал\w*)",
+    r"(?:привез\w*|привоз\w*|доставил\w*|поставил\w*|поставлял\w*|отгрузил\w*|починил\w*|собрал\w*|прывез\w*)",
+    re.IGNORECASE,
+)
+# «они мне привезли брус для мастерской» — то же, сказанное глаголом вперёд
+BROUGHT_AFTER_RE = re.compile(
+    r"(?:они|он|она|котор\w+)\s+(?:мне\s+|нам\s+|уже\s+|вчера\s+|недавно\s+)*(?:привез\w*|привоз\w*|доставил\w*|поставил\w*|поставлял\w*|прислал\w*|"
+    r"отгрузил\w*|починил\w*|отремонтировал\w*|прывез\w*)\s+(?:мне\s+|нам\s+|нашу?\s+|новы[ей]\s+)*(?P<what>[а-яё-]{4,})",
     re.IGNORECASE,
 )
 BOUGHT_RE = re.compile(
@@ -101,6 +111,75 @@ BOUGHT_RE = re.compile(
     r"(?:у\s+\S+\s+|там\s+|мы\s+)?(?P<what>" + _NOUN + r")",
     re.IGNORECASE,
 )
+
+
+# «выставить счёт „Лесной поляне“ на стол — 1480», «счёт клиенту: кухня»: за что счёт покупателю
+GOODS_RE = re.compile(
+    r"(?:сч[её]т|рахунак|инвойс|invoice)\w*\s+(?:[^\s.!?]+\s+){0,6}?(?:на|за|для\s+оплаты)\s+(?P<what>(?!сумм|имя|адрес|почт|завтра|сегодн|"
+    r"оплат|нег|неё|них|\d)[а-яёіў][^\n.!?]{2,80})",
+    re.IGNORECASE,
+)
+
+
+def goods(text: str, payee: str = "") -> str:
+    """За что счёт покупателю — словами человека: «на стол», «за кухню»."""
+    said = _readable(text)
+    for m in GOODS_RE.finditer(said):
+        what = re.split(r"\s+[—–-]\s+|\s+(?=\d)|,\s", _cut(m.group("what"), payee))[0].strip(' «»"—–-')
+        what = re.sub(r"\s+(?:тысяч\w*|сто|двести|триста|четыреста|пятьсот|шестьсот|семьсот|восемьсот|девятьсот|одна|две|три)(?![а-яё]).*$", "", what)
+        low = spoken(what)
+        if len(low) >= 3 and not NOT_PURPOSE_RE.match(low) and not _same_name(low, payee) and len(low.split()) <= 5:
+            return what[:120]
+    return ""
+
+
+# «автоплатёж на интернет», «платёж на аренду» — за что, сказано через «на»
+PAY_ON_RE = re.compile(
+    r"(?:автоплат[её]ж\w*|плат[её]ж\w*|перевод\w*|оплат\w+)\s+(?:на|по)\s+(?P<what>(?!сч[её]т|сумм|карт|им[яе]|ип\s|ооо|завтра|сегодн|фирм|компани|\d)"
+    r"[а-яёіў][^\n]{2,60})",
+    re.IGNORECASE,
+)
+_PLAIN_WORD = re.compile(r"[а-яёіў-]{4,}", re.IGNORECASE)
+_NOT_LEFT = re.compile(
+    r"(?:перев\w*|перав\w*|плат\w*|оплат\w*|заплат\w*|отправ\w*|скин\w*|закин\w*|кин\w*|нуж\w*|надо|трэба|хочу|можно|можешь|пожалуйста|плиз|срочно|"
+    r"сегодня|завтра|сейчас|рубл\w*|рублей|копе\w*|byn|тысяч\w*|сумм\w*|сч[её]т\w*|фирм\w*|компани\w*|получател\w*|привет|здравствуй\w*|добр\w*|"
+    r"день|вечер|утро|подготов\w*|сделай\w*|сделать|давай\w*|мне|меня|этим|этому|тому|туда|ребятам|ещ[её]|потом|просто|один|одна|номер\w*|"
+    r"всего|итого|ровно|половин\w*|сотн\w*|сотк\w*|двест\w*|трист\w*|четырест\w*|пятьсот|шестьсот|семьсот|восемьсот|девятьсот|двадцат\w*|тридцат\w*|"
+    r"лучше|точнее|вернее|тогда|хорошо|ладно|вместо|опять|снова|больше|меньше|правильно|"
+    r"сорок|пятьдесят|шестьдесят|семьдесят|восемьдесят|девяносто|банк\w*|реквизит\w*|сразу|быстр\w*|только|самый|самому|обычно|слушай\w*|"
+    r"карт\w*|кажд\w*|месяц\w*|числ\w*|январ\w*|феврал\w*|март\w*|апрел\w*|июн\w*|июл\w*|август\w*|сентябр\w*|октябр\w*|ноябр\w*|декабр\w*)",
+    re.IGNORECASE,
+)
+
+
+def leftover(text: str, payee: str) -> str:
+    """Короткая реплика без глаголов и предлогов: «830 белмебельторг петли ручки» — что осталось после получателя и суммы,
+    то и оплачивается. Только в коротких репликах, только если осталось одно-три слова и стоят они подряд."""
+    said = _readable(text)
+    if "?" in said or len(said.split()) > 11 or re.search(r"\bза\b|назначени", said, re.IGNORECASE):
+        return ""
+    out: list[str] = []
+    ended = named = False
+    for m in re.finditer(r"[A-Za-zА-Яа-яЁёІіЎў-]+|\d[\d\s.,]*", said):
+        word = m.group(0)
+        plain = _PLAIN_WORD.fullmatch(word)
+        mine = bool(plain) and (_same_name(word, payee) or _near_name(word, payee))
+        named = named or mine
+        bad = not plain or _NOT_LEFT.fullmatch(spoken(word)) or mine
+        if bad:
+            ended = bool(out)
+            continue
+        if ended:
+            return ""
+        out.append(word)
+    # имя получателя должно быть в этой же реплике: «нет, лучше 350» — поправка суммы, а не назначение «лучше»
+    return " ".join(out) if named and 1 <= len(out) <= 3 else ""
+
+
+def _near_name(word: str, payee: str) -> bool:
+    joined = normalize(payee).replace(" ", "")
+    low = normalize(word).replace(" ", "")
+    return len(low) >= 4 and low[:4] in joined
 
 
 def _readable(text: str) -> str:
@@ -126,7 +205,7 @@ def _same_name(words: str, payee: str) -> bool:
 def from_words(messages: list[str], payee: str = "") -> str:
     """За что платёж, если человек это сказал: последнее сказанное главнее. Не сказал — пусто."""
     for text in reversed([_readable(m) for m in messages if m and m.strip()]):
-        for rx in (NAMED_RE, FOR_RE, PAY_WHAT_RE, ON_RE, BROUGHT_RE, BOUGHT_RE):
+        for rx in (NAMED_RE, FOR_RE, PAY_WHAT_RE, ON_RE, PAY_ON_RE, BROUGHT_RE, BROUGHT_AFTER_RE, BOUGHT_RE):
             found = ""
             for m in rx.finditer(text):
                 what = _cut(m.group("what"), payee)
@@ -135,11 +214,13 @@ def from_words(messages: list[str], payee: str = "") -> str:
                     continue
                 if rx is PAY_WHAT_RE and (PAY_WHAT_BAD.match(low) or len(low.split()) > 4):
                     continue
-                if rx in (BROUGHT_RE, BOUGHT_RE) and (NOT_THING_RE.search(low) or _same_name(low, payee)):
+                if rx in (PAY_ON_RE, BROUGHT_RE, BROUGHT_AFTER_RE, BOUGHT_RE) and (NOT_THING_RE.search(low) or _same_name(low, payee)):
                     continue
                 if re.fullmatch(r"[\d\s.,]+(?:byn|руб\w*)?", low):
                     continue
                 found = what
             if found:
                 return found[:120]
+        if payee and (left := leftover(text, payee)):
+            return left
     return ""

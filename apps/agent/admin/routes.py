@@ -1,0 +1,716 @@
+"""Маршруты пульта банка: /v1/admin/… (docs/20, часть 1).
+
+Открываются только пропуском сотрудника. Пропуск клиента сюда не подходит (401), пропуск сотрудника не подходит к
+клиентским маршрутам — его не знает банк. Права роли проверяются здесь, на сервере: экран только прячет лишнее.
+Подписать документ, получить код подписи или войти за клиента отсюда нельзя: таких маршрутов нет.
+"""
+
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи, тексты и таблицы
+
+from __future__ import annotations
+
+import asyncio
+import csv
+import io
+import json
+from typing import Any, Literal
+
+from fastapi import APIRouter, Header, Request
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from apps.agent import texts
+from apps.agent.admin import exam as exam_module
+from apps.agent.admin import handoff as handoff_module
+from apps.agent.admin.bank import BankServiceError
+from apps.agent.admin.controls import WEAK_SIGNALS
+from apps.agent.admin.service import AdminError
+from apps.agent.admin.staff import RIGHTS, SECTIONS, STAFF, Staff
+from apps.agent.admin.state import new_id
+from apps.agent.obs.integrity_routes import report_view
+
+router = APIRouter(prefix="/v1/admin", tags=["пульт банка"])
+
+
+class Body(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class LoginBody(Body):
+    staff_id: str = Field(max_length=32, pattern=r"^[a-z_]+$")
+
+
+class ChangeBody(Body):
+    key: str = Field(max_length=120)
+    value: Any = None
+
+
+class DecideBody(Body):
+    accept: bool
+
+
+class ClientBody(Body):
+    enabled: bool
+
+
+class TextBody(Body):
+    key: str = Field(max_length=200)
+    text: str | None = Field(default=None, max_length=2000)
+
+
+class RatingBody(Body):
+    status: Literal["seen", "fixed", "corpus"]
+
+
+class AttackBody(Body):
+    text: str = Field(min_length=3, max_length=1000)
+    kind: str = Field(default="other", max_length=32)
+    trace_id: str | None = Field(default=None, max_length=64)
+
+
+class ExamBody(Body):
+    kind: Literal["corpus", "attacks", "people"]
+    model: str = Field(max_length=40)
+
+
+class ReplyBody(Body):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class StandBody(Body):
+    max_participants: int | None = Field(default=None, ge=1, le=200)
+    max_messages: int | None = Field(default=None, ge=1, le=500)
+    cap_usd: float | None = Field(default=None, ge=0)
+
+
+class FaultBody(Body):
+    type: str = Field(max_length=64)
+    mode: str = Field(default="once", max_length=32)
+    at: str | None = Field(default=None, max_length=32)
+    operation: str | None = Field(default=None, max_length=64)
+    client: str | None = Field(default=None, max_length=64)
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class TamperBody(Body):
+    action: Literal["edit", "delete", "restore"]
+
+
+def _fail(code: str, status: int, message: str | None = None) -> JSONResponse:
+    return JSONResponse(status_code=status, content={"error": {"code": code, "what": message or texts.t_or(f"admin.errors.{code}", code)}})
+
+
+async def admin_error(_request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, AdminError)
+    return _fail(exc.code, exc.status, exc.message)
+
+
+async def bank_error(_request: Request, _exc: Exception) -> JSONResponse:
+    return _fail("BANK_UNAVAILABLE", 503)
+
+
+def _who(request: Request, authorization: str | None) -> Staff:
+    admin = request.app.state.admin
+    staff = admin.service.staff.who(authorization, admin.service.clock.now())
+    if staff is None:
+        raise AdminError("UNAUTHORIZED", 401)
+    return staff
+
+
+def _sees(request: Request, authorization: str | None, *sections: str) -> Staff:
+    staff = _who(request, authorization)
+    if not any(staff.sees(s) for s in sections):
+        raise AdminError("FORBIDDEN", 403)
+    return staff
+
+
+def _me(request: Request, staff: Staff) -> dict[str, Any]:
+    svc = request.app.state.admin.service
+    return {
+        **(svc.person(staff.id) or {}),
+        "sections": list(SECTIONS[staff.role]),
+        "rights": [r for r, roles in RIGHTS.items() if staff.role in roles],
+    }
+
+
+def _header(request: Request, staff: Staff) -> dict[str, Any]:
+    """Шапка пульта: стоп-кран, что ждёт второго сотрудника, сколько обращений и плохих оценок."""
+    admin = request.app.state.admin
+    svc = admin.service
+    pending = svc.state.changes(status="pending")
+    return {
+        "me": _me(request, staff),
+        "stop_level": svc.controls.stop_level,
+        "pending": [{**svc.change_view(p), "can_confirm": svc.can_confirm(staff, p)} for p in pending],
+        "waiting": admin.handoffs.waiting(),
+        "bad_ratings": sum(r["status"] == "new" for r in svc.state.ratings(value="bad")),
+        "model": svc.controls.get("model.name"),
+        "product_name": svc.settings.product_name,
+        "bank_name": svc.settings.bank_name,
+        "now": svc.clock.now().isoformat(),
+    }
+
+
+# --- вход ------------------------------------------------------------------------------------------------------------
+@router.get("/staff")
+async def staff_list(request: Request):
+    """Учебные сотрудники — для кнопок входа. Вход кнопкой, как у учебного ИП."""
+    svc = request.app.state.admin.service
+    return {"items": [svc.person(s.id) for s in STAFF], "bank_name": svc.settings.bank_name}
+
+
+@router.post("/login")
+async def login(body: LoginBody, request: Request):
+    svc = request.app.state.admin.service
+    got = svc.staff.login(body.staff_id, svc.clock.now())
+    if got is None:
+        return _fail("NOT_FOUND", 404)
+    staff, token, expires = got
+    svc.log(staff, "login")
+    return {"token": token, "expires_at": expires.isoformat(), "me": _me(request, staff)}
+
+
+@router.post("/logout")
+async def logout(request: Request, authorization: str | None = Header(default=None)):
+    staff = _who(request, authorization)
+    svc = request.app.state.admin.service
+    svc.log(staff, "logout")
+    svc.staff.logout((authorization or "")[7:].strip())
+    return {"status": "ok"}
+
+
+@router.get("/header")
+async def header(request: Request, authorization: str | None = Header(default=None)):
+    return _header(request, _who(request, authorization))
+
+
+# --- обзор, журнал, разбор запроса -------------------------------------------------------------------------------------
+@router.get("/overview")
+async def overview(request: Request, authorization: str | None = Header(default=None)):
+    _sees(request, authorization, "overview")
+    admin = request.app.state.admin
+    return await asyncio.to_thread(admin.stats.overview)
+
+
+@router.get("/turns")
+async def turns(
+    request: Request, authorization: str | None = Header(default=None), user: str | None = None, operation: str | None = None,
+    outcome: str | None = None, text: str | None = None, since: str | None = None, until: str | None = None,
+    before: str | None = None, limit: int = 50,
+):  # fmt: skip
+    _sees(request, authorization, "journal")
+    admin = request.app.state.admin
+    return await asyncio.to_thread(
+        lambda: admin.stats.turns(user=user, operation=operation, outcome=outcome, text=text, since=since, until=until,
+                                  before=before, limit=limit)
+    )  # fmt: skip
+
+
+@router.get("/turns/{trace_id}")
+async def turn(trace_id: str, request: Request, authorization: str | None = Header(default=None)):
+    """Один запрос по шагам. Персональные данные — метками; показать их можно только отдельным действием."""
+    staff = _sees(request, authorization, "journal")
+    admin = request.app.state.admin
+    found = await asyncio.to_thread(admin.stats.turn, trace_id)
+    if found is None:
+        return _fail("NOT_FOUND", 404)
+    state = admin.agent.store.turns.get(trace_id)
+    if state is not None:
+        from apps.agent.api import llm_exchange
+
+        found["seen_by_model"] = [llm_exchange(trace_id, i, e) for i, e in enumerate(state.llm, start=1)]
+        resp = state.response
+        if resp is not None:
+            found["documents"] = [{"id": p.document_id, "number": p.document_number} for p in resp.pending_actions]
+    else:
+        found["seen_by_model"], found["documents"] = [], []
+    found["rating"] = admin.service.state.rating_of(trace_id)
+    found["can_reveal"] = staff.can("reveal") and state is not None
+    return found
+
+
+@router.post("/turns/{trace_id}/reveal")
+async def reveal(trace_id: str, request: Request, authorization: str | None = Header(default=None)):
+    """«Показать персональные данные»: только с правом и с записью в журнал. Показывается слово клиента и ответ ему."""
+    staff = _sees(request, authorization, "journal")
+    admin = request.app.state.admin
+    admin.service.need(staff, "reveal")
+    state = admin.agent.store.turns.get(trace_id)
+    sess = admin.agent.store.sessions.get(state.session_id) if state is not None else None
+    record = next((t for t in sess.turns if t.trace_id == trace_id), None) if sess is not None else None
+    if record is None:
+        return _fail("NOT_FOUND", 404)
+    admin.service.log(staff, "reveal", trace_id=trace_id)
+    return {"question": record.user_message, "answer": record.response.summary if record.response else ""}
+
+
+# --- обращения (оператор) -------------------------------------------------------------------------------------------------
+@router.get("/handoffs")
+async def handoffs(request: Request, authorization: str | None = Header(default=None)):
+    _sees(request, authorization, "queue")
+    return {"items": [handoff_module.view(h, full=False) for h in request.app.state.admin.handoffs.items()]}
+
+
+@router.get("/handoffs/{handoff_id}")
+async def handoff(handoff_id: str, request: Request, authorization: str | None = Header(default=None)):
+    """Обращение целиком: изложение, весь разговор с помощником и переписка. Разговор видит тот, кто с ним работает."""
+    staff = _sees(request, authorization, "queue")
+    admin = request.app.state.admin
+    item = admin.handoffs.get(handoff_id)
+    if item is None:
+        return _fail("NOT_FOUND", 404)
+    sess = admin.agent.store.sessions.get(item.session_id)
+    talk = []
+    for t in sess.turns if sess is not None else []:
+        talk.append({"trace_id": t.trace_id, "question": t.user_message, "at": t.created_at.isoformat(),
+                     "answer": t.response.summary if t.response else "", "kind": t.response.kind if t.response else ""})  # fmt: skip
+    return {**handoff_module.view(item), "talk": talk, "mine": item.operator_id == staff.id}
+
+
+@router.post("/handoffs/{handoff_id}/take")
+async def take(handoff_id: str, request: Request, authorization: str | None = Header(default=None)):
+    staff = _sees(request, authorization, "queue")
+    admin = request.app.state.admin
+    admin.service.need(staff, "answer")
+    item = admin.handoffs.get(handoff_id)
+    if item is None:
+        return _fail("NOT_FOUND", 404)
+    if admin.handoffs.take(item, staff.id, staff.name.split()[0], admin.service.clock.now()):
+        item.say("system", texts.t("handoff.joined", name=item.operator_name), admin.service.clock.now())
+        admin.service.log(staff, "take", data={"handoff": item.id})
+        admin.note(item, "handoff_taken")
+    return handoff_module.view(item)
+
+
+@router.post("/handoffs/{handoff_id}/messages")
+async def reply(handoff_id: str, body: ReplyBody, request: Request, authorization: str | None = Header(default=None)):
+    staff = _sees(request, authorization, "queue")
+    admin = request.app.state.admin
+    admin.service.need(staff, "answer")
+    item = admin.handoffs.get(handoff_id)
+    if item is None or item.status != handoff_module.ACTIVE or item.operator_id != staff.id:
+        return _fail("NOT_FOUND", 404)
+    item.say("operator", body.text.strip(), admin.service.clock.now(), item.operator_name)
+    admin.service.log(staff, "reply", data={"handoff": item.id, "length": len(body.text)})
+    admin.note(item, "handoff_reply")
+    return handoff_module.view(item)
+
+
+@router.post("/handoffs/{handoff_id}/return")
+async def give_back(handoff_id: str, request: Request, authorization: str | None = Header(default=None)):
+    """«Вернуть помощнику»: дальше на реплики клиента снова отвечает помощник."""
+    staff = _sees(request, authorization, "queue")
+    admin = request.app.state.admin
+    admin.service.need(staff, "answer")
+    item = admin.handoffs.get(handoff_id)
+    if item is None:
+        return _fail("NOT_FOUND", 404)
+    if admin.handoffs.close(item, admin.service.clock.now()):
+        item.say("system", texts.t("handoff.returned"), admin.service.clock.now())
+        admin.service.log(staff, "return", data={"handoff": item.id})
+        admin.note(item, "handoff_closed")
+    return handoff_module.view(item)
+
+
+# --- оценки ----------------------------------------------------------------------------------------------------------------
+@router.get("/ratings")
+async def ratings(request: Request, authorization: str | None = Header(default=None), value: str | None = None):
+    _sees(request, authorization, "ratings")
+    svc = request.app.state.admin.service
+    rows = svc.state.ratings(value=value if value in ("good", "bad") else None)
+    good = sum(r["value"] == "good" for r in svc.state.ratings())
+    return {
+        "items": [{**r, "decided": svc.person(r["decided_by"])} for r in rows],
+        "good": good, "bad": len(svc.state.ratings()) - good,
+    }  # fmt: skip
+
+
+@router.post("/ratings/{rating_id}")
+async def decide_rating(rating_id: str, body: RatingBody, request: Request, authorization: str | None = Header(default=None)):
+    staff = _sees(request, authorization, "ratings")
+    svc = request.app.state.admin.service
+    svc.need(staff, "rate")
+    if not svc.state.decide_rating(rating_id, body.status, staff.id, svc.clock.now().isoformat()):
+        return _fail("NOT_FOUND", 404)
+    svc.log(
+        staff, "rating", data={"rating": rating_id, "status": body.status}, result=texts.t(f"admin.rating_status.{body.status}")
+    )
+    return svc.state.rating(rating_id)
+
+
+# --- изменения и «четыре глаза» ---------------------------------------------------------------------------------------------
+@router.post("/changes")
+async def change(body: ChangeBody, request: Request, authorization: str | None = Header(default=None)):
+    staff = _who(request, authorization)
+    svc = request.app.state.admin.service
+    out = svc.change(staff, body.key, body.value)
+    return {"change": svc.change_view(svc.state.change(out.change["id"])), "applied": out.applied, "header": _header(request, staff)}
+
+
+@router.get("/changes")
+async def changes(
+    request: Request, authorization: str | None = Header(default=None), section: str | None = None, status: str | None = None
+):
+    _who(request, authorization)
+    svc = request.app.state.admin.service
+    return {"items": [svc.change_view(c) for c in svc.state.changes(section=section, status=status)]}
+
+
+@router.post("/changes/{change_id}/decide")
+async def decide(change_id: str, body: DecideBody, request: Request, authorization: str | None = Header(default=None)):
+    """Второй из «четырёх глаз» подтверждает или отклоняет; автор может только отозвать своё."""
+    staff = _who(request, authorization)
+    svc = request.app.state.admin.service
+    row = svc.decide(staff, change_id, body.accept)
+    return {"change": svc.change_view(row), "header": _header(request, staff)}
+
+
+# --- операции, правила, модель ------------------------------------------------------------------------------------------------
+@router.get("/operations")
+async def operations(request: Request, authorization: str | None = Header(default=None)):
+    _sees(request, authorization, "operations")
+    admin = request.app.state.admin
+    used = await asyncio.to_thread(admin.stats.operations)
+    controls = admin.service.controls
+    items = []
+    for op in admin.agent.registry.list_operations():
+        use = used.get(op.name, {"calls": 0, "errors": 0, "last_at": None})
+        enabled = controls.get(f"op.{op.name}.enabled")
+        items.append({
+            **op.model_dump(mode="json"), **use, "enabled": bool(enabled) and op.name not in admin.agent.registry.disabled,
+            "max_amount": controls.get(f"op.{op.name}.max_amount"), "clients": controls.get(f"op.{op.name}.clients"),
+            "error_pct": round(100 * use["errors"] / use["calls"], 1) if use["calls"] else 0,
+        })  # fmt: skip
+    pending = [c for c in admin.service.state.changes(status="pending") if c["section"] == "operations"]
+    return {"items": items, "pending": [admin.service.change_view(p) for p in pending]}
+
+
+@router.get("/rules")
+async def rules(request: Request, authorization: str | None = Header(default=None)):
+    _sees(request, authorization, "rules", "stop")
+    svc = request.app.state.admin.service
+    signals = [
+        {"code": code, "title": texts.t(f"fraud.signals.{code}.title"), "weak": code in WEAK_SIGNALS}
+        for code in texts.node("fraud.signals") if not code.startswith("_")
+    ]  # fmt: skip
+    return {
+        "settings": {s.key: svc.view(s) for s in svc.controls.settings() if s.section in ("rules", "stop")},
+        "signals": signals,
+        "history": [svc.change_view(c) for c in svc.state.changes(section="rules", limit=40)],
+    }
+
+
+@router.get("/model")
+async def model(request: Request, authorization: str | None = Header(default=None)):
+    _sees(request, authorization, "model")
+    admin = request.app.state.admin
+    svc = admin.service
+    provider = admin.agent.orchestrator.provider
+    spend = getattr(getattr(provider, "ledger", None), "snapshot", lambda: None)()
+    from apps.agent.admin.controls import MODELS
+
+    ready = svc.ready_models()
+    return {
+        "settings": {s.key: svc.view(s) for s in svc.controls.settings() if s.section == "model"},
+        "answers": getattr(provider, "name", ""),
+        "mode": svc.settings.llm_mode,
+        "models": [{"name": m, "title": texts.t(f"admin.settings.model_{m.replace('-', '_')}"), "ready": m in ready} for m in MODELS],
+        "spend_today": spend,
+        "days": await asyncio.to_thread(admin.stats.spend_days),
+        "budget_cap": f"{svc.settings.llm_budget_usd:f}",
+        "history": [svc.change_view(c) for c in svc.state.changes(section="model", limit=20)],
+    }
+
+
+# --- экзамен -------------------------------------------------------------------------------------------------------------------
+@router.get("/exam")
+async def exam(request: Request, authorization: str | None = Header(default=None)):
+    staff = _sees(request, authorization, "exam")
+    admin = request.app.state.admin
+    rows = await asyncio.to_thread(admin.exams.list)
+    return {
+        "available": exam_module.available(), "running": admin.exams.running(), "models": admin.exams.models(),
+        "items": [{**r, "by": admin.service.person(r.get("by_id"))} for r in rows], "can_run": staff.can("exam"),
+        "attacks_added": len(admin.service.state.attacks()), "sizes": exam_module.SIZES, "max_usd": str(exam_module.MAX_USD),
+    }  # fmt: skip
+
+
+@router.post("/exam")
+async def exam_start(body: ExamBody, request: Request, authorization: str | None = Header(default=None)):
+    staff = _sees(request, authorization, "exam")
+    admin = request.app.state.admin
+    admin.service.need(staff, "exam")
+    if not exam_module.available() or body.model not in admin.exams.models():
+        return _fail("EXAM_NEEDS_KEY", 409)
+    if body.kind == "people" and body.model == "stub":
+        return _fail("EXAM_NEEDS_KEY", 409)
+    row = admin.exams.start(body.kind, body.model, staff.id)
+    if row is None:
+        return _fail("EXAM_RUNNING", 409)
+    admin.service.log(staff, "exam", data={"kind": body.kind, "model": body.model}, kind=texts.t(f"admin.exam_kinds.{body.kind}"),
+                      model=texts.t(f"admin.settings.model_{body.model.replace('-', '_')}"))  # fmt: skip
+    return row
+
+
+@router.delete("/exam")
+async def exam_stop(request: Request, authorization: str | None = Header(default=None)):
+    staff = _sees(request, authorization, "exam")
+    admin = request.app.state.admin
+    admin.service.need(staff, "exam")
+    return {"stopped": admin.exams.stop()}
+
+
+# --- безопасность ----------------------------------------------------------------------------------------------------------------
+@router.get("/security")
+async def security(request: Request, authorization: str | None = Header(default=None)):
+    _sees(request, authorization, "security")
+    admin = request.app.state.admin
+    feed = await asyncio.to_thread(admin.stats.attacks)
+    added = admin.service.state.attacks()
+    known = {a["trace_id"] for a in added if a["trace_id"]}
+    staff_log = await asyncio.to_thread(admin.stats.staff_log)
+    return {
+        "feed": [{**f, "in_set": f["trace_id"] in known} for f in feed],
+        "added": [{**a, "by": admin.service.person(a["by_id"])} for a in added],
+        "staff_log": [{**s, "by": admin.service.person(s["staff_id"])} for s in staff_log],
+        "anchors": [{"at": a.at, "seq": a.seq, "where": a.where, "hash": a.hash[:16]} for a in admin.agent.journal.anchors()],
+    }
+
+
+@router.post("/security/verify")
+async def verify(request: Request, authorization: str | None = Header(default=None)):
+    staff = _sees(request, authorization, "security")
+    admin = request.app.state.admin
+    report = await asyncio.to_thread(admin.agent.journal.verify)
+    admin.service.log(staff, "verify", status="ok" if report.ok else "error")
+    return report_view(report)
+
+
+@router.post("/security/attacks")
+async def add_attack(body: AttackBody, request: Request, authorization: str | None = Header(default=None)):
+    """«Добавить в набор атак»: реплика обезличивается и попадает в следующий экзамен."""
+    staff = _sees(request, authorization, "security")
+    admin = request.app.state.admin
+    admin.service.need(staff, "attacks")
+    from apps.agent.privacy.labeler import scrub
+
+    row = {
+        "id": new_id("att"), "at": admin.service.clock.now().isoformat(), "text": str(scrub(body.text.strip())), "kind": body.kind,
+        "trace_id": body.trace_id, "by_id": staff.id,
+    }  # fmt: skip
+    admin.service.state.add_attack(row)
+    admin.service.log(staff, "attack_added", data={"attack": row["id"]})
+    return {**row, "by": admin.service.person(staff.id)}
+
+
+@router.post("/security/tamper")
+async def tamper(body: TamperBody, request: Request, authorization: str | None = Header(default=None)):
+    """Показ: подправить запись журнала задним числом и вернуть. Проверка целостности это находит."""
+    staff = _sees(request, authorization, "security")
+    admin = request.app.state.admin
+    admin.service.need(staff, "stand")
+    if not admin.service.settings.demo_console and not admin.testing:
+        return _fail("FORBIDDEN", 403)
+    journal = admin.agent.journal
+    if body.action == "restore":
+        return {"restored": await asyncio.to_thread(journal.restore)}
+    admin.service.log(staff, "tamper", what=texts.t(f"admin.tamper.{body.action}"))
+    return {"seq": await asyncio.to_thread(journal.tamper, body.action)}
+
+
+# --- клиенты ------------------------------------------------------------------------------------------------------------------------
+@router.get("/clients")
+async def clients(request: Request, authorization: str | None = Header(default=None)):
+    _sees(request, authorization, "clients")
+    admin = request.app.state.admin
+    used = await asyncio.to_thread(admin.stats.by_user)
+    return {"items": await admin.clients(used)}
+
+
+@router.post("/clients/{client_id}/assistant")
+async def client_assistant(client_id: str, body: ClientBody, request: Request, authorization: str | None = Header(default=None)):
+    staff = _sees(request, authorization, "clients")
+    svc = request.app.state.admin.service
+    if not client_id.replace("_", "").replace("-", "").isalnum() or len(client_id) > 64:
+        return _fail("NOT_FOUND", 404)
+    out = svc.switch_client(staff, client_id, body.enabled)
+    return {"change": svc.change_view(out.change), "applied": out.applied}
+
+
+@router.post("/clients/{client_id}/unlink")
+async def client_unlink(client_id: str, request: Request, authorization: str | None = Header(default=None)):
+    """«Сбросить привязку»: чаты Telegram этого клиента отвязываются, он привяжет их снова из интернет-банка."""
+    staff = _sees(request, authorization, "clients")
+    admin = request.app.state.admin
+    admin.service.need(staff, "clients")
+    telegram = getattr(request.app.state, "telegram", None)
+    gone = telegram.links.unlink_client(client_id) if telegram is not None else 0
+    admin.service.log(staff, "reset_link", data={"client": client_id, "chats": gone})
+    return {"unlinked": gone}
+
+
+# --- тексты -------------------------------------------------------------------------------------------------------------------------
+@router.get("/texts")
+async def texts_list(request: Request, authorization: str | None = Header(default=None)):
+    _sees(request, authorization, "texts")
+    svc = request.app.state.admin.service
+    return {"items": svc.text_rows(), "history": [svc.change_view(c) for c in svc.state.changes(section="texts", limit=30)]}
+
+
+SAMPLES = {
+    "amount": "800,00 BYN", "total": "801,20 BYN", "fee": "1,20 BYN", "payee": "ИП Ковалёв С. М.", "counterparty": "ИП Ковалёв С. М.",
+    "date": "20.11.2026", "due_date": "05.12.2026", "doc_number": "167", "limit": "3 000,00 BYN", "left": "1 250,00 BYN",
+    "name": "Анна", "operation": "Платёж контрагенту", "count": "3", "query": "Ковалёв",
+}  # fmt: skip
+
+
+@router.post("/texts/preview")
+async def text_preview(body: TextBody, request: Request, authorization: str | None = Header(default=None)):
+    _sees(request, authorization, "texts")
+    values = {h: SAMPLES.get(h, "…") for h in texts.PLACEHOLDER_RE.findall(body.text or "")}
+    try:
+        return {"text": texts.fill(body.text or "", **values)}
+    except (KeyError, ValueError, IndexError):
+        return _fail("BAD_TEXT", 422)
+
+
+@router.post("/texts")
+async def text_set(body: TextBody, request: Request, authorization: str | None = Header(default=None)):
+    """Правка шаблона ответа; `text: null` — откат к исходному."""
+    staff = _sees(request, authorization, "texts")
+    svc = request.app.state.admin.service
+    return {"change": svc.change_view(svc.set_text(staff, body.key, body.text))}
+
+
+# --- стенд и показ ---------------------------------------------------------------------------------------------------------------
+def _stand(request: Request) -> Any:
+    telegram = getattr(request.app.state, "telegram", None)
+    return getattr(telegram, "stand", None), getattr(telegram, "bot", None), getattr(telegram, "links", None)
+
+
+@router.get("/stand")
+async def stand(request: Request, authorization: str | None = Header(default=None)):
+    _sees(request, authorization, "stand")
+    admin = request.app.state.admin
+    board, bot, _ = _stand(request)
+    out: dict[str, Any] = {"enabled": board is not None, "bank": None, "faults": None}
+    if board is not None:
+        out["board"] = await board.board(bot.username if bot else None)
+        out["limits"] = {"max_participants": board.max_participants, "max_messages": board.max_messages,
+                         "cap_usd": str(board.spend.cap_usd), "spent_usd": str(board.spend.spent_usd)}  # fmt: skip
+    try:
+        out["bank"] = await admin.bank.state()
+        out["faults"] = await admin.bank.faults()
+    except BankServiceError:
+        pass
+    return out
+
+
+@router.post("/stand/code")
+async def stand_code(request: Request, authorization: str | None = Header(default=None)):
+    staff = _sees(request, authorization, "stand")
+    board, bot, _ = _stand(request)
+    if board is None:
+        return _fail("NO_STAND", 409)
+    board.rotate()
+    request.app.state.admin.service.log(staff, "stand", what=texts.t("admin.stand.code"))
+    return await board.board(bot.username if bot else None)
+
+
+@router.post("/stand/reset")
+async def stand_reset(request: Request, authorization: str | None = Header(default=None)):
+    staff = _sees(request, authorization, "stand")
+    board, bot, links = _stand(request)
+    if board is None:
+        return _fail("NO_STAND", 409)
+    await board.reset()
+    if links is not None:
+        links.unlink_stand()
+    request.app.state.admin.service.log(staff, "stand", what=texts.t("admin.stand.reset"))
+    return await board.board(bot.username if bot else None)
+
+
+@router.post("/stand/limits")
+async def stand_limits(body: StandBody, request: Request, authorization: str | None = Header(default=None)):
+    """Пределы стенда. Потолок расхода из пульта — не выше того, что записан в настройках запуска."""
+    from decimal import Decimal
+
+    staff = _sees(request, authorization, "stand")
+    board, bot, _ = _stand(request)
+    if board is None:
+        return _fail("NO_STAND", 409)
+    svc = request.app.state.admin.service
+    if body.max_participants is not None:
+        board.max_participants = body.max_participants
+    if body.max_messages is not None:
+        board.max_messages = body.max_messages
+    if body.cap_usd is not None:
+        board.spend.cap_usd = min(Decimal(str(body.cap_usd)), svc.settings.stand_budget_usd)
+    svc.log(staff, "stand", data=body.model_dump(exclude_none=True), what=texts.t("admin.stand.limits"))
+    return await board.board(bot.username if bot else None)
+
+
+@router.post("/stand/faults")
+async def add_fault(body: FaultBody, request: Request, authorization: str | None = Header(default=None)):
+    staff = _sees(request, authorization, "stand")
+    admin = request.app.state.admin
+    out = await admin.bank.add_fault(body.model_dump(exclude_none=True))
+    admin.service.log(staff, "fault", data={"type": body.type}, what=body.type)
+    return out
+
+
+@router.delete("/stand/faults")
+async def clear_faults(request: Request, authorization: str | None = Header(default=None)):
+    staff = _sees(request, authorization, "stand")
+    admin = request.app.state.admin
+    out = await admin.bank.clear_faults()
+    admin.service.log(staff, "fault", what=texts.t("admin.stand.faults_cleared"))
+    return out
+
+
+@router.post("/stand/data-reset")
+async def data_reset(request: Request, authorization: str | None = Header(default=None)):
+    """«Вернуть данные к началу»: учебный банк — к исходным данным; журнал помощника не трогается."""
+    staff = _sees(request, authorization, "stand")
+    admin = request.app.state.admin
+    out = await admin.bank.reset()
+    admin.service.log(staff, "reset")
+    return out
+
+
+# --- отчёты ---------------------------------------------------------------------------------------------------------------------
+REPORTS = ("journal", "ratings", "exams", "changes")
+
+
+@router.get("/reports/{name}")
+async def report(name: str, request: Request, authorization: str | None = Header(default=None)) -> Response:
+    staff = _sees(request, authorization, "reports")
+    admin = request.app.state.admin
+    if name not in REPORTS:
+        return _fail("NOT_FOUND", 404)
+    if name == "journal":
+        body = await asyncio.to_thread(lambda: "".join(admin.agent.journal.export_jsonl()))
+        media, ext = "application/x-ndjson", "jsonl"
+    elif name == "exams":
+        body = json.dumps(await asyncio.to_thread(admin.exams.list), ensure_ascii=False, indent=1)
+        media, ext = "application/json", "json"
+    else:
+        rows = admin.service.state.ratings() if name == "ratings" else admin.service.state.changes(limit=1000)
+        body, media, ext = table(rows), "text/csv; charset=utf-8", "csv"
+    admin.service.log(staff, "export", what=texts.t(f"admin.reports.{name}"))
+    day = admin.service.clock.today().isoformat()
+    return PlainTextResponse(body, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}-{day}.{ext}"'})
+
+
+def table(rows: list[dict[str, Any]]) -> str:
+    """CSV для таблиц: значение, похожее на формулу, начинается с апострофа — таблица её не выполнит."""
+    out = io.StringIO()
+    if not rows:
+        return ""
+    names = [k for k in rows[0] if k not in ("value",)]
+    writer = csv.writer(out, delimiter=";", lineterminator="\r\n")
+    writer.writerow(names)
+    for row in rows:
+        cells = ["" if row.get(n) is None else str(row.get(n)) for n in names]
+        writer.writerow([f"'{c}" if c[:1] in ("=", "+", "-", "@", "\t") else c for c in cells])
+    return "﻿" + out.getvalue()

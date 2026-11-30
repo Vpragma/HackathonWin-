@@ -1,6 +1,7 @@
 // Заглушка банка по контракту apps/common: интерфейс работает на ней, пока нет apps/mockbank.
 // Права — как у банка: access_token читает и ведёт черновики, sign_token — подпись и чтение документа,
 // phone_token — только «телефон». Чужое — NOT_FOUND, не тот пропуск — ACCESS_DENIED.
+import type { HandoffState } from "../agent";
 import type { BankApi, DemoProfile } from "../bank";
 import type { AgentResponse, DocumentChecks, TurnRecord } from "../../contracts/agent_response";
 import type { Document, LoginResult } from "../../contracts/bank";
@@ -37,6 +38,8 @@ export class MockBankState {
   journalTamper: "edit" | "delete" | null = null;
   /** Табло стенда в заглушке: 0 — учебные числа, -1 — после «Сбросить стенд», дальше — после «Выпустить новый код». */
   standRound = 0;
+  /** Разговор с сотрудником банка в демо-режиме: очередь без сотрудника. */
+  handoff: HandoffState = { status: "none", operator: "", messages: [] };
   /** Пауза между событиями потока помощника; в тестах — 0. */
   streamDelayMs = 150;
   private seq = 100;

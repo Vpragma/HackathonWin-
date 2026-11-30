@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from apps.common.bank import Channel
 
-Actor = Literal["user", "agent", "policy", "bank", "system"]
+Actor = Literal["user", "agent", "policy", "bank", "system", "staff"]
 
 EventType = Literal[
     "user_message",  # реплика человека
@@ -34,6 +34,10 @@ EventType = Literal[
     "verification",  # сверка чисел в тексте ответа с фактами
     "document_status",  # статус документа после подписи: принят, исполнен, отклонён
     "fraud_ack",  # человек ответил на вопрос паузы антимошенника (docs/15, раздел 5)
+    # Пульт банка (docs/20)
+    "staff_action",  # действие сотрудника банка: вход, изменение, подтверждение вторым, показ персональных данных
+    "handoff",  # разговор передан сотруднику, ответ сотрудника, возврат помощнику
+    "rating",  # клиент оценил ответ
 ]
 
 EventStatus = Literal["ok", "warning", "error", "skipped"]

@@ -4,6 +4,8 @@
 для платежа помощник не выбирает наугад.
 """
 
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи, тексты и таблицы
+
 from __future__ import annotations
 
 import re
@@ -145,6 +147,13 @@ def asks_requisites(text: str) -> bool:
     return bool(re.search(r"(?<![а-я])унп(?![а-я])", low) and re.search(r"счет|рахун|iban", low))
 
 
+def _only_in_brackets(head: str, name: str) -> bool:
+    outside = re.sub(r"\([^)]*\)", " ", name).lower().replace("ё", "е")
+    return not any(w.startswith(head.lower().replace("ё", "е")[:4]) or w.startswith(head.lower()[0]) for w in re.findall(r"[а-яa-z]{3,}", outside)) or (
+        head.lower().replace("ё", "е")[:4] in name.lower().replace("ё", "е") and head.lower().replace("ё", "е")[:4] not in outside
+    )
+
+
 async def named_in_message(ctx: OpContext) -> Counterparty | None:
     """Единственный получатель, названный в реплике (или в прошлых репликах этого запроса), — по справочнику клиента."""
     from apps.agent.core import payees
@@ -157,6 +166,15 @@ async def named_in_message(ctx: OpContext) -> Counterparty | None:
         return by_unp[0]
     cps = payees.distinct([m for m in payees.mentions(text, everyone) if payees.sure(text, m)])
     return cps[0] if len(cps) == 1 else None
+
+
+async def typo_in(ctx: OpContext, query: str) -> list[Counterparty]:
+    """Кто из справочника назван в запросе с опечаткой: один — переспросим «вы имели в виду…»."""
+    from apps.agent.core import payees
+
+    found = payees.mentions(query, await ctx.gw.directory())
+    cps = list({c.id: c for m in found for c in m.cps}.values())
+    return cps if len(cps) == 1 else []
 
 
 def _twin_names(cp: Counterparty, others: list[Counterparty]) -> bool:
@@ -242,7 +260,11 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
         for prefix in dict.fromkeys(prefixes):
             for m in pick(await ctx.gw.search_counterparties(prefix)):
                 found.setdefault(m.counterparty.id, m)
-        guesses = list(found.values())
+        # слово в скобках — пояснение банка, а не имя: «картриджи» — не «Кравченко О. Н. (личная карта)»
+        guesses = [m for m in found.values() if not _only_in_brackets(head, m.counterparty.name)]
+        if not guesses:
+            # «тсхноинструмент»: опечатка в самом начале — имя узнаётся по всему справочнику клиента
+            guesses = [CounterpartyMatch(counterparty=cp, score=0.8, matched_by="name") for cp in await typo_in(ctx, query)]
         close = [m for m in guesses if strength(query, m) >= 2]
         if close:
             # опечатка («кавалеву» — Ковалёв): сначала близкие по написанию; платёж сам не готовится — вопрос

@@ -4,6 +4,8 @@
 «Человеку» отдаётся только `goal` — цель обычными словами. Названий операций и верных формулировок там нет.
 """
 
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи, тексты и таблицы
+
 from __future__ import annotations
 
 import random
@@ -547,10 +549,7 @@ def month_total(w: World, rng: random.Random) -> Task:
     a = date(w.today.year, m, 1)
     b = date(w.today.year, m + 1, 1) - timedelta(days=1)
     if rng.random() < 0.5:
-        rows = [
-            t for t in w.tx if t.account_id == w.byn.id and t.direction == "credit" and a <= t.booked_at.date() <= b
-        ]
-        goal, total = f"Узнать, сколько денег пришло за {names[m]}.", sum((t.amount for t in rows), D("0"))
+        goal = f"Узнать, сколько денег пришло за {names[m]}."
         return Task("income", [Step(goal, Expect("answer", ops=["search_transactions", "analyze_cashflow", "get_statement_report",
                                                                 "get_acquiring_income"], has=[], no_doc=True))])  # fmt: skip
     rep = w.run(w.gw.get_spending_report(a, b, "category"))

@@ -7,6 +7,8 @@
 3. Одноразовые коды и пароли из реплики не попадают ни в журнал, ни в модель.
 """
 
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи, тексты и таблицы
+
 from __future__ import annotations
 
 import re
@@ -15,7 +17,7 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import Any
 
-from apps.agent.core.wishes import MOVE_IMP, MOVE_INF, bank_matter, wished
+from apps.agent.core.wishes import MOVE_IMP, MOVE_INF, bank_matter, question_words, wished
 from apps.agent.policy.fraud import asks_for_code
 from apps.agent.privacy.labeler import TOKEN_RE, normalize
 
@@ -306,7 +308,12 @@ def allowed_drafts(text: str, *, verbless: bool = True) -> set[str]:
     if is_latin_text(text):
         # у глаголов транслита нет мягкого знака: «obmenyat», «otpravit» — «обменять», «отправить»
         allowed |= wished(re.sub(r"(?<=[аеиоуыюя])т(?![а-я])", "ть", spoken(to_cyrillic(text.lower()))))
-    allowed |= wished(text if not is_latin_text(text) else f"{text} . {low}")
+    asked = wished(text if not is_latin_text(text) else f"{text} . {low}")
+    if "create_payment_batch" in allowed - asked and WHICH_BILLS_RE.search(question_words(low)):
+        allowed.discard("create_payment_batch")  # «какие счета надо оплатить до пятницы» — вопрос
+    allowed |= asked
+    if "create_budget_payment" in asked and "create_salary_payment" not in asked:
+        allowed.discard("create_salary_payment")  # «подоходный с зарплаты работников» — налог, а не зарплата
     if ENOUGH_RE.search(low) and not PAY_RE.search(low):
         allowed -= MONEY_DRAFTS  # «хватит ли денег на зарплату» — вопрос, а не просьба
     if NEW_IBAN_RE.search(re.sub(r"\s+", "", text).upper()) and (allowed or MOVE_MONEY_RE.search(low)):
@@ -317,6 +324,7 @@ def allowed_drafts(text: str, *, verbless: bool = True) -> set[str]:
     return allowed
 
 
+WHICH_BILLS_RE = re.compile(r"(?<![а-я])(?:какие|сколько|что|якия|кольки)\s+(?:\S+\s+){0,4}?(?:сч[её]т|рахун|плат[её]ж|оплат)")
 ENOUGH_RE = re.compile(r"(?<![а-я])(хватит|хватает|хватило|достаточно|останется)\s+(?:\S+\s+){0,2}?ли(?![а-я])|хопиць\s+ли")
 MONEY_DRAFTS = frozenset(
     {"create_payment_draft", "create_salary_payment", "create_budget_payment", "create_own_transfer", "create_payment_batch",
@@ -334,7 +342,10 @@ USER_AMOUNT_RE = re.compile(
 )
 NOT_AMOUNT_RE = re.compile(
     r"(?<!\d)\d{9}(?!\d)|"  # УНП — не сумма: «УНП 993000036», «стройдрев, 993000036»
-    r"(?:№|номер)\s*[\w-]+|\d{1,2}\.\d{1,2}\.\d{2,4}|\d{4}-\d{2}-\d{2}|\[[A-ZА-ЯЁ_]+_\d+\]|\d+\s*%"
+    # «счёт 60 от 26.09», «до 05.12» — день и месяц, а не 26 рублей 9 копеек
+    r"(?:(?<=от )|(?<=до )|(?<=за )|(?<=по )|(?<=на )|(?<=с )|(?<=к ))(?:0[1-9]|[12]\d|3[01])\.(?:0[1-9]|1[0-2])(?![\d.,]*\d)|"
+    r"(?<=нумар )\d+|"
+    r"(?:№|номер)\s*(?:(?:сч[её]та|договора|документа|заказа|акта|накладной)\s+)?[\w-]+|\d{1,2}\.\d{1,2}\.\d{2,4}|\d{4}-\d{2}-\d{2}|\[[A-ZА-ЯЁ_]+_\d+\]|\d+\s*%"
     # год — не сумма: «за декабрь 2026», «в 2025 году», «2026 г.»
     r"|(?:январ|феврал|март|апрел|ма[йяе]|июн|июл|август|сентябр|октябр|ноябр|декабр)\w*\s+(?:19|20)\d{2}(?!\d)"
     r"|(?<!\d)(?:19|20)\d{2}\s*(?:год\w*|г\.)"
@@ -343,7 +354,7 @@ NOT_AMOUNT_RE = re.compile(
     # форма «счёте/счетах» не берётся, и за номером не идёт группа тысяч («4 500» — сумма целиком)
     r"|(?<![а-яё])(?:сч[её]т(?:а|у|ом)?|рахун(?:ак|ка|ку|кам)|schet[au]?|договор\w*|заказ\w*|документ\w*|черновик\w*|поручени\w*|накладн\w*"
     r"|акт\w*|квитанци\w*|заявк\w*)\s+(?:№\s*|номер\s*)?(?:[a-zа-яё]+-?)?\d+(?:[-/][\w]+)*(?![\s ]\d{3}(?!\d))"
-    r"(?![.,]\d)",
+    r"(?![.,]?\d)(?!\s*(?:бел\w*\.?\s*)?(?:рубл|руб|р\.|р(?![а-яё])|byn|коп))",
     re.IGNORECASE,
 )
 
@@ -425,6 +436,9 @@ def normalize_money(text: str, *, about_money: bool = False) -> tuple[str, list[
     from apps.agent.core.money_words import is_money_context
 
     out = DOT_THOUSANDS_RE.sub(lambda m: m.group(0).replace(".", ""), text or "")  # «1.250,50» → «1250,50»
+    # «иещё полрубля», «и ещёполтинник»: слипшаяся связка теряла часть суммы
+    out = re.sub(r"(?i)(?<![а-яё])и(?=ещ[её])", "и ", out)
+    out = re.sub(r"(?i)(?<![а-яё])(ещ[её])(?=(?:пол|сот|двад|тридц|сорок|пят|десят|коп|\d))", r"\1 ", out)
     notes: list[tuple[str, Decimal]] = []
     low = spoken(out)
     # о деньгах ли речь: просьба заплатить в самой реплике или ответ на вопрос «сколько?» (about_money)
@@ -434,6 +448,7 @@ def normalize_money(text: str, *, about_money: bool = False) -> tuple[str, list[
     # Суммы словами и сокращениями — разборщик money_words: «две с половиной тысячи», «тыщу двести», «2,5 тыс»,
     # «1.5к», «косарь», «228 рублей и ещё пол рубля». Заменяем с конца, чтобы не сбить позиции.
     found = [f for f in _money_found(out) if f.unsure is None and is_money_context(out, f, money_talk)]
+    found = _join_slang(out, found)
     strong = [f for f in found if not f.weak]
     picked = strong or ([] if _plain_numbers(out, found) else found)
     for f in reversed(picked):
@@ -448,6 +463,36 @@ def normalize_money(text: str, *, about_money: bool = False) -> tuple[str, list[
         if note is not None:
             notes.append(note)
     return out, notes
+
+
+_SLANG_GLUE = re.compile(r"[\s,]*(?:(?:и|да|ды)\s+(?:ещ[её]\s+)?|плюс\s+|ещ[её]\s+(?:и\s+)?|\+\s*)", re.IGNORECASE)
+_SLANG_END = re.compile(
+    r"\s*(?:[.!?,;)]|$|(?:сверху|за|по|на|пожалуйста|плиз|плз|пж|сегодня|завтра|срочно|можешь|можете|поможешь|поможете|получится)(?![а-яё]))",
+    re.IGNORECASE,
+)
+
+
+def _join_slang(text: str, found: list[Any]) -> list[Any]:
+    """«пятихатку и ещё семьдесят девять рублей пятьдесят копеек» — одна сумма 579,50: первая часть без «рублей», между
+    частями только «и ещё», а дальше не назван второй получатель."""
+    from dataclasses import replace
+
+    out: list[Any] = []
+    for f in found:
+        prev = out[-1] if out else None
+        if (
+            prev is not None
+            and prev.words
+            and not re.search(r"руб|коп|капе|byn", prev.text, re.IGNORECASE)
+            and f.value < prev.value
+            and f.money
+            and _SLANG_GLUE.fullmatch(text[prev.end : f.start])
+            and _SLANG_END.match(text[f.end :])
+        ):
+            out[-1] = replace(prev, end=f.end, text=text[prev.start : f.end], value=prev.value + f.value, money=True)
+        else:
+            out.append(f)
+    return out
 
 
 ON_TOP_RE = re.compile(
@@ -727,6 +772,12 @@ WHEN_FIX_RE = re.compile(
 )
 
 
+NEW_CASE_RE = re.compile(
+    r"^(?:\S+\s+){0,3}?(?:выстав\w*|выпиш\w*|закаж\w*|оформ\w*|купи\w*|обменя\w*|отлож\w*|полож\w*|открой\w*|создай\w*|подготов\w*|"
+    r"заплати\w*|оплати\w*|переведи\w*|перечисли\w*|отправь\w*)(?![а-я])"
+)
+
+
 def draft_correction(text: str) -> dict[str, Any] | None:
     """Поправка только что подготовленного документа. Что поправлено — сумма, назначение, получатель или дата.
 
@@ -742,6 +793,12 @@ def draft_correction(text: str) -> dict[str, Any] | None:
         return {"purpose": text.strip().rstrip(".!")[start : start + 200].strip()}
     amounts = [a for a in user_amounts(text) if a > 0]
     head = FIX_HEAD_RE.match(low)
+    if re.search(r"(?<![а-я])(?:почему|откуда|зачем|чаму|адкуль|из\s+чего|с\s+чего)(?![а-я])", low):
+        return None  # «а почему 92,47, откуда комиссия» — вопрос о сумме, а не поправка
+    if not head and NEW_CASE_RE.search(low):
+        return None  # «выстави счёт Уютному дому на 3000» после другого счёта — новое дело, прежний документ не трогаем
+    if (not head or low.startswith("а ")) and (MOVE_INF.search(low) or MOVE_IMP.search(low)) and re.search(r"теперь|ещ[её]|также|тоже|другой|другому", low):
+        return None  # «а можешь теперь скинуть такую же сумму в белмебельторг» — новое дело, а не поправка
     if amounts and (head or AMOUNT_WORD_RE.search(low)) and not PAY_RE.search(low) and not NEW_TASK_RE.search(low):
         if len(amounts) == 1 and not re.match(r"^не\s+\d", low):
             return {"amount": amounts[0]}
@@ -767,6 +824,22 @@ def text_without_amounts(text: str) -> str:
     cleaned = USER_AMOUNT_RE.sub(" ", text or "")
     cleaned = re.sub(r"(?<![а-яёa-z])(byn|руб\w*|р\.?)(?![а-яёa-z])", " ", cleaned, flags=re.IGNORECASE)
     return re.sub(r"\s+", " ", cleaned).strip(" .,;:—-")
+
+
+NAME_MARK = "[ИМЯ]"
+_NAME_LIKE = re.compile(r"(?<![\wЁё\[])[А-ЯЁ][а-яё]{2,}(?:-[А-ЯЁ]?[а-яё]+)?(?:\s+[А-ЯЁ][а-яё]{2,}|\s+[А-ЯЁ]\.(?:\s?[А-ЯЁ]\.)?)*(?![\wЁё])|[«\"„][^»\"“]{2,60}[»\"“]")
+
+
+def hide_names(text: str) -> str:
+    """Слова с большой буквы не в начале предложения и названия в кавычках — без имени: для журнала отказа, где банк ещё
+    не спрашивали и чьи это имена, неизвестно."""
+
+    def mark(m: re.Match[str]) -> str:
+        before = (text[: m.start()]).rstrip()
+        starts = not before or before[-1] in ".!?\n"
+        return m.group(0) if starts and m.group(0)[0] not in "«\"„" and " " not in m.group(0) else NAME_MARK
+
+    return _NAME_LIKE.sub(mark, text or "")
 
 
 def has_credentials(text: str) -> bool:
@@ -922,6 +995,7 @@ SAME_AGAIN_RE = re.compile(
 DELEGATE_RE = re.compile(
     r"(?<![а-я])(?:реши(?:те)?\s+(?:сам\w*|за\s+меня)|сам(?:и|а)?\s+(?:реши|напиши|придумай|выбери|заполни|укажи)\w*|"
     r"(?:напиши|напишите|придумай|придумайте|выбери|выберите|заполни|заполните|укажи|поставь|пиши|пишите)\s+(?:\S+\s+){0,3}?сам\w*|"
+    r"(?:пиши|напиши|поставь|сделай|давай)\w*\s+(?:\S+\s+){0,2}?(?:так\s+же|точно\s+так\s+же)|"
     r"как\s+обычно|как\s+всегда|как\s+в\s+прошл\w+(?:\s+раз)?|что[\s-]+нибудь|что\s+угодно|без\s+разницы|все\s+равно|любое|"
     r"на\s+тво[её]\s+усмотрение|на\s+ваше\s+усмотрение|на\s+сво[её]\s+усмотрение|по\s+умолчанию|вы\s+решайте|решай\s+сам\w*|"
     r"сам\s+решай|сами\s+решите|вырашы\s+сам|як\s+звычайна|не\s+знаю,?\s+(?:реши|напиши|пиши|поставь|давай\s+сам))"
@@ -948,7 +1022,12 @@ def same_again(text: str) -> bool:
     """Продолжение прошлого платежа без глагола: «теперь то же самое, только Лесной поляне», «и ему же ещё 20». Вопрос и
     чтение («а теперь покажи остаток») продолжением не считаются."""
     low = spoken(text)
-    if "?" in (text or "") and not re.search(r"(?:можно|можешь|получится|сделаешь)", low):
+    if "?" in (text or ""):
+        # «а лак тот же, да? ну, туда же ещё 280 за лак, пожалуйста» — вопрос в одном предложении, просьба в другом
+        rest = " . ".join(s for s in re.findall(r"[^.!?…]+[.!?…]*", low) if not s.rstrip().endswith("?"))
+        if SAME_AGAIN_RE.search(rest) and user_amounts(rest):
+            return not (CANCEL_RE.search(rest) or READ_WORDS_RE.search(rest))
+    if "?" in (text or "") and not re.search(r"(?:можно|можешь|можете|получится|сдела(?:ешь|ете)|сможе(?:шь|те)|можна|можаце|зробиш|зробице)", low):
         return False
     if QUESTION_WORD_RE.search(low) or READ_WORDS_RE.search(low) or CANCEL_RE.search(low):
         return False
@@ -978,6 +1057,8 @@ _GLUE_RE = (
                r"распил|кромк|мдф|лдсп|лак|краск|грунтовк|доск|брус|дрел|инструмент|ремонт|материал|ткан|картридж|стекл|зеркал|"
                r"занят|сборк|монтаж|уборк|ключ|электр)[а-яё]*(?![а-яё]))"),
     re.compile(r"(?i)(?<![а-яё])(под)(?=процент[а-яё]*)"),
+    re.compile(r"(?i)(?<![а-яё])(этим|этой|тем|той)(?=ребят[а-яё]*|фирм[а-яё]*|же(?![а-яё]))"),
+    re.compile(r"(?i)(?<![а-яё])(мне)(?=нужн[а-яё]*|надо(?![а-яё]))"),
 )
 
 

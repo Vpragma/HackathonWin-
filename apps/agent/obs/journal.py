@@ -401,6 +401,13 @@ class Journal:
         with self._lock:
             return int(self._db.execute("SELECT COUNT(*) FROM events").fetchone()[0])
 
+    def select(self, sql: str, args: tuple[Any, ...] = ()) -> list[tuple[Any, ...]]:
+        """Выборка для статистики пульта банка — только чтение: ничего, кроме SELECT и WITH, не выполняется."""
+        if not sql.lstrip().upper().startswith(("SELECT", "WITH")):
+            raise ValueError("только чтение журнала")
+        with self._lock:
+            return self._db.execute(sql, args).fetchall()
+
     def export_jsonl(self, trace_id: str | None = None) -> Iterator[str]:
         events = self.by_trace(trace_id) if trace_id else self.ordered()
         for ev in events:

@@ -34,6 +34,8 @@ export type IconName =
   | "table"
   | "wallet"
   | "shield"
+  | "thumb-up"
+  | "thumb-down"
   // категории расходов и доходов
   | "cat-groceries"
   | "cat-cafe"
@@ -260,6 +262,12 @@ const P: Record<IconName, ReactNode> = {
       <rect x="4.5" y="8.5" width="15.5" height="11" rx="2" />
       <path d="M16 14h.5" />
     </>
+  ),
+  "thumb-up": (
+    <path d="M8 10.5 11.4 4a1.9 1.9 0 0 1 2.9 2L13.6 9.5h4.7a1.9 1.9 0 0 1 1.9 2.3l-1.2 6a1.9 1.9 0 0 1-1.9 1.5H8m0-8.8v8.8m0-8.8H4.6v8.8H8" />
+  ),
+  "thumb-down": (
+    <path d="M16 13.5 12.6 20a1.9 1.9 0 0 1-2.9-2l.7-3.5H5.7a1.9 1.9 0 0 1-1.9-2.3l1.2-6a1.9 1.9 0 0 1 1.9-1.5H16m0 8.8V4.7m0 8.8h3.4V4.7H16" />
   ),
   shield: (
     <>

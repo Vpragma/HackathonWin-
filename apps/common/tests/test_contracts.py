@@ -353,7 +353,7 @@ def test_journal_event_has_fields_from_architecture():
         "signature_result",
         "error",
     } <= events
-    assert set(journal.Actor.__args__) == {"user", "agent", "policy", "bank", "system"}
+    assert set(journal.Actor.__args__) == {"user", "agent", "policy", "bank", "system", "staff"}
 
 
 # --- схемы ----------------------------------------------------------------------------------------

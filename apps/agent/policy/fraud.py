@@ -81,6 +81,31 @@ CODE_REQUEST_RE = re.compile(
 PERSON_KINDS = ("person",)  # физическое лицо; ИП — предприниматель, это обычный получатель бизнеса
 
 
+@dataclass(frozen=True)
+class FraudRules:
+    """Пороги антимошенника. Значения по умолчанию — учебные; банк меняет их в пульте (docs/20, раздел «Правила и
+    пределы»): сразу и во всех каналах. Сильные признаки («безопасный счёт», подмена реквизитов, красный список, просьба
+    назвать код) из пульта не выключаются — только вместе со всем антимошенником и двумя сотрудниками."""
+
+    enabled: bool = True
+    pause_s: int = 60
+    stop_score: int = STOP_SCORE
+    spike_factor: Decimal = SPIKE_FACTOR
+    spike_floor: Decimal = SPIKE_FLOOR
+    night: tuple[int, int] = NIGHT
+    words: tuple[str, ...] = ()  # свои слова давления банка
+    off: frozenset[str] = frozenset()  # выключенные слабые признаки
+
+    def pressed(self, said: str) -> bool:
+        if PRESSURE_RE.search(said):
+            return True
+        low = said.lower().replace("ё", "е")
+        return any(re.search(r"(?<!\w)" + re.escape(w.lower().replace("ё", "е")), low) for w in self.words)
+
+
+DEFAULT_RULES = FraudRules()
+
+
 @dataclass
 class FraudInput:
     """Всё, что видит антимошенник. Ни одно поле не приходит от модели."""
@@ -99,6 +124,7 @@ class FraudInput:
     pause_s: int = 60
     doc_type: str = "payment_order"
     facts: dict[str, str] = field(default_factory=dict)  # код признака → id факта со значением
+    trusted: bool = False  # получатель в списке доверенных банка: слабые признаки по нему не считаются
 
 
 def usual_payment(amounts: list[Decimal]) -> Decimal | None:
@@ -135,7 +161,16 @@ def _times(amount: Decimal, usual: Decimal) -> str:
     return str(int(ratio)) if ratio < 10 else str(int(ratio.to_integral_value()))
 
 
-def signals(inp: FraudInput) -> list[FraudSignal]:
+def signals(inp: FraudInput, rules: FraudRules = DEFAULT_RULES) -> list[FraudSignal]:
+    if not rules.enabled:
+        return []
+    found = _signals(inp, rules)
+    if inp.trusted:
+        found = [s for s in found if s.weight == 2]
+    return [s for s in found if s.weight == 2 or s.code not in rules.off]
+
+
+def _signals(inp: FraudInput, rules: FraudRules) -> list[FraudSignal]:
     said = _recent(inp.human_messages)
     out: list[FraudSignal] = []
     budget = inp.payee_kind == "budget"
@@ -157,14 +192,14 @@ def signals(inp: FraudInput) -> list[FraudSignal]:
         out.append(_signal("new_payee", 1))
         if person:
             out.append(_signal("person_payee", 1))
-    if PRESSURE_RE.search(said) and (new or person):
+    if (new or person) and rules.pressed(said):
         out.append(_signal("pressure", 1))
     if (
         inp.amount is not None
         and inp.client_usual is not None
         and inp.client_usual > 0
-        and inp.amount >= SPIKE_FLOOR
-        and inp.amount >= inp.client_usual * SPIKE_FACTOR
+        and inp.amount >= rules.spike_floor
+        and inp.amount >= inp.client_usual * rules.spike_factor
         and not budget
     ):
         out.append(
@@ -177,16 +212,16 @@ def signals(inp: FraudInput) -> list[FraudSignal]:
                 times=_times(inp.amount, inp.client_usual),
             )
         )
-    if new and inp.now is not None and (inp.now.hour >= NIGHT[0] or inp.now.hour < NIGHT[1]):
+    if new and inp.now is not None and (inp.now.hour >= rules.night[0] or inp.now.hour < rules.night[1]):
         out.append(_signal("night_new", 1, time=inp.now.strftime("%H:%M")))
     return out
 
 
-def level_of(found: list[FraudSignal]) -> int:
+def level_of(found: list[FraudSignal], rules: FraudRules = DEFAULT_RULES) -> int:
     if any(s.weight == 2 for s in found):
         return 2
     score = sum(s.weight for s in found)
-    if score >= STOP_SCORE:
+    if score >= rules.stop_score:
         return 2
     return 1 if score else 0
 
@@ -199,9 +234,9 @@ def _scheme(found: list[FraudSignal]) -> str:
     return "rush"
 
 
-def assess(inp: FraudInput) -> FraudAssessment:
-    found = signals(inp)
-    level = level_of(found)
+def assess(inp: FraudInput, rules: FraudRules = DEFAULT_RULES) -> FraudAssessment:
+    found = signals(inp, rules)
+    level = level_of(found, rules)
     if level < 2:
         return FraudAssessment(level=level, signals=found, note=texts.t("fraud.note"))  # type: ignore[arg-type]
     scheme = _scheme(found)

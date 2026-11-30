@@ -7,6 +7,8 @@
 Здесь только разбор слов: ни банка, ни модели.
 """
 
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи, тексты и таблицы
+
 from __future__ import annotations
 
 import re
@@ -48,7 +50,7 @@ PAYEE_REF_RE = re.compile(
     r"(?:вот\s+)?(?:этим|этой|этому|тем|той|тому|гэтым|гэтай|гэтаму|данному|указанному)(?:\s+(?:же|самым|самому|самой))*"
     r"\s+" + _WHO + r"|"
     r"(?:ему|ей|им|тому|той|тем|яму|ей)\s+ж[еэ]?(?![а-я])(?:\s+(?:самому|самым|самой))?|"
-    r"туда\s+ж[еэ]|туды\s+ж|на\s+тот\s+же\s+счет|на\s+(?:их|его|ее)\s+счет|по\s+тем\s+же\s+реквизитам|"
+    r"туда\s+ж[еэ]|туды\s+ж|тому\s+же\s+получателю|на\s+тот\s+же\s+счет|на\s+(?:их|его|ее)\s+счет|по\s+тем\s+же\s+реквизитам|"
     r"тому\s+самому|тем\s+самым|той\s+самой"
     r")(?![а-я])"
 )
@@ -214,6 +216,40 @@ MINUS_RE = re.compile(
 DOUBLE_RE = re.compile(r"(?<![а-я])(?:вдвое|в\s+два\s+раза|в\s+2\s+раза)\s+(?P<d>больше|меньше)(?![а-я])")
 
 
+_MORE = r"(?:добав\w*|добвь|дабав\w*|накин\w*|прибав\w*|докин\w*|увелич\w*|плюс|больше|дадай\w*)"
+_LESS = r"(?:убав\w*|отним\w*|вычт\w*|уменьш\w*|минус|сним\w*|убер\w*|меньше|менш|адымі\w*|адыми\w*)"
+SHIFT_RE = re.compile(
+    r"(?<![а-я])(?P<dir>" + _MORE + "|" + _LESS + r")\s+(?:(?:еще|ещё|к|сумме|этой|на|сверху|туда|с|от|суммы|нее|неё|рублей)\s+){0,4}(?P<n>\d[\d\s]*(?:[.,]\d{1,2})?)"
+    r"|(?<![а-я])на\s+(?P<n2>\d[\d\s]*(?:[.,]\d{1,2})?)\s*(?:byn|руб\w*|рубд\w*|р\.?)?\s*(?P<dir2>больше|меньше|менш|дарож\w*|дешевл\w*)"
+)
+
+
+def _last_shift(low: str, amount: Decimal, said: list[Decimal]) -> Decimal | None:
+    """«добавь ещё 20… ой нет, не 20, а 30… нет, всё-таки 20», «сумма меньше на 10», «не 470, а на 50 меньше»: разница —
+    последняя названная; прежняя сумма среди чисел разницей не считается."""
+    found = list(SHIFT_RE.finditer(low))
+    if not found:
+        return None
+    m = found[-1]
+    word = m.group("dir") or m.group("dir2") or ""
+    less = bool(re.match(_LESS, word))
+    raw = (m.group("n") or m.group("n2") or "").replace(" ", "").replace(",", ".").strip(".")
+    try:
+        step = Decimal(raw)
+    except (ArithmeticError, ValueError):
+        return None
+    after = [a for a in said if a != amount]
+    if not after or step not in said:
+        return None
+    if re.search(r"(?:ой|нет|точнее|вернее|все-таки)", low[m.end() :]) and after[-1] != step:
+        step = after[-1]  # поправился после: верно последнее число
+    total = amount - step if less else amount + step
+    others = {a for a in after if a != step}
+    if others and others != {total} and not re.search(r"(?:ой|нет|точнее|вернее|все-таки|передумал)", low):
+        return None  # чисел больше, чем нужно, — не угадываем
+    return total if total > 0 else None
+
+
 def relative_amount(text: str, amount: Decimal | None, said: list[Decimal]) -> Decimal | None:
     """Новая сумма из поправки относительно прежней: «добавь ещё 50», «на 20 меньше», «вдвое больше»."""
     if amount is None:
@@ -222,7 +258,12 @@ def relative_amount(text: str, amount: Decimal | None, said: list[Decimal]) -> D
     m = DOUBLE_RE.search(low)
     if m:
         return amount * 2 if m.group("d") == "больше" else (amount / 2)
+    if re.search(r"(?:добав|дабав|впиш|допиш)\w*\s+(?:\S+\s+){0,2}?(?:назначени|получател|комментари|номер)", low):
+        return None  # «добавь в назначение номер счёта 418» — не сумма
     said = [a for a in said if a > 0]
+    shift = _last_shift(low, amount, said)
+    if shift is not None:
+        return shift
     if len(said) == 1:
         if PLUS_RE.search(low):
             return amount + said[0]

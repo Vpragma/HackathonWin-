@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 from functools import lru_cache
@@ -29,7 +30,35 @@ def _load(path: str) -> dict[str, Any]:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
+# Правки текстов из пульта банка (docs/20, раздел 11): ключ → текст. Исходный файл не меняется, откат — убрать правку.
+_merged: dict[str, Any] | None = None
+
+
+def base(path: Path = TEXTS_PATH) -> dict[str, Any]:
+    """Тексты из файла, без правок пульта."""
+    return _load(str(path))
+
+
+def set_overrides(overrides: dict[str, str]) -> None:
+    """Наложить правки пульта. Пусто — действуют тексты из файла. Незнакомый ключ и не строка пропускаются."""
+    global _merged
+    if not overrides:
+        _merged = None
+        return
+    merged = copy.deepcopy(_load(str(TEXTS_PATH)))
+    for key, value in overrides.items():
+        cur: Any = merged
+        *path, last = key.split(".")
+        for part in path:
+            cur = cur.get(part) if isinstance(cur, dict) else None
+        if isinstance(cur, dict) and isinstance(cur.get(last), str) and isinstance(value, str):
+            cur[last] = value
+    _merged = merged
+
+
 def texts(path: Path = TEXTS_PATH) -> dict[str, Any]:
+    if _merged is not None and path == TEXTS_PATH:
+        return _merged
     return _load(str(path))
 
 

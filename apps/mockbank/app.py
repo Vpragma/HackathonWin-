@@ -421,6 +421,13 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
                 "transactions": len(core.data.transactions),
             }  # fmt: skip
 
+    @app.get("/_service/clients", tags=["service"])
+    def svc_clients(request: Request) -> dict[str, Any]:
+        """Учебные клиенты банка — для раздела «Клиенты» пульта: номер, имя для показа, профиль. Без УНП и счетов."""
+        service(request)
+        with core.lock:
+            return {"items": [{"id": c.id, "name": c.display_name, "profile": c.profile} for c in core.data.clients]}
+
     @app.post("/_service/journal-anchors", tags=["service"])
     def svc_journal_anchor(request: Request, body: JournalAnchor) -> dict[str, Any]:
         """Якорь журнала помощника (docs/15, раздел 3): последний отпечаток, число записей, время — в базе банка."""

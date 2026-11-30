@@ -1,0 +1,7 @@
+{
+ "project": "d6a1cbc0-d0b5-4bba-a3e9-9b4cceb063d8",
+ "service": "d95280bc-890b-41e6-8f1b-08f91289a14d",
+ "service_name": "pomoshnik",
+ "environment": "production",
+ "address": "https://pomoshnik-production.up.railway.app"
+}

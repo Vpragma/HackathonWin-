@@ -86,6 +86,14 @@ class LinkStore:
                 del self._chats[chat]
             return len(gone)
 
+    def by_client(self) -> dict[str, int]:
+        """Сколько чатов привязал каждый клиент — для списка клиентов в пульте банка. Номеров чатов здесь нет."""
+        with self._lock:
+            out: dict[str, int] = {}
+            for b in self._chats.values():
+                out[b.client_id] = out.get(b.client_id, 0) + 1
+            return out
+
     def unlink_client(self, client_id: str) -> int:
         with self._lock:
             gone = [chat for chat, b in self._chats.items() if b.client_id == client_id]

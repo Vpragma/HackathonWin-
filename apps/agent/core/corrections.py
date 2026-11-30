@@ -7,6 +7,8 @@
 Новое дело («заплати Ковалёву 900») поправкой не считается: в нём нет слова-поправки и есть свой получатель.
 """
 
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи, тексты и таблицы
+
 from __future__ import annotations
 
 import re
@@ -19,6 +21,7 @@ from apps.agent.core.references import spoken
 CUE_RE = re.compile(
     r"(?<![а-я])(?:нет|не\s+то|не\s+та|не\s+так|не\s+тот|ошиб\w*|исправ\w*|поправ\w*|поменя\w*|помен\w*|измен\w*|замен\w*|передела\w*|"
     r"лучше|давай(?:те)?|пусть|сделай(?:те)?|стоп\w*|стойте|стой|погод\w*|вместо|а\s+не|точнее|вернее|ой|хотя|перепут\w*|"
+    r"нов\w+\s+(?:\S+\s+){0,2}?на\s+\d|"
     r"не\s+\S+(?:\s+\S+){0,5}?\s*,?\s+а\s|нужно\s+было|надо\s+было|должно\s+быть|на\s+самом\s+деле|новый\s+плат\w*|"
     r"переправ\w*|выправ\w*|змян\w*|зман\w*|скорректир\w*|обнови\w*|не,)"
 )
@@ -66,6 +69,11 @@ RECIPIENT_HEAD = re.compile(
     r"(?:получател\w*|адресат\w*)\s+(?:\S+\s+){0,3}?(?:поменя\w*|измен\w*|исправ\w*|замен\w*|другой|должен\s+быть|нужен|на|—|-|:)\s*(?:на\s+)?"
     r"(?P<y>[^.!?;,]{2,60})"
 )
+SAME_SUM_RE = re.compile(r"сумм\w*\s+(?:\S+\s+){0,2}?(?:та\s+же|прежн\w+|не\s+меня\w*|остав\w*|тая\s+ж)|(?:та\s+же|прежн\w+)\s+сумм\w*")
+FEE_SUM_RE = re.compile(
+    r"\d[\d\s]*(?:[.,]\d{1,2})?\s*(?:BYN|руб\w*|р\.?)?\s*(?:\S+\s+)?комисс\w*|комисс\w*\s+(?:\S+\s+){0,2}?\d[\d\s]*(?:[.,]\d{1,2})?\s*(?:BYN|руб\w*|р\.?)?",
+    re.IGNORECASE,
+)
 _PRONOUN_X = re.compile(r"^(?:ему|ей|им|тому|той|этому|этой|туда|ему\s+же|этим|тем)$")
 WHEN_RE = re.compile(
     r"(?:перенеси|перенести|лучше|давай|на)\s+(?:на\s+)?(?P<w>завтра|послезавтра|понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье|"
@@ -105,6 +113,12 @@ def _amount_fix(text: str, current: Decimal | None) -> Decimal | None:
 
     clean, _ = intent.normalize_money(text, about_money=True)
     low = spoken(clean)
+    if SAME_SUM_RE.search(low) and current is not None:
+        return None  # «сумма та же, 78 рублей» — сумму не поправляют, сколько бы чисел ни было рядом
+    for m in reversed(list(FEE_SUM_RE.finditer(clean))):
+        # «и не забудьте про 1 рубль 20 копеек комиссии» — это комиссия, а не новая сумма
+        clean = clean[: m.start()] + " " * (m.end() - m.start()) + clean[m.end() :]
+    low = spoken(clean)
     all_amounts = [a for a in intent.user_amounts(clean) if a > 0]
     if not all_amounts:
         return None
@@ -137,7 +151,8 @@ def _amount_fix(text: str, current: Decimal | None) -> Decimal | None:
 def _recipient_fix(text: str) -> str:
     low = spoken(text).replace("«", "").replace("»", "").replace('"', "")
     for rx in (NOT_X_A_Y, Y_A_NE_X, RECIPIENT_HEAD):
-        for m in rx.finditer(low):
+        # поправился на ходу («не стройдреву, а Олегу… нет, не так: не Связь, а Алексей») — верна последняя поправка
+        for m in reversed(list(rx.finditer(low))):
             y = re.sub(r"\d[\d\s.,]*(?:byn|руб\w*|р\.?|коп\w*)?", " ", m.group("y")).strip(" ,.-")
             x = (m.groupdict().get("x") or "").strip(" ,.-")
             if rx is Y_A_NE_X:
@@ -161,7 +176,11 @@ def _recipient_fix(text: str) -> str:
     return ""
 
 
+_POLITE = re.compile(r",?\s*(?:пожалуйста|пож|пжл?|плиз|будьте\s+добры|будь\s+добр\w*|если\s+можно|кали\s+ласка)\s*,?(?=[\s:.!?]|$)", re.IGNORECASE)
+
+
 def _purpose_fix(text: str) -> str:
+    text = re.sub(r"\s+", " ", _POLITE.sub(" ", text)).replace(" :", ":")
     low = spoken(text)
     for rx in PURPOSE_RES:
         m = rx.search(low)
@@ -172,6 +191,9 @@ def _purpose_fix(text: str) -> str:
             if cut:
                 raw = raw[: cut.start()].strip()
             raw = re.sub(r"^(?:на|будет|пусть\s+будет)\s+", "", raw, flags=re.IGNORECASE).strip(' «»"„“')
+            # «вместо налога — за ремонт станка»: новое — после тире или «поставьте»
+            m2 = re.match(r"(?:вместо|заместо)\s+[^—–:-]{2,40}?(?:\s*[—–:-]+\s*|\s+(?:поставь\w*|напиши\w*|укажи\w*)\s+)(?:за\s+)?(?P<p>.{3,})$", raw, re.IGNORECASE)
+            raw = m2.group("p").strip(' «»"„“') if m2 else raw
             if len(raw) >= 3 and not re.fullmatch(
                 r"(?:то\s+же|тоже|прежнее|как\s+было|оставь\w*|не\s+трогай\w*|такое\s+же).*", spoken(raw)
             ):

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections.abc import Awaitable, Callable
 from datetime import date
@@ -118,6 +119,25 @@ def brief_of(result: Any) -> str:
     else:
         text = type(result).__name__
     return text[:MAX_BRIEF]
+
+
+def _like_name(query: str, result: list[Any]) -> bool:
+    """Похож ли запрос на имя того, кого нашёл банк: общая основа слова, опечатка в букву или начало названия."""
+    from apps.agent.tools.payee_match import _distance_le1, normalize, stem_forms
+
+    said = [w for w in normalize(query).split() if len(w) >= 3]
+    if not said or re.search(r"\d", query):
+        return True
+    for m in result:
+        names = [w for w in normalize(m.counterparty.name).split() if len(w) >= 3]
+        names.append("".join(w for w in names if w not in ("ооо", "чуп", "чуо", "ип")))
+        for s in said:
+            for n in names:
+                if s == n or stem_forms(s) & stem_forms(n) or (len(s) >= 5 and len(n) >= 5 and _distance_le1(s, n)):
+                    return True
+                if len(s) >= 5 and (n.startswith(s[:5]) or s.startswith(n[:5]) and len(n) >= 5):
+                    return True
+    return False
 
 
 class JournaledGateway:
@@ -238,7 +258,7 @@ class JournaledGateway:
             if learn and name == "search_counterparties" and result and self._log.labeler is not None and args:
                 # запрос, по которому банк нашёл контрагентов, — тоже часть имени: в журнал — меткой
                 query = str(args[0]).strip()
-                if query and self._log.labeler.mask_text(query) == query:
+                if query and self._log.labeler.mask_text(query) == query and _like_name(query, result):
                     self._log.labeler.label("counterparty", query)
             ev = self._log.emit(
                 "bank_response",
