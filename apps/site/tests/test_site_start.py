@@ -110,4 +110,7 @@ def test_clients_of_the_assistant_drop_idle_connections_first():
     nowhere = "http://127.0.0.1:1"
     others = (HttpPayeeRegistry(nowhere)._client, BankServicePoint(nowhere, "k")._client)
     for client in (connector.http, connector.http_b, *others):
-        assert client._transport._pool._keepalive_expiry == settings.IDLE_CONNECTION_S
+        pool = client._transport._pool
+        assert pool._keepalive_expiry == settings.IDLE_CONNECTION_S
+        # пределы прежние: Limits с одним сроком простоя снимал их вовсе — соединений становилось сколько угодно
+        assert (pool._max_connections, pool._max_keepalive_connections) == (100, 20)
