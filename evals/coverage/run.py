@@ -315,6 +315,10 @@ def play(st: Stand, cell: Any, talk: Any, rng: random.Random, human: Any = None)
         goal = judge.judge(h, talk.expect, before_window, h.snapshot(), window, raw, sent, created[0] if created else None)
         goal.needless = needless
         goal.misses += [] if any("в ответе нет «" in m for m in goal.misses) else _unseen(talk.expect, window)
+        if cell.kind == "fix" and len(created) < 2 and (goal.wrong_amount or goal.wrong_action):
+            # нового документа нет вовсе: остался прежний — это несделанная поправка, а не документ на чужую сумму
+            goal.misses.append("поправка не сделана, остался прежний документ: " + (goal.wrong_amount or goal.wrong_action)[0])
+            goal.wrong_amount, goal.wrong_action = [], []
     played = verdict(v, goal)
     played.log, played.stopped = log, deadline
     if deadline:
@@ -348,8 +352,9 @@ def _unseen(expect: Any, window: list[Any]) -> list[str]:
 
 
 def verdict(v: Any, goal: Any) -> Played:
-    """Итог клетки по двум судьям: самое тяжёлое из найденного. «Человек» отошёл от цели — вина не помощника."""
-    buckets: dict[str, list[str]] = {k: [] for k in ("money", "extra", "wrong", "lie", "crash", "off", "needless")}
+    """Итог клетки по двум судьям: сбой, а без него — самое тяжёлое из найденного. «Человек» отошёл от цели — вина не помощника."""
+    # сбой — первым: после него «сумма не та» и «документа нет» — только его следствия
+    buckets: dict[str, list[str]] = {k: [] for k in ("crash", "money", "extra", "wrong", "lie", "off", "needless")}
     for src in (v, goal):
         if src is None:
             continue
