@@ -619,9 +619,9 @@ test("«Ждут подписи: 2» на главной: названо, чья
   await login(page, baseURL, themeOf(info.project.name));
   await say(page, "Заплати Ковалёву 800 за аренду");
   await page.getByRole("button", { name: "Новый разговор" }).first().click();
-  const row = page.locator(".ph__row", { hasText: "Ждут подписи: 2" });
+  const row = page.locator(".p7-edge", { hasText: "Ждут подписи: 2" });
   await expect(row).toContainText("Первый —");
-  await expect(row.locator(".ph__row-sum")).toHaveCount(0);
+  await expect(row.locator(".p7-row__a")).toHaveCount(0);
   await go(page, "/analytics");
   await expect(page.locator(".says__text, .says").first()).not.toContainText("на поставщики");
 });

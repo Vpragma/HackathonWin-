@@ -59,7 +59,7 @@
 .m7 { margin: 0; }
 .m7__field {
   position: relative;
-  height: 118px;
+  height: 98px;
 }
 .m7__net {
   display: block;
@@ -93,7 +93,7 @@
 .m7__axis {
   display: flex;
   justify-content: space-between;
-  padding: 5px var(--p7-pad) 9px;
+  padding: 5px var(--p7-pad) 6px;
   border-top: 2px solid var(--p7-ink);
   color: var(--p7-text2);
   font-size: var(--p7-13);
@@ -156,6 +156,21 @@
 .b7__right,
 .home2.b7 .home2__tiles { display: contents; }
 .b7 .says { order: 0; padding-inline: 8px !important; }
+@media (max-width: 1023px) {
+  .b7 .says { margin-bottom: -4px; }
+}
+/* окно Telegram и низкие телефоны: «Заплатить» — на первом экране */
+@media (max-width: 1023px) and (max-height: 760px) {
+  .app4 .home2.b7 { gap: 8px; padding-top: 2px; }
+  .app4 .app4__scroll .b7 .says .says__text { font-size: 1.3125rem; line-height: 1.2; }
+  .app4 .b7-account .p7-head { padding-block: 9px; }
+  .b7-account .p7-amount { --p7-amount-cap: 56px; padding-block: 8px 0; }
+  .b7-account .p7-amount .p7-label { margin-bottom: 2px; }
+  .b7 .m7__field { height: 76px; }
+  .b7-account .p7-cell { padding-block: 5px 6px; }
+  .app4 .b7-account .action { min-height: 48px; }
+  .app4 .b7-account .action:first-child { min-height: 56px; }
+}
 .app4 .b7-account {
   order: 1;
   display: block;
@@ -178,6 +193,7 @@
 .app4 .b7-account .actions {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  place-items: stretch; /* прежние круги ставили ячейки по содержимому: полоса была шириной в слово */
   gap: 0;
   margin: 0;
   padding: 0;
@@ -187,7 +203,9 @@
 }
 .app4 .b7-account .action {
   display: grid;
+  place-content: center;
   place-items: center;
+  width: auto;
   min-width: 0;
   min-height: 52px;
   padding: 6px 8px;
@@ -437,7 +455,7 @@
     scrollbar-width: thin;
     scrollbar-color: var(--p7-desk-rule) transparent;
   }
-  .b7__right > * { flex: none; }
+  .b7__right > * { order: 0; flex: none; }
   .b7__right > .says { position: relative; padding: 34px 0 4px !important; }
   .b7__right > .says::before {
     position: absolute;
@@ -684,7 +702,7 @@
 
 /* ---------- «Аналитика»: розетка и статьи одним листом ---------- */
 
-.app4 .an6 .duo6 { display: block; gap: 0; padding: 0; border-radius: 2px; background: var(--p7-paper); }
+.app4 .an6 .duo6 { display: flex; flex-direction: column; gap: 0; padding: 0; border-radius: 2px; background: var(--p7-paper); }
 .app4 .an6 .duo6 .ring-tile,
 .app4 .an6 .duo6 .duo6__list,
 .app4 .an6 .duo6 .panel {
@@ -694,8 +712,11 @@
   background: none;
   box-shadow: none;
 }
-.app4 .an6 .duo6 .ring-tile { padding: 12px var(--p7-pad) 4px; }
-.app4 .an6 .duo6 .duo6__list { padding: 0 var(--p7-pad) 12px; }
+.app4 .an6 .duo6 .ring-tile { padding: 12px var(--p7-pad) 14px; }
+.app4 .an6 .duo6 > .panel,
+.app4 .an6 .duo6 .duo6__list { order: 2; padding: 10px var(--p7-pad) 12px; border-top: 1px solid var(--p7-rule); }
+.app4 .an6 .duo6 > .panel { order: 3; }
+.app4 .an6 .donut__legend { display: none; }
 .app4 .an6 .donut { display: grid; gap: 8px; justify-items: center; }
 .app4 .an6 .donut__head { justify-self: start; }
 .app4 .an6 .donut__total { color: var(--p7-text); font-size: 2.5rem; font-weight: 600; letter-spacing: -0.035em; }
@@ -793,10 +814,12 @@
     content: "";
   }
   .st7 .m7__field { height: 150px; }
-  .app4 .an6 .duo6 { display: grid; grid-template-columns: 264px minmax(0, 1fr); }
-  .app4 .an6 .duo6 > .p7-head { grid-column: 1 / -1; }
-  .app4 .an6 .duo6 .ring-tile { padding: 22px 0 22px var(--p7-pad); }
-  .app4 .an6 .duo6 .duo6__list { padding: 14px var(--p7-pad) 16px; }
+  .app4 .an6 .duo6 .ring-tile { padding: 18px var(--p7-pad) 20px; }
+  .app4 .an6 .duo6 .duo6__list { order: 4; padding: 14px var(--p7-pad) 16px; }
+  .app4 .an6 .donut { grid-template-columns: 188px minmax(0, 1fr); gap: 0 32px; align-items: center; justify-items: stretch; }
+  .app4 .an6 .donut__head { grid-column: 2; grid-row: 1; justify-self: stretch; text-align: left; }
+  .app4 .an6 .donut__ring { grid-column: 1; grid-row: 1; max-width: 188px; }
+  .app4 .an6 .donut__legend { display: grid; margin-top: 10px; }
   .app4:has(.statement, .an6, .products, .pay4, .caps7) .app4__main { position: relative; }
 }
 
