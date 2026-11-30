@@ -7,6 +7,7 @@ import { Icon } from "../components/Icon";
 import { BankText } from "../components/BankText";
 import { Money } from "../components/Money";
 import { dayOf } from "../components/TxList";
+import { useNarrow } from "../components/useNarrow";
 import type { Document, Transaction } from "../contracts/bank";
 import type { SpendingReport } from "../contracts/bank_money";
 import { overdraftLimit } from "../bankCaps";
@@ -99,6 +100,7 @@ const balanceTitle = (a?: AccountWithBalance) => (a?.balance && overdraftLimit(a
 
 /** Тихие строки на столе: сколько на счёте (вход в банк), траты месяца, счёт по фото. */
 export function HomeRows({ accounts, spend, monthIndex, onAsk, onFile, skipBalance = false }: { accounts: AccountWithBalance[]; spend: SpendingReport | null; monthIndex: number; onAsk: (text: string) => void; onFile: (file: File) => void; skipBalance?: boolean }) {
+  const narrow = useNarrow();
   const main = accounts.find((a) => a.account.is_default) ?? accounts[0];
   const month = tList("v2.months_in")[monthIndex] ?? "";
   const balance = main?.balance ? formatMoney(main.balance.available, main.balance.currency) : null;
@@ -107,7 +109,8 @@ export function HomeRows({ accounts, spend, monthIndex, onAsk, onFile, skipBalan
       {balance && !skipBalance ? (
         <li>
           <Link className="p7-line ph__row" to="/bank">
-            <span>{balanceTitle(main)}</span>
+            {/* на телефоне строка делит ширину с тратами и «Счётом по фото»: полное название заходило на соседа */}
+            <span>{narrow && main?.balance && overdraftLimit(main.balance) ? t("v7.home.with_overdraft") : balanceTitle(main)}</span>
             <b className="amount" aria-label={`${t("v2.available")}: ${balance}`}>
               {balance}
             </b>
