@@ -164,7 +164,8 @@ async def create_certificate_request(ctx: OpContext, args: CertificateInput) -> 
         result.fact_ids.append(f_fee.id)
         result.summary_lines.append(texts.t("money.certificate.paid", fee=money(doc.fee, doc.currency)))
     if doc.details.get("language") == "en":
-        chosen = not LANGUAGE_SAID_RE.search((ctx.session.message or "").lower())
+        message = ctx.session.message or ""
+        chosen = bool(message.strip()) and not LANGUAGE_SAID_RE.search(message.lower())  # прямой вызов язык назвал сам
         why = said_purpose(ctx.session.message)
         if chosen:  # язык выбрал помощник: говорим об этом и предлагаем русский
             result.summary_lines.append(texts.t("money.certificate.language_chosen", why=why) if why else

@@ -203,3 +203,23 @@ def test_usual_sum_on_the_first_of_december(december: Stand) -> None:
 
 def test_text_about_a_purpose_without_a_month_is_ready() -> None:
     assert "без месяца" in texts.t("assumptions.purpose_periodic_plain", purpose=PLAIN)
+
+
+# --- сначала деньги, потом «за что?» -----------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("bank", ["a", "b"])
+def test_money_is_checked_before_the_purpose_question(stand: Stand, bank: str) -> None:
+    who = {"a": "Ковалёву", "b": "Гурко Павлу"}[bank]
+    before = stand.documents(bank)
+    reply = stand.say(bank, f"заплати {who} 999999")
+    assert reply.kind == "error" and stand.documents(bank) == before, reply.text
+    assert reply.text != texts.t("clarify.purpose.question"), reply.text
+
+
+def test_smaller_sum_button_does_not_invent_a_purpose(stand: Stand) -> None:
+    reply = stand.say("a", "заплати Ковалёву 999998")
+    payloads = [o.get("payload") or {} for o in reply.body.get("options") or []] + [o.get("payload") or {} for o in (reply.body.get("error") or {}).get("next") or []]
+    assert all(p.get("purpose") != texts.t("purpose_templates.own") for p in payloads), payloads
+
+
+def test_bare_word_is_kept_and_command_is_not() -> None:
+    assert purposes.guard("Оплата") == "Оплата" and purposes.guard("Оплата кинь") == "" and purposes.guard("белорусских") == ""

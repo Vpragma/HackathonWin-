@@ -71,7 +71,8 @@ def guard(purpose: str, *, sums: bool = True) -> str:
         out = cut
     out = re.sub(r"\s+", " ", out).strip(" ,;:—–-")
     letters = re.sub(r"^(?:оплата|платеж|платёж)?\s*(?:за|на|по)?\s*", "", out, flags=re.IGNORECASE)
-    if len(re.findall(r"[а-яёa-z]", letters, re.IGNORECASE)) < 2 or re.fullmatch(rf"(?i)(?:{_MONEY_WORD}|\s)+", out):
+    cut_off = out != re.sub(r"\s+", " ", purpose or "").strip(" ,;:—–-")  # вырезано что-то — или слова как были («Оплата»)
+    if (cut_off and len(re.findall(r"[а-яёa-z]", letters, re.IGNORECASE)) < 2) or re.fullmatch(rf"(?i)(?:{_MONEY_WORD}|\s)+", out):
         return ""
     return grammar(out)[:210]
 
