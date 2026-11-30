@@ -367,6 +367,16 @@ def said_of(text: str, m: Mention) -> str:
     return text[m.start : m.end]
 
 
+def exact_said(text: str, cp: Counterparty) -> bool:
+    """Получатель назван официально — с формой собственности и в кавычках: «ООО „Стройдрев“». Двойник с более длинным
+    именем («СтройДревПром») так не называется: вопроса «кого из них» не нужно."""
+    quoted = QUOTED_RE.findall(cp.name)
+    if not quoted:
+        return False
+    legal = r"(?:ооо|оао|зао|одо|чуп|чтуп|уп|чуо|уо|ао|ип|фирм\w*|компани\w*)"
+    return bool(re.search(legal + r"\s*[«„“\"]\s*" + re.escape(spoken(quoted[-1])) + r"\s*[»“”\"]", spoken(text)))
+
+
 def twins(cp: Counterparty, found: list[Counterparty]) -> bool:
     """Есть похожее название с тем же началом: «Стройдрев» и «СтройДревПром» — защита от двойников (docs/13)."""
     mine = "".join(core(cp))

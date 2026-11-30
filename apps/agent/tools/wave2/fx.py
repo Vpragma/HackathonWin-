@@ -15,6 +15,7 @@ from apps.agent.tools.wave2.common import (
     bank_error_result,
     create_document_once,
     document_result,
+    error,
     funds_or_error,
     money,
     not_found,
@@ -22,7 +23,8 @@ from apps.agent.tools.wave2.common import (
     wlabel,
     wt,
 )
-from apps.common.bank import BankError, DocumentDraftInput
+from apps.common.agent_response import Assumption
+from apps.common.bank import BankError, BankErrorCode, DocumentDraftInput
 from apps.common.bank_wave2 import validate_details
 from apps.common.money import Currency, format_date, format_money, q
 from apps.common.operations import RiskClass
@@ -32,6 +34,9 @@ class FxOrderInput(OpInput):
     currency: Literal["USD", "EUR"] = Field(default="USD", description="Валюта сделки")
     amount: str | None = Field(default=None, description="Сумма в этой валюте, как назвал человек; нет — только курс")
     side: Literal["buy", "sell"] = Field(default="buy", description="buy — купить валюту, sell — продать")
+    amount_in: Literal["currency", "BYN"] = Field(
+        default="currency", description="BYN — сумма названа в рублях: «поменять 300 рублей на доллары»"
+    )
 
 
 async def create_fx_order(ctx: OpContext, args: FxOrderInput) -> OpResult:
@@ -52,21 +57,31 @@ async def create_fx_order(ctx: OpContext, args: FxOrderInput) -> OpResult:
                           sell=str(rate.sell).replace(".", ","))  # fmt: skip
         result.summary_lines.insert(0, result.brief)
         return result
+    from apps.agent.core import expected
+
+    # «поменять 300 рублей на доллары»: сумма названа в рублях — в рублях она и уходит в банк, вторую считает он
+    in_byn = args.amount_in == "BYN"
     accounts, _ = await ctx.gw.tracked("list_accounts")
     byn = next((a for a in accounts if a.currency == Currency.BYN and a.kind == "current" and a.status == "active"),
                None)  # fmt: skip
     fx = next((a for a in accounts if a.currency.value == args.currency and a.status == "active"), None)
     if byn is None or fx is None:
-        return not_found("account")
+        missing = BankError(BankErrorCode.NOT_FOUND, details={"entity": "account", "reason": "fx_account"})
+        return error(missing, currency=args.currency)
     src, dst = (byn, fx) if args.side == "buy" else (fx, byn)
-    debit = q(amount * rate.sell) if args.side == "buy" else amount  # покупка валюты — по курсу продажи банка
+    if in_byn:
+        debit = amount if args.side == "buy" else q(amount / rate.buy)
+    else:
+        debit = q(amount * rate.sell) if args.side == "buy" else amount  # покупка валюты — по курсу продажи банка
     after = await funds_or_error(ctx, src, debit, result)
     if isinstance(after, OpResult):
         return after
-    details = {"amount_side": args.side}
+    # amount_side — какая сторона сделки названа: купленная («buy») или проданная («sell»)
+    details = {"amount_side": args.side if not in_byn else "sell" if args.side == "buy" else "buy"}
     validate_details("fx_order", details)
+    currency = Currency.BYN if in_byn else Currency(args.currency)
     draft = DocumentDraftInput(type="fx_order", from_account_id=src.id, to_account_id=dst.id, amount=amount,
-                               currency=Currency(args.currency), details=details)  # fmt: skip
+                               currency=currency, details=details)  # fmt: skip
     try:
         doc = await create_document_once(ctx, "create_fx_order", draft)
     except BankError as err:
@@ -89,7 +104,11 @@ async def create_fx_order(ctx: OpContext, args: FxOrderInput) -> OpResult:
                                                step=step, event=ev_doc).id)  # fmt: skip
     if doc.amount is not None:
         remaining_line(ctx, result, q(after + debit - doc.amount), src.currency)
-    brief = texts.t("operations.create_fx_order.brief", buy_amount=buy_text, rate=str(bank_rate).replace(".", ","),
+    if expected.fx_side(ctx.session.message or "") is None and not ctx.session.resolved:
+        key = f"assumptions.fx_{args.side}"  # «поменяй 500 баксов»: направление не названо — говорим, как поняли
+        result.assumptions.append(Assumption(kind="other", text=texts.t(key, currency=args.currency)))
+    key = "operations.create_fx_order." + ("brief" if args.side == "buy" else "brief_sell")
+    brief = texts.t(key, buy_amount=buy_text, rate=str(bank_rate).replace(".", ","),
                     date=format_date(ctx.today), sell_amount=sell_text)  # fmt: skip
     return document_result(ctx, result, doc, brief)
 

@@ -106,6 +106,32 @@ def parse_when(phrase: str | None, today: date) -> date | None:
             except ValueError:
                 return None
             return when if when >= today else date(today.year + 1, i, when.day)
+    m = DAY_ONLY_RE.search(low)
+    if m and 1 <= int(m.group(1)) <= 28:
+        # «25-го», «5 числа» — ближайшее такое число после сегодняшнего
+        day = int(m.group(1))
+        month = today.month if day > today.day else today.month % 12 + 1
+        return date(today.year + (1 if month < today.month else 0), month, day)
+    return None
+
+
+DAY_ONLY_RE = re.compile(
+    r"(?<![\d.,])(\d{1,2})(?:\s*-?\s*(?:го|ого|му|ому|га)|\s+числа)(?![а-я])(?!\s+(?:" + "|".join(MONTH_STEMS) + r"))"
+)
+REMIND_PART_RE = re.compile(r"напомн|нагада|напамин|не\s+забы|дай\s+знать|напоминани|маякн|пни\s+меня")
+BEFORE_DUE_RE = re.compile(r"(?<![а-я])за\s+(?:\S+\s+){0,2}?(?:дн\w*|день|дзень|дзен\w*|недел\w*|тыдз\w*|сутки)")
+
+
+def own_day(message: str | None, today: date) -> date | None:
+    """День, который человек назвал для самого напоминания: «напомните завтра про взносы», «25-го напомни про налог».
+    «За три дня до срока», «налог до 7 декабря» — это о сроке, а не о дне напоминания."""
+    low = (message or "").lower().replace("ё", "е")
+    for part in (p for p in re.split(r"[.!?;,\n]+", low) if REMIND_PART_RE.search(p)):
+        if BEFORE_DUE_RE.search(part):
+            continue
+        clean = re.sub(r"(?<![а-я])(?:до|срок\w*)\s+(?:\S+\s+){0,1}?\d{1,2}\S*(?:\s+[а-я]+)?", " ", part)
+        if (when := parse_when(clean, today)) is not None and when >= today:
+            return when
     return None
 
 
@@ -145,6 +171,7 @@ async def create_reminder(ctx: OpContext, args: ReminderInput) -> OpResult:
     step = ctx.step_id
     today = ctx.today
     details: dict = {"action": "create"}
+    named_day = own_day(ctx.session.message, today)
     if args.obligation:
         obligations, ev = await ctx.gw.tracked(
             "list_obligations", today, today + timedelta(days=OBLIGATION_HORIZON_DAYS)
@@ -158,7 +185,11 @@ async def create_reminder(ctx: OpContext, args: ReminderInput) -> OpResult:
         target = upcoming[0]
         days = DEFAULT_DAYS_BEFORE if args.days_before is None else args.days_before
         when = max(target.due_date - timedelta(days=days), today)
-        details.update(obligation_id=target.id, days_before=days, text=target.title[:200])
+        if named_day is not None:
+            when = named_day  # «про взносы напомните завтра»: день назвал человек — от срока его не отсчитываем
+            details.update(text=target.title[:200], remind_on=when.isoformat())
+        else:
+            details.update(obligation_id=target.id, days_before=days, text=target.title[:200])
         # срок и сумма — из календаря банка: помощник их не вычисляет
         f_amount = ctx.facts.money(target.title, target.amount, target.currency, step=step, event=ev)
         f_due = ctx.facts.date(texts.label("due_date"), target.due_date, step=step, event=ev)

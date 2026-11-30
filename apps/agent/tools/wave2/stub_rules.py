@@ -202,8 +202,10 @@ def match(text: str, today: date | None = None) -> tuple[str, dict[str, Any]] | 
     if _has(low, "себе", "сабе", "мне на карт", "на жизнь") and _has(low, "карт"):
         return "create_own_transfer", {"personal_income": True, **({"amount": a} if (a := _first_amount(raw)) else {})}
     if _has(low, "доллар", "бакс", "даляр", "евро", "usd", "eur"):
+        from apps.agent.core.expected import fx_side
+
         currency = "EUR" if _has(low, "евро", "eur") else "USD"
-        side = "sell" if _has(low, "продай", "прадай") else "buy"
+        side = fx_side(raw) or "buy"
         return "create_fx_order", {"currency": currency, "side": side,
                                    **({"amount": a} if (a := _first_amount(raw)) else {})}  # fmt: skip
     if _has(low, "депозит", "дэпазит", "положи свободн", "пакладз"):

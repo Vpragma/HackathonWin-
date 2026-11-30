@@ -111,7 +111,7 @@ RUB_WORD = re.compile(
 MONEY_NEXT = re.compile(
     r"\s*(?:бел\w*\.?\s*)?(?:руб|рулб|рбул|рбл|р\.|р(?![а-яё])|byn|бун|т\.?\s?р|rub)", re.IGNORECASE
 )
-FX_NEXT = re.compile(r"\s*(?:долл|бакс|далар|доляр|евро|еуро|usd|eur|\$|€|зел[её]н)", re.IGNORECASE)
+FX_NEXT = re.compile(r"\s*(?:долл|бакс|далар|доляр|даляр|евро|еуро|еўр|usd|eur|\$|€|зел[её]н)", re.IGNORECASE)
 KOP_WORD = re.compile(r"копе\w*|копи\w*ек|копек\w*|кпое\w*|коеп\w*|копй\w*|коп|капе\w*|kop\w*", re.IGNORECASE)
 # «с копейками», «с хвостиком», «с чем-то»: сколько копеек, человек не сказал
 UNSURE_TAIL = re.compile(

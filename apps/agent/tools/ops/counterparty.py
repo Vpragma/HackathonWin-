@@ -156,7 +156,7 @@ def _only_in_brackets(head: str, name: str) -> bool:
 
 async def named_in_message(ctx: OpContext) -> Counterparty | None:
     """Единственный получатель, названный в реплике (или в прошлых репликах этого запроса), — по справочнику клиента."""
-    from apps.agent.core import payees
+    from apps.agent.core import payees, takeback
 
     everyone = await ctx.gw.directory()
     text = ctx.session.message or ""
@@ -164,7 +164,7 @@ async def named_in_message(ctx: OpContext) -> Counterparty | None:
     by_unp = [cp for cp in everyone if cp.unp and cp.unp in digits]
     if len(by_unp) == 1:
         return by_unp[0]
-    cps = payees.distinct([m for m in payees.mentions(text, everyone) if payees.sure(text, m)])
+    cps = payees.distinct(takeback.names(text, [m for m in payees.mentions(text, everyone) if payees.sure(text, m)], everyone))
     return cps[0] if len(cps) == 1 else None
 
 
@@ -175,6 +175,12 @@ async def typo_in(ctx: OpContext, query: str) -> list[Counterparty]:
     found = payees.mentions(query, await ctx.gw.directory())
     cps = list({c.id: c for m in found for c in m.cps}.values())
     return cps if len(cps) == 1 else []
+
+
+def _exact(ctx: OpContext, cp: Counterparty) -> bool:
+    from apps.agent.core import payees
+
+    return payees.exact_said(ctx.session.message or "", cp)
 
 
 def _twin_names(cp: Counterparty, others: list[Counterparty]) -> bool:
@@ -320,7 +326,7 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
             # модель передала не то слово («садик» вместо «Росток») или из похожих не выбрать: имя — в реплике
             named = await named_in_message(ctx)
             if named is not None and (not matches or any(m.counterparty.id == named.id for m in matches)):
-                if not (len(matches) > 1 and _twin_names(named, [m.counterparty for m in matches])):
+                if not (len(matches) > 1 and _twin_names(named, [m.counterparty for m in matches])) or _exact(ctx, named):
                     matches = [CounterpartyMatch(counterparty=named, score=0.95, matched_by="name")]
                     ev = ctx.gw.last_event_id
     for m in matches:

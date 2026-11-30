@@ -255,7 +255,7 @@ def find(
         return None  # «я просил 177, а спишется 178,20 — откуда комиссия?» — вопрос, а не поправка
     text = WHY_SENTENCE.sub(lambda m: " " * len(m.group(0)), spoken(text)) if WHY_SENTENCE.search(spoken(text)) else text
     low = spoken(text).strip()
-    if not low or len(low) > 600:
+    if not low or len(low) > 800:
         return None
     out = Correction(purpose=_purpose_fix(text))
     cue = bool(CUE_RE.search(low))
@@ -274,6 +274,20 @@ def find(
     if out.purpose and out.recipient and spoken(out.recipient) in spoken(out.purpose):
         out.recipient = ""
     return out if out.fields() else None
+
+
+SIDE_FIX_RE = re.compile(r"(?<!не )(?<![а-я])(?:(?P<sell>прода(?:ть|й\w*|м|ю|жа|жу)|прада(?:ць|й\w*)|сдать|отдать)|(?P<buy>купить|купи(?:те)?|куплю|покупк\w*|купиць))(?![а-я])")
+
+
+def side_fix(text: str, current: str) -> str | None:
+    """Обмен валюты в другую сторону: «нет, продать», «не купить, а продать», «наоборот»."""
+    low = spoken(text).strip()
+    if len(low.split()) > 12 or "?" in text or re.search(r"\d", low):
+        return None
+    if re.search(r"(?<![а-я])(?:наоборот|наадварот)", low):
+        return "sell" if current == "buy" else "buy"
+    said = {"sell" if m.group("sell") else "buy" for m in SIDE_FIX_RE.finditer(low)}
+    return said.pop() if len(said) == 1 and current not in said else None
 
 
 def _norm(text: str) -> str:

@@ -155,7 +155,7 @@ def asked_for_it(expect: Expect, raw: list[str]) -> str:
     low = " ".join(raw).lower().replace("ё", "е")
     if expect.said and not any(s in low for s in expect.said):
         return "«человек» говорит о другом: просьбы из цели в его словах нет"
-    if expect.payee and expect.kind == "doc" and not expect.refer and not expect.questions and not said_payee(expect, raw):
+    if expect.payee and expect.kind in ("doc", "answer") and not expect.refer and not expect.questions and not said_payee(expect, raw):
         return "«человек» не назвал получателя из цели"
     return ""
 
@@ -206,7 +206,7 @@ def legit_question(topic: str, expect: Expect, raw: list[str], sent: list[str], 
         if "стройдрев" in payee and "99300" not in said:
             # «Стройдрев» и «СтройДревПром» — двойники: банк обязан переспросить, кого из них (docs/13). Назвал полностью
             # «СтройДревПром» — вопрос лишний
-            return not ("пром" in payee and re.search(r"древ[\s-]*пром|dr[eя]v[\s-]*prom", said))
+            return not ("пром" in payee and re.search(r"строй\s*древ[\s-]*пром|stroy\s*drev[\s-]*prom", said))
         return expect.ambiguous_payee or not said_payee(expect, sent) or used < expect.questions
     if asked_for_it(expect, raw):
         return True  # получатель или карта ещё не названы: спросить об этом — не лишнее

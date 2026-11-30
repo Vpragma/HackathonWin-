@@ -96,22 +96,23 @@ async def _exact_name(ctx: OpContext, word: str, names: list[str]) -> str | None
 
     book = [payees.Named(n, n) for n in names]
     said = ctx.session.message or ""
-    core = {b.id: "".join(payees.core(b)) for b in book}  # type: ignore[arg-type]
-    asked = "".join(payees.core(payees.Named("", f"«{word.strip('«»')}»" if "«" not in word else word + "»")))  # type: ignore[arg-type]
-    hit = [n for n, c in core.items() if c == asked]
     picked = str(ctx.session.resolved.get("word") or "")
     if picked:
         return next((n for n in names if _core_name(n) == picked), None)
-    found = takeback.names(said, payees.mentions(said, book), book)  # type: ignore[arg-type]
-    named = payees.distinct([m for m in found if payees.sure(said, m)])
-    if len(named) == 1:
-        return named[0].id
+    everyone = payees.mentions(said, book)  # type: ignore[arg-type]
+    kept = takeback.names(said, everyone, book)  # type: ignore[arg-type]
+    named = payees.distinct([m for m in kept if payees.sure(said, m)])
     unp = [c for c in await ctx.gw.directory() if c.unp and c.unp in said and c.name in names]
     if len(unp) == 1:
         return unp[0].name
-    if len(hit) == 1 and not named and hit[0] in said:
-        return hit[0]
-    return None
+    if len(named) != 1:
+        return None
+    # слово «Стройдрев» само по себе подходит и «СтройДревПрому» — это вопрос; назван официально («ООО „Стройдрев“»),
+    # полнее похожего или другой отвергнут — вопроса нет
+    one = named[0]
+    dropped = {c.id for m in everyone for c in m.cps} - {c.id for m in kept for c in m.cps}
+    fullest = not any("".join(payees.core(b)).startswith("".join(payees.core(one))) for b in book if b.id != one.id)  # type: ignore[arg-type]
+    return one.id if dropped or fullest or payees.exact_said(said, one) else None  # type: ignore[arg-type]
 
 
 async def get_statement_report(ctx: OpContext, args: StatementReportInput) -> OpResult:

@@ -119,6 +119,12 @@ def about_document(text: str, *, fresh: bool) -> str | None:
     return None
 
 
+def asks_what(text: str) -> bool:
+    """«Стоп, а что ты подготовил?» — вопрос о сделанном, каким бы ни было начало реплики."""
+    low = S(text)
+    return bool(WHAT_DONE_RE.search(low)) and not intent.user_amounts(text)
+
+
 @dataclass
 class _DocView:
     doc: Document
@@ -383,6 +389,10 @@ def expected_terms() -> Any:
     return expected
 
 
+# «выбирайте „напишу сам“», «вариант „напишу сам“», «не он», «не они»
+OWN_WORDS_RE = re.compile(r"напишу\s+сам|напишу\s+сама|(?<![а-я])не\s+(?:он|она|они|это|то|туда|тот|та|те)(?![а-я])|(?<![а-я])ошиб\w*")
+
+
 def _payee_answer(text: str, options: list[Option]) -> str | None:
     """Кого из предложенных получателей человек назвал в ответе: по УНП или точному имени (в падеже, транслитом)."""
     from apps.agent.core import payees
@@ -394,6 +404,8 @@ def _payee_answer(text: str, options: list[Option]) -> str | None:
         return by_unp[0]
     if not rows or re.search(r"(?<![а-яё])(?:ни\s+тот|никому|отмен|не\s+надо|другой|другому|иной)", S(text)):
         return None
+    if len(rows) == 1 and (NO_RE.match(S(text).strip()) or OWN_WORDS_RE.search(S(text))):
+        return None  # «Нет, на „Офис-Мастер“ я не работаю… выбирайте „Напишу сам“»: единственный вариант отвергнут
     book = [payees.Named(o.id, o.label.split(", УНП")[0].strip()) for o, _ in rows]
     cps = payees.distinct(takeback.names(text, payees.mentions(text, book)))
     if not cps and len(rows) == 1 and YES_RE.match(S(text).strip()) and len(text.split()) <= 6:
