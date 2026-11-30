@@ -142,8 +142,7 @@ function Catalog() {
 
 /** Комиссия пакета: готовый текст банка, а если банк берёт твёрдую сумму — она. */
 export function planFee(plan: TariffPlanInfo): string {
-  const text = (plan as { payment_text?: unknown }).payment_text;
-  return typeof text === "string" && text ? text : formatMoney(plan.payment_fee, "BYN");
+  return plan.payment_text || formatMoney(plan.payment_fee, "BYN");
 }
 
 function Plans() {

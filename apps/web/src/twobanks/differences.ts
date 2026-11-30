@@ -31,13 +31,17 @@ function products(a: BankCapabilities, b: BankCapabilities): Difference[] {
   }));
 }
 
+const quoted = (title: string | undefined): string => /«[^»]+»/u.exec(title ?? "")?.[0] ?? "";
+
 function fees(a: BankCapabilities, b: BankCapabilities): Difference[] {
-  const text = (caps: BankCapabilities, code: string) => caps.fees.find((f) => f.code === code)?.text ?? t("twobanks.diff.no");
-  return union(a.fees.map((f) => f.code), b.fees.map((f) => f.code)).map((code) => ({
-    what: [...a.fees, ...b.fees].find((f) => f.code === code)?.title ?? code,
-    a: text(a, code),
-    b: text(b, code),
-  }));
+  return union(a.fees.map((f) => f.code), b.fees.map((f) => f.code)).map((code) => {
+    const [inA, inB] = [a, b].map((caps) => caps.fees.find((f) => f.code === code));
+    // у банков свои пакеты («Старт», «Ворота»): имя — к числу своего банка, а не в общую подпись строки
+    const named = inA && inB && quoted(inA.title) !== quoted(inB.title);
+    const cell = (fee: typeof inA) => (fee ? (named && quoted(fee.title) ? `${quoted(fee.title)}: ${fee.text}` : fee.text) : t("twobanks.diff.no"));
+    const title = inA?.title ?? inB?.title ?? code;
+    return { what: named ? title.replace(/\s*«[^»]+»/u, "") : title, a: cell(inA), b: cell(inB) };
+  });
 }
 
 function limits(a: BankCapabilities, b: BankCapabilities): Difference[] {

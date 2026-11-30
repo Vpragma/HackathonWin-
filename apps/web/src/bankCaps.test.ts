@@ -16,7 +16,7 @@ describe("возможности банка", () => {
     expect(b?.limits).toEqual({ single: "3000.00", daily: "6000.00", monthly: null, currency: "BYN" });
     expect(b?.numbering).toEqual({ text: "год, месяц и порядковый номер", example: "26110047" });
     expect(b?.documents.payment_order).toBe("Платёжная инструкция");
-    expect(b?.fees.find((f) => f.code === "PAY_OTHER_BANK")?.text).toBe("0,20 % от суммы, от 0,90 до 15,00 BYN");
+    expect(b?.fees.find((f) => f.code === "PAY_OTHER_BANK")?.text).toBe("0,2 % от суммы, от 0,90 до 15,00 BYN");
   });
 
   it("что есть и чего нет, говорит сам банк", () => {

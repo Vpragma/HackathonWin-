@@ -70,10 +70,10 @@ export const CAPS: Record<BankId, unknown> = {
     features: features("b"),
     fees: [
       { code: "PAY_SAME_BANK", title: "Платёж внутри банка", text: "0,30 BYN" },
-      { code: "PAY_OTHER_BANK", title: "Платёж в другой банк", text: "0,20 % от суммы, от 0,90 до 15,00 BYN" },
-      { code: "PAY_URGENT", title: "Срочный платёж в другой банк", text: "0,50 % от суммы, от 3,00 до 40,00 BYN" },
+      { code: "PAY_OTHER_BANK", title: "Платёж в другой банк", text: "0,2 % от суммы, от 0,90 до 15,00 BYN" },
+      { code: "PAY_URGENT", title: "Срочный платёж в другой банк", text: "0,5 % от суммы, от 3,00 до 40,00 BYN" },
       { code: "PERSONAL_INCOME", title: "Перевод на личную карту ИП", text: "1,50 BYN" },
-      { code: "SALARY", title: "Зарплатный реестр", text: "0,10 % от суммы, от 1,00 до 30,00 BYN" },
+      { code: "SALARY", title: "Зарплатный реестр", text: "0,1 % от суммы, от 1,00 до 30,00 BYN" },
     ],
     limits: { single: "3000.00", daily: "6000.00", monthly: null, currency: "BYN" },
     required_fields: [

@@ -14,9 +14,12 @@ export function pickOf(list: readonly WireExchange[], index: number): Pick {
   return { operation, nth: list.slice(0, index).filter((x) => x.operation === operation).length };
 }
 
+/** Банк ответил и не отказал; статус 0 — ответа не было вовсе. */
+const answered = (x: WireExchange): boolean => x.status > 0 && x.status < 400;
+
 /** Что показать сразу: создание документа, а если его не было — последний обмен. */
 export function defaultIndex(list: readonly WireExchange[]): number {
-  for (let i = list.length - 1; i >= 0; i -= 1) if (list[i].method === "POST" && list[i].status < 300 && list[i].request) return i;
+  for (let i = list.length - 1; i >= 0; i -= 1) if (list[i].method === "POST" && answered(list[i]) && list[i].request) return i;
   return list.length - 1;
 }
 
@@ -56,8 +59,8 @@ export function WireView({ wire, pick, onPick }: { wire: Wire; pick: Pick | null
               <span className="tb-call__path" data-typo="off">
                 {address(x.path, x.query)}
               </span>
-              <span className="tb-call__status num" data-ok={x.status < 400 ? "true" : "false"}>
-                {x.status}
+              <span className="tb-call__status num" data-ok={answered(x) ? "true" : "false"}>
+                {x.status || "—"}
               </span>
             </button>
           </li>

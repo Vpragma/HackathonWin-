@@ -171,7 +171,7 @@ function SidePanel({ bank, side, state, pick, onPick }: { bank: BankId; side: Si
       ) : null}
       {state.phase === "done" ? (
         <>
-          <Answer answer={state.answer} />
+          <Answer key={state.answer.trace_id} answer={state.answer} short={state.doc !== null} />
           {state.doc ? <DocumentCard doc={state.doc} bank={bank} /> : null}
           <section className="tb-how" aria-label={t("twobanks.wire.title")}>
             <h3 className="tb-how__title">
@@ -186,23 +186,55 @@ function SidePanel({ bank, side, state, pick, onPick }: { bank: BankId; side: Si
   );
 }
 
-/** Ответ помощника: числа-факты выделены; уточнение — с вариантами, отказ — своими словами. */
-function Answer({ answer }: { answer: AgentResponse }) {
-  const parts = answer.kind === "refusal" && answer.refusal ? [{ text: answer.refusal.text }] : answer.summary_parts?.length ? answer.summary_parts : [{ text: answer.summary }];
+interface Piece {
+  text: string;
+  fact: boolean;
+}
+
+/** Ответ строками: что помощник написал с новой строки, то и на экране с новой строки. Числа-факты — отдельно. */
+export function answerLines(answer: AgentResponse): Piece[][] {
+  const refused = answer.kind === "refusal" && answer.refusal ? answer.refusal.text : null;
+  const parts = refused ? [{ text: refused }] : answer.summary_parts?.length ? answer.summary_parts : [{ text: answer.summary }];
+  const lines: Piece[][] = [[]];
+  for (const part of parts) {
+    const fact = Boolean((part as { fact_id?: string | null }).fact_id);
+    (part.text ?? "").split("\n").forEach((text, i) => {
+      if (i > 0) lines.push([]);
+      if (text) lines[lines.length - 1].push({ text, fact });
+    });
+  }
+  return lines.filter((x) => x.length > 0);
+}
+
+/** Ответ помощника. Рядом с документом — первая строка: остальное в нём самом и по кнопке. */
+function Answer({ answer, short }: { answer: AgentResponse; short: boolean }) {
+  const [all, setAll] = useState(false);
+  const lines = answerLines(answer);
+  const shown = short && !all ? lines.slice(0, 1) : lines;
   const options = answer.kind === "clarification" ? (answer.options ?? []) : [];
   return (
     <div className="tb-answer">
-      <p className="tb-answer__text">
-        {parts.map((p, i) =>
-          "fact_id" in p && p.fact_id ? (
-            <strong key={i} className="num">
-              {p.text}
-            </strong>
-          ) : (
-            <BankText key={i} value={p.text} />
-          ),
-        )}
-      </p>
+      {shown.map((line, n) => (
+        <p key={n} className="tb-answer__text">
+          {line.map((p, i) =>
+            p.fact ? (
+              <strong key={i} className="num">
+                {p.text}
+              </strong>
+            ) : (
+              <BankText key={i} value={p.text} />
+            ),
+          )}
+          {shown.length < lines.length ? (
+            <>
+              {" "}
+              <button type="button" className="tb-more" onClick={() => setAll(true)}>
+                {t("v4.more")}
+              </button>
+            </>
+          ) : null}
+        </p>
+      ))}
       {options.length ? (
         <ul className="tb-answer__options">
           {options.slice(0, 4).map((o) => (
@@ -260,12 +292,13 @@ function sumLine(doc: Document): string {
   return t("twobanks.doc.sum", { amount: formatMoney(doc.amount ?? "0.00"), fee: formatMoney(doc.fee ?? "0.00"), total });
 }
 
-const FEW_DOCUMENTS = 4;
+/** Сколько строк раздела видно сразу; остальные — по кнопке «Ещё». */
+const FEW: Partial<Record<GroupKey, number>> = { fees: 6, documents: 4 };
 /** Что слева: два столбца одной высоты помещаются в экран проектора без прокрутки. */
 const LEFT: ReadonlySet<GroupKey> = new Set<GroupKey>(["format", "fees"]);
 
 function Differences({ groups, report, failed, onRetry }: { groups: DifferenceGroup[]; report: BanksReport | null; failed: boolean; onRetry: () => void }) {
-  const [all, setAll] = useState(false);
+  const [open, setOpen] = useState<readonly GroupKey[]>([]);
   if (!groups.length) {
     return failed ? (
       <div className="notice notice--danger" role="alert">
@@ -281,7 +314,7 @@ function Differences({ groups, report, failed, onRetry }: { groups: DifferenceGr
     );
   }
   const table = (g: DifferenceGroup) => {
-    const rows = g.key === "documents" && !all ? g.rows.slice(0, FEW_DOCUMENTS) : g.rows;
+    const rows = open.includes(g.key) ? g.rows : g.rows.slice(0, FEW[g.key]);
     return (
       <section key={g.key} className="tb-group" data-group={g.key} aria-labelledby={`tb-group-${g.key}`}>
         <table className="tb-table">
@@ -311,7 +344,7 @@ function Differences({ groups, report, failed, onRetry }: { groups: DifferenceGr
           </tbody>
         </table>
         {rows.length < g.rows.length ? (
-          <button type="button" className="tb-more" onClick={() => setAll(true)}>
+          <button type="button" className="tb-more" onClick={() => setOpen((prev) => [...prev, g.key])}>
             {t("twobanks.diff.more", { count: String(g.rows.length - rows.length) })}
           </button>
         ) : null}

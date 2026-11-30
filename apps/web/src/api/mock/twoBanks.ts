@@ -58,7 +58,7 @@ function missing(state: MockBankState, head: Head, what: string, offer: string):
 
 function balanceB(state: MockBankState, profile: DemoProfile, head: Head): Scenario {
   const account = state.data[profile].accounts[0];
-  const balance = account.balance as { balance: string; available: string; overdraft?: string | null };
+  const balance = account.balance!;
   const title = tAgent("plan_steps.get_balances");
   const plan: PlanStep[] = [{ id: "p1", title, operation: "list_accounts", status: "pending" }];
   const s1 = step(state, "s1", "p1", "list_accounts", title, tAgent("stops.get_balances", { count: "1" }));
@@ -300,10 +300,12 @@ export const REPORT: BanksReport = {
   ],
   format: [
     { what: "Адрес остатка", a: "/v1/accounts/{id}/balance", b: "/open-api/v2/ledgers/{id}/rest" },
-    { what: "Деньги", a: '"1250.00"', b: '{"units": 125000, "scale": 2}' },
-    { what: "Сумма документа", a: "amount", b: "sum" },
-    { what: "Статус черновика", a: "DRAFT", b: "DOC_NEW" },
-    { what: "Успешный ответ", a: '{"items": […]}', b: '{"ok": true, "data": {"rows": […]}}' },
-    { what: "Ошибка", a: '{"error": {"code": "LIMIT_EXCEEDED"}}', b: '{"ok": false, "fault": {"kind": "E_OVER_LIMIT"}}' },
+    { what: "Пропуск", a: "Authorization: Bearer …", b: "X-Session-Key: …" },
+    { what: "Сумма", a: 'amount: "1250.00"', b: "sum: {units: 125000, scale: 2}" },
+    { what: "Получатель", a: "counterparty_id", b: "beneficiaryId" },
+    { what: "Счёт", a: "iban", b: "accountNo" },
+    { what: "Ждёт подписи", a: "status: AWAITING_SIGNATURE", b: "state: DOC_TO_SIGN" },
+    { what: "Успех", a: '{"items": […]}', b: '{"ok": …, "data": …}' },
+    { what: "Нет денег", a: "error.code: INSUFFICIENT_FUNDS", b: "fault.kind: E_NO_FUNDS" },
   ],
 };

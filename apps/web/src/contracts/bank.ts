@@ -19,6 +19,10 @@ export type Blocked = string;
  */
 export type Currency = "BYN" | "USD" | "EUR" | "RUB";
 /**
+ * Лимит овердрафта к счёту, он уже в «доступно»; банк без овердрафта — None
+ */
+export type Overdraft = string | null;
+/**
  * IBAN BY, 28 знаков. В модель не уходит
  */
 export type Iban = string;
@@ -492,6 +496,7 @@ export interface Balance {
   balance: Balance1;
   blocked?: Blocked;
   currency: Currency;
+  overdraft?: Overdraft;
 }
 /**
  * Тело ошибки в ответе банка: {"error": {...}}.

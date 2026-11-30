@@ -269,7 +269,6 @@
   font-size: var(--text-lg);
   line-height: 1.4;
   overflow-wrap: anywhere;
-  white-space: pre-line;
 }
 
 .tb-answer__text strong {

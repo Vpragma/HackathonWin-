@@ -29,7 +29,7 @@ describe("таблица отличий", () => {
   });
 
   it("комиссия, пределы, обязательное поле, документы и номер — словами самих банков", () => {
-    expect(row("fees", "Платёж в другой банк")).toMatchObject({ a: "1,20 BYN", b: "0,20 % от суммы, от 0,90 до 15,00 BYN" });
+    expect(row("fees", "Платёж в другой банк")).toMatchObject({ a: "1,20 BYN", b: "0,2 % от суммы, от 0,90 до 15,00 BYN" });
     expect(rows("limits").map((r) => [r.what, r.a.replace(/ /g, " "), r.b.replace(/ /g, " ")])).toEqual([
       ["Один платёж", "20 000,00 BYN", "3 000,00 BYN"],
       ["В день", "30 000,00 BYN", "6 000,00 BYN"],
@@ -38,6 +38,12 @@ describe("таблица отличий", () => {
     expect(rows("fields")).toEqual([{ what: "Код назначения платежа", a: "не нужен", b: "обязателен, значений: 5" }]);
     expect(row("documents", "Платёж получателю")).toMatchObject({ a: "Платёжное поручение", b: "Платёжная инструкция" });
     expect(row("documents", "Номер")).toMatchObject({ a: "по порядку: № 57", b: "год, месяц и порядковый номер: № 26110047" });
+  });
+
+  it("имя пакета — к числу своего банка, а не в подпись строки", () => {
+    const fee = (title: string, text: string) => [{ code: "PACKAGE_MONTHLY", title, text }];
+    const list = differences({ ...a, fees: fee("Пакет услуг «Старт», в месяц", "45,00 BYN") }, { ...b, fees: fee("Пакет услуг «Ворота», в месяц", "29,00 BYN") }, REPORT);
+    expect(list.find((g) => g.key === "fees")?.rows).toEqual([{ what: "Пакет услуг, в месяц", a: "«Старт»: 45,00 BYN", b: "«Ворота»: 29,00 BYN" }]);
   });
 
   it("формат данных — из отчёта помощника как есть", () => {

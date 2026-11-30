@@ -1,5 +1,6 @@
 // Что умеет банк — со слов самого банка (GET /v1/capabilities, пропуск «чтение»; договор work/helpers/bank-b-contract.md,
 // раздел 5). Какие разделы, вкладки и строки показать, экран решает по этому ответу, а не по тому, какой банк открыт.
+import type { Balance } from "./contracts/bank";
 import { splitAmount } from "./format/money";
 
 export interface BankFeature {
@@ -156,7 +157,7 @@ export function choiceTitle(caps: BankCapabilities | null, field: string, code: 
 }
 
 /** Лимит овердрафта из остатка счёта (поле `overdraft`); овердрафта нет или лимит нулевой — null. */
-export function overdraftLimit(balance: object | null | undefined): string | null {
-  const limit = amount((balance as { overdraft?: unknown } | null | undefined)?.overdraft);
+export function overdraftLimit(balance: Pick<Balance, "overdraft"> | null | undefined): string | null {
+  const limit = amount(balance?.overdraft);
   return limit && !/^0+(\.0+)?$/.test(limit) ? limit : null;
 }
