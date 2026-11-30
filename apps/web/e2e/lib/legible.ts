@@ -36,7 +36,7 @@ export const SCREENS: Screen[] = [
   { name: "ход работы", url: "/assistant", action: "open:Сделал: 4 шага" },
   { name: "почему так", url: "/assistant", action: "open:Почему так?" },
   { name: "журнал запроса", url: "/assistant", action: "open:Журнал запроса" },
-  { name: "что видела модель", url: "/assistant", action: "open:Что видела модель" },
+  { name: "что видел писарь", url: "/assistant", action: "open:Что видел" },
   { name: "пульт сбоев", url: "/assistant", action: "faults" },
   { name: "похоже на обман", url: "/assistant", action: "fraud" },
   { name: "вопрос антимошенника", url: "/assistant", action: "open:Всё равно продолжить" },

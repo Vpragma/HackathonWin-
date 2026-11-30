@@ -3,24 +3,25 @@ import type { Document } from "../contracts/bank";
 import { BankText } from "../components/BankText";
 import { awaitingHuman } from "../components/BankRail";
 import { docTitle } from "../components/docTitle";
-import { Icon, type IconName } from "../components/Icon";
+import type { IconName } from "../components/Icon";
 import { Money } from "../components/Money";
 import { StatusBadge } from "../components/StatusBadge";
 import { formatDate } from "../format/date";
 import { useShell } from "../shell/ShellContext";
 import { t } from "../texts";
-import { Art, EmptyNote, type ArtName } from "./Art";
+import { EmptyNote } from "./Art";
 import { AssistantSays } from "./AssistantSays";
+import { Duo, duoOf, type DuoName } from "./Duo";
 
 /** Плитки быстрых платежей: каждая открывает разговор с начатой фразой — готовит помощник, подписываете вы. */
 type QuickKey = "requisites" | "invoice" | "repeat" | "self" | "budget" | "salary";
-const QUICK: { key: QuickKey; art: ArtName }[] = [
-  { key: "requisites", art: "document" },
-  { key: "invoice", art: "scan" },
-  { key: "repeat", art: "calendar" },
-  { key: "self", art: "card" },
-  { key: "budget", art: "treasury" },
-  { key: "salary", art: "coins" },
+const QUICK: { key: QuickKey; duo: DuoName }[] = [
+  { key: "requisites", duo: "document" },
+  { key: "invoice", duo: "scan" },
+  { key: "repeat", duo: "repeat" },
+  { key: "self", duo: "card" },
+  { key: "budget", duo: "bank" },
+  { key: "salary", duo: "salary" },
 ];
 
 /**
@@ -48,7 +49,7 @@ export function PaymentsScreen() {
           {QUICK.map((q) => (
             <li key={q.key}>
               <button type="button" className="quick6__tile" onClick={() => draft(t(`v4.pay.quick_ask.${q.key}`))}>
-                <Art name={q.art} size={52} />
+                <Duo name={q.duo} size={28} />
                 <span className="quick6__label">
                   {t(`v4.pay.quick.${q.key}`)}
                 </span>
@@ -92,7 +93,7 @@ export function DocRow({ doc, to }: { doc: Document; to: string }) {
   return (
     <Link className="row4" to={to} title={full ?? undefined}>
       <span className="row4__icon" aria-hidden="true">
-        <Icon name={doc.status === "REJECTED" ? "alert" : kindIcon(doc)} size={22} />
+        <Duo name={duoOf(doc.status === "REJECTED" ? "alert" : kindIcon(doc))} size={22} />
       </span>
       <span className="row4__text">
         <span className="row4__title">{full ? <BankText value={payeeShort(full)} /> : docTitle(doc)}</span>

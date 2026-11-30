@@ -5,7 +5,8 @@ import type { EarlyRepaymentPreview, Loan } from "../contracts/bank_money";
 import { formatDate } from "../format/date";
 import { formatMoney } from "../format/money";
 import { useSession } from "../session/SessionProvider";
-import { Art, EmptyNote } from "../v4/Art";
+import { EmptyNote } from "../v4/Art";
+import { Duo } from "../v4/Duo";
 import { useShell } from "../shell/ShellContext";
 import { hasText, t } from "../texts";
 import { kop } from "./num";
@@ -60,7 +61,7 @@ function LoanView({ loan }: { loan: Loan }) {
     <>
       <section className="card loan" aria-label={loan.title}>
         <header className="loan__head">
-          <Art name="coins" size={64} />
+          <span className="row__badge"><Duo name="percent" size={22} /></span>
           <div>
             <h2 className="loan__title">{loan.title}</h2>
             <p className="loan__sub">

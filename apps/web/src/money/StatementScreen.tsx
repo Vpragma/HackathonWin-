@@ -7,6 +7,7 @@ import { formatDate } from "../format/date";
 import { formatMoney } from "../format/money";
 import { useSession } from "../session/SessionProvider";
 import { useShell } from "../shell/ShellContext";
+import { AssistantSays } from "../v4/AssistantSays";
 import { t } from "../texts";
 import { EmptyNote } from "../v4/Art";
 import { kop, lastMonths } from "./num";
@@ -30,7 +31,7 @@ export function StatementScreen() {
 
 function Statement({ preset }: { preset: Preset | null }) {
   const { api, session } = useSession();
-  const { overview } = useShell();
+  const { overview, ask } = useShell();
   const [months, setMonths] = useState<1 | 3 | 6 | 12>(3);
   // отбор из ссылки ответа: держится, пока человек не выберет свой период
   const [fixed, setFixed] = useState(preset);
@@ -134,6 +135,16 @@ function Statement({ preset }: { preset: Preset | null }) {
             const top = Math.max(debit, credit, 1);
             return (
               <>
+                {st.count > 0 && direction === "all" && !word ? (
+                  <AssistantSays status={false}>
+                    <p>
+                      {t(credit >= debit ? "v6.voice.ops_in" : "v6.voice.ops_out")}{" "}
+                      <button type="button" className="says__link" onClick={() => ask(t("v6.voice.ops_action"))}>
+                        {t("v6.voice.ops_action")}
+                      </button>
+                    </p>
+                  </AssistantSays>
+                ) : null}
                 <section className="flows" aria-label={t("money.statement.totals_label")}>
                   <button type="button" className="flow" aria-pressed={direction === "debit"} onClick={() => setDirection(direction === "debit" ? "all" : "debit")}>
                     <span className="flow__amount num" data-testid="statement-debit">
