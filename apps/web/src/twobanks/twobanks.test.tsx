@@ -101,6 +101,17 @@ describe("экран «Два банка»", () => {
     expect(screen.getByText(/изменено на 3 строки/)).toBeInTheDocument();
   });
 
+  it("фраза и таблица отличий сразу — вход в каждый банк всё равно один", async () => {
+    const client = createMockTwoBanks();
+    const enter = vi.spyOn(client, "enter");
+    const user = userEvent.setup();
+    show(client);
+    await user.click(screen.getByRole("button", { name: RENT }));
+    await user.click(screen.getByRole("tab", { name: t("twobanks.tabs.diff") }));
+    expect(await screen.findByRole("row", { name: /Депозиты есть нет/ }, { timeout: 5000 })).toBeInTheDocument();
+    expect(enter.mock.calls.map((c) => c[0])).toEqual(["a", "b"]);
+  });
+
   it("пропусков нет ни в хранилище вкладки, ни в localStorage", async () => {
     const user = userEvent.setup();
     show();
@@ -128,6 +139,24 @@ describe("экран «Два банка»", () => {
     expect(leave.mock.calls.map(([s, draft]) => [s.bank, draft])).toEqual([
       ["a", "doc_m59"],
       ["b", "doc_m26110048"],
+    ]);
+  });
+
+  it("гость сайта уходит — только выход: его документы банк удаляет вместе с ним", async () => {
+    const client = createMockTwoBanks();
+    client.mode = async () => "public";
+    const enter = vi.spyOn(client, "enter");
+    const leave = vi.spyOn(client, "leave");
+    const user = userEvent.setup();
+    const view = show(client);
+    await user.click(screen.getByRole("button", { name: RENT }));
+    await screen.findByRole("article", { name: "Платёжная инструкция № 26110047" }, { timeout: 5000 });
+    await screen.findByRole("article", { name: "Платёжное поручение № 58" }, { timeout: 5000 });
+    expect(enter.mock.calls.map((c) => c[1])).toEqual(["public", "public"]);
+    view.unmount();
+    expect(leave.mock.calls.map(([s, draft]) => [s.bank, draft])).toEqual([
+      ["a", null],
+      ["b", null],
     ]);
   });
 
@@ -241,14 +270,20 @@ describe("клиент экрана «Два банка»", () => {
     expect(await client.capabilities(b)).toBeNull();
   });
 
-  it("закрытие страницы: черновик отменяется, выход — запросами, которые переживают страницу", () => {
-    const mock = vi.fn(async () => json({}));
+  it("уход с экрана: сначала отмена черновика, потом выход — запросами, которые переживают страницу", async () => {
+    let cancelled: (r: Response) => void = () => undefined;
+    const mock = vi.fn((url: string) => (url.endsWith("/cancel") ? new Promise<Response>((done) => (cancelled = done)) : Promise.resolve(json({}))));
     vi.stubGlobal("fetch", mock);
-    createHttpTwoBanks().leave({ bank: "b", token: "tb", client: "" }, "doc_5");
-    expect(calls(mock).map(([url, init]) => [url, init.method, init.keepalive])).toEqual([
-      ["/bank-b/api/v1/documents/doc_5/cancel", "POST", true],
-      ["/bank-b/api/v1/auth/logout", "POST", true],
-    ]);
+    const seen = () => calls(mock).map(([url, init]) => [url, init.method, init.keepalive]);
+    const client = createHttpTwoBanks();
+    client.leave({ bank: "b", token: "tb", client: "" }, "doc_5");
+    await Promise.resolve();
+    expect(seen()).toEqual([["/bank-b/api/v1/documents/doc_5/cancel", "POST", true]]);
+    cancelled(json({}));
+    await waitFor(() => expect(seen()).toHaveLength(2));
+    expect(seen()[1]).toEqual(["/bank-b/api/v1/auth/logout", "POST", true]);
+    client.leave({ bank: "a", token: "ta", client: "" }, null);
+    expect(seen()[2]).toEqual(["/bank/api/v1/auth/logout", "POST", true]);
   });
 
   it("о сбое человек читает наши слова, а не текст сервера", () => {

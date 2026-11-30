@@ -5,6 +5,7 @@
 
 .tb {
   --tb-mine: var(--color-accent);
+  position: relative;
   display: grid;
   align-content: start;
   gap: var(--space-4);

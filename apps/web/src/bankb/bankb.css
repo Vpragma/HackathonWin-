@@ -34,6 +34,7 @@
 /* ---------- Страница и плитки ---------- */
 
 .bb {
+  position: relative; /* подписи для чтения с экрана внутри страницы не удлиняют документ */
   container: bb / inline-size;
   display: grid;
   align-content: start;

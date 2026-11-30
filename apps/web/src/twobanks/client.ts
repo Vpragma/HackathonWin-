@@ -25,7 +25,10 @@ export interface Side {
 export interface TwoBanksClient {
   mode(): Promise<Mode>;
   enter(bank: BankId, mode: Mode): Promise<Side>;
-  /** Выход из банка: черновик этого экрана отменяется. Страница закрывается — запросы доживают сами. */
+  /**
+   * Выход из банка: сначала отменяется черновик этого экрана, потом гаснет пропуск (наоборот банк отмену не примет).
+   * Страница закрывается — запросы доживают сами.
+   */
   leave(side: Side, draft: string | null): void;
   capabilities(side: Side): Promise<BankCapabilities | null>;
   /** Одна реплика в новом разговоре; `onStep` — что помощник делает сейчас. */
@@ -81,16 +84,17 @@ export function createHttpTwoBanks(): TwoBanksClient {
     },
 
     leave(side, draft) {
-      const send = (path: string, headers: Record<string, string> = {}) =>
-        void fetch(bankUrl(`${config.bankBase}${path}`, side.bank), {
+      const send = (path: string, headers: Record<string, string> = {}): Promise<unknown> =>
+        fetch(bankUrl(`${config.bankBase}${path}`, side.bank), {
           method: "POST",
           keepalive: true,
           credentials: "same-origin",
           headers: { Authorization: `Bearer ${side.token}`, "Content-Type": "application/json", ...headers },
           body: "{}",
         }).catch(() => undefined);
-      if (draft) send(bankPaths.cancel(draft), { "Idempotency-Key": newIdempotencyKey("two") });
-      send(bankPaths.logout);
+      const out = () => void send(bankPaths.logout);
+      if (draft) void send(bankPaths.cancel(draft), { "Idempotency-Key": newIdempotencyKey("two") }).then(out);
+      else out();
     },
 
     capabilities: async (side) => parseCaps(await orNull(requestJson<unknown>(config.bankBase, bankPaths.capabilities, { token: side.token, bank: side.bank }))),

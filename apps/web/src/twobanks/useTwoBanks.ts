@@ -43,6 +43,7 @@ export function useTwoBanks(client: TwoBanksClient) {
   const [asked, setAsked] = useState("");
   const [busy, setBusy] = useState(false);
   const inside = useRef<ByBank<Side | null>>(each(null));
+  const entering = useRef<ByBank<Promise<Side> | null>>(each(null));
   const drafts = useRef<ByBank<string | null>>(each(null));
   const mode = useRef<Mode | null>(null);
   const running = useRef(false);
@@ -65,18 +66,15 @@ export function useTwoBanks(client: TwoBanksClient) {
     [client],
   );
 
-  /** Вход в банк, если ещё не вошли: заодно возможности банка. */
-  const enter = useCallback(
+  const login = useCallback(
     async (bank: BankId): Promise<Side> => {
-      const known = inside.current[bank];
-      if (known) return known;
       mode.current ??= await client.mode();
       const side = await client.enter(bank, mode.current);
-      inside.current[bank] = side;
       if (!alive.current) {
-        client.leave(side, null);
+        client.leave(side, null); // пока входили, экран закрыли
         return side;
       }
+      inside.current[bank] = side;
       setSides((prev) => ({ ...prev, [bank]: side }));
       void loadReport(side);
       client.capabilities(side).then(
@@ -86,6 +84,19 @@ export function useTwoBanks(client: TwoBanksClient) {
       return side;
     },
     [client, loadReport],
+  );
+
+  /** Вход в банк, если ещё не вошли; фраза и таблица отличий вместе — всё равно один вход. */
+  const enter = useCallback(
+    (bank: BankId): Promise<Side> => {
+      const known = inside.current[bank];
+      if (known) return Promise.resolve(known);
+      const started = (entering.current[bank] ??= login(bank).finally(() => {
+        entering.current[bank] = null;
+      }));
+      return started;
+    },
+    [login],
   );
 
   const failed = useCallback(
@@ -153,7 +164,8 @@ export function useTwoBanks(client: TwoBanksClient) {
       for (const bank of BANKS) {
         const side = inside.current[bank];
         inside.current[bank] = null;
-        if (side) client.leave(side, drafts.current[bank]);
+        // гость удаляется вместе со своими документами, как только вышел: отменять черновик отдельно незачем
+        if (side) client.leave(side, mode.current === "public" ? null : drafts.current[bank]);
         drafts.current[bank] = null;
       }
       setSides(each(null));

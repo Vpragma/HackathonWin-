@@ -26,7 +26,7 @@ test("что умеет помощник: счётчики из реестра, 
   // оба банка стенда; человек вошёл в первый
   const works = page.getByRole("region", { name: "С чем работает" });
   await expect(works.locator('li[data-active="true"]')).toContainText("Банк Вежа");
-  await expect(works).toContainText("Учебный банк Б");
+  await expect(works).toContainText("Банк Брама");
   await expect(works).toContainText("Без модели: встроенные правила");
   await snap(page, info, "01-capabilities", "solo/capabilities");
 

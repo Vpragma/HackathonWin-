@@ -143,7 +143,7 @@ test("таблица отличий — из ответов банков, стр
     expect(lines, file).toBe(counted);
     total += counted;
   }
-  await expect(page.locator(".tb-total")).toContainText(new RegExp(`${total} строк[аи]? в ${files.length} файл`));
+  await expect(page.locator(".tb-total")).toContainText(new RegExp(`${total}\\sстрок[аи]?\\sв\\s${files.length}\\sфайл`));
   await expect(page.locator(".tb-total")).toContainText("ядро помощника для него изменено на 0 строк");
   await snap(page, info, "diff");
 });

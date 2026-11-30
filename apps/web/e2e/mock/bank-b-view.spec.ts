@@ -55,6 +55,9 @@ test("второй банк: каждая надпись на каждой ст�
     await go(page, p.url);
     await expect(page.getByRole("heading", { level: 1, name: p.title, exact: true })).toBeVisible();
     await snap(page, info, p.name);
+    // документ не выше окна: прокручивается только раздел внутри оболочки
+    const tall = await page.evaluate(() => document.scrollingElement!.scrollHeight - window.innerHeight);
+    if (tall > 1) found.push(`${p.name}: документ выше окна на ${tall} px`);
     for (const x of [...(await eachWindow(page, lowContrast)), ...(await eachWindow(page, clipped))]) found.push(`${p.name}: ${x}`);
   }
   await go(page, "/assistant");
