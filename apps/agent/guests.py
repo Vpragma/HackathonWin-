@@ -88,6 +88,10 @@ class Guests:
             row.last_at = now
             return None
 
+    def sheet(self, ident: Identity, name: str, mime: str) -> bool:
+        """Таблицу гость приложить не может: ему открыты только PDF и картинки. Счётчик файлов это не тратит."""
+        return is_guest(ident.client_id) and is_sheet(name, mime.lower().split(";")[0].strip())
+
     def file(self, ident: Identity, size: int) -> tuple[str, dict[str, Any]] | None:
         if not is_guest(ident.client_id):
             return None
@@ -100,10 +104,6 @@ class Guests:
                 return "GUEST_FILES", {"limit": str(s.guest_files)}
             row.files += 1
             return None
-
-    def sheet(self, ident: Identity, name: str, mime: str) -> bool:
-        """Таблицу гость приложить не может: ему открыты только PDF и картинки. Счётчик файлов это не тратит."""
-        return is_guest(ident.client_id) and is_sheet(name, mime.lower().split(";")[0].strip())
 
     def bind(self, ident: Identity) -> None:
         """Расход этого хода — на счёт гостей. Ставится в задаче хода: соседние разговоры его не видят."""
