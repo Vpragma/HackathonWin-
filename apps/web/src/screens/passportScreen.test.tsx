@@ -7,7 +7,7 @@ import type { PaymentPassport } from "../contracts/agent_response";
 import type { Document } from "../contracts/bank";
 import { SessionProvider } from "../session/SessionProvider";
 import { t } from "../texts";
-import { sheetScale } from "./oneSheet";
+import { MIN_SCALE, sheetScale } from "./oneSheet";
 
 // Паспорт документа (круг живых проверяющих, А8, снимок 9): служебных номеров и пустых строк на экране нет.
 
@@ -74,10 +74,31 @@ describe("паспорт без служебного", () => {
 });
 
 describe("печать одним листом", () => {
-  it("короче листа — как есть, длиннее — ужимается, но не мельче 0,4", () => {
-    expect(sheetScale(500)).toBe(1);
-    expect(sheetScale(2050, 1025)).toBe(0.5);
-    expect(sheetScale(100000)).toBe(0.4);
-    expect(sheetScale(0)).toBe(1);
+  it("входит — как есть; чуть длиннее — ужимается, но не мельче 9 пунктов; намного длиннее — листов больше, а не мельче", () => {
+    expect(sheetScale(() => true)).toBe(1);
+    expect(sheetScale((scale) => scale <= 0.94)).toBe(0.94);
+    expect(sheetScale((scale) => scale <= MIN_SCALE)).toBe(MIN_SCALE);
+    expect(sheetScale(() => false)).toBe(1);
+    expect(14 * MIN_SCALE).toBeGreaterThanOrEqual(12); // 12 px = 9 pt
+  });
+
+  it("на бумагу не идут шаги, исходные данные и разметка ISO; заголовок проверок один", async () => {
+    const page = await open({
+      steps: [{ id: "s1", operation: "create_payment_draft", brief: "Подготовил", started_at: "2026-11-30T18:16:00+03:00", event_id: "e" }],
+      facts: [{ id: "f1", label: "Останется на счёте", value: "4 749,20", raw: "4749.20", unit: "BYN", kind: "money" }],
+      checks: [{ code: "limits", result: "passed", text: "Лимиты не превышены." }],
+      iso: { version: "pain.001", label: "учебная выгрузка", rows: [{ field: "Сумма", element: "InstdAmt", rule: "" }] },
+    } as never);
+    const rows = Array.from(page.querySelectorAll(".passport__row"));
+    const of = (title: string) => rows.find((r) => r.querySelector("dt")?.textContent === title);
+    for (const title of [t("passport.steps"), t("passport.data_used"), t("passport.iso_title")]) expect(of(title)?.getAttribute("data-print"), title).toBe("no");
+    for (const title of [t("passport.checks"), t("passport.signed_by"), t("passport.requested_by")]) expect(of(title)?.hasAttribute("data-print"), title).toBe(false);
+    expect(page.textContent!.split(t("passport.checks")).length - 1).toBe(1);
+  });
+
+  it("исполненная справка: в паспорте — «Скачать справку»", async () => {
+    const page = await open({}, { type: "request", title: "Заявка", payee: null, amount: null, fields: null, status: "EXECUTED", details: { kind: "certificate_turnover", date_from: "2026-01-01", date_to: "2026-11-30", language: "ru", fee: "0.00" } });
+    expect(await within(page).findByRole("button", { name: t("sign.details.certificate_download") })).toBeInTheDocument();
+    expect(page.textContent).toContain("01.01.2026–30.11.2026");
   });
 });
