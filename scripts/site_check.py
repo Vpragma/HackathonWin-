@@ -45,6 +45,7 @@ GAP_S = 2.2  # предел гостя: не чаще одной реплики 
 # Чем ответ на нажатую кнопку или на уточнение быть не может (work/human/2026-11-30-1830-testers-round1.md, А1–А2).
 NONSENSE = ("Сообщение пустое или слишком длинное", "Ничего не нашёл по этому запросу", "Я помогаю с делами в банке",
             "Я спросил дважды", "Не нашёл контрагента", "Запрос не выполнен из-за сбоя")  # fmt: skip
+PAYEES = ("Ковалёв", "Белмебельторг", "Савицк", "Связь-Онлайн", "ФСЗН")
 WRITES = {"write", "other", "restart", "rephrase"}  # кнопка ничего не шлёт: человек пишет сам
 
 
@@ -100,6 +101,9 @@ def text_of(a: Any) -> str:
     error = a.get("error") or {}
     parts = [a.get("summary"), a.get("clarification_reason")]
     parts += [error.get("what"), error.get("why"), error.get("next_text")]
+    view = a.get("view") or {}
+    parts += [*(view.get("more_text") or []), *(i.get("title_text") for i in view.get("items") or [])]
+    parts += [o.get("label") for o in a.get("options") or []]
     return " ".join(str(p) for p in parts if p).replace("\u00a0", " ").replace("\n", " ")
 
 
@@ -180,6 +184,8 @@ def check_talk(s: Site, token: str, who: str) -> None:
             send = stream if i % 2 else say
             got = send(s, token, str(same["label"]), str(again.get("session_id")), str(same["id"]))
             bad = sense(got)
+            if not bad and label == "Показать список" and sum(n in text_of(got) for n in PAYEES) < 2:
+                bad = "списка нет"
             s.ok(not bad, f"{who}: кнопка «{label}»{' потоком' if i % 2 else ''}", f"{bad}: {text_of(got)[:100]}")
             if got.get("pending_action"):
                 say(s, token, "отмени его", str(got.get("session_id")))
