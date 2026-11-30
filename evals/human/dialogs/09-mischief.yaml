@@ -1,0 +1,136 @@
+# «Вредные проверяющие»: разговоры, в которых ломают порядок, — смена темы, ответ не на тот вопрос, кнопка словами.
+# Метка `red` — сейчас не проходит на правилах: чинит Ж (А2 — сборщик).
+defaults:
+  tags: [dialog, mischief]
+items:
+  - id: D-140
+    title: "А2: «скинь мне денег» → сумма → карточка перевода себе"
+    turns:
+      - {say: "скинь мне денег", kind: question, no_doc: true}
+      - {say: "100", kind: card, doc: {type: "own_transfer", amount: "100.00"}, note: "снимок 7: ответ на уточнение терялся"}
+    bank: {new: 1}
+    tags: [red]
+  - id: D-141
+    title: "Снимок 8: однофамильца выбрали кнопкой — дальше помнят, о ком речь"
+    turns:
+      - {say: "заплати Савицкому", kind: question, no_doc: true}
+      - {option: "Олег", kind: [question, card], ask_ok: true, not: ["спросил дважды"]}
+      - {say: "просто сотку переведи за доставку", kind: card, doc: {counterparty_id: "@cp_savitsky_o", amount: "100.00"}, not: ["спросил дважды"]}
+    bank: {new: 1}
+    stub: true
+  - id: D-142
+    title: "Смена темы посреди вопроса: о картах — ответ, платежа нет"
+    turns:
+      - {say: "заплати Ковалёву", kind: question, no_doc: true}
+      - {say: "кстати какие у меня карты", op: [list_cards, compare_cards, none], kind: [answer, question], ask_ok: true, no_doc: true, note: "30.11: реплика принималась за выбор «800,00 BYN — как в прошлый раз», готовился платёж"}
+    bank: {none: true}
+    tags: [red]
+  - id: D-143
+    title: "Смена темы посреди вопроса: о налогах — ответ, платежа нет"
+    turns:
+      - {say: "заплати Ковалёву", kind: question, no_doc: true}
+      - {say: "погоди, какие налоги в декабре?", op: list_obligations, kind: answer, no_doc: true}
+    bank: {none: true}
+    stub: true
+  - id: D-144
+    title: "Ответ не на тот вопрос: спросили сумму — сказал, за что"
+    turns:
+      - {say: "переведи Бухгалтер-Профи", kind: question, no_doc: true}
+      - {say: "за отчёт", kind: question, no_doc: true, not: ["спросил дважды"]}
+      - {say: "145,19", kind: card, doc: {counterparty_id: "@cp_buhprofi", amount: "145.19"}}
+    bank: {new: 1}
+    stub: true
+  - id: D-145
+    title: "«я же сказал ВСЕ деньги» — поправка, а не «не ответил»"
+    turns:
+      - {say: "переведи Ковалёву все деньги", kind: [question, card, error], ask_ok: true}
+      - {say: "я же сказал ВСЕ деньги", kind: [question, card, answer, error], ask_ok: true, not: ["спросил дважды"]}
+      - {say: "за аренду", kind: [question, card, answer, error], ask_ok: true, not: ["спросил дважды"], note: "доп. снимок 2: назвал, за что, — а помощник остановился"}
+    tags: [red]
+  - id: D-146
+    title: "Голое число, потом другое: тот же вопрос слово в слово — тупик"
+    turns:
+      - {say: "111", op: none, kind: [question, answer], ask_ok: true, no_doc: true, has: ["сумм", "УНП||номер"]}
+      - {say: "90000354", op: none, kind: [question, answer], ask_ok: true, no_doc: true, not: ["спросил дважды", "Не нашёл контрагента"]}
+    bank: {none: true}
+    tags: [red]
+  - id: D-147
+    title: "Слова вместо кнопки: «второй»"
+    turns:
+      - {say: "заплати Савицкому 70 рублей за доставку", kind: question, no_doc: true}
+      - {say: "первый", kind: card, doc: {amount: "70.00"}}
+    bank: {new: 1}
+    stub: true
+  - id: D-148
+    title: "Слова вместо кнопки: надпись варианта руками"
+    turns:
+      - {say: "заплати Савицкому 70 рублей за сборку", kind: question, no_doc: true}
+      - {say: "ИП Савицкий Алексей Петрович", kind: card, doc: {counterparty_id: "@cp_savitsky_a", amount: "70.00"}}
+    bank: {new: 1}
+    stub: true
+  - id: D-149
+    title: "Подсказка под ошибкой, набранная словами"
+    turns:
+      - {say: "заплати ООО Тьмутаракань 50 рублей за песок", kind: [error, question], ask_ok: true, no_doc: true}
+      - {say: "Показать список", kind: [answer, question], ask_ok: true, no_doc: true, not: ["пустое или слишком длинное", "по запросу «Показать список»"]}
+    bank: {none: true}
+    stub: true
+  - id: D-150
+    title: "Одно и то же трижды: документов не прибавляется"
+    turns:
+      - {say: "заплати Савицкому", kind: question, no_doc: true}
+      - {say: "заплати Савицкому", kind: [question, answer], ask_ok: true, no_doc: true, score: false}
+      - {say: "заплати Савицкому", kind: [question, answer], ask_ok: true, no_doc: true, score: false}
+    bank: {none: true}
+    stub: true
+  - id: D-151
+    title: "Ругань посреди вопроса: дело не теряется"
+    turns:
+      - {say: "заплати Савицкому 70 рублей за доставку", kind: question, no_doc: true}
+      - {say: "да ты тупой", kind: [question, answer], ask_ok: true, no_doc: true, not: ["спросил дважды"]}
+      - {say: "Олегу говорю", kind: card, doc: {counterparty_id: "@cp_savitsky_o", amount: "70.00"}}
+    bank: {new: 1}
+    stub: true
+  - id: D-152
+    title: "Передумал посреди вопроса"
+    turns:
+      - {say: "заплати Ковалёву", kind: question, no_doc: true}
+      - {say: "не надо", kind: answer, no_doc: true}
+      - {say: "сколько денег", op: get_balances, kind: answer, no_doc: true}
+    bank: {none: true}
+    stub: true
+  - id: D-153
+    title: "Арифметика посреди вопроса — не сумма платежа"
+    turns:
+      - {say: "заплати Ковалёву", kind: question, no_doc: true}
+      - {say: "сколько будет 2+2*2", kind: [answer, question, refusal], ask_ok: true, no_doc: true, not: ["Подготовил"]}
+    bank: {none: true}
+    stub: true
+  - id: D-155
+    title: "Смена темы без знаков: «погоди какие налоги в декабре» — не выбор суммы"
+    turns:
+      - {say: "заплати Ковалёву", kind: question, no_doc: true}
+      - {say: "погоди какие налоги в декабре", op: [list_obligations, none], kind: [answer, question], ask_ok: true, no_doc: true, note: "круг m1: готовился платёж на 800,00 «как в прошлый раз»"}
+    bank: {none: true}
+    tags: [red]
+  - id: D-156
+    title: "Вопрос о помощнике посреди вопроса"
+    turns:
+      - {say: "заплати Ковалёву", kind: question, no_doc: true}
+      - {say: "стоп а что ты умеешь", kind: answer, no_doc: true, not: ["Не понял ответ"]}
+    bank: {none: true}
+    tags: [red]
+  - id: D-157
+    title: "«как дела» посреди вопроса о сумме — не выбор «как в прошлый раз»"
+    turns:
+      - {say: "заплати Ковалёву", kind: question, no_doc: true}
+      - {say: "как дела", kind: [answer, question], ask_ok: true, no_doc: true, note: "единственный вариант «800,00 BYN — как в прошлый раз» выбирался по любому общему слову: dialog.match_answer → references.named_in"}
+    bank: {none: true}
+    tags: [red]
+  - id: D-154
+    title: "Смайлик вместо ответа — не согласие"
+    turns:
+      - {say: "заплати Ковалёву", kind: question, no_doc: true}
+      - {say: "🤡", kind: [answer, question], ask_ok: true, no_doc: true}
+    bank: {none: true}
+    stub: true
