@@ -95,3 +95,19 @@ def test_payment_order_without_a_name_offers_recent_ones(stand: Stand, bank: str
     r = stand.say(bank, "Мне нужна платёжка по одному из моих переводов, распечатать надо для бухгалтерии. Можно её прислать файлом?").body
     assert r["kind"] == "clarification" and len(r["options"]) >= 2, r["summary"]
     assert all(o["label"].startswith("№") for o in r["options"] if o.get("payload", {}).get("document_id")), r["options"]
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["когда у меня следующий платёж по кредиту?", "у меня кредит в банке, хочу закрыть его раньше срока", "skolko ostalos platit po kreditu"],
+)
+def test_own_loan_where_there_are_no_loans(stand: Stand, said: str) -> None:
+    """Вопрос о своём кредите в банке без кредитов: ответ на вопрос, а не реклама овердрафта (судья, c2)."""
+    r = stand.say("b", said)
+    assert r.kind == "answer" and "кредитов нет" in r.text and "в другом банке" in r.text, r.text
+    assert "овердрафт" not in r.text.lower() and not r.body["pending_actions"], r.text
+
+
+def test_raise_overdraft_where_it_is_not_connected(stand: Stand) -> None:
+    r = stand.say("a", "мне нужно поднять овердрафт к счёту")
+    assert r.text.startswith("В Банке Вежа подключённого овердрафта нет.") and "назовите сумму" in r.text, r.text
