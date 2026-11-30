@@ -83,7 +83,8 @@ TAX_RE = re.compile(r"(?<![а-я])(?:налог|податк|падатк|взн
 LOAN_RE = re.compile(r"(?<![а-я])(?:кредит|крэдыт|заем|займ)")
 # Уходят со счёта, как только человек подпишет: в прогнозе — отдельной строкой «ждут подписи».
 WAITS = (DocStatus.DRAFT, DocStatus.AWAITING_SIGNATURE)
-OUT_TYPES = frozenset({"payment_order", "budget_payment", "payment_batch", "salary", "own_transfer", "loan_repayment"})
+OUT_TYPES = frozenset({"payment_order", "budget_payment", "payment_batch", "salary", "own_transfer", "loan_repayment",
+                       "deposit_order", "fx_order"})  # fmt: skip
 PREPOSITIONAL = ("январе", "феврале", "марте", "апреле", "мае", "июне", "июле", "августе", "сентябре", "октябре",
                  "ноябре", "декабре")  # fmt: skip
 
@@ -139,7 +140,8 @@ async def _waiting(ctx: OpContext, account_id: str) -> tuple[list[Document], str
 
     def mine(d: Document) -> bool:
         source = d.fields.from_account_id if d.fields is not None else d.payer.account_id if d.payer else account_id
-        return d.status in WAITS and d.type in OUT_TYPES and d.amount is not None and source == account_id
+        money_out = d.type in OUT_TYPES and d.amount is not None and d.currency == Currency.BYN
+        return money_out and d.status in WAITS and source == account_id
 
     return [d for d in docs if mine(d)], ev
 

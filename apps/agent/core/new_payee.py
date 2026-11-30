@@ -130,7 +130,8 @@ async def ask(run: Run) -> bool:
 
 
 async def go_on(run: Run, low: str) -> bool:
-    """«Готово» после карточки: получатель уже в справочнике — платёж готовит код; ещё нет — так и сказано."""
+    """«Готово» после карточки: получатель уже в справочнике — платёж готовит код (`run.resume_call`); ещё нет — так и
+    сказано, ответ готов. True — реплика понята."""
     plan = run.session.after_card
     if plan is None or run.turn - plan["turn"] > TURNS or not READY_RE.match(low) or intent.user_amounts(run.message):
         return False
@@ -149,7 +150,7 @@ async def go_on(run: Run, low: str) -> bool:
     run.view.resolved = {**run.view.resolved, **({"purpose": plan["purpose"]} if plan["purpose"] else {})}  # сказано в самой просьбе
     run.resume_call = ToolCall(id=f"code_{run.turn}", name=PAY, arguments=args)
     run.log.emit("verification", "system", result_brief="карточка получателя подписана: платёж готовит код")
-    return False
+    return True
 
 
 def _money(plan: dict[str, Any]) -> str:

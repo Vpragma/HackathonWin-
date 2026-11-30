@@ -282,9 +282,7 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
         return False
     fresh_doc = run.session.last_ask is not None and run.turn - run.session.last_ask.turn <= 1
     if await new_payee.go_on(run, low):
-        return True  # «готово» после карточки нового получателя: платёж, который ждал её подписи
-    if run.resume_call is not None:
-        return False
+        return run.resume_call is None  # «готово» после карточки нового получателя: платёж, который ждал её подписи
     if (done := arithmetic(run.raw_message or text)) is not None:
         expr, value = done
         shown = f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",")
