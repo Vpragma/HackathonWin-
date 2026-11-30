@@ -276,6 +276,30 @@ def find(
     return out if out.fields() else None
 
 
+# сразу после карточки: «за доставку», «ну это за фурнитуру» — человек называет назначение, прежнего дела не меняет
+SHORT_FOR_RE = re.compile(
+    r"^\s*(?:(?:ну|а|и|это|да|нет|ой|короче|значит|просто|так|только|эта|гэта|ещё|еще)[\s,.]+)*(?:назначени\w*[\s:—-]+)?"
+    r"(?:оплат\w+\s+|плат\w+\s+)?за\s+(?P<what>[а-яёіў«\"][^\n.!?]{2,90}?)(?:[\s,]+(?:пожалуйста|пож|плиз|если\s+что))?[\s.!…]*$",
+    re.IGNORECASE,
+)
+
+
+def short_purpose(text: str) -> str:
+    """«за доставку» следом за подготовленным платежом — его назначение. Период («за ноябрь»), вопрос, сумма — не оно."""
+    from apps.agent.core import intent, purposes
+
+    m = SHORT_FOR_RE.match(text or "")
+    if m is None or "?" in text or intent.user_amounts(text):
+        return ""
+    what = m.group("what").strip(' «»"„“,.:;—-')
+    low = spoken(what)
+    if len(low.split()) > 6 or purposes.NOT_PURPOSE_RE.match(low) or intent.QUESTION_WORD_RE.search(low):
+        return ""
+    if intent.READ_WORDS_RE.search(low) or intent.CANCEL_RE.search(low) or intent.PAY_RE.search(low):
+        return ""
+    return what
+
+
 SIDE_FIX_RE = re.compile(r"(?<!не )(?<![а-я])(?:(?P<sell>прода(?:ть|й\w*|м|ю|жа|жу)|прада(?:ць|й\w*)|сдать|отдать)|(?P<buy>купить|купи(?:те)?|куплю|покупк\w*|купиць))(?![а-я])")
 
 

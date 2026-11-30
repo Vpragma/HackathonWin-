@@ -286,6 +286,44 @@ def word_match(word: str, text: str) -> bool:
     return False
 
 
+# служебные слова поиска: «оплата за аренду» — это «аренда», «личные траты» — «личные»
+_NOISE_RE = re.compile(
+    r"^(?:оплат\w*|заплат\w*|платеж\w*|операци\w*|трат\w*|потрат\w*|расход\w*|списани\w*|поступлени\w*|покупк\w*"
+    r"|деньг\w*|денег|найди|найти|покажи|показать|мой|моя|мое|мои|моих|все|всех|за|по|на|в|во|с|со|и|от|до|для|из|к|у|о|об)$"
+)
+
+
+def search_words(query: str) -> list[str]:
+    """Слова запроса без служебных; если только они и есть («оплата») — ищем по ним."""
+    words = _WORD_RE.findall(_norm(query))
+    return [w for w in words if not _NOISE_RE.match(w)] or words
+
+
+def _same_word(word: str, token: str) -> bool:
+    """Одно слово в разных формах: «аренду» — «аренда», «личные» — «личную»."""
+    if len(word) < 4 or len(token) < 4:
+        return False
+    common = 0
+    for a, b in zip(word, token, strict=False):
+        if a != b:
+            break
+        common += 1
+    return common >= 4 and max(len(word), len(token)) - common <= 3
+
+
+def search_match(query: str, *fields: str | None) -> bool:
+    """Поиск по словам: каждое слово запроса есть в полях — целиком, частью, с опечаткой или в другой форме.
+
+    Один и тот же поиск у выписки, у списка операций и у файла: экран и помощник находят одни и те же строки.
+    """
+    text = " ".join(x for x in fields if x)
+    needle = _norm(query.strip())
+    if not needle or needle in _norm(text):
+        return True
+    tokens = _WORD_RE.findall(_norm(text))
+    return all(word_match(w, text) or any(_same_word(w, t) for t in tokens) for w in search_words(query))
+
+
 def filter_rows(
     rows: Iterable[Any],
     *,
@@ -293,8 +331,9 @@ def filter_rows(
     direction: str | None = None,
     amount_min: Decimal | None = None,
     amount_max: Decimal | None = None,
+    counterparty_id: str | None = None,
 ) -> list[Any]:
-    """Отбор строк выписки: слово — в названии контрагента или в назначении платежа."""
+    """Отбор строк выписки: слова — в названии контрагента или в назначении платежа."""
     out = []
     for row in rows:
         if direction and row.direction != direction:
@@ -303,7 +342,9 @@ def filter_rows(
             continue
         if amount_max is not None and row.amount > amount_max:
             continue
-        if word and not (word_match(word, row.counterparty_name or "") or word_match(word, row.purpose or "")):
+        if counterparty_id and getattr(row, "counterparty_id", None) != counterparty_id:
+            continue
+        if word and not search_match(word, row.counterparty_name, row.purpose):
             continue
         out.append(row)
     return out

@@ -2,6 +2,7 @@ import type { Document, DocStatus } from "../contracts/bank";
 import { formatDate, formatTime } from "../format/date";
 import { hasAgentText, t, tAgent } from "../texts";
 import { BankText } from "../components/BankText";
+import { docValues } from "./words";
 
 type PathState = "done" | "current" | "pending" | "executed" | "rejected" | "stopped";
 
@@ -44,7 +45,7 @@ export function rejectText(doc: Document): string | null {
   if (!r) return null;
   const key = `reject_reasons.${r.code}`;
   const reason = hasAgentText(key) ? tAgent(key) : r.bank_message ?? "";
-  return t("sign.result.rejected", { reason });
+  return t("sign.result.rejected", { ...docValues(doc), reason });
 }
 
 /** Одна фраза о том, где документ сейчас: исполнен, отклонён (с причиной), отменён, подписан. */
@@ -53,9 +54,9 @@ export function pathResultText(doc: Document): string | null {
   const done = doc.type === "request" ? "sign.result.executed_request" : doc.type === "loan_repayment" ? "sign.result.executed_loan" : "sign.result.executed";
   if (doc.status === "EXECUTED" && executedAt) return t(done, { date: formatDate(executedAt), time: formatTime(executedAt) });
   if (doc.status === "REJECTED") return rejectText(doc);
-  if (doc.status === "CANCELLED") return t("sign.result.cancelled");
+  if (doc.status === "CANCELLED") return t("sign.result.cancelled", docValues(doc));
   if (doc.status === "EXPIRED") return t("sign.card.expired");
-  if (doc.status === "SIGNED" || doc.status === "ACCEPTED") return t("sign.result.signed");
+  if (doc.status === "SIGNED" || doc.status === "ACCEPTED") return t("sign.result.signed", docValues(doc));
   return null;
 }
 

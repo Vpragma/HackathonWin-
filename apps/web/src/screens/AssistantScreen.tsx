@@ -6,6 +6,7 @@ import { formatDate } from "../format/date";
 import { formatMoney } from "../format/money";
 import { useShell } from "../shell/ShellContext";
 import { t, tList } from "../texts";
+import { docValues } from "../sign/words";
 
 /**
  * Помощник — отдельный раздел (docs/12, раздел 2): узкая центральная колонка разговора, как у трёх ИИ;
@@ -21,7 +22,7 @@ export function AssistantScreen() {
     const out: string[] = [];
     if (ready) {
       const waiting = ready.documents.find((d) => d.status === "AWAITING_SIGNATURE" || d.status === "DRAFT");
-      if (waiting) out.push(t("chat.suggest.document", { doc_number: waiting.number }));
+      if (waiting) out.push(t("chat.suggest.document", { ...docValues(waiting), doc_number: waiting.number }));
       const debit = ready.transactions.find((tr) => tr.direction === "debit");
       if (debit) out.push(t("chat.suggest.debit", { amount: formatMoney(debit.amount, debit.currency), date: formatDate(debit.booked_at) }));
     }

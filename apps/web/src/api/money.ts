@@ -24,6 +24,10 @@ export interface StatementQuery {
   to: string;
   word?: string;
   direction?: "debit" | "credit";
+  /** Ровно эта сумма. */
+  amount?: string;
+  /** Получатель или плательщик: номер записи банка. */
+  payee?: string;
 }
 
 /**
@@ -55,6 +59,8 @@ function statementParams(q: StatementQuery): string {
   const parts = [`date_from=${enc(q.from)}`, `date_to=${enc(q.to)}`];
   if (q.word?.trim()) parts.push(`q=${enc(q.word.trim())}`);
   if (q.direction) parts.push(`direction=${q.direction}`);
+  if (q.amount) parts.push(`amount_min=${enc(q.amount)}`, `amount_max=${enc(q.amount)}`);
+  if (q.payee) parts.push(`counterparty_id=${enc(q.payee)}`);
   return parts.join("&");
 }
 

@@ -12,7 +12,7 @@ from decimal import Decimal, InvalidOperation
 
 from pydantic import Field
 
-from apps.agent import texts
+from apps.agent import doc_words, texts
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.periods import resolve_period
@@ -49,6 +49,11 @@ def _kind(doc: Document) -> str:
     if doc.title and any("а" <= ch <= "я" or ch == "ё" for ch in doc.title.lower()):
         return doc.title
     return texts.t_or(f"doc_kinds.{doc.type}", texts.t("doc_kinds.other"))
+
+
+def _named(doc: Document) -> dict[str, str]:
+    """Номер и слово для фразы об ошибке: «Заявка № 167», а не «Платёж № 167»."""
+    return {"doc_number": doc.number, **doc_words.values(doc)}
 
 
 def doc_row(doc: Document) -> dict:
@@ -214,7 +219,8 @@ def _describe(ctx: OpContext, doc: Document, ev: str | None, result: OpResult) -
         if doc.type != "payment_order":
             hint = texts.t_or(f"doc_status.{doc.status.value}.hint_doc", hint, reason="")
         key = "summary.status" if doc.type == "payment_order" else "summary.status_doc"
-        result.summary_lines = [texts.t(key, doc_number=doc.number, status=status_label(doc.status), title=_kind(doc))]
+        words = {**doc_words.values(doc), "title": _kind(doc)}
+        result.summary_lines = [texts.t(key, doc_number=doc.number, status=status_label(doc.status), **words)]
         if hint:
             result.summary_lines.append(hint)
     result.data_for_model = {"document": doc_row(doc)}
@@ -454,7 +460,7 @@ async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult
         ctx.labeler.register_counterparty(doc.payee.name, doc.payee.unp, doc.payee.iban)
     if doc.status not in EDITABLE_STATUSES:
         err = BankError(BankErrorCode.ALREADY_PROCESSED, details={"document_id": doc.id, "status": doc.status.value})
-        result = OpResult(status="error", error=explain_bank_error(err, values={"doc_number": doc.number}))
+        result = OpResult(status="error", error=explain_bank_error(err, values=_named(doc)))
         result.fact_ids.append(ctx.facts.text(texts.label("doc_number"), doc.number, step=ctx.step_id, event=ev).id)
         return result
     key = ctx.idempotency_key("cancel_document", {"document_id": doc.id})
@@ -462,7 +468,7 @@ async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult
         cancelled = await ctx.gw.cancel_draft(doc.id, idempotency_key=key)
     except BankError as err:
         if err.code is BankErrorCode.ALREADY_PROCESSED:
-            return OpResult(status="error", error=explain_bank_error(err, values={"doc_number": doc.number}))
+            return OpResult(status="error", error=explain_bank_error(err, values=_named(doc)))
         raise
     result = OpResult(summary_key="answer")
     ev2 = ctx.gw.last_event_id

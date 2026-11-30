@@ -186,6 +186,7 @@ export function Shell() {
   // документ, который сейчас открыт карточкой в разговоре, в колонке не повторяется (круг 9: «Ковалёв — пять раз»)
   const inTalk = new Set(onAssistant ? turns.map((x) => x.answer?.pending_action?.document_id) : []);
   const waiting = waitingDocs.length;
+  const sideDocs = waitingDocs.filter((d) => !inTalk.has(d.id));
   const route = onAssistant
     ? "assistant"
     : location.pathname.split("/")[1] || "assistant";
@@ -235,20 +236,25 @@ export function Shell() {
               </ul>
             </nav>
 
-            {waiting || pausedDocs.length ? (
+            {sideDocs.length || pausedDocs.length ? (
               <section className="side__group" aria-labelledby="side-sign">
                 <h2 className="side__title" id="side-sign">
                   <Link to="/sign">{t("v4.tabs.sign_long")}</Link>
-                  {waiting > 0 ? (
-                    <span className="side__count num">{waiting}</span>
-                  ) : null}
+                  {sideDocs.length ? <span className="side__count num">{sideDocs.length}</span> : null}
                 </h2>
                 <ul className="side__docs">
-                  {waitingDocs.filter((d) => !inTalk.has(d.id)).slice(0, 3).map((d) => (
+                  {sideDocs.slice(0, 3).map((d) => (
                     <li key={d.id}>
                       <SideDoc doc={d} />
                     </li>
                   ))}
+                  {sideDocs.length > 3 ? (
+                    <li>
+                      <Link className="side__ask" to="/sign">
+                        {t("v4.sign_more", { count: String(sideDocs.length - 3) })}
+                      </Link>
+                    </li>
+                  ) : null}
                   {pausedDocs.filter((d) => !inTalk.has(d.id)).slice(0, 2).map((d) => (
                     <li key={d.id}>
                       <SideDoc doc={d} />

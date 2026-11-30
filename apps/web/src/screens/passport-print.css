@@ -1,0 +1,143 @@
+/*
+ * Печать паспорта (круг живых проверяющих, А5): один лист, всё содержимое, без кнопок, значков и колонок. Цвета — чёрным
+ * по белому системными словами Canvas и CanvasText: на бумаге тёмной темы не бывает.
+ */
+
+.passport__trace {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent-text);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+/* раскладка листа: ширина бумаги, мелкий плотный текст */
+:root[data-sheet] .passport {
+  zoom: var(--sheet-zoom, 1);
+  box-sizing: border-box;
+  width: 703px;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+:root[data-sheet] .passport :is(.card, .passport__row, .passport__payment, .passport__grid, .passport__rows, .passport__head) {
+  margin: 0;
+  padding-block: 3px;
+  padding-inline: 0;
+  gap: 2px 12px;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+/* раскладка строк одна и та же на экране и на бумаге: иначе высота, по которой ужимаем, была бы чужой */
+:root[data-sheet] .passport {
+  display: block;
+}
+
+:root[data-sheet] .passport .passport__row:not([hidden]) {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+}
+
+:root[data-sheet] .passport .passport__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+:root[data-sheet] .passport :is(.passport__grid > div, .passport__rows) {
+  display: block;
+}
+
+:root[data-sheet] .passport :is(p, dd, dt, li, td, th, blockquote, span, code, b) {
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+:root[data-sheet] .passport :is(h1, .passport__title) {
+  font-size: 20px;
+}
+
+:root[data-sheet] .passport :is(p, ol, ul, table, blockquote) {
+  margin-block: 2px;
+}
+
+:root[data-sheet] .passport :is(td, th) {
+  padding-block: 1px;
+}
+
+:root[data-sheet] .passport :is(.passport__nav, .passport__row--trace, button, svg, .icon, .art, .check__mark) {
+  display: none;
+}
+
+@media print {
+  :root,
+  :root[data-theme] {
+    --color-text: CanvasText;
+    --color-text-muted: CanvasText;
+    --color-text-subtle: CanvasText;
+    --color-bg: Canvas;
+    --color-surface: Canvas;
+    --color-surface-raised: Canvas;
+    --color-surface-sunken: Canvas;
+    --color-border: GrayText;
+    --color-border-strong: GrayText;
+
+    color-scheme: light;
+  }
+
+  /* всё, кроме самого паспорта, с листа уходит; место под ним не занято */
+  :root:has(.passport) body * {
+    visibility: hidden;
+  }
+
+  :root:has(.passport) .passport,
+  :root:has(.passport) .passport * {
+    visibility: visible;
+  }
+
+  :root:has(.passport) :is(.side, .mtop, .tabs3, .askbar, .ask-bar, .phone, .service-panel, .toast, .passport__nav, .site-line) {
+    display: none !important;
+  }
+
+  :root:has(.passport),
+  :root:has(.passport) :is(body, #root, .app4, .app4__main, .app4__scroll, .page, main) {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: Canvas !important;
+    mask-image: none !important;
+    transform: none !important;
+  }
+
+  :root:has(.passport) .passport {
+    color: CanvasText;
+    animation: none !important;
+    opacity: 1 !important;
+  }
+
+  :root:has(.passport) .passport * {
+    color: CanvasText !important;
+    background: none !important;
+    animation: none !important;
+    opacity: 1 !important;
+  }
+}
