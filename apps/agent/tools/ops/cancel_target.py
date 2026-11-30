@@ -1,13 +1,15 @@
-"""Какой документ отменить — по словам человека, а не по догадке модели или кода (круг проверяющих 2, п. 18).
+"""Какой документ отменить — по словам человека, а не по догадке модели или кода (круг проверяющих 2, п. 18, 39 и 41).
 
-«Отмени вторую, технонструмент» отменяло последний подготовленный документ — чужой. Правило одно для всех путей (код, правила,
-модель, чужая программа не в счёт — она называет документ сама):
+«Отмени вторую, технонструмент» отменяло последний подготовленный документ — чужой, а «отмени 176 и 177» теряло 176. Правило одно
+для всех путей (код, правила, модель; чужая программа не в счёт — она называет документ сама):
 
 - назван номер, получатель (в любом падеже, с опечаткой), сумма, вид или порядковое — ищем среди неподписанных ровно его;
+- названо несколько («176 и 177», «оба», «и депозит и кредит», «все, кроме савицкого») — отменяются все названные, о каждом сказано;
+- взятое назад не в счёт: «№ 163, ой нет, № 166» — это 166;
 - названное противоречит само себе («вторую», а имя — другого) — вопрос с вариантами;
 - подписанный или исполненный документ целью не становится, пока есть неподписанные: вопрос, какой из них. Номер назван
   прямо — честный ответ про этот номер;
-- ничего не названо и неподписанных несколько — вопрос. «Его» и отмена сразу после карточки — документ, о котором речь.
+- ничего не названо и неподписанных несколько — вопрос. «Его» и отказ сразу после карточки — документ, о котором речь.
 """
 
 # ruff: noqa: E501  — длинные строки: регулярные выражения живой речи
@@ -15,11 +17,12 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any
 
 from apps.agent import texts
-from apps.agent.core import intent, payees, references
+from apps.agent.core import payees, references, takeback, undo
 from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.payee_match import role_alias
 from apps.common.agent_response import Option
@@ -28,14 +31,8 @@ from apps.common.money import format_date, format_money
 from apps.common.naming import clean_party_name
 
 ROWS = 8
-# просьба об отмене словами: без неё операцию зовёт поправка документа, и какой отменять, она знает сама
-ASKS_RE = re.compile(
-    r"(?<![а-я])(?:отмен\w*|атмен\w*|атмян\w*|адмян\w*|адмен\w*|аннулир\w*|удал(?:и|ите|ить|яй|яйте)|убер(?:и|ите)|убрать|сотр(?:и|ите)|стереть|выкин\w*|скасу\w*|скасав\w*|"
-    r"снес(?:и|ите)|сними(?:те)?|не\s+нуж(?:ен|на|но|ны)|не\s+надо|не\s+трэба|не\s+патрэб\w*|не\s+провод\w*|чтобы\s+(?:его|ее)\s+не\s+было)"
-)
-THIS_RE = re.compile(r"(?<![а-я])(?:его|ее|этот|эту|это|этого|этой|тот|ту|того|той|яго|гэты|гэту|гэта)(?![а-я])")
-NUMBERED_RE = re.compile(r"(?:№|номер\w*|(?<![a-z])no|(?<![а-я])нумар\w*)\s*(\d{1,10})(?!\d)")
-BARE_RE = re.compile(r"(?<![\d.,])(\d{1,10})(?![\d.,]?\d)(?!\s*(?:руб|р\.|byn|коп|%))")
+THIS_RE = re.compile(r"(?<![а-я])(?:его|ее|этот|эту|это|этого|этой|тот|ту|того|той|яго|яе|гэты|гэту|гэта|гэтага)(?![а-я])")
+THEM_RE = re.compile(r"(?<![а-я])(?:их|эти|гэтыя)(?![а-я])")
 # вид документа словами → типы банка
 KINDS: tuple[tuple[re.Pattern[str], frozenset[str]], ...] = (
     (re.compile(r"напоминани|напамин"), frozenset({"assistant_reminder"})),
@@ -44,154 +41,301 @@ KINDS: tuple[tuple[re.Pattern[str], frozenset[str]], ...] = (
     (re.compile(r"шаблон|образец"), frozenset({"payment_template"})),
     (re.compile(r"(?:выставленн\w+|сч[её]т\w*\s+(?:покупател|клиент|на\s+оплату))|(?<![а-я])сч[её]т\s+для"), frozenset({"invoice_issue"})),
     (re.compile(r"депозит|дэпазит|(?<![а-я])вклад"), frozenset({"deposit_order"})),
-    (re.compile(r"валют|доллар|долар|бакс|евро|обмен|конвертац"), frozenset({"fx_order"})),
+    (re.compile(r"валют|доллар|долар|бакс|евро|обмен|конвертац|(?:продаж|покупк)\w*\s+(?:usd|eur)"), frozenset({"fx_order"})),
     (re.compile(r"зарплат|ведомост|заробн|реестр"), frozenset({"salary"})),
-    (re.compile(r"погашени|пагашенн|досрочн"), frozenset({"loan_repayment"})),
+    (re.compile(r"погашени|пагашенн|досрочн|кредит|крэдыт"), frozenset({"loan_repayment", "credit_request"})),
     (re.compile(r"налог|падатк|фсзн|имнс|взнос|подоходн"), frozenset({"budget_payment"})),
     (re.compile(r"(?:перевод|платеж|перавод)\w*\s+(?:себе|сабе)|(?:себе|сабе)\s+на\s+карт|личн\w+\s+(?:карт|доход)|между\s+(?:своими\s+)?счет"), frozenset({"own_transfer"})),
     (re.compile(r"блокировк|разблокировк|лимит\w*\s+(?:по\s+)?карт|перевыпуск"), frozenset({"card_action"})),
-    (re.compile(r"заявк|справк|даведк|обращени|пакет\w*\s+услуг|(?<![а-я])карт[ауые](?![а-я])|овердрафт"), frozenset({"request"})),
+    (re.compile(r"справк|даведк|обращени|пакет\w*\s+услуг|(?<![а-я])карт[ауые](?![а-я])|овердрафт"), frozenset({"request"})),
     (re.compile(r"контрагент|карточк\w+\s+получател|получател\w+\s+нов"), frozenset({"counterparty_card"})),
     (re.compile(r"пакет\w*\s+платеж|сводн\w+"), frozenset({"payment_batch"})),
 )
 PAYMENTS = frozenset({"payment_order", "budget_payment", "own_transfer", "salary", "payment_batch", "loan_repayment"})
-PAYMENT_WORD_RE = re.compile(r"платеж|платежк|плацеж|плацяж|перевод|пераказ|поручени|оплат")
+PAYMENT_WORD_RE = re.compile(r"платеж|платежк|плацеж|плацяж|перевод|перавод|пераказ|поручени|оплат")
+REQUEST_WORD_RE = re.compile(r"(?<![а-я])заявк")
+REQUESTS = frozenset({"request", "deposit_order", "fx_order", "card_action", "loan_repayment", "credit_request"})
 
 
-async def resolve(ctx: OpContext, args: Any) -> tuple[Document, str | None] | OpResult | None:
-    """Документ, который человек назвал; вопрос, если назвал неоднозначно; None — решают прежние правила операции."""
+@dataclass
+class Target:
+    """Что отменить: названные документы (обычно один), номера, которых в банке нет, и отказ ли это от карточки."""
+
+    docs: list[Document]
+    event: str | None = None
+    missing: list[str] = field(default_factory=list)
+    refused: bool = False
+
+    @property
+    def many(self) -> bool:
+        return len(self.docs) + len(self.missing) > 1
+
+
+async def resolve(ctx: OpContext, args: Any) -> Target | OpResult | None:
+    """Документы, которые человек назвал; вопрос, если назвал неоднозначно; None — решают прежние правила операции."""
     view = ctx.session
-    low = references.spoken(view.message)
     if view.direct or view.resolved.get("document_id") or (args.document_id and view.replacing == args.document_id):
         return None  # чужая программа назвала документ сама; вариант выбран человеком; поправка знает, что меняет
-    if not ASKS_RE.search(low):
-        return None
+    if ids := view.resolved.get("document_ids"):  # «Всё, что ждёт подписи» вариантом вопроса
+        chosen = [d for d in (await ctx.gw.tracked("list_documents", limit=100))[0] if d.id in ids]
+        return Target(chosen, ctx.gw.last_event_id)
+    answer = str(view.resolved.get("cancel_words") or "")  # ответ словами на вопрос, какой отменить
+    if not (answer or view.refused or undo.ASKS_RE.search(references.spoken(view.message)) or undo.rest(view.message)):
+        return None  # об отмене в реплике ни слова: документ назвал код этого хода
     docs, ev = await ctx.gw.tracked("list_documents", limit=100)
     docs = sorted(docs, key=lambda d: (d.created_at, int(d.number) if d.number.isdigit() else 0), reverse=True)
     unsigned = [d for d in docs if d.status in EDITABLE_STATUSES]
-    said = _Said(view.message, low, docs, unsigned)
-    named = await _by_payee(ctx, said, unsigned, args)
-    if said.number:
-        hit = next((d for d in docs if d.number == said.number), None)
+    offered = [d for d in unsigned if d.id in view.offered] if answer else []
+    pick = _Pick(ctx, args, docs, offered or unsigned, ev)
+    return await pick.target(undo.without_taken_back(answer) if answer else undo.said(view.message))
+
+
+@dataclass
+class _Named:
+    """Что названо в куске просьбы и какие неподписанные под это подходят."""
+
+    pool: list[Document]
+    by_amount: list[Document] | None = None
+    by_order: list[Document] | None = None
+    by_kind: list[Document] | None = None
+    by_payee: list[Document] = field(default_factory=list)
+    payee_said: bool = False
+    ids: set[str] = field(default_factory=set)
+    title: str = ""
+    kind_missing: bool = False  # назван вид документа, а неподписанного такого вида нет
+
+    @property
+    def sets(self) -> list[list[Document]]:
+        rows = (self.by_payee if self.payee_said else None, self.by_amount, self.by_order, self.by_kind)
+        return [x for x in rows if x is not None]
+
+    def both(self) -> list[Document]:
+        return [d for d in self.pool if all(d in rows for rows in self.sets)]
+
+
+class _Pick:
+    """Выбор документов по словам просьбы."""
+
+    def __init__(self, ctx: OpContext, args: Any, docs: list[Document], pool: list[Document], ev: str | None) -> None:
+        self.ctx, self.args, self.docs, self.pool, self.ev = ctx, args, docs, pool, ev
+
+    async def target(self, low: str) -> Target | OpResult | None:
+        view = self.ctx.session
+        if undo.excepted(low)[1] and (several := undo.many(undo.excepted(low)[0])):
+            return await self._several(low, several)  # «все, кроме 157»: 157 как раз не трогать
+        found = undo.numbers(low, [d.number for d in self.docs], [f"{d.amount:.0f}" for d in self.pool if d.amount is not None])
+        if len(found) > 1:
+            by_number = {d.number: d for d in self.docs}
+            return Target([by_number[n] for n in found if n in by_number], self.ev, [n for n in found if n not in by_number])
+        if found:
+            return await self._one_number(low, found[0])
+        if several := undo.many(low):
+            return await self._several(low, several)
+        pieces = undo.parts(low)
+        if len(pieces) > 1 and undo.joined(low):
+            rows = [x for x in [await self._named(p) for p in pieces] if x.sets]
+            hits = [x.both() for x in rows]
+            if len(rows) > 1 and all(len(h) == 1 for h in hits):
+                return Target(list({h[0].id: h[0] for h in hits}.values()), self.ev)
+            if len(rows) > 1 and any(hits):
+                return self._ask([d for h in hits for d in h], "several")
+        named = await self._named(low)
+        if not named.sets:
+            if named.kind_missing:
+                return self._ask(self.pool, "other_kind") if self.pool else None
+            return self._unnamed(low)
+        both = named.both()
+        if len(both) == 1:
+            return Target(both, self.ev, refused=both[0].id == view.refused)
+        if both:
+            fresh = [d for d in both if d.id in (view.refused, view.just_prepared)]
+            return Target(fresh[:1], self.ev, refused=bool(view.refused)) if fresh else self._ask(both, "several")
+        if named.payee_said and not named.by_payee:
+            # назван получатель, у которого неподписанного нет: чужой документ не трогаем
+            theirs = next((d for d in self.docs if d.payee is not None and d.payee.id in named.ids), None)
+            if not self.pool:
+                return Target([theirs], self.ev) if theirs is not None else None
+            return self._ask(self.pool, "other_payee", payee=named.title)
+        if named.by_amount is not None and not named.by_amount and not named.payee_said:
+            return None  # на эту сумму неподписанного нет — об этом скажет операция
+        some = [d for d in self.pool if any(d in rows for rows in named.sets)]
+        return self._ask(some or self.pool, "contradiction") if self.pool else None
+
+    async def _one_number(self, low: str, number: str) -> Target | OpResult | None:
+        hit = next((d for d in self.docs if d.number == number), None)
         if hit is None:
             return None  # такого номера нет — обычное «не нашёл»
-        if named.wrong(hit) and hit.status in EDITABLE_STATUSES:
-            return _ask(ctx, [hit, *(d for d in unsigned if d in named.docs)], "contradiction")
-        return hit, ev  # номер назван прямо: исполненный — честный ответ про этот номер
-    sets = [rows for rows in (named.docs if named.said else None, said.by_amount, said.by_order, said.by_kind) if rows is not None]
-    if not sets:
-        return _unnamed(ctx, low, docs, unsigned, ev)
-    both = [d for d in unsigned if all(d in rows for rows in sets)]
-    if len(both) == 1:
-        return both[0], ev
-    if both:
-        fresh = [d for d in both if d.id == view.just_prepared]
-        return (fresh[0], ev) if fresh else _ask(ctx, both, "several")
-    if named.said and not named.docs:
-        # назван получатель, у которого неподписанного нет: чужой документ не трогаем
-        theirs = next((d for d in docs if d.payee is not None and d.payee.id in named.ids), None)
-        if not unsigned:
-            return (theirs, ev) if theirs is not None else None
-        return _ask(ctx, unsigned, "other_payee", payee=named.title)
-    if said.by_amount is not None and not said.by_amount and not named.said:
-        return None  # на эту сумму неподписанного нет — об этом скажет операция
-    some = [d for d in unsigned if any(d in rows for rows in sets)]
-    return _ask(ctx, some or unsigned, "contradiction") if unsigned else None
+        rest = re.sub(rf"(?<!\d){number}(?!\d)", " ", low, count=1)
+        pieces = undo.parts(low)
+        if undo.joined(low) and len(pieces) > 1:
+            # «отмени 176 и депозит»: рядом с номером назван ещё один документ
+            others = [p for p in pieces if not re.search(rf"(?<!\d){number}(?!\d)", p)]
+            extra = [x.both() for x in [await self._named(p, amounts=False) for p in others] if x.sets]
+            more = [h[0] for h in extra if len(h) == 1 and h[0].id != hit.id]
+            if more:
+                return Target(list({d.id: d for d in (hit, *more)}.values()), self.ev)
+        named = await self._named(rest, amounts=False)
+        if named.payee_said and (hit.payee is None or hit.payee.id not in named.ids) and hit.status in EDITABLE_STATUSES:
+            return self._ask([hit, *named.by_payee], "contradiction")
+        return Target([hit], self.ev)  # номер назван прямо: исполненный — честный ответ про этот номер
 
+    async def _several(self, low: str, several: str) -> Target | OpResult | None:
+        """«оба», «все черновики», «последние два», «все, кроме савицкого»."""
+        head, rest = undo.excepted(low)
+        named = await self._named(head, order=False, amounts=False)
+        rows = named.both() if named.sets else list(self.pool)
+        if rest:
+            gone = set(undo.numbers(rest, [d.number for d in self.docs]))
+            out = [d for d in rows if d.number in gone]
+            if not out:
+                besides = [x for x in [await self._named(p) for p in (undo.parts(rest) or [rest])] if x.sets]
+                out = [d for x in besides for d in x.both()]
+            if not out:
+                return self._question(rows)
+            rows = [d for d in rows if d.id not in {x.id for x in out}]
+        view = self.ctx.session
+        if several == "rest":
+            before = [d for d in self.pool if d.id in view.cancel_offer]
+            rows = before or rows
+            return self._sure(rows) if rows else None
+        if several == "both":
+            if len(rows) != 2:
+                fresh = [d for d in rows if d.id in view.prepared]
+                shown = [d for d in rows if d.id in view.offered or any(s.id == d.id for s in view.shown)]
+                talked = [d for d in rows if d.id in view.drafts]
+                rows = next((x for x in (fresh, shown, talked) if len(x) == 2), rows)
+            if len(rows) != 2:
+                return self._question(rows)
+        elif several == "all":
+            return self._sure(rows) if len(rows) > 1 else Target(rows, self.ev) if rows else None
+        else:
+            if len(rows) < int(several):
+                return self._question(rows)
+            rows = rows[: int(several)]
+        return Target(rows, self.ev) if rows else None
 
-class _Said:
-    """Что в просьбе названо, кроме получателя: номер, сумма, порядковое, вид документа."""
+    def _sure(self, rows: list[Document]) -> OpResult:
+        """Отменить сразу несколько — по слову человека, но сначала список: «Отменить все три?»."""
+        asked = self._ask(rows, "sure" if len(rows) > 1 else "rest_one", count=str(len(rows)))
+        assert asked.clarification is not None
+        if len(rows) > 1:
+            self.ctx.facts.text(texts.label("unsigned_count"), str(len(rows)), step=self.ctx.step_id, event=self.ev)
+            label = texts.t("clarify.cancel.all", count=str(len(rows)))
+            asked.clarification.options.insert(0, Option(id="all", label=label, payload={"document_ids": [d.id for d in rows]}))
+        return asked
 
-    def __init__(self, message: str, low: str, docs: list[Document], unsigned: list[Document]) -> None:
-        self.number = self._number(low, docs, unsigned)
-        rest = re.sub(rf"(?<!\d){self.number}(?!\d)", " ", message, count=1) if self.number else message
-        amounts = [a for a in intent.user_amounts(rest) if a > 0] if not self.number else []
-        self.by_amount = [d for d in unsigned if d.amount in amounts] if amounts else None
-        self.by_order = self._order(low, unsigned)
-        kind = next((types for rx, types in KINDS if rx.search(low)), None)
-        found = [d for d in unsigned if d.type in kind] if kind is not None else []
-        if not found and PAYMENT_WORD_RE.search(low):
-            payments = [d for d in unsigned if d.type in PAYMENTS]
-            found = payments if payments and len(payments) < len(unsigned) else []
-        self.by_kind = found or None
+    def _question(self, rows: list[Document]) -> OpResult | None:
+        return self._ask(rows or self.pool, "several") if rows or self.pool else None
 
-    @staticmethod
-    def _number(low: str, docs: list[Document], unsigned: list[Document]) -> str:
-        m = NUMBERED_RE.search(low)
-        if m is not None:
-            return m.group(1)
-        known = {d.number for d in docs}
-        amounts = {f"{d.amount:.0f}" for d in unsigned if d.amount is not None}
-        bare = [x for x in BARE_RE.findall(low) if x in known]
-        # «отмени 164» — номер; «отмени на 150» и число, равное сумме неподписанного, — сумма
-        return next((x for x in bare if x not in amounts and not re.search(rf"(?<![а-я])на\s+{x}(?!\d)", low)), "")
+    async def _named(self, low: str, *, amounts: bool = True, order: bool = True) -> _Named:
+        out = _Named(self.pool)
+        if amounts:
+            said = [a for a in takeback.amounts(low) if a > 0]
+            out.by_amount = [d for d in self.pool if d.amount in said] if said else None
+        out.by_order = self._order(low) if order else None
+        kinds: frozenset[str] = frozenset().union(*(types for rx, types in KINDS if rx.search(low)))
+        generic = PAYMENTS if PAYMENT_WORD_RE.search(low) else REQUESTS if REQUEST_WORD_RE.search(low) else frozenset()
+        found = [d for d in self.pool if d.type in kinds]
+        out.kind_missing = bool(kinds) and not found
+        if not found and generic:
+            some = [d for d in self.pool if d.type in generic]
+            found = some if some and len(some) < len(self.pool) else []
+        out.by_kind = found or None
+        await self._payee(low, out)
+        return out
 
-    @staticmethod
-    def _order(low: str, unsigned: list[Document]) -> list[Document] | None:
+    def _order(self, low: str) -> list[Document] | None:
         got = references.ordinal(low)
-        if got is None or len(unsigned) < 2 or re.search(r"(?:перв|втор|трет)\w*\s+раз", low):
+        if got is None or len(self.pool) < 2 or re.search(r"(?:перв|втор|трет)\w*\s+раз", low):
             return None
         n = got[0]
         if n == -1:
-            return [unsigned[0]]  # «последний» — тот, что подготовили последним
+            return [self.pool[0]]  # «последний» — тот, что подготовили последним
         if n == -2:
-            return [unsigned[1]]
-        return [unsigned[n]] if n < len(unsigned) else []
+            return [self.pool[1]]
+        return [self.pool[n]] if n < len(self.pool) else []
 
-
-class _Named:
-    """Получатель, названный в просьбе: его неподписанные документы."""
-
-    def __init__(self, said: bool, ids: set[str], docs: list[Document], title: str = "") -> None:
-        self.said, self.ids, self.docs, self.title = said, ids, docs, title
-
-    def wrong(self, doc: Document) -> bool:
-        return self.said and (doc.payee is None or doc.payee.id not in self.ids)
-
-
-async def _by_payee(ctx: OpContext, said: _Said, unsigned: list[Document], args: Any) -> _Named:
-    """Кто назван: точно или с опечаткой — по справочнику; с двумя опечатками — только среди получателей неподписанных;
-    «арендодателю» — по метке. Слова модели принимаются, только если они есть в просьбе."""
-    message = ctx.session.message
-    try:
-        book = await ctx.gw.directory()
-    except BankError:
-        book = []
-    waiting = {d.payee.id: d for d in unsigned if d.payee is not None}
-    found = [m for m in payees.mentions(message, book) if not _is_kind_word(message[m.start : m.end])]
-    ids = {cp.id for m in found for cp in m.cps}
-    titles = [m.cps[0].name for m in found if m.cps]
-    if not ids:
-        for doc in waiting.values():
-            if _looks_like(message, doc.payee.name):  # type: ignore[union-attr]
-                ids.add(doc.payee.id)  # type: ignore[union-attr, arg-type]
-                titles.append(doc.payee.name)  # type: ignore[union-attr]
-    if not ids and (alias := role_alias(message)) is not None and not any(rx.search(references.spoken(message)) for rx, _ in KINDS):
+    async def _payee(self, low: str, out: _Named) -> None:
+        """Кто назван: точно или с опечаткой — по справочнику; с двумя опечатками — только среди получателей неподписанных;
+        «арендодателю» — по метке. Слова модели принимаются, только если они есть в просьбе."""
+        ctx = self.ctx
         try:
-            rows = [m.counterparty for m in await ctx.gw.search_counterparties(alias)]
+            book = await ctx.gw.directory()
+        except BankError:
+            book = []
+        waiting = {d.payee.id: d for d in self.pool if d.payee is not None}
+        found = [m for m in payees.mentions(low, book) if not _is_kind_word(low[m.start : m.end])]
+        ids = {cp.id for m in found for cp in m.cps}
+        titles = [m.cps[0].name for m in found if m.cps]
+        if not ids:
+            for doc in waiting.values():
+                if _looks_like(low, doc.payee.name):  # type: ignore[union-attr]
+                    ids.add(doc.payee.id)  # type: ignore[union-attr, arg-type]
+                    titles.append(doc.payee.name)  # type: ignore[union-attr]
+        if not ids and (alias := role_alias(low)) is not None and not any(rx.search(low) for rx, _ in KINDS):
+            ids, titles = await self._found(alias, 0.0)
+        if not ids and self.args.counterparty_query:
+            query = ctx.labeler.unmask_text(self.args.counterparty_query)
+            words = [w for w in re.findall(r"[а-яё]{4,}", query.lower()) if not _is_kind_word(w)]
+            if any(_looks_like(low, w) for w in words):
+                ids, titles = await self._found(query, 0.85)
+        for doc in waiting.values():
+            ctx.labeler.register_counterparty(doc.payee.name, doc.payee.unp, doc.payee.iban)  # type: ignore[union-attr]
+        out.payee_said, out.ids = bool(ids), ids
+        out.by_payee = [d for d in self.pool if d.payee is not None and d.payee.id in ids]
+        out.title = clean_party_name(titles[0])[0] if titles else ""
+
+    async def _found(self, query: str, score: float) -> tuple[set[str], list[str]]:
+        try:
+            rows = [m.counterparty for m in await self.ctx.gw.search_counterparties(query) if m.score >= score]
         except BankError:
             rows = []
-        ids = {cp.id for cp in rows}
-        titles = [cp.name for cp in rows]
-    if not ids and args.counterparty_query:
-        query = ctx.labeler.unmask_text(args.counterparty_query)
-        words = [w for w in re.findall(r"[а-яё]{4,}", query.lower()) if not _is_kind_word(w)]
-        if any(_looks_like(message, w) for w in words):
-            try:
-                rows = [m.counterparty for m in await ctx.gw.search_counterparties(query) if m.score >= 0.85]
-            except BankError:
-                rows = []
-            ids = {cp.id for cp in rows}
-            titles = [cp.name for cp in rows]
-    for doc in waiting.values():
-        ctx.labeler.register_counterparty(doc.payee.name, doc.payee.unp, doc.payee.iban)  # type: ignore[union-attr]
-    docs = [d for d in unsigned if d.payee is not None and d.payee.id in ids]
-    return _Named(bool(ids), ids, docs, clean_party_name(titles[0])[0] if titles else "")
+        return {cp.id for cp in rows}, [cp.name for cp in rows]
+
+    def _unnamed(self, low: str) -> Target | OpResult | None:
+        """Ничего не названо: отказ от карточки — она; «его» — документ, о котором речь; дальше — единственный или вопрос."""
+        view = self.ctx.session
+        refused = next((d for d in self.pool if d.id == view.refused), None)
+        if refused is not None:
+            return Target([refused], self.ev, refused=True)
+        focus = next((d for d in self.docs if d.id == view.last_document_id), None)
+        if THEM_RE.search(low) and len(view.prepared) > 1:
+            mine = [d for d in self.pool if d.id in view.prepared]
+            if mine:
+                return Target(mine, self.ev)  # «убери их» сразу после двух карточек
+        if THIS_RE.search(low) and focus is not None:
+            if focus.status in EDITABLE_STATUSES or not self.pool:
+                return Target([focus], self.ev)
+            return self._ask(self.pool, "done", number=focus.number, status=_status(focus))
+        fresh = next((d for d in self.pool if d.id == view.just_prepared), None)
+        if fresh is not None:
+            return Target([fresh], self.ev)
+        if not self.pool:
+            return None
+        if focus is not None and focus.status not in EDITABLE_STATUSES and focus.id in view.drafts:
+            return self._ask(self.pool, "done", number=focus.number, status=_status(focus))
+        return Target(self.pool[:1], self.ev) if len(self.pool) == 1 else self._ask(self.pool, "several")
+
+    def _ask(self, rows: list[Document], why: str, **values: str) -> OpResult:
+        ctx = self.ctx
+        unique = list({d.id: d for d in rows}.values())[:ROWS]
+        for d in unique:
+            if d.payee is not None:
+                ctx.labeler.register_counterparty(d.payee.name, d.payee.unp, d.payee.iban)
+        ctx.session.cancel_offer[:] = [d.id for d in rows]
+        options = [option(d, n) for n, d in enumerate(unique, start=1)]
+        options.append(Option(id="other", label=texts.t("clarify.other"), payload={"action": "other"}))
+        question = texts.t(f"clarify.cancel.{why}", **values)
+        return OpResult(
+            status="clarification", brief=question,
+            clarification=Clarification(topic="reference", question=question, reason=texts.t("clarify.cancel.why"), options=options,
+                                        operation="cancel_document"),
+        )  # fmt: skip
 
 
 def _is_kind_word(words: str) -> bool:
     low = references.spoken(words)
-    return any(rx.search(low) for rx, _ in KINDS) or bool(PAYMENT_WORD_RE.search(low))
+    return any(rx.search(low) for rx, _ in KINDS) or bool(PAYMENT_WORD_RE.search(low)) or bool(REQUEST_WORD_RE.search(low))
 
 
 def _looks_like(message: str, name: str) -> bool:
@@ -202,47 +346,24 @@ def _looks_like(message: str, name: str) -> bool:
     return any(w[0] == p[0] and SequenceMatcher(None, w, p).ratio() >= 0.8 for w in words if not _is_kind_word(w) for p in parts)
 
 
-def _unnamed(ctx: OpContext, low: str, docs: list[Document], unsigned: list[Document], ev: str | None) -> tuple[Document, str | None] | OpResult | None:
-    """Ничего не названо: «его» — документ, о котором речь; сразу после карточки — он же; дальше — единственный или вопрос."""
-    view = ctx.session
-    focus = next((d for d in docs if d.id == view.last_document_id), None)
-    if THIS_RE.search(low) and focus is not None:
-        if focus.status in EDITABLE_STATUSES or not unsigned:
-            return focus, ev
-        return _ask(ctx, unsigned, "done", number=focus.number, status=_status(focus))
-    fresh = next((d for d in unsigned if d.id == view.just_prepared), None)
-    if fresh is not None:
-        return fresh, ev
-    if not unsigned:
-        return None
-    if focus is not None and focus.status not in EDITABLE_STATUSES and focus.id in view.drafts:
-        return _ask(ctx, unsigned, "done", number=focus.number, status=_status(focus))
-    return (unsigned[0], ev) if len(unsigned) == 1 else _ask(ctx, unsigned, "several")
-
-
 def _status(doc: Document) -> str:
     return texts.t_or(f"doc_status.{doc.status.value}.label", doc.status.value).lower()
 
 
-def option(doc: Document, n: int) -> Option:
-    """«№ 164 — 1 120,00 BYN, ООО „ТехноИнструмент“», подсказкой — вид и дата."""
-    payee = clean_party_name(doc.payee.name)[0] if doc.payee is not None else ""
+def row(doc: Document) -> str:
+    """«№ 164 — 1 120,00 BYN, ООО „ТехноИнструмент“»."""
+    to_others = doc.type in ("payment_order", "payment_schedule", "payment_template", "counterparty_card", "invoice_issue")
+    payee = clean_party_name(doc.payee.name)[0] if doc.payee is not None and (to_others or not doc.title) else ""
     what = [format_money(doc.amount, doc.currency) if doc.amount is not None else "", payee or (doc.title or "")]
-    label = " — ".join(x for x in (f"№ {doc.number}", ", ".join(x for x in what if x)) if x)
+    return " — ".join(x for x in (f"№ {doc.number}", ", ".join(x for x in what if x)) if x)
+
+
+def option(doc: Document, n: int) -> Option:
+    """Вариант вопроса, подсказкой — вид и дата."""
     hint = ", ".join(x for x in (doc.title or "", format_date(doc.created_at.date())) if x)
-    return Option(id=f"o{n}", label=label, hint=hint, payload={"document_id": doc.id})
+    return Option(id=f"o{n}", label=row(doc), hint=hint, payload={"document_id": doc.id})
 
 
-def _ask(ctx: OpContext, rows: list[Document], why: str, **values: str) -> OpResult:
-    unique = list({d.id: d for d in rows}.values())[:ROWS]
-    for d in unique:
-        if d.payee is not None:
-            ctx.labeler.register_counterparty(d.payee.name, d.payee.unp, d.payee.iban)
-    options = [option(d, n) for n, d in enumerate(unique, start=1)]
-    options.append(Option(id="other", label=texts.t("clarify.other"), payload={"action": "other"}))
-    question = texts.t(f"clarify.cancel.{why}", **values)
-    return OpResult(
-        status="clarification", brief=question,
-        clarification=Clarification(topic="reference", question=question, reason=texts.t("clarify.cancel.why"), options=options,
-                                    operation="cancel_document"),
-    )  # fmt: skip
+def kind_words(doc: Any) -> str:
+    """Как ещё называют документ этого вида — регулярное выражение (для отказа «не надо мне депозит»)."""
+    return "|".join(rf"[а-я]*(?:{rx.pattern})[а-я]*" for rx, types in KINDS if doc.type in types)
