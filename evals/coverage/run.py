@@ -570,8 +570,9 @@ def main(argv: list[str] | None = None) -> int:
         again = ("stopped", "unbuilt", *(grid.RED if args.redo_red else ()))
         done = {(r["cell"], int(r.get("variant") or 0)) for r in load(args.round) if r["outcome"] not in again}
         jobs = [j for j in jobs if (j.cell, j.variant) not in done]
-    elif path.exists():
-        path.unlink()  # запись прошлого прогона с этим именем: новый круг пишется с начала
+    elif path.exists() and path.stat().st_size:
+        # записанный круг стоил времени, а живой — денег: молча его не затираем
+        p.error(f"круг {args.round} уже записан ({len(load(args.round))} клеток): --resume продолжит его, новый круг — под другим именем")
     started = datetime.now().astimezone()
     share = (Decimal(args.max_usd) / max(1, args.workers)).quantize(Decimal("0.01"))
     counts: dict[str, int] = {}
