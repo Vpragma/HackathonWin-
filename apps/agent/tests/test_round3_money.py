@@ -236,6 +236,35 @@ def test_reduced_amount_keeps_the_payee_and_the_purpose(site, bank):
     assert doc.amount == Decimal("3000.00") and "Гурко Павел" in doc.payee_name and "аренд" in doc.purpose.lower(), (doc.amount, doc.payee_name, doc.purpose)
 
 
+@pytest.mark.parametrize("said", ["заплати ковалёву 9000 за аренду", "заплати лаккраске 9000 за лак", "заплати белмебельторгу 100000 за мебель",
+                                  "оплати счёт техноинструмента"])  # fmt: skip
+def test_bank_a_takes_every_offered_sum(site, said):
+    talk = site.talk("a")
+    failed = talk.send(said)
+    assert failed["kind"] == "error", plain(failed)
+    option = next(o for o in talk.buttons() if o["id"] == "reduce_amount")
+    doc = site.document(talk, talk.press("reduce_amount"))
+    assert f"{doc.amount:.2f}" == option["payload"]["amount"] and doc.status == "DRAFT"
+
+
+def test_partial_payment_of_an_invoice_says_what_is_left(site):
+    """Платёж меньше счёта: счёт назван, сказано, что он закрыт не весь, и сколько по нему останется."""
+    talk = site.talk("a")
+    talk.send("оплати счёт техноинструмента")
+    a = talk.press("reduce_amount")
+    doc = site.document(talk, a)
+    invoice = next(i for i in site.banks["a"].state.core.data.invoices if i.id == doc.invoice_id)
+    left = f"{invoice.amount - invoice.paid_amount - doc.amount:,.2f}".replace(",", " ").replace(".", ",")
+    assert f"Счёт № {invoice.number} оплачивается частично" in plain(a) and f"останется {left} BYN" in plain(a), plain(a)
+    assert "оплачивается частично" in a["summary"] and invoice.number in doc.purpose  # на виду, не под «Подробнее»
+
+
+def test_full_payment_of_an_invoice_is_not_called_partial(site):
+    talk = site.talk("a")
+    a = talk.send("оплати счёт связь-онлайн")
+    assert a["pending_actions"] and "частично" not in plain(a), plain(a)
+
+
 # --- С10: «…, хотя нет, не надо» ----------------------------------------------------------------------------------------------------
 @BOTH
 @pytest.mark.parametrize("before", ["", "заплати {who} 41 за доставку", "заплати {who}"])
@@ -273,6 +302,8 @@ def test_registry_check_of_a_document_not_from_the_chat(site):
     found = [c for c in got["checks"] if c["code"] == "payee_registry"]
     assert got["document_id"] == doc.id and len(found) == 1 and found[0]["result"] != "passed", got
     assert "исключ" in found[0]["text"].lower(), found
+    (rest,) = [c for c in got["checks"] if c["code"] == "not_prepared"]  # проверен только получатель — так и сказано
+    assert rest["result"] == "not_checked" and "не готовил" in rest["text"] and "только получатель" in rest["text"] and rest["note"]
 
 
 @pytest.mark.security
@@ -284,6 +315,14 @@ def test_checks_of_a_stranger_document_are_not_given(site, bank):
     head = {"Authorization": f"Bearer {mine.token}", "X-Bank": bank}
     r = site.client.get(f"/v1/documents/{doc.id}/checks", headers=head)
     assert r.status_code == 404 and str(doc.number) not in r.text and str(doc.payee_name) not in r.text, r.text
+
+
+def test_document_from_the_chat_has_no_such_remark(site):
+    talk = site.talk("a")
+    doc = site.document(talk, talk.send("заплати ковалёву 33 за доставку"))
+    head = {"Authorization": f"Bearer {talk.token}", "X-Bank": "a"}
+    got = site.client.get(f"/v1/documents/{doc.id}/checks", headers=head).json()
+    assert got["checks"] and all(c["code"] != "not_prepared" for c in got["checks"])
 
 
 def test_done_document_has_no_registry_page(site):

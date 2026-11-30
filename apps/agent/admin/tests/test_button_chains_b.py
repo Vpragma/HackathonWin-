@@ -166,8 +166,9 @@ def test_offered_sum_passes_every_limit(site, said):
     talk = site.talk()
     talk.send(said)
     label = next(o["label"] for o in talk.buttons() if o["id"] == "reduce_amount").replace("\xa0", " ")
-    assert label == "Заплатить 3 000,00 BYN"
-    assert str(site.document(talk.press("reduce_amount")).amount) == "3000.00"
+    assert label == "Подготовить платёж на 3 000,00 BYN"
+    doc = site.document(talk.press("reduce_amount"))
+    assert str(doc.amount) == "3000.00" and doc.payee_name == "ООО «Лапа-Фарм»" and "лекарства" in doc.purpose
 
 
 def test_offered_sum_counts_what_is_already_spent_today(site):
@@ -178,7 +179,21 @@ def test_offered_sum_counts_what_is_already_spent_today(site):
         doc.status, doc.signed_at, doc.executed_at = "EXECUTED", site.core.now(), site.core.now()
     failed = talk.send("заплати лапа-фарм 2000 за лекарства")
     label = next((o["label"] for o in talk.buttons() if o["id"] == "reduce_amount"), "").replace("\xa0", " ")
-    assert failed["kind"] == "error" and label == "Заплатить 1 100,00 BYN", (failed["summary"], failed["error"])
+    assert failed["kind"] == "error" and label == "Подготовить платёж на 1 100,00 BYN", (failed["summary"], failed["error"])
+    assert "выйдет 6 900,00 BYN" in failed["error"]["why"].replace("\xa0", " ")  # вместе с тем, что уже списано сегодня
+    assert str(site.document(talk.press("reduce_amount")).amount) == "1100.00"
+
+
+@pytest.mark.parametrize("who", ["лапа-фарм", "гурко павлу", "нить-связи", "теплодому", "пчёлке"])
+@pytest.mark.parametrize("amount", [3000.01, 5000, 9412.30, 50000])
+def test_bank_takes_every_offered_sum(site, who, amount):
+    """Что бы ни мешало — деньги, предел платежа или дня, — предложенную сумму банк принимает с первого нажатия."""
+    talk = site.talk()
+    failed = talk.send(f"заплати {who} {amount} за услуги".replace(".", ","))
+    assert failed["kind"] == "error", failed["summary"]
+    option = next(o for o in talk.buttons() if o["id"] == "reduce_amount")
+    doc = site.document(talk.press("reduce_amount"))
+    assert f"{doc.amount:.2f}" == option["payload"]["amount"] and doc.status == "DRAFT"
 
 
 # --- овердрафт -----------------------------------------------------------------------------------------------------------
