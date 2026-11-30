@@ -427,6 +427,8 @@ def _sheet(me: Me) -> Deed:
     """Ведомость: таблица из двух строк по справочнику клиента, человек прикладывает её к просьбе."""
     from evals.coverage import attachments
 
+    if me.ctx.client.id == "guest":
+        raise Skip("гостю таблицу приложить нельзя: сайт говорит об этом до отправки")
     rows = [(me.w.cps[me.real(p.id)], p, me.sum(20, 60)) for p in (me.a, me.b)]
     if any(not cp.unp for cp, _, _ in rows):
         raise Skip("у поставщика клиента нет УНП: строку ведомости не составить")

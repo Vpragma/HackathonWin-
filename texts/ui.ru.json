@@ -600,6 +600,7 @@
       "loan_interest": "Проценты на дату",
       "card": "Карта",
       "plan": "Пакет услуг",
+      "card_fee": "Обслуживание",
       "plan_fee": "Плата за пакет",
       "per_month": "{amount} в месяц",
       "certificate": "Справка",
@@ -1743,6 +1744,7 @@
       }
     },
     "analytics": {
+      "preset_all": "Вся аналитика",
       "by_category": "Расходы по категориям",
       "total": "Всего расходов",
       "empty": "За этот период расходов нет.",
@@ -1820,6 +1822,7 @@
       "preset": "Отбор из ответа помощника: {filter}",
       "preset_period": "с {from} по {to}",
       "preset_amount": "сумма {amount}",
+      "preset_category": "категория «{category}»",
       "preset_all": "Вся выписка",
       "preset_credit": "только поступления",
       "preset_debit": "только списания",

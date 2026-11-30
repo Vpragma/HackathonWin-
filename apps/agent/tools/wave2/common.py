@@ -18,6 +18,7 @@ from typing import Any
 from apps.agent import texts
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.payee_ref import payee_by_id
 from apps.agent.tools.periods import Period, all_time, is_all_time, resolve_period
 from apps.common.agent_response import Assumption, Check, Fact, Option
 from apps.common.bank import (
@@ -207,8 +208,9 @@ def amount_of(ctx: OpContext, raw: str | None, *, allow_zero: bool = False,
 async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) -> Counterparty | OpResult:
     """Получатель по id, метке или названию. Несколько похожих — вопрос с вариантами (Р-09), не угадываем."""
     value = ctx.session.resolved.get("counterparty_id") or raw or ctx.session.last_counterparty_id
+    sure = bool(ctx.session.resolved.get("counterparty_id")) or (bool(value) and not raw)  # точно номер, а не имя
     if ctx.session.reference is not None and not ctx.session.resolved.get("counterparty_id"):
-        value = ctx.session.reference[0]  # «выставь этим ребятам счёт»: получателя назвал человек ссылкой
+        value, sure = ctx.session.reference[0], True  # «выставь этим ребятам счёт»: получателя назвал человек ссылкой
     if not value and operation in ("issue_invoice", "reconcile_counterparty", "get_tariffs_and_limits"):
         from apps.agent.tools.ops.counterparty import named_in_message
 
@@ -237,7 +239,14 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
     if not value:
         return not_found("counterparty")
     value = ctx.labeler.unmask_text(str(value)).strip()
-    if not value.startswith("cp"):
+    known = ctx.session.known.get(value)
+    if known is not None:
+        value, sure = known[0].id, True
+    try:
+        cp = await payee_by_id(ctx.gw, value, requisites=sure)
+    except BankError as err:
+        return error(err)
+    if cp is None:
         matches = [m for m in await ctx.gw.search_counterparties(value) if m.score >= 0.85]
         if not matches or len(matches) > 1:
             # «Лакраска» от модели, «Савицкий» из двух: имя, названное в реплике, — в справочнике клиента
@@ -254,7 +263,13 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
             if not matches:
                 matches = (await look_up(ctx.gw, value, ctx.session.message or ""))[0]
         if not matches:
-            return not_found("counterparty", value)
+            # номер получателя, похожий на УНП или счёт: по реквизитам не нашёлся — спрашиваем банк по номеру
+            try:
+                cp = await payee_by_id(ctx.gw, value, requisites=True)
+            except BankError as err:
+                return error(err)
+            if cp is None:
+                return not_found("counterparty", value)
         if len(matches) > 1:
             # «савицкому алексею» при Савицком Олеге и Савицком Алексее — имя в словах человека решает (haiku-3,
             # H-440); как у поиска получателя для платежа (apps/agent/tools/payee_match.py, refine)
@@ -274,11 +289,11 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
             return OpResult(status="clarification", brief=question, clarification=Clarification(
                 topic="counterparty", question=question, reason=texts.t("clarify.counterparty.why"),
                 options=options, operation=operation))  # fmt: skip
-        value = matches[0].counterparty.id
-    try:
-        cp = await ctx.gw.get_counterparty(value)
-    except BankError as err:
-        return error(err)
+        if cp is None:
+            try:
+                cp = await ctx.gw.get_counterparty(matches[0].counterparty.id)
+            except BankError as err:
+                return error(err)
     ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
     ctx.session.last_counterparty_id = cp.id
     return cp
@@ -462,20 +477,23 @@ def rest_text(after: Decimal, currency: Currency | str = Currency.BYN, overdraft
                    balance_after=money(after, currency))  # fmt: skip
 
 
-def enough_check(ctx: OpContext, available: Decimal, required: Decimal, fact_ids: list[str], **values: Any) -> Check:
-    """«Денег хватает». С овердрафтом — о своих деньгах, а без него не обойтись — предупреждение: это деньги в долг."""
-    values |= {"available": money(available), "required": money(required)}
+def enough_check(ctx: OpContext, available: Decimal, required: Decimal, fact_ids: list[str], *,
+                 fee_known: bool = True, **values: Any) -> Check:  # fmt: skip
+    """«Денег хватает». С овердрафтом — о своих деньгах, а без него не обойтись — предупреждение: это деньги в долг.
+    Комиссию банк заранее не называет (`fee_known` — нет) — сравниваем без неё и так и говорим."""
+    values |= {"available": money(available), "required": money(required), "amount": money(required)}
+    tail = "" if fee_known else "_no_fee"
     if not ctx.overdraft:
-        return check("balance_with_fee", "passed", fact_ids, **values)
+        return check("balance_with_fee", f"passed{tail}", fact_ids, **values)
     own = max(own_money(ctx, available), Z)
     step, ev = ctx.step_id, ctx.gw.last_event_id
     f_own = ctx.facts.money(texts.label("own_available"), own, step=step, event=ev, source="calc")
     values["own"] = money(own)
     if own >= required:
-        return check("balance_with_fee", "passed_own", [*fact_ids, f_own.id], **values)
+        return check("balance_with_fee", f"passed_own{tail}", [*fact_ids, f_own.id], **values)
     f_loan = ctx.facts.money(texts.label("overdraft_take"), q(required - own), step=step, event=ev, source="calc")
     values["borrow"] = money(q(required - own))
-    return check("balance_with_fee", "warning_overdraft", [f_loan.id, f_own.id, *fact_ids], **values)
+    return check("balance_with_fee", f"warning_overdraft{tail}", [f_loan.id, f_own.id, *fact_ids], **values)
 
 
 def balance_text(after: Decimal, currency: Currency | str = Currency.BYN, *, amount: Decimal | None = None,

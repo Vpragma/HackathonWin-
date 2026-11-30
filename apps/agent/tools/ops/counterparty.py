@@ -142,7 +142,7 @@ def near_word(a: str, b: str) -> bool:
 def asks_requisites(text: str) -> bool:
     """Просят сами реквизиты: слово «реквизиты» или УНП вместе со счётом. «Какой УНП у …?» — обычный вопрос."""
     low = (text or "").lower().replace("і", "и").replace("ў", "у").replace("ё", "е")
-    if re.search(r"реквизит|рэквизит|rekvizit", low):
+    if re.search(r"реквизит|рэквизит|rekvizit|(?:bank|account|payment)\s+details|account\s+number|iban", low):
         return True
     return bool(re.search(r"(?<![а-я])унп(?![а-я])", low) and re.search(r"счет|рахун|iban", low))
 
@@ -284,6 +284,24 @@ def asked_for_payee(message: str | None, query: str) -> bool:
     return any(not said.lstrip().startswith(w) for w in words) or (len(said.split()) <= 2 and bool(words) and not query.islower())
 
 
+NOBODY_RE = re.compile(
+    r"(?:получател|контрагент|поставщик|пастаушчык|атрымальник|клиент|покупател|кліент|продавец|продавц|партн[её]р|подрядчик|исполнител|заказчик|арендодател|фирм|компани|организаци|магазин|"
+    r"кредит|счет|перевод|платеж|деньги|сумм|хочу|хотел|нужно|надо|здравствуй|привет|подскаж|сделай|пожалуйста|добры)\w*"
+)
+ROLE_OF_RE = re.compile(r"(?:поставщик|пастаушчык|продавц|продавец|исполнител|подрядчик|партн[её]р|клиент|покупател|фирм|компани|магазин)\w*\s+(?P<what>[а-яё]{4,}(?:\s+[а-яё]{4,})?)")
+
+
+def _nobody_named(message: str, query: str) -> bool:
+    """Запрос — слово дела («Получатель», «Кредит») или товар после него («поставщику фурнитуры»), а не имя."""
+    low = query.lower().replace("ё", "е").replace("і", "и").replace("ў", "у").strip(" .,!?«»\"")
+    if not low or re.search(r"\d{9}", query):
+        return False
+    if NOBODY_RE.fullmatch(low):
+        return True
+    said = message.lower().replace("ё", "е").replace("і", "и").replace("ў", "у")
+    return any(low[:5] == m.group("what")[:5] and query.lower() not in re.findall(r"[«\"]([^»\"]+)", said) for m in ROLE_OF_RE.finditer(said))
+
+
 async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpResult:
     result = OpResult(summary_key="answer")
     query = ctx.labeler.unmask_text(args.query).strip()
@@ -377,6 +395,8 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
     verbal = verbal or BARE_PAY_RE.fullmatch(query.lower())  # «просто 100 переведи»: имени в этих словах нет
     if not matches and not chosen and known is None and len(query) >= 6 and (len(query.split()) > 4 or verbal):
         return await _ask_whom(ctx, result)  # «заплати за свет»: имени нет — спросить, кому
+    if not matches and not chosen and known is None and _nobody_named(ctx.session.message or "", query):
+        return await _ask_whom(ctx, result)  # «поставщику фурнитуры», «получатель знакомый»: слово дела, а не имя
     if not matches and not chosen and known is None and 3 <= len(query) <= 5 and query.isalpha() and query.islower():
         return await _ask_whom(ctx, result)  # «такую же сумму за лак»: «лак» — предмет, а не имя
     if not matches and not chosen and known is None and len(query) >= 6:

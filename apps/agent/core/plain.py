@@ -308,6 +308,8 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
         return False
     if await _old_month(orch, run, low):
         return True
+    if await _clear_read(run, low):
+        return run.resume_call is None
     if hypo.do_it(run, low) or await hypo.answer(run, low):
         return False
     if await _accounts(orch, run, low):
@@ -375,6 +377,41 @@ def _noun(run: Run, noun: str) -> bool:
         options=options, operation="",
     )  # fmt: skip
     return True
+
+
+ISO_RE = re.compile(r"iso\s*-?\s*20022|исо\s*-?\s*20022|исо20022|pain\.?\s?001")
+NUMBER_SAID_RE = re.compile(r"(?:№|no|номер\w*|nomer\w*|нумар\w*)\s*(\d{1,12})")
+PAYEE_REQ_RE = re.compile(r"реквизит|рэквизит|rekvizit|расч[её]тн\w+\s+сч[её]т|(?:bank|account|payment)\s+details|account\s+number|номер\s+сч[её]та|(?<![а-я])унп(?![а-я])")
+OWN_REQ_RE = re.compile(r"(?<![а-я])(?:мо[ийяеюих]+|наш\w*|свои\w*|мае|маих|мои|мне\s+выстав\w*)(?![а-я])\s+(?:\S+\s+)?(?:реквизит|рэквизит|сч[её]т|унп)|(?<![a-z])my\s+(?:\w+\s+)?(?:bank|account)")
+
+
+async def _clear_read(run: Run, low: str) -> bool:
+    """Чтение, которое видно по словам и где модель промахивалась: файл ISO 20022 (а не новый платёж) и реквизиты получателя
+    (а не свои). Остальное читает модель."""
+    if ISO_RE.search(low) and not run.view.unsure_amount and not wishes.pay_clause(low):  # «заплати и выгрузи в ISO» — сначала документ
+        number = NUMBER_SAID_RE.search(low)
+        if number is not None:
+            _read(run, "export_payment_iso", {"number": number.group(1)})
+        elif run.session.last_draft_call is not None or run.session.last_document_id:
+            _read(run, "export_payment_iso", {})
+        else:
+            _say(run, "iso_which")
+        return True
+    if PAYEE_REQ_RE.search(low) and not OWN_REQ_RE.search(low) and not intent.user_amounts(run.message) and not intent.several_asks(run.raw_message or run.message):
+        from apps.agent.core import payees
+
+        if wishes.pay_clause(low) and not re.search(r"реквизит\w*\s+(?:для|получател)|подскаж|падкаж|скажи|details|нужны\s+реквизит", low):
+            return False
+        try:
+            found = {c.id: c for m in payees.mentions(run.message, await payees.book(run)) if payees.sure(run.message, m) for c in m.cps}
+            book = await payees.book(run)
+        except BankError:
+            return False
+        one = next(iter(found.values())) if len(found) == 1 else None
+        if one is not None and (not payees.twins(one, book) or payees.exact_said(run.message, one)):
+            _read(run, "find_counterparty", {"query": one.unp or one.name})
+            return True
+    return False
 
 
 OLD_MONTH_RE = re.compile(r"(?<![а-я])за\s+(?P<m>январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)[а-я]*(?:\s+(?P<y>20\d\d))?")

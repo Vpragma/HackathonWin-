@@ -516,6 +516,9 @@ class Precheck(Model):
     """Предпроверка платежа: ничего не создаёт. Комиссию, нехватку и лимиты считает банк, а не помощник."""
 
     fee: Money
+    fee_known: bool = Field(
+        default=True, description="False — банк комиссию заранее не называет: 0 в fee — не «бесплатно», а «неизвестно»"
+    )
     total_debit: Money = Field(description="Сумма + комиссия")
     account_id: str
     account_status: AccountStatus = "active"
