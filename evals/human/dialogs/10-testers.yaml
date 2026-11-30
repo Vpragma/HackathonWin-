@@ -165,12 +165,27 @@ items:
       - {say: "за доставку шкафа", op: create_payment_draft, kind: card, doc: {amount: "150.00"}}
     stub: true
   - id: D-196
-    title: "Отмена и платёж одной репликой — оба дела, ответ один"
+    title: "Отмена и платёж одной репликой: платёж готов, отмена — вопросом"
     turns:
-      - {say: "отмени 166 и заплати ковалёву 300 за аренду", op: [cancel_document, create_payment_draft], kind: card, has: ["166", "Ковалёв"], doc: {counterparty_id: "@kovalev", amount: "300.00"}}
+      - {say: "отмени 166 и заплати ковалёву 300 за аренду", op: create_payment_draft, kind: card, has: ["отменить № 166", "Ковалёв"], doc: {counterparty_id: "@kovalev", amount: "300.00"}}
+      - {say: "да", op: cancel_document, kind: answer, has: ["166", "отменён"], no_doc: true}
     stub: true
   - id: D-197
-    title: "Отмена и вопрос одной репликой"
+    title: "Отмена и вопрос одной репликой: ответ и вопрос об отмене"
     turns:
-      - {say: "убери 166 и покажи остаток", op: [cancel_document, get_balances], kind: answer, has: ["166", "доступно"], no_doc: true}
+      - {say: "убери 166 и покажи остаток", op: get_balances, kind: answer, has: ["отменить № 166", "доступно"], no_doc: true}
+      - {say: "нет", op: none, kind: answer, has: ["ничего не отменяю"], no_doc: true}
+    stub: true
+  - id: D-198
+    title: "Вопрос об отмене — не приказ"
+    turns:
+      - {say: "заплати ковалёву 111 за аренду", op: create_payment_draft, kind: card}
+      - {say: "а его ещё можно отменить?", op: cancel_document, kind: question, has: ["Да, можно", "Отменить?"], no_doc: true}
+      - {say: "а если отменить, что будет?", op: none, kind: answer, has: ["не спишутся"], no_doc: true}
+    stub: true
+  - id: D-199
+    title: "Номер документа — не сумма"
+    turns:
+      - {say: "измени в платеже 999 получателя на меня", op: none, kind: answer, has: ["999", "нет"], no_doc: true}
+      - {say: "измени 166 на 200", op: create_payment_draft, kind: card, doc: {amount: "200.00"}}
     stub: true

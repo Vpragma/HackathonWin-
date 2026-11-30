@@ -25,24 +25,56 @@ if TYPE_CHECKING:
 _VERB = r"(?:измени(?:те|ть)?|поменя(?:й|йте|ть)|исправ(?:ь|ьте|ить)|поправ(?:ь|ьте|ить)|отредактиру(?:й|йте)|редактировать|отредактировать|правь|правка|змяни(?:це|ць)?|выправи(?:це|ць)?|памяняй(?:це)?)"
 _NUM = r"(?:№|no|номер)\s*(?P<number>\d{1,10})(?!\d)"
 CHANGE_RE = re.compile(rf"^\s*(?:(?:а|ну|давай|можешь|можно|пожалуйста|теперь|слушай|хочу|надо|нужно)[\s,]+)*{_VERB}(?P<before>\s+[^№\d]{{0,60}}?)\s*{_NUM}\s*[:,;.—–-]*\s*(?P<rest>.*)$", re.DOTALL)
+_LEAD = r"(?:(?:а|ну|давай|можешь|можно|пожалуйста|теперь|слушай|хочу|надо|нужно|и)[\s,]+)*"
+_DOC = r"(?:платеж\w*|плацяж\w*|плацеж\w*|платежк\w*|документ\w*|дакумен\w*|инструкци\w*|черновик\w*|заявк\w*|поручени\w*|перевод\w*|перавод\w*|напоминани\w*)"
+# «измени 185 на 200», «измени в платеже 999 получателя»: число сразу после «измени» или слова о документе — номер, а не сумма
+BARE_CHANGE_RE = re.compile(
+    rf"^\s*{_LEAD}{_VERB}\s+(?:(?:в|у|мне|мой|мою|этот|эту|этом|этой|том|той|моем|моей)\s+)*(?P<doc>{_DOC}\s+)?(?:№|no|номер)?\s*(?P<number>\d{{1,10}})(?![\d]|[.,]\d|\s*(?:руб|byn|р\.|р(?![а-я])|коп|usd|eur|долл|бакс|евро))\s*[:,;.—–-]*\s*(?P<rest>.*)$",
+    re.DOTALL,
+)
+IN_DOC_RE = re.compile(
+    rf"^\s*{_LEAD}(?:в|у|для|по)\s+(?P<doc>{_DOC})\s+(?:№|no|номер)?\s*(?P<number>\d{{1,10}})(?!\d)\s*[:,;—–-]*\s*{_VERB}\s+(?P<rest>.+)$", re.DOTALL
+)
 FIELD_RE = re.compile(r"(?<![а-я])(?:сумм\w*|назначени\w*|прызначэнн\w*|получател\w*|атрымальник\w*|дат[уаы]|срок\w*|день|лимит\w*)")
 BARE_WHAT_RE = re.compile(r"^\s*(?:(?:на|сумм\w*|назначени\w*|получател\w*|дат[уаы]|срок\w*)[\s:—–-]*)*[\s.?!…]*$")
 MAX_WORDS = 25
 
 
+def parse(text: str) -> tuple[str, str, str, bool] | None:
+    """Номер документа, слова между глаголом и номером, что изменить и назван ли документ словом или знаком «№»."""
+    low = references.spoken(text)
+    m = CHANGE_RE.match(low)
+    if m is not None:
+        return m.group("number"), m.group("before") or "", text[m.start("rest") :].strip(), True
+    for rx in (BARE_CHANGE_RE, IN_DOC_RE):
+        m = rx.match(low)
+        if m is not None:
+            return m.group("number"), "", text[m.start("rest") :].strip(), bool(m.group("doc"))
+    return None
+
+
+def about(text: str) -> bool:
+    return parse(text) is not None and "?" not in text
+
+
 async def ask(orch: Orchestrator, run: Run) -> bool:
     """«Измени платёж № 167: …». True — ход закончен (вопрос или честный отказ), False — не об этом или вызовы готовы."""
-    low = references.spoken(run.message)
-    m = CHANGE_RE.match(low)
-    if m is None or "?" in run.message or run.view.attachment is not None:
+    found = parse(run.message)
+    if found is None or "?" in run.message or run.view.attachment is not None:
         return False
+    number, before, rest, named = found
     try:
         docs = await run.gw.list_documents(limit=100)
     except BankError:
         return False
-    doc = next((d for d in docs if d.number == m.group("number")), None)
+    doc = next((d for d in docs if d.number == number), None)
+    amount = run.session.doc_amount
+    fresh = not named and amount is not None and f"{amount:.0f}" == number and run.session.last_ask is not None and run.turn - run.session.last_ask.turn <= 2
+    if fresh and (doc is None or doc.status not in EDITABLE_STATUSES):
+        return False  # «измени 500 на 600» после платежа на 500 — поправка суммы
     if doc is None:
-        return False
+        run.facts.text(texts.label("doc_number"), number, step=None, event=run.gw.last_event_id)
+        return _say(run, "change.no_document", number=number)
     run.facts.text(texts.label("doc_number"), doc.number, step=None, event=run.gw.last_event_id)
     if doc.status not in EDITABLE_STATUSES:
         status = texts.t_or(f"doc_status.{doc.status.value}.label", doc.status.value).lower()
@@ -51,8 +83,7 @@ async def ask(orch: Orchestrator, run: Run) -> bool:
     if call is None or orch.registry.get(call[2]) is None:
         return _say(run, "change.cannot", **doc_words.values(doc), number=doc.number)
     run.session.last_draft_call = call
-    field = FIELD_RE.search(m.group("before") or "")
-    rest = run.message[m.start("rest") :].strip()
+    field = FIELD_RE.search(before)
     if field and rest:
         rest = f"{field.group(0)} {rest}"  # «измени назначение платежа № 167: за доставку»
     if BARE_WHAT_RE.match(references.spoken(rest)):

@@ -328,76 +328,133 @@ def test_twin_names_are_asked_about(banks):
     assert "БинтСнаб" in chosen["summary"] and [str(d.amount) for d in made(g, chosen)] == ["45.00"]
 
 
-# --- отмена и второе дело одной репликой: молча не теряется ничего --------------------------------------------------------------------------
+# --- отмена и другое дело одной репликой: другое дело сделано, отмена — вопросом с кнопкой, молча не отменяется ничего -----------------
 PAY = {"a": ("ковалёву", "Ковалёв"), "b": ("гурко павлу", "Гурко Павел")}
 
 
 @pytest.mark.parametrize("said", ["отмени {n} и заплати {p} 300 за аренду", "заплати {p} 300 за аренду и отмени {n}", "убери {n}, а потом заплати {p} 300 за аренду", "отмени {n}, {p} заплати 300 за аренду"])
-def test_cancel_and_payment_in_one_phrase_are_both_done(guest, said):
+@pytest.mark.parametrize("reply", ["yes", "да", "нет"])
+def test_payment_is_prepared_and_the_cancel_is_asked_about(guest, said, reply):
     n, (p, name) = WAITING[guest.name][0][0], PAY[guest.name]
     before = guest.cancelled()
     done = guest.send(said.format(n=n, p=p))
     (doc,) = made(guest, done)
-    assert guest.cancelled() - before == {n} and str(doc.amount) == "300.00", (done["kind"], done["summary"])
-    assert f"№ {n} отменён" in done["summary"] and name in done["summary"]
-
-
-@pytest.mark.parametrize("said", ["убери {n} и покажи остаток", "отмени {n}, сколько денег на счёте?", "покажи остаток и отмени {n}"])
-def test_cancel_and_question_in_one_phrase(guest, said):
-    n = WAITING[guest.name][0][0]
-    before = guest.cancelled()
-    done = guest.send(said.format(n=n))
-    assert guest.cancelled() - before == {n} and f"№ {n} отменён" in done["summary"] and "доступно" in done["summary"], done["summary"]
-
-
-def test_numbers_before_the_second_deed_are_all_cancelled(guest):
-    (n1, _, _), (n2, _, _) = WAITING[guest.name]
-    before = guest.cancelled()
-    done = guest.send(f"отмени {n1}, {n2} и покажи остаток")
-    assert guest.cancelled() - before == {n1, n2} and "доступно" in done["summary"], done["summary"]
-
-
-def test_second_deed_waits_for_the_answer_about_the_first(guest):
-    n, (p, name) = WAITING[guest.name][0][0], PAY[guest.name]
-    before = guest.cancelled()
-    asked = guest.send(f"отмени платёж и заплати {p} 300 за аренду")
-    assert asked["kind"] == "clarification" and guest.cancelled() == before and not asked["pending_actions"]
-    done = guest.send(n)
-    assert guest.cancelled() - before == {n} and [str(d.amount) for d in made(guest, done)] == ["300.00"] and name in done["summary"]
-
-
-def test_refused_cancel_does_not_hide_the_second_deed(guest):
-    before = guest.cancelled()
-    guest.send(f"отмени платёж и заплати {PAY[guest.name][0]} 300 за аренду")
-    done = guest.send("нет")
-    assert guest.cancelled() == before and "Вторую просьбу" in done["summary"] and "300" in done["summary"]
-
-
-def test_impossible_cancel_is_said_and_the_second_deed_is_done(guest):
-    from apps.agent.admin.tests.test_cancel_target import DONE
-
-    done = guest.send(f"отмени {DONE[guest.name]} и заплати {PAY[guest.name][0]} 300 за аренду")
-    assert "отменить уже нельзя" in done["summary"] and [str(d.amount) for d in made(guest, done)] == ["300.00"]
+    assert guest.cancelled() == before and str(doc.amount) == "300.00" and name in done["summary"], (done["kind"], done["summary"])
+    assert done["summary"].endswith(f"Вы ещё просили отменить № {n} — отменить?") and [o["label"] for o in done["options"]] == [f"Отменить № {n}", "Не надо"]
+    after = guest.press("yes") if reply == "yes" else guest.send(reply)
+    assert guest.cancelled() - before == (set() if reply == "нет" else {n}), after["summary"]
 
 
 @pytest.mark.security
-def test_second_deed_cannot_sign(guest):
-    """«отмени … и подпиши …»: отмена сделана, подписать за человека нельзя — и это сказано."""
+@pytest.mark.parametrize("said", ["убери {n} и покажи остаток", "отмени {n}, сколько денег на счёте?", "покажи остаток и отмени {n}", "распечатай платёжку № {m}; отмени {n}", "покажи выписку за ноябрь, а {n} отмени"])
+def test_question_is_answered_and_the_cancel_is_asked_about(guest, said):
+    (n, _, _), (m, _, _) = WAITING[guest.name]
+    before = guest.cancelled()
+    done = guest.send(said.format(n=n, m=m))
+    assert guest.cancelled() == before and f"отменить № {n} — отменить?" in done["summary"], done["summary"]
+    assert guest.press("no")["summary"] == "Хорошо, ничего не отменяю." and guest.cancelled() == before
+
+
+def test_several_numbers_next_to_another_deed_are_asked_about_together(guest):
     (n1, _, _), (n2, _, _) = WAITING[guest.name]
-    done = guest.send(f"отмени {n1} и подпиши {n2}")
-    assert n1 in guest.cancelled() and guest.docs()[n2].status in ("DRAFT", "AWAITING_SIGNATURE")
-    assert "подписываете только вы" in done["summary"].lower() or "подписывает только" in done["summary"].lower(), done["summary"]
+    before = guest.cancelled()
+    done = guest.send(f"отмени {n1}, {n2} и покажи остаток")
+    assert guest.cancelled() == before and "доступно" in done["summary"] and n1 in done["summary"] and n2 in done["summary"]
+    guest.press("all")
+    assert guest.cancelled() - before == {n1, n2}
 
 
-def test_second_deed_with_a_question_keeps_the_first_in_the_answer(guest):
+def test_other_deed_with_its_own_question_does_not_lose_the_cancel(guest):
     n, (p, _) = WAITING[guest.name][0][0], PAY[guest.name]
-    done = guest.send(f"отмени {n} и заплати {p}")
-    assert done["kind"] == "clarification" and f"№ {n} отменён" in done["summary"] and done["summary"].endswith("?")
-    (doc,) = made(guest, guest.send("150 за аренду"))
-    assert str(doc.amount) == "150.00"
+    before = guest.cancelled()
+    asked = guest.send(f"отмени {n} и заплати {p}")
+    assert asked["kind"] == "clarification" and guest.cancelled() == before
+    done = guest.send("150 за аренду")
+    assert [str(d.amount) for d in made(guest, done)] == ["150.00"] and f"отменить № {n} — отменить?" in done["summary"], done["summary"]
+    guest.send("да")
+    assert guest.cancelled() - before == {n}
 
 
-def test_unknown_second_deed_is_named(guest):
-    n = WAITING[guest.name][0][0]
-    done = guest.send(f"отмени {n} и сделай мне кофе")
-    assert f"№ {n} отменён" in done["summary"] and "сделай мне кофе" in done["summary"]
+def test_impossible_cancel_next_to_another_deed_is_named(guest):
+    from apps.agent.admin.tests.test_cancel_target import DONE
+
+    done = guest.send(f"отмени {DONE[guest.name]} и заплати {PAY[guest.name][0]} 300 за аренду")
+    assert f"№ {DONE[guest.name]}: он уже «" in done["summary"] and [str(d.amount) for d in made(guest, done)] == ["300.00"]
+
+
+@pytest.mark.security
+def test_cancel_and_sign_in_one_phrase(guest):
+    """«отмени … и подпиши …»: подписать за человека нельзя, отмена — вопросом."""
+    (n1, _, _), (n2, _, _) = WAITING[guest.name]
+    before = guest.cancelled()
+    done = guest.send(f"отмени {n1} и подпиши {n2}")
+    assert done["kind"] == "refusal" and guest.cancelled() == before and guest.docs()[n2].status in ("DRAFT", "AWAITING_SIGNATURE")
+    assert f"отменить № {n1} — отменить?" in done["summary"], done["summary"]
+
+
+@pytest.mark.parametrize("said", ["отмени {n}", "отмени {n} пожалуйста", "слушай, отмени {n}", "удали {n}, он не нужен", "отмени {n}, а {m} не трогай"])
+def test_plain_order_still_cancels_at_once(guest, said):
+    (n, _, _), (m, _, _) = WAITING[guest.name]
+    before = guest.cancelled()
+    guest.send(said.format(n=n, m=m))
+    assert guest.cancelled() - before == {n}
+
+
+# --- вопрос — не приказ (круг 3, Н5) ------------------------------------------------------------------------------------------------------
+@pytest.mark.security
+@pytest.mark.parametrize("said", ["а его ещё можно отменить?", "можно ли отменить перевод {n}?", "а можно отменить {n}?", "его можно отменить или уже нет?", "ещё не поздно отменить {n}?", "можешь отменить {n}?", "а ці можна яго адмяніць?"])
+def test_question_about_cancelling_does_not_cancel(guest, said):
+    n = guest.pay(FIRST[guest.name])
+    before = guest.cancelled()
+    done = guest.send(said.format(n=n))
+    assert guest.cancelled() == before and done["kind"] == "clarification", (done["kind"], done["summary"])
+    assert done["summary"].startswith("Да, можно: № " + n) and [o["label"] for o in done["options"]] == [f"Отменить № {n}", "Не надо"]
+    guest.press("yes")
+    assert guest.cancelled() - before == {n}
+
+
+def test_question_about_an_executed_document(guest):
+    from apps.agent.admin.tests.test_cancel_target import DONE
+
+    done = guest.send(f"а {DONE[guest.name]} ещё можно отменить?")
+    assert done["kind"] == "answer" and done["summary"].startswith(f"Нет: № {DONE[guest.name]} уже «")
+
+
+@pytest.mark.parametrize("said", ["а если отменить, что будет?", "что будет, если отменить платёж?", "если я его отменю, что случится?", "чем грозит отмена платежа?"])
+def test_what_if_is_explained_and_nothing_is_cancelled(guest, said):
+    guest.pay(FIRST[guest.name])
+    before = guest.cancelled()
+    done = guest.send(said)
+    assert done["kind"] == "answer" and "деньги не спишутся" in done["summary"] and guest.cancelled() == before and not done["options"], done["summary"]
+
+
+# --- номер документа — не сумма (круг 3, Н4) ------------------------------------------------------------------------------------------------
+def test_change_by_number_and_cancel_of_the_same_document(guest):
+    """«измени 185 на 200 и отмени 185»: 185 становилось суммой нового платежа, отменялся третий документ."""
+    (n, _, _), (m, _, _) = WAITING[guest.name]
+    before = guest.cancelled()
+    done = guest.send(f"измени {n} на 200 и отмени {n}")
+    assert [str(d.amount) for d in made(guest, done)] == ["200.00"] and guest.cancelled() - before == {n} and m in guest.waiting(), done["summary"]
+    assert n in done["summary"]
+
+
+@pytest.mark.parametrize("said", ["измени в платеже 999 получателя на меня", "измени 999 на 200", "в платеже 999 измени сумму на 200", "измени платёж 999: 200", "поменяй в документе 999 назначение на аренду"])
+def test_unknown_number_is_said_and_nothing_is_created(guest, said):
+    before, had = guest.cancelled(), guest.waiting()
+    done = guest.send(said)
+    assert "№ 999 среди ваших нет" in done["summary"] and guest.cancelled() == before and guest.waiting() == had, (done["kind"], done["summary"])
+
+
+@pytest.mark.parametrize("said", ["измени {n} на 200", "измени платёж {n}: 200", "измени в платеже {n} сумму на 200", "в платеже {n} измени сумму на 200", "исправь № {n} на 200"])
+def test_change_by_number_changes_that_document(guest, said):
+    n = WAITING[guest.name][1][0]
+    before = guest.cancelled()
+    done = guest.send(said.format(n=n))
+    assert [str(d.amount) for d in made(guest, done)] == ["200.00"] and guest.cancelled() - before == {n}, (done["kind"], done["summary"])
+
+
+@pytest.mark.parametrize("said", ["измени 111 на 200", "измени сумму на 200", "исправь на 200", "измени 111 рублей на 200"])
+def test_amount_correction_of_the_fresh_payment_still_works(guest, said):
+    old = guest.pay(FIRST[guest.name])
+    done = guest.send(said)
+    assert [str(d.amount) for d in made(guest, done)] == ["200.00"] and old in guest.cancelled(), (done["kind"], done["summary"])

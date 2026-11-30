@@ -453,7 +453,9 @@ async def _clear_read(orch: Orchestrator, run: Run, low: str) -> bool:
         elif run.session.last_draft_call is not None or run.session.last_document_id:
             _read(run, "export_payment_iso", {})
         else:
-            _say(run, "iso_which")
+            from apps.agent.core import missing
+
+            await missing.which_payment(run, "export_payment_iso", texts.t("missing.iso"))
         return True
     if RECON_RE.search(low) and not intent.user_amounts(run.message) and run.allowed_drafts <= {"create_payment_draft", "schedule_payment"}:
         from apps.agent.core import payees
@@ -570,6 +572,10 @@ async def _accounts(orch: Orchestrator, run: Run, low: str) -> bool:
         return False
     if not wrong and not (new and not account):
         return False
+    if new and not wrong and not pays:
+        from apps.agent.core import missing
+
+        return missing.new_payee(run, text)  # названное запомнили, не хватает — спросили
     problems: list[str] = []
     if wrong:
         key = "account_short" if account.startswith("BY") else "account_foreign"

@@ -231,6 +231,30 @@ def _kept_amount(ctx: OpContext, amount: Decimal) -> Decimal:
 
 
 # --- получатель и счёт -----------------------------------------------------------------------------------------
+async def _usual(ctx: OpContext, operation: str) -> list[Option]:
+    """Варианты к вопросу «кому?»: кому уже выставляли счета, а для сверки — с кем рассчитываются чаще всего."""
+    from apps.agent.tools.ops.counterparty import option_for
+
+    if operation not in ("issue_invoice", "reconcile_counterparty"):
+        return []
+    try:
+        book = {c.id: c for c in await ctx.gw.directory()}
+        if operation == "issue_invoice":
+            invoices = await ctx.gw.list_invoices("outgoing")
+            recent = sorted(invoices, key=lambda i: i.issued_at, reverse=True)
+            ids = list(dict.fromkeys(i.counterparty_id for i in recent))
+        else:
+            ids = [c.id for c in sorted(book.values(), key=lambda c: -(c.payments_count or 0)) if c.payments_count]
+    except BankError:
+        return []
+    found = [book[i] for i in ids if i in book][:3]
+    for cp in found:
+        ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
+    options = [option_for(cp, n) for n, cp in enumerate(found, start=1)]
+    other = Option(id="other", label=texts.t("clarify.other"), payload={"action": "other"})
+    return [*options, other] if options else []
+
+
 async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) -> Counterparty | OpResult:
     """Получатель по id, метке или названию. Несколько похожих — вопрос с вариантами (Р-09), не угадываем."""
     value = ctx.session.resolved.get("counterparty_id") or raw or ctx.session.last_counterparty_id
@@ -250,8 +274,8 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
             # «выставь счёт на 300», «сверь расчёты»: кому и с кем — не сказано, это вопрос, а не «ничего не нашёл»
             question = texts.t(f"clarify.counterparty.question_{operation}")
             return OpResult(status="clarification", brief=question, clarification=Clarification(
-                topic="counterparty", question=question, reason=texts.t("clarify.counterparty.why"), options=[],
-                operation=operation))  # fmt: skip
+                topic="counterparty", question=question, reason=texts.t("clarify.counterparty.why_unsaid"),
+                options=await _usual(ctx, operation), operation=operation))  # fmt: skip
     if not value and operation in ("repeat_payment", "schedule_payment"):
         # «повтори, как в прошлый раз», а кому — не сказано: спросить, а не «ничего не нашёл» (круг 10)
         from apps.agent.tools.ops.counterparty import _ask_whom
