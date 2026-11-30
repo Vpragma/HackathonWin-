@@ -202,17 +202,23 @@
     width: var(--voice-slot);
   }
 
-  /* залитые кнопки — круги, а не овалы; середина — на одной линии со скрепкой */
+  /* высота нажатия — 44, а залитое — круг по ширине кнопки: поля сверху и снизу прозрачны */
   .composer__box:has(> .voice-button) > .voice-button,
   .composer__box:has(> .voice-button) > .composer__send {
     width: var(--voice-slot);
-    height: var(--voice-slot);
-    margin-block: calc((44px - var(--voice-slot)) / 2);
+    height: 44px;
+    border: solid transparent;
+    border-width: calc((44px - var(--voice-slot)) / 2) 0;
+    background-clip: padding-box !important; /* наведение и «слушаю» задают background целиком и сбросили бы его */
   }
 
   .voice-line {
     gap: 0 var(--space-2);
     padding-left: var(--space-3);
+  }
+
+  .voice-line .voice-line__stop {
+    min-height: 44px;
   }
 }
 
@@ -221,8 +227,8 @@
     --voice-slot: 36px;
   }
 
-  .composer__box:has(> .voice-button) > .composer__input {
-    padding-inline: 4px;
+  .composer__box:has(> .voice-button) > textarea.composer__input {
+    padding-inline: 2px;
   }
 }
 

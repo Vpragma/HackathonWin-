@@ -314,6 +314,7 @@ test("кнопка не уезжает из-под пальца: «стоп» т
     await listen(page);
     await page.waitForTimeout(300);
     const during = await box(stop(page));
+    if (mobile) expect(await stop(page).evaluate((el) => [el.clientWidth, el.clientHeight, getComputedStyle(el).backgroundClip]), `${name}: «стоп» — круг`).toEqual([40, 40, "padding-box"]);
     await hear(page, "заплати ковалёву");
     await page.waitForTimeout(200);
     const words = await box(stop(page));
@@ -324,8 +325,15 @@ test("кнопка не уезжает из-под пальца: «стоп» т
     }
     expect(go2.x, `${name}: «Отправить» правее микрофона`).toBeGreaterThanOrEqual(before.x + before.width - 1);
     if (mobile) {
-      // место для пальца и одна строка подсказки рядом с четырьмя кнопками
-      expect(Math.min(before.width, before.height), name).toBeGreaterThanOrEqual(40);
+      // место для пальца: каждая кнопка поля — не ниже 44 и не уже 40
+      for (const b of await page.locator(".composer__box").last().locator("button").all()) {
+        const size = (await b.boundingBox())!;
+        expect(Math.round(size.height), `${name}: ${await b.getAttribute("aria-label")}`).toBeGreaterThanOrEqual(44);
+        expect(Math.round(size.width), `${name}: ${await b.getAttribute("aria-label")}`).toBeGreaterThanOrEqual(40);
+      }
+      // залитая кнопка — круг
+      const round = await send(page).evaluate((el) => [el.clientWidth, el.clientHeight, getComputedStyle(el).backgroundClip]);
+      expect(round, name).toEqual([40, 40, "padding-box"]);
     }
     // надиктованное видно целиком: поле растёт, кнопки остаются у нижнего края
     await hear(page, "заплати ковалёву восемьсот рублей пятьдесят копеек за аренду помещения в ноябре по договору двенадцать");
