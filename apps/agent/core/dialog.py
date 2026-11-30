@@ -489,7 +489,9 @@ def match_answer(text: str, pending: Any) -> str | None:
         return None
     if intent.new_request(text, free_topic=True):
         return None  # «какие счета надо оплатить» — новый вопрос, а не вариант, похожий на него словом
-    named = references.named_in(text, [(o.id, o.label) for o in options])
+    # слово просьбы и валюта вариант не выбирают: «заплати лапа-фарм 100 BYN» — не налог «с зарплаты… 342,00 BYN»
+    words = re.sub(r"(?<![а-яa-z])(?:byn|руб\w*|бел\w*\s+руб\w*|р\.)(?![а-яa-z])", " ", intent.PAY_RE.sub(" ", low))
+    named = references.named_in(words, [(o.id, o.label) for o in options])
     return named[0] if len(named) == 1 else None
 
 

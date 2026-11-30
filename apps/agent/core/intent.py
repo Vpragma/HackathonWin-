@@ -320,6 +320,10 @@ def denies_payment(text: str) -> bool:
     return not any(MOVE_IMP.search(c) and pay_clause(c) for c in clauses(rest))
 
 
+# «прошу снять документ № 26110012 с оформления и закрыть его»
+DROP_DOC_RE = re.compile(r"(?<![а-я])(?:снять|снимите|сними|закрыть|закройте|закрой|зняць)\s+(?:\S+\s+){0,2}?(?:документ|черновик|плат[её]ж|поручени|заявк)\w*\s+(?:№|номер|no)\s*\d")
+
+
 def english_drafts(text: str) -> set[str]:
     """Просьбы по-английски: те же признаки по записи русскими словами дела. Вопрос и показ («show me», «how much») по
     широким признакам операций записи не открывают — только прямая просьба."""
@@ -335,7 +339,10 @@ def english_drafts(text: str) -> set[str]:
     more = wished(ru)
     if "create_loan_repayment" in more and not re.search(r"внести|погас|досрочно|заплат|сделать\s+плат", spoken(ru)):
         more = more - {"create_loan_repayment"}  # «when is my next loan payment due» — вопрос, а не платёж по кредиту
-    return out | more
+    out |= more
+    if "create_salary_payment" in out and not re.search(r"(?:выплатить|заплатить|перевести)\s+(?:\S+\s+){0,4}?(?:зарплат|работник)", spoken(ru)):
+        out.discard("create_salary_payment")  # «room for materials and payroll» — не просьба выплатить
+    return out
 
 
 def allowed_drafts(text: str, *, verbless: bool = True) -> set[str]:
@@ -349,7 +356,7 @@ def allowed_drafts(text: str, *, verbless: bool = True) -> set[str]:
         low = f"{low} {spoken(to_cyrillic(text.lower()))}"
     if payment_asked(text, verbless=verbless):
         allowed.add("create_payment_draft")
-    if CANCEL_RE.search(low):
+    if CANCEL_RE.search(low) or DROP_DOC_RE.search(low):
         allowed.add("cancel_document")
     if SEND_RE.search(low) and not SEND_OTHER_RE.search(low) and user_amounts(text):
         # «отправь Отделу ФСЗН 100 руб» — получатель и сумма названы: это просьба подготовить платёж
@@ -374,6 +381,8 @@ def allowed_drafts(text: str, *, verbless: bool = True) -> set[str]:
         allowed.discard("create_salary_payment")
     if "create_salary_payment" in asked:
         allowed.discard("repeat_payment")  # «зарплату, как в прошлом месяце» — выплата по ведомости, а не повтор платежа
+    if RAISE_OVERDRAFT_RE.search(low) and not re.search(r"кредит|крэдыт|займ|ссуд", low):
+        allowed.discard("create_credit_request")  # «поднимите овердрафт до 4 000» — лимит счёта, а не заявка на кредит
     if re.search(r"(?<![а-я])без\s+(?:\S+\s+){0,2}?(?:овердрафт|оверадрафт|кредит|заемн)", low) and "create_credit_request" not in asked:
         allowed.discard("create_credit_request")  # «сколько своих денег, без овердрафта» — не просьба о кредите
     if denies_payment(text):
@@ -390,7 +399,40 @@ def allowed_drafts(text: str, *, verbless: bool = True) -> set[str]:
         # сначала карточка нового получателя (операция 7); её, как и платёж, проверяет антимошенник (docs/15, 5)
         allowed.add("create_counterparty")
         allowed.add("create_payment_draft")
+    if len(text) > STORY_LEN and not english.is_english(text) and allowed - STORY_KEEP:
+        keep = STORY_KEEP | ({"create_counterparty"} if NEW_IBAN_RE.search(re.sub(r"\s+", "", text).upper()) else set())
+        allowed &= keep | _story_drafts(text)
     return allowed
+
+
+# длинная реплика — рассказ с просьбой внутри: «закупка, зарплата ребятам, аренда», «если нужны справки — скажите», «каждый
+# день смотрю» — не просьбы. Операцию записи открывает предложение, в котором просят
+STORY_LEN = 320
+STORY_KEEP = frozenset({"create_payment_draft", "manage_card", "handoff_to_operator"})
+RAISE_OVERDRAFT_RE = re.compile(
+    r"(?:подним|подня|повыс|увелич|уменьш|сниз|павялич|падня|збольш|зменш)\w*\s+(?:\S+\s+){0,3}?(?:овв?ердрафт|оверадрафт|ау?вердрафт)|"
+    r"(?:овв?ердрафт|оверадрафт|ау?вердрафт)\w*\s+(?:[^\s.!?]+\s+){0,6}?(?:подним|подня|повыс|увелич|уменьш|павялич|падня|збольш)"
+)
+STORY_ASK_RE = re.compile(
+    r"(?<![а-я])(?:хоч[уе]\w*|хотел\w*|хотим|хачу|хацел\w*|жадаю|желаю|нужн[аыо]?|нужен|надо|нада|трэба|треба|патрэб\w*|прошу|просим|просьба|пожалуйста|"
+    r"помог\w+|дапамаж\w*|давай(?:те)?|можете|можешь|можно|можна|сможете|можаце|решил[аи]?|собираюсь|планирую|пора|required|"
+    r"[а-я]{2,}(?:айте|яйте|ойте|ейте|уйте|ийте|ите|ьте|йце|ице|ьце)|"
+    r"(?:переведи|заплати|оплати|отправь|повтори|сделай|подготовь|оформи|закажи|выстави|поставь|отмени|убери|удали|открой|закрой|внеси|погаси|обменяй|купи|продай|"
+    r"создай|добавь|напомни|запомни|предупреди|перекинь|скинь|кинь|выпиши|подключи|отключи|подними|увеличь|смени|соедини|позови|передай))(?![а-я])"
+)
+STORY_OFFER_RE = re.compile(
+    r"^(?:(?:ну|и|а|но)[\s,]+)*(?:если|кали)\s+(?:(?:вам|вдруг|что|что-то|чего-то|еще|от|меня|для|этого|там|потом)\s+)*(?:будут\s+|будет\s+|буде\s+)?"
+    r"(?:нужн\w*|надо|понадоб\w*|потребу\w*|требу\w*|необходим\w*|не\s+хватает|спатрэб\w*|трэба)"
+)
+
+
+def _story_drafts(text: str) -> set[str]:
+    out: set[str] = set()
+    for sentence in re.split(r"(?<=[.!?…])\s+|\n+", text):
+        low = spoken(sentence).strip()
+        if low and not STORY_OFFER_RE.search(low) and STORY_ASK_RE.search(low):
+            out |= allowed_drafts(sentence[:STORY_LEN], verbless=False)
+    return out
 
 
 WHICH_BILLS_RE = re.compile(r"(?<![а-я])(?:какие|сколько|что|якия|кольки)\s+(?:\S+\s+){0,4}?(?:сч[её]т|рахун|плат[её]ж|оплат)")
@@ -746,10 +788,12 @@ def unsure_amount(text: str) -> Any | None:
 # --- ответ человека на заданный вопрос ------------------------------------------------------------------------
 # «не надо», «отмена», «передумал» посреди уточнения — запрос снимается, а не уходит в модель как новый
 STOP_RE = re.compile(
-    r"^(ладно[,\s]+)?(не\s+надо|не\s+нужно|отмена|отмени(ть|те)?|отбой|стоп|хватит|забудь|ничего|не\s+буду|потом|позже)"
+    r"^(?:(?:ладно|ну|да|ой|а|слушай|все|короче|блин|нет|не|уже)[,\s]+){0,3}(не\s+надо|не\s+нужно|отмена|отмени(ть|те)?|отбой|стоп|хватит|забудь(?:те)?|забей(?:те)?|проехали|"
+    r"не\s*важно|неважно|пофиг|фиг\s+с\s+ним|бог\s+с\s+ним|черт\s+с\s+ним|ладно\s+уже|не\s+хочу|не\s+стоит|брось(?:те)?|оставь(?:те)?|не\s+трэба|забудзь|ничего|не\s+буду|потом|позже)"
     r"(\s|[.!,]|$)|(?<![а-я])(передумал[аи]?(?!\s+(?:насчет|про))|(?<!больше\s)ничего\s+не\s+(надо|нужно|делай|отправляй|плати)"
     r"(?!\s+(?:менять|меняй|добавл|кроме|больше)))(?![а-я])"
 )
+SOFT_STOP_RE = re.compile(r"ничего|не\s*важно|пофиг|потом|позже|ладно")
 # остальное в той же реплике — ответ на вопрос: «оплата за ремонт, больше ничего не надо», «да, личная карта, 908 рублей»
 NOT_STOP_RE = re.compile(
     r"больше\s+ничего|ничего\s+(?:больше|кроме)|остальное\s+не|другого\s+не|менять\s+ничего|это\s+не\s+нужно|"
@@ -1304,6 +1348,8 @@ def stops(text: str) -> bool:
     low = spoken(text).strip()
     if not STOP_RE.search(low) or DOC_REF_RE.search(low) or NOT_STOP_RE.search(low):
         return False
+    if SOFT_STOP_RE.search(STOP_RE.search(low).group(0)) and user_amounts(text):  # type: ignore[union-attr]
+        return False  # «не важно за что, 100 рублей», «ничего страшного, 100 за доставку» — ответ
     if ASK_AFTER_STOP_RE.search(low) or ("?" in text and re.match(r"^(?:ладно[,\s]+)?стоп", low)):
         return False
     if re.search(r"(?:ничего|ничога)\s+(?:не\s+)?(?:отменя\w*|удаля\w*|менять|меняй\w*|трогать|трогай\w*)|отменять\s+(?:ничего\s+)?не\s+(?:надо|нужно)", low):

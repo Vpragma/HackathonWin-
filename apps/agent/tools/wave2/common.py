@@ -217,7 +217,17 @@ def amount_of(ctx: OpContext, raw: str | None, *, allow_zero: bool = False,
         amount = got[0] if len(got) == 1 else said[0] if len(said) == 1 else None
     if amount is None or amount < 0 or (amount == 0 and not allow_zero):
         return bad_input("amount")
-    return q(amount)
+    return q(_kept_amount(ctx, amount))
+
+
+def _kept_amount(ctx: OpContext, amount: Decimal) -> Decimal:
+    """«100 евро, ой нет, лучше 120»: в вызове взятая назад сумма — верна та, что сказана последней (деньги!)."""
+    from apps.agent.core import intent, takeback
+
+    said = ctx.session.message or ""
+    every = {q(a) for a in intent.user_amounts(intent.normalize_money(said, about_money=True)[0]) if a > 0}
+    kept = {q(a) for a in takeback.amounts(intent.normalize_money(said, about_money=True)[0]) if a > 0}
+    return kept.pop() if len(kept) == 1 and len(every) > 1 and q(amount) in every - kept else amount
 
 
 # --- получатель и счёт -----------------------------------------------------------------------------------------
@@ -236,6 +246,11 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
             return OpResult(status="clarification", brief=question, clarification=Clarification(
                 topic="counterparty", question=question, reason=texts.t("clarify.counterparty.why"), options=[],
                 operation=operation))  # fmt: skip
+    if value and not sure and operation in ("repeat_payment", "schedule_payment"):
+        from apps.agent.tools.ops.counterparty import _nobody_named
+
+        if _nobody_named(ctx.session.message or "", ctx.labeler.unmask_text(str(value)).strip()):
+            value = None  # «Я тут по поводу оплаты за лак»: слово дела или местоимение — не имя
     if not value and operation in ("repeat_payment", "schedule_payment"):
         # «повтори, как в прошлый раз», а кому — не сказано: спросить, а не «ничего не нашёл» (круг 10)
         from apps.agent.tools.ops.counterparty import _ask_whom
@@ -576,6 +591,52 @@ async def last_payment_in_category(ctx: OpContext, category: str, phrase: str | 
     rows, _ = await ctx.gw.tracked("list_transactions_by_category", acc.id, a, b, category)
     rows = [t for t in rows if t.direction == "debit" and t.counterparty_id]
     return max(rows, key=lambda t: t.booked_at) if rows else None
+
+
+async def payee_by_category(ctx: OpContext, category: str, phrase: str | None, operation: str) -> Any:
+    """Последний платёж по статье. Поставщиков много: «поставщику досок», «за лак» — не имя, последний из них наугад не
+    берётся: спрашиваем, первым — тот, чьё назначение похоже на слова человека. Аренда и налоги — как раньше."""
+    tr = await last_payment_in_category(ctx, category, phrase)
+    if tr is None or category not in ("supplier", "other"):
+        return tr
+    from datetime import timedelta
+
+    accounts, _ = await ctx.gw.tracked("list_accounts")
+    acc = next((a for a in accounts if a.is_default), accounts[0])
+    since = ctx.today - timedelta(days=120)
+    rows, _ = await ctx.gw.tracked("list_transactions_by_category", acc.id, since, ctx.today, category)
+    paid = [t for t in rows if t.direction == "debit" and t.counterparty_id]
+    paid.sort(key=lambda t: t.booked_at, reverse=True)
+    if len({t.counterparty_id for t in paid}) <= 1:
+        return tr
+    from apps.agent.core.references import spoken
+    from apps.agent.tools.ops.counterparty import _ask_whom, option_for
+
+    def stems(text: str) -> set[str]:
+        return {w[:5] for w in re.findall(r"[а-я]{4,}", spoken(text)) if not COMMON_WORD_RE.match(w)}
+
+    words = stems(ctx.session.message or "")
+    about = [str(t.counterparty_id) for t in paid if words & stems(t.purpose or "")]
+    asked = await _ask_whom(ctx, OpResult())
+    if asked.clarification is not None:
+        asked.clarification.operation = operation
+        first = [await ctx.gw.get_counterparty(i) for i in list(dict.fromkeys(about))[:2]]
+        shown = {c.id for c in first}
+        rest = [o for o in asked.clarification.options if (o.payload or {}).get("counterparty_id") not in shown]
+        for c in first:
+            ctx.labeler.register_counterparty(c.name, c.unp, c.iban)
+        if first:
+            frequent = [o for o in rest if (o.payload or {}).get("counterparty_id")][: 3 - len(first)]
+            known = [option_for(c, i) for i, c in enumerate(first, start=1)] + frequent
+            options = [o.model_copy(update={"id": f"o{i}"}) for i, o in enumerate(known, start=1)]
+            asked.clarification.options = options + [o for o in rest if (o.payload or {}).get("action") == "other"]
+    return asked
+
+
+COMMON_WORD_RE = re.compile(
+    r"(?:опла|запл|плат|пере|сдел|нужн|надо|хочу|прош|сумм|деньг|рубл|поставщ|товар|матери|мастер|добр|пожал|здрав|"
+    r"числ|кажд|месяц|счет|договор|чтоб|было|были|этот|тогда|такую|самую)"
+)
 
 
 async def last_counterparty_in_category(ctx: OpContext, category: str, phrase: str | None = None) -> str | None:

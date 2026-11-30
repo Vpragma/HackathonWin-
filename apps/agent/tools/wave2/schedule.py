@@ -28,6 +28,7 @@ from apps.agent.tools.wave2.common import (
     last_payment_in_category,
     money,
     not_found,
+    payee_by_category,
     pick_account,
     resolve_counterparty,
     wt,
@@ -100,7 +101,9 @@ async def schedule_payment(ctx: OpContext, args: SchedulePaymentInput) -> OpResu
     cp_raw = args.counterparty_id
     sample = None
     if not cp_raw and args.category and not ctx.session.resolved.get("counterparty_id"):
-        sample = await last_payment_in_category(ctx, args.category)
+        sample = await payee_by_category(ctx, args.category, None, "schedule_payment")
+        if isinstance(sample, OpResult):
+            return sample
         cp_raw = sample.counterparty_id if sample else None
     cp = await resolve_counterparty(ctx, cp_raw, "schedule_payment")
     if isinstance(cp, OpResult):

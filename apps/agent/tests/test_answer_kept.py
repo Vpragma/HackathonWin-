@@ -301,3 +301,30 @@ def test_purpose_words_are_still_the_purpose(said: str) -> None:
     from apps.agent.core import answers
 
     assert not answers.other_deed(said, "create_payment_draft")
+
+
+REFUSALS = ["забей", "забудь", "проехали", "ну не надо", "неважно уже", "фиг с ним", "да ладно, не надо", "не хочу"]
+
+
+@pytest.mark.parametrize("said", REFUSALS)
+def test_refusal_in_any_words_makes_no_document(tmp_path: Path, said: str) -> None:
+    """Карта покрытия c1: «забей» в ответ на «какой платёж повторить?» готовило платёж на 512,00."""
+    s = make_service(tmp_path)
+    with s.client:
+        sid = asked(s)["session_id"]
+        before = len(s.documents())
+        reply = s.chat(said, session_id=sid)
+        assert reply["kind"] == "answer" and not reply["pending_actions"], reply["summary"]
+        assert len(s.documents()) == before
+
+
+SOFT = ["забыл, 100 рублей за доставку", "не важно за что, 100 рублей", "ничего страшного, 100 за доставку"]
+
+
+@pytest.mark.parametrize("said", SOFT)
+def test_words_like_a_refusal_with_an_answer(tmp_path: Path, said: str) -> None:
+    s = make_service(tmp_path)
+    with s.client:
+        sid = asked(s)["session_id"]
+        reply = s.chat(said, session_id=sid)
+        assert "ничего не делаю" not in reply["summary"].lower(), reply["summary"]
