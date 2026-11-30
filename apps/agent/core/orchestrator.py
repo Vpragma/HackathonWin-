@@ -682,7 +682,10 @@ class Orchestrator:
                 # к реплике приложен файл: платёж по нему открыт; «оплати этот счёт» (или файл без слов) готовит код —
                 # реквизиты и сумму из файла читает код, а не модель (docs/14, раздел 1)
                 run.allowed_drafts |= {run.view.attachment.operation}
-                if intent.pays_attached_file(run.message) or intent.about_sheet(run.message, run.view.attachment.kind):
+                about = intent.pays_attached_file(run.message) or intent.about_sheet(
+                    run.message, run.view.attachment.kind
+                )
+                if about and run.resume_call is None:
                     run.resume_call = ToolCall(
                         id=f"code_{run.turn}",
                         name=run.view.attachment.operation,

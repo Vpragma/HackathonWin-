@@ -218,6 +218,11 @@ def test_neighbours_of_the_sheet_keep_their_operations(room: Room, words: str, o
     assert op in ops(a) and "create_batch_from_file" not in ops(a), a["summary"]
 
 
+def test_printing_request_with_a_file_is_still_printing(room: Room) -> None:
+    a = room.send(HEAD + GOOD, "распечатай платёжку 58")
+    assert ops(a) == ["get_payment_order_pdf"] and not drafts(a) and room.batches() == []
+
+
 def test_total_fee_and_debit_in_the_text_are_the_same_as_in_the_card(room: Room) -> None:
     a = room.send(HEAD + GOOD)
     [doc] = room.batches()
