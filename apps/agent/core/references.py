@@ -196,7 +196,8 @@ def named_in(text: str, candidates: Iterable[tuple[Any, str]]) -> list[Any]:
     scored: list[tuple[int, int, Any]] = []
     for key, title in candidates:
         words = title_words(title)
-        points = [max(same_word(s, w) for s in said) for w in words]
+        # номер сравнивается только целиком: «26110010» — не «26110012» с опечаткой
+        points = [max(int(s == w) * 2 if s.isdigit() or w.isdigit() else same_word(s, w) for s in said) for w in words]
         if any(points):
             scored.append((sum(points), -len(words), key))
     if not scored:

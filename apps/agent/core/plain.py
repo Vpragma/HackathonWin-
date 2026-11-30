@@ -308,6 +308,8 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
         return False
     if await _old_month(orch, run, low):
         return True
+    if _rule_question(run, low):
+        return True
     if await _clear_read(orch, run, low):
         return run.resume_call is None
     if hypo.do_it(run, low) or await hypo.answer(run, low):
@@ -405,10 +407,46 @@ def _period_words(text: str, today: date) -> str:
     return (hit or text)[:300]
 
 
+RULE_Q_RE = re.compile(
+    r"(?:останется|астанецца|застанецца|будет)\s+(?:\S+\s+){0,3}?(?:меньше|менш\w*|ниже)\s+[^.!?]{0,60}?(?:скажешь|скажете|предупредишь|предупредите\s+ли|сообщишь|сообщите\s+ли|"
+    r"папярэдзіш|папярэдзиш|узнаю|увижу)"
+)
+
+
+def _rule_question(run: Run, low: str) -> bool:
+    """«Если после платежа останется меньше 500, ты мне скажешь?» — спрашиваем, поставить ли правило. Само не ставится."""
+    m = RULE_Q_RE.search(low)
+    amounts = intent.user_amounts(low[m.start() : m.end()]) if m is not None else []
+    if len(amounts) != 1 or run.allowed_drafts - {"create_payment_draft", "set_assistant_rule"}:
+        return False
+    shown = format_money(amounts[0])
+    run.facts.money(texts.t("plain.number_label"), amounts[0], step=None, event=None, source="user")
+    run.allowed_drafts = set()
+    run.clarification = Clarification(
+        topic="ambiguous", question=texts.t("plain.rule_offer", amount=shown), reason=texts.t("plain.rule_offer_why"), operation="",
+        options=[
+            Option(id="o1", label=texts.t("plain.rule_offer_yes"), payload={
+                "action": "call", "operation": "set_assistant_rule", "match": r"(?<![а-я])да(?![а-я])|постав|предупре|давай|хочу|правило",
+                "args": {"kind": "min_balance", "amount": f"{amounts[0]:.2f}"}}),
+            Option(id="o2", label=texts.t("plain.rule_offer_no"), payload={"action": "other"}),
+        ],
+    )  # fmt: skip
+    return True
+
+
+DEBTORS_RE = re.compile(
+    r"(?<![а-я])(?:кто|хто|которые|какие|яки[яе])\s+(?:\S+\s+){0,6}?(?:покупател|клиент|заказчик|кліент|клиент|пакупник)\w*\s+(?:\S+\s+){0,7}?не\s+(?:за|о|рас)?(?:плат|плац)|"
+    r"(?<![а-я])(?:кто|хто)\s+(?:\S+\s+){0,4}?(?:мне|нам|мною)\s+(?:\S+\s+){0,2}?(?:должен|должны|вин[еа]н)|(?:клиент|покупател|заказчик)\w*\s+(?:\S+\s+){0,3}?должн"
+)
+RECON_RE = re.compile(r"(?<![а-я])(?:сверить|сверь(?:те)?|сверим|звер[ыi]ць|сделай(?:те)?\s+сверку|провести\s+сверку)\s+(?:\S+\s+){0,3}?(?:расч[её]т|взаиморасч|платеж|перевод|разлiк|разлик)")
+SPENT_MOST_RE = re.compile(r"(?<![а-я])на\s+(?:что|што|чего)\s+(?:\S+\s+){0,6}?(?:ушло|уходит|уходят|потратил\w*|трачу|тратим|трат[яи]\w*|пошло|выдатк\w*)\s+(?:\S+\s+){0,4}?(?:больше|больш|основн|денег|деньги)")
+NAMED_PAYEE_RE = re.compile(r"(?:получател\w*|атрымальник\w*|для|фирм\w*|компани\w*)\s+(?P<who>(?:ООО|ОАО|ЗАО|ОДО|ЧУП|ЧТУП|УП|ИП|ЧУО)\s+[«\"]?[А-ЯЁ][\w-]+(?:[\s-][А-ЯЁ][\w-]+){0,2}[»\"]?)")
+
+
 async def _clear_read(orch: Orchestrator, run: Run, low: str) -> bool:
     """Чтение, которое видно по словам и где модель промахивалась: файл ISO 20022 (а не новый платёж) и реквизиты получателя
     (а не свои). Остальное читает модель."""
-    if ISO_RE.search(low) and not run.view.unsure_amount and not wishes.pay_clause(low):  # «заплати и выгрузи в ISO» — сначала документ
+    if ISO_RE.search(low) and not run.view.unsure_amount and not intent.user_amounts(ISO_RE.sub(" ", low)):  # «заплати 100 и выгрузи в ISO» — сначала документ
         number = NUMBER_SAID_RE.search(low)
         if number is not None:
             _read(run, "export_payment_iso", {"number": number.group(1)})
@@ -416,6 +454,22 @@ async def _clear_read(orch: Orchestrator, run: Run, low: str) -> bool:
             _read(run, "export_payment_iso", {})
         else:
             _say(run, "iso_which")
+        return True
+    if RECON_RE.search(low) and not intent.user_amounts(run.message) and run.allowed_drafts <= {"create_payment_draft", "schedule_payment"}:
+        from apps.agent.core import payees
+
+        try:
+            hit = payees.mentions(run.message, await payees.book(run))
+        except BankError:
+            hit = []
+        if not hit:
+            _read(run, "reconcile_counterparty", {})  # «сверить расчёты по одному из получателей»: с кем — спросит операция
+            return True
+    if DEBTORS_RE.search(low) and not intent.user_amounts(run.message) and not run.allowed_drafts - {"create_payment_draft"}:
+        _read(run, "list_debtors", {})
+        return True
+    if SPENT_MOST_RE.search(low) and not intent.user_amounts(run.message) and not run.allowed_drafts - {"create_payment_draft"}:
+        _read(run, "analyze_cashflow", {"direction": "expense", "period": _period_words(run.raw_message or run.message, orch.clock.today())})
         return True
     if FLOW_RE.search(low) and not intent.user_amounts(run.message) and not wishes.pay_clause(low):
         # «сколько заработал и сколько потратил за октябрь, и разница»: три числа, а не одни траты
@@ -432,6 +486,10 @@ async def _clear_read(orch: Orchestrator, run: Run, low: str) -> bool:
         except BankError:
             return False
         one = next(iter(found.values())) if len(found) == 1 else None
+        if not found and (who := NAMED_PAYEE_RE.search(run.message)) is not None and not re.search(r"(?<![а-я])мо[ийяеюих]+(?![а-я])", low):
+            # «реквизиты, получатель ИП Мельник»: такого в справочнике нет — ищем его, а не показываем свои
+            _read(run, "find_counterparty", {"query": who.group("who").strip()})
+            return True
         if one is not None and (not payees.twins(one, book) or payees.exact_said(run.message, one)):
             _read(run, "find_counterparty", {"query": one.unp or one.name})
             return True

@@ -415,16 +415,23 @@ def test_draft_is_sent_in_kopecks_and_problem_details_come_back_in_money() -> No
     assert "type" not in d and "title" not in d and "status" not in d
 
 
-def test_bank_that_ignores_the_page_number_does_not_loop() -> None:
+@pytest.mark.parametrize("told", [None, 40])
+def test_bank_that_ignores_the_page_number_does_not_loop(told: int | None) -> None:
+    """Одна и та же страница на каждый номер: не крутимся. Банк сам сказал, что страниц больше, — это не весь список."""
     bank = Sluch()
     bank.payments = bank.payments[:25]
 
     def same(request: httpx.Request) -> httpx.Response:
         bank.asked.append(request.url)
-        return httpx.Response(200, json={"rows": bank.payments, "pagesTotal": 40})
+        return httpx.Response(200, json={"rows": bank.payments, **({"pagesTotal": told} if told else {})})
 
-    docs = ask(same, lambda gw: gw.list_documents(limit=1000))  # type: ignore[arg-type]
-    assert len(docs) == 25 and len(bank.asked) == 2
+    if told is None:
+        assert len(ask(same, lambda gw: gw.list_documents(limit=1000))) == 25  # type: ignore[arg-type]
+    else:
+        with pytest.raises(BankError) as err:
+            ask(same, lambda gw: gw.list_documents(limit=1000))  # type: ignore[arg-type]
+        assert err.value.details.get("reason") == "too_many_pages"
+    assert len(bank.asked) == 2
 
 
 def test_endless_list_is_an_error_not_a_wrong_total() -> None:

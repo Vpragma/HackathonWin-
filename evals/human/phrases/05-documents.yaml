@@ -37,3 +37,4 @@ items:
   - {id: H-992, say: "отмени савицкому и техноинструменту", op: cancel_document, has: ["163", "166"], stub: true}
   - {id: H-993, say: "не надо отменять платёж", op: none, has: ["ничего не отменяю"], stub: true}
   - {id: H-994, say: "отмени 163, а 166 не трогай", op: cancel_document, has: ["163", "отмен"], stub: true}
+  - {id: H-995, say: "отмени документ № 169", op: cancel_document, kind: [error, question], note: "номера нет: похожий (166) не берётся", stub: true}
