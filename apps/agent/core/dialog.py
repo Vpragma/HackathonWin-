@@ -194,6 +194,8 @@ async def explain_document(orch: Orchestrator, run: Run) -> bool:
             operation=ask.operation,
         )  # fmt: skip
         return True
+    if claim is not None and doc.type == "fx_order" and claim in _fx_sides(doc):
+        claim = None  # названа одна из сторон сделки: «купи 150 евро» — 150,00 EUR за 523,50 BYN, ошибки нет
     if claim is not None and view.amount is not None and claim != view.amount and doc.status in EDITABLE_STATUSES:
         run.facts.money(texts.label("amount"), claim, doc.currency, step=None, event=None, source="user")
         asked_total = view.total is not None and claim == view.total
@@ -601,6 +603,17 @@ SWITCHES: tuple[tuple[str, re.Pattern[str], str, dict[str, Any]], ...] = (
         {},
     ),
 )
+
+
+def _fx_sides(doc: Document) -> set[Decimal]:
+    """Обе стороны заявки на валюту — сколько уходит и сколько приходит."""
+    out: set[Decimal] = set()
+    for value in [doc.amount, *(doc.details or {}).values()]:
+        try:
+            out.add(q(Decimal(str(value))))
+        except (ArithmeticError, ValueError, TypeError):
+            continue
+    return out
 
 
 def switched(text: str, last_read_op: str | None) -> tuple[str, dict[str, Any]] | None:

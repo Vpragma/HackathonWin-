@@ -327,6 +327,8 @@ FRAUD_DOC_TYPES = frozenset({"payment_order", "budget_payment", "payment_batch"}
 FRAUD_CARD = "counterparty_card"
 
 
+# получателя называет человек: модель не выбирает его из выписки и справочника ни в платеже, ни в регулярном, ни в счёте
+PAYEE_OPS = frozenset({"create_payment_draft", "repeat_payment", "schedule_payment", "issue_invoice"})
 # сумма по слову человека — как у прежнего платежа: её и берут из выписки или документа
 SAME_SUM_SAID_RE = re.compile(
     r"(?<![а-я])(?:как\s+(?:и\s+)?(?:в\s+)?(?:прошл\w+|обычно|всегда|раньше|тогда|то[тй])|як\s+(?:звычайна|заусед\w*)|столько\s+же|стольки\s+ж|так(?:ой|ую|ая|ого)\s+же|т(?:от|у|ой|а)\s+же|"
@@ -2458,8 +2460,9 @@ class Orchestrator:
         options.append(Option(id="other", label=texts.t("clarify.other"), payload={"action": "other"}))
         for c in [*guess, *others[:2]]:
             run.session.labeler.register_counterparty(c.name, c.unp, c.iban)
+        key = "question_issue_invoice" if operation == "issue_invoice" else "question_unsaid"
         return Clarification(
-            topic="counterparty", question=texts.t("clarify.counterparty.question_unsaid"),
+            topic="counterparty", question=texts.t(f"clarify.counterparty.{key}"),
             reason=texts.t("clarify.counterparty.why"), options=options, operation=operation,
         )  # fmt: skip
 
@@ -2810,7 +2813,7 @@ class Orchestrator:
                 call = call.model_copy(update={"arguments": {"mode": "reduce_term", **mine}})
         if op.name == "create_payment_draft" and run.expected is not None:
             call = self._enforce_expected(run, call)
-        if op.name in ("create_payment_draft", "repeat_payment") and (guess := await self._payee_unsaid(run, call)):
+        if op.name in PAYEE_OPS and (guess := await self._payee_unsaid(run, call)):
             # «мне нужно оплатить то же, что в прошлый раз» — модель взяла получателя из выписки. Получателя помощник не
             # угадывает никогда (Р-09): код спрашивает, догадка модели — первый вариант
             run.clarification = self._ask_payee(run, guess, op.name)
