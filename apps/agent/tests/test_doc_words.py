@@ -99,3 +99,16 @@ def test_status_hint_of_a_request_is_not_about_a_payment(status: c.DocStatus) ->
     """«Что с заявкой № 167» → «Банк провёл платёж: деньги отправлены получателю» — про заявку на карту так нельзя."""
     hint = texts.t(f"doc_status.{status.value}.hint_doc")
     assert hint and not any(w in hint.lower() for w in ("платёж", "платеж", "получател"))
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("status", ["EXECUTED", "SIGNED", "CANCELLED", "EXPIRED", "REJECTED"])
+def test_refusal_to_cancel_a_request_has_no_words_about_money(kind: str, status: str) -> None:
+    """Отказ отменить исполненную заявку: «попросите получателя вернуть деньги» и «Новый платёж» — не про неё."""
+    d = doc("request", kind=kind)
+    info = explain_bank_error(
+        BankError(BankErrorCode.ALREADY_PROCESSED, details={"status": status}), stage="doc",
+        values={"doc_number": d.number, **doc_words.values(d)},
+    )  # fmt: skip
+    said = " ".join([info.what, info.why, info.next_text or "", *info.done, *(o.label for o in info.next)]).lower()
+    assert not any(w in said for w in ("платёж", "платеж", "получател")), said
