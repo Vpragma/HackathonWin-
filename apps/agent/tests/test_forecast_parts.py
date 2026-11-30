@@ -180,7 +180,7 @@ def test_loan_question_has_one_answer_about_money(shared: Stand, text: str, both
     """Рядом с «на платёж по кредиту не хватит …» стояло «Не хватит … к 31.12»: две суммы на один вопрос. Срок назван — нужны обе."""
     reply = shared.say("a", text)
     assert ("forecast_balance" in [s["operation"] for s in reply.body["steps"]]) is both, reply.text
-    assert "Ближайший платёж по кредиту" in reply.text and "На него" in reply.text, reply.text  # и ответ «хватит ли» — в видимом тексте
+    assert "Ближайший платёж по кредиту" in reply.text and re.search("может не хватить|На него хватит", reply.text), reply.text  # и ответ «хватит ли» — в видимом тексте
 
 
 @pytest.mark.parametrize("text", [
