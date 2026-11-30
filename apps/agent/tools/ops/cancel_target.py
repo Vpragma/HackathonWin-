@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any
 
-from apps.agent import texts
+from apps.agent import doc_words, texts
 from apps.agent.core import payees, references, takeback, undo
 from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.payee_match import role_alias
@@ -86,6 +86,7 @@ class Target:
     event: str | None = None
     missing: list[str] = field(default_factory=list)
     refused: bool = False
+    kept: list[Document] = field(default_factory=list)  # что человек велел оставить: «все, кроме налога»
 
     @property
     def many(self) -> bool:
@@ -95,7 +96,7 @@ class Target:
 async def resolve(ctx: OpContext, args: Any) -> Target | OpResult | None:
     """Документы, которые человек назвал; вопрос, если назвал неоднозначно; None — решают прежние правила операции."""
     view = ctx.session
-    if view.direct or view.resolved.get("document_id") or (args.document_id and view.replacing == args.document_id):
+    if view.direct or view.resolved.get("document_id") or args.document_id in view.replacing:
         return None  # чужая программа назвала документ сама; вариант выбран человеком; поправка знает, что меняет
     if ids := view.resolved.get("document_ids"):  # «Всё, что ждёт подписи» вариантом вопроса
         chosen = [d for d in (await ctx.gw.tracked("list_documents", limit=100))[0] if d.id in ids]
@@ -139,6 +140,7 @@ class _Pick:
 
     def __init__(self, ctx: OpContext, args: Any, docs: list[Document], pool: list[Document], ev: str | None) -> None:
         self.ctx, self.args, self.docs, self.pool, self.ev = ctx, args, docs, pool, ev
+        self.kept: list[Document] = []  # что останется: «все, кроме налога»
 
     async def target(self, low: str) -> Target | OpResult | None:
         view = self.ctx.session
@@ -221,6 +223,7 @@ class _Pick:
             if not out:
                 return self._question(rows)
             rows = [d for d in rows if d.id not in {x.id for x in out}]
+            self.kept = out
         view = self.ctx.session
         if several == "rest":
             before = [d for d in self.pool if d.id in view.cancel_offer]
@@ -235,7 +238,7 @@ class _Pick:
             if len(rows) != 2:
                 return self._question(rows)
         elif several == "all":
-            return self._sure(rows) if len(rows) > 1 else Target(rows, self.ev) if rows else None
+            return self._sure(rows) if len(rows) > 1 else Target(rows, self.ev, kept=self.kept) if rows else None
         else:
             if len(rows) < int(several):
                 return self._question(rows)
@@ -244,7 +247,12 @@ class _Pick:
 
     def _sure(self, rows: list[Document]) -> OpResult:
         """Отменить сразу несколько — по слову человека, но сначала список: «Отменить все три?»."""
-        asked = self._ask(rows, "sure" if len(rows) > 1 else "rest_one", count=str(len(rows)))
+        key = "rest_one" if len(rows) == 1 else "sure_except" if self.kept else "sure"
+        asked = self._ask(rows, key, count=str(len(rows)), kept="; ".join(row(d) for d in self.kept))
+        for d in self.kept:
+            self.ctx.facts.text(texts.label("doc_number"), d.number, step=self.ctx.step_id, event=self.ev)
+            if d.amount is not None:
+                self.ctx.facts.money(texts.label("doc_amount"), d.amount, d.currency, step=self.ctx.step_id, event=self.ev)
         assert asked.clarification is not None
         if len(rows) > 1:
             self.ctx.facts.text(texts.label("unsigned_count"), str(len(rows)), step=self.ctx.step_id, event=self.ev)
@@ -431,8 +439,20 @@ def row(doc: Document) -> str:
     """«№ 164 — 1 120,00 BYN, ООО „ТехноИнструмент“»."""
     to_others = doc.type in ("payment_order", "payment_schedule", "payment_template", "counterparty_card", "invoice_issue")
     payee = clean_party_name(doc.payee.name)[0] if doc.payee is not None and (to_others or not doc.title) else ""
-    what = [format_money(doc.amount, doc.currency) if doc.amount is not None else "", payee or (doc.title or "")]
+    what = [format_money(doc.amount, doc.currency) if doc.amount is not None else "", payee or kind_name(doc)]
     return " — ".join(x for x in (f"№ {doc.number}", ", ".join(x for x in what if x)) if x)
+
+
+def kind_name(doc: Any) -> str:
+    """Вид документа словом: «Справка», а не «Заявка»; «Блокировка карты», а не «Действие с картой»."""
+    details = getattr(doc, "details", None) or {}
+    action = str(details.get("action") or "") if doc.type == "card_action" else ""
+    if action and texts.has(f"clarify.cancel.card_{action}"):
+        return texts.t(f"clarify.cancel.card_{action}")
+    if doc.type == "request" and str(details.get("kind") or "").startswith("certificate"):
+        return texts.t("clarify.cancel.certificate")  # в банке Б справка называется «обращение», а человек заказывал справку
+    word = doc_words.forms(doc)["nom"]
+    return word[:1].upper() + word[1:]
 
 
 def option(doc: Document, n: int) -> Option:

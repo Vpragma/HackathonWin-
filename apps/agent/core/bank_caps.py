@@ -83,6 +83,15 @@ TARGET_RE = re.compile(
 )
 
 
+# свой кредит: «когда платёж по кредиту», «закрыть кредит раньше срока», «у меня кредит в вашем банке» — не просьба его выдать
+OWN_LOAN_RE = re.compile(
+    r"(?<![а-я])(?:плат[её]ж\w*|платить|плачу|погас\w*|погаш\w*|закр\w*|досрочн\w*|график\w*|долг\w*|остал\w*|внести|взнос\w*|выплат\w*|процент\w*|плацеж\w*|плаціць|плациць|пагас\w*|"
+    r"закры\w*|датэрмінов\w*)\s+(?:\S+\s+){0,6}?(?:кредит|крэдыт|займ|заем)|"
+    r"(?:кредит|крэдыт|займ|заем)\w*\s+(?:\S+\s+){0,8}?(?:плат[её]ж\w*|платить|погас\w*|погаш\w*|закр\w*|досрочн\w*|раньше|график\w*|остал\w*|внести|взнос\w*|выплат\w*|плацеж\w*|пагас\w*)|"
+    r"(?:у\s+меня|мой|моего|моему|моим|мае|мой)\s+(?:\S+\s+){0,2}?(?:кредит|крэдыт|займ|заем)|(?:next|loan)\s+payment|pay\s+off\s+(?:my\s+)?loan|close\s+(?:my\s+)?loan"
+)
+
+
 # --- подключение к ходу ----------------------------------------------------------------------------------------------
 async def attach(orch: Orchestrator, gw: JournaledGateway, inner: Any, bank: str | None) -> None:
     """Узнать возможности банка и назвать его своим именем. Банк не ответил — ход идёт как обычно."""
@@ -165,9 +174,16 @@ def _say(orch: Orchestrator, run: Run, missing: list[BankFeature]) -> None:
     )
     note = first.note if first.note and not re.search(r"\d", first.note) else ""
     offers = [f for f in (caps.feature(key) for key in first.instead) if f is not None and f.available and f.offer]
+    own_loan = first.key == "credits" and bool(OWN_LOAN_RE.search(english.low_of(run.message)))
+    if own_loan:
+        # «когда платёж по кредиту?»: отвечаем на вопрос, а не предлагаем другой продукт
+        note, offers = texts.t("bank_caps.own_loan"), []
     run.summary_lines = [f"{head} {note}".strip()]
-    if offers:
+    if first.key == "overdraft" and any(f.key == "credit_request" for f in offers):
+        run.summary_lines.append(texts.t("bank_caps.overdraft_next"))
+    elif offers:
         run.summary_lines.append(texts.t("bank_caps.offers", items=", ".join(f.offer for f in offers)))
+    if offers:
         run.layout = ResponseView(
             items=[
                 ViewItem(

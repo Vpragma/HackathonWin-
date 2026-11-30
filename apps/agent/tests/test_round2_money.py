@@ -176,11 +176,12 @@ def test_another_payee_after_a_repeat_asks_what_for(site, bank):
     old = site.document(talk, talk.send(f"повтори платёж {LANDLORD[bank]}"))
     a = talk.send(f"ой не ему, {TELECOM[bank]} 45 рублей")
     assert a["kind"] == "clarification" and "назначени" in a["summary"].lower(), a["summary"]
-    assert next(d for d in site.documents(talk) if d.id == old.id).status == "CANCELLED"
+    assert next(d for d in site.documents(talk) if d.id == old.id).status == "DRAFT"  # отменится, когда новый будет готов (круг 3, Н8)
     last = next(o["label"] for o in a["options"] if "как в прошлый раз" in o["label"])
     assert "№" not in last and "октябр" not in last and "2026" not in last  # тот счёт уже оплачен
     doc = site.document(talk, talk.send("за интернет"))
     assert str(doc.amount) == "45.00" and "интернет" in doc.purpose and "№" not in doc.purpose
+    assert next(d for d in site.documents(talk) if d.id == old.id).status == "CANCELLED"
 
 
 @BOTH

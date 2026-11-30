@@ -42,7 +42,7 @@ def other(first: str, words: str) -> str:
 
 
 @pytest.mark.parametrize(("bank", "first", "words"), KINDS)
-@pytest.mark.parametrize("lead", ["ну ", "нет, ", "лучше "])
+@pytest.mark.parametrize("lead", ["не, ", "нет, ", "лучше "])
 def test_correction_word_replaces_the_previous_document(banks, bank, first, words, lead):
     g = Guest(banks, bank)
     before = g.cancelled()
@@ -51,6 +51,21 @@ def test_correction_word_replaces_the_previous_document(banks, bank, first, word
     (new,) = made(g, done)
     assert g.cancelled() - before == {old} and str(new.number) != old, (done["kind"], done["summary"])
     assert f"Прежний документ № {old}" in done["summary"], done["summary"]
+
+
+@pytest.mark.security
+@pytest.mark.parametrize(("bank", "first", "words"), KINDS)
+@pytest.mark.parametrize("lead", ["ну ", "давай ", "тогда "])
+def test_filler_word_is_not_a_correction(banks, bank, first, words, lead):
+    """Круг 3, Н14: «ну», «давай», «тогда» — не поправка. Прежний документ сам не отменяется: вопрос «ещё один или вместо»."""
+    g = Guest(banks, bank)
+    before = g.cancelled()
+    old = g.pay(first)
+    done = g.send(lead + other(first, words))
+    assert g.cancelled() == before and old in g.waiting(), (done["kind"], done["summary"])
+    assert done["kind"] == "clarification" and f"№ {old}" in done["summary"], (done["kind"], done["summary"])
+    done = g.send("заменить")
+    assert g.cancelled() - before == {old} and len(made(g, done)) == 1, (done["kind"], done["summary"])
 
 
 @pytest.mark.parametrize(("bank", "first", "words"), KINDS)
@@ -78,11 +93,13 @@ def test_one_more_is_said_and_prepared(banks, bank, first, words):
 
 
 def test_sum_after_the_verb_is_the_same_deed(banks):
-    """«а если все мои баксы продать» → «ну продай 200»: вторая заявка, а первая осталась ждать подписи."""
+    """«а если все мои баксы продать» → «ну продай 200»: рядом с первой молча вставала вторая заявка. Теперь вопрос."""
     g = Guest(banks, "a")
     before = g.cancelled()
     old = g.pay("продай 100 долларов")
-    done = g.send("ну продай 20")
+    asked = g.send("ну продай 20")
+    assert asked["kind"] == "clarification" and f"№ {old}" in asked["summary"] and g.cancelled() == before
+    done = g.send("заменить")
     assert g.cancelled() - before == {old} and str(made(g, done)[0].amount) == "20.00"
     new = done["pending_actions"][0]["document_number"]
     asked = g.send("продай 30")

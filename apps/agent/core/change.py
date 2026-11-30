@@ -15,7 +15,9 @@ from typing import TYPE_CHECKING, Any
 
 from apps.agent import doc_words, texts
 from apps.agent.core import answers, corrections, expected, intent, payees, references, takeback, undo
+from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification
+from apps.agent.tools.ops.cancel_target import row
 from apps.common.bank import EDITABLE_STATUSES, BankError, Document
 from apps.common.money import format_money
 
@@ -55,6 +57,79 @@ def parse(text: str) -> tuple[str, str, str, bool] | None:
 
 def about(text: str) -> bool:
     return parse(text) is not None and "?" not in text
+
+
+SWAP_RE = re.compile(r"(?<![а-я])(?:перепута\w*|поменя\w*\s+местами|местами|наоборот|не\s+те|исправ\w*|поправ\w*)(?![а-я])")
+SEGMENT_HEAD_RE = re.compile(r"^[\s,;:—–-]*(?:(?:это|должно\s+быть|пусть\s+будет|будет|надо|нужно|назначени\w*|а|и)[\s,;:—–-]+)*", re.IGNORECASE)
+
+
+async def several_purposes(orch: Orchestrator, run: Run) -> bool:
+    """«назначения перепутал, стеклодекору по счету 64, лаккраске по счету 1183»: каждому документу — своё назначение. Не
+    разобрали — вопрос, а не документ со всей фразой в назначении (круг 3, А7). True — вызовы или вопрос готовы."""
+    text = run.raw_message or run.message
+    low = references.spoken(text)
+    asked = re.search(r"назначени\w*|прызначэнн\w*", low) and (SWAP_RE.search(low) or corrections.ORDER_FIX_RE.search(low))
+    if not asked and not run.purposes_turn:
+        return False
+    try:
+        book = await payees.book(run)
+        found = sorted(payees.mentions(text, book), key=lambda m: m.start)
+        cps = payees.distinct(found)
+        mine = {}
+        for doc_id in run.session.made:
+            doc = await run.gw.get_document(doc_id)
+            if doc.status in EDITABLE_STATUSES and doc.type == "payment_order" and doc.payee is not None:
+                mine.setdefault(doc.payee.id, []).append(doc)
+    except BankError:
+        return False
+    if len(cps) < 2:
+        return False
+    rows = [(m, mine.get(m.cps[0].id, []) if m.one is not None else []) for m in found]
+    if not any(docs for _, docs in rows):
+        return False  # документов этого разговора этим получателям нет: обычный путь
+    purposes_of: list[tuple[Document, str]] = []
+    for n, (m, docs) in enumerate(rows):
+        end = rows[n + 1][0].start if n + 1 < len(rows) else len(text)
+        said = SEGMENT_HEAD_RE.sub("", text[m.end : end]).strip(" ,.;:—–-")
+        said = re.sub(r"[\s,;]+(?:а|и|но)$", "", said).strip(" ,.;")
+        if len(docs) == 1 and re.search(r"[а-яёa-z]{2,}", said.lower()):
+            purposes_of.append((docs[0], said))
+    if len(purposes_of) != len(rows) or len({d.id for d, _ in purposes_of}) != len(rows):
+        _ask_purposes(run, [d for docs in mine.values() for d in docs])
+        return True
+    calls: list[ToolCall] = []
+    run.view.replacing = []
+    for n, (doc, said) in enumerate(purposes_of):
+        call = call_of(run, doc)
+        if call is None:
+            _ask_purposes(run, [d for d, _ in purposes_of])
+            return True
+        purpose = (f"Оплата {said}" if re.match(r"(?:по|за)\s", references.spoken(said)) else expected.purpose_text(said))[:210]
+        args = {**call[3], "counterparty_id": doc.payee.id, "amount": f"{doc.amount:.2f}", "purpose": purpose}  # type: ignore[union-attr]
+        name = f"part_{run.turn}_{n}"
+        run.part_resolved[name] = {"purpose": purpose, "amount": args["amount"]}
+        run.part_text[name] = said
+        calls.append(ToolCall(id=name, name=call[2], arguments=args))
+        calls.append(ToolCall(id=f"fix_cancel_{run.turn}_{n}", name="cancel_document", arguments={"document_id": doc.id}))
+        run.view.replacing.append(doc.id)
+    run.code_calls = calls
+    run.allowed_drafts |= {c.name for c in calls}
+    run.log.emit("clarification", "user", result_brief=f"назначения нескольких документов: {len(purposes_of)}")
+    return True
+
+
+def _ask_purposes(run: Run, docs: list[Document]) -> None:
+    for d in docs:
+        run.facts.text(texts.label("doc_number"), d.number, step=None, event=run.gw.last_event_id)
+        if d.amount is not None:
+            run.facts.money(texts.label("doc_amount"), d.amount, d.currency, step=None, event=run.gw.last_event_id)
+    run.session.pending = None
+    run.view.resolved = {"purposes_of": "yes"}
+    run.allowed_drafts = set()
+    run.clarification = Clarification(
+        topic="other", question=texts.t("change.purposes", documents="; ".join(row(d) for d in docs[:4])), reason=texts.t("change.purposes_why"),
+        options=[], operation="",
+    )  # fmt: skip
 
 
 async def ask(orch: Orchestrator, run: Run) -> bool:
@@ -148,7 +223,8 @@ def call_of(run: Run, doc: Document) -> tuple[str, str, str, dict[str, Any]] | N
 
 async def apply(orch: Orchestrator, run: Run, doc: Document, text: str) -> bool:
     """Названное в словах — поправка этого документа: вызовы отмены и нового документа готовы."""
-    fix = await fields(orch, run, doc, answers.polite(takeback.last_said(text)))
+    raw = run.raw_message or text  # «100 рублей» в продиктованном назначении остаются рублями, а не «100 BYN»
+    fix = await fields(orch, run, doc, raw if corrections.explicit_purpose(raw) else answers.polite(takeback.last_said(text)))
     if not fix:
         return False
     old = (run.session.last_draft_call or ("", "", "", {}))[3].get("purpose")
@@ -165,6 +241,8 @@ async def apply(orch: Orchestrator, run: Run, doc: Document, text: str) -> bool:
 
 async def fields(orch: Orchestrator, run: Run, doc: Document, text: str) -> dict[str, Any]:
     """Что названо: сумма («сто двадцать», «не 500, а 120»), получатель, назначение, дата."""
+    if exact := corrections.explicit_purpose(text):
+        return {"purpose": exact, "purpose_exact": True}
     said, _ = intent.normalize_money(text, about_money=True)
     low = references.spoken(said).strip()
     if len(low.split()) > MAX_WORDS:
