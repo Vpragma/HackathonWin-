@@ -40,11 +40,24 @@ const SCREENS = [
   ["09-sheet-why", null, (p) => press(p, "Почему так?")],
   ["10-sheet-steps", null, (p) => press(p, /Сделал: 4 шага/)],
   ["11-sheet-journal", null, (p) => press(p, "Журнал запроса")],
-  ["12-sheet-seen", null, (p) => press(p, /^Что видел/)],
+  ["12-sheet-seen", null, async (p) => {
+    await press(p, "Почему так?");
+    await press(p, /^Что видел/);
+  }],
   ["13-fraud", "/", (p) => say(p, "Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт")],
   ["14-fraud-ask", null, (p) => press(p, "Всё равно продолжить")],
   ["15-sign", "/sign"],
   ["16-code", "/sign", (p) => press(p, "Подписать платёж")],
+  ["16a-code-full", null, async (p) => {
+    const code = ((await p.locator(".phone__code").last().textContent()) ?? "").replace(/\D/g, "");
+    await p.getByLabel("Код из SMS").fill(code);
+    await p.waitForTimeout(300);
+  }],
+  ["16b-signed", null, async (p) => {
+    await p.locator(".code-entry").getByRole("button", { name: "Подписать платёж" }).click();
+    await p.locator(".autograph").first().waitFor({ timeout: 15000 });
+    await p.waitForTimeout(1800);
+  }],
   ["17-bank", "/bank"],
   ["18-payments", "/documents"],
   ["19-operations", "/statement"],
@@ -81,6 +94,9 @@ try {
     mkdirSync(dir, { recursive: true });
     for (const width of widths) {
       const ctx = await browser.newContext({ viewport: { width, height: width >= 430 ? 932 : 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: dpr, locale: "ru-RU", timezoneId: "Europe/Minsk", colorScheme: theme });
+      // съёмка идёт рядом с чужими прогонами: под нагрузкой страница открывается дольше обычного
+      ctx.setDefaultNavigationTimeout(120_000);
+      ctx.setDefaultTimeout(60_000);
       const page = await ctx.newPage();
       await page.clock.install({ time: new Date("2026-11-25T10:00:00+03:00") });
       await page.goto(`${base}/login?theme=${theme}`);

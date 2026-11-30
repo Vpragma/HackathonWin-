@@ -174,6 +174,13 @@ function insufficientScenario(
   };
 }
 
+/** Регулярный платёж — как считает ядро (apps/agent/tools/ops/payment.py): три и больше, последние шаги 25–35 дней. */
+function isRegular(dates: string[]): boolean {
+  const sorted = [...dates].sort();
+  const gaps = sorted.slice(1).map((d, i) => Math.round((Date.parse(d) - Date.parse(sorted[i])) / 86_400_000));
+  return sorted.length >= 3 && gaps.slice(-2).every((g) => g >= 25 && g <= 35);
+}
+
 function paymentScenario(state: MockBankState, profile: DemoProfile, head: ReturnType<typeof base>, message = ""): Scenario {
   const data = state.data[profile];
   const account = data.accounts.find((a) => a.is_default) ?? data.accounts[0];
@@ -195,10 +202,13 @@ function paymentScenario(state: MockBankState, profile: DemoProfile, head: Retur
     { id: "p4", title: tAgent("plan_steps.create_draft"), operation: "create_payment_draft", status: "pending", depends_on: ["p2", "p3"] },
   ];
   const money2 = (v: string) => formatMoney(v, account.currency);
-  const monthAgo = state.iso(state.now() - 30 * 24 * 3600_000).slice(0, 10).split("-").reverse().join(".");
+  // то же правило, что у ядра: три одинаковых платежа с месячным шагом — регулярный, окно проверки три дня (аренда за октябрь
+  // была 28.10 — и «с 26.10 не было» было бы неправдой)
+  const regular = isRegular(data.transactions.filter((x) => x.direction === "debit" && x.counterparty_name === KOVALEV.name && x.amount === amount).map((x) => x.booked_at));
+  const since = state.iso(state.now() - (regular ? 3 : 30) * 24 * 3600_000).slice(0, 10).split("-").reverse().join(".");
   const s1 = step(state, "s1", "p1", "search_counterparties", plan[0].title, tAgent("stops.find_counterparty", { counterparty: KOVALEV.name }));
   const s2 = step(state, "s2", "p2", "precheck_payment", plan[1].title, tAgent("stops.check_balance_ok", { available: money2(available) }));
-  const s3 = step(state, "s3", "p3", "list_documents", plan[2].title, tAgent("stops.check_duplicate_none", { date_from: monthAgo }));
+  const s3 = step(state, "s3", "p3", "list_documents", plan[2].title, tAgent("stops.check_duplicate_none", { date_from: since }));
   const s4 = step(state, "s4", "p4", "create_payment_draft", plan[3].title, tAgent("stops.create_payment_draft", { doc_number: number, amount: money2(amount) }));
   const money = (id: string, label: string, raw: string, source: Fact["source"], stepId: string, extra: Partial<Fact> = {}): Fact => ({
     id, label, value: plain(raw), raw, unit: account.currency, kind: "money", source, source_step_id: stepId, ...extra,
@@ -212,7 +222,7 @@ function paymentScenario(state: MockBankState, profile: DemoProfile, head: Retur
   ];
   const checks: Check[] = [
     { code: "balance_with_fee", result: "passed", text: tAgent("checks.balance_with_fee.passed", { available: money2(available), required: money2(total) }), source: "policy", fact_ids: ["f2", "f3"] },
-    { code: "duplicate_30d", result: "passed", text: tAgent("checks.duplicate_30d.passed", { date_from: monthAgo }), source: "policy" },
+    { code: "duplicate_30d", result: "passed", text: regular ? tAgent("checks.duplicate_30d.passed_regular", { amount: money2(amount), date_from: since }) : tAgent("checks.duplicate_30d.passed", { date_from: since }), source: "policy" },
     { code: "requisites_valid", result: "passed", text: tAgent("checks.requisites_valid.passed"), source: "bank" },
   ];
   const summary = [
@@ -226,7 +236,7 @@ function paymentScenario(state: MockBankState, profile: DemoProfile, head: Retur
     kind: "confirmation_required",
     summary,
     summary_parts: parts,
-    summary_source: "model",
+    summary_source: "template",
     plan: plan.map((p) => ({ ...p, status: "done" })),
     steps: [s1, s2, s3, s4],
     facts,
@@ -385,11 +395,18 @@ function streamFrom(events: SseEvent[], delayMs: number): ReadableStream<Uint8Ar
   });
 }
 
+/** Имена в журнале — метками, как у ядра: «[КОНТРАГЕНТ_1]» вместо имени получателя, в любом падеже. */
+export function masked(text: string): string {
+  return text.replace(/(?:ИП\s+)?Ковал[её]в[а-яё]*(?:\s+С\.\s?М\.)?/gi, "[КОНТРАГЕНТ_1]");
+}
+
 /** Журнал запроса заглушки — по тем же событиям, что пишет ядро (обезличенно, метками). */
 function journalOf(userMessage: string, r: AgentResponse | null, traceId: string, voice = false): JournalEvent[] {
+  const begun = Date.parse(r?.created_at ?? new Date().toISOString());
+  let passed = 0; // сколько прошло с начала запроса: время событий идёт, а не стоит на месте
   const ev = (n: number, actor: JournalEvent["actor"], event: JournalEvent["event"], extra: Partial<JournalEvent> = {}): JournalEvent => ({
     event_id: `${traceId}_${String(n).padStart(3, "0")}`,
-    ts: r?.created_at ?? new Date().toISOString(),
+    ts: new Date(begun + (n === 1 ? 0 : (passed += extra.duration_ms ?? 7))).toISOString(),
     trace_id: traceId,
     session_id: r?.session_id ?? "",
     user: "user_1",
@@ -399,15 +416,16 @@ function journalOf(userMessage: string, r: AgentResponse | null, traceId: string
     status: "ok",
     ...extra,
   });
-  const said = userMessage.length > 60 ? `${userMessage.slice(0, 60)}…` : userMessage;
+  const plainSaid = masked(userMessage);
+  const said = plainSaid.length > 60 ? `${plainSaid.slice(0, 60)}…` : plainSaid;
   const out: JournalEvent[] = [ev(1, "user", "user_message", voice ? { input: { voice }, result_brief: tAgent("voice.journal") } : { result_brief: said })];
   let n = 2;
-  if (r?.plan?.length) out.push(ev(n++, "agent", "plan", { result_brief: r.plan.map((p) => p.title).join(" → ") }));
+  if (r?.plan?.length) out.push(ev(n++, "agent", "plan", { result_brief: masked(r.plan.map((p) => p.title).join(" → ")) }));
   for (const s of r?.steps ?? []) {
-    out.push(ev(n++, "agent", "tool_call", { tool: s.operation, step: s.id, result_brief: s.brief, duration_ms: s.duration_ms ?? 0 }));
+    out.push(ev(n++, "agent", "tool_call", { tool: s.operation, step: s.id, result_brief: masked(s.brief ?? ""), duration_ms: s.duration_ms ?? 0 }));
     out.push(ev(n++, "bank", "bank_response", { tool: s.operation, step: s.id, parent_id: out[out.length - 1].event_id, result_brief: "ok", duration_ms: 20 }));
   }
-  for (const c of r?.checks ?? []) out.push(ev(n++, "policy", "policy_check", { tool: c.code, result_brief: c.text, status: c.result === "passed" ? "ok" : c.result === "not_checked" ? "skipped" : "warning" }));
+  for (const c of r?.checks ?? []) out.push(ev(n++, "policy", "policy_check", { tool: c.code, result_brief: masked(c.text), status: c.result === "passed" ? "ok" : c.result === "not_checked" ? "skipped" : "warning" }));
   if (r) out.push(ev(n++, "agent", r.kind === "refusal" ? "refusal" : "answer", { result_brief: r.kind, model: r.model ?? "stub-rules" }));
   return out;
 }

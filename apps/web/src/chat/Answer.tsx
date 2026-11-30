@@ -162,6 +162,10 @@ function PlainError({ error, disabled, onChoose }: { error: NonNullable<AgentRes
   );
 }
 
+/** «Подготовить на весь остаток» — не то, о чём просил человек: предлагаем вторым. «Отменить» — последним, в строке ссылок. */
+const NEXT_RANK: Record<string, number> = { reduce_amount: 1, cancel: 2 };
+const rank = (o: Option) => NEXT_RANK[o.id] ?? 0;
+
 /** Разбор ошибки по четырём пунктам: что, почему, что уже сделано, что можно сделать. Код человеку не показываем. */
 export function ErrorBlock({ answer, disabled, onChoose }: { answer: AgentResponse; disabled: boolean; onChoose: (o: Option) => void }) {
   const narrow = useNarrow();
@@ -172,35 +176,69 @@ export function ErrorBlock({ answer, disabled, onChoose }: { answer: AgentRespon
   if (PLAIN_ERRORS.has(e.code)) return <PlainError error={e} disabled={disabled} onChoose={onChoose} />;
   const warn = ["BANK_UNAVAILABLE", "STATUS_UNKNOWN", "LLM_UNAVAILABLE", "LLM_BUDGET_EXCEEDED", "STEP_LIMIT", "TIMEOUT"].includes(e.code);
   if (narrow) {
+    // главное число экрана — сколько не хватает; числа — из фактов ответа, экран сам ничего не считает
+    const named = (label: string) => answer.facts?.find((f) => f.kind === "money" && f.label === label);
+    const lack = e.code === "INSUFFICIENT_FUNDS" ? named(tAgent("fact_labels.shortfall")) : undefined;
+    const has = lack ? named(tAgent("fact_labels.available")) : undefined;
+    const next = [...(e.next ?? [])].sort((a, b) => rank(a) - rank(b));
+    const main = next.filter((o, i) => o.id !== "cancel" || i === 0);
+    const cancel = next.find((o) => !main.includes(o));
+    const details = Boolean(e.why || e.next_text);
     return (
-      <section className="error-block" data-tone={warn ? "warn" : "danger"} aria-label={t("chat.sections.error")}>
-        <div className="error-block__head">
-          <Duo name={ERROR_DUO[e.code] ?? "alert"} size={28} className="error-block__art" />
-          <p className="error-block__what">
-            <BankText value={e.what} />
-          </p>
-        </div>
+      <section className="error-block" data-tone={warn ? "warn" : "danger"} data-lack={lack ? "true" : undefined} aria-label={t("chat.sections.error")}>
+        {lack ? (
+          <div className="error-block__lack">
+            <p className="visually-hidden">
+              <BankText value={e.what} />
+            </p>
+            <p className="error-block__label">{lack.label}</p>
+            <p className="error-block__sum">
+              <span className="amount big-money">
+                {lack.value}
+                {lack.unit ? <span className="big-money__cur">{`${NBSP}${lack.unit}`}</span> : null}
+              </span>
+            </p>
+            {has ? <p className="error-block__line">{t("v6.on_account", { amount: withUnit(has) })}</p> : null}
+          </div>
+        ) : (
+          <div className="error-block__head">
+            <Duo name={ERROR_DUO[e.code] ?? "alert"} size={28} className="error-block__art" />
+            <p className="error-block__what">
+              <BankText value={e.what} />
+            </p>
+          </div>
+        )}
         {e.done?.length ? (
           <p className="error-block__line">
             <BankText value={e.done[0]} />
           </p>
         ) : null}
-        {e.next?.length ? (
+        {main.length ? (
           <ul className="clarification__options">
-            {e.next.map((o) => (
+            {main.map((o) => (
               <li key={o.id}>
                 <NextButton option={o} disabled={disabled} onChoose={onChoose} />
               </li>
             ))}
           </ul>
         ) : null}
-        {e.why || e.next_text ? (
-          <button type="button" className="answer__more error-block__more" onClick={() => setMore(true)}>
-            {t("v6.error_why")}
-          </button>
+        {cancel || details ? (
+          <div className="error-block__row">
+            {cancel ? <NextButton option={cancel} disabled={disabled} onChoose={onChoose} /> : null}
+            {details ? (
+              <button type="button" className="answer__more error-block__more" onClick={() => setMore(true)}>
+                {t("v6.error_why")}
+              </button>
+            ) : null}
+          </div>
         ) : null}
         {more ? (
           <Sheet title={t("v6.error_why")} onClose={() => setMore(false)}>
+            {lack ? (
+              <p className="sheet__text">
+                <BankText value={e.what} />
+              </p>
+            ) : null}
             {e.why ? (
               <p className="sheet__text">
                 <BankText value={e.why} />

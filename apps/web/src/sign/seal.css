@@ -1,0 +1,96 @@
+/* Подпись человека и штамп банка на документе: единственное место, где вид продукта берёт характер из самого предмета. */
+
+.autograph {
+  display: grid;
+  justify-items: start;
+  width: 100%;
+}
+
+.autograph__stroke {
+  width: 168px;
+  height: 55px;
+  margin: 0 0 -8px 2px;
+  overflow: visible;
+  fill: none;
+  stroke: var(--color-accent-text);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.4;
+}
+
+.autograph__stroke path {
+  stroke-dasharray: 1;
+}
+
+.autograph__line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  width: 100%;
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border-strong);
+  color: var(--color-text);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+
+.autograph__label,
+.autograph__line > time {
+  color: var(--color-text-muted);
+}
+
+.stamp {
+  display: inline-grid;
+  justify-items: center;
+  flex: none;
+  padding: 5px 12px 4px;
+  border: 2px solid currentcolor;
+  border-radius: 8px;
+  outline: 1px solid currentcolor;
+  outline-offset: 2px;
+  color: var(--color-accent-text);
+  line-height: 1.15;
+  transform: rotate(-5deg);
+}
+
+.stamp__word {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.stamp__date {
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.stamp:is([data-status="CANCELLED"], [data-status="EXPIRED"], [data-status="REJECTED"]) {
+  color: var(--color-text-muted);
+}
+
+/* линия отрыва: документ выше, корешок с подписью — ниже */
+.tear {
+  height: 0;
+  margin: 0;
+  border: 0;
+  border-top: 1.5px dashed var(--color-border-strong);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .autograph__stroke[data-draw="true"] path {
+    animation: autograph-draw 1100ms cubic-bezier(0.45, 0.05, 0.35, 1) 120ms both;
+  }
+}
+
+@keyframes autograph-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+
+  to {
+    stroke-dashoffset: 0;
+  }
+}
