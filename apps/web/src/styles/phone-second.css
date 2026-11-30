@@ -1340,9 +1340,6 @@
 
   /* ---------- 9. Мелкий брак ---------- */
 
-  .ph__rows {
-    padding-block: 6px;
-  }
 
   .page4:has(> .page4__card) > .rows4 > li:has(> .row4[aria-current="true"]) + li,
   .page4:has(> .page4__card) > .rows4 > li:has(> .row4[aria-current="true"]) + li > .row4 {

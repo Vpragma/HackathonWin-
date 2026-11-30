@@ -1,0 +1,4 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>Лист — все экраны</title>
+<style>body{margin:24px;background:#777;font:16px Segoe UI,sans-serif;display:flex;flex-wrap:wrap;gap:24px}iframe{border:0;width:390px;height:844px;background:#000}a{color:#fff;display:block;padding:8px 0}</style>
+<script>for (const t of ["dark", "light"]) for (const [s, b] of [["home"], ["card"], ["question"], ["sign"], ["stop"], ["bank"], ["home", "brama"], ["card", "brama"]])
+  document.write(`<div><a href="index.html?screen=${s}&theme=${t}&bank=${b || "vezha"}">${s} · ${t} · ${b || "vezha"}</a><iframe src="index.html?screen=${s}&theme=${t}&bank=${b || "vezha"}"></iframe></div>`);</script></html>
