@@ -128,6 +128,12 @@
   border-bottom: 0;
 }
 
+.sheet__after {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 1rem;
+}
+
 .sheet__fields dt {
   color: var(--color-text-muted);
   font-size: var(--text-sm);
@@ -410,6 +416,32 @@
     font-size: 1rem;
   }
 
+  /* имя помощника уже в шапке: рядом с ходом работы оно лишнее */
+  .turn__who:has(> .proc) > .turn__name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .proc {
+    position: relative;
+    min-height: 36px;
+    padding: 0 14px;
+    font-size: 0.9375rem;
+  }
+
+  .proc::after {
+    position: absolute;
+    inset: -5px 0;
+    content: "";
+  }
+
+  .turn__ask {
+    max-width: 94%;
+  }
+
   .answer__more,
   .read__all {
     min-height: 32px;
@@ -505,9 +537,9 @@
     min-height: 44px;
   }
 
-  .refusal__text {
-    display: -webkit-box;
-    overflow: visible;
+  .refusal__more {
+    justify-self: start;
+    min-height: 44px;
   }
 
   /* карточка платежа: сумма, кому, за что — и кнопка */
@@ -529,10 +561,20 @@
   .sign-card__what {
     grid-column: 1 / -1;
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
     gap: 2px 8px;
+  }
+
+  .sign-card__top {
+    flex: none;
+    margin: 0;
+  }
+
+  /* остаток после платежа — первой строкой листа «Все реквизиты» */
+  .sign-card:not(.sign-card--done) .sign-card__after {
+    display: none;
   }
 
   .sign-card__date {
@@ -640,6 +682,22 @@
     color: var(--color-accent-text);
   }
 
+  .sign-card__secondary > .button--text:hover:not(:disabled) {
+    background: none;
+  }
+
+  .row4:hover .row4__title,
+  .row4[aria-current="true"] .row4__title {
+    color: inherit;
+  }
+
+  /* «телефон» пришёл — страница сдвигается под него: сумма и получатель остаются видны */
+  .app4:has(.code-entry):has(> .phone[data-open="true"]) .app4__scroll,
+  .app4:has(.code-entry):has(> .phone[data-open="true"]) .assistant__scroll {
+    padding-top: 168px;
+    scroll-padding-top: 176px;
+  }
+
   /* «Похоже на обман»: тревога, кнопка, под ней — почему */
   .fraud-stop > .fraud-stop__signals {
     order: 3;
@@ -653,10 +711,13 @@
     order: 2;
   }
 
+  /* пороги и пауза — в «Почему так?»: карточка обмана помещается на экран целиком */
   .fraud-stop > .fraud-stop__more {
-    order: 4;
-    justify-self: start;
-    margin: 0;
+    display: none;
+  }
+
+  .fraud-stop > .fraud-stop__signals {
+    padding-bottom: 6px;
   }
 
   .fraud-stop__actions > .button--danger {
@@ -678,14 +739,17 @@
     gap: 6px;
   }
 
-  .why__link {
+  .turn__foot .why__link {
     justify-content: center;
     min-height: 44px;
     padding: 0 10px;
-    overflow: hidden;
     border-radius: 14px;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     letter-spacing: -0.01em;
+  }
+
+  .turn__foot .why__link > .icon {
+    display: none;
   }
 
   .turn__foot > :not(.why) {
@@ -754,7 +818,11 @@
   }
 
   .home2 > .page4__head {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   .home2__bank {
@@ -885,8 +953,18 @@
     min-height: 44px;
   }
 
-  .products .page__lead {
-    font-size: var(--text-sm);
+  /* период и оговорка расчёта — в листе «Условия и расчёт»: сверху сразу предложения */
+  .products .page__lead,
+  .products__panel .page__head > .segmented {
+    display: none;
+  }
+
+  .product-list {
+    margin: 0;
+  }
+
+  .offers .offer__head {
+    gap: 0;
   }
 
   .product {
@@ -928,6 +1006,32 @@
   }
 
   /* ======================= Паспорт ======================= */
+
+  .passport__payment > .passport__sub {
+    display: none;
+  }
+
+  .passport__head {
+    align-items: baseline;
+  }
+
+  .passport__title {
+    font-size: 1.375rem;
+  }
+
+  /* ======================= «Два банка»: фразы столбиком, вбок ничего не листается ======================= */
+
+  .tb .tb-phrases {
+    flex-wrap: wrap;
+    margin-inline: 0;
+    padding-inline: 0;
+    overflow: visible;
+  }
+
+  .tb .tb-phrases .chip {
+    min-height: 44px;
+  }
+
 
   .passport__row,
   .passport__grid {
@@ -982,7 +1086,7 @@
     font-size: 2.5rem;
   }
 
-  .why__link {
-    font-size: 0.875rem;
+  .turn__foot .why__link {
+    font-size: 0.9375rem;
   }
 }

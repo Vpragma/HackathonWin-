@@ -1605,7 +1605,7 @@
     "statement": {
       "filter_label": "Отбор операций",
       "word_label": "Слово в названии или назначении",
-      "word_placeholder": "Получатель или назначение",
+      "word_placeholder": "Найти операцию",
       "direction_label": "Какие операции",
       "direction": {
         "all": "Все",
@@ -1945,7 +1945,7 @@
     "less_cats": "Только главные",
     "held": "На паузе",
     "steps_title": "Ход работы",
-    "error_why": "Почему так и что можно",
+    "error_why": "Подробнее",
     "all_rows": "Все строки: {count}",
     "offer_more": "Условия и расчёт",
     "due": {

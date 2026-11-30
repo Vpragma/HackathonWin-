@@ -464,7 +464,7 @@ function ClientMenu({
               to="/sign"
               onClick={() => setOpen(false)}
             >
-              <Icon name="pen" size={18} />
+              <Icon name="sign" size={18} />
               {t("v2.notifications_awaiting", { count: String(waiting) })}
             </Link>
           ) : null}

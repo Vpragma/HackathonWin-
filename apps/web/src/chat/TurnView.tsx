@@ -165,6 +165,7 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
                 <Sheet title={t("why.title")} onClose={() => setWhy("short")}>
                   <WhyDetails answer={answer} onNotSo={onPrefill} />
                   {sources.length ? <p className="answer__sources">{t("route.sources_line", { sources: sources.join(", ") })}</p> : null}
+                  {answer.fraud?.note ? <p className="answer__sources">{answer.fraud.note}</p> : null}
                 </Sheet>
               ) : null}
               {turn.phase === "done" && why === "steps" && !narrow ? (

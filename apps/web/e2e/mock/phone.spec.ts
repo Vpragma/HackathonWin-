@@ -58,6 +58,9 @@ test("подробности — листом снизу, а не в ленте:
     await page.keyboard.press("Escape");
     await expect(sheet, `${name}: Esc закрывает`).toHaveCount(0);
   }
+  // остаток после платежа — в листе реквизитов, а не строкой до кнопки
+  await page.getByRole("button", { name: "Все реквизиты" }).filter({ visible: true }).last().click();
+  await expect(page.getByRole("dialog")).toContainText("Останется на счёте");
 });
 
 test("до первой кнопки ответа — не больше пяти строк; кнопки от 44 px, главная — во всю ширину карточки", async ({ page, baseURL }, info) => {

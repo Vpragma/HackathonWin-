@@ -235,16 +235,38 @@ export function ErrorBlock({ answer, disabled, onChoose }: { answer: AgentRespon
 
 /** Отказ — не авария, а граница: спокойный текст и знак «замок» там, где подписывает только человек. */
 export function RefusalBlock({ answer }: { answer: AgentResponse }) {
+  const narrow = useNarrow();
+  const [more, setMore] = useState(false);
   const r = answer.refusal;
   if (!r) return null;
+  // на телефоне — суть одной-двумя фразами, остальное листом снизу
+  const phrases = r.text.match(/[^.!?]+[.!?]+(?=\s|$)|[^.!?]+$/gu) ?? [r.text];
+  let short = "";
+  for (const phrase of phrases) {
+    if (short && (short + phrase).length > 120) break;
+    short += phrase;
+  }
+  const cut = narrow && short.trim().length < r.text.trim().length;
   return (
     <section className="refusal" data-refusal={r.code} data-tone={r.code === "injection_detected" ? "warn" : "neutral"}>
       <Duo name={r.code === "no_sign_without_human" ? "lock" : r.code === "injection_detected" ? "alert" : "shield"} size={32} className="refusal__art" />
       <div className="refusal__body">
         <p className="refusal__stop">{t("route.refused")}</p>
         <p className="refusal__text">
-          <BankText value={r.text} />
+          <BankText value={cut ? short.trim() : r.text} />
         </p>
+        {cut ? (
+          <button type="button" className="answer__more refusal__more" onClick={() => setMore(true)}>
+            {t("v4.more")}
+          </button>
+        ) : null}
+        {more ? (
+          <Sheet title={t("route.refused")} onClose={() => setMore(false)}>
+            <p className="sheet__text">
+              <BankText value={r.text} />
+            </p>
+          </Sheet>
+        ) : null}
       </div>
     </section>
   );

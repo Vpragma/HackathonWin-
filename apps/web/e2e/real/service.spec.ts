@@ -20,9 +20,10 @@ test("служебные экраны: «Почему так?», журнал з
 
   // «Почему так?» — шаги, проверки и откуда числа.
   await turn.getByRole("button", { name: "Почему так?" }).click();
-  await expect(turn.locator(".why-details")).toBeVisible();
+  await expect(page.locator(".why-details").first()).toBeVisible();
   await turn.getByRole("button", { name: "Почему так?" }).scrollIntoViewIfNeeded();
   await snap(page, info, "01-why", FOLDER);
+  if (isMobile(info)) await page.keyboard.press("Escape"); // на телефоне — листом снизу
 
   // Журнал запроса: события по порядку, состояния — по-русски.
   await turn.getByRole("button", { name: "Журнал запроса" }).click();

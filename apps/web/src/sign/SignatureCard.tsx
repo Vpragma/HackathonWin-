@@ -782,7 +782,18 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
         </div>
         {narrow && allFields ? (
           <Sheet title={t("sign.card.all_fields")} onClose={() => setAllFields(false)}>
-            <div className="sheet__fields">{prepared(true)}</div>
+            <div className="sheet__fields">
+              {balanceAfter ? (
+                <p className="sheet__after">
+                  {t("sign.fields.balance_after")}:{" "}
+                  <span className="num">
+                    {balanceAfter.value}
+                    {balanceAfter.unit ? ` ${balanceAfter.unit}` : ""}
+                  </span>
+                </p>
+              ) : null}
+              {prepared(true)}
+            </div>
           </Sheet>
         ) : null}
 

@@ -102,10 +102,14 @@ export function SummaryText({
   const short = lead || (narrow && size > LONG);
   let shown = lead && instead ? [[{ text: instead } as Part], ...whole] : whole;
   let cut = false;
-  if (short && (narrow || !all) && shown.length) {
+  if (lead && (narrow || !all) && shown.length) {
     const first = firstSentence(shown[0]);
     cut = first.cut || shown.length > 1;
     shown = [first.line];
+  } else if (short && shown.length) {
+    const start = opening(shown);
+    cut = start.cut;
+    shown = start.lines;
   }
 
   const blocksOf = (list: Part[][]) => {
@@ -121,6 +125,12 @@ export function SummaryText({
   return blocks;
   };
 
+  const moreButton = (
+    <button type="button" className="answer__more" onClick={() => setAll(true)}>
+      {t("v4.more")}
+    </button>
+  );
+
   const body = (list: Part[][], more: boolean) =>
     blocksOf(list).map((b, i) =>
       b.list ? (
@@ -133,14 +143,7 @@ export function SummaryText({
         b.lines.map((l, j) => (
           <p key={`${i}-${j}`}>
             {render(l, i * 100 + j)}
-            {more && i === 0 && j === 0 ? (
-              <>
-                {" "}
-                <button type="button" className="answer__more" onClick={() => setAll(true)}>
-                  {t("v4.more")}
-                </button>
-              </>
-            ) : null}
+            {more && lead && i === 0 && j === 0 ? <> {moreButton}</> : null}
           </p>
         ))
       ),
@@ -149,6 +152,7 @@ export function SummaryText({
   return (
     <div className="answer__summary">
       {body(shown, cut)}
+      {cut && !lead ? moreButton : null}
       {narrow && all ? (
         <Sheet title={t("v4.more")} onClose={() => setAll(false)}>
           <div className="answer__summary">{body(whole, false)}</div>
@@ -156,6 +160,36 @@ export function SummaryText({
       ) : null}
     </div>
   );
+}
+
+const sizeOf = (line: Part[]): number => line.reduce((n, p) => n + (p.text ?? "").length, 0);
+
+/**
+ * Начало длинного ответа на телефоне: до пяти строк, остальное — по «Подробнее». Заголовок без строк под ним не остаётся: люди
+ * видели «нашёл 10:» и пустоту (круг проверяющих 30.11, раздел Б).
+ */
+export function opening(lines: Part[][]): { lines: Part[][]; cut: boolean } {
+  const out: Part[][] = [];
+  let size = 0;
+  for (const line of lines) {
+    const n = sizeOf(line);
+    const heading = out.length > 0 && /:\s*$/.test(out[out.length - 1].map((p) => p.text ?? "").join(""));
+    if (out.length && !heading && (out.length >= 5 || size + n > LONG)) break;
+    out.push(line);
+    size += n;
+  }
+  // один длинный абзац — целыми фразами
+  if (out.length === 1 && sizeOf(out[0]) > LONG && !out[0].some((p) => p.fact_id)) {
+    const text = out[0].map((p) => p.text ?? "").join("");
+    const phrases = text.match(/[^.!?]+[.!?]+(?=\s|$)|[^.!?]+$/gu) ?? [text];
+    let taken = "";
+    for (const phrase of phrases) {
+      if (taken && (taken + phrase).length > LONG) break;
+      taken += phrase;
+    }
+    return { lines: [[{ text: taken.trim() }]], cut: taken.trim().length < text.trim().length || lines.length > 1 };
+  }
+  return { lines: out, cut: out.length < lines.length };
 }
 
 /** Конец фразы: точка, «!» или «?» перед пробелом и заглавной — но не точка инициала («С. М.»). */
@@ -222,7 +256,11 @@ export function ReadView({ answer, activeFact, onFact }: { answer: AgentResponse
   if (!view) return null;
   const facts = new Map((answer.facts ?? []).map((f) => [f.id, f]));
   const headline = view.headline_fact_id ? facts.get(view.headline_fact_id) : undefined;
-  const rows = (view.table_fact_ids ?? []).map((id) => facts.get(id)).filter((f): f is Fact => Boolean(f));
+  const rows = (view.table_fact_ids ?? [])
+    .map((id) => facts.get(id))
+    .filter((f): f is Fact => Boolean(f))
+    // на телефоне главное число уже стоит крупно: той же строкой ниже оно не повторяется
+    .filter((f) => !narrow || f.id !== headline?.id || view.table_fact_ids?.length === 1);
   const total = view.total_fact_id ? facts.get(view.total_fact_id) : undefined;
   const maxRaw = rows.reduce((m, f) => (toKop(f.raw) > toKop(m) ? f.raw : m), "0");
   // Полосы долей — только если все строки в одной валюте: иначе сравнивать нечего.
