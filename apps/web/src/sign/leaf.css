@@ -788,3 +788,27 @@
   .fraud-stop .fraud-stop__order { font-size: 72px !important; }
   .fraud-stop .fraud-stop__call { font-size: var(--p7-22); }
 }
+
+/* строка под «стопом»: одна, без второго «человека» — он стоит кнопкой */
+.app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) .turn__foot { flex-wrap: nowrap; column-gap: 8px; }
+.app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) .turn__foot .why { flex-wrap: nowrap; gap: 0 12px; }
+.app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) .turn__foot .why__link { white-space: nowrap; font-size: 0.875rem; }
+.app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) .turn__foot .rate { flex: none; width: auto; margin-left: auto; }
+.app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) .turn__foot .rate__btn:nth-child(n + 3) { display: none; }
+@media (max-width: 1023px) {
+  /* признаки уходят под поле ввода плавно: строка не режется пополам */
+  .app4:has(.conv > .turn:last-of-type .sign-card[data-stop-first]) .assistant__scroll { mask-image: linear-gradient(to top, transparent 0, transparent 6px, rgb(0 0 0) 42px); }
+}
+@media (max-width: 375px) {
+  .leaf .sign-card__actions .button--sign { font-size: 1.1875rem; white-space: nowrap; gap: 8px; padding-right: 58px; }
+  .leaf .sign-card__actions .button--sign > span:first-child { min-width: 0; white-space: normal; }
+  .leaf .sign-card__actions .lf-go { min-width: 0; }
+  .leaf .sign-card__prepared > .fields > .p7-cell { grid-template-columns: 66px minmax(0, 1fr); gap: 0 6px; }
+  .leaf .sign-card__prepared > .fields > .p7-cell > dt { font-size: 0.75rem; }
+  .leaf .sign-card__prepared > .fields > .fields__row--wide dd { font-size: 0.84375rem; padding-right: 12px; }
+  .leaf .sign-card__prepared > .fields > .fields__row--main dd { padding-right: 14px; gap: 0 6px; }
+  .leaf .sign-card__prepared > .fields > .fields__row--main .sign-card__acc { font-size: 0.75rem; }
+}
+@media (max-width: 1023px) {
+  .leaf[data-coding] .lf-band .p7-head__sub { text-align: right; }
+}
