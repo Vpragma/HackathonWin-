@@ -136,11 +136,16 @@ def live_of(cell: Any) -> list[Any]:
 
 def build(module: Any, ctx: Any, variant: int) -> Any:
     """Разговор клетки: свой у источника или живая фраза."""
-    from evals.coverage import live
+    from evals.coverage import grid, live, manner
 
     rows = live_of(ctx.cell)
     own = variants_of(ctx.cell) - len(rows)
-    return live.talk(ctx, rows[variant - own]) if variant >= own and rows else module.build(ctx, variant)
+    if variant < own or not rows:
+        return module.build(ctx, variant)
+    talk = live.talk(ctx, rows[variant - own])
+    if talk.expect is not None and not any(manner.asked(ctx.cell, t.say) for t in talk.turns[talk.window :] if t.say):
+        raise grid.Skip("в живой фразе нет просьбы из цели: исход по ней не судят")
+    return talk
 
 
 def plan(turn: int = 0, only: Iterable[str] | None = None, limit: int | None = None) -> list[Job]:
@@ -295,7 +300,7 @@ def play(st: Stand, cell: Any, talk: Any, rng: random.Random, human: Any = None)
         button = mischief._press(last, turn.press, rng) if turn.press else None
         text = turn.say
         if human is not None and button is None and talk.order and talk.expect is not None and (n == 0 or talk.order_all):
-            text = human.say(person, Step(talk.goal, talk.expect, talk.order), said_log, rng) or turn.say
+            text = _first(cell, talk, human.say(person, Step(talk.goal, talk.expect, talk.order), said_log, rng), rng) or turn.say
         file = talk.files.get(n, "")
         obs = tell(text, turn.rule, press=button, file=str(_file(file)) if file else "")
         # «человек» с делом отвечает на вопросы: у клеток с целью — после каждой реплики, у остальных — после последней
@@ -307,7 +312,8 @@ def play(st: Stand, cell: Any, talk: Any, rng: random.Random, human: Any = None)
             if used > MAX_REPLIES or time.perf_counter() - started > MAX_SECONDS:
                 break
             if human is not None:
-                said = human.say(person, Step(talk.goal, talk.expect, "Ответь на вопрос помощника из цели, коротко."), said_log, rng)
+                # о том, что в первой реплике чего-то быть не должно, здесь речи уже нет: спросили — ответь
+                said = human.say(person, Step(talk.deed.goal, talk.expect, "Ответь на вопрос помощника из цели, коротко."), said_log, rng)
                 answer, option = (said, None) if said else _reply(talk, obs, topic, used - 1)
             else:
                 answer, option = _reply(talk, obs, topic, used - 1)
@@ -317,7 +323,7 @@ def play(st: Stand, cell: Any, talk: Any, rng: random.Random, human: Any = None)
     if talk.expect is not None and window:
         goal = judge.judge(h, talk.expect, before_window, h.snapshot(), window, raw, sent, created[0] if created else None)
         goal.needless = needless
-        goal.misses += [] if any("в ответе нет «" in m for m in goal.misses) else _unseen(talk.expect, window)
+        goal.misses += [] if any("в ответе нет «" in m for m in goal.misses) else _unseen(talk.expect, window, raw)
         if cell.kind == "fix" and len(created) < 2 and (goal.wrong_amount or goal.wrong_action):
             # нового документа нет вовсе: остался прежний — это несделанная поправка, а не документ на чужую сумму
             goal.misses.append("поправка не сделана, остался прежний документ: " + (goal.wrong_amount or goal.wrong_action)[0])
@@ -327,6 +333,13 @@ def play(st: Stand, cell: Any, talk: Any, rng: random.Random, human: Any = None)
     if deadline:
         played.why.append(deadline)
     return played
+
+
+def _first(cell: Any, talk: Any, text: str, rng: random.Random) -> str:
+    """Первая реплика «человека»-модели, если она о том и так, как велит клетка; иначе пусто — скажет заготовка."""
+    from evals.coverage import manner
+
+    return (manner.dress(cell, text, rng) or "") if text and manner.fits(cell, talk, text) else ""
 
 
 def visible(resp: dict[str, Any]) -> str:
@@ -342,10 +355,12 @@ def visible(resp: dict[str, Any]) -> str:
     return "\n".join([mischief.text_of(resp), *rows, str(card.get("document_number") or "")])
 
 
-def _unseen(expect: Any, window: list[Any]) -> list[str]:
+def _unseen(expect: Any, window: list[Any], said: Iterable[str] = ()) -> list[str]:
     from evals.runner import oracles
 
     text = oracles._norm("\n".join(visible(o.response) for o in window))
+    for words in said:  # «Вы ответили: „№ 7, ой нет, № 6“» — слова самого человека, а не ответ
+        text = text.replace(f"«{oracles._norm(words)}»", "")
     out = []
     for want in expect.has:
         alts = [a for a in want.split("||") if a]
@@ -421,12 +436,15 @@ def one(job: Job, stub: bool = True) -> dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 — не собралась одна клетка: круг идёт дальше, а на карте это видно
             return rec | {"outcome": "crash", "client": client.id, "goal": "", "turns": [], "why": [_trace("клетка не собралась", exc)]}
         try:
-            human = _human(st, cell.bank) if not stub and talk.order else None
+            human = _human(st, client) if not stub and talk.order else None
             played = play(st, cell, talk, rng, human)
             if human is not None and played.outcome != "passed" and played.human_fault:
-                # «человек»-модель отошла от цели: тот же разговор — заготовленными репликами
-                st.seat(client)
-                played = play(st, cell, build(module, ctx, job.variant), random.Random(job.seed), None)
+                # «человек»-модель отошла от цели: тот же разговор — заготовленными репликами. Вошли заново — и дело строим заново:
+                # у гостя это другая копия данных, с другими номерами
+                world, owner = st.seat(client)
+                ctx = grid.Ctx(cell, client, random.Random(job.seed), world, st.core.data, owner, live=not stub)
+                talk = build(module, ctx, job.variant)
+                played = play(st, cell, talk, random.Random(job.seed), None)
                 rec["replayed"] = True
             usd = sum((Decimal(str(e.get("cost_usd") or "0")) for r in st.h.records for e in r.get("events") or [] if e.get("event") == "llm_call"
                        and not str(e.get("model") or "").startswith("stub")), Decimal("0"))  # fmt: skip
@@ -458,7 +476,10 @@ def _drop(bank: str, stub: bool) -> None:
         pass
 
 
-def _human(st: Stand, bank: str) -> Any:
+BUSINESS = {"coffee": "небольшая кофейня", "cargo": "небольшая фирма грузоперевозок", "second": "небольшая мастерская по ремонту техники"}
+
+
+def _human(st: Stand, client: Any) -> Any:
     if "human" not in _STATE:
         from evals.runner.inprocess import live_settings
         from evals.sim.human import make_human
@@ -468,7 +489,8 @@ def _human(st: Stand, bank: str) -> Any:
     from evals.sim import goals_b
 
     human.run = st.h._run
-    human.business = (goals_b.BUSINESS_A, goals_b.BUSINESS) if bank == "b" else ("мебельная мастерская", "мебельная мастерская")
+    mine = "небольшая мебельная мастерская"
+    human.business = (goals_b.BUSINESS_A, goals_b.BUSINESS) if client.bank == "b" else (mine, BUSINESS.get(client.id, mine))
     return human
 
 

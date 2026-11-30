@@ -37,11 +37,12 @@ export function FactSource({ fact, facts = [], steps, id }: { fact: Fact; facts?
   );
 }
 
-export function ChecksList({ checks, title = t("chat.sections.checks") }: { checks: Check[]; title?: string }) {
+/** bare — заголовок уже написан рядом (строка паспорта): второй раз не пишем. */
+export function ChecksList({ checks, title = t("chat.sections.checks"), bare = false }: { checks: Check[]; title?: string; bare?: boolean }) {
   if (!checks.length) return null;
   return (
     <section className="checks" aria-label={title}>
-      <h4 className="answer__section-title">{title}</h4>
+      {bare ? null : <h4 className="answer__section-title">{title}</h4>}
       <ul className="checks__list">
         {checks.map((c) => (
           <li key={c.code} className="check" data-check={c.result}>
@@ -88,6 +89,9 @@ export function Assumptions({ answer }: { answer: AgentResponse }) {
   );
 }
 
+/** «Напишу сам», «Другая сумма»: не вариант ответа, а приглашение ответить словами — тихой ссылкой под вариантами. */
+const OWN_WORDS = new Set(["write", "other"]);
+
 /** Вопрос с вариантами: варианты строит код, человек выбирает кнопкой. */
 export function Clarification({ answer, disabled, onChoose }: { answer: AgentResponse; disabled: boolean; onChoose: (o: Option) => void }) {
   const options = answer.options ?? [];
@@ -99,7 +103,7 @@ export function Clarification({ answer, disabled, onChoose }: { answer: AgentRes
       <ul className="clarification__options">
         {options.map((o) => (
           <li key={o.id}>
-            <button type="button" className="option-button" disabled={disabled} onClick={() => onChoose(o)}>
+            <button type="button" className="option-button" data-own={OWN_WORDS.has(String((o.payload as { action?: unknown } | undefined)?.action ?? "")) ? "true" : undefined} disabled={disabled} onClick={() => onChoose(o)}>
               <BankText className="option-button__label" value={o.label} />
               {o.hint ? <BankText className="option-button__hint" value={o.hint} /> : null}
             </button>
@@ -286,7 +290,7 @@ export function ErrorBlock({ answer, disabled, onChoose }: { answer: AgentRespon
           {e.next_text ? <BankText value={e.next_text} /> : null}
           {e.next?.length ? (
             <ul className="clarification__options">
-              {e.next.map((o) => (
+              {[...e.next].sort((a, b) => rank(a) - rank(b)).map((o) => (
                 <li key={o.id}>
                   <NextButton option={o} disabled={disabled} onChoose={onChoose} />
                 </li>

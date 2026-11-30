@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Literal
 
@@ -26,7 +26,7 @@ from apps.agent.tools import repeats
 from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.payable import payable
 from apps.agent.tools.payee import registry_check, registry_check_item
-from apps.agent.tools.payee_match import is_latin, to_cyrillic
+from apps.agent.tools.payee_match import is_latin, role_alias, to_cyrillic
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.rules import rule_checks
 from apps.agent.tools.wave2.common import (
@@ -511,7 +511,24 @@ async def _clarify_foreign_amount(ctx: OpContext, cp: Counterparty, value: Decim
     )
 
 
-def _clarify_amount(
+async def last_paid(ctx: OpContext, cp: Counterparty) -> tuple[Decimal, date] | None:
+    """Последний платёж получателю, каким он был: сумма и дата из выписки. «Обычная сумма» справочника — не она (круг
+    проверяющих 2: «162,50 — как в прошлый раз, 06.11», а 06.11 ушло 175,00)."""
+    try:
+        rows: list = []
+        for acc in await ctx.gw.list_accounts():
+            if acc.currency == Currency.BYN:
+                rows += await ctx.gw.list_transactions(
+                    acc.id, ctx.today - timedelta(days=365), ctx.today, counterparty_id=cp.id, direction="debit"
+                )
+    except BankError:
+        return None
+    rows = [t for t in rows if t.category != "bank_fee"]
+    last = max(rows, key=lambda t: t.booked_at, default=None)
+    return (q(last.amount), last.booked_at.date()) if last is not None else None
+
+
+async def _clarify_amount(
     ctx: OpContext,
     cp: Counterparty,
     invoice: Invoice | None,
@@ -532,18 +549,15 @@ def _clarify_amount(
                 payload={"amount": f"{invoice.amount:.2f}"},
             )
         )
-    if cp.usual_amount is not None and cp.last_payment_at is not None and q(cp.usual_amount) not in (said or []):
-        options.append(
-            Option(
-                id=f"o{len(options) + 1}",
-                label=texts.t(
-                    "clarify.amount.option_last",
-                    amount=format_money(cp.usual_amount),
-                    date=format_date(cp.last_payment_at),
-                ),
-                payload={"amount": f"{cp.usual_amount:.2f}"},
-            )
-        )
+    last = await last_paid(ctx, cp)
+    if last is not None:
+        offer, label = last[0], texts.t("clarify.amount.option_last", amount=format_money(last[0]), date=format_date(last[1]))
+    elif cp.usual_amount is not None:  # выписки за год нет — только «обычная сумма» справочника, без «прошлого раза»
+        offer, label = q(cp.usual_amount), texts.t("clarify.amount.option_usual", amount=format_money(cp.usual_amount))
+    else:
+        offer, label = None, ""
+    if offer is not None and offer not in (said or []):
+        options.append(Option(id=f"o{len(options) + 1}", label=label, payload={"amount": f"{offer:.2f}"}))
     options.append(Option(id="other", label=texts.t("clarify.amount.option_other"), payload={"action": "other"}))
     # суммы и назначения нет — спрашиваем одним вопросом: «500 за аренду» код разберёт сам
     key = "clarify.amount.question_purpose" if need_purpose and not said else "clarify.amount.question"
@@ -649,7 +663,7 @@ async def _after_payment_calendar(
     values = {"due_date": format_date(o.due_date), "obligation": o.title, "amount": format_money(o.amount, o.currency)}
     if left >= 0:
         ctx.facts.money(
-            texts.label("balance_after"),
+            texts.label("balance_after_obligation"),  # не «Останется на счёте»: то число — сразу после платежа
             left,
             step=ctx.step_id,
             event=None,
@@ -800,6 +814,38 @@ def amount_error(raw: object = None, amount: Decimal | None = None) -> OpResult:
     )
 
 
+def _no_command(purpose: str, cp: Counterparty) -> str:
+    """«заплати ковалёву за аренду» от модели: в назначение идёт только «за что», глагол и получатель — никогда."""
+    from apps.agent.core import payees, purposes
+
+    return purposes.without_command(purpose, cp.name, [(m.start, m.end) for m in payees.mentions(purpose, [cp])])
+
+
+ROLE_WORDS = {"аренда": "rent", "связь": "telecom", "бухгалтерия": "books", "доставка": "delivery", "сборка": "fitting"}
+
+
+async def _say_what_was_guessed(ctx: OpContext, cp: Counterparty, amount: Decimal, result: OpResult) -> None:
+    """Что понято не из прямых слов — первой строкой ответа: получатель по роли («аренду вы платите …») и сумма, взятая
+    последней («500 рублей нет 600»)."""
+    from apps.agent.core import intent, payees, takeback
+
+    said = ctx.session.message or ""
+    alias = role_alias(said)
+    key = next((v for k, v in ROLE_WORDS.items() if alias and k[:5] in alias.lower()), None)
+    if key is not None and not ctx.session.resolved.get("counterparty_id") and ctx.session.reference is None and ctx.session.attachment is None:
+        try:
+            named = payees.mentions(said, await ctx.gw.directory())
+        except BankError:
+            named = [None]
+        if not named and not re.search(r"(?<!\d)\d{9}(?!\d)|сч[её]т", said):
+            what = texts.t(f"step_results.role_{key}")
+            result.summary_lines.insert(0, texts.t("step_results.payee_by_role", what=what, counterparty=cp.name))
+    last = takeback.amounts(said)
+    if len(set(last)) == 1 and len(set(intent.user_amounts(said))) > 1 and q(last[0]) == q(amount):
+        text = texts.t("step_results.last_sum_taken", amount=format_money(amount))
+        result.assumptions.append(Assumption(kind="other", text=text))
+
+
 async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) -> OpResult:
     await ctx.begin_phase("get_requisites")
     cp = await _resolve_counterparty(ctx, args.counterparty_id)
@@ -858,7 +904,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
     said = _amounts_to_choose(ctx.session.message) if not ctx.session.resolved.get("amount") else []
     if len(said) >= 2:
         # «800 или 900, не помню» — сумму не угадываем, ни модель, ни код: вопрос с суммами человека
-        return _clarify_amount(ctx, cp, None, said=said)
+        return await _clarify_amount(ctx, cp, None, said=said)
     amount: Decimal | None = parse_amount(str(raw_amount)) if raw_amount else None
     if amount is None and raw_amount is None and invoice is not None:
         amount = invoice.amount - invoice.paid_amount
@@ -871,7 +917,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         return amount_error(raw_amount)
     if amount is None:
         no_purpose = not (ctx.session.resolved.get("purpose") or args.purpose) and invoice is None
-        return _clarify_amount(ctx, cp, invoice, need_purpose=no_purpose)
+        return await _clarify_amount(ctx, cp, invoice, need_purpose=no_purpose)
     if amount <= 0:
         return amount_error(raw_amount, amount)
     amount = q(amount)
@@ -906,7 +952,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         human = [m for m in (ctx.session.human_messages or [ctx.session.message]) if m and m.strip()]
         # слов человека нет вовсе (операцию вызвали напрямую, не из чата) — сверять не с чем, назначение берём
         if not human or _purpose_from_human(said, human, cp.name):
-            purpose = said
+            purpose = _no_command(said, cp) if human else said
         elif own := _purpose_in_words(ctx.session.message):
             # модель пересказала по-своему («за свет» → «электроэнергия») — в документ идут слова человека
             purpose = texts.t("purpose_templates.from_words", words=own)
@@ -970,6 +1016,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             ),
         )
     purpose = ctx.labeler.unmask_text(purpose)
+    await _say_what_was_guessed(ctx, cp, amount, result)
 
     draft = PaymentDraftInput(
         from_account_id=account.id,

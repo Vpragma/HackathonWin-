@@ -160,6 +160,12 @@ class SessionView:
     unsure_amount: Any | None = None
     # строки прошлого ответа: то, что человек видел
     shown: list[Shown] = field(default_factory=list)
+    # операцию зовёт чужая программа: что отменить, она называет сама (apps/agent/tools/ops/cancel_target.py)
+    direct: bool = False
+    # единственный документ, подготовленный прошлым ходом: «отмени» сразу после карточки — о нём
+    just_prepared: str | None = None
+    # документ, который поправка заменяет новым: его отменяет код, а не слова просьбы
+    replacing: str | None = None
 
 
 @dataclass

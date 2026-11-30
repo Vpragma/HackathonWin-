@@ -242,6 +242,8 @@ def ops_index(cell: Cell) -> int:
 
 # --- договор с сеткой ------------------------------------------------------------------------------------------------------------
 def never(cell: Cell) -> str | None:
+    if cell.op == "create_batch_from_file":
+        return "к ведомости прикладывают таблицу, а не счёт: с ней начинается каждый разговор в «Деле» и «Манере»"
     return None if cell.op == NO_OP or cell.op in WITH_FILE else NOT_FOR_FILE
 
 

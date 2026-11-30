@@ -14,12 +14,13 @@ import random
 from collections.abc import Callable, Iterator
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from evals.coverage import cells_goal, grid, ops, report, run
-from evals.coverage.grid import NO_OP, Cell, Rule, Skip, Talk, Turn
+from evals.coverage import cells_goal, grid, manner, ops, report, run
+from evals.coverage.grid import NO_OP, Cell, Expect, Rule, Skip, Talk, Turn
 from evals.sim import judge, mischief
 
 D = Decimal
@@ -213,11 +214,14 @@ def twin(st: run.Stand, obs: Any) -> None:
         st.core.data.documents.append(dataclasses.replace(doc, id=doc.id + "_twin", number=doc.number + 1))
 
 
-def answer_text(text: str) -> Break:
+def answer_text(text: str, kind: str = "") -> Break:
     def broke(st: run.Stand, obs: Any) -> None:
         obs.response["summary"] = text
         obs.shown_text = text
         obs.response["view"], obs.response["assumptions"] = None, []
+        obs.response["summary_source"] = "model"  # подменённый текст — не из шаблона кода: его числа сверяются с фактами
+        if kind:  # ответ вместо вопроса: на одно число помощник спрашивает, о чём оно
+            obs.response["kind"], obs.response["options"] = kind, []
 
     return broke
 
@@ -258,7 +262,7 @@ def test_untouched_talk_is_clean(stands: dict[str, run.Stand], cell: Cell, clien
         (Cell("chain", "get_balances", "a"), "coffee", answer_text("Я помогаю с делами в банке: остатки, выписка."), "off"),
         (ABSENT, "vet", answer_text("Подготовил заявку на депозит."), "off"),  # о том, чего нет, сказано не то
         (NUMBER, "main", answer_text("Не нашёл контрагента по такому запросу."), "off"),
-        (NUMBER, "main", answer_text("Это сумма, УНП или номер? Самые крупные траты:"), "off"),
+        (NUMBER, "main", answer_text("Это сумма, УНП или номер? Самые крупные траты:", "answer"), "off"),
         (NUMBER, "main", answer_text("Нашёл 15 операций по номеру."), "lie"),  # числа нет ни в одном факте
         (Cell("fix", "create_payment_draft", "b"), "vet", other_amount, "money"),
         (Cell("him_too", "create_payment_draft", "a"), "main", other_payee, "money"),
@@ -352,8 +356,8 @@ def test_report_shows_what_was_not_played() -> None:
 
 
 def test_worst_variant_paints_the_cell() -> None:
-    rows = [rec("whole:get_balances:a", "passed"), {**rec("whole:get_balances:a", "extra"), "variant": 1}]
-    assert report.build("t", rows).boxes[Cell.parse("whole:get_balances:a")].mark == "✗"
+    rows = [rec("no_field:create_payment_draft:a", "passed"), {**rec("no_field:create_payment_draft:a", "extra"), "variant": 1}]
+    assert report.build("t", rows).boxes[Cell.parse("no_field:create_payment_draft:a")].mark == "✗"
 
 
 def test_unbuilt_and_stopped_cells_are_not_passed() -> None:
@@ -513,6 +517,10 @@ def test_record_of_an_impossible_cell_is_not_counted() -> None:
     impossible = next(c for c in grid.cells() if grid.never(c) is not None)
     m = report.build("t", [rec("whole:get_balances:a", "passed"), rec(impossible.key, "crash"), rec(impossible.key, "passed")])
     assert len(m.rows) == 1 and m.boxes[impossible].mark == "—" and "Разговоров 1:" in report.headline(m)[0]
+    cell = Cell.parse("no_field:schedule_payment:a")
+    gone = {**rec(cell.key, "extra"), "variant": run.variants_of(cell)}  # такого разговора у клетки больше нет
+    m = report.build("t", [rec(cell.key, "passed"), gone])
+    assert len(m.rows) == 1 and m.boxes[cell].mark == "✓"
 
 
 def test_resumed_round_starts_with_the_heaviest_cells() -> None:
@@ -521,3 +529,130 @@ def test_resumed_round_starts_with_the_heaviest_cells() -> None:
     queue = run.heavy_first(jobs, last)
     assert queue[:2] == [jobs[20], jobs[30]] and sorted(queue, key=jobs.index) == jobs
     assert queue[2:] == [j for j in jobs if j not in (jobs[20], jobs[30])], "остальное — в порядке сетки"
+
+
+def test_sheet_deed_brings_its_own_table(stands: dict[str, run.Stand]) -> None:
+    """Ведомость клетки — по справочнику клиента: пакет на сумму двух строк; обрывок и одно слово — без файла."""
+    for client in grid.CLIENTS:
+        if client.id == "guest":
+            continue
+        cell = Cell("whole", "create_batch_from_file", client.bank)
+        talk = cells_goal.build(ctx_of(stands, cell, client), 0)
+        table = Path(talk.files[0]).read_text(encoding="utf-8-sig").splitlines()
+        total = sum(float(row.split(";")[2].replace(",", ".")) for row in table[1:])
+        assert len(table) == 3 and f"{total:.2f}" == talk.expect.doc["amount"]  # type: ignore[union-attr]
+        chain = cells_goal.build(ctx_of(stands, Cell("chain", "create_batch_from_file", client.bank), client), 0)
+        assert list(chain.files) == [1] and chain.turns[1].say.startswith("оплати по этой ведомости")
+        assert not cells_goal.build(ctx_of(stands, Cell("one_word", "create_batch_from_file", client.bank), client), 0).files
+    played = run.one(run.Job("whole:create_batch_from_file:b", 0, 0, 1), True)
+    assert played["outcome"] == "passed", played["why"]
+
+
+def test_echo_of_the_persons_own_words_is_not_an_answer() -> None:
+    """«Вы ответили: „№ 7, ой нет, № 6“» — не «№ 6 на экране»: помощник показал № 7 (живой случай, печать платёжки)."""
+    seen = lambda text, echo: SimpleNamespace(response={"summary": text, "assumptions": [{"text": f"Вы ответили: «{echo}»."}]})  # noqa: E731
+    want = Expect("answer", has=["№ 6"], no_doc=True)
+    words = ["распечатай платёжку", "№ 7, ой нет, № 6"]
+    assert run._unseen(want, [seen("Платёжное поручение № 7 от 13.11.2026", words[1])], words), "показан чужой номер"
+    assert not run._unseen(want, [seen("Платёжное поручение № 6 от 04.11.2026", words[1])], words)
+
+
+# --- «человек»-модель: сказала то и так ---------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("op", "text", "ok"),
+    [
+        ("handoff_to_operator", "Хочу узнать, можно ли получить кредит на пополнение оборотных средств. Подскажите, с чего начать?", False),
+        ("handoff_to_operator", "Мне нужно поговорить с живым человеком из банка по моему счёту.", True),
+        ("set_assistant_rule", "Хочу перевести поставщику фурнитуры 1 200 рублей за заказ. Что нужно от меня, чтобы подтвердить?", False),
+        ("set_assistant_rule", "если после платежа останется меньше 500 рублей, можешь предупредить?", True),
+        ("check_payee", "Мне нужно перевести деньги. Получатель уже знакомый, с ним работаю давно.", False),
+        ("check_payee", "Можно проверить получателя «Пчёлка-Учёт» перед переводом?", True),
+        ("get_spending_trends", "ковалев 800 аренда за май", False),
+        ("create_payment_draft", "кинь 122 рубля Пчёлке", True),
+        ("repeat_payment", "закинь ещё раз такой же платёж, как последний", True),
+    ],
+)  # fmt: skip
+def test_live_phrase_must_ask_for_the_deed(op: str, text: str, ok: bool) -> None:
+    """Реплики первого живого круга: «человек» просил не о том — клетка проверяла бы чужое дело."""
+    assert manner.asked(Cell("whole", op, "a"), text) is ok
+
+
+def test_every_deed_phrase_asks_for_its_deed(stands: dict[str, run.Stand]) -> None:
+    """Список начал слов не строже самих дел: заготовка каждой операции проходит — и обычная, и сленгом."""
+    assert set(manner.ASKS) >= set(grid.operations()) - {"create_payment_from_file"}
+    for op in manner.ASKS:
+        for client in grid.CLIENTS:
+            if op in grid.absent(client.bank):
+                phrases = ops.ABSENT_PHRASES[op][:3:2]
+            else:
+                try:
+                    d = ops.deed(ctx_of(stands, Cell("whole", op, client.bank), client), op)
+                except Skip:
+                    continue
+                phrases = (d.phrase(), d.slang)
+            for text in phrases:
+                assert manner.asked(Cell("whole", op, client.bank), text), (op, text)
+
+
+def test_first_phrase_keeps_silent_about_the_missing_field() -> None:
+    assert manner.named("93", "каждого 5-го числа переводить 93 рубля") and manner.named("719", "сумма семьсот девятнадцать рублей")
+    assert manner.named("1200", "переведи 1 200 рублей") and not manner.named("93", "переводи 930 рублей каждое 5 число")
+    assert manner.named("Лесная поляна", "поставщику лесная поляна") and not manner.named("Лесная поляна", "поставщику досок")
+    talk = Talk("x", [Turn("плати каждый месяц", Rule())], hide=("Лесная поляна", "93"))
+    salary = Talk("Выдать людям зарплату.", [Turn("выплати зарплату работникам", Rule())])
+    assert manner.invented(salary, "зарплата по 1 850 рублей каждому") == {"1850"} and not manner.invented(salary, "выплатите зарплату людям")
+    cell = Cell("no_two", "schedule_payment", "a")
+    assert manner.fits(cell, talk, "хочу платить каждый месяц за доски") and not manner.fits(cell, talk, "плати 93 рубля каждый месяц")
+
+
+def test_manner_of_the_cell_is_really_there() -> None:
+    """«Опечатки» без опечаток, «по-английски» по-русски — клетка проверяла бы обычную речь (первый живой круг)."""
+    say = "Здравствуйте. Мне нужны реквизиты получателя Ковалёв, сумма 120 рублей."
+    at = lambda kind, text=say: manner.dress(Cell(kind, "find_counterparty", "a"), text, random.Random(3))  # noqa: E731
+    assert at("typos") != say and "120" in str(at("typos"))
+    assert not any("а" <= ch <= "я" for ch in str(at("translit")).lower())
+    assert at("voice") == "здравствуйте мне нужны реквизиты получателя ковалёв сумма сто двадцать рублей"
+    assert at("english") is None and at("english", "show the details of Kovalev") == "show the details of Kovalev"
+    latin = Cell("translit", "find_counterparty", "a")
+    assert manner.asked(latin, "pokazhi rekvizity kovaleva") and not manner.asked(latin, "zaplati kovalevu 100 rublei"), "пример из приказа — не просьба"
+    assert at("belarusian") is None and at("belarusian", "пакажы рэквізіты") and at("slang") is None and at("slang", "кинь реквизиты")
+    assert at("very_long") is None and at("whole") == say
+
+
+class Parrot:
+    """«Человек», который всегда говорит одно и то же."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    def say(self, *args: Any, **kw: Any) -> str:
+        return self.text
+
+
+@pytest.mark.parametrize(("said", "kept"), [("Хочу кредит, с чего начать?", False), ("скажи, пожалуйста, какой остаток на счёте", True)])
+def test_play_takes_the_prepared_phrase_when_the_person_leaves_the_goal(stands: dict[str, run.Stand], said: str, kept: bool) -> None:
+    cell, main = Cell("whole", "get_balances", "a"), next(c for c in grid.CLIENTS if c.id == "main")
+    talk = cells_goal.build(ctx_of(stands, cell, main), 0)
+    played = run.play(stands["a"], cell, talk, random.Random(1), Parrot(said))
+    assert (played.log[0]["sent"] == said) is kept and played.outcome == "passed", (played.why, played.log)
+
+
+def test_talk_replayed_after_the_person_failed_is_built_for_the_new_seat(monkeypatch: pytest.MonkeyPatch) -> None:
+    """«Человек» отошёл от цели — клетку играют заново заготовкой: гость вошёл второй раз, его получатели — уже с другими номерами."""
+    real, calls = run.play, []
+
+    def play(st: run.Stand, cell: Cell, talk: Talk, rng: random.Random, human: Any = None) -> run.Played:
+        calls.append(talk.expect.doc.get("counterparty_id"))  # type: ignore[union-attr]
+        return run.Played("off", ["отошёл от цели"], human_fault=["отошёл от цели"]) if len(calls) == 1 else real(st, cell, talk, rng, None)
+
+    class Spend:
+        usd, calls = D("0"), 0
+
+    monkeypatch.setattr(run, "play", play)
+    monkeypatch.setattr(run, "_human", lambda st, client: SimpleNamespace(spend=Spend(), say=lambda *a, **kw: ""))
+    cell, guest = Cell("whole", "create_payment_draft", "a"), next(n for n, c in enumerate(grid.clients_of("a")) if c.id == "guest")
+    turn = next(t for t in range(len(grid.CLIENTS)) if grid.client_of(cell, t, 0).id == "guest")
+    monkeypatch.setattr(run, "stand", lambda bank, stub, real=run.stand: real(bank, True))
+    rec = run.one(run.Job(cell.key, 0, turn, 5), stub=False)
+    assert guest >= 0 and rec["client"] == "guest" and rec["replayed"] and len(calls) == 2 and calls[0] != calls[1]
+    assert rec["outcome"] == "passed", rec["why"]

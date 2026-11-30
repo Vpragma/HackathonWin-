@@ -26,6 +26,8 @@ export interface ShellValue {
   /** Что-то изменилось в банке (черновик, подпись, сброс демо): данные перечитываются. */
   bankChanged(): void;
   refreshKey: number;
+  /** Сколько знаков помощник примет от этого входа. */
+  maxMessage?: number;
 }
 
 export const ShellContext = createContext<ShellValue | null>(null);

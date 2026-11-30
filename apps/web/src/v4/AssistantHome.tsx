@@ -29,7 +29,7 @@ import { splitLegal } from "./PaymentsScreen";
  */
 export function AssistantHome() {
   const { session } = useSession();
-  const { turns, busy, send, overview, bankChanged, takeDraft, pendingDraft, refreshKey } = useShell();
+  const { turns, busy, send, overview, bankChanged, takeDraft, maxMessage, pendingDraft, refreshKey } = useShell();
   const face = useFace();
   const narrow = useNarrow();
   const ready = overview.status === "ready" ? overview.data : null;
@@ -56,6 +56,7 @@ export function AssistantHome() {
         suggestions={suggestions}
         draft={pendingDraft}
         takeDraft={takeDraft}
+        maxMessage={maxMessage}
         intro={
           <header className="hello">
             <AssistantMark size={72} glow />
@@ -142,7 +143,7 @@ function PhoneHome({
   return (
     <section className="ph" aria-label={t("v4.sees_title")}>
       <div className="ph__lead">
-        <p className="ph__label">{lead === "due" ? due?.label : lead === "sign" ? t("v6.home.waiting") : balanceTitle}</p>
+        <p className="ph__label">{lead === "due" ? due?.label : lead === "sign" ? (waiting.length > 1 ? t("v6.home.waiting_first", { count: String(waiting.length) }) : t("v6.home.waiting")) : balanceTitle}</p>
         <p className="ph__amount num">{lead === "due" ? due?.amount : lead === "sign" ? debit : balance}</p>
         {lead === "due" ? <p className="ph__what">{due?.what}</p> : lead === "sign" ? <p className="ph__what">{payee}</p> : null}
         {lead === "due" ? (
@@ -168,9 +169,9 @@ function PhoneHome({
               </span>
               <span className="ph__row-text">
                 <span className="ph__row-title">{waiting.length > 1 ? t("v6.home.waiting_many", { count: String(waiting.length) }) : t("v6.home.waiting")}</span>
-                <span className="ph__row-sub">{payee}</span>
+                <span className="ph__row-sub">{waiting.length > 1 ? t("v6.home.first_of", { payee, amount: debit }) : payee}</span>
               </span>
-              <span className="ph__row-sum num">{debit}</span>
+              {waiting.length > 1 ? <Icon name="chevron-right" size={18} /> : <span className="ph__row-sum num">{debit}</span>}
             </Link>
           </li>
         ) : null}
@@ -255,7 +256,7 @@ function HomeTiles({
             duo="document"
             title={waiting.length > 1 ? t("v6.home.waiting_many", { count: String(waiting.length) }) : t("v6.home.waiting")}
             value={formatMoney(first.total_debit ?? first.amount ?? "0", first.currency ?? "BYN")}
-            sub={payee}
+            sub={waiting.length > 1 ? t("v6.home.first_payee", { payee }) : payee}
           />
         </Link>
       ) : (

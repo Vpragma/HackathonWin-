@@ -25,6 +25,7 @@ from pydantic import ValidationError
 from apps.common.bank import BankError, BankErrorCode, DocumentDraftInput
 from apps.common.bank_wave2 import validate_details
 from apps.common.money import q
+from apps.common.moneylogic import deposit_income
 from apps.mockbank import requisites as rq
 from apps.mockbank.seed import (
     Account,
@@ -217,8 +218,10 @@ def _deposit_order(core: BankCore, client_id: str, draft: DocumentDraftInput, de
         raise bad("currency", "currency_mismatch", "Валюта депозита не совпадает с валютой счёта")
     if amount < offer.min_amount:
         raise bad("amount", "below_minimum", "Сумма меньше минимальной для этого депозита")
+    # срок и доход считает банк и кладёт в документ: человек подписывает условия, а не только сумму
     details = {**details, "title": offer.title, "rate_percent": format(offer.rate_percent, "f"),
-               "term_days": offer.term_days}  # fmt: skip
+               "term_days": offer.term_days, "end_on": (core.today + timedelta(days=offer.term_days)).isoformat(),
+               "income": f"{deposit_income(amount, offer.rate_percent, offer.term_days):.2f}"}  # fmt: skip
     client = core.client(client_id)
     return Prepared(src, None, amount, src.currency, D("0.00"), details,
                     (client.full_name, client.unp, "", core.self_bic()))  # fmt: skip
@@ -324,6 +327,10 @@ def card_currency(core: BankCore, card: Any) -> str:
     return acc.currency if acc else "BYN"
 
 
+CERTIFICATES = ("certificate_balance", "certificate_account", "certificate_turnover", "certificate_no_debt")
+PAID_CERTIFICATES = ("certificate_balance", "certificate_account")
+
+
 def _request(core: BankCore, client_id: str, draft: DocumentDraftInput, details: dict) -> Prepared:
     _no_dst(draft)
     if draft.amount is not None:
@@ -360,16 +367,24 @@ def _request(core: BankCore, client_id: str, draft: DocumentDraftInput, details:
         details = {**details, "title": plan.title, "monthly_fee": f"{plan.monthly_fee:.2f}"}
     if kind == "overdraft_change":
         return _overdraft_change(core, client_id, draft, details)
-    if kind in ("certificate_balance", "certificate_account"):
-        # Справка платная по тарифам банка: плата списывается при исполнении заявки, поэтому подтверждение — кодом.
+    if kind in CERTIFICATES:
+        # Справка об остатке и о счёте платная по тарифам банка: плата списывается при исполнении заявки, поэтому
+        # подтверждение — кодом. Счёт, период, язык и плата — в самом документе: человек подписывает их (круг 2, п. 33).
         from apps.mockbank import money as money_
 
         acc = core.account(client_id, details.get("account_id") or money_.main_account(core, client_id).id)
         tariff = next((t for t in core.data.tariffs if t.code == "CERTIFICATE"), None)
-        fee = tariff.fixed if tariff else D("0.00")
-        details = {**details, "account_id": acc.id, "language": details.get("language") or "ru",
-                   "as_of": details.get("as_of") or core.today.isoformat(), "fee": f"{fee:.2f}"}  # fmt: skip
-        return Prepared(acc, None, D("0.00"), acc.currency, fee, details)
+        fee = tariff.fixed if tariff and kind in PAID_CERTIFICATES else D("0.00")
+        details = {**details, "account_id": acc.id, "account_iban": acc.iban, "fee": f"{fee:.2f}",
+                   "language": details.get("language") or "ru"}  # fmt: skip
+        if kind == "certificate_turnover":
+            if not details.get("date_from") or not details.get("date_to"):
+                raise bad("details.date_from", "required", "Не указан период справки об оборотах")
+            if details["date_to"] > core.today.isoformat():
+                raise bad("details.date_to", "date_out_of_range", "Конец периода — не позже сегодняшнего дня")
+        else:
+            details["as_of"] = details.get("as_of") or core.today.isoformat()
+        return Prepared(acc if fee > 0 else None, None, D("0.00"), acc.currency, fee, details)
     return Prepared(None, None, D("0.00"), draft.currency.value, D("0.00"), details)
 
 
@@ -771,7 +786,7 @@ def _register(core: BankCore, doc: Document, acc: Account | None) -> None:
     if doc.type == "request" and d.get("kind") == "overdraft_change" and acc is not None:
         acc.overdraft_limit = q(D(str(d["new_limit"])))
         core.touch("accounts", acc)
-    if doc.type == "request" and d.get("kind") in ("certificate_balance", "certificate_account"):
+    if doc.type == "request" and d.get("kind") in CERTIFICATES:
         # Платная справка: плата по тарифам списывается сейчас; денег не хватает — заявка отклоняется.
         if doc.fee > 0 and acc is not None:
             if core.available(acc, exclude=doc.id) < doc.fee:
