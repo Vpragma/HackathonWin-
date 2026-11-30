@@ -695,3 +695,41 @@ test("служебные имена и поля человеку не показ
   await sheet.getByRole("button", { name: "Скрыть служебное" }).click();
   await expect(sheet.locator(".journal__list")).toBeVisible();
 });
+
+test("листы, шаг с кодом, вопрос об отмене, паспорт и подписанная карточка читаются, ничего не обрезано", async ({ page, baseURL }, info) => {
+  test.setTimeout(240_000);
+  const found: string[] = [];
+  const check = async (name: string) => {
+    await page.waitForTimeout(350);
+    for (const x of [...(await lowContrast(page)), ...(await clipped(page))]) found.push(`${name}: ${x}`);
+  };
+  const press = async (name: string | RegExp) => page.getByRole("button", { name }).filter({ visible: true }).last().click();
+  await login(page, baseURL, themeOf(info.project.name));
+  await say(page, "Заплати Ковалёву 800 за аренду");
+  for (const name of ["Все реквизиты", /Сделал: 4 шага/, "Журнал запроса", "Почему так?"]) {
+    await press(name);
+    await check(String(name));
+    if (name === "Почему так?") {
+      await press(/^Что видел/);
+      await check("Что видел");
+    }
+    await page.keyboard.press("Escape");
+  }
+  await press("Отменить платёж");
+  await check("вопрос об отмене");
+  await press("Оставить");
+  await press("Подписать платёж");
+  await page.locator(".phone[data-open='true']").waitFor();
+  await check("шаг с кодом");
+  const code = ((await page.locator(".phone__code").last().textContent()) ?? "").replace(/\D/g, "");
+  await page.getByLabel("Код из SMS").fill(code);
+  await page.locator(".code-entry").getByRole("button", { name: "Подписать платёж" }).click();
+  await page.locator(".sign-card--done .autograph").waitFor();
+  await page.waitForTimeout(1500);
+  await check("подписано");
+  await go(page, "/documents/doc_56/passport");
+  await page.locator(".passport__payment").waitFor();
+  await check("паспорт");
+  expect(found, found.join("
+")).toEqual([]);
+});
