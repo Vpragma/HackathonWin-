@@ -1,0 +1,9 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>Черта: все экраны живьём</title>
+<style>body{margin:0;padding:16px;background:#7d828a;display:flex;flex-wrap:wrap;gap:16px}iframe{border:0;width:390px;height:844px;display:block}.d iframe{width:1440px;height:900px}</style>
+<body><script>
+const q=new URLSearchParams(location.search),t=q.get('theme')||'dark',b=q.get('bank')||'vezha',d=q.get('size')==='desktop';
+if(d)document.body.className='d';
+const all=['home','card','question','sign&code=482913',...(d?[]:['sign&kb=1&code=4829']),'sign&done=1','stop','bank'];
+const w=q.get('only')?q.get('only').split(',').map(i=>all[i]):all;
+document.body.innerHTML=w.map(s=>`<iframe src="index.html?screen=${s}&theme=${t}&bank=${b}"></iframe>`).join('');
+</script></body></html>
