@@ -697,11 +697,14 @@ def _distance(a: str, b: str, limit: int) -> int:
     return prev[-1]
 
 
+_KNOWN_MONEY = frozenset({*THOUSAND_WORDS, *HUNDRED_UNITS, *PIECE_WORDS, *HALF_WORDS, *SLANG})
+
+
 def like_number(word: str) -> str:
     """Числительное, в котором опечатка («дваццать» → «двадцать»), или пусто. Первая буква та же; до одной правки в коротком
     слове, до двух — в длинном («дивяносто»)."""
     w = _norm(word)
-    if len(w) < 4 or w in UNITS or w in TENS or w in HUNDREDS:
+    if len(w) < 4 or w in UNITS or w in TENS or w in HUNDREDS or w in _KNOWN_MONEY:
         return ""
     for k in range(3, len(w) - 2):
         # «двадцатьпять» — слиплось: «двадцать пять»
