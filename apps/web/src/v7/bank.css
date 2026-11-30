@@ -478,7 +478,6 @@
   .app4 .b7 .b7__left > .minitiles { order: 1; margin: -8px 0; padding: 0 var(--p7-pad); }
   .app4 .b7 .b7__left > .minitiles > * { border-top: 0; }
   .app4 .b7 .b7__left > .tile--spending { order: 2; }
-  .app4 .b7 .tile--upcoming,
   .app4 .b7 .bank4__sections { display: none; }
   .app4 .b7 .tile--awaiting .p7-flag { right: -34px; }
   .app4 .b7 .tile--awaiting .row:has(> .p7-flag) { padding-right: 56px; }
@@ -769,8 +768,10 @@
 .app4 .page.an6 .duo6 .panel__head > .segmented { position: static; gap: 0; }
 .app4 .page.an6 .duo6 .ring-tile { padding: 12px var(--p7-pad) 14px; }
 .app4 .page.an6 .duo6 > .panel,
-.app4 .page.an6 .duo6 .duo6__list { order: 2; padding: 6px var(--p7-pad) 12px; border-top: 1px solid var(--p7-rule); }
+.app4 .page.an6 .duo6 .duo6__list { order: 2; border-top: 1px solid var(--p7-rule); }
 .app4 .page.an6 .duo6 > .panel { order: 3; }
+.app4 .page.an6 .duo6 > .panel,
+.app4 .page.an6 .duo6 .duo6__list > .panel { padding: 6px var(--p7-pad) 12px; }
 .app4 .an6 .donut__legend { display: none; }
 .app4 .an6 .donut { display: grid; gap: 8px; justify-items: center; }
 .app4 .an6 .donut__head { justify-self: start; }
@@ -872,7 +873,9 @@
   }
   .st7 .m7__field { height: 150px; }
   .app4 .page.an6 .duo6 .ring-tile { padding: 18px var(--p7-pad) 20px; }
-  .app4 .page.an6 .duo6 .duo6__list { order: 4; padding: 10px var(--p7-pad) 16px; }
+  .app4 .page.an6 .duo6 .duo6__list { order: 4; }
+  .app4 .page.an6 .duo6 > .panel,
+  .app4 .page.an6 .duo6 .duo6__list > .panel { padding: 10px var(--p7-pad) 16px; }
   .app4 .an6 .donut { grid-template-columns: 188px minmax(0, 1fr); gap: 0 32px; align-items: center; justify-items: stretch; }
   .app4 .an6 .donut__head { grid-column: 2; grid-row: 1; justify-self: stretch; text-align: left; }
   .app4 .an6 .donut__ring { grid-column: 1; grid-row: 1; max-width: 188px; }
