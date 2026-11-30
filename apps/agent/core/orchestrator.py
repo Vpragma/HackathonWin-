@@ -1349,10 +1349,10 @@ class Orchestrator:
         elif pending.topic == "purpose" and said_purpose and (delegated or "?" in text or len(text.split()) > 6):
             payload = {"purpose": expected.purpose_text(said_purpose)[:210]}
         elif pending.topic == "purpose":
-            payload = {"purpose": text[:210]}
+            payload = {"purpose": purposes.guard(text) or text[:210]}
         elif pending.topic == "amount" and len(intent.user_amounts(text)) == 1:
             payload = {"amount": f"{intent.user_amounts(text)[0]:.2f}"}
-            rest = intent.text_without_amounts(text)
+            rest = purposes.guard(intent.text_without_amounts(text))  # «50 белорусских»: валюта — не назначение
             if len(rest) >= 3 and "purpose" not in pending.resolved and not money_words.number_like(rest):
                 payload["purpose"] = rest[:210]  # «500 за аренду» — и сумма, и назначение одним ответом
         else:
@@ -2756,7 +2756,7 @@ class Orchestrator:
     def _odd_amount(run: Run, call: ToolCall) -> bool:
         """В реплике вместо суммы — непонятное число («2e5», «50%», «300 обнимашек»), а в вызове сумма есть: спросить."""
         odd = run.view.unsure_amount
-        if odd is None or odd.unsure != "odd" or run.view.resolved.get("amount") or call.arguments.get("amount") in (None, ""):
+        if odd is None or odd.unsure not in ("odd", "letter") or run.view.resolved.get("amount") or call.arguments.get("amount") in (None, ""):
             return False
         if call.name in ("create_payment_draft", "create_own_transfer") or re.search(r"rule|remind|limit|alert", call.name):
             return False  # спросит сама операция: у неё и получатель, и варианты; в правилах и лимитах «больше 5 000» — условие
@@ -2764,9 +2764,17 @@ class Orchestrator:
         if plain_words:
             run.facts.text(texts.label("amount"), odd.text, step=None, event=None, source="user")
         key = "question_odd_any" if plain_words else "question_odd_plain"
+        options: list[Option] = []
+        shown = ""
+        if odd.unsure == "letter":
+            key, shown = "question_letter", format_money(odd.choices[0])
+            run.facts.text(texts.label("amount"), odd.text, step=None, event=None, source="user")
+            run.facts.money(texts.label("amount"), odd.choices[0], step=None, event=None, source="user")
+            options = [Option(id="o1", label=shown, payload={"amount": f"{odd.choices[0]:.2f}"}),
+                       Option(id="other", label=texts.t("clarify.amount.option_other"), payload={"action": "other"})]  # fmt: skip
         run.clarification = Clarification(
-            topic="amount", question=texts.t(f"clarify.amount.{key}", words=odd.text),
-            reason=texts.t("clarify.amount.why"), options=[], operation=call.name,
+            topic="amount", question=texts.t(f"clarify.amount.{key}", words=odd.text, amount=shown),
+            reason=texts.t("clarify.amount.why"), options=options, operation=call.name,
         )  # fmt: skip
         run.clarify_call = call
         run.log.emit("policy_check", "policy", tool="amount_from_user", status="warning", error_code="AMOUNT_NOT_FROM_USER",

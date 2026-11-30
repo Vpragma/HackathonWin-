@@ -196,6 +196,14 @@ _NOT_THAT = re.compile(
 
 
 def _purpose_fix(text: str) -> str:
+    """Новое назначение из поправки — через того же сторожа, что и перед документом: «не аренда, а за воду» — «за воду»."""
+    from apps.agent.core import purposes
+
+    found = _purpose_said(text)
+    return purposes.guard(found) if found else ""
+
+
+def _purpose_said(text: str) -> str:
     text = re.sub(r"\s+", " ", _POLITE.sub(" ", text)).replace(" :", ":")
     low = spoken(text)
     for rx in PURPOSE_RES:

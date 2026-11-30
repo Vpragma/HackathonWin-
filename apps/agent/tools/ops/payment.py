@@ -17,6 +17,7 @@ from typing import Literal
 from pydantic import Field
 
 from apps.agent import texts
+from apps.agent.core import purposes
 from apps.agent.core.corrections import again_purpose
 from apps.agent.core.money_words import RUB_WORD, Found
 from apps.agent.core.purposes import from_words as purpose_from_words
@@ -959,7 +960,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             )
         )
 
-    purpose = (ctx.session.resolved.get("purpose") or "").strip()
+    purpose = purposes.guard(str(ctx.session.resolved.get("purpose") or ""))  # один сторож: без команд, сумм и «не X, а Y»
     if not purpose and args.purpose:
         # Назначение из аргументов модели берём, только если оно из слов человека («за аренду» → «Оплата аренды»).
         # Человек не сказал, за что платёж, — модель его не придумывает: код спросит сам, с вариантами.
@@ -985,6 +986,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         )
         if own:
             purpose = texts.t("purpose_templates.from_words", words=own)
+    purpose = purposes.guard(purpose)
     if not purpose and invoice is not None:
         purpose = texts.t(
             "purpose_templates.invoice", invoice_number=invoice.number, invoice_date=format_date(invoice.issued_at)

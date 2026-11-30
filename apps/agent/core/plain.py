@@ -315,6 +315,8 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
         run.allowed_drafts = {"create_own_transfer"}
         run.resume_call = ToolCall(id=f"code_{run.turn}", name="create_own_transfer", arguments={})
         return False
+    if await _contradiction(run, low):
+        return True
     if await _salary(run, low):
         return False
     if await _old_month(orch, run, low):
@@ -416,6 +418,42 @@ def _period_words(text: str, today: date) -> str:
     hit = next((p for p in parts if FLOW_RE.search(S(p)) and resolve_period(p, today).explicit), None)
     hit = hit or next((p for p in parts if resolve_period(p, today).explicit), None)
     return (hit or text)[:300]
+
+
+DONT_PAY_RE = re.compile(r"(?<![а-я])не\s+(?:плати|заплати|переводи|переведи|отправляй|отправь|кидай|надо\s+(?:платить|переводить)|нужно\s+(?:платить|переводить)|плаци)(?:те)?(?![а-я])")
+
+
+async def _contradiction(run: Run, low: str) -> bool:
+    """«Заплати Ковалёву 31 рубль за аренду и не плати Ковалёву ничего»: и просят, и запрещают — решает человек."""
+    from apps.agent.core import payees, purposes
+
+    ban = DONT_PAY_RE.search(low)
+    amounts = intent.user_amounts(run.message)
+    if ban is None or len(amounts) != 1 or not intent.STRICT_PAY_RE.search(DONT_PAY_RE.sub(" ", low)) or re.search(r"(?<![а-я])(?:сам|без\s+меня|пока|без\s+(?:моего|моей|спроса))", low[ban.start() :]):
+        return False
+    try:
+        found = {c.id: c for m in payees.mentions(run.message, await payees.book(run)) for c in m.cps}
+    except BankError:
+        return False
+    if len(found) != 1:
+        return False  # «Ковалёву 300, а Савицкому не плати» — о разных получателях
+    cp = next(iter(found.values()))
+    run.session.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
+    shown = format_money(amounts[0])
+    run.facts.money(texts.t("plain.number_label"), amounts[0], step=None, event=None, source="user")
+    args = {"counterparty_id": cp.id, "amount": f"{amounts[0]:.2f}"}
+    if said := purposes.guard(purposes.from_words([run.message], cp.name)):
+        args["purpose"] = texts.t("purpose_templates.from_words", words=said)
+    run.allowed_drafts = set()
+    run.clarification = Clarification(
+        topic="ambiguous", question=texts.t("plain.contradiction", counterparty=cp.name, amount=shown), reason=texts.t("plain.number_why"), operation="",
+        options=[
+            Option(id="o1", label=texts.t("plain.old_month_pay", amount=shown), payload={
+                "action": "call", "operation": "create_payment_draft", "match": r"(?<![а-я])да(?![а-я])|заплат|оплат|перев|плати|подготов", "args": args}),
+            Option(id="o2", label=texts.t("plain.contradiction_no"), payload={"action": "other"}),
+        ],
+    )  # fmt: skip
+    return True
 
 
 SALARY_DO_RE = re.compile(

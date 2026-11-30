@@ -35,6 +35,43 @@ COMMAND_RE = re.compile(
 )
 
 
+# слова просьбы и валюты — не назначение: «Оплата за солярку кинь», «белорусских», «за интернет 18 BYN»
+_ORDER_WORD = (
+    r"(?:(?:с|за|пере|под)?кин(?:ь|ьте|уть|у|ем)|(?:за|о|про)?плат(?:и|ите|ить|им)|заплачу|оплачу|перевед(?:и|ите|у|ем)|перевести|отправ(?:ь|ьте|ить|лю|им)|перечисл(?:и|ите|ить)|"
+    r"давай(?:те)?|сдела(?:й|йте|ть)|подготов(?:ь|ьте|ить)|оформ(?:и|ите|ить)|провед(?:и|ите)|пожалуйста|плиз|пж|пжлст|срочно|быстро|спасибо|перавядзи|заплаци|аплаци|кали\s+ласка)"
+)
+_MONEY_WORD = r"(?:белорусск\w*|беларуск\w*|бел\.?|рубл\w*|руб\.?|byn|бел\.?\s*руб\w*|копе\w*|коп\.?)"
+_SUM_IN = re.compile(r"(?<![\w№/.,-])\d[\d  ]*(?:[.,]\d{1,2})?\s*(?:byn|бел\w*\s+руб\w*|руб\w*|р\.|коп\w*)(?![а-яёa-z])\.?", re.IGNORECASE)
+_EDGE = re.compile(rf"^(?:\s|[,;:—–-])*(?:{_ORDER_WORD}|{_MONEY_WORD})(?![а-яёa-z])[\s,;:—–-]*|[\s,;:—–-]+(?:{_ORDER_WORD}|{_MONEY_WORD}|и|а|но|да)[\s.,!]*$", re.IGNORECASE)
+_BAN_TAIL = re.compile(r"[\s,;—–-]+(?:и|а|но|да)?\s*(?:больше\s+)?не\s+(?:плати|платить|заплати|переводи|переведи|отправляй|отправь|надо|нужно|трогай|кидай|плаци)\w*(?![а-яё]).*$", re.IGNORECASE | re.DOTALL)
+_NOT_X_BUT_Y = re.compile(r"^(?P<head>(?:оплата|платеж|платёж)\s+)?(?:за\s+)?не\s+(?:за\s+)?[^,.;]{2,60}?[\s,]+а\s+(?P<y>[^.;]{2,})$", re.IGNORECASE)
+_Y_NOT_X = re.compile(r"^(?P<y>[^.;]{2,}?)[\s,]+а\s+не\s+(?:за\s+)?[^.;]{2,60}$", re.IGNORECASE)
+
+
+def guard(purpose: str) -> str:
+    """Сторож назначения перед документом: без слов-команд, без «не X, а Y» (остаётся Y), без сумм и слов валюты, без хвоста
+    «и не плати …». Ничего не осталось — пусто: «за что» спросит операция."""
+    out = re.sub(r"\s+", " ", purpose or "").strip()
+    if not out:
+        return ""
+    out = _BAN_TAIL.sub("", out)
+    if (m := _NOT_X_BUT_Y.match(out)) is not None:
+        out = m.group("y").strip()
+        if m.group("head") and not out.lower().startswith(("за ", "оплата")):
+            out = f"за {out}"
+        out = ("Оплата " + out) if out.lower().startswith("за ") else out
+    elif (m := _Y_NOT_X.match(out)) is not None:
+        out = m.group("y").strip()
+    out = _SUM_IN.sub(" ", out)
+    while (cut := _EDGE.sub("", out)) != out:
+        out = cut
+    out = re.sub(r"\s+", " ", out).strip(" ,;:—–-")
+    letters = re.sub(r"^(?:оплата|платеж|платёж)?\s*(?:за|на|по)?\s*", "", out, flags=re.IGNORECASE)
+    if len(re.findall(r"[а-яёa-z]", letters, re.IGNORECASE)) < 2 or re.fullmatch(rf"(?i)(?:{_MONEY_WORD}|\s)+", out):
+        return ""
+    return out[:210]
+
+
 def without_command(purpose: str, payee: str, names: list[Any] | None = None) -> str:
     """«заплати ковалёву за аренду» в назначении: глагол и получатель — никогда. Остаётся «Оплата за аренду» или пусто."""
     low = spoken(purpose)

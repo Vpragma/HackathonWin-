@@ -184,6 +184,11 @@ async def payment(ctx: OpContext, amount: Decimal, counterparty: str | None) -> 
         wt(key, counterparty=cp.name, amount=money(amount), fee=money(pre.fee), total=money(total), after=money(abs(after))),
         wt("whatif.payment_offer"),
     ]
+    from apps.agent.core import intent
+
+    if intent.about_payment(ctx.session.message or "") == "enough":
+        # «а если заплачу Бондарю 100, хватит?» — первой строкой ответ на вопрос
+        result.summary_lines.insert(0, wt("whatif.enough_yes" if after >= 0 else "whatif.enough_no", after=money(abs(after))))
     result.brief = result.summary_lines[0]
     result.data_for_model = {"amount": f"{amount:.2f}", "fee": f"{pre.fee:.2f}", "total": f"{total:.2f}"}
     return result

@@ -14,7 +14,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from apps.agent import texts
-from apps.agent.core import intent, payees
+from apps.agent.core import intent, payees, purposes
 from apps.agent.llm.base import ToolCall
 from apps.common.bank import BankError
 
@@ -50,25 +50,51 @@ async def answer(run: Run, low: str) -> bool:
     fee = intent.fee_question(low)
     offer = bool(OFFER_ASK_RE.search(low)) and bool(DEPOSIT_TALK_RE.search(low))
     maybe = bool(IF_RE.search(low)) and bool(HOW_MUCH_RE.search(low)) and not intent.HYPO_DO_RE.search(low)
-    hypo = fee or offer or maybe or bool(intent.HYPO_RE.search(low))
+    asks = intent.about_payment(low)
+    if asks == "paid" and await _paid_before(run):
+        return True
+    hypo = fee or offer or maybe or asks in ("enough", "worth") or bool(intent.HYPO_RE.search(low))
     if not hypo or ORDER_RE.search(low) or run.view.attachment is not None or run.resume_call is not None:
         return False
     amounts = list(dict.fromkeys(a for a in intent.user_amounts(run.message) if a > 0))
     if len(amounts) > 1 or run.view.unsure_amount is not None:
         return False
     try:
-        args = await _args(run, low, amounts[0] if amounts else None, fee=fee, offer=offer)
+        args = await _args(run, low, amounts[0] if amounts else None, fee=fee or asks is not None, offer=offer)
     except BankError:
         return False
     if args is None:
         return False
     name, arguments = args
     if (draft := _draft(name, arguments)) is not None:
+        if draft[0] == "create_payment_draft" and (said := purposes.from_words([run.message], "")):
+            draft[1]["purpose"] = texts.t("purpose_templates.from_words", words=said)  # «…за учёт» — и за что, «подготовь» помнит
         run.session.last_hypo = (run.turn, *draft)
     run.allowed_drafts = set()
     run.resume_call = ToolCall(id=f"code_{run.turn}", name=name, arguments=arguments)
     run.code_only = True
     run.log.emit("verification", "system", result_brief="вопрос «а если»: расчёт чтением, документа нет")
+    return True
+
+
+async def _paid_before(run: Run) -> bool:
+    """«Я уже заплатил Бондарю 300?» — смотрим выписку, а не готовим платёж и не спрашиваем «за что»."""
+    if run.view.attachment is not None or run.resume_call is not None or intent.several_asks(run.raw_message or run.message):
+        return False
+    try:
+        found = {c.id: c for m in payees.mentions(run.message, await payees.book(run)) for c in m.cps}
+    except BankError:
+        return False
+    if len(found) != 1:
+        return False
+    args: dict = {"query": next(iter(found.values())).name, "direction": "debit"}
+    amounts = list(dict.fromkeys(a for a in intent.user_amounts(run.message) if a > 0))
+    if len(amounts) == 1:
+        args["amount"] = f"{amounts[0]:.2f}"
+    run.allowed_drafts = set()
+    run.resume_call = ToolCall(id=f"code_{run.turn}", name="search_transactions", arguments=args)
+    run.code_only = True
+    run.log.emit("verification", "system", result_brief="вопрос «уже заплатил?»: выписка, документа нет")
     return True
 
 
