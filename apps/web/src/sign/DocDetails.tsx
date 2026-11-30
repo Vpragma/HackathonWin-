@@ -92,6 +92,13 @@ export function detailRows(doc: Document): Row[] {
       rows.push([t("sign.details.certificate_language"), t(d.language === "en" ? "sign.details.languages.en" : "sign.details.languages.ru"), "key"]);
       if (d.fee !== undefined) rows.push([t("sign.details.certificate_fee"), /^0+(\.0+)?$/.test(str(d.fee)) ? t("sign.details.certificate_free") : money("fee"), "key"]);
     }
+  } else if (doc.type === "card_action") {
+    // что делаем и с какой картой: это и подписывают (круг 3, А13 — «подписываю вслепую»)
+    const card = str(d.card);
+    const key = `sign.details.card_actions.${str(d.action)}`;
+    if (hasText(key)) rows.push([t(key), d.action === "set_limit" && d.new_limit ? t("sign.details.per_day", { amount: money("new_limit") }) : card, "main"]);
+    if (card) rows.push([t("sign.details.card"), card, "key"]);
+    if (d.reason) rows.push([t("sign.details.card_reason"), str(d.reason)]);
   } else if (doc.type === "assistant_rule") {
     // своё правило для помощника: что за правило — из документа банка
     if (d.action === "delete") rows.push([t("sign.details.rule"), t("sign.details.rule_delete"), "main"]);

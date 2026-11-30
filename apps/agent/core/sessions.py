@@ -137,6 +137,7 @@ class TurnState:
     session_id: str
     response: AgentResponse | None = None
     llm: list[dict[str, Any]] = field(default_factory=list)  # «Что видела модель»: обезличенные запросы и ответы
+    parent: str = ""  # ход, на вопрос которого человек ответил этим: дело началось раньше
 
 
 # Память сервиса не бесконечна (на сервере — полгигабайта): старое уходит, журнал остаётся на диске.

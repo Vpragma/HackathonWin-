@@ -2,7 +2,8 @@
 
     GET /v1/sessions                        — недавние разговоры этого клиента: название, время, говорит ли в нём сотрудник
     GET /v1/handoffs                        — где ответил сотрудник, а клиент ответа ещё не видел
-    GET /v1/chat/turns/{trace_id}/words     — что человек написал, слово в слово
+    GET /v1/chat/turns/{trace_id}/words     — что человек написал, слово в слово: сама просьба и чем он её уточнил
+    GET /v1/documents/{document_id}/iso     — значения реквизитов рядом с элементами ISO 20022
 
 Ответ сотрудника клиент видит, где бы он ни был: нажал «Новый разговор», ушёл на «Операции», перезагрузил страницу. Увиденным
 ответ считается, когда экран спросил сам разговор (`GET /v1/sessions/{id}/handoff`).
@@ -25,6 +26,8 @@ from apps.agent.admin.code_guard import hide_codes
 from apps.agent.admin.handoff import CLOSED, Handoff
 from apps.agent.api import _not_found, identify
 from apps.agent.core.sessions import Session
+from apps.common.bank import BankError
+from apps.common.iso20022 import pain001
 
 router = APIRouter(prefix="/v1", tags=["помощник"])
 
@@ -93,10 +96,43 @@ async def words(trace_id: str, request: Request, authorization: str | None = Hea
     store = request.app.state.agent.store
     state = store.owned_turn(trace_id, ident.client_id)
     sess = store.owned_session(state.session_id, ident.client_id) if state is not None else None
-    record = next((t for t in sess.turns if t.trace_id == trace_id), None) if sess is not None else None
-    if record is None:
+    said = _deed(store, sess, trace_id) if sess is not None else []
+    if not said:
         return _not_found()
-    return {"text": hide_codes(record.user_message or "")}
+    # text — эта реплика; asked — с чего дело началось; answers — чем его уточнили (кнопки и слова по порядку)
+    return {"text": said[-1], "asked": said[0], "answers": said[1:]}
+
+
+def _deed(store: Any, sess: Session, trace_id: str) -> list[str]:
+    """Реплики одного дела от первой до этой. «Услуги связи… — как в прошлый раз» — надпись кнопки, а просьбой было
+    «заплати нить-связи 45» (круг 3 проверяющих, А29)."""
+    by_trace = {t.trace_id: t for t in sess.turns}
+    out: list[str] = []
+    seen: set[str] = set()
+    at = trace_id
+    while at in by_trace and at not in seen and len(out) < 12:
+        seen.add(at)
+        out.append(hide_codes(by_trace[at].user_message or ""))
+        state = store.turns.get(at)
+        at = state.parent if state is not None else ""
+    return list(reversed(out))
+
+
+@router.get("/documents/{document_id}/iso")
+async def iso_values(document_id: str, request: Request, authorization: str | None = Header(default=None)):
+    """«Как это уйдёт в банк»: значения рядом с элементами pain.001 — только владельцу: в паспорте из маршрута их нет, там
+    реквизиты обезличены (круг 3 проверяющих, А29). Документ читается у банка по пропуску человека."""
+    ident = await identify(request, authorization)
+    if isinstance(ident, JSONResponse):
+        return ident
+    svc = request.app.state.agent
+    try:
+        gw = svc.connector.gateway(ident.access_token, channel="agent", bank=ident.bank or None)
+        doc = await gw.get_document(document_id)
+        rows = pain001.mapping(doc)
+    except (BankError, pain001.NotExportable):
+        return _not_found()
+    return {"values": {r.element: r.value for r in rows}}
 
 
 __all__ = ["RECENT", "router"]

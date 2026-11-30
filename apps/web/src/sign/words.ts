@@ -18,6 +18,8 @@ function entry(doc: Named): string {
   const kind = raw.startsWith("certificate") ? "certificate" : raw;
   const asked: string = `doc_words.forms.request_${kind}`;
   if (kind && hasAgentText(asked)) return tAgent(asked);
+  const action: string = `doc_words.forms.card_action_${doc.type === "card_action" ? String(details.action ?? "") : ""}`;
+  if (hasAgentText(action)) return tAgent(action);
   const key: string = `doc_words.forms.${doc.type ?? "other"}`;
   return tAgent(hasAgentText(key) ? key : "doc_words.forms.other");
 }

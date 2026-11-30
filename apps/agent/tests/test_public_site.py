@@ -147,7 +147,7 @@ def test_guests_have_own_daily_cap_and_honest_line(tmp_path):
     site.app.state.agent.orchestrator.provider = guard
     token, head = site.guest()["access_token"], {}
     head = {"Authorization": f"Bearer {token}"}
-    assert site.client.get("/v1/assistant/mode", headers=head).json() == {"rules_only": False, "note": None}
+    assert site.client.get("/v1/assistant/mode", headers=head).json() == {"rules_only": False, "note": None, "max_message": 1000}
     assert site.say(token, "что ты умеешь делать с налогами и взносами?").status_code == 200
     spent = paid.calls
     assert spent >= 1

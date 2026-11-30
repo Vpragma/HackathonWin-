@@ -13,6 +13,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from apps.agent import texts
+from apps.agent.core import undo
 from apps.agent.core.references import spoken
 from apps.agent.llm.base import ToolCall
 
@@ -186,6 +187,11 @@ async def finish(orch: Orchestrator, run: Run) -> None:
     if run.qa or run.direct is not None or run.request.option_id or not run.steps or run.view.attachment is not None:
         return
     text = run.raw_message or run.message
+    if any(s.operation == "get_payment_order_pdf" for s in run.steps) and undo.asks(text):
+        # печать и отмена в одной фразе: файл отдан, отмену сам не делаем — но и не молчим о ней
+        run.summary_lines = [*run.summary_lines, texts.t("clarify.second_cancel")]
+        run.keep_template = True
+        return
     if len(run.drafts) >= 2 and len(run.summary_blocks) >= 2:
         # два документа — оба в первых строках: иначе второй уходит в «Подробнее», и человек думает, что готов один
         blocks = [b for b in run.summary_blocks if b]

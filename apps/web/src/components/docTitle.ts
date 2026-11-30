@@ -7,7 +7,8 @@ import { hasText, t } from "../texts";
  * нет названия, показывается как «Документ», а не ломает экран.
  */
 export function docTitle(doc: Pick<Document, "type" | "number"> & { details?: Document["details"]; title?: Document["title"] }): string {
-  const own = ownDocumentName(doc); // банк называет документы сам
+  // действие с картой банк называет делом и картой: «Блокировка карты •• 7302» (круг 3, А13)
+  const own = ownDocumentName(doc) || (doc.type === "card_action" ? doc.title : ""); // банк называет документы сам
   if (own) return t("sign.title", { doc_type: own, doc_number: doc.number });
   const key = `sign.doc_types.${doc.type ?? "other"}`;
   const kind = doc.type === "request" ? String((doc.details as Record<string, unknown> | null | undefined)?.kind ?? "") : "";

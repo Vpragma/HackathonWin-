@@ -417,6 +417,7 @@ class Run:
     money_words: list[tuple[str, Any]] = field(default_factory=list)  # что код понял из слов о деньгах
     rounds: int = 0  # сколько уточнений уже задано по этому запросу до этого хода
     root_message: str = ""  # первая реплика запроса: к ней возвращаемся после ответа на вопрос
+    parent: str = ""  # ход, где задан вопрос, на который человек ответил сейчас: так видно, с чего началось дело
     qa: list[tuple[str, str]] = field(default_factory=list)  # вопросы и ответы словами — для модели
     prev_question: str = ""  # вопрос, на который человек сейчас отвечал
     repeat_question: bool = False  # вопрос повторён без нового уточнения («напишу сам»)
@@ -451,6 +452,21 @@ class Run:
 
 COMMON_NAME_WORDS = frozenset({"мастер", "дом", "центр", "офис", "детский", "лесная", "личная", "карта", "отдел", "района"})
 # ответ на вопрос об этой операции — её же продолжение, а не новое дело: «им для оплаты нужен счёт» — не платёж
+def _own_facts(doc: Document, run: Run, facts: list[Any]) -> list[Any]:
+    """Факты хода, относящиеся к этому документу: без шагов, где готовились другие. Иначе карточка второго документа той же
+    реплики показывала «Останется на счёте» от первого (круг 3 проверяющих, А10)."""
+    labels = {texts.label("draft_number"), texts.label("doc_number")}
+    made = {f.value: _root(f.source_step_id) for f in facts if f.label in labels and f.source_step_id}
+    others = {made[d.number] for d, _ in run.drafts if d.id != doc.id and d.number in made} - {made.get(doc.number)}
+    steps = {s.id for s in run.steps}
+    return [f for f in facts if f.source_step_id in steps and _root(f.source_step_id) not in others]
+
+
+def _root(step_id: str) -> str:
+    """Шаг операции: «s2.5» — часть шага «s2»."""
+    return step_id.split(".")[0]
+
+
 def _prepared(session: Session) -> list[str]:
     """Документы прошлого хода: «отмени» сразу после карточки — о них."""
     last = session.turns[-1].response if session.turns else None
@@ -596,6 +612,7 @@ class Orchestrator:
                 result_brief=f"{type(exc).__name__}: {exc}"[:300],
             )
         response = await self._finish(run, created)
+        turn_state.parent = run.parent
         turn_state.response = response
         session.turns.append(
             TurnRecord(
@@ -868,7 +885,12 @@ class Orchestrator:
                     run.summary_lines, run.summary_key, run.keep_template = [texts.t("clarify.cancel.kept")], "answer", True
                     self._log_user_message(run)
                     return
-            elif run.allowed_drafts <= {"create_payment_draft"} and undo.numbered(run.message) and await self._known_number(run):
+            elif (
+                run.resume_call is None  # «распечатай платёжку № 58; отмени 166»: ход уже отдан печати
+                and run.allowed_drafts <= {"create_payment_draft"}
+                and undo.numbered(run.message)
+                and await self._known_number(run)
+            ):
                 run.allowed_drafts = {"cancel_document"}  # «убери 157, 158»: номера документов, слова «платёж» нет
             elif "cancel_document" not in run.allowed_drafts and undo.numbered(undo.deeds(run.message)[0]) and await self._known_number(run):
                 run.allowed_drafts = run.allowed_drafts | {"cancel_document"}  # «убери 158 и покажи остаток»
@@ -1088,6 +1110,7 @@ class Orchestrator:
             # «Напишу сам»: вопрос остаётся прежним, ждём ответ словами. Это не новое уточнение.
             run.rounds = pending.rounds
             run.root_message = pending.root or pending.message
+            run.parent = pending.trace_id
             run.qa = list(pending.qa)
             run.allowed_drafts = set(pending.allowed_drafts)
             run.view.resolved = dict(pending.resolved)
@@ -1195,6 +1218,7 @@ class Orchestrator:
         run.message = pending.message
         run.view.message = run.message
         run.root_message = pending.root or pending.message
+        run.parent = pending.trace_id
         run.log.emit("clarification", "user", input={"option_id": option.id}, result_brief=option.label)
         if action == "kept":
             run.summary_lines, run.summary_key, run.keep_template = [texts.t("clarify.cancel.kept")], "answer", True
@@ -1257,6 +1281,7 @@ class Orchestrator:
         run.rounds = pending.rounds
         run.prev_question = pending.question
         run.root_message = pending.root or pending.message
+        run.parent = pending.trace_id
         run.qa = list(pending.qa)
         run.message = pending.message
         if answer:
@@ -1531,6 +1556,7 @@ class Orchestrator:
         run.rounds = pending.rounds
         run.prev_question = pending.question
         run.root_message = pending.root or pending.message
+        run.parent = pending.trace_id
         run.qa = list(pending.qa)
         run.allowed_drafts = set(pending.allowed_drafts)
         run.view.resolved = dict(pending.resolved)
@@ -3914,7 +3940,7 @@ class Orchestrator:
                 confirmation=doc.confirmation,
             )
             pending.append(pa)
-            doc_facts = [f for f in facts if f.source_step_id in {s.id for s in run.steps}]
+            doc_facts = _own_facts(doc, run, facts)
             self.store.remember_document(
                 doc.id,
                 doc.fingerprint,

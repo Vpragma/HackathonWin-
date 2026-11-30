@@ -86,6 +86,10 @@ def document(core: BankCore, doc: Document) -> c.Document:
         details.setdefault("payee_name", doc.payee_name)
     if doc.to_account_id:
         details.setdefault("to_account_id", doc.to_account_id)
+    if doc.type == "card_action":
+        card = next((x for x in core.data.cards if x.id == doc.details.get("card_id")), None)
+        if card is not None:
+            details.setdefault("card", f"•• {card.masked_pan[-4:]}")  # с какой картой — словами для человека
     if code := core.rules.code_by_key(doc.purpose_code):
         details.setdefault("purpose_code_title", code.title)  # код — в полях платежа, название — для человека
     fingerprint = core.fingerprint(doc)
@@ -97,7 +101,7 @@ def document(core: BankCore, doc: Document) -> c.Document:
         id=doc.id,
         number=str(doc.number),
         type=doc.type,
-        title=core.doc_title(doc.type),
+        title=core.shown_title(doc),
         status=doc.status,
         fields=core.draft_input(doc),
         payer=payer,
