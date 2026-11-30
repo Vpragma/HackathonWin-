@@ -317,6 +317,8 @@ def test_the_persons_sum_beats_the_calendar(site, bank):
     assert str(doc.amount) == "111.00" and doc.obligation_id is None
     differs = check(a, "calendar_amount")
     assert differs["result"] == "warning" and "111,00" in differs["text"]
+    # код назначения платежу в бюджет ставит сам банк: «Услуги и работы» из «зарплаты работников» — неправда
+    assert not any("Код назначения" in x["text"] for x in a["assumptions"])
     assert "взял из календаря" not in text_of(a) and "В календаре" in text_of(a)
 
 
