@@ -15,7 +15,7 @@ import { useLoad } from "./useLoad";
 type View = "chart" | "table";
 
 /** Сколько категорий видно сразу: остальные — по кнопке, чтобы месяцы были на первом экране. */
-const TOP_CATS = 6;
+const TOP_CATS = 5;
 
 type Pick = { kind: "category" | "month"; key: string } | null;
 

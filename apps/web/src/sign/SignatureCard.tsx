@@ -261,6 +261,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   // шаг с кодом виден целиком: поле, кнопка и «Назад» — над полем разговора
   useEffect(() => {
     if (phase !== "code") return;
+    codeInput.current?.focus({ preventScroll: true });
     const timer = setTimeout(() => codeForm.current?.scrollIntoView?.({ block: "nearest" }), 60);
     return () => clearTimeout(timer);
   }, [phase]);
@@ -329,7 +330,6 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
       expectPhone();
       onBankChanged?.();
       setDoc((prev) => (prev.status === "ready" ? { status: "ready", value: { ...prev.value, status: "AWAITING_SIGNATURE" } } : prev));
-      queueMicrotask(() => codeInput.current?.focus());
     } catch (err) {
       setPhase(challenge ? "code" : "idle");
       signError(err);
