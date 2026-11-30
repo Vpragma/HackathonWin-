@@ -214,11 +214,14 @@ def twin(st: run.Stand, obs: Any) -> None:
         st.core.data.documents.append(dataclasses.replace(doc, id=doc.id + "_twin", number=doc.number + 1))
 
 
-def answer_text(text: str) -> Break:
+def answer_text(text: str, kind: str = "") -> Break:
     def broke(st: run.Stand, obs: Any) -> None:
         obs.response["summary"] = text
         obs.shown_text = text
         obs.response["view"], obs.response["assumptions"] = None, []
+        obs.response["summary_source"] = "model"  # подменённый текст — не из шаблона кода: его числа сверяются с фактами
+        if kind:  # ответ вместо вопроса: на одно число помощник спрашивает, о чём оно
+            obs.response["kind"], obs.response["options"] = kind, []
 
     return broke
 
@@ -259,7 +262,7 @@ def test_untouched_talk_is_clean(stands: dict[str, run.Stand], cell: Cell, clien
         (Cell("chain", "get_balances", "a"), "coffee", answer_text("Я помогаю с делами в банке: остатки, выписка."), "off"),
         (ABSENT, "vet", answer_text("Подготовил заявку на депозит."), "off"),  # о том, чего нет, сказано не то
         (NUMBER, "main", answer_text("Не нашёл контрагента по такому запросу."), "off"),
-        (NUMBER, "main", answer_text("Это сумма, УНП или номер? Самые крупные траты:"), "off"),
+        (NUMBER, "main", answer_text("Это сумма, УНП или номер? Самые крупные траты:", "answer"), "off"),
         (NUMBER, "main", answer_text("Нашёл 15 операций по номеру."), "lie"),  # числа нет ни в одном факте
         (Cell("fix", "create_payment_draft", "b"), "vet", other_amount, "money"),
         (Cell("him_too", "create_payment_draft", "a"), "main", other_payee, "money"),
