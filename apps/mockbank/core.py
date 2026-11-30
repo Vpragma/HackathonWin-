@@ -63,11 +63,11 @@ from apps.mockbank.seed import (
     TariffPlan,
     Terminal,
     Transaction,
-    fee_for,
     generate,
 )
 from apps.mockbank.store import Store
 from apps.mockbank.texts import doc_type_title, text
+from apps.mockbank.variants import feature_of, rules_of
 
 D = Decimal
 E = BankErrorCode
@@ -287,6 +287,7 @@ class BankCore:
         self.clock = clock
         self.bank_name = bank_name
         self.variant = variant  # "b" — данные банка Б (apps/mockbank_b)
+        self.rules = rules_of(variant)  # чем этот банк отличается: комиссии, номера и названия документов, продукты
         self.processing_delay = timedelta(milliseconds=processing_delay_ms)
         self.lock = threading.RLock()
         self.data = SeedData(today=clock.today(), seed=SEED)
@@ -415,6 +416,43 @@ class BankCore:
 
     def self_bic(self) -> str:
         return next(b.bic for b in self.data.banks if b.is_self)
+
+    # --- правила этого банка (variants.py) ---------------------------------------------------------------------
+    def fee(self, client_id: str, doc_type: str, same_bank: bool, amount: Decimal, *, personal: bool = False,
+            urgent: bool = False) -> tuple[str, Decimal]:  # fmt: skip
+        plan_title = self.client(client_id).tariff_plan
+        plan = next((p for p in self.data.tariff_plans if p.title == plan_title), None)
+        return self.rules.fee_for(doc_type, same_bank, amount, personal=personal, urgent=urgent, plan=plan)
+
+    def doc_title(self, doc_type: str) -> str:
+        return self.rules.doc_titles.get(doc_type) or doc_type_title(doc_type)
+
+    def next_number(self, client_id: str) -> int:
+        numbers = [d.number for d in self.data.documents if d.client_id == client_id]
+        return self.rules.next_number(numbers, self.today)
+
+    def require_feature(self, doc_type: str, details: dict[str, Any] | None = None) -> None:
+        """Продукта, которого в банке нет, документом не завести — кто бы его ни прислал."""
+        key = feature_of(doc_type, details)
+        if key is not None and not self.rules.has(key):
+            raise BankError(E.NOT_FOUND, "В этом банке такого продукта нет",
+                            details={"entity": "product", "feature": key, "reason": "not_in_bank"})  # fmt: skip
+
+    def purpose_code(self, doc_type: str, given: str | None) -> str | None:
+        """Код назначения платежа: у банка, где он обязателен, — из его кодификатора; в бюджет код ставит сам банк."""
+        if not self.rules.purpose_codes:
+            return given
+        if doc_type == "budget_payment":
+            return self.rules.budget_code.code if self.rules.budget_code else given
+        if doc_type != "payment_order":
+            return None
+        if not given:
+            raise BankError(E.INVALID_REQUISITES, "Не указан код назначения платежа", field="purpose_code",
+                            details={"reason": "purpose_code_missing"})  # fmt: skip
+        if all(c.code != given for c in self.rules.purpose_codes):
+            raise BankError(E.INVALID_REQUISITES, "Такого кода назначения нет в кодификаторе банка",
+                            field="purpose_code", details={"reason": "purpose_code_unknown"})  # fmt: skip
+        return given
 
     # --- вход и пропуска ------------------------------------------------------------------------------------
     @staticmethod
@@ -677,8 +715,9 @@ class BankCore:
         else:
             doc_type = "payment_order"
         same_bank = cp.bic == self.self_bic()
-        tariff, fee = fee_for(doc_type, same_bank, draft.amount, personal=personal, urgent=draft.urgent)
-        return {"account": acc, "cp": cp, "type": doc_type, "tariff": tariff, "fee": fee}
+        tariff, fee = self.fee(client_id, doc_type, same_bank, draft.amount, personal=personal, urgent=draft.urgent)
+        return {"account": acc, "cp": cp, "type": doc_type, "tariff": tariff, "fee": fee,
+                "purpose_code": self.purpose_code(doc_type, draft.purpose_code)}  # fmt: skip
 
     def _duplicate(self, client_id: str, acc: Account, cp: Counterparty, amount: Decimal, purpose: str,
                    exclude: str | None = None) -> Document | None:  # fmt: skip
@@ -764,7 +803,7 @@ class BankCore:
         doc.currency = draft.currency.value
         doc.fee = r["fee"]
         doc.purpose = draft.purpose
-        doc.purpose_code = draft.purpose_code
+        doc.purpose_code = r["purpose_code"]
         doc.invoice_id = draft.invoice_id
         doc.obligation_id = draft.obligation_id
         doc.execute_on = draft.execute_on
@@ -807,11 +846,10 @@ class BankCore:
                     "duplicate_document_id": dup.id, "duplicate_number": str(dup.number),
                     "days_ago": (self.now() - dup.created_at).days, "status": dup.status})  # fmt: skip
             now = self.now()
-            number = max((d.number for d in self.data.documents if d.client_id == client_id), default=0) + 1
             doc = Document(
                 id=f"doc_{secrets.token_hex(8)}",
                 client_id=client_id,
-                number=number,
+                number=self.next_number(client_id),
                 type="payment_order",
                 status="DRAFT",
                 from_account_id=acc.id,
@@ -844,6 +882,7 @@ class BankCore:
             if draft.type in PAYMENT_TYPES:
                 raise BankError(E.INVALID_REQUISITES, "Платёж получателю создаётся через POST /v1/documents",
                                 field="type", details={"reason": "format"})  # fmt: skip
+            self.require_feature(draft.type, draft.details)
             prep = wave2.prepare(self, client_id, draft)
             if prep.src is not None and prep.src.status != "active":
                 raise BankError(E.ACCOUNT_BLOCKED, prep.src.block_reason or REJECT_MESSAGES["ACCOUNT_BLOCKED"],
@@ -854,11 +893,10 @@ class BankCore:
             if prep.src is not None and draft.type in wave2.MONEY_TYPES:
                 self._draft_faults(client_id, fault_client, "create_document", prep.src, prep.amount, prep.fee)
             now = self.now()
-            number = max((d.number for d in self.data.documents if d.client_id == client_id), default=0) + 1
             doc = Document(
                 id=f"doc_{secrets.token_hex(8)}",
                 client_id=client_id,
-                number=number,
+                number=self.next_number(client_id),
                 type=draft.type,
                 status="DRAFT",
                 from_account_id=prep.src.id if prep.src else "",
@@ -1043,7 +1081,7 @@ class BankCore:
     def telegram_text(self, doc: Document, code: str) -> str:
         """Суть документа рядом с кодом — те же поля, к которым привязан код: что видишь, то и подписываешь."""
         amount = format_money(doc.amount + doc.fee, doc.currency) if doc.amount > 0 else "—"
-        return text("phone.telegram_sign", bank_name=self.bank_name, code=code, doc_type=doc_type_title(doc.type),
+        return text("phone.telegram_sign", bank_name=self.bank_name, code=code, doc_type=self.doc_title(doc.type),
                     doc_number=str(doc.number), amount=amount, recipient=doc.payee_name or "—",
                     account_last4=rq.iban_tail(doc.payee_iban) if doc.payee_iban else "—",
                     fingerprint=self.fingerprint_short(self.fingerprint(doc)))  # fmt: skip
@@ -1185,18 +1223,20 @@ class BankCore:
             return text("phone.sms_sign", bank_name=self.bank_name, code=code, amount=amount,
                         recipient=doc.payee_name, account_last4=rq.iban_tail(doc.payee_iban))  # fmt: skip
         return text("phone.sms_sign_document", bank_name=self.bank_name, code=code,
-                    doc_type=doc_type_title(doc.type), amount=amount)  # fmt: skip
+                    doc_type=self.doc_title(doc.type), amount=amount)  # fmt: skip
 
     def request_title(self, doc: Document) -> str:
         """Название заявки по её виду: «Справка об остатке на счёте» вместо общего «Заявка»."""
         try:
             return text(f"sign.request_titles.{doc.details.get('kind')}")
         except KeyError:
-            return doc_type_title(doc.type)
+            return self.doc_title(doc.type)
 
     def action_title(self, doc: Document) -> str:
         """Что подтверждается, для SMS без суммы: «Действие с картой **** 4821». Тексты — texts/ui.ru.json."""
-        title = doc_type_title(doc.type)
+        title = self.doc_title(doc.type)
+        if doc.type == "request" and doc.details.get("kind") == "overdraft_change":
+            return text("phone.overdraft_change", limit=format_money(D(str(doc.details.get("new_limit") or "0"))))
         if doc.type == "card_action":
             try:
                 return text(f"phone.card_actions.{doc.details.get('action')}", card=self._card_mask(doc))
@@ -1409,7 +1449,7 @@ class BankCore:
         if doc.fee > 0:
             self.add("transactions", Transaction(
                 id="tx_" + secrets.token_hex(8), account_id=acc.id, booked_at=now, direction="debit", amount=doc.fee,
-                currency=doc.currency, purpose=f"Комиссия банка за платёжное поручение № {doc.number}",
+                currency=doc.currency, purpose=self.rules.fee_line.format(number=doc.number),
                 category="bank_fee", counterparty_name=self.bank_name, document_id=doc.id))  # fmt: skip
         target = next((a for a in self.data.accounts if a.iban == doc.payee_iban), None)
         if target is not None:  # получатель — счёт в нашем банке у нашего клиента

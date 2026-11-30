@@ -26,7 +26,7 @@ from pydantic import ValidationError
 
 from apps.agent import texts
 from apps.agent.admin.controls import Controls
-from apps.agent.core import bank_rules, corrections, dialog, expected, intent, payees, purposes, references
+from apps.agent.core import bank_caps, bank_rules, corrections, dialog, expected, intent, payees, purposes, references
 from apps.agent.core.prompt import (
     ASK_SCHEMA,
     MAKE_PLAN_SCHEMA,
@@ -456,6 +456,7 @@ class Orchestrator:
             ident.access_token, trace_id=trace_id, channel=bank_channel, bank=ident.bank or None
         )
         gw = JournaledGateway(inner, log, backoff_s=self.read_backoff_s)
+        await bank_caps.attach(self, gw, inner, ident.bank or None)  # что умеет банк — от его переходника
         raw_message = intent.redact_codes((req.message or "").strip())
         # «pfgkfnb rjdfk`de 300» — русские слова не в той раскладке: читаем их так, как человек их набирал
         if not intent.translit_like(raw_message):
@@ -501,6 +502,7 @@ class Orchestrator:
             raw_message=raw_message,
             money_words=money_words,
         )
+        gw.filler = bank_caps.FieldFiller(self, run)  # поля, которые требует банк, — из слов человека или вопросом
         created = self.clock.now()
         # Реплику пишем в журнал после того, как код узнал имена из банка (метки), но с номером и временем начала:
         # по порядку событий она по-прежнему первая.
@@ -595,7 +597,7 @@ class Orchestrator:
                 run.allowed_drafts = {run.direct.name}  # явный вызов и есть просьба (Р-19)
             run.masked_message = session.labeler.mask_text(run.message)
             self._log_user_message(run)
-            if await bank_rules.stopped(self, run):
+            if await bank_rules.stopped(self, run) or await bank_caps.stopped(self, run):
                 return
             await self._state(run, RequestState.PLANNING)
             try:
@@ -765,7 +767,7 @@ class Orchestrator:
             # модель знает, что к реплике приложен файл, но не видит ни его имени, ни содержимого: файл читает код
             run.masked_message += "\n" + texts.t(f"invoice_file.model_note.{run.view.attachment.kind}")
         self._log_user_message(run)
-        if await bank_rules.stopped(self, run):
+        if await bank_rules.stopped(self, run) or await bank_caps.stopped(self, run):
             return
         await self._loop(run)
 
@@ -1177,6 +1179,7 @@ class Orchestrator:
         """Инструменты хода. Порядок — для кэша подсказки: сначала то, что одинаково в каждом ходе (чтение и
         служебные), затем операции записи, которые человек просил этим ходом (Р-19)."""
         off = self.controls.op_off_names(run.ident.client_id)
+        off = off | set(bank_caps.absent_ops(run))  # чего банк не умеет, модели не предлагается
         read = {op.name for op in self.registry.enabled() if op.risk is RiskClass.READ and op.name not in off}
         if self.settings.tool_selection:
             # пункт 8.6: только подходящие чтения; ответ на вопрос и продолжение разговора — со всеми
@@ -1235,7 +1238,7 @@ class Orchestrator:
         docs = self._session_documents(run)
         if docs:
             text += "\n\nДокументы этого разговора (самый новый — последний): " + "; ".join(docs) + "."
-        return text
+        return text + bank_caps.prompt_note(run)
 
     def _session_documents(self, run: Run) -> list[str]:
         """Какие документы созданы в этом разговоре и какого они вида — чтобы «черновик» не путался с чужим."""
@@ -2246,6 +2249,8 @@ class Orchestrator:
             return reply("error", {"error": "Такой операции нет"}, error=True), False
         if op.risk is RiskClass.DRAFT:
             run.draft_tried = True
+        if bank_caps.refused(self, run, op.name):
+            return reply("error", {"error": "Этой операции в банке нет"}, error=True), True
         why = bank_rules.before(self, run, op, call)
         if why is not None:
             # банк выключил операцию, нажал «стоп-кран» или поставил предел: до банка дело не доходит
@@ -2361,7 +2366,7 @@ class Orchestrator:
             log=run.log,
             labeler=lab,
             clock=self.clock,
-            settings=self.settings,
+            settings=bank_caps.settings_for(self, run),
             facts=run.facts,
             session=run.view,
             step_id=step_id,
@@ -2394,6 +2399,10 @@ class Orchestrator:
             error_code = AgentErrorCode.TIMEOUT.value
             run.error = explain_agent_error(AgentErrorCode.TIMEOUT.value, {"step": plan_step.title})
             msg, stop = reply("error", {"error": "timeout"}, error=True), True
+        except bank_caps.FieldNeeded as need:
+            # банк требует поле, которого нет ни в словах человека, ни в данных: один вопрос с вариантами банка
+            msg, stop = self._absorb(run, op.name, step_id, record, need.result(op.name), reply, dict(call.arguments))
+            run.clarify_call = call
         except BankError as err:
             record.status = "error"
             error_code = err.code.value
@@ -2460,7 +2469,7 @@ class Orchestrator:
         reply,
         args: dict[str, Any] | None = None,
     ) -> tuple[LLMMessage, bool]:
-        record.brief = result.brief
+        record.brief = bank_caps.wording(run, result.brief)  # документ называется так, как его называет банк
         for check in result.checks:
             run.log.emit(
                 "policy_check",
@@ -2734,6 +2743,7 @@ class Orchestrator:
 
     async def _finish(self, run: Run, created) -> AgentResponse:
         await self._state(run, RequestState.VERIFYING)
+        bank_caps.finish(self, run)
         lab = run.session.labeler
         facts = run.facts.facts
         rounds = run.rounds

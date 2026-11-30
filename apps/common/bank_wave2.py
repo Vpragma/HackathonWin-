@@ -237,6 +237,7 @@ class RequestDetails(Details):
         "card_order",  # заявка на бизнес-карту из каталога банка
         "tariff_change",  # смена пакета услуг
         "overdraft",  # заявка на овердрафт
+        "overdraft_change",  # новый лимит подключённого овердрафта
         "credit",  # заявка на кредит
         "invoice_reminder",  # напомнить должнику
         "operator",  # передать диалог оператору банка
@@ -248,6 +249,7 @@ class RequestDetails(Details):
     offer_id: str | None = None
     product_id: str | None = Field(default=None, description="Карта из каталога банка — для card_order")
     plan_id: str | None = Field(default=None, description="Пакет услуг — для tariff_change")
+    new_limit: Money | None = Field(default=None, ge=0, description="Лимит — для overdraft_change; 0 — отключить")
     language: Literal["ru", "en"] | None = Field(default=None, description="Язык справки: русский или английский")
     invoice_ids: list[str] = Field(default_factory=list, max_length=30)
     comment: str = Field(default="", max_length=500)

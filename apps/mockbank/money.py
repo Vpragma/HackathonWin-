@@ -18,6 +18,7 @@ from apps.common import moneylogic as ml
 from apps.common.bank import BankError, BankErrorCode, Transaction
 from apps.mockbank import views
 from apps.mockbank.seed import Account, Loan
+from apps.mockbank.variants import fee_text
 
 if TYPE_CHECKING:
     from apps.mockbank.core import BankCore
@@ -159,7 +160,10 @@ def tariff_plans(core: BankCore, client_id: str) -> list[m.TariffPlanInfo]:
     current = core.client(client_id).tariff_plan
     return [
         m.TariffPlanInfo(id=p.id, title=p.title, monthly_fee=p.monthly_fee, payment_fee=p.payment_fee,
-                         free_payments=p.free_payments, cash_percent=p.cash_percent, current=p.title == current)
+                         free_payments=p.free_payments, cash_percent=p.cash_percent, current=p.title == current,
+                         payment_percent=p.payment_percent, payment_min=p.payment_min, payment_max=p.payment_max,
+                         payment_text=fee_text(p.payment_fee, p.payment_percent, p.payment_min, p.payment_max)
+                         if p.payment_percent > 0 else "")
         for p in core.data.tariff_plans
     ]  # fmt: skip
 
@@ -169,10 +173,18 @@ def savings(core: BankCore, client_id: str) -> m.SavingsReport:
     data = rows(core, acc)
     # платежи в другие банки по месяцам: у каждого такого платежа в выписке есть строка комиссии банка
     payments: dict[str, int] = {}
+    amounts: dict[str, list[Decimal]] = {}
+    fee_head = core.rules.fee_line.split(" № ")[0]
+    docs = {d.id: d for d in core.data.documents if d.client_id == client_id}
+    own_bic = core.self_bic()
     for t in data:
-        if t.direction == "debit" and t.category == "bank_fee" and "платёжное поручение" in t.purpose:
+        if t.direction == "debit" and t.category == "bank_fee" and fee_head in t.purpose:
+            doc = docs.get(t.document_id or "")
+            if core.rules.plan_fees and (doc is None or doc.type != "payment_order" or doc.payee_bic == own_bic):
+                continue  # комиссия пакета — только за платёж в другой банк
             key = ml.month_key(t.booked_at.date())
             payments[key] = payments.get(key, 0) + 1
+            amounts.setdefault(key, []).append(doc.amount if doc is not None else D("0.00"))
     offers = [o for o in core.data.deposit_offers if o.currency == "BYN"]
     best = max(offers, key=lambda o: o.rate_percent, default=None)
     return money_reports.savings_report(
@@ -186,6 +198,7 @@ def savings(core: BankCore, client_id: str) -> m.SavingsReport:
         deposit_id=best.id if best else None,
         deposit_min=best.min_amount if best else Z,
         other_bank_payments=payments,
+        other_bank_amounts=amounts if core.rules.plan_fees else None,
     )
 
 

@@ -33,8 +33,9 @@ class MoneyEnv:
     gw: Any
     other: Any
     account: str
-    loan: str
+    loan: str  # действующий кредит; пусто — банк кредитов не выдаёт
     word: str  # слово, по которому в выписке есть регулярные поступления
+    certificate_fee: Decimal = D("5.00")
 
 
 def memory_env() -> MoneyEnv:
@@ -47,17 +48,17 @@ def memory_env() -> MoneyEnv:
 def bank_a_env() -> MoneyEnv:
     from apps.mockbank.app import create_app
 
-    return http_env(create_app, BankAGatewayMoney)
+    return http_env(create_app, BankAGatewayMoney, "loan_main_1", "Evolution")
 
 
 def bank_b_env() -> MoneyEnv:
     from apps.agent.gateway.bank_b import BankBGateway
     from apps.mockbank_b.app import create_app
 
-    return http_env(create_app, BankBGateway)
+    return http_env(create_app, BankBGateway, "", "Седло", D("3.50"))
 
 
-def http_env(create_app: Any, gateway_cls: Any) -> MoneyEnv:
+def http_env(create_app: Any, gateway_cls: Any, loan: str, word: str, fee: Decimal = D("5.00")) -> MoneyEnv:
     from fastapi.testclient import TestClient
 
     from apps.common.settings import load_settings
@@ -69,7 +70,7 @@ def http_env(create_app: Any, gateway_cls: Any) -> MoneyEnv:
     http = httpx.AsyncClient(base_url="http://bank.test", transport=httpx.ASGITransport(app=app))
     return MoneyEnv(gateway_cls(http, main["access_token"], trace_id="tr_money"),
                     gateway_cls(http, second["access_token"], trace_id="tr_money"),
-                    "acc_main_byn", "loan_main_1", "Evolution")  # fmt: skip
+                    "acc_main_byn", loan, word, fee)  # fmt: skip
 
 
 ENVS = {"bank_a": bank_a_env, "bank_b": bank_b_env, "memory": memory_env}
@@ -119,11 +120,12 @@ async def test_statement_word_filter(env: MoneyEnv) -> None:
 async def test_foreign_data_is_not_visible(env: MoneyEnv) -> None:
     await expect_error(env.other.get_statement_report(env.account, A, B), BankErrorCode.NOT_FOUND,
                        BankErrorCode.ACCESS_DENIED)  # fmt: skip
-    await expect_error(env.other.preview_early_repayment(env.loan, D("2000"), "reduce_term"), BankErrorCode.NOT_FOUND)
-    await expect_error(env.other.quote_full_repayment(env.loan), BankErrorCode.NOT_FOUND)
+    loan = env.loan or "loan_none"
+    await expect_error(env.other.preview_early_repayment(loan, D("2000"), "reduce_term"), BankErrorCode.NOT_FOUND)
+    await expect_error(env.other.quote_full_repayment(loan), BankErrorCode.NOT_FOUND)
     assert await env.other.list_loans() == []
     draft = DocumentDraftInput(type="loan_repayment", amount=D("2000.00"),
-                               details={"loan_id": env.loan, "mode": "reduce_term"})  # fmt: skip
+                               details={"loan_id": loan, "mode": "reduce_term"})  # fmt: skip
     await expect_error(env.other.create_document(draft, idempotency_key="k-foreign-loan"), BankErrorCode.NOT_FOUND)
 
 
@@ -150,6 +152,19 @@ async def test_trends_and_monthly(env: MoneyEnv) -> None:
 
 async def test_loan_schedule_and_previews(env: MoneyEnv) -> None:
     loans = await env.gw.list_loans()
+    if not env.loan:
+        # банк кредитов не выдаёт: список пуст, а документ на погашение банк не примет
+        assert loans == []
+        err = await expect_error(
+            env.gw.create_document(
+                DocumentDraftInput(type="loan_repayment", amount=D("2000.00"),
+                                   details={"loan_id": "loan_x", "mode": "reduce_term"}),
+                idempotency_key="k-no-loans",
+            ),
+            BankErrorCode.NOT_FOUND,
+        )  # fmt: skip
+        assert err.details["reason"] == "not_in_bank" and err.details["feature"] == "credits"
+        return
     assert [x.id for x in loans] == [env.loan]
     loan = loans[0]
     assert sum((p.principal for p in loan.schedule), Z) == loan.principal
@@ -174,6 +189,9 @@ async def test_loan_schedule_and_previews(env: MoneyEnv) -> None:
 
 @pytest.mark.security
 async def test_loan_repayment_is_a_draft_signed_by_code(env: MoneyEnv) -> None:
+    if not env.loan:
+        assert await env.gw.list_loans() == []  # кредитов в этом банке нет: погашать нечего
+        return
     before = (await env.gw.list_loans())[0]
     draft = DocumentDraftInput(type="loan_repayment", amount=D("2000.00"),
                                details={"loan_id": env.loan, "mode": "reduce_term"})  # fmt: skip
@@ -243,5 +261,5 @@ async def test_requests_card_plan_certificate(env: MoneyEnv) -> None:
         DocumentDraftInput(type="request", details={"kind": "certificate_balance", "language": "en"}),
         idempotency_key="k-cert-1",
     )
-    assert cert.confirmation == "code" and cert.fee == D("5.00"), "платная справка подтверждается кодом"
-    assert cert.details["language"] == "en" and cert.details["fee"] == "5.00"
+    assert cert.confirmation == "code" and cert.fee == env.certificate_fee, "платная справка подтверждается кодом"
+    assert cert.details["language"] == "en" and cert.details["fee"] == f"{env.certificate_fee:.2f}"

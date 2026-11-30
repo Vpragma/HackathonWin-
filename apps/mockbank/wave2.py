@@ -37,7 +37,6 @@ from apps.mockbank.seed import (
     StatusChange,
     Transaction,
     add_months,
-    fee_for,
     next_business_day,
     on_day,
 )
@@ -129,7 +128,7 @@ def payment_fee(core: BankCore, cp: Counterparty, amount: Decimal, client_id: st
     client = core.client(client_id)
     personal = cp.kind == "person" and cp.unp == client.unp
     doc_type = "budget_payment" if cp.kind == "budget" else "payment_order"
-    return fee_for(doc_type, cp.bic == core.self_bic(), amount, personal=personal)
+    return core.fee(client_id, doc_type, cp.bic == core.self_bic(), amount, personal=personal)
 
 
 # --- разбор черновика -------------------------------------------------------------------------------------
@@ -150,7 +149,7 @@ def _own_transfer(core: BankCore, client_id: str, draft: DocumentDraftInput, det
     if details.get("kind") == "personal_income":
         _no_dst(draft)
         card = _own_card(core, client_id)
-        _, fee = fee_for("own_transfer", True, amount, personal=True)
+        _, fee = core.fee(client_id, "own_transfer", True, amount, personal=True)
         return Prepared(src, None, amount, src.currency, fee, details, _cp_payee(card), card.id)
     if not draft.to_account_id:
         raise bad("to_account_id", "required", "Не указан счёт зачисления")
@@ -204,7 +203,8 @@ def _salary(core: BankCore, client_id: str, draft: DocumentDraftInput, details: 
     if q(total) != amount:
         raise bad("amount", "total_mismatch", "Сумма документа не равна сумме выплат по строкам")
     details = {**details, "count": len(details["items"])}
-    return Prepared(src, None, amount, src.currency, D("0.00"), details)
+    _, fee = core.fee(client_id, "salary", True, amount)
+    return Prepared(src, None, amount, src.currency, fee, details)
 
 
 def _deposit_order(core: BankCore, client_id: str, draft: DocumentDraftInput, details: dict) -> Prepared:
@@ -354,6 +354,8 @@ def _request(core: BankCore, client_id: str, draft: DocumentDraftInput, details:
         if plan.title == core.client(client_id).tariff_plan:
             raise bad("details.plan_id", "state", "Этот пакет услуг уже подключён")
         details = {**details, "title": plan.title, "monthly_fee": f"{plan.monthly_fee:.2f}"}
+    if kind == "overdraft_change":
+        return _overdraft_change(core, client_id, draft, details)
     if kind in ("certificate_balance", "certificate_account"):
         # Справка платная по тарифам банка: плата списывается при исполнении заявки, поэтому подтверждение — кодом.
         from apps.mockbank import money as money_
@@ -365,6 +367,30 @@ def _request(core: BankCore, client_id: str, draft: DocumentDraftInput, details:
                    "as_of": details.get("as_of") or core.today.isoformat(), "fee": f"{fee:.2f}"}  # fmt: skip
         return Prepared(acc, None, D("0.00"), acc.currency, fee, details)
     return Prepared(None, None, D("0.00"), draft.currency.value, D("0.00"), details)
+
+
+def _overdraft_change(core: BankCore, client_id: str, draft: DocumentDraftInput, details: dict) -> Prepared:
+    """Новый лимит овердрафта: в пределах правил банка и не меньше того, что уже использовано. 0 — отключить."""
+    from apps.mockbank import money as money_
+
+    rules = core.rules.overdraft
+    acc = core.account(client_id, details.get("account_id") or money_.main_account(core, client_id).id)
+    raw = details.get("new_limit")
+    if rules is None or raw is None:
+        raise bad("details.new_limit", "required", "Не указан новый лимит овердрафта")
+    limit = q(D(str(raw)))
+    if limit < 0 or limit > rules.max_limit:
+        raise BankError(E.LIMIT_EXCEEDED, "Лимит овердрафта больше, чем даёт банк", field="details.new_limit",
+                        details={"limit_kind": "overdraft", "limit": f"{rules.max_limit:.2f}",
+                                 "used": f"{limit:.2f}"})  # fmt: skip
+    used = max(D("0.00"), -(core.booked(acc) - core.reserved(acc)))
+    if limit < used:
+        raise bad("details.new_limit", "below_used", "Лимит меньше уже использованной суммы овердрафта")
+    if limit == acc.overdraft_limit:
+        raise bad("details.new_limit", "state", "Такой лимит овердрафта уже действует")
+    details = {**details, "account_id": acc.id, "new_limit": f"{limit:.2f}", "old_limit": f"{acc.overdraft_limit:.2f}",
+               "rate_percent": format(rules.rate_percent, "f")}  # fmt: skip
+    return Prepared(acc, None, D("0.00"), acc.currency, D("0.00"), details)
 
 
 def _loan_repayment(core: BankCore, client_id: str, draft: DocumentDraftInput, details: dict) -> Prepared:
@@ -552,8 +578,8 @@ def _tx(core: BankCore, acc: Account, direction: str, amount: Decimal, purpose: 
 
 def _fee_tx(core: BankCore, acc: Account, fee: Decimal, doc: Document, number: str | None = None) -> None:
     if fee > 0:
-        _tx(core, acc, "debit", fee, f"Комиссия банка за платёжное поручение № {number or doc.number}", "bank_fee",
-            doc, core.bank_name)  # fmt: skip
+        _tx(core, acc, "debit", fee, core.rules.fee_line.format(number=number or doc.number), "bank_fee", doc,
+            core.bank_name)  # fmt: skip
 
 
 def _done(core: BankCore, doc: Document) -> None:
@@ -605,6 +631,7 @@ def _exec_salary(core: BankCore, doc: Document, acc: Account | None) -> None:
             emp.full_name)  # fmt: skip
         emp.last_paid_at, emp.salary = core.today, D(item["amount"])
         core.touch("employees", emp)
+    _fee_tx(core, acc, doc.fee, doc)
 
 
 def _exec_deposit(core: BankCore, doc: Document, acc: Account | None) -> None:
@@ -737,6 +764,9 @@ def _register(core: BankCore, doc: Document, acc: Account | None) -> None:
         client = core.client(doc.client_id)
         client.tariff_plan = str(d.get("title") or client.tariff_plan)
         core.touch("clients", client)
+    if doc.type == "request" and d.get("kind") == "overdraft_change" and acc is not None:
+        acc.overdraft_limit = q(D(str(d["new_limit"])))
+        core.touch("accounts", acc)
     if doc.type == "request" and d.get("kind") in ("certificate_balance", "certificate_account"):
         # Платная справка: плата по тарифам списывается сейчас; денег не хватает — заявка отклоняется.
         if doc.fee > 0 and acc is not None:
@@ -813,9 +843,10 @@ def _run_once(core: BankCore, sch: PaymentSchedule) -> None:
         return
     _, fee = payment_fee(core, cp, sch.amount, sch.client_id)
     now = core.now()
-    number = max((d.number for d in core.data.documents if d.client_id == sch.client_id), default=0) + 1
-    doc = Document(id=f"doc_{secrets.token_hex(8)}", client_id=sch.client_id, number=number,
-                   type="budget_payment" if cp.kind == "budget" else "payment_order", status="ACCEPTED",
+    doc_type = "budget_payment" if cp.kind == "budget" else "payment_order"
+    doc = Document(id=f"doc_{secrets.token_hex(8)}", client_id=sch.client_id, number=core.next_number(sch.client_id),
+                   type=doc_type, status="ACCEPTED", purpose_code=core.purpose_code(
+                       doc_type, core.rules.guess_code(sch.purpose)),
                    from_account_id=acc.id, counterparty_id=cp.id, payee_name=cp.name, payee_unp=cp.unp,
                    payee_iban=cp.iban, payee_bic=cp.bic, amount=sch.amount, currency=sch.currency, fee=fee,
                    purpose=sch.purpose, created_at=now, created_via="web",

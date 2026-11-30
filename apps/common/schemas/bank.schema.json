@@ -110,6 +110,23 @@
         },
         "currency": {
           "$ref": "#/$defs/Currency"
+        },
+        "overdraft": {
+          "anyOf": [
+            {
+              "examples": [
+                "1250.00"
+              ],
+              "pattern": "^-?\\d+\\.\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Лимит овердрафта к счёту, он уже в «доступно»; банк без овердрафта — None",
+          "title": "Overdraft"
         }
       },
       "required": [

@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from apps.common import bank as c
+from apps.common import bank_caps as cc
 from apps.common import bank_money as mm
 from apps.common import bank_wave2 as w
 from apps.common.bank import BankError, BankErrorCode, PaymentDraftInput, canonical_json
@@ -526,6 +527,21 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
     def get_profile(request: Request) -> c.ClientProfile:
         sess = begin(request, "get_profile", "read")
         return views.client_profile(core.client(sess.client_id))
+
+    @app.get("/v1/capabilities", response_model=cc.BankCapabilities, name="get_capabilities", tags=["read"])
+    def get_capabilities(request: Request) -> cc.BankCapabilities:
+        """Что этот банк умеет и чего в нём нет: справочник банка, а не данные клиента. Пульт сбоев его не трогает —
+        помощник спрашивает его до хода, и сбой «один раз» предназначен не ему."""
+        sess = core.authenticate(bearer(request), "read")
+        request.state.client_id = sess.client_id
+        with core.lock:
+            return views.capabilities(core, sess.client_id)
+
+    @app.get("/v1/overdraft", response_model=cc.Overdraft, name="get_overdraft", tags=["read"])
+    def get_overdraft(request: Request) -> cc.Overdraft:
+        sess = begin(request, "get_overdraft", "read")
+        with core.lock:
+            return views.overdraft(core, money.main_account(core, sess.client_id))
 
     @app.get("/v1/accounts", response_model=Page[c.Account], name="list_accounts", tags=["read"])
     def list_accounts(request: Request) -> Page[c.Account]:

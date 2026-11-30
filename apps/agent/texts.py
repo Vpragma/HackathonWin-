@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -79,9 +80,17 @@ def has(key: str) -> bool:
     return True
 
 
+# Название банка, в который вошёл человек: ход ставит его из возможностей банка; вне хода — из настроек.
+_BANK_NAME: ContextVar[str | None] = ContextVar("hw_bank_name", default=None)
+
+
+def use_bank_name(name: str | None) -> None:
+    _BANK_NAME.set(name or None)
+
+
 def _defaults() -> dict[str, str]:
     s = get_settings()
-    return {"product_name": s.product_name, "bank_name": s.bank_name}
+    return {"product_name": s.product_name, "bank_name": _BANK_NAME.get() or s.bank_name}
 
 
 def fill(template: str, **values: Any) -> str:
