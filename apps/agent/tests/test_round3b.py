@@ -329,7 +329,7 @@ def test_waiting_order_is_mentioned_next_to_a_calculation(stand: Stand) -> None:
     """А15: «это расчёт, документа нет» при ждущей заявке — неправда."""
     first = stand.say("a", "положи 1000 на депозит на 3 месяца")
     assert first.kind == "confirmation_required", first.text
-    reply = stand.say("a", "а сколько процентов набежит, если положить 1000 на месяц?", session=first.body["session_id"])
+    reply = stand.say("a", "а сколько процентов набежит, если положить 2000 на 3 месяца?", session=first.body["session_id"])
     assert "документа нет" not in reply.text and f"№ {first.doc['number']}" in reply.text and "ждёт подписи" in reply.text, reply.text
 
 
