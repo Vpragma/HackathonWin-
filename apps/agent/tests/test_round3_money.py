@@ -145,13 +145,14 @@ def test_done_document_is_not_signed_again(site, bank):
 @BOTH
 def test_two_documents_one_rest(site, bank):
     talk = site.talk(bank)
-    who, name = PAYEE[bank]
-    a = talk.send(f"заплати {who} 100 за ремонт и 50 за доставку" if False else f"заплати {who} 100 за ремонт и {'лаккраске' if bank == 'a' else 'лапа-фарм'} 50 за доставку")
+    who = PAYEE[bank][0]
+    other = "лаккраске" if bank == "a" else "лапа-фарм"
+    a = talk.send(f"заплати {who} 100 за ремонт и {other} 50 за доставку")
     docs = {d.id: d for d in site.documents(talk)}
     cards = [docs[p["document_id"]] for p in a["pending_actions"]]
     assert sorted(d.amount for d in cards) == [Decimal("50.00"), Decimal("100.00")], plain(a)
     text = plain(a)
-    assert all(f"№ {d.number}" in text for d in cards), text
+    assert all(f"№ {d.number}" in a["summary"].replace("\xa0", " ") for d in cards), a["summary"]  # на виду, не под «Подробнее»
     assert len(re.findall(r"(?:На счёте|Своих денег) останется", text)) == 1, text
 
 
@@ -164,6 +165,39 @@ def test_own_transfer_and_a_payment(site, said):
     assert sorted(d.amount for d in cards) == [Decimal("50.00"), Decimal("100.00")], plain(a)
     assert all(f"№ {d.number}" in plain(a) for d in cards)
     assert len(re.findall(r"На счёте останется", plain(a))) == 1, plain(a)
+
+
+def test_warning_of_each_document_is_in_the_answer(site):
+    """Второй документ с записью в реестре: предупреждение — в самом ответе и рядом со своим номером."""
+    talk = site.talk("a")
+    a = talk.send("переведи 100 себе и 50 савицкому олегу за доставку")
+    docs = {d.id: d for d in site.documents(talk)}
+    pay = next(docs[p["document_id"]] for p in a["pending_actions"] if docs[p["document_id"]].amount == Decimal("50.00"))
+    (line,) = [x for x in a["summary"].replace("\xa0", " ").splitlines() if x.startswith(f"№ {pay.number} ")]
+    assert "Савицкий Олег" in line and "исключении" in line, a["summary"]
+
+
+@BOTH
+@pytest.mark.parametrize("said", ["заблокируй карту и поставь лимит 500", "поставь лимит по карте 500 в день и заблокируй её",
+                                  "заблакіруй карту і пастаў ліміт 500"])  # fmt: skip
+def test_two_card_actions_are_two_documents(site, bank, said):
+    talk = site.talk(bank)
+    a = talk.send(said)
+    docs = {d.id: d for d in site.documents(talk)}
+    cards = [docs[p["document_id"]] for p in a["pending_actions"]]
+    assert [d.type for d in cards] == ["card_action"] * 2, plain(a)
+    assert all(f"№ {d.number}" in a["summary"].replace("\xa0", " ") for d in cards), a["summary"]
+    assert "Блокировка карты" in a["summary"] and "Лимит карты" in a["summary"] and "0,00 BYN, получатель" not in plain(a)
+
+
+@BOTH
+@pytest.mark.parametrize("said", ["заблокируй карту", "поставь лимит по карте 500", "не блокируй карту, поставь лимит 500"])
+def test_one_card_action_is_one_document(site, bank, said):
+    talk = site.talk(bank)
+    a = talk.send(said)
+    if a["kind"] == "clarification":
+        a = talk.press("", like=a["options"][0]["label"])
+    assert len(a["pending_actions"]) == 1 and len([d for d in waiting(site, talk) if d.type == "card_action"]) == 1, plain(a)
 
 
 # --- С5: образец и сумма не спорят ------------------------------------------------------------------------------------------------
