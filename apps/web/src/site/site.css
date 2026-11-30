@@ -13,8 +13,13 @@
   padding: var(--space-2) var(--space-3) 0;
 }
 
-/* на телефоне строка — второй в шапке: шапка ровно на неё выше */
-.app4:has(> .mtop > .site-line) {
+/* на телефоне строка — второй в шапке: шапка ровно на неё выше. Шаг с кодом и открытая клавиатура строят сетку сами
+   (phone-second.css, phone.css): это правило их перебивало, и окно SMS закрывало весь экран подписи (круг 3, Н1) */
+:root[data-keyboard="true"] .mtop > .site-line {
+  display: none;
+}
+
+:root:not([data-keyboard="true"]) .app4:has(> .mtop > .site-line):not(:has(.code-entry)) {
   grid-template-rows: auto minmax(0, 1fr) calc(var(--tabs3-h) + env(safe-area-inset-bottom));
 }
 
