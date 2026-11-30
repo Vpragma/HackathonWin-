@@ -20,7 +20,7 @@ import { useBankCaps } from "./useBankCaps";
 
 /**
  * «Счёт» — первый раздел второго банка: карточка счёта, движение по дням, что ждёт подписи, пределы и ближайшие
- * обязательные платежи. На телефоне сверху — остальные разделы строками, как и у первого банка.
+ * обязательные платежи. На телефоне под карточкой — остальные разделы строками, как и у первого банка.
  */
 export function AccountScreen() {
   const { overview, reloadOverview, refreshKey } = useShell();
@@ -32,27 +32,25 @@ export function AccountScreen() {
 
   return (
     <Page title={t("bankb.nav.account")}>
-      <Sections caps={caps} />
       {overview.status === "loading" ? <Waiting /> : null}
       {overview.status === "error" ? <LoadError onRetry={reloadOverview} /> : null}
+      {ready && main ? <AccountCard item={main} overdraft={overdraft.state.status === "ready" ? overdraft.state.data : null} /> : null}
+      <Sections caps={caps} />
       {ready && main ? (
-        <>
-          <AccountCard item={main} overdraft={overdraft.state.status === "ready" ? overdraft.state.data : null} />
-          <div className="bb-cols">
-            <Block title={t("bankb.nav.movements")} to="/statement" more={t("bankb.account.all")}>
-              <DayList items={ready.transactions} limit={4} />
-            </Block>
-            <div className="bb-stack">
-              <Waits documents={ready.documents} />
-              {caps && ruleRows(caps).length ? (
-                <Block title={t("bankb.account.rules")}>
-                  <Facts rows={ruleRows(caps)} />
-                </Block>
-              ) : null}
-              <Upcoming items={extras.obligations} failed={extras.failed} />
-            </div>
+        <div className="bb-cols">
+          <Block title={t("bankb.nav.movements")} to="/statement" more={t("bankb.account.all")}>
+            <DayList items={ready.transactions} limit={4} />
+          </Block>
+          <div className="bb-stack">
+            <Waits documents={ready.documents} />
+            {caps && ruleRows(caps).length ? (
+              <Block title={t("bankb.account.rules")}>
+                <Facts rows={ruleRows(caps)} />
+              </Block>
+            ) : null}
+            <Upcoming items={extras.obligations} failed={extras.failed} />
           </div>
-        </>
+        </div>
       ) : null}
     </Page>
   );
@@ -73,7 +71,7 @@ export function ruleRows(caps: BankCapabilities): [string, string][] {
   return [...limits, ...caps.fees.filter((f) => USUAL_FEES.includes(f.code)).map((f): [string, string] => [f.title, f.text])];
 }
 
-/** На телефоне разделы банка — строками над счётом; на компьютере они в колонке слева. */
+/** На телефоне разделы банка — строками под счётом; на компьютере они в колонке слева. */
 function Sections({ caps }: { caps: BankCapabilities | null }) {
   return (
     <nav className="bb-sections" aria-label={t("v4.bank_sections")}>
