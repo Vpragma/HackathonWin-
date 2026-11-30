@@ -180,3 +180,86 @@ def test_purpose_correction_is_guarded(stand: Stand) -> None:
     first = stand.say("a", "заплати ковалёву 43 рубля за аренду")
     second = stand.say("a", "и назначение не аренда, а за воду", session=first.body["session_id"])
     assert second.doc is not None and "воду" in _purpose(second) and "не аренда" not in _purpose(second).lower(), second.doc
+
+
+# --- Н13: день и местоимение — только из предложения с просьбой ----------------------------------------------------------------------
+STORY = ("слушай тут такое дело вчера звонил бухгалтер говорит надо ему что-то доплатить а я уже не помню сколько там было и вообще замотался с этими "
+         "заказами короче ладно потом разберусь скажи просто сколько у меня денег")
+STORY_DOTS = ("Слушай, вчера звонил бухгалтер. Говорит, надо ему что-то доплатить, а я уже не помню, сколько там было. Замотался с этими заказами. "
+              "Скажи просто, сколько у меня денег.")
+
+
+@pytest.mark.parametrize("text", [STORY, STORY_DOTS])
+def test_day_and_pronoun_come_from_the_request(stand: Stand, text: str) -> None:
+    talk = stand.say("a", "заплати Бухгалтер-Профи 41 рубль за отчёт").body["session_id"]
+    reply = stand.say("a", text, session=talk)
+    assert "4 870,40" in reply.text and "24.11.2026" not in reply.text, reply.text
+    assert not any("Бухгалтер-Профи" in a for a in reply.assumptions), reply.assumptions
+
+
+@pytest.mark.parametrize(("text", "part"), [
+    (STORY, "скажи просто сколько у меня денег"), (STORY_DOTS, "Скажи просто, сколько у меня денег."), ("сколько было вчера на счёте?", "сколько было вчера на счёте?"),
+    ("вчера сколько денег было", "вчера сколько денег было"), ("переведи ему 100", "переведи ему 100"),
+])  # fmt: skip
+def test_part_with_the_request(text: str, part: str) -> None:
+    from apps.agent.core.references import asked_part
+
+    assert asked_part(text) == part
+
+
+def test_day_in_the_question_is_kept(shared: Stand) -> None:
+    assert "24.11.2026" in shared.say("a", "сколько было вчера на счёте?").text
+
+
+def test_pronoun_in_the_request_is_kept(stand: Stand) -> None:
+    talk = stand.say("a", "заплати Бухгалтер-Профи 41 рубль за отчёт").body["session_id"]
+    reply = stand.say("a", "переведи ему ещё 20 за консультацию", session=talk)
+    assert reply.doc is not None and "Бухгалтер-Профи" in reply.text, reply.text
+
+
+# --- Н16: придуманное назначение -----------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("text", ["заплати ковалёву 111", "transfer 50 rubles to kovalev", "ковалёву 111 рублей"])
+def test_purpose_is_not_taken_from_the_past_silently(stand: Stand, text: str) -> None:
+    before = stand.documents("a")
+    reply = stand.say("a", text)
+    assert reply.kind == "clarification" and reply.doc is None and stand.documents("a") == before, reply.text
+    assert reply.text == texts.t("clarify.purpose.question") and "ренд" in (reply.body["options"][0]["label"]), reply.body["options"]
+
+
+def test_usual_sum_takes_the_usual_purpose_without_a_future_month(stand: Stand) -> None:
+    reply = stand.say("a", "заплати ковалёву 800")
+    assert reply.kind == "confirmation_required" and "Аренда" in _purpose(reply), reply.text
+    assert "декабрь" not in _purpose(reply) and "январь" not in _purpose(reply), _purpose(reply)
+    assert any("Назначение" in a for a in reply.assumptions), reply.assumptions
+
+
+@pytest.mark.parametrize("text", ["заплати ковалёву 111 как обычно", "заплати ковалёву 111 за аренду", "заплати ковалёву 111, за то же, что и раньше"])
+def test_reference_to_the_past_is_enough(stand: Stand, text: str) -> None:
+    reply = stand.say("a", text)
+    assert reply.kind == "confirmation_required" and "ренд" in _purpose(reply), reply.text
+
+
+def test_chosen_purpose_is_the_previous_one(stand: Stand) -> None:
+    asked = stand.say("a", "заплати ковалёву 111")
+    done = stand.say("a", "1", session=asked.body["session_id"])
+    assert done.kind == "confirmation_required" and "Аренда" in _purpose(done) and "январь" not in _purpose(done), done.text
+
+
+# --- С1, С17 и грамматика ------------------------------------------------------------------------------------------------------------
+def test_forecast_shows_every_term(shared: Stand) -> None:
+    """«мне грустно, денег нет»: показанные слагаемые сходятся с итогом."""
+    import re
+
+    reply = shared.say("a", "мне грустно, денег нет")
+    numbers = {m.replace(" ", "").replace(",", ".") for m in re.findall(r"(\d[\d ]*,\d\d) BYN", reply.text)}
+    facts = {f["label"]: Decimal(f["raw"]) for f in reply.body["facts"] if f.get("raw") and re.fullmatch(r"-?\d+\.\d\d", str(f["raw"]))}
+    habit = next((v for k, v in facts.items() if "ривычные" in k), None)
+    assert habit and f"{habit:.2f}" in numbers, (reply.text, facts)
+
+
+@pytest.mark.parametrize(("raw", "good"), [
+    ("Оплата за доставка мебели", "Оплата за доставку мебели"), ("за аренда", "за аренду"), ("Оплата за ремонт станка", "Оплата за ремонт станка"), ("Оплата за доставку", "Оплата за доставку"),
+    ("Аренда помещения", "Аренда помещения"),
+])  # fmt: skip
+def test_grammar_of_the_purpose(raw: str, good: str) -> None:
+    assert purposes.grammar(raw) == good

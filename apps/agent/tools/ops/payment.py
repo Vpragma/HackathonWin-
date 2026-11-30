@@ -327,10 +327,31 @@ def _purpose_in_words(message: str) -> str:
 INVOICE_IN_PURPOSE_RE = re.compile(r"сч[её]т\w*\s*№", re.IGNORECASE)
 
 
-async def _periodic_purpose(ctx: OpContext, cp: Counterparty, account_id: str | None) -> tuple[str, str] | None:
+AS_BEFORE_RE = re.compile(
+    r"(?<![а-я])(?:как\s+(?:обычно|всегда|раньше|и\s+раньше|прежде|в\s+прошл\w*|в\s+тот|в\s+том|на\s+прошл\w*)|снова|опять|еще\s+раз|повтор\w*|то\s+же\s+самое|за\s+то\s+же|"
+    r"ту\s+же|такую\s+же|столько\s+же|по-прежнему|по\s+старому|як\s+(?:звычайна|заусёды|раней|у\s+мин\w*|у\s+прошл\w*)|яшчэ\s+раз|тую\s+ж)(?![а-я])"
+)
+
+
+def _as_before(ctx: OpContext) -> bool:
+    """Человек сослался на прошлое: «как обычно», «как в прошлый раз», «снова»."""
+    said = [m for m in (ctx.session.human_messages or [])[-3:] if m] + [ctx.session.message or ""]
+    return any(AS_BEFORE_RE.search((m or "").lower().replace("ё", "е").replace("і", "и").replace("ў", "у")) for m in said)
+
+
+def _not_yet(ctx: OpContext, purpose: str) -> bool:
+    """Период назначения ещё не наступил: «за декабрь 2026» в ноябре."""
+    period = repeats.period_of(purpose)
+    if not period:
+        return False
+    month, year = period.split()
+    return (int(year), repeats.MONTHS_NOM.index(month) + 1) > (ctx.today.year, ctx.today.month)
+
+
+async def _periodic_purpose(ctx: OpContext, cp: Counterparty, account_id: str | None) -> tuple[str, str, set[Decimal]] | None:
     """Назначение, которое ясно из прошлых платежей этому получателю: два последних — одно и то же назначение
     (кроме периода), и это не оплата по счёту. Бюджет и ФСЗН сюда не попадают — там вариантов несколько.
-    Возвращает новое назначение (со следующим периодом) и прошлое — для пометки «Предположил»."""
+    Возвращает новое назначение (со следующим периодом), прошлое — для пометки «Предположил» — и обычные суммы."""
     name = cp.name.lower()
     if not account_id or "фсзн" in name or "имнс" in name or "налог" in name or getattr(cp, "kind", "") == "budget":
         return None
@@ -356,7 +377,7 @@ async def _periodic_purpose(ctx: OpContext, cp: Counterparty, account_id: str | 
     last, before = rows[0].purpose.strip(), rows[1].purpose.strip()
     if INVOICE_IN_PURPOSE_RE.search(last) or repeats.purpose_shape(last) != repeats.purpose_shape(before):
         return None
-    return repeats.next_period(last)[:210], last[:210]
+    return repeats.next_period(last)[:210], last[:210], {q(rows[0].amount), q(rows[1].amount)}
 
 
 # слова, которые есть и в просьбе, и в назначениях, но сами по себе не «за что»
@@ -450,7 +471,7 @@ async def purpose_options(ctx: OpContext, cp: Counterparty, account_id: str | No
             rows = []
         rows = [t for t in rows if t.category != "bank_fee" and (t.purpose or "").strip()]
         if rows:
-            last = again_purpose(max(rows, key=lambda t: t.booked_at).purpose)
+            last = purposes.grammar(again_purpose(max(rows, key=lambda t: t.booked_at).purpose))
             if last and all(o.payload.get("purpose") != last for o in options):
                 options.append(
                     Option(
@@ -1004,12 +1025,15 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         # прошлого платежа со следующим периодом — разумное предположение (docs/13, раздел 3, правило 4).
         # Оно видно в «Предположил» и в карточке; подписывает человек.
         periodic = await _periodic_purpose(ctx, cp, account.id)
-        if periodic is not None:
-            purpose, previous = periodic
+        if periodic is not None and (amount in periodic[2] or _as_before(ctx)):
+            # молча — только если человек сослался на прошлое или сумма обычная (круг 3, Н16): иначе «за что?», прежнее — вариантом
+            purpose, previous, _ = periodic
+            key = "purpose_periodic"
+            if _not_yet(ctx, purpose) and not _as_before(ctx):
+                # месяца, которого человек не называл и который не наступил, в платёжке не будет
+                purpose, key = again_purpose(previous)[:210] or purpose, "purpose_periodic_plain"
             result.assumptions.append(
-                Assumption(
-                    kind="other", text=texts.t("assumptions.purpose_periodic", purpose=purpose, previous=previous)
-                )
+                Assumption(kind="other", text=texts.t(f"assumptions.{key}", purpose=purpose, previous=previous))
             )
     if not purpose and (subject := _role_subject(ctx.session.message or "")):
         # «528 рублей интернет провайдеру»: роль получателя и есть то, за что платят

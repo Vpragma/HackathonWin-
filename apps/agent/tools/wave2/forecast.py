@@ -179,6 +179,10 @@ async def forecast_balance(ctx: OpContext, args: ForecastBalanceInput) -> OpResu
     result.summary_lines.append(wt("steps.forecast", available=money(look.available), date=format_date(until),
                                    income=money(income + acquiring), obligations=money(duties),
                                    invoices=money(to_pay), schedules=money(planned)))  # fmt: skip
+    if habit:
+        # без этой строки показанные слагаемые с итогом не сходились (круг 3, С1)
+        result.fact_ids.append(f_hab.id)
+        result.summary_lines.append(wt("steps.forecast_habit", habit=money(habit)))
     result.summary_lines.append(wt("steps.forecast_acquiring", days=window, per_day=money(per_day)))
     if forecast < Z:
         short = money(-forecast)

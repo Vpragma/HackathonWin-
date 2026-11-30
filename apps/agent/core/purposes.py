@@ -69,7 +69,13 @@ def guard(purpose: str) -> str:
     letters = re.sub(r"^(?:оплата|платеж|платёж)?\s*(?:за|на|по)?\s*", "", out, flags=re.IGNORECASE)
     if len(re.findall(r"[а-яёa-z]", letters, re.IGNORECASE)) < 2 or re.fullmatch(rf"(?i)(?:{_MONEY_WORD}|\s)+", out):
         return ""
-    return out[:210]
+    return grammar(out)[:210]
+
+
+def grammar(purpose: str) -> str:
+    """«Оплата за доставка мебели» — «Оплата за доставку мебели»."""
+    m = re.match(r"((?:оплата\s+)?за\s+)([а-яё]+)", purpose or "", re.IGNORECASE)
+    return purpose if m is None else m.group(1) + for_what(m.group(2)) + purpose[m.end() :]
 
 
 def without_command(purpose: str, payee: str, names: list[Any] | None = None) -> str:
