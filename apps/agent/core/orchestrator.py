@@ -567,7 +567,8 @@ class Orchestrator:
             "user",
             event_id=event_id,
             ts=ts,
-            input={"text": text, "option_id": run.request.option_id},
+            input={"text": text, "option_id": run.request.option_id, **({"voice": True} if run.request.voice else {})},
+            result_brief=texts.t("voice.journal") if run.request.voice else None,
         )
 
     async def _run(self, run: Run) -> None:
