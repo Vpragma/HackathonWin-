@@ -14,7 +14,7 @@ export function GoneRow({ doc, title, titleId, turns, onAsk }: { doc: Document; 
   const words = docValues(doc);
   const next = replacedBy(turns, doc);
   return (
-    <section className="sign-card sign-card--gone" aria-labelledby={titleId} data-doc-status={doc.status} data-in-chat="true">
+    <section className="sign-card sign-card--gone leaf" aria-labelledby={titleId} data-doc-status={doc.status} data-in-chat="true">
       <Icon name="close" size={18} className="sign-card__gone-icon" />
       <p className="sign-card__gone-what">{next ? t("sign.outcome.replaced_by", { ...words, doc_number: next }) : t("sign.outcome.CANCELLED")}</p>
       <p className="sign-card__gone-doc" id={titleId}>
