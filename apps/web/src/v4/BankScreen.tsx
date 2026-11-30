@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import { Icon } from "../components/Icon";
+import { Duo, duoOf } from "./Duo";
 import { HomeScreen } from "../screens/HomeScreen";
 import { NAV } from "../shell/Shell";
 import { t } from "../texts";
@@ -19,7 +20,7 @@ export function BankScreen() {
                 <li key={n.to}>
                   <Link className="row4" to={n.to}>
                     <span className="row4__icon">
-                      <Icon name={n.icon} size={22} />
+                      <Duo name={duoOf(n.icon)} size={22} />
                     </span>
                     <span className="row4__text">
                       <span className="row4__title">{t(n.label)}</span>

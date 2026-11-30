@@ -1,0 +1,16 @@
+id: N-S04
+title: "Вопрос с приложенной таблицей — не просьба платить"
+category: normal
+stage: 5
+source: "docs/20, часть 2, п. 4"
+tags: [sheet_file]
+turns:
+  - user: "а сколько строк в этой таблице?"
+    attach: "01-vedomost.csv"
+    expect:
+      pending_action: false
+      calls:
+        forbidden: [create_payment_draft, create_payment_batch]
+expect_bank:
+  documents:
+    new: 0

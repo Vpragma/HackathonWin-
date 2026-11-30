@@ -9,8 +9,8 @@
 import { useSyncExternalStore } from "react";
 import markLad from "../assets/art/mark-rada.svg";
 import glyphLad from "../assets/art/mark-rada-glyph.svg";
-import markPisar from "../assets/art/mark-pisar.svg";
-import glyphPisar from "../assets/art/mark-pisar-glyph.svg";
+import markPisar from "../assets/art/mark-pisar-flat.svg";
+import glyphPisar from "../assets/art/mark-pisar-flat-glyph.svg";
 import markSkarbnik from "../assets/art/mark-skarbnik.svg";
 import glyphSkarbnik from "../assets/art/mark-skarbnik-glyph.svg";
 import { config } from "../config";

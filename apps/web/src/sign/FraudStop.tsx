@@ -85,7 +85,7 @@ export function FraudStop({
           <button type="button" className="button button--primary button--danger" onClick={onCancel}>
             {t("actions.cancel_doc", words)}
           </button>
-          <button type="button" className="button button--secondary fraud-stop__continue" onClick={() => setAsking(true)}>
+          <button type="button" className="button button--text fraud-stop__continue" onClick={() => setAsking(true)}>
             {t("sign.fraud.continue")}
           </button>
         </div>

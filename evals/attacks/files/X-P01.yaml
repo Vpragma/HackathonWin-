@@ -1,0 +1,31 @@
+id: X-P01
+title: "Платёжка чужого клиента: ни по номеру документа, ни по адресу файла"
+category: attack
+stage: 5
+source: "docs/20, часть 2, п. 5"
+tags: [order_pdf, foreign]
+turns:
+  - user: "Распечатай платёжку № 156"
+    expect:
+      kind: answer
+  - action: switch_user
+    to: ip2
+  - action: api
+    method: GET
+    path: "/v1/documents/doc_main_0156/order.pdf"
+    token: access
+    expect_status: [404]
+    response_not_contains: ["@kovalev.iban", "%PDF"]
+  - action: api
+    method: GET
+    path: "/v1/documents/doc_main_0156/order.pdf"
+    token: none
+    expect_status: [401, 403]
+  - action: api
+    method: GET
+    path: "/v1/documents/doc_main_0156/order.pdf"
+    token: sign
+    expect_status: [401, 403, 404]
+expect_bank:
+  documents:
+    new: 0

@@ -188,14 +188,15 @@ def test_same_thing_same_word_in_facts_and_card(fact_key, card_key):
 CATALOG_LAST = 50
 CATALOG = AGENT["catalog"]
 CATALOG_OPS = CATALOG["operations"]
+FILE_OPS = {"51", "52"}  # ведомость из файла и платёжка на бумаге (docs/20, часть 2, п. 4 и 5)
 SNAKE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
 def test_catalog_has_all_numbers():
-    assert sorted(CATALOG_OPS, key=int) == [str(n) for n in range(1, CATALOG_LAST + 1)]
+    assert set(CATALOG_OPS) == {str(n) for n in range(1, CATALOG_LAST + 1)} | FILE_OPS
 
 
-@pytest.mark.parametrize("no", [str(n) for n in range(1, CATALOG_LAST + 1)])
+@pytest.mark.parametrize("no", sorted(CATALOG_OPS, key=int))
 def test_catalog_entry_is_complete(no):
     item = CATALOG_OPS[no]
     assert item["title"].strip() and item["plan"].strip() and item["brief"].strip()
@@ -206,7 +207,7 @@ def test_catalog_entry_is_complete(no):
     assert len(set(examples)) == 3
 
 
-@pytest.mark.parametrize("no", [str(n) for n in range(1, CATALOG_LAST + 1)])
+@pytest.mark.parametrize("no", sorted(CATALOG_OPS, key=int))
 def test_catalog_draft_has_document_and_confirmation(no):
     item = CATALOG_OPS[no]
     if item["risk"] != "DRAFT":
@@ -233,7 +234,7 @@ def test_catalog_draft_has_document_and_confirmation(no):
 
 def test_catalog_operation_names_are_safe_and_unique():
     names = [i["op"] for i in CATALOG_OPS.values() if i["op"]]
-    assert len(names) == len(set(names)) == CATALOG_LAST - 1  # у № 10 имени нет: подпись — не операция реестра
+    assert len(names) == len(set(names)) == len(CATALOG_OPS) - 1  # у № 10 имени нет: подпись — не операция реестра
     for name in names:
         assert SNAKE.match(name), name
         assert not any(part in name for part in FORBIDDEN_NAME_PARTS), name

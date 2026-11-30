@@ -9,17 +9,31 @@ import { searchMatch } from "./search";
 
 const sum = (values: string[]): string => fromKopecks(values.reduce((acc, v) => acc + toKopecks(v), 0n));
 
-const CARD_ROWS: Transaction[] = [
-  { id: "trc_1", account_id: "acc_byn_main", booked_at: "2026-11-20", direction: "debit", amount: "64.20", currency: "BYN", counterparty_name: "Магазин «Корзинка»", purpose: "Оплата картой **** 4821", category: "other", mcc: "5411", spending: "groceries", spending_reason: "mcc:5411" },
-  { id: "trc_2", account_id: "acc_byn_main", booked_at: "2026-11-18", direction: "debit", amount: "118.40", currency: "BYN", counterparty_name: "АЗС «Белтопливо»", purpose: "Оплата картой **** 4821", category: "other", mcc: "5541", spending: "fuel", spending_reason: "mcc:5541" },
-  { id: "trc_3", account_id: "acc_byn_main", booked_at: "2026-11-12", direction: "debit", amount: "27.50", currency: "BYN", counterparty_name: "Кофейня «Зерно»", purpose: "Оплата картой **** 4821", category: "other", mcc: "5814", spending: "cafe", spending_reason: "mcc:5814" },
-  { id: "trc_4", account_id: "acc_byn_main", booked_at: "2026-10-10", direction: "debit", amount: "412.00", currency: "BYN", counterparty_name: "Авиакасса «Крыло»", purpose: "Оплата картой **** 4821", category: "other", mcc: "4511", spending: "travel", spending_reason: "mcc:4511" },
-  { id: "trc_5", account_id: "acc_byn_main", booked_at: "2026-10-10", direction: "credit", amount: "2400.00", currency: "BYN", counterparty_name: "ООО «Эволюшн Интерьер»", purpose: "Оплата по договору. Evolution Interior", category: "customer", spending: "income", spending_reason: "rule:incoming" },
-];
+/** Расходная операция: не доход и не перевод между своими. */
+const isExpense = (x: Transaction): boolean => x.direction === "debit" && !["transfer", "income"].includes(x.spending ?? "none");
+const isCard = (x: Transaction): boolean => Boolean(x.mcc);
+const inPeriod = (x: Transaction, from?: string, to?: string): boolean => (!from || x.booked_at.slice(0, 10) >= from) && (!to || x.booked_at.slice(0, 10) <= to);
+const total = (list: Transaction[]): string => sum(list.map((x) => x.amount));
+
+const SEASON: Record<string, string> = { "12": "winter", "01": "winter", "02": "winter", "03": "spring", "04": "spring", "05": "spring", "06": "summer", "07": "summer", "08": "summer", "09": "autumn", "10": "autumn", "11": "autumn" };
+
+/** Группы расходов по ключу: суммы — в копейках, доли — целочисленно до десятых. */
+function groupsOf(list: Transaction[], keyOf: (x: Transaction) => string) {
+  const byKey = new Map<string, Transaction[]>();
+  for (const x of list) byKey.set(keyOf(x), [...(byKey.get(keyOf(x)) ?? []), x]);
+  const all = toKopecks(total(list));
+  return [...byKey.entries()]
+    .map(([key, items]) => ({ key, kop: toKopecks(total(items)), count: items.length }))
+    .sort((a, b) => (b.kop > a.kop ? 1 : b.kop < a.kop ? -1 : 0))
+    .map(({ key, kop, count }) => {
+      const tenths = all > 0n ? (kop * 1000n + all / 2n) / all : 0n;
+      return { key, amount: fromKopecks(kop), count, share_percent: `${tenths / 10n}.${tenths % 10n}` };
+    });
+}
 
 const PRODUCTS: CardProduct[] = [
-  { id: "cardp_trip", title: "Бизнес-карта «Поездки»", rates: { travel: "6", fuel: "2" }, base_rate: "0.5", monthly_cap: "100.00", monthly_fee: "12.00", min_turnover: "500.00", note: "" },
-  { id: "cardp_lunch", title: "Бизнес-карта «Обед»", rates: { cafe: "5", groceries: "3" }, base_rate: "0.5", monthly_cap: "50.00", monthly_fee: "4.90", min_turnover: "0.00", note: "" },
+  { id: "cardp_trip", title: "Бизнес-карта «Поездки»", rates: { travel: "6", fuel: "4" }, base_rate: "0.5", monthly_cap: "100.00", monthly_fee: "2.90", min_turnover: "0.00", note: "" },
+  { id: "cardp_lunch", title: "Бизнес-карта «Обед»", rates: { cafe: "5", groceries: "3" }, base_rate: "1", monthly_cap: "50.00", monthly_fee: "0.90", min_turnover: "0.00", note: "" },
 ];
 
 function schedule(): LoanPayment[] {
@@ -42,21 +56,28 @@ const LOAN: Loan = {
   total_left: "624.00", payments_left: 2, next_payment: schedule()[2], last_due: "2027-01-15", min_early: "100.00", schedule: schedule(),
 };
 
-function offer(product: CardProduct, cashback: string, months: number): CashbackOffer {
+/** Возврат по карте за покупки периода: по категориям, минус обслуживание. Всё в копейках. */
+function offer(product: CardProduct, purchases: Transaction[], months: number): CashbackOffer {
+  const rateOf = (key: string): string => product.rates?.[key] ?? product.base_rate ?? "0";
+  const lines = groupsOf(purchases, (x) => x.spending ?? "other").map((g) => ({
+    key: g.key,
+    spend: g.amount,
+    rate: rateOf(g.key),
+    cashback: fromKopecks((toKopecks(g.amount) * BigInt(Math.round(Number(rateOf(g.key)) * 10)) + 500n) / 1000n),
+  }));
+  const cashback = sum(lines.map((l) => l.cashback));
   const fee = fromKopecks(toKopecks(product.monthly_fee) * BigInt(months));
-  const net = fromKopecks(toKopecks(cashback) - toKopecks(fee));
+  const net = toKopecks(cashback) - toKopecks(fee);
   return {
-    product, lines: [{ key: "travel", spend: "412.00", rate: product.rates?.travel ?? product.base_rate, cashback }], gross: cashback, cashback, fee,
-    net, net_month: fromKopecks((toKopecks(cashback) - toKopecks(fee)) / BigInt(months)), net_year: fromKopecks(((toKopecks(cashback) - toKopecks(fee)) * 12n) / BigInt(months)),
-    capped_months: 0, below_turnover_months: 0,
+    product, lines, gross: cashback, cashback, fee, net: fromKopecks(net), net_month: fromKopecks(net / BigInt(months)),
+    net_year: fromKopecks((net * 12n) / BigInt(months)), capped_months: 0, below_turnover_months: 0,
   };
 }
 
 export function createMockMoneyApi(state: MockBankState): MoneyApi {
   const rows = (token: string, accountId: string, from: string, to: string): Transaction[] => {
-    const own = state.owner(token, ["access"]).transactions.filter((x) => x.account_id === accountId);
-    return [...own, ...CARD_ROWS.filter((x) => x.account_id === accountId)]
-      .filter((x) => x.booked_at.slice(0, 10) >= from && x.booked_at.slice(0, 10) <= to)
+    return state.owner(token, ["access"]).transactions
+      .filter((x) => x.account_id === accountId && inPeriod(x, from, to))
       .sort((a, b) => b.booked_at.localeCompare(a.booked_at));
   };
   return {
@@ -88,47 +109,37 @@ export function createMockMoneyApi(state: MockBankState): MoneyApi {
     async statementFile() {
       return new Blob(["%PDF-1.3 mock"], { type: "application/pdf" });
     },
-    async spending(_token, from, to, groupBy) {
-      if (groupBy === "category") {
-        // траты по категориям — за выбранный период из операций заглушки (круг 4 проверки вида: «за полгода» и «за
-        // ноябрь» показывали одно и то же число); суммы — в копейках, доли — целочисленно до десятых
-        const rows = CARD_ROWS.filter((r) => r.direction === "debit" && r.spending && r.spending !== "income" && (!from || r.booked_at >= from) && (!to || r.booked_at <= to));
-        const byKey = new Map<string, bigint>();
-        for (const r of rows) byKey.set(r.spending as string, (byKey.get(r.spending as string) ?? 0n) + toKopecks(r.amount));
-        const total = [...byKey.values()].reduce((a, b) => a + b, 0n);
-        const groups = [...byKey.entries()]
-          .sort((a, b) => (b[1] > a[1] ? 1 : b[1] < a[1] ? -1 : 0))
-          .map(([key, kop]) => {
-            const tenths = total > 0n ? (kop * 1000n + total / 2n) / total : 0n;
-            return { key, amount: fromKopecks(kop), count: rows.filter((r) => r.spending === key).length, share_percent: `${tenths / 10n}.${tenths % 10n}` };
-          });
-        return { date_from: from, date_to: to, group_by: groupBy, currency: "BYN", total: fromKopecks(total), count: rows.length, groups };
-      }
-      const groups = [
-        { key: (groupBy as string) === "category" ? "travel" : groupBy === "month" ? "2026-10" : groupBy === "season" ? "2026-autumn" : "Авиакасса «Крыло»", amount: "412.00", count: 1, share_percent: "66.2" },
-        { key: (groupBy as string) === "category" ? "fuel" : groupBy === "month" ? "2026-11" : groupBy === "season" ? "2026-summer" : "АЗС «Белтопливо»", amount: "118.40", count: 1, share_percent: "19.0" },
-        { key: (groupBy as string) === "category" ? "groceries" : groupBy === "month" ? "2026-09" : groupBy === "season" ? "2026-spring" : "Магазин «Корзинка»", amount: "64.20", count: 1, share_percent: "10.3" },
-        { key: (groupBy as string) === "category" ? "cafe" : groupBy === "month" ? "2026-08" : groupBy === "season" ? "2025-winter" : "Кофейня «Зерно»", amount: "27.50", count: 1, share_percent: "4.4" },
-      ];
-      return { date_from: from, date_to: to, group_by: groupBy, currency: "BYN", total: sum(groups.map((g) => g.amount)), count: 4, groups };
-    },
-    async trends() {
-      return {
-        month: "2026-10", months_back: 3, currency: "BYN",
-        trends: [
-          { key: "fuel", current: "335.25", usual: "144.77", diff: "190.48", diff_percent: 132, direction: "up" },
-          { key: "cafe", current: "59.64", usual: "214.68", diff: "-155.04", diff_percent: -72, direction: "down" },
-        ],
+    async spending(token, from, to, groupBy) {
+      const list = state.owner(token, ["access"]).transactions.filter((x) => isExpense(x) && inPeriod(x, from, to));
+      const keyOf = (x: Transaction): string => {
+        if (groupBy === "category") return x.spending ?? "none";
+        if (groupBy === "month") return x.booked_at.slice(0, 7);
+        if (groupBy === "season") return `${x.booked_at.slice(0, 4)}-${SEASON[x.booked_at.slice(5, 7)]}`;
+        return x.counterparty_name ?? "";
       };
+      return { date_from: from, date_to: to, group_by: groupBy, currency: "BYN", total: total(list), count: list.length, groups: groupsOf(list, keyOf) };
     },
-    async monthly(_token, from, to) {
+    async trends(token) {
+      const list = state.owner(token, ["access"]).transactions.filter(isExpense);
+      const of = (month: string, key: string) => toKopecks(total(list.filter((x) => x.booked_at.startsWith(month) && x.spending === key)));
+      const rows = ["fuel", "rent"].map((key) => {
+        const current = of("2026-10", key);
+        const usual = (of("2026-07", key) + of("2026-08", key) + of("2026-09", key)) / 3n;
+        const diff = current - usual;
+        return { key, current: fromKopecks(current), usual: fromKopecks(usual), diff: fromKopecks(diff), diff_percent: usual > 0n ? Number((diff * 100n) / usual) : 0, direction: diff >= 0n ? ("up" as const) : ("down" as const) };
+      });
+      return { month: "2026-10", months_back: 3, currency: "BYN", trends: rows.filter((r) => r.diff_percent !== 0) };
+    },
+    async monthly(token, from, to) {
+      const list = state.owner(token, ["access"]).transactions.filter((x) => x.account_id.startsWith("acc_byn") && inPeriod(x, from, to));
+      const months = [...new Set(list.map((x) => x.booked_at.slice(0, 7)))].sort();
       return {
         date_from: from, date_to: to, currency: "BYN",
-        months: [
-          { month: "2026-09", income: "9800.00", expenses: "7400.00", by_category: { suppliers: "5000.00", rent: "800.00", taxes: "1600.00" } as Record<string, string> },
-          { month: "2026-10", income: "11200.00", expenses: "8212.00", by_category: { suppliers: "5400.00", rent: "800.00", travel: "412.00", taxes: "1600.00" } as Record<string, string> },
-          { month: "2026-11", income: "8400.00", expenses: "6010.10", by_category: { suppliers: "5000.00", rent: "800.00", fuel: "118.40", groceries: "64.20", cafe: "27.50" } as Record<string, string> },
-        ],
+        months: months.map((month) => {
+          const own = list.filter((x) => x.booked_at.startsWith(month));
+          const spent = own.filter(isExpense);
+          return { month, income: total(own.filter((x) => x.direction === "credit")), expenses: total(spent), by_category: Object.fromEntries(groupsOf(spent, (x) => x.spending ?? "none").map((g) => [g.key, g.amount])) as Record<string, string> };
+        }),
       };
     },
     async loans() {
@@ -148,18 +159,23 @@ export function createMockMoneyApi(state: MockBankState): MoneyApi {
     async cardProducts() {
       return structuredClone(PRODUCTS);
     },
-    async cashback(_token, months) {
+    async cashback(token, months) {
+      const to = "2026-11-24";
+      const from = `2026-${String(11 - Math.min(months, 6) + 1).padStart(2, "0")}-01`;
+      const purchases = state.owner(token, ["access"]).transactions.filter((x) => isCard(x) && inPeriod(x, from, to));
       return {
-        months, date_from: "2026-05-25", date_to: "2026-11-24", currency: "BYN", purchases_count: 4, purchases_total: "622.10", reliable: false,
-        offers: [offer(PRODUCTS[0], "96.00", months), offer(PRODUCTS[1], "40.00", months)],
+        months, date_from: from, date_to: to, currency: "BYN", purchases_count: purchases.length, purchases_total: total(purchases), reliable: true,
+        offers: PRODUCTS.map((p) => offer(p, purchases, months)).sort((a, b) => Number(b.net_year) - Number(a.net_year)),
       };
     },
-    async savings() {
+    async savings(token) {
+      const purchases = state.owner(token, ["access"]).transactions.filter((x) => isCard(x) && inPeriod(x, "2026-06-01", "2026-11-24"));
+      const best = offer(PRODUCTS[0], purchases, 6);
       return {
         date_from: "2026-08-27", date_to: "2026-11-24", currency: "BYN",
         findings: [
           { kind: "tariff_plan", amount_year: "279.68", action: "switch_plan", action_ref: "plan_light", values: { current_plan: "Старт", best_plan: "Лёгкий", current_cost: "169.31", best_cost: "99.39", months: "3" } },
-          { kind: "missed_cashback", amount_year: "188.88", action: "order_card", action_ref: "cardp_trip", values: { card: "Бизнес-карта «Поездки»", net_month: "15.74", months: "6" } },
+          { kind: "missed_cashback", amount_year: best.net_year, action: "order_card", action_ref: "cardp_trip", values: { card: "Бизнес-карта «Поездки»", net_month: best.net_month, months: "6" } },
         ],
       };
     },

@@ -8,8 +8,8 @@ import { useLoad } from "../money/useLoad";
 import { useSession } from "../session/SessionProvider";
 import { useShell } from "../shell/ShellContext";
 import { t } from "../texts";
-import { AssistantMark } from "../v4/Brand";
-import { assistantName, useFace } from "../v4/face";
+import { AssistantSays } from "../v4/AssistantSays";
+import { nearestDue } from "../v4/due";
 
 /**
  * «Обзор» — то, что помощник видит в банке (docs/17, «Продукт», п. 3): остаток с быстрыми действиями — единственное
@@ -25,6 +25,7 @@ export function HomeScreen({ sections }: { sections?: ReactNode }) {
   const monthStart = `${today.slice(0, 7)}-01`;
   const spending = useLoad((api, token) => api.money.spending(token, monthStart, today, "category"), [monthStart, today, refreshKey]);
   const insights = useMemo(() => (ready ? buildInsights(ready.documents, invoices, obligations, { drafts: false }) : []), [ready, invoices, obligations]);
+  const due = nearestDue(obligations, today);
   if (!session) return null;
 
   return (
@@ -32,6 +33,17 @@ export function HomeScreen({ sections }: { sections?: ReactNode }) {
       <header className="page4__head">
         <h1 className="page4__title">{t("v4.nav.overview")}</h1>
       </header>
+
+      {ready && !extrasFailed ? (
+        <AssistantSays status={false}>
+          <p>
+            {due ? due.line : t("v6.voice.bank_clear")}{" "}
+            <button type="button" className="says__link" disabled={busy} onClick={() => ask(due ? due.ask : t("v6.voice.bank_ask"))}>
+              {t(due ? "v6.due.action" : "v6.voice.bank_action")}
+            </button>
+          </p>
+        </AssistantSays>
+      ) : null}
 
       <div className="home2__bank">
         {overview.status === "loading" ? (
@@ -70,7 +82,7 @@ export function HomeScreen({ sections }: { sections?: ReactNode }) {
             onAsk={ask}
             monthIndex={Number(today.slice(5, 7)) - 1}
           />
-          <InsightTile items={insights} onAsk={ask} disabled={busy} />
+          <InsightTile items={insights.filter((x) => !x.id.startsWith("obl-"))} onAsk={ask} disabled={busy} />
           <UpcomingTile obligations={obligations} loans={loans} failed={extrasFailed} />
           <AccountsTiles accounts={ready.accounts} />
           <RecentTile transactions={ready.transactions} />
@@ -80,15 +92,13 @@ export function HomeScreen({ sections }: { sections?: ReactNode }) {
   );
 }
 
-/** Что заметил помощник — его знак и строки: что заметил и вопрос ему в одно касание. */
+/** Что ещё заметил помощник: строка и вопрос ему в одно касание. Срок недели — его фразой вверху экрана. */
 function InsightTile({ items, onAsk, disabled }: { items: ReturnType<typeof buildInsights>; onAsk: (text: string) => void; disabled?: boolean }) {
-  const face = useFace();
   return (
     <section className="tile tile--insights" aria-labelledby="insights-tile-title">
       <header className="tile__head">
-        <AssistantMark size={28} />
         <h2 id="insights-tile-title" className="tile__title">
-          {t("v6.noticed", { name: assistantName(face.id) })}
+          {t("v2.tile.insights")}
         </h2>
       </header>
       {items.length === 0 ? (

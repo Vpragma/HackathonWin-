@@ -37,6 +37,11 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 SIGN_METHODS = frozenset({"request_signature_code", "sign_document"})
 WRONG_CODE = "000000"
 CODE_TTL_S = 300
+ATTACH_MIME = {
+    ".pdf": "application/pdf",
+    ".csv": "text/csv",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
 
 
 class LiveBudget:
@@ -265,9 +270,10 @@ class InProcessHarness:
         if self.user in self.sessions:
             body["session_id"] = self.sessions[self.user]
         if attach:
-            # файл счёта из демо-набора — как скрепка в поле ввода: сначала в разговор, потом реплика с ним
-            path = Path(__file__).resolve().parents[2] / "demo" / "invoices" / attach
-            mime = "application/pdf" if path.suffix.lower() == ".pdf" else "image/jpeg"
+            # счёт или ведомость из демо-набора — как скрепка в поле ввода: сначала в разговор, потом реплика с ним
+            demo = Path(__file__).resolve().parents[2] / "demo"
+            path = demo / ("sheets" if attach.lower().endswith((".csv", ".xlsx")) else "invoices") / attach
+            mime = ATTACH_MIME.get(path.suffix.lower(), "image/jpeg")
             form = {"session_id": body["session_id"]} if "session_id" in body else {}
             up = self.agent_client.post(
                 "/v1/attachments", files={"file": (path.name, path.read_bytes(), mime)}, data=form,

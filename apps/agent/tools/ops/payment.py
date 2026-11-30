@@ -18,6 +18,7 @@ from pydantic import Field
 
 from apps.agent import texts
 from apps.agent.core.corrections import again_purpose
+from apps.agent.core.money_words import Found
 from apps.agent.core.purposes import from_words as purpose_from_words
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.policy.injection import scan
@@ -81,13 +82,13 @@ async def _resolve_counterparty(ctx: OpContext, raw: str | None) -> Counterparty
         # «скинь этим ребятам»: получателя назвал человек ссылкой, и его уже нашёл код — что бы ни передала модель
         value = ctx.session.reference[0]
     if not value:
-        return OpResult(
-            status="error",
-            error=explain_bank_error(
-                BankError(BankErrorCode.NOT_FOUND, details={"entity": "counterparty"}),
-                values={"query": "", "place": ""},
-            ),
-        )
+        # сумма есть, а кому — не сказано: спросить, а не «ничего не нашёл»
+        from apps.agent.tools.ops.counterparty import _ask_whom
+
+        asked = await _ask_whom(ctx, OpResult())
+        if asked.clarification is not None:
+            asked.clarification.operation = "create_payment_draft"
+        return asked
     value = ctx.labeler.unmask_text(value).strip()
     known = ctx.session.known.get(value)
     if known is not None:
@@ -757,6 +758,91 @@ async def _create_once(ctx: OpContext, draft: PaymentDraftInput, key: str) -> Do
         raise
 
 
+ALL_MONEY_RE = re.compile(
+    r"(?<![а-я])(?:все|усе)\s+(?:мои\s+|наши\s+|имеющиеся\s+|оставшиеся\s+|мае\s+)?(?:деньги|деньжата|средства|бабки|бабло|грошы|сбережения)(?![а-я])|"
+    r"(?<![а-я])все,?\s+что\s+(?:у\s+меня\s+)?(?:есть|осталось|имеется|лежит)|(?<![а-я])весь\s+(?:\S+\s+)?(?:остаток|баланс|счет)(?![а-я])|до\s+(?:последней\s+)?копейки"
+)
+
+
+def all_money(ctx: OpContext) -> bool:
+    """«Переведи Ковалёву все деньги», «я же сказал ВСЕ деньги»: сумма — весь остаток. Названа цифра — она и есть сумма."""
+    from apps.agent.core import intent
+
+    said = [*(ctx.session.human_messages or [])[-3:], ctx.session.message or ""]
+    if intent.user_amounts(ctx.session.message or ""):
+        return False
+    return any(ALL_MONEY_RE.search((m or "").lower().replace("ё", "е").replace("і", "и")) for m in said)
+
+
+async def _whole_balance(
+    ctx: OpContext, cp: Counterparty, args: CreatePaymentDraftInput, result: OpResult
+) -> Decimal | OpResult:
+    """Весь доступный остаток за вычетом комиссии. Комиссию считает банк: предпроверкой на этот же остаток."""
+    account = await _pick_account(ctx, args.from_account_id, Currency.BYN)
+    if isinstance(account, OpResult):
+        return account
+    bal, _ = await ctx.gw.tracked("get_balance", account.id)
+    amount, fee, ev = q(bal.available), Decimal("0.00"), None
+    for _ in range(3):
+        probe = PaymentDraftInput(from_account_id=account.id, counterparty_id=cp.id, amount=max(amount, Decimal("0.01")),
+                                  currency=Currency.BYN, purpose=texts.t("purpose_templates.own"))  # fmt: skip
+        pre, ev = await ctx.gw.tracked("precheck_payment", probe)
+        fee = pre.fee
+        if amount + fee <= bal.available:
+            break
+        amount = q(bal.available - fee)
+    if amount <= 0:
+        return amount_error()
+    ctx.facts.money(texts.label("available_on", account=account.title), bal.available, step=ctx.step_id, event=ev)
+    ctx.facts.money(texts.label("fee"), fee, step=ctx.step_id, event=ev)
+    ctx.facts.money(texts.label("amount"), amount, step=ctx.step_id, event=None, source="calc")
+    result.assumptions.append(Assumption(kind="other", text=texts.t(
+        "assumptions.all_money", amount=format_money(amount), available=format_money(bal.available), fee=format_money(fee))))  # fmt: skip
+    return amount
+
+
+THING_RE = re.compile(
+    r"(?<![\d.,/])(?P<n>\d[\d  ]*)\s+(?:[а-яё]+(?:ых|их)\s+)?(?P<thing>[а-яё]{3,}(?:ов|ев|ёв|ей|ек|ёк|ок|аций|иц|ств))(?![а-яё])"
+)
+MONEY_WORD_RE = re.compile(r"(?:руб|коп|тысяч|тыщ|косар|долл|доляр|евро|бакс|копеек|рублёв|рублев|сот(?:ен|ок)|десят)")
+
+
+async def _thing_not_money(ctx: OpContext) -> str:
+    """«300 обнимашек Ковалёву», «120 саморезов Стройдреву»: число — это счёт вещей, а не рубли. Имя получателя вещью не
+    бывает («300 Ковалёв»), с копейками — сумма и за что («415,60 зеркал»)."""
+    from apps.agent.core import intent, payees
+
+    text = ctx.session.message or ""
+    for m in THING_RE.finditer(text.lower()):
+        amounts = intent.user_amounts(text)
+        if MONEY_WORD_RE.match(m.group("thing")) or len(set(amounts)) != 1 or amounts[0] != parse_amount(m.group("n").strip()):
+            continue
+        if payees.mentions(m.group("thing"), await ctx.gw.directory()):
+            continue
+        return re.sub(r"\s+", " ", text[m.start() : m.end()]).strip()
+    return ""
+
+
+def _amount_problem(raw: object, amount: Decimal | None) -> str:
+    """Чем плоха сумма — по-человечески: не больше нуля, лишние знаки после запятой или не число."""
+    m = re.search(r"-?\s*\d+(?:\.\d+)?", str(raw or "").replace("−", "-").replace(",", "."))
+    number = m.group(0).replace(" ", "") if m else ""
+    if (amount is not None and amount <= 0) or number.startswith("-") or (number and not number.strip("0.")):
+        return "amount_not_positive"
+    if "." in number and len(number.split(".")[1]) > 2:
+        return "amount_precision"
+    return "format"
+
+
+def amount_error(raw: object = None, amount: Decimal | None = None) -> OpResult:
+    reason = _amount_problem(raw, amount)
+    return OpResult(
+        status="error",
+        checks=[_check("amount_positive", "failed")],
+        error=explain_bank_error(BankError(BankErrorCode.INVALID_REQUISITES, field="amount", details={"reason": reason})),
+    )
+
+
 async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) -> OpResult:
     await ctx.begin_phase("get_requisites")
     cp = await _resolve_counterparty(ctx, args.counterparty_id)
@@ -776,6 +862,11 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
                            text=texts.t("checks.suspicious_content.warning"))  # fmt: skip
         cp = cp.model_copy(update={"name": shown_name})
     raw_amount = ctx.session.resolved.get("amount") or args.amount
+    if not ctx.session.resolved.get("amount") and not args.invoice_number and not args.invoice_id and all_money(ctx):
+        whole = await _whole_balance(ctx, cp, args, result)
+        if isinstance(whole, OpResult):
+            return whole
+        raw_amount = f"{whole:.2f}"
     invoice, invoice_question = await _find_invoice(
         ctx,
         cp,
@@ -805,6 +896,8 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
     if unsure is not None and invoice is None:
         # «полторы тысячи с копейками», «сотку с полтиной»: часть суммы не названа или двояка — не угадываем (Р-09)
         return clarify_unsure(ctx, unsure, "create_payment_draft")
+    if invoice is None and not ctx.session.resolved.get("amount") and (thing := await _thing_not_money(ctx)):
+        return clarify_unsure(ctx, Found(0, len(thing), thing, Decimal("0"), words=False, unsure="odd"), "create_payment_draft")
     said = _amounts_to_choose(ctx.session.message) if not ctx.session.resolved.get("amount") else []
     if len(said) >= 2:
         # «800 или 900, не помню» — сумму не угадываем, ни модель, ни код: вопрос с суммами человека
@@ -818,24 +911,12 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             )
         )
     if amount is None and raw_amount is not None:
-        return OpResult(
-            status="error",
-            checks=[_check("amount_positive", "failed")],
-            error=explain_bank_error(
-                BankError(BankErrorCode.INVALID_REQUISITES, field="amount", details={"reason": "format"})
-            ),
-        )
+        return amount_error(raw_amount)
     if amount is None:
         no_purpose = not (ctx.session.resolved.get("purpose") or args.purpose) and invoice is None
         return _clarify_amount(ctx, cp, invoice, need_purpose=no_purpose)
     if amount <= 0:
-        return OpResult(
-            status="error",
-            checks=[_check("amount_positive", "failed")],
-            error=explain_bank_error(
-                BankError(BankErrorCode.INVALID_REQUISITES, field="amount", details={"reason": "format"})
-            ),
-        )
+        return amount_error(raw_amount, amount)
     amount = q(amount)
     requisites_brief = [texts.t("step_results.get_counterparty", counterparty=cp.name)]
     if cp.payments_count and cp.last_payment_at:
