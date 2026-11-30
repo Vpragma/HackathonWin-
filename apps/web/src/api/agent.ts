@@ -103,6 +103,13 @@ export interface HandoffState {
   messages: { n: number; at: string; author: "client" | "operator" | "system"; text: string; name: string }[];
 }
 
+export interface AssistantMode {
+  rules_only: boolean;
+  note: string | null;
+  /** Предел сообщения для этого входа, знаков. */
+  max_message?: number;
+}
+
 /** Недавний разговор клиента: как назван, когда говорили и говорит ли в нём сотрудник банка. */
 export interface RecentTalk {
   session_id: string;
@@ -121,8 +128,8 @@ export interface HumanNews {
 }
 
 export interface AgentApi {
-  /** Чем помощник отвечает сейчас: моделью или встроенными правилами (docs/21, раздел 1.2). */
-  assistantMode(accessToken: string): Promise<{ rules_only: boolean; note: string | null }>;
+  /** Чем помощник отвечает сейчас: моделью или встроенными правилами (docs/21, раздел 1.2) — и сколько знаков он примет. */
+  assistantMode(accessToken: string): Promise<AssistantMode>;
   /** «Что умеет помощник»: операции, банки, каналы и модель — из реестра помощника (BACKLOG 3.10). */
   capabilities(accessToken: string): Promise<Capabilities>;
   streamChat(accessToken: string, req: ChatRequest, onEvent: (e: ChatStreamEvent) => void, signal?: AbortSignal): Promise<SseResult>;
@@ -266,7 +273,7 @@ export function createHttpAgentApi(base: string = config.agentBase): AgentApi {
     humanNews: (token) => requestJson<HumanNews>(base, "/handoffs", { token }),
     turnWords: (token, traceId) => requestJson<{ text: string }>(base, `${agentPaths.turn(traceId)}/words`, { token }),
     verifyJournal: (token) => requestJson<JournalIntegrity>(base, agentPaths.verifyJournal, { token }),
-    assistantMode: (token) => requestJson<{ rules_only: boolean; note: string | null }>(base, "/assistant/mode", { token }),
+    assistantMode: (token) => requestJson<AssistantMode>(base, "/assistant/mode", { token }),
     standBoard: (token) => requestJson<StandBoardData>(base, "/stand/board", { token }),
     standRotate: (token) => requestJson<StandBoardData>(base, "/stand/code", { method: "POST", token, body: {} }),
     standReset: (token) => requestJson<StandBoardData>(base, "/stand/reset", { method: "POST", token, body: {} }),

@@ -3,6 +3,7 @@ import type { AgentApi, ChatStreamEvent } from "../api/agent";
 import { ApiError } from "../api/errors";
 import type { AgentResponse, PlanStep, RequestState, StepRecord, StreamError, TurnRecord } from "../contracts/agent_response";
 import { plainSpaces } from "../format/typo";
+import { DEFAULT_LIMIT, isTooLong, tooLongText } from "./limit";
 
 /**
  * Одна реплика человека и всё, что помощник по ней прислал. Фаза:
@@ -26,7 +27,8 @@ export interface ChatTurn {
   phase: "streaming" | "recovering" | "done" | "lost" | "failed";
   /** Сколько раз помощник ответил «ещё работаю» при восстановлении. */
   recoverTries: number;
-  failure?: { kind: "send" | "service" | "refused"; error?: StreamError; text?: string };
+  /** long — сообщение длиннее предела: повторять бесполезно, текст можно вернуть в поле. */
+  failure?: { kind: "send" | "service" | "refused" | "long"; error?: StreamError; text?: string };
 }
 
 export interface UseChatOptions {
@@ -38,6 +40,8 @@ export interface UseChatOptions {
   /** Паузы между вопросами «чем закончился запрос» после обрыва, мс. */
   recoverDelaysMs?: number[];
   storage?: Storage;
+  /** Предел сообщения для этого входа. */
+  maxMessage?: number;
 }
 
 /** Прошлый разговор этой вкладки: к нему можно вернуться из колонки слева. */
@@ -100,7 +104,7 @@ function fromRecord(r: TurnRecord): ChatTurn {
   };
 }
 
-export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverDelaysMs = DEFAULT_DELAYS, storage = sessionStorage }: UseChatOptions) {
+export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverDelaysMs = DEFAULT_DELAYS, storage = sessionStorage, maxMessage = DEFAULT_LIMIT }: UseChatOptions) {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(() => storage.getItem(SESSION_KEY));
   const [past, setPast] = useState<PastDialog[]>([]);
@@ -172,7 +176,7 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
       busyRef.current = true;
       setBusy(true);
       // «Повторить» после неудачи: та же реплика встаёт на место не ушедшей, а не второй раз
-      setTurns((all) => all.filter((x) => !(x.failure?.kind === "send" && x.text === message && x.optionId === optionId)));
+      setTurns((all) => all.filter((x) => x.failure?.kind !== "long" && !(x.failure?.kind === "send" && x.text === message && x.optionId === optionId)));
       const key = `t${++localSeq}`;
       const shown = file ? { name: file.name, size: file.size, type: file.type } : undefined;
       const turn: ChatTurn = { key, text: message, file: shown, optionId, voice: voice || undefined, askedAt: new Date().toISOString(), plan: [], steps: [], phase: "streaming", recoverTries: 0 };
@@ -214,6 +218,8 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
           // Реплика могла дойти: если знаем её след — узнаём итог, а не отправляем заново.
           const said = err instanceof ApiError && err.status >= 400 && err.status < 500 ? err.said : "";
           if (traceId) await recover(key, traceId);
+          // слишком длинно — правдой и с числами, а не «проверьте соединение»: повтор того же не поможет
+          else if (isTooLong(err) && !file) update(key, (t) => ({ ...t, phase: "failed", failure: { kind: "long", text: tooLongText(message, maxMessage) } }));
           // отказ с объяснением (файл не подошёл, гостю таблицы нельзя) — его словами, а не «проверьте соединение»
           else if (said) update(key, (t) => ({ ...t, phase: "failed", failure: { kind: "refused", text: said } }));
           else update(key, (t) => ({ ...t, phase: "failed", failure: { kind: "send" } }));
@@ -223,7 +229,7 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
         if (alive.current) setBusy(false);
       }
     },
-    [agent, accessToken, sessionId, update, recover, rememberSession, handleError],
+    [agent, accessToken, sessionId, update, recover, rememberSession, handleError, maxMessage],
   );
 
   /** После перезагрузки страницы — история диалога; незаконченные реплики дочитываем по trace_id. */

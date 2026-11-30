@@ -656,7 +656,7 @@ export function createMockAgentApi(state: MockBankState): AgentApi {
     },
 
     async assistantMode() {
-      return { rules_only: false, note: null };
+      return { rules_only: false, note: null, max_message: 4000 };
     },
     async standBoard(token) {
       state.profileOf(token, ["access"]);

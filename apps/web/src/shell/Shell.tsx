@@ -6,6 +6,7 @@ import { Icon, type IconName } from "../components/Icon";
 import { awaitingHuman } from "../components/BankRail";
 import { sectionsOf } from "../bankb/look";
 import { useBankCaps } from "../bankb/useBankCaps";
+import { useMessageLimit } from "../chat/limit";
 import { useChat } from "../chat/useChat";
 import { useNarrow } from "../components/useNarrow";
 import { useBankOverview } from "../screens/useBankOverview";
@@ -104,8 +105,10 @@ export function Shell() {
     (_answer: AgentResponse) => bankChanged(),
     [bankChanged],
   );
+  const maxMessage = useMessageLimit(api.agent, session?.access_token ?? "");
   const { turns, busy, send, sessionId, newDialog, past, openDialog } = useChat({
     agent: api.agent,
+    maxMessage,
     accessToken: session?.access_token ?? "",
     onUnauthorized: expire,
     onAnswer,
@@ -172,6 +175,7 @@ export function Shell() {
       reloadOverview,
       bankChanged,
       refreshKey,
+      maxMessage,
     }),
     [
       turns,
@@ -186,6 +190,7 @@ export function Shell() {
       reloadOverview,
       bankChanged,
       refreshKey,
+      maxMessage,
     ],
   );
 
