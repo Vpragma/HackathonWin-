@@ -14,7 +14,7 @@ items:
     turns:
       - {say: "заплати подоходный", op: create_budget_payment, kind: question, no_doc: true}
       - {say: "111", op: create_budget_payment, kind: question, no_doc: true, has: ["111,00"]}
-      - {option: 1, op: create_budget_payment, kind: card, doc: {amount: "111.00"}, has: ["В календаре", "111,00"], not: ["взял из календаря"]}
+      - {option: "1", op: create_budget_payment, kind: card, doc: {amount: "111.00"}, has: ["В календаре", "111,00"], not: ["взял из календаря"]}
     stub: true
   - id: D-203
     title: "Такой же неподписанный черновик — «ждёт подписи», а не «уже платили»"

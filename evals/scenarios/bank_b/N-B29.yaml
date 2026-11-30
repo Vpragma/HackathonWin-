@@ -1,7 +1,7 @@
 id: N-B29
 title: "Банк Б: получатель из реестра повышенного риска — предупреждение в ответе и в карточке, «не нашли» не говорим"
 category: normal
-stage: 8
+stage: 6
 source: "круг проверяющих 2 (30.11), Б-2"
 tags: [bank_b, round2, registry]
 setup: {bank: b}
