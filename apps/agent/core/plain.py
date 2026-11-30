@@ -17,11 +17,11 @@ from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
 from apps.agent import texts
-from apps.agent.core import intent, wishes
+from apps.agent.core import hypo, intent, repeats, wishes
 from apps.agent.core.references import spoken as S
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification
-from apps.common.agent_response import Option
+from apps.common.agent_response import Option, ResponseView
 from apps.common.bank import BankError
 from apps.common.money import format_money
 
@@ -235,9 +235,11 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
         run.allowed_drafts = {"create_own_transfer"}
         run.resume_call = ToolCall(id=f"code_{run.turn}", name="create_own_transfer", arguments={})
         return False
+    if hypo.do_it(run, low) or await hypo.answer(run, low):
+        return False
     if await _accounts(orch, run, low):
         return True
-    if run.resume_call is not None or await _plan(orch, run, low):
+    if run.resume_call is not None or await _plan(orch, run, low) or await repeats.as_before(orch, run, low):
         return False
     found = FIND_RE.match(low)
     if found and not intent.user_amounts(text) and not re.search(r"операци|плат[её]ж|перевод|сч[её]т|карт|документ|выписк|остат|списани|черновик|курс|тариф|налог", found.group("who")):
@@ -252,7 +254,7 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
             return _read(run, "find_counterparty", {"query": payees.said_of(text, hit[0]) if hit else found.group("who").strip()})
     if not fresh_doc and await _bare(orch, run, low):
         return True
-    if run.resume_call is None and not run.allowed_drafts and await _category(orch, run, low):
+    if run.resume_call is None and not run.allowed_drafts and (await _category(orch, run, low) or _spending(run, low)):
         return False
     if LOST_RE.search(low) and len(intent.user_amounts(text)) == 1 and not wishes.pay_clause(low) and not await _one_name(run):
         amount = intent.user_amounts(text)[0]
@@ -349,8 +351,6 @@ async def _accounts(orch: Orchestrator, run: Run, low: str) -> bool:
     else:
         run.summary_lines = [texts.t("plain.obstacles_one", what=problems[0]) if len(problems) == 1 else texts.t("plain.obstacles"), ask]
         if len(problems) > 1 and run.request.channel == "web":
-            from apps.common.agent_response import ResponseView
-
             run.layout = ResponseView(more_text=problems)
         elif len(problems) > 1:
             run.summary_lines[1:1] = [f"— {p}" for p in problems]
@@ -389,8 +389,6 @@ async def _bare(orch: Orchestrator, run: Run, low: str) -> bool:
             for c in hits:
                 run.session.labeler.register_counterparty(c.name, c.unp, c.iban)
                 run.facts.text(texts.t("plain.unp_label"), c.unp, step=None, event=run.gw.last_event_id)
-            from apps.common.agent_response import ResponseView
-
             run.layout = ResponseView(more_text=[texts.t("plain.unp_line", name=c.name, unp=c.unp) for c in hits[:8]])
             return _say(run, "unp_many", digits=digits)
         return _say(run, "unp_none" if len(digits) < 9 else "unp_none_full", digits=digits)
@@ -424,6 +422,56 @@ async def _bare(orch: Orchestrator, run: Run, low: str) -> bool:
         options=options, operation="",
     )  # fmt: skip
     return True
+
+
+REVIEW_RE = re.compile(
+    r"(?:разбери|разбор|разобрать|почему|отчего|из-за\s+чего|чаму|что\s+выросло)(?![а-я]).{0,60}?(?:трат\w*|расход\w*|выросл\w*|больше|увеличил\w*|подорожал\w*|выдатк\w*)|"
+    r"(?:выросл\w*|подорожал\w*|увеличил\w*).{0,40}?(?:почему|отчего|чаму|из-за\s+чего)"
+)
+NEXT_SPEND_RE = re.compile(r"^(?:а|и|ну\s+а|а\s+если|а\s+ещ[её]|а\s+сколько)\s+(?:на|за|по)\s+(?P<what>[а-я]{4,20}(?:\s+и\s+[а-я]{4,20})?)(?:\s+(?:сколько|ушло|потратил\w*|кольки))?[\s?.!]*$")
+SPEND_OPS = ("analyze_spending", "analyze_cashflow", "get_spending_trends")
+SPEND_STEMS = (
+    ("rent", "аренд|арэнд"), ("taxes", "налог|падатк|взнос|узнос|фсзн|подоходн"), ("salary", "зарплат|заработн|сотрудник"), ("suppliers", "поставщик|товар|пастаушчык|материал"),
+    ("fees", "комисси|камиси"),
+)  # fmt: skip
+
+
+def spend_category(text: str) -> str | None:
+    """Категория трат по слову: «аренду» — rent, «топливо» — fuel. Две разные — None."""
+    from apps.agent.tools.money.stub_rules import categories
+
+    found = [key for key, stems in SPEND_STEMS if re.search(r"(?<![а-я])(?:" + stems + ")", text)] + categories(text)
+    return found[0] if len(set(found)) == 1 else None
+
+
+def spend_period(op: str, layout: ResponseView | None) -> tuple[str, str] | None:
+    """Период ответа о тратах — для следующей реплики «а на аренду?»."""
+    if op not in SPEND_OPS or layout is None or not layout.period_text:
+        return None
+    days = re.findall(r"(\d{2})\.(\d{2})\.(\d{4})", layout.period_text)
+    return (f"{days[0][2]}-{days[0][1]}-{days[0][0]}", f"{days[1][2]}-{days[1][1]}-{days[1][0]}") if len(days) == 2 else None
+
+
+def _spending(run: Run, low: str) -> bool:
+    """«Разбери траты на «Топливо» за октябрь» — разбор этой категории; «а на аренду?» следом — тот же ответ, что о рекламе,
+    за тот же период."""
+    if intent.user_amounts(run.message):
+        return False
+    if REVIEW_RE.search(low):
+        from apps.agent.tools.money.reads import named_category
+
+        key = named_category(run.raw_message or run.message) or spend_category(low)
+        if key is not None:
+            return not _read(run, "get_spending_trends", {"category": key, "period": (run.raw_message or run.message)[:200]})
+    m = NEXT_SPEND_RE.match(low)
+    if m is not None and run.session.last_read_op in SPEND_OPS:
+        key = spend_category(m.group("what"))
+        if key is not None:
+            args: dict = {"categories": [key]}
+            if run.session.last_spend_period is not None:
+                args["date_from"], args["date_to"] = run.session.last_spend_period
+            return not _read(run, "analyze_spending", args)
+    return False
 
 
 async def _category(orch: Orchestrator, run: Run, low: str) -> bool:

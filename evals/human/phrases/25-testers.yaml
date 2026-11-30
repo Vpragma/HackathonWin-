@@ -68,3 +68,17 @@ items:
   - {id: H-682, say: "справка", op: none, kind: question, no_doc: true, has: ["справк"], stub: true}
   - {id: H-683, say: "заплати взносы в", op: none, kind: answer, no_doc: true, has: ["оборвалась"], stub: true}
   - {id: H-684, say: "заплати взносы в фсзн", op: create_budget_payment, kind: card, note: "обратное: сказано целиком", stub: true}
+  # --- «как в том месяце» — повтор с прежним назначением (проверяющий с браузером, п. 22) ---------------------------------------------------
+  - {id: H-685, say: "заплати за аренду как в том месяце", op: repeat_payment, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}, stub: true}
+  - {id: H-686, say: "аплаці арэнду як у мінулым месяцы", op: repeat_payment, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}, tags: [belarusian], stub: true}
+  - {id: H-687, say: "заплати ковалёву то же, что в октябре", op: repeat_payment, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}, stub: true}
+  - {id: H-688, say: "заплати ковалёву как в том месяце, но за ремонт", op: [find_counterparty, create_payment_draft], kind: [question, card], ask_ok: true, note: "обратное: новое назначение — новый платёж", stub: true}
+  # --- разбор именно названной категории (проверяющий с браузером, п. 9) ---------------------------------------------------------------------
+  - {id: H-689, say: "Разбери траты на «Топливо» за октябрь 2026: что выросло и почему", op: get_spending_trends, kind: answer, no_doc: true, has: ["Топливо за октябрь 2026", "обычно"], not: ["Налоги"], stub: true}
+  - {id: H-690, say: "разбери траты на «Наличные» за октябрь 2026: что выросло и почему", op: get_spending_trends, kind: answer, no_doc: true, has: ["нет"], stub: true}
+  # --- «а если …» — расчёт без документа (проверяющий с браузером, п. 36, 40, 42) ---------------------------------------------------------
+  - {id: H-691, say: "а если все мои баксы продать скока выйдет", op: get_fx_rates, kind: answer, no_doc: true, has: ["3 700,00"], stub: true}
+  - {id: H-692, say: "сколько дадут на депозит если положу 1000 на 3 месяца", op: get_tariffs_and_limits, kind: answer, no_doc: true, has: ["23,42"], stub: true}
+  - {id: H-693, say: "сколько платить в месяц, если взять 5000", op: get_tariffs_and_limits, kind: answer, no_doc: true, has: ["244,82"], stub: true}
+  - {id: H-694, say: "сколько спишется, если заплатить Ковалёву 500", op: get_tariffs_and_limits, kind: answer, no_doc: true, has: ["спишется 500,00"], stub: true}
+  - {id: H-695, say: "продай 200 долларов", op: create_fx_order, kind: card, note: "обратное: прямая просьба — документ", stub: true}

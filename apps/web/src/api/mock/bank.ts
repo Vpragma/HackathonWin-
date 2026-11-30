@@ -140,6 +140,8 @@ export class MockBankState {
       available: fromKopecks(toKopecks(account.balance.available) - debit),
       as_of: this.iso(),
     };
+    // категория — как у прошлых платежей этому получателю: подписанная аренда не должна лечь в «Без категории»
+    const before = data.transactions.find((x) => x.counterparty_name === doc.payee?.name && x.spending);
     data.transactions.unshift({
       id: this.nextId("tr"),
       account_id: account.id,
@@ -151,6 +153,7 @@ export class MockBankState {
       counterparty_name: doc.payee?.name,
       purpose: doc.fields?.purpose,
       document_id: doc.id,
+      ...(before ? { spending: before.spending, category: before.category } : {}),
     });
   }
 

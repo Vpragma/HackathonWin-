@@ -7,6 +7,14 @@ from decimal import Decimal
 from urllib.parse import urlencode
 
 
+def analytics_link(date_from: date, date_to: date, *, category: str | None = None) -> str:
+    """Экран «Аналитика» за тот же период и, если ответ об одной категории, — с ней."""
+    params = {"from": date_from.isoformat(), "to": date_to.isoformat()}
+    if category:
+        params["category"] = category
+    return "/analytics?" + urlencode(params)
+
+
 def statement_link(
     date_from: date,
     date_to: date,

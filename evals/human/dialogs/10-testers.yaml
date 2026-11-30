@@ -59,3 +59,9 @@ items:
       - {say: "заплати Ковалёву 2e5 за аренду", op: [find_counterparty, create_payment_draft], kind: question, no_doc: true, has: ["Сколько именно"]}
       - {say: "300", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "300.00"}}
     stub: true
+  - id: D-180
+    title: "«а на аренду?» после рекламы — тот же вид ответа и тот же период (проверяющий, п. 11)"
+    turns:
+      - {say: "сколько ушло на рекламу в ноябре", op: [analyze_spending, analyze_cashflow], kind: answer, no_doc: true, has: ["279,00"]}
+      - {say: "а на аренду?", op: [analyze_spending, analyze_cashflow], kind: answer, no_doc: true, has: ["Расходы на аренду", "01.11.2026", "800,00"]}
+    stub: true

@@ -428,6 +428,13 @@ class Run:
 
 COMMON_NAME_WORDS = frozenset({"мастер", "дом", "центр", "офис", "детский", "лесная", "личная", "карта", "отдел", "района"})
 # ответ на вопрос об этой операции — её же продолжение, а не новое дело: «им для оплаты нужен счёт» — не платёж
+def _just_prepared(session: Session) -> str | None:
+    """Единственный документ прошлого хода: «отмени» сразу после карточки — о нём."""
+    last = session.turns[-1].response if session.turns else None
+    cards = last.pending_actions if last is not None else []
+    return cards[0].document_id if len(cards) == 1 else None
+
+
 ONE_CASE = frozenset({"issue_invoice", "create_fx_order", "create_deposit_order", "create_certificate_request", "manage_card"})
 
 
@@ -532,6 +539,8 @@ class Orchestrator:
                 attachment=attachment,
                 unsure_amount=intent.unsure_amount(raw_message),
                 shown=list(session.shown),
+                direct=direct is not None,
+                just_prepared=_just_prepared(session),
             ),
             emit=emit,
             llm_log=turn_state.llm,
@@ -1695,6 +1704,7 @@ class Orchestrator:
             if key in new and new[key] not in (None, ""):
                 run.view.resolved[key] = new[key]
         turn = run.turn
+        run.view.replacing = run.session.labeler.unmask_text(str(doc_id))
         return [
             ToolCall(id=f"fix_cancel_{turn}", name="cancel_document", arguments={"document_id": doc_id}),
             ToolCall(id=f"fix_{turn}", name=op_name, arguments=new),
@@ -3453,6 +3463,7 @@ class Orchestrator:
         ]
         if reads:
             run.session.last_read_op = reads[-1]  # из чего следует действие в следующей реплике («оформи её»)
+            run.session.last_spend_period = plain.spend_period(reads[-1], run.layout)
 
         self._remember_shown(run, kind, summary)
         # о чём просили и что не подготовлено: следующая реплика «да, именно им, 326 рублей» — та же просьба

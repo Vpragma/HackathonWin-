@@ -15,6 +15,7 @@ from pydantic import Field
 from apps.agent import doc_words, texts
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.ops import cancel_target
 from apps.agent.tools.periods import resolve_period
 from apps.agent.tools.registry import Operation, OpInput
 from apps.common.agent_response import Assumption, Option, ResponseView, ViewItem
@@ -416,7 +417,10 @@ async def _unsigned_for(ctx: OpContext, query: str) -> tuple[Document, str | Non
 
 
 async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult:
-    amount = cancel_amount(ctx.session.message) if not args.document_id else None
+    named = await cancel_target.resolve(ctx, args)  # что отменить, решают слова человека, а не догадка модели или кода
+    if isinstance(named, OpResult):
+        return named
+    amount = cancel_amount(ctx.session.message) if not args.document_id and named is None else None
     if amount is not None and (not args.number or Decimal(re.sub(r"\D", "", args.number) or "-1") == amount):
         # «удали черновик на 150»: 150 — сумма, а не номер документа (модель могла передать её как номер)
         hit = await _by_amount(ctx, amount)
@@ -432,7 +436,7 @@ async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult
                 ),
             )
         args = args.model_copy(update={"number": None, "document_id": hit[0].id})
-    found = await _find_document(ctx, args.number, args.document_id)
+    found = named or await _find_document(ctx, args.number, args.document_id)
     if found is None and args.counterparty_query:
         found = await _unsigned_for(ctx, args.counterparty_query)
     if found is None and not (args.number or args.document_id or args.counterparty_query):
