@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AssistantMark } from "../v4/Brand";
-import { config } from "../config";
+import { assistantName, useFace } from "../v4/face";
 import type { Option } from "../contracts/agent_response";
 import { BankText } from "../components/BankText";
 import { formatTime } from "../format/date";
 import { SignatureCard } from "../sign/SignatureCard";
-import { t } from "../texts";
+import { t, tList } from "../texts";
 import { Rate } from "./Feedback";
 import { Assumptions, ChecksList, Clarification, ErrorBlock, FactSource, RefusalBlock } from "./Answer";
 import { AttachmentChip } from "./Attachment";
@@ -14,6 +14,7 @@ import { ReadView, SummaryText } from "./ReadView";
 import { WhyDetails, WhyLine, type WhyLevel } from "./Why";
 import { buildStops, ProcessLine, Route } from "./Route";
 import type { ChatTurn } from "./useChat";
+import { useFitLines } from "./useFitLines";
 
 interface TurnViewProps {
   turn: ChatTurn;
@@ -27,19 +28,32 @@ interface TurnViewProps {
   onRetry: (turn: ChatTurn) => void;
   /** Позвать сотрудника банка в этот же разговор; нет — звать некого. */
   onCallHuman?: () => void;
+  /** Последняя реплика разговора: под ней — что спросить дальше. */
+  withReplies?: boolean;
+}
+
+/** Что спросить дальше: после платежа, после «стоп» антимошенника, после ответа-чтения. */
+export function nextReplies(turn: ChatTurn): string[] {
+  const answer = turn.answer;
+  if (turn.phase !== "done" || !answer || answer.error || answer.options?.length) return [];
+  const list = tList(answer.fraud?.level === 2 ? "v6.replies.fraud" : answer.pending_action ? "v6.replies.pay" : "v6.replies.read");
+  return list.filter((x) => x !== turn.text);
 }
 
 const SOURCE_ORDER = ["bank", "registry", "policy", "calc", "user"] as const;
 
 /**
- * Одна реплика (docs/11, раздел 4, п. 4): сначала результат — ответ или карточка подписи, — потом ход работы
- * одной строкой («Выполнил 7 из 7: …»), которая раскрывается в шаги. Под ответом — тихие ссылки
- * «Почему так?», «Журнал запроса», «Что видела модель».
+ * Одна реплика. Кто говорит — знак и имя помощника, рядом «Сделал: 4 шага»: ход работы виден сразу и раскрывается в шаги
+ * (12.16: признаки работы ИИ были самым мелким серым текстом экрана). Дальше слова помощника, карточка подписи, а под
+ * ними — «Почему так?», «Журнал запроса», «Что видела модель» и оценка ответа.
  */
-export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill, onBankChanged, onRetry, onCallHuman }: TurnViewProps) {
+export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill, onBankChanged, onRetry, onCallHuman, withReplies = false }: TurnViewProps) {
   const [activeFact, setActiveFact] = useState<string | null>(null);
   const [stepsOpen, setStepsOpen] = useState(false);
   const [why, setWhy] = useState<WhyLevel>("short");
+  const face = useFace();
+  const bubble = useRef<HTMLQuoteElement>(null);
+  useFitLines(bubble, turn.text);
 
   const answer = turn.answer;
   const stops = buildStops(turn.plan, turn.steps);
@@ -51,18 +65,19 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
   // Почему итог собран по шаблону (число без источника, модель не ответила) — служебное: оно показано в
   // «Почему так?» и в журнале, а под ответом его нет (замечание человека 29.11.2026).
 
-  // под ответом — коротко («банк, расчёт, ваши слова»); подробно — в «Почему так?»
+  // откуда цифры: банк, расчёт, ваши слова — строкой в «Почему так?»
   const sources = SOURCE_ORDER.filter((s) => answer?.facts?.some((f) => (f.source ?? "bank") === s)).map((s) => t(`route.sources_short.${s}`));
   // Факт, на который нажали, подсвечивает свой шаг — тогда шаги раскрыты.
   const showSteps = stepsOpen || Boolean(fact?.source_step_id);
+  const replies = withReplies && !busy ? nextReplies(turn) : [];
   const showSummary = answer && answer.kind !== "refusal" && answer.kind !== "error";
 
   return (
-    <article className="turn" data-kind={kind} data-phase={turn.phase} data-past={past ? "true" : undefined} aria-busy={working}>
+    <article className="turn" id={`turn-${turn.key}`} data-kind={kind} data-phase={turn.phase} data-past={past ? "true" : undefined} aria-busy={working}>
       <header className="turn__ask">
         <p className="visually-hidden">{t("route.you_asked", { time: formatTime(turn.askedAt) })}</p>
         {turn.text ? (
-          <blockquote className="turn__text">
+          <blockquote className="turn__text" ref={bubble}>
             <BankText value={turn.text} />
           </blockquote>
         ) : null}
@@ -70,13 +85,18 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
       </header>
 
       <div className="turn__reply">
-        <span className="turn__avatar" aria-hidden="true">
-          <AssistantMark size={28} />
-          <span className="turn__who">{config.productName}</span>
-        </span>
+        <div className="turn__who">
+          <AssistantMark size={40} />
+          <span className="turn__name">{assistantName(face.id)}</span>
+          {stops.length || working ? (
+            <ProcessLine stops={stops} working={working} open={showSteps} onToggle={() => setStepsOpen((v) => !v)} short={turn.phase === "done"} />
+          ) : null}
+        </div>
         <div className="turn__body">
+          {showSteps ? <Route stops={stops} highlight={fact?.source_step_id ?? null} /> : null}
+
           {answer ? (
-            <div className="answer">
+            <div className="answer" data-voice={showSummary && !answer.view ? "true" : undefined}>
               {isRichView(answer.view) ? (
                 <>
                   <SummaryText answer={answer} activeFact={activeFact} onFact={setActiveFact} />
@@ -111,29 +131,22 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
             />
           ) : null}
 
-          {(stops.length || working) && turn.phase !== "done" ? (
-            <ProcessLine stops={stops} working={working} open={showSteps} onToggle={() => setStepsOpen((v) => !v)} />
-          ) : null}
-          {showSteps && turn.phase !== "done" ? <Route stops={stops} highlight={fact?.source_step_id ?? null} /> : null}
-
           {answer ? (
             <>
               {!pending && !answer.view ? <ChecksList checks={(answer.checks ?? []).filter((c) => c.result !== "passed")} /> : null}
               <Assumptions answer={answer} />
               {turn.phase === "done" ? (
                 <footer className="turn__foot">
-                  {stops.length ? <ProcessLine stops={stops} working={false} open={showSteps} onToggle={() => setStepsOpen((v) => !v)} short /> : null}
-                  {sources.length ? (
-                    <p className="answer__sources" title={t("route.sources_line", { sources: sources.join(", ") })}>
-                      {t("route.sources_line", { sources: sources.join(", ") })}
-                    </p>
-                  ) : null}
                   <WhyLine answer={answer} level={why} onLevel={setWhy} />
+                  <Rate answer={answer} onCallHuman={onCallHuman} />
                 </footer>
               ) : null}
-              {turn.phase === "done" && showSteps ? <Route stops={stops} highlight={fact?.source_step_id ?? null} /> : null}
-              {turn.phase === "done" && why === "steps" ? <WhyDetails answer={answer} onNotSo={onPrefill} /> : null}
-              {turn.phase === "done" ? <Rate answer={answer} onCallHuman={onCallHuman} /> : null}
+              {turn.phase === "done" && why === "steps" ? (
+                <>
+                  <WhyDetails answer={answer} onNotSo={onPrefill} />
+                  {sources.length ? <p className="answer__sources">{t("route.sources_line", { sources: sources.join(", ") })}</p> : null}
+                </>
+              ) : null}
             </>
           ) : null}
 
@@ -159,6 +172,18 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
           ) : null}
         </div>
       </div>
+
+      {replies.length ? (
+        <ul className="replies" aria-label={t("v6.replies.title")}>
+          {replies.map((text) => (
+            <li key={text}>
+              <button type="button" className="reply" onClick={() => onAsk(text)}>
+                {text}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </article>
   );
 }

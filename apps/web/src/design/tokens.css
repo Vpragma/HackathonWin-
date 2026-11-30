@@ -8,6 +8,10 @@
  * Имена токенов — контракт. В компонентах — только var(--…).
  */
 
+@layer tokens, base, legacy;
+
+@layer tokens {
+
 :root {
   /* круг 4 этапа 12: приветствие и заголовки — шрифт с засечками (как у Claude), остальное — Onest */
   --font-serif: "Literata Variable", Georgia, "Times New Roman", serif;
@@ -154,4 +158,6 @@
     --motion-base: 0ms;
     --motion-stage: 0ms;
   }
+}
+
 }

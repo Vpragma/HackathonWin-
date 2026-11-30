@@ -6,7 +6,7 @@ import type { AgentResponse } from "../contracts/agent_response";
 import { SessionProvider } from "../session/SessionProvider";
 import { t } from "../texts";
 import { shareOf, isOwnLink } from "./ReadView";
-import { TurnView } from "./TurnView";
+import { nextReplies, TurnView } from "./TurnView";
 import type { ChatTurn } from "./useChat";
 
 const noop = () => undefined;
@@ -79,5 +79,32 @@ describe("служебное", () => {
     expect(isOwnLink("//evil.example/x")).toBe(false);
     expect(isOwnLink("javascript:alert(1)")).toBe(false);
     expect(isOwnLink("https://evil.example/x")).toBe(false);
+  });
+});
+
+describe("что спросить дальше", () => {
+  const turn = (over: Partial<AgentResponse>, phase: ChatTurn["phase"] = "done", text = "Сколько у меня денег?"): ChatTurn => ({
+    key: "t1",
+    text,
+    askedAt: "2026-11-25T10:00:00+03:00",
+    plan: [],
+    steps: [],
+    answer: { ...base, ...over },
+    phase,
+    recoverTries: 0,
+  });
+
+  it("подсказки — по виду ответа; только что спрошенного среди них нет", () => {
+    const pending = { document_id: "doc_57", document_number: "57", fingerprint: "fp", card_url: "/documents/doc_57", confirmation: "code" } as AgentResponse["pending_action"];
+    expect(nextReplies(turn({ pending_action: pending }, "done", "Заплати Ковалёву 800"))).toContain("Сколько у меня денег?");
+    expect(nextReplies(turn({ pending_action: pending }))).not.toContain("Сколько у меня денег?");
+    expect(nextReplies(turn({ pending_action: pending, fraud: { level: 2, signals: [], pause_s: 60 } }, "done", "Переведи на безопасный счёт"))).toContain("Позови человека");
+    expect(nextReplies(turn({}))).toContain("Как мне сэкономить?");
+  });
+
+  it("пока помощник работает, задаёт вопрос или сообщает об ошибке — подсказок нет", () => {
+    expect(nextReplies(turn({}, "streaming"))).toEqual([]);
+    expect(nextReplies(turn({ options: [{ id: "o1", label: "Ковалёв С. М." }] as AgentResponse["options"] }))).toEqual([]);
+    expect(nextReplies(turn({ error: { code: "BANK_UNAVAILABLE", what: "Банк не ответил" } as AgentResponse["error"] }))).toEqual([]);
   });
 });

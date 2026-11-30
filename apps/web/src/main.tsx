@@ -14,19 +14,17 @@ import "./styles/stage2.css";
 import "./styles/money.css";
 import "./styles/service.css";
 import "./styles/caps.css";
-import "./styles/variant-b.css";
 import "./styles/v2.css";
 import "./styles/v4.css";
 import "./styles/v5.css";
+import "./styles/v6.css";
+import "./styles/v6-pages.css";
 import { App } from "./App";
 import { createApi } from "./api";
 import { bankName } from "./bankChoice";
 import { startTypography } from "./format/typo";
 
 document.title = bankName();
-// Вариант Б экрана подписи — только для сравнения на защите (work/DESIGN.md, 9.2): ?variant=b.
-if (new URLSearchParams(window.location.search).get("variant") === "b") document.documentElement.dataset.variant = "b";
-
 const root = document.getElementById("root");
 if (!root) throw new Error("Нет #root в index.html");
 

@@ -4,19 +4,22 @@
  * До первой отрисовки тему ставит public/theme-init.js (атрибут data-theme на <html>), поэтому страница не мигает.
  * Здесь — выбор человека: переключатель в шапке меняет атрибут мгновенно и запоминает выбор в localStorage.
  * ?theme=dark|light в адресе — для снимков экрана: показывает тему, но выбор человека не трогает.
- * ?font=onest|rubik — примерка шрифтов (work/DESIGN-V2.md, раздел 2), тоже без запоминания.
+ *
+ * Вид один (запись человека 30.11.2026, 14:55): палитр, вариантов раскладки и примерки шрифтов нет — ни в меню, ни в
+ * адресе, ни в памяти браузера. Старые сохранённые значения стираются и ничего не меняют (one-look.test.ts).
  */
 import { useSyncExternalStore } from "react";
 import "./fonts.css";
 import "./themes.css";
-import "./palettes.css";
+import "./colors.css";
 
 export const THEMES = ["dark", "light"] as const;
 export type Theme = (typeof THEMES)[number];
 export const DEFAULT_THEME: Theme = "dark";
 export const THEME_KEY = "veza.theme";
 
-const FONTS = ["manrope", "onest", "rubik", "inter", "plex"] as const;
+/** Что запоминали прошлые версии вида: палитра, раскладка главного экрана, вариант карточки, шрифт. Больше не читается. */
+export const OLD_KEYS = ["veza.palette", "veza.home", "veza.variant", "veza.font", "veza.accent"] as const;
 
 function isTheme(value: unknown): value is Theme {
   return typeof value === "string" && (THEMES as readonly string[]).includes(value);
@@ -73,14 +76,18 @@ export function useTheme(): Theme {
   return useSyncExternalStore(subscribe, () => currentTheme(), () => DEFAULT_THEME);
 }
 
-/** Примерка шрифта по адресу: ?font=onest | rubik. Выбранный шрифт — в tokens.css. */
-export function pickFont(search: string): string | null {
-  const asked = new URLSearchParams(search).get("font");
-  return asked && (FONTS as readonly string[]).includes(asked) && asked !== "onest" ? asked : null;
+/** Забыть выбор прошлых версий вида: он не должен ничего менять. */
+export function forgetOldLook(): void {
+  for (const key of OLD_KEYS) {
+    storage()?.removeItem(key);
+    try {
+      window.sessionStorage.removeItem(key);
+    } catch {
+      /* хранилище вкладки недоступно — и выбирать оттуда нечего */
+    }
+  }
 }
 
 // На случай, если theme-init.js не загрузился: тема всё равно встанет до первого кадра приложения.
 applyTheme(pickTheme(window.location.search, storage()?.getItem(THEME_KEY) ?? null));
-storage()?.removeItem("veza.palette"); // палитр больше нет: выбор прошлых дней не должен ломать вид
-const font = pickFont(window.location.search);
-if (font) document.documentElement.dataset.font = font;
+forgetOldLook();

@@ -1,5 +1,7 @@
 /* «Что умеет помощник» (BACKLOG 3.10): счётчики, с чем работает, операции по разделам каталога. */
 
+@layer legacy {
+
 .caps__counts {
   display: grid;
   gap: var(--space-4);
@@ -165,4 +167,6 @@
     grid-column: 2;
     justify-self: start;
   }
+}
+
 }

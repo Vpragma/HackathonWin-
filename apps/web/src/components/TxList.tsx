@@ -70,7 +70,7 @@ export function TxList({ items, limit, compact = false, reasons = false, now }: 
                       {reason ? <span className="tx__reason"> ({reason})</span> : null}
                       {!compact && tr.purpose && tr.purpose !== name ? (
                         <>
-                          {" · "}
+                          <span className="tx__sep"> · </span>
                           <BankText className="tx__purpose" value={tr.purpose} />
                         </>
                       ) : null}

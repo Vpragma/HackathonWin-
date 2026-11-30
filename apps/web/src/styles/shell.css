@@ -4,6 +4,8 @@
  * Колонки меню слева нет. Документ не выше окна: прокручивается только раздел.
  */
 
+@layer legacy {
+
 .app {
   display: grid;
   grid-template-rows: var(--layout-topbar) minmax(0, 1fr);
@@ -587,4 +589,6 @@
 
 .chat-drawer .composer[data-hero="true"] .composer__box {
   padding: var(--space-2);
+}
+
 }

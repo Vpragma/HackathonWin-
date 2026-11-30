@@ -1,11 +1,13 @@
 /*
- * Темы оформления: тёмная и светлая; цвета — в palettes.css, его собирает scripts/make_palettes.py. Здесь — схема
- * цвета для браузера, тени и смысловые имена (статусы, проверки, деньги), одинаковые для обеих тем. Тема — атрибут
- * data-theme на <html>: его ставит public/theme-init.js до первой отрисовки.
+ * Темы оформления: тёмная и светлая; цвета — в colors.css. Здесь — схема цвета для браузера, тени и смысловые имена
+ * (статусы, проверки, деньги), одинаковые для обеих тем. Тема — атрибут data-theme на <html>: его ставит
+ * public/theme-init.js до первой отрисовки.
  *
- * Только здесь, в palettes.css и в tokens.css живут цвета. В компонентах — только var(--…): это проверяет
+ * Только здесь, в colors.css и в tokens.css живут цвета. В компонентах — только var(--…): это проверяет
  * design/no-raw-colors.test.ts.
  */
+
+@layer tokens {
 
 :root,
 :root[data-theme="dark"] {
@@ -16,6 +18,8 @@
   --shadow-raised: 0 12px 32px rgb(0 0 0 / 0.45);
   --shadow-overlay: 0 24px 64px rgb(0 0 0 / 0.6);
   --shadow-focus: 0 0 0 3px rgb(255 255 255 / 0.28);
+  --shadow-tile: none;
+  --shadow-segment: none;
 }
 
 :root[data-theme="light"] {
@@ -25,6 +29,8 @@
   --shadow-raised: 0 8px 24px rgb(16 18 30 / 0.08);
   --shadow-overlay: 0 20px 48px rgb(16 18 30 / 0.16);
   --shadow-focus: 0 0 0 3px rgb(16 18 30 / 0.22);
+  --shadow-tile: 0 1px 2px rgb(22 42 84 / 0.05), 0 10px 28px rgb(22 42 84 / 0.07);
+  --shadow-segment: 0 1px 3px rgb(22 42 84 / 0.16);
 }
 
 /* Смысловые цвета от тем: статусы документа, проверки, деньги — одни имена для обеих. */
@@ -57,4 +63,6 @@
 
   --color-amount-in: var(--color-ok);   /* поступление; знак «+» пишется всегда, цвет — второй признак */
   --color-amount-out: var(--color-text);
+}
+
 }

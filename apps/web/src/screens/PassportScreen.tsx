@@ -196,7 +196,8 @@ export function PassportScreen() {
               <div className="passport__row">
                 <dt>{t("passport.data_used")}</dt>
                 <dd>
-                  <table className="why-details__facts">
+                  {(p.facts ?? []).length === 0 ? "—" : null}
+                  <table className="why-details__facts" hidden={(p.facts ?? []).length === 0}>
                     <tbody>
                       {(p.facts ?? []).map((f) => (
                         <tr key={f.id}>

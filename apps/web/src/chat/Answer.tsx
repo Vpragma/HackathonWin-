@@ -4,6 +4,7 @@ import { Icon } from "../components/Icon";
 import { humanFormula } from "../format/formula";
 import { NBSP } from "../format/money";
 import { t, tAgent } from "../texts";
+import { Art } from "../v4/Art";
 
 const withUnit = (fact: Fact) => `${fact.value}${fact.unit ? `${NBSP}${fact.unit}` : ""}`;
 
@@ -164,9 +165,7 @@ export function RefusalBlock({ answer }: { answer: AgentResponse }) {
   if (!r) return null;
   return (
     <section className="refusal" data-refusal={r.code} data-tone={r.code === "injection_detected" ? "warn" : "neutral"}>
-      <span className="refusal__mark" aria-hidden="true">
-        <Icon name={r.code === "no_sign_without_human" ? "lock" : "stop"} size={18} />
-      </span>
+      <Art name={r.code === "no_sign_without_human" ? "lock" : r.code === "injection_detected" ? "shield-stop" : "shield"} size={72} />
       <div className="refusal__body">
         <p className="refusal__stop">{t("route.refused")}</p>
         <p className="refusal__text">

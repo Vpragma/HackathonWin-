@@ -1,39 +1,7 @@
 /*
- * Шрифты (docs/12-design-v2.md, раздел 2): нужен шрифт с характером, полной кириллицей с «ў» и «і» и
- * табличными цифрами, который законно ставится в проект (лицензия OFL, пакеты @fontsource-variable).
- * Файлы шрифтов лежат в проекте: сети для них не нужно.
- *
- * Примерка трёх гарнитур на живом главном экране — ?font=manrope | onest | rubik (work/DESIGN-V2.md, раздел 2).
- * Выбрана Onest (снимки — work/screens/v2/fonts/); она — в tokens.css (--font-sans). Две другие остаются для
- * сравнения: браузер скачивает файл шрифта, только когда тот нужен на странице.
+ * Шрифты продукта: Onest — всё (полная кириллица с «ў» и «і», табличные цифры, лицензия OFL), Literata — заголовки пульта
+ * банка и слова помощника, когда у него лицо «Писарь». Файлы лежат в проекте: сети для них не нужно. Примерка других
+ * гарнитур убрана вместе с палитрами: вид один.
  */
-@import "@fontsource-variable/manrope/wght.css";
 @import "@fontsource-variable/onest/wght.css";
-@import "@fontsource-variable/rubik/wght.css";
-@import "@fontsource-variable/inter/wght.css";
-@import "@fontsource/ibm-plex-sans/cyrillic-400.css";
-@import "@fontsource/ibm-plex-sans/cyrillic-500.css";
-@import "@fontsource/ibm-plex-sans/cyrillic-600.css";
-@import "@fontsource/ibm-plex-sans/cyrillic-700.css";
-@import "@fontsource/ibm-plex-sans/latin-400.css";
-@import "@fontsource-variable/literata/opsz.css"; /* круг 4 этапа 12: шрифт с характером для приветствия и заголовков */
-@import "@fontsource/ibm-plex-sans/latin-500.css";
-@import "@fontsource/ibm-plex-sans/latin-600.css";
-@import "@fontsource/ibm-plex-sans/latin-700.css";
-
-:root[data-font="manrope"] {
-  --font-sans: "Manrope Variable", "Segoe UI", system-ui, sans-serif;
-  --font-display: "Manrope Variable", "Segoe UI", system-ui, sans-serif;
-}
-:root[data-font="rubik"] {
-  --font-sans: "Rubik Variable", "Segoe UI", system-ui, sans-serif;
-  --font-display: "Rubik Variable", "Segoe UI", system-ui, sans-serif;
-}
-:root[data-font="inter"] {
-  --font-sans: "Inter Variable", "Segoe UI", system-ui, sans-serif;
-  --font-display: "Inter Variable", "Segoe UI", system-ui, sans-serif;
-}
-:root[data-font="plex"] {
-  --font-sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
-  --font-display: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
-}
+@import "@fontsource-variable/literata/opsz.css";
