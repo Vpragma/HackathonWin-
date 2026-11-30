@@ -62,7 +62,9 @@ def guard(purpose: str) -> str:
         out = ("Оплата " + out) if out.lower().startswith("за ") else out
     elif (m := _Y_NOT_X.match(out)) is not None:
         out = m.group("y").strip()
-    out = _SUM_IN.sub(" ", out)
+    before = out
+    # сумма налога («в т. ч. НДС 20 % 25,00 BYN») — часть назначения, сумма платежа — нет
+    out = _SUM_IN.sub(lambda m: m.group(0) if re.search(r"НДС[^.;]{0,16}$", before[: m.start()], re.IGNORECASE) else " ", out)
     while (cut := _EDGE.sub("", out)) != out:
         out = cut
     out = re.sub(r"\s+", " ", out).strip(" ,;:—–-")
