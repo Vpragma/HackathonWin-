@@ -523,6 +523,14 @@ def red_cells(name: str) -> list[str]:
     return sorted({r["cell"] for r in load(name) if r["outcome"] in (*RED, "stopped", "unbuilt")})
 
 
+def heavy_first(jobs: list[Job], last: dict[tuple[str, int], str]) -> list[Job]:
+    """Продолжение круга начинается с тяжёлых клеток: остановят на полпути — деньги уже проверены."""
+    from evals.coverage.grid import RED
+
+    weight = {code: n for n, code in enumerate(RED) if code not in ("off", "needless")}
+    return sorted(jobs, key=lambda j: weight.get(last.get((j.cell, j.variant), ""), len(RED)))
+
+
 def tell_cell(key: str, stub: bool, turn: int, verbose: bool) -> Iterator[str]:
     from evals.coverage import grid
 
@@ -593,8 +601,8 @@ def main(argv: list[str] | None = None) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     if args.resume:
         again = ("stopped", "unbuilt", *(grid.RED if args.redo_red else ()))
-        done = {(r["cell"], int(r.get("variant") or 0)) for r in load(args.round) if r["outcome"] not in again}
-        jobs = [j for j in jobs if (j.cell, j.variant) not in done]
+        last = {(r["cell"], int(r.get("variant") or 0)): str(r["outcome"]) for r in load(args.round)}
+        jobs = heavy_first([j for j in jobs if last.get((j.cell, j.variant), "stopped") in again], last)
     elif path.exists() and path.stat().st_size:
         # записанный круг стоил времени, а живой — денег: молча его не затираем
         p.error(f"круг {args.round} уже записан ({len(load(args.round))} клеток): --resume продолжит его, новый круг — под другим именем")

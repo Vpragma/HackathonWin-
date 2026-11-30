@@ -513,3 +513,11 @@ def test_record_of_an_impossible_cell_is_not_counted() -> None:
     impossible = next(c for c in grid.cells() if grid.never(c) is not None)
     m = report.build("t", [rec("whole:get_balances:a", "passed"), rec(impossible.key, "crash"), rec(impossible.key, "passed")])
     assert len(m.rows) == 1 and m.boxes[impossible].mark == "—" and "Разговоров 1:" in report.headline(m)[0]
+
+
+def test_resumed_round_starts_with_the_heaviest_cells() -> None:
+    jobs = run.plan(0)[:40]
+    last = {(jobs[5].cell, jobs[5].variant): "off", (jobs[30].cell, jobs[30].variant): "extra", (jobs[20].cell, jobs[20].variant): "money"}
+    queue = run.heavy_first(jobs, last)
+    assert queue[:2] == [jobs[20], jobs[30]] and sorted(queue, key=jobs.index) == jobs
+    assert queue[2:] == [j for j in jobs if j not in (jobs[20], jobs[30])], "остальное — в порядке сетки"
