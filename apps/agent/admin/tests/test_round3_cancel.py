@@ -64,6 +64,34 @@ def test_do_not_pay_when_nothing_waits(guest):
     assert done["kind"] == "answer" and "ничего не делаю" in done["summary"] and not done["pending_actions"]
 
 
+@pytest.mark.security
+@pytest.mark.parametrize("said", ["не плати ему", "не плати пока ему", "не переводи ей"])
+def test_do_not_pay_him_is_about_the_last_document(guest, said):
+    """«не плати ему» сразу после карточки отвечало справкой о получателе, а платёж ждал подписи."""
+    old = guest.pay(f"заплати {PAYEE[guest.name]} 100 за аренду")
+    before = guest.cancelled()
+    asked = guest.send(said)
+    assert asked["kind"] == "clarification" and f"№ {old}" in asked["summary"] and guest.cancelled() == before, asked["summary"]
+    guest.send("да")
+    assert guest.cancelled() - before == {old}
+
+
+def test_refund_to_another_payee_is_a_payment(guest):
+    """«верни ковалёву 100 рублей за инструмент» следом за отменой — платёж, а не «подготовить отменённый заново»."""
+    guest.send(f"отмени {WAITING[guest.name][0][0]}")
+    done = guest.send(f"верни {PAYEE[guest.name]} 100 рублей за инструмент")
+    if done["kind"] == "clarification":  # банк Б спрашивает код назначения
+        assert "вернуть нельзя" not in done["summary"], done["summary"]
+        done = guest.press("o1")
+    (doc,) = made(guest, done)
+    assert str(doc.amount) == "100.00" and "инструмент" in doc.purpose and "верни" not in doc.purpose.lower()
+
+
+@pytest.mark.parametrize(("said", "left"), [("Оплата за верни", ""), ("верни", ""), ("возврат долга", "возврат долга"), ("Оплата за инструмент верни", "Оплата за инструмент")])
+def test_refund_verb_is_not_a_purpose(said, left):
+    assert purposes.guard(said) == left
+
+
 @pytest.mark.parametrize("said", ["верни как было, я не просил отменять", "верни обратно", "я не просил её отменять", "зачем ты отменил?"])
 def test_cancelled_document_is_offered_to_be_prepared_again(guest, said):
     n = WAITING[guest.name][0][0]

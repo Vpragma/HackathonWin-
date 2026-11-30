@@ -773,9 +773,14 @@ class Orchestrator:
             return False
         try:
             cps = payees.distinct(payees.mentions(text, await payees.book(run)))
-            word = undo.PAYEE_WORD_RE.match(low[m.end() :])
-            if not cps and word:  # «пчёлке» — «Пчёлка-Учёт»: по словарю имён не видно, ищет банк
-                cps = [f.counterparty for f in await run.gw.search_counterparties(word.group(1)) if f.score >= 0.6]
+            tail = low[m.end() :]
+            if not cps and undo.HIM_RE.match(tail) and run.session.last_draft_call is not None:  # «не плати ему» — о последнем документе
+                doc = await run.gw.get_document(run.session.labeler.unmask_text(run.session.last_draft_call[0]))
+                cps = [await run.gw.get_counterparty(doc.payee.id)] if doc.payee is not None else []
+            for word in undo.payee_words(tail) if not cps else ():  # «пчёлке» — «Пчёлка-Учёт»: по словарю имён не видно, ищет банк
+                cps = [f.counterparty for f in await run.gw.search_counterparties(word) if f.score >= 0.6]
+                if cps:
+                    break
             docs = await run.gw.list_documents(limit=100) if cps else []
         except BankError:
             return False
@@ -834,8 +839,9 @@ class Orchestrator:
             rows.append(doc)
             if new is not None and new.status in EDITABLE_STATUSES:
                 instead[doc.id] = new
-        if not rows:
-            return False
+        sums, who = intent.user_amounts(text), payees.distinct(payees.mentions(text, await payees.book(run)))
+        if not rows or (sums and all(d.amount not in sums for d in rows)) or (who and all(d.payee is None or d.payee.id not in {c.id for c in who} for d in rows)):
+            return False  # «верни ковалёву 100 рублей за инструмент» — новый платёж, а не об отменённом документе
         session.pending = None
         for d in rows:
             run.facts.text(texts.label("doc_number"), d.number, step=None, event=run.gw.last_event_id)
