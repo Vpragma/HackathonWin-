@@ -66,7 +66,8 @@ def test_absent_operations_are_taken_from_the_bank_itself() -> None:
     assert set(grid.absent("a")) == {"get_overdraft", "change_overdraft"}
     assert {"create_deposit_order", "get_fx_rates", "get_loan_info"} <= set(grid.absent("b"))
     assert all(op in ops.ABSENT_PHRASES for bank in grid.BANKS for op in grid.absent(bank))
-    assert "честный ответ" in str(grid.never(Cell("slang", "get_fx_rates", "b")))
+    assert "честный ответ" in str(grid.never(Cell("no_field", "get_fx_rates", "b")))
+    assert all(grid.never(Cell(kind, "get_fx_rates", "b")) is None for kind in grid.HONEST), "о том, чего нет, спрашивают по-разному"
 
 
 def test_plan_plays_every_living_cell_and_a_live_round_fits_the_limit() -> None:
@@ -335,7 +336,7 @@ def test_report_shows_what_was_not_played() -> None:
     at = lambda key: m.boxes[Cell.parse(key)].mark  # noqa: E731
     assert at("whole:get_balances:a") == "✓" and at("whole:create_payment_draft:a") == "✗" and at("slang:get_balances:a") == "!"
     assert at("whole:get_balances:b") == "≈", "второй банк не сыгран: показан парой, а не галочкой"
-    assert at("typos:get_balances:a") == "?" and at("slang:get_fx_rates:b") == "—"
+    assert at("typos:get_balances:a") == "?" and at("fragment:get_fx_rates:b") == "—"
     assert m.count("?") > 500 and all(b.why for b in m.boxes.values() if b.mark == "—")
     text = report.markdown(m, "правила")
     assert "**Клеток 3, чистых 1" in text and f"**не сыграно {m.count('?')}**" in text
@@ -459,3 +460,32 @@ def test_round_is_written_as_it_goes_and_can_be_continued(tmp_path: Path, monkey
     assert run.red_cells("t0") == [] and len(run.load("t0")) == 4
     with pytest.raises(SystemExit):
         run.main(["--round", "t1"])  # с моделью — только с HW_LIVE_LLM=1
+
+
+def test_opinion_of_the_sense_judge_paints_only_clean_cells(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """«Нет» отдельной модели делает чистую клетку ответом не по делу; красное кода красным и остаётся."""
+    from evals.coverage import sense
+
+    monkeypatch.setattr(run, "REPORTS", tmp_path)
+    rows = [rec("feelings:none:a", "passed"), rec("jokes:none:a", "passed"), rec("whole:create_payment_draft:a", "money")]
+    (tmp_path / "coverage-t.jsonl").write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows), encoding="utf-8")
+    verdicts = [("нет", "таблица без слов"), ("да", ""), ("да", "")]
+    lines = [json.dumps({"key": sense.key_of(r), "verdict": v, "why": why}, ensure_ascii=False) for r, (v, why) in zip(rows, verdicts, strict=True)]
+    (tmp_path / "coverage-t-sense.jsonl").write_text("\n".join(lines), encoding="utf-8")
+    report.write("t", work=tmp_path)
+    text = (tmp_path / "COVERAGE.md").read_text(encoding="utf-8")
+    assert "ответ не по делу — 1" in text and "здравый смысл: таблица без слов" in text
+    assert "сумма или получатель — 1" in text and "«да» — 2" in text and "«нет» — 1" in text
+
+
+def test_replayed_cell_forgets_the_opinion_about_its_old_talk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from evals.coverage import sense
+
+    monkeypatch.setattr(run, "REPORTS", tmp_path)
+    rows = [rec("feelings:none:a", "passed"), rec("jokes:none:a", "passed")]
+    lines = [json.dumps({"key": sense.key_of(r), "verdict": "нет", "why": "x"}, ensure_ascii=False) for r in rows]
+    (tmp_path / "coverage-t-sense.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert run.forget_opinions("t", [{"cell": "feelings:none:a", "variant": 0}]) == 1
+    left = sense.opinions_of(tmp_path / "coverage-t-sense.jsonl")
+    assert list(left) == [sense.key_of(rows[1])]
+    assert run.forget_opinions("no-such-round", rows) == 0
