@@ -69,7 +69,7 @@ ASKS: dict[str, str] = {
     "handoff_to_operator": "операт сотрудник человек живым живого консультант специалист менеджер поддержк соедин",
     "create_batch_from_file": "ведомост таблиц табличк файл списк эксел excel",
 }
-FOREIGN = ("english", "translit", "belarusian")  # начала слов там другие: манеру проверяют буквы
+FOREIGN = ("english", "belarusian")  # начала слов там другие: манеру проверяют буквы
 SLANG = ("кин", "скок", "бабк", "бабл", "бабос", "че ", "чё ", "чо ", "шо ", "скин", "башл", "капн", "капал", "торч", "здаров", "глян", "дерут", "бакс", "тыщ", "закин", "плиз")
 GENERIC = {"рублей", "рубля", "рубль", "копеек", "каждого", "каждый", "месяц", "месяца", "числа", "число", "завтра", "будет"}
 
@@ -80,6 +80,9 @@ def asked(cell: Cell, text: str) -> bool:
         return True
     low = text.lower().replace("ё", "е")
     stems = ASKS[cell.op].split()
+    if cell.kind == "translit" and not re.search(r"[а-яё]", low):  # начала слов — той же латиницей
+        stems = [persons.translit(s, random.Random(0)) for s in stems]
+        return any(re.search(rf"(?<!\w){re.escape(s)}", low) for s in stems)
     return any(re.search(rf"(?<!\w){re.escape(s)}", low) or (len(s) > 5 and s in low) for s in stems)
 
 

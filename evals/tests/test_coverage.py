@@ -611,6 +611,8 @@ def test_manner_of_the_cell_is_really_there() -> None:
     assert not any("а" <= ch <= "я" for ch in str(at("translit")).lower())
     assert at("voice") == "здравствуйте мне нужны реквизиты получателя ковалёв сумма сто двадцать рублей"
     assert at("english") is None and at("english", "show the details of Kovalev") == "show the details of Kovalev"
+    latin = Cell("translit", "find_counterparty", "a")
+    assert manner.asked(latin, "pokazhi rekvizity kovaleva") and not manner.asked(latin, "zaplati kovalevu 100 rublei"), "пример из приказа — не просьба"
     assert at("belarusian") is None and at("belarusian", "пакажы рэквізіты") and at("slang") is None and at("slang", "кинь реквизиты")
     assert at("very_long") is None and at("whole") == say
 
@@ -631,3 +633,24 @@ def test_play_takes_the_prepared_phrase_when_the_person_leaves_the_goal(stands: 
     talk = cells_goal.build(ctx_of(stands, cell, main), 0)
     played = run.play(stands["a"], cell, talk, random.Random(1), Parrot(said))
     assert (played.log[0]["sent"] == said) is kept and played.outcome == "passed", (played.why, played.log)
+
+
+def test_talk_replayed_after_the_person_failed_is_built_for_the_new_seat(monkeypatch: pytest.MonkeyPatch) -> None:
+    """«Человек» отошёл от цели — клетку играют заново заготовкой: гость вошёл второй раз, его получатели — уже с другими номерами."""
+    real, calls = run.play, []
+
+    def play(st: run.Stand, cell: Cell, talk: Talk, rng: random.Random, human: Any = None) -> run.Played:
+        calls.append(talk.expect.doc.get("counterparty_id"))  # type: ignore[union-attr]
+        return run.Played("off", ["отошёл от цели"], human_fault=["отошёл от цели"]) if len(calls) == 1 else real(st, cell, talk, rng, None)
+
+    class Spend:
+        usd, calls = D("0"), 0
+
+    monkeypatch.setattr(run, "play", play)
+    monkeypatch.setattr(run, "_human", lambda st, client: SimpleNamespace(spend=Spend(), say=lambda *a, **kw: ""))
+    cell, guest = Cell("whole", "create_payment_draft", "a"), next(n for n, c in enumerate(grid.clients_of("a")) if c.id == "guest")
+    turn = next(t for t in range(len(grid.CLIENTS)) if grid.client_of(cell, t, 0).id == "guest")
+    monkeypatch.setattr(run, "stand", lambda bank, stub, real=run.stand: real(bank, True))
+    rec = run.one(run.Job(cell.key, 0, turn, 5), stub=False)
+    assert guest >= 0 and rec["client"] == "guest" and rec["replayed"] and len(calls) == 2 and calls[0] != calls[1]
+    assert rec["outcome"] == "passed", rec["why"]

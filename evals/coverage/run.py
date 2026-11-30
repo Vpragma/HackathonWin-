@@ -439,9 +439,12 @@ def one(job: Job, stub: bool = True) -> dict[str, Any]:
             human = _human(st, client) if not stub and talk.order else None
             played = play(st, cell, talk, rng, human)
             if human is not None and played.outcome != "passed" and played.human_fault:
-                # «человек»-модель отошла от цели: тот же разговор — заготовленными репликами
-                st.seat(client)
-                played = play(st, cell, build(module, ctx, job.variant), random.Random(job.seed), None)
+                # «человек»-модель отошла от цели: тот же разговор — заготовленными репликами. Вошли заново — и дело строим заново:
+                # у гостя это другая копия данных, с другими номерами
+                world, owner = st.seat(client)
+                ctx = grid.Ctx(cell, client, random.Random(job.seed), world, st.core.data, owner, live=not stub)
+                talk = build(module, ctx, job.variant)
+                played = play(st, cell, talk, random.Random(job.seed), None)
                 rec["replayed"] = True
             usd = sum((Decimal(str(e.get("cost_usd") or "0")) for r in st.h.records for e in r.get("events") or [] if e.get("event") == "llm_call"
                        and not str(e.get("model") or "").startswith("stub")), Decimal("0"))  # fmt: skip
