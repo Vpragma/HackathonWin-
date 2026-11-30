@@ -218,7 +218,7 @@ export function SpendingTile({
           ) : (
             <EmptyNote art="chart">{t("v2.tile.spending_none")}</EmptyNote>
           )}
-          {onAsk && groups.length ? (
+          {onAsk && groups.length > 1 ? (
             <button type="button" className="button button--secondary button--small tile__ask" onClick={() => onAsk(t("v2.tile.spending_ask", { month }))}>
               {t("v2.tile.spending_ask_label")}
             </button>
