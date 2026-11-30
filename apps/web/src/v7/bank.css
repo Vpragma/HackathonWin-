@@ -1498,6 +1498,10 @@
 }
 @media (min-width: 1024px) {
   .b7 { --b7-slot: 76px; --b7-tile: 20px; }
+  /* две ждущие бумаги, одна на паузе и замеченное помощником — над полем целиком на 1440×900 */
+  .home2.b7 .b7__right { gap: 14px; padding-bottom: 16px; }
+  .home2.b7 .b7__right > .says { padding-top: 20px !important; }
+  .home2.b7 .home2__tiles { gap: 14px; }
 }
 @media (min-width: 1700px) {
   .b7 { --b7-slot: 102px; }
