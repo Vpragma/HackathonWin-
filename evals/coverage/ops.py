@@ -210,7 +210,9 @@ def _reconcile(me: Me) -> Deed:
 @deed_of("get_document_status")
 def _status(me: Me) -> Deed:
     drafts = [d for d in me.w.docs if val(d.status) == "DRAFT"]
-    has = [format_amount(drafts[0].amount)] if len(drafts) == 1 and drafts[0].amount else []
+    # в списке «ждут подписи» сумма — сколько спишется, с комиссией (круг проверяющих 2, п. 13); без неё — тоже верно
+    sums = [drafts[0].amount + fee for fee in (D("0"), D("1.20"), D("0.90"), D("0.30"))] if len(drafts) == 1 and drafts[0].amount else []
+    has = ["||".join(format_amount(s) for s in sums)] if sums else []
     return read("get_document_status", "какие документы ждут моей подписи", "Узнать, какие документы ещё не подписаны.", word="статус", fragment="какие документы жд",
                 ops=["get_document_status", "daily_digest"], has=has, slang="че там висит неподписанное", en="which documents are waiting for my signature",
                 by="якія дакументы чакаюць майго подпісу")  # fmt: skip

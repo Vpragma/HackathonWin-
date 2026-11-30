@@ -249,10 +249,21 @@ test("код из SMS: шесть ячеек с просветом между т
   const cells = await page.locator(".code-cells__cell").evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((r) => ({ x: r.x, y: r.y, w: r.width, h: r.height })));
   expect(cells).toHaveLength(6);
   for (const c of cells) {
-    expect(c.w).toBeGreaterThanOrEqual(40); // поле одно на все шесть мест: нажимают по нему целиком, у края стоит закладка «Вы»
+    expect(c.w).toBeGreaterThanOrEqual(47);
     expect(Math.round(c.h)).toBe(56);
   }
-  expect(Math.abs(cells[0].x - (await box(".code-entry__label")).x), "места кода — по одному краю с подписью").toBeLessThanOrEqual(1);
+  expect(Math.round(cells[0].x), "край 32").toBe(32);
+  // поле одно на все шесть мест: касание — не меньше 44 на 240, и курсор встаёт от нажатия на любое место
+  const field = page.locator(".code-entry input");
+  await expect(field).toHaveCount(1);
+  const touch = (await field.boundingBox())!;
+  expect(touch.width).toBeGreaterThanOrEqual(240);
+  expect(touch.height).toBeGreaterThanOrEqual(44);
+  for (const c of cells) {
+    await field.evaluate((el) => (el as HTMLInputElement).blur());
+    await page.mouse.click(c.x + c.w / 2, c.y + c.h / 2);
+    await expect(field, "курсор от нажатия на любое место").toBeFocused();
+  }
   const gap = (n: number) => cells[n].x - cells[n - 1].x - cells[n - 1].w;
   expect(gap(3), "между тройками просвет").toBeGreaterThan(gap(1) + 4);
   for (const hidden of [".askbar", ".tabs3"]) await expect(page.locator(hidden).first(), hidden).toBeHidden();
@@ -392,8 +403,10 @@ test("экраны не спорят друг с другом: двойная о
   await expect(sheet.locator(".model-view__pair")).toContainText("Заплати [КОНТРАГЕНТ_1] 800 за аренду");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Журнал запроса" }).last().click();
-  await expect(sheet).toContainText("[КОНТРАГЕНТ_1]");
-  await expect(sheet).not.toContainText("Ковал");
+  // журнал клиента: его реплика — дословно, в остальных записях вместо имени обычное слово, меток модели нет (круг 2, А-53); метки — выше, в «Что видел»
+  await expect(sheet).toContainText("получатель");
+  await expect(sheet).not.toContainText("[КОНТРАГЕНТ_");
+  await expect(sheet.locator(".journal__sub").filter({ hasText: "Ковал" })).toHaveCount(1);
   // время событий идёт, а не стоит на месте
   const times = await sheet.locator(".journal__line > time").allTextContents();
   expect(new Set(times).size).toBeGreaterThan(times.length / 2);
@@ -746,12 +759,48 @@ test("главная в низком окне (Telegram, 664): кнопка, к�
     const field = (await page.locator(".composer__box").last().boundingBox())!;
     const balance = page.locator(".ph__rows a[href='/bank']");
     const spend = page.locator(".ph__rows button");
-    await expect(spend).toContainText(/Траты в .*\d+,\d{2}/);
+    await expect(spend).toContainText(/Траты\sв\s.*\d+,\d{2}/); // между словами неразрывный пробел
     for (const [name, part] of [["кнопка", page.locator(".ph__go")], ["край бумаг", page.locator(".p7-edge")], ["на счёте", balance], ["траты", spend]] as const) {
       const r = (await part.boundingBox())!;
       expect(r.y + r.height, `${width}: ${name} над полем`).toBeLessThanOrEqual(field.y + 1);
       expect(r.height, `${width}: ${name} под палец`).toBeGreaterThanOrEqual(44);
       expect(r.x + r.width, `${width}: ${name} в окне`).toBeLessThanOrEqual(width);
     }
+  }
+});
+
+test("подпись с клавиатурой: места под спрятанную шапку сверху нет, сумма, код и кнопка — над клавиатурой", async ({ page, baseURL }, info) => {
+  await page.addInitScript(() => {
+    const real = window.visualViewport!;
+    let height: number | null = null;
+    const fake = new Proxy(real, {
+      get(target, key) {
+        if (key === "height") return height ?? target.height;
+        if (key === "scale") return 1;
+        const value = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    Object.defineProperty(window, "visualViewport", { configurable: true, get: () => fake });
+    (window as unknown as { setVisible: (h: number | null) => void }).setVisible = (h) => {
+      height = h;
+      real.dispatchEvent(new Event("resize"));
+    };
+  });
+  await login(page, baseURL, themeOf(info.project.name));
+  await go(page, "/sign");
+  await page.locator(".page4__card").getByRole("button", { name: "Подписать платёж" }).click();
+  await page.locator(".code-entry").waitFor();
+  const visible = 553;
+  await page.evaluate((h) => (window as unknown as { setVisible: (x: number | null) => void }).setVisible(h), visible);
+  await page.waitForTimeout(600);
+  const edge = (sel: string) => page.locator(sel).filter({ visible: true }).first().evaluate((el) => [el.getBoundingClientRect().top, el.getBoundingClientRect().bottom]);
+  await expect(page.locator(".app4 > .mtop")).toBeHidden();
+  const tops = await Promise.all([".phone", ".sign-card"].map(async (s) => ((await page.locator(s).filter({ visible: true }).count()) ? (await edge(s))[0] : Infinity)));
+  expect(Math.min(...tops), "первая вещь — у верха окна").toBeLessThanOrEqual(24);
+  for (const part of [".sign-card .p7-amount__n", ".code-entry .code-cells", ".code-entry .button--sign"]) {
+    const [top, bottom] = await edge(part);
+    expect(top, part).toBeGreaterThanOrEqual(0);
+    expect(bottom, part).toBeLessThanOrEqual(visible);
   }
 });

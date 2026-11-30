@@ -33,6 +33,8 @@ NAME = "get_payment_order_pdf"
 PRINTABLE = frozenset({"payment_order", "budget_payment", "own_transfer"})
 DEFAULT_DAYS = 90
 MAX_OPTIONS = 5
+# слово начала фразы получателем не бывает: «Мне нужна платёжка по одному из переводов»
+NOT_PAYEE_RE = re.compile(r"мне|меня|я|хочу|нужн\w*|надо|можно|здравствуй\w*|привет|добрый|день|прошу|пожалуйста|дай\w*|скинь|пришли\w*")
 # отменённый и просроченный черновик печатать незачем: среди нескольких подходящих их не предлагаем
 DEAD = (DocStatus.CANCELLED, DocStatus.EXPIRED)
 
@@ -73,7 +75,7 @@ def _ask(topic: str, question: str, options: list[Option]) -> OpResult:
     )
 
 
-def _ask_document(ctx: OpContext, docs: list[Document], ev: str | None) -> OpResult:
+def _ask_document(ctx: OpContext, docs: list[Document], ev: str | None, question: str = "question") -> OpResult:
     options = []
     for i, doc in enumerate(sorted(docs, key=lambda d: d.created_at, reverse=True)[:MAX_OPTIONS], start=1):
         if doc.payee is not None:
@@ -91,7 +93,15 @@ def _ask_document(ctx: OpContext, docs: list[Document], ev: str | None) -> OpRes
         )
         hint = texts.t_or(f"doc_status.{doc.status.value}.label", "") or None
         options.append(Option(id=f"o{i}", label=label, hint=hint, payload={"document_id": doc.id}))
-    return _ask("reference", _t("question"), options)
+    return _ask("reference", _t(question), options)
+
+
+async def _recent(ctx: OpContext, question: str) -> OpResult:
+    """Какую платёжку — не сказано или такого получателя нет: последние платежи на выбор, а не «не нашёл» и молчок."""
+    docs, ev = await ctx.gw.tracked("list_documents", date_from=ctx.today - timedelta(days=DEFAULT_DAYS),
+                                    date_to=ctx.today, limit=50)  # fmt: skip
+    docs = [d for d in docs if d.type in PRINTABLE and d.status not in DEAD]
+    return _ask_document(ctx, docs, ev, question) if docs else _say(_t("not_found"))
 
 
 async def _payee(ctx: OpContext, query: str) -> list[Counterparty]:
@@ -130,7 +140,10 @@ async def _by_payee(ctx: OpContext, args: OrderPdfInput) -> Hit | OpResult:
             options.append(Option(id=f"o{i}", label=label, payload={"counterparty_id": cp.id}))
         return _ask("counterparty", _t("question_payee"), options)
     if not cps:
-        return _say(_t("not_found"))
+        query = ctx.labeler.unmask_text(args.counterparty_query or "").strip()
+        said = [x[:4].lower() for x in capitalized(ctx.session.message or "")]
+        named = not NOT_PAYEE_RE.fullmatch(query.lower()) and any(x in query.lower() for x in said)
+        return _say(_t("not_found")) if named else await _recent(ctx, "question_recent")
     cp = cps[0]
     ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
     a, b, phrase = _period(ctx, args.period)
@@ -192,7 +205,10 @@ async def _find(ctx: OpContext, args: OrderPdfInput) -> Hit | OpResult:
         docs = [max(docs, key=lambda d: d.created_at)]
     if not docs:
         return _say(_t("not_found"))
-    return Hit(docs[0]) if len(docs) == 1 else _ask_document(ctx, docs, ev)
+    if len(docs) == 1:
+        return Hit(docs[0])
+    plain = not args.period and not _by_purpose(ctx, docs)
+    return _ask_document(ctx, docs, ev, "question_recent" if plain else "question")
 
 
 async def get_payment_order_pdf(ctx: OpContext, args: OrderPdfInput) -> OpResult:

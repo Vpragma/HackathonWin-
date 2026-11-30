@@ -66,7 +66,7 @@ export function HomeScreen({ sections }: { sections?: ReactNode }) {
               </button>
             </div>
           ) : main?.balance ? (
-            <section aria-labelledby="hero-title">
+            <section aria-label={`${t("v7.bank.statement")}: ${main.account.title} ${shortIban(main.account.iban)}`}>
               <PaperHead
                 as="h2"
                 id="hero-title"
@@ -78,7 +78,7 @@ export function HomeScreen({ sections }: { sections?: ReactNode }) {
                 }
                 seed={main.account.iban}
               />
-              <PaperAmount amount={main.balance.available} currency={main.balance.currency} label={t("v2.available")} />
+              <PaperAmount amount={main.balance.available} currency={main.balance.currency} label={t("v2.available")} name={`${t("v2.available")}: ${formatMoney(main.balance.available, main.balance.currency)}`} />
               {st ? <MoneyNet days={days} items={st.transactions ?? []} label={t("v7.bank.picture", { from: formatDate(since), to: formatDate(today) })} left={formatDate(since)} right={t("v7.bank.today")} /> : null}
               {month ? (
                 <PaperCells>
@@ -102,7 +102,8 @@ export function HomeScreen({ sections }: { sections?: ReactNode }) {
             }}
           />
         </Paper>
-        {/* слева — деньги: счёт, на что ушло, операции; справа — голос, сроки и бумаги */}
+        {/* слева — деньги: счёт, другие счета, на что ушло, операции; справа — голос, сроки и бумаги */}
+        {ready ? <AccountsTiles accounts={ready.accounts} /> : null}
         {ready ? (
           <SpendingTile
             report={spending.state.status === "ready" ? spending.state.data : null}
@@ -113,6 +114,7 @@ export function HomeScreen({ sections }: { sections?: ReactNode }) {
           />
         ) : null}
         {ready ? <RecentTile transactions={ready.transactions} /> : null}
+        {ready ? <UpcomingTile obligations={obligations} loans={loans} failed={extrasFailed} /> : null}
       </div>
 
       <div className="b7__right">
@@ -141,8 +143,6 @@ export function HomeScreen({ sections }: { sections?: ReactNode }) {
           <div className="home2__tiles">
             <AwaitingTile documents={ready.documents} />
             <InsightTile items={insights.filter((x) => !x.id.startsWith("obl-"))} onAsk={ask} disabled={busy} />
-            <UpcomingTile obligations={obligations} loans={loans} failed={extrasFailed} />
-            <AccountsTiles accounts={ready.accounts} />
           </div>
         ) : null}
         {sections}

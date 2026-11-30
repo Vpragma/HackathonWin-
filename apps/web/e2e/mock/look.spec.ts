@@ -17,7 +17,9 @@ async function look(page: Page) {
       tokens: tokens.map((t) => `${t}: ${root.getPropertyValue(t).trim()}`),
       page: root.backgroundColor,
       button: [button.backgroundColor, button.color, button.fontFamily, button.borderRadius],
-      marks: document.documentElement.getAttributeNames().filter((n) => !["lang", "data-theme", "data-face"].includes(n)),
+      marks: document.documentElement.getAttributeNames().filter((n) => !["lang", "data-theme", "data-face", "data-bank"].includes(n)),
+      // банк — не «вид»: метку ставит вход в банк; адрес и память браузера её не меняют (сравнивается вместе со всем)
+      bank: document.documentElement.dataset.bank,
       theme: document.documentElement.dataset.theme,
     };
   });
@@ -28,6 +30,7 @@ test("старые параметры адреса и сохранённый в�
   await page.goto(`${baseURL}/login?theme=${theme}`);
   const clean = await look(page);
   expect(clean.marks).toEqual([]);
+  expect(clean.bank, "без выбора банка — первый").toBe("a");
 
   for (const query of ["palette=b", "palette=vishnya", "variant=b", "font=rubik", "home=b", "accent=amber", "look=b"]) {
     await page.goto(`${baseURL}/login?theme=${theme}&${query}`);
@@ -148,12 +151,16 @@ test("кнопки трёх видов: залитая, тональная, те
         .map((el) => {
           const st = getComputedStyle(el);
           const kind = ["button--primary", "button--sign", "button--secondary", "button--text", "button--quiet"].find((k) => el.classList.contains(k));
-          return { text: (el.textContent ?? "").trim().slice(0, 30), kind, radius: st.borderTopLeftRadius, border: st.borderTopWidth, height: Math.round(el.getBoundingClientRect().height) };
+          const sheet = el.closest(".p7, .p7-scope")?.getBoundingClientRect();
+          const box = el.getBoundingClientRect();
+          // полоса листа: от края до края, углов у неё нет — их даёт лист
+          const strip = Boolean(sheet && Math.abs(box.left - sheet.left) <= 1 && Math.abs(box.right - sheet.right) <= 1);
+          return { text: (el.textContent ?? "").trim().slice(0, 30), kind, radius: st.borderTopLeftRadius, strip, border: st.borderTopWidth, height: Math.round(box.height) };
         }),
     );
     for (const b of found) {
       if (!b.kind) bad.add(`${where}: «${b.text}» — не одного из трёх видов`);
-      if (b.radius !== "2px") bad.add(`${where}: «${b.text}» — скругление ${b.radius}`);
+      if (b.radius !== "2px" && !(b.strip && b.radius === "0px")) bad.add(`${where}: «${b.text}» — скругление ${b.radius}`);
       if (b.border !== "0px") bad.add(`${where}: «${b.text}» — рамка ${b.border}`);
       if (b.height < 32) bad.add(`${where}: «${b.text}» — высота ${b.height}`);
     }
@@ -198,20 +205,31 @@ test("лицо помощника: адрес показывает, меню в�
   await expect(page.locator("html")).toHaveAttribute("data-face", "3");
 });
 
-test("пузырь по тексту: справа от самой длинной строки нет лишней пустоты", async ({ page, baseURL }) => {
+test("слова человека — строкой без заливки и пузыря, по левому краю слов Писаря и целиком в столбце", async ({ page, baseURL }) => {
   await login(page, baseURL);
-  await page.getByLabel("Сообщение помощнику").fill("Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт");
+  await page.getByLabel("Сообщение помощнику").fill("Скажи, пожалуйста, сколько у меня сейчас денег на расчётном счёте и что из этого можно потратить до конца недели?");
   await page.getByRole("button", { name: "Отправить", exact: true }).click();
-  await page.locator(".fraud-stop").first().waitFor();
+  await page.locator("article.turn[data-phase='done']").first().waitFor();
   await page.waitForTimeout(400);
-  const gap = await page.locator(".turn__text").last().evaluate((el) => {
+  const seen = await page.locator("article.turn").last().evaluate((turn) => {
+    const text = turn.querySelector<HTMLElement>(".turn__text")!;
     const range = document.createRange();
-    range.selectNodeContents(el);
+    range.selectNodeContents(text);
     const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0);
-    const box = el.getBoundingClientRect();
-    return { left: Math.min(...rects.map((r) => r.left)) - box.left, right: box.right - Math.max(...rects.map((r) => r.right)) };
+    const st = getComputedStyle(text);
+    const who = turn.querySelector<HTMLElement>(".turn__who")!.getBoundingClientRect();
+    return {
+      fill: st.backgroundColor,
+      image: st.backgroundImage,
+      border: st.borderTopWidth,
+      left: Math.round(Math.min(...rects.map((r) => r.left))),
+      right: Math.round(Math.max(...rects.map((r) => r.right))),
+      who: [Math.round(who.left), Math.round(who.right)],
+    };
   });
-  expect(Math.abs(gap.right - gap.left), JSON.stringify(gap)).toBeLessThanOrEqual(4);
+  expect([seen.fill, seen.image, seen.border], JSON.stringify(seen)).toEqual(["rgba(0, 0, 0, 0)", "none", "0px"]);
+  expect(Math.abs(seen.left - seen.who[0]), JSON.stringify(seen)).toBeLessThanOrEqual(8);
+  expect(seen.right, JSON.stringify(seen)).toBeLessThanOrEqual(seen.who[1] + 1);
 });
 
 test("«Недавние»: прошлый разговор — в колонке слева, нажатие возвращает его реплики", async ({ page, baseURL }, info) => {
@@ -228,14 +246,20 @@ test("«Недавние»: прошлый разговор — в колонк�
   await expect(page.locator("article.turn .turn__text")).toHaveText(["Сколько у меня денег?"]);
 });
 
-test("крупные суммы набраны одинаково: цифры с копейками одним размером, код валюты — вдвое мельче", async ({ page, baseURL }) => {
+test("крупные суммы набраны одинаково: у числа листа копейки вдвое мельче рублей и код валюты одного кегля, у числа ответа код вдвое мельче", async ({ page, baseURL }) => {
   test.setTimeout(90_000);
   await login(page, baseURL);
   const bad = new Set<string>();
   let seen = 0;
   const collect = async (where: string) => {
     const found = await page.evaluate(() => {
-      const out: { text: string; big: boolean; ratio: number }[] = [];
+      const out: { text: string; big: boolean; ratio: number; sheet?: boolean; cur?: number }[] = [];
+      // главное число листа: рубли группами, копейки и код валюты — своими частями
+      for (const n of document.querySelectorAll<HTMLElement>(".app4 .p7-amount__n")) {
+        if (!n.checkVisibility()) continue;
+        const px = (sel: string) => parseFloat(getComputedStyle(n.querySelector(sel) ?? n).fontSize);
+        out.push({ text: (n.textContent ?? "").trim(), big: true, sheet: true, ratio: px(".p7-amount__k") / px(".p7-amount__g"), cur: n.querySelector(".p7-amount__c") ? px(".p7-amount__c") : undefined });
+      }
       const walker = document.createTreeWalker(document.querySelector(".app4")!, NodeFilter.SHOW_TEXT);
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
         const el = n.parentElement;
@@ -252,7 +276,8 @@ test("крупные суммы набраны одинаково: цифры с
     for (const m of found) {
       seen += 1;
       if (!m.big) bad.add(`${where}: «${m.text}» набрана по-своему`);
-      else if (Math.abs(m.ratio - 0.5) > 0.02) bad.add(`${where}: у «${m.text}» код валюты ${m.ratio}`);
+      else if (Math.abs(m.ratio - 0.5) > 0.02) bad.add(`${where}: у «${m.text}» ${m.sheet ? "копейки" : "код валюты"} ${m.ratio}`);
+      if (m.sheet && m.cur !== undefined && (m.cur < 15 || m.cur > 24)) bad.add(`${where}: у «${m.text}» код валюты ${m.cur}px`);
     }
   };
   for (const route of ROUTES) {
@@ -307,7 +332,12 @@ test("окно «телефон» — там, где ждут кода: на д�
     await go(page, route);
     await expect(phone, route).toBeHidden();
   }
+  // вернулись к карточке: кода никто не ждёт — окна нет; нажали «Подписать» снова — код ждут, и окно снова на экране
   await go(page, "/");
+  const again = page.locator(".sign-card").last().getByRole("button", { name: "Подписать платёж" });
+  await expect(again).toBeVisible();
+  await expect(phone).toBeHidden();
+  await again.click();
   await expect(phone).toBeVisible();
 });
 
@@ -338,14 +368,16 @@ test("«Ждут подписи» — одна строка в колонке н
       const link = page.locator(".side__sign");
       await expect(link, route).toBeVisible();
       await expect(link.locator(".side__count"), route).toHaveText("1");
-      // под меню и над профилем, а не в самом низу колонки
-      const [menu, foot, top] = await Promise.all([
-        page.locator(".side__nav").evaluate((el) => el.getBoundingClientRect().bottom),
+      // под шапкой и над профилем, а не в самом низу колонки; на меню разделов не ложится (вид v7: бумаги — выше разделов)
+      const [head, nav, foot, box] = await Promise.all([
+        page.locator(".side__new").evaluate((el) => el.getBoundingClientRect().bottom),
+        page.locator(".side__nav").evaluate((el) => ({ top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom })),
         page.locator(".side__foot").evaluate((el) => el.getBoundingClientRect().top),
-        link.evaluate((el) => el.getBoundingClientRect().top),
+        page.locator(".side__group[data-papers]").evaluate((el) => ({ top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom })),
       ]);
-      expect(top, route).toBeGreaterThanOrEqual(menu - 1);
-      expect(top, route).toBeLessThan(foot);
+      expect(box.top, route).toBeGreaterThanOrEqual(head - 1);
+      expect(box.bottom, route).toBeLessThanOrEqual(foot + 1);
+      expect(box.bottom <= nav.top + 1 || box.top >= nav.bottom - 1, `${route}: бумаги и меню`).toBe(true);
       places.add(JSON.stringify(await link.evaluate((el) => [Math.round(el.getBoundingClientRect().left), Math.round(el.getBoundingClientRect().top)])));
     }
     expect([...places]).toHaveLength(1);
@@ -456,17 +488,23 @@ test("очередь подписи: «Подписать» на экране б
   expect(free).toBeGreaterThanOrEqual(0);
 });
 
-test("разбор ошибки: предмет вместо значка в круге, шаг остановки — коротко, проверка не повторяется", async ({ page, baseURL }, info) => {
+test("разбор ошибки: значка нет, первым — что случилось, шаг остановки — коротко, проверка не повторяется", async ({ page, baseURL }, info) => {
   await login(page, baseURL);
   await page.getByLabel("Сообщение помощнику").fill("Заплати Ковалёву 9000 за аренду");
   await page.getByRole("button", { name: "Отправить", exact: true }).click();
   const block = page.locator(".error-block");
-  // на компьютере — свой знак «о чём беда» (двухтоновый, второй проход v6), на телефоне первым стоит число: сколько не хватает
+  // вид v7: на листе ошибки знаков нет; на телефоне первым стоит число — сколько не хватает, на компьютере — слова, что случилось
   if (info.project.name.includes("mobile")) await expect(block.locator(".error-block__sum")).toContainText("5 129,60");
   else {
-    await expect(block.locator(".error-block__art")).toBeVisible();
-    expect(await block.locator(".error-block__art").evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)"); // без круга под ним
+    const what = block.locator(".error-block__what");
+    await expect(what).toBeVisible();
+    const [size, rest] = await block.evaluate((el) => {
+      const px = (sel: string) => parseFloat(getComputedStyle(el.querySelector(sel)!).fontSize);
+      return [px(".error-block__what"), px(".error-block__why")];
+    });
+    expect(size).toBeGreaterThan(rest);
   }
+  await expect(block.locator("svg.duo").filter({ visible: true })).toHaveCount(0);
   await expect(page.locator("button.proc").last()).toHaveText(/^Остановился:/);
   await expect(page.locator("article.turn").last().locator(".checks")).toHaveCount(0);
 });
@@ -479,6 +517,8 @@ test("короткая карточка подписи на компьютере
   const card = page.locator(".sign-card").first();
   await card.waitFor();
   await expect(card.locator('.fields__row[data-key="payee_iban"]')).toBeVisible();
+  // вид v7: счёт стоит под именем получателя — целиком, а не первыми и последними цифрами
+  await expect(card.locator('.fields__row[data-key="payee_iban"]').first()).toContainText("BY44 XUCB 3013 0000 0002 0001 0001");
   const bic = card.locator(".fields__row").filter({ hasText: "БИК" });
   await expect(bic).toBeHidden();
   await bic.evaluate((el) => el.setAttribute("data-changed", "true"));

@@ -13,7 +13,7 @@ import { BackToBank } from "../v4/BackToBank";
 import { t } from "../texts";
 import { EmptyNote } from "../v4/Art";
 import { balanceByDay, MoneyNet } from "../v7/MoneyPicture";
-import { Paper, PaperHead } from "../v7/Paper";
+import { amountStep, Paper, PaperHead } from "../v7/Paper";
 import { kop, lastMonths } from "./num";
 import { chooseAccount, FixedNote, hidden } from "./FixedNote";
 import { Loaded, monthLabel, Panel, Segmented } from "./parts";
@@ -174,7 +174,7 @@ function Statement({ preset }: { preset: Preset | null }) {
                     right={formatDate(st.date_to)}
                   />
                 ) : null}
-                <section className="flows" aria-label={t("money.statement.totals_label")}>
+                <section className="flows" data-step={Math.max(amountStep(st.turnover_debit), amountStep(st.turnover_credit))} aria-label={t("money.statement.totals_label")}>
                   <button type="button" className="flow" aria-pressed={direction === "debit"} onClick={() => setDirection(direction === "debit" ? "all" : "debit")}>
                     <span className="flow__amount num" data-testid="statement-debit" data-hidden={hidden("debit", direction) ? "true" : undefined}>
                       {hidden("debit", direction) ? t("money.statement.not_shown") : formatMoney(st.turnover_debit, st.currency)}

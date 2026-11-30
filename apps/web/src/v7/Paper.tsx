@@ -51,14 +51,15 @@ export function amountStep(amount: string): 0 | 1 | 2 | 3 {
 }
 
 /** Главное число листа. Размер — от ширины листа и ступени: 12 900 000,00 помещается на 360, разделитель тысяч виден. */
-export function PaperAmount({ amount, currency = "BYN", words, label, showPlus, className }: { amount: string; currency?: string | null; words?: string | null; label?: ReactNode; showPlus?: boolean; className?: string }) {
+/** `name` — как число читает диктор: целиком и в принятом виде («Доступно: 3 870,40 BYN»), а не по кускам. */
+export function PaperAmount({ amount, currency = "BYN", words, label, showPlus, className, name }: { amount: string; currency?: string | null; words?: string | null; label?: ReactNode; showPlus?: boolean; className?: string; name?: string }) {
   const { sign, integer, fraction } = splitAmount(amount);
   const s = sign === "-" ? MINUS : sign === "+" || showPlus ? "+" : "";
   const groups = integer.split(NBSP);
   return (
     <div className={["p7-amount", className].filter(Boolean).join(" ")} data-step={amountStep(amount)}>
       {label ? <p className="p7-label">{label}</p> : null}
-      <p className="p7-amount__n amount">
+      <p className="p7-amount__n amount" role={name ? "img" : undefined} aria-label={name}>
         {s}
         {groups.map((g, i) => (
           <span key={i} className="p7-amount__g">
