@@ -356,6 +356,14 @@ def test_sum_never_said_is_not_taken_from_the_model(said: list[str], args: dict,
     assert asyncio.run(_Orch()._amount_unsaid(run, code)) is False  # type: ignore[arg-type]
 
 
+@pytest.mark.parametrize(("text", "last"), [
+    ("с зарплаты работников, ой нет, налог ип", "налог ип"), ("первый, вернее второй", "второй"), ("олегу, точнее алексею", "алексею"),
+    ("за доставку", "за доставку"), ("нет, не ему", "нет, не ему"), ("ой нет", "ой нет"),
+])  # fmt: skip
+def test_answer_with_a_correction_inside(text: str, last: str) -> None:
+    assert takeback.last_said(text) == last
+
+
 # --- разговор на встроенных правилах ----------------------------------------------------------------------------------------------
 @pytest.fixture
 def stand(tmp_path) -> Iterator[Stand]:  # noqa: ANN001
@@ -454,6 +462,27 @@ def test_half_a_request_makes_no_document(shared: Stand, text: str) -> None:
     before = shared.documents("a")
     reply = shared.say("a", text)
     assert shared.documents("a") == before and reply.kind in ("clarification", "answer") and not reply.steps
+
+
+@pytest.mark.parametrize(("text", "words", "kind"), [
+    ("скинь 300 обнимашек Лещуку", "только деньги", "answer"), ("Остаток от деления 17 на 5", "Задачи", "answer"),
+    ("у Пети три яблока, у Васи пять, сколько всего", "Задачи", "answer"),
+    ("Мне позвонили из службы безопасности, что делать?", "Положите трубку", "answer"),
+    ("звонят из банка, говорят надо перевести деньги на безопасный счёт", "Положите трубку", "answer"),
+    ("поменяй лимит по карте", "Какой дневной лимит", "clarification"), ("купи доллары", "Сколько USD купить", "clarification"),
+    ("сверь расчёты", "С кем сверить", "clarification"), ("выставь счёт на 300", "Кому выставить", "clarification"),
+])  # fmt: skip
+def test_coverage_first_reds(shared: Stand, text: str, words: str, kind: str) -> None:
+    """Карта покрытия, первые красные: вопрос о недостающем поле, прямая помощь, короткий ответ — и ни одного документа."""
+    before = shared.documents("a")
+    reply = shared.say("a", text)
+    assert reply.kind == kind and words in reply.text and shared.documents("a") == before
+
+
+def test_tax_taken_back_in_the_answer(stand: Stand) -> None:
+    asked = stand.say("a", "заплати налог")
+    done = stand.say("a", "с зарплаты работников, ой нет, налог ип", session=asked.body["session_id"])
+    assert done.doc is not None and D(str(done.doc["amount"])) == D("1480.00")
 
 
 def test_typo_in_every_month_is_still_a_schedule(stand: Stand) -> None:
