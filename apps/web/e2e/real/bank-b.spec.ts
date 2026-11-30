@@ -73,7 +73,7 @@ test("банк Б: страницы на его данных — разделы 
 
   await goTo(page, "/documents");
   await expect(page.getByRole("heading", { level: 1, name: "Инструкции" })).toBeVisible();
-  await expect(page.getByText(/^Платёжная инструкция № \d{8}$/).first()).toBeVisible();
+  await expect(page.getByText(/^Платёжная инструкция №\s\d{8}$/).first()).toBeVisible();
   await snap(page, info, "bank-b-real-orders", FOLDER);
 
   await goTo(page, "/statement");
@@ -125,7 +125,7 @@ test("банк Б: овердрафт — спросить, поднять ли�
   await enter(page);
   await openAssistant(page, info);
   await ask(page, "Сколько у меня по овердрафту");
-  await expect(page.locator("article.turn").first()).toContainText(/можно занять ещё\s3\s000,00/);
+  await expect(page.locator("article.turn").first()).toContainText(/Можно занять ещё\s*3\s000,00\sBYN/);
   await ask(page, "Подними овердрафт до 5 000");
   const card = page.locator("article.turn").nth(1).locator(".sign-card");
   await expect(card).toContainText("Новый лимит овердрафта");
