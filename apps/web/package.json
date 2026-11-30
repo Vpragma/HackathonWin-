@@ -19,6 +19,7 @@
     "preview:mock": "vite preview --mode mock --outDir dist-mock --bypass-lock",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:site": "playwright test --project=site-desktop --project=site-mobile",
     "check": "npm run build && npm run test",
     "check:dev-csp": "node tools/check-dev-csp.mjs",
     "build:e2e": "vite build --outDir dist-e2e",
