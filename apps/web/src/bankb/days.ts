@@ -44,6 +44,11 @@ export function byDays(items: Transaction[]): Day[] {
   return groupByDay(items).map((g) => ({ day: g.day, items: g.items, total: net(g.items), currency: g.items[0]?.currency ?? "BYN" }));
 }
 
+/** Самая большая из сумм: от неё — длина полос. */
+export function largest(amounts: readonly string[]): string {
+  return fromKop(amounts.reduce((max, x) => ((toKop(x) ?? 0n) > max ? toKop(x)! : max), 0n));
+}
+
 /** Доля для полосы, 0…100: только рисование. */
 export function percent(part: string, whole: string): number {
   const a = toKop(part);

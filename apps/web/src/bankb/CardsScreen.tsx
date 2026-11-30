@@ -94,9 +94,11 @@ function MyCard({ card }: { card: Card }) {
           <button type="button" className="button button--secondary button--sm" onClick={() => draft(t("bankb.cards.limit_ask"))}>
             {t("bankb.cards.limit")}
           </button>
-          <button type="button" className="button button--secondary button--sm" onClick={() => draft(t("bankb.cards.block_ask"))}>
-            {t("bankb.cards.block")}
-          </button>
+          {card.status === "blocked" ? null : (
+            <button type="button" className="button button--secondary button--sm" onClick={() => draft(t("bankb.cards.block_ask"))}>
+              {t("bankb.cards.block")}
+            </button>
+          )}
         </div>
       </div>
     </article>

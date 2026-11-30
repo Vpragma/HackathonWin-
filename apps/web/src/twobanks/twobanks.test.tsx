@@ -125,7 +125,7 @@ describe("экран «Два банка»", () => {
     const user = userEvent.setup();
     show(client);
     await user.click(screen.getByRole("tab", { name: t("twobanks.tabs.diff") }));
-    expect(await screen.findByRole("alert", undefined, { timeout: 5000 })).toHaveTextContent(t("twobanks.errors.silent"));
+    expect(await screen.findByRole("alert", undefined, { timeout: 5000 })).toHaveTextContent(t("twobanks.diff.failed"));
     silent = false;
     await user.click(screen.getByRole("button", { name: t("actions.retry") }));
     expect(await screen.findByRole("row", { name: /Депозиты есть нет/ }, { timeout: 5000 })).toBeInTheDocument();

@@ -9,7 +9,7 @@ import { Loaded, monthLabel, Segmented } from "../money/parts";
 import { useLoad } from "../money/useLoad";
 import { useShell } from "../shell/ShellContext";
 import { hasText, t } from "../texts";
-import { percent } from "./days";
+import { largest, percent } from "./days";
 import { Block, Page } from "./parts";
 
 const pct = (value: string): string => (value.includes(".") ? value : `${value}.0`).replace(".", ",");
@@ -47,7 +47,7 @@ export function ReportsScreen() {
         <Loaded state={monthly.state} reload={monthly.reload}>
           {(rep) => {
             const rows = rep.months ?? [];
-            const top = rows.reduce((m, r) => (Number(r.income) > Number(m) ? r.income : Number(r.expenses) > Number(m) ? r.expenses : m), "0.00");
+            const top = largest(rows.flatMap((r) => [r.income, r.expenses]));
             if (!rows.length) return <p className="bb-empty">{t("money.analytics.empty")}</p>;
             return (
               <table className="bb-table" aria-label={t("bankb.reports.by_month")}>

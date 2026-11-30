@@ -15,7 +15,7 @@ export function Differences({ groups, report, failed, onRetry }: { groups: Diffe
   const [open, setOpen] = useState<readonly GroupKey[]>([]);
   const notice = failed ? (
     <div className="notice notice--danger" role="alert">
-      <p>{t("twobanks.errors.silent")}</p>
+      <p>{t("twobanks.diff.failed")}</p>
       <button type="button" className="button button--secondary" onClick={onRetry}>
         {t("actions.retry")}
       </button>

@@ -49,11 +49,6 @@ export function sectionsOf(base: readonly Section[], caps: BankCapabilities | nu
   return (LOOKS[bank].sections ?? base).filter((s) => hasAny(caps, NEEDS[s.to]));
 }
 
-/** Есть ли раздел по этому адресу: прямая ссылка на то, чего в банке нет, ведёт на счёт. */
-export function hasSection(caps: BankCapabilities | null, path: string): boolean {
-  return hasAny(caps, NEEDS[path]);
-}
-
 /** Имя раздела в этом банке; своего нет — общее. */
 export function sectionName(path: string, common: string): string {
   const own = LOOKS[currentBank()].sections?.find((s) => s.to === path);

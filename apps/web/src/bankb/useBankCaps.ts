@@ -3,6 +3,9 @@ import type { Api } from "../api";
 import type { BankCapabilities } from "../bankCaps";
 import { useSession } from "../session/SessionProvider";
 
+/** Банк не ответил — раздел меню не должен пропасть до перезагрузки страницы: спросим ещё, всё реже. */
+export const PAUSES_MS = [2_000, 5_000, 15_000];
+
 /** Список возможностей не меняется, пока человек в банке: спрашиваем один раз на вход. */
 const cache = new WeakMap<Api, { token: string; caps: Promise<BankCapabilities | null> }>();
 
@@ -24,10 +27,19 @@ export function useBankCaps(): BankCapabilities | null {
   const [caps, setCaps] = useState<BankCapabilities | null>(null);
   useEffect(() => {
     let alive = true;
+    let timer = 0;
+    const ask = (tries: number) =>
+      void load(api, token).then((value) => {
+        if (!alive) return;
+        setCaps(value);
+        const pause = PAUSES_MS[tries];
+        if (!cache.has(api) && pause) timer = window.setTimeout(() => ask(tries + 1), pause);
+      });
     setCaps(null);
-    if (token) void load(api, token).then((value) => alive && setCaps(value));
+    if (token) ask(0);
     return () => {
       alive = false;
+      window.clearTimeout(timer);
     };
   }, [api, token]);
   return caps;

@@ -48,16 +48,16 @@ export function Block({ title, to, more, children, aside, className = "" }: { ti
   );
 }
 
-/** Полоса овердрафта: сколько занято из лимита. Суммы — из банка, полоса только рисует долю. */
-export function OverdraftBar({ used, limit, currency }: { used: string; limit: string; currency: string }) {
-  const words = { used: formatMoney(used), limit: formatMoney(limit, currency) };
+/** Полоса овердрафта: сколько занято из лимита. Суммы — из банка, полоса только рисует долю; не сказал — не рисует. */
+export function OverdraftBar({ used, limit, currency }: { used: string | null; limit: string; currency: string }) {
+  const text = used === null ? t("bankb.overdraft.limit_only", { limit: formatMoney(limit, currency) }) : t("bankb.overdraft.used_of", { used: formatMoney(used), limit: formatMoney(limit, currency) });
   return (
     <div className="bb-bar">
       <svg className="bb-bar__track" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true" focusable="false">
         <rect className="bb-bar__rail" x="0" y="0" width="100" height="8" />
-        <rect className="bb-bar__fill" x="0" y="0" width={percent(used, limit)} height="8" />
+        <rect className="bb-bar__fill" x="0" y="0" width={used === null ? 0 : percent(used, limit)} height="8" />
       </svg>
-      <p className="bb-bar__text num">{t("bankb.overdraft.used_of", words)}</p>
+      <p className="bb-bar__text num">{text}</p>
     </div>
   );
 }
@@ -95,7 +95,7 @@ export function AccountCard({ item, overdraft }: { item: AccountWithBalance; ove
           </dl>
         </div>
       ) : null}
-      {limit ? <OverdraftBar used={overdraft?.used ?? "0.00"} limit={limit} currency={balance?.currency ?? "BYN"} /> : null}
+      {limit ? <OverdraftBar used={overdraft?.used ?? null} limit={limit} currency={balance?.currency ?? "BYN"} /> : null}
     </section>
   );
 }

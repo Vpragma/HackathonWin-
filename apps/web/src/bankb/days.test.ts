@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createApi } from "../api";
 import { chooseBank } from "../bankChoice";
 import type { Transaction } from "../contracts/bank";
-import { byDays, fromKop, net, percent, toKop } from "./days";
+import { byDays, fromKop, largest, net, percent, toKop } from "./days";
 
 const tr = (booked_at: string, direction: "credit" | "debit", amount: string, currency: Transaction["currency"] = "BYN"): Transaction => ({ id: `${booked_at}${amount}`, account_id: "a", booked_at, direction, amount, currency });
 
@@ -43,6 +43,11 @@ describe("итог дня", () => {
     } finally {
       chooseBank("a");
     }
+  });
+
+  it("длина полос — от самой большой суммы; мусор её не двигает", () => {
+    expect(largest(["1.00", "250.5", "много", "99.99"])).toBe("250.50");
+    expect(largest([])).toBe("0.00");
   });
 
   it("полоса: доля в процентах, мусор — ноль", () => {
