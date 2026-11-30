@@ -446,12 +446,17 @@ test("очередь подписи: «Подписать» на экране б
   expect(free).toBeGreaterThanOrEqual(0);
 });
 
-test("разбор ошибки: предмет вместо значка в круге, шаг остановки — коротко, проверка не повторяется", async ({ page, baseURL }) => {
+test("разбор ошибки: предмет вместо значка в круге, шаг остановки — коротко, проверка не повторяется", async ({ page, baseURL }, info) => {
   await login(page, baseURL);
   await page.getByLabel("Сообщение помощнику").fill("Заплати Ковалёву 9000 за аренду");
   await page.getByRole("button", { name: "Отправить", exact: true }).click();
   const block = page.locator(".error-block");
-  await expect(block.locator(".art")).toHaveAttribute("data-art", "coins");
+  // на компьютере — свой знак «о чём беда» (двухтоновый, второй проход v6), на телефоне первым стоит число: сколько не хватает
+  if (info.project.name.includes("mobile")) await expect(block.locator(".error-block__sum")).toContainText("5 129,60");
+  else {
+    await expect(block.locator(".error-block__art")).toBeVisible();
+    expect(await block.locator(".error-block__art").evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)"); // без круга под ним
+  }
   await expect(page.locator("button.proc").last()).toHaveText(/^Остановился:/);
   await expect(page.locator("article.turn").last().locator(".checks")).toHaveCount(0);
 });
