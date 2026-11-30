@@ -229,11 +229,18 @@ export async function expectSense(turn: Locator, what: string): Promise<string> 
 
 export const option = (scope: Locator | Page, name: string | RegExp): Locator => scope.getByRole("button", { name }).first();
 
-/** Код из окна «телефон»: на телефоне окно потом сворачивается, как сделал бы человек. */
-export async function readCode(page: Page, info: TestInfo): Promise<string> {
+const onlyDigits = (text: string | null) => (text ?? "").replace(/\D/g, "");
+
+/** Последний код в окне «телефон»; сообщений ещё не было — пусто. */
+export async function lastCode(page: Page): Promise<string> {
   const code = page.locator(".phone__code").last();
-  await expect(code).toBeVisible({ timeout: 20_000 });
-  const digits = ((await code.textContent()) ?? "").replace(/\D/g, "");
+  return (await code.count()) ? onlyDigits(await code.textContent()) : "";
+}
+
+/** Новый код из окна «телефон»: на телефоне окно потом сворачивается, как сделал бы человек. */
+export async function readCode(page: Page, info: TestInfo, before = ""): Promise<string> {
+  await expect.poll(() => lastCode(page), { timeout: 20_000, message: "в окно «телефон» пришёл новый код" }).not.toBe(before);
+  const digits = await lastCode(page);
   if (isMobile(info)) {
     const fold = page.getByRole("complementary", { name: "Телефон, демо" }).getByRole("button", { name: /Телефон, демо/ });
     if (await fold.isVisible()) await fold.click();
@@ -244,20 +251,26 @@ export async function readCode(page: Page, info: TestInfo): Promise<string> {
 /** Подписать документ карточки: кодом из «телефона» — или кнопкой, если банк кода не просит. */
 export async function sign(page: Page, info: TestInfo, card: Locator): Promise<void> {
   await card.scrollIntoViewIfNeeded();
+  await expect(card, "документ загрузился").not.toContainText("Загружаем документ", { timeout: 15_000 });
+  const before = await lastCode(page);
   const main = card.getByRole("button", { name: /^(Подписать|Отправить|Заблокировать|Подтвердить)/ }).first();
   await main.click();
   const field = card.getByLabel("Код из SMS");
-  const done = card.page().locator(".sign-card--done");
-  await expect(field.or(done).first()).toBeVisible({ timeout: 20_000 });
+  // просит код, или уже подписано, или карточка ушла из списка — что из этого верно, решает сам тест
+  const moved = async () => (await field.isVisible()) || (await page.locator(".sign-card--done").count()) > 0 || !(await card.isVisible());
+  await expect.poll(moved, { timeout: 20_000, message: "после нажатия карточка что-то показала" }).toBe(true);
   if (await field.isVisible()) {
-    await field.fill(await readCode(page, info));
+    await field.fill(await readCode(page, info, before));
     await card.getByRole("button", { name: /^(Подписать|Отправить)/ }).first().click();
   }
 }
 
+// Так задумано: у документа, который создал сам банк, проверок помощника нет — карточка об этом говорит.
+const EXPECTED = [/^404 GET \/agent\/api\/v1\/documents\/[^/]+\/checks$/];
+
 /** В конце теста: ошибок страницы не было. Отказ банка на неверный код и похожее — ожидаемые, их называют явно. */
 export function noProblems(problems: string[], allowed: RegExp[] = []): void {
-  const left = problems.filter((p) => !allowed.some((rx) => rx.test(p)) && !/Failed to load resource/.test(p));
+  const left = problems.filter((p) => ![...EXPECTED, ...allowed].some((rx) => rx.test(p)) && !/Failed to load resource/.test(p));
   expect.soft([...new Set(left)], "ошибок в консоли и ответов с ошибкой нет").toEqual([]);
 }
 

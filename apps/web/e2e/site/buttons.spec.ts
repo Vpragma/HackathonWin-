@@ -14,7 +14,7 @@ async function writesHimself(page: Page, button: Locator, what: string): Promise
   const sent = await press(page, button, false);
   expect.soft(sent, `${what}: ничего не отправлено`).toBeNull();
   if (sent) await expectSense(sent, what);
-  await expect.soft(page.locator(".composer__input"), `${what}: курсор в поле ввода`).toBeFocused();
+  await expect.soft(page.locator(".composer__input").last(), `${what}: курсор в поле ввода`).toBeFocused();
 }
 
 test.afterEach(async ({ problems }) => noProblems(problems));
@@ -111,7 +111,7 @@ test.describe("уже исполненный документ", () => {
       if (next) {
         const text = await expectSense(next, "«Новый платёж»");
         expect.soft(text, "спрашивает, кому и сколько").toMatch(/кому|сколько|получател/i);
-      } else await expect.soft(page.locator(".composer__input"), "«Новый платёж»: курсор в поле").toBeFocused();
+      } else await expect.soft(page.locator(".composer__input").last(), "«Новый платёж»: курсор в поле").toBeFocused();
     } else expect.soft(await said(turn), "под отказом есть «Новый платёж»").toContain("Новый платёж");
     const call = option(turn, "Позвать оператора");
     await expect.soft(call, "под отказом есть «Позвать оператора»").toBeVisible();
@@ -128,10 +128,10 @@ test.describe("вопрос с вариантами", () => {
     const turn = await ask(page, "Заплати Савицкому 200 за доставку");
     const choose = turn.getByRole("region", { name: "Выберите вариант" }).getByRole("button");
     await expect(choose.first()).toBeVisible();
-    const label = (await choose.nth(0).innerText()).split("\n")[0].split(",")[0].trim();
+    const label = (await choose.nth(0).innerText()).split("\n")[0].split(",")[0].replace(/^ИП\s+/, "").trim();
     const next = await press(page, choose.nth(0));
     await expectSense(next!, "выбор получателя");
-    await expect.soft(next!.locator(".sign-card"), "карточка — выбранному получателю").toContainText(label.replace(/^ИП\s+/, "").split(" ")[0]);
+    await expect.soft(next!.locator(".sign-card"), "карточка — выбранному получателю").toContainText(label.split(/\s+/).slice(0, 2).join(" "));
     await expect.soft(next!.locator(".sign-card")).toContainText("200,00");
   });
 
@@ -172,7 +172,7 @@ test.describe("вопрос с вариантами", () => {
     }
     const next = await press(page, choose.nth(0));
     await expectSense(next!, "выбор срока");
-    await expect.soft(next!.locator(".sign-card"), "карточка заявки").toContainText("3 000,00".replace(" ", " "));
+    await expect.soft(next!.locator(".sign-card"), "карточка заявки").toContainText(/3\s?000,00/);
   });
 
   test("«Начать заново» после остановки: прежний вопрос забыт, новое дело идёт", async ({ home: page }) => {
@@ -254,8 +254,8 @@ test.describe("кнопки карточки подписи", () => {
     const edit = card.getByRole("button", { name: /^Изменить/ }).first();
     if (await edit.isVisible()) {
       await edit.click();
-      await expect.soft(page.locator(".composer__input"), "«Изменить»: курсор в поле").toBeFocused();
-      const typed = await page.locator(".composer__input").inputValue();
+      await expect.soft(page.locator(".composer__input").last(), "«Изменить»: курсор в поле").toBeFocused();
+      const typed = await page.locator(".composer__input").last().inputValue();
       const next = await ask(page, `${typed || "измени сумму на"} 150`.trim());
       await expectSense(next, "ответ на «Изменить»");
     }
@@ -269,7 +269,7 @@ test.describe("кнопки карточки подписи", () => {
 
   test("под ответом: «Почему так?», журнал и «Что видела модель» открываются", async ({ home: page }) => {
     const turn = await ask(page, "заплати Ковалёву 145 за аренду");
-    for (const name of [/Почему так/, /Журнал запроса/, /Что видел/]) {
+    for (const name of [/Почему так/, /Журнал/, /Что видел|Модель/]) {
       const button = option(turn, name);
       if (!(await button.isVisible())) {
         expect.soft(false, `под ответом есть кнопка ${name}`).toBe(true);

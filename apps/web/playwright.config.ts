@@ -98,8 +98,8 @@ export default defineConfig({
     { name: "real-mobile", testDir: "e2e/real", use: { ...mobile, channel, baseURL: `http://127.0.0.1:${realWebPort}` } },
     { name: "real-wide", testDir: "e2e/real", use: { ...devices["Desktop Edge"], ...wide, channel, baseURL: `http://127.0.0.1:${realWebPort}` } },
     // Публичная сборка, как на сервере: гость, кнопки под ответами, подпись, списки, печать (круг живых проверяющих 30.11).
-    { name: "site-desktop", testDir: "e2e/site", timeout: 120_000, use: { ...devices["Desktop Edge"], ...desktop, channel } },
-    { name: "site-mobile", testDir: "e2e/site", timeout: 120_000, use: { ...mobile, channel } },
+    { name: "site-desktop", testDir: "e2e/site", timeout: 90_000, use: { ...devices["Desktop Edge"], ...desktop, channel, actionTimeout: 15_000 } },
+    { name: "site-mobile", testDir: "e2e/site", timeout: 90_000, use: { ...mobile, channel, actionTimeout: 15_000 } },
   ],
   webServer: onlySite ? [] : [
     {

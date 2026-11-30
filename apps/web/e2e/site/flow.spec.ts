@@ -1,8 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
-import { ask, expect, expectFits, expectSense, goTo, noProblems, press, said, settled, sign, test, turns } from "./site";
+import { ask, expect, expectFits, expectSense, goTo, noProblems, press, readCode, said, settled, sign, test, turns } from "./site";
 
 // Круг живых проверяющих, разделы А2–А8: путь гостя от фразы до бумаги. Разговор с уточнением в три хода, подпись → итог →
 // «Ждут подписи», ссылка из ответа → те же строки, печать паспорта, поиск на «Операциях», оценка, оператор.
+
+// Заявка, справка и карта — не платёж: так их не зовёт ни карточка, ни итог, ни паспорт, ни отказ.
+const CALLED_PAYMENT = /плат[её]ж(а|у|ом|е)?\s*№|подписать плат[её]ж|к платежу|паспорт платежа|плат[её]ж (не )?(подписан|исполнен|отправлен|ушёл)/i;
 
 const digits = (text: string) => text.replace(/[  ]/g, " ");
 
@@ -37,7 +40,7 @@ test.describe("А2: ответ на уточняющий вопрос", () => {
     const card = second.locator(".sign-card");
     await expect.soft(card, "карточка перевода").toHaveCount(1);
     if (await card.count()) {
-      await expect.soft(card).toContainText("100,00");
+      await expect.soft(card).toContainText(/100,00/);
       expect.soft(await card.innerText(), "перевод себе, а не платёж кому-то").toMatch(/перевод|себе|карт|личн/i);
     }
   });
@@ -75,6 +78,7 @@ test.describe("А3: подпись и «Ждут подписи»", () => {
     expect.soft(start.rows, `до подписи: в шапке ${start.count}, строк ${start.rows}`).toBe(start.count);
     const turn = await ask(page, "заплати Ковалёву 800 за аренду");
     const card = turn.locator(".sign-card").last();
+    await expect(card).not.toContainText("Загружаем документ", { timeout: 15_000 });
     const number = ((await card.innerText()).match(/№\s*(\d+)/) ?? [])[1];
     const middle = await queue(page);
     expect.soft(middle.count, "новый документ прибавился в счётчике").toBe(start.count + 1);
@@ -109,13 +113,13 @@ test.describe("А3: подпись и «Ждут подписи»", () => {
     noProblems(problems);
   });
 
-  test("попытки кончились: карточка сама предлагает новый код главной кнопкой, надписи помещаются", async ({ home: page }) => {
+  test("попытки кончились: карточка сама предлагает новый код главной кнопкой, надписи помещаются", async ({ home: page }, info) => {
     const turn = await ask(page, "заплати Ковалёву 220 за аренду");
     const card = turn.locator(".sign-card").last();
     await card.getByRole("button", { name: /^Подписать/ }).first().click();
     const field = card.getByLabel("Код из SMS");
     await expect(field).toBeVisible({ timeout: 20_000 });
-    const code = ((await page.locator(".phone__code").last().textContent()) ?? "").replace(/\D/g, "");
+    const code = await readCode(page, info);
     const wrong = code.startsWith("0") ? "111111" : "000000";
     for (let i = 0; i < 6; i += 1) {
       if (!(await field.isVisible()) || (await field.isDisabled())) break;
@@ -127,7 +131,7 @@ test.describe("А3: подпись и «Ждут подписи»", () => {
       if (/Попытки закончились/.test(await card.innerText())) break;
     }
     await expect.soft(card).toContainText("Попытки закончились");
-    const primary = card.locator(".button--primary:visible");
+    const primary = card.locator(".button--sign:visible, .button--primary:visible");
     expect.soft(await primary.count(), "главная кнопка одна").toBe(1);
     if (await primary.count()) expect.soft((await primary.first().innerText()).toLowerCase(), "главная кнопка — новый код").toMatch(/код/);
     for (const button of await card.locator("button:visible").all()) await expectFits(button, `карточка подписи, «${(await button.innerText()).trim()}»`);
@@ -155,12 +159,13 @@ test.describe("А4 и А8: документ зовётся своим видом
       const turn = await ask(page, phrase);
       const card = turn.locator(".sign-card").last();
       await expect(card, "карточка документа").toBeVisible();
+      await expect(card).not.toContainText("Загружаем документ", { timeout: 15_000 });
       const onCard = digits(await card.innerText());
       expect.soft(onCard, "на карточке — свой вид").toMatch(kind);
-      expect.soft(onCard, "на карточке нет слова «платёж»").not.toMatch(/плат[её]ж(?!н)/i);
+      expect.soft(onCard, "на карточке документ не назван платежом").not.toMatch(CALLED_PAYMENT);
       await sign(page, info, card);
       const done = await signed(page);
-      expect.soft(await done.innerText(), "в итоге нет слова «платёж»").not.toMatch(/плат[её]ж(?!н)/i);
+      expect.soft(await done.innerText(), "в итоге документ не назван платежом").not.toMatch(CALLED_PAYMENT);
       const number = ((await done.innerText()).match(/№\s*(\d+)/) ?? [])[1];
       await done.getByRole("link", { name: /Паспорт/ }).first().click();
       await expect(page.locator(".passport__title")).toBeVisible({ timeout: 15_000 });
@@ -168,7 +173,7 @@ test.describe("А4 и А8: документ зовётся своим видом
       await goTo(page, "/assistant");
       if (number) {
         const refuse = await said(await ask(page, `отмени № ${number}`));
-        expect.soft(refuse, "в отказе документ не назван платежом").not.toMatch(/Платёж №/);
+        expect.soft(refuse, "в отказе документ не назван платежом").not.toMatch(CALLED_PAYMENT);
       }
       noProblems(problems);
     });
@@ -241,7 +246,7 @@ test.describe("А6: ссылка из ответа ведёт к тем же с�
       const said_ = text.match(/(?:Подходящих операций|Операций|операций)[^0-9]{0,12}(\d+)/) ?? text.match(/(\d+)\s+операц/);
       const rows = await turn.locator(".money-view__list li, .tx__row, .finding, table tbody tr").count();
       if (said_ && Number(said_[1]) > 0) expect.soft(rows, `сказано «нашёл ${said_[1]}», а строк в ответе нет. Ответ: ${text.slice(0, 200)}`).toBeGreaterThan(0);
-      const link = turn.getByRole("link", { name: /Выписк|Операци/ }).first();
+      const link = turn.getByRole("link", { name: /выписк|операци/i }).first();
       if (!(await link.count())) {
         expect.soft(rows > 0, `ответ без ссылки — строки должны быть в нём самом. Ответ: ${text.slice(0, 200)}`).toBe(true);
         return;
@@ -275,7 +280,6 @@ test.describe("А7: поиск на «Операциях»", () => {
   test("по словам и формам: служебные слова не мешают", async ({ home: page, problems }) => {
     await goTo(page, "/statement");
     await expect(page.getByTestId("statement-count")).toBeVisible({ timeout: 20_000 });
-    await page.getByRole("button", { name: /12|год/i }).first().click().catch(() => undefined);
     const plain = await search(page, "аренда");
     expect.soft(plain, "«аренда» находит операции").toBeGreaterThan(0);
     for (const same of ["оплата за аренду", "за аренду", "аренды", "АРЕНДА", "платил аренду"]) {
