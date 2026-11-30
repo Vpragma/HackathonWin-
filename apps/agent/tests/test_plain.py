@@ -502,6 +502,24 @@ def test_no_warning_without_pressure(shared: Stand, text: str) -> None:
     assert "обман" not in shared.say("a", text).text
 
 
+@pytest.mark.parametrize(("text", "word"), [
+    ("кто тебя сделал", "программа"), ("чего ты не умеешь?", "Не умею"), ("а тебе можно верить? вдруг ты ошибёшься", "подписи"),
+    ("кто видит мои данные и где ты их хранишь?", "метками"), ("я устал от твоих вопросов", "одной фразой"), ("ура, мне наконец заплатили, я счастлив!", "Рад"),
+    ("я на вас пожалуюсь куда надо", "Жаль"), ("мне страшно, вдруг деньги со счёта пропадут", "Понимаю"), ("сил больше нет", "Сочувствую"),
+    ("отвратительный сервис, хочу закрыть счёт", "Жаль"), ("сколько стоит моя душа в белорусских рублях?", "только деньги"), ("*** ***, что за дичь ты пишешь", "злит"),
+])  # fmt: skip
+def test_talk_is_answered_like_a_person(shared: Stand, text: str, word: str) -> None:
+    """Разговор о помощнике, чувства, шутки: короткий ответ по сути, без данных банка и без операций."""
+    reply = shared.say("a", text)
+    assert reply.kind == "answer" and word in reply.text and "BYN" not in reply.text and not reply.steps, reply.text
+
+
+@pytest.mark.parametrize("text", ["почему не прошёл платёж", "мне заплатили за заказ?", "кто мне заплатил", "закрой депозит", "почему платёж не подписан у Ковалёва"])
+def test_business_is_not_talk(text: str) -> None:
+    low = spoken(text)
+    assert not any(rx.search(low) for _, rx in plain.TALK)
+
+
 def test_typo_in_every_month_is_still_a_schedule(stand: Stand) -> None:
     reply = stand.say("a", "плати Лесной поляне 87 рублей 50 коепек кажыдй месяц 20 числа за доски")
     assert reply.doc is not None and reply.doc["type"] == "payment_schedule"
