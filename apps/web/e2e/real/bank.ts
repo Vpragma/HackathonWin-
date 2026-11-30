@@ -111,9 +111,10 @@ export async function goTo(page: Page, path: string): Promise<void> {
   }, path);
 }
 
-/** Главный экран: остаток, «Ждут подписи», ближайшие платежи. */
+/** «Обзор» банка: остаток, «Ждут подписи», ближайшие платежи (главный экран — помощник). */
 export async function openBank(page: Page, _info?: TestInfo): Promise<void> {
-  await openSection(page, "Главная");
+  await goTo(page, "/bank");
+  await expect(page.locator(".bank4")).toBeVisible();
 }
 
 /**

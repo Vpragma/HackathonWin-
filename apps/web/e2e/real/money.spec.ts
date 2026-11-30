@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { ask, isMobile, login, openAssistant, readCode, resetBank, snap } from "./bank";
+import { ask, isMobile, login, openAssistant, openBank, readCode, resetBank, snap } from "./bank";
 
 // «Деньги под контролем» (docs/10) на настоящих банке А и помощнике: восемь фраз показа в чате и четыре экрана.
 // Снимки — в work/screens/solo/money. Проверяется то, что обещано жюри: график совпадает с таблицей, столбец
@@ -178,7 +178,8 @@ test("экраны: выписка с отбором и файлом, карты
   // четыре экрана и разговор подряд: на телефоне (касания, прокрутка) не укладывается в общую минуту
   test.setTimeout(150_000);
   await login(page, info);
-  // Главный экран знает о кредите: ближайший платёж стоит в одной ленте с обязательными платежами.
+  // «Обзор» знает о кредите: ближайший платёж стоит в одной ленте с обязательными платежами.
+  await openBank(page, info);
   if (!isMobile(info)) await expect(page.getByRole("region", { name: "Ближайшие платежи" })).toContainText("Платёж по кредиту");
   await page.goto("/statement");
   await expect(page.getByTestId("statement-count")).toBeVisible();
