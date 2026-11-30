@@ -507,13 +507,16 @@ STRICT_PAY_RE = re.compile(
 )
 
 
+WANT_PAY_RE = re.compile(r"(?<![а-я])(?:хочу|хотел\w*|нужно|надо|хачу|трэба)\s+(?:[^\s.!?]+\s+){0,5}?(?:(?:за|о)?платить|перевести|отправить|перечислить|скинуть|кинуть|заплациць|перавесци)(?![а-я])")
+
+
 def about_payment(text: str) -> str | None:
     """Спрашивают о платеже, а не просят его: «enough» — хватит ли, «worth» — стоит ли, «paid» — платил ли уже. Иначе None.
     Прямая команда рядом («заплати 100, хватит?») — просьба."""
     low = spoken(text)
     if STRICT_PAY_RE.search(low):
         return None
-    if PAID_ASK_RE.search(low):
+    if PAID_ASK_RE.search(low) and not WANT_PAY_RE.search(low):  # «я ему уже перевёл 100, хочу ещё 200 перевести, можно?» — просьба
         return "paid"
     if ENOUGH_ASK_RE.search(low):
         return "enough"

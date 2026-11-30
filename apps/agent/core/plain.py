@@ -429,7 +429,7 @@ async def _contradiction(run: Run, low: str) -> bool:
 
     ban = DONT_PAY_RE.search(low)
     amounts = intent.user_amounts(run.message)
-    if ban is None or len(amounts) != 1 or not intent.STRICT_PAY_RE.search(DONT_PAY_RE.sub(" ", low)) or re.search(r"(?<![а-я])(?:сам|без\s+меня|пока|без\s+(?:моего|моей|спроса))", low[ban.start() :]):
+    if ban is None or len(amounts) != 1 or not intent.STRICT_PAY_RE.search(DONT_PAY_RE.sub(" ", low)) or re.search(r"(?<![а-я])(?:сам|без\s|пока|сразу|сегодня|до\s|раньше|дважды|два\s+раза|повторно|больше|лишн)", low[ban.start() :]):
         return False
     try:
         found = {c.id: c for m in payees.mentions(run.message, await payees.book(run)) for c in m.cps}

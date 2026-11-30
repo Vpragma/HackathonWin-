@@ -60,7 +60,7 @@ def test_question_about_a_payment_prepares_nothing(shared: Stand, bank: str, tex
 
 @pytest.mark.parametrize("text", [
     "заплати ковалёву 100 за аренду, если хватит денег", "хочу перевести ковалёву 300 за аренду", "хватит болтать, переведи ковалёву 100 за аренду", "заплачу ковалёву 100 за аренду",
-    "можно ли перевести ковалёву 100 за аренду?", "мне надо ковалёву 100 за аренду", "нужно заплатить ковалёву 101 рубль за аренду",
+    "можно ли перевести ковалёву 100 за аренду?", "мне надо ковалёву 100 за аренду", "я ковалёву уже перевёл 100, хочу ещё 200 перевести, можно?", "нужно заплатить ковалёву 101 рубль за аренду",
 ])  # fmt: skip
 def test_request_stays_a_request(text: str) -> None:
     assert intent.about_payment(text) is None
@@ -263,3 +263,20 @@ def test_forecast_shows_every_term(shared: Stand) -> None:
 ])  # fmt: skip
 def test_grammar_of_the_purpose(raw: str, good: str) -> None:
     assert purposes.grammar(raw) == good
+
+
+@pytest.mark.parametrize("text", [
+    "подготовь платёж ковалёву 100 за аренду, но не плати без меня", "заплати ковалёву 101 за аренду, не отправляй без подписи", "заплати ковалёву 102 за аренду, не переводи пока",
+])  # fmt: skip
+def test_condition_is_not_a_contradiction(stand: Stand, text: str) -> None:
+    from apps.agent.core import plain
+
+    reply = stand.say("a", text)
+    assert "и не платить" not in reply.text, reply.text
+    assert plain.DONT_PAY_RE.search(plain.S(text))
+
+
+def test_rule_about_the_balance_is_not_a_calculation(shared: Stand) -> None:
+    reply = shared.say("a", "если после платежа ковалёву останется меньше 500, предупреди меня")
+    assert reply.doc is None or reply.doc["type"] == "assistant_rule", reply.text
+    assert "спишется" not in reply.text, reply.text

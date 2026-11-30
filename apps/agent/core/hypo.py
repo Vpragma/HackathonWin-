@@ -51,6 +51,8 @@ async def answer(run: Run, low: str) -> bool:
     offer = bool(OFFER_ASK_RE.search(low)) and bool(DEPOSIT_TALK_RE.search(low))
     maybe = bool(IF_RE.search(low)) and bool(HOW_MUCH_RE.search(low)) and not intent.HYPO_DO_RE.search(low)
     asks = intent.about_payment(low)
+    if asks is not None and run.allowed_drafts - intent.FEE_CLOSED:
+        asks = None  # «если после платежа останется меньше 500, предупреди» — правило, а не расчёт
     if asks == "paid" and await _paid_before(run):
         return True
     hypo = fee or offer or maybe or asks in ("enough", "worth") or bool(intent.HYPO_RE.search(low))
