@@ -481,3 +481,27 @@
   .passport__payment .passport__accounts { grid-template-columns: 1fr 1fr; }
   .passport__rows .passport__row { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 0 24px; }
 }
+
+/* клавиатура открыта: документ сжат до корешка, но сумма, кому, за что, слово Писаря, код и кнопка — на экране */
+@media (max-width: 1023px) {
+  :root[data-keyboard="true"] .leaf[data-coding] .p7-head { padding-top: 5px; padding-bottom: 5px; }
+  :root[data-keyboard="true"] .leaf[data-coding] .p7-head__sub,
+  :root[data-keyboard="true"] .leaf[data-coding] .p7-amount .p7-label,
+  :root[data-keyboard="true"] .leaf[data-coding] .lf-sub,
+  :root[data-keyboard="true"] .leaf[data-coding] .fields dt,
+  :root[data-keyboard="true"] .leaf[data-coding] .code-entry > .sign-card__secondary { display: none; }
+  :root[data-keyboard="true"] .leaf[data-coding] .p7-amount { padding-top: 8px; padding-bottom: 6px; }
+  :root[data-keyboard="true"] .leaf[data-coding] .p7-amount__n { --fs: min(46px, calc((100cqi - 44px) / var(--k))); }
+  :root[data-keyboard="true"] .leaf[data-coding] .fields__row { padding-top: 4px; padding-bottom: 5px; }
+  :root[data-keyboard="true"] .leaf[data-coding] .fields__row--main dd { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: var(--p7-17); }
+  :root[data-keyboard="true"] .leaf[data-coding] .fields__row--main .lf-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :root[data-keyboard="true"] .leaf[data-coding] .sign-card__acc { flex: none; }
+  :root[data-keyboard="true"] .leaf[data-coding] .fields__row--wide dd { font-size: var(--p7-15); }
+  :root[data-keyboard="true"] .leaf[data-coding] .lf-say { padding-top: 4px; font-size: var(--p7-15); }
+  :root[data-keyboard="true"] .leaf[data-coding] .lf-codehead { padding-top: 2px; }
+  :root[data-keyboard="true"] .leaf[data-coding] .code-entry__label { font-size: var(--p7-17); }
+  :root[data-keyboard="true"] .leaf[data-coding] .lf-codeline { padding-top: 0; padding-bottom: 12px; }
+  :root[data-keyboard="true"] .leaf[data-coding] .code-cells__cell { height: 44px; line-height: 42px; font-size: 28px; }
+  :root[data-keyboard="true"] .leaf[data-coding] .code-entry > .button--sign { min-height: 52px; }
+  :root[data-keyboard="true"] .app4:has(.code-entry) > .mtop { display: none; }
+}
