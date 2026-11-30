@@ -4,14 +4,27 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
+from decimal import Decimal
 
 from pydantic import Field
 
 from apps.agent import texts
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
-from apps.agent.tools.wave2.common import Z, money, pick_account, set_view, sum_money, target_date, wlabel, wt
+from apps.agent.tools.wave2.common import (
+    NEW_YEAR_RE,
+    Z,
+    money,
+    named_target,
+    pick_account,
+    set_view,
+    sum_money,
+    target_date,
+    wlabel,
+    wt,
+)
 from apps.common.agent_response import Assumption
 from apps.common.money import Currency, format_date, q
 from apps.common.operations import RiskClass
@@ -38,9 +51,31 @@ def _schedule_dates(next_date: date | None, kind: str, until: date) -> list[date
     return out
 
 
+SPEND_RE = re.compile(
+    r"(?:сколько|скока|кольки)\s+(?:\S+\s+){0,4}?(?:потрачу|истрачу|уйдет|уходит|потратится|придется|спишут|выйдет|патрачу|пойдзе)"
+)
+ENOUGH_RE = re.compile(r"(?<![а-я])(?:хватит|хватает|хопиць|дотяну|протяну|уложусь|не\s+уйду|дотянуть|достаточно)")
+HABIT = frozenset({"other", "rent", "bank_fee"})  # налоги, зарплата и поставщики — из календаря и счетов
+
+
+async def _habit(ctx: OpContext, account_id: str, planned: set, days: int) -> tuple[Decimal, str | None]:
+    """Привычные траты на `days` дней вперёд: среднее за три полных месяца по покупкам, аренде и комиссиям. Что стоит на
+    автоплатеже, уже учтено расписанием."""
+    month = ctx.today.replace(day=1)
+    start = month
+    for _ in range(3):
+        start = (start - timedelta(days=1)).replace(day=1)
+    last = month - timedelta(days=1)
+    rows, ev = await ctx.gw.tracked("list_transactions", account_id, start, last, direction="debit", limit=1000)
+    total = sum_money(t.amount for t in rows if (t.category or "other") in HABIT and t.counterparty_id not in planned)
+    return q(total * days / max((month - start).days, 1)), ev
+
+
 async def forecast_balance(ctx: OpContext, args: ForecastBalanceInput) -> OpResult:
     result = OpResult(summary_key="answer")
-    until = target_date(args.period, args.until, ctx.today)
+    said = (ctx.session.message or "").lower().replace("ё", "е").replace("і", "и")
+    own = named_target(ctx.session.message, ctx.today)
+    until = own or target_date(args.period, args.until, ctx.today)  # «до Нового года» — словами человека, а не модели
     horizon = ctx.today + timedelta(days=FORECAST_MAX_DAYS)
     if until > horizon:
         # дальше года прогноз по двум неделям эквайринга — выдумка: считаем на год и говорим об этом прямо
@@ -71,6 +106,11 @@ async def forecast_balance(ctx: OpContext, args: ForecastBalanceInput) -> OpResu
     days_ahead = max((until - ctx.today).days, 0)
     acquiring = q(per_day * days_ahead)
     forecast = bal.available + income + acquiring - duties - to_pay - planned
+    # «сколько я потрачу», «хватит ли до Нового года» — привычные траты тоже в счёт: в среднем за три полных месяца
+    habit, ev_hab = Z, None
+    if SPEND_RE.search(said) or days_ahead >= 20:
+        habit, ev_hab = await _habit(ctx, acc.id, {s.counterparty_id for s in schedules}, days_ahead)
+        forecast = q(forecast - habit)
 
     f_av = ctx.facts.money(texts.label("available_on", account=acc.title), bal.available, step=step, event=ev_bal)
     f_inc = ctx.facts.money(wlabel("expected_income"), income, step=step, event=ev_out)
@@ -81,14 +121,18 @@ async def forecast_balance(ctx: OpContext, args: ForecastBalanceInput) -> OpResu
     f_per = ctx.facts.money(wlabel("acquiring_per_day"), per_day, step=step, event=ev_acq, source="calc")
     f_acq = ctx.facts.money(wlabel("expected_acquiring"), acquiring, step=step, event=ev_acq, source="calc",
                             derived_from=[f_per.id], formula=f"{f_per.id} × {days_ahead}")  # fmt: skip
+    parts = [f_av.id, f_inc.id, f_acq.id, f_obl.id, f_inv.id, f_sch.id]
+    formula = f"{f_av.id} + {f_inc.id} + {f_acq.id} − {f_obl.id} − {f_inv.id} − {f_sch.id}"
+    if habit:
+        f_hab = ctx.facts.money(wlabel("expected_habit"), habit, step=step, event=ev_hab, source="calc")
+        parts, formula = [*parts, f_hab.id], f"{formula} − {f_hab.id}"
     f_res = ctx.facts.money(wlabel("forecast_balance"), forecast, step=step, event=None, source="calc",
-                            derived_from=[f_av.id, f_inc.id, f_acq.id, f_obl.id, f_inv.id, f_sch.id],
-                            formula=(f"{f_av.id} + {f_inc.id} + {f_acq.id} − {f_obl.id} − {f_inv.id} "
-                                     f"− {f_sch.id}"))  # fmt: skip
+                            derived_from=parts, formula=formula)  # fmt: skip
     result.fact_ids += [f_res.id, f_date.id, f_av.id, f_inc.id, f_acq.id, f_obl.id, f_inv.id, f_sch.id, f_per.id]
-    set_view(ctx, result, f_res.id, [f_av.id, f_inc.id, f_acq.id, f_obl.id, f_inv.id, f_sch.id], f_res.id,
-             (ctx.today, until))  # fmt: skip
+    set_view(ctx, result, f_res.id, parts, f_res.id, (ctx.today, until))
     phrase = args.period or (format_date(args.until) if args.until else wt("phrases.until_month_end"))
+    if own and NEW_YEAR_RE.search(said):
+        phrase = wt("phrases.until_new_year")
     period_text = texts.t("assumptions.period", phrase=phrase, date_from=format_date(ctx.today),
                           date_to=format_date(until))  # fmt: skip
     result.assumptions.append(Assumption(kind="period", text=period_text))
@@ -101,6 +145,20 @@ async def forecast_balance(ctx: OpContext, args: ForecastBalanceInput) -> OpResu
         result.summary_lines.append(wt("steps.forecast_negative", date=format_date(until), shortfall=short))
     result.brief = texts.t("operations.forecast_balance.brief", date=format_date(until), amount=money(forecast))
     result.summary_lines.insert(0, result.brief)
+    if SPEND_RE.search(said):
+        spend = q(duties + to_pay + planned + habit)
+        ctx.facts.money(wlabel("expected_spend"), spend, step=step, event=None, source="calc")
+        result.summary_lines.insert(1, wt("steps.forecast_spend", date=format_date(until), total=money(spend),
+                                          obligations=money(duties), invoices=money(to_pay), schedules=money(planned),
+                                          habit=money(habit)))  # fmt: skip
+    if ENOUGH_RE.search(said):
+        # первая строка — ответ на вопрос «хватит ли»
+        if forecast >= Z:
+            result.summary_lines[0] = wt("steps.forecast_ok", date=format_date(until), amount=money(forecast))
+        else:
+            short = money(-forecast)
+            result.summary_lines[0] = wt("steps.forecast_short", date=format_date(until), shortfall=short)
+        result.brief = result.summary_lines[0]
     result.data_for_model = {"date": until.isoformat(), "forecast": f"{forecast:.2f}",
                              "available": f"{bal.available:.2f}", "expected_income": f"{income:.2f}",
                              "obligations": f"{duties:.2f}", "invoices_to_pay": f"{to_pay:.2f}",

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 from decimal import Decimal
 from functools import lru_cache
@@ -462,6 +463,31 @@ def sum_money(values: Any) -> Decimal:
     return q(sum(values, Z))
 
 
+NEW_YEAR_RE = re.compile(r"(?<![а-я])(?:нов(?:ого|ый|ому|ага|ы)\s+год|нг(?![а-я]))")
+
+
+def _month_end(low: str, today: date) -> date | None:
+    """«в декабре», «до конца января», «за декабрь» — последний день этого месяца, ближайшего с сегодняшнего."""
+    import calendar
+
+    from apps.agent.tools.periods import BY_MONTH_STEMS, MONTH_STEMS
+
+    for stems in (MONTH_STEMS, BY_MONTH_STEMS):
+        for i, stem in enumerate(stems, start=1):
+            if re.search(r"(?<![а-я])" + (r"ма[еяй](?![а-я])" if stem == "ма" else stem + r"[а-я]{0,4}(?![а-я])"), low):
+                year = today.year if i >= today.month else today.year + 1
+                return date(year, i, calendar.monthrange(year, i)[1])
+    return None
+
+
+def named_target(message: str | None, today: date) -> date | None:
+    """Дата «до когда», которую назвал сам человек: «до Нового года», «в декабре». Не назвал — None."""
+    low = (message or "").lower().replace("ё", "е").replace("і", "и").replace("ў", "у")
+    if NEW_YEAR_RE.search(low):
+        return date(today.year, 12, 31)
+    return _month_end(low, today)
+
+
 def target_date(phrase: str | None, explicit: date | None, today: date) -> date:
     """Дата «до когда»: названная, «до конца месяца» (по умолчанию), «до пятницы», «до конца недели/года»."""
     import calendar
@@ -479,8 +505,10 @@ def target_date(phrase: str | None, explicit: date | None, today: date) -> date:
     m = re.search(r"конца\s+(\d{4})\s*(?:года|г\b)", low)
     if m:
         return date(int(m.group(1)), 12, 31)
-    if "конца года" in low:
+    if "конца года" in low or NEW_YEAR_RE.search(low):
         return date(today.year, 12, 31)
+    if (month := _month_end(low, today)) is not None:
+        return month
     m = re.search(r"через\s+(\d{1,3})\s+д", low)
     if m:
         return today + timedelta(days=int(m.group(1)))
