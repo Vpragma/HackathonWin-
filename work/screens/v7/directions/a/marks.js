@@ -7,13 +7,14 @@
     : { name: "Банк Вежа", in: "Банке Вежа", d: TOWER, box: [26, 18, 76, 98] };
 
   /* Перо Писаря: знак из набора, со щелью и отверстием. */
-  const pen = (cls) => `<svg class="${cls || "pen"}" viewBox="30 26 62 74" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M88 30c-22 4-40 20-48 44l-6 22 22-6c24-8 40-26 44-48z" transform="translate(-6 0)"/><path d="M34 90l27-27" stroke="var(--under)" stroke-width="5" stroke-linecap="round"/><circle cx="64" cy="60" r="5.500" fill="var(--under)"/></svg>`;
+  const pen = (cls) => `<svg class="${cls || "pen"}" viewBox="25 25 62 74" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M88 30c-22 4-40 20-48 44l-6 22 22-6c24-8 40-26 44-48z" transform="translate(-6 0)"/><path d="M34 90l27-27" stroke="var(--under)" stroke-width="5" stroke-linecap="round"/><circle cx="64" cy="60" r="5.500" fill="var(--under)"/></svg>`;
 
   const bankMark = (cls) => { const b = bank(); return `<svg class="${cls}" viewBox="${b.box.join(" ")}" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${b.d}"/></svg>`; };
 
   /* Водяной знак: линейная гравюра. Тонкие волны по всему полю, внутри силуэта банка волны толще. */
   function engraving(w, h, opts) {
     const b = bank(), o = Object.assign({ x: w - 190, y: -14, size: 190, step: 3.6 }, opts || {});
+    o.x = Math.min(o.x, w - 0.86 * o.size * b.box[2] / b.box[3]);
     const line = (y) => {
       let d = `M-10 ${y.toFixed(1)}`;
       for (let x = 0; x <= w + 40; x += 20) d += ` Q${x - 5} ${(y + 4 * Math.sin((x + y * 2.1) / 46)).toFixed(1)} ${x} ${(y + 4 * Math.sin((x + 20 + y * 2.1) / 46)).toFixed(1)}`;

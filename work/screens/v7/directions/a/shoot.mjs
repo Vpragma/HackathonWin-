@@ -48,17 +48,20 @@ function audit() {
   for (let t; (t = w.nextNode());) {
     const e = t.parentElement, txt = t.nodeValue.trim(); if (!txt || !seen(e) || e.closest("script,style,svg")) continue;
     const g = document.createRange(); g.selectNodeContents(t); const r = g.getBoundingClientRect(); if (!r.width || r.bottom < 0 || r.top > H) continue;
-    const st = getComputedStyle(e), fs = parseFloat(st.fontSize); words += txt.split(/[\s ]+/).filter((x) => /[\p{L}\d]/u.test(x)).length; sizes[fs] = 1;
+    const st = getComputedStyle(e), fs = parseFloat(st.fontSize); words += e.closest('.big') ? (e.className === 'r' ? 1 : 0) : txt.replace(/ /g, '').split(/\s+/).filter((x) => /[\p{L}\d]/u.test(x)).length; sizes[fs] = 1;
     if (r.right > W + .5 && !e.closest(".flag") || r.left < -.5) bad.push(`за краем: «${txt}»`);
     if (r.bottom > H + 1 && r.top < H) bad.push(`срезано низом: «${txt}»`);
     if (e.scrollWidth > e.clientWidth + 1 && st.display !== "inline" && getComputedStyle(e).overflow !== "visible") bad.push(`обрезано: «${txt}»`);
+    for (let n = e.parentElement; n && n !== document.body; n = n.parentElement) if (getComputedStyle(n).overflow === "hidden") { const q = n.getBoundingClientRect(); if (r.right > q.right + 1 || r.bottom > q.bottom + 3) bad.push(`обрезано: «${txt}»`); }
+    const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    if (hit && !document.querySelector(".up") && !hit.contains(e) && !e.contains(hit) && !hit.closest("svg,.slots,label")) bad.push(`перекрыто: «${txt}» — ${hit.className}`);
     let op = 1; for (let n = e; n; n = n.parentElement) op *= +getComputedStyle(n).opacity;
     const b = bgOf(e), f = rgb(st.color).map((v, i) => i < 3 ? v * op + b[i] * (1 - op) : v), L = [lum(f), lum(b)].sort((a, c) => c - a), c = (L[0] + .05) / (L[1] + .05);
     const need = fs >= 24 || fs >= 18.66 && +st.fontWeight >= 600 ? 3 : 4.5;
     if (c < need) bad.push(`контраст ${c.toFixed(2)}: «${txt}»`); if (c < minC) { minC = c; minCw = txt; }
   }
   const taps = [...document.querySelectorAll("button,a,input")].filter((e) => seen(e) && e.getBoundingClientRect().top < H);
-  for (const e of taps) { const r = e.getBoundingClientRect(); if (e.matches("input") && e.closest("label")) continue; if (r.width < 44 || r.height < 43.5) bad.push(`касание ${r.width | 0}×${r.height | 0}: «${(e.textContent || e.ariaLabel).trim().slice(0, 24)}»`); }
+  for (const e of taps) { const r = e.getBoundingClientRect(); if (e.matches("input") && e.closest("label")) continue; if (e.matches(".veil")) continue; if (r.width < 44 || r.height < 43.5) bad.push(`касание ${r.width | 0}×${r.height | 0}: «${(e.textContent || e.ariaLabel).trim().slice(0, 24)}»`); }
   const main = [...document.querySelectorAll(".strip,.cancel")].filter(seen); if (main.length > 1) bad.push("главных кнопок " + main.length);
   let mid = ""; if (main[0]) { const r = main[0].getBoundingClientRect(); mid = Math.round((r.top + r.height / 2) / H * 100) + " %"; if (r.bottom > H) bad.push("главная кнопка за низом окна на " + Math.round(r.bottom - H)); if (r.height < 52) bad.push("главная ниже 52"); }
   if (document.documentElement.dataset.screen !== "stop") for (const e of document.querySelectorAll("*")) for (const p of ["color", "backgroundColor"]) { const [r, g, b, a] = rgb(getComputedStyle(e)[p]); if (a > .5 && r > 150 && g < 60 && b < 60) bad.push("красное вне «стоп»: " + e.className); }

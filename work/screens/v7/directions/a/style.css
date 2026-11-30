@@ -10,10 +10,10 @@
 /* Три руки на одном листе: печать банка — Plex, рука Писаря — курсив Literata, ваша рука — чернила (--ink). */
 :root{--ink:#1E46B8;--on-ink:#fff;--red:#B3261E;--stop:#B3261E;--pale:#FFE3E0;--plus:#15713F}
 :root[data-bank=brama]{--ink:#94461B}
-:root[data-theme=light]{--desk:#D2DAE4;--on:#10151C;--on2:#48556A;--field:#fff;--field-line:transparent;
-  --paper:#fff;--text:#10151C;--text2:#55606E;--rule:#C9D1DB;--hard:#10151C;--alarm:#B3261E;--sh:0 1px 0 #fff inset,0 1px 2px rgb(16 21 28/.16),0 14px 34px rgb(16 21 28/.16)}
-:root[data-theme=dark]{--desk:#0D1016;--on:#EDF1F6;--on2:#97A1AE;--field:#1A1F28;--field-line:transparent;
-  --stop:#8F1C16;--paper:#E1E6ED;--text:#10151C;--text2:#4A5563;--rule:#BAC3CE;--hard:#10151C;--alarm:#FF8A7E;--sh:0 1px 0 rgb(255 255 255/.7) inset,0 18px 60px rgb(0 0 0/.7)}
+:root[data-theme=light]{--desk:#D2DAE4;--lamp:none;--on:#10151C;--on2:#48556A;--field:#fff;--field-line:transparent;
+  --paper:#fff;--text:#10151C;--text2:#55606E;--rule:#C9D1DB;--hard:#10151C;--hole:#8E9BAD;--sh:0 1px 0 #fff inset,0 1px 2px rgb(16 21 28/.16),0 14px 34px rgb(16 21 28/.16)}
+:root[data-theme=dark]{--desk:#0C0F15;--lamp:radial-gradient(120% 70% at 50% 34%,#232B38,transparent);--on:#EDF1F6;--on2:#97A1AE;--field:#1A1F28;--field-line:transparent;
+  --stop:#8F1C16;--paper:#E1E6ED;--text:#10151C;--text2:#4A5563;--rule:#BAC3CE;--hard:#10151C;--hole:#0C0F15;--sh:0 1px 0 rgb(255 255 255/.7) inset,0 18px 60px rgb(0 0 0/.7)}
 *{box-sizing:border-box;margin:0;padding:0}
 html{background:var(--desk);color:var(--on);-webkit-text-size-adjust:100%}
 body{font:400 17px/22px Plex,"Segoe UI",sans-serif;overflow-x:hidden}
@@ -25,18 +25,19 @@ ul,ol{list-style:none}
 .ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.700;stroke-linecap:round;stroke-linejoin:round;flex:none}
 
 /* Стол */
-.desk{--under:var(--desk);min-height:100dvh;display:grid;grid-template:"top" auto "say" auto "stage" 1fr "rest" auto "dock" auto/100%;background:var(--desk);padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.desk{--under:var(--desk);min-height:100dvh;display:grid;grid-template:"top" auto "say" auto "stage" 1fr "rest" auto "dock" auto/100%;background:var(--desk) var(--lamp);padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 .papers{display:none}
 .top{grid-area:top;display:flex;justify-content:space-between;align-items:center;padding:8px 16px 0 14px}
 .who{display:flex;align-items:center;gap:10px;height:44px;color:var(--on2);text-align:left}
 .who b{display:block;font-weight:600;font-size:15px;line-height:18px;color:var(--on)}
-.who small{display:block;line-height:17px}
+.who small{display:block;white-space:nowrap;line-height:17px}
 .who .pen{width:27px;height:32px;color:var(--on)}
 .who .ic{width:18px;height:18px;margin:15px 0 0 -8px}
 .who.back .ic{width:24px;height:24px;margin:0 -4px 0 -4px;color:var(--on)}
-.me{width:44px;height:44px;font-size:13px;font-weight:600;position:relative;z-index:0}
-.me::before{content:"";position:absolute;inset:5px;border-radius:50%;background:var(--field);z-index:-1}
-.say{grid-area:say;padding:10px 20px 18px}
+.me{flex:none;width:44px;height:44px;font-size:13px;font-weight:600;position:relative;z-index:0}
+.me::before{content:"";position:absolute;inset:5px;border-radius:50%;background:color-mix(in srgb,var(--on) 13%,transparent);z-index:-1}
+:root[data-theme=light] .me::before{background:#fff}
+.say{grid-area:say;padding:8px 20px 16px}
 .you{font-size:17px;line-height:22px;color:var(--on2);margin-bottom:8px}
 .pisar{font:italic 400 27px/32px Literata,Georgia,serif;letter-spacing:-.01em;text-wrap:balance}
 
@@ -46,14 +47,16 @@ ul,ol{list-style:none}
 .sheet{--under:var(--paper);position:relative;background:var(--paper);color:var(--text);border-radius:2px;box-shadow:var(--sh);display:flex;flex-direction:column}
 .sheet.front{flex:1;z-index:1}
 .lab,.sub{color:var(--text2)}
+.only-desk{display:none}
 .head{display:flex;justify-content:space-between;align-items:baseline;padding:13px 16px 12px;font-size:15px;line-height:20px;border-bottom:1px solid var(--rule)}
 .head b{font-weight:600}
 .date{color:var(--text2)}
-.amount{position:relative;overflow:hidden;padding:26px 16px 18px;flex:1;display:flex;flex-direction:column;justify-content:center;min-height:118px}
+.amount{position:relative;overflow:hidden;padding:18px 16px 16px;flex:1;display:flex;flex-direction:column;justify-content:center;min-height:112px}
 .big{position:relative;display:flex;align-items:baseline;font-weight:600;font-size:96px;line-height:84px;letter-spacing:-.045em;margin-left:-5px;white-space:nowrap}
 .big .k{font-size:.5em;letter-spacing:-.03em}
-[data-screen=home] .l3{font-size:124px;line-height:110px;margin-left:-7px}
+.l3{font-size:min(124px,31.800vw);line-height:104px;margin-left:-7px}
 .big .c{font-size:17px;letter-spacing:.02em;margin-left:8px;font-weight:500;color:var(--text2)}
+.words{display:none}
 .words{position:relative;font:italic 400 16px/22px Literata,serif;margin-top:8px}
 .engr{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:var(--ink)}
 .engr .thin{stroke-width:.5;opacity:.2}
@@ -63,10 +66,12 @@ ul,ol{list-style:none}
 .cell>*{display:block}
 .name{font-weight:600;font-size:22px;line-height:28px;letter-spacing:-.01em}
 .txt{font-size:17px;line-height:22px}
+.tick{position:absolute;right:16px;top:11px;width:21px;height:18px;fill:none;stroke:var(--text2);stroke-width:1.800;stroke-linecap:round;stroke-linejoin:round}
+.mnote{display:none}
 .two{display:grid;grid-template-columns:1fr 1.500fr}
 .two .cell+.cell{border-left:1px solid var(--rule)}
 .n{font-variant-numeric:tabular-nums}
-.place{display:grid;grid-template-columns:132px 1fr;min-height:104px}
+.place{display:grid;grid-template-columns:132px 1fr;min-height:96px}
 .by{padding:9px 0 8px 16px;display:flex;flex-direction:column}
 .by .lab,.line .lab{display:block}
 .hand{font:italic 400 22px/30px Literata,serif}
@@ -75,11 +80,11 @@ ul,ol{list-style:none}
 .rule{position:absolute;left:0;right:34px;bottom:28px;border-bottom:1.500px solid var(--hard)}
 /* Закладка «Вы»: ваша очередь. Одна на лист, торчит за край бумаги. */
 .flag{position:absolute;right:-12px;bottom:14px;height:30px;width:58px;background:var(--ink);color:var(--on-ink);font:600 15px/30px Plex,sans-serif;text-align:center;padding-left:8px;clip-path:polygon(14px 0,100% 0,100% 100%,14px 100%,0 50%)}
-.strip{display:block;width:100%;height:60px;background:var(--ink);color:var(--on-ink);font-weight:600;font-size:19px;border-radius:0 0 2px 2px;flex:none}
+.strip{display:block;width:100%;height:60px;background:var(--ink);color:var(--on-ink);font-weight:600;font-size:22px;letter-spacing:-.01em;border-radius:0 0 2px 2px;flex:none}
 .strip:active{filter:brightness(.9)}
 
 /* Поле ввода — строка со стола, начинается с тире, как и ваша реплика */
-.dock{grid-area:dock;margin:14px 12px 14px;height:52px;background:var(--field);border-radius:2px;display:flex;align-items:center;color:var(--on);--under:var(--field)}
+.dock{position:relative;z-index:2;grid-area:dock;margin:14px 12px 14px;height:52px;background:var(--field);border-radius:2px;display:flex;align-items:center;color:var(--on);--under:var(--field)}
 .dock label{flex:1;display:flex;gap:8px;min-width:0;height:100%;align-items:center}
 .dock input{flex:1;min-width:0;height:100%;outline:0;font-size:17px}
 .dock input::placeholder{color:var(--on2);opacity:1}
@@ -90,24 +95,26 @@ ul,ol{list-style:none}
 [data-screen=home] .pile,[data-screen=bank] .pile{padding-bottom:58px}
 .sheet.back{position:absolute;left:5px;right:5px;top:30px;bottom:0;transform:rotate(-.9deg);transform-origin:50% 100%}
 .peek{position:absolute;left:0;right:0;bottom:0;height:58px;display:flex;align-items:center;gap:10px;padding:2px 60px 0 14px;text-align:left;font-size:17px}
-.peek span:first-child{color:var(--text2);font-size:15px}
-.peek b{font-weight:500}
+.peek b{display:block;font-weight:500;line-height:21px}
+.peek small{display:block;color:var(--text2);line-height:17px}
 .peek em{font-style:normal;margin-left:auto;font-variant-numeric:tabular-nums}
 .peek .flag{bottom:14px}
-.rest{grid-area:rest;display:flex;justify-content:space-between;padding:16px 20px 0;font-size:17px;color:var(--on2)}
+.rest{position:relative;z-index:2;grid-area:rest;display:flex;justify-content:space-between;padding:16px 20px 0;font-size:17px;color:var(--on2)}
 .rest b{font-weight:500;color:var(--on)}
 
 /* Вопрос: пустая клетка и два имени под ней */
 .blank .cell{padding:13px 16px 15px}
-.gap{height:32px}
-.dots{position:relative;border-bottom:2px dotted var(--rule);margin:58px 0 8px}
+.gap{height:22px}
+.dots{position:relative;border-bottom:1.500px solid var(--hard);margin:auto 0 14px;text-align:right}
+.dots em{font:500 17px/30px Plex,sans-serif;color:var(--text2)}
+[data-screen=question] .pisar{font-size:42px;line-height:48px}
 .blank .amount{justify-content:flex-start;padding-top:12px}
 .blank .amount .lab{position:relative}
 .ask{box-shadow:inset 0 0 0 2px var(--ink)}
-.ask .slot{display:flex;align-items:center;height:48px}
+.ask .slot{display:flex;align-items:center;height:56px}
 .caret{width:2px;height:32px;background:var(--ink);animation:blink 1.1s steps(2,jump-none) infinite}
-.ask .flag{bottom:26px}
-.opts button{display:flex;flex-direction:column;justify-content:center;width:100%;min-height:76px;padding:0 16px;text-align:left;border-top:1px solid var(--rule)}
+.ask .flag{bottom:28px}
+.opts button{display:flex;flex-direction:column;justify-content:center;width:100%;min-height:84px;padding:0 16px;text-align:left;border-top:1px solid var(--rule)}
 .opts b{font-size:22px;line-height:28px;font-weight:600;letter-spacing:-.01em}
 .opts span{font-size:15px;color:var(--text2)}
 .fill{animation:none}
@@ -116,9 +123,10 @@ ul,ol{list-style:none}
 .stub{border-bottom:0;-webkit-mask:radial-gradient(circle at 6px 100%,#0000 2.500px,#000 3px) 0 0/12px 100%;mask:radial-gradient(circle at 6px 100%,#0000 2.500px,#000 3px) 0 0/12px 100%}
 .stub .to{padding:10px 16px 12px;border-top:1px solid var(--rule)}
 .stub .to .sub{display:block;font-size:15px}
-.stub{flex:1}
+.stub{flex:1;border-radius:2px 2px 0 0}
 [data-screen=sign] .stage{padding-bottom:16px}
-.sheet.codes{flex:none}
+.sheet.codes{flex:none;border-radius:0 0 2px 2px;box-shadow:0 24px 40px rgb(6 10 20/.22)}
+.codes::before{content:"";position:absolute;left:0;right:0;top:-1px;height:4px;background:radial-gradient(circle at 6px 0,var(--hole) 2.500px,transparent 3px) 0 0/12px 4px}
 .codebox{display:block;position:relative;padding:18px 16px 56px;flex:1}
 .codebox .title{font-size:22px;line-height:28px;font-weight:600}
 .till{float:right;line-height:28px;color:var(--text2)}
@@ -128,37 +136,39 @@ ul,ol{list-style:none}
 .slots input{position:absolute;inset:0;width:100%;opacity:0;font-size:38px}
 .slots .flag{right:-28px;bottom:-14px}
 .sign{position:absolute;left:30px;bottom:-24px;width:230px;height:94px;fill:none;stroke:var(--ink);stroke-width:2.600;stroke-linecap:round;stroke-linejoin:round}
-.stamp{position:absolute;right:6px;bottom:52px;width:158px;color:var(--ink);transform:rotate(-14deg);mix-blend-mode:multiply;opacity:.88}
+.stamp{position:absolute;right:4px;bottom:64px;width:158px;color:var(--ink);transform:rotate(-14deg);mix-blend-mode:multiply;opacity:.88}
 .stamp text{font:600 14px Plex,sans-serif;letter-spacing:.06em}
 
 /* Стоп: стол красный, лист перечёркнут. Красного больше нет нигде. */
 [data-screen=stop] .desk{background:var(--stop)}
 html[data-screen=stop]{background:var(--stop)}
-.alarm{grid-area:top;padding:26px 20px 18px;color:#fff}
+.alarm{grid-area:top;padding:22px 20px 18px;color:#fff}
 .alarm .pisar{font-size:22px;line-height:28px}
-.alarm h1{font-size:43px;line-height:48px;font-weight:600;letter-spacing:-.035em;margin:4px -8px 10px 0;white-space:nowrap}
-.lead{font-size:19px;line-height:25px;text-wrap:balance}
+.alarm h1{font-size:68px;line-height:64px;font-weight:600;letter-spacing:-.04em;margin:6px 0 14px -3px}
+.lead{font-size:17px;line-height:23px;text-wrap:balance}
 .why{margin-top:10px;font-size:15px;line-height:22px;color:var(--pale)}
-.dead .amount,.dead .cells,.dead .head{opacity:.72}
-.dead .amount{min-height:84px;padding:12px 16px 6px;justify-content:flex-start;flex:none}
-.dead .big{font-size:72px;line-height:72px}
-.dead .cells{border-bottom:0}.dead .cell{border-bottom:0}
+.dead .amount,.dead .cells,.dead .head{opacity:.88}
+.dead .amount{min-height:0;padding:12px 16px 8px;justify-content:flex-start;flex:none}
+.dead .big{font-size:48px;line-height:50px;margin-left:-2px}
+.dead .engr{display:none}
+.dead .amount+.cells{border-top:0}.dead .cells .lab{display:none}.dead .cells{border-bottom:0}.dead .cell{border-bottom:0}
 .marks{flex:1}
 .cross{position:absolute;inset:0;width:100%;height:100%}
 .cross path{stroke:var(--red);stroke-width:3;vector-effect:non-scaling-stroke}
-.stopstamp{position:absolute;z-index:2;left:50%;bottom:14px;width:330px;color:var(--red);transform:translateX(-50%) rotate(-6deg)}
+.stopstamp{position:absolute;z-index:2;left:50%;bottom:8px;width:334px;color:var(--red);transform:translateX(-50%) rotate(-6deg)}
 .stopstamp text{font:600 46px Plex,sans-serif}
-.act{grid-area:dock;padding:18px 12px 8px;display:grid;gap:8px;color:#fff}
-.cancel{height:60px;background:#fff;color:var(--red);font-weight:600;font-size:19px;border-radius:2px}
+.act{position:relative;z-index:2;grid-area:dock;padding:18px 12px 8px;display:grid;gap:8px;color:#fff}
+.cancel{height:60px;background:#fff;color:var(--red);font-weight:600;font-size:22px;letter-spacing:-.01em;border-radius:2px}
 .call{height:54px;box-shadow:inset 0 0 0 1.500px #fff;font-weight:500;border-radius:2px}
 .anyway{height:44px;margin-top:16px;font-size:15px;color:var(--pale)}
 
 /* Выписка */
 .stmt{overflow:visible}
-.l4{font-size:86px;line-height:76px}
+.l4{font-size:min(86px,22vw);line-height:76px}
+.l5{font-size:min(72px,18.400vw);line-height:64px}
 .stmt table{border-collapse:collapse;width:100%}
 .stmt td,.waitrow{vertical-align:top}
-.stmt td{padding:9px 0 9px;border-bottom:1px solid var(--rule);font-size:17px;line-height:22px}
+.stmt td{padding:15px 0 14px;border-bottom:1px solid var(--rule);font-size:17px;line-height:22px}
 .stmt tr:last-child td{border-bottom:0}
 .stmt .d{width:72px;padding-left:16px;color:var(--text2);font-size:15px}
 .stmt .w b,.waitrow .w b{display:block;font-weight:500}
@@ -168,6 +178,9 @@ html[data-screen=stop]{background:var(--stop)}
 .waitrow{position:relative;display:flex;width:100%;text-align:left;padding:11px 0;border:solid var(--rule);border-width:1px 0;line-height:22px}
 .waitrow .w{flex:1}.waitrow .s{padding-right:56px}
 .waitrow .flag{bottom:16px}
+
+[data-screen=home] .front,[data-screen=bank] .front{box-shadow:0 5px 14px rgb(6 10 20/.26)}
+.sheet.back{box-shadow:var(--sh)}
 
 /* Лист снизу */
 .up{position:fixed;inset:0;z-index:10;display:grid;align-items:end}
@@ -198,23 +211,133 @@ html[data-screen=stop]{background:var(--stop)}
 @media (prefers-reduced-motion:reduce){*,.anim *{animation:none!important}}
 [data-still] *{animation:none!important}
 
-/* Клавиатура открыта или окно низкое: остаются сумма, получатель, код и кнопка */
-@media (max-height:700px){
- [data-screen=home] .l3{font-size:96px;line-height:84px}
- .amount{min-height:96px;padding:12px 16px}
- [data-screen=home] .place,[data-screen=card] .place{min-height:88px}
- [data-screen=card] .words{display:none}
- [data-screen=card] .big{font-size:76px;line-height:68px}
- [data-screen=card] .two .cell,[data-screen=card] .cells>.cell{padding:5px 16px 6px}
+/* Низкое окно (Telegram, узкий телефон): сначала воздух, потом кегль; линейка подписи и кнопка остаются всегда */
+@media (max-height:780px) and (max-width:899px){
+ .pisar{font-size:25px;line-height:30px}
+ .l3{font-size:min(100px,27vw);line-height:84px}
+ .amount{min-height:88px;padding:10px 16px}
+ .alarm{padding:14px 20px}.alarm h1{font-size:58px;line-height:54px;margin-bottom:10px}
+ .dead .head{padding:9px 16px}.dead .amount{padding:6px 16px 2px}.dead .cell{padding-top:4px}
+ .dead .big{font-size:40px;line-height:42px}
+ .stopstamp{width:280px;bottom:2px}
+ .place{min-height:88px}
+ [data-screen=card] .say{padding-top:2px;padding-bottom:10px}
+ [data-screen=card] .you{margin-bottom:4px}
+ [data-screen=card] .cell{padding-top:6px;padding-bottom:7px}
+}
+@media (max-height:700px) and (max-width:899px){
+ .desk{grid-template-rows:auto auto 1fr auto auto}
+ .top{padding-top:4px}
+ .say{padding:4px 20px 10px}
+ .head{padding:8px 16px}
+ .l3{font-size:min(84px,24vw);line-height:70px}
+ .l4{font-size:72px;line-height:62px}
+ .place{min-height:80px}.strip{height:56px}
+ .dock{height:48px;margin:8px 12px 10px}
+ .rest{display:none}
+ [data-screen=home] .pile,[data-screen=bank] .pile{padding-bottom:50px}
+ .peek{height:50px}.peek .flag{bottom:10px}
  [data-screen=card] .you{display:none}
- .say{padding-bottom:12px}
+ [data-screen=card] .cell{padding-top:4px;padding-bottom:5px}
+ [data-screen=question] .pisar{font-size:36px;line-height:40px}
+ .opts button{min-height:68px}.blank .cell{padding:8px 16px}.gap{height:14px}.ask .slot{height:44px}.ask .flag{bottom:16px}.dots{margin-bottom:4px}
+ .stmt td{padding:8px 0}
  .stub .more{display:none}
+ .alarm h1{font-size:50px;line-height:46px}
+ .alarm .pisar{font-size:20px;line-height:24px}
+ .act{padding:12px 12px 2px}.cancel{height:54px}.call{height:48px}.anyway{margin-top:10px}
+ .dead .cell{position:absolute;right:0;top:40px;padding:8px 16px}.dead .name{font-size:17px}.dead .cells{border:0}
 }
 @media (max-height:600px) and (max-width:899px){
  [data-screen=sign] .say{display:none}
+ .l3{font-size:96px;line-height:84px}
  .stub .amount{padding:6px 16px;min-height:88px}
+ .strip{height:60px}
  .stub .head{padding:9px 16px}
  .codebox{padding:12px 16px 30px}
  [data-screen=sign] .stage{padding-bottom:8px}
  .stub .to{padding:7px 16px 10px}
 }
+
+/* Компьютер: стол. Слева бумаги, посередине лист, справа поля — реплика Писаря стоит против того места листа, о котором говорит. */
+@media (min-width:900px){
+ .desk{height:100vh;min-height:700px;grid-template:"top stage say" auto "papers stage say" 1fr "papers stage dock" auto/minmax(296px,1fr) minmax(0,620px) minmax(360px,1.200fr);column-gap:64px;padding:0 48px}
+ .top{padding:28px 0 0}.who b{font-size:19px;line-height:22px}.who small{font-size:15px;line-height:20px}.who{gap:12px;height:48px}.who .pen{width:34px;height:40px}.who .ic{margin-top:21px}
+ .papers{display:flex;grid-area:papers;flex-direction:column;padding:44px 0 44px;min-height:0}
+ .papers h2{font-weight:600;font-size:19px;line-height:24px;margin-bottom:8px}
+ .papers li{display:flex;align-items:center;gap:14px;height:72px;color:var(--on2)}
+ .papers li.on .pw b{color:var(--on);font-weight:600}
+ .pw{flex:1;min-width:0}.pw b{display:block;font-weight:500;font-size:19px;line-height:23px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--on)}
+ .pw small{display:block;font-size:15px;line-height:19px}
+ .ps{font-size:19px;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--on)}
+ .leaf{position:relative;width:30px;height:40px;border-radius:1px;background:linear-gradient(var(--rule),var(--rule)) 5px 20px/20px 1px no-repeat,linear-gradient(var(--rule),var(--rule)) 5px 26px/20px 1px no-repeat,linear-gradient(var(--hard),var(--hard)) 5px 8px/13px 6px no-repeat,var(--paper);box-shadow:0 2px 5px rgb(0 0 0/.22);flex:none;opacity:.62}
+ .on .leaf{opacity:1;transform:scale(1.12)}
+ .leaf.mine{opacity:1}.leaf.mine::after{content:"";position:absolute;right:-5px;bottom:5px;width:13px;height:8px;background:var(--ink);clip-path:polygon(4px 0,100% 0,100% 100%,4px 100%,0 50%)}
+ .bal{margin-top:auto;color:var(--on2)}.bal b{display:block;font-weight:500;font-size:34px;line-height:42px;letter-spacing:-.02em;color:var(--on)}
+ .rest{display:none}
+ .stage{padding:40px 0 44px;min-height:0}
+ .pile{min-height:0}
+ .head{padding:18px 28px 17px;font-size:17px}
+ .amount{padding:24px 28px;min-height:150px}
+ .big,.l3{font-size:152px;line-height:128px;margin-left:-9px}
+ .big.l4{font-size:132px;line-height:112px}
+ .big .c{font-size:22px;margin-left:12px}
+ .words{display:block;font-size:20px;line-height:28px;margin-top:12px}
+ .cell{padding:13px 28px 15px}
+ .lab,.sub{font-size:15px;line-height:20px}
+ .name{font-size:24px;line-height:32px}
+ .txt{font-size:19px;line-height:26px}
+ .cell.only-desk,.lab.only-desk{display:block}
+ .cells:has(.only-desk){display:grid;grid-template-columns:1fr 1fr}
+ .cells:has(.only-desk)>*{grid-column:1/-1}
+ .cells:has(.only-desk)>.cell:nth-child(1){grid-column:1}
+ .cells:has(.only-desk)>.cell:nth-child(2){grid-column:2;border-left:1px solid var(--rule)}
+ .place{grid-template-columns:220px 1fr;min-height:128px}
+ .by{padding:13px 0 8px 28px}.line{padding:13px 28px 8px 0}
+ .hand{font-size:28px;line-height:38px}
+ .how{font-size:15px}
+ .flag{right:-18px;width:72px;height:36px;line-height:36px;font-size:17px;bottom:11px}
+ .rule{right:64px}
+ .strip{height:72px;font-size:22px}
+ .say{padding:40px 0 0;position:relative;max-width:420px}
+ .pisar,[data-screen=question] .pisar{font-size:38px;line-height:46px}
+ .you{font-size:20px;line-height:28px;margin:0;padding-top:13px}
+ .dock{margin:0 0 44px;height:60px}.dock .ib{height:60px}
+ .tick{right:28px;top:13px;width:26px;height:22px}
+ .mnote{display:block;position:absolute;transform:translateY(-50%);font:italic 400 22px/28px Literata,serif;color:var(--on2)}
+ .lead-line{position:absolute;height:0;border-top:1px solid var(--on2);opacity:.6}
+ .peek{height:68px;padding:0 84px 0 28px;font-size:19px;gap:16px}.peek b{line-height:24px}.peek small{line-height:20px}
+ .peek .flag{bottom:14px}
+ [data-screen=home] .pile,[data-screen=bank] .pile{padding-bottom:68px}
+ .ask .slot{height:60px}.blank .cell{padding:13px 28px 15px}.ask .flag{bottom:30px}
+ .opts button{padding:0 28px;min-height:84px}
+ .stmt td{padding:14px 0;font-size:19px;line-height:24px}
+ .stmt .d{width:128px;padding-left:28px;font-size:17px}.stmt .s{padding-right:28px}
+ .stmt small{font-size:15px;line-height:20px}
+ .stmt td:nth-child(2){width:auto}
+ .stub .to{padding:16px 28px 18px}.stub .more .cell{border-bottom:0}
+ .codebox{padding:24px 28px 56px}
+ .codebox .title{font-size:26px;line-height:32px}.till{font-size:19px}
+ .slots{height:88px;gap:14px;padding-right:76px;margin-top:16px}
+ .slots i{font-size:54px;line-height:84px}
+ .slots .flag{right:-46px;bottom:-17px}
+ [data-screen=sign] .stage{padding-bottom:44px}
+ .sign{width:360px;height:148px;bottom:-40px;left:50px}
+ .stamp{width:210px;right:24px;bottom:56px}
+ /* Стоп */
+ [data-screen=stop] .desk{grid-template:"stage alarm" 1fr "stage act" auto/minmax(0,600px) minmax(0,560px);justify-content:center;column-gap:88px}
+ [data-screen=stop] .papers{display:none}
+ .alarm{grid-area:alarm;padding:44px 0 0}
+ .alarm .pisar{font-size:30px;line-height:38px}
+ .alarm h1{font-size:120px;line-height:108px;margin:14px 0 32px -6px}
+ .lead{font-size:28px;line-height:38px}
+ .why{font-size:19px;line-height:30px;margin-top:20px}
+ .act{grid-area:act;padding:0 0 44px;gap:12px}
+ .cancel{height:72px;font-size:22px}.call{height:64px;font-size:19px}
+ .dead .amount{padding:22px 28px;flex:1}.dead .amount .big{position:absolute;top:24px;left:28px}
+ .dead .big{font-size:104px;line-height:100px;margin-left:-6px}.marks{flex:none}.dead .engr{display:block;opacity:.4}.dead .cells .lab{display:block}.dead .amount+.cells{border-top:1px solid var(--rule)}.dead .cell{padding-bottom:26px}
+ .stopstamp{width:556px;bottom:290px;transform:translateX(-50%) rotate(-12deg)}
+ .slip{width:520px;justify-self:center;align-self:center;padding:16px 16px 24px 32px;border-radius:2px}
+ .up{align-items:center}
+}
+@media (min-width:900px) and (max-height:780px){.stage{padding:20px 0}.big,.l3{font-size:112px;line-height:96px}}
