@@ -657,7 +657,11 @@ test("написал со страницы «Подпись» — лента у 
   await say(page, "Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт");
   await say(page, "Заплати Ковалёву 250 за доставку");
   await go(page, "/sign");
-  await say(page, "Заплати Ковалёву 9000 за аренду");
+  const bar = page.locator(".askbar");
+  await bar.getByRole("textbox").fill("Заплати Ковалёву 9000 за аренду");
+  await bar.getByRole("button", { name: /Отправить/ }).click();
+  await page.locator("article.turn").nth(3).and(page.locator("[data-phase='done'], [data-phase='failed']")).waitFor({ timeout: 20_000 });
+  await page.waitForTimeout(700);
   const at = () => page.evaluate(() => {
     const feed = document.querySelector(".assistant__scroll")!.getBoundingClientRect();
     const turns = document.querySelectorAll("article.turn");
