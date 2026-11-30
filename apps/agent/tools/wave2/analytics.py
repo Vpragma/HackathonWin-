@@ -39,6 +39,10 @@ assert set(Category.__args__) == set(TRANSACTION_CATEGORIES)  # type: ignore[att
 TOP = 5
 # как в отчёте банка о тратах: платёж по кредиту — трата, перевод себе — нет
 NOT_SPENT = frozenset({"income", "transfer"})
+# категория выписки → категория аналитики: у них один и тот же ответ (аренда, налоги, комиссии…)
+SPEND_OF = {
+    "rent": "rent", "supplier": "suppliers", "salary": "salary", "tax": "taxes", "fszn": "taxes", "bank_fee": "fees",
+}  # fmt: skip
 
 
 class AnalyzeCashflowInput(OpInput):
@@ -102,9 +106,15 @@ async def analyze_cashflow(ctx: OpContext, args: AnalyzeCashflowInput) -> OpResu
         f_cat = ctx.facts.money(wlabel("category_total", category=name), amount, step=step, event=ev,
                                 source="calc")  # fmt: skip
         result.fact_ids += [f_cat.id, f_cnt.id]
-        head_key = "steps.category_spent_total" if amount == gone else "steps.category_received_total"
-        result.summary_lines.append(wt(head_key, category=name, amount=money(amount), **dates))
-        set_view(ctx, result, f_cat.id, [], None, (a, b))
+        if amount == gone and (key := SPEND_OF.get(cat)) is not None:
+            # тот же вид, что у «сколько ушло на рекламу»: фраза, карточка и ссылка на аналитику этой категории
+            from apps.agent.tools.money.reads import one_category_view
+
+            one_category_view(ctx, result, key, f_cat.id, amount, f_cnt.raw, (a, b))
+        else:
+            head_key = "steps.category_spent_total" if amount == gone else "steps.category_received_total"
+            result.summary_lines.append(wt(head_key, category=name, amount=money(amount), **dates))
+            set_view(ctx, result, f_cat.id, [], None, (a, b))
     else:
         incoming = args.direction == "income"
         name_of = category_name if incoming else spend_name

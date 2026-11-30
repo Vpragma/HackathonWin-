@@ -151,6 +151,8 @@ def period_of(ctx: OpContext, phrase: str | None, date_from: date | None, date_t
 
 
 def period_assumption(result: OpResult, period: Period) -> None:
+    if period.phrase == f"{format_date(period.date_from)}–{format_date(period.date_to)}":
+        return  # период взят из прошлого ответа числами: «понял 01.11–25.11 как 01.11–25.11» ни о чём не говорит
     result.assumptions.append(Assumption(kind="period", text=texts.t(
         "assumptions.period", phrase=period.phrase, date_from=format_date(period.date_from),
         date_to=format_date(period.date_to))))  # fmt: skip

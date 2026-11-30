@@ -3453,6 +3453,7 @@ class Orchestrator:
         ]
         if reads:
             run.session.last_read_op = reads[-1]  # из чего следует действие в следующей реплике («оформи её»)
+            run.session.last_spend_period = plain.spend_period(reads[-1], run.layout)
 
         self._remember_shown(run, kind, summary)
         # о чём просили и что не подготовлено: следующая реплика «да, именно им, 326 рублей» — та же просьба
