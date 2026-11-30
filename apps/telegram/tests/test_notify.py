@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 from collections.abc import Iterator
 from datetime import datetime
 from decimal import Decimal
@@ -18,10 +19,11 @@ from apps.agent.gateway.demo_data import MAIN, SECOND
 from apps.agent.tests.conftest import make_service
 from apps.common.bank import BankErrorCode, DocStatus
 from apps.common.clock import MINSK
-from apps.common.settings import load_settings
+from apps.common.settings import ROOT, load_settings
 from apps.telegram import install
 from apps.telegram import notify as n
 from apps.telegram.bot import Bot
+from apps.telegram.reset import reset
 from apps.telegram.tests.notify_env import OPEN, Env
 from apps.telegram.tests.test_bot import CHAT, OTHER_CHAT, TOKEN, FakeTelegram
 
@@ -759,6 +761,33 @@ def test_memory_lost_on_the_way_does_not_break_the_bot(env: Env) -> None:
     assert env.tick() == []  # не смогли запомнить — не шлём
     assert "привязан" in env.link()
     assert env.say("/help")[0] == tx.t("telegram.help")
+
+
+def test_reset_before_the_show(env: Env) -> None:
+    """Сброс демо-данных: отрепетированное присылается снова, «Не присылать» с репетиции не остаётся."""
+    env.link()
+    env.invoice(1)
+    assert len(env.tick()) == 1
+    env.say("/stop")
+    done = reset(env.tmp_path / "telegram")  # можно и на работающем сервисе: файл не удаляется
+    assert "к началу" in done
+    again = env.restarted()
+    assert "Сам напишу первым" in again.link()
+    assert len(again.tick()) == 1
+    assert reset(env.tmp_path / "nowhere") == "помощник первым ещё не писал"
+
+
+def test_reset_is_found_by_the_reset_command() -> None:
+    sys.path.insert(0, str(ROOT / "scripts"))
+    try:
+        import hwcommon
+        import reset_demo
+
+        found = {name: path for name, _, path, _ in reset_demo.app_dirs()}
+        assert "telegram" in found
+        assert hwcommon.module_candidates(found["telegram"], ("reset.py",))[0][0] == "apps.telegram.reset"
+    finally:
+        sys.path.remove(str(ROOT / "scripts"))
 
 
 def test_store_keeps_clients_apart() -> None:

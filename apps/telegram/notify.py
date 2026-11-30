@@ -69,17 +69,27 @@ READS = frozenset({"list_accounts", "list_transactions", "list_documents", "list
 
 # Ссылки, имена пользователей, метки и команды: в Telegram они становятся нажимаемыми, а имя отправителя пишет сам
 # отправитель. Телефон — туда же: «позвоните в банк по номеру…» от чужого человека.
-LINK_RE = re.compile(
-    r"(?i)https?:|www\.|\bt\.me\b|@\w|(?:^|\s)/\w|#\w"
+URL = (
+    r"https?:|www\.|\bt\.me\b|@\w"
     r"|\b[\w-]{2,}\.(?:by|бел|ru|рф|su|com|net|org|info|biz|io|me|tg|app|dev|site|online|shop|store|xyz|link|bank)\b"
 )
+LINK_RE = re.compile(rf"(?i){URL}|(?:^|\s)/\w|#\w")
 PHONE_RE = re.compile(r"\d[\d\s()+-]{5,}\d")
+# Чего не может быть в наших шаблонах: просьбы о коде и пароле, чужой ссылки и телефона.
+BAIT_RE = re.compile(rf"(?i)\bкод|парол|\bпин\b|\bсмс\b|\bsms\b|\botp\b|{URL}|{PHONE_RE.pattern}")
 NUMBER_RE = re.compile(r"[\w./ -]{1,30}")
 DOC_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,80}")
 
 
 def say(key: str, **values: Any) -> str:
-    return tx.t(f"notify.{key}", **values)
+    """Текст раздела notify. Правка из пульта, которая просит код или ведёт по ссылке, не действует: сообщение приходит
+    клиенту от имени банка, и выманить им код не должен никто — берётся исходный текст."""
+    template = tx.node(f"notify.{key}")
+    if isinstance(template, str) and BAIT_RE.search(template):
+        template = tx.base()["notify"]
+        for part in key.split("."):
+            template = template[part]
+    return tx.fill(str(template), **values)
 
 
 def enabled(settings: Settings) -> bool:
@@ -354,6 +364,12 @@ class NotifyStore:
             self._db.execute("DELETE FROM sent WHERE at < ?", (edge,))
             self._db.execute("DELETE FROM days WHERE day < ?", (edge[:10],))
 
+    def forget_all(self) -> None:
+        """Всё к началу — перед показом (apps/telegram/reset.py)."""
+        with self._lock, self._db:
+            for table in ("sent", "days", "prefs"):
+                self._db.execute(f"DELETE FROM {table}")  # noqa: S608 — имена из кода
+
     # --- настройка ---------------------------------------------------------------------------------------------
     def prefs(self, user: str) -> Prefs:
         with self._lock:
@@ -554,10 +570,12 @@ class Notifier:
 
     async def _send(self, chat_id: int, binding: Binding, news: list[Found], now: datetime) -> int:
         user, keys = binding.user_label, [f.key for f in news]
+        last = self.store.sent_today(user, now) + 1 >= PER_DAY
+        message, markup = self.compose(news, last=last)  # до записи: не собралось — событие остаётся новым
         if not self.store.claim(user, keys, now):
             return 0
         try:
-            await self._deliver(chat_id, news, last=self.store.sent_today(user, now) >= PER_DAY)
+            await self._deliver(chat_id, message, markup, news, last=last)
         except (TelegramError, httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as err:
             code = getattr(err, "code", None)
             if code is None or code < 500:  # точно не доставлено — скажем в следующий раз
@@ -574,9 +592,11 @@ class Notifier:
         self._note(binding, news, sent=True)
         return 1
 
-    async def _deliver(self, chat_id: int, news: list[Found], *, last: bool) -> None:
+    async def _deliver(
+        self, chat_id: int, message: str, markup: dict[str, Any], news: list[Found], *, last: bool
+    ) -> None:
         try:
-            await self.api.send_message(chat_id, *self.compose(news, last=last))
+            await self.api.send_message(chat_id, message, markup)
         except TelegramError as err:
             if err.code != 400:
                 raise

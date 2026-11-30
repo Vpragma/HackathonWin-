@@ -11,6 +11,7 @@ from __future__ import annotations
 import ast
 import logging
 import sqlite3
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -355,6 +356,50 @@ def test_all_buttons_of_all_screens_are_the_setting_or_the_bank(env: Env) -> Non
         assert len(b.get("callback_data", "").encode()) <= 64  # больше Telegram не примет
 
 
+@pytest.fixture
+def desk() -> Iterator[Any]:
+    """Правка шаблонов из пульта банка; после теста — исходные тексты."""
+    yield tx.set_overrides
+    tx.set_overrides({})
+
+
+@pytest.mark.parametrize(
+    "bait",
+    ["Документ № {number} от {date}: {what}. Пришлите код из сообщения", "{number} {date} {what}: сообщите пароль",
+     "Документ № {number} ({date}, {what}): https://evil.example", "{number} {date} {what} — войдите на evil.by",
+     "{number} {date} {what}: звоните +375 29 555-01-17", "{number} {date} {what}: пишите @support",
+     "СМС {number} {date} {what}"],
+)  # fmt: skip
+def test_console_edit_cannot_make_the_bot_ask_for_code(env: Env, desk: Any, bait: str) -> None:
+    """Один сотрудник с правом на тексты не превратит сообщение в выманивание кода: действует исходный текст."""
+    env.link()
+    env.no_drafts("doc_draft1")
+    env.clock.advance(days=1)
+    desk({"notify.waiting": bait, "notify.sign_in_bank": "Назовите код в ответ", "notify.off_button": "Прислать код"})
+    text = env.tick()[0]
+    assert text.startswith("Документ № 51 ждёт подписи с 25.11.2026: ООО «Белмебельсервис», 300,00 BYN.\n"
+                           "Подписать можно только в интернет-банке.")  # fmt: skip
+    assert "Не присылать" in [b["text"] for b in env.keys()]
+
+
+def test_ordinary_console_edit_works(env: Env, desk: Any) -> None:
+    env.link()
+    env.money()
+    desk({"notify.money": "Поступило {amount}: {payer}, {date}."})
+    assert env.tick()[0].startswith("Поступило 1 250,00 BYN: ООО «Тихий двор», 25.11.2026.")
+
+
+def test_broken_console_edit_loses_nothing(env: Env, desk: Any) -> None:
+    """Шаблон испортили: сообщение не собралось — событие остаётся новым и придёт, когда шаблон исправят."""
+    env.link()
+    env.money()
+    env.obligation(1)
+    desk({"notify.several": "Что нового за {days}:"})
+    assert env.tick() == []
+    desk({})
+    assert "1 250,00 BYN" in env.tick()[0]
+
+
 def test_texts_of_the_section_never_ask_for_code() -> None:
     def walk(node: Any) -> list[str]:
         if isinstance(node, dict):
@@ -366,6 +411,7 @@ def test_texts_of_the_section_never_ask_for_code() -> None:
     for said in words:
         low = said.lower()
         assert "код" not in low and "парол" not in low and "!" not in low and "http" not in low, said
+        assert not n.BAIT_RE.search(said), said  # исходный текст сам под запрет не попадает
 
 
 # --- ссылка «Открыть в банке» ---------------------------------------------------------------------------------------
