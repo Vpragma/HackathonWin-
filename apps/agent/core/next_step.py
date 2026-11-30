@@ -26,6 +26,22 @@ TAX_RE = re.compile(
 )
 
 
+REMIND_RE = re.compile(
+    r"^(?:(?:и|а|ну|да|ок|хорошо|давай(?:те)?|тогда|теперь)[\s,]+){0,3}(?:напомни(?:те)?|нагадай(?:це)?|пошли(?:те)?\s+напоминани\w*|отправь(?:те)?\s+напоминани\w*)"
+    r"\s+(?:им|всем|этим|обоим|троим|должникам|покупателям|усим)(?:[\s,]+(?:им|всем|должникам|об\s+оплате|про\s+(?:оплату|счета|долг\w*)|что\s+пора\s+платить|пожалуйста)){0,2}[\s.!]*$"
+)
+
+
+def debtors(run: Run) -> bool:
+    """«Кто мне должен» → «напомни им»: напоминание покупателям по их счетам, а не «о чём напомнить?». True — понято."""
+    if run.session.last_read_op != "list_debtors" or not REMIND_RE.match(S(run.message).strip()):
+        return False
+    run.allowed_drafts = {"issue_invoice"}
+    run.resume_call = ToolCall(id=f"code_{run.turn}", name="issue_invoice", arguments={"action": "remind"})
+    run.log.emit("verification", "system", result_brief="«напомни им» после списка должников: напоминание покупателям")
+    return True
+
+
 async def budget(orch: Orchestrator, run: Run) -> bool:
     """«Подготовить налог на 325,00 BYN до 07.12.2026» → платёж в бюджет по этой строке календаря. True — понято."""
     m = TAX_RE.match(re.sub(r"\s+", " ", S(run.message)).strip())

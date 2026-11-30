@@ -457,7 +457,7 @@ def kind_name(doc: Any) -> str:
     if action and texts.has(f"clarify.cancel.card_{action}"):
         return texts.t(f"clarify.cancel.card_{action}")
     if doc.type == "request" and str(details.get("kind") or "").startswith("certificate"):
-        return texts.t("clarify.cancel.certificate")  # в банке Б справка называется «обращение», а человек заказывал справку
+        return texts.t("clarify.cancel.certificate")  # в другом банке справка называется «обращение», а человек заказывал справку
     word = doc_words.forms(doc)["nom"]
     return word[:1].upper() + word[1:]
 

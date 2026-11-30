@@ -120,3 +120,88 @@ test("окно Telegram 390×664 и телефон 360×740: на «Обзоре
     expect(pay.y + pay.height, `${width}×${height}`).toBeLessThanOrEqual(field.y + 1);
   }
 });
+
+// ---------- вторая слепая проверка (work/design-v7/verdict-2.md): пункты 7, 10 и 12 ----------
+
+async function say(page: Page, text: string): Promise<void> {
+  const before = await page.locator("article.turn").count();
+  await page.getByLabel("Сообщение помощнику").last().fill(text);
+  await page.getByRole("button", { name: "Отправить", exact: true }).last().click();
+  await page.locator("article.turn").nth(before).and(page.locator("[data-phase='done'], [data-phase='failed']")).waitFor({ timeout: 20_000 });
+}
+
+test("обзор: суммы срока и бумаг — на одной вертикали, закладка у каждой ждущей, у «На паузе» — знак", async ({ page, baseURL }) => {
+  await enter(page, baseURL);
+  await say(page, "Заплати Ковалёву 800 за аренду");
+  await say(page, "Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт");
+  await go(page, "/bank");
+  await page.locator(".tile--awaiting .row__sum").first().waitFor();
+  const rights = await page.locator(".b7-due .p7-row__a, .tile--awaiting .row__sum").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().right));
+  expect(rights.length).toBeGreaterThanOrEqual(3);
+  expect(Math.max(...rights) - Math.min(...rights), rights.join(", ")).toBeLessThanOrEqual(1);
+  const ready = Number(await page.locator(".tile--awaiting .count-badge").textContent());
+  await expect(page.locator(".tile--awaiting .p7-flag")).toHaveCount(ready);
+  // закладка числа не касается
+  const over = await page.locator(".tile--awaiting .row:has(> .p7-flag)").evaluateAll((rows) => rows.filter((r) => r.querySelector(".p7-flag")!.getBoundingClientRect().left < r.querySelector(".row__sum")!.getBoundingClientRect().right).length);
+  expect(over).toBe(0);
+  const sign = await page.locator(".tile--awaiting .rows__sub").evaluate((el) => {
+    const st = getComputedStyle(el, "::before");
+    return { w: parseFloat(st.width), color: st.backgroundColor };
+  });
+  expect(sign.w).toBeGreaterThanOrEqual(16);
+  expect(sign.color).not.toBe("rgba(0, 0, 0, 0)");
+  await expect(page.locator(".tile--awaiting").getByRole("link", { name: "Открыть и подписать" })).toBeVisible();
+});
+
+test("обзор: на картине — месяцы, шкала не меньше чем двумя числами, приход — с днём и именем", async ({ page, baseURL }) => {
+  await enter(page, baseURL);
+  await go(page, "/bank");
+  const picture = page.locator(".b7-account .m7");
+  await expect(picture.locator(".m7__axis")).toContainText("октябрь");
+  await expect(picture.locator(".m7__axis")).toContainText("ноябрь");
+  expect(await picture.locator(".m7__grade").count()).toBeGreaterThanOrEqual(2);
+  await expect(picture.locator(".m7__who").first()).toHaveText(/^\d{2}\.11 \S/); // слова рядом — про ноябрь
+  const field = await box(picture.locator(".m7__field"));
+  for (const part of await picture.locator(".m7__grade, .m7__mark").all()) {
+    const r = await box(part);
+    expect(r.x).toBeGreaterThanOrEqual(field.x);
+    expect(r.x + r.width).toBeLessThanOrEqual(field.x + field.width + 0.5);
+    expect(r.y).toBeGreaterThanOrEqual(field.y - 2);
+  }
+  // слова оси не налезают друг на друга
+  const spans = await picture.locator(".m7__axis > span").evaluateAll((els) => els.filter((el) => el.checkVisibility()).map((el) => el.getBoundingClientRect()).map((r) => [r.left, r.right]).sort((a, b) => a[0] - b[0]));
+  for (let i = 1; i < spans.length; i++) expect(spans[i][0]).toBeGreaterThanOrEqual(spans[i - 1][1] - 0.5);
+});
+
+test("знак банка в шапке листа — целиком", async ({ page, baseURL }) => {
+  await enter(page, baseURL);
+  for (const route of ["/bank", "/statement", "/analytics"]) {
+    await go(page, route);
+    const head = page.locator(".app4__scroll .p7-head").first();
+    await head.waitFor();
+    const cut = await head.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const s = el.querySelector(".p7-net__sign")!.getBoundingClientRect();
+      return Math.max(r.top - s.top, s.bottom - r.bottom, s.right - r.right);
+    });
+    expect(cut, route).toBeLessThanOrEqual(0.5);
+  }
+});
+
+test("обзор на телефоне: разделы банка — строкой под листом счёта, срок под ними, всё над полем", async ({ page, baseURL }, info) => {
+  test.skip(!info.project.name.includes("mobile"), "только телефон");
+  await enter(page, baseURL);
+  await go(page, "/bank");
+  const sheet = await box(page.locator(".b7-account"));
+  const row = await box(page.locator(".bank4__sections"));
+  const due = await box(page.locator(".b7-due"));
+  const field = await box(page.locator(".askbar"));
+  expect(row.y).toBeGreaterThanOrEqual(sheet.y + sheet.height - 1);
+  expect(due.y).toBeGreaterThanOrEqual(row.y + row.height - 8);
+  expect(due.y + due.height).toBeLessThanOrEqual(field.y);
+  for (const name of ["Платежи и документы", "Операции", "Аналитика", "Продукты"]) {
+    const link = await box(page.locator(".bank4__sections").getByRole("link", { name }));
+    expect(link.height, name).toBeGreaterThanOrEqual(43.5);
+    expect(link.x + link.width, name).toBeLessThanOrEqual(390);
+  }
+});

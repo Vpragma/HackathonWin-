@@ -5,7 +5,7 @@
 
 /* ======================= Штриховка: части суммы одними чернилами ======================= */
 
-.h7 {
+.h7[data-hatch] {
   --h: var(--p7-ink);
   display: block;
   background: var(--h);
@@ -90,6 +90,7 @@
   transform: translateX(-50%);
 }
 .m7__mark b { display: block; font: inherit; }
+.m7__mark[data-side="end"] { text-align: right; }
 .m7__who { display: block; color: var(--p7-text2); font-size: var(--p7-13); font-weight: 400; line-height: 1.2; }
 .m7__lead { position: absolute; width: 1px; background: var(--p7-text); }
 .m7__mark[data-kind="credit"] b { color: var(--p7-ok); }
@@ -1452,7 +1453,20 @@
 .app4 .home2.b7 .b7-due .p7-row__a { margin-right: calc(var(--b7-slot) - 2px); }
 .app4 .home2.b7 .b7-due > .icon { position: absolute; top: 50%; right: 22px; margin-top: -9px; }
 .app4 .home2.b7 .tile--awaiting .rows .row { padding-right: calc(var(--b7-slot) - var(--b7-tile)); }
-.app4 .home2.b7 .tile__sign { display: inline-flex; align-items: center; text-decoration: none; }
+.app4 .home2.b7 .tile__sign {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 8px 0 4px;
+  padding: 0 16px;
+  background: var(--p7-tint);
+  color: var(--p7-text);
+  font: 600 var(--p7-15) / 1.2 var(--font-sans);
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .app4 .home2.b7 .tile__sign:hover { background: var(--p7-rule); }
+}
 .app4 .home2.b7 .k7[data-single] .k7__row { grid-template-columns: minmax(0, 1fr) auto; }
 
 /* «На паузе» — с красным знаком */
@@ -1484,6 +1498,10 @@
 }
 @media (min-width: 1024px) {
   .b7 { --b7-slot: 76px; --b7-tile: 20px; }
+  /* две ждущие бумаги, одна на паузе и замеченное помощником — над полем целиком на 1440×900 */
+  .home2.b7 .b7__right { gap: 14px; padding-bottom: 16px; }
+  .home2.b7 .b7__right > .says { padding-top: 20px !important; }
+  .home2.b7 .home2__tiles { gap: 14px; }
 }
 @media (min-width: 1700px) {
   .b7 { --b7-slot: 102px; }

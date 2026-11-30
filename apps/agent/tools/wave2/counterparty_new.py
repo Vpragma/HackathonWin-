@@ -33,6 +33,26 @@ class NewCounterpartyInput(OpInput):
     kind: Literal["legal", "individual_entrepreneur", "person"] = Field(default="legal", description="Вид")
 
 
+_FORM_RE = re.compile(
+    r"(?<![А-Яа-яЁёA-Za-z])(?:ООО|ОАО|ЗАО|ОДО|ЧУП|УП|РУП|КУП|ЧТУП|ЧПУП|КФХ|АО|ПК|ИП|OOO|OAO|ZAO|ODO|CHUP|UP|IP)(?![А-Яа-яЁёA-Za-z])"
+    r"|общество|предприяти|товарищество|хозяйство|кооператив|фонд|отдел|инспекция|[«»\"„“]",
+    re.IGNORECASE,
+)
+_PERSON_RE = re.compile(r"[А-ЯЁЎІA-Z][а-яёўіa-z'’-]+(?:\s+[А-ЯЁЎІA-Z][а-яёўіa-z'’-]+){1,2}")
+_IP_RE = re.compile(r"\s*(?:ИП|IP|Индивидуальный\s+предприниматель)(?![А-Яа-яЁёA-Za-z])", re.IGNORECASE)
+
+
+def kind_of(name: str, said: str) -> str:
+    """Вид получателя по имени: «Кузьмич Андрей Викторович» — физлицо, кто бы ни вызвал операцию и что бы ни указал.
+    Без этого карточка, которую готовит код, считала частное лицо организацией, и антимошенник терял признак «физлицо»
+    (сценарий M-11: «срочно» + новый + физлицо = «стоп»). Ошибка в сторону осторожности: лишь строже."""
+    if said != "legal":
+        return said
+    if _IP_RE.match(name):
+        return "individual_entrepreneur"
+    return "person" if not _FORM_RE.search(name) and _PERSON_RE.fullmatch(name.strip()) else said
+
+
 async def create_counterparty(ctx: OpContext, args: NewCounterpartyInput) -> OpResult:
     result = OpResult()
     if not args.name or not args.iban:
@@ -54,7 +74,7 @@ async def create_counterparty(ctx: OpContext, args: NewCounterpartyInput) -> OpR
     if not bic:
         bic = f"{iban[4:8]}BY2X"
         result.assumptions.append(Assumption(kind="other", text=wt("assumptions_extra.bic_from_iban", bic=bic)))
-    details: dict = {"name": name, "iban": iban, "bic": bic, "kind": args.kind}
+    details: dict = {"name": name, "iban": iban, "bic": bic, "kind": kind_of(name, args.kind)}
     if args.unp:
         details["unp"] = args.unp.strip()
     try:

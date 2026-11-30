@@ -62,14 +62,14 @@ export function AssistantHome() {
         }
         below={
           ready ? (
-            <div className="p7-home ph" role="group" aria-label={t("v4.sees_title")}>
+            <div className="h7 ph" data-lead={due ? "due" : waiting.length ? "sign" : "balance"} role="group" aria-label={t("v4.sees_title")}>
               <HomeSheet accounts={ready.accounts} waiting={waiting} due={due} today={today} onAsk={(text) => void send(text)} onDraft={draft} />
-              {narrow ? <HomeRows accounts={ready.accounts} spend={spend} monthIndex={monthIndex} onAsk={(text) => void send(text)} onFile={(file) => void send("", undefined, file)} skipBalance={!due && !waiting.length} /> : null}
+              {narrow ? <HomeRows accounts={ready.accounts} spend={spend} monthIndex={monthIndex} onAsk={(text) => void send(text)} onFile={(file) => void send("", undefined, file)} skipBalance={!due && !waiting.length} waiting={waiting} due={due} /> : null}
             </div>
           ) : overview.status === "loading" ? (
             // место листа занято сразу: данные банка приходят и ничего не сдвигают
-            <div className="p7-home" aria-hidden="true">
-              <Paper plain className="p7-home__blank" state="draft" />
+            <div className="h7" aria-hidden="true">
+              <Paper plain className="h7-blank" state="draft" />
             </div>
           ) : null
         }

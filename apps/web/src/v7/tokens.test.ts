@@ -36,6 +36,7 @@ const PAIRS: [string, string, number][] = [
   ["p7-on", "p7-field", 10],
   ["p7-on-ink", "p7-ink-on-desk", 4.5],
   ["p7-ink-on-desk", "p7-desk", 3],
+  ["p7-field-edge", "p7-desk", 3],
   ["p7-accent-text", "p7-desk", 4.5],
   ["p7-accent-text", "p7-field", 4.5],
   ["p7-on-ink", "p7-red", 5],
@@ -63,10 +64,50 @@ describe("вид v7: краски", () => {
     });
   }
 
+  it("ночью бумага не слепит: к столу не больше 12 : 1", () => {
+    for (const name of ["Вежа, тёмная", "Брама, тёмная"]) expect(contrast(LOOKS[name]["p7-paper"], LOOKS[name]["p7-desk"]), name).toBeLessThanOrEqual(12);
+  });
+
   it("банк меняет чернила и стол, а не только знак", () => {
     expect(b["p7-ink"]).not.toBe(base["p7-ink"]);
     expect(b["p7-desk"]).not.toBe(base["p7-desk"]);
   });
+});
+
+/** Прежние краски на бумаге (--color-*, --cat-*): светлый набор листа и его тёмная замена. */
+describe("вид v7: прежние краски на бумаге", () => {
+  const scope = (selector: string): Record<string, string> => {
+    const at = CSS.indexOf(`\n${selector},`);
+    if (at < 0) throw new Error(`нет набора ${selector}`);
+    const body = CSS.slice(CSS.indexOf("{", at) + 1, CSS.indexOf("\n}", at));
+    return Object.fromEntries([...body.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6});/g)].map((m) => [m[1], m[2]]));
+  };
+  const light = scope(".p7");
+  const night = { ...light, ...scope(':root[data-theme="dark"] .p7') };
+  for (const [name, set, paper] of [["светлая", light, base["p7-paper"]], ["тёмная", night, dark["p7-paper"]]] as const) {
+    it(`${name}: текст категорий и пометок читается на бумаге и на своей подложке, доли графиков видны`, () => {
+      const bad: string[] = [];
+      const need = (fg: string, bg: string, min: number, what: string) => {
+        const value = contrast(fg, bg);
+        if (value < min) bad.push(`${what}: ${value.toFixed(2)} < ${min}`);
+      };
+      for (const [key, value] of Object.entries(set)) {
+        if (/^cat-[a-z]+$/.test(key)) need(value, paper, 3, key);
+        if (/^cat-[a-z]+-ink$/.test(key)) {
+          need(value, paper, 4.5, key);
+          const own = set[key.replace("-ink", "-surface")];
+          if (own) need(value, own, 4.5, `${key} на своей подложке`);
+        }
+        if (/^color-(warn|info|signal|neutral|attention)$/.test(key)) {
+          need(value, paper, 4.5, key);
+          const own = set[`${key}-surface`];
+          if (own) need(value, own, 4.5, `${key} на своей подложке`);
+        }
+      }
+      expect(Object.keys(set).filter((k) => k.startsWith("cat-")).length).toBeGreaterThan(30);
+      expect(bad).toEqual([]);
+    });
+  }
 });
 
 describe("вид v7: ступени числа", () => {

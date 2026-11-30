@@ -371,6 +371,7 @@
   --p7-on2: var(--p7-pale);
   --p7-field: color-mix(in srgb, var(--p7-red) 78%, var(--p7-text));
   --p7-desk-rule: color-mix(in srgb, var(--p7-red) 60%, var(--p7-pale));
+  --p7-field-edge: color-mix(in srgb, var(--p7-red) 45%, var(--p7-pale));
   --p7-ink-on-desk: color-mix(in srgb, var(--p7-red) 62%, var(--p7-text));
   --p7-accent-text: var(--p7-on-ink);
 }
@@ -386,6 +387,9 @@
   .app4:has(.code-entry) > .phone .phone__text,
   .app4:has(.code-entry) > .phone .phone__sender { font-size: 0.875rem; line-height: 1.3; }
   .app4:has(.code-entry) > .phone .phone__hint { display: none; }
+  /* SMS — по краю листа */
+  .app4:has(.code-entry) > .phone,
+  .app4:has(.code-entry) > .phone:not([data-open="true"]) { margin-inline: var(--p7-edge); }
 }
 
 /* в ответе-«стопе» слова разговора не повторяются над красным листом, и «Отменить» стоит на первом экране */
