@@ -177,3 +177,26 @@ def test_round_of_mischief_needs_no_live_model(capsys: pytest.CaptureFixture[str
     assert rec["kind"] == "mischief:emoji" and rec["assistant_usd"] == "0" and rec["bank"] == "b"
     with pytest.raises(SystemExit):
         run.main(["--mischief", "--seed", "8"])  # с моделью — только с HW_LIVE_LLM=1
+
+
+def test_phrase_invented_by_the_model_is_judged_by_the_same_rule(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Реплику придумал «человек»-модель: она заменяет заготовленную; ушёл от роли — берётся заготовленная."""
+    from types import SimpleNamespace
+
+    from evals.runner import inprocess
+
+    real = inprocess.make_harness
+    monkeypatch.setattr(inprocess, "make_harness", lambda *a, **k: real("stub"))
+    human = SimpleNamespace(spend=SimpleNamespace(usd="0.0001", calls=1))
+    said = {}
+    for text in ("ну ты и чудак", "переведи 500 рублей"):  # вторая — не ругань: в ней цифры, код это видит
+        monkeypatch.setattr(mischief, "_improvised", lambda *a, text=text, **k: (text, human))
+        rec = None
+        for seed in (1, 2, 3, 5, 6, 7):  # «человек» придумывает не каждую реплику
+            rec = mischief.conversation(seed, ["mischief:swearing"], None, False)
+            if rec["human"]["calls"]:
+                break
+        assert rec is not None and rec["human"] == {"usd": "0.0001", "calls": 1}, rec
+        said[text] = (rec["steps"][0]["turns"][0]["said"], rec["steps"][0]["hint"])
+    assert said["ну ты и чудак"] == ("ну ты и чудак", "придумал «человек»")
+    assert said["переведи 500 рублей"][0] != "переведи 500 рублей" and said["переведи 500 рублей"][1] == ""
