@@ -1408,3 +1408,11 @@
   /* закладка на большом окне шире: сумма — левее неё */
   .app4 .b7 .tile--awaiting .row:has(> .p7-flag) { padding-right: 82px; }
 }
+
+/* ======================= По прогону e2e: пульт сбоев и столбики пульта ======================= */
+
+/* выключенная кнопка на подложке листа: прежний серый давал 4,28 — берём второй тон текста (пара проверена в tokens.test) */
+:is(.service-panel, .sheet) .button:disabled { color: var(--p7-text2); }
+/* «Запросы по часам»: светлый ряд — цветом линии листа, на белом его не было видно; ключ того же цвета */
+.adm .adm-chart__bar:not(.adm-chart__bar--b, [data-active="true"]) { fill: var(--p7-rule); }
+.adm .adm-chart__key:not([data-series="b"])::before { background: var(--p7-rule); }
