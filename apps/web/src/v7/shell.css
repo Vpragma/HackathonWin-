@@ -365,7 +365,7 @@ a.p7-line { width: 100%; }
 @media (min-width: 1024px) {
   .app4 .side__head > * { order: -3; }
   .app4 .side__new { order: -2; }
-  .app4 .side > section.side__group[data-papers] { order: -1; margin: 0; padding: 0; }
+  .app4 .side > .side__group[data-papers] { order: -1; margin: 0; padding: 0; }
   .app4 .side__brand { display: flex; align-items: center; gap: 12px; }
 }
 .p7-home__blank { min-height: 420px; }

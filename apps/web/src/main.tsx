@@ -30,6 +30,7 @@ import "@fontsource-variable/literata/opsz-italic.css";
 import "./v7/tokens.css";
 import "./v7/paper.css";
 import "./v7/shell.css";
+import "./v7/bank.css";
 import { App } from "./App";
 import { createApi } from "./api";
 import { bankName } from "./bankChoice";

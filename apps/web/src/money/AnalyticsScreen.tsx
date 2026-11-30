@@ -6,6 +6,7 @@ import { formatDate } from "../format/date";
 import { formatMoney } from "../format/money";
 import { useShell } from "../shell/ShellContext";
 import { EmptyNote } from "../v4/Art";
+import { PaperHead } from "../v7/Paper";
 import { AssistantSays } from "../v4/AssistantSays";
 import { BackToBank } from "../v4/BackToBank";
 import { hasAgentText, hasText, t, tAgent, type AgentTextKey } from "../texts";
@@ -126,7 +127,8 @@ function Analytics({ preset }: { preset: Preset | null }) {
           <AnalyticsNote groups={categories.state.data.groups ?? []} />
         ) : null}
 
-        <div className="duo6">
+        <div className="duo6 p7">
+          <PaperHead as="p" title={t("money.analytics.total")} note={categories.state.status === "ready" ? `${formatDate(categories.state.data.date_from)} — ${formatDate(categories.state.data.date_to)}` : ""} seed={`analytics${months}`} />
           <section className="ring-tile" aria-labelledby="ring-title">
             <h2 id="ring-title" className="visually-hidden">
               {t("money.analytics.ring_title")}
@@ -160,7 +162,7 @@ function Analytics({ preset }: { preset: Preset | null }) {
                         </button>
                       ) : null}
                       {view === "chart" ? (
-                        <BarList rows={allCats ? bars : bars.slice(0, TOP_CATS)} total={rep.total} label={t("money.analytics.by_category")} selected={pick?.kind === "category" ? pick.key : null} onSelect={(key) => setPick(pick?.key === key ? null : { kind: "category", key })} />
+                        <BarList hatch rows={allCats ? bars : bars.slice(0, TOP_CATS)} total={rep.total} label={t("money.analytics.by_category")} selected={pick?.kind === "category" ? pick.key : null} onSelect={(key) => setPick(pick?.key === key ? null : { kind: "category", key })} />
                       ) : (
                         <table className="table" aria-label={t("money.analytics.by_category")}>
                           <thead>

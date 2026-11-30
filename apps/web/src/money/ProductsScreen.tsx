@@ -118,7 +118,7 @@ function CardsTab() {
               <EmptyNote art="card">{t("v2.products.no_cards")}</EmptyNote>
             </div>
           ) : (
-            <ul className="product-list">
+            <ul className="product-list p7-scope">
               {items.map((c) => {
                 const limit = kop(c.daily_limit);
                 const used = kop(c.daily_used ?? "0.00");
@@ -163,7 +163,7 @@ function AccountsTab() {
   const accounts = overview.data.accounts.filter((a) => a.account.kind !== "deposit");
   return (
     <>
-      <ul className="product-list">
+      <ul className="product-list p7-scope">
         {accounts.map(({ account, balance }) => (
           <li key={account.id} className="product">
             <span className="row__badge">
@@ -203,7 +203,7 @@ function DepositTab() {
           <EmptyNote art="lock">{t("v2.products.no_deposit")}</EmptyNote>
         </div>
       ) : (
-        <ul className="product-list">
+        <ul className="product-list p7-scope">
           {deposits.map(({ account, balance }) => (
             <li key={account.id} className="product">
               <span className="row__badge">
