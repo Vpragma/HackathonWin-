@@ -15,6 +15,15 @@ LINK_TTL = timedelta(minutes=10)
 
 
 @dataclass
+class Watch:
+    """Следящая задача (apps/telegram/notify.py) о своей привязке: только в памяти, вместе с пропуском."""
+
+    ready: set[str] = field(default_factory=set)  # о чём уже снято начало отсчёта: прежнее — не новость
+    expired: bool = False  # пропуск истёк или отозван: больше не читаем, пока человек не привяжет телефон заново
+    blocked: bool = False  # человек остановил бота в Telegram: молчим, пока он сам не напишет
+
+
+@dataclass
 class Binding:
     client_id: str
     user_label: str
@@ -25,6 +34,9 @@ class Binding:
     telegram_user_id: int | None = None  # кто именно привязал: сообщения от других отправителей — как без привязки
     bank: str | None = None  # банк, в который человек вошёл, когда нажал «Привязать Telegram»
     stand: bool = False  # участник стенда для жюри: свой учебный ИП, пределы, счётчики (apps/telegram/stand.py)
+    linked_at: datetime | None = None  # когда привязали: что случилось раньше — для «помощник пишет первым» не новость
+    seen_at: datetime | None = None  # когда человек последний раз писал боту
+    watch: Watch = field(default_factory=Watch, repr=False, compare=False)
 
 
 @dataclass
@@ -61,7 +73,10 @@ class LinkStore:
                 access_token=pending.binding.access_token,
                 telegram_user_id=user_id,
                 bank=pending.binding.bank,
+                linked_at=now,
+                seen_at=now,
             )
+            self._chats.pop(chat_id, None)  # последний привязанный чат — в конце: телефон у клиента один
             self._chats[chat_id] = binding
             return binding
 
@@ -77,6 +92,18 @@ class LinkStore:
         if binding is None or user_id is None or binding.telegram_user_id != user_id:
             return None
         return binding
+
+    def targets(self) -> list[tuple[int, Binding]]:
+        """Кому помощник может написать первым: телефон у клиента один — чат, привязанный последним. Участников
+        стенда здесь нет: телефона они не привязывали."""
+        with self._lock:
+            last = {b.client_id: (chat, b) for chat, b in self._chats.items() if not b.stand}
+            return list(last.values())
+
+    def holds(self, chat_id: int, binding: Binding) -> bool:
+        """Этот чат всё ещё привязан, и именно этой привязкой."""
+        with self._lock:
+            return self._chats.get(chat_id) is binding
 
     def unlink_stand(self) -> int:
         """Сброс стенда: привязки участников снимаются, обычные привязки остаются."""

@@ -1,9 +1,10 @@
 """Telegram-бот — тонкий клиент помощника: сообщение → POST /v1/chat с каналом telegram → ответ текстом.
 
 Подписи в боте нет: на черновик он присылает ссылку на карточку подписи в интернет-банке. Просьбы подписать и
-коды из SMS он не пересылает помощнику вовсе — отвечает объяснением. Токен бота живёт только в заголовке адреса
-Telegram API; httpx по умолчанию пишет адреса запросов в журнал, поэтому его журнал приглушён, а ошибки
-описываются только названием типа.
+коды из SMS он не пересылает помощнику вовсе — отвечает объяснением. Кнопки под сообщениями меняют только настройку
+«что присылать» (apps/telegram/notify.py): ни подписать, ни подготовить документ нажатием нельзя. Токен бота живёт
+только в заголовке адреса Telegram API; httpx по умолчанию пишет адреса запросов в журнал, поэтому его журнал
+приглушён, а ошибки описываются только названием типа.
 """
 
 from __future__ import annotations
@@ -34,6 +35,27 @@ CODE_ONLY_RE = re.compile(r"^\s*\d{4,8}\s*$")
 CODE_RE = re.compile(r"(?<!\d)\d{4,8}(?!\d)")
 
 AgentChat = Callable[[str, str, str | None], Awaitable[tuple[int, Any]]]
+
+
+class Reply(str):
+    """Ответ бота: текст и кнопки под ним. `edit` — заменить сообщение, под которым нажали, а не писать новое."""
+
+    markup: dict[str, Any] | None
+    edit: bool
+
+    def __new__(cls, message: str, markup: dict[str, Any] | None = None, *, edit: bool = False) -> Reply:
+        self = super().__new__(cls, message)
+        self.markup = markup
+        self.edit = edit
+        return self
+
+
+class TelegramError(RuntimeError):
+    """Telegram ответил отказом: сообщение не доставлено."""
+
+    def __init__(self, method: str, code: int | None) -> None:
+        super().__init__(f"Telegram API {method}: {code}")
+        self.code = code
 
 
 @dataclass
@@ -71,9 +93,10 @@ class Handler:
 
     def __init__(self, links: LinkStore, agent_chat: AgentChat, *, web_url: str, names: dict[str, str],
                  clock: Callable[[], datetime], bank: BankActions | None = None,
-                 stand: Any = None) -> None:  # fmt: skip
+                 stand: Any = None, notify: Any = None) -> None:  # fmt: skip
         self.bank = bank
         self.stand = stand  # стенд для жюри (apps/telegram/stand.py); None — стенд выключен
+        self.notify = notify  # помощник пишет первым (apps/telegram/notify.py)
         self.links = links
         self.agent_chat = agent_chat
         self.web_url = web_url.rstrip("/")
@@ -91,6 +114,7 @@ class Handler:
             # В группе, супергруппе и канале бот не работает вовсе и молчит (work/HUMAN.md, 23:45).
             return ""
         binding = self.links.get(chat_id, user_id)
+        self._seen(binding)
         if message.startswith("/start"):
             code = message[len("/start") :].strip()
             if code and user_id is not None:
@@ -99,6 +123,8 @@ class Handler:
                     done = text("telegram.linked", "Готово: Telegram привязан.", client_name=linked.client_name)
                     if await self._link_phone(linked, chat_id):
                         done += " " + text("telegram.phone_linked", "Коды подписи банк будет присылать сюда.")
+                    if self.notify is not None:
+                        done = f"{done} {await self.notify.linked(linked)}".strip()
                     return done
                 if self.stand is not None:
                     return await self._stand_join(chat_id, user_id, code)
@@ -119,7 +145,8 @@ class Handler:
             if is_sign_request(message):
                 return text("stand.sign_owner_only", "Подписать может только владелец в интернет-банке.")
         if message in ("/help", "/start"):
-            return text("telegram.help", "Напишите, что нужно.")
+            about = self.notify.about(binding) if self.notify is not None and not binding.stand else ""
+            return " ".join(x for x in (text("telegram.help", "Напишите, что нужно."), about) if x)
         if is_code(message):
             # код, названный не там, гаснет: банк отзывает все действующие коды клиента; сам код никуда не уходит
             if await self._revoke_codes(binding):
@@ -128,6 +155,11 @@ class Handler:
         if is_sign_request(message):
             return text("telegram.sign_only_in_bank", "Подписать можно только в интернет-банке: {card_url}",
                         card_url=self.absolute(binding.last_card_url))  # fmt: skip
+        if self.notify is not None and not binding.stand:
+            # «не присылать», «присылать», «что присылать»: после проверок на код и подпись — их эти слова не обходят
+            answer = await self.notify.command(binding, message)
+            if answer is not None:
+                return answer
         # участник стенда: свой потолок расхода модели на время хода (apps/agent/llm/budget.py, STAND_SPEND)
         mark = STAND_SPEND.set(self.stand.spend) if p is not None else None
         try:
@@ -141,6 +173,22 @@ class Handler:
             return text("telegram.unavailable", "Помощник сейчас недоступен.")
         binding.session_id = body.get("session_id") or binding.session_id
         return self.format(binding, body)
+
+    def _seen(self, binding: Binding | None) -> None:
+        """Человек написал или нажал кнопку: значит, он здесь и бота не останавливал."""
+        if binding is not None:
+            binding.seen_at = self.clock()
+            binding.watch.blocked = False
+
+    async def pressed(self, chat_id: int, data: str, *, user_id: int | None, chat_type: str) -> Reply | None:
+        """Нажата кнопка под сообщением бота. Посторонним, в группе и участникам стенда — тишина."""
+        if chat_type != "private" or self.notify is None:
+            return None
+        binding = self.links.get(chat_id, user_id)
+        if binding is None or binding.stand:
+            return None
+        self._seen(binding)
+        return await self.notify.pressed(binding, data)
 
     async def _stand_join(self, chat_id: int, user_id: int, code: str) -> str:
         status, p, token = await self.stand.join(chat_id, code)
@@ -214,20 +262,34 @@ class TelegramApi:
         resp = await self._client.post(method, json=payload)
         data = resp.json()
         if not data.get("ok"):
-            raise RuntimeError(f"Telegram API {method}: {data.get('error_code')}")
+            raise TelegramError(method, data.get("error_code"))
         return data.get("result")
 
     async def get_me(self) -> dict[str, Any]:
         return await self._call("getMe", {})
 
     async def get_updates(self, offset: int | None, timeout: int = 25) -> list[dict[str, Any]]:
-        payload: dict[str, Any] = {"timeout": timeout, "allowed_updates": ["message"]}
+        payload: dict[str, Any] = {"timeout": timeout, "allowed_updates": ["message", "callback_query"]}
         if offset is not None:
             payload["offset"] = offset
         return await self._call("getUpdates", payload) or []
 
-    async def send_message(self, chat_id: int, message: str) -> None:
-        await self._call("sendMessage", {"chat_id": chat_id, "text": message, "disable_web_page_preview": True})
+    async def send_message(self, chat_id: int, message: str, markup: dict[str, Any] | None = None) -> None:
+        payload: dict[str, Any] = {"chat_id": chat_id, "text": str(message), "disable_web_page_preview": True}
+        if markup is not None:
+            payload["reply_markup"] = markup
+        await self._call("sendMessage", payload)
+
+    async def edit_message(self, chat_id: int, message_id: int, message: str, markup: dict[str, Any] | None) -> None:
+        payload: dict[str, Any] = {"chat_id": chat_id, "message_id": message_id, "text": str(message),
+                                   "disable_web_page_preview": True}  # fmt: skip
+        if markup is not None:
+            payload["reply_markup"] = markup
+        await self._call("editMessageText", payload)
+
+    async def answer_press(self, press_id: str) -> None:
+        """Погасить ожидание на нажатой кнопке. Своего текста у ответа нет."""
+        await self._call("answerCallbackQuery", {"callback_query_id": press_id})
 
 
 class Bot:
@@ -243,6 +305,10 @@ class Bot:
         handled = 0
         for update in updates:
             self.offset = int(update.get("update_id", 0)) + 1
+            if isinstance(update.get("callback_query"), dict):
+                await self._pressed(update["callback_query"])
+                handled += 1
+                continue
             msg = update.get("message") or {}
             chat_id = (msg.get("chat") or {}).get("id")
             if chat_id is None or not isinstance(msg.get("text"), str):
@@ -251,9 +317,28 @@ class Bot:
             chat_type = str((msg.get("chat") or {}).get("type") or "")
             answer = await self.handler.reply(int(chat_id), msg["text"], user_id=sender, chat_type=chat_type)
             if answer:
-                await self.api.send_message(int(chat_id), answer)
+                await self.api.send_message(int(chat_id), answer, getattr(answer, "markup", None))
             handled += 1
         return handled
+
+    async def _pressed(self, press: dict[str, Any]) -> None:
+        msg = press.get("message") or {}
+        chat = msg.get("chat") or {}
+        sender = (press.get("from") or {}).get("id")
+        data = press.get("data")
+        if chat.get("id") is None or not isinstance(data, str):
+            return
+        chat_id, chat_type = int(chat["id"]), str(chat.get("type") or "")
+        answer = await self.handler.pressed(chat_id, data, user_id=sender, chat_type=chat_type)
+        if answer is None:
+            return
+        with contextlib.suppress(TelegramError):  # нажатие устарело или текст уже такой — не беда
+            await self.api.answer_press(str(press.get("id") or ""))
+        if answer.edit and isinstance(msg.get("message_id"), int):
+            with contextlib.suppress(TelegramError):
+                await self.api.edit_message(chat_id, msg["message_id"], answer, answer.markup)
+            return
+        await self.api.send_message(chat_id, answer, answer.markup)
 
     async def run(self, stop: asyncio.Event) -> None:
         with contextlib.suppress(Exception):

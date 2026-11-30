@@ -4,7 +4,8 @@
     DELETE /v1/channels/telegram/link   (access) → {"unlinked": n} — отвязать все чаты этого клиента
 
 Бот запускается, только если задан HW_TELEGRAM_TOKEN; без токена маршруты отвечают 503, а помощник работает как
-обычно. Сообщения из Telegram идут в тот же POST /v1/chat помощника внутри процесса, с каналом telegram.
+обычно. Сообщения из Telegram идут в тот же POST /v1/chat помощника внутри процесса, с каналом telegram. Рядом с
+опросом работает следящая задача — помощник пишет первым (apps/telegram/notify.py), выключатель HW_NOTIFY.
 Подключение — одной строкой в apps/agent/app.py: `from apps.telegram import install; install(app)`.
 """
 
@@ -22,6 +23,8 @@ from fastapi.responses import JSONResponse
 
 from apps.telegram.bot import CHANNEL, BankActions, Bot, Handler, TelegramApi, text
 from apps.telegram.links import Binding, LinkStore
+from apps.telegram.notify import Notifier
+from apps.telegram.notify import enabled as notify_enabled
 
 router = APIRouter(prefix="/v1/channels/telegram", tags=["telegram"])
 
@@ -31,6 +34,7 @@ class TelegramState:
     links: LinkStore
     bot: Bot | None
     stand: Any = None  # стенд для жюри (apps/telegram/stand.py), если включён HW_STAND
+    notifier: Notifier | None = None  # помощник пишет первым (apps/telegram/notify.py)
 
 
 stand_router = APIRouter(prefix="/v1/stand", tags=["stand"])
@@ -163,6 +167,7 @@ def install(
     autostart: bool = True,
     stand: bool | None = None,
     stand_transport: httpx.AsyncBaseTransport | None = None,
+    notify: bool | None = None,
 ) -> None:
     """Подключить бота к сервису помощника. Токен — из настроек (HW_TELEGRAM_TOKEN), если не передан явно."""
     settings = app.state.agent.settings
@@ -170,6 +175,7 @@ def install(
         token = settings.telegram_token.get_secret_value() or None
     links = LinkStore()
     bot = None
+    notifier = None
     if token:
         names = {"product_name": settings.product_name, "bank_name": settings.bank_name}
         stand_obj = None
@@ -179,10 +185,15 @@ def install(
             stand_obj = Stand(StandBank(settings.bank_url, settings.service_key, transport=stand_transport),
                               max_participants=settings.stand_max_participants,
                               cap_usd=settings.stand_budget_usd)  # fmt: skip
+        api = TelegramApi(token, transport=transport)
+        notifier = Notifier(on=notify_enabled(settings) if notify is None else notify, links=links, api=api,
+                            agent=app.state.agent)  # fmt: skip
         handler = Handler(links, agent_chat_for(app), web_url=settings.web_url, names=names,
-                          clock=app.state.agent.clock.now, bank=bank_actions_for(app), stand=stand_obj)  # fmt: skip
-        bot = Bot(TelegramApi(token, transport=transport), handler)
-    app.state.telegram = TelegramState(links=links, bot=bot, stand=bot.handler.stand if bot else None)
+                          clock=app.state.agent.clock.now, bank=bank_actions_for(app), stand=stand_obj,
+                          notify=notifier)  # fmt: skip
+        bot = Bot(api, handler)
+    app.state.telegram = TelegramState(links=links, bot=bot, stand=bot.handler.stand if bot else None,
+                                       notifier=notifier)  # fmt: skip
     app.include_router(router)
     app.include_router(stand_router)
 
@@ -194,14 +205,18 @@ def install(
     async def lifespan(inner_app):
         async with original(inner_app) as state:
             stop = asyncio.Event()
-            task = asyncio.create_task(bot.run(stop))
+            tasks = [asyncio.create_task(bot.run(stop))]
+            if notifier.on:
+                tasks.append(asyncio.create_task(notifier.run(stop)))
             try:
                 yield state
             finally:
                 stop.set()
-                task.cancel()
-                with contextlib.suppress(asyncio.CancelledError, Exception):
-                    await task
+                for task in tasks:
+                    task.cancel()
+                for task in tasks:
+                    with contextlib.suppress(asyncio.CancelledError, Exception):
+                        await task
                 await bot.api.aclose()
 
     app.router.lifespan_context = lifespan
