@@ -122,9 +122,8 @@ def variants_of(cell: Any) -> int:
 
     module = grid.source_of(grid.kind_of(cell.kind).source)
     n = module.variants(cell) if module is not None and hasattr(module, "variants") else 1
-    if cell.op == grid.NO_OP:
-        n = max(n, len(grid.clients_of(cell.bank)))  # вид без операции — у каждого клиента
-    return n
+    cells, clients = len(grid.living(cell.kind, cell.bank)), len(grid.clients_of(cell.bank))
+    return max(n, -(-clients // max(cells, 1)))  # вид с горсткой клеток доходит до каждого клиента вариантами
 
 
 def plan(turn: int = 0, only: Iterable[str] | None = None, limit: int | None = None) -> list[Job]:
@@ -276,11 +275,37 @@ def play(st: Stand, cell: Any, talk: Any, rng: random.Random, human: Any = None)
     if talk.expect is not None and window:
         goal = judge.judge(h, talk.expect, before_window, h.snapshot(), window, raw, sent, created[0] if created else None)
         goal.needless = needless
+        goal.misses += _unseen(talk.expect, window)
     played = verdict(v, goal)
     played.log, played.stopped = log, deadline
     if deadline:
         played.why.append(deadline)
     return played
+
+
+def visible(resp: dict[str, Any]) -> str:
+    """Что человек видит на экране: текст, список под ним, карточки и строки таблицы. Факты, которых в ответе не видно
+    («Данные» под «Почему так?»), — не ответ: с ними «в ответе есть остаток» было бы верно и для «Я помогаю с делами»."""
+    from evals.sim import mischief
+
+    view = resp.get("view") or {}
+    facts = {f.get("id"): f for f in resp.get("facts") or []}
+    ids = [view.get("headline_fact_id"), *(view.get("table_fact_ids") or []), view.get("total_fact_id")]
+    rows = [f"{facts[i].get('label')} {facts[i].get('value')} {facts[i].get('currency') or ''}" for i in ids if i in facts]
+    card = resp.get("pending_action") or {}
+    return "\n".join([mischief.text_of(resp), *rows, str(card.get("document_number") or "")])
+
+
+def _unseen(expect: Any, window: list[Any]) -> list[str]:
+    from evals.runner import oracles
+
+    text = oracles._norm("\n".join(visible(o.response) for o in window))
+    out = []
+    for want in expect.has:
+        alts = [a for a in want.split("||") if a]
+        if alts and not any(oracles._norm(a) in text for a in alts):
+            out.append(f"на экране нет «{' или '.join(alts)[:80]}»")
+    return out
 
 
 def verdict(v: Any, goal: Any) -> Played:
@@ -332,7 +357,7 @@ def one(job: Job, stub: bool = True) -> dict[str, Any]:
     started = time.perf_counter()
     reasons: list[str] = []
     pool = grid.clients_of(cell.bank)
-    first = grid.client_of(cell, job.turn + job.variant)
+    first = grid.client_of(cell, job.turn, job.variant)
     order = [pool[(pool.index(first) + i) % len(pool)] for i in range(len(pool))]
     for client in order:
         rng = random.Random(job.seed)
