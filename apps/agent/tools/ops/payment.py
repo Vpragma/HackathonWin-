@@ -22,6 +22,7 @@ from apps.agent.core.purposes import from_words as purpose_from_words
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.policy.injection import scan
 from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.payable import payable
 from apps.agent.tools.payee import registry_check, registry_check_item
 from apps.agent.tools.payee_match import is_latin, to_cyrillic
 from apps.agent.tools.registry import Operation, OpInput
@@ -987,7 +988,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         f_short = ctx.facts.money(
             texts.label("shortfall"), pre.shortfall, step=ctx.step_id, event=pre_ev, source="bank"
         )
-        max_amount = q(pre.available - pre.fee)
+        max_amount = payable(pre)
         values = {**money, "shortfall": format_money(pre.shortfall)}
         result.checks.append(_check("balance_with_fee", "failed", [f_short.id, f_avail.id, f_total.id], **values))
         err_values = dict(values)
@@ -1000,7 +1001,8 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
                 event=None,
                 source="calc",
                 derived_from=[f_avail.id, f_fee.id],
-                formula=f"{f_avail.id} − {f_fee.id}",
+                # меньше, чем остаток без комиссии, — значит, мешает предел банка: он и есть эта сумма
+                formula=f"{f_avail.id} − {f_fee.id}" if max_amount == q(pre.available - pre.fee) else None,
             )
             err_values["max_amount"] = format_money(max_amount)
         info = explain_bank_error(BankError(BankErrorCode.INSUFFICIENT_FUNDS), values=err_values)
@@ -1047,7 +1049,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             "limit": values["limit"],
             "total": format_money(amount),
             "excess": format_money(amount - remaining),
-            "max_amount": format_money(max(remaining, Decimal("0"))),
+            **({"max_amount": format_money(payable(pre))} if payable(pre) > 0 else {}),
             "reset_date": format_date(ctx.today + timedelta(days=1)),
         }
         info = explain_bank_error(

@@ -20,14 +20,14 @@ EMPTY = "пустое или слишком длинное"
 class Talk:
     """Разговор: реплика, нажатие по номеру (`press`) или по словам подписи, набранное после кнопки (`send` с номером)."""
 
-    def __init__(self, site: Site, token: str, stream: bool = False, channel: str = "web") -> None:
-        self.site, self.token, self.stream, self.channel = site, token, stream, channel
+    def __init__(self, site: Site, token: str, stream: bool = False, channel: str = "web", bank: str = "") -> None:
+        self.site, self.token, self.stream, self.channel, self.bank = site, token, stream, channel, bank
         self.sid: str | None = None
         self.last: dict = {}
 
     def send(self, text: str, option_id: str | None = None) -> dict:
         body = {"message": text, "session_id": self.sid, "option_id": option_id, "channel": self.channel}
-        head = {"Authorization": f"Bearer {self.token}"}
+        head = {"Authorization": f"Bearer {self.token}", **({"X-Bank": self.bank} if self.bank else {})}
         path = "/v1/chat/stream" if self.stream else "/v1/chat"
         r = self.site.client.post(path, json={k: v for k, v in body.items() if v is not None}, headers=head)
         assert r.status_code == 200, r.text
@@ -153,6 +153,50 @@ def test_list_continues_a_question_and_an_invoice(site):
     assert not any("ФСЗН" in o["label"] or "Инспекция" in o["label"] for o in asked["options"])  # им счёт не выставляют
     done = talk.press("", like="Уютный дом")
     assert done["kind"] == "confirmation_required" and "300,00" in done["summary"]
+
+
+def test_whole_list_is_reachable_page_by_page(site):
+    """«Могу показать весь список»: каждый получатель справочника достижим кнопкой «Показать ещё», ни один не показан дважды."""
+    talk = Talk(site, site.guest()["access_token"])
+    talk.send("заплати иванову 200 за ремонт")
+    talk.press("show_all")
+    seen: list[str] = []
+    while True:
+        seen += [o["label"] for o in talk.last["options"] if o["id"].startswith("o") and o["id"] != "other"]
+        if not any(o["id"] == "more" for o in talk.last["options"]):
+            break
+        talk.press("more") if len(seen) % 2 else talk.send("покажи ещё")
+    core = site.bank.state.core
+    mine = core.client_by_profile("guest1").id if any(c.profile == "guest1" for c in core.data.clients) else ""
+    assert len(seen) == len(set(seen)) == sum(1 for c in core.data.counterparties if c.client_id == (mine or "cl_main"))
+    done = talk.press("", like=seen[-1][:12])  # и с последней страницы выбор продолжает ту же просьбу
+    assert done["kind"] in ("confirmation_required", "clarification") and "Спросил" not in done["summary"]
+
+
+@pytest.mark.parametrize("words", ["2", "2.", "2)", "№ 2", "номер 2", "вариант 2", "под номером два", "второй", "давай второй вариант", "второе"])
+def test_number_of_the_option_is_the_option(site, words):
+    talk = Talk(site, site.guest()["access_token"])
+    asked = talk.send("закинь налог в имнс")
+    assert asked["kind"] == "clarification" and len(asked["options"]) == 2
+    done = talk.send(words)
+    assert done["kind"] == "confirmation_required" and "IV квартал" in done["summary"], done["summary"]
+
+
+def test_number_is_the_sum_when_the_sum_is_asked(site):
+    """На вопрос «сколько?» число — сумма, а не номер варианта; «вариант 1» — вариант."""
+    talk = Talk(site, site.guest()["access_token"])
+    talk.send("заплати ковалеву за аренду")
+    assert "2,00" in talk.send("2")["summary"].replace("\xa0", " ")
+    talk = Talk(site, site.guest()["access_token"])
+    talk.send("заплати ковалеву за аренду")
+    assert "800,00" in talk.send("вариант 1")["summary"].replace("\xa0", " ")
+
+
+def test_number_of_the_document_is_the_document(site):
+    talk = Talk(site, site.guest()["access_token"])
+    talk.send("отмени документ № 999999")
+    talk.press("show_all")
+    assert "№ 157 отмен" in talk.send("157")["summary"]
 
 
 def test_list_of_documents(site):
