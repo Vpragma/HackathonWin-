@@ -23,9 +23,11 @@ async function queue(page: Page): Promise<{ count: number; rows: number; empty: 
   await page.waitForTimeout(1800);
   const badge = page.locator(".page4 .count-badge");
   const count = (await badge.count()) ? Number((await badge.first().innerText()).trim()) : 0;
-  const list = await page.locator(".page4 .rows4 > li").count();
-  const card = await page.locator(".page4 .sign-card").count();
-  return { count, rows: list || (card ? 1 : 0), empty: (await page.locator(".page4 .empty4").count()) > 0, text: await page.locator(".page4").innerText() };
+  // документы на паузе антимошенника — отдельным списком: их счётчик не считает; подписанная карточка — уже не строка
+  const list = await page.getByRole("list", { name: "Ждут подписи" }).locator("> li").count();
+  const held = await page.locator(".page4 .rows4 .hold-mark").count();
+  const card = await page.locator(".page4 .sign-card:not(.sign-card--done)").count();
+  return { count, rows: list || (card && !held ? 1 : 0), empty: (await page.locator(".page4 .empty4").count()) > 0, text: await page.locator(".page4").innerText() };
 }
 
 test.describe("А2: ответ на уточняющий вопрос", () => {
@@ -101,12 +103,20 @@ test.describe("А3: подпись и «Ждут подписи»", () => {
       const state = await queue(page);
       if (state.count === 0) break;
       const card = page.locator(".page4 .sign-card:not(.sign-card--done)").last();
+      if (!(await card.isVisible())) {
+        // на месте подписанного — его итог; дальше — кнопкой «следующий» или строкой списка
+        const next = page.locator(".page4__card > button, .page4 .rows4 .row4").first();
+        await expect(next, `в шапке ${state.count}, а дальше идти некуда: пустой экран`).toBeVisible();
+        await next.click();
+      }
       await expect(card, `в шапке ${state.count}, а карточки нет: пустой экран`).toBeVisible();
       await sign(page, info, card);
       await page.waitForTimeout(1500);
       const text = await page.locator(".page4").innerText();
       expect.soft(text, "после подписи из списка виден итог: «подписано» или «исполнен»").toMatch(/подписан|исполнен|принят/i);
     }
+    await goTo(page, "/assistant");
+    await page.waitForTimeout(800);
     const end = await queue(page);
     expect.soft(end.count, "подписано всё").toBe(0);
     expect.soft(end.empty, "пустой список говорит об этом словами").toBe(true);

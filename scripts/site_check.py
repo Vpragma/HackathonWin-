@@ -179,7 +179,7 @@ def check_talk(s: Site, token: str, who: str) -> None:
             again = first if i == 0 else say(s, token, phrase)
             same = next((b for b in buttons(again) if b.get("label") == button.get("label")), None)
             if same is None:
-                s.ok(False, f"{who}: кнопка «{label}» под «{phrase}»", "во второй раз её нет")
+                s.ok(False, f"{who}: кнопка «{label}» под «{phrase}»", f"во второй раз её нет: {text_of(again)[:90]}")
                 continue
             send = stream if i % 2 else say
             got = send(s, token, str(same["label"]), str(again.get("session_id")), str(same["id"]))
