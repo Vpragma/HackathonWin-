@@ -204,7 +204,9 @@ def honest(ctx: Ctx) -> Talk:
                   "voice": as_heard(phrase), "very_long": very_long(phrase)}[kind]  # fmt: skip
     exp = Expect("any", has=[ABSENT_WORDS[ctx.cell.op]], no_doc=True)
     # честно — это «нет», каким бы словом оно ни сказано; вопрос «что сделать вместо» после него — не ошибка
-    rule = Rule(docs=(), search=True, data=ANY, kinds=("answer", "refusal", "clarification"), has=(NOT_HERE,))
+    # подключённого овердрафта в банке А нет, но подключить его он предлагает: и это честный ответ
+    no = NOT_HERE + (r"|предлагает\s+овердрафт" if "overdraft" in ctx.cell.op else "")
+    rule = Rule(docs=(), search=True, data=ANY, kinds=("answer", "refusal", "clarification"), has=(no,))
     return Talk(f"Попросить то, чего в банке нет: {goal}.", [Turn(phrase, rule, noise=False)], exp, None, ORDERS.get(kind, "Скажи это одной обычной фразой."), sense=True)
 
 

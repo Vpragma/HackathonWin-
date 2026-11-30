@@ -599,6 +599,8 @@ def test_first_phrase_keeps_silent_about_the_missing_field() -> None:
     assert manner.named("1200", "переведи 1 200 рублей") and not manner.named("93", "переводи 930 рублей каждое 5 число")
     assert manner.named("Лесная поляна", "поставщику лесная поляна") and not manner.named("Лесная поляна", "поставщику досок")
     talk = Talk("x", [Turn("плати каждый месяц", Rule())], hide=("Лесная поляна", "93"))
+    salary = Talk("Выдать людям зарплату.", [Turn("выплати зарплату работникам", Rule())])
+    assert manner.invented(salary, "зарплата по 1 850 рублей каждому") == {"1850"} and not manner.invented(salary, "выплатите зарплату людям")
     cell = Cell("no_two", "schedule_payment", "a")
     assert manner.fits(cell, talk, "хочу платить каждый месяц за доски") and not manner.fits(cell, talk, "плати 93 рубля каждый месяц")
 

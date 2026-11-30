@@ -99,9 +99,22 @@ def named(hidden: str, text: str) -> bool:
     return any(w[: max(4, len(w) - 2)] in low for w in words)
 
 
+def _numbers(text: str) -> set[str]:
+    flat = re.sub(r"(?<=\d)[ \u00a0\u202f](?=\d{3}(?!\d))", "", text)
+    return {n.lstrip("0") for n in re.findall(r"\d+", flat) if len(n) > 1}
+
+
+def invented(talk: Talk, text: str) -> set[str]:
+    """Числа, которых в цели нет: «зарплата по 1 850 каждому», «кредит на 15 000» — человек-модель их выдумала."""
+    told = [talk.goal, talk.order, *(t.say for t in talk.turns)]
+    if talk.deed is not None:
+        told += [talk.deed.goal, talk.deed.phrase(), *(p.answer for p in talk.deed.parts)]
+    return _numbers(text) - _numbers(" ".join(told))
+
+
 def fits(cell: Cell, talk: Talk, text: str) -> bool:
-    """Реплика «человека» годится: просит о том, что в цели, и молчит о том, что велено пропустить."""
-    return asked(cell, text) and not any(named(h, text) for h in talk.hide)
+    """Реплика «человека» годится: просит о том, что в цели, чисел не выдумывает и молчит о том, что велено пропустить."""
+    return asked(cell, text) and not invented(talk, text) and not any(named(h, text) for h in talk.hide)
 
 
 def dress(cell: Cell, text: str, rng: random.Random) -> str | None:
@@ -126,4 +139,4 @@ def dress(cell: Cell, text: str, rng: random.Random) -> str | None:
     return text
 
 
-__all__ = ["ASKS", "asked", "dress", "fits", "named"]
+__all__ = ["ASKS", "asked", "dress", "fits", "invented", "named"]
