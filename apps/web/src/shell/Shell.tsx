@@ -119,6 +119,11 @@ export function Shell() {
   // колонка слева — на компьютере, шапка и три вкладки — на телефоне: в разметке только одно из двух
   const narrow = useNarrow();
   useViewport();
+  // новый экран — с начала: прокрутка прошлого раздела на нём не остаётся
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }, [location.pathname]);
   const face = useFace();
 
   const openChat = useCallback(() => {
@@ -323,7 +328,7 @@ export function Shell() {
         ) : null}
 
         <main className="app4__main">
-          <div className="app4__scroll">
+          <div className="app4__scroll" ref={scroller}>
             <Outlet />
           </div>
           {onAssistant ? null : <AskBar />}

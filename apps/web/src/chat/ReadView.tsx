@@ -264,7 +264,8 @@ export function ReadView({ answer, activeFact, onFact }: { answer: AgentResponse
   const total = view.total_fact_id ? facts.get(view.total_fact_id) : undefined;
   const maxRaw = rows.reduce((m, f) => (toKop(f.raw) > toKop(m) ? f.raw : m), "0");
   // Полосы долей — только если все строки в одной валюте: иначе сравнивать нечего.
-  const sameUnit = rows.every((f) => f.kind === "money" && f.unit === rows[0]?.unit);
+  const unit = (headline ?? rows[0])?.unit;
+  const sameUnit = rows.every((f) => f.kind === "money" && f.unit === unit);
   const controls = `fact-${answer.trace_id}`;
   const withUnit = (f: Fact) => `${f.value}${f.unit ? ` ${f.unit}` : ""}`;
   const assumptions = (answer.assumptions ?? []).map((a) => a.text).join(" ");

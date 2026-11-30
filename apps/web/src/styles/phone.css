@@ -466,6 +466,7 @@
 
   .read__period {
     font-size: var(--text-sm);
+    text-wrap: balance;
   }
 
   .read__table th,
@@ -537,7 +538,8 @@
     min-height: 44px;
   }
 
-  .refusal__more {
+  .refusal > .refusal__body > .refusal__more {
+    grid-column: 1 / -1;
     justify-self: start;
     min-height: 44px;
   }
@@ -549,9 +551,11 @@
     padding: var(--space-4) var(--space-4) 0;
   }
 
-  .sign-card__title {
-    font-size: 1rem;
+  .sign-card .sign-card__title,
+  .sign-card[data-compact="true"] .sign-card__title {
+    font-size: 0.9375rem;
     font-weight: 500;
+    text-wrap: wrap;
   }
 
   .sign-card__art {
@@ -686,16 +690,16 @@
     background: none;
   }
 
-  .row4:hover .row4__title,
-  .row4[aria-current="true"] .row4__title {
-    color: inherit;
+  .app4 .row4:hover .row4__title,
+  .app4 .row:hover .row__name {
+    color: var(--color-text);
   }
 
   /* «телефон» пришёл — страница сдвигается под него: сумма и получатель остаются видны */
   .app4:has(.code-entry):has(> .phone[data-open="true"]) .app4__scroll,
   .app4:has(.code-entry):has(> .phone[data-open="true"]) .assistant__scroll {
-    padding-top: 168px;
-    scroll-padding-top: 176px;
+    padding-top: 188px;
+    scroll-padding-top: 188px;
   }
 
   /* «Похоже на обман»: тревога, кнопка, под ней — почему */
@@ -718,6 +722,10 @@
 
   .fraud-stop > .fraud-stop__signals {
     padding-bottom: 6px;
+  }
+
+  .fraud-stop__question .fraud-stop__actions {
+    gap: 8px;
   }
 
   .fraud-stop__actions > .button--danger {
@@ -954,9 +962,12 @@
   }
 
   /* период и оговорка расчёта — в листе «Условия и расчёт»: сверху сразу предложения */
-  .products .page__lead,
-  .products__panel .page__head > .segmented {
+  .products .page__lead {
     display: none;
+  }
+
+  .app4 .products .products__panel .page__head > .segmented {
+    display: none !important;
   }
 
   .product-list {
@@ -995,7 +1006,8 @@
     gap: 4px;
   }
 
-  .offer__row > .button {
+  .offers .offer__row > .button {
+    justify-self: stretch;
     width: 100%;
     min-height: 48px;
   }
@@ -1021,14 +1033,14 @@
 
   /* ======================= «Два банка»: фразы столбиком, вбок ничего не листается ======================= */
 
-  .tb .tb-phrases {
+  html .tb .tb-phrases {
     flex-wrap: wrap;
     margin-inline: 0;
     padding-inline: 0;
     overflow: visible;
   }
 
-  .tb .tb-phrases .chip {
+  html .tb .tb-phrases .chip {
     min-height: 44px;
   }
 

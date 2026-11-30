@@ -195,3 +195,35 @@ test("карточка подписи: видно, кому и на какой �
   await page.getByRole("button", { name: "Все реквизиты" }).last().click();
   await expect(page.getByRole("dialog")).toContainText("BY44 XUCB 3013 0000 0002 0001 0001");
 });
+
+test("новый экран открывается с начала, прокрутка прошлого на нём не остаётся", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  await go(page, "/documents");
+  const top = () => page.locator(".app4__scroll").evaluate((el) => el.scrollTop);
+  await page.locator(".app4__scroll").evaluate((el) => el.scrollTo(0, 400));
+  expect(await top()).toBeGreaterThan(0);
+  await go(page, "/bank");
+  expect(await top()).toBe(0);
+});
+
+test("остатки в разных валютах: валюта стоит у каждой строки, главное число не повторяется", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  await say(page, "Сколько у меня денег?");
+  const read = page.locator(".read").last();
+  await expect(read.locator(".read__headline")).toContainText("BYN");
+  await expect(read.locator(".read__table")).toContainText("1 200,00 USD");
+  await expect(read.locator(".read__table")).not.toContainText("3 870,40");
+});
+
+test("шаг с кодом: окно «телефон» не закрывает сумму и получателя", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  await say(page, "Заплати Ковалёву 800 за аренду");
+  await go(page, "/sign");
+  await page.locator(".page4__card").getByRole("button", { name: "Подписать платёж" }).click();
+  await page.locator(".phone[data-open='true']").waitFor();
+  await page.waitForTimeout(500);
+  const bottom = await page.locator(".phone").evaluate((el) => el.getBoundingClientRect().bottom);
+  for (const part of [".sign-card__total", ".fields__row--main dd"]) {
+    expect(await page.locator(`.page4__card ${part}`).first().evaluate((el) => el.getBoundingClientRect().top), part).toBeGreaterThanOrEqual(bottom - 1);
+  }
+});
