@@ -658,7 +658,9 @@ class Orchestrator:
             # Вопрос задан и ждёт ответа: следующая реплика человека — ответ на него, а не новый запрос.
             picked = batch_file.plain_answer(run.message, session.pending)
             picked = picked or intent.match_option(run.message, [(o.id, o.label) for o in session.pending.options])
-            picked = picked or dialog.match_answer(run.message, session.pending)
+            # в ответе на «кому?» названа и сумма — её вариант не знает: разберёт _free_answer вместе с получателем
+            with_sum = session.pending.topic == "counterparty" and bool(intent.user_amounts(run.message))
+            picked = picked or (None if with_sum else dialog.match_answer(run.message, session.pending))
             if picked is not None:
                 # человек не нажал вариант, а написал его словами — обрабатываем как нажатие
                 run.request = run.request.model_copy(update={"option_id": picked})
@@ -1200,6 +1202,9 @@ class Orchestrator:
             return None
         if pending.topic in ("purpose", "amount") and await self._names_other_payee(run, pending, text):
             return None
+        named = await self._named_in_reply(run, pending, text)
+        if named != "":
+            return True if named == "answer" else None
         free_topic = pending.topic in ("purpose", "amount")
         delegated = pending.topic == "purpose" and bool(intent.DELEGATE_RE.search(low))
         said_purpose = ""
@@ -1245,6 +1250,31 @@ class Orchestrator:
             Assumption(kind="other", text=texts.t("assumptions.answered", answer=(run.raw_message or text)[:120]))
         )
         return True
+
+    async def _named_in_reply(self, run: Run, pending: PendingClarification, text: str) -> str:
+        """Валюта, период и получатель, названные в ответе (apps/agent/core/replies.py): «answer» — ответ принят, «request» —
+        просьба заново, пусто — решают остальные правила."""
+        from apps.agent.core import replies
+
+        if pending.topic == "amount" and (again := replies.in_currency(text, pending.root or pending.message)):
+            run.message = run.raw_message = run.view.message = again
+            run.view.human_messages[-1:] = [again]
+            run.session.pending = None
+            return "request"
+        payload = replies.period(text, self.clock.today()) if pending.topic == "period" else None
+        if pending.topic == "counterparty":
+            payload = await replies.payee(run, text)
+            said = intent.user_amounts(text)
+            if payload is not None and len(said) == 1 and said[0] > 0 and self._takes_amount(pending):
+                payload["amount"] = f"{said[0]:.2f}"  # «савицкому олегу 350 за доставку»: новая сумма — в том же ответе
+        if payload is None:
+            return ""
+        self._apply_answer(run, pending, payload, text)
+        run.log.emit("clarification", "user", input={"answer": text, "topic": pending.topic}, result_brief=text[:120])
+        run.assumptions.append(
+            Assumption(kind="other", text=texts.t("assumptions.answered", answer=(run.raw_message or text)[:120]))
+        )
+        return "answer"
 
     def _takes_amount(self, pending: PendingClarification) -> bool:
         """Дело, о котором вопрос, — с суммой: спросила сама операция или поиск получателя перед платежом."""
