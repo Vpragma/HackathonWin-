@@ -33,14 +33,22 @@ const VISIBLE = 553;
 const EXTRA = /\{id:(["'`])(?:trc_1|trc_2|trl_2|trc_3)\1[^{}]*\},?/g;
 mkdirSync(out, { recursive: true });
 
-const server = site ? null : spawn(process.execPath, [path.join(root, "node_modules/vite/bin/vite.js"), "preview", "--mode", "mock", "--outDir", dist, "--port", String(port), "--strictPort"], { cwd: root, stdio: "ignore" });
-for (let i = 0; i < 160; i++) {
+// Сервер готовой сборки. Под нагрузкой его случалось терять посреди съёмки — перед каждым экраном проверяем и поднимаем заново.
+let server = null;
+async function alive() {
   try {
-    if ((await fetch(base)).ok) break;
+    return (await fetch(base)).ok;
   } catch {
-    await new Promise((r) => setTimeout(r, 400));
+    return false;
   }
 }
+async function serve() {
+  if (site || (await alive())) return;
+  server?.kill();
+  server = spawn(process.execPath, [path.join(root, "node_modules/vite/bin/vite.js"), "preview", "--mode", "mock", "--outDir", dist, "--port", String(port), "--strictPort", "--bypass-lock"], { cwd: root, stdio: "ignore" });
+  for (let i = 0; i < 160 && !(await alive()); i++) await new Promise((r) => setTimeout(r, 400));
+}
+await serve();
 
 const PAY = "Заплати Ковалёву 800 за аренду";
 const SCAM = "Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт";
@@ -185,6 +193,7 @@ try {
         const shown = `${name}-${device}-${theme}`;
         let s;
         try {
+          await serve();
           s = await open(ctx, theme, screen.bank ?? "a");
           await screen.act(s);
         } catch (e) {
