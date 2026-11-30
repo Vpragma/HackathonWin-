@@ -3,6 +3,7 @@ import { BankText } from "../components/BankText";
 import { Icon } from "../components/Icon";
 import type { AgentResponse } from "../contracts/agent_response";
 import { formatMoney, NBSP } from "../format/money";
+import { OWN_MOVES } from "../sign/DocDetails";
 import { knownDocument } from "../sign/SignatureCard";
 import { t, tAgent } from "../texts";
 
@@ -39,7 +40,7 @@ export function PastPaper({ past, pending, children }: { past: boolean; pending:
         <button type="button" className="past__row p7-row" aria-expanded={!folded} onClick={() => setFolded((v) => !v)}>
           <span className="p7-row__t">
             <span className="p7-row__n">
-              <BankText value={doc?.payee?.name ?? doc?.title ?? t("v4.document")} />
+              <BankText value={(OWN_MOVES.has(doc?.type ?? "") ? doc?.title : (doc?.payee?.name ?? doc?.title)) ?? t("v4.document")} />
             </span>
             <span className="p7-row__s">
               {`№${NBSP}${pending.document_number}`}

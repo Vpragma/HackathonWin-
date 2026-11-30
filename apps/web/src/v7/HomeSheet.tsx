@@ -1,4 +1,5 @@
 import { Link } from "react-router";
+import { orderName } from "../bankb/docs";
 import { ATTACH_ACCEPT } from "../chat/Attachment";
 import { docTitle } from "../components/docTitle";
 import type { AccountWithBalance } from "../components/AccountsPanel";
@@ -8,6 +9,7 @@ import type { SpendingReport } from "../contracts/bank_money";
 import { overdraftLimit } from "../bankCaps";
 import { formatDate } from "../format/date";
 import { formatMoney } from "../format/money";
+import { OWN_MOVES } from "../sign/DocDetails";
 import { t, tList } from "../texts";
 import { splitLegal } from "../v4/PaymentsScreen";
 import type { Due } from "../v4/due";
@@ -52,7 +54,7 @@ export function HomeSheet({ accounts, waiting, due, today, onAsk, onDraft }: Pro
           <PaperHead as="h2" title={docTitle(first)} date={formatDate(first.created_at)} />
           <PaperAmount className="ph__amount" amount={first.total_debit ?? first.amount ?? "0"} currency={first.currency ?? "BYN"} />
           <PaperCells>
-            {first.payee?.name ? (
+            {first.payee?.name && !OWN_MOVES.has(first.type ?? "") ? (
               <PaperCell label={t("v7.home.payee")} size="name">
                 {splitLegal(first.payee.name).short}
               </PaperCell>
@@ -85,7 +87,8 @@ export function HomeSheet({ accounts, waiting, due, today, onAsk, onDraft }: Pro
 }
 
 const signTo = (doc: Document) => `/sign?doc=${encodeURIComponent(doc.id)}`;
-const payeeOf = (doc: Document) => (doc.payee?.name ? splitLegal(doc.payee.name).short : t("v4.document"));
+// перевод себе, обмен, депозит: получатель — сам человек, поэтому называем дело, а не его имя
+const payeeOf = (doc: Document) => (OWN_MOVES.has(doc.type ?? "") ? orderName(doc) : doc.payee?.name ? splitLegal(doc.payee.name).short : t("v4.document"));
 const sumOf = (doc: Document) => formatMoney(doc.total_debit ?? doc.amount ?? "0", doc.currency ?? "BYN");
 const balanceTitle = (a?: AccountWithBalance) => (a?.balance && overdraftLimit(a.balance) ? t("bankb.account.with_overdraft") : t("v6.home.balance"));
 
