@@ -21,10 +21,11 @@ export const on = {
   send: (page) => page.getByRole("button", { name: "Отправить", exact: true }).last(),
   turns: (page) => page.locator("article[data-phase]"),
   answered: (turn) => turn.and(turn.page().locator("[data-phase='done']")),
-  card: (page) => page.locator("[data-doc-status]").last(),
+  // карточка документа — та, где есть кнопка подписи; подписанная — та, где есть паспорт (внутри неё своя полоса пути)
+  card: (page) => page.locator("[data-doc-status]").filter({ has: page.getByRole("button", { name: /^(Подписать|Отправить|Подтвердить)/ }) }).last(),
   sign: (page) => on.card(page).getByRole("button", { name: /^Подписать/ }).first(),
   code: (page) => on.card(page).getByLabel("Код из SMS"),
-  signed: (page) => page.locator("[data-doc-status='SIGNED'], [data-doc-status='ACCEPTED'], [data-doc-status='EXECUTED']").last(),
+  signed: (page) => page.locator("[data-doc-status='SIGNED'], [data-doc-status='ACCEPTED'], [data-doc-status='EXECUTED']").filter({ has: page.getByRole("link", { name: /Паспорт/ }) }).last(),
   phone: (page) => page.getByRole("complementary", { name: "Телефон, демо" }),
   phoneHead: (page) => on.phone(page).getByRole("button", { name: /Телефон, демо/ }),
   phoneCode: (page) => on.phone(page).getByLabel(/^Код: /),
@@ -50,16 +51,17 @@ function newest(dir) {
   return latest;
 }
 
-/** Готовая сборка экрана; нет или старее исходников — собирается здесь же. HW_SITE_DIST — взять чужую готовую. */
-function ensureDist() {
-  if (process.env.HW_SITE_DIST) return process.env.HW_SITE_DIST;
-  const index = path.join(webDir, "dist", "index.html");
+/** Готовая сборка экрана; нет или старее исходников — собирается здесь же. `mock` — сборка на заглушке API. */
+export function ensureDist(mock = false) {
+  const dir = path.join(webDir, mock ? "dist-mock" : "dist");
+  const index = path.join(dir, "index.html");
   const sources = Math.max(newest(path.join(webDir, "src")), newest(path.join(repoRoot, "texts")));
   if (!existsSync(index) || statSync(index).mtimeMs < sources) {
-    console.log("Собираю экран (сборки нет или она старее исходников)…");
-    execFileSync(process.execPath, [path.join(webDir, "node_modules/vite/bin/vite.js"), "build"], { cwd: webDir, stdio: "ignore", timeout: 600_000 });
+    console.log(`Собираю экран${mock ? " на заглушке" : ""} (сборки нет или она старее исходников)…`);
+    const mode = mock ? ["--mode", "mock", "--outDir", "dist-mock"] : [];
+    execFileSync(process.execPath, [path.join(webDir, "node_modules/vite/bin/vite.js"), "build", ...mode], { cwd: webDir, stdio: "ignore", timeout: 900_000 });
   }
-  return path.join(webDir, "dist");
+  return dir;
 }
 
 const free = (port) =>
@@ -95,49 +97,55 @@ const ROLES = { admin: "st_admin", security: "st_security", operator: "st_operat
  * Процесс гаснет и сам: при ошибке, Ctrl+C и в конце скрипта.
  */
 export async function startSite({ bankDelayMs = 300, guestsMax = 400 } = {}) {
-  const dist = ensureDist();
+  const dist = process.env.HW_SITE_DIST ?? ensureDist(); // HW_SITE_DIST — взять чужую готовую сборку
   const portBase = await freeBase();
   mkdirSync(cacheDir, { recursive: true });
   const data = mkdtempSync(path.join(cacheDir, "final-site-"));
   const logFile = path.join(cacheDir, "final-site.log");
-  const log = openSync(logFile, "w");
   const url = `http://127.0.0.1:${portBase + 5}`;
   const secrets = Object.fromEntries(Object.keys(ROLES).map((role) => [role, randomBytes(12).toString("hex")]));
-  const child = spawn(pythonPath(), ["-m", "apps.site"], {
-    cwd: repoRoot,
-    stdio: ["ignore", log, log],
-    env: {
-      ...process.env,
-      PYTHONUTF8: "1",
-      PYTHONPATH: repoRoot,
-      PORT: String(portBase + 5),
-      HW_PORT_BASE: String(portBase),
-      HW_DATA_DIR: data,
-      HW_WEB_DIST: dist,
-      HW_WEB_URL: url,
-      HW_PUBLIC: "1",
-      HW_PROFILE: "public",
-      HW_GUESTS_OPEN: "1",
-      AGENT_LLM_PROVIDER: "stub",
-      AGENT_CLAUDE_API_KEY: "",
-      HW_LIVE_LLM: "",
-      HW_TELEGRAM_TOKEN: "",
-      HW_TELEGRAM_BOT: "0",
-      HW_PASSWORD_ADMIN: secrets.admin,
-      HW_PASSWORD_SECURITY: secrets.security,
-      HW_PASSWORD_OPERATOR: secrets.operator,
-      HW_PASSWORD_ANALYST: secrets.analyst,
-      // пределы частоты проверяет scripts/site_check.py; здесь десятки гостей подряд с одного адреса
-      HW_GUEST_GAP_S: "0",
-      HW_GUEST_MESSAGES: "1000",
-      HW_GUESTS_MAX: String(guestsMax),
-      HW_PUBLIC_RATE_PER_MIN: "5000",
-      HW_PUBLIC_CHAT_PER_DAY: "50000",
-      HW_PUBLIC_GUEST_LOGINS_PER_HOUR: "5000",
-      HW_BANK_PROCESSING_DELAY_MS: String(bankDelayMs),
-    },
-  });
-  closeSync(log);
+  const launch = () => {
+    const log = openSync(logFile, "w");
+    const child = spawn(pythonPath(), ["-m", "apps.site"], { cwd: repoRoot, stdio: ["ignore", log, log], env });
+    closeSync(log);
+    return child;
+  };
+  const env = {
+    ...process.env,
+    PYTHONUTF8: "1",
+    PYTHONPATH: repoRoot,
+    PORT: String(portBase + 5),
+    HW_PORT_BASE: String(portBase),
+    HW_DATA_DIR: data,
+    HW_WEB_DIST: dist,
+    HW_WEB_URL: url,
+    HW_PUBLIC: "1",
+    HW_PROFILE: "public",
+    HW_GUESTS_OPEN: "1",
+    AGENT_LLM_PROVIDER: "stub",
+    AGENT_CLAUDE_API_KEY: "",
+    HW_LIVE_LLM: "",
+    HW_TELEGRAM_TOKEN: "",
+    HW_TELEGRAM_BOT: "0",
+    HW_PASSWORD_ADMIN: secrets.admin,
+    HW_PASSWORD_SECURITY: secrets.security,
+    HW_PASSWORD_OPERATOR: secrets.operator,
+    HW_PASSWORD_ANALYST: secrets.analyst,
+    // пределы частоты проверяет scripts/site_check.py; здесь десятки гостей подряд с одного адреса
+    HW_GUEST_GAP_S: "0",
+    HW_GUEST_MESSAGES: "1000",
+    HW_GUESTS_MAX: String(guestsMax),
+    HW_PUBLIC_RATE_PER_MIN: "5000",
+    HW_PUBLIC_CHAT_PER_DAY: "50000",
+    HW_PUBLIC_GUEST_LOGINS_PER_HOUR: "5000",
+    HW_BANK_PROCESSING_DELAY_MS: String(bankDelayMs),
+    // снимки и запись идут и на занятом компьютере: ответ «не уложился во время» на них не нужен
+    AGENT_REQUEST_TIMEOUT_S: "240",
+    AGENT_BANK_READ_TIMEOUT_S: "60",
+    AGENT_BANK_WRITE_TIMEOUT_S: "90",
+    AGENT_READ_DEADLINE_S: "60",
+  };
+  let child = launch();
   let stopped = false;
   const stop = () => {
     if (stopped) return;
@@ -151,11 +159,19 @@ export async function startSite({ bankDelayMs = 300, guestsMax = 400 } = {}) {
   };
   process.once("exit", stop);
   for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(1));
-  const deadline = Date.now() + 150_000;
+  // Сайт сам сдаётся, если его службы не ответили за минуту; на занятом компьютере это бывает — тогда запускаем ещё раз.
+  const deadline = Date.now() + 480_000;
+  let tries = 1;
   while (!(await answers(`${url}/healthz`))) {
-    if (child.exitCode !== null || Date.now() > deadline) {
+    const gone = child.exitCode !== null;
+    if (Date.now() > deadline || (gone && tries >= 4)) {
       stop();
-      throw new Error(`сайт не поднялся: ${logFile}`);
+      throw new Error(`сайт не поднялся (попыток ${tries}): ${logFile}`);
+    }
+    if (gone) {
+      tries += 1;
+      console.log(`сайт не успел подняться, попытка ${tries}`);
+      child = launch();
     }
     await pause(400);
   }
@@ -179,6 +195,22 @@ export async function openDesk(context, site, role, section = "overview", theme 
   await page.addInitScript((value) => sessionStorage.setItem("hw.staff.v1", value), token);
   await page.goto(`${site.url}/admin/${section}?theme=${theme}`, { waitUntil: "domcontentloaded" });
   return page;
+}
+
+/** Первый запрос после запуска — самый долгий. Отдельный гость делает его до съёмки, на снимки и в запись он не попадает. */
+export async function warmUp(browser, site) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "ru-RU", reducedMotion: "reduce" });
+  const page = await context.newPage();
+  try {
+    await enterGuest(page, site, "a", "dark");
+    await goTo(page, "/assistant");
+    await on.field(page).fill("Заплати Ковалёву 1 за аренду");
+    await on.send(page).click();
+    await on.answered(on.turns(page).first()).waitFor({ timeout: 120_000 });
+  } catch {
+    /* разогрев не удался — съёмка сама покажет, в чём дело */
+  }
+  await context.close();
 }
 
 /** Переход внутри приложения: пропуск гостя и разговор остаются. */
