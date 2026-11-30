@@ -298,6 +298,11 @@ class Settings(BaseSettings):
         return self.llm_provider
 
 
+# Сколько клиент держит простаивающее соединение с соседним сервисом. Меньше, чем сервис (uvicorn — 5 секунд): иначе
+# запрос уходит в соединение, которое на той стороне уже закрыли, и банк «не отвечает» на ровном месте (круг 3, С18).
+IDLE_CONNECTION_S = 2.0
+
+
 def is_testing() -> bool:
     return os.environ.get("HW_TESTING") == "1"
 

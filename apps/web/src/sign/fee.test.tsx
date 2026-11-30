@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { createApi } from "../api";
 import { AppRoutes } from "../App";
@@ -26,7 +26,8 @@ async function open(path: string, over: Partial<Document> | object) {
       </MemoryRouter>
     </SessionProvider>,
   );
-  await screen.findByText(new RegExp(t("sign.details.certificate_fee")), {}, { timeout: 5000 }).catch(() => undefined);
+  // карточка прочитана из банка: в ней уже стоит вид справки
+  await waitFor(() => expect(document.querySelector(".sign-card")?.textContent).toContain(t("sign.details.certificate")), { timeout: 4000 });
   return document.querySelector<HTMLElement>(".sign-card")!;
 }
 

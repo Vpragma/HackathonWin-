@@ -83,7 +83,8 @@ TAX_RE = re.compile(r"(?<![а-я])(?:налог|податк|падатк|взн
 LOAN_RE = re.compile(r"(?<![а-я])(?:кредит|крэдыт|заем|займ)")
 # Уходят со счёта, как только человек подпишет: в прогнозе — отдельной строкой «ждут подписи».
 WAITS = (DocStatus.DRAFT, DocStatus.AWAITING_SIGNATURE)
-OUT_TYPES = frozenset({"payment_order", "budget_payment", "payment_batch", "salary", "own_transfer", "loan_repayment"})
+OUT_TYPES = frozenset({"payment_order", "budget_payment", "payment_batch", "salary", "own_transfer", "loan_repayment",
+                       "deposit_order", "fx_order"})  # fmt: skip
 PREPOSITIONAL = ("январе", "феврале", "марте", "апреле", "мае", "июне", "июле", "августе", "сентябре", "октябре",
                  "ноябре", "декабре")  # fmt: skip
 
@@ -139,7 +140,8 @@ async def _waiting(ctx: OpContext, account_id: str) -> tuple[list[Document], str
 
     def mine(d: Document) -> bool:
         source = d.fields.from_account_id if d.fields is not None else d.payer.account_id if d.payer else account_id
-        return d.status in WAITS and d.type in OUT_TYPES and d.amount is not None and source == account_id
+        money_out = d.type in OUT_TYPES and d.amount is not None and d.currency == Currency.BYN
+        return money_out and d.status in WAITS and source == account_id
 
     return [d for d in docs if mine(d)], ev
 
@@ -262,6 +264,54 @@ def _month_last(today: date) -> date:
     return (today.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
 
 
+WEEKDAYS = ("понедельник", "вторник", "сред", "четверг", "пятниц", "суббот", "воскресен")
+AHEAD = {"сегодня": 0, "сення": 0, "завтра": 1, "заутра": 1, "послезавтра": 2}
+DATE_RE = re.compile(r"(?<![\d.])(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?(?![\d.]*\d)")
+DAYS_RE = re.compile(r"(?<![а-я])(?:через|праз)\s+(?:(\d{1,3})\s+)?(дн|день|недел|тыдн|тыдзен|месяц)\w*")
+DAY_OF_RE = re.compile(
+    r"(?<![\d.,])(\d{1,2})(?:-?го)?\s+(январ|феврал|март|апрел|ма[йея]|июн|июл|август|сентябр|октябр|ноябр|декабр|студзен|лютага|сакавик|"
+    r"красавик|траун|чэрвен|липен|жнив|верас|кастрычник|листапад|снежн)\w*"
+)
+MONTH_OF = (
+    "январ студзен", "феврал лютага", "март сакавик", "апрел красавик", "май мая мае траун", "июн чэрвен",
+    "июл липен", "август жнив", "сентябр верас", "октябр кастрычник", "ноябр листапад", "декабр снежн",
+)  # fmt: skip
+
+
+def _day(year: int, month: int, day: int, today: date, fixed: bool) -> date | None:
+    try:
+        when = date(year, month, day)
+        return when if fixed or when >= today else date(year + 1, month, day)
+    except ValueError:
+        return None
+
+
+def said_until(message: str | None, today: date) -> date | None:
+    """Дата «до когда», которую назвал сам человек: «на 10.12.2026», «к 15 декабря», «до пятницы», «через две недели».
+    Не назвал или назвал непонятно — None: тогда срок передаёт модель."""
+    low = (message or "").lower().replace("ё", "е").replace("і", "и").replace("ў", "у")
+    if NEW_YEAR_RE.search(low):
+        return date(today.year, 12, 31)
+    if m := DATE_RE.search(low):
+        year = int(m.group(3) or today.year)
+        return _day(year, int(m.group(2)), int(m.group(1)), today, bool(m.group(3)))
+    if m := DAY_OF_RE.search(low):
+        month = next(i for i, stems in enumerate(MONTH_OF, start=1) if m.group(2) in stems.split())
+        return _day(today.year, month, int(m.group(1)), today, False)
+    if m := DAYS_RE.search(low):
+        step = {"д": 1, "н": 7, "т": 7, "м": 30}[m.group(2)[0]]
+        return today + timedelta(days=int(m.group(1) or 1) * step)
+    for word, days in AHEAD.items():
+        if re.search(rf"(?<![а-я]){word}(?![а-я])", low):
+            return today + timedelta(days=days)
+    for i, stem in enumerate(WEEKDAYS):
+        if re.search(rf"(?<![а-я])(?:до|к|ко|на|в|во|у|да)\s+(?:эт\w+\s+|ближайш\w+\s+|следующ\w+\s+)?{stem}\w*", low):
+            return today + timedelta(days=(i - today.weekday()) % 7)
+    if re.search(r"конц\w+\s+(?:эт\w+\s+)?недел|выходн", low):
+        return today + timedelta(days=(4 - today.weekday()) % 7)
+    return None
+
+
 def _said_term(ctx: OpContext) -> str | None:
     """Срок словами самого человека. Не назвал — None: за него срок не придумываем и не цитируем."""
     low = (ctx.session.message or "").lower().replace("ё", "е").replace("ў", "у")
@@ -274,7 +324,7 @@ def _said_term(ctx: OpContext) -> str | None:
 async def forecast_balance(ctx: OpContext, args: ForecastBalanceInput) -> OpResult:
     result = OpResult(summary_key="answer")
     said = (ctx.session.message or "").lower().replace("ё", "е").replace("і", "и")
-    own = named_target(ctx.session.message, ctx.today)
+    own = said_until(ctx.session.message, ctx.today) or named_target(ctx.session.message, ctx.today)
     until = own or target_date(args.period, args.until, ctx.today)  # «до Нового года» — словами человека, а не модели
     term = _said_term(ctx) if ctx.session.message else args.period
     key = "forecast_default" if until == _month_last(ctx.today) else "forecast_default_date"

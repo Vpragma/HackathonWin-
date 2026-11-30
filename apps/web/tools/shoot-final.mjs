@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import net from "node:net";
 import path from "node:path";
 import { clipped } from "../e2e/lib/legible.ts";
-import { BANKS, enterGuest, goTo, on, openDesk, outDir, pause, pickBank, repoRoot, startSite, webDir } from "./local-site.mjs";
+import { BANKS, ensureDist, enterGuest, goTo, on, openDesk, outDir, pause, pickBank, repoRoot, startSite, warmUp, webDir } from "./local-site.mjs";
 
 // Экраны в том порядке, в каком их стоит показывать: имя файла, название, что на нём видно. `one` — снимок не зависит от банка.
 const SCREENS = [
@@ -23,7 +23,7 @@ const SCREENS = [
   { id: "fraud", title: "«Стоп» антимошенника", about: "«Безопасный счёт» по звонку «из банка»: платёж остановлен, кнопки «Подписать» нет." },
   { id: "passport", title: "Паспорт платежа", about: "Откуда взято каждое поле, кто подписал, что проверил банк." },
   { id: "journal", title: "Журнал с проверкой целостности", about: "Записи сцеплены отпечатками: правка задним числом видна сразу." },
-  { id: "model", title: "Что видела модель", about: "Вместо имён, счетов и УНП модель получает метки." },
+  { id: "model", title: "Что видела модель помощника", about: "Вместо имён, счетов и УНП модель получает метки." },
   { id: "overview", title: "Обзор счёта", about: "Остаток, ждут подписи, траты месяца и что заметил помощник." },
   { id: "operations", title: "Операции", about: "Движение по счёту за выбранный срок, поиск и выписка." },
   { id: "reports", title: "Отчёты", about: "На что уходят деньги: категории, доли, где можно сэкономить." },
@@ -131,7 +131,8 @@ async function say(page, text) {
   await on.field(page).fill(text);
   await on.send(page).click();
   const turn = on.turns(page).nth(before);
-  await on.answered(turn).waitFor({ timeout: 40_000 });
+  await on.answered(turn).waitFor({ timeout: 120_000 });
+  if (/не уложился во время/.test(await turn.innerText())) throw new Error("помощник не уложился во время: компьютер занят");
   return turn;
 }
 
@@ -139,6 +140,15 @@ async function say(page, text) {
 async function toTop(turn) {
   await turn.evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
   await pause(200);
+}
+
+/** Закрыть журнал, «Что видел…» и лист «Почему так?»: клавишей, а если окно осталось — его же кнопкой. */
+async function closePanel(page) {
+  await page.keyboard.press("Escape");
+  await pause(400);
+  const close = page.getByRole("dialog").getByRole("button", { name: /^Закрыть/ }).filter({ visible: true }).first();
+  if (await close.isVisible().catch(() => false)) await close.click();
+  await pause(300);
 }
 
 /** Учебное окно «Телефон, демо» с кодом: сворачивается нажатием на заголовок, чтобы не закрывать экран. */
@@ -203,14 +213,18 @@ async function client(site, context, where) {
       await verify.click();
       await pause(1200);
     });
-    await page.keyboard.press("Escape");
-    await pause(300);
+    await closePanel(page);
     await step(page, where, "model", async () => {
-      await page.getByRole("button", { name: "Что видела модель" }).last().click();
+      const seen = page.getByRole("button", { name: /^Что видел/ });
+      // на телефоне эта строка — внутри листа «Почему так?»
+      if (!(await seen.last().isVisible().catch(() => false))) {
+        await page.getByRole("button", { name: "Почему так?" }).last().click();
+        await seen.last().waitFor({ timeout: 10_000 });
+      }
+      await seen.last().click();
       await pause(900);
     });
-    await page.keyboard.press("Escape");
-    await pause(300);
+    await closePanel(page);
     await step(page, where, "passport", async () => {
       await on.signed(page).getByRole("link", { name: /Паспорт/ }).first().click();
       await page.getByRole("heading", { name: /^Паспорт/ }).first().waitFor({ timeout: 20_000 });
@@ -274,7 +288,10 @@ async function shared(site, context, where) {
   await desk("admin", "overview", "desk-overview");
   await desk("admin", "journal", "desk-talks");
   await desk("security", "journal", "desk-talk", async (page) => {
-    await page.getByRole("button", { name: /контрагент.*800 за аренду/ }).first().click();
+    const rows = page.getByRole("button", { name: /за аренду/ });
+    const masked = rows.filter({ hasText: /контрагент/ }); // лучше строка, где имя заменено меткой
+    await rows.first().waitFor({ timeout: 20_000 });
+    await ((await masked.count()) ? masked : rows).first().click();
     await pause(1200);
   });
   await desk("security", "stop", "desk-stop");
@@ -291,7 +308,7 @@ async function shared(site, context, where) {
 async function stand(context, where, mock) {
   const page = await context.newPage();
   await step(page, where, "stand", async () => {
-    if (!mock) throw new Error("нет сборки на заглушке (dist-mock): node node_modules/vite/bin/vite.js build --mode mock --outDir dist-mock");
+    if (!mock) throw new Error("сборка на заглушке не собралась: node node_modules/vite/bin/vite.js build --mode mock --outDir dist-mock");
     await page.goto(`${mock}/login?theme=${where.theme}`, { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
     await on.field(page).waitFor({ timeout: 20_000 });
@@ -302,9 +319,13 @@ async function stand(context, where, mock) {
   await page.close();
 }
 
-/** Просмотр сборки на заглушке: нужен только табло стенда. Нет сборки — null. */
+/** Просмотр сборки на заглушке: нужен только табло стенда. Не собралась — null. */
 async function startMock() {
-  if (!existsSync(path.join(webDir, "dist-mock", "index.html"))) return null;
+  try {
+    ensureDist(true);
+  } catch {
+    return null;
+  }
   const port = await new Promise((done, fail) => {
     const probe = net.createServer();
     probe.once("error", fail);
@@ -393,6 +414,7 @@ const mock = wants("stand") ? await startMock() : null;
 let browser;
 try {
   browser = await chromium.launch({ channel: process.env.PW_CHANNEL ?? "msedge" });
+  await warmUp(browser, site);
   for (const width of widths) {
     for (const theme of themes) {
       const size = SIZES[width];

@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING, Any
 
 from apps.agent import texts
 from apps.agent.core.references import spoken
+from apps.agent.core.wishes import clauses
+from apps.agent.explain import answer_rules
 from apps.agent.llm.base import ToolCall
 from apps.common.bank import BankError
 from apps.common.money import format_money, q
@@ -45,6 +47,13 @@ DEBTORS_RE = re.compile(r"(?<![а-я])(?:кто|хто)\s+(?:[^\s.!?]+\s+){0,4}?
 BILLS_RE = re.compile(r"(?<![а-я])(?:какие|сколько|что\s+за)\s+(?:[^\s.!?]+\s+){0,4}?сч[её]т(?:а|ов)\s+(?:[^\s.!?]+\s+){0,4}?(?:оплат\w*|не\s*оплачен\w*|к\s+оплате|висят)")
 
 
+def past(low: str) -> bool:
+    """«Когда последний раз платил взносы»: спрашивают о прошлом платеже, а не о календаре."""
+    from apps.agent.core import last_paid
+
+    return bool(last_paid.LAST_RE.search(low) and last_paid.PAID_RE.search(low))
+
+
 def asks(text: str) -> list[ToolCall]:
     """Вопросы реплики, на которые отвечает чтение: по одному вызову на вопрос, в порядке реплики."""
     low = spoken(text)
@@ -63,9 +72,13 @@ def asks(text: str) -> list[ToolCall]:
         (BILLS_RE, "list_incoming_invoices", {}),
     ):
         m = rx.search(low)
-        if m is not None:
+        if m is not None and not (rx is TAX_RE and past(low)):
             found.append((m.start(), name, dict(args)))
-    m = ENOUGH_RE.search(low)
+    from apps.agent.core import intent
+
+    # «хватит ли денег заплатить ковалёву 100?» — ответил расчёт платежа; прогноз рядом сказал бы «не хватит» о другом
+    counted = intent.about_payment(text) is not None and bool(intent.user_amounts(text))
+    m = None if counted else ENOUGH_RE.search(low)
     if m is not None and "?" in text or (m is not None and re.search(r"(?<![а-я])(?:хватит|хватает|хопиць)\s+(?:\S+\s+){0,2}?ли", m.group(0))):
         found.append((m.start(), "forecast_balance", {"period": m.group(0)}))  # type: ignore[union-attr]
     found.sort(key=lambda x: x[0])
@@ -111,6 +124,9 @@ def both(text: str, read_name: str, drafts: set[str]) -> bool:
     if any(op in drafts and rx.search(spoken(text)) for op, rx in NEEDS_PAPER.items()):
         return True
     plain = intent.draft_asked_plainly(text) & drafts
+    if not plain:
+        # «сколько денег на счетах и подготовь налог 325»: просьба видна в своей части, вопрос — в своей
+        plain = {op for part in clauses(text) for op in intent.draft_asked_plainly(part)} & drafts
     return bool(plain) and bool(intent.user_amounts(text)) and any(c.name == read_name for c in asks(text))
 
 
@@ -198,6 +214,9 @@ WARN_RE = re.compile(r"(?:Проверка получателя|Похоже|С�
 SINGLE_RE = re.compile(r"^(?:Хватит и на «|На «[^»]+» \()")
 
 
+SENTENCE_RE = re.compile(r"(?<=[а-яёA-Za-z»)\d%]{2}[.!?])\s+(?=[А-ЯЁ«])")  # «г. Минска» — не конец фразы
+
+
 def _short(doc: Any) -> str:
     """«№ 170 — 50,00 BYN, ИП Ковалёв Сергей Михайлович»: документ одной строкой."""
     who = doc.payee.name if doc.payee is not None else doc.title or texts.t_or(f"doc_kinds.{doc.type}", texts.t("doc_kinds.other"))
@@ -277,6 +296,16 @@ async def _named_requisites(run: Run, text: str) -> ToolCall | None:
     return ToolCall(id="second_req", name="find_counterparty", arguments={"query": one.name}) if one is not None else None
 
 
+def _room(line: str, heads: list[str]) -> tuple[str, list[str]]:
+    """Строка документа и ответ на вопрос вместе не помещаются: из строки остаются первая и последняя фразы, середина — ниже.
+    Иначе «сколько денег на счетах и подготовь налог» показывает документ, а остаток прячет в «Подробнее» (круг 3, А22)."""
+    said = SENTENCE_RE.split(line)
+    limit = answer_rules.LINE_LIMITS["confirmation_required"]
+    if len(said) < 3 or answer_rules.visual_lines("\n".join([line, *heads])) <= limit:
+        return line, []
+    return f"{said[0]} {said[-1]}", [" ".join(said[1:-1])]
+
+
 async def finish(orch: Orchestrator, run: Run) -> None:
     """После хода: вопросы этой же реплики, на которые ещё не ответили, — чтением. Вопрос, ошибка, отказ — не трогаем."""
     if run.error is not None or run.refusal is not None or run.clarification is not None or run.gave_up:
@@ -317,5 +346,6 @@ async def finish(orch: Orchestrator, run: Run) -> None:
         added.append([line for line in run.summary_lines if line not in known])
     # первая строка каждого ответа — сразу: иначе второй ответ уходит в «Подробнее», и человек его не видит
     heads, tails = [b[0] for b in added if b], [line for b in added for line in b[1:]]
-    run.summary_lines = [*first[:1], *heads, *first[1:], *tails]
+    lead, rest = _room(first[0], heads[:1]) if run.drafts and first and heads else (None, [])
+    run.summary_lines = [*([lead] if lead else first[:1]), *heads, *rest, *first[1:], *tails]
     run.keep_template = True

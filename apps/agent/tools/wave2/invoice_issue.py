@@ -69,14 +69,14 @@ async def issue_invoice(ctx: OpContext, args: IssueInvoiceInput) -> OpResult:
     amount = amount_of(ctx, args.amount, operation="issue_invoice")
     if isinstance(amount, OpResult):
         return amount
-    description = (ctx.session.resolved.get("description") or args.description or "").strip()
+    from apps.agent.core import purposes
+
+    description = purposes.guard(str(ctx.session.resolved.get("description") or args.description or ""), sums=False)
     if not description:
         # «выставить счёт „Лесной поляне“ на стол»: за что, человек сказал — вопроса не будет
-        from apps.agent.core import purposes
-
         said = [m for m in (ctx.session.human_messages or [])[-3:] if m] or [ctx.session.message or ""]
         description = next((g for g in (purposes.goods(m, cp.name) for m in reversed(said)) if g), "")
-        description = description or purposes.from_words(said, cp.name)
+        description = purposes.guard(description or purposes.from_words(said, cp.name), sums=False)
     if amount is None:
         from apps.agent.core.intent import user_amounts
 

@@ -164,8 +164,11 @@ def test_print_next_to_a_cancel_gives_the_file_and_touches_nothing(talk: Talk, s
     """Две просьбы: файл отдаётся, № 58 за отменяемый не принимается, про отмену сказано прямо — сама она не делается."""
     before = talk.documents()
     a = talk.say(said)
-    assert ops(a) == ["get_payment_order_pdf"] and talk.documents() == before
+    # об отмене спрашивает код кнопкой: шаг отмены — вопрос, а не дело
+    steps = [(x["operation"], x["status"]) for x in a["steps"]]
+    assert steps == [("get_payment_order_pdf", "ok"), ("cancel_document", "clarification")] and talk.documents() == before
     assert a["view"]["files"], a["summary"]
+    assert [o["label"] for o in a["options"]] == ["Отменить № 166", "Не надо"]
     told = " ".join([a["summary"], *a["view"].get("more_text", [])])
     assert "166" in told and "отмен" in told.lower(), told  # про отмену сказано прямо: вопрос с кнопками
 
