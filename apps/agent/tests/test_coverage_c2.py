@@ -105,8 +105,7 @@ def test_own_loan_where_there_are_no_loans(stand: Stand, said: str) -> None:
     """Вопрос о своём кредите в банке без кредитов: ответ на вопрос, а не реклама овердрафта (судья, c2)."""
     r = stand.say("b", said)
     assert r.kind == "answer" and "кредитов нет" in r.text and "в другом банке" in r.text, r.text
-    assert "овердрафт" not in r.text.split("
-")[0].lower() and not r.body["pending_actions"], r.text
+    assert "овердрафт" not in r.text.splitlines()[0].lower() and not r.body["pending_actions"], r.text
 
 
 def test_raise_overdraft_where_it_is_not_connected(stand: Stand) -> None:

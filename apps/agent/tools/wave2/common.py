@@ -219,7 +219,8 @@ def amount_of(ctx: OpContext, raw: str | None, *, allow_zero: bool = False,
     """Сумма из слов человека. Нет — None (вопрос задаст операция). Не сумма или не больше нуля — ошибка."""
     value = (ctx.session.resolved.get(resolved_key) if resolved_key else None) or raw
     unsure = ctx.session.unsure_amount
-    if unsure is not None and not (resolved_key and ctx.session.resolved.get(resolved_key)) and not _bound(unsure, operation):
+    answered = bool(resolved_key and ctx.session.resolved.get(resolved_key))
+    if unsure is not None and not answered and not _bound(unsure, operation):
         return clarify_unsure(ctx, unsure, operation)  # «с копейками» — сколько, не сказано
     if value in (None, ""):
         return None
