@@ -174,11 +174,14 @@ def payee_answer(run: Run, pending: Any) -> bool | None:
     merged = {**known, **said}
     run.allowed_drafts = {"create_counterparty"}
     run.root_message = pending.root or pending.message
+    # реквизиты — слова человека из всех его ответов: операция сверит с ними каждую цифру (Р-09)
+    whole = f"{pending.message}\n{text}"
+    run.view.human_messages = [*run.view.human_messages, *whole.split("\n")]
     if merged.get("name") and merged.get("iban") and merged.get("unp"):
         run.session.pending = None
         run.resume_call = ToolCall(id=f"code_{run.turn}", name="create_counterparty", arguments=merged)
         return True
-    run.message = run.view.message = pending.message
-    run.rounds = pending.rounds
+    run.message = run.view.message = whole
+    run.rounds, run.prev_question = 0, pending.question
     run.clarification = _ask_payee(run, merged)
     return False

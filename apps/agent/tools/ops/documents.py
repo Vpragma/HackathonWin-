@@ -578,8 +578,20 @@ async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult
     refused = target is not None and target.refused
     result.summary_lines = [texts.t("summary.refused" if refused else "summary.cancelled", doc_number=cancelled.number)]
     result.data_for_model = {"document": doc_row(cancelled)}
+    if cancelled.id in ctx.session.replacing:
+        # прежний документ поправки: новый уже готов, речь дальше о нём
+        result.summary_lines = [texts.t("again.replaced_plain", number=cancelled.number)]
+        ctx.session.gone.append(cancelled.number)
+        return result
     ctx.session.last_document_id = cancelled.id
     ctx.session.cancelled.append(cancelled.id)
+    if target is not None and target.kept:
+        for d in target.kept:
+            ctx.facts.text(texts.label("doc_number"), d.number, step=ctx.step_id, event=ev2)
+            if d.amount is not None:
+                ctx.facts.money(texts.label("doc_amount"), d.amount, d.currency, step=ctx.step_id, event=ev2)
+        rows = "; ".join(cancel_target.row(d) for d in target.kept)
+        result.summary_lines.append(texts.t("clarify.cancel.kept_rows", documents=rows))
     return result
 
 

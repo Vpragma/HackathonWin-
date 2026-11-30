@@ -91,6 +91,27 @@ WHAT_IF_RE = re.compile(
 )
 
 
+LAST_VERB_RE = re.compile(rf"(?<![а-я]){_STEM}(?:[\s,]+(?:пожалуйста|плиз|срочно|быстро|его|ее|тогда|кали|ласка))*[\s.!]*$")
+PAYEE_WORD_RE = re.compile(r"\s*[«\"]?([а-яёіў-]{4,})")
+NOT_PAY_RE = re.compile(r"(?<![а-я])не\s+(?:плати(?:те)?|оплачивай(?:те)?|переводи(?:те)?|отправляй(?:те)?|перечисляй(?:те)?|плаци(?:це)?|аплачвай(?:це)?|пераводзь(?:це)?)(?![а-я])")
+BACK_RE = re.compile(
+    r"(?<![а-я])(?:верн(?:и|ите|уть)|вярни(?:це)?|вярнуць|восстанов(?:и|ите|ить)|аднави\w*)(?![а-я])|не\s+(?:просил\w*|праси\w*)\s+(?:\S+\s+){0,3}?(?:отмен|адмян|удал|убир)|"
+    r"(?<![а-я])(?:зачем|почему|нафига|навошта)\s+(?:ты\s+|вы\s+)?(?:\S+\s+)?(?:отменил|удалил|убрал|адмяни)|отмени(?:те|ть)?\s+отмену|не\s+надо\s+было\s+(?:отменять|удалять|убирать)|не\s+т(?:о|от|у)\s+отменил"
+)
+
+
+# «какой отменить?» — «реши сам»: отмена — решение человека, за него не выбираем
+YOURS_RE = re.compile(
+    r"(?<![а-я])(?:реши(?:те)?\s+(?:сам\w*|за\s+меня)|сам(?:и|а)?\s+(?:реши|выбери|решай|выбирай)\w*|выбер(?:и|ите)\s+(?:\S+\s+)?сам\w*|(?:любо(?:й|е|ю)|любая|какой\s+(?:хочешь|хотите|угодно)|без\s+разницы|все\s+равно|"
+    r"на\s+тво[ей]\w*\s+усмотрение|на\s+ваше\s+усмотрение|на\s+свое\s+усмотрение|тебе\s+виднее|вам\s+виднее|решай(?:те)?|выбирай(?:те)?|не\s+знаю|вырашы\s+сам|який\s+хочаш)(?![а-я]))"
+)
+
+
+def last_verb(text: str) -> bool:
+    """«стройдреву на 50 убери»: глагол отмены в конце — отмена документа, а не платёж."""
+    return bool(LAST_VERB_RE.search(spoken(text))) and "?" not in text and not KEEP_RE.search(spoken(text))
+
+
 def what_if(text: str) -> bool:
     """«а если отменить, что будет?» — просят объяснить, а не отменять."""
     low = spoken(text)
@@ -224,11 +245,16 @@ def _names_any(text: str) -> bool:
 def numbers(low: str, known: Iterable[str], amounts: Iterable[str] = ()) -> list[str]:
     """Номера документов реплики по порядку: «№ 176», «176 и 177». Число, равное сумме неподписанного, — сумма, если рядом нет «№»."""
     known, sums = set(known), set(amounts)
+    listed_ids: set[str] = set()
+    for run in re.finditer(r"(?:(?:№|номер|no)?\s*\d{1,10}(?![.,]?\d)(?!\s*(?:руб|р\.|р(?![а-я])|byn|коп|%|usd|eur))[\s,]*(?:(?:и|да|плюс|\+|ды)\s+)?){2,}", low):
+        items = re.findall(r"\d{1,10}", run.group(0))
+        if any(x in known for x in items) and not re.search(r"(?<![а-я])на\s+$", low[: run.start()]):
+            listed_ids |= {x for x in items if x not in sums or x in known}
     out: list[str] = []
     said = {m.start(1): m.group(1) for m in NUMBERED_RE.finditer(low)}
     bare = {m.start(1): m.group(1) for m in BARE_RE.finditer(low)}
     for at, value in sorted({**bare, **said}.items()):
-        numbered = at in said
+        numbered = at in said or value in listed_ids
         if not numbered and (value not in known or value in sums or re.search(r"(?<![а-я])на\s+$", low[:at])):
             # «№ 176, 999»: в списке номеров и незнакомое число — номер
             listed = bool(out) and value not in sums and re.search(r"\d\s*(?:,|и|да|плюс|\+|ды)\s*$", low[:at]) and not re.search(r"(?<![а-я])на\s+\d*$", low[:at])

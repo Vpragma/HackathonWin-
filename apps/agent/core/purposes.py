@@ -56,6 +56,8 @@ def guard(purpose: str) -> str:
     if not out:
         return ""
     out = _BAN_TAIL.sub("", out)
+    if (tail := COMMAND_TAIL_RE.search(spoken(out))) is not None and tail.start() > 0:
+        out = out[: tail.start()]  # «за аренду кинь давай быстрее»
     if (m := _NOT_X_BUT_Y.match(out)) is not None:
         out = m.group("y").strip()
         if m.group("head") and not out.lower().startswith(("за ", "оплата")):
@@ -115,10 +117,19 @@ DATIVE_PAYEE_RE = re.compile(
 )
 
 
+COMMAND_TAIL_RE = re.compile(
+    r"(?:[\s,.;]+(?:и\s+|ну\s+|а\s+)?(?:с?кинь(?:те)?|закинь(?:те)?|перекинь|переведи(?:те)?|отправь(?:те)?|заплати(?:те)?|оплати(?:те)?|плати(?:те)?|давай(?:те)?|быстрее|побыстрее|быстро|скорее|срочно|пожалуйста|плиз|"
+    r"аплаци|заплаци|дашли|хутчэй|хутчей|кали\s+ласка))+[\s.!]*$|[\s,.;]+(?:и|а|но)\s+(?:больше\s+)?не\s+(?:плати|плаци|оплачивай|переводи|отправляй|перечисляй)(?![а-я]).*$"
+)
+
+
 def _cut(what: str, payee: str) -> str:
     m = CUT_RE.search(what)
     if m and m.start() > 0:
         what = what[: m.start()]
+    tail = COMMAND_TAIL_RE.search(spoken(what))
+    if tail and tail.start() > 0:
+        what = what[: tail.start()]  # «за аренду кинь давай быстрее»: приказ в назначение не идёт
     # имя получателя в хвосте — не назначение: «за телефон в связь-онлайн», «интернет фирме Связь-Онлайн»
     names = {f for t in normalize(payee).split() if len(t) >= 4 for f in stem_forms(t)}
     words = what.split()

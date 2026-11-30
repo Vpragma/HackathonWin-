@@ -1014,7 +1014,9 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             )
         )
 
-    purpose = purposes.guard(str(ctx.session.resolved.get("purpose") or ""))  # один сторож: без команд, сумм и «не X, а Y»
+    # «назначение - …» человек продиктовал сам: берётся дословно, сторож его не правит (круг 3, А8)
+    exact = str(ctx.session.resolved.get("purpose_exact") or "")
+    purpose = exact or purposes.guard(str(ctx.session.resolved.get("purpose") or ""))  # один сторож: без команд, сумм и «не X, а Y»
     if not purpose and args.purpose:
         # Назначение из аргументов модели берём, только если оно из слов человека («за аренду» → «Оплата аренды»).
         # Человек не сказал, за что платёж, — модель его не придумывает: код спросит сам, с вариантами.
@@ -1051,7 +1053,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         )
         if own:
             purpose = texts.t("purpose_templates.from_words", words=own)
-    purpose = purposes.guard(purpose)
+    purpose = exact or purposes.guard(purpose)
     if not purpose and invoice is not None:
         purpose = texts.t(
             "purpose_templates.invoice", invoice_number=invoice.number, invoice_date=format_date(invoice.issued_at)
