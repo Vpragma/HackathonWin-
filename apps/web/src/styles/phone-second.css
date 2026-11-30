@@ -88,8 +88,14 @@
   }
 }
 
+/* старое «к началу» сжимало колонку по содержимому: ячейки и кнопка были уже карточки */
+.sign-card__human {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .code-entry {
   grid-template-columns: minmax(0, 1fr);
+  max-width: 372px;
 }
 
 .code-entry > * {
@@ -477,7 +483,7 @@
     padding: 8px 0;
   }
 
-  .passport__payment .passport__grid > div:first-child dd {
+  .passport__payment .passport__grid:not(.passport__accounts) > div:first-child dd {
     font-size: 1.0625rem;
     font-weight: 600;
   }
@@ -486,10 +492,11 @@
     overflow-wrap: anywhere;
   }
 
-  .passport__payment .passport__grid .iban {
+  .passport__payment .passport__accounts dd.iban {
     font-size: 0.9375rem;
-    letter-spacing: 0;
-    word-spacing: -0.04em;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    word-spacing: -0.06em;
   }
 
   .passport__payment .tear {
@@ -732,6 +739,7 @@
 
   .sign-card__acc {
     display: inline-block;
+    margin-left: 8px;
   }
 
   .sheet .sign-card__papers {
@@ -1323,6 +1331,10 @@
   /* «Что умеет помощник»: сразу примеры, с чем работает — в конце */
   .page__main:has(> .caps__counts) > :has(.caps__with) {
     order: 5;
+  }
+
+  .page__main:has(> .caps__counts) > :has(.voice-how) {
+    order: 6;
   }
 
   .page4__card .sign-card:not(.sign-card--done) .sign-card__top > .status-badge {
