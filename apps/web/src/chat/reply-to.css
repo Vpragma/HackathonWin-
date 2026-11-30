@@ -39,3 +39,9 @@
   color: inherit;
   cursor: pointer;
 }
+
+/* уже нажатая кнопка под ошибкой: видно, что второй раз её не нажать */
+.error-block .option-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
