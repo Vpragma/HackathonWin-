@@ -54,7 +54,11 @@ class BankAGatewayMoney(BankAGatewayWave2):
     """Банк А: чтение отчётов по HTTP. Числа не пересчитываются — модели контракта и есть ответ банка."""
 
     async def get_capabilities(self) -> BankCapabilities:
-        return self._one(BankCapabilities, await self._request("GET", "/capabilities"))
+        caps = self._one(BankCapabilities, await self._request("GET", "/capabilities"))
+        if not caps.features:
+            # пустой список возможностей — не «банк умеет всё», а ответ не по контракту
+            raise BankError(BankErrorCode.BANK_UNAVAILABLE, "Ответ банка не по контракту")
+        return caps
 
     async def get_overdraft(self) -> Overdraft:
         return self._one(Overdraft, await self._request("GET", "/overdraft"))

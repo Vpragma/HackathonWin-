@@ -173,8 +173,9 @@ class HttpBank:
 
     @classmethod
     def _many(cls, model: type[T], payload: Any) -> list[T]:
-        items = payload.get("items", []) if isinstance(payload, dict) else payload
-        return cls._one(list[model], items or [])  # type: ignore[valid-type]
+        # пустое или чужое тело — не «у вас ничего нет», а ответ не по контракту: список обязан прийти
+        items = payload.get("items") if isinstance(payload, dict) else payload
+        return cls._one(list[model], items)  # type: ignore[valid-type]
 
 
 def seg(value: Any) -> str:
@@ -300,7 +301,11 @@ class BankAGateway(HttpBank):
                 payload = None
             error = self._error_body(payload)
             raise BankError.from_wire(error)  # не ошибка этого банка — «ответ не по контракту»
-        return self._incoming(resp.json())
+        try:
+            payload = resp.json()
+        except ValueError as exc:
+            raise BankError(BankErrorCode.BANK_UNAVAILABLE, "Ответ банка не по контракту") from exc
+        return self._incoming(payload)
 
     async def get_document(self, document_id: str) -> Document:
         return self._one(Document, await self._request("GET", f"/documents/{seg(document_id)}"))
