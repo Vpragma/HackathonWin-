@@ -98,13 +98,13 @@ export function PaperCell({ label, children, sub, check, half, ask, empty, size 
 }
 
 /** Место подписи: слева рука Писаря, справа ваша черта с закладкой. how — «Как я это сделал»; signed — росчерк, кто и когда. */
-export function PaperPlace({ by, byLabel, how, flag = false, signed, human }: { by?: ReactNode; byLabel?: string; how?: ReactNode; flag?: boolean; signed?: ReactNode; human?: ReactNode }) {
+export function PaperPlace({ by, print, byLabel, how, flag = false, signed, human }: { by?: ReactNode; /** Подготовил не помощник: кто — печатными буквами, без его руки. */ print?: ReactNode; byLabel?: string; how?: ReactNode; flag?: boolean; signed?: ReactNode; human?: ReactNode }) {
   const face = useFace();
   return (
     <div className="p7-place">
       <div className="p7-place__by">
         <span className="p7-label">{byLabel ?? t("v7.prepared")}</span>
-        <span className="p7-hand">{by ?? assistantName(face.id)}</span>
+        {print ? <span className="p7-print">{print}</span> : <span className="p7-hand">{by ?? assistantName(face.id)}</span>}
         {how}
       </div>
       <div className="p7-place__you">

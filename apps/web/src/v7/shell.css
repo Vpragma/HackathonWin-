@@ -417,3 +417,7 @@ a.p7-line { width: 100%; }
   .p7-home__pile .p7-amount { display: flex; flex: 1; flex-direction: column; justify-content: center; }
   .p7-home > .p7-lines { margin-top: auto; }
 }
+/* окно Telegram: строкам на столе места нет — лучше без них, чем половина строки под полем; вход в банк — вкладка */
+@media (max-width: 1023px) and (max-height: 700px) {
+  .app4 .p7-home > .p7-lines { display: none; }
+}
