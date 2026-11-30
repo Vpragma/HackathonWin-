@@ -22,7 +22,7 @@ const FX = doc({
   fee: "0.00",
   currency: "USD",
   details: { amount_side: "sell", rate: "2.9600", rate_kind: "buy", sell_amount: "200.00", sell_currency: "USD", buy_amount: "592.00", buy_currency: "BYN" },
-  payee: { id: "x", name: "Индивидуальный предприниматель Гость 3", unp: "995000030", iban: "BY97XUCB30130000000100010001", verified: true } as Document["payee"],
+  payee: { id: "x", name: "Индивидуальный предприниматель Гость 3", unp: "995000030", iban: "BY97XUCB30130000000100010001", verified: true } as unknown as Document["payee"],
 });
 const DEPOSIT = doc({
   type: "deposit_order",
@@ -30,14 +30,14 @@ const DEPOSIT = doc({
   amount: "1000.00",
   total_debit: "1000.00",
   details: { offer_id: "o", title: "Срочный", rate_percent: "9.5", term_days: 90, end_on: "2027-02-28", income: "23.42" },
-  payee: { id: "x", name: "Индивидуальный предприниматель Гость 3", unp: "995000030", iban: "", verified: true } as Document["payee"],
+  payee: { id: "x", name: "Индивидуальный предприниматель Гость 3", unp: "995000030", iban: "", verified: true } as unknown as Document["payee"],
 });
 const CARD = doc({
   type: "own_transfer",
   amount: "300.00",
   total_debit: "300.00",
   details: { kind: "personal_income" },
-  payee: { id: "x", name: "Гость 3 (личная карта)", unp: "", iban: "BY97XUCB30140000000100010022", verified: true } as Document["payee"],
+  payee: { id: "x", name: "Гость 3 (личная карта)", unp: "", iban: "BY97XUCB30140000000100010022", verified: true } as unknown as Document["payee"],
 });
 const LOAN = doc({
   type: "loan_repayment",
