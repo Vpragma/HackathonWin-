@@ -182,3 +182,20 @@ def test_cancel_question_names_the_deed_and_the_card(both, bank):
     labels = " | ".join(o["label"] for o in t.send("отмени все")["options"]).replace(" ", " ")
     assert "Блокировка карты ••" in labels and "Лимит карты ••" in labels and "500,00 BYN в день" in labels
     assert "Действие с картой" not in labels and "Распоряжение" not in labels
+
+
+# --- паспорт: с чего началось дело (А29) ------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("bank", ["a", "b"])
+def test_words_of_the_deed_start_with_the_request_not_with_a_button(both, bank):
+    """Шёл через кнопки — в паспорте была только надпись последней: «Услуги связи… — как в прошлый раз»."""
+    t = talk(both, bank)
+    answer, pressed = t.send("заплати 300"), []
+    while answer["kind"] == "clarification" and len(pressed) < 5:
+        option = next(o for o in answer["options"] if o["payload"].get("action") not in ("write", "other", "restart"))
+        pressed.append(option["label"])
+        answer = t.press(option["id"])
+    assert answer["kind"] == "confirmation_required" and pressed, answer["summary"]
+    got = call(both, t, bank, f"/chat/turns/{answer['trace_id']}/words")
+    plain = [x.replace(" ", " ") for x in pressed]
+    assert got["asked"] == "заплати 300" and [x.replace(" ", " ") for x in got["answers"]] == plain
+    assert got["text"].replace(" ", " ") == plain[-1]

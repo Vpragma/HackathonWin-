@@ -411,6 +411,7 @@ class Run:
     money_words: list[tuple[str, Any]] = field(default_factory=list)  # что код понял из слов о деньгах
     rounds: int = 0  # сколько уточнений уже задано по этому запросу до этого хода
     root_message: str = ""  # первая реплика запроса: к ней возвращаемся после ответа на вопрос
+    parent: str = ""  # ход, где задан вопрос, на который человек ответил сейчас: так видно, с чего началось дело
     qa: list[tuple[str, str]] = field(default_factory=list)  # вопросы и ответы словами — для модели
     prev_question: str = ""  # вопрос, на который человек сейчас отвечал
     repeat_question: bool = False  # вопрос повторён без нового уточнения («напишу сам»)
@@ -605,6 +606,7 @@ class Orchestrator:
                 result_brief=f"{type(exc).__name__}: {exc}"[:300],
             )
         response = await self._finish(run, created)
+        turn_state.parent = run.parent
         turn_state.response = response
         session.turns.append(
             TurnRecord(
@@ -1037,6 +1039,7 @@ class Orchestrator:
             # «Напишу сам»: вопрос остаётся прежним, ждём ответ словами. Это не новое уточнение.
             run.rounds = pending.rounds
             run.root_message = pending.root or pending.message
+            run.parent = pending.trace_id
             run.qa = list(pending.qa)
             run.allowed_drafts = set(pending.allowed_drafts)
             run.view.resolved = dict(pending.resolved)
@@ -1144,6 +1147,7 @@ class Orchestrator:
         run.message = pending.message
         run.view.message = run.message
         run.root_message = pending.root or pending.message
+        run.parent = pending.trace_id
         run.log.emit("clarification", "user", input={"option_id": option.id}, result_brief=option.label)
         if action == "leave":
             run.summary_lines = [texts.t("again.left", number=str(option.payload.get("document_number") or ""))]
@@ -1202,6 +1206,7 @@ class Orchestrator:
         run.rounds = pending.rounds
         run.prev_question = pending.question
         run.root_message = pending.root or pending.message
+        run.parent = pending.trace_id
         run.qa = list(pending.qa)
         run.message = pending.message
         if answer:
@@ -1417,6 +1422,7 @@ class Orchestrator:
         run.rounds = pending.rounds
         run.prev_question = pending.question
         run.root_message = pending.root or pending.message
+        run.parent = pending.trace_id
         run.qa = list(pending.qa)
         run.allowed_drafts = set(pending.allowed_drafts)
         run.view.resolved = dict(pending.resolved)

@@ -801,6 +801,7 @@
     "_about": "Поля PaymentPassport (apps/common/agent_response.py).",
     "title": "Паспорт {doc_gen} № {doc_number}",
     "requested_by": "Кто попросил",
+    "clarified": "Уточнили: {words}",
     "requested_at": "Когда попросил",
     "channel": "Канал",
     "request": "Запрос",
