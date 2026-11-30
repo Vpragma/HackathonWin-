@@ -1363,6 +1363,8 @@ class Orchestrator:
             run.allowed_drafts |= {"create_payment_draft"} if last[2] in ("create_payment_draft", "repeat_payment") else set()
             run.log.emit("verification", "system", result_brief="назван другой получатель: второй документ, прежний не трогаем")
             return None
+        if len(others) == 1 and (not payees.twins(others[0], book) or payees.exact_said(run.message, others[0])):
+            return {**fix, "recipient": others[0].name, "recipient_id": others[0].id}  # «ой нет не бухгалтер профи а лак краске»
         if "recipient" not in fix and len(others) == 1:
             return {**fix, "recipient": others[0].name}
         return fix if "recipient" in fix else None

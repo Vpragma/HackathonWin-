@@ -89,6 +89,8 @@ def word_level(said: str, name: str) -> int:
     a, b = forms(said), forms(name)
     if said == name or name in a or any(len(x) >= 4 for x in a & b):
         return 3
+    if len(name) >= 5 and name.endswith(("ок", "ек")) and re.fullmatch(re.escape(name[:-2]) + "к(?:а|у|ом|е|и)", said):
+        return 3  # беглая гласная: «росток» — «ростку»
     if any(len(x) >= 4 for x in {skeleton(x) for x in a} & {skeleton(x) for x in b}):
         return 2
     if len(said) >= 5 and len(name) >= 5 and said[0] == name[0]:

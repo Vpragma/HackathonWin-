@@ -1184,6 +1184,24 @@ async def one_invoice(run: Run) -> ToolCall | None:
     return _call(run, "create_payment_draft", {"counterparty_id": cp.id, "invoice_number": found[1]}) if found else None
 
 
+SAME_TRANSFER_RE = re.compile(r"(?<![а-я])(?:тот|такой|той|тый|таки)\s+ж[еэ]?\s+(?:самый\s+|сам\s+)?(?:перевод|платеж|пераказ|плацеж)|то\s+же\s+самое|тое\s+самае")
+
+
+async def _same_as_last(run: Run) -> list[ToolCall] | None:
+    """«тогда ещё одно: тот же перевод, только Савицкому за доставку» сразу после документа: сумма — его, а не из давней
+    истории Савицкого (круг 9)."""
+    last, amount = run.session.last_draft_call, run.session.doc_amount or run.session.last_amount
+    if last is None or last[2] != "create_payment_draft" or amount is None or _plus(run.message):
+        return None
+    if not SAME_TRANSFER_RE.search(S(words(run))) or not re.search(r"(?<![а-я])(?:только|но|тольки|тильки|адно)(?![а-я])", S(words(run))):
+        return None
+    cp = await _one_payee(run, run.message)
+    if cp is None or "create_payment_draft" not in run.allowed_drafts:
+        return None
+    what = purposes.from_words([words(run)], cp.name)
+    return [_call(run, "create_payment_draft", {"counterparty_id": cp.id, "amount": _money(amount)} | ({"purpose": purpose_text(what)} if what else {}))]
+
+
 async def documents(orch: Orchestrator, run: Run) -> list[ToolCall]:
     """Вызовы операций записи, которые понятны из реплики целиком. Не понятно — пусто."""
     if run.view.attachment is not None or not run.allowed_drafts:
@@ -1198,6 +1216,8 @@ async def documents(orch: Orchestrator, run: Run) -> list[ToolCall]:
         return [c for c in await payment_calls(run) if c.name in ("find_counterparty", "create_payment_draft")]
     if orch.registry.get(name) is None or name in orch.registry.disabled:
         return []
+    if name == "repeat_payment" and (same := await _same_as_last(run)) is not None:
+        return same
     builder = BUILDERS.get(name)
     if builder is None:
         return [_call(run, name, {})]

@@ -264,3 +264,22 @@ def test_two_payments_keep_both_amounts(text: str, words: set[Decimal]) -> None:
 ])  # fmt: skip
 def test_request_taken_back_in_the_same_line(text: str, taken: bool) -> None:
     assert intent.taken_back_request(text) is taken
+
+
+# --- срок вклада -----------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize(("text", "days"), [
+    ("на месяц", 30),
+    ("месяц", 30),
+    ("на 30 дней", 30),
+    ("на три месяца", 90),
+    ("на 3 месяца", 90),
+    ("на квартал", 90),
+    ("на полгода", 180),
+    ("на шесть месяцев", 180),  # было: 30
+    ("на год", 365),
+    ("на пять месяцев", None),
+])  # fmt: skip
+def test_deposit_term_is_not_shortened(text: str, days: int | None) -> None:
+    from apps.agent.tools.wave2.deposit import term_days
+
+    assert term_days(text) == days
