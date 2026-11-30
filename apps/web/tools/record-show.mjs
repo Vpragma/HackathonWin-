@@ -683,7 +683,11 @@ let result = null;
 const skipped = [];
 try {
   browser = await chromium.launch({ channel: process.env.PW_CHANNEL ?? "msedge" });
-  const open = () => browser.newContext({ viewport: VIEW, deviceScaleFactor: 1, locale: "ru-RU", timezoneId: "Europe/Minsk", colorScheme: "dark" });
+  const open = async () => {
+    const context = await browser.newContext({ viewport: VIEW, deviceScaleFactor: 1, locale: "ru-RU", timezoneId: "Europe/Minsk", colorScheme: "dark" });
+    context.setDefaultNavigationTimeout(180_000); // занятый компьютер открывает страницу не сразу
+    return context;
+  };
   await warmUp(browser, site);
   const show = new Show();
   const world = {};

@@ -419,8 +419,11 @@ try {
     for (const theme of themes) {
       const size = SIZES[width];
       const mobile = width < 600;
-      const open = () =>
-        browser.newContext({ viewport: { width: size.width, height: size.height }, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: 2, locale: "ru-RU", timezoneId: "Europe/Minsk", colorScheme: theme, reducedMotion: "reduce" });
+      const open = async () => {
+        const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: 2, locale: "ru-RU", timezoneId: "Europe/Minsk", colorScheme: theme, reducedMotion: "reduce" });
+        context.setDefaultNavigationTimeout(180_000); // занятый компьютер открывает страницу не сразу
+        return context;
+      };
       const clientIds = SCREENS.filter((s) => !s.one).map((s) => s.id);
       for (const bank of wants(...clientIds) ? banks : []) {
         const context = await open();

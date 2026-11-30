@@ -201,7 +201,7 @@ export async function openDesk(context, site, role, section = "overview", theme 
   const token = await site.staff(role);
   const page = await context.newPage();
   await page.addInitScript((value) => sessionStorage.setItem("hw.staff.v1", value), token);
-  await page.goto(`${site.url}/admin/${section}?theme=${theme}`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${site.url}/admin/${section}?theme=${theme}`, { waitUntil: "domcontentloaded", timeout: 180_000 });
   return page;
 }
 
@@ -231,7 +231,7 @@ export async function goTo(page, to) {
 
 /** Выбрать банк и войти гостем. */
 export async function enterGuest(page, site, bank = "a", theme = "dark") {
-  await page.goto(`${site.url}/login?theme=${theme}`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${site.url}/login?theme=${theme}`, { waitUntil: "domcontentloaded", timeout: 180_000 });
   const guest = page.getByRole("button", { name: /Попробовать как гость|Новый гость/ }).first();
   await guest.waitFor({ timeout: 40_000 });
   if (bank === "b") await pickBank(page, "b");
