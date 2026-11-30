@@ -92,7 +92,7 @@ OPERATION_PARTS = ["title", "plan", "brief", "summary"]
 RESPONSE_KINDS = ["answer", "clarification", "confirmation_required", "error", "refusal"]
 ERROR_PARTS = ["title", "what", "why", "done", "next"]
 OVERRIDE_PARTS = {"what", "why", "done", "next", "options"}
-ERROR_STAGES = {"read", "draft", "sign"}
+ERROR_STAGES = {"read", "draft", "sign", "doc"}  # doc — не платёж: заявка, справка, правило (А4)
 # Фразы, которые интерфейс отправляет или подставляет в чат от имени человека: «ты», цифры, пробел в конце — нарочно.
 USER_PHRASE_KEYS = (
     "_prefill", ".prepare_again_message", ".why_rejected_message",

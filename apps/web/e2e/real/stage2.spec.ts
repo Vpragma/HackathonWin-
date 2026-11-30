@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { ask, isMobile, login, openAssistant, profileMenu, readCode, resetBank, snap } from "./bank";
+import { ask, isMobile, login, openAssistant, openFaults, readCode, resetBank, snap } from "./bank";
 
 // Экраны этапа 2 на настоящих банке А и помощнике (BACKLOG 2.4, 2.6, 2.7, 2.13, 2.15): пульт сбоев, разбор ошибки,
 // подмена черновика при подписи, «Почему так?», журнал запроса, «Что видела модель», паспорт платежа.
@@ -10,14 +10,6 @@ const STAGE = "stage-2";
 test.beforeEach(async ({ request }) => {
   await resetBank(request);
 });
-
-/** Пульт сбоев: на большом экране — кнопка в шапке, на телефоне — пункт меню профиля. */
-async function openFaults(page: Page) {
-  const button = page.getByRole("banner").getByRole("button", { name: "Пульт сбоев" });
-  if (await button.isVisible()) await button.click();
-  else await (await profileMenu(page)).getByRole("menuitem", { name: "Пульт сбоев" }).click();
-  await expect(page.getByRole("dialog", { name: "Пульт сбоев" })).toBeVisible();
-}
 
 async function closePanel(page: Page) {
   await page.keyboard.press("Escape");

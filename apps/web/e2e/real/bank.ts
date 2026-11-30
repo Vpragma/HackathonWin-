@@ -86,6 +86,14 @@ export async function profileMenu(page: Page): Promise<import("@playwright/test"
   return menu;
 }
 
+/** Пульт сбоев: на компьютере — кнопка внизу колонки, на телефоне — пункт меню профиля. */
+export async function openFaults(page: Page): Promise<void> {
+  const button = page.getByRole("button", { name: "Пульт сбоев", exact: true }).filter({ visible: true }).first();
+  if (await button.isVisible()) await button.click();
+  else await (await profileMenu(page)).getByRole("menuitem", { name: "Пульт сбоев" }).click();
+  await expect(page.getByRole("dialog", { name: "Пульт сбоев" })).toBeVisible();
+}
+
 export async function logout(page: Page): Promise<void> {
   await (await profileMenu(page)).getByRole("menuitem", { name: "Выйти" }).click();
 }
@@ -103,9 +111,10 @@ export async function goTo(page: Page, path: string): Promise<void> {
   }, path);
 }
 
-/** Главный экран: остаток, «Ждут подписи», ближайшие платежи. */
+/** «Обзор» банка: остаток, «Ждут подписи», ближайшие платежи (главный экран — помощник). */
 export async function openBank(page: Page, _info?: TestInfo): Promise<void> {
-  await openSection(page, "Главная");
+  await goTo(page, "/bank");
+  await expect(page.locator(".bank4")).toBeVisible();
 }
 
 /**
