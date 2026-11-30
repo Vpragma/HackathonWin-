@@ -255,6 +255,11 @@ class TariffPlanInfo(Model):
     free_payments: int = 0
     cash_percent: Rate = Decimal("0")
     current: bool = False
+    # банк, который считает комиссию процентом от суммы: процент, не меньше и не больше; готовый текст — для человека
+    payment_percent: Rate = Decimal("0")
+    payment_min: Money | None = None
+    payment_max: Money | None = None
+    payment_text: str = Field(default="", description="«0,20 % от суммы, от 0,90 до 15,00 BYN»; пусто — payment_fee")
 
 
 # --- слой доступа ---------------------------------------------------------------------------------------------------

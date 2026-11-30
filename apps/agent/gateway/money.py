@@ -26,6 +26,7 @@ from apps.common.bank import (
     Transaction,
     confirmation_for,
 )
+from apps.common.bank_caps import BankCapabilities, BankFeature, Overdraft
 from apps.common.bank_money import (
     CardProduct,
     CashbackReport,
@@ -51,6 +52,12 @@ PAID_CERTIFICATES = ("certificate_balance", "certificate_account")
 # --- банк А ----------------------------------------------------------------------------------------------------
 class BankAGatewayMoney(BankAGatewayWave2):
     """Банк А: чтение отчётов по HTTP. Числа не пересчитываются — модели контракта и есть ответ банка."""
+
+    async def get_capabilities(self) -> BankCapabilities:
+        return self._one(BankCapabilities, await self._request("GET", "/capabilities"))
+
+    async def get_overdraft(self) -> Overdraft:
+        return self._one(Overdraft, await self._request("GET", "/overdraft"))
 
     async def get_statement_report(
         self,
@@ -202,8 +209,27 @@ def extend_money(bank: MemoryBank) -> MemoryBank:
     return bank
 
 
+# Банк в памяти описывает только то, чего в нём нет: подключённого овердрафта. Остальное — «как у всех».
+MEMORY_CAPS = BankCapabilities(
+    features=[
+        BankFeature(key="overdraft", title="Овердрафт к счёту", genitive="подключённого овердрафта", available=False,
+                    note="Овердрафт в этом банке подключают по заявке.", instead=["credit_request"],
+                    offer="овердрафт к счёту", ask="Сколько у меня по овердрафту?"),
+        BankFeature(key="credit_request", title="Заявка на кредит и овердрафт", genitive="кредитов",
+                    offer="заявка на овердрафт", ask="Какой овердрафт мне доступен?"),
+    ]
+)  # fmt: skip
+
+
 class MemoryGatewayMoney(MemoryGatewayWave2):
     """Банк в памяти: те же отчёты тем же общим кодом, что и в банке А."""
+
+    async def get_capabilities(self) -> BankCapabilities:
+        return MEMORY_CAPS
+
+    async def get_overdraft(self) -> Overdraft:
+        raise BankError(BankErrorCode.NOT_FOUND, "В этом банке овердрафта к счёту нет",
+                        details={"entity": "product", "feature": "overdraft", "reason": "not_in_bank"})  # fmt: skip
 
     def _money(self, method: str) -> tuple[Any, MoneyData]:
         client = self._client(method)

@@ -12,7 +12,7 @@ from apps.common import bank_b_wire as wire
 from apps.common.clock import FixedClock
 from apps.common.settings import load_settings
 from apps.mockbank.app import create_app as create_bank_a
-from apps.mockbank.overlays import BANK_B_MAIN_BYN
+from apps.mockbank.seed_b import TARGET_MAIN_BYN
 from apps.mockbank_b.app import create_app
 
 NOW = "2026-11-25T10:00:00+03:00"
@@ -145,7 +145,7 @@ def test_bank_b_has_its_own_money(bank: TestClient, login: dict[str, str]) -> No
     accounts = a(bank, login["access_token"], "/accounts")["items"]
     main = next(acc for acc in accounts if acc["currency"] == "BYN" and acc.get("is_default"))
     balance = a(bank, login["access_token"], f"/accounts/{main['id']}/balance")
-    assert balance["balance"] == f"{BANK_B_MAIN_BYN:.2f}" != "4870.40"
+    assert balance["balance"] == f"{TARGET_MAIN_BYN:.2f}" != "4870.40"
 
 
 def test_every_read_route_answers_in_bank_b_format_and_translates_back(bank: TestClient,
@@ -153,18 +153,19 @@ def test_every_read_route_answers_in_bank_b_format_and_translates_back(bank: Tes
     token = login["access_token"]
     acc = a(bank, token, "/accounts")["items"][0]["id"]
     doc = a(bank, token, "/documents")["items"][0]["id"]
-    cp = a(bank, token, "/counterparties", q="Ковал")["items"][0]["counterparty"]["id"]
+    cp = a(bank, token, "/counterparties", q="Гурко")["items"][0]["counterparty"]["id"]
     inv = a(bank, token, "/invoices")["items"][0]["id"]
-    loan = a(bank, token, "/loans")["items"][0]["id"]
     period = {"date_from": "2026-09-01", "date_to": "2026-11-25"}
     routes: list[tuple[str, dict[str, Any]]] = [
         ("/client", {}),
+        ("/capabilities", {}),
+        ("/overdraft", {}),
         ("/accounts", {}),
         (f"/accounts/{acc}/balance", {}),
         (f"/accounts/{acc}/transactions", {**period, "limit": 100}),
         (f"/accounts/{acc}/statement", period),
         (f"/accounts/{acc}/statement-report", period),
-        ("/counterparties", {"q": "Белмебель"}),
+        ("/counterparties", {"q": "БинтСнаб"}),
         (f"/counterparties/{cp}", {}),
         ("/invoices", {}),
         (f"/invoices/{inv}", {}),
@@ -189,8 +190,6 @@ def test_every_read_route_answers_in_bank_b_format_and_translates_back(bank: Tes
         ("/analytics/cashback", {}),
         ("/analytics/savings", {}),
         ("/loans", {}),
-        (f"/loans/{loan}/early-repayment", {"amount": "1000.00", "mode": "reduce_term"}),
-        (f"/loans/{loan}/full-repayment", {}),
         ("/card-products", {}),
         ("/tariff-plans", {}),
     ]
@@ -233,9 +232,9 @@ def test_draft_created_through_partner_api_is_the_same_document_inside(bank: Tes
                                                                         login: dict[str, str]) -> None:  # fmt: skip
     token = login["access_token"]
     acc = a(bank, token, "/accounts")["items"][0]["id"]
-    cp = a(bank, token, "/counterparties", q="Ковал")["items"][0]["counterparty"]["id"]
+    cp = a(bank, token, "/counterparties", q="Гурко Павлу")["items"][0]["counterparty"]["id"]
     ours = {"from_account_id": acc, "counterparty_id": cp, "amount": "150.00", "currency": "BYN",
-            "purpose": "Оплата аренды за ноябрь 2026, без НДС"}  # fmt: skip
+            "purpose": "Оплата аренды за ноябрь 2026, без НДС", "purpose_code": "2305"}  # fmt: skip
     r = bank.post(wire.path_to_b("/documents"), json=wire.to_b(ours),
                   headers={wire.B_HEADER_SESSION: token, wire.B_HEADER_IDEMPOTENCY: "k-1",
                            wire.B_HEADER_CHANNEL: "agent"})  # fmt: skip

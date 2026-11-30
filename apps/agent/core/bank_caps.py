@@ -1,0 +1,412 @@
+"""Возможности банка внутри хода: что банк умеет, чего в нём нет и что он требует от платежа.
+
+Помощник не знает, какой перед ним банк: он спрашивает переходник (`connector.capabilities`) и действует по ответу.
+Механизм один на все банки, настоящие и будущие:
+
+1. Операция, которой банк не умеет, модели не предлагается (`without_absent`) и не исполняется, кто бы её ни позвал
+   (`refused`). На прямую просьбу помощник отвечает честно: «депозитов в этом банке нет», что говорит об этом банк и
+   что есть вместо (`stopped`). Документа при этом не появляется.
+2. Поле, без которого банк не примет платёж, помощник заполняет сам — из слов назначения, счёта на оплату, слов
+   человека или прошлого платежа этому же получателю (`FieldFiller`). Не понял — один вопрос с вариантами банка.
+3. Документы называются так, как их называет банк (`wording`), и банк — своим именем (`attach`).
+
+Сведений о возможностях нет (переходник их не описывает) — ничего не запрещается: последнее слово за банком.
+"""
+
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи и таблицы
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from apps.agent import texts
+from apps.agent.core import bank_rules, intent
+from apps.agent.llm.base import ToolCall
+from apps.agent.tools.context import Clarification, OpResult
+from apps.common.agent_response import Assumption, Option, ResponseView, ViewItem
+from apps.common.bank import BankError, BankErrorCode, DocStatus, PaymentDraftInput
+from apps.common.bank_caps import BankCapabilities, BankFeature, FieldChoice, RequiredField
+from apps.common.operations import RiskClass
+from apps.common.settings import Settings
+
+if TYPE_CHECKING:
+    from apps.agent.core.orchestrator import Orchestrator, Run
+    from apps.agent.gateway.journaled import JournaledGateway
+
+# Какая возможность банка нужна операции. Операций, которых здесь нет, хватает в любом банке: счета, платежи, выписка.
+FEATURE_OF: dict[str, str] = {
+    "create_deposit_order": "deposits",
+    "create_fx_order": "fx",
+    "get_fx_rates": "fx",
+    "get_loan_info": "credits",
+    "create_loan_repayment": "credits",
+    "create_credit_request": "credit_request",
+    "get_overdraft": "overdraft",
+    "change_overdraft": "overdraft",
+    "create_salary_payment": "salary",
+    "create_payment_batch": "batch",
+    "schedule_payment": "schedules",
+    "get_acquiring_income": "acquiring",
+    "create_certificate_request": "certificates",
+    "compare_cards": "cards",
+    "order_card": "cards",
+    "change_tariff_plan": "tariff_plans",
+    "create_budget_payment": "budget",
+}
+# Просьба о том, чего в банке нет, на которую отвечает другая операция этого же банка: (операция, слова просьбы).
+SAME_TOPIC: dict[str, tuple[str, str]] = {"create_credit_request": ("get_overdraft", r"овердрафт|оверадрафт")}
+# О чём говорят слова: нужно, когда в реплике два дела и одно из них банк не умеет.
+TOPICS: dict[str, str] = {
+    "deposits": r"депозит|дэпазит|(?<![а-я])вклад(?!ыш)",
+    "fx": r"(?<![а-я])валют|доллар|даляр|(?<![а-я])евро(?![а-я])|(?<![а-я])бакс|(?<![a-z])(?:usd|eur)(?![a-z])",
+    "credits": r"(?<![а-я])кредит(?!ор|ов?к)|крэдыт",
+}
+COMPLETED = ("precheck_payment", "create_payment_draft")  # вызовы банка, которым нужны обязательные поля
+
+
+# --- подключение к ходу ----------------------------------------------------------------------------------------------
+async def attach(orch: Orchestrator, gw: JournaledGateway, inner: Any, bank: str | None) -> None:
+    """Узнать возможности банка и назвать его своим именем. Банк не ответил — ход идёт как обычно."""
+    gw.caps = await orch.connector.capabilities(inner, bank)
+    texts.use_bank_name(gw.caps.bank.name or orch.connector.display_name(bank))
+
+
+def caps_of(run: Run) -> BankCapabilities:
+    return getattr(run.gw, "caps", None) or BankCapabilities()
+
+
+def bank_name(orch: Orchestrator, run: Run) -> str:
+    return caps_of(run).bank.name or orch.connector.display_name(run.ident.bank or None)
+
+
+def settings_for(orch: Orchestrator, run: Run) -> Settings:
+    """Настройки для операции: название банка — того, в который вошёл человек."""
+    name = bank_name(orch, run)
+    if name == orch.settings.bank_name:
+        return orch.settings
+    return orch.settings.model_copy(update={"bank_name": name})
+
+
+# --- чего в банке нет -------------------------------------------------------------------------------------------------
+def absent_ops(run: Run) -> dict[str, BankFeature]:
+    """Операции, которых этот банк не умеет: имя операции → возможность, которой нет."""
+    caps = caps_of(run)
+    out: dict[str, BankFeature] = {}
+    for name, key in FEATURE_OF.items():
+        found = caps.feature(key)
+        if found is not None and not found.available:
+            out[name] = found
+    return out
+
+
+def available(caps: BankCapabilities, name: str) -> bool:
+    key = FEATURE_OF.get(name)
+    return key is None or caps.has(key)
+
+
+def without_absent(run: Run, names: set[str]) -> set[str]:
+    return names - set(absent_ops(run))
+
+
+def bank_in(name: str) -> str:
+    """«Банк Вежа» → «В Банке Вежа»; название без слова «Банк» — «В банке „…“»."""
+    return f"В Банке {name[5:]}" if name.startswith("Банк ") else f"В банке «{name}»"
+
+
+def _say(orch: Orchestrator, run: Run, missing: list[BankFeature]) -> None:
+    """Честный ответ: чего в банке нет, что об этом говорит банк и что у него есть вместо. Текст собирает код."""
+    caps = caps_of(run)
+    first = missing[0]
+    head = texts.t(
+        "bank_caps.absent", bank_in=bank_in(bank_name(orch, run)), what=first.genitive or first.title.lower()
+    )
+    note = first.note if first.note and not re.search(r"\d", first.note) else ""
+    offers = [f for f in (caps.feature(key) for key in first.instead) if f is not None and f.available and f.offer]
+    run.summary_lines = [f"{head} {note}".strip()]
+    if offers:
+        run.summary_lines.append(texts.t("bank_caps.offers", items=", ".join(f.offer for f in offers)))
+        run.layout = ResponseView(
+            items=[
+                ViewItem(
+                    key=f.key, title_text=f.offer[:1].upper() + f.offer[1:],
+                    action_label=texts.t("bank_caps.ask"), action_text=f.ask,
+                )
+                for f in offers
+                if f.ask
+            ]
+        )  # fmt: skip
+    run.summary_key = "answer"
+    run.keep_template = True
+    run.session.pending = None
+    run.log.emit(
+        "policy_check", "policy", tool="bank_capabilities", status="warning", error_code="NOT_IN_BANK",
+        input={"features": [f.key for f in missing]},
+        result_brief=f"возможности «{first.title}» у банка нет: документа нет, отвечаем честно",
+    )  # fmt: skip
+
+
+async def stopped(orch: Orchestrator, run: Run) -> bool:
+    """До модели: человек просит ровно то, чего в банке нет, — отвечает код, без модели и без документа."""
+    absent = absent_ops(run)
+    if not absent:
+        return False
+    calls = [c for c in (run.resume_call, run.direct, *(run.code_calls or [])) if c is not None]
+    wanted = {c.name for c in calls} or set(run.allowed_drafts)
+    drafts = {n for n in wanted if _risk(orch, n) is RiskClass.DRAFT}
+    named: set[str] = set()
+    if calls:
+        named = {calls[0].name} & set(absent)
+    elif drafts:
+        named = drafts if drafts <= set(absent) else set()
+    elif run.expected is None and (probe := await bank_rules._rules_pick(orch, run)) in absent:
+        named = {probe}
+    if not named:
+        return False
+    if _same_topic(orch, run, named, absent):
+        return False  # в этом банке на тот же вопрос отвечает другая операция
+    _say(orch, run, [absent[n] for n in sorted(named)])
+    return True
+
+
+def _same_topic(orch: Orchestrator, run: Run, named: set[str], absent: dict[str, BankFeature]) -> bool:
+    for name in sorted(named):
+        other, words = SAME_TOPIC.get(name, ("", ""))
+        if other and other not in absent and orch.registry.get(other) is not None:
+            if re.search(words, intent.spoken(run.message)):
+                run.resume_call = ToolCall(id=f"code_{run.turn}", name=other, arguments={})
+                run.code_only = True
+                return True
+    return False
+
+
+def refused(orch: Orchestrator, run: Run, name: str) -> bool:
+    """Операция, которой в банке нет, не исполняется, кто бы её ни позвал: модель, код или внешняя программа."""
+    found = absent_ops(run).get(name)
+    if found is None:
+        return False
+    if run.drafts or run.summary_lines:
+        _mention(run, [found])
+    else:
+        _say(orch, run, [found])
+    return True
+
+
+def _mention(run: Run, missing: list[BankFeature]) -> None:
+    for f in missing:
+        note = f" {f.note}" if f.note and not re.search(r"\d", f.note) else ""
+        line = texts.t("bank_caps.also_absent", what=f.genitive or f.title.lower()) + note
+        if line not in run.summary_lines:
+            run.summary_lines.append(line)
+    run.keep_template = True
+
+
+def finish(orch: Orchestrator, run: Run) -> None:
+    """В реплике было и то, чего в банке нет («заплати … и положи 500 на депозит»): одно сделано, о другом говорим."""
+    if run.refusal is not None or run.error is not None or run.clarification is not None or not run.steps:
+        return
+    absent = absent_ops(run)
+    asked = [absent[n] for n in sorted(run.allowed_drafts) if n in absent]
+    if not asked:
+        low = intent.spoken(run.message)
+        by_key = {f.key: f for f in absent.values()}
+        asked = [by_key[k] for k, rx in TOPICS.items() if k in by_key and re.search(rx, low)]
+    said = " ".join(run.summary_lines).lower()
+    unique = {f.genitive or f.title: f for f in asked}
+    left = [f for f in unique.values() if (f.genitive or f.title.lower()) not in said]
+    if left and (run.summary_lines or run.drafts):
+        _mention(run, left)
+
+
+def _risk(orch: Orchestrator, name: str) -> RiskClass | None:
+    op = orch.registry.get(name)
+    return op.risk if op is not None else None
+
+
+def prompt_note(run: Run) -> str:
+    """Подсказка модели — только когда речь о том, чего в банке нет: остальным ходам она не нужна."""
+    low = intent.spoken(run.message)
+    by_key = {f.key: f for f in absent_ops(run).values()}
+    missing = [by_key[k].genitive or by_key[k].title for k, rx in TOPICS.items() if k in by_key and re.search(rx, low)]
+    if not missing:
+        return ""
+    return (
+        f"\n\nВ этом банке нет: {'; '.join(missing)}. Операций для этого нет — не обещай и не советуй другой банк; "
+        "об этом человеку скажет код. Остальное из просьбы выполняй как обычно."
+    )
+
+
+# --- как банк называет свои документы ---------------------------------------------------------------------------------
+def wording(run: Run, text: str) -> str:
+    """«черновик платёжного поручения» → «черновик платёжной инструкции», если банк называет документ так."""
+    caps = caps_of(run)
+    title, genitive = caps.documents.get("payment_order"), caps.documents_genitive.get("payment_order")
+    if not text or not title or not genitive:
+        return text
+    return text.replace("платёжного поручения", genitive).replace("Платёжное поручение", title)
+
+
+# --- обязательные поля платежа ----------------------------------------------------------------------------------------
+class FieldNeeded(Exception):
+    """Банк требует поле, которого нет ни в словах человека, ни в данных: один вопрос с вариантами банка."""
+
+    def __init__(self, required: RequiredField, bank: str) -> None:
+        self.required = required
+        self.bank = bank
+        super().__init__(required.field)
+
+    def result(self, operation: str) -> OpResult:
+        options = [
+            Option(
+                id=f"o{n}",
+                label=texts.t("bank_caps.field.option", code=c.code, title=c.title),
+                payload={self.required.field: c.code},
+            )
+            for n, c in enumerate(self.required.choices, start=1)
+        ]
+        question = texts.t("bank_caps.field.question", field=_lower(self.required.title))
+        return OpResult(
+            status="clarification",
+            brief=question,
+            clarification=Clarification(
+                topic=self.required.field,
+                question=question,
+                reason=texts.t("bank_caps.field.why", bank=self.bank, field=_lower(self.required.title)),
+                options=options,
+                operation=operation,
+            ),
+        )
+
+
+def _lower(text: str) -> str:
+    return text[:1].lower() + text[1:]
+
+
+# Общие слова назначения: сами по себе говорят мало, поэтому уступают точным («услуги связи» — связь, а не услуги).
+WEAK = (
+    "услуг",
+    "работ",
+    "товар",
+    "материал",
+    "обслуживан",
+    "перевод",
+    "взнос",
+    "возврат",
+    "помещени",
+    "кабинет",
+    "прочее",
+    "прочие",
+)
+
+
+@dataclass(frozen=True)
+class Choice:
+    code: str
+    title: str
+    why: str  # откуда взято — для журнала
+
+
+def pick(choices: list[FieldChoice], text: str | None) -> FieldChoice | None:
+    """Вариант по словам текста: точное слово раньше общего, из равных — то, что сказано первым. Слов нет — None."""
+    low = intent.spoken(text or "")
+    best: tuple[int, int, FieldChoice] | None = None
+    for choice in choices:
+        for word in choice.words:
+            m = re.search(r"(?<![а-яa-z])" + re.escape(word.lower().replace("ё", "е")), low)
+            if m is None:
+                continue
+            rank = (1 if word in WEAK else 0, m.start())
+            if best is None or rank < best[:2]:
+                best = (*rank, choice)
+    return best[2] if best else None
+
+
+class FieldFiller:
+    """Подставляет в платёж поля, которые требует банк. Живёт на одном ходе; операции о нём не знают: каждый вызов
+    банка с платежом проходит через обёртку шлюза (`JournaledGateway`)."""
+
+    def __init__(self, orch: Orchestrator, run: Run) -> None:
+        self.orch = orch
+        self.run = run
+        self.known: dict[tuple[str, str], Choice] = {}
+
+    def _required(self) -> RequiredField | None:
+        return next((f for f in caps_of(self.run).required_fields if f.field == "purpose_code" and f.choices), None)
+
+    async def fill(self, name: str, draft: PaymentDraftInput, gw: JournaledGateway) -> PaymentDraftInput:
+        required = self._required()
+        if required is None or draft.purpose_code or draft.obligation_id:
+            return draft
+        key = (draft.counterparty_id, draft.purpose)
+        choice = self.known.get(key) or await self._choose(required, draft, gw)
+        if choice is None:
+            return draft
+        self.known[key] = choice
+        if name == "create_payment_draft":
+            self._assume(choice)
+        return draft.model_copy(update={"purpose_code": choice.code})
+
+    def _assume(self, choice: Choice) -> None:
+        text = texts.t("assumptions.purpose_code", purpose_code=choice.code, purpose_code_name=choice.title)
+        if all(a.text != text for a in self.run.assumptions):
+            self.run.assumptions.append(Assumption(kind="purpose_code", text=text))
+        self.run.log.emit(
+            "policy_check", "policy", tool="required_field", status="ok", input={"field": "purpose_code", "value": choice.code},
+            result_brief=f"код назначения {choice.code} — {choice.why}",
+        )  # fmt: skip
+
+    async def _choose(self, required: RequiredField, draft: PaymentDraftInput, gw: JournaledGateway) -> Choice | None:
+        said = self.run.view.resolved.get("purpose_code")
+        by_code = {c.code: c for c in required.choices}
+        if said in by_code:
+            return Choice(said, by_code[said].title, "выбрал человек")
+        found = pick(required.choices, draft.purpose)
+        if found is not None and not self._only_invoice_words(draft.purpose):
+            return Choice(found.code, found.title, "по словам назначения")
+        if draft.invoice_id and (by_invoice := pick(required.choices, await self._invoice_text(draft, gw))):
+            return Choice(by_invoice.code, by_invoice.title, "по счёту на оплату")
+        if found is not None:
+            return Choice(found.code, found.title, "по словам назначения")
+        mine = [m for m in (self.run.view.human_messages or [])[-2:] if m] or [self.run.message]
+        for message in reversed(mine):
+            if by_words := pick(required.choices, message):
+                return Choice(by_words.code, by_words.title, "по словам человека")
+        last = await self._last_code(draft.counterparty_id, gw)
+        if last in by_code:
+            return Choice(last, by_code[last].title, "как в прошлом платеже этому получателю")
+        return None
+
+    @staticmethod
+    def _only_invoice_words(purpose: str) -> bool:
+        """«Оплата по счёту № 1184 от 18.11.2026» — о сути платежа ни слова."""
+        rest = re.sub(r"оплат\w*|сч[её]т\w*|по|от|№|без|ндс|в т\. ч\.|[\d.,%/№-]+", " ", purpose.lower())
+        return not re.search(r"[а-я]{4,}", rest)
+
+    @staticmethod
+    async def _invoice_text(draft: PaymentDraftInput, gw: JournaledGateway) -> str:
+        try:
+            rows = await gw.list_invoices("incoming", counterparty_id=draft.counterparty_id)
+        except BankError:
+            return ""
+        return next((i.description for i in rows if i.id == draft.invoice_id), "")
+
+    @staticmethod
+    async def _last_code(counterparty_id: str, gw: JournaledGateway) -> str | None:
+        try:
+            docs = await gw.list_documents(limit=200)
+        except BankError:
+            return None
+        mine = [
+            d for d in docs
+            if d.fields is not None and d.fields.counterparty_id == counterparty_id and d.fields.purpose_code
+            and d.status in (DocStatus.EXECUTED, DocStatus.ACCEPTED, DocStatus.SIGNED)
+        ]  # fmt: skip
+        return max(mine, key=lambda d: d.created_at).fields.purpose_code if mine else None  # type: ignore[union-attr]
+
+    def needed(self, err: BankError) -> FieldNeeded | None:
+        """Банк отказал: не хватает обязательного поля. Вопрос задаёт код, варианты — из данных банка."""
+        required = self._required()
+        if required is None or err.code is not BankErrorCode.INVALID_REQUISITES or err.field != required.field:
+            return None
+        return FieldNeeded(required, bank_name(self.orch, self.run))

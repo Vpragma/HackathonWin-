@@ -56,6 +56,8 @@ SEGMENTS: dict[str, str] = {
     "statement": "extract",
     "statement-report": "extract-report",
     "loans": "credits",
+    "capabilities": "abilities",
+    "overdraft": "credit-line",
 }
 SEGMENTS_BACK = {b: a for a, b in SEGMENTS.items()}
 

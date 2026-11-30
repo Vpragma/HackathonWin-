@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from apps.common import bank as c
+from apps.common import bank_caps as caps
 from apps.common import bank_wave2 as w
 from apps.common.clock import MINSK
 from apps.mockbank.core import BankCore, Challenge, PhoneMsg
 from apps.mockbank.seed import Account, Client, Counterparty, Document, Invoice, Obligation, Transaction
-from apps.mockbank.texts import doc_type_title
+from apps.mockbank.variants import features, fee_text
 
 Z = Decimal("0.00")
+# типы документов, названия которых банк показывает в возможностях
+DOC_TYPES = (
+    "payment_order", "budget_payment", "own_transfer", "salary", "payment_batch", "payment_schedule",
+    "payment_template", "card_action", "request", "counterparty_card", "invoice_issue",
+)  # fmt: skip
 
 
 def client_profile(cl: Client) -> c.ClientProfile:
@@ -22,8 +28,12 @@ def client_profile(cl: Client) -> c.ClientProfile:
 def balance(core: BankCore, acc: Account) -> c.Balance:
     booked = core.booked(acc)
     reserved = core.reserved(acc)
-    return c.Balance(account_id=acc.id, currency=acc.currency, balance=booked,
-                     available=core.available(acc), blocked=reserved, as_of=core.now())  # fmt: skip
+    return c.Balance(account_id=acc.id, currency=acc.currency, balance=booked, available=core.available(acc),
+                     blocked=reserved, overdraft=_overdraft_limit(core, acc), as_of=core.now())  # fmt: skip
+
+
+def _overdraft_limit(core: BankCore, acc: Account) -> Decimal | None:
+    return acc.overdraft_limit if core.rules.overdraft is not None and acc.kind == "current" else None
 
 
 def account(core: BankCore, acc: Account, with_balance: bool = True) -> c.Account:
@@ -76,6 +86,8 @@ def document(core: BankCore, doc: Document) -> c.Document:
         details.setdefault("payee_name", doc.payee_name)
     if doc.to_account_id:
         details.setdefault("to_account_id", doc.to_account_id)
+    if code := core.rules.code_by_key(doc.purpose_code):
+        details.setdefault("purpose_code_title", code.title)  # код — в полях платежа, название — для человека
     fingerprint = core.fingerprint(doc)
     acc = next((a for a in core.data.accounts if a.id == doc.from_account_id), None)
     client = core.client(doc.client_id)
@@ -85,7 +97,7 @@ def document(core: BankCore, doc: Document) -> c.Document:
         id=doc.id,
         number=str(doc.number),
         type=doc.type,
-        title=doc_type_title(doc.type),
+        title=core.doc_title(doc.type),
         status=doc.status,
         fields=core.draft_input(doc),
         payer=payer,
@@ -155,6 +167,51 @@ def phone_message(m: PhoneMsg) -> c.PhoneMessage:
 
 def fx_as_of(core: BankCore) -> datetime:
     return datetime.combine(core.today, time(9, 0), tzinfo=MINSK)
+
+
+# --- возможности банка и овердрафт (apps/common/bank_caps.py) ---------------------------------------------------
+def capabilities(core: BankCore, client_id: str) -> caps.BankCapabilities:
+    """Что банк умеет, чего в нём нет, как считает комиссию и что требует от платежа — из правил этого банка."""
+    rules = core.rules
+    sample = core.limit_amounts(client_id)
+    types = [t for t in DOC_TYPES if t in rules.doc_titles] or list(DOC_TYPES)
+    return caps.BankCapabilities(
+        bank=caps.BankIdentity(name=core.bank_name, code=rules.bic[:4], bic=rules.bic),
+        features=[
+            caps.BankFeature(key=f.key, title=f.title, genitive=f.genitive, available=f.available, note=f.note,
+                             instead=list(f.instead), offer=f.offer, ask=f.ask)
+            for f in features(rules)
+        ],
+        fees=[
+            caps.BankFee(code=t.code, title=t.title,
+                         text=fee_text(t.fixed, t.percent, t.min_fee, t.max_fee, t.currency))
+            for t in core.data.tariffs
+        ],
+        limits=caps.BankLimits(single=sample.get("SINGLE_PAYMENT"), daily=sample.get("DAILY_OUTGOING"),
+                               monthly=sample.get("MONTHLY_OUTGOING")),
+        required_fields=[
+            caps.RequiredField(field="purpose_code", title="Код назначения платежа", documents=["payment_order"],
+                               choices=[caps.FieldChoice(code=x.code, title=x.title, words=list(x.words))
+                                        for x in rules.purpose_codes])
+        ] if rules.purpose_codes else [],
+        documents={t: core.doc_title(t) for t in types},
+        documents_genitive=dict(rules.doc_genitive),
+        numbering=caps.Numbering(text=rules.number_text, example=str(rules.next_number([], core.today))),
+    )  # fmt: skip
+
+
+def overdraft(core: BankCore, acc: Account) -> caps.Overdraft:
+    rules = core.rules.overdraft
+    if rules is None:
+        raise c.BankError(c.BankErrorCode.NOT_FOUND, "В этом банке овердрафта к счёту нет",
+                          details={"entity": "product", "feature": "overdraft", "reason": "not_in_bank"})  # fmt: skip
+    used = max(Z, -(core.booked(acc) - core.reserved(acc)))
+    return caps.Overdraft(
+        account_id=acc.id, currency=acc.currency, status="active" if acc.overdraft_limit > 0 else "off",
+        limit=acc.overdraft_limit, used=used, available=max(Z, acc.overdraft_limit - used), max_limit=rules.max_limit,
+        rate_percent=rules.rate_percent,
+        debt_due=core.today + timedelta(days=rules.repay_days) if used > 0 else None,
+    )  # fmt: skip
 
 
 # --- вторая волна (контракт 2.0, apps/common/bank_wave2.py) ---------------------------------------------------
