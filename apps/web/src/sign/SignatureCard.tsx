@@ -142,6 +142,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   // короткая карточка — на телефоне и в разговоре (круг 3: «60 слов в одной карточке, в 2,5 раза больше образца»)
   const compact = (narrow || inChat) && !allFields;
   const codeInput = useRef<HTMLInputElement>(null);
+  const codeForm = useRef<HTMLFormElement>(null);
   const titleId = useId();
   const codeId = useId();
 
@@ -232,6 +233,13 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
     const timer = setTimeout(() => void loadChecks(), 1500);
     return () => clearTimeout(timer);
   }, [checksStale, loadChecks]);
+
+  // шаг с кодом виден целиком: поле, кнопка и «Назад» — над полем разговора
+  useEffect(() => {
+    if (phase !== "code") return;
+    const timer = setTimeout(() => codeForm.current?.scrollIntoView?.({ block: "nearest" }), 60);
+    return () => clearTimeout(timer);
+  }, [phase]);
 
   const reloadAfterChange = useCallback(async () => {
     // Запоминаем, что человек видел: после перечитывания карточка покажет, что изменилось.
@@ -769,7 +777,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           {phase === "idle" || phase === "requesting" ? (
             narrow ? null : actions
           ) : (
-            <form className="code-entry" onSubmit={(e) => void submitCode(e)}>
+            <form ref={codeForm} className="code-entry" onSubmit={(e) => void submitCode(e)}>
               <Art name="phone-code" size={72} className="code-entry__art" />
               <label htmlFor={codeId} className="code-entry__label">
                 {t("sign.code_step.label")}

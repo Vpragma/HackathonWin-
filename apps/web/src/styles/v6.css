@@ -214,6 +214,11 @@
   font-weight: 500;
 }
 
+/* на «Подписи» и «Обзоре» тот же список уже на странице: колонка его не повторяет */
+.app4:is([data-route="sign"], [data-route="bank"]) .side__group:has(#side-sign) {
+  display: none;
+}
+
 .side__docs {
   gap: 0;
 }
@@ -673,6 +678,20 @@
   color: var(--color-surface);
 }
 
+/* цифры: в строках и на карточках — обычные (табличные рвали «1 251,20» и «25.11»), в таблицах — столбиком */
+.app4 .num,
+.stand .num {
+  font-variant-numeric: lining-nums proportional-nums;
+  font-feature-settings: "lnum" 1;
+}
+
+.app4 table .num,
+.app4 .phone__code,
+.app4 .code-entry__input {
+  font-variant-numeric: lining-nums tabular-nums;
+  font-feature-settings: "lnum" 1, "tnum" 1;
+}
+
 /* крупная сумма */
 .big-money {
   font-variant-numeric: lining-nums proportional-nums;
@@ -805,6 +824,33 @@ textarea.composer__input,
 .askbar .composer {
   max-width: var(--col);
   margin-inline: auto;
+}
+
+/* то, что уходит под поле, тает, а не режется по строке */
+.askbar,
+.assistant__composer {
+  position: relative;
+}
+
+.askbar::before,
+.assistant__composer::before {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: 24px;
+  background: linear-gradient(to top, var(--color-bg), transparent);
+  content: "";
+  pointer-events: none;
+}
+
+/* на главной свет доходит до поля: ни шва, ни тени */
+.home4[data-empty="true"] .assistant__composer {
+  background: none;
+}
+
+.home4[data-empty="true"] .assistant__composer::before {
+  content: none;
 }
 
 @media (max-width: 1023px) {
@@ -1458,23 +1504,46 @@ textarea.composer__input,
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: var(--space-2) var(--space-4);
-  max-width: 480px;
+  gap: var(--space-2) var(--space-5);
+  max-width: 560px;
+  padding: 0;
+  scroll-margin: var(--space-4);
 }
 
 .code-entry > * {
-  grid-column: 1 / -1;
+  grid-column: 2;
   margin: 0;
 }
 
 .code-entry > .code-entry__art {
   grid-column: 1;
-  grid-row: 1 / span 2;
+  grid-row: 1 / span 3;
 }
 
-.code-entry > .code-entry__label,
-.code-entry > .code-entry__input {
-  grid-column: 2;
+.code-entry > .button {
+  margin-top: var(--space-2);
+}
+
+.code-entry .sign-card__secondary {
+  gap: 0 var(--space-2);
+  justify-content: flex-start;
+  margin-left: calc(-1 * var(--space-3));
+}
+
+/* оба действия здесь безобидны: ни одно не красное */
+.code-entry .sign-card__secondary > .button--text,
+.code-entry .sign-card__secondary > button:last-child:not(:first-child) {
+  padding: 0 var(--space-3);
+  color: var(--color-accent-text);
+}
+
+.code-entry .sign-card__secondary > .button--text:hover:not(:disabled) {
+  background: var(--color-accent-soft);
+}
+
+.code-entry .sign-card__secondary > .button--text:disabled {
+  background: none;
+  color: var(--color-disabled);
 }
 
 .code-entry__label {
@@ -1494,9 +1563,38 @@ textarea.composer__input,
   letter-spacing: 0.18em;
 }
 
-.code-entry__input:focus-visible {
+.code-entry__input:focus-visible,
+input.code-entry__input:focus-visible {
   border-color: var(--color-accent);
   outline: none;
+  box-shadow: 0 0 0 4px var(--color-accent-soft);
+}
+
+@media (max-width: 1023px) {
+  .code-entry {
+    gap: var(--space-2) var(--space-3);
+  }
+
+  .code-entry > .code-entry__art {
+    width: 56px !important;
+    height: 56px !important;
+    grid-row: 1 / span 3;
+  }
+
+  .code-entry > .button,
+  .code-entry > .sign-card__secondary {
+    grid-column: 1 / -1;
+  }
+
+  .code-entry .sign-card__secondary {
+    justify-content: space-between;
+    margin-inline: calc(-1 * var(--space-2));
+  }
+
+  .code-entry .sign-card__secondary > .button--text {
+    flex: none;
+    padding: 0 var(--space-2);
+  }
 }
 
 .confirm {
@@ -1755,8 +1853,9 @@ textarea.composer__input,
 
 .fraud-stop__question {
   display: grid;
-  justify-items: start;
-  gap: var(--space-3);
+  justify-items: stretch;
+  gap: var(--space-2);
+  scroll-margin: var(--space-4);
 }
 
 .fraud-stop__question-text {
@@ -1891,6 +1990,15 @@ textarea.composer__input,
   gap: var(--space-2);
   margin: calc(-1 * var(--space-2)) 0 0;
   padding: 0;
+}
+
+.chip,
+.assistant__examples .chip {
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .home4 .assistant__examples .chip {
+  background: var(--color-surface);
 }
 
 .otiles {

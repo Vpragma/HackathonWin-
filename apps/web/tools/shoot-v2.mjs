@@ -38,9 +38,8 @@ const SCREENS = [
   ["assistant-pay", "/assistant", "pay"],
   // антимошенник (docs/15, раздел 5): «безопасный счёт» по звонку «из банка» — стоп и пауза
   ["assistant-fraud", "/assistant", "fraud"],
-  // антимошенник спрашивает; шаг с кодом и окно «телефон»
+  // антимошенник спрашивает
   ["assistant-fraud-ask", "/assistant", "fraud-ask"],
-  ["assistant-code", "/assistant", "code"],
   // служебные экраны (7.7) — из строки под ответом про платёж и из шапки; открываются поверх разговора
   ["service-steps", "/assistant", "open:Сделал: 4 шага"],
   ["service-why", "/assistant", "open:Почему так?"],
@@ -56,6 +55,8 @@ const SCREENS = [
   ["sign", "/sign"],
   // меню профиля: лицо помощника и тема
   ["menu", "/bank", "menu"],
+  // шаг с кодом и окно «телефон» — последними: код ждут несколько минут
+  ["assistant-code", "/assistant", "code"],
 ];
 const only = process.argv.slice(2);
 

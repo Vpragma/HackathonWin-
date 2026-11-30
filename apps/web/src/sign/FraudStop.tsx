@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FraudAssessment } from "../contracts/agent_response";
 import type { FraudHold } from "../contracts/bank";
 import { t } from "../texts";
@@ -36,6 +36,14 @@ export function FraudStop({
   const left = useCountdown(acknowledged ? (hold?.seconds_left ?? 0) : null, onReleased);
   const minutes = Math.floor(left / 60);
   const clock = `${minutes}:${String(left % 60).padStart(2, "0")}`;
+
+  // вопрос и ответы видны целиком: на телефоне последний ответ иначе уходил под поле ввода
+  const question = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!asking) return;
+    const timer = setTimeout(() => question.current?.scrollIntoView?.({ block: "nearest" }), 60);
+    return () => clearTimeout(timer);
+  }, [asking]);
 
   async function answer(value: "nobody" | "someone") {
     setBusy(true);
@@ -81,7 +89,7 @@ export function FraudStop({
       ) : null}
 
       {!acknowledged && asking ? (
-        <div className="fraud-stop__question" role="group" aria-label={t("sign.fraud.question")}>
+        <div ref={question} className="fraud-stop__question" role="group" aria-label={t("sign.fraud.question")}>
           <p className="fraud-stop__question-text">{t("sign.fraud.question")}</p>
           <div className="fraud-stop__actions">
             <button type="button" className="button button--secondary" disabled={busy} onClick={() => void answer("someone")}>
@@ -90,10 +98,10 @@ export function FraudStop({
             <button type="button" className="button button--secondary" disabled={busy} onClick={() => void answer("nobody")}>
               {t("sign.fraud.answer_nobody")}
             </button>
+            <button type="button" className="button button--primary button--danger" onClick={onCancel}>
+              {t(payment ? "actions.cancel_payment" : "actions.cancel_document")}
+            </button>
           </div>
-          <button type="button" className="button button--primary button--danger" onClick={onCancel}>
-            {t(payment ? "actions.cancel_payment" : "actions.cancel_document")}
-          </button>
         </div>
       ) : null}
 

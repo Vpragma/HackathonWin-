@@ -1254,11 +1254,13 @@ button.bars__button:hover .bars__label {
   border: 1px solid var(--field-line);
   border-radius: 999px;
   background: var(--color-surface);
+  box-shadow: none;
   color: var(--color-text-muted);
 }
 
 .searchpill:focus-within {
   border-color: var(--color-accent);
+  box-shadow: none;
 }
 
 .searchpill__input {
@@ -1490,6 +1492,52 @@ button.bars__button:hover .bars__label {
   /* направление на телефоне выбирают сами плитки «Списано» и «Поступило» */
   .filterbar > .segmented {
     display: none;
+  }
+
+  .tx__row {
+    grid-template-areas:
+      "icon name amount"
+      "icon meta meta";
+    gap: 2px 14px;
+    padding: 10px 0;
+  }
+
+  .tx__row > .icon-tile {
+    grid-area: icon;
+    align-self: center;
+  }
+
+  .tx__who {
+    display: contents;
+  }
+
+  .tx__name {
+    grid-area: name;
+    align-self: end;
+  }
+
+  .tx__meta {
+    grid-area: meta;
+    align-self: start;
+    line-height: 1.35;
+  }
+
+  .tx__amount {
+    grid-area: amount;
+    align-self: end;
+    line-height: 1.3;
+  }
+
+  /* значок уже показал категорию: строка — только назначение (читалке категория остаётся) */
+  .tx__meta:has(.tx__purpose) > .tx__cat,
+  .tx__meta:has(.tx__purpose) > .tx__reason,
+  .tx__meta:has(.tx__purpose) > .tx__sep {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   /* операции — прямо на фоне, днями, как у образца */
@@ -1770,6 +1818,7 @@ button.bars__button:hover .bars__label {
 
   .loan__progress {
     grid-column: 2;
+    margin-top: calc(-1 * var(--space-3));
   }
 
   .loan__grid {
@@ -2075,6 +2124,23 @@ p.notice {
 
 .phone__code {
   color: var(--color-accent-text);
+}
+
+/* «телефон» — там, где ждут кода: на других экранах он закрывал бы страницу и меню */
+.app4:not(:has(.sign-card)) > .phone {
+  display: none;
+}
+
+/* открытое меню — поверх «телефона» */
+.app4:has(.client-menu__panel, .bank-switch__menu) > .phone {
+  z-index: 0;
+}
+
+@media (min-width: 1024px) {
+  /* выше поля ввода: кнопка «Отправить» остаётся открытой */
+  .phone[data-open="true"] {
+    bottom: 104px;
+  }
 }
 
 /* ======================= Ответы помощника: число, таблица, отказ, ошибка ======================= */
@@ -2415,6 +2481,10 @@ p.notice {
     grid-template-columns: 180px minmax(0, 1fr);
     gap: var(--space-5);
   }
+}
+
+.passport__head {
+  align-items: center;
 }
 
 .passport__nav a {

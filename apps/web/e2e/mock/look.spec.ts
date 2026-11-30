@@ -263,3 +263,73 @@ test("крупные суммы набраны одинаково: цифры с
   expect([...bad], [...bad].join("\n")).toEqual([]);
   expect(seen).toBeGreaterThanOrEqual(4);
 });
+
+/** Нижний край того, что должно быть видно, — не ниже поля разговора. */
+async function aboveField(page: Page, selector: string) {
+  return page.evaluate((sel) => {
+    const all = Array.from(document.querySelectorAll<HTMLElement>(sel)).filter((el) => el.checkVisibility());
+    const last = all[all.length - 1];
+    const field = document.querySelector(".assistant__composer")!.getBoundingClientRect();
+    return last ? Math.round(field.top - last.getBoundingClientRect().bottom) : null;
+  }, selector);
+}
+
+test("окно «телефон» — там, где ждут кода: на других экранах его нет, меню открывается поверх, шаг с кодом виден целиком", async ({ page, baseURL }) => {
+  await login(page, baseURL);
+  await page.getByLabel("Сообщение помощнику").fill("Заплати Ковалёву 800 за аренду");
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await page.locator(".sign-card").last().getByRole("button", { name: "Подписать платёж" }).click();
+  const phone = page.getByRole("complementary", { name: "Телефон, демо" });
+  await expect(phone).toBeVisible();
+  await page.waitForTimeout(400);
+  expect(await aboveField(page, ".code-entry")).toBeGreaterThanOrEqual(0);
+  // ни одно из действий шага не красное: «Назад к платежу» ничего не отменяет
+  const colors = await page.locator(".code-entry .button--text").evaluateAll((els) => els.map((el) => getComputedStyle(el).color));
+  expect(new Set(colors).size).toBe(1);
+
+  await page.getByRole("button", { name: "Меню профиля" }).filter({ visible: true }).first().click();
+  const onTop = await page.locator(".client-menu__panel").evaluate((panel) => {
+    const r = panel.getBoundingClientRect();
+    return [0.1, 0.5, 0.9].every((k) => panel.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height * k)));
+  });
+  expect(onTop).toBe(true);
+  await page.keyboard.press("Escape");
+
+  for (const route of ["/bank", "/documents", "/analytics"]) {
+    await go(page, route);
+    await expect(phone, route).toBeHidden();
+  }
+  await go(page, "/");
+  await expect(phone).toBeVisible();
+});
+
+test("вопрос антимошенника виден целиком: все ответы — над полем разговора", async ({ page, baseURL }) => {
+  await login(page, baseURL);
+  await page.getByLabel("Сообщение помощнику").fill("Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт");
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await page.getByRole("button", { name: "Всё равно продолжить" }).click();
+  await page.waitForTimeout(400);
+  expect(await aboveField(page, ".fraud-stop__question")).toBeGreaterThanOrEqual(0);
+});
+
+test("колонка слева не повторяет страницу: на «Подписи» и «Обзоре» списка «Ждут подписи» в ней нет", async ({ page, baseURL }, info) => {
+  test.skip(info.project.name.includes("mobile"), "колонка слева — на компьютере");
+  await login(page, baseURL);
+  const listed = page.locator(".side .side__doc").filter({ visible: true });
+  await go(page, "/documents");
+  await expect(listed).toHaveCount(1);
+  for (const route of ["/sign", "/bank", "/"]) {
+    await go(page, route);
+    await expect(listed, route).toHaveCount(0);
+  }
+});
+
+test("паспорт платежа: у каждой строки есть ответ", async ({ page, baseURL }) => {
+  await login(page, baseURL);
+  await go(page, "/documents");
+  await page.locator("a[href^='/documents/doc']").first().click();
+  await page.getByRole("link", { name: "Паспорт платежа" }).first().click();
+  await page.locator(".passport__row").first().waitFor();
+  const empty = await page.locator(".passport__row").evaluateAll((rows) => rows.filter((r) => !(r.querySelector("dd")?.textContent ?? "").trim()).map((r) => r.querySelector("dt")?.textContent));
+  expect(empty).toEqual([]);
+});
