@@ -106,11 +106,13 @@ def test_archive_has_all_to_run_and_nothing_extra(tmp_path, capsys):
     assert not any(pack.forbidden(n) or pack.heavy(n) for n in names)
     assert b"py scripts\\setup.py" in run and b"\r\n" in run
     assert pack.leaks(out) == []
-    assert pack.verify(out, web=False, tests=False), capsys.readouterr().out
+    clean = tmp_path / "clean"
+    clean.mkdir()
+    assert pack.verify(out, web=False, tests=False, where=clean), capsys.readouterr().out
     shown = capsys.readouterr().out
     assert "[ OK ] состав" in shown and "[ OK ] секреты" in shown and "[FAIL]" not in shown
     assert "[ OK ] запуск из этой папки — банки, реестры, помощник и интерфейс отвечают" in shown
-    assert [p.name for p in pack.hw.cache_dir("release").glob("check-*")] == [], "распакованная папка убрана за собой"
+    assert list(clean.iterdir()) == [], "распакованная папка убрана за собой"
 
 
 @needs_git

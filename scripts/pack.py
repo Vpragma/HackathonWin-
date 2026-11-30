@@ -208,8 +208,8 @@ def composition(root: Path, web: bool) -> list[str]:
     return problems
 
 
-def verify(archive: Path, web: bool, tests: bool = True) -> bool:
-    """Распаковать в чистую папку: состав, секреты, установка «всё ли есть», тесты ядра. Папка потом убирается."""
+def verify(archive: Path, web: bool, tests: bool = True, where: Path | None = None) -> bool:
+    """Распаковать в чистую папку: состав, секреты, установка «всё ли есть», запуск, тесты ядра. Папка убирается."""
     ok = True
 
     def step(name: str, problems: list[str], note: str = "") -> None:
@@ -220,7 +220,8 @@ def verify(archive: Path, web: bool, tests: bool = True) -> bool:
             print(f"       {p}")
         ok = ok and not problems
 
-    with tempfile.TemporaryDirectory(prefix="check-", dir=hw.cache_dir("release"), ignore_cleanup_errors=True) as raw:
+    where = where or hw.cache_dir("release")
+    with tempfile.TemporaryDirectory(prefix="check-", dir=where, ignore_cleanup_errors=True) as raw:
         root = Path(raw)
         try:
             unpack(archive, root)
