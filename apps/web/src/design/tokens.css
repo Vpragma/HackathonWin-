@@ -8,7 +8,7 @@
  * Имена токенов — контракт. В компонентах — только var(--…).
  */
 
-@layer tokens, base, legacy;
+@layer tokens, base, legacy, legacy2, leaf-reset;
 
 @layer tokens {
 

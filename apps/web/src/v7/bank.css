@@ -897,8 +897,8 @@
 .app4 .products .offer__row { gap: 4px 20px; }
 .app4 .products .offer__row > .button { min-height: 48px; border-radius: 2px; font: 600 var(--p7-17) / 1.2 var(--font-sans); }
 .app4 .products .offer__row > .button--primary { background: var(--p7-ink); color: var(--p7-on-ink); }
-.app4 .products .offer__row > .button--secondary { border: 2px solid var(--p7-ink); background: none; color: var(--p7-ink); }
-.app4 .products .products__new { min-height: 48px; border: 2px solid var(--p7-desk-rule); border-radius: 2px; background: none; color: var(--p7-on); }
+.app4 .products .offer__row > .button--secondary { background: var(--p7-tint); color: var(--p7-text); }
+.app4 .products .products__new { min-height: 48px; border-radius: 2px; background: var(--p7-field); color: var(--p7-on); }
 .app4 .products .page__note { padding: 0 8px; color: var(--p7-on2); }
 .app4 .products .loan__head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .app4 .products .loan__head > .row__badge { display: none; }
