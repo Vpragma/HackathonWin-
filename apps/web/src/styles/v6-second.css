@@ -746,3 +746,12 @@
     margin-left: 0;
   }
 }
+
+/* одна категория — столбик, а не плита во всю плитку */
+.minibars__bar {
+  max-width: 44px;
+}
+
+.home2 .tile--spending > .minibars {
+  justify-content: flex-end;
+}

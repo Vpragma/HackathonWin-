@@ -88,6 +88,14 @@
   }
 }
 
+.code-entry {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.code-entry > * {
+  grid-column: 1;
+}
+
 /* код — внутри текста банка, крупно и один раз */
 .phone__text .phone__code {
   margin: 0;
@@ -1457,9 +1465,14 @@
   .page4__head:has(> .back4) {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     justify-content: flex-start;
-    gap: 0;
+    gap: 0 4px;
     min-height: 44px;
+  }
+
+  .page4__head:has(> .back4) > .page4__title {
+    flex: 1 1 60%;
   }
 
   .page__title,

@@ -286,7 +286,7 @@ export function ErrorBlock({ answer, disabled, onChoose }: { answer: AgentRespon
           {e.next_text ? <BankText value={e.next_text} /> : null}
           {e.next?.length ? (
             <ul className="clarification__options">
-              {e.next.map((o) => (
+              {[...e.next].sort((a, b) => rank(a) - rank(b)).map((o) => (
                 <li key={o.id}>
                   <NextButton option={o} disabled={disabled} onChoose={onChoose} />
                 </li>
