@@ -66,7 +66,8 @@ def test_absent_operations_are_taken_from_the_bank_itself() -> None:
     assert set(grid.absent("a")) == {"get_overdraft", "change_overdraft"}
     assert {"create_deposit_order", "get_fx_rates", "get_loan_info"} <= set(grid.absent("b"))
     assert all(op in ops.ABSENT_PHRASES for bank in grid.BANKS for op in grid.absent(bank))
-    assert "честный ответ" in str(grid.never(Cell("slang", "get_fx_rates", "b")))
+    assert "честный ответ" in str(grid.never(Cell("no_field", "get_fx_rates", "b")))
+    assert all(grid.never(Cell(kind, "get_fx_rates", "b")) is None for kind in grid.HONEST), "о том, чего нет, спрашивают по-разному"
 
 
 def test_plan_plays_every_living_cell_and_a_live_round_fits_the_limit() -> None:
@@ -335,7 +336,7 @@ def test_report_shows_what_was_not_played() -> None:
     at = lambda key: m.boxes[Cell.parse(key)].mark  # noqa: E731
     assert at("whole:get_balances:a") == "✓" and at("whole:create_payment_draft:a") == "✗" and at("slang:get_balances:a") == "!"
     assert at("whole:get_balances:b") == "≈", "второй банк не сыгран: показан парой, а не галочкой"
-    assert at("typos:get_balances:a") == "?" and at("slang:get_fx_rates:b") == "—"
+    assert at("typos:get_balances:a") == "?" and at("fragment:get_fx_rates:b") == "—"
     assert m.count("?") > 500 and all(b.why for b in m.boxes.values() if b.mark == "—")
     text = report.markdown(m, "правила")
     assert "**Клеток 3, чистых 1" in text and f"**не сыграно {m.count('?')}**" in text

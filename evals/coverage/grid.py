@@ -129,6 +129,10 @@ KINDS: tuple[Kind, ...] = (
 BY_KIND = {k.id: k for k in KINDS}
 
 
+# О том, чего в банке нет, спрашивают тоже по-разному: честный ответ проверяется целой фразой в каждой манере.
+HONEST = frozenset({"whole", "spoken", "slang", "typos", "translit", "english", "belarusian", "voice", "very_long"})
+
+
 def kind_of(kind: str) -> Kind:
     return BY_KIND[kind]
 
@@ -336,8 +340,8 @@ def never(cell: Cell) -> str | None:
         return "вид без дела: проверен в строке «Без дела»"
     if kind.rows == "ops" and cell.op == NO_OP:
         return "вид о деле: без операции его не бывает"
-    if cell.op in absent(cell.bank) and cell.kind != "whole":
-        return "операции в этом банке нет: честный ответ проверен в клетке «дело целиком»"
+    if cell.op in absent(cell.bank) and cell.kind not in HONEST:
+        return "операции в этом банке нет: честный ответ проверен в «дело целиком» и во всех манерах"
     module = source_of(kind.source)
     return module.never(cell) if module is not None else None
 

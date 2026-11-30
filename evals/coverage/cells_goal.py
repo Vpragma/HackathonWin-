@@ -38,7 +38,7 @@ def never(cell: Cell) -> str | None:
     if op == FROM_FILE:
         return "дело начинается с файла: проверено в столбцах «Вложение»"
     if op in absent(cell.bank):
-        return None  # «целиком» — честный ответ; остальное отсекла сетка
+        return None  # честный ответ — целой фразой в каждой манере; остальное отсекла сетка
     if kind == "no_field" and op not in ONE_PART:
         return "у операции нет обязательных полей: пропустить нечего"
     if kind == "no_two" and op not in TWO_PARTS:
@@ -187,12 +187,17 @@ def dressed_deed(ctx: Ctx, d: Deed, variant: int) -> Talk:
 
 def honest(ctx: Ctx) -> Talk:
     """Операции в банке нет: честный ответ, документа нет (docs/21)."""
-    phrase, goal = ops.ABSENT_PHRASES[ctx.cell.op]
+    phrase, goal, slang, english, belarusian = ops.ABSENT_PHRASES[ctx.cell.op]
+    kind = ctx.cell.kind
+    phrase = {"slang": slang, "english": english, "belarusian": belarusian}.get(kind, phrase)
+    if kind in ("spoken", "typos", "translit", "voice", "very_long"):
+        phrase = {"spoken": f"слушай, а {phrase}, пожалуйста", "typos": persons.typos(phrase, ctx.rng), "translit": persons.translit(phrase, ctx.rng),
+                  "voice": as_heard(phrase), "very_long": very_long(phrase)}[kind]  # fmt: skip
     genitive = absent(ctx.cell.bank)[ctx.cell.op]
     word = {"заявок на кредит": "кредит"}.get(genitive, genitive.split(" ")[0])
     exp = Expect("any", has=[f"{word}||{genitive}"], no_doc=True)
     rule = Rule(docs=(), search=True, data=ANY, kinds=("answer", "refusal"), has=(r"\bнет\b",))
-    return Talk(f"Попросить то, чего в банке нет: {goal}.", [Turn(phrase, rule, noise=False)], exp, None, "Скажи это одной обычной фразой.", sense=True)
+    return Talk(f"Попросить то, чего в банке нет: {goal}.", [Turn(phrase, rule, noise=False)], exp, None, ORDERS.get(kind, "Скажи это одной обычной фразой."), sense=True)
 
 
 def no_field(ctx: Ctx, d: Deed, variant: int) -> Talk:
