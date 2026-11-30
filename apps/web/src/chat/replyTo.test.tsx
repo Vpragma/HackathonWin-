@@ -95,6 +95,24 @@ describe("кнопки, которые ничего не отправляют", 
   });
 });
 
+// Круг 2 проверяющих, Б, мелкие: «Начать заново» → «Жду ответ: Новое дело одной фразой» — это не вопрос, отвечать не на что.
+describe("что стоит над полем", () => {
+  it.each([
+    ["restart", "Начать заново", `${t("chat.reply.write")} ${t("chat.reply.restart")}`],
+    ["other", "Напишу сам", `${t("chat.reply.label")} Кому платим?`],
+  ])("%s: «%s»", (action, label, words) => {
+    panel([turn("a", "заплати", { kind: "clarification", summary: "Кому платим?", options: [option("x", label, action)] })]);
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    expect(hint()?.querySelector(".reply-to__text")?.textContent).toBe(words);
+  });
+
+  it("под ошибкой — что написать, а не «жду ответ»", () => {
+    panel([failed("a")]);
+    fireEvent.click(screen.getByRole("button", { name: "Уточню запрос" }));
+    expect(hint()?.querySelector(".reply-to__text")?.textContent).toBe(`${t("chat.reply.write")} ${t("chat.reply.rephrase")}`);
+  });
+});
+
 describe("повторное нажатие ничего не дублирует", () => {
   it("нажатая кнопка под ошибкой неактивна, соседние — нет", () => {
     panel([failed("a"), turn("b", "Показать список", { kind: "clarification", summary: "Кого выбрать?", options: [option("o1", "ИП Ковалёв", "")] }, "show_all")]);

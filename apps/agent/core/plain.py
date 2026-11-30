@@ -13,12 +13,12 @@ from __future__ import annotations
 import ast
 import operator
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
 from apps.agent import texts
-from apps.agent.core import hypo, intent, repeats, wishes
+from apps.agent.core import hypo, intent, next_step, repeats, wishes
 from apps.agent.core.references import spoken as S
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification
@@ -288,6 +288,8 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
     if (rude or WHO_RE.search(low) or TRANSLATE_RE.search(low)) and not intent.user_amounts(text) and not await _one_name(run):
         # ругань, «ты человек?», «переведи текст»: короткий человеческий ответ; ни поиска получателя, ни данных банка
         return _say(run, "who" if WHO_RE.search(low) else "translate" if TRANSLATE_RE.search(low) else "insult")
+    if await next_step.budget(orch, run):
+        return False  # подсказка под ответом про налоги: операция и её строка календаря уже известны
     if EMPTY_PAY_RE.match(low) and run.session.focus is None:
         # «заплати» — дело названо, кому — нет: операция сама спросит «кому платим» и запомнит дело
         run.allowed_drafts = {"create_payment_draft"}
@@ -306,6 +308,8 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
         return False
     if await _old_month(orch, run, low):
         return True
+    if await _clear_read(orch, run, low):
+        return run.resume_call is None
     if hypo.do_it(run, low) or await hypo.answer(run, low):
         return False
     if await _accounts(orch, run, low):
@@ -373,6 +377,65 @@ def _noun(run: Run, noun: str) -> bool:
         options=options, operation="",
     )  # fmt: skip
     return True
+
+
+ISO_RE = re.compile(r"iso\s*-?\s*20022|исо\s*-?\s*20022|исо20022|pain\.?\s?001")
+NUMBER_SAID_RE = re.compile(r"(?:№|no|номер\w*|nomer\w*|нумар\w*)\s*(\d{1,12})")
+PAYEE_REQ_RE = re.compile(r"реквизит|рэквизит|rekvizit|расч[её]тн\w+\s+сч[её]т|(?:bank|account|payment)\s+details|account\s+number|номер\s+сч[её]та|(?<![а-я])унп(?![а-я])")
+OWN_REQ_RE = re.compile(r"(?<![а-я])(?:мо[ийяеюих]+|наш\w*|свои\w*|мае|маих|мои|мне\s+выстав\w*)(?![а-я])\s+(?:\S+\s+)?(?:реквизит|рэквизит|сч[её]т|унп)|(?<![a-z])my\s+(?:\w+\s+)?(?:bank|account)")
+
+
+_IN = r"(?:доход|заработ|поступ|пришл[оа]|приход|выручк|прыход|заробак|даход)\w*"
+_OUT = r"(?:расход|потрат|трат[аыу]|ушл[оа]|списа|выдат|патрач|расхад)\w*"
+FLOW_RE = re.compile(
+    r"(?:сравн|параунай|разниц|рознiц|розниц|сальдо|больше\s+(?:чем|или)|перекры|в\s+плюс|в\s+минус)\w*[^?]{0,160}?" + _IN + r"[^.!?]{0,60}?(?<![а-я])" + _OUT
+    + r"|(?:сравн|параунай|разниц|сальдо)\w*[^?]{0,160}?" + _OUT + r"[^.!?]{0,60}?(?<![а-я])" + _IN
+    + r"|(?:сколько|скока|скок|кольки)\s+(?:\S+\s+){0,3}?" + _IN + r"\s+(?:\S+\s+){0,4}?(?:сколько|скока|скок|кольки)\s+(?:\S+\s+){0,3}?" + _OUT
+    + r"|" + _IN + r"\s+(?:и|против|минус|vs)\s+(?:мои\s+)?" + _OUT + r"\s+(?:за|в|у|по)\s"
+)
+
+
+def _period_words(text: str, today: date) -> str:
+    """Слова о периоде — предложение, где он назван: рассказ о прошлых годах в длинной реплике периодом не становится."""
+    from apps.agent.tools.periods import resolve_period
+
+    parts = [p for p in re.split(r"(?<=[.!?])\s+", text) if p.strip()]
+    hit = next((p for p in parts if FLOW_RE.search(S(p)) and resolve_period(p, today).explicit), None)
+    hit = hit or next((p for p in parts if resolve_period(p, today).explicit), None)
+    return (hit or text)[:300]
+
+
+async def _clear_read(orch: Orchestrator, run: Run, low: str) -> bool:
+    """Чтение, которое видно по словам и где модель промахивалась: файл ISO 20022 (а не новый платёж) и реквизиты получателя
+    (а не свои). Остальное читает модель."""
+    if ISO_RE.search(low) and not run.view.unsure_amount and not intent.user_amounts(ISO_RE.sub(" ", low)):  # «заплати 100 и выгрузи в ISO» — сначала документ
+        number = NUMBER_SAID_RE.search(low)
+        if number is not None:
+            _read(run, "export_payment_iso", {"number": number.group(1)})
+        elif run.session.last_draft_call is not None or run.session.last_document_id:
+            _read(run, "export_payment_iso", {})
+        else:
+            _say(run, "iso_which")
+        return True
+    if FLOW_RE.search(low) and not intent.user_amounts(run.message) and not wishes.pay_clause(low):
+        # «сколько заработал и сколько потратил за октябрь, и разница»: три числа, а не одни траты
+        _read(run, "analyze_cashflow", {"direction": "both", "period": _period_words(run.raw_message or run.message, orch.clock.today())})
+        return True
+    if PAYEE_REQ_RE.search(low) and not OWN_REQ_RE.search(low) and not intent.user_amounts(run.message) and not intent.several_asks(run.raw_message or run.message):
+        from apps.agent.core import payees
+
+        if wishes.pay_clause(low) and not re.search(r"реквизит\w*\s+(?:для|получател)|подскаж|падкаж|скажи|details|нужны\s+реквизит", low):
+            return False
+        try:
+            found = {c.id: c for m in payees.mentions(run.message, await payees.book(run)) if payees.sure(run.message, m) for c in m.cps}
+            book = await payees.book(run)
+        except BankError:
+            return False
+        one = next(iter(found.values())) if len(found) == 1 else None
+        if one is not None and (not payees.twins(one, book) or payees.exact_said(run.message, one)):
+            _read(run, "find_counterparty", {"query": one.unp or one.name})
+            return True
+    return False
 
 
 OLD_MONTH_RE = re.compile(r"(?<![а-я])за\s+(?P<m>январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)[а-я]*(?:\s+(?P<y>20\d\d))?")
@@ -475,6 +538,11 @@ async def _accounts(orch: Orchestrator, run: Run, low: str) -> bool:
     return True
 
 
+def _before(run: Run) -> str:
+    """Прошлая реплика человека: «поставь лимит по карте» → «2000» — число скорее лимит, чем платёж."""
+    return (run.session.turns[-1].user_message or "") if run.session.turns else ""
+
+
 async def _bare(orch: Orchestrator, run: Run, low: str) -> bool:
     """Голое число без дела — один вопрос: сумма, УНП или номер документа. «упн 56043» — поиск по части УНП."""
     part = UNP_PART_RE.match(run.raw_message or run.message)
@@ -531,6 +599,10 @@ async def _bare(orch: Orchestrator, run: Run, low: str) -> bool:
                 "action": "call", "operation": "get_document_status", "args": {"number": whole}, "match": r"документ|номер|черновик|плат[её]жк"}))  # fmt: skip
         options.append(Option(id=f"o{len(options) + 1}", label=texts.t("plain.number_unp"), payload={
             "action": "call", "operation": "find_counterparty", "args": {"query": whole}, "match": r"унп|упн|контрагент|получател"}))  # fmt: skip
+    about_limit = re.search(r"лимит", S(_before(run))) or run.session.last_read_op == "list_cards"
+    if value and about_limit and whole.isdigit():
+        options.insert(0, Option(id="limit", label=texts.t("plain.number_limit"), payload={
+            "action": "call", "operation": "manage_card", "args": {"action": "set_limit", "new_limit": f"{value:.2f}"}, "match": r"лимит|карт"}))  # fmt: skip
     run.allowed_drafts = set()
     run.clarification = Clarification(
         topic="ambiguous", question=texts.t("plain.number_question", number=raw), reason=texts.t("plain.number_why"),

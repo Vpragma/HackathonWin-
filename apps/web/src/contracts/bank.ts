@@ -404,6 +404,10 @@ export type AvailableAfter = string;
  */
 export type DuplicateOf = string | null;
 export type Fee1 = string;
+/**
+ * False — банк комиссию заранее не называет: 0 в fee — не «бесплатно», а «неизвестно»
+ */
+export type FeeKnown = boolean;
 export type Limits1 = LimitState[];
 /**
  * Сколько не хватает; 0 — хватает
@@ -829,6 +833,7 @@ export interface Precheck {
   available_after: AvailableAfter;
   duplicate_of?: DuplicateOf;
   fee: Fee1;
+  fee_known?: FeeKnown;
   limits?: Limits1;
   shortfall?: Shortfall;
   tariff_code?: TariffCode;

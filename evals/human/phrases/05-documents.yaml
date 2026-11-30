@@ -27,3 +27,14 @@ items:
   - {id: H-177, say: "передумал, отмени платёж ковалёву", before: ["заплати ковалёву 800 за аренду"], op: cancel_document, has: ["отмен"]}
   - {id: H-178, say: "otmeni chernovik 163", op: cancel_document, has: ["отмен"], tags: [translit]}
   - {id: H-179, say: "сколько документов у меня висит без подписи", has: ["2||два"], tags: [slang]}
+  # Круг проверяющих 2 (30.11): отменяется только названный документ, а не последний (помощник Е)
+  - {id: H-986, say: "отмени вторую, технонструмент", op: cancel_document, has: ["163", "отмен"], stub: true}
+  - {id: H-987, say: "отмени вторую, савицкому", op: cancel_document, kind: question, has: ["Какой отменить"], stub: true, note: "порядковое и имя противоречат: вопрос, а не догадка"}
+  - {id: H-988, say: "отмени черновик", op: cancel_document, kind: question, has: ["163", "166"], stub: true}
+  - {id: H-989, say: "отмени № 163, ой нет, № 166", op: cancel_document, has: ["166", "отмен"], stub: true}
+  - {id: H-990, say: "отмени не 163, а 166", op: cancel_document, has: ["166", "отмен"], stub: true}
+  - {id: H-991, say: "отмени все, кроме 163", op: cancel_document, has: ["166", "отмен"], stub: true}
+  - {id: H-992, say: "отмени савицкому и техноинструменту", op: cancel_document, has: ["163", "166"], stub: true}
+  - {id: H-993, say: "не надо отменять платёж", op: none, has: ["ничего не отменяю"], stub: true}
+  - {id: H-994, say: "отмени 163, а 166 не трогай", op: cancel_document, has: ["163", "отмен"], stub: true}
+  - {id: H-995, say: "отмени документ № 169", op: cancel_document, kind: [error, question], note: "номера нет: похожий (166) не берётся", stub: true}

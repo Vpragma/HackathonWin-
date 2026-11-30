@@ -28,6 +28,7 @@ from apps.agent.admin.state import new_id
 from apps.agent.api import _not_found, identify
 from apps.agent.core.sessions import Identity, Session
 from apps.agent.privacy.labeler import scrub
+from apps.common.agent_response import AgentResponse
 
 __all__ = ["after_turn", "asks_human", "call_operator", "error_button", "only_human", "open_handoff", "router", "summary_of"]
 
@@ -76,6 +77,7 @@ async def rate(trace_id: str, body: RatingBody, request: Request, authorization:
         "user": ident.user_label, "value": body.value, "comment": str(scrub(hide_codes(body.comment or ""), lab)),
         "question": str(scrub(said, lab)), "answer": str(scrub(state.response.summary, lab)),
     })  # fmt: skip
+    admin.handoffs.keep_reason(trace_id, hide_codes(body.comment or ""))
     svc.journal.emit(
         labeler=lab, trace_id=trace_id, session_id=state.session_id, user=ident.user_label, actor="user", event="rating",
         input={"value": body.value}, result_brief="хорошо" if body.value == "good" else "плохо",
@@ -148,11 +150,19 @@ def after_turn(admin: Any, run: Any, kind: str, summary: str) -> str:
     return said
 
 
+def _first_words(resp: AgentResponse | None) -> str:
+    """Первая строка ответа — та, что видел клиент: у отказа и ошибки слова лежат не в summary."""
+    if resp is None:
+        return ""
+    text = resp.refusal.text if resp.refusal else resp.error.what if resp.error else resp.summary
+    return text.split("\n")[0]
+
+
 def summary_of(sess: Session) -> str:
     """Краткое изложение разговора для сотрудника: что клиент просил и чем кончилось. Собирает код, а не модель."""
     lines: list[str] = []
     for t in sess.turns[-4:]:
-        answer = (t.response.summary if t.response else "").split("\n")[0]
+        answer = _first_words(t.response)
         lines.append(texts.t("handoff.line", question=hide_codes(t.user_message)[:140], answer=answer[:140]))
     docs = [p.document_number for t in sess.turns for p in (t.response.pending_actions if t.response else [])]
     if docs:

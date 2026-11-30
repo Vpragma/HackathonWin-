@@ -150,7 +150,7 @@ def test_question_is_asked_before_the_answer(seats: Any) -> None:
                 except Skip:
                     continue
                 first = talk.turns[0].rule
-                assert first.kinds == ("clarification",) and first.docs == () and first.about, f"{kind}:{op}"
+                assert first.kinds == ("clarification", "answer") and first.docs == () and first.about and first.never == cells_talk.FALLBACK, f"{kind}:{op}"
 
 
 def test_off_point_answers_do_not_count_as_answers(seats: Any) -> None:

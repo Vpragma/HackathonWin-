@@ -357,7 +357,7 @@ def _request(core: BankCore, client_id: str, draft: DocumentDraftInput, details:
         product = next((p for p in core.data.card_products if p.id == details.get("product_id")), None)
         if product is None:
             raise BankError(E.NOT_FOUND, "Нет такой карты в каталоге", details={"entity": "card_product"})
-        details = {**details, "title": product.title}
+        details = {**details, "title": product.title, "monthly_fee": f"{product.monthly_fee:.2f}"}
     if kind == "tariff_change":
         plan = next((p for p in core.data.tariff_plans if p.id == details.get("plan_id")), None)
         if plan is None:

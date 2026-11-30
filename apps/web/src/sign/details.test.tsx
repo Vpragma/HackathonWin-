@@ -53,12 +53,12 @@ const text = (d: Document, kinds: (string | undefined)[]) =>
 
 describe("условия, которые подписывают, — на короткой карточке", () => {
   it("конвертация: сколько поступит, курс банка и куда", () => {
-    expect(text(FX, ["key"])).toEqual(["Поступит: 592,00 BYN", "Курс банка: 2,9600 BYN за 1 USD", "Куда: Ваш счёт BY97 •• 0001"]);
+    expect(text(FX, ["key"])).toEqual(["Поступит: 592,00 BYN", "Курс банка: 2,9600 BYN за один USD", "Куда: Ваш счёт BY97 •• 0001"]);
   });
 
   it("покупка валюты: курс — за единицу валюты, а не за рубль", () => {
     const buy = { ...FX, currency: "BYN", details: { ...FX.details, sell_currency: "BYN", sell_amount: "301.00", buy_currency: "USD", buy_amount: "100.00", rate: "3.0100" } } as Document;
-    expect(text(buy, ["key"]).slice(0, 2)).toEqual(["Поступит: 100,00 USD", "Курс банка: 3,0100 BYN за 1 USD"]);
+    expect(text(buy, ["key"]).slice(0, 2)).toEqual(["Поступит: 100,00 USD", "Курс банка: 3,0100 BYN за один USD"]);
   });
 
   it("депозит: ставка, срок и доход", () => {
@@ -79,8 +79,18 @@ describe("условия, которые подписывают, — на кор
     expect(text({ ...DEPOSIT, details: { title: "Срочный", rate_percent: "9.5", term_days: 90 } } as Document, ["main", "key"])).toEqual(["Депозит: Срочный", "Ставка: 9,5 % годовых"]);
   });
 
-  it("строка списка документов прежняя: условия в неё не попадают", () => {
+  it("строка списка называет дело, а не имя самого человека; условия в неё не попадают", () => {
+    expect(orderName(FX)).toBe("Заявка на конвертацию");
     expect(orderName({ ...FX, payee: null } as Document)).toBe("Заявка на конвертацию");
+    expect(orderName(DEPOSIT)).toBe("Депозит: Срочный");
+  });
+
+  it("заявка на карту и пакет: цена на короткой карточке (круг 2, п. 84)", () => {
+    expect(text(doc({ type: "request", details: { kind: "card_order", title: "Бизнес-карта «Поездки»", monthly_fee: "12.00" } }), ["main", "key"])).toEqual([
+      "Карта: Бизнес-карта «Поездки»",
+      "Обслуживание: 12,00 BYN в месяц",
+    ]);
+    expect(text(doc({ type: "request", details: { kind: "tariff_change", title: "Лёгкий", monthly_fee: "15.00" } }), ["main", "key"])).toEqual(["Пакет услуг: Лёгкий", "Плата за пакет: 15,00 BYN в месяц"]);
   });
 });
 
@@ -111,5 +121,11 @@ describe("карточка подписи", () => {
     for (const part of parts) expect(keys).toContain(part);
     expect(keys).not.toContain("Гость 3");
     expect(within(region).queryByText(t("sign.fields.recipient"))).toBeNull();
+  });
+
+  it("у заявки без суммы «Комиссия банка 0,00» не пишется — она читалась как «бесплатно»", async () => {
+    const region = await card(doc({ type: "request", title: "Заявка на карту", fee: "0.00", details: { kind: "card_order", title: "Бизнес-карта «Поездки»", monthly_fee: "12.00" } }));
+    expect(within(region).queryByText(t("sign.fields.fee"))).toBeNull();
+    expect(region.textContent?.replace(/[\u00a0\u202f]/g, " ")).toContain("12,00 BYN в месяц");
   });
 });

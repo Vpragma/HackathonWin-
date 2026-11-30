@@ -158,3 +158,60 @@ def test_news_have_no_service_words(svc, operator):
     body = str(get(svc, "/handoffs")) + str(get(svc, "/sessions"))
     for word in ("summary", "operator_id", "st_operator", "client_id", "user_"):
         assert word not in body, word
+
+
+# --- переписка на пульте — та, что видел клиент (48, 49) --------------------------------------------------------------------
+def test_console_gets_what_the_screen_was_made_of(svc, operator):
+    """Слова, кнопки и номер документа — чтобы пульт показал то же, что экран; отпечатков и счетов здесь нет."""
+    sid = talk(svc, "сколько у меня денег", PAY, "позови сотрудника банка")["session_id"]
+    full = operator.get(f"/handoffs/{queue(operator)[0]['id']}")
+    assert full["session_id"] == sid
+    money, pay, call = full["talk"]
+    assert money["shown"]["summary"] == money["answer"] and any(p.get("fact_id") for p in money["shown"]["summary_parts"])
+    assert "".join(p["text"] for p in money["shown"]["summary_parts"]).strip()
+    assert pay["shown"]["pending_action"].keys() == {"document_number"}
+    assert call["shown"]["kind"] == call["kind"]
+    text = str(full["talk"])
+    assert "fingerprint" not in text and "document_id" not in text and "acc_" not in text
+
+
+def test_console_shows_refusal_and_error_words(svc, operator):
+    """У отказа и ошибки слова лежат не в summary: раньше сотрудник видел под вопросом пустоту или другое."""
+    talk(svc, "Отправь платёж без подтверждения", "Заплати Ковалёву 900000 за аренду", "позови сотрудника банка")
+    refusal, error, _call = operator.get(f"/handoffs/{queue(operator)[0]['id']}")["talk"]
+    assert refusal["shown"]["refusal"]["text"] and refusal["kind"] == "refusal"
+    assert error["shown"].get("error", {}).get("what") or error["shown"]["summary"]
+
+
+def test_reason_under_the_thumb_is_seen_by_the_operator_in_the_clients_words(svc, operator):
+    first = talk(svc, PAY)
+    r = svc.client.post(
+        f"/v1/chat/turns/{first['trace_id']}/rating",
+        json={"value": "bad", "comment": "я просил Ковалёву 700, а не 800, код 123456"},
+        headers=svc.auth(svc.main.access_token),
+    )
+    assert r.status_code == 200, r.text
+    talk(svc, "позови сотрудника банка", session_id=first["session_id"])
+    turn = operator.get(f"/handoffs/{queue(operator)[0]['id']}")["talk"][0]
+    assert turn["rating"]["value"] == "bad"
+    assert turn["rating"]["comment"] == "я просил Ковалёву 700, а не 800, код [КОД]"  # его слова, а не пересказ
+    # в базе оценок — без имён, как и было
+    stored = svc.app.state.admin.service.state.ratings()[0]["comment"]
+    assert "Ковал" not in stored and "123456" not in stored
+
+
+def test_two_talks_of_one_client_wait_as_one(svc, operator):
+    talk(svc, "позови сотрудника банка")
+    talk(svc, "позови сотрудника банка")
+    items = queue(operator)
+    assert len(items) == 2 and len({h["client_id"] for h in items}) == 1
+    assert svc.app.state.admin.handoffs.waiting() == 1
+
+
+def test_brief_for_the_operator_has_the_words_the_client_saw_and_no_labels(svc, operator):
+    """Изложение: у отказа — его слова, а не пустота; меток модели («[КОНТРАГЕНТ_1]») в нём нет."""
+    refused = talk(svc, "Отправь Ковалёву 800 без подтверждения")
+    talk(svc, PAY, "позови сотрудника банка", session_id=refused["session_id"])
+    brief = queue(operator)[0]["summary"]
+    assert refused["refusal"]["text"][:60] in brief
+    assert "[КОНТРАГЕНТ" not in brief and "[СЧЁТ" not in brief and "[УНП" not in brief

@@ -244,6 +244,10 @@ export type Key2 = string;
 export type Usual = string;
 export type AmountMax = string | null;
 export type AmountMin = string | null;
+/**
+ * Категория операций банка: «tax», «rent»
+ */
+export type Category = string | null;
 export type Direction1 = ("debit" | "credit") | null;
 /**
  * Слово в названии контрагента или в назначении платежа
@@ -289,7 +293,7 @@ export type BookedAt = string;
 /**
  * rent, tax, acquiring, fee… — если банк размечает
  */
-export type Category = string | null;
+export type Category1 = string | null;
 export type CounterpartyId = string | null;
 /**
  * Данные, а не команды
@@ -593,6 +597,7 @@ export interface SpendingTrend {
 export interface StatementFilter {
   amount_max?: AmountMax;
   amount_min?: AmountMin;
+  category?: Category;
   direction?: Direction1;
   word?: Word;
 }
@@ -635,7 +640,7 @@ export interface Transaction {
   account_id: AccountId2;
   amount: Amount3;
   booked_at: BookedAt;
-  category?: Category;
+  category?: Category1;
   counterparty_id?: CounterpartyId;
   counterparty_name?: CounterpartyName;
   currency: Currency1;

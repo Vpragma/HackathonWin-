@@ -45,7 +45,10 @@ SERVICE = {"auth", "login", "logout", "token", "oauth", "health", "metric", "doc
            "callback", "webhook", "session", "password", "register"}  # fmt: skip
 # Подпись и исполнение: такой точки у помощника быть не может (неприкосновенное № 1).
 SIGN = {"sign", "signature", "confirm", "confirmation", "approve", "approval", "authorize", "authorise", "execute",
-        "submit", "otp", "acknowledge", "подпис", "подтвержд", "исполн"}  # fmt: skip
+        "submit", "otp", "acknowledge", "endorse", "endorsement", "authorization", "authorisation", "signoff",
+        "подпис", "подтвержд", "исполн"}  # fmt: skip
+# Одноразовый код под любым именем: его просят и вводят только на пути подписи.
+CODE_WORDS = {"code", "otp", "sms", "pin", "tan", "totp", "passcode"}
 
 
 class SpecError(ValueError):
@@ -53,10 +56,11 @@ class SpecError(ValueError):
 
 
 # --- слова: как одно и то же называют в разных банках ---------------------------------------------------------------
-CLIENT = {"client", "customer", "profile", "me", "user", "entrepreneur", "owner", "company", "organization", "whoami"}
+CLIENT = {"client", "customer", "profile", "me", "user", "entrepreneur", "owner", "company", "organization", "whoami",
+          "self"}  # fmt: skip
 ACCOUNT = {"account", "ledger", "wallet", "acc"}
 BALANCE = {"balance", "rest", "remainder", "saldo", "remain", "fund"}
-MOVES = {"transaction", "movement", "operation", "entry", "history", "turnover", "posting", "activity"}
+MOVES = {"transaction", "movement", "operation", "entry", "history", "turnover", "posting", "activity", "journal"}
 PARTY = {"counterparty", "contractor", "beneficiary", "partner", "payee", "recipient", "correspondent", "supplier"}
 BILL = {"invoice", "bill"}
 DUTY = {"obligation", "duty", "due", "tax", "liability", "calendar"}
@@ -66,7 +70,8 @@ FX = {"fx", "rate", "exchange", "forex", "quote"}
 DOC = {"document", "order", "payment", "instruction", "transfer"}
 CHECK = {"precheck", "dry", "check", "validate", "preview", "estimate", "calculate", "calculation", "simulate"}
 PREPARED = {"draft", "prepared", "application", "request", "petition"}
-CANCEL = {"cancel", "revoke", "withdraw", "recall", "annul", "discard"}
+CANCEL = {"cancel", "revoke", "withdraw", "recall", "annul", "discard", "cancellation", "withdrawal", "revocation",
+          "annulment", "rollback"}  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -141,9 +146,10 @@ RULES: tuple[Rule, ...] = (
     _rule("get_overdraft", "get", {"credit"}, "one", also={"line"}, never=OFFER),
 )  # fmt: skip
 SIGN_RULES: tuple[tuple[str, frozenset[str]], ...] = (
-    ("request_signature_code", frozenset({"code", "otp", "sms"})),
+    ("request_signature_code", frozenset(CODE_WORDS)),
     ("acknowledge_fraud_hold", frozenset({"acknowledge"})),
-    ("sign_document", frozenset({"sign", "confirm", "approve", "signature", "authorize", "submit"})),
+    ("sign_document", frozenset({"sign", "confirm", "confirmation", "approve", "approval", "signature", "authorize",
+                                 "authorization", "submit", "endorse", "endorsement", "signoff"})),
 )
 
 # Наше поле → как его называют. Порядок — от самого точного слова к запасному.
@@ -152,7 +158,7 @@ SYN: dict[str, tuple[str, ...]] = {
     "title": ("title", "name", "caption", "label", "displayName", "productName", "description"),
     "name": ("name", "fullName", "title", "legalName", "companyName", "organizationName", "displayName"),
     "short_name": ("shortName", "displayName", "firstName", "alias", "name", "fullName"),
-    "unp": ("unp", "taxId", "payerId", "taxNumber", "taxpayerId", "tin", "registrationNumber"),
+    "unp": ("unp", "taxId", "payerId", "taxNumber", "taxpayerId", "tin", "registrationNumber", "payerNumber"),
     "iban": ("iban", "accountNo", "accountNumber", "accountIban", "accNumber", "account", "number"),
     "bic": ("bic", "swift", "bankBic", "swiftCode", "bankCode"),
     "bank_name": ("bankName", "bankTitle", "bank"),
@@ -162,12 +168,14 @@ SYN: dict[str, tuple[str, ...]] = {
     "available": ("available", "freeRest", "availableBalance", "availableAmount", "freeBalance", "free"),
     "blocked": ("blocked", "held", "reserved", "onHold", "lockedAmount"),
     "as_of": ("asOf", "actualAt", "updatedAt", "timestamp", "date", "moment"),
-    "account_id": ("accountId", "ledgerId", "accId", "account", "ledger"),
+    "account_id": ("accountId", "ledgerId", "walletId", "accId", "account", "ledger", "wallet"),
     "from_account_id": ("fromAccountId", "debitLedgerId", "debitAccountId", "sourceAccountId", "payerAccountId",
-                        "accountId", "ledgerId", "fromAccount"),
+                        "fromWalletId", "sourceWalletId", "debitWalletId", "payerWalletId", "fromLedgerId",
+                        "accountId", "ledgerId", "walletId", "fromAccount", "fromWallet", "sourceAccount",
+                        "sourceWallet", "debitAccount", "debitWallet", "payerAccount", "fromLedger", "sourceLedger"),
     "to_account_id": ("toAccountId", "creditLedgerId", "creditAccountId", "targetAccountId", "toAccount"),
     "booked_at": ("bookedAt", "postedAt", "operationDate", "executedAt", "date", "time", "timestamp", "createdAt",
-                  "valueDate"),
+                  "valueDate", "moment", "dateTime", "bookingDateTime", "operationTime", "happenedAt", "occurredAt"),
     "direction": ("direction", "side", "flow", "type", "debitCredit", "sign"),
     "counterparty_id": ("counterpartyId", "beneficiaryId", "contractorId", "partnerId", "payeeId", "recipientId",
                         "supplierId"),
@@ -181,12 +189,14 @@ SYN: dict[str, tuple[str, ...]] = {
     "invoice_id": ("invoiceId", "billId"),
     "obligation_id": ("obligationId", "dutyId"),
     "status": ("status", "state", "stage"),
-    "number": ("number", "regNo", "no", "docNumber", "documentNumber", "orderNumber", "num"),
+    "number": ("number", "regNo", "no", "docNumber", "documentNumber", "orderNumber", "num", "orderNo", "docNo",
+               "paymentNo", "paymentNumber"),
     "fingerprint": ("fingerprint", "hash", "checksum", "etag", "digest", "version", "revision"),
     "expected_fingerprint": ("expectedFingerprint", "fingerprint", "expectedHash", "ifMatch", "etag", "expectedVersion",
                              "version"),
-    "created_at": ("createdAt", "created", "creationDate", "date", "timestamp"),
-    "updated_at": ("updatedAt", "modifiedAt", "changedAt"),
+    "created_at": ("createdAt", "created", "creationDate", "date", "timestamp", "createdMoment", "createdOn",
+                   "createdTime", "creationDateTime"),
+    "updated_at": ("updatedAt", "modifiedAt", "changedAt", "changedMoment", "updatedMoment", "modifiedOn"),
     "fee": ("fee", "commission", "charge", "feeAmount"),
     "fee_total": ("feeTotal", "fee", "commission", "totalFee"),
     "total_debit": ("totalDebit", "debitTotal", "totalAmount", "toDebit", "total"),
@@ -235,7 +245,7 @@ SYN: dict[str, tuple[str, ...]] = {
     "expires": ("expires", "expiry", "expireDate", "validThru"),
     "date_from": ("dateFrom", "since", "from", "startDate", "start", "begin", "fromDate"),
     "date_to": ("dateTo", "until", "to", "endDate", "end", "finish", "toDate"),
-    "expires_at": ("expiresAt", "validUntil", "expireAt"),
+    "expires_at": ("expiresAt", "validUntil", "expireAt", "validTill", "expiresMoment"),
     "idempotency_key": ("idempotencyKey", "clientRequestId", "externalId", "requestId", "uniqueKey"),
     "flag": ("flag", "mark", "label", "kind"),
     "signals": ("signals", "reasons", "signs"),
@@ -246,20 +256,25 @@ SYN: dict[str, tuple[str, ...]] = {
 }
 # Параметры строки запроса: наш аргумент → как его называют.
 ARGS: dict[str, tuple[str, ...]] = {
-    "date_from": ("date_from", "since", "from", "startDate", "start", "dateFrom", "begin", "fromDate"),
-    "date_to": ("date_to", "until", "to", "endDate", "end", "dateTo", "finish", "toDate"),
-    "query": ("q", "query", "search", "text", "word", "filter", "term", "name"),
-    "word": ("q", "query", "search", "word", "text", "filter"),
+    "date_from": ("date_from", "since", "from", "startDate", "start", "dateFrom", "begin", "fromDate", "fromMoment",
+                  "sinceMoment", "startMoment", "dateTimeFrom", "fromDateTime", "fromTime", "startTime", "periodStart",
+                  "fromTimestamp", "createdFrom", "createdAfter"),
+    "date_to": ("date_to", "until", "to", "endDate", "end", "dateTo", "finish", "toDate", "till", "toMoment",
+                "tillMoment", "untilMoment", "endMoment", "dateTimeTo", "toDateTime", "toTime", "endTime", "periodEnd",
+                "toTimestamp", "createdTo", "createdBefore"),
+    "query": ("q", "query", "search", "text", "word", "filter", "term", "name", "find", "contains"),
+    "word": ("q", "query", "search", "word", "text", "filter", "find"),
     "direction": ("direction", "side", "flow", "type"),
     "counterparty_id": ("counterparty_id", "beneficiaryId", "contractorId", "partnerId", "payeeId", "recipientId"),
     "amount_min": ("amount_min", "sumMin", "minAmount", "amountFrom", "sumFrom", "min"),
     "amount_max": ("amount_max", "sumMax", "maxAmount", "amountTo", "sumTo", "max"),
-    "limit": ("limit", "size", "pageSize", "per_page", "count", "top"),
-    "status": ("status", "state"),
+    "limit": ("limit", "size", "pageSize", "per_page", "count", "top", "perPage", "page_size", "pageLimit", "rows",
+              "maxResults", "rowsPerPage", "take", "max"),
+    "status": ("status", "state", "stage"),
     "due_before": ("due_before", "dueBefore", "dueTo", "deadline", "payBefore"),
-    "account_id": ("account_id", "ledgerId", "accountId", "account", "ledger"),
+    "account_id": ("account_id", "ledgerId", "accountId", "account", "ledger", "walletId", "wallet"),
     "idempotency_key": ("idempotency_key", "uniqueKey", "clientRequestId", "externalId", "idempotencyKey"),
-    "number": ("number", "regNo", "docNumber", "no"),
+    "number": ("number", "regNo", "docNumber", "no", "orderNo", "docNo", "orderNumber"),
     "category": ("category",),
     "group_by": ("group_by", "groupBy", "group"),
     "month": ("month",),
@@ -268,17 +283,20 @@ ARGS: dict[str, tuple[str, ...]] = {
     "amount": ("amount", "sum"),
     "doc_type": ("type", "docType", "documentType", "kind"),
     "cursor": ("cursor", "pageToken", "page_token", "after", "next", "continuation"),
-    "page": ("page", "pageNumber", "page_number", "p"),
+    "page": ("page", "pageNumber", "page_number", "p", "pageNo", "page_no", "pageNum", "pageIndex", "page_index",
+             "currentPage", "pg"),
+    "offset": ("offset", "skip", "startIndex", "firstResult", "start_index", "from_index"),
 }
 # Значения перечислений: наше → как это называют. Общая приставка («DOC_», «E_») отбрасывается.
 VALUES: dict[str, dict[str, tuple[str, ...]]] = {
     "status.document": {
         "DRAFT": ("draft", "new", "created", "prepared", "initial"),
         "AWAITING_SIGNATURE": ("awaiting_signature", "to_sign", "for_sign", "pending_signature", "unsigned", "on_sign",
-                               "waiting_signature", "wait_sign"),
-        "SIGNED": ("signed", "confirmed", "authorized"),
-        "ACCEPTED": ("accepted", "in_work", "processing", "in_progress", "pending", "queued", "sent"),
-        "EXECUTED": ("executed", "done", "completed", "paid", "processed", "success", "finished"),
+                               "waiting_signature", "wait_sign", "awaiting_confirmation", "to_confirm", "unconfirmed",
+                               "pending_confirmation", "awaiting_approval", "pending_approval"),
+        "SIGNED": ("signed", "confirmed", "authorized", "endorsed"),
+        "ACCEPTED": ("accepted", "in_work", "processing", "in_progress", "in_process", "pending", "queued", "sent"),
+        "EXECUTED": ("executed", "done", "completed", "paid", "processed", "success", "finished", "settled", "posted"),
         "REJECTED": ("rejected", "refused", "declined", "failed", "denied"),
         "CANCELLED": ("cancelled", "canceled", "revoked", "withdrawn", "annulled", "deleted"),
         "EXPIRED": ("expired", "outdated", "timeout"),
@@ -342,6 +360,9 @@ VALUES: dict[str, dict[str, tuple[str, ...]]] = {
 }
 LIST_KEYS = ("items", "rows", "list", "data", "results", "result", "records", "elements", "content", "values",
              "entries")  # fmt: skip
+TOTAL_KEYS = ("totalPages", "total_pages", "pages", "pageCount", "pagesTotal", "page_count", "lastPage")
+# По этим словам видно, что список отдаётся страницами, даже если как их листать, узнать не удалось.
+PAGED_WORDS = {"page", "offset", "cursor", "pages", "next", "skip", "perpage", "total", "hasmore", "hasnext"}
 NEXT_KEYS = ("next_cursor", "nextPage", "nextCursor", "next", "cursor", "pageToken", "continuation", "nextPageToken")
 PAGE_WORDS = {"nextcursor", "nextpage", "next", "cursor", "pagetoken", "total", "count", "page", "size", "limit",
               "offset", "hasmore", "hasnext", "pages", "totalcount", "totalpages"}  # fmt: skip
@@ -400,6 +421,7 @@ class Point:
     items: str = ""  # путь к списку внутри данных; «.» — данные и есть список; пусто — не список
     following: str = ""  # где в ответе ссылка на продолжение списка
     total: str = ""  # где в ответе число страниц
+    paged: bool = False  # ответ похож на страницу: есть «всего», «страница», «дальше»
     text: str = ""
 
     @property
@@ -539,16 +561,24 @@ class Description:
                     out.append(point)
         return out
 
-    @staticmethod
-    def _signs(point: Point, op: dict[str, Any]) -> bool:
+    def _signs(self, point: Point, op: dict[str, Any]) -> bool:
         """Точка подписи или исполнения: записывает и называется словом подписи. Чтение журналов подписи — не она."""
         if point.verb == "get":
             return False
         tail = {w for s in point.segments if not s.startswith("{") for w in tokens(s)}
         named = set(tokens(str(op.get("operationId") or "")))
-        if tail & {"code", "otp", "sms"} and not tail & {"void", "revoke", "cancel"}:
+        if tail & CODE_WORDS and not tail & {"void", "revoke", "cancel"}:
             return True  # запрос или ввод одноразового кода — это путь подписи
-        return bool((tail | named) & SIGN)
+        if bool((tail | named) & SIGN):
+            return True
+        # слово другое, а пропуск — подписи: точка пускает не тем пропуском, которым читают и готовят
+        own = {name for item in op.get("security") or [] for name in item}
+        return bool(own and all(re.search(r"sign|подпис|confirm|otp|pin\b", self._scheme(n), re.I) for n in own))
+
+    def _scheme(self, name: str) -> str:
+        """Имя и описание способа входа одной строкой: «SignerToken X-Signer-Token пропуск подписи»."""
+        item = self.schema(((self.raw.get("components") or {}).get("securitySchemes") or {}).get(name) or {})
+        return " ".join(str(x) for x in (name, item.get("name"), item.get("description")) if x)
 
     def _point(self, verb: str, path: str, op: dict[str, Any], shared: list[Any]) -> Point:
         params = []
@@ -599,7 +629,8 @@ class Description:
         if rows:
             point.items, point.reply = rows, self.schema(props[rows].get("items"))
             point.following = next((k for k in NEXT_KEYS if k in props and k != rows), "")
-            point.total = next((k for k in ("totalPages", "total_pages", "pages", "pageCount") if k in props), "")
+            point.total = next((k for k in TOTAL_KEYS if k in props), "")
+            point.paged = bool({w for k in props for w in tokens(k)} & PAGED_WORDS)
         else:
             point.reply = schema
 
@@ -636,6 +667,11 @@ class Description:
                                 return found
         return {}, []
 
+    @staticmethod
+    def _kop(name: str, prop: dict[str, Any]) -> bool:
+        text = f"{name} {prop.get('description', '')}".lower()
+        return prop.get("type") == "integer" and bool(re.search(r"cent|minor|kop|коп", text))
+
     def _error_shape(self, schema: dict[str, Any]) -> tuple[dict[str, str], list[str]] | None:
         props = self.props(schema)
         root = next((k for k in ERROR_KEYS["root"] if props.get(k, {}).get("type") == "object"), "")
@@ -645,7 +681,40 @@ class Description:
             shape[part] = next((k for k in ERROR_KEYS[part] if k in inner and k not in shape.values()), "")
         if not shape["code"] or "loc" in inner:
             return None
+        shape["about"] = str(inner[shape["code"]].get("description") or "")
+        plain = set(inner) - set(shape.values()) - {"type", "title", "status", "detail", "instance"}
+        if not shape["info"] and plain:
+            shape["info"] = "."  # подробности лежат рядом с кодом, а не отдельным объектом (problem+json)
+            shape["minor"] = ",".join(sorted(k for k in plain if self._kop(k, inner[k])))
         return shape, [str(v) for v in inner[shape["code"]].get("enum") or []]
+
+
+# Коды «P-1007», «E42» сами ничего не говорят, но их часто объясняют в описании: «P-1007 не хватает денег».
+CODE_TEXT: tuple[tuple[str, str], ...] = (
+    (r"не\s*хват|недостат|insufficient|not enough", "INSUFFICIENT_FUNDS"),
+    (r"заморож|заблокир|арест|frozen|blocked", "ACCOUNT_BLOCKED"),
+    (r"предел|лимит|limit", "LIMIT_EXCEEDED"),
+    (r"пин|одноразов|код\w* подпис|подпис\w* не|otp|wrong code|signature", "SIGNATURE_INVALID"),
+    (r"ключ\w* (?:повтор|идемпот)|idempot", "ALREADY_PROCESSED"),
+    (r"уже есть|двойн|дубл|duplicate", "DUPLICATE_SUSPECTED"),
+    (r"состояни|статус\w* не|уже (?:подпис|исполн|отмен)|state|already", "ALREADY_PROCESSED"),
+    (r"не найден|нет такого|not found|no such", "NOT_FOUND"),
+    (r"пропуск|токен|доступ\w* (?:нет|запрещ)|авториз|unauthor|forbidden|token", "ACCESS_DENIED"),
+    (r"недоступ|перегруз|техническ|unavailable|maintenance", "BANK_UNAVAILABLE"),
+    (r"пол(?:е|я|ях)\b|реквизит|неверн|некоррект|формат|invalid|validation", "INVALID_REQUISITES"),
+)
+
+
+def codes_by_text(about: str, lost: list[str]) -> dict[str, str]:
+    """Перевод кодов по словам описания: «P-1007 не хватает денег; P-1010 превышен предел»."""
+    out: dict[str, str] = {}
+    for code in lost:
+        m = re.search(rf"(?<![\w-]){re.escape(code)}(?![\w-])[\s:—–=-]*([^;\n.]{{3,90}})", about)
+        low = m.group(1).lower() if m else ""
+        ours = next((name for rx, name in CODE_TEXT if re.search(rx, low)), None) if low else None
+        if ours:
+            out[code] = ours
+    return out
 
 
 def upgrade(raw: dict[str, Any]) -> dict[str, Any]:
@@ -748,8 +817,8 @@ def fits(kind: str, schema: dict[str, Any]) -> bool:
         return theirs == "object"
     if kind == "many":
         return theirs == "array"
-    if kind == "numbers":
-        return theirs == "object"
+    if kind in ("numbers", "deep"):
+        return theirs == "object"  # «details» строкой — это назначение, а не подробности документа
     if kind == "text":
         return theirs in ("string", "integer")
     return True
@@ -765,7 +834,7 @@ def likeness(want: str, words: tuple[str, ...], name: str) -> float:
         if flat(word) == have:
             return 1.0 - 0.03 * i
     mine, theirs = set(tokens(want)), set(tokens(name))
-    bare = theirs - UNITS  # «amountCents» — это «amount»: единица измерения — не другое поле
+    bare = theirs - UNITS or theirs - (UNITS - {"value"})  # «amountCents» — это «amount», «valueKop» — «value»
     if bare != theirs and any(set(tokens(w)) == bare for w in (want, *words)):
         return 0.9
     for i, word in enumerate(words):
@@ -778,6 +847,27 @@ def likeness(want: str, words: tuple[str, ...], name: str) -> float:
     return 0.7 if ratio >= 0.86 else 0.0
 
 
+# «Код отправлен», «ждём ПИН», «запрошено подтверждение» — человек ещё не подписал, что бы ни значило слово «sent».
+WAIT_WORDS = {"sent", "requested", "pending", "wait", "waiting", "await", "awaiting", "required", "needed", "issued",
+              "asked", "expected"}  # fmt: skip
+CONFIRM_WORDS = CODE_WORDS | {"signature", "sign", "confirmation", "confirm", "approval", "authorization"}
+
+
+def words_of(raw: str) -> list[str]:
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", raw).lower().replace("-", "_").split("_")
+
+
+def waits_for_human(raw: str) -> bool:
+    """PIN_SENT, OTP_REQUIRED, WAITING_CONFIRMATION — подписи ещё нет."""
+    words = set(words_of(raw))
+    return bool(words & CONFIRM_WORDS) and (bool(words & WAIT_WORDS) or words <= CODE_WORDS)
+
+
+def exact_value(key: str, raw: str, mine: str) -> bool:
+    word = "_".join(words_of(raw))
+    return word == mine.lower() or word in (VALUES.get(key) or {}).get(mine, ()) or waits_for_human(raw)
+
+
 def value_map(key: str, ours: list[str], theirs: list[str]) -> tuple[dict[str, str], list[str]]:
     """Значения перечисления банка → наши; вторым — что перевести не удалось."""
     parts = [re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", t).lower().replace("-", "_").split("_") for t in theirs]
@@ -788,10 +878,19 @@ def value_map(key: str, ours: list[str], theirs: list[str]) -> tuple[dict[str, s
     for raw, part in zip(theirs, parts, strict=True):
         word = "_".join(part)
         best, rating = "", 0.0
+        if key == "status.document" and "AWAITING_SIGNATURE" in ours and waits_for_human(word):
+            out[raw] = "AWAITING_SIGNATURE"
+            continue
         for mine in ours:
             names = (mine.lower(), *table.get(mine, ()))
             for i, n in enumerate(names):
-                rate = 1.0 - 0.02 * i if n == word else 0.6 if len(n) > 3 and (n in word or word in n) else 0.0
+                if key == "status.document":
+                    # по кускам слов, а не по буквам: «unpaid» — не «paid», «not_sent» — не «sent»
+                    inside = set(n.split("_")) <= set(part) and not {"not", "un", "non", "no"} & set(part)
+                    near = len(n) > 3 and (inside or (len(word) > 3 and n.startswith(word)))
+                else:
+                    near = len(n) > 3 and (n in word or word in n)
+                rate = 1.0 - 0.02 * i if n == word else 0.6 if near else 0.0
                 if rate > rating:
                     best, rating = mine, rate
         if best:
@@ -800,7 +899,7 @@ def value_map(key: str, ours: list[str], theirs: list[str]) -> tuple[dict[str, s
 
 
 ENTITY = {"Account": "account", "Document": "document", "Invoice": "invoice", "Transaction": "account",
-          "Counterparty": "counterparty", "Obligation": "obligation"}  # fmt: skip
+          "Counterparty": "counterparty", "Obligation": "obligation", "ClientProfile": "client"}  # fmt: skip
 
 
 def values_key(model: Any, name: str) -> str:
@@ -833,6 +932,11 @@ class Mapper:
                     out.append((f"{name}{sub[:1].upper()}{sub[1:]}", f"{path}.{sub}", inner))
         return out
 
+    @staticmethod
+    def _whole(name: str) -> bool:
+        """«totalKop», «grossAmount» — сумма вместе с комиссией, а не сколько получит получатель."""
+        return bool(set(tokens(name)) & {"total", "gross", "debit", "charged"})
+
     def _is_number(self, prop: dict[str, Any]) -> bool:
         return {"units", "scale"} <= set(prop.get("properties") or {})
 
@@ -845,13 +949,16 @@ class Mapper:
             kind, inner, options = field_kind(model, name)
             words = SYN.get(name, ())
             if name == "id":
-                words = (*words, f"{ENTITY.get(model.__name__, model.__name__.lower())}Id")
+                owner = ENTITY.get(model.__name__, model.__name__.lower())
+                words = (*words, f"{owner}Id", f"{owner}Code", f"{owner}Ref", f"{owner}No")
             for shown, path, prop in found:
                 if not fits(kind, prop):
                     continue
                 rate = likeness(name, words, shown)
                 if "." in path and kind in ("money", "rate", "date", "time", "int"):
                     rate = max(rate, likeness(name, words, path.rsplit(".", 1)[-1]) * 0.55)
+                if name == "amount" and self._whole(shown):
+                    rate = min(rate, 0.55)  # «всего» — обычно с комиссией: берём, только если другой суммы нет
                 if rate >= 0.5:
                     rated.append((rate, name, path, prop, kind, inner, options))
         rated.sort(key=lambda r: -r[0])
@@ -866,6 +973,13 @@ class Mapper:
             out[name] = mapped
             used.add(path)
             self.pairs.setdefault(path.rsplit(".", 1)[-1], name)
+            if name == "amount" and self._whole(path.rsplit(".", 1)[-1]):
+                self.notes.append(f"{model.__name__}.amount ← {path}: похоже на сумму с комиссией — сверьте")
+        if "amount" in model.model_fields and "amount" not in out and "total_debit" in out:
+            # другой суммы у банка нет: берём эту, но вслух — иначе документ остался бы без суммы
+            out["amount"] = out["total_debit"]
+            path = out["amount"].path
+            self.notes.append(f"{model.__name__}.amount ← {path}: похоже на сумму с комиссией — сверьте")
         self._flat_fields(schema, model, out, depth)
         return {n: out[n] for n in model.model_fields if n in out}
 
@@ -886,6 +1000,11 @@ class Mapper:
                 return None
             if lost:
                 self.notes.append(f"{model.__name__}.{name}: не знаю, что значит {', '.join(lost)} — допишите перевод")
+            if values_key(model, name) == "status.document":
+                key = "status.document"
+                guess = [f"{raw} → {mine}" for raw, mine in values.items() if not exact_value(key, raw, mine)]
+                if guess:
+                    self.notes.append(f"{model.__name__}.{name}: понято по части слова, сверьте: {', '.join(guess)}")
         return Mapped(path, kind, values)
 
     @staticmethod
@@ -1093,10 +1212,22 @@ def make_plan(api: Description, name: str) -> Plan:
 
     ours = [c.value for c in BankErrorCode]
     plan.codes, lost = value_map("error", ours, codes)
+    told = codes_by_text(plan.error.pop("about", ""), lost)
+    if told:
+        plan.codes.update(told)
+        lost = [c for c in lost if c not in told]
+        pairs = ", ".join(f"{k} → {v}" for k, v in told.items())
+        plan.gaps.append(f"коды ошибок поняты по словам описания, сверьте: {pairs}")
     if lost:
         plan.gaps.append(f"коды ошибок без перевода (решает статус HTTP): {', '.join(lost)}")
     missing_field = map_models(plan, mapper)
     map_bodies(plan, mapper)
+    for method, (point, _rate) in plan.points.items():
+        if point.is_list and not paging_known(point) and (point.paged or any(
+            set(tokens(p.name)) & PAGED_WORDS for p in point.params if p.where == "query"
+        )):
+            plan.gaps.append(f"ГЛАВНОЕ: {method}: постраничность {point} не узнана — читается только первая страница, "
+                             "итоги будут неверны; допишите page=, first= и total= в вызове self.pages")  # fmt: skip
     write_methods(plan, missing_field)
     plan.gaps += mapper.notes
     plan.pairs = mapper.pairs
@@ -1220,8 +1351,12 @@ def address(point: Point, names: list[str]) -> str:
     return f'f"{out}"' if names and point.holes else f'"{out}"'
 
 
+# Где день в запросе можно не называть: у остальных методов он обязателен.
+OPTIONAL_DATES = {"documents": ("date_from", "date_to"), "invoices": ("date_from", "date_to")}
+
+
 def params_code(
-    point: Point, args: list[str], plan: Plan, values: dict[str, str] | None = None
+    point: Point, args: list[str], plan: Plan, values: dict[str, str] | None = None, where: str = ""
 ) -> tuple[str, set[str]]:
     """Параметры строки запроса кодом и какие из них банк понимает."""
     rows, known = [], set()
@@ -1231,7 +1366,14 @@ def params_code(
             continue
         known.add(arg)
         table = (values or {}).get(arg)
-        rows.append(f'"{theirs}": {f"outgoing({arg}, " + chr(34) + "text" + chr(34) + f", {table})" if table else arg}')
+        value = f"outgoing({arg}, " + chr(34) + "text" + chr(34) + f", {table})" if table else arg
+        schema = next((p.schema for p in point.params if p.name == theirs), {})
+        if arg in ("date_from", "date_to") and schema.get("format") == "date-time":
+            # банку нужно время, а не день: без пояса он запрос не примет
+            value = f"{'day_start' if arg == 'date_from' else 'day_end'}({arg})"
+            if arg in OPTIONAL_DATES.get(where, ()):
+                value = f"None if {arg} is None else {value}"
+        rows.append(f'"{theirs}": {value}')
     return ("{" + ", ".join(rows) + "}" if rows else ""), known
 
 
@@ -1239,6 +1381,29 @@ def call_code(point: Point, names: list[str], **kw: str) -> str:
     parts = [f'"{point.verb.upper()}"', address(point, names)]
     parts += [f"{k}={v}" for k, v in kw.items() if v]
     return f"await self.call({', '.join(parts)})"
+
+
+def page_size(point: Point) -> int | None:
+    """Самая большая страница, которую разрешает банк; предел не назван — None."""
+    size = point.query("limit")
+    top = next((p.schema.get("maximum") for p in point.params if p.name == size), None)
+    return top if isinstance(top, int) and top > 0 else None
+
+
+def with_size(point: Point, parts: list[str], size: int | None = None) -> list[str]:
+    """Просить страницу побольше: список из тысячи строк — не пятьдесят запросов."""
+    theirs, size = point.query("limit"), size or page_size(point)
+    if not theirs or not size or any(f'"{theirs}"' in p for p in parts):
+        return parts
+    at = next((i for i, p in enumerate(parts) if p.startswith("params=")), None)
+    if at is None:
+        return [*parts[:2], f'params={{"{theirs}": {size}}}', *parts[2:]]
+    inner = parts[at].removeprefix("params={").removesuffix("}")
+    return [*parts[:at], f'params={{{inner}, "{theirs}": {size}}}', *parts[at + 1 :]]
+
+
+def paging_known(point: Point) -> bool:
+    return bool((point.following and point.query("cursor")) or point.query("page") or point.query("offset"))
 
 
 def pages_code(point: Point, model: str, table: str, names: list[str], params: str, limit: str = "",
@@ -1251,10 +1416,16 @@ def pages_code(point: Point, model: str, table: str, names: list[str], params: s
     cursor = point.query("cursor")
     if point.following and cursor:
         parts += [f'following="{point.following}"', f'cursor="{cursor}"']
-    elif (page := point.query("page")) and "limit=limit" not in params.replace('"', ""):
-        first = next((p.schema.get("default") for p in point.params if p.name == page), None)
-        first = first if isinstance(first, int) else 0 if point.items == "content" else 1
+    elif page := point.query("page"):
+        schema = next((p.schema for p in point.params if p.name == page), {})
+        first = next((v for v in (schema.get("default"), schema.get("minimum")) if isinstance(v, int)), None)
+        first = first if first is not None else 0 if point.items == "content" else 1
         parts += [f'page="{page}"', f"first={first}", f'total="{point.total}"']
+        parts = with_size(point, parts)
+    elif offset := point.query("offset"):
+        step = page_size(point) or 50
+        parts += [f'page="{offset}"', "first=0", f"step={step}"]
+        parts = with_size(point, parts, step)
     if limit:
         parts.append(f"limit={limit}")
     if extra:
@@ -1397,7 +1568,7 @@ def p_transactions(plan: Plan, point: Point) -> str:
     args = ["date_from", "date_to", "query", "direction", "counterparty_id", "amount_min", "amount_max", "limit"]
     values = {"direction": "DIRECTIONS"} if "DIRECTIONS" in enum_tables(plan) else None
     asked = ([] if holes else ["account_id"]) + args
-    if any(point.query(a) is None for a in args[:7]):
+    if any(point.query(a) is None for a in args[:7]) or point.query("page") or point.query("offset"):
         asked.remove("limit")  # отбираем сами: предел строк до отбора потерял бы подходящие
     params, known = params_code(point, asked, plan, values)
     found = pages_code(point, "Transaction", "TRANSACTION", holes, params, extra="account_id=account_id")
@@ -1415,7 +1586,11 @@ def p_counterparties(plan: Plan, point: Point) -> str:
     need = next((p for p in point.params if p.name == theirs and p.required), None)
     said = "query" if need else "query or None"
     size = point.query("limit")
-    params = "{" + ", ".join([f'"{theirs}": {said}'] * bool(theirs) + [f'"{size}": limit'] * bool(size)) + "}"
+    top = page_size(point)
+    amount = f"min(limit, {top})" if top else "limit"  # больше своего предела банк не даст: откажет
+    if theirs is None or point.query("page") or point.query("offset"):
+        size = None  # справочник читаем целиком, отбирает переходник
+    params = "{" + ", ".join([f'"{theirs}": {said}'] * bool(theirs) + [f'"{size}": {amount}'] * bool(size)) + "}"
     params = "" if params == "{}" else params
     if "COUNTERPARTY_MATCH" in plan.maps:
         return f"        return {pages_code(point, 'CounterpartyMatch', 'COUNTERPARTY_MATCH', [], params, 'limit')}"
@@ -1488,7 +1663,8 @@ def p_documents(plan: Plan, point: Point) -> str:
     args = ["status", "date_from", "date_to", "idempotency_key", "number"]
     values = {"status": "STATUSES"} if "STATUSES" in enum_tables(plan) else None
     whole = all(point.query(a) is not None for a in args)
-    params, known = params_code(point, [*args, "limit"] if whole else args, plan, values)
+    whole = whole and not point.query("page") and not point.query("offset")  # страницы листаются целиком
+    params, known = params_code(point, [*args, "limit"] if whole else args, plan, values, "documents")
     if "idempotency_key" not in known:
         plan.gap_codes.add("find_by_key")
         plan.gaps.append(f"{point}: найти документ по ключу нельзя — после обрыва связи статус останется неизвестен")
@@ -1609,7 +1785,8 @@ def replacement(plan: Plan, name: str) -> str | None:
         plan.gaps.append("get_limits: лимитов в API нет — помощник о них молчит, превышение скажет сам банк")
         return "        return await self.limits_unknown(account_id)"
     if name == "precheck_payment" and {"list_accounts", "search_counterparties"} <= set(have):
-        plan.gaps.append("precheck_payment: предпроверки нет — остаток проверяется, комиссия заранее неизвестна (ноль)")
+        plan.gaps.append("precheck_payment: предпроверки нет — остаток проверяется, а комиссию помощник назовёт из "
+                         "созданного документа (до него скажет «комиссию назовёт банк»)")  # fmt: skip
         return "        return await self.precheck_locally(draft)"
     if name == "get_tariffs":
         plan.gaps.append("get_tariffs: тарифов в API нет — помощник о комиссиях молчит")
@@ -1754,7 +1931,8 @@ KNOWN_IMPORTS: dict[str, tuple[str, ...]] = {
     "typing": ("Any",),
     "apps.agent.gateway.adapter_kit": (
         "ErrorMap", "F", "Fallbacks", "LocalReports", "Map", "MappedHttpBank", "Out", "bad_body", "body_of",
-        "build", "not_in_api", "outgoing", "own_fingerprint", "pick_transactions", "rank", "same_day", "seg",
+        "build", "day_end", "day_start", "not_in_api", "outgoing", "own_fingerprint", "pick_transactions", "rank",
+        "same_day", "seg",
     ),
     "apps.common.bank": (
         "Account", "Balance", "BankError", "ClientProfile", "Counterparty", "CounterpartyMatch", "DocStatus",
@@ -1860,11 +2038,19 @@ def error_code(plan: Plan) -> str:
     pairs = {k: v for k, v in plan.pairs.items() if k != v and "." not in v}
     fields = "".join(f"        {lit(k)}: {lit(v)},\n" for k, v in sorted(pairs.items()))
     e = plan.error
+    minor = [k for k in e.get("minor", "").split(",") if k]
+    detail = {"available": "available", "required": "required", "fee": "fee", "limit": "limit", "used": "used",
+              "shortfall": "shortfall", "remaining": "remaining"}  # fmt: skip
+    for k in minor:  # «availableKop» → «available»: теми именами, по которым помощник объясняет отказ
+        word = "_".join(w for w in tokens(k) if w not in UNITS)
+        fields += f"        {lit(k)}: {lit(detail[word])},\n" if word in detail else ""
     return (
         "# Тело ошибки банка: где код, текст, поле и подробности; коды и имена полей — в наши.\n"
         f"ERRORS = ErrorMap(\n    root={lit(e['root'])},\n    code={lit(e['code'])},\n    text={lit(e['text'])},\n"
         f"    at={lit(e['at'])},\n    info={lit(e['info'])},\n"
-        f"    codes={{\n{codes}    }},\n    fields={{\n{fields}    }},\n)"
+        f"    codes={{\n{codes}    }},\n    fields={{\n{fields}    }},\n"
+        + (f"    minor=({''.join(lit(k) + ', ' for k in minor)}),\n" if minor else "")
+        + ")"
     )
 
 

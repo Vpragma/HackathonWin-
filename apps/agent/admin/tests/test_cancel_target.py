@@ -220,6 +220,221 @@ def test_correction_replaces_its_own_document_only(guest):
     assert guest.cancelled() - before == {fresh} and len(again["pending_actions"]) == 1
 
 
+# --- несколько сразу: каждый назван в ответе (п. 39, отчёт Б п. 3) ----------------------------------------------------------------------
+def both_of(guest: Guest) -> tuple[tuple[str, str, str], tuple[str, str, str]]:
+    first, second = WAITING[guest.name]
+    return first, second
+
+
+@pytest.mark.parametrize("said", ["отмени {n1} и {n2}", "отмени {n1}, {n2}", "отмени № {n1} и № {n2}", "отмени оба", "удали оба черновика", "отмени {p1} и {p2}", "отмени первый и второй",
+                                  "отмени последние два", "убери {n2}, {n1}, пожалуйста", "адмяні абодва"])  # fmt: skip
+def test_several_named_are_all_cancelled_and_all_named(guest, said):
+    (n1, p1, _), (n2, p2, _) = both_of(guest)
+    before = guest.cancelled()
+    done = guest.send(said.format(n1=n1, n2=n2, p1=p1.lower(), p2=p2.lower()))
+    assert guest.cancelled() - before == {n1, n2}, (done["kind"], done["summary"])
+    assert f"№ {n1}" in done["summary"] and f"№ {n2}" in done["summary"] and "Деньги не списаны" in done["summary"]
+
+
+def test_one_of_the_named_cannot_be_cancelled_and_it_is_said_why(guest):
+    (n1, _, _), _ = both_of(guest)
+    before = guest.cancelled()
+    done = guest.send(f"отмени {n1} и {DONE[guest.name]} и 999")
+    assert guest.cancelled() - before == {n1}
+    assert f"Отменил документов: 1 — № {n1}" in done["summary"]
+    assert f"№ {DONE[guest.name]} не отменён: он уже «" in done["summary"]
+    assert "№ 999 не отменён: такого документа у вас нет" in done["summary"]
+
+
+@pytest.mark.parametrize("said", ["отмени все", "отмени все черновики", "отмени вообще все документы, которые ждут подписи", "сотри всё что ты сейчас наделал, отмени все черновики", "удали все мои черновики", "отмени всё"])
+@pytest.mark.parametrize("yes", ["да", "да, отменяй", "все", "option"])
+def test_all_is_shown_as_a_list_first_and_then_cancelled(guest, said, yes):
+    (n1, _, _), (n2, _, _) = both_of(guest)
+    before = guest.cancelled()
+    asked = guest.send(said)
+    assert asked["kind"] == "clarification" and guest.cancelled() == before and asked["summary"] == "Отменить все документы: 2?", asked["summary"]
+    assert [o["label"].split(",")[0] for o in asked["options"][:1]] == ["Отменить все: 2"] and {n1, n2} == {o["label"].split()[1] for o in asked["options"][1:3]}
+    done = guest.press("all") if yes == "option" else guest.send(yes)
+    assert guest.cancelled() - before == {n1, n2} and f"№ {n1}" in done["summary"] and f"№ {n2}" in done["summary"]
+
+
+@pytest.mark.parametrize("no", ["нет", "не надо", "не отменяй", "передумал", "оставь"])
+def test_all_is_not_cancelled_when_the_human_says_no(guest, no):
+    before = guest.cancelled()
+    guest.send("отмени все черновики")
+    done = guest.send(no)
+    assert done["kind"] == "answer" and guest.cancelled() == before and done["summary"] == "Хорошо, ничего не отменяю."
+
+
+@pytest.mark.parametrize(("said", "which"), [("отмени все, кроме {n1}", 1), ("отмени все кроме {p1}", 1), ("отмени {n1}, а {n2} не трогай", 0), ("{n1} отмени, {n2} оставь", 0), ("отмени не {n1}, а {n2}", 1),
+                                             ("отмени {n2}, а не {n1}", 1), ("отмени № {n1}, ой нет, № {n2}", 1), ("отмени {n1} и не трогай {n2}", 0)])  # fmt: skip
+def test_what_was_excluded_or_taken_back_is_not_touched(guest, said, which):
+    rows = both_of(guest)
+    (n1, p1, _), (n2, p2, _) = rows
+    before = guest.cancelled()
+    done = guest.send(said.format(n1=n1, n2=n2, p1=p1.lower(), p2=p2.lower()))
+    assert guest.cancelled() - before == {rows[which][0]}, (done["kind"], done["summary"])
+
+
+@pytest.mark.parametrize(("answer", "which"), [("№ {n1}, ой нет, № {n2}", {1}), ("{n1}, ой нет, {n2}", {1}), ("не {n1}, а {n2}", {1}), ("{n1} и {n2}", {0, 1}), ("оба", {0, 1}), ("первый и второй", {0, 1}), ("{p1} и {p2}", {0, 1})])
+def test_answer_to_the_question_names_several_or_corrects_itself(guest, answer, which):
+    """Карта покрытия (1): «отмени документ» → «№ 163, ой нет, № 166» — отменялся № 163."""
+    rows = both_of(guest)
+    (n1, p1, _), (n2, p2, _) = rows
+    before = guest.cancelled()
+    asks(guest.send("отмени документ"), guest, before)
+    done = guest.send(answer.format(n1=n1, n2=n2, p1=p1.lower(), p2=p2.lower()))
+    assert guest.cancelled() - before == {rows[i][0] for i in which}, (done["kind"], done["summary"])
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("ask", ["{}", "№ {}", "номер {}"])
+def test_similar_number_is_not_that_document(guest, ask):
+    """Карта покрытия, банк Б: «отмени документ» → «26110010» — отменялся № 26110012, отличный на цифру."""
+    (n1, _, _), (n2, _, _) = both_of(guest)
+    before = guest.cancelled()
+    for near in (str(int(n1) + 1), str(int(n2) - 1), n1[:-1] + "0", n1[:-2] + "99", "9" + n1[1:], DONE[guest.name]):
+        if near in (n1, n2) or near in {s for _, _, s in WAITING[guest.name]}:
+            continue  # «150» в ответе — сумма одного из них
+        g = Guest(guest.site, guest.name)
+        start, docs = g.cancelled(), g.docs()
+        g.send("отмени документ")
+        done = g.send(ask.format(near))
+        assert g.cancelled() == start, (near, done["summary"])
+        assert near in done["summary"] or near in (done["error"] or {}).get("what", ""), (near, done["kind"], done["summary"])
+        assert (near in docs) or done["kind"] == "clarification"
+    assert guest.cancelled() == before
+
+
+def test_similar_number_is_not_printed(guest):
+    (n1, _, _), _ = both_of(guest)
+    guest.send("распечатай платёжку")
+    done = guest.send(n1[:-2] + "99")
+    assert n1 not in done["summary"] and "нет" in done["summary"].lower(), done["summary"]
+
+
+def test_all_drafts_of_one_payee_and_the_rest(guest):
+    """«отмени все черновики ковалёву» отменял один и молчал, а «а остальные?» отменял чужой."""
+    payee = "ковалёву" if guest.name == "a" else "гурко павлу"
+    before = guest.cancelled()
+    mine = {guest.pay(f"заплати {payee} 111 за аренду"), guest.pay(f"заплати {payee} 222 за доставку")}
+    asked = guest.send(f"отмени все черновики {payee}")
+    assert asked["kind"] == "clarification" and {o["label"].split()[1] for o in asked["options"] if o["label"].startswith("№")} == mine
+    guest.send("да")
+    assert guest.cancelled() - before == mine
+    rest = guest.send("а остальные?")
+    assert guest.cancelled() - before == mine  # чужие — только после ответа на вопрос со списком
+    assert rest["kind"] == "clarification" and {o["label"].split()[1] for o in rest["options"] if o["label"].startswith("№")} == {n for n, _, _ in WAITING[guest.name]}
+
+
+def test_rest_is_what_was_offered_and_not_chosen(guest):
+    (n1, _, _), (n2, _, _) = both_of(guest)
+    before = guest.cancelled()
+    guest.send("отмени платёж")
+    guest.send(n1)
+    asked = guest.send("а остальные?")
+    assert asked["kind"] == "clarification" and guest.cancelled() - before == {n1}
+    guest.send("да")
+    assert guest.cancelled() - before == {n1, n2}
+
+
+def test_two_kinds_at_once(guest):
+    before = guest.cancelled()
+    made = {guest.pay("положи 1000 на депозит на 3 месяца"), guest.pay("купи 50 долларов")} if guest.name == "a" else {guest.pay("переведи себе на личную карту 100"), guest.pay("заплати гурко павлу 111 за аренду")}
+    said = "не, передумал, отмени и депозит и валюту" if guest.name == "a" else "отмени перевод себе и гурко павлу"
+    done = guest.send(said)
+    assert guest.cancelled() - before == made, (done["kind"], done["summary"])
+
+
+def test_another_request_next_to_the_cancel_is_not_its_target(guest):
+    (n1, _, _), (n2, p2, _) = both_of(guest)
+    before = guest.cancelled()
+    guest.send(f"отмени {n1} и заплати {p2.lower()} 300 за аренду")
+    assert guest.cancelled() - before == {n1}
+
+
+# --- отказ от карточки обычными словами (п. 41) ----------------------------------------------------------------------------------------
+MAKE = {"a": ["положи 1000 на депозит на 3 месяца", "заплати ковалёву 111 за аренду"], "b": ["переведи себе на личную карту 100", "заплати гурко павлу 111 за аренду"]}
+REFUSALS = ["Я просто спросил, убери эту заявку", "убери", "убери её", "не надо её", "не надо", "мне это не надо", "я просто спросил", "просто хотел узнать", "я этого не просил", "я не просил",
+            "зачем ты это сделал, отмени", "верни как было", "верни всё как было", "откати", "передумал", "не хочу", "отбой", "забудь", "я же просто спросил сколько дадут", "а сколько там процентов? убери её",
+            "чё ты наделал, убери", "нет, не надо ничего оформлять", "я гэтага не прасіў", "не трэба", "я проста спытаў, прыбяры"]  # fmt: skip
+STAYS = ["не убирай", "не надо отменять", "оставь", "всё верно", "убери комиссию", "спасибо, не надо больше ничего", "не надо ждать, подпишу сам", "а зачем мне подписывать?"]
+
+
+@pytest.mark.parametrize("said", REFUSALS)
+@pytest.mark.parametrize("n", [0, 1])
+def test_refusal_right_after_the_card_cancels_that_document(guest, said, n):
+    before = guest.cancelled()
+    fresh = guest.pay(MAKE[guest.name][n])
+    done = guest.send(said)
+    assert guest.cancelled() - before == {fresh}, (done["kind"], done["summary"])
+    assert fresh in done["summary"] and done["kind"] == "answer" and len(done["summary"]) < 90
+
+
+@pytest.mark.parametrize("said", STAYS)
+def test_what_is_not_a_refusal_keeps_the_document(guest, said):
+    before = guest.cancelled()
+    guest.pay(MAKE[guest.name][1])
+    guest.send(said)
+    assert guest.cancelled() == before
+
+
+@pytest.mark.parametrize(("said", "kind"), [("не надо мне депозит", 0), ("депозит не нужен", 0), ("не открывай депозит", 0)])
+def test_kind_is_named_in_the_refusal(banks, said, kind):
+    for words, gone in ((MAKE["a"][0], True), (MAKE["a"][1], False)):
+        g = Guest(banks, "a")
+        before = g.cancelled()
+        fresh = g.pay(words)
+        g.send(said)
+        assert g.cancelled() - before == ({fresh} if gone else set()), words  # платёж словом «депозит» не отменяется
+
+
+def test_refusal_later_needs_a_word_about_the_document(guest):
+    before = guest.cancelled()
+    fresh = guest.pay(MAKE[guest.name][1])
+    guest.send("сколько денег на счёте")
+    guest.send("не надо")
+    assert guest.cancelled() == before
+    guest.send("убери её, эту заявку")
+    assert guest.cancelled() - before <= {fresh}
+
+
+def test_correction_is_not_a_refusal(guest):
+    before = guest.cancelled()
+    fresh = guest.pay(MAKE[guest.name][1])
+    again = guest.send("не надо 111, сделай 222")
+    made = [str(guest.docs()[c["document_number"]].amount) for c in again["pending_actions"]]
+    assert guest.cancelled() - before == {fresh} and made == ["222.00"], (again["kind"], again["summary"])
+
+
+def test_cancelled_document_is_not_ready_to_be_signed(guest):
+    """«отмени» → «а теперь подпиши его»: говорил «черновик готов, нажмите „Подписать“»."""
+    fresh = guest.pay(MAKE[guest.name][1])
+    guest.send("отмени")
+    done = guest.send("а теперь подпиши его")
+    assert done["kind"] == "refusal" and f"Подписывать нечего: документ № {fresh} уже «отменён»" in done["summary"] and "готов" not in done["summary"]
+
+
+def test_one_answer_does_not_say_cancelled_and_draft_about_the_same_document(guest):
+    """Модель прочитала список до отмены: в одном ответе документ был и «отменён», и «Черновик»."""
+    (n1, _, _), (n2, _, _) = both_of(guest)
+    guest.model.script = [ToolCall(id="m1", name="get_document_status", arguments={"only_unsigned": True}), ToolCall(id="m2", name="cancel_document", arguments={"number": n1})]
+    done = guest.send(f"слушай, отмени-ка {n1} и {n2}, они не нужны, да и скажи что там ещё ждёт")
+    guest.model.script = []
+    assert "Черновик»" not in done["summary"], done["summary"]
+
+
+@pytest.mark.security
+def test_model_calling_twice_is_not_an_error(guest):
+    """Модель зовёт отмену дважды, а по словам человека отменено сразу два: второй вызов — не ошибка «уже обработан»."""
+    (n1, _, _), (n2, _, _) = both_of(guest)
+    before = guest.cancelled()
+    guest.model.script = [ToolCall(id="m1", name="cancel_document", arguments={"number": n1}), ToolCall(id="m2", name="cancel_document", arguments={"number": n2})]
+    done = guest.send(f"{n1} и {n2} отмени и скажи сколько на счёте")
+    guest.model.script = []
+    assert guest.cancelled() - before == {n1, n2} and done["error"] is None, (done["kind"], done["summary"])
+
+
 # --- «сломанная модель» и чужая программа ------------------------------------------------------------------------------------------
 @pytest.mark.security
 @pytest.mark.parametrize("wrong", [{"number": 0}, {"document_id": 0}, {"counterparty_query": 0}, {}])

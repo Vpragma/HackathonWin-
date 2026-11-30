@@ -7,11 +7,11 @@ import type { AgentResponse, Fact } from "../contracts/agent_response";
 import { BankText } from "../components/BankText";
 
 /** Сколько знаков ответа телефон показывает целиком: длиннее — суть и «Подробнее». */
-const LONG = 200;
+export const LONG = 200;
 /** Сколько строк ответа-чтения видно сразу на телефоне. */
 const ROWS = 4;
 
-type Part = NonNullable<AgentResponse["summary_parts"]>[number];
+export type Part = NonNullable<AgentResponse["summary_parts"]>[number];
 
 /** Кусок текста итога: строка или ссылка на факт. */
 function FactButton({ fact, label, active, onFact, controls, big = false }: { fact: Fact; label: string; active: boolean; onFact: (id: string | null) => void; controls: string; big?: boolean }) {
@@ -253,7 +253,7 @@ const SENTENCE_END = /(?<![\s.(«][А-ЯЁA-Z])[.!?](?=\s+[А-ЯЁA-Z«])/;
  * «Подготовил платёж.» Кому и сколько — в карточке под фразой (круг 3: строка-пересказ над каждой карточкой).
  * Числа-факты не режутся.
  */
-function firstSentence(line: Part[]): { line: Part[]; cut: boolean } {
+export function firstSentence(line: Part[]): { line: Part[]; cut: boolean } {
   const out: Part[] = [];
   for (let i = 0; i < line.length; i += 1) {
     const p = line[i];

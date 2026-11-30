@@ -6,12 +6,13 @@ import { BankText } from "../components/BankText";
 import { formatTime } from "../format/date";
 import { SignatureCard } from "../sign/SignatureCard";
 import { useNarrow } from "../components/useNarrow";
-import { t, tList } from "../texts";
+import { t } from "../texts";
 import { Sheet } from "../v4/Sheet";
 import { Rate } from "./Feedback";
 import { Assumptions, ChecksList, Clarification, ErrorBlock, FactSource, RefusalBlock } from "./Answer";
 import { AttachmentChip } from "./Attachment";
 import { isRichView, MoneyView } from "./MoneyView";
+import { nextReplies } from "./nextReplies";
 import { ReadView, SummaryText } from "./ReadView";
 import { SeenLink, WhyDetails, WhyLine, type WhyLevel } from "./Why";
 import { buildStops, ProcessLine, Route } from "./Route";
@@ -35,13 +36,7 @@ interface TurnViewProps {
   withReplies?: boolean;
 }
 
-/** Что спросить дальше: после платежа, после «стоп» антимошенника, после ответа-чтения. */
-export function nextReplies(turn: ChatTurn): string[] {
-  const answer = turn.answer;
-  if (turn.phase !== "done" || !answer || answer.error || answer.options?.length) return [];
-  const list = tList(answer.fraud?.level === 2 ? "v6.replies.fraud" : answer.pending_action ? "v6.replies.pay" : "v6.replies.read");
-  return list.filter((x) => x !== turn.text);
-}
+export { nextReplies };
 
 /** Короткая фраза без чисел — её можно набрать рукой Писаря: до двух строк на телефоне. */
 export function isBrief(text: string): boolean {

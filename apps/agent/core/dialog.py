@@ -21,6 +21,7 @@ from apps.agent import texts
 from apps.agent.core import intent, products, references, takeback
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification, Shown
+from apps.agent.tools.cost import fee_of
 from apps.agent.tools.money.common import short_title
 from apps.common.agent_response import Assumption, Option
 from apps.common.bank import EDITABLE_STATUSES, BankError, Document
@@ -231,6 +232,8 @@ async def explain_document(orch: Orchestrator, run: Run) -> bool:
             lines += [_what(run, doc, ask.summary), _state(doc)]
         elif view.fee > 0:
             lines += [_breakdown(view), await _fee_reason(run, doc, view)]
+        elif doc.type == "payment_order" and fee_of(doc) == (None, None):
+            lines.append(texts.t("about_doc.fee_unknown", amount=format_money(view.amount, doc.currency)))
         else:
             lines.append(texts.t("about_doc.no_fee", total=format_money(view.total or view.amount, doc.currency)))
     return _answer(run, [x for x in lines if x], doc)
@@ -476,6 +479,9 @@ def match_answer(text: str, pending: Any) -> str | None:
         return priced[0] if len(priced) == 1 and AS_LAST_TIME_RE.search(low) and not intent.NEW_REQUEST_RE.match(low) else None
     if pending.topic in ("purpose",):
         return None  # назначение — свободный текст, его не подгоняем под вариант
+    if pending.topic == "reference" and (number := re.fullmatch(r"(?:(?:№|no|номер|документ\w*|плат[её]ж\w*)\s*)*(\d{2,})[\s.!]*", low)):
+        same = [o.id for o in options if re.search(rf"№\s*{number.group(1)}(?!\d)", o.label)]
+        return same[0] if len(same) == 1 else None  # номер из цифр — только целиком: похожий — не он
     got = references.ordinal(text)
     if got is not None and len(low.split()) <= 4 and -len(options) <= got[0] < len(options):
         return options[got[0]].id
@@ -486,7 +492,9 @@ def match_answer(text: str, pending: Any) -> str | None:
         return None
     if intent.new_request(text, free_topic=True):
         return None  # «какие счета надо оплатить» — новый вопрос, а не вариант, похожий на него словом
-    named = references.named_in(text, [(o.id, o.label) for o in options])
+    # слово просьбы и валюта вариант не выбирают: «заплати лапа-фарм 100 BYN» — не налог «с зарплаты… 342,00 BYN»
+    words = re.sub(r"(?<![а-яa-z])(?:byn|руб\w*|бел\w*\s+руб\w*|р\.)(?![а-яa-z])", " ", intent.PAY_RE.sub(" ", low))
+    named = references.named_in(words, [(o.id, o.label) for o in options])
     return named[0] if len(named) == 1 else None
 
 

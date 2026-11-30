@@ -92,8 +92,10 @@ def make(tmp_path, *replies) -> Service:
 
 # --- клиент зовёт сам ------------------------------------------------------------------------------------------------
 def test_words_call_a_human_at_once_and_say_so(svc, operator):
+    had = len(svc.documents())
     resp = svc.chat("Позови оператора")
-    assert CALLED in resp["summary"] and "подтверждать её не обязательно" in resp["summary"]
+    assert CALLED in resp["summary"] and resp["kind"] == "answer" and not resp["pending_actions"]  # человека зовут без документа
+    assert len(svc.documents()) == had
     assert "Осталось подписать" not in resp["summary"] and "после вашего подтверждения" not in json.dumps(resp, ensure_ascii=False)
     assert resp["steps"][0]["brief"] == "Разговор в очереди сотрудников банка."
     (item,) = queue(operator)
@@ -147,8 +149,7 @@ def test_request_for_a_human_is_not_an_answer_to_a_question(svc, operator):
     before = len(svc.documents())
     resp = svc.chat("дайте человека", session_id=first["session_id"])
     assert CALLED in resp["summary"] and queue(operator)[0]["reason"] == "asked"
-    fresh = list(svc.documents().values())[before:]
-    assert [d.type for d in fresh] == ["request"]
+    assert len(svc.documents()) == before
 
 
 @pytest.mark.parametrize("level", [1, 2])
