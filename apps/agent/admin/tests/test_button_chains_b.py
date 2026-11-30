@@ -60,7 +60,7 @@ def site(tmp_path_factory):
 CODE = "Заплати ЗооНовации 120 за членский билет"  # код из слов не понять: банк требует его выбрать
 KINDS = [
     (CODE, "o1", "confirmation_required"), (CODE, "o5", "confirmation_required"),
-    ("заплати 300", "o1", "confirmation_required"), ("заплати 300", "other", "clarification"),
+    ("заплати 300 за ремонт", "o1", "confirmation_required"), ("заплати 300", "o1", "clarification"), ("заплати 300", "other", "clarification"),
     ("заплати Лапа-Фарм 100", "o1", "confirmation_required"), ("заплати Лапа-Фарм 100", "other", "clarification"),
     ("заплати лапа-фарм 100000 за лекарства", "reduce_amount", "confirmation_required"),
     ("заплати лапа-фарм 100000 за лекарства", "other_account", "answer"), ("заплати лапа-фарм 100000 за лекарства", "cancel", "answer"),

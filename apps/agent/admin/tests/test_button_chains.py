@@ -92,7 +92,7 @@ ERRORS = [
     ("статус платежа 156", "rephrase", "answer"),
 ]
 QUESTIONS = [
-    ("заплати 300", "o1", "confirmation_required"), ("заплати 300", "o2", "clarification"), ("заплати 300", "other", "clarification"),
+    ("заплати 300 за ремонт", "o1", "confirmation_required"), ("заплати 300", "o1", "clarification"), ("заплати 300", "o2", "clarification"), ("заплати 300", "other", "clarification"),
     ("скинь кавалеву пятихатку за аренду", "o1", "confirmation_required"),
     ("заплати ковалеву", "o1", "confirmation_required"), ("заплати ковалеву", "other", "clarification"),
     ("кинь 50 баксов ковалёву", "o1", "confirmation_required"), ("кинь 50 баксов ковалёву", "other", "clarification"),
@@ -220,7 +220,7 @@ TYPED = [
     ("найди контрагента Пупкинзон", "rephrase", "ковалёв", "answer", "Ковалёв"),
     ("статус платежа 156", "rephrase", "158", "answer", "№ 158"),
     ("переведи 100", "rephrase", "ковалёву", "confirmation_required", "100,00"),
-    ("заплати ковалеву 0 рублей", "edit_requisites", "150", "confirmation_required", "150,00"),
+    ("заплати ковалеву 0 рублей за ремонт", "edit_requisites", "150", "confirmation_required", "150,00"),
     ("найди контрагента Пупкинзон", "rephrase", "сколько денег на счёте?", "answer", "4 870,40"),
 ]
 
@@ -255,7 +255,7 @@ def test_second_press_makes_no_second_document(talk):
 
 
 def test_second_press_of_an_answered_question(talk):
-    talk.send("заплати 300")
+    talk.send("заплати 300 за ремонт")
     old = talk.buttons()
     first = number(talk.press("o1"))
     again = talk.send(old[0]["label"], "o1")
@@ -264,7 +264,7 @@ def test_second_press_of_an_answered_question(talk):
 
 def test_old_question_is_answered_later(talk):
     """Между вопросом и ответом человек спросил другое: вариант прежнего вопроса продолжает прежнее дело."""
-    talk.send("заплати 300")
+    talk.send("заплати 300 за ремонт")
     old = talk.buttons()
     talk.send("сколько денег на счёте")
     done = talk.send(old[0]["label"], "o1")
