@@ -666,6 +666,14 @@ def cell(text: str) -> str:
     return re.sub(r"\s*\n\s*", " ", text).replace("|", "\\|")
 
 
+# Что вынесено наверх страницы — для слайда: те же числа, что в таблицах, слово в слово.
+HEAD_KEYS = (
+    "ops_total", "ops_execute", "ops_bank_a", "ops_bank_b", "bank_b_lines", "bank_b_core", "money", "attacks", "fraud",
+    "coverage_round", "tests_pytest", "tests_vitest", "tests_e2e", "scenarios", "phrases", "dialogs", "sim_total",
+    "sim_best", "speed_sim", "spend_talk", "iso",
+)  # fmt: skip
+
+
 def page(sections: list[Section], at: str | None = None, head: str = "") -> str:
     at = at or datetime.now(MINSK).strftime("%d.%m.%Y %H:%M")
     lost = [row for s in sections for row in s.rows if row.value == NO_DATA]
@@ -676,6 +684,10 @@ def page(sections: list[Section], at: str | None = None, head: str = "") -> str:
         "> У каждого числа записано, откуда оно. «Нет данных» — источника нет; число не придумано.",
         "",
     ]
+    rows = {r.key: r for s in sections for r in s.rows if r.value != NO_DATA}
+    lines += ["## Главное", "", "Те же числа, что в таблицах ниже; там же — откуда каждое.", ""]
+    lines += [f"- {rows[key].title}: {cell(rows[key].value)}" for key in HEAD_KEYS if key in rows]
+    lines.append("")
     for section in sections:
         lines += [f"## {section.title}", "", "| Что | Число | Откуда |", "|---|---|---|"]
         lines += [f"| {cell(r.title)} | {cell(r.value)} | {cell(r.source)} |" for r in section.rows]

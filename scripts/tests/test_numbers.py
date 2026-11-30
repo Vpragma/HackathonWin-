@@ -284,7 +284,12 @@ def test_every_row_of_the_page_names_its_source():
     text = pn.page(sections, at="30.11.2026 20:00", head="abc1234")
     for row in rows:
         assert f"| {pn.cell(row.title)} | {pn.cell(row.value)} | {pn.cell(row.source)} |" in text
-    assert text.count("\n| ---") == 0 and "фиксация `abc1234`" in text
+    assert "фиксация `abc1234`" in text
+    # наверху — те же числа слово в слово, а строки без данных туда не попадают
+    top = text.split("## Главное")[1].split("\n## ")[0]
+    known = {f"- {r.title}: {pn.cell(r.value)}" for r in rows if r.value != pn.NO_DATA}
+    bullets = [line for line in top.splitlines() if line.startswith("- ")]
+    assert len(bullets) >= 10 and set(bullets) <= known
 
 
 def test_the_script_named_like_a_standard_module_does_not_break_it():
