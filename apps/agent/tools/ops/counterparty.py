@@ -263,6 +263,11 @@ PAYEE_TALK_RE = re.compile(
     r"(?<![а-яa-z])(?:контрагент|получател|поставщик|пастаушчык|атрымальник|реквизит|рэквизит|унп|упн|найди|найти|поищи|кому|каму|фирм|компани|организаци|клиент|партн|сверк|сверь|"
     r"договор|счет|рахун|плат|оплат|заплат|аплац|заплац|перев[ео]д|перевес|перавод|перавес|пераказ|отправ|скин|закин|кин(?:ь|уть)|перечисл|долж|долг|вин(?:ен|на)|pay|send|transfer)"
 )
+_BARE_SUM = r"\d[\d\s.,]*(?:byn|руб\w*|р\.?)?"
+BARE_PAY_RE = re.compile(
+    r"(?:(?:просто|только|ну|а|да|и|давай|тогда|лучше|короче|всего|лишь|мне|тогда)[\s,]+)*(?:" + _BARE_SUM + r"\s*)?"
+    r"(?:(?:пере|за|о|от|с|за)?(?:веди|плати|правь|кинь|числи)(?:те)?|скинь(?:те)?)(?:\s+" + _BARE_SUM + r")?[\s.!]*"
+)
 LEGAL_FORM_RE = re.compile(r"(?i)(?<![а-яa-z])(?:ооо|одо|оао|зао|чуп|чтуп|уп|ип|чуо|таа)(?![а-яa-z])|[«»\"“”]")
 
 
@@ -369,6 +374,7 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
         # «переведи 100»: сумма есть — это платёж, спросить, кому; «переведи текст на английский» — нет
         re.match(r"(?:перев[ео]д|перевес|перавод|перавя|перавед|перавес)\w*\s", query.lower()) and re.search(r"\d", query)
     )
+    verbal = verbal or BARE_PAY_RE.fullmatch(query.lower())  # «просто 100 переведи»: имени в этих словах нет
     if not matches and not chosen and known is None and len(query) >= 6 and (len(query.split()) > 4 or verbal):
         return await _ask_whom(ctx, result)  # «заплати за свет»: имени нет — спросить, кому
     if not matches and not chosen and known is None and 3 <= len(query) <= 5 and query.isalpha() and query.islower():

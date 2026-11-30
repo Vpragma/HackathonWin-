@@ -246,6 +246,17 @@ ORDER_FIX_RE = re.compile(
 )
 
 
+_SUM = r"(?:на\s+)?\d[\d\s]*(?:[.,]\d{1,2})?\s*(?:byn|руб\w*|р\.?)?"
+_ONLY = r"(?:просто|только|всего(?:\s+лишь)?|лишь|хотя\s+бы|толькі|проста)"
+_SEND = r"(?:переведи|отправь|скинь|кинь|заплати|оплати|перечисли|аплаці|перавядзі)(?:те)?"
+# «350», «просто сотку», «просто сотку переведи», «только 100, хватит» сразу после карточки: другая сумма того же платежа.
+# «переведи 100» без «просто» — может быть и новым платежом: спросим, кому
+LIGHT_SUM_RE = re.compile(
+    r"(?:(?:ну|а|да|и|тогда|ладно|короче|слушай)[\s,]+){0,3}(?:(?:" + _ONLY + r"[\s,]+)?" + _SUM + r"|" + _ONLY + r"\s+" + _SEND + r"\s+" + _SUM + r"|"
+    + _ONLY + r"\s+" + _SUM + r"\s*" + _SEND + r")(?:[\s,]+(?:хватит|достаточно|пожалуйста|и\s+все|и\s+хватит))*[\s.!]*"
+)
+
+
 def find(
     text: str, current: Decimal | None, *, fresh: bool, total: Decimal | None = None
 ) -> Correction | None:
@@ -267,9 +278,7 @@ def find(
         m = WHEN_RE.search(low)
         if m and fresh:
             out.when = m.group("w")
-    elif fresh and re.fullmatch(
-        r"(?:на\s+)?\d[\d\s]*(?:[.,]\d{1,2})?\s*(?:byn|руб\w*|р\.?)?[\s.!]*", spoken(_norm(text))
-    ):
+    elif fresh and LIGHT_SUM_RE.fullmatch(spoken(_norm(text)).strip()):
         out.amount = _amount_fix(text, current)  # одно число сразу после документа — новая сумма
     if out.purpose and out.recipient and spoken(out.recipient) in spoken(out.purpose):
         out.recipient = ""
