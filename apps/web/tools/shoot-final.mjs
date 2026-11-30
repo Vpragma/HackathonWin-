@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import net from "node:net";
 import path from "node:path";
 import { clipped } from "../e2e/lib/legible.ts";
-import { BANKS, enterGuest, goTo, on, openDesk, outDir, pause, pickBank, repoRoot, startSite, webDir } from "./local-site.mjs";
+import { BANKS, enterGuest, goTo, on, openDesk, outDir, pause, pickBank, repoRoot, startSite, warmUp, webDir } from "./local-site.mjs";
 
 // Экраны в том порядке, в каком их стоит показывать: имя файла, название, что на нём видно. `one` — снимок не зависит от банка.
 const SCREENS = [
@@ -23,7 +23,7 @@ const SCREENS = [
   { id: "fraud", title: "«Стоп» антимошенника", about: "«Безопасный счёт» по звонку «из банка»: платёж остановлен, кнопки «Подписать» нет." },
   { id: "passport", title: "Паспорт платежа", about: "Откуда взято каждое поле, кто подписал, что проверил банк." },
   { id: "journal", title: "Журнал с проверкой целостности", about: "Записи сцеплены отпечатками: правка задним числом видна сразу." },
-  { id: "model", title: "Что видела модель", about: "Вместо имён, счетов и УНП модель получает метки." },
+  { id: "model", title: "Что видела модель помощника", about: "Вместо имён, счетов и УНП модель получает метки." },
   { id: "overview", title: "Обзор счёта", about: "Остаток, ждут подписи, траты месяца и что заметил помощник." },
   { id: "operations", title: "Операции", about: "Движение по счёту за выбранный срок, поиск и выписка." },
   { id: "reports", title: "Отчёты", about: "На что уходят деньги: категории, доли, где можно сэкономить." },
@@ -131,7 +131,8 @@ async function say(page, text) {
   await on.field(page).fill(text);
   await on.send(page).click();
   const turn = on.turns(page).nth(before);
-  await on.answered(turn).waitFor({ timeout: 40_000 });
+  await on.answered(turn).waitFor({ timeout: 120_000 });
+  if (/не уложился во время/.test(await turn.innerText())) throw new Error("помощник не уложился во время: компьютер занят");
   return turn;
 }
 
@@ -206,7 +207,7 @@ async function client(site, context, where) {
     await page.keyboard.press("Escape");
     await pause(300);
     await step(page, where, "model", async () => {
-      await page.getByRole("button", { name: "Что видела модель" }).last().click();
+      await page.getByRole("button", { name: /^Что видел/ }).last().click();
       await pause(900);
     });
     await page.keyboard.press("Escape");
@@ -393,6 +394,7 @@ const mock = wants("stand") ? await startMock() : null;
 let browser;
 try {
   browser = await chromium.launch({ channel: process.env.PW_CHANNEL ?? "msedge" });
+  await warmUp(browser, site);
   for (const width of widths) {
     for (const theme of themes) {
       const size = SIZES[width];

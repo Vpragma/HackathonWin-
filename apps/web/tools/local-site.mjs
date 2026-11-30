@@ -135,6 +135,11 @@ export async function startSite({ bankDelayMs = 300, guestsMax = 400 } = {}) {
       HW_PUBLIC_CHAT_PER_DAY: "50000",
       HW_PUBLIC_GUEST_LOGINS_PER_HOUR: "5000",
       HW_BANK_PROCESSING_DELAY_MS: String(bankDelayMs),
+      // снимки и запись идут и на занятом компьютере: ответ «не уложился во время» на них не нужен
+      AGENT_REQUEST_TIMEOUT_S: "240",
+      AGENT_BANK_READ_TIMEOUT_S: "60",
+      AGENT_BANK_WRITE_TIMEOUT_S: "90",
+      AGENT_READ_DEADLINE_S: "60",
     },
   });
   closeSync(log);
@@ -151,7 +156,7 @@ export async function startSite({ bankDelayMs = 300, guestsMax = 400 } = {}) {
   };
   process.once("exit", stop);
   for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(1));
-  const deadline = Date.now() + 150_000;
+  const deadline = Date.now() + 480_000; // на занятом компьютере один запуск Python занимает минуты
   while (!(await answers(`${url}/healthz`))) {
     if (child.exitCode !== null || Date.now() > deadline) {
       stop();
@@ -179,6 +184,22 @@ export async function openDesk(context, site, role, section = "overview", theme 
   await page.addInitScript((value) => sessionStorage.setItem("hw.staff.v1", value), token);
   await page.goto(`${site.url}/admin/${section}?theme=${theme}`, { waitUntil: "domcontentloaded" });
   return page;
+}
+
+/** Первый запрос после запуска — самый долгий. Отдельный гость делает его до съёмки, на снимки и в запись он не попадает. */
+export async function warmUp(browser, site) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "ru-RU", reducedMotion: "reduce" });
+  const page = await context.newPage();
+  try {
+    await enterGuest(page, site, "a", "dark");
+    await goTo(page, "/assistant");
+    await on.field(page).fill("Заплати Ковалёву 1 за аренду");
+    await on.send(page).click();
+    await on.answered(on.turns(page).first()).waitFor({ timeout: 120_000 });
+  } catch {
+    /* разогрев не удался — съёмка сама покажет, в чём дело */
+  }
+  await context.close();
 }
 
 /** Переход внутри приложения: пропуск гостя и разговор остаются. */

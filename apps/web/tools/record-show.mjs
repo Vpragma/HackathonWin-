@@ -13,7 +13,7 @@ import http from "node:http";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { transformWithOxc } from "vite";
-import { cacheDir, enterGuest, goTo, on, openDesk, outDir, pause, startSite, webDir } from "./local-site.mjs";
+import { cacheDir, enterGuest, goTo, on, openDesk, outDir, pause, startSite, warmUp, webDir } from "./local-site.mjs";
 import { webm } from "./webm.mjs";
 
 const VIEW = { width: 1440, height: 711 }; // окно, в котором идёт показ; в видео оно занимает 1280×632
@@ -109,6 +109,11 @@ class Show {
     this.captions.push({ at: Date.now(), id, title, why });
   }
 
+  /** Самый говорящий миг шага: этот кадр попадёт в раскадровку. Не отмечен — берётся последний кадр шага. */
+  mark() {
+    this.captions.at(-1).mark = Date.now();
+  }
+
   async move(target, dx = 0, dy = 0) {
     const actor = this.actors[this.on];
     const box = await this.wait(async () => {
@@ -167,7 +172,8 @@ class Show {
 
 async function answered(show, page, before, keep = 900) {
   const turn = on.turns(page).nth(before);
-  await show.wait(() => on.answered(turn).waitFor({ timeout: 60_000 }), keep);
+  await show.wait(() => on.answered(turn).waitFor({ timeout: 120_000 }), keep);
+  if (/не уложился во время/.test(await turn.innerText())) throw new Error("помощник не уложился во время: компьютер занят");
   return turn;
 }
 
@@ -195,6 +201,7 @@ const SCENES = [
     async run(show, world) {
       show.say("login", "Вход гостем — без регистрации и паролей", "Банк учебный: люди, компании и деньги вымышлены. Помощник в этой записи отвечает по правилам, без модели.");
       await show.hold(1900);
+      show.mark();
       await show.click(world.client.getByRole("button", { name: "Попробовать как гость" }), 100);
       await show.wait(() => on.field(world.client).waitFor({ timeout: 40_000 }), 500);
       await show.wait(() => pause(900), 300);
@@ -214,6 +221,7 @@ const SCENES = [
       await show.hold(700);
       await show.timed(500, () => page.keyboard.press("Escape"));
       await show.hold(1100);
+      show.mark();
       await show.click(on.send(page), 100);
       await answered(show, page, before);
       show.say("card", "Платёж готов: кому, сколько и за что", "Помощник только готовит документ. Операции «отправить деньги» у него нет — подписывает человек.");
@@ -229,6 +237,7 @@ const SCENES = [
       await show.click(on.code(page), 150);
       await show.type(digits, 190);
       await show.hold(400);
+      show.mark();
       await show.click(on.sign(page), 100);
       await show.wait(() => on.signed(page).waitFor({ timeout: 40_000 }), 500);
       await show.wait(() => page.waitForFunction(() => [...document.querySelectorAll("[data-doc-status]")].at(-1)?.getAttribute("data-doc-status") === "EXECUTED", null, { timeout: 40_000 }), 900);
@@ -250,11 +259,13 @@ const SCENES = [
       await show.wait(() => page.getByText(/цепочка цела/).first().waitFor({ timeout: 20_000 }), 400);
       await show.move(page.getByText(/цепочка цела/).first());
       await show.hold(2900);
+      show.mark();
       await show.timed(350, () => page.keyboard.press("Escape"));
       show.say("model", "Модель не видит личного", "Вместо имён, счетов и УНП она получает метки; настоящие значения подставляет код.");
-      await show.click(page.getByRole("button", { name: "Что видела модель" }).last(), 600);
+      await show.click(page.getByRole("button", { name: /^Что видел/ }).last(), 600);
       await show.move(page.getByText("[КОНТРАГЕНТ_1]").first());
       await show.hold(3000);
+      show.mark();
       await show.timed(350, () => page.keyboard.press("Escape"));
     },
   },
@@ -270,6 +281,7 @@ const SCENES = [
       const cancel = on.stop(page).getByRole("button", { name: "Отменить платёж" });
       await show.move(cancel, 0, -80);
       await show.hold(3300);
+      show.mark();
       await show.click(cancel, 250);
       await show.click(page.getByRole("alertdialog").last().getByRole("button", { name: "Отменить платёж" }), 100);
       await show.wait(() => page.getByText(/Деньги не списаны/).last().waitFor({ timeout: 20_000 }), 500);
@@ -314,6 +326,7 @@ const SCENES = [
       const asked = world.operator.getByRole("button", { name: /клиент попросил человека/ }).first();
       await ask(show, "Позовите человека", 50);
       await show.hold(1500);
+      show.mark();
       await show.wait(async () => {
         await world.operator.reload({ waitUntil: "domcontentloaded" });
         await asked.waitFor({ timeout: 30_000 });
@@ -327,12 +340,14 @@ const SCENES = [
       await show.wait(() => world.operator.getByLabel("Ответ клиенту").waitFor({ timeout: 20_000 }), 300);
       await show.click(world.operator.getByLabel("Ответ клиенту"), 100);
       await show.type("Здравствуйте! Вы всё сделали верно: платёж отменён, деньги на месте.", 34);
+      show.mark();
       await show.click(world.operator.getByRole("button", { name: "Отправить", exact: true }), 300);
       await show.wait(() => world.client.getByText("деньги на месте").first().waitFor({ timeout: 30_000 }), 60);
       await show.to("client");
       show.say("operator-said", "Ответ — в том же чате и с именем сотрудника", "Клиент видит, что отвечает человек, а не помощник.");
       await show.move(page.getByText("деньги на месте").first());
       await show.hold(2400);
+      show.mark();
       await show.to("operator");
       show.say("give-back", "Вопрос решён — разговор снова у помощника", "Всё, что сделал сотрудник, записано в тот же журнал.");
       await show.click(world.operator.getByRole("button", { name: "Вернуть помощнику" }), 700);
@@ -348,14 +363,17 @@ const SCENES = [
       await show.click(world.security.getByRole("button", { name: "Остановить подготовку документов" }), 300);
       await show.wait(() => world.security.getByRole("button", { name: "Вернуть в работу" }).waitFor({ timeout: 20_000 }), 300);
       await show.hold(1200);
+      show.mark();
       await show.to("client");
       show.say("stop-client", "Помощник честно говорит, что остановлен", "Документа не появилось; обойти стоп-кран словами нельзя.");
       await ask(show, "Заплати Ковалёву 300 за доставку", 38);
       await show.hold(2500);
+      show.mark();
       await show.to("security");
       show.say("stop-back", "Вернуть в работу можно только вдвоём", "Изменение ждёт второго сотрудника с другой ролью: в одиночку защиту не ослабит никто.");
       await show.click(world.security.getByRole("button", { name: "Вернуть в работу" }), 400);
       await show.hold(1800);
+      show.mark();
       await show.wait(() => world.admin.getByRole("button", { name: "Подтвердить" }).first().waitFor({ timeout: 30_000 }), 60);
       await show.to("admin");
       show.say("stop-two", "Второй сотрудник подтвердил — помощник работает", "Кто остановил, кто вернул и когда — в журнале изменений.");
@@ -374,6 +392,7 @@ const SCENES = [
       if (show.on !== "admin") await show.to("admin");
       show.say("desk", "Пульт: всё, что сделал помощник, на виду", "Запросы, документы, отказы, остановленные обманы. Числа считает код по журналу и данным банка, а не модель.");
       await show.hold(3300);
+      show.mark();
       await show.wait(async () => {
         await goTo(world.client, "/capabilities");
         await pause(900);
@@ -652,6 +671,7 @@ const skipped = [];
 try {
   browser = await chromium.launch({ channel: process.env.PW_CHANNEL ?? "msedge" });
   const open = () => browser.newContext({ viewport: VIEW, deviceScaleFactor: 1, locale: "ru-RU", timezoneId: "Europe/Minsk", colorScheme: "dark" });
+  await warmUp(browser, site);
   const show = new Show();
   const world = {};
   const clientContext = await open();
@@ -704,7 +724,7 @@ try {
   const captions = show.captions.map((c, i) => {
     const next = show.captions[i + 1];
     const until = next ? time.at(next.at) : time.total;
-    return { ...c, t: time.at(c.at), still: Math.max(time.at(c.at), until - 160), file: `${String(i + 1).padStart(2, "0")}-${c.id}.jpg` };
+    return { ...c, t: time.at(c.at), still: c.mark ? time.at(c.mark) : Math.max(time.at(c.at), until - 160), file: `${String(i + 1).padStart(2, "0")}-${c.id}.jpg` };
   });
   const plan = {
     out: OUT,
