@@ -15,6 +15,7 @@ from pydantic import Field
 from apps.agent import doc_words, texts
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.ops import cancel_target
 from apps.agent.tools.periods import resolve_period
 from apps.agent.tools.registry import Operation, OpInput
 from apps.common.agent_response import Assumption, Option, ResponseView, ViewItem
@@ -54,6 +55,11 @@ def _kind(doc: Document) -> str:
 def _named(doc: Document) -> dict[str, str]:
     """Номер и слово для фразы об ошибке: «Заявка № 167», а не «Платёж № 167»."""
     return {"doc_number": doc.number, **doc_words.values(doc)}
+
+
+def _stage(doc: Document) -> str | None:
+    """Советы об отправленных деньгах и «Новый платёж» — только про платежи; у заявки и справки — свои."""
+    return None if doc.type in PAYMENT_TYPES else "doc"
 
 
 def doc_row(doc: Document) -> dict:
@@ -411,7 +417,10 @@ async def _unsigned_for(ctx: OpContext, query: str) -> tuple[Document, str | Non
 
 
 async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult:
-    amount = cancel_amount(ctx.session.message) if not args.document_id else None
+    named = await cancel_target.resolve(ctx, args)  # что отменить, решают слова человека, а не догадка модели или кода
+    if isinstance(named, OpResult):
+        return named
+    amount = cancel_amount(ctx.session.message) if not args.document_id and named is None else None
     if amount is not None and (not args.number or Decimal(re.sub(r"\D", "", args.number) or "-1") == amount):
         # «удали черновик на 150»: 150 — сумма, а не номер документа (модель могла передать её как номер)
         hit = await _by_amount(ctx, amount)
@@ -427,7 +436,7 @@ async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult
                 ),
             )
         args = args.model_copy(update={"number": None, "document_id": hit[0].id})
-    found = await _find_document(ctx, args.number, args.document_id)
+    found = named or await _find_document(ctx, args.number, args.document_id)
     if found is None and args.counterparty_query:
         found = await _unsigned_for(ctx, args.counterparty_query)
     if found is None and not (args.number or args.document_id or args.counterparty_query):
@@ -462,7 +471,7 @@ async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult
         ctx.labeler.register_counterparty(doc.payee.name, doc.payee.unp, doc.payee.iban)
     if doc.status not in EDITABLE_STATUSES:
         err = BankError(BankErrorCode.ALREADY_PROCESSED, details={"document_id": doc.id, "status": doc.status.value})
-        result = OpResult(status="error", error=explain_bank_error(err, values=_named(doc)))
+        result = OpResult(status="error", error=explain_bank_error(err, stage=_stage(doc), values=_named(doc)))
         result.fact_ids.append(ctx.facts.text(texts.label("doc_number"), doc.number, step=ctx.step_id, event=ev).id)
         return result
     key = ctx.idempotency_key("cancel_document", {"document_id": doc.id})
@@ -470,7 +479,7 @@ async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult
         cancelled = await ctx.gw.cancel_draft(doc.id, idempotency_key=key)
     except BankError as err:
         if err.code is BankErrorCode.ALREADY_PROCESSED:
-            return OpResult(status="error", error=explain_bank_error(err, values=_named(doc)))
+            return OpResult(status="error", error=explain_bank_error(err, stage=_stage(doc), values=_named(doc)))
         raise
     result = OpResult(summary_key="answer")
     ev2 = ctx.gw.last_event_id

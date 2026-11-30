@@ -5,6 +5,7 @@ import { BankMark } from "../components/Icon";
 import { config } from "../config";
 import { ThemeToggle } from "../shell/ThemeToggle";
 import { t, tList } from "../texts";
+import { BackToBank } from "../v4/BackToBank";
 import { AssistantMark } from "../v4/Brand";
 import { assistantName, useFace } from "../v4/face";
 import { createHttpTwoBanks, type TwoBanksClient } from "./client";
@@ -56,6 +57,7 @@ export default function TwoBanksScreen({ client }: { client?: TwoBanksClient }) 
   return (
     <div className="tb" data-view={view}>
       <header className="tb-top">
+        <BackToBank to="/" />
         <Link to="/" className="tb-top__brand" aria-label={t("twobanks.back")}>
           <AssistantMark size={40} />
         </Link>

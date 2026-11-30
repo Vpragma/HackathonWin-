@@ -203,8 +203,8 @@ def match(text: str, today: date | None = None) -> tuple[str, dict[str, Any]] | 
         kind = "certificate_balance"
         if _has(low, "оборот", "абарот"):
             kind = "certificate_turnover"
-        elif _has(low, "задолж", "долг"):
-            kind = "certificate_no_debt"
+        elif _has(low, "задолж") or re.search(r"(?<![а-я])долг(?:а|у|ом|и|ов)?(?![а-я])", low):
+            kind = "certificate_no_debt"  # «ехали долго» — не долг
         return "create_certificate_request", {"kind": kind}
     if _has(low, "карт") and _has(low, "блок", "блак", "потерял", "украли", "украли", "згубил"):
         action = "unblock" if _has(low, "разблок", "разблак") else "block"

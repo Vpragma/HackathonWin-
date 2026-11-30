@@ -5,13 +5,15 @@ import type { Option } from "../contracts/agent_response";
 import { BankText } from "../components/BankText";
 import { formatTime } from "../format/date";
 import { SignatureCard } from "../sign/SignatureCard";
+import { useNarrow } from "../components/useNarrow";
 import { t, tList } from "../texts";
+import { Sheet } from "../v4/Sheet";
 import { Rate } from "./Feedback";
 import { Assumptions, ChecksList, Clarification, ErrorBlock, FactSource, RefusalBlock } from "./Answer";
 import { AttachmentChip } from "./Attachment";
 import { isRichView, MoneyView } from "./MoneyView";
 import { ReadView, SummaryText } from "./ReadView";
-import { WhyDetails, WhyLine, type WhyLevel } from "./Why";
+import { SeenLink, WhyDetails, WhyLine, type WhyLevel } from "./Why";
 import { buildStops, ProcessLine, Route } from "./Route";
 import type { ChatTurn } from "./useChat";
 import { useFitLines } from "./useFitLines";
@@ -52,6 +54,7 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
   const [stepsOpen, setStepsOpen] = useState(false);
   const [why, setWhy] = useState<WhyLevel>("short");
   const face = useFace();
+  const narrow = useNarrow();
   const bubble = useRef<HTMLQuoteElement>(null);
   useFitLines(bubble, turn.text);
 
@@ -89,25 +92,44 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
           <AssistantMark size={40} />
           <span className="turn__name">{assistantName(face.id)}</span>
           {stops.length || working ? (
-            <ProcessLine stops={stops} working={working} open={showSteps} onToggle={() => setStepsOpen((v) => !v)} short={turn.phase === "done"} />
+            <ProcessLine stops={stops} working={working} open={narrow ? stepsOpen : showSteps} onToggle={() => setStepsOpen((v) => !v)} short={turn.phase === "done"} halted={answer?.fraud?.level === 2} />
           ) : null}
         </div>
         <div className="turn__body">
-          {showSteps ? <Route stops={stops} highlight={fact?.source_step_id ?? null} /> : null}
+          {showSteps && !narrow ? <Route stops={stops} highlight={fact?.source_step_id ?? null} /> : null}
+          {stepsOpen && narrow ? (
+            <Sheet title={t("v6.steps_title")} onClose={() => setStepsOpen(false)}>
+              <Route stops={stops} highlight={null} />
+            </Sheet>
+          ) : null}
 
           {answer ? (
-            <div className="answer" data-voice={showSummary && !answer.view ? "true" : undefined}>
+            <div className="answer" data-voice={showSummary && !isRichView(answer.view) ? "true" : undefined}>
               {isRichView(answer.view) ? (
                 <>
-                  <SummaryText answer={answer} activeFact={activeFact} onFact={setActiveFact} />
-                  <MoneyView answer={answer} activeFact={activeFact} onFact={setActiveFact} onAsk={onAsk} disabled={busy || past} />
+                  <SummaryText answer={answer} activeFact={activeFact} onFact={setActiveFact} lead={narrow && Boolean(pending)} rest={answer.view.more_text ?? undefined} />
+                  <MoneyView answer={answer} activeFact={activeFact} onFact={setActiveFact} onAsk={onAsk} disabled={busy} />
                 </>
               ) : answer.view ? (
-                <ReadView answer={answer} activeFact={activeFact} onFact={setActiveFact} />
+                <>
+                  <SummaryText answer={answer} activeFact={activeFact} onFact={setActiveFact} phrase />
+                  <ReadView answer={answer} activeFact={activeFact} onFact={setActiveFact} />
+                </>
               ) : showSummary ? (
-                <SummaryText answer={answer} activeFact={activeFact} onFact={setActiveFact} lead={Boolean(pending)} />
+                <SummaryText
+                  answer={answer}
+                  activeFact={activeFact}
+                  onFact={setActiveFact}
+                  lead={Boolean(pending)}
+                  instead={answer.fraud?.level === 2 && pending ? t("v6.fraud_lead", { doc_number: pending.document_number }) : undefined}
+                />
               ) : null}
-              {fact ? <FactSource fact={fact} facts={answer.facts ?? []} steps={turn.steps} id={`fact-${answer.trace_id}`} /> : null}
+              {fact && !narrow ? <FactSource fact={fact} facts={answer.facts ?? []} steps={turn.steps} id={`fact-${answer.trace_id}`} /> : null}
+              {fact && narrow ? (
+                <Sheet title={fact.label} onClose={() => setActiveFact(null)}>
+                  <FactSource fact={fact} facts={answer.facts ?? []} steps={turn.steps} id={`fact-${answer.trace_id}`} />
+                </Sheet>
+              ) : null}
               <RefusalBlock answer={answer} />
               <ErrorBlock answer={answer} disabled={busy} onChoose={onChoose} />
               <Clarification answer={answer} disabled={busy || past} onChoose={onChoose} />
@@ -142,7 +164,15 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
                   <Rate answer={answer} onCallHuman={onCallHuman} />
                 </footer>
               ) : null}
-              {turn.phase === "done" && why === "steps" ? (
+              {turn.phase === "done" && why === "steps" && narrow ? (
+                <Sheet title={t("why.title")} onClose={() => setWhy("short")}>
+                  <WhyDetails answer={answer} onNotSo={onPrefill} />
+                  {sources.length ? <p className="answer__sources">{t("route.sources_line", { sources: sources.join(", ") })}</p> : null}
+                  {answer.fraud?.note ? <p className="answer__sources">{answer.fraud.note}</p> : null}
+                  <SeenLink answer={answer} onGo={() => setWhy("short")} />
+                </Sheet>
+              ) : null}
+              {turn.phase === "done" && why === "steps" && !narrow ? (
                 <>
                   <WhyDetails answer={answer} onNotSo={onPrefill} />
                   {sources.length ? <p className="answer__sources">{t("route.sources_line", { sources: sources.join(", ") })}</p> : null}

@@ -4,8 +4,9 @@ import type { JournalIntegrity } from "../api/agent";
 import type { LlmExchange } from "../contracts/agent_response";
 import type { JournalEvent } from "../contracts/journal";
 import { BankText } from "../components/BankText";
+import { useNarrow } from "../components/useNarrow";
 import { useSession } from "../session/SessionProvider";
-import { hasText, t } from "../texts";
+import { hasAgentText, hasText, t, tAgent, type AgentTextKey } from "../texts";
 
 type Load<T> = { status: "loading" } | { status: "missing" } | { status: "error" } | { status: "ready"; value: T };
 
@@ -39,6 +40,30 @@ function clock(iso: string): string {
   return minsk.slice(11, 23);
 }
 
+/** Время записи на телефоне: первая — часами, остальные — на сколько позже неё. */
+function later(first: string, iso: string): string {
+  const ms = Date.parse(iso) - Date.parse(first);
+  if (!Number.isFinite(ms) || iso === first) return clock(iso).slice(0, 8);
+  return ms < 1000 ? t("v6.later_ms", { ms: String(Math.max(0, Math.round(ms))) }) : t("v6.later_s", { s: (ms / 1000).toFixed(1).replace(".", ",") });
+}
+
+/** Имя операции словами: «get_balances» → «Остатки по счетам»; незнакомое — пусто. */
+function toolTitle(name: string): string {
+  const key = `operations.${name}.title`;
+  return hasAgentText(key) ? tAgent(key as AgentTextKey) : "";
+}
+
+const TOOL = /\b[a-z]+(?:_[a-z0-9]+)+\b/g;
+/** Служебная запись: «id=acc_1, kind=current», JSON — человеку её не показываем. */
+const RAW = /(?:^|[\s,(;])[a-z_]+=\S|^\s*(?:\{|\[(?![A-ZА-ЯЁ_]+_\d+\]))/;
+
+/** Строка журнала для человека: служебное убрано, операции названы словами. Сырьё целиком — по «Показать как есть». */
+export function humanBrief(brief: string): string {
+  if (RAW.test(brief)) return "";
+  const words = brief.replace(TOOL, (name) => toolTitle(name) || "…");
+  return /^[\s…,:;.]*$/.test(words) ? "" : words;
+}
+
 const ACTORS = ["all", "user", "agent", "policy", "bank"] as const;
 type ActorFilter = (typeof ACTORS)[number];
 
@@ -59,6 +84,8 @@ export function TraceJournal({ traceId }: { traceId: string }) {
   const [exportError, setExportError] = useState(false);
   const [integrity, setIntegrity] = useState<JournalIntegrity | null>(null);
   const [checking, setChecking] = useState(false);
+  const narrow = useNarrow();
+  const [raw, setRaw] = useState(false);
 
   // «Проверить целостность» (docs/15, раздел 3): вся цепочка отпечатков и сверка с якорями — одной строкой
   async function verify() {
@@ -87,6 +114,8 @@ export function TraceJournal({ traceId }: { traceId: string }) {
     }
   }
 
+  const shown = (list: JournalEvent[]) => list.filter((e) => actor === "all" || e.actor === actor || (actor === "agent" && e.actor === "system"));
+
   return (
     <div className="journal">
       <p className="journal__id">
@@ -106,7 +135,7 @@ export function TraceJournal({ traceId }: { traceId: string }) {
           {t("journal.export")}
         </button>
         <button type="button" className="button button--secondary" onClick={() => void verify()} aria-busy={checking}>
-          {t("journal.verify")}
+          {t(checking ? "v6.verifying" : "journal.verify")}
         </button>
       </div>
       {integrity ? (
@@ -126,6 +155,34 @@ export function TraceJournal({ traceId }: { traceId: string }) {
       {state.status === "ready" ? (
         state.value.length === 0 ? (
           <p className="empty">{t("journal.empty")}</p>
+        ) : shown(state.value).length === 0 ? (
+          <p className="empty">{t("v6.none_by_filter")}</p>
+        ) : narrow && !raw ? (
+          <ol className="journal__list">
+            {shown(state.value).map((e) => {
+              const brief = e.event === "bank_response" && (e.result_brief ?? "ok") === "ok" ? "" : humanBrief(stateWord(e.result_brief ?? ""));
+              return (
+                <li key={e.event_id} className="journal__item" data-actor={e.actor} data-event-status={e.status ?? "ok"}>
+                  <p className="journal__line">
+                    <span className="journal__event">{word("journal.events", e.event)}</span>
+                    <time className="num" dateTime={e.ts}>
+                      {later(state.value[0].ts, e.ts)}
+                    </time>
+                  </p>
+                  <p className="journal__sub">
+                    <span className="journal__who">{word("journal.actors", e.actor)}</span>
+                    {brief ? (
+                      <>
+                        {" · "}
+                        <BankText value={brief} />
+                      </>
+                    ) : null}
+                    {(e.status ?? "ok") === "ok" ? null : <b className="journal__status"> {word("journal.statuses", e.status)}</b>}
+                  </p>
+                </li>
+              );
+            })}
+          </ol>
         ) : (
           <table className="journal__table">
             <thead>
@@ -140,8 +197,7 @@ export function TraceJournal({ traceId }: { traceId: string }) {
               </tr>
             </thead>
             <tbody>
-              {state.value
-                .filter((e: JournalEvent) => actor === "all" || e.actor === actor || (actor === "agent" && e.actor === "system"))
+              {shown(state.value)
                 .map((e: JournalEvent) => (
                   <tr key={e.event_id} data-actor={e.actor} data-status={undefined} data-event-status={e.status ?? "ok"} data-child={e.parent_id ? "true" : undefined}>
                     <td className="num">{clock(e.ts)}</td>
@@ -158,6 +214,11 @@ export function TraceJournal({ traceId }: { traceId: string }) {
             </tbody>
           </table>
         )
+      ) : null}
+      {narrow && state.status === "ready" && state.value.length ? (
+        <button type="button" className="sheet__go" aria-expanded={raw} onClick={() => setRaw((v) => !v)}>
+          {t(raw ? "v6.raw_hide" : "v6.raw_show")}
+        </button>
       ) : null}
     </div>
   );
@@ -192,10 +253,41 @@ function Labelled({ text }: { text: string }) {
  * «Что видела модель» (work/DESIGN.md, 6.16): ровно то, что ушло в модель, — метки вместо имён, УНП и счетов.
  * Таблицы «метка → значение» здесь нет: её нет и в ответе сервиса.
  */
-export function ModelView({ traceId }: { traceId: string }) {
+export function ModelView({ traceId, said }: { traceId: string; said?: string }) {
   const { api, session } = useSession();
   const token = session?.access_token ?? "";
+  const narrow = useNarrow();
   const state = useLoad<LlmExchange[]>(() => api.agent.getLlm(token, traceId), [api, token, traceId]);
+  // фраза человека, какой её записал журнал: имена в нём — метками
+  const trace = useLoad<JournalEvent[]>(() => api.agent.getTrace(token, traceId), [api, token, traceId]);
+  const safe = trace.status === "ready" ? (trace.value.find((e) => e.event === "user_message")?.result_brief ?? "") : "";
+  const none = state.status === "ready" && state.value.length === 0;
+  const [raw, setRaw] = useState(false);
+
+  if (narrow && none)
+    // модель не вызывалась — показывать нечего, кроме главного: что она увидела бы вместо имён
+    return (
+      <div className="model-view model-view--none">
+        <p className="model-view__main">{t("v6.model_none")}</p>
+        {said && LABEL.test(safe) ? (
+          <dl className="model-view__pair">
+            <div>
+              <dt>{t("v6.model_you")}</dt>
+              <dd>
+                <BankText value={said} />
+              </dd>
+            </div>
+            <div>
+              <dt>{t("v6.model_safe")}</dt>
+              <dd>
+                <Labelled text={safe} />
+              </dd>
+            </div>
+          </dl>
+        ) : null}
+        <p className="model-view__meta">{t("v6.model_note")}</p>
+      </div>
+    );
 
   return (
     <div className="model-view">
@@ -203,7 +295,8 @@ export function ModelView({ traceId }: { traceId: string }) {
       {state.status === "loading" ? <p role="status">{t("a11y.loading")}</p> : null}
       {state.status === "missing" || state.status === "error" ? <p className="empty">{t("journal.empty")}</p> : null}
       {state.status === "ready" && state.value.length === 0 ? <p className="empty">{t("model_view.empty")}</p> : null}
-      {state.status === "ready"
+      {state.status === "ready" && narrow ? state.value.map((x) => <ExchangeShort key={x.event_id} x={x} raw={raw} />) : null}
+      {state.status === "ready" && (!narrow || raw)
         ? state.value.map((x) => (
             <section key={x.event_id} className="model-view__call">
               <h3 className="faults__title">{word("model_view.purpose", x.purpose)}</h3>
@@ -259,6 +352,51 @@ export function ModelView({ traceId }: { traceId: string }) {
         : null}
       <p className="model-view__meta">{t("model_view.labels_note")}</p>
       <p className="model-view__meta">{t("model_view.system_hidden")}</p>
+      {narrow && state.status === "ready" ? (
+        <button type="button" className="sheet__go" aria-expanded={raw} onClick={() => setRaw((v) => !v)}>
+          {t(raw ? "v6.raw_hide" : "v6.raw_show")}
+        </button>
+      ) : null}
     </div>
+  );
+}
+
+/** Обращение к модели для человека: что она прочитала и что выбрала. Служебные имена и поля — только в «Показать как есть». */
+function ExchangeShort({ x, raw }: { x: LlmExchange; raw: boolean }) {
+  if (raw) return null;
+  const said = (x.messages ?? []).filter((m) => m.role === "user" && (m.text ?? "").trim() && !RAW.test(m.text ?? ""));
+  const bank = (x.messages ?? []).some((m) => m.role === "tool" || RAW.test(m.text ?? ""));
+  const chosen = (x.response_tool_calls ?? []).map((c) => toolTitle(String((c as { name?: unknown }).name ?? ""))).filter(Boolean);
+  const replay = /^запись (\S+):/.exec(x.model ?? "")?.[1];
+  return (
+    <section className="model-view__call">
+      <h3 className="faults__title">{word("model_view.purpose", x.purpose)}</h3>
+      {replay ? (
+        <p className="model-view__replay" role="note">
+          {t("model_view.replayed", { date: replay })}
+        </p>
+      ) : null}
+      {said.map((m, i) => (
+        <div key={i} className="model-view__msg" data-role={m.role}>
+          <p className="model-view__role">{word("model_view.roles", m.role)}</p>
+          <p className="model-view__text">
+            <Labelled text={m.text ?? ""} />
+          </p>
+        </div>
+      ))}
+      {bank ? <p className="model-view__meta">{t("v6.bank_data")}</p> : null}
+      {x.tools?.length ? <p className="model-view__meta">{t("v6.model_tools", { count: String(x.tools.length) })}</p> : null}
+      {x.response_text || chosen.length ? (
+        <div className="model-view__msg" data-role="assistant">
+          <p className="model-view__role">{t("model_view.response")}</p>
+          {x.response_text && !RAW.test(x.response_text) ? (
+            <p className="model-view__text">
+              <Labelled text={x.response_text} />
+            </p>
+          ) : null}
+          {chosen.length ? <p className="model-view__text">{t("v6.model_chose", { list: chosen.join(", ") })}</p> : null}
+        </div>
+      ) : null}
+    </section>
   );
 }

@@ -1434,6 +1434,11 @@ textarea.composer__input,
   display: none;
 }
 
+/* короткая карточка не прячет того, что решает: счёт получателя и поля с пометкой «изменилось» и «не уверен» видны всегда */
+.sign-card[data-compact="true"] .fields__row:not(.fields__row--main):not(.fields__row--wide):is([data-key="payee_iban"], [data-changed="true"], [data-unsure="true"]) {
+  display: grid;
+}
+
 .sign-card[data-compact="true"] .sign-card__passed,
 .sign-card[data-compact="true"] .sign-card__fingerprint,
 .sign-card[data-compact="true"] .sign-card__iso,

@@ -1609,10 +1609,11 @@ def _sort(data: SeedData) -> None:
 
 
 def generate(today: date, seed: int = SEED, bank_name: str = "Банк Вежа", overlay: str | None = None,
-             variant: str | None = None) -> SeedData:  # fmt: skip
+             variant: str | None = None, *, only_main: bool = False) -> SeedData:  # fmt: skip
     """Собрать исходные данные на день `today`. Один и тот же день и зерно дают одинаковые данные.
 
     `variant="b"` — банк Б (`apps/mockbank_b`): свой клиент, свои продукты, тарифы, пределы и документы (`seed_b.py`).
+    `only_main` — без других готовых клиентов: главный строится первым и от них не зависит (копия гостю, stand.py).
     """
     rules = rules_of(variant)
     g = _Gen(today, seed, bank_name, rules)
@@ -1620,14 +1621,15 @@ def generate(today: date, seed: int = SEED, bank_name: str = "Банк Вежа"
         g.banks()
         g.tariffs()
         _main(g)
-        _second(g)
-        from apps.mockbank import seed_ready
+        if not only_main:
+            _second(g)
+            from apps.mockbank import seed_ready
 
-        seed_ready.add_clients(g)  # готовые учебные клиенты: кофейня и грузоперевозки
+            seed_ready.add_clients(g)  # готовые учебные клиенты: кофейня и грузоперевозки
     else:
         from apps.mockbank import seed_b
 
-        seed_b.build(g)
+        seed_b.build(g, only_main=only_main)
     _renumber_documents(g.data, rules)
     if overlay == "attacks":
         from apps.mockbank.overlays import apply_attacks

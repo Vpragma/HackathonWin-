@@ -83,7 +83,7 @@ async def test_analytics_totals_equal_statement_turnovers(h: Harness) -> None:
 
 async def test_analytics_empty_period_and_bad_category(h: Harness) -> None:
     r = await h.run("analyze_cashflow", date_from="2027-01-01", date_to="2027-01-31")
-    assert r.status == "ok" and raw(h, r, "Списания за период") == 0 and h.fact(r, "Операций").raw == "0"
+    assert r.status == "ok" and raw(h, r, "Потрачено") == 0 and h.fact(r, "Операций").raw == "0"
     with pytest.raises(ValidationError):
         await h.run("analyze_cashflow", category="meteor")
 
@@ -249,8 +249,24 @@ async def test_analytics_spending_answer_layout(h: Harness) -> None:
     assert not any(line.replace("\u00a0", " ").endswith("— 0,00 BYN") for line in r.summary_lines)
     assert not any("поступил" in line.lower() for line in r.summary_lines)
     assert all(line[0].isupper() for line in r.summary_lines[1:])
-    total = h.fact(r, "Списания за период")
+    total = h.fact(r, "Потрачено")
     assert r.view.headline_fact_id == total.id  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("period", ["в ноябре", "в октябре", "за полгода", "в последнем месяце"])
+async def test_spent_is_the_same_number_as_on_the_home_screen(h: Harness, period: str) -> None:
+    """Круг проверяющих 2: ответ «потрачено 9 734,74», а главная и аналитика — 6 784,74: личный доход считался тратой.
+    Одно слово — одно число: то же, что в отчёте о тратах; строки ответа сходятся с итогом."""
+    r = await h.run("analyze_cashflow", period=period)
+    view = r.view  # type: ignore[attr-defined]
+    total = raw(h, r, "Потрачено")
+    d1, d2 = (date(int(x[6:]), int(x[3:5]), int(x[:2])) for x in view.period_text.split("–"))
+    rows = await h.inner.list_transactions("acc_main_byn", d1, d2, limit=1000)
+    mine = sum((x.amount for x in rows if x.direction == "debit" and x.spending != "transfer"), D("0"))
+    assert total == mine > 0, (period, total, mine)
+    by_id = {f.id: f for f in h.facts.facts}
+    assert sum((D(by_id[i].raw) for i in view.table_fact_ids), D("0")) == total
+    assert "Личный доход" not in " ".join(r.summary_lines)
 
 
 async def test_forecast_is_not_counted_further_than_a_year(h: Harness) -> None:

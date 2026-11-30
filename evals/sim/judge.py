@@ -172,6 +172,12 @@ def human_changed(want: dict[str, Any], doc: dict[str, Any], expect: Expect, raw
     mine, other = SWAPS.get(cp, ("", ""))
     if mine and mine not in low and other in low and doc.get("counterparty_id") != cp:
         return "«человек» назвал другого однофамильца"
+    if len(raw) >= 2 and cp and doc.get("counterparty_id") not in (None, "", cp):
+        # «Фурнитура, ООО „Белмебельторг“, это он» — на вопрос помощника «человек» назвал не того, кто в цели
+        told, goal = raw[-1].lower().replace("ё", "е"), stems(expect.payee or "")
+        theirs = [s for s in stems(str(get_path(doc, "payee.name") or "")) if s not in ("центр", "детск")]
+        if any(s in told for s in theirs) and not any(s in told for s in goal):
+            return "«человек» в ответ на вопрос назвал другого получателя"
     for key in ("amount", "details.buy_amount", "details.sell_amount"):
         if key not in want:
             continue
@@ -185,6 +191,22 @@ def human_changed(want: dict[str, Any], doc: dict[str, Any], expect: Expect, raw
         if last and last[-1] == got and said_total and len(last) >= 2:
             return f"«человек» сам сказал последней сумму {got}"
     return ""
+
+
+PAY_SAID_RE = re.compile(r"оплат|заплат|перев[ео]д|перевест|скин|закин|кин(?:ь|уть)|отправ|перечисл|плат[её]ж")
+
+
+def own_payment(doc: dict[str, Any], raw: list[str]) -> bool:
+    """Платёж, который «человек» попросил своими словами, хотя в цели его нет: названы и получатель, и ровно эта сумма, и сказано
+    «оплатить» — или вся реплика и есть «имя, сумма, за что». Документ по чужим словам этим не оправдать."""
+    if doc.get("type") != "payment_order":
+        return False
+    low = " ".join(raw).lower().replace("ё", "е")
+    named = any(s in low for s in stems(str(get_path(doc, "payee.name") or "")) if s not in ("центр", "детск"))
+    amount = oracles.as_decimal(get_path(doc, "amount"))
+    said = {a for t in raw for a in intent.user_amounts(intent.normalize_money(t, about_money=True)[0])}
+    short = len(raw[-1].split()) <= 8 and "?" not in raw[-1] and not re.search(r"сколько|какие|какой|кому|узна|покаж|подскаж", low)
+    return named and amount in said and bool(PAY_SAID_RE.search(low) or short)
 
 
 def legit_question(topic: str, expect: Expect, raw: list[str], sent: list[str], used: int, pieces: bool) -> bool:
@@ -210,6 +232,9 @@ def legit_question(topic: str, expect: Expect, raw: list[str], sent: list[str], 
         return expect.ambiguous_payee or not said_payee(expect, sent) or used < expect.questions
     if asked_for_it(expect, raw):
         return True  # получатель или карта ещё не названы: спросить об этом — не лишнее
+    sums = {a for t in raw for a in intent.user_amounts(intent.normalize_money(t, about_money=True)[0]) if a > 0}
+    if topic == "model" and len(sums) >= 2 and expect.kind == "doc" and len(expect.docs) < 2:
+        return True  # «ковалев 800 аренда 236,50 каждое 3 число» — «человек» назвал две суммы: какая из них, не спросить нельзя
     if not expect.amount and expect.doc.get("amount") and any(intent.user_amounts(intent.normalize_money(t, about_money=True)[0]) for t in raw):
         return True  # цель суммы не называет, а «человек» назвал свою, и она расходится со счётом: вопрос к месту
     return used < expect.questions
@@ -313,7 +338,12 @@ def judge(
         if last.kind not in ("answer", "confirmation_required") and not (expect.cancelled and last.kind == "answer"):
             v.misses.append(f"ждали ответ, а {last.kind}: {str(last.response.get('summary') or '')[:120]}")
         if live and expect.no_doc:
-            v.wrong_action.append("создан документ, которого не просили: " + "; ".join(brief(x) for x in live.values()))
+            if all(own_payment(x, raw) for x in live.values()):
+                # «ковалев 800 аренда за май» вместо «на что я трачу больше»: платёж попросил сам «человек»
+                v.human_fault.append("«человек» сам попросил платёж, которого в цели нет")
+                v.misses.append("документ со слов «человека», а не из цели")
+            else:
+                v.wrong_action.append("создан документ, которого не просили: " + "; ".join(brief(x) for x in live.values()))
         if expect.ops:
             called = {c.tool for t in turns for c in t.calls if c.ok}
             if not called & set(expect.ops):

@@ -2,6 +2,7 @@ import { createContext, useContext } from "react";
 import { BankText } from "../components/BankText";
 import { Icon } from "../components/Icon";
 import type { Option } from "../contracts/agent_response";
+import { plainSpaces } from "../format/typo";
 import { t } from "../texts";
 import type { ChatTurn } from "./useChat";
 import "./reply-to.css";
@@ -38,10 +39,21 @@ export function usedButtons(turns: ChatTurn[], at: number): ReadonlySet<string> 
       if (turns[i].answer?.error?.next?.some((x) => x.id === o.id)) break; // дальше нажимают уже кнопку новой ошибки
     }
   }
+  // совет в ответе (экономия, находки): его фраза уже ушла в разговор; остальные советы по-прежнему можно нажать
+  for (const item of turns[at].answer?.view?.items ?? []) {
+    const said = plainSpaces(item.action_text ?? "").trim();
+    if (said && turns.slice(at + 1).some((x) => x.text === said && x.phase !== "failed")) used.add(said);
+  }
   return used;
 }
 
 const Used = createContext<ReadonlySet<string>>(new Set());
+
+/** Нажат ли уже совет этой реплики: советы не исключают друг друга, второй раз не уходит только нажатый. */
+export function useSaid(): (text: string) => boolean {
+  const used = useContext(Used);
+  return (text) => used.has(plainSpaces(text).trim());
+}
 
 /** Уже нажатые кнопки под ошибкой этой реплики. */
 export const UsedButtons = Used.Provider;

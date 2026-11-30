@@ -1,9 +1,11 @@
 import type { AgentResponse } from "../contracts/agent_response";
 import { BankText } from "../components/BankText";
 import { Icon } from "../components/Icon";
+import { useNarrow } from "../components/useNarrow";
 import { humanFormula } from "../format/formula";
 import { usePanel } from "../service/ServicePanel";
 import { hasText, t } from "../texts";
+import { assistantName, useFace } from "../v4/face";
 import { ChecksList } from "./Answer";
 
 export type WhyLevel = "short" | "steps";
@@ -16,7 +18,9 @@ const NUMERIC = new Set(["money", "date", "count", "rate", "percent"]);
  */
 export function WhyLine({ answer, level, onLevel }: { answer: AgentResponse; level: WhyLevel; onLevel: (l: WhyLevel) => void }) {
   const { panel, open, close } = usePanel();
+  const seen = t("v6.seen_by", { name: assistantName(useFace().id) });
   const modelOpen = panel?.kind === "model" && panel.traceId === answer.trace_id;
+  const narrow = useNarrow();
   return (
     <div className="why" role="group" aria-label={t("why.title")}>
       <button type="button" className="why__link" aria-label={t("why.title")} aria-expanded={level === "steps"} onClick={() => onLevel(level === "steps" ? "short" : "steps")}>
@@ -27,11 +31,32 @@ export function WhyLine({ answer, level, onLevel }: { answer: AgentResponse; lev
         <Icon name="table" size={18} />
         <WhyLabel full={t("journal.title")} short={t("why.short.journal")} />
       </button>
-      <button type="button" className="why__link" aria-label={t("why.model_toggle")} aria-pressed={modelOpen} onClick={() => (modelOpen ? close() : open({ kind: "model", traceId: answer.trace_id }))}>
-        <Icon name="shield" size={18} />
-        <WhyLabel full={t("why.model_toggle")} short={t("why.short.model")} />
-      </button>
+      {narrow ? null : (
+        <button type="button" className="why__link" aria-label={seen} aria-pressed={modelOpen} onClick={() => (modelOpen ? close() : open({ kind: "model", traceId: answer.trace_id }))}>
+          <Icon name="shield" size={18} />
+          <WhyLabel full={seen} short={seen} />
+        </button>
+      )}
     </div>
+  );
+}
+
+/** Строка «Что видел Писарь» в листе «Почему так?» на телефоне: под ответом ей тесно, а по смыслу она — часть объяснения. */
+export function SeenLink({ answer, onGo }: { answer: AgentResponse; onGo: () => void }) {
+  const { open } = usePanel();
+  const seen = t("v6.seen_by", { name: assistantName(useFace().id) });
+  return (
+    <button
+      type="button"
+      className="sheet__go"
+      onClick={() => {
+        onGo();
+        open({ kind: "model", traceId: answer.trace_id });
+      }}
+    >
+      {seen}
+      <Icon name="chevron-right" size={18} />
+    </button>
   );
 }
 
@@ -51,6 +76,7 @@ const SOURCE_WORDS = { bank: "route.sources.bank", policy: "route.sources.policy
 
 /** «Шаги и проверки»: что я понял (допущения с «Не так»), что проверил, откуда цифры. Шаги — маршрут выше. */
 export function WhyDetails({ answer, onNotSo }: { answer: AgentResponse; onNotSo: (text: string) => void }) {
+  const narrow = useNarrow();
   const assumptions = answer.assumptions ?? [];
   const facts = answer.facts ?? [];
   const reasonKey = answer.summary_reason && answer.summary_reason !== "no_model" ? `why.summary_reasons.${answer.summary_reason}` : "";
@@ -68,8 +94,8 @@ export function WhyDetails({ answer, onNotSo }: { answer: AgentResponse; onNotSo
             {assumptions.map((a, i) => (
               <li key={i}>
                 <BankText value={a.text} />{" "}
-                <button type="button" className="button--link" onClick={() => onNotSo(t("why.not_so_prefill", { text: a.text }))}>
-                  {t("why.not_so")}
+                <button type="button" className="button--link why-details__not-so" onClick={() => onNotSo(t("why.not_so_prefill", { text: a.text }))}>
+                  {narrow && a.kind === "account" ? t("v6.other_account") : t("why.not_so")}
                 </button>
               </li>
             ))}
@@ -96,7 +122,7 @@ export function WhyDetails({ answer, onNotSo }: { answer: AgentResponse; onNotSo
                     {f.value}
                     {f.unit ? ` ${f.unit}` : ""}
                   </td>
-                  <td className="why-details__source">
+                  <td className="why-details__source" data-formula={f.formula ? "true" : undefined}>
                     {t(SOURCE_WORDS[f.source ?? "bank"])}
                     {f.formula ? `: ${humanFormula(f.formula, facts)}` : ""}
                   </td>

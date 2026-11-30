@@ -4,10 +4,12 @@ import type { AgentResponse, Fact } from "../contracts/agent_response";
 import { isBankFileUrl, saveBlob } from "../api/money";
 import { BankText } from "../components/BankText";
 import { Icon } from "../components/Icon";
+import { useNarrow } from "../components/useNarrow";
 import { hasText, t } from "../texts";
 import { BarList, type BarRow } from "../money/charts";
 import { useSession } from "../session/SessionProvider";
 import type { CategoryKey } from "../format/category";
+import { useSaid } from "./replyTo";
 
 type View = NonNullable<AgentResponse["view"]>;
 
@@ -29,8 +31,13 @@ export function isRichView(view: AgentResponse["view"]): view is View {
 export function MoneyView({ answer, activeFact, onFact, onAsk, disabled }: { answer: AgentResponse; activeFact: string | null; onFact: (id: string | null) => void; onAsk?: (text: string) => void; disabled?: boolean }) {
   const { api, session } = useSession();
   const [fileState, setFileState] = useState<{ busy: string | null; error: boolean }>({ busy: null, error: false });
+  const said = useSaid();
+  const narrow = useNarrow();
   const view = answer.view;
   if (!isRichView(view)) return null;
+  // на телефоне продолжение списка — в листе ответа («Показать всё»): строками под ним список рвался посередине
+  const more = narrow ? [] : (view.more_text ?? []);
+  if (narrow && !(view.chart || view.items?.length || view.files?.length || view.link_url || view.note_text)) return null;
   const facts = new Map((answer.facts ?? []).map((f) => [f.id, f]));
 
   const rows: BarRow[] = (view.chart?.bars ?? []).flatMap((b) => {
@@ -114,7 +121,7 @@ export function MoneyView({ answer, activeFact, onFact, onAsk, disabled }: { ans
                   </details>
                 ) : null}
                 {item.action_label && item.action_text && onAsk ? (
-                  <button type="button" className="button button--secondary button--sm" disabled={disabled} onClick={() => onAsk(item.action_text ?? "")}>
+                  <button type="button" className="button button--secondary button--sm" disabled={disabled || said(item.action_text)} onClick={() => onAsk(item.action_text ?? "")}>
                     {item.action_label}
                   </button>
                 ) : null}
@@ -124,9 +131,9 @@ export function MoneyView({ answer, activeFact, onFact, onAsk, disabled }: { ans
         </ul>
       ) : null}
 
-      {view.more_text?.length ? (
+      {more.length ? (
         <ul className="money-view__list">
-          {view.more_text.map((line, i) => (
+          {more.map((line, i) => (
             <li key={i}>
               <BankText value={line} />
             </li>
