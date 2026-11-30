@@ -43,7 +43,7 @@ test("новый вид: главный экран, ответ-чтение, к�
 
   // Шаги раскрываются по нажатию на строку хода работы.
   await turn.locator("button.proc").click();
-  await expect(turn.getByRole("list", { name: "План" })).toContainText("Остаток и комиссия");
+  await expect(page.getByRole("list", { name: "План" }).first()).toContainText("Остаток и комиссия");
   await snap(page, info, "06-steps", FOLDER);
 });
 

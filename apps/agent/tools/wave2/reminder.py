@@ -17,7 +17,7 @@ from pydantic import Field
 
 from apps.agent import texts
 from apps.agent.tools.context import OpContext, OpResult
-from apps.agent.tools.periods import MONTH_STEMS
+from apps.agent.tools.periods import BY_MONTH_STEMS, MONTH_STEMS
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
     bad_input,
@@ -106,6 +106,11 @@ def parse_when(phrase: str | None, today: date) -> date | None:
             except ValueError:
                 return None
             return when if when >= today else date(today.year + 1, i, when.day)
+    for i, stem in enumerate(BY_MONTH_STEMS, start=1):
+        m = re.search(r"(\d{1,2})\s*(?:-?(?:га|го)\s+)?" + stem + r"[а-я]*", low)
+        if m and 1 <= int(m.group(1)) <= 28:  # «на 5 снежня»
+            when = date(today.year, i, int(m.group(1)))
+            return when if when >= today else date(today.year + 1, i, when.day)
     m = DAY_ONLY_RE.search(low)
     if m and 1 <= int(m.group(1)) <= 28:
         # «25-го», «5 числа» — ближайшее такое число после сегодняшнего
@@ -118,7 +123,7 @@ def parse_when(phrase: str | None, today: date) -> date | None:
 DAY_ONLY_RE = re.compile(
     r"(?<![\d.,])(\d{1,2})(?:\s*-?\s*(?:го|ого|му|ому|га)|\s+числа)(?![а-я])(?!\s+(?:" + "|".join(MONTH_STEMS) + r"))"
 )
-REMIND_PART_RE = re.compile(r"напомн|нагада|напамин|не\s+забы|дай\s+знать|напоминани|маякн|пни\s+меня")
+REMIND_PART_RE = re.compile(r"напомн|нагада|напамин|напамін|не\s+забы|дай\s+знать|напоминани|маякн|пни\s+меня")
 BEFORE_DUE_RE = re.compile(r"(?<![а-я])за\s+(?:\S+\s+){0,2}?(?:дн\w*|день|дзень|дзен\w*|недел\w*|тыдз\w*|сутки)")
 
 
@@ -244,5 +249,5 @@ OPERATION = Operation(
     section="service",
     wave=3,
     example="Напомни за три дня до налога",
-    intent=r"напомни(?!л)|напомнить|нагадай|пни\s+меня|напоминани",
+    intent=r"напомни(?!л)|напомнить|нагадай|пни\s+меня|напоминани|напамина",
 )

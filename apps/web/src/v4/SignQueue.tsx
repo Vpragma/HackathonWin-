@@ -4,7 +4,6 @@ import { orderName } from "../bankb/docs";
 import { BankText } from "../components/BankText";
 import { awaitingHuman } from "../components/BankRail";
 import { docTitle } from "../components/docTitle";
-import { Icon } from "../components/Icon";
 import { Money } from "../components/Money";
 import type { Document } from "../contracts/bank";
 import { formatDate } from "../format/date";
@@ -12,6 +11,7 @@ import { useShell } from "../shell/ShellContext";
 import { SignatureCard } from "../sign/SignatureCard";
 import { t } from "../texts";
 import { Art } from "./Art";
+import { Duo, duoOf } from "./Duo";
 import { kindIcon, payeeShort } from "./PaymentsScreen";
 
 /**
@@ -38,8 +38,8 @@ export function SignQueue() {
   const row = (d: Document) => (
     <li key={d.id}>
       <button type="button" className="row4" aria-current={d.id === current?.id ? "true" : undefined} onClick={() => open(d.id)}>
-        <span className="row4__icon">
-          <Icon name={d.fraud_hold ? "alert" : kindIcon(d)} size={22} />
+        <span className="row4__icon" data-hold={d.fraud_hold ? "true" : undefined}>
+          <Duo name={duoOf(d.fraud_hold ? "alert" : kindIcon(d))} size={22} />
         </span>
         <span className="row4__text">
           <span className="row4__title">
@@ -74,7 +74,7 @@ export function SignQueue() {
   // одна и та же карточка до и после подписи: она переезжает над списком, а не открывается заново
   const card = opened ? (
     <div key={`card-${opened}`} className="page4__card">
-      <SignatureCard documentId={opened} documentNumber={current?.number} onBankChanged={bankChanged} onAsk={ask} />
+      <SignatureCard documentId={opened} documentNumber={current?.number} onBankChanged={bankChanged} onAsk={ask} dense />
       {!done ? null : rows[0] ? (
         <button type="button" className="button button--secondary button--wide" onClick={() => open(rows[0].id)}>
           {t("v4.sign_next", { title: docTitle(rows[0]) })}

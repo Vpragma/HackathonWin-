@@ -96,8 +96,8 @@ describe("что спросить дальше", () => {
 
   it("подсказки — по виду ответа; только что спрошенного среди них нет", () => {
     const pending = { document_id: "doc_57", document_number: "57", fingerprint: "fp", card_url: "/documents/doc_57", confirmation: "code" } as AgentResponse["pending_action"];
-    expect(nextReplies(turn({ pending_action: pending }, "done", "Заплати Ковалёву 800"))).toContain("Сколько у меня денег?");
-    expect(nextReplies(turn({ pending_action: pending }))).not.toContain("Сколько у меня денег?");
+    expect(nextReplies(turn({ pending_action: pending }, "done", "Заплати Ковалёву 800"))).toContain("Что нового за день?");
+    expect(nextReplies(turn({ pending_action: pending }, "done", "Что нового за день?"))).not.toContain("Что нового за день?");
     expect(nextReplies(turn({ pending_action: pending, fraud: { level: 2, signals: [], pause_s: 60 } }, "done", "Переведи на безопасный счёт"))).toContain("Позови человека");
     expect(nextReplies(turn({}))).toContain("Как мне сэкономить?");
   });

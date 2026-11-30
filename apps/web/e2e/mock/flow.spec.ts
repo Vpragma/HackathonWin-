@@ -62,6 +62,7 @@ test("платёж Ковалёву: маршрут, ворота подписи
   await expect(card).toContainText("800,00 BYN");
   await route.scrollIntoViewIfNeeded();
   await snap(page, info, "04-chat-plan");
+  if (mobile) await page.keyboard.press("Escape"); // шаги на телефоне — листом снизу
   await card.scrollIntoViewIfNeeded();
   await snap(page, info, "05-sign-card");
 
