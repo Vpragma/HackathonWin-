@@ -135,6 +135,24 @@ async def credit(ctx: OpContext, amount: Decimal, term: str | None) -> OpResult:
     return result
 
 
+def _without_fee(ctx: OpContext, result: OpResult, name: str, account: str, amount: Decimal, available: Decimal,
+                 source: tuple[str, str | None]) -> OpResult:  # fmt: skip
+    """Банк комиссию заранее не называет: остаток считаем без неё и говорим об этом — нуля вместо комиссии не бывает."""
+    f_sum, ev = source
+    f_av = ctx.facts.money(texts.label("available_on", account=account), available, step=ctx.step_id, event=ev)
+    after = q(available - amount)
+    f_after = ctx.facts.money(texts.label("shortfall") if after < 0 else wlabel("after_payment"), abs(after),
+                              step=ctx.step_id, event=None, source="calc", derived_from=[f_av.id, f_sum],
+                              formula=f"{f_av.id} − {f_sum}")  # fmt: skip
+    result.fact_ids += [f_sum, f_av.id, f_after.id]
+    key = "whatif.payment_line_no_fee" if after >= 0 else "whatif.payment_short_no_fee"
+    line = wt(key, counterparty=name, amount=money(amount), after=money(abs(after)))
+    result.summary_lines = [line, wt("whatif.payment_offer")]
+    result.brief = line
+    result.data_for_model = {"amount": f"{amount:.2f}", "fee_note": texts.t("after_payment.fee_later")}
+    return result
+
+
 async def payment(ctx: OpContext, amount: Decimal, counterparty: str | None) -> OpResult:
     """«Сколько спишется, если заплатить Ковалёву 500»: сумма, комиссия и остаток — предпроверкой банка, без документа."""
     result = OpResult(summary_key="answer", keep_template=True)
@@ -152,6 +170,8 @@ async def payment(ctx: OpContext, amount: Decimal, counterparty: str | None) -> 
     except BankError as err:
         return bank_error_result(err, counterparty=cp.name)
     f_sum = ctx.facts.money(texts.label("amount"), amount, step=ctx.step_id, event=None, source="user")
+    if not pre.fee_known:
+        return _without_fee(ctx, result, cp.name, acc.title, amount, bal.available, (f_sum.id, ev_bal))
     f_fee = ctx.facts.money(texts.label("fee"), pre.fee, step=ctx.step_id, event=ev)
     f_av = ctx.facts.money(texts.label("available_on", account=acc.title), bal.available, step=ctx.step_id, event=ev_bal)
     total, after = q(amount + pre.fee), q(bal.available - amount - pre.fee)

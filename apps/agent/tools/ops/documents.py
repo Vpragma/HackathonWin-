@@ -15,11 +15,12 @@ from pydantic import Field
 from apps.agent import doc_words, texts
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.doc_number import by_number
 from apps.agent.tools.ops import cancel_target
 from apps.agent.tools.periods import resolve_period
 from apps.agent.tools.registry import Operation, OpInput
 from apps.common.agent_response import Assumption, Option, ResponseView, ViewFile, ViewItem
-from apps.common.bank import EDITABLE_STATUSES, BankError, BankErrorCode, DocStatus, Document
+from apps.common.bank import EDITABLE_STATUSES, BankError, BankErrorCode, DocStatus, Document, RejectReason
 from apps.common.money import format_date, format_money
 from apps.common.operations import RiskClass
 from apps.common.settings import WEB_PREFIX_BANK
@@ -87,6 +88,29 @@ def doc_row(doc: Document) -> dict:
 
 
 # документы, которые человек назовёт «платёж»: деньги уходят со счёта
+# Причина отказа словами, когда банк прислал только свой текст: текст банка — данные, человеку его не показываем, а
+# узнаём по нему причину из своего списка (requisite_problems).
+REJECT_WORDS: tuple[tuple[str, str], ...] = (
+    (r"сч[её]т\w*[^.]{0,40}закрыт|закрыт\w*[^.]{0,40}сч[её]т", "closed_account"),
+    (r"account[^.]{0,30}closed|closed[^.]{0,30}account", "closed_account"),
+    (r"контрольн\w+ (?:цифр|сумм|разряд|ключ)|checksum|check digit", "checksum"),
+    (r"унп", "unp_mismatch"),
+    (r"бик|bic\b|swift", "unknown_bic"),
+)
+
+
+def reject_detail(rr: RejectReason) -> str:
+    """Что именно не так: по коду причины (`details.reason`), а нет его — по словам банка. Не узнали — пусто: причина
+    общими словами уже сказана, лишнего не придумываем."""
+    reason = str((rr.details or {}).get("reason") or "")
+    known = texts.t_or(f"requisite_problems.{reason}", "") if reason else ""
+    if known or rr.code is not BankErrorCode.INVALID_REQUISITES:
+        return known
+    low = (rr.bank_message or "").lower()
+    key = next((k for rx, k in REJECT_WORDS if re.search(rx, low)), None)
+    return texts.t_or(f"requisite_problems.{key}", "") if key else ""
+
+
 PAYMENT_TYPES = {"payment_order", "budget_payment", "own_transfer", "salary", "payment_batch", "loan_repayment"}
 
 
@@ -135,6 +159,11 @@ async def _find_document(
     if number:
         clean = number.strip().lstrip("№").strip()
         docs, ev = await ctx.gw.tracked("list_documents", number=clean)
+        if not docs:
+            # номер у этого банка с буквами («ПП-4012»), а человек назвал цифры
+            docs, ev = await ctx.gw.tracked("list_documents", limit=100)
+            alike = by_number(docs, clean)
+            docs = [alike] if alike is not None else []
         return (docs[0], ev) if docs else None
     return None
 
@@ -219,12 +248,11 @@ def _describe(ctx: OpContext, doc: Document, ev: str | None, result: OpResult) -
         result.brief = texts.t("operations.get_document_status.brief_rejected", doc_number=doc.number, reason=reason)
         first = result.brief
         rr = doc.reject_reason
-        if rr.field:
+        detail = reject_detail(rr)
+        if detail:
             # причина уже в первой строке — к ней только подробность: что именно не так (t55ce). Одна строка с
             # «Деньги не списаны.», вторая — реквизиты сейчас и следующий шаг (_rejected_next): до двух строк
-            problem = texts.t_or(f"requisite_problems.{rr.details.get('reason')}", "") if rr.details else ""
-            if problem:
-                first = f"{first.rstrip('.')}: {problem.rstrip('.')}."
+            first = f"{first.rstrip('.')}: {detail.rstrip('.')}."
         result.summary_lines = [f"{first} {texts.t_or('doc_status.REJECTED.not_debited', 'Деньги не списаны.')}"]
     else:
         result.brief = texts.t(
@@ -460,9 +488,12 @@ async def _unsigned_for(ctx: OpContext, query: str) -> tuple[Document, str | Non
 
 
 async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult:
-    named = await cancel_target.resolve(ctx, args)  # что отменить, решают слова человека, а не догадка модели или кода
-    if isinstance(named, OpResult):
-        return named
+    target = await cancel_target.resolve(ctx, args)  # что отменить, решают слова человека, а не догадка модели или кода
+    if isinstance(target, OpResult):
+        return target
+    if target is not None and target.many:
+        return await _cancel_many(ctx, target)
+    named = (target.docs[0], target.event) if target is not None and target.docs else None
     amount = cancel_amount(ctx.session.message) if not args.document_id and named is None else None
     if amount is not None and (not args.number or Decimal(re.sub(r"\D", "", args.number) or "-1") == amount):
         # «удали черновик на 150»: 150 — сумма, а не номер документа (модель могла передать её как номер)
@@ -512,6 +543,8 @@ async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult
     doc, ev = found
     if doc.payee:
         ctx.labeler.register_counterparty(doc.payee.name, doc.payee.unp, doc.payee.iban)
+    if doc.id in ctx.session.cancelled:
+        return _already(doc.number)
     if doc.status not in EDITABLE_STATUSES:
         err = BankError(BankErrorCode.ALREADY_PROCESSED, details={"document_id": doc.id, "status": doc.status.value})
         result = OpResult(status="error", error=explain_bank_error(err, stage=_stage(doc), values=_named(doc)))
@@ -539,9 +572,61 @@ async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult
     if cancelled.amount is not None:
         ctx.facts.money(texts.label("doc_amount"), cancelled.amount, cancelled.currency, step=ctx.step_id, event=ev2)
     result.brief = texts.t("operations.cancel_document.brief", doc_number=cancelled.number)
-    result.summary_lines = [texts.t("summary.cancelled", doc_number=cancelled.number)]
+    refused = target is not None and target.refused
+    result.summary_lines = [texts.t("summary.refused" if refused else "summary.cancelled", doc_number=cancelled.number)]
     result.data_for_model = {"document": doc_row(cancelled)}
     ctx.session.last_document_id = cancelled.id
+    ctx.session.cancelled.append(cancelled.id)
+    return result
+
+
+def _already(*numbers: str) -> OpResult:
+    """Второй вызов об уже отменённом этим ходом: делать нечего, и ошибки нет."""
+    return OpResult(brief="; ".join(texts.t("operations.cancel_document.brief", doc_number=n) for n in numbers))
+
+
+async def _cancel_many(ctx: OpContext, target: cancel_target.Target) -> OpResult:
+    """«отмени 176 и 177», «оба», «все»: отменяется каждый названный, о каждом сказано — отменён или нельзя и почему."""
+    done: list[Document] = []
+    failed: list[str] = []
+    result = OpResult(summary_key="answer")
+    if target.docs and all(d.id in ctx.session.cancelled for d in target.docs):
+        return _already(*(d.number for d in target.docs))
+    for doc in target.docs:
+        if doc.id in ctx.session.cancelled:
+            continue
+        if doc.payee:
+            ctx.labeler.register_counterparty(doc.payee.name, doc.payee.unp, doc.payee.iban)
+        why = ""
+        if doc.status not in EDITABLE_STATUSES:
+            why = texts.t("summary.cancel_many.done", status=status_label(doc.status).lower())
+        else:
+            key = ctx.idempotency_key("cancel_document", {"document_id": doc.id})
+            try:
+                done.append(await ctx.gw.cancel_draft(doc.id, idempotency_key=key))
+                ctx.session.cancelled.append(doc.id)
+            except BankError as err:
+                late = err.code is BankErrorCode.ALREADY_PROCESSED
+                status = status_label(DocStatus.SIGNED).lower() if late else ""
+                why = texts.t("summary.cancel_many.done" if late else "summary.cancel_many.bank", status=status)
+        ev = ctx.gw.last_event_id
+        result.fact_ids.append(ctx.facts.text(texts.label("doc_number"), doc.number, step=ctx.step_id, event=ev).id)
+        if doc.amount is not None:
+            ctx.facts.money(texts.label("doc_amount"), doc.amount, doc.currency, step=ctx.step_id, event=ev)
+        if why:
+            failed.append(texts.t("summary.cancel_many.failed", document=f"№ {doc.number}", why=why))
+    for number in target.missing:
+        ctx.facts.text(texts.label("doc_number"), number, step=ctx.step_id, event=target.event)
+        failed.append(texts.t("summary.cancel_many.missing", number=number))
+    lines = []
+    if done:
+        ctx.facts.text(texts.label("cancelled_count"), str(len(done)), step=ctx.step_id, event=ctx.gw.last_event_id)
+        rows = "; ".join(cancel_target.row(d) for d in done)
+        lines.append(texts.t("summary.cancel_many.ok", count=str(len(done)), documents=rows))
+        ctx.session.last_document_id = done[-1].id
+    result.summary_lines = lines + ([" ".join(failed)] if failed else [])
+    result.brief = result.summary_lines[0] if result.summary_lines else ""
+    result.data_for_model = {"cancelled": [doc_row(d) for d in done], "not_cancelled": failed}
     return result
 
 

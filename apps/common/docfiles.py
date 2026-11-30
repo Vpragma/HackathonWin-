@@ -63,7 +63,18 @@ def filter_text(report: StatementReport) -> str:
         parts.append(f"сумма от {format_money(f.amount_min, report.currency)}")
     if f.amount_max is not None:
         parts.append(f"сумма до {format_money(f.amount_max, report.currency)}")
+    if f.category:
+        parts.append(f"категория «{CATEGORY_NAMES.get(f.category, f.category)}»")
     return "; ".join(parts)
+
+
+# Категории операций банка словами — для условия отбора в файле выписки
+CATEGORY_NAMES = {
+    "rent": "Аренда", "supplier": "Поставщики", "salary": "Выплаты сотрудникам", "tax": "Налоги",
+    "fszn": "Взносы в ФСЗН", "bank_fee": "Комиссии банка", "acquiring": "Поступления по эквайрингу",
+    "customer": "Оплата от клиентов", "own_transfer": "Переводы между своими счетами", "fx": "Конвертация",
+    "personal_income": "Личный доход", "deposit": "Депозит", "other": "Прочее",
+}  # fmt: skip
 
 
 def statement_csv(report: StatementReport) -> bytes:

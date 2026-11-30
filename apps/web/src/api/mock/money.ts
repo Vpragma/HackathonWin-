@@ -88,7 +88,8 @@ export function createMockMoneyApi(state: MockBankState): MoneyApi {
         .filter((x) => !q.word || searchMatch(q.word, x.counterparty_name, x.purpose))
         .filter((x) => !q.direction || x.direction === q.direction)
         .filter((x) => !q.amount || toKopecks(x.amount) === toKopecks(q.amount))
-        .filter((x) => !q.payee || x.counterparty_id === q.payee);
+        .filter((x) => !q.payee || x.counterparty_id === q.payee)
+        .filter((x) => !q.category || (x.category ?? "other") === q.category);
       const credit = sum(list.filter((x) => x.direction === "credit").map((x) => x.amount));
       const debit = sum(list.filter((x) => x.direction === "debit").map((x) => x.amount));
       const months = [...new Set(list.map((x) => x.booked_at.slice(0, 7)))].sort();
