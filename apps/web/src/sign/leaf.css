@@ -572,3 +572,9 @@
   :root[data-keyboard="true"] .app4:has(.code-entry) > .phone .phone__text { margin: 0; font-size: 0; line-height: 1; }
   :root[data-keyboard="true"] .app4:has(.code-entry) > .phone .phone__code { font-size: 1.25rem; }
 }
+@media (max-width: 1023px) {
+  /* дата стоит на месте знака в сетке шапки: знак под цифры не заходит — он у строки «Исполнит банк» */
+  .sign-card.leaf:not(.sign-card--done) .p7-net__thick { display: none; }
+  .sign-card.leaf:not(.sign-card--done) .fraud-stop__paper .p7-amount__n { --fs: min(44px, calc((100cqi - 44px) / var(--k))); }
+  .sign-card.leaf:not(.sign-card--done) .fraud-stop__paper .p7-amount { padding: 0 0 4px; }
+}
