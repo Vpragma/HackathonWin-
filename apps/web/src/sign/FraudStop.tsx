@@ -33,6 +33,7 @@ export function FraudStop({
   title,
   time,
   payee,
+  purpose,
   amount,
   currency,
   confirming = false,
@@ -50,6 +51,8 @@ export function FraudStop({
   time?: string | null;
   /** Кому и сколько — крупно, сразу под заголовком (круг 2: это было серой сноской внизу). */
   payee?: string | null;
+  /** За что — на листе компьютера: там между суммой и штампом есть место. */
+  purpose?: string | null;
   amount?: string | null;
   currency?: string;
   /** Открыт вопрос «Отменить?»: свои кнопки убраны, на их месте — ответы на него. */
@@ -115,50 +118,21 @@ export function FraudStop({
     );
 
   return (
-    <section className="fraud-stop" role="alert" aria-labelledby={titleId}>
+    <section className="fraud-stop" role="alert" aria-labelledby={titleId} data-asking={acts && asking ? "true" : undefined}>
+      {/* до кнопки — только кто остановил, что делать и почему (не больше пяти строк); лист, совет и признаки — под ней */}
       <div className="fraud-stop__say">
         <p className="fraud-stop__who">
           <PenMark size={24} />
           <span>{t("v7_sign.stopped", { ...words, doc_number: number })}</span>
         </p>
         <p className="fraud-stop__order">{order}</p>
-        <h4 className="fraud-stop__title" id={titleId}>
-          {t(payment ? "sign.fraud.title" : "sign.fraud.title_card")}
-        </h4>
         {codes.includes("safe_account") ? <p className="fraud-stop__lead">{t("v7_sign.bank_never")}</p> : fraud.scheme ? <p className="fraud-stop__lead">{fraud.scheme}</p> : null}
-        {fraud.advice ? <p className="fraud-stop__advice">{fraud.advice}</p> : null}
-        <ul className="fraud-stop__signals" aria-label={t("sign.fraud.signals")}>
-          {shown.map((s) => (
-            <li key={s.code}>{s.text}</li>
-          ))}
-        </ul>
-        {signals.length > shown.length ? (
-          <button type="button" className="fraud-stop__all" onClick={() => setAllSignals(true)}>
-            {t("v7_sign.more_signals", { count: String(signals.length - shown.length) })}
-          </button>
-        ) : null}
       </div>
-
-      <Paper plain state="stopped" className="fraud-stop__paper">
-        <PaperHead as="p" title={title} seed={number} />
-        <div className="fraud-stop__doc">
-          {amount ? <PaperAmount amount={amount} currency={currency} /> : null}
-          {payee ? (
-            <p className="lf-name fraud-stop__payee">
-              <BankText value={payee} />
-            </p>
-          ) : null}
-        </div>
-        <StopStamp word={t("v7_sign.stop_stamp")} line={[time, assistantName(face.id)].filter(Boolean).join(" · ")} />
-      </Paper>
 
       {acts && !asking ? (
         <div className="fraud-stop__actions">
           <button type="button" className="button button--primary button--danger" onClick={onCancel}>
             {t("actions.cancel_doc", words)}
-          </button>
-          <button type="button" className="button button--text fraud-stop__continue" onClick={() => setAsking(true)}>
-            {t("sign.fraud.continue")}
           </button>
         </div>
       ) : null}
@@ -178,6 +152,46 @@ export function FraudStop({
             </button>
           </div>
         </div>
+      ) : null}
+
+      <Paper plain state="stopped" className="fraud-stop__paper">
+        <PaperHead as="p" title={title} seed={number} />
+        <div className="fraud-stop__doc">
+          {amount ? <PaperAmount amount={amount} currency={currency} /> : null}
+          {payee ? (
+            <p className="lf-name fraud-stop__payee">
+              <BankText value={payee} />
+            </p>
+          ) : null}
+          {purpose ? (
+            <p className="fraud-stop__purpose">
+              <BankText value={purpose} />
+            </p>
+          ) : null}
+        </div>
+        <StopStamp word={t("v7_sign.stop_stamp")} line={[time, assistantName(face.id)].filter(Boolean).join(" · ")} />
+      </Paper>
+
+      <div className="fraud-stop__info">
+        <h4 className="fraud-stop__title" id={titleId}>
+          {t(payment ? "sign.fraud.title" : "sign.fraud.title_card")}
+        </h4>
+        {fraud.advice ? <p className="fraud-stop__advice">{fraud.advice}</p> : null}
+        <ul className="fraud-stop__signals" aria-label={t("sign.fraud.signals")}>
+          {shown.map((s) => (
+            <li key={s.code}>{s.text}</li>
+          ))}
+        </ul>
+        {signals.length > shown.length ? (
+          <button type="button" className="fraud-stop__all" onClick={() => setAllSignals(true)}>
+            {t("v7_sign.more_signals", { count: String(signals.length - shown.length) })}
+          </button>
+        ) : null}
+      </div>
+      {acts && !asking ? (
+        <button type="button" className="button button--text fraud-stop__continue" onClick={() => setAsking(true)}>
+          {t("sign.fraud.continue")}
+        </button>
       ) : null}
       {/* учебные оговорки — под значком «?», а не текстом на карточке (docs/17, шаг 5) */}
       <details className="fraud-stop__more">
