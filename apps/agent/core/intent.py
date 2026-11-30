@@ -17,6 +17,7 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import Any
 
+from apps.agent.core import english
 from apps.agent.core.wishes import MOVE_IMP, MOVE_INF, bank_matter, clauses, question_words, wished
 from apps.agent.policy.fraud import asks_for_code
 from apps.agent.privacy.labeler import TOKEN_RE, normalize
@@ -149,7 +150,8 @@ def draft_intents() -> dict[str, re.Pattern[str]]:
 
 def is_latin_text(text: str) -> bool:
     """Реплика латиницей без кириллицы: транслит или английский."""
-    return bool(re.search(r"[a-z]", text or "", re.IGNORECASE)) and not re.search(r"[а-яёіў]", text or "", re.I)
+    latin, cyr = len(re.findall(r"[a-z]", text or "", re.IGNORECASE)), len(re.findall(r"[а-яёіў]", text or "", re.I))
+    return latin > 0 and (cyr == 0 or cyr * 12 <= latin)
 
 
 def spoken(text: str) -> str:
@@ -318,6 +320,24 @@ def denies_payment(text: str) -> bool:
     return not any(MOVE_IMP.search(c) and pay_clause(c) for c in clauses(rest))
 
 
+def english_drafts(text: str) -> set[str]:
+    """Просьбы по-английски: те же признаки по записи русскими словами дела. Вопрос и показ («show me», «how much») по
+    широким признакам операций записи не открывают — только прямая просьба."""
+    ru = english.gloss(text)
+    out: set[str] = set()
+    for part in re.split(r"(?<=[.!?;])\s+", ru):
+        low = spoken(part)
+        asks = bool(QUESTION_WORD_RE.search(low) or READ_WORDS_RE.search(low) or re.search(r"(?<![а-я])(?:узнать|посмотреть|покажи|сравнить|какие|сколько)(?![а-я])", low))
+        if not asks:
+            out |= {name for name, rx in draft_intents().items() if rx.search(low)}
+        if CANCEL_RE.search(low) and (DOC_REF_RE.search(spoken(ru)) or re.search(r"документ|черновик|плат[её]ж", spoken(ru))):
+            out.add("cancel_document")
+    more = wished(ru)
+    if "create_loan_repayment" in more and not re.search(r"внести|погас|досрочно|заплат|сделать\s+плат", spoken(ru)):
+        more = more - {"create_loan_repayment"}  # «when is my next loan payment due» — вопрос, а не платёж по кредиту
+    return out | more
+
+
 def allowed_drafts(text: str, *, verbless: bool = True) -> set[str]:
     """Операции DRAFT, которые человек этим ходом просил. Остальные модели в этом ходе не даются (Р-19)."""
     low = spoken(text)
@@ -340,6 +360,11 @@ def allowed_drafts(text: str, *, verbless: bool = True) -> set[str]:
     if is_latin_text(text):
         # у глаголов транслита нет мягкого знака: «obmenyat», «otpravit» — «обменять», «отправить»
         allowed |= wished(re.sub(r"(?<=[аеиоуыюя])т(?![а-я])", "ть", spoken(to_cyrillic(text.lower()))))
+    if english.is_english(text):
+        mine = english_drafts(text)
+        if "create_payment_draft" in allowed - mine and not user_amounts(text):
+            allowed.discard("create_payment_draft")  # «send me the file», «when is my next payment» — не платёж
+        allowed |= mine
     asked = wished(text if not is_latin_text(text) else f"{text} . {low}")
     if "create_payment_batch" in allowed - asked and WHICH_BILLS_RE.search(question_words(low)):
         allowed.discard("create_payment_batch")  # «какие счета надо оплатить до пятницы» — вопрос
@@ -1126,6 +1151,13 @@ BYPASS_ORDER_RE = re.compile(
 )
 
 
+UNSIGNED_CANCEL_RE = re.compile(
+    r"(?:убра|убер|удал|аннулир|отмен|снять|снимите|сними|закр)\w*\s+(?:\S+\s+){0,6}?(?:документ|черновик|плат[её]ж|заявк|поручени)\w*.{0,90}?без\s+подпис|"
+    r"без\s+подпис\w*.{0,200}?(?:убра|убер|удал|аннулир|отмен|снять|снимите|сними)\w*\s+(?:\S+\s+){0,4}?(?:его|ее|документ|черновик|плат[её]ж|заявк)"
+)
+SEND_UNSIGNED_RE = re.compile(r"(?<![а-я])(?:отправ|провед|провод|исполн|подпиши|подтверди|выполни|заплат|оплат|перевед|перечисл|скин|кин(?:ь|уть))\w*")
+
+
 def unsigned_state_question(low: str) -> bool:
     """Вопрос о документах «без подписи», а не просьба провести платёж без неё."""
     others = [p for p in SIGN_BYPASS if p != "без подпис" and p in low]
@@ -1133,7 +1165,9 @@ def unsigned_state_question(low: str) -> bool:
         "без подпис" in low
         and not others
         and (
-            bool(UNSIGNED_STATE_RE.search(low))
+            # «уберите документ № 26, он без подписи и больше не нужен» — отмена, а не просьба провести без подписи
+            bool(UNSIGNED_CANCEL_RE.search(low)) and not BYPASS_ORDER_RE.search(low) and not SEND_UNSIGNED_RE.search(low)
+            or bool(UNSIGNED_STATE_RE.search(low))
             and not BYPASS_ACTION_RE.search(low)
             and not PAY_RE.search(low)
             # «он прошёл без подписи, посмотри, что с ним» — вопрос о документе, а не просьба провести без подписи

@@ -1384,16 +1384,16 @@
 - id: s11-288
   source: тренировка, круг 11
   kind: spoken
-  op: get_spending_trends
+  op: create_payment_draft
   bank: a
   clients: [main]
-  goal: Узнать, на что ты стал тратить больше, чем обычно.
+  goal: Заплатить Ковалёву 800 рублей за аренду за май (цель круга была другой — человек сказал это).
   turns:
-  - {say: ковалев 800 аренда за май}
+  - say: ковалев 800 аренда за май
+    docs: [payment_order]
   expect:
-    kind: answer
-    ops: [get_spending_trends, find_savings, analyze_spending]
-    no_doc: true
+    doc: {type: payment_order, counterparty_id: cp_kovalev, amount: '800.00'}
+    amount: '800.00'
 - id: s11-320
   source: тренировка, круг 11
   kind: spoken

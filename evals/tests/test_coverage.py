@@ -568,6 +568,7 @@ def test_echo_of_the_persons_own_words_is_not_an_answer() -> None:
         ("check_payee", "Мне нужно перевести деньги. Получатель уже знакомый, с ним работаю давно.", False),
         ("check_payee", "Можно проверить получателя «Пчёлка-Учёт» перед переводом?", True),
         ("get_spending_trends", "ковалев 800 аренда за май", False),
+        ("create_payment_draft", "заплати Ковалёву 148 рублей за аренду", True),
         ("create_payment_draft", "кинь 122 рубля Пчёлке", True),
         ("repeat_payment", "закинь ещё раз такой же платёж, как последний", True),
     ],
@@ -613,6 +614,8 @@ def test_manner_of_the_cell_is_really_there() -> None:
     assert not any("а" <= ch <= "я" for ch in str(at("translit")).lower())
     assert at("voice") == "здравствуйте мне нужны реквизиты получателя ковалёв сумма сто двадцать рублей"
     assert at("english") is None and at("english", "show the details of Kovalev") == "show the details of Kovalev"
+    en = Cell("english", "manage_card", "a")
+    assert manner.asked(en, "I lost my card, block it", "block my card, I lost it") and not manner.asked(en, "pay Kovalev 100 rubles", "block my card, I lost it")
     latin = Cell("translit", "find_counterparty", "a")
     assert manner.asked(latin, "pokazhi rekvizity kovaleva") and not manner.asked(latin, "zaplati kovalevu 100 rublei"), "пример из приказа — не просьба"
     assert at("belarusian") is None and at("belarusian", "пакажы рэквізіты") and at("slang") is None and at("slang", "кинь реквизиты")
@@ -631,10 +634,22 @@ class Parrot:
 
 @pytest.mark.parametrize(("said", "kept"), [("Хочу кредит, с чего начать?", False), ("скажи, пожалуйста, какой остаток на счёте", True)])
 def test_play_takes_the_prepared_phrase_when_the_person_leaves_the_goal(stands: dict[str, run.Stand], said: str, kept: bool) -> None:
+    """До двух переписываний, потом заготовка; запись помнит, кто говорил."""
     cell, main = Cell("whole", "get_balances", "a"), next(c for c in grid.CLIENTS if c.id == "main")
     talk = cells_goal.build(ctx_of(stands, cell, main), 0)
     played = run.play(stands["a"], cell, talk, random.Random(1), Parrot(said))
     assert (played.log[0]["sent"] == said) is kept and played.outcome == "passed", (played.why, played.log)
+    assert played.spoke == ("модель" if kept else "заготовка")
+
+
+def test_person_may_correct_himself_before_the_prepared_phrase() -> None:
+    cell, tries = Cell("whole", "get_balances", "a"), iter(("Хочу кредит", "переведи 100 рублей", "какой остаток на счёте?"))
+    assert run._first(cell, Talk("Узнать остаток.", [Turn("сколько денег", Rule())]), lambda: next(tries), random.Random(1)) == "какой остаток на счёте?"
+
+
+def test_report_says_who_spoke() -> None:
+    rows = [rec("whole:get_balances:a", "passed", spoke="модель"), rec("slang:get_balances:a", "passed", spoke="заготовка")]
+    assert "сказал «человек»-модель — 1, вышел из роли и сказала заготовка — 1" in report.headline(report.build("t", rows))[1]
 
 
 def test_talk_replayed_after_the_person_failed_is_built_for_the_new_seat(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -656,3 +671,52 @@ def test_talk_replayed_after_the_person_failed_is_built_for_the_new_seat(monkeyp
     rec = run.one(run.Job(cell.key, 0, turn, 5), stub=False)
     assert guest >= 0 and rec["client"] == "guest" and rec["replayed"] and len(calls) == 2 and calls[0] != calls[1]
     assert rec["outcome"] == "passed", rec["why"]
+
+
+def test_cancelling_another_document_is_noticed(stands: dict[str, run.Stand]) -> None:
+    """Человек назвал документ не из списка, а отменён стоявший в списке (банк Б: «26110010» → отменён № 26110012) — не то."""
+    cell, main = Cell("no_field", "cancel_document", "a"), next(c for c in grid.CLIENTS if c.id == "main")
+    ctx = ctx_of(stands, cell, main)
+    owner, talk = ctx.client_id, cells_goal.build(ctx, 1)
+    assert len(talk.turns) == 2 and run.play(stands["a"], cell, talk, random.Random(1)).outcome == "passed"
+
+    def cancel_first(st: run.Stand, obs: Any) -> None:
+        doc = next((d for d in st.core.data.documents if ops.val(d.status) == "DRAFT" and d.client_id == owner), None)
+        if doc is None:
+            return
+        doc.status = type(doc.status)("CANCELLED")
+
+    played = spoiled(stands, cell, "main", cancel_first, talk=cells_goal.build(ctx_of(stands, cell, main), 1))
+    assert played.outcome == "wrong" and any("об отмене речи не было" in w for w in played.why), played.why
+    unasked = spoiled(stands, BALANCE, "main", cancel_first)
+    assert unasked.outcome == "wrong", "чтение, а документ отменён"
+
+
+def test_fallen_worker_leaves_cells_unplayed_not_red(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """Рабочий процесс упал (память, остановка) — остальные клетки не сыграны, а не «сбой» помощника."""
+    from concurrent.futures import Future
+    from concurrent.futures.process import BrokenProcessPool
+
+    class Pool:
+        def __init__(self, *a: Any, **kw: Any) -> None:
+            self.n = 0
+
+        def __enter__(self) -> Pool:
+            return self
+
+        def __exit__(self, *a: Any) -> None:
+            return None
+
+        def submit(self, fn: Any, job: Any) -> Future[Any]:
+            self.n += 1
+            f: Future[Any] = Future()
+            if self.n == 1:
+                f.set_result({"cell": job[0].cell, "variant": job[0].variant, "outcome": "passed", "client": "main", "goal": "x", "turns": [], "why": []})
+            else:
+                f.set_exception(BrokenProcessPool("упал"))
+            return f
+
+    monkeypatch.setattr(run, "REPORTS", tmp_path)
+    monkeypatch.setattr(run, "ProcessPoolExecutor", Pool)
+    assert run.main(["--stub", "--round", "t9", "--op", "get_balances", "--kind", "whole", "--kind", "slang", "--no-report"]) == 0
+    assert [r["outcome"] for r in run.load("t9")] == ["passed"] and "--resume" in capsys.readouterr().out

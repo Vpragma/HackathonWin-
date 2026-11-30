@@ -279,3 +279,25 @@ def test_order_with_a_question_is_still_an_order(said: str) -> None:
     from apps.agent.core import intent
 
     assert "create_fx_order" in intent.allowed_drafts(said)
+
+
+@pytest.mark.parametrize("said", ["лимит на карте 2000 поставь", "поставь лимит по карте 2000", "закажи справку"])
+def test_another_request_is_not_the_purpose(tmp_path: Path, said: str) -> None:
+    """Круг проверяющих 2, п. 77: просьба про лимит карты стала назначением платежа на 2 000,00."""
+    from apps.agent.core import answers
+
+    assert answers.other_deed(said, "create_payment_draft")
+    s = make_service(tmp_path)
+    with s.client:
+        one = purpose_asked(s)
+        before = {d.id for d in s.documents().values()}
+        s.chat(said, session_id=one["session_id"])
+        new = [d for d in s.documents().values() if d.id not in before]
+        assert all(d.type != "payment_order" for d in new), [(d.type, d.fields) for d in new]
+
+
+@pytest.mark.parametrize("said", ["за справку", "оплата по кредиту", "за аренду карты водителя", "взносы за ноябрь"])
+def test_purpose_words_are_still_the_purpose(said: str) -> None:
+    from apps.agent.core import answers
+
+    assert not answers.other_deed(said, "create_payment_draft")

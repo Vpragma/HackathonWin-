@@ -230,7 +230,7 @@ describe("карточка подписи: строки документов «�
 
   it("справка: вид, язык и дата; заявка на карту и пакет — название от банка", () => {
     const cert = detailRows(doc({ type: "request", details: { kind: "certificate_balance", language: "en", as_of: "2026-11-25", fee: "5.00" } }));
-    expect(cert.map((r) => r[1])).toEqual(["Об остатке на счёте", "Английский", "25.11.2026"]);
+    expect(cert.map((r) => r[1].replace(/ /g, " "))).toEqual(["Об остатке на счёте", "25.11.2026", "Английский", "5,00 BYN"]);
     expect(detailRows(doc({ type: "request", details: { kind: "card_order", product_id: "cardp_trip", title: "Бизнес-карта «Поездки»" } }))[0][1]).toBe("Бизнес-карта «Поездки»");
     expect(detailRows(doc({ type: "request", details: { kind: "operator" } }))).toEqual([]);
     expect(detailRows(doc({ type: "payment_order" }))).toEqual([]);

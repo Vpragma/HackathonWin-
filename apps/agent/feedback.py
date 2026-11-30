@@ -76,6 +76,7 @@ async def rate(trace_id: str, body: RatingBody, request: Request, authorization:
         "user": ident.user_label, "value": body.value, "comment": str(scrub(hide_codes(body.comment or ""), lab)),
         "question": str(scrub(said, lab)), "answer": str(scrub(state.response.summary, lab)),
     })  # fmt: skip
+    admin.handoffs.keep_reason(trace_id, hide_codes(body.comment or ""))
     svc.journal.emit(
         labeler=lab, trace_id=trace_id, session_id=state.session_id, user=ident.user_label, actor="user", event="rating",
         input={"value": body.value}, result_brief="хорошо" if body.value == "good" else "плохо",

@@ -247,10 +247,10 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
     if isinstance(checked, OpResult):
         return checked
     pre, _ = checked
-    dup = _duplicate(ctx, data, cp.id, amount, sample_purpose)
+    dup, line = _duplicate(ctx, data, cp.id, amount, sample_purpose)
     result.checks.append(dup)
-    if dup.result == "warning":
-        result.summary_lines.insert(0, dup.text)  # «в этом месяце платёж уже был»: сразу в ответе, а не только в карточке
+    if line:
+        result.summary_lines.insert(0, line)  # «в этом месяце платёж уже был»: сразу в ответе, а не только в карточке
     try:
         doc = await create_payment_once(ctx, NAME, draft)
     except BankError as err:
@@ -262,13 +262,13 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
     return document_result(ctx, result, doc, brief)
 
 
-def _duplicate(ctx: OpContext, data: Any, cp_id: str, amount: Any, purpose: str) -> Check:
+def _duplicate(ctx: OpContext, data: Any, cp_id: str, amount: Any, purpose: str) -> tuple[Check, str]:
     if data is None:
         text = texts.t(f"checks.{repeats.CODE}.not_checked")
-        return Check(code=repeats.CODE, result="not_checked", text=text, source="policy")
+        return Check(code=repeats.CODE, result="not_checked", text=text, source="policy"), ""
     past = repeats.look(*data, cp_id=cp_id, amount=amount, today=ctx.today, purpose=purpose,
                         days=int(ctx.settings.policy_duplicate_days))  # fmt: skip
-    return repeats.check_of(ctx, past, amount)
+    return repeats.check_of(ctx, past, amount), repeats.short(past, amount)
 
 
 OPERATION = Operation(

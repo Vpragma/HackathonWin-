@@ -158,7 +158,9 @@ def check_string(where: str, text: str, rules, *, user_phrase: bool = False) -> 
     bare = PLACEHOLDER.sub("", text)
     if "{" in bare or "}" in bare:
         problems.append(f"{where}: непарная фигурная скобка")
-    if re.search(r"\d", bare) and not user_phrase:
+    # «за 1 {currency}» — единица валюты в курсе, а не число из данных
+    without_unit = PLACEHOLDER.sub("", re.sub(r"(?<!\d)1 (?=\{currency\})", "", text))
+    if re.search(r"\d", without_unit) and not user_phrase:
         problems.append(f"{where}: цифра в шаблоне — числа передаются подстановкой")
     if "!" in bare:
         problems.append(f"{where}: восклицательный знак — пишем спокойно")

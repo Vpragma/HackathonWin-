@@ -734,6 +734,5 @@ test("листы, шаг с кодом, вопрос об отмене, пасп
   await go(page, "/documents/doc_56/passport");
   await page.locator(".passport__payment").waitFor();
   await check("паспорт");
-  expect(found, found.join("
-")).toEqual([]);
+  expect(found, found.join("\n")).toEqual([]);
 });

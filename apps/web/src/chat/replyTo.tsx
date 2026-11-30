@@ -10,6 +10,8 @@ import "./reply-to.css";
 /** Чего ждёт поле ввода после кнопки, которая сама ничего не отправляет: набранное — ответ на тот же вопрос. */
 export interface ReplyTo {
   question: string;
+  /** Это вопрос помощника — «Жду ответ: …»; иначе сказано, что написать, — «Напишите: …» (круг 2, Б, мелкие). */
+  asked?: boolean;
   /** Кнопка под ошибкой: набранное уходит с её номером. Вопрос помощника номера не требует — его помнит сервис. */
   optionId?: string;
 }
@@ -24,8 +26,11 @@ export function replyTo(o: Option, turns: ChatTurn[]): ReplyTo | null {
   const action = (o.payload as { action?: unknown } | undefined)?.action;
   const answer = [...turns].reverse().find((x) => x.answer?.options?.includes(o) || x.answer?.error?.next?.includes(o))?.answer;
   if (action === "restart") return { question: t("chat.reply.restart") };
-  if (action === "write" || action === "other") return { question: answer?.summary.split("\n")[0] || t("chat.reply.other") };
-  if (answer?.error?.next?.includes(o) && underError(o.id)) return { question: QUESTIONS[o.id] || answer.error.what, optionId: o.id };
+  if (action === "write" || action === "other") {
+    const question = answer?.summary.split("\n")[0];
+    return question ? { question, asked: true } : { question: t("chat.reply.other") };
+  }
+  if (answer?.error?.next?.includes(o) && underError(o.id)) return { question: QUESTIONS[o.id] || answer.error.what, asked: !QUESTIONS[o.id], optionId: o.id };
   return null;
 }
 
@@ -72,7 +77,7 @@ export function ReplyHint({ reply, onClear }: { reply: ReplyTo; onClear: () => v
   return (
     <div className="reply-to" role="status">
       <p className="reply-to__text">
-        <span className="reply-to__label">{t("chat.reply.label")}</span> <BankText value={reply.question} />
+        <span className="reply-to__label">{t(reply.asked ? "chat.reply.label" : "chat.reply.write")}</span> <BankText value={reply.question} />
       </p>
       <button type="button" className="reply-to__close" aria-label={t("chat.reply.clear")} title={t("chat.reply.clear")} onClick={onClear}>
         <Icon name="close" size={16} />

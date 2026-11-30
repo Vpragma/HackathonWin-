@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { shown } from "../chat/shown";
 import { Icon } from "../components/Icon";
 import { formatDate } from "../format/date";
 import { Columns } from "./charts";
@@ -405,6 +406,7 @@ export function QueueSection({ query }: { query: URLSearchParams }) {
   const state = useLoad(() => desk.api.handoffs(), [], 4000);
   const picked = query.get("id");
   const items = state.data?.items ?? [];
+  const clients = byClient(items);
   return (
     <>
       <p className="adm-lead">{at("queue.lead")}</p>
@@ -413,23 +415,37 @@ export function QueueSection({ query }: { query: URLSearchParams }) {
       {items.length ? (
         <div className="adm-split" data-picked={picked ? "true" : undefined}>
           <ul className="adm-list">
-            {items.map((h) => (
+            {clients.map(([h, ...rest]) => (
               <li key={h.id}>
-                <button type="button" className="adm-turn" aria-current={h.id === picked ? "true" : undefined} onClick={() => desk.open("queue", `id=${h.id}`)}>
+                <button type="button" className="adm-turn" aria-current={[h, ...rest].some((x) => x.id === picked) ? "true" : undefined} onClick={() => desk.open("queue", `id=${h.id}`)}>
                   <span className="adm-turn__main">
                     <span className="adm-turn__ask">{clientName(h)}</span>
-                    <span className="adm-turn__meta">{[atOr(`queue.${h.reason}`, h.reason), when(h.at), channelName(h.channel)].filter(Boolean).join(", ")}</span>
+                    <span className="adm-turn__meta">
+                      {[atOr(`queue.${h.reason}`, h.reason), when(h.at), channelName(h.channel), rest.length ? at("queue.talks", { n: num(rest.length + 1) }) : ""].filter(Boolean).join(", ")}
+                    </span>
                   </span>
                   <Pill tone={QUEUE_TONE[h.status]}>{waits(h, desk.header.now) ?? atOr(`queue.${h.status}`, h.status)}</Pill>
                 </button>
               </li>
             ))}
           </ul>
-          {picked ? <HandoffView key={picked} id={picked} onChange={state.reload} /> : <Empty text={at("queue.choose")} />}
+          {picked ? <HandoffView key={picked} id={picked} siblings={clients.find((list) => list.some((h) => h.id === picked)) ?? []} onChange={state.reload} /> : <Empty text={at("queue.choose")} />}
         </div>
       ) : null}
     </>
   );
+}
+
+/** Один клиент — одна строка очереди (круг 2, 49): самое срочное его обращение, остальные — внутри. Порядок — как у сервера. */
+export function byClient(items: Handoff[]): [Handoff, ...Handoff[]][] {
+  const groups = new Map<string, [Handoff, ...Handoff[]]>();
+  for (const h of items) {
+    const key = h.client_id || h.user || h.id;
+    const list = groups.get(key);
+    if (list) list.push(h);
+    else groups.set(key, [h]);
+  }
+  return [...groups.values()];
 }
 
 const SHOWN_TALK = 6;
@@ -442,6 +458,31 @@ function waits(h: Handoff, now: string): string | null {
 
 const QUICK = ["hello", "look", "code"] as const;
 
+/** Ответ помощника — тем, что было на экране у клиента: слова, под ними свёрнутое «Подробнее», карточка и кнопки. */
+function Said({ turn, channel }: { turn: NonNullable<HandoffFull["talk"]>[number]; channel: string }) {
+  if (!turn.shown) return turn.answer ? <p data-author="agent">{turn.answer}</p> : null;
+  const s = shown(turn.shown, channel !== "web");
+  return (
+    <>
+      {s.words ? <p data-author="agent">{s.words}</p> : null}
+      {s.more ? (
+        <details className="adm-talk__more">
+          <summary>{at("queue.under_more")}</summary>
+          <p>{s.more}</p>
+        </details>
+      ) : null}
+      {s.inCard ? (
+        <details className="adm-talk__more">
+          <summary>{at("queue.in_card")}</summary>
+          <p>{s.inCard}</p>
+        </details>
+      ) : null}
+      {s.document ? <span className="adm-talk__who">{at("queue.document", { number: s.document })}</span> : null}
+      {s.buttons.length ? <span className="adm-talk__who">{at("queue.buttons", { names: s.buttons.map((b) => `«${b}»`).join(", ") })}</span> : null}
+    </>
+  );
+}
+
 /** Весь разговор одной лентой: что клиент говорил с помощником и что — с сотрудником. */
 function Thread({ data }: { data: HandoffFull }) {
   const talk = data.talk ?? [];
@@ -452,8 +493,18 @@ function Thread({ data }: { data: HandoffFull }) {
       <p data-author="client">{t.question}</p>
       <div className="adm-talk__reply" data-author="agent">
         <span className="adm-talk__who">{at("queue.assistant")}</span>
-        <p data-author="agent">{t.answer}</p>
+        <Said turn={t} channel={data.channel} />
       </div>
+      {t.rating ? (
+        <p data-author="rating" data-value={t.rating.value}>
+          {at(t.rating.value === "bad" ? "queue.rated_bad" : "queue.rated_good")}
+          {t.rating.comment ? (
+            <>
+              : «<Masked text={t.rating.comment} />»
+            </>
+          ) : null}
+        </p>
+      ) : null}
     </li>
   );
   return (
@@ -483,7 +534,7 @@ function Thread({ data }: { data: HandoffFull }) {
   );
 }
 
-function HandoffView({ id, onChange }: { id: string; onChange: () => void }) {
+function HandoffView({ id, siblings, onChange }: { id: string; siblings: Handoff[]; onChange: () => void }) {
   const desk = useDesk();
   const state = useLoad(() => desk.api.handoff(id), [id], 3000);
   const action = useAction();
@@ -524,6 +575,15 @@ function HandoffView({ id, onChange }: { id: string; onChange: () => void }) {
         </>
       }
     >
+      {siblings.length > 1 ? (
+        <div className="adm-quick" role="group" aria-label={at("queue.more_talks")}>
+          {siblings.map((h) => (
+            <button key={h.id} type="button" aria-current={h.id === id ? "true" : undefined} onClick={() => desk.open("queue", `id=${h.id}`)}>
+              {[when(h.at), atOr(`queue.${h.status}`, h.status)].join(", ")}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <h3 className="adm-sub">{at("queue.summary")}</h3>
       <p className="adm-brief">{data.summary}</p>
       <div className="adm-row adm-row--apart">
