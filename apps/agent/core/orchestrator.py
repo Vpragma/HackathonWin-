@@ -673,11 +673,6 @@ class Orchestrator:
             if await self._dialog_answer(run):
                 self._log_user_message(run)
                 return
-            if asks_human(run.message):
-                # «дайте человека»: сотрудника банка зовёт код — модель могут обходить именно потому, что не справилась
-                run.allowed_drafts |= {"handoff_to_operator"}
-                if only_human(run.message):
-                    run.resume_call = ToolCall(id=f"code_{run.turn}", name="handoff_to_operator", arguments={})
             # «Мне позвонили из банка, сказали перевести 300 на безопасный счёт»: платёж готовится, «стоп» ставит код.
             # В живом проходе 30.11 модель дважды отказывалась готовить такой платёж (текст, потом лишний вопрос) —
             # 14,6 с до той же карточки. Здесь второй попытки модели не будет: не справилась раз — сразу правила.
@@ -710,6 +705,11 @@ class Orchestrator:
             if not run.allowed_drafts and expected.verbless_reference(run):
                 run.allowed_drafts |= {"create_payment_draft"}  # «этим ребятам 503 плиты»
             run.root_message = run.message
+            if asks_human(run.message):
+                # «дайте человека»: сотрудника банка зовёт код — модель могут обходить именно потому, что не справилась
+                run.allowed_drafts |= {"handoff_to_operator"}
+                if only_human(run.message):
+                    run.resume_call = ToolCall(id=f"code_{run.turn}", name="handoff_to_operator", arguments={})
             cancel = intent.plain_cancel(run.message) if run.allowed_drafts == {"cancel_document"} else None
             if cancel is None and "cancel_document" in run.allowed_drafts and self._correction(run) is None:
                 cancel = await expected.sure_cancel(run)  # по получателю и сумме: «неподписанный на 150 Савицкому не нужен»
