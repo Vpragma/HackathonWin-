@@ -2335,9 +2335,12 @@ class Orchestrator:
             return False
         if call.name in ("create_payment_draft", "create_own_transfer"):
             return False  # спросит сама операция: у неё и получатель, и варианты
-        run.facts.text(texts.label("amount"), odd.text, step=None, event=None, source="user")
+        plain_words = re.search(r"\d[A-Za-zА-Яа-я]", odd.text) is None  # «2e5» в ответе не повторяем
+        if plain_words:
+            run.facts.text(texts.label("amount"), odd.text, step=None, event=None, source="user")
+        key = "question_odd_any" if plain_words else "question_odd_plain"
         run.clarification = Clarification(
-            topic="amount", question=texts.t("clarify.amount.question_odd_any", words=odd.text),
+            topic="amount", question=texts.t(f"clarify.amount.{key}", words=odd.text),
             reason=texts.t("clarify.amount.why"), options=[], operation=call.name,
         )  # fmt: skip
         run.clarify_call = call

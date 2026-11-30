@@ -163,9 +163,11 @@ def clarify_unsure(ctx: OpContext, found: Any, operation: str) -> OpResult:
     options = [Option(id=f"o{i}", label=money(v), payload={"amount": f"{v:.2f}"})
                for i, v in enumerate(found.choices, start=1)]  # fmt: skip
     odd = found.unsure == "odd"  # «1e9 рублей»
-    if odd:
+    # «1e9» и «0x64» в ответе не повторяем: число в таком виде человеку не показывается
+    plain = odd and re.search(r"\d[a-zа-я]", found.text, re.IGNORECASE) is not None
+    if odd and not plain:
         ctx.facts.text(texts.label("amount"), found.text, step=ctx.step_id, event=None, source="user")
-    kind = "odd" if odd else "poltina" if found.choices else "kopecks"
+    kind = "odd_plain" if plain else "odd" if odd else "poltina" if found.choices else "kopecks"
     key = f"clarify.amount.question_{kind}"
     question = texts.t(key, words=found.text.strip())
     if options:

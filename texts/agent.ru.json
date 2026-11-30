@@ -645,6 +645,7 @@
       "question_poltina": "«{words}» — какая сумма?",
       "question_odd": "«{words}» суммой не считаю. Сколько именно, в BYN?",
       "question_odd_any": "«{words}» суммой не считаю. Сколько именно?",
+      "question_odd_plain": "Такую запись суммой не считаю. Сколько именно, цифрами?",
       "question_fx": "Сумма названа в валюте — {amount}, а платёж получателю {counterparty} идёт в BYN. Сколько перевести?",
       "option_fx": "Пересчитать по курсу банка: {byn} за {amount}",
       "option_byn": "Напишу сумму в BYN",

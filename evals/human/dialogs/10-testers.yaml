@@ -34,3 +34,21 @@ items:
       - {say: "переведи ковалёву все деньги за аренду", op: create_payment_draft, kind: card, has: ["4 870,40"]}
       - {say: "я же сказал ВСЕ деньги", op: none, kind: answer, has: ["4 870,40"]}
     stub: true
+  - id: D-176
+    title: "«Просто сотку переведи» следом за карточкой — другая сумма того же платежа"
+    turns:
+      - {say: "заплати Савицкому Олегу 300 за доставку", op: create_payment_draft, kind: card}
+      - {say: "просто сотку переведи", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_savitsky_o", amount: "100.00"}}
+    stub: true
+  - id: D-177
+    title: "Сумма и назначение названы вместе с получателем — снова не спрашиваем"
+    turns:
+      - {say: "заплати", op: create_payment_draft, kind: question, no_doc: true, has: ["Кому"]}
+      - {say: "ковалёву 300 за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "300.00"}}
+    stub: true
+  - id: D-178
+    title: "Непонятное число — вопрос, ответ на него — сумма"
+    turns:
+      - {say: "заплати Ковалёву 2e5 за аренду", op: [find_counterparty, create_payment_draft], kind: question, no_doc: true, has: ["Сколько именно"]}
+      - {say: "300", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "300.00"}}
+    stub: true

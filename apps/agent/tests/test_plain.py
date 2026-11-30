@@ -324,7 +324,7 @@ def test_half_understood_number_makes_no_document(stand: Stand, text: str) -> No
 
 def test_sum_asked_after_an_odd_number_is_taken(stand: Stand) -> None:
     first = stand.say("a", "заплати Ковалёву 2e5 за аренду")
-    assert first.kind == "clarification" and "2e5" in first.text
+    assert first.kind == "clarification" and "Сколько именно" in first.text
     second = stand.say("a", "300", session=first.body["session_id"])
     assert second.doc is not None and D(str(second.doc["amount"])) == D("300")
 
