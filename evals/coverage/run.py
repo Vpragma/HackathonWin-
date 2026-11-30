@@ -583,6 +583,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--max-usd", default="4.00")
     p.add_argument("--resume", action="store_true", help="продолжить круг: сыгранные клетки не повторять")
     p.add_argument("--redo-red", action="store_true", help="с --resume: красные клетки этого круга сыграть ещё раз (починили причину)")
+    p.add_argument("--redo-kind", action="append", default=[], help="с --resume: клетки этого вида сыграть ещё раз, даже чистые (изменилось, что вид проверяет)")
     p.add_argument("--only-red", default=None, metavar="КРУГ", help="только клетки, красные в этом круге")
     p.add_argument("--cell", action="append", default=[], help="одна клетка: вид:операция:банк")
     p.add_argument("--kind", action="append", default=[], help="только эти виды")
@@ -624,7 +625,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.resume:
         again = ("stopped", "unbuilt", *(grid.RED if args.redo_red else ()))
         last = {(r["cell"], int(r.get("variant") or 0)): str(r["outcome"]) for r in load(args.round)}
-        jobs = heavy_first([j for j in jobs if last.get((j.cell, j.variant), "stopped") in again], last)
+        jobs = heavy_first([j for j in jobs if last.get((j.cell, j.variant), "stopped") in again or j.cell.split(":")[0] in args.redo_kind], last)
     elif path.exists() and path.stat().st_size:
         # записанный круг стоил времени, а живой — денег: молча его не затираем
         p.error(f"круг {args.round} уже записан ({len(load(args.round))} клеток): --resume продолжит его, новый круг — под другим именем")

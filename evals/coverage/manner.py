@@ -39,7 +39,7 @@ ASKS: dict[str, str] = {
     "get_spending_trends": "больше трат трач вырос раст расход",
     "find_savings": "эконом сэконом сниз переплач меньше дешев лишн",
     "daily_digest": "сегодня сводк коротк нового дела",
-    "get_my_requisites": "реквизит",
+    "get_my_requisites": "реквизит унп iban",
     "get_statement_report": "выписк",
     "check_payee": "провер надеж доверя благонад риск мошен обман чист",
     "export_payment_iso": "iso исо 20022",
@@ -47,7 +47,7 @@ ASKS: dict[str, str] = {
     "get_overdraft": "овердрафт овер",
     "change_overdraft": "овердрафт овер",
     "create_payment_draft": "плат перевед перевод перевес отправ кин скин закин перечисл",
-    "repeat_payment": "повтор такой же так же еще раз прошл столько же снова",
+    "repeat_payment": "повтор такой еще прошл столько снова",
     "schedule_payment": "кажд регуляр ежемесяч автоплат автомат",
     "create_payment_batch": "счет пакет",
     "create_own_transfer": "себе карт личн вывес вывод",
@@ -56,7 +56,7 @@ ASKS: dict[str, str] = {
     "create_fx_order": "куп прода обмен доллар евро валют бакс",
     "create_deposit_order": "депозит вклад процент отлож",
     "create_loan_repayment": "кредит досроч",
-    "create_credit_request": "кредит заем займ",
+    "create_credit_request": "кредит заем займ овердрафт",
     "order_card": "карт",
     "change_tariff_plan": "пакет тариф план",
     "set_assistant_rule": "правил предупр запас меньше остав остан следи",
@@ -80,10 +80,17 @@ def asked(cell: Cell, text: str) -> bool:
         return True
     low = text.lower().replace("ё", "е")
     stems = ASKS[cell.op].split()
-    if cell.kind == "translit" and not re.search(r"[а-яё]", low):  # начала слов — той же латиницей
-        stems = [persons.translit(s, random.Random(0)) for s in stems]
-        return any(re.search(rf"(?<!\w){re.escape(s)}", low) for s in stems)
-    return any(re.search(rf"(?<!\w){re.escape(s)}", low) or (len(s) > 5 and s in low) for s in stems)
+    if cell.kind == "translit":  # начала слов — той же латиницей; пишут её по-разному, поэтому первые четыре буквы
+        low, stems = _latin(low), [_latin(s)[:5] for s in stems]
+    # короткое начало слова — только в начале слова, от четырёх букв — где угодно: «заплати», «безопасн»
+    return any(s in low if len(s) > 3 else re.search(rf"(?<!\w){re.escape(s)}", low) for s in stems)
+
+
+def _latin(text: str) -> str:
+    out = persons.translit(text, random.Random(0))
+    for a, b in (("kh", "h"), ("ts", "c"), ("shch", "sch"), ("j", "y"), ("yu", "u"), ("ya", "a"), ("yo", "e"), ("'", "")):
+        out = out.replace(a, b)
+    return out
 
 
 def named(hidden: str, text: str) -> bool:
