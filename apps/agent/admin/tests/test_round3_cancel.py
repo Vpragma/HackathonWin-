@@ -238,6 +238,39 @@ def test_model_that_prepares_the_new_payment_itself_still_replaces(guest):
     assert guest.cancelled() - before == {old} and len(done["pending_actions"]) == 1, (done["kind"], done["summary"])
 
 
+STRANGER = ["нет, пупкину 45", "лучше пупкину 45", "исправь: пупкину 45", "нет, пупкину 45 за учёт", "пупкину 45 вместо этого", "нет, заплати пупкину 45", "вместо этого заплати пупкину 45 за учёт"]
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("said", STRANGER)
+def test_previous_payee_is_never_paid_when_another_name_was_said(guest, said):
+    """Имени нет в словаре имён и в справочнике: сумма поправлялась, а платёж оставался прежнему получателю."""
+    old = guest.pay(FIRST[guest.name])
+    before, had = guest.cancelled(), guest.waiting()
+    done = guest.send(said)
+    assert done["kind"] in ("clarification", "error") and not done["pending_actions"], (done["kind"], done["summary"])
+    assert guest.cancelled() == before and guest.waiting() == had and old in had
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("said", ["нет, пчёлке 45", "лучше пчёлке 45", "пчёлке 45 вместо этого", "вместо этого заплати пчёлке 45 за учёт", "лучше пчёлке", "нет, пчёлке 45 за учёт"])
+def test_payee_known_only_to_the_bank_replaces_the_previous_one(banks, said):
+    """«Пчёлке» — «Пчёлка-Учёт»: по словарю имён не видно, знает справочник банка."""
+    g = Guest(banks, "b")
+    old = g.pay(FIRST["b"])
+    done = g.send(said)
+    if done["kind"] == "clarification":
+        done = g.press("o1")
+    assert len(done["pending_actions"]) == 1 and "Пчёлка-Учёт" in done["summary"] and old in g.cancelled(), (done["kind"], done["summary"])
+
+
+@pytest.mark.parametrize("said", ["нет, 45", "нет, сумму другую, 45", "не 111, а 45", "перепутал сумму, 45", "нет, короче 45", "нет, ровно 45 рублей", "ой, ошибся, надо 45"])
+def test_ordinary_words_are_not_a_name(guest, said):
+    old = guest.pay(FIRST[guest.name])
+    done = guest.send(said)
+    assert [str(d.amount) for d in made(guest, done)] == ["45.00"] and old in guest.cancelled(), (done["kind"], done["summary"])
+
+
 # --- А7: назначения двух документов сразу -------------------------------------------------------------------------------------------------
 def two(banks: Banks) -> tuple[Guest, str, str]:
     g = Guest(banks, "a")
@@ -428,6 +461,14 @@ def test_new_payee_in_parts(guest):
         assert asked["kind"] == "clarification" and need in asked["summary"], asked["summary"]
     (doc,) = made(guest, guest.send("BY23 XUCB 3012 0000 0770 0000 9052"))
     assert doc.type == "counterparty_card" and doc.details["iban"] == IBAN[guest.name]
+
+
+def test_new_payee_without_a_legal_form(guest):
+    """«добавь контрагента Гамма-Плюс»: имя сказано, второй раз его не спрашиваем."""
+    asked = guest.send("добавь контрагента Гамма-Плюс")
+    assert asked["kind"] == "clarification" and "Гамма-Плюс" in asked["summary"] and "название" not in asked["summary"], asked["summary"]
+    (doc,) = made(guest, guest.send("УНП 193081753, счёт BY23XUCB30120000077000009052"))
+    assert doc.type == "counterparty_card" and doc.details["name"] == "Гамма-Плюс" and doc.details["unp"] == "193081753"
 
 
 @pytest.mark.security

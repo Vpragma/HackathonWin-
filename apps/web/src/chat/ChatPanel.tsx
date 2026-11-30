@@ -109,7 +109,8 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
         el.scrollTop = bottom;
         return;
       }
-      const top = el.scrollTop + lastTurn.getBoundingClientRect().top - el.getBoundingClientRect().top - 16;
+      const gap = Math.max(16, parseFloat(getComputedStyle(content).paddingTop) || 0); // верх листа — на той же линии, что на главной
+      const top = el.scrollTop + lastTurn.getBoundingClientRect().top - el.getBoundingClientRect().top - gap;
       el.scrollTop = Math.min(bottom, Math.max(0, top, stripTop(el, lastTurn)));
     });
     const HAND = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
