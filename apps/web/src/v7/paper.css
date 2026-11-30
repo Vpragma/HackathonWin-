@@ -1,0 +1,464 @@
+/* Лист и его части. Все классы — p7-*. Памятка — README.md рядом. Цвета — только токены (tokens.css). */
+
+.p7 {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--p7-paper);
+  border-radius: 2px;
+  box-shadow: var(--p7-shadow);
+  font-family: var(--font-sans);
+  text-align: left;
+}
+.p7 p,
+.p7 dl,
+.p7 dd,
+.p7 h1,
+.p7 h2,
+.p7 h3 {
+  margin: 0;
+}
+.p7-label {
+  display: block;
+  font-size: var(--p7-13);
+  line-height: 1.35;
+  font-weight: 400;
+  color: var(--p7-text2);
+}
+
+/* шапка */
+.p7-head {
+  position: relative;
+  overflow: hidden;
+  padding: 11px calc(var(--p7-pad) + 64px) 12px var(--p7-pad);
+  background: var(--p7-ink);
+  color: var(--p7-on-ink);
+  border-radius: 2px 2px 0 0;
+}
+.p7-head__title {
+  position: relative;
+  font-size: var(--p7-17);
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+.p7-head__sub {
+  position: relative;
+  font-size: var(--p7-13);
+  line-height: 1.4;
+  color: var(--p7-on-ink2);
+}
+.p7-net {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+}
+.p7-net__thin {
+  stroke: var(--p7-engr-thin);
+  stroke-width: 0.8;
+}
+.p7-net__thick {
+  stroke: var(--p7-engr);
+  stroke-width: 2.4;
+}
+
+/* число */
+.p7-amount {
+  container-type: inline-size;
+  padding: 20px var(--p7-pad) 18px;
+}
+.p7-amount__n {
+  --fs: min(var(--p7-amount-cap), calc((100cqi - 44px) / var(--k)));
+  --k: var(--p7-k0);
+  display: flex;
+  align-items: baseline;
+  font-size: var(--fs);
+  line-height: 0.9;
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  margin-left: calc(var(--fs) * -0.045);
+  white-space: nowrap;
+  color: var(--p7-text);
+  font-variant-numeric: normal;
+  font-feature-settings: normal;
+}
+.p7-amount[data-step="1"] .p7-amount__n { --k: var(--p7-k1); }
+.p7-amount[data-step="2"] .p7-amount__n { --k: var(--p7-k2); }
+.p7-amount[data-step="3"] .p7-amount__n { --k: var(--p7-k3); }
+.p7-amount__g + .p7-amount__g { margin-left: 0.02em; }
+.p7-amount__k {
+  font-size: 0.5em;
+  letter-spacing: -0.03em;
+}
+.p7-amount__c {
+  font-size: var(--p7-17);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--p7-text2);
+  margin-left: 4px;
+}
+.p7-amount .p7-label { margin-bottom: 8px; }
+.p7-amount__words {
+  margin-top: 10px;
+  font-size: var(--p7-15);
+  line-height: 1.35;
+  color: var(--p7-text2);
+}
+
+/* графы */
+.p7-cells {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--p7-rule);
+}
+.p7-cell {
+  position: relative;
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: 9px var(--p7-pad) 11px;
+  border-bottom: 1px solid var(--p7-rule);
+}
+.p7-cell[data-half] { grid-column: auto; }
+.p7-cell[data-half] + .p7-cell[data-half] { border-left: 1px solid var(--p7-rule); }
+.p7-cell:has(> .p7-tick) > .p7-label { padding-right: 40px; }
+.p7-cell__v {
+  font-size: var(--p7-17);
+  line-height: 1.32;
+  overflow-wrap: anywhere;
+}
+.p7-cell__v[data-size="name"] {
+  font-size: var(--p7-22);
+  line-height: 1.27;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.p7-cell__sub {
+  display: block;
+  font-size: var(--p7-13);
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--p7-text2);
+}
+.p7-cell[data-empty] .p7-cell__v { min-height: 20px; }
+.p7-cell[data-ask] {
+  z-index: 1;
+  box-shadow: inset 0 0 0 2px var(--p7-ink);
+}
+.p7-cell[data-ask] .p7-cell__v {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+}
+.p7-caret {
+  width: 2px;
+  height: 30px;
+  background: var(--p7-ink);
+  animation: p7-blink 1.1s steps(2, jump-none) infinite;
+}
+.p7-tick {
+  position: absolute;
+  right: var(--p7-pad);
+  top: 10px;
+  width: 20px;
+  height: 17px;
+  fill: none;
+  stroke: var(--p7-ink);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* место подписи */
+.p7-place {
+  display: grid;
+  grid-template-columns: minmax(118px, 0.6fr) minmax(0, 1fr);
+  min-height: 96px;
+}
+.p7-place__by {
+  display: flex;
+  flex-direction: column;
+  padding: 9px 0 10px var(--p7-pad);
+}
+.p7-hand {
+  font: italic 400 var(--p7-22) / 1.35 var(--p7-hand);
+  color: var(--p7-text);
+}
+.p7-place__you {
+  position: relative;
+  padding: 9px 0 10px 12px;
+}
+.p7-rule {
+  position: absolute;
+  left: 12px;
+  right: 58px;
+  bottom: 28px;
+  border-bottom: 1.5px solid var(--p7-text);
+}
+/* «Как я это сделал»: ссылкой, 44 высотой, в стороне от черты */
+.p7-how {
+  align-self: flex-start;
+  min-height: 44px;
+  margin: auto 0 -10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 400 var(--p7-13) / 1.3 var(--font-sans);
+  color: var(--p7-text2);
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* закладка: торчит за край листа, до края экрана не доходит */
+.p7-flag {
+  position: absolute;
+  z-index: 2;
+  right: -8px;
+  bottom: 13px;
+  width: 58px;
+  height: 30px;
+  padding-left: 10px;
+  background: var(--p7-ink);
+  color: var(--p7-on-ink);
+  font: 600 15px/30px var(--font-sans);
+  letter-spacing: 0;
+  text-align: center;
+  clip-path: polygon(13px 0, 100% 0, 100% 100%, 13px 100%, 0 50%);
+}
+
+/* полоса действия и тихая строка */
+.p7-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: var(--p7-strip);
+  padding: 8px var(--p7-pad);
+  border: 0;
+  border-radius: 0 0 2px 2px;
+  background: var(--p7-ink);
+  color: var(--p7-on-ink);
+  font: 600 var(--p7-22) / 1.2 var(--font-sans);
+  letter-spacing: -0.01em;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .p7-strip:hover { background: var(--p7-ink-deep); }
+}
+.p7-strip:disabled {
+  background: var(--p7-tint);
+  color: var(--p7-text2);
+  cursor: default;
+}
+.p7-strip:focus-visible {
+  outline: 3px solid var(--p7-on-ink);
+  outline-offset: -6px;
+}
+.p7-quiet {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  min-height: 44px;
+  padding: 0 var(--p7-pad);
+  font-size: var(--p7-15);
+  color: var(--p7-text2);
+}
+.p7-quiet button,
+.p7-quiet a {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 500 var(--p7-15) / 1.2 var(--font-sans);
+  color: var(--p7-text);
+  text-decoration: none;
+  cursor: pointer;
+}
+.p7-quiet__bank { margin-left: auto; font-size: var(--p7-13); }
+
+/* черновик: пунктир, бумага без чернил, число светлее */
+.p7[data-state="draft"] {
+  box-shadow: none;
+}
+.p7[data-state="draft"]::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border: 2px dashed var(--p7-ink);
+  border-radius: 2px;
+  pointer-events: none;
+}
+.p7[data-state="draft"]:has(> .p7-strip:last-child)::after { bottom: var(--p7-strip); border-bottom: 0; }
+.p7[data-state="draft"] > .p7-head {
+  background: none;
+  color: var(--p7-text);
+  border-bottom: 1px solid var(--p7-rule);
+}
+.p7[data-state="draft"] > .p7-head .p7-head__sub { color: var(--p7-text2); }
+.p7[data-state="draft"] > .p7-head .p7-net { display: none; }
+.p7[data-state="draft"] .p7-amount__n { color: var(--p7-faint); }
+.p7[data-state="draft"] .p7-rule { border-bottom-style: dashed; border-color: var(--p7-text2); }
+
+/* остановленный и отменённый: чернила уходят */
+.p7[data-state="stopped"] > .p7-head,
+.p7[data-state="void"] > .p7-head {
+  background: var(--p7-text2);
+}
+.p7[data-state="stopped"] .p7-amount__n,
+.p7[data-state="void"] .p7-amount__n { color: var(--p7-text2); }
+
+/* корешок */
+.p7-perf {
+  height: 8px;
+  background: radial-gradient(circle, var(--p7-hole) 2.6px, transparent 3px) 0 50% / 12px 8px;
+}
+
+/* росчерк, печать, штамп */
+.p7-stroke {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  width: 200px;
+  max-width: 100%;
+  height: 78px;
+  fill: none;
+  stroke: var(--p7-ink);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.p7-stroke[data-draw] path {
+  stroke-dasharray: 1;
+  animation: p7-draw 0.2s 0.1s ease-in-out backwards;
+}
+.p7-stroke[data-draw] path + path { animation-delay: 0.28s; animation-duration: 0.16s; }
+.p7-seal {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px 9px 12px;
+  color: var(--p7-ink);
+  border: 2px solid var(--p7-ink);
+  outline: 1px solid var(--p7-ink);
+  outline-offset: 2px;
+  transform: rotate(-4deg);
+  font: 500 13px/1.3 var(--font-sans);
+  text-align: left;
+}
+.p7-seal__text { display: grid; }
+.p7-seal__text b { font-weight: 600; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase; }
+.p7-seal[data-press] { animation: p7-press 0.14s 0.42s ease-in backwards; }
+.p7-stop {
+  display: inline-grid;
+  justify-items: center;
+  padding: 10px 20px 11px;
+  border: 5px solid var(--p7-red);
+  color: var(--p7-red);
+  background: var(--p7-paper);
+  transform: rotate(-5deg);
+  font: 600 var(--p7-17) / 1.3 var(--font-sans);
+}
+.p7-stop b { font-size: clamp(30px, 10.6cqi, 60px); line-height: 1.1; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; }
+
+/* прошлый лист строкой, край следующих бумаг */
+.p7-row,
+.p7-edge {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 7px var(--p7-pad);
+  border: 0;
+  background: var(--p7-paper);
+  color: var(--p7-text);
+  font: 400 var(--p7-17) / 1.25 var(--font-sans);
+  text-align: left;
+  text-decoration: none;
+}
+.p7-row + .p7-row { border-top: 1px solid var(--p7-rule); }
+.p7-row__t { flex: 1; min-width: 0; }
+.p7-row__n { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p7-row__s { display: block; font-size: var(--p7-13); line-height: 1.35; color: var(--p7-text2); }
+.p7-row__a { white-space: nowrap; }
+.p7-edge {
+  width: auto;
+  margin: 3px 7px 0;
+  min-height: 58px;
+  padding-right: 64px;
+  border-radius: 0 0 2px 2px;
+  box-shadow: var(--p7-shadow);
+}
+.p7-edge .p7-flag { right: -15px; bottom: 14px; }
+
+/* голос Писаря и реплика человека */
+.p7-voice {
+  margin: 0;
+  font: italic 400 var(--p7-27) / 1.2 var(--p7-hand);
+  letter-spacing: -0.01em;
+  color: var(--p7-on);
+  text-wrap: balance;
+}
+.p7-said {
+  margin: 0;
+  font-size: var(--p7-17);
+  line-height: 1.3;
+  color: var(--p7-on2);
+}
+.p7-said time { margin-left: 10px; font-size: var(--p7-13); }
+.p7-plain {
+  margin: 0;
+  font-size: var(--p7-17);
+  line-height: 1.45;
+  color: var(--p7-on);
+}
+
+@keyframes p7-blink { 50% { opacity: 0; } }
+@keyframes p7-draw { from { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } to { stroke-dashoffset: 0; } }
+@keyframes p7-press { from { transform: rotate(-4deg) scale(1.3); opacity: 0; } }
+@keyframes p7-rise { from { transform: translateY(40px); opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .p7[data-enter] { animation: p7-rise 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+}
+
+/* стол: слова и лист */
+.p7-desk { display: flex; flex-direction: column; min-height: 100%; }
+.p7-desk__words { padding: 8px 20px 16px; }
+.p7-desk__sheet { display: flex; flex-direction: column; padding: 0 var(--p7-edge) 14px; }
+.p7-turn__words { padding: 8px 8px 14px; }
+
+@media (min-width: 1024px) {
+  .p7-amount { padding: 26px var(--p7-pad) 24px; }
+  .p7-amount__c { font-size: 22px; }
+  .p7-head { padding-top: 15px; padding-bottom: 16px; }
+  .p7-cell { padding-top: 13px; padding-bottom: 15px; }
+  .p7-cell__sub, .p7-how { font-size: var(--p7-13); }
+  .p7-tick { top: 14px; width: 24px; height: 20px; }
+  .p7-place { grid-template-columns: 200px minmax(0, 1fr); min-height: 124px; }
+  .p7-place__by { padding-top: 13px; }
+  .p7-place__you { padding-top: 13px; }
+  .p7-flag { right: -14px; width: 74px; height: 36px; line-height: 36px; font-size: 17px; }
+  .p7-edge { margin: 3px 8px 0; min-height: 64px; padding-right: 88px; }
+  .p7-edge .p7-flag { right: -22px; }
+  .p7-desk,
+  .p7-turn {
+    display: grid;
+    grid-template-columns: minmax(0, 600px) minmax(340px, 480px);
+    column-gap: 56px;
+    justify-content: center;
+    align-items: start;
+  }
+  .p7-desk__words, .p7-turn__words { grid-column: 2; grid-row: 1; padding: 12px 0 0; }
+  .p7-desk__sheet, .p7-turn__sheet { grid-column: 1; grid-row: 1 / span 2; padding: 0; }
+  .p7-desk__dock { grid-column: 2; grid-row: 2; align-self: end; }
+}

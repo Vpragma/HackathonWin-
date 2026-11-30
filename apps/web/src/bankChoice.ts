@@ -27,6 +27,7 @@ export function chooseBank(id: BankId): void {
     // хранилище недоступно — остаёмся в банке по умолчанию
   }
   document.title = bankName();
+  document.documentElement.dataset.bank = id; // вид: чернила банка (src/v7/tokens.css)
 }
 
 export function bankName(id: BankId = currentBank()): string {

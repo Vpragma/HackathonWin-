@@ -363,7 +363,7 @@ test("голос помощника — на каждом экране банк�
   }
   // на главной помощник говорит то, что заметил по датам
   await go(page, "/");
-  await expect(page.locator(".hello__line")).toContainText(/ФСЗН|подписи|подпись/);
+  await expect(page.locator(".p7-hello .p7-voice")).toContainText(/ФСЗН|подписи|подпись/);
   if (mobile) expect(await page.locator(".assistant-mark").filter({ visible: true }).count(), "главная: перо").toBe(1);
 });
 
