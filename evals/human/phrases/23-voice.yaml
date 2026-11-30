@@ -1,0 +1,30 @@
+# Голосовой ввод: фразы «как из распознавания» — без знаков и заглавных, числа словами, оговорки, слова-паразиты, повторы,
+# составные имена двумя словами. Сумму и получателя понимает код, поэтому всё здесь проходит и на встроенных правилах.
+defaults:
+  tags: [voice]
+items:
+  # --- числа словами --------------------------------------------------------------------------------------------------------
+  - {id: H-901, say: "ну это значит переведи строй древ пром двести сорок пять рублей за мдф", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_stroydrevprom", amount: "245.00"}, stub: true}
+  - {id: H-902, say: "переведи белмебель торгу восемьсот рублей пятьдесят копеек за петли", op: create_payment_draft, kind: card, doc: {counterparty_id: "@belmebel", amount: "800.50"}, stub: true}
+  - {id: H-903, say: "офис мастер полторы тысячи за ремонт принтера перевести надо", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_ofis_master", amount: "1500.00"}, stub: true}
+  - {id: H-904, say: "стекло декор двести сорок пять за зеркала переведи", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_steklodekor", amount: "245.00"}, stub: true}
+  - {id: H-905, say: "техно инструмент тысяча сто двадцать за дрель перевод сделай", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_tehnoinstrument", amount: "1120.00"}, stub: true}
+  - {id: H-906, say: "пром снаб комплект три девятьсот восемьдесят по счёту оплати", op: create_payment_draft, kind: card, doc: {amount: "3980.00"}, note: "«три девятьсот восемьдесят» — 3 980, а не 980", stub: true}
+  - {id: H-907, say: "связь онлайн шестьдесят четыре девяносто за интернет оплати", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_svyaz", amount: "64.90"}, stub: true}
+  # --- оговорки: верно последнее ---------------------------------------------------------------------------------------------
+  - {id: H-911, say: "заплати ковалёву э восемьсот нет девятьсот за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "900.00"}, note: "сумму взял назад сам: спрашивать не о чем", stub: true}
+  - {id: H-912, say: "закинь савицкому олегу сто пятьдесят за доставку ой нет сто семьдесят", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_savitsky_o", amount: "170.00"}, stub: true}
+  - {id: H-913, say: "отправь ковалёву нет погоди савицкому олегу сто семьдесят за доставку", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_savitsky_o", amount: "170.00"}, note: "«погоди» — не погода", stub: true}
+  - {id: H-914, say: "переведи в белмебель торг ну это двести нет триста рублей пятьдесят копеек за петли", op: create_payment_draft, kind: card, doc: {counterparty_id: "@belmebel", amount: "300.50"}, stub: true}
+  # --- повторы и слова-паразиты ------------------------------------------------------------------------------------------------
+  - {id: H-921, say: "переведи переведи лак краске триста триста рублей за лак", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_lakkraska", amount: "300.00"}, note: "повтор при диктовке — не 300 300", stub: true}
+  - {id: H-922, say: "здравствуйте это самое мне нужно короче отправить бухгалтер профи сто сорок пять рублей девятнадцать копеек за отчёт", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_buhprofi", amount: "145.19"}, stub: true}
+  - {id: H-923, say: "ну я хочу это перевести савицкому алексею двести пятьдесят рублей за сборку", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_savitsky_a", amount: "250.00"}, stub: true}
+  # --- другие дела ----------------------------------------------------------------------------------------------------------------
+  - {id: H-931, say: "заплати тому кому я плачу за аренду восемьсот", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}, stub: true}
+  - {id: H-932, say: "мне нужно ну выставить счёт уютному дому на тысячу сто девяносто шесть рублей пятьдесят копеек за стеллажи", op: issue_invoice, kind: card, stub: true}
+  - {id: H-933, say: "напомни мне э в пятницу позвонить бухгалтеру", op: create_reminder, kind: card, stub: true}
+  - {id: H-934, say: "прадай сто даляраў", op: create_fx_order, args: {currency: USD, side: sell}, kind: card, tags: [voice, belarusian], stub: true}
+  - {id: H-935, say: "сколько у меня это денег на счёте сейчас", op: get_balances, kind: answer, no_doc: true, stub: true}
+  # --- двоякое остаётся вопросом --------------------------------------------------------------------------------------------------
+  - {id: H-941, say: "переведи строй древ двести рублей за плиты", op: [find_counterparty, create_payment_draft], kind: question, no_doc: true, note: "двойники: спрашиваем и при диктовке", stub: true}

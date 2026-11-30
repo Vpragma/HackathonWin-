@@ -2,6 +2,8 @@
    Вид — по docs/11: спокойные поверхности, крупные табличные цифры, цвет несёт смысл (категория, рост, спад).
    Ширина столбцов задаётся атрибутами SVG — встроенных стилей нет (правило CSP). */
 
+@layer legacy {
+
 /* ---------- Страница раздела ---------- */
 
 .page__main--wide {
@@ -1000,4 +1002,6 @@ button.bars__button:focus-visible {
 .money-view__list > li {
   padding: var(--space-2) 0;
   border-top: var(--border-thin) solid var(--color-border);
+}
+
 }

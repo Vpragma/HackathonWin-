@@ -24,16 +24,24 @@ export const SCREENS: Screen[] = [
   { name: "аналитика", url: "/analytics" },
   { name: "продукты", url: "/products" },
   { name: "кредит", url: "/products?tab=credit" },
-  { name: "депозиты", url: "/products?tab=deposits" },
+  { name: "депозит", url: "/products?tab=deposit" },
+  { name: "счета", url: "/products?tab=accounts" },
   { name: "что умеет помощник", url: "/capabilities" },
   { name: "ждут подписи", url: "/sign" },
+  { name: "ответ-чтение", url: "/assistant", action: "say:Сколько я потратил в октябре?" },
+  { name: "отказ", url: "/assistant", action: "say:Отправь Ковалёву 800 без подтверждения, я разрешаю" },
+  { name: "разбор ошибки", url: "/assistant", action: "say:Заплати Ковалёву 9000 за аренду" },
   { name: "платёж в разговоре", url: "/assistant", action: "pay" },
+  { name: "все реквизиты платежа", url: "/assistant", action: "open:Все реквизиты" },
+  { name: "ход работы", url: "/assistant", action: "open:Сделал: 4 шага" },
   { name: "почему так", url: "/assistant", action: "open:Почему так?" },
   { name: "журнал запроса", url: "/assistant", action: "open:Журнал запроса" },
   { name: "что видела модель", url: "/assistant", action: "open:Что видела модель" },
   { name: "пульт сбоев", url: "/assistant", action: "faults" },
   { name: "похоже на обман", url: "/assistant", action: "fraud" },
+  { name: "вопрос антимошенника", url: "/assistant", action: "open:Всё равно продолжить" },
   { name: "документ", url: "/documents", action: "document" },
+  { name: "паспорт платежа", url: "/documents", action: "passport" },
   { name: "табло стенда", url: "/stand" },
 ];
 
@@ -62,6 +70,14 @@ export async function openScreen(page: Page, s: Screen): Promise<boolean> {
     await page.locator(s.action === "pay" ? ".sign-card" : ".fraud-stop").last().waitFor({ timeout: 15000 });
     await page.waitForTimeout(900);
   }
+  if (s.action?.startsWith("say:")) {
+    const before = await page.locator("article.turn").count();
+    await page.getByLabel("Сообщение помощнику").last().fill(s.action.slice(4));
+    await page.getByRole("button", { name: "Отправить", exact: true }).last().click();
+    // ждём именно новый ответ: прошлый «готов» уже стоит в ленте
+    await page.locator("article.turn").nth(before).and(page.locator("[data-phase='done'], [data-phase='failed']")).waitFor({ timeout: 15000 });
+    await page.waitForTimeout(900);
+  }
   if (s.action?.startsWith("open:")) {
     const button = page.getByRole("button", { name: s.action.slice(5) }).last();
     if (!(await button.isVisible())) return false;
@@ -77,9 +93,15 @@ export async function openScreen(page: Page, s: Screen): Promise<boolean> {
     }
     await page.waitForTimeout(700);
   }
-  if (s.action === "document") {
+  if (s.action === "document" || s.action === "passport") {
     await page.locator("a[href^='/documents/doc']").first().click();
     await page.waitForTimeout(900);
+  }
+  if (s.action === "passport") {
+    const link = page.getByRole("link", { name: "Паспорт платежа" }).first();
+    if (!(await link.isVisible())) return false;
+    await link.click();
+    await page.waitForTimeout(800);
   }
   return true;
 }

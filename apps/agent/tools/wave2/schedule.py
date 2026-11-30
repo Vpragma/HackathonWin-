@@ -30,6 +30,7 @@ from apps.agent.tools.wave2.common import (
     resolve_counterparty,
     wt,
 )
+from apps.agent.tools.wave2.lists import list_schedules
 from apps.common.agent_response import Option
 from apps.common.bank import BankError, DocumentDraftInput
 from apps.common.bank_wave2 import validate_details
@@ -38,7 +39,9 @@ from apps.common.operations import RiskClass
 
 
 class SchedulePaymentInput(OpInput):
-    action: Literal["create", "cancel"] = Field(default="create", description="create — поставить, cancel — снять")
+    action: Literal["create", "cancel", "list"] = Field(
+        default="create", description="create — поставить, cancel — снять, list — показать действующие"
+    )
     counterparty_id: str | None = Field(default=None, description="Получатель cp_… или название/метка")
     amount: str | None = Field(default=None, description="Сумма каждого платежа, как назвал человек")
     day: int | None = Field(
@@ -72,6 +75,8 @@ def first_date(today: date, day: int) -> date:
 
 
 async def schedule_payment(ctx: OpContext, args: SchedulePaymentInput) -> OpResult:
+    if args.action == "list":
+        return await list_schedules(ctx)
     result = OpResult()
     if args.action == "cancel":
         schedules, ev = await ctx.gw.tracked("list_schedules", status="active")

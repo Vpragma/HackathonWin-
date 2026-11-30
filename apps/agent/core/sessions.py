@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import itertools
 import secrets
 import threading
 from dataclasses import dataclass, field
@@ -125,6 +126,13 @@ class TurnState:
     llm: list[dict[str, Any]] = field(default_factory=list)  # «Что видела модель»: обезличенные запросы и ответы
 
 
+# Память сервиса не бесконечна (на сервере — полгигабайта): старое уходит, журнал остаётся на диске.
+MAX_SESSIONS = 1000
+MAX_TURNS = 1500
+MAX_DOCUMENTS = 3000
+MAX_LLM_TURNS = 300  # «Что видела модель» — только у последних ходов: это самая тяжёлая часть
+
+
 class Store:
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -149,6 +157,8 @@ class Store:
                 sid = "ses_" + secrets.token_hex(8)
                 sess = Session(id=sid, owner=owner)
                 self.sessions[sid] = sess
+                while len(self.sessions) > MAX_SESSIONS:
+                    self.sessions.pop(next(iter(self.sessions)))
                 return sess
             sess = self.sessions.get(session_id)
             if sess is None or sess.owner != owner:
@@ -163,6 +173,11 @@ class Store:
         with self._lock:
             state = TurnState(owner=owner, session_id=session_id)
             self.turns[trace_id] = state
+            while len(self.turns) > MAX_TURNS:
+                self.turns.pop(next(iter(self.turns)))
+            if len(self.turns) > MAX_LLM_TURNS:
+                old = next(itertools.islice(reversed(self.turns.values()), MAX_LLM_TURNS, None))
+                old.llm = []
             return state
 
     def owned_turn(self, trace_id: str, owner: str) -> TurnState | None:
@@ -203,6 +218,8 @@ class Store:
                     fraud=fraud,
                 ),
             )
+            while len(self.documents) > MAX_DOCUMENTS:
+                self.documents.pop(next(iter(self.documents)))
 
     def document(self, document_id: str) -> DocRecord | None:
         return self.documents.get(document_id)

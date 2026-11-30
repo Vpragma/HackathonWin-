@@ -1,44 +1,44 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { Link } from "react-router";
+import { ATTACH_ACCEPT } from "../chat/Attachment";
 import { ChatPanel } from "../chat/ChatPanel";
-import type { Document } from "../contracts/bank";
 import type { AccountWithBalance } from "../components/AccountsPanel";
-import type { SpendingReport } from "../contracts/bank_money";
 import { awaitingHuman } from "../components/BankRail";
+import type { Document } from "../contracts/bank";
+import type { SpendingReport } from "../contracts/bank_money";
 import { formatMoney } from "../format/money";
-import { greetName } from "../home/Dashboard";
-import { HeroMoney, QuickActions } from "../home/Widgets";
-import { useLoad } from "../money/useLoad";
+import { greetingKey, greetName } from "../home/Dashboard";
 import { overdraftLimit } from "../bankCaps";
 import { todayIso } from "../money/num";
+import { useLoad } from "../money/useLoad";
 import { useSession } from "../session/SessionProvider";
 import { useShell } from "../shell/ShellContext";
 import { t, tList } from "../texts";
+import { Art, type ArtName } from "./Art";
 import { AssistantMark } from "./Brand";
-import { AssistantSays } from "./AssistantSays";
+import { useFace } from "./face";
 import { splitLegal } from "./PaymentsScreen";
 
 /**
- * Главный экран — помощник (docs/17-design-v4.md, «Продукт — ИИ-помощник», п. 1): приветствие, поле ввода и то, что
- * помощник видит в банке, — его словами (круг 4 проверки вида: «помощник на экране ничего не говорит и ничего не
- * сделал»; банковские карточки на главной читались как «банк с чат-ботом»). Числа — из данных банка на этом экране;
- * подробности — во вкладке «Банк». После первой реплики — разговор.
+ * Главный экран — помощник (docs/17-design-v4.md, «Продукт — ИИ-помощник», п. 1): его знак, приветствие и одна фраза о
+ * главном, поле ввода и четыре плитки с предметами — то, что он видит в банке и готов сделать. Числа — из данных банка
+ * на этом экране; подробности — в разделах. После первой реплики — разговор.
  */
 export function AssistantHome() {
   const { session } = useSession();
-  const { turns, busy, send, overview, bankChanged, takeDraft, pendingDraft, refreshKey, draft } = useShell();
+  const { turns, busy, send, overview, bankChanged, takeDraft, pendingDraft, refreshKey } = useShell();
+  const face = useFace();
   const ready = overview.status === "ready" ? overview.data : null;
   const today = todayIso();
   const monthStart = `${today.slice(0, 7)}-01`;
   const spending = useLoad((api, token) => api.money.spending(token, monthStart, today, "category"), [monthStart, today, refreshKey]);
-
-  // Подсказки — что помощник умеет сделать; то, что он видит, — в его сводке ниже (без повторов)
   const suggestions = useMemo(() => tList("v4.chips"), []);
 
   if (!session) return null;
   const name = greetName(session.client.name, session.client.short_name);
-  const hour = new Date().getHours();
-  const part = hour < 5 ? "night" : hour < 12 ? "morning" : hour < 18 ? "day" : "evening";
+  // платёж на паузе антимошенника — не «ждёт подписи»
+  const waiting = ready ? awaitingHuman(ready.documents).filter((d) => !d.fraud_hold) : [];
+  const line = waiting.length === 1 ? "one" : waiting.length > 1 ? "many" : "clear";
 
   return (
     <div className="home4" data-empty={turns.length ? undefined : "true"}>
@@ -52,24 +52,29 @@ export function AssistantHome() {
         takeDraft={takeDraft}
         intro={
           <header className="hello">
-            <AssistantMark size={56} />
-            <h1 className="hello__title">{t(`dash.greeting.${part}`, { name })}</h1>
+            <AssistantMark size={72} glow />
+            <h1 className="hello__title">
+              <span>{t(`v6.greeting.${greetingKey()}`)},</span> <span>{name}</span>
+            </h1>
+            <p className="hello__line">{ready ? t(`v6.face.${face.id}.${line}`, { count: String(waiting.length) }) : t(`v6.face.${face.id}.clear`)}</p>
           </header>
         }
         below={
           ready ? (
-            <>
-              <Briefing
-                accounts={ready.accounts}
-                documents={ready.documents}
-                spend={spending.state.status === "ready" ? spending.state.data : null}
-                monthIndex={Number(today.slice(5, 7)) - 1}
-              />
-              {/* круглые действия со значками — что поручить помощнику (круг 6: «у образца 4 круглые кнопки со значками») */}
-              <div className="home4__actions">
-                <QuickActions onDraft={draft} onFile={(file) => void send("", undefined, file)} />
-              </div>
-            </>
+            <HomeTiles
+              accounts={ready.accounts}
+              waiting={waiting}
+              spend={spending.state.status === "ready" ? spending.state.data : null}
+              monthIndex={Number(today.slice(5, 7)) - 1}
+              onFile={(file) => void send("", undefined, file)}
+            />
+          ) : overview.status === "loading" ? (
+            // места плиток заняты сразу: данные банка приходят и ничего не сдвигают
+            <div className="otiles" aria-hidden="true">
+              {[0, 1, 2, 3].map((i) => (
+                <span key={i} className="otile otile--loading" />
+              ))}
+            </div>
           ) : null
         }
       />
@@ -77,53 +82,79 @@ export function AssistantHome() {
   );
 }
 
-/** Сводка помощника: что ждёт подписи, сколько на счёте, сколько потрачено за месяц — и что с этим сделать. */
-function Briefing({ accounts, documents, spend, monthIndex }: { accounts: AccountWithBalance[]; documents: Document[]; spend: SpendingReport | null; monthIndex: number }) {
+/** Четыре плитки с предметами (образец «Город»): что ждёт подписи, сколько на счёте, куда ушли деньги, счёт по фото. */
+function HomeTiles({
+  accounts,
+  waiting,
+  spend,
+  monthIndex,
+  onFile,
+}: {
+  accounts: AccountWithBalance[];
+  waiting: Document[];
+  spend: SpendingReport | null;
+  monthIndex: number;
+  onFile: (file: File) => void;
+}) {
   const { ask } = useShell();
-  const waiting = awaitingHuman(documents).filter((d) => !d.fraud_hold); // платёж на паузе антимошенника — не «ждёт подписи»
   const first = waiting[0];
   const main = accounts.find((a) => a.account.is_default) ?? accounts[0];
   const month = tList("v2.months_in")[monthIndex] ?? "";
-  const balance = main?.balance ? formatMoney(main.balance.available, main.balance.currency) : null;
   const payee = first?.payee?.name ? splitLegal(first.payee.name).short : t("v4.document");
-  const firstAmount = first ? formatMoney(first.total_debit ?? first.amount ?? "0", first.currency ?? "BYN") : "";
+  const balance = main?.balance ? formatMoney(main.balance.available, main.balance.currency) : null;
 
   return (
-    <AssistantSays
-      label={t("v4.sees_title")}
-      actions={
-        <>
-          {first ? (
-            <Link className="chip chip--strong" to={`/sign?doc=${encodeURIComponent(first.id)}`}>
-              {t("v4.brief.open")}
-            </Link>
-          ) : null}
-          <button type="button" className="chip" onClick={() => ask(t("v4.spend_ask", { month }))}>
-            {t("v4.brief.spend_ask")}
-          </button>
-        </>
-      }
-    >
-      <dl className="brief">
-        {main?.balance ? (
-          <div className="brief__row brief__row--main">
-            <dt>{t(overdraftLimit(main.balance) ? "bankb.account.with_overdraft" : "v4.brief.row_balance")}</dt>
-            <dd className="says__big" aria-label={`${t("v2.available")}: ${balance}`}>
-              <HeroMoney amount={main.balance.available} currency={main.balance.currency} />
-            </dd>
-          </div>
-        ) : null}
-        <div className="brief__row">
-          <dt>{first ? t(waiting.length > 1 ? "v4.brief.row_waiting_many" : "v4.brief.row_waiting", { payee, count: String(waiting.length) }) : t("v4.brief.nothing")}</dt>
-          {first ? <dd className="num">{firstAmount}</dd> : null}
-        </div>
-        {spend ? (
-          <div className="brief__row">
-            <dt>{t("v4.brief.row_spend", { month })}</dt>
-            <dd className="num">{formatMoney(spend.total, spend.currency ?? "BYN")}</dd>
-          </div>
-        ) : null}
-      </dl>
-    </AssistantSays>
+    <section className="otiles" aria-label={t("v4.sees_title")}>
+      {first ? (
+        <Link className="otile" data-main="true" to={`/sign?doc=${encodeURIComponent(first.id)}`}>
+          <Tile
+            art="document"
+            title={waiting.length > 1 ? t("v6.home.waiting_many", { count: String(waiting.length) }) : t("v6.home.waiting")}
+            value={formatMoney(first.total_debit ?? first.amount ?? "0", first.currency ?? "BYN")}
+            sub={payee}
+          />
+        </Link>
+      ) : (
+        <Link className="otile" to="/sign">
+          <Tile art="shield" title={t("v6.home.signed")} value="" sub={t("v6.home.signed_sub")} />
+        </Link>
+      )}
+      {balance ? (
+        <Link className="otile" to="/bank">
+          <Tile art="coins" title={t(main?.balance && overdraftLimit(main.balance) ? "bankb.account.with_overdraft" : "v6.home.balance")} value={balance} label={`${t("v2.available")}: ${balance}`} />
+        </Link>
+      ) : null}
+      <button type="button" className="otile" onClick={() => ask(t("v4.spend_ask", { month }))}>
+        <Tile art="chart" title={t("v6.home.spend", { month })} value={spend ? formatMoney(spend.total, spend.currency ?? "BYN") : ""} />
+      </button>
+      <label className="otile">
+        <input
+          type="file"
+          accept={ATTACH_ACCEPT}
+          className="visually-hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) onFile(file);
+          }}
+        />
+        <Tile art="scan" title={t("v6.home.photo")} value="" sub={t("v6.home.photo_sub")} />
+      </label>
+    </section>
+  );
+}
+
+function Tile({ art, title, value, sub, label }: { art: ArtName; title: string; value: string; sub?: string; label?: string }): ReactNode {
+  return (
+    <>
+      <span className="otile__title">{title}</span>
+      {value ? (
+        <span className="otile__value num" aria-label={label}>
+          {value}
+        </span>
+      ) : null}
+      {sub ? <span className="otile__sub">{sub}</span> : null}
+      <Art name={art} size={72} className="otile__art" />
+    </>
   );
 }

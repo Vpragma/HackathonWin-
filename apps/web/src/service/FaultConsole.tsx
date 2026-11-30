@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import type { AssistantState, Fault, FaultsState, ServiceState } from "../api/service";
 import { formatMoney } from "../format/money";
 import { useSession } from "../session/SessionProvider";
+import { useSite } from "../site/useSite";
 import { hasText, t } from "../texts";
 
 const ORDER = ["insufficient_funds", "invalid_requisites", "account_blocked", "limit_exceeded", "compliance_hold", "delay", "unavailable", "status_unknown"];
@@ -20,8 +21,10 @@ function atLabel(at: string): string {
 /** Сколько сбоев включено — для слова «Сбоев: N» в шапке; null — пульт закрыт у банка. */
 export function useFaultCount(refreshKey: number): number | null {
   const { api } = useSession();
+  const site = useSite();
   const [count, setCount] = useState<number | null>(null);
   useEffect(() => {
+    if (site.public || !site.ready) return; // на сайте по ссылке пульта сбоев у клиента нет: и спрашивать незачем
     let alive = true;
     api.service.faults().then(
       (f) => alive && setCount(f ? f.items.length : null),
@@ -30,7 +33,7 @@ export function useFaultCount(refreshKey: number): number | null {
     return () => {
       alive = false;
     };
-  }, [api, refreshKey]);
+  }, [api, refreshKey, site.public, site.ready]);
   return count;
 }
 

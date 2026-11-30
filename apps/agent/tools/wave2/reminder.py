@@ -5,6 +5,8 @@
 помощник спрашивает. Показать действующие напоминания — тем же вызовом с `action="list"`.
 """
 
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи, тексты и таблицы
+
 from __future__ import annotations
 
 import re
@@ -50,12 +52,24 @@ class ReminderInput(OpInput):
     days_before: int | None = Field(default=None, ge=0, le=60, description="За сколько дней до срока платежа")
 
 
-WEEKDAY_STEMS = ("понедельник", "вторник", "сред[уеы]", "четверг", "пятниц", "суббот", "воскресень")
+WEEKDAY_STEMS = (
+    "(?:понедельник|панядзел)", "(?:вторник|ауторак|ауторк)", "(?:сред[уеы]|серад)", "(?:четверг|чацвер)", "(?:пятниц|пятниц)", "(?:суббот|субот)",
+    "(?:воскресень|нядзел(?!ю\\s+назад))",
+)  # fmt: skip
+AFTER_WORDS = {
+    "один": 1, "одну": 1, "адзин": 1, "пару": 2, "два": 2, "две": 2, "дзве": 2, "три": 3, "тры": 3, "четыре": 4, "чатыры": 4, "пять": 5, "пяць": 5,
+    "шесть": 6, "шэсць": 6, "семь": 7, "сем": 7, "восемь": 8, "восем": 8, "девять": 9, "дзевяць": 9, "десять": 10, "дзесяць": 10, "четырнадцать": 14,
+    "пятнадцать": 15, "двадцать": 20, "тридцать": 30,
+}  # fmt: skip
+AFTER_RE = re.compile(
+    r"(?:через|праз)\s+(?:(?P<n>\d{1,3}|" + "|".join(AFTER_WORDS) + r")\s+)?(?P<u>дн\w*|ден\w*|дзен\w*|недел\w*|тыдз\w*|тыдн\w*|месяц\w*)"
+    r"|(?P<u2>дня|дней|недел\w*|месяц\w*)\s+(?:через|праз)\s+(?P<n2>\d{1,3}|" + "|".join(AFTER_WORDS) + r")(?![а-я])"
+)
 
 
 def parse_when(phrase: str | None, today: date) -> date | None:
     """Дата из слов человека: «завтра», «послезавтра», «через 5 дней», «05.12.2026», «5 декабря». Нет даты — None."""
-    low = (phrase or "").lower().replace("ё", "е")
+    low = (phrase or "").lower().replace("ё", "е").replace("і", "и").replace("ў", "у")
     m = re.search(r"(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?", low)
     if m:
         year = int(m.group(3)) if m.group(3) else today.year
@@ -64,15 +78,21 @@ def parse_when(phrase: str | None, today: date) -> date | None:
         except ValueError:
             return None
         return when if m.group(3) or when >= today else date(year + 1, when.month, when.day)
-    if "послезавтра" in low:
+    if "послезавтра" in low or "паслязаутра" in low:
         return today + timedelta(days=2)
-    if "завтра" in low:
+    if "завтра" in low or "заутра" in low:
         return today + timedelta(days=1)
-    m = re.search(r"через\s+(\d{1,3})\s+д", low)
+    # «через 3 дня», «через три дня», «дня через три», «через пару недель», «праз тыдзень», «через месяц»
+    m = AFTER_RE.search(low)
     if m:
-        return today + timedelta(days=int(m.group(1)))
-    if "через неделю" in low:
-        return today + timedelta(days=7)
+        raw = m.group("n") or m.group("n2") or ""
+        n = int(raw) if raw.isdigit() else AFTER_WORDS.get(raw, 1)
+        unit = m.group("u") or m.group("u2")
+        if unit.startswith(("мес", "месяц")):
+            month = today.month - 1 + n
+            year, month = today.year + month // 12, month % 12 + 1
+            return date(year, month, min(today.day, 28 if month == 2 else 30 if month in (4, 6, 9, 11) else 31))
+        return today + timedelta(days=n * (7 if unit.startswith(("нед", "тыд")) else 1))
     # «в пятницу», «в понедельник», «во вторник» — ближайший такой день после сегодняшнего (сегодня — через неделю)
     for i, stem in enumerate(WEEKDAY_STEMS):
         if re.search(r"\b(в|во|на|к|до)\s+" + stem, low) or re.search(r"\b" + stem + r"\w*\b", low):
@@ -86,6 +106,32 @@ def parse_when(phrase: str | None, today: date) -> date | None:
             except ValueError:
                 return None
             return when if when >= today else date(today.year + 1, i, when.day)
+    m = DAY_ONLY_RE.search(low)
+    if m and 1 <= int(m.group(1)) <= 28:
+        # «25-го», «5 числа» — ближайшее такое число после сегодняшнего
+        day = int(m.group(1))
+        month = today.month if day > today.day else today.month % 12 + 1
+        return date(today.year + (1 if month < today.month else 0), month, day)
+    return None
+
+
+DAY_ONLY_RE = re.compile(
+    r"(?<![\d.,])(\d{1,2})(?:\s*-?\s*(?:го|ого|му|ому|га)|\s+числа)(?![а-я])(?!\s+(?:" + "|".join(MONTH_STEMS) + r"))"
+)
+REMIND_PART_RE = re.compile(r"напомн|нагада|напамин|не\s+забы|дай\s+знать|напоминани|маякн|пни\s+меня")
+BEFORE_DUE_RE = re.compile(r"(?<![а-я])за\s+(?:\S+\s+){0,2}?(?:дн\w*|день|дзень|дзен\w*|недел\w*|тыдз\w*|сутки)")
+
+
+def own_day(message: str | None, today: date) -> date | None:
+    """День, который человек назвал для самого напоминания: «напомните завтра про взносы», «25-го напомни про налог».
+    «За три дня до срока», «налог до 7 декабря» — это о сроке, а не о дне напоминания."""
+    low = (message or "").lower().replace("ё", "е")
+    for part in (p for p in re.split(r"[.!?;,\n]+", low) if REMIND_PART_RE.search(p)):
+        if BEFORE_DUE_RE.search(part):
+            continue
+        clean = re.sub(r"(?<![а-я])(?:до|срок\w*)\s+(?:\S+\s+){0,1}?\d{1,2}\S*(?:\s+[а-я]+)?", " ", part)
+        if (when := parse_when(clean, today)) is not None and when >= today:
+            return when
     return None
 
 
@@ -125,6 +171,7 @@ async def create_reminder(ctx: OpContext, args: ReminderInput) -> OpResult:
     step = ctx.step_id
     today = ctx.today
     details: dict = {"action": "create"}
+    named_day = own_day(ctx.session.message, today)
     if args.obligation:
         obligations, ev = await ctx.gw.tracked(
             "list_obligations", today, today + timedelta(days=OBLIGATION_HORIZON_DAYS)
@@ -138,7 +185,11 @@ async def create_reminder(ctx: OpContext, args: ReminderInput) -> OpResult:
         target = upcoming[0]
         days = DEFAULT_DAYS_BEFORE if args.days_before is None else args.days_before
         when = max(target.due_date - timedelta(days=days), today)
-        details.update(obligation_id=target.id, days_before=days, text=target.title[:200])
+        if named_day is not None:
+            when = named_day  # «про взносы напомните завтра»: день назвал человек — от срока его не отсчитываем
+            details.update(text=target.title[:200], remind_on=when.isoformat())
+        else:
+            details.update(obligation_id=target.id, days_before=days, text=target.title[:200])
         # срок и сумма — из календаря банка: помощник их не вычисляет
         f_amount = ctx.facts.money(target.title, target.amount, target.currency, step=step, event=ev)
         f_due = ctx.facts.date(texts.label("due_date"), target.due_date, step=step, event=ev)

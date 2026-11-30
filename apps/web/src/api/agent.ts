@@ -104,6 +104,8 @@ export interface HandoffState {
 }
 
 export interface AgentApi {
+  /** Чем помощник отвечает сейчас: моделью или встроенными правилами (docs/21, раздел 1.2). */
+  assistantMode(accessToken: string): Promise<{ rules_only: boolean; note: string | null }>;
   /** «Что умеет помощник»: операции, банки, каналы и модель — из реестра помощника (BACKLOG 3.10). */
   capabilities(accessToken: string): Promise<Capabilities>;
   streamChat(accessToken: string, req: ChatRequest, onEvent: (e: ChatStreamEvent) => void, signal?: AbortSignal): Promise<SseResult>;
@@ -238,6 +240,7 @@ export function createHttpAgentApi(base: string = config.agentBase): AgentApi {
     callHuman: (token, sessionId) => requestJson(base, `${agentPaths.session(sessionId)}/handoff`, { method: "POST", token, body: {} }),
     sayToHuman: (token, sessionId, text) => requestJson(base, `${agentPaths.session(sessionId)}/handoff/messages`, { method: "POST", token, body: { text } }),
     verifyJournal: (token) => requestJson<JournalIntegrity>(base, agentPaths.verifyJournal, { token }),
+    assistantMode: (token) => requestJson<{ rules_only: boolean; note: string | null }>(base, "/assistant/mode", { token }),
     standBoard: (token) => requestJson<StandBoardData>(base, "/stand/board", { token }),
     standRotate: (token) => requestJson<StandBoardData>(base, "/stand/code", { method: "POST", token, body: {} }),
     standReset: (token) => requestJson<StandBoardData>(base, "/stand/reset", { method: "POST", token, body: {} }),

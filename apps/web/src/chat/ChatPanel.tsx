@@ -1,4 +1,3 @@
-import { Link } from "react-router";
 import { useNarrow } from "../components/useNarrow";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Icon } from "../components/Icon";
@@ -139,7 +138,8 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
   );
 
   // Помощник отключён банком: разговор виден, поле ввода неактивно, банк работает как обычно.
-  const disabled = turns.length > 0 && turns[turns.length - 1].answer?.refusal?.code === "assistant_disabled";
+  // Разговор ведёт сотрудник банка — писать ему можно и тогда, когда помощник выключен.
+  const disabled = !human.active && turns.length > 0 && turns[turns.length - 1].answer?.refusal?.code === "assistant_disabled";
   const last = turns.length - 1;
   const chips = suggestions?.length ? suggestions : tList("chat.suggestions");
 
@@ -234,15 +234,6 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
               {intro}
               {narrow ? null : composer}
               {narrow ? null : chipList}
-              <p className="assistant__disclaimer">
-                <Icon name="shield" size={16} />
-                <span>
-                  {t("chat.disclaimer")}{" "}
-                  <Link className="assistant__caps" to="/capabilities">
-                    {t("chat.capabilities_link")}
-                  </Link>
-                </span>
-              </p>
               {below}
             </div>
           ) : (
@@ -252,6 +243,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
                 turn={turn}
                 busy={busy}
                 past={i < last}
+                withReplies={i === last && !disabled && human.state.status === "none"}
                 onChoose={choose}
                 onAsk={(value) => void send(value)}
                 onPrefill={prefill}
@@ -273,7 +265,6 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
                 {t("chat.disabled_block")}
               </p>
             ) : null}
-            {empty && narrow ? chipList : null}
             {composer}
           </div>
         </div>

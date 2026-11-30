@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -66,22 +67,30 @@ class IntegrityReport:
     duration_ms: int = 0
 
 
-def verify_rows(rows: list[tuple[int, str]], anchors: list[Anchor]) -> IntegrityReport:
-    """`rows` — (seq из колонки, тело записи JSON) по порядку хранения. Первое нарушение — с номером записи."""
+def _short(value: str) -> int:
+    """Начало отпечатка числом: по нему узнаём «своя ли это запись», не держа в памяти все отпечатки целиком."""
+    return int(value.replace("-", "")[:16], 16)
+
+
+def verify_rows(rows: Iterable[tuple[int, str]], anchors: list[Anchor], total: int | None = None) -> IntegrityReport:
+    """`rows` — (seq из колонки, тело записи JSON) по порядку номеров; читаются потоком: журнал большой, память — нет.
+    Первое нарушение — с номером записи."""
     prev: str | None = None
     expected = 1
     last_seq = 0
-    seen: dict[int, str] = {}
+    count = 0
+    wanted = {a.seq for a in anchors}
+    at_anchor: dict[int, str] = {}
+    seen: set[int] = set()
     breach: Breach | None = None
-    ordered = sorted(rows, key=lambda r: r[0])
-    for seq, body in ordered:
+    for seq, body in rows:
         record = json.loads(body)
         own = record.get("hash")
         claimed_prev = record.get("prev_hash")
         if record.get("seq") != seq:
             breach = Breach(seq, "changed", "номер в записи не совпадает с номером в хранилище")
             break
-        if seq in seen:
+        if seq == last_seq:
             breach = Breach(seq, "inserted", "две записи с одним номером")
             break
         if seq > expected:
@@ -92,10 +101,14 @@ def verify_rows(rows: list[tuple[int, str]], anchors: list[Anchor]) -> Integrity
             break
         if claimed_prev != prev:
             # своя подпись верна, а ссылка на предыдущую — нет: запись вставлена или переставлена
-            kind = "inserted" if claimed_prev not in seen.values() and prev is not None else "reordered"
+            known = claimed_prev is not None and _short(claimed_prev) in seen
+            kind = "inserted" if not known and prev is not None else "reordered"
             breach = Breach(seq, kind)
             break
-        seen[seq] = own
+        seen.add(_short(own))
+        if seq in wanted:
+            at_anchor[seq] = own
+        count += 1
         prev = own
         last_seq = seq
         expected = seq + 1
@@ -103,14 +116,14 @@ def verify_rows(rows: list[tuple[int, str]], anchors: list[Anchor]) -> Integrity
     if breach is None:
         for anchor in anchors:
             checked.append(anchor.where)
-            stored = seen.get(anchor.seq)
-            if stored is None or stored != anchor.hash or len(seen) < anchor.count:
+            stored = at_anchor.get(anchor.seq)
+            if stored is None or stored != anchor.hash or count < anchor.count:
                 breach = Breach(anchor.seq, "anchor", anchor.where)
                 break
     latest = max(anchors, key=lambda a: (a.seq, a.at), default=None)
     return IntegrityReport(
         ok=breach is None,
-        records=len(ordered),
+        records=count if total is None else total,
         last_seq=last_seq,
         last_hash=prev,
         anchor=latest,

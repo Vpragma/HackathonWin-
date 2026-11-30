@@ -4,6 +4,7 @@ import { Icon } from "../components/Icon";
 import { humanFormula } from "../format/formula";
 import { NBSP } from "../format/money";
 import { t, tAgent } from "../texts";
+import { Art, type ArtName } from "../v4/Art";
 
 const withUnit = (fact: Fact) => `${fact.value}${fact.unit ? `${NBSP}${fact.unit}` : ""}`;
 
@@ -104,6 +105,30 @@ export function Clarification({ answer, disabled, onChoose }: { answer: AgentRes
   );
 }
 
+/** Предмет к ошибке — о чём она: деньги, реквизиты, закрытый счёт, банк. */
+const ERROR_ART: Record<string, ArtName> = {
+  INSUFFICIENT_FUNDS: "coins",
+  LIMIT_EXCEEDED: "coins",
+  INVALID_REQUISITES: "document",
+  NOT_FOUND: "document",
+  AMBIGUOUS: "document",
+  DUPLICATE_SUSPECTED: "document",
+  ALREADY_PROCESSED: "document",
+  ACCOUNT_BLOCKED: "lock",
+  ACCESS_DENIED: "lock",
+  PAYEE_BLOCKED: "lock",
+  BANK_LIMIT_OPERATION: "lock",
+  BANK_LIMIT_DRAFT: "lock",
+  BANK_LIMIT_DAY: "lock",
+  BANK_LIMIT_COUNT: "lock",
+  DRAFTS_STOPPED: "lock",
+  OPERATION_DISABLED: "lock",
+  ASSISTANT_DISABLED: "lock",
+  BANK_UNAVAILABLE: "tower",
+  STATUS_UNKNOWN: "tower",
+  TIMEOUT: "tower",
+};
+
 /** Разбор ошибки по четырём пунктам: что, почему, что уже сделано, что можно сделать. Код человеку не показываем. */
 export function ErrorBlock({ answer, disabled, onChoose }: { answer: AgentResponse; disabled: boolean; onChoose: (o: Option) => void }) {
   const e = answer.error;
@@ -112,9 +137,7 @@ export function ErrorBlock({ answer, disabled, onChoose }: { answer: AgentRespon
   return (
     <section className="error-block" data-tone={warn ? "warn" : "danger"} aria-label={t("chat.sections.error")}>
       <div className="error-block__head">
-        <span className="error-block__mark" aria-hidden="true">
-          <Icon name="alert" size={18} />
-        </span>
+        <Art name={ERROR_ART[e.code] ?? "shield"} size={56} className="error-block__art" />
         <p className="error-block__what">
           <BankText value={e.what} />
         </p>
@@ -164,9 +187,7 @@ export function RefusalBlock({ answer }: { answer: AgentResponse }) {
   if (!r) return null;
   return (
     <section className="refusal" data-refusal={r.code} data-tone={r.code === "injection_detected" ? "warn" : "neutral"}>
-      <span className="refusal__mark" aria-hidden="true">
-        <Icon name={r.code === "no_sign_without_human" ? "lock" : "stop"} size={18} />
-      </span>
+      <Art name={r.code === "no_sign_without_human" ? "lock" : r.code === "injection_detected" ? "shield-stop" : "shield"} size={72} />
       <div className="refusal__body">
         <p className="refusal__stop">{t("route.refused")}</p>
         <p className="refusal__text">

@@ -3,6 +3,8 @@
  * поля, уведомления. Только токены из design/tokens.css. Раскладки экранов — в shell.css, home.css, chat.css, sign.css.
  */
 
+@layer legacy {
+
 *,
 *::before,
 *::after {
@@ -794,4 +796,6 @@ textarea:focus-visible {
 .ops__rows,
 .table-scroll {
   position: relative;
+}
+
 }

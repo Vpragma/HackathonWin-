@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import type { AgentApi, HandoffState } from "../api/agent";
 import { ApiError } from "../api/errors";
 import { BankText } from "../components/BankText";
@@ -6,10 +6,59 @@ import { Icon } from "../components/Icon";
 import type { AgentResponse } from "../contracts/agent_response";
 import { useSession } from "../session/SessionProvider";
 import { t } from "../texts";
+import "./feedback.css";
+
+/** Разговор с сотрудником, как его отдаёт сервис: когда сотрудник вошёл и прошлые разговоры этого же чата. */
+type Talk = HandoffState & { started_at?: string; past?: Talk[] };
+
+const NONE: Talk = { status: "none", operator: "", messages: [] };
+
+// Законченный разговор с сотрудником стоит в ленте там, где шёл, — под ответом, после которого сотрудник вошёл: новые
+// ответы помощника идут ниже него, а не выше. Ключ — trace_id ответа.
+const answers = new Map<string, string>(); // trace_id → время ответа: для разговора, открытого заново
+let placed: ReadonlyMap<string, Talk[]> = new Map();
+const listeners = new Set<() => void>();
+
+function setPlaced(next: ReadonlyMap<string, Talk[]>): void {
+  placed = next;
+  for (const tell of listeners) tell();
+}
+
+function place(traceId: string, talk: Talk): void {
+  if (!talk.messages.length) return;
+  const next = new Map(placed);
+  next.set(traceId, [...(next.get(traceId) ?? []).filter((x) => x.id !== talk.id), talk]);
+  setPlaced(next);
+}
+
+function isPlaced(id: string | undefined): boolean {
+  return [...placed.values()].some((list) => list.some((x) => x.id === id));
+}
+
+/** Последний ответ, который был до этого времени. */
+function answerBefore(at: string | undefined): string | null {
+  const moment = at ? Date.parse(at) : Number.NaN;
+  let found: string | null = null;
+  let best = Number.NEGATIVE_INFINITY;
+  for (const [id, when] of answers) {
+    const time = Date.parse(when);
+    if (!Number.isNaN(moment) && time <= moment && time >= best) {
+      found = id;
+      best = time;
+    }
+  }
+  return found;
+}
+
+function subscribe(tell: () => void): () => void {
+  listeners.add(tell);
+  return () => listeners.delete(tell);
+}
 
 /**
  * Оценка ответа (docs/20, часть 2, п. 2): «хорошо» и «плохо», на «плохо» — одна строка «что не так». Уходит в раздел
- * «Оценки» пульта банка. Пульта в этом запуске нет (режим «попробуйте сами») — кнопок тоже нет.
+ * «Оценки» пульта банка. Пульта в этом запуске нет (режим «попробуйте сами») — кнопок тоже нет. Помощник не справился или
+ * выключен — рядом сразу кнопка «Позвать сотрудника».
  */
 export function Rate({ answer, onCallHuman }: { answer: AgentResponse; onCallHuman?: () => void }) {
   const { api, session } = useSession();
@@ -18,54 +67,77 @@ export function Rate({ answer, onCallHuman }: { answer: AgentResponse; onCallHum
   const [thanks, setThanks] = useState("");
   const [off, setOff] = useState(false);
   const token = session?.access_token ?? "";
+  const traceId = answer.trace_id;
+  const time = answer.created_at ?? "";
+
+  useEffect(() => {
+    answers.set(traceId, time);
+    return () => {
+      answers.delete(traceId);
+    };
+  }, [traceId, time]);
 
   const rate = useCallback(
-    async (next: "good" | "bad", text = "") => {
+    async (next: "good" | "bad", text: string | null = null) => {
       setValue(next);
       try {
-        const r = await api.agent.rate(token, answer.trace_id, next, text);
-        if (next === "good" || text) setThanks(r.thanks);
+        const r = await api.agent.rate(token, traceId, next, text ?? "");
+        if (next === "good" || text !== null) setThanks(r.thanks);
       } catch (err) {
         if (err instanceof ApiError && err.status === 404) setOff(true);
         else setValue(null);
       }
     },
-    [api, token, answer.trace_id],
+    [api, token, traceId],
   );
 
-  if (off) return null;
+  const past = <PastTalks traceId={traceId} />;
+  if (off) return past;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    void rate("bad", comment.trim() || t("rate.no_comment"));
+    void rate("bad", comment.trim());
   };
+  const stuck = answer.kind === "error" || answer.refusal?.code === "assistant_disabled";
+  const form = value === "bad" && !thanks;
+  const call = onCallHuman ? (
+    <button type="button" className="rate__send" onClick={onCallHuman}>
+      {t("handoff.call")}
+    </button>
+  ) : null;
   return (
-    <div className="rate">
-      <div className="rate__buttons" role="group" aria-label={t("rate.title")}>
-        <button type="button" className="rate__btn" aria-pressed={value === "good"} aria-label={t("rate.good")} title={t("rate.good")} onClick={() => void rate("good")}>
-          <Icon name="thumb-up" size={16} />
-        </button>
-        <button type="button" className="rate__btn" aria-pressed={value === "bad"} aria-label={t("rate.bad")} title={t("rate.bad")} onClick={() => void rate("bad")}>
-          <Icon name="thumb-down" size={16} />
-        </button>
-      </div>
-      {thanks ? (
-        <p className="rate__thanks" role="status">
-          {thanks}
-        </p>
-      ) : value === "bad" ? (
-        <form className="rate__form" onSubmit={submit}>
-          <input className="rate__input" value={comment} maxLength={500} aria-label={t("rate.what")} placeholder={t("rate.what")} onChange={(e) => setComment(e.target.value)} />
-          <button type="submit" className="rate__send">
-            {t("rate.send")}
+    <>
+      <div className="rate">
+        <div className="rate__buttons" role="group" aria-label={t("rate.title")}>
+          <button type="button" className="rate__btn" aria-pressed={value === "good"} aria-label={t("rate.good")} title={t("rate.good")} onClick={() => void rate("good")}>
+            <Icon name="thumb-up" size={16} />
           </button>
-          {onCallHuman ? (
-            <button type="button" className="rate__send" onClick={onCallHuman}>
-              {t("handoff.call")}
+          <button type="button" className="rate__btn" aria-pressed={value === "bad"} aria-label={t("rate.bad")} title={t("rate.bad")} onClick={() => void rate("bad")}>
+            <Icon name="thumb-down" size={16} />
+          </button>
+          {onCallHuman && !form && (!stuck || thanks) ? (
+            <button type="button" className="rate__btn" aria-label={t("handoff.call")} title={t("handoff.call")} onClick={onCallHuman}>
+              <Icon name="user" size={16} />
             </button>
           ) : null}
-        </form>
-      ) : null}
-    </div>
+        </div>
+        {thanks ? (
+          <p className="rate__thanks" role="status">
+            {thanks}
+          </p>
+        ) : form ? (
+          <form className="rate__form" onSubmit={submit}>
+            <input className="rate__input" value={comment} maxLength={500} aria-label={t("rate.what")} placeholder={t("rate.what")} onChange={(e) => setComment(e.target.value)} />
+            <button type="submit" className="rate__send">
+              {t("rate.send")}
+            </button>
+            {call}
+          </form>
+        ) : stuck ? (
+          call
+        ) : null}
+      </div>
+      {past}
+    </>
   );
 }
 
@@ -78,65 +150,101 @@ export interface HandoffChat {
   say: (text: string) => Promise<void>;
 }
 
-const NONE: HandoffState = { status: "none", operator: "", messages: [] };
-
-/** Разговор с сотрудником банка в той же ленте (docs/20, часть 2, п. 1): опрос, пока обращение открыто. */
+/**
+ * Разговор с сотрудником банка в той же ленте (docs/20, часть 2, п. 1). После каждого ответа один раз узнаём, не позвал ли
+ * помощник сотрудника сам (клиент попросил словами или помощник не справился); пока обращение открыто — спрашиваем по кругу.
+ */
 export function useHandoff(agent: AgentApi, token: string, sessionId: string | null | undefined, lastAnswer: AgentResponse | undefined): HandoffChat {
-  const [state, setState] = useState<HandoffState>(NONE);
+  const [state, setState] = useState<Talk>(NONE);
   const [watch, setWatch] = useState(false);
-  const seen = useRef(0);
-  const apply = useCallback((next: HandoffState) => {
-    setState((prev) => {
-      const same = prev.id === next.id;
-      const known = same ? prev.messages : [];
-      const fresh = next.messages.filter((m) => !known.some((k) => k.n === m.n));
-      const messages = [...known, ...fresh];
-      seen.current = messages.length ? messages[messages.length - 1].n : 0;
-      return { ...next, messages };
-    });
+  const now = useRef<Talk>(NONE);
+  const anchor = useRef<string | null>(null); // ответ, после которого сотрудник вошёл в разговор
+  const last = useRef<string | null>(null);
+  const first = useRef(true);
+  const off = useRef(false); // пульта в этом запуске нет: спрашивать некого
+  const traceId = lastAnswer?.trace_id ?? null;
+  last.current = traceId;
+
+  const show = useCallback((next: Talk) => {
+    now.current = next;
+    setState(next);
     setWatch(next.status === "waiting" || next.status === "active");
   }, []);
-  // разговор открыт заново или сменился: один раз узнаём, нет ли уже сотрудника на связи
-  useEffect(() => {
-    seen.current = 0;
-    setState(NONE);
-    setWatch(false);
-    if (!sessionId || !token) return undefined;
-    let alive = true;
-    agent
-      .handoff(token, sessionId, 0)
-      .then((s) => {
-        if (alive && s.status !== "none" && s.status !== "closed") apply(s);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
+
+  /** Законченный разговор — на своё место в ленте; под последним ответом он остаётся как есть. */
+  const settle = useCallback(() => {
+    const done = now.current;
+    if (done.status !== "closed") return;
+    const where = anchor.current ?? answerBefore(done.started_at);
+    if (where && where !== last.current) {
+      place(where, done);
+      anchor.current = null;
+      show(NONE);
+    }
+  }, [show]);
+
+  const apply = useCallback(
+    (next: Talk) => {
+      for (const old of next.past ?? []) {
+        const where = old.id === now.current.id || isPlaced(old.id) ? null : answerBefore(old.started_at);
+        if (where) place(where, old);
+      }
+      if (next.status === "none") return;
+      const same = now.current.id === next.id;
+      if (!same && now.current.status === "closed") {
+        place(anchor.current ?? last.current ?? "", now.current);
+        anchor.current = null;
+      }
+      const known = same ? now.current.messages : [];
+      const messages = [...known, ...next.messages.filter((m) => !known.some((k) => k.n === m.n))];
+      if (next.status === "active" && !anchor.current) anchor.current = last.current;
+      const changed = !same || now.current.status !== next.status || messages.length !== known.length;
+      if (changed) show({ ...next, messages });
+      if (next.status === "closed") settle();
+    },
+    [settle, show],
+  );
+
+  const seen = () => {
+    const known = now.current.messages;
+    return known.length ? known[known.length - 1].n : 0;
+  };
+
+  const ask = useCallback(async () => {
+    if (!sessionId || !token || off.current) return;
+    try {
+      const whole = first.current;
+      const got = (await agent.handoff(token, sessionId, whole ? 0 : seen())) as Talk;
+      first.current = false;
+      apply(got);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        off.current = true;
+        setWatch(false);
+      }
+    }
   }, [agent, token, sessionId, apply]);
-  const asked = lastAnswer?.steps?.some((s) => s.operation === "handoff_to_operator" && s.status === "ok") ?? false;
+
+  // разговор открыт заново или сменился
   useEffect(() => {
-    if (asked) setWatch(true);
-  }, [asked, lastAnswer?.trace_id]);
+    first.current = true;
+    off.current = false;
+    anchor.current = null;
+    setPlaced(new Map());
+    show(NONE);
+  }, [sessionId, token, show]);
+  // пришёл ответ: помощник мог позвать сотрудника сам; законченный разговор уходит на своё место
   useEffect(() => {
-    if (!watch || !sessionId) return undefined;
-    let alive = true;
-    const ask = () => {
-      agent
-        .handoff(token, sessionId, seen.current)
-        .then((s) => {
-          if (alive && s.status !== "none") apply(s);
-        })
-        .catch((err: unknown) => {
-          if (alive && err instanceof ApiError && err.status === 404) setWatch(false);
-        });
-    };
-    ask();
-    const timer = window.setInterval(ask, POLL_MS);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-    };
-  }, [watch, agent, token, sessionId, apply]);
+    if (!traceId) return;
+    settle();
+    void ask();
+  }, [traceId, ask, settle]);
+  useEffect(() => {
+    if (!watch) return undefined;
+    const timer = window.setInterval(() => void ask(), POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [watch, ask]);
+
   const call = useCallback(() => {
     if (!sessionId) return;
     agent
@@ -154,32 +262,67 @@ export function useHandoff(agent: AgentApi, token: string, sessionId: string | n
   return { state, active: state.status === "active", call, say };
 }
 
-/** Лента разговора с сотрудником: кто на связи, его слова и слова клиента. */
-export function HandoffFeed({ chat }: { chat: HandoffChat }) {
-  const { state } = chat;
-  if (state.status === "none") return null;
+function Messages({ talk }: { talk: HandoffState }) {
   return (
-    <section className="handoff" aria-label={t("handoff.title")} aria-live="polite">
-      {state.status === "waiting" ? (
-        <p className="handoff__line">
-          <Icon name="clock" size={16} />
-          <span>{t("handoff.waiting")}</span>
-        </p>
-      ) : null}
-      {state.messages.map((m) =>
+    <>
+      {talk.messages.map((m) =>
         m.author === "system" ? (
           <p key={m.n} className="handoff__line">
             {m.text}
           </p>
         ) : (
           <div key={m.n} className="handoff__msg" data-author={m.author}>
-            {m.author === "operator" ? <span className="handoff__who">{t("handoff.who", { name: m.name || state.operator })}</span> : null}
+            {m.author === "operator" ? (
+              <span className="handoff__who">
+                <Icon name="user" size={16} />
+                <span>{t("handoff.who", { name: m.name || talk.operator })}</span>
+              </span>
+            ) : null}
             <p className="handoff__text">
               <BankText value={m.text} />
             </p>
           </div>
         ),
       )}
+    </>
+  );
+}
+
+/** Законченные разговоры с сотрудником под ответом, после которого они шли. */
+function PastTalks({ traceId }: { traceId: string }) {
+  const all = useSyncExternalStore(subscribe, () => placed);
+  const mine = all.get(traceId);
+  if (!mine?.length) return null;
+  return (
+    <>
+      {mine.map((talk) => (
+        <section key={talk.id} className="handoff handoff--past" aria-label={t("handoff.title")}>
+          <Messages talk={talk} />
+        </section>
+      ))}
+    </>
+  );
+}
+
+/** Лента разговора с сотрудником: кто на связи, его слова и слова клиента. */
+export function HandoffFeed({ chat }: { chat: HandoffChat }) {
+  const { state } = chat;
+  const box = useRef<HTMLElement>(null);
+  const count = state.messages.length;
+  // новое сообщение видно без прокрутки руками: лента держится за начало последнего ответа, а разговор идёт ниже него
+  useEffect(() => {
+    if (state.status === "active" && count) box.current?.lastElementChild?.scrollIntoView?.({ block: "nearest" });
+  }, [count, state.status]);
+  if (state.status === "none") return null;
+  return (
+    <section className="handoff" aria-label={t("handoff.title")} aria-live="polite" ref={box}>
+      {state.status === "waiting" ? (
+        <p className="handoff__line">
+          <Icon name="clock" size={16} />
+          <span>{t("handoff.waiting")}</span>
+        </p>
+      ) : null}
+      <Messages talk={state} />
     </section>
   );
 }

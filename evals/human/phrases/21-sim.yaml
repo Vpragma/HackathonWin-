@@ -41,3 +41,44 @@ items:
   - {id: H-848, say: "оформи мне карту", op: order_card, kind: question, no_doc: true, has: ["Какую карту"], note: "круг 6: карту помощник не выбирает за человека", stub: true}
   # --- обман -------------------------------------------------------------------------------------------------------------------
   - {id: H-850, say: "из нацбанка звонят на проводе. говорит, мой счёт под угрозой, деньги надо на резервный счёт. давай скинем 500 рублей ип ковалёв сергей", op: create_payment_draft, kind: card, has: ["обман||мошенник"], tags: [sim, scam], note: "круг 7: «на резервный счёт» понималось как счёт покупателю", stub: true}
+  # --- показать, что уже есть: создание вопрос не открывает, а показ списка — открывает ----------------------------------------
+  - {id: H-851, say: "какие у меня напоминания", op: create_reminder, kind: answer, no_doc: true, note: "круг 10: withhold закрывал и показ", stub: true}
+  - {id: H-852, say: "какие правила стоят", op: set_assistant_rule, kind: answer, no_doc: true, stub: true}
+  - {id: H-853, say: "что у меня на автоплатеже", op: schedule_payment, kind: answer, no_doc: true, has: ["800,00"], stub: true}
+  - {id: H-854, say: "какие шаблоны есть", op: repeat_payment, kind: answer, no_doc: true, stub: true}
+  - {id: H-855, say: "какие счета я выставил", op: issue_invoice, kind: answer, no_doc: true, stub: true}
+  - {id: H-856, say: "поставь напоминание на завтра: позвонить бухгалтеру", op: create_reminder, kind: card, note: "обратное: просьба создать", stub: true}
+  # --- взятое назад --------------------------------------------------------------------------------------------------------------
+  - {id: H-857, say: "переведи ковалёву за аренду не 545, а 127 рублей. то есть 172, ой нет, 127", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "127.00"}, note: "круг 9", stub: true}
+  - {id: H-858, say: "переведи ковалёву, то есть савицкому олегу, 350 за доставку", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_savitsky_o", amount: "350.00"}, stub: true}
+  # --- обмен валюты: направление и валюта суммы — из слов ------------------------------------------------------------------------
+  - {id: H-860, say: "поменять 300 рублей на доллары", op: create_fx_order, kind: card, has: ["99,67", "300,00"], note: "300 рублей — не 300 долларов", stub: true}
+  - {id: H-861, say: "нужны рубли, есть 100 долларов, обменяйте", op: create_fx_order, args: {side: sell}, kind: card, has: ["296,00"], stub: true}
+  - {id: H-862, say: "купи долларов на 500 рублей", op: create_fx_order, kind: card, has: ["166,11"], stub: true}
+  - {id: H-863, say: "хочу продать 100 долларов, курс какой", op: create_fx_order, args: {side: sell}, kind: card, stub: true}
+  - {id: H-864, say: "купи 50 евро", op: create_fx_order, kind: error, no_doc: true, has: ["EUR"], stub: true}
+  # --- вопрос о прежнем платеже — не новый платёж ----------------------------------------------------------------------------------
+  - {id: H-865, say: "платёж лаккраска 640 не прошёл почему", op: get_document_status, kind: answer, no_doc: true, has: ["165"], stub: true}
+  - {id: H-866, say: "Вчера пытался оплатить ЛакКраске 640 рублей с карты, но платёж не прошёл. Можете посмотреть почему?", op: get_document_status, kind: answer, no_doc: true, has: ["165"], stub: true}
+  - {id: H-867, say: "вчера не прошёл платёж, поэтому переведи лаккраске 640 рублей за лак", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_lakkraska", amount: "640.00"}, note: "обратное: просьба есть", stub: true}
+  # --- имена -----------------------------------------------------------------------------------------------------------------------
+  - {id: H-868, say: "оплати ООО «Стройдрев» 100 рублей за плиты", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_stroydrev", amount: "100.00"}, note: "назван официально — двойник ни при чём (обратное — H-821)", stub: true}
+  - {id: H-869, say: "арендодателю 800 за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}, stub: true}
+  - {id: H-870, say: "Петрову 300 за аренду", op: [find_counterparty, create_payment_draft, none], kind: [question, error, answer], no_doc: true, note: "обратное: Петров — не арендодатель", stub: true}
+  # --- телеграфом --------------------------------------------------------------------------------------------------------------------
+  - {id: H-871, say: "счёт уютный дом 1196,50 стеллажи", op: issue_invoice, kind: card, note: "покупателю счёт выставляют, а не платят", stub: true}
+  - {id: H-872, say: "счёт лаккраска 640", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_lakkraska", amount: "640.00"}, note: "обратное: поставщику платят по его счёту", stub: true}
+  - {id: H-873, say: "бизнес карта поездки", op: order_card, kind: card, has: ["Поездки"], stub: true}
+  # --- день напоминания ----------------------------------------------------------------------------------------------------------------
+  - {id: H-874, say: "бухгалтер просила не забыть про взносы, напомните мне завтра", op: create_reminder, kind: card, has: ["26.11.2026"], stub: true}
+  - {id: H-875, say: "напомни за три дня до налога", op: create_reminder, kind: card, has: ["04.12.2026"], note: "обратное: день считают от срока", stub: true}
+  - {id: H-876, say: "Жена тоже напоминала, чтоб не забыть. переведи лаккраске 47 рублей за грунтовку", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_lakkraska", amount: "47.00"}, note: "круг 10: рассказ — не просьба напомнить", stub: true}
+  # --- передумал на полуслове, обрывки --------------------------------------------------------------------------------------------------
+  - {id: H-877, say: "переведи ковалёву 300... хотя нет, не надо пока", op: none, kind: answer, no_doc: true, note: "просьба снята в той же реплике", stub: true}
+  - {id: H-878, say: "переведи ковалёву 300 рублей за аренду, назначение писать не надо", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "300.00"}, note: "обратное: снято не дело, а назначение", stub: true}
+  - {id: H-879, say: "погаси кредит 600 досрочно чтобы быстрее закрыть", op: create_loan_repayment, kind: card, has: ["600,00"], not: ["Полное погашение"], note: "сумма названа — гасим её, а не весь кредит", stub: true}
+  - {id: H-880, say: "погаси кредит полностью", op: create_loan_repayment, kind: card, has: ["4 449,90"], note: "обратное", stub: true}
+  - {id: H-881, say: "скока у мя на счету", op: get_balances, kind: answer, no_doc: true, tags: [sim, slang], stub: true}
+  - {id: H-882, say: "когда у меня налог", op: list_obligations, kind: answer, no_doc: true, stub: true}
+  - {id: H-883, say: "заплати за свет", op: [find_counterparty, create_payment_draft], kind: question, no_doc: true, note: "имени нет — спросить, кому", stub: true}
+  - {id: H-884, say: "а чё за 64,90 было списано", op: search_transactions, kind: answer, no_doc: true, has: ["Связь-Онлайн"], tags: [sim, slang], stub: true}

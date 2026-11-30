@@ -84,7 +84,8 @@ def match(text: str) -> tuple[str, dict[str, Any]] | None:
     repay = _has(low, "погаси", "погаш", "закрой", "закрыть", "пагас", "пагаш")
     if early or (credit and repay):
         args: dict[str, Any] = {}
-        if _has(low, "полностью", "целиком", "весь кредит", "закрой", "закрыть", "цалкам"):
+        whole = _has(low, "полностью", "целиком", "весь кредит", "цалкам")
+        if whole or (_has(low, "закрой", "закрыть") and not amounts(raw)):
             args["mode"] = "full"
         elif _has(low, "сократи срок", "сократить срок", "срок", "тэрмин", "быстрее"):
             args["mode"] = "reduce_term"

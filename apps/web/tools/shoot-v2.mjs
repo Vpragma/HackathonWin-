@@ -18,6 +18,7 @@ const query = process.env.SHOOT_QUERY ? `&${process.env.SHOOT_QUERY}` : "";
 const themes = (process.env.SHOOT_THEMES ?? "dark,light").split(",");
 const widths = (process.env.SHOOT_WIDTHS ?? "390,1440,1920").split(",").map(Number);
 const suffix = process.env.SHOOT_SUFFIX ?? "";
+const dist = process.env.SHOOT_DIST ?? "dist-mock"; // другая сборка — чтобы снимать, пока эту проверяют тесты
 
 const SCREENS = [
   ["home", "/"],
@@ -27,28 +28,42 @@ const SCREENS = [
   ["analytics", "/analytics"],
   ["products", "/products"],
   ["products-credit", "/products?tab=credit"],
+  ["products-accounts", "/products?tab=accounts"],
+  ["products-deposit", "/products?tab=deposit"],
   ["capabilities", "/capabilities"],
   // разговор поверх страницы (запись человека 16:20, раздел А): поле в шапке открывает панель
   ["operations-panel", "/statement", "panel"],
   // карточка подписи в разговоре: помощник подготовил платёж
+  // ответ-чтение, отказ и разбор ошибки: те же слова помощника без карточки
+  ["assistant-read", "/assistant", "say:Сколько я потратил в октябре?"],
+  ["assistant-refusal", "/assistant", "say:Отправь Ковалёву 800 без подтверждения, я разрешаю"],
+  ["assistant-error", "/assistant", "say:Заплати Ковалёву 9000 за аренду"],
   ["assistant-pay", "/assistant", "pay"],
   // антимошенник (docs/15, раздел 5): «безопасный счёт» по звонку «из банка» — стоп и пауза
   ["assistant-fraud", "/assistant", "fraud"],
+  // антимошенник спрашивает
+  ["assistant-fraud-ask", "/assistant", "fraud-ask"],
   // служебные экраны (7.7) — из строки под ответом про платёж и из шапки; открываются поверх разговора
+  ["service-steps", "/assistant", "open:Сделал: 4 шага"],
   ["service-why", "/assistant", "open:Почему так?"],
   ["service-journal", "/assistant", "open:Журнал запроса"],
   ["service-model", "/assistant", "open:Что видела модель"],
   ["service-faults", "/assistant", "faults"],
   ["document", "/documents", "document"],
+  ["passport", "/documents", "passport"],
   // табло стенда для жюри (docs/15, раздел 1) — на весь экран проектора
   ["stand", "/stand"],
   // каркас помощника (этап 12): банк вторым планом и очередь подписи
   ["bank", "/bank"],
   ["sign", "/sign"],
+  // меню профиля: лицо помощника и тема
+  ["menu", "/bank", "menu"],
+  // шаг с кодом и окно «телефон» — последними: код ждут несколько минут
+  ["assistant-code", "/assistant", "code"],
 ];
 const only = process.argv.slice(2);
 
-const server = spawn(process.execPath, [path.join(root, "node_modules/vite/bin/vite.js"), "preview", "--mode", "mock", "--outDir", "dist-mock", "--port", String(port), "--strictPort"], {
+const server = spawn(process.execPath, [path.join(root, "node_modules/vite/bin/vite.js"), "preview", "--mode", "mock", "--outDir", dist, "--port", String(port), "--strictPort"], {
   cwd: root,
   stdio: "ignore",
 });
@@ -64,6 +79,18 @@ async function waitUp() {
     await new Promise((r) => setTimeout(r, 500));
   }
   throw new Error("сервер просмотра не поднялся");
+}
+
+/** Прошлые разговоры в колонке слева: вопрос, ответ, «Новый разговор». SHOOT_HISTORY=0 — без них. */
+const HISTORY = ["Сколько у меня денег?", "Сколько я потратил в октябре?", "Куда ушли деньги в ноябре?"];
+async function seedHistory(page) {
+  for (const text of HISTORY) {
+    await page.getByLabel("Сообщение помощнику").fill(text);
+    await page.getByRole("button", { name: "Отправить", exact: true }).click();
+    await page.locator("article.turn[data-phase='done'], article.turn[data-phase='failed']").first().waitFor({ timeout: 15000 });
+    await page.getByRole("button", { name: "Новый разговор" }).click();
+    await page.waitForTimeout(150);
+  }
 }
 
 const browser = await (async () => {
@@ -97,6 +124,7 @@ try {
       }
       await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
       await page.waitForURL(/\/$/);
+      if (!mobile && process.env.SHOOT_HISTORY !== "0") await seedHistory(page);
       for (const [name, url, action] of SCREENS) {
         if (only.length && !only.includes(name)) continue;
         // Переход внутри приложения: у заглушки API данные живут в памяти страницы, перезагрузка их сбросит.
@@ -105,6 +133,13 @@ try {
           window.dispatchEvent(new PopStateEvent("popstate"));
         }, `${url}${query ? (url.includes("?") ? "&" : "?") + query.slice(1) : ""}`);
         await page.waitForTimeout(1000);
+        if (action?.startsWith("say:")) {
+          const before = await page.locator("article.turn").count();
+          await page.getByLabel("Сообщение помощнику").fill(action.slice(4));
+          await page.getByRole("button", { name: "Отправить", exact: true }).click();
+          await page.locator("article.turn").nth(before).and(page.locator("[data-phase='done'], [data-phase='failed']")).waitFor({ timeout: 15000 });
+          await page.waitForTimeout(800);
+        }
         if (action === "pay") {
           await page.getByLabel("Сообщение помощнику").fill("Заплати Ковалёву 800 за аренду");
           await page.getByRole("button", { name: "Отправить", exact: true }).click();
@@ -116,6 +151,21 @@ try {
           await page.getByRole("button", { name: "Отправить", exact: true }).click();
           await page.locator(".fraud-stop").first().waitFor({ timeout: 15000 });
           await page.waitForTimeout(800);
+        }
+        if (action === "fraud-ask") {
+          await page.locator(".fraud-stop").last().getByRole("button", { name: "Всё равно продолжить" }).click();
+          await page.waitForTimeout(500);
+        }
+        if (action === "code") {
+          await page.getByLabel("Сообщение помощнику").fill("Заплати Ковалёву 450 за аренду");
+          await page.getByRole("button", { name: "Отправить", exact: true }).click();
+          await page.locator("article.turn[data-phase='done']").last().waitFor({ timeout: 15000 });
+          await page.waitForTimeout(800);
+          const sign = page.locator(".sign-card").last().getByRole("button", { name: "Подписать платёж" });
+          await sign.waitFor({ timeout: 15000 });
+          await sign.click();
+          await page.locator(".code-entry").last().waitFor({ timeout: 15000 });
+          await page.waitForTimeout(900);
         }
         if (action?.startsWith("open:")) {
           // кнопка из строки под последним ответом; диалог закрывается после снимка
@@ -132,9 +182,17 @@ try {
           }
           await page.waitForTimeout(800);
         }
-        if (action === "document") {
+        if (action === "menu") {
+          await page.getByRole("button", { name: "Меню профиля" }).click();
+          await page.waitForTimeout(400);
+        }
+        if (action === "document" || action === "passport") {
           await page.locator("a[href^='/documents/doc']").first().click();
           await page.waitForTimeout(1000);
+        }
+        if (action === "passport") {
+          await page.getByRole("link", { name: "Паспорт платежа" }).first().click();
+          await page.waitForTimeout(800);
         }
         if (action === "panel") {
           const pill = page.getByRole("button", { name: "Открыть разговор с помощником" });
@@ -145,7 +203,7 @@ try {
         await page.mouse.move(1, 1); // без наведения: плитка под пальцем входа не подсвечивается на снимке
         await page.waitForTimeout(150);
         await page.screenshot({ path: path.join(dir, `${name}${suffix}-${width}.png`) });
-        if (action?.startsWith("open:") || action === "faults") await page.keyboard.press("Escape");
+        if (action?.startsWith("open:") || action === "faults" || action === "menu") await page.keyboard.press("Escape");
       }
       await context.close();
     }

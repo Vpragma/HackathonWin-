@@ -4,7 +4,7 @@ import { formatDate } from "../format/date";
 import { Bars } from "./charts";
 import { at, atOr, type AdminKey } from "./text";
 import type { Change, OperationRow, SettingView } from "./types";
-import { Button, can, Empty, Field, Loading, Notes, num, Panel, Pill, Stat, Toggle, usd, useChange, useDesk, useLoad, when } from "./ui";
+import { Button, can, Empty, Field, Loading, Notes, num, Panel, percent, Pill, Stat, Toggle, usd, useChange, useDesk, useLoad, when } from "./ui";
 
 // --- изменения: кто, когда, что было и что стало ----------------------------------------------------------------------
 export function History({ items }: { items: Change[] }) {
@@ -25,6 +25,21 @@ export function History({ items }: { items: Change[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+const SHOWN_CHANGES = 12;
+
+/** История раздела панелью: обновляется, когда меняется шапка (новое изменение, решение второго). */
+export function SectionHistory({ section }: { section: string }) {
+  const desk = useDesk();
+  const now = `${desk.header.stop_level}-${desk.header.pending.map((c) => c.id).join()}`;
+  const state = useLoad(() => desk.api.changes(section), [section, now], 8000);
+  if (!state.data?.items.length) return null;
+  return (
+    <Panel title={at("common.history")}>
+      <History items={state.data.items.slice(0, SHOWN_CHANGES)} />
+    </Panel>
   );
 }
 
@@ -113,6 +128,7 @@ export function StopSection() {
         {level > 0 ? <p className="adm-muted">{waiting ? at("common.asked") : at("common.danger_note")}</p> : null}
         <Notes error={error} note={note} />
       </div>
+      <SectionHistory section="stop" />
     </>
   );
 }
@@ -169,7 +185,7 @@ export function OperationsSection() {
                       <span className="adm-muted">{at("operations.calls")}</span> <b className="num">{num(o.calls)}</b>
                     </p>
                     <p className="adm-ops__num" data-bad={o.error_pct > 10 ? "true" : undefined}>
-                      <span className="adm-muted">{at("operations.errors")}</span> <b className="num">{num(o.errors)}</b>
+                      <span className="adm-muted">{at("operations.errors")}</span> <b className="num">{o.errors ? percent(o.error_pct) : "0"}</b>
                     </p>
                     {allowed ? (
                       <Button kind="quiet" onClick={() => setOpen(open === o.name ? null : o.name)} label={`${at("operations.edit")}: ${o.title}`}>
@@ -183,6 +199,7 @@ export function OperationsSection() {
           </ul>
         </Panel>
       ))}
+      <SectionHistory section="operations" />
     </>
   );
 }
@@ -419,6 +436,19 @@ export function ModelSection() {
         <Stat label={at("model.budget")} value={usd(String(budget?.value ?? "0"), 2)} note={at("model.budget_note", { cap: data.budget_cap })} />
       </div>
       <Notes error={error} note={note} />
+      {data.exam.due ? (
+        <Panel
+          tone="accent"
+          title={at("model.exam_due")}
+          actions={
+            <Button kind="main" onClick={() => desk.open("exam")}>
+              {at("model.retake")}
+            </Button>
+          }
+        >
+          {null}
+        </Panel>
+      ) : null}
       <Panel>
         <ul className="adm-models">
           {data.models.map((m) => {
@@ -443,12 +473,20 @@ export function ModelSection() {
             );
           })}
         </ul>
-        <p className="adm-muted">{at("model.key_note")}</p>
-        <Button kind="quiet" onClick={() => desk.open("exam")}>
-          {at("model.retake")}
-        </Button>
+        <p className="adm-muted">
+          {at("model.mode")}: {atOr(`model.modes.${data.mode}`, data.mode)}. {at("model.mode_note")}
+        </p>
+        <div className="adm-row adm-row--apart">
+          <p className="adm-muted">{at("model.key_note")}</p>
+          {data.exam.due ? null : (
+            <Button kind="quiet" onClick={() => desk.open("exam")}>
+              {at("model.retake")}
+            </Button>
+          )}
+        </div>
+        {data.exam.last_at ? <p className="adm-muted">{at("model.exam_passed", { at: when(data.exam.last_at) })}</p> : null}
       </Panel>
-      <Panel title={at("model.budget")}>
+      <Panel>
         <div className="adm-settings">{budget ? <NumberSetting view={budget} disabled={busy} onSave={(v) => void save("model.budget_usd", v)} /> : null}</div>
       </Panel>
       <Panel title={at("model.days")}>

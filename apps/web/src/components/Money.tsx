@@ -1,4 +1,4 @@
-import { formatMoney } from "../format/money";
+import { formatMoney, NBSP } from "../format/money";
 import { t } from "../texts";
 
 interface MoneyProps {
@@ -22,6 +22,19 @@ export function Money({ amount, currency, direction, className }: MoneyProps) {
   return (
     <span className={["amount", className].filter(Boolean).join(" ")} data-dir={direction} aria-label={label}>
       {text}
+    </span>
+  );
+}
+
+/**
+ * Крупная сумма — везде одинаково (12.15: «суммы набраны по-разному»): цифры с копейками одним размером, код валюты
+ * мельче и тише. Текст тот же, что у обычной суммы: «800,00 BYN».
+ */
+export function BigMoney({ amount, currency, className }: { amount: string; currency?: string; className?: string }) {
+  return (
+    <span className={["amount", "big-money", className].filter(Boolean).join(" ")}>
+      {formatMoney(amount)}
+      {currency ? <span className="big-money__cur">{`${NBSP}${currency}`}</span> : null}
     </span>
   );
 }

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Transaction } from "../contracts/bank";
 import { BankText } from "../components/BankText";
-import { Icon } from "../components/Icon";
+import { Icon, type IconName } from "../components/Icon";
 import { Money } from "../components/Money";
 import { categoryIcon, categoryKey, categoryLabel, categoryReason } from "../format/category";
 import { formatDate } from "../format/date";
@@ -51,6 +51,8 @@ export function Loaded<T>({ state, reload, children }: { state: Load<T>; reload:
 export interface Choice<T extends string | number> {
   value: T;
   label: string;
+  /** Вместо слова — значок (образец «кольцо · столбцы»); слово остаётся для чтения с экрана и подсказкой. */
+  icon?: IconName;
 }
 
 /** Переключатель из нескольких вариантов: период, вид «графиком / таблицей». */
@@ -58,8 +60,15 @@ export function Segmented<T extends string | number>({ value, options, onChange,
   return (
     <div className="segmented" role="group" aria-label={label}>
       {options.map((o) => (
-        <button key={String(o.value)} type="button" className="segmented__item" aria-pressed={o.value === value} onClick={() => onChange(o.value)}>
-          {o.label}
+        <button key={String(o.value)} type="button" className="segmented__item" data-icon={o.icon ? "true" : undefined} title={o.icon ? o.label : undefined} aria-pressed={o.value === value} onClick={() => onChange(o.value)}>
+          {o.icon ? (
+            <>
+              <Icon name={o.icon} size={20} />
+              <span className="visually-hidden">{o.label}</span>
+            </>
+          ) : (
+            o.label
+          )}
         </button>
       ))}
     </div>

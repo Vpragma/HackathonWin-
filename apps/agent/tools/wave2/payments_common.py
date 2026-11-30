@@ -43,7 +43,7 @@ async def precheck_or_error(ctx: OpContext, draft: PaymentDraftInput, account: A
                         checks=[check("balance_with_fee", "failed", [f_short.id], **values)])  # fmt: skip
     for lim in pre.limits:
         if not lim.ok:
-            err = BankError(BankErrorCode.LIMIT_EXCEEDED, details={"limit_kind": lim.kind})
+            err = BankError(BankErrorCode.LIMIT_EXCEEDED, details={"limit_kind": lim.kind, "reason": lim.kind})
             return OpResult(status="error", error=explain_bank_error(err, values={
                 **values, "limit_name": texts.t_or(f"limit_names.{lim.kind}", lim.kind),
                 "limit": money(lim.limit) if lim.limit is not None else ""}))  # fmt: skip

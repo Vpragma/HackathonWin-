@@ -72,7 +72,8 @@ async def test_5b_credit_is_not_called_overdraft_and_operator_not_yet_passed(h: 
     r = await h.run("create_credit_request", kind="credit")
     assert "кредит" in r.brief and "овердрафт" not in r.brief.lower()
     r = await h.run("handoff_to_operator")
-    assert "Передал" not in r.brief and "после вашего подтверждения" in r.brief
+    # разговор в очередь сотрудников ставит ядро (этап 15.1); сама операция говорит только о том, что сделала
+    assert "Передал" not in r.brief and r.brief == "Подготовил обращение к сотруднику банка."
 
 
 @pytest.mark.parametrize(("op", "args"), [

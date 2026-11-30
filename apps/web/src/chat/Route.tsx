@@ -109,10 +109,11 @@ export function ProcessLine({
   ].filter(Boolean);
   const text = working
     ? t("route.process_running", { step: current?.title ?? t("route.understanding") })
-    : short && doneTitles.length
-      ? t("route.process_done", { list: stepsCount(stops.filter((x) => x.state === "done").length) }) +
-        (failedTitles.length ? `; ${t("route.process_failed", { list: failedTitles.join(", ") })}` : "")
-      : parts.join("; ") || t("route.process_none");
+    : short && failedTitles.length
+      ? t("v6.stopped", { list: failedTitles.join(", ") })
+      : short && doneTitles.length
+        ? t("route.process_done", { list: stepsCount(stops.filter((x) => x.state === "done").length) })
+        : parts.join("; ") || t("route.process_none");
   return (
     <button type="button" className="proc" data-state={state} aria-expanded={open} disabled={total === 0} onClick={onToggle} title={open ? t("route.process_hide") : t("route.process_show")}>
       <span className="proc__mark" aria-hidden="true">

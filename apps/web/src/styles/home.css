@@ -4,6 +4,8 @@
  * украшений: порядок задают размер и насыщенность шрифта. Вариант раскладки «b» — для сравнения (?home=b).
  */
 
+@layer legacy {
+
 .home2 {
   display: grid;
   /* колонка не шире экрана: ряд подсказок на телефоне листается вбок и не распирает страницу (7.10) */
@@ -519,59 +521,6 @@
   font-weight: var(--weight-bold);
 }
 
-/* ---------- Вариант Б: слева остаток и действия, справа плитки ---------- */
-
-@media (min-width: 1280px) {
-  .home2[data-layout="b"] {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-    align-items: start;
-    gap: var(--space-6);
-  }
-
-  .home2[data-layout="b"] .home2__top {
-    position: sticky;
-    top: var(--space-6);
-    justify-items: start;
-    padding: var(--space-8);
-    border-radius: var(--radius-xl);
-    background: var(--color-surface);
-    box-shadow: var(--shadow-card), inset 0 0 0 var(--border-thin) var(--tile-border, transparent);
-    text-align: left;
-  }
-
-  .home2[data-layout="b"] .greeting,
-  .home2[data-layout="b"] .hero {
-    justify-content: start;
-    justify-items: start;
-  }
-
-  .home2[data-layout="b"] .actions {
-    justify-content: start;
-    gap: var(--space-4);
-  }
-
-  .home2[data-layout="b"] .askfield {
-    width: 100%;
-  }
-
-  .home2[data-layout="b"] .askfield__chips {
-    justify-content: start;
-  }
-
-  .home2[data-layout="b"] .home2__tiles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .home2[data-layout="b"] .home2__tiles > .tile--recent,
-  .home2[data-layout="b"] .home2__tiles > .minitiles {
-    grid-column: 1 / -1;
-  }
-
-  .home2[data-layout="b"] .insights2__list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 /* ---------- Телефон ---------- */
 
 @media (max-width: 1023px) {
@@ -668,4 +617,6 @@
     flex: 0 0 78%;
     scroll-snap-align: start;
   }
+}
+
 }

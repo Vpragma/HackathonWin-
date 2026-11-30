@@ -1,9 +1,9 @@
 import type { Capabilities, CapabilityOperation } from "../api/agent";
-import { Icon } from "../components/Icon";
 import { Loaded, Panel } from "../money/parts";
 import { useLoad } from "../money/useLoad";
 import { useShell } from "../shell/ShellContext";
 import { hasText, t } from "../texts";
+import { Art } from "../v4/Art";
 
 /** Операции по разделам каталога, в порядке номеров. */
 export function bySection(operations: CapabilityOperation[]): { section: string; rows: CapabilityOperation[] }[] {
@@ -73,10 +73,10 @@ export function CapabilitiesScreen() {
                       <dd className="num">{counts.execute}</dd>
                     </div>
                   </dl>
-                  <p className="caps__note">
-                    <Icon name="shield" size={16} />
-                    {t("capabilities.execute_note")}
-                  </p>
+                  <div className="caps__note">
+                    <Art name="shield" size={56} />
+                    <p>{t("capabilities.execute_note")}</p>
+                  </div>
                 </section>
 
                 <Panel id="caps-works-with" title={t("capabilities.works_with")} sub={t("capabilities.works_with_sub")}>

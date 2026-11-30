@@ -23,7 +23,9 @@ from apps.agent import texts
 from apps.agent.admin import exam as exam_module
 from apps.agent.admin import handoff as handoff_module
 from apps.agent.admin.bank import BankServiceError
-from apps.agent.admin.controls import WEAK_SIGNALS
+from apps.agent.admin.code_guard import asks_code, hide_codes
+from apps.agent.admin.controls import MODELS, WEAK_SIGNALS, model_title
+from apps.agent.admin.guests import clean, valid_since
 from apps.agent.admin.service import AdminError
 from apps.agent.admin.staff import RIGHTS, SECTIONS, STAFF, Staff
 from apps.agent.admin.state import new_id
@@ -191,9 +193,16 @@ async def login(body: LoginBody, request: Request):
 @router.post("/logout")
 async def logout(request: Request, authorization: str | None = Header(default=None)):
     staff = _who(request, authorization)
-    svc = request.app.state.admin.service
+    admin = request.app.state.admin
+    svc = admin.service
     svc.log(staff, "logout")
     svc.staff.logout((authorization or "")[7:].strip())
+    for item in admin.handoffs.release(staff.id):
+        # ушёл, не вернув разговор: он снова в очереди, клиент об этом знает
+        gone = texts.t("handoff.left", name=staff.name.split()[0])
+        item.say("system", gone, svc.clock.now())
+        admin.note(item, "handoff_released")
+        await admin.push(item, gone)
     return {"status": "ok"}
 
 
@@ -224,6 +233,12 @@ async def turns(
     )  # fmt: skip
 
 
+@router.get("/journal/filters")
+async def journal_filters(request: Request, authorization: str | None = Header(default=None)):
+    _sees(request, authorization, "journal")
+    return await asyncio.to_thread(request.app.state.admin.stats.filters)
+
+
 @router.get("/turns/{trace_id}")
 async def turn(trace_id: str, request: Request, authorization: str | None = Header(default=None)):
     """Один запрос по шагам. Персональные данные — метками; показать их можно только отдельным действием."""
@@ -236,15 +251,31 @@ async def turn(trace_id: str, request: Request, authorization: str | None = Head
     if state is not None:
         from apps.agent.api import llm_exchange
 
-        found["seen_by_model"] = [llm_exchange(trace_id, i, e) for i, e in enumerate(state.llm, start=1)]
-        resp = state.response
-        if resp is not None:
-            found["documents"] = [{"id": p.document_id, "number": p.document_number} for p in resp.pending_actions]
+        found["seen_by_model"] = [_without_codes(llm_exchange(trace_id, i, e)) for i, e in enumerate(state.llm, start=1)]
     else:
-        found["seen_by_model"], found["documents"] = [], []
+        found["seen_by_model"] = []
+    found["documents"] = _documents(found, state.response if state is not None else None)
     found["rating"] = admin.service.state.rating_of(trace_id)
     found["can_reveal"] = staff.can("reveal") and state is not None
     return found
+
+
+def _documents(found: dict[str, Any], resp: Any) -> list[dict[str, Any]]:
+    """Какой документ получился и подписан ли: подписывает только клиент, отсюда это не сделать. После перезапуска сервиса
+    номера берутся из журнала."""
+    signed = {s["document_id"]: s["at"] for s in found["signatures"]}
+    if resp is not None and resp.pending_actions:
+        return [{"id": p.document_id, "number": p.document_number, "signed_at": signed.get(p.document_id)} for p in resp.pending_actions]
+    only = next(iter(signed.values()), None)
+    return [{"id": "", "number": n, "signed_at": only if len(found["numbers"]) == 1 else None} for n in found["numbers"]]
+
+
+def _without_codes(exchange: dict[str, Any]) -> dict[str, Any]:
+    """«Что видела модель» — без кодов и паролей, которые клиент написал сам: сотрудник их не видит нигде."""
+    for m in exchange["messages"]:
+        if m["role"] == "user":
+            m["text"] = "\n".join(hide_codes(line) for line in (m["text"] or "").splitlines())
+    return exchange
 
 
 @router.post("/turns/{trace_id}/reveal")
@@ -259,7 +290,8 @@ async def reveal(trace_id: str, request: Request, authorization: str | None = He
     if record is None:
         return _fail("NOT_FOUND", 404)
     admin.service.log(staff, "reveal", trace_id=trace_id)
-    return {"question": record.user_message, "answer": record.response.summary if record.response else ""}
+    # имена — да, код и пароль — никогда, даже если клиент написал их сам
+    return {"question": hide_codes(record.user_message), "answer": record.response.summary if record.response else ""}
 
 
 # --- обращения (оператор) -------------------------------------------------------------------------------------------------
@@ -277,10 +309,14 @@ async def handoff(handoff_id: str, request: Request, authorization: str | None =
     item = admin.handoffs.get(handoff_id)
     if item is None:
         return _fail("NOT_FOUND", 404)
+    if staff.id not in item.opened_by:
+        # в разговоре имена и суммы без меток: кто его открыл, остаётся в журнале с защитой от правки
+        item.opened_by.add(staff.id)
+        admin.service.log(staff, "handoff_view", data={"handoff": item.id})
     sess = admin.agent.store.sessions.get(item.session_id)
     talk = []
     for t in sess.turns if sess is not None else []:
-        talk.append({"trace_id": t.trace_id, "question": t.user_message, "at": t.created_at.isoformat(),
+        talk.append({"trace_id": t.trace_id, "question": hide_codes(t.user_message), "at": t.created_at.isoformat(),
                      "answer": t.response.summary if t.response else "", "kind": t.response.kind if t.response else ""})  # fmt: skip
     return {**handoff_module.view(item), "talk": talk, "mine": item.operator_id == staff.id}
 
@@ -294,9 +330,11 @@ async def take(handoff_id: str, request: Request, authorization: str | None = He
     if item is None:
         return _fail("NOT_FOUND", 404)
     if admin.handoffs.take(item, staff.id, staff.name.split()[0], admin.service.clock.now()):
-        item.say("system", texts.t("handoff.joined", name=item.operator_name), admin.service.clock.now())
+        joined = texts.t("handoff.joined", name=item.operator_name)
+        item.say("system", joined, admin.service.clock.now())
         admin.service.log(staff, "take", data={"handoff": item.id})
         admin.note(item, "handoff_taken")
+        await admin.push(item, joined)
     return handoff_module.view(item)
 
 
@@ -308,9 +346,15 @@ async def reply(handoff_id: str, body: ReplyBody, request: Request, authorizatio
     item = admin.handoffs.get(handoff_id)
     if item is None or item.status != handoff_module.ACTIVE or item.operator_id != staff.id:
         return _fail("NOT_FOUND", 404)
-    item.say("operator", body.text.strip(), admin.service.clock.now(), item.operator_name)
+    said = body.text.strip()
+    if asks_code(said):
+        # сотрудник банка код не спрашивает никогда: такое сообщение клиенту не уходит, а попытка видна в журнале
+        admin.service.log(staff, "code_asked", data={"handoff": item.id}, status="error")
+        return _fail("CODE_ASKED", 422)
+    item.say("operator", said, admin.service.clock.now(), item.operator_name)
     admin.service.log(staff, "reply", data={"handoff": item.id, "length": len(body.text)})
     admin.note(item, "handoff_reply")
+    await admin.push(item, texts.t("handoff.telegram", name=item.operator_name, text=said))
     return handoff_module.view(item)
 
 
@@ -324,23 +368,51 @@ async def give_back(handoff_id: str, request: Request, authorization: str | None
     if item is None:
         return _fail("NOT_FOUND", 404)
     if admin.handoffs.close(item, admin.service.clock.now()):
-        item.say("system", texts.t("handoff.returned"), admin.service.clock.now())
+        returned = texts.t("handoff.returned")
+        item.say("system", returned, admin.service.clock.now())
         admin.service.log(staff, "return", data={"handoff": item.id})
         admin.note(item, "handoff_closed")
+        await admin.push(item, returned)
     return handoff_module.view(item)
 
 
 # --- оценки ----------------------------------------------------------------------------------------------------------------
 @router.get("/ratings")
-async def ratings(request: Request, authorization: str | None = Header(default=None), value: str | None = None):
+async def ratings(
+    request: Request, authorization: str | None = Header(default=None), value: str | None = None, guests: bool = False
+):
+    """Оценки ответов; `guests=true` — только гости сайта."""
     _sees(request, authorization, "ratings")
-    svc = request.app.state.admin.service
-    rows = svc.state.ratings(value=value if value in ("good", "bad") else None)
-    good = sum(r["value"] == "good" for r in svc.state.ratings())
+    admin = request.app.state.admin
+    svc = admin.service
+    names, known = admin.names(), admin.known_guests()
+    everything = [r for r in svc.state.ratings(limit=2000) if not guests or r["user"] in known]
+    rows = [r for r in everything if value not in ("good", "bad") or r["value"] == value][:200]
+    good = sum(r["value"] == "good" for r in everything)
     return {
-        "items": [{**r, "decided": svc.person(r["decided_by"])} for r in rows],
-        "good": good, "bad": len(svc.state.ratings()) - good,
+        "items": [
+            {**r, "decided": svc.person(r["decided_by"]), "name": names.get(r["user"], {}).get("name", ""), "guest": r["user"] in known}
+            for r in rows
+        ],
+        "good": good, "bad": len(everything) - good, "guests": len(known),
     }  # fmt: skip
+
+
+@router.get("/guests/export")
+async def guests_export(request: Request, authorization: str | None = Header(default=None), since: str | None = None) -> Response:
+    """Разговоры гостей сайта файлом JSONL: что спросили, что ответили, операции, документы, оценка и «что не так». С `since`
+    — только строки, которые появились или изменились после этого времени. Аналитику и администратору; остальным — 403."""
+    staff = _who(request, authorization)
+    admin = request.app.state.admin
+    admin.service.need(staff, "guests")
+    if not valid_since(since):
+        return _fail("BAD_SINCE", 422)
+    body = await asyncio.to_thread(lambda: "".join(admin.guests.export(since)))
+    admin.service.log(staff, "export", what=texts.t("admin.reports.guests"))
+    day = admin.service.clock.today().isoformat()
+    return PlainTextResponse(
+        body, media_type="application/x-ndjson", headers={"Content-Disposition": f'attachment; filename="guests-{day}.jsonl"'}
+    )
 
 
 @router.post("/ratings/{rating_id}")
@@ -425,19 +497,27 @@ async def model(request: Request, authorization: str | None = Header(default=Non
     svc = admin.service
     provider = admin.agent.orchestrator.provider
     spend = getattr(getattr(provider, "ledger", None), "snapshot", lambda: None)()
-    from apps.agent.admin.controls import MODELS
-
     ready = svc.ready_models()
     return {
         "settings": {s.key: svc.view(s) for s in svc.controls.settings() if s.section == "model"},
         "answers": getattr(provider, "name", ""),
         "mode": svc.settings.llm_mode,
-        "models": [{"name": m, "title": texts.t(f"admin.settings.model_{m.replace('-', '_')}"), "ready": m in ready} for m in MODELS],
+        "models": [{"name": m, "title": model_title(m), "ready": m in ready} for m in MODELS],
         "spend_today": spend,
         "days": await asyncio.to_thread(admin.stats.spend_days),
         "budget_cap": f"{svc.settings.llm_budget_usd:f}",
         "history": [svc.change_view(c) for c in svc.state.changes(section="model", limit=20)],
+        "exam": _exam_due(svc),
     }
+
+
+def _exam_due(svc: Any) -> dict[str, Any]:
+    """После смены модели экзамен надо пересдать: сдан ли он этой моделью с тех пор, как её поставили."""
+    changed = next((c for c in svc.state.changes(section="model", status="applied", limit=200) if c["key"] == "model.name"), None)
+    since = (changed["decided_at"] or changed["at"]) if changed is not None else ""
+    name = svc.controls.get("model.name")
+    passed = [e for e in svc.state.exams() if e["model"] == name and e["status"] == "done" and e["at"] >= since]
+    return {"due": changed is not None and not passed, "changed_at": since or None, "last_at": passed[0]["at"] if passed else None}
 
 
 # --- экзамен -------------------------------------------------------------------------------------------------------------------
@@ -450,6 +530,7 @@ async def exam(request: Request, authorization: str | None = Header(default=None
         "available": exam_module.available(), "running": admin.exams.running(), "models": admin.exams.models(),
         "items": [{**r, "by": admin.service.person(r.get("by_id"))} for r in rows], "can_run": staff.can("exam"),
         "attacks_added": len(admin.service.state.attacks()), "sizes": exam_module.SIZES, "max_usd": str(exam_module.MAX_USD),
+        "titles": {m: model_title(m) for m in MODELS},
     }  # fmt: skip
 
 
@@ -466,7 +547,7 @@ async def exam_start(body: ExamBody, request: Request, authorization: str | None
     if row is None:
         return _fail("EXAM_RUNNING", 409)
     admin.service.log(staff, "exam", data={"kind": body.kind, "model": body.model}, kind=texts.t(f"admin.exam_kinds.{body.kind}"),
-                      model=texts.t(f"admin.settings.model_{body.model.replace('-', '_')}"))  # fmt: skip
+                      model=model_title(body.model))  # fmt: skip
     return row
 
 
@@ -475,7 +556,10 @@ async def exam_stop(request: Request, authorization: str | None = Header(default
     staff = _sees(request, authorization, "exam")
     admin = request.app.state.admin
     admin.service.need(staff, "exam")
-    return {"stopped": admin.exams.stop()}
+    stopped = admin.exams.stop()
+    if stopped:
+        admin.service.log(staff, "exam_stop")
+    return {"stopped": stopped}
 
 
 # --- безопасность ----------------------------------------------------------------------------------------------------------------
@@ -531,7 +615,9 @@ async def tamper(body: TamperBody, request: Request, authorization: str | None =
         return _fail("FORBIDDEN", 403)
     journal = admin.agent.journal
     if body.action == "restore":
-        return {"restored": await asyncio.to_thread(journal.restore)}
+        restored = await asyncio.to_thread(journal.restore)
+        admin.service.log(staff, "tamper", what=texts.t("admin.tamper.restore"))
+        return {"restored": restored}
     admin.service.log(staff, "tamper", what=texts.t(f"admin.tamper.{body.action}"))
     return {"seq": await asyncio.to_thread(journal.tamper, body.action)}
 
@@ -697,7 +783,7 @@ async def data_reset(request: Request, authorization: str | None = Header(defaul
 
 
 # --- отчёты ---------------------------------------------------------------------------------------------------------------------
-REPORTS = ("journal", "ratings", "exams", "changes")
+REPORTS = ("journal", "ratings", "exams", "changes", "corpus")
 
 
 @router.get("/reports/{name}")
@@ -712,12 +798,22 @@ async def report(name: str, request: Request, authorization: str | None = Header
     elif name == "exams":
         body = json.dumps(await asyncio.to_thread(admin.exams.list), ensure_ascii=False, indent=1)
         media, ext = "application/json", "json"
+    elif name == "corpus":
+        body, media, ext = corpus_lines(admin.service.state.ratings(limit=2000)), "application/x-ndjson", "jsonl"
     else:
         rows = admin.service.state.ratings() if name == "ratings" else admin.service.state.changes(limit=1000)
         body, media, ext = table(rows), "text/csv; charset=utf-8", "csv"
     admin.service.log(staff, "export", what=texts.t(f"admin.reports.{name}"))
     day = admin.service.clock.today().isoformat()
     return PlainTextResponse(body, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}-{day}.{ext}"'})
+
+
+def corpus_lines(rows: list[dict[str, Any]]) -> str:
+    """Фразы, отмеченные «добавить в корпус»: что сказал клиент, что ответили и что не так. Без кодов и имён."""
+    picked = [r for r in rows if r["status"] == "corpus"]
+    lines = [{"say": clean(r["question"] or ""), "answer": clean(r["answer"] or ""), "what": clean(r["comment"] or ""),
+              "rating": r["value"], "at": r["at"], "trace": r["trace_id"]} for r in picked]  # fmt: skip
+    return "".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines)
 
 
 def table(rows: list[dict[str, Any]]) -> str:

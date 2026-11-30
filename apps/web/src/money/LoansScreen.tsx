@@ -5,13 +5,23 @@ import type { EarlyRepaymentPreview, Loan } from "../contracts/bank_money";
 import { formatDate } from "../format/date";
 import { formatMoney } from "../format/money";
 import { useSession } from "../session/SessionProvider";
+import { Art, EmptyNote } from "../v4/Art";
 import { useShell } from "../shell/ShellContext";
 import { hasText, t } from "../texts";
+import { kop } from "./num";
 import { Loaded, Panel } from "./parts";
 import { useLoad } from "./useLoad";
 
 const pct = (value: string) => value.replace(/\.0+$/, "").replace(".", ",");
 const AMOUNT_RE = /^\d{1,7}([.,]\d{1,2})?$/;
+const FIRST_AMOUNT = 2000;
+
+/** Сумма, с которой открывается расчёт: 2 000, а если долг меньше — половина долга, но не меньше минимума по договору. */
+export function firstAmount(loan: Pick<Loan, "balance" | "min_early">): string {
+  const balance = kop(loan.balance);
+  if (balance > FIRST_AMOUNT * 100) return String(FIRST_AMOUNT);
+  return String(Math.max(Math.ceil(kop(loan.min_early) / 100), Math.floor(balance / 200)));
+}
 
 /**
  * «Кредит» (docs/10, раздел 2.9): ближайший платёж, остаток, весь график и расчёт досрочного погашения.
@@ -24,7 +34,7 @@ export function LoansScreen({ embedded = false }: { embedded?: boolean }) {
     <Loaded state={loans.state} reload={loans.reload}>
       {(items) => {
         const loan = items.find((x) => x.status === "active") ?? items[0];
-        if (!loan) return <p className="card empty">{t("money.loans.none")}</p>;
+        if (!loan) return <div className="card"><EmptyNote art="coins">{t("money.loans.none")}</EmptyNote></div>;
         return <LoanView loan={loan} />;
       }}
     </Loaded>
@@ -50,6 +60,7 @@ function LoanView({ loan }: { loan: Loan }) {
     <>
       <section className="card loan" aria-label={loan.title}>
         <header className="loan__head">
+          <Art name="coins" size={64} />
           <div>
             <h2 className="loan__title">{loan.title}</h2>
             <p className="loan__sub">
@@ -128,7 +139,7 @@ type Previews = { status: "idle" } | { status: "loading" } | { status: "error"; 
 function EarlyCalc({ loan }: { loan: Loan }) {
   const { api, session } = useSession();
   const { ask } = useShell();
-  const [amount, setAmount] = useState("2000");
+  const [amount, setAmount] = useState(() => firstAmount(loan));
   const [state, setState] = useState<Previews>({ status: "idle" });
   const [mode, setMode] = useState<EarlyMode>("reduce_term");
   const token = session?.access_token ?? "";

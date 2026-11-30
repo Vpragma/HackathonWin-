@@ -19,6 +19,7 @@ from fastapi import FastAPI
 from apps.agent.admin import handoff as handoff_module
 from apps.agent.admin.bank import BankServiceError, BankServicePoint
 from apps.agent.admin.exam import Exams
+from apps.agent.admin.guests import GuestTalks, is_guest
 from apps.agent.admin.handoff import Handoff, HandoffStore
 from apps.agent.admin.routes import admin_error, bank_error, router
 from apps.agent.admin.service import AdminError, AdminService
@@ -30,6 +31,7 @@ from apps.common.settings import is_testing
 
 if TYPE_CHECKING:
     from apps.agent.app import AgentService
+    from apps.agent.core.sessions import Identity
 
 
 @dataclass
@@ -47,12 +49,16 @@ class Admin:
     # --- имена для пульта: в журнале только метки ----------------------------------------------------------------
     def names(self) -> dict[str, dict[str, str]]:
         out = {i.user_label: {"client_id": i.client_id, "name": i.client_name} for i in self.agent.identities.values()}
-        return {**self._known, **out}
+        # удалённый гость остаётся в журнале под своим именем «Гость 12»
+        return {**{user: {"client_id": "", "name": name} for user, name in self._seen.items()}, **self._known, **out}
 
     _known: dict[str, dict[str, str]] = None  # type: ignore[assignment]
+    _seen: dict[str, str] = None  # type: ignore[assignment]  # гости, которые писали: метка → имя
 
     def __post_init__(self) -> None:
         self._known = {}
+        self._seen = self.service.state.guests()
+        self.guests = GuestTalks(self.stats, self.service.state, self.full_answer)
 
     async def clients(self, used: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
         """Клиенты банка: список даёт банк, остальное — журнал и память сервиса. Банк молчит — те, кто уже писал."""
@@ -65,15 +71,37 @@ class Admin:
         telegram = getattr(self.app.state, "telegram", None)
         if telegram is not None:
             links = telegram.links.by_client()
-        out = []
+        out, guests = [], self._seen
         for user, who in self.names().items():
             stat = used.get(user, {"turns": 0, "conversations": 0, "last_at": None})
             out.append({
                 "user": user, "client_id": who["client_id"], "name": who["name"], "telegram": links.get(who["client_id"], 0),
-                "stand": str(who.get("profile", "")).startswith("stand"), **stat,
+                "stand": str(who.get("profile", "")).startswith("stand"),
+                "guest": user in guests, **stat,
                 "enabled": not self.service.controls.client_off(who["client_id"]) and self.agent.store.assistant_on(who["client_id"]),
             })  # fmt: skip
         return sorted(out, key=lambda c: (-(c["turns"] or 0), c["name"]))
+
+    # --- гости сайта (docs/21, раздел 1.3) -----------------------------------------------------------------------
+    def saw(self, ident: Identity) -> None:
+        """Клиент пишет помощнику. Гостя запоминаем: банк удалит его через сутки, а разговоры нужны для тренировки."""
+        if ident.user_label not in self._seen and is_guest(ident.client_id):
+            self._seen[ident.user_label] = ident.client_name
+            self.service.state.saw_guest(ident.user_label, ident.client_name, self.service.clock.now().isoformat())
+
+    def known_guests(self) -> dict[str, str]:
+        """Гости сайта, которые писали помощнику: метка → имя."""
+        return dict(self._seen)
+
+    def full_answer(self, trace_id: str) -> str:
+        """Ответ целиком, с метками вместо имён, пока ход в памяти сервиса."""
+        from apps.agent.privacy.labeler import scrub
+
+        state = self.agent.store.turns.get(trace_id)
+        if state is None or state.response is None:
+            return ""
+        sess = self.agent.store.sessions.get(state.session_id)
+        return str(scrub(state.response.summary, sess.labeler if sess is not None else None))
 
     # --- обращения ---------------------------------------------------------------------------------------------------
     def note(self, item: Handoff, what: str) -> None:
@@ -82,12 +110,31 @@ class Admin:
             input={"handoff": item.id, "messages": len(item.messages)}, result_brief=what,
         )  # fmt: skip
 
+    async def push(self, item: Handoff, text: str) -> bool:
+        """Разговор идёт в Telegram — слова сотрудника приходят в тот же чат: окно у клиента одно. Подписать там по-прежнему
+        нельзя. Бот не отвечает — не беда: то же самое клиент видит в интернет-банке."""
+        telegram = getattr(self.app.state, "telegram", None)
+        bot = getattr(telegram, "bot", None)
+        if item.channel != "telegram" or bot is None:
+            return False
+        sent = False
+        for chat_id in telegram.links.chats_of(item.client_id, item.session_id):
+            try:
+                await bot.api.send_message(chat_id, text)
+                sent = True
+            except Exception:  # noqa: BLE001, S112 — сбой Telegram не должен ронять ответ сотрудника
+                continue
+        return sent
+
     def handoff_view(self, session_id: str, after: int = 0) -> dict[str, Any] | None:
         item = self.handoffs.last_of_session(session_id)
         if item is None:
             return None
-        return {"id": item.id, "status": item.status, "operator": item.operator_name, "at": item.at.isoformat(),
-                "messages": handoff_module.messages(item, after)}  # fmt: skip
+        out = handoff_module.client_view(item, after)
+        if not after:
+            # разговор открыт заново: прежние разговоры с сотрудником встают в ленте на свои места
+            out["past"] = [handoff_module.client_view(h) for h in self.handoffs.past_of_session(session_id)]
+        return out
 
 
 def install_admin(

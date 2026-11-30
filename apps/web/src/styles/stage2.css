@@ -3,6 +3,8 @@
  * пульт сбоев, паспорт платежа. Владелец — dev-web. Только var(--…) из src/design/tokens.css.
  */
 
+@layer legacy {
+
 /* ---------- Служебная панель слева: инструмент, а не часть банка ---------- */
 
 .service-panel {
@@ -496,4 +498,6 @@
   .page__main {
     background: var(--color-surface);
   }
+}
+
 }

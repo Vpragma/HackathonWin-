@@ -352,6 +352,65 @@ async def _periodic_purpose(ctx: OpContext, cp: Counterparty, account_id: str | 
     return _next_period(last)[:210], last[:210]
 
 
+# слова, которые есть и в просьбе, и в назначениях, но сами по себе не «за что»
+_NOT_SUBJECT = re.compile(
+    r"(?:оплат|плат[её]ж|платит|перев[её]?[дс]|перечисл|отправ|сч[её]т|договор|сумм|рубл|копе|числ|услуг|товар|частич|согласн|номер|дата|январ|феврал|март|апрел|"
+    r"июн|июл|август|сентябр|октябр|ноябр|декабр|месяц|квартал|итог|всего|мебел|мастер|фирм|компан|получ|деньг|денег|срок|работ|клиент|заказ|основан|предоплат|"
+    r"адрес|минск|город|улиц|банк|карт)"
+)
+
+
+def accusative(said: str, past: str = "") -> str:
+    """«аренда», «аренде» → «аренду»: слово назначения в форме «за что»."""
+    low = said.lower()
+    if low.endswith(("у", "ю")):
+        return said
+    base = past.lower() if low.endswith(("е", "ой", "ей", "ам", "ям", "ах", "ях", "ом", "ем")) and past else low
+    if re.fullmatch(r".*(?:к|д|т|р|н|г|л)а", base) and not base.endswith(("стекла", "зеркала", "масла")):
+        return base[:-1] + "у"
+    return base[:-1] + "ю" if base.endswith(("ия",)) else base
+
+
+async def _purpose_by_history(ctx: OpContext, cp: Counterparty, account_id: str) -> str:
+    """За что платят, человек сказал между делом: «этим ребятам плиты надо отправить», «интернет от „Связь-Онлайн“ не оплачен».
+    Узнаём по прошлым платежам этому же получателю: слово есть и в реплике, и в их назначениях."""
+    said = [ctx.session.message or ""]
+    if not any(re.search(r"[а-яё]{4,}", m.lower()) for m in said) or getattr(cp, "kind", "") == "budget":
+        return ""
+    try:
+        rows, _ = await ctx.gw.tracked(
+            "list_transactions", account_id, ctx.today - timedelta(days=365), ctx.today, counterparty_id=cp.id, direction="debit", limit=60
+        )
+    except BankError:
+        return ""
+    past: dict[str, str] = {}
+    for t in sorted((t for t in rows if t.category != "bank_fee" and t.purpose), key=lambda t: t.booked_at, reverse=True):
+        for w in re.findall(r"[а-яё]{4,}", t.purpose.lower().replace("ё", "е")):
+            past.setdefault(w, w)
+    names = re.findall(r"[а-яё]{4,}", cp.name.lower().replace("ё", "е"))
+    for message in said:
+        text = to_cyrillic(message) if is_latin(message) else message
+        for m in re.finditer(r"[А-Яа-яЁё]{4,}", text):
+            w = m.group(0).lower().replace("ё", "е")
+            if _NOT_SUBJECT.match(w) or any(_same_root(w, n) for n in names) or re.match(r"\s+мастерск", text[m.end() :].lower()):
+                continue
+            if not re.search(r"(?:а|у|ы|и|я|ю|ь|й|[бвгджзклмнпрстфхцчшщ]|ам|ям|ой|ей|е)$", w):
+                continue
+            hit = next((p for p in past if not _NOT_SUBJECT.match(p) and _same_root(w, p)), None)
+            if hit is not None:
+                return accusative(w, hit)
+    return ""
+
+
+def _same_root(a: str, b: str) -> bool:
+    n = 0
+    for x, y in zip(a, b, strict=False):
+        if x != y:
+            break
+        n += 1
+    return n >= 4 and n * 10 >= 7 * max(min(len(a), len(b)), 5)
+
+
 async def purpose_options(ctx: OpContext, cp: Counterparty, account_id: str | None, hint: str | None) -> list[Option]:
     """Варианты назначения платежа — сразу, вместе с вопросом: по виду получателя и «как в прошлый раз» из выписки.
 
@@ -832,6 +891,8 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
                 text=texts.t("assumptions.purpose_from_invoice", invoice_number=invoice.number, purpose=purpose),
             )
         )
+    if not purpose and (words := await _purpose_by_history(ctx, cp, account.id)):
+        purpose = texts.t("purpose_templates.from_words", words=words)
     if not purpose and not args.obligation_hint:
         # Человек не сказал, за что, но этому получателю он платит одно и то же каждый период (аренда): назначение
         # прошлого платежа со следующим периодом — разумное предположение (docs/13, раздел 3, правило 4).
@@ -987,7 +1048,8 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             "reset_date": format_date(ctx.today + timedelta(days=1)),
         }
         info = explain_bank_error(
-            BankError(BankErrorCode.LIMIT_EXCEEDED, details={"limit_kind": lim.kind}), values=err_values
+            BankError(BankErrorCode.LIMIT_EXCEEDED, details={"limit_kind": lim.kind, "reason": lim.kind}),
+            values=err_values,
         )
         return OpResult(status="error", checks=result.checks, error=info)
     result.checks.append(_check("account_status", "passed"))

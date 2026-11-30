@@ -143,34 +143,56 @@ def target() -> list[str]:
     return ["-p", s["project"], "-e", s["environment"], "-s", s["service"]]
 
 
-def upload(message: str) -> bool:
-    code, out = railway("up", *target(), "--ci", "--no-gitignore", "--path-as-root", "-m", message, ".", timeout=1500)
-    leaked = secrets_in_text(out)
-    (ROOT / ".cache" / "deploy-build.log").write_text(out, encoding="utf-8")
-    if leaked:
-        print("В выводе сборки похоже на секрет:", ", ".join(leaked), "— остановлено.")
-        return False
-    print(f"  сборка на сервере: {'готова' if code == 0 else 'не прошла'} (журнал — .cache/deploy-build.log)")
+def latest() -> tuple[str, str]:
+    """(номер, состояние) последней выкладки."""
+    code, out = railway("deployment", "list", *target(), "--json")
+    try:
+        items = json.loads(out[out.index("[") :]) if code == 0 else []
+        return str(items[0].get("id", "")), str(items[0].get("status", "?"))
+    except (ValueError, IndexError, AttributeError):
+        return "", "?"
+
+
+def upload(message: str) -> str | None:
+    """Загрузить выгрузку. Сборку не ждём здесь: программа хостинга умеет зависнуть на неудачной выкладке."""
+    before, _ = latest()
+    flags = ("--detach", "--no-gitignore", "--path-as-root", "-m", message)
+    code, out = railway("up", *target(), *flags, ".", timeout=600)
+    if secrets_in_text(out):
+        print("В выводе загрузки похоже на секрет — остановлено.")
+        return None
     if code != 0:
-        print(hw.tail(out, 25))
-    return code == 0
+        print(hw.tail(out, 15))
+        return None
+    for _ in range(24):
+        new, _status = latest()
+        if new and new != before:
+            return new
+        time.sleep(5)
+    return None
 
 
-def wait_live(timeout_s: float = 420) -> str:
-    """Ждём, пока новая версия заработает: SUCCESS, FAILED или CRASHED."""
+def wait_live(deployment: str, timeout_s: float = 900) -> str:
+    """Ждём, пока новая версия заработает: SUCCESS, FAILED или CRASHED. Журнал сборки проверяем на секреты."""
     deadline = time.monotonic() + timeout_s
     status = "?"
+    shown = ""
     while time.monotonic() < deadline:
-        code, out = railway("deployment", "list", *target(), "--json")
-        if code == 0:
-            try:
-                items = json.loads(out[out.index("[") :])
-                status = items[0].get("status", "?")
-            except (ValueError, IndexError, AttributeError):
-                status = "?"
-            if status in ("SUCCESS", "FAILED", "CRASHED", "REMOVED"):
-                return status
-        time.sleep(5)
+        found, status = latest()
+        if found == deployment and status != shown:
+            shown = status
+            print(f"  {status}", flush=True)
+        if found == deployment and status in ("SUCCESS", "FAILED", "CRASHED", "REMOVED"):
+            break
+        time.sleep(6)
+    _, out = railway("logs", *target(), "--build", deployment, "--lines", "400")
+    (ROOT / ".cache" / "deploy-build.log").write_text(out, encoding="utf-8")
+    leaked = secrets_in_text(out)
+    if leaked:
+        print("В журнале сборки похоже на секрет:", ", ".join(leaked))
+        return "LEAK"
+    if status != "SUCCESS":
+        print(hw.tail(out, 20))
     return status
 
 
@@ -223,11 +245,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     print("4. Выкладка…", flush=True)
-    if not upload(args.message or time.strftime("%d.%m %H:%M")):
+    deployment = upload(args.message or time.strftime("%d.%m %H:%M"))
+    if deployment is None:
         print("DEPLOY=FAIL")
         return 1
-    status = wait_live()
-    print(f"  служба: {status}")
+    status = wait_live(deployment)
     if status != "SUCCESS":
         code, out = railway("logs", *target(), "--lines", "40")
         if not secrets_in_text(out):

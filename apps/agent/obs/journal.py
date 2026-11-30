@@ -289,12 +289,29 @@ class Journal:
                 out.append(found)
         return out
 
+    def _rows(self, page: int = 500) -> Iterator[tuple[int, str]]:
+        """Записи по порядку номеров, страницами: ни замок, ни память не заняты на всю проверку."""
+        seq, rowid = 0, 0
+        while True:
+            with self._lock:
+                got = self._db.execute(
+                    "SELECT seq, rowid, body FROM events WHERE seq IS NOT NULL "
+                    "AND (seq > ? OR (seq = ? AND rowid > ?)) ORDER BY seq, rowid LIMIT ?",
+                    (seq, seq, rowid, page),
+                ).fetchall()
+            for s, r, body in got:
+                yield int(s), body
+                seq, rowid = int(s), int(r)
+            if len(got) < page:
+                return
+
     def verify(self, *, set_anchor: bool = True) -> IntegrityReport:
         """Пройти всю цепочку и сверить её с якорями. Цела — поставить новый якорь (проверка — тоже повод)."""
         started = time.perf_counter()
+        anchors = self.anchors()
         with self._lock:
-            rows = [(int(r[0]), r[1]) for r in self._db.execute("SELECT seq, body FROM events WHERE seq IS NOT NULL")]
-        report = verify_rows(rows, self.anchors())
+            total = int(self._db.execute("SELECT COUNT(*) FROM events WHERE seq IS NOT NULL").fetchone()[0])
+        report = verify_rows(self._rows(), anchors, total)
         report.duration_ms = int((time.perf_counter() - started) * 1000)
         if report.ok and set_anchor:
             fresh = self.anchor()

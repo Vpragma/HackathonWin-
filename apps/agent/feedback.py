@@ -19,12 +19,17 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.agent import texts
-from apps.agent.admin.handoff import ACTIVE, Handoff
+from apps.agent.admin.code_guard import hide_codes
+from apps.agent.admin.handoff import Handoff
+from apps.agent.admin.human_words import asks_human, only_human
+from apps.agent.admin.outcome import MISSES, outcome
 from apps.agent.admin.state import new_id
 from apps.agent.api import _not_found, identify
 from apps.agent.core import intent
 from apps.agent.core.sessions import Identity, Session
 from apps.agent.privacy.labeler import scrub
+
+__all__ = ["after_turn", "asks_human", "call_operator", "error_button", "only_human", "open_handoff", "router", "summary_of"]
 
 router = APIRouter(prefix="/v1", tags=["помощник"])
 
@@ -65,10 +70,10 @@ async def rate(trace_id: str, body: RatingBody, request: Request, authorization:
     sess = svc.store.sessions.get(state.session_id)
     lab = sess.labeler if sess is not None else None
     record = next((t for t in sess.turns if t.trace_id == trace_id), None) if sess is not None else None
-    said = intent.redact_codes(record.user_message) if record is not None else ""
+    said = hide_codes(record.user_message) if record is not None else ""
     admin.service.state.rate({
         "id": new_id("rate"), "at": svc.clock.now().isoformat(), "trace_id": trace_id, "session_id": state.session_id,
-        "user": ident.user_label, "value": body.value, "comment": str(scrub(intent.redact_codes(body.comment or ""), lab)),
+        "user": ident.user_label, "value": body.value, "comment": str(scrub(hide_codes(body.comment or ""), lab)),
         "question": str(scrub(said, lab)), "answer": str(scrub(state.response.summary, lab)),
     })  # fmt: skip
     svc.journal.emit(
@@ -110,37 +115,81 @@ async def say(session_id: str, body: MessageBody, request: Request, authorizatio
     if item is None:
         return _not_found()
     # коды подписи и пароли до сотрудника не доходят: их вырезает код, как и в разговоре с помощником
-    item.say("client", intent.redact_codes(body.text.strip()), request.app.state.agent.clock.now())
+    item.say("client", hide_codes(body.text.strip()), request.app.state.agent.clock.now())
+    admin.note(item, "handoff_message")
     return admin.handoff_view(session_id) or {}
 
 
 # --- общее с ядром ---------------------------------------------------------------------------------------------------------
+def call_operator(admin: Any, run: Any, reason: str, what: str = "") -> str:
+    """Разговор этого хода — в очередь сотрудников. Возвращает, что сказать клиенту."""
+    said = run.raw_message or run.message
+    admin.handoffs.clear(run.session.id)
+    _, fresh = open_handoff(admin, run.ident, run.session, reason, run.request.channel, said, what)
+    run.log.emit("handoff", "system", tool="handoff_called", result_brief=texts.t(f"handoff.journal.{reason}"))
+    return texts.t("handoff.called" if fresh else "handoff.already")
+
+
+def after_turn(admin: Any, run: Any, kind: str, summary: str) -> str:
+    """Помощник не справился — зовём сотрудника сами, не дожидаясь просьбы. Что добавить к ответу; пусто — ничего."""
+    if admin is None or run.direct is not None:
+        return ""
+    result = outcome(run, kind, summary)
+    if result == "ok":
+        admin.handoffs.clear(run.session.id)
+    if result == "miss" and admin.handoffs.miss(run.session.id) >= MISSES:
+        result = "failed"
+    if result != "failed":
+        return ""
+    said = call_operator(admin, run, "failed", run.error.what if run.error is not None else summary.split("\n")[0])
+    if run.error is not None:
+        # что делать дальше теперь одно: ждать сотрудника здесь же или повторить запрос
+        run.error = run.error.model_copy(update={"next_text": f"{said} {texts.t('handoff.or_repeat')}"})
+    return said
+
+
+def error_button(run: Any) -> None:
+    """Кнопки под ошибкой — не ответ на вопрос помощника: «Повторить» отправляет прошлую просьбу ещё раз, «Позвать
+    оператора» зовёт сотрудника. Свой вопрос помощника с такими же вариантами важнее."""
+    chosen, pending = run.request.option_id, run.session.pending
+    if chosen not in ("retry", "operator") or (pending is not None and any(o.id == chosen for o in pending.options)):
+        return
+    said = run.raw_message or run.message or texts.t("handoff.call_words")
+    if chosen == "retry":
+        said = next((t.user_message for t in reversed(run.session.turns) if t.user_message and t.option_id != "retry"), said)
+    run.request = run.request.model_copy(update={"option_id": None})
+    run.raw_message = said
+    run.message, run.money_words = intent.normalize_money(said)
+    run.masked_message = run.view.message = run.message
+    run.view.human_messages[-1:] = [run.message]
+
+
 def summary_of(sess: Session) -> str:
     """Краткое изложение разговора для сотрудника: что клиент просил и чем кончилось. Собирает код, а не модель."""
     lines: list[str] = []
     for t in sess.turns[-4:]:
         answer = (t.response.summary if t.response else "").split("\n")[0]
-        lines.append(texts.t("handoff.line", question=t.user_message[:140], answer=answer[:140]))
+        lines.append(texts.t("handoff.line", question=hide_codes(t.user_message)[:140], answer=answer[:140]))
     docs = [p.document_number for t in sess.turns for p in (t.response.pending_actions if t.response else [])]
     if docs:
         lines.append(texts.t("handoff.documents", numbers=", ".join(docs[-4:])))
-    return "\n".join(lines) or texts.t("handoff.empty")
+    return "\n".join(lines)
 
 
-def open_handoff(admin: Any, ident: Identity, sess: Session, reason: str, channel: str = "web", said: str = "") -> Handoff:
-    """Поставить разговор в очередь сотрудников. Второй раз тот же разговор не ставится."""
-    text = summary_of(sess)
-    if said:
-        text = f"{text}\n{texts.t('handoff.last', question=said[:200])}" if sess.turns else texts.t("handoff.last", question=said[:200])
+def open_handoff(
+    admin: Any, ident: Identity, sess: Session, reason: str, channel: str = "web", said: str = "", what: str = ""
+) -> tuple[Handoff, bool]:
+    """Поставить разговор в очередь сотрудников. Второй раз тот же разговор не ставится (второе значение — False)."""
+    text, said = summary_of(sess), hide_codes(said)
+    if said and reason == "failed":
+        last = texts.t("handoff.last_failed", question=said[:200], what=what[:200])
+    else:
+        last = texts.t("handoff.last", question=said[:200]) if said else ""
+    text = "\n".join(x for x in (text, last) if x) or texts.t("handoff.empty")
     item, fresh = admin.handoffs.open(
         session_id=sess.id, client_id=ident.client_id, user=ident.user_label, client_name=ident.client_name, channel=channel,
-        reason=reason, summary=intent.redact_codes(text), at=admin.service.clock.now(),
+        reason=reason, summary=text, at=admin.service.clock.now(),
     )  # fmt: skip
     if fresh:
         admin.note(item, "handoff_opened")
-    return item
-
-
-def active(admin: Any, session_id: str) -> Handoff | None:
-    item = admin.handoffs.of_session(session_id) if admin is not None else None
-    return item if item is not None and item.status == ACTIVE else None
+    return item, fresh

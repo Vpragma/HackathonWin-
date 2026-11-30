@@ -30,7 +30,13 @@ from apps.common.bank import BankError, DocumentDraftInput
 from apps.common.money import Currency, format_date
 from apps.common.operations import RiskClass
 
-TERM_WORDS = (("три месяц", 90), ("3 месяц", 90), ("квартал", 90), ("полгода", 180), ("месяц", 30))
+# «на шесть месяцев», «на год» — не месяц: срока нет среди предложений банка — помощник спросит, а не возьмёт похожий
+TERM_WORDS = (
+    (r"полгода|паўгода|паугода|(?<!\d)6\s+мес|(?:шесть|шэсць)\s+мес", 180),
+    (r"(?<!\d)12\s+мес|(?<![а-я])год(?![а-я]{2,})", 365),
+    (r"(?:три|тры)\s+мес|(?<!\d)3\s+мес|квартал", 90),
+    (r"(?:^|на\s+|(?<!\d)1\s+|один\s+|адзін\s+)месяц(?!\w)|^месяц", 30),
+)
 
 
 class DepositOrderInput(OpInput):
@@ -45,8 +51,8 @@ def term_days(text: str | None) -> int | None:
     m = re.search(r"(\d{1,3})\s*д", low)
     if m:
         return int(m.group(1))
-    for words, days in TERM_WORDS:
-        if words in low:
+    for rx, days in TERM_WORDS:
+        if re.search(rx, low):
             return days
     return None
 

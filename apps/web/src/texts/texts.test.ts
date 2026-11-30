@@ -4,7 +4,7 @@ import { docTitle } from "../components/docTitle";
 
 describe("тексты из texts/", () => {
   it("подставляет имя банка из настроек", () => {
-    expect(t("login.subtitle")).toContain("Банк Вежа");
+    expect(t("app.bank_name")).toContain("Банк Вежа");
   });
 
   it("без нужной подстановки падает, а не показывает {doc_number}", () => {

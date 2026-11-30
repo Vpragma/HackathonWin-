@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyTheme, currentTheme, DEFAULT_THEME, pickFont, pickTheme, setTheme, THEME_KEY, toggleTheme } from "./theme";
+import { applyTheme, currentTheme, DEFAULT_THEME, forgetOldLook, OLD_KEYS, pickTheme, setTheme, THEME_KEY, toggleTheme } from "./theme";
 
 describe("тема оформления", () => {
   it("при первом входе — тёмная", () => {
@@ -36,10 +36,25 @@ describe("тема оформления", () => {
     expect(currentTheme(root)).toBe("light");
   });
 
-  it("примерка шрифта — только из списка", () => {
-    expect(pickFont("?font=manrope")).toBe("manrope");
-    expect(pickFont("?font=rubik")).toBe("rubik");
-    expect(pickFont("?font=onest")).toBeNull(); // выбранная гарнитура — по умолчанию, без пометки
-    expect(pickFont("?font=comic")).toBeNull();
+  it("сохранённые названия прошлых видов читаются как тёмная", () => {
+    for (const old of ["b", "c", "ultramarin", "pushcha", "vishnya", "chernila", "sverka", "marshrut"]) {
+      expect(pickTheme("", old)).toBe("dark");
+      expect(pickTheme(`?theme=${old}&palette=${old}&variant=b&font=rubik&home=b`, null)).toBe("dark");
+    }
+  });
+
+  it("выбор прошлых видов стирается из памяти браузера, тема остаётся", () => {
+    setTheme("light");
+    for (const key of OLD_KEYS) {
+      window.localStorage.setItem(key, "b");
+      window.sessionStorage.setItem(key, "b");
+    }
+    forgetOldLook();
+    for (const key of OLD_KEYS) {
+      expect(window.localStorage.getItem(key)).toBeNull();
+      expect(window.sessionStorage.getItem(key)).toBeNull();
+    }
+    expect(window.localStorage.getItem(THEME_KEY)).toBe("light");
+    setTheme("dark");
   });
 });

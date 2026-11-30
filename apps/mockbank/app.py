@@ -284,10 +284,12 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
             assert last is not None
             raise last
         request.state.client_id = sess.client_id
-        if settings.is_public:
+        # следящая задача бота (15.3) — не действие человека: гостя не продлевает и сбой «один раз» с пульта не тратит
+        watching = request.headers.get(c.HEADER_CHANNEL, "") == "notify"
+        if settings.is_public and not watching:
             guests.seen(core, sess, timedelta(hours=settings.guest_ttl_h))
         core.tick()
-        fault = core.request_fault(operation, core.client(sess.client_id).profile)
+        fault = None if watching else core.request_fault(operation, core.client(sess.client_id).profile)
         if fault is not None:
             request.state.fault = fault.type
             if fault.type == "unavailable":

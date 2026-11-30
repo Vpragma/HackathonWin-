@@ -218,8 +218,10 @@ class Labeler:
         return label
 
     def _add_name(self, value: str, label: str) -> None:
-        full = re.escape(value)
-        self._name_patterns.append((re.compile(full, re.IGNORECASE), label, len(value) + 1000))
+        # имя целиком — по границам слова: «Стройдрев» не должен найтись внутри «СтройДревПрома» (другой получатель)
+        left = r"(?<![\wЁё])" if value[:1].isalnum() else ""
+        right = r"(?![\wЁё])" if value[-1:].isalnum() else ""
+        self._name_patterns.append((re.compile(left + re.escape(value) + right, re.IGNORECASE), label, len(value) + 1000))
         for word in name_keywords(value):
             pattern = re.compile(r"(?<![\wЁё])" + _word_pattern(word) + r"(?![\wЁё])", re.IGNORECASE)
             self._name_patterns.append((pattern, label, len(word)))

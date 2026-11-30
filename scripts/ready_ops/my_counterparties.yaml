@@ -1,0 +1,19 @@
+# Справочник контрагентов целиком: чтение. Найти одного по имени умеет операция «Поиск контрагента и реквизиты».
+name: list_my_counterparties
+title: Мои контрагенты
+class: READ
+section: counterparties
+requirement: Клиент видит весь свой справочник контрагентов.
+reads: search_counterparties
+arg:
+  - query=
+  - limit=50
+show:
+  - counterparty.name=Контрагент
+  - counterparty.unp=УНП
+  - counterparty.last_payment_at=Последний платёж
+phrase:
+  - "Покажи список контрагентов"
+  - "Мои контрагенты"
+  - "Пакажы маіх контрагентаў"
+words: '(мои|все|всех|моих|маих|мае) контрагент|список контрагент'

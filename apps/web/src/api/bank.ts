@@ -15,7 +15,16 @@ import { config } from "../config";
 import { ApiError } from "./errors";
 import { itemsOf, requestJson, type Page } from "./http";
 
-export type DemoProfile = "main" | "second";
+/** Логин готового учебного клиента: main, second и другие — список даёт банк (`loginOptions`). */
+export type DemoProfile = string;
+
+/** Что показать на экране входа (docs/21, раздел 1.1). */
+export interface LoginOptions {
+  public: boolean;
+  guest: { open: boolean; left: number };
+  password: boolean;
+  clients: { login: string; name: string; about: string }[];
+}
 
 /**
  * Что интерфейс берёт у банка (apps/common/CONTRACTS.md, раздел 5). Пропуск передаётся явно в каждый вызов:
@@ -24,6 +33,9 @@ export type DemoProfile = "main" | "second";
  */
 export interface BankApi {
   demoLogin(profile: DemoProfile): Promise<LoginResult>;
+  loginOptions(): Promise<LoginOptions>;
+  guestLogin(): Promise<LoginResult>;
+  passwordLogin(login: string, password: string): Promise<LoginResult>;
   logout(accessToken: string): Promise<void>;
   getClient(accessToken: string): Promise<ClientProfile>;
   listAccounts(accessToken: string): Promise<Account[]>;
@@ -51,6 +63,9 @@ const enc = encodeURIComponent;
 /** Все пути банка — здесь и только здесь. */
 export const bankPaths = {
   demoLogin: "/auth/demo-login",
+  loginOptions: "/auth/options",
+  guestLogin: "/auth/guest-login",
+  passwordLogin: "/auth/password-login",
   logout: "/auth/logout",
   client: "/client",
   accounts: "/accounts",
@@ -80,6 +95,9 @@ async function orNull<T>(data: Promise<unknown>, parse: (v: unknown) => T | null
 export function createHttpBankApi(base: string = config.bankBase): BankApi {
   return {
     demoLogin: (profile) => requestJson<LoginResult>(base, bankPaths.demoLogin, { method: "POST", body: { profile } }),
+    loginOptions: () => requestJson<LoginOptions>(base, bankPaths.loginOptions),
+    guestLogin: () => requestJson<LoginResult>(base, bankPaths.guestLogin, { method: "POST", body: {} }),
+    passwordLogin: (login, password) => requestJson<LoginResult>(base, bankPaths.passwordLogin, { method: "POST", body: { login, password } }),
     logout: (token) => requestJson<void>(base, bankPaths.logout, { method: "POST", token }),
     getClient: (token) => requestJson<ClientProfile>(base, bankPaths.client, { token }),
     listAccounts: async (token) => itemsOf(await requestJson<Page<Account>>(base, bankPaths.accounts, { token })),

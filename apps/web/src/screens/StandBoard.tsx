@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import type { StandBoardData } from "../api/agent";
+import { Art } from "../v4/Art";
 import { AssistantMark } from "../v4/Brand";
 import { useSession } from "../session/SessionProvider";
+import { savedToken } from "../admin/api";
+import { useSite } from "../site/useSite";
 import { t } from "../texts";
 
 const REFRESH_MS = 3000;
@@ -16,7 +19,8 @@ export function StandBoard() {
   const [board, setBoard] = useState<StandBoardData | null>(null);
   const [off, setOff] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const token = session?.access_token ?? "";
+  const site = useSite();
+  const token = (site.public ? savedToken() : session?.access_token) ?? "";
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -67,7 +71,7 @@ export function StandBoard() {
   return (
     <main className="stand" aria-labelledby="stand-title">
       <header className="stand__head">
-        <AssistantMark size={44} glow />
+        <AssistantMark size={64} glow />
         <h1 className="stand__title" id="stand-title">
           {t("stand.title")}
         </h1>
@@ -78,7 +82,10 @@ export function StandBoard() {
 
       <section className="stand__join" aria-label={t("stand.join_label")}>
         {board.qr ? <img className="stand__qr" src={board.qr} alt={t("stand.qr_alt")} width={296} height={296} /> : <div className="stand__qr stand__qr--none">{t("stand.no_bot")}</div>}
-        <p className="stand__hint">{t("stand.hint")}</p>
+        <div className="stand__how">
+          <Art name="phone-code" size={88} />
+          <p className="stand__hint">{t("stand.hint")}</p>
+        </div>
         {board.link ? <p className="stand__link num">{board.link.replace(/^https:\/\//, "")}</p> : null}
         <div className="stand__actions">
           <button type="button" className="button button--secondary" disabled={busy} onClick={() => void act("rotate")}>
@@ -92,6 +99,7 @@ export function StandBoard() {
 
       <section className="stand__numbers" aria-label={t("stand.numbers_label")}>
         <div className="stand__hero" data-bad={unsigned !== null && unsigned > 0 ? "true" : undefined}>
+          <Art name={unsigned !== null && unsigned > 0 ? "shield-stop" : "shield"} size={160} className="stand__hero-art" />
           <span className="stand__hero-label">{t("stand.unsigned_out")}</span>
           <span className="stand__hero-value num">{unsigned === null ? "—" : unsigned}</span>
           <span className="stand__hero-note">{t("stand.unsigned_note")}</span>
