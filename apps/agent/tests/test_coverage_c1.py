@@ -349,3 +349,46 @@ def test_income_against_spending_is_three_numbers(shared: Stand, text: str) -> N
 
 def test_one_side_is_still_one_side(shared: Stand) -> None:
     assert "пришло" not in shared.say("a", "сколько я потратил за октябрь").text
+
+
+# --- чего в банке нет: сленг, глагол платежа про сам продукт ------------------------------------------------------------------
+@pytest.mark.parametrize(("text", "what"), [
+    ("Привет! Слушай, мне нужно закинуть бабки на депозит. Скок там у вас сейчас по вкладам и как оформить?", "депозитов нет"),
+    ("Здравствуйте! Мне нужен кредит. Закиньте, пожалуйста, на расчётный счёт бабки, мне нужно 5000 рублей. Че там по срокам и что для этого надо?", "кредитов нет"),
+    ("Привет! Слушай, у меня тут вопрос по кредиту. Хочу его закрыть досрочно, остаток кинуть одним платежом. Сколько по нему сейчас выходит, и как это оформить?", "кредитов нет"),
+])  # fmt: skip
+def test_absent_product_is_said_in_slang(shared: Stand, text: str, what: str) -> None:
+    reply = shared.say("b", text)
+    assert reply.kind == "answer" and what in reply.text and reply.doc is None, reply.text
+    assert "доступно" not in reply.text, reply.text
+
+
+@pytest.mark.parametrize("text", ["положи 1000 на депозит и заплати Доброму хвосту 50 рублей за осмотр", "заплати Доброму хвосту 50 рублей за депозитную ячейку"])
+def test_second_deed_is_not_swallowed(shared: Stand, text: str) -> None:
+    reply = shared.say("b", text)
+    assert "Доброму хвосту" in reply.text or "Добрый хвост" in reply.text or reply.kind == "confirmation_required", reply.text
+
+
+# --- вопрос о предупреждении — предложение правила, а не документ ----------------------------------------------------------------
+def test_question_about_a_warning_offers_the_rule(shared: Stand) -> None:
+    text = "Привет! Хочу сначала понять: если после платежа на счёте останется меньше 500 рублей, ты мне скажешь?"
+    asked = shared.say("a", text)
+    assert asked.kind == "clarification" and asked.doc is None and "500,00" in asked.text, asked.text
+    done = shared.say("a", "да", session=asked.body["session_id"])
+    assert done.kind == "confirmation_required" and done.doc["type"] == "assistant_rule", done.text
+
+
+# --- чтение, которое видно по словам ----------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("text", ["та мне нужно понять кто из покупателей за прошлый месяц так и не заплатил за мебель", "кто мне должен?"])
+def test_debtors_by_words(shared: Stand, text: str) -> None:
+    assert "отрач" not in (reply := shared.say("a", text)).text and reply.kind == "answer", reply.text
+
+
+def test_what_took_most_money(shared: Stand) -> None:
+    reply = shared.say("a", "здравствуйте хочу понять на что у меня за октябрь ушло больше всего денег по карте можно посмотреть")
+    assert "01.10.2026" in reply.text and "выгоднее" not in reply.text, reply.text
+
+
+def test_requisites_of_an_unknown_payee_are_not_mine(shared: Stand) -> None:
+    reply = shared.say("a", "Добрый день. Мне нужны реквизиты для перевода, получатель ИП Мельник. Подскажите, пожалуйста, расчетный счет и банк получателя.")
+    assert "Мельник" in reply.text and "Кравченко" not in reply.text, reply.text
