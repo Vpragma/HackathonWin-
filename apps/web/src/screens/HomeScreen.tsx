@@ -114,6 +114,7 @@ export function HomeScreen({ sections }: { sections?: ReactNode }) {
           />
         ) : null}
         {ready ? <RecentTile transactions={ready.transactions} /> : null}
+        {ready ? <UpcomingTile obligations={obligations} loans={loans} failed={extrasFailed} /> : null}
       </div>
 
       <div className="b7__right">
@@ -142,7 +143,6 @@ export function HomeScreen({ sections }: { sections?: ReactNode }) {
           <div className="home2__tiles">
             <AwaitingTile documents={ready.documents} />
             <InsightTile items={insights.filter((x) => !x.id.startsWith("obl-"))} onAsk={ask} disabled={busy} />
-            <UpcomingTile obligations={obligations} loans={loans} failed={extrasFailed} />
           </div>
         ) : null}
         {sections}
