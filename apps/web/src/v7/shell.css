@@ -178,7 +178,7 @@ a.p7-line { width: 100%; }
   .p7-home__pile > .p7[data-state] { margin: 0; }
   .p7-home__pile .p7-edge { margin-inline: 6px; }
 }
-@media (max-width: 1023px) and (max-height: 760px) {
+@container p7home (max-height: 590px) {
   .p7-hello { padding-block: 2px 10px; }
   .p7-hello .p7-voice { font-size: 1.5rem; }
   .p7-home { gap: 2px; }
@@ -494,7 +494,7 @@ a.p7-line { width: 100%; }
   .p7-home > .p7-lines { margin-top: auto; }
 }
 /* низкое окно (Telegram, панель браузера): «На счёте» и «Траты» в один ряд, подпись над числом; файл — скрепкой в поле */
-@media (max-width: 1023px) and (max-height: 700px) {
+@container p7home (max-height: 530px) {
   .app4 .p7-home > .p7-lines { display: flex; justify-content: space-between; gap: 16px; }
   .p7-home > .p7-lines .p7-line { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; width: auto; font-size: 0.8125rem; line-height: 1.25; color: var(--p7-on2); text-decoration: none; }
   .p7-home > .p7-lines .p7-line b { margin: 0; font-size: 1rem; line-height: 1.2; }
@@ -567,17 +567,17 @@ a.p7-line { width: 100%; }
   .p7-home > .p7-lines label.p7-line { flex: none; font-size: 0.9375rem; color: var(--p7-on); text-decoration: underline; text-decoration-color: var(--p7-desk-rule); text-underline-offset: 4px; }
 }
 /* узкое или низкое окно: файл — скрепкой в поле и действием в «Банке» */
-@media (max-width: 374px), (max-width: 1023px) and (max-height: 700px) {
+@container p7home (max-width: 374px) or (max-height: 530px) {
   .p7-home > .p7-lines label.p7-line { display: none; }
 }
-@media (max-width: 1023px) and (max-height: 760px) {
+@container p7home (max-height: 590px) {
   .p7-home__pile .p7-amount { padding-block: 6px; }
   .p7-home__pile .p7-place { min-height: 72px; }
   .p7-home__pile .p7-head__title { font-size: 0.9375rem; }
   .p7-home__pile .p7-head { padding-right: calc(var(--p7-pad) + 48px); }
   .p7-home__pile .p7-edge { padding-block: 4px; }
 }
-@media (max-width: 1023px) and (max-height: 700px) {
+@container p7home (max-height: 530px) {
   .p7-home__pile .p7-place { min-height: 64px; }
 }
 /* низкое окно компьютера: профиль внизу колонки — целиком */
@@ -588,3 +588,18 @@ a.p7-line { width: 100%; }
 }
 @media (min-width: 1024px) and (max-height: 930px) and (min-height: 881px) { .p7-moves li:nth-child(6) { display: grid; } }
 @media (min-width: 1024px) and (max-height: 800px) and (min-height: 781px) { .p7-moves li:nth-child(3) { display: grid; } }
+
+/*
+ * Телефон: сколько места у главной, решает не окно, а сама область над полем: в публичной сборке шапка выше на строку «учебный
+ * банк», а над экраном бывает строка «Ответил сотрудник». Ступени: 590 (≈ окно 760), 530 (≈ 700), 480 (664 со строкой).
+ */
+@media (max-width: 1023px) {
+  .app4 .home4[data-empty="true"] .assistant__scroll { container: p7home / size; }
+}
+@container p7home (max-height: 480px) {
+  .p7-hello { padding-block: 0 6px; }
+  .p7-hello .p7-voice { font-size: 1.25rem; line-height: 1.15; }
+  .p7-home__pile .p7-amount { padding-block: 4px 2px; --p7-amount-cap: 58px; }
+  .p7-home__pile .p7-cell { padding-block: 2px; }
+  .p7-home__pile .p7-cell__v[data-size="name"] { font-size: 1.1875rem; }
+}
