@@ -94,6 +94,7 @@ def test_security_step_stays_inside_zone(monkeypatch):
     monkeypatch.setattr(check.hw, "run_capture", fake_run)
     checker = check.Checker(check.merge_zones(["devops"]), strict=False, e2e=False, verbose=False)
     monkeypatch.setattr(checker, "has_module", lambda name: True)
+    monkeypatch.setattr(checker, "has_venv", True)  # в рабочей копии помощника своего .venv нет, проверяем не его
     checker.step_security()
     paths = calls[-1]
     assert "scripts" in paths

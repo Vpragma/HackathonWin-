@@ -198,9 +198,13 @@ def test_regular_payment_third_one_narrows_window() -> None:
     two = [tx(80, "800.00"), tx(20, "800.00")]
     c = by_code(run(intent(), data(transactions=two)), "duplicate_30d")
     assert c.result == "warning"  # двух платежей мало для «регулярного»: окно 30 дней
-    three = [tx(80, "800.00"), tx(50, "800.00"), tx(20, "800.00")]
+    three = [tx(88, "800.00"), tx(58, "800.00"), tx(28, "800.00")]
     c = by_code(run(intent(), data(transactions=three)), "duplicate_30d")
     assert c.result == "passed" and "регулярн" in c.text.lower()
+    same_month = [tx(80, "800.00"), tx(50, "800.00"), tx(20, "800.00")]
+    c = by_code(run(intent(), data(transactions=same_month)), "duplicate_30d")
+    # круг проверяющих 2: аренда за ноябрь уплачена 05.11, а 30.11 готовилась вторая — и ни слова
+    assert c.result == "warning" and "в этом месяце" in c.text
     recent = [tx(62, "800.00"), tx(32, "800.00"), tx(2, "800.00")]
     c = by_code(run(intent(), data(transactions=recent)), "duplicate_30d")
     assert c.result == "warning" and "регулярн" in c.text.lower()

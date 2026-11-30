@@ -3,11 +3,14 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field
 
 from apps.agent import texts
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
+from apps.agent.tools.wave2 import whatif
 from apps.agent.tools.wave2.common import money, pick_account, set_view, wlabel, wt
 from apps.common.bank import Tariff
 from apps.common.money import Currency, format_money
@@ -28,6 +31,14 @@ KEYWORDS = (
 class TariffsInput(OpInput):
     topic: str | None = Field(default=None, description="О чём спросили словами: «платёж в другой банк», «справка»")
     include_limits: bool = Field(default=True, description="Показать лимиты на платежи")
+    about: Literal["deposit", "credit", "payment"] | None = Field(
+        default=None,
+        description="Расчёт «а если», без документа: deposit — сколько принесёт вклад, credit — сколько платить "
+        "в месяц, payment — сколько спишется за платёж вместе с комиссией",
+    )
+    amount: str | None = Field(default=None, description="Сумма расчёта, как назвал человек")
+    term: str | None = Field(default=None, description="Срок расчёта словами: «на 3 месяца», «на год»")
+    counterparty_id: str | None = Field(default=None, description="Получатель cp_… для расчёта payment")
 
 
 def describe(t: Tariff) -> str:
@@ -59,6 +70,8 @@ def pick(tariffs: list[Tariff], topic: str | None) -> list[Tariff]:
 
 
 async def get_tariffs_and_limits(ctx: OpContext, args: TariffsInput) -> OpResult:
+    if args.about is not None:
+        return await whatif.answer(ctx, args.about, args.amount, args.term, args.counterparty_id)
     result = OpResult(summary_key="answer")
     tariffs, ev = await ctx.gw.tracked("get_tariffs")
     chosen = pick(tariffs, args.topic)
@@ -103,7 +116,9 @@ OPERATION = Operation(
     handler=get_tariffs_and_limits,
     description_for_model=(
         "Тарифы банка, комиссии и лимиты на платежи. Вызывай на «сколько стоит платёж в другой банк», "
-        "«какой у меня лимит». В topic передай, о чём спросили."
+        "«какой у меня лимит». В topic передай, о чём спросили. Расчёт «а если» без документа (about): «сколько "
+        "дадут на депозит, если положу 1000», «сколько платить в месяц, если взять 5000», «сколько спишется, если "
+        "заплатить 500»."
     ),
     section="service",
     wave=2,

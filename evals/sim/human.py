@@ -41,6 +41,15 @@ SYSTEM = """Ты играешь роль живого человека. Ты —
 - Не благодари и не прощайся, пока дело не сделано."""
 
 
+def plain_goal(goal: str) -> str:
+    """Цель так, чтобы «человек» не принял получателя за себя: «Савицкий Олег: заплатить столько же…» он читал как своё имя и
+    писал «я Савицкий Олег» (круг 11)."""
+    m = re.match(r"(?P<who>[^:]{3,60}): (?P<what>заплатить столько же.*)", goal)
+    if m:
+        return f"Получатель, которому ты платишь, — {m.group('who')} (это не ты и не твоя фирма). Тебе нужно {m.group('what')}"
+    return re.sub(r"ты отдал — (.+?) — ", r"ты отдал получателю «\1» (это не ты), ", goal)
+
+
 @dataclass
 class Spend:
     usd: Decimal = Decimal("0")
@@ -63,7 +72,7 @@ class Human:
         """Следующая реплика. `talk` — весь разговор: («человек» | «помощник», текст)."""
         hint = f"КАК СКАЗАТЬ: {step.hint}" if step.hint else ""
         mine, other = self.business
-        system = SYSTEM.replace(mine, other).format(goal=step.goal, style=person.style, hint=hint)
+        system = SYSTEM.replace(mine, other).format(goal=plain_goal(step.goal), style=person.style, hint=hint)
         lines = [f"{'Ты' if who == 'человек' else 'Помощник'}: {text}" for who, text in talk[-8:]]
         user = (
             "Разговор до сих пор:\n" + "\n".join(lines) + "\n\n" if lines else "Разговор только начинается.\n\n"

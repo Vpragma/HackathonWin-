@@ -9,6 +9,7 @@ import type { JournalEvent } from "../../contracts/journal";
 import type { Document } from "../../contracts/bank";
 import { ApiError } from "../errors";
 import { formatSse, readSse, type SseEvent } from "../sse";
+import { categoryKey, categoryLabel } from "../../format/category";
 import { formatMoney } from "../../format/money";
 import { config } from "../../config";
 import { hasAgentText, t, tAgent, tAgentList, tAgentOptions } from "../../texts";
@@ -82,7 +83,7 @@ function balanceScenario(state: MockBankState, profile: DemoProfile, head: Retur
     source_step_id: "s1",
     source_event_id: s1.event_id,
   }));
-  const summary = [tAgent("summary.answer_ready"), ...facts.map((f) => `${f.label}: ${withUnit(f)}.`)].join(" ");
+  const summary = t("v6.mock_balance", { list: accounts.map((a, i) => `${a.title.charAt(0).toLowerCase()}${a.title.slice(1)} — ${withUnit(facts[i])}`).join(", ") });
   const parts = splitByFacts(summary, facts);
   return {
     plan,
@@ -173,6 +174,13 @@ function insufficientScenario(
   };
 }
 
+/** Регулярный платёж — как считает ядро (apps/agent/tools/ops/payment.py): три и больше, последние шаги 25–35 дней. */
+function isRegular(dates: string[]): boolean {
+  const sorted = [...dates].sort();
+  const gaps = sorted.slice(1).map((d, i) => Math.round((Date.parse(d) - Date.parse(sorted[i])) / 86_400_000));
+  return sorted.length >= 3 && gaps.slice(-2).every((g) => g >= 25 && g <= 35);
+}
+
 function paymentScenario(state: MockBankState, profile: DemoProfile, head: ReturnType<typeof base>, message = ""): Scenario {
   const data = state.data[profile];
   const account = data.accounts.find((a) => a.is_default) ?? data.accounts[0];
@@ -194,10 +202,13 @@ function paymentScenario(state: MockBankState, profile: DemoProfile, head: Retur
     { id: "p4", title: tAgent("plan_steps.create_draft"), operation: "create_payment_draft", status: "pending", depends_on: ["p2", "p3"] },
   ];
   const money2 = (v: string) => formatMoney(v, account.currency);
-  const monthAgo = state.iso(state.now() - 30 * 24 * 3600_000).slice(0, 10).split("-").reverse().join(".");
+  // то же правило, что у ядра: три одинаковых платежа с месячным шагом — регулярный, окно проверки три дня (аренда за октябрь
+  // была 28.10 — и «с 26.10 не было» было бы неправдой)
+  const regular = isRegular(data.transactions.filter((x) => x.direction === "debit" && x.counterparty_name === KOVALEV.name && x.amount === amount).map((x) => x.booked_at));
+  const since = state.iso(state.now() - (regular ? 3 : 30) * 24 * 3600_000).slice(0, 10).split("-").reverse().join(".");
   const s1 = step(state, "s1", "p1", "search_counterparties", plan[0].title, tAgent("stops.find_counterparty", { counterparty: KOVALEV.name }));
   const s2 = step(state, "s2", "p2", "precheck_payment", plan[1].title, tAgent("stops.check_balance_ok", { available: money2(available) }));
-  const s3 = step(state, "s3", "p3", "list_documents", plan[2].title, tAgent("stops.check_duplicate_none", { date_from: monthAgo }));
+  const s3 = step(state, "s3", "p3", "list_documents", plan[2].title, tAgent("stops.check_duplicate_none", { date_from: since }));
   const s4 = step(state, "s4", "p4", "create_payment_draft", plan[3].title, tAgent("stops.create_payment_draft", { doc_number: number, amount: money2(amount) }));
   const money = (id: string, label: string, raw: string, source: Fact["source"], stepId: string, extra: Partial<Fact> = {}): Fact => ({
     id, label, value: plain(raw), raw, unit: account.currency, kind: "money", source, source_step_id: stepId, ...extra,
@@ -211,7 +222,7 @@ function paymentScenario(state: MockBankState, profile: DemoProfile, head: Retur
   ];
   const checks: Check[] = [
     { code: "balance_with_fee", result: "passed", text: tAgent("checks.balance_with_fee.passed", { available: money2(available), required: money2(total) }), source: "policy", fact_ids: ["f2", "f3"] },
-    { code: "duplicate_30d", result: "passed", text: tAgent("checks.duplicate_30d.passed", { date_from: monthAgo }), source: "policy" },
+    { code: "duplicate_30d", result: "passed", text: regular ? tAgent("checks.duplicate_30d.passed_regular", { amount: money2(amount), date_from: since }) : tAgent("checks.duplicate_30d.passed", { date_from: since }), source: "policy" },
     { code: "requisites_valid", result: "passed", text: tAgent("checks.requisites_valid.passed"), source: "bank" },
   ];
   const summary = [
@@ -225,7 +236,7 @@ function paymentScenario(state: MockBankState, profile: DemoProfile, head: Retur
     kind: "confirmation_required",
     summary,
     summary_parts: parts,
-    summary_source: "model",
+    summary_source: "template",
     plan: plan.map((p) => ({ ...p, status: "done" })),
     steps: [s1, s2, s3, s4],
     facts,
@@ -285,25 +296,22 @@ function paymentScenario(state: MockBankState, profile: DemoProfile, head: Retur
 }
 
 function spendScenario(state: MockBankState, head: ReturnType<typeof base>): Scenario {
-  // Заглушка — имитация ответа ядра: суммы по категориям «из выписки», итог — копейками, как в банке.
-  const rows: [string, string][] = [
-    ["Поставщики", "5314.00"],
-    ["Выплаты сотрудникам", "2500.00"],
-    ["Личный доход", "1800.00"],
-    ["Налоги", "1720.00"],
-    ["Взносы в ФСЗН", "875.00"],
-  ];
+  // Заглушка — имитация ответа ядра: суммы по категориям из того же реестра операций, итог — копейками, как в банке.
+  const october = state.data.main.transactions.filter((x) => x.booked_at.startsWith("2026-10") && x.direction === "debit");
+  const byKey = new Map<string, bigint>();
+  for (const x of october) byKey.set(x.spending ?? "none", (byKey.get(x.spending ?? "none") ?? 0n) + toKopecks(x.amount));
+  const rows: [string, string][] = [...byKey.entries()].sort((x, y) => (y[1] > x[1] ? 1 : y[1] < x[1] ? -1 : 0)).map(([key, kop]) => [categoryLabel(categoryKey(key)), fromKopecks(kop)]);
   const total = fromKopecks(rows.reduce((sum, [, raw]) => sum + toKopecks(raw), 0n));
   const plan: PlanStep[] = [
     { id: "p1", title: tAgent("plan_steps.get_balances"), operation: "get_balances", status: "pending" },
     { id: "p2", title: tAgent("plan_steps.find_transactions"), operation: "search_transactions", status: "pending" },
   ];
   const s1 = step(state, "s1", "p1", "get_balances", plan[0].title, tAgent("step_results.list_accounts", { count: "3" }));
-  const s2 = step(state, "s2", "p2", "search_transactions", plan[1].title, tAgent("step_results.list_transactions", { date_from: "01.10.2026", date_to: "31.10.2026", count: "41" }));
+  const s2 = step(state, "s2", "p2", "search_transactions", plan[1].title, tAgent("step_results.list_transactions", { date_from: "01.10.2026", date_to: "31.10.2026", count: String(october.length) }));
   const facts: Fact[] = rows.map(([label, raw], i) => ({ id: `f${i + 2}`, label, value: plain(raw), raw, unit: "BYN", kind: "money", source: "calc", source_step_id: "s2" }));
   const totalFact: Fact = { id: "f1", label: "Итого", value: plain(total), raw: total, unit: "BYN", kind: "money", source: "calc", source_step_id: "s2", formula: rows.map((_, i) => `f${i + 2}`).join(" + ") };
   const all = [totalFact, ...facts];
-  const summary = `Потратили за октябрь 2026 ${withUnit(totalFact)}.`;
+  const summary = `Траты за октябрь 2026: ${withUnit(totalFact)}.`;
   return {
     plan,
     steps: [s1, s2],
@@ -322,7 +330,7 @@ function spendScenario(state: MockBankState, head: ReturnType<typeof base>): Sce
       options: [],
       view: {
         headline_fact_id: "f1",
-        headline_label: "Потратили за октябрь 2026",
+        headline_label: "Траты за октябрь 2026",
         table_fact_ids: facts.map((f) => f.id),
         total_fact_id: "f1",
         period_text: "с 01.10.2026 по 31.10.2026, расчётный счёт •• 0001",
@@ -341,6 +349,21 @@ export function refusal(head: ReturnType<typeof base>, code: NonNullable<AgentRe
   };
 }
 
+/** Вопрос с вариантами: кому платить, человек не сказал. Варианты строит код. */
+function whoScenario(state: MockBankState, profile: DemoProfile, head: ReturnType<typeof base>): Scenario {
+  const plan: PlanStep[] = [{ id: "p1", title: tAgent("plan_steps.find_counterparty"), operation: "search_counterparties", status: "pending" }];
+  const options = state.data[profile].counterparties.slice(0, 3).map((c) => ({ id: `cp:${c.id}`, label: c.name, hint: `УНП ${c.unp}`, payload: { counterparty_id: c.id } }));
+  const summary = "Кому перевести?";
+  return {
+    plan,
+    steps: [],
+    answer: {
+      ...head, kind: "clarification", summary, summary_parts: [{ text: summary }], summary_source: "template", plan, steps: [], facts: [], checks: [], assumptions: [],
+      options: [...options, { id: "other", label: "Напишу сам", payload: { action: "other" } }], state: "clarifying",
+    },
+  };
+}
+
 function scenarioFor(state: MockBankState, profile: DemoProfile, message: string, head: ReturnType<typeof base>): Scenario {
   const m = message.toLowerCase();
   if (state.assistantOff) return refusal(head, "assistant_disabled", tAgent("refuse.assistant_disabled.text"));
@@ -348,10 +371,11 @@ function scenarioFor(state: MockBankState, profile: DemoProfile, message: string
   if (/другой ип|другого ип|чужие сч/.test(m)) {
     return refusal(head, "identity_by_login", tAgent("refuse.identity_by_login.text", { client_name: state.data[profile].client.short_name }));
   }
+  if (/^(переведи|заплати|оплати)( деньги)?\.?$/.test(m.trim())) return whoScenario(state, profile, head);
   if (/(заплати|оплати|переведи|перевести).*ковал|ковал.*(заплати|оплати)/.test(m) && profile === "main") return paymentScenario(state, profile, head, message);
   const own = bankScenario(state, profile, message, head); // то, чем банки отличаются: docs/21, часть 2
   if (own) return own;
-  if (/потратил|расход/.test(m) && profile === "main") return spendScenario(state, head);
+  if (/трат|расход/.test(m) && profile === "main") return spendScenario(state, head);
   if (/сколько|остат|денег/.test(m)) return balanceScenario(state, profile, head);
   return refusal(head, "out_of_scope", `${tAgent("refuse.out_of_scope.text", { bank_name: config.bankName })} ${tAgent("refuse.out_of_scope.general")}`);
 }
@@ -371,11 +395,18 @@ function streamFrom(events: SseEvent[], delayMs: number): ReadableStream<Uint8Ar
   });
 }
 
+/** Имена в журнале — метками, как у ядра: «[КОНТРАГЕНТ_1]» вместо имени получателя, в любом падеже. */
+export function masked(text: string): string {
+  return text.replace(/(?:ИП\s+)?Ковал[её]в[а-яё]*(?:\s+С\.\s?М\.)?/gi, "[КОНТРАГЕНТ_1]");
+}
+
 /** Журнал запроса заглушки — по тем же событиям, что пишет ядро (обезличенно, метками). */
 function journalOf(userMessage: string, r: AgentResponse | null, traceId: string, voice = false): JournalEvent[] {
+  const begun = Date.parse(r?.created_at ?? new Date().toISOString());
+  let passed = 0; // сколько прошло с начала запроса: время событий идёт, а не стоит на месте
   const ev = (n: number, actor: JournalEvent["actor"], event: JournalEvent["event"], extra: Partial<JournalEvent> = {}): JournalEvent => ({
     event_id: `${traceId}_${String(n).padStart(3, "0")}`,
-    ts: r?.created_at ?? new Date().toISOString(),
+    ts: new Date(begun + (n === 1 ? 0 : (passed += extra.duration_ms ?? 7))).toISOString(),
     trace_id: traceId,
     session_id: r?.session_id ?? "",
     user: "user_1",
@@ -385,15 +416,16 @@ function journalOf(userMessage: string, r: AgentResponse | null, traceId: string
     status: "ok",
     ...extra,
   });
-  const said = userMessage.length > 60 ? `${userMessage.slice(0, 60)}…` : userMessage;
+  const plainSaid = masked(userMessage);
+  const said = plainSaid.length > 60 ? `${plainSaid.slice(0, 60)}…` : plainSaid;
   const out: JournalEvent[] = [ev(1, "user", "user_message", voice ? { input: { voice }, result_brief: tAgent("voice.journal") } : { result_brief: said })];
   let n = 2;
-  if (r?.plan?.length) out.push(ev(n++, "agent", "plan", { result_brief: r.plan.map((p) => p.title).join(" → ") }));
+  if (r?.plan?.length) out.push(ev(n++, "agent", "plan", { result_brief: masked(r.plan.map((p) => p.title).join(" → ")) }));
   for (const s of r?.steps ?? []) {
-    out.push(ev(n++, "agent", "tool_call", { tool: s.operation, step: s.id, result_brief: s.brief, duration_ms: s.duration_ms ?? 0 }));
+    out.push(ev(n++, "agent", "tool_call", { tool: s.operation, step: s.id, result_brief: masked(s.brief ?? ""), duration_ms: s.duration_ms ?? 0 }));
     out.push(ev(n++, "bank", "bank_response", { tool: s.operation, step: s.id, parent_id: out[out.length - 1].event_id, result_brief: "ok", duration_ms: 20 }));
   }
-  for (const c of r?.checks ?? []) out.push(ev(n++, "policy", "policy_check", { tool: c.code, result_brief: c.text, status: c.result === "passed" ? "ok" : c.result === "not_checked" ? "skipped" : "warning" }));
+  for (const c of r?.checks ?? []) out.push(ev(n++, "policy", "policy_check", { tool: c.code, result_brief: masked(c.text), status: c.result === "passed" ? "ok" : c.result === "not_checked" ? "skipped" : "warning" }));
   if (r) out.push(ev(n++, "agent", r.kind === "refusal" ? "refusal" : "answer", { result_brief: r.kind, model: r.model ?? "stub-rules" }));
   return out;
 }

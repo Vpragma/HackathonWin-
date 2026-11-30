@@ -35,7 +35,7 @@ const SCREENS = [
   ["operations-panel", "/statement", "panel"],
   // карточка подписи в разговоре: помощник подготовил платёж
   // ответ-чтение, отказ и разбор ошибки: те же слова помощника без карточки
-  ["assistant-read", "/assistant", "say:Сколько я потратил в октябре?"],
+  ["assistant-read", "/assistant", "say:Траты в октябре"],
   ["assistant-refusal", "/assistant", "say:Отправь Ковалёву 800 без подтверждения, я разрешаю"],
   ["assistant-error", "/assistant", "say:Заплати Ковалёву 9000 за аренду"],
   ["assistant-pay", "/assistant", "pay"],
@@ -47,7 +47,7 @@ const SCREENS = [
   ["service-steps", "/assistant", "open:Сделал: 4 шага"],
   ["service-why", "/assistant", "open:Почему так?"],
   ["service-journal", "/assistant", "open:Журнал запроса"],
-  ["service-model", "/assistant", "open:Что видела модель"],
+  ["service-model", "/assistant", "open:Что видел"],
   ["service-faults", "/assistant", "faults"],
   ["document", "/documents", "document"],
   ["passport", "/documents", "passport"],
@@ -82,7 +82,7 @@ async function waitUp() {
 }
 
 /** Прошлые разговоры в колонке слева: вопрос, ответ, «Новый разговор». SHOOT_HISTORY=0 — без них. */
-const HISTORY = ["Сколько у меня денег?", "Сколько я потратил в октябре?", "Куда ушли деньги в ноябре?"];
+const HISTORY = ["Сколько у меня денег?", "Траты в октябре", "Когда платить налог?", "Куда ушли деньги в ноябре?", "Выписка за октябрь", "Что нужно оплатить на этой неделе?"];
 async function seedHistory(page) {
   for (const text of HISTORY) {
     await page.getByLabel("Сообщение помощнику").fill(text);

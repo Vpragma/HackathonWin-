@@ -272,11 +272,18 @@ async def test_loan_info(hh: Harness) -> None:
 async def test_loan_info_matches_demo(h: Harness) -> None:
     r = await h.run("get_loan_info")
     text = "\n".join(r.summary_lines)
-    assert "15.12.2026" in text and "587,56" in text and "Денег хватает" in text
-    after = D(h.fact(r, "Останется после платежа по кредиту").raw)
+    assert "15.12.2026" in text and "587,56" in text
     avail = D(h.fact(r, "Доступно").raw)
-    obl = D(h.fact(r, "Обязательные платежи до этой даты").raw)
-    assert after == avail - obl - D("587.56")
+    income = D(h.fact(r, "Ожидаемые поступления до платежа").raw)
+    out = D(h.fact(r, "Счета и обязательные платежи до этой даты").raw)
+    left = avail + income - out - D("587.56")
+    # «хватает ли» — тем же расчётом, что прогноз на этот день: неоплаченные счета не забыты (проверяющий, п. 42)
+    f = await h.run("forecast_balance", until="2026-12-15")
+    assert D(h.fact(f, "Останется по прогнозу").raw) - D("587.56") == left
+    if left >= 0:
+        assert "Денег хватает" in text and D(h.fact(r, "Останется после платежа по кредиту").raw) == left
+    else:
+        assert "Денег может не хватить" in text and D(h.fact(r, "Не хватает").raw) == -left
 
 
 # --- черновики ----------------------------------------------------------------------------------------------------
@@ -363,3 +370,13 @@ async def test_paid_certificate_shows_price_and_language(hh: Harness) -> None:
     assert "5,00" in text and "английском" in text
     free = await hh.run("create_certificate_request", kind="certificate_no_debt")
     assert free.document.confirmation == "button"
+
+
+@pytest.mark.parametrize("period", ["в ноябре", "в октябре"])
+async def test_cashflow_and_spending_report_say_the_same_spent(h: Harness, period: str) -> None:
+    """Круг проверяющих 2: «потрачено» в ответе и на главной — одно число, какой бы операцией ни ответили."""
+    flow = await h.run("analyze_cashflow", period=period)
+    report = await h.run("analyze_spending", period=period)
+    one = {D(f.raw) for f in h.facts.facts if f.id in flow.fact_ids and f.label == "Потрачено"}
+    head = next(f for f in h.facts.facts if f.id == report.view.headline_fact_id)  # type: ignore[attr-defined]
+    assert one == {D(head.raw)}, (one, head.label, head.raw)
