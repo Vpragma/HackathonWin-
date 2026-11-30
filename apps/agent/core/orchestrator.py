@@ -2725,8 +2725,10 @@ class Orchestrator:
             )
             for i, label in enumerate(call.arguments.get("options") or [], start=1)
         ]
+        # зачем спрашивает, модель объясняет сама себе («в этом ходе операции изменения нет»): человеку — только вопрос
+        run.log.emit("clarification", "agent", result_brief=f"модель спрашивает: {reason[:160]}")
         run.clarification = Clarification(
-            topic="model", question=question, reason=reason, options=options, operation="ask_clarification"
+            topic="model", question=question, reason="", options=options, operation="ask_clarification"
         )
 
     def _plan_step_for(self, run: Run, op_name: str, title: str) -> PlanStep:
@@ -3317,7 +3319,9 @@ class Orchestrator:
                 run.keep_template = True
                 run.model_text = None
                 run.extra_options = [
-                    Option(id="restart", label=texts.t("clarify.restart"), payload={"action": "restart"})
+                    Option(id="restart", label=texts.t("clarify.restart"), payload={"action": "restart"}),
+                    # сотрудника предлагаем, а не зовём без спроса (круг проверяющих 2)
+                    Option(id="operator", label=texts.t("handoff.call_words"), payload={"action": "operator"}),
                 ]
             elif again and run.question_note:
                 # вопрос тот же, потому что человек поправил другое поле: говорим, что учли, и спрашиваем дальше

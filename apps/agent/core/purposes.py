@@ -179,17 +179,19 @@ def leftover(text: str, payee: str) -> str:
             return ""
         out.append(word)
     # имя получателя должно быть в этой же реплике: «нет, лучше 350» — поправка суммы, а не назначение «лучше»
-    return " ".join([_for_what(out[0]), *out[1:]]) if named and 1 <= len(out) <= 3 else ""
+    return " ".join([for_what(out[0]), *out[1:]]) if named and 1 <= len(out) <= 3 else ""
 
 
 _FEMININE = re.compile(
     r"((?:аренд|доставк|сборк|уборк|фурнитур|консультаци|бухгалтери|краск|грунтовк|кромк|предоплат|отгрузк|покраск|упаковк|реклам|подписк|охран|страховк|"
-    r"перевозк|поставк|установк|настройк|продукци|услуг|работ|плитк|древесин|фанер))([ая])", re.IGNORECASE
+    r"перевозк|поставк|установк|настройк|продукци|услуг|работ|плитк|древесин|фанер|оплат|уборк|чистк|мойк|стрижк|заправк|печат|полиграфи|страховк|покупк|консультаци))([ая])", re.IGNORECASE
 )  # fmt: skip
 
 
-def _for_what(word: str) -> str:
+def for_what(word: str) -> str:
     """«ковалёв 800 аренда» — «за аренду»."""
+    word = re.sub(r"^(арэнд)", lambda m: "Аренд" if m.group(1)[0].isupper() else "аренд", word, flags=re.IGNORECASE)
+    word = re.sub(r"^(дастаўк|дастаук)", "доставк", word, flags=re.IGNORECASE)
     m = _FEMININE.fullmatch(word)
     return m.group(1) + ("у" if m.group(2) == "а" else "ю") if m else word
 
