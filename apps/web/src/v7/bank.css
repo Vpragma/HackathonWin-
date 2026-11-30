@@ -455,7 +455,7 @@
     box-sizing: border-box;
     max-height: calc(100dvh - var(--d7-top) - var(--d7-bottom) - 74px); /* 74 — поле и просвет над ним */
     margin: 0 -40px 0 -50px;
-    padding: 0 40px 4px 50px;
+    padding: 0 40px 28px 50px; /* тени листов не срезаются краем прокрутки */
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: var(--p7-desk-rule) transparent;
@@ -475,7 +475,7 @@
   .app4 .b7-account .action { min-height: 58px; }
   .app4 .b7 .tile { padding: 14px 20px 12px; }
   .app4 .b7 .b7__left > .tile { padding-inline: var(--p7-pad); }
-  .app4 .b7 .b7__left > .minitiles { order: 1; margin: -8px 0; }
+  .app4 .b7 .b7__left > .minitiles { order: 1; margin: -8px 0; padding: 0 var(--p7-pad); }
   .app4 .b7 .b7__left > .minitiles > * { border-top: 0; }
   .app4 .b7 .b7__left > .tile--spending { order: 2; }
   .app4 .b7 .tile--upcoming,
