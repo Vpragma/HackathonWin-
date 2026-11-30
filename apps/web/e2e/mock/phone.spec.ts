@@ -450,6 +450,15 @@ test("под ответом одна тихая строка: ссылки сл�
       expect((await foot.boundingBox())!.height, `${width} ${text}`).toBeLessThanOrEqual(48);
       const small = await foot.locator("button").evaluateAll((els) => els.filter((el) => el.checkVisibility()).map((el) => [el.getAttribute("aria-label"), el.getBoundingClientRect().height] as const).filter(([, h]) => h < 43.5));
       expect(small).toEqual([]);
+      // слова кнопки не выходят за край: «Позвать сотрудника» под ошибкой на телефоне — значком
+      const out = await foot.locator("button").evaluateAll((els) =>
+        els.filter((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return Array.from(range.getClientRects()).some((r) => r.width > 4 && r.right > innerWidth);
+        }).map((el) => el.textContent),
+      );
+      expect(out).toEqual([]);
     }
     await page.evaluate(() => sessionStorage.clear());
   }

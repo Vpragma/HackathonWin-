@@ -52,6 +52,8 @@ try {
       await page.locator("article.turn").nth(before).and(page.locator("[data-phase='done'], [data-phase='failed']")).waitFor({ timeout: 90000 });
       await page.waitForTimeout(900);
       await snap(name);
+      const wide = await page.evaluate(() => [document.documentElement.scrollWidth, ...Array.from(document.querySelectorAll(".assistant__scroll, .assistant__scroll *")).filter((el) => el.checkVisibility() && el.getBoundingClientRect().right > innerWidth + 1 && !el.closest(".visually-hidden")).map((el) => `${el.className} ${Math.round(el.getBoundingClientRect().right)}`)]);
+      console.log(`${w} ${name}: ширина ${wide[0]}${wide.length > 1 ? `, за краем: ${wide.slice(1, 4).join("; ")}` : ""}`);
     }
     const tall = await page.locator(".assistant__scroll").evaluate((el) => el.scrollHeight);
     await page.setViewportSize({ width: Number(w), height: Math.min(3600, tall + 220) });
