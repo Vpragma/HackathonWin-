@@ -28,6 +28,9 @@ def key(doc: Any) -> str:
         kind = "certificate"
     if kind and texts.has(f"doc_words.forms.request_{kind}"):
         return f"request_{kind}"
+    action = str(details.get("action") or "") if doc_type == "card_action" else ""
+    if action and texts.has(f"doc_words.forms.card_action_{action}"):
+        return f"card_action_{action}"  # «блокировка карты», «новый лимит карты» — а не «заявка по карте»
     return doc_type if texts.has(f"doc_words.forms.{doc_type}") else "other"
 
 

@@ -170,3 +170,15 @@ def test_one_document_needs_no_line(svc):
     spent = sum((sign_all.cost(d) for d in docs.values()), D(0))
     assert got["documents"] == 2
     assert got["lines"] == [{"text": texts.t("sign_all.after", after=format_money(D("4870.40") - spent, "BYN")), "tone": "calm"}]
+
+
+# --- карта: что делаем и с какой картой (А13) ------------------------------------------------------------------------------------
+@pytest.mark.parametrize("bank", ["a", "b"])
+def test_cancel_question_names_the_deed_and_the_card(both, bank):
+    """«Отменить все документы: 3?» — «Действие с картой» трижды: блокировка это или лимит, было не понять."""
+    t = talk(both, bank)
+    t.send("заблокируй карту")
+    t.send("поставь лимит по карте 500 в день")
+    labels = " | ".join(o["label"] for o in t.send("отмени все")["options"]).replace(" ", " ")
+    assert "Блокировка карты ••" in labels and "Лимит карты ••" in labels and "500,00 BYN в день" in labels
+    assert "Действие с картой" not in labels and "Распоряжение" not in labels
