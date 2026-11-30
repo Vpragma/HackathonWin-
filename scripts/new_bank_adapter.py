@@ -138,6 +138,7 @@ RULES: tuple[Rule, ...] = (
     _rule("list_tariff_plans", "get", {"tariff", "plan"}, also={"plan", "package"}, text=("пакет",)),
     _rule("get_capabilities", "get", {"capability", "ability", "feature"}, "one"),
     _rule("get_overdraft", "get", {"overdraft"}, "one", never=OFFER, text=("овердрафт",)),
+    _rule("get_overdraft", "get", {"credit"}, "one", also={"line"}, never=OFFER),
 )  # fmt: skip
 SIGN_RULES: tuple[tuple[str, frozenset[str]], ...] = (
     ("request_signature_code", frozenset({"code", "otp", "sms"})),
@@ -1032,12 +1033,13 @@ class Plan:
 def contract() -> dict[str, Any]:
     """Методы чтения и черновиков общего контракта: имя → функция протокола."""
     from apps.common.bank import DRAFT_METHODS, READ_METHODS, BankGateway
+    from apps.common.bank_caps import CAPS_READ_METHODS, BankGatewayCaps
     from apps.common.bank_money import MONEY_READ_METHODS, BankGatewayMoney
     from apps.common.bank_wave2 import WAVE2_READ_METHODS, BankGatewayWave2
 
     out: dict[str, Any] = {}
     for proto, names in ((BankGateway, READ_METHODS | DRAFT_METHODS), (BankGatewayWave2, WAVE2_READ_METHODS),
-                         (BankGatewayMoney, MONEY_READ_METHODS)):  # fmt: skip
+                         (BankGatewayMoney, MONEY_READ_METHODS), (BankGatewayCaps, CAPS_READ_METHODS)):  # fmt: skip
         own = {n for n, f in vars(proto).items() if not n.startswith("_") and inspect.iscoroutinefunction(f)}
         for name in sorted(names | own):
             if hasattr(proto, name):
@@ -1759,6 +1761,7 @@ KNOWN_IMPORTS: dict[str, tuple[str, ...]] = {
         "Document", "DocumentDraftInput", "FxRate", "Invoice", "Limits", "Obligation", "PaymentDraftInput", "Precheck",
         "Tariff", "Transaction",
     ),
+    "apps.common.bank_caps": ("BankCapabilities", "Overdraft"),
     "apps.common.bank_money": (
         "CardProduct", "CashbackReport", "EarlyRepaymentPreview", "FullRepaymentQuote", "Loan", "MonthlyReport",
         "SavingsReport", "SpendingReport", "StatementReport", "TariffPlanInfo", "TrendReport",
