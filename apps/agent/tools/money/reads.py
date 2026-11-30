@@ -654,7 +654,7 @@ def _finding_item(ctx: OpContext, result: OpResult, f: object, ev: str | None) -
     return ViewItem(key=kind, title_text=mt(f"savings.titles.{kind}"), fact_id=year.id,
                     kind="once" if kind == "duplicates" else "per_year", detail_fact_ids=details,
                     action_label=action_label, action_text=action_phrase,
-                    note_text=mt(f"savings.notes.{kind}"))  # fmt: skip
+                    note_text=mt(f"savings.notes.{kind}", **values))  # fmt: skip
 
 
 # кнопка находки («Показать списания», «Проверить оплаты») отправляет эту фразу: ответ — одна находка со строками

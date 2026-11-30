@@ -76,3 +76,10 @@ def test_cashflow_about_one_category_looks_the_same(stand: Stand) -> None:
     reply = stand.say("a", "сколько ушло на аренду в ноябре")
     assert reply.text.startswith("Расходы на аренду") and "800,00" in reply.text
     assert reply.body["view"]["link_url"] == "/analytics?from=2026-11-01&to=2026-11-25&category=rent"
+
+
+def test_growth_card_names_its_category(stand: Stand) -> None:
+    """Карточка «Выросшие расходы»: о какой категории речь, сказано в ней самой."""
+    reply = stand.say("a", "Как мне сэкономить?")
+    items = [i for i in reply.body["view"]["items"] if i["key"] == "category_growth"]
+    assert items and "«" in items[0]["note_text"] and "в этой категории" not in items[0]["note_text"]
