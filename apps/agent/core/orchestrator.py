@@ -3382,6 +3382,8 @@ class Orchestrator:
             # пометку «Журнал хода: …» модель видит в истории (prompt.py) и порой повторяет в ответе — человеку
             # это служебное (живой проход 30.11, «какие налоги в декабре»)
             candidate = JOURNAL_ECHO_RE.sub("", candidate).strip()
+            has_file = kind != "answer" or bool(run.layout and (run.layout.files or run.layout.file_url))
+            candidate = answer_rules.drop_button_guesses(candidate, files=has_file)
             bad = unverified_numbers(candidate, facts, self._extra_numbers(run)) + unverified_word_numbers(
                 candidate, facts
             )

@@ -49,6 +49,36 @@ PREAMBLE_RE = re.compile(
 SENTENCE_END_RE = re.compile(r"(?<=[.!?…])\s+(?=[А-ЯЁA-Z«\d])")
 
 
+# Про кнопку помощник говорит, только когда она на экране есть: «кнопкой под ответом, если она там появилась» человек уже
+# видел — и никакой кнопки не было (круг 2 проверяющих, 48). Кнопки показывает экран, гадать о них модели незачем.
+BUTTON_RE = re.compile(r"кнопк\w*", re.IGNORECASE)
+BUTTON_GUESS_RE = re.compile(
+    r"(?<![а-яё])если\s+(?:\S+\s+){0,3}?(?:появ\w*|есть|нет|не\s+вид\w*|вид\w*|доступн\w*|отобра\w*|показ\w*|не\s+оказ\w*)"
+    r"|(?<![а-яё])(?:возможно|вероятно|видимо)(?![а-яё])|(?<![а-яё])долж(?:на|ны|ен)\s+(?:быть|появ\w*|отобра\w*)",
+    re.IGNORECASE,
+)
+BUTTON_FILE_RE = re.compile(r"скач|файл|pdf|csv|excel|xlsx|выгруз", re.IGNORECASE)
+
+
+def button_guess(sentence: str, *, files: bool) -> bool:
+    """Фраза гадает о кнопке («если она там появилась») или обещает кнопку файла, которой под ответом нет."""
+    if not BUTTON_RE.search(sentence):
+        return False
+    return bool(BUTTON_GUESS_RE.search(sentence)) or (not files and bool(BUTTON_FILE_RE.search(sentence)))
+
+
+def drop_button_guesses(text: str, *, files: bool) -> str:
+    """Убрать такие фразы целиком; остальное — как было. Осталась пустота — ответит шаблон."""
+    if not BUTTON_RE.search(text or ""):
+        return text
+    kept = []
+    for paragraph in text.splitlines():
+        phrases = [s for s in SENTENCE_END_RE.split(paragraph) if s and not button_guess(s, files=files)]
+        if phrases or not paragraph.strip():
+            kept.append(" ".join(phrases))
+    return "\n".join(kept).strip()
+
+
 def visual_lines(text: str) -> int:
     """Сколько строк займёт текст в колонке разговора: абзац длиннее 120 знаков — несколько строк."""
     total = 0
