@@ -108,24 +108,33 @@ async def route(run: Run) -> None:
     run.allowed_drafts = {NAME}
 
 
-async def _last_payment(ctx: OpContext, acc: Account, result: OpResult) -> tuple[Transaction | None, str | None]:
-    """Самый поздний платёж контрагенту. Позже него были налог или перевод себе — говорим, что их пропустили."""
+async def _last_payment(
+    ctx: OpContext, acc: Account, result: OpResult
+) -> tuple[Transaction | None, Transaction | None]:
+    """Самый поздний платёж контрагенту и платёж в бюджет, если он был позже: его пропустили, и это надо сказать. Позже
+    был перевод себе — говорим в допущениях."""
     rows, ev = await ctx.gw.tracked("list_transactions", acc.id, ctx.today - timedelta(days=repeats.HISTORY_DAYS),
                                     ctx.today, direction="debit", limit=1000)  # fmt: skip
     skipped = False
+    budget: Transaction | None = None  # позже был платёж в бюджет: говорим, почему образцом взят не он
     for t in sorted((t for t in rows if t.counterparty_id), key=lambda t: t.booked_at, reverse=True):
         if t.category in NOT_PAYEE:
             skipped = skipped or t.category != "bank_fee"
+            budget = budget or (t if t.category in ("tax", "fszn") else None)
             continue
         cp = await ctx.gw.get_counterparty(str(t.counterparty_id))
         if cp.kind == "budget":
             skipped = True
+            budget = budget or t
             continue
+        if budget is not None:
+            ctx.facts.date(texts.label("transaction_date"), budget.booked_at.date(), step=ctx.step_id, event=ev)
+            ctx.facts.money(texts.label("same_payment"), budget.amount, step=ctx.step_id, event=ev)
         if skipped:
             text = texts.t("assumptions.repeat_last", counterparty=cp.name, date=format_date(t.booked_at.date()))
             result.assumptions.append(Assumption(kind="other", text=text))
-        return t, ev
-    return None, ev
+        return t, budget
+    return None, None
 
 
 async def _by_role(ctx: OpContext) -> str | None:
@@ -190,11 +199,12 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
     from_history = not args.document_number and not args.template_id
     the_last = args.last and from_history and not cp_raw and not ctx.session.resolved.get("counterparty_id")
     acc: Account | OpResult | None = None
+    budget: Transaction | None = None
     if the_last:
         acc = await pick_account(ctx, args.from_account_id, Currency.BYN, NAME, result)
         if isinstance(acc, OpResult):
             return acc
-        found, _ = await _last_payment(ctx, acc, result)
+        found, budget = await _last_payment(ctx, acc, result)
         cp_raw = found.counterparty_id if found is not None else None
     if args.document_number:
         docs, _ = await ctx.gw.tracked("list_documents", limit=100)
@@ -295,9 +305,11 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
             return found
         doc = found
     after_balance(ctx, pre, result, doc)
-    brief = texts.t("operations.repeat_payment.brief", doc_number=doc.number,
+    later = {} if budget is None else {"last_date": format_date(budget.booked_at.date()),
+                                       "last_amount": money(budget.amount)}  # fmt: skip
+    brief = texts.t("operations.repeat_payment." + ("brief_budget" if later else "brief"), doc_number=doc.number,
                     date=format_date(sample_date) if sample_date else "—", amount=money(amount),
-                    counterparty=cp.name)  # fmt: skip
+                    counterparty=cp.name, **later)  # fmt: skip
     return document_result(ctx, result, doc, brief)
 
 

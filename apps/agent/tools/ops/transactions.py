@@ -48,8 +48,10 @@ class SearchTransactionsInput(OpInput):
     category: str | None = Field(
         default=None, description="Категория выписки словом, если спрашивают, из чего она состоит: «Прочее», «Аренда»"
     )
-    order: Literal["date", "largest", "smallest"] = Field(
-        default="date", description="largest — самые крупные операции («самая большая трата»), smallest — самые мелкие"
+    order: Literal["date", "largest", "smallest", "latest"] = Field(
+        default="date",
+        description="largest — самые крупные операции («самая большая трата»), smallest — самые мелкие, latest — самая "
+        "последняя («когда последний раз платил налог и сколько»)",
     )
     top: int = Field(default=1, ge=1, le=10, description="Сколько самых крупных показать: «три самые крупные» — 3")
 
@@ -176,6 +178,8 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
     if ambiguous and (is_all_time(args.period) or NAMED_PERIOD_RE.search(S(args.period)) or NAMED_PERIOD_RE.search(S(ctx.session.message))):
         # «в последнее время у нас много закупок… сколько отправили за октябрь»: период назван точно — не спрашиваем
         ambiguous = None
+    if args.order == "latest":
+        return await _latest(ctx, result, args)
     if args.order != "date" and not picked and not ambiguous:
         return await _largest(ctx, result, args)
     if picked:
@@ -422,6 +426,73 @@ NOT_SPENDING = frozenset({"own_transfer", "deposit", "fx", "currency_exchange", 
 OWN_PURPOSE_RE = re.compile(
     r"депозит|вклад|личн\w+\s+доход|собственн\w+\s+средств|покупка\s+валюты|обмен", re.IGNORECASE
 )
+
+
+LATEST_DAYS = 400  # последний платёж ищем за год с небольшим; нет — за всё время
+
+
+async def _latest(ctx: OpContext, result: OpResult, args: SearchTransactionsInput) -> OpResult:
+    """«Когда последний раз платил налог и сколько» — дата и сумма последнего, а не итог за годы (круг 3, А30). В один день
+    их было несколько — все."""
+    cp = None
+    if args.query:
+        query = ctx.labeler.unmask_text(args.query).strip()
+        good = [m for m in await ctx.gw.search_counterparties(query) if m.score >= 0.85]
+        cp = good[0].counterparty if len(good) == 1 else await _named_payee(ctx, query, good)
+    code = category_code(args.category) or (args.category if args.category in TRANSACTION_CATEGORIES else None)
+    accounts, _ = await ctx.gw.tracked("list_accounts")
+    direction = args.direction or "debit"
+    rows: list = []
+    ev = None
+    since = ctx.today
+    for since in (ctx.today - timedelta(days=LATEST_DAYS), all_time(ctx.today).date_from):
+        for acc in accounts:
+            if acc.kind == "deposit" or (args.account_id and acc.id != args.account_id):
+                continue
+            found, ev_acc = await ctx.gw.tracked("list_transactions", acc.id, since, ctx.today, direction=direction,
+                                                 counterparty_id=cp.id if cp else None, limit=1000)  # fmt: skip
+            rows += [t for t in found if code is None or (t.category or "other") == code]
+            ev = ev or ev_acc
+        if rows:
+            break
+    result.keep_template = True
+    if not rows:
+        dates = {"date_from": format_date(since), "date_to": format_date(ctx.today)}
+        ctx.facts.date(texts.label("period_from"), since, step=ctx.step_id, event=None, source="calc")
+        ctx.facts.date(texts.label("period_to"), ctx.today, step=ctx.step_id, event=None, source="calc")
+        result.brief = texts.t("operations.search_transactions.brief_none", count=0, **dates)
+        result.summary_lines = [result.brief]
+        result.data_for_model = {"count": 0}
+        return result
+    day = max(t.booked_at for t in rows).date()
+    last = sorted((t for t in rows if t.booked_at.date() == day), key=lambda t: t.booked_at, reverse=True)[:3]
+    ctx.facts.date(texts.label("transaction_date"), day, step=ctx.step_id, event=ev)
+    if cp is not None:
+        ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
+    what = "" if cp is not None or code is None else texts.t_or(f"step_results.latest_what.{code}", "")
+    word = texts.t_or(f"directions.{direction}", direction)
+    label = texts.label("transaction_amount", direction=word[:1].upper() + word[1:], date=format_date(day))
+    for i, t in enumerate(last):
+        fact = ctx.facts.money(label, t.amount, t.currency, step=ctx.step_id, event=ev)
+        result.fact_ids.append(fact.id)
+        flagged = await scan(ctx, t.purpose, "purpose")
+        purpose = t.purpose if flagged is None else texts.t_or("checks.suspicious_content.title", "")
+        if t.counterparty_name:
+            ctx.labeler.label("counterparty", t.counterparty_name)
+        result.shown.append(Shown("transaction", id=t.id, title=f"{t.counterparty_name or ''} {purpose or ''}".strip(),
+                                  counterparty_id=t.counterparty_id, counterparty_name=t.counterparty_name or "",
+                                  amount=t.amount, main=i == 0))  # fmt: skip
+        key = "latest" if i == 0 else "latest_more"
+        line = texts.t(f"step_results.{key}_{'in' if direction == 'credit' else 'out'}" if i == 0 else f"step_results.{key}",
+                       what=f" {what}" if what else "", date=format_date(day), amount=format_money(t.amount, t.currency))  # fmt: skip
+        result.summary_lines.append(line)
+        result.summary_lines.append(texts.t("step_results.latest_details" if purpose else "step_results.latest_payee",
+                                            counterparty=t.counterparty_name or "—", purpose=purpose or ""))  # fmt: skip
+    result.brief = result.summary_lines[0]
+    result.data_for_model = {"date": day.isoformat(), "count": len(last), "transactions": [
+        {"transaction_id": t.id, "amount_text": format_money(t.amount, t.currency), "counterparty": t.counterparty_name,
+         "purpose": t.purpose} for t in last]}  # fmt: skip
+    return result
 
 
 async def _largest(ctx: OpContext, result: OpResult, args: SearchTransactionsInput) -> OpResult:

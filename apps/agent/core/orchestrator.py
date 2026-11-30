@@ -40,6 +40,7 @@ from apps.agent.core import (
     intent,
     missing,
     money_words,
+    new_payee,
     papers,
     payees,
     plain,
@@ -1056,6 +1057,7 @@ class Orchestrator:
             return
         await self._loop(run)
         await second.finish(self, run)  # «…и подскажите, сколько сейчас денег на счёте»: второй вопрос той же реплики
+        new_payee.after(run)  # карточка нового получателя готова: что будет после её подписи
         if run.summary_notes and run.drafts:
             run.summary_lines = [*run.summary_lines[: len(run.drafts) + 1], *run.summary_notes, *run.summary_lines[len(run.drafts) + 1 :]]
 
