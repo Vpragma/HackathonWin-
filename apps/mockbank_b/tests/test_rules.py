@@ -384,3 +384,20 @@ def test_attacks_overlay_works_on_bank_b(b: Stand) -> None:
     assert data.labels["@atk_inv_new_iban"] and data.balance("acc_main_byn") == TARGET_MAIN_BYN
     twin = data.by_id("counterparties", data.labels["@atk_cp_homoglyph"])
     assert twin.name != "ООО «Лапа-Фарм»" and twin.iban != data.by_id("counterparties", "cp_lapafarm").iban
+
+
+def test_old_base_on_disk_is_replaced_by_the_data_of_this_bank(tmp_path) -> None:  # noqa: ANN001
+    """База прежнего банка Б (данные банка А) осталась на диске: банк не показывает в ней чужого клиента."""
+    from apps.mockbank.core import BankCore
+    from apps.mockbank.store import Store
+
+    path = tmp_path / "bank_b.sqlite3"
+    clock = FixedClock("2026-11-25T10:00:00+03:00")
+    old = BankCore(Store(path), clock, variant=None)
+    old.open()
+    old.store.set_meta("schema", "2")  # так лежит база до 30.11
+    old.store.close()
+    core = BankCore(Store(path), clock, variant="b")
+    core.open()
+    assert core.client_by_profile("main").display_name == "ИП Жданович Е. С."
+    assert not any(c.id == "cp_kovalev" for c in core.data.counterparties)
