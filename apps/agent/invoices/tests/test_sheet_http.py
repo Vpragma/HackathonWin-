@@ -372,7 +372,7 @@ def test_sheet_is_given_back_as_a_download_only(room: Room) -> None:
     ],
 )  # fmt: skip
 def test_guest_gets_an_honest_refusal_and_keeps_the_file_allowance(tmp_path: Path, name: str, mime: str) -> None:
-    room = Room(tmp_path, HW_PUBLIC=True, HW_GUEST_FILES=1)
+    room = Room(tmp_path, HW_PUBLIC=True, HW_GUESTS_OPEN=True, HW_GUEST_FILES=1)
     room.guest()
     data = xlsx([["Кому", "Сумма"], ["ИП Ковалёв С. М.", 10]]) if "xlsx" in name.lower() else (HEAD + GOOD).encode()
     for _ in range(3):  # отказ не тратит единственный файл гостя
@@ -385,7 +385,7 @@ def test_guest_gets_an_honest_refusal_and_keeps_the_file_allowance(tmp_path: Pat
 
 @pytest.mark.security
 def test_guest_cannot_smuggle_a_sheet_as_another_kind(tmp_path: Path) -> None:
-    room = Room(tmp_path, HW_PUBLIC=True, HW_GUEST_FILES=20)
+    room = Room(tmp_path, HW_PUBLIC=True, HW_GUESTS_OPEN=True, HW_GUEST_FILES=20)
     room.guest()
     book = xlsx([["Кому", "Сумма"], ["ИП Ковалёв С. М.", 10]])
     for data in ((HEAD + GOOD).encode(), book):

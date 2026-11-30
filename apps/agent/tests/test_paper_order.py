@@ -167,7 +167,7 @@ def test_outage_of_the_bank_is_said_plainly(talk: Talk) -> None:
 
 
 def test_guest_prints_own_documents(tmp_path: Path) -> None:
-    talk = Talk(tmp_path, HW_PUBLIC=True)
+    talk = Talk(tmp_path, HW_PUBLIC=True, HW_GUESTS_OPEN=True)
     talk.who = talk.bank_client.post("/v1/auth/guest-login", json={}).json()
     a = talk.say("Распечатай платёжку № 58")
     assert a["kind"] == "answer" and talk.open(a).content.startswith(b"%PDF")
