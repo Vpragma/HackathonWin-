@@ -347,7 +347,7 @@ test("журнал запроса: имена операций не рвутся
   await page.getByRole("button", { name: "Отправить", exact: true }).click();
   await page.locator(".sign-card").first().waitFor();
   await page.getByRole("button", { name: /Журнал/ }).last().click();
-  await page.locator(".journal__tool").first().waitFor();
+  await page.locator(".journal__table tbody tr").first().waitFor();
   const broken = await page.locator(".journal__tool").evaluateAll((cells) =>
     cells
       .filter((el) => {

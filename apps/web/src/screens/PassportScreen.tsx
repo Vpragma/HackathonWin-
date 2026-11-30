@@ -98,8 +98,9 @@ export function PassportScreen() {
               <h1 className="passport__title">{t("passport.title", { doc_number: p.document_number })}</h1>
               <StatusBadge status={status} />
             </header>
-            <p className="passport__meta">{t("passport.generated_at", { date: formatDate(p.generated_at), time: formatTime(p.generated_at) })}</p>
-            <p className="passport__meta">{t("passport.model_note")}</p>
+            <p className="passport__meta">
+              {t("passport.generated_at", { date: formatDate(p.generated_at), time: formatTime(p.generated_at) })} {t("passport.model_note")}
+            </p>
             {doc ? (
               <section className="card passport__payment" aria-label={t("passport.payment_title")}>
                 <h2 className="card__title">{t("passport.payment_title")}</h2>
@@ -285,7 +286,7 @@ export function PassportScreen() {
               <div className="passport__row">
                 <dt>{t("passport.trace")}</dt>
                 <dd>
-                  <code>{p.trace_id}</code>
+                  {p.trace_id ? <code>{p.trace_id}</code> : "—"}
                 </dd>
               </div>
             </dl>
