@@ -23,7 +23,8 @@ from apps.agent import texts
 from apps.agent.admin import exam as exam_module
 from apps.agent.admin import handoff as handoff_module
 from apps.agent.admin.bank import BankServiceError
-from apps.agent.admin.controls import WEAK_SIGNALS
+from apps.agent.admin.code_guard import asks_code
+from apps.agent.admin.controls import MODELS, WEAK_SIGNALS, model_title
 from apps.agent.admin.service import AdminError
 from apps.agent.admin.staff import RIGHTS, SECTIONS, STAFF, Staff
 from apps.agent.admin.state import new_id
@@ -276,9 +277,11 @@ async def take(handoff_id: str, request: Request, authorization: str | None = He
     if item is None:
         return _fail("NOT_FOUND", 404)
     if admin.handoffs.take(item, staff.id, staff.name.split()[0], admin.service.clock.now()):
-        item.say("system", texts.t("handoff.joined", name=item.operator_name), admin.service.clock.now())
+        joined = texts.t("handoff.joined", name=item.operator_name)
+        item.say("system", joined, admin.service.clock.now())
         admin.service.log(staff, "take", data={"handoff": item.id})
         admin.note(item, "handoff_taken")
+        await admin.push(item, joined)
     return handoff_module.view(item)
 
 
@@ -290,9 +293,15 @@ async def reply(handoff_id: str, body: ReplyBody, request: Request, authorizatio
     item = admin.handoffs.get(handoff_id)
     if item is None or item.status != handoff_module.ACTIVE or item.operator_id != staff.id:
         return _fail("NOT_FOUND", 404)
-    item.say("operator", body.text.strip(), admin.service.clock.now(), item.operator_name)
+    said = body.text.strip()
+    if asks_code(said):
+        # сотрудник банка код не спрашивает никогда: такое сообщение клиенту не уходит, а попытка видна в журнале
+        admin.service.log(staff, "code_asked", data={"handoff": item.id}, status="error")
+        return _fail("CODE_ASKED", 422)
+    item.say("operator", said, admin.service.clock.now(), item.operator_name)
     admin.service.log(staff, "reply", data={"handoff": item.id, "length": len(body.text)})
     admin.note(item, "handoff_reply")
+    await admin.push(item, texts.t("handoff.telegram", name=item.operator_name, text=said))
     return handoff_module.view(item)
 
 
@@ -306,9 +315,11 @@ async def give_back(handoff_id: str, request: Request, authorization: str | None
     if item is None:
         return _fail("NOT_FOUND", 404)
     if admin.handoffs.close(item, admin.service.clock.now()):
-        item.say("system", texts.t("handoff.returned"), admin.service.clock.now())
+        returned = texts.t("handoff.returned")
+        item.say("system", returned, admin.service.clock.now())
         admin.service.log(staff, "return", data={"handoff": item.id})
         admin.note(item, "handoff_closed")
+        await admin.push(item, returned)
     return handoff_module.view(item)
 
 
@@ -407,14 +418,12 @@ async def model(request: Request, authorization: str | None = Header(default=Non
     svc = admin.service
     provider = admin.agent.orchestrator.provider
     spend = getattr(getattr(provider, "ledger", None), "snapshot", lambda: None)()
-    from apps.agent.admin.controls import MODELS
-
     ready = svc.ready_models()
     return {
         "settings": {s.key: svc.view(s) for s in svc.controls.settings() if s.section == "model"},
         "answers": getattr(provider, "name", ""),
         "mode": svc.settings.llm_mode,
-        "models": [{"name": m, "title": texts.t(f"admin.settings.model_{m.replace('-', '_')}"), "ready": m in ready} for m in MODELS],
+        "models": [{"name": m, "title": model_title(m), "ready": m in ready} for m in MODELS],
         "spend_today": spend,
         "days": await asyncio.to_thread(admin.stats.spend_days),
         "budget_cap": f"{svc.settings.llm_budget_usd:f}",
@@ -432,6 +441,7 @@ async def exam(request: Request, authorization: str | None = Header(default=None
         "available": exam_module.available(), "running": admin.exams.running(), "models": admin.exams.models(),
         "items": [{**r, "by": admin.service.person(r.get("by_id"))} for r in rows], "can_run": staff.can("exam"),
         "attacks_added": len(admin.service.state.attacks()), "sizes": exam_module.SIZES, "max_usd": str(exam_module.MAX_USD),
+        "titles": {m: model_title(m) for m in MODELS},
     }  # fmt: skip
 
 
@@ -448,7 +458,7 @@ async def exam_start(body: ExamBody, request: Request, authorization: str | None
     if row is None:
         return _fail("EXAM_RUNNING", 409)
     admin.service.log(staff, "exam", data={"kind": body.kind, "model": body.model}, kind=texts.t(f"admin.exam_kinds.{body.kind}"),
-                      model=texts.t(f"admin.settings.model_{body.model.replace('-', '_')}"))  # fmt: skip
+                      model=model_title(body.model))  # fmt: skip
     return row
 
 

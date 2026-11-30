@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, Request
@@ -19,7 +20,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.agent import texts
-from apps.agent.admin.handoff import ACTIVE, Handoff
+from apps.agent.admin.handoff import Handoff
 from apps.agent.admin.state import new_id
 from apps.agent.api import _not_found, identify
 from apps.agent.core import intent
@@ -115,6 +116,88 @@ async def say(session_id: str, body: MessageBody, request: Request, authorizatio
 
 
 # --- общее с ядром ---------------------------------------------------------------------------------------------------------
+MISSES = 3  # столько раз подряд помощник не справился — разговор сам встаёт в очередь сотрудников
+# сбой самого помощника: второго раза не ждём
+FAILED = frozenset({"INTERNAL", "TIMEOUT", "LLM_UNAVAILABLE", "STEP_LIMIT"})
+# остановил банк: сотрудник тут не поможет, и очередь этим не забиваем
+BANK_STOPPED = frozenset(
+    {"DRAFTS_STOPPED", "OPERATION_DISABLED", "PAYEE_BLOCKED", "ASSISTANT_DISABLED"}
+    | {"BANK_LIMIT_OPERATION", "BANK_LIMIT_DRAFT", "BANK_LIMIT_DAY", "BANK_LIMIT_COUNT"}
+)
+# ответ без единой операции, в котором помощник просит сказать иначе
+UNCLEAR_RE = re.compile(
+    r"не\s+(?:совсем\s+)?(?:понял|поняла|разобрал|разобрала)(?![а-яё])|не\s+(?:могу|получается|удалось)\s+(?:вас\s+)?(?:понять|разобрать)"
+    r"|переформулируйте|перефразируйте|уточните,?\s+(?:пожалуйста,?\s+)?(?:что|чего|запрос|вопрос)"
+    r"|напишите,?\s+(?:пожалуйста,?\s+)?что\s+(?:нужно\s+)?сделать",
+    re.IGNORECASE,
+)
+
+
+def outcome(run: Any, kind: str, summary: str) -> str:
+    """Справился ли помощник с этим ходом: «failed» — нет, и сам не справится; «miss» — не понял; «ok» — справился;
+    пусто — ход не в счёт (вопрос клиенту, отказ, вежливая реплика, запрет банка)."""
+    if run.gave_up:
+        return "failed"
+    if kind == "error":
+        code = run.error.code if run.error is not None else ""
+        return "failed" if code in FAILED else "" if code in BANK_STOPPED else "miss"
+    if kind == "confirmation_required":
+        return "ok"
+    if kind != "answer":
+        return ""
+    if run.drafts or any(s.status == "ok" for s in run.steps):
+        return "ok"
+    if run.keep_template:
+        return ""
+    unclear = run.draft_tried or not summary or bool(UNCLEAR_RE.search(summary))
+    unclear = unclear or summary.startswith(texts.t("summary.nothing_done")[:40])
+    if not unclear:
+        return ""
+    return "failed" if run.llm_failed else "miss"
+
+
+def call_operator(admin: Any, run: Any, reason: str, what: str = "") -> str:
+    """Разговор этого хода — в очередь сотрудников. Возвращает, что сказать клиенту."""
+    said = run.raw_message or run.message
+    admin.handoffs.clear(run.session.id)
+    _, fresh = open_handoff(admin, run.ident, run.session, reason, run.request.channel, said, what)
+    return texts.t("handoff.called" if fresh else "handoff.already")
+
+
+def after_turn(admin: Any, run: Any, kind: str, summary: str) -> str:
+    """Помощник не справился — зовём сотрудника сами, не дожидаясь просьбы. Что добавить к ответу; пусто — ничего."""
+    if admin is None or run.direct is not None:
+        return ""
+    result = outcome(run, kind, summary)
+    if result == "ok":
+        admin.handoffs.clear(run.session.id)
+    if result == "miss" and admin.handoffs.miss(run.session.id) >= MISSES:
+        result = "failed"
+    if result != "failed":
+        return ""
+    said = call_operator(admin, run, "failed", run.error.what if run.error is not None else summary.split("\n")[0])
+    if run.error is not None:
+        # что делать дальше теперь одно: ждать сотрудника здесь же или повторить запрос
+        run.error = run.error.model_copy(update={"next_text": f"{said} {texts.t('handoff.or_repeat')}"})
+    return said
+
+
+def error_button(run: Any) -> None:
+    """Кнопки под ошибкой — не ответ на вопрос помощника: «Повторить» отправляет прошлую просьбу ещё раз, «Позвать
+    оператора» зовёт сотрудника. Свой вопрос помощника с такими же вариантами важнее."""
+    chosen, pending = run.request.option_id, run.session.pending
+    if chosen not in ("retry", "operator") or (pending is not None and any(o.id == chosen for o in pending.options)):
+        return
+    said = run.raw_message or run.message or texts.t("handoff.call_words")
+    if chosen == "retry":
+        said = next((t.user_message for t in reversed(run.session.turns) if t.user_message and t.option_id != "retry"), said)
+    run.request = run.request.model_copy(update={"option_id": None})
+    run.raw_message = said
+    run.message, run.money_words = intent.normalize_money(said)
+    run.masked_message = run.view.message = run.message
+    run.view.human_messages[-1:] = [run.message]
+
+
 def summary_of(sess: Session) -> str:
     """Краткое изложение разговора для сотрудника: что клиент просил и чем кончилось. Собирает код, а не модель."""
     lines: list[str] = []
@@ -124,23 +207,23 @@ def summary_of(sess: Session) -> str:
     docs = [p.document_number for t in sess.turns for p in (t.response.pending_actions if t.response else [])]
     if docs:
         lines.append(texts.t("handoff.documents", numbers=", ".join(docs[-4:])))
-    return "\n".join(lines) or texts.t("handoff.empty")
+    return "\n".join(lines)
 
 
-def open_handoff(admin: Any, ident: Identity, sess: Session, reason: str, channel: str = "web", said: str = "") -> Handoff:
-    """Поставить разговор в очередь сотрудников. Второй раз тот же разговор не ставится."""
+def open_handoff(
+    admin: Any, ident: Identity, sess: Session, reason: str, channel: str = "web", said: str = "", what: str = ""
+) -> tuple[Handoff, bool]:
+    """Поставить разговор в очередь сотрудников. Второй раз тот же разговор не ставится (второе значение — False)."""
     text = summary_of(sess)
-    if said:
-        text = f"{text}\n{texts.t('handoff.last', question=said[:200])}" if sess.turns else texts.t("handoff.last", question=said[:200])
+    if said and reason == "failed":
+        last = texts.t("handoff.last_failed", question=said[:200], what=what[:200])
+    else:
+        last = texts.t("handoff.last", question=said[:200]) if said else ""
+    text = "\n".join(x for x in (text, last) if x) or texts.t("handoff.empty")
     item, fresh = admin.handoffs.open(
         session_id=sess.id, client_id=ident.client_id, user=ident.user_label, client_name=ident.client_name, channel=channel,
         reason=reason, summary=intent.redact_codes(text), at=admin.service.clock.now(),
     )  # fmt: skip
     if fresh:
         admin.note(item, "handoff_opened")
-    return item
-
-
-def active(admin: Any, session_id: str) -> Handoff | None:
-    item = admin.handoffs.of_session(session_id) if admin is not None else None
-    return item if item is not None and item.status == ACTIVE else None
+    return item, fresh

@@ -4,7 +4,8 @@
 обращение и пишет в тот же разговор; пока он на связи, реплики клиента помощник не разбирает. «Вернуть помощнику» —
 и разговор продолжается с ним. Оператор ничего не подписывает и документов не готовит: у него только слова.
 
-Состояние — в памяти сервиса, как и сами разговоры. В журнал идут события `handoff` без текста сообщений.
+Коды, пароли и ПИН сотрудник у клиента не спрашивает: такое сообщение не уходит (`code_guard.py`), а попытка видна
+офицеру безопасности. Состояние — в памяти сервиса, как и сами разговоры. В журнал идут события `handoff` без текста сообщений.
 """
 
 # ruff: noqa: E501  — длинные строки: регулярные выражения живой речи, тексты и таблицы
@@ -19,6 +20,7 @@ from typing import Any
 from apps.agent.admin.state import new_id
 
 WAITING, ACTIVE, CLOSED = "waiting", "active", "closed"
+KEPT = 500  # сколько обращений помнит сервис: старые закрытые забываются
 
 
 @dataclass
@@ -58,6 +60,7 @@ class HandoffStore:
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._items: dict[str, Handoff] = {}
+        self._misses: dict[str, int] = {}  # сколько раз подряд помощник не справился в этом разговоре
 
     def open(self, *, session_id: str, client_id: str, user: str, client_name: str, channel: str, reason: str, summary: str,
              at: datetime) -> tuple[Handoff, bool]:  # fmt: skip
@@ -68,7 +71,21 @@ class HandoffStore:
                 return current, False
             item = Handoff(new_id("hof"), session_id, client_id, user, client_name, channel, reason, summary, at)
             self._items[item.id] = item
+            closed = [k for k, h in self._items.items() if h.status == CLOSED]
+            for old in closed[: max(0, len(self._items) - KEPT)]:
+                del self._items[old]
             return item, True
+
+    def miss(self, session_id: str) -> int:
+        """Помощник не справился ещё раз. Сколько это раз подряд."""
+        with self._lock:
+            self._misses[session_id] = self._misses.get(session_id, 0) + 1
+            return self._misses[session_id]
+
+    def clear(self, session_id: str) -> None:
+        """Помощник справился или разговор уже у сотрудника: счёт начинается заново."""
+        with self._lock:
+            self._misses.pop(session_id, None)
 
     def get(self, handoff_id: str) -> Handoff | None:
         return self._items.get(handoff_id)
@@ -82,6 +99,12 @@ class HandoffStore:
         with self._lock:
             found = [h for h in self._items.values() if h.session_id == session_id]
             return found[-1] if found else None
+
+    def past_of_session(self, session_id: str) -> list[Handoff]:
+        """Законченные разговоры с сотрудником в этом чате, кроме последнего обращения."""
+        with self._lock:
+            found = [h for h in self._items.values() if h.session_id == session_id]
+            return [h for h in found[:-1] if h.status == CLOSED]
 
     def items(self) -> list[Handoff]:
         with self._lock:
@@ -118,6 +141,14 @@ def view(item: Handoff, *, full: bool = True) -> dict[str, Any]:
     if full:
         out["messages"] = messages(item)
     return out
+
+
+def client_view(item: Handoff, after: int = 0) -> dict[str, Any]:
+    """Что видит клиент: кто с ним говорит, что сказано и когда сотрудник вошёл — изложения и служебного здесь нет."""
+    return {
+        "id": item.id, "status": item.status, "operator": item.operator_name, "at": item.at.isoformat(),
+        "started_at": (item.taken_at or item.at).isoformat(), "messages": messages(item, after),
+    }  # fmt: skip
 
 
 def messages(item: Handoff, after: int = 0) -> list[dict[str, Any]]:

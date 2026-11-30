@@ -81,12 +81,31 @@ class Admin:
             input={"handoff": item.id, "messages": len(item.messages)}, result_brief=what,
         )  # fmt: skip
 
+    async def push(self, item: Handoff, text: str) -> bool:
+        """Разговор идёт в Telegram — слова сотрудника приходят в тот же чат: окно у клиента одно. Подписать там по-прежнему
+        нельзя. Бот не отвечает — не беда: то же самое клиент видит в интернет-банке."""
+        telegram = getattr(self.app.state, "telegram", None)
+        bot = getattr(telegram, "bot", None)
+        if item.channel != "telegram" or bot is None:
+            return False
+        sent = False
+        for chat_id in telegram.links.chats_of(item.client_id, item.session_id):
+            try:
+                await bot.api.send_message(chat_id, text)
+                sent = True
+            except Exception:  # noqa: BLE001, S112 — сбой Telegram не должен ронять ответ сотрудника
+                continue
+        return sent
+
     def handoff_view(self, session_id: str, after: int = 0) -> dict[str, Any] | None:
         item = self.handoffs.last_of_session(session_id)
         if item is None:
             return None
-        return {"id": item.id, "status": item.status, "operator": item.operator_name, "at": item.at.isoformat(),
-                "messages": handoff_module.messages(item, after)}  # fmt: skip
+        out = handoff_module.client_view(item, after)
+        if not after:
+            # разговор открыт заново: прежние разговоры с сотрудником встают в ленте на свои места
+            out["past"] = [handoff_module.client_view(h) for h in self.handoffs.past_of_session(session_id)]
+        return out
 
 
 def install_admin(

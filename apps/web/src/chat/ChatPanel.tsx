@@ -139,7 +139,8 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
   );
 
   // Помощник отключён банком: разговор виден, поле ввода неактивно, банк работает как обычно.
-  const disabled = turns.length > 0 && turns[turns.length - 1].answer?.refusal?.code === "assistant_disabled";
+  // Разговор ведёт сотрудник банка — писать ему можно и тогда, когда помощник выключен.
+  const disabled = !human.active && turns.length > 0 && turns[turns.length - 1].answer?.refusal?.code === "assistant_disabled";
   const last = turns.length - 1;
   const chips = suggestions?.length ? suggestions : tList("chat.suggestions");
 

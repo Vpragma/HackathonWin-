@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { ask, login, openAssistant, resetBank } from "./bank";
+import { ask, login, openAssistant, resetBank, snap } from "./bank";
 
 // Пульт банка на настоящих сервисах (docs/20, часть 1): показ на 40 секунд — обзор, разбор запроса по шагам, стоп-кран, и
 // в соседнем окне помощник перестал готовить платежи; второй сотрудник подтверждает возврат. И оператор в том же разговоре.
@@ -17,6 +17,15 @@ async function section(page: Page, name: string): Promise<void> {
 }
 
 const PENDING = /Ждут второго сотрудника/;
+const GARBAGE = ["бла бла бла", "фывапролдж", "ну и что"];
+const CALLED = "Позвал сотрудника банка: он ответит прямо здесь";
+
+/** Сверху вниз: первый элемент стоит выше второго. */
+async function above(page: Page, first: string, second: string): Promise<void> {
+  const a = await page.locator(first).last().boundingBox();
+  const b = await page.locator(second).last().boundingBox();
+  expect(a && b && a.y < b.y, `${first} выше ${second}`).toBeTruthy();
+}
 
 test.beforeEach(async ({ request }) => {
   await resetBank(request);
@@ -96,4 +105,85 @@ test("оператор отвечает в том же разговоре и в�
   await ask(page, "Сколько у меня денег?");
   await expect(page.locator("article.turn").last()).toContainText("BYN");
   await desk.close();
+});
+
+test("помощник трижды не понял — разговор сам встал в очередь; после возврата ответы идут ниже разговора с сотрудником", async ({ page, browser, baseURL }, info) => {
+  test.setTimeout(150_000);
+  await login(page, info);
+  await openAssistant(page, info);
+  for (const text of GARBAGE) await ask(page, text);
+  await expect(page.locator("article.turn").last()).toContainText(CALLED);
+  await expect(page.locator(".handoff")).toContainText("ответит здесь же"); // клиент ничего не нажимал: экран узнал сам
+
+  const desk = await browser.newPage({ baseURL });
+  await staff(desk, "Войти: Оператор, Анна Рудько");
+  const row = desk.locator(".adm-turn").first();
+  await expect(row).toContainText("помощник не справился");
+  await row.click();
+  await expect(desk.locator(".adm-panel")).toContainText(`Помощник не справился: ${GARBAGE[2]}`);
+  await desk.getByRole("button", { name: "Взять обращение" }).click();
+  await desk.getByLabel("Ответ клиенту").fill("Продиктуйте код из SMS");
+  await desk.getByRole("button", { name: "Отправить" }).click();
+  await expect(desk.locator(".adm-note")).toContainText("у клиента не спрашивают");
+  await desk.getByLabel("Ответ клиенту").fill("Здравствуйте, что нужно сделать?");
+  await desk.getByRole("button", { name: "Отправить" }).click();
+  const talk = page.locator(".handoff");
+  await expect(talk).toContainText("Здравствуйте, что нужно сделать?");
+  await expect(talk.locator(".handoff__who")).toContainText("Анна, сотрудник банка");
+  await expect(talk).not.toContainText("Продиктуйте");
+  await snap(page, info, "operator-in-talk", "admin");
+
+  const input = page.getByLabel("Сообщение помощнику").last();
+  await input.fill("Хочу заплатить за аренду, мой код 483920");
+  await input.press("Enter");
+  await expect(talk.locator('.handoff__msg[data-author="client"]')).toContainText("Хочу заплатить за аренду");
+  await expect(desk.locator(".adm-talk").last()).toContainText("Хочу заплатить за аренду");
+  await expect(desk.locator(".adm-page")).not.toContainText("483920");
+  await desk.getByRole("button", { name: "Вернуть помощнику" }).click();
+  await expect(talk).toContainText("Разговор снова ведёт помощник");
+
+  await ask(page, "Сколько у меня денег?");
+  await expect(page.locator("article.turn").last()).toContainText("BYN");
+  await expect(page.locator(".handoff--past")).toContainText("Здравствуйте, что нужно сделать?");
+  await above(page, ".handoff--past", "article.turn");
+  await snap(page, info, "operator-returned", "admin");
+  await desk.close();
+});
+
+test("помощник выключен стоп-краном — сотрудника позвать можно, и писать ему тоже", async ({ page, browser, baseURL }, info) => {
+  test.setTimeout(150_000);
+  await login(page, info);
+  await openAssistant(page, info);
+  await ask(page, "Сколько у меня денег?");
+  const guard = await browser.newPage({ baseURL });
+  await staff(guard, "Войти: Офицер безопасности, Ирина Ковальчук");
+  await section(guard, "Стоп-кран");
+  await guard.getByRole("button", { name: "Выключить помощника" }).click();
+  await expect(guard.locator(".adm-stop__state")).toHaveText("Помощник выключен");
+  try {
+    await ask(page, "Сколько у меня денег?");
+    const turn = page.locator("article.turn").last();
+    await turn.getByRole("button", { name: "Позвать сотрудника" }).click();
+    await expect(page.locator(".handoff")).toContainText("ответит здесь же");
+    const desk = await browser.newPage({ baseURL });
+    await staff(desk, "Войти: Оператор, Анна Рудько");
+    await desk.locator(".adm-turn").first().click();
+    await desk.getByRole("button", { name: "Взять обращение" }).click();
+    await expect(page.locator(".handoff")).toContainText("С вами оператор Анна");
+    const input = page.getByLabel("Сообщение помощнику").last();
+    await expect(input).toBeEnabled();
+    await input.fill("Когда заработает помощник?");
+    await input.press("Enter");
+    await expect(desk.locator(".adm-talk").last()).toContainText("Когда заработает помощник?");
+    await desk.getByRole("button", { name: "Вернуть помощнику" }).click();
+    await desk.close();
+  } finally {
+    await guard.getByRole("button", { name: "Вернуть в работу" }).click();
+    const admin = await browser.newPage({ baseURL });
+    await staff(admin, "Войти: Администратор, Дмитрий Гурин");
+    await admin.getByRole("region", { name: PENDING }).getByRole("button", { name: "Подтвердить" }).click();
+    await expect(admin.getByRole("region", { name: PENDING })).toHaveCount(0);
+    await admin.close();
+    await guard.close();
+  }
 });
