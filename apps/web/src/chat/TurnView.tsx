@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { AssistantMark } from "../v4/Brand";
 import { assistantName, useFace } from "../v4/face";
 import type { Option } from "../contracts/agent_response";
@@ -16,7 +16,7 @@ import { ReadView, SummaryText } from "./ReadView";
 import { SeenLink, WhyDetails, WhyLine, type WhyLevel } from "./Why";
 import { buildStops, ProcessLine, Route } from "./Route";
 import type { ChatTurn } from "./useChat";
-import { useFitLines } from "./useFitLines";
+import { PastPaper } from "./PastPaper";
 
 interface TurnViewProps {
   turn: ChatTurn;
@@ -42,6 +42,17 @@ export function nextReplies(turn: ChatTurn): string[] {
   return list.filter((x) => x !== turn.text);
 }
 
+/** Короткая фраза без чисел — её можно набрать рукой Писаря: до двух строк на телефоне. */
+export function isBrief(text: string): boolean {
+  return text.length <= 56 && !text.includes("\n") && !/\d/.test(text);
+}
+
+/** Когда помощник ответил: последний его шаг, а без шагов — время просьбы. */
+function answeredAt(turn: ChatTurn): string {
+  const steps = turn.answer?.steps?.length ? turn.answer.steps : turn.steps;
+  return steps.length ? (steps[steps.length - 1].started_at ?? turn.askedAt) : turn.askedAt;
+}
+
 const SOURCE_ORDER = ["bank", "registry", "policy", "calc", "user"] as const;
 
 /**
@@ -55,8 +66,6 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
   const [why, setWhy] = useState<WhyLevel>("short");
   const face = useFace();
   const narrow = useNarrow();
-  const bubble = useRef<HTMLQuoteElement>(null);
-  useFitLines(bubble, turn.text);
 
   const answer = turn.answer;
   const stops = buildStops(turn.plan, turn.steps);
@@ -74,13 +83,21 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
   const showSteps = stepsOpen || Boolean(fact?.source_step_id);
   const replies = withReplies && !busy ? nextReplies(turn) : [];
   const showSummary = answer && answer.kind !== "refusal" && answer.kind !== "error";
+  // лист в этой реплике: документ, выписка или пустая графа вопроса; без листа слова стоят на столе во всю ширину
+  const sheet = pending ? "document" : answer?.options?.length ? "question" : answer?.view ? "table" : answer?.error ? "error" : undefined;
+  // рука Писаря (курсив) — одна короткая фраза на экране: последняя реплика, без чисел; остальное — прямым шрифтом
+  const hand = Boolean(showSummary && !past && (pending || isBrief(answer.summary)));
 
   return (
-    <article className="turn" id={`turn-${turn.key}`} data-kind={kind} data-phase={turn.phase} data-past={past ? "true" : undefined} aria-busy={working}>
+    <article className="turn p7-turn" data-sheet={sheet} id={`turn-${turn.key}`} data-kind={kind} data-phase={turn.phase} data-past={past ? "true" : undefined} aria-busy={working}>
       <header className="turn__ask">
         <p className="visually-hidden">{t("route.you_asked", { time: formatTime(turn.askedAt) })}</p>
+        <p className="turn__by" aria-hidden="true">
+          <span>{t("v7.feed.you")}</span>
+          <time className="num">{formatTime(turn.askedAt)}</time>
+        </p>
         {turn.text ? (
-          <blockquote className="turn__text" ref={bubble}>
+          <blockquote className="turn__text">
             <BankText value={turn.text} />
           </blockquote>
         ) : null}
@@ -89,8 +106,11 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
 
       <div className="turn__reply">
         <div className="turn__who">
-          <AssistantMark size={40} />
+          <AssistantMark size={18} />
           <span className="turn__name">{assistantName(face.id)}</span>
+          <time className="turn__time num" aria-hidden="true">
+            {formatTime(answeredAt(turn))}
+          </time>
           {stops.length || working ? (
             <ProcessLine stops={stops} working={working} open={narrow ? stepsOpen : showSteps} onToggle={() => setStepsOpen((v) => !v)} short={turn.phase === "done"} halted={answer?.fraud?.level === 2} />
           ) : null}
@@ -104,7 +124,7 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
           ) : null}
 
           {answer ? (
-            <div className="answer" data-voice={showSummary && !isRichView(answer.view) ? "true" : undefined}>
+            <div className="answer" data-hand={hand ? "true" : undefined} data-voice={showSummary && !isRichView(answer.view) ? "true" : undefined}>
               {isRichView(answer.view) ? (
                 <>
                   <SummaryText answer={answer} activeFact={activeFact} onFact={setActiveFact} lead={narrow && Boolean(pending)} rest={answer.view.more_text ?? undefined} />
@@ -142,15 +162,17 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
           ) : null}
 
           {pending ? (
-            <SignatureCard
-              documentId={pending.document_id}
-              documentNumber={pending.document_number}
-              expectedFingerprint={pending.fingerprint}
-              onBankChanged={onBankChanged}
-              onAsk={onAsk}
-              onPrefill={onPrefill}
-              inChat
-            />
+            <PastPaper past={past} pending={pending}>
+              <SignatureCard
+                documentId={pending.document_id}
+                documentNumber={pending.document_number}
+                expectedFingerprint={pending.fingerprint}
+                onBankChanged={onBankChanged}
+                onAsk={onAsk}
+                onPrefill={onPrefill}
+                inChat
+              />
+            </PastPaper>
           ) : null}
 
           {answer ? (
