@@ -178,6 +178,23 @@ def test_explicit_correction_still_replaces(guest, said):
     assert guest.cancelled() - before == {old} and [str(d.amount) for d in made(guest, done)] == ["16.00"] and f"№ {old}" in done["summary"], done["summary"]
 
 
+@pytest.mark.parametrize("said", ["пусть будет 16", "пусть будет на 16", "пусть она будет 16", "ладно, пусть будет 16 рублей"])
+def test_let_it_be_a_sum_is_a_correction(guest, said):
+    """«пусть будет 70» после карточки отвечало «ничего не отменяю»: сумма терялась."""
+    old = guest.pay(FIRST[guest.name])
+    before = guest.cancelled()
+    done = guest.send(said)
+    assert guest.cancelled() - before == {old} and [str(d.amount) for d in made(guest, done)] == ["16.00"], (done["kind"], done["summary"])
+
+
+@pytest.mark.parametrize("said", ["пусть будет", "пусть остаётся", "оставь", "пусть висит"])
+def test_let_it_be_keeps_the_documents(guest, said):
+    before, had = guest.cancelled(), guest.waiting()
+    assert guest.send("отмени документ")["kind"] == "clarification"
+    done = guest.send(said)
+    assert done["kind"] == "answer" and "ничего не отменяю" in done["summary"] and guest.cancelled() == before and guest.waiting() == had
+
+
 def test_thanks_is_not_a_correction(guest):
     old = guest.pay(FIRST[guest.name])
     done = guest.send(f"нет, спасибо. заплати {PAYEE[guest.name]} 50 за уборку")
