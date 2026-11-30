@@ -87,8 +87,13 @@ def in_words(n: int) -> str:
     return " ".join([head, *([in_words(n % 1000)] if n % 1000 else [])])
 
 
+DAYS = {3: "третьего", 5: "пятого", 12: "двенадцатого", 20: "двадцатого"}
+
+
 def as_heard(text: str) -> str:
-    out = re.sub(r"(?<!\d)(\d{1,4})(?!\d)", lambda m: in_words(int(m.group(1))), text.lower())
+    """Как отдаёт распознавание: строчными, без знаков, отдельные числа словами; счета и длинные номера — цифрами."""
+    out = re.sub(r"(?<!\w)(\d{1,2}) числа", lambda m: f"{DAYS.get(int(m.group(1)), m.group(1))} числа", text.lower())
+    out = re.sub(r"(?<!\w)(\d{1,4})(?!\w)", lambda m: in_words(int(m.group(1))), out)
     return re.sub(r"\s+", " ", re.sub(r"[«»\",.!?№]", " ", out)).strip()
 
 

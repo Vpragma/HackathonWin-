@@ -158,6 +158,7 @@ IMPOSSIBLE: set[tuple[str, str]] = set()
 def test_manners_keep_the_meaning() -> None:
     assert cells_goal.in_words(118) == "сто восемнадцать" and cells_goal.in_words(2000) == "две тысячи" and cells_goal.in_words(1240) == "тысяча двести сорок"
     assert cells_goal.as_heard("Заплати Ковалёву 118 рублей, «за аренду»!") == "заплати ковалёву сто восемнадцать рублей за аренду"
+    assert cells_goal.as_heard("счёт BY12XUCB3012 каждый месяц 12 числа") == "счёт by12xucb3012 каждый месяц двенадцатого числа"
     long = cells_goal.very_long("заплати Ковалёву 118 рублей за аренду")
     assert 850 <= len(long) <= 1000 and "заплати Ковалёву 118 рублей за аренду" in long
     assert not mischief.re.search(r"\d", long.replace("118", "")), "в предыстории нет чужих чисел"
