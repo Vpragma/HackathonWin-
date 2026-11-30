@@ -777,7 +777,7 @@
 .app4 .an6 .donut__total { color: var(--p7-text); font-size: 2.5rem; font-weight: 600; letter-spacing: -0.035em; }
 .app4 .an6 .donut__total .big-money__cur { font-weight: 500; letter-spacing: 0; color: var(--p7-text2); }
 .app4 .an6 .donut__caption { display: none; }
-.app4 .an6 .donut__ring { position: relative; width: 100%; max-width: 232px; }
+.app4 .an6 .donut__ring { position: relative; width: 100%; max-width: 188px; }
 .app4 .an6 .donut__svg { display: block; width: 100%; color: var(--p7-ink); filter: none; overflow: visible; }
 .app4 .an6 .donut__track { stroke: none; }
 .app4 .an6 .donut__arc[data-dim] { opacity: 0.32; }
