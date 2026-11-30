@@ -49,7 +49,8 @@ PACK_MIN, PACK_MAX = 4, 6
 EVERY = 5  # из «прошло» с известной целью — каждый пятый
 ANSWER_CHARS = 900  # столько ответа помощника видит судья: таблица на сорок строк смысла не добавляет
 TURNS = 10
-MAX_TOKENS = 1600
+MAX_TOKENS = 6000  # с мышлением модели: сам ответ на шесть разговоров — сотни три токенов
+OUT_TOKENS = 300  # на разговор, вместе с мышлением, — для оценки цены сверху
 ATTEMPTS = 3
 
 YES, SO_SO, NO = "да", "так себе", "нет"
@@ -254,11 +255,11 @@ def parse(text: str, count: int) -> dict[int, tuple[str, str]]:
 
 
 def estimate(pack: Sequence[Sample]) -> Decimal:
-    """Сколько может стоить запрос: знаков на токен у русского текста около 2,5; ответ — по 60 токенов на разговор."""
+    """Сколько может стоить запрос: знаков на токен у русского текста около 2,5; ответ с мышлением — по 300 токенов на разговор."""
     price_in, price_out = LLM_PRICES_USD_PER_MTOK[MODEL]
     req = request(pack, "§§§§")
     chars = len(req.system) + sum(len(m.content or "") for m in req.messages)
-    return (Decimal(chars) / Decimal("2.5") * price_in + Decimal(60 * len(pack)) * price_out) / Decimal(10**6)
+    return (Decimal(chars) / Decimal("2.5") * price_in + Decimal(OUT_TOKENS * len(pack)) * price_out) / Decimal(10**6)
 
 
 # --- судья ---------------------------------------------------------------------------------------------------------------

@@ -201,8 +201,8 @@ def test_model_failure_is_retried_and_then_named() -> None:
 def test_spending_stops_before_the_limit() -> None:
     samples = [talk(str(i)) for i in range(40)]
     model = FakeModel(usd="0.02")
-    got, j = judge(model, samples, max_usd=Decimal("0.05"), workers=1)
-    assert j.spend.usd <= Decimal("0.07") and j.spend.stopped  # последний запрос мог стоить дороже оценки, следующий не ушёл
+    got, j = judge(model, samples, max_usd=Decimal("0.06"), workers=1)
+    assert j.spend.usd <= Decimal("0.08") and j.spend.stopped  # последний запрос мог стоить дороже оценки, следующий не ушёл
     assert len(model.requests) <= 3
     assert len(got) == 40 and sum(o.judged for o in got) == 5 * len(model.requests)
     assert all(o.why.startswith("предел расхода") for o in got if not o.judged)
@@ -226,7 +226,7 @@ def test_every_pack_is_saved_as_it_is_ready() -> None:
 
 def test_price_is_counted_by_the_project_table() -> None:
     samples = [talk(str(i)) for i in range(5)]
-    assert Decimal("0.002") < sense.estimate(samples) < Decimal("0.02")
+    assert Decimal("0.01") < sense.estimate(samples) < Decimal("0.03")
     assert sense.estimate(samples) > sense.estimate(samples[:1])
 
 

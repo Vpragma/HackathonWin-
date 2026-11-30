@@ -684,8 +684,8 @@ def same_again(ctx: Ctx, variant: int) -> Talk:
         return talk(f"Трижды спросить: «{d.phrase()}».", *(said(d.phrase(), rule) for _ in range(3)))
     if op in ASKING:
         a = ask_of(ctx)
-        rule = Rule(docs=(), search=True, data=ANY, kinds=("clarification", "answer", "error"), answers=False)
-        return talk(f"Трижды написать, не отвечая на вопрос: «{a.say}».", *(said(a.say, rule) for _ in range(3)))
+        rule = Rule(docs=(), search=True, data=ANY, kinds=("clarification", "answer"), answers=False, never=FALLBACK)
+        return talk(f"Трижды написать, не отвечая на вопрос: «{a.say}».", said(a.say, a.asking()), said(a.say, rule), said(a.say, rule))
     d = ctx.deed()
     docs = (str(d.expect.doc["type"]),) if d.expect.doc.get("type") else ("request",)
     twice = [said(d.phrase(), Rule(docs=docs, search=True, data=ANY)), said(d.phrase(), Rule(docs=(), search=True, data=ANY, never=r"сообщение\s+пустое"))]
