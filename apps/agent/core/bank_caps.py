@@ -181,9 +181,10 @@ def _say(orch: Orchestrator, run: Run, missing: list[BankFeature]) -> None:
         note = texts.t("bank_caps.own_loan")
     run.summary_lines = [f"{head} {note}".strip()]
     if offers:
-        run.summary_lines.append(texts.t("bank_caps.offers", items=", ".join(f.offer for f in offers)))
+        line = texts.t("bank_caps.offers", items=", ".join(f.offer for f in offers))
         if first.key == "overdraft" and any(f.key == "credit_request" for f in offers):
-            run.summary_lines.append(texts.t("bank_caps.overdraft_next"))
+            line = f"{line} {texts.t('bank_caps.overdraft_next')}"
+        run.summary_lines.append(line)
         run.layout = ResponseView(
             items=[
                 ViewItem(
