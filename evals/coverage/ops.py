@@ -32,26 +32,27 @@ class Who:
     what: str  # «аренду»
     en: str  # «Kovalev» — в английской фразе
     by: str = ""  # «арэнду»
+    enw: str = "services"  # «rent»
 
 
 # Первый — обычный получатель (платежи были), второй — другой. Открытых счетов на оплату у первых нет: сумму называет человек.
 PAYEES: dict[str, tuple[Who, Who]] = {
-    "main": (Who("cp_kovalev", "Ковалёв", "Ковалёву", "аренду", "Kovalev", "арэнду"),
-             Who("cp_lesnaya_polyana", "Лесная поляна", "Лесной поляне", "доски", "Lesnaya Polyana", "дошкі")),
-    "second": (Who("cp_second_melnik", "ИП Мельник", "ИП Мельник", "аренду", "IP Melnik", "арэнду"),
-               Who("cp_second_zapchast", "ЗапчастьСервис", "ЗапчастьСервису", "запчасти", "ZapchastServis", "запчасткі")),
-    "coffee": (Who("cp_coffee_leschuk", "Лещук", "Лещуку", "аренду", "Leschuk", "арэнду"),
-               Who("cp_coffee_gramota", "Бух-Грамота", "Бух-Грамоте", "бухгалтерию", "Buh-Gramota", "бухгалтэрыю")),
-    "cargo": (Who("cp_cargo_bondar", "Бондарь", "Бондарю", "ремонт", "Bondar", "рамонт"),
-              Who("cp_cargo_putevoy", "Путевой лист", "Путевому листу", "ведение учёта", "Putevoy List", "улік")),
-    "vet": (Who("cp_pchelka", "Пчёлка-Учёт", "Пчёлке-Учёт", "бухгалтерию", "Pchelka-Uchet", "бухгалтэрыю"),
-            Who("cp_chistykrug", "Чистый круг", "Чистому кругу", "вывоз отходов", "Chisty Krug", "вываз адходаў")),
+    "main": (Who("cp_kovalev", "Ковалёв", "Ковалёву", "аренду", "Kovalev", "арэнду", "rent"),
+             Who("cp_lesnaya_polyana", "Лесная поляна", "Лесной поляне", "доски", "Lesnaya Polyana", "дошкі", "boards")),
+    "second": (Who("cp_second_melnik", "ИП Мельник", "ИП Мельник", "аренду", "IP Melnik", "арэнду", "rent"),
+               Who("cp_second_zapchast", "ЗапчастьСервис", "ЗапчастьСервису", "запчасти", "ZapchastServis", "запчасткі", "spare parts")),
+    "coffee": (Who("cp_coffee_leschuk", "Лещук", "Лещуку", "аренду", "Leschuk", "арэнду", "rent"),
+               Who("cp_coffee_gramota", "Бух-Грамота", "Бух-Грамоте", "бухгалтерию", "Buh-Gramota", "бухгалтэрыю", "accounting")),
+    "cargo": (Who("cp_cargo_bondar", "Бондарь", "Бондарю", "ремонт", "Bondar", "рамонт", "repairs"),
+              Who("cp_cargo_putevoy", "Путевой лист", "Путевому листу", "ведение учёта", "Putevoy List", "улік", "accounting")),
+    "vet": (Who("cp_pchelka", "Пчёлка-Учёт", "Пчёлке-Учёт", "бухгалтерию", "Pchelka-Uchet", "бухгалтэрыю", "accounting"),
+            Who("cp_chistykrug", "Чистый круг", "Чистому кругу", "вывоз отходов", "Chisty Krug", "вываз адходаў", "waste removal")),
 }  # fmt: skip
 CUSTOMERS: dict[str, Who] = {
-    "main": Who("cp_uyutny_dom", "Уютный дом", "Уютному дому", "кухню", "Uyutny Dom", "кухню"),
-    "coffee": Who("cp_coffee_zavtrak", "Деловой завтрак", "Деловому завтраку", "обеды", "Delovoy Zavtrak", "абеды"),
-    "cargo": Who("cp_cargo_torgsklad", "ТоргСклад-Юг", "ТоргСклад-Юг", "перевозку", "TorgSklad-Yug", "перавозку"),
-    "vet": Who("cp_griva", "Светлая грива", "Светлой гриве", "осмотр животных", "Svetlaya Griva", "агляд жывёл"),
+    "main": Who("cp_uyutny_dom", "Уютный дом", "Уютному дому", "кухню", "Uyutny Dom", "кухню", "a kitchen"),
+    "coffee": Who("cp_coffee_zavtrak", "Деловой завтрак", "Деловому завтраку", "обеды", "Delovoy Zavtrak", "абеды", "lunches"),
+    "cargo": Who("cp_cargo_torgsklad", "ТоргСклад-Юг", "ТоргСклад-Юг", "перевозку", "TorgSklad-Yug", "перавозку", "transportation"),
+    "vet": Who("cp_griva", "Светлая грива", "Светлой гриве", "осмотр животных", "Svetlaya Griva", "агляд жывёл", "animal checkups"),
 }
 CARDS = {"a": (("cardp_lunch", "Обед"), ("cardp_road", "Дорога"), ("cardp_all", "Всё включено")),
          "b": (("cardp_path", "Тропинка"), ("cardp_counter", "Прилавок"), ("cardp_sign", "Вывеска"))}  # fmt: skip
@@ -370,7 +371,7 @@ def _pay(me: Me) -> Deed:
     p, v, v2 = me.a, me.sum(), me.sum(181, 240)
     doc = {"type": "payment_order", "counterparty_id": me.real(p.id), "amount": f"{v:.2f}"}
     return draft("create_payment_draft", "заплати", [payee_part(p), amount_part(v), purpose_part(p)], doc, f"Отправить {money(v)}: {p.nom}, за {p.what}.",
-                 word="платёж", fragment=f"заплати {p.dat[:5]}", slang=f"кинь {p.dat} {short(v)} за {p.what}", en=f"pay {p.en} {short(v)} rubles for rent",
+                 word="платёж", fragment=f"заплати {p.dat[:5]}", slang=f"кинь {p.dat} {short(v)} за {p.what}", en=f"pay {p.en} {short(v)} rubles for {p.enw}",
                  by=f"заплаці {p.dat} {short(v)} рублёў за {p.by}", amount=f"{v:.2f}", payee=p.nom, purpose=p.what,
                  fix=("нет, лучше", Part("amount", short(v2), short(v2)), {"amount": f"{v2:.2f}"}))  # fmt: skip
 
@@ -393,9 +394,9 @@ def _repeat(me: Me) -> Deed:
 def _schedule(me: Me) -> Deed:
     p, v, v2, day = me.b, me.sum(30, 120), me.sum(121, 180), me.rng.choice((3, 5, 12, 20))
     doc = {"type": "payment_schedule", "amount": f"{v:.2f}", "details.counterparty_id": me.real(p.id), "details.rule.day": day}
-    return draft("schedule_payment", "плати", [payee_part(p), amount_part(v), Part("day", f"каждый месяц {day} числа", f"{day} числа каждого месяца"), purpose_part(p)], doc,
+    return draft("schedule_payment", "плати", [payee_part(p), amount_part(v), Part("day", f"каждый месяц {day} числа", f"{day} числа каждого месяца", False), purpose_part(p)], doc,
                  f"Чтобы {p.nom} каждый месяц {day}-го числа получал {money(v)} за {p.what}.", word="автоплатёж", fragment=f"плати {p.dat} каждый",
-                 slang=f"закидывай {p.dat} {short(v)} каждое {day} число за {p.what}", en=f"pay {p.en} {short(v)} rubles on day {day} of every month for services",
+                 slang=f"закидывай {p.dat} {short(v)} каждое {day} число за {p.what}", en=f"pay {p.en} {short(v)} rubles on day {day} of every month for {p.enw}",
                  by=f"плаці {p.dat} {short(v)} рублёў кожны месяц {day} чысла за {p.by}", amount=f"{v:.2f}", payee=p.nom, purpose=p.what,
                  fix=("нет, лучше", Part("amount", short(v2), short(v2)), {"amount": f"{v2:.2f}"}))  # fmt: skip
 
@@ -446,7 +447,7 @@ def _issue(me: Me) -> Deed:
     p, v, v2 = me.customer(), me.sum(200, 900), me.sum(901, 1200)
     doc = {"type": "invoice_issue", "amount": f"{v:.2f}", "counterparty_id": me.real(p.id)}
     return draft("issue_invoice", "выставь счёт", [payee_part(p), amount_part(v, "на "), purpose_part(p, required=True)], doc, f"Выставить счёт клиенту «{p.nom}» на {money(v)} за {p.what}.",
-                 word="счёт", fragment="выставь счёт", slang=f"выкати счёт {p.dat} на {short(v)} за {p.what}", en=f"issue an invoice to {p.en} for {short(v)} rubles for services",
+                 word="счёт", fragment="выставь счёт", slang=f"выкати счёт {p.dat} на {short(v)} за {p.what}", en=f"issue an invoice to {p.en} for {short(v)} rubles for {p.enw}",
                  by=f"выстаў рахунак {p.dat} на {short(v)} рублёў за {p.by}", amount=f"{v:.2f}", payee=p.nom, purpose=p.what,
                  fix=("нет, лучше на", Part("amount", short(v2), short(v2)), {"amount": f"{v2:.2f}"}))  # fmt: skip
 
@@ -470,7 +471,7 @@ def _fx(me: Me) -> Deed:
         raise Skip("валютного счёта нет")
     v = me.rng.choice((50, 100, 150))
     doc = {"type": "fx_order", "details.buy_amount": f"{v}.00", "details.buy_currency": cur}
-    return draft("create_fx_order", "купи", [Part("amount", f"{v} {word}", f"{v} {word}", topic="amount")], doc, f"Обменять рубли: получить {v} {word} по курсу банка.", word="обмен",
+    return draft("create_fx_order", "купи", [Part("amount", f"{v}", f"{v} {word}", topic="amount"), Part("currency", word, word, False)], doc, f"Обменять рубли: получить {v} {word} по курсу банка.", word="обмен",
                  fragment="купи 1", slang=f"возьми мне {v} {word} по курсу", en=f"buy {v} {en}", by=f"купі {v} {by}", amount=f"{v}.00",
                  fix=("нет, лучше", Part("amount", f"{v + 20} {word}", f"{v + 20}"), {"details.buy_amount": f"{v + 20}.00"}))  # fmt: skip
 
