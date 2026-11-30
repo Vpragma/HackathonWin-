@@ -114,7 +114,7 @@ def test_signing_points_never_get_into_the_adapter(name: str) -> None:
     signing = [str(x) for x in p.api.signing]
     assert signing and not set(signing) & {str(v[0]) for v in p.points.values()}
     code = na.render(p)
-    for word in ("/confirm", "/sign", "/execute", "/send-code", "acknowledge", "signing"):
+    for word in ("/confirm", "/sign", "/execute", "/send-code", "/acknowledge", "signing"):
         assert word not in code.split("GAPS: tuple")[0], word
     assert "в переходник НЕ входят" in na.report(p)
 

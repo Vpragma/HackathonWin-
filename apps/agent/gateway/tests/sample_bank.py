@@ -66,6 +66,7 @@ class SampleBank(httpx.AsyncBaseTransport):
         self.maps = {n: v for n, v in vars(module).items() if n.isupper() and self._is_map(v)}
         self.ours: dict[str, str] = {}
         self.values: dict[str, dict[str, str]] = {}
+        self.kinds: dict[str, str] = {}
         for table in self.maps.values():
             self._learn(table)
         self.routes: list[tuple[str, re.Pattern[str], list[str], dict[str, Any]]] = []
@@ -88,6 +89,7 @@ class SampleBank(httpx.AsyncBaseTransport):
             last = f.path.rsplit(".", 1)[-1]
             if last and last != "-":
                 self.ours.setdefault(last, name)
+                self.kinds.setdefault(last, f.kind)
                 if f.values:
                     self.values.setdefault(last, f.values)
             if f.fields:
@@ -113,7 +115,11 @@ class SampleBank(httpx.AsyncBaseTransport):
     def sample(self, node: Any, name: str, said: dict[str, str], depth: int = 0) -> Any:
         """Значение по схеме: сказанное в запросе, известное поле, пример, перечисление, тип."""
         s = self.schema(node)
+        if "const" in s:
+            return s["const"]
         kind = s.get("type") or ("object" if "properties" in s else "string")
+        if self._nullable(node) and name not in said and (kind == "object" or not self._known(name)):
+            return None  # необязательное и незнакомое поле образец оставляет пустым
         kind = next((k for k in kind if k != "null"), "string") if isinstance(kind, list) else kind
         if kind == "object" and {"units", "scale"} <= set(s.get("properties") or {}):
             value = said.get(name) or VALUES.get(self.ours.get(name, snake(name)), "10.00")
@@ -123,7 +129,8 @@ class SampleBank(httpx.AsyncBaseTransport):
                 return {}
             return {n: self.sample(p, n, said, depth + 1) for n, p in (s.get("properties") or {}).items()}
         if kind == "array":
-            return [] if depth > 4 else [self.sample(s.get("items"), name, said, depth + 1)]
+            plain = self.schema(s.get("items")).get("type") not in ("object", None)
+            return [] if plain or depth > 4 else [self.sample(s.get("items"), name, said, depth + 1)]
         if name in said:
             return self._typed(said[name], kind)
         if "example" in s:
@@ -139,9 +146,26 @@ class SampleBank(httpx.AsyncBaseTransport):
         value = VALUES.get(ours)
         if value is None:
             value = {"date": "2026-11-20", "date-time": "2026-11-20T10:00:00+03:00"}.get(s.get("format", ""))
+        if value is None and kind == "string":  # описание молчит, а переходник ждёт число или дату
+            mine = {"money": "10.00", "rate": "10.00", "real": "1.0", "int": "1", "date": "2026-11-20",
+                    "time": "2026-11-20T10:00:00+03:00"}  # fmt: skip
+            value = mine.get(self.kinds.get(name, ""))
         if value is None:
             value = "1" if kind in ("integer", "number") else f"{snake(name)}_1"
+            if kind == "string" and s.get("pattern") and not re.search(s["pattern"], value):
+                options = ("10.00", "0000", "190000001", "2026-11", "ABC")
+                value = next((x for x in options if re.search(s["pattern"], x)), value)
         return self._typed(value, kind)
+
+    def _known(self, name: str) -> bool:
+        return self.ours.get(name, snake(name)) in VALUES
+
+    @staticmethod
+    def _nullable(node: Any) -> bool:
+        if not isinstance(node, dict):
+            return False
+        kinds = [v.get("type") for v in [*(node.get("anyOf") or []), *(node.get("oneOf") or [])] if isinstance(v, dict)]
+        return "null" in kinds or "null" in (node.get("type") or "") or bool(node.get("nullable"))
 
     @staticmethod
     def _typed(value: Any, kind: str) -> Any:
