@@ -153,7 +153,7 @@ def test_lookalike_warning_stays_in_sight(stand: Stand) -> None:
     assert card.doc is not None, card.text
     if "suspicious_content" in card.doc["flags"]:
         assert "похож на известного получателя" in card.text, card.text
-    assert "напишите «готово»" in shown(card)
+    assert "напишите «подписал»" in shown(card)
 
 
 def test_new_payee_refused(stand: Stand) -> None:
