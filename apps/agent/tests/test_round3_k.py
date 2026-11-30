@@ -146,6 +146,16 @@ def test_new_payee_by_words(stand: Stand, answer: str) -> None:
     assert card.doc is not None and card.doc["type"] == "counterparty_card", card.text
 
 
+def test_lookalike_warning_stays_in_sight(stand: Stand) -> None:
+    """Похож на известного получателя, а счёт другой: предупреждение видно в тексте, а не под «Подробнее»."""
+    asked = stand.say("b", PAY_NEW)
+    card = stand.say("b", "Добавить получателя", session=asked.body["session_id"], option="add_payee")
+    assert card.doc is not None, card.text
+    if "suspicious_content" in card.doc["flags"]:
+        assert "похож на известного получателя" in card.text, card.text
+    assert "напишите «готово»" in shown(card)
+
+
 def test_new_payee_refused(stand: Stand) -> None:
     before = stand.documents("a")
     asked = stand.say("a", PAY_NEW)

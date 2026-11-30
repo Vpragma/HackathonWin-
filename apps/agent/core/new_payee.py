@@ -164,4 +164,8 @@ def after(run: Run) -> None:
         return
     run.facts.money(texts.label("amount"), intent.user_amounts(plan["amount"].replace(".", ","))[0], step=None, event=None, source="user")
     plan["turn"] = run.turn
-    run.summary_lines[1:1] = [texts.t("new_payee_flow.after", amount=_money(plan))]
+    from apps.agent.tools.wave2.common import wt
+
+    warned = wt("steps.lookalike")  # «похож на уже известного, но счёт другой» — важнее: остаётся на виду
+    at = run.summary_lines.index(warned) + 1 if warned in run.summary_lines else 1
+    run.summary_lines[at:at] = [texts.t("new_payee_flow.after", amount=_money(plan))]
