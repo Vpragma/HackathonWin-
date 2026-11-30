@@ -369,23 +369,26 @@
   padding: 4px 8px 0;
   border: 0;
 }
-.app4 .turn .why { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 0; padding: 0; border: 0; background: none; }
+.app4 .turn .why { display: flex; flex-wrap: wrap; gap: 0 18px; margin: 0; padding: 0; border: 0; background: none; }
 .app4 .turn .why__link {
   width: auto;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
   min-width: 44px;
   min-height: 44px;
   padding: 0;
   border: 0;
   border-radius: 0;
   background: none;
-  color: var(--p7-on2);
-  font: 400 var(--p7-15) / 1.2 var(--font-sans);
-  text-decoration: underline;
-  text-decoration-color: var(--p7-desk-rule);
-  text-underline-offset: 4px;
+  color: var(--p7-on);
+  font: 500 0.9375rem/1.2 var(--font-sans);
+  text-decoration: none;
+  white-space: nowrap;
 }
-.app4 .turn .why__link > svg { display: none; }
-.app4 .turn .why__link:is(:hover, [aria-expanded="true"], [aria-pressed="true"]) { color: var(--p7-on); }
+.app4 .turn .why__link > svg { display: block; flex: none; width: 18px; height: 18px; color: var(--p7-accent-text); }
+.app4 .turn .why__link:is(:hover, [aria-expanded="true"], [aria-pressed="true"]) { text-decoration: underline; text-underline-offset: 4px; }
 .app4 .turn .rate { margin-left: auto; }
 .app4 .turn .rate__buttons { display: flex; gap: 0; border: 0; background: none; padding: 0; }
 .app4 .turn .rate__btn { width: 44px; height: 44px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--p7-on2); }
@@ -504,11 +507,11 @@
     width: 100%;
     max-width: none;
     margin: 0;
-    padding: 16px var(--d7-r) 8px var(--d7-l);
+    padding: var(--d7-top) var(--d7-r) 8px var(--d7-l);
     box-sizing: border-box;
   }
   /* поле — на полях справа, на том же месте, что на главной и в разделах; в потоке: ничего не перекрывает */
-  .app4 .home4:not([data-empty="true"]) .assistant__composer { padding: 12px 0 var(--d7-bottom); }
+  .app4 .home4:not([data-empty="true"]) .assistant__composer { padding: 0 0 var(--d7-bottom); }
   .app4 .home4:not([data-empty="true"]) .assistant__composer > .conv {
     box-sizing: border-box;
     width: var(--d7-b);
@@ -596,3 +599,54 @@
   .app4 .assistant__scroll .turn[data-past="true"] { padding-bottom: 12px; }
   .app4 .turn .refusal { padding-bottom: 4px; }
 }
+
+/* графа, которую заполняете вы: «Напишу сам» — в ней самой, пером и чернилами; курсор один — в поле внизу */
+.app4 .turn .clarification .clarification__write.option-button[data-own] {
+  justify-content: flex-start;
+  gap: 10px;
+  width: calc(100% - 62px);
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--p7-ink);
+}
+.app4 .turn .clarification .clarification__write.option-button[data-own] .option-button__label {
+  font: 500 var(--p7-17) / 1.3 var(--font-sans);
+  color: var(--p7-ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+.app4 .turn .clarification__options .option-button[data-own] .option-button__label { color: var(--p7-ink); font-weight: 500; }
+/* строка под ответом на телефоне — одна и на самом узком */
+@media (max-width: 480px) {
+  .app4 .turn .why { gap: 0 12px; }
+  .app4 .turn .why__link { gap: 5px; }
+  .app4 .turn .why__link > svg { width: 17px; height: 17px; }
+  .app4 .turn .turn__foot { column-gap: 8px; }
+}
+@media (max-width: 389px) {
+  .app4 .turn .why__link { gap: 4px; font-size: 0.8125rem; }
+  .app4 .turn .why { gap: 0 8px; }
+  .app4 .turn .turn__foot { column-gap: 4px; padding-inline: 4px; }
+}
+/* «стоп» на телефоне: слова человека, «Почему так?» и «Журнал» — на первом экране; строка стоит над приказом, а не под признаками */
+@media (max-width: 1023px) {
+  .app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]):not(:has(.code-entry)) > .turn__ask {
+    display: block;
+    padding: 4px 20px 0;
+  }
+  .app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) > .turn__ask :is(.turn__by, .turn__text) { display: inline; color: var(--p7-on-ink); font-size: 0.9375rem; line-height: 1.35; }
+  .app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) > .turn__ask .turn__by { margin-right: 8px; }
+  .app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) > .turn__ask .turn__by time { margin-left: 8px; }
+  .app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]):not(:has(.code-entry)) .turn__body { display: flex; flex-direction: column; }
+  .app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]):not(:has(.code-entry)) .turn__body > .turn__foot { order: -1; padding: 0 20px; }
+  .app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) .why__link,
+  .app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) .why__link > svg { color: var(--p7-on-ink); }
+  .app4 .turn:last-of-type .sign-card[data-stop-first] .fraud-stop .fraud-stop__order { margin: 2px 0 6px -2px; font-size: min(58px, 15.4cqi); line-height: 0.95; }
+  .app4 .turn:last-of-type .sign-card[data-stop-first] .fraud-stop .fraud-stop__say { padding-bottom: 12px; }
+}
+
+/* подсказки под ответом: видны целиком или не видны — обрезка рамки над полем ввода нет */
+.app4 .turn .replies[data-cut] { opacity: 0; pointer-events: none; }

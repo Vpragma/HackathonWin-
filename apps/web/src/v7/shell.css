@@ -93,7 +93,7 @@ a.p7-line { width: 100%; }
   .app4 .mtop .bank-switch__button { min-height: 24px; }
   .app4 .mtop__brand { display: grid; color: var(--p7-on); }
   .app4 .mtop__name { font-size: 1.0625rem; font-weight: 600; color: var(--p7-on); }
-  .app4 .mtop__role { display: none; }
+  .app4 .mtop__role { display: inline; font-size: 0.8125rem; font-weight: 400; color: var(--p7-on2); white-space: nowrap; }
   .app4 .mtop .bank-switch__text { font-size: 0.8125rem; color: var(--p7-on2); }
   .app4 .mtop .avatar {
     width: 36px;
@@ -302,7 +302,7 @@ a.p7-line { width: 100%; }
     column-gap: 64px;
     justify-content: center;
     height: 100%;
-    padding: 36px 48px 40px 24px;
+    padding: 24px 48px 40px 24px;
     box-sizing: border-box;
   }
   .app4 .home4 .p7-hello { grid-area: hello; padding: 74px 0 0; position: relative; }
@@ -311,8 +311,7 @@ a.p7-line { width: 100%; }
     left: -46px;
     top: 96px;
     width: 30px;
-    border-top: 1px solid var(--p7-on2);
-    content: "";
+    content: none; /* черта к заголовку читалась обрывком линии */
   }
   .app4 .home4 .p7-home { grid-area: sheet; padding: 0; min-height: 0; }
   .p7-home__pile { display: flex; flex-direction: column; flex: 1; min-height: 0; }
@@ -326,21 +325,21 @@ a.p7-line { width: 100%; }
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-start;
-    gap: 4px 18px;
-    margin: 0 0 8px;
+    gap: 8px;
+    margin: 0 0 10px;
     padding: 0;
   }
   .app4 .home4 .assistant__start > .assistant__examples li .chip.chip {
-    min-height: 36px;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
+    min-height: 44px;
+    padding: 0 13px;
+    border: 1px solid var(--p7-on2);
+    border-radius: 2px;
     background: none;
-    color: var(--p7-on2);
-    font-size: 1.0625rem;
-    font-weight: 400;
+    color: var(--p7-on);
+    font-size: 0.9375rem;
+    font-weight: 500;
   }
-  .app4 .home4 .assistant__start > .assistant__examples li .chip.chip:hover { color: var(--p7-on); background: none; }
+  .app4 .home4 .assistant__start > .assistant__examples li .chip.chip:hover { border-color: var(--p7-on); background: var(--p7-field); }
   .p7-margin { margin-top: 26px; }
   .p7-margin .p7-lines { padding: 0; }
   .p7-lines__pair { display: grid; gap: 0; justify-content: stretch; }
@@ -609,4 +608,11 @@ a.p7-line { width: 100%; }
 @media (min-width: 1024px) and (max-height: 720px) {
   .app4 .side .p7-papers { display: none; }
   .p7-home__pile .p7-amount { padding-block: 12px; }
+}
+
+/* «Счёт по фото» — кнопка, а не слово: знак камеры; на компьютере он у правого края, как стрелка у соседней строки */
+.p7-line__icon { flex: none; }
+@media (min-width: 1024px) {
+  .p7-line .p7-line__icon { margin-left: auto; }
+  .p7-lines__pair .p7-line { color: var(--p7-on); }
 }
