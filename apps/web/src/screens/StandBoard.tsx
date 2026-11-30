@@ -97,7 +97,7 @@ export function StandBoard() {
         </div>
       </section>
 
-      <section className="stand__numbers" aria-label={t("stand.numbers_label")}>
+      <section className="stand__numbers p7-scope" aria-label={t("stand.numbers_label")}>
         <div className="stand__hero" data-bad={unsigned !== null && unsigned > 0 ? "true" : undefined}>
           <Art name={unsigned !== null && unsigned > 0 ? "shield-stop" : "shield"} size={160} className="stand__hero-art" />
           <span className="stand__hero-label">{t("stand.unsigned_out")}</span>
