@@ -128,6 +128,8 @@ async def explain_document(orch: Orchestrator, run: Run) -> bool:
     distance = run.turn - ask.turn
     if distance < 1 or distance > 4:
         return False
+    if "cancel_document" in run.allowed_drafts and intent.CANCEL_RE.search(S(run.message)):
+        return False  # «этот платёж не надо, отмените его… и что это за налог»: просят отменить
     kind = about_document(run.message, fresh=distance == 1)
     if kind is None:
         return False
@@ -338,12 +340,57 @@ async def _claimed_product(run: Run, doc: Document) -> tuple[Shown, str] | None:
     return wanted, was
 
 
+def _loan_mode(low: str) -> str | None:
+    """«лучше сократить срок, платёж и так не хочу менять» — срок; «пусть платёж станет меньше» — платёж."""
+    keep_payment = bool(re.search(r"плат[её]ж\w*\s+(?:\S+\s+){0,5}?(?:не\s+(?:хочу|надо|нужно)?\s*(?:менять|трогать|меня)|прежн|остан|остав|та(?:кой|ким)\s+же|тот\s+же)", low))
+    keep_term = bool(re.search(r"срок\w*\s+(?:\S+\s+){0,5}?(?:не\s+(?:хочу|надо|нужно)?\s*(?:менять|трогать|меня)|прежн|остан|остав|тот\s+же)", low))
+    term = bool(expected_terms().LOAN_TERM_RE.search(low)) and not keep_term
+    pay = bool(expected_terms().LOAN_PAYMENT_RE.search(low)) and not keep_payment
+    if term and not pay or (keep_payment and not pay):
+        return "reduce_term"
+    if pay and not term or (keep_term and not term):
+        return "reduce_payment"
+    return None
+
+
+def expected_terms() -> Any:
+    from apps.agent.core import expected
+
+    return expected
+
+
+def _payee_answer(text: str, options: list[Option]) -> str | None:
+    """Кого из предложенных получателей человек назвал в ответе: по УНП или точному имени (в падеже, транслитом)."""
+    from apps.agent.core import payees
+
+    rows = [(o, re.search(r"\d{9}", o.label)) for o in options if o.payload.get("counterparty_id")]
+    said = set(re.findall(r"(?<!\d)\d{9}(?!\d)", text))
+    by_unp = [o.id for o, u in rows if u and u.group(0) in said]
+    if len(by_unp) == 1:
+        return by_unp[0]
+    if not rows or re.search(r"(?<![а-яё])(?:ни\s+тот|никому|отмен|не\s+надо|другой|другому|иной)", S(text)):
+        return None
+    book = [payees.Named(o.id, o.label.split(", УНП")[0].strip()) for o, _ in rows]
+    cps = payees.distinct(payees.mentions(text, book))
+    return cps[0].id if len(cps) == 1 else None
+
+
 def match_answer(text: str, pending: Any) -> str | None:
     """Ответ человека своими словами на вопрос с вариантами — какой это вариант: «второй», «тому что пром», «новые»,
     «да, исправь». Не похоже на вариант — None."""
     options = [o for o in pending.options if o.payload.get("action") not in ("write", "other")]
     if not options:
         return None
+    modes = {o.payload.get("mode"): o.id for o in options if o.payload.get("mode")}
+    if {"reduce_term", "reduce_payment"} <= set(modes):
+        chosen = _loan_mode(S(text))
+        if chosen is not None:
+            return modes[chosen]
+    if pending.topic == "counterparty":
+        # ответ может быть длинным и транслитом: «ne tem, chto s pohozhim nazvaniem, а „stroydrev“», «ооо „стройдрев“, 993000036»
+        chosen = _payee_answer(text, options)
+        if chosen is not None:
+            return chosen
     low = S(text).strip()
     said, _ = intent.normalize_money(text, about_money=True)
     amounts = [a for a in intent.user_amounts(said) if a > 0]
@@ -369,6 +416,9 @@ def match_answer(text: str, pending: Any) -> str | None:
     got = references.ordinal(text)
     if got is not None and len(low.split()) <= 4 and -len(options) <= got[0] < len(options):
         return options[got[0]].id
+    by_unp = [o.id for o in options if (u := re.search(r"\d{9}", o.label)) and u.group(0) in text]
+    if len(by_unp) == 1:
+        return by_unp[0]
     if amounts and pending.topic not in ("counterparty", "reference", "other", "account"):
         return None
     named = references.named_in(text, [(o.id, o.label) for o in options])
@@ -633,22 +683,82 @@ async def name_product(run: Run) -> Shown | None:
     имени. Ищем в каталоге банка, только если в реплике просьба выбрать или оформить."""
     text = run.message
     low = S(text)
-    if "?" in text or not CHOOSE_RE.search(low) or intent.QUESTION_WORD_RE.search(low) or intent.user_amounts(text):
+    quoted = bool(re.search(r"[«\"„]", text))  # название в кавычках: «мне нужна „всё включено“ — оформляйте именно её»
+    after_cards = run.session.last_read_op in ("compare_cards", "get_tariffs_and_limits", "list_cards")
+    order = CHOOSE_RE.search(low) or (after_cards and NEED_RE.search(low))
+    asks_order = bool(ORDER_CARD_RE.search(low))
+    if not order or (intent.user_amounts(text) and not ((after_cards or quoted) and asks_order)):
         return None
-    if len(low.split()) > 9:
+    if intent.QUESTION_WORD_RE.search(low) and not ((after_cards or quoted) and asks_order):
+        return None
+    if "?" in text and not ((after_cards or quoted) and (asks_order or re.search(r"(?:оформ|подключ|сдела|можно|можешь|можете)", low))):
+        return None
+    if len(low.split()) > (80 if asks_order and (quoted or after_cards) else 30 if quoted or after_cards else 9):
         return None
     try:
         items = [Shown("card_product", id=p.id, title=p.title) for p in await run.gw.list_card_products()]
-        items += [Shown("plan", id=p.id, title=p.title) for p in await run.gw.list_tariff_plans()]
+        if not (after_cards and run.session.last_read_op == "compare_cards") or re.search(r"пакет|тариф", low):
+            items += [Shown("plan", id=p.id, title=p.title) for p in await run.gw.list_tariff_plans()]
     except BankError:
         return None
-    part = after_negation(text) if _negated(text) else text
+    if not intent.is_latin_text(text):
+        text = unglued(text, [it.title for it in items])
+    part = wanted_part(text)
+    # «бизнес-карта» — это карта, а не пакет «Бизнес»
+    part = re.sub(r"(?i)бизнес[\s-]*карт\w*|для\s+(?:моего\s+)?бизнеса", " ", part)
     ref = references.pick_named(part, items)
     if ref is None or ref.item is None:
         return None
-    if len(low.split()) > 4 and not PRODUCT_WORD_RE.search(low):
+    if len(low.split()) > 4 and not (PRODUCT_WORD_RE.search(low) or quoted or after_cards):
         return None  # «хочу поехать в дорогу за товаром» — не выбор продукта
     return ref.item
+
+
+ORDER_CARD_RE = re.compile(r"(?<![а-я])(?:оформ\w*|аформ\w*|закаж\w*|заказ\w*|подключ\w*|падключ\w*|заведи\w*|выпусти\w*|беру|возьму)")
+
+
+def unglued(text: str, titles: list[str]) -> str:
+    """«а дорогумоожно оформить», «нужнадорога» — имя карты, слипшееся с соседним словом."""
+    out = text
+    for title in titles:
+        for word in references.title_words(title):
+            if len(word) < 5:
+                continue
+            stem = word[:-1]
+            out = re.sub(rf"(?i)(?<![а-яё])({stem}[а-яё]?)(?=(?:мо+жно|нужн|надо|оформ|хочу|давай|мне|пожал))", r"\1 ", out)
+            out = re.sub(rf"(?i)(?<=[а-яё]{{3}})({stem}[а-яё]?)(?![а-яё])", r" \1", out)
+    return out
+
+
+# «мне обед нужен», «подходит „всё включено“» — выбор после показанных карт
+NEED_RE = re.compile(
+    r"(?<![а-я])(?:нуж(?:на|ен|но|ны)|подход\w+|хочу|беру|возьму|давай\w*|оформ\w*|подключ\w*|закаж\w*|заказ\w*|сделай\w*|лучше|"
+    r"остановлюсь|выбираю|выбер\w*|трэба|патрэбн\w*|хачу|аформ\w*|именно)(?![а-я])"
+)
+
+
+def wanted_part(text: str) -> str:
+    """Часть реплики с тем, что человек хочет: «не дорогу, а обед» — «обед»; «поездки не надо, мне обед» — без «поездок»;
+    «лучше по „поездкам“… ой, нет, „всё включено“» — после «ой, нет»."""
+    low = S(text)
+    m = re.search(r"(?:ой|хотя|точнее|вернее|нет,?\s+(?:лучше|давай|пусть)|передумал\w*)[\s,.…]+(?:нет[\s,]+)?", low)
+    if m and m.end() < len(text) - 2:
+        text, low = text[m.end() :], low[m.end() :]
+    if _negated(text) and re.search(r"(?<![а-я])не\s+[^,.!?]{2,40}[,\s]+а\s", low):
+        text = after_negation(text)
+    low = S(text)
+    # «поездки не надо, мне обед нужен», «не надо мне вашу „поездки“! мне нужна „всё включено“», «нужна „дорога“, а не „поездки“»
+    cut = re.sub(
+        r"(?:[«\"„]?[а-я]+(?:\s+[а-я]+)?[»\"“]?\s+(?:мне\s+)?(?:(?<![а-я])не\s+(?:надо|нужн\w+|подходит|хочу)|не\s+треба|не\s+патрэбн\w+))"
+        r"|(?:(?<![а-я])не\s+(?:надо|нужн\w+|хочу)\s+(?:\S+\s+){0,2}?[«\"„]?[а-я]+(?:\s+[а-я]+)?[»\"“]?)(?=[\s,.!?]|$)"
+        r"|(?:,?\s*а\s+не\s+[«\"„]?[а-я]+(?:\s+[а-я]+)?[»\"“]?)"
+        r"|(?:(?<![а-я])не\s+[«\"„][^»\"“]{2,30}[»\"“])"
+        r"|(?:[«\"„][^»\"“]{2,30}[»\"“]\s+(?:мне\s+|нам\s+)?не\s+(?:подход\w*|падыход\w*|нрав\w*|нуж\w*|надо|трэба|патрэбн\w*))"
+        r"|(?:(?<![а-я])не\s+нужн\w+\s+[«\"„]?[а-я]{4,}[»\"“]?)"
+        r"|(?:^\s*(?:ну\s+)?[«\"„]?[а-я]+[»\"“]?\s+это,?\s+конечно,?\s+\S+)",
+        lambda m: " " * len(m.group(0)), low,
+    )  # fmt: skip
+    return cut if cut.strip() and cut != low else text
 
 
 def product_call(item: Shown, turn: int) -> ToolCall | None:

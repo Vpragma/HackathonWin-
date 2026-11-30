@@ -222,10 +222,39 @@ def relative_amount(text: str, amount: Decimal | None, said: list[Decimal]) -> D
     m = DOUBLE_RE.search(low)
     if m:
         return amount * 2 if m.group("d") == "больше" else (amount / 2)
-    if len(said) != 1 or said[0] <= 0:
+    said = [a for a in said if a > 0]
+    if len(said) == 1:
+        if PLUS_RE.search(low):
+            return amount + said[0]
+        if MINUS_RE.search(low):
+            return amount - said[0]
+    # «надо добавить ещё 15, так что выходит 345», «не 440, а на 10 больше»: сдвиг и (если назван) итог
+    plus, minus = SHIFT_PLUS_RE.search(low), SHIFT_MINUS_RE.search(low)
+    if not (plus or minus) or not said:
         return None
-    if PLUS_RE.search(low):
-        return amount + said[0]
-    if MINUS_RE.search(low):
-        return amount - said[0]
+    for m, sign in ((plus, 1), (minus, -1)):
+        if m is None:
+            continue
+        raw = re.sub(r"[\s ]", "", m.group("a") or m.group("b") or "").replace(",", ".")
+        try:
+            delta = Decimal(raw)
+        except ArithmeticError:
+            continue
+        if delta <= 0 or delta not in said:
+            continue
+        new = amount + sign * delta
+        rest = [a for a in said if a not in (delta, amount, new)]
+        if new in said or not rest:
+            return new if new > 0 else None
     return None
+
+
+_NUM = r"\d{1,3}(?:[  ]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?"
+SHIFT_PLUS_RE = re.compile(
+    r"(?<![а-я])(?:добав\w*|дабав\w*|дада\w*|накин\w*|прибав\w*|увелич\w*|докин\w*|плюс)\s+(?:\S+\s+){0,3}?(?:на\s+)?(?P<a>" + _NUM + r")"
+    r"|(?<![а-я])на\s+(?P<b>" + _NUM + r")\s*(?:byn|руб\w*|р\.?)?\s*(?:больше|больш|побольше|павялич\w*)"
+)
+SHIFT_MINUS_RE = re.compile(
+    r"(?<![а-я])(?:убав\w*|отним\w*|вычт\w*|вычест\w*|уменьш\w*|зменш\w*|сним\w*|минус|скинь\s+с\s+суммы)\s+(?:\S+\s+){0,3}?(?:на\s+)?(?P<a>"
+    + _NUM + r")|(?<![а-я])на\s+(?P<b>" + _NUM + r")\s*(?:byn|руб\w*|р\.?)?\s*(?:меньше|менш|поменьше)"
+)

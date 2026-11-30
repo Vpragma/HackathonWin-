@@ -69,7 +69,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
         el.scrollTop = bottom;
         return;
       }
-      const top = el.scrollTop + lastTurn.getBoundingClientRect().top - el.getBoundingClientRect().top - 12;
+      const top = el.scrollTop + lastTurn.getBoundingClientRect().top - el.getBoundingClientRect().top - 16;
       el.scrollTop = Math.min(bottom, Math.max(0, top));
     });
     el.addEventListener("scroll", onScroll, { passive: true });

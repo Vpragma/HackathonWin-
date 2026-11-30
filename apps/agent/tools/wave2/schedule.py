@@ -27,6 +27,7 @@ from apps.agent.tools.wave2.common import (
     resolve_counterparty,
     wt,
 )
+from apps.agent.core.purposes import from_words as purpose_from_words
 from apps.common.agent_response import Option
 from apps.common.bank import BankError, DocumentDraftInput
 from apps.common.bank_wave2 import validate_details
@@ -119,6 +120,10 @@ async def schedule_payment(ctx: OpContext, args: SchedulePaymentInput) -> OpResu
     if amount is None:
         return clarify_amount(ctx, cp, "schedule_payment")
     purpose = (ctx.session.resolved.get("purpose") or args.purpose or (sample.purpose if sample else "")).strip()
+    if not purpose:
+        # «это за интернет в мастерскую»: за что платёж, человек уже сказал
+        own = purpose_from_words([m for m in (ctx.session.human_messages or [])[-3:] if m] or [ctx.session.message or ""], cp.name)
+        purpose = texts.t("purpose_templates.from_words", words=own) if own else ""
     if not purpose:
         return clarify_purpose("schedule_payment")
     if args.on is None and day is None:

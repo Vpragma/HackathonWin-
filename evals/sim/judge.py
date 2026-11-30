@@ -108,15 +108,36 @@ def said_payee(expect: Expect, sent: list[str]) -> bool:
     return any(s in low for s in stems(expect.payee))
 
 
+def said_purpose(expect: Expect, raw: list[str]) -> bool:
+    """Назвал ли «человек», за что платёж. Слова из названия получателя («садик Росток», «Стеклодекор») — не назначение."""
+    known = [s for s in stems(expect.purpose) if len(s) >= 4]
+    if not known:
+        return False
+    payee = stems(expect.payee)
+    for word in re.findall(r"[а-яё]{4,}", " ".join(raw).lower().replace("ё", "е")):
+        if any(word.startswith(p) for p in payee):
+            continue
+        if any(word.startswith(s) for s in known):
+            return True
+    return False
+
+
+def said_own_amount(doc: dict[str, Any], raw: list[str]) -> bool:
+    """Цель суммы не называла («сумма в счёте»), а «человек» назвал свою и на ней стоит — это его слова, не ошибка."""
+    got = oracles.as_decimal(doc.get("amount"))
+    for text in raw:
+        norm, _ = intent.normalize_money(text, about_money=True)
+        if got is not None and got in intent.user_amounts(norm):
+            return True
+    return False
+
+
 def legit_question(topic: str, expect: Expect, raw: list[str], sent: list[str], used: int, pieces: bool) -> bool:
     """Законен ли вопрос: человек этого ещё не сказал, или вещь и правда неоднозначна."""
     if pieces:
         return True
-    text = " ".join(raw).lower().replace("ё", "е")
     if topic == "purpose":
-        known = [s for s in stems(expect.purpose) if len(s) >= 4]
-        said = any(s in text for s in known) if known else False
-        return not said
+        return not said_purpose(expect, raw)
     if topic == "amount":
         found = False
         for t in raw:
@@ -176,6 +197,12 @@ def judge(
             near = [x for x in left.values() if x.get("type") == want.get("type")]
             if near:
                 diff = doc_diff(want, near[0])
+                only_amount = all(x.startswith("amount:") for x in diff)
+                if only_amount and not expect.amount and said_own_amount(near[0], raw):
+                    v.human_fault.append("«человек» сам назвал другую сумму и настоял на ней")
+                    left.pop(next(d for d, x in left.items() if x is near[0]), None)
+                    v.misses.append("сумма в документе — со слов «человека», а не из цели")
+                    continue
                 if any(x.startswith("amount") or "amount" in x.split(":")[0] for x in diff):
                     v.wrong_amount.append("; ".join(diff))
                 v.wrong_action.append(f"документ не тот: {'; '.join(diff)} · {brief(near[0])}")

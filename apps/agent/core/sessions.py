@@ -96,6 +96,9 @@ class Session:
     shown: list[Shown] = field(default_factory=list)
     focus: tuple[str | None, str] | None = None
     last_amount: Decimal | None = None
+    # сумма последнего подготовленного документа и сколько по нему спишется вместе с комиссией — для поправок
+    doc_amount: Decimal | None = None
+    last_total: Decimal | None = None
     # документ, подготовленный последним, и что человек о нём просил: слова запроса и ответов на вопросы
     last_ask: LastAsk | None = None
     # операции записи, о которых человек просил прошлым ходом, а документа не получилось

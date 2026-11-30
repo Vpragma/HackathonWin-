@@ -192,12 +192,23 @@ class ReadThenText:
         return "рабочий"
 
 
-def test_model_that_only_read_is_asked_once_for_the_document(tmp_path: Path) -> None:
-    """«перечисли взносы за работников» → модель показала календарь и остановилась (корпус, H-232): код один раз
-    возвращает ей ход — человек просил документ."""
+def test_model_that_only_read_is_finished_by_code(tmp_path: Path) -> None:
+    """«перечисли взносы за работников» → модель показала календарь и остановилась (корпус, H-232; docs/19, круг 2):
+    просьба понятна целиком, и документ доводит код — второй попытки модели человек не ждёт."""
     model = ReadThenText()
     s = make_service(tmp_path, provider=model)
     with s.client:
-        s.chat("перечисли взносы за работников")
+        resp = s.chat("перечисли взносы за работников")
+    assert resp["kind"] == "confirmation_required", resp["summary"]
+    assert "ФСЗН" in resp["summary"] and "290,00" in resp["summary"]
+    assert model.calls == 2
+
+
+def test_model_that_only_read_is_asked_once_for_the_document(tmp_path: Path) -> None:
+    """Просьба прямая, но целиком коду не понятна (получатель не назван): код один раз возвращает ход модели."""
+    model = ReadThenText()
+    s = make_service(tmp_path, provider=model)
+    with s.client:
+        s.chat("переведи поставщику за фурнитуру")
     assert model.calls >= 3
     assert any("просил подготовить документ" in p for p in model.prompts)

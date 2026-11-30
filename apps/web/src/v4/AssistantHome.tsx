@@ -103,20 +103,26 @@ function Briefing({ accounts, documents, spend, monthIndex }: { accounts: Accoun
         </>
       }
     >
-      {main?.balance ? (
-        <div className="says__hero">
-          <p className="says__big" aria-label={`${t("v2.available")}: ${balance}`}>
-            <HeroMoney amount={main.balance.available} currency={main.balance.currency} />
-          </p>
-          <p className="says__caption">{t("v4.brief.balance_caption")}</p>
+      <dl className="brief">
+        {main?.balance ? (
+          <div className="brief__row brief__row--main">
+            <dt>{t("v4.brief.row_balance")}</dt>
+            <dd className="says__big" aria-label={`${t("v2.available")}: ${balance}`}>
+              <HeroMoney amount={main.balance.available} currency={main.balance.currency} />
+            </dd>
+          </div>
+        ) : null}
+        <div className="brief__row">
+          <dt>{first ? t(waiting.length > 1 ? "v4.brief.row_waiting_many" : "v4.brief.row_waiting", { payee, count: String(waiting.length) }) : t("v4.brief.nothing")}</dt>
+          {first ? <dd className="num">{firstAmount}</dd> : null}
         </div>
-      ) : null}
-      <p>
-        {first
-          ? t(waiting.length > 1 ? "v4.brief.waiting_many" : "v4.brief.waiting", { payee, amount: firstAmount, count: String(waiting.length) })
-          : t("v4.brief.nothing")}
-      </p>
-      {spend ? <p>{t("v4.brief.spend", { month, amount: formatMoney(spend.total, spend.currency ?? "BYN") })}</p> : null}
+        {spend ? (
+          <div className="brief__row">
+            <dt>{t("v4.brief.row_spend", { month })}</dt>
+            <dd className="num">{formatMoney(spend.total, spend.currency ?? "BYN")}</dd>
+          </div>
+        ) : null}
+      </dl>
     </AssistantSays>
   );
 }

@@ -57,6 +57,16 @@ RECEIVED_RE = re.compile(r"получ|пришл|поступ|заработ|д�
 MAX_CATEGORY_LINES = 8
 
 
+NAMED_PERIOD_RE = re.compile(
+    r"(?<![а-я])(?:за|в|у)\s+(?:январ|феврал|март|апрел|ма[йея]|июн|июл|август|сентябр|октябр|ноябр|декабр|студзен|лют|сакавик|красавик|"
+    r"чэрвен|липен|жнивен|верас|кастрычник|листапад|снеж)\w*"
+)
+
+
+def S(text: str | None) -> str:
+    return (text or "").lower().replace("ё", "е").replace("і", "и").replace("ў", "у")
+
+
 def _period_question(phrase: str, today: date) -> OpResult:
     """Р-51: «в последнем месяце» можно понять по-разному — спрашиваем с вариантами и точными датами."""
     options = []
@@ -109,6 +119,9 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
     # периода не называл) — не повод для вопроса: берётся его обычное прочтение, даты видны в ответе
     # (haiku-3, D-73: «почему у меня списали 84 рубля два раза» → лишний вопрос «За какой период посчитать?»).
     ambiguous = ambiguous_phrase(ctx.session.message)
+    if ambiguous and (is_all_time(args.period) or NAMED_PERIOD_RE.search(S(args.period)) or NAMED_PERIOD_RE.search(S(ctx.session.message))):
+        # «в последнее время у нас много закупок… сколько отправили за октябрь»: период назван точно — не спрашиваем
+        ambiguous = None
     if args.order != "date" and not picked and not ambiguous:
         return await _largest(ctx, result, args)
     if picked:

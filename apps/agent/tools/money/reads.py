@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 from typing import Literal
@@ -211,8 +212,14 @@ class AnalyzeSpendingInput(OpInput):
     sort: Literal["amount", "count"] = Field(default="amount", description="count — «кому плачу чаще всего»")
 
 
+WHO_RE = re.compile(r"(?<![а-яё])(?:кому|каму|кто|какому|получател\w*|контрагент\w*|поставщик\w*)", re.IGNORECASE)
+
+
 async def analyze_spending(ctx: OpContext, args: AnalyzeSpendingInput) -> OpResult:
     result = OpResult(summary_key="answer", keep_template=True)
+    if args.categories and args.group_by == "counterparty" and not WHO_RE.search(ctx.session.message or ""):
+        # «сколько я за октябрь на кафе потратил, куда ушло»: вопрос о категории, а не о получателе
+        args = args.model_copy(update={"group_by": "category"})
     period = money_period(ctx, args.period, args.date_from, args.date_to, default_months=6)
     period_assumption(result, period)
     a, b = period.date_from, period.date_to

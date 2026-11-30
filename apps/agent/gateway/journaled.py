@@ -174,6 +174,15 @@ class JournaledGateway:
 
         return call
 
+    async def directory(self) -> list[Any]:
+        """Справочник клиента целиком — чтобы код нашёл имя получателя в самой реплике (apps/agent/core/payees.py).
+        Имена таблица меток не заучивает: иначе опечатка («Кавалёву») сама стала бы меткой Ковалёва и вопрос
+        «вы имели в виду…» не прозвучал бы. В журнале — обычное событие обращения к банку, без имён."""
+        found = await self._call(
+            "search_counterparties", self._inner.search_counterparties, ("",), {"limit": 100}, learn=False
+        )
+        return [m.counterparty for m in found]
+
     async def _call(
         self,
         name: str,
@@ -181,6 +190,7 @@ class JournaledGateway:
         args: tuple,
         kwargs: dict,
         holder: dict[str, str | None] | None = None,
+        learn: bool = True,
     ) -> Any:
         params = {f"arg{i}": _plain(a) for i, a in enumerate(args)} | {k: _plain(v) for k, v in kwargs.items()}
         self.calls.append((name, params))
@@ -223,8 +233,9 @@ class JournaledGateway:
             if name == "search_counterparties" and args:
                 # банк мог «уверенно» найти не того по одному общему слову — такие совпадения отбрасываем
                 result = refine_matches(str(args[0]), result)
-            learn_names(self._log.labeler, result)
-            if name == "search_counterparties" and result and self._log.labeler is not None and args:
+            if learn:
+                learn_names(self._log.labeler, result)
+            if learn and name == "search_counterparties" and result and self._log.labeler is not None and args:
                 # запрос, по которому банк нашёл контрагентов, — тоже часть имени: в журнал — меткой
                 query = str(args[0]).strip()
                 if query and self._log.labeler.mask_text(query) == query:
@@ -237,7 +248,8 @@ class JournaledGateway:
                 parent_id=self.parent_id,
                 input=params,
                 duration_ms=ms,
-                result_brief=(f"с попытки {attempt}: " if attempt > 1 else "") + brief_of(result),
+                result_brief=(f"с попытки {attempt}: " if attempt > 1 else "")
+                + (brief_of(result) if learn else f"справочник целиком, записей: {len(result)}"),
             )
             self.last_event_id = ev.event_id
             if holder is not None:

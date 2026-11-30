@@ -24,6 +24,7 @@ from apps.common.bank import (
     BankError,
     BankErrorCode,
     Counterparty,
+    CounterpartyMatch,
     Document,
     DocumentDraftInput,
     PaymentDraftInput,
@@ -202,6 +203,20 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
     value = ctx.labeler.unmask_text(str(value)).strip()
     if not value.startswith("cp"):
         matches = [m for m in await ctx.gw.search_counterparties(value) if m.score >= 0.85]
+        if not matches or len(matches) > 1:
+            # «Лакраска» от модели, «Савицкий» из двух: имя, названное в реплике, — в справочнике клиента
+            from apps.agent.tools.ops.counterparty import look_up, named_in_message
+
+            named = await named_in_message(ctx)
+            if named is not None and (not matches or any(m.counterparty.id == named.id for m in matches)):
+                from apps.agent.core import payees
+
+                if not payees.twins(named, [m.counterparty for m in matches]):
+                    matches = [m for m in matches if m.counterparty.id == named.id] or [
+                        CounterpartyMatch(counterparty=named, score=0.95, matched_by="name")
+                    ]
+            if not matches:
+                matches = (await look_up(ctx.gw, value, ctx.session.message or ""))[0]
         if not matches:
             return not_found("counterparty", value)
         if len(matches) > 1:

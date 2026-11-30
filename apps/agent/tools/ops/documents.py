@@ -300,6 +300,11 @@ async def get_document_status(ctx: OpContext, args: GetDocumentStatusInput) -> O
                 cps = [known[0]]
             else:
                 cps = [m.counterparty for m in await ctx.gw.search_counterparties(query) if m.score >= 0.85]
+            if len(cps) != 1:
+                from apps.agent.tools.ops.counterparty import named_in_message
+
+                named = await named_in_message(ctx)
+                cps = [named] if named is not None else cps
             if len(cps) == 1:
                 cp = cps[0]
                 ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
@@ -313,6 +318,12 @@ async def get_document_status(ctx: OpContext, args: GetDocumentStatusInput) -> O
                         "list_documents", date_from=ctx.today - timedelta(days=90), limit=50
                     )
                     mine = [d for d in docs if d.payee is not None and d.payee.id == cp.id]
+                    if len(mine) > 1:
+                        # «что с платежом Савицкому на 150»: сумма из реплики выбирает документ
+                        from apps.agent.core import intent
+
+                        said = [a for a in intent.user_amounts(ctx.session.message or "") if a > 0]
+                        mine = [d for d in mine if d.amount in said] or mine
                     if mine:
                         found = (mine[0], ev)
         if found is None and not (args.number or args.document_id or args.counterparty_query):

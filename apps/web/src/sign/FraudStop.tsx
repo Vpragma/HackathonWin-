@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import type { FraudAssessment } from "../contracts/agent_response";
 import type { FraudHold } from "../contracts/bank";
-import { ShieldArt } from "../v4/Brand";
+import shieldStop from "../assets/art/shield-stop.svg";
 import { t } from "../texts";
 
 /**
@@ -50,7 +50,7 @@ export function FraudStop({
   return (
     <section className="fraud-stop" role="alert" aria-labelledby={titleId} data-acknowledged={acknowledged ? "true" : undefined}>
       <div className="fraud-stop__head">
-        <ShieldArt size={44} />
+        <img className="fraud-stop__art" src={shieldStop} alt="" width={64} height={64} />
         <h4 className="fraud-stop__title" id={titleId}>
           {t(payment ? "sign.fraud.title" : "sign.fraud.title_card")}
         </h4>

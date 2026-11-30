@@ -1,0 +1,962 @@
+"""Что человек просит — целиком из его слов, кодом (docs/19, круг 2).
+
+Главная беда круга 1 и 2: «хочу внести 600 по кредиту, чтобы раньше закончить» — модель показала сведения о кредите и
+остановилась. Документ просили, документа нет. Здесь код сам собирает вызов операции из слов человека: вид операции,
+получателя, сумму, срок, название карты. Когда этим пользуются (`orchestrator._loop`):
+
+- модель закончила ход, а документ, о котором просили, не подготовлен;
+- модель задала вопрос, хотя всё нужное уже сказано;
+- модель подготовила один платёж из двух названных;
+- модель недоступна.
+
+Чего человек не сказал, код не придумывает: нет суммы или получателя — вызова нет, спросит операция или модель.
+Подпись, как и всегда, только за человеком.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import TYPE_CHECKING, Any
+
+from apps.agent import texts
+from apps.agent.core import intent, payees, purposes, references, wishes
+from apps.agent.core.references import spoken as S
+from apps.agent.llm.base import ToolCall
+from apps.agent.tools.payee_match import to_cyrillic
+from apps.common.bank import BankError, Counterparty, DocStatus
+
+if TYPE_CHECKING:
+    from apps.agent.core.orchestrator import Orchestrator, Run
+
+UNPAID = ("unpaid", "partially_paid", "overdue")
+DAY_RE = re.compile(
+    r"(?<!\d)(?P<d>[1-9]|[12]\d|3[01])\s*(?:-?\s*(?:го|ого|е|ое|ага|га))?\s*(?:числ\w*|чысл\w*|chisl\w*)"
+    r"|кажд\w+\s+(?P<d2>[1-9]|[12]\d|3[01])(?:-?(?:е|го|ое))?(?!\d|\s*(?:руб|byn|дн|недел))"
+    r"|(?<!\d)(?P<d3>[1-9]|[12]\d|3[01])\s*-?\s*(?:го|ого)\s+(?:кажд|ежемес|числ)"
+)
+TERMS = (
+    ("на месяц", r"на\s+(?:1\s+|один\s+|адзин\s+)?месяц(?!а|ев)|на\s+30\s+дней"),
+    ("на три месяца", r"на\s+(?:3|три|тры)\s+месяц\w*|на\s+квартал|на\s+90\s+дней"),
+    ("на шесть месяцев", r"на\s+(?:6|шесть|шэсць)\s+месяц\w*|на\s+полгода|на\s+паугода"),
+    ("на год", r"на\s+(?:год|12\s+месяц\w*)"),
+)
+KEEP_RE = re.compile(
+    r"(?:остал\w*|остан\w*|оставь\w*|остав\w*|астан\w*|пакін\w*|не\s+меньше|не\s+менее|не\s+менш|минимум|хотя\s+бы|запас\w*)"
+    r"[^\d.!?]{0,40}(?P<a>\d[\d\s]*(?:[.,]\d{1,2})?)"
+)
+SELL_RE = re.compile(
+    r"(?<!курс )(?<!курсу )(?<!курса )(?<!курсе )прода\w*|сда(?:й|ть|м|ю)(?![а-я])|избав\w*|прадац\w*|прадай\w*|"
+    r"(?:обменя\w*|поменя\w*|разменя\w*|перевест\w*|перевед\w*|конвертир\w*|абмян\w*|памян\w*)\s+(?:\S+\s+){0,3}?"
+    r"(?:\d[\d\s]*)?\s*(?:usd|дол+ар\w*|долл\w*|бакс\w*|далар\w*|евро|eur|валют\w*)\s+(?:\S+\s+){0,2}?(?:на|в|у)\s+(?:\S+\s+){0,2}?"
+    r"(?:руб\w*|byn|бел\w*|бун\w*)|"
+    r"(?:usd|дол+ар\w*|долл\w*|бакс\w*|далар\w*|евро|eur|валют\w*)\s+(?:\S+\s+){0,2}?(?:на|в|у)\s+(?:\S+\s+){0,2}?(?:руб\w*|byn|белорус\w*|"
+    r"беларус\w*)|отдать\s+(?:\S+\s+){0,2}?(?:usd|долл\w*|бакс\w*|далар\w*|евро)|валют\w*\s+(?:\S+\s+){0,2}?(?:на|в)\s+рубл"
+)
+FX_AMOUNT_RE = re.compile(
+    r"(?<![\d.,])(?P<a>\d{1,3}(?:[  ]\d{3})+|\d+)(?:[.,](?P<f>\d{1,2}))?\s*(?:byn\s+)?"
+    r"(?P<c>usd|дол+ар\w*|долл\w*|бакс\w*|далар\w*|доляр\w*|eur|евро|еуро|\$|€|зелен\w*|у\.?\s?е)",
+    re.IGNORECASE,
+)
+LOAN_TERM_RE = re.compile(
+    r"раньше\s+(?:закон|закр|распл|рассч|погас|вып|отда)|быстре\w*|скоре\w*|хутч\w*|раней|сокра[тщ]\w*\s+(?:\S+\s+){0,2}?срок|"
+    r"срок\w*\s+(?:\S+\s+){0,3}?(?:меньше|короче|сокра|уменьш)|уменьш\w*\s+срок|меньше\s+(?:месяцев|по\s+времени)|"
+    r"закончить\s+(?:\S+\s+){0,2}?(?:раньше|пораньше|быстр)|короче|побыстр\w*|поскор\w*|пораньше|срок\w*\s+(?:умен|скарац)"
+)
+LOAN_PAYMENT_RE = re.compile(
+    r"плат[её]ж\w*\s+(?:\S+\s+){0,4}?(?:меньше|уменьш\w*|сниз\w*|ниже|поменьше|снизи\w*|менш\w*)|"
+    r"(?:уменьш\w*|сниз\w*|меньше|поменьше|паменш\w*)\s+(?:\S+\s+){0,4}?(?:плат\w*|взнос\w*|плац\w*)|"
+    r"платить\s+(?:\S+\s+){0,3}?(?:меньше|поменьше)|плацяжы?\s+(?:\S+\s+){0,3}?менш\w*|в\s+месяц\s+(?:\S+\s+){0,3}?меньше"
+)
+LOAN_FULL_RE = re.compile(r"полностью|целиком|весь\s+(?:кредит|долг|остаток)|закрыть\s+кредит|закрой\s+кредит|цалкам")
+CARD_LOST_RE = re.compile(r"потеря\w*|посея\w*|утер\w*|не\s+могу\s+найти|пропала|згуби\w*")
+CARD_STOLEN_RE = re.compile(r"украл\w*|спер\w*|стащ\w*|скра\w*|вытащ\w*|увел\w*")
+CARD_UNBLOCK_RE = re.compile(r"разблок\w*|разблак\w*|снова\s+включ|верни\s+карт")
+CERT_TURNOVER_RE = re.compile(r"оборот\w*|абарот\w*|движени\w*|сколько\s+(?:\S+\s+){0,2}прошло|поступлени\w*")
+CERT_DEBT_RE = re.compile(
+    r"не\s+долж\w*|задолж\w*|без\s+долг\w*|нет\s+долг\w*|долг\w*\s+нет|ничего\s+не\s+долж\w*|отсутстви\w*|не\s+вин\w*|нет\s+(?:\S+\s+)?кредит|"
+    r"нету\s+долг\w*|няма\s+(?:\S+\s+)?(?:даўг|дауг|запазыч)|запазыч\w*|чист\s+перед"
+)
+INVOICE_WORD_RE = re.compile(r"(?<![а-я])(?:сч[её]т(?!чик)\w*|рахун\w*|инвойс\w*|invoice|накладн\w*)")
+OWN_WORD_RE = re.compile(r"(?<![а-я])(?:сч[её]та?|рахунак|рахунка)\s+(?:ип|в\s+банке|зачисл|списан|№?\s*by)")
+PAY_VERB_RE = re.compile(
+    r"(?<![а-я])(?:(?:за|о|у|до|рас)?плат(?:и|ите|ить|им|ю)|оплачу|оплаты|погас\w*|закр(?:ой|ыть|ою)|рассчита\w*|"
+    r"аплац\w*|заплац\w*|провед\w*|проплат\w*)(?![а-я])"
+)
+RULE_KEEP_RE = re.compile(r"остан\w*|остав\w*|остат\w*|запас\w*|меньше|астан\w*|менш\w*|ниже")
+
+
+@dataclass
+class Slot:
+    """Один платёж из реплики: кому, сколько и за что. Чего не сказано, того нет."""
+
+    cps: tuple[Counterparty, ...] = ()
+    amount: Decimal | None = None
+    purpose: str = ""
+    invoice: str = ""
+    query: str = ""
+    sure: bool = True  # имя названо точно, а не с опечаткой
+    extra: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def one(self) -> Counterparty | None:
+        return self.cps[0] if len(self.cps) == 1 else None
+
+
+def _call(run: Run, name: str, args: dict[str, Any], n: int = 0) -> ToolCall:
+    return ToolCall(id=f"code_{name}_{run.turn}_{n}", name=name, arguments=args)
+
+
+def _money(value: Decimal) -> str:
+    return f"{value:.2f}"
+
+
+def _plus(text: str) -> list[Decimal]:
+    return [a for a in intent.user_amounts(text) if a > 0]
+
+
+def purpose_text(words: str) -> str:
+    """Назначение платежа из слов человека: «аренду» → «Оплата за аренду»."""
+    words = words.strip()
+    if not words:
+        return ""
+    if re.match(r"(?:оплата|плата|возврат|предоплата|аванс|частичная|окончательн|за\s)", S(words)):
+        return words[:1].upper() + words[1:]
+    return texts.t("purpose_templates.from_words", words=words)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# платежи
+# ---------------------------------------------------------------------------------------------------------------------
+async def payments(run: Run) -> list[Slot]:
+    """Платежи реплики. Один — получатель и сумма; несколько — пары «получатель и сумма» по порядку. Пара не
+    складывается (сумм больше, чем получателей) — пусто: реплику разбирает модель."""
+    text = run.message
+    try:
+        book = await payees.book(run)
+    except BankError:
+        return []
+    found = payees.mentions(text, book)
+    amounts = _amount_spans(text)
+    ids = {tuple(c.id for c in m.cps) for m in found}
+    if len(ids) == 1:
+        values = list(dict.fromkeys(v for _, _, v in amounts))
+        if len(values) > 1:
+            return []
+        m = found[0]
+        return [
+            Slot(
+                cps=m.cps, amount=values[0] if values else None, query=payees.said_of(text, m),
+                purpose=purposes.from_words([text], m.one.name if m.one else payees.said_of(text, m)),
+                sure=payees.sure(text, m),
+            )
+        ]  # fmt: skip
+    if len(found) < 2 or len(found) != len(amounts):
+        return []
+    # пары по порядку: «ЛакКраска 274, Уютный дом 300» или «274 ЛакКраске, 300 Уютному дому»
+    marks = sorted([(m.start, "p", m) for m in found] + [(a, "a", (a, b, v)) for a, b, v in amounts])
+    kinds = "".join(k for _, k, _ in marks)
+    if not (re.fullmatch(r"(?:pa)+", kinds) or re.fullmatch(r"(?:ap)+", kinds)):
+        return []
+    out: list[Slot] = []
+    for i in range(0, len(marks), 2):
+        pair = dict((k, x) for _, k, x in marks[i : i + 2])
+        m = pair["p"]
+        start = marks[i][0]
+        end = marks[i + 2][0] if i + 2 < len(marks) else len(text)
+        part = text[start:end]
+        out.append(Slot(cps=m.cps, amount=pair["a"][2], query=payees.said_of(text, m), sure=payees.sure(text, m),
+                        purpose=purposes.from_words([part], m.one.name if m.one else "")))  # fmt: skip
+    return out
+
+
+def _amount_spans(text: str) -> list[tuple[int, int, Decimal]]:
+    """Суммы реплики с местами: номера, даты, дни месяца и УНП — не суммы."""
+    values = _plus(text)
+    out: list[tuple[int, int, Decimal]] = []
+    pos = 0
+    for m in intent.USER_AMOUNT_RE.finditer(text):
+        if not values:
+            break
+        whole = re.sub(r"[  ]", "", m.group(2))
+        v = Decimal(f"{whole}.{m.group(3) or '0'}")
+        if v == values[0] and m.start() >= pos and _plus(text[m.start() : m.end() + 14]):
+            out.append((m.start(), m.end(), v))
+            values.pop(0)
+            pos = m.end()
+    return out if not values else []
+
+
+# условие и срок код не отбрасывает: «если останется больше 1000», «переведи завтра», «частями» — реплику ведёт модель
+_PAY_WORDS = r"(?:перевед|перевест|заплат|оплат|отправ|скин|кин|перечисл)\w*"
+_DAYS = r"(?:завтра|заутра|послезавтра|в\s+(?:понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье)|\d{1,2}(?:-?го)?\s+числа)"
+COND_RE = re.compile(
+    r"(?:если|кали)\s+(?:\S+\s+){0,4}?(?:хватит|хватает|останет\w*|на\s+сч[её]те|денег|деньги|придут|прид[её]т|оплатит|поступ\w*|курс|"
+    r"больше|меньше)|как\s+только|после\s+того|когда\s+(?:\S+\s+){0,3}?(?:придут|прид[её]т|поступ\w*|оплат\w*)|частями|пополам|"
+    r"(?<![а-я])половину(?![а-я])|весь\s+остаток|все\s+деньги|кажд\w+\s+(?:месяц|недел|день|\d)|ежемесячн\w*|"
+    + _PAY_WORDS + r"\s+(?:\S+\s+){0,3}?" + _DAYS + r"|" + _DAYS + r"\s+(?:\S+\s+){0,3}?" + _PAY_WORDS
+)
+
+
+async def single_payment(run: Run) -> Any | None:
+    """Один платёж, понятный из многословной реплики: получатель и сумма названы по разу. С ним сверяется вызов модели."""
+    from apps.agent.core.dialog import ExpectedPayment
+    from apps.agent.tools.ops.payment import foreign_amount, invoice_number_in
+
+    if run.allowed_drafts != {"create_payment_draft"} or run.view.attachment is not None or run.qa or run.scam_said:
+        return None
+    text = run.message
+    if COND_RE.search(S(text)) or INVOICE_WORD_RE.search(S(text)) or invoice_number_in(text):
+        return None
+    if intent.NEW_IBAN_RE.search(re.sub(r"\s+", "", text).upper()) or foreign_amount(text) is not None:
+        return None
+    if run.view.unsure_amount is not None or wanted(run) != "create_payment_draft":
+        return None
+    slots = await payments(run)
+    if len(slots) != 1 or slots[0].amount is None or not slots[0].cps:
+        return None
+    s = slots[0]
+    purpose = purpose_text(s.purpose) if s.purpose else ""
+    if s.one is not None and s.sure:
+        run.session.labeler.register_counterparty(s.one.name, s.one.unp, s.one.iban)
+    book = await payees.book(run)
+    focus = run.session.focus
+    sure = s.one is not None and s.sure and (
+        s.one.id in _said_unp(text, book)
+        or not payees.twins(s.one, book)
+        # «а мне стройдреву надо отправить 590» после ответа о «Стройдреве»: о каком из похожих речь, уже видно
+        or (focus is not None and (focus[0] == s.one.id or focus[1] == s.one.name))
+    )
+    if sure:
+        return ExpectedPayment(s.one.id, s.query, _money(s.amount), purpose)
+    run.session.pending_payment = {"amount": _money(s.amount)} | ({"purpose": purpose} if purpose else {})
+    return ExpectedPayment(None, s.query, _money(s.amount), purpose)
+
+
+def verbless_reference(run: Run) -> bool:
+    """«этим ребятам 503 плиты», «им же 200»: ссылка на получателя прошлого ответа и одна сумма — платёж."""
+    text = run.message
+    if run.session.focus is None or "?" in text or len(text.split()) > 9 or len(set(_plus(text))) != 1:
+        return False
+    low = S(text)
+    if wishes.QUESTION_RE.search(low) or wishes.READ_RE.search(low) or wishes.PAST_RE.search(low):
+        return False
+    return references.payee_reference(text) is not None
+
+
+async def referred_payment(run: Run) -> Any | None:
+    """Платёж по ссылке, где понятно всё: «Мастер просил этим же ребятам 670 за плиты закинуть. Можете им же перевести?»"""
+    from apps.agent.core.dialog import ExpectedPayment
+
+    if run.view.reference is None or run.allowed_drafts != {"create_payment_draft"} or COND_RE.search(S(run.message)):
+        return None
+    if run.view.unsure_amount is not None or run.view.attachment is not None or run.scam_said:
+        return None
+    values = set(_plus(run.message))
+    if len(values) != 1:
+        return None
+    what = purposes.from_words([run.message], run.view.reference[1])
+    purpose = purpose_text(what) if what else ""
+    return ExpectedPayment(run.view.reference[0], run.view.reference[1], _money(values.pop()), purpose)
+
+
+async def verbless(run: Run) -> bool:
+    """Платёж без глагола рядом с другим делом: «стройдревпром 213,51 мдф и остаток на счёте». Вопрос и рассказ — нет."""
+    text = run.message
+    low = S(text)
+    if "?" in text or len(low.split()) > 14 or INVOICE_WORD_RE.search(re.sub(r"на\s+сч[её]т\w*", " ", low)):
+        return False
+    head = re.split(r"\s+(?:и|а\s+также|плюс|ещ[её])\s+", low, maxsplit=1)[0]
+    q = wishes.QUESTION_RE.search(head)
+    if q is not None and q.start() > 12 and _plus(text[: q.start()]):
+        head = head[: q.start()]
+    if wishes.QUESTION_RE.search(head) or wishes.READ_RE.search(head) or wishes.PAST_RE.search(low):
+        return False
+    if intent.CANCEL_RE.search(low) or intent.is_social(text):
+        return False
+    slots = await payments(run)
+    return len(slots) == 1 and slots[0].amount is not None and slots[0].one is not None
+
+
+PAY_INVOICE_RE = re.compile(
+    r"(?<![а-я])(?:(?:за|о|у|про|а)?пла[тц]\w*|погас\w*|закр(?:ыть|ой|ойте|оем|ою|ыц\w*)|рассчита\w*|провед\w*|перевед\w*|перевест\w*|"
+    r"переведи\w*|отправ\w*|кинь\w*|закин\w*|скин\w*)"
+)
+
+
+async def invoice_of(run: Run, cp: Counterparty | None, text: str) -> tuple[Counterparty, str] | None:
+    """Счёт поставщика, который просят оплатить: по номеру или единственный неоплаченный у названной фирмы."""
+    from apps.agent.tools.ops.payment import invoice_number_in
+
+    try:
+        rows = await run.gw.list_invoices("incoming", counterparty_id=cp.id if cp else None)
+    except BankError:
+        return None
+    unpaid = [i for i in rows if i.status in UNPAID]
+    number = invoice_number_in(text)
+    named = [i for i in unpaid if number and i.number.upper() == number.upper()]
+    if not named:
+        low = S(text).replace(" ", "")
+        named = [i for i in unpaid if len(i.number) >= 2 and re.search(
+            r"(?<![\dа-яa-z-])" + re.escape(S(i.number)) + r"(?![\dа-яa-z])", S(text))
+            and (len(i.number) >= 3 or f"№{S(i.number)}" in low)]  # fmt: skip
+    if len(named) != 1 and cp is not None and not number:
+        named = unpaid if len(unpaid) == 1 else []
+    if len(named) != 1:
+        return None
+    inv = named[0]
+    try:
+        owner = cp or await run.gw.get_counterparty(inv.counterparty_id)
+    except BankError:
+        return None
+    return owner, inv.number
+
+
+async def payment_calls(run: Run) -> list[ToolCall]:
+    """Вызовы платежей, которые понятны целиком. Двойник рядом («Стройдрев» и «СтройДревПром») — сначала поиск
+    получателя: он спросит, кого из них."""
+    text = run.message
+    if intent.NEW_IBAN_RE.search(re.sub(r"\s+", "", text).upper()):
+        return []  # реквизиты продиктованы: нового получателя заводит операция, а не догадка
+    from apps.agent.tools.ops.payment import foreign_amount
+
+    if foreign_amount(text) is not None or run.view.unsure_amount is not None or COND_RE.search(S(text)):
+        return []
+    slots = await payments(run)
+    if not slots:
+        book = await payees.book(run)
+        if INVOICE_WORD_RE.search(S(text)) and not payees.mentions(text, book):
+            got = await invoice_of(run, None, text)  # «оплати счёт 315»: получатель — в самом счёте
+            if got is not None:
+                return [_call(run, "create_payment_draft", {"counterparty_id": got[0].id, "invoice_number": got[1]})]
+        return []
+    calls: list[ToolCall] = []
+    book = await payees.book(run)
+    for n, s in enumerate(slots):
+        if s.one is None or not s.sure:
+            return [] if len(slots) > 1 else _ask_payee(run, s)
+        args: dict[str, Any] = {"counterparty_id": s.one.id}
+        by_invoice = INVOICE_WORD_RE.search(re.sub(r"по\s+сч[её]ту\s+(?:за|в|на)\s", " ", S(text))) and PAY_INVOICE_RE.search(S(text))
+        if re.search(r"выписк|выпiск|реквизит|сверк", S(text)) and not s.amount:
+            return []  # «выписка по счёту за ноябрь по Белмебельторгу» — не оплата счёта
+        if len(slots) == 1 and by_invoice and not OWN_WORD_RE.search(S(text)):
+            inv = await invoice_of(run, s.one, text)
+            if inv is not None:
+                args["invoice_number"] = inv[1]
+            elif s.amount is None:
+                return []
+        elif s.amount is None:
+            return []
+        if s.amount is not None:
+            args["amount"] = _money(s.amount)
+        if s.purpose and "invoice_number" not in args:
+            args["purpose"] = purpose_text(s.purpose)
+        if payees.twins(s.one, book) and len(slots) == 1 and s.one.id not in _said_unp(text, book):
+            run.session.pending_payment = {k: v for k, v in args.items() if k in ("amount", "purpose", "invoice_number")}
+            return [_call(run, "find_counterparty", {"query": s.query})]
+        calls.append(_call(run, "create_payment_draft", args, n))
+    return calls
+
+
+def _ask_payee(run: Run, s: Slot) -> list[ToolCall]:
+    if s.amount is None:
+        return []
+    run.session.pending_payment = {"amount": _money(s.amount)} | ({"purpose": purpose_text(s.purpose)} if s.purpose else {})
+    return [_call(run, "find_counterparty", {"query": s.query})]
+
+
+def _said_unp(text: str, book: list[Counterparty]) -> set[str]:
+    """Кого человек назвал по УНП: двойников рядом с УНП не бывает."""
+    digits = set(re.findall(r"(?<!\d)\d{9}(?!\d)", text))
+    return {cp.id for cp in book if cp.unp and cp.unp in digits}
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# остальные документы
+# ---------------------------------------------------------------------------------------------------------------------
+async def _one_payee(run: Run, text: str) -> Counterparty | None:
+    try:
+        book = await payees.book(run)
+    except BankError:
+        return None
+    by_unp = [cp for cp in book if cp.id in _said_unp(text, book)]
+    if len(by_unp) == 1:
+        return by_unp[0]
+    cps = payees.distinct([m for m in payees.mentions(text, book) if payees.sure(text, m)])
+    return cps[0] if len(cps) == 1 else None
+
+
+def month_day(text: str) -> int | None:
+    m = DAY_RE.search(S(text))
+    if m is None:
+        return None
+    return int(next(g for g in (m.group("d"), m.group("d2"), m.group("d3")) if g))
+
+
+async def schedule(run: Run) -> dict[str, Any] | None:
+    text = words(run)
+    cp = await _one_payee(run, text)
+    day = month_day(text)
+    amounts = [a for a in _plus(DAY_RE.sub(" ", S(text)))]
+    if cp is None or day is None or len(set(amounts)) != 1:
+        return None
+    args: dict[str, Any] = {"counterparty_id": cp.id, "amount": _money(amounts[0]), "day": day}
+    what = purposes.from_words([text], cp.name)
+    if what:
+        args["purpose"] = purpose_text(what)
+    return args
+
+
+async def budget(run: Run) -> dict[str, Any] | None:
+    return {"query": words(run)[:300]}
+
+
+def batch_period(text: str) -> str:
+    low = S(text)
+    m = re.search(r"до\s+(?:этой\s+|ближайшей\s+)?(пятниц\w*|понедельник\w*|вторник\w*|сред\w*|четверг\w*|суббот\w*|воскресень\w*)", low)
+    if m:
+        return "до " + m.group(1)
+    m = re.search(r"до\s+(конца\s+(?:недел\w*|месяц\w*)|\d{1,2}(?:\.\d{1,2}|\s+[а-я]+))", low)
+    if m:
+        return "до " + m.group(1)
+    if re.search(r"пятниц|пятницы|пятницу|пятници", low):
+        return "до пятницы"
+    if re.search(r"на\s+этой\s+недел|на\s+гэтым\s+тыдн|эту\s+недел", low):
+        return "до конца недели"
+    return "до пятницы" if "недел" in low else "до конца месяца"
+
+
+async def batch(run: Run) -> dict[str, Any] | None:
+    args: dict[str, Any] = {"period": batch_period(words(run))}
+    m = KEEP_RE.search(S(words(run)))
+    if m:
+        kept = _plus(run.message[m.start("a") : m.end("a") + 14])
+        if kept:
+            args["keep_min"] = _money(kept[0])
+    return args
+
+
+async def order_card(run: Run) -> dict[str, Any] | None:
+    from apps.agent.core.dialog import after_negation
+
+    try:
+        items = [(p.id, p.title) for p in await run.gw.list_card_products()]
+    except BankError:
+        return None
+    named = references.named_in(after_negation(words(run)), items)
+    if len(named) == 1:
+        return {"product": named[0]}
+    shown = [s for s in (run.session.shown or []) if s.kind == "card_product"]
+    if len(shown) == 1 and re.search(r"(?<![а-я])(?:ее|эту|ее\s+же|эту\s+карту|яе|гэту)(?![а-я])", S(run.message)):
+        return {"product": shown[0].id}
+    return None
+
+
+async def change_plan(run: Run) -> dict[str, Any] | None:
+    from apps.agent.core.dialog import after_negation
+
+    try:
+        items = [(p.id, p.title) for p in await run.gw.list_tariff_plans()]
+    except BankError:
+        return None
+    named = references.named_in(after_negation(words(run)), items)
+    return {"plan": named[0]} if len(named) == 1 else None
+
+
+async def deposit(run: Run) -> dict[str, Any] | None:
+    amounts = set(_plus(run.message))
+    if len(amounts) != 1:
+        return None
+    args: dict[str, Any] = {"amount": _money(amounts.pop())}
+    low = S(words(run))
+    for phrase, rx in TERMS:
+        if re.search(rx, low):
+            args["term"] = phrase
+            break
+    return args
+
+
+def fx_amount(text: str) -> tuple[Decimal, str] | None:
+    """Сколько валюты: число прямо перед названием валюты («по 3 рубля один доллар… возьму 50 долларов» — 50)."""
+    rows = []
+    for m in FX_AMOUNT_RE.finditer(text or ""):
+        v = Decimal(re.sub(r"[  ]", "", m.group("a")) + "." + (m.group("f") or "0"))
+        cur = "EUR" if re.match(r"eur|евро|еуро|€", m.group("c").lower()) else "USD"
+        if v > 1:
+            rows.append((v, cur))
+    return rows[-1] if rows else None
+
+
+async def fx(run: Run) -> dict[str, Any] | None:
+    got = fx_amount(words(run))
+    low = S(words(run))
+    if got is None:
+        amounts = set(_plus(run.message))
+        if len(amounts) != 1:
+            return None
+        got = (amounts.pop(), "EUR" if re.search(r"евро|eur|€", low) else "USD")
+    side = "sell" if SELL_RE.search(low) else "buy"
+    return {"currency": got[1], "amount": _money(got[0]), "side": side}
+
+
+async def loan(run: Run) -> dict[str, Any] | None:
+    low = S(words(run))
+    amounts = set(_plus(run.message))
+    if not amounts and LOAN_FULL_RE.search(low):
+        return {"mode": "full"}
+    if len(amounts) != 1:
+        return None
+    args: dict[str, Any] = {"amount": _money(amounts.pop())}
+    term, pay = LOAN_TERM_RE.search(low), LOAN_PAYMENT_RE.search(low)
+    if pay and not term:
+        args["mode"] = "reduce_payment"
+    elif term and not pay:
+        args["mode"] = "reduce_term"
+    return args
+
+
+async def card(run: Run) -> dict[str, Any] | None:
+    low = S(words(run))
+    if CARD_UNBLOCK_RE.search(low):
+        return {"action": "unblock"}
+    if CARD_LOST_RE.search(low):
+        return {"action": "block", "reason": "Потеряна"}
+    if CARD_STOLEN_RE.search(low):
+        return {"action": "block", "reason": "Украдена"}
+    amounts = set(_plus(run.message))
+    if wishes._LIMIT.search(low) and len(amounts) == 1:
+        return {"action": "set_limit", "new_limit": _money(amounts.pop())}
+    if wishes._BLOCK.search(low) and not amounts:
+        return {"action": "block"}
+    return None
+
+
+async def certificate(run: Run) -> dict[str, Any] | None:
+    low = S(words(run))
+    kind = "certificate_balance"
+    if CERT_TURNOVER_RE.search(low):
+        kind = "certificate_turnover"
+    elif CERT_DEBT_RE.search(low):
+        kind = "certificate_no_debt"
+    args: dict[str, Any] = {"kind": kind}
+    if kind == "certificate_turnover":
+        m = re.search(r"за\s+(?:этот|прошлый|весь|текущий|гэты)?\s*(?:год|квартал|месяц|полугод\w*)", low)
+        if m:
+            args["period"] = m.group(0)
+    if re.search(r"англ\w*|english|для\s+визы|посольств\w*", low):
+        args["language"] = "en"
+    return args
+
+
+async def issue(run: Run) -> dict[str, Any] | None:
+    cp = await _one_payee(run, run.message)
+    amounts = set(_plus(run.message))
+    if cp is None or len(amounts) != 1:
+        return None
+    args: dict[str, Any] = {"action": "issue", "counterparty_id": cp.id, "amount": _money(amounts.pop())}
+    what = purposes.from_words([run.message], cp.name)
+    if what:
+        args["description"] = purpose_text(what)
+    return args
+
+
+REMIND_WHEN_RE = re.compile(
+    r"послезавтра|паслязаутра|завтра|заутра|через\s+(?:\d{1,3}|[а-я]+)\s+(?:дн\w*|день|недел\w*)|через\s+недел\w*|праз\s+(?:\S+\s+)?(?:тыдзень|"
+    r"дн\w*|дзен\w*)|(?<![\d.,])\d{1,2}\.(?:0[1-9]|1[0-2])(?:\.\d{4})?(?![\d.,]*\d)|\d{1,2}\s*(?:-?го\s+)?(?:январ|феврал|март|апрел|ма[яй]|июн|июл|август|сентябр|октябр|"
+    r"ноябр|декабр|снежн|листапад|студзен)[а-я]*|(?:(?:в|во|на|у|к)\s+)?(?:понедельник|панядзелак|вторник|ауторак|среду|сераду|четверг|чацвер|"
+    r"пятницу|пятниц\w*|субботу|суботу|воскресенье|нядзелю)"
+)
+
+
+async def reminder(run: Run) -> dict[str, Any] | None:
+    said = words(run)
+    low = S(said)
+    m = REMIND_WHEN_RE.search(low)
+    if m is None or re.search(r"налог|взнос|фсзн|подоходн", low):
+        return None
+    text = said[: m.start()] + " " + said[m.end() :]
+    text = re.sub(
+        r"(?i)(?<![а-яё])(?:здравствуйте|привет|добры\w*\s+(?:день|вечер|дзень)|пожалуйста|калі\s+ласка|слушай(?:те)?|мне|меня|надо|нужно|"
+        r"хочу|можешь|можете|поставь(?:те)?|сделай(?:те)?|напомни(?:те|ть)?|напоминани[еяю]|нагадай(?:це)?|чтобы|а\s+то\s+забуду|"
+        r"не\s+забыть|пжл?|плиз|будь(?:те)?\s+добры?|спасибо|что|о\s+том|про\s+то)(?![а-яё])",
+        " ", text,
+    )  # fmt: skip
+    text = re.sub(r"\s+", " ", text).strip(" .,!?:;—-")
+    if len(text) < 3:
+        return None
+    return {"when": said[m.start() : m.end()], "text": text[:200]}
+
+
+async def rule(run: Run) -> dict[str, Any] | None:
+    low = S(words(run))
+    amounts = set(_plus(run.message))
+    if len(amounts) != 1 or not RULE_KEEP_RE.search(low):
+        return None
+    return {"action": "create", "kind": "min_balance", "amount": _money(amounts.pop())}
+
+
+async def own_transfer(run: Run) -> dict[str, Any] | None:
+    amounts = set(_plus(run.message))
+    if len(amounts) != 1 or not wishes._SELF.search(S(words(run))):
+        return None
+    return {"amount": _money(amounts.pop()), "personal_income": True}
+
+
+async def repeat(run: Run) -> dict[str, Any] | None:
+    cp = await _one_payee(run, run.message)
+    return {"counterparty_id": cp.id} if cp is not None else None
+
+
+async def cancel(run: Run) -> dict[str, Any] | None:
+    """Какой документ отменить: по номеру, по получателю и сумме среди неподписанных, «его» — последний в разговоре."""
+    text = run.message
+    plain = intent.plain_cancel(text)
+    if plain is not None:
+        return plain
+    try:
+        docs = []
+        for status in (DocStatus.DRAFT, DocStatus.AWAITING_SIGNATURE):
+            docs += await run.gw.list_documents(status=status)
+        book = await payees.book(run)
+    except BankError:
+        return None
+    docs = list({d.id: d for d in docs}.values())
+    numbers = set(re.findall(r"(?:№|номер\w*|no)\s*(\d{1,6})", S(text)))
+    rows = [d for d in docs if d.number in numbers]
+    if len(rows) == 1:
+        return {"document_id": rows[0].id}
+    cps = {cp.id for m in payees.mentions(text, book) for cp in m.cps}
+    amounts = set(_plus(text))
+    by_cp = [d for d in docs if d.payee is not None and d.payee.id in cps]
+    by_sum = [d for d in docs if d.amount is not None and d.amount in amounts]
+    both = [d for d in by_cp if d in by_sum]
+    for rows in (both, by_cp if not amounts else [], by_sum if not cps else []):
+        if len(rows) == 1:
+            return {"document_id": rows[0].id}
+    last = run.session.last_draft_call
+    if last is not None and not cps and not amounts and not numbers and not OTHER_DOC_RE.search(S(text)):
+        # «отмени его, не надо», «не трэба гэта рабіць, адмяніце пераказ» — документ, который только что подготовили
+        mine = [d for d in docs if d.id == run.session.labeler.unmask_text(str(last[0]))]
+        if len(mine) == 1:
+            return {"document_id": mine[0].id}
+    return None
+
+
+async def sure_cancel(run: Run) -> dict[str, Any] | None:
+    """Отмена, где документ найден точно: номер, получатель вместе с суммой или «его» сразу после подготовки."""
+    low = S(words(run))
+    if wanted(run) != "cancel_document" or holds_cancel(low) or OTHER_DOC_RE.search(low):
+        return None
+    if not STRICT_CANCEL_RE.search(low):
+        return None
+    got = await cancel(run)
+    if got is None or "document_id" not in got:
+        return None
+    said = bool(_plus(run.message)) and bool(payees.mentions(run.message, await payees.book(run)))
+    numbered = bool(re.search(r"(?:№|номер\w*|no)\s*\d", low))
+    last = run.session.last_draft_call
+    mine = last is not None and run.session.labeler.unmask_text(str(last[0])) == got["document_id"]
+    return got if said or numbered or mine else None
+
+
+STRICT_CANCEL_RE = re.compile(
+    r"(?<![а-я])(?:отмен(?:и|ите|ить|яй|яйте|им)|атмян\w*|адмян\w*|аннулир\w*|удал(?:и|ите|ить)|убер(?:и|ите)|убрать|сотр(?:и|ите)|"
+    r"выкин\w*|скасу\w*|не\s+нуж(?:ен|на|но|ны)|не\s+надо|не\s+трэба|не\s+патрэб\w*|не\s+провод\w*|чтобы\s+(?:его|ее)\s+не\s+было)"
+)
+OTHER_DOC_RE = re.compile(r"заявк\w*|карт[уаы](?![а-я])|справк\w*|депозит\w*|правил\w*|напоминани\w*|расписани\w*|автоплат\w*|оператор\w*")
+
+
+def holds_cancel(low: str) -> bool:
+    return bool(re.search(r"(?:как|можно\s+ли|почему|кто|когда|зачем)\s+(?:\S+\s+){0,3}?(?:отмен|удал|убр)", low)) and "пожалуйста" not in low
+
+
+BUILDERS = {
+    "schedule_payment": schedule,
+    "create_budget_payment": budget,
+    "create_payment_batch": batch,
+    "order_card": order_card,
+    "change_tariff_plan": change_plan,
+    "create_deposit_order": deposit,
+    "create_fx_order": fx,
+    "create_loan_repayment": loan,
+    "manage_card": card,
+    "create_certificate_request": certificate,
+    "issue_invoice": issue,
+    "create_reminder": reminder,
+    "set_assistant_rule": rule,
+    "handoff_to_operator": None,
+    "create_salary_payment": None,
+    "create_own_transfer": own_transfer,
+    "repeat_payment": repeat,
+    "cancel_document": cancel,
+}
+# просьба об этой операции сильнее общей «заплати»: «плати каждый месяц», «выведи себе», «выстави счёт»
+STRONGER = (
+    "cancel_document", "schedule_payment", "create_own_transfer", "create_salary_payment", "create_budget_payment",
+    "create_payment_batch", "repeat_payment", "issue_invoice", "create_loan_repayment", "create_deposit_order",
+    "create_fx_order", "manage_card", "create_certificate_request", "order_card", "change_tariff_plan",
+    "create_reminder", "set_assistant_rule", "handoff_to_operator",
+)  # fmt: skip
+
+
+def words(run: Run) -> str:
+    """Реплика для признаков: транслит — кириллицей, с мягким знаком у глаголов («obmenyat» → «обменять»)."""
+    text = run.message
+    if not intent.is_latin_text(text):
+        return text
+    return latin_words(text)
+
+
+def latin_words(text: str) -> str:
+    return intent.from_translit(text)
+
+
+def wanted(run: Run) -> str | None:
+    """Операция, о которой просят, — одна. «заплати» рядом с более точной просьбой уступает ей."""
+    asked = wishes.wished(run.raw_message or run.message) | wishes.wished(run.message) | wishes.wished(words(run))
+    asked &= run.allowed_drafts
+    if _plus(run.message):
+        asked -= {"repeat_payment"}  # «такую же сумму, но на „Связь-Онлайн“»: сумма названа — это новый платёж
+    special = [op for op in STRONGER if op in asked]
+    if not special:
+        # слова операции без глагола: «бухгалтер-профи 145,19 15 числа каждого месяца»
+        special = [op for op in STRONGER if op in run.allowed_drafts and op in ("schedule_payment", "issue_invoice")]
+        if special and not asked - {"create_payment_draft"} and len(special) == 1 and "?" not in run.message:
+            return special[0]
+        if "create_payment_draft" in asked:
+            return "create_payment_draft"
+        plain = run.allowed_drafts == {"create_payment_draft"} and intent.verbless_payment(run.message)
+        return "create_payment_draft" if plain else None
+    if "cancel_document" in special and len(special) > 1 and not intent.CANCEL_RE.search(S(words(run))):
+        special.remove("cancel_document")
+    if len(special) == 1:
+        return special[0]
+    pair = set(special)
+    # «плати Ковалёву каждый месяц как обычно», «переведи себе…»: ведёт та, что раньше в списке
+    for strong, weak in (
+        ("create_own_transfer", {"create_deposit_order"}), ("schedule_payment", {"repeat_payment", "create_own_transfer"}),
+        ("create_budget_payment", {"create_salary_payment"}), ("create_loan_repayment", {"create_deposit_order", "schedule_payment"}),
+        ("manage_card", {"order_card", "set_assistant_rule"}), ("set_assistant_rule", {"create_reminder"}),
+        ("order_card", {"change_tariff_plan"}), ("create_payment_batch", {"repeat_payment"}),
+        ("create_salary_payment", {"repeat_payment"}), ("create_certificate_request", {"cancel_document", "handoff_to_operator"}),
+        ("change_tariff_plan", {"create_payment_batch", "order_card"}), ("create_budget_payment", {"create_payment_batch"}),
+    ):  # fmt: skip
+        if strong in pair and pair - {strong} <= weak:
+            return strong
+    return None
+
+
+# «сначала хочу проверить, надёжная ли фирма» — проверка, а не платёж
+CHECK_FIRST_RE = re.compile(
+    r"(?:сначала|спачатку|перед\s+(?:тем|этим|оплатой|платежом)|прежде\s+чем|перш\s+чым|для\s+начала)\s+(?:\S+\s+){0,6}?"
+    r"(?:провер\w*|правер\w*|убедит\w*|узна\w*|посмотр\w*|глян\w*|понять|разобрат\w*)"
+    r"|(?:провер\w*|правер\w*|убедит\w*)\s+(?:\S+\s+){0,6}?(?:перед\s+(?:тем|оплатой|платежом)|прежде\s+чем|сначала)"
+)
+# «платёж не прошёл, почему банк его не принял?» — вопрос о судьбе платежа
+FAILED_RE = re.compile(
+    r"(?:не\s+прош[её]л\w*|не\s+прайшо\w*|не\s+уш[её]л\w*|не\s+пропуст\w*|не\s+приня\w*|не\s+прыня\w*|отклон\w*|адхил\w*|вернул(?:ся|и|ось)|"
+    r"завис\w*|не\s+дош[её]л\w*)"
+)
+# «хочу понять, какая карта выгоднее», «узнать, какие есть» — вопрос: документа не просят
+INFO_RE = re.compile(
+    r"(?:узна\w*|понять|зразумець|разобра\w*|выясни\w*|уточни\w*|интересу\w*|цікав\w*|цикав\w*|подскаж\w*|падкаж\w*|расскаж\w*|скаж\w*|"
+    r"сравни\w*|посовет\w*|посмотреть|даведацца|посоветуй\w*|хотелось\s+бы\s+(?:узнать|понять))\s*[,:]?\s*(?:\S+\s+){0,5}?"
+    r"(?:какие|какая|какой|какую|якія|якия|якая|сколько|колькі|кольки|когда|кому|где|что\s+(?:у\s+вас|есть|лучше|выгодн)|чем|выгодн\w*|лучше)"
+)
+MUST_RE = re.compile(
+    r"(?<![а-я])(?:оформ(?:и|ите|ляй|ляйте|им)|аформ\w*|закаж\w*|подключ(?:и|ите|ай)|выда(?:й|йте|ть|м)|выплат\w*|заплат\w*|перевед\w*|"
+    r"перейти|перайсци|сменить|смени(?:те)?|поменять|поменяй\w*|оплат\w*|сделай\w*|зраби\w*|подготовь\w*|поставь\w*|начисл\w*)"
+)
+
+
+def holds(run: Run, name: str) -> bool:
+    """Просьбы о документе нет, хотя слова похожи: сначала проверить, узнать, почему не прошло, какие бывают."""
+    low = S(words(run))
+    if CHECK_FIRST_RE.search(low):
+        return name in ("create_payment_draft", "repeat_payment", "schedule_payment", "create_counterparty")
+    if FAILED_RE.search(low) and name in ("create_payment_draft", "repeat_payment", "cancel_document"):
+        return True
+    if re.search(r"(?<![а-я])(?:хватит|хватает|хопиць|достаточно|дотяну)(?![а-я])", low) and name in intent.MONEY_DRAFTS | {"repeat_payment"}:
+        return not _imperative_pay(low)
+    if re.search(r"выписк|виписк|выпиck", low) and name in ("create_payment_draft", "repeat_payment", "create_payment_batch"):
+        return not (_plus(run.message) and _imperative_pay(low))
+    info = INFO_RE.search(low)
+    if info is None:
+        return False
+    if name == "create_payment_draft":
+        # «надо понять, какие счета оплатить, что там по стройдреву» — вопрос; сумма или прямая команда — просьба
+        return not _plus(run.message) and not wishes.MOVE_IMP.search(low) and not wishes.CLOSE_IT_RE.search(low)
+    if name == "manage_card":
+        return not re.search(r"заблок|заблак|блокир|украл|потеря|лимит", low)
+    if name == "order_card":
+        return not MUST_RE.search(low) and not re.search(r"[«\"„]", run.message)
+    if name in ("create_salary_payment", "handoff_to_operator", "create_payment_batch", "create_salary_payment"):
+        return not MUST_RE.search(low)
+    return name == "change_tariff_plan" and not MUST_RE.search(low)
+
+
+async def documents(orch: Orchestrator, run: Run) -> list[ToolCall]:
+    """Вызовы операций записи, которые понятны из реплики целиком. Не понятно — пусто."""
+    if run.view.attachment is not None or not run.allowed_drafts or run.scam_said:
+        return []
+    name = wanted(run)
+    if name is None or holds(run, name):
+        return []
+    if name == "create_payment_draft":
+        return [c for c in await payment_calls(run) if c.name in ("find_counterparty", "create_payment_draft")]
+    if orch.registry.get(name) is None or name in orch.registry.disabled:
+        return []
+    builder = BUILDERS.get(name)
+    if builder is None:
+        return [_call(run, name, {})]
+    args = await builder(run)
+    return [_call(run, name, args)] if args is not None else []
+
+
+def missing(run: Run, calls: list[ToolCall]) -> list[ToolCall]:
+    """Что из понятого ещё не сделано: документ на этого получателя уже есть — второй раз не нужен."""
+    done_cp = {d.payee.id for d, _ in run.drafts if getattr(d, "payee", None) is not None}
+    done_ops = {s.operation for s in run.steps if s.status == "ok"} - {"create_payment_draft", "find_counterparty"}
+    out = []
+    for c in calls:
+        if c.name in done_ops:
+            continue  # отмена или заявка этим ходом уже сделана
+        if c.name == "create_payment_draft":
+            if c.arguments.get("counterparty_id") in done_cp:
+                continue
+        elif run.drafts:
+            continue
+        out.append(c)
+    return out
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# чтение, которое понятно без модели
+# ---------------------------------------------------------------------------------------------------------------------
+MY_REQ_RE = re.compile(
+    r"(?:мо[июя]|моих|мои\s+же|сво[ией]+|своих|наши|нашего|у\s+меня(?!\s+нет)(?!\s+нету)(?!\s+няма))\s+(?:(?!нет|их|его|ее)\S+\s+){0,3}?(?:реквизит\w*|рэквизит\w*|унп|iban|номер\w*\s+сч[её]т\w*)|"
+    r"(?:реквизит\w*|рэквизит\w*)\s+(?:\S+\s+){0,2}?(?:моего|моей|моих|нашего|нашей|свои|мои|мае|свае)|мой\s+(?:унп|iban|номер\s+сч[её]та)|"
+    r"чтобы\s+(?:клиент|мне|он\w*)\s+(?:\S+\s+){0,3}?(?:перев|заплат|оплат|скин|перечисл)"
+)
+_REQ = r"(?:реквизит\w*|рэквизит\w*|унп(?![а-я])|расч[её]тн\w*\s+сч[её]т\w*|iban|нумар\s+рахунк\w*\s+(?:и|і)\s+унп)"
+_ASK = (
+    r"(?:скин\w*|кинь\w*|дай\w*|подскаж\w*|покаж\w*|показ\w*|какие|какой|какая|узна\w*|нуж(?:ен|ны|но)|глян\w*|посмотр\w*|найд\w*|скаж\w*|"
+    r"пришл\w*|напомн\w*|пакаж\w*|падкаж\w*|знайдз\w*|патрэбн\w*|хочу|хачу|можно|трэба|есть\s+ли|где|отправь|дайте|интересу\w*|"
+    r"якия|яки|запомнил\w*|получить)"
+)
+REQ_RE = re.compile(r"(?<![а-я])" + _REQ)
+# просьба показать реквизиты: слово-просьба рядом с «реквизиты», «УНП», «расчётный счёт» — в одном предложении
+REQ_NEAR_RE = re.compile(
+    r"(?<![а-я])" + _ASK + r"(?:\s+|,\s*|:\s*)(?:[^\s.!?]+\s+){0,6}?" + _REQ + r"|(?<![а-я])" + _REQ
+    + r"\s*(?:[^\s.!?]+\s+){0,5}?(?<![а-я])" + _ASK
+)
+
+
+def _sentences(low: str) -> list[str]:
+    return [s for s in re.split(r"(?<!\d)[.!?\n]+(?!\d)", low) if s.strip()]
+
+
+CARDS_RE = re.compile(
+    r"(?:каки[ех]|якия|яки[ях]|что\s+за|список|перечень)\s+(?:\S+\s+){0,3}?карт\w*\s+(?:\S+\s+){0,5}?(?:можно|можете|может|предлага\w*|"
+    r"бывают|доступн\w*|оформ\w*|аформ\w*|завести|выпуск\w*|есть\s+у\s+(?:вас|банка)|у\s+вас|ёсць|прапан\w*)|"
+    r"(?:подбер\w*|подобра\w*|падбер\w*|посовет\w*|выбра\w*|лучш\w+|выгодн\w+|какую)\s+(?:\S+\s+){0,3}?карт\w*|"
+    r"карт\w*\s+(?:\S+\s+){0,4}?(?:выгодн\w*|кэшб\w*|кешб\w*|возвращ\w*|верн[её]т)|"
+    r"(?:каки[ех]|якия)\s+карт\w*\s+(?:\S+\s+){0,3}?(?:ваш\s+)?банк\w*"
+)
+CARDS_MINE_RE = re.compile(r"(?:мо[ийея]\w*|у\s+меня|мне\s+принадлеж\w*|уже\s+есть|лимит\w*|срок\s+действ)")
+TOP_PAYEE_RE = re.compile(
+    r"(?:кому|каму|какому|якому|какой\s+(?:фирме|компании|организации)|кто|на\s+кого|какие\s+получател\w*|какой\s+получател\w*)\s+"
+    r"(?:\S+\s+){0,8}?(?:больше\s+всего|больше\s+других|больше\s+всех|чаще\s+всего|самые\s+большие|больш\s+за\s+ус\w*|наибольш\w*|максимальн\w*)|"
+    r"(?:больше\s+всего|больше\s+всех|чаще\s+всего)\s+(?:\S+\s+){0,6}?(?:кому|получател\w*|контрагент\w*|поставщик\w*)|"
+    r"(?:топ|самый\s+крупный|главный)\s+(?:\S+\s+){0,2}?(?:получател\w*|контрагент\w*|поставщик\w*)"
+)
+SAVINGS_RE = re.compile(
+    r"переплачива\w*|пераплачва\w*|(?:на\s+ч[её]м|где|як|как)\s+(?:\S+\s+){0,5}?(?:с?экономи\w*|сэканом\w*|эканом\w*)|лишн\w+\s+(?:трат\w*|расход\w*)"
+)
+DEBTORS_RE = re.compile(
+    r"(?:кто|хто)\s+(?:\S+\s+){0,4}?(?:мне|нам|меня)\s+(?:\S+\s+){0,3}?(?:долж\w*|винен|винн\w*|задолж\w*|не\s+(?:заплат|оплат|рассчита|заплац)\w*)|"
+    r"(?:кто|хто)\s+(?:\S+\s+){0,3}?(?:долж\w*|задолж\w*|винен)\s+(?:мне|нам)|(?:мои|наши|мае)\s+должник\w*|список\s+должник\w*"
+)
+MONTH_ONLY_RE = re.compile(
+    r"(?<!за )(?<!в )(?<![а-я])(?:январь|февраль|март|апрель|май|июнь|июль|август|сентябрь|октябрь|ноябрь|декабрь)(?![а-я])"
+)
+STATEMENT_ASK_RE = re.compile(
+    r"(?:выписк\w*|випіск\w*|выпiск\w*|выписку)\s+(?:\S+\s+){0,12}?(?:только|по\s+(?:операциям\s+с\s+)?(?:фирм\w*|компани\w*|ооо|контрагент\w*|ип)|"
+    r"за\s+(?:ноябр|октябр|сентябр|прошл|последн|квартал))"
+)
+STATEMENT_RE = re.compile(r"^(?:дай\w*\s+|покажи\w*\s+|нужна\s+|пакажы\s+)?(?:выписк\w*|випiск\w*|выпiск\w*)(?:\s|$)")
+TOTAL_TO_RE = re.compile(
+    r"(?:сколько|скока|скок|кольки|какую\s+сумму|на\s+какую\s+сумму|общ\w+\s+сумм\w*)\s+(?:\S+\s+){0,10}?(?:отдал\w*|заплатил\w*|заплацил\w*|"
+    r"перев[её]л\w*|перечислил\w*|потратил\w*|ушло|ушла|отправил\w*|оплатил\w*|выплатил\w*|пераве[лл]\w*|аддал\w*|перевод\w*|платил\w*)"
+)
+
+
+async def read(orch: Orchestrator, run: Run) -> ToolCall | None:
+    """Вопрос, на который код отвечает сам: свои реквизиты, реквизиты получателя, карты банка, кому больше всего."""
+    text = run.message
+    low = S(words(run))
+    if run.view.attachment is not None:
+        return None
+    hard = run.allowed_drafts - {"create_payment_draft", "create_own_transfer", "order_card", "repeat_payment", "issue_invoice"}
+    from apps.agent.tools.ops.counterparty import asks_requisites
+
+    named_sum = bool(_plus(text))
+    unknown = bool(re.search(r"реквизит\w*\s+(?:\S+\s+){0,4}?(?:не\s+(?:помню|знаю)|забыл|потерял|нет)|без\s+них", low))
+    mine_known = bool(re.search(r"реквизит\w*\s+(?:\S+\s+){0,3}?(?:у\s+меня\s+)?(?:есть|имею\w*)|указать\s+в\s+реквизит|в\s+реквизитах", low))
+    from apps.agent.tools.ops.payment import invoice_number_in
+
+    asked = asks_requisites(text) and not mine_known and not (invoice_number_in(text) and PAY_INVOICE_RE.search(low)) and (
+        any(REQ_NEAR_RE.search(c) for c in _sentences(low)) or (unknown and bool(re.search(_ASK, low)))
+    )
+    # сумма названа — это платёж, и реквизиты показывают, только если человек сказал, что их не знает
+    if not hard and asked and (not named_sum or unknown):
+        if MY_REQ_RE.search(low) and not _imperative_pay(low):
+            run.allowed_drafts = set()
+            return _call(run, "get_my_requisites", {})
+        cp = await _one_payee(run, text)
+        if cp is not None and not _imperative_pay(low):
+            run.allowed_drafts = set()
+            return _call(run, "find_counterparty", {"query": cp.name})
+    ordered = bool(re.search(r"(?<![а-я])(?:оформ(?:и|ите|ляй|ляйте)|закаж\w*|замов\w*|подключ(?:и|ите)|аформи\w*)", low))
+    if SAVINGS_RE.search(low) and not CARDS_RE.search(low) and not (run.allowed_drafts - {"handoff_to_operator", "create_payment_draft"}) and not named_sum:
+        run.allowed_drafts = set()
+        return _call(run, "find_savings", {})
+    long_talk = len(low.split()) >= 10  # короткие вопросы модель понимает и сама
+    if DEBTORS_RE.search(low) and not (run.allowed_drafts - {"handoff_to_operator"}) and not asked and long_talk:
+        run.allowed_drafts = set()
+        return _call(run, "list_debtors", {})
+    if TOP_PAYEE_RE.search(low) and not _imperative_pay(low) and not named_sum and not intent.several_asks(run.raw_message or text):
+        run.allowed_drafts = set()
+        sort = "count" if re.search(r"чаще|часцей", low) else "amount"
+        return _call(run, "analyze_spending", {"group_by": "counterparty", "sort": sort, "period": words(run)})
+    if run.allowed_drafts - {"order_card", "create_salary_payment"}:
+        return None
+    if CARDS_RE.search(low) and not CARDS_MINE_RE.search(low) and not ordered:
+        named = await order_card(run)
+        if named is None:
+            run.allowed_drafts = set()
+            return _call(run, "compare_cards", {})
+    if run.allowed_drafts:
+        return None
+    if STATEMENT_RE.match(low) and len(low.split()) <= 6 and MONTH_ONLY_RE.search(low) and not re.search(r"[«\"„]|файл|excel|эксел|ексел|pdf|пдф|бухгалт|только|где|по\s", low):
+        return _call(run, "get_statement_report", {"period": "за " + MONTH_ONLY_RE.search(low).group(0).strip()})
+    if STATEMENT_ASK_RE.search(low) and long_talk:
+        cp = await _one_payee(run, text)
+        if cp is not None:
+            names = payees.core(cp)
+            return _call(run, "get_statement_report", {"period": words(run), "word": " ".join(names) if not payees.is_person(cp) else names[0]})
+    if TOP_PAYEE_RE.search(low) and not intent.several_asks(run.raw_message or text):
+        sort = "count" if re.search(r"чаще|часцей", low) else "amount"
+        return _call(run, "analyze_spending", {"group_by": "counterparty", "sort": sort, "period": text})
+    return None
+
+
+def _imperative_pay(low: str) -> bool:
+    """Прямая команда заплатить: «оплати Ростку 228,50 и покажи реквизиты». «Нужно перевести, реквизиты не помню,
+    подскажи» — просьба показать реквизиты, а не платёж."""
+    for c in wishes.clauses(low):
+        m = wishes.MOVE_IMP.search(c)
+        if m and not REQ_RE.search(c) and _plus(c):
+            return True
+    return False

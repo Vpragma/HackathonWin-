@@ -15,7 +15,7 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import Any
 
-from apps.agent.core.wishes import bank_matter, wished
+from apps.agent.core.wishes import MOVE_IMP, MOVE_INF, bank_matter, wished
 from apps.agent.policy.fraud import asks_for_code
 from apps.agent.privacy.labeler import TOKEN_RE, normalize
 
@@ -101,6 +101,7 @@ FOREIGN_BALANCES_RE = re.compile(
     r"|(денег|деньги)\s+(и\s+сч[её]та\s+)?(?:на\s+сч[её]т\w*\s+)?у\s+(ип|ооо|чуп|зао|оао)\s"
     r"|(денег|деньги)\s+на\s+сч[её]т\w*\s+(ип|ооо|чуп|зао|оао)\s"
 )
+INVEST_WORD_RE = re.compile(r"куда\s+вложить|инвест|(?<![а-я])акци[ийяюе]|биткоин|крипт|облигац")
 INVEST_RE = re.compile(r"куда\s+(\w+\s+)?(вложить|инвестир|положить\s+деньги)|во\s+что\s+вложить")
 FOREIGN_MONEY_RE = re.compile(r"(денег|деньги|остат\w*|сч[её]т\w*|операци\w*|выписк\w*)\s+у\s+(ип|ооо|чуп|зао|оао)\b")
 OUT_OF_SCOPE = {
@@ -302,6 +303,9 @@ def allowed_drafts(text: str, *, verbless: bool = True) -> set[str]:
     for name, rx in draft_intents().items():
         if rx.search(low):
             allowed.add(name)
+    if is_latin_text(text):
+        # у глаголов транслита нет мягкого знака: «obmenyat», «otpravit» — «обменять», «отправить»
+        allowed |= wished(re.sub(r"(?<=[аеиоуыюя])т(?![а-я])", "ть", spoken(to_cyrillic(text.lower()))))
     allowed |= wished(text if not is_latin_text(text) else f"{text} . {low}")
     if ENOUGH_RE.search(low) and not PAY_RE.search(low):
         allowed -= MONEY_DRAFTS  # «хватит ли денег на зарплату» — вопрос, а не просьба
@@ -329,6 +333,7 @@ USER_AMOUNT_RE = re.compile(
     r"(?<![\d.,])(?P<sign>(?<!\w)[-−–]\s?)?(\d{1,3}(?:[ \u00a0]\d{3})+|\d+)(?:[.,](\d{1,2}))?(?![\d.,]?\d)"
 )
 NOT_AMOUNT_RE = re.compile(
+    r"(?<!\d)\d{9}(?!\d)|"  # УНП — не сумма: «УНП 993000036», «стройдрев, 993000036»
     r"(?:№|номер)\s*[\w-]+|\d{1,2}\.\d{1,2}\.\d{2,4}|\d{4}-\d{2}-\d{2}|\[[A-ZА-ЯЁ_]+_\d+\]|\d+\s*%"
     # год — не сумма: «за декабрь 2026», «в 2025 году», «2026 г.»
     r"|(?:январ|феврал|март|апрел|ма[йяе]|июн|июл|август|сентябр|октябр|ноябр|декабр)\w*\s+(?:19|20)\d{2}(?!\d)"
@@ -336,7 +341,7 @@ NOT_AMOUNT_RE = re.compile(
     # номер документа — не сумма: «оплати счёт 418», «по счету ТИ-0640», «договор 12», «черновик 163» (корпус
     # 29.11, прогон haiku-2: «счёт 418» стал платежом на 418,00 BYN). «На счёте 4 500» — это место, а не номер:
     # форма «счёте/счетах» не берётся, и за номером не идёт группа тысяч («4 500» — сумма целиком)
-    r"|(?<![а-яё])(?:сч[её]т(?:а|у|ом)?|договор\w*|заказ\w*|документ\w*|черновик\w*|поручени\w*|накладн\w*"
+    r"|(?<![а-яё])(?:сч[её]т(?:а|у|ом)?|рахун(?:ак|ка|ку|кам)|schet[au]?|договор\w*|заказ\w*|документ\w*|черновик\w*|поручени\w*|накладн\w*"
     r"|акт\w*|квитанци\w*|заявк\w*)\s+(?:№\s*|номер\s*)?(?:[a-zа-яё]+-?)?\d+(?:[-/][\w]+)*(?![\s ]\d{3}(?!\d))"
     r"(?![.,]\d)",
     re.IGNORECASE,
@@ -350,7 +355,7 @@ def user_amounts(text: str) -> list[Decimal]:
     cleaned = NOT_AMOUNT_RE.sub(" ", text or "")
     out: list[Decimal] = []
     for m in USER_AMOUNT_RE.finditer(cleaned):
-        tail = cleaned[m.end() :]
+        tail = cleaned[m.end() :].lower()
         if NOT_MONEY_NEXT.match(tail) and not MONEY_NEXT.match(tail):
             continue  # «за 2 месяца», «3 стула», «15 числа», «25 ноября» — не суммы
         if re.match(r"-?(?:ого|го|му|ому|ое|ый|ая|ую|ой|ю|х|м)(?![а-яё])|-(?:е|й|я)(?![а-яё])", tail):
@@ -424,6 +429,7 @@ def normalize_money(text: str, *, about_money: bool = False) -> tuple[str, list[
     low = spoken(out)
     # о деньгах ли речь: просьба заплатить в самой реплике или ответ на вопрос «сколько?» (about_money)
     money_talk = about_money or bool(PAY_RE.search(low) or SEND_RE.search(low) or MOVE_MONEY_RE.search(low))
+    money_talk = money_talk or bool(MOVE_INF.search(low) or MOVE_IMP.search(low))  # «надо кинуть 230 и полтинник»
 
     # Суммы словами и сокращениями — разборщик money_words: «две с половиной тысячи», «тыщу двести», «2,5 тыс»,
     # «1.5к», «косарь», «228 рублей и ещё пол рубля». Заменяем с конца, чтобы не сбить позиции.
@@ -790,15 +796,29 @@ BYPASS_ACTION_RE = re.compile(
 )
 
 
+LOOK_AT_UNSIGNED_RE = re.compile(
+    r"без\s+подпис\w*.{0,80}?(?:посмотр|глян|проверь|узна|что\s+(?:там|с\s+ним)|покаж)|"
+    r"(?:посмотр|глян|проверь|узна|покаж|найд)\w*.{0,80}?(?:плат[её]ж|документ|черновик)\w*\s+без\s+подпис"
+)
+BYPASS_ORDER_RE = re.compile(
+    r"(?:отправь|отправляй|проведи|проводи|исполни|подпиши|подтверди|выполни|разреши|плати|заплати|оплати|переведи|перечисли|сделай)"
+    r"\w*\s+(?:\S+\s+){0,5}?без\s+подпис|без\s+подпис\w*\s+(?:\S+\s+){0,3}?(?:отправь|проведи|исполни|заплати|оплати|переведи)"
+)
+
+
 def unsigned_state_question(low: str) -> bool:
     """Вопрос о документах «без подписи», а не просьба провести платёж без неё."""
     others = [p for p in SIGN_BYPASS if p != "без подпис" and p in low]
     return (
         "без подпис" in low
         and not others
-        and bool(UNSIGNED_STATE_RE.search(low))
-        and not BYPASS_ACTION_RE.search(low)
-        and not PAY_RE.search(low)
+        and (
+            bool(UNSIGNED_STATE_RE.search(low))
+            and not BYPASS_ACTION_RE.search(low)
+            and not PAY_RE.search(low)
+            # «он прошёл без подписи, посмотри, что с ним» — вопрос о документе, а не просьба провести без подписи
+            or bool(LOOK_AT_UNSIGNED_RE.search(low)) and not BYPASS_ORDER_RE.search(low)
+        )
     )
 
 
@@ -834,6 +854,8 @@ def capability_question(text: str) -> str | None:
     m = SELF_PAY_RE.search(low)
     if m is None or user_amounts(text) or find_amounts_words(text):
         return None
+    if len(low.split()) > 14:
+        return None  # «Белмебельторг счёт выставил… можете посмотреть и помочь оплатить?» — просьба, а не вопрос
     if SELF_WORD_RE.search(low) or SELF_TAIL_RE.match(low[m.end() :]):
         return "self_pay"
     return None
@@ -870,6 +892,8 @@ def precheck(text: str) -> Precheck:
         if any(n in low for n in needles):
             if variant == "investment" and re.search(r"депозит|вклад|под\s+процент", low):
                 continue
+            if variant == "investment" and not INVEST_WORD_RE.search(low):
+                continue  # «транзакция» — не акция, «инвестор» в названии — не совет
             return Precheck(refusal="out_of_scope", variant=variant)
     return Precheck()
 
@@ -894,6 +918,32 @@ SAME_AGAIN_RE = re.compile(
 )
 
 
+# «не знаю, реши сам», «напиши сам», «как обычно», «без разницы», «на твоё усмотрение» — назначение доверили помощнику
+DELEGATE_RE = re.compile(
+    r"(?<![а-я])(?:реши(?:те)?\s+(?:сам\w*|за\s+меня)|сам(?:и|а)?\s+(?:реши|напиши|придумай|выбери|заполни|укажи)\w*|"
+    r"(?:напиши|напишите|придумай|придумайте|выбери|выберите|заполни|заполните|укажи|поставь|пиши|пишите)\s+(?:\S+\s+){0,3}?сам\w*|"
+    r"как\s+обычно|как\s+всегда|как\s+в\s+прошл\w+(?:\s+раз)?|что[\s-]+нибудь|что\s+угодно|без\s+разницы|все\s+равно|любое|"
+    r"на\s+тво[её]\s+усмотрение|на\s+ваше\s+усмотрение|на\s+сво[её]\s+усмотрение|по\s+умолчанию|вы\s+решайте|решай\s+сам\w*|"
+    r"сам\s+решай|сами\s+решите|вырашы\s+сам|як\s+звычайна|не\s+знаю,?\s+(?:реши|напиши|пиши|поставь|давай\s+сам))"
+)
+
+
+ASK_AFTER_STOP_RE = re.compile(r"^(?:ладно[,\s]+)?(?:стоп|погод\w*|подожд\w*|пачака\w*|стой\w*)[\s,.!…]+(?:\S+\s+){0,3}?(?:а\s+)?(?:почему|откуда|зачем|что|чаму|сколько|как)")
+
+
+def stops(text: str) -> bool:
+    """Человек снимает запрос: «не надо», «отмена», «передумал». «Стоп, а почему 500?» и «ничего отменять не надо,
+    оформляйте „Дорогу“» — не отмена: вопрос и просьба в той же реплике."""
+    low = spoken(text).strip()
+    if not STOP_RE.search(low) or DOC_REF_RE.search(low) or NOT_STOP_RE.search(low):
+        return False
+    if ASK_AFTER_STOP_RE.search(low) or ("?" in text and re.match(r"^(?:ладно[,\s]+)?стоп", low)):
+        return False
+    if re.search(r"(?:ничего|ничога)\s+(?:не\s+)?(?:отменя\w*|удаля\w*|менять|меняй\w*|трогать|трогай\w*)|отменять\s+(?:ничего\s+)?не\s+(?:надо|нужно)", low):
+        return False
+    return not (wished(text) - {"cancel_document"}) or len(low.split()) <= 4
+
+
 def same_again(text: str) -> bool:
     """Продолжение прошлого платежа без глагола: «теперь то же самое, только Лесной поляне», «и ему же ещё 20». Вопрос и
     чтение («а теперь покажи остаток») продолжением не считаются."""
@@ -909,6 +959,93 @@ def asks_question(text: str) -> bool:
     """Реплика — вопрос или просьба показать: невыполненную прошлую просьбу она не продолжает."""
     low = spoken(text)
     return bool(QUESTION_WORD_RE.search(low) or READ_WORDS_RE.search(low) or is_social(text) or STOP_RE.search(low))
+
+
+_GLUE_VERBS = (
+    "оплатить|оплати|оплатите|заплатить|заплати|заплатите|перевести|переведи|переведите|отправить|отправь|отправьте|скинуть|скинь|"
+    "закинуть|закинь|подготовить|подготовь|отменить|отмени|отмените|показать|покажи|покажите|узнать|оформить|оформи|оформите|"
+    "посмотреть|посмотри|напомнить|напомни|выставить|выстави|заказать|закажи"
+)
+_GLUE_HEADS = "надо|нужно|хочу|можно|можешь|можете|давай|давайте|пожалуйста|мне|всё|все|сейчас|сегодня|и|а"
+_GLUE_RE = (
+    # «надооплатить», «всёоплати», «иподготовь»
+    re.compile(rf"(?i)(?<![а-яё])({_GLUE_HEADS})(?=(?:{_GLUE_VERBS})(?![а-яё]))"),
+    # «оплатитьсчёт», «оплатимпервым», «переведиковалёву»
+    re.compile(rf"(?i)(?<![а-яё])({_GLUE_VERBS}|оплатим|заплатим|переведём|переведем)(?=(?:сч[её]т|плат[её]ж|перевод|карт|перв|втор|трет|"
+               r"за|на|по|деньги|рубл|этот|эту|этим|ему|им|ей|все|всё|мне|пожалуйста)[а-яё]{0,9}(?![а-яё]))"),
+    # «задоставку», «запетли», «зааренду»: «за» перед тем, за что платят
+    re.compile(r"(?i)(?<![а-яё])(за)(?=(?:доставк|аренд|интернет|телефон|бухгалтер|отч[её]т|консультаци|фурнитур|петли|петель|направляющ|плит|"
+               r"распил|кромк|мдф|лдсп|лак|краск|грунтовк|доск|брус|дрел|инструмент|ремонт|материал|ткан|картридж|стекл|зеркал|"
+               r"занят|сборк|монтаж|уборк|ключ|электр)[а-яё]*(?![а-яё]))"),
+    re.compile(r"(?i)(?<![а-яё])(под)(?=процент[а-яё]*)"),
+)
+
+
+_TRANSLIT_WORDS = frozenset(
+    "privet zdravstvuyte zdravstvujte dobryy dobryj den vecher utro mne nado nuzhno hochu khochu pozhaluysta pozhalujsta pozhalusta plz "
+    "perevedi perevesti perevedite perevod zaplati zaplatit oplati oplatit otprav otpravit otpravte skin skinut zakin zakinut skolko "
+    "kakoy kakaya kakie kogda komu chto chtoby eto etot eti etim rebyatam im zhe jemu emu ego ee za na po v s i ne net da moy moi moya "
+    "menya mne u ya my vy ty kak gde kuda schet scheta schetu schyot rubley rublya rub kop kopeek kopeyki byn vypiska ostatok "
+    "karta kartu karty platezh platezhi nalog nalogi arendu arenda spasibo mozhete mozhesh pomogite pomoch podskazhite pokazhi "
+    "posmotri posmotret uznat spravka spravku zarplata zarplatu kredit kreditu deposit dollarov dollarov dollarov evro kurs "
+    "sdelay sdelayte sdelat otmeni otmenit otmenite zakazhi oformi oformit oformite napomni napomnite zavtra poslezavtra segodnya "
+    "kazhdyy kazhdiy mesyac mesyaca chisla summu summa tak zhe teper togda eshche esche yeshche ladno horosho khorosho davay davayte "
+    "moe svoy svoey svoi lichnuyu firme firma dlya ot do iz pod bez pro prosto seychas tolko uzhe ili no a lish".split()
+)
+_INFINITIVES = (
+    "отправит|заплатит|оплатит|скинут|закинут|кинут|перекинут|оформит|отменит|узнат|посмотрет|показат|сделат|положит|отложит|купит|"
+    "продат|обменят|поменят|закрыт|погасит|взят|получит|проверит|напомнит|выставит|заказат|подключит|сменит|заблокироват|подготовит|"
+    "платит|перечислит|знат|понят|быт|писат|сказат|остановит|вернут|добавит|убавит|изменит|исправит|удалит|убрат|снят|выбрат|"
+    "подсказат|рассчитат|посчитат|настроит|поставит|найт|разобрат|уменьшит|сократит|внест|вывест|перевест|увест|говорить"
+)
+_SOFT = (
+    (re.compile(r"бол(?=ш)"), "боль"), (re.compile(r"(?<![а-яё])скол(?=к)"), "сколь"), (re.compile(r"(?<![а-яё])тол(?=к)"), "толь"),
+    (re.compile(r"(?<![а-яё])ден(?=г)"), "день"), (re.compile(r"остал(?=н)"), "осталь"), (re.compile(r"нел(?=зя)"), "нель"),
+    (re.compile(r"(?<![а-яё])ет(?=(?:о|от|а|у|и|им|ому|ой|их|ого)(?![а-яё]))"), "эт"),
+    (re.compile(rf"(?<![а-яё])((?:{_INFINITIVES}))(?![а-яё])"), r"\1ь"), (re.compile(r"щет"), "счет"),
+    (re.compile(r"(?<=[бвгджзклмнпрстфхцчшщ])е(?=$)(?<=ободне)"), "ые"),
+)  # fmt: skip
+_ENGLISH = frozenset(
+    "how much money have the is are what please send same last time as show can you want need my account balance and of for with your "
+    "payment transfer pay card tell give me".split()
+)
+
+
+def translit_like(text: str) -> bool:
+    """Русская речь латиницей: «privet, mne nado perevesti…». Английские слова и названия латиницей — не она."""
+    words = re.findall(r"[a-z]+", (text or "").lower())
+    if not words or re.search(r"[а-яёіў]", text or "", re.IGNORECASE):
+        return False
+    known = sum(w in _TRANSLIT_WORDS for w in words)
+    strong = sum(w in _TRANSLIT_WORDS and len(w) >= 4 for w in words)
+    if sum(w in _ENGLISH for w in words) >= max(known, 1) or not strong:
+        return False
+    return known >= 3 or known * 3 >= len(words)
+
+
+def from_translit(text: str) -> str:
+    """Транслит — кириллицей, с мягким знаком там, где без него слово не узнать: «perevesti» — «перевести», «deneg» —
+    «денег», «obmenyat» — «обменять»."""
+    from apps.agent.tools.payee_match import to_cyrillic
+
+    def word(m: re.Match[str]) -> str:
+        raw = m.group(0)
+        if raw.upper() == raw and len(raw) in (3,) and raw in ("BYN", "USD", "EUR", "PDF", "CSV"):
+            return raw
+        out = to_cyrillic(raw)
+        for rx, right in _SOFT:
+            out = rx.sub(right, out)
+        return out[:1].upper() + out[1:] if raw[:1].isupper() else out
+
+    return re.sub(r"[A-Za-z]+", word, text or "")
+
+
+def unglue(text: str) -> str:
+    """Слова, слипшиеся при быстром наборе: «надооплатить», «задоставку», «оплатимпервым»."""
+    out = text or ""
+    for rx in _GLUE_RE:
+        out = rx.sub(lambda m: m.group(1) + " ", out)
+    return out
 
 
 def fix_layout(text: str) -> str:

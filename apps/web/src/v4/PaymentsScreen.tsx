@@ -11,13 +11,14 @@ import { useShell } from "../shell/ShellContext";
 import { t } from "../texts";
 
 /** Плитки быстрых платежей: каждая открывает разговор с начатой фразой — готовит помощник, подписываете вы. */
-type QuickKey = "requisites" | "invoice" | "self" | "budget" | "salary";
+type QuickKey = "requisites" | "invoice" | "repeat" | "self" | "budget" | "salary";
 const QUICK: { key: QuickKey; icon: IconName; tone: string }[] = [
   { key: "requisites", icon: "documents", tone: "suppliers" },
   { key: "invoice", icon: "camera", tone: "rent" },
+  { key: "repeat", icon: "clock", tone: "suppliers" },
   { key: "self", icon: "transfer", tone: "groceries" },
-  { key: "budget", icon: "shield", tone: "taxes" },
-  { key: "salary", icon: "statement", tone: "salary" },
+  { key: "budget", icon: "cat-taxes", tone: "taxes" },
+  { key: "salary", icon: "cat-salary", tone: "salary" },
 ];
 
 /**

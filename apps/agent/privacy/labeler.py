@@ -195,8 +195,9 @@ class Labeler:
             return kind, value.lower()
         return kind, value
 
-    def label(self, kind: str, value: str) -> str:
-        """Метка для значения. Одно значение — одна метка на всю сессию."""
+    def label(self, kind: str, value: str, *, as_name: bool = True) -> str:
+        """Метка для значения. Одно значение — одна метка на всю сессию. `as_name` — запомнить слова имени, чтобы узнавать
+        его в других падежах; для отдельного слова реплики («савицкому») это не имя."""
         value = strip_invisible(value).strip()
         key = self._key(kind, value)
         found = self._by_value.get(key)
@@ -210,7 +211,7 @@ class Labeler:
             label = f"[{prefix}_{self._counters[prefix]}]"
         self._by_value[key] = label
         self._by_label.setdefault(label, compact_iban(value) if kind == "iban" else value)
-        if kind in NAME_KINDS:
+        if kind in NAME_KINDS and as_name:
             self._add_name(value, label)
         return label
 
@@ -245,6 +246,34 @@ class Labeler:
 
     # --- текст ----------------------------------------------------------------------------------------
 
+    def _shared_keywords(self) -> dict[str, list[str]]:
+        """Слова, общие у нескольких имён: «Савицкий» и «Петрович» у однофамильцев-братьев. Шаблон слова → метки."""
+        labels: dict[str, list[str]] = {}
+        for pattern, label, weight in self._name_patterns:
+            if weight < 1000 and label not in labels.setdefault(pattern.pattern, []):
+                labels[pattern.pattern].append(label)
+        return {p: ls for p, ls in labels.items() if len(ls) > 1}
+
+    def _shared_names(self, text: str, shared: dict[str, list[str]]) -> str:
+        """Общее слово рядом с меткой («Савицкому [КОНТРАГЕНТ_2]» — имя уже выбрало человека) — та же метка. Без неё
+        слово получает свою метку: кого из однофамильцев имели в виду, решает не обезличивание, а вопрос человеку."""
+        if not shared:
+            return text
+        for _ in range(2):
+            for source, labels in shared.items():
+                word = re.compile(source, re.IGNORECASE)
+                for label in labels:
+                    tag = re.escape(label)
+                    text = re.sub(rf"(?i)(?:{source})[ \t\xa0]+{tag}", label, text)
+                    text = re.sub(rf"(?i){tag}[ \t\xa0]+(?:{source})", label, text)
+                    text = LABEL_RUN_RE.sub(r"\1", text)
+                del word
+        for source in shared:
+            text = re.sub(
+                source, lambda m: self.label("counterparty", m.group(0), as_name=False), text, flags=re.IGNORECASE
+            )
+        return LABEL_RUN_RE.sub(r"\1", text)
+
     def _fuzzy_names(self, text: str) -> str:
         """Опечатка в одну букву в известном имени: «Кавалёву» → метка «Ковалёв»."""
         if not self._fuzzy:
@@ -256,6 +285,8 @@ class Labeler:
             if len(low) < 5:
                 return word
             for stem, label in self._fuzzy:
+                if len({lb for st, lb in self._fuzzy if st == stem}) > 1:
+                    continue  # «савицк» — основа двух имён: опечатку в ней к одному из них не относим
                 head = low[: len(stem)]
                 tail = low[len(stem) :]
                 if len(tail) <= 4 and (_lev1(head, stem) or _lev1(low[: len(stem) + 1], stem)) and head[0] == stem[0]:
@@ -277,9 +308,13 @@ class Labeler:
         out = CARD_RE.sub(lambda m: self.label("card", m.group(0)), out)
         out = PHONE_RE.sub(lambda m: self.label("phone", m.group(0)), out)
         out = PASSPORT_RE.sub(lambda m: self.label("passport", m.group(0)), out)
-        for pattern, label, _ in self._name_patterns:
+        shared = self._shared_keywords()
+        for pattern, label, weight in self._name_patterns:
+            if weight < 1000 and pattern.pattern in shared:
+                continue
             out = pattern.sub(label, out)
         out = self._fuzzy_names(out)
+        out = self._shared_names(out, shared)
         out = LABEL_RUN_RE.sub(r"\1", out)  # «Кравченко Ольге Николаевне» — одна метка, а не три подряд
         out = FIO_RE.sub(lambda m: self.label("person", m.group(0)), out)
         out = UNP_TAGGED_RE.sub(lambda m: m.group(1) + m.group(2) + self.label("unp", m.group(3)), out)

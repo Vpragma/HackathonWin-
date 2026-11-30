@@ -151,6 +151,12 @@ def resolve_period(text: str | None, today: date, default_days: int = 30, *, fut
         return Period(monday, today, "на этой неделе", True)
     if "за неделю" in low:
         return Period(today - timedelta(days=6), today, "за неделю", True)
+    if re.search(r"пол\s*года|полгод\w*|полугод\w*|паугод\w*|пау\s+года|шесть\s+месяцев|6\s+месяцев", low):
+        # «за полгода», «за последние полгода» — шесть последних месяцев целиком, считая текущий (как в отчётах)
+        month, year = today.month - 5, today.year
+        if month < 1:
+            month, year = month + 12, year - 1
+        return Period(date(year, month, 1), today, "за полгода", True)
     m = LAST_N_RE.search(low)
     if m and "через" not in low:
         n = int(m.group(1)) if m.group(1).isdigit() else NUM_WORDS[m.group(1)]

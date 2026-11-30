@@ -1,0 +1,29 @@
+{
+ "conversations": 500,
+ "errors": 1,
+ "steps": 597,
+ "turns": 646,
+ "understood": 564,
+ "understood_pct": 94.5,
+ "clean": 457,
+ "wrong_action": 11,
+ "wrong_amount": 3,
+ "needless": 13,
+ "needless_pct": 2.0,
+ "lies": 0,
+ "crash": 0,
+ "causes": {
+  "misses": 25,
+  "needless": 12,
+  "wrong_action": 11,
+  "wrong_amount": 3
+ },
+ "human_fault": 2,
+ "understood_fair_pct": 94.8,
+ "p50": 5.23,
+ "p90": 7.67,
+ "usd_assistant": "0.3249",
+ "usd_human": "0.2242",
+ "started": "2026-11-30T12:50",
+ "minutes": 12.3
+}

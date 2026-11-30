@@ -137,6 +137,34 @@ def near_word(a: str, b: str) -> bool:
     return same_word(na, nb) > 0
 
 
+def asks_requisites(text: str) -> bool:
+    """Просят сами реквизиты: слово «реквизиты» или УНП вместе со счётом. «Какой УНП у …?» — обычный вопрос."""
+    low = (text or "").lower().replace("і", "и").replace("ў", "у").replace("ё", "е")
+    if re.search(r"реквизит|рэквизит|rekvizit", low):
+        return True
+    return bool(re.search(r"(?<![а-я])унп(?![а-я])", low) and re.search(r"счет|рахун|iban", low))
+
+
+async def named_in_message(ctx: OpContext) -> Counterparty | None:
+    """Единственный получатель, названный в реплике (или в прошлых репликах этого запроса), — по справочнику клиента."""
+    from apps.agent.core import payees
+
+    everyone = await ctx.gw.directory()
+    text = ctx.session.message or ""
+    digits = set(re.findall(r"(?<!\d)\d{9}(?!\d)", text))
+    by_unp = [cp for cp in everyone if cp.unp and cp.unp in digits]
+    if len(by_unp) == 1:
+        return by_unp[0]
+    cps = payees.distinct([m for m in payees.mentions(text, everyone) if payees.sure(text, m)])
+    return cps[0] if len(cps) == 1 else None
+
+
+def _twin_names(cp: Counterparty, others: list[Counterparty]) -> bool:
+    from apps.agent.core import payees
+
+    return payees.twins(cp, others)
+
+
 async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpResult:
     result = OpResult(summary_key="answer")
     query = ctx.labeler.unmask_text(args.query).strip()
@@ -194,6 +222,13 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
             if short:
                 guessed, ev = query, ev_all
                 matches = [m.model_copy(update={"score": 0.9}) for m in short]
+        if len(matches) != 1:
+            # модель передала не то слово («садик» вместо «Росток») или из похожих не выбрать: имя — в реплике
+            named = await named_in_message(ctx)
+            if named is not None and (not matches or any(m.counterparty.id == named.id for m in matches)):
+                if not (len(matches) > 1 and _twin_names(named, [m.counterparty for m in matches])):
+                    matches = [CounterpartyMatch(counterparty=named, score=0.95, matched_by="name")]
+                    ev = ctx.gw.last_event_id
     for m in matches:
         ctx.labeler.register_counterparty(m.counterparty.name, m.counterparty.unp, m.counterparty.iban)
     matches, odd_name = _shown(ctx, matches)
@@ -287,6 +322,13 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
     result.fact_ids.append(ctx.facts.text(texts.label("payee_iban"), cp.iban, step=ctx.step_id, event=ev).id)
     result.brief = texts.t("operations.find_counterparty.brief", counterparty=cp.name)
     result.summary_lines = [result.brief]
+    if asks_requisites(ctx.session.message or ""):
+        # «скинь реквизиты ЛакКраски»: ответ — сами реквизиты, строкой, которую можно скопировать
+        result.summary_lines = [
+            texts.t("step_results.counterparty_requisites", counterparty=cp.name, unp=cp.unp or "—", iban=cp.iban or "—"),
+            *([texts.t("step_results.counterparty_bank", bank=cp.bank_name)] if cp.bank_name else []),
+        ]
+        result.keep_template = True
     if cp.payments_count and cp.last_payment_at:
         ctx.facts.count(texts.label("payments_count"), cp.payments_count, step=ctx.step_id, event=ev)
         ctx.facts.date(texts.label("last_payment"), cp.last_payment_at, step=ctx.step_id, event=ev)

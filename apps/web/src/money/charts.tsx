@@ -60,10 +60,10 @@ export function BarList({
                 <BankText className="bars__label" value={r.label} />
                 <span className="bars__value num">{r.valueText}</span>
               </span>
-              <svg className="bars__track" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-                <rect className="bars__rail" x="0" y="0" width="100" height="8" rx="4" />
-                <rect className="bars__fill" data-cat={r.cat} data-tone={r.tone} x="0" y="0" width={width} height="8" rx="4" />
-                {mark === null ? null : <rect className="bars__mark" x={Math.min(99.2, mark)} y="-1" width="0.8" height="10" />}
+              <svg className="bars__track" width="100%" height="8" aria-hidden="true" focusable="false">
+                <rect className="bars__rail" x="0" y="0" width="100%" height="8" rx="4" />
+                <rect className="bars__fill" data-cat={r.cat} data-tone={r.tone} x="0" y="0" width={`${Math.max(2, width)}%`} height="8" rx="4" />
+                {mark === null ? null : <rect className="bars__mark" x={`${Math.min(99.2, mark)}%`} y="0" width="2" height="8" />}
               </svg>
               {r.note || r.baselineText ? (
                 <span className="bars__foot">

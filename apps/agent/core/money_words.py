@@ -97,6 +97,7 @@ RUB_WORD = re.compile(
 MONEY_NEXT = re.compile(
     r"\s*(?:бел\w*\.?\s*)?(?:руб|рулб|рбул|рбл|р\.|р(?![а-яё])|byn|бун|т\.?\s?р|rub)", re.IGNORECASE
 )
+FX_NEXT = re.compile(r"\s*(?:долл|бакс|далар|доляр|евро|еуро|usd|eur|\$|€|зел[её]н)", re.IGNORECASE)
 KOP_WORD = re.compile(r"копе\w*|копи\w*ек|копек\w*|кпое\w*|коеп\w*|копй\w*|коп|капе\w*|kop\w*", re.IGNORECASE)
 # «с копейками», «с хвостиком», «с чем-то»: сколько копеек, человек не сказал
 UNSURE_TAIL = re.compile(
@@ -119,7 +120,7 @@ ADD_CONNECTORS = (
     ("и", "еще"), ("і", "яшчэ"), ("и", "яшчэ"), ("да", "еще"), ("и", "плюс"), ("и", "сверху"), ("ды", "яшчэ"),
     ("еще", "и"), ("плюс",), ("+",), ("еще",),
 )  # fmt: skip
-PLAIN_CONNECTORS = (("и",), ("і",), ("да",), ("ды",))
+PLAIN_CONNECTORS = (("ну", "и"), ("ещё", "и"), ("и",), ("і",), ("да",), ("ды",))
 # что может стоять после второй части, чтобы это всё ещё была одна сумма, а не второй платёж
 AFTER_SUM = frozenset(
     {
@@ -440,6 +441,21 @@ class _Parser:
                     value += Decimal(self.toks[j][2]) / 100
                     end = self.toks[j][1]
                     return Found(start, end, self.text[start:end], value, False, weak=True), j + 1
+            # «ковалев сергей 859 19 аренда»: рубли и копейки через пробел
+            if (
+                j == base.nxt
+                and value >= 10
+                and value == value.to_integral_value()
+                and j < len(self.toks)
+                and self.gap(j - 1) in (" ", " ")
+                and re.fullmatch(r"\d{2}", self.toks[j][2])
+                and re.match(r"\s*(?:$|[,.;]|[а-яё])", self.text[self.toks[j][1] :], re.IGNORECASE)
+                and not NOT_MONEY_NEXT.match(self.text[self.toks[j][1] :])
+                and not ORDINAL_NEXT.match(self.text[self.toks[j][1] :])
+                and not re.search(r"(?:№|no|номер\w*|счет\w*|счёт\w*|унп|договор\w*|дом|кв|\d)\s*$", self.text[:start], re.IGNORECASE)
+            ):
+                end = self.toks[j][1]
+                return Found(start, end, self.text[start:end], value + Decimal(self.toks[j][2]) / 100, False, weak=True), j + 1
             return None  # голое число цифрами: его читает user_amounts
         words = base.words or composite
         if base.kind == "words" and not composite and not rub:
@@ -558,7 +574,7 @@ class _Parser:
             return None
         if self.is_number(k) and re.fullmatch(r"\d{1,2}", self.toks[k][2]):
             nxt = self.word(k + 1) if k + 1 < len(self.toks) and self.near(k) else ""
-            if KOP_WORD.fullmatch(nxt or "-") or (rub and nxt in ("к", "k")):
+            if KOP_WORD.fullmatch(nxt or "-") or _kopecks_typo(nxt) or (rub and nxt in ("к", "k")):
                 return Decimal(self.toks[k][2]) / 100, self.toks[k + 1][1], k + 2
             return None
         number = self._small_words(k)
@@ -607,6 +623,19 @@ class _Parser:
         return Decimal(value) / 100, end, nxt
 
 
+def _kopecks_typo(word: str) -> bool:
+    """«клпеек», «копоек», «кореек» — «копеек» с опечаткой в одну букву."""
+    if len(word) < 5 or not word.startswith("к"):
+        return False
+    for right in ("копеек", "копейки", "копейка", "копейку"):
+        if abs(len(word) - len(right)) <= 1:
+            a, b = (word, right) if len(word) <= len(right) else (right, word)
+            same = sum(x == y for x, y in zip(a, b, strict=False))
+            if len(a) == len(b) and len(a) - same <= 2 or any(b[:i] + b[i + 1 :] == a for i in range(len(b))):
+                return True
+    return False
+
+
 def find_money(text: str) -> list[Found]:
     """Все суммы реплики, кроме голых чисел цифрами: словами, жаргоном, сокращениями и составные («228 рублей и ещё
     пол рубля»). `unsure` — часть суммы не названа или двояка."""
@@ -646,12 +675,22 @@ ORDINAL_NEXT = re.compile(
 def is_money_context(text: str, found: Found, about_money: bool) -> bool:
     """Слово-число — сумма, если речь о деньгах: рядом «рублей», просьба заплатить или ответ на «сколько?»."""
     tail = text[found.end :]
+    if FX_NEXT.match(tail) and not found.weak:
+        return True  # «возьму пятьдесят долларов»
+    if _has_rubles(found) and not found.weak and found.text[:1].isdigit():
+        return True  # «628 рублей 50 копеек петли и ручки»: рубли названы, слово после них — за что платёж
     if (NOT_MONEY_NEXT.match(tail) and not MONEY_NEXT.match(tail)) or (found.words and ORDINAL_NEXT.match(tail)):
         return False
     if found.money and not found.weak and re.fullmatch(r"[а-яё]+", found.text.lower()) and found.text.lower() in SLANG:
         return True  # «полтинник», «пятихатку» — всегда деньги
+    if found.money and not found.weak and any(w in SLANG for w in re.findall(r"[а-яё]+", found.text.lower())):
+        return True  # «230 и ещё полтинник сверху»
     if not found.words and not found.weak:
         return True  # «2 тыс», «1.5к», «228 рублей 50 копеек» — сокращения сумм
+    if re.search(r"\d\s+(?:с\s+половиной|с\s+паловай|с\s+полтиной)", found.text.lower()):
+        return True  # «680 с половиной» — сумма и без слова «рублей»
+    if found.weak and re.fullmatch(r"\d+[ \u00a0]\d{2}", found.text):
+        return about_money or len(text.split()) <= 8  # «ковалев сергей 859 19 аренда»
     if found.weak:
         return about_money
     if _in_purpose(text, found) and not MONEY_NEXT.match(tail) and not _has_rubles(found):
@@ -660,7 +699,7 @@ def is_money_context(text: str, found: Found, about_money: bool) -> bool:
 
 
 def _has_rubles(found: Found) -> bool:
-    return bool(re.search(r"руб|копе|коп(?![а-я])|капе|byn", found.text, re.IGNORECASE))
+    return bool(re.search(r"руб|копе|коп(?![а-я])|капе|byn|rub|kop", found.text, re.IGNORECASE))
 
 
 def _in_purpose(text: str, found: Found) -> bool:

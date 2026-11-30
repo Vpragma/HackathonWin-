@@ -839,6 +839,10 @@
     "not_so": "Не так",
     "not_so_prefill": "Не так: {text}",
     "model_toggle": "Что видела модель",
+    "short": {
+      "journal": "Журнал",
+      "model": "Модель"
+    },
     "summary_from_template_mismatch": "Итог собран по шаблону: в тексте модели было число без источника.",
     "summary_reasons": {
       "_about": "Подпись под итогом по AgentResponse.summary_reason (Р-47). no_model — не ошибка, подписи нет.",
@@ -1576,6 +1580,7 @@
       "quick": {
         "requisites": "По реквизитам",
         "invoice": "Счёт по фото",
+        "repeat": "Повторить",
         "self": "Себе на карту",
         "budget": "Налоги и ФСЗН",
         "salary": "Зарплата"
@@ -1583,6 +1588,7 @@
       "quick_ask": {
         "requisites": "Заплати по реквизитам",
         "invoice": "Оплати счёт из файла",
+        "repeat": "Повтори прошлый платёж: ",
         "self": "Переведи себе на карту",
         "budget": "Заплати взносы в ФСЗН",
         "salary": "Выплати зарплату"
@@ -1632,7 +1638,11 @@
       "spend": "Траты в {month} — {amount}.",
       "open": "Открыть платёж",
       "spend_ask": "Куда ушли деньги?",
-      "balance_caption": "доступно на расчётном счёте"
+      "balance_caption": "доступно на расчётном счёте",
+      "row_balance": "На расчётном счёте",
+      "row_waiting": "Ждёт подписи: {payee}",
+      "row_waiting_many": "Ждут подписи: {count}, первым — {payee}",
+      "row_spend": "Траты в {month}"
     },
     "paused_title": "На паузе"
   },

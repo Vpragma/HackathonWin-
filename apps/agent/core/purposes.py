@@ -9,13 +9,13 @@ from __future__ import annotations
 import re
 
 from apps.agent.core.references import spoken
-from apps.agent.tools.payee_match import normalize, stem_forms
+from apps.agent.tools.payee_match import normalize, stem_forms, to_cyrillic
 
 # где назначение кончается
 CUT_RE = re.compile(
-    r"\s*(?:[.!?;\n]|,\s|(?<!\d),|\s(?=(?:можешь|можете|сможешь|сделаешь|сделай|получится|плиз|пожалуйста|пж|спасибо|и\s+ещ[её]|а\s+также|"
+    r"\s*(?:[.!?;:\n]|,\s|(?<!\d),|\s(?=(?:можешь|можете|сможешь|сделаешь|сделай|получится|плиз|пожалуйста|пж|спасибо|и\s+ещ[её]|а\s+также|"
     r"сумм\w+|получател\w+|на\s+сумму|в\s+размере|ровно|всего|итого|с\s+основн\w+|со\s+сч[её]т\w+|подготов\w*|помоги\w*|поможе\w*|"
-    r"давай\w*|хочу|нужно|надо|мне|как\s|что\s|если\s|потому|чтобы|котор\w+\s|я\s|он[аи]?\s|мы\s|они\s|сегодня|завтра|срочно|сейчас|"
+    r"давай\w*|хочу|нужно|надо|нада|трэба|скинуть|закинуть|кинуть|перевести|отправить|перекинуть|заплатить|перечислить|мне|как\s|что\s|если\s|потому|чтобы|котор\w+\s|я\s|он[аи]?\s|мы\s|они\s|сегодня|завтра|срочно|сейчас|"
     r"\d+(?:[.,]\d+)?\s*(?:byn|руб|р\b|коп)))|$)"
 )
 NOT_PURPOSE_RE = re.compile(
@@ -80,10 +80,53 @@ def _cut(what: str, payee: str) -> str:
     return " ".join(words).strip(' «»"„“,.:;—-')
 
 
+# «80 рублей на плиты», «300 на материалы»: после суммы «на» — за что
+ON_RE = re.compile(
+    r"\d(?:[.,]\d{1,2})?\s*(?:byn|руб\w*|р\.?)?\s+на\s+(?P<what>(?!сч[её]т|карт|сумм|завтра|сегодн|послезавтра|понедел|вторн|сред|четв|"
+    r"пятн|субб|воскр|недел|месяц|год|имя|адрес|мо[июяй]|сво|личн|лини|р/с|почт|этот|эту|того|тот|него|неё|нее|них|меня|нас|все|всё|"
+    r"сайт|номер|руках|руки|день|врем|основ|расч|\d)[а-яёіў][^\n]{2,80})",
+    re.IGNORECASE,
+)
+
+
+# «они картриджи мне привезли», «мне направляющие привезли», «закупали материалы у магазина» — за что, сказано между делом
+_NOUN = r"[а-яё-]{4,}(?:\s+(?!мне|нам|вчера|сегодня|на|у|в)[а-яё-]{4,})?"
+BROUGHT_RE = re.compile(
+    r"(?:они|он|она|мне|нам)\s+(?:мне\s+|нам\s+|уже\s+|вчера\s+)*(?P<what>" + _NOUN + r")\s+(?:мне\s+|нам\s+|уже\s+)*"
+    r"(?:привез\w*|привоз\w*|доставил\w*|поставил\w*|отгрузил\w*|починил\w*|собрал\w*)",
+    re.IGNORECASE,
+)
+BOUGHT_RE = re.compile(
+    r"(?<![а-яё])(?:закупал\w*|закупил\w*|купил\w*|покупал\w*|брал\w*|взял\w*|забирал\w*|забрал\w*|заказывал\w*|заказал\w*)\s+"
+    r"(?:у\s+\S+\s+|там\s+|мы\s+)?(?P<what>" + _NOUN + r")",
+    re.IGNORECASE,
+)
+
+
+def _readable(text: str) -> str:
+    """Транслит — кириллицей: «za plity» → «за плиты»."""
+    from apps.agent.core.intent import is_latin_text
+
+    if not is_latin_text(text):
+        return text
+    return re.sub(r"[A-Za-z]+", lambda m: to_cyrillic(m.group(0)), text)
+
+
+NOT_THING_RE = re.compile(
+    r"(?:деньг\w*|платеж\w*|перевод\w*|счет\w*|кредит\w*|карт[аыуе]\w*|справк\w*|письм\w*|которые|которую|который|вчера|сегодня|раньше|"
+    r"много|этого|недавно|очень|тоже|всегда|никогда|что-то|ничего|время)"
+)
+
+
+def _same_name(words: str, payee: str) -> bool:
+    names = {f for t in normalize(payee).split() if len(t) >= 4 for f in stem_forms(t)}
+    return any(f in names for w in words.split() for f in stem_forms(normalize(w)))
+
+
 def from_words(messages: list[str], payee: str = "") -> str:
     """За что платёж, если человек это сказал: последнее сказанное главнее. Не сказал — пусто."""
-    for text in reversed([m for m in messages if m and m.strip()]):
-        for rx in (NAMED_RE, FOR_RE, PAY_WHAT_RE):
+    for text in reversed([_readable(m) for m in messages if m and m.strip()]):
+        for rx in (NAMED_RE, FOR_RE, PAY_WHAT_RE, ON_RE, BROUGHT_RE, BOUGHT_RE):
             found = ""
             for m in rx.finditer(text):
                 what = _cut(m.group("what"), payee)
@@ -91,6 +134,8 @@ def from_words(messages: list[str], payee: str = "") -> str:
                 if len(low) < 3 or NOT_PURPOSE_RE.match(low):
                     continue
                 if rx is PAY_WHAT_RE and (PAY_WHAT_BAD.match(low) or len(low.split()) > 4):
+                    continue
+                if rx in (BROUGHT_RE, BOUGHT_RE) and (NOT_THING_RE.search(low) or _same_name(low, payee)):
                     continue
                 if re.fullmatch(r"[\d\s.,]+(?:byn|руб\w*)?", low):
                     continue

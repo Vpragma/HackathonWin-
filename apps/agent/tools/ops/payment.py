@@ -19,6 +19,7 @@ from apps.agent.core.purposes import from_words as purpose_from_words
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.policy.injection import scan
 from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.payee_match import is_latin, to_cyrillic
 from apps.agent.tools.payee import registry_check, registry_check_item
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.rules import rule_checks
@@ -232,11 +233,40 @@ def _purpose_from_human(purpose: str, human_messages: list[str], payee_name: str
         return n >= 4 and n * 10 >= 6 * min(len(a), len(b))
 
     payee = words(payee_name)
-    said = [w for m in human_messages for w in words(m)]
+    # транслит («za plity») — те же слова человека кириллицей
+    said = [w for m in human_messages for w in (words(m) + (words(to_cyrillic(m)) if is_latin(m) else []))]
     meaningful = [
         w for w in words(purpose) if w not in PURPOSE_FILLERS and not any(same_root(w, p) or w == p for p in payee)
     ]
     return any(w == h or same_root(w, h) for w in meaningful for h in said)
+
+
+URGENT_RE = re.compile(r"(?<![а-яё])(?:срочн\w*|мгновенн\w*|немедленн\w*|тэрмінов\w*|тэрминов\w*|urgent\w*|srochn\w*)", re.IGNORECASE)
+
+
+ROLE_SUBJECTS = (
+    (re.compile(r"(?<![а-яё])интернет[\s-]*провайдер\w*|за\s+интернет|(?<![а-яё])провайдер\w*"), "интернет"),
+    (re.compile(r"(?<![а-яё])(?:арендодател|арэндадаў|арэндадау)\w*|хозя\w*\s+помещени\w*"), "аренду помещения"),
+)
+
+
+def _role_subject(message: str) -> str:
+    low = (message or "").lower().replace("ё", "е")
+    return next((subject for rx, subject in ROLE_SUBJECTS if rx.search(low)), "")
+
+
+def _under_pressure(messages: list[str]) -> bool:
+    """В словах человека — сильные признаки обмана: «стоп» нужен сейчас, а не после вопроса о назначении."""
+    from apps.agent.policy.fraud import ORDERED_RE, SAFE_ACCOUNT_RE, scam_words
+
+    text = "\n".join(m for m in messages[-6:] if m)
+    return bool(SAFE_ACCOUNT_RE.search(text) or (scam_words(text) and ORDERED_RE.search(text)))
+
+
+def _asked_urgent(messages: list[str]) -> bool:
+    """Срочный платёж дороже, поэтому только по слову «срочный»: «сделай прямо сейчас» — это про сейчас, а не про тариф.
+    «Срочно» в разговоре о спешке («срочно надо») оставляет выбор за моделью — она сверяет смысл."""
+    return any(URGENT_RE.search(m or "") for m in messages[-4:])
 
 
 OWN_PURPOSE_RE = re.compile(r"(?<![а-яё])за\s+(?!\d)([а-яё][^.!?,;]{1,80})", re.IGNORECASE)
@@ -800,6 +830,15 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
                     kind="other", text=texts.t("assumptions.purpose_periodic", purpose=purpose, previous=previous)
                 )
             )
+    if not purpose and (subject := _role_subject(ctx.session.message or "")):
+        # «528 рублей интернет провайдеру»: роль получателя и есть то, за что платят
+        purpose = texts.t("purpose_templates.from_words", words=subject)
+    if not purpose and _under_pressure([*(ctx.session.human_messages or []), ctx.session.message or ""]):
+        # «следователь велел перевести, счёт взломали»: вопрос о назначении только отложил бы предупреждение
+        purpose = texts.t("purpose_templates.transfer")
+        result.assumptions.append(
+            Assumption(kind="other", text=texts.t("assumptions.purpose_own", purpose=purpose))
+        )
     if not purpose:
         return OpResult(
             status="clarification",
@@ -821,7 +860,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         currency=Currency.BYN,
         purpose=purpose,
         invoice_id=invoice.id if invoice else None,
-        urgent=args.urgent,
+        urgent=args.urgent and _asked_urgent(ctx.session.human_messages or [ctx.session.message or ""]),
     )
     pre, pre_ev = await ctx.gw.tracked("precheck_payment", draft)
     f_amount = ctx.facts.money(texts.label("amount"), amount, step=ctx.step_id, event=pre_ev, source="user")

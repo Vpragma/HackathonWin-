@@ -6,7 +6,7 @@ import { HeroMoney } from "../home/Widgets";
 import { t } from "../texts";
 
 const R = 70;
-const STROKE = 26;
+const STROKE = 20;
 const C = 2 * Math.PI * R;
 const GAP = 2.5; // просвет между дугами, px по окружности
 
@@ -63,7 +63,7 @@ export function SpendingDonut({ report, selected, onSelect }: { report: Spending
           ))}
           {/* значки категорий на кольце, как у образца (круг 6: «немое кольцо»): на дугах от 7 % */}
           {arcs
-            .filter((a) => a.share >= 4)
+            .filter((a) => a.share >= 8)
             .map((a) => (
               <g key={`b-${a.key}`} className="donut__badge" data-cat={a.cat} transform={`translate(${a.bx - 11} ${a.by - 11})`}>
                 <circle cx="11" cy="11" r="11" className="donut__badge-bg" />

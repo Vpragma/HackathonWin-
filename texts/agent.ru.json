@@ -435,7 +435,9 @@
     "invoice": "Оплата по счёту № {invoice_number} от {invoice_date}",
     "invoice_with_subject": "Оплата по счёту № {invoice_number} от {invoice_date} за {subject}",
     "free": "Оплата за {subject}",
-    "from_words": "Оплата за {words}"
+    "from_words": "Оплата за {words}",
+    "own": "Оплата за товары и услуги",
+    "transfer": "Перевод"
   },
   "plan_steps": {
     "get_balances": "Остатки",
@@ -482,6 +484,8 @@
     "get_counterparty": "Взял реквизиты получателя {counterparty} из справочника банка.",
     "counterparty_history": "Вы уже платили этому получателю. Платежей: {count}, последний — {date}.",
     "counterparty_new": "Этому получателю вы ещё не платили.",
+    "counterparty_requisites": "{counterparty}: УНП {unp}, счёт {iban}.",
+    "counterparty_bank": "Банк получателя: {bank}.",
     "list_invoices_one": "Нашёл неоплаченный счёт № {invoice_number} на {amount}, срок оплаты {due_date}.",
     "list_invoices_many": "Нашёл неоплаченные счета: {count}, всего на {amount}.",
     "list_invoices_none": "Неоплаченных счетов нет.",
@@ -573,6 +577,7 @@
       }
     },
     "counterparty": {
+      "question_unsaid": "Получателя вы не назвали. Кому платим?",
       "question_shown": "Кого из них вы имеете в виду?",
       "question": "Нашёл несколько похожих контрагентов. Кому платим?",
       "why": "Названия похожи, а для платежа я не выбираю наугад.",
@@ -762,6 +767,8 @@
   },
   "assumptions": {
     "title": "Что я предположил",
+    "purpose_last": "Назначение взял из прошлого платежа этому получателю: «{purpose}». Поправьте, если нужно другое.",
+    "purpose_own": "Назначение написал сам, как вы просили: «{purpose}». Поправьте, если нужно другое.",
     "reference_amount": "«{phrase}» понял как {amount} — сумму из прошлого ответа.",
     "period": "«{phrase}» понял как период с {date_from} по {date_to}.",
     "period_day": "«{phrase}» понял как {date}.",

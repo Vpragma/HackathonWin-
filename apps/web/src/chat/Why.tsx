@@ -19,19 +19,31 @@ export function WhyLine({ answer, level, onLevel }: { answer: AgentResponse; lev
   const modelOpen = panel?.kind === "model" && panel.traceId === answer.trace_id;
   return (
     <div className="why" role="group" aria-label={t("why.title")}>
-      <button type="button" className="why__link" aria-expanded={level === "steps"} onClick={() => onLevel(level === "steps" ? "short" : "steps")}>
+      <button type="button" className="why__link" aria-label={t("why.title")} aria-expanded={level === "steps"} onClick={() => onLevel(level === "steps" ? "short" : "steps")}>
         <Icon name="info" size={15} />
-        <span className="why__label">{t("why.title")}</span>
+        <WhyLabel full={t("why.title")} short={t("why.title")} />
       </button>
-      <button type="button" className="why__link" onClick={() => open({ kind: "journal", traceId: answer.trace_id })}>
+      <button type="button" className="why__link" aria-label={t("journal.title")} onClick={() => open({ kind: "journal", traceId: answer.trace_id })}>
         <Icon name="table" size={15} />
-        <span className="why__label">{t("journal.title")}</span>
+        <WhyLabel full={t("journal.title")} short={t("why.short.journal")} />
       </button>
-      <button type="button" className="why__link" aria-pressed={modelOpen} onClick={() => (modelOpen ? close() : open({ kind: "model", traceId: answer.trace_id }))}>
+      <button type="button" className="why__link" aria-label={t("why.model_toggle")} aria-pressed={modelOpen} onClick={() => (modelOpen ? close() : open({ kind: "model", traceId: answer.trace_id }))}>
         <Icon name="shield" size={15} />
-        <span className="why__label">{t("why.model_toggle")}</span>
+        <WhyLabel full={t("why.model_toggle")} short={t("why.short.model")} />
       </button>
     </div>
+  );
+}
+
+/** Подпись кнопки: полная на компьютере, короткая на телефоне (в одну строку); имя кнопки всегда полное. */
+function WhyLabel({ full, short }: { full: string; short: string }) {
+  return (
+    <>
+      <span className="why__label why__label--full">{full}</span>
+      <span className="why__label why__label--short" aria-hidden="true">
+        {short}
+      </span>
+    </>
   );
 }
 

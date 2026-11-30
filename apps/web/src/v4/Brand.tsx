@@ -54,24 +54,6 @@ export function CardArt({ last4 = "4821", width = 132 }: { last4?: string; width
   );
 }
 
-/** Щит для «Похоже на обман» — предмет вместо значка «минус в круге» (круг 2: ⊖ читается как «удалить»). */
-export function ShieldArt({ size = 48 }: { size?: number }) {
-  const id = useId().replace(/:/g, "");
-  return (
-    <svg className="shield-art" width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" focusable="false">
-      <defs>
-        <linearGradient id={`sa-${id}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" className="shield-art__hi" />
-          <stop offset="1" className="shield-art__lo" />
-        </linearGradient>
-      </defs>
-      <path fill={`url(#sa-${id})`} d="M24 3 41 9.500v12.200C41 33 33.800 41.600 24 45 14.200 41.600 7 33 7 21.700V9.500z" />
-      <rect className="shield-art__mark" x="21.800" y="13" width="4.400" height="16" rx="2.200" />
-      <circle className="shield-art__mark" cx="24" cy="35" r="2.600" />
-    </svg>
-  );
-}
-
 /** Имя помощника рядом со знаком. */
 export function AssistantName({ size = 32 }: { size?: number }) {
   return (

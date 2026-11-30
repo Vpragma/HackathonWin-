@@ -513,3 +513,377 @@
     text-align: left;
   }
 }
+
+/* ======================= Круг 1 проверки светлой темы (work/design-v5/review-1-light.md) ======================= */
+
+/* --- главная: сводка помощника строками «что — сколько», без пустой половины карточки --- */
+.brief {
+  display: grid;
+  gap: 0;
+  margin: 0;
+}
+
+.brief__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-4);
+  padding: var(--space-3) 0;
+  border-top: var(--border-thin) solid var(--color-border);
+}
+
+.brief__row:first-child {
+  border-top: 0;
+  padding-top: var(--space-1);
+}
+
+.brief__row dt {
+  min-width: 0;
+  color: var(--color-text);
+}
+
+.brief__row dd {
+  flex: none;
+  margin: 0;
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+
+.app4 .home4 .brief .says__big {
+  font-size: 1.75rem;
+  line-height: 1.1;
+}
+
+.app4 .home4[data-empty="true"] .hello__title {
+  font-size: 1.75rem;
+  text-wrap: balance;
+}
+
+@media (min-width: 1024px) {
+  .app4 .home4[data-empty="true"] .hello__title {
+    font-size: 2.125rem;
+  }
+}
+
+/* подсказки: текст не крупнее кнопок карточки; ряд по центру — без дыры справа */
+.app4 .assistant__examples {
+  justify-content: center;
+}
+
+.app4 .assistant__examples .chip {
+  font-size: 0.9375rem;
+}
+
+/* --- поле ввода: текст на одной линии со значками, рамка — как у остальных предметов --- */
+.app4 .composer__box {
+  align-items: center;
+  border-color: var(--color-border-strong);
+}
+
+.app4 textarea.composer__input,
+.app4 .composer[data-hero="true"] textarea.composer__input {
+  align-self: center;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 8px var(--space-1);
+  line-height: 24px;
+}
+
+.app4 .composer[data-hero="true"] .composer__box {
+  border: var(--border-thin) solid var(--color-border);
+  box-shadow: 0 1px 2px color-mix(in oklab, var(--color-text) 8%, transparent), 0 8px 24px color-mix(in oklab, var(--color-text) 6%, transparent);
+}
+
+.app4 .composer[data-hero="true"] .composer__box:focus-within {
+  border-color: var(--color-accent);
+}
+
+.app4 .composer__send:disabled {
+  background: color-mix(in oklab, var(--color-text) 10%, var(--color-surface));
+  color: var(--color-text-muted);
+}
+
+/* --- кружок с буквами владельца виден --- */
+.app4 .avatar,
+.app4 .client-menu__avatar {
+  background: color-mix(in oklab, var(--color-accent) 16%, var(--color-surface));
+  color: var(--color-accent-text);
+}
+
+/* --- разговор: последняя реплика — у верха ленты; выше неё ничего не срезано, снизу ничего не тает --- */
+.app4 .assistant__scroll {
+  container-type: size;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.app4 .home4:not([data-empty="true"]) .assistant__scroll .turn:last-child {
+  min-height: calc(100cqh - var(--space-10));
+}
+
+.app4 .turn__text {
+  text-wrap: pretty;
+}
+
+/* --- признаки работы ИИ на телефоне — в одну строку короткими словами --- */
+.why__label--short {
+  display: none;
+}
+
+@media (max-width: 1023px) {
+  .app4 .why__label--full {
+    display: none;
+  }
+
+  .app4 .why__label.why__label--short {
+    display: inline;
+  }
+
+  .app4 .turn__foot {
+    gap: 6px;
+  }
+
+  .app4 .turn__foot .why {
+    gap: 6px;
+  }
+
+  .app4 .turn__foot .proc,
+  .app4 .turn__foot .why__link {
+    min-height: 32px;
+    padding: 0 10px;
+    font-size: 0.8125rem;
+  }
+
+  .app4 .turn__foot .why__link .icon,
+  .app4 .turn__foot .proc .proc__mark,
+  .app4 .turn__foot .proc .icon {
+    display: none;
+  }
+}
+
+/* --- карточка подписи: безобидное и опасное не одинаковы, видны как кнопки --- */
+.app4 .sign-card__secondary > button {
+  border: var(--border-thin) solid var(--color-border-strong);
+  background: transparent;
+}
+
+.app4 .sign-card__secondary > button:last-child:not(:first-child) {
+  color: var(--color-danger);
+}
+
+.app4 .sign-card__halves {
+  align-items: start;
+}
+
+/* --- «Похоже на обман»: причины — списком, действия — одним рядом слева --- */
+.app4 .fraud-stop__signals {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: 1.15em;
+  list-style: disc;
+}
+
+.app4 .fraud-stop__signals > li {
+  padding: 0;
+}
+
+.app4 .fraud-stop__signals > li::before {
+  content: none;
+}
+
+.app4 .fraud-stop__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.app4 .fraud-stop__continue {
+  border: var(--border-thin) solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  padding-inline: var(--space-4);
+}
+
+/* --- «Платежи»: подпись плитки — внизу, сумма — на линии имени --- */
+.app4 .quick4 .quick4__tile {
+  align-content: space-between;
+}
+
+.app4 .row4__amount,
+.app4 .row4 .row4__side {
+  align-self: start;
+}
+
+/* --- «Аналитика»: кольцо по центру, вывод помощника — над списком, без пустой половины --- */
+.app4 .ring-tile .donut,
+.app4 .ring-tile .donut__ring {
+  justify-self: center;
+  margin-inline: auto;
+}
+
+@media (min-width: 1024px) {
+  .app4 .app4__main .page__main:has(> .ring-tile) > .ring-tile {
+    grid-column: 1;
+    grid-row: 2 / span 2;
+  }
+
+  .app4 .app4__main .page__main:has(> .ring-tile) > .says {
+    grid-column: 2;
+    grid-row: 2;
+  }
+}
+
+.bars__rail {
+  fill: color-mix(in oklab, var(--color-text) 10%, transparent);
+}
+
+/* --- боковая колонка: один левый край у «Подключён к» и «Новый разговор» --- */
+@media (min-width: 1024px) {
+  .app4 .side .bank-switch,
+  .app4 .side .side__bank,
+  .app4 .side .connect {
+    margin-inline: 0;
+  }
+}
+
+/* --- реплика и ответ — друг под другом сверху, а не по краям высокой реплики --- */
+.app4 .turn {
+  align-content: start;
+}
+
+/* --- телефон: признаки работы ИИ — сразу под словами помощника, карточка — после них --- */
+@media (max-width: 1023px) {
+  .app4 .turn__body {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .app4 .turn__body > * {
+    order: 3;
+  }
+
+  .app4 .turn__body > .answer {
+    order: 0;
+  }
+
+  .app4 .turn__body > .turn__foot {
+    order: 1;
+    margin-top: 0;
+  }
+
+  .app4 .turn__body > .sign-card {
+    order: 2;
+  }
+
+  .app4 .fraud-stop__actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .app4 .fraud-stop__continue {
+    justify-content: center;
+    white-space: nowrap;
+  }
+}
+
+/* --- слова человека: пузырь по ширине текста, а не по самой длинной попытке --- */
+.app4 .turn__text {
+  max-width: min(100%, 34rem);
+}
+
+/* кнопки карточки подписи на телефоне: рядом, одного вида */
+.app4 .sign-card__secondary > button,
+.app4 .sign-card[data-compact="true"] .sign-card__secondary > button {
+  border: var(--border-thin) solid var(--color-border-strong);
+  background: transparent;
+}
+
+@media (max-width: 1023px) {
+  .app4 .turn,
+  .app4 .turn__reply,
+  .app4 .turn__body,
+  .app4 .turn__body > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .app4 .turn__foot > :last-child {
+    flex: 0 1 auto;
+  }
+
+  .app4 .turn__foot,
+  .app4 .turn__foot .why {
+    flex-wrap: nowrap;
+    gap: 5px;
+  }
+
+  .app4 .turn__foot .proc,
+  .app4 .turn__foot .why__link {
+    padding: 0 8px;
+    white-space: nowrap;
+  }
+
+  .app4 .sign-card[data-compact="true"] .sign-card__prepared {
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4) var(--space-2);
+  }
+}
+
+/* телефон: имя получателя говорит само за себя — подпись «Получатель» над ним не нужна (остаётся для чтения с экрана) */
+@media (max-width: 1023px) {
+  .app4 .sign-card[data-compact="true"] .fields__row--main dt {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 1023px) {
+  .app4 .fraud-stop {
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+  }
+
+  .app4 .fraud-stop > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+    max-width: 100%;
+    justify-self: stretch;
+  }
+
+  .app4 .fraud-stop__more summary {
+    text-align: center;
+  }
+}
+
+/* предмет карточки «Похоже на обман»: щит из рисунков штаба, крупно */
+.app4 .fraud-stop__art {
+  flex: none;
+  width: 64px;
+  height: 64px;
+}
+
+@media (max-width: 1023px) {
+  .app4 .fraud-stop__art {
+    width: 52px;
+    height: 52px;
+  }
+
+  .app4 .fraud-stop {
+    gap: var(--space-3);
+    padding-block: var(--space-3);
+  }
+}
+
+/* поле ввода внизу разговора: рамка не громче карточек */
+.app4 .composer__box {
+  border-color: var(--color-border);
+}
+
+:root[data-theme="light"] .app4 .composer__box {
+  border-color: var(--color-border-strong);
+}

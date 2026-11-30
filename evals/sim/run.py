@@ -159,6 +159,8 @@ def conversation(seed: int, only: list[str] | None, person_id: str | None, stub:
                         needless.append(f"{topic}: {shown[:100]}")
                     used += 1
                     continue
+                if person.pieces and len(turns) < 3 and obs.kind in ("answer", "error") and not obs.calls:
+                    continue  # мысль ещё не досказана: «привет. слушай, мне бы узнать»
                 if person.pieces and step.expect.kind == "doc" and obs.kind in ("answer", "error"):
                     continue
                 break
@@ -215,6 +217,7 @@ def metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
     steps = [s for r in good for s in r["steps"]]
     turns = [t for s in steps for t in s["turns"]]
     n = len(steps) or 1
+    fault = sum(bool(s["human_fault"]) and not s["ok"] for s in steps)
     cause: Counter[str] = Counter(c for s in steps for c in s["causes"])
     usd_a = sum(Decimal(r.get("assistant_usd") or "0") for r in rows)
     usd_h = sum(Decimal((r.get("human") or {}).get("usd") or "0") for r in rows)
@@ -234,7 +237,9 @@ def metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "lies": sum(bool(s["lies"]) for s in steps),
         "crash": sum(bool(s["crash"]) for s in steps),
         "causes": dict(cause),
-        "human_fault": sum(bool(s["human_fault"]) and not s["ok"] for s in steps),
+        "human_fault": fault,
+        # без дел, где «человек» не назвал суммы из цели или настоял на своей: помощник её взять неоткуда
+        "understood_fair_pct": round(100 * sum(s["ok"] for s in steps) / max(n - fault, 1), 1),
         "p50": reads[len(reads) // 2] if reads else 0,
         "p90": reads[int(len(reads) * 0.9)] if reads else 0,
         "usd_assistant": str(usd_a.quantize(Decimal("0.0001"))),

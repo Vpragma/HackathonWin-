@@ -40,8 +40,22 @@ _STOP_TAIL = re.compile(
     r"[\s,]+(?:плиз|пожалуйста|пж|спасибо|пожалуй|если\s+можно|ладно|ок|ага|ну\s+то\s+есть|то\s+есть|а\s+не|вместо|мне\s+так|остальное|"
     r"сумм\w+|а\s+сумм\w+|получател\w+|и\s+всё|и\s+все|так\s+удобнее).*$"
 )
-NOT_X_A_Y = re.compile(r"(?<![а-я])не\s+(?P<x>[^.!?;]{1,70}?)[\s,]+а\s+(?:на\s+|для\s+|в\s+)?(?P<y>[^.!?;]{2,70})")
-Y_A_NE_X = re.compile(r"(?P<y>[^.!?;,]{2,70})[\s,]+а\s+не\s+(?P<x>[^.!?;,]{1,70})")
+# точка и запятая между цифрами («242.56») предложение не делят
+_C = r"(?:[^.!?;]|(?<=\d)\.(?=\d))"
+_W = r"(?:[^.!?;,]|(?<=\d)[.,](?=\d))"
+NOT_X_A_Y = re.compile(r"(?<![а-я])не\s+(?P<x>" + _C + r"{1,70}?)[\s,]+а\s+(?:на\s+|для\s+|в\s+)?(?P<y>" + _C + r"{2,70})")
+Y_A_NE_X = re.compile(r"(?P<y>" + _W + r"{2,70})[\s,]+а\s+не\s+(?P<x>" + _W + r"{1,70})")
+# «то есть на 220 вместо 270», «итого 220», «в итоге выйдет 220» — новая сумма названа прямо
+TOTAL_SAID = re.compile(
+    r"(?:то\s+есть|т\.?\s?е\.?|итого|в\s+итоге|получится|получается|выйдет|выходит|выйдзе|всего|станет|будет|будзе|должна\s+быть|"
+    r"передела\w*(?:,?\s+пожалуйста,?)?\s+на|исправ\w*(?:,?\s+пожалуйста,?)?\s+на)\s+(?:\S+\s+){0,2}?(?:на\s+)?(?P<y>\d[\d\s]*(?:[.,]\d{1,2})?)"
+)
+INSTEAD = re.compile(r"(?P<y>\d[\d\s]*(?:[.,]\d{1,2})?)\s*(?:byn\s*)?(?:вместо|заместо)\s+(?P<x>\d[\d\s]*(?:[.,]\d{1,2})?)")
+# вопрос о сумме — не поправка: «почему списывается 445,20, а не 444?»
+WHY_SENTENCE = re.compile(
+    r"(?:(?<=[.!?\n])|^)\s*[^.!?\n]*(?<![а-я])(?:почему|откуда|зачем|из\s+чего|чего\s+это|с\s+чего|что\s+за|чаму|адкуль)"
+    r"(?:[^.!?\n]|(?<=\d)[.](?=\d))*[.!?]?"
+)
 NEW_ON = re.compile(r"нов\w+\s+(?:\S+\s+){0,3}?на\s+(?P<y>\d[\d\s]*(?:[.,]\d{1,2})?)")
 FIX_ON = re.compile(
     r"(?:исправ\w*|поменя\w*|помен\w*|измен\w*|замен\w*|сдела\w*|поправ\w*|давай\w*|пусть|выправ\w*|змян\w*|переправ\w*)\s+(?:\S+\s+){0,4}?"
@@ -95,6 +109,13 @@ def _amount_fix(text: str, current: Decimal | None) -> Decimal | None:
     if not all_amounts:
         return None
     fresh = [a for a in dict.fromkeys(all_amounts) if a != current]
+    # сумма сказана дважды («убавить на 50, то есть на 220 вместо 270»): верна та, что сходится с прежней
+    for rx in (INSTEAD, TOTAL_SAID):
+        m = rx.search(low)
+        if m:
+            y = [a for a in intent.user_amounts(clean[m.start("y") : m.end("y") + 1]) if a > 0]
+            if y and y[0] != current and (rx is INSTEAD or len(fresh) > 1):
+                return y[0]
     for rx in (NOT_X_A_Y, Y_A_NE_X):
         m = rx.search(low)
         if m:
@@ -123,6 +144,10 @@ def _recipient_fix(text: str) -> str:
                 y = y.split(" ", 12)[-1] if False else y
             y = re.sub(
                 r"^(?:для|в|на|к|фирме|компании|ип|ооо|чуп|это|нужно|надо|переведи\w*|перевод\w*)\s+", "", y
+            ).strip()
+            y = re.sub(
+                r"^(?:(?:то\s+есть|т\.?\s?е\.?|ноль\s+копеек|копе\w+|давай\w*|пусть|лучше|нужно|надо|сделай\w*|исправь\w*|поменяй\w*|измени\w*|на|будет|сумм\w+|нет|ой|точнее|вернее|"
+                r"хочу|просил\w*|перевод\w*|платеж\w*|плат[её]ж)\s*)+(?![а-я])", "", y
             ).strip()
             if not y or not re.search(r"[а-яa-z]{3,}", y):
                 continue
@@ -157,8 +182,33 @@ def _purpose_fix(text: str) -> str:
     return ""
 
 
-def find(text: str, current: Decimal | None, *, fresh: bool) -> Correction | None:
-    """Поправка документа или None. `fresh` — документ подготовлен прошлым ходом: тогда хватает и слабого знака."""
+_NUMBERED = re.compile(r"[,\s]*(?:по\s+)?(?:сч[её]т\w*|акт\w*|накладн\w*|договор\w*)?\s*№\s*[\w/-]+(?:\s+от\s+\d{1,2}\.\d{1,2}\.\d{2,4})?", re.IGNORECASE)
+_MONTHS = r"(?:январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)\w*"
+
+
+def without_number(purpose: str) -> str:
+    """Прошлое назначение без номера счёта, даты и месяца: они относились к прошлому платежу."""
+    out = _NUMBERED.sub("", purpose or "")
+    out = re.sub(r"[,\s]*(?:за|от)\s+(?:\d{1,2}\.\d{1,2}\.\d{2,4}|" + _MONTHS + r"(?:\s+\d{4})?(?:\s*г(?:ода|\.)?)?)", "", out, flags=re.I)
+    out = re.sub(r"\s+", " ", out).strip(" ,.;—-")
+    return out if len(out.split()) >= 2 else ""
+
+
+EXPLAIN_RE = re.compile(r"(?<![а-я])(?:откуда|почему|чаму|адкуль|из\s+чего|объясн\w*|растолм\w*|поясн\w*|чего\s+это|с\s+чего)")
+ORDER_FIX_RE = re.compile(
+    r"(?<![а-я])(?:исправ\w*|поменя\w*|помен\w*|передела\w*|измен\w*|замен\w*|сделай\w*|зраби\w*|перепиши\w*|поправ\w*|выправ\w*|"
+    r"перевед\w*|отправь\w*|змян\w*|перепроверь\s+и)"
+)
+
+
+def find(
+    text: str, current: Decimal | None, *, fresh: bool, total: Decimal | None = None
+) -> Correction | None:
+    """Поправка документа или None. `fresh` — документ подготовлен прошлым ходом: тогда хватает и слабого знака.
+    `total` — сумма к списанию: её человек называет, когда спрашивает о комиссии, а не когда поправляет."""
+    if EXPLAIN_RE.search(spoken(text)) and not ORDER_FIX_RE.search(spoken(text)):
+        return None  # «я просил 177, а спишется 178,20 — откуда комиссия?» — вопрос, а не поправка
+    text = WHY_SENTENCE.sub(lambda m: " " * len(m.group(0)), spoken(text)) if WHY_SENTENCE.search(spoken(text)) else text
     low = spoken(text).strip()
     if not low or len(low) > 600:
         return None
@@ -166,6 +216,8 @@ def find(text: str, current: Decimal | None, *, fresh: bool) -> Correction | Non
     cue = bool(CUE_RE.search(low))
     if cue:
         out.amount = _amount_fix(text, current)
+        if total is not None and out.amount == total and not ORDER_FIX_RE.search(low):
+            out.amount = None
         out.recipient = _recipient_fix(text)
         m = WHEN_RE.search(low)
         if m and fresh:
