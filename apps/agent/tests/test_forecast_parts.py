@@ -13,7 +13,7 @@ from decimal import Decimal
 import pytest
 
 from apps.agent.tests.test_bank_caps import Stand
-from apps.agent.tools.wave2.forecast import LOAN_RE, SAID_TERM_RE, SALARY_RE, TAX_RE
+from apps.agent.tools.wave2.forecast import LOAN_RE, SAID_TERM_RE, SALARY_RE, TAX_RE, said_until
 
 D = Decimal
 MONEY_RE = re.compile(r"(−?\d[\d ]*,\d\d) BYN")
@@ -111,6 +111,18 @@ def test_note_quotes_only_the_person(shared: Stand, text: str, said: str) -> Non
 def test_said_term(text: str, term: str | None) -> None:
     m = SAID_TERM_RE.search(text)
     assert (m.group(0) if m else None) == term
+
+
+@pytest.mark.parametrize(("text", "day"), [
+    ("прогноз остатка на 10.12.2026", "2026-12-10"), ("хватит ли до 15.12", "2026-12-15"), ("что останется к 15 декабря", "2026-12-15"),
+    ("хватит ли до 5 января", "2027-01-05"), ("хватит до пятницы?", "2026-11-27"), ("хватит ли на эту среду, к среде", "2026-11-25"),
+    ("сколько останется к концу недели", "2026-11-27"), ("через 10 дней сколько останется", "2026-12-05"), ("хватит ли на завтра", "2026-11-26"),
+    ("через неделю хватит?", "2026-12-02"), ("хватит ли до нового года", "2026-12-31"), ("хватит ли на зарплату в декабре", None),
+    ("хватит ли денег", None), ("хватит ли на 31.02.2026", None),
+])  # fmt: skip
+def test_date_named_by_the_person(text: str, day: str | None) -> None:
+    """«Прогноз на 10.12.2026» считался до конца месяца, а приписка цитировала названный день."""
+    assert said_until(text, date(2026, 11, 25)) == (date.fromisoformat(day) if day else None)
 
 
 @pytest.mark.parametrize(("text", "salary", "tax", "loan"), [
