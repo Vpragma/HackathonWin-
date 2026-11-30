@@ -99,8 +99,7 @@ test("второй банк на самом узком телефоне (320): �
     await expect(page.getByRole("heading", { level: 1, name: p.title, exact: true })).toBeVisible();
     for (const x of await eachWindow(page, clipped)) found.push(`${p.name}: ${x}`);
   }
-  expect(found, found.join("
-")).toEqual([]);
+  expect(found, found.join("\n")).toEqual([]);
 });
 
 test("второй банк: разделы — из его возможностей, под своими именами", async ({ page, baseURL }, info) => {
