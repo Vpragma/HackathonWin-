@@ -909,6 +909,9 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
         </>
       ) : null}
 
+      {/* ответил на вопрос — пауза стоит над листом: видно, почему кнопка ждёт */}
+      {stopShown && !stopFirst ? stopBlock : null}
+
       <Paper hidden={stopFirst} state={stopFirst ? "stopped" : "ready"}>
         <PaperHead id={titleId} title={title} note={headNote} seed={d.number} />
 
@@ -1084,7 +1087,6 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           )}
         </div>
       </Paper>
-      {stopShown && !stopFirst ? stopBlock : null}
     </section>
   );
 }
