@@ -15,8 +15,9 @@ import { hasAgentText, t, tAgent, tAgentList, tAgentOptions } from "../../texts"
 import { KOVALEV } from "./data";
 import { fromKopecks, toKopecks } from "./kopecks";
 import { MockBankState, notFound } from "./bank";
+import { bankScenario, wireOf } from "./twoBanks";
 
-interface Scenario {
+export interface Scenario {
   plan: PlanStep[];
   steps: StepRecord[];
   answer: AgentResponse;
@@ -24,11 +25,11 @@ interface Scenario {
   effect?: () => void;
 }
 
-const plain = (amount: string) => formatMoney(amount);
-const withUnit = (f: Fact) => (f.unit ? `${f.value} ${f.unit}` : f.value);
+export const plain = (amount: string) => formatMoney(amount);
+export const withUnit = (f: Fact) => (f.unit ? `${f.value} ${f.unit}` : f.value);
 
 /** Текст → куски и ссылки на факты: ищутся показанные значения фактов (как summary_parts в ядре). */
-function splitByFacts(text: string, facts: Fact[]): NonNullable<AgentResponse["summary_parts"]> {
+export function splitByFacts(text: string, facts: Fact[]): NonNullable<AgentResponse["summary_parts"]> {
   const candidates = facts
     .flatMap((f): [string, string][] => (f.kind === "money" && f.unit ? [[withUnit(f), f.id], [f.value, f.id]] : [[f.value, f.id]]))
     .sort((a, b) => b[0].length - a[0].length);
@@ -57,11 +58,11 @@ function splitByFacts(text: string, facts: Fact[]): NonNullable<AgentResponse["s
   return parts;
 }
 
-function step(state: MockBankState, id: string, planId: string, operation: string, title: string, brief: string): StepRecord {
+export function step(state: MockBankState, id: string, planId: string, operation: string, title: string, brief: string): StepRecord {
   return { id, plan_step_id: planId, operation, title, brief, status: "ok", started_at: state.iso(), duration_ms: 40, event_id: state.nextId("ev") };
 }
 
-function base(state: MockBankState, sessionId: string, turn: number, traceId: string): Pick<AgentResponse, "trace_id" | "session_id" | "turn" | "channel" | "created_at" | "model"> {
+export function base(state: MockBankState, sessionId: string, turn: number, traceId: string): Pick<AgentResponse, "trace_id" | "session_id" | "turn" | "channel" | "created_at" | "model"> {
   return { trace_id: traceId, session_id: sessionId, turn, channel: "web", created_at: state.iso(), model: "stub-rules" };
 }
 
@@ -331,7 +332,7 @@ function spendScenario(state: MockBankState, head: ReturnType<typeof base>): Sce
   };
 }
 
-function refusal(head: ReturnType<typeof base>, code: NonNullable<AgentResponse["refusal"]>["code"], text: string): Scenario {
+export function refusal(head: ReturnType<typeof base>, code: NonNullable<AgentResponse["refusal"]>["code"], text: string): Scenario {
   const plan: PlanStep[] = [];
   return {
     plan,
@@ -348,6 +349,8 @@ function scenarioFor(state: MockBankState, profile: DemoProfile, message: string
     return refusal(head, "identity_by_login", tAgent("refuse.identity_by_login.text", { client_name: state.data[profile].client.short_name }));
   }
   if (/(заплати|оплати|переведи|перевести).*ковал|ковал.*(заплати|оплати)/.test(m) && profile === "main") return paymentScenario(state, profile, head, message);
+  const own = bankScenario(state, profile, message, head); // то, чем банки отличаются: docs/21, часть 2
+  if (own) return own;
   if (/потратил|расход/.test(m) && profile === "main") return spendScenario(state, head);
   if (/сколько|остат|денег/.test(m)) return balanceScenario(state, profile, head);
   return refusal(head, "out_of_scope", `${tAgent("refuse.out_of_scope.text", { bank_name: config.bankName })} ${tAgent("refuse.out_of_scope.general")}`);
@@ -445,6 +448,7 @@ export function createMockAgentApi(state: MockBankState): AgentApi {
       // Черновик появляется в «банке» к моменту ответа — как после шага create_payment_draft.
       sc.effect?.();
       state.saveTurn(profile, record, sc.answer);
+      state.wires.set(traceId, wireOf(state, profile, sc));
 
       return readSse(
         streamFrom(events, state.streamDelayMs),
@@ -501,7 +505,7 @@ export function createMockAgentApi(state: MockBankState): AgentApi {
       const data = state.data[profile];
       data.phone.push({
         id: state.nextId("sms"),
-        sender: config.bankName,
+        sender: state.bank === "b" ? config.bankBName : config.bankName,
         received_at: state.iso(),
         code,
         document_id: documentId,
@@ -664,7 +668,7 @@ export function createMockAgentApi(state: MockBankState): AgentApi {
           example: tAgentList(`catalog.operations.${no}.examples`)[0] ?? "",
         })),
         channels: ["web"],
-        banks: [{ id: "a", name: config.bankName, active: true }],
+        banks: [{ id: state.bank, name: state.bank === "b" ? config.bankBName : config.bankName, active: true }],
         models: [{ id: "stub", active: true }],
       };
     },
