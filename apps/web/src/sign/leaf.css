@@ -164,12 +164,13 @@
 .leaf .button--sign:disabled { background: var(--p7-tint); color: var(--p7-text2); }
 .leaf .button--sign:focus-visible { outline: 3px solid var(--p7-on-ink); outline-offset: -6px; }
 /* черта внутри кнопки: место вашей подписи */
-.leaf .sign-card__actions .button--sign { justify-content: flex-start; }
+.leaf .sign-card__actions .button--sign { justify-content: flex-start; text-align: left; }
 .leaf .lf-go { flex: 1; min-width: 24px; align-self: flex-end; margin-bottom: calc((var(--p7-strip) - var(--p7-22)) / 2 - 9px); border-bottom: 2px solid currentColor; opacity: 0.55; }
 .leaf .button--sign:disabled .lf-go { opacity: 0.3; }
 .leaf .lf-bank { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 var(--p7-pad); font-size: var(--p7-13); color: var(--p7-text2); }
 .leaf .lf-bank svg { color: var(--p7-ink); }
 .leaf .sign-card__actions .sign-card__secondary { display: flex; justify-content: space-between; gap: 8px; padding: 0 var(--p7-pad); border-top: 1px solid var(--p7-rule); }
+.leaf .sign-card__actions .sign-card__secondary .button:last-child:not(:first-child) { text-align: right; }
 .leaf .sign-card__actions .sign-card__secondary .button { min-height: 48px; padding: 0; border: 0; font-size: var(--p7-15); font-weight: 500; color: var(--p7-text); }
 .leaf .confirm,
 .sign-card > .confirm { display: grid; gap: 6px; padding: 14px var(--p7-pad) 16px; border-top: 1px solid var(--p7-rule); font-size: var(--p7-15); line-height: 1.38; }
@@ -242,6 +243,7 @@
 .leaf .autograph__line time { color: var(--p7-text2); }
 .leaf .lf-signed .p7-seal { position: absolute; right: 18px; top: 34px; padding: 6px 10px; font-size: 12px; }
 .leaf .lf-signed .p7-seal b { font-size: 13px; }
+[data-doc-status="REJECTED"].leaf .p7-seal { color: var(--p7-red); border-color: var(--p7-red); outline-color: var(--p7-red); }
 .leaf .lf-foot { display: grid; gap: 8px; padding: 0 var(--p7-pad) 12px; }
 .leaf .lf-foot .button { min-height: 48px; }
 .leaf .sign-card--done .sign-card__papers,
@@ -279,6 +281,7 @@
 .leaf .batch__sub { display: flex; flex-wrap: wrap; gap: 0 10px; font-size: var(--p7-13); color: var(--p7-text2); }
 .leaf .batch__note { display: flex; gap: 6px; margin-top: 4px; font-size: var(--p7-13); color: var(--color-warn); }
 .leaf .batch__note[data-level="failed"] { color: var(--p7-red); }
+.leaf .batch__n { margin-right: 8px; font-size: var(--p7-13); font-weight: 400; color: var(--p7-text2); }
 .leaf .batch__more { padding: 0 var(--p7-pad); text-decoration: underline; text-underline-offset: 3px; font-size: var(--p7-15); }
 .leaf .batch__left { padding-bottom: 6px; border-top: 1px solid var(--p7-rule); }
 .leaf .batch__left .batch__row { display: flex; justify-content: space-between; gap: 12px; padding: 8px var(--p7-pad); border-top: 1px solid var(--p7-rule); }

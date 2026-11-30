@@ -570,6 +570,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
 
   if (d.status !== "DRAFT" && d.status !== "AWAITING_SIGNATURE") {
     const signedOn = signedAt(d);
+    const stampedOn = [...(d.status_history ?? [])].reverse().find((h) => h.status === d.status)?.at;
     const stopped = d.status === "CANCELLED" || d.status === "EXPIRED";
     const shown = !isZero(d.amount) ? (d.total_debit ?? d.amount) : !isZero(d.fee) ? d.fee : null;
     return (
@@ -592,7 +593,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           {signedOn && session ? (
             <div className="lf-signed">
               <PaperPlace by={preparedBy} signed={<Autograph name={session.client.short_name} at={signedOn} draw={justSigned} />} />
-              <BankSeal word={tAgent(`doc_status.${d.status}.label`)} number={d.number} time={formatTime(signedOn)} name={bankName()} press={justSigned} />
+              <BankSeal word={tAgent(`doc_status.${d.status}.label`)} number={d.number} time={formatTime(stampedOn ?? signedOn)} name={bankName()} press={justSigned} />
             </div>
           ) : null}
           <div className="lf-pad">
@@ -709,7 +710,8 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   // документ без списания, но с платой (справка): плата — это деньги, она и стоит главным числом
   const mainSum = moves ? (d.total_debit ?? d.amount) : !isZero(d.fee) ? d.fee : null;
 
-  const feeShown = Boolean(d.fee && (d.amount || !isZero(d.fee)));
+  // плата без суммы уже стоит главным числом листа — второй раз строкой не повторяется
+  const feeShown = Boolean(d.fee && moves && (d.amount || !isZero(d.fee)));
   /** Что подписывает человек: графы, проверки, отпечаток. Одно и то же на листе и в «Все реквизиты». */
   const rows = (full: boolean) => (
     <dl className="fields p7-cells">
@@ -775,7 +777,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           <dt className="p7-label">
             {t("sign.fields.purpose")} {mark("purpose")}
           </dt>
-          <dd className="p7-cell__v">{full ? <BankText value={d.fields.purpose} /> : <LongText value={d.fields.purpose} />}</dd>
+          <dd className="p7-cell__v">{full || unsure.has("purpose") ? <BankText value={d.fields.purpose} /> : <LongText value={d.fields.purpose} />}</dd>
           {full ? null : tick("duplicate_30d", "v7_sign.tick_purpose")}
         </div>
       ) : null}
@@ -884,7 +886,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
     <div className="sign-card__actions sign-card__sticky">
       <button type="button" className="button button--sign button--wide p7-strip" disabled={!canSign} aria-busy={phase === "requesting"} onClick={() => void requestCode()}>
         <span>{phase === "requesting" ? t("sign.card.requesting_code") : signLabel(d)}</span>
-        <i className="lf-go" aria-hidden="true" />
+        {signLabel(d).length > 22 ? null : <i className="lf-go" aria-hidden="true" />}
       </button>
       <BankTurn />
       <div className="sign-card__secondary">
