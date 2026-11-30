@@ -366,7 +366,7 @@ def test_both_banks_of_one_person_write_to_both_phones(world: World) -> None:
 @pytest.mark.security
 def test_guest_of_the_site(tmp_path: Path) -> None:
     """Гость сайта: включено само (бота опрашивает сервер); сутки без дела — следящая задача его больше не читает."""
-    world = build(tmp_path, HW_PUBLIC=True, HW_PASSWORD_CLIENT="only-for-this-test")
+    world = build(tmp_path, HW_PUBLIC=True, HW_GUESTS_OPEN=True, HW_PASSWORD_CLIENT="only-for-this-test")
     with world.client:
         assert n.enabled(world.agent.state.agent.settings)
         guest = world.http["a"].post("/v1/auth/guest-login", json={}).json()
@@ -396,7 +396,7 @@ def test_one_shot_fault_is_left_for_the_show(world: World) -> None:
 
 
 def test_watch_does_not_prolong_a_guest(tmp_path: Path) -> None:
-    world = build(tmp_path, HW_PUBLIC=True, HW_PASSWORD_CLIENT="only-for-this-test")
+    world = build(tmp_path, HW_PUBLIC=True, HW_GUESTS_OPEN=True, HW_PASSWORD_CLIENT="only-for-this-test")
     with world.client:
         guest = world.http["a"].post("/v1/auth/guest-login", json={}).json()
         world.link(guest)
