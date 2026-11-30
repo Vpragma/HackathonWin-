@@ -494,13 +494,23 @@
 
 /* ---------- компьютер: слова на полях справа, лист слева ---------- */
 @media (min-width: 1024px) {
-  .app4 .home4:not([data-empty="true"]) .assistant__scroll > .conv,
-  .app4 .home4:not([data-empty="true"]) .assistant__composer > .conv {
+  /* края листа и поле — те же, что на главной и в разделах: лист слева, слова и поле помощника на полях справа */
+  .app4 .home4:not([data-empty="true"]) .assistant__scroll { scrollbar-gutter: auto; }
+  .app4 .home4:not([data-empty="true"]) .assistant__scroll > .conv {
     width: 100%;
-    max-width: 1184px;
-    margin-inline: auto;
-    padding-inline: 24px;
+    max-width: none;
+    margin: 0;
+    padding: 16px var(--d7-r) 8px var(--d7-l);
     box-sizing: border-box;
+  }
+  /* поле — на полях справа, на том же месте, что на главной и в разделах; в потоке: ничего не перекрывает */
+  .app4 .home4:not([data-empty="true"]) .assistant__composer { padding: 12px 0 var(--d7-bottom); }
+  .app4 .home4:not([data-empty="true"]) .assistant__composer > .conv {
+    box-sizing: border-box;
+    width: var(--d7-b);
+    max-width: none;
+    margin: 0 calc(var(--d7-r) + max(0px, (100% - var(--d7-l) - var(--d7-r) - var(--d7-a) - var(--d7-gap) - var(--d7-b)) / 2)) 0 auto;
+    padding: 0;
   }
   .app4 .home4 .assistant__scroll .turn { padding-bottom: 32px; }
   .app4 .turn + .turn { padding-top: 24px; }
@@ -513,9 +523,9 @@
   /* лист в первом столбце, слова — во втором: обёртки прозрачны для сетки */
   .app4 .turn.p7-turn[data-sheet] {
     display: grid;
-    grid-template-columns: minmax(0, 600px) minmax(300px, 480px);
+    grid-template-columns: minmax(0, var(--d7-a)) minmax(var(--d7-b0), var(--d7-b));
     grid-template-rows: repeat(8, auto) 1fr;
-    column-gap: 56px;
+    column-gap: var(--d7-gap);
     justify-content: center;
     align-items: start;
   }
@@ -527,8 +537,8 @@
   /* слова без листа стоят в первом столбце на той же сетке: лента не скачет */
   .app4 .turn.p7-turn:not([data-sheet]) {
     display: grid;
-    grid-template-columns: minmax(0, 640px) minmax(260px, 440px);
-    column-gap: 56px;
+    grid-template-columns: minmax(0, var(--d7-a)) minmax(var(--d7-b0), var(--d7-b));
+    column-gap: var(--d7-gap);
     justify-content: center;
     align-items: start;
   }
@@ -538,10 +548,6 @@
   .app4 .turn[data-sheet] > .replies { justify-content: flex-start; }
   .app4 .turn .replies { margin-inline: 0; padding: 0; flex-wrap: wrap; justify-content: flex-start; overflow: visible; gap: 8px; }
   .app4 .turn[data-past="true"] .past[data-folded] .past__row { width: 100%; }
-}
-@media (min-width: 1024px) and (max-width: 1360px) {
-  .app4 .turn.p7-turn[data-sheet],
-  .app4 .turn.p7-turn:not([data-sheet]) { grid-template-columns: minmax(0, 560px) minmax(260px, 400px); column-gap: 40px; }
 }
 
 /* лист без подписи и главного числа начинается сразу с первой строки */
@@ -556,7 +562,7 @@
 .app4 .composer .length-note.notice { padding: 6px 8px 0; background: none; color: var(--p7-on); font-size: var(--p7-15); }
 .app4 .turn .rate__form { gap: 8px; margin-top: 4px; }
 .app4 .turn .rate__input { min-height: 44px; padding: 0 12px; border: 1px solid var(--p7-desk-rule); border-radius: 2px; background: var(--p7-field); color: var(--p7-on); font: 400 1rem/1.3 var(--font-sans); }
-.app4 .turn .rate__send { min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--p7-on); font: 500 var(--p7-15) / 1.2 var(--font-sans); text-decoration: underline; text-decoration-color: var(--p7-desk-rule); text-underline-offset: 4px; }
+.app4 .turn .rate__form .rate__send { min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--p7-on); font: 500 var(--p7-15) / 1.2 var(--font-sans); text-decoration: underline; text-decoration-color: var(--p7-desk-rule); text-underline-offset: 4px; }
 .app4 .turn .rate__thanks { color: var(--p7-on2); font-size: var(--p7-13); }
 
 /* место подписи на бланке вопроса: пустое, без закладки — закладка стоит у графы, которую спрашивают */
@@ -577,4 +583,11 @@
   .app4 .turn[data-sheet="document"] .answer[data-hand] > .answer__summary { padding-bottom: 10px; }
   .app4 .turn[data-sheet="document"] .answer[data-hand] > .answer__summary > p { font-size: var(--p7-22); line-height: 1.25; }
   .app4 .turn .answer__summary p .answer__more { display: inline-flex; align-items: center; margin-block: -12px; }
+}
+
+/* телефон: между репликами воздух один — у черты; внутри реплики отступы ставят сами части */
+@media (max-width: 1023px) {
+  .app4 .home4 .assistant__scroll > .conv:has(> .turn) { gap: 0; }
+  .app4 .assistant__scroll .turn[data-past="true"] { padding-bottom: 12px; }
+  .app4 .turn .refusal { padding-bottom: 4px; }
 }

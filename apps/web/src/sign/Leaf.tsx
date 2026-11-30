@@ -25,10 +25,10 @@ export function LongText({ value, limit = 92 }: { value: string; limit?: number 
 /** Третий участник цепочки «Писарь → вы → банк»: строкой под вашей кнопкой, потому что его очередь после вас. */
 export function BankTurn({ done = false }: { done?: boolean }) {
   return (
-    <p className="lf-bank">
+    <span className="lf-bank">
       <BankSign size={17} />
       {t(done ? "v7_sign.bank_works" : "v7_sign.bank_will", { bank: bankName() })}
-    </p>
+    </span>
   );
 }
 

@@ -249,10 +249,21 @@ test("код из SMS: шесть ячеек с просветом между т
   const cells = await page.locator(".code-cells__cell").evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((r) => ({ x: r.x, y: r.y, w: r.width, h: r.height })));
   expect(cells).toHaveLength(6);
   for (const c of cells) {
-    expect(c.w).toBeGreaterThanOrEqual(40); // поле одно на все шесть мест: нажимают по нему целиком, у края стоит закладка «Вы»
+    expect(c.w).toBeGreaterThanOrEqual(47);
     expect(Math.round(c.h)).toBe(56);
   }
-  expect(Math.abs(cells[0].x - (await box(".code-entry__label")).x), "места кода — по одному краю с подписью").toBeLessThanOrEqual(1);
+  expect(Math.round(cells[0].x), "край 32").toBe(32);
+  // поле одно на все шесть мест: касание — не меньше 44 на 240, и курсор встаёт от нажатия на любое место
+  const field = page.locator(".code-entry input");
+  await expect(field).toHaveCount(1);
+  const touch = (await field.boundingBox())!;
+  expect(touch.width).toBeGreaterThanOrEqual(240);
+  expect(touch.height).toBeGreaterThanOrEqual(44);
+  for (const c of cells) {
+    await field.evaluate((el) => (el as HTMLInputElement).blur());
+    await page.mouse.click(c.x + c.w / 2, c.y + c.h / 2);
+    await expect(field, "курсор от нажатия на любое место").toBeFocused();
+  }
   const gap = (n: number) => cells[n].x - cells[n - 1].x - cells[n - 1].w;
   expect(gap(3), "между тройками просвет").toBeGreaterThan(gap(1) + 4);
   for (const hidden of [".askbar", ".tabs3"]) await expect(page.locator(hidden).first(), hidden).toBeHidden();
@@ -439,6 +450,15 @@ test("под ответом одна тихая строка: ссылки сл�
       expect((await foot.boundingBox())!.height, `${width} ${text}`).toBeLessThanOrEqual(48);
       const small = await foot.locator("button").evaluateAll((els) => els.filter((el) => el.checkVisibility()).map((el) => [el.getAttribute("aria-label"), el.getBoundingClientRect().height] as const).filter(([, h]) => h < 43.5));
       expect(small).toEqual([]);
+      // слова кнопки не выходят за край: «Позвать сотрудника» под ошибкой на телефоне — значком
+      const out = await foot.locator("button").evaluateAll((els) =>
+        els.filter((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return Array.from(range.getClientRects()).some((r) => r.width > 4 && r.right > innerWidth);
+        }).map((el) => el.textContent),
+      );
+      expect(out).toEqual([]);
     }
     await page.evaluate(() => sessionStorage.clear());
   }
@@ -748,7 +768,7 @@ test("главная в низком окне (Telegram, 664): кнопка, к�
     const field = (await page.locator(".composer__box").last().boundingBox())!;
     const balance = page.locator(".ph__rows a[href='/bank']");
     const spend = page.locator(".ph__rows button");
-    await expect(spend).toContainText(/Траты в .*\d+,\d{2}/);
+    await expect(spend).toContainText(/Траты\sв\s.*\d+,\d{2}/); // между словами неразрывный пробел
     for (const [name, part] of [["кнопка", page.locator(".ph__go")], ["край бумаг", page.locator(".p7-edge")], ["на счёте", balance], ["траты", spend]] as const) {
       const r = (await part.boundingBox())!;
       expect(r.y + r.height, `${width}: ${name} над полем`).toBeLessThanOrEqual(field.y + 1);
@@ -791,5 +811,34 @@ test("подпись с клавиатурой: места под спрятан
     const [top, bottom] = await edge(part);
     expect(top, part).toBeGreaterThanOrEqual(0);
     expect(bottom, part).toBeLessThanOrEqual(visible);
+  }
+});
+
+test("главная второго банка: «С овердрафтом», «Траты» и «Счёт по фото» под листом не заходят друг на друга", async ({ page, baseURL }, info) => {
+  await page.addInitScript(() => sessionStorage.setItem("hw.bank.v1", "b"));
+  await login(page, baseURL, themeOf(info.project.name));
+  for (const [width, height] of [[390, 844], [360, 740]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(400);
+    const boxes = await page.locator(".ph__rows .p7-line").filter({ visible: true }).evaluateAll((rows) =>
+      rows.flatMap((row) =>
+        Array.from(row.querySelectorAll("span, b"))
+          .filter((el) => el.checkVisibility() && (el.textContent ?? "").trim())
+          .map((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const r = range.getBoundingClientRect();
+            return { text: (el.textContent ?? "").trim(), left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+          }),
+      ),
+    );
+    expect(boxes.length, `${width}: строки на месте`).toBeGreaterThanOrEqual(4);
+    const over: string[] = [];
+    boxes.forEach((a, i) =>
+      boxes.slice(i + 1).forEach((b) => {
+        if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) over.push(`${width}: «${a.text}» и «${b.text}»`);
+      }),
+    );
+    expect(over, over.join("\n")).toEqual([]);
   }
 });
