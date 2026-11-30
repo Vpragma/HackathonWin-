@@ -1,0 +1,186 @@
+"""Двойная оплата: одно правило на новый платёж, повтор, регулярный, пакет и файл (круг проверяющих 2, пп. 13, 21, 51).
+
+«Уже платили» — только то, что провёл банк или подписал человек. Неподписанный такой же черновик — другое: он ещё ждёт
+подписи, и сам документ себя не считает. Ежемесячный платёж (три и больше с месячным шагом) окна в 30 дней не тревожит,
+но второй раз за тот же месяц — похоже на двойную оплату: по дате прошлого и по периоду в назначении («за ноябрь 2026»).
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Any
+
+from apps.agent import texts
+from apps.agent.tools.context import OpContext
+from apps.common.agent_response import Check
+from apps.common.bank import BankError, DocStatus, Document, Transaction
+from apps.common.money import format_date, format_money
+
+MONTHS_NOM = ("январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь",
+              "декабрь")  # fmt: skip
+PERIOD_RE = re.compile(r"(?<![а-яё])за\s+(" + "|".join(MONTHS_NOM) + r")\s+((?:19|20)\d{2})(?!\d)", re.IGNORECASE)
+PAID = frozenset({DocStatus.SIGNED, DocStatus.ACCEPTED, DocStatus.EXECUTED})
+WAITING = frozenset({DocStatus.DRAFT, DocStatus.AWAITING_SIGNATURE})
+HISTORY_DAYS = 120  # столько истории хватает, чтобы узнать ежемесячный платёж
+REGULAR_WINDOW = 3  # ежемесячному платежу тревога только в эти дни
+CODE = "duplicate_30d"
+
+
+def purpose_shape(purpose: str) -> str:
+    """Назначение без периода: «Аренда … за ноябрь 2026» и «… за октябрь 2026» — одно и то же назначение."""
+    return PERIOD_RE.sub("за <период>", re.sub(r"\s+", " ", purpose.strip().lower()))
+
+
+def next_period(purpose: str) -> str:
+    """«за ноябрь 2026» → «за декабрь 2026»: прошлый платёж этот период уже закрыл."""
+
+    def bump(m: re.Match[str]) -> str:
+        i = MONTHS_NOM.index(m.group(1).lower())
+        year = int(m.group(2)) + (1 if i == 11 else 0)
+        return f"за {MONTHS_NOM[(i + 1) % 12]} {year}"
+
+    return PERIOD_RE.sub(bump, purpose, count=1)
+
+
+def period_of(purpose: str | None) -> str:
+    """«ноябрь 2026» из назначения или пусто."""
+    m = PERIOD_RE.search(purpose or "")
+    return f"{m.group(1).lower()} {m.group(2)}" if m else ""
+
+
+@dataclass
+class Past:
+    """Что уже было с этим получателем: проведённое и подписанное, тот же месяц, тот же период, такие же черновики."""
+
+    since: date
+    regular: bool = False
+    recent: list[tuple[date, str]] = field(default_factory=list)  # (когда, номер документа) в окне
+    month: list[tuple[date, str]] = field(default_factory=list)  # в этом календарном месяце
+    period: tuple[str, date, Decimal] | None = None  # период из назначения, когда и сколько за него уплачено
+    waiting: list[Document] = field(default_factory=list)
+
+    @property
+    def kind(self) -> str:
+        """Чем этот платёж похож на прежний: period | recent | month | pending | пусто."""
+        if self.period is not None:
+            return "period"
+        if self.recent:
+            return "recent"
+        if self.regular and self.month:
+            return "month"
+        return "pending" if self.waiting else ""
+
+
+def look(
+    history: list[Transaction],
+    docs: list[Document],
+    *,
+    cp_id: str,
+    amount: Decimal,
+    today: date,
+    days: int,
+    purpose: str = "",
+    exclude: str = "",
+) -> Past:
+    """Чистая функция: по выписке и документам — что уже было. `today` — день, на который готовится платёж; `exclude` —
+    сам этот документ, если он уже создан."""
+    mine = [t for t in history if t.counterparty_id == cp_id and t.direction == "debit" and t.category != "bank_fee"]
+    same = sorted((t for t in mine if t.amount == amount), key=lambda t: t.booked_at)
+    gaps = [(b.booked_at.date() - a.booked_at.date()).days for a, b in zip(same, same[1:], strict=False)]
+    regular = len(same) >= 3 and all(25 <= g <= 35 for g in gaps[-2:])
+    past = Past(since=today - timedelta(days=REGULAR_WINDOW if regular else days), regular=regular)
+    own = [d for d in docs if d.id != exclude and d.payee is not None and d.payee.id == cp_id and d.amount == amount]
+    numbers = {d.id: d.number for d in docs}
+    booked = {t.document_id for t in mine if t.document_id}
+    moved = [(t.booked_at.date(), numbers.get(t.document_id or "", "")) for t in same]
+    moved += [(d.created_at.date(), d.number) for d in own if d.status in PAID and d.id not in booked]
+    moved.sort(key=lambda x: x[0])
+    past.recent = [x for x in moved if past.since <= x[0] <= today]
+    past.month = [x for x in moved if x[0].replace(day=1) == today.replace(day=1)]
+    past.waiting = [d for d in own if d.status in WAITING]
+    if wanted := period_of(purpose):
+        paid = [t for t in mine if period_of(t.purpose) == wanted
+                and (t.amount == amount or purpose_shape(t.purpose) == purpose_shape(purpose))]  # fmt: skip
+        if paid:
+            last = max(paid, key=lambda t: t.booked_at)
+            past.period = (wanted, last.booked_at.date(), last.amount)
+    return past
+
+
+def _text(past: Past, amount: Decimal) -> tuple[str, dict[str, Any]]:
+    """(ключ текста проверки, подстановки)."""
+    suffix = "_regular" if past.regular else ""
+    if past.kind == "period":
+        assert past.period is not None
+        period, when, paid = past.period
+        return "warning_period", {"period": period, "date": format_date(when), "amount": format_money(paid)}
+    if past.kind in ("recent", "month"):
+        when, number = (past.recent or past.month)[-1]
+        values = {"date": format_date(when), "amount": format_money(amount), "doc_number": number}
+        if past.kind == "month":
+            return "warning_month", values
+        return "warning" + suffix + ("" if number else "_plain"), values
+    if past.kind == "pending":
+        return "warning_pending", {"doc_number": past.waiting[0].number, "amount": format_money(amount)}
+    return "passed" + suffix, {"date_from": format_date(past.since), "amount": format_money(amount)}
+
+
+def check_of(ctx: OpContext, past: Past, amount: Decimal) -> Check:
+    """Проверка для карточки подписи. Числа предупреждения — факты запроса: их показывают и ответ, и паспорт."""
+    key, values = _text(past, amount)
+    ids: list[str] = []
+    step, event = ctx.step_id, ctx.gw.last_event_id
+    if past.kind in ("period", "recent", "month"):
+        when = past.period[1] if past.period is not None else (past.recent or past.month)[-1][0]
+        ids.append(ctx.facts.date(texts.label("same_payment_date"), when, step=step, event=event).id)
+        paid = past.period[2] if past.period is not None else amount
+        ids.append(ctx.facts.money(texts.label("same_payment"), paid, step=step, event=event).id)
+    text = texts.t(f"checks.{CODE}.{key}", **values)
+    if past.kind not in ("", "pending") and past.waiting:
+        waits = {"doc_number": past.waiting[0].number, "amount": format_money(amount)}
+        text += " " + texts.t(f"checks.{CODE}.warning_pending", **waits)
+    result = key.split("_")[0]
+    return Check(code=CODE, result=result, text=text, fact_ids=ids, source="policy")  # type: ignore[arg-type]
+
+
+async def read(
+    ctx: OpContext, account_id: str, cp_id: str | None = None
+) -> tuple[list[Transaction], list[Document]] | None:
+    """Выписка и документы для проверки на повтор. Банк не ответил — None: так и скажем, «не проверено»."""
+    today = ctx.today
+    try:
+        history = await ctx.gw.list_transactions(
+            account_id, today - timedelta(days=HISTORY_DAYS), today, counterparty_id=cp_id, direction="debit",
+            **({} if cp_id else {"limit": 1000}),
+        )  # fmt: skip
+        docs = await ctx.gw.list_documents(date_from=today - timedelta(days=31), limit=100)
+    except BankError:
+        return None
+    return history, docs
+
+
+async def check(
+    ctx: OpContext,
+    cp_id: str,
+    account_id: str,
+    amount: Decimal,
+    *,
+    purpose: str = "",
+    on: date | None = None,
+    exclude: str = "",
+) -> tuple[Check, str]:
+    """Проверка на двойную оплату одного платежа (Р-14): предупреждает, но не блокирует. Второе — строка хода работы."""
+    data = await read(ctx, account_id, cp_id)
+    if data is None:
+        text = texts.t(f"checks.{CODE}.not_checked")
+        return Check(code=CODE, result="not_checked", text=text, source="policy"), text
+    past = look(*data, cp_id=cp_id, amount=amount, today=on or ctx.today, days=int(ctx.settings.policy_duplicate_days),
+                purpose=purpose, exclude=exclude)  # fmt: skip
+    found = check_of(ctx, past, amount)
+    key, values = _text(past, amount)
+    if past.kind == "recent" and values["doc_number"]:
+        return found, texts.t("step_results.duplicate_found", **values)
+    return found, found.text if past.kind else texts.t("step_results.duplicate_none", **values)
