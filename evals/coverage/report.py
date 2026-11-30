@@ -109,6 +109,8 @@ def headline(m: Map) -> list[str]:
     sense = ""
     if m.senses:
         sense = " Здравый смысл (отдельная модель): " + ", ".join(f"«{k}» — {v}" for k, v in m.senses.most_common()) + "; «нет» уже посчитано как «ответ не по делу»."
+    spoke = Counter(r["spoke"] for r in played if r.get("spoke"))
+    role = f" Первую реплику сказал «человек»-модель — {spoke['модель']}, вышел из роли и сказала заготовка — {spoke['заготовка']}." if spoke else ""
     older = Counter(r["round"] for r in played if r.get("round") and r["round"] != m.name)
     note = f" Из прежних кругов (в этом не играли): {', '.join(f'{k} — {v}' for k, v in sorted(older.items()))}." if older else ""
     return [
@@ -116,7 +118,7 @@ def headline(m: Map) -> list[str]:
         f"сделал не то — {by['wrong']}, неправда — {by['lie']}, сбой — {by['crash']}, ответ не по делу — {by['off']} ({pct(by['off'], len(played))}), "
         f"лишний вопрос — {by['needless']} ({pct(by['needless'], len(played))}).",
         f"Всего сочетаний {len(m.boxes)}: сыграно {len(real)}, не бывает {never}, показано парой {near}, **не сыграно {empty}**"
-        + (f" (из них модуль ещё не написан — {unbuilt})" if unbuilt else "") + "." + note + sense,
+        + (f" (из них модуль ещё не написан — {unbuilt})" if unbuilt else "") + "." + note + role + sense,
         f"Запасной фразой правил («{FALLBACK}…») кончились {idle} из {by['passed']} чистых разговоров: там помощник не ошибся, но и не понял.",
     ]  # fmt: skip
 

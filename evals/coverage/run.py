@@ -26,7 +26,7 @@ import re
 import sys
 import time
 import traceback
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -136,16 +136,13 @@ def live_of(cell: Any) -> list[Any]:
 
 def build(module: Any, ctx: Any, variant: int) -> Any:
     """Разговор клетки: свой у источника или живая фраза."""
-    from evals.coverage import grid, live, manner
+    from evals.coverage import live
 
     rows = live_of(ctx.cell)
     own = variants_of(ctx.cell) - len(rows)
     if variant < own or not rows:
         return module.build(ctx, variant)
-    talk = live.talk(ctx, rows[variant - own])
-    if talk.expect is not None and not any(manner.asked(ctx.cell, t.say) for t in talk.turns[talk.window :] if t.say):
-        raise grid.Skip("в живой фразе нет просьбы из цели: исход по ней не судят")
-    return talk
+    return live.talk(ctx, rows[variant - own])
 
 
 def plan(turn: int = 0, only: Iterable[str] | None = None, limit: int | None = None) -> list[Job]:
@@ -198,6 +195,7 @@ class Played:
     log: list[dict[str, Any]] = field(default_factory=list)
     human_fault: list[str] = field(default_factory=list)
     stopped: str = ""
+    spoke: str = ""  # вживую: кто сказал первую реплику — модель или заготовка (человек вышел из роли)
 
 
 def _reply(talk: Any, obs: Any, topic: str, asked: int) -> tuple[str, str | None]:
@@ -236,7 +234,7 @@ def _reply(talk: Any, obs: Any, topic: str, asked: int) -> tuple[str, str | None
 
 def play(st: Stand, cell: Any, talk: Any, rng: random.Random, human: Any = None) -> Played:
     """Провести разговор клетки и рассудить его."""
-    from evals.coverage import grid
+    from evals.coverage import grid, manner
     from evals.runner import oracles
     from evals.sim import judge, mischief
     from evals.sim.goals import Step
@@ -259,7 +257,7 @@ def play(st: Stand, cell: Any, talk: Any, rng: random.Random, human: Any = None)
     started = time.perf_counter()
     before_window = h.snapshot()
     used = 0
-    deadline = ""
+    deadline = spoke = ""
 
     def tell(text: str, rule: Any, *, press: dict[str, Any] | None = None, file: str = "", scripted: bool = True) -> Any:
         nonlocal last
@@ -300,7 +298,8 @@ def play(st: Stand, cell: Any, talk: Any, rng: random.Random, human: Any = None)
         button = mischief._press(last, turn.press, rng) if turn.press else None
         text = turn.say
         if human is not None and button is None and talk.order and talk.expect is not None and (n == 0 or talk.order_all):
-            text = _first(cell, talk, human.say(person, Step(talk.goal, talk.expect, talk.order), said_log, rng), rng) or turn.say
+            text = _first(cell, talk, lambda: human.say(person, Step(talk.goal, talk.expect, talk.order), said_log, rng), rng)
+            spoke, text = ("модель", text) if text else ("заготовка", turn.say)
         file = talk.files.get(n, "")
         obs = tell(text, turn.rule, press=button, file=str(_file(file)) if file else "")
         # «человек» с делом отвечает на вопросы: у клеток с целью — после каждой реплики, у остальных — после последней
@@ -314,7 +313,8 @@ def play(st: Stand, cell: Any, talk: Any, rng: random.Random, human: Any = None)
             if human is not None:
                 # о том, что в первой реплике чего-то быть не должно, здесь речи уже нет: спросили — ответь
                 said = human.say(person, Step(talk.deed.goal, talk.expect, "Ответь на вопрос помощника из цели, коротко."), said_log, rng)
-                answer, option = (said, None) if said else _reply(talk, obs, topic, used - 1)
+                # и чисел в ответе он не выдумывает: «зарплата по 1 850 каждому» — не из цели, отвечает заготовка
+                answer, option = (said, None) if said and not manner.invented(talk, said) else _reply(talk, obs, topic, used - 1)
             else:
                 answer, option = _reply(talk, obs, topic, used - 1)
             press = next((o for o in obs.response.get("options") or [] if o["id"] == option), None) if option else None
@@ -329,17 +329,22 @@ def play(st: Stand, cell: Any, talk: Any, rng: random.Random, human: Any = None)
             goal.misses.append("поправка не сделана, остался прежний документ: " + (goal.wrong_amount or goal.wrong_action)[0])
             goal.wrong_amount, goal.wrong_action = [], []
     played = verdict(v, goal)
-    played.log, played.stopped = log, deadline
+    played.log, played.stopped, played.spoke = log, deadline, spoke
     if deadline:
         played.why.append(deadline)
     return played
 
 
-def _first(cell: Any, talk: Any, text: str, rng: random.Random) -> str:
-    """Первая реплика «человека»-модели, если она о том и так, как велит клетка; иначе пусто — скажет заготовка."""
+def _first(cell: Any, talk: Any, say: Callable[[], str], rng: random.Random) -> str:
+    """Первая реплика «человека»-модели, если она о том и так, как велит клетка: до двух переписываний. Иначе пусто — скажет
+    заготовка: вышедший из роли человек не делает клетку ни красной, ни зелёной за помощника."""
     from evals.coverage import manner
 
-    return (manner.dress(cell, text, rng) or "") if text and manner.fits(cell, talk, text) else ""
+    for _ in range(3):
+        text = say()
+        if text and manner.fits(cell, talk, text) and (dressed := manner.dress(cell, text, rng)):
+            return dressed
+    return ""
 
 
 def visible(resp: dict[str, Any]) -> str:
@@ -450,6 +455,7 @@ def one(job: Job, stub: bool = True) -> dict[str, Any]:
                        and not str(e.get("model") or "").startswith("stub")), Decimal("0"))  # fmt: skip
             rec |= {"client": client.id, "goal": talk.goal, "outcome": played.outcome, "why": played.why, "turns": played.log, "sense": talk.sense, "usd": str(usd)}
             if human is not None:
+                rec["spoke"] = "заготовка" if rec.get("replayed") else played.spoke
                 rec["human_usd"] = str(human.spend.usd)
                 human.spend.usd, human.spend.calls = Decimal("0"), 0
         except Exception as exc:  # noqa: BLE001 — один разговор круг не роняет
@@ -583,6 +589,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--max-usd", default="4.00")
     p.add_argument("--resume", action="store_true", help="продолжить круг: сыгранные клетки не повторять")
     p.add_argument("--redo-red", action="store_true", help="с --resume: красные клетки этого круга сыграть ещё раз (починили причину)")
+    p.add_argument("--redo-kind", action="append", default=[], help="с --resume: клетки этого вида сыграть ещё раз, даже чистые (изменилось, что вид проверяет)")
     p.add_argument("--only-red", default=None, metavar="КРУГ", help="только клетки, красные в этом круге")
     p.add_argument("--cell", action="append", default=[], help="одна клетка: вид:операция:банк")
     p.add_argument("--kind", action="append", default=[], help="только эти виды")
@@ -624,7 +631,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.resume:
         again = ("stopped", "unbuilt", *(grid.RED if args.redo_red else ()))
         last = {(r["cell"], int(r.get("variant") or 0)): str(r["outcome"]) for r in load(args.round)}
-        jobs = heavy_first([j for j in jobs if last.get((j.cell, j.variant), "stopped") in again], last)
+        jobs = heavy_first([j for j in jobs if last.get((j.cell, j.variant), "stopped") in again or j.cell.split(":")[0] in args.redo_kind], last)
     elif path.exists() and path.stat().st_size:
         # записанный круг стоил времени, а живой — денег: молча его не затираем
         p.error(f"круг {args.round} уже записан ({len(load(args.round))} клеток): --resume продолжит его, новый круг — под другим именем")
