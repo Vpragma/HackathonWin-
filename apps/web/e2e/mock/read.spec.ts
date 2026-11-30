@@ -32,7 +32,7 @@ test("«сколько я потратил в последнем месяце» 
   if (info.project.name.includes("mobile")) {
     // на телефоне видны главные строки, остальные и итог — листом снизу
     await expect(read.locator(".read__table tbody tr")).toHaveCount(4);
-    await read.getByRole("button", { name: "Все строки: 7" }).click();
+    await read.getByRole("button", { name: "Показать все 7" }).click();
     const sheet = page.getByRole("dialog");
     await expect(sheet.locator(".read__table tbody tr")).toHaveCount(7);
     await expect(sheet.locator(".read__table tfoot")).toContainText("2 815,30");

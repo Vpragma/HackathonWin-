@@ -12,6 +12,9 @@ from typing import Any
 
 from apps.agent.tools.wave2.stub_rules import amounts, norm, period_phrase
 
+LESS_PAYMENT_RE = re.compile(
+    r"уменьши(?:ть)?\s+платеж|платеж\s+меньше|меньше\s+платить|снизь\s+платеж|пла[тц]еж\w*\s+(?:\S+\s+){0,3}?менш"
+)
 # слово → категория расходов; основа слова, чтобы ловить падежи, опечатки и белорусские формы
 CATEGORY_STEMS: list[tuple[str, tuple[str, ...]]] = [
     ("groceries", ("продукт", "прадукт", "еду ", "еда ", "магазин", "супермаркет")),
@@ -87,10 +90,10 @@ def match(text: str) -> tuple[str, dict[str, Any]] | None:
         whole = _has(low, "полностью", "целиком", "весь кредит", "цалкам")
         if whole or (_has(low, "закрой", "закрыть") and not amounts(raw)):
             args["mode"] = "full"
-        elif _has(low, "сократи срок", "сократить срок", "срок", "тэрмин", "быстрее"):
-            args["mode"] = "reduce_term"
-        elif _has(low, "уменьши платеж", "уменьшить платеж", "платеж меньше", "меньше платить", "снизь платеж"):
+        elif LESS_PAYMENT_RE.search(low):
             args["mode"] = "reduce_payment"
+        elif _has(low, "сократи срок", "сократить срок", "срок", "быстрее") or re.search(r"(?<!да)тэрмин", low):
+            args["mode"] = "reduce_term"  # «датэрмінова» — «досрочно», а не «срок»
         found = amounts(raw)
         if found and args.get("mode") != "full":
             args["amount"] = found[0]
