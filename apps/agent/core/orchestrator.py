@@ -798,9 +798,7 @@ class Orchestrator:
 
     def _ask_documents(self, run: Run, rows: list[Document], question: str, reason: str) -> None:
         for d in rows:
-            run.facts.text(texts.label("doc_number"), d.number, step=None, event=run.gw.last_event_id)
-            if d.amount is not None:
-                run.facts.money(texts.label("doc_amount"), d.amount, d.currency, step=None, event=run.gw.last_event_id)
+            cancel_target.note(run.facts, d, step=None, event=run.gw.last_event_id)
         no = Option(id="no", label=texts.t("clarify.cancel.no"), payload={"action": "kept"})
         if len(rows) == 1:
             options = [Option(id="yes", label=texts.t("clarify.cancel.yes", number=rows[0].number), payload={"document_id": rows[0].id}), no]
@@ -846,9 +844,7 @@ class Orchestrator:
             return False  # «верни ковалёву 100 рублей за инструмент» — новый платёж, а не об отменённом документе
         session.pending = None
         for d in rows:
-            run.facts.text(texts.label("doc_number"), d.number, step=None, event=run.gw.last_event_id)
-            if d.amount is not None:
-                run.facts.money(texts.label("doc_amount"), d.amount, d.currency, step=None, event=run.gw.last_event_id)
+            cancel_target.note(run.facts, d, step=None, event=run.gw.last_event_id)
             if d.payee is not None:
                 session.labeler.register_counterparty(d.payee.name, d.payee.unp, d.payee.iban)
         key = "back_one" if len(rows) == 1 else "back_many"
