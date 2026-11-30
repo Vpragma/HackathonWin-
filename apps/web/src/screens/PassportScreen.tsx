@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError } from "../api/errors";
 import type { PaymentPassport } from "../contracts/agent_response";
@@ -12,9 +12,15 @@ import { formatMoney } from "../format/money";
 import { useSession } from "../session/SessionProvider";
 import { hasAgentText, hasText, t, tAgent } from "../texts";
 import { ChecksList } from "../chat/Answer";
+import { usePanel } from "../service/ServicePanel";
+import "./passport-print.css";
+import { useOneSheet } from "./oneSheet";
+import { detailRows } from "../sign/DocDetails";
 import { docValues } from "../sign/words";
 
 const when = (iso?: string | null) => (iso ? t("sign.path_time", { date: formatDate(iso), time: formatTime(iso) }) : "—");
+
+const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 const LABEL_RE = /\[(КОНТРАГЕНТ|УНП)_\d+\]/g;
 
@@ -70,16 +76,21 @@ export function PassportScreen() {
     };
   }, [api, session, id, attempt, expire]);
 
+  const sheet = useRef<HTMLElement>(null);
+  useOneSheet(sheet);
+  const panel = usePanel();
+
   if (!session) return null;
   const p = state.status === "ready" ? state.value : null;
   const manual = p?.created_via === "web";
   const status = (p?.status ?? "DRAFT") as DocStatus;
   const words = docValues(doc ?? {});
+  const details = doc ? detailRows(doc) : [];
   const named = p ? labelResolver(p, doc) : (text: string | null | undefined) => text ?? "";
 
   return (
     <div className="page">
-      <main className="page__main passport">
+      <main ref={sheet} className="page__main passport">
         <p className="passport__nav">
           <Link to={`/documents/${encodeURIComponent(id)}`}>{t("actions.back")}</Link>
           <button type="button" className="button button--secondary" onClick={() => window.print()}>
@@ -104,7 +115,7 @@ export function PassportScreen() {
             <p className="passport__meta">
               {t("passport.generated_at", { date: formatDate(p.generated_at), time: formatTime(p.generated_at) })} {t("passport.model_note")}
             </p>
-            {doc ? (
+            {doc && (doc.payee?.name || doc.amount || doc.fields?.purpose || details.length) ? (
               <section className="card passport__payment" aria-label={words.doc_cap}>
                 <h2 className="card__title">{docTitle(doc)}</h2>
                 <dl className="passport__grid">
@@ -123,6 +134,14 @@ export function PassportScreen() {
                       <dd className="num passport__amount">{formatMoney(doc.amount, doc.currency ?? "BYN")}</dd>
                     </div>
                   ) : null}
+                  {details.map(([label, value]) => (
+                    <div key={label}>
+                      <dt>{label}</dt>
+                      <dd>
+                        <BankText value={value} />
+                      </dd>
+                    </div>
+                  ))}
                   {doc.payee?.iban ? (
                     <div>
                       <dt>{t("passport.payee_account")}</dt>
@@ -144,7 +163,7 @@ export function PassportScreen() {
                     </div>
                   ) : null}
                 </dl>
-                <p className="passport__sub">{t("passport.names_note", words)}</p>
+                {doc.payee?.name ? <p className="passport__sub">{t("passport.names_note", words)}</p> : null}
               </section>
             ) : null}
             <dl className="passport__rows card">
@@ -155,74 +174,85 @@ export function PassportScreen() {
                 </div>
               ) : (
                 <>
-                  <div className="passport__row">
-                    <dt>{t("passport.requested_by")}</dt>
-                    <dd>
-                      {p.requested_by ? (
-                        <>
-                          <BankText value={session.client.short_name} />, {hasText(`passport.channels.${p.requested_by.channel}`) ? t(`passport.channels.${p.requested_by.channel}` as Parameters<typeof t>[0]) : p.requested_by.channel}, {when(p.requested_by.at)}
-                        </>
-                      ) : (
-                        "—"
-                      )}
-                      {p.user_message ? (
-                        <blockquote className="passport__quote">
-                          <BankText value={named(p.user_message)} />
-                        </blockquote>
-                      ) : null}
-                    </dd>
-                  </div>
-                  <div className="passport__row">
-                    <dt>{t("passport.understanding")}</dt>
-                    <dd>
-                      <BankText value={p.understood_as || "—"} />
-                      {(p.assumptions ?? []).map((a, i) => (
-                        <p key={i} className="passport__sub">
-                          <BankText value={named(a.text)} />
-                        </p>
-                      ))}
-                    </dd>
-                  </div>
-                  <div className="passport__row">
-                    <dt>{t("passport.steps")}</dt>
-                    <dd>
-                      <ol className="passport__steps">
-                        {(p.steps ?? []).map((s) => (
-                          <li key={s.id}>
-                            <span className="passport__step-title">{s.title || s.operation}</span> <BankText value={named(s.brief)} /> <span className="num passport__sub">{formatTime(s.started_at)}</span>
-                          </li>
+                  {p.requested_by || p.user_message ? (
+                    <div className="passport__row">
+                      <dt>{t("passport.requested_by")}</dt>
+                      <dd>
+                        {p.requested_by ? (
+                          <>
+                            <BankText value={session.client.short_name} />, {hasText(`passport.channels.${p.requested_by.channel}`) ? t(`passport.channels.${p.requested_by.channel}` as Parameters<typeof t>[0]) : p.requested_by.channel}, {when(p.requested_by.at)}
+                          </>
+                        ) : (
+                          null
+                        )}
+                        {p.user_message ? (
+                          <blockquote className="passport__quote">
+                            <BankText value={named(p.user_message)} />
+                          </blockquote>
+                        ) : null}
+                      </dd>
+                    </div>
+                  ) : null}
+                  {p.understood_as || p.assumptions?.length ? (
+                    <div className="passport__row">
+                      <dt>{t("passport.understanding")}</dt>
+                      <dd>
+                        <BankText value={p.understood_as || ""} />
+                        {(p.assumptions ?? []).map((a, i) => (
+                          <p key={i} className="passport__sub">
+                            <BankText value={named(a.text)} />
+                          </p>
                         ))}
-                      </ol>
-                    </dd>
-                  </div>
+                      </dd>
+                    </div>
+                  ) : null}
+                  {p.steps?.length ? (
+                    <div className="passport__row">
+                      <dt>{t("passport.steps")}</dt>
+                      <dd>
+                        <ol className="passport__steps">
+                          {(p.steps ?? []).map((s) => (
+                            <li key={s.id}>
+                              <span className="passport__step-title">{s.title || s.operation}</span> <BankText value={named(s.brief)} /> <span className="num passport__sub">{formatTime(s.started_at)}</span>
+                            </li>
+                          ))}
+                        </ol>
+                      </dd>
+                    </div>
+                  ) : null}
                 </>
               )}
-              <div className="passport__row">
-                <dt>{t("passport.data_used")}</dt>
-                <dd>
-                  {(p.facts ?? []).length === 0 ? "—" : null}
-                  <table className="why-details__facts" hidden={(p.facts ?? []).length === 0}>
-                    <tbody>
-                      {(p.facts ?? []).map((f) => (
-                        <tr key={f.id}>
-                          <th scope="row">
-                            <BankText value={named(f.label)} />
-                          </th>
-                          <td className="amount-col num">
-                            {named(f.value)}
-                            {f.unit ? ` ${f.unit}` : ""}
-                          </td>
-                          <td className="why-details__source">{t(`route.sources.${f.source ?? "bank"}`)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </dd>
-              </div>
-              <div className="passport__row">
-                <dt>{t("passport.checks")}</dt>
-                <dd>{(p.checks ?? []).length ? <ChecksList checks={(p.checks ?? []).map((c) => ({ ...c, text: named(c.text) }))} title={t("passport.checks")} /> : "—"}</dd>
-              </div>
+              {p.facts?.length ? (
+                <div className="passport__row">
+                  <dt>{t("passport.data_used")}</dt>
+                  <dd>
+                    <table className="why-details__facts">
+                      <tbody>
+                        {(p.facts ?? []).map((f) => (
+                          <tr key={f.id}>
+                            <th scope="row">
+                              <BankText value={named(f.label)} />
+                            </th>
+                            <td className="amount-col num">
+                              {named(f.value)}
+                              {f.unit ? ` ${f.unit}` : ""}
+                            </td>
+                            <td className="why-details__source">{t(`route.sources.${f.source ?? "bank"}`)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </dd>
+                </div>
+              ) : null}
+              {p.checks?.length ? (
+                <div className="passport__row">
+                  <dt>{t("passport.checks")}</dt>
+                  <dd>
+                    <ChecksList checks={p.checks.map((c) => ({ ...c, text: named(c.text) }))} title={t("passport.checks")} />
+                  </dd>
+                </div>
+              ) : null}
               {p.iso ? (
                 <div className="passport__row" data-iso={p.iso.version}>
                   <dt>{t("passport.iso_title")}</dt>
@@ -265,17 +295,18 @@ export function PassportScreen() {
                 <dd>
                   {p.confirmation ? (
                     <>
-                      <BankText value={p.confirmation.by} />, {t(`passport.confirmation_methods.${p.confirmation.method}`)}, {when(p.confirmation.at)}
+                      <BankText value={session.client.short_name} />, {lower(t(`passport.confirmation_methods.${p.confirmation.method}`))}, {when(p.confirmation.at)}
+                      {p.confirmation.method === "button" ? <p className="passport__sub">{t("passport.button_note")}</p> : null}
                     </>
                   ) : (
                     t("passport.not_signed")
                   )}
                   <p className="passport__sub">
-                    {t("passport.fingerprint")}: <code>{p.fingerprint}</code>
+                    {t("passport.fingerprint")}: <code title={p.fingerprint}>{p.fingerprint.slice(0, 12)}</code>
                   </p>
                 </dd>
               </div>
-              <div className="passport__row">
+              <div className="passport__row" hidden={!p.status_history?.length}>
                 <dt>{t("passport.status_path")}</dt>
                 <dd>
                   {(p.status_history ?? []).map((h, i) => (
@@ -286,12 +317,16 @@ export function PassportScreen() {
                   ))}
                 </dd>
               </div>
-              <div className="passport__row">
-                <dt>{t("passport.trace")}</dt>
-                <dd>
-                  {p.trace_id ? <code>{p.trace_id}</code> : "—"}
-                </dd>
-              </div>
+              {p.trace_id ? (
+                <div className="passport__row passport__row--trace">
+                  <dt>{t("passport.trace")}</dt>
+                  <dd>
+                    <button type="button" className="passport__trace" title={p.trace_id} onClick={() => panel.open({ kind: "journal", traceId: p.trace_id! })}>
+                      {t("passport.trace_open")}
+                    </button>
+                  </dd>
+                </div>
+              ) : null}
             </dl>
           </>
         ) : null}
