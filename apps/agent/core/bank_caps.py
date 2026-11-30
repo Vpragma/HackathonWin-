@@ -399,6 +399,14 @@ def pick(choices: list[FieldChoice], text: str | None) -> FieldChoice | None:
     return best[2] if best else None
 
 
+def without_name(text: str, name: str) -> str:
+    """Реплика без слов названия получателя: «связь» в «Нить-Связь» — не «за связь» (круг проверяющих 2)."""
+    out = intent.spoken(text or "")
+    for word in re.findall(r"[а-яa-z]{3,}", intent.spoken(name)):
+        out = re.sub(r"(?<![а-яa-z])" + re.escape(word[: max(3, len(word) - 1)]) + r"[а-яa-z]*", " ", out)
+    return out
+
+
 class FieldFiller:
     """Подставляет в платёж поля, которые требует банк. Живёт на одном ходе; операции о нём не знают: каждый вызов
     банка с платежом проходит через обёртку шлюза (`JournaledGateway`)."""
@@ -445,9 +453,12 @@ class FieldFiller:
             return Choice(by_invoice.code, by_invoice.title, "по счёту на оплату")
         if found is not None:
             return Choice(found.code, found.title, "по словам назначения")
+        if "purpose" in self.run.fix:
+            return None  # назначение сменили: ни прежние слова, ни прошлый платёж к нему не относятся — спросит банк
         mine = [m for m in (self.run.view.human_messages or [])[-2:] if m] or [self.run.message]
+        name = await self._payee_name(draft, gw)
         for message in reversed(mine):
-            if by_words := pick(required.choices, message):
+            if by_words := pick(required.choices, without_name(message, name)):
                 return Choice(by_words.code, by_words.title, "по словам человека")
         last = await self._last_code(draft.counterparty_id, gw)
         if last in by_code:
@@ -467,6 +478,13 @@ class FieldFiller:
         except BankError:
             return ""
         return next((i.description for i in rows if i.id == draft.invoice_id), "")
+
+    @staticmethod
+    async def _payee_name(draft: PaymentDraftInput, gw: JournaledGateway) -> str:
+        try:
+            return (await gw.get_counterparty(draft.counterparty_id)).name
+        except BankError:
+            return ""
 
     @staticmethod
     async def _last_code(counterparty_id: str, gw: JournaledGateway) -> str | None:

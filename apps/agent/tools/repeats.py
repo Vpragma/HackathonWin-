@@ -22,6 +22,7 @@ from apps.common.money import format_date, format_money
 MONTHS_NOM = ("январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь",
               "декабрь")  # fmt: skip
 PERIOD_RE = re.compile(r"(?<![а-яё])за\s+(" + "|".join(MONTHS_NOM) + r")\s+((?:19|20)\d{2})(?!\d)", re.IGNORECASE)
+INVOICE_RE = re.compile(r"сч[её]т\w*\s*№\s*([\w/-]+)", re.IGNORECASE)
 PAID = frozenset({DocStatus.SIGNED, DocStatus.ACCEPTED, DocStatus.EXECUTED})
 WAITING = frozenset({DocStatus.DRAFT, DocStatus.AWAITING_SIGNATURE})
 HISTORY_DAYS = 120  # столько истории хватает, чтобы узнать ежемесячный платёж
@@ -49,6 +50,12 @@ def period_of(purpose: str | None) -> str:
     """«ноябрь 2026» из назначения или пусто."""
     m = PERIOD_RE.search(purpose or "")
     return f"{m.group(1).lower()} {m.group(2)}" if m else ""
+
+
+def invoice_of(purpose: str | None) -> str:
+    """Номер счёта из назначения: «Оплата по счёту № СВ-2611…» → «СВ-2611»."""
+    m = INVOICE_RE.search(purpose or "")
+    return m.group(1).lower() if m else ""
 
 
 @dataclass
@@ -100,6 +107,13 @@ def look(
     moved.sort(key=lambda x: x[0])
     past.recent = [x for x in moved if past.since <= x[0] <= today]
     past.month = [x for x in moved if x[0].replace(day=1) == today.replace(day=1)]
+    if number := invoice_of(purpose):
+        # ежемесячный счёт с новым номером — не повтор прошлого; тот же номер — повтор, сколько бы ни прошло времени
+        plain = [t for t in same if not invoice_of(t.purpose)]
+        past.month = [(t.booked_at.date(), numbers.get(t.document_id or "", "")) for t in plain
+                      if t.booked_at.date().replace(day=1) == today.replace(day=1)]  # fmt: skip
+        paid_by = [t for t in mine if invoice_of(t.purpose) == number]
+        past.recent = past.recent or [(t.booked_at.date(), numbers.get(t.document_id or "", "")) for t in paid_by]
     past.waiting = [d for d in own if d.status in WAITING]
     if wanted := period_of(purpose):
         paid = [t for t in mine if period_of(t.purpose) == wanted
@@ -144,6 +158,16 @@ def check_of(ctx: OpContext, past: Past, amount: Decimal) -> Check:
         text += " " + texts.t(f"checks.{CODE}.warning_pending", **waits)
     result = key.split("_")[0]
     return Check(code=CODE, result=result, text=text, fact_ids=ids, source="policy")  # type: ignore[arg-type]
+
+
+def short(past: Past, amount: Decimal) -> str:
+    """То же предупреждение одной короткой строкой — для ответа: длинная прячется под «Подробнее»."""
+    if not past.kind:
+        return ""
+    key, values = _text(past, amount)
+    if past.kind == "recent" and not values["doc_number"]:
+        return texts.t(f"repeat_short.{past.kind}_plain", **values)
+    return texts.t(f"repeat_short.{past.kind}", **values)
 
 
 async def read(

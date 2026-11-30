@@ -369,6 +369,7 @@ class Run:
     checks: list[Check] = field(default_factory=list)
     assumptions: list[Assumption] = field(default_factory=list)
     drafts: list[tuple[Document, OpResult]] = field(default_factory=list)
+    fix: dict[str, Any] = field(default_factory=dict)  # поправка документа в этой реплике: поле → новое значение
     # антимошенник по черновикам хода (docs/15, раздел 5): id документа → итог; последний — в ответе
     fraud: dict[str, FraudAssessment] = field(default_factory=dict)
     summary_lines: list[str] = field(default_factory=list)
@@ -822,6 +823,7 @@ class Orchestrator:
                     return  # «не ему, а лакраска»: имя с опечаткой — один вопрос «вы имели в виду…»
                 if calls:
                     run.code_calls = calls
+                    run.fix = dict(fix)
                     run.allowed_drafts |= {c.name for c in calls}
                     run.log.emit(
                         "clarification",
@@ -3174,7 +3176,9 @@ class Orchestrator:
         # реестры — в каждом платеже, кто бы его ни подготовил: запись о получателе видна в карточке и в ответе
         guard = await payee_guard(ctx, result, doc)
         if guard.state == "found" and result.summary_lines:
-            result.summary_lines.insert(1, texts.t("registry.line", finding=guard.finding[:1].lower() + guard.finding[1:]))
+            many = doc.type == fraud_batch.BATCH
+            finding = guard.finding if many else guard.finding[:1].lower() + guard.finding[1:]
+            result.summary_lines.insert(1, texts.t("registry.line_many" if many else "registry.line", finding=finding))
         card = doc.type == FRAUD_CARD
         if not card and (doc.type not in FRAUD_DOC_TYPES or doc.amount is None):
             return
