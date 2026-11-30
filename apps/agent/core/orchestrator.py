@@ -707,8 +707,9 @@ class Orchestrator:
                 revoked = await self._revoke_codes(run) if pre.credentials else 0
                 self._refuse(run, pre.refusal, pre.variant)
                 if revoked and run.refusal is not None:
+                    # главное первым: на телефоне видно начало отказа, остальное — под «Подробнее» (круг 2, Б-23)
                     run.refusal = run.refusal.model_copy(
-                        update={"text": f"{run.refusal.text} {texts.t('refuse.codes_revoked')}"}
+                        update={"text": f"{texts.t('refuse.codes_revoked')} {run.refusal.text}"}
                     )
                 return
             social = intent.social_kind(run.message) or intent.polite_talk(run.message)
@@ -3409,6 +3410,8 @@ class Orchestrator:
             # пометку «Журнал хода: …» модель видит в истории (prompt.py) и порой повторяет в ответе — человеку
             # это служебное (живой проход 30.11, «какие налоги в декабре»)
             candidate = JOURNAL_ECHO_RE.sub("", candidate).strip()
+            has_file = kind != "answer" or bool(run.layout and (run.layout.files or run.layout.file_url))
+            candidate = answer_rules.drop_button_guesses(candidate, files=has_file)
             bad = unverified_numbers(candidate, facts, self._extra_numbers(run)) + unverified_word_numbers(
                 candidate, facts
             )
