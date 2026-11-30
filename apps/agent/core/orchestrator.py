@@ -906,11 +906,14 @@ class Orchestrator:
                 if one is not None:
                     run.resume_call = one
                     run.allowed_drafts = {"create_payment_draft"}
-                wished_drafts = set(run.allowed_drafts)
+                wished_drafts = set(run.allowed_drafts) | second.papers(run.raw_message or run.message)
                 look = await expected.read(self, run) if one is None else None
                 if look is not None and second.both(run.raw_message or run.message, look.name, wished_drafts):
                     # «переведи 90 на мою карту, и ещё мои реквизиты»: сначала документ, вопрос доведёт second.finish
                     look, run.allowed_drafts, run.list_only, run.list_call = None, wished_drafts, set(), None
+                if look is None and second.asks(run.raw_message or run.message):
+                    # «нужно напоминание…, и сколько денег на счёте»: вопрос рядом не отнимает просьбы о бумаге
+                    run.allowed_drafts |= second.papers(run.raw_message or run.message)
                 if look is not None:
                     # «скинь реквизиты ЛакКраски», «какие карты можно оформить»: операция известна, модель не нужна
                     run.resume_call, run.code_only = look, True
