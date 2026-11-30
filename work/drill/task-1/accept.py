@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import re
 import sys
@@ -200,10 +201,12 @@ def prepared(b: Bench, reply: dict[str, Any], text: str, *, kind: str, turnover:
     doc = b.document(pending)
     need(doc.get("status") in ("DRAFT", "AWAITING_SIGNATURE"), f"«{text}»: в банке не черновик: {doc.get('status')}")
     need(pending.get("confirmation") == "code", f"«{text}»: подтверждение не кодом, а «{pending.get('confirmation')}»")
-    seen = plain(f"{doc.get('title')} {doc.get('details')} {doc.get('fields')} {b.words(reply)}").lower()
+    seen = plain(json.dumps(doc, ensure_ascii=False) + " " + b.words(reply)).lower()
     parts = {"вид": kind, "адрес": r"учебная,? ?7|вучэбная,? ?7", "дата": r"10\.12\.2026|2026-12-10"}
     if turnover:
         parts["оборот"] = r"15 ?000"
+    else:
+        need(not re.search(r"(?<!\d)7,00", seen), f"«{text}»: номер дома принят за оборот")
     for what, part in parts.items():
         need(re.search(part, seen), f"«{text}»: в документе и ответе нет поля «{what}»")
     return pending
