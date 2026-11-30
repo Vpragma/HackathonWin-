@@ -62,8 +62,8 @@
 }
 /* силуэт знака под его линиями: маленький знак читается целиком, а не обрывками волн */
 .p7-net__sign { fill: var(--p7-engr-thin); stroke: none; }
-/* на красном «стопе» знака банка нет ни линиями, ни силуэтом */
-.fraud-stop__paper .p7-net__sign { display: none; }
+/* на красном «стопе» знака банка нет ни линиями, ни силуэтом: шапка там низкая, целиком он в неё не встаёт */
+.fraud-stop__paper .p7-net :is(.p7-net__sign, .p7-net__thick) { display: none; }
 .p7-net__thick {
   stroke: var(--p7-engr);
   stroke-width: 2.4;
