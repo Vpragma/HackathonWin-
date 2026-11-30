@@ -68,6 +68,9 @@ describe("живая картина денег", () => {
       const own = grades(some);
       expect(own.length, closing).toBeGreaterThanOrEqual(2);
       expect(own.length, closing).toBeLessThanOrEqual(3);
+      // деления стоят ровно: шаг один
+      const steps = own.slice(1).map((g, i) => g.kop - own[i].kop);
+      expect(new Set(steps).size, closing).toBe(1);
       for (const g of own) {
         expect(Math.abs(g.kop % 100)).toBe(0); // целые рубли, и в минусе тоже
         expect(g.kop).toBeGreaterThan(Math.min(...some.map((d) => d.kop)));
