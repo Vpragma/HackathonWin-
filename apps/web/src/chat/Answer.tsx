@@ -2,10 +2,10 @@ import type { AgentResponse, Check, Fact, Option, StepRecord } from "../contract
 import { BankText } from "../components/BankText";
 import { Icon } from "../components/Icon";
 import { humanFormula } from "../format/formula";
+import { NextButton } from "./replyTo";
 import { NBSP } from "../format/money";
 import { t, tAgent } from "../texts";
 import { Art, type ArtName } from "../v4/Art";
-import { NextButton } from "./replyTo";
 
 const withUnit = (fact: Fact) => `${fact.value}${fact.unit ? `${NBSP}${fact.unit}` : ""}`;
 
