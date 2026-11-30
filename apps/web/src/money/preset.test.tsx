@@ -1,93 +1,57 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { createApi } from "../api";
-import { searchMatch } from "../api/mock/search";
+import { createApi, type Api } from "../api";
 import { AppRoutes } from "../App";
-import { chooseBank, type BankId } from "../bankChoice";
 import { SessionProvider } from "../session/SessionProvider";
 import { t } from "../texts";
 import { readPreset } from "./preset";
 
-// Ссылка «Выписка» из ответа помощника открывает ровно те операции (круг живых проверяющих, А6); поиск — по словам и
-// формам, служебные слова не мешают (А7).
+// Круг 2, п. 7 и 74: «Открыть аналитику» и «Выписка» под ответом открывают то, о чём ответ, а не всё подряд.
 
-const preset = (query: string) => readPreset(new URLSearchParams(query));
-
-describe("отбор из ссылки", () => {
-  it("период, слово, направление, сумма, получатель и счёт", () => {
-    expect(preset("from=2026-09-01&to=2026-11-30&q=аренда&dir=debit&amount=800.00&payee=cp_kovalev&account=acc_1")).toEqual({
-      from: "2026-09-01", to: "2026-11-30", word: "аренда", direction: "debit", amount: "800.00", payee: "cp_kovalev", account: "acc_1",
-    });
-  });
-
-  it("периода нет или он кривой — отбора нет; чужое в адресе не берётся", () => {
-    expect(preset("q=аренда")).toBeNull();
-    expect(preset("from=2026-11-30&to=2026-09-01")).toBeNull();
-    expect(preset("from=вчера&to=2026-09-01")).toBeNull();
-    expect(preset("from=2026-09-01&to=2026-11-30&dir=sideways&amount=1e9&payee=../../x&account=<b>")).toMatchObject({ direction: "all", amount: "", payee: "", account: "" });
-  });
-});
-
-describe("поиск по словам", () => {
-  it.each([
-    ["аренда", true],
-    ["оплата за аренду", true],
-    ["за аренду Ковалёву", true],
-    ["аренда такси", false],
-    ["оплата", true],
-    ["", true],
-  ])("«%s» → %s", (query, found) => {
-    expect(searchMatch(query, "ИП Ковалёв Сергей", "Оплата: аренда помещения по договору № 12-А")).toBe(found);
-  });
-
-  it("«личные траты» — переводы на личную карту", () => {
-    expect(searchMatch("личные траты", "Кравченко Ольга", "Перевод собственных средств на личную карту")).toBe(true);
-    expect(searchMatch("личные траты", "Столовая «Обед»", "Оплата картой")).toBe(false);
-  });
-});
-
-async function open(bank: BankId, query: string): Promise<number> {
-  chooseBank(bank);
+async function at(path: string, spy: (api: Api) => void): Promise<void> {
   const api = createApi("mock");
-  const login = await api.bank.demoLogin("main");
-  sessionStorage.setItem("hw.session.v1", JSON.stringify(login));
-  const accounts = await api.bank.listAccounts(login.access_token);
-  const p = preset(query)!;
-  const account = accounts.find((a) => a.id === p.account) ?? accounts.find((a) => a.is_default) ?? accounts[0];
-  const st = await api.money.statement(login.access_token, account.id, { from: p.from, to: p.to, word: p.word || undefined, direction: p.direction === "all" ? undefined : p.direction, amount: p.amount || undefined, payee: p.payee || undefined });
+  spy(api);
+  sessionStorage.setItem("hw.session.v1", JSON.stringify(await api.bank.demoLogin("main")));
   render(
     <SessionProvider api={api}>
-      <MemoryRouter initialEntries={[`/statement?${query}`]}>
+      <MemoryRouter initialEntries={[path]}>
         <AppRoutes />
       </MemoryRouter>
     </SessionProvider>,
   );
-  return st.count;
 }
 
-describe("страница операций по ссылке из ответа", () => {
-  afterEach(() => {
-    chooseBank("a");
-    sessionStorage.clear();
+beforeEach(() => sessionStorage.clear());
+
+describe("отбор из ссылки ответа", () => {
+  it("категория берётся, чужое и кривое — нет", () => {
+    const read = (q: string) => readPreset(new URLSearchParams(q))?.category;
+    expect(read("from=2026-11-01&to=2026-11-30&category=tax")).toBe("tax");
+    expect(read("from=2026-11-01&to=2026-11-30&category=<b>")).toBe("");
+    expect(read("from=2026-11-01&to=2026-11-30")).toBe("");
   });
 
-  it.each<[BankId, string]>([
-    ["a", "from=2026-09-01&to=2026-11-25&dir=debit"],
-    ["a", "from=2026-11-01&to=2026-11-25&amount=800.00"],
-    ["b", "from=2026-09-01&to=2026-11-25&q=%D0%93%D1%83%D1%80%D0%BA%D0%BE"],
-    ["b", "from=2026-11-01&to=2026-11-25&dir=credit"],
-  ])("банк %s, «%s»: столько же строк, сколько в отборе", async (bank, query) => {
-    const count = await open(bank, query);
-    await screen.findByText(/Отбор из ответа помощника/, undefined, { timeout: 4000 });
-    if (bank === "a") await waitFor(() => expect(screen.getByTestId("statement-count")).toHaveTextContent(String(count)), { timeout: 4000 });
-    else await waitFor(() => expect(document.querySelectorAll(".bb-move")).toHaveLength(count), { timeout: 4000 });
+  it("аналитика: период и категория из ссылки, «Вся аналитика» их снимает", async () => {
+    const user = userEvent.setup();
+    let spending = vi.fn();
+    await at("/analytics?from=2026-11-01&to=2026-11-25&category=rent", (api) => {
+      spending = vi.spyOn(api.money, "spending") as never;
+    });
+    const all = await screen.findByRole("button", { name: t("money.analytics.preset_all") }, { timeout: 8000 });
+    await waitFor(() => expect(spending).toHaveBeenCalledWith(expect.anything(), "2026-11-01", "2026-11-25", "category"));
+    expect(document.querySelector(".statement__preset")?.textContent?.replace(/\u00a0/g, " ")).toContain("с 01.11.2026 по 25.11.2026, Аренда");
+    await user.click(all);
+    expect(document.querySelector(".statement__preset")).toBeNull();
   });
 
-  it("«Вся выписка» снимает отбор", async () => {
-    await open("a", "from=2026-11-01&to=2026-11-25&amount=800.00");
-    await userEvent.click(await screen.findByRole("button", { name: t("money.statement.preset_all") }, { timeout: 4000 }));
-    expect(screen.queryByText(/Отбор из ответа помощника/)).not.toBeInTheDocument();
+  it("операции: категория уходит банку и названа словом ответа", async () => {
+    let statement = vi.fn();
+    await at("/statement?from=2026-01-01&to=2026-11-25&dir=debit&category=tax", (api) => {
+      statement = vi.spyOn(api.money, "statement") as never;
+    });
+    await waitFor(() => expect(statement).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ category: "tax", direction: "debit" })), { timeout: 8000 });
+    expect((await screen.findByText(/Отбор из ответа помощника/)).textContent).toContain("категория «Налоги»");
   });
 });

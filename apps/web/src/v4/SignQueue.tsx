@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { orderName } from "../bankb/docs";
 import { BankText } from "../components/BankText";
@@ -8,6 +8,7 @@ import { Money } from "../components/Money";
 import type { Document } from "../contracts/bank";
 import { formatDate } from "../format/date";
 import { useShell } from "../shell/ShellContext";
+import { OWN_MOVES } from "../sign/DocDetails";
 import { SignatureCard } from "../sign/SignatureCard";
 import { t } from "../texts";
 import { Art } from "./Art";
@@ -33,13 +34,18 @@ export function SignQueue() {
   }, [first, opened, params]);
   const current = docs.find((d) => d.id === opened) ?? null;
   const done = ready && opened !== null && !current;
-  const open = (id: string) => setParams({ doc: id });
+  const page = useRef<HTMLDivElement>(null);
+  const open = (id: string) => {
+    setParams({ doc: id });
+    // карточка — над списком: выбранный внизу документ виден сразу
+    page.current?.closest(".app4__scroll")?.scrollTo?.({ top: 0 });
+  };
   const row = (d: Document) => (
     <li key={d.id}>
       <button type="button" className="row4 p7-row p7-scope" aria-current={d.id === current?.id ? "true" : undefined} onClick={() => open(d.id)}>
         <span className="p7-row__t">
           <span className="p7-row__n">
-            <BankText value={d.payee?.name ? payeeShort(d.payee.name) : orderName(d)} />
+            <BankText value={d.payee?.name && !OWN_MOVES.has(d.type ?? "") ? payeeShort(d.payee.name) : orderName(d)} />
           </span>
           <span className="p7-row__s num">
             {d.fraud_hold ? <span className="hold-mark">{t("v4.on_hold")}</span> : formatDate(d.created_at)}
@@ -87,7 +93,7 @@ export function SignQueue() {
   ) : null;
 
   return (
-    <div className="page4 signq">
+    <div className="page4 signq" ref={page}>
       <header className="page4__head">
         <h1 className="page4__title">{t("v4.tabs.sign_long")}</h1>
         {rows.length ? <span className="count-badge num">{rows.length}</span> : null}

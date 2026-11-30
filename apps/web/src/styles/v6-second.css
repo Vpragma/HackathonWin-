@@ -179,7 +179,7 @@
 
 /* ======================= Колонка: «Ждут подписи» — одна строка на любом экране ======================= */
 
-.side > section.side__group:has(> .side__sign) {
+.side > .side__group:has(> .side__sign) {
   order: 0;
   margin-top: calc(-1 * var(--space-3));
 }

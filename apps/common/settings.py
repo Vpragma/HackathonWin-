@@ -145,6 +145,8 @@ class Settings(BaseSettings):
     guest_messages: int = Field(default=60, ge=0, validation_alias="HW_GUEST_MESSAGES")
     guest_gap_s: float = Field(default=2.0, ge=0, validation_alias="HW_GUEST_GAP_S")
     guest_max_len: int = Field(default=1000, ge=1, validation_alias="HW_GUEST_MAX_LEN")
+    # Предел сообщения на сайте по ссылке — тот же, что у раздачи сайта (scripts/serve.py)
+    public_max_message: int = Field(default=1000, ge=1, validation_alias="HW_PUBLIC_MAX_MESSAGE")
     guest_files: int = Field(default=5, ge=0, validation_alias="HW_GUEST_FILES")
     guest_file_mb: int = Field(default=5, ge=1, validation_alias="HW_GUEST_FILE_MB")
     # Свой суточный потолок расхода модели на всех гостей, сверх общего предохранителя; выбран — отвечают правила.

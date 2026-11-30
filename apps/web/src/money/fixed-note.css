@@ -1,0 +1,9 @@
+/* отбор из ссылки ответа: на странице операций, в «Движении» банка Б и в аналитике */
+.statement__preset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  color: var(--color-text-muted);
+}

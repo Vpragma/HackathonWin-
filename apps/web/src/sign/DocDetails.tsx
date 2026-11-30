@@ -12,7 +12,7 @@ import { hasText, t } from "../texts";
 
 /** main — крупной строкой без подписи на телефоне; key — с подписью и в короткой карточке: без неё число непонятно. */
 type Row = [label: string, value: string, kind?: "main" | "key"];
-const CERTIFICATES = new Set(["certificate_balance", "certificate_account"]);
+const CERTIFICATES = new Set(["certificate_balance", "certificate_account", "certificate_turnover", "certificate_no_debt"]);
 
 const str = (v: unknown): string => (v === null || v === undefined ? "" : String(v));
 
@@ -68,7 +68,10 @@ export function detailRows(doc: Document): Row[] {
     }
   } else if (doc.type === "request") {
     const kind = str(d.kind);
-    if (kind === "card_order" && d.title) rows.push([t("sign.details.card"), str(d.title), "main"]);
+    if (kind === "card_order" && d.title) {
+      rows.push([t("sign.details.card"), str(d.title), "main"]);
+      if (d.monthly_fee) rows.push([t("sign.details.card_fee"), t("sign.details.per_month", { amount: money("monthly_fee") }), "key"]);
+    }
     if (kind === "tariff_change" && d.title) {
       rows.push([t("sign.details.plan"), str(d.title), "main"]);
       if (d.monthly_fee) rows.push([t("sign.details.plan_fee"), t("sign.details.per_month", { amount: money("monthly_fee") }), "key"]);
@@ -81,8 +84,13 @@ export function detailRows(doc: Document): Row[] {
     if (CERTIFICATES.has(kind)) {
       const kindKey = `sign.details.certificates.${kind}`;
       rows.push([t("sign.details.certificate"), hasText(kindKey) ? t(kindKey) : kind, "main"]);
-      rows.push([t("sign.details.certificate_language"), t(d.language === "en" ? "sign.details.languages.en" : "sign.details.languages.ru")]);
-      if (d.as_of) rows.push([t("sign.details.certificate_as_of"), formatDate(str(d.as_of))]);
+      // период, счёт, для чего, язык и плата — это и подписывают (круг 2, п. 33: «карточка пустая»)
+      if (d.date_from && d.date_to) rows.push([t("sign.details.certificate_period"), `${formatDate(str(d.date_from))}–${formatDate(str(d.date_to))}`, "key"]);
+      else if (d.as_of) rows.push([t("sign.details.certificate_as_of"), formatDate(str(d.as_of)), "key"]);
+      if (d.account_iban) rows.push([t("sign.details.certificate_account"), shortIban(str(d.account_iban)), "key"]);
+      if (d.comment) rows.push([t("sign.details.certificate_purpose"), str(d.comment), "key"]);
+      rows.push([t("sign.details.certificate_language"), t(d.language === "en" ? "sign.details.languages.en" : "sign.details.languages.ru"), "key"]);
+      if (d.fee !== undefined) rows.push([t("sign.details.certificate_fee"), /^0+(\.0+)?$/.test(str(d.fee)) ? t("sign.details.certificate_free") : money("fee"), "key"]);
     }
   } else if (doc.type === "assistant_rule") {
     // своё правило для помощника: что за правило — из документа банка

@@ -21,6 +21,7 @@ from apps.agent import texts
 from apps.agent.core import intent, products, references, takeback
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification, Shown
+from apps.agent.tools.cost import fee_of
 from apps.agent.tools.money.common import short_title
 from apps.common.agent_response import Assumption, Option
 from apps.common.bank import EDITABLE_STATUSES, BankError, Document
@@ -194,6 +195,8 @@ async def explain_document(orch: Orchestrator, run: Run) -> bool:
             operation=ask.operation,
         )  # fmt: skip
         return True
+    if claim is not None and doc.type == "fx_order" and claim in _fx_sides(doc):
+        claim = None  # названа одна из сторон сделки: «купи 150 евро» — 150,00 EUR за 523,50 BYN, ошибки нет
     if claim is not None and view.amount is not None and claim != view.amount and doc.status in EDITABLE_STATUSES:
         run.facts.money(texts.label("amount"), claim, doc.currency, step=None, event=None, source="user")
         asked_total = view.total is not None and claim == view.total
@@ -229,6 +232,8 @@ async def explain_document(orch: Orchestrator, run: Run) -> bool:
             lines += [_what(run, doc, ask.summary), _state(doc)]
         elif view.fee > 0:
             lines += [_breakdown(view), await _fee_reason(run, doc, view)]
+        elif doc.type == "payment_order" and fee_of(doc) == (None, None):
+            lines.append(texts.t("about_doc.fee_unknown", amount=format_money(view.amount, doc.currency)))
         else:
             lines.append(texts.t("about_doc.no_fee", total=format_money(view.total or view.amount, doc.currency)))
     return _answer(run, [x for x in lines if x], doc)
@@ -431,6 +436,7 @@ def match_answer(text: str, pending: Any) -> str | None:
     options = [o for o in pending.options if o.payload.get("action") not in ("write", "other")]
     if not options:
         return None
+    text = takeback.last_said(text)  # «с зарплаты работников, ой нет, налог ип»: ответ — сказанное последним
     modes = {o.payload.get("mode"): o.id for o in options if o.payload.get("mode")}
     if {"reduce_term", "reduce_payment"} <= set(modes):
         chosen = _loan_mode(S(text))
@@ -483,7 +489,9 @@ def match_answer(text: str, pending: Any) -> str | None:
         return None
     if intent.new_request(text, free_topic=True):
         return None  # «какие счета надо оплатить» — новый вопрос, а не вариант, похожий на него словом
-    named = references.named_in(text, [(o.id, o.label) for o in options])
+    # слово просьбы и валюта вариант не выбирают: «заплати лапа-фарм 100 BYN» — не налог «с зарплаты… 342,00 BYN»
+    words = re.sub(r"(?<![а-яa-z])(?:byn|руб\w*|бел\w*\s+руб\w*|р\.)(?![а-яa-z])", " ", intent.PAY_RE.sub(" ", low))
+    named = references.named_in(words, [(o.id, o.label) for o in options])
     return named[0] if len(named) == 1 else None
 
 
@@ -600,6 +608,17 @@ SWITCHES: tuple[tuple[str, re.Pattern[str], str, dict[str, Any]], ...] = (
         {},
     ),
 )
+
+
+def _fx_sides(doc: Document) -> set[Decimal]:
+    """Обе стороны заявки на валюту — сколько уходит и сколько приходит."""
+    out: set[Decimal] = set()
+    for value in [doc.amount, *(doc.details or {}).values()]:
+        try:
+            out.add(q(Decimal(str(value))))
+        except (ArithmeticError, ValueError, TypeError):
+            continue
+    return out
 
 
 def switched(text: str, last_read_op: str | None) -> tuple[str, dict[str, Any]] | None:

@@ -194,13 +194,26 @@ async def test_transfer_target_unclear_or_foreign(h: Harness) -> None:
 async def test_salary_as_last_month(h: Harness) -> None:
     r = await once(h, "create_salary_payment", "salary", "code")
     d = r.document
-    assert d.amount == D("2500.00") and d.details["period"] == "2026-10" and len(d.details["items"]) == 2
+    # за октябрь зарплата ушла 05.11: второй раз за него не готовим, следующий по порядку — ноябрь (круг 2, п. 51)
+    assert d.amount == D("2500.00") and d.details["period"] == "2026-11" and len(d.details["items"]) == 2
+    assert any("октябрь 2026" in a.text and "05.11.2026" in a.text for a in r.assumptions)
     assert sum(D(i["amount"]) for i in d.details["items"]) == d.amount
 
 
 async def test_salary_named_month(h: Harness) -> None:
     r = await h.run("create_salary_payment", period="за ноябрь")
     assert r.document.details["period"] == "2026-11" and "ноябрь 2026" in r.brief
+
+
+async def test_salary_for_a_paid_month_asks_first(h: Harness) -> None:
+    """«За октябрь уже выплачено 05.11 — всё равно готовить?»: без слова человека второй раз не готовим."""
+    r = await h.run("create_salary_payment", period="за октябрь")
+    assert r.status == "clarification" and r.document is None and "уже выплатили 05.11.2026" in r.brief
+    assert [o.payload.get("salary_period") for o in r.clarification.options] == ["2026-11", "2026-10"]
+    h.session.resolved = r.clarification.options[1].payload  # «да, ещё раз»
+    r = await h.run("create_salary_payment", period="за октябрь")
+    assert r.document.details["period"] == "2026-10"
+    assert [c.result for c in r.checks if c.code == "salary_month"] == ["warning"]
 
 
 async def test_salary_not_enough_money(h: Harness) -> None:

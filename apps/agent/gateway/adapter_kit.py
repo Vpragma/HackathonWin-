@@ -53,7 +53,7 @@ T = TypeVar("T")
 E = BankErrorCode
 Z = Decimal("0.00")
 NOT_IN_API = "not_in_api"
-MAX_PAGES = 20
+MAX_PAGES = 60  # больше страниц не бывает: предел строк — тысяча, страница — от двадцати
 
 # Ответ банка без кода ошибки: что он значит по статусу HTTP.
 BY_STATUS: dict[int, BankErrorCode] = {
@@ -298,9 +298,10 @@ class ErrorMap:
     code: str = "code"
     text: str = "message"
     at: str = "field"
-    info: str = "details"
+    info: str = "details"  # «.» — подробности лежат прямо в теле ошибки (problem+json)
     codes: dict[str, str] = field(default_factory=dict)
     fields: dict[str, str] = field(default_factory=dict)  # имена полей банка → наши («sum» → «amount»)
+    minor: tuple[str, ...] = ()  # подробности, которые банк присылает в копейках целым числом
 
 
 # --- провод ------------------------------------------------------------------------------------------------------
@@ -417,7 +418,7 @@ class MappedHttpBank:
             raw = str(dig(root, self.ERROR.code))
             code = self.ERROR.codes.get(raw) or (raw if raw in BankErrorCode.__members__ else None)
             if code is not None:
-                info = dig(root, self.ERROR.info) if self.ERROR.info else None
+                info = root if self.ERROR.info == "." else dig(root, self.ERROR.info) if self.ERROR.info else None
                 text = dig(root, self.ERROR.text) if self.ERROR.text else ""
                 at = dig(root, self.ERROR.at) if self.ERROR.at else None
                 return BankError(code, str(text or ""), field=self._field(at), details=self._details(info))
@@ -440,7 +441,13 @@ class MappedHttpBank:
         if not isinstance(info, dict):
             return {}
         out: dict[str, Any] = {}
+        own = {self.ERROR.code, self.ERROR.text, self.ERROR.at, "type", "title", "status", "detail", "instance"}
         for name, value in info.items():
+            if value is None or (self.ERROR.info == "." and name in own):
+                continue  # служебные поля тела ошибки — не подробности
+            if name in self.ERROR.minor and isinstance(value, int) and not isinstance(value, bool):
+                out[self.ERROR.fields.get(name, snake(name))] = f"{q(Decimal(value) / 100):.2f}"
+                continue
             found = number(value) if isinstance(value, Decimal | dict) else None
             out[self.ERROR.fields.get(name, snake(name))] = f"{q(found):.2f}" if found is not None else value
         return out
@@ -470,26 +477,38 @@ class MappedHttpBank:
         page: str = "",
         first: int = 1,
         total: str = "",
+        step: int = 1,
         limit: int = 1000,
     ) -> list[dict[str, Any]]:
         """Строки списка как их прислал банк. Список частями собирается целиком: по ссылке на продолжение
-        (`following`, `cursor`) или по номеру страницы (`page`, начиная с `first`; `total` — где число страниц)."""
+        (`following`, `cursor`) или по номеру страницы (`page`, начиная с `first`; `total` — где число страниц; у сдвига
+        вместо номера `step` — сколько строк в странице). Число страниц не названо — читаем, пока страницы полные."""
         found: list[dict[str, Any]] = []
         token: Any = None
+        size, before = 0, None
         for i in range(MAX_PAGES):
-            ask = {**(params or {}), **({cursor: token} if token else {}), **({page: first + i} if page else {})}
+            ask = {**(params or {}), **({cursor: token} if token else {}), **({page: first + i * step} if page else {})}
             payload = await self.call("GET", path, params=ask)
             part = dig(payload, items) if items else payload
             if not isinstance(part, list) or not all(isinstance(x, dict) for x in part):
                 raise bad_body()
+            if page and part and part == before:
+                break  # банк не понимает номера страницы и присылает одно и то же
             found += part
             if not part or len(found) >= limit:
                 break
+            before, size = part, size or len(part)
             token = dig(payload, following) if following else None
             pages = number(dig(payload, total)) if page and total else None
-            more = bool(token and cursor) or (page and (pages is None or i + 1 < pages) and i + 1 < MAX_PAGES)
-            if not more or (page and not total):
+            more = bool(token and cursor)
+            if page:
+                more = i + 1 < pages if pages is not None else len(part) >= size
+            if not more:
                 break
+        else:
+            # молча отдать часть списка нельзя: по ней посчитали бы неверный итог
+            raise BankError(E.BANK_UNAVAILABLE, "Список длиннее, чем можно прочитать",
+                            details={"reason": "too_many_pages"})  # fmt: skip
         return found[:limit]
 
     async def pages(
@@ -505,12 +524,13 @@ class MappedHttpBank:
         page: str = "",
         first: int = 1,
         total: str = "",
+        step: int = 1,
         limit: int = 1000,
         **extra: Any,
     ) -> list[T]:
         """Список наших моделей из строк банка."""
         found = await self.rows(path, params=params, items=items, following=following, cursor=cursor, page=page,
-                                first=first, total=total, limit=limit)  # fmt: skip
+                                first=first, total=total, step=step, limit=limit)  # fmt: skip
         return [self.one(model, row, fields, **extra) for row in found]
 
     def document(self, payload: Any, draft: PaymentDraftInput | None = None) -> Document:
@@ -561,6 +581,16 @@ def snake(name: str) -> str:
 
 
 # --- чего банк не умеет сам: то же самое из того, что у него есть ------------------------------------------------
+def day_start(day: date) -> str:
+    """Начало дня по Минску с часовым поясом: банки, которым нужно время, день без пояса не принимают."""
+    return f"{day.isoformat()}T00:00:00+03:00"
+
+
+def day_end(day: date) -> str:
+    """Последний миг дня по Минску: подходит и банку, который конец включает, и банку, который не включает."""
+    return f"{day.isoformat()}T23:59:59.999999+03:00"
+
+
 def same_day(rows: Iterable[Transaction], date_from: date, date_to: date) -> list[Transaction]:
     return [t for t in rows if date_from <= t.booked_at.astimezone(MINSK).date() <= date_to]
 
@@ -783,12 +813,13 @@ class Fallbacks:
         return Limits(account_id=account_id)
 
     async def precheck_locally(self, draft: PaymentDraftInput) -> Precheck:
-        """Предпроверки в API нет: остаток — у банка, комиссию банк заранее не называет (в ответе — ноль)."""
+        """Предпроверки в API нет: остаток — у банка, комиссию банк заранее не называет (`fee_known` — нет)."""
         bal: Balance = await self.get_balance(draft.from_account_id)  # type: ignore[attr-defined]
         await self.get_counterparty(draft.counterparty_id)  # type: ignore[attr-defined]
         after = q(bal.available - draft.amount)
         return Precheck(
             fee=Z,
+            fee_known=False,
             total_debit=draft.amount,
             account_id=draft.from_account_id,
             available=bal.available,

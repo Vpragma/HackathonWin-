@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Literal
 
@@ -22,13 +22,22 @@ from apps.agent.core.money_words import RUB_WORD, Found
 from apps.agent.core.purposes import from_words as purpose_from_words
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.policy.injection import scan
+from apps.agent.tools import repeats
 from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.cost import cost_of
 from apps.agent.tools.payable import payable
 from apps.agent.tools.payee import registry_check, registry_check_item
-from apps.agent.tools.payee_match import is_latin, to_cyrillic
+from apps.agent.tools.payee_match import is_latin, role_alias, to_cyrillic
+from apps.agent.tools.payee_ref import payee_by_id
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.rules import rule_checks
-from apps.agent.tools.wave2.common import balance_text, clarify_unsure
+from apps.agent.tools.wave2.common import (
+    after_fact,
+    clarify_unsure,
+    enough_check,
+    know_overdraft,
+    own_money,
+)
 from apps.common.agent_response import Assumption, Check, Option
 from apps.common.bank import (
     Account,
@@ -43,8 +52,6 @@ from apps.common.bank import (
 from apps.common.money import Currency, format_date, format_money, parse_amount, q
 from apps.common.naming import clean_party_name
 from apps.common.operations import RiskClass
-
-ID_RE = re.compile(r"[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,60}")
 
 
 class CreatePaymentDraftInput(OpInput):
@@ -72,15 +79,19 @@ PENDING_TYPES = ("payment_order", "budget_payment", "payment_batch", "salary")
 def _check(code: str, result: str, fact_ids: list[str] | None = None, **values: object) -> Check:
     text = texts.t_or(f"checks.{code}.{result}", texts.t_or(f"checks.{code}.title", code), **values)
     # варианты текста («регулярный платёж», «с учётом черновиков») — тот же результат проверки
-    base = result.removesuffix("_regular").removesuffix("_pending").removesuffix("_month")
+    base = result
+    for tail in ("_regular", "_pending", "_month", "_same", "_no_fee", "_bank"):
+        base = base.removesuffix(tail)
     return Check(code=code, result=base, text=text, fact_ids=fact_ids or [], source="policy")  # type: ignore[arg-type]
 
 
 async def _resolve_counterparty(ctx: OpContext, raw: str | None) -> Counterparty | OpResult:
     value = ctx.session.resolved.get("counterparty_id") or raw or ctx.session.last_counterparty_id
+    # вариант из вопроса, ссылка или получатель прошлого хода — точно номер; из аргумента модели — номер, имя или УНП
+    sure = bool(ctx.session.resolved.get("counterparty_id")) or not raw
     if ctx.session.reference is not None and not ctx.session.resolved.get("counterparty_id"):
         # «скинь этим ребятам»: получателя назвал человек ссылкой, и его уже нашёл код — что бы ни передала модель
-        value = ctx.session.reference[0]
+        value, sure = ctx.session.reference[0], True
     if not value:
         # сумма есть, а кому — не сказано: спросить, а не «ничего не нашёл»
         from apps.agent.tools.ops.counterparty import _ask_whom
@@ -92,19 +103,17 @@ async def _resolve_counterparty(ctx: OpContext, raw: str | None) -> Counterparty
     value = ctx.labeler.unmask_text(value).strip()
     known = ctx.session.known.get(value)
     if known is not None:
-        value = known[0].id
-    if ID_RE.fullmatch(value):
-        # похоже на идентификатор банка — сначала спрашиваем банк напрямую (у банков бывают свои префиксы)
-        try:
-            cp = await ctx.gw.get_counterparty(value)
-        except BankError as err:
-            if err.code is not BankErrorCode.NOT_FOUND:
-                raise
-        else:
-            ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
-            ctx.session.last_counterparty_id = cp.id
-            return cp
+        value, sure = known[0].id, True
+    # номер получателя у каждого банка свой («cp_7», «P-303», UUID, число): узнаём по справочнику, а не по виду строки
+    if (cp := await payee_by_id(ctx.gw, value, requisites=sure)) is not None:
+        ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
+        ctx.session.last_counterparty_id = cp.id
+        return cp
     matches = [m for m in await ctx.gw.search_counterparties(value) if m.score >= 0.85]
+    if not matches and (cp := await payee_by_id(ctx.gw, value, requisites=True)) is not None:
+        ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
+        ctx.session.last_counterparty_id = cp.id
+        return cp
     if len(matches) != 1:
         return OpResult(
             status="error",
@@ -151,7 +160,11 @@ async def _find_invoice(
     number = ctx.session.resolved.get("invoice_number") or number or invoice_number_in(ctx.session.message)
     if not number and not want_any and not invoice_id and amount is None:
         return None, None
-    invoices = await ctx.gw.list_invoices("incoming", counterparty_id=cp.id)
+    invoices, _, given = await ctx.gw.optional("list_invoices", "incoming", counterparty_id=cp.id, default=[])
+    if not given:
+        # счетов на оплату у банка нет или он их сейчас не дал: платёж готовим, а про сверку со счётом говорим честно
+        ctx.session.unchecked.add("invoice")
+        return None, None
     if invoice_id:
         found = next((i for i in invoices if i.id == invoice_id), None)
         if found is not None:
@@ -303,26 +316,7 @@ def _purpose_in_words(message: str) -> str:
     return words[:120]
 
 
-MONTHS_NOM = ("январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь",
-              "декабрь")  # fmt: skip
-PERIOD_RE = re.compile(r"(?<![а-яё])за\s+(" + "|".join(MONTHS_NOM) + r")\s+((?:19|20)\d{2})(?!\d)", re.IGNORECASE)
 INVOICE_IN_PURPOSE_RE = re.compile(r"сч[её]т\w*\s*№", re.IGNORECASE)
-
-
-def _purpose_shape(purpose: str) -> str:
-    """Назначение без периода: «Аренда … за ноябрь 2026» и «… за октябрь 2026» — одно и то же назначение."""
-    return PERIOD_RE.sub("за <период>", re.sub(r"\s+", " ", purpose.strip().lower()))
-
-
-def _next_period(purpose: str) -> str:
-    """«за ноябрь 2026» → «за декабрь 2026»: прошлый платёж этот период уже закрыл."""
-
-    def bump(m: re.Match[str]) -> str:
-        i = MONTHS_NOM.index(m.group(1).lower())
-        year = int(m.group(2)) + (1 if i == 11 else 0)
-        return f"за {MONTHS_NOM[(i + 1) % 12]} {year}"
-
-    return PERIOD_RE.sub(bump, purpose, count=1)
 
 
 async def _periodic_purpose(ctx: OpContext, cp: Counterparty, account_id: str | None) -> tuple[str, str] | None:
@@ -352,9 +346,9 @@ async def _periodic_purpose(ctx: OpContext, cp: Counterparty, account_id: str | 
     if len(rows) < 2:
         return None
     last, before = rows[0].purpose.strip(), rows[1].purpose.strip()
-    if INVOICE_IN_PURPOSE_RE.search(last) or _purpose_shape(last) != _purpose_shape(before):
+    if INVOICE_IN_PURPOSE_RE.search(last) or repeats.purpose_shape(last) != repeats.purpose_shape(before):
         return None
-    return _next_period(last)[:210], last[:210]
+    return repeats.next_period(last)[:210], last[:210]
 
 
 # слова, которые есть и в просьбе, и в назначениях, но сами по себе не «за что»
@@ -522,7 +516,24 @@ async def _clarify_foreign_amount(ctx: OpContext, cp: Counterparty, value: Decim
     )
 
 
-def _clarify_amount(
+async def last_paid(ctx: OpContext, cp: Counterparty) -> tuple[Decimal, date] | None:
+    """Последний платёж получателю, каким он был: сумма и дата из выписки. «Обычная сумма» справочника — не она (круг
+    проверяющих 2: «162,50 — как в прошлый раз, 06.11», а 06.11 ушло 175,00)."""
+    try:
+        rows: list = []
+        for acc in await ctx.gw.list_accounts():
+            if acc.currency == Currency.BYN:
+                rows += await ctx.gw.list_transactions(
+                    acc.id, ctx.today - timedelta(days=365), ctx.today, counterparty_id=cp.id, direction="debit"
+                )
+    except BankError:
+        return None
+    rows = [t for t in rows if t.category != "bank_fee"]
+    last = max(rows, key=lambda t: t.booked_at, default=None)
+    return (q(last.amount), last.booked_at.date()) if last is not None else None
+
+
+async def _clarify_amount(
     ctx: OpContext,
     cp: Counterparty,
     invoice: Invoice | None,
@@ -543,18 +554,15 @@ def _clarify_amount(
                 payload={"amount": f"{invoice.amount:.2f}"},
             )
         )
-    if cp.usual_amount is not None and cp.last_payment_at is not None and q(cp.usual_amount) not in (said or []):
-        options.append(
-            Option(
-                id=f"o{len(options) + 1}",
-                label=texts.t(
-                    "clarify.amount.option_last",
-                    amount=format_money(cp.usual_amount),
-                    date=format_date(cp.last_payment_at),
-                ),
-                payload={"amount": f"{cp.usual_amount:.2f}"},
-            )
-        )
+    last = await last_paid(ctx, cp)
+    if last is not None:
+        offer, label = last[0], texts.t("clarify.amount.option_last", amount=format_money(last[0]), date=format_date(last[1]))
+    elif cp.usual_amount is not None:  # выписки за год нет — только «обычная сумма» справочника, без «прошлого раза»
+        offer, label = q(cp.usual_amount), texts.t("clarify.amount.option_usual", amount=format_money(cp.usual_amount))
+    else:
+        offer, label = None, ""
+    if offer is not None and offer not in (said or []):
+        options.append(Option(id=f"o{len(options) + 1}", label=label, payload={"amount": f"{offer:.2f}"}))
     options.append(Option(id="other", label=texts.t("clarify.amount.option_other"), payload={"action": "other"}))
     # суммы и назначения нет — спрашиваем одним вопросом: «500 за аренду» код разберёт сам
     key = "clarify.amount.question_purpose" if need_purpose and not said else "clarify.amount.question"
@@ -634,55 +642,6 @@ async def _pending_drafts_total(ctx: OpContext) -> Decimal | None:
     return q(total)
 
 
-async def _duplicate_check(ctx: OpContext, cp: Counterparty, account_id: str, amount: Decimal) -> tuple[Check, str]:
-    """Р-14: тот же получатель и та же сумма за 30 дней — предупреждение, платёж не блокируется.
-
-    Регулярный платёж (три и больше с месячным шагом) — окно три дня: ежемесячная аренда не поднимает тревогу.
-    """
-    today = ctx.today
-    try:
-        history = await ctx.gw.list_transactions(
-            account_id, today - timedelta(days=120), today, counterparty_id=cp.id, direction="debit"
-        )
-        docs = await ctx.gw.list_documents(date_from=today - timedelta(days=30), limit=100)
-    except BankError:
-        return _check("duplicate_30d", "not_checked"), texts.t("checks.duplicate_30d.not_checked")
-    same = sorted((t for t in history if t.amount == amount), key=lambda t: t.booked_at)
-    gaps = [(b.booked_at.date() - a.booked_at.date()).days for a, b in zip(same, same[1:], strict=False)]
-    regular = len(same) >= 3 and all(25 <= g <= 35 for g in gaps[-2:])
-    window = 3 if regular else int(ctx.settings.policy_duplicate_days)
-    date_from = today - timedelta(days=window)
-    live = {DocStatus.DRAFT, DocStatus.AWAITING_SIGNATURE, DocStatus.SIGNED, DocStatus.ACCEPTED, DocStatus.EXECUTED}
-    recent_docs = [
-        d
-        for d in docs
-        if d.payee is not None
-        and d.payee.id == cp.id
-        and d.amount == amount
-        and d.status in live
-        and d.created_at.date() >= date_from
-    ]
-    recent_tx = [t for t in same if t.booked_at.date() >= date_from]
-    suffix = "_regular" if regular else ""
-    if recent_docs:
-        d = recent_docs[0]
-        values = {"date": format_date(d.created_at.date()), "amount": format_money(amount), "doc_number": d.number}
-        return _check("duplicate_30d", "warning" + suffix, **values), texts.t("step_results.duplicate_found", **values)
-    if recent_tx:
-        t = recent_tx[-1]
-        values = {"date": format_date(t.booked_at.date()), "amount": format_money(amount), "doc_number": ""}
-        check = _check("duplicate_30d", "warning" + suffix, **values)
-        return check, check.text
-    month = [t for t in same if t.booked_at.date().replace(day=1) == today.replace(day=1)]
-    if regular and month:
-        # ежемесячная аренда тревоги не поднимает, но второй раз за тот же месяц — похоже на двойную оплату (круг 2, п. 21)
-        values = {"date": format_date(month[-1].booked_at.date()), "amount": format_money(amount)}
-        check = _check("duplicate_30d", "warning_month", **values)
-        return check, check.text
-    values = {"date_from": format_date(date_from), "amount": format_money(amount)}
-    return _check("duplicate_30d", "passed" + suffix, **values), texts.t("step_results.duplicate_none", **values)
-
-
 async def _after_payment_calendar(
     ctx: OpContext, after: Decimal, after_fact: str, hint: str | None = None
 ) -> str | None:
@@ -709,7 +668,7 @@ async def _after_payment_calendar(
     values = {"due_date": format_date(o.due_date), "obligation": o.title, "amount": format_money(o.amount, o.currency)}
     if left >= 0:
         ctx.facts.money(
-            texts.label("balance_after"),
+            texts.label("balance_after_obligation"),  # не «Останется на счёте»: то число — сразу после платежа
             left,
             step=ctx.step_id,
             event=None,
@@ -728,7 +687,8 @@ async def _after_payment_calendar(
             derived_from=[f_ob.id, after_fact],
             formula=f"{f_ob.id} − {after_fact}",
         )
-        line = texts.t("after_payment.obligation_short", shortfall=format_money(-left), **values)
+        key = "obligation_short_own" if ctx.overdraft else "obligation_short"
+        line = texts.t(f"after_payment.{key}", shortfall=format_money(-left), **values)
     await ctx.end_phase(line)
     return line
 
@@ -790,22 +750,28 @@ async def _whole_balance(
     if isinstance(account, OpResult):
         return account
     bal, _ = await ctx.gw.tracked("get_balance", account.id)
-    amount, fee, ev = q(bal.available), Decimal("0.00"), None
+    await know_overdraft(ctx, account, bal)
+    own = own_money(ctx, bal.available)  # «все деньги» — свои: овердрафт — деньги банка, под процент
+    amount, fee, ev = own, Decimal("0.00"), None
     for _ in range(3):
         probe = PaymentDraftInput(from_account_id=account.id, counterparty_id=cp.id, amount=max(amount, Decimal("0.01")),
                                   currency=Currency.BYN, purpose=texts.t("purpose_templates.own"))  # fmt: skip
         pre, ev = await ctx.gw.tracked("precheck_payment", probe)
         fee = pre.fee
-        if amount + fee <= bal.available:
+        if amount + fee <= own:
             break
-        amount = q(bal.available - fee)
+        amount = q(own - fee)
     if amount <= 0:
         return amount_error()
     ctx.facts.money(texts.label("available_on", account=account.title), bal.available, step=ctx.step_id, event=ev)
-    ctx.facts.money(texts.label("fee"), fee, step=ctx.step_id, event=ev)
+    if ctx.overdraft:
+        ctx.facts.money(texts.label("own_available"), own, step=ctx.step_id, event=ev, source="calc")
+    if pre.fee_known:
+        ctx.facts.money(texts.label("fee"), fee, step=ctx.step_id, event=ev)
     ctx.facts.money(texts.label("amount"), amount, step=ctx.step_id, event=None, source="calc")
+    key = "assumptions.all_money" + ("_own" if ctx.overdraft else "") + ("" if pre.fee_known else "_no_fee")
     result.assumptions.append(Assumption(kind="other", text=texts.t(
-        "assumptions.all_money", amount=format_money(amount), available=format_money(bal.available), fee=format_money(fee))))  # fmt: skip
+        key, amount=format_money(amount), available=format_money(own), fee=format_money(fee))))  # fmt: skip
     return amount
 
 
@@ -854,6 +820,38 @@ def amount_error(raw: object = None, amount: Decimal | None = None) -> OpResult:
     )
 
 
+def _no_command(purpose: str, cp: Counterparty) -> str:
+    """«заплати ковалёву за аренду» от модели: в назначение идёт только «за что», глагол и получатель — никогда."""
+    from apps.agent.core import payees, purposes
+
+    return purposes.without_command(purpose, cp.name, [(m.start, m.end) for m in payees.mentions(purpose, [cp])])
+
+
+ROLE_WORDS = {"аренда": "rent", "связь": "telecom", "бухгалтерия": "books", "доставка": "delivery", "сборка": "fitting"}
+
+
+async def _say_what_was_guessed(ctx: OpContext, cp: Counterparty, amount: Decimal, result: OpResult) -> None:
+    """Что понято не из прямых слов — первой строкой ответа: получатель по роли («аренду вы платите …») и сумма, взятая
+    последней («500 рублей нет 600»)."""
+    from apps.agent.core import intent, payees, takeback
+
+    said = ctx.session.message or ""
+    alias = role_alias(said)
+    key = next((v for k, v in ROLE_WORDS.items() if alias and k[:5] in alias.lower()), None)
+    if key is not None and not ctx.session.resolved.get("counterparty_id") and ctx.session.reference is None and ctx.session.attachment is None:
+        try:
+            named = payees.mentions(said, await ctx.gw.directory())
+        except BankError:
+            named = [None]
+        if not named and not re.search(r"(?<!\d)\d{9}(?!\d)|сч[её]т", said):
+            what = texts.t(f"step_results.role_{key}")
+            result.summary_lines.insert(0, texts.t("step_results.payee_by_role", what=what, counterparty=cp.name))
+    last = takeback.amounts(said)
+    if len(set(last)) == 1 and len(set(intent.user_amounts(said))) > 1 and q(last[0]) == q(amount):
+        text = texts.t("step_results.last_sum_taken", amount=format_money(amount))
+        result.assumptions.append(Assumption(kind="other", text=text))
+
+
 async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) -> OpResult:
     await ctx.begin_phase("get_requisites")
     cp = await _resolve_counterparty(ctx, args.counterparty_id)
@@ -888,6 +886,8 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
     )
     if invoice_question is not None:
         return invoice_question
+    if "invoice" in ctx.session.unchecked:
+        result.checks.append(_check("invoice_amount_mismatch", "not_checked_bank"))
     invoice_check = None
     if invoice is not None:
         ctx.facts.text(texts.label("invoice_number"), invoice.number, step=ctx.step_id, event=ctx.gw.last_event_id)
@@ -912,7 +912,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
     said = _amounts_to_choose(ctx.session.message) if not ctx.session.resolved.get("amount") else []
     if len(said) >= 2:
         # «800 или 900, не помню» — сумму не угадываем, ни модель, ни код: вопрос с суммами человека
-        return _clarify_amount(ctx, cp, None, said=said)
+        return await _clarify_amount(ctx, cp, None, said=said)
     amount: Decimal | None = parse_amount(str(raw_amount)) if raw_amount else None
     if amount is None and raw_amount is None and invoice is not None:
         amount = invoice.amount - invoice.paid_amount
@@ -925,7 +925,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         return amount_error(raw_amount)
     if amount is None:
         no_purpose = not (ctx.session.resolved.get("purpose") or args.purpose) and invoice is None
-        return _clarify_amount(ctx, cp, invoice, need_purpose=no_purpose)
+        return await _clarify_amount(ctx, cp, invoice, need_purpose=no_purpose)
     if amount <= 0:
         return amount_error(raw_amount, amount)
     amount = q(amount)
@@ -943,6 +943,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
     if isinstance(account, OpResult):
         return account
     ctx.labeler.label("iban", account.iban)
+    await know_overdraft(ctx, account)
     if not (args.from_account_id or ctx.session.resolved.get("from_account_id")):
         result.assumptions.append(
             Assumption(
@@ -959,7 +960,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         human = [m for m in (ctx.session.human_messages or [ctx.session.message]) if m and m.strip()]
         # слов человека нет вовсе (операцию вызвали напрямую, не из чата) — сверять не с чем, назначение берём
         if not human or _purpose_from_human(said, human, cp.name):
-            purpose = said
+            purpose = _no_command(said, cp) if human else said
         elif own := _purpose_in_words(ctx.session.message):
             # модель пересказала по-своему («за свет» → «электроэнергия») — в документ идут слова человека
             purpose = texts.t("purpose_templates.from_words", words=own)
@@ -1023,6 +1024,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             ),
         )
     purpose = ctx.labeler.unmask_text(purpose)
+    await _say_what_was_guessed(ctx, cp, amount, result)
 
     draft = PaymentDraftInput(
         from_account_id=account.id,
@@ -1035,8 +1037,10 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
     )
     pre, pre_ev = await ctx.gw.tracked("precheck_payment", draft)
     f_amount = ctx.facts.money(texts.label("amount"), amount, step=ctx.step_id, event=pre_ev, source="user")
-    f_fee = ctx.facts.money(texts.label("fee"), pre.fee, step=ctx.step_id, event=pre_ev)
-    f_total = ctx.facts.money(texts.label("total"), pre.total_debit, step=ctx.step_id, event=pre_ev)
+    f_fee = f_total = None
+    if pre.fee_known:
+        f_fee = ctx.facts.money(texts.label("fee"), pre.fee, step=ctx.step_id, event=pre_ev)
+        f_total = ctx.facts.money(texts.label("total"), pre.total_debit, step=ctx.step_id, event=pre_ev)
     f_avail = ctx.facts.money(
         texts.label("available_on", account=account.title), pre.available, step=ctx.step_id, event=pre_ev
     )
@@ -1082,7 +1086,9 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         )
         max_amount = payable(pre)
         values = {**money, "shortfall": format_money(pre.shortfall)}
-        result.checks.append(_check("balance_with_fee", "failed", [f_short.id, f_avail.id, f_total.id], **values))
+        variant = "failed" if pre.fee_known else "failed_no_fee"
+        ids = [f.id for f in (f_short, f_avail, f_total) if f is not None]
+        result.checks.append(_check("balance_with_fee", variant, ids, **values))
         err_values = dict(values)
         options_ok = max_amount > 0
         if options_ok:
@@ -1092,18 +1098,23 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
                 step=ctx.step_id,
                 event=None,
                 source="calc",
-                derived_from=[f_avail.id, f_fee.id],
+                derived_from=[f.id for f in (f_avail, f_fee) if f is not None],
                 # меньше, чем остаток без комиссии, — значит, мешает предел банка: он и есть эта сумма
-                formula=f"{f_avail.id} − {f_fee.id}" if max_amount == q(pre.available - pre.fee) else None,
+                formula=f"{f_avail.id} − {f_fee.id}"
+                if f_fee is not None and max_amount == q(pre.available - pre.fee)
+                else None,
             )
             err_values["max_amount"] = format_money(max_amount)
         info = explain_bank_error(BankError(BankErrorCode.INSUFFICIENT_FUNDS), values=err_values)
+        if not pre.fee_known:
+            info.why = texts.t("error_parts.no_money_no_fee", **values)
         for opt in info.next:
             if opt.id == "reduce_amount" and options_ok:
                 opt.payload = {"amount": f"{max_amount:.2f}", "action": "reduce_amount"}
         info.next = [o for o in info.next if o.id != "reduce_amount" or options_ok]
         return OpResult(status="error", checks=result.checks, error=info, fact_ids=[f_short.id])
-    result.checks.append(_check("balance_with_fee", "passed", [f_avail.id, f_total.id], **money))
+    ids = [f.id for f in (f_avail, f_total) if f is not None]
+    result.checks.append(enough_check(ctx, pre.available, pre.total_debit, ids, fee_known=pre.fee_known))
     await ctx.end_phase(result.checks[-1].text)
 
     await ctx.begin_phase("check_limits")
@@ -1173,10 +1184,10 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             )
         else:
             result.checks.append(_check("amount_unusual", "passed"))
-    dup_check, dup_brief = await _duplicate_check(ctx, cp, account.id, amount)
+    dup_check, dup_brief = await repeats.check(ctx, cp.id, account.id, amount, purpose=purpose)
     result.checks.append(dup_check)
     # Свои правила человека (операция 32): только добавляют предупреждение, платёж не блокируют и не подписывают.
-    result.checks += await rule_checks(ctx, cp, amount, q(pre.available - pre.total_debit))
+    result.checks += await rule_checks(ctx, cp, amount, own_money(ctx, pre.available - pre.total_debit))
     await ctx.end_phase(dup_brief)
 
     key = ctx.idempotency_key("create_payment_draft", draft.model_dump(mode="json"))
@@ -1188,28 +1199,41 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         existing = await _duplicate_document(ctx, err)
         if existing is None:
             raise
-        # точный дубль за сутки: второй черновик банк не создаёт — показываем первый, он ждёт подписи
-        values = {
-            "date": format_date(existing.created_at.date()),
-            "amount": format_money(amount),
-            "doc_number": existing.number,
-        }
-        result.checks.append(_check("duplicate_30d", "warning", **values))
+        # точный дубль за сутки: второй черновик банк не создаёт — показываем первый, он ждёт подписи. Сам себя документ
+        # повтором не считает: предупреждение о «таком же черновике» было бы о нём же (круг проверяющих 2, п. 13)
+        again, _ = await repeats.check(ctx, cp.id, account.id, amount, purpose=purpose, exclude=existing.id)
+        if again.result == "passed":
+            again = _check("duplicate_30d", "passed_same", doc_number=existing.number)
+        result.checks = [again if c is dup_check else c for c in result.checks]
+        result.summary_lines.insert(0, texts.t("checks.duplicate_30d.passed_same", doc_number=existing.number))
         doc = existing
     ctx.session.last_document_id = doc.id
-    after = q(pre.available - pre.total_debit)
+    cost = cost_of(pre, doc, amount)
+    if cost.late and cost.fee is not None and cost.total is not None:
+        # банк назвал комиссию только в созданном документе: число настоящее, из него, а не «0,00» из предпроверки
+        doc_ev = ctx.gw.last_event_id
+        f_fee = ctx.facts.money(texts.label("fee"), cost.fee, step=ctx.step_id, event=doc_ev)
+        f_total = ctx.facts.money(texts.label("total"), cost.total, step=ctx.step_id, event=doc_ev)
+        ids = [f_avail.id, f_total.id]
+        if cost.shortfall:
+            f_short = ctx.facts.money(texts.label("shortfall"), cost.shortfall, step=ctx.step_id, event=None,
+                                      source="calc", derived_from=[f_total.id, f_avail.id],
+                                      formula=f"{f_total.id} − {f_avail.id}")  # fmt: skip
+            late = _check("balance_with_fee", "warning_no_fee", [f_short.id, *ids], available=money["available"],
+                          fee=format_money(cost.fee), required=format_money(cost.total),
+                          shortfall=format_money(cost.shortfall))  # fmt: skip
+        else:
+            late = enough_check(ctx, pre.available, cost.total, ids)
+        result.checks = [late if c.code == "balance_with_fee" else c for c in result.checks]
+    after = cost.after
     f_doc = ctx.facts.text(texts.label("draft_number"), doc.number, step=ctx.step_id, event=ctx.gw.last_event_id)
-    f_after = ctx.facts.money(
-        texts.label("balance_after"),
-        after,
-        step=ctx.step_id,
-        event=None,
-        source="calc",
-        derived_from=[f_avail.id, f_total.id],
-        formula=f"{f_avail.id} − {f_total.id}",
+    result.fact_ids += [f.id for f in (f_doc, f_amount, f_fee, f_total) if f is not None]
+    f_paid = f_total or f_amount  # комиссии банк не назвал — остаток без неё, и строка ответа говорит об этом
+    f_after = after_fact(
+        ctx, result, after, derived_from=[f_avail.id, f_paid.id], formula=f"{f_avail.id} − {f_paid.id}"
     )
+    own_after = own_money(ctx, after)
     ctx.facts.text(texts.label("payee"), cp.name, step=ctx.step_id, event=ctx.gw.last_event_id)
-    result.fact_ids += [f_doc.id, f_amount.id, f_fee.id, f_total.id, f_after.id]
     result.document = doc
     result.brief = texts.t(
         "operations.create_payment_draft.brief",
@@ -1232,9 +1256,9 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
     result.summary_lines = [
         head,
         *result.summary_lines,
-        balance_text(after, amount=amount, fee=pre.fee, total=pre.total_debit),
+        cost.line(amount, overdraft=ctx.overdraft),
     ]
-    calendar_line = await _after_payment_calendar(ctx, after, f_after.id, args.obligation_hint)
+    calendar_line = await _after_payment_calendar(ctx, own_after, f_after.id, args.obligation_hint)
     if calendar_line:
         result.summary_lines.append(calendar_line)
     result.data_for_model = {
@@ -1244,13 +1268,12 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         "counterparty_id": cp.id,
         "counterparty": cp.name,
         "amount": f"{amount:.2f}",
-        "fee": f"{pre.fee:.2f}",
-        "total": f"{pre.total_debit:.2f}",
-        "available_after": f"{after:.2f}",
+        **({"fee": f"{cost.fee:.2f}", "total": f"{cost.total:.2f}"} if cost.known else {}),
+        "available_after": f"{own_after:.2f}",
         "amount_text": format_money(amount),
-        "fee_text": format_money(pre.fee),
-        "total_text": format_money(pre.total_debit),
-        "available_after_text": format_money(after),
+        **({"fee_text": format_money(cost.fee), "total_text": format_money(cost.total)} if cost.known else {}),
+        **({} if cost.known else {"fee_note": texts.t("after_payment.fee_later")}),
+        "available_after_text": format_money(own_after),
         "note": texts.t("summary.draft_created"),
     }
     return result

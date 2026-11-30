@@ -19,7 +19,7 @@ import { useFace } from "./face";
  */
 export function AssistantHome() {
   const { session } = useSession();
-  const { turns, busy, send, draft, overview, bankChanged, takeDraft, pendingDraft, refreshKey } = useShell();
+  const { turns, busy, send, draft, overview, bankChanged, takeDraft, maxMessage, pendingDraft, refreshKey } = useShell();
   const face = useFace();
   const narrow = useNarrow();
   const ready = overview.status === "ready" ? overview.data : null;
@@ -48,6 +48,7 @@ export function AssistantHome() {
         suggestions={suggestions}
         draft={pendingDraft}
         takeDraft={takeDraft}
+        maxMessage={maxMessage}
         intro={
           <header className="p7-hello">
             <h1 className="p7-voice">{due ? due.voice : ready ? t(`v6.face.${face.id}.${line}`, { count: String(waiting.length) }) : t("v7.home.hello", { greeting: t(`v6.greeting.${greetingKey()}`), name })}</h1>

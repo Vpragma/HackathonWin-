@@ -3,11 +3,12 @@ import { useSearchParams } from "react-router";
 import { saveBlob } from "../api/money";
 import { Icon } from "../components/Icon";
 import { formatMoney } from "../format/money";
-import { chooseAccount, FixedNote } from "../money/FixedNote";
+import { chooseAccount, FixedNote, hidden } from "../money/FixedNote";
 import { lastMonths } from "../money/num";
 import { readPreset, type Preset } from "../money/preset";
 import { Loaded, Segmented } from "../money/parts";
 import { useLoad } from "../money/useLoad";
+import "../money/statement-note.css";
 import { useSession } from "../session/SessionProvider";
 import { useShell } from "../shell/ShellContext";
 import { t } from "../texts";
@@ -34,9 +35,10 @@ function Movements({ preset }: { preset: Preset | null }) {
   const [text, setText] = useState(preset?.word ?? "");
   const [word, setWord] = useState(preset?.word ?? "");
   const [fileState, setFileState] = useState<"idle" | "busy" | "error">("idle");
+  const [saved, setSaved] = useState("");
   const period = useMemo(() => (fixed ? { from: fixed.from, to: fixed.to } : lastMonths(months)), [fixed, months]);
   const query = useMemo(
-    () => ({ from: period.from, to: period.to, word: word || undefined, direction: direction === "all" ? undefined : direction, amount: fixed?.amount || undefined, payee: fixed?.payee || undefined }),
+    () => ({ from: period.from, to: period.to, word: word || undefined, direction: direction === "all" ? undefined : direction, amount: fixed?.amount || undefined, payee: fixed?.payee || undefined, category: fixed?.category || undefined }),
     [period, word, direction, fixed],
   );
   const account = overview.status === "ready" ? chooseAccount(overview.data.accounts, fixed?.account)?.account : undefined;
@@ -50,12 +52,23 @@ function Movements({ preset }: { preset: Preset | null }) {
   async function download(format: "pdf" | "csv") {
     if (!account || !session) return;
     setFileState("busy");
+    setSaved("");
     try {
-      saveBlob(await api.money.statementFile(session.access_token, account.id, query, format), `statement_${period.from.replaceAll("-", "")}_${period.to.replaceAll("-", "")}.${format}`);
+      const name = `statement_${period.from.replaceAll("-", "")}_${period.to.replaceAll("-", "")}.${format}`;
+      saveBlob(await api.money.statementFile(session.access_token, account.id, query, format), name);
+      setSaved(name);
       setFileState("idle");
     } catch {
       setFileState("error");
     }
+  }
+
+  /** «Вся выписка» снимает всё, что отбирал ответ помощника: и период, и направление, и слово. */
+  function showAll() {
+    setFixed(null);
+    setDirection("all");
+    setText("");
+    setWord("");
   }
 
   return (
@@ -78,14 +91,21 @@ function Movements({ preset }: { preset: Preset | null }) {
         />
       }
     >
-      {fixed ? <FixedNote preset={fixed} names={report.state.status === "ready" ? (report.state.data?.transactions ?? []) : []} onAll={() => setFixed(null)} /> : null}
+      {fixed ? <FixedNote preset={fixed} names={report.state.status === "ready" ? (report.state.data?.transactions ?? []) : []} direction={direction} word={word} onAll={showAll} /> : null}
       <Loaded state={report.state} reload={report.reload}>
         {(st) =>
           st === null ? null : (
             <dl className="bb-strip" aria-label={t("money.statement.totals_label")}>
               <Figure label={t("bankb.movements.opening")} value={formatMoney(st.opening_balance, st.currency)} />
-              <Figure label={t("bankb.movements.credit")} value={formatMoney(st.turnover_credit, st.currency, { showPlus: true })} dir="in" />
-              <Figure label={t("bankb.movements.debit")} value={formatMoney(st.turnover_debit.startsWith("-") ? st.turnover_debit : `-${st.turnover_debit}`, st.currency)} />
+              <Figure
+                label={t("bankb.movements.credit")}
+                value={hidden("credit", direction) ? t("money.statement.not_shown") : formatMoney(st.turnover_credit, st.currency, { showPlus: true })}
+                dir={hidden("credit", direction) ? undefined : "in"}
+              />
+              <Figure
+                label={t("bankb.movements.debit")}
+                value={hidden("debit", direction) ? t("money.statement.not_shown") : formatMoney(st.turnover_debit.startsWith("-") ? st.turnover_debit : `-${st.turnover_debit}`, st.currency)}
+              />
               <Figure label={t("bankb.movements.closing")} value={formatMoney(st.closing_balance, st.currency)} main />
             </dl>
           )
@@ -138,6 +158,11 @@ function Movements({ preset }: { preset: Preset | null }) {
         {fileState === "error" ? (
           <p className="bb-empty" role="alert">
             {t("money.file_error")}
+          </p>
+        ) : null}
+        {saved ? (
+          <p className="file-saved" role="status">
+            {t("money.file_saved", { name: saved })}
           </p>
         ) : null}
         <Loaded state={report.state} reload={report.reload}>

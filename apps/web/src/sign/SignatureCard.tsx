@@ -298,6 +298,14 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
     };
   }, [coding, narrow]);
 
+  // ошибка кода и вопрос об отмене появляются под тем, что уже на экране: показываем их целиком
+  const asked = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!notice && !confirmCancel) return;
+    const timer = setTimeout(() => (confirmCancel ? asked : codeForm).current?.scrollIntoView?.({ block: "nearest" }), 60);
+    return () => clearTimeout(timer);
+  }, [notice, confirmCancel]);
+
   // подписали — экран возвращается к карточке с итогом: пока вводили код, остальной разговор был убран
   const card = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -373,18 +381,20 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
       if (err instanceof ApiError) {
         const reason = String(err.details.reason ?? "");
         if (err.code === "SIGNATURE_INVALID") {
-          if (reason === "code_wrong") {
+          const left = Number(err.details.attempts_left ?? 1);
+          if (reason === "code_wrong" && left > 0) {
             setNotice({ tone: "danger", text: t("sign.errors.wrong_code", { ...words, attempts: String(err.details.attempts_left ?? 0) }) });
             setCode("");
             codeInput.current?.focus();
             return;
           }
-          const dead = SPENT_CODE[reason];
+          // последняя попытка не подошла: поле больше ничего не примет — сразу один путь, новый код
+          const dead = SPENT_CODE[reason === "code_wrong" ? "attempts_exceeded" : reason];
           if (dead) {
             setSpent(true);
             expectPhone(0);
             setCode("");
-            setNotice({ tone: reason === "attempts_exceeded" ? "danger" : "warn", text: t(dead, words) });
+            setNotice({ tone: reason === "attempts_exceeded" || reason === "code_wrong" ? "danger" : "warn", text: t(dead, words) });
             return;
           }
           if (reason === "fingerprint_changed") {
@@ -678,7 +688,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
     />
   ) : null;
   const cancelDialog = confirmCancel ? (
-    <div className="confirm" role="alertdialog" aria-labelledby={`${titleId}-cancel`}>
+    <div ref={asked} className="confirm" role="alertdialog" aria-labelledby={`${titleId}-cancel`}>
       <p className="confirm__title" id={`${titleId}-cancel`}>
         {t("sign.result.cancel_confirm_title", docValues(d))}
       </p>
@@ -699,6 +709,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   const mainSum = moves ? d.total_debit : !isZero(d.fee) ? d.fee : null;
 
   /** Что подписывает человек: графы, проверки, отпечаток. Одно и то же на листе и в «Все реквизиты». */
+  const feeShown = Boolean(d.fee && (d.amount || !isZero(d.fee)));
   const rows = (full: boolean) => (
     <dl className="fields p7-cells">
       {d.payee?.name && !OWN_MOVES.has(d.type ?? "") ? (
@@ -796,16 +807,17 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           <dd className="p7-cell__v iban">{formatIban(payerIban)}</dd>
         </div>
       ) : null}
-      {d.fee ? (
+      {/* у заявки без суммы «комиссия 0,00» читалась как «бесплатно» (круг 2, п. 84): её цена — строкой выше */}
+      {feeShown ? (
         <div className="fields__row p7-cell" data-key="fee" data-half={balanceAfter ? "true" : undefined}>
           <dt className="p7-label">{t("sign.fields.fee")}</dt>
           <dd className="p7-cell__v">
-            <Money amount={d.fee} currency={d.currency ?? undefined} />
+            <Money amount={d.fee ?? "0.00"} currency={d.currency ?? undefined} />
           </dd>
         </div>
       ) : null}
       {balanceAfter ? (
-        <div className="fields__row sign-card__after p7-cell" data-key="after" data-half={d.fee ? "true" : undefined}>
+        <div className="fields__row sign-card__after p7-cell" data-key="after" data-half={feeShown ? "true" : undefined}>
           <dt className="p7-label">{t("sign.fields.balance_after")}</dt>
           <dd className="p7-cell__v num">
             {balanceAfter.value}

@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from apps.common import bank_money as mm
+from apps.common.money import normalize_spaces
 from apps.mockbank.tests.conftest import Bank, Login, key
 from apps.mockbank.tests.test_wave2 import balance, confirm, err, items, new_doc
 
@@ -376,6 +377,100 @@ def test_paid_certificate_by_code_then_pdf(bank: Bank) -> None:
     pay = bank.draft(who)
     not_cert = bank.http.get(f"/v1/documents/{pay['id']}/certificate", headers=who.a)
     assert not_cert.status_code == 404
+
+
+TURNOVER = {"kind": "certificate_turnover", "date_from": "2026-01-01", "date_to": "2026-11-25", "comment": "для визы"}
+
+
+def test_turnover_certificate_names_itself_and_gives_a_file(bank: Bank) -> None:
+    """Круг 2, п. 33: период, счёт, цель и плата — в документе; SMS называет справку; после исполнения есть файл."""
+    who = bank.login()
+    doc = new_doc(bank, who, {"type": "request", "details": TURNOVER})
+    d = doc["details"]
+    assert (d["date_from"], d["date_to"], d["comment"]) == ("2026-01-01", "2026-11-25", "для визы")
+    assert d["account_iban"].startswith("BY") and d["language"] == "ru" and d["fee"] == "0.00"
+    bank.request_code(who, doc)
+    sms = normalize_spaces(bank.http.get("/v1/phone/messages", headers=who.p).json()["items"][-1]["text"])
+    assert "Справка об оборотах за 01.01–25.11.2026" in sms and "Заявка" not in sms
+    final = confirm(bank, who, doc)
+    assert final["status"] == "EXECUTED" and final["details"]["certificate_number"]
+    pdf = bank.http.get(f"/v1/documents/{doc['id']}/certificate", headers=who.a)
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    assert "_ru.pdf" in pdf.headers["content-disposition"]
+
+
+def test_sms_names_what_is_confirmed(bank: Bank) -> None:
+    """«Код для подтверждения: Заявка» — какая заявка? Заявка на карту называет карту, конвертация — обе суммы."""
+    who = bank.login()
+    card = new_doc(bank, who, {"type": "request", "details": {"kind": "card_order", "product_id": "cardp_trip"}})
+    bank.request_code(who, card)
+    assert D(card["details"]["monthly_fee"]) > 0, "цена карты — в документе: её и подписывают (круг 2, п. 84)"
+    fx = new_doc(bank, who, {"type": "fx_order", "from_account_id": "acc_main_usd", "to_account_id": ACC,
+                             "amount": "200.00", "currency": "USD", "details": {"amount_side": "sell"}})  # fmt: skip
+    bank.request_code(who, fx)
+    texts = [normalize_spaces(m["text"]) for m in bank.http.get("/v1/phone/messages", headers=who.p).json()["items"]]
+    assert "Заявка на карту: " in texts[-2] and "Поездки" in texts[-2]
+    assert "спишется 200,00 USD" in texts[-1] and f"{D(fx['details']['buy_amount']):.2f}".replace(".", ",") in texts[-1]
+
+
+@pytest.mark.parametrize("kind", ["certificate_no_debt", "certificate_account", "certificate_balance"])
+@pytest.mark.parametrize("language", ["ru", "en"])
+def test_every_certificate_has_a_file(bank: Bank, kind: str, language: str) -> None:
+    who = bank.login()
+    doc = new_doc(bank, who, {"type": "request", "details": {"kind": kind, "language": language}})
+    assert confirm(bank, who, doc)["status"] == "EXECUTED"
+    pdf = bank.http.get(f"/v1/documents/{doc['id']}/certificate", headers=who.a)
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+
+
+@pytest.mark.parametrize(("dates", "reason"), [
+    ({}, "required"),
+    ({"date_from": "2026-01-01"}, "required"),
+    ({"date_from": "2026-01-01", "date_to": "2027-01-01"}, "date_out_of_range"),
+    ({"date_from": "2026-11-01", "date_to": "2026-10-01"}, "format"),
+])  # fmt: skip
+def test_turnover_certificate_needs_its_period(bank: Bank, dates: dict[str, str], reason: str) -> None:
+    """Период банк не выдумывает: нет его — заявки нет."""
+    who = bank.login()
+    body = {"type": "request", "details": {"kind": "certificate_turnover", **dates}}
+    r = bank.http.post("/v1/documents/draft", json=body, headers={**who.a, **key()})
+    assert r.status_code == 422 and err(r)["details"]["reason"] == reason
+
+
+def test_statement_of_one_category(bank: Bank) -> None:
+    """Круг 2, п. 74: «Выписка» из ответа «на „Налоги“ ушло…» — строки и итог категории, и в файле сказано, какой."""
+    who = bank.login()
+    q = {"date_from": "2026-01-01", "date_to": "2026-11-25", "direction": "debit"}
+    url = f"/v1/accounts/{ACC}/statement-report"
+    all_rows = bank.http.get(url, headers=who.a, params=q).json()
+    taxes = bank.http.get(url, headers=who.a, params={**q, "category": "tax"}).json()
+    want = [t for t in all_rows["transactions"] if t["category"] == "tax"]
+    assert want and [t["id"] for t in taxes["transactions"]] == [t["id"] for t in want]
+    assert D(taxes["turnover_debit"]) == sum((D(t["amount"]) for t in want), D("0"))
+    assert taxes["filter"]["category"] == "tax" and taxes["number"] != all_rows["number"]
+    csv_file = bank.http.get(f"/v1/accounts/{ACC}/statement-file", headers=who.a,
+                             params={**q, "format": "csv", "category": "tax"})  # fmt: skip
+    assert "категория «Налоги»" in csv_file.content.decode("utf-8-sig")
+
+
+def test_statement_file_for_excel(bank: Bank) -> None:
+    """Круг 2, п. 31: выписка таблицей Excel — те же строки и итоги, что в PDF и CSV; чужой текст — не формула."""
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    who = bank.login()
+    tx = next(t for t in bank.core.data.transactions if t.account_id == ACC)
+    tx.purpose = "=HYPERLINK(1)"
+    day, url = f"{tx.booked_at:%Y-%m-%d}", f"/v1/accounts/{ACC}/statement-file"
+    r = bank.http.get(url, headers=who.a, params={"format": "xlsx", "date_from": day, "date_to": day})
+    assert r.status_code == 200 and r.headers["content-disposition"].endswith('.xlsx"')
+    sheet = load_workbook(BytesIO(r.content)).active
+    cells = [c.value for row in sheet.iter_rows() for c in row if c.value is not None]
+    assert "Выписка" in cells and "'=HYPERLINK(1)" in cells
+    assert not any(isinstance(v, str) and v.startswith("=") for v in cells)
+    other = bank.login("second")
+    assert bank.http.get(url, headers=other.a, params={"format": "xlsx"}).status_code == 404
 
 
 # --- дневной лимит держится уже при подписи (атаки X-F01b, X-F08b) -----------------------------------------------

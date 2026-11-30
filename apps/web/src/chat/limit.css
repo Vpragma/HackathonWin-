@@ -1,0 +1,11 @@
+/* Длина сообщения у поля ввода (круг 2, Б-22). */
+
+.length-note {
+  margin: var(--space-2) 0 0;
+}
+
+.length-note--near {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  text-align: right;
+}

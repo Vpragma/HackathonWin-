@@ -201,7 +201,7 @@ def _find(me: Me) -> Deed:
 def _reconcile(me: Me) -> Deed:
     p = me.b
     return read("reconcile_counterparty", "сверь расчёты", f"Сверить расчёты с получателем {p.nom} за этот год.", word="сверка", fragment="сверь расчёты с",
-                ops=["reconcile_counterparty", "search_transactions"], parts=[Part("payee", f"с получателем {p.nom}", p.nom, topic="counterparty"),
+                ops=["reconcile_counterparty", "search_transactions", "get_statement_report"], parts=[Part("payee", f"с получателем {p.nom}", p.nom, topic="counterparty"),
                                                                              Part("period", "за этот год", "за этот год", False, "period")],
                 slang=f"глянь че у нас по взаиморасчётам с {p.nom} за год", en=f"reconcile settlements with {p.en} for this year",
                 by=f"звер разлікі з атрымальнікам {p.nom} за гэты год")  # fmt: skip
@@ -353,6 +353,16 @@ def _iso(me: Me) -> Deed:
                 by=f"выгрузі ў фармаце ISO 20022 плацёж № {n}")  # fmt: skip
 
 
+@deed_of("get_payment_order_pdf")
+def _paper(me: Me) -> Deed:
+    docs = [d for d in me.w.docs if val(d.type) == "payment_order" and val(d.status) == "EXECUTED"]
+    if not docs:
+        raise Skip("исполненных платёжек нет")
+    n = docs[0].number
+    return read("get_payment_order_pdf", "распечатай платёжку", f"Получить платёжку № {n} файлом для печати.", word="платёжка", fragment="распечатай плат", has=[f"№ {n}"],
+                parts=[Part("number", f"№ {n}", str(n), topic="document")], slang=f"скинь пдфку платёжки {n}", en=f"print payment order {n}", by=f"раздрукуй плацёжку № {n}")  # fmt: skip
+
+
 @deed_of("get_overdraft")
 def _overdraft(me: Me) -> Deed:
     return read("get_overdraft", "сколько у меня по овердрафту", "Узнать, сколько по овердрафту.", word="овердрафт", fragment="сколько у меня по ов", has=["3 000,00"],
@@ -410,6 +420,25 @@ def _batch(me: Me) -> Deed:
     return draft("create_payment_batch", "оплати все счета поставщиков", [Part("until", "со сроком до этой пятницы", "до пятницы", False)], {"type": "payment_batch"},
                  "Разом оплатить все счета поставщиков, у которых срок до этой пятницы.", word="пакет", fragment="оплати вс", slang="закрой разом все счета до пятницы",
                  en="pay all supplier invoices due by this Friday", by="аплаці ўсе рахункі пастаўшчыкоў з тэрмінам да гэтай пятніцы")  # fmt: skip
+
+
+@deed_of("create_batch_from_file")
+def _sheet(me: Me) -> Deed:
+    """Ведомость: таблица из двух строк по справочнику клиента, человек прикладывает её к просьбе."""
+    from evals.coverage import attachments
+
+    if me.ctx.client.id == "guest":
+        raise Skip("гостю таблицу приложить нельзя: сайт говорит об этом до отправки")
+    rows = [(me.w.cps[me.real(p.id)], p, me.sum(20, 60)) for p in (me.a, me.b)]
+    if any(not cp.unp for cp, _, _ in rows):
+        raise Skip("у поставщика клиента нет УНП: строку ведомости не составить")
+    table = "\n".join(["Получатель;УНП получателя;Сумма, BYN;Назначение платежа", *(f"{cp.name};{cp.unp};{v:.2f};Оплата за {p.what}, ноябрь 2026".replace(".", ",") for cp, p, v in rows)])
+    total = sum((v for _, _, v in rows), D(0))
+    deed = draft("create_batch_from_file", "оплати по этой ведомости", [], {"type": "payment_batch", "amount": f"{total:.2f}"},
+                 "Оплатить по таблице из файла: " + ", ".join(f"{p.nom} — {money(v)}" for _, p, v in rows) + ".", word="ведомость", fragment="оплати по этой ве",
+                 slang="раскидай бабки по этой табличке", en="pay everyone in this spreadsheet", by="аплаці па гэтай ведамасці")  # fmt: skip
+    deed.file = attachments.made("vedomost", ".csv", lambda: table.encode("utf-8-sig"), table)
+    return deed
 
 
 @deed_of("create_own_transfer")
