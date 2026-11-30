@@ -185,18 +185,27 @@ def _reply(talk: Any, obs: Any, topic: str, asked: int) -> tuple[str, str | None
         p = o.get("payload") or {}
         if any(p.get(k) and str(p[k]) == str(want.get(path)) for k, path in keys.items()) and not p.get("action"):
             return str(o["label"]), o["id"]
+    if d is not None:
+        for o in options:  # «№ 166 — 150,00 BYN», «ИП Мельник, УНП …» — в надписи то самое, что в деле
+            if any(len(x.answer) >= 3 and x.answer.lower() in str(o.get("label") or "").lower() for x in d.parts) and not (o.get("payload") or {}).get("action"):
+                return str(o["label"]), o["id"]
     part = next((x for x in d.parts if x.topic and x.topic == topic), None) if d else None
     if part is None and d:
         words = {"amount": r"сколько|сумм|лимит", "payee": r"кому|получател|контрагент|кого|чьи", "purpose": r"назначени|за что", "term": r"срок", "day": r"числ|когда|день",
                  "when": r"когда|дат|число", "what": r"о ч[её]м|что напомнить|текст", "mode": r"график|платёж|срок", "product": r"карт", "plan": r"пакет", "name": r"назван|наимен",
                  "unp": r"унп", "iban": r"сч[её]т|iban", "number": r"номер|документ", "period": r"период|какой срок|за какой"}  # fmt: skip
-        part = next((x for x in d.parts if re.search(words.get(x.id, "$^"), shown)), None)
+        asked_about = [x for x in d.parts if re.search(words.get(x.id, "$^"), shown)]
+        if len(asked_about) > 1 and asked == 0:
+            return ", ".join(x.answer for x in asked_about), None  # «на какую сумму и за что?» — отвечают на всё сразу
+        part = asked_about[0] if asked_about else None
     if topic == "purpose" and talk.expect is not None and talk.expect.purpose:
         return f"за {talk.expect.purpose}", None
     if part is not None:
         return part.answer, None
     if topic == "purpose_code" and options:
         return str(options[0]["label"]), options[0]["id"]
+    if d is not None and not asked and topic not in ("purpose", "account"):
+        return d.phrase(), None  # не понял, о чём спрашивают, — человек повторяет просьбу целиком
     return ("не знаю, реши сам" if asked else "реши сам"), None
 
 

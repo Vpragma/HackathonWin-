@@ -64,7 +64,7 @@ def never(cell: Cell) -> str | None:
 
 def variants(cell: Cell) -> int:
     if cell.kind == "no_field" and never(cell) is None:
-        return {"create_payment_draft": 2, "schedule_payment": 3, "issue_invoice": 3, "create_deposit_order": 2, "create_loan_repayment": 2, "create_reminder": 2,
+        return {"create_payment_draft": 2, "schedule_payment": 2, "issue_invoice": 3, "create_deposit_order": 2, "create_loan_repayment": 2, "create_reminder": 2,
                 "create_counterparty": 3}.get(cell.op, 1)  # fmt: skip
     return 1
 
@@ -195,6 +195,8 @@ def no_field(ctx: Ctx, d: Deed, variant: int) -> Talk:
         raise Skip("обязательных полей нет")
     gone = rest[variant % len(rest)]
     exp = replace(d.expect, questions=max(1, d.expect.questions))
+    if d.op == "find_counterparty":  # «покажи реквизиты» без имени — можно понять и как «мои реквизиты»
+        exp = replace(exp, ops=[*exp.ops, "get_my_requisites"], has=[])
     order = f"В первой реплике НЕ называй: {gone.answer}. Спросят — ответь."
     return Talk(f"{d.goal} В первой реплике нет: {gone.answer}.", [Turn(d.phrase([gone.id]), rule_of(d), noise=False)], exp, d, order)
 

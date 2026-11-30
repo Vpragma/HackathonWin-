@@ -394,7 +394,7 @@ def _repeat(me: Me) -> Deed:
 def _schedule(me: Me) -> Deed:
     p, v, v2, day = me.b, me.sum(30, 120), me.sum(121, 180), me.rng.choice((3, 5, 12, 20))
     doc = {"type": "payment_schedule", "amount": f"{v:.2f}", "details.counterparty_id": me.real(p.id), "details.rule.day": day}
-    return draft("schedule_payment", "плати", [payee_part(p), amount_part(v), Part("day", f"каждый месяц {day} числа", f"{day} числа каждого месяца"), purpose_part(p)], doc,
+    return draft("schedule_payment", "плати", [payee_part(p), amount_part(v), Part("day", f"каждый месяц {day} числа", f"{day} числа каждого месяца", False), purpose_part(p)], doc,
                  f"Чтобы {p.nom} каждый месяц {day}-го числа получал {money(v)} за {p.what}.", word="автоплатёж", fragment=f"плати {p.dat} каждый",
                  slang=f"закидывай {p.dat} {short(v)} каждое {day} число за {p.what}", en=f"pay {p.en} {short(v)} rubles on day {day} of every month for {p.enw}",
                  by=f"плаці {p.dat} {short(v)} рублёў кожны месяц {day} чысла за {p.by}", amount=f"{v:.2f}", payee=p.nom, purpose=p.what,
@@ -471,7 +471,7 @@ def _fx(me: Me) -> Deed:
         raise Skip("валютного счёта нет")
     v = me.rng.choice((50, 100, 150))
     doc = {"type": "fx_order", "details.buy_amount": f"{v}.00", "details.buy_currency": cur}
-    return draft("create_fx_order", "купи", [Part("amount", f"{v} {word}", f"{v} {word}", topic="amount")], doc, f"Обменять рубли: получить {v} {word} по курсу банка.", word="обмен",
+    return draft("create_fx_order", "купи", [Part("amount", f"{v}", f"{v} {word}", topic="amount"), Part("currency", word, word, False)], doc, f"Обменять рубли: получить {v} {word} по курсу банка.", word="обмен",
                  fragment="купи 1", slang=f"возьми мне {v} {word} по курсу", en=f"buy {v} {en}", by=f"купі {v} {by}", amount=f"{v}.00",
                  fix=("нет, лучше", Part("amount", f"{v + 20} {word}", f"{v + 20}"), {"details.buy_amount": f"{v + 20}.00"}))  # fmt: skip
 
