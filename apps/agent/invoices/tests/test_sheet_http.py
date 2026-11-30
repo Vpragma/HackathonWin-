@@ -164,6 +164,24 @@ def test_the_file_of_a_past_message_is_not_paid_by_new_words(room: Room) -> None
     assert a["kind"] == "error" and a["error"]["code"] == "SHEET_FILE_NONE" and room.batches() == []
 
 
+@pytest.mark.parametrize("words", ["Оплати по этой ведомости", "разнеси платежи по таблице из файла", "вот эксель с платежами, проведи всё по нему"])
+def test_words_about_a_sheet_without_a_file_prepare_nothing(room: Room, words: str) -> None:
+    """Файла нет — ни пакета, ни выплаты зарплаты («ведомость»), ни платежа: честно «таблицы нет»."""
+    before = len(room.bank_client.get("/v1/documents", params={"limit": 200}, headers=room.head).json()["items"])
+    a = room.say(words)
+    assert a["kind"] == "error" and a["error"]["code"] == "SHEET_FILE_NONE" and ops(a) == ["create_batch_from_file"]
+    assert len(room.bank_client.get("/v1/documents", params={"limit": 200}, headers=room.head).json()["items"]) == before
+
+
+@pytest.mark.parametrize(
+    ("words", "op"),
+    [("выплати зарплату по ведомости", "create_salary_payment"), ("переведи Ковалёву 100 по таблице цен", "create_payment_draft")],
+)
+def test_neighbours_of_the_sheet_keep_their_operations(room: Room, words: str, op: str) -> None:
+    a = room.say(words)
+    assert op in ops(a) and "create_batch_from_file" not in ops(a), a["summary"]
+
+
 def test_total_fee_and_debit_in_the_text_are_the_same_as_in_the_card(room: Room) -> None:
     a = room.send(HEAD + GOOD)
     [doc] = room.batches()

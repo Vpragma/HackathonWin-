@@ -27,9 +27,10 @@ from typing import Any
 from pydantic import Field
 
 from apps.agent import texts
-from apps.agent.core import payees
+from apps.agent.core import intent, payees
 from apps.agent.invoices.sheet import LEGAL_RE, Sheet, SheetError, SheetRow, parse
 from apps.agent.invoices.sheet_match import Found, find
+from apps.agent.llm.base import ToolCall
 from apps.agent.privacy.injection import detect_injection
 from apps.agent.privacy.sanitize import sanitize_bank_text
 from apps.agent.tools.context import Clarification, OpContext, OpResult
@@ -727,7 +728,8 @@ OPERATION = Operation(
     # честная ошибка «таблицы нет» и подсказка приложить её
     intent=(
         r"(?:оплат|заплат|плати|перевед|перечисл|разнес|разняс|провед|правяд|сдела|подготов|собер|пакет|платеж|аплац|заплац)"
-        r"\w*(?:(?!зарплат|зарплац|заработн|заробк|заробак)[^.?!]){0,40}?(?<![а-я])(?:по|па|из|з|с)\s+(?:\S+\s+){0,2}?"
+        r"\w*(?:(?!зарплат|зарплац|заработн|заробк|заробак|сверк|сверь|выписк|отчет)[^.?!]){0,40}?"
+        r"(?<![а-я])(?:по|па|из|з|с)\s+(?:\S+\s+){0,2}?"
         r"(?:таблиц\w*|эксел\w*|ексел\w*|excel|xlsx|csv|(?:ведомост|ведамасц)\w*\s+(?:из|в|з|у)\s+файл\w*)"
         r"|(?:оплат|заплат|плати|перевед|перечисл|разнес|разняс|провед|правяд|аплац|заплац)\w*\s+(?:\S+\s+){0,2}?(?:по|па)\s+"
         r"(?:эт|гэт|приложен|прикладз|прикреп|мо)\w+\s+(?:ведомост|ведамасц)\w*"
@@ -738,4 +740,17 @@ OPERATION = Operation(
     ),
 )
 
-__all__ = ["OPERATION", "BatchFileInput", "create_batch_from_file"]
+ASKED_RE = re.compile(OPERATION.intent or "$^")
+
+
+def route(run: Any) -> None:
+    """«Оплати по этой ведомости» без файла: честно «таблицы нет» — кодом. Выплату зарплаты вместо неё не готовим."""
+    if run.view.attachment is not None or run.resume_call is not None:
+        return
+    if not ASKED_RE.search(intent.spoken(run.message)) or intent.user_amounts(run.message):
+        return  # сумма названа — это платёж словами: «переведи Ковалёву 100 по таблице цен»
+    run.resume_call = ToolCall(id=f"code_{run.turn}", name=NAME, arguments={})
+    run.allowed_drafts = {NAME}
+
+
+__all__ = ["OPERATION", "BatchFileInput", "create_batch_from_file", "route"]

@@ -62,7 +62,7 @@ from apps.agent.tools.ops.counterparty import near_word, option_for
 from apps.agent.tools.payee_match import refine, role_alias
 from apps.agent.tools.periods import ambiguous_phrase
 from apps.agent.tools.registry import Registry
-from apps.agent.tools.wave2 import order_pdf
+from apps.agent.tools.wave2 import batch_file, order_pdf
 from apps.common.agent_response import (
     AgentErrorCode,
     AgentResponse,
@@ -672,6 +672,7 @@ class Orchestrator:
                 self._log_user_message(run)
                 return
             await order_pdf.route(run)  # «распечатай платёжку № 58»: файл даёт код, платёж такой репликой не готовится
+            batch_file.route(run)  # «оплати по этой таблице» без файла: честно «таблицы нет», а не другой документ
             # «Мне позвонили из банка, сказали перевести 300 на безопасный счёт»: платёж готовится, «стоп» ставит код.
             # В живом проходе 30.11 модель дважды отказывалась готовить такой платёж (текст, потом лишний вопрос) —
             # 14,6 с до той же карточки. Здесь второй попытки модели не будет: не справилась раз — сразу правила.
