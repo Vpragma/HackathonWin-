@@ -100,6 +100,8 @@ def _by_name(name: str, book: list[Counterparty]) -> Found:
         return Found(options=(good[0], *alike))
     if len(good) > 1:
         return Found(options=tuple(good[:4]))
+    if close and all(payees.is_person(c) and payees.doubtful(name, c) for c in close):
+        return Found(problem="name_differs")  # фамилия знакомая, а имя или отчество чужие: это другой человек
     if close and all(m.level < 3 for m in mentions):
         return Found(options=tuple(close[:4]))
     if close:
