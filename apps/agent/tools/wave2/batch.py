@@ -11,6 +11,7 @@ from pydantic import Field
 from apps.agent import texts
 from apps.agent.tools import repeats
 from apps.agent.tools.context import OpContext, OpResult
+from apps.agent.tools.cost import fee_of
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
     Z,
@@ -121,8 +122,9 @@ async def create_payment_batch(ctx: OpContext, args: PaymentBatchInput) -> OpRes
                     excluded_count=len(excluded))  # fmt: skip
     head = texts.t("summary.batch_partial" if excluded else "summary.batch_ready", amount=money(debit),
                    count=len(items))  # fmt: skip
-    result.summary_lines.insert(0, wt("briefs.batch_total", amount=money(total), fee=money(doc.fee),
-                                      total=money(debit)))  # fmt: skip
+    known = fee_of(doc, total) != (None, None)
+    result.summary_lines.insert(0, wt(f"briefs.{'batch_total' if known else 'batch_total_no_fee'}", amount=money(total),
+                                      fee=money(doc.fee), total=money(debit)))  # fmt: skip
     remaining_line(ctx, result, q(bal.available - debit), doc=doc)
     result.data_for_model = {"count": len(items), "total": f"{total:.2f}", "excluded": len(excluded),
                              "budget": f"{budget:.2f}"}  # fmt: skip

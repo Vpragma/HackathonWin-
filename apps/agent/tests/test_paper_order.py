@@ -10,7 +10,6 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from apps.agent import texts
 from apps.agent.app import create_app
 from apps.agent.llm.stub import StubProvider
 from apps.common.clock import FixedClock

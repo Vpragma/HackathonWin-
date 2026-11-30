@@ -124,6 +124,8 @@ async def error_button(run: Any) -> bool:
         return await _show_all(run, turns, at)
     if chosen == "other_account":
         return await _other_account(run, turns, at)
+    if chosen == "fx_rates":
+        return _read(run, "get_fx_rates", {})
     if chosen in ("cancel", "cancel_draft"):
         run.session.unfulfilled = set()
         return _answer(run, "", said=texts.t("clarify.stopped"))

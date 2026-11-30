@@ -6,6 +6,7 @@ demo/replay/, незнакомое — встроенные правила; ба
 from __future__ import annotations
 
 import socket
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -45,10 +46,15 @@ def test_demo_has_recorded_model_answers() -> None:
 
 
 @pytest.mark.timeout(900)
-def test_demo_path_runs_in_replay_mode_without_network(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_demo_path_runs_in_replay_mode_without_network(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from evals.run import main
+    from evals.runner.report import REPORT_MD
 
+    before = REPORT_MD.read_bytes() if REPORT_MD.exists() else b""
     tried = _guard(monkeypatch)
-    assert main(["--provider", "replay", "--id", "C-01", "--stage", "5"]) == 0
+    # отчёт — во временный каталог: иначе прогон одного сценария затирал таблицу всего набора (evals/report.md)
+    args = ["--provider", "replay", "--id", "C-01", "--stage", "5", "--report-dir", str(tmp_path)]
+    assert main(args) == 0
     assert tried == [], f"в режиме повтора были попытки выйти в сеть: {tried}"
+    assert (REPORT_MD.read_bytes() if REPORT_MD.exists() else b"") == before, "тест переписал отчёт набора"
 

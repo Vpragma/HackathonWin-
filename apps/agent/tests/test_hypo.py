@@ -83,6 +83,6 @@ def test_loan_counts_the_same_as_the_forecast(shared: Stand) -> None:
     """«Денег хватает» по кредиту и прогноз на тот же день — одни и те же числа: неоплаченные счета не забыты."""
     loan = shared.say("a", "хватит ли денег на платёж по кредиту")
     line = next(x for x in [*loan.text.splitlines(), *loan.body["view"].get("more_text", [])] if "на счёте сейчас" in x)
-    assert "на счета и обязательные платежи уйдёт" in line
+    assert "на счета, обязательные платежи и документы на подписи уйдёт" in line  # ждущее подписи тоже посчитано
     left = shared.say("a", "что у меня с кредитом, сколько осталось")
     assert left.text.startswith("Осталось выплатить")

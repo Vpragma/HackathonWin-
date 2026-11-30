@@ -18,6 +18,7 @@ from typing import Any
 from apps.agent import texts
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import Clarification, OpContext, OpResult
+from apps.agent.tools.cost import fee_of
 from apps.agent.tools.payee_ref import payee_by_id
 from apps.agent.tools.periods import Period, all_time, is_all_time, resolve_period
 from apps.common.agent_response import Assumption, Check, Fact, Option
@@ -593,6 +594,8 @@ def remaining_line(ctx: OpContext, result: OpResult, after: Decimal, currency: C
     fee = doc.fee if doc is not None else None
     total = doc.total_debit if doc is not None else None
     line = balance_text(after, currency, amount=amount, fee=fee, total=total, overdraft=ctx.overdraft)
+    if doc is not None and amount is not None and fee_of(doc) == (None, None):
+        line = f"{line} {texts.t('after_payment.fee_unknown')}"  # банк комиссию не назвал — это не «комиссии нет»
     result.summary_lines.append(line)
 
 

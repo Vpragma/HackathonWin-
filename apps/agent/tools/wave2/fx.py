@@ -83,7 +83,23 @@ async def create_fx_order(ctx: OpContext, args: FxOrderInput) -> OpResult:
     fx = next((a for a in accounts if a.currency.value == args.currency and a.status == "active"), None)
     if byn is None or fx is None:
         missing = BankError(BankErrorCode.NOT_FOUND, details={"entity": "account", "reason": "fx_account"})
-        return error(missing, currency=args.currency)
+        refused = error(missing, currency=args.currency)
+        if fx is None and not in_byn and refused.error is not None:
+            # считать можно и без счёта: сколько это рублей по курсу банка
+            value = rate.sell if args.side == "buy" else rate.buy
+            shown = format(value.normalize(), "f").replace(".", ",")
+            total = q(amount * value)
+            facts = (
+                ctx.facts.text(wlabel("rate"), shown, step=step, event=ev_r, raw=str(value)),
+                ctx.facts.money(texts.label("amount"), amount, args.currency, step=step, event=None, source="user"),
+                ctx.facts.money(texts.label("fx_converted", amount=money(amount, args.currency)), total, step=step,
+                                event=None, source="calc"),
+            )  # fmt: skip
+            refused.fact_ids += [f.id for f in facts]
+            key = "fx_bought" if args.side == "buy" else "fx_converted"
+            line = texts.t(f"step_results.{key}", amount=money(amount, args.currency), rate=shown, byn=money(total))
+            refused.error.next_text = f"{line} {refused.error.next_text}"
+        return refused
     src, dst = (byn, fx) if args.side == "buy" else (fx, byn)
     if in_byn:
         debit = amount if args.side == "buy" else q(amount / rate.buy)

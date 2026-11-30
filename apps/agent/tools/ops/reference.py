@@ -93,7 +93,10 @@ async def get_fx_rates(ctx: OpContext, args: FxRatesInput) -> OpResult:
                 ),
             )  # fmt: skip
             if IF_WORD_RE.search(ctx.session.message or ""):
-                lines.insert(1, texts.t("step_results.fx_offer"))
+                accounts, _, given = await ctx.gw.optional("list_accounts", default=[])
+                mine = any(a.currency == rates[0].currency and a.status == "active" for a in accounts)
+                key = "fx_offer" if mine or not given else "fx_no_account"
+                lines.insert(1, texts.t(f"step_results.{key}", currency=rates[0].currency.value))
     if not lines:
         result.summary_lines = [texts.t("step_results.fx_none")]
         return result

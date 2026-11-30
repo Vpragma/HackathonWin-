@@ -25,6 +25,7 @@ from apps.agent.tools.money.common import (
     fact_date,
     fact_money,
     fact_month,
+    fact_text,
     group_title,
     mlabel,
     money,
@@ -41,7 +42,7 @@ from apps.agent.tools.wave2.common import period_assumption, pick_account
 from apps.common import moneylogic as ml
 from apps.common.agent_response import Assumption, ChartBar, Option, ResponseView, ViewChart, ViewFile, ViewItem
 from apps.common.bank import BankError
-from apps.common.bank_money import TrendReport
+from apps.common.bank_money import Loan, TrendReport
 from apps.common.money import Currency, format_date
 from apps.common.operations import RiskClass
 from apps.common.settings import WEB_PREFIX_BANK
@@ -852,10 +853,105 @@ CARDS = Operation(
 
 # --- кредит: платёж, остаток, график ---------------------------------------------------------------------------------
 class LoanInfoInput(OpInput):
-    pass
+    about: Literal["info", "closing", "why_closing", "why_payment"] = Field(
+        default="info",
+        description="closing — сколько нужно, чтобы закрыть кредит полностью сегодня; why_closing — из чего эта сумма; "
+        "why_payment — из чего ближайший платёж; info — всё остальное",
+    )
 
 
-async def get_loan_info(ctx: OpContext, args: LoanInfoInput) -> OpResult:  # noqa: ARG001
+CLOSE_LOAN_RE = re.compile(r"(?<![а-я])(?:закры|погас|погаш|пагас|рассчита|расплат|досрочн)\w*")
+CLOSE_SUM_RE = re.compile(r"(?<![а-я])(?:сколько|скока|скок|скольки|кольки|как\w+\s+сумм\w+|почем)(?![а-я])")
+NOT_CLOSE_RE = re.compile(r"остал|остан|график|когда|в\s+месяц|сэконом|выгод|досрочн\w+\s+платеж|част[ьи]|\d{2,}")
+
+
+def asks_closing(message: str | None) -> bool:
+    """«Скока выйдет, если закрыть кредит прям сейчас»: спрашивают сумму полного погашения, а не ближайший платёж."""
+    low = (message or "").lower().replace("ё", "е")
+    return bool(CLOSE_LOAN_RE.search(low) and CLOSE_SUM_RE.search(low)) and not NOT_CLOSE_RE.search(low)
+
+
+async def _closing(ctx: OpContext, result: OpResult, loan: Loan, ev: str | None, why: bool) -> OpResult:
+    """Сколько нужно, чтобы закрыть кредит сегодня: долг и проценты по сегодня называет банк. `why` — из чего сумма."""
+    quote, ev_q, given = await ctx.gw.optional("quote_full_repayment", loan.id)
+    f_bal = fact_money(ctx, mlabel("loan_balance"), loan.balance, ev)
+    result.fact_ids.append(f_bal.id)
+    result.data_for_model = {"loan_id": loan.id, "balance": f"{loan.balance:.2f}"}
+    if not given or quote is None:
+        line = mt("loan.closing_no_interest", balance=money(loan.balance), on=format_date(ctx.today))
+        fact_date(ctx, mlabel("full_on"), ctx.today, ev)
+        result.summary_lines.append(line)
+        result.brief = line
+        result.view = _view(ctx, f_bal.id, [f_bal.id], None, None, link_url="/loans", link_label=mt("links.loans"))
+        return result
+    f_on = fact_date(ctx, mlabel("full_on"), quote.on, ev_q)
+    f_int = fact_money(ctx, mlabel("full_interest"), quote.interest, ev_q)
+    f_sum = fact_money(ctx, mlabel("full_amount"), quote.amount, ev_q)
+    result.fact_ids += [f_sum.id, f_on.id, f_int.id]
+    table = [f_bal.id, f_int.id, f_sum.id]
+    values = {"amount": money(quote.amount), "on": format_date(quote.on), "balance": money(quote.balance),
+              "interest": money(quote.interest)}  # fmt: skip
+    if why:
+        f_pr = fact_money(ctx, mlabel("loan_principal"), loan.principal, ev)
+        f_open = fact_date(ctx, mlabel("loan_opened"), loan.opened_at, ev)
+        rate = f"{loan.rate_percent.normalize():f}".replace(".", ",")
+        fact_text(ctx, mlabel("loan_rate"), rate, ev)
+        result.fact_ids += [f_pr.id, f_open.id]
+        result.summary_lines.append(mt("loan.why_closing", principal=money(loan.principal), rate=rate,
+                                       opened=format_date(loan.opened_at), **values))  # fmt: skip
+        saved = ml.q(loan.interest_left - quote.interest)
+        if saved > 0:
+            f_left = fact_money(ctx, mlabel("loan_interest_left"), loan.interest_left, ev)
+            f_saved = fact_money(ctx, mlabel("early_saved", mode=mt("loan.modes.full")), saved, None, calc=True,
+                                 derived=[f_left.id, f_int.id], formula=f"{f_left.id} − {f_int.id}")  # fmt: skip
+            result.fact_ids += [f_left.id, f_saved.id]
+            result.summary_lines.append(mt("loan.closing_saves", saved=money(saved), left=money(loan.interest_left)))
+    else:
+        result.summary_lines.append(mt("loan.closing", **values))
+    bal, ev_b = await ctx.gw.tracked("get_balance", loan.account_id)
+    f_av = fact_money(ctx, texts.label("available"), bal.available, ev_b)
+    result.fact_ids.append(f_av.id)
+    left = ml.q(bal.available - quote.amount)
+    label = mlabel("after_loan_payment") if left >= 0 else texts.label("shortfall")
+    formula = f"{f_av.id} − {f_sum.id}" if left >= 0 else f"{f_sum.id} − {f_av.id}"
+    f_rest = fact_money(ctx, label, abs(left), None, calc=True, derived=[f_av.id, f_sum.id], formula=formula)
+    result.fact_ids.append(f_rest.id)
+    key = "loan.closing_enough" if left >= 0 else "loan.closing_short"
+    result.summary_lines.append(mt(key, available=money(bal.available), rest=money(abs(left))))
+    if loan.next_payment is not None and not why:
+        nxt = loan.next_payment
+        f_due = fact_date(ctx, mlabel("loan_next_due"), nxt.due, ev)
+        f_pay = fact_money(ctx, mlabel("loan_next_payment"), nxt.payment, ev)
+        result.fact_ids += [f_due.id, f_pay.id]
+        result.summary_lines.append(mt("loan.closing_next", due=format_date(nxt.due), payment=money(nxt.payment)))
+    result.view = _view(ctx, f_sum.id, table, f_sum.id, None, link_url="/loans", link_label=mt("links.loans"))
+    result.brief = result.summary_lines[0]
+    result.data_for_model |= {"full_amount": f"{quote.amount:.2f}", "full_interest": f"{quote.interest:.2f}"}
+    return result
+
+
+def _why_payment(ctx: OpContext, result: OpResult, loan: Loan, ev: str | None) -> OpResult:
+    """Из чего ближайший платёж: долг и проценты по графику банка."""
+    nxt = loan.next_payment
+    assert nxt is not None  # спросили о платеже, который помощник только что назвал
+    rate = f"{loan.rate_percent.normalize():f}".replace(".", ",")
+    rows = (("loan_next_payment", nxt.payment), ("loan_next_principal", nxt.principal),
+            ("loan_next_interest", nxt.interest), ("loan_balance", loan.balance))  # fmt: skip
+    facts = [fact_money(ctx, mlabel(key), value, ev) for key, value in rows]
+    f_due = fact_date(ctx, mlabel("loan_next_due"), nxt.due, ev)
+    fact_text(ctx, mlabel("loan_rate"), rate, ev)
+    result.fact_ids += [*(f.id for f in facts), f_due.id]
+    line = mt("loan.why_payment", payment=money(nxt.payment), due=format_date(nxt.due), rate=rate,
+              principal=money(nxt.principal), interest=money(nxt.interest), balance=money(loan.balance))  # fmt: skip
+    result.summary_lines.append(line)
+    result.brief = line
+    result.view = _view(ctx, facts[0].id, [f.id for f in facts[1:3]], facts[0].id, None, link_url="/loans",
+                        link_label=mt("links.loans"))  # fmt: skip
+    result.data_for_model = {"loan_id": loan.id, "next_payment": f"{nxt.payment:.2f}"}
+    return result
+
+
+async def get_loan_info(ctx: OpContext, args: LoanInfoInput) -> OpResult:
     result = OpResult(summary_key="answer", keep_template=True)
     loans, ev = await ctx.gw.tracked("list_loans")
     loan = next((x for x in loans if x.status == "active"), None)
@@ -863,6 +959,10 @@ async def get_loan_info(ctx: OpContext, args: LoanInfoInput) -> OpResult:  # noq
         result.summary_lines.append(mt("loan.none"))
         result.brief = mt("loan.none")
         return result
+    if args.about == "why_payment" and loan.next_payment is not None:
+        return _why_payment(ctx, result, loan, ev)
+    if args.about in ("closing", "why_closing") or asks_closing(ctx.session.message):
+        return await _closing(ctx, result, loan, ev, why=args.about == "why_closing")
     f_bal = fact_money(ctx, mlabel("loan_balance"), loan.balance, ev)
     f_int = fact_money(ctx, mlabel("loan_interest_left"), loan.interest_left, ev)
     f_total = fact_money(ctx, mlabel("loan_total_left"), loan.total_left, ev)
@@ -890,8 +990,9 @@ async def get_loan_info(ctx: OpContext, args: LoanInfoInput) -> OpResult:  # noq
         f_obl = fact_money(ctx, mlabel("obligations_before"), look.outgo, look.events["obl"], calc=True)
         after = ml.q(look.balance - nxt.payment)
         result.fact_ids += [f_av.id, f_in_all.id, f_obl.id]
+        what = mt("loan.what_waiting" if look.pending else "loan.what")
         values = {"available": money(look.available), "due": format_date(nxt.due), "obligations": money(look.outgo),
-                  "income": money(income)}  # fmt: skip
+                  "income": money(income), "what": what}  # fmt: skip
         formula = f"{f_av.id} + {f_in_all.id} − {f_obl.id} − {f_pay.id}"
         if after >= 0:
             f_after = fact_money(ctx, mlabel("after_loan_payment"), after, None, calc=True,
@@ -940,7 +1041,8 @@ LOAN = Operation(
     description_for_model=(
         "Действующий кредит: дата и сумма ближайшего платежа (основной долг и проценты), хватает ли на него "
         "денег с учётом обязательных платежей, сколько осталось выплатить и когда последний платёж. Вызывай на "
-        "«когда платёж по кредиту и хватит ли денег», «сколько мне ещё платить по кредиту». График считает банк."
+        "«когда платёж по кредиту и хватит ли денег», «сколько мне ещё платить по кредиту». «Сколько нужно, чтобы "
+        "закрыть кредит сегодня» — about=closing: долг и проценты по сегодня. График считает банк."
     ),
     section="products",
     wave=2,
