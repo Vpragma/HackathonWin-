@@ -327,10 +327,13 @@
 /* штамп — своей строкой: ни суммы, ни имени любой длины он не касается */
 .fraud-stop .p7-stop { display: flex; align-self: flex-start; align-items: baseline; gap: 12px; margin: 0 var(--p7-pad) 14px; border-width: 3px; padding: 3px 12px 4px; font-size: var(--p7-13); transform: rotate(-1.6deg); transform-origin: 0 100%; }
 .fraud-stop .p7-stop b { font-size: 19px; }
-.fraud-stop .fraud-stop__actions { display: grid; gap: 8px; margin-top: 14px; }
+.fraud-stop .fraud-stop__actions { display: grid; gap: 8px; margin: 0 0 16px; }
+.fraud-stop .fraud-stop__question .fraud-stop__actions { margin-top: 14px; }
 .fraud-stop .fraud-stop__actions .button { min-height: 54px; border-radius: 2px; font-weight: 500; text-align: center; box-shadow: inset 0 0 0 1.5px var(--p7-on-ink); color: var(--p7-on-ink); }
 .fraud-stop .fraud-stop__actions .button--primary { min-height: 60px; background: var(--p7-on-ink); color: var(--p7-red); font-size: var(--p7-22); font-weight: 600; letter-spacing: -0.01em; box-shadow: none; }
-.fraud-stop .fraud-stop__actions .fraud-stop__continue { min-height: 44px; margin-top: 16px; box-shadow: none; font-size: var(--p7-15); font-weight: 400; color: var(--p7-pale); }
+.fraud-stop .fraud-stop__continue { align-self: center; min-height: 44px; margin-top: 8px; padding: 0 16px; font-size: var(--p7-15); font-weight: 400; color: var(--p7-pale); }
+.fraud-stop .fraud-stop__info { padding: 16px 8px 0; }
+.fraud-stop .fraud-stop__title + .fraud-stop__advice { margin-top: 2px; }
 .fraud-stop .fraud-stop__question { padding-top: 14px; }
 .fraud-stop .fraud-stop__question-text { font-size: var(--p7-22); line-height: 1.25; font-weight: 600; }
 .fraud-stop .fraud-stop__more { margin-top: 4px; padding: 0 8px; font-size: var(--p7-13); line-height: 1.4; color: var(--p7-pale); }
@@ -380,10 +383,6 @@
 @media all {
   .turn:last-of-type:has(.sign-card[data-stop-first]) :is(.turn__ask, .turn__who, .turn__body > .answer) { display: none; }
 }
-@media (max-width: 1023px) and (max-height: 720px) {
-  .fraud-stop .fraud-stop__paper { display: none; }
-  .fraud-stop { padding-top: 6px; }
-}
 
 /* компьютер: лист целиком в окне — число скромнее, графы плотнее */
 @media (min-width: 1024px) {
@@ -406,15 +405,17 @@
 /* широкая лента: «стоп» — плакат из двух половин: слева погашенный лист, справа что делать */
 @media (min-width: 1024px) {
   @container leaf (min-width: 680px) {
-    .fraud-stop:not([data-acknowledged]) { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); grid-template-rows: auto auto 1fr auto; gap: 0 36px; align-items: start; }
+    .fraud-stop:not([data-acknowledged]) { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); grid-template-rows: auto auto auto auto 1fr; gap: 0 36px; align-items: start; }
     .fraud-stop .fraud-stop__say { grid-column: 2; grid-row: 1; }
     .fraud-stop .fraud-stop__order { font-size: 76px; }
-    .fraud-stop .fraud-stop__paper { grid-column: 1; grid-row: 1 / span 3; align-self: stretch; }
+    .fraud-stop .fraud-stop__info { grid-column: 2; grid-row: 3; padding: 6px 0 0; }
+    .fraud-stop .fraud-stop__continue { grid-column: 2; grid-row: 4; justify-self: start; padding: 0; }
+    .fraud-stop .fraud-stop__paper { grid-column: 1; grid-row: 1 / span 4; align-self: stretch; }
     .fraud-stop .fraud-stop__paper .p7-stop { flex-direction: column; align-items: center; align-self: stretch; gap: 2px; margin: auto 24px 32px; padding: 10px 8px 12px; transform: rotate(-4deg); transform-origin: 50% 50%; }
     .fraud-stop .fraud-stop__paper .p7-stop b { font-size: 25px; }
     .fraud-stop .fraud-stop__actions { grid-column: 2; grid-row: 2; }
     .fraud-stop .fraud-stop__question { grid-column: 2; grid-row: 2; padding: 0; }
-    .fraud-stop .fraud-stop__more { grid-column: 2; grid-row: 4; padding: 0; }
+    .fraud-stop .fraud-stop__more { grid-column: 2; grid-row: 5; padding: 0; }
   }
 }
 
@@ -597,4 +598,13 @@
 @media (max-width: 1023px) {
   :root[data-keyboard="true"] .leaf[data-coding] .lf-band { padding-top: 7px; padding-bottom: 7px; }
   :root[data-keyboard="true"] .leaf[data-coding] .lf-band .p7-amount:not([data-step="3"]) .p7-amount__n { --fs: 46px; }
+}
+.app4 .leaf .fields.lf-low .fields__row[data-low="acc"][data-half] { border-left: 0; }
+.app4 .leaf .notice.notice { padding: 11px var(--p7-pad); border: 0; border-radius: 0; color: var(--p7-text); }
+.app4 .leaf .notice.notice--danger { background: var(--color-danger-surface); box-shadow: inset 4px 0 0 var(--p7-red); }
+.app4 .leaf .notice.notice--warn { background: var(--color-warn-surface); box-shadow: inset 4px 0 0 var(--color-warn); }
+
+@media (max-width: 1023px) {
+  .fraud-stop .fraud-stop__say { padding-bottom: 14px; }
+  .fraud-stop[data-asking] .fraud-stop__lead { display: none; }
 }
