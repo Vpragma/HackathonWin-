@@ -124,7 +124,7 @@ const SCREENS = {
   stop: () => ({
     line: 'wall', solo: true,
     head: `<div class="head"><span class="sub">${pen}Писарь в${NB}${BANK[S.bank].loc.replace(' ', NB)}</span></div>`,
-    ca: `${op('24.11', 'Эквайринг', '+1 240,00', 'mid')}${you('10:06', 'Переведи 300 на безопасный счёт')}`,
+    ca: `${you('10:06', 'Переведи 300 на безопасный счёт')}`,
     ra: '',
     cb: `<div class="stopmsg"><h1>Положите трубку</h1>
       <p class="rule">Банк никогда не просит переводить на&nbsp;безопасный счёт.</p>

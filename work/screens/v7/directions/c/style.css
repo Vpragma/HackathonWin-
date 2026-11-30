@@ -179,7 +179,7 @@ time { font: 500 16px/22px FC; color: var(--ink2); font-variant-numeric: tabular
 .sign .rec:not(.after) { padding-top: 24px; }
 .bank { --h: 524px; }
 .question { --h: 532px; }
-.stop { --h: 236px; }
+.stop { --h: 208px; }
 .bank .ca { padding-bottom: 8px; }
 .total { margin-top: 8px; }
 .total .hero { font-size: 80px; line-height: 76px; margin-left: -1px; }
@@ -190,7 +190,7 @@ time { font: 500 16px/22px FC; color: var(--ink2); font-variant-numeric: tabular
 .after + .onl { padding-top: 36px; }
 .far, .far .amt, .far time { color: #767f89; }
 .mid, .mid .amt { color: var(--ink2); }
-:root[data-theme="light"] .far, :root[data-theme="light"] .far .amt, :root[data-theme="light"] .far time { color: #626c77; }
+:root[data-theme="light"] .far, :root[data-theme="light"] .far .amt, :root[data-theme="light"] .far time { color: #5f6974; }
 .home .cb .task { margin-top: 12px; }
 .home .main { margin-top: 28px; }
 
