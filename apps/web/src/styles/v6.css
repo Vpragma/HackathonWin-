@@ -1571,6 +1571,18 @@ textarea.composer__input,
     background: var(--color-surface);
   }
 
+  /* то, что уходит под кнопки, тает, а не режется по строке */
+  .sign-card__sticky::before {
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    left: 0;
+    height: 12px;
+    background: linear-gradient(to top, var(--color-surface), transparent);
+    content: "";
+    pointer-events: none;
+  }
+
   .sign-card__actions > .button--sign {
     width: 100%;
   }
@@ -1644,7 +1656,7 @@ textarea.composer__input,
   border: 0;
   border-radius: var(--radius-xl);
   background:
-    radial-gradient(340px 240px at 56px 40px, color-mix(in oklab, var(--danger-fill) 30%, transparent), transparent 72%),
+    radial-gradient(340px 240px at 56px 40px, var(--stop-glow), transparent 72%),
     var(--color-surface);
   box-shadow: none;
 }

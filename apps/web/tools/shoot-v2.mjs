@@ -44,6 +44,7 @@ const SCREENS = [
   ["service-model", "/assistant", "open:Что видела модель"],
   ["service-faults", "/assistant", "faults"],
   ["document", "/documents", "document"],
+  ["passport", "/documents", "passport"],
   // табло стенда для жюри (docs/15, раздел 1) — на весь экран проектора
   ["stand", "/stand"],
   // каркас помощника (этап 12): банк вторым планом и очередь подписи
@@ -161,9 +162,13 @@ try {
           await page.getByRole("button", { name: "Меню профиля" }).click();
           await page.waitForTimeout(400);
         }
-        if (action === "document") {
+        if (action === "document" || action === "passport") {
           await page.locator("a[href^='/documents/doc']").first().click();
           await page.waitForTimeout(1000);
+        }
+        if (action === "passport") {
+          await page.getByRole("link", { name: "Паспорт платежа" }).first().click();
+          await page.waitForTimeout(800);
         }
         if (action === "panel") {
           const pill = page.getByRole("button", { name: "Открыть разговор с помощником" });

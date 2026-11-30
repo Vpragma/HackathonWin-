@@ -300,23 +300,20 @@ function Finding({ finding, currency, onAsk }: { finding: SavingFinding; currenc
   );
 }
 
-/** Голос помощника над кольцом: главная категория трат и вопрос, который можно задать (круг 2 проверки вида). */
+/** Голос помощника над кольцом: на что уходит больше всего и вопрос, который можно задать. Доля — в самом кольце. */
 function AnalyticsNote({ groups }: { groups: { key: string; share_percent: string; amount: string }[] }) {
   const top = [...groups].sort((a, b) => Number(b.share_percent) - Number(a.share_percent))[0];
   const label = categoryLabel(categoryKey(top.key));
   const category = label.charAt(0).toLowerCase() + label.slice(1); // «на поездки», а не «на Поездки»
-  const pct = share(top.share_percent);
   const { ask } = useShell();
   return (
-    <AssistantSays
-      status={false}
-      actions={
-        <button type="button" className="button button--secondary button--sm" onClick={() => ask(t("v4.an.ask", { category }))}>
+    <AssistantSays status={false}>
+      <p>
+        {t("v4.an.says", { category })}{" "}
+        <button type="button" className="says__link" onClick={() => ask(t("v4.an.ask", { category }))}>
           {t("v4.an.ask_label")}
         </button>
-      }
-    >
-      <p>{t("v4.an.says", { category, share: pct })}</p>
+      </p>
     </AssistantSays>
   );
 }

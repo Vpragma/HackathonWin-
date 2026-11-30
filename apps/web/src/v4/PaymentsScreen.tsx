@@ -49,7 +49,7 @@ export function PaymentsScreen() {
             <li key={q.key}>
               <button type="button" className="quick6__tile" onClick={() => draft(t(`v4.pay.quick_ask.${q.key}`))}>
                 <Art name={q.art} size={52} />
-                <span className="quick6__label" data-typo="off">
+                <span className="quick6__label">
                   {t(`v4.pay.quick.${q.key}`)}
                 </span>
               </button>
@@ -97,7 +97,7 @@ export function DocRow({ doc, to }: { doc: Document; to: string }) {
       <span className="row4__text">
         <span className="row4__title">{full ? <BankText value={payeeShort(full)} /> : docTitle(doc)}</span>
         <span className="row4__sub num">
-          {formatDate(doc.created_at)} · № {doc.number}
+          {`${formatDate(doc.created_at)} · № ${doc.number}`}
         </span>
       </span>
       <span className="row4__side">

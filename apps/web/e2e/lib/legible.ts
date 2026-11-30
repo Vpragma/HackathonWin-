@@ -39,6 +39,7 @@ export const SCREENS: Screen[] = [
   { name: "пульт сбоев", url: "/assistant", action: "faults" },
   { name: "похоже на обман", url: "/assistant", action: "fraud" },
   { name: "документ", url: "/documents", action: "document" },
+  { name: "паспорт платежа", url: "/documents", action: "passport" },
   { name: "табло стенда", url: "/stand" },
 ];
 
@@ -88,9 +89,15 @@ export async function openScreen(page: Page, s: Screen): Promise<boolean> {
     }
     await page.waitForTimeout(700);
   }
-  if (s.action === "document") {
+  if (s.action === "document" || s.action === "passport") {
     await page.locator("a[href^='/documents/doc']").first().click();
     await page.waitForTimeout(900);
+  }
+  if (s.action === "passport") {
+    const link = page.getByRole("link", { name: "Паспорт платежа" }).first();
+    if (!(await link.isVisible())) return false;
+    await link.click();
+    await page.waitForTimeout(800);
   }
   return true;
 }

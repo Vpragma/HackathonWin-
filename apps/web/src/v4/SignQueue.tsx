@@ -48,8 +48,8 @@ export function SignQueue() {
                 <span className="row4__text">
                   <span className="row4__title">{d.payee?.name ? <BankText value={payeeShort(d.payee.name)} /> : d.title || t("v4.document")}</span>
                   <span className="row4__sub num">
-                    {d.fraud_hold ? <span className="hold-mark">{t("v4.on_hold")}</span> : null}
-                    {formatDate(d.created_at)} · № {d.number}
+                    {d.fraud_hold ? <span className="hold-mark">{t("v4.on_hold")}</span> : `${formatDate(d.created_at)} · `}
+                    {`№ ${d.number}`}
                   </span>
                 </span>
                 {d.amount ? (
