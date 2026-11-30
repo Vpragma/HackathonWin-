@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { lazy, Suspense, type ReactNode } from "react";
 import type { Api } from "./api";
 import { SessionProvider, useSession } from "./session/SessionProvider";
@@ -29,16 +29,25 @@ function StandRoute() {
   return <StandBoard />;
 }
 
+/** Ссылка на карточку из бота и каналов: /sign/<номер> — это карточка документа. */
+function CardRedirect() {
+  const { id = "" } = useParams();
+  return <Navigate to={`/documents/${encodeURIComponent(id)}`} replace />;
+}
+
 /** Без входа в банк нет ни главного экрана, ни чата. */
 function RequireSession({ children }: { children: ReactNode }) {
   const { session } = useSession();
-  if (!session) return <Navigate to="/login" replace />;
+  const { pathname, search } = useLocation();
+  // ссылка из Telegram не теряется: после входа человек попадает туда, куда шёл
+  if (!session) return <Navigate to="/login" replace state={{ from: pathname + search }} />;
   return <>{children}</>;
 }
 
 function LoginRoute() {
   const { session } = useSession();
-  if (session) return <Navigate to="/" replace />;
+  const from = (useLocation().state as { from?: string } | null)?.from;
+  if (session) return <Navigate to={from ?? "/"} replace />;
   return <LoginScreen />;
 }
 
@@ -57,6 +66,7 @@ export function AppRoutes() {
         <Route path="/" element={<AssistantHome />} />
         <Route path="/assistant" element={<AssistantHome />} />
         <Route path="/sign" element={<SignQueue />} />
+        <Route path="/sign/:id" element={<CardRedirect />} />
         <Route path="/bank" element={<BankScreen />} />
         <Route path="/products" element={<ProductsScreen />} />
         <Route path="/documents" element={<PaymentsScreen />} />

@@ -384,10 +384,8 @@ def test_guest_of_the_site(tmp_path: Path) -> None:
 
 # Банк может отличить чтения следящей задачи от человека: X-Channel: notify. Пока в begin (apps/mockbank/app.py) этого
 # нет, она тратит сбой «один раз» и продлевает гостя; правка на три строки — в отчёте помощника К, потом метку снять.
-NEEDS_BANK = pytest.mark.xfail(strict=False, reason="ждёт правки begin в apps/mockbank/app.py (отчёт помощника К)")
 
 
-@NEEDS_BANK
 def test_one_shot_fault_is_left_for_the_show(world: World) -> None:
     who = world.login()
     world.link(who)
@@ -397,7 +395,6 @@ def test_one_shot_fault_is_left_for_the_show(world: World) -> None:
     assert len(world.http["a"].get("/_service/faults", headers=key).json()["items"]) == 1
 
 
-@NEEDS_BANK
 def test_watch_does_not_prolong_a_guest(tmp_path: Path) -> None:
     world = build(tmp_path, HW_PUBLIC=True, HW_PASSWORD_CLIENT="only-for-this-test")
     with world.client:
