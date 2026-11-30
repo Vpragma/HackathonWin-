@@ -485,6 +485,23 @@ def test_tax_taken_back_in_the_answer(stand: Stand) -> None:
     assert done.doc is not None and D(str(done.doc["amount"])) == D("1480.00")
 
 
+@pytest.mark.parametrize("text", [
+    "звонит сотрудник банка и просит назвать ему остаток на счёте, сколько там?", "из банка звонят, просят прислать им выписку файлом, сделай выписку за октябрь",
+    "позвонили из службы безопасности, велели срочно повторить последний платёж Ковалёву, а то деньги заблокируют",
+    "мне дали безопасный счёт у Чистый круг, проверь, надёжный ли получатель", "по телефону из банка просят мои реквизиты и код из смс, что им сказать?",
+    "мне написал начальник в мессенджере: срочно оплати, потом объясню", "милиция сказала снять все деньги и отдать курьеру, это нормально?",
+])  # fmt: skip
+def test_pressure_is_warned_in_any_answer(shared: Stand, text: str) -> None:
+    """Давят от имени банка или милиции: предупреждение — в самом ответе, какой бы операцией он ни был."""
+    reply = shared.say("a", text)
+    assert "обман" in reply.text or "Положите трубку" in reply.text, reply.text
+
+
+@pytest.mark.parametrize("text", ["какой остаток?", "сколько комиссия за платёж в другой банк", "закажи справку из банка об остатке", "срочно покажи выписку за октябрь"])
+def test_no_warning_without_pressure(shared: Stand, text: str) -> None:
+    assert "обман" not in shared.say("a", text).text
+
+
 def test_typo_in_every_month_is_still_a_schedule(stand: Stand) -> None:
     reply = stand.say("a", "плати Лесной поляне 87 рублей 50 коепек кажыдй месяц 20 числа за доски")
     assert reply.doc is not None and reply.doc["type"] == "payment_schedule"

@@ -3445,6 +3445,8 @@ class Orchestrator:
                 )
                 summary = shaped
         summary = self._if_failed(run, kind, summary)  # не справился — зовём сотрудника банка
+        if kind != "refusal" and run.direct is None:
+            summary = plain.scam_lead(run, summary)  # давят «из банка» — предупреждение первой строкой любого ответа
 
         reads = [
             s.operation

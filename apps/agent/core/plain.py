@@ -87,6 +87,29 @@ SCAM_CALL_RE = re.compile(
     r"(?:служб\w*\s+безопасност\w*|безопасност\w*|банк\w*|полици\w*|милици\w*|следовател\w*|следственн\w*|комитет\w*|кгб|прокурат\w*|нацбанк\w*|сотрудник\w*|оператор\w*|незнаком\w*)|"
     r"(?:мошенник\w*|аферист\w*|махляр\w*)\s+(?:\S+\s+){0,3}?(?:звон\w*|пиш\w*|просят|требуют)|(?:просят|требуют|спрашивают)\s+(?:\S+\s+){0,4}?(?:код|пароль|смс|cvv)"
 )
+_WHO_CALLS = r"(?:банк\w*|безопасност\w*|полици\w*|милици\w*|следовател\w*|налогов\w*|кгб|прокурат\w*|нацбанк\w*)"
+_CALLS = r"(?:звон\w*|позвонил\w*|сказал\w*|велел\w*|велят|велит|прос[иея]\w*|требу\w*|написал\w*|пиш\w+|продиктовал\w*)"
+_PUSH = r"(?:срочно|код|смс|безопасн|спас|курьер|отключ|сним|снять|велел|вел[ия]т|требу|прос[ия]т|назвать|перевести|перевод|полож|вывести|арест|заблок|украд|мошенник|сгор)"
+# давление от чужого имени в любой просьбе: предупреждение идёт первой строкой ответа
+SCAM_PUSH_RE = re.compile(
+    r"(?:" + _WHO_CALLS + r"\s+(?:\S+\s+){0,4}?" + _CALLS + r"|" + _CALLS + r"\s+(?:\S+\s+){0,4}?" + _WHO_CALLS + r")(?=.*" + _PUSH + r")|"
+    r"(?=.*" + _PUSH + r")(?:из\s+банка|по\s+телефону\s+из\s+банка)|"
+    r"(?:начальник|директор|шеф)\w*\s+(?:\S+\s+){0,3}?(?:мессендж|телеграм|вайбер|вотсап|viber|telegram|whatsapp)\w*|"
+    r"прос\w+\s+(?:поставить|установить|скачать)\s+(?:\S+\s+)?(?:программ|приложени)|отдать\s+(?:\S+\s+)?курьер\w*"
+)
+WARNED_RE = re.compile(r"мошенн|обман|трубк|никому")
+
+
+def scam_lead(run: Run, summary: str) -> str:
+    """Давят от имени банка, милиции, «безопасного счёта»: предупреждение первой строкой любого ответа."""
+    from apps.agent.policy import fraud
+
+    raw = run.raw_message or run.message
+    if not (fraud.scam_words(raw) or SCAM_PUSH_RE.search(S(raw)[:800])) or WARNED_RE.search(summary.lower()):
+        return summary
+    return f"{texts.t('plain.scam_lead')}\n{summary}".strip()
+
+
 SCAM_ASK_RE = re.compile(
     r"что\s+(?:мне\s+)?(?:делать|ответить|сказать)|как\s+(?:быть|поступить|проверить|понять)|правда\s+(?:ли|это)|это\s+(?:правда|мошенник\w*|развод|обман|точно)|что\s+это|помоги\w*|"
     r"можно\s+(?:ли\s+)?(?:верить|говорить)|што\s+рабиць|\?"
@@ -224,7 +247,8 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
     if MATH_TASK_RE.search(low):
         return _say(run, "math")
     safe = re.search(r"(?:безопасн|защищ|резервн|запасн)\w+\s+сч[её]т|спас(?:ти|ать)\s+деньги|перевес?ти\s+(?:все\s+)?деньги", low)
-    if SCAM_CALL_RE.search(low) and (safe or (SCAM_ASK_RE.search(low) and not wishes.pay_clause(low))) and not intent.user_amounts(text) and not await _one_name(run):
+    pushed = SCAM_CALL_RE.search(low[:800]) or SCAM_PUSH_RE.search(low[:800])
+    if pushed and (safe or (SCAM_ASK_RE.search(low) and not wishes.pay_clause(low))) and not intent.user_amounts(text) and not await _one_name(run):
         # «мне позвонили из службы безопасности, что делать?» — прямая помощь, а не запасная фраза
         return _say(run, "scam_help")
     if MATH_WORD_RE.search(low) and COUNT_RE.search(low) and not wishes.wished(text):
