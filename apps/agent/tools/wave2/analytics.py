@@ -1,7 +1,7 @@
 """Операция 4: аналитика доходов и расходов (READ). Суммы по категориям считает код в Decimal из выписки банка.
 
-«Потрачено» и категории — те же, что на главной и в аналитике (`moneylogic.spending_category`): перевод себе на карту,
-между своими счетами и платёж по кредиту — движение денег, а не трата. Иначе ответ и экран показывают разные числа
+«Потрачено» и категории — те же, что на главной и в аналитике (`moneylogic.spending_category`): перевод себе на карту
+и между своими счетами — движение денег, а не трата. Иначе ответ и экран показывают разные числа
 (круг проверяющих 2: 9 734,74 в ответе и 6 784,74 на главной). Одна категория банка считается по его разметке."""
 
 from __future__ import annotations
@@ -29,7 +29,6 @@ from apps.agent.tools.wave2.common import (
 )
 from apps.common.bank_wave2 import TRANSACTION_CATEGORIES
 from apps.common.money import Currency, format_date, q
-from apps.common.moneylogic import is_spending
 from apps.common.operations import RiskClass
 
 Category = Literal[
@@ -38,6 +37,8 @@ Category = Literal[
 ]  # fmt: skip
 assert set(Category.__args__) == set(TRANSACTION_CATEGORIES)  # type: ignore[attr-defined]
 TOP = 5
+# как в отчёте банка о тратах: платёж по кредиту — трата, перевод себе — нет
+NOT_SPENT = frozenset({"income", "transfer"})
 
 
 class AnalyzeCashflowInput(OpInput):
@@ -82,9 +83,9 @@ async def analyze_cashflow(ctx: OpContext, args: AnalyzeCashflowInput) -> OpResu
         else:
             credit[cat] += tr.amount
     spent: dict[str, Decimal] = defaultdict(lambda: Z)
-    moved = {"debit": Z, "credit": Z}  # себе, между счетами, по кредиту: не трата и не доход
+    moved = {"debit": Z, "credit": Z}  # себе и между счетами: не трата и не доход
     for tr in rows:
-        if tr.direction == "debit" and is_spending(tr.spending or ""):
+        if tr.direction == "debit" and tr.spending not in NOT_SPENT:
             spent[tr.spending or "none"] += tr.amount
         elif tr.direction == "debit" or tr.spending == "transfer":
             moved[tr.direction] += tr.amount
