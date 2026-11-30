@@ -31,6 +31,12 @@ class ListIncomingInvoicesInput(OpInput):
     counterparty_query: str | None = Field(default=None, max_length=200, description="Счета только этого контрагента")
 
 
+ONLY_FSZN_RE = re.compile(r"(?<![а-яё])(?:фсзн|соцстрах\w*|взнос\w*|узнос\w*)")
+ANY_TAX_RE = re.compile(
+    r"(?<![а-яё])(?:налог\w*|подоходн\w*|падатк\w*|падаходн\w*|имнс|обязательн\w*|платеж\w*\s+в\s+бюджет)"
+)
+
+
 def _horizon(ctx: OpContext, phrase: str | None, default_days: int) -> tuple[date, date, str | None]:
     if not phrase:
         return ctx.today, ctx.today + timedelta(days=default_days), None
@@ -49,6 +55,9 @@ async def list_obligations(ctx: OpContext, args: ListObligationsInput) -> OpResu
     date_from, date_to, phrase = _horizon(ctx, args.period, 90)
     items, ev = await ctx.gw.tracked("list_obligations", date_from, date_to)
     items = [o for o in items if o.status != "paid"]
+    if ONLY_FSZN_RE.search(said := (ctx.session.message or "").lower()) and not ANY_TAX_RE.search(said):
+        # «сколько заплатить в фсзн и когда» — о нём, а не о ближайшем платеже
+        items = [o for o in items if o.kind == "fszn"] or items
     if phrase:
         result.assumptions.append(
             Assumption(

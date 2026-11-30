@@ -276,6 +276,16 @@ def test_question_tail_is_not_a_cut_phrase(text: str, cut: bool) -> None:
     assert _cut(spoken(text)) is cut
 
 
+@pytest.mark.parametrize("text", ["сколько заплатить в фсзн и когда", "сколько мне надо платить в фсзн"])
+def test_how_much_for_the_fszn_is_the_calendar(shared: Stand, text: str) -> None:
+    """Отвечал карточкой получателя «Отдел ФСЗН»: спрашивают сумму и срок."""
+    before = shared.documents("a")
+    reply = shared.say("a", text)
+    assert reply.kind == "answer" and shared.documents("a") == before, reply.text
+    assert [s["operation"] for s in reply.body["steps"]] == ["list_obligations"] and "875,00 BYN" in reply.text, reply.text
+    assert "25.12.2026" in reply.text and "Подоходный" not in reply.text, reply.text
+
+
 @pytest.mark.parametrize(("text", "operation"), [
     ("На что я стал тратить больше, чем обычно?", "get_spending_trends"), ("на что ушло больше всего денег в октябре", "analyze_cashflow"),
 ])  # fmt: skip
