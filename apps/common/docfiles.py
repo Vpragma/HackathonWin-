@@ -17,6 +17,7 @@ from fpdf import FPDF
 
 from apps.common.bank_money import StatementReport
 from apps.common.money import format_date, format_money
+from apps.common.moneylogic import search_words
 
 FONTS = Path(__file__).with_name("fonts")
 FONT = "Plex"
@@ -54,7 +55,8 @@ def filter_text(report: StatementReport) -> str:
     f = report.filter
     parts = []
     if f.word:
-        parts.append(f"слово «{f.word}» в названии контрагента или в назначении платежа")
+        many = len(search_words(f.word)) > 1
+        parts.append(f"{'слова' if many else 'слово'} «{f.word}» в названии контрагента или в назначении платежа")
     if f.direction:
         parts.append("только поступления" if f.direction == "credit" else "только списания")
     if f.amount_min is not None:

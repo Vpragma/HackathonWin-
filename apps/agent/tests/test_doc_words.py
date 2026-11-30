@@ -82,10 +82,11 @@ def test_unknown_document_is_a_document() -> None:
     assert info.what.startswith("Документ № 57")
     for code in (BankErrorCode.LIMIT_EXCEEDED, BankErrorCode.SIGNATURE_INVALID, BankErrorCode.BANK_UNAVAILABLE):
         signed = explain_bank_error(BankError(code), stage="sign")
-        assert "Платёж не подписан" not in signed.what + signed.done[0] if signed.done else True
+        assert "латёж" not in " ".join([signed.what, *signed.done])
 
 
 @pytest.mark.parametrize("status", list(c.DocStatus))
 def test_status_line_speaks_the_kind(status: c.DocStatus) -> None:
-    line = texts.t("summary.status", doc_number="57", status="x", **doc_words.values(doc("payment_order", "Платёжная инструкция")))
+    words = doc_words.values(doc("payment_order", "Платёжная инструкция"))
+    line = texts.t("summary.status", doc_number="57", status=status.value, **words)
     assert line.startswith("Инструкция № 57")
