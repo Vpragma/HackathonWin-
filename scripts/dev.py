@@ -5,6 +5,7 @@
     py scripts/dev.py --check          # поднять, убедиться, что всё отвечает, погасить; итог DEV=OK|FAIL
     py scripts/dev.py --stub           # модель-заглушка, даже если ключ есть
     py scripts/dev.py --stand          # стенд для жюри: вход по QR в бот, табло — http://localhost:5173/stand
+    py scripts/dev.py --bot            # опрашивать бота здесь (пока сайт на сервере, бота опрашивает он)
     py scripts/dev.py --release        # интерфейс — сборка для показа (scripts/serve.py); у человека по умолчанию
     py scripts/dev.py --dev            # интерфейс — сервер разработки Vite; у ролей по умолчанию
 
@@ -392,6 +393,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-browser", action="store_true", help="не открывать браузер")
     parser.add_argument("--stub", action="store_true", help="модель-заглушка, даже если ключ есть")
     parser.add_argument("--stand", action="store_true", help="стенд для жюри (docs/15, раздел 1): вход по QR в бот")
+    parser.add_argument("--bot", action="store_true", help="опрашивать бота Telegram здесь, а не на сервере сайта")
     parser.add_argument(
         "--public",
         action="store_true",
@@ -465,6 +467,8 @@ def main(argv: list[str] | None = None) -> int:
         env["HW_PROFILE"] = "public"  # Р-42: режим «попробуйте сами» — профиль public
     if args.stand:
         env["HW_STAND"] = "1"  # стенд включается только явно; без него бот — только для привязанных чатов
+    if args.stand or args.bot:
+        env["HW_TELEGRAM_BOT"] = "1"  # дома бот выключен, пока человек не включит: опрашивает его одно место
     if not args.check:
         prepare_data(profile, force=args.reset)
     front = next((u for u in units if u.name == "web"), None)

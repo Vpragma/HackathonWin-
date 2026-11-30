@@ -17,7 +17,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AliasChoices, Field, SecretStr
+from pydantic import AliasChoices, Field, SecretStr, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from apps.common.clock import Clock, FixedClock, SystemClock
@@ -180,6 +180,14 @@ class Settings(BaseSettings):
     # Выключатель помощника (BACKLOG 2.18): 0 — сервис стартует с отключённым помощником. На ходу его
     # переключает служебная точка сервиса помощника /_service/assistant (по служебному ключу).
     assistant_enabled: bool = Field(default=True, validation_alias="AGENT_ASSISTANT_ENABLED")
+
+    @field_validator("public", "stand", "telegram_bot", mode="before")
+    @classmethod
+    def _empty_is_default(cls, value: object, info: ValidationInfo) -> object:
+        """Пустая строка в настройках — «не задано», а не ошибка запуска."""
+        if isinstance(value, str) and not value.strip():
+            return None if info.field_name == "telegram_bot" else False
+        return value
 
     # --- производные ------------------------------------------------------------------------------
     def port(self, offset: int) -> int:

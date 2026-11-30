@@ -110,7 +110,7 @@ export function LoginScreen() {
           <span className="login__product">{config.productName}</span>
         </p>
         <h1 className="login__title">{t("login.title")}</h1>
-        <p className="login__subtitle">{t("login.subtitle")}</p>
+        <p className="login__subtitle">{t("login.subtitle", { bank_name: bankName(bank) })}</p>
 
         {endReason === "expired" ? (
           <p className="notice notice--warn" role="status">

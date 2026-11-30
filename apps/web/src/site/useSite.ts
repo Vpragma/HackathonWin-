@@ -6,9 +6,12 @@ export interface SiteMode {
   public: boolean;
   /** На сайте заданы пароли сотрудников: пульт открыт. */
   staff: boolean;
+  /** Режим уже известен: до этого служебное не спрашиваем. */
+  ready: boolean;
 }
 
-const HOME: SiteMode = { public: false, staff: false };
+const HOME: SiteMode = { public: false, staff: false, ready: true };
+const UNKNOWN: SiteMode = { public: false, staff: false, ready: false };
 let known: SiteMode | null = null;
 
 async function load(): Promise<SiteMode> {
@@ -22,13 +25,13 @@ async function load(): Promise<SiteMode> {
     } catch {
       on = false;
     }
-    known = on ? { public: true, staff: true } : HOME;
+    known = on ? { public: true, staff: true, ready: true } : HOME;
     return known;
   }
   try {
     const res = await fetch("/_serve/config", { credentials: "same-origin" });
     const data = (await res.json()) as { public?: boolean; staff?: boolean };
-    known = { public: data.public === true, staff: data.staff === true };
+    known = { public: data.public === true, staff: data.staff === true, ready: true };
   } catch {
     known = HOME; // сервер разработки такого адреса не знает — это дом
   }
@@ -36,7 +39,7 @@ async function load(): Promise<SiteMode> {
 }
 
 export function useSite(): SiteMode {
-  const [mode, setMode] = useState<SiteMode>(known ?? HOME);
+  const [mode, setMode] = useState<SiteMode>(known ?? UNKNOWN);
   useEffect(() => {
     let alive = true;
     void load().then((m) => alive && setMode(m));
