@@ -3482,7 +3482,16 @@
       "down_new": "Меньше обычного — {category}: {current}, обычно {usual}.",
       "no_growth": "За {month} ни одна категория не выросла против обычного.",
       "nothing": "За {month} расходы по всем категориям — как обычно.",
-      "chart": "Больше и меньше обычного, {month}"
+      "chart": "Больше и меньше обычного, {month}",
+      "one_up": "{category} за {month}: {current}, обычно {usual} — на {diff} больше.",
+      "one_down": "{category} за {month}: {current}, обычно {usual} — на {diff} меньше.",
+      "one_same": "{category} за {month}: {current} — как обычно ({usual}).",
+      "one_new": "{category} за {month}: {current}. Раньше таких трат не было.",
+      "one_empty": "Операций в категории «{category}» за {month} нет, обычно — {usual}.",
+      "one_never": "Операций в категории «{category}» нет ни за {month}, ни за три месяца до него.",
+      "one_count": "Операций за месяц — {count}, за три месяца до него — {before}. Из чего сложилось — ниже.",
+      "one_fresh": "Раньше не встречалось: {payees}.",
+      "one_row": "{date} — {payee}, {amount}"
     },
     "savings": {
       "head": "Посмотрел операции с {date_from} по {date_to}. Находок: {count}.",

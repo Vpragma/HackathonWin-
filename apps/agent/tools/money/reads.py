@@ -5,16 +5,16 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
-from typing import Literal
+from typing import Literal, get_args
 from urllib.parse import urlencode
 
 from pydantic import Field
 
 from apps.agent import texts
 from apps.agent.tools.context import Clarification, OpContext, OpResult, Shown
-from apps.agent.tools.links import statement_link
+from apps.agent.tools.links import analytics_link, statement_link
 from apps.agent.tools.money.common import (
     Z,
     cap,
@@ -41,12 +41,14 @@ from apps.agent.tools.wave2.common import period_assumption, pick_account
 from apps.common import moneylogic as ml
 from apps.common.agent_response import Assumption, ChartBar, Option, ResponseView, ViewChart, ViewFile, ViewItem
 from apps.common.bank import BankError
+from apps.common.bank_money import TrendReport
 from apps.common.money import Currency, format_date
 from apps.common.operations import RiskClass
 from apps.common.settings import WEB_PREFIX_BANK
 
 D = Decimal
 TOP = 5
+TOP_ROWS = 8  # сколько операций категории видно сразу под ответом
 SpendKey = Literal[
     "groceries", "cafe", "fuel", "transport", "travel", "telecom", "rent", "suppliers", "ads", "taxes", "salary",
     "fees", "cash", "other", "none",
@@ -256,6 +258,21 @@ class AnalyzeSpendingInput(OpInput):
     sort: Literal["amount", "count"] = Field(default="amount", description="count — «кому плачу чаще всего»")
 
 
+def one_category_view(
+    ctx: OpContext, result: OpResult, key: str, fact_id: str, amount: Decimal, count: str, period: tuple[date, date]
+) -> None:
+    """Ответ об одной категории — одинаковый, какой бы операцией его ни дали: фраза, карточка, «Открыть аналитику»."""
+    a, b = period
+    dates = {"date_from": format_date(a), "date_to": format_date(b)}
+    line = mt("spending.single", category=category_lower(key), amount=money(amount), count=count, **dates)
+    result.summary_lines.append(line)
+    chart = ViewChart(kind="compare", title_text=mt("spending.chart_compare", **dates),
+                      bars=[ChartBar(key=key, bar_label=category(key), fact_id=fact_id)])  # fmt: skip
+    result.keep_template = True
+    result.view = _view(ctx, fact_id, [fact_id], None, (a, b), chart=chart, link_url=analytics_link(a, b, category=key),
+                        link_label=mt("links.analytics"))  # fmt: skip
+
+
 WHO_RE = re.compile(r"(?<![а-яё])(?:кому|каму|кто|какому|получател\w*|контрагент\w*|поставщик\w*)", re.IGNORECASE)
 
 
@@ -351,8 +368,9 @@ async def analyze_spending(ctx: OpContext, args: AnalyzeSpendingInput) -> OpResu
                 result.shown.append(Shown("counterparty", title=title, counterparty_name=g.key, amount=g.amount,
                                           main=g is top))  # fmt: skip
         chart = ViewChart(kind="bars", title_text=mt(f"spending.chart_{args.group_by}", **dates), bars=bars)
+    link = analytics_link(a, b, category=cats[0] if len(cats) == 1 else None)
     result.view = _view(ctx, head.id, table, f_total.id if not cats else None, (a, b), chart=chart,
-                        link_url="/analytics", link_label=mt("links.analytics"))  # fmt: skip
+                        link_url=link, link_label=mt("links.analytics"))  # fmt: skip
     result.brief = texts.t("operations.analyze_spending.brief", total=money(rep.total), **dates)
     result.data_for_model = {
         "date_from": a.isoformat(), "date_to": b.isoformat(), "group_by": args.group_by, "total": f"{rep.total:.2f}",
@@ -384,6 +402,86 @@ SPENDING = Operation(
 # --- больше и меньше обычного -------------------------------------------------------------------------------------
 class TrendsInput(OpInput):
     period: str | None = Field(default=None, description="Месяц сравнения словами: «в октябре»; не назван — прошлый")
+    category: SpendKey | None = Field(
+        default=None, description="Категория, если спросили про одну: «почему выросло топливо» — fuel"
+    )
+
+
+def named_category(text: str | None) -> SpendKey | None:
+    """Категория трат, названная в кавычках: «Разбери траты на «Топливо»»."""
+    for said in re.findall(r"[«\"“]([^«»\"”]{3,40})[»\"”]", text or ""):
+        for key in get_args(SpendKey):
+            if category(key).lower() == said.strip().lower():
+                return key
+    return None
+
+
+async def _one_trend(ctx: OpContext, result: OpResult, rep: TrendReport, ev: str | None, key: SpendKey) -> OpResult:
+    """Одна категория: сколько было и стало, из каких операций сложилось, что нового. Операций нет — так и сказано."""
+    name, title = month_name(rep.month), category(key)
+    year, number = (int(x) for x in rep.month.split("-"))
+    first = date(year, number, 1)
+    last = min(ml.add_months(first, 1) - timedelta(days=1), ctx.today)
+    accounts, _ = await ctx.gw.tracked("list_accounts")
+    rows, before, ev_rows = [], [], ev
+    for acc in [x for x in accounts if x.currency is Currency.BYN]:
+        txs, ev_rows = await ctx.gw.tracked("list_transactions", acc.id, first, last, direction="debit", limit=500)
+        rows += [t for t in txs if ml.spend_key(t) == key]
+        old, _ = await ctx.gw.tracked("list_transactions", acc.id, ml.add_months(first, -3), first - timedelta(days=1),
+                                      direction="debit", limit=1000)  # fmt: skip
+        before += [t for t in old if ml.spend_key(t) == key]
+    rows.sort(key=lambda t: (-t.amount, t.booked_at))
+    trend = next((t for t in rep.trends if t.key == key), None)
+    current = trend.current if trend is not None else ml.q(sum((t.amount for t in rows), Z))
+    usual = trend.usual if trend is not None else ml.q(sum((t.amount for t in before), Z) / 3)
+    diff = ml.q(abs(current - usual))
+    f_cur = fact_money(ctx, mlabel("trend_current", category=title), current, ev)
+    f_usual = fact_money(ctx, mlabel("trend_usual", category=title), usual, ev)
+    f_diff = fact_money(ctx, mlabel("trend_diff", category=title), diff, ev, calc=True, derived=[f_cur.id, f_usual.id],
+                        formula=f"{f_cur.id} − {f_usual.id}")  # fmt: skip
+    f_cnt = fact_count(ctx, mlabel("category_count", category=title), len(rows), ev_rows)
+    f_old = fact_count(ctx, mlabel("category_count", category=title), len(before), ev_rows)
+    f_month = ctx.facts.text(mlabel("trend_month"), name, step=ctx.step_id, event=ev, raw=rep.month)
+    result.fact_ids += [f_month.id, f_cur.id, f_usual.id, f_diff.id, f_cnt.id, f_old.id]
+    values = {"category": title, "month": name, "current": money(current), "usual": money(usual), "diff": money(diff)}
+    if not rows and current <= 0:
+        result.summary_lines.append(mt("trends.one_empty" if usual > 0 else "trends.one_never", **values))
+    elif usual <= 0:
+        result.summary_lines.append(mt("trends.one_new", **values))
+    elif diff < D("10.00"):
+        result.summary_lines.append(mt("trends.one_same", **values))
+    else:
+        result.summary_lines.append(mt("trends.one_up" if current > usual else "trends.one_down", **values))
+    result.assumptions.append(Assumption(kind="other", text=mt("trends.assumption", month=name)))
+    lines: list[str] = []
+    for t in rows[:TOP_ROWS]:
+        if t.counterparty_name:
+            ctx.labeler.label("counterparty", t.counterparty_name)
+        f = fact_money(ctx, mlabel("category_spent", category=title), t.amount, ev_rows)
+        ctx.facts.date(texts.label("transaction_date"), t.booked_at.date(), step=ctx.step_id, event=ev_rows)
+        result.fact_ids.append(f.id)
+        payee = _core_name(t.counterparty_name or t.purpose or "")
+        lines.append(mt("trends.one_row", date=format_date(t.booked_at.date()), payee=payee, amount=money(t.amount)))
+    if rows:
+        known = {(t.counterparty_name or "").lower() for t in before}
+        fresh = [_core_name(t.counterparty_name) for t in rows
+                 if t.counterparty_name and t.counterparty_name.lower() not in known]  # fmt: skip
+        result.summary_lines.append(mt("trends.one_count", count=f_cnt.raw, before=f_old.raw))
+        if fresh and before and current > usual:
+            result.summary_lines.append(mt("trends.one_fresh", payees=", ".join(list(dict.fromkeys(fresh))[:3])))
+    bar = ChartBar(key=key, bar_label=title, fact_id=f_cur.id, baseline_fact_id=f_usual.id,
+                   tone="up" if current > usual else "down")  # fmt: skip
+    chart = ViewChart(kind="trend", title_text=mt("trends.chart", month=name), bars=[bar])
+    link = analytics_link(first, last, category=key)
+    table = [f_cur.id, f_usual.id]
+    result.view = _view(ctx, f_cur.id, table, None, (first, last), chart=chart if current > 0 else None,
+                        more_text=lines, link_url=link, link_label=mt("links.analytics"))  # fmt: skip
+    result.brief = result.summary_lines[0]
+    result.data_for_model = {
+        "month": rep.month, "category": key, "current": f"{current:.2f}", "usual": f"{usual:.2f}",
+        "count": len(rows), "count_before_three_months": len(before),
+    }  # fmt: skip
+    return result
 
 
 async def get_spending_trends(ctx: OpContext, args: TrendsInput) -> OpResult:
@@ -396,6 +494,8 @@ async def get_spending_trends(ctx: OpContext, args: TrendsInput) -> OpResult:
         if period.explicit:
             month = ml.month_start(period.date_from)
     rep, ev = await ctx.gw.tracked("get_spending_trends", month)
+    if (key := args.category or named_category(ctx.session.message)) is not None:
+        return await _one_trend(ctx, result, rep, ev, key)
     name = month_name(rep.month)
     ups = sorted((t for t in rep.trends if t.direction == "up"), key=lambda t: t.diff, reverse=True)
     downs = sorted((t for t in rep.trends if t.direction == "down"), key=lambda t: t.diff)
@@ -441,7 +541,9 @@ async def get_spending_trends(ctx: OpContext, args: TrendsInput) -> OpResult:
         add(t, "down")
     head = table[0] if table else f_month.id
     chart = ViewChart(kind="trend", title_text=mt("trends.chart", month=name), bars=bars)
-    result.view = _view(ctx, head if table else None, table, None, None, chart=chart, link_url="/analytics",
+    first = date(*(int(x) for x in rep.month.split("-")), 1)
+    link = analytics_link(first, min(ml.add_months(first, 1) - timedelta(days=1), ctx.today))
+    result.view = _view(ctx, head if table else None, table, None, None, chart=chart, link_url=link,
                         link_label=mt("links.analytics"))  # fmt: skip
     result.brief = texts.t("operations.get_spending_trends.brief", month=name, count=len(ups))
     result.data_for_model = {

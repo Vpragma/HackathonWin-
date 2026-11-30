@@ -73,3 +73,6 @@ items:
   - {id: H-686, say: "аплаці арэнду як у мінулым месяцы", op: repeat_payment, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}, tags: [belarusian], stub: true}
   - {id: H-687, say: "заплати ковалёву то же, что в октябре", op: repeat_payment, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}, stub: true}
   - {id: H-688, say: "заплати ковалёву как в том месяце, но за ремонт", op: [find_counterparty, create_payment_draft], kind: [question, card], ask_ok: true, note: "обратное: новое назначение — новый платёж", stub: true}
+  # --- разбор именно названной категории (проверяющий с браузером, п. 9) ---------------------------------------------------------------------
+  - {id: H-689, say: "Разбери траты на «Топливо» за октябрь 2026: что выросло и почему", op: get_spending_trends, kind: answer, no_doc: true, has: ["Топливо за октябрь 2026", "обычно"], not: ["Налоги"], stub: true}
+  - {id: H-690, say: "разбери траты на «Наличные» за октябрь 2026: что выросло и почему", op: get_spending_trends, kind: answer, no_doc: true, has: ["нет"], stub: true}
