@@ -1,3 +1,5 @@
+/* Слой legacy2: сильнее прошлых кругов (legacy), слабее вида v7 (вне слоёв). */
+@layer legacy2 {
 /* Длина сообщения у поля ввода (круг 2, Б-22). */
 
 .length-note {
@@ -8,4 +10,5 @@
   color: var(--color-text-muted);
   font-size: var(--text-sm);
   text-align: right;
+}
 }
