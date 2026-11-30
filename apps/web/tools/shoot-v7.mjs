@@ -44,6 +44,20 @@ const SCREENS = {
   caps: ["/capabilities"],
   menu: ["/", (p) => press(p, "Меню профиля")],
   login: ["/login"],
+  // ступени числа на настоящем листе: до 999, до 9 999, до 999 999, до 99 999 999; в выводе — запас справа до края листа
+  ...Object.fromEntries(
+    [["n1", 1, "9 999,99"], ["n2", 2, "999 999,99"], ["n3", 3, "12 900 000,00"], ["n4", 3, "99 999 999,99"]].map(([n, step, text]) => [
+      n,
+      ["/", (p) => p.evaluate(([step, text]) => {
+        const a = document.querySelector(".p7-amount");
+        const [r, k] = text.split(",");
+        const span = (cls, t) => Object.assign(document.createElement("span"), { className: cls, textContent: t });
+        a.dataset.step = step;
+        a.querySelector(".p7-amount__n").replaceChildren(...r.split(" ").map((x, i) => span("p7-amount__g", (i ? String.fromCharCode(160) : "") + x)), span("p7-amount__k", `,${k}`), span("p7-amount__c", `${String.fromCharCode(160)}BYN`));
+        requestAnimationFrame(() => requestAnimationFrame(() => { document.title = `запас ${Math.round(a.getBoundingClientRect().right - a.querySelector(".p7-amount__c").getBoundingClientRect().right)}`; }));
+      }, [step, text])],
+    ]),
+  ),
 };
 
 const server = spawn(process.execPath, [path.join(root, "node_modules/vite/bin/vite.js"), "--mode", "mock", "--port", String(port), "--strictPort"], { cwd: root, stdio: "ignore" });
@@ -83,10 +97,11 @@ try {
           } catch (e) {
             console.log(`  ${name}: ${String(e).split("\n")[0]}`);
           }
+          await page.waitForTimeout(150);
           const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
           await page.screenshot({ path: path.join(out, `${name}.png`) });
           shots++;
-          console.log(name + (wide > 0 ? `  ШИРЕ ЭКРАНА на ${wide}` : ""));
+          console.log(name + (/^n[1-4]$/.test(s) ? `  ${await page.title()}` : "") + (wide > 0 ? `  ШИРЕ ЭКРАНА на ${wide}` : ""));
           await page.close();
         }
         await ctx.close();
