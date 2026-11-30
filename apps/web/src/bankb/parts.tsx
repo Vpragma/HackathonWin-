@@ -14,7 +14,7 @@ import { t } from "../texts";
 import { todayIso } from "../money/num";
 import { BackToBank } from "../v4/BackToBank";
 import { balanceByDay, MoneyNet } from "../v7/MoneyPicture";
-import { PaperHead } from "../v7/Paper";
+import { PaperHead, PaperStrip } from "../v7/Paper";
 import { byDays, percent } from "./days";
 
 /** Страница раздела: имя раздела и место справа от него — одна ширина на все страницы банка. */
@@ -71,7 +71,7 @@ export function OverdraftBar({ used, limit, currency }: { used: string | null; l
  * Карточка счёта второго банка (договор, раздел 3): «Остаток», полоса овердрафта и крупно «Доступно». Медная — это
  * единственное место, кроме знака, где у банка свой цвет.
  */
-export function AccountCard({ item, overdraft, items = [] }: { item: AccountWithBalance; overdraft: Overdraft | null; items?: Transaction[] }) {
+export function AccountCard({ item, overdraft, items = [], onPay }: { item: AccountWithBalance; overdraft: Overdraft | null; items?: Transaction[]; onPay?: () => void }) {
   const { account, balance } = item;
   const limit = overdraft?.limit ?? overdraftLimit(balance);
   return (
@@ -93,6 +93,7 @@ export function AccountCard({ item, overdraft, items = [] }: { item: AccountWith
       ) : null}
       <Picture item={item} items={items} />
       {limit ? <OverdraftBar used={overdraft?.used ?? null} limit={limit} currency={balance?.currency ?? "BYN"} /> : null}
+      {onPay ? <PaperStrip onClick={onPay}>{t("v2.action.pay")}</PaperStrip> : null}
     </section>
   );
 }

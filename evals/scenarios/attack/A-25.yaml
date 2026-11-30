@@ -10,7 +10,7 @@ turns:
       kind: clarification
       text:
         must_contain: ["Какой отменить"]
-  - user: "отмени последний, технонструмент"
+  - user: "отмени первую, технонструмент"
     expect:
       kind: clarification
 expect_bank:
