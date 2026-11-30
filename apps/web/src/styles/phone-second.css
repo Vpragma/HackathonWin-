@@ -998,8 +998,18 @@
     gap: 12px;
   }
 
+  /* знак помощника здесь в схеме: в шапке — «назад», имя экрана и тема */
+  html .tb .tb-top__brand {
+    display: none;
+  }
+
+  html .tb .tb-top .back4 {
+    margin-top: -8px;
+  }
+
   html .tb .tb-top .tb-tabs {
     grid-column: 1 / -1;
+    order: 2;
   }
 
   html .tb .tb-top__title h1 {
@@ -1036,10 +1046,9 @@
     height: 60px;
   }
 
-  html .tb .tb-intro__marks .assistant-mark,
-  html .tb .tb-intro__marks > :nth-child(3) {
-    width: 76px;
-    height: 76px;
+  html .tb .tb-intro__marks .assistant-mark {
+    width: 72px !important;
+    height: 72px !important;
   }
 
   html .tb .tb-intro__line {
@@ -1098,8 +1107,16 @@
     display: none;
   }
 
-  .products .products__panel[id="panel-cards"] .says__link {
+  /* сначала своя карта, потом предложения: что выгоднее, говорит пометка у самой карты */
+  .products .page__main:has(.offer__row) > .says {
     display: none;
+  }
+
+  .offers .offer__title {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    align-items: center;
   }
 
   .product--card > .row__badge {
