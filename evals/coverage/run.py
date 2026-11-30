@@ -295,7 +295,7 @@ def play(st: Stand, cell: Any, talk: Any, rng: random.Random, human: Any = None)
     if talk.expect is not None and window:
         goal = judge.judge(h, talk.expect, before_window, h.snapshot(), window, raw, sent, created[0] if created else None)
         goal.needless = needless
-        goal.misses += _unseen(talk.expect, window)
+        goal.misses += [] if any("в ответе нет «" in m for m in goal.misses) else _unseen(talk.expect, window)
     played = verdict(v, goal)
     played.log, played.stopped = log, deadline
     if deadline:

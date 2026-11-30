@@ -391,3 +391,45 @@ def test_live_round_takes_every_kind_when_the_limit_is_small() -> None:
     assert len(short) == 200 and {j.cell.split(":")[0] for j in short} == {j.cell.split(":")[0] for j in jobs}
     again = run.thin(jobs, 200, 2)
     assert set(short) != set(again), "следующий круг играет другие клетки"
+
+
+# --- «человек» на правилах ------------------------------------------------------------------------------------------------
+class Asked:
+    """Вопрос помощника: текст и варианты."""
+
+    def __init__(self, text: str, options: list[dict[str, Any]] | None = None) -> None:
+        self.response = {"summary": text, "options": options or []}
+
+
+@pytest.mark.parametrize(
+    ("op", "topic", "question", "options", "asked", "said"),
+    [
+        ("create_payment_draft", "amount", "Сколько перевести получателю?", [], 0, "{amount}"),
+        ("create_payment_draft", "counterparty", "Кому платим?", [], 0, "Ковалёв"),
+        ("create_payment_draft", "purpose", "Что написать в назначении платежа?", [], 0, "за аренду"),
+        ("create_payment_draft", "amount", "Сколько?", [{"id": "o1", "label": "800,00 BYN — как в прошлый раз", "payload": {"amount": "800.00"}}], 0, "{amount}"),
+        ("issue_invoice", "other", "На какую сумму и за что выставить счёт?", [], 0, "{amount}, за кухню"),
+        ("create_payment_draft", "other", "Что-то непонятное", [], 0, "{phrase}"),
+        ("create_payment_draft", "other", "Что-то непонятное", [], 1, "не знаю, реши сам"),
+    ],
+)  # fmt: skip
+def test_person_answers_what_was_asked(stands: dict[str, run.Stand], op: str, topic: str, question: str, options: list[dict[str, Any]], asked: int, said: str) -> None:
+    ctx = ctx_of(stands, Cell("whole", op, "a"), next(c for c in grid.CLIENTS if c.id == "main"))
+    d = ctx.deed()
+    talk = Talk("", [], d.expect, d)
+    text, option = run._reply(talk, Asked(question, options), topic, asked)
+    amount = d.part("amount")
+    assert text == said.format(amount=amount.answer if amount else "", phrase=d.phrase()) and option is None
+
+
+def test_person_presses_the_option_he_meant(stands: dict[str, run.Stand]) -> None:
+    """Вариант из дела нажимают: по номеру документа в надписи, по получателю и сумме в самом варианте."""
+    main = next(c for c in grid.CLIENTS if c.id == "main")
+    d = ctx_of(stands, Cell("whole", "cancel_document", "a"), main).deed()
+    number = d.part("number")
+    assert number is not None
+    options = [{"id": "o1", "label": "№ 163 — 1 120,00 BYN", "payload": {}}, {"id": "o2", "label": f"№ {number.answer} — 150,00 BYN", "payload": {}}]
+    assert run._reply(Talk("", [], d.expect, d), Asked("Что именно?", options), "reference", 0)[1] == "o2"
+    pay = ctx_of(stands, Cell("whole", "create_payment_draft", "a"), main).deed()
+    options = [{"id": "o1", "label": "другой", "payload": {"counterparty_id": "cp_x"}}, {"id": "o2", "label": "ИП", "payload": {"counterparty_id": "cp_kovalev"}}]
+    assert run._reply(Talk("", [], pay.expect, pay), Asked("Кому?", options), "counterparty", 0)[1] == "o2"
