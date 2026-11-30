@@ -500,23 +500,18 @@
     width: 100%;
     max-width: none;
     margin: 0;
-    padding: var(--d7-top) var(--d7-r) var(--d7-bottom) var(--d7-l);
+    padding: 16px var(--d7-r) 8px var(--d7-l);
     box-sizing: border-box;
   }
-  /* 98 — поле и просвет над ним: последние слова на полях под поле не уходят, а лист стоит до низа окна */
-  .app4 .turn.p7-turn[data-sheet]:last-of-type::after { grid-column: 2; height: 98px; content: ""; }
-  .app4 .home4:not([data-empty="true"]) .assistant__scroll > .conv:has(> .handoff) { padding-bottom: calc(var(--d7-bottom) + 98px); }
-  .app4:has(.home4:not([data-empty="true"])) .app4__main { position: relative; }
-  .app4 .home4:not([data-empty="true"]) .assistant__composer {
-    position: absolute;
-    z-index: 2;
-    right: calc(var(--d7-r) + max(0px, (100% - var(--d7-l) - var(--d7-r) - var(--d7-a) - var(--d7-gap) - var(--d7-b)) / 2));
-    bottom: 0;
+  /* поле — на полях справа, на том же месте, что на главной и в разделах; в потоке: ничего не перекрывает */
+  .app4 .home4:not([data-empty="true"]) .assistant__composer { padding: 12px 0 var(--d7-bottom); }
+  .app4 .home4:not([data-empty="true"]) .assistant__composer > .conv {
     box-sizing: border-box;
     width: var(--d7-b);
-    padding: 12px 0 var(--d7-bottom);
+    max-width: none;
+    margin: 0 calc(var(--d7-r) + max(0px, (100% - var(--d7-l) - var(--d7-r) - var(--d7-a) - var(--d7-gap) - var(--d7-b)) / 2)) 0 auto;
+    padding: 0;
   }
-  .app4 .home4:not([data-empty="true"]) .assistant__composer > .conv { width: 100%; max-width: none; margin: 0; padding: 0; }
   .app4 .home4 .assistant__scroll .turn { padding-bottom: 32px; }
   .app4 .turn + .turn { padding-top: 24px; }
   .app4 .turn .turn__ask,

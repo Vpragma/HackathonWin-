@@ -559,6 +559,7 @@ test("«Аналитика» на компьютере: имя в кольце �
 
 test("обзор — выписка листом: остаток, картина денег, пришло и ушло с числами, действия; срок рядом — пунктиром", async ({ page, baseURL }, info) => {
   const mobile = info.project.name.includes("mobile");
+  await page.clock.setFixedTime(new Date("2026-11-25T10:00:00+03:00")); // «пришло больше, чем ушло» — про месяц: в новом месяце движений ещё нет
   await login(page, baseURL);
   await go(page, "/bank");
   const paper = page.locator(".b7-account");
