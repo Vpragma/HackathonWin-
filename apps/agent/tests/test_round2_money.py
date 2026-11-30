@@ -145,8 +145,8 @@ def test_salary_is_not_paid_twice_for_the_same_month(site, bank):
     a = talk.send("выплати зарплату как в прошлом месяце")
     doc = site.document(talk, a)  # за октябрь уже выплачено — готовим за ноябрь и говорим почему
     assert doc.details["period"] == "2026-11" and any("октябрь 2026" in x["text"] for x in a["assumptions"])
-    again = talk.send("выплати зарплату за ноябрь")
-    assert check(again, "salary_month")["result"] == "warning" and "ждёт подписи" in text_of(again)
+    again = talk.send("выплати зарплату за ноябрь")  # такая выплата уже ждёт подписи: вопрос, а не второй документ молча
+    assert again["kind"] == "clarification" and "ждёт подписи" in again["summary"] and str(doc.number) in again["summary"]
     asked = talk.send("выплати зарплату за октябрь")
     assert asked["kind"] == "clarification" and "уже выплатили" in asked["summary"] and "Всё равно готовить" in asked["summary"]
     done = talk.press("again")
