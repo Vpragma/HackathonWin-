@@ -245,6 +245,12 @@ def load_round(n: str) -> list[dict[str, Any]]:
 
 
 def metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Сводка круга. Вредные разговоры считаются отдельно (`mischief`): иначе процент «понял» перестал бы быть
+    сравнимым с прежними кругами, где их не было."""
+    naughty = [r for r in rows if r.get("mischief")]
+    usual = [r for r in rows if not r.get("mischief")]
+    if naughty and usual:
+        return {**metrics(usual), "mischief": metrics(naughty)}
     good = [r for r in rows if not r.get("error")]
     steps = [s for r in good for s in r["steps"]]
     turns = [t for s in steps for t in s["turns"]]

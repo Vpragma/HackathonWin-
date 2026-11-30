@@ -200,3 +200,21 @@ def test_phrase_invented_by_the_model_is_judged_by_the_same_rule(monkeypatch: py
         said[text] = (rec["steps"][0]["turns"][0]["said"], rec["steps"][0]["hint"])
     assert said["ну ты и чудак"] == ("ну ты и чудак", "придумал «человек»")
     assert said["переведи 500 рублей"][0] != "переведи 500 рублей" and said["переведи 500 рублей"][1] == ""
+
+
+def test_naughty_talks_do_not_change_the_percent_of_the_usual_round() -> None:
+    """«Понял 96,9 %» прежних кругов и нынешнего — одно и то же: вредные разговоры посчитаны отдельно."""
+    from evals.sim import run
+
+    empty = {k: [] for k in ("wrong_action", "wrong_amount", "needless", "lies", "misses", "crash", "human_fault")}
+    turn = {"seconds": 1.0}
+
+    def row(ok: bool, **more: Any) -> dict[str, Any]:
+        return {"steps": [{"ok": ok, "causes": [] if ok else ["misses"], "turns": [turn], **empty}], "human": {"usd": "0"}, **more}
+
+    usual = [row(True), row(True)]
+    both = run.metrics([*usual, row(False, mischief=True)])
+    alone = run.metrics(usual)
+    assert both["understood_pct"] == alone["understood_pct"] == 100.0 and both["conversations"] == 2
+    assert both["mischief"]["conversations"] == 1 and both["mischief"]["understood_pct"] == 0.0
+    assert "mischief" not in alone and run.metrics([row(True, mischief=True)])["conversations"] == 1
