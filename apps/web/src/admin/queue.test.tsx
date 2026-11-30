@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import type { Handoff, HandoffFull } from "./types";
 import { at } from "./text";
+import { ClientsSection } from "./Check";
 import { DeskProvider, type Desk } from "./ui";
 import { byClient, docState, QueueSection } from "./Watch";
 
@@ -108,5 +109,23 @@ describe("что с документами сейчас", () => {
     [{ status: "" }, at("journal.document_unknown")],
   ])("%o → «%s»", (doc, words) => {
     expect(docState(doc)).toBe(words);
+  });
+});
+
+// С18: дома гостей нет, а пульт спрашивал о них раз в десять секунд — в консоли копились 404.
+describe("клиенты: вход гостей", () => {
+  it.each([
+    [false, 0],
+    [true, 1],
+  ])("сайт по ссылке: %s — запросов о гостях: %i", async (site, calls) => {
+    const guestEntry = vi.fn(async () => ({ open: true, count: 2, limit: 60 }));
+    const desk = { api: { guestEntry, clients: async () => ({ items: [] }), changes: async () => ({ items: [] }) }, header: { public: site, pending: [], now: "2026-12-01T00:00:00+03:00", me: { rights: ["clients"], sections: ["clients"] } }, open: vi.fn(), reload: vi.fn() };
+    render(
+      <DeskProvider value={desk as unknown as Desk}>
+        <ClientsSection />
+      </DeskProvider>,
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    expect(guestEntry).toHaveBeenCalledTimes(calls);
   });
 });

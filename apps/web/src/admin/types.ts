@@ -64,6 +64,8 @@ export interface Header {
   product_name: string;
   bank_name: string;
   now: string;
+  /** Это сайт по ссылке: гости бывают только на нём. */
+  public?: boolean;
 }
 
 export interface Period {

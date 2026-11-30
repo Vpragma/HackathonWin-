@@ -157,6 +157,7 @@ def _header(request: Request, staff: Staff) -> dict[str, Any]:
         "product_name": svc.settings.product_name,
         "bank_name": svc.settings.bank_name,
         "now": svc.clock.now().isoformat(),
+        "public": svc.settings.is_public,  # гости бывают только на сайте: дома пульт о них не спрашивает
     }
 
 

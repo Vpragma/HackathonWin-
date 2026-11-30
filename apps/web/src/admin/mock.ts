@@ -172,6 +172,7 @@ function header(me: Person): Header {
   return {
     me: { ...me, sections: SECTIONS[me.role], rights: RIGHTS[me.role] },
     stop_level: Number(desk.values["stop.level"]) as 0 | 1 | 2,
+    public: onSite(),
     pending: pending.map((c) => ({ ...c, can_confirm: RIGHTS[me.role].includes("confirm") && c.by?.role !== me.role })),
     waiting: desk.handoffs.filter((h) => h.status === "waiting").length,
     bad_ratings: desk.ratings.filter((r) => r.value === "bad" && r.status === "new").length,
