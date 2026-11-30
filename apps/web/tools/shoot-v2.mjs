@@ -18,6 +18,7 @@ const query = process.env.SHOOT_QUERY ? `&${process.env.SHOOT_QUERY}` : "";
 const themes = (process.env.SHOOT_THEMES ?? "dark,light").split(",");
 const widths = (process.env.SHOOT_WIDTHS ?? "390,1440,1920").split(",").map(Number);
 const suffix = process.env.SHOOT_SUFFIX ?? "";
+const dist = process.env.SHOOT_DIST ?? "dist-mock"; // другая сборка — чтобы снимать, пока эту проверяют тесты
 
 const SCREENS = [
   ["home", "/"],
@@ -60,7 +61,7 @@ const SCREENS = [
 ];
 const only = process.argv.slice(2);
 
-const server = spawn(process.execPath, [path.join(root, "node_modules/vite/bin/vite.js"), "preview", "--mode", "mock", "--outDir", "dist-mock", "--port", String(port), "--strictPort"], {
+const server = spawn(process.execPath, [path.join(root, "node_modules/vite/bin/vite.js"), "preview", "--mode", "mock", "--outDir", dist, "--port", String(port), "--strictPort"], {
   cwd: root,
   stdio: "ignore",
 });
@@ -131,9 +132,10 @@ try {
         }, `${url}${query ? (url.includes("?") ? "&" : "?") + query.slice(1) : ""}`);
         await page.waitForTimeout(1000);
         if (action?.startsWith("say:")) {
+          const before = await page.locator("article.turn").count();
           await page.getByLabel("Сообщение помощнику").fill(action.slice(4));
           await page.getByRole("button", { name: "Отправить", exact: true }).click();
-          await page.locator("article.turn[data-phase='done']").last().waitFor({ timeout: 15000 });
+          await page.locator("article.turn").nth(before).and(page.locator("[data-phase='done'], [data-phase='failed']")).waitFor({ timeout: 15000 });
           await page.waitForTimeout(800);
         }
         if (action === "pay") {

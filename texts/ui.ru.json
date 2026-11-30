@@ -550,7 +550,7 @@
       "reminder_days_before": "за {days} дн. до срока платежа",
       "rule": "Правило",
       "rule_delete": "Удаление правила — проверок станет меньше",
-      "iso_download": "Скачать в формате {standard}",
+      "iso_download": "Скачать {standard}",
       "iso_note": "Учебная выгрузка по стандарту {standard}; что из национальных правил учтено — в паспорте платежа."
     },
     "request_titles": {
@@ -1408,7 +1408,7 @@
     "cards": {
       "period_label": "Покупки за период",
       "compare_title": "Какая карта выгоднее при ваших покупках",
-      "assumption": "Расчёт банка по вашим покупкам: {count} на {total} за {months} мес.",
+      "assumption": "Расчёт банка по вашим покупкам за {months} мес.: {total}.",
       "unreliable": "По карте мало операций — расчёт ненадёжный.",
       "per_year": "{amount} в год",
       "per_month": "{amount} в месяц",

@@ -616,7 +616,7 @@ button.row:hover .row__name {
 }
 
 .home2 .tile {
-  padding: var(--space-5);
+  padding: var(--space-6);
 }
 
 .home2 .row {
@@ -1000,6 +1000,7 @@ button.bars__button:hover .bars__label {
 
 /* доля стоит в строке имени, а не третьей строкой */
 .duo6 .bars__main {
+  grid-template-areas: none;
   grid-template-columns: minmax(0, 1fr) 104px;
   column-gap: var(--space-3);
 }
@@ -1650,10 +1651,11 @@ button.bars__button:hover .bars__label {
 }
 
 .offer {
+  position: relative;
   display: grid;
   grid-template-rows: auto auto auto auto 1fr;
   gap: var(--space-3);
-  padding: var(--space-5);
+  padding: var(--space-6);
   border: 0;
   border-radius: var(--radius-tile);
   background: var(--color-surface);
@@ -1664,14 +1666,55 @@ button.bars__button:hover .bars__label {
 }
 
 .offer__badge {
+  position: absolute;
+  top: -13px;
+  left: var(--space-6);
   display: inline-block;
-  padding: 2px 10px;
+  margin: 0;
+  padding: 3px 12px;
   border: 0;
   border-radius: 999px;
-  background: var(--color-accent-soft);
-  color: var(--color-accent-text);
+  background: var(--color-brand);
+  color: var(--color-on-brand);
   font-size: var(--text-sm);
   font-weight: 500;
+}
+
+.offers:has(.offer__badge) {
+  margin-top: var(--space-3);
+}
+
+/* раскрытие — текстом акцента со стрелкой, как «Все реквизиты» */
+.offer__details summary,
+.finding__details summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  color: var(--color-accent-text);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  list-style: none;
+}
+
+.offer__details summary::-webkit-details-marker,
+.finding__details summary::-webkit-details-marker {
+  display: none;
+}
+
+.offer__details summary::after,
+.finding__details summary::after {
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+  content: "";
+}
+
+.offer__details[open] summary::after,
+.finding__details[open] summary::after {
+  transform: translateY(2px) rotate(225deg);
 }
 
 .offer__net {
@@ -1797,6 +1840,11 @@ button.bars__button:hover .bars__label {
   font-size: var(--text-sm);
 }
 
+/* на выбранном варианте приглушённая подпись читалась хуже нормы */
+.calc__mode[aria-checked="true"] .calc__mode-title {
+  color: var(--color-text);
+}
+
 .calc__mode-main {
   font-size: var(--text-md);
   font-weight: 600;
@@ -1918,6 +1966,16 @@ p.notice {
   gap: var(--space-4);
 }
 
+.caps__op {
+  grid-template-columns: 28px minmax(0, 1fr) minmax(0, auto);
+}
+
+@media (min-width: 721px) {
+  .caps__with > div {
+    grid-template-columns: 180px minmax(0, 1fr);
+  }
+}
+
 /* число над подписью: числа стоят в одну линию, сколько бы строк ни заняла подпись */
 .caps__grid > div {
   display: flex;
@@ -1975,6 +2033,149 @@ p.notice {
   color: var(--color-accent-text);
   font-size: 0.9375rem;
   font-weight: 500;
+}
+
+.sign-card__iso > .button--text {
+  margin-left: calc(-1 * var(--space-3));
+}
+
+.route--path .stop__dot,
+.route--path .stop[data-path="done"] .stop__dot {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+}
+
+.route--path .stop[data-path="current"] .stop__dot {
+  background: var(--color-surface);
+}
+
+.route--path .stop[data-path="pending"] .stop__dot {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface);
+}
+
+.route--path .stop[data-path="stopped"] .stop__dot {
+  border-color: var(--color-neutral);
+  background: var(--color-neutral);
+}
+
+.route--path .stop[data-path="executed"] .stop__dot {
+  border-color: var(--color-ok);
+  background: var(--color-ok);
+}
+
+.route--path .stop[data-path="rejected"] .stop__dot {
+  border-color: var(--color-danger);
+  background: var(--color-danger);
+}
+
+.route--path .stop[data-path="done"]::before,
+.route--path .stop[data-path="current"]::before {
+  border-top-color: var(--color-accent);
+}
+
+.route--path .stop__title {
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+
+.route--path .stop__time,
+.route--path .stop__brief,
+.route--path .stop__state {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+/* на телефоне путь — столбиком: имя слева, время справа, строки не рвутся */
+@media (max-width: 1023px) {
+  .route--path {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+  }
+
+  .route--path .stop {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 0 var(--space-3);
+    padding-bottom: 14px;
+  }
+
+  .route--path .stop:last-child {
+    padding-bottom: 0;
+  }
+
+  .route--path .stop__dot {
+    margin-top: 4px;
+  }
+
+  .route--path .stop::before,
+  .route--path .stop:first-child::before,
+  .route--path .stop[data-path="done"]::before,
+  .route--path .stop[data-path="current"]::before,
+  .route--path .stop[data-path="executed"]::before,
+  .route--path .stop[data-path="rejected"]::before {
+    display: block;
+    top: calc(4px + var(--route-dot-final));
+    bottom: -4px;
+    left: calc(var(--route-dot-final) / 2 - 1px);
+    width: 0;
+    border-top: 0;
+    border-left: 2px solid var(--color-accent);
+    animation: none;
+  }
+
+  .route--path .stop:last-child::before {
+    display: none !important;
+  }
+
+  .route--path .stop:has(+ .stop[data-path="executed"])::before {
+    border-left-color: var(--color-ok) !important;
+  }
+
+  .route--path .stop:has(+ .stop[data-path="rejected"])::before {
+    border-left-color: var(--color-danger) !important;
+  }
+
+  .route--path .stop:has(+ .stop[data-path="pending"])::before,
+  .route--path .stop:has(+ .stop[data-path="stopped"])::before {
+    border-left: 2px dashed var(--color-border-strong) !important;
+  }
+
+  .route--path .stop__body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 0 var(--space-3);
+    padding: 0;
+  }
+
+  .route--path .stop__title {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: var(--text-md);
+  }
+
+  .route--path .stop__time {
+    grid-column: 2;
+    grid-row: 1;
+    white-space: nowrap;
+  }
+
+  .route--path .stop__brief,
+  .route--path .stop__state {
+    grid-column: 1 / -1;
+  }
+
+  /* переключатель со словами — во всю строку, как на «Операциях» */
+  .app4 .page__main .segmented:not(:has(> [data-icon])) {
+    display: flex;
+    width: 100%;
+  }
+
+  .app4 .page__main .segmented:not(:has(> [data-icon])) > .segmented__item {
+    flex: 1;
+    padding-inline: var(--space-2);
+  }
 }
 
 /* ======================= Служебные панели ======================= */
@@ -2096,8 +2297,27 @@ p.notice {
 }
 
 .journal__tools {
+  justify-content: flex-start;
   gap: var(--space-2);
   align-items: center;
+}
+
+.journal__tools > .segments {
+  flex: 1 1 100%;
+}
+
+@media (min-width: 1024px) {
+  .journal__tools > .segments > .segments__item {
+    flex: 1 1 auto;
+  }
+}
+
+.journal__tools > .button--secondary {
+  order: 1;
+}
+
+.journal__tools > .button--text {
+  order: 2;
 }
 
 .journal__id,
@@ -2110,9 +2330,77 @@ p.notice {
   font-size: 0.9375rem;
 }
 
-.journal__table th,
-.journal__table td {
+/* журнал: запись — две-три строки с тремя краями, имена операций не рвутся посередине */
+.journal__table,
+.journal__table tbody {
+  display: block;
+}
+
+.journal__table thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.journal__table tr {
+  display: grid;
+  grid-auto-flow: dense;
+  grid-template-columns: 112px minmax(0, 1fr) auto;
+  gap: 0 var(--space-4);
+  padding: var(--space-3) 0;
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.journal__table td,
+.journal__table tr[data-actor="user"] td:first-child,
+.journal__table tr[data-actor="agent"] td:first-child,
+.journal__table tr[data-child="true"] td:nth-child(3) {
+  display: block;
+  width: auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
   font-size: var(--text-sm);
+}
+
+.journal__table td:empty {
+  display: none;
+}
+
+.journal__table td:nth-child(1),
+.journal__table td:nth-child(2) {
+  grid-column: 1;
+}
+
+.journal__table td:nth-child(3),
+.journal__table td:nth-child(4),
+.journal__table td:nth-child(5) {
+  grid-column: 2;
+}
+
+.journal__table td:nth-child(6),
+.journal__table td:nth-child(7) {
+  grid-column: 3;
+  text-align: right;
+}
+
+.journal__table td:nth-child(2),
+.journal__table td:nth-child(5),
+.journal__table td:nth-child(7) {
+  color: var(--color-text-muted);
+}
+
+.journal__table tr > td:nth-child(3) {
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+
+.journal__table tr[data-actor="user"] > td:nth-child(2) {
+  color: var(--color-accent-text);
 }
 
 .faults__title {
@@ -2381,6 +2669,68 @@ p.notice {
     font-size: 2rem;
   }
 
+  /* предмет и «Не делаю» — одной строкой, слова — во всю ширину */
+  .refusal {
+    gap: var(--space-2) var(--space-3);
+  }
+
+  .refusal > .art {
+    width: 56px !important;
+    height: 56px !important;
+  }
+
+  .refusal__body {
+    display: contents;
+  }
+
+  .refusal__text {
+    grid-column: 1 / -1;
+  }
+
+  /* журнал на телефоне: событие и время — первой строкой, кто и статус — второй */
+  .journal__table tr {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 var(--space-3);
+  }
+
+  .journal__table td:nth-child(1),
+  .journal__table td:nth-child(6),
+  .journal__table td:nth-child(7) {
+    grid-column: 2;
+    color: var(--color-text-muted);
+    text-align: right;
+  }
+
+  .journal__table td:nth-child(2),
+  .journal__table td:nth-child(3),
+  .journal__table td:nth-child(4) {
+    grid-column: 1;
+  }
+
+  .journal__table tr > td:nth-child(3) {
+    grid-row: 1;
+  }
+
+  .journal__table tr > td:nth-child(2) {
+    grid-row: 2;
+  }
+
+  .journal__table td:nth-child(5) {
+    grid-column: 1 / -1;
+    margin-top: 2px;
+  }
+
+  .journal__tools > .segments {
+    display: flex;
+    flex-wrap: nowrap;
+    width: 100%;
+  }
+
+  .journal__tools > .segments > .segments__item {
+    flex: 1 1 auto;
+    padding-inline: 6px;
+  }
+
   .service-panel .service-panel__head {
     padding: 0 var(--space-4);
   }
@@ -2571,4 +2921,50 @@ p.notice {
     overflow: visible;
     height: auto;
   }
+}
+
+/* ======================= Сайт по ссылке: строка «учебный банк» и поля входа ======================= */
+
+.side > .site-line,
+.side__head > .site-line {
+  margin: calc(-1 * var(--space-2)) 0 0;
+  padding: 0 var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.app4 .mtop > .site-line {
+  margin: 0 0 2px;
+  font-size: var(--text-sm);
+}
+
+.login__box .login__field {
+  gap: 6px;
+}
+
+.login__box .login__field select,
+.login__box .login__field input {
+  min-height: 52px;
+  padding: 0 var(--space-4);
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: var(--radius-btn);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-size: var(--text-md);
+}
+
+.login__box .login__field select:focus-visible,
+.login__box .login__field input:focus-visible {
+  border-color: var(--color-accent);
+  outline: none;
+  box-shadow: 0 0 0 4px var(--color-accent-soft);
+}
+
+.login__box .login__staff {
+  color: var(--color-accent-text);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.login__box .login__staff:hover {
+  text-decoration: underline;
 }

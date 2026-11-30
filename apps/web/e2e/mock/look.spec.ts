@@ -333,3 +333,24 @@ test("паспорт платежа: у каждой строки есть от�
   const empty = await page.locator(".passport__row").evaluateAll((rows) => rows.filter((r) => !(r.querySelector("dd")?.textContent ?? "").trim()).map((r) => r.querySelector("dt")?.textContent));
   expect(empty).toEqual([]);
 });
+
+test("журнал запроса: имена операций не рвутся посередине, фильтр — одной строкой", async ({ page, baseURL }) => {
+  await login(page, baseURL);
+  await page.getByLabel("Сообщение помощнику").fill("Заплати Ковалёву 800 за аренду");
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await page.locator(".sign-card").first().waitFor();
+  await page.getByRole("button", { name: /Журнал/ }).last().click();
+  await page.locator(".journal__tool").first().waitFor();
+  const broken = await page.locator(".journal__tool").evaluateAll((cells) =>
+    cells
+      .filter((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return new Set(Array.from(range.getClientRects(), (r) => Math.round(r.top))).size > 1;
+      })
+      .map((el) => el.textContent),
+  );
+  expect(broken).toEqual([]);
+  const rows = await page.locator(".journal__tools .segments__item").evaluateAll((items) => new Set(items.map((el) => Math.round(el.getBoundingClientRect().top))).size);
+  expect(rows).toBe(1);
+});
