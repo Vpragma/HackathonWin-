@@ -90,7 +90,10 @@ export function TraceJournal({ traceId }: { traceId: string }) {
   // слова человека дословно — в журнале их нет, их отдаёт только его же разговор (круг 2, А-53)
   const said = useLoad(() => api.agent.turnWords(token, traceId), [api, token, traceId]);
   const words = said.status === "ready" ? said.value.text : "";
-  const briefOf = (e: JournalEvent) => (e.event === "user_message" && words ? words : plainLabels(stateWord(e.result_brief ?? "")));
+  // надиктованная реплика: рядом со словами остаётся пометка журнала «ввод голосом»
+  const spoken = tAgent("voice.journal");
+  const own = (e: JournalEvent) => (e.result_brief === spoken ? `${words} · ${spoken}` : words);
+  const briefOf = (e: JournalEvent) => (e.event === "user_message" && words ? own(e) : plainLabels(stateWord(e.result_brief ?? "")));
 
   // «Проверить целостность» (docs/15, раздел 3): вся цепочка отпечатков и сверка с якорями — одной строкой
   async function verify() {
@@ -170,7 +173,7 @@ export function TraceJournal({ traceId }: { traceId: string }) {
         ) : narrow && !raw ? (
           <ol className="journal__list">
             {shown(state.value).map((e) => {
-              const brief = e.event === "bank_response" && (e.result_brief ?? "ok") === "ok" ? "" : e.event === "user_message" && words ? words : humanBrief(briefOf(e));
+              const brief = e.event === "bank_response" && (e.result_brief ?? "ok") === "ok" ? "" : e.event === "user_message" && words ? own(e) : humanBrief(briefOf(e));
               return (
                 <li key={e.event_id} className="journal__item" data-actor={e.actor} data-event-status={e.status ?? "ok"}>
                   <p className="journal__line">
