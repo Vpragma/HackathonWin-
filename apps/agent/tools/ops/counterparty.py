@@ -322,6 +322,14 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
             by_role = [m for m in pick(by_role) if strength(own_role, m) == 3]
             if len(by_role) == 1:
                 guessed, role_word, matches, ev = own_role, own_role, by_role, ev_role
+        if len(matches) == 1 and " " in query.strip():
+            # «строй древ» из распознавания речи: поиск банка находит одного, а рядом двойник — показываем и его
+            from apps.agent.core import payees
+
+            one, said = matches[0].counterparty, payees.spoken(query).replace(" ", "")
+            if said == "".join(payees.core(one)):
+                near = [c for c in await ctx.gw.directory() if c.id != one.id and "".join(payees.core(c)).startswith(said)]
+                matches = matches + [CounterpartyMatch(counterparty=c, score=0.9, matched_by="name") for c in near]
         if len(matches) != 1:
             # модель передала не то слово («садик» вместо «Росток») или из похожих не выбрать: имя — в реплике
             named = await named_in_message(ctx)
