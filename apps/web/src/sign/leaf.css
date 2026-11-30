@@ -211,9 +211,9 @@
 .leaf .lf-codeline .p7-flag { bottom: 10px; }
 .leaf .code-cells { display: block; position: relative; }
 .leaf .code-cells__input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; font-size: 34px; color: transparent; caret-color: transparent; background: none; cursor: text; }
-.leaf .code-cells__row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 7px; }
+.leaf .code-cells__row { display: flex; gap: 5px; }
 .leaf .code-entry { scroll-margin-bottom: 8px; }
-.leaf .code-cells__cell { height: 56px; border-bottom: 2px solid var(--p7-text); font: 500 34px/52px var(--font-sans); text-align: center; color: var(--p7-ink); }
+.leaf .code-cells__cell { flex: 1 1 0; min-width: 0; height: 56px; border-bottom: 2px solid var(--p7-text); font: 500 34px/52px var(--font-sans); text-align: center; color: var(--p7-ink); }
 .leaf .code-cells__cell:nth-child(4) { margin-left: 8px; }
 .leaf .code-cells__cell[data-next] { border-color: var(--p7-ink); box-shadow: 0 2px 0 var(--p7-ink); }
 .leaf .code-cells:has(.code-cells__input:focus) .code-cells__cell[data-next]::before { content: ""; display: block; width: 2px; height: 30px; margin: 13px auto 0; background: var(--p7-ink); animation: p7-blink 1.1s steps(2, jump-none) infinite; }
@@ -571,4 +571,10 @@
   :root[data-keyboard="true"] .app4:has(.code-entry) > .phone :is(.phone__sender, .phone__hint, .phone__time) { display: none; }
   :root[data-keyboard="true"] .app4:has(.code-entry) > .phone .phone__text { margin: 0; font-size: 0; line-height: 1; }
   :root[data-keyboard="true"] .app4:has(.code-entry) > .phone .phone__code { font-size: 1.25rem; }
+}
+@media (max-width: 1023px) {
+  /* дата стоит на месте знака в сетке шапки: знак под цифры не заходит — он у строки «Исполнит банк» */
+  .sign-card.leaf:not(.sign-card--done) .p7-net__thick { display: none; }
+  .sign-card.leaf:not(.sign-card--done) .fraud-stop__paper .p7-amount__n { --fs: min(44px, calc((100cqi - 44px) / var(--k))); }
+  .sign-card.leaf:not(.sign-card--done) .fraud-stop__paper .p7-amount { padding: 0 0 4px; }
 }

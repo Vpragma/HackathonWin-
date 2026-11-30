@@ -276,7 +276,8 @@ test("код из SMS: шесть ячеек с просветом между т
   await expect(autograph.locator(".autograph__stroke")).toHaveAttribute("data-draw", "true");
   await expect(autograph).toContainText("ИП Кравченко");
   await expect(page.locator(".askbar")).toBeVisible();
-  await expect(page.locator(".sign-card--done")).toContainText("Исполнен", { timeout: 20_000 });
+  // «Исполнен» стоит в пути документа и до исполнения — ждём сам итог
+  await expect(page.locator('.sign-card--done[data-doc-status="EXECUTED"]')).toContainText("Исполнен", { timeout: 20_000 });
   await page.getByRole("link", { name: "Паспорт платежа" }).first().click();
   await expect(page.locator(".passport .stamp")).toContainText(/Исполнен/i);
   await expect(page.locator(".passport .autograph__stroke")).toBeVisible();
