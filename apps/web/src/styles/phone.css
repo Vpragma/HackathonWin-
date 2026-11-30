@@ -225,15 +225,16 @@
     min-height: 52px;
   }
 
-  .composer__attach,
-  .composer__send {
+  .app4 .composer .composer__box > .composer__attach,
+  .app4 .composer .composer__box > .composer__send {
     width: 44px;
+    min-width: 44px;
     height: 44px;
   }
 
   /* в поле теперь микрофон: четыре кнопки сжали бы подсказку в две строки. Снять счёт можно из скрепки (выбор файла
      предлагает камеру) и строкой «Оплатить счёт по фото» на главной */
-  .composer__box:has(> .voice-button) > .composer__attach--camera {
+  .app4 .composer .composer__box:has(> .voice-button) > .composer__attach--camera {
     display: none;
   }
 
