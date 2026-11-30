@@ -117,6 +117,41 @@ def test_show_takes_kinds_from_the_bank_model() -> None:
     assert "--arg direction=" in err.value.problems[0]
 
 
+@pytest.mark.security
+async def test_people_reach_the_model_only_as_labels(monkeypatch) -> None:
+    """Обработчик чтения из заготовки: имя сотрудника модель видит меткой, человек — как есть."""
+    from apps.agent.gateway.demo_data import MAIN, build_demo_bank
+    from apps.agent.gateway.journaled import JournaledGateway
+    from apps.agent.gateway.money import MemoryGatewayMoney
+    from apps.agent.gateway.wave2 import extend_memory_bank
+    from apps.agent.obs.journal import Journal, TraceLog
+    from apps.agent.privacy.labeler import Labeler
+    from apps.agent.tools.context import FactBook, OpContext, SessionView
+    from apps.common.clock import FixedClock
+    from apps.common.settings import load_settings
+
+    staff = spec()
+    op.validate(staff, ROOT)
+    assert staff.private["name"] == "person"
+    tree, _ = op.plan_create(staff, ROOT)
+    scope: dict = {"__name__": "apps.agent.tools.ops.list_my_staff"}
+    exec(compile(tree.read(staff.op_file), staff.op_file, "exec"), scope)  # noqa: S102 — свой же шаблон
+    monkeypatch.setattr(scope["texts"], "t", lambda key, **v: f"{key} {v}")
+    monkeypatch.setattr(scope["texts"], "label", lambda key, **v: key)
+
+    clock = FixedClock("2026-11-25T10:00:00+03:00")
+    bank = extend_memory_bank(build_demo_bank(clock))
+    labeler = Labeler()
+    log = TraceLog(Journal(clock=clock), trace_id="tr", session_id="ses", user="user", turn=1, labeler=labeler)
+    gw = JournaledGateway(MemoryGatewayMoney(bank, bank.login(MAIN).access_token), log, backoff_s=(0,))
+    ctx = OpContext(gw=gw, log=log, labeler=labeler, clock=clock, settings=load_settings(), facts=FactBook(),
+                    session=SessionView(), step_id="s1", session_id="ses", turn=1, trace_id="tr")  # fmt: skip
+    result = await scope["list_my_staff"](ctx, scope["ListMyStaffInput"]())
+    people = [e.name for e in await gw.list_employees()]
+    assert people and all(any(name in line for line in [*result.summary_lines, *result.view.more_text]) for name in people)
+    assert not any(name in json.dumps(result.data_for_model, ensure_ascii=False) for name in people)
+
+
 # --- правки общих файлов обратимы ---------------------------------------------------------------------------
 def test_shared_edits_are_undone_exactly() -> None:
     init = (ROOT / op.OPS_INIT).read_text(encoding="utf-8")

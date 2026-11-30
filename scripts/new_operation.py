@@ -129,6 +129,7 @@ class Spec:
     brief: str = ""
     mcp: str = ""
     shown_kinds: dict[str, str] = field(default_factory=dict)  # поле → money, rate, date, count, status, text
+    private: dict[str, str] = field(default_factory=dict)  # поле → какие личные данные: person, counterparty, iban, unp
     many: bool = True
     confirm: str = ""
 
@@ -326,6 +327,20 @@ def inspect_method(spec: Spec) -> None:
         raise SpecError(problems)
     for name, _ in spec.show:
         spec.shown_kinds[name] = kind_of(model, name)
+        spec.private[name] = private_of(model, name)
+
+
+def private_of(model: Any, name: str) -> str:
+    """Какие это личные данные: человек, компания, счёт, УНП. Не личные — пустая строка."""
+    if "iban" in name:
+        return "iban"
+    if name == "unp" or name.endswith("_unp"):
+        return "unp"
+    if name in ("counterparty_name", "payee_name", "recipient_name"):
+        return "counterparty"
+    if name in ("name", "full_name", "short_name", "holder"):
+        return "counterparty" if model.__name__ == "Counterparty" else "person"
+    return ""
 
 
 def kind_of(model: Any, name: str) -> str:
@@ -600,8 +615,9 @@ from apps.common.operations import RiskClass
 
 NAME = "@@NAME@@"
 MAX_ROWS = 12
-# Что показать: (поле ответа банка, вид). Подписи — texts/agent.ru.json, fact_labels, ключи <имя операции>__<поле>.
-SHOW: tuple[tuple[str, str], ...] = (
+# Что показать: (поле ответа банка, вид, какие это личные данные). Личное модель и журнал видят только метками.
+# Подписи — texts/agent.ru.json, fact_labels, ключи <имя операции>__<поле>.
+SHOW: tuple[tuple[str, str, str], ...] = (
 @@SHOW@@
 )
 
@@ -610,7 +626,9 @@ class @@MODEL@@(OpInput):
 @@INPUT@@
 
 
-def shown(ctx: OpContext, row: Any, field: str, kind: str, event: str | None) -> tuple[str, str | None]:
+def shown(
+    ctx: OpContext, row: Any, field: str, kind: str, private: str, event: str | None
+) -> tuple[str, str | None]:
     """Значение поля словами и номер факта: число и дата в ответе всегда ссылаются на ответ банка."""
     value = getattr(row, field, None)
     if value is None:
@@ -625,6 +643,8 @@ def shown(ctx: OpContext, row: Any, field: str, kind: str, event: str | None) ->
     if kind == "count":
         return str(value), ctx.facts.count(label, int(value), step=ctx.step_id, event=event).id
     raw = str(getattr(value, "value", value))
+    if private and raw:
+        ctx.labeler.label(private, raw)
     if kind == "rate":
         text = format(Decimal(raw), "f").replace(".", ",")
     elif kind == "status":
@@ -649,8 +669,8 @@ async def @@NAME@@(ctx: OpContext, args: @@MODEL@@) -> OpResult:
     data: list[dict[str, str]] = []
     for row in rows[:MAX_ROWS]:
         values: dict[str, str] = {}
-        for field, kind in SHOW:
-            values[field], fact_id = shown(ctx, row, field, kind, event)
+        for field, kind, private in SHOW:
+            values[field], fact_id = shown(ctx, row, field, kind, private, event)
             if fact_id is not None:
                 table.append(fact_id)
         lines.append(texts.t(f"operations.{NAME}.line", **values))
@@ -1217,7 +1237,9 @@ def render_read(spec: Spec) -> str:
         READS=spec.reads,
         MORE_IMPORTS="",
         MONEY_IMPORTS="Currency, " if needs_account else "",
-        SHOW="\n".join(f"    ({py_str(n)}, {py_str(spec.shown_kinds[n])})," for n, _ in spec.show),
+        SHOW="\n".join(
+            f"    ({py_str(n)}, {py_str(spec.shown_kinds[n])}, {py_str(spec.private.get(n, ''))})," for n, _ in spec.show
+        ),
         INPUT="\n".join(inputs) or "    pass",
         BODY="\n".join(body),
         WORDS_DOC=words_doc,
