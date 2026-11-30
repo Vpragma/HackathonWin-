@@ -392,8 +392,10 @@ test("экраны не спорят друг с другом: двойная о
   await expect(sheet.locator(".model-view__pair")).toContainText("Заплати [КОНТРАГЕНТ_1] 800 за аренду");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Журнал запроса" }).last().click();
-  await expect(sheet).toContainText("[КОНТРАГЕНТ_1]");
-  await expect(sheet).not.toContainText("Ковал");
+  // журнал клиента: его реплика — дословно, в остальных записях вместо имени обычное слово, меток модели нет (круг 2, А-53); метки — выше, в «Что видел»
+  await expect(sheet).toContainText("получатель");
+  await expect(sheet).not.toContainText("[КОНТРАГЕНТ_");
+  await expect(sheet.locator(".journal__sub").filter({ hasText: "Ковал" })).toHaveCount(1);
   // время событий идёт, а не стоит на месте
   const times = await sheet.locator(".journal__line > time").allTextContents();
   expect(new Set(times).size).toBeGreaterThan(times.length / 2);
