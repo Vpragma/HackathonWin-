@@ -37,6 +37,7 @@ from apps.agent.core import (
     dialog,
     expected,
     intent,
+    missing,
     money_words,
     papers,
     payees,
@@ -400,6 +401,11 @@ class Run:
     summary_blocks: list[list[str]] = field(default_factory=list)
     summary_block_ops: list[str] = field(default_factory=list)  # чья операция дала каждый блок итога
     read_lines: dict[str, list[str]] = field(default_factory=dict)  # строки чтений хода: вопрос рядом с документом (second.py)
+    aside: str = ""  # отмена, попрошенная рядом с другим делом: о ней — вопросом после него
+    said_whole: str = ""  # реплика целиком, когда код разобрал её на два дела
+    ended: bool = False  # ответ уже дан: «а если отменить, что будет?», «отмени 158 и подпиши 157»
+    after_question: Clarification | None = None  # вопрос, который идёт следом за ответом
+    after_lines: list[str] = field(default_factory=list)  # строки следом за ответом
     suspended: PendingClarification | None = None  # вопрос, посреди которого человек спросил о другом
     old_doc: Document | None = None  # прежний документ, который поправка заменяет новым
     replaced: Document | None = None  # прежний документ, который заменяет новый (apps/agent/core/again.py)
@@ -625,7 +631,7 @@ class Orchestrator:
             return
         event_id, ts = run.user_event
         run.user_event = None
-        text = run.message
+        text = run.said_whole or run.message  # разобранная на два дела реплика в журнале — целиком
         if run.refusal is not None and not run.names_known:
             # отказ до обращения к банку: имён код ещё не знает — в журнал слова с большой буквы идут без имени (I-5)
             text = intent.hide_names(run.session.labeler.mask_text(text))
@@ -641,8 +647,65 @@ class Orchestrator:
     async def _run(self, run: Run) -> None:
         try:
             await self._run_inner(run)
+            await self._aside_cancel(run)
         finally:
             self._log_user_message(run)
+
+    async def _aside_cancel(self, run: Run) -> None:
+        """«распечатай № 58; отмени 166», «отмени 158 и заплати Ковалёву 300»: второе дело сделано обычным путём, а отмена —
+        вопросом с кнопкой. Код не отменяет молча то, что попросили рядом с другим делом."""
+        words = run.aside
+        if not words or run.clarification is not None:
+            return  # другое дело само ждёт ответа: отмена спросится после него (PendingClarification.rest)
+        run.aside = ""
+        kept = (run.error, run.refusal, run.summary_lines, run.summary_blocks, run.summary_block_ops, run.summary_key, run.layout, run.keep_template)
+        run.error = run.refusal = None
+        run.summary_lines, run.summary_blocks, run.summary_block_ops = [], [], []
+        run.message = run.view.message = words
+        run.view.resolved, run.view.refused, run.view.offered, run.view.ask_cancel = {}, None, [], "aside"
+        run.allowed_drafts = {"cancel_document"}
+        try:
+            await self._execute(run, [ToolCall(id=f"aside_{run.turn}", name="cancel_document", arguments={})])
+        except StepLimit:
+            pass
+        asked, lines = run.clarification, list(run.summary_lines)
+        run.clarification = run.clarify_call = None
+        run.error, run.refusal, run.summary_lines, run.summary_blocks, run.summary_block_ops, run.summary_key, run.layout, run.keep_template = kept
+        run.after_question, run.after_lines = asked, lines
+
+    async def _cancel_question(self, run: Run) -> bool:
+        """Вопрос об отмене — не приказ. «а его ещё можно отменить?» — спросить кнопкой; «а если отменить, что будет?» —
+        объяснить; отмена рядом с другим делом — сначала другое дело. True — ход понят целиком."""
+        text = run.raw_message or run.message
+        if not text or run.request.option_id or run.direct is not None or run.view.attachment is not None or not undo.ASKS_RE.search(intent.spoken(text)):
+            return False
+        if intent.precheck(text).refusal is not None:
+            return False
+        if undo.what_if(text):
+            run.session.pending = None
+            run.summary_lines, run.summary_key, run.keep_template, run.ended = [texts.t("clarify.cancel.what_if")], "answer", True, True
+            return True
+        mine, other = undo.deeds(text)
+        ask = run.session.last_ask
+        fresh = ask is not None and run.turn - ask.turn == 1 and not undo.numbered(mine)
+        if fresh and undo.only_asks(other) and undo.refuses(mine, fresh=True):
+            other = ""  # «а сколько там процентов? убери её» сразу после карточки — отказ от неё, вопрос внутри не мешает
+        if other and undo.orders(mine) and not undo.asks_if(mine) and (change.about(other) or self._correction(run) is None):
+            run.said_whole = run.message
+            run.aside = mine
+            run.message = run.raw_message = run.view.message = other
+            run.view.human_messages[-1:] = [other]
+            if re.search(r"(?<![а-я])(?:подпиш|подпис|падпиш)", intent.spoken(other)):
+                run.session.pending = None
+                await self._sign_state(run, "no_sign_without_human")
+                self._refuse(run, "no_sign_without_human", None)  # «отмени 158 и подпиши 157»: подписывает только человек
+                run.ended = True
+                return True
+            return False
+        if not undo.asks_if(text):
+            return False
+        run.view.ask_cancel = "if"
+        return self._cancel_by_code(run)
 
     async def _run_inner(self, run: Run) -> None:
         from apps.agent.feedback import asks_human, error_button, only_human
@@ -705,6 +768,9 @@ class Orchestrator:
             answered = took is True
             if took is None and session.pending is not None and session.pending.allowed_drafts and not intent.denies_payment(run.message):
                 run.suspended = session.pending  # чужой вопрос посреди дела: ответим и вернёмся к делу
+        answered = answered or await self._cancel_question(run)
+        if run.ended:
+            return
         answered = answered or await self._refuses_card(run)
         if not answered:
             session.pending = None
@@ -804,6 +870,8 @@ class Orchestrator:
                     return
             elif run.allowed_drafts <= {"create_payment_draft"} and undo.numbered(run.message) and await self._known_number(run):
                 run.allowed_drafts = {"cancel_document"}  # «убери 157, 158»: номера документов, слова «платёж» нет
+            elif "cancel_document" not in run.allowed_drafts and undo.numbered(undo.deeds(run.message)[0]) and await self._known_number(run):
+                run.allowed_drafts = run.allowed_drafts | {"cancel_document"}  # «убери 158 и покажи остаток»
             elif "cancel_document" in run.allowed_drafts and undo.only_cancel(run.message):
                 run.allowed_drafts = {"cancel_document"}  # «отмени 158 и депозит»: депозит — то, что отменяют
             if run.allowed_drafts and intent.taken_back_request(run.message):
@@ -862,6 +930,9 @@ class Orchestrator:
                         input={"correction": {k: str(v) for k, v in fix.items()}},
                         result_brief="поправка подготовленного документа",
                     )
+            if await missing.fill(self, run):
+                self._log_user_message(run)
+                return
             if not run.code_calls and run.resume_call is None and (two := await second.pair(self, run)):
                 run.code_calls = two
                 run.allowed_drafts |= {c.name for c in two}
@@ -999,7 +1070,7 @@ class Orchestrator:
             run.error = explain_agent_error(AgentErrorCode.BAD_REQUEST.value)
             return False
         action = option.payload.get("action")
-        if action in ("call", "fix", "keep", "leave"):
+        if action in ("call", "fix", "keep", "leave", "kept"):
             return await self._resume_action(run, pending, option)
         if action == "cancel":
             run.session.pending = None
@@ -1125,6 +1196,9 @@ class Orchestrator:
         run.view.message = run.message
         run.root_message = pending.root or pending.message
         run.log.emit("clarification", "user", input={"option_id": option.id}, result_brief=option.label)
+        if action == "kept":
+            run.summary_lines, run.summary_key, run.keep_template = [texts.t("clarify.cancel.kept")], "answer", True
+            return False
         if action == "leave":
             run.summary_lines = [texts.t("again.left", number=str(option.payload.get("document_number") or ""))]
             run.summary_key = "answer"
@@ -1178,6 +1252,7 @@ class Orchestrator:
         resolved = {**pending.resolved, **{k: v for k, v in payload.items() if k != "answer"}}
         run.view.resolved = resolved
         pending.resolved = resolved
+        run.aside = pending.rest
         run.allowed_drafts = set(pending.allowed_drafts)
         run.rounds = pending.rounds
         run.prev_question = pending.question
@@ -1294,6 +1369,9 @@ class Orchestrator:
 
     async def _pending_answer(self, run: Run, pending: PendingClarification) -> bool | None:
         """Реплика в ответ на вопрос помощника: правка документа, вариант словами, свободный ответ. False — ход закончен."""
+        if change.about(run.message):
+            run.session.pending = None  # «Изменить» на карточке снимает висящий вопрос: правится ровно этот документ
+            return None
         changed = await change.answer(self, run, pending)
         if changed is not None:
             if not changed:
@@ -1311,6 +1389,15 @@ class Orchestrator:
             run.session.pending = None
             if calls := await self._correction_calls(run, fix):
                 run.code_calls, run.allowed_drafts = calls, {c.name for c in calls}
+                return True
+        if pending.operation == "create_counterparty" and (got := missing.payee_answer(run, pending)) is not None:
+            return got  # недостающие реквизиты нового получателя
+        op = self.registry.get(pending.operation)
+        if pending.topic == "reference" and op is not None and op.risk is RiskClass.READ and "number" in op.input_model.model_fields:
+            number = missing.number_answer(run.message)
+            if number and not any(re.search(rf"№\s*{number}(?!\d)", o.label) for o in pending.options):
+                self._apply_answer(run, pending, {}, run.message)  # «156» на «какой платёж выгрузить?» — номер, хотя его не было среди вариантов
+                run.resume_call = ToolCall(id=f"code_{run.turn}", name=pending.operation, arguments={"number": number})
                 return True
         picked = again.reply(run.message, pending) or batch_file.plain_answer(run.message, pending)
         picked = picked or intent.match_option(run.message, [(o.id, o.label) for o in pending.options])
@@ -3865,6 +3952,7 @@ class Orchestrator:
                 rounds=rounds,
                 root=run.root_message or run.message,
                 qa=list(run.qa),
+                rest=run.aside,
                 call_args=(
                     dict(run.clarify_call.arguments)
                     if run.clarify_call is not None and run.clarify_call.name == run.clarification.operation
@@ -3899,6 +3987,17 @@ class Orchestrator:
             run.session.pending = None
         if kind == "answer" and run.extra_options:
             options = run.extra_options
+        if run.after_lines and kind != "clarification":
+            summary = "\n".join((summary, *run.after_lines))
+        if run.after_question is not None and kind != "clarification":
+            # «Вы ещё просили отменить № 166 — отменить?»: вопрос следом за ответом на первое дело
+            asked = run.after_question
+            summary, options = "\n".join((summary, asked.question)), list(asked.options)
+            run.session.pending = PendingClarification(
+                trace_id=run.trace_id, message=run.message, operation=asked.operation, topic=asked.topic, options=options,
+                allowed_drafts={"cancel_document"}, resolved={}, question=asked.question, base=asked.question, reason=asked.reason or "",
+                rounds=1, root=run.message, qa=[], call_args={},
+            )  # fmt: skip
         if kind == "answer" and self._back_to(run):
             # «а какой курс доллара?» посреди дела: ответили — и прежний вопрос снова ждёт ответа
             old = run.suspended

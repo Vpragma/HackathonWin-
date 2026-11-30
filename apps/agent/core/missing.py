@@ -1,0 +1,184 @@
+"""Просьба понятна, а одного поля не хватает: один вопрос с вариантами вместо «не нашёл» и «не понял» (карта покрытия, «ответ на
+вопрос»): счёт без покупателя, платёж ISO без номера, новый получатель без счёта, регулярный платёж без получателя или суммы, «все
+деньги Савицкому» без глагола.
+
+Вопрос задаёт операция или код — по словам человека; названное уже сейчас не теряется. Получатель прошлых дел молча не берётся.
+"""
+
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи
+
+from __future__ import annotations
+
+import re
+from typing import TYPE_CHECKING, Any
+
+from apps.agent import texts
+from apps.agent.core import expected, intent, payees, purposes, wishes
+from apps.agent.core.references import spoken
+from apps.agent.llm.base import ToolCall
+from apps.agent.tools.context import Clarification
+from apps.agent.tools.ops.cancel_target import option
+from apps.agent.tools.ops.payment import ALL_MONEY_RE
+from apps.common.bank import BankError
+
+if TYPE_CHECKING:
+    from apps.agent.core.orchestrator import Orchestrator, Run
+
+ISO_OPTIONS = 4
+IBAN_RE = re.compile(r"(?<![A-Z0-9])BY\d{2}(?:\s?[A-Z0-9]{4}){6}(?![A-Z0-9])")
+UNP_RE = re.compile(r"(?<!\d)\d{9}(?!\d)")
+FORM_NAME_RE = re.compile(r"(?<![А-ЯЁа-яё])(?P<name>(?:ООО|ОАО|ЗАО|ОДО|ЧУП|ЧТУП|УП|ИП|ЧУО|КФХ)\s+(?:[«\"„][^»\"“]{2,80}[»\"“]|[А-ЯЁ][\w.-]+(?:\s+[А-ЯЁ][\w.-]*){0,3}))")
+QUOTED_RE = re.compile(r"[«\"„](?P<name>[^»\"“]{2,80})[»\"“]")
+
+
+async def fill(orch: Orchestrator, run: Run) -> bool:
+    """True — вопрос задан, ход закончен. False — обычный путь (возможно, с готовым вызовом, который спросит сам)."""
+    if run.code_calls or run.resume_call is not None or run.qa or run.view.attachment is not None or run.reference_span is not None:
+        return False
+    if await _all_money(run):
+        return False
+    name = expected.wanted(run) if "?" not in run.message else None
+    if name not in ("issue_invoice", "schedule_payment") or await _named(run) and name == "issue_invoice":
+        return False
+    amounts = [a for a in intent.user_amounts(run.message) if a > 0]
+    amount = {"amount": f"{amounts[0]:.2f}"} if len(amounts) == 1 else {}
+    if name == "issue_invoice":
+        if not re.search(r"(?<![а-я])(?:выстав|выпиш|сдела|зраби|создай|оформ)", spoken(run.message)):
+            return False
+        what = purposes.goods(run.message, "") or purposes.from_words([run.message])
+        return _call(run, name, {"action": "issue", **amount, **({"description": what[:200]} if what else {})})
+    if await expected.schedule(run) is not None:
+        return False  # понятно всё: вызов соберёт код без вопросов
+    text = expected.words(run)
+    day = expected.month_day(text)
+    if day is None:
+        return False
+    cps = await _named(run)
+    if len(cps) > 1:
+        return False
+    sums = [a for a in intent.user_amounts(expected.DAY_RE.sub(" ", spoken(text))) if a > 0]
+    what = purposes.from_words([text], cps[0].name if cps else "")
+    args = {"action": "create", "day": day, **({"amount": f"{sums[0]:.2f}"} if len(sums) == 1 else {}), **({"purpose": expected.purpose_text(what)[:210]} if what else {})}
+    if cps:
+        run.session.labeler.register_counterparty(cps[0].name, cps[0].unp, cps[0].iban)
+        args["counterparty_id"] = cps[0].id
+    return _call(run, name, args)
+
+
+async def _named(run: Run) -> list[Any]:
+    try:
+        return payees.distinct(payees.mentions(run.message, await payees.book(run)))
+    except BankError:
+        return []
+
+
+def _call(run: Run, name: str, args: dict[str, Any]) -> bool:
+    run.view.last_counterparty_id = None if "counterparty_id" not in args else run.view.last_counterparty_id
+    run.allowed_drafts = {name}
+    run.resume_call = ToolCall(id=f"code_{run.turn}", name=name, arguments=args)
+    return False
+
+
+async def _all_money(run: Run) -> bool:
+    """«все деньги савицкому олегу»: глагола нет, а просьба ясна — платёж на весь остаток своих денег."""
+    low = spoken(run.message)
+    if run.allowed_drafts or "?" in run.message or not ALL_MONEY_RE.search(low) or intent.user_amounts(run.message):
+        return False
+    if wishes.QUESTION_RE.search(low) or wishes.READ_RE.search(low) or wishes.PAST_RE.search(low) or len(low.split()) > 12:
+        return False
+    try:
+        book = await payees.book(run)
+    except BankError:
+        return False
+    found = [m for m in payees.mentions(run.message, book) if payees.sure(run.message, m)]
+    cps = payees.distinct(found)
+    if len(cps) != 1:
+        return False
+    run.session.labeler.register_counterparty(cps[0].name, cps[0].unp, cps[0].iban)
+    run.allowed_drafts = {"create_payment_draft"}
+    run.resume_call = ToolCall(id=f"code_{run.turn}", name="create_payment_draft", arguments={"counterparty_id": cps[0].id})
+    return True
+
+
+# --- платёж в международном формате: какой ------------------------------------------------------------------------------------
+async def which_payment(run: Run, operation: str, question: str) -> bool:
+    """«Выгрузи платёж в формате ISO 20022», а какой — не сказано: последние платежи на выбор."""
+    try:
+        docs = await run.gw.list_documents(limit=100)
+    except BankError:
+        docs = []
+    rows = sorted((d for d in docs if d.type == "payment_order" and d.status.value != "CANCELLED"), key=lambda d: d.created_at, reverse=True)[:ISO_OPTIONS]
+    for d in rows:
+        run.facts.text(texts.label("doc_number"), d.number, step=None, event=run.gw.last_event_id)
+        if d.amount is not None:
+            run.facts.money(texts.label("doc_amount"), d.amount, d.currency, step=None, event=run.gw.last_event_id)
+        if d.payee is not None:
+            run.session.labeler.register_counterparty(d.payee.name, d.payee.unp, d.payee.iban)
+    run.allowed_drafts = set()
+    run.clarification = Clarification(
+        topic="reference", question=question, reason=texts.t("missing.which_why"), options=[option(d, n) for n, d in enumerate(rows, start=1)], operation=operation,
+    )  # fmt: skip
+    run.clarify_call = ToolCall(id=f"ask_{run.turn}", name=operation, arguments={})
+    return True
+
+
+def number_answer(text: str) -> str:
+    """Ответ — один номер документа: «156», «№ 156», «платёж 156»."""
+    m = re.fullmatch(r"(?:(?:№|no|номер\w*|документ\w*|плат[её]ж\w*|инструкци\w*)\s*)*(\d{2,10})[\s.!]*", spoken(text).strip())
+    return m.group(1) if m else ""
+
+
+# --- новый получатель: чего не хватает ------------------------------------------------------------------------------------------
+def parts(text: str) -> dict[str, str]:
+    """Что из реквизитов названо: название, УНП, счёт."""
+    iban = IBAN_RE.search(text.upper())
+    rest = text[: iban.start()] + " " + text[iban.end() :] if iban else text
+    unp = UNP_RE.search(rest)
+    name = FORM_NAME_RE.search(rest) or QUOTED_RE.search(rest)
+    out = {"iban": re.sub(r"\s", "", iban.group(0)) if iban else "", "unp": unp.group(0) if unp else "", "name": name.group("name").strip() if name else ""}
+    if out["name"].startswith("ИП "):
+        out["kind"] = "individual_entrepreneur"
+    return {k: v for k, v in out.items() if v}
+
+
+def new_payee(run: Run, text: str) -> bool:
+    """«Добавь нового получателя ООО „Ромашка-Плюс“, УНП …», а счёта нет: названное запомнили, не хватает — спросили."""
+    known = parts(text)
+    run.allowed_drafts = {"create_counterparty"}
+    run.resume_call = None
+    run.clarification = _ask_payee(run, known)
+    return True
+
+
+def _ask_payee(run: Run, known: dict[str, str]) -> Clarification:
+    need = [texts.t(f"missing.payee_{k}") for k in ("name", "unp", "iban") if not known.get(k)]
+    if known.get("unp"):
+        run.facts.text(texts.t("plain.unp_label"), known["unp"], step=None, event=None, source="user")
+    key = "payee_named" if known.get("name") else "payee"
+    run.clarify_call = ToolCall(id=f"ask_{run.turn}", name="create_counterparty", arguments=dict(known))
+    return Clarification(
+        topic="other", question=texts.t(f"missing.{key}", name=known.get("name", ""), fields=", ".join(need)), reason=texts.t("missing.payee_why"),
+        options=[], operation="create_counterparty",
+    )  # fmt: skip
+
+
+def payee_answer(run: Run, pending: Any) -> bool | None:
+    """Ответ с недостающими реквизитами. True — всё есть, вызов готов; False — спросили остальное; None — реквизитов в ответе нет."""
+    text = run.raw_message or run.message
+    said = parts(text)
+    known = {k: str(v) for k, v in (pending.call_args or {}).items() if v}
+    if not said and not known.get("name") and known and re.fullmatch(r"[А-ЯЁA-Z][\w\s.«»\"-]{2,80}", text.strip()) and "?" not in text:
+        said = {"name": text.strip(" .")}
+    if not said:
+        return None
+    merged = {**known, **said}
+    run.allowed_drafts = {"create_counterparty"}
+    run.root_message = pending.root or pending.message
+    if merged.get("name") and merged.get("iban") and merged.get("unp"):
+        run.session.pending = None
+        run.resume_call = ToolCall(id=f"code_{run.turn}", name="create_counterparty", arguments=merged)
+        return True
+    run.message = run.view.message = pending.message
+    run.rounds = pending.rounds
+    run.clarification = _ask_payee(run, merged)
+    return False

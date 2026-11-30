@@ -179,7 +179,7 @@ def test_payee_without_waiting_documents_is_not_replaced_by_another(guest):
     before = guest.cancelled()
     a = guest.send("отмени платёж ковалёву" if guest.name == "a" else "отмени платёж лапа-фарм")
     asks(a, guest, before)
-    assert "Среди неподписанных нет" in a["summary"]
+    assert "неподписанных документов нет" in a["summary"]
 
 
 def test_number_said_directly_gets_an_honest_answer(guest):
@@ -357,10 +357,14 @@ def test_two_kinds_at_once(guest):
 
 
 def test_another_request_next_to_the_cancel_is_not_its_target(guest):
+    """Другое дело сделано, отмена — вопросом: её цель — только названное в отмене."""
     (n1, _, _), (n2, p2, _) = both_of(guest)
     before = guest.cancelled()
-    guest.send(f"отмени {n1} и заплати {p2.lower()} 300 за аренду")
-    assert guest.cancelled() - before == {n1}
+    done = guest.send(f"отмени {n1} и заплати {p2.lower()} 300 за аренду")
+    assert guest.cancelled() == before
+    if f"отменить № {n1} — отменить?" in done["summary"]:
+        guest.send("да")
+        assert guest.cancelled() - before == {n1}
 
 
 # --- отказ от карточки обычными словами (п. 41) ----------------------------------------------------------------------------------------
@@ -426,12 +430,13 @@ def test_cancelled_document_is_not_ready_to_be_signed(guest):
 
 
 def test_one_answer_does_not_say_cancelled_and_draft_about_the_same_document(guest):
-    """Модель прочитала список до отмены: в одном ответе документ был и «отменён», и «Черновик»."""
+    """Список рядом с отменой: в одном ответе документ не бывает и «отменён», и «Черновик» — отмена спрашивается после списка."""
     (n1, _, _), (n2, _, _) = both_of(guest)
+    before = guest.cancelled()
     guest.model.script = [ToolCall(id="m1", name="get_document_status", arguments={"only_unsigned": True}), ToolCall(id="m2", name="cancel_document", arguments={"number": n1})]
     done = guest.send(f"слушай, отмени-ка {n1} и {n2}, они не нужны, да и скажи что там ещё ждёт")
     guest.model.script = []
-    assert "Черновик»" not in done["summary"], done["summary"]
+    assert guest.cancelled() == before and "отменён" not in done["summary"] and n1 in done["summary"], done["summary"]
 
 
 @pytest.mark.security
@@ -440,7 +445,7 @@ def test_model_calling_twice_is_not_an_error(guest):
     (n1, _, _), (n2, _, _) = both_of(guest)
     before = guest.cancelled()
     guest.model.script = [ToolCall(id="m1", name="cancel_document", arguments={"number": n1}), ToolCall(id="m2", name="cancel_document", arguments={"number": n2})]
-    done = guest.send(f"{n1} и {n2} отмени и скажи сколько на счёте")
+    done = guest.send(f"{n1} и {n2} отмени, пожалуйста")
     guest.model.script = []
     assert guest.cancelled() - before == {n1, n2} and done["error"] is None, (done["kind"], done["summary"])
 
