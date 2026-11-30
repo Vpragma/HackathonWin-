@@ -90,7 +90,7 @@ def site(tmp_path_factory):
     env = hw.base_env({
         "HW_PORT_BASE": str(base), "PORT": str(base + 5), "HW_DATA_DIR": str(tmp_path_factory.mktemp("data")), "HW_PUBLIC": "1",
         "HW_PROFILE": "public", "AGENT_LLM_PROVIDER": "stub", "AGENT_CLAUDE_API_KEY": "", "HW_TELEGRAM_TOKEN": "", "HW_TELEGRAM_BOT": "0",
-        "HW_PUBLIC_GUEST_LOGINS_PER_HOUR": "200", "HW_WEB_URL": f"http://127.0.0.1:{base + 5}", "HW_STAND": "1", **passwords, **dist,
+        "HW_PUBLIC_GUEST_LOGINS_PER_HOUR": "200", "HW_GUESTS_OPEN": "1", "HW_WEB_URL": f"http://127.0.0.1:{base + 5}", "HW_STAND": "1", **passwords, **dist,
     })  # fmt: skip
     env.pop("HW_TESTING", None)
     log_path = tmp_path_factory.mktemp("log") / "site.log"

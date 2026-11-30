@@ -15,8 +15,9 @@ import type { SideState } from "./useTwoBanks";
 import { WireView, type Pick } from "./Wire";
 
 /** Один банк на экране «Два банка»: кто вошёл, ответ помощника, документ и как помощник спросил банк. */
-export function SidePanel({ bank, side, state, pick, onPick }: { bank: BankId; side: Side | null; state: SideState; pick: Pick | null; onPick: (p: Pick) => void }) {
-  const api = state.phase === "done" ? state.wire?.api : undefined;
+export function SidePanel({ bank, side, state, known, pick, onPick }: { bank: BankId; side: Side | null; state: SideState; known?: string; pick: Pick | null; onPick: (p: Pick) => void }) {
+  // формат банка виден и тогда, когда к банку за ответом не ходили: его называет отчёт помощника
+  const api = (state.phase === "done" ? state.wire?.api : undefined) ?? known;
   return (
     <section className="tb-side" data-bank={bank} aria-label={bankName(bank)} aria-busy={state.phase === "busy"}>
       <header className="tb-side__head">

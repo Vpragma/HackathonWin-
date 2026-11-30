@@ -598,10 +598,10 @@ class Orchestrator:
     async def _run_inner(self, run: Run) -> None:
         from apps.agent.feedback import asks_human, error_button, only_human
 
-        error_button(run)  # «Повторить» и «Позвать оператора» под ошибкой — просьба, а не ответ на вопрос
+        by_code = error_button(run)  # кнопка под ошибкой — просьба, а не ответ на вопрос помощника
         session = run.session
         req = run.request
-        if await self._with_operator(run):
+        if await self._with_operator(run) or by_code:
             return
         off = self.controls.stop_level >= 2 or self.controls.client_off(run.ident.client_id)
         if off or not self.store.assistant_on(run.ident.client_id):
@@ -633,7 +633,7 @@ class Orchestrator:
                     kind="other", text=texts.t("assumptions.money_words", words=words, amount=format_money(value))
                 )
             )
-        answered = False
+        answered = run.resume_call is not None  # чтение по кнопке под ошибкой: слова разбирать не нужно
         if req.option_id:
             if not await self._resume(run):
                 return

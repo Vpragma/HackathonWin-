@@ -66,3 +66,15 @@ test("дома всё как раньше: вход одной кнопкой, �
   await expect(page.getByLabel("Сообщение помощнику").last()).toBeVisible();
   await expect(page.getByText(LINE)).toHaveCount(0);
 });
+
+test("вход гостей закрыт: «Тестирование закрыто», клиент и сотрудник входят как обычно", async ({ page, baseURL }, info) => {
+  const theme = themeOf(info.project.name);
+  await page.goto(`${baseURL}/login?site=1&closed=1&theme=${theme}`);
+  await expect(page.getByText("Тестирование закрыто")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Попробовать как гость" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Вход для сотрудников банка" })).toBeVisible();
+  const found = [...(await eachWindow(page, lowContrast)), ...(await eachWindow(page, clipped))];
+  expect(found, found.join("\n")).toEqual([]);
+  await page.getByRole("button", { name: "Войти клиентом банка" }).click();
+  await expect(page.getByLabel("Пароль")).toBeVisible();
+});

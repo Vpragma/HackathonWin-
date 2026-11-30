@@ -22,7 +22,7 @@ from apps.common import bank as c
 from apps.common.bank import BankError, BankErrorCode
 from apps.common.gate import ADDR_HEADER, Gate, same
 from apps.common.settings import Settings
-from apps.mockbank import guests, views
+from apps.mockbank import guests, stand, views
 from apps.mockbank.core import BankCore
 
 E = BankErrorCode
@@ -61,6 +61,12 @@ def install_logins(app: FastAPI, core: BankCore, settings: Settings) -> Gate:
     public = settings.is_public
     ttl = timedelta(hours=settings.guest_ttl_h)
 
+    def guests_in() -> bool:
+        return public and settings.guests_max > 0 and guests.is_open(core, settings.guests_open)
+
+    if public and not guests_in():
+        stand.remove_clients(core, guests.ids(core))  # вход закрыт: кто успел войти до перезапуска, выходит
+
     def closed() -> BankError:
         return BankError(E.NOT_FOUND, "Нет такого маршрута", details={"entity": "route"})
 
@@ -74,7 +80,7 @@ def install_logins(app: FastAPI, core: BankCore, settings: Settings) -> Gate:
         left = max(0, settings.guests_max - len(guests.ids(core))) if public else 0
         return {
             "public": public,
-            "guest": {"open": public and settings.guests_max > 0, "left": left},
+            "guest": {"open": guests_in(), "left": left, "closed": public and not guests_in()},
             "password": public and settings.password("client") is not None,
             "clients": ready_profiles(core),
         }
@@ -91,8 +97,10 @@ def install_logins(app: FastAPI, core: BankCore, settings: Settings) -> Gate:
 
     @app.post("/v1/auth/guest-login", response_model=c.LoginResult, tags=["auth"])
     def guest_login():
-        if not public or settings.guests_max <= 0:
+        if not public:
             raise closed()
+        if not guests_in():
+            return _fail(403, "GUESTS_CLOSED", "Тестирование закрыто")
         try:
             return entered(guests.enter(core, limit=settings.guests_max, ttl=ttl))
         except guests.GuestsFull:

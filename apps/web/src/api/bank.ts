@@ -21,7 +21,7 @@ export type DemoProfile = string;
 /** Что показать на экране входа (docs/21, раздел 1.1). */
 export interface LoginOptions {
   public: boolean;
-  guest: { open: boolean; left: number };
+  guest: { open: boolean; left: number; closed?: boolean };
   password: boolean;
   clients: { login: string; name: string; about: string }[];
 }

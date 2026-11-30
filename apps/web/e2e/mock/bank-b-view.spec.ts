@@ -85,7 +85,21 @@ test("второй банк: каждая надпись на каждой ст�
   for (const x of [...(await eachWindow(page, lowContrast)), ...(await eachWindow(page, clipped))]) found.push(`карточка подписи: ${x}`);
   await go(page, "/bank");
   await page.locator(".bank-switch__button").filter({ visible: true }).first().click();
-  for (const x of [...(await lowContrast(page)), ...(await clipped(page)), ...(await switchMenu(page))]) found.push(`выбор банка: ${x}`);
+  // открытый список накрывает разделы под собой — так и задумано; проверяется, что сам он виден целиком
+  for (const x of [...(await lowContrast(page)), ...(await switchMenu(page))]) found.push(`выбор банка: ${x}`);
+  expect(found, found.join("\n")).toEqual([]);
+});
+
+test("второй банк на самом узком телефоне (320): страницы не шире экрана", async ({ page, baseURL }, info) => {
+  test.skip(!isMobile(info), "ширина телефона");
+  await page.setViewportSize({ width: 320, height: 640 });
+  await enter(page, baseURL!, info);
+  const found: string[] = [];
+  for (const p of PAGES) {
+    await go(page, p.url);
+    await expect(page.getByRole("heading", { level: 1, name: p.title, exact: true })).toBeVisible();
+    for (const x of await eachWindow(page, clipped)) found.push(`${p.name}: ${x}`);
+  }
   expect(found, found.join("\n")).toEqual([]);
 });
 
@@ -118,6 +132,15 @@ test("второй банк: карточка счёта — остаток, п�
   const big = await card.locator(".bb-account__main dd").evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   const rest = await card.locator(".bb-account__rest dd").evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   expect(big).toBeGreaterThan(rest * 1.5);
+});
+
+test("второй банк: что ждёт подписи, видно на странице счёта — один раз", async ({ page, baseURL }, info) => {
+  await enter(page, baseURL!, info);
+  await go(page, "/bank");
+  const waits = page.getByRole("region", { name: /^Ждут подписи/ });
+  await expect(waits).toHaveCount(1);
+  await expect(waits).toContainText("ООО «БинтСнаб»");
+  await expect(waits).toContainText("187,30 BYN");
 });
 
 test("второй банк: движение по дням, у каждого дня итог из его строк", async ({ page, baseURL }, info) => {

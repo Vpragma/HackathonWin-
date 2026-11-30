@@ -132,7 +132,7 @@ class GigaChatProvider(OpenAICompatProvider):
     def _body(self, req: LLMRequest) -> dict[str, Any]:
         body: dict[str, Any] = {
             "model": self.model,
-            "messages": to_gigachat_messages(req.system, req.messages),
+            "messages": to_gigachat_messages(req.full_system, req.messages),
             "max_tokens": req.max_tokens,
             "temperature": req.temperature if req.temperature > 0 else 0.01,  # ноль GigaChat не принимает
         }

@@ -166,6 +166,16 @@ export class MockBankState {
 
 export const notFound = () => new ApiError(404, { code: "NOT_FOUND", message: "Не найдено" });
 
+/** Заглушка «вход гостей закрыт» (?closed=1) — для проверок вида. */
+function mockGuestsClosed(): boolean {
+  try {
+    if (new URLSearchParams(window.location.search).has("closed")) sessionStorage.setItem("hw.mock.closed", "1");
+    return sessionStorage.getItem("hw.mock.closed") === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function createMockBankApi(state = new MockBankState()): BankApi {
   return {
     async demoLogin(profile): Promise<LoginResult> {
@@ -180,7 +190,7 @@ export function createMockBankApi(state = new MockBankState()): BankApi {
     async loginOptions() {
       return {
         public: true,
-        guest: { open: true, left: 59 },
+        guest: mockGuestsClosed() ? { open: false, left: 0, closed: true } : { open: true, left: 59 },
         password: true,
         clients: [
           { login: "main", name: state.data.main.client.short_name ?? state.data.main.client.name, about: "мебель на заказ" },

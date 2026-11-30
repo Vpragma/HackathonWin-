@@ -53,6 +53,10 @@ class DecideBody(Body):
     accept: bool
 
 
+class GuestEntryBody(Body):
+    open: bool
+
+
 class ClientBody(Body):
     enabled: bool
 
@@ -629,6 +633,33 @@ async def clients(request: Request, authorization: str | None = Header(default=N
     admin = request.app.state.admin
     used = await asyncio.to_thread(admin.stats.by_user)
     return {"items": await admin.clients(used)}
+
+
+@router.get("/guests/entry")
+async def guest_entry(request: Request, authorization: str | None = Header(default=None)):
+    """Вход гостей сайта: открыт ли и сколько их. Дома гостей нет — 404."""
+    _sees(request, authorization, "clients")
+    admin = request.app.state.admin
+    if not admin.service.settings.is_public:
+        return _fail("NOT_FOUND", 404)
+    got = [await b.guests() for b in admin.banks]
+    return {"open": got[0]["open"], "count": sum(g["count"] for g in got), "limit": got[0]["limit"]}
+
+
+@router.post("/guests/entry")
+async def guest_entry_switch(body: GuestEntryBody, request: Request, authorization: str | None = Header(default=None)):
+    """Открыть или закрыть вход гостей — сразу в обоих банках. Закрыли — вошедшие выходят."""
+    staff = _sees(request, authorization, "clients")
+    admin = request.app.state.admin
+    admin.service.need(staff, "clients")
+    if not admin.service.settings.is_public:
+        return _fail("NOT_FOUND", 404)
+    got = [await b.set_guests(body.open) for b in admin.banks]
+    out = sum(g["out"] for g in got)
+    if not body.open:
+        admin.agent.guests.kick(admin.agent.store, admin.agent.identities)
+    admin.service.log(staff, "guests_open" if body.open else "guests_closed", data={"out": out})
+    return {"open": body.open, "count": sum(g["count"] for g in got), "limit": got[0]["limit"], "out": out}
 
 
 @router.post("/clients/{client_id}/assistant")

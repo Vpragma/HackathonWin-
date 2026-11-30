@@ -120,7 +120,7 @@ class OpenAICompatProvider:
     def _body(self, req: LLMRequest) -> dict[str, Any]:
         body: dict[str, Any] = {
             "model": self.model,
-            "messages": to_chat_messages(req.system, req.messages),
+            "messages": to_chat_messages(req.full_system, req.messages),
             "max_tokens": req.max_tokens,
             "temperature": req.temperature,
         }

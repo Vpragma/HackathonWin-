@@ -84,6 +84,8 @@ describe("экран «Два банка»", () => {
     await waitFor(() => expect(side(config.bankBName)).toHaveTextContent("В Банке Брама депозитов нет"), { timeout: 5000 });
     expect(within(side(config.bankBName)).queryByRole("article")).not.toBeInTheDocument();
     expect(await within(side(config.bankName)).findByRole("article", { name: /Заявка на депозит/ }, { timeout: 5000 })).toBeInTheDocument();
+    // формат банка подписан, даже когда к банку за ответом не ходили
+    expect(side(config.bankBName).querySelector(".tb-side__api")).toHaveTextContent("/open-api/v2");
   });
 
   it("таблица отличий и строка итога: числа из отчёта, а не вписаны", async () => {

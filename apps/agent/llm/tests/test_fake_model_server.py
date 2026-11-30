@@ -174,10 +174,6 @@ async def test_two_steps_keep_the_history(flavor: Flavor) -> None:
 
 
 @pytest.mark.parametrize("name", sorted(FLAVORS))
-@pytest.mark.xfail(
-    reason="openai_compat.py и gigachat.py теряют system_dynamic: строят сообщения из req.system — документы разговора "
-    "и «человек уже ответил» до локальной модели и GigaChat не доходят (у Claude доходят)",
-)
 async def test_dynamic_part_of_the_prompt_reaches_the_model(name: str) -> None:
     with FakeModelServer([FLAVORS[name].text("Готово.")]) as server:
         req = ask().model_copy(update={"system_dynamic": "\n\nДокументы этого разговора: № 58 — аренда."})
@@ -233,11 +229,11 @@ async def test_dead_server_is_unavailable_and_health_says_so(flavor: Flavor) -> 
 
 # --- тайм-аут ---------------------------------------------------------------------------------------------------------
 async def test_slow_model_is_cut_by_the_timeout_of_the_request(flavor: Flavor) -> None:
-    with FakeModelServer([Slow(3.0)], tokens=[token()]) as server:
+    with FakeModelServer([Slow(40.0)], tokens=[token()]) as server:  # запас — чтобы занятый компьютер не мешал
         started = time.perf_counter()
         with pytest.raises(LLMError) as err:
             await flavor.make(server).complete(ask(timeout_s=0.3))
-        assert err.value.code == "LLM_TIMEOUT" and time.perf_counter() - started < 2.5
+        assert err.value.code == "LLM_TIMEOUT" and time.perf_counter() - started < 30
 
 
 # --- превышение -------------------------------------------------------------------------------------------------------

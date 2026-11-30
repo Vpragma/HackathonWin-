@@ -204,6 +204,8 @@ function onSite(): boolean {
   }
 }
 
+const mockEntry = { open: true };
+
 function route(me: Person | null, path: string, opts: RequestOptions): unknown {
   const [clean = "", search = ""] = path.split("?");
   const query = new URLSearchParams(search);
@@ -381,6 +383,12 @@ function route(me: Person | null, path: string, opts: RequestOptions): unknown {
           { at: "2026-11-30T14:18:00+03:00", seq: 8214, where: "bank", hash: "9fc41ab77d0e25a1" },
         ],
       };
+    case "guests": {
+      if (parts[1] !== "entry" || !onSite()) fail("NOT_FOUND", 404, "Такой записи нет.");
+      const was = mockEntry.open;
+      if (method === "POST") mockEntry.open = Boolean(body.open);
+      return { open: mockEntry.open, count: mockEntry.open ? 4 : 0, limit: 60, out: was && !mockEntry.open ? 4 : 0 };
+    }
     case "clients":
       if (parts[2] === "assistant") {
         if (body.enabled) desk.offClients.delete(parts[1] ?? "");

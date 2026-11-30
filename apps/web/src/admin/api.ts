@@ -29,6 +29,14 @@ import type {
 const KEY = "hw.staff.v1";
 const BASE = `${config.agentBase}/admin`;
 
+/** Вход гостей сайта по ссылке (docs/21): открыт ли, сколько гостей сейчас, сколько вышло при закрытии. */
+export interface GuestEntry {
+  open: boolean;
+  count: number;
+  limit: number;
+  out?: number;
+}
+
 export type Call = <T>(path: string, opts?: RequestOptions) => Promise<T>;
 
 export function savedToken(): string | null {
@@ -81,6 +89,9 @@ export interface AdminApi {
   addAttack(text: string, kind: string, traceId: string | null): Promise<unknown>;
   tamper(action: string): Promise<unknown>;
   clients(): Promise<ClientsData>;
+  /** Вход гостей сайта: открыт ли; дома его нет (404). */
+  guestEntry(): Promise<GuestEntry>;
+  setGuestEntry(open: boolean): Promise<GuestEntry>;
   switchClient(id: string, enabled: boolean): Promise<unknown>;
   unlink(id: string): Promise<{ unlinked: number }>;
   texts(): Promise<TextsData>;
@@ -132,6 +143,8 @@ export function adminApi(call: Call, download: (path: string) => Promise<Blob>):
     addAttack: (text, kind, traceId) => post("/security/attacks", { text, kind, trace_id: traceId }),
     tamper: (action) => post("/security/tamper", { action }),
     clients: () => call("/clients"),
+    guestEntry: () => call("/guests/entry"),
+    setGuestEntry: (open) => post("/guests/entry", { open }),
     switchClient: (x, enabled) => post(`/clients/${id(x)}/assistant`, { enabled }),
     unlink: (x) => post(`/clients/${id(x)}/unlink`),
     texts: () => call("/texts"),

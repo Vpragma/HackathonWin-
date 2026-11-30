@@ -19,7 +19,7 @@ SECRET = "only-for-this-test-1"  # noqa: S105 — пароль придуман 
 
 def site(**over):
     clock = FixedClock("2026-12-01T10:00:00+03:00")
-    settings = load_settings(**{"HW_PUBLIC": True, "HW_PASSWORD_CLIENT": SECRET, **over})
+    settings = load_settings(**{"HW_PUBLIC": True, "HW_GUESTS_OPEN": True, "HW_PASSWORD_CLIENT": SECRET, **over})
     app = create_app(settings, clock, db_path=":memory:", today=clock.today())
     return TestClient(app), app, clock
 
@@ -221,3 +221,48 @@ def test_same_never_accepts_empty_secret():
 def test_ttl_setting():
     settings = load_settings(HW_GUEST_TTL_H=1)
     assert timedelta(hours=settings.guest_ttl_h) == timedelta(hours=1)
+
+
+KEY = {"X-Service-Key": "test-only-service-key"}
+
+
+@pytest.mark.security
+def test_guests_are_closed_until_opened():
+    """Без слова человека вход гостей закрыт; клиент по паролю входит как обычно."""
+    client, _, _ = site(HW_GUESTS_OPEN=False)
+    r = client.post("/v1/auth/guest-login", json={})
+    assert r.status_code == 403 and r.json()["error"]["code"] == "GUESTS_CLOSED"
+    options = client.get("/v1/auth/options").json()
+    assert options["guest"]["open"] is False and options["guest"]["closed"] is True and options["password"] is True
+    assert client.post("/v1/auth/password-login", json={"login": "main", "password": SECRET}).status_code == 200
+
+
+@pytest.mark.security
+def test_switch_lets_guests_out_at_once_and_is_remembered():
+    client, app, clock = site()
+    one = enter(client)
+    ready = client.post("/v1/auth/password-login", json={"login": "main", "password": SECRET}).json()
+    assert client.post("/_service/guests", json={"open": False}).status_code == 403  # без служебного ключа — никак
+    off = client.post("/_service/guests", json={"open": False}, headers=KEY).json()
+    assert off["open"] is False and off["out"] == 1 and off["count"] == 0
+    for token in (one["access_token"], one["sign_token"], one["phone_token"]):
+        assert client.get("/v1/accounts", headers=auth(token)).status_code == 403
+    assert client.post("/v1/auth/guest-login", json={}).json()["error"]["code"] == "GUESTS_CLOSED"
+    assert client.get("/v1/client", headers=auth(ready["access_token"])).status_code == 200  # клиента не касается
+    app.state.core.reset(clock.today())  # сброс данных выключатель не забывает
+    assert client.post("/v1/auth/guest-login", json={}).status_code == 403
+    assert client.post("/_service/guests", json={"open": True}, headers=KEY).json()["open"] is True
+    assert enter(client)["client"]["short_name"] == "Гость 2"
+
+
+@pytest.mark.security
+def test_restart_with_closed_entry_lets_guests_out(tmp_path):
+    clock = FixedClock("2026-12-01T10:00:00+03:00")
+    base = {"HW_PUBLIC": True, "HW_PASSWORD_CLIENT": SECRET}
+    db = tmp_path / "bank.sqlite"
+    first = create_app(load_settings(**base, HW_GUESTS_OPEN=True), clock, db_path=db)
+    got = enter(TestClient(first))
+    first.state.store.close()
+    again = TestClient(create_app(load_settings(**base, HW_GUESTS_OPEN=False), clock, db_path=db))
+    assert again.get("/v1/accounts", headers=auth(got["access_token"])).status_code == 403
+    assert again.post("/v1/auth/guest-login", json={}).status_code == 403

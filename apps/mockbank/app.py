@@ -95,6 +95,10 @@ class StandParticipant(Strict):
     n: int = Field(ge=1, le=999)
 
 
+class GuestsSwitch(Strict):
+    open: bool
+
+
 class JournalAnchor(Strict):
     seq: int = Field(ge=0)
     hash: str = Field(pattern=r"^[0-9a-f]{8}(?:-[0-9a-f]{8}){7}$")
@@ -429,6 +433,20 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         service(request)
         with core.lock:
             return {"items": [{"id": c.id, "name": c.display_name, "profile": c.profile} for c in core.data.clients]}
+
+    @app.get("/_service/guests", tags=["service"])
+    def svc_guests(request: Request) -> dict[str, Any]:
+        """Вход гостей сайта (docs/21): открыт ли и сколько гостей сейчас."""
+        service(request)
+        return {"public": settings.is_public, "open": guests.is_open(core, settings.guests_open),
+                "count": len(guests.ids(core)), "limit": settings.guests_max}  # fmt: skip
+
+    @app.post("/_service/guests", tags=["service"])
+    def svc_guests_switch(request: Request, body: GuestsSwitch) -> dict[str, Any]:
+        """Открыть или закрыть вход гостей. Закрыли — вошедшие выходят сразу."""
+        service(request)
+        gone = guests.set_open(core, body.open)
+        return {"open": body.open, "count": len(guests.ids(core)), "limit": settings.guests_max, "out": gone}
 
     @app.post("/_service/journal-anchors", tags=["service"])
     def svc_journal_anchor(request: Request, body: JournalAnchor) -> dict[str, Any]:

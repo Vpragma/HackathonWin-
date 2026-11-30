@@ -23,6 +23,8 @@ from apps.common.clock import Clock
 from apps.common.guests import is_guest
 from apps.common.settings import Settings
 
+RECHECK_S = 5.0  # пропуск гостя банк подтверждает не реже: закрыли вход — гость выходит за секунды
+
 
 class GuestSpend:
     """Суточный расход всех гостей вместе. Тот же вид, что у стенда: `exhausted` и `add`."""
@@ -58,6 +60,7 @@ class Guests:
         self._mono = mono
         self._lock = threading.Lock()
         self._rows: dict[str, _Guest] = {}
+        self._checked: dict[str, float] = {}
         self._purged_at = 0.0
         path = settings.data_dir / "agent" / "guest_spend.json"
         self.spend = GuestSpend(SpendLedger(path, today=clock.today), settings.guest_budget_usd)
@@ -99,6 +102,33 @@ class Guests:
                 return "GUEST_FILES", {"limit": str(s.guest_files)}
             row.files += 1
             return None
+
+    def recheck(self, key: str, ident: Identity) -> bool:
+        """Пора ли заново спросить банк, действует ли пропуск гостя: вход гостей могли закрыть в любую минуту."""
+        if not is_guest(ident.client_id):
+            return False
+        now = self._mono()
+        if now - self._checked.get(key, -1e9) < RECHECK_S:
+            return False
+        self._checked[key] = now
+        return True
+
+    def kick(self, store: Store, identities: dict[str, Identity]) -> int:
+        """Вход гостей закрыт: их разговоры и пропуска — из памяти сервиса вон сразу."""
+        gone = {s.owner for s in store.sessions.values() if is_guest(s.owner)}
+        gone |= {i.client_id for i in identities.values() if is_guest(i.client_id)}
+        for token in [t for t, i in list(identities.items()) if is_guest(i.client_id)]:
+            identities.pop(token, None)
+        for sid in [k for k, s in list(store.sessions.items()) if is_guest(s.owner)]:
+            store.sessions.pop(sid, None)
+        for trace_id in [k for k, t in list(store.turns.items()) if is_guest(t.owner)]:
+            store.turns.pop(trace_id, None)
+        for doc_id in [k for k, d in list(store.documents.items()) if is_guest(d.owner)]:
+            store.documents.pop(doc_id, None)
+        self._checked.clear()
+        with self._lock:
+            self._rows.clear()
+        return len(gone)
 
     def bind(self, ident: Identity) -> None:
         """Расход этого хода — на счёт гостей. Ставится в задаче хода: соседние разговоры его не видят."""
