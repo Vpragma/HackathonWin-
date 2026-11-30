@@ -20,6 +20,8 @@ import { StandBoard } from "./screens/StandBoard";
 
 /** Пульт банка — отдельная страница со своим входом; клиенту его код не загружается. */
 const AdminApp = lazy(() => import("./admin/AdminApp"));
+/** «Два банка — один помощник»: свои входы в оба банка, в обычную сессию вкладки они не попадают. */
+const TwoBanksScreen = lazy(() => import("./twobanks/TwoBanksScreen"));
 
 /** Без входа в банк нет ни главного экрана, ни чата. */
 function RequireSession({ children }: { children: ReactNode }) {
@@ -68,6 +70,14 @@ export function AppRoutes() {
           <RequireSession>
             <StandBoard />
           </RequireSession>
+        }
+      />
+      <Route
+        path="/two-banks"
+        element={
+          <Suspense fallback={null}>
+            <TwoBanksScreen />
+          </Suspense>
         }
       />
       {/* пульт банка: свой вход сотрудника, клиентский пропуск сюда не подходит (docs/20, часть 1) */}

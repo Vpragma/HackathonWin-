@@ -1,0 +1,170 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError } from "../api/errors";
+import type { BankId } from "../bankChoice";
+import type { BankCapabilities } from "../bankCaps";
+import type { AgentResponse } from "../contracts/agent_response";
+import type { Document } from "../contracts/bank";
+import { t } from "../texts";
+import type { Mode, Side, TwoBanksClient } from "./client";
+import type { BanksReport, Wire } from "./types";
+
+export const BANKS: readonly BankId[] = ["a", "b"];
+
+export type SideState =
+  | { phase: "idle" }
+  | { phase: "busy"; step: string }
+  | { phase: "error"; text: string }
+  | { phase: "done"; answer: AgentResponse; doc: Document | null; wire: Wire | null };
+
+type ByBank<T> = Record<BankId, T>;
+
+const each = <T,>(value: T): ByBank<T> => ({ a: value, b: value });
+
+/** Что сказать человеку: текст банка и сервера на экран не идёт, только текст из texts/ по виду сбоя. */
+export function failureText(err: unknown, mode: Mode): string {
+  if (err instanceof ApiError) {
+    if (err.isUnauthorized) return t("twobanks.errors.expired");
+    if (err.code === "GUESTS_FULL") return t("twobanks.errors.guests_full");
+    if (err.status === 429) return t("twobanks.errors.too_often");
+    if (err.status === 404 && mode === "public") return t("twobanks.errors.closed");
+  }
+  return t("twobanks.errors.silent");
+}
+
+/**
+ * Ход экрана «Два банка»: вход в оба банка, одна фраза — в оба, у каждого свой ответ, документ и обмены с банком.
+ * Пропуска — в ref этой страницы и больше нигде; закрыли экран — вышли из обоих банков, черновики отменены.
+ */
+export function useTwoBanks(client: TwoBanksClient) {
+  const [sides, setSides] = useState<ByBank<Side | null>>(each(null));
+  const [state, setState] = useState<ByBank<SideState>>(each<SideState>({ phase: "idle" }));
+  const [caps, setCaps] = useState<ByBank<BankCapabilities | null>>(each(null));
+  const [report, setReport] = useState<BanksReport | null>(null);
+  const [asked, setAsked] = useState("");
+  const [busy, setBusy] = useState(false);
+  const inside = useRef<ByBank<Side | null>>(each(null));
+  const drafts = useRef<ByBank<string | null>>(each(null));
+  const mode = useRef<Mode | null>(null);
+  const running = useRef(false);
+  const alive = useRef(true);
+  const reported = useRef(false);
+
+  const put = useCallback((bank: BankId, value: SideState) => {
+    if (alive.current) setState((prev) => ({ ...prev, [bank]: value }));
+  }, []);
+
+  /** Числа для строки итога: любому из двух входов помощник отвечает одно и то же, спрашиваем один раз. */
+  const loadReport = useCallback(
+    async (side: Side) => {
+      if (reported.current) return;
+      reported.current = true;
+      const value = await client.report(side).catch(() => null);
+      if (!value) reported.current = false;
+      else if (alive.current) setReport(value);
+    },
+    [client],
+  );
+
+  /** Вход в банк, если ещё не вошли: заодно возможности банка. */
+  const enter = useCallback(
+    async (bank: BankId): Promise<Side> => {
+      const known = inside.current[bank];
+      if (known) return known;
+      mode.current ??= await client.mode();
+      const side = await client.enter(bank, mode.current);
+      inside.current[bank] = side;
+      if (!alive.current) {
+        client.leave(side, null);
+        return side;
+      }
+      setSides((prev) => ({ ...prev, [bank]: side }));
+      void loadReport(side);
+      client.capabilities(side).then(
+        (value) => alive.current && setCaps((prev) => ({ ...prev, [bank]: value })),
+        () => undefined, // без возможностей нет только таблицы отличий
+      );
+      return side;
+    },
+    [client, loadReport],
+  );
+
+  const failed = useCallback(
+    (bank: BankId, err: unknown) => {
+      if (err instanceof ApiError && err.isUnauthorized) inside.current[bank] = null;
+      put(bank, { phase: "error", text: failureText(err, mode.current ?? "home") });
+    },
+    [put],
+  );
+
+  /** Прошлый черновик этого экрана отменяется: повтор фразы на репетиции не выглядит двойной оплатой. */
+  const tidy = useCallback(
+    async (side: Side) => {
+      const id = drafts.current[side.bank];
+      drafts.current[side.bank] = null;
+      if (id) await client.cancel(side, id).catch(() => undefined);
+    },
+    [client],
+  );
+
+  const askOne = useCallback(
+    async (bank: BankId, text: string) => {
+      put(bank, { phase: "busy", step: "" });
+      try {
+        const side = await enter(bank);
+        await tidy(side);
+        const answer = await client.ask(side, text, (step) => put(bank, { phase: "busy", step }));
+        const id = answer.pending_action?.document_id ?? null;
+        drafts.current[bank] = id;
+        const [doc, wire] = await Promise.all([
+          id ? client.document(side, id).catch(() => null) : Promise.resolve(null),
+          client.wire(side, answer.trace_id).catch(() => null),
+        ]);
+        put(bank, { phase: "done", answer, doc, wire });
+      } catch (err) {
+        failed(bank, err);
+      }
+    },
+    [client, enter, failed, put, tidy],
+  );
+
+  /** Одна и та же фраза — в оба банка сразу. */
+  const ask = useCallback(
+    async (phrase: string) => {
+      const text = phrase.trim();
+      if (!text || running.current) return;
+      running.current = true;
+      setBusy(true);
+      setAsked(text);
+      await Promise.all(BANKS.map((bank) => askOne(bank, text)));
+      running.current = false;
+      if (alive.current) setBusy(false);
+    },
+    [askOne],
+  );
+
+  /** Только войти: для таблицы отличий фраза не нужна. */
+  const open = useCallback(async () => {
+    await Promise.all(BANKS.map((bank) => enter(bank).catch((err: unknown) => failed(bank, err))));
+  }, [enter, failed]);
+
+  useEffect(() => {
+    alive.current = true;
+    const away = () => {
+      for (const bank of BANKS) {
+        const side = inside.current[bank];
+        inside.current[bank] = null;
+        if (side) client.leave(side, drafts.current[bank]);
+        drafts.current[bank] = null;
+      }
+      setSides(each(null));
+    };
+    window.addEventListener("pagehide", away);
+    return () => {
+      alive.current = false;
+      window.removeEventListener("pagehide", away);
+      away();
+    };
+  }, [client]);
+
+  return { sides, state, caps, report, asked, busy, ask, open };
+}
