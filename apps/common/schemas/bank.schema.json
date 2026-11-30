@@ -1540,6 +1540,12 @@
           "title": "Fee",
           "type": "string"
         },
+        "fee_known": {
+          "default": true,
+          "description": "False — банк комиссию заранее не называет: 0 в fee — не «бесплатно», а «неизвестно»",
+          "title": "Fee Known",
+          "type": "boolean"
+        },
         "limits": {
           "items": {
             "$ref": "#/$defs/LimitState"
