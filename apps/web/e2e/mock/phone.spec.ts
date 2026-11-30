@@ -282,6 +282,7 @@ test("поле ввода: кнопки от 44 px, ничего не сжато
       });
       for (const x of found) bad.push(`${width} ${route}: ${x}`);
     }
+    await page.evaluate(() => sessionStorage.clear()); // второй ширине — новый вход
   }
   expect(bad, bad.join("\n")).toEqual([]);
 });
