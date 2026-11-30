@@ -256,3 +256,26 @@ def test_this_week_is_not_a_payee(said: str) -> None:
 
     assert payee_pronoun(said) is None
     assert payee_pronoun("скинь этому 300") is not None and payee_pronoun("переведи ей ещё 20") is not None
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "а если все мои баксы продать скока выйдет",
+        "сколько получится если продать 200 долларов",
+        "если положить 5000 на год, сколько получу?",
+        "сколько спишется, если заплатить Ковалёву 500",
+    ],
+)
+def test_how_much_would_it_be_is_not_a_request(said: str) -> None:
+    """Круг проверяющих 2: спросил «сколько выйдет» — получил заявку продать все доллары."""
+    from apps.agent.core import intent
+
+    assert intent.allowed_drafts(said) == set()
+
+
+@pytest.mark.parametrize("said", ["продай 200 долларов, сколько выйдет?", "хочу продать 200 баксов, сколько получу"])
+def test_order_with_a_question_is_still_an_order(said: str) -> None:
+    from apps.agent.core import intent
+
+    assert "create_fx_order" in intent.allowed_drafts(said)

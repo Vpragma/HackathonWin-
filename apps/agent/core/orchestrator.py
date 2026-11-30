@@ -1649,7 +1649,7 @@ class Orchestrator:
             done = True
         if "purpose" in fields and not new.get("purpose") and "purpose" not in fix:
             # назначение код взял из слов человека или из счёта: при поправке суммы оно остаётся прежним
-            old = (doc.fields.purpose if doc.fields else "") or doc.purpose or ""
+            old = (doc.fields.purpose if doc.fields else "") or ""
             if old:
                 new["purpose"] = old
                 run.view.resolved["purpose"] = old
