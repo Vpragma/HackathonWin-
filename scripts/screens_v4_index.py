@@ -74,7 +74,9 @@ def extra(key: str) -> str:
 
 def main(argv: list[str]) -> int:
     n = argv[0] if argv else "5"
-    round_dir = ROOT / "work" / "screens" / "v4" / f"r{n}"
+    folder = f"r{n}" if n.isdigit() else n  # «final» — снимки после последнего круга
+    label = f"круг {n}" if n.isdigit() else "итог после восьми кругов"
+    round_dir = ROOT / "work" / "screens" / "v4" / folder
     reviews = sorted((ROOT / "work" / "design-v4").glob("review-*.md"))
     nav = "".join(f'<a href="#{k}">{html.escape(TITLES[k])}</a>' for k in PAIRS) + "".join(
         f'<a href="#{k}">{html.escape(EXTRA[k][0])}</a>' for k in EXTRA
@@ -88,7 +90,7 @@ def main(argv: list[str]) -> int:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Помощник — вид, этап 12 (круг {html.escape(n)})</title>
+<title>Помощник — вид, этап 12 ({html.escape(label)})</title>
 <style>
   :root {{ color-scheme: dark; }}
   body {{ margin: 0; background: #101012; color: #f5f6f8; font: 16px/1.5 system-ui, "Segoe UI", sans-serif; }}
@@ -111,9 +113,9 @@ def main(argv: list[str]) -> int:
 </head>
 <body>
 <header>
-  <h1>Помощник — новый вид (этап 12, круг {html.escape(n)})</h1>
+  <h1>Помощник — новый вид (этап 12, {html.escape(label)})</h1>
   <nav>{nav}</nav>
-  <p class="note">Вердикты проверяющих: {review_links}. Снимки — work/screens/v4/r{html.escape(n)}/; сборка страницы — py scripts/screens_v4_index.py {html.escape(n)}.</p>
+  <p class="note">Вердикты проверяющих: {review_links}. Снимки — work/screens/v4/{html.escape(folder)}/; сборка страницы — py scripts/screens_v4_index.py {html.escape(n)}.</p>
 </header>
 <main>{body}</main>
 </body>
