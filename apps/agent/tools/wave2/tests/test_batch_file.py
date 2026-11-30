@@ -82,7 +82,8 @@ async def test_clean_sheet_becomes_one_batch_waiting_for_one_signature(h: Harnes
     ]
     assert [r_.taken for r_ in r.rows] == [True] * 3 and "sheet_rows" not in codes(r)
     assert "платежей 3, на 1 274,90 BYN" in r.summary_lines[0].replace(" ", " ")
-    assert h.fact(r, "Платежей в пакете").raw == "3" and h.fact(r, "Не вошло").raw == "0"
+    assert h.fact(r, "Платежей в пакете").raw == "3"
+    assert "не вош" not in " ".join(r.summary_lines).lower()  # всё вошло — о невошедшем ни слова
 
 
 async def test_requisites_come_from_the_directory_and_are_under_the_signature(h: Harness) -> None:

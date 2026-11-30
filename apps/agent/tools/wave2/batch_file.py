@@ -208,11 +208,19 @@ def _ask_payee(ctx: OpContext, line: Line, lines: list[Line]) -> OpResult:
 
 
 # --- слова человека к таблице ---------------------------------------------------------------------------------------
+def _looks(ctx: OpContext) -> bool:
+    """Просили посмотреть, и «да» ещё не сказано: пакет не готовим. Молчаливого согласия нет — нужно само слово."""
+    first, *later = (ctx.session.message or "").split("\n")
+    if ctx.session.resolved.get("sheet_go") or not intent.checks_sheet(first):
+        return False
+    return not any(intent.SHEET_DO_RE.search(intent.spoken(x)) and not intent.checks_sheet(x) for x in later)
+
+
 def _pick(ctx: OpContext, lines: list[Line], words: batch_words.Words) -> OpResult | None:
     """«Только Ковалёву», «всем, кроме Савицкого», «строки 2 и 5»: остальные строки в пакет не идут. Отбор назван, а по
     кому, не понять, — вопрос: заплатить всем вместо одного нельзя."""
-    if ctx.session.resolved.get("sheet_all"):
-        return None
+    if ctx.session.resolved.get("sheet_all") or ctx.session.resolved.get("sheet_go"):
+        return None  # «по всем строкам» или «да» после проверки: там были посчитаны все строки
     if words.unclear or any(n > lines[-1].row.n for n in words.rows_only):
         options = [
             Option(id="all", label=_t("ask_who.all"), payload={"sheet_all": "yes"}),
@@ -240,6 +248,21 @@ def _other_sum(ctx: OpContext, taken: list[Line], words: batch_words.Words, tota
         Option(id="none", label=_t("ask_who.none"), payload={"action": "cancel"}),
     ]
     return _ask("other", _t("ask_sum.question", said=money(said[0]), total=money(total)), _t("ask_sum.why"), options)
+
+
+def _ask_go(ctx: OpContext, lines: list[Line], taken: list[Line]) -> OpResult:
+    """Просили проверить, а не заплатить: что подходит, что нет и почему — и вопрос. До «да» документа нет."""
+    total = q(sum((x.amount for x in taken), Z))
+    left = len(lines) - len(taken)
+    ctx.facts.count(wlabel("batch_count"), len(taken), step=ctx.step_id, event=None, source="calc")
+    ctx.facts.money(wlabel("batch_total"), total, step=ctx.step_id, event=None, source="calc")
+    head = _t("ask_go.some" if left else "ask_go.all", count=len(taken), amount=money(total), excluded_count=left)
+    question = "\n".join([head, *out_lines(ctx, lines), _t("ask_go.end")])
+    options = [
+        Option(id="go", label=_t("ask_go.go"), payload={"sheet_go": "yes"}),
+        Option(id="none", label=_t("ask_who.none"), payload={"action": "cancel"}),
+    ]
+    return _ask("other", question, _t("ask_go.why"), options)
 
 
 # --- получатели -----------------------------------------------------------------------------------------------------
@@ -612,14 +635,15 @@ async def create_batch_from_file(ctx: OpContext, args: BatchFileInput) -> OpResu
     command = _scan(ctx, sheet, lines)
     await _match(ctx, lines, book)
     words = batch_words.read(ctx.session.message or "", book)
-    ask = _pick(ctx, lines, words)
+    look = _looks(ctx)
+    ask = None if look else _pick(ctx, lines, words)
     if ask is not None:
         return ask
     _decide(ctx, lines, await _bans(ctx))
     for line in lines:
         if not line.taken or line.cp is not None:
             continue
-        if _asked(ctx) < MAX_QUESTIONS:
+        if _asked(ctx) < MAX_QUESTIONS and not look:
             return _ask_payee(ctx, line, lines)
         line.out("several" if len(line.found.options) > 1 else "typo")
     for line in lines:
@@ -657,6 +681,10 @@ async def create_batch_from_file(ctx: OpContext, args: BatchFileInput) -> OpResu
         info = texts.error_info("SHEET_NOTHING", values={"count": len(lines)})
         info.done = [*info.done, *out_lines(ctx, lines)]
         return OpResult(status="error", error=info, checks=result.checks)
+    if look:
+        ask = _ask_go(ctx, lines, taken)
+        ask.checks = result.checks
+        return ask
     # 5. деньги и пределы — на весь пакет
     await ctx.begin_phase("check_balance")
     pre = taken[0].pre
@@ -753,4 +781,38 @@ def route(run: Any) -> None:
     run.allowed_drafts = {NAME}
 
 
-__all__ = ["OPERATION", "BatchFileInput", "create_batch_from_file", "route"]
+OTHER_RE = re.compile(
+    r"(?<![а-я])(?:сч[её]т|рахун|налог|падат|фсзн|взнос|подоходн|зарплат|кредит|карт|депозит|курс|выписк|справк|черновик)"
+)
+
+
+YES_RE = re.compile(
+    r"^(?:ну\s+)?(?:да|ага|угу|так|ок|окей|давай\w*|конечно|готовь\w*|верно|точно|хорошо|канешне|вядома)(?![а-я])"
+)
+NO_RE = re.compile(
+    r"^(?:ну\s+)?(?:нет|не|неа|ни|не\s+(?:надо|нужно|сейчас|готовь\w*)|потом|позже|пока\s+нет)(?:\s+спасибо)?[\s.!]*$"
+)
+
+
+def plain_answer(text: str, pending: Any) -> str | None:
+    """«Да» и «нет» словами на вопрос о таблице — какой это вариант. Где «да» ничего не значит («кому?») — None."""
+    if pending.operation != NAME:
+        return None
+    low = intent.spoken(text).strip()
+    if NO_RE.match(low):
+        return next((o.id for o in pending.options if o.id in ("skip", "none")), None)
+    if YES_RE.match(low) and len(low.split()) <= 4:
+        yes = [o for o in pending.options if {"sheet_go", "sheet_amount_ok", "counterparty_id"} & set(o.payload)]
+        return yes[0].id if len(yes) == 1 else None
+    return None
+
+
+def answers(text: str) -> bool:
+    """Ответ на вопрос о приложенной таблице — про тот же файл: «оплати всё», «да, оплати», «оплати только Ковалёву»."""
+    low = intent.spoken(text)
+    if "?" in text or OTHER_RE.search(low) or intent.user_amounts(text):
+        return False
+    return bool(intent.SHEET_DO_RE.search(low))
+
+
+__all__ = ["OPERATION", "BatchFileInput", "answers", "create_batch_from_file", "plain_answer", "route"]

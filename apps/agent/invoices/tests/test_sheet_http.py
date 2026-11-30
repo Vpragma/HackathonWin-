@@ -151,15 +151,51 @@ def test_excel_sheet_is_read_the_same_way(room: Room) -> None:
     assert room.batches()[0]["amount"] == "864.90"
 
 
-@pytest.mark.parametrize("words", ["что в этой таблице?", "сколько тут строк?", "а зачем эта ведомость?"])
+@pytest.mark.parametrize(
+    "words", ["что в этой таблице?", "сколько тут строк?", "проверь ведомость", "посмотри", "глянь, всё ли верно в файле", "паглядзі табліцу"]
+)
 def test_a_question_with_the_file_is_not_an_order(room: Room, words: str) -> None:
+    """Просят посмотреть — помощник отвечает, что в таблице, и спрашивает; документа нет, пока человек не сказал «да»."""
+    a = room.send(HEAD + GOOD + "ООО «Северный ветер»;;;5,00;Доставка\n", words)
+    assert a["kind"] == "clarification" and not drafts(a) and room.batches() == [], a["summary"]
+    said = a["summary"].replace("\u00a0", " ")
+    assert "платежей 3 на 1 274,90 BYN" in said and "Строка 5" in said and "нет в справочнике" in said
+    a = room.say(option="go")
+    assert a["kind"] == "confirmation_required" and [d["amount"] for d in room.batches()] == ["1274.90"]
+
+
+@pytest.mark.parametrize("answer", ["да", "да, готовь", "давай", "оплати", "оплати всё", "Оплати по этой ведомости", "подготовь пакет"])
+def test_yes_in_words_after_the_check_is_about_the_same_file(room: Room, answer: str) -> None:
+    assert room.send(HEAD + GOOD, "проверь ведомость")["kind"] == "clarification"
+    a = room.say(answer)
+    assert a["kind"] == "confirmation_required", a["summary"]
+    assert [d["amount"] for d in room.batches()] == ["1274.90"]
+
+
+def test_choice_after_the_check_is_followed(room: Room) -> None:
+    assert room.send(HEAD + GOOD, "проверь ведомость")["kind"] == "clarification"
+    a = room.say("оплати только Ковалёву")
+    assert a["kind"] == "confirmation_required", a["summary"]
+    assert [d["amount"] for d in room.batches()] == ["800.00"]
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("answer", ["нет", "не надо", "отмена", "не", "потом", "не готовь", "нет, спасибо", "хм", "подумаю", "а зачем?"])
+def test_no_after_the_check_prepares_nothing(room: Room, answer: str) -> None:
+    assert room.send(HEAD + GOOD, "проверь ведомость")["kind"] == "clarification"
+    a = room.say(answer)
+    assert not drafts(a) and room.batches() == [], a["summary"]
+
+
+@pytest.mark.parametrize("words", ["сколько у меня денег?", "какой курс доллара?"])
+def test_question_about_something_else_is_answered_and_the_file_waits(room: Room, words: str) -> None:
     a = room.send(HEAD + GOOD, words)
-    assert not drafts(a) and room.batches() == []
+    assert a["kind"] == "answer" and "create_batch_from_file" not in ops(a) and room.batches() == []
 
 
 def test_the_file_of_a_past_message_is_not_paid_by_new_words(room: Room) -> None:
     """Таблица приложена к одной реплике — следующая «оплати по ведомости» без файла честно говорит, что файла нет."""
-    room.send(HEAD + GOOD, "что в этой таблице?")
+    room.send(HEAD + GOOD, "сколько у меня денег?")
     a = room.say("Оплати по этой ведомости")
     assert a["kind"] == "error" and a["error"]["code"] == "SHEET_FILE_NONE" and room.batches() == []
 
@@ -223,6 +259,18 @@ def test_an_option_of_the_question_cannot_be_forged(room: Room) -> None:
     assert a["kind"] == "clarification"
     room.say(option="o99")
     assert room.batches() == []
+
+
+@pytest.mark.parametrize(("answer", "ids"), [("да", ["cp_kovalev"]), ("нет", ["cp_steklodekor"]), ("ага", ["cp_kovalev"])])
+def test_yes_and_no_about_a_misspelled_payee(room: Room, answer: str, ids: list[str]) -> None:
+    """«Кавалёв» — это он? «Да» — платим ему, «нет» — строка не идёт; файл и остальные строки на месте."""
+    a = room.send(HEAD + "ИП Кавалёв С. М.;;;300;Аренда\nЧУП «Стеклодекор»;;;410;Стекло по счёту № 64\n")
+    assert a["kind"] == "clarification" and "это он" in a["summary"], a["summary"]
+    a = room.say(answer)
+    assert a["kind"] == "confirmation_required", a["summary"]
+    [doc] = room.batches()
+    got = [i["counterparty_id"] for i in doc["details"]["items"]]
+    assert got == (["cp_kovalev", "cp_steklodekor"] if ids == ["cp_kovalev"] else ids)
 
 
 # --- атаки: содержимое файла --------------------------------------------------------------------------------------------

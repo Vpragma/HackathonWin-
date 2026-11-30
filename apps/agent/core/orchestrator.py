@@ -621,7 +621,8 @@ class Orchestrator:
             answered = True
         elif session.pending is not None and run.message:
             # Вопрос задан и ждёт ответа: следующая реплика человека — ответ на него, а не новый запрос.
-            picked = intent.match_option(run.message, [(o.id, o.label) for o in session.pending.options])
+            picked = batch_file.plain_answer(run.message, session.pending)
+            picked = picked or intent.match_option(run.message, [(o.id, o.label) for o in session.pending.options])
             picked = picked or dialog.match_answer(run.message, session.pending)
             if picked is not None:
                 # человек не нажал вариант, а написал его словами — обрабатываем как нажатие
@@ -681,7 +682,7 @@ class Orchestrator:
                 # к реплике приложен файл: платёж по нему открыт; «оплати этот счёт» (или файл без слов) готовит код —
                 # реквизиты и сумму из файла читает код, а не модель (docs/14, раздел 1)
                 run.allowed_drafts |= {run.view.attachment.operation}
-                if intent.pays_attached_file(run.message) or intent.pays_sheet(run.message, run.view.attachment.kind):
+                if intent.pays_attached_file(run.message) or intent.about_sheet(run.message, run.view.attachment.kind):
                     run.resume_call = ToolCall(
                         id=f"code_{run.turn}",
                         name=run.view.attachment.operation,
@@ -1053,7 +1054,8 @@ class Orchestrator:
         if pending.topic == "purpose":
             # «ну типа оплата за картриджи… а что там обычно пишут? реши сам»: назначение названо, вопрос рядом — не дело
             said_purpose = purposes.from_words([text])
-        if intent.new_request(text, free_topic=free_topic) and not (
+        about_file = pending.operation == batch_file.NAME and batch_file.answers(text)
+        if not about_file and intent.new_request(text, free_topic=free_topic) and not (
             (said_purpose or delegated) and not intent.new_request(text.replace("?", " "), free_topic=True)
         ):
             return None

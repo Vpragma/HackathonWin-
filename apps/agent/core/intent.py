@@ -679,10 +679,30 @@ SHEET_PAY_RE = re.compile(
 )
 
 
-def pays_sheet(text: str, kind: str) -> bool:
-    """Реплика с приложенной таблицей просит по ней заплатить: «разнеси по списку», «вот ведомость». Вопрос — нет."""
+SHEET_NOUN_RE = re.compile(r"ведомост|ведамасц|таблиц|табличк|файл|список|списк|спис[еа]|реестр|эксел|строк|(?<![а-я])(?:тут|здесь|там|ней|нем|это[йм]?)(?![а-я])")
+SHEET_LOOK_RE = re.compile(r"провер|правер|посмотр|паглядз|глян|разбер|прочит|прачыт|покаж|пакаж|сверь|сравни|ошиб|правильн|верно")
+SHEET_DO_RE = re.compile(
+    r"(?<![а-я])(?:за|о|пере|вы)?плат(?:и|ить|ите|им)(?![а-я])|разнес|раскид|провед|провест|перевед|перевест|перечисл|"
+    r"подготов|готовь|аплац|заплац|перавед|правед|правесц|(?<![а-я])(?:всем|да|ага|угу|давай|ок)(?![а-я])"
+)
+
+
+def checks_sheet(text: str) -> bool:
+    """«Проверь ведомость», «что в этой таблице?»: просят посмотреть, а платить — нет. Последние слова важнее прежних."""
+    raw = (text or "").strip().split("\n")[-1]
+    low = spoken(raw)
+    if SHEET_DO_RE.search(low):
+        return False
+    return "?" in raw or bool(QUESTION_WORD_RE.search(low) or SHEET_LOOK_RE.search(low))
+
+
+def about_sheet(text: str, kind: str) -> bool:
+    """Реплика с приложенной таблицей — о ней: заплатить («разнеси по списку», «вот ведомость») или посмотреть («проверь»,
+    «сколько тут строк?» — тогда операция только отвечает). Вопрос о другом («сколько у меня денег?») — нет."""
+    if kind != "sheet":
+        return False
     low = spoken(text or "")
-    return kind == "sheet" and "?" not in low and not QUESTION_WORD_RE.search(low) and bool(SHEET_PAY_RE.search(low))
+    return bool(SHEET_NOUN_RE.search(low)) if checks_sheet(text) or "?" in low else bool(SHEET_PAY_RE.search(low))
 
 
 def is_social(text: str) -> bool:
