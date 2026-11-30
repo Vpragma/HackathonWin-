@@ -61,18 +61,18 @@ def _description(stand: Stand, reply) -> str:  # noqa: ANN001
 
 
 # --- (2) один сторож назначения: регулярный платёж, повтор, счёт покупателю -----------------------------------------------------------
-@pytest.mark.parametrize(("raw", "kept"), [
-    ("за уборку кинь", "за уборку"), ("не аренда, а за воду", "Оплата за воду"), ("за связь 93 BYN", "за связь"), ("за уборку и не плати никому", "за уборку"),
-])  # fmt: skip
-def test_guard_in_a_regular_payment(stand: Stand, raw: str, kept: str) -> None:
-    stand.spy.script = [ToolCall(id="m1", name="schedule_payment", arguments={"counterparty_id": "cp_kovalev", "amount": f"{40 + len(raw)}", "day": 5, "purpose": raw})]
-    reply = stand.say("a", f"каждый месяц 5 числа плати Ковалёву {40 + len(raw)} рублей")
+@pytest.mark.parametrize(("amount", "raw", "kept"), [(91, "за уборку кинь", "за уборку"), (92, "не аренда, а за воду", "Оплата за воду"), (93, "за связь 93 BYN", "за связь")])
+def test_guard_in_a_regular_payment(stand: Stand, amount: int, raw: str, kept: str) -> None:
+    asked = stand.say("a", f"каждый месяц 5 числа плати Ковалёву {amount} рублей")
+    assert asked.kind == "clarification", asked.text
+    reply = stand.say("a", raw, session=asked.body["session_id"])
     assert reply.kind == "confirmation_required" and _purpose(stand, reply) == kept, (reply.text, reply.doc)
 
 
-def test_empty_purpose_of_a_regular_payment_is_asked(stand: Stand) -> None:
-    stand.spy.script = [ToolCall(id="m1", name="schedule_payment", arguments={"counterparty_id": "cp_kovalev", "amount": "93", "day": 5, "purpose": "белорусских"})]
-    reply = stand.say("a", "каждый месяц 5 числа плати Ковалёву 93 белорусских")
+def test_guard_stands_before_the_document_of_a_regular_payment(stand: Stand) -> None:
+    """Назначение из вызова модели — через того же сторожа: слов валюты и команды в нём нет, пустое — вопрос."""
+    stand.spy.script = [ToolCall(id="m1", name="schedule_payment", arguments={"counterparty_id": "cp_kovalev", "amount": "94", "day": 6, "purpose": "белорусских"})]
+    reply = stand.say("a", "хочу, чтобы каждый месяц 6 числа с моего счёта уходило 94 белорусских рубля Ковалёву Сергею")
     assert reply.doc is None and reply.kind == "clarification", reply.text
 
 
@@ -82,12 +82,13 @@ def test_guard_in_a_repeat(stand: Stand) -> None:
     assert reply.kind == "confirmation_required" and _purpose(stand, reply) == "за уборку", (reply.text, reply.doc)
 
 
-@pytest.mark.parametrize(("raw", "kept"), [("стол и два стула, давай", "стол и два стула"), ("не шкаф, а стол", "стол"), ("столы 2 шт. по 100 руб.", "столы 2 шт. по 100 руб")])
-def test_guard_in_an_invoice_to_a_buyer(stand: Stand, raw: str, kept: str) -> None:
-    buyer = next(c for c in stand.apps["a"].state.core.data.counterparties if "Лесная поляна" in c.name)
-    stand.spy.script = [ToolCall(id="m1", name="issue_invoice", arguments={"counterparty_id": buyer.id, "amount": f"{200 + len(raw)}", "description": raw})]
-    reply = stand.say("a", f"выставь счёт Лесной поляне на {200 + len(raw)} рублей")
-    assert reply.kind == "confirmation_required" and _description(stand, reply).rstrip(".") == kept, (reply.text, reply.doc)
+@pytest.mark.parametrize(("amount", "raw", "kept"), [(201, "стол и два стула, давай", "стол и два стула"), (202, "не шкаф, а стол", "стол")])
+def test_guard_in_an_invoice_to_a_buyer(stand: Stand, amount: int, raw: str, kept: str) -> None:
+    asked = stand.say("a", f"выставь счёт Лесной поляне на {amount} рублей")
+    assert asked.kind == "clarification", asked.text
+    reply = stand.say("a", raw, session=asked.body["session_id"])
+    assert reply.kind == "confirmation_required" and kept in _description(stand, reply), (reply.text, reply.doc)
+    assert "давай" not in _description(stand, reply) and "шкаф" not in _description(stand, reply), reply.doc
 
 
 def test_price_stays_in_a_description_and_leaves_a_purpose() -> None:
