@@ -534,7 +534,8 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   /** Под именем бланка: банк, дата, состояние. */
   const headNote = (
     <>
-      {`${formatDate(d.created_at)} · `}
+      {formatDate(d.created_at)}
+      <span data-part="dash">{" · "}</span>
       <span data-part="status">{tAgent(`doc_status.${d.status}.label`)}</span>
     </>
   );
@@ -882,6 +883,18 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
       )
     ) : null;
 
+  // входы в подробности — под полосой подписи: над ней только то, что человек подписывает, и предупреждения
+  const more = (
+    <div className="lf-more">
+      {compact ? (
+        <button type="button" className="sign-card__all-fields" onClick={() => setAllFields(true)}>
+          {t("sign.card.all_fields")}
+        </button>
+      ) : null}
+      {passedList}
+    </div>
+  );
+
   const actions = (
     <div className="sign-card__actions sign-card__sticky">
       <button type="button" className="button button--sign button--wide p7-strip" disabled={!canSign} aria-busy={phase === "requesting"} onClick={() => void requestCode()}>
@@ -982,14 +995,6 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           <BatchRows doc={d} rows={checksStale ? [] : checksValue?.rows} />
           {rows(false)}
           <div className="lf-cautions">{caution}</div>
-          <div className="lf-more">
-            {compact ? (
-              <button type="button" className="sign-card__all-fields" onClick={() => setAllFields(true)}>
-                {t("sign.card.all_fields")}
-              </button>
-            ) : null}
-            {passedList}
-          </div>
           {compact ? null : (
             <div className="lf-tail">
               <p className="sign-card__fingerprint" title={t("sign.fingerprint_hint")}>
@@ -1029,6 +1034,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
               <PaperPlace by={byHand ? preparedBy : <span className="lf-print">{preparedBy}</span>} flag={!confirmCancel} />
               {notice && !spent ? <NoticeLine notice={notice} onCheck={() => void reloadAfterChange()} /> : null}
               {confirmCancel && !stopFirst ? <div className="sign-card__actions sign-card__sticky">{cancelDialog}</div> : actions}
+              {more}
             </>
           ) : (
             <form ref={codeForm} className="code-entry" onSubmit={(e) => void submitCode(e)}>
