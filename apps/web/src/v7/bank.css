@@ -76,9 +76,12 @@
 .m7__thin { stroke-width: 0.8; stroke-opacity: 0.2; }
 .m7__thick { stroke-width: 2.3; }
 .m7__edge { stroke-width: 2; }
+/* под числом — чистая бумага: волны за ним не читаются вместе с цифрами */
 .m7__mark {
   position: absolute;
-  padding: 0 4px 5px;
+  margin-bottom: 4px;
+  padding: 1px 4px 2px;
+  background: var(--p7-paper);
   color: var(--p7-text);
   font-size: var(--p7-15);
   font-weight: 600;
@@ -1031,13 +1034,27 @@
   .app4 .page4.bb {
     box-sizing: border-box;
     gap: 16px;
-    width: min(1116px, 100%);
-    margin: 0 auto;
-    padding: 36px 24px 112px;
+    width: 100%;
+    max-width: 1280px;
+    margin: 0;
+    padding: 36px 48px 40px 24px;
   }
   .app4 .bb .page4__head { justify-content: space-between; padding: 0; }
   .app4 .bb .bb-cols { display: grid; grid-template-columns: minmax(0, 640px) minmax(0, 1fr); align-items: start; gap: 16px 40px; }
   .app4 .bb .bb-cols--even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* «Счёт»: лист слева, рядом — что ждёт подписи и пределы; движение под листом */
+  .app4 .page4.bb:has(> .bb-account) {
+    display: grid;
+    grid-template-columns: minmax(0, 640px) minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    gap: 16px 40px;
+    align-items: start;
+  }
+  .app4 .page4.bb:has(> .bb-account) > .page4__head { grid-column: 1 / -1; }
+  .app4 .page4.bb:has(> .bb-account) > .bb-account { grid-column: 1; }
+  .app4 .page4.bb:has(> .bb-account) > .bb-cols { display: contents; }
+  .app4 .page4.bb:has(> .bb-account) > .bb-cols > .bb-block { grid-column: 1; }
+  .app4 .page4.bb:has(> .bb-account) > .bb-cols > .bb-stack { grid-column: 2; grid-row: 2 / span 2; }
   .app4 .bb .bb-account__main dd { font-size: 5rem; }
   .app4 .bb .m7__field { height: 130px; }
   .app4 .bb .bb-sections { display: none; }
