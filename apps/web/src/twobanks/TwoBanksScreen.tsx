@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { bankName } from "../bankChoice";
-import { BankMark } from "../components/Icon";
 import { config } from "../config";
 import { ThemeToggle } from "../shell/ThemeToggle";
 import { t, tList } from "../texts";
 import { BackToBank } from "../v4/BackToBank";
-import { AssistantMark } from "../v4/Brand";
 import { assistantName, useFace } from "../v4/face";
+import { BankSign } from "../v7/marks";
+import { Pen } from "../v7/Pen";
 import { createHttpTwoBanks, type TwoBanksClient } from "./client";
 import { differences } from "./differences";
 import { Differences, Total } from "./DifferencesView";
@@ -59,7 +59,7 @@ export default function TwoBanksScreen({ client }: { client?: TwoBanksClient }) 
       <header className="tb-top">
         <BackToBank to="/" />
         <Link to="/" className="tb-top__brand" aria-label={t("twobanks.back")}>
-          <AssistantMark size={40} />
+          <Pen size={40} />
         </Link>
         <div className="tb-top__title">
           <h1>{t("twobanks.title")}</h1>
@@ -130,11 +130,15 @@ function Intro() {
   return (
     <section className="tb-intro p7-scope" aria-label={t("twobanks.title")}>
       <div className="tb-intro__marks" aria-hidden="true">
-        <BankMark bank="a" size={96} />
+        <span className="tb-sign" data-bank="a">
+          <BankSign bank="a" size={52} />
+        </span>
         <span className="tb-intro__line" />
-        <AssistantMark size={120} />
+        <Pen size={104} />
         <span className="tb-intro__line" />
-        <BankMark bank="b" size={96} />
+        <span className="tb-sign" data-bank="b">
+          <BankSign bank="b" size={52} />
+        </span>
       </div>
       <div className="tb-intro__names">
         <span>{bankName("a")}</span>

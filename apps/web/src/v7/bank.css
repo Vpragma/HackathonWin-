@@ -1347,8 +1347,15 @@
   .service-panel .journal__tools > .button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--p7-ink); font: 500 var(--p7-15) / 1.2 var(--font-sans); }
 }
 
-/* знак помощника вне рабочего стола: на бумаге и на светлом столе тёмный с белым пером, на тёмном столе — наоборот */
-:is(.tb, .stand) .assistant-mark__pic { filter: grayscale(1) invert(1) brightness(0.5) contrast(1.7); }
-:root[data-theme="dark"] :is(.tb .tb-top, .stand .stand__head) .assistant-mark__pic { filter: grayscale(1) brightness(1.75); }
-.tb .tb-intro .bank-mark__bg { fill: var(--p7-ink-a); rx: 0; }
-.tb .tb-intro .bank-mark__fg { fill: var(--p7-on-ink); }
+/* знаки вне рабочего стола: помощник — перо цветом стола, банки — оттиски своими чернилами */
+.stand .assistant-mark__pic { filter: grayscale(1) invert(1) contrast(2.6); }
+:root[data-theme="dark"] .stand .stand__head .assistant-mark__pic { filter: grayscale(1) brightness(1.75); }
+.tb-sign { display: grid; flex: none; place-items: center; width: 96px; height: 96px; background: var(--p7-ink-a); color: var(--p7-on-ink); }
+.tb-sign[data-bank="b"] { background: var(--p7-ink-b); }
+.tb-side__head .tb-sign { width: 40px; height: 40px; background: none; }
+.tb .p7-pen { color: inherit; }
+@media (max-width: 1023px) {
+  .tb-intro .tb-sign { width: 64px; height: 64px; }
+  .tb-intro .tb-sign > svg { height: 36px; width: auto; }
+  .tb-intro .p7-pen { max-width: 72px; max-height: 72px; }
+}
