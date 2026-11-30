@@ -3,12 +3,12 @@
  * Один вид в двух темах (запись человека 30.11.2026, пункт А: палитры убраны совсем): контраст AA для каждой пары
  * «текст — фон» считается кодом, а не на глаз; палитр и старых готовых значений не осталось нигде.
  */
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const SRC = join(process.cwd(), "src");
-const CSS = readFileSync(join(SRC, "design", "palettes.css"), "utf-8");
+const CSS = readFileSync(join(SRC, "design", "colors.css"), "utf-8");
 
 /** Блоки вида :root[data-theme="dark"] { --имя: #значение; … } */
 function blocks(): Map<string, Map<string, string>> {
@@ -72,7 +72,7 @@ function files(dir: string): string[] {
     if (statSync(full).isDirectory()) {
       if (name === "contracts") continue;
       out.push(...files(full));
-    } else if (/\.(css|tsx|ts)$/.test(name) && !name.endsWith("palettes.test.ts")) {
+    } else if (/\.(css|tsx|ts)$/.test(name) && !name.endsWith("colors.test.ts")) {
       out.push(full);
     }
   }
@@ -90,9 +90,28 @@ describe("цвета: один вид, две темы", () => {
     const left: string[] = [];
     for (const path of files(SRC)) {
       const text = readFileSync(path, "utf-8");
-      if (/data-palette|setPalette|usePalette|--swatch-|client-menu__palette|data-accent/.test(text)) left.push(path);
+      if (/data-palette|setPalette|usePalette|--swatch-|client-menu__palette|data-accent|data-variant|data-font|data-layout|palettes\.css|variant-b/.test(text)) left.push(path);
     }
     expect(left).toEqual([]);
+  });
+
+  it("файлов палитр и вариантов нет, в коде стилей — ни одного названия прошлых видов", () => {
+    for (const gone of ["design/palettes.css", "styles/variant-b.css"]) expect(existsSync(join(SRC, gone)), gone).toBe(false);
+    const texts = readFileSync(join(SRC, "..", "..", "..", "texts", "ui.ru.json"), "utf-8");
+    expect(texts).not.toMatch(/палитр|Ультрамарин|«Пуща»|«Вишня»/i);
+  });
+
+  it("адрес и память браузера не выбирают вид: только тема и лицо помощника", () => {
+    const readers: string[] = [];
+    for (const path of files(SRC)) {
+      if (/[\/]admin[\/]|\.test\.tsx?$/.test(path)) continue;
+      const text = readFileSync(path, "utf-8");
+      for (const m of text.matchAll(/searchParams?\)?\.get\("([\w-]+)"\)|URLSearchParams\([^)]*\)\.get\("([\w-]+)"\)/g)) {
+        const name = m[1] ?? m[2];
+        if (["palette", "variant", "font", "home", "accent", "look", "skin"].includes(name)) readers.push(`${path}: ?${name}`);
+      }
+    }
+    expect(readers).toEqual([]);
   });
 
   it("у обеих тем — один набор имён", () => {

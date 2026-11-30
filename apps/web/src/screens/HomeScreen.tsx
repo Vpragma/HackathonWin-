@@ -1,5 +1,4 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { useLocation } from "react-router";
 import { BankMark, Icon } from "../components/Icon";
 import { currentBank } from "../bankChoice";
 import { buildInsights, Greeting, useHomeExtras } from "../home/Dashboard";
@@ -11,31 +10,6 @@ import { todayIso } from "../money/num";
 import { useSession } from "../session/SessionProvider";
 import { useShell } from "../shell/ShellContext";
 import { t, tList } from "../texts";
-
-/** Раскладка главного экрана на большом экране: два варианта для сравнения (work/DESIGN-V2.md, раздел 3). */
-export type HomeLayout = "a" | "b";
-const LAYOUT_KEY = "veza.home";
-
-/**
- * ?home=b — показать вариант B; выбор живёт до конца вкладки (вход в банк меняет адрес и теряет параметр).
- * Без параметра и без сохранённого выбора — вариант A.
- */
-export function homeLayout(search: string, store: Pick<Storage, "getItem" | "setItem"> | null = safeSession()): HomeLayout {
-  const asked = new URLSearchParams(search).get("home");
-  if (asked === "a" || asked === "b") {
-    store?.setItem(LAYOUT_KEY, asked);
-    return asked;
-  }
-  return store?.getItem(LAYOUT_KEY) === "b" ? "b" : "a";
-}
-
-function safeSession(): Storage | null {
-  try {
-    return window.sessionStorage;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Главный экран второго вида (docs/12-design-v2.md, раздел 2): остаток — самый крупный элемент, под ним ряд
@@ -51,11 +25,10 @@ export function HomeScreen() {
   const monthStart = `${today.slice(0, 7)}-01`;
   const spending = useLoad((api, token) => api.money.spending(token, monthStart, today, "category"), [monthStart, today, refreshKey]);
   const insights = useMemo(() => (ready ? buildInsights(ready.documents, invoices, obligations, { drafts: false }) : []), [ready, invoices, obligations]);
-  const layout = homeLayout(useLocation().search);
   if (!session) return null;
 
   return (
-    <div className="home2" data-layout={layout} aria-busy={overview.status === "loading"}>
+    <div className="home2" aria-busy={overview.status === "loading"}>
       {/* Сначала помощник: поле и то, что он подготовил и заметил (work/HUMAN.md, 16:20, раздел А) */}
       <div className="home2__top">
         <Greeting />
