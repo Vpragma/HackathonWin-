@@ -203,17 +203,18 @@ def corpus_result(path: Path, *, keep: bool = False) -> dict[str, Any] | None:
     turns = int(m.get("turns") or 0)
     usd = Decimal(str(usage.get("usd") or "0"))
     failures = []
+    wrong = 0  # сделал не то: операция вызвана, но другая, с другими данными или не тот документ; «не сделал» — не сюда
     for r in data.get("results") or []:
         talk = []
         for t in r.get("turns") or []:
             talk.append({"said": str(t.get("say") or ""), "answer": str(t.get("summary") or "")[:400]})
             if t.get("scored") and t.get("causes"):
+                wrong += bool(t.get("ops") and {"wrong_doc", "wrong_op", "wrong_args"} & set(t["causes"]))
                 failures.append({"id": r.get("id"), "said": t.get("say") or r.get("say") or "", "answer": (t.get("summary") or "")[:240],
                                  "why": "; ".join(map(str, t.get("details") or t.get("causes") or []))[:300], "talk": list(talk)})  # fmt: skip
-    causes = data.get("causes") if isinstance(data.get("causes"), dict) else {}
     out = {
         "total": turns, "understood": m.get("understood"), "understood_pct": _float(m.get("understood_pct")),
-        "wrong": sum(int(causes.get(k, 0)) for k in ("wrong_doc", "wrong_op", "wrong_args")), "lies": m.get("lies"),
+        "wrong": wrong, "lies": m.get("lies"),
         "needless_pct": _float(m.get("needless_pct")), "p50_s": None, "p90_s": m.get("read_p90"), "draft_p90_s": m.get("draft_p90"),
         "usd": f"{usd:.4f}", "usd_per_request": f"{(usd / turns):.5f}" if turns else None, "failures": failures[:SHOWN],
     }  # fmt: skip

@@ -179,7 +179,7 @@ function FailureRow({ item }: { item: Failure }) {
         </p>
       ) : null}
       {item.why ? <p className="adm-fails__why">{item.why}</p> : null}
-      {talk.length ? (
+      {talk.length > 1 ? (
         <details className="adm-details">
           <summary>{at("exam.talk")}</summary>
           <ul className="adm-talk">

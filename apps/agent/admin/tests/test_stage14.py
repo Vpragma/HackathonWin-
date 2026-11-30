@@ -165,8 +165,10 @@ assert "ANTHROPIC_API_KEY" not in os.environ and "HW_LIVE_LLM" not in os.environ
 name = sys.argv[sys.argv.index("--report-name") + 1]
 print("[  1/2] [OK  ] H-001", flush=True)
 turns = [{"say": "заплати", "summary": "Кому?", "scored": True, "causes": []},
-         {"say": "Ковалёву 800", "summary": "Не понял.", "scored": True, "causes": ["wrong_kind"], "details": ["вид ответа answer, ждали confirmation_required"]}]
-data = {"metrics": {"turns": 2, "understood": 1, "understood_pct": "50.0"}, "causes": {"wrong_doc": 1}, "results": [{"id": "D-01", "turns": turns}]}
+         {"say": "Ковалёву 800", "summary": "Не понял.", "scored": True, "causes": ["wrong_kind", "wrong_op"], "ops": ["search_transactions"],
+          "details": ["вид ответа answer, ждали confirmation_required"]}]
+silent = {"say": "чё по деньгам", "summary": "Напишите, что сделать.", "scored": True, "causes": ["wrong_op"], "ops": [], "details": ["нет операции"]}
+data = {"metrics": {"turns": 3, "understood": 1, "understood_pct": "33.3"}, "results": [{"id": "D-01", "turns": turns}, {"id": "H-1", "turns": [silent]}]}
 (Path(__file__).parent / "reports" / f"corpus-{name}.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 """
 
@@ -179,8 +181,9 @@ def test_exam_runs_in_its_own_process_and_keeps_the_whole_talk(svc, tmp_path, mo
     assert row["status"] == "running" and found.start("corpus", "stub", "st_admin") is None  # второй раз сразу — нельзя
     wait(found)
     done = found.state.exams()[0]
-    assert done["status"] == "done" and done["result"]["understood_pct"] == 50.0 and done["result"]["wrong"] == 1
-    (failure,) = done["result"]["failures"]
+    # «сделал не то» — только там, где что-то сделал: промолчал — это «не понял»
+    assert done["status"] == "done" and done["result"]["understood_pct"] == 33.3 and done["result"]["wrong"] == 1
+    failure, _ = done["result"]["failures"]
     assert failure["why"] == "вид ответа answer, ждали confirmation_required"
     assert failure["talk"] == [{"said": "заплати", "answer": "Кому?"}, {"said": "Ковалёву 800", "answer": "Не понял."}]
     assert list((tmp_path / "evals" / "reports").iterdir()) == []  # свой отчёт за собой убирает
