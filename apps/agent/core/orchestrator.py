@@ -713,6 +713,14 @@ class Orchestrator:
             if not run.allowed_drafts and expected.verbless_reference(run):
                 run.allowed_drafts |= {"create_payment_draft"}  # «этим ребятам 503 плиты»
             run.root_message = run.message
+            if run.allowed_drafts and intent.taken_back_request(run.message):
+                self._log_user_message(run)
+                run.session.unfulfilled = set()
+                run.log.emit("clarification", "user", status="warning", result_brief="человек снял запрос в той же реплике")
+                run.summary_lines = [texts.t("clarify.stopped")]
+                run.summary_key = "answer"
+                run.keep_template = True
+                return
             cancel = intent.plain_cancel(run.message) if run.allowed_drafts == {"cancel_document"} else None
             if cancel is None and "cancel_document" in run.allowed_drafts and self._correction(run) is None:
                 cancel = await expected.sure_cancel(run)  # по получателю и сумме: «неподписанный на 150 Савицкому не нужен»
@@ -2451,6 +2459,13 @@ class Orchestrator:
             ), False
         if op.name == "create_fx_order":
             call = self._fx_from_user(run, call)
+        if op.name == "create_loan_repayment" and call.arguments.get("mode") == "full":
+            # «погаси кредит 300, чтобы быстрее закрыть»: сумма названа — гасим её, а не весь кредит
+            mine = await expected.loan(run) if not expected.LOAN_FULL_RE.search(intent.spoken(run.message)) else None
+            if mine is not None and mine.get("amount"):
+                run.log.emit("policy_check", "policy", tool="loan_from_user", status="warning", error_code="AMOUNT_NOT_FROM_USER",
+                             result_brief="сумма погашения — из слов человека")  # fmt: skip
+                call = call.model_copy(update={"arguments": {"mode": "reduce_term", **mine}})
         if op.name == "create_payment_draft" and run.expected is not None:
             call = self._enforce_expected(run, call)
         if op.name in ("create_payment_draft", "repeat_payment") and (guess := await self._payee_unsaid(run, call)):
@@ -2473,7 +2488,9 @@ class Orchestrator:
             if foreign and await self._amount_of_invoice(run, call):
                 foreign = None
             worded = {Decimal(str(v)) for _, v in run.money_words}
-            if foreign and len(said) == 1 and said[0] in worded and (other := parse_amount(str(call.arguments.get(foreign.split("=", 1)[0])))):
+            other = parse_amount(str(call.arguments.get(foreign.split("=", 1)[0]) or "")) if foreign else None
+            # «восемьсот нет девятьсот»: 800 человек сам взял назад — спрашивать не о чем
+            if foreign and len(said) == 1 and said[0] in worded and other and other not in intent.user_amounts(run.message):
                 # сумму человек написал словами, и модель прочла её иначе, чем код: не решаем, кто прав, а спрашиваем
                 run.clarification = self._ask_amount(run, other, said[0], op.name)
                 run.clarify_call = call

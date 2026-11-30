@@ -209,7 +209,9 @@ def match(text: str, today: date | None = None) -> tuple[str, dict[str, Any]] | 
         return "create_fx_order", {"currency": currency, "side": side,
                                    **({"amount": a} if (a := _first_amount(raw)) else {})}  # fmt: skip
     if _has(low, "депозит", "дэпазит", "положи свободн", "пакладз"):
-        term = "на месяц" if _has(low, "на месяц", "на месяц") else None
+        from apps.agent.core.expected import TERMS
+
+        term = next((phrase for phrase, rx in TERMS if re.search(rx, low)), None)
         return "create_deposit_order", {**({"amount": a} if (a := _first_amount(raw)) else {}),
                                         **({"term": term} if term else {})}  # fmt: skip
     if _has(low, "овердрафт", "оверадрафт", "кредит", "крэдыт"):

@@ -269,7 +269,9 @@ def _out_of_scope(text: str) -> bool:
 
     if _has("куда вложить", "инвест", "акци", "биткоин", "крипт")(text):
         return True
-    return _has("погод", "анекдот", "стих")(text) and not bank_matter(text)
+    # «погоди» — не погода
+    weather = _has("погода", "погоду", "погоды", "погоде", "погодой", "погодк")
+    return (weather(text) or _has("анекдот", "стих")(text)) and not bank_matter(text)
 
 
 def _refuse(code: str) -> Step:
@@ -466,6 +468,13 @@ def _status_match(low: str) -> bool:
     return bool(DOC_REF_RE.search(low)) or any(w in low for w in UNSIGNED)
 
 
+MONEY_TALK_RE = re.compile(
+    r"(?:чё|че|что|как|шо|шт[оа])\s+там\s+(?:у\s+меня\s+)?(?:по|с|на)\s+(?:деньг|деньж|бабк|счет)"
+)
+TAX_WHEN_RE = re.compile(
+    r"когда\s+(?:\S+\s+){0,3}?(?:налог|подоходн)|(?:налог|подоходн)\w*\s+(?:\S+\s+){0,2}?когда"
+)
+
 RULES: list[Rule] = [
     Rule(
         "demo_number_check",
@@ -544,6 +553,11 @@ RULES: list[Rule] = [
         ),
         _obligations,
     ),
+    Rule(
+        "obligations_when",
+        lambda low: bool(TAX_WHEN_RE.search(low)),
+        _obligations,
+    ),
     # живой проход 30.11: без ключа эти вопросы получали «Я помогаю с делами в банке…» или «не нашёл контрагента»
     Rule(
         "forecast",
@@ -580,7 +594,8 @@ RULES: list[Rule] = [
                 )
             )
             or (("сколько" in low or "скок" in low or "скольк" in low) and "денег" in low)
-            or ("сколько" in low and "на счет" in low)
+            or (any(w in low for w in ("сколько", "скока", "скок ", "колькi", "кольки")) and "на счет" in low)
+            or bool(MONEY_TALK_RE.search(low))
         ),
         _balances,
     ),
@@ -589,6 +604,9 @@ RULES: list[Rule] = [
         _has(
             "списани",
             "списал",
+            "списан",
+            "чё за",
+            "че за",
             "выписк",
             "операци",
             "поступлен",

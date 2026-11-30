@@ -337,8 +337,9 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
         # «Кузнецову Алексею» при Савицком Алексее, «мастеру» при «Офис-Мастере»: получателя по одному общему слову код не
         # выбирает — спрашивает, его ли имели в виду (Р-09)
         return _ask_if_him(ctx, result, query, matches[0].counterparty)
-    if not matches and not chosen and known is None and len(query.split()) > 4 and len(query) >= 6:
-        return await _ask_whom(ctx, result)
+    verbal = re.match(r"(?:за|о|у|про)?(?:плат|перевед|перевест|отправ|скин|кин|аплат|заплац)\w*\s", query.lower())
+    if not matches and not chosen and known is None and len(query) >= 6 and (len(query.split()) > 4 or verbal):
+        return await _ask_whom(ctx, result)  # «заплати за свет»: имени нет — спросить, кому
     if not matches and not chosen and known is None and len(query) >= 6:
         # опечатка или белорусское написание («Кавалёву»): ищем по началу слова — как написано и с «о» на месте
         # безударной «а» — и спрашиваем, а не выбираем сами

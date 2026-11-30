@@ -324,6 +324,13 @@ class _Parser:
         return None
 
     def words_base(self, i: int) -> _Base | None:
+        # «три девятьсот восемьдесят» в речи — 3 980: единица вплотную к сотням
+        lead = UNITS.get(self.word(i), 0)
+        if 2 <= lead < 10 and i + 1 < len(self.toks) and self.near(i) and self.word(i + 1) in HUNDREDS:
+            if self.word(i - 1) not in ("номер", "через", "пункт", "вариант", "по", "до"):
+                more = self.words_base(i + 1)
+                if more is not None and 100 <= more.value < 1000:
+                    return _Base(D(lead) * 1000 + more.value, more.end, more.nxt, True, "words", level=more.level)
         total, current = D(0), D(0)
         level, seen, j, end = 4, 0, i, self.toks[i][0] if i < len(self.toks) else 0
         thousand = False

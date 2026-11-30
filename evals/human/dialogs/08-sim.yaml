@@ -75,3 +75,40 @@ items:
       - {say: "ок а этим ребятам из стройдрева мне же 90 рублей за плиты надо", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_stroydrev", amount: "90.00"}, note: "круг 6"}
     bank: {new: 1}
     stub: true
+  - id: D-121
+    title: "Обмен валюты: сумма названа в рублях — в рублях и поправка"
+    turns:
+      - {say: "поменять 300 рублей на доллары", op: create_fx_order, kind: card, has: ["99,67"]}
+      - {say: "нет, 200", op: create_fx_order, kind: card, has: ["66,45"], note: "200 рублей, а не 200 долларов"}
+    stub: true
+  - id: D-122
+    title: "Обмен валюты в другую сторону"
+    turns:
+      - {say: "Поменяй 500 баксов", op: create_fx_order, kind: card}
+      - {say: "нет, продать", op: create_fx_order, kind: card, args: {side: sell}, has: ["продать 500,00"]}
+    stub: true
+  - id: D-123
+    title: "Единственный вариант получателя отвергнут — его не берут"
+    turns:
+      - {say: "переведи офисмастерской 100 рублей за бумагу", op: [find_counterparty, create_payment_draft], kind: question, no_doc: true}
+      - {say: "нет, не ему", op: [find_counterparty, create_payment_draft, none], kind: [question, answer], no_doc: true, note: "круг 10"}
+    stub: true
+  - id: D-124
+    title: "Второй платёж — не поправка первого"
+    turns:
+      - {say: "переведи ковалёву 300 рублей за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "300.00"}}
+      - {say: "тогда ещё одно: тот же перевод, только Савицкому Олегу за доставку", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_savitsky_o", amount: "300.00"}, note: "круг 9"}
+    bank: {new: 2}
+    stub: true
+  - id: D-125
+    title: "Два платежа телеграфом, без глагола"
+    turns:
+      - {say: "савицкий алексей 222,15 сборка савицкий олег петрович 210 доставка", op: create_payment_draft, kind: card, note: "круг 10"}
+    bank: {new: 2}
+    stub: true
+  - id: D-126
+    title: "Диктовка: поправка получателя после документа"
+    turns:
+      - {say: "переведи бухгалтер профи сто девяносто рублей за отчёт", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_buhprofi", amount: "190.00"}}
+      - {say: "ой нет не бухгалтер профи а лак краске", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_lakkraska", amount: "190.00"}}
+    stub: true
