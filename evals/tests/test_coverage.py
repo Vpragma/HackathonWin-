@@ -79,6 +79,8 @@ def test_plan_plays_every_living_cell_and_a_live_round_fits_the_limit() -> None:
     assert len(short) <= 1200 and len(set(short)) == len(short)
     pairs = {tuple(j.cell.split(":")[:2]) for j in jobs}
     assert len(pairs) > 1200 or {tuple(j.cell.split(":")[:2]) for j in short} == pairs, "ни одна пара «вид, операция» не пропала"
+    honest = {j.cell for j in jobs if grid.twin(Cell.parse(j.cell)) is None}
+    assert len(honest) > 100 and honest <= {j.cell for j in short}, "честный ответ «такого у нас нет» делом другого банка не заменяется"
     assert {j.cell for j in run.plan(0, ["whole:get_balances:a"])} == {"whole:get_balances:a"}
 
 
@@ -340,6 +342,9 @@ def test_report_shows_what_was_not_played() -> None:
     assert at("whole:get_balances:b") == "≈", "второй банк не сыгран: показан парой, а не галочкой"
     assert at("typos:get_balances:a") == "?" and at("fragment:get_fx_rates:b") == "—"
     assert m.count("?") > 500 and all(b.why for b in m.boxes.values() if b.mark == "—")
+    other = report.build("t", [rec("whole:get_fx_rates:a", "passed"), rec("slang:change_overdraft:b", "passed")])
+    assert other.boxes[Cell.parse("whole:get_fx_rates:b")].mark == "?", "курса валют в банке Б нет: сыграно другое, парой не показать"
+    assert other.boxes[Cell.parse("slang:change_overdraft:a")].mark == "?"
     text = report.markdown(m, "правила")
     assert "**Клеток 3, чистых 1" in text and f"**не сыграно {m.count('?')}**" in text
     assert "`whole:create_payment_draft:a`" in text and "сумма не та" in text

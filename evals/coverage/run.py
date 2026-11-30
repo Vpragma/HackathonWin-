@@ -161,10 +161,13 @@ def thin(jobs: list[Job], limit: int, turn: int) -> list[Job]:
 
     Пропущенное сочетание на карте показано итогом своей пары (`≈`) или прежнего круга (`--with`), а если не играно нигде —
     видно значком «?». Пар больше предела — в круг идут разные виды поровну, остальные пары — в следующий."""
-    pairs: dict[tuple[str, str], list[Job]] = {}
+    from evals.coverage import grid
+
+    pairs: dict[tuple[str, str, str], list[Job]] = {}
     for j in jobs:
-        kind, op, _ = j.cell.split(":")
-        pairs.setdefault((kind, op), []).append(j)
+        kind, op, bank = j.cell.split(":")
+        # операция есть только в одном банке — в другом это другая проверка (честный ответ), её парой не заменить
+        pairs.setdefault((kind, op, "" if grid.twin(grid.Cell.parse(j.cell)) else bank), []).append(j)
     picked = [rows[(turn + i) % len(rows)] for i, rows in enumerate(pairs.values())]
     rng = random.Random(turn)
     if len(picked) > limit:

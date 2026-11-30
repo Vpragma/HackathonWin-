@@ -82,8 +82,8 @@ def build(name: str, rows: list[dict[str, Any]]) -> Map:
         boxes[cell] = box
     for cell, box in boxes.items():
         if box.mark == EMPTY:  # живой круг играет из пары «вид, операция» один банк: второй показан значком «≈»
-            other = boxes[grid.Cell(cell.kind, cell.op, "b" if cell.bank == "a" else "a")]
-            if not box.rows and other.mark in (OK, WARN, BAD):
+            pair = grid.twin(cell)
+            if not box.rows and pair is not None and boxes[pair].mark in (OK, WARN, BAD):
                 box.mark = NEAR
     return Map(name, boxes, rows)
 

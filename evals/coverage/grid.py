@@ -224,6 +224,14 @@ def absent(bank: str) -> dict[str, str]:
     return {op: missing[key] for op, key in FEATURE_OF.items() if key in missing}
 
 
+def twin(cell: Cell) -> Cell | None:
+    """Та же клетка в другом банке. Операция есть только в одном из банков — пары нет: в одном это дело, в другом честный
+    ответ «такого у нас нет», и один итог про другой не говорит ничего."""
+    if any(cell.op in absent(bank) for bank in BANKS):
+        return None
+    return Cell(cell.kind, cell.op, "b" if cell.bank == "a" else "a")
+
+
 # --- что строит источник ---------------------------------------------------------------------------------------------
 @dataclass
 class Part:
