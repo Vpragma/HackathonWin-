@@ -15,11 +15,8 @@
   function engraving(w, h, opts) {
     const b = bank(), o = Object.assign({ x: w - 190, y: -14, size: 190, step: 3.6 }, opts || {});
     o.x = Math.min(o.x, w - 0.86 * o.size * b.box[2] / b.box[3]);
-    const line = (y) => {
-      let d = `M-10 ${y.toFixed(1)}`;
-      for (let x = 0; x <= w + 40; x += 20) d += ` Q${x - 5} ${(y + 4 * Math.sin((x + y * 2.1) / 46)).toFixed(1)} ${x} ${(y + 4 * Math.sin((x + 20 + y * 2.1) / 46)).toFixed(1)}`;
-      return d;
-    };
+    const at = (x, y) => (y + 4.500 * Math.sin(x / 52 + y / 34) + 1.600 * Math.sin(x / 21 - y / 27)).toFixed(2);
+    const line = (y) => { let d = ""; for (let x = -4; x <= w + 4; x += 6) d += (d ? "L" : "M") + x + " " + at(x, y); return d; };
     let d = "";
     for (let y = -6; y < h + 10; y += o.step) d += line(y);
     const k = o.size / b.box[3], id = "eg" + Math.round(Math.random() * 1e9);

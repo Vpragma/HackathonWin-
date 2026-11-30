@@ -10,7 +10,7 @@
 /* Три руки на одном листе: печать банка — Plex, рука Писаря — курсив Literata, ваша рука — чернила (--ink). */
 :root{--ink:#1E46B8;--on-ink:#fff;--red:#B3261E;--stop:#B3261E;--pale:#FFE3E0;--plus:#15713F}
 :root[data-bank=brama]{--ink:#94461B}
-:root[data-theme=light]{--desk:#D2DAE4;--lamp:none;--on:#10151C;--on2:#48556A;--field:#fff;--field-line:transparent;
+:root[data-theme=light]{--desk:#CDD6E1;--lamp:radial-gradient(120% 60% at 50% 12%,#E8EDF3,transparent);--on:#10151C;--on2:#48556A;--field:#fff;--field-line:transparent;
   --paper:#fff;--text:#10151C;--text2:#55606E;--rule:#C9D1DB;--hard:#10151C;--hole:#8E9BAD;--sh:0 1px 0 #fff inset,0 1px 2px rgb(16 21 28/.16),0 14px 34px rgb(16 21 28/.16)}
 :root[data-theme=dark]{--desk:#0C0F15;--lamp:radial-gradient(120% 70% at 50% 34%,#232B38,transparent);--on:#EDF1F6;--on2:#97A1AE;--field:#1A1F28;--field-line:transparent;
   --stop:#8F1C16;--paper:#E1E6ED;--text:#10151C;--text2:#4A5563;--rule:#BAC3CE;--hard:#10151C;--hole:#0C0F15;--sh:0 1px 0 rgb(255 255 255/.7) inset,0 18px 60px rgb(0 0 0/.7)}
@@ -55,7 +55,7 @@ ul,ol{list-style:none}
 .big{position:relative;display:flex;align-items:baseline;font-weight:600;font-size:96px;line-height:84px;letter-spacing:-.045em;margin-left:-5px;white-space:nowrap}
 .big .k{font-size:.5em;letter-spacing:-.03em}
 .l3{font-size:min(124px,31.800vw);line-height:104px;margin-left:-7px}
-.big .c{font-size:17px;letter-spacing:.02em;margin-left:8px;font-weight:500;color:var(--text2)}
+.big .c{font-size:17px;letter-spacing:.02em;margin-left:8px;font-weight:500;color:var(--text)}
 .words{display:none}
 .words{position:relative;font:italic 400 16px/22px Literata,serif;margin-top:8px}
 .engr{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:var(--ink)}
@@ -106,7 +106,7 @@ ul,ol{list-style:none}
 .blank .cell{padding:13px 16px 15px}
 .gap{height:22px}
 .dots{position:relative;border-bottom:1.500px solid var(--hard);margin:auto 0 14px;text-align:right}
-.dots em{font:500 17px/30px Plex,sans-serif;color:var(--text2)}
+.dots em{font:500 17px/30px Plex,sans-serif;color:var(--text)}
 [data-screen=question] .pisar{font-size:42px;line-height:48px}
 .blank .amount{justify-content:flex-start;padding-top:12px}
 .blank .amount .lab{position:relative}
@@ -196,7 +196,7 @@ html[data-screen=stop]{background:var(--stop)}
 @keyframes blink{50%{opacity:0}}
 @keyframes rise{from{transform:translateY(64px);opacity:0}}
 @keyframes stick{from{transform:translateX(26px)}}
-@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes draw{from{stroke-dashoffset:1;opacity:0}1%{opacity:1}to{stroke-dashoffset:0}}
 @keyframes press{from{transform:rotate(-14deg) scale(1.35);opacity:0}}
 @keyframes pressS{from{transform:translateX(-50%) rotate(-6deg) scale(1.3);opacity:0}}
 @keyframes fillin{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
@@ -207,6 +207,7 @@ html[data-screen=stop]{background:var(--stop)}
 .anim .sign path+path{animation-delay:.28s;animation-duration:.16s}
 .anim .stamp{animation:press .14s .42s ease-in backwards}
 .anim .stopstamp{animation:pressS .14s .2s ease-in backwards}
+:root[data-signed] .anim .sheet,:root[data-signed] .anim .name{animation:none}
 .up.anim .slip{animation:rise .24s cubic-bezier(.2,.8,.2,1)}
 @media (prefers-reduced-motion:reduce){*,.anim *{animation:none!important}}
 [data-still] *{animation:none!important}

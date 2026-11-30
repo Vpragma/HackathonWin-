@@ -147,7 +147,7 @@
     sheetUp(`<button class="mi" data-to="home">Бумаги</button><button class="mi" data-to="bank">Выписка</button><button class="mi" data-theme-flip>${th}</button><button class="mi" data-bank-flip>${ot}</button>`, "Меню");
   }
   function how() {
-    sheetUp(`<ol class="steps"><li>Получателя нашёл</li><li>Остатка хватает</li><li>Повтора нет</li><li>Заполнил лист № 58</li></ol><p class="sub">Подписать сам не могу: подпись ставите только вы.</p><button class="mi">Журнал</button><button class="mi">Что я видел</button>`, "Как я это сделал");
+    sheetUp(`<ol class="steps"><li>Получателя нашёл</li><li>Остатка хватает</li><li>Повтора нет</li><li>Заполнил лист № 58</li></ol><p class="sub">Подписать не могу: подпись ставите вы</p><button class="mi">Журнал</button><button class="mi">Что я видел</button>`, "Как я это сделал");
   }
 
   document.addEventListener("click", (e) => {
