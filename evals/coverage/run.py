@@ -391,6 +391,8 @@ def one(job: Job, stub: bool = True) -> dict[str, Any]:
     cell = grid.Cell.parse(job.cell)
     module = grid.source_of(grid.kind_of(cell.kind).source)
     rec: dict[str, Any] = {"cell": job.cell, "variant": job.variant, "seed": job.seed}
+    if (reason := grid.never(cell)) is not None:  # пока круг шёл, источник сказал, что такого не бывает
+        return rec | {"outcome": "never", "client": "", "goal": "", "turns": [], "why": [reason]}
     if module is None:
         return rec | {"outcome": "unbuilt", "why": [f"модуль {grid.SOURCES[grid.kind_of(cell.kind).source]} ещё не написан"], "client": "", "turns": []}
     started = time.perf_counter()
@@ -584,7 +586,7 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 rec = fut.result()
             except Exception as exc:  # noqa: BLE001 — упал процесс: клетка красная, круг идёт
-                rec = {"cell": job.cell, "variant": job.variant, "outcome": "crash", "client": "", "why": [f"процесс упал: {exc}"], "turns": []}
+                rec = {"cell": job.cell, "variant": job.variant, "outcome": "crash", "client": "", "goal": "", "why": [f"процесс упал: {exc}"], "turns": []}
             out.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
             out.flush()
             counts[rec["outcome"]] = counts.get(rec["outcome"], 0) + 1
