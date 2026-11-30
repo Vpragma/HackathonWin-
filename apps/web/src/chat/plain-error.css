@@ -1,3 +1,5 @@
+/* Слой legacy2: сильнее прошлых кругов (legacy), слабее вида v7 (вне слоёв). */
+@layer legacy2 {
 /* «Не нашёл» (круг живых проверяющих, раздел В): одна-две строки ответа и кнопки, без карточки с разбором. */
 
 .error-block.error-block--plain {
@@ -22,4 +24,5 @@
 
 .error-block--plain .clarification__options {
   margin: var(--space-1) 0 0;
+}
 }

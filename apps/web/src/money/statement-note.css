@@ -1,3 +1,5 @@
+/* Слой legacy2: сильнее прошлых кругов (legacy), слабее вида v7 (вне слоёв). */
+@layer legacy2 {
 /* Отбор, который что-то прячет, и скачанный файл: человек видит, что сделал (круг 2, находки 44 и 46). */
 
 .flow__amount[data-hidden="true"] {
@@ -11,4 +13,5 @@
   color: var(--color-text-muted);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
+}
 }

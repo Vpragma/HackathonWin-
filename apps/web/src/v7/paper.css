@@ -191,6 +191,7 @@
   position: relative;
   padding: 9px 0 10px 12px;
 }
+.p7-print { font-size: var(--p7-17); line-height: 1.3; }
 .p7-rule {
   position: absolute;
   left: 12px;
@@ -306,7 +307,8 @@
 .p7[data-state="draft"] > .p7-head .p7-head__sub { color: var(--p7-text2); }
 .p7[data-state="draft"] > .p7-head .p7-net { display: none; }
 .p7[data-state="draft"] .p7-amount__n { color: var(--p7-faint); }
-.p7[data-state="draft"] .p7-rule { border-bottom-style: dashed; border-color: var(--p7-text2); }
+.p7[data-state="draft"] .p7-print { font-size: var(--p7-17); line-height: 1.3; }
+.p7-rule { border-bottom-style: dashed; border-color: var(--p7-text2); }
 
 /* остановленный и отменённый: чернила уходят */
 .p7[data-state="stopped"] > .p7-head,

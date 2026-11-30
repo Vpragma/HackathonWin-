@@ -28,6 +28,7 @@
 - `state`: `draft` (ещё не в банке: пунктир, бумага без чернил, число светлее), `ready`, `signed`, `stopped`, `void` (отменён, отклонён — шапка гаснет).
 - Порядок граф всегда: получатель → назначение → комиссия / останется → предупреждения → место подписи → полоса. Предупреждения — до полосы.
 - `PaperCell ask` — пустая графа, которую заполняет человек (рамка, курсор, закладка); `empty` — ещё пустая. `check` — галочка и её слова.
+- `PaperPlace` по умолчанию подписан рукой Писаря. Документ создан не в чате (`created_via` не `agent`) — обязательно `print="вы в интернет-банке"`.
 - Закладка `Flag` одна на лист, полоса `PaperStrip` одна на экран. «Изменить», «Отменить» — `PaperQuiet` под полосой.
 - Корешок: `Paper` с шапкой, числом и получателем → `<Perforation />` → часть с кодом на том же листе. Цифры кода — `var(--p7-ink)`, линейки под ними.
 - Подписано: `PaperPlace signed={<><Stroke draw={justSigned} /><BankSeal word="Принято" number="58" time="10:02" name="Банк Вежа" press /></>}`.
@@ -45,4 +46,4 @@
 `--p7-field`, `--p7-desk-rule`, `--p7-red`, `--p7-pale`, `--p7-ok`; кегли `--p7-13 … --p7-27` (на компьютере крупнее сами); поля `--p7-edge`, `--p7-pad`.
 
 ## Снимки
-`node tools/shoot-v7.mjs "^card-(phone|desk)-dark"` из `apps/web` (SHOOT_PORT — свой порт) → `work/screens/v7/build/`. Новый экран — строкой в `SCREENS`.
+Только через очередь (Playwright и Vite — тяжёлое): `py D:/HackathonWin/.cache/heavy.py -- node tools/shoot-v7.mjs "^card-(phone|desk)-dark"` из `apps/web` (SHOOT_PORT — свой порт) → `work/screens/v7/build/`. Новый экран — строкой в `SCREENS`.

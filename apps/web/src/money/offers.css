@@ -1,3 +1,5 @@
+/* Слой legacy2: сильнее прошлых кругов (legacy), слабее вида v7 (вне слоёв). */
+@layer legacy2 {
 /* Сравнение карт (круг живых проверяющих, раздел В): у числа подпись, четвёртая карта не одна во втором ряду. */
 
 .offer__net-label {
@@ -11,4 +13,5 @@
   .offers:has(> .offer:nth-child(4):last-child) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
 }
