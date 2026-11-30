@@ -174,8 +174,9 @@ async def test_thanks_gets_a_short_reply(text: str) -> None:
         ("Есть ли у меня кредиты?", "answer", "кредит"),
         ("Расскажи про мой кредит", "answer", "кредит"),
         ("Сколько я должен налогов?", "answer", "календарь обязательных платежей"),
-        ("Хочу поговорить с человеком", "confirmation_required", ""),
-        ("Свяжи меня с банком", "confirmation_required", ""),
+        # человека зовут сразу, без заявки на подпись (круг проверяющих 2): он отвечает прямо в разговоре
+        ("Хочу поговорить с человеком", "answer", "сотрудника банка"),
+        ("Свяжи меня с банком", "answer", "сотрудника банка"),
     ],
 )
 def test_service_natural_questions_reach_their_operation(svc: Service, text: str, kind: str, needle: str) -> None:
