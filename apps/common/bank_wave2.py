@@ -216,7 +216,7 @@ class BatchItem(Details):
 class PaymentBatchDetails(Details):
     """Пакет платежей одним подтверждением. amount черновика — итог; банк сверяет его с суммой строк."""
 
-    items: list[BatchItem] = Field(min_length=1, max_length=30)
+    items: list[BatchItem] = Field(min_length=1, max_length=200)
 
 
 class CardActionDetails(Details):

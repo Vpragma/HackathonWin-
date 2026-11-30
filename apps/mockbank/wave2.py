@@ -280,8 +280,11 @@ def _batch(core: BankCore, client_id: str, draft: DocumentDraftInput, details: d
     _same_currency(draft, src)
     _no_dst(draft)
     total, fee_total = D("0.00"), D("0.00")
+    payees: dict[str, dict[str, str]] = {}
     for i, item in enumerate(details["items"]):
         cp = core.counterparty(client_id, item["counterparty_id"])
+        # получатели строк — в документе и в отпечатке: человек подписывает имена и счета, а не номера из справочника
+        payees[cp.id] = {"id": cp.id, "name": cp.name, "unp": cp.unp, "iban": cp.iban, "bic": cp.bic}
         if item.get("invoice_id"):
             inv = core.invoice(client_id, item["invoice_id"])
             if inv.direction != "incoming":
@@ -293,7 +296,8 @@ def _batch(core: BankCore, client_id: str, draft: DocumentDraftInput, details: d
         fee_total += fee
     if q(total) != amount:
         raise bad("amount", "total_mismatch", "Сумма пакета не равна сумме строк")
-    details = {**details, "count": len(details["items"]), "fee_total": f"{q(fee_total):.2f}"}
+    details = {**details, "count": len(details["items"]), "fee_total": f"{q(fee_total):.2f}",
+               "payees": list(payees.values())}  # fmt: skip
     return Prepared(src, None, amount, src.currency, q(fee_total), details)
 
 

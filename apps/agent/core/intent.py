@@ -674,6 +674,17 @@ def pays_attached_file(text: str) -> bool:
     return bool(ATTACHED_PAY_RE.search(low)) or len(low.split()) <= 3
 
 
+SHEET_PAY_RE = re.compile(
+    r"ведомост|таблиц|табличк|списк|список|реестр|пакет|провед|разнес|раскид|выплат|аплац|заплац|перавед|(?<![а-я])всем(?![а-я])"
+)
+
+
+def pays_sheet(text: str, kind: str) -> bool:
+    """Реплика с приложенной таблицей просит по ней заплатить: «разнеси по списку», «вот ведомость». Вопрос — нет."""
+    low = spoken(text or "")
+    return kind == "sheet" and "?" not in low and not QUESTION_WORD_RE.search(low) and bool(SHEET_PAY_RE.search(low))
+
+
 def is_social(text: str) -> bool:
     """Вся реплика — «спасибо», «дзякуй», «привет», «пока» (с «большое», «вам»)."""
     return bool(SOCIAL_RE.match(_squash(text)))

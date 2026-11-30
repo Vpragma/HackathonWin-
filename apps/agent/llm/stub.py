@@ -645,6 +645,7 @@ WAVE2_PRIORITY_READS = frozenset(
         "analyze_cashflow",
         "daily_digest",
         "check_payee",
+        "get_payment_order_pdf",
     }
 )
 

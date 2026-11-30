@@ -893,7 +893,7 @@
           "items": {
             "$ref": "#/$defs/BatchItem"
           },
-          "maxItems": 30,
+          "maxItems": 200,
           "minItems": 1,
           "title": "Items",
           "type": "array"

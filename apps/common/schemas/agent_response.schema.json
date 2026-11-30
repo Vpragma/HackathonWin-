@@ -276,6 +276,60 @@
       "title": "Assumption",
       "type": "object"
     },
+    "BatchRow": {
+      "description": "Строка ведомости в карточке пакета (docs/20, часть 2, п. 4): что в файле и что с ней решено. Что подписывает\nчеловек, карточка берёт у банка; отсюда — номер строки в файле, пометка и строки, которые в пакет не вошли.",
+      "properties": {
+        "amount_text": {
+          "default": "",
+          "description": "«1 250,00»; не прочиталась — как в файле",
+          "title": "Amount Text",
+          "type": "string"
+        },
+        "level": {
+          "default": "ok",
+          "enum": [
+            "ok",
+            "warning",
+            "failed"
+          ],
+          "title": "Level",
+          "type": "string"
+        },
+        "note_text": {
+          "default": "",
+          "description": "Почему не вошла или на что посмотреть",
+          "title": "Note Text",
+          "type": "string"
+        },
+        "payee_text": {
+          "default": "",
+          "description": "Получатель из справочника; не нашёлся — как в файле",
+          "title": "Payee Text",
+          "type": "string"
+        },
+        "purpose_text": {
+          "default": "",
+          "title": "Purpose Text",
+          "type": "string"
+        },
+        "row": {
+          "description": "Номер строки в файле, как его видит человек в таблице",
+          "title": "Row",
+          "type": "integer"
+        },
+        "taken": {
+          "description": "Строка вошла в пакет",
+          "title": "Taken",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "row",
+        "taken"
+      ],
+      "title": "BatchRow",
+      "type": "object"
+    },
     "ChartBar": {
       "description": "Столбец графика в ответе. Своих чисел у него нет: высоту и подпись интерфейс берёт из факта.",
       "properties": {
@@ -354,7 +408,7 @@
             }
           ],
           "default": null,
-          "description": "Файл, приложенный к этой реплике (POST /v1/attachments): счёт на оплату PDF или фото",
+          "description": "Файл, приложенный к этой реплике (POST /v1/attachments): счёт PDF или фото, таблица CSV или XLSX",
           "title": "Attachment Id"
         },
         "channel": {
@@ -592,6 +646,14 @@
           ],
           "default": null,
           "description": "Антимошенник: уровень и признаки"
+        },
+        "rows": {
+          "description": "Строки ведомости, по которой подготовлен пакет: вошедшие и нет",
+          "items": {
+            "$ref": "#/$defs/BatchRow"
+          },
+          "title": "Rows",
+          "type": "array"
         },
         "stale": {
           "default": false,
