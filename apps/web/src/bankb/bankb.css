@@ -29,6 +29,7 @@
 /* ---------- Страница и плитки ---------- */
 
 .bb {
+  container: bb / inline-size;
   display: grid;
   align-content: start;
   gap: var(--space-4);
@@ -104,13 +105,37 @@
   min-width: 0;
 }
 
-@media (min-width: 1024px) {
-  .bb-cols {
+@container bb (min-width: 620px) {
+  .bb-cols--even {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* колонка узкая: «Ждут подписи», пределы и платежи — рядом над движением */
+  .bb-cols > .bb-stack {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-row: 1;
+    align-items: start;
+  }
+
+  .bb-cols > .bb-stack > :first-child {
+    grid-row: span 2;
+    height: 100%;
+  }
+}
+
+@container bb (min-width: 860px) {
+  .bb-cols:not(.bb-cols--even) {
     grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
   }
 
-  .bb-cols--even {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .bb-cols > .bb-stack {
+    grid-template-columns: minmax(0, 1fr);
+    grid-row: auto;
+  }
+
+  .bb-cols > .bb-stack > :first-child {
+    grid-row: auto;
+    height: auto;
   }
 }
 
@@ -127,6 +152,7 @@
 
 .bb-account {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-6);
   padding: var(--space-6) var(--space-8);
   border-radius: var(--radius-xl);
@@ -350,7 +376,7 @@
   white-space: nowrap;
 }
 
-@media (min-width: 720px) {
+@container bb (min-width: 620px) {
   .bb-day {
     grid-template-columns: 9.5rem minmax(0, 1fr);
   }
@@ -399,7 +425,7 @@
   font-weight: var(--weight-bold);
 }
 
-@media (min-width: 720px) {
+@container bb (min-width: 620px) {
   .bb-strip {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: var(--space-5);
@@ -678,13 +704,29 @@ a.bb-order:hover .bb-order__name {
   justify-items: end;
 }
 
-@media (max-width: 719px) {
+@container bb (max-width: 619px) {
   .bb-order__date {
     display: none;
   }
 }
 
-@media (min-width: 720px) {
+@container bb (min-width: 620px) {
+  .bb-order {
+    grid-template-columns: minmax(0, 1fr) 8rem 9rem;
+  }
+
+  .bb-order__sum {
+    grid-column: 3;
+  }
+
+  .bb-order__state {
+    grid-column: 2;
+    grid-row: 1;
+    justify-items: start;
+  }
+}
+
+@container bb (min-width: 860px) {
   .bb-order {
     grid-template-columns: minmax(0, 1fr) 11.5rem 8.5rem 9rem;
   }
@@ -701,13 +743,11 @@ a.bb-order:hover .bb-order__name {
 
   .bb-order__state {
     grid-column: 3;
-    grid-row: 1;
-    justify-items: start;
   }
 }
 
 /* код назначения — обязательное поле этого банка: виден и в короткой карточке подписи */
-.sign-card[data-compact="true"] .fields__row[data-key="purpose_code"] {
+.app4 .sign-card[data-compact="true"] .fields .fields__row[data-key="purpose_code"] {
   display: grid;
 }
 
@@ -848,7 +888,7 @@ a.bb-order:hover .bb-order__name {
   font-size: var(--text-sm);
 }
 
-@media (min-width: 720px) {
+@container bb (min-width: 620px) {
   .bb-mycard {
     grid-template-columns: 320px minmax(0, 1fr);
   }
@@ -895,17 +935,54 @@ a.bb-order:hover .bb-order__name {
   grid-row: 1 / span 2;
 }
 
-@media (min-width: 720px) {
+@container bb (min-width: 620px) {
+  .bb-catalog__item {
+    grid-template-columns: 6.5rem minmax(0, 1fr) 9.5rem auto;
+  }
+
+  .bb-catalog__rate {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+
+  .bb-catalog__cap,
+  .bb-catalog__fee {
+    grid-column: 3;
+  }
+
+  .bb-catalog__cap {
+    grid-row: 1;
+    align-self: end;
+  }
+
+  .bb-catalog__fee {
+    grid-row: 2;
+    align-self: start;
+  }
+
+  .bb-catalog__name {
+    grid-row: 1 / span 2;
+  }
+
+  .bb-catalog__item > .button {
+    grid-column: 4;
+    grid-row: 1 / span 2;
+  }
+}
+
+@container bb (min-width: 860px) {
   .bb-catalog__item {
     grid-template-columns: 8rem minmax(0, 1fr) 10.5rem 9.5rem auto;
   }
 
+  .bb-catalog__name,
   .bb-catalog__rate,
   .bb-catalog__cap,
   .bb-catalog__fee,
   .bb-catalog__item > .button {
     grid-column: auto;
     grid-row: auto;
+    align-self: center;
   }
 }
 
@@ -968,6 +1045,7 @@ a.bb-order:hover .bb-order__name {
 .bb-plan__fee {
   display: grid;
   gap: 2px;
+  text-wrap: balance;
 }
 
 .bb-plan__label {
@@ -980,7 +1058,7 @@ a.bb-order:hover .bb-order__name {
   margin-top: var(--space-2);
 }
 
-@media (min-width: 720px) {
+@container bb (min-width: 620px) {
   .bb-plans {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -1025,7 +1103,7 @@ a.bb-order:hover .bb-order__name {
 
 /* ---------- Телефон ---------- */
 
-@media (max-width: 719px) {
+@container bb (max-width: 619px) {
   .bb-account {
     gap: var(--space-5);
     padding: var(--space-5);
@@ -1035,6 +1113,11 @@ a.bb-order:hover .bb-order__name {
     right: -24px;
     width: 190px;
     height: 190px;
+  }
+
+  .bb-account__iban {
+    font-size: var(--text-xs);
+    white-space: normal;
   }
 
   .bb-block,

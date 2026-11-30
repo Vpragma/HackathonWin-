@@ -108,13 +108,13 @@ export function Shell() {
     useBankOverview(refreshKey);
   const { panel, open, close } = usePanel();
   const faultCount = useFaultCount(refreshKey);
+  // разделы — этого банка: имена его, состав — по его возможностям
+  const nav = sectionsOf(NAV, useBankCaps());
   const [pendingDraft, setPendingDraft] = useState<string | null>(null);
   const onAssistant =
     location.pathname === "/" || location.pathname === "/assistant";
   // колонка слева — на компьютере, шапка и три вкладки — на телефоне: в разметке только одно из двух
   const narrow = useNarrow();
-  // разделы — этого банка: имена его, состав — по его возможностям
-  const nav = sectionsOf(NAV, useBankCaps());
 
   const openChat = useCallback(() => {
     if (!onAssistant) navigate("/");
@@ -506,6 +506,12 @@ function ClientMenu({
               <Icon name="sliders" size={18} />
               {t("faults.title")}
             </button>
+          ) : null}
+          {onFaults ? (
+            <Link role="menuitem" className="client-menu__item" to="/two-banks" onClick={() => setOpen(false)}>
+              <Icon name="transfer" size={18} />
+              {t("twobanks.link")}
+            </Link>
           ) : null}
           <div className="client-menu__theme">
             <span>{t("v4.theme")}</span>

@@ -203,6 +203,9 @@ export function answerLines(answer: AgentResponse): Piece[][] {
       if (text) lines[lines.length - 1].push({ text, fact });
     });
   }
+  // отказ банка: что случилось — и почему, числами банка
+  const why = answer.kind === "error" ? answer.error?.why : null;
+  if (why && !answer.summary.includes(why)) lines.push([{ text: why, fact: false }]);
   return lines.filter((x) => x.length > 0);
 }
 
@@ -293,7 +296,7 @@ function sumLine(doc: Document): string {
 }
 
 /** Сколько строк раздела видно сразу; остальные — по кнопке «Ещё». */
-const FEW: Partial<Record<GroupKey, number>> = { fees: 6, documents: 4 };
+const FEW: Partial<Record<GroupKey, number>> = { fees: 4, documents: 4 };
 /** Что слева: два столбца одной высоты помещаются в экран проектора без прокрутки. */
 const LEFT: ReadonlySet<GroupKey> = new Set<GroupKey>(["format", "fees"]);
 

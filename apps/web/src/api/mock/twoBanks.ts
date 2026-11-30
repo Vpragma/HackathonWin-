@@ -232,6 +232,8 @@ function callsOf(state: MockBankState, profile: DemoProfile, sc: Scenario): Call
   const account = data.accounts[0];
   const accounts = data.accounts.map((a) => ({ id: a.id, title: a.title, iban: a.iban, currency: a.currency, balance: a.balance ? { balance: a.balance.balance, available: a.balance.available } : null }));
   const doc = data.documents.find((d) => d.id === sc.answer.pending_action?.document_id);
+  const asked = sc.answer.facts?.find((f) => f.source === "user")?.raw ?? "0.00";
+  const { payee, fee } = RENT[state.bank];
   return sc.steps.flatMap((s): Call[] => {
     switch (s.operation) {
       case "list_accounts":
@@ -240,15 +242,13 @@ function callsOf(state: MockBankState, profile: DemoProfile, sc: Scenario): Call
         return [{ operation: "get_overdraft", method: "GET", path: "/overdraft", response: { account_id: account.id, limit: "3000.00", used: "0.00", available: "3000.00", rate_percent: "13.9", status: "active" } }];
       case "get_fx_rates":
         return [{ operation: "list_fx_rates", method: "GET", path: "/fx-rates", response: { items: [{ currency: "USD", buy: "3.2400", sell: "3.2900" }] } }];
-      case "search_counterparties": {
-        const payee = RENT[state.bank].payee;
+      case "search_counterparties":
         return [
           { operation: "list_accounts", method: "GET", path: "/accounts", response: { items: accounts } },
           { operation: "search_counterparties", method: "GET", path: "/counterparties", query: { q: "аренда", limit: "5" }, response: { items: [{ id: payee.id, name: payee.name, unp: payee.unp, iban: payee.iban, payments_count: payee.payments_count }] } },
         ];
-      }
       case "precheck_payment":
-        return [{ operation: "precheck_payment", method: "POST", path: "/payments/precheck", request: { from_account_id: account.id, counterparty_id: RENT[state.bank].payee.id, amount: "800.00", currency: "BYN" }, response: { fee: RENT[state.bank].fee, total_debit: doc?.total_debit ?? "0.00", allowed: s.status === "ok" } }];
+        return [{ operation: "precheck_payment", method: "POST", path: "/payments/precheck", request: { from_account_id: account.id, counterparty_id: payee.id, amount: asked, currency: "BYN" }, response: { fee, total_debit: fromKopecks(toKopecks(asked) + toKopecks(fee)), allowed: s.status === "ok" } }];
       case "create_payment_draft":
       case "create_deposit_draft":
         return doc

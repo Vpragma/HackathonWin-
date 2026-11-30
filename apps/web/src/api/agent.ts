@@ -45,6 +45,8 @@ export interface CapabilityOperation {
   risk: "READ" | "DRAFT";
   wave: number;
   enabled: boolean;
+  /** Умеет ли её банк, в который вошёл человек; не сказано — умеет. */
+  available?: boolean;
   example: string;
 }
 

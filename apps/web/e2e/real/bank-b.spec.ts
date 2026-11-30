@@ -1,14 +1,14 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
-import { ask, goTo, login, logout, openAssistant, openBank, snap } from "./bank";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { ask, goTo, isMobile, logout, openAssistant, readCode, snap } from "./bank";
 
-// Пункт 3.8: второй банк с другим форматом API. Интернет-банк тот же, помощник тот же — меняется банк:
-// помощник ходит к нему через другой адаптер (/open-api/v2, свои имена полей, деньги числом, свои статусы).
-// Путь тот же, что у банка А: вход → вопрос → черновик → подпись кодом из «телефона» → «исполнен».
+// Второй банк (docs/21, часть 2): другой предприниматель, другие продукты и правила, свой формат API для помощника
+// (/open-api/v2: имена полей, деньги числом, статусы). Помощник тот же: вопрос → черновик → подпись кодом из «телефона» →
+// «исполнен». Страницы — этого банка: разделы из его возможностей, медная карточка счёта, движение по дням.
 test.describe.configure({ timeout: 120_000 });
 
 const bankBUrl = process.env.E2E_BANK_B_URL ?? "http://127.0.0.1:8232";
 const serviceKey = process.env.HW_BANK_SERVICE_KEY ?? "";
-const FOLDER = "solo/bank-b";
+const FOLDER = "v5/d1";
 
 async function resetBankB(request: APIRequestContext): Promise<void> {
   const res = await request.post(`${bankBUrl}/_service/reset`, { headers: { "X-Service-Key": serviceKey }, data: {} });
@@ -16,84 +16,117 @@ async function resetBankB(request: APIRequestContext): Promise<void> {
   await request.delete(`${bankBUrl}/_service/faults`, { headers: { "X-Service-Key": serviceKey } });
 }
 
+/** Вход во второй банк: выбор на экране входа, вход демо-ИП. */
+async function enter(page: Page): Promise<void> {
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Банк Брама", exact: true }).click();
+  await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
+  await expect(page.getByRole("button", { name: "Меню профиля" })).toBeVisible();
+}
+
 test.beforeEach(async ({ request }) => {
   await resetBankB(request);
 });
 
-test("банк Б: вход во второй банк → остаток из него → платёж → подпись кодом → «исполнен»", async ({ page, request }, info) => {
-  await page.goto("/login");
-  const switcher = page.getByRole("group", { name: "Банк" });
-  await expect(switcher).toBeVisible();
-  await expect(switcher.getByRole("button", { name: "Банк Вежа" })).toHaveAttribute("aria-pressed", "true");
-  await switcher.getByRole("button", { name: "Учебный банк Б" }).click();
-  await expect(switcher.getByRole("button", { name: "Учебный банк Б" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("Учебный банк Б для бизнеса")).toBeVisible();
-  await snap(page, info, "01-login-bank-b", FOLDER);
-
-  await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
-  await expect(page.getByRole("button", { name: "Меню профиля" })).toBeVisible();
-  // имя банка в шапке и остаток — второго банка: 12 640,25 BYN, а не 4 870,40 BYN банка А
-  await openBank(page, info);
-  await expect(page.locator(".topbar__brand-name")).toHaveText("Учебный банк Б");
-  await expect(page.getByText(/12\s640,25/).first()).toBeVisible();
-  await expect(page.getByText(/4\s870,40/)).toHaveCount(0);
-  await snap(page, info, "02-home-bank-b", FOLDER);
+test("банк Б: вопрос → платёж с кодом назначения → подпись кодом → «исполнен» в самом банке", async ({ page, request }, info) => {
+  await enter(page);
   await openAssistant(page, info);
 
-  // 1. тот же вопрос — ответ из банка Б
   await ask(page, "Сколько денег на счёте?");
-  const first = page.locator("article.turn").first();
-  await expect(first).toContainText(/12\s640,25/);
-  await expect(first).not.toContainText(/4\s870,40/);
+  await expect(page.locator("article.turn").first()).toContainText(/9\s412,30/);
 
-  // 2. платёж: черновик создан в банке Б, карточка подписи — с полями из банка
-  await ask(page, "Заплати Ковалёву 300 за аренду");
+  await ask(page, "Заплати Гурко Павлу 300 за аренду");
   const turn = page.locator("article.turn").nth(1);
-  const card = turn.getByRole("region", { name: /Платёжное поручение № \d+/ });
-  await expect(card).toContainText("Ковалёв");
-  await expect(card).toContainText("300,00 BYN");
+  const card = turn.getByRole("region", { name: /^Платёжная инструкция № \d{8}/ });
+  await expect(card).toContainText("Гурко Павел Андреевич");
+  await expect(card).toContainText("300,30 BYN");
+  await expect(card.locator('[data-key="purpose_code"]')).toContainText("2305 Аренда");
   await card.scrollIntoViewIfNeeded();
-  await snap(page, info, "03-sign-card-bank-b", FOLDER);
+  await snap(page, info, "bank-b-real-sign-card", FOLDER);
 
-  // 3. подпись — только человеком, кодом из «телефона»; SMS пришло от второго банка
   await card.getByRole("button", { name: "Подписать платёж" }).click();
   const phone = page.getByRole("complementary", { name: "Телефон, демо" });
-  const codeText = phone.locator(".phone__code");
-  await expect(codeText).toBeVisible({ timeout: 15_000 });
-  await expect(phone).toContainText("Учебный банк Б");
-  const code = ((await codeText.textContent()) ?? "").replace(/\D/g, "");
+  await expect(phone).toContainText("Банк Брама", { timeout: 15_000 });
+  const code = await readCode(page, info);
   expect(code).toMatch(/^\d{6}$/);
   await card.getByLabel("Код из SMS").fill(code);
   await card.getByRole("button", { name: "Подписать платёж" }).click();
-  await expect(turn.locator(".sign-card--done")).toBeVisible();
-  await expect(turn.locator(".doc-path__result")).toContainText("исполнил", { timeout: 30_000 });
-  await phone.getByRole("button", { name: /Телефон, демо/ }).click();
-  await turn.locator(".sign-card--done").scrollIntoViewIfNeeded();
-  await snap(page, info, "04-executed-bank-b", FOLDER);
+  await expect(turn.locator('.sign-card--done[data-doc-status="EXECUTED"]')).toBeVisible({ timeout: 30_000 });
 
-  // 4. документ исполнен именно в банке Б — его собственный API это подтверждает
   const access = (await (await request.post(`${bankBUrl}/v1/auth/demo-login`, { data: { profile: "main" } })).json()).access_token as string;
   const docs = await (await request.get(`${bankBUrl}/v1/documents?limit=100`, { headers: { Authorization: `Bearer ${access}` } })).json();
-  const paid = (docs.items as { amount: string; status: string; created_via: string }[]).filter((d) => d.amount === "300.00" && d.created_via === "agent");
+  const paid = (docs.items as { amount: string; fee: string; status: string; created_via: string; title: string; fields: { purpose_code: string } }[]).filter((d) => d.amount === "300.00" && d.created_via === "agent");
   expect(paid).toHaveLength(1);
-  expect(["ACCEPTED", "EXECUTED"]).toContain(paid[0].status);
+  expect(paid[0]).toMatchObject({ title: "Платёжная инструкция", fee: "0.30", status: "EXECUTED", fields: { purpose_code: "2305" } });
+});
 
-  // 5. разделы банка работают на данных второго банка: аналитика, кредит и «Что умеет помощник»
+test("банк Б: страницы на его данных — разделы из возможностей, счёт, движение, карты и пакеты, овердрафт", async ({ page }, info) => {
+  await enter(page);
+  await goTo(page, "/bank");
+  const account = page.getByRole("region", { name: "Текущий счёт BYN" });
+  await expect(account.getByLabel("9 412,30 BYN")).toBeVisible();
+  await expect(account).toContainText("Остаток6 412,30 BYN");
+  await expect(account).toContainText("Овердрафт: использовано 0,00 из 3 000,00 BYN");
+  await expect(page.getByText("3 000,00 BYN").first()).toBeVisible();
+  await snap(page, info, "bank-b-real-account", FOLDER);
+  if (!isMobile(info)) await expect(page.getByRole("navigation", { name: "Разделы банка" }).getByRole("link")).toHaveText(["Счёт", "Инструкции", "Движение по счёту", "Отчёты", "Карты и пакеты", "Овердрафт"]);
+
+  await goTo(page, "/documents");
+  await expect(page.getByRole("heading", { level: 1, name: "Инструкции" })).toBeVisible();
+  await expect(page.getByText(/^Платёжная инструкция № \d{8}$/).first()).toBeVisible();
+  await snap(page, info, "bank-b-real-orders", FOLDER);
+
+  await goTo(page, "/statement");
+  await expect(page.locator(".bb-strip")).toContainText("На конец6 412,30 BYN", { timeout: 15_000 });
+  // остаток на начало + пришло − ушло = остаток на конец: числа банка сходятся до копейки
+  const [opening, credit, debit, closing] = (await page.locator(".bb-strip dd").allInnerTexts()).map((x) => Number(x.replace(/[^\d−-]/g, "").replace("−", "-")));
+  expect(opening + credit + debit).toBe(closing);
+  // итог каждого дня равен сумме его строк, а сумма итогов — движению за период
+  const days = await page.locator(".bb-day").evaluateAll((list) => {
+    const kop = (text: string) => Number(text.replace(/[^\d−-]/g, "").replace("−", "-"));
+    return list.map((day) => ({
+      total: kop(day.querySelector(".bb-day__total")?.lastChild?.textContent ?? ""),
+      rows: Array.from(day.querySelectorAll(".bb-move__sum")).reduce((sum, el) => sum + kop(el.textContent ?? ""), 0),
+    }));
+  });
+  expect(days.filter((d) => d.total !== d.rows)).toEqual([]);
+  expect(days.reduce((sum, d) => sum + d.total, 0)).toBe(credit + debit);
+  await snap(page, info, "bank-b-real-movements", FOLDER);
+
   await goTo(page, "/analytics");
-  await expect(page.getByRole("heading", { level: 1, name: "Аналитика" })).toBeVisible();
-  await expect(page.locator(".bars__button").first()).toBeVisible({ timeout: 15_000 });
-  // кредит — вкладка «Продуктов»
-  await goTo(page, "/products?tab=credit");
-  await expect(page.getByRole("heading", { level: 1, name: "Продукты" })).toBeVisible();
-  await expect(page.locator(".loan__grid").first()).toBeVisible({ timeout: 15_000 });
-  await page.goto("/capabilities");
-  await expect(page.getByRole("region", { name: "С чем работает" }).locator('li[data-active="true"]')).toContainText("Учебный банк Б");
+  await expect(page.getByRole("heading", { level: 1, name: "Отчёты" })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Месяц за месяцем" })).toBeVisible({ timeout: 15_000 });
+  await snap(page, info, "bank-b-real-reports", FOLDER);
 
-  // 6. выход возвращает к выбору банка; вход в первый банк — снова его данные
+  await goTo(page, "/products");
+  await expect(page.locator('.bb-plan[data-current="true"]')).toContainText("Ворота", { timeout: 15_000 });
+  await expect(page.locator(".bb-catalog__item")).toHaveCount(4);
+  for (const absent of ["Депозит", "Кредит", "Валюта"]) await expect(page.getByText(absent, { exact: true })).toHaveCount(0);
+  await snap(page, info, "bank-b-real-cards", FOLDER);
+
+  await goTo(page, "/overdraft");
+  const terms = page.getByRole("region", { name: "Условия овердрафта" });
+  await expect(terms).toContainText("8 000,00 BYN", { timeout: 15_000 });
+  await expect(terms).toContainText("13,9 % годовых");
+  await snap(page, info, "bank-b-real-overdraft", FOLDER);
+
+  // выход возвращает к выбору банка; в первом банке — его разделы и данные
   await logout(page);
-  await page.getByRole("group", { name: "Банк" }).getByRole("button", { name: "Банк Вежа" }).click();
-  await login(page, info);
-  await openBank(page, info);
-  await expect(page.locator(".topbar__brand-name")).toHaveText("Банк Вежа");
-  await expect(page.getByText(/12\s640,25/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Банк Вежа", exact: true }).click();
+  await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
+  await expect(page.getByRole("button", { name: "Меню профиля" })).toBeVisible();
+  await goTo(page, "/overdraft");
+  await expect(page).toHaveURL(/\/bank$/);
+  await expect(page.getByText(/4\s870/).first()).toBeVisible();
+  await expect(page.locator(".bb-account")).toHaveCount(0);
+});
+
+test("банк Б: чего в нём нет — честный ответ без документа; предел одного платежа — отказ", async ({ page }, info) => {
+  await enter(page);
+  await openAssistant(page, info);
+  await ask(page, "Положи 1 000 на депозит");
+  await expect(page.locator("article.turn").first()).toContainText("В Банке Брама депозитов нет");
+  await ask(page, "Заплати Гурко Павлу 4 000 за аренду");
+  await expect(page.locator("article.turn").nth(1)).toContainText(/лимит на\s+один\s+платёж/);
+  await expect(page.locator(".sign-card")).toHaveCount(0);
 });
