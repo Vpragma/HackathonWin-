@@ -47,7 +47,9 @@ export function PaymentsScreen() {
                 <span className="quick4__icon" data-tone={q.tone}>
                   <Icon name={q.icon} size={22} />
                 </span>
-                <span className="quick4__label">{t(`v4.pay.quick.${q.key}`)}</span>
+                <span className="quick4__label" data-typo="off">
+                  {t(`v4.pay.quick.${q.key}`)}
+                </span>
               </button>
             </li>
           ))}

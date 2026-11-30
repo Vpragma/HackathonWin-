@@ -33,6 +33,9 @@ export function plainSpaces(text: string): string {
 
 const SKIP = new Set(["SCRIPT", "STYLE", "TEXTAREA", "INPUT", "CODE", "PRE"]);
 
+/** Узкие подписи (плитки, кнопки в ряд): склеенное «По реквизитам» не помещается и рвётся посреди слова. */
+const OFF = '[data-typo="off"]';
+
 /**
  * Типограф показа: обрабатывает узлы текста под `root` сейчас и при каждом изменении (React меняет текст — узел
  * обрабатывается снова). Атрибуты, поля ввода и код не трогает. Возвращает «выключить».
@@ -41,7 +44,7 @@ export function startTypography(root: Node): () => void {
   const fix = (node: Node): void => {
     if (node.nodeType === Node.TEXT_NODE) {
       const parent = node.parentElement;
-      if (!parent || SKIP.has(parent.tagName) || parent.isContentEditable) return;
+      if (!parent || SKIP.has(parent.tagName) || parent.isContentEditable || parent.closest(OFF)) return;
       const value = node.nodeValue ?? "";
       if (!value.includes(" ")) return;
       const next = typo(value);

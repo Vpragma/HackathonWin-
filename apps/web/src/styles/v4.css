@@ -3878,3 +3878,207 @@
     grid-column: 1 / -1;
   }
 }
+
+/* ======================= После круга 8: брак, названный проверяющим ======================= */
+
+/* «стоп»: «Всё равно продолжить» и «Как это работает» — одна строка, одна линия, одно начертание */
+.app4 .fraud-stop > .fraud-stop__actions {
+  display: contents;
+}
+
+.app4 .fraud-stop > .fraud-stop__actions .button--primary {
+  grid-column: 1 / -1;
+}
+
+.app4 .fraud-stop__continue {
+  grid-column: 1;
+  align-self: center;
+}
+
+.app4 .fraud-stop__more {
+  grid-column: 2;
+  align-self: center;
+  justify-self: end;
+}
+
+.app4 .fraud-stop__more > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-size: var(--text-md);
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.app4 .fraud-stop__continue,
+.app4 .fraud-stop__more > summary {
+  font-size: var(--text-md);
+}
+
+/* плитки «Поручить помощнику»: подпись не вылезает за плитку */
+.app4 .quick4__label {
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+@media (max-width: 1023px) {
+  .app4 .quick4 {
+    grid-auto-columns: minmax(148px, 42%);
+  }
+}
+
+/* «Платежи» на компьютере: строки уже — имя и сумма не разъезжаются на всю ширину */
+@media (min-width: 1024px) {
+  .app4 .page4 {
+    width: min(760px, 100%);
+  }
+
+  /* «Аналитика»: вывод помощника — над рядом «кольцо + категории», без пустых половин */
+  .app4 .page__main:has(> .ring-tile) > .says { order: 1; }
+  .app4 .page__main:has(> .ring-tile) > .ring-tile { order: 2; }
+  .app4 .page__main:has(> .ring-tile) .panel:has(#an-cat) { order: 3; }
+}
+
+/* ======================= После круга 8: второй проверяющий (review-8-all.md) ======================= */
+
+/* одна колонка на всех экранах компьютера — ширина разговора (760), по центру, один левый край */
+@media (min-width: 1024px) {
+  .app4 .assistant__composer > .conv {
+    width: 100%;
+    max-width: calc(var(--layout-conv) + 2 * var(--space-8));
+    padding: 0 var(--space-8);
+  }
+
+  .home4[data-empty="true"] .assistant__start,
+  .home4 .composer[data-hero="true"],
+  .home4 .says,
+  .home4 .assistant__examples {
+    width: min(var(--layout-conv), 100%);
+  }
+
+  .app4 .page4,
+  .app4 .page__main:has(> .ring-tile) {
+    width: min(var(--layout-conv), 100%);
+    max-width: var(--layout-conv);
+    margin-inline: auto;
+  }
+
+  .app4 .page__main:has(> .ring-tile) {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+
+  .app4 .ring-tile .donut {
+    justify-items: center;
+  }
+}
+
+/* меню банка в колонке стоит на месте: «Ждут подписи» — под меню */
+.side > nav.side__group {
+  order: 1;
+}
+
+.side > section.side__group {
+  order: 2;
+}
+
+.side > .side__foot {
+  order: 3;
+}
+
+/* один шрифт: приветствие и знак — тем же шрифтом, что и весь продукт */
+.hello__title,
+.home4 .hello__title {
+  font-family: var(--font-sans);
+  font-weight: var(--weight-medium, 500);
+  letter-spacing: -0.02em;
+}
+
+.assistant-mark__letter {
+  font-family: var(--font-sans);
+  font-weight: 700;
+}
+
+/* без дымки и неона: свет — только ровный цвет поверхности */
+.home4[data-empty="true"] .assistant,
+:root[data-theme="light"] .home4[data-empty="true"] .assistant {
+  background: var(--color-bg);
+}
+
+.donut__glow {
+  display: none;
+}
+
+/* главная на телефоне — подсказки помощника, как на компьютере, а не банковские круги */
+@media (max-width: 1023px) {
+  .home4[data-empty="true"] .home4__actions {
+    display: none;
+  }
+
+  .app4:has(.home4[data-empty="true"]) .assistant__composer .assistant__examples {
+    display: flex;
+  }
+}
+
+/* текст на компьютере не мельче 14 px */
+.app4 .sign-card .fields dt,
+.says__who,
+.side__subtitle,
+.app4 .row4__sub,
+.app4 .row4__date {
+  font-size: 0.875rem;
+}
+
+/* ======================= Светлая тема (work/design-v4/review-light.md) и брак плиток ======================= */
+
+/* плитки «Поручить помощнику»: слово не рвётся посреди (типограф подписи не склеивает — data-typo="off") */
+.app4 .quick4__label {
+  overflow-wrap: normal;
+  hyphens: manual;
+}
+
+@media (min-width: 1024px) {
+  .app4 .quick4__tile {
+    padding: var(--space-3) var(--space-3) var(--space-4);
+  }
+}
+
+/* один акцент в обеих темах: сильная кнопка — цвет банка, а не чёрная или белая пилюля */
+.chip.chip--strong,
+.app4 .chip.chip--strong {
+  border-color: transparent;
+  background: var(--color-accent);
+  color: var(--color-on-brand);
+}
+
+.chip.chip--strong:hover,
+.app4 .chip.chip--strong:hover {
+  background: var(--color-brand-strong);
+}
+
+/* выбранный период и вид — видно сразу: залит цветом банка */
+.app4 .segmented__item[aria-pressed="true"],
+.app4 .panel .segmented__item[aria-pressed="true"] {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+  font-weight: var(--weight-medium);
+}
+
+/* лицо получателя — тем же цветом, что и значки рядом (на светлом буква была белой на бледном) */
+:root[data-theme="light"] .row4 .row4__face {
+  color: var(--color-accent-text);
+}
+
+/* светлая тема: реплика человека отличается от фона, поверхности отделены тонкой линией и мягкой тенью */
+:root[data-theme="light"] .app4 .turn__text {
+  background: var(--color-accent-soft);
+}
+
+:root[data-theme="light"] .app4 {
+  --edge: 0 0 0 1px color-mix(in oklab, var(--color-text) 8%, transparent),
+    0 1px 3px color-mix(in oklab, var(--color-text) 6%, transparent);
+}
+
+:root[data-theme="light"] .app4 :is(.says, .tile4, .quick4__tile, .panel, .ring-tile, .sign-card, .segmented),
+:root[data-theme="light"] .app4 .chip:not(.chip--strong) {
+  box-shadow: var(--edge);
+}

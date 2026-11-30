@@ -86,6 +86,9 @@ export type ShortName = string;
 export type Unp = string;
 export type AttemptsLeft = number;
 export type ChallengeId = string;
+/**
+ * Куда ушёл код: окно «телефон» или привязанный Telegram (docs/15, раздел 2)
+ */
 export type DeliveredTo = "phone" | "telegram";
 export type DocumentId = string;
 export type ExpiresAt = string;
