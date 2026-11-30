@@ -128,6 +128,9 @@ class Session:
     made: dict[str, Any] = field(default_factory=dict)
     # операции записи, о которых человек просил прошлым ходом, а документа не получилось
     unfulfilled: set[str] = field(default_factory=set)
+    # дела прошлой фразы, которые ещё не подготовлены, и ход, в котором о них шла речь (core/more_deeds.py)
+    leftover: list[str] = field(default_factory=list)
+    leftover_turn: int = -100
     # платёж, в котором коду понятно всё, кроме «кого из похожих»: сумма и назначение ждут выбора человека
     pending_payment: dict[str, Any] | None = None
     lock: Any = field(default_factory=lambda: None)

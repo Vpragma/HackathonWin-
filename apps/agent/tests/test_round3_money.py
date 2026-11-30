@@ -200,6 +200,61 @@ def test_one_card_action_is_one_document(site, bank, said):
     assert len(a["pending_actions"]) == 1 and len([d for d in waiting(site, talk) if d.type == "card_action"]) == 1, plain(a)
 
 
+# --- несколько дел одной фразы: что не подготовлено — сказано прямо и предложено кнопками -------------------------------------------
+THREE = "заблокируй карту, поставь лимит 500 и переведи 100 себе"
+
+
+@BOTH
+def test_three_deeds_are_named_and_offered_one_by_one(site, bank):
+    talk = site.talk(bank)
+    before = {d.id for d in site.documents(talk)}
+    a = talk.send(THREE)
+    assert [d.type for d in site.documents(talk) if d.id not in before] == ["card_action"]  # остальное — только по слову человека
+    text = a["summary"].replace("\xa0", " ")
+    assert "Ещё вы просили: «поставь лимит 500 по карте», «переведи 100 себе». Подготовить?" in text, text
+    assert [o["label"] for o in a["options"]] == ["Поставь лимит 500 по карте", "Переведи 100 себе", "Больше ничего"]
+    b = talk.press("left1")
+    assert site.document(talk, b).details["action"] == "set_limit", plain(b)
+    assert "Ещё вы просили: «переведи 100 себе». Подготовить?" in b["summary"].replace("\xa0", " "), b["summary"]
+    c = talk.press("left1")
+    assert site.document(talk, c).amount == Decimal("100.00") and "просили" not in c["summary"] and not c["options"], plain(c)
+
+
+@BOTH
+@pytest.mark.parametrize("no", ["=left_none", "нет", "нет, спасибо", "больше ничего не надо", "не надо"])
+def test_no_means_nothing_more(site, bank, no):
+    talk = site.talk(bank)
+    talk.send(THREE)
+    known = {d.id: d.status for d in site.documents(talk)}
+    a = talk.press(no[1:]) if no.startswith("=") else talk.send(no)
+    assert a["kind"] == "answer" and not a["pending_actions"] and not a["options"], plain(a)
+    assert {d.id: d.status for d in site.documents(talk)} == known
+    assert "просили" not in plain(talk.send("какой остаток"))
+
+
+@pytest.mark.parametrize("yes", ["да", "давай", "да, подготовь", "ага"])
+def test_yes_prepares_the_next_deed(site, yes):
+    talk = site.talk("a")
+    a = talk.send("заблокируй карту и переведи 100 себе")
+    assert "Ещё вы просили: «переведи 100 себе». Подготовить?" in a["summary"].replace("\xa0", " "), a["summary"]
+    assert site.document(talk, talk.send(yes)).amount == Decimal("100.00")
+
+
+def test_another_request_drops_the_offer(site):
+    talk = site.talk("a")
+    talk.send(THREE)
+    a = talk.send("заплати ковалёву 33 за доставку")
+    assert site.document(talk, a).amount == Decimal("33.00") and "просили" not in plain(a), plain(a)
+
+
+@BOTH
+@pytest.mark.parametrize("said", ["заблокируй карту и поставь лимит 500", "переведи 100 себе", "заплати {who} 300 за ремонт и отправь на подпись",
+                                  "заплати {who} 300 за ремонт, пришли квитанцию", "переведи 100 себе и не блокируй карту"])  # fmt: skip
+def test_nothing_is_offered_when_everything_is_done(site, bank, said):
+    a = site.talk(bank).send(said.format(who=PAYEE[bank][0]))
+    assert "Ещё вы просили" not in plain(a), plain(a)
+
+
 # --- С5: образец и сумма не спорят ------------------------------------------------------------------------------------------------
 def test_sample_amount_without_own_words(site):
     talk = site.talk("a")

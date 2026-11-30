@@ -40,6 +40,7 @@ from apps.agent.core import (
     intent,
     missing,
     money_words,
+    more_deeds,
     new_payee,
     papers,
     payees,
@@ -691,6 +692,7 @@ class Orchestrator:
                 run.session.replaced_turn = run.turn
                 run.session.last_replaced = [(o, d.id) for o, (d, _) in zip(old, run.drafts, strict=True)]
             await self._aside_cancel(run)
+            more_deeds.ask(run)  # «заблокируй карту, поставь лимит 500 и переведи 100 себе»: что осталось — сказано прямо
         finally:
             self._log_user_message(run)
 
@@ -864,6 +866,16 @@ class Orchestrator:
         from apps.agent.feedback import asks_human, error_button, only_human
 
         # кнопка под ответом — просьба, а не ответ на вопрос помощника; говорит сотрудник — слова кнопки уйдут ему
+        if not self._operator_leads(run) and (deed := more_deeds.answer(run)) is not None:
+            run.request = run.request.model_copy(update={"option_id": None})
+            if not deed:
+                run.summary_lines, run.summary_key, run.keep_template = [texts.t("leftover.kept")], "answer", True
+                self._log_user_message(run)
+                return
+            run.raw_message = deed
+            run.message, run.money_words = intent.normalize_money(deed)
+            run.masked_message = run.view.message = run.message
+            run.view.human_messages[-1:] = [run.message]
         by_code = not self._operator_leads(run) and not self._switched_off(run) and await error_button(run)
         session = run.session
         req = run.request
@@ -4336,7 +4348,8 @@ class Orchestrator:
             summary, options = "\n".join((summary, asked.question)), list(asked.options)
             run.session.pending = PendingClarification(
                 trace_id=run.trace_id, message=run.message, operation=asked.operation, topic=asked.topic, options=options,
-                allowed_drafts={"cancel_document"}, resolved={}, question=asked.question, base=asked.question, reason=asked.reason or "",
+                allowed_drafts=set() if asked.topic == more_deeds.TOPIC else {"cancel_document"}, resolved={},
+                question=asked.question, base=asked.question, reason=asked.reason or "",
                 rounds=1, root=run.message, qa=[], call_args={},
             )  # fmt: skip
         if kind == "answer" and self._back_to(run):
