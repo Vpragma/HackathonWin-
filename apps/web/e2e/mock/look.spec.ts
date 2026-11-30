@@ -17,7 +17,9 @@ async function look(page: Page) {
       tokens: tokens.map((t) => `${t}: ${root.getPropertyValue(t).trim()}`),
       page: root.backgroundColor,
       button: [button.backgroundColor, button.color, button.fontFamily, button.borderRadius],
-      marks: document.documentElement.getAttributeNames().filter((n) => !["lang", "data-theme", "data-face"].includes(n)),
+      marks: document.documentElement.getAttributeNames().filter((n) => !["lang", "data-theme", "data-face", "data-bank"].includes(n)),
+      // банк — не «вид»: метку ставит вход в банк; адрес и память браузера её не меняют (сравнивается вместе со всем)
+      bank: document.documentElement.dataset.bank,
       theme: document.documentElement.dataset.theme,
     };
   });
@@ -28,6 +30,7 @@ test("старые параметры адреса и сохранённый в�
   await page.goto(`${baseURL}/login?theme=${theme}`);
   const clean = await look(page);
   expect(clean.marks).toEqual([]);
+  expect(clean.bank, "без выбора банка — первый").toBe("a");
 
   for (const query of ["palette=b", "palette=vishnya", "variant=b", "font=rubik", "home=b", "accent=amber", "look=b"]) {
     await page.goto(`${baseURL}/login?theme=${theme}&${query}`);

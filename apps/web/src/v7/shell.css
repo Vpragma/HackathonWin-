@@ -603,3 +603,9 @@ a.p7-line { width: 100%; }
   .p7-home__pile .p7-cell { padding-block: 2px; }
   .p7-home__pile .p7-cell__v[data-size="name"] { font-size: 1.1875rem; }
 }
+/* край бумаг не сжимается; в низком окне компьютера бумаги остаются числом у «Ждут подписи», чтобы профиль был на экране */
+.p7-home__pile > .p7-edge { flex: none; }
+@media (min-width: 1024px) and (max-height: 720px) {
+  .app4 .side .p7-papers { display: none; }
+  .p7-home__pile .p7-amount { padding-block: 12px; }
+}

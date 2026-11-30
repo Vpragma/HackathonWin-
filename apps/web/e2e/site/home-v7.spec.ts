@@ -28,6 +28,14 @@ for (const theme of ["dark", "light"] as const)
         expect.soft(r.y + r.height, `${width}×${height}: ${part} — низ`).toBeLessThanOrEqual(isMobile(info) ? field.y + 1 : height);
         expect.soft(r.x + r.width, `${width}×${height}: ${part} — правый край`).toBeLessThanOrEqual(width);
       }
+      if (!isMobile(info)) {
+        const foot = (await page.locator(".side__foot").boundingBox())!;
+        expect.soft(foot.y + foot.height, `${width}×${height}: профиль внизу колонки — целиком`).toBeLessThanOrEqual(height);
+      }
+      for (const edge of await page.locator(".p7-edge").all()) {
+        const cut = await edge.evaluate((el) => el.scrollHeight - el.clientHeight);
+        expect.soft(cut, `${width}×${height}: край бумаг не сплющен`).toBeLessThanOrEqual(1);
+      }
       expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${width}: вбок`).toBeLessThanOrEqual(0);
     }
     noProblems(problems);
