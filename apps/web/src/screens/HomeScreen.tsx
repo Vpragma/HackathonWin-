@@ -66,7 +66,7 @@ export function HomeScreen({ sections }: { sections?: ReactNode }) {
               </button>
             </div>
           ) : main?.balance ? (
-            <section aria-labelledby="hero-title">
+            <section aria-label={`${t("v7.bank.statement")}: ${main.account.title} ${shortIban(main.account.iban)}`}>
               <PaperHead
                 as="h2"
                 id="hero-title"
@@ -78,7 +78,7 @@ export function HomeScreen({ sections }: { sections?: ReactNode }) {
                 }
                 seed={main.account.iban}
               />
-              <PaperAmount amount={main.balance.available} currency={main.balance.currency} label={t("v2.available")} />
+              <PaperAmount amount={main.balance.available} currency={main.balance.currency} label={t("v2.available")} name={`${t("v2.available")}: ${formatMoney(main.balance.available, main.balance.currency)}`} />
               {st ? <MoneyNet days={days} items={st.transactions ?? []} label={t("v7.bank.picture", { from: formatDate(since), to: formatDate(today) })} left={formatDate(since)} right={t("v7.bank.today")} /> : null}
               {month ? (
                 <PaperCells>
