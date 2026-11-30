@@ -35,6 +35,7 @@ from apps.agent.core import (
     dialog,
     expected,
     intent,
+    money_words,
     payees,
     plain,
     purposes,
@@ -1240,7 +1241,7 @@ class Orchestrator:
         elif pending.topic == "amount" and len(intent.user_amounts(text)) == 1:
             payload = {"amount": f"{intent.user_amounts(text)[0]:.2f}"}
             rest = intent.text_without_amounts(text)
-            if len(rest) >= 3 and "purpose" not in pending.resolved:
+            if len(rest) >= 3 and "purpose" not in pending.resolved and not money_words.number_like(rest):
                 payload["purpose"] = rest[:210]  # «500 за аренду» — и сумма, и назначение одним ответом
         else:
             payload = {"answer": text}

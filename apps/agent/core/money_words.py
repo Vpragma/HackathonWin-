@@ -70,6 +70,7 @@ THOUSAND_WORDS = frozenset(
 )  # fmt: skip
 HUNDRED_UNITS = frozenset({"сотни", "сотен", "сотню", "сотки", "соток", "сотку", "сотня", "сотка"})
 PIECE_WORDS = frozenset({"штуки", "штук"})  # «две штуки» — тысячи, если о деньгах и другой суммы нет
+HUNDREDS.update({"шисот": 600, "шысот": 600, "шиссот": 600, "шесот": 600, "шестсотт": 600, "двисти": 200, "тристо": 300})
 HALF_WORDS = {"полторы": D("1.5"), "полтора": D("1.5"), "паўтары": D("1.5"), "паутары": D("1.5")}
 SLANG: dict[str, int] = {
     "косарь": 1000, "косаря": 1000, "косарей": 1000, "косарик": 1000, "штука": 1000, "штуку": 1000,
@@ -669,6 +670,91 @@ def _kopecks_typo(word: str) -> bool:
             if len(a) == len(b) and len(a) - same <= 2 or any(b[:i] + b[i + 1 :] == a for i in range(len(b))):
                 return True
     return False
+
+
+# --- числительное с опечаткой: «сто дваццать рублей», «питьсот», «тыщща» -------------------------------------------------
+_NUMBER_WORDS = tuple(sorted({w for w in (*UNITS, *TENS, *HUNDREDS) if len(w) >= 4}))
+# окончания, с которыми слово — число или ничего: «питьсот», «двадцеть», «хрюнцать»
+NUMBER_TAIL_RE = re.compile(r"[а-яёіў]*(?:цат[ьи]|цаць|десят|десять|дзесят|[ьтвм]сот|исот|ьсоти?)")
+_THOUSAND_TYPO = re.compile(r"т[ыи](?:щ+|щч|сч|сщ|сящ|сяч|сеч|счь)(?P<end>[а-я]{0,3})")
+_WORD_OR_NUMBER = re.compile(r"[А-Яа-яЁёІіЎў]+|\d+")
+
+
+def _distance(a: str, b: str, limit: int) -> int:
+    """Расстояние правки с перестановкой соседних букв, не дальше `limit`."""
+    if abs(len(a) - len(b)) > limit:
+        return limit + 1
+    prev2: list[int] = []
+    prev = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        cur = [i]
+        for j, y in enumerate(b, 1):
+            cost = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x != y))
+            if i > 1 and j > 1 and x == b[j - 2] and a[i - 2] == y:
+                cost = min(cost, prev2[j - 2] + 1)
+            cur.append(cost)
+        prev2, prev = prev, cur
+    return prev[-1]
+
+
+def like_number(word: str) -> str:
+    """Числительное, в котором опечатка («дваццать» → «двадцать»), или пусто. Первая буква та же; до одной правки в коротком
+    слове, до двух — в длинном («дивяносто»)."""
+    w = _norm(word)
+    if len(w) < 4 or w in UNITS or w in TENS or w in HUNDREDS:
+        return ""
+    for k in range(3, len(w) - 2):
+        # «двадцатьпять» — слиплось: «двадцать пять»
+        if (w[:k] in TENS or w[:k] in HUNDREDS) and (w[k:] in UNITS or w[k:] in TENS):
+            return f"{w[:k]} {w[k:]}"
+    best, at = "", 3
+    for v in _NUMBER_WORDS:
+        limit = 2 if min(len(w), len(v)) >= 8 else 1
+        if w[0] == v[0] and (d := _distance(w, v, limit)) <= limit and d < at:
+            best, at = v, d
+    return best
+
+
+def _numeric(word: str) -> bool:
+    return bool(word) and (word[0].isdigit() or word in UNITS or word in TENS or word in HUNDREDS or word in THOUSAND_WORDS)
+
+
+def _money_word(word: str) -> bool:
+    return bool(word) and (word in THOUSAND_WORDS or bool(RUB_WORD.fullmatch(word)) or _rubles_typo(word) or word.startswith("копе"))
+
+
+def number_like(text: str) -> bool:
+    """В словах есть число или похожее на него («дваццать», «хрюнцать»): назначением платежа такой остаток не бывает."""
+    return any(
+        _numeric(w) or bool(like_number(w)) or bool(NUMBER_TAIL_RE.fullmatch(w)) or bool(_THOUSAND_TYPO.fullmatch(w))
+        for w in (_norm(x) for x in re.findall(r"[А-Яа-яЁёІіЎў]+", text or ""))
+    )
+
+
+def fix_typos(text: str) -> str:
+    """«сто дваццать рублей» → «сто двадцать рублей»: слово между понятой частью числа и деньгами (или концом числа),
+    похожее на числительное, — это число. Слово само по себе («за шерсть сто рублей») не правится."""
+    toks = list(_WORD_OR_NUMBER.finditer(text or ""))
+    low = [_norm(t.group(0)) for t in toks]
+    edits: list[tuple[int, int, str]] = []
+    for i, t in enumerate(toks):
+        w = low[i]
+        if w.isdigit() or _numeric(w):
+            continue
+        prev, nxt = low[i - 1] if i else "", low[i + 1] if i + 1 < len(low) else ""
+        fixed = ""
+        if (m := _THOUSAND_TYPO.fullmatch(w)) is not None and w not in THOUSAND_WORDS:
+            fixed = "тысяч" + (m.group("end") if m.group("end") in ("а", "и", "у", "") else "")
+        elif (_numeric(prev) and (not prev.isdigit() or _money_word(nxt))) or _money_word(nxt) or NUMBER_TAIL_RE.fullmatch(w):
+            fixed = like_number(w)
+            if len(fixed) == 4 and not (_numeric(prev) or nxt in THOUSAND_WORDS):
+                fixed = ""  # «пьять» — число только рядом с числом
+        if fixed:
+            low[i] = fixed.split()[-1]
+            edits.append((t.start(), t.end(), fixed))
+    for a, b, fixed in reversed(edits):
+        text = text[:a] + fixed + text[b:]
+    return text
 
 
 def find_money(text: str) -> list[Found]:

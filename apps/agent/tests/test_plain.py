@@ -14,7 +14,7 @@ from decimal import Decimal
 
 import pytest
 
-from apps.agent.core import corrections, intent, plain, takeback
+from apps.agent.core import corrections, intent, money_words, plain, purposes, takeback
 from apps.agent.core.references import spoken
 from apps.agent.privacy.labeler import Labeler
 from apps.agent.tests.test_bank_caps import Stand
@@ -167,13 +167,15 @@ def test_who_asked_is_not_the_payee() -> None:
 ODD = [
     "2e5", "1e9 рублей", "2+2 рубля", "0x64", "0x64 рублей", "50%", "50 процентов", "минус сто", "минус двести рублей", "тысячу миллионов", "сто тысяч миллионов",
     "300 обнимашек", "5 больших конфет", "100500 млн", "2 млн", "полтора миллиона", "миллиард рублей", "100 злотых", "100 юаней", "300*2", "100/2 рублей", "300/400", "100abc",
-    "300 минус 20", "300 умножить на 2", "половину от 800", "треть от 300", "корень из 900", "ноль целых пять рублей", "300ж", "3оо рублей", "5т", "5л краски", "300,5,5", "1.000.000",
+    "сто хрюнцать рублей", "сто хрюнцать", "сто дцать", "300 минус 20", "300 умножить на 2", "половину от 800", "треть от 300", "корень из 900", "ноль целых пять рублей", "300ж", "3оо рублей", "5т", "5л краски", "300,5,5", "1.000.000",
 ]  # fmt: skip
 CLEAR = [
     ("300 рублей", "300"), ("300р", "300"), ("300 р за 3d печать", "300"), ("2,5к", "2500"), ("3k", "3000"), ("1 250,50", "1250.50"), ("300 руб, в том числе НДС 20%", "300"),
     ("800 BYN за ноябрь", "800"), ("415,60 зеркала", "415.60"), ("три тысячи двести", "3200"), ("сотку", "100"), ("полторы тысячи", "1500"), ("10 000", "10000"),
     ("по договору 12/34 300", "300"), ("300 за лимонад", "300"), ("за 5 стульев 800", "800"), ("1000 тысяч", "1000000"), ("300 на карту", "300"),
-    ("300за аренду", "300"), ("300рэ", "300"), ("5т.р.", "5000"), ("25.11.2026 300", "300"), ("300 плюс комиссия", "300"), ("около офиса 300", "300"),
+    ("сто дваццать рублей", "120"), ("сто дваццать", "120"), ("шисот рублей", "600"), ("питьсот", "500"), ("тыщща", "1000"), ("двести пядьдесят рублей", "250"),
+    ("сто двадцатьпять рублей", "125"), ("пятьдесят пьять рублей", "55"), ("двадцать пьять тысяч", "25000"), ("за шерсть сто рублей", "100"), ("300 шерсть", "300"),
+    ("трасса сто рублей", "100"), ("сто честных рублей", "100"), ("300за аренду", "300"), ("300рэ", "300"), ("5т.р.", "5000"), ("25.11.2026 300", "300"), ("300 плюс комиссия", "300"), ("около офиса 300", "300"),
 ]  # fmt: skip
 
 
@@ -193,6 +195,14 @@ def test_clear_sum_stays_a_sum(words: str, amount: str) -> None:
     clean, _ = intent.normalize_money(text, about_money=True)
     assert [a for a in intent.user_amounts(clean) if a > 0] == [D(amount)]
     assert intent.unsure_amount(text) is None
+
+
+@pytest.mark.parametrize(("rest", "number"), [
+    ("дваццать", True), ("хрюнцать", True), ("питьсот", True), ("за аренду", False), ("за доставку", False), ("за пятницу", False), ("сотрудник", False),
+])  # fmt: skip
+def test_rest_of_a_number_is_never_a_purpose(rest: str, number: bool) -> None:
+    assert money_words.number_like(rest) is number
+    assert (purposes.leftover(f"савицкому олегу {rest}", "ИП Савицкий Олег Петрович") == "") or not number
 
 
 @pytest.mark.parametrize(("text", "asks"), [
@@ -471,6 +481,21 @@ def test_sum_said_with_the_payee_is_not_asked_again(stand: Stand, first: str, se
     assert asked.kind == "clarification"
     done = stand.say("a", second, session=asked.body["session_id"])
     assert done.doc is not None and D(str(done.doc["amount"])) == D(amount)
+
+
+def test_number_with_a_typo_in_the_answer(stand: Stand) -> None:
+    """Проверяющий с браузером: «Сколько и за что?» → «сто дваццать рублей» — это 120, а «за что» ещё надо спросить."""
+    asked = stand.say("a", "заплати савицкому олегу")
+    said = stand.say("a", "сто дваццать рублей", session=asked.body["session_id"])
+    assert said.kind == "clarification" and "дваццать" not in said.text
+    done = stand.say("a", "за доставку", session=asked.body["session_id"])
+    assert done.doc is not None and D(str(done.doc["amount"])) == D("120") and "дваццать" not in str(done.doc)
+
+
+def test_unknown_word_inside_a_number_is_a_question(stand: Stand) -> None:
+    asked = stand.say("a", "заплати савицкому олегу")
+    said = stand.say("a", "сто хрюнцать рублей", session=asked.body["session_id"])
+    assert said.kind == "clarification" and said.doc is None
 
 
 def test_money_to_myself_asks_the_sum(stand: Stand) -> None:
