@@ -767,6 +767,8 @@ class Orchestrator:
         m = undo.NOT_PAY_RE.search(low)
         if m is None or "?" in text or wishes.pay_clause(low[: m.start()] + " . " + low[m.end() :]):
             return False
+        if "set_assistant_rule" in intent.allowed_drafts(text):
+            return False  # «никогда не плати ПромСнабу» — правило на будущее, а не отмена того, что ждёт подписи
         try:
             cps = payees.distinct(payees.mentions(text, await payees.book(run)))
             tail = low[m.end() :]
