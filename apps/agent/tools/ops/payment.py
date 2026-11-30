@@ -204,9 +204,11 @@ AMOUNT_CHOICE_RE = re.compile(
 
 def _amounts_to_choose(message: str) -> list[Decimal]:
     """Две суммы через «или» в реплике человека: 800 или 900."""
+    from apps.agent.core import intent
+
     m = AMOUNT_CHOICE_RE.search(message or "")
-    if m is None:
-        return []
+    if m is None or (not re.search(r"или|либо", m.group(0).lower()) and len(intent.user_amounts(message)) == 1):
+        return []  # «по договору 12/34 300 рублей»: 12/34 — номер, сумма названа одна
     out: list[Decimal] = []
     for whole, frac in ((m.group(1), m.group(2)), (m.group(3), m.group(4))):
         value = Decimal(f"{re.sub(r'[  ]', '', whole)}.{frac or '0'}")

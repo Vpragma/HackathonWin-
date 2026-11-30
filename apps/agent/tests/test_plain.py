@@ -19,7 +19,7 @@ from apps.agent.core.references import spoken
 from apps.agent.privacy.labeler import Labeler
 from apps.agent.tests.test_bank_caps import Stand
 from apps.agent.tools.ops.counterparty import BARE_PAY_RE, asked_for_payee
-from apps.agent.tools.ops.payment import ALL_MONEY_RE, _amount_problem, _thing_not_money
+from apps.agent.tools.ops.payment import ALL_MONEY_RE, _amount_problem, _amounts_to_choose, _thing_not_money
 from apps.agent.tools.ops.transactions import category_code
 from apps.agent.tools.wave2.common import named_target
 from apps.agent.tools.wave2.forecast import ENOUGH_RE, SPEND_RE
@@ -213,6 +213,8 @@ def test_bounds_are_a_sum_only_in_a_search(text: str, asks: bool) -> None:
     ("переведи 300 ковалёв", ""), ("ковалёву 300 рублей за 5 саморезов", ""), ("стеклодекору 415,60 зеркал", ""), ("ростку 300 за кружок", ""),
 ])  # fmt: skip
 def test_number_of_things_is_not_money(text: str, thing: str) -> None:
+    assert _amounts_to_choose("заплати ковалёву по договору 12/34 300 рублей") == []
+    assert _amounts_to_choose("заплати ковалёву 800 или 900") == [D("800.00"), D("900.00")]
     from types import SimpleNamespace
 
     from apps.agent.tests.test_namesakes import _cp
