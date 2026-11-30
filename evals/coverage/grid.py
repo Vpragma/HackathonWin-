@@ -261,6 +261,7 @@ class Deed:
     english: str
     belarusian: str
     fix: tuple[str, Part, dict[str, Any]] | None = None  # (что поправить, новое поле, что изменится в документе)
+    file: str = ""  # файл, который человек прикладывает к этой просьбе: ведомость
 
     def phrase(self, without: Iterable[str] = ()) -> str:
         skip = set(without)

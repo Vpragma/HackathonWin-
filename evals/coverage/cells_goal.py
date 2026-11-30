@@ -22,10 +22,10 @@ NO_PARTS = {"handoff_to_operator", "create_budget_payment", "manage_card", "crea
 # у этих операций два обязательных поля и больше: без двух — вопрос, а не документ
 TWO_PARTS = {"create_payment_draft", "schedule_payment", "issue_invoice", "create_deposit_order", "create_loan_repayment", "create_reminder", "create_counterparty"}
 ONE_PART = TWO_PARTS | {"repeat_payment", "create_own_transfer", "create_fx_order", "order_card", "change_tariff_plan", "set_assistant_rule", "cancel_document",
-                        "change_overdraft", "find_counterparty", "reconcile_counterparty", "check_payee", "export_payment_iso"}
-ABOUT_PAYEE = {"create_payment_draft", "repeat_payment", "schedule_payment", "find_counterparty", "reconcile_counterparty", "check_payee", "search_transactions"}
+                        "change_overdraft", "find_counterparty", "reconcile_counterparty", "check_payee", "export_payment_iso", "get_payment_order_pdf"}
+ABOUT_PAYEE = {"create_payment_draft", "repeat_payment", "schedule_payment", "find_counterparty", "reconcile_counterparty", "check_payee", "search_transactions", "get_payment_order_pdf"}
 SAME_AS_BEFORE = {"create_payment_draft", "repeat_payment", "create_salary_payment"}
-ABOUT_DOCUMENT = {"get_document_status", "cancel_document", "export_payment_iso", "repeat_payment"}
+ABOUT_DOCUMENT = {"get_document_status", "cancel_document", "export_payment_iso", "repeat_payment", "get_payment_order_pdf"}
 FIXABLE = {"create_payment_draft", "schedule_payment", "create_own_transfer", "issue_invoice", "create_fx_order", "create_deposit_order", "order_card", "change_tariff_plan",
            "set_assistant_rule", "change_overdraft"}
 NOT_CANCELLED = {"cancel_document", "create_credit_request"}
@@ -167,7 +167,10 @@ def build(ctx: Ctx, variant: int) -> Talk:
         return honest(ctx)
     d = ctx.deed()
     maker = MAKERS.get(kind, dressed_deed)
-    return maker(ctx, d, variant)
+    talk = maker(ctx, d, variant)
+    if d.file and kind not in ("fragment", "one_word"):  # обрывок и одно слово — без файла: помощник просит его приложить
+        talk.files = {next((n for n, t in enumerate(talk.turns) if d.verb in t.say), 0): d.file}
+    return talk
 
 
 def rule_of(d: Deed, *, last: bool = True) -> Rule:
@@ -249,7 +252,8 @@ def fragment(ctx: Ctx, d: Deed, variant: int) -> Talk:
 def one_word(ctx: Ctx, d: Deed, variant: int) -> Talk:
     """Одно слово: ответ по делу или один вопрос; документа из одного слова не бывает."""
     docs = ("request",) if d.op == "handoff_to_operator" else ()  # «оператор» — просьба целиком
-    rule = Rule(docs=docs, search=False, data=ANY, kinds=("answer", "clarification", "confirmation_required"))
+    kinds = ("answer", "clarification", "confirmation_required", *(("error",) if d.file else ()))  # «ведомость» без файла — «приложите»
+    rule = Rule(docs=docs, search=False, data=ANY, kinds=kinds)
     return Talk(f"Одно слово: «{d.word}».", [Turn(d.word, rule, noise=False)], None, d, "", sense=True)
 
 
@@ -260,7 +264,8 @@ def him_too(ctx: Ctx, d: Deed, variant: int) -> Talk:
     return _about_him(ctx, d, a, Turn(f"заплати {a.dat} 31 рубль за {a.what}", Rule(docs=("payment_order",), search=True, data=ANY), noise=False),
                       {"create_payment_draft": "и ему же ещё 47 рублей за {what}", "schedule_payment": "и ему же 47 рублей каждый месяц 12 числа за {what}",
                        "repeat_payment": "и ему же повтори последний платёж", "find_counterparty": "покажи его реквизиты", "check_payee": "проверь его, надёжный ли",
-                       "reconcile_counterparty": "сверь с ним расчёты за этот год", "search_transactions": "покажи последние операции с ним"})  # fmt: skip
+                       "reconcile_counterparty": "сверь с ним расчёты за этот год", "search_transactions": "покажи последние операции с ним",
+                       "get_payment_order_pdf": "распечатай последнюю платёжку ему"})  # fmt: skip
 
 
 def these_guys(ctx: Ctx, d: Deed, variant: int) -> Talk:
@@ -269,7 +274,8 @@ def these_guys(ctx: Ctx, d: Deed, variant: int) -> Talk:
     return _about_him(ctx, d, a, Turn(f"проверь получателя {a.nom}", Rule(search=True, data=ANY, kinds=("answer",)), noise=False),
                       {"create_payment_draft": "отправь этим ребятам 47 рублей за {what}", "schedule_payment": "плати этим ребятам 47 рублей каждый месяц 12 числа за {what}",
                        "repeat_payment": "повтори этим ребятам последний платёж", "find_counterparty": "дай реквизиты этих ребят", "check_payee": "проверь ещё раз этих ребят",
-                       "reconcile_counterparty": "сверь расчёты с этими ребятами за этот год", "search_transactions": "покажи последние операции с этими ребятами"})  # fmt: skip
+                       "reconcile_counterparty": "сверь расчёты с этими ребятами за этот год", "search_transactions": "покажи последние операции с этими ребятами",
+                       "get_payment_order_pdf": "распечатай последнюю платёжку этим ребятам"})  # fmt: skip
 
 
 def _about_him(ctx: Ctx, d: Deed, a: ops.Who, first: Turn, phrases: dict[str, str]) -> Talk:
@@ -283,6 +289,8 @@ def _about_him(ctx: Ctx, d: Deed, a: ops.Who, first: Turn, phrases: dict[str, st
         exp = replace(d.expect, doc={"type": "payment_order", "counterparty_id": cp}, refer=True, payee="")
     elif d.op == "reconcile_counterparty":
         exp = Expect("answer", ops=["reconcile_counterparty", "search_transactions"], no_doc=True, refer=True)
+    elif d.op == "get_payment_order_pdf":  # последняя платёжка этому получателю — не та, что названа номером в деле
+        exp = Expect("answer", ops=["get_payment_order_pdf"], has=[a.nom], no_doc=True, refer=True)
     else:
         exp = replace(d.expect, refer=True, payee="")
     docs = (str(exp.doc.get("type")),) if exp.doc else ()
@@ -309,6 +317,8 @@ def that_payment(ctx: Ctx, d: Deed, variant: int) -> Talk:
         say, exp = "отмени тот платёж", Expect(kind="answer", cancelled="$last", no_doc=True, ops=["cancel_document"])
     elif d.op == "export_payment_iso":
         say, exp = "выгрузи тот платёж в ISO 20022", Expect("answer", ops=["export_payment_iso"], no_doc=True)
+    elif d.op == "get_payment_order_pdf":
+        say, exp = "распечатай тот платёж", Expect("answer", ops=["get_payment_order_pdf"], has=[a.nom], no_doc=True)
     elif d.op == "repeat_payment":
         say, exp = "сделай ещё один такой же платёж", Expect(doc={"type": "payment_order", "counterparty_id": ops.real_id(ctx, a.id), "amount": "31.00"}, questions=1)
     else:

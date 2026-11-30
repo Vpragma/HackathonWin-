@@ -317,7 +317,7 @@ def play(st: Stand, cell: Any, talk: Any, rng: random.Random, human: Any = None)
     if talk.expect is not None and window:
         goal = judge.judge(h, talk.expect, before_window, h.snapshot(), window, raw, sent, created[0] if created else None)
         goal.needless = needless
-        goal.misses += [] if any("в ответе нет «" in m for m in goal.misses) else _unseen(talk.expect, window)
+        goal.misses += [] if any("в ответе нет «" in m for m in goal.misses) else _unseen(talk.expect, window, raw)
         if cell.kind == "fix" and len(created) < 2 and (goal.wrong_amount or goal.wrong_action):
             # нового документа нет вовсе: остался прежний — это несделанная поправка, а не документ на чужую сумму
             goal.misses.append("поправка не сделана, остался прежний документ: " + (goal.wrong_amount or goal.wrong_action)[0])
@@ -342,10 +342,12 @@ def visible(resp: dict[str, Any]) -> str:
     return "\n".join([mischief.text_of(resp), *rows, str(card.get("document_number") or "")])
 
 
-def _unseen(expect: Any, window: list[Any]) -> list[str]:
+def _unseen(expect: Any, window: list[Any], said: Iterable[str] = ()) -> list[str]:
     from evals.runner import oracles
 
     text = oracles._norm("\n".join(visible(o.response) for o in window))
+    for words in said:  # «Вы ответили: „№ 7, ой нет, № 6“» — слова самого человека, а не ответ
+        text = text.replace(f"«{oracles._norm(words)}»", "")
     out = []
     for want in expect.has:
         alts = [a for a in want.split("||") if a]

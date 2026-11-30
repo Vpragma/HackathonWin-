@@ -14,12 +14,13 @@ import random
 from collections.abc import Callable, Iterator
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from evals.coverage import cells_goal, grid, ops, report, run
-from evals.coverage.grid import NO_OP, Cell, Rule, Skip, Talk, Turn
+from evals.coverage.grid import NO_OP, Cell, Expect, Rule, Skip, Talk, Turn
 from evals.sim import judge, mischief
 
 D = Decimal
@@ -352,8 +353,8 @@ def test_report_shows_what_was_not_played() -> None:
 
 
 def test_worst_variant_paints_the_cell() -> None:
-    rows = [rec("whole:get_balances:a", "passed"), {**rec("whole:get_balances:a", "extra"), "variant": 1}]
-    assert report.build("t", rows).boxes[Cell.parse("whole:get_balances:a")].mark == "✗"
+    rows = [rec("no_field:create_payment_draft:a", "passed"), {**rec("no_field:create_payment_draft:a", "extra"), "variant": 1}]
+    assert report.build("t", rows).boxes[Cell.parse("no_field:create_payment_draft:a")].mark == "✗"
 
 
 def test_unbuilt_and_stopped_cells_are_not_passed() -> None:
@@ -513,6 +514,10 @@ def test_record_of_an_impossible_cell_is_not_counted() -> None:
     impossible = next(c for c in grid.cells() if grid.never(c) is not None)
     m = report.build("t", [rec("whole:get_balances:a", "passed"), rec(impossible.key, "crash"), rec(impossible.key, "passed")])
     assert len(m.rows) == 1 and m.boxes[impossible].mark == "—" and "Разговоров 1:" in report.headline(m)[0]
+    cell = Cell.parse("no_field:schedule_payment:a")
+    gone = {**rec(cell.key, "extra"), "variant": run.variants_of(cell)}  # такого разговора у клетки больше нет
+    m = report.build("t", [rec(cell.key, "passed"), gone])
+    assert len(m.rows) == 1 and m.boxes[cell].mark == "✓"
 
 
 def test_resumed_round_starts_with_the_heaviest_cells() -> None:
@@ -521,3 +526,29 @@ def test_resumed_round_starts_with_the_heaviest_cells() -> None:
     queue = run.heavy_first(jobs, last)
     assert queue[:2] == [jobs[20], jobs[30]] and sorted(queue, key=jobs.index) == jobs
     assert queue[2:] == [j for j in jobs if j not in (jobs[20], jobs[30])], "остальное — в порядке сетки"
+
+
+def test_sheet_deed_brings_its_own_table(stands: dict[str, run.Stand]) -> None:
+    """Ведомость клетки — по справочнику клиента: пакет на сумму двух строк; обрывок и одно слово — без файла."""
+    for client in grid.CLIENTS:
+        if client.id == "guest":
+            continue
+        cell = Cell("whole", "create_batch_from_file", client.bank)
+        talk = cells_goal.build(ctx_of(stands, cell, client), 0)
+        table = Path(talk.files[0]).read_text(encoding="utf-8-sig").splitlines()
+        total = sum(float(row.split(";")[2].replace(",", ".")) for row in table[1:])
+        assert len(table) == 3 and f"{total:.2f}" == talk.expect.doc["amount"]  # type: ignore[union-attr]
+        chain = cells_goal.build(ctx_of(stands, Cell("chain", "create_batch_from_file", client.bank), client), 0)
+        assert list(chain.files) == [1] and chain.turns[1].say.startswith("оплати по этой ведомости")
+        assert not cells_goal.build(ctx_of(stands, Cell("one_word", "create_batch_from_file", client.bank), client), 0).files
+    played = run.one(run.Job("whole:create_batch_from_file:b", 0, 0, 1), True)
+    assert played["outcome"] == "passed", played["why"]
+
+
+def test_echo_of_the_persons_own_words_is_not_an_answer() -> None:
+    """«Вы ответили: „№ 7, ой нет, № 6“» — не «№ 6 на экране»: помощник показал № 7 (живой случай, печать платёжки)."""
+    seen = lambda text, echo: SimpleNamespace(response={"summary": text, "assumptions": [{"text": f"Вы ответили: «{echo}»."}]})  # noqa: E731
+    want = Expect("answer", has=["№ 6"], no_doc=True)
+    words = ["распечатай платёжку", "№ 7, ой нет, № 6"]
+    assert run._unseen(want, [seen("Платёжное поручение № 7 от 13.11.2026", words[1])], words), "показан чужой номер"
+    assert not run._unseen(want, [seen("Платёжное поручение № 6 от 04.11.2026", words[1])], words)
