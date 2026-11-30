@@ -1,0 +1,76 @@
+/// <reference types="node" />
+/** Вид v7: контраст каждой пары «текст — фон» в двух банках и двух темах; ступени кегля суммы по числу цифр. */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { amountStep } from "./Paper";
+
+const CSS = readFileSync(join(process.cwd(), "src", "v7", "tokens.css"), "utf-8");
+
+function block(selector: string): Record<string, string> {
+  const at = CSS.indexOf(`\n${selector} {`);
+  if (at < 0) throw new Error(`нет блока ${selector}`);
+  const body = CSS.slice(CSS.indexOf("{", at) + 1, CSS.indexOf("\n}", at));
+  return Object.fromEntries([...body.matchAll(/--(p7-[\w-]+):\s*(#[0-9a-f]{6})/g)].map((m) => [m[1], m[2]]));
+}
+
+const lum = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+const contrast = (a: string, b: string) => {
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+// [текст, фон, не меньше]
+const PAIRS: [string, string, number][] = [
+  ["p7-text", "p7-paper", 12],
+  ["p7-text2", "p7-paper", 6],
+  ["p7-text2", "p7-tint", 4.5],
+  ["p7-faint", "p7-paper", 4.5],
+  ["p7-ink", "p7-paper", 5],
+  ["p7-ink", "p7-tint", 4.5],
+  ["p7-on-ink", "p7-ink", 5],
+  ["p7-on-ink2", "p7-ink", 5],
+  ["p7-on", "p7-desk", 12],
+  ["p7-on2", "p7-desk", 5.5],
+  ["p7-on2", "p7-field", 5],
+  ["p7-on", "p7-field", 10],
+  ["p7-on-ink", "p7-ink-on-desk", 4.5],
+  ["p7-ink-on-desk", "p7-desk", 3],
+  ["p7-accent-text", "p7-desk", 4.5],
+  ["p7-accent-text", "p7-field", 4.5],
+  ["p7-on-ink", "p7-red", 5],
+  ["p7-pale", "p7-red", 5],
+  ["p7-red", "p7-paper", 4.5],
+  ["p7-ok", "p7-paper", 4.5],
+];
+
+const base = block(":root");
+const dark = block(':root[data-theme="dark"]');
+const b = block(':root[data-bank="b"]');
+const LOOKS: Record<string, Record<string, string>> = {
+  "Вежа, светлая": base,
+  "Вежа, тёмная": { ...base, ...dark },
+  "Брама, светлая": { ...base, ...b },
+  "Брама, тёмная": { ...base, ...dark, ...b, ...block(':root[data-bank="b"][data-theme="dark"]') },
+};
+
+describe("вид v7: краски", () => {
+  for (const [name, look] of Object.entries(LOOKS)) {
+    it(`${name}: каждая пара читается`, () => {
+      const bad = PAIRS.map(([fg, bg, min]) => ({ pair: `${fg} / ${bg}`, value: contrast(look[fg], look[bg]), min })).filter((x) => x.value < x.min);
+      expect(bad.map((x) => `${x.pair}: ${x.value.toFixed(2)} < ${x.min}`)).toEqual([]);
+    });
+  }
+
+  it("банк меняет чернила и стол, а не только знак", () => {
+    expect(b["p7-ink"]).not.toBe(base["p7-ink"]);
+    expect(b["p7-desk"]).not.toBe(base["p7-desk"]);
+  });
+});
+
+describe("вид v7: ступени числа", () => {
+  it("до 999, до 9 999, до 999 999 и больше", () => {
+    expect(["875.00", "1251.20", "12900.00", "999999.99", "12900000.00"].map(amountStep)).toEqual([0, 1, 2, 2, 3]);
+    expect(amountStep("-800")).toBe(0);
+  });
+});
