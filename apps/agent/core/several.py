@@ -84,12 +84,15 @@ def _bounds(text: str, starts: list[int], ends: list[int]) -> list[str]:
     return [_clean(text[a:b]) for a, b in zip(edges, edges[1:], strict=False)]
 
 
-async def _by_part(run: Run, text: str, rows: list[payees.Mention], book: list[Counterparty]) -> list[payees.Mention]:
+async def _by_part(
+    run: Run, text: str, rows: list[payees.Mention], book: list[Counterparty], named: list[payees.Mention]
+) -> list[payees.Mention]:
     """«20 пчёлке за отчёт»: получатель назван частью имени («Пчёлка-Учёт»). Слово не из «за …», не из имён рядом и не слово
     просьбы ищем в справочнике банка; нашёлся ровно один — это он. Иначе его платёж потерялся бы, а имя стало назначением."""
     from apps.agent.core import expected
 
-    busy = [(m.start, m.end) for m in rows]
+    # имя, которое взяли назад («ковалёву, то есть савицкому олегу»), по части второй раз не ищем
+    busy = [(m.start, m.end) for m in (*rows, *named)]
     out, looked = list(rows), 0
     for t in payees.tokens(text):
         before = spoken(text[: t.start])
@@ -113,7 +116,8 @@ async def pieces(run: Run, text: str) -> list[Piece]:
     from apps.agent.core import expected
 
     book = await payees.book(run)
-    found = sorted(takeback.names(text, payees.mentions(text, book), book), key=lambda m: m.start)
+    named = payees.mentions(text, book)
+    found = sorted(takeback.names(text, named, book), key=lambda m: m.start)
     rows = []
     for m in found:
         if WHAT_RE.search(spoken(text[: m.start])):
@@ -122,7 +126,8 @@ async def pieces(run: Run, text: str) -> list[Piece]:
             continue  # имя и его уточнение рядом: «стройдреву (ООО „Стройдрев“)»
         rows.append(m)
     if len(rows) < LIMIT and (joined := JOINED_RE.search(spoken(text))) is not None:
-        rows = await _by_part(run, text, rows, book) if joined else rows
+        rows = await _by_part(run, text, rows, book, named) if joined else rows
+        rows = sorted(takeback.names(text, rows, book), key=lambda m: m.start)  # «пчёлке, точнее савицкому олегу, 350»
     if not 2 <= len(rows) <= LIMIT or len({tuple(sorted(c.id for c in m.cps)) for m in rows}) != len(rows):
         return []
     amounts = expected._amount_spans(text)  # noqa: SLF001 — тот же разбор сумм, что у одного платежа
