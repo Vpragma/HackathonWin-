@@ -277,6 +277,11 @@
     min-height: 24px;
   }
 
+  /* палец не «зависает» над ссылкой: после касания она не остаётся подчёркнутой */
+  .says__link:hover {
+    text-decoration: none;
+  }
+
   .button,
   .chip,
   .segmented__item {
@@ -1105,7 +1110,9 @@
     padding: var(--space-4);
   }
 
-  .offers .offer {
+  .offers .offer,
+  .offers .offer[data-best="true"] {
+    justify-items: stretch;
     padding: var(--space-4) 0;
   }
 

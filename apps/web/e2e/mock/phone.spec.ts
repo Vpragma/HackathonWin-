@@ -80,8 +80,13 @@ test("до первой кнопки ответа — не больше пяти
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
         const el = n.parentElement!;
         if (!(n.textContent ?? "").trim() || !visible(el) || el.closest(".visually-hidden, .read__table, button:not(.fact-link)")) continue;
-        const st = getComputedStyle(el);
-        if (st.clipPath === "inset(50%)" || st.clip === "rect(0px, 0px, 0px, 0px)" || el.closest("dt")?.getBoundingClientRect().width === 1) continue;
+        // надпись для чтения с экрана человек не видит: она или любой её предок свёрнуты в точку
+        let unseen = false;
+        for (let p: Element | null = el; p && p !== reply; p = p.parentElement) {
+          const st = getComputedStyle(p);
+          if (st.clipPath === "inset(50%)" || st.clip === "rect(0px, 0px, 0px, 0px)") unseen = true;
+        }
+        if (unseen) continue;
         const range = document.createRange();
         range.selectNodeContents(n);
         for (const r of range.getClientRects()) {
@@ -279,4 +284,18 @@ test("поле ввода: кнопки от 44 px, ничего не сжато
     }
   }
   expect(bad, bad.join("\n")).toEqual([]);
+});
+
+test("«Продукты»: «Оформить» у каждой карты — во всю ширину строки, дневной лимит не похож на остаток", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  await go(page, "/products");
+  await page.locator(".offer").first().waitFor();
+  const bad = await page.locator(".offers .offer").evaluateAll((offers) =>
+    offers
+      .map((o) => [o.getBoundingClientRect().width, o.querySelector(".offer__row > .button")!.getBoundingClientRect().width])
+      .filter(([card, button]) => button < card - 4),
+  );
+  expect(bad).toEqual([]);
+  await expect(page.locator(".product--card")).toContainText("Лимит на день");
+  await expect(page.locator(".product--card .big-money")).toHaveCount(0);
 });
