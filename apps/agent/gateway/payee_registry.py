@@ -19,8 +19,8 @@ import httpx
 from apps.agent import texts
 from apps.common.agent_response import RegistryCheck, RegistryReason
 from apps.common.clock import Clock
+from apps.common.http_limits import LIMITS
 from apps.common.money import format_date
-from apps.common.settings import IDLE_CONNECTION_S
 
 RED = {"liquidation", "excluded", "bankruptcy"}
 YELLOW = {"high_risk", "enforcement"}
@@ -69,8 +69,7 @@ class HttpPayeeRegistry:
     name = "registry_http"
 
     def __init__(self, base_url: str, *, transport: httpx.AsyncBaseTransport | None = None, timeout_s: float = 2.5):
-        idle = httpx.Limits(keepalive_expiry=IDLE_CONNECTION_S)
-        self._client = httpx.AsyncClient(base_url=base_url.rstrip("/"), transport=transport, limits=idle)
+        self._client = httpx.AsyncClient(base_url=base_url.rstrip("/"), transport=transport, limits=LIMITS)
         self._timeout_s = timeout_s
         self._down_until = 0.0
 
