@@ -91,7 +91,7 @@ async def test_two_balances_have_two_names(h):
 
 async def test_insufficient_funds_no_draft_and_shortfall_named(h):
     before = len(h.bank.clients["cl_main"].documents)
-    res = await h.run("create_payment_draft", counterparty_id="cp_belmebel", amount="4870.40", purpose="Оплата")
+    res = await h.run("create_payment_draft", counterparty_id="cp_belmebel", amount="4870.40", purpose="Оплата за ткань")
     assert res.status == "error"
     assert res.error is not None and res.error.code == "INSUFFICIENT_FUNDS"
     assert len(h.bank.clients["cl_main"].documents) == before

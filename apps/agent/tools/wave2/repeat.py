@@ -53,7 +53,9 @@ NAME = "repeat_payment"
 INVOICE_RE = re.compile(r"сч[её]т\w*\s*№", re.IGNORECASE)
 # не платёж контрагенту: комиссия, перевод себе, зарплата, кредит, налоги и взносы — их готовят другие операции
 NOT_PAYEE = frozenset({"bank_fee", "personal_income", "own_transfer", "salary", "loan", "tax", "fszn"})
-_SUM = r"на\s+\d[\d\s]*(?:[.,]\d{1,2})?\s*(?:byn|руб\w*|р\.?)?"
+_SUM = r"(?:(?:но|только|лишь|а|уже)\s+)*(?:на\s+)?\d[\d\s]*(?:[.,]\d{1,2})?\s*(?:byn|руб\w*|р\.?)?"
+# «…, но 90», «на 90 рублей», «только 90»: сумма нового платежа словами человека
+OTHER_SUM_RE = re.compile(r"(?<![а-я])(?:на|но|только|лишь|всего|сумм\w*)\s+(?:на\s+|сумм\w*\s+)?\d[\d\s]*(?:[.,]\d{1,2})?(?!\s*\d|[.:])")
 # «повтори последний платёж», «ещё раз прошлый перевод», «паўтары апошні плацеж» — и больше в реплике ничего
 LAST_RE = re.compile(
     r"(?:(?:пожалуйста|давай(?:те)?|ну|а|и|мне|плиз|можешь|можно|нужно|надо|хочу|теперь|тогда)[\s,]+)*"
@@ -161,6 +163,27 @@ def _said_purpose(ctx: OpContext, args: RepeatPaymentInput, name: str) -> str:
     return purposes.guard(said) if not human or _purpose_from_human(said, human, name) else ""
 
 
+async def _named_amount(ctx: OpContext, raw: str | None) -> str | None:
+    """«повтори платёж бухгалтеру, но 90»: модель (или правила) сумму не передала, а человек её назвал — берём его сумму, а не
+    сумму образца. Только если она одна, стоит словами «но / на / только N» и в реплике не больше одного получателя."""
+    from apps.agent.core import intent, payees
+
+    text = ctx.session.message or ""
+    if raw or ctx.session.resolved.get("amount") or re.search(r"(?<![а-я])(?:если|кали|когда|больше|меньше)(?![а-я])", spoken(text)):
+        return _said_amount(ctx, raw)
+    clean, _ = intent.normalize_money(text, about_money=True)
+    said = {a for a in intent.user_amounts(clean) if a > 0}
+    if len(said) != 1 or not OTHER_SUM_RE.search(spoken(clean)):
+        return None
+    try:
+        book = await ctx.gw.directory()
+    except BankError:
+        return None
+    if len({c.id for m in payees.mentions(text, book) for c in m.cps}) > 1:
+        return None
+    return f"{said.pop():.2f}"
+
+
 def _said_amount(ctx: OpContext, raw: str | None) -> str | None:
     """Сумма из вызова модели — только если человек её назвал: «как в прошлый раз, но бухгалтеру» суммы не содержит, и берётся
     сумма образца. Иначе в одном ответе стояли «сумма 125,00» и «взял за образец платёж: 250,00» (круг проверяющих 3, С5)."""
@@ -264,7 +287,7 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
         result.fact_ids.append(f_from.id)
         result.summary_lines.append(wt("steps.repeat_from", date=format_date(sample_date),
                                        amount=money(sample_amount), purpose=sample_purpose))  # fmt: skip
-    amount = amount_of(ctx, _said_amount(ctx, args.amount), operation=NAME)
+    amount = amount_of(ctx, await _named_amount(ctx, args.amount), operation=NAME)
     if isinstance(amount, OpResult):
         return amount
     if amount is not None and sample_amount is not None and amount != sample_amount:

@@ -149,6 +149,24 @@ def self_part(text: str) -> tuple[str, str] | None:
     return (amount, rest) if len(intent.user_amounts(rest)) == 1 else None
 
 
+_LOCK_RE = re.compile(r"(?<![а-я])(?P<un>раз|адз)?(?:за)?бл[ао]к[иі]р(?:уй(?:те|це)?|овать|аваць)(?![а-я])")
+_LIMIT_RE = re.compile(r"(?<![а-я])л[иі]м[иі]т\w*")
+
+
+def card_pair(text: str) -> list[ToolCall]:
+    """«заблокируй карту и поставь лимит 500»: два действия с картой, оба названы (круг проверяющих 3, А4). Иначе — пусто."""
+    from apps.agent.core import intent
+
+    low = spoken(text)
+    lock, limit, sums = _LOCK_RE.search(low), _LIMIT_RE.search(low), [a for a in intent.user_amounts(text) if a > 0]
+    if lock is None or limit is None or len(sums) != 1 or not re.search(r"(?<![а-я])карт\w*", low):
+        return []
+    if re.search(r"(?<![а-я])(?:не|или|либо|если|ці|кали)(?![а-я])", low):
+        return []
+    calls = [(lock.start(), {"action": "unblock" if lock.group("un") else "block"}), (limit.start(), {"action": "set_limit", "new_limit": f"{sums[0]:.2f}"})]
+    return [ToolCall(id=f"card_{i}", name="manage_card", arguments=args) for i, (_, args) in enumerate(sorted(calls, key=lambda x: x[0]))]
+
+
 async def pair(orch: Orchestrator, run: Run) -> list[ToolCall]:
     """Два перевода в одной фразе — себе и другому: оба вызова с их суммами ставит код. Иначе суммы путаются: «переведи 100
     себе и 50 ковалёву» готовило Ковалёву 100 (круг проверяющих 2, п. 11). Получатель неясен — пусто, обычный путь."""
@@ -157,6 +175,8 @@ async def pair(orch: Orchestrator, run: Run) -> list[ToolCall]:
     text = run.message
     if "?" in text or run.qa or run.view.attachment is not None:
         return []
+    if "manage_card" in run.allowed_drafts and (cards := card_pair(text)):
+        return cards
     part = self_part(text)
     if part is None or not ({"create_own_transfer", "create_payment_draft"} & run.allowed_drafts):
         return []
@@ -199,8 +219,8 @@ SENTENCE_RE = re.compile(r"(?<=[а-яёA-Za-z»)\d%]{2}[.!?])\s+(?=[А-ЯЁ«])"
 
 def _short(doc: Any) -> str:
     """«№ 170 — 50,00 BYN, ИП Ковалёв Сергей Михайлович»: документ одной строкой."""
-    who = doc.payee.name if doc.payee is not None else texts.t_or(f"doc_kinds.{doc.type}", texts.t("doc_kinds.other"))
-    if doc.amount is None:
+    who = doc.payee.name if doc.payee is not None else doc.title or texts.t_or(f"doc_kinds.{doc.type}", texts.t("doc_kinds.other"))
+    if not doc.amount:
         return texts.t("second.doc_plain", doc_number=doc.number, who=who)
     return texts.t("second.doc", doc_number=doc.number, amount=format_money(doc.amount, doc.currency), who=who)
 
@@ -248,6 +268,7 @@ async def _several_drafts(run: Run) -> None:
     # предупреждение — рядом со своим документом: под общим списком не видно, к какому оно относится
     heads = [". ".join([_short(d), *[x.rstrip(".") for x in warned.get(d.number, [])]]) for d in docs]
     run.summary_lines = [lead, *heads, *dict.fromkeys(tails)]
+    run.keep_lines = 1 + min(len(docs), 4)  # каждый документ и его предупреждение — в самом ответе, а не под «Подробнее»
 
 
 def _account(doc: Any) -> str | None:
