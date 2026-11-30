@@ -459,6 +459,7 @@ def test_the_rest_is_read_as_before(text: str, seen: str) -> None:
     f"zdravstvuyte. nuzhno dobavit poluchatelya v spisok: OOO «Romashka-Plyus», UNP 193006630, schet {IBAN}",
     f"Хочу добавить нового получателя в справочник для переводов. ООО «Ромашка-Плюс», УНП 193006630, счёт {IBAN}. Добавьте, пожалуйста.",
     f"добавь получателя ООО «Ромашка-Плюс», УНП 193006630, счёт {IBAN.lower()}",
+    f"У нас новый поставщик, вот реквизиты: ООО «Ромашка-Плюс», УНП 193006630, счёт {IBAN}",
 ])  # fmt: skip
 def test_card_has_what_the_person_wrote(stand: Stand, text: str) -> None:
     reply = stand.say("b", text)
