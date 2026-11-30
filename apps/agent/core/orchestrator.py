@@ -400,6 +400,7 @@ class Run:
     summary_blocks: list[list[str]] = field(default_factory=list)
     summary_block_ops: list[str] = field(default_factory=list)  # чья операция дала каждый блок итога
     read_lines: dict[str, list[str]] = field(default_factory=dict)  # строки чтений хода: вопрос рядом с документом (second.py)
+    suspended: PendingClarification | None = None  # вопрос, посреди которого человек спросил о другом
     old_doc: Document | None = None  # прежний документ, который поправка заменяет новым
     replaced: Document | None = None  # прежний документ, который заменяет новый (apps/agent/core/again.py)
     sign_doc: Document | None = None  # документ, о подписи которого просят: отменённый «готов» не бывает
@@ -702,6 +703,8 @@ class Orchestrator:
             if took is False:
                 return
             answered = took is True
+            if took is None and session.pending is not None and session.pending.allowed_drafts and not intent.denies_payment(run.message):
+                run.suspended = session.pending  # чужой вопрос посреди дела: ответим и вернёмся к делу
         answered = answered or await self._refuses_card(run)
         if not answered:
             session.pending = None
@@ -1796,6 +1799,13 @@ class Orchestrator:
         run.view.resolved[key] = f"{amount:.2f}"
         run.allowed_drafts = {last[2]}
         run.resume_call = ToolCall(id=f"code_{run.turn}", name=last[2], arguments={**last[3], key: f"{amount:.2f}"})
+
+    def _back_to(self, run: Run) -> bool:
+        """Ход ответил на чужой вопрос чтением, а прежнее дело ждёт ответа человека."""
+        done = [s for s in run.steps if s.status == "ok"]
+        if run.suspended is None or run.drafts or run.session.pending is not None or not done:
+            return False
+        return all(self._risk(s.operation) is RiskClass.READ for s in done)
 
     async def _known_number(self, run: Run) -> bool:
         try:
@@ -3786,6 +3796,13 @@ class Orchestrator:
             run.session.pending = None
         if kind == "answer" and run.extra_options:
             options = run.extra_options
+        if kind == "answer" and self._back_to(run):
+            # «а какой курс доллара?» посреди дела: ответили — и прежний вопрос снова ждёт ответа
+            old = run.suspended
+            run.session.pending = old
+            options = list(old.options)  # type: ignore[union-attr]
+            back = texts.t("clarify.back", question=old.base or old.question)  # type: ignore[union-attr]
+            summary = "\n".join((summary, back))
 
         state = {
             "answer": RequestState.DONE,
