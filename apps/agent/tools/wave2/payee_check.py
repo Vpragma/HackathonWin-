@@ -9,7 +9,7 @@ from pydantic import Field
 
 from apps.agent import texts
 from apps.agent.tools.context import OpContext, OpResult
-from apps.agent.tools.payee import registry_check, registry_check_item
+from apps.agent.tools.payee import registry_check, registry_check_item, short_source
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import clarify, resolve_counterparty, wlabel
 from apps.common.agent_response import Option
@@ -61,10 +61,18 @@ async def check_payee(ctx: OpContext, args: CheckPayeeInput) -> OpResult:
         f_date = ctx.facts.date(wlabel("payee_checked_at"), found.checked_at.date(), step=step, event=None,
                                 source="registry")  # fmt: skip
         result.fact_ids += [f_level.id, f_date.id]
-        lines = [f"{cp.name}: {level_text.lower()}.", texts.t(f"registry.level_hints.{found.level}")]
+        if found.level in ("yellow", "red") and found.reasons:
+            # уровень и «решаете вы» — одной строкой: ниже причина с источником и датой, и всё в пределе трёх строк
+            # (иначе строка с датой уходила в список под ответом — tests/test_payee_light.py)
+            hint = texts.t(f"registry.level_hints_short.{found.level}")
+            lines = [f"{cp.name}: {level_text.lower()}. {hint}"]
+        else:
+            lines = [f"{cp.name}: {level_text.lower()}.", texts.t(f"registry.level_hints.{found.level}")]
         for reason in found.reasons:
-            lines.append(texts.t("registry.reason_line", registry=reason.registry, finding=reason.finding,
-                                 as_of=reason.as_of))  # fmt: skip
+            # короткое имя реестра: полное бывает длиной в абзац, и строка с причиной и датой уходила из ответа
+            # в список под ним (tests/test_payee_light.py)
+            lines.append(texts.t("registry.reason_line", registry=short_source(reason.registry),
+                                 finding=reason.finding, as_of=reason.as_of))  # fmt: skip
     result.summary_lines = lines
     result.brief = texts.t("operations.check_payee.brief", counterparty=cp.name, date=format_date(ctx.today),
                            result=level_text.lower())  # fmt: skip
