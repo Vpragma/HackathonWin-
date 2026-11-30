@@ -56,6 +56,9 @@ def test_do_it_after_the_calculation(stand: Stand, first: str, second: str, kind
     asked = stand.say("a", first)
     assert asked.doc is None
     done = stand.say("a", second, session=asked.body["session_id"])
+    if kind == "payment_order":  # за что платёж, человек ещё не сказал: сначала вопрос, назначение не придумывается
+        assert done.kind == "clarification" and done.doc is None, done.text
+        done = stand.say("a", "за аренду за ноябрь", session=asked.body["session_id"])
     assert done.doc is not None and done.doc["type"] == kind and D(str(done.doc["amount"])) == D(amount)
 
 
