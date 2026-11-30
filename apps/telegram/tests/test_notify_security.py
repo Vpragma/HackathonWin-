@@ -285,6 +285,14 @@ def test_code_and_sign_in_reply_are_refused_as_before(env: Env) -> None:
     assert env.data.documents["doc_draft1"].status is DocStatus.DRAFT
 
 
+def test_sign_request_after_several_documents_leads_to_the_queue(env: Env) -> None:
+    env.link()
+    env.clock.advance(days=1)
+    env.money()
+    assert env.tick()[0].count("ждёт подписи") == 2
+    assert env.say("подпиши")[0].endswith("http://localhost:5173/sign")
+
+
 def test_code_after_message_is_revoked(env: Env) -> None:
     from apps.agent.gateway.memory import _Challenge, _hash_code
 

@@ -35,6 +35,7 @@ class FakeTelegram:
         self.markups: list[dict | None] = []  # кнопки под каждым отправленным
         self.edited: list[dict] = []  # заменённые сообщения: текст и кнопки
         self.refuse: int | None = None  # код, с которым Telegram отказывает в отправке
+        self.refuse_links = False  # отказывать (400) в сообщении с кнопкой-ссылкой
         self.broken: type[httpx.HTTPError] | None = None  # сбой связи при отправке
 
     def say(self, chat_id: int, message: str, *, chat_type: str = "private", from_id: int | None = None) -> None:
@@ -84,6 +85,8 @@ class FakeTelegram:
                 return httpx.Response(400, json={"ok": False, "error_code": 400, "description": "Bad Request"})
             if self.broken is not None:
                 raise self.broken("связь", request=request)
+            if self.refuse_links and '"url"' in json.dumps(body.get("reply_markup")):
+                return httpx.Response(400, json={"ok": False, "error_code": 400, "description": "Wrong HTTP URL"})
             if self.refuse is not None:
                 return httpx.Response(self.refuse, json={"ok": False, "error_code": self.refuse, "description": "нет"})
             self.sent.append({"chat_id": body["chat_id"], "text": body["text"]})

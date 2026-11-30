@@ -277,6 +277,16 @@ def test_waiting_is_said_once_not_every_day(env: Env) -> None:
     assert env.tick() == []
 
 
+def test_deadline_is_said_once_tomorrow_and_not_again_on_the_day(env: Env) -> None:
+    env.link()
+    env.no_drafts()
+    env.invoice(1)
+    env.obligation(1)
+    assert len(env.tick()) == 1
+    env.clock.advance(days=1)
+    assert env.tick() == []
+
+
 # --- ночь и предел суток ---------------------------------------------------------------------------------------------
 
 
@@ -353,6 +363,36 @@ def test_no_more_than_five_a_day_rest_in_the_morning(env: Env) -> None:
     assert len(morning) == 1
     for amount in ("6,00", "7,00", "8,00"):
         assert f"Пришли деньги — {amount} BYN" in morning[0]
+
+
+def test_deadline_hidden_by_the_limit_is_said_in_the_morning(env: Env) -> None:
+    env.link()
+    env.no_drafts()
+    for _ in range(n.PER_DAY):
+        env.money()
+        env.tick()
+    env.invoice(1)
+    assert env.tick() == []
+    env.clock.set("2026-11-26T08:00:00+03:00")
+    assert env.tick()[0].startswith("Сегодня, 26.11.2026, срок оплаты счёта № 2051")
+
+
+def test_tick_that_lasted_till_night_stops(env: Env) -> None:
+    """Обход затянулся до десяти вечера — следующему клиенту пишем уже утром."""
+    env.link()
+    env.link_second(OTHER_CHAT)
+    env.clock.set("2026-11-25T21:59:00+03:00")
+    env.money()
+    env.money(client=SECOND)
+    original = env.notifier._one
+
+    async def long(chat_id, binding, now):  # noqa: ANN001, ANN202
+        done = await original(chat_id, binding, now)
+        env.clock.advance(minutes=2)
+        return done
+
+    env.notifier._one = long
+    assert [chat for chat, _ in env.tick_all()] == [CHAT]
 
 
 def test_limit_is_for_a_person_not_for_a_chat(env: Env) -> None:
@@ -616,6 +656,21 @@ def test_refused_message_is_sent_later(env: Env, code: int) -> None:
     assert env.notifier.store.sent_today(env.binding().user_label, env.clock.now()) == 1
 
 
+def test_link_button_refused_goes_as_text(env: Env) -> None:
+    """Кнопку с таким адресом Telegram не принял — сообщение уходит со ссылкой строкой, а не пропадает."""
+    env.public()
+    env.link()
+    env.money("18.50")
+    env.tg.refuse_links = True
+    assert env.tick() == [
+        "Пришли деньги — 18,50 BYN. Отправитель: ООО «Тихий двор», 25.11.2026.\n"
+        "Открыть в банке: https://bank.example/statement"
+    ]
+    assert [b["text"] for b in env.keys()] == ["Не присылать", "Что присылать"]
+    assert env.tick() == []
+    assert env.notifier.store.sent_today(env.binding().user_label, env.clock.now()) == 1
+
+
 @pytest.mark.parametrize("broken", [httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout])
 def test_no_connection_is_not_a_loss(env: Env, broken: type[httpx.HTTPError]) -> None:
     env.link()
@@ -683,6 +738,27 @@ def test_old_keys_are_pruned_settings_stay(tmp_path: Path) -> None:
     assert store.prefs("user_1").kinds == ("rejected", "due", "waiting")
     assert store.sent_today("user_1", now) == 1 and store.sent_today("user_1", old) == 0
     store.close()
+
+
+def test_broken_memory_switches_first_messages_off_and_nothing_else(tmp_path: Path) -> None:
+    """База испорчена: «не дважды» не выполнить — первым не пишем, а бот и помощник работают."""
+    (tmp_path / "telegram").mkdir()
+    (tmp_path / "telegram" / n.DB_NAME).write_bytes(b"not a database at all" * 50)
+    env = Env(tmp_path)
+    assert env.notifier.on is False
+    assert "привязан" in env.link()
+    assert env.say("привет") == ["ответ помощника"]
+    env.money()
+    assert env.tick() == []
+
+
+def test_memory_lost_on_the_way_does_not_break_the_bot(env: Env) -> None:
+    env.link()
+    env.money()
+    env.notifier.store.close()
+    assert env.tick() == []  # не смогли запомнить — не шлём
+    assert "привязан" in env.link()
+    assert env.say("/help")[0] == tx.t("telegram.help")
 
 
 def test_store_keeps_clients_apart() -> None:

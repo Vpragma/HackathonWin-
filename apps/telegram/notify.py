@@ -468,12 +468,21 @@ class Notifier:
         self.clock: Clock = agent.clock
         self.settings: Settings = agent.settings
         self.poll_s = poll_s
-        if store is None:
-            store = NotifyStore(self.settings.service_data_dir("telegram") / DB_NAME if on else None)
-        self.store = store
         self._complained: set[str] = set()  # кому не доставилось: в журнале — один раз, а не раз в минуту
-        if on:
-            self.store.prune(self.clock.now())
+        self.store = store or self._open()
+
+    def _open(self) -> NotifyStore:
+        """Память следящей задачи. Не открылась — первым не пишем вовсе: без неё не выполнить ни «не дважды», ни предел
+        суток. Бот и помощник от этого не зависят."""
+        if self.on:
+            try:
+                store = NotifyStore(self.settings.service_data_dir("telegram") / DB_NAME)
+                store.prune(self.clock.now())
+                return store
+            except (sqlite3.Error, OSError) as exc:
+                log.warning("telegram: память следящей задачи не открылась (%s), первым не пишем", type(exc).__name__)
+                self.on = False
+        return NotifyStore()
 
     # --- можно ли --------------------------------------------------------------------------------------------------
     def allowed(self, client_id: str) -> bool:
@@ -502,23 +511,22 @@ class Notifier:
 
     async def start_from_now(self, binding: Binding) -> None:
         """Начало отсчёта — сейчас. Банк не ответил — его снимет первое удачное чтение."""
-        wanted = self.store.prefs(binding.user_label).kinds
-        kinds = [k for k in wanted if k in HAPPENED and k not in binding.watch.ready]
-        if not kinds:
-            return
         try:
-            await self._news(binding, kinds, self.clock.now())
+            wanted = self.store.prefs(binding.user_label).kinds
+            kinds = [k for k in wanted if k in HAPPENED and k not in binding.watch.ready]
+            if kinds:
+                await self._news(binding, kinds, self.clock.now())
         except Exception as exc:  # ответ человеку от этого зависеть не должен
             log.warning("telegram: начало отсчёта не снято (%s)", type(exc).__name__)
 
     # --- обход -----------------------------------------------------------------------------------------------------
     async def tick(self) -> int:
         """Один обход всех привязанных телефонов. Возвращает, сколько сообщений ушло."""
-        now = self.clock.now()
-        if not self.on or quiet(now):
-            return 0
         sent = 0
-        for chat_id, binding in self.links.targets():
+        for chat_id, binding in self.links.targets() if self.on else ():
+            now = self.clock.now()
+            if quiet(now):
+                break
             try:
                 sent += await self._one(chat_id, binding, now)
             except Exception as exc:  # один клиент не должен останавливать остальных
@@ -548,9 +556,8 @@ class Notifier:
         user, keys = binding.user_label, [f.key for f in news]
         if not self.store.claim(user, keys, now):
             return 0
-        message, markup = self.compose(news, last=self.store.sent_today(user, now) >= PER_DAY)
         try:
-            await self.api.send_message(chat_id, message, markup)
+            await self._deliver(chat_id, news, last=self.store.sent_today(user, now) >= PER_DAY)
         except (TelegramError, httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as err:
             code = getattr(err, "code", None)
             if code is None or code < 500:  # точно не доставлено — скажем в следующий раз
@@ -561,10 +568,20 @@ class Notifier:
         except (httpx.HTTPError, ValueError) as err:  # ответа нет: могло и дойти, второй раз не шлём
             self._note(binding, news, sent=False, why=type(err).__name__)
             return 0
-        if len(news) == 1 and news[0].kind == "waiting" and news[0].document_id:
-            binding.last_card_url = self._document(news[0].document_id)  # «подпиши» в ответ — ссылка на эту карточку
+        if any(f.kind == "waiting" for f in news):  # «подпиши» в ответ — отказ со ссылкой на эту карточку или очередь
+            waiting = [f for f in news if f.kind == "waiting"]
+            binding.last_card_url = self._path(waiting)
         self._note(binding, news, sent=True)
         return 1
+
+    async def _deliver(self, chat_id: int, news: list[Found], *, last: bool) -> None:
+        try:
+            await self.api.send_message(chat_id, *self.compose(news, last=last))
+        except TelegramError as err:
+            if err.code != 400:
+                raise
+            # кнопку с этим адресом Telegram не принял — та же ссылка строкой
+            await self.api.send_message(chat_id, *self.compose(news, last=last, button_allowed=False))
 
     def _note(self, binding: Binding, news: list[Found], *, sent: bool, why: str | None = None) -> None:
         """Запись в журнал: повод и документ. Имена и суммы — метками, номера чата и пропуска нет."""
@@ -589,16 +606,15 @@ class Notifier:
     def _document(document_id: str) -> str:
         return f"/documents/{document_id}" if DOC_ID_RE.fullmatch(document_id) else "/documents"
 
-    def link(self, news: list[Found]) -> str:
-        """Куда ведёт «Открыть в банке»: к документу, в раздел или на главную, если поводы разные."""
-        kinds = {f.kind for f in news}
+    def _path(self, news: list[Found]) -> str:
+        """Страница банка: документ, раздел или главная, если поводы разные."""
         if len(news) == 1 and news[0].document_id:
-            path = self._document(news[0].document_id)
-        else:
-            path = SECTIONS[news[0].kind] if len(kinds) == 1 else "/"
-        return self.settings.web_url + path
+            return self._document(news[0].document_id)
+        return SECTIONS[news[0].kind] if len({f.kind for f in news}) == 1 else "/"
 
-    def compose(self, news: list[Found], *, last: bool = False) -> tuple[str, dict[str, Any]]:
+    def compose(
+        self, news: list[Found], *, last: bool = False, button_allowed: bool = True
+    ) -> tuple[str, dict[str, Any]]:
         """Текст и кнопки: одно событие — одна-две фразы, несколько — список."""
         news = sorted(news, key=lambda f: (KINDS.index(f.kind), f.order, f.key))
         if len(news) == 1:
@@ -611,9 +627,9 @@ class Notifier:
             lines.append(say("sign_in_bank"))
         if last:
             lines.append(say("last_today"))
-        link = self.link(news)
+        link = self.settings.web_url + self._path(news)
         rows: list[list[dict[str, str]]] = []
-        if button_ok(link):
+        if button_allowed and button_ok(link):
             rows.append([{"text": say("open"), "url": link}])
         else:
             lines.append(say("open_link", link=link))
@@ -625,7 +641,11 @@ class Notifier:
         """Одна фраза о том, что помощник пишет первым: после привязки и в ответ на /help."""
         if not self.on:
             return ""
-        kinds = self.store.prefs(binding.user_label).kinds
+        try:
+            kinds = self.store.prefs(binding.user_label).kinds
+        except sqlite3.Error as exc:
+            log.warning("telegram: настройка не прочитана (%s)", type(exc).__name__)
+            return ""
         return say("linked", kinds=self._names(kinds)) if kinds else say("linked_off")
 
     async def linked(self, binding: Binding) -> str:
