@@ -1,7 +1,14 @@
 import { useState } from "react";
+import { useNarrow } from "../components/useNarrow";
 import { t } from "../texts";
+import { Sheet } from "../v4/Sheet";
 import type { AgentResponse, Fact } from "../contracts/agent_response";
 import { BankText } from "../components/BankText";
+
+/** Сколько знаков ответа телефон показывает целиком: длиннее — суть и «Подробнее». */
+const LONG = 200;
+/** Сколько строк ответа-чтения видно сразу на телефоне. */
+const ROWS = 4;
 
 type Part = NonNullable<AgentResponse["summary_parts"]>[number];
 
@@ -53,6 +60,7 @@ export function SummaryText({
   instead?: string;
 }) {
   const [all, setAll] = useState(false);
+  const narrow = useNarrow();
   const facts = new Map((answer.facts ?? []).map((f) => [f.id, f]));
   const parts: Part[] = answer.summary_parts?.length ? answer.summary_parts : [{ text: answer.summary }];
   const controls = `fact-${answer.trace_id}`;
@@ -88,18 +96,21 @@ export function SummaryText({
       return <FactButton key={`${key}-${i}`} fact={fact} label={label} active={activeFact === fact.id} onFact={onFact} controls={controls} />;
     });
 
-  if (lead && instead && !all) lines.unshift([{ text: instead }]);
-
-  let shown = lines.filter((l) => l.length);
+  const whole = lines.filter((l) => l.length);
+  // на телефоне длинный ответ — суть и «Подробнее» листом: до первой кнопки не больше пяти строк (запись 19:05)
+  const size = whole.reduce((sum, l) => sum + l.reduce((n, p) => n + (p.text ?? "").length, 0), 0);
+  const short = lead || (narrow && size > LONG);
+  let shown = lead && instead ? [[{ text: instead } as Part], ...whole] : whole;
   let cut = false;
-  if (lead && !all && shown.length) {
+  if (short && (narrow || !all) && shown.length) {
     const first = firstSentence(shown[0]);
     cut = first.cut || shown.length > 1;
     shown = [first.line];
   }
 
+  const blocksOf = (list: Part[][]) => {
   const blocks: { list: boolean; lines: Part[][] }[] = [];
-  for (const line of shown) {
+  for (const line of list) {
     const head = line[0];
     const isItem = !head.fact_id && LIST_MARK.test(head.text ?? "");
     const clean = isItem ? [{ text: (head.text ?? "").replace(LIST_MARK, "") }, ...line.slice(1)] : line;
@@ -107,32 +118,42 @@ export function SummaryText({
     if (prev && prev.list === isItem && isItem) prev.lines.push(clean);
     else blocks.push({ list: isItem, lines: [clean] });
   }
+  return blocks;
+  };
+
+  const body = (list: Part[][], more: boolean) =>
+    blocksOf(list).map((b, i) =>
+      b.list ? (
+        <ul key={i} className="answer__list">
+          {b.lines.map((l, j) => (
+            <li key={j}>{render(l, i * 100 + j)}</li>
+          ))}
+        </ul>
+      ) : (
+        b.lines.map((l, j) => (
+          <p key={`${i}-${j}`}>
+            {render(l, i * 100 + j)}
+            {more && i === 0 && j === 0 ? (
+              <>
+                {" "}
+                <button type="button" className="answer__more" onClick={() => setAll(true)}>
+                  {t("v4.more")}
+                </button>
+              </>
+            ) : null}
+          </p>
+        ))
+      ),
+    );
 
   return (
     <div className="answer__summary">
-      {blocks.map((b, i) =>
-        b.list ? (
-          <ul key={i} className="answer__list">
-            {b.lines.map((l, j) => (
-              <li key={j}>{render(l, i * 100 + j)}</li>
-            ))}
-          </ul>
-        ) : (
-          b.lines.map((l, j) => (
-            <p key={`${i}-${j}`}>
-              {render(l, i * 100 + j)}
-              {cut && i === 0 && j === 0 ? (
-                <>
-                  {" "}
-                  <button type="button" className="answer__more" onClick={() => setAll(true)}>
-                    {t("v4.more")}
-                  </button>
-                </>
-              ) : null}
-            </p>
-          ))
-        ),
-      )}
+      {body(shown, cut)}
+      {narrow && all ? (
+        <Sheet title={t("v4.more")} onClose={() => setAll(false)}>
+          <div className="answer__summary">{body(whole, false)}</div>
+        </Sheet>
+      ) : null}
     </div>
   );
 }
@@ -196,6 +217,8 @@ export function isOwnLink(url: string): boolean {
  */
 export function ReadView({ answer, activeFact, onFact }: { answer: AgentResponse; activeFact: string | null; onFact: (id: string | null) => void }) {
   const view = answer.view;
+  const narrow = useNarrow();
+  const [allRows, setAllRows] = useState(false);
   if (!view) return null;
   const facts = new Map((answer.facts ?? []).map((f) => [f.id, f]));
   const headline = view.headline_fact_id ? facts.get(view.headline_fact_id) : undefined;
@@ -208,6 +231,40 @@ export function ReadView({ answer, activeFact, onFact }: { answer: AgentResponse
   const withUnit = (f: Fact) => `${f.value}${f.unit ? ` ${f.unit}` : ""}`;
   const assumptions = (answer.assumptions ?? []).map((a) => a.text).join(" ");
 
+  const list = (shown: Fact[], foot: boolean) => (
+    <table className="read__table">
+      <tbody>
+        {shown.map((f) => (
+          <tr key={f.id}>
+            <th scope="row">
+              <BankText value={f.label} />
+            </th>
+            <td className="amount-col">
+              <FactButton fact={f} label={sameUnit ? f.value : withUnit(f)} active={activeFact === f.id} onFact={onFact} controls={controls} />
+            </td>
+            <td className="read__bar-cell" aria-hidden="true">
+              {sameUnit ? <span className="read__bar" data-share={shareOf(f.raw, maxRaw)} /> : null}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+      {total && foot ? (
+        <tfoot>
+          <tr>
+            <th scope="row">
+              <BankText value={total.label} />
+            </th>
+            <td className="amount-col">
+              <FactButton fact={total} label={total.value} active={activeFact === total.id} onFact={onFact} controls={controls} />
+            </td>
+            <td />
+          </tr>
+        </tfoot>
+      ) : null}
+    </table>
+  );
+  const few = narrow && rows.length > ROWS + 1;
+
   return (
     <div className="read">
       {view.headline_label ? <p className="read__label">{view.headline_label}</p> : null}
@@ -218,40 +275,19 @@ export function ReadView({ answer, activeFact, onFact }: { answer: AgentResponse
       ) : null}
       {view.period_text || assumptions ? (
         <p className="read__period">
-          <BankText value={[view.period_text, assumptions].filter(Boolean).join(". ")} />
+          <BankText value={narrow ? (view.period_text ?? assumptions) : [view.period_text, assumptions].filter(Boolean).join(". ")} />
         </p>
       ) : null}
-      {rows.length ? (
-        <table className="read__table">
-          <tbody>
-            {rows.map((f) => (
-              <tr key={f.id}>
-                <th scope="row">
-                  <BankText value={f.label} />
-                </th>
-                <td className="amount-col">
-                  <FactButton fact={f} label={sameUnit ? f.value : withUnit(f)} active={activeFact === f.id} onFact={onFact} controls={controls} />
-                </td>
-                <td className="read__bar-cell" aria-hidden="true">
-                  {sameUnit ? <span className="read__bar" data-share={shareOf(f.raw, maxRaw)} /> : null}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-          {total ? (
-            <tfoot>
-              <tr>
-                <th scope="row">
-                  <BankText value={total.label} />
-                </th>
-                <td className="amount-col">
-                  <FactButton fact={total} label={total.value} active={activeFact === total.id} onFact={onFact} controls={controls} />
-                </td>
-                <td />
-              </tr>
-            </tfoot>
-          ) : null}
-        </table>
+      {rows.length ? list(few ? rows.slice(0, ROWS) : rows, !few) : null}
+      {few ? (
+        <button type="button" className="read__all" onClick={() => setAllRows(true)}>
+          {t("v6.all_rows", { count: String(rows.length) })}
+        </button>
+      ) : null}
+      {few && allRows ? (
+        <Sheet title={view.headline_label ?? t("v4.more")} onClose={() => setAllRows(false)}>
+          <div className="read read--sheet">{list(rows, true)}</div>
+        </Sheet>
       ) : null}
       {view.file_url && isOwnLink(view.file_url) ? (
         <p className="read__file">

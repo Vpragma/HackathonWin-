@@ -16,6 +16,7 @@ import { formatMoney } from "../format/money";
 import { useSession } from "../session/SessionProvider";
 import { hasText, t } from "../texts";
 import { Duo } from "../v4/Duo";
+import { Sheet } from "../v4/Sheet";
 import { ChecksList } from "../chat/Answer";
 import { useNarrow } from "../components/useNarrow";
 import { CertificateDownload, DocDetailRows, IsoDownload } from "./DocDetails";
@@ -142,7 +143,8 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   const [allFields, setAllFields] = useState(false);
   const narrow = useNarrow();
   // короткая карточка — на телефоне и в разговоре (круг 3: «60 слов в одной карточке, в 2,5 раза больше образца»)
-  const compact = (narrow || inChat || dense) && !allFields;
+  // на телефоне карточка всегда короткая: реквизиты целиком — листом снизу
+  const compact = (narrow || inChat || dense) && (narrow || !allFields);
   const codeInput = useRef<HTMLInputElement>(null);
   const codeForm = useRef<HTMLFormElement>(null);
   const titleId = useId();
@@ -545,82 +547,9 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
     </div>
   );
 
-  return (
-    <section className="sign-card" aria-labelledby={titleId} data-doc-status={d.status} data-in-chat={inChat ? "true" : undefined} data-compact={compact ? "true" : undefined} data-stop-first={stopFirst ? "true" : undefined}>
-      {mismatch && !fpAck ? (
-        <div className="sign-card__alert notice notice--warn" role="alert">
-          <p>{t("sign.card.fingerprint_mismatch")}</p>
-          <button type="button" className="button button--secondary" onClick={() => setFpAck(true)}>
-            {t("sign.card.fingerprint_seen")}
-          </button>
-        </div>
-      ) : null}
-
-
-      {changed.length ? (
-        <div className="sign-card__alert notice notice--warn" role="status">
-          <p>{t("sign.card.changed", { fields: changed.map((c) => t(c)).join(", ") })}</p>
-        </div>
-      ) : null}
-
-      {stopFirst ? (
-        <>
-          {stopBlock}
-          {cancelDialog}
-        </>
-      ) : null}
-
-      <div className="sign-card__halves" hidden={stopFirst}>
-        <header className="sign-card__head">
-          <Duo name={isPayment(d) ? "document" : "shield"} size={32} className="sign-card__art" />
-          <div className="sign-card__what">
-            <h3 className="sign-card__title" id={titleId}>
-              {compact ? title : t("sign.card.dated", { title, date: formatDate(d.created_at) })}
-            </h3>
-            <div className="sign-card__top">
-              <StatusBadge status={d.status} />
-              {compact ? <span className="sign-card__date num">{formatDate(d.created_at)}</span> : null}
-              <span className="sign-card__by">{t("sign.card.prepared_title", { who: t(by) })}</span>
-            </div>
-          </div>
-          <div className="sign-card__sum" data-by="human">
-            {d.total_debit || isPayment(d) ? (
-              <>
-                <p className="sign-card__debit-label">{t("sign.card.debit")}</p>
-                <p className="sign-card__total">{d.total_debit ? <BigMoney amount={d.total_debit} currency={d.currency ?? undefined} /> : "—"}</p>
-                {payerIban ? (
-                  <p className="sign-card__muted" data-part="from">
-                    {t("sign.card.debit_from", { account: shortIban(payerIban) })}
-                  </p>
-                ) : null}
-                {d.amount && !isZero(d.fee) ? (
-                  // те же числа, что в тексте помощника: «Сумма 228,50 + комиссия банка 1,20» (docs/19, пункт 2)
-                  <p className="sign-card__muted" data-part="breakdown">
-                    {t("sign.card.debit_breakdown", { amount: formatMoney(d.amount), fee: formatMoney(d.fee ?? "0.00", d.currency ?? undefined) })}
-                  </p>
-                ) : (
-                  <p className="sign-card__muted" data-part="source">
-                    {t("sign.card.debit_source")}
-                  </p>
-                )}
-              </>
-            ) : (
-              // документ денег не двигает (напоминание, заявка без платы) — так и говорим, без прочерка вместо суммы
-              <p className="sign-card__debit-label">{t("sign.card.no_debit")}</p>
-            )}
-            {balanceAfter ? (
-              <p className="sign-card__after">
-                {t("sign.fields.balance_after")}:{" "}
-                <span className="amount">
-                  {balanceAfter.value}
-                  {balanceAfter.unit ? ` ${balanceAfter.unit}` : ""}
-                </span>
-              </p>
-            ) : null}
-          </div>
-        </header>
-
-        <div className="sign-card__prepared" data-by={d.created_via === "web" ? "human" : "agent"} data-created={d.created_via ?? "agent"}>
+  /** Что подписывает человек: поля, проверки, отпечаток. Одно и то же в карточке и в листе «Все реквизиты». */
+  const prepared = (full: boolean) => (
+    <>
           {flags.length || warnings.length ? (
             <div className="sign-card__warnings" role="group" aria-label={t("sign.warnings_title")}>
               <h4 className="answer__section-title">{t("sign.warnings_title")}</h4>
@@ -644,6 +573,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
                 </dt>
                 <dd>
                   <BankText value={d.payee.name} />
+                  {!full && d.payee.iban ? <span className="sign-card__acc num"> {shortIban(d.payee.iban)}</span> : null}
                 </dd>
               </div>
             ) : null}
@@ -728,7 +658,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
               </div>
             ) : null}
           </dl>
-          {compact ? (
+          {compact && !full ? (
             <button type="button" className="button button--text sign-card__all-fields" onClick={() => setAllFields(true)}>
               {t("sign.card.all_fields")}
               <Icon name="chevron-down" size={16} />
@@ -769,7 +699,92 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
             {t("sign.card.fingerprint_line", { fingerprint: d.fingerprint_short ?? d.fingerprint.slice(0, 12) })}
           </p>
           <IsoDownload doc={d} />
+    </>
+  );
+
+  return (
+    <section className="sign-card" aria-labelledby={titleId} data-doc-status={d.status} data-in-chat={inChat ? "true" : undefined} data-compact={compact ? "true" : undefined} data-stop-first={stopFirst ? "true" : undefined}>
+      {mismatch && !fpAck ? (
+        <div className="sign-card__alert notice notice--warn" role="alert">
+          <p>{t("sign.card.fingerprint_mismatch")}</p>
+          <button type="button" className="button button--secondary" onClick={() => setFpAck(true)}>
+            {t("sign.card.fingerprint_seen")}
+          </button>
         </div>
+      ) : null}
+
+
+      {changed.length ? (
+        <div className="sign-card__alert notice notice--warn" role="status">
+          <p>{t("sign.card.changed", { fields: changed.map((c) => t(c)).join(", ") })}</p>
+        </div>
+      ) : null}
+
+      {stopFirst ? (
+        <>
+          {stopBlock}
+          {cancelDialog}
+        </>
+      ) : null}
+
+      <div className="sign-card__halves" hidden={stopFirst}>
+        <header className="sign-card__head">
+          <Duo name={isPayment(d) ? "document" : "shield"} size={32} className="sign-card__art" />
+          <div className="sign-card__what">
+            <h3 className="sign-card__title" id={titleId}>
+              {compact ? title : t("sign.card.dated", { title, date: formatDate(d.created_at) })}
+            </h3>
+            <div className="sign-card__top">
+              <StatusBadge status={d.status} />
+              {compact ? <span className="sign-card__date num">{formatDate(d.created_at)}</span> : null}
+              <span className="sign-card__by">{t("sign.card.prepared_title", { who: t(by) })}</span>
+            </div>
+          </div>
+          <div className="sign-card__sum" data-by="human">
+            {d.total_debit || isPayment(d) ? (
+              <>
+                <p className="sign-card__debit-label">{t("sign.card.debit")}</p>
+                <p className="sign-card__total">{d.total_debit ? <BigMoney amount={d.total_debit} currency={d.currency ?? undefined} /> : "—"}</p>
+                {payerIban ? (
+                  <p className="sign-card__muted" data-part="from">
+                    {t("sign.card.debit_from", { account: shortIban(payerIban) })}
+                  </p>
+                ) : null}
+                {d.amount && !isZero(d.fee) ? (
+                  // те же числа, что в тексте помощника: «Сумма 228,50 + комиссия банка 1,20» (docs/19, пункт 2)
+                  <p className="sign-card__muted" data-part="breakdown">
+                    {t("sign.card.debit_breakdown", { amount: formatMoney(d.amount), fee: formatMoney(d.fee ?? "0.00", d.currency ?? undefined) })}
+                  </p>
+                ) : (
+                  <p className="sign-card__muted" data-part="source">
+                    {t("sign.card.debit_source")}
+                  </p>
+                )}
+              </>
+            ) : (
+              // документ денег не двигает (напоминание, заявка без платы) — так и говорим, без прочерка вместо суммы
+              <p className="sign-card__debit-label">{t("sign.card.no_debit")}</p>
+            )}
+            {balanceAfter ? (
+              <p className="sign-card__after">
+                {t("sign.fields.balance_after")}:{" "}
+                <span className="amount">
+                  {balanceAfter.value}
+                  {balanceAfter.unit ? ` ${balanceAfter.unit}` : ""}
+                </span>
+              </p>
+            ) : null}
+          </div>
+        </header>
+
+        <div className="sign-card__prepared" data-by={d.created_via === "web" ? "human" : "agent"} data-created={d.created_via ?? "agent"}>
+          {prepared(false)}
+        </div>
+        {narrow && allFields ? (
+          <Sheet title={t("sign.card.all_fields")} onClose={() => setAllFields(false)}>
+            <div className="sheet__fields">{prepared(true)}</div>
+          </Sheet>
+        ) : null}
 
         <div className="sign-card__human" data-by="human" role="group" aria-label={t("sign.card.human_title")}>
           {warnCount ? (

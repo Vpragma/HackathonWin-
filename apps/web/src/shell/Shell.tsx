@@ -22,6 +22,7 @@ import { AssistantMark } from "../v4/Brand";
 import { assistantName, FACES, setFace, useFace } from "../v4/face";
 import { ShellContext, type ShellValue } from "./ShellContext";
 import { ThemeToggle } from "./ThemeToggle";
+import { useViewport } from "./useViewport";
 
 interface NavItem {
   to: string;
@@ -117,6 +118,7 @@ export function Shell() {
     location.pathname === "/" || location.pathname === "/assistant";
   // колонка слева — на компьютере, шапка и три вкладки — на телефоне: в разметке только одно из двух
   const narrow = useNarrow();
+  useViewport();
   const face = useFace();
 
   const openChat = useCallback(() => {

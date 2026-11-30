@@ -11,6 +11,10 @@ export interface Due {
   id: string;
   when: "today" | "late" | "soon";
   line: string;
+  /** То же по частям — крупной карточкой на телефоне: срок, сумма, что платим. */
+  label: string;
+  amount: string;
+  what: string;
   /** Фраза помощнику: что подготовить. */
   ask: string;
 }
@@ -29,6 +33,9 @@ export function nearestDue(obligations: Obligation[], today: string): Due | null
     id: next.id,
     when,
     line: t(`v6.due.${when}`, { what, amount: formatMoney(next.amount, next.currency ?? "BYN"), date: formatDate(next.due_date) }),
+    label: t(`v6.due.label_${when}`, { date: formatDate(next.due_date) }),
+    amount: formatMoney(next.amount, next.currency ?? "BYN"),
+    what: what.charAt(0).toUpperCase() + what.slice(1),
     ask: t("v6.due.ask", { what }),
   };
 }

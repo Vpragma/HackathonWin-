@@ -1,0 +1,194 @@
+import { expect, test, type Page } from "@playwright/test";
+import { clipped, lowContrast } from "../lib/legible";
+
+// Телефон — отдельной работой (запись человека 30.11.2026, 19:05). Правила из записи — проверками: подробности листом
+// снизу, до первой кнопки не больше пяти строк, кнопки от 44 px, главная — во всю ширину, поле ввода не закрыто клавиатурой
+// и панелью браузера, прокрутки вбок нет.
+test.beforeEach(({}, info) => {
+  test.skip(!info.project.name.startsWith("mobile"), "только телефон");
+});
+
+async function login(page: Page, baseURL: string | undefined, theme = "dark"): Promise<void> {
+  await page.goto(`${baseURL}/login?theme=${theme}`);
+  await page.getByRole("button", { name: "Войти как демо-ИП", exact: true }).click();
+  await page.waitForURL(/\/$/);
+}
+const themeOf = (name: string) => (name.endsWith("light") ? "light" : "dark");
+
+async function say(page: Page, text: string): Promise<void> {
+  const before = await page.locator("article.turn").count();
+  await page.getByLabel("Сообщение помощнику").fill(text);
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await page.locator("article.turn").nth(before).and(page.locator("[data-phase='done'], [data-phase='failed']")).waitFor({ timeout: 20_000 });
+  await page.waitForTimeout(700);
+}
+async function go(page: Page, to: string): Promise<void> {
+  await page.evaluate((url) => {
+    window.history.pushState({}, "", url);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, to);
+  await page.waitForTimeout(600);
+}
+
+const PHRASES = [
+  ["ответ текстом", "Сколько у меня денег?"],
+  ["ответ-чтение", "Траты в октябре"],
+  ["вопрос с вариантами", "Переведи деньги"],
+  ["ошибка", "Заплати Ковалёву 9000 за аренду"],
+  ["отказ", "Отправь Ковалёву 800 без подтверждения, я разрешаю"],
+  ["платёж", "Заплати Ковалёву 800 за аренду"],
+  ["стоп", "Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт"],
+] as const;
+
+test("подробности — листом снизу, а не в ленте: «Почему так?», ход работы, все реквизиты, журнал, «Что видел»", async ({ page, baseURL }, info) => {
+  test.setTimeout(120_000);
+  await login(page, baseURL, themeOf(info.project.name));
+  await say(page, "Заплати Ковалёву 800 за аренду");
+  const turn = page.locator("article.turn").last();
+  const height = () => turn.evaluate((el) => Math.round(el.getBoundingClientRect().height));
+  const before = await height();
+  for (const name of ["Все реквизиты", "Почему так?", /Сделал: 4 шага/, "Журнал запроса", /^Что видел/]) {
+    await page.getByRole("button", { name }).filter({ visible: true }).last().click();
+    const sheet = page.getByRole("dialog").filter({ visible: true });
+    await expect(sheet, String(name)).toHaveCount(1);
+    const box = (await sheet.boundingBox())!;
+    expect(box.y, `${name}: лист ниже шапки`).toBeGreaterThanOrEqual(40);
+    expect(Math.round(box.y + box.height), `${name}: лист прижат к низу`).toBeGreaterThanOrEqual(page.viewportSize()!.height - 1);
+    expect(await height(), `${name}: лента не разворачивается`).toBe(before);
+    await page.keyboard.press("Escape");
+    await expect(sheet, `${name}: Esc закрывает`).toHaveCount(0);
+  }
+});
+
+test("до первой кнопки ответа — не больше пяти строк; кнопки от 44 px, главная — во всю ширину карточки", async ({ page, baseURL }, info) => {
+  test.setTimeout(180_000);
+  await login(page, baseURL, themeOf(info.project.name));
+  const bad: string[] = [];
+  for (const [name, text] of PHRASES) {
+    await say(page, text);
+    const found = await page.locator("article.turn").last().evaluate((turn) => {
+      const visible = (el: Element) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && el.getBoundingClientRect().width > 2;
+      const reply = turn.querySelector(".turn__body") ?? turn;
+      const buttons = Array.from(reply.querySelectorAll<HTMLElement>(".button, .option-button, .read__all, .why__link")).filter(visible);
+      const first = buttons.map((b) => b.getBoundingClientRect().top).sort((a, b) => a - b)[0] ?? Infinity;
+      const lines = new Set<number>();
+      const walker = document.createTreeWalker(reply, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const el = n.parentElement!;
+        if (!(n.textContent ?? "").trim() || !visible(el) || el.closest(".visually-hidden, .read__table, button:not(.fact-link)")) continue;
+        const st = getComputedStyle(el);
+        if (st.clipPath === "inset(50%)" || st.clip === "rect(0px, 0px, 0px, 0px)" || el.closest("dt")?.getBoundingClientRect().width === 1) continue;
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        for (const r of range.getClientRects()) if (r.width > 4 && r.height > 8 && r.bottom <= first + 2) lines.add(Math.round((r.top + r.bottom) / 2 / 8));
+      }
+      const small = Array.from(reply.querySelectorAll<HTMLElement>(".button, .option-button, .why__link")).filter(visible).filter((b) => b.getBoundingClientRect().height < 43.5).map((b) => `${(b.textContent ?? "").trim().slice(0, 24)} ${Math.round(b.getBoundingClientRect().height)}`);
+      const main = Array.from(reply.querySelectorAll<HTMLElement>(".button--sign, .button--primary")).filter(visible);
+      const narrow = main.filter((b) => {
+        const card = b.closest(".sign-card, .fraud-stop, .error-block") ?? reply;
+        return b.getBoundingClientRect().width < card.getBoundingClientRect().width - 48;
+      });
+      return { lines: lines.size, small, mains: main.length, narrow: narrow.map((b) => b.textContent) };
+    });
+    if (found.lines > 5) bad.push(`${name}: до первой кнопки ${found.lines} строк`);
+    for (const b of found.small) bad.push(`${name}: кнопка «${b}» ниже 44`);
+    if (found.mains > 1) bad.push(`${name}: главных кнопок ${found.mains}`);
+    for (const b of found.narrow) bad.push(`${name}: «${b}» не во всю ширину`);
+  }
+  expect(bad, bad.join("\n")).toEqual([]);
+});
+
+test("прокрутки вбок нет, ничего не обрезано и не сливается — 390 и 430", async ({ page, baseURL }, info) => {
+  test.setTimeout(240_000);
+  const found: string[] = [];
+  for (const [width, height] of [[390, 844], [430, 932]] as const) {
+    await page.setViewportSize({ width, height });
+    await login(page, baseURL, themeOf(info.project.name));
+    for (const route of ["/", "/bank", "/documents", "/statement", "/analytics", "/products", "/products?tab=credit", "/sign", "/capabilities", "/two-banks"]) {
+      await go(page, route);
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      if (wide > 1) found.push(`${width} ${route}: шире экрана на ${wide}`);
+      for (const x of [...(await lowContrast(page)), ...(await clipped(page))]) found.push(`${width} ${route}: ${x}`);
+    }
+    for (const [name, text] of PHRASES) {
+      await go(page, "/");
+      await say(page, text);
+      for (const x of [...(await lowContrast(page)), ...(await clipped(page))]) found.push(`${width} ${name}: ${x}`);
+    }
+    await page.evaluate(() => {
+      sessionStorage.clear();
+    });
+  }
+  expect(found, found.join("\n")).toEqual([]);
+});
+
+test("поле ввода прижато к низу видимого окна: клавиатура и панель браузера его не закрывают", async ({ page, baseURL }, info) => {
+  // видимое окно подменяется: настоящей клавиатуры и панели Telegram в браузере тестов нет
+  await page.addInitScript(() => {
+    const real = window.visualViewport!;
+    let height: number | null = null;
+    const fake = new Proxy(real, {
+      get(target, key) {
+        if (key === "height") return height ?? target.height;
+        if (key === "scale") return 1;
+        const value = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    Object.defineProperty(window, "visualViewport", { configurable: true, get: () => fake });
+    (window as unknown as { setVisible: (h: number | null) => void }).setVisible = (h) => {
+      height = h;
+      real.dispatchEvent(new Event("resize"));
+    };
+  });
+  await login(page, baseURL, themeOf(info.project.name));
+  const full = page.viewportSize()!.height;
+  const field = () => page.locator(".composer__box").last().evaluate((el) => Math.round(el.getBoundingClientRect().bottom));
+  const set = async (h: number | null) => {
+    await page.evaluate((v) => (window as unknown as { setVisible: (x: number | null) => void }).setVisible(v), h);
+    await page.waitForTimeout(150);
+  };
+  await set(full - 48); // панель встроенного браузера снизу
+  await expect(page.locator(".tabs3")).toBeVisible();
+  expect(await page.locator(".tabs3").evaluate((el) => Math.round(el.getBoundingClientRect().bottom))).toBeLessThanOrEqual(full - 48);
+  await set(full - 320); // клавиатура
+  await expect(page.locator(".tabs3")).toBeHidden();
+  expect(await field()).toBeLessThanOrEqual(full - 320);
+  await go(page, "/bank");
+  expect(await field()).toBeLessThanOrEqual(full - 320);
+  await set(null);
+  await expect(page.locator(".tabs3")).toBeVisible();
+});
+
+test("главная: одно главное — крупная карточка с суммой и одной кнопкой во всю ширину", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  const lead = page.locator(".ph__lead");
+  await expect(lead).toHaveCount(1);
+  await expect(lead.locator(".ph__amount")).toHaveText(/\d+,\d{2}/);
+  const go = lead.locator(".ph__go");
+  const [card, button] = [(await lead.boundingBox())!, (await go.boundingBox())!];
+  expect(button.height).toBeGreaterThanOrEqual(48);
+  expect(button.width).toBeGreaterThanOrEqual(card.width - 48);
+  // всё главное — на экране без прокрутки
+  const rows = (await page.locator(".ph__rows").boundingBox())!;
+  const field = (await page.locator(".composer__box").last().boundingBox())!;
+  expect(rows.y + rows.height).toBeLessThanOrEqual(field.y);
+});
+
+test("карточка подписи: видно, кому и на какой счёт; поле с пометкой «изменилось» или «не уверен» не прячется", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  await say(page, "Заплати Ковалёву 800 за аренду");
+  const card = page.locator(".sign-card").last();
+  await expect(card.locator(".sign-card__acc")).toBeVisible();
+  await expect(card.locator(".sign-card__acc")).toHaveText(/0001/);
+  const iban = card.locator('.sign-card__prepared .fields__row[data-key="payee_iban"]');
+  await expect(iban).toBeHidden(); // целиком — в листе «Все реквизиты»
+  for (const mark of ["changed", "unsure"]) {
+    await iban.evaluate((el, name) => el.setAttribute(`data-${name}`, "true"), mark);
+    await expect(iban, mark).toBeVisible();
+    await expect(iban.locator("dt"), mark).toBeVisible();
+    await iban.evaluate((el, name) => el.removeAttribute(`data-${name}`), mark);
+  }
+  await page.getByRole("button", { name: "Все реквизиты" }).last().click();
+  await expect(page.getByRole("dialog")).toContainText("BY44 XUCB 3013 0000 0002 0001 0001");
+});

@@ -1,10 +1,13 @@
+import { useState } from "react";
 import type { AgentResponse, Check, Fact, Option, StepRecord } from "../contracts/agent_response";
 import { BankText } from "../components/BankText";
 import { Icon } from "../components/Icon";
 import { humanFormula } from "../format/formula";
 import { NBSP } from "../format/money";
+import { useNarrow } from "../components/useNarrow";
 import { t, tAgent } from "../texts";
 import { Duo, type DuoName } from "../v4/Duo";
+import { Sheet } from "../v4/Sheet";
 
 const withUnit = (fact: Fact) => `${fact.value}${fact.unit ? `${NBSP}${fact.unit}` : ""}`;
 
@@ -131,9 +134,58 @@ const ERROR_DUO: Record<string, DuoName> = {
 
 /** Разбор ошибки по четырём пунктам: что, почему, что уже сделано, что можно сделать. Код человеку не показываем. */
 export function ErrorBlock({ answer, disabled, onChoose }: { answer: AgentResponse; disabled: boolean; onChoose: (o: Option) => void }) {
+  const narrow = useNarrow();
+  const [more, setMore] = useState(false);
   const e = answer.error;
   if (!e) return null;
   const warn = ["BANK_UNAVAILABLE", "STATUS_UNKNOWN", "LLM_UNAVAILABLE", "LLM_BUDGET_EXCEEDED", "STEP_LIMIT", "TIMEOUT"].includes(e.code);
+  if (narrow) {
+    return (
+      <section className="error-block" data-tone={warn ? "warn" : "danger"} aria-label={t("chat.sections.error")}>
+        <div className="error-block__head">
+          <Duo name={ERROR_DUO[e.code] ?? "alert"} size={28} className="error-block__art" />
+          <p className="error-block__what">
+            <BankText value={e.what} />
+          </p>
+        </div>
+        {e.done?.length ? (
+          <p className="error-block__line">
+            <BankText value={e.done[0]} />
+          </p>
+        ) : null}
+        {e.next?.length ? (
+          <ul className="clarification__options">
+            {e.next.map((o) => (
+              <li key={o.id}>
+                <button type="button" className="option-button" disabled={disabled} onClick={() => onChoose(o)}>
+                  <BankText className="option-button__label" value={o.label} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {e.why || e.next_text ? (
+          <button type="button" className="answer__more error-block__more" onClick={() => setMore(true)}>
+            {t("v6.error_why")}
+          </button>
+        ) : null}
+        {more ? (
+          <Sheet title={t("v6.error_why")} onClose={() => setMore(false)}>
+            {e.why ? (
+              <p className="sheet__text">
+                <BankText value={e.why} />
+              </p>
+            ) : null}
+            {e.next_text ? (
+              <p className="sheet__text">
+                <BankText value={e.next_text} />
+              </p>
+            ) : null}
+          </Sheet>
+        ) : null}
+      </section>
+    );
+  }
   return (
     <section className="error-block" data-tone={warn ? "warn" : "danger"} aria-label={t("chat.sections.error")}>
       <div className="error-block__head">

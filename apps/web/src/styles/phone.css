@@ -1,0 +1,988 @@
+/*
+ * Телефон — не сжатый компьютер (запись человека 30.11.2026, 19:05). На экране одно главное: сначала число или ответ, потом
+ * подробности — листом снизу. До первой кнопки не больше пяти строк; главная кнопка одна, во всю ширину; всё нажимаемое —
+ * от 44 px; таблицы — строками; поле ввода прижато к низу видимого окна. Файл подключён последним, правила — только для
+ * узкого экрана: компьютер он не трогает.
+ */
+
+.sheet {
+  position: fixed;
+  z-index: 300;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: var(--scrim);
+}
+
+.sheet__box {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: 100%;
+  max-width: 640px;
+  max-height: calc(var(--app-h, 100dvh) - 56px);
+  border-radius: 24px 24px 0 0;
+  background: var(--sheet);
+  color: var(--color-text);
+  outline: none;
+  overflow: hidden;
+}
+
+.sheet__box::before {
+  position: absolute;
+  align-self: start;
+  justify-self: center;
+  width: 36px;
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 2px;
+  background: var(--color-border-strong);
+  content: "";
+  opacity: 0.6;
+}
+
+.sheet__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 64px;
+  padding: 12px var(--space-2) 0 var(--space-5);
+}
+
+.sheet__title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.sheet__close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--color-text-muted);
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sheet__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-2) var(--space-5) calc(var(--space-6) + env(safe-area-inset-bottom));
+}
+
+.sheet__text,
+.sheet .answer__summary > p {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.45;
+}
+
+.sheet .route {
+  margin: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.sheet .why-details,
+.sheet .read {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+
+/* все реквизиты — строками «подпись над значением» */
+.sheet__fields {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.sheet__fields .fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  margin: 0;
+}
+
+.sheet__fields .fields__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.sheet__fields .fields__row:last-child {
+  border-bottom: 0;
+}
+
+.sheet__fields dt {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.sheet__fields dd {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sheet {
+    animation: sheet-dim 160ms ease-out;
+  }
+
+  .sheet__box {
+    animation: sheet-up 220ms var(--ease-out);
+  }
+}
+
+@keyframes sheet-dim {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(24px);
+  }
+}
+
+@media (min-width: 1024px) {
+  .sign-card__acc {
+    display: none;
+  }
+}
+
+@media (max-width: 1023px) {
+  /* ======================= Каркас ======================= */
+
+  .app4 {
+    --tabs3-h: 58px;
+    height: var(--app-h, 100dvh);
+    min-height: 0;
+  }
+
+  /* открыта клавиатура: вкладки прячутся, поле — прямо над ней */
+  :root[data-keyboard="true"] .app4 {
+    grid-template-rows: var(--mtop-h) minmax(0, 1fr);
+  }
+
+  :root[data-keyboard="true"] .tabs3 {
+    display: none;
+  }
+
+  .tabs3 {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .tabs3__item {
+    min-height: 58px;
+  }
+
+  .tabs3__label {
+    font-size: 0.75rem;
+  }
+
+  .mtop__new,
+  .mtop .client-menu__button {
+    position: relative;
+  }
+
+  /* мишень пальца — 44 px, даже если кружок меньше */
+  .mtop__new::after,
+  .mtop .bank-switch__button::after {
+    position: absolute;
+    inset: -6px;
+    content: "";
+  }
+
+  .mtop .bank-switch__button {
+    position: relative;
+  }
+
+  .composer__box {
+    min-height: 52px;
+  }
+
+  .composer__attach,
+  .composer__send {
+    width: 44px;
+    height: 44px;
+  }
+
+  .assistant__composer,
+  .askbar {
+    padding-block: 8px 10px;
+  }
+
+  /* ---------- страница: заголовок маленький, воздух между группами ровный ---------- */
+
+  .page,
+  .page4,
+  .home2 {
+    gap: var(--space-4);
+    padding-top: var(--space-4);
+  }
+
+  .page__main,
+  .page__main--wide {
+    gap: var(--space-4);
+  }
+
+  .page__title,
+  .page4__title {
+    min-height: 0;
+    font-size: 1.5rem;
+  }
+
+  .page__head,
+  .page4__head {
+    min-height: 0;
+  }
+
+  .says__text {
+    font-size: 1.125rem;
+    line-height: 1.35;
+  }
+
+  .says__link {
+    display: inline-block;
+    min-height: 24px;
+  }
+
+  .button,
+  .chip,
+  .segmented__item {
+    min-height: 44px;
+  }
+
+  .button--text {
+    min-height: 44px;
+  }
+
+  /* ======================= Главная: одно главное ======================= */
+
+  .home4[data-empty="true"] .assistant__start {
+    grid-template-rows: auto auto;
+    align-content: start;
+    gap: var(--space-5);
+    padding: var(--space-5) 0 var(--space-4);
+  }
+
+  .hello {
+    justify-items: start;
+    text-align: left;
+  }
+
+  .hello__title {
+    margin: 0;
+    font-size: 1.75rem;
+    line-height: 1.2;
+    text-align: left;
+  }
+
+  .ph {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+
+  .ph__lead {
+    display: grid;
+    gap: 2px;
+    padding: var(--space-5);
+    border-radius: 24px;
+    background: linear-gradient(160deg, var(--hero-hi), var(--hero-lo));
+    color: var(--hero-ink);
+  }
+
+  .ph__label {
+    margin: 0;
+    color: var(--hero-muted);
+    font-size: 0.9375rem;
+  }
+
+  .ph__amount {
+    margin: 0;
+    font-size: 2.25rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+    word-spacing: -0.06em;
+  }
+
+  .ph__what {
+    margin: 0;
+    font-size: 1.0625rem;
+    line-height: 1.35;
+  }
+
+  .ph__go,
+  .button.ph__go {
+    width: 100%;
+    min-height: 52px;
+    margin-top: var(--space-4);
+    background: var(--hero-ink);
+    color: var(--hero-lo);
+    font-size: 1.0625rem;
+  }
+
+  .ph__rows {
+    display: grid;
+    margin: 0;
+    padding: 0 var(--space-4);
+    border-radius: 24px;
+    background: var(--color-surface);
+    box-shadow: var(--card-shadow);
+    list-style: none;
+  }
+
+  .ph__row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    min-height: 64px;
+    padding: 10px 0;
+    border: 0;
+    background: none;
+    color: var(--color-text);
+    font: inherit;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .ph__rows > li + li .ph__row {
+    border-top: 1px solid var(--color-border);
+  }
+
+  .ph__row-text {
+    display: grid;
+    min-width: 0;
+  }
+
+  .ph__row-title {
+    font-size: 1rem;
+    font-weight: 500;
+    line-height: 1.3;
+  }
+
+  .ph__row-sub {
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .ph__row-sum {
+    font-size: 1rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .ph__row > .icon {
+    color: var(--color-text-muted);
+  }
+
+  /* ======================= Разговор ======================= */
+
+  .turn__who {
+    gap: 10px;
+    min-height: 32px;
+  }
+
+  .turn__name {
+    font-size: 1rem;
+  }
+
+  .answer__more,
+  .read__all {
+    min-height: 32px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-accent-text);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  /* ответ-чтение: число, под ним короткие строки без полос */
+  .read {
+    gap: var(--space-2);
+    padding: var(--space-4);
+  }
+
+  .read__headline {
+    font-size: 2rem;
+  }
+
+  .read__period {
+    font-size: var(--text-sm);
+  }
+
+  .read__table th,
+  .read__table td {
+    padding: 10px 0;
+  }
+
+  .read__bar-cell {
+    display: none;
+  }
+
+  .read__all {
+    justify-self: start;
+    min-height: 44px;
+  }
+
+  /* вопрос с вариантами и выход из ошибки: кнопки столбиком, главная — первая */
+  .clarification__options {
+    display: grid;
+    gap: 8px;
+  }
+
+  .clarification__options > li {
+    display: grid;
+  }
+
+  .option-button {
+    width: 100%;
+    min-height: 48px;
+    padding: 10px 16px;
+    font-size: 1rem;
+  }
+
+  .error-block .option-button {
+    justify-items: center;
+    text-align: center;
+  }
+
+  .error-block .clarification__options > li:first-child .option-button {
+    background: var(--color-brand);
+    color: var(--color-on-brand);
+    font-weight: 600;
+  }
+
+  .error-block .clarification__options > li:not(:first-child) .option-button {
+    min-height: 44px;
+    background: none;
+    color: var(--color-accent-text);
+  }
+
+  .error-block {
+    gap: var(--space-3);
+    padding: var(--space-4);
+  }
+
+  .error-block__head {
+    align-items: start;
+    gap: 12px;
+  }
+
+  .error-block__line {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: 1rem;
+  }
+
+  .error-block__more {
+    justify-self: center;
+    min-height: 44px;
+  }
+
+  .refusal__text {
+    display: -webkit-box;
+    overflow: visible;
+  }
+
+  /* карточка платежа: сумма, кому, за что — и кнопка */
+  .sign-card__head {
+    grid-template-areas: none;
+    gap: 2px 12px;
+    padding: var(--space-4) var(--space-4) 0;
+  }
+
+  .sign-card__title {
+    font-size: 1rem;
+    font-weight: 500;
+  }
+
+  .sign-card__art {
+    display: none;
+  }
+
+  .sign-card__what {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px 8px;
+  }
+
+  .sign-card__date {
+    display: none;
+  }
+
+  .sign-card__sum {
+    grid-column: 1 / -1;
+    padding: 6px 0 0;
+  }
+
+  .sign-card__debit-label,
+  .sign-card__sum [data-part="source"],
+  .sign-card__sum [data-part="from"] {
+    display: none;
+  }
+
+  .sign-card__total {
+    font-size: 2.25rem;
+    line-height: 1.15;
+  }
+
+  .sign-card__prepared {
+    padding: 8px var(--space-4) 0;
+    border: 0;
+  }
+
+  .sign-card[data-compact="true"] .sign-card__prepared .fields {
+    gap: 4px;
+  }
+
+  .sign-card[data-compact="true"] .fields__row--main dd {
+    font-size: 1.0625rem;
+    font-weight: 600;
+  }
+
+  /* «Получатель» — в строке с именем; у назначения подписи нет: оно говорит само. Пометки «изменилось» и «не уверен»
+     подпись сохраняют всегда */
+  .sign-card[data-compact="true"] .fields__row--main {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 2px 10px;
+  }
+
+  .sign-card[data-compact="true"] .fields__row--main dt {
+    position: static;
+    width: auto;
+    height: auto;
+    clip: auto;
+    color: var(--color-text-muted);
+    font-size: 0.9375rem;
+  }
+
+  .sign-card[data-compact="true"] .fields__row--wide:not([data-changed="true"], [data-unsure="true"]) dt {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  /* счёт получателя на телефоне — последними цифрами рядом с именем; изменился или не прочитан уверенно — целиком строкой */
+  .sign-card[data-compact="true"] .fields__row[data-key="payee_iban"]:not(.fields__row--main):not(.fields__row--wide):not([data-changed="true"], [data-unsure="true"]) {
+    display: none;
+  }
+
+  .sign-card__acc {
+    color: var(--color-text-muted);
+    font-weight: 400;
+    white-space: nowrap;
+  }
+
+  .sign-card__all-fields {
+    justify-content: flex-start;
+    width: auto;
+    min-height: 44px;
+    margin: 0;
+    padding: 0;
+  }
+
+  .sign-card__all-fields .icon {
+    transform: rotate(-90deg);
+  }
+
+  .sign-card__sticky {
+    padding: 4px var(--space-4) var(--space-3);
+  }
+
+  .sign-card__sticky::before {
+    content: none;
+  }
+
+  .sign-card__actions > .button--sign {
+    min-height: 52px;
+    font-size: 1.0625rem;
+  }
+
+  .sign-card__secondary {
+    gap: 4px;
+  }
+
+  .sign-card__secondary > .button--secondary {
+    background: none;
+    color: var(--color-accent-text);
+  }
+
+  /* «Похоже на обман»: тревога, кнопка, под ней — почему */
+  .fraud-stop > .fraud-stop__signals {
+    order: 3;
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--color-border);
+  }
+
+  .fraud-stop > .fraud-stop__actions,
+  .fraud-stop > .fraud-stop__question,
+  .fraud-stop > .fraud-stop__pause {
+    order: 2;
+  }
+
+  .fraud-stop > .fraud-stop__more {
+    order: 4;
+    justify-self: start;
+    margin: 0;
+  }
+
+  .fraud-stop__actions > .button--danger {
+    min-height: 52px;
+    font-size: 1.0625rem;
+  }
+
+  /* под ответом — одна строка кнопок, без второго ряда */
+  .turn__foot {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .why {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .why__link {
+    justify-content: center;
+    min-height: 44px;
+    padding: 0 10px;
+    overflow: hidden;
+    border-radius: 14px;
+    font-size: 0.8125rem;
+    letter-spacing: -0.01em;
+  }
+
+  .turn__foot > :not(.why) {
+    grid-column: 1 / -1;
+  }
+
+  .replies {
+    justify-items: end;
+    gap: 8px;
+  }
+
+  .reply {
+    min-height: 44px;
+  }
+
+  /* ======================= Служебная панель — тоже листом снизу ======================= */
+
+  .service-panel,
+  .app4 > .service-panel {
+    position: fixed;
+    z-index: 300;
+    inset: 56px 0 0;
+    width: 100%;
+    max-width: none;
+    height: auto;
+    border: 0;
+    border-radius: 24px 24px 0 0;
+    background: var(--sheet);
+    box-shadow: 0 0 0 100vmax var(--scrim);
+  }
+
+  .service-panel .service-panel__head {
+    min-height: 60px;
+    border: 0;
+    background: none;
+  }
+
+  .service-panel__close {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* ======================= «Обзор»: остаток, разделы, что ждёт — без повторов других экранов ======================= */
+
+  .home2 .tile--spending,
+  .home2 .tile--insights,
+  .home2 .tile--upcoming,
+  .home2 .minitiles {
+    display: none;
+  }
+
+  .home2 > .says {
+    order: 1;
+  }
+
+  .home2 > .home2__bank {
+    order: 0;
+  }
+
+  .home2 > .bank4__sections {
+    order: 2;
+  }
+
+  .home2 > .home2__tiles {
+    order: 3;
+  }
+
+  .home2 > .page4__head {
+    display: none;
+  }
+
+  .home2__bank {
+    border-radius: 24px;
+  }
+
+  .bank4__sections.tile4 {
+    padding: 0 var(--space-4);
+    border-radius: 24px;
+  }
+
+  .bank4__sections .row4 {
+    min-height: 60px;
+  }
+
+  /* ======================= «Ждут подписи»: сначала документ, остальные — строками под ним ======================= */
+
+  .page4:has(> .page4__card) > .rows4 {
+    order: 3;
+  }
+
+  .page4:has(> .page4__card) > .page4__card {
+    order: 2;
+  }
+
+  .page4:has(> .page4__card) > .rows4 .row4[aria-current="true"] {
+    display: none;
+  }
+
+  .page4:has(> .page4__card) > .rows4 > li:has(> .row4[aria-current="true"]) {
+    display: none;
+  }
+
+  .page4__card .sign-card__sticky {
+    position: static;
+  }
+
+  /* ======================= Операции ======================= */
+
+  .statement .page__head {
+    gap: var(--space-3);
+  }
+
+  .searchpill {
+    min-height: 48px;
+    padding: 2px 2px 2px var(--space-4);
+  }
+
+  .searchpill__go {
+    min-height: 44px;
+  }
+
+  .flow {
+    padding: 14px var(--space-4);
+  }
+
+  .flow__bar {
+    height: 6px;
+    margin-top: 10px;
+  }
+
+  .tx__row {
+    min-height: 64px;
+  }
+
+  .tx .icon-tile {
+    width: 40px;
+    height: 40px;
+  }
+
+  .flows__files .chip {
+    flex: 1;
+    justify-content: center;
+  }
+
+  /* таблицы — строками: подпись слева, число справа */
+  .table-scroll {
+    overflow-x: visible;
+  }
+
+  /* ======================= «Аналитика»: число, кольцо, строки ======================= */
+
+  .donut__ring {
+    max-width: 180px;
+  }
+
+  .donut__name {
+    display: none;
+  }
+
+  .donut__pick {
+    font-size: 1.5rem;
+  }
+
+  .duo6 .bars__main {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .duo6 .bars__track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .duo6 .bars__foot {
+    display: none;
+  }
+
+  .duo6 .bars__button {
+    min-height: 60px;
+  }
+
+  .duo6 .bars .icon-tile {
+    width: 40px;
+    height: 40px;
+  }
+
+  .an6__more {
+    min-height: 44px;
+  }
+
+  .panel__head:has(> .legend) {
+    flex-wrap: wrap;
+  }
+
+  /* ======================= «Продукты» ======================= */
+
+  .tabs__item {
+    min-height: 44px;
+  }
+
+  .products .page__lead {
+    font-size: var(--text-sm);
+  }
+
+  .product {
+    padding: var(--space-4);
+  }
+
+  .offers .offer {
+    padding: var(--space-4) 0;
+  }
+
+  .offers .offer__head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .offers .offer__net {
+    font-size: 1.25rem;
+    font-weight: 700;
+  }
+
+  .offers .offer__terms {
+    display: none;
+  }
+
+  .offer__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .offer__row > .button {
+    width: 100%;
+    min-height: 48px;
+  }
+
+  .products .offer:not([data-best="true"]) .offer__row > .button--secondary {
+    background: none;
+    color: var(--color-accent-text);
+  }
+
+  /* ======================= Паспорт ======================= */
+
+  .passport__row,
+  .passport__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .passport .why-details__facts,
+  .passport .why-details__facts tbody,
+  .passport .why-details__facts tr,
+  .passport .why-details__facts th,
+  .passport .why-details__facts td,
+  .sheet .why-details__facts,
+  .sheet .why-details__facts tbody,
+  .sheet .why-details__facts tr,
+  .sheet .why-details__facts th,
+  .sheet .why-details__facts td {
+    display: block;
+    width: auto;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+
+  .passport .why-details__facts tr,
+  .sheet .why-details__facts tr {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .passport .why-details__facts td,
+  .sheet .why-details__facts td {
+    overflow-wrap: anywhere;
+  }
+
+  .sheet .why-details__source,
+  .passport .why-details__source {
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+  }
+
+  /* ======================= «Что умеет помощник» ======================= */
+
+  .caps__example {
+    min-height: 44px;
+  }
+}
+
+/* 430 px и шире: поля чуть больше, крупные суммы — тоже */
+@media (min-width: 420px) and (max-width: 1023px) {
+  .ph__amount,
+  .sign-card__total {
+    font-size: 2.5rem;
+  }
+
+  .why__link {
+    font-size: 0.875rem;
+  }
+}

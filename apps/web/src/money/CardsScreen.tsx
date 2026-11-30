@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { categoryKey, categoryLabel } from "../format/category";
 import { formatMoney } from "../format/money";
+import { useNarrow } from "../components/useNarrow";
 import { useShell } from "../shell/ShellContext";
+import { Sheet } from "../v4/Sheet";
 import { t } from "../texts";
 import { kop, ratio } from "./num";
 import { Loaded, Segmented } from "./parts";
@@ -16,6 +18,8 @@ const pct = (value: string) => value.replace(/\.0+$/, "").replace(".", ",");
  */
 export function CardsScreen({ embedded = false }: { embedded?: boolean }) {
   const { ask } = useShell();
+  const narrow = useNarrow();
+  const [open, setOpen] = useState<string | null>(null);
   const [months, setMonths] = useState<3 | 6 | 12>(6);
   const report = useLoad((api, token) => api.money.cashback(token, months), [months]);
   const Outer = embedded ? EmbeddedOuter : PageOuter;
@@ -78,8 +82,12 @@ export function CardsScreen({ embedded = false }: { embedded?: boolean }) {
                             <button type="button" className={isBest ? "button button--primary" : "button button--secondary"} onClick={() => ask(t("money.cards.order_phrase", { card: o.product.title.replace(/^.*«(.+)».*$/, "$1") }))}>
                               {t("money.cards.order")}
                             </button>
-                            <details className="offer__details">
-                              <summary>{t("money.cards.details")}</summary>
+                            {narrow ? (
+                              <button type="button" className="button button--text" onClick={() => setOpen(open === o.product.id ? null : o.product.id)}>
+                                {t("v6.offer_more")}
+                              </button>
+                            ) : null}
+                            <OfferDetails narrow={narrow} open={open === o.product.id} title={o.product.title} onClose={() => setOpen(null)}>
                               <dl className="offer__facts">
                                 <div>
                                   <dt>{t("money.cards.cashback", { months: String(rep.months) })}</dt>
@@ -112,7 +120,7 @@ export function CardsScreen({ embedded = false }: { embedded?: boolean }) {
                               </table>
                               {o.capped_months ? <p className="offer__note">{t("money.cards.capped", { count: String(o.capped_months) })}</p> : null}
                               {o.below_turnover_months ? <p className="offer__note">{t("money.cards.below_turnover", { count: String(o.below_turnover_months) })}</p> : null}
-                            </details>
+                            </OfferDetails>
                           </div>
                         </section>
                       </li>
@@ -138,4 +146,21 @@ function PageOuter({ children }: { children: ReactNode }) {
 
 function EmbeddedOuter({ children }: { children: ReactNode }) {
   return <section className="products__compare">{children}</section>;
+}
+
+/** Условия и расчёт по карте: на компьютере раскрываются на месте, на телефоне — листом снизу. */
+function OfferDetails({ narrow, open, title, onClose, children }: { narrow: boolean; open: boolean; title: string; onClose: () => void; children: ReactNode }) {
+  if (!narrow) {
+    return (
+      <details className="offer__details">
+        <summary>{t("money.cards.details")}</summary>
+        {children}
+      </details>
+    );
+  }
+  return open ? (
+    <Sheet title={title} onClose={onClose}>
+      <div className="offer__details">{children}</div>
+    </Sheet>
+  ) : null;
 }

@@ -1926,7 +1926,9 @@
       "balance": "На счёте",
       "spend": "Траты в {month}",
       "photo": "Счёт по фото",
-      "photo_sub": "Реквизиты прочитаю"
+      "photo_sub": "Реквизиты прочитаю",
+      "photo_row": "Оплатить счёт по фото",
+      "open_sign": "Открыть и подписать"
     },
     "pay": {
       "says": "Что оформить?"
@@ -1942,7 +1944,14 @@
     "more_cats": "Ещё категории: {count}",
     "less_cats": "Только главные",
     "held": "На паузе",
+    "steps_title": "Ход работы",
+    "error_why": "Почему так и что можно",
+    "all_rows": "Все строки: {count}",
+    "offer_more": "Условия и расчёт",
     "due": {
+      "label_today": "Сегодня последний день",
+      "label_late": "Срок прошёл {date}",
+      "label_soon": "Заплатить до {date}",
       "today": "Сегодня последний день: {what}, {amount}.",
       "late": "Срок прошёл {date}: {what}, {amount}.",
       "soon": "До {date} — {what}, {amount}.",

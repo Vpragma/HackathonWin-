@@ -441,3 +441,17 @@ test("разбор ошибки: предмет вместо значка в к�
   await expect(page.locator("button.proc").last()).toHaveText(/^Остановился:/);
   await expect(page.locator("article.turn").last().locator(".checks")).toHaveCount(0);
 });
+
+test("короткая карточка подписи на компьютере показывает счёт получателя и поля с пометками", async ({ page, baseURL }, info) => {
+  test.skip(info.project.name.includes("mobile"), "на телефоне — phone.spec.ts");
+  await login(page, baseURL);
+  await page.getByLabel("Сообщение помощнику").fill("Заплати Ковалёву 800 за аренду");
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  const card = page.locator(".sign-card").first();
+  await card.waitFor();
+  await expect(card.locator('.fields__row[data-key="payee_iban"]')).toBeVisible();
+  const bic = card.locator(".fields__row").filter({ hasText: "БИК" });
+  await expect(bic).toBeHidden();
+  await bic.evaluate((el) => el.setAttribute("data-changed", "true"));
+  await expect(bic).toBeVisible();
+});

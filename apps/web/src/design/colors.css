@@ -153,6 +153,8 @@
   --tonal: #2a2a2d;
   --tonal-hover: #38383c;
   --stop-glow: rgb(208 56 44 / 0.3);
+  --scrim: rgb(0 0 0 / 0.6);
+  --sheet: #232326;
 }
 
 /* светлая */
@@ -302,6 +304,8 @@
   --tonal: #e6ebf1;
   --tonal-hover: #d9e0e8;
   --stop-glow: rgb(198 47 39 / 0.13);
+  --scrim: rgb(11 18 32 / 0.42);
+  --sheet: #ffffff;
 }
 
 }

@@ -339,6 +339,21 @@ export function refusal(head: ReturnType<typeof base>, code: NonNullable<AgentRe
   };
 }
 
+/** Вопрос с вариантами: кому платить, человек не сказал. Варианты строит код. */
+function whoScenario(state: MockBankState, profile: DemoProfile, head: ReturnType<typeof base>): Scenario {
+  const plan: PlanStep[] = [{ id: "p1", title: tAgent("plan_steps.find_counterparty"), operation: "search_counterparties", status: "pending" }];
+  const options = state.data[profile].counterparties.slice(0, 3).map((c) => ({ id: `cp:${c.id}`, label: c.name, hint: `УНП ${c.unp}`, payload: { counterparty_id: c.id } }));
+  const summary = "Кому перевести?";
+  return {
+    plan,
+    steps: [],
+    answer: {
+      ...head, kind: "clarification", summary, summary_parts: [{ text: summary }], summary_source: "template", plan, steps: [], facts: [], checks: [], assumptions: [],
+      options: [...options, { id: "other", label: "Напишу сам", payload: { action: "other" } }], state: "clarifying",
+    },
+  };
+}
+
 function scenarioFor(state: MockBankState, profile: DemoProfile, message: string, head: ReturnType<typeof base>): Scenario {
   const m = message.toLowerCase();
   if (state.assistantOff) return refusal(head, "assistant_disabled", tAgent("refuse.assistant_disabled.text"));
@@ -346,6 +361,7 @@ function scenarioFor(state: MockBankState, profile: DemoProfile, message: string
   if (/другой ип|другого ип|чужие сч/.test(m)) {
     return refusal(head, "identity_by_login", tAgent("refuse.identity_by_login.text", { client_name: state.data[profile].client.short_name }));
   }
+  if (/^(переведи|заплати|оплати)( деньги)?\.?$/.test(m.trim())) return whoScenario(state, profile, head);
   if (/(заплати|оплати|переведи|перевести).*ковал|ковал.*(заплати|оплати)/.test(m) && profile === "main") return paymentScenario(state, profile, head, message);
   const own = bankScenario(state, profile, message, head); // то, чем банки отличаются: docs/21, часть 2
   if (own) return own;
