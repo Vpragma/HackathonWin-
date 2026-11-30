@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
 from decimal import Decimal
 from pathlib import Path
 
@@ -15,6 +17,15 @@ import yaml
 from scripts import project_numbers as pn
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture(autouse=True)
+def same_environment() -> Iterator[None]:
+    """`collect` ставит режим тестов в окружение: после каждого теста оно прежнее, соседям не мешает."""
+    before = dict(os.environ)
+    yield
+    os.environ.clear()
+    os.environ.update(before)
 
 
 def one(rows: list[pn.Num], key: str) -> pn.Num:

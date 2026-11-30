@@ -32,9 +32,9 @@ const text = (s) => Buffer.from(s, "utf-8");
 
 /**
  * chunks — кадры по порядку: `{ t, key, data }`, t — время показа в миллисекундах. Первый кадр — опорный.
- * Каждый опорный кадр начинает новый кластер: к нему можно перейти сразу.
+ * Кадры могут идти неравномерно. Каждый опорный кадр начинает новый кластер: к нему можно перейти сразу.
  */
-export function webm(chunks, { width, height, codec, durationMs, frameMs }) {
+export function webm(chunks, { width, height, codec, durationMs }) {
   const groups = [];
   for (const c of chunks) {
     if (c.key || !groups.length) groups.push([]);
@@ -61,7 +61,6 @@ export function webm(chunks, { width, height, codec, durationMs, frameMs }) {
       el("9c", uint(0)),
       el("86", text(codec.startsWith("vp09") ? "V_VP9" : "V_VP8")),
       el("83", uint(1)),
-      el("23e383", uint(Math.round(frameMs * 1e6))),
       el("e0", el("b0", uint(width)), el("ba", uint(height))),
     ),
   );

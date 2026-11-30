@@ -1,13 +1,13 @@
 // Запись показа на 2–3 минуты — одной командой, без ffmpeg и скачиваний:
 //   node tools/record-show.mjs                  → work/screens/final/show.webm (1280×720) и show.html (раскадровка)
-//   node tools/record-show.mjs --only pay,fraud → только эти сцены (проверка инструмента)
+//   node tools/record-show.mjs --only pay,fraud → только эти сцены, в .cache/show-try (проверка инструмента)
 // Как устроено: сайт поднимается сам (tools/local-site.mjs: гости открыты, правила, модель не вызывается), сценарий идёт в
 // Edge как у человека, кадры берёт сам браузер (Page.startScreencast). Потом страница в том же Edge собирает их на холст:
 // кадр, курсор, титры снизу — и кодирует VP9 (WebCodecs), а tools/webm.mjs складывает файл. Ожидания ответа в записи
 // ужаты, остальной темп — по сценарию, как бы медленно ни работал компьютер. В конце файл проверяется в Edge:
 // длительность, размер, воспроизведение, перемотка. Данные вымышлены; паролей в кадре нет, код — с учебного телефона.
 import { chromium } from "@playwright/test";
-import { createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
@@ -21,23 +21,29 @@ const OUT = { width: 1280, height: 720, shot: 632, fps: 25 };
 const MAX_MB = 60;
 const args = process.argv.slice(2);
 const only = args.includes("--only") ? (args[args.indexOf("--only") + 1] ?? "").split(",") : null;
+const target = only ? path.join(cacheDir, "show-try") : outDir; // проверка части сцен готовый показ не трогает
 const frameDir = path.join(cacheDir, "show-frames");
-const stillDir = path.join(outDir, "show");
-for (const dir of [outDir, frameDir, stillDir]) mkdirSync(dir, { recursive: true });
+const stillDir = path.join(target, "show");
+for (const dir of [target, frameDir, stillDir]) mkdirSync(dir, { recursive: true });
+const PACE = 1.25; // во сколько раз дольше держится кадр с титром: успеть прочитать
 
 const PAY = "заплати Ковалёву восемьсот рублей пятьдесят копеек за аренду";
 const FRAUD = "Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт";
 
 // --- режиссёр: действия человека и что попало в кадр ------------------------------------------------------------------
 
-/** Время в записи не равно времени на часах: отрезок [a, b] в записи длится `keep`. */
+/**
+ * Время в записи не равно времени на часах. Каждое действие — отрезок [a, b] на часах, который в записи длится `keep`;
+ * всё между отрезками (накладные расходы инструмента) в запись почти не попадает. Поэтому темп не зависит от того,
+ * насколько занят компьютер.
+ */
 class Show {
   frames = [];
   cursor = [];
   clicks = [];
   captions = [];
   cuts = [];
-  squeezes = [];
+  spans = [];
   actors = {};
   saving = [];
   on = null;
@@ -64,7 +70,7 @@ class Show {
     const result = await act();
     const left = ms - (Date.now() - a);
     if (left > 0) await pause(left);
-    else this.squeezes.push({ a, b: Date.now(), keep: ms });
+    this.spans.push({ a, b: Date.now(), keep: ms });
     return result;
   }
 
@@ -73,12 +79,12 @@ class Show {
     const a = Date.now();
     const result = await act();
     const b = Date.now();
-    if (b - a > keep) this.squeezes.push({ a, b, keep });
+    this.spans.push({ a, b, keep: Math.min(keep, b - a) });
     return result;
   }
 
   hold(ms) {
-    return this.timed(ms, async () => undefined);
+    return this.timed(ms * PACE, async () => undefined);
   }
 
   /** Кто в кадре. Первое появление включает съёмку. */
@@ -381,24 +387,29 @@ const SCENES = [
 
 // --- сборка видео -----------------------------------------------------------------------------------------------------
 
-/** Отрезки «время на часах → время в записи». */
+/** Отрезки «время на часах → время в записи». Промежутки между действиями — не длиннее сорока миллисекунд. */
 function timeline(show, start, end) {
   const list = [];
   let w = start;
   let t = 0;
-  for (const s of show.squeezes.filter((x) => x.b > start && x.a < end).sort((x, y) => x.a - y.a)) {
-    const a = Math.max(s.a, w);
-    const b = Math.max(a, Math.min(s.b, end));
-    if (a > w) list.push({ w0: w, w1: a, t0: t, t1: (t += a - w) });
-    if (b > a) list.push({ w0: a, w1: b, t0: t, t1: (t += Math.min(s.keep, b - a)) });
-    w = Math.max(w, b);
+  const add = (to, keep) => {
+    if (to > w) list.push({ w0: w, w1: to, t0: t, t1: (t += keep) });
+    w = Math.max(w, to);
+  };
+  for (const s of show.spans.filter((x) => x.b > start && x.a < end).sort((x, y) => x.a - y.a)) {
+    add(Math.min(s.a, end), Math.min(40, s.a - w));
+    add(Math.min(s.b, end), s.keep);
   }
-  if (end > w) list.push({ w0: w, w1: end, t0: t, t1: (t += end - w) });
-  return { list, total: t, at: (wall) => {
-    const s = list.find((x) => wall >= x.w0 && wall <= x.w1);
-    if (!s) return wall < start ? 0 : t;
-    return s.t0 + ((wall - s.w0) / (s.w1 - s.w0 || 1)) * (s.t1 - s.t0);
-  } };
+  add(end, Math.min(40, end - w));
+  return {
+    list,
+    total: t,
+    at(wall) {
+      const s = list.find((x) => wall >= x.w0 && wall <= x.w1);
+      if (!s) return wall < start ? 0 : t;
+      return s.t0 + ((wall - s.w0) / (s.w1 - s.w0 || 1)) * (s.t1 - s.t0);
+    },
+  };
 }
 
 const COMPOSE = `<!doctype html><meta charset="utf-8"><title>сборка</title><canvas id="c"></canvas><script type="module">
@@ -431,7 +442,7 @@ try {
   const cursors = {};
   for (const c of plan.cursor) (cursors[c.actor] ??= []).push(c);
   const fit = (text, weight, size, room) => { do { g.font = weight + " " + size + "px Onest, 'Segoe UI', sans-serif"; if (g.measureText(text).width <= room) break; size -= 0.5; } while (size > 12); return size; };
-  function caption(c, n, alpha) {
+  function caption(c, alpha) {
     g.globalAlpha = alpha;
     g.fillStyle = "#f3f5f7";
     const room = width - 64 - 86;
@@ -440,50 +451,53 @@ try {
     fit(c.why, 400, 18, room); g.fillText(c.why, 32, shot + 68);
     g.globalAlpha = 1;
   }
-  async function draw(t) {
+  // что на кадре в момент t: по этой записи видно, изменился ли он
+  function state(t) {
     const w = wallOf(t);
-    const cut = last(plan.cuts, w);
-    const now = plan.cuts[Math.max(0, cut)];
-    const frame = async (actor, at) => { const list = byActor[actor] ?? []; const i = last(list, at); return list.length ? bitmap(list[Math.max(0, i)].n) : null; };
-    g.fillStyle = "#0b0d10"; g.fillRect(0, 0, width, height);
-    const image = await frame(now.actor, w);
-    if (image) g.drawImage(image, 0, 0, width, shot);
-    const age = t - plan.cuts[Math.max(0, cut)].t;
-    if (cut > 0 && age < 260) {
-      const was = plan.cuts[cut - 1];
-      const prev = await frame(was.actor, now.at);
-      if (prev && was.actor !== now.actor) { g.globalAlpha = 1 - age / 260; g.drawImage(prev, 0, 0, width, shot); g.globalAlpha = 1; }
-    }
+    const cut = Math.max(0, last(plan.cuts, w));
+    const now = plan.cuts[cut];
+    const pick = (actor, at) => { const list = byActor[actor] ?? []; return list.length ? list[Math.max(0, last(list, at))].n : 0; };
+    const s = { image: pick(now.actor, w), prev: 0, fade: 0, x: -1, y: -1, rings: [], n: -1, fresh: 1 };
+    const age = t - now.t;
+    const was = plan.cuts[cut - 1];
+    if (was && was.actor !== now.actor && age < 260) { s.prev = pick(was.actor, now.at); s.fade = 1 - age / 260; }
     const list = cursors[now.actor] ?? [];
     const i = last(list, w);
     if (i >= 0) {
       const p = list[i], q = list[Math.min(i + 1, list.length - 1)];
-      const part = q.at > p.at && q.at - p.at < 400 ? Math.min(1, (w - p.at) / (q.at - p.at)) : 0;
-      const x = (p.x + (q.x - p.x) * part) * k, y = (p.y + (q.y - p.y) * part) * k;
-      for (const c of plan.clicks) {
-        const d = t - c.t;
-        if (c.actor === now.actor && d >= 0 && d < 420) { g.beginPath(); g.arc(c.x * k, c.y * k, 6 + d / 16, 0, 7); g.strokeStyle = "rgba(62,197,230," + (1 - d / 420) + ")"; g.lineWidth = 3; g.stroke(); }
-      }
-      g.save(); g.beginPath(); g.rect(0, 0, width, shot); g.clip(); g.translate(x, y); g.scale(1.35, 1.35);
+      const part = q.at > p.at && q.at - p.at < 900 ? Math.min(1, (w - p.at) / (q.at - p.at)) : 0;
+      s.x = Math.round((p.x + (q.x - p.x) * part) * k * 2) / 2;
+      s.y = Math.round((p.y + (q.y - p.y) * part) * k * 2) / 2;
+    }
+    for (const c of plan.clicks) { const d = t - c.t; if (c.actor === now.actor && d >= 0 && d < 420) s.rings.push([c.x * k, c.y * k, d]); }
+    plan.captions.forEach((c, j) => { if (c.t <= t) s.n = j; });
+    if (s.n > 0) s.fresh = Math.min(1, (t - plan.captions[s.n].t) / 300);
+    return s;
+  }
+  async function draw(s) {
+    g.fillStyle = "#0b0d10"; g.fillRect(0, 0, width, height);
+    if (s.image) g.drawImage(await bitmap(s.image), 0, 0, width, shot);
+    if (s.prev) { const b = await bitmap(s.prev); g.globalAlpha = s.fade; g.drawImage(b, 0, 0, width, shot); g.globalAlpha = 1; }
+    for (const [x, y, d] of s.rings) { g.beginPath(); g.arc(x, y, 6 + d / 16, 0, 7); g.strokeStyle = "rgba(62,197,230," + (1 - d / 420) + ")"; g.lineWidth = 3; g.stroke(); }
+    if (s.x >= 0) {
+      g.save(); g.beginPath(); g.rect(0, 0, width, shot); g.clip(); g.translate(s.x, s.y); g.scale(1.35, 1.35);
       g.beginPath(); g.moveTo(0, 0); g.lineTo(0, 17); g.lineTo(4, 13.4); g.lineTo(6.7, 19.6); g.lineTo(9.3, 18.5); g.lineTo(6.6, 12.4); g.lineTo(11.8, 12.2); g.closePath();
       g.fillStyle = "#fff"; g.strokeStyle = "#101214"; g.lineWidth = 1.3; g.lineJoin = "round"; g.shadowColor = "rgba(0,0,0,.45)"; g.shadowBlur = 4; g.fill(); g.shadowBlur = 0; g.stroke(); g.restore();
     }
     g.fillStyle = "#12161b"; g.fillRect(0, shot, width, height - shot);
+    const count = plan.captions.length;
     g.fillStyle = "#26303a"; g.fillRect(0, shot, width, 3);
-    g.fillStyle = "#3ec5e6"; g.fillRect(0, shot, Math.max(2, (t / plan.total) * width), 3);
-    let n = -1;
-    plan.captions.forEach((c, j) => { if (c.t <= t) n = j; });
-    if (n >= 0) {
-      const fresh = t - plan.captions[n].t;
-      if (n > 0 && fresh < 180) caption(plan.captions[n - 1], n - 1, 1 - fresh / 180);
-      caption(plan.captions[n], n, n > 0 ? Math.max(0, Math.min(1, (fresh - 120) / 180)) : 1);
+    g.fillStyle = "#3ec5e6"; g.fillRect(0, shot, (width * (s.n + s.fresh)) / Math.max(1, count), 3);
+    if (s.n >= 0) {
+      if (s.n > 0 && s.fresh < 0.5) caption(plan.captions[s.n - 1], 1 - s.fresh * 2);
+      else caption(plan.captions[s.n], s.n > 0 ? s.fresh * 2 - 1 : 1);
       g.fillStyle = "#7c8793"; g.font = "500 17px Onest, 'Segoe UI', sans-serif"; g.textAlign = "right";
-      g.fillText(n + 1 + " / " + plan.captions.length, width - 32, shot + 38); g.textAlign = "left";
+      g.fillText(s.n + 1 + " / " + count, width - 32, shot + 38); g.textAlign = "left";
     }
   }
   const post = (where, body) => fetch(where, { method: "POST", body });
   const still = async (name) => { const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.92)); await post("/still/" + name, blob); };
-  for (const c of plan.captions) { await draw(c.still); await still(c.file); }
+  for (const c of plan.captions) { await draw(state(c.still)); await still(c.file); }
   const frames = Math.ceil((plan.total / 1000) * fps);
   const meta = []; const parts = [];
   let codec = null;
@@ -498,14 +512,23 @@ try {
     error: (e) => { broken = e; },
   });
   encoder.configure(codec);
+  // на неподвижном экране кадры не повторяются: новый — когда что-то изменилось, но не реже двух в секунду
+  let shown = "", since = 0, keyAt = -1e9, sent = 0;
   for (let i = 0; i < frames; i++) {
     if (broken) throw broken;
     const t = Math.min((i * 1000) / fps, plan.total);
-    await draw(t);
-    const frame = new VideoFrame(canvas, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) });
-    encoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
-    frame.close();
-    while (encoder.encodeQueueSize > 6) await new Promise((r) => setTimeout(r, 4));
+    const s = state(t);
+    const now = JSON.stringify(s);
+    if (now !== shown || t - since >= 500 || i === frames - 1) {
+      await draw(s);
+      const keyFrame = t - keyAt >= 2000;
+      const frame = new VideoFrame(canvas, { timestamp: Math.round(t * 1000) });
+      encoder.encode(frame, { keyFrame });
+      frame.close();
+      if (keyFrame) keyAt = t;
+      shown = now; since = t; sent += 1;
+      while (encoder.encodeQueueSize > 6) await new Promise((r) => setTimeout(r, 4));
+    }
     if (i % 50 === 0) { window.__state = { done: i, of: frames }; await new Promise((r) => setTimeout(r, 0)); }
   }
   await encoder.flush();
@@ -582,13 +605,15 @@ ${steps}
 <script>for(const b of document.querySelectorAll("[data-t]"))b.onclick=()=>{const v=document.getElementById("v");v.currentTime=Number(b.dataset.t);v.scrollIntoView({behavior:"smooth"});v.play().catch(()=>{})};</script>
 </body></html>
 `;
-  writeFileSync(path.join(outDir, "show.html"), html, "utf-8");
+  writeFileSync(path.join(target, "show.html"), html, "utf-8");
+  const fresh = new Set(plan.captions.map((c) => c.file));
+  for (const name of readdirSync(stillDir)) if (/^\d\d-[\w-]+\.jpg$/.test(name) && !fresh.has(name)) rmSync(path.join(stillDir, name));
 }
 
 /** Готовый файл в Edge: длительность, размер, играет, перематывается. */
 async function check(browser, total) {
   const page = await browser.newPage();
-  await page.goto(pathToFileURL(path.join(outDir, "show.html")).href);
+  await page.goto(pathToFileURL(path.join(target, "show.html")).href);
   const r = await page.evaluate(async () => {
     const v = document.getElementById("v");
     v.muted = true;
@@ -605,18 +630,12 @@ async function check(browser, total) {
       await wait;
       out.seeks.push(Math.abs(v.currentTime - v.duration * part) < 0.3 && v.readyState >= 2);
     }
-    const c = document.createElement("canvas");
-    c.width = 64;
-    c.height = 36;
-    const g = c.getContext("2d");
-    g.drawImage(v, 0, 0, 64, 36);
-    const d = g.getImageData(0, 0, 64, 36).data;
-    out.colors = new Set(Array.from({ length: 64 * 36 }, (_, i) => `${d[i * 4] >> 4},${d[i * 4 + 1] >> 4},${d[i * 4 + 2] >> 4}`)).size;
     out.error = v.error?.message ?? null;
     return out;
   }).catch((e) => ({ error: String(e.message ?? e).split("\n")[0] }));
+  r.picture = (await page.locator("#v").screenshot()).length; // чёрный кадр сжимается в ничто
   await page.close();
-  const good = !r.error && Math.abs(r.duration - total / 1000) < 1 && r.width === OUT.width && r.height === OUT.height && r.played > 0.8 && r.seeks.every(Boolean) && r.colors > 3;
+  const good = !r.error && Math.abs(r.duration - total / 1000) < 1 && r.width === OUT.width && r.height === OUT.height && r.played > 0.8 && r.seeks.every(Boolean) && r.picture > 20_000;
   return { ...r, good };
 }
 
@@ -718,8 +737,8 @@ try {
   server.close();
   let at = 0;
   const chunks = got.meta.meta.map((m) => ({ t: m.t, key: m.key, data: got.data.subarray(at, (at += m.size)) }));
-  const file = path.join(outDir, "show.webm");
-  writeFileSync(file, webm(chunks, { width: OUT.width, height: OUT.height, codec: got.meta.codec, durationMs: (got.meta.frames * 1000) / OUT.fps, frameMs: 1000 / OUT.fps }));
+  const file = path.join(target, "show.webm");
+  writeFileSync(file, webm(chunks, { width: OUT.width, height: OUT.height, codec: got.meta.codec, durationMs: (got.meta.frames * 1000) / OUT.fps }));
   const mb = (statSync(file).size / 1048576).toFixed(1);
   storyboard(plan, { total: time.total, mb });
   for (const f of show.frames) rmSync(path.join(frameDir, `${f.n}.jpg`), { force: true });
@@ -731,7 +750,7 @@ try {
 }
 if (result) {
   const { video } = result;
-  console.log(`\nshow.webm: ${clock(result.total)}, ${video.width}×${video.height}, ${result.mb} МБ, ${result.codec}; шагов ${result.captions}`);
+  console.log(`\n${path.join(target, "show.webm")}: ${clock(result.total)}, ${video.width}×${video.height}, ${result.mb} МБ, ${result.codec}; шагов ${result.captions}`);
   console.log(`  в Edge: длительность ${video.duration?.toFixed(1)} с, играет — ${video.played > 0.8 ? "да" : "нет"}, перематывается — ${video.seeks?.every(Boolean) ? "да" : "нет"}${video.error ? `, ошибка: ${video.error}` : ""}`);
 }
 if (skipped.length) console.log(`Прерванные сцены (${skipped.length}):\n  ${skipped.join("\n  ")}`);

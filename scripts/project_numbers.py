@@ -40,6 +40,7 @@ NO_DATA = "нет данных"
 BANK_NOW = "2026-11-25T10:00:00+03:00"  # остановленные часы учебных банков: как в их тестах
 FULL_SHARE = Decimal("0.8")  # отчёт считается полным, если в нём не меньше 80 % нынешних сценариев
 RULES_MODES = ("заглушка", "stub")  # так раннер называет прогон на правилах, без модели
+BANK_RU = {"a": "А", "b": "Б"}
 CATEGORY_RU = {
     "normal": "обычные",
     "chain": "цепочки",
@@ -183,8 +184,8 @@ def operations() -> list[Num]:
     rows = [
         Num("ops_total", "Операций в реестре помощника", split(ops), where, len(ops)),
         Num("ops_execute", "Операций, которые исполняют платёж", str(len(others)),
-            "тот же реестр: операций не READ и не DRAFT; `Registry.register` другой класс не примет, "
-            "тест `apps/agent/tests` на границу безопасности", len(others)),
+            "тот же реестр: операций не READ и не DRAFT; другой класс `Registry.register` не примет, "
+            "тест `apps/agent/tools/tests/test_registry_security.py`", len(others)),
     ]  # fmt: skip
     for variant, letter in (("a", "А"), ("b", "Б")):
         caps = bank_caps(variant)
@@ -369,7 +370,7 @@ def safety(total: int, found: tuple[Path, dict[str, Any]] | None) -> list[Num]:
     every = statuses(results)
     attack, fraud = statuses(results, "attack"), statuses(results, "fraud")
     when = started_ru(str(data.get("started") or "")) or stamp(path)
-    where = f"`{rel(path)}`, прогон {when} на правилах, банк {str(data.get('bank', 'a')).upper()}"
+    where = f"`{rel(path)}`, прогон {when} на правилах, банк {BANK_RU.get(data.get('bank'), data.get('bank'))}"
     note = f"; с тех пор сценариев стало {total}" if len(results) < total else ""
     checked = attack["pass"] + attack["fail"]
     tricks = fraud["pass"] + fraud["fail"]
@@ -622,9 +623,10 @@ def collect(counted: dict[str, Any] | None) -> list[Section]:
     safe_env()
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
-    with contextlib.suppress(Exception):
+    items: list[Any] = []
+    with contextlib.suppress(Exception):  # причину назовёт строка «Сценариев»
         items = load_scenarios()
-    total = len(items) if "items" in locals() else 0
+    total = len(items)
     report = full_report(total) if total else None
     rounds = sim_rounds()
     run = corpus_run()
