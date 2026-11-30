@@ -480,6 +480,31 @@ def test_operator_answers_into_the_same_telegram_chat(svc, operator):
     assert api.sent == [(555, "С вами оператор Анна"), (555, "Анна, сотрудник банка: Здравствуйте"), (555, "Разговор снова ведёт помощник")]
 
 
+def test_whole_way_through_the_bot(tmp_path):
+    """Настоящий бот на записанных ответах Telegram: позвал человека, поговорил с сотрудником и вернулся к помощнику — в одном чате."""
+    from apps.telegram import install
+    from apps.telegram.tests.test_bot import CHAT, TOKEN, FakeTelegram, linked, turn
+
+    s, tg = make_service(tmp_path), FakeTelegram()
+    install(s.app, token=TOKEN, transport=httpx.MockTransport(tg.handler), autostart=False)
+    with s.client:
+        linked(s, tg)
+        assert CALLED in turn(s, tg, CHAT, "Позовите человека")[0]
+        desk = Desk(s, "st_operator")
+        (item,) = queue(desk)
+        assert item["channel"] == "telegram"
+        desk.post(f"/handoffs/{item['id']}/take")
+        desk.post(f"/handoffs/{item['id']}/messages", {"text": "Здравствуйте"})
+        assert turn(s, tg, CHAT, "Когда придёт платёж?") == ["Передал сотруднику: Анна ответит здесь."]
+        assert [m["text"] for m in desk.get(f"/handoffs/{item['id']}")["messages"] if m["author"] == "client"] == ["Когда придёт платёж?"]
+        desk.post(f"/handoffs/{item['id']}/return")
+        assert "4 870,40" in turn(s, tg, CHAT, "Сколько у меня денег?")[0].replace(" ", " ")
+        sent = [x["text"] for x in tg.sent if x["chat_id"] == CHAT]
+        for said in ("С вами оператор Анна", "Анна, сотрудник банка: Здравствуйте", "Разговор снова ведёт помощник"):
+            assert said in sent
+        assert all("sign/" not in text for text in sent[2:5])  # от сотрудника ссылок на подпись не бывает
+
+
 def test_silent_telegram_does_not_break_the_answer(svc, operator):
     from apps.agent.gateway.demo_data import MAIN
 
