@@ -18,7 +18,8 @@ async function look(page: Page) {
       page: root.backgroundColor,
       button: [button.backgroundColor, button.color, button.fontFamily, button.borderRadius],
       marks: document.documentElement.getAttributeNames().filter((n) => !["lang", "data-theme", "data-face", "data-bank"].includes(n)),
-      bank: document.documentElement.dataset.bank, // чернила банка (вид v7) выбирает вход, а не параметры адреса
+      // банк — не «вид»: метку ставит вход в банк; адрес и память браузера её не меняют (сравнивается вместе со всем)
+      bank: document.documentElement.dataset.bank,
       theme: document.documentElement.dataset.theme,
     };
   });
@@ -29,7 +30,7 @@ test("старые параметры адреса и сохранённый в�
   await page.goto(`${baseURL}/login?theme=${theme}`);
   const clean = await look(page);
   expect(clean.marks).toEqual([]);
-  expect(clean.bank).toBe("a");
+  expect(clean.bank, "без выбора банка — первый").toBe("a");
 
   for (const query of ["palette=b", "palette=vishnya", "variant=b", "font=rubik", "home=b", "accent=amber", "look=b"]) {
     await page.goto(`${baseURL}/login?theme=${theme}&${query}`);
@@ -515,8 +516,9 @@ test("короткая карточка подписи на компьютере
   await page.getByRole("button", { name: "Отправить", exact: true }).click();
   const card = page.locator(".sign-card").first();
   await card.waitFor();
-  // вид v7: счёт стоит под именем получателя — целиком, а не последними цифрами; строкой «Счёт получателя» — в «Все реквизиты»
-  await expect(card.locator(".fields__row--main").getByText("BY44 XUCB 3013 0000 0002 0001 0001")).toBeVisible();
+  await expect(card.locator('.fields__row[data-key="payee_iban"]')).toBeVisible();
+  // вид v7: счёт стоит под именем получателя — целиком, а не первыми и последними цифрами
+  await expect(card.locator('.fields__row[data-key="payee_iban"]').first()).toContainText("BY44 XUCB 3013 0000 0002 0001 0001");
   const bic = card.locator(".fields__row").filter({ hasText: "БИК" });
   await expect(bic).toBeHidden();
   await bic.evaluate((el) => el.setAttribute("data-changed", "true"));
