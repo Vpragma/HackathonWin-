@@ -158,6 +158,13 @@ def _totals_directions(args: SearchTransactionsInput, message: str) -> tuple[str
     return ("debit", "credit")
 
 
+def _period_named(ctx: OpContext, args: SearchTransactionsInput) -> bool:
+    """Период назван: словами человека или операции («вчера»). «За всё время» от модели — не названный период."""
+    if resolve_period(ctx.session.message, ctx.today).explicit:
+        return True
+    return not is_all_time(args.period) and resolve_period(args.period, ctx.today).explicit
+
+
 async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> OpResult:
     result = OpResult(summary_key="answer")
     chosen = ctx.session.resolved
@@ -227,7 +234,7 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
     category = category_code(args.category)
     if is_all_time(ctx.session.message) or (is_all_time(args.period) and amount is None):
         date_from, date_to = all_time(ctx.today).date_from, ctx.today
-    elif amount is not None and not resolve_period(ctx.session.message, ctx.today).explicit and not args.date_from:
+    elif amount is not None and not args.date_from and not picked and not _period_named(ctx, args):
         # «найди, куда 800 рублей пропало»: ищут недавнее — три месяца, а не вся история и не один месяц
         date_from, date_to = ctx.today - timedelta(days=90), ctx.today
         result.assumptions[:] = [
