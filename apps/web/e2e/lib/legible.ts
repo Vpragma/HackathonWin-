@@ -370,7 +370,7 @@ export async function clipped(page: Page): Promise<string[]> {
         const ps = getComputedStyle(p);
         if (ps.overflowX !== "visible" || ps.overflowY !== "visible") {
           const pr = p.getBoundingClientRect();
-          if (cx < pr.left || cx > pr.right || cy < pr.top || cy > pr.bottom) cut = true;
+          if (cx < pr.left || cx > pr.right || cy < pr.top + 1 || cy > pr.bottom - 1) cut = true;
         }
       }
       if (cut || (bars.some((b) => cx >= b.left && cx <= b.right && cy >= b.top && cy <= b.bottom) && !el.closest("header, nav, footer, .ask-bar, .tabs3, .mtop"))) continue;

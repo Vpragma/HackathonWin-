@@ -219,3 +219,40 @@ def test_amount_said_instead_of_the_payee_is_kept(tmp_path: Path) -> None:
             assert "Сколько" not in three["summary"], three["summary"]
             three = s.chat("за доставку", session_id=sid)
         assert three["kind"] == "confirmation_required" and "100,00" in three["summary"], three["summary"]
+
+
+QUESTIONS = ["а что за счета на 16 тысяч?", "что за счета на 300", "а почему 100?", "откуда 101,20?"]
+QUESTIONS += ["а сколько комиссия с 500?", "какие счета на 1250", "когда уйдут эти 100"]
+
+
+@pytest.mark.parametrize("said", QUESTIONS)
+def test_question_with_a_number_does_not_touch_the_prepared_payment(tmp_path: Path, said: str) -> None:
+    """Круг проверяющих 2, самое страшное: вопрос отменил готовый платёж и предложил отдать получателю все деньги."""
+    s = make_service(tmp_path)
+    with s.client:
+        sid = asked(s)["session_id"]
+        card = s.chat("просто сотку переведи за доставку", session_id=sid)
+        assert card["kind"] == "confirmation_required", card["summary"]
+        before = {d.id: (d.status, d.amount) for d in s.documents().values()}
+        reply = s.chat(said, session_id=sid)
+        assert {d.id: (d.status, d.amount) for d in s.documents().values()} == before, reply["summary"]
+        assert not reply["pending_actions"], reply["summary"]
+
+
+@pytest.mark.parametrize("said", ["почему 100? надо было 350", "а можно 350?", "а может лучше 350?", "нет, 350"])
+def test_correction_next_to_a_question_still_works(tmp_path: Path, said: str) -> None:
+    s = make_service(tmp_path)
+    with s.client:
+        sid = asked(s)["session_id"]
+        s.chat("просто сотку переведи за доставку", session_id=sid)
+        reply = s.chat(said, session_id=sid)
+        assert reply["kind"] == "confirmation_required" and "350,00" in reply["summary"], reply["summary"]
+
+
+@pytest.mark.parametrize("said", ["что оплатить на этой неделе?", "сколько ушло с этой карты", "что по этому счёту"])
+def test_this_week_is_not_a_payee(said: str) -> None:
+    """Круг проверяющих 2: ««этой» понял как ИП Ковалёв» — из «на этой неделе»."""
+    from apps.agent.core.references import payee_pronoun
+
+    assert payee_pronoun(said) is None
+    assert payee_pronoun("скинь этому 300") is not None and payee_pronoun("переведи ей ещё 20") is not None

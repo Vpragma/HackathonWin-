@@ -22,6 +22,7 @@ import { AssistantMark } from "../v4/Brand";
 import { assistantName, FACES, setFace, useFace } from "../v4/face";
 import { ShellContext, type ShellValue } from "./ShellContext";
 import { ThemeToggle } from "./ThemeToggle";
+import { Sheet } from "../v4/Sheet";
 import { useViewport } from "./useViewport";
 
 interface NavItem {
@@ -193,6 +194,8 @@ export function Shell() {
     : location.pathname.split("/")[1] || "assistant";
   const toggleFaults = () =>
     panel?.kind === "faults" ? close() : open({ kind: "faults" });
+  // журнал, «Что видел Писарь» и пульт сбоев: на компьютере — панель сбоку, на телефоне — такой же лист, как остальные
+  const PanelFrame = narrow ? Sheet : ServicePanel;
   const startNew = () => {
     newDialog();
     navigate("/");
@@ -356,7 +359,7 @@ export function Shell() {
         ) : null}
 
         {panel ? (
-          <ServicePanel
+          <PanelFrame
             title={
               panel.kind === "faults"
                 ? t("faults.title")
@@ -373,9 +376,9 @@ export function Shell() {
               <TraceJournal traceId={panel.traceId} />
             ) : null}
             {panel.kind === "model" ? (
-              <ModelView traceId={panel.traceId} />
+              <ModelView traceId={panel.traceId} said={turns.find((x) => x.answer?.trace_id === panel.traceId)?.text} />
             ) : null}
-          </ServicePanel>
+          </PanelFrame>
         ) : null}
 
         <PhoneWindow />
@@ -455,6 +458,11 @@ function ClientMenu({
       </button>
       {open ? (
         <div className="client-menu__panel" role="menu">
+          {wide ? null : (
+            <button type="button" className="sheet__close client-menu__close" aria-label={t("a11y.close_dialog")} onClick={() => setOpen(false)}>
+              <span aria-hidden="true">×</span>
+            </button>
+          )}
           <p className="client-menu__who">
             <span className="visually-hidden">{t("home.client_label")}: </span>
             <BankText className="client-menu__name" value={name} />
@@ -470,7 +478,14 @@ function ClientMenu({
               onClick={() => setOpen(false)}
             >
               <Icon name="sign" size={18} />
-              {t("v2.notifications_awaiting", { count: String(waiting) })}
+              {wide ? (
+                t("v2.notifications_awaiting", { count: String(waiting) })
+              ) : (
+                <>
+                  {t("v4.tabs.sign_long")}
+                  <span className="count-badge num">{waiting}</span>
+                </>
+              )}
             </Link>
           ) : null}
           <Link

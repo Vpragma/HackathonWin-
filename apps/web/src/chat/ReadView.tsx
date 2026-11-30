@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNarrow } from "../components/useNarrow";
-import { t } from "../texts";
+import { t, tAgent } from "../texts";
 import { Sheet } from "../v4/Sheet";
 import type { AgentResponse, Fact } from "../contracts/agent_response";
 import { BankText } from "../components/BankText";
@@ -267,6 +267,9 @@ export function ReadView({ answer, activeFact, onFact }: { answer: AgentResponse
   const unit = (headline ?? rows[0])?.unit;
   const sameUnit = rows.every((f) => f.kind === "money" && f.unit === unit);
   const controls = `fact-${answer.trace_id}`;
+  // «Доступно — Валютный счёт» — язык базы: на телефоне счёт назван по имени, «доступно» сказано один раз — у главного числа
+  const available = tAgent("fact_labels.available_on", { account: "" });
+  const short = (label: string) => (narrow && label.startsWith(available) && label.length > available.length ? label.slice(available.length) : label);
   const withUnit = (f: Fact) => `${f.value}${f.unit ? ` ${f.unit}` : ""}`;
   const assumptions = (answer.assumptions ?? []).map((a) => a.text).join(" ");
 
@@ -276,7 +279,7 @@ export function ReadView({ answer, activeFact, onFact }: { answer: AgentResponse
         {shown.map((f) => (
           <tr key={f.id}>
             <th scope="row">
-              <BankText value={f.label} />
+              <BankText value={short(f.label)} />
             </th>
             <td className="amount-col">
               <FactButton fact={f} label={sameUnit ? f.value : withUnit(f)} active={activeFact === f.id} onFact={onFact} controls={controls} />
@@ -306,7 +309,9 @@ export function ReadView({ answer, activeFact, onFact }: { answer: AgentResponse
 
   return (
     <div className="read">
-      {view.headline_label ? <p className="read__label">{view.headline_label}</p> : null}
+      {view.headline_label ? (
+        <p className="read__label">{short(view.headline_label) === view.headline_label ? view.headline_label : t("v6.available_on", { account: short(view.headline_label) })}</p>
+      ) : null}
       {headline ? (
         <p className="read__headline">
           <FactButton fact={headline} label={withUnit(headline)} active={activeFact === headline.id} onFact={onFact} controls={controls} big />
