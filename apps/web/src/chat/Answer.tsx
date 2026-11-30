@@ -3,6 +3,7 @@ import type { AgentResponse, Check, Fact, Option, StepRecord } from "../contract
 import { BankText } from "../components/BankText";
 import { Icon } from "../components/Icon";
 import { humanFormula } from "../format/formula";
+import { PaperHead } from "../v7/Paper";
 import { NextButton } from "./replyTo";
 import { NBSP } from "../format/money";
 import { useNarrow } from "../components/useNarrow";
@@ -92,23 +93,97 @@ export function Assumptions({ answer }: { answer: AgentResponse }) {
 /** «Напишу сам», «Другая сумма»: не вариант ответа, а приглашение ответить словами — тихой ссылкой под вариантами. */
 const OWN_WORDS = new Set(["write", "other"]);
 
-/** Вопрос с вариантами: варианты строит код, человек выбирает кнопкой. */
+/** Какую графу документа заполняет ответ: видно по тому, что несёт вариант (номер получателя, сумма, счёт, документ). */
+type Field = "payee" | "amount" | "account" | "document" | "product";
+const FIELD: [string, Field][] = [
+  ["counterparty_id", "payee"],
+  ["amount", "amount"],
+  ["from_account_id", "account"],
+  ["document_id", "document"],
+  ["product_id", "product"],
+  ["plan_id", "product"],
+];
+function askedField(options: Option[]): Field | null {
+  for (const o of options) {
+    const keys = Object.keys((o.payload as Record<string, unknown> | undefined) ?? {});
+    const hit = FIELD.find(([key]) => keys.includes(key));
+    if (hit) return hit[1];
+  }
+  return null;
+}
+
+/** С какого числа вариантов над списком встаёт поиск. */
+const SEARCH_FROM = 5;
+
+/**
+ * Вопрос с вариантами — графа бланка, которую заполняете вы: сверху то, что вы уже сказали, под рамкой с закладкой «Вы» —
+ * варианты строками со стрелкой. Варианты строит код, человек выбирает кнопкой; «Напишу сам» — тихо, последней строкой.
+ */
 export function Clarification({ answer, disabled, onChoose }: { answer: AgentResponse; disabled: boolean; onChoose: (o: Option) => void }) {
+  const [find, setFind] = useState("");
   const options = answer.options ?? [];
   if (!options.length) return null;
+  const isOwn = (o: Option) => OWN_WORDS.has(String((o.payload as { action?: unknown } | undefined)?.action ?? ""));
+  const choices = options.filter((o) => !isOwn(o));
+  const own = options.filter(isOwn);
+  const field = askedField(choices);
+  // что человек уже сказал сам — остальные графы бланка; числа — из фактов ответа
+  const said = (answer.facts ?? []).filter((f) => f.source === "user").slice(0, 2);
+  // платёж ещё не собран — бланк-черновик
+  const blank = !disabled && (field === "payee" || field === "amount" || field === "account");
+  const words = find.trim().toLowerCase();
+  const shown = words ? choices.filter((o) => `${o.label} ${o.hint ?? ""}`.toLowerCase().includes(words)) : choices;
+  const button = (o: Option, quiet: boolean) => (
+    <li key={o.id}>
+      <button type="button" className="option-button" data-own={quiet ? "true" : undefined} disabled={disabled} onClick={() => onChoose(o)}>
+        <span className="option-button__text">
+          <BankText className="option-button__label" value={o.label} />
+          {o.hint ? <BankText className="option-button__hint" value={o.hint} /> : null}
+        </span>
+        {quiet ? null : <Icon name="chevron-right" size={20} className="option-button__go" />}
+      </button>
+    </li>
+  );
   return (
-    <section className="clarification" aria-label={t("chat.clarify_choose")}>
+    <section className="clarification p7" data-state={blank ? "draft" : "ready"} aria-label={t("chat.clarify_choose")}>
+      {blank ? <PaperHead as="p" title={t("v7.home.order")} note={t("v7.feed.blank")} /> : null}
+      {said.length && !disabled ? (
+        <dl className="p7-cells clarification__said">
+          {said.map((f) => (
+            <div key={f.id} className="p7-cell" data-half={said.length > 1 ? "true" : undefined}>
+              <dt className="p7-label">{f.label}</dt>
+              <dd className="p7-cell__v">
+                <BankText value={withUnit(f)} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
       {answer.clarification_reason ? <p className="clarification__reason">{answer.clarification_reason}</p> : null}
       <p className="visually-hidden">{t("chat.clarify_choose")}</p>
-      <ul className="clarification__options">
-        {options.map((o) => (
-          <li key={o.id}>
-            <button type="button" className="option-button" data-own={OWN_WORDS.has(String((o.payload as { action?: unknown } | undefined)?.action ?? "")) ? "true" : undefined} disabled={disabled} onClick={() => onChoose(o)}>
-              <BankText className="option-button__label" value={o.label} />
-              {o.hint ? <BankText className="option-button__hint" value={o.hint} /> : null}
-            </button>
+      {field && !disabled ? (
+        <div className="p7-cell clarification__ask" data-ask="true" aria-hidden="true">
+          <p className="p7-label">{t(`v7.feed.field.${field}`)}</p>
+          <p className="p7-cell__v">
+            <i className="p7-caret" />
+          </p>
+          <span className="p7-flag">{t("v7.feed.you")}</span>
+        </div>
+      ) : null}
+      {choices.length > SEARCH_FROM && !disabled ? (
+        <label className="clarification__find">
+          <Icon name="search" size={20} />
+          <input type="search" value={find} placeholder={t("v7.feed.find")} aria-label={t("v7.feed.find")} onChange={(e) => setFind(e.target.value)} />
+        </label>
+      ) : null}
+      <ul className="clarification__options" data-many={choices.length > SEARCH_FROM ? "true" : undefined}>
+        {shown.map((o) => button(o, false))}
+        {shown.length ? null : (
+          <li className="clarification__none" role="status">
+            {t("v7.feed.none")}
           </li>
-        ))}
+        )}
+        {own.map((o) => button(o, true))}
       </ul>
     </section>
   );
@@ -189,7 +264,7 @@ export function ErrorBlock({ answer, disabled, onChoose }: { answer: AgentRespon
     const cancel = next.find((o) => !main.includes(o));
     const details = Boolean(e.why || e.next_text);
     return (
-      <section className="error-block" data-tone={warn ? "warn" : "danger"} data-lack={lack ? "true" : undefined} aria-label={t("chat.sections.error")}>
+      <section className="error-block p7-scope" data-tone={warn ? "warn" : "danger"} data-lack={lack ? "true" : undefined} aria-label={t("chat.sections.error")}>
         {lack ? (
           <div className="error-block__lack">
             <p className="visually-hidden">
@@ -259,7 +334,7 @@ export function ErrorBlock({ answer, disabled, onChoose }: { answer: AgentRespon
     );
   }
   return (
-    <section className="error-block" data-tone={warn ? "warn" : "danger"} aria-label={t("chat.sections.error")}>
+    <section className="error-block p7-scope" data-tone={warn ? "warn" : "danger"} aria-label={t("chat.sections.error")}>
       <div className="error-block__head">
         <Duo name={ERROR_DUO[e.code] ?? "alert"} size={32} className="error-block__art" />
         <p className="error-block__what">

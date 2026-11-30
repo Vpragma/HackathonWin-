@@ -4,6 +4,7 @@ import { formatDate } from "../format/date";
 import { formatMoney } from "../format/money";
 import { hasAgentText, t, tAgent, type AgentTextKey } from "../texts";
 import type { Preset } from "./preset";
+import "./fixed-note.css";
 
 /** Счёт из ссылки, а если его нет — основной. */
 export function chooseAccount(accounts: readonly AccountWithBalance[], id: string | undefined): AccountWithBalance | undefined {

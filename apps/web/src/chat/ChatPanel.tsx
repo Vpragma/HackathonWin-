@@ -11,6 +11,7 @@ import { ReplyHint, replyTo, usedButtons, UsedButtons, type ReplyTo } from "./re
 import { TurnView } from "./TurnView";
 import type { ChatTurn } from "./useChat";
 import { useVoice } from "../voice/useVoice";
+import "./feed.css";
 import { VoiceButton, VoiceLine } from "../voice/Voice";
 
 interface ChatPanelProps {

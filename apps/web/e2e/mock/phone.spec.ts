@@ -249,10 +249,10 @@ test("код из SMS: шесть ячеек с просветом между т
   const cells = await page.locator(".code-cells__cell").evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((r) => ({ x: r.x, y: r.y, w: r.width, h: r.height })));
   expect(cells).toHaveLength(6);
   for (const c of cells) {
-    expect(c.w).toBeGreaterThanOrEqual(47);
+    expect(c.w).toBeGreaterThanOrEqual(40); // поле одно на все шесть мест: нажимают по нему целиком, у края стоит закладка «Вы»
     expect(Math.round(c.h)).toBe(56);
   }
-  expect(Math.round(cells[0].x), "край 32").toBe(32);
+  expect(Math.abs(cells[0].x - (await box(".code-entry__label")).x), "места кода — по одному краю с подписью").toBeLessThanOrEqual(1);
   const gap = (n: number) => cells[n].x - cells[n - 1].x - cells[n - 1].w;
   expect(gap(3), "между тройками просвет").toBeGreaterThan(gap(1) + 4);
   for (const hidden of [".askbar", ".tabs3"]) await expect(page.locator(hidden).first(), hidden).toBeHidden();
