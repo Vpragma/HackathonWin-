@@ -103,6 +103,19 @@ export interface HandoffState {
   messages: { n: number; at: string; author: "client" | "operator" | "system"; text: string; name: string }[];
 }
 
+/** Что останется, если подписать всё, что ждёт: готовые строки, числа посчитал сервер (apps/agent/sign_all.py). */
+export interface ToSign {
+  documents: number;
+  lines: { text: string; tone: "calm" | "warn" }[];
+}
+
+/** Слова человека: эта реплика; с чего дело началось; чем он его уточнил — кнопкой или словами, по порядку. */
+export interface TurnWords {
+  text: string;
+  asked?: string;
+  answers?: string[];
+}
+
 export interface AssistantMode {
   rules_only: boolean;
   note: string | null;
@@ -130,6 +143,10 @@ export interface HumanNews {
 export interface AgentApi {
   /** Чем помощник отвечает сейчас: моделью или встроенными правилами (docs/21, раздел 1.2) — и сколько знаков он примет. */
   assistantMode(accessToken: string): Promise<AssistantMode>;
+  /** «Если подписать все: на счёте останется …». */
+  toSign(accessToken: string): Promise<ToSign>;
+  /** Значения реквизитов по элементам pain.001 — паспорт: «Как это уйдёт в банк». */
+  isoValues(accessToken: string, documentId: string): Promise<{ values: Record<string, string> }>;
   /** «Что умеет помощник»: операции, банки, каналы и модель — из реестра помощника (BACKLOG 3.10). */
   capabilities(accessToken: string): Promise<Capabilities>;
   streamChat(accessToken: string, req: ChatRequest, onEvent: (e: ChatStreamEvent) => void, signal?: AbortSignal): Promise<SseResult>;
@@ -171,7 +188,7 @@ export interface AgentApi {
   /** Ответы сотрудника, которых клиент ещё не видел. */
   humanNews(accessToken: string): Promise<HumanNews>;
   /** Что человек написал, слово в слово — для паспорта и журнала на его экране; ход забыт — 404. */
-  turnWords(accessToken: string, traceId: string): Promise<{ text: string }>;
+  turnWords(accessToken: string, traceId: string): Promise<TurnWords>;
 }
 
 const enc = encodeURIComponent;
@@ -271,9 +288,11 @@ export function createHttpAgentApi(base: string = config.agentBase): AgentApi {
     sayToHuman: (token, sessionId, text) => requestJson(base, `${agentPaths.session(sessionId)}/handoff/messages`, { method: "POST", token, body: { text } }),
     recentTalks: (token) => requestJson<{ items: RecentTalk[] }>(base, "/sessions", { token }),
     humanNews: (token) => requestJson<HumanNews>(base, "/handoffs", { token }),
-    turnWords: (token, traceId) => requestJson<{ text: string }>(base, `${agentPaths.turn(traceId)}/words`, { token }),
+    turnWords: (token, traceId) => requestJson<TurnWords>(base, `${agentPaths.turn(traceId)}/words`, { token }),
     verifyJournal: (token) => requestJson<JournalIntegrity>(base, agentPaths.verifyJournal, { token }),
     assistantMode: (token) => requestJson<AssistantMode>(base, "/assistant/mode", { token }),
+    toSign: (token) => requestJson<ToSign>(base, "/to-sign", { token }),
+    isoValues: (token, id) => requestJson<{ values: Record<string, string> }>(base, `/documents/${encodeURIComponent(id)}/iso`, { token }),
     standBoard: (token) => requestJson<StandBoardData>(base, "/stand/board", { token }),
     standRotate: (token) => requestJson<StandBoardData>(base, "/stand/code", { method: "POST", token, body: {} }),
     standReset: (token) => requestJson<StandBoardData>(base, "/stand/reset", { method: "POST", token, body: {} }),

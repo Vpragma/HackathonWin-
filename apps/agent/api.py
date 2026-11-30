@@ -23,7 +23,7 @@ from apps.agent.core.sessions import Identity, Session
 from apps.agent.explain.errors import explain_agent_error, explain_bank_error
 from apps.agent.llm.base import ToolCall
 from apps.agent.privacy.labeler import user_label
-from apps.common.agent_response import AgentErrorCode, ChatRequest, SessionHistory
+from apps.common.agent_response import AgentErrorCode, ChatRequest, DocumentChecks, SessionHistory
 from apps.common.bank import BankError, BankErrorCode
 
 READ_ATTEMPTS = 3  # проверка пропуска — чтение: столько же попыток, сколько у чтений в цикле помощника
@@ -410,6 +410,22 @@ async def trace_llm(trace_id: str, request: Request, authorization: str | None =
     return [llm_exchange(trace_id, i, entry) for i, entry in enumerate(state.llm, start=1)]
 
 
+async def _registry_checks(svc, ident, document_id: str):
+    """Документ подготовлен не в чате: помощник его не проверял, но получателя по реестрам показать может и должен —
+    данные те же, модель не нужна (круг проверяющих 3, С15). Чужой документ банк не отдаст: пропуск — этого человека."""
+    from apps.agent.tools.payee import stored_document_checks
+
+    gw = svc.connector.gateway(ident.access_token, channel="agent", bank=ident.bank or None)
+    try:
+        doc = await gw.get_document(document_id)
+    except BankError:
+        return _not_found()
+    checks = await stored_document_checks(gw, svc.orchestrator.payee_registry, doc, svc.settings)
+    if not checks:
+        return _not_found()
+    return DocumentChecks(document_id=doc.id, fingerprint=doc.fingerprint, checks=checks).model_dump(mode="json")
+
+
 @router.get("/documents/{document_id}/checks")
 async def document_checks(document_id: str, request: Request, authorization: str | None = Header(default=None)):
     ident = await identify(request, authorization)
@@ -417,7 +433,9 @@ async def document_checks(document_id: str, request: Request, authorization: str
         return ident
     svc = request.app.state.agent
     rec = svc.store.document(document_id)
-    if rec is None or rec.owner != ident.client_id:
+    if rec is None:
+        return await _registry_checks(svc, ident, document_id)
+    if rec.owner != ident.client_id:
         return _not_found()
     checks = rec.checks.model_copy(deep=True)
     try:

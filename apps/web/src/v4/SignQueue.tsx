@@ -10,6 +10,8 @@ import type { Document } from "../contracts/bank";
 import { formatDate } from "../format/date";
 import { useShell } from "../shell/ShellContext";
 import { OWN_MOVES } from "../sign/DocDetails";
+import { mainMoney } from "../sign/money";
+import { SignAll } from "../sign/SignAll";
 import { SignatureCard } from "../sign/SignatureCard";
 import { t } from "../texts";
 import { Art } from "./Art";
@@ -57,9 +59,9 @@ export function SignQueue() {
             {`№\u00a0${d.number}`}
           </span>
         </span>
-        {d.amount ? (
+        {mainMoney(d) ? (
           <span className="row4__amount">
-            <Money amount={d.total_debit ?? d.amount} currency={d.currency ?? undefined} />
+            <Money amount={mainMoney(d)!.amount} currency={d.currency ?? undefined} />
           </span>
         ) : null}
         <Icon name="chevron-right" size={18} className="row4__go" />
@@ -104,6 +106,7 @@ export function SignQueue() {
         <h1 className="page4__title">{t("v4.tabs.sign_long")}</h1>
         {rows.length ? <span className="count-badge num">{rows.length}</span> : null}
       </header>
+      <SignAll docs={rows} />
       {ready && docs.length === 0 && !done ? (
         <section className="tile4 empty4">
           <Art name="shield" size={104} />

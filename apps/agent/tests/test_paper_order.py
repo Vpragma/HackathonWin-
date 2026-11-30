@@ -157,6 +157,19 @@ def test_odd_numbers_are_only_numbers(talk: Talk, number: str) -> None:
         assert file["file_url"].count("/") == 6 and ".." not in file["file_url"], file["file_url"]
 
 
+@pytest.mark.parametrize(
+    "said", ["распечатай платёжку № 58; отмени 166", "распечатай платёжку № 58 и отмени 166", "отмени 166 и распечатай платёжку № 58"]
+)
+def test_print_next_to_a_cancel_gives_the_file_and_touches_nothing(talk: Talk, said: str) -> None:
+    """Две просьбы: файл отдаётся, № 58 за отменяемый не принимается, про отмену сказано прямо — сама она не делается."""
+    before = talk.documents()
+    a = talk.say(said)
+    assert ops(a) == ["get_payment_order_pdf"] and talk.documents() == before
+    assert a["view"]["files"], a["summary"]
+    told = " ".join([a["summary"], *a["view"].get("more_text", [])])
+    assert "166" in told and "отмен" in told.lower(), told  # про отмену сказано прямо: вопрос с кнопками
+
+
 def test_outage_of_the_bank_is_said_plainly(talk: Talk) -> None:
     head = {"X-Service-Key": TEST_SERVICE_KEY}
     fault = {"type": "unavailable", "mode": "always", "operation": "list_documents"}

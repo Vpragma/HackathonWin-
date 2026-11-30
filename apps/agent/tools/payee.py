@@ -14,12 +14,14 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 from decimal import Decimal
+from types import SimpleNamespace
+from typing import Any
 
 from apps.agent import texts
 from apps.agent.gateway.payee_registry import RegistryUnavailable
 from apps.agent.tools.context import OpContext, OpResult
 from apps.common.agent_response import Check, RegistryCheck
-from apps.common.bank import BankError, Counterparty, Document
+from apps.common.bank import EDITABLE_STATUSES, BankError, Counterparty, Document
 from apps.common.money import format_date, q
 
 RESULT_OF_LEVEL = {"green": "passed", "yellow": "warning", "red": "failed"}
@@ -137,21 +139,36 @@ async def guard(ctx: OpContext, result: OpResult, doc: Document) -> Guard:
     except BankError:
         return Guard("unknown")
     known = [c for c in result.checks if c.code == CODE]
+    names: list[str] = []
     if not known and who:
         if len(who) == 1 and doc.type != "payment_batch":
             known = [registry_check_item(await registry_check(ctx, who[0][0]))]
         else:
             got = await asyncio.gather(*(registry_check(ctx, cp, quiet=True) for cp, _ in who))
             known = [_batch_check([(cp, r) for (cp, _), r in zip(who, got, strict=True)])]
+            names = [cp.name for (cp, _), r in zip(who, got, strict=True) if r is not None and r.level != "green"]
         result.checks += known
     if not known:
         return Guard()
     bad = next((c for level in ("failed", "warning") for c in known if c.result == level), None)
     if bad is not None:
         finding = bad.text.split(". ")[0].strip(" .")
+        if names:  # в ответе — коротко, подробности в проверках карточки: суммы пакета должны остаться на виду
+            finding = texts.t("registry.batch_short", names=", ".join(names[:3]))
         strange = any(_strange(ctx, cp, amount) for cp, amount in who)
         return Guard("found", bad.text if bad.result == "failed" and strange else None, finding)
     return Guard("unknown" if any(c.result == "not_checked" for c in known) else "clean")
+
+
+async def stored_document_checks(gw: Any, registry: Any, doc: Document, settings: Any) -> list[Check]:
+    """Проверка получателя для страницы подписи: документ подготовлен не в чате, журнала запроса у него нет."""
+    if doc.status not in EDITABLE_STATUSES:
+        return []
+    quiet = SimpleNamespace(emit=lambda *a, **k: None)
+    ctx: Any = SimpleNamespace(gw=gw, payee_registry=registry, settings=settings, log=quiet, step_id=None)
+    result = OpResult()
+    await guard(ctx, result, doc)
+    return result.checks
 
 
 def registry_check_item(found: RegistryCheck | None) -> Check:

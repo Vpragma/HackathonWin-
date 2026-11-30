@@ -26,7 +26,8 @@ class CheckPayeeInput(OpInput):
 
 
 async def check_payee(ctx: OpContext, args: CheckPayeeInput) -> OpResult:
-    wanted = args.counterparty_id or ctx.session.last_counterparty_id or ctx.session.resolved.get("counterparty_id")
+    last = None if ctx.session.nobody else ctx.session.last_counterparty_id
+    wanted = args.counterparty_id or last or ctx.session.resolved.get("counterparty_id")
     if not wanted:
         # «Проверь этого поставщика» без имени: чаще всего речь о получателе документа, который ждёт подписи
         docs, _ = await ctx.gw.tracked("list_documents", limit=50)

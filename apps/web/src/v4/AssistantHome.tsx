@@ -17,6 +17,7 @@ import { useShell } from "../shell/ShellContext";
 import { t, tList } from "../texts";
 import { Icon } from "../components/Icon";
 import { Duo, type DuoName } from "./Duo";
+import { mainMoney } from "../sign/money";
 import { AssistantMark } from "./Brand";
 import { nearestDue, type Due } from "./due";
 import { useFace } from "./face";
@@ -136,7 +137,7 @@ function PhoneHome({
   const month = tList("v2.months_in")[monthIndex] ?? "";
   const payee = first?.payee?.name ? splitLegal(first.payee.name).short : t("v4.document");
   const signTo = first ? `/sign?doc=${encodeURIComponent(first.id)}` : "/sign";
-  const debit = first ? formatMoney(first.total_debit ?? first.amount ?? "0", first.currency ?? "BYN") : "";
+  const debit = first ? formatMoney(mainMoney(first)?.amount ?? "0", first.currency ?? "BYN") : "";
   const balance = main?.balance ? formatMoney(main.balance.available, main.balance.currency) : null;
   const balanceTitle = main?.balance && overdraftLimit(main.balance) ? t("bankb.account.with_overdraft") : t("v6.home.balance");
   const lead = due ? "due" : first ? "sign" : "balance";
@@ -255,7 +256,7 @@ function HomeTiles({
           <Tile
             duo="document"
             title={waiting.length > 1 ? t("v6.home.waiting_many", { count: String(waiting.length) }) : t("v6.home.waiting")}
-            value={formatMoney(first.total_debit ?? first.amount ?? "0", first.currency ?? "BYN")}
+            value={formatMoney(mainMoney(first)?.amount ?? "0", first.currency ?? "BYN")}
             sub={waiting.length > 1 ? t("v6.home.first_payee", { payee }) : payee}
           />
         </Link>

@@ -120,7 +120,7 @@ def test_words_are_the_ones_the_person_wrote(svc):
     """Находка 53: в паспорте стояло «ООО «Нить-Связь» 45 BYN», а человек написал «нить-связи 45 рублей»."""
     said = "ой, заплати ковалёву 45 рублей за аренду"
     resp = talk(svc, said)
-    assert get(svc, f"/chat/turns/{resp['trace_id']}/words") == {"text": said}
+    assert get(svc, f"/chat/turns/{resp['trace_id']}/words") == {"text": said, "asked": said, "answers": []}
     passport = get(svc, f"/documents/{resp['pending_action']['document_id']}/passport")
     assert said not in (passport["user_message"] or "") and "КОНТРАГЕНТ" in passport["user_message"]  # маршрут паспорта — с метками
 
@@ -215,3 +215,34 @@ def test_brief_for_the_operator_has_the_words_the_client_saw_and_no_labels(svc, 
     brief = queue(operator)[0]["summary"]
     assert refused["refusal"]["text"][:60] in brief
     assert "[КОНТРАГЕНТ" not in brief and "[СЧЁТ" not in brief and "[УНП" not in brief
+
+
+# --- с чего началось дело (круг 3, А29) ---------------------------------------------------------------------------------------
+def words(svc: Service, answer: dict, token: str | None = None, status: int = 200) -> dict:
+    return get(svc, f"/chat/turns/{answer['trace_id']}/words", token, status)
+
+
+def test_answer_in_words_is_a_clarification_too(svc):
+    first = svc.chat("Заплати 45 рублей")
+    assert first["kind"] == "clarification"
+    done = svc.chat("ковалёву за аренду помещения", session_id=first["session_id"])
+    assert words(svc, done)["asked"] == "Заплати 45 рублей" and words(svc, done)["answers"] == ["ковалёву за аренду помещения"]
+
+
+def test_new_request_in_the_same_talk_is_its_own_deed(svc):
+    first = svc.chat("сколько у меня денег")
+    second = svc.chat(PAY, session_id=first["session_id"])
+    assert words(svc, second) == {"text": PAY, "asked": PAY, "answers": []}
+
+
+def test_iso_values_are_for_the_owner_only(svc):
+    doc = svc.chat(PAY)["pending_action"]["document_id"]
+    values = get(svc, f"/documents/{doc}/iso")["values"]
+    amount = svc.bank.clients["cl_main"].documents[doc].amount
+    assert values["CdtTrfTxInf/Amt/InstdAmt @Ccy"] == f"{amount:.2f} BYN"
+    assert values["CdtTrfTxInf/CdtrAcct/Id/IBAN"].startswith("BY")
+    get(svc, f"/documents/{doc}/iso", svc.second.access_token, status=404)
+    assert svc.client.get(f"/v1/documents/{doc}/iso").status_code == 401
+    # в паспорте из маршрута значений по-прежнему нет
+    passport = get(svc, f"/documents/{doc}/passport")
+    assert all("value" not in row for row in passport["iso"]["rows"])

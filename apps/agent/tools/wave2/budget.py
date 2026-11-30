@@ -14,6 +14,7 @@ from pydantic import Field
 
 from apps.agent import texts
 from apps.agent.gateway.journaled import NOT_IN_API
+from apps.agent.tools import repeats
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
@@ -31,7 +32,7 @@ from apps.agent.tools.wave2.common import (
 )
 from apps.agent.tools.wave2.payments_common import after_balance, precheck_or_error
 from apps.common.agent_response import Option
-from apps.common.bank import BankError, PaymentDraftInput
+from apps.common.bank import BankError, BankErrorCode, PaymentDraftInput
 from apps.common.money import Currency, format_date, parse_amount
 from apps.common.operations import RiskClass
 
@@ -146,7 +147,13 @@ async def create_budget_payment(ctx: OpContext, args: BudgetPaymentInput) -> OpR
     try:
         doc = await create_payment_once(ctx, "create_budget_payment", draft)
     except BankError as err:
-        return bank_error_result(err, counterparty=cp.name)
+        if err.code is not BankErrorCode.DUPLICATE_SUSPECTED:
+            return bank_error_result(err, counterparty=cp.name)
+        found_doc = await repeats.same_or_error(ctx, err, result, cp_id=cp.id, counterparty=cp.name, account_id=acc.id,
+                                                amount=amount, purpose=draft.purpose)  # fmt: skip
+        if isinstance(found_doc, OpResult):
+            return found_doc
+        doc = found_doc
     after_balance(ctx, pre, result, doc)
     key = "brief" if link else "brief_said"
     brief = texts.t(f"operations.create_budget_payment.{key}", obligation=obl.title, amount=money(amount),
