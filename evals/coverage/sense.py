@@ -384,6 +384,9 @@ def summary(opinions: Iterable[Opinion], spend: Spend | None = None) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(description="Судья здравого смысла: рассудить записанный круг карты покрытия.")
     p.add_argument("--round", required=True, help="имя круга: c1")
     p.add_argument("--max-usd", default="2", help="предел расхода судьи")
@@ -426,7 +429,7 @@ def main(argv: list[str] | None = None) -> int:
                 f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in bad)
 
     got = judge.run(samples, write)
-    print(f"SENSE={'STOP' if judge.spend.stopped else 'OK'} {summary(got, judge.spend)}; файл {target.name}")
+    print(f"SENSE={'STOP' if judge.spend.stopped else 'OK'} {summary(got, judge.spend)}; файл {target.name}; карта — run.py --report {args.round}")
     return 0 if not judge.spend.stopped else 3
 
 
