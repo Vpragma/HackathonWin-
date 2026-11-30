@@ -815,6 +815,10 @@
 .app4 .an6 .bars__fill[data-tone] { fill: var(--p7-ink); height: 4px; rx: 0; }
 .app4 .an6 .bars__mark { fill: var(--p7-text); height: 4px; }
 .app4 .an6 .bars__foot { display: flex; grid-column: 1 / -1; order: 4; justify-content: space-between; color: var(--p7-text2); font-size: var(--p7-13); }
+.app4 .page.an6 .duo6 .bars__track { grid-column: 1; grid-row: 2; align-self: center; }
+.app4 .page.an6 .duo6 .bars__foot { grid-column: 2; grid-row: 2; justify-content: flex-end; }
+.app4 .page.an6 .analytics .bars__track,
+.app4 .page.an6 .analytics .bars__foot { grid-row: auto; }
 .app4 .an6 .bars__note { color: var(--p7-text2); }
 .app4 .an6 .bars__note[data-tone="up"] { color: var(--p7-text); font-weight: 600; }
 .app4 .page.an6 .an6__more {
@@ -1207,8 +1211,9 @@
 /* слова на бумаге — чернилами бумаги: у части листов пульта стоит color: inherit, а наследовать нечего — вокруг стол */
 .adm :is(.adm-panel, .adm-stat, .adm-list, .adm-sheet, .adm-stop),
 .adm-login .adm-people { color: var(--p7-text); }
-.adm :is(.adm-panel, .adm-stat, .adm-list),
+.adm :is(.adm-panel, .adm-stats, .adm-list),
 .adm-login .adm-people { border: 0; box-shadow: var(--p7-shadow); }
+.adm .adm-panel .adm-stats { box-shadow: none; }
 .adm-login .adm-people { gap: 0; padding: 0 var(--p7-pad); background: var(--p7-paper); }
 .adm-login .adm-people li { border-radius: 0; box-shadow: none; background: none; }
 .adm-login .adm-people li + li { border-top: 1px solid var(--p7-rule); }
@@ -1371,9 +1376,35 @@
 .tb-sign { display: grid; flex: none; place-items: center; width: 96px; height: 96px; background: var(--p7-ink-a); color: var(--p7-on-ink); }
 .tb-sign[data-bank="b"] { background: var(--p7-ink-b); }
 .tb-side__head .tb-sign { width: 40px; height: 40px; background: none; }
-.tb .p7-pen { color: inherit; }
+.tb .p7-pen { display: block; color: inherit; }
 @media (max-width: 1023px) {
   .tb-intro .tb-sign { width: 64px; height: 64px; }
   .tb-intro .tb-sign > svg { height: 36px; width: auto; }
   .tb-intro .p7-pen { max-width: 72px; max-height: 72px; }
+}
+
+/* ======================= Окна, которым мало места или много ======================= */
+
+/* «Обзор» в окне Telegram и на низком телефоне: «Заплатить» — над полем. Правила стоят после своих основ. */
+@media (max-width: 1023px) and (max-height: 760px) {
+  .app4 .home2.b7 .b7-account .action { min-height: 46px; padding-block: 4px; }
+  .app4 .home2.b7 .b7-account .action:first-child { min-height: 54px; }
+}
+@media (max-width: 1023px) and (max-height: 700px) {
+  .app4 .home2.b7 .m7__field { height: 58px; }
+  .app4 .home2.b7 .m7__axis { padding-block: 3px; }
+  .app4 .home2.b7 .b7-account .p7-cell { padding-block: 3px 4px; }
+}
+
+/* чёрточка голоса — в просвете между листом и полями, листа не касается */
+@media (min-width: 1024px) and (max-width: 1360px) {
+  .b7__right > .says::before,
+  .app4 :is(.statement, .an6, .products, .caps7, .pay4) .says::before { left: -34px; width: 22px; }
+}
+@media (min-width: 1700px) {
+  .b7__right { margin-left: -70px; padding-left: 70px; }
+  .b7__right > .says::before,
+  .app4 :is(.statement, .an6, .products, .caps7, .pay4) .says::before { left: -60px; width: 40px; }
+  /* закладка на большом окне шире: сумма — левее неё */
+  .app4 .b7 .tile--awaiting .row:has(> .p7-flag) { padding-right: 82px; }
 }
