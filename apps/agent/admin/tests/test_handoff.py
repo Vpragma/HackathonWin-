@@ -288,7 +288,8 @@ def test_operator_button_under_an_error_calls_a_human(svc, operator):
     sid = svc.chat("Сколько у меня денег?")["session_id"]
     resp = svc.chat("Позвать оператора", session_id=sid, option_id="operator")
     assert CALLED in resp["summary"] and queue(operator)[0]["reason"] == "asked"
-    assert svc.chat("x", session_id=sid, option_id="o9")["error"]["code"] == "BAD_REQUEST"  # чужой вариант — по-прежнему нет
+    strange = svc.chat("x", session_id=sid, option_id="o9")  # чужой вариант — по-прежнему ничего не делает
+    assert strange["kind"] == "answer" and strange["steps"] == [] and "уже закрыт" in strange["summary"]
 
 
 def test_earlier_talks_keep_their_place(svc, operator):

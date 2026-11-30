@@ -166,7 +166,7 @@ async def chat(body: ChatRequest, request: Request, authorization: str | None = 
     if sess is None:
         return _not_found()
     svc = request.app.state.agent
-    stop = svc.guests.message(ident, body.message or "")
+    stop = svc.guests.message(ident, body.message or "", pressed=bool(body.option_id))
     if stop is not None:
         return _error(429, *stop)
     svc.guests.bind(ident)
@@ -250,7 +250,7 @@ async def chat_stream(body: ChatRequest, request: Request, authorization: str | 
     if sess is None:
         return _not_found()
     svc = request.app.state.agent
-    stop = svc.guests.message(ident, body.message or "")
+    stop = svc.guests.message(ident, body.message or "", pressed=bool(body.option_id))
     if stop is not None:
         return _error(429, *stop)
     svc.guests.bind(ident)  # до создания задачи хода: задача берёт его с собой

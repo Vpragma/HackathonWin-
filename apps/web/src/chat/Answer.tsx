@@ -2,6 +2,7 @@ import type { AgentResponse, Check, Fact, Option, StepRecord } from "../contract
 import { BankText } from "../components/BankText";
 import { Icon } from "../components/Icon";
 import { humanFormula } from "../format/formula";
+import { NextButton } from "./replyTo";
 import { NBSP } from "../format/money";
 import { t, tAgent } from "../texts";
 import { Art, type ArtName } from "../v4/Art";
@@ -168,9 +169,7 @@ export function ErrorBlock({ answer, disabled, onChoose }: { answer: AgentRespon
             <ul className="clarification__options">
               {e.next.map((o) => (
                 <li key={o.id}>
-                  <button type="button" className="option-button" disabled={disabled} onClick={() => onChoose(o)}>
-                    <BankText className="option-button__label" value={o.label} />
-                  </button>
+                  <NextButton option={o} disabled={disabled} onChoose={onChoose} />
                 </li>
               ))}
             </ul>

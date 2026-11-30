@@ -6,6 +6,7 @@ import { AttachButton, AttachmentChip, useAttachment } from "./Attachment";
 import { t, tList } from "../texts";
 import { useSession } from "../session/SessionProvider";
 import { HandoffFeed, useHandoff } from "./Feedback";
+import { ReplyHint, replyTo, usedButtons, UsedButtons, type ReplyTo } from "./replyTo";
 import { TurnView } from "./TurnView";
 import type { ChatTurn } from "./useChat";
 import { useVoice } from "../voice/useVoice";
@@ -39,6 +40,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
   const feed = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
   const [tooLong, setTooLong] = useState(false);
+  const [reply, setReply] = useState<ReplyTo | null>(null);
   const [dragging, setDragging] = useState(false);
   const attach = useAttachment();
   const narrow = useNarrow(); // на телефоне подсказка в поле короче: длинная переносилась на три строки
@@ -104,6 +106,11 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
     const dictated = voice.finish();
     setText("");
     attach.clear();
+    setReply(null);
+    if (reply?.optionId && !human.active) {
+      void send(message, reply.optionId, file);
+      return;
+    }
     if (human.active && !file) {
       void human.say(message).catch(() => setText(message));
       return;
@@ -133,15 +140,18 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
   // пишет сам. Заданный вопрос помощник помнит — следующая реплика станет ответом на него.
   const choose = useCallback(
     (o: Option) => {
-      const action = (o.payload as { action?: unknown } | undefined)?.action;
-      if (action === "write" || action === "other" || action === "restart") {
-        prefill("");
+      const wait = replyTo(o, turns);
+      setReply(wait);
+      if (wait) {
+        queueMicrotask(() => input.current?.focus());
         return;
       }
       void send(o.label, o.id);
     },
-    [prefill, send],
+    [turns, send],
   );
+  // ушла другая реплика (подсказка, кнопка ответа) — ждать ответа на прежний вопрос больше нечего
+  useEffect(() => setReply(null), [turns.length]);
 
   // Помощник отключён банком: разговор виден, поле ввода неактивно, банк работает как обычно.
   // Разговор ведёт сотрудник банка — писать ему можно и тогда, когда помощник выключен.
@@ -163,6 +173,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
 
   const composer = (
     <form className="composer" data-hero={empty && !narrow ? "true" : undefined} onSubmit={submit}>
+      {reply ? <ReplyHint reply={reply} onClear={() => setReply(null)} /> : null}
       <div className="composer__box">
         <label htmlFor={inputId} className="visually-hidden">
           {t("chat.input_label")}
@@ -246,8 +257,8 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
             </div>
           ) : (
             turns.map((turn, i) => (
+              <UsedButtons key={turn.key} value={usedButtons(turns, i)}>
               <TurnView
-                key={turn.key}
                 turn={turn}
                 busy={busy}
                 past={i < last}
@@ -259,6 +270,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
                 onRetry={(failed) => void send(failed.text, failed.optionId, undefined, failed.voice)}
                 onCallHuman={human.state.status === "none" || human.state.status === "closed" ? human.call : undefined}
               />
+              </UsedButtons>
             ))
           )}
           {empty ? null : <HandoffFeed chat={human} />}
