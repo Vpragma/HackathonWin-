@@ -4,6 +4,7 @@ import type { AgentResponse, Option } from "../contracts/agent_response";
 import type { Document } from "../contracts/bank";
 import { rememberDocument } from "../sign/SignatureCard";
 import { Clarification } from "./Answer";
+import { stripTop } from "./ChatPanel";
 import { PastPaper } from "./PastPaper";
 import { isBrief } from "./TurnView";
 
@@ -77,5 +78,23 @@ describe("рука Писаря", () => {
     expect(isBrief("Кому перевести?")).toBe(true);
     expect(isBrief("Нашёл 10 платежей")).toBe(false);
     expect(isBrief("Сначала проверю остаток, потом получателя и повтор, и только после этого отвечу вам")).toBe(false);
+  });
+});
+
+describe("лента и полоса действия", () => {
+  const box = (el: Element, top: number, bottom: number) => vi.spyOn(el, "getBoundingClientRect").mockReturnValue({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => "" } as DOMRect);
+  const scene = (sheetTop: number, stripBottom: number) => {
+    const feed = document.createElement("div");
+    feed.innerHTML = '<article class="turn"><section class="sign-card"><button class="p7-strip"></button></section></article>';
+    Object.defineProperty(feed, "clientHeight", { value: 672 });
+    box(feed, 56, 728);
+    box(feed.querySelector(".sign-card")!, sheetTop, stripBottom);
+    box(feed.querySelector(".p7-strip")!, stripBottom - 60, stripBottom);
+    return stripTop(feed, feed.querySelector<HTMLElement>(".turn")!);
+  };
+  it("полоса под краем — докручивается до неё; видна — лента не трогается; лист выше экрана — не дальше его верха", () => {
+    expect(scene(180, 800)).toBe(80);
+    expect(scene(180, 700)).toBeLessThanOrEqual(0);
+    expect(scene(180, 1400)).toBe(116);
   });
 });

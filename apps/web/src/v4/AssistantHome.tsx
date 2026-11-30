@@ -8,7 +8,7 @@ import { useSession } from "../session/SessionProvider";
 import { useNarrow } from "../components/useNarrow";
 import { useShell } from "../shell/ShellContext";
 import { t, tList } from "../texts";
-import { HomeRows, HomeSheet } from "../v7/HomeSheet";
+import { HomeMoves, HomeRows, HomeSheet } from "../v7/HomeSheet";
 import { Paper } from "../v7/Paper";
 import { nearestDue } from "./due";
 import { useFace } from "./face";
@@ -55,6 +55,7 @@ export function AssistantHome() {
             {narrow || !ready ? null : (
               <div className="p7-margin">
                 <HomeRows accounts={ready.accounts} spend={spend} monthIndex={monthIndex} onAsk={(text) => void send(text)} onFile={(file) => void send("", undefined, file)} />
+                <HomeMoves items={ready.transactions} />
               </div>
             )}
           </header>

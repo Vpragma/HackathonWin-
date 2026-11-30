@@ -3,7 +3,7 @@ import type { AgentResponse, Check, Fact, Option, StepRecord } from "../contract
 import { BankText } from "../components/BankText";
 import { Icon } from "../components/Icon";
 import { humanFormula } from "../format/formula";
-import { PaperHead } from "../v7/Paper";
+import { PaperHead, PaperPlace } from "../v7/Paper";
 import { NextButton } from "./replyTo";
 import { NBSP } from "../format/money";
 import { useNarrow } from "../components/useNarrow";
@@ -185,6 +185,11 @@ export function Clarification({ answer, disabled, onChoose }: { answer: AgentRes
         )}
         {own.map((o) => button(o, true))}
       </ul>
+      {blank ? (
+        <div className="clarification__place" aria-hidden="true">
+          <PaperPlace byLabel={t("v7.will_fill")} />
+        </div>
+      ) : null}
     </section>
   );
 }
