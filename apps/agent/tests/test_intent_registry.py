@@ -80,8 +80,12 @@ def test_invoice_question_is_not_a_batch_payment():
 
     assert "create_payment_batch" not in allowed_drafts("входящие счета со сроком до пятницы")
     assert "create_payment_batch" not in allowed_drafts("покажи все счета")
-    for asked in ("Оплати всё со сроком до пятницы, но оставь 2 000", "оплати их все сразу", "закрой все счета до пятницы",
-                  "оплати мне все входящие счета"):  # fmt: skip
+    for asked in (
+        "Оплати всё со сроком до пятницы, но оставь 2 000",
+        "оплати их все сразу",
+        "закрой все счета до пятницы",
+        "оплати мне все входящие счета",
+    ):
         assert "create_payment_batch" in allowed_drafts(asked), asked
 
 

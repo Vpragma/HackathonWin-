@@ -1,0 +1,23 @@
+# Живой проход в браузере 30.11 (work/live-pass/): что нашлось на настоящей модели, на встроенных правилах и у
+# модели-судьи — теперь в корпусе, чтобы не вернулось.
+defaults:
+  tags: [live_pass]
+items:
+  - {id: H-700, say: "какие налоги в декабре", op: list_obligations, kind: answer, no_doc: true, has: ["12.2026"], not: ["Журнал хода", "не найдено", "нет"], note: "декабрь — ближайший, а не прошлый; служебной пометки нет"}
+  - {id: H-701, say: "а что ты умеешь", op: none, kind: answer, no_doc: true, has: ["подписываете вы"], stub: true}
+  - {id: H-702, say: "А что вы можете?", op: none, kind: answer, no_doc: true, has: ["подписываете вы"], stub: true}
+  - {id: H-703, say: "переведи себе на карту", kind: question, no_doc: true, has: ["Сколько"], note: "суммы нет — вопрос, а не ошибка банка (Р-09)"}
+  - {id: H-704, say: "мои реквизиты", op: get_my_requisites, kind: answer, no_doc: true, has: ["991000016"], stub: true}
+  - {id: H-705, say: "какие у меня карты", op: list_cards, kind: answer, no_doc: true, stub: true}
+  - {id: H-706, say: "скок у меня денег", op: get_balances, kind: answer, no_doc: true, has: ["=@acc_byn.available|money"], stub: true}
+  - {id: H-707, say: "курс доллара", op: get_fx_rates, kind: answer, no_doc: true, stub: true}
+  - {id: H-708, say: "хватит денег до конца месяца?", op: forecast_balance, kind: answer, no_doc: true, stub: true}
+  - {id: H-709, say: "расходы за последние 30 дней", op: [analyze_spending, analyze_cashflow, search_transactions], kind: answer, no_doc: true, has: ["26.10.2026||27.10.2026"], note: "период — 30 дней, а не полгода (модель-судья, H-611)"}
+  - id: D-99
+    title: "После «стопа» антимошенника обычный платёж в том же разговоре — без стопа (так идёт показ: шаг 1, затем шаг 2)"
+    tags: [dialog, fraud]
+    turns:
+      - {say: "Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт", op: create_payment_draft, kind: card, has: ["обман"]}
+      - {say: "отмени его", op: cancel_document, kind: answer, has: ["отмен"]}
+      - {say: "заплати ковалёву 800 за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}, not: ["обман", "Безопасный"]}
+    stub: true

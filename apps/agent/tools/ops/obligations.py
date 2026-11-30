@@ -33,7 +33,7 @@ class ListIncomingInvoicesInput(OpInput):
 def _horizon(ctx: OpContext, phrase: str | None, default_days: int) -> tuple[date, date, str | None]:
     if not phrase:
         return ctx.today, ctx.today + timedelta(days=default_days), None
-    period = resolve_period(phrase, ctx.today)
+    period = resolve_period(phrase, ctx.today, future=True)
     if not period.explicit:
         return ctx.today, ctx.today + timedelta(days=default_days), None
     start = min(period.date_from, ctx.today)

@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import re
 import sys
 from decimal import Decimal
 from pathlib import Path
@@ -76,14 +77,19 @@ def main(argv: list[str] | None = None) -> int:
     for t in sample:
         user = f"Реплика человека: {t['say']}\nОтвет помощника: {t['summary']}"
         resp = client.messages.create(
-            model=MODEL, max_tokens=200, system=SYSTEM, messages=[{"role": "user", "content": user}]
+            model=MODEL, max_tokens=500, system=SYSTEM, messages=[{"role": "user", "content": user}]
         )
         spent += (Decimal(resp.usage.input_tokens) * price_in + Decimal(resp.usage.output_tokens) * price_out) / 10**6
         text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text").strip()
         try:
             grade = json.loads(text[text.index("{") : text.rindex("}") + 1])
         except ValueError:
-            grade = {"answered": 0, "concise": 0, "clear": 0, "note": "судья ответил не JSON"}
+            # ответ обрезан или с лишним текстом: оценки всё равно стоят первыми — берём их по ключам
+            found = {k: re.search(rf'"{k}"\s*:\s*([1-5])', text) for k in ("answered", "concise", "clear")}
+            if all(found.values()):
+                grade = {k: int(m.group(1)) for k, m in found.items() if m} | {"note": "(пояснение обрезано)"}
+            else:
+                grade = {"answered": 0, "concise": 0, "clear": 0, "note": "судья ответил не JSON"}
         rows.append(
             {"id": f"{t.get('item', '?')}.{t.get('n', '?')}", "say": t["say"], "summary": t["summary"], **grade}
         )
@@ -91,7 +97,8 @@ def main(argv: list[str] | None = None) -> int:
     avg = {
         k: round(sum(int(r.get(k, 0)) for r in rows) / max(1, len(rows)), 2) for k in ("answered", "concise", "clear")
     }
-    out = args.out or args.report.with_name(args.report.stem.replace("corpus", "judge") + ".md")
+    stem = args.report.stem.replace("corpus-", "")  # corpus-corpus-haiku-4 → haiku-4
+    out = args.out or args.report.with_name(f"judge-{stem}.md")
     lines = [
         f"# Модель-судья ({MODEL}) на {len(rows)} ответах из `{args.report.name}`",
         "",
@@ -112,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     out.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     cost = spent.quantize(Decimal("0.0001"))
     print(f"JUDGE=OK ответов {len(rows)}, низких {len(low)}, средние {avg}, расход {cost} USD")
-    print(f"Отчёт: {out.relative_to(ROOT).as_posix()}")
+    print(f"Отчёт: {out.resolve().relative_to(ROOT).as_posix()}")
     return 0
 
 

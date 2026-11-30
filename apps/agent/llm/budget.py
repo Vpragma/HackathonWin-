@@ -166,7 +166,8 @@ class BudgetGuard:
     async def complete(self, req: LLMRequest) -> LLMResponse:
         stand = STAND_SPEND.get()
         if stand is not None and stand.exhausted:
-            return await self.fallback.complete(req)  # стенд выбрал свой потолок: дальше правила, главный показ не страдает
+            # стенд выбрал свой потолок: дальше правила, главный показ не страдает
+            return await self.fallback.complete(req)
         if self.exhausted():
             self._emit(
                 {

@@ -94,6 +94,12 @@ NAME_STOPWORDS = {
     "заблокируй", "разблокируй", "блокируй", "подбери", "посчитай", "куда", "дадай", "заблакуй", "аплати",
     "аплаци", "заплаци", "паутары", "пакладзи", "выстау", "перакинь", "паклич", "правер", "нагадай", "кольки",
 }  # fmt: skip
+# чтения, которые помощник делает ради самого платежа: их итог за карточкой черновика не нужен
+DRAFT_HELPER_READS = frozenset(
+    {"find_counterparty", "check_payee", "list_incoming_invoices", "get_document_status", "get_my_requisites"}
+)
+# служебная пометка из истории разговора («Журнал хода: вызваны операции …»), если модель её повторила
+JOURNAL_ECHO_RE = re.compile(r"^[ \t]*Журнал хода\b[^\n]*(\n|$)", re.MULTILINE)
 # «сделал заодно», «завёл расписание», «купил доллары» — действия, которых в этом ходе не было
 ACTION_CLAIMS_RE = re.compile(
     r"(?<![а-яё])(сделал|создал|завел|завёл|настроил|подключил|оформил|выставил|подал|купил|разблокировал|"
@@ -338,6 +344,7 @@ class Run:
     llm_failed: bool = False
     suspicious: bool = False
     summary_blocks: list[list[str]] = field(default_factory=list)
+    summary_block_ops: list[str] = field(default_factory=list)  # чья операция дала каждый блок итога
     user_event: tuple[str, Any] | None = None
     provider: LLMProvider | None = None
     direct: ToolCall | None = None  # прямой вызов одной операции внешней программой (канал MCP): модели в ходе нет
@@ -354,6 +361,7 @@ class Run:
     clarify_call: ToolCall | None = None  # вызов операции, которая задала вопрос в этом ходе
     question_note: str = ""  # что изменилось перед повтором вопроса: «Сумму изменил: 350,00 BYN.»
     force_rules: bool = False  # модель не справилась внутри хода: дальше — встроенные правила
+    scam_said: bool = False  # просьба о платеже с признаками обмана: второй попытки модели нет, сразу правила
     resume_call: ToolCall | None = None  # операция, которую код продолжает после ответа человека
     code_calls: list[ToolCall] = field(default_factory=list)  # вызовы, которые делает сам код (поправка документа)
     stable_tools: int = 0  # сколько первых инструментов хода одинаковы всегда — до них точка кэша подсказки
@@ -604,6 +612,10 @@ class Orchestrator:
                 run.log.emit("verification", "system", result_brief="вопрос о возможностях помощника: ответ из текстов")
                 return
             run.allowed_drafts = intent.allowed_drafts(run.message)
+            # «Мне позвонили из банка, сказали перевести 300 на безопасный счёт»: платёж готовится, «стоп» ставит код.
+            # В живом проходе 30.11 модель дважды отказывалась готовить такой платёж (текст, потом лишний вопрос) —
+            # 14,6 с до той же карточки. Здесь второй попытки модели не будет: не справилась раз — сразу правила.
+            run.scam_said = "create_payment_draft" in run.allowed_drafts and antifraud.scam_words(run.message)
             if run.view.attachment is not None:
                 # к реплике приложен файл: платёж по нему открыт; «оплати этот счёт» (или файл без слов) готовит код —
                 # реквизиты и сумму из файла читает код, а не модель (docs/14, раздел 1)
@@ -1210,7 +1222,7 @@ class Orchestrator:
                         "ответ почти дословно повторяет прошлый, а человек сказал другое. Сделай следующий шаг: "
                         "покажи нужные данные операцией или подготовь документ"
                     )
-                if problem is not None and not run.retried:
+                if problem is not None and not run.retried and not run.scam_said:
                     # Код страхует модель: ответ не подошёл — один повтор с указанием, что не так.
                     run.retried = True
                     run.log.emit(
@@ -1329,7 +1341,7 @@ class Orchestrator:
                     is_error=True,
                     content=json.dumps({"error": hint}, ensure_ascii=False),
                 )
-                if run.retried:
+                if run.retried or run.scam_said:
                     run.force_rules = True
                     stop = True
                 run.retried = True
@@ -1882,12 +1894,24 @@ class Orchestrator:
                 # те же цифры человек видит карточками и графиком — в тексте остаётся ответ на вопрос
                 lines = [line for line in lines if line not in result.card_lines] or lines[:1]
             if result.document is not None and not run.drafts:
-                run.summary_blocks = [lines]  # первый черновик — главное в ответе
+                # первый черновик — главное в ответе. Два дела в одной фразе («заплати Ковалёву 800 и покажи
+                # выписку за неделю», haiku-4, H-461) — ответ на второе дело остаётся вторым блоком; служебные
+                # чтения для платежа (поиск получателя) — нет
+                kept = [
+                    block
+                    for block, op_name in zip(run.summary_blocks, run.summary_block_ops, strict=False)
+                    if op_name not in DRAFT_HELPER_READS
+                ]
+                run.summary_blocks = [lines, *kept] if intent.several_asks(run.message) else [lines]
+                run.summary_block_ops = [name] + (["read"] * (len(run.summary_blocks) - 1))
             elif result.document is not None:
                 run.summary_blocks.append(lines)
+                run.summary_block_ops.append(name)
             else:
                 # чтение: последний ответ ближе всего к вопросу — его строки первыми
-                run.summary_blocks.insert(0 if not run.drafts else len(run.summary_blocks), lines)
+                at = 0 if not run.drafts else len(run.summary_blocks)
+                run.summary_blocks.insert(at, lines)
+                run.summary_block_ops.insert(at, name)
             run.summary_lines = [line for block in run.summary_blocks for line in block]
             run.summary_key = result.summary_key or run.summary_key
         for value in _strings(result.data_for_model):
@@ -1918,6 +1942,14 @@ class Orchestrator:
     # ------------------------------------------------------------------------------------------------
     # антимошенник
     # ------------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def _fraud_messages(run: Run) -> list[str]:
+        """Реплики человека для признаков обмана: после последнего «стопа» в разговоре. Нынешняя реплика — всегда:
+        два документа одного хода оцениваются по одной и той же фразе."""
+        said = list(run.view.human_messages or [run.message])
+        start = min(run.session.fraud_said_upto, len(said) - 1)
+        return said[max(start, 0) :]
 
     async def _fraud_check(self, run: Run, ctx: OpContext, result: OpResult) -> None:
         """Признаки обмана — кодом, после модели (docs/15, раздел 5). На входе только реплики человека, данные банка,
@@ -1957,7 +1989,7 @@ class Orchestrator:
         inp = antifraud.FraudInput(
             amount=None if card else doc.amount,
             currency=doc.currency.value if hasattr(doc.currency, "value") else str(doc.currency),
-            human_messages=list(run.view.human_messages or [run.message]),
+            human_messages=self._fraud_messages(run),
             payee_kind=(
                 str(doc.details.get("kind") or "legal")
                 if card
@@ -1976,6 +2008,9 @@ class Orchestrator:
             doc_type=doc.type,
         )
         assessment = antifraud.assess(inp)
+        if assessment.level >= 2:
+            # предупредили по этим репликам — следующим ходам разговора они больше не признак
+            run.session.fraud_said_upto = len(run.view.human_messages or [run.message])
         for sig in assessment.signals:
             if sig.code == "amount_spike" and usual is not None:
                 # обычный платёж — факт, только когда он назван в объяснении: иначе лишнее число «подтвердило» бы
@@ -2127,6 +2162,9 @@ class Orchestrator:
         elif run.model_text and kind in ("answer", "confirmation_required"):
             # суммы — в принятом виде «2 000,00 BYN», как бы их ни записала модель (класс К8)
             candidate = normalize_amounts(sanitize_bank_text(lab.unmask_text(run.model_text.strip())))
+            # пометку «Журнал хода: …» модель видит в истории (prompt.py) и порой повторяет в ответе — человеку
+            # это служебное (живой проход 30.11, «какие налоги в декабре»)
+            candidate = JOURNAL_ECHO_RE.sub("", candidate).strip()
             bad = unverified_numbers(candidate, facts, self._extra_numbers(run)) + unverified_word_numbers(
                 candidate, facts
             )
@@ -2153,7 +2191,10 @@ class Orchestrator:
             banned = [h.found for h in find_banned_terms(candidate, BLOCKING)]
             leftover = LABEL_RE.search(candidate)
             draft_claim = kind == "confirmation_required" and DRAFT_CLAIMS_RE.search(candidate)
-            ok = not (bad or badly_formatted or claims or leftover or draft_claim or banned) and len(candidate) <= 600
+            ok = (
+                not (bad or badly_formatted or claims or leftover or draft_claim or banned)
+                and 0 < len(candidate) <= 600
+            )
             problems = [*bad, *badly_formatted, *claims, *[f"термин «{t}»" for t in banned]]
             run.log.emit(
                 "verification",

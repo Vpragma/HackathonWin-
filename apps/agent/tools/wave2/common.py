@@ -424,6 +424,14 @@ def clarify_amount(ctx: OpContext, cp: Counterparty, operation: str) -> OpResult
         operation=operation))  # fmt: skip
 
 
+def ask_amount(operation: str, key: str) -> OpResult:
+    """Суммы нет, получателя-контрагента тоже нет (перевод себе, депозит): вопрос словами, без вариантов (Р-09)."""
+    question = texts.t(f"clarify.amount.{key}")
+    return OpResult(status="clarification", brief=question, clarification=Clarification(
+        topic="amount", question=question, reason=texts.t("clarify.amount.why"), options=[],
+        operation=operation))  # fmt: skip
+
+
 def clarify_purpose(operation: str) -> OpResult:
     question = texts.t("clarify.purpose.question")
     return OpResult(status="clarification", brief=question, clarification=Clarification(

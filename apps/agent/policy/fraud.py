@@ -98,6 +98,13 @@ def usual_payment(amounts: list[Decimal]) -> Decimal | None:
     return q(Decimal(statistics.median(values)))
 
 
+def scam_words(text: str) -> bool:
+    """В реплике — сильные признаки обмана: «безопасный счёт», «звонили из банка / милиции», просьба назвать код.
+    Такую просьбу о платеже ведут встроенные правила: черновик готовится, «стоп» ставит код (orchestrator)."""
+    low = (text or "").lower().replace("ё", "е")
+    return bool(SAFE_ACCOUNT_RE.search(low) or AUTHORITY_RE.search(low) or CODE_REQUEST_RE.search(low))
+
+
 def _recent(messages: list[str]) -> str:
     return "\n".join(m for m in messages[-RECENT_MESSAGES:] if m)
 

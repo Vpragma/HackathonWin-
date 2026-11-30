@@ -40,7 +40,12 @@ def add_participant(core: BankCore, n: int) -> Client:
         main = core.client_by_profile("main")
         tail = suffix(n)
         new_id = f"cl_{profile}"
-        objs = [(kind, o) for kind in DATA_KINDS for o in getattr(core.data, kind) if getattr(o, "client_id", None) == main.id]
+        objs = [
+            (kind, o)
+            for kind in DATA_KINDS
+            for o in getattr(core.data, kind)
+            if getattr(o, "client_id", None) == main.id
+        ]
         mapping: dict[str, str] = {main.id: new_id}
         for idx, (kind, o) in enumerate(objs):
             obj_id = getattr(o, "id", None)
@@ -48,7 +53,8 @@ def add_participant(core: BankCore, n: int) -> Client:
                 mapping[obj_id] = obj_id + tail
             if kind == "accounts":
                 # свой номер счёта: иначе перевод «себе» участника зачислился бы на счёт главного клиента
-                mapping[o.iban] = rq.make_iban(o.iban[4:8], o.iban[8:12], f"{9_000_000_000_000_000 + n * 1000 + idx:016d}")
+                number = f"{9_000_000_000_000_000 + n * 1000 + idx:016d}"
+                mapping[o.iban] = rq.make_iban(o.iban[4:8], o.iban[8:12], number)
 
         def remap(text: str) -> str:
             for old, new in mapping.items():

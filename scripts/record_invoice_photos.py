@@ -48,7 +48,8 @@ async def main(again: bool) -> int:
         total += cost
         vision.save_record(data, payload, model)
         fields = sorted((payload.get("fields") or {}).keys())
-        print(f"{name}: счёт — {'да' if payload.get('is_invoice') else 'нет'}; поля: {', '.join(fields)}; {cost:.4f} USD")
+        invoice = "да" if payload.get("is_invoice") else "нет"
+        print(f"{name}: счёт — {invoice}; поля: {', '.join(fields)}; {cost:.4f} USD")
     print(f"расход: {total:.4f} USD")
     return 0
 

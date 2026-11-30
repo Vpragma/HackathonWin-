@@ -34,7 +34,9 @@ SERVICE_HEADER = "X-Service-Key"
 class StandBank:
     """Служебные точки банка для стенда: завести участника, счётчики по данным банка, сброс."""
 
-    def __init__(self, base_url: str, service_key: str | None, transport: httpx.AsyncBaseTransport | None = None) -> None:
+    def __init__(
+        self, base_url: str, service_key: str | None, transport: httpx.AsyncBaseTransport | None = None
+    ) -> None:
         headers = {SERVICE_HEADER: service_key} if service_key else {}
         self._client = httpx.AsyncClient(base_url=base_url, transport=transport, timeout=10.0, headers=headers)
 

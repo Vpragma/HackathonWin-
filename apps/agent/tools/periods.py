@@ -63,11 +63,20 @@ def period_options(today: date) -> list[tuple[str, date, date]]:
     ]
 
 
+# «за последние 30 дней», «за 2 недели», «в течение 3 месяцев» — период числом до сегодня
+LAST_N_RE = re.compile(
+    r"(?:за|последни[ех]|в\s+течени[еи])\s+(?:последни[ех]\s+)?(\d{1,3})\s+(дн\w*|ден\w*|недел\w*|месяц\w*)"
+)
+
+
 def _month(year: int, month: int) -> tuple[date, date]:
     return date(year, month, 1), date(year, month, monthrange(year, month)[1])
 
 
-def resolve_period(text: str | None, today: date, default_days: int = 30) -> Period:
+def resolve_period(text: str | None, today: date, default_days: int = 30, *, future: bool = False) -> Period:
+    """Период словами человека. По умолчанию — прошедший (выписка, траты). `future` — для того, что впереди
+    (календарь обязательных платежей, сроки счетов): месяц без года — ближайший предстоящий, кроме двух
+    только что прошедших («в октябре» в ноябре — прошлый октябрь), «в следующем месяце» — следующий."""
     low = (text or "").lower().replace("ё", "е").strip()
     dates = [date(int(y), int(m), int(d)) for d, m, y in DATE_RE.findall(low)]
     if len(dates) >= 2:
@@ -91,6 +100,13 @@ def resolve_period(text: str | None, today: date, default_days: int = 30) -> Per
         return Period(monday, today, "на этой неделе", True)
     if "за неделю" in low:
         return Period(today - timedelta(days=6), today, "за неделю", True)
+    m = LAST_N_RE.search(low)
+    if m and "через" not in low:
+        n = int(m.group(1))
+        unit = m.group(2)
+        days = n if unit.startswith(("дн", "ден")) else 7 * n if unit.startswith("недел") else 30 * n
+        if 0 < days <= 3660:
+            return Period(today - timedelta(days=days - 1), today, m.group(0), True)
     if "последн" in low and "месяц" in low:
         return Period(today - timedelta(days=29), today, "за последний месяц", True)
     if "последн" in low and "недел" in low:
@@ -99,7 +115,13 @@ def resolve_period(text: str | None, today: date, default_days: int = 30) -> Per
         prev = today.replace(day=1) - timedelta(days=1)
         a, b = _month(prev.year, prev.month)
         return Period(a, b, "в прошлом месяце", True)
+    if "следующ" in low and "месяц" in low:
+        nxt = today.replace(day=28) + timedelta(days=4)
+        a, b = _month(nxt.year, nxt.month)
+        return Period(a, b, "в следующем месяце", True)
     if "этом месяце" in low or "этот месяц" in low:
+        if future:
+            return Period(today, _month(today.year, today.month)[1], "в этом месяце", True)
         return Period(today.replace(day=1), today, "в этом месяце", True)
     if "за месяц" in low:
         return Period(today - timedelta(days=29), today, "за месяц", True)
@@ -115,6 +137,12 @@ def resolve_period(text: str | None, today: date, default_days: int = 30) -> Per
                 # год назван — берём его как есть: «за январь 2019» — это не январь этого года
                 a, b = _month(int(m.group(2)), i)
                 return Period(a, b if b <= today or a > today else today, m.group(0), True)
+            if future:
+                ahead = (i - today.month) % 12  # сколько месяцев вперёд до этого месяца
+                if ahead <= 9:
+                    year = today.year + (1 if i < today.month else 0)
+                    a, b = _month(year, i)
+                    return Period(a, b, m.group(0), True)
             year = today.year if i <= today.month else today.year - 1
             a, b = _month(year, i)
             return Period(a, min(b, today), m.group(0), True)

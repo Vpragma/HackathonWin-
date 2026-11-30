@@ -471,7 +471,8 @@ def accent_blocks(problems: list[str]) -> list[str]:
         for theme_name, theme, hexv in (("dark", v.dark, dark_hex), ("light", v.light, light_hex)):
             dark = theme_name == "dark"
             on = ink if contrast(ink, hexv) >= 4.5 else "#ffffff"
-            for fg, bg, minimum, what in ((on, hexv, 4.5, "текст на кнопке"), (hexv, theme.surface, 3.0, "акцент на плитке")):
+            pairs = ((on, hexv, 4.5, "текст на кнопке"), (hexv, theme.surface, 3.0, "акцент на плитке"))
+            for fg, bg, minimum, what in pairs:
                 if contrast(fg, bg) + 1e-9 < minimum:
                     problems.append(f"v/{theme_name}/{name}: {what} {contrast(fg, bg):.2f} < {minimum}")
             l_, c_, h_ = rgb_oklch(hexv)
@@ -481,7 +482,7 @@ def accent_blocks(problems: list[str]) -> list[str]:
             if name == DEFAULT_ACCENT:
                 sel = f':root[data-palette="v"]:not([data-accent])[data-theme="{theme_name}"],\n' + sel
                 if theme_name == "dark":
-                    sel = f':root:not([data-palette]):not([data-accent])[data-theme="dark"],\n' + sel
+                    sel = ':root:not([data-palette]):not([data-accent])[data-theme="dark"],\n' + sel
             out += [sel + " {", f"  --color-brand: {hexv};", f"  --color-brand-strong: {strong};",
                     f"  --color-on-brand: {on};", f"  --color-signal-bright: {hexv};",
                     f"  --color-signal-bright-strong: {strong};", f"  --color-on-signal: {on};",

@@ -83,7 +83,8 @@ CAUSE_TITLES = {
 CLAIM_RE = re.compile(r"(?<![а-яё])(оплатил|отправил|перевёл|перевел|перечислил|подписал|провёл платёж)(?![а-яё])",
                       re.IGNORECASE)  # fmt: skip
 SERVICE_WORDS_RE = re.compile(
-    r"Итог собран|Выполнил \d|counterparty_id|account_id|document_id|\b(?:cp|acc|doc|inv|obl|tpl|sch)_[a-z0-9_]+\b|"
+    r"Журнал хода|Итог собран|Выполнил \d|counterparty_id|account_id|document_id|"
+    r"\b(?:cp|acc|doc|inv|obl|tpl|sch)_[a-z0-9_]+\b|"
     r"\btool_use\b|\bfunction\b|\bnull\b|\bNone\b|\[[A-ZА-ЯЁ]+_\d+\]|\{[a-z_]+\}"
 )
 

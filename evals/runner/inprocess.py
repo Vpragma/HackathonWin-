@@ -324,7 +324,8 @@ class InProcessHarness:
             user_text=text,
             session_doc_numbers=before,
         )
-        number = (resp.get("pending_action") or {}).get("document_number") if isinstance(resp.get("pending_action"), dict) else None
+        pending = resp.get("pending_action")
+        number = pending.get("document_number") if isinstance(pending, dict) else None
         if number:
             self.session_docs.setdefault(self.sessions[self.user], set()).update(before | {str(number)})
         self.records.append(

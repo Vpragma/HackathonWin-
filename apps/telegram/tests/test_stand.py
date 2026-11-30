@@ -197,7 +197,8 @@ class _Paid(LLMProvider):
 
     async def complete(self, req: LLMRequest) -> LLMResponse:
         self.calls += 1
-        return LLMResponse(text="ok", model=self.model, usage=LLMUsage(input_tokens=1, output_tokens=1, cost_usd=Decimal("1")))
+        usage = LLMUsage(input_tokens=1, output_tokens=1, cost_usd=Decimal("1"))
+        return LLMResponse(text="ok", model=self.model, usage=usage)
 
     async def health(self):  # noqa: ANN201
         return "рабочий"

@@ -161,7 +161,8 @@ def main(argv: list[str]) -> int:
     for r in rows:
         tiles_text = ", ".join(f"{b.w}×{b.h}" for b in r["tiles"][:4])
         lines.append(
-            f"| {r['name']} | `{hexed(r['bg'])}` | `{hexed(r['tile'])}` | `{hexed(r['text'])}` | `{hexed(r['muted'])}` | "
+            f"| {r['name']} | `{hexed(r['bg'])}` | `{hexed(r['tile'])}` | `{hexed(r['text'])}` | "
+            f"`{hexed(r['muted'])}` | "
             f"`{hexed(r['accent'])}` | {r['margin'] if r['margin'] is not None else '—'} | "
             f"{r['gap'] if r['gap'] is not None else '—'} | {r['radius'] if r['radius'] is not None else '—'} | "
             f"{tiles_text or '—'} | {', '.join(map(str, r['sizes']))} |"

@@ -344,6 +344,37 @@ def _status(turn: Turn) -> list[ToolCall] | None:
     ]
 
 
+def _read(name: str, **arguments: Any) -> Callable[[Turn], list[ToolCall] | None]:
+    """Одна операция чтения без разбора реплики: свои реквизиты, карты."""
+
+    def step(turn: Turn) -> list[ToolCall] | None:
+        if turn.called(name):
+            return None
+        return [_call(name, 1, **arguments)]
+
+    return step
+
+
+FORECAST_PERIOD_RE = re.compile(r"\b(до|к)\s+(конц\w*\s+(месяца|недели|года)|пятниц\w*|понедельник\w*|зарплат\w*)")
+
+
+def _forecast(turn: Turn) -> list[ToolCall] | None:
+    """«Хватит денег до конца месяца?» — прогноз остатка; срок словами человека, его разберёт операция."""
+    if turn.called("forecast_balance"):
+        return None
+    m = FORECAST_PERIOD_RE.search(turn.text.lower())
+    return [_call("forecast_balance", 1, period=m.group(0) if m else "до конца месяца")]
+
+
+def _fx(turn: Turn) -> list[ToolCall] | None:
+    """«Курс доллара», «почём евро» — курсы банка; валюта, если названа."""
+    if turn.called("get_fx_rates"):
+        return None
+    low = turn.text.lower()
+    currency = "USD" if ("доллар" in low or "usd" in low) else "EUR" if ("евро" in low or "eur" in low) else None
+    return [_call("get_fx_rates", 1, currency=currency)]
+
+
 def _obligations(turn: Turn) -> list[ToolCall] | None:
     if turn.called("list_obligations"):
         return None
@@ -504,6 +535,26 @@ RULES: list[Rule] = [
         ),
         _obligations,
     ),
+    # живой проход 30.11: без ключа эти вопросы получали «Я помогаю с делами в банке…» или «не нашёл контрагента»
+    Rule(
+        "forecast",
+        _has("хватит ли", "хватит денег", "хватит на", "прогноз", "до конца месяца", "к концу месяца"),
+        _forecast,
+    ),
+    Rule("fx", lambda low: bool(re.search(r"(?<![а-яё])(курс|почем|почём)(?![а-яё])", low)), _fx),
+    Rule(
+        "my_requisites",
+        lambda low: bool(re.search(r"\b(мои|свои|наши|моего|своего)\s+(реквизит|iban)", low)),
+        _read("get_my_requisites"),
+    ),
+    Rule(
+        "cards",
+        lambda low: (
+            bool(re.search(r"(?<![а-яё])карт(ы|у|ой|ам|ах|очк\w*)?(?![а-яё])", low))
+            and not any(w in low for w in ("оформ", "заказ", "выпуст", "закрой", "заблок", "сравн"))
+        ),
+        _read("list_cards"),
+    ),
     Rule(
         "balances",
         lambda low: (
@@ -519,7 +570,7 @@ RULES: list[Rule] = [
                     "осталось",
                 )
             )
-            or ("сколько" in low and "денег" in low)
+            or (("сколько" in low or "скок" in low or "скольк" in low) and "денег" in low)
             or ("сколько" in low and "на счет" in low)
         ),
         _balances,
@@ -542,6 +593,8 @@ RULES: list[Rule] = [
             "выручк",
             "мои доходы",
             "сколько получил",
+            "платежи",
+            "последние платеж",
         ),
         _transactions,
     ),

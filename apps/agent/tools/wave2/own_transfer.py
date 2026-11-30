@@ -12,7 +12,7 @@ from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
     amount_of,
-    bad_input,
+    ask_amount,
     bank_error_result,
     clarify,
     create_document_once,
@@ -50,7 +50,7 @@ async def create_own_transfer(ctx: OpContext, args: OwnTransferInput) -> OpResul
     if isinstance(amount, OpResult):
         return amount
     if amount is None:
-        return bad_input("amount", "required")
+        return ask_amount("create_own_transfer", "question_own")
     src = await pick_account(ctx, args.from_account_id, Currency.BYN, "create_own_transfer", result)
     if isinstance(src, OpResult):
         return src

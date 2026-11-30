@@ -12,6 +12,7 @@ from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
     amount_of,
+    ask_amount,
     bad_input,
     bank_error_result,
     clarify,
@@ -56,7 +57,7 @@ async def create_deposit_order(ctx: OpContext, args: DepositOrderInput) -> OpRes
     if isinstance(amount, OpResult):
         return amount
     if amount is None:
-        return bad_input("amount", "required")
+        return ask_amount("create_deposit_order", "question_deposit")
     acc = await pick_account(ctx, args.from_account_id, Currency.BYN, "create_deposit_order", result)
     if isinstance(acc, OpResult):
         return acc
