@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
-from apps.agent.core.references import spoken
+from apps.agent.core.references import ordinal, spoken
 
 _CANCEL = (
     r"отмен\w*|атмен\w*|атмян\w*|адмян\w*|адмен\w*|аннулир\w*|анулир\w*|удал(?:и|ите|ить|яй|яйте)|убер(?:и|ите)|убирай(?:те)?|убрать|сотр(?:и|ите)|стереть|выкин\w*|скасу\w*|скасав\w*|"
@@ -281,6 +281,11 @@ def answers(text: str) -> bool:
     several = many(low) or rest(low) or EXCEPT_RE.search(low) or len(re.findall(r"(?<![\d.,])\d{2,10}(?![.,]?\d)", low)) > 1
     if re.fullmatch(r"\s*(?:(?:№|no|номер|документ\w*|черновик\w*|платеж\w*)\s*)*\d{2,10}[\s.!]*", low):
         return True  # один номер: сверяет операция — целиком, а не «похожий из списка»
+    got = ordinal(low)
+    if got is not None:
+        others = re.findall(r"[а-я]{5,}", low[: got[1]] + " " + low[got[2] :])
+        if got[0] < 0 or any(not re.fullmatch(rf"(?:{_FILLER}|{DOC_WORDS}|{_CANCEL}|вариант\w*|пункт\w*)", w) for w in others):
+            return True  # «первую, техноинструмент», «последний»: порядковое и имя сверяет операция
     listed = len(parts(low)) > 1 and joined(low) and len(low.split()) <= 10
     return bool(several) or listed or without_taken_back(low).strip() != low.strip()
 

@@ -164,6 +164,8 @@ class _Pick:
             if len(rows) > 1 and any(hits):
                 return self._ask([d for h in hits for d in h], "several")
         named = await self._named(low)
+        if not named.sets and view.resolved.get("cancel_words"):
+            return self._ask(self.pool, "several") if self.pool else None  # ответ ничего не назвал: догадок нет
         if not named.sets:
             if named.kind_missing:
                 return self._ask(self.pool, "other_kind") if self.pool else None
@@ -275,6 +277,8 @@ class _Pick:
         if got is None or len(self.pool) < 2 or re.search(r"(?:перв|втор|трет)\w*\s+раз", low):
             return None
         n = got[0]
+        if n < 0 and self.ctx.session.resolved.get("cancel_words"):
+            return None  # «последний» в ответ на список — последний в нём или самый новый? не угадываем
         if n == -1:
             return [self.pool[0]]  # «последний» — тот, что подготовили последним
         if n == -2:
