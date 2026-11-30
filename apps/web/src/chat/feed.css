@@ -494,14 +494,26 @@
 
 /* ---------- компьютер: слова на полях справа, лист слева ---------- */
 @media (min-width: 1024px) {
-  .app4 .home4:not([data-empty="true"]) .assistant__scroll > .conv,
-  .app4 .home4:not([data-empty="true"]) .assistant__composer > .conv {
+  /* края листа и поле — те же, что на главной и в разделах: лист слева, слова и поле помощника на полях справа */
+  .app4 .home4:not([data-empty="true"]) .assistant__scroll { scrollbar-gutter: auto; }
+  .app4 .home4:not([data-empty="true"]) .assistant__scroll > .conv {
     width: 100%;
-    max-width: 1184px;
-    margin-inline: auto;
-    padding-inline: 24px;
+    max-width: none;
+    margin: 0;
+    padding: 0 var(--d7-r) calc(var(--d7-bottom) + 98px) var(--d7-l); /* 98 — поле и просвет над ним: последние слова под поле не уходят */
     box-sizing: border-box;
   }
+  .app4:has(.home4:not([data-empty="true"])) .app4__main { position: relative; }
+  .app4 .home4:not([data-empty="true"]) .assistant__composer {
+    position: absolute;
+    z-index: 2;
+    right: calc(var(--d7-r) + max(0px, (100% - var(--d7-l) - var(--d7-r) - var(--d7-a) - var(--d7-gap) - var(--d7-b)) / 2));
+    bottom: 0;
+    box-sizing: border-box;
+    width: var(--d7-b);
+    padding: 12px 0 var(--d7-bottom);
+  }
+  .app4 .home4:not([data-empty="true"]) .assistant__composer > .conv { width: 100%; max-width: none; margin: 0; padding: 0; }
   .app4 .home4 .assistant__scroll .turn { padding-bottom: 32px; }
   .app4 .turn + .turn { padding-top: 24px; }
   .app4 .turn .turn__ask,
@@ -513,9 +525,9 @@
   /* лист в первом столбце, слова — во втором: обёртки прозрачны для сетки */
   .app4 .turn.p7-turn[data-sheet] {
     display: grid;
-    grid-template-columns: minmax(0, 600px) minmax(300px, 480px);
+    grid-template-columns: minmax(0, var(--d7-a)) minmax(var(--d7-b0), var(--d7-b));
     grid-template-rows: repeat(8, auto) 1fr;
-    column-gap: 56px;
+    column-gap: var(--d7-gap);
     justify-content: center;
     align-items: start;
   }
@@ -527,8 +539,8 @@
   /* слова без листа стоят в первом столбце на той же сетке: лента не скачет */
   .app4 .turn.p7-turn:not([data-sheet]) {
     display: grid;
-    grid-template-columns: minmax(0, 640px) minmax(260px, 440px);
-    column-gap: 56px;
+    grid-template-columns: minmax(0, var(--d7-a)) minmax(var(--d7-b0), var(--d7-b));
+    column-gap: var(--d7-gap);
     justify-content: center;
     align-items: start;
   }
@@ -538,10 +550,6 @@
   .app4 .turn[data-sheet] > .replies { justify-content: flex-start; }
   .app4 .turn .replies { margin-inline: 0; padding: 0; flex-wrap: wrap; justify-content: flex-start; overflow: visible; gap: 8px; }
   .app4 .turn[data-past="true"] .past[data-folded] .past__row { width: 100%; }
-}
-@media (min-width: 1024px) and (max-width: 1360px) {
-  .app4 .turn.p7-turn[data-sheet],
-  .app4 .turn.p7-turn:not([data-sheet]) { grid-template-columns: minmax(0, 560px) minmax(260px, 400px); column-gap: 40px; }
 }
 
 /* лист без подписи и главного числа начинается сразу с первой строки */

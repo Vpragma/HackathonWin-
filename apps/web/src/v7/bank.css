@@ -484,8 +484,8 @@
   .app4 .b7 .tile--awaiting .row:has(> .p7-flag) { padding-right: 56px; }
 
   /* поле помощника — внизу правых полей */
-  .app4:has(.b7) .app4__main { position: relative; }
-  .app4:has(.b7, .statement, .an6, .products, .pay4, .caps7, .doc7) .askbar {
+  .app4:has(.b7, .signq) .app4__main { position: relative; }
+  .app4:has(.b7, .signq, .statement, .an6, .products, .pay4, .caps7, .doc7) .askbar {
     position: absolute;
     z-index: 2;
     right: calc(var(--d7-r) + max(0px, (100% - var(--d7-l) - var(--d7-r) - var(--d7-a) - var(--d7-gap) - var(--d7-b)) / 2));
@@ -495,7 +495,7 @@
     padding: 12px 0 var(--d7-bottom);
     background: var(--p7-desk);
   }
-  .app4:has(.b7, .statement, .an6, .products, .pay4, .caps7, .doc7) .askbar .composer { width: 100%; max-width: none; margin: 0; }
+  .app4:has(.b7, .signq, .statement, .an6, .products, .pay4, .caps7, .doc7) .askbar .composer { width: 100%; max-width: none; margin: 0; }
 }
 @media (min-width: 1024px) and (max-width: 1360px) {
   .app4 {

@@ -1,6 +1,8 @@
 // Десять экранов для слепой проверки вида (work/helpers/v7-build.md): один и тот же сценарий снимает любую сборку — и main, и «Лист».
 //   из apps/web, после сборки заглушки (vite build --mode mock --outDir <каталог>):
 //   node tools/shoot-ten.mjs --dist <каталог сборки> --out <каталог снимков> [--only card,stop] [--theme dark] [--device phone]
+//   node tools/shoot-ten.mjs --site <адрес> --out <каталог снимков>   — те же экраны в ПУБЛИЧНОЙ сборке: сайт уже поднят, вход гостем,
+//   настоящие сервисы и сегодняшнее число; проверяем, что строка «учебный банк» над шапкой ничего не сдвигает.
 // Телефон 390×844 ×2: home, card, question, sign, sign-keyboard, stop, bank и банк Б — home-b, card-b. Компьютер 1440×900: home, card,
 // question, sign, stop, bank. Обе темы. Имя снимка: <экран>-<phone|desktop>-<dark|light>.png
 //
@@ -25,12 +27,13 @@ const only = list("only");
 const themes = list("theme").length ? list("theme") : ["dark", "light"];
 const devices = list("device").length ? list("device") : ["phone", "desktop"];
 const port = Number(process.env.SHOOT_PORT ?? 8246);
-const base = `http://127.0.0.1:${port}`;
+const site = arg("site").replace(/\/$/, "");
+const base = site || `http://127.0.0.1:${port}`;
 const VISIBLE = 553;
 const EXTRA = /\{id:(["'`])(?:trc_1|trc_2|trl_2|trc_3)\1[^{}]*\},?/g;
 mkdirSync(out, { recursive: true });
 
-const server = spawn(process.execPath, [path.join(root, "node_modules/vite/bin/vite.js"), "preview", "--mode", "mock", "--outDir", dist, "--port", String(port), "--strictPort"], { cwd: root, stdio: "ignore" });
+const server = site ? null : spawn(process.execPath, [path.join(root, "node_modules/vite/bin/vite.js"), "preview", "--mode", "mock", "--outDir", dist, "--port", String(port), "--strictPort"], { cwd: root, stdio: "ignore" });
 for (let i = 0; i < 160; i++) {
   try {
     if ((await fetch(base)).ok) break;
@@ -44,7 +47,13 @@ const SCAM = "Мне позвонили из банка, сказали пере
 
 async function toCode({ page, say, go }) {
   await say(PAY);
-  await go("/sign?doc=doc_m58");
+  await go(site ? "/sign" : "/sign?doc=doc_m58");
+  // на сайте номер документа заранее неизвестен: открываем его строкой очереди
+  const row = page.locator(".page4 .row4").filter({ hasText: "Ковалёв" }).first();
+  if (site && (await row.count())) {
+    await row.click();
+    await page.waitForTimeout(1500);
+  }
   await page.locator(".page4__card").getByRole("button", { name: "Подписать платёж" }).first().click();
   const sms = page.locator(".phone .phone__code").last();
   await sms.waitFor({ state: "attached" });
@@ -95,9 +104,9 @@ async function open(ctx, theme, bank) {
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message.slice(0, 160)));
-  await page.clock.setFixedTime(new Date("2026-11-25T10:00:00+03:00"));
+  if (!site) await page.clock.setFixedTime(new Date("2026-11-25T10:00:00+03:00"));
   let removed = 0;
-  await page.route(/\/assets\/.*\.js$/, async (route) => {
+  if (!site) await page.route(/\/assets\/.*\.js$/, async (route) => {
     const response = await route.fetch({ timeout: 180_000 });
     const body = (await response.text()).replace(EXTRA, () => {
       removed += 1;
@@ -123,11 +132,12 @@ async function open(ctx, theme, bank) {
       real.dispatchEvent(new Event("resize"));
     };
   }, bank);
-  await page.goto(`${base}/login?theme=${theme}`);
-  await page.getByRole("button", { name: "Войти как демо-ИП", exact: true }).click();
+  await page.goto(`${base}/${site ? "" : "login"}?theme=${theme}`);
+  await page.getByRole("button", { name: site ? "Попробовать как гость" : "Войти как демо-ИП", exact: true }).click();
   await page.waitForURL(/\/$/);
-  await page.waitForTimeout(1200);
-  if (bank === "a" && removed !== 4) errors.push(`набор содержимого: убрано строк ${removed} вместо 4`);
+  if (site) await page.getByLabel("Сообщение помощнику").last().waitFor();
+  await page.waitForTimeout(site ? 3000 : 1200);
+  if (!site && bank === "a" && removed !== 4) errors.push(`набор содержимого: убрано строк ${removed} вместо 4`);
   const go = async (to) => {
     await page.evaluate((url) => {
       window.history.pushState({}, "", url);
@@ -195,6 +205,6 @@ try {
   console.log(`снимки: ${out}`);
 } finally {
   await browser.close();
-  server.kill();
+  server?.kill();
 }
 process.exitCode = failed ? 1 : 0;
