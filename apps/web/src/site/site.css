@@ -137,3 +137,13 @@ button.login__staff {
   font: inherit;
   cursor: pointer;
 }
+
+.login__closed {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised, var(--color-bg));
+  color: var(--color-text);
+  font-weight: var(--weight-medium, 500);
+  text-align: center;
+}

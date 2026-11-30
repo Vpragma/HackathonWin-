@@ -1,3 +1,4 @@
+import type { GuestEntry } from "./api";
 import { useMemo, useState } from "react";
 import { TwoBanksLink } from "../twobanks/AdminLink";
 import { History } from "./Control";
@@ -298,6 +299,42 @@ export function SecuritySection() {
 }
 
 // --- клиенты --------------------------------------------------------------------------------------------------------------
+/** Вход гостей сайта: одна кнопка на оба банка. Дома гостей нет — нет и панели. */
+function GuestEntryPanel({ allowed }: { allowed: boolean }) {
+  const desk = useDesk();
+  const state = useLoad(() => desk.api.guestEntry().catch(() => null), [], 10000);
+  const action = useAction();
+  const now = state.data;
+  if (!now) return null;
+  const flip = () =>
+    void action.run(
+      () => desk.api.setGuestEntry(!now.open),
+      (result) => {
+        const r = result as GuestEntry;
+        state.reload();
+        return at(r.open ? "clients.entry_opened" : "clients.entry_closed", { n: num(r.out ?? 0) });
+      },
+    );
+  return (
+    <>
+      <Notes error={action.error} note={action.note} />
+      <Panel>
+        <div className="adm-entry" data-open={now.open ? "true" : "false"}>
+          <div>
+            <p className="adm-ops__title">{at("clients.entry_title")}</p>
+            <p className="adm-muted">{at(now.open ? "clients.entry_on" : "clients.entry_off", { n: num(now.count), limit: num(now.limit) })}</p>
+          </div>
+          {allowed ? (
+            <Button kind={now.open ? "danger" : "main"} onClick={flip} disabled={action.busy}>
+              {at(now.open ? "clients.entry_close" : "clients.entry_open")}
+            </Button>
+          ) : null}
+        </div>
+      </Panel>
+    </>
+  );
+}
+
 export function ClientsSection() {
   const desk = useDesk();
   const state = useLoad(() => desk.api.clients(), [], 10000);
@@ -311,6 +348,7 @@ export function ClientsSection() {
   return (
     <>
       <p className="adm-lead">{at("clients.lead")}</p>
+      <GuestEntryPanel allowed={allowed} />
       {any ? (
         <div className="adm-seg" role="group" aria-label={at("clients.show")}>
           {[false, true].map((g) => (

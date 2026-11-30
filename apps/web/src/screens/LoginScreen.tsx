@@ -18,6 +18,7 @@ import "../site/site.css";
 export function loginErrorText(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.message) console.warn(`Вход: ${err.code} ${err.message}`);
+    if (err.code === "GUESTS_CLOSED") return t("login.guests_closed");
     if (err.code === "GUESTS_FULL") return t("login.errors.guests_full");
     if (err.code === "GUEST_LIMIT") return t("login.errors.guest_limit");
     if (err.code === "LOGIN_FAILED") return t("login.errors.wrong_password");
@@ -158,7 +159,11 @@ export function LoginScreen() {
 
         {site.public ? (
           <section className="login__ways" aria-label={t("login.ways_title")}>
-            {way === "client" ? null : (
+            {way === "client" ? null : options?.guest.closed ? (
+              <p className="login__closed" role="status">
+                {t("login.guests_closed")}
+              </p>
+            ) : (
               <>
             {guest ? (
               <button type="button" className="button button--primary button--wide" aria-busy={busy === "resume"} disabled={busy !== null} onClick={() => run("resume", () => resumeGuest(bank))}>

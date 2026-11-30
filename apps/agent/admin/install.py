@@ -45,6 +45,11 @@ class Admin:
     app: FastAPI
     testing: bool = False
     gate: Gate = field(default_factory=Gate)  # пауза после неверных паролей сотрудников
+    other_banks: list[BankServicePoint] = field(default_factory=list)  # остальные банки этого запуска
+
+    @property
+    def banks(self) -> list[BankServicePoint]:
+        return [self.bank, *self.other_banks]
 
     # --- имена для пульта: в журнале только метки ----------------------------------------------------------------
     def names(self) -> dict[str, dict[str, str]]:
@@ -175,6 +180,8 @@ def _install_state(app: FastAPI, agent: AgentService, transport: httpx.AsyncBase
         exams=Exams(settings, state, agent.clock, work_dir), handoffs=HandoffStore(),
         bank=BankServicePoint(settings.bank_url, settings.service_key, transport, enabled=http_bank), app=app, testing=is_testing(),
     )  # fmt: skip
+    if http_bank and transport is None:  # второй банк живёт рядом: выключатель гостей действует в обоих
+        admin.other_banks.append(BankServicePoint(settings.bank_b_url, settings.service_key))
     if service.controls.get("model.name") != current_model(settings) and "model.name" in state.settings():
         service.rebuild_model()  # модель, выбранная в пульте, переживает перезапуск
     app.state.admin = admin

@@ -51,7 +51,7 @@ async def identify(request: Request, authorization: str | None) -> Identity | JS
     bank = svc.connector.pick()  # банк, в который вошёл человек (X-Bank); пропуск проверит этот же банк
     cache_key = token if bank == svc.connector.default_bank else f"{bank}|{token}"
     cached = svc.identities.get(cache_key)
-    if cached is not None:
+    if cached is not None and not svc.guests.recheck(cache_key, cached):
         return cached
     backoff = svc.orchestrator.read_backoff_s
     attempt = 0
@@ -62,6 +62,7 @@ async def identify(request: Request, authorization: str | None) -> Identity | JS
             break
         except BankError as err:
             if err.code is BankErrorCode.ACCESS_DENIED:
+                svc.identities.pop(cache_key, None)
                 return _error(401, AgentErrorCode.UNAUTHORIZED.value)
             if err.code is BankErrorCode.BANK_UNAVAILABLE and attempt < READ_ATTEMPTS:
                 # как и чтения в цикле помощника: три попытки, потом честное «банк не отвечает» с числом попыток
