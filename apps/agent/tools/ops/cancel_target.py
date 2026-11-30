@@ -250,9 +250,7 @@ class _Pick:
         key = "rest_one" if len(rows) == 1 else "sure_except" if self.kept else "sure"
         asked = self._ask(rows, key, count=str(len(rows)), kept="; ".join(row(d) for d in self.kept))
         for d in self.kept:
-            self.ctx.facts.text(texts.label("doc_number"), d.number, step=self.ctx.step_id, event=self.ev)
-            if d.amount is not None:
-                self.ctx.facts.money(texts.label("doc_amount"), d.amount, d.currency, step=self.ctx.step_id, event=self.ev)
+            note(self.ctx.facts, d, step=self.ctx.step_id, event=self.ev)
         assert asked.clarification is not None
         if len(rows) > 1:
             self.ctx.facts.text(texts.label("unsigned_count"), str(len(rows)), step=self.ctx.step_id, event=self.ev)
@@ -398,9 +396,7 @@ def offer(ctx: OpContext, target: Target | OpResult | None, number: str | None) 
     for d in waiting:
         if d.payee is not None:
             ctx.labeler.register_counterparty(d.payee.name, d.payee.unp, d.payee.iban)
-        ctx.facts.text(texts.label("doc_number"), d.number, step=ctx.step_id, event=ctx.gw.last_event_id)
-        if d.amount is not None:
-            ctx.facts.money(texts.label("doc_amount"), d.amount, d.currency, step=ctx.step_id, event=ctx.gw.last_event_id)
+        note(ctx.facts, d, step=ctx.step_id, event=ctx.gw.last_event_id)
     if len(waiting) == 1:
         d = waiting[0]
         question = texts.t(f"clarify.cancel.{how}_one", number=d.number, document=row(d))
@@ -443,9 +439,20 @@ def row(doc: Document) -> str:
     return " — ".join(x for x in (f"№ {doc.number}", ", ".join(x for x in what if x)) if x)
 
 
+def note(facts: Any, doc: Any, *, step: str | None, event: str | None) -> None:
+    """Числа строки списка — в журнал запроса: номер, сумма, у карты — её название с номером и лимитом."""
+    facts.text(texts.label("doc_number"), doc.number, step=step, event=event)
+    if doc.amount is not None:
+        facts.money(texts.label("doc_amount"), doc.amount, doc.currency, step=step, event=event)
+    if doc.type == "card_action" and doc.title:
+        facts.text(texts.label("card"), doc.title, step=step, event=event)
+
+
 def kind_name(doc: Any) -> str:
     """Вид документа словом: «Справка», а не «Заявка»; «Блокировка карты», а не «Действие с картой»."""
     details = getattr(doc, "details", None) or {}
+    if doc.type == "card_action" and "••" in (doc.title or ""):
+        return doc.title  # «Лимит карты •• 7302: 500,00 BYN в день» — название документа у банка: то же, что на карточке (А13)
     action = str(details.get("action") or "") if doc.type == "card_action" else ""
     if action and texts.has(f"clarify.cancel.card_{action}"):
         return texts.t(f"clarify.cancel.card_{action}")
