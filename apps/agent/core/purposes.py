@@ -42,7 +42,7 @@ _ORDER_WORD = (
 )
 _MONEY_WORD = r"(?:белорусск\w*|беларуск\w*|бел\.?|рубл\w*|руб\.?|byn|бел\.?\s*руб\w*|копе\w*|коп\.?)"
 _SUM_IN = re.compile(r"(?<![\w№/.,-])\d[\d  ]*(?:[.,]\d{1,2})?\s*(?:byn|бел\w*\s+руб\w*|руб\w*|р\.|коп\w*)(?![а-яёa-z])\.?", re.IGNORECASE)
-_EDGE = re.compile(rf"^(?:\s|[,;:—–-])*(?:{_ORDER_WORD}|{_MONEY_WORD})(?![а-яёa-z])[\s,;:—–-]*|[\s,;:—–-]+(?:{_ORDER_WORD}|{_MONEY_WORD}|и|а|но|да)[\s.,!]*$", re.IGNORECASE)
+_EDGE = re.compile(rf"^(?:\s|[,;:—–-])*(?:{_ORDER_WORD}|{_MONEY_WORD})(?![а-яёa-z])[\s,;:—–-]*|[\s,;:—–-]+(?:{_ORDER_WORD}|и|а|но|да)[\s.,!]*$|(?<!\d)[\s,;:—–-]+{_MONEY_WORD}[\s.,!]*$", re.IGNORECASE)
 _BAN_TAIL = re.compile(r"[\s,;—–-]+(?:и|а|но|да)?\s*(?:больше\s+)?не\s+(?:плати|платить|заплати|переводи|переведи|отправляй|отправь|надо|нужно|трогай|кидай|плаци)\w*(?![а-яё]).*$", re.IGNORECASE | re.DOTALL)
 _NOT_X_BUT_Y = re.compile(r"^(?P<head>(?:оплата|платеж|платёж)\s+)?(?:за\s+)?не\s+(?:за\s+)?[^,.;]{2,60}?[\s,]+а\s+(?P<y>[^.;]{2,})$", re.IGNORECASE)
 _Y_NOT_X = re.compile(r"^(?P<y>[^.;]{2,}?)[\s,]+а\s+не\s+(?:за\s+)?[^.;]{2,60}$", re.IGNORECASE)
