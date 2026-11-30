@@ -284,7 +284,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   const card = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!justSigned || !narrow) return;
-    const timer = setTimeout(() => card.current?.scrollIntoView?.({ block: "center" }), 60);
+    const timer = setTimeout(() => card.current?.scrollIntoView?.({ block: "start" }), 60);
     return () => clearTimeout(timer);
   }, [justSigned, narrow]);
 
@@ -714,6 +714,15 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
                 <dd className="iban">{formatIban(payerIban)}</dd>
               </div>
             ) : null}
+            {full && balanceAfter ? (
+              <div className="fields__row">
+                <dt>{t("sign.fields.balance_after")}</dt>
+                <dd className="num">
+                  {balanceAfter.value}
+                  {balanceAfter.unit ? ` ${balanceAfter.unit}` : ""}
+                </dd>
+              </div>
+            ) : null}
             {d.fields?.purpose ? (
               <div className="fields__row fields__row--wide" data-unsure={unsure.has("purpose") ? "true" : undefined}>
                 <dt>
@@ -869,15 +878,6 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
         {narrow && allFields ? (
           <Sheet title={t("sign.card.all_fields")} onClose={() => setAllFields(false)}>
             <div className="sheet__fields">
-              {balanceAfter ? (
-                <p className="sheet__after">
-                  {t("sign.fields.balance_after")}:{" "}
-                  <span className="num">
-                    {balanceAfter.value}
-                    {balanceAfter.unit ? ` ${balanceAfter.unit}` : ""}
-                  </span>
-                </p>
-              ) : null}
               {prepared(true)}
             </div>
           </Sheet>
