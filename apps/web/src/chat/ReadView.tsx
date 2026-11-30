@@ -49,6 +49,8 @@ export function SummaryText({
   activeFact,
   onFact,
   lead = false,
+  phrase = false,
+  rest,
   instead,
 }: {
   answer: AgentResponse;
@@ -56,6 +58,10 @@ export function SummaryText({
   onFact: (id: string | null) => void;
   /** Под карточкой подписи — только первая фраза: остальное карточка показывает сама (круг 2: «800» пять раз). */
   lead?: boolean;
+  /** Над карточкой ответа-чтения — первая фраза словами: числа целиком показывает карточка. */
+  phrase?: boolean;
+  /** Продолжение списка из раскладки: на телефоне — в том же листе, что и остальной ответ, а не строками под «Подробнее». */
+  rest?: string[];
   /** Первая фраза вместо слов ответа: над остановленным платежом — «Остановил», слова целиком — по «Подробнее». */
   instead?: string;
 }) {
@@ -97,6 +103,10 @@ export function SummaryText({
     });
 
   const whole = lines.filter((l) => l.length);
+  if (phrase) {
+    const said = spoken(whole);
+    return said.length ? <div className="answer__summary answer__phrase">{said.map((line, i) => <p key={i}>{render(line, i)}</p>)}</div> : null;
+  }
   // на телефоне длинный ответ — суть и «Подробнее» листом: до первой кнопки не больше пяти строк (запись 19:05)
   const size = whole.reduce((sum, l) => sum + l.reduce((n, p) => n + (p.text ?? "").length, 0), 0);
   const short = lead || (narrow && size > LONG);
@@ -111,6 +121,9 @@ export function SummaryText({
     cut = start.cut;
     shown = start.lines;
   }
+
+  const tail: Part[][] = narrow ? (rest ?? []).map((line) => [{ text: line }]) : [];
+  if (tail.length) cut = true;
 
   const blocksOf = (list: Part[][]) => {
   const blocks: { list: boolean; lines: Part[][] }[] = [];
@@ -127,7 +140,7 @@ export function SummaryText({
 
   const moreButton = (
     <button type="button" className="answer__more" onClick={() => setAll(true)}>
-      {t("v4.more")}
+      {t(tail.length && !lead ? "v6.show_all" : "v4.more")}
     </button>
   );
 
@@ -155,11 +168,46 @@ export function SummaryText({
       {cut && !lead ? moreButton : null}
       {narrow && all ? (
         <Sheet title={t("v4.more")} onClose={() => setAll(false)}>
-          <div className="answer__summary">{body(whole, false)}</div>
+          <div className="answer__summary">{body([...whole, ...tail], false)}</div>
         </Sheet>
       ) : null}
     </div>
   );
+}
+
+/** Служебные слова итога: сами по себе ничего не говорят — фразой над карточкой быть не могут. */
+const FILLER = new Set([tAgent("summary.answer_ready").trim()]);
+
+/** Первая фраза ответа словами: первая строка, из неё — первое предложение. Служебная фраза пропускается. */
+export function spoken(lines: Part[][]): Part[][] {
+  for (const line of lines) {
+    let rest = line;
+    while (rest.length) {
+      const { head, tail } = firstPhrase(rest);
+      const text = head.map((p) => p.text ?? "").join("").trim();
+      if (head.length && !FILLER.has(text) && !LIST_MARK.test(text)) return [head];
+      rest = tail;
+    }
+  }
+  return [];
+}
+
+/** Строка → первое предложение и остаток. Числа-факты не режутся, двоеточие предложения не кончает. */
+function firstPhrase(line: Part[]): { head: Part[]; tail: Part[] } {
+  const head: Part[] = [];
+  for (let i = 0; i < line.length; i += 1) {
+    const p = line[i];
+    const m = p.fact_id ? null : SENTENCE_END.exec(p.text ?? "");
+    if (!m) {
+      head.push(p);
+      continue;
+    }
+    const text = p.text ?? "";
+    head.push({ text: text.slice(0, m.index + 1) });
+    const left = text.slice(m.index + 1).trimStart();
+    return { head, tail: left ? [{ text: left }, ...line.slice(i + 1)] : line.slice(i + 1) };
+  }
+  return { head, tail: [] };
 }
 
 const sizeOf = (line: Part[]): number => line.reduce((n, p) => n + (p.text ?? "").length, 0);
@@ -308,7 +356,7 @@ export function ReadView({ answer, activeFact, onFact }: { answer: AgentResponse
   const few = narrow && rows.length > ROWS + 1;
 
   return (
-    <div className="read">
+    <div className="read" data-bare={view.headline_label || headline || view.period_text || assumptions ? undefined : "true"}>
       {view.headline_label ? (
         <p className="read__label">{short(view.headline_label) === view.headline_label ? view.headline_label : t("v6.available_on", { account: short(view.headline_label) })}</p>
       ) : null}

@@ -165,6 +165,16 @@
   padding: 4px 20px max(34px, env(safe-area-inset-bottom));
 }
 
+/* спросили об отмене — прежних кнопок на карточке нет: отвечают на вопрос, а не нажимают то же ещё раз */
+.sign-card[data-confirm="true"] .fraud-stop__actions,
+.sign-card[data-confirm="true"] .fraud-stop__question {
+  display: none;
+}
+
+.answer__phrase > p {
+  margin: 0 0 10px;
+}
+
 .back4 {
   display: none;
 }
@@ -227,6 +237,17 @@
   .page4:has(.code-entry) > .page4__head,
   .page4:has(.code-entry) > .rows4,
   .page4:has(.code-entry) > .held4 {
+    display: none;
+  }
+
+  /* прежние карточки и слова разговора на шаге с кодом убраны: на экране один документ */
+  .app4:has(.code-entry) .conv > .turn:not(:has(.code-entry)),
+  .app4:has(.code-entry) .conv > :not(.turn),
+  .turn:has(.code-entry) > .turn__ask,
+  .turn:has(.code-entry) .turn__who,
+  .turn:has(.code-entry) .turn__body > :not(.sign-card),
+  .turn:has(.code-entry) .replies,
+  .app4:has(.code-entry) > .mtop > .site-line {
     display: none;
   }
 
@@ -1062,6 +1083,103 @@
 
   html .tb .tb-intro__text {
     font-size: 1rem;
+  }
+
+  /* ---------- вопрос об отмене — на месте кнопок карточки: «Подписать» в это время нет ---------- */
+
+  .sign-card__sticky {
+    position: static;
+  }
+
+  .sign-card__sticky > .confirm,
+  .sign-card[data-stop-first="true"] > .confirm {
+    gap: 6px;
+    padding: 12px 0 0;
+    border-top: 1px solid var(--color-border);
+    border-radius: 0;
+    background: none;
+  }
+
+  .sign-card[data-stop-first="true"] > .confirm {
+    margin: 0 16px;
+    padding-bottom: 12px;
+  }
+
+  .confirm .sign-card__secondary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    margin-top: 8px;
+  }
+
+  .confirm .sign-card__secondary > .button {
+    width: 100%;
+    min-height: 52px;
+  }
+
+  .confirm .sign-card__secondary > .button--text {
+    min-height: 44px;
+    color: var(--color-text);
+  }
+
+  /* ---------- ответ-чтение: фраза, под ней карточка; пустой шапки у карточки нет ---------- */
+
+  .read[data-bare="true"] {
+    padding-block: 6px;
+  }
+
+  .read[data-bare="true"] .read__table tr:first-child > * {
+    border-top: 0;
+  }
+
+  .answer__more {
+    justify-self: start;
+  }
+
+  /* ---------- таблицы на 390: число не слипается с соседним ---------- */
+
+  .app4 .an6 .table {
+    font-size: 0.9375rem;
+  }
+
+  .app4 .an6 .table thead {
+    font-size: 0.875rem;
+  }
+
+  .app4 .an6 .table :is(th, td) {
+    padding: 11px 0;
+  }
+
+  .app4 .an6 .table :is(th, td) + :is(th, td) {
+    padding-left: 16px;
+  }
+
+  .app4 .an6 .table .amount-col {
+    white-space: nowrap;
+  }
+
+  .app4 .an6 .table :is(th, td):nth-child(4) {
+    display: none;
+  }
+
+  .products .table-scroll > .table {
+    font-size: 0.9375rem;
+  }
+
+  .products .table-scroll > .table :is(th, td) {
+    padding: 11px 0;
+  }
+
+  .products .table-scroll > .table :is(th, td) + :is(th, td) {
+    padding-left: 12px;
+  }
+
+  .products .table-scroll > .table :is(th, td):is(:nth-child(1), :nth-child(4), :nth-child(5)) {
+    display: none;
+  }
+
+  .products .table-scroll > .table :is(th, td):nth-child(2) {
+    padding-left: 0;
   }
 
   /* ---------- 9. Мелкий брак ---------- */
