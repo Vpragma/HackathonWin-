@@ -32,6 +32,20 @@ interface ChatPanelProps {
 }
 
 /**
+ * Лист выше экрана: лента прокручена так, чтобы полоса действия была видна целиком, но не дальше верха листа — число и
+ * получатель с глаз не уходят. Полоса видна и так — 0: держится начало реплики.
+ */
+export function stripTop(feed: HTMLElement, turn: HTMLElement): number {
+  const strip = turn.querySelector<HTMLElement>(".sign-card .p7-strip, .sign-card .button--sign");
+  const sheet = strip?.closest<HTMLElement>(".sign-card");
+  if (!strip || !sheet) return 0;
+  const view = feed.getBoundingClientRect();
+  const at = (y: number) => feed.scrollTop + y - view.top;
+  const wanted = at(strip.getBoundingClientRect().bottom) + 8 - feed.clientHeight;
+  return Math.min(wanted, at(sheet.getBoundingClientRect().top) - 8);
+}
+
+/**
  * Помощник на главном экране (docs/11, раздел 4): пока разговора нет — крупное поле «Что сделать?» с подсказками
  * по центру; есть разговор — лента ответов и поле ввода, закреплённое внизу.
  * Подписать можно только в карточке подписи — кнопкой и кодом; текст в чате ничего не подписывает.
@@ -96,7 +110,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
         return;
       }
       const top = el.scrollTop + lastTurn.getBoundingClientRect().top - el.getBoundingClientRect().top - 16;
-      el.scrollTop = Math.min(bottom, Math.max(0, top));
+      el.scrollTop = Math.min(bottom, Math.max(0, top, stripTop(el, lastTurn)));
     });
     const HAND = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
     for (const name of HAND) el.addEventListener(name, onHand, { passive: true });

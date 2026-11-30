@@ -567,3 +567,21 @@ test("на компьютере правые поля не уходят под �
     expect(sheet.x + sheet.width, `${width}: лист`).toBeLessThan(field.x);
   }
 });
+
+test("главная на компьютере: на полях справа между словами и полем ввода нет дыры; ничего не заходит на поле", async ({ page, baseURL }, info) => {
+  test.skip(info.project.name.includes("mobile"), "поля справа — на компьютере");
+  await login(page, baseURL);
+  for (const [width, height] of [[1366, 640], [1280, 800], [1440, 900], [1920, 1080]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(400);
+    const at = await page.evaluate(() => {
+      const r = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(sel)).filter((el) => el.checkVisibility()).map((el) => el.getBoundingClientRect());
+      const bottom = Math.max(...r(".p7-hello .p7-line, .p7-moves li").map((x) => x.bottom));
+      return { bottom, chips: r(".assistant__examples")[0].top, field: r(".composer__box").at(-1)!.bottom, go: r(".ph__go")[0].bottom };
+    });
+    expect(at.bottom, `${width}×${height}: слова не под подсказками`).toBeLessThanOrEqual(at.chips + 1);
+    expect(at.chips - at.bottom, `${width}×${height}: дыра`).toBeLessThanOrEqual(height * 0.2);
+    expect(at.field, `${width}×${height}: поле в окне`).toBeLessThanOrEqual(height);
+    expect(at.go, `${width}×${height}: кнопка листа в окне`).toBeLessThanOrEqual(height);
+  }
+});
