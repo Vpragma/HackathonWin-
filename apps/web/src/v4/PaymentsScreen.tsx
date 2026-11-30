@@ -70,7 +70,7 @@ export function PaymentsScreen() {
         </div>
       ) : null}
 
-      <section className="tile4" aria-labelledby="pay4-recent">
+      <section className="tile4 p7-scope" aria-labelledby="pay4-recent">
         <header className="tile4__head">
           <h2 className="tile4__title" id="pay4-recent">
             {t("v4.pay.recent_title")}

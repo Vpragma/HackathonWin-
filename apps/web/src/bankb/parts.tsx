@@ -4,14 +4,17 @@ import { overdraftLimit, type Overdraft } from "../bankCaps";
 import type { AccountWithBalance } from "../components/AccountsPanel";
 import { BankText } from "../components/BankText";
 import { Icon } from "../components/Icon";
-import { dayLabel } from "../components/TxList";
+import { dayLabel, dayOf } from "../components/TxList";
 import type { Transaction } from "../contracts/bank";
+import { formatDate } from "../format/date";
 import { formatIban } from "../format/iban";
 import { formatMoney } from "../format/money";
 import { HeroMoney } from "../home/Widgets";
 import { t } from "../texts";
+import { todayIso } from "../money/num";
 import { BackToBank } from "../v4/BackToBank";
-import { BramaMark } from "./BramaMark";
+import { balanceByDay, MoneyNet } from "../v7/MoneyPicture";
+import { PaperHead } from "../v7/Paper";
 import { byDays, percent } from "./days";
 
 /** Страница раздела: имя раздела и место справа от него — одна ширина на все страницы банка. */
@@ -32,7 +35,7 @@ export function Page({ title, aside, children }: { title: string; aside?: ReactN
 export function Block({ title, to, more, children, aside, className = "" }: { title: string; to?: string; more?: string; children: ReactNode; aside?: ReactNode; className?: string }) {
   const id = useId();
   return (
-    <section className={`bb-block ${className}`.trim()} aria-labelledby={id}>
+    <section className={`bb-block p7-scope ${className}`.trim()} aria-labelledby={id}>
       <header className="bb-block__head">
         <h2 className="bb-block__title" id={id}>
           {title}
@@ -68,21 +71,12 @@ export function OverdraftBar({ used, limit, currency }: { used: string | null; l
  * Карточка счёта второго банка (договор, раздел 3): «Остаток», полоса овердрафта и крупно «Доступно». Медная — это
  * единственное место, кроме знака, где у банка свой цвет.
  */
-export function AccountCard({ item, overdraft }: { item: AccountWithBalance; overdraft: Overdraft | null }) {
+export function AccountCard({ item, overdraft, items = [] }: { item: AccountWithBalance; overdraft: Overdraft | null; items?: Transaction[] }) {
   const { account, balance } = item;
   const limit = overdraft?.limit ?? overdraftLimit(balance);
   return (
-    <section className="bb-account" aria-label={account.title}>
-      <span className="bb-account__gate" aria-hidden="true" />
-      <header className="bb-account__head">
-        <BramaMark size={40} />
-        <div className="bb-account__who">
-          <p className="bb-account__title">
-            <BankText value={account.title} />
-          </p>
-          <p className="bb-account__iban iban">{formatIban(account.iban)}</p>
-        </div>
-      </header>
+    <section className="bb-account p7" aria-label={account.title}>
+      <PaperHead as="p" title={account.title} note={<span className="iban">{formatIban(account.iban)}</span>} seed={account.iban} />
       {balance ? (
         <div className="bb-account__sums">
           <dl className="bb-account__main">
@@ -97,9 +91,19 @@ export function AccountCard({ item, overdraft }: { item: AccountWithBalance; ove
           </dl>
         </div>
       ) : null}
+      <Picture item={item} items={items} />
       {limit ? <OverdraftBar used={overdraft?.used ?? null} limit={limit} currency={balance?.currency ?? "BYN"} /> : null}
     </section>
   );
+}
+
+/** Живая картина: остаток по дням тех операций, что на экране. Без операций — без картины. */
+function Picture({ item, items }: { item: AccountWithBalance; items: Transaction[] }) {
+  const own = items.filter((x) => x.account_id === item.account.id);
+  const from = own.map((x) => dayOf(x.booked_at)).sort()[0];
+  if (!item.balance || own.length < 2 || !from) return null;
+  const to = todayIso();
+  return <MoneyNet days={balanceByDay(item.balance.balance, own, from, to)} items={own} label={t("v7.bank.picture", { from: formatDate(from), to: formatDate(to) })} left={formatDate(from)} right={t("v7.bank.today")} />;
 }
 
 const weekday = new Intl.DateTimeFormat("ru-RU", { timeZone: "UTC", weekday: "long" });
