@@ -173,7 +173,7 @@ async def _repeated(ctx: OpContext, cp: Counterparty, acc: Account, amount: Deci
     out: list[Check] = []
     try:
         active, ev = await ctx.gw.tracked("list_schedules", status="active")
-    except BankError:
+    except (BankError, AttributeError):  # банк без списка расписаний: сравнить не с чем
         active, ev = [], None
     same = next((s for s in active if s.counterparty_id == cp.id and s.amount == amount), None)
     if same is not None:
