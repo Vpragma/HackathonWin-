@@ -205,6 +205,7 @@
 .leaf .code-cells { display: block; position: relative; }
 .leaf .code-cells__input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; font-size: 34px; color: transparent; caret-color: transparent; background: none; cursor: text; }
 .leaf .code-cells__row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 7px; }
+.leaf .code-entry { scroll-margin-bottom: 8px; }
 .leaf .code-cells__cell { height: 56px; border-bottom: 2px solid var(--p7-text); font: 500 34px/52px var(--font-sans); text-align: center; color: var(--p7-ink); }
 .leaf .code-cells__cell:nth-child(4) { margin-left: 8px; }
 .leaf .code-cells__cell[data-next] { border-color: var(--p7-ink); box-shadow: 0 2px 0 var(--p7-ink); }
@@ -348,8 +349,8 @@
 }
 
 /* «стоп» — последний ответ в разговоре: красный весь стол, а не карточка в ленте */
-.app4:has(.conv > .turn:last-of-type .sign-card[data-stop-first]),
-.app4:has(.page4__card .sign-card[data-stop-first]) {
+:root[data-theme]:has(.conv > .turn:last-of-type .sign-card[data-stop-first]),
+:root[data-theme]:has(.page4__card .sign-card[data-stop-first]) {
   --p7-desk: var(--p7-red);
   --p7-on: var(--p7-on-ink);
   --p7-on2: var(--p7-pale);
@@ -357,15 +358,6 @@
   --p7-desk-rule: color-mix(in srgb, var(--p7-red) 60%, var(--p7-pale));
   --p7-ink-on-desk: color-mix(in srgb, var(--p7-red) 62%, var(--p7-text));
   --p7-accent-text: var(--p7-on-ink);
-  --color-text: var(--p7-on-ink);
-  --color-text-muted: var(--p7-pale);
-  --color-text-subtle: var(--p7-pale);
-  --color-link: var(--p7-on-ink);
-  --color-accent-text: var(--p7-on-ink);
-  --color-border: var(--p7-desk-rule);
-  --color-field: var(--p7-field);
-  --color-surface: var(--p7-field);
-  background: var(--p7-red);
 }
 
 /* окно «телефон»: другая вещь — другой лист; в потоке, ничего не закрывает */
@@ -411,8 +403,9 @@
     .fraud-stop:not([data-acknowledged]) { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); grid-template-rows: auto auto 1fr auto; gap: 0 36px; align-items: start; }
     .fraud-stop .fraud-stop__say { grid-column: 2; grid-row: 1; }
     .fraud-stop .fraud-stop__order { font-size: 76px; }
-    .fraud-stop .fraud-stop__paper { grid-column: 1; grid-row: 1 / span 3; align-self: stretch; justify-content: space-between; }
-    .fraud-stop .fraud-stop__paper .p7-stop { flex-direction: column; align-items: center; align-self: stretch; gap: 2px; margin: 24px 20px 28px; padding: 10px 8px 12px; transform: rotate(-4deg); transform-origin: 50% 50%; }
+    .fraud-stop .fraud-stop__paper { grid-column: 1; grid-row: 1 / span 3; align-self: stretch; }
+    .fraud-stop .fraud-stop__paper .p7-stop { flex-direction: column; align-items: center; align-self: stretch; gap: 2px; margin: auto 24px 32px; padding: 10px 8px 12px; transform: rotate(-4deg); transform-origin: 50% 50%; }
+    .fraud-stop .fraud-stop__paper .p7-stop b { font-size: 25px; }
     .fraud-stop .fraud-stop__actions { grid-column: 2; grid-row: 2; }
     .fraud-stop .fraud-stop__question { grid-column: 2; grid-row: 2; padding: 0; }
     .fraud-stop .fraud-stop__more { grid-column: 2; grid-row: 4; padding: 0; }

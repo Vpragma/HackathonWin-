@@ -286,7 +286,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   useEffect(() => {
     if (!coding) return;
     codeInput.current?.focus({ preventScroll: true });
-    const show = () => codeForm.current?.scrollIntoView?.({ block: narrow ? "center" : "nearest" });
+    const show = () => codeForm.current?.scrollIntoView?.({ block: narrow ? "end" : "nearest" });
     const timer = setTimeout(show, 60);
     // пришло окно SMS или открылась клавиатура — место под карточкой изменилось: код остаётся на виду
     const frame = codeForm.current?.closest(".app4__main");
