@@ -494,6 +494,21 @@ def load(name: str) -> list[dict[str, Any]]:
     return list(rows.values())
 
 
+def forget_opinions(name: str, replayed: list[dict[str, Any]]) -> int:
+    """Клетку переиграли — мнение судьи здравого смысла было о прежнем разговоре: убираем, он рассудит новый."""
+    path = REPORTS / f"coverage-{name}-sense.jsonl"
+    if not path.exists() or not replayed:
+        return 0
+    from evals.coverage import sense
+
+    # ключ мнения — клетка, клиент и номер разговора; клиент у переигранной клетки может быть и другим
+    again = {sense.key_of({"cell": r["cell"], "client": c, "variant": r.get("variant")}) for r in replayed for c in ("main", "coffee", "cargo", "second", "guest", "vet")}
+    rows = sense.read_jsonl(path)
+    kept = [r for r in rows if str(r.get("key")) not in again]
+    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept), encoding="utf-8", newline="\n")
+    return len(rows) - len(kept)
+
+
 def red_cells(name: str) -> list[str]:
     from evals.coverage.grid import RED
 
@@ -578,6 +593,7 @@ def main(argv: list[str] | None = None) -> int:
     started = datetime.now().astimezone()
     share = (Decimal(args.max_usd) / max(1, args.workers)).quantize(Decimal("0.01"))
     counts: dict[str, int] = {}
+    played: list[dict[str, Any]] = []
     print(f"клеток к игре: {len(jobs)} (правила)" if args.stub else f"клеток к игре: {len(jobs)} (модель {MODEL}, потолок {args.max_usd} USD)", flush=True)
     with ProcessPoolExecutor(max_workers=args.workers, initializer=_init, initargs=(str(share),)) as pool, path.open("a", encoding="utf-8") as out:
         futures = {pool.submit(_job, (j, args.stub)): j for j in jobs}
@@ -590,10 +606,12 @@ def main(argv: list[str] | None = None) -> int:
             out.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
             out.flush()
             counts[rec["outcome"]] = counts.get(rec["outcome"], 0) + 1
+            played.append({"cell": rec["cell"], "variant": rec.get("variant")})
             if n % 50 == 0 or n == len(jobs):
                 minutes = (datetime.now().astimezone() - started).total_seconds() / 60
                 tail = ", ".join(f"{grid.OUTCOMES.get(k, k)} {v}" for k, v in sorted(counts.items()))
                 print(f"[{n}/{len(jobs)}] {minutes:.1f} мин: {tail}", flush=True)
+    forget_opinions(args.round, played)
     if not args.no_report:
         print(report.write(args.round, older=tuple(args.older)))
     return 0

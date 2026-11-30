@@ -460,3 +460,32 @@ def test_round_is_written_as_it_goes_and_can_be_continued(tmp_path: Path, monkey
     assert run.red_cells("t0") == [] and len(run.load("t0")) == 4
     with pytest.raises(SystemExit):
         run.main(["--round", "t1"])  # с моделью — только с HW_LIVE_LLM=1
+
+
+def test_opinion_of_the_sense_judge_paints_only_clean_cells(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """«Нет» отдельной модели делает чистую клетку ответом не по делу; красное кода красным и остаётся."""
+    from evals.coverage import sense
+
+    monkeypatch.setattr(run, "REPORTS", tmp_path)
+    rows = [rec("feelings:none:a", "passed"), rec("jokes:none:a", "passed"), rec("whole:create_payment_draft:a", "money")]
+    (tmp_path / "coverage-t.jsonl").write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows), encoding="utf-8")
+    verdicts = [("нет", "таблица без слов"), ("да", ""), ("да", "")]
+    lines = [json.dumps({"key": sense.key_of(r), "verdict": v, "why": why}, ensure_ascii=False) for r, (v, why) in zip(rows, verdicts, strict=True)]
+    (tmp_path / "coverage-t-sense.jsonl").write_text("\n".join(lines), encoding="utf-8")
+    report.write("t", work=tmp_path)
+    text = (tmp_path / "COVERAGE.md").read_text(encoding="utf-8")
+    assert "ответ не по делу — 1" in text and "здравый смысл: таблица без слов" in text
+    assert "сумма или получатель — 1" in text and "«да» — 2" in text and "«нет» — 1" in text
+
+
+def test_replayed_cell_forgets_the_opinion_about_its_old_talk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from evals.coverage import sense
+
+    monkeypatch.setattr(run, "REPORTS", tmp_path)
+    rows = [rec("feelings:none:a", "passed"), rec("jokes:none:a", "passed")]
+    lines = [json.dumps({"key": sense.key_of(r), "verdict": "нет", "why": "x"}, ensure_ascii=False) for r in rows]
+    (tmp_path / "coverage-t-sense.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert run.forget_opinions("t", [{"cell": "feelings:none:a", "variant": 0}]) == 1
+    left = sense.opinions_of(tmp_path / "coverage-t-sense.jsonl")
+    assert list(left) == [sense.key_of(rows[1])]
+    assert run.forget_opinions("no-such-round", rows) == 0
