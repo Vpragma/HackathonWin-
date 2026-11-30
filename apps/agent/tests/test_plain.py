@@ -275,6 +275,19 @@ def test_light_sum_replaces_the_fresh_card(stand: Stand) -> None:
     assert "Савицкий Олег" in second.text
 
 
+@pytest.mark.parametrize(("first", "second", "amount"), [
+    ("заплати", "ковалёву 300 за аренду", "300"),
+    ("заплати Савицкому", "Олегу сотку за доставку", "100"),
+    ("заплати Савицкому 70 рублей за доставку", "Олегу", "70"),
+])  # fmt: skip
+def test_sum_said_with_the_payee_is_not_asked_again(stand: Stand, first: str, second: str, amount: str) -> None:
+    """Ответ на «кому платим?» вместе с суммой и назначением: снова не спрашиваем."""
+    asked = stand.say("a", first)
+    assert asked.kind == "clarification"
+    done = stand.say("a", second, session=asked.body["session_id"])
+    assert done.doc is not None and D(str(done.doc["amount"])) == D(amount)
+
+
 def test_money_to_myself_asks_the_sum(stand: Stand) -> None:
     first = stand.say("a", "скинь мне денег")
     assert first.kind == "clarification" and "Сколько" in first.text

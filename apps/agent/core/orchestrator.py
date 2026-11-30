@@ -936,7 +936,9 @@ class Orchestrator:
                 operation=pending.operation,
             )
             return False
+        words = run.message
         self._apply_answer(run, pending, {k: v for k, v in option.payload.items() if k != "action"}, option.label)
+        self._rest_of_answer(run, pending, option, words)
         run.log.emit(
             "clarification",
             "user",
@@ -946,6 +948,25 @@ class Orchestrator:
         chosen = texts.t_or("assumptions.chosen", option.label, option=option.label)
         run.assumptions.append(Assumption(kind="other", text=chosen))
         return True
+
+    @staticmethod
+    def _rest_of_answer(run: Run, pending: PendingClarification, option: Option, words: str) -> None:
+        """«ковалёву 300 за аренду» в ответ на «кому платим?»: сумма и назначение названы вместе с получателем — их не
+        спрашивают снова. Сумма, названная раньше, не меняется."""
+        resolved = run.view.resolved
+        if not words or words == option.label or not option.payload.get("counterparty_id"):
+            return
+        if option.payload.get("amount") or pending.operation not in ("create_payment_draft", "find_counterparty"):
+            return
+        if not run.allowed_drafts <= {"create_payment_draft"}:
+            return
+        amounts = {a for a in intent.user_amounts(words) if a > 0}
+        before = {*intent.user_amounts(pending.root or pending.message), *intent.user_amounts(pending.message)}
+        before |= {a for _, said in pending.qa for a in intent.user_amounts(said)}
+        if not resolved.get("amount") and len(amounts) == 1 and not before:
+            resolved["amount"] = f"{amounts.pop():.2f}"
+        if not resolved.get("purpose") and (said := purposes.from_words([words], option.label)):
+            resolved["purpose"] = said
 
     @staticmethod
     async def _unglue_names(run: Run) -> None:
