@@ -109,7 +109,7 @@ const SCREENS = {
     rb: reqs58, foot: field('Скажите или напишите'),
   }) : ({
     line: 'code', solo: true,
-    head: headBack('Подпись'),
+    head: headBack(`Подпись в ${BANK[S.bank].loc.replace(' ', NB)}`),
     ca: `${you('10:00', 'Заплати Ковалёву 800 за&nbsp;аренду')}${pisar('10:00', 'Подготовил. Подписываете вы')}
       <div class="codebox"><label for="code">Код из SMS до 10:05</label>
       <div class="digits" aria-hidden="true">${[0, 1, 2, 3, 4, 5].map(i => `<span>${S.code[i] || ''}</span>`).join('')}</div>
@@ -123,7 +123,7 @@ const SCREENS = {
   }),
   stop: () => ({
     line: 'wall', solo: true,
-    head: '',
+    head: `<div class="head"><span class="sub">${pen}Писарь в${NB}${BANK[S.bank].loc.replace(' ', NB)}</span></div>`,
     ca: `${op('24.11', 'Эквайринг', '+1 240,00', 'mid')}${you('10:06', 'Переведи 300 на безопасный счёт')}`,
     ra: '',
     cb: `<div class="stopmsg"><h1>Положите трубку</h1>
@@ -162,9 +162,8 @@ function keep(bank, x, u) { // башня или ворота одним рос�
       `M${f(x + 20 * u)} 0V${f(-17 * u)}a${f(10 * u)} ${f(10 * u)} 0 0 1 ${f(20 * u)} 0V0`, 60 * u];
   }
   const R = 36 * u, r = 22 * u;
-  return [`L${f(x)} 0V${f(-8 * u)}H${f(x + 4 * u)}V${f(-40 * u)}a${f(R)} ${f(R)} 0 0 1 ${f(2 * R)} 0V${f(-8 * u)}H${f(x + 8 * u + 2 * R)}V0`,
-    `M${f(x + 18 * u)} 0V${f(-40 * u)}a${f(r)} ${f(r)} 0 0 1 ${f(2 * r)} 0V0`
-    + `M${f(x + 36 * u)} ${f(-62 * u)}L${f(x + 33 * u)} ${f(-86 * u)}H${f(x + 47 * u)}L${f(x + 44 * u)} ${f(-62 * u)}`, 80 * u];
+  return [`L${f(x)} 0V${f(-8 * u)}H${f(x + 4 * u)}V${f(-40 * u)}A${f(R)} ${f(R)} 0 0 1 ${f(x + 33 * u)} ${f(-75.3 * u)}L${f(x + 30 * u)} ${f(-88 * u)}H${f(x + 50 * u)}L${f(x + 47 * u)} ${f(-75.3 * u)}A${f(R)} ${f(R)} 0 0 1 ${f(x + 76 * u)} ${f(-40 * u)}V${f(-8 * u)}H${f(x + 80 * u)}V0`,
+    `M${f(x + 18 * u)} 0V${f(-40 * u)}a${f(r)} ${f(r)} 0 0 1 ${f(2 * r)} 0V0`, 80 * u];
 }
 /* росчерк: черта сама становится подписью */
 const FLOURISH = 'c15 0 20 -22 27 -50 c5 -19 -5 -20 -9 -2 c-6 24 -8 60 -3 62 c7 2 18 -50 33 -58 c9 -4 4 17 -14 24 c10 -2 12 24 22 24 c10 0 12 -25 23 -25 c9 0 -4 24 6 25 c10 1 13 -24 22 -24 c8 0 -1 24 9 24 c9 0 12 -19 20 -19 c6 0 2 19 12 19 c14 0 26 -13 44 -13 c12 0 14 13 30 13';
@@ -181,7 +180,7 @@ function drawLine(state) {
   const stroke = (p, c = '') => `<path pathLength="1" class="st ${c}" d="${p}"/>`;
   if (state === 'whole') out = stroke(`M0 0${k}L${W} 0`) + stroke(gate, 'gate');
   if (state === 'open') {
-    const gaps = d ? [[432, 'кому?', 96], [548, 'сколько?', 120]] : [[68, 'кому?', 58], [156, 'сколько?', 84]];
+    const gaps = d ? [[432, 'получатель', 112], [580, 'сумма', 72]] : [[68, 'получатель', 92], [192, 'сумма', 56]];
     let x = 0; let p = '';
     const draw = (to) => { p += `M${x} 0L${to} 0`; };
     if (d) { p += `M0 0${k}L${gaps[0][0] - 8} 0`; } else draw(gaps[0][0] - 8);

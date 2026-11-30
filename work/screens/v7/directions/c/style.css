@@ -167,7 +167,7 @@ time { font: 500 16px/22px FC; color: var(--ink2); font-variant-numeric: tabular
 .keys i.none { visibility: hidden; }
 :root[data-kb="1"] .scr { --h: 196px; }
 :root[data-kb="1"] .say { display: none; }
-:root[data-kb="1"] .why, :root[data-kb="1"] .pairs { display: none; }
+:root[data-kb="1"] .pairs { display: none; }
 :root[data-kb="1"] .below { bottom: 291px; }
 :root[data-kb="1"] .codebox { margin-top: 0; }
 :root[data-kb="1"] .cb { padding-bottom: 16px; }
@@ -178,11 +178,11 @@ time { font: 500 16px/22px FC; color: var(--ink2); font-variant-numeric: tabular
 .sign .ca { overflow: visible; }
 .sign .rec:not(.after) { padding-top: 24px; }
 .bank { --h: 524px; }
-.question { --h: 540px; }
+.question { --h: 524px; }
 .stop { --h: 236px; }
 .bank .ca { padding-bottom: 8px; }
 .total { margin-top: 8px; }
-.total .hero { font-size: 80px; line-height: 76px; }
+.total .hero { font-size: 80px; line-height: 76px; margin-left: -1px; }
 .total .hero em { margin-left: 4px; }
 .bank .ca .op { min-height: 52px; }
 .inkroom { height: 84px; flex: none; }
@@ -273,3 +273,67 @@ time { font: 500 16px/22px FC; color: var(--ink2); font-variant-numeric: tabular
   .stop .ca { grid-column: 2; padding-bottom: 72px; height: 300px; }
   .month .amt { font-size: 28px; }
 }
+@media (min-width: 1100px) {
+  .home .ca .op, .question .ca .op { display: none; }
+  .home .say p.big { font: 600 40px/48px FS; letter-spacing: -.01em; max-width: 560px; }
+  .card .say p.big { max-width: 560px; }
+}
+@media (min-width: 1100px) {
+  body { font-size: 18px; line-height: 26px; }
+  time { font-size: 18px; line-height: 26px; }
+  .amt, .pairs dd { font-size: 20px; line-height: 26px; }
+  .sub, .who { font-size: 14px; line-height: 24px; }
+  .opt small { font-size: 14px; line-height: 20px; }
+  .who { line-height: 26px; }
+  .side h2, .onl { font-size: 18px; line-height: 26px; }
+  .side .task { grid-template-columns: 56px 1fr auto; }
+  .gap { font-size: 18px; }
+  .bank { --h: 548px; }
+  .bank .cb .onl { display: block; }
+  .bank .cb { padding-top: 10px; padding-bottom: 92px; }
+  .total { margin: 12px 0 0 var(--col); }
+  .sign .rec:not(.after) { padding-top: 12px; }
+  .month .amt { font-size: 28px; }
+  .stop { --h: 316px; }
+  .stopmsg h1 { font-size: 104px; line-height: 104px; margin-left: -4px; }
+  .stop .cb { padding-top: 148px; }
+  .walltext { font-size: 28px; }
+}
+/* ---- низкое окно: встроенный браузер, старые телефоны ---- */
+@media (max-height: 780px) and (max-width: 1099px) {
+  .scr { --h: 268px; }
+  .head { padding-top: 8px; min-height: 64px; }
+  .ca { padding-bottom: 12px; }
+  .say { margin-top: 8px; }
+  .far, .home .mid + .mid, .question .op, .sign .say.you, .stop .ca .op { display: none; }
+  .hero { font-size: 72px; line-height: 68px; }
+  .rec > .row > time { padding-top: 34px; }
+  .onl { padding-top: 12px; }
+  .card .pairs div:first-child { display: none; }
+  .card .pairs { margin-top: 4px; }
+  .main, .home .main { margin-top: 16px; }
+  .bank { --h: 400px; }
+  .bank .ca { padding-bottom: 4px; }
+  .bank .ca .op { min-height: 46px; }
+  .bank .cb .onl { padding-top: 8px; }
+  .bank .cb .task { min-height: 60px; }
+  .question { --h: 400px; }
+  .stop { --h: 140px; }
+  .opts { margin-top: 12px; }
+  .inkroom { height: 80px; }
+  .after + .onl { padding-top: 20px; }
+}
+@media (max-width: 374px) {
+  .total .hero { font-size: 72px; }
+  .hero em { font-size: 16px; }
+  .stopmsg h1 { font-size: 38px; }
+}
+@media (max-height: 780px) and (max-width: 1099px) {
+  .card .main { margin-top: 10px; }
+  .card { --h: 262px; }
+}
+.bal .sum { display: block; }
+.bal .sub { line-height: 20px; }
+.stop .head { min-height: 0; padding-top: 12px; }
+@media (min-width: 1100px) { .stop .head { padding-top: 0; } }
+@media (min-width: 1100px) { .card .act { display: none; } }
