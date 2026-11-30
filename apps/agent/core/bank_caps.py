@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from apps.agent import texts
-from apps.agent.core import bank_rules, intent, wishes
+from apps.agent.core import bank_rules, english, intent, wishes
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification, OpResult
 from apps.common.agent_response import Assumption, Option, ResponseView, ViewItem
@@ -65,9 +65,9 @@ TOPICS: dict[str, str] = {
     "credits": r"(?<![а-я])кредит(?!ор|ов?к)|крэдыт",
 }
 # Овердрафт к счёту: вопрос и просьба сменить лимит понятны коду целиком, модель для них не нужна.
-OVERDRAFT_RE = re.compile(r"овердрафт|оверадрафт|авердрафт|аувердрафт")
+OVERDRAFT_RE = re.compile(r"овердрафт|оверадрафт|авердрафт|аувердрафт|оввердрафт")
 OVERDRAFT_ASK_RE = re.compile(
-    r"(?:сколько|скока|кольки|какой|який|яки|остал\w*|использов\w*|доступ\w*|покажи|пакажы|есть\s+ли|что\s+(?:там\s+)?(?:с|по))"
+    r"(?:сколько|скока|кольки|какой|який|яки|информаци\w*|инфармацы\w*|узнать|даведацца|расскаж\w*|возможно|остал\w*|использов\w*|доступ\w*|покажи|пакажы|есть\s+ли|что\s+(?:там\s+)?(?:с|по))"
     r"[^.!?]{0,40}(?:овердрафт|оверадрафт|авердрафт)|(?:овердрафт|оверадрафт|авердрафт)\w*\s+(?:сколько|есть|остал\w*|доступ\w*)"
     r"|(?:уйти|уходить|выйти|пайсци)\s+в\s+минус"
 )
@@ -93,7 +93,7 @@ async def attach(orch: Orchestrator, gw: JournaledGateway, inner: Any, bank: str
 def known(run: Run) -> None:
     """Овердрафт к счёту: что просит человек, коду понятно сразу. Операции есть не в каждом банке: нет — честный ответ
     даст `stopped`, есть — вызывает код. Сумму лимита берём только из слов человека."""
-    low = intent.spoken(run.message)
+    low = english.low_of(run.message)
     if not (OVERDRAFT_RE.search(low) or OVERDRAFT_ASK_RE.search(low)) or PAY_WORDS_RE.search(low):
         return
     if "change_overdraft" in run.allowed_drafts:

@@ -31,6 +31,7 @@ COMPLETED = frozenset({"precheck_payment", "create_payment_draft"})
 NOT_IN_API = "not_in_api"  # переходник: такой точки у банка нет (adapter_kit.not_in_api) — повторять незачем
 # Чем может кончиться чтение, без которого платёж всё равно готовится: данных нет или банк их сейчас не отдал
 GONE = frozenset({BankErrorCode.BANK_UNAVAILABLE, BankErrorCode.STATUS_UNKNOWN, BankErrorCode.NOT_FOUND})
+CREATES = frozenset({"create_payment_draft", "create_document"})
 
 
 def _plain(value: Any) -> Any:
@@ -180,6 +181,7 @@ class JournaledGateway:
         self.calls: list[tuple[str, dict[str, Any]]] = calls if calls is not None else []
         self.caps: BankCapabilities | None = None  # возможности банка: ставит ход (core/bank_caps.py)
         self.filler: Any = None  # заполняет обязательные поля платежа; у прямых вызовов его нет
+        self.guard: Any = None  # второй документ о том же — только по слову человека (core/again.py)
 
     def for_step(self, step: str | None, parent_id: str | None) -> JournaledGateway:
         """Отдельный вид на тот же банк для одного шага: параллельные шаги не путают свои события."""
@@ -192,7 +194,7 @@ class JournaledGateway:
             parent_id=parent_id,
             calls=self.calls,
         )
-        view.caps, view.filler = self.caps, self.filler
+        view.caps, view.filler, view.guard = self.caps, self.filler, self.guard
         return view
 
     async def tracked(self, name: str, *args: Any, **kwargs: Any) -> tuple[Any, str | None]:
@@ -242,6 +244,9 @@ class JournaledGateway:
         holder: dict[str, str | None] | None = None,
         learn: bool = True,
     ) -> Any:
+        guard = self.guard if name in CREATES and args else None
+        if guard is not None:
+            await guard.before(name, args[0], self)
         if self.filler is not None and name in COMPLETED and args:
             args = (await self.filler.fill(name, args[0], self), *args[1:])
         params = {f"arg{i}": _plain(a) for i, a in enumerate(args)} | {k: _plain(v) for k, v in kwargs.items()}
@@ -292,6 +297,8 @@ class JournaledGateway:
             if name == "search_counterparties" and args:
                 # банк мог «уверенно» найти не того по одному общему слову — такие совпадения отбрасываем
                 result = refine_matches(str(args[0]), result)
+            if guard is not None:
+                guard.after(name, args[0], result)
             if learn:
                 learn_names(self._log.labeler, result)
             if learn and name == "search_counterparties" and result and self._log.labeler is not None and args:

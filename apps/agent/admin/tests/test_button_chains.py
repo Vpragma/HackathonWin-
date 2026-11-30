@@ -291,7 +291,7 @@ def test_give_up_and_start_again(site):
         talk = Talk(site, site.guest()["access_token"])
         for said in ("заплати ковалеву", "не знаю", "ну не знаю я"):
             talk.send(said)
-        assert [o["id"] for o in talk.last["options"]] == ["restart"]
+        assert [o["id"] for o in talk.last["options"]] == ["restart", "operator"]
         assert "Начнём заново" in (talk.send(words) if words else talk.press("restart"))["summary"]
         assert "4 870,40" in talk.send("сколько денег на счёте")["summary"].replace("\xa0", " ")
 
