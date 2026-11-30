@@ -33,7 +33,8 @@ const SHOWN_CHANGES = 12;
 /** История раздела панелью: обновляется, когда меняется шапка (новое изменение, решение второго). */
 export function SectionHistory({ section }: { section: string }) {
   const desk = useDesk();
-  const state = useLoad(() => desk.api.changes(section), [section], 8000);
+  const now = `${desk.header.stop_level}-${desk.header.pending.map((c) => c.id).join()}`;
+  const state = useLoad(() => desk.api.changes(section), [section, now], 8000);
   if (!state.data?.items.length) return null;
   return (
     <Panel title={at("common.history")}>

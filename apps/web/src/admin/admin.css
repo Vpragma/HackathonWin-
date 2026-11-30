@@ -1693,6 +1693,21 @@ label.adm-setting > span {
     flex: 1 1 100%;
   }
 
+  /* выключатель клиента — в одной строке с именем, а не под кнопками */
+  .adm-clients li {
+    position: relative;
+  }
+
+  .adm-clients li > :first-child {
+    padding-inline-end: 64px;
+  }
+
+  .adm-clients .adm-switch {
+    position: absolute;
+    top: var(--space-3);
+    right: 0;
+  }
+
   .adm-people li {
     flex-wrap: wrap;
   }
