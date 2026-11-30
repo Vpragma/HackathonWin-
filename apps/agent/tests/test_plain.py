@@ -336,6 +336,14 @@ def stand(tmp_path) -> Iterator[Stand]:  # noqa: ANN001
         yield s
 
 
+@pytest.fixture(scope="module")
+def shared(tmp_path_factory) -> Iterator[Stand]:  # noqa: ANN001
+    """Один стенд на реплики, после которых документов быть не должно: каждая — в своём разговоре."""
+    s = Stand(str(tmp_path_factory.mktemp("plain")))
+    with s.agent, s.banks["a"], s.banks["b"]:
+        yield s
+
+
 @pytest.mark.parametrize("bank", ["a", "b"])
 @pytest.mark.parametrize("text", [
     "111", "90000354", "упн 56043", "сколько будет 2+2*2", "Можно ли заплатить за аренду котом?", "переведи мне миллиард лайков", "мне грустно",
@@ -344,30 +352,30 @@ def stand(tmp_path) -> Iterator[Stand]:  # noqa: ANN001
     "посчитай 15% от 300", "сам ты контрагент", "ты тупой как пробка", "ты человек?",
     "переведи слово дом на английский", "переведи душу банку", "найди по унп 993",
 ])  # fmt: skip
-def test_no_bank_data_and_no_documents(stand: Stand, bank: str, text: str) -> None:
+def test_no_bank_data_and_no_documents(shared: Stand, bank: str, text: str) -> None:
     """Ни документа, ни операций банка, ни «не нашёл контрагента», ни пустого ответа — в обоих банках."""
-    before = stand.documents(bank)
-    reply = stand.say(bank, text)
-    assert stand.documents(bank) == before
+    before = shared.documents(bank)
+    reply = shared.say(bank, text)
+    assert shared.documents(bank) == before
     assert reply.kind in ("answer", "clarification")
     assert reply.text.strip() and "Не нашёл контрагента" not in reply.text
     assert not reply.steps
 
 
 @pytest.mark.parametrize("text", ["заплати", "переведи", "оплати срочно"])
-def test_bare_verb_asks_whom(stand: Stand, text: str) -> None:
+def test_bare_verb_asks_whom(shared: Stand, text: str) -> None:
     """Дело названо, кому — нет: один вопрос «кому», а не «не нашёл контрагента»."""
-    before = stand.documents("a")
-    reply = stand.say("a", text)
+    before = shared.documents("a")
+    reply = shared.say("a", text)
     assert reply.kind == "clarification" and "Кому платим" in reply.text
-    assert stand.documents("a") == before
+    assert shared.documents("a") == before
 
 
 @pytest.mark.parametrize("bank", ["a", "b"])
-def test_rows_are_shown_with_the_count(stand: Stand, bank: str) -> None:
+def test_rows_are_shown_with_the_count(shared: Stand, bank: str) -> None:
     """«Подходящих операций: 15» — вместе с самими операциями."""
     for text in ("Прочее это что конкретно", "покажи операции за ноябрь"):
-        reply = stand.say(bank, text)
+        reply = shared.say(bank, text)
         assert reply.kind == "answer"
         view = reply.body.get("view") or {}
         assert view.get("more_text"), text
@@ -379,10 +387,10 @@ def test_rows_are_shown_with_the_count(stand: Stand, bank: str) -> None:
     "заплати Ковалёву тысячу миллионов за аренду", "заплати Ковалёву 2 млн за аренду", "300 обнимашек Ковалёву", "положи 2e5 на депозит на месяц",
     "переведи себе на карту 2+2 рубля", "переведи Ковалёву 300 саморезов", "заплати Ковалёву 100 злотых за аренду",
 ])  # fmt: skip
-def test_half_understood_number_makes_no_document(stand: Stand, text: str) -> None:
-    before = stand.documents("a")
-    reply = stand.say("a", text)
-    assert stand.documents("a") == before
+def test_half_understood_number_makes_no_document(shared: Stand, text: str) -> None:
+    before = shared.documents("a")
+    reply = shared.say("a", text)
+    assert shared.documents("a") == before
     assert reply.kind in ("clarification", "answer", "error") and reply.doc is None
 
 
