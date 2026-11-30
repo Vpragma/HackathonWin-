@@ -23,7 +23,7 @@ from apps.agent.tools.wave2.common import (
     pick_account,
     wt,
 )
-from apps.common.agent_response import Option
+from apps.common.agent_response import Option, ResponseView, ViewItem
 from apps.common.bank import BankError, DocumentDraftInput
 from apps.common.money import Currency, format_date
 from apps.common.moneylogic import add_months
@@ -65,6 +65,23 @@ PERIOD_PRESETS: tuple[tuple[str, int | None], ...] = (
 
 
 LANGUAGE_SAID_RE = re.compile(r"английск|англ(?![а-я])|english|англиской|на\s+англ|по-английски")
+
+
+_LANG_LEAD = (
+    r"(?:а|и|ну|нет|не|лучше|давай(?:те)?|можно|нужна|нужен|нужно|сделай(?:те)?|пожалуйста|справк[ауи]|даведк[ау]|язык|хочу|чтобы|была|было|будет|"
+    r"ее|её|эту|мне|тогда|же|только|зрабі|зраби|трэба)"
+)
+LANGUAGE_FIX_RE = re.compile(
+    rf"^(?:{_LANG_LEAD}[\s,]+)*(?:(?P<ru>(?:на|по)?[\s-]*(?:русск|рус(?![а-я])|руск)[а-я]*|russian)|"
+    rf"(?P<en>(?:на|по)?[\s-]*англ[а-я]*|english))(?:[\s,]+(?:язык[а-я]*|справк[а-я]*|{_LANG_LEAD}))*[\s.!?]*$",
+    re.IGNORECASE,
+)
+
+
+def language_fix(text: str) -> str | None:
+    """«на русском», «нужна на английском» следом за заявкой на справку — её язык: «ru», «en» или None."""
+    m = LANGUAGE_FIX_RE.match((text or "").strip())
+    return None if m is None else "ru" if m.group("ru") else "en"
 
 
 def said_purpose(text: str) -> str:
@@ -123,7 +140,8 @@ async def create_certificate_request(ctx: OpContext, args: CertificateInput) -> 
     if isinstance(acc, OpResult):
         return acc
     details: dict = {"kind": args.kind, "account_id": acc.id, "language": args.language}
-    if purpose := said_purpose(ctx.session.message):
+    # «на русском» следом за заявкой: для чего справка, человек уже сказал — берётся из прежней заявки
+    if purpose := said_purpose(ctx.session.message) or str(ctx.session.resolved.get("certificate_for") or ""):
         details["comment"] = purpose
     if period is not None:
         period = Period(period.date_from, min(period.date_to, ctx.today), period.phrase, True)
@@ -146,14 +164,21 @@ async def create_certificate_request(ctx: OpContext, args: CertificateInput) -> 
         result.fact_ids.append(f_fee.id)
         result.summary_lines.append(texts.t("money.certificate.paid", fee=money(doc.fee, doc.currency)))
     if doc.details.get("language") == "en":
-        chosen = not LANGUAGE_SAID_RE.search((ctx.session.message or "").lower())
+        message = ctx.session.message or ""
+        chosen = bool(message.strip()) and not LANGUAGE_SAID_RE.search(message.lower())  # прямой вызов язык назвал сам
         why = said_purpose(ctx.session.message)
         if chosen:  # язык выбрал помощник: говорим об этом и предлагаем русский
             result.summary_lines.append(texts.t("money.certificate.language_chosen", why=why) if why else
                                         texts.t("money.certificate.language_chosen_plain"))  # fmt: skip
             result.keep_template = True
+            result.view = ResponseView(items=[ViewItem(
+                key="language", title_text=texts.t("money.certificate.language_item"),
+                action_label=texts.t("money.certificate.language_ru"),
+                action_text=texts.t("money.certificate.language_ask"))])  # fmt: skip
         else:
             result.summary_lines.append(texts.t("money.certificate.language_en"))
+    elif language_fix(ctx.session.message) == "ru":
+        result.summary_lines.append(texts.t("money.certificate.language_is_ru"))
     result.summary_lines.append(texts.t("money.certificate.file"))
     return document_result(ctx, result, doc, brief)
 
