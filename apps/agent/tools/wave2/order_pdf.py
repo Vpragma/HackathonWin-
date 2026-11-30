@@ -33,6 +33,8 @@ NAME = "get_payment_order_pdf"
 PRINTABLE = frozenset({"payment_order", "budget_payment", "own_transfer"})
 DEFAULT_DAYS = 90
 MAX_OPTIONS = 5
+# слово начала фразы получателем не бывает: «Мне нужна платёжка по одному из переводов»
+NOT_PAYEE_RE = re.compile(r"мне|меня|я|хочу|нужн\w*|надо|можно|здравствуй\w*|привет|добрый|день|прошу|пожалуйста|дай\w*|скинь|пришли\w*")
 # отменённый и просроченный черновик печатать незачем: среди нескольких подходящих их не предлагаем
 DEAD = (DocStatus.CANCELLED, DocStatus.EXPIRED)
 
@@ -138,9 +140,10 @@ async def _by_payee(ctx: OpContext, args: OrderPdfInput) -> Hit | OpResult:
             options.append(Option(id=f"o{i}", label=label, payload={"counterparty_id": cp.id}))
         return _ask("counterparty", _t("question_payee"), options)
     if not cps:
+        query = ctx.labeler.unmask_text(args.counterparty_query or "").strip()
         said = [x[:4].lower() for x in capitalized(ctx.session.message or "")]
-        named = any(x in ctx.labeler.unmask_text(args.counterparty_query or "").lower() for x in said)
-        return await _recent(ctx, "question_unknown" if named else "question_recent")
+        named = not NOT_PAYEE_RE.fullmatch(query.lower()) and any(x in query.lower() for x in said)
+        return _say(_t("not_found")) if named else await _recent(ctx, "question_recent")
     cp = cps[0]
     ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
     a, b, phrase = _period(ctx, args.period)
