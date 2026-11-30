@@ -907,8 +907,14 @@ def has_credentials(text: str) -> bool:
     return bool(CODE_WORDS_RE.search(text) and CODE_RE.search(text))
 
 
+BARE_CODE_RE = re.compile(r"\s*\d{3}[  -]?\d{3}\s*[.!]?\s*")
+
+
 def redact_codes(text: str) -> str:
     """Убрать из реплики то, что похоже на одноразовый код или пароль: в журнал и модель оно не идёт."""
+    if BARE_CODE_RE.fullmatch(text or ""):
+        # шесть цифр и больше ничего — код из SMS, набранный в чат: такой суммы одним платежом банк не примет
+        return "[КОД]"
     if not CODE_WORDS_RE.search(text):
         return text
     return CODE_RE.sub("[КОД]", text)

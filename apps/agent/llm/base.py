@@ -54,6 +54,13 @@ class LLMRequest(BaseModel):
     timeout_s: float = 30.0
     purpose: Purpose = "step"
 
+    @property
+    def full_system(self) -> str:
+        """Вся подсказка одной строкой — для моделей без кэша по частям (GigaChat, локальная)."""
+        return "
+
+".join(part for part in (self.system, self.system_dynamic.strip()) if part)
+
     def last_user_text(self) -> str:
         for msg in reversed(self.messages):
             if msg.role == "user" and msg.content:

@@ -174,10 +174,6 @@ async def test_two_steps_keep_the_history(flavor: Flavor) -> None:
 
 
 @pytest.mark.parametrize("name", sorted(FLAVORS))
-@pytest.mark.xfail(
-    reason="openai_compat.py и gigachat.py теряют system_dynamic: строят сообщения из req.system — документы разговора "
-    "и «человек уже ответил» до локальной модели и GigaChat не доходят (у Claude доходят)",
-)
 async def test_dynamic_part_of_the_prompt_reaches_the_model(name: str) -> None:
     with FakeModelServer([FLAVORS[name].text("Готово.")]) as server:
         req = ask().model_copy(update={"system_dynamic": "\n\nДокументы этого разговора: № 58 — аренда."})
