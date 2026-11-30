@@ -134,8 +134,8 @@ def test_new_payee_card_first_then_the_payment(stand: Stand) -> None:
     sign(stand, "a", card.doc)
     done = stand.say("a", "готово", session=sid)
     assert done.doc is not None and done.doc["type"] == "payment_order" and D(str(done.doc["amount"])) == D("35.00"), done.text
-    assert done.doc["status"] == "DRAFT" and "рекламу" in done.doc["purpose"], done.doc
-    assert done.doc["payee"]["iban"] == IBAN
+    assert done.doc["status"] == "DRAFT" and "рекламу" in done.doc["fields"]["purpose"], done.doc
+    assert done.doc["payee"]["iban"].replace(" ", "") == IBAN
 
 
 @pytest.mark.parametrize("answer", ["Добавить получателя", "да", "давай, добавь"])
