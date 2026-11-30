@@ -593,8 +593,15 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           </div>
           {signedOn && session ? (
             <div className="lf-signed">
-              <PaperPlace by={preparedBy} signed={<Autograph name={session.client.short_name} at={signedOn} draw={justSigned} />} />
-              <BankSeal word={tAgent(`doc_status.${d.status}.label`)} number={d.number} time={formatTime(stampedOn ?? signedOn)} name={bankName()} press={justSigned} />
+              <PaperPlace
+                by={byHand ? preparedBy : <span className="lf-print">{preparedBy}</span>}
+                signed={
+                  <>
+                    <Autograph name={session.client.short_name} at={signedOn} draw={justSigned} />
+                    <BankSeal word={tAgent(`doc_status.${d.status}.label`)} number={d.number} time={formatTime(stampedOn ?? signedOn)} name={bankName()} press={justSigned} />
+                  </>
+                }
+              />
             </div>
           ) : null}
           <div className="lf-pad">
@@ -728,6 +735,15 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
       </dd>
     </div>
   ) : null;
+  // код назначения банка «Брама» — обязательный реквизит: виден без нажатий (на телефоне — под полосой и на шаге кода)
+  const codeRow = d.fields?.purpose_code ? (
+    <div className="fields__row p7-cell" data-key="purpose_code">
+      <dt className="p7-label">{t("sign.fields.purpose_code")}</dt>
+      <dd className="p7-cell__v num">
+        {d.fields.purpose_code} <BankText value={String(d.details?.purpose_code_title ?? "")} />
+      </dd>
+    </div>
+  ) : null;
   const afterRow = (full: boolean) =>
     balanceAfter ? (
       <div className="fields__row sign-card__after p7-cell" data-key="after" data-half={feeShown ? "true" : undefined}>
@@ -817,14 +833,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           {full ? null : tick("duplicate_30d", "v7_sign.tick_purpose")}
         </div>
       ) : null}
-      {d.fields?.purpose_code ? (
-        <div className="fields__row p7-cell" data-key="purpose_code">
-          <dt className="p7-label">{t("sign.fields.purpose_code")}</dt>
-          <dd className="p7-cell__v num">
-            {d.fields.purpose_code} <BankText value={String(d.details?.purpose_code_title ?? "")} />
-          </dd>
-        </div>
-      ) : null}
+      {brief && !full && !inCode ? null : codeRow}
       {d.amount ? (
         <div
           className="fields__row p7-cell"
@@ -904,6 +913,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   /** Под полосой: сколько стоит, сколько останется, с какого и на какой счёт. Значения те же, что в «Все реквизиты». */
   const low = brief ? (
     <dl className="fields p7-cells lf-low">
+      {codeRow}
       {feeRow}
       {afterRow(false)}
       {d.amount && moves && !isZero(d.fee) ? (
@@ -944,18 +954,16 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
     <div className="sign-card__actions sign-card__sticky">
       <button type="button" className="button button--sign button--wide p7-strip" disabled={!canSign} aria-busy={phase === "requesting"} onClick={() => void requestCode()}>
         <span>{phase === "requesting" ? t("sign.card.requesting_code") : signLabel(d)}</span>
-        {signLabel(d).length > 22 ? null : <i className="lf-go" aria-hidden="true" />}
+        {signLabel(d).length > (brief ? 17 : 22) ? null : <i className="lf-go" aria-hidden="true" />}
+        {brief ? <Flag /> : null}
       </button>
       {brief ? (
-        <>
-          <Flag />
-          <p className="lf-chain">
-            <span>
-              {t("v7_sign.prepared")} {byHand ? <span className="p7-hand">{preparedBy}</span> : preparedBy}
-            </span>
-            <BankTurn />
-          </p>
-        </>
+        <p className="lf-chain">
+          <span>
+            {t("v7_sign.prepared")} {byHand ? <span className="p7-hand">{preparedBy}</span> : preparedBy}
+          </span>
+          <BankTurn />
+        </p>
       ) : (
         <BankTurn />
       )}

@@ -101,7 +101,7 @@
 .leaf .from-file { margin-left: 8px; font-size: var(--p7-13); color: var(--p7-ink); }
 .leaf .from-file[data-unsure] { color: var(--color-warn); font-weight: 600; }
 /* короткая карточка: получатель, условия, назначение, комиссия и остаток; остальное — в «Все реквизиты». Изменённое и неуверенное не прячется. */
-.leaf[data-compact] .fields__row:not(.fields__row--main, .fields__row--key, .fields__row--wide, [data-key="fee"], [data-key="after"], [data-low], [data-changed], [data-unsure]) { display: none; }
+.leaf[data-compact] .fields__row:not(.fields__row--main, .fields__row--key, .fields__row--wide, [data-key="purpose_code"], [data-key="fee"], [data-key="after"], [data-low], [data-changed], [data-unsure]) { display: none; }
 .leaf .lf-long { display: block; }
 .leaf .lf-long[data-cut] .lf-long__text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .leaf .lf-long__more { min-height: 44px; margin: -6px 0 -12px; font-size: var(--p7-15); color: var(--p7-text2); text-decoration: underline; text-underline-offset: 3px; }
@@ -181,7 +181,7 @@
 .leaf .confirm__buttons .button--secondary { border: 1.5px solid var(--p7-text); }
 
 /* ---------- корешок с кодом ---------- */
-.leaf[data-coding] .fields__row:not(.fields__row--main, .fields__row--wide, [data-changed], [data-unsure]),
+.leaf[data-coding] .fields__row:not(.fields__row--main, .fields__row--wide, [data-key="purpose_code"], [data-changed], [data-unsure]),
 .leaf[data-coding] .lf-more,
 .leaf[data-coding] .lf-tail,
 .leaf[data-coding] .sign-file,
@@ -240,7 +240,7 @@
 .leaf .lf-result .lf-name { font-size: var(--p7-17); }
 .leaf .lf-signed { position: relative; border-top: 1px solid var(--p7-rule); }
 .leaf .lf-signed .p7-place { grid-template-columns: 1fr; min-height: 0; }
-.leaf .lf-signed .p7-place__by { display: flex; flex-direction: row; align-items: baseline; gap: 10px; padding-bottom: 0; }
+.leaf .lf-signed .p7-place__by { display: flex; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 10px; padding: 9px var(--p7-pad) 0; }
 .leaf .lf-signed .p7-place__you { padding: 6px var(--p7-pad) 14px; }
 .leaf .autograph { display: block; }
 .leaf .autograph__stroke { display: block; width: 190px; height: 62px; margin: 0 0 -10px 4px; fill: none; stroke: var(--p7-ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
@@ -249,7 +249,8 @@
 .leaf .autograph__line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding-top: 6px; border-top: 1.5px solid var(--p7-text); font-size: var(--p7-13); }
 .leaf .autograph__label,
 .leaf .autograph__line time { color: var(--p7-text2); }
-.leaf .lf-signed .p7-seal { position: absolute; right: 18px; top: 34px; padding: 6px 10px; font-size: 12px; }
+/* печать — в строке подписи: слов «Подготовил …» над ней она не касается */
+.leaf .lf-signed .p7-seal { position: absolute; right: 18px; top: 8px; padding: 6px 10px; font-size: 12px; }
 .leaf .lf-signed .p7-seal b { font-size: 13px; }
 [data-doc-status="REJECTED"].leaf .p7-seal { color: var(--p7-red); border-color: var(--p7-red); outline-color: var(--p7-red); }
 .leaf .lf-foot { display: grid; gap: 8px; padding: 0 var(--p7-pad) 12px; }
@@ -396,7 +397,7 @@
   .leaf .p7-place { min-height: 88px; }
   .leaf .confirm__buttons { grid-template-columns: 1fr 1fr; }
   .leaf .code-cells__row { gap: 12px; }
-  .leaf .lf-signed .p7-seal { right: 32px; top: 24px; font-size: 14px; }
+  .leaf .lf-signed .p7-seal { right: 32px; top: 2px; font-size: 14px; }
   .leaf .lf-signed .p7-seal b { font-size: 15px; }
 }
 @media (min-width: 1024px) and (max-height: 860px) {
@@ -468,15 +469,19 @@
   .passport__payment .passport__sum { margin: 0; padding: 18px var(--p7-pad) 14px; font-size: clamp(44px, 15vw, 84px); line-height: 1; font-weight: 600; letter-spacing: -0.04em; color: var(--p7-text); }
   .passport__payment .passport__sum .big-money { font: inherit; letter-spacing: inherit; }
   .passport__payment .passport__sum .big-money__cur { font-size: var(--p7-17); letter-spacing: 0.02em; color: var(--p7-text2); }
-  .passport__payment .passport__grid { display: grid; gap: 0; margin: 0; padding: 0; border: 0; }
+  .passport__payment .passport__grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; margin: 0; padding: 0; border: 0; }
   .passport__payment .passport__grid > div { padding: 9px var(--p7-pad) 11px; border: 0; border-top: 1px solid var(--p7-rule); }
   .passport__payment .passport__grid dt { margin: 0; font-size: var(--p7-13); color: var(--p7-text2); }
   .passport__payment .passport__grid dd { margin: 0; font-size: var(--p7-17); line-height: 1.32; font-weight: 400; }
+  .passport__payment .passport__grid .iban { white-space: normal; overflow-wrap: anywhere; font-size: var(--p7-15); }
+  .passport__payment .passport__grid > .passport__wide { grid-column: 1 / -1; }
   .passport__payment .passport__grid:first-of-type > div:first-child dd { font-size: var(--p7-22); font-weight: 600; }
   .passport__payment .passport__sub { margin: 0; font-size: var(--p7-13); font-weight: 400; color: var(--p7-text2); }
   .passport__payment > .passport__sub { padding: 10px var(--p7-pad); border-top: 1px solid var(--p7-rule); }
   .passport__payment .tear { height: 8px; margin: 0; border: 0; background: radial-gradient(circle, var(--p7-hole) 2.6px, transparent 3px) 0 50% / 12px 8px; }
   .passport__payment .passport__signed { padding: 10px var(--p7-pad) 16px; }
+  .passport__payment .passport__signed { display: block; }
+  .passport__payment .autograph { width: 100%; max-width: none; }
   .passport__payment .autograph__stroke { stroke: var(--p7-ink); }
   .passport__payment .autograph__line { border-color: var(--p7-text); font-size: var(--p7-15); }
   .passport__payment .passport__print { margin: 8px 0 0; font-size: var(--p7-13); color: var(--p7-text2); }
@@ -487,7 +492,7 @@
   .passport__quote { margin: 6px 0 0; padding: 0 0 0 14px; border: 0; border-left: 2px solid var(--p7-ink); border-radius: 0; background: none; color: var(--p7-text); }
 }
 @media screen and (min-width: 1024px) {
-  .passport__payment .passport__accounts { grid-template-columns: 1fr 1fr; }
+  .passport__payment .passport__accounts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .passport__rows .passport__row { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 0 24px; }
 }
 
@@ -572,8 +577,8 @@
   .leaf .p7-cell { padding-top: 7px; padding-bottom: 8px; }
   .leaf .p7-label { line-height: 1.25; }
   .leaf .sign-card__prepared > .fields > .p7-cell { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 0 10px; align-items: baseline; }
-  .leaf[data-compact] .sign-card__prepared > .fields > .fields__row:not(.fields__row--main, .fields__row--key, .fields__row--wide, [data-changed], [data-unsure]) { display: none; }
-  .leaf[data-coding] .sign-card__prepared > .fields > .fields__row:not(.fields__row--main, .fields__row--wide, [data-changed], [data-unsure]) { display: none; }
+  .leaf[data-compact] .sign-card__prepared > .fields > .fields__row:not(.fields__row--main, .fields__row--key, .fields__row--wide, [data-key="purpose_code"], [data-changed], [data-unsure]) { display: none; }
+  .leaf[data-coding] .sign-card__prepared > .fields > .fields__row:not(.fields__row--main, .fields__row--wide, [data-key="purpose_code"], [data-changed], [data-unsure]) { display: none; }
   .leaf .sign-card__prepared > .fields > .fields__row dt { padding-right: 0; }
   .leaf .sign-card__prepared > .fields > .fields__row--main dd { font-size: var(--p7-17); line-height: 1.3; padding-right: 26px; }
   .leaf .sign-card__prepared > .fields > .fields__row--wide dd { font-size: var(--p7-15); line-height: 1.35; }
@@ -582,11 +587,10 @@
   .leaf .sign-card__prepared .p7-tick { right: 14px; top: 10px; width: 18px; height: 15px; }
   .leaf .sign-card__prepared > .fields > .p7-cell:last-child { border-bottom: 0; }
 
-  .leaf .sign-card__actions { position: relative; }
   .leaf .button--sign { min-height: 56px; }
-  .leaf .sign-card__actions .button--sign { padding-right: 66px; }
-  .leaf .sign-card__actions > .p7-flag { top: 13px; bottom: auto; background: var(--p7-paper); color: var(--p7-ink); box-shadow: none; }
-  .leaf .sign-card__actions:has(.button--sign:disabled) > .p7-flag { background: var(--p7-text2); color: var(--p7-paper); }
+  .leaf .sign-card__actions .button--sign { position: relative; padding-right: 66px; }
+  .leaf .sign-card__actions .button--sign .p7-flag { top: calc(50% - 15px); bottom: auto; background: var(--p7-paper); color: var(--p7-ink); box-shadow: none; }
+  .leaf .sign-card__actions .button--sign:disabled .p7-flag { background: var(--p7-text2); color: var(--p7-paper); }
   .leaf .lf-chain { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 40px; padding: 0 var(--p7-pad); font-size: var(--p7-13); color: var(--p7-text2); }
   .leaf .lf-chain .p7-hand { margin-left: 4px; font-size: var(--p7-17); line-height: 1.2; color: var(--p7-text); }
   .leaf .lf-chain .lf-bank { min-height: 0; padding: 0; }
@@ -594,6 +598,7 @@
   .leaf .lf-low .p7-cell__v { font-size: var(--p7-15); }
   .leaf .lf-low .sign-card__acc { font-size: inherit; color: inherit; }
   .leaf .lf-low .p7-tick { top: 8px; width: 18px; height: 15px; }
+  .leaf .fields.lf-low [data-key="purpose_code"] { grid-column: 1 / -1; }
   .leaf .lf-low [data-low="breakdown"] .p7-cell__v { font-size: var(--p7-13); color: var(--p7-text2); }
   .leaf .lf-low .p7-cell:last-child,
   .leaf .lf-low [data-low="acc"] { border-bottom: 0; }
