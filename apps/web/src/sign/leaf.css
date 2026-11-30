@@ -435,7 +435,9 @@
 .signq .count-badge { border-radius: 2px; }
 .signq .page4__card > .button { margin-top: 12px; border-radius: 2px; }
 @media (min-width: 1024px) {
-  .signq.page4 { display: grid; width: 100%; grid-template-columns: minmax(0, 600px) minmax(240px, 340px); grid-template-rows: auto auto 1fr; gap: 16px 48px; align-items: start; max-width: 1000px; }
+  /* края и поле помощника — как на главной и в разделах: лист слева, стопка и поле на полях справа */
+  .app4:has(.signq) .app4__scroll { scrollbar-gutter: auto; }
+  .app4 .signq.page4 { display: grid; width: 100%; grid-template-columns: minmax(0, var(--d7-a)) minmax(var(--d7-b0), var(--d7-b)); grid-template-rows: auto auto 1fr; gap: 16px var(--d7-gap); justify-content: center; align-items: start; max-width: none; margin: 0; padding: var(--d7-top) var(--d7-r) calc(var(--d7-bottom) + 98px) var(--d7-l); box-sizing: border-box; }
   .signq > .page4__head { grid-column: 1 / -1; }
   .signq > .page4__card { grid-column: 1; grid-row: 2 / span 3; }
   .signq > .rows4,
