@@ -74,10 +74,19 @@ class Show {
     return result;
   }
 
+  /** Браузер дорисовал: два кадра прошли и снимок экрана пришёл. На занятом компьютере рисование отстаёт от страницы. */
+  async painted() {
+    const before = this.frames.length;
+    const drawn = this.page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))).catch(() => undefined);
+    await Promise.race([drawn, pause(4000)]);
+    for (let i = 0; i < 10 && this.frames.length === before; i++) await pause(40);
+  }
+
   /** Ожидание ответа: в записи не дольше `keep`. */
   async wait(act, keep = 700) {
     const a = Date.now();
     const result = await act();
+    if (this.on) await this.painted();
     const b = Date.now();
     this.spans.push({ a, b, keep: Math.min(keep, b - a) });
     return result;
@@ -286,7 +295,7 @@ const SCENES = [
       show.mark();
       await show.click(cancel, 250);
       await show.click(page.getByRole("alertdialog").last().getByRole("button", { name: "Отменить платёж" }), 100);
-      await show.wait(() => page.getByText(/Деньги не списаны/).last().waitFor({ timeout: 20_000 }), 500);
+      await show.wait(() => page.getByText(/деньги не списаны/i).filter({ visible: true }).first().waitFor({ timeout: 30_000 }), 500);
       await show.hold(1300);
     },
   },
@@ -299,7 +308,9 @@ const SCENES = [
       await show.hold(700);
       await show.click(page.getByRole("button", { name: "Заплати 800 за аренду", exact: true }), 100);
       const papers = page.getByRole("article", { name: /№/ });
-      await show.wait(() => papers.nth(1).waitFor({ timeout: 60_000 }), 900);
+      const late = page.getByText(/не уложился во время/).first();
+      await show.wait(() => papers.nth(1).or(late).first().waitFor({ timeout: 120_000 }), 900);
+      if (await late.isVisible()) throw new Error("помощник не уложился во время: компьютер занят");
       await show.move(papers.nth(0));
       await show.hold(1500);
       await show.move(papers.nth(1));
