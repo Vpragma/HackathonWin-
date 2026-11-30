@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router";
 import { saveBlob } from "../api/money";
 import { Icon } from "../components/Icon";
 import { TxList } from "../components/TxList";
@@ -10,7 +11,9 @@ import { AssistantSays } from "../v4/AssistantSays";
 import { t } from "../texts";
 import { EmptyNote } from "../v4/Art";
 import { kop, lastMonths } from "./num";
+import { chooseAccount, FixedNote } from "./FixedNote";
 import { Loaded, monthLabel, Panel, Segmented } from "./parts";
+import { readPreset, type Preset } from "./preset";
 import { useLoad } from "./useLoad";
 
 type Direction = "all" | "credit" | "debit";
@@ -21,17 +24,28 @@ type Direction = "all" | "credit" | "debit";
  * по дням; файл PDF или CSV с тем же отбором. Итоги считает банк — они равны сумме показанных строк.
  */
 export function StatementScreen() {
+  const [params] = useSearchParams();
+  const preset = useMemo(() => readPreset(params), [params]);
+  return <Statement key={params.toString()} preset={preset} />;
+}
+
+function Statement({ preset }: { preset: Preset | null }) {
   const { api, session } = useSession();
   const { overview, ask } = useShell();
   const [months, setMonths] = useState<1 | 3 | 6 | 12>(3);
-  const [draft, setDraft] = useState("");
-  const [word, setWord] = useState("");
-  const [direction, setDirection] = useState<Direction>("all");
+  // отбор из ссылки ответа: держится, пока человек не выберет свой период
+  const [fixed, setFixed] = useState(preset);
+  const [draft, setDraft] = useState(preset?.word ?? "");
+  const [word, setWord] = useState(preset?.word ?? "");
+  const [direction, setDirection] = useState<Direction>(preset?.direction ?? "all");
   const [fileError, setFileError] = useState(false);
   const [busy, setBusy] = useState<"pdf" | "csv" | null>(null);
-  const period = useMemo(() => lastMonths(months), [months]);
-  const account = overview.status === "ready" ? (overview.data.accounts.find((a) => a.account.is_default) ?? overview.data.accounts[0])?.account : undefined;
-  const query = useMemo(() => ({ from: period.from, to: period.to, word: word || undefined, direction: direction === "all" ? undefined : direction }), [period, word, direction]);
+  const period = useMemo(() => (fixed ? { from: fixed.from, to: fixed.to } : lastMonths(months)), [fixed, months]);
+  const account = overview.status === "ready" ? chooseAccount(overview.data.accounts, fixed?.account)?.account : undefined;
+  const query = useMemo(
+    () => ({ from: period.from, to: period.to, word: word || undefined, direction: direction === "all" ? undefined : direction, amount: fixed?.amount || undefined, payee: fixed?.payee || undefined }),
+    [period, word, direction, fixed],
+  );
 
   const report = useLoad(async (api_, token) => (account ? api_.money.statement(token, account.id, query) : null), [account?.id, query]);
 
@@ -59,10 +73,13 @@ export function StatementScreen() {
       <main className="page__main page__main--wide">
         <div className="page__head">
           <h1 className="page__title">{t("nav.operations")}</h1>
-          <Segmented<1 | 3 | 6 | 12>
-            value={months}
+          <Segmented<0 | 1 | 3 | 6 | 12>
+            value={fixed ? 0 : months}
             label={t("money.period_label")}
-            onChange={setMonths}
+            onChange={(next) => {
+              setFixed(null);
+              if (next) setMonths(next);
+            }}
             options={[
               { value: 1, label: t("money.period.m1") },
               { value: 3, label: t("money.period.m3") },
@@ -106,6 +123,8 @@ export function StatementScreen() {
             ]}
           />
         </form>
+
+        {fixed ? <FixedNote preset={fixed} names={report.state.status === "ready" ? (report.state.data?.transactions ?? []) : []} onAll={() => setFixed(null)} /> : null}
 
         <Loaded state={report.state} reload={report.reload}>
           {(st) => {

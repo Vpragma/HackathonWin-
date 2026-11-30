@@ -61,6 +61,7 @@ def statement(
     direction: str | None = None,
     amount_min: Decimal | None = None,
     amount_max: Decimal | None = None,
+    counterparty_id: str | None = None,
 ) -> m.StatementReport:
     if date_from > date_to:
         raise BankError(
@@ -69,7 +70,7 @@ def statement(
     acc = core.account(client_id, account_id)
     client = core.client(client_id)
     digest = hashlib.sha256(
-        f"{acc.id}|{date_from}|{date_to}|{word}|{direction}|{amount_min}|{amount_max}".encode()
+        f"{acc.id}|{date_from}|{date_to}|{word}|{direction}|{amount_min}|{amount_max}|{counterparty_id or ''}".encode()
     ).hexdigest()
     return money_reports.statement_report(
         number=f"В-{core.today:%Y%m%d}-{digest[:6].upper()}",
@@ -89,6 +90,7 @@ def statement(
         direction=direction,
         amount_min=amount_min,
         amount_max=amount_max,
+        counterparty_id=counterparty_id,
     )
 
 

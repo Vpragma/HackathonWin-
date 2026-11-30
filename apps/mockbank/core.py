@@ -32,6 +32,7 @@ from apps.common.bank import (
 )
 from apps.common.clock import Clock
 from apps.common.money import format_money, q
+from apps.common.moneylogic import search_match
 from apps.common.naming import clean_party_name
 from apps.mockbank import codec, wave2
 from apps.mockbank import requisites as rq
@@ -566,7 +567,6 @@ class BankCore:
                      amount_max: Decimal | None) -> list[Transaction]:  # fmt: skip
         with self.lock:
             self.account(client_id, account_id)
-            needle = normalize(query) if query else ""
             rows = []
             for tr in self.data.transactions:
                 if tr.account_id != account_id or not (date_from <= tr.booked_at.date() <= date_to):
@@ -579,7 +579,7 @@ class BankCore:
                     continue
                 if amount_max is not None and tr.amount > amount_max:
                     continue
-                if needle and needle not in normalize(f"{tr.purpose} {tr.counterparty_name}"):
+                if query and not search_match(query, tr.counterparty_name, tr.purpose):
                     continue
                 rows.append(tr)
             rows.sort(key=lambda tr: (tr.booked_at, tr.id), reverse=True)

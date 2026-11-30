@@ -252,3 +252,31 @@ test("операции: поиск — кружком в строке загол
   await page.locator(".page__title").click({ force: true });
   expect((await bar.boundingBox())!.width).toBeGreaterThanOrEqual(300);
 });
+
+test("поле ввода: кнопки от 44 px, ничего не сжато, подсказка одной строкой — 390 и 430", async ({ page, baseURL }, info) => {
+  const bad: string[] = [];
+  for (const [width, height] of [[390, 844], [430, 932]] as const) {
+    await page.setViewportSize({ width, height });
+    await login(page, baseURL, themeOf(info.project.name));
+    for (const route of ["/", "/bank"]) {
+      await go(page, route);
+      const found = await page.locator(".composer__box").filter({ visible: true }).last().evaluate((box) => {
+        const out: string[] = [];
+        for (const b of Array.from(box.querySelectorAll<HTMLElement>("button")).filter((x) => x.checkVisibility())) {
+          const r = b.getBoundingClientRect();
+          if (r.width < 43.5 || r.height < 43.5) out.push(`кнопка «${b.getAttribute("aria-label")}» ${Math.round(r.width)}×${Math.round(r.height)}`);
+        }
+        const field = box.querySelector<HTMLInputElement | HTMLTextAreaElement>(".composer__input")!;
+        const st = getComputedStyle(field);
+        const ctx = document.createElement("canvas").getContext("2d")!;
+        ctx.font = `${st.fontWeight} ${st.fontSize} ${st.fontFamily}`;
+        const room = field.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight);
+        const need = ctx.measureText(field.placeholder).width;
+        if (need > room) out.push(`подсказка «${field.placeholder}» шире поля: ${Math.round(need)} > ${Math.round(room)}`);
+        return out;
+      });
+      for (const x of found) bad.push(`${width} ${route}: ${x}`);
+    }
+  }
+  expect(bad, bad.join("\n")).toEqual([]);
+});

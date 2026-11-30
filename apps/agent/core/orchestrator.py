@@ -153,7 +153,8 @@ DRAFT_CLAIMS_RE = re.compile(r"отправл|оплачен|исполн|под
 BANK_CHANNELS = ("mcp", "telegram")
 
 
-MAX_CLARIFICATIONS = 2  # не больше двух уточнений на один запрос: дальше — честная остановка
+MAX_CLARIFICATIONS = 2  # дважды не ответили на один и тот же вопрос (или модель спрашивает третий раз) — остановка
+MAX_QUESTIONS = 5  # всего вопросов по одному делу: кому, сколько, за что, с какого счёта, код назначения
 MIN_TEXT_S = 0.7  # меньше этого текст модели не придёт: не ждём его вовсе
 # Название из нескольких слов подряд: слова с заглавной буквы и аббревиатуры, между ними — «района», «г.», «по»
 NAME_PHRASE_RE = re.compile(
@@ -182,10 +183,13 @@ PERIOD_QUESTION_RE = re.compile(
 
 
 def _same_question(a: str, b: str) -> bool:
+    """Вопрос `b` — тот же, что заданный раньше `a`: приставка («Не понял ответ.», «Хорошо, 350,00.») его не меняет."""
+
     def squash(text: str) -> str:
         return re.sub(r"[^a-zа-я0-9]+", " ", normalize(text)).strip()
 
-    return squash(a) == squash(b)
+    was, now = squash(a), squash(b)
+    return was == now or (len(now) >= 8 and was.endswith(" " + now))
 
 
 def _merge_views(old: ResponseView | None, new: ResponseView) -> ResponseView:
@@ -404,6 +408,7 @@ class Run:
     book: list[Any] | None = None  # справочник клиента, прочитанный один раз за ход (payees.book)
     expected: dialog.ExpectedPayment | None = None  # платёж, который код понял целиком: с ним сверяется вызов модели
     gave_up: bool = False  # уточнения исчерпаны: дальше — сотрудник банка (apps/agent/feedback.py)
+    stopped: Clarification | None = None  # вопрос, на котором остановились: ответ на него продолжит то же дело
     t0: float = field(default_factory=time.perf_counter)  # начало хода: от него считается предел ожидания чтения
 
 
@@ -586,7 +591,8 @@ class Orchestrator:
             "user",
             event_id=event_id,
             ts=ts,
-            input={"text": text, "option_id": run.request.option_id},
+            input={"text": text, "option_id": run.request.option_id, **({"voice": True} if run.request.voice else {})},
+            result_brief=texts.t("voice.journal") if run.request.voice else None,
         )
 
     async def _run(self, run: Run) -> None:
@@ -1375,7 +1381,10 @@ class Orchestrator:
         fields = found.fields() if found is not None else {}
         if fields.get("recipient") and not fields.get("amount") and not fields.get("purpose") and distance > 2:
             return None
-        return fields or intent.draft_correction(run.message)
+        fields = fields or intent.draft_correction(run.message) or {}
+        if not fields and distance == 1 and (what := corrections.short_purpose(message)):
+            return {"purpose": expected.purpose_text(what)[:210]}
+        return fields or None
 
     async def _payee_of_fix(self, run: Run, fix: dict[str, Any]) -> dict[str, Any] | None:
         """В поправке назван другой получатель (круг 9): «тогда ещё одно: тот же перевод, только Савицкому» — второй платёж,
@@ -1446,6 +1455,10 @@ class Orchestrator:
             if old:
                 new["purpose"] = old
                 run.view.resolved["purpose"] = old
+        if "amount" in fields and not new.get("amount") and "amount" not in fix and not new.get("invoice_id") and doc.amount:
+            # сумму человек назвал ответом на вопрос, в прежнем вызове её не было: она остаётся той же
+            new["amount"] = f"{doc.amount:.2f}"
+            run.view.resolved["amount"] = new["amount"]
         if "recipient_id" in fix and "counterparty_id" in fields:
             new["counterparty_id"] = str(fix["recipient_id"])
             done = True
@@ -3003,8 +3016,11 @@ class Orchestrator:
         facts = run.facts.facts
         rounds = run.rounds
         if run.clarification is not None and run.refusal is None and run.error is None and not run.repeat_question:
-            rounds = run.rounds + 1
             again = bool(run.prev_question) and _same_question(run.prev_question, run.clarification.question)
+            # Операция спросила о другом — значит, на прошлый вопрос человек ответил: это продвижение, а не «снова не
+            # понял». Вопросы самой модели так не считаем: она умеет спрашивать по кругу разными словами.
+            moved = run.clarification.topic != "model" and bool(run.prev_question) and not again
+            rounds = 1 if moved and len(run.qa) < MAX_QUESTIONS else run.rounds + 1
             if rounds > MAX_CLARIFICATIONS:
                 # Два уточнения уже было: третий вопрос не задаём — честно останавливаемся и говорим, чего не хватило.
                 missing = run.clarification.question
@@ -3015,9 +3031,11 @@ class Orchestrator:
                     error_code="CLARIFICATION_LIMIT",
                     result_brief=f"третий вопрос по одному запросу не задаём: {missing[:120]}",
                 )
-                run.clarification = None
+                stopped, run.clarification = run.clarification, None
                 run.gave_up = True
-                run.summary_lines = [texts.t("clarify.gave_up", question=missing)]
+                known = stopped.topic != "model"  # вопрос операции: ответ на него можно дать и после остановки
+                run.stopped = stopped if known else None
+                run.summary_lines = [texts.t("clarify.gave_up" if known else "clarify.gave_up_model", question=missing)]
                 run.summary_key = "answer"
                 run.keep_template = True
                 run.model_text = None
@@ -3227,6 +3245,27 @@ class Orchestrator:
                 call_args=(
                     dict(run.clarify_call.arguments)
                     if run.clarify_call is not None and run.clarify_call.name == run.clarification.operation
+                    else None
+                ),
+            )
+        elif run.stopped is not None:
+            # остановились, но названное не забыто: ответит человек на этот вопрос позже — продолжим с того же места
+            stopped = run.stopped
+            run.session.pending = PendingClarification(
+                trace_id=run.trace_id,
+                message=run.message,
+                operation=stopped.operation,
+                topic=stopped.topic,
+                options=list(run.extra_options),
+                allowed_drafts=set(run.allowed_drafts),
+                resolved=dict(run.view.resolved),
+                question=stopped.question,
+                rounds=0,
+                root=run.root_message or run.message,
+                qa=list(run.qa),
+                call_args=(
+                    dict(run.clarify_call.arguments)
+                    if run.clarify_call is not None and run.clarify_call.name == stopped.operation
                     else None
                 ),
             )

@@ -10,7 +10,7 @@ import re
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from apps.agent import texts
+from apps.agent import doc_words, texts
 from apps.common.agent_response import ErrorInfo
 from apps.common.bank import BankError, BankErrorCode
 from apps.common.money import format_money
@@ -112,7 +112,7 @@ def explain_bank_error(
     done_extra: list[str] | None = None,
     currency: str = "BYN",
 ) -> ErrorInfo:
-    merged = {**values_from_details(err, currency), **(values or {})}
+    merged = {**doc_words.unknown(), **values_from_details(err, currency), **(values or {})}
     reason = err.details.get("reason") if err.details else None
     if err.code is BankErrorCode.ALREADY_PROCESSED and not reason:
         reason = err.details.get("status")

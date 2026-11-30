@@ -930,25 +930,28 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
     def get_statement_report(request: Request, account_id: str, date_from: date | None = None,
                              date_to: date | None = None, q: str | None = None,
                              direction: Literal["debit", "credit"] | None = None, amount_min: str | None = None,
-                             amount_max: str | None = None) -> mm.StatementReport:  # fmt: skip
+                             amount_max: str | None = None,
+                             counterparty_id: str | None = None) -> mm.StatementReport:  # fmt: skip
         sess = begin(request, "get_statement_report", "read")
         date_from, date_to = period(date_from, date_to, 30)
         with core.lock:
             return money.statement(core, sess.client_id, account_id, date_from, date_to, word=q, direction=direction,
                                    amount_min=money_param(amount_min, "amount_min"),
-                                   amount_max=money_param(amount_max, "amount_max"))  # fmt: skip
+                                   amount_max=money_param(amount_max, "amount_max"),
+                                   counterparty_id=counterparty_id)  # fmt: skip
 
     @app.get("/v1/accounts/{account_id}/statement-file", name="get_statement_file", tags=["read"])
     def get_statement_file(request: Request, account_id: str, format: Literal["pdf", "csv"] = "pdf",  # noqa: A002
                            date_from: date | None = None, date_to: date | None = None, q: str | None = None,
                            direction: Literal["debit", "credit"] | None = None, amount_min: str | None = None,
-                           amount_max: str | None = None) -> Response:  # fmt: skip
+                           amount_max: str | None = None, counterparty_id: str | None = None) -> Response:  # fmt: skip
         sess = begin(request, "get_statement_report", "read")
         date_from, date_to = period(date_from, date_to, 30)
         with core.lock:
             report = money.statement(core, sess.client_id, account_id, date_from, date_to, word=q,
                                      direction=direction, amount_min=money_param(amount_min, "amount_min"),
-                                     amount_max=money_param(amount_max, "amount_max"))  # fmt: skip
+                                     amount_max=money_param(amount_max, "amount_max"),
+                                     counterparty_id=counterparty_id)  # fmt: skip
         content, media, name = money.statement_file(report, format)
         return Response(content=content, media_type=media,
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})  # fmt: skip

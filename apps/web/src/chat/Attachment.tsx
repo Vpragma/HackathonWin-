@@ -68,7 +68,7 @@ export function AttachButton({ onPick, disabled }: { onPick: (file: File | null 
         <>
           <button
             type="button"
-            className="composer__attach"
+            className="composer__attach composer__attach--camera"
             onClick={() => camera.current?.click()}
             disabled={disabled}
             aria-label={t("chat.attach.camera")}

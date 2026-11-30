@@ -231,6 +231,12 @@
     height: 44px;
   }
 
+  /* в поле теперь микрофон: четыре кнопки сжали бы подсказку в две строки. Снять счёт можно из скрепки (выбор файла
+     предлагает камеру) и строкой «Оплатить счёт по фото» на главной */
+  .composer__box:has(> .voice-button) > .composer__attach--camera {
+    display: none;
+  }
+
   .assistant__composer,
   .askbar {
     padding-block: 8px 10px;
@@ -886,6 +892,10 @@
   }
 
   .page4:has(> .page4__card) > .rows4 > li:has(> .row4[aria-current="true"]) {
+    display: none;
+  }
+
+  .page4:has(> .page4__card) > .rows4:not(:has(> li > .row4:not([aria-current="true"]))) {
     display: none;
   }
 

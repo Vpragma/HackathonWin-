@@ -14,6 +14,7 @@ from pydantic import Field
 
 from apps.agent import texts
 from apps.agent.tools.context import Clarification, OpContext, OpResult, Shown
+from apps.agent.tools.links import statement_link
 from apps.agent.tools.money.common import (
     Z,
     cap,
@@ -207,7 +208,8 @@ async def get_statement_report(ctx: OpContext, args: StatementReportInput) -> Op
         for kind in ("pdf", "csv")
     ]
     head = f_out if direction == "debit" or (st.turnover_credit == 0 and st.turnover_debit > 0) else f_in
-    result.view = _view(ctx, head.id, table, None, (a, b), files=files, link_url="/statement",
+    link = statement_link(a, b, query=query.get("q"), direction=direction, account_id=acc.id)
+    result.view = _view(ctx, head.id, table, None, (a, b), files=files, link_url=link,
                         link_label=mt("links.statement"))  # fmt: skip
     result.summary_lines.append(mt("statement.files"))
     result.brief = texts.t("operations.get_statement_report.brief", count=st.count, **dates)

@@ -75,12 +75,14 @@ def statement_report(
     direction: str | None = None,
     amount_min: Decimal | None = None,
     amount_max: Decimal | None = None,
+    counterparty_id: str | None = None,
 ) -> StatementReport:
     """`rows` — все операции счёта за период. Остатки — по всему счёту; обороты и сводка — по отобранным строкам."""
     period = sorted(in_period(rows, date_from, date_to), key=lambda t: (t.booked_at, t.id))
     picked = ml.filter_rows(
-        period, word=word or None, direction=direction, amount_min=amount_min, amount_max=amount_max
-    )
+        period, word=word or None, direction=direction, amount_min=amount_min, amount_max=amount_max,
+        counterparty_id=counterparty_id or None,
+    )  # fmt: skip
     t = ml.totals(picked)
     lines = ml.by_month(picked, date_from, date_to)
     return StatementReport(

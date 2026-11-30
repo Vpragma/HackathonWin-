@@ -44,13 +44,13 @@ test("банк Б: вопрос → платёж с кодом назначен�
   await card.scrollIntoViewIfNeeded();
   await snap(page, info, "bank-b-real-sign-card", FOLDER);
 
-  await card.getByRole("button", { name: "Подписать платёж" }).click();
+  await card.getByRole("button", { name: "Подписать инструкцию" }).click();
   const phone = page.getByRole("complementary", { name: "Телефон, демо" });
   await expect(phone).toContainText("Банк Брама", { timeout: 15_000 });
   const code = await readCode(page, info);
   expect(code).toMatch(/^\d{6}$/);
   await card.getByLabel("Код из SMS").fill(code);
-  await card.getByRole("button", { name: "Подписать платёж" }).click();
+  await card.getByRole("button", { name: "Подписать инструкцию" }).click();
   await expect(turn.locator('.sign-card--done[data-doc-status="EXECUTED"]')).toBeVisible({ timeout: 30_000 });
 
   const access = (await (await request.post(`${bankBUrl}/v1/auth/demo-login`, { data: { profile: "main" } })).json()).access_token as string;

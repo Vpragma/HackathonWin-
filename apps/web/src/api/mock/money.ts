@@ -5,6 +5,7 @@ import type { CardProduct, CashbackOffer, Loan, LoanPayment } from "../../contra
 import type { Transaction } from "../../contracts/bank";
 import type { MockBankState } from "./bank";
 import { fromKopecks, toKopecks } from "./kopecks";
+import { searchMatch } from "./search";
 
 const sum = (values: string[]): string => fromKopecks(values.reduce((acc, v) => acc + toKopecks(v), 0n));
 
@@ -83,10 +84,11 @@ export function createMockMoneyApi(state: MockBankState): MoneyApi {
     async statement(token, accountId, q) {
       const owner = state.owner(token, ["access"]);
       const acc = owner.accounts.find((a) => a.id === accountId) ?? owner.accounts[0];
-      const word = q.word?.trim().toLowerCase();
       const list = rows(token, acc.id, q.from, q.to)
-        .filter((x) => !word || `${x.counterparty_name} ${x.purpose}`.toLowerCase().includes(word))
-        .filter((x) => !q.direction || x.direction === q.direction);
+        .filter((x) => !q.word || searchMatch(q.word, x.counterparty_name, x.purpose))
+        .filter((x) => !q.direction || x.direction === q.direction)
+        .filter((x) => !q.amount || toKopecks(x.amount) === toKopecks(q.amount))
+        .filter((x) => !q.payee || x.counterparty_id === q.payee);
       const credit = sum(list.filter((x) => x.direction === "credit").map((x) => x.amount));
       const debit = sum(list.filter((x) => x.direction === "debit").map((x) => x.amount));
       const months = [...new Set(list.map((x) => x.booked_at.slice(0, 7)))].sort();
