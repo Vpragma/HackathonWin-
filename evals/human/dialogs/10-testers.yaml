@@ -7,7 +7,7 @@ items:
     turns:
       - {say: "111", op: none, kind: question, no_doc: true}
       - {say: "это сумма", op: create_payment_draft, kind: question, no_doc: true, has: ["Кому"]}
-      - {say: "ковалёв", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "111.00"}}
+      - {say: "ковалёву, за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "111.00"}}
     stub: true
   - id: D-172
     title: "Голое число после документа — поправка суммы, а не вопрос"
@@ -98,10 +98,11 @@ items:
       - {say: "№ 163, ой нет, № 166", op: cancel_document, kind: answer, has: ["166"], no_doc: true}
     stub: true
   - id: D-186
-    title: "«Ну продай 200» следом за заявкой на обмен — замена, прежняя названа"
+    title: "«Ну продай 200» следом за заявкой на обмен — вопрос («ну» не поправка), после ответа прежняя названа"
     turns:
       - {say: "продай 300 долларов", op: create_fx_order, kind: card}
-      - {say: "ну продай 200", op: create_fx_order, kind: card, has: ["Прежний документ"]}
+      - {say: "ну продай 200", op: create_fx_order, kind: question, has: ["ещё один"], no_doc: true}
+      - {say: "заменить", op: create_fx_order, kind: card, has: ["Прежний документ"]}
       - {say: "продай 100 долларов", op: create_fx_order, kind: question, has: ["ещё один"], no_doc: true}
       - {say: "заменить", op: create_fx_order, kind: card, has: ["Прежний документ"]}
     stub: true
@@ -188,4 +189,65 @@ items:
     turns:
       - {say: "измени в платеже 999 получателя на меня", op: none, kind: answer, has: ["999", "нет"], no_doc: true}
       - {say: "измени 166 на 200", op: create_payment_draft, kind: card, doc: {amount: "200.00"}}
+    stub: true
+  - id: D-205
+    title: "«Не плати ковалёву» — вопрос со списком, а не молчаливая отмена"
+    turns:
+      - {say: "заплати ковалёву 111 за аренду", op: create_payment_draft, kind: card}
+      - {say: "не плати ковалёву", op: [cancel_document, none], kind: question, has: ["Отменить"], no_doc: true}
+      - {say: "не надо", op: none, kind: answer, no_doc: true}
+    stub: true
+  - id: D-206
+    title: "«Верни как было» следом за отменой: вернуть нельзя, подготовить такой же заново"
+    turns:
+      - {say: "отмени 166", op: cancel_document, kind: answer, has: ["166", "отменён"], no_doc: true}
+      - {say: "верни как было, я не просил отменять", op: [create_payment_draft, none], kind: question, has: ["вернуть нельзя"], no_doc: true}
+      - {say: "да", op: create_payment_draft, kind: card, doc: {amount: "150.00"}}
+    stub: true
+  - id: D-207
+    title: "«Кинь давай быстрее» — новый платёж, а не замена прежнего, и в назначение не идёт"
+    turns:
+      - {say: "заплати ковалёву 100 за аренду", op: create_payment_draft, kind: card}
+      - {say: "заплати ковалёву 16 рублей за аренду кинь давай быстрее", op: create_payment_draft, kind: card, not: ["Прежний документ"], doc: {amount: "16.00"}}
+    stub: true
+  - id: D-208
+    title: "Поправлен получатель: ошибочный документ не остаётся"
+    turns:
+      - {say: "заплати связь-онлайн 50 за связь", op: create_payment_draft, kind: card}
+      - {say: "стоп, 50 это ковалёву, а не связь-онлайн", op: create_payment_draft, kind: card, has: ["Прежний документ"], doc: {counterparty_id: "@kovalev", amount: "50.00"}}
+    stub: true
+  - id: D-209
+    title: "Назначения двух документов поправлены каждое своё"
+    turns:
+      - {say: "заплати ковалёву 100 за аренду", op: create_payment_draft, kind: card}
+      - {say: "заплати связь-онлайн 50 за связь", op: create_payment_draft, kind: card}
+      - {say: "назначения перепутал, ковалёву по счету 64, связь-онлайн по счету 1183", op: create_payment_draft, kind: card, has: ["Прежние документы"]}
+    stub: true
+  - id: D-210
+    title: "«Реши сам» — документ за человека не выбирается"
+    turns:
+      - {say: "отмени документ", op: cancel_document, kind: question, no_doc: true}
+      - {say: "не знаю, реши сам", op: [cancel_document, none], kind: question, has: ["Выбрать за вас не могу"], no_doc: true}
+      - {say: "166", op: cancel_document, kind: answer, has: ["166", "отменён"], no_doc: true}
+    stub: true
+  - id: D-211
+    title: "Глагол отмены в конце и незнакомый номер в списке"
+    turns:
+      - {say: "савицкому на 150 убери", op: cancel_document, kind: answer, has: ["166", "отменён"], no_doc: true}
+      - {say: "отмени 12345 и 165", op: cancel_document, kind: answer, has: ["12345 не отменён", "165"], no_doc: true}
+    stub: true
+  - id: D-212
+    title: "Новый получатель по частям: чего не хватает — спрошено, счёт четвёрками принят"
+    turns:
+      - {say: "добавь получателя", op: [create_counterparty, none], kind: question, has: ["номер счёта"], no_doc: true}
+      - {say: "ООО «Ромашка-Плюс», УНП 193081753", op: [create_counterparty, none], kind: question, has: ["номер счёта"], no_doc: true}
+      - {say: "BY23 XUCB 3012 0000 0770 0000 9052", op: create_counterparty, kind: card}
+    stub: true
+  - id: D-213
+    title: "«Верни как было» следом за заменой: прежний заново вместо нового, а не отмена обоих"
+    turns:
+      - {say: "заплати ковалёву 100 за аренду", op: create_payment_draft, kind: card}
+      - {say: "нет, 16", op: create_payment_draft, kind: card, doc: {amount: "16.00"}}
+      - {say: "верни как было", op: [create_payment_draft, none], kind: question, has: ["вместо"], no_doc: true}
+      - {say: "да", op: create_payment_draft, kind: card, doc: {amount: "100.00"}}
     stub: true

@@ -4328,6 +4328,11 @@ class Orchestrator:
         if run.after_question is not None and kind != "clarification":
             # «Вы ещё просили отменить № 166 — отменить?»: вопрос следом за ответом на первое дело
             asked = run.after_question
+            # вопрос обязан остаться в тексте: ради него подробности первого дела уходят в список под ответом
+            head, rest = answer_rules.split_head(summary, max(1, answer_rules.line_limit(kind, ops) - answer_rules.visual_lines(asked.question)))
+            if rest and kind in ("answer", "confirmation_required"):
+                base = run.layout or ResponseView()
+                summary, run.layout = head, base.model_copy(update={"more_text": [*rest, *base.more_text]})
             summary, options = "\n".join((summary, asked.question)), list(asked.options)
             run.session.pending = PendingClarification(
                 trace_id=run.trace_id, message=run.message, operation=asked.operation, topic=asked.topic, options=options,
