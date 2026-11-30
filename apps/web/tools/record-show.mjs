@@ -83,10 +83,10 @@ class Show {
   }
 
   /** Ожидание ответа: в записи не дольше `keep`. */
-  async wait(act, keep = 700) {
+  async wait(act, keep = 700, paint = true) {
     const a = Date.now();
     const result = await act();
-    if (this.on) await this.painted();
+    if (this.on && paint) await this.painted();
     const b = Date.now();
     this.spans.push({ a, b, keep: Math.min(keep, b - a) });
     return result;
@@ -108,7 +108,7 @@ class Show {
       }
       for (let i = 0; i < 12 && this.frames.length === before; i++) await pause(60);
       await pause(120);
-    }, 60);
+    }, 60, false);
     this.on = name;
     this.cuts.push({ at: Date.now(), actor: name });
     this.cursor.push({ at: Date.now(), actor: name, x: actor.x, y: actor.y });
