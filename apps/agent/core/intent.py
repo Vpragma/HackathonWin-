@@ -168,7 +168,7 @@ NO_VERB_PAY_RE = re.compile(
     r"^(?:ип\s+|ооо\s+|чуп\s+)?[а-я-]{3,}(?:у|ю|ому|ему|ам|ям)\s+(?:\d[\d ]*(?:[.,]\d{1,2})?|[а-я]+)"
     r"(?:\s*(?:byn|руб\w*|р\.?))?(?:\s+за\s+.+)?$"
 )
-QUESTION_WORD_RE = re.compile(r"(?<![а-я])(сколько|когда|какой|какая|какие|что|почему|где|кто|чем|зачем)(?![а-я])")
+QUESTION_WORD_RE = re.compile(r"(?<![а-я])(сколько|когда|какой|какая|какие|что|почему|где|кто|чем|зачем|откуда|чаму|адкуль|кольки|навошта)(?![а-я])")
 
 
 def payment_asked(text: str, *, verbless: bool = True) -> bool:
@@ -295,6 +295,29 @@ def find_amounts_words(text: str) -> bool:
     return bool(find_amounts(text))
 
 
+# «я ничего не оплачиваю», «я платёж не делаю», «назначение платежа не нужно» — просьбы заплатить нет
+DENY_PAY_RE = re.compile(
+    r"(?<![а-я])(?:ничего|никому|никого|ничога|никаму)\s+(?:\S+\s+){0,2}?не\s+(?:оплачива\w*|плачу|плати\w*|перевожу|перевод\w*|отправля\w*|аплачва\w*|перавод\w*)(?!\w*л[аио]?(?![а-я]))|"
+    r"(?:платеж\w*|перевод\w*|оплат[ау]|плацеж\w*|пераказ\w*)\s+(?:\S+\s+){0,2}?не\s+(?:делаю|провожу|совершаю|раблю|планирую|собира\w+)(?![а-я])|"
+    r"не\s+(?:прошу|собираюсь|планирую|хочу)\s+(?:\S+\s+){0,2}?(?:платить|заплатить|оплачивать|переводить|перевод|платеж)|назначени\w*\s+(?:платежа\s+|перевода\s+)?(?:\S+\s+){0,2}?не\s+(?:нужно|надо|требуется)"
+)
+
+
+def denies_payment(text: str) -> bool:
+    """Человек говорит, что платить не просит: «назначение не нужно, я ничего не оплачиваю, нужна только выписка»."""
+    from apps.agent.core.wishes import MOVE_IMP, clauses, pay_clause
+
+    low = spoken(text)
+    m = DENY_PAY_RE.search(low)
+    if m is None:
+        return False
+    rest = low[: m.start()] + " . " + low[m.end() :]
+    if re.match(r"назначени", m.group(0)):
+        # «назначение писать не надо» рядом с просьбой заплатить — снято назначение, а не платёж
+        return not any(pay_clause(c) for c in clauses(rest)) and not user_amounts(rest)
+    return not any(MOVE_IMP.search(c) and pay_clause(c) for c in clauses(rest))
+
+
 def allowed_drafts(text: str, *, verbless: bool = True) -> set[str]:
     """Операции DRAFT, которые человек этим ходом просил. Остальные модели в этом ходе не даются (Р-19)."""
     low = spoken(text)
@@ -326,6 +349,10 @@ def allowed_drafts(text: str, *, verbless: bool = True) -> set[str]:
         allowed.discard("create_salary_payment")
     if "create_salary_payment" in asked:
         allowed.discard("repeat_payment")  # «зарплату, как в прошлом месяце» — выплата по ведомости, а не повтор платежа
+    if re.search(r"(?<![а-я])без\s+(?:\S+\s+){0,2}?(?:овердрафт|оверадрафт|кредит|заемн)", low) and "create_credit_request" not in asked:
+        allowed.discard("create_credit_request")  # «сколько своих денег, без овердрафта» — не просьба о кредите
+    if denies_payment(text):
+        allowed -= MONEY_DRAFTS | {"create_payment_draft", "repeat_payment", "create_payment_batch", "schedule_payment"}
     if ENOUGH_RE.search(low) and not PAY_RE.search(low):
         # «хватит ли денег на зарплату» — вопрос, а не просьба; «обменять рубли, получить 50 USD… и хватит ли для этого» — обе
         rest = " . ".join(c for c in clauses(low) if not ENOUGH_RE.search(c))
@@ -378,7 +405,7 @@ def user_amounts(text: str) -> list[Decimal]:
     return [v for _, _, v in amount_spans(text)]
 
 
-MEASURE_RE = re.compile(r"\s*(?:%|процент|кг|килограмм|тонн|литр|метр|м2|м²|кв(?![а-яё])|час|минут|дн|ден|недел|месяц|год|лет|раз)")
+MEASURE_RE = re.compile(r"\s*(?:%|процент|кг|килограмм|тонн|литр|метр|м2|м²|кв(?![а-яё])|час|минут|дн|ден|недел|месяц|мес(?![а-яё])|м-ц|м/ц|год|лет|раз)")
 
 
 def amount_spans(text: str) -> list[tuple[int, int, Decimal]]:
@@ -747,6 +774,8 @@ def polite_talk(text: str) -> str | None:
         return None
     if re.search(r"(?<![а-я])(?:нужн\w*|надо|хочу(?!\s+(?:\S+\s+){0,2}?(?:поблагодар|попрощ|сказать))|можно|можешь|можете|трэба|хачу|оформ\w*|оплат\w*|отмен\w*)(?![а-я])", low):
         return None
+    if re.search(r"(?<![а-я])(?:рэквизит\w*|реквизит\w*|рахун\w*|нумар\w*|унп|падкаж\w*|скажыце|дайце|пакажы\w*|праси\w*|просит|узнать|даведацца)(?![а-я])", low):
+        return None  # «кліент просіць рэквізіты, падкажыце нумар рахунку і УНП… Дзякуй!» — просьба, а не «спасибо»
     return "bye" if _PART_RE.search(low) else "thanks"
 
 
@@ -1092,6 +1121,15 @@ def stops(text: str) -> bool:
     return not (wished(text) - {"cancel_document"}) or len(low.split()) <= 4
 
 
+GARBLED_CANCEL_RE = re.compile(r"(?<![а-я])(?:отм[а-я]?н|атм[а-я]?н|отем[а-я]|оммен|отмм|адм[а-я]?н|удал|удл|убер|убри)[а-я]*(?:его|это|ее|платеж)?(?![а-я])")
+
+
+def garbled_cancel(text: str) -> bool:
+    """«отмниего, не надо», «отмнеи» — просьба отменить с опечаткой или слипшаяся. Только короткая реплика."""
+    low = spoken(text).strip()
+    return len(low.split()) <= 5 and "?" not in (text or "") and bool(GARBLED_CANCEL_RE.search(low)) and not re.search(r"(?<![а-я])не\s+(?:отм|удал|убир)", low)
+
+
 _BACK_GAP = r"[\s,.…!—-]+(?:(?:нет|не|ладно|пока|стоп|подожди(?:те)?|погоди(?:те)?|лучше|я|уже|знаешь|знаете|давай(?:те)?)[\s,.…!—-]+){0,4}?"
 TAKEN_BACK_RE = re.compile(
     r"(?<![а-я])(?:(?:хотя|ой|а\s+нет|нет|стоп|погоди(?:те)?|подожди(?:те)?|блин|ладно|хаця|не)" + _BACK_GAP
@@ -1228,8 +1266,10 @@ def from_translit(text: str) -> str:
     return _AFTER_MODAL.sub(lambda m: m.group(1) + "ь", out)
 
 
+# «нужно выставить счет» — счёт, а не глагол: слово после «нужно», если оно не само «счет», «лимит», «депозит»
 _AFTER_MODAL = re.compile(
-    r"(?i)(?<![а-яё])((?:нужно|надо|хочу|можно|можете|можеш|могу|нада|хотел|хотела|пора|прошу|помогите|помоги|сможете|сможеш|мне\s+бы)\s+(?:[а-яё]+\s+){0,2}?"
+    r"(?i)(?<![а-яё])((?:нужно|надо|хочу|можно|можете|можеш|могу|нада|хотел|хотела|пора|прошу|помогите|помоги|сможете|сможеш|мне\s+бы)\s+(?:(?![а-яё]+ть\s)[а-яё]+\s+){0,2}?"
+    r"(?!(?:с[чщ]ет|билет|пакет|интернет|лимит|кредит|депозит|привет|совет|ответ|бюджет|расчет|отчет|банкомат|формат|аппарат|возврат|сертификат|март|клиент|процент|аванс)(?![а-яё]))"
     r"[а-яё]{2,}(?:а|я|е|и|о|у|ы)т)(?![а-яё])"
 )
 

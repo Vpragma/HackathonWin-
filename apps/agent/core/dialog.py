@@ -43,7 +43,8 @@ WHY_MONEY_RE = re.compile(
 )
 FEE_RE = re.compile(r"(?<![а-я])(?:комисси\w*|камiси\w*|камиси\w*)(?![а-я])")
 WHAT_DONE_RE = re.compile(
-    r"(?<![а-я])(?:что|чего|што|че|чё)\s+(?:ты|вы)\s+(?:мне\s+|там\s+|тут\s+|сейчас\s+)?(?:сделал|"
+    r"(?<![а-я])(?:что|чего|што)\s+(?:именно\s+|конкретно\s+)?(?:мне\s+|я\s+|надо\s+|нужно\s+){0,2}(?:подписыва(?:ть|ю)|подписать)(?![а-я])|"
+    r"(?<![а-я])(?:что|чего|што|че|чё)\s+(?:ты|вы)\s+(?:(?:мне|там|тут|сейчас|уже|только|именно)\s+){0,3}(?:сделал|"
     r"подготовил|создал|оформил|"
     r"натворил|сформировал|зробил|зрабил|наделал)\w*|(?:что|че)\s+(?:там\s+)?(?:получилось|вышло|"
     r"подготовлено|в\s+итоге)"
@@ -442,8 +443,14 @@ def match_answer(text: str, pending: Any) -> str | None:
             return options[0].id
         return None
     if pending.topic == "ambiguous":
-        hits = [o.id for o in options if re.search(str(o.payload.get("match") or "$^"), low)]
-        return hits[0] if len(hits) == 1 else None
+        # «новые, конечно! свои уже есть», «не мои, а новые»: названное первым и не отвергнутое
+        spots = [
+            (m.start(), o.id)
+            for o in options
+            if (m := re.search(r"(?<!не )(?<!без )(?:" + str(o.payload.get("match") or "$^") + ")", low)) is not None
+        ]
+        spots.sort()
+        return spots[0][1] if len(spots) == 1 or (spots and spots[0][0] <= 12) else None
     if len(low.split()) > 8 or "?" in text:
         return None
     if pending.topic == "amount" and amounts:

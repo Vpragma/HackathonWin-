@@ -348,6 +348,8 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
     verbal = re.match(r"(?:за|о|у|про)?(?:плат|отправ|скин|кин|аплат|заплац)\w*\s", query.lower())
     if not matches and not chosen and known is None and len(query) >= 6 and (len(query.split()) > 4 or verbal):
         return await _ask_whom(ctx, result)  # «заплати за свет»: имени нет — спросить, кому
+    if not matches and not chosen and known is None and 3 <= len(query) <= 5 and query.isalpha() and query.islower():
+        return await _ask_whom(ctx, result)  # «такую же сумму за лак»: «лак» — предмет, а не имя
     if not matches and not chosen and known is None and len(query) >= 6:
         # опечатка или белорусское написание («Кавалёву»): ищем по началу слова — как написано и с «о» на месте
         # безударной «а» — и спрашиваем, а не выбираем сами

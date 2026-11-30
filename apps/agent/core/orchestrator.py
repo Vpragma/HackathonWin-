@@ -400,6 +400,7 @@ class Run:
     code_documents: list[ToolCall] = field(default_factory=list)  # документы, понятые целиком: их доводит код
     list_only: set[str] = field(default_factory=set)  # операции записи, которым открыт только показ (действие list)
     list_call: ToolCall | None = None  # «какие у меня напоминания»: чем показать список, если модель его не показала
+    model_reads: int = 0  # сколько операций чтения модель (не код и не правила) выполнила успешно этим ходом
     verbless: bool = False  # платёж телеграфом, без глагола: «стройдревпром 213,51 мдф»
     book: list[Any] | None = None  # справочник клиента, прочитанный один раз за ход (payees.book)
     expected: dialog.ExpectedPayment | None = None  # платёж, который код понял целиком: с ним сверяется вызов модели
@@ -688,6 +689,9 @@ class Orchestrator:
             await self._unglue_names(run)
             run.allowed_drafts = intent.allowed_drafts(run.message)
             bank_caps.known(run)  # овердрафт к счёту: вопрос и новый лимит понятны коду целиком
+            if run.resume_call is not None and run.resume_call.name == "get_overdraft" and expected.own_money(run.message):
+                # «сколько на счёте своих денег, без овердрафта»: спрашивают остаток, а не овердрафт
+                run.resume_call = ToolCall(id=f"code_{run.turn}", name="get_balances", arguments={})
             if await self._dialog_answer(run):
                 self._log_user_message(run)
                 return
@@ -743,6 +747,12 @@ class Orchestrator:
                 run.allowed_drafts |= {"handoff_to_operator"}
                 if only_human(run.message):
                     run.resume_call = ToolCall(id=f"code_{run.turn}", name="handoff_to_operator", arguments={})
+            if cancel is None and run.resume_call is None and intent.garbled_cancel(run.message) and session.last_ask is not None:
+                if run.turn - session.last_ask.turn == 1:
+                    # «отмниего, не надо» сразу после документа: отменить его же
+                    cancel = {"document_id": session.last_ask.document_id}
+                    run.allowed_drafts = {"cancel_document"}
+                    run.resume_call = ToolCall(id=f"code_{run.turn}", name="cancel_document", arguments=cancel)
             repeat = intent.repeat_document(run.message) if cancel is None else None
             if repeat is not None and run.resume_call is None:
                 # «Подготовь платёж заново по документу № 165» — кнопка под объяснением отказа: повтор делает код
@@ -773,8 +783,16 @@ class Orchestrator:
             if run.clarification is not None:
                 self._log_user_message(run)
                 return  # «этим ребятам» после списка без главного: вопрос задал код
-            if not run.code_calls and run.resume_call is None and await expected.short_invoice(run):
-                run.allowed_drafts = {"issue_invoice"}  # «счёт уютный дом 1196,50 стеллажи»
+            if not run.code_calls and run.resume_call is None and (buyer := await expected.short_invoice(run)) is not None:
+                # «счёт уютный дом 1196,50 стеллажи»: покупателю выставляют счёт
+                run.allowed_drafts = {"issue_invoice"}
+                run.resume_call = expected.invoice_for(run, buyer)
+            if not run.code_calls and run.resume_call is None and run.reference_span is None and (two := await expected.two_names(run)):
+                run.clarification = self._ask_payee(run, two, "create_payment_draft")
+                amount = next(iter(takeback.amounts(run.message)))
+                run.clarify_call = ToolCall(id=f"code_{run.turn}", name="create_payment_draft", arguments={"amount": f"{amount:.2f}"})
+                self._log_user_message(run)
+                return  # «ковалев стол 1256,84 офис-мастер»: кому из двух — спрашивает код
             if not run.code_calls and run.resume_call is None and run.reference_span is None:
                 one = await expected.one_invoice(run)
                 if one is not None:
@@ -1103,6 +1121,13 @@ class Orchestrator:
             run.summary_key = "answer"
             run.keep_template = True
             return False
+        if intent.denies_payment(text) and pending.topic in ("purpose", "amount", "counterparty", "model"):
+            # «назначение тут не нужно, я ничего не оплачиваю, нужна только выписка»: вопрос снят, остальное — новая просьба
+            run.session.pending_payment = None
+            run.session.unfulfilled = set()
+            run.session.last_allowed_drafts = set()
+            run.log.emit("clarification", "user", status="warning", result_brief="человек сказал, что платить не просит")
+            return None
         if pending.topic in ("purpose", "amount") and await self._names_other_payee(run, pending, text):
             return None
         free_topic = pending.topic in ("purpose", "amount")
@@ -1897,8 +1922,11 @@ class Orchestrator:
             return []
         if run.qa and not run.drafts and run.session.pending is not None:
             return []
-        calls = await expected.documents(self, run)
-        return expected.missing(run, calls)
+        calls = expected.missing(run, await expected.documents(self, run))
+        if calls and run.model_reads and calls[0].name not in run.list_only:
+            # модель прочитала данные и считает просьбу выполненной: документ за неё готовим, только если просьба сказана прямо
+            calls = [c for c in calls if expected.firmly_asked(run, c.name)]
+        return calls
 
     async def _do_documents(self, run: Run, messages: list[LLMMessage], why: str) -> bool:
         calls = await self._undone(run)
@@ -2708,6 +2736,8 @@ class Orchestrator:
         )
         if not stop:
             run.done_calls[args_key] = msg.content or ""
+        if op.risk is RiskClass.READ and record.status == "ok" and not str(call.id).startswith(("code_", "fix_", "resume_")):
+            run.model_reads += not self._is_rules(run.provider or self.provider)
         await self._emit(run, "step", {"step": record.model_dump(mode="json")})
         await self._emit(run, "plan", {"plan": [p.model_dump(mode="json") for p in run.plan]})
         return msg, stop
