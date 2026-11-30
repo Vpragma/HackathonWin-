@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import type { Document } from "../contracts/bank";
 import { BankText } from "../components/BankText";
+import { OWN_MOVES } from "../sign/DocDetails";
 import { awaitingHuman } from "../components/BankRail";
 import { docTitle } from "../components/docTitle";
 import type { IconName } from "../components/Icon";
@@ -91,7 +92,8 @@ export function PaymentsScreen() {
 
 /** Строка документа: значок по виду платежа, кому, дата и номер, сумма. Полное имя получателя — в подсказке и документе. */
 export function DocRow({ doc, to }: { doc: Document; to: string }) {
-  const full = doc.payee?.name ?? null;
+  // перевод себе, обмен, депозит: получатель — сам человек, поэтому строка называет дело, а не его имя
+  const full = OWN_MOVES.has(doc.type ?? "") ? null : (doc.payee?.name ?? null);
   return (
     <Link className="row4" to={to} title={full ?? undefined}>
       <span className="row4__icon" aria-hidden="true">

@@ -404,8 +404,9 @@ def test_sms_names_what_is_confirmed(bank: Bank) -> None:
     who = bank.login()
     card = new_doc(bank, who, {"type": "request", "details": {"kind": "card_order", "product_id": "cardp_trip"}})
     bank.request_code(who, card)
-    fx = new_doc(bank, who, {"type": "fx_order", "from_account_id": "acc_main_usd", "to_account_id": ACC, "amount": "200.00",
-                             "currency": "USD", "details": {"amount_side": "sell"}})  # fmt: skip
+    assert D(card["details"]["monthly_fee"]) > 0, "цена карты — в документе: её и подписывают (круг 2, п. 84)"
+    fx = new_doc(bank, who, {"type": "fx_order", "from_account_id": "acc_main_usd", "to_account_id": ACC,
+                             "amount": "200.00", "currency": "USD", "details": {"amount_side": "sell"}})  # fmt: skip
     bank.request_code(who, fx)
     texts = [normalize_spaces(m["text"]) for m in bank.http.get("/v1/phone/messages", headers=who.p).json()["items"]]
     assert "Заявка на карту: " in texts[-2] and "Поездки" in texts[-2]
@@ -434,6 +435,22 @@ def test_turnover_certificate_needs_its_period(bank: Bank, dates: dict[str, str]
     body = {"type": "request", "details": {"kind": "certificate_turnover", **dates}}
     r = bank.http.post("/v1/documents/draft", json=body, headers={**who.a, **key()})
     assert r.status_code == 422 and err(r)["details"]["reason"] == reason
+
+
+def test_statement_of_one_category(bank: Bank) -> None:
+    """Круг 2, п. 74: «Выписка» из ответа «на „Налоги“ ушло…» — строки и итог категории, и в файле сказано, какой."""
+    who = bank.login()
+    q = {"date_from": "2026-01-01", "date_to": "2026-11-25", "direction": "debit"}
+    url = f"/v1/accounts/{ACC}/statement-report"
+    all_rows = bank.http.get(url, headers=who.a, params=q).json()
+    taxes = bank.http.get(url, headers=who.a, params={**q, "category": "tax"}).json()
+    want = [t for t in all_rows["transactions"] if t["category"] == "tax"]
+    assert want and [t["id"] for t in taxes["transactions"]] == [t["id"] for t in want]
+    assert D(taxes["turnover_debit"]) == sum((D(t["amount"]) for t in want), D("0"))
+    assert taxes["filter"]["category"] == "tax" and taxes["number"] != all_rows["number"]
+    csv_file = bank.http.get(f"/v1/accounts/{ACC}/statement-file", headers=who.a,
+                             params={**q, "format": "csv", "category": "tax"})  # fmt: skip
+    assert "категория «Налоги»" in csv_file.content.decode("utf-8-sig")
 
 
 def test_statement_file_for_excel(bank: Bank) -> None:
