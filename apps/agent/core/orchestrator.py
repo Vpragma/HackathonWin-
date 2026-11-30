@@ -1248,6 +1248,8 @@ class Orchestrator:
         if nothing is not None:
             self._ask_again(run, pending, nothing)
             return False
+        if free_topic and not about_file and answers.other_deed(text, pending.operation):
+            return None  # «лимит на карте 2000 поставь» в ответ на «за что?» — другое дело, а не назначение (круг 2, п. 77)
         if not about_file and intent.new_request(text, free_topic=free_topic) and not (
             (said_purpose or delegated) and not intent.new_request(text.replace("?", " "), free_topic=True)
         ):

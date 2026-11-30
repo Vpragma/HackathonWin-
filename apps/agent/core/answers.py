@@ -97,3 +97,18 @@ def amount(text: str) -> Decimal | None:
     if _LEAD_RE.match(spoken(text[:a]).strip()) and _FOR_AFTER.match(text[b:]):
         return value  # «120 за дрель», «ладно, 150»
     return intent.amount_correction(text)
+
+
+_MONEY_OPS = frozenset({"create_payment_draft", "repeat_payment", "create_payment_batch", "schedule_payment", "create_own_transfer",
+                        "create_budget_payment", "create_counterparty", "create_payment_from_file", "issue_invoice"})  # fmt: skip
+_FOR_RE = re.compile(r"^(?:" + "ну|это|а|и|да|нет" + r"|[\s,])*(?:назначени\w*|за|оплата|плата|взнос\w*|возврат|предоплата|аванс)(?![а-яё])")
+
+
+def other_deed(text: str, operation: str) -> bool:
+    """Пока ждут назначение или сумму, человек прямо просит о другом: лимит карты, отмену, справку, вклад. «За справку» и
+    «оплата кредита» — назначение: платёжные слова и «за …» делом не считаются."""
+    low = spoken(text).strip()
+    if _FOR_RE.match(low):
+        return False
+    asked = intent.draft_asked_plainly(text) - _MONEY_OPS - {operation, "handoff_to_operator"}
+    return bool(asked)
