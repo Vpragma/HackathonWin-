@@ -813,3 +813,32 @@ test("подпись с клавиатурой: места под спрятан
     expect(bottom, part).toBeLessThanOrEqual(visible);
   }
 });
+
+test("главная второго банка: «С овердрафтом», «Траты» и «Счёт по фото» под листом не заходят друг на друга", async ({ page, baseURL }, info) => {
+  await page.addInitScript(() => sessionStorage.setItem("hw.bank.v1", "b"));
+  await login(page, baseURL, themeOf(info.project.name));
+  for (const [width, height] of [[390, 844], [360, 740]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(400);
+    const boxes = await page.locator(".ph__rows .p7-line").filter({ visible: true }).evaluateAll((rows) =>
+      rows.flatMap((row) =>
+        Array.from(row.querySelectorAll("span, b"))
+          .filter((el) => el.checkVisibility() && (el.textContent ?? "").trim())
+          .map((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const r = range.getBoundingClientRect();
+            return { text: (el.textContent ?? "").trim(), left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+          }),
+      ),
+    );
+    expect(boxes.length, `${width}: строки на месте`).toBeGreaterThanOrEqual(4);
+    const over: string[] = [];
+    boxes.forEach((a, i) =>
+      boxes.slice(i + 1).forEach((b) => {
+        if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) over.push(`${width}: «${a.text}» и «${b.text}»`);
+      }),
+    );
+    expect(over, over.join("\n")).toEqual([]);
+  }
+});
