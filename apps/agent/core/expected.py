@@ -354,7 +354,7 @@ async def verbless(run: Run) -> bool:
         head = head[: q.start()]
     if wishes.QUESTION_RE.search(head) or wishes.READ_RE.search(head) or wishes.PAST_RE.search(low):
         return False
-    if intent.CANCEL_RE.search(low) or intent.is_social(text):
+    if intent.CANCEL_RE.search(low) or intent.is_social(text) or intent.about_payment(text) is not None or intent.fee_question(text):
         return False
     slots = await payments(run)
     # «савицкий алексей 222,15 сборка савицкий олег петрович 210 доставка» — два платежа телеграфом

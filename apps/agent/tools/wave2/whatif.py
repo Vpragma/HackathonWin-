@@ -22,7 +22,7 @@ from apps.agent.tools.wave2.common import (
 )
 from apps.common import moneylogic as ml
 from apps.common.agent_response import Assumption
-from apps.common.bank import BankError, PaymentDraftInput
+from apps.common.bank import BankError, DocStatus, PaymentDraftInput
 from apps.common.money import Currency, format_date, parse_amount, q
 
 Z = Decimal("0.00")
@@ -184,6 +184,11 @@ async def payment(ctx: OpContext, amount: Decimal, counterparty: str | None) -> 
         wt(key, counterparty=cp.name, amount=money(amount), fee=money(pre.fee), total=money(total), after=money(abs(after))),
         wt("whatif.payment_offer"),
     ]
+    from apps.agent.core import intent
+
+    if intent.about_payment(ctx.session.message or "") == "enough":
+        # «а если заплачу Бондарю 100, хватит?» — первой строкой ответ на вопрос
+        result.summary_lines.insert(0, wt("whatif.enough_yes" if after >= 0 else "whatif.enough_no", after=money(abs(after))))
     result.brief = result.summary_lines[0]
     result.data_for_model = {"amount": f"{amount:.2f}", "fee": f"{pre.fee:.2f}", "total": f"{total:.2f}"}
     return result
@@ -196,7 +201,31 @@ async def answer(ctx: OpContext, about: str, amount: str | None, term: str | Non
         result.summary_lines = [wt("whatif.no_amount")]
         return result
     if about == "deposit":
-        return await deposit(ctx, value, term)
-    if about == "credit":
-        return await credit(ctx, value, term)
-    return await payment(ctx, value, counterparty)
+        result = await deposit(ctx, value, term)
+    elif about == "credit":
+        result = await credit(ctx, value, term)
+    else:
+        result = await payment(ctx, value, counterparty)
+    await _still_waiting(ctx, about, result)
+    return result
+
+
+KINDS = {"deposit": "deposit_order", "credit": "request", "payment": "payment_order"}
+
+
+async def _still_waiting(ctx: OpContext, about: str, result: OpResult) -> None:
+    """«А скока процентов набежит за 3 месяца?» при ждущей заявке: «это расчёт, документа нет» было бы неправдой — заявка есть и
+    по-прежнему ждёт подписи (круг 3, А15)."""
+    if result.status != "ok" or not result.summary_lines:
+        return
+    for doc_id in reversed(list(ctx.session.drafts)):
+        try:
+            doc = await ctx.gw.get_document(doc_id)
+        except BankError:
+            continue
+        if doc.type != KINDS[about] or doc.status not in (DocStatus.DRAFT, DocStatus.AWAITING_SIGNATURE) or doc.amount is None:
+            continue
+        ctx.facts.text(wlabel("waiting_number"), doc.number, step=ctx.step_id, event=ctx.gw.last_event_id)
+        ctx.facts.money(texts.label("amount"), doc.amount, doc.currency, step=ctx.step_id, event=ctx.gw.last_event_id)
+        result.summary_lines[-1] = wt(f"whatif.waiting_{about}", number=doc.number, amount=money(doc.amount, doc.currency))
+        return

@@ -38,9 +38,15 @@ class GetBalancesInput(OpInput):
 def _as_of(ctx: OpContext, args: GetBalancesInput) -> date | None:
     """На какую дату остаток: названа точно, словами в аргументе или в реплике человека — «на 1 ноября»,
     «на конец октября», «было вчера». Код понимает дату сам, даже если модель её не передала."""
+    from apps.agent.core.references import asked_part
+
+    message = ctx.session.message or ""
+    said = asked_part(message)
+    if said != message and not PAST_RE.search(said) and day_from_words(said, ctx.today) is None:
+        return None  # «…вчера звонил бухгалтер… скажи просто, сколько у меня денег»: день из рассказа — не о нём вопрос
     if args.as_of:
         return min(args.as_of, ctx.today)
-    for phrase in (args.when, ctx.session.message if PAST_RE.search(ctx.session.message or "") else None):
+    for phrase in (args.when, said if PAST_RE.search(said) else None):
         day = day_from_words(phrase, ctx.today)
         if day is not None:
             return day

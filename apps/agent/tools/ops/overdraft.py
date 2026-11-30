@@ -16,10 +16,10 @@ from apps.agent import texts
 from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import amount_of, bank_error_result, create_document_once, document_result, money
-from apps.common.agent_response import Option, ResponseView
+from apps.common.agent_response import Assumption, Option, ResponseView
 from apps.common.bank import BankError, DocumentDraftInput
 from apps.common.bank_caps import Overdraft
-from apps.common.money import format_date
+from apps.common.money import format_date, parse_amount, q
 from apps.common.operations import RiskClass
 
 # «подними на 1 000», «на тысячу меньше» — прибавка к нынешнему лимиту, а не новый лимит
@@ -43,7 +43,42 @@ def _step(said: str) -> int:
 
 
 class OverdraftInput(OpInput):
-    pass
+    amount: str | None = Field(
+        default=None, description="Сколько занять — посчитать проценты: «если взять 1000 на месяц»"
+    )
+    term: str | None = Field(default=None, description="На какой срок занять, словами: «на месяц», «на 10 дней»")
+
+
+TERM_DAYS_RE = re.compile(r"(\d{1,3})\s*(?:дн|день|дня|сут)")
+TERM_WEEKS_RE = re.compile(r"(?:(\d{1,2})\s*)?(?:недел|тыдн|тыдз)")
+TERM_MONTHS_RE = re.compile(r"(?:(\d{1,2})\s*)?(?:мес|месяц)")
+
+
+def term_days(text: str | None) -> int | None:
+    """«на месяц» — 30 дней, «на 2 недели» — 14, «на 10 дней» — 10. Не назван — None."""
+    low = (text or "").lower().replace("ё", "е")
+    if m := TERM_DAYS_RE.search(low):
+        return int(m.group(1))
+    if m := TERM_WEEKS_RE.search(low):
+        return 7 * int(m.group(1) or 1)
+    if m := TERM_MONTHS_RE.search(low):
+        return 30 * int(m.group(1) or 1)
+    return None
+
+
+def _cost(ctx: OpContext, o: Overdraft, amount: Decimal, days: int, event: str | None) -> str:
+    """Проценты за срок: сумма × ставка × дни / 365. Больше, чем можно занять, — говорим об этом прямо."""
+    f_sum = ctx.facts.money(texts.label("amount"), amount, o.currency, step=ctx.step_id, event=None, source="user")
+    f_rate = ctx.facts.text(texts.label("overdraft_rate"), _percent(o.rate_percent), step=ctx.step_id, event=event,
+                            raw=str(o.rate_percent))  # fmt: skip
+    f_days = ctx.facts.count(texts.label("overdraft_days"), days, step=ctx.step_id, event=None)
+    cost = q(amount * o.rate_percent * days / Decimal(36500))
+    ctx.facts.money(texts.label("overdraft_cost"), cost, o.currency, step=ctx.step_id, event=None, source="calc",
+                    derived_from=[f_sum.id, f_rate.id, f_days.id],
+                    formula=f"{f_sum.id} × {f_rate.id} % × {f_days.id} / 365")  # fmt: skip
+    key = "cost" if amount <= o.available else "cost_over"
+    return texts.t(f"overdraft.{key}", amount=money(amount, o.currency), days=days, rate=_percent(o.rate_percent),
+                   cost=money(cost, o.currency), left=money(o.available, o.currency))  # fmt: skip
 
 
 def _facts(ctx: OpContext, o: Overdraft, event: str | None) -> list[str]:
@@ -57,7 +92,7 @@ def _facts(ctx: OpContext, o: Overdraft, event: str | None) -> list[str]:
     return [*ids, rate.id]
 
 
-async def get_overdraft(ctx: OpContext, args: OverdraftInput) -> OpResult:  # noqa: ARG001 — у операции нет аргументов
+async def get_overdraft(ctx: OpContext, args: OverdraftInput) -> OpResult:
     result = OpResult(summary_key="answer", keep_template=True)
     try:
         o, ev = await ctx.gw.tracked("get_overdraft")
@@ -76,6 +111,13 @@ async def get_overdraft(ctx: OpContext, args: OverdraftInput) -> OpResult:  # no
             result.summary_lines.append(texts.t("overdraft.debt", date=format_date(o.debt_due), **values))
         else:
             result.summary_lines.append(texts.t("overdraft.rate", **values))
+    asked = parse_amount(str(args.amount)) if args.amount else None
+    if asked is not None and asked > 0:
+        days = term_days(args.term)
+        result.summary_lines.append(_cost(ctx, o, q(asked), days or 30, ev))
+        if days is None:
+            text = texts.t("overdraft.cost_term")
+            result.assumptions.append(Assumption(kind="other", text=text))
     result.view = ResponseView(table_fact_ids=table)
     result.brief = texts.t("operations.get_overdraft.brief", limit=values["limit"])
     result.data_for_model = {"limit": f"{o.limit:.2f}", "used": f"{o.used:.2f}", "left": f"{o.available:.2f}",
@@ -193,5 +235,7 @@ CHANGE_OVERDRAFT_OPERATION = Operation(
         r"\s+(?:\S+\s+){0,3}?(лимит\w*\s+)?(овв?ердрафт|оверадрафт|ау?вердрафт|овердрайфт)"
         r"|(овв?ердрафт|оверадрафт|ау?вердрафт)\w*\s+(?:[^\s.!?]+\s+){0,6}?(до\s+\d|да\s+\d|на\s+\d|отключ|подним|подня|увелич|повыс|"
         r"уменьш|стал|падня|павялич|збольш|подключ|падключ)"
+        r"|(нужен|нужна|хочу|хачу|трэба|треба|патрэбен|патрэбны)\s+(?:\S+\s+){0,3}?(овердрафт|оверадрафт|ау?вердрафт)\w*"
+        r".{0,70}?(?:сумм\w*|на|до|да|в\s+размере|был|быу|стал|стау)\s+(?:\S+\s+)?\d{3}"
     ),
 )

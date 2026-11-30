@@ -46,6 +46,7 @@ from apps.agent.core import (
     references,
     second,
     takeback,
+    typos,
     undo,
     wishes,
 )
@@ -414,6 +415,7 @@ class Run:
     provider: LLMProvider | None = None
     direct: ToolCall | None = None  # прямой вызов одной операции внешней программой (канал MCP): модели в ходе нет
     raw_message: str = ""  # реплика, как её написал человек (до перевода «тыщу» в 1000)
+    typed: str = ""  # реплика до исправления опечаток в словах дела: её видит журнал
     money_words: list[tuple[str, Any]] = field(default_factory=list)  # что код понял из слов о деньгах
     rounds: int = 0  # сколько уточнений уже задано по этому запросу до этого хода
     root_message: str = ""  # первая реплика запроса: к ней возвращаемся после ответа на вопрос
@@ -538,7 +540,7 @@ class Orchestrator:
         )
         gw = JournaledGateway(inner, log, backoff_s=self.read_backoff_s)
         await bank_caps.attach(self, gw, inner, ident.bank or None)  # что умеет банк — от его переходника
-        raw_message = intent.redact_codes((req.message or "").strip())
+        raw_message = intent.fix_accounts(intent.redact_codes((req.message or "").strip()))
         # «pfgkfnb rjdfk`de 300» — русские слова не в той раскладке: читаем их так, как человек их набирал
         if not intent.translit_like(raw_message):
             raw_message = intent.fix_layout(raw_message)
@@ -553,6 +555,7 @@ class Orchestrator:
         # «100 руб» — это BYN, «тыщу» — это 1 000: решает код до модели, без вопроса человеку
         asked_amount = session.pending is not None and session.pending.topic == "amount"
         message, money_words = intent.normalize_money(raw_message, about_money=asked_amount)
+        typed, message = message, typos.fix_deeds(message)  # «выплаьить запрлату» — «выплатить зарплату»
         run = Run(
             trace_id=trace_id,
             session=session,
@@ -586,6 +589,7 @@ class Orchestrator:
             llm_log=turn_state.llm,
             direct=direct,
             raw_message=raw_message,
+            typed=typed,
             money_words=money_words,
         )
         gw.filler = bank_caps.FieldFiller(self, run)  # поля, которые требует банк, — из слов человека или вопросом
@@ -648,7 +652,9 @@ class Orchestrator:
             return
         event_id, ts = run.user_event
         run.user_event = None
-        text = run.said_whole or run.message  # разобранная на два дела реплика в журнале — целиком
+        # разобранная на два дела реплика в журнале — целиком; опечатки в словах дела исправлены для разбора — в журнале
+        # реплика, как её написал человек
+        text = run.said_whole or (run.typed if run.typed and typos.fix_deeds(run.typed) == run.message else run.message)
         if run.refusal is not None and not run.names_known:
             # отказ до обращения к банку: имён код ещё не знает — в журнал слова с большой буквы идут без имени (I-5)
             text = intent.hide_names(run.session.labeler.mask_text(text))
@@ -1506,10 +1512,10 @@ class Orchestrator:
         elif pending.topic == "purpose" and said_purpose and (delegated or "?" in text or len(text.split()) > 6):
             payload = {"purpose": expected.purpose_text(said_purpose)[:210]}
         elif pending.topic == "purpose":
-            payload = {"purpose": text[:210]}
+            payload = {"purpose": purposes.guard(text) or text[:210]}
         elif pending.topic == "amount" and len(intent.user_amounts(text)) == 1:
             payload = {"amount": f"{intent.user_amounts(text)[0]:.2f}"}
-            rest = intent.text_without_amounts(text)
+            rest = purposes.guard(intent.text_without_amounts(text))  # «50 белорусских»: валюта — не назначение
             if len(rest) >= 3 and "purpose" not in pending.resolved and not money_words.number_like(rest):
                 payload["purpose"] = rest[:210]  # «500 за аренду» — и сумма, и назначение одним ответом
         else:
@@ -1833,6 +1839,8 @@ class Orchestrator:
         if distance < 1 or distance > 5:
             return None
         op_name = session.last_draft_call[2]
+        if intent.counts_only(run.message):
+            return None  # «скока выйдет, если поменять 100 евро в рубли» после заявки на доллары — расчёт, а не её правка
         message = corrections.without_questions(run.raw_message or run.message)
         if not message:
             return None  # вопрос документа не меняет: «а что за счета на 16 тысяч?» — не «исправь на 16 000»
@@ -2578,6 +2586,30 @@ class Orchestrator:
         run.model_text = None
         return True
 
+    def _other_currency(self, run: Run, call: ToolCall) -> bool:
+        """Человек назвал одну валюту, а в вызове другая (евро ≠ доллар): заявка не создаётся — вопрос, какую (круг 3, А3)."""
+        from apps.agent.core import hypo
+
+        low = intent.spoken(run.message)
+        said = {code for code, rx in (("USD", hypo.DOLLAR_RE), ("EUR", hypo.EURO_RE)) if rx.search(low)}
+        given = str(call.arguments.get("currency") or "USD").upper()
+        if len(said) != 1 or given in said:
+            return False
+        want = said.pop()
+        names = {code: texts.t(f"plain.currency_{code.lower()}") for code in ("USD", "EUR")}
+        args = {k: v for k, v in call.arguments.items() if k in ("amount", "side", "amount_in")}
+        run.clarification = Clarification(
+            topic="ambiguous", question=texts.t("plain.other_currency", said=names[want], given=names[given]),
+            reason=texts.t("plain.number_why"), operation="",
+            options=[Option(id=f"o{i}", label=names[code].capitalize(), payload={
+                "action": "call", "operation": "create_fx_order", "args": {**args, "currency": code},
+                "match": "евро|eur" if code == "EUR" else "доллар|бакс|usd"}) for i, code in enumerate((want, given), start=1)],
+        )  # fmt: skip
+        run.clarify_call = None
+        run.log.emit("policy_check", "policy", tool="fx_from_user", status="warning", error_code="FX_NOT_FROM_USER",
+                     result_brief="валюта в вызове не та, что назвал человек: заявки нет, спрашиваем")  # fmt: skip
+        return True
+
     def _fx_from_user(self, run: Run, call: ToolCall) -> ToolCall:
         """Обмен валюты — по словам человека: что на что («поменяйте 100 долларов на рубли» — продажа) и в какой валюте названа
         сумма («поменять 300 рублей на доллары» — рубли, а не 300 долларов)."""
@@ -2801,6 +2833,28 @@ class Orchestrator:
             reason=texts.t("clarify.amount.why"), options=options, operation=operation,
         )  # fmt: skip
 
+    def _without_service_words(self, run: Run, call: ToolCall) -> ToolCall:
+        """«Нужно», «Хочу», «Мне», «Получатель» — никогда не имя: у любой операции такой получатель не назван, и она спросит,
+        кого имел в виду человек. Получатель прошлой реплики вместо него не берётся."""
+        from apps.agent.tools.ops.counterparty import nobody_named
+
+        drop = []
+        for key in ("counterparty_id", "counterparty_query"):
+            raw = call.arguments.get(key)
+            if not isinstance(raw, str) or not raw.strip() or raw in run.session.known_counterparties:
+                continue
+            said = run.session.labeler.unmask_text(raw).strip()
+            if nobody_named(run.raw_message or run.message, said) and not any(said in (c.id, c.name, c.short_name) for c in run.book or []):
+                drop.append(key)
+        if not drop:
+            return call
+        run.view.nobody = True
+        run.log.emit(
+            "policy_check", "policy", tool="payee_from_user", status="warning", error_code="SERVICE_WORD_NOT_PAYEE",
+            result_brief="слово дела вместо имени получателя: получатель не назван",
+        )  # fmt: skip
+        return call.model_copy(update={"arguments": {k: v for k, v in call.arguments.items() if k not in drop}})
+
     async def _payee_unsaid(self, run: Run, call: ToolCall) -> list[Any]:
         """Получатель вызова, которого человек не называл: ни имени, ни роли («за интернет»), ни УНП, ни счёта на оплату,
         ни ссылки на показанное. Пусто — назван (или понять нельзя): вопроса не будет."""
@@ -2895,7 +2949,7 @@ class Orchestrator:
     def _odd_amount(run: Run, call: ToolCall) -> bool:
         """В реплике вместо суммы — непонятное число («2e5», «50%», «300 обнимашек»), а в вызове сумма есть: спросить."""
         odd = run.view.unsure_amount
-        if odd is None or odd.unsure != "odd" or run.view.resolved.get("amount") or call.arguments.get("amount") in (None, ""):
+        if odd is None or odd.unsure not in ("odd", "letter") or run.view.resolved.get("amount") or call.arguments.get("amount") in (None, ""):
             return False
         if call.name in ("create_payment_draft", "create_own_transfer") or re.search(r"rule|remind|limit|alert", call.name):
             return False  # спросит сама операция: у неё и получатель, и варианты; в правилах и лимитах «больше 5 000» — условие
@@ -2903,9 +2957,17 @@ class Orchestrator:
         if plain_words:
             run.facts.text(texts.label("amount"), odd.text, step=None, event=None, source="user")
         key = "question_odd_any" if plain_words else "question_odd_plain"
+        options: list[Option] = []
+        shown = ""
+        if odd.unsure == "letter":
+            key, shown = "question_letter", format_money(odd.choices[0])
+            run.facts.text(texts.label("amount"), odd.text, step=None, event=None, source="user")
+            run.facts.money(texts.label("amount"), odd.choices[0], step=None, event=None, source="user")
+            options = [Option(id="o1", label=shown, payload={"amount": f"{odd.choices[0]:.2f}"}),
+                       Option(id="other", label=texts.t("clarify.amount.option_other"), payload={"action": "other"})]  # fmt: skip
         run.clarification = Clarification(
-            topic="amount", question=texts.t(f"clarify.amount.{key}", words=odd.text),
-            reason=texts.t("clarify.amount.why"), options=[], operation=call.name,
+            topic="amount", question=texts.t(f"clarify.amount.{key}", words=odd.text, amount=shown),
+            reason=texts.t("clarify.amount.why"), options=options, operation=call.name,
         )  # fmt: skip
         run.clarify_call = call
         run.log.emit("policy_check", "policy", tool="amount_from_user", status="warning", error_code="AMOUNT_NOT_FROM_USER",
@@ -3206,6 +3268,8 @@ class Orchestrator:
             ), False
         if op.name == "create_fx_order":
             call = self._fx_from_user(run, call)
+            if self._other_currency(run, call):
+                return reply("clarification", {"question": run.clarification.question if run.clarification else ""}), True
         if op.name == "create_loan_repayment" and call.arguments.get("mode") == "full":
             # «погаси кредит 300, чтобы быстрее закрыть»: сумма названа — гасим её, а не весь кредит
             mine = await expected.loan(run) if not expected.LOAN_FULL_RE.search(intent.spoken(run.message)) else None
@@ -3215,6 +3279,7 @@ class Orchestrator:
                 call = call.model_copy(update={"arguments": {"mode": "reduce_term", **mine}})
         if op.name == "create_payment_draft" and run.expected is not None:
             call = self._enforce_expected(run, call)
+        call = self._without_service_words(run, call)
         if op.name in PAYEE_OPS and (guess := await self._payee_unsaid(run, call)):
             # «мне нужно оплатить то же, что в прошлый раз» — модель взяла получателя из выписки. Получателя помощник не
             # угадывает никогда (Р-09): код спрашивает, догадка модели — первый вариант

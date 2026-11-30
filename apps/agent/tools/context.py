@@ -140,6 +140,8 @@ class SessionView:
 
     last_counterparty_id: str | None = None
     last_document_id: str | None = None
+    # вместо имени получателя — слово дела («Нужно», «Получатель»): операция спрашивает, прошлого получателя не берёт
+    nobody: bool = False
     resolved: dict[str, Any] = field(default_factory=dict)
     # контрагенты, найденные кодом до модели (обезличивание реплики): метка → (контрагент, событие журнала)
     known: dict[str, tuple[Any, str | None]] = field(default_factory=dict)

@@ -64,6 +64,9 @@ PERIOD_PRESETS: tuple[tuple[str, int | None], ...] = (
 )
 
 
+LANGUAGE_SAID_RE = re.compile(r"английск|англ(?![а-я])|english|англиской|на\s+англ|по-английски")
+
+
 def said_purpose(text: str) -> str:
     """«для визы», «в посольство» из реплики человека — или пусто: выдумывать цель нельзя."""
     m = FOR_RE.search(text or "") or TO_RE.search(text or "")
@@ -143,7 +146,14 @@ async def create_certificate_request(ctx: OpContext, args: CertificateInput) -> 
         result.fact_ids.append(f_fee.id)
         result.summary_lines.append(texts.t("money.certificate.paid", fee=money(doc.fee, doc.currency)))
     if doc.details.get("language") == "en":
-        result.summary_lines.append(texts.t("money.certificate.language_en"))
+        chosen = not LANGUAGE_SAID_RE.search((ctx.session.message or "").lower())
+        why = said_purpose(ctx.session.message)
+        if chosen:  # язык выбрал помощник: говорим об этом и предлагаем русский
+            result.summary_lines.append(texts.t("money.certificate.language_chosen", why=why) if why else
+                                        texts.t("money.certificate.language_chosen_plain"))  # fmt: skip
+            result.keep_template = True
+        else:
+            result.summary_lines.append(texts.t("money.certificate.language_en"))
     result.summary_lines.append(texts.t("money.certificate.file"))
     return document_result(ctx, result, doc, brief)
 
