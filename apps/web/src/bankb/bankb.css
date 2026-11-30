@@ -180,11 +180,9 @@
   }
 }
 
-/* на компьютере «Ждут подписи» уже стоит в колонке слева — второй раз не показываем */
-@media (min-width: 1024px) {
-  .bb-stack > .bb-waits {
-    display: none;
-  }
+/* «Ждут подписи» — первым и во всю ширину: на этой странице колонка слева его не показывает */
+.bb-stack > .bb-waits {
+  grid-column: 1 / -1;
 }
 
 /* ---------- Карточка счёта: медная ---------- */
@@ -692,6 +690,20 @@ a.bb-order:hover .bb-order__name {
   gap: var(--space-2);
 }
 
+@container bb (max-width: 619px) {
+  .bb-new {
+    flex-wrap: nowrap;
+    margin-inline: calc(-1 * var(--space-4));
+    padding-inline: var(--space-4);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .bb-new > li {
+    flex: none;
+  }
+}
+
 @container bb (min-width: 620px) {
   .bb-new .chip {
     padding-inline: var(--space-3);
@@ -1178,5 +1190,22 @@ a.bb-order:hover .bb-order__name {
 
   .bb-account__main dd {
     font-size: 2.375rem;
+  }
+}
+
+/* ---------- Самый узкий телефон (320) ---------- */
+
+@container bb (max-width: 330px) {
+  .bb .segmented .segmented__item {
+    padding-inline: var(--space-2);
+    font-size: var(--text-sm);
+  }
+
+  .bb-table {
+    font-size: var(--text-sm);
+  }
+
+  .bb-table .bb-table__sum {
+    padding-left: var(--space-2);
   }
 }

@@ -288,7 +288,7 @@
   white-space: nowrap;
 }
 
-.tb-answer__options {
+.tb .tb-answer__options {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
@@ -781,6 +781,12 @@
   .tb-intro__marks svg {
     width: 64px;
     height: 64px;
+  }
+
+  /* размер знака задан в самом элементе: на телефоне он шире места, которое ему осталось */
+  .tb-intro__marks .assistant-mark {
+    width: 88px !important;
+    height: 88px !important;
   }
 
   .tb-intro__names {
