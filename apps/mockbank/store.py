@@ -11,7 +11,9 @@ import threading
 from collections.abc import Iterable
 from pathlib import Path
 
-SCHEMA_VERSION = "2"  # 2 — история 14 месяцев, коды MCC, кредит, каталог карт (29.11.2026)
+# 2 — история 14 месяцев, коды MCC, кредит, каталог карт (29.11.2026)
+# 3 — банк Б со своим клиентом и правилами, готовые клиенты банка А (30.11.2026): прежняя база заменяется исходной
+SCHEMA_VERSION = "3"
 
 
 class Store:
