@@ -1,0 +1,347 @@
+"""Реплики без банковского дела и обрывки: голое число, арифметика, «заплатить котом», «мне грустно», кривой счёт (круг
+живых проверяющих, 30.11).
+
+Раньше помощник принимал всю фразу за поиск получателя и отвечал «не нашёл контрагента» или показывал данные, о которых не
+спрашивали. Здесь код отвечает сам, до модели: короткой человеческой строкой, одним вопросом или одной операцией чтения.
+Ни один документ отсюда не готовится. Вопрос помощника, который ждёт ответа, и поправка документа сюда не попадают.
+"""
+
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи
+
+from __future__ import annotations
+
+import ast
+import operator
+import re
+from decimal import Decimal, InvalidOperation
+from typing import TYPE_CHECKING
+
+from apps.agent import texts
+from apps.agent.core import intent, wishes
+from apps.agent.core.references import spoken as S
+from apps.agent.llm.base import ToolCall
+from apps.agent.tools.context import Clarification
+from apps.common.agent_response import Option
+from apps.common.bank import BankError
+from apps.common.money import format_money
+
+if TYPE_CHECKING:
+    from apps.agent.core.orchestrator import Orchestrator, Run
+
+# --- арифметика -------------------------------------------------------------------------------------------------------
+_OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
+EXPR_RE = re.compile(r"(?<![\d.,])[(\d][\d\s.,()]*(?:[+\-−–*/xх×:]\s*[(\d][\d\s.,()]*)+")
+MATH_WORD_RE = re.compile(
+    r"(?<![а-я])(?:умнож\w*|раздел(?:и|ить)\w*|слож(?:и|ить)\w*|вычт\w*|возвед\w*|корень|синус\w*|интеграл\w*|уравнени\w*|плюс|минус|помнож\w*)(?![а-я])"
+)
+COUNT_RE = re.compile(r"(?<![а-я])(?:сколько\s+(?:будет|получится|это)|посчитай|вычисли|реши|кольки\s+будзе|чему\s+равн\w*)")
+BALANCE_RE = re.compile(r"(?<![а-я])(?:баланс\w*|остат\w*|на\s+сч[её]т[уе])")
+
+
+def _value(node: ast.AST) -> Decimal:
+    if isinstance(node, ast.Expression):
+        return _value(node.body)
+    if isinstance(node, ast.BinOp) and type(node.op) in _OPS:
+        return _OPS[type(node.op)](_value(node.left), _value(node.right))
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        return -_value(node.operand)
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+        return Decimal(str(node.value))
+    raise ValueError("не выражение")
+
+
+def arithmetic(text: str) -> tuple[str, Decimal] | None:
+    """«сколько будет 2+2*2»: само выражение и его значение. Считает код, в Decimal. Не пример — None."""
+    low = S(text)
+    m = EXPR_RE.search(text or "")
+    if m is None or ACCOUNT_RE.search(text or "") or re.search(r"\d{1,2}[.]\d{1,2}[.]\d{2,4}", text or ""):
+        return None
+    if not COUNT_RE.search(low) and re.search(r"[а-яa-z]{2,}", low):
+        return None  # «переведи 300+50 ковалёву» — дело, а не пример
+    raw = m.group(0).strip()
+    expr = raw.replace("−", "-").replace("–", "-").replace("×", "*").replace("х", "*").replace("x", "*").replace(":", "/").replace(",", ".").replace(" ", "")
+    try:
+        value = _value(ast.parse(expr, mode="eval"))
+        if abs(value) > Decimal("1e12"):
+            return None
+        return raw, value
+    except (ValueError, SyntaxError, InvalidOperation, ZeroDivisionError, ArithmeticError):
+        return None
+
+
+# --- не деньги ---------------------------------------------------------------------------------------------------------
+_NOT_MONEY = (
+    r"кот(?:ом|ами|ов|ика\w*|иками)?|кошк\w*|собак\w*|натурой|почк\w*|душ(?:ой|у)|телом|лайк\w*|поцелу\w*|обняшк\w*|улыбк\w*|спасибами|картошк\w*|"
+    r"салом|водк\w*|пив(?:ом|а)|шоколад\w*|конфет\w*|фантик\w*|бусами|шкурами|ракушк\w*|воздухом|шутк\w*|анекдот\w*|мем\w*|дружб\w*|любовью"
+)
+BARTER_RE = re.compile(
+    r"(?<![а-я])(?:заплат\w*|оплат\w*|расплат\w*|рассчит\w*|перев[ео]д\w*|перевест\w*|отправ\w*|скин\w*|кин(?:ь|уть)\w*|платить|аплац\w*)\s+(?:\S+\s+){0,5}?(?:" + _NOT_MONEY + r")(?![а-я])"
+)
+# --- чувства ------------------------------------------------------------------------------------------------------------
+SAD_RE = re.compile(
+    r"(?<![а-я])(?:мне\s+(?:очень\s+|так\s+|сегодня\s+)?(?:грустно|плохо|тяжело|страшно|одиноко|тоскливо|тревожно|хреново|сумна|кепска)|я\s+(?:в\s+отчаянии|устал\w*|в\s+панике|на\s+нуле|банкрот|разор\w*)|"
+    r"не\s+знаю,?\s+что\s+(?:мне\s+)?делать|все\s+плохо|жить\s+не\s+на\s+что|хочется\s+плакать|руки\s+опускаются)"
+)
+NO_MONEY_RE = re.compile(r"(?<![а-я])(?:денег\s+(?:совсем\s+|больше\s+|вообще\s+)?нет(?:у)?|нет(?:у)?\s+(?:совсем\s+)?денег|без\s+денег|грошай\s+няма|няма\s+грошай|жить\s+не\s+на\s+что|на\s+нуле|банкрот|разор)")
+# --- кривой счёт ---------------------------------------------------------------------------------------------------------
+NEW_PAYEE_RE = re.compile(
+    r"(?<![а-я])(?:созда(?:й|ть|йте)|добав(?:ь|ить|ьте)|завед(?:и|ите)|завести|внес(?:и|ти)|дадай\w*|завядзи\w*|нов\w+)\s+(?:\S+\s+){0,2}?(?:контрагент|получател|поставщик|пастаушчык|атрымальник)"
+)
+# слитно или четвёрками: «BE10 0015 9490 3504»; число после счёта («… 100 рублей») — сумма, а не хвост счёта
+ACCOUNT_RE = re.compile(
+    r"(?<![A-Za-zА-Яа-я0-9])([A-Z]{2}\d{2}(?:[A-Z0-9]{8,30}|(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,3}(?!\s*(?:руб|р(?![а-я])|byn|usd|eur|долл|евро|бакс|\$|€)))?))(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
+FIND_RE = re.compile(r"^(?:найди|найти|поищи|поиск|есть\s+ли|покажи)\s+(?:мне\s+)?(?:(?:у\s+меня\s+)?(?:контрагент\w*|получател\w*|поставщик\w*|фирм\w*|компани\w*)\s+)?(?P<who>.{3,60}?)[\s?.!]*$")
+NAME_RE = re.compile(r"(?i)(?:контрагент\w*|получател\w*|поставщик\w*|пастаушчык\w*|атрымальник\w*)[\s:—-]+(?P<name>.+?)(?=[\s,;:—-]*(?:унп|упн|сч[её]т|р/с|рахун|iban|by\d{2}|бик|$))")
+HUGE_PURPOSE_RE = re.compile(r"(?:повтор\w+|написан\w+|\w+)\s*(?:\S+\s+){0,2}?(\d[\d\s]{2,})\s*(?:раз|букв|символ|знак)")
+FOREIGN_MONEY_RE = re.compile(r"(\d[\d\s]*(?:[.,]\d{1,2})?)\s*(usd|eur|rub|долл\w*|доляр\w*|далар\w*|бакс\w*|евро|еур\w*|\$|€)", re.IGNORECASE)
+PURPOSE_LIMIT = 210
+# --- обрывки ------------------------------------------------------------------------------------------------------------
+BARE_RE = re.compile(r"^[№#no\s]*(\d[\d\s]*(?:[.,]\d{1,2})?)\s*[.!?)]*$")
+UNP_PART_RE = re.compile(r"^\s*(?:по\s+)?(?:унп|упн|нпу|пун|уннп|unp)\s*[:№-]?\s*(\d{2,9})\s*[.!?]*$", re.IGNORECASE)
+# --- из чего категория ---------------------------------------------------------------------------------------------------
+CATEGORY_WHAT_RE = re.compile(
+    r"(?:что\s+(?:это\s+)?(?:за|такое|входит\s+в|там\s+в|в)|из\s+чего(?:\s+состоит)?|расшифру\w*|что\s+конкретно|поподробнее|подробнее|раскрой\w*|покажи\s+(?:операции|траты)\s+(?:из|в|по))"
+)
+CATEGORY_TAIL_RE = re.compile(r"(?:это\s+что|что\s+это|это\s+куда|что\s+там|что\s+туда\s+входит|конкретно|из\s+чего)")
+LOST_RE = re.compile(
+    r"(?<![а-я])(?:куда|где|кому)\s+(?:\S+\s+){0,3}?(?:пропал\w*|делись|делся|ушл\w*|исчез\w*|подевал\w*|дел\w*)|(?:пропал\w*|исчезл\w*|куда-то\s+делись)"
+)
+
+
+PLAN_GO_RE = re.compile(
+    r"^(?:(?:а|ну|давай(?:те)?|лучше|теперь|нет|тогда)[\s,]+){0,3}(?:перейди|перейти|перехо\w+|переведи\s+меня|смени|сменить|переключи\w*|хочу|поставь|подключи|нужен)\s+(?:меня\s+)?(?:на\s+)?(?:пакет\w*\s+(?:услуг\s+)?|тариф\w*\s+)?"
+    r"[«\"]?(?P<name>[а-я-]{4,20})[»\"]?[\s.!]*$"
+)
+
+
+async def _plan(orch: Orchestrator, run: Run, low: str) -> bool:
+    """«перейди на тяжёлый» после заявки на пакет: сначала состояние прежней заявки. Исполнена — новая заявка сразу, не
+    подписана — прежняя отменяется вместе с новой, пакета с таким именем нет — вопрос с теми, что есть."""
+    go, last = PLAN_GO_RE.match(low), run.session.last_draft_call
+    if go is None or last is None or last[2] != "change_tariff_plan":
+        return False
+    said = [w for w in re.findall(r"[А-Яа-яЁё-]{4,}", run.raw_message or run.message) if S(w) == go.group("name")]
+    name = go.group("name")
+    try:
+        plans = await run.gw.list_tariff_plans()
+    except BankError:
+        return False
+    known = [p for p in plans if S(p.title)[:4] == name[:4]]
+    if known:
+        calls = await orch._correction_calls(run, {"product": known[0].title})
+        if calls:
+            run.code_calls = calls
+            run.allowed_drafts = {c.name for c in calls}
+            return True
+    run.allowed_drafts = {"change_tariff_plan"}
+    plan = known[0].title if known else (said[0] if said else name)
+    run.resume_call = ToolCall(id=f"code_{run.turn}", name="change_tariff_plan", arguments={"plan": plan})
+    return True
+
+
+def _say(run: Run, key: str, **values: str) -> bool:
+    run.summary_lines = [texts.t(f"plain.{key}", **values)]
+    run.summary_key = "answer"
+    run.keep_template = True
+    run.log.emit("verification", "system", result_brief=f"реплика без банковского дела ({key}): ответ из текстов, без модели")
+    return True
+
+
+def _read(run: Run, name: str, args: dict, lead: str = "") -> bool:
+    """Ответит операция чтения; перед её строками — одна строка по-человечески. Модель в этом ходе не нужна."""
+    run.allowed_drafts = set()
+    run.resume_call = ToolCall(id=f"code_{run.turn}", name=name, arguments=args)
+    run.code_only = True
+    run.lead_line = lead
+    return False
+
+
+async def answer(orch: Orchestrator, run: Run) -> bool:
+    """True — ответ готов, модель и операции не нужны. False — обычный путь (возможно, с операцией чтения, выбранной кодом)."""
+    text = run.message
+    low = S(text).strip()
+    if run.view.attachment is not None or run.qa or not low:
+        return False
+    fresh_doc = run.session.last_ask is not None and run.turn - run.session.last_ask.turn <= 1
+    if (done := arithmetic(run.raw_message or text)) is not None:
+        expr, value = done
+        shown = f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+        run.facts.text(texts.t("plain.arithmetic_label"), shown, step=None, event=None, source="calc")
+        return _say(run, "arithmetic", expr=re.sub(r"\s+", " ", expr), value=shown)
+    if MATH_WORD_RE.search(low) and COUNT_RE.search(low) and not wishes.wished(text):
+        if BALANCE_RE.search(low):
+            return _read(run, "get_balances", {}, texts.t("plain.math_balance"))
+        return _say(run, "math")
+    if BARTER_RE.search(low) and not re.search(r"(?<![а-я])(?:за|на|для)\s+(?:кот|кошк|собак|пив|конфет|шоколад|картошк|водк)\w*", low):
+        return _say(run, "barter_rent" if re.search(r"аренд|помещени", low) else "barter")
+    if SAD_RE.search(low) and not wishes.wished(text) and not intent.user_amounts(text):
+        if NO_MONEY_RE.search(low) or re.search(r"(?<![а-я])(?:деньг|денег|долг|платить|оплат|кредит|счет)", low):
+            return _read(run, "forecast_balance", {"period": texts.t("phrases.until_month_end")}, texts.t("plain.sad_money"))
+        return _say(run, "sad")
+    if await _accounts(orch, run, low):
+        return True
+    if run.resume_call is not None or await _plan(orch, run, low):
+        return False
+    found = FIND_RE.match(low)
+    if found and not intent.user_amounts(text) and not re.search(r"операци|плат[её]ж|перевод|сч[её]т|карт|документ|выписк|остат|списани|черновик|курс|тариф|налог", found.group("who")):
+        from apps.agent.core import payees
+
+        try:
+            hit = payees.mentions(text, await payees.book(run))
+        except BankError:
+            hit = []
+        if hit or re.match(r"(?:ооо|оао|зао|одо|чуп|чтуп|уп|ип|чуо|«|\"|\d{9})", found.group("who")):
+            # ищут получателя — вот тогда и «не нашёл контрагента»
+            return _read(run, "find_counterparty", {"query": payees.said_of(text, hit[0]) if hit else found.group("who").strip()})
+    if not fresh_doc and await _bare(orch, run, low):
+        return True
+    if run.resume_call is None and not run.allowed_drafts and await _category(orch, run, low):
+        return False
+    if LOST_RE.search(low) and len(intent.user_amounts(text)) == 1 and not wishes.pay_clause(low) and not await _one_name(run):
+        amount = intent.user_amounts(text)[0]
+        return _read(run, "search_transactions", {"amount": f"{amount:.2f}", "direction": "debit"})
+    return False
+
+
+async def _one_name(run: Run) -> bool:
+    from apps.agent.core import payees
+
+    try:
+        return bool(payees.mentions(run.message, await payees.book(run)))
+    except BankError:
+        return False
+
+
+async def _accounts(orch: Orchestrator, run: Run, low: str) -> bool:
+    """Счёт не из Беларуси, сумма в валюте, назначение в сто тысяч букв: назвать, что мешает, и что прислать. «Создай
+    контрагента …» без нужного — просьба прислать реквизиты, а не поиск."""
+    text = run.raw_message or run.message
+    if re.search(r"(?<![а-я])(?:найди|найти|есть\s+ли|провер\w*|чей|чья)(?![а-я])", low):
+        return False
+    m = ACCOUNT_RE.search(text)
+    account = re.sub(r"\s", "", m.group(1)).upper() if m else ""
+    wrong = bool(account) and (not account.startswith("BY") or len(account) != 28)
+    new = NEW_PAYEE_RE.search(low)
+    pays = bool(intent.user_amounts(text)) or wishes.pay_clause(low) or bool(FOREIGN_MONEY_RE.search(text))
+    if new and account and not wrong and not re.search(r"(?<![а-я])(?:переве|оплат|заплат|скин|отправ)", low):
+        # реквизиты продиктованы целиком: карточку нового контрагента готовит операция, проверяет банк, подписывает человек
+        name = NAME_RE.search(text)
+        unp = re.search(r"(?<!\d)\d{9}(?!\d)", text.replace(m.group(1), " "))  # type: ignore[union-attr]
+        args = {"iban": account, "name": (name.group("name") if name else "").strip(" ,.«»\"") or None, "unp": unp.group(0) if unp else None}
+        run.allowed_drafts = {"create_counterparty"}
+        run.resume_call = ToolCall(id=f"code_{run.turn}", name="create_counterparty", arguments={k: v for k, v in args.items() if v})
+        return False
+    if not wrong and not (new and not account):
+        return False
+    problems: list[str] = []
+    if wrong:
+        key = "account_short" if account.startswith("BY") else "account_foreign"
+        problems.append(texts.t(f"plain.{key}", account=m.group(1).strip()))  # type: ignore[union-attr]
+    money = FOREIGN_MONEY_RE.search(text[: m.start()] + " " + text[m.end() :]) if m else FOREIGN_MONEY_RE.search(text)
+    if money and pays:
+        problems.append(texts.t("plain.foreign_money"))
+    huge = HUGE_PURPOSE_RE.search(low)
+    if huge and int(re.sub(r"\D", "", huge.group(1)) or 0) > PURPOSE_LIMIT:
+        problems.append(texts.t("plain.huge_purpose"))
+    ask = texts.t("plain.ask_payee" if new or not pays else "plain.ask_payment")
+    run.allowed_drafts = set()
+    if not problems:
+        run.summary_lines = [texts.t("plain.new_payee")]
+    else:
+        run.summary_lines = [texts.t("plain.obstacles_one", what=problems[0]) if len(problems) == 1 else texts.t("plain.obstacles"), ask]
+        if len(problems) > 1 and run.request.channel == "web":
+            from apps.common.agent_response import ResponseView
+
+            run.layout = ResponseView(more_text=problems)
+        elif len(problems) > 1:
+            run.summary_lines[1:1] = [f"— {p}" for p in problems]
+    run.summary_key = "answer"
+    run.keep_template = True
+    run.log.emit("verification", "system", result_brief=f"реквизиты не подходят: помех — {len(problems)}, документ не готовится")
+    return True
+
+
+async def _bare(orch: Orchestrator, run: Run, low: str) -> bool:
+    """Голое число без дела — один вопрос: сумма, УНП или номер документа. «упн 56043» — поиск по части УНП."""
+    part = UNP_PART_RE.match(run.raw_message or run.message)
+    m = BARE_RE.match(low)
+    if m is not None and BARE_RE.match(S(run.raw_message or run.message).strip()) is None:
+        # «5 тысяч», «300 рублей»: это точно сумма, а что с ней сделать — не сказано
+        amounts = intent.user_amounts(run.message)
+        if len(amounts) != 1:
+            return False
+        run.facts.money(texts.t("plain.number_label"), amounts[0], step=None, event=None, source="user")
+        return _say(run, "sum_only", amount=format_money(amounts[0]))
+    digits = re.sub(r"\D", "", part.group(1) if part else "")
+    if part is None and m is not None and re.fullmatch(r"\d{9}", m.group(1).replace(" ", "")):
+        digits = m.group(1).replace(" ", "")
+    if digits:
+        from apps.agent.core import payees
+
+        try:
+            book = await payees.book(run)
+        except BankError:
+            return False
+        hits = [c for c in book if c.unp and digits in c.unp]
+        if len(hits) == 1:
+            return _read(run, "find_counterparty", {"query": hits[0].unp})
+        run.facts.text(texts.t("plain.unp_label"), digits, step=None, event=None, source="user")
+        if hits:
+            for c in hits:
+                run.session.labeler.register_counterparty(c.name, c.unp, c.iban)
+                run.facts.text(texts.t("plain.unp_label"), c.unp, step=None, event=run.gw.last_event_id)
+            from apps.common.agent_response import ResponseView
+
+            run.layout = ResponseView(more_text=[texts.t("plain.unp_line", name=c.name, unp=c.unp) for c in hits[:8]])
+            return _say(run, "unp_many", digits=digits)
+        return _say(run, "unp_none" if len(digits) < 9 else "unp_none_full", digits=digits)
+    if m is None or run.allowed_drafts - {"create_payment_draft"}:
+        return False
+    raw = m.group(1).strip()
+    whole = re.sub(r"\s", "", raw)
+    if not re.search(r"^[№#]|^no\s", low) and len(whole) > 12:
+        return _say(run, "number_long")
+    options: list[Option] = []
+    if re.search(r"^[№#]|^no\s", low):
+        return _read(run, "get_document_status", {"number": whole})
+    value = None
+    try:
+        value = Decimal(whole.replace(",", "."))
+    except InvalidOperation:
+        return False
+    run.facts.text(texts.t("plain.number_label"), raw, step=None, event=None, source="user")
+    if value and value < Decimal("10000000"):
+        options.append(Option(id="o1", label=texts.t("plain.number_sum"), payload={
+            "action": "call", "operation": "create_payment_draft", "args": {"amount": f"{value:.2f}"}, "match": r"сумм|деньг|рубл|перв"}))  # fmt: skip
+    if whole.isdigit():
+        if len(whole) <= 9:
+            options.append(Option(id=f"o{len(options) + 1}", label=texts.t("plain.number_doc"), payload={
+                "action": "call", "operation": "get_document_status", "args": {"number": whole}, "match": r"документ|номер|черновик|плат[её]жк"}))  # fmt: skip
+        options.append(Option(id=f"o{len(options) + 1}", label=texts.t("plain.number_unp"), payload={
+            "action": "call", "operation": "find_counterparty", "args": {"query": whole}, "match": r"унп|упн|контрагент|получател"}))  # fmt: skip
+    run.allowed_drafts = set()
+    run.clarification = Clarification(
+        topic="ambiguous", question=texts.t("plain.number_question", number=raw), reason=texts.t("plain.number_why"),
+        options=options, operation="",
+    )  # fmt: skip
+    return True
+
+
+async def _category(orch: Orchestrator, run: Run, low: str) -> bool:
+    """«Прочее — это что конкретно», «что входит в комиссии»: операции категории, а не её итог."""
+    from apps.agent.tools.ops.transactions import category_code
+
+    if not (CATEGORY_WHAT_RE.search(low) or CATEGORY_TAIL_RE.search(low)) or len(low.split()) > 12 or intent.user_amounts(run.message):
+        return False
+    for word in re.findall(r"[а-я]{5,}", low):
+        if word.startswith(("конкрет", "подроб", "операц", "расшиф", "входит", "состо", "котор", "покаж", "можно", "сколько")):
+            continue
+        code = category_code(word)
+        if code in ("customer", "acquiring", "own_transfer", "deposit", "fx", "loan"):
+            return False
+        if code is not None:
+            _read(run, "search_transactions", {"category": word, "direction": "debit"})
+            return True
+    return False

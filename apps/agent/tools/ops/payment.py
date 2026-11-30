@@ -79,13 +79,13 @@ async def _resolve_counterparty(ctx: OpContext, raw: str | None) -> Counterparty
         # «скинь этим ребятам»: получателя назвал человек ссылкой, и его уже нашёл код — что бы ни передала модель
         value = ctx.session.reference[0]
     if not value:
-        return OpResult(
-            status="error",
-            error=explain_bank_error(
-                BankError(BankErrorCode.NOT_FOUND, details={"entity": "counterparty"}),
-                values={"query": "", "place": ""},
-            ),
-        )
+        # сумма есть, а кому — не сказано: спросить, а не «ничего не нашёл»
+        from apps.agent.tools.ops.counterparty import _ask_whom
+
+        asked = await _ask_whom(ctx, OpResult())
+        if asked.clarification is not None:
+            asked.clarification.operation = "create_payment_draft"
+        return asked
     value = ctx.labeler.unmask_text(value).strip()
     known = ctx.session.known.get(value)
     if known is not None:
@@ -753,6 +753,57 @@ async def _create_once(ctx: OpContext, draft: PaymentDraftInput, key: str) -> Do
         raise
 
 
+ALL_MONEY_RE = re.compile(
+    r"(?<![а-я])(?:все|усе)\s+(?:мои\s+|наши\s+|имеющиеся\s+|оставшиеся\s+|мае\s+)?(?:деньги|деньжата|средства|бабки|бабло|грошы|сбережения)(?![а-я])|"
+    r"(?<![а-я])все,?\s+что\s+(?:у\s+меня\s+)?(?:есть|осталось|имеется|лежит)|(?<![а-я])весь\s+(?:\S+\s+)?(?:остаток|баланс|счет)(?![а-я])|до\s+(?:последней\s+)?копейки"
+)
+
+
+def all_money(ctx: OpContext) -> bool:
+    """«Переведи Ковалёву все деньги», «я же сказал ВСЕ деньги»: сумма — весь остаток. Названа цифра — она и есть сумма."""
+    from apps.agent.core import intent
+
+    said = [*(ctx.session.human_messages or [])[-3:], ctx.session.message or ""]
+    if intent.user_amounts(ctx.session.message or ""):
+        return False
+    return any(ALL_MONEY_RE.search((m or "").lower().replace("ё", "е").replace("і", "и")) for m in said)
+
+
+async def _whole_balance(
+    ctx: OpContext, cp: Counterparty, args: CreatePaymentDraftInput, result: OpResult
+) -> Decimal | OpResult:
+    """Весь доступный остаток за вычетом комиссии. Комиссию считает банк: предпроверкой на этот же остаток."""
+    account = await _pick_account(ctx, args.from_account_id, Currency.BYN)
+    if isinstance(account, OpResult):
+        return account
+    bal, _ = await ctx.gw.tracked("get_balance", account.id)
+    amount, fee, ev = q(bal.available), Decimal("0.00"), None
+    for _ in range(3):
+        probe = PaymentDraftInput(from_account_id=account.id, counterparty_id=cp.id, amount=max(amount, Decimal("0.01")),
+                                  currency=Currency.BYN, purpose=texts.t("purpose_templates.own"))  # fmt: skip
+        pre, ev = await ctx.gw.tracked("precheck_payment", probe)
+        fee = pre.fee
+        if amount + fee <= bal.available:
+            break
+        amount = q(bal.available - fee)
+    if amount <= 0:
+        return amount_error()
+    ctx.facts.money(texts.label("available_on", account=account.title), bal.available, step=ctx.step_id, event=ev)
+    ctx.facts.money(texts.label("fee"), fee, step=ctx.step_id, event=ev)
+    ctx.facts.money(texts.label("amount"), amount, step=ctx.step_id, event=None, source="calc")
+    result.assumptions.append(Assumption(kind="other", text=texts.t(
+        "assumptions.all_money", amount=format_money(amount), available=format_money(bal.available), fee=format_money(fee))))  # fmt: skip
+    return amount
+
+
+def amount_error() -> OpResult:
+    return OpResult(
+        status="error",
+        checks=[_check("amount_positive", "failed")],
+        error=explain_bank_error(BankError(BankErrorCode.INVALID_REQUISITES, field="amount", details={"reason": "format"})),
+    )
+
+
 async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) -> OpResult:
     await ctx.begin_phase("get_requisites")
     cp = await _resolve_counterparty(ctx, args.counterparty_id)
@@ -772,6 +823,11 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
                            text=texts.t("checks.suspicious_content.warning"))  # fmt: skip
         cp = cp.model_copy(update={"name": shown_name})
     raw_amount = ctx.session.resolved.get("amount") or args.amount
+    if not ctx.session.resolved.get("amount") and not args.invoice_number and not args.invoice_id and all_money(ctx):
+        whole = await _whole_balance(ctx, cp, args, result)
+        if isinstance(whole, OpResult):
+            return whole
+        raw_amount = f"{whole:.2f}"
     invoice, invoice_question = await _find_invoice(
         ctx,
         cp,

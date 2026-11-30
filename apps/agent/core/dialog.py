@@ -134,6 +134,9 @@ class _DocView:
     total: Decimal | None
 
 
+ALL_MONEY_RE = re.compile(r"(?<![а-я])(?:все|усе)\s+(?:\S+\s+)?(?:деньги|средства|бабки|грошы)(?![а-я])|весь\s+(?:\S+\s+)?(?:остаток|баланс)")
+
+
 async def explain_document(orch: Orchestrator, run: Run) -> bool:
     """Ответ на вопрос о документе, подготовленном в этом разговоре. True — ответ готов, модель не нужна."""
     ask = run.session.last_ask
@@ -159,6 +162,8 @@ async def explain_document(orch: Orchestrator, run: Run) -> bool:
         return False
     ev = run.gw.last_event_id
     view = _DocView(doc, doc.amount, doc.fee or Decimal("0"), doc.total_debit)
+    if kind == "claim" and ALL_MONEY_RE.search(S(run.message)) and not intent.user_amounts(run.message):
+        kind = "sum"  # «я же сказал ВСЕ деньги»: сумма документа и есть весь остаток — её и объясняем
     claim = _claim(run, ask, kind)
     product = await _claimed_product(run, doc) if kind == "claim" else None
     if kind == "claim" and claim is None and product is None:

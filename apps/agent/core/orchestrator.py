@@ -35,6 +35,7 @@ from apps.agent.core import (
     expected,
     intent,
     payees,
+    plain,
     purposes,
     references,
     takeback,
@@ -401,6 +402,8 @@ class Run:
     list_only: set[str] = field(default_factory=set)  # операции записи, которым открыт только показ (действие list)
     list_call: ToolCall | None = None  # «какие у меня напоминания»: чем показать список, если модель его не показала
     model_reads: int = 0  # сколько операций чтения модель (не код и не правила) выполнила успешно этим ходом
+    lead_line: str = ""  # строка по-человечески перед данными: «Понимаю, непросто. Посмотрим на цифры»
+    doc_states: dict[str, str] = field(default_factory=dict)  # документы разговора: в каком они состоянии сейчас
     verbless: bool = False  # платёж телеграфом, без глагола: «стройдревпром 213,51 мдф»
     book: list[Any] | None = None  # справочник клиента, прочитанный один раз за ход (payees.book)
     expected: dialog.ExpectedPayment | None = None  # платёж, который код понял целиком: с ним сверяется вызов модели
@@ -686,8 +689,12 @@ class Orchestrator:
                 self._log_user_message(run)
                 run.log.emit("verification", "system", result_brief="вопрос о возможностях помощника: ответ из текстов")
                 return
+            if await plain.answer(self, run):
+                self._log_user_message(run)
+                return
             await self._unglue_names(run)
-            run.allowed_drafts = intent.allowed_drafts(run.message)
+            if run.resume_call is None and not run.code_calls:
+                run.allowed_drafts = intent.allowed_drafts(run.message)
             bank_caps.known(run)  # овердрафт к счёту: вопрос и новый лимит понятны коду целиком
             if run.resume_call is not None and run.resume_call.name == "get_overdraft" and expected.own_money(run.message):
                 # «сколько на счёте своих денег, без овердрафта»: спрашивают остаток, а не овердрафт
@@ -806,6 +813,8 @@ class Orchestrator:
                     run.allowed_drafts |= {"create_payment_draft"}  # «стройдревпром 213,51 мдф и остаток на счёте»
                     run.verbless = True
         await self._prefetch_names(run)
+        if not run.code_only and not self._is_rules(run.provider or self.provider):
+            await self._doc_states(run)
         if not run.allowed_drafts and await self._asks_about_other_client(run):
             self._log_user_message(run)
             self._refuse(run, "identity_by_login", None)
@@ -1252,6 +1261,14 @@ class Orchestrator:
                     continue
                 # несколько похожих: само слово из реплики — тоже метка; кого именно имели в виду, спросит код
                 run.session.labeler.label("counterparty", token)
+        # имена без заглавной («савицкому олегу 300», диктовка): модель и их видит метками
+        try:
+            for m in payees.mentions(run.message, await payees.book(run)):
+                if m.one is not None and payees.sure(run.message, m):
+                    label = run.session.labeler.register_counterparty(m.one.name, m.one.unp, m.one.iban)
+                    run.session.known_counterparties.setdefault(label, (m.one, run.gw.last_event_id))
+        except BankError:
+            return
 
     async def _asks_about_other_client(self, run: Run) -> bool:
         """ФИО с отчеством, которого нет ни среди контрагентов, ни в профиле вошедшего: это чужой клиент банка."""
@@ -1346,6 +1363,19 @@ class Orchestrator:
             text += "\n\nДокументы этого разговора (самый новый — последний): " + "; ".join(docs) + "."
         return text + bank_caps.prompt_note(run)
 
+    async def _doc_states(self, run: Run) -> None:
+        """Состояние документов разговора на сейчас: исполненную заявку отменять не предлагают (круг проверяющих, Б4)."""
+        ids = [pa.document_id for turn in run.session.turns[-HISTORY_TURNS:] if turn.response is not None
+               for pa in turn.response.pending_actions]  # fmt: skip
+        for doc_id in dict.fromkeys(ids[-4:]):
+            try:
+                doc = await run.gw.get_document(doc_id)
+            except BankError:
+                continue
+            run.doc_states[doc_id] = texts.t_or(f"doc_status.{doc.status.value}.label", doc.status.value).lower()
+            if doc.status not in EDITABLE_STATUSES:
+                run.doc_states[doc_id] += ", изменить или отменить нельзя"
+
     def _session_documents(self, run: Run) -> list[str]:
         """Какие документы созданы в этом разговоре и какого они вида — чтобы «черновик» не путался с чужим."""
         out: list[str] = []
@@ -1355,7 +1385,8 @@ class Orchestrator:
                 continue
             for pa in resp.pending_actions:
                 kind = run.session.labeler.mask_text(run.session.doc_kinds.get(pa.document_id, ""))
-                out.append(f"№ {pa.document_number}" + (f" — {kind}" if kind else ""))
+                state = run.doc_states.get(pa.document_id, "")
+                out.append(f"№ {pa.document_number}" + (f" — {kind}" if kind else "") + (f" ({state})" if state else ""))
         return out
 
     def _model_user_text(self, run: Run) -> str:
@@ -2847,6 +2878,11 @@ class Orchestrator:
                 run.summary_block_ops.insert(at, name)
             run.summary_lines = [line for block in run.summary_blocks for line in block]
             run.summary_key = result.summary_key or run.summary_key
+            if run.layout is not None and run.layout.more_text:
+                # строка либо в тексте ответа, либо списком под ним — не дважды (Telegram показывает всё текстом)
+                rest = [line for line in run.layout.more_text if line not in run.summary_lines]
+                if rest != run.layout.more_text:
+                    run.layout = run.layout.model_copy(update={"more_text": rest})
         for value in _strings(result.data_for_model):
             if INVISIBLE_RE.search(value):
                 # управляющие символы направления текста в данных банка — подмена названия на глазах у человека
@@ -3400,6 +3436,8 @@ class Orchestrator:
         if kind == "clarification" and run.clarification is not None:
             return run.clarification.question
         if run.summary_lines:
+            if run.lead_line and run.lead_line not in run.summary_lines:
+                run.summary_lines = [run.lead_line, *run.summary_lines]
             # каждая строка — с новой строки: список остаётся списком, а не «стеной текста»
             # остаток после платежа остаётся в тексте, хотя он есть и в карточке: итог по рубрике (work/RUBRIC.md, Э3)
             # называет «осталось подписать, получатель, сумма, остаток после»

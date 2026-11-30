@@ -1,0 +1,202 @@
+"""Круг живых проверяющих (30.11), раздел Б: реплики без банковского дела и обрывки. Классы ошибок — по словам, и разговором на
+встроенных правилах. Рядом с каждым правилом — обратные примеры.
+"""
+
+# ruff: noqa: E501  — длинные строки: живая речь
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from apps.agent.core import plain, takeback
+from apps.agent.core.references import spoken
+from apps.agent.tests.test_bank_caps import Stand
+from apps.agent.tools.ops.counterparty import asked_for_payee
+from apps.agent.tools.ops.payment import ALL_MONEY_RE
+from apps.agent.tools.ops.transactions import category_code
+from apps.agent.tools.wave2.common import named_target
+from apps.agent.tools.wave2.forecast import ENOUGH_RE, SPEND_RE
+
+D = Decimal
+TODAY = date(2026, 11, 30)
+
+
+# --- слова -------------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize(("text", "value"), [
+    ("сколько будет 2+2*2", D("6")),
+    ("2+2", D("4")),
+    ("посчитай (10 - 4) / 3", D("2")),
+    ("сколько будет 2,5 * 4", D("10.0")),
+    ("переведи 300+50 ковалёву", None),  # дело, а не пример
+    ("5/0", None),
+    ("срок 25.11.2026", None),
+    ("сколько будет 300 долларов в рублях", None),
+    ("BY13 ALFA 3012-3456", None),
+])  # fmt: skip
+def test_arithmetic(text: str, value: Decimal | None) -> None:
+    got = plain.arithmetic(text)
+    assert (got[1] if got else None) == value
+
+
+@pytest.mark.parametrize(("text", "hit"), [
+    ("Можно ли заплатить за аренду котом?", True),
+    ("переведи мне миллиард лайков", True),
+    ("расплатиться картошкой можно?", True),
+    ("оплати картой", False),
+    ("заплати за корм для кота 100 рублей", False),
+    ("переведи котову 100", False),
+])  # fmt: skip
+def test_barter(text: str, hit: bool) -> None:
+    assert bool(plain.BARTER_RE.search(spoken(text))) is hit
+
+
+@pytest.mark.parametrize(("text", "account"), [
+    ("создай контрагента BE10 0015 9490 3504", "BE10 0015 9490 3504"),
+    ("BE10 0015 9490 3504, 10 usd", "BE10 0015 9490 3504"),
+    ("заплати на BE10001594903504 100 рублей", "BE10001594903504"),
+    ("заплати на BE10 0015 9490 3504 100 рублей", "BE10 0015 9490 3504"),
+    ("на счёт BY13ALFA30123456780000000000", "BY13ALFA30123456780000000000"),
+    ("счёт БП-2611", None),
+    ("111", None),
+])  # fmt: skip
+def test_account_in_words(text: str, account: str | None) -> None:
+    m = plain.ACCOUNT_RE.search(text)
+    assert (m.group(1) if m else None) == account
+
+
+@pytest.mark.parametrize(("message", "query", "asked"), [
+    # не искал и не называл
+    ("кот", "кот", False),
+    ("прочее это что конкретно", "прочее это что конкретно", False),
+    ("111", "111", False),
+    ("упс", "упс", False),
+    ("переведи текст на английский", "переведи текст на английский", False),
+    # искал или назвал
+    ("найди ромашку", "ромашка", True),
+    ("есть ли у меня ООО Ромашка", "ромашка", True),
+    ("заплати ромашке 100", "ромашка", True),
+    ("реквизиты ромашки", "ромашка", True),
+    ("это «Ромашка»", "ромашка", True),
+    ("193456789", "193456789", True),
+    ("кому я больше плачу", "кому", True),
+])  # fmt: skip
+def test_not_found_only_when_person_looked_for_payee(message: str, query: str, asked: bool) -> None:
+    assert asked_for_payee(message, query) is asked
+
+
+@pytest.mark.parametrize(("text", "when"), [
+    ("хватит ли мне до Нового года?", date(2026, 12, 31)),
+    ("дотяну до нового года", date(2026, 12, 31)),
+    ("сколько я потрачу в декабре", date(2026, 12, 31)),
+    ("сколько уйдёт до конца января", date(2027, 1, 31)),
+    ("у снежні хопіць?", date(2026, 12, 31)),
+    ("хватит ли до конца месяца", None),
+    ("сколько останется к пятнице", None),
+])  # fmt: skip
+def test_forecast_target_is_said_by_person(text: str, when: date | None) -> None:
+    assert named_target(text, TODAY) == when
+
+
+def test_two_questions_of_the_forecast() -> None:
+    both = "сколько я потрачу в декабре и хватит ли мне до нового года?"
+    assert SPEND_RE.search(both) and ENOUGH_RE.search(both)
+    assert not SPEND_RE.search("сколько останется к пятнице")
+
+
+@pytest.mark.parametrize(("word", "code"), [
+    ("Прочее", "other"), ("прочее", "other"), ("аренда", "rent"), ("комиссии", "bank_fee"), ("налоги", "tax"), ("кот", None), ("конкретно", None),
+])  # fmt: skip
+def test_category_by_word(word: str, code: str | None) -> None:
+    assert category_code(word) == code
+
+
+@pytest.mark.parametrize(("text", "hit"), [
+    ("переведи ковалёву все деньги", True),
+    ("я же сказал ВСЕ деньги", True),
+    ("переведи всё, что есть", True),
+    ("переведи весь остаток", True),
+    ("куда ушли все мои деньги в ноябре", True),
+    ("все счета", False),
+    ("деньги", False),
+])  # fmt: skip
+def test_all_money_words(text: str, hit: bool) -> None:
+    assert bool(ALL_MONEY_RE.search(text.lower().replace("ё", "е"))) is hit
+
+
+def test_who_asked_is_not_the_payee() -> None:
+    from apps.agent.core import payees
+    from apps.agent.tests.test_namesakes import _cp
+
+    book = [_cp("k1", "ИП Ковалёв Сергей Михайлович"), _cp("s2", "ИП Савицкий Олег Петрович"), _cp("s1", "ИП Савицкий Алексей Петрович")]
+
+    def who(text: str) -> set[str]:
+        return {c.id for m in takeback.names(text, payees.mentions(text, book), book) for c in m.cps}
+
+    assert who("ковалёв просил перевести савицкому олегу 100") == {"s2"}
+    assert who("ковалев нет другой нужно перевести 95,91 byn ип савицкий олег петрович") == {"s2"}
+    assert who("ковалёв просил перевести ему 100") == {"k1"}
+    assert who("переведи ковалёву 300 и савицкому олегу 200") == {"k1", "s2"}
+
+
+# --- разговор на встроенных правилах ----------------------------------------------------------------------------------------------
+@pytest.fixture
+def stand(tmp_path) -> Iterator[Stand]:  # noqa: ANN001
+    s = Stand(str(tmp_path))
+    with s.agent, s.banks["a"], s.banks["b"]:
+        yield s
+
+
+@pytest.mark.parametrize("bank", ["a", "b"])
+@pytest.mark.parametrize("text", [
+    "111", "90000354", "упн 56043", "сколько будет 2+2*2", "Можно ли заплатить за аренду котом?", "переведи мне миллиард лайков", "мне грустно",
+    "создай контрагента BE10 0015 9490 3504", "BE10 0015 9490 3504, 10 usd, назначение - буква б повторённая 100000 раз", "создай контрагента",
+])  # fmt: skip
+def test_no_bank_data_and_no_documents(stand: Stand, bank: str, text: str) -> None:
+    """Ни документа, ни операций банка, ни «не нашёл контрагента», ни пустого ответа — в обоих банках."""
+    before = stand.documents(bank)
+    reply = stand.say(bank, text)
+    assert stand.documents(bank) == before
+    assert reply.kind in ("answer", "clarification")
+    assert reply.text.strip() and "Не нашёл контрагента" not in reply.text
+    assert not reply.steps
+
+
+@pytest.mark.parametrize("bank", ["a", "b"])
+def test_rows_are_shown_with_the_count(stand: Stand, bank: str) -> None:
+    """«Подходящих операций: 15» — вместе с самими операциями."""
+    for text in ("Прочее это что конкретно", "покажи операции за ноябрь"):
+        reply = stand.say(bank, text)
+        assert reply.kind == "answer"
+        view = reply.body.get("view") or {}
+        assert view.get("more_text"), text
+        assert all("BYN" in line for line in view["more_text"])
+
+
+def test_forecast_answers_both_questions(stand: Stand) -> None:
+    reply = stand.say("a", "сколько я потрачу в декабре и хватит ли мне до Нового года?")
+    assert reply.kind == "answer"
+    first = reply.text.splitlines()[0]
+    assert first.startswith(("Хватит", "Не хватит")) and "31.12.2026" in first
+    assert "уйдёт около" in reply.text
+
+
+def test_all_money_is_the_balance_minus_the_fee(stand: Stand) -> None:
+    reply = stand.say("a", "переведи ЛакКраске все деньги за лак")
+    assert reply.doc is not None
+    fee, amount = D(str(reply.doc["fee"])), D(str(reply.doc["amount"]))
+    assert amount + fee <= D("4870.40") and amount + fee >= D("4870.00")
+    assert any("Все деньги" in a for a in reply.assumptions)
+
+
+def test_full_repayment_offers_what_is_enough(stand: Stand) -> None:
+    """Не хватает на полное погашение — вариант «на сколько хватает», а не голый отказ."""
+    core = stand.apps["a"].state.core
+    account = next(a for a in core.data.accounts if a.id == "acc_main_byn")
+    account.opening_balance -= D("1800.00")  # на счёте стало 3 070,40 при долге 4 449,90
+    reply = stand.say("a", "Погаси кредит полностью")
+    assert reply.kind == "clarification"
+    assert [o["label"] for o in reply.body["options"]][0].startswith("Внести")

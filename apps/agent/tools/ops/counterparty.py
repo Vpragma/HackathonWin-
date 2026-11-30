@@ -259,6 +259,26 @@ async def _ask_whom(ctx: OpContext, result: OpResult) -> OpResult:
     return result
 
 
+PAYEE_TALK_RE = re.compile(
+    r"(?<![а-яa-z])(?:контрагент|получател|поставщик|пастаушчык|атрымальник|реквизит|рэквизит|унп|упн|найди|найти|поищи|кому|каму|фирм|компани|организаци|клиент|партн|сверк|сверь|"
+    r"договор|счет|рахун|плат|оплат|заплат|аплац|заплац|перев[ео]д|перевес|перавод|перавес|пераказ|отправ|скин|закин|кин(?:ь|уть)|перечисл|долж|долг|вин(?:ен|на)|pay|send|transfer)"
+)
+LEGAL_FORM_RE = re.compile(r"(?i)(?<![а-яa-z])(?:ооо|одо|оао|зао|чуп|чтуп|уп|ип|чуо|таа)(?![а-яa-z])|[«»\"“”]")
+
+
+def asked_for_payee(message: str | None, query: str) -> bool:
+    """Человек искал получателя или назвал его: есть слово дела («найди», «заплати», «реквизиты»), форма собственности,
+    кавычки, УНП целиком или имя с заглавной. Иначе «не нашёл контрагента» ему ни о чём не говорит."""
+    said = message or ""
+    low = said.lower().replace("ё", "е").replace("і", "и").replace("ў", "у")
+    if re.search(r"(?<![а-я])перев[ео]\w*\s+(?:\S+\s+){0,2}?(?:текст|фраз|слов[оа]|предложени|письм|стих|на\s+[а-я]+ский)", low):
+        return False  # «переведи текст на английский» — не перевод денег
+    if not said.strip() or PAYEE_TALK_RE.search(low) or LEGAL_FORM_RE.search(said) or re.search(r"(?<!\d)\d{9}(?!\d)", said):
+        return True
+    words = re.findall(r"[А-ЯЁA-Z][а-яёa-z]{3,}", said)
+    return any(not said.lstrip().startswith(w) for w in words) or (len(said.split()) <= 2 and bool(words) and not query.islower())
+
+
 async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpResult:
     result = OpResult(summary_key="answer")
     query = ctx.labeler.unmask_text(args.query).strip()
@@ -345,7 +365,10 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
         # «Кузнецову Алексею» при Савицком Алексее, «мастеру» при «Офис-Мастере»: получателя по одному общему слову код не
         # выбирает — спрашивает, его ли имели в виду (Р-09)
         return _ask_if_him(ctx, result, query, matches[0].counterparty)
-    verbal = re.match(r"(?:за|о|у|про)?(?:плат|отправ|скин|кин|аплат|заплац)\w*\s", query.lower())
+    verbal = re.match(r"(?:за|о|у|про)?(?:плат|отправ|скин|кин|аплат|заплац)\w*\s", query.lower()) or (
+        # «переведи 100»: сумма есть — это платёж, спросить, кому; «переведи текст на английский» — нет
+        re.match(r"(?:перев[ео]д|перевес|перавод|перавя|перавед|перавес)\w*\s", query.lower()) and re.search(r"\d", query)
+    )
     if not matches and not chosen and known is None and len(query) >= 6 and (len(query.split()) > 4 or verbal):
         return await _ask_whom(ctx, result)  # «заплати за свет»: имени нет — спросить, кому
     if not matches and not chosen and known is None and 3 <= len(query) <= 5 and query.isalpha() and query.islower():
@@ -391,6 +414,18 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
             )
             result.data_for_model = {"matches": [], "query": query, "suggestions": len(guesses)}
             return result
+    if not matches and not asked_for_payee(ctx.session.message, args.query):
+        # «кот», «прочее это что»: человек получателя не искал и не называл — не «не нашёл контрагента», а вопрос
+        said = re.sub(r"\s+", " ", ctx.session.message or "").strip()
+        question = texts.t("plain.not_payee", words=said if len(said) <= 60 else said[:57] + "…")
+        for number in re.findall(r"\d[\d\s.,]*\d|\d", said[:60]):
+            ctx.facts.text(texts.t("plain.number_label"), number, step=ctx.step_id, event=None, source="user")
+        result.status = "clarification"
+        result.brief = question
+        result.clarification = Clarification(topic="other", question=question, reason=texts.t("plain.not_payee_why"),
+                                             options=[], operation="")  # fmt: skip
+        result.data_for_model = {"matches": [], "asked": False}
+        return result
     if not matches:
         info = explain_bank_error(
             BankError(BankErrorCode.NOT_FOUND, details={"entity": "counterparty"}),
