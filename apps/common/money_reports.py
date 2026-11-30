@@ -76,9 +76,11 @@ def statement_report(
     amount_min: Decimal | None = None,
     amount_max: Decimal | None = None,
     counterparty_id: str | None = None,
+    category: str | None = None,
 ) -> StatementReport:
     """`rows` — все операции счёта за период. Остатки — по всему счёту; обороты и сводка — по отобранным строкам."""
     period = sorted(in_period(rows, date_from, date_to), key=lambda t: (t.booked_at, t.id))
+    period = [t for t in period if not category or (t.category or "other") == category]
     picked = ml.filter_rows(
         period, word=word or None, direction=direction, amount_min=amount_min, amount_max=amount_max,
         counterparty_id=counterparty_id or None,
@@ -100,7 +102,8 @@ def statement_report(
         turnover_credit=t.credit,
         turnover_debit=t.debit,
         count=t.count,
-        filter=StatementFilter(word=(word or None), direction=direction, amount_min=amount_min, amount_max=amount_max),  # type: ignore[arg-type]
+        filter=StatementFilter(word=(word or None), direction=direction, amount_min=amount_min,  # type: ignore[arg-type]
+                               amount_max=amount_max, category=category or None),  # fmt: skip
         months=[
             MonthSummary(
                 month=m.month, credit=m.credit, debit=m.debit, credit_count=m.credit_count, debit_count=m.debit_count

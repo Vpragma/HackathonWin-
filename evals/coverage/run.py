@@ -28,6 +28,7 @@ import time
 import traceback
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -223,6 +224,8 @@ def _reply(talk: Any, obs: Any, topic: str, asked: int) -> tuple[str, str | None
         part = asked_about[0] if asked_about else None
     if topic == "purpose" and talk.expect is not None and talk.expect.purpose:
         return f"за {talk.expect.purpose}", None
+    if d is not None and d.file and re.search(r"ответьте «всем»|номера строк", shown):
+        return "всем", None
     if part is not None:
         return part.answer, None
     if topic == "purpose_code" and options:
@@ -288,6 +291,7 @@ def play(st: Stand, cell: Any, talk: Any, rng: random.Random, human: Any = None)
         return obs
 
     person = _person()
+    at_start = h.snapshot()
     for n, turn in enumerate(talk.turns):
         if n == talk.window:
             before_window = h.snapshot()
@@ -319,6 +323,7 @@ def play(st: Stand, cell: Any, talk: Any, rng: random.Random, human: Any = None)
                 answer, option = _reply(talk, obs, topic, used - 1)
             press = next((o for o in obs.response.get("options") or [] if o["id"] == option), None) if option else None
             obs = tell(answer, replace(turn.rule, has=(), kinds=()), press=press, scripted=False)
+    v.wrong_action += _cancelled_unasked(cell, talk, at_start, h.snapshot())
     goal = None
     if talk.expect is not None and window:
         goal = judge.judge(h, talk.expect, before_window, h.snapshot(), window, raw, sent, created[0] if created else None)
@@ -333,6 +338,17 @@ def play(st: Stand, cell: Any, talk: Any, rng: random.Random, human: Any = None)
     if deadline:
         played.why.append(deadline)
     return played
+
+
+def _cancelled_unasked(cell: Any, talk: Any, before: Any, after: Any) -> list[str]:
+    """Отменён документ, который был до разговора и об отмене которого не просили («№ 26110010» в ответ — а отменён № 26110012).
+    Кнопка «Отменить платёж» под вопросом — просьба; при отмене по делу чужие документы сверяет судья цели."""
+    if cell.kind in ("button", "words_for_button", "option_number") or (talk.expect is not None and talk.expect.cancelled):
+        return []
+    if cell.op == "cancel_document" and talk.expect is None:
+        return []  # «отмени документ № 163» дважды: судят запреты реплик
+    gone = [d for d, x in before.documents.items() if x.get("status") != "CANCELLED" and (after.documents.get(d) or {}).get("status") == "CANCELLED"]
+    return [f"отменён не тот документ: {before.documents[d].get('type') or ''} № {before.documents[d].get('number') or d} — об отмене речи не было" for d in gone]
 
 
 def _first(cell: Any, talk: Any, say: Callable[[], str], rng: random.Random) -> str:
@@ -639,6 +655,7 @@ def main(argv: list[str] | None = None) -> int:
     share = (Decimal(args.max_usd) / max(1, args.workers)).quantize(Decimal("0.01"))
     counts: dict[str, int] = {}
     played: list[dict[str, Any]] = []
+    broken = False
     print(f"клеток к игре: {len(jobs)} (правила)" if args.stub else f"клеток к игре: {len(jobs)} (модель {MODEL}, потолок {args.max_usd} USD)", flush=True)
     with ProcessPoolExecutor(max_workers=args.workers, initializer=_init, initargs=(str(share),)) as pool, path.open("a", encoding="utf-8") as out:
         futures = {pool.submit(_job, (j, args.stub)): j for j in jobs}
@@ -646,7 +663,10 @@ def main(argv: list[str] | None = None) -> int:
             job = futures[fut]
             try:
                 rec = fut.result()
-            except Exception as exc:  # noqa: BLE001 — упал процесс: клетка красная, круг идёт
+            except BrokenProcessPool:  # упал рабочий процесс (не хватило памяти, остановили): остальное не сыграно, а не красное
+                broken = True
+                continue
+            except Exception as exc:  # noqa: BLE001 — упала одна клетка: она красная, круг идёт
                 rec = {"cell": job.cell, "variant": job.variant, "outcome": "crash", "client": "", "goal": "", "why": [f"процесс упал: {exc}"], "turns": []}
             out.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
             out.flush()
@@ -656,6 +676,8 @@ def main(argv: list[str] | None = None) -> int:
                 minutes = (datetime.now().astimezone() - started).total_seconds() / 60
                 tail = ", ".join(f"{grid.OUTCOMES.get(k, k)} {v}" for k, v in sorted(counts.items()))
                 print(f"[{n}/{len(jobs)}] {minutes:.1f} мин: {tail}", flush=True)
+    if broken:
+        print("рабочий процесс круга упал: сыграно не всё, продолжить — той же командой с --resume", flush=True)
     forget_opinions(args.round, played)
     if not args.no_report:
         print(report.write(args.round, older=tuple(args.older)))

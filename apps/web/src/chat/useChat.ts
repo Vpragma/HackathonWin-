@@ -312,6 +312,15 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
   return { turns, busy, send, sessionId, newDialog, past, openDialog };
 }
 
+/** Разговор, который открыт сейчас: вернувшись в прежний банк тем же гостем, человек видит его снова. */
+export function chatSession(storage: Storage = sessionStorage): string | null {
+  return storage.getItem(SESSION_KEY);
+}
+
+export function rememberChatSession(id: string, storage: Storage = sessionStorage): void {
+  storage.setItem(SESSION_KEY, id);
+}
+
 export function clearChatSession(storage: Storage = sessionStorage): void {
   storage.removeItem(SESSION_KEY);
 }

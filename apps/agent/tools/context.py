@@ -176,6 +176,8 @@ class SessionView:
     cancelled: list[str] = field(default_factory=list)
     # документ, который поправка заменяет новым: его отменяет код, а не слова просьбы
     replacing: str | None = None
+    # что банк в этом ходе не дал («invoice» — счета на оплату): платёж готовится, а проверка — «не проверено»
+    unchecked: set[str] = field(default_factory=set)
 
     @property
     def just_prepared(self) -> str | None:

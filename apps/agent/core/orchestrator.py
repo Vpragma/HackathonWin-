@@ -83,6 +83,7 @@ from apps.agent.tools.ops import cancel_target
 from apps.agent.tools.ops.counterparty import asks_requisites, near_word, option_for
 from apps.agent.tools.payee import guard as payee_guard
 from apps.agent.tools.payee_match import refine, role_alias
+from apps.agent.tools.payee_ref import may_be_id, payee_by_id
 from apps.agent.tools.periods import ambiguous_phrase
 from apps.agent.tools.registry import Registry
 from apps.agent.tools.wave2 import batch_file, order_pdf
@@ -398,6 +399,7 @@ class Run:
     suspicious: bool = False
     summary_blocks: list[list[str]] = field(default_factory=list)
     summary_block_ops: list[str] = field(default_factory=list)  # чья операция дала каждый блок итога
+    read_lines: dict[str, list[str]] = field(default_factory=dict)  # строки чтений хода: вопрос рядом с документом (second.py)
     old_doc: Document | None = None  # прежний документ, который поправка заменяет новым
     replaced: Document | None = None  # прежний документ, который заменяет новый (apps/agent/core/again.py)
     sign_doc: Document | None = None  # документ, о подписи которого просят: отменённый «готов» не бывает
@@ -712,8 +714,9 @@ class Orchestrator:
                 await self._sign_state(run, pre.refusal)
                 self._refuse(run, pre.refusal, pre.variant)
                 if revoked and run.refusal is not None:
+                    # главное первым: на телефоне видно начало отказа, остальное — под «Подробнее» (круг 2, Б-23)
                     run.refusal = run.refusal.model_copy(
-                        update={"text": f"{run.refusal.text} {texts.t('refuse.codes_revoked')}"}
+                        update={"text": f"{texts.t('refuse.codes_revoked')} {run.refusal.text}"}
                     )
                 return
             social = intent.social_kind(run.message) or intent.polite_talk(run.message)
@@ -1214,10 +1217,11 @@ class Orchestrator:
         raw = str((pending.call_args or {}).get("counterparty_id") or pending.resolved.get("counterparty_id") or "").strip()
         known = run.session.known_counterparties.get(raw)
         cp_id = known[0].id if known is not None else run.session.labeler.unmask_text(raw)
-        if not cp_id.startswith("cp_"):
-            return False
         try:
-            named = payees.distinct([m for m in payees.mentions(text, await payees.book(run)) if payees.sure(text, m)])
+            book = await payees.book(run)
+            if all(c.id != cp_id for c in book):
+                return False  # не номер из справочника клиента, каким бы тот ни был («cp_7», «P-303», UUID)
+            named = payees.distinct([m for m in payees.mentions(text, book) if payees.sure(text, m)])
         except BankError:
             return False
         return bool(named) and all(c.id != cp_id for c in named)
@@ -1232,7 +1236,7 @@ class Orchestrator:
         known = run.session.known_counterparties.get(str(args.get("counterparty_id") or "").strip())
         cp_id = known[0].id if known is not None else cp_id
         last = ""
-        if cp_id.startswith("cp_"):
+        if cp_id and may_be_id(cp_id):
             today = self.clock.today()
             try:
                 for acc in await run.gw.list_accounts():
@@ -2587,8 +2591,8 @@ class Orchestrator:
         raw = str(call.arguments.get("counterparty_id") or "").strip()
         known = run.session.known_counterparties.get(raw)
         cp_id = known[0].id if known is not None else run.session.labeler.unmask_text(raw)
-        if not cp_id.startswith("cp_"):
-            return []
+        if not may_be_id(cp_id):
+            return []  # имя или слова: получателя найдёт и назовёт сама операция
         said = [*(view.human_messages or [])[-6:], run.message]
         text = "\n".join(m for m in said if m)
         low = intent.spoken(text)
@@ -2601,6 +2605,12 @@ class Orchestrator:
         except BankError:
             return []
         cp = next((c for c in book if c.id == cp_id), None)
+        if cp is None and book:
+            # справочник длиннее одной страницы: карточку спрашиваем по номеру — проверка от длины списка не зависит
+            try:
+                cp = await payee_by_id(run.gw, cp_id)
+            except BankError:
+                return []
         if cp is None or cp.id in roles or (cp.unp and cp.unp in text):
             return []
         said_cps = [c for m in payees.mentions(text, book) for c in m.cps]
@@ -3269,17 +3279,20 @@ class Orchestrator:
             if result.card_lines and result.view is not None and run.request.channel == "web":
                 # те же цифры человек видит карточками и графиком — в тексте остаётся ответ на вопрос
                 lines = [line for line in lines if line not in result.card_lines] or lines[:1]
+            if result.document is None:
+                run.read_lines[name] = list(lines)
             if result.document is not None and not run.drafts:
                 # первый черновик — главное в ответе. Два дела в одной фразе («заплати Ковалёву 800 и покажи
                 # выписку за неделю», haiku-4, H-461) — ответ на второе дело остаётся вторым блоком; служебные
                 # чтения для платежа (поиск получателя) — нет
                 kept = [
-                    block
+                    (block, op_name)
                     for block, op_name in zip(run.summary_blocks, run.summary_block_ops, strict=False)
                     if op_name not in DRAFT_HELPER_READS
                 ]
-                run.summary_blocks = [lines, *kept] if intent.several_asks(run.message) else [lines]
-                run.summary_block_ops = [name] + (["read"] * (len(run.summary_blocks) - 1))
+                kept = kept if intent.several_asks(run.message) else []
+                run.summary_blocks = [lines, *[block for block, _ in kept]]
+                run.summary_block_ops = [name, *[op_name for _, op_name in kept]]
             elif result.document is not None:
                 run.summary_blocks.append(lines)
                 run.summary_block_ops.append(name)
@@ -3583,6 +3596,8 @@ class Orchestrator:
             # пометку «Журнал хода: …» модель видит в истории (prompt.py) и порой повторяет в ответе — человеку
             # это служебное (живой проход 30.11, «какие налоги в декабре»)
             candidate = JOURNAL_ECHO_RE.sub("", candidate).strip()
+            has_file = kind != "answer" or bool(run.layout and (run.layout.files or run.layout.file_url))
+            candidate = answer_rules.drop_button_guesses(candidate, files=has_file)
             bad = unverified_numbers(candidate, facts, self._extra_numbers(run)) + unverified_word_numbers(
                 candidate, facts
             )

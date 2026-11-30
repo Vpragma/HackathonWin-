@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from apps.agent import texts
 from apps.common.bank import DocStatus
 from apps.common.money import normalize_spaces
 
@@ -85,7 +86,7 @@ async def test_two_balances_have_two_names(h):
     await h.run("create_payment_draft", counterparty_id="cp_kovalev", amount="120.00", purpose="Аренда")
     labels = [f.label for f in h.facts.facts]
     assert labels.count("Останется на счёте") == 1
-    assert "Останется и после обязательного платежа" in labels or "Не хватает" in labels
+    assert texts.label("balance_after_obligation") in labels or "Не хватает" in labels
 
 
 async def test_insufficient_funds_no_draft_and_shortfall_named(h):

@@ -68,7 +68,10 @@ export function detailRows(doc: Document): Row[] {
     }
   } else if (doc.type === "request") {
     const kind = str(d.kind);
-    if (kind === "card_order" && d.title) rows.push([t("sign.details.card"), str(d.title), "main"]);
+    if (kind === "card_order" && d.title) {
+      rows.push([t("sign.details.card"), str(d.title), "main"]);
+      if (d.monthly_fee) rows.push([t("sign.details.card_fee"), t("sign.details.per_month", { amount: money("monthly_fee") }), "key"]);
+    }
     if (kind === "tariff_change" && d.title) {
       rows.push([t("sign.details.plan"), str(d.title), "main"]);
       if (d.monthly_fee) rows.push([t("sign.details.plan_fee"), t("sign.details.per_month", { amount: money("monthly_fee") }), "key"]);

@@ -28,6 +28,9 @@ from apps.common.bank_wave2 import WAVE2_READ_METHODS
 ALL_READ = READ_METHODS | WAVE2_READ_METHODS | MONEY_READ_METHODS | CAPS_READ_METHODS
 # Вызовы с платежом: обязательные поля банка дополняет ход (apps/agent/core/bank_caps.py), операции о них не знают
 COMPLETED = frozenset({"precheck_payment", "create_payment_draft"})
+NOT_IN_API = "not_in_api"  # переходник: такой точки у банка нет (adapter_kit.not_in_api) — повторять незачем
+# Чем может кончиться чтение, без которого платёж всё равно готовится: данных нет или банк их сейчас не отдал
+GONE = frozenset({BankErrorCode.BANK_UNAVAILABLE, BankErrorCode.STATUS_UNKNOWN, BankErrorCode.NOT_FOUND})
 CREATES = frozenset({"create_payment_draft", "create_document"})
 
 
@@ -212,6 +215,17 @@ class JournaledGateway:
 
         return call
 
+    async def optional(self, name: str, *args: Any, default: Any = None, **kwargs: Any) -> tuple[Any, str | None, bool]:
+        """Чтение, без которого можно обойтись: (данные, событие, дал ли банк). Точки у банка нет или он не ответил —
+        `default` и False: проверка честно помечается «не проверено», а дело продолжается. Отказ в доступе — ошибка."""
+        try:
+            result, event = await self.tracked(name, *args, **kwargs)
+        except BankError as err:
+            if err.code not in GONE:
+                raise
+            return default, self.last_event_id, False
+        return result, event, True
+
     async def directory(self) -> list[Any]:
         """Справочник клиента целиком — чтобы код нашёл имя получателя в самой реплике (apps/agent/core/payees.py).
         Имена таблица меток не заучивает: иначе опечатка («Кавалёву») сама стала бы меткой Ковалёва и вопрос
@@ -246,8 +260,10 @@ class JournaledGateway:
                 result = await method(*args, **kwargs)
             except BankError as err:
                 ms = int((time.perf_counter() - started) * 1000)
-                retry = (err.code is BankErrorCode.BANK_UNAVAILABLE and attempt < attempts) or (
-                    err.code is BankErrorCode.STATUS_UNKNOWN and attempt < status_attempts
+                absent = (err.details or {}).get("reason") == NOT_IN_API
+                retry = not absent and (
+                    (err.code is BankErrorCode.BANK_UNAVAILABLE and attempt < attempts)
+                    or (err.code is BankErrorCode.STATUS_UNKNOWN and attempt < status_attempts)
                 )
                 ev = self._log.emit(
                     "bank_response",
