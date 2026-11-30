@@ -450,7 +450,7 @@ test("«Не хватает денег»: крупно — сколько не �
   await expect(block).toContainText("3 870,40");
   const buttons = block.locator(".clarification__options .option-button");
   await expect(buttons.first()).toHaveText("Выбрать другой счёт");
-  await expect(buttons.nth(1)).toHaveText(/Подготовить платёж на 3\s870,40/);
+  await expect(buttons.nth(1)).toHaveText(/Подготовить\s+платёж\s+на\s+3\s870,40/);
   await expect(block).not.toContainText("Заплатить");
 });
 
