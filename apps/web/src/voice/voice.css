@@ -59,6 +59,7 @@
 .voice-line {
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-content: center;
   align-items: center;
   gap: 0 var(--space-3);
   min-height: 44px;

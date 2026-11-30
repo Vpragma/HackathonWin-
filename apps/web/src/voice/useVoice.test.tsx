@@ -105,6 +105,7 @@ describe("голосовой ввод: слова встают в поле, от
     await user.click(micButton()!);
     await tick();
     expect(line()).toHaveTextContent(t("voice.starting"));
+    expect(line()).toHaveTextContent(t("voice.starting_note"));
     expect(aloud()).toContain(t("voice.live.starting"));
     expect(stopButton()).toBeInTheDocument();
 
@@ -420,7 +421,7 @@ describe("голосовой ввод: не вышло — честная стр
     await user.click(screen.getByRole("button", { name: t("v2.client_menu") }));
     await user.click(screen.getByRole("menuitem", { name: t("nav.capabilities") }));
     const how = await screen.findByRole("region", { name: t("voice.how.title") });
-    for (const text of [t("voice.how.here"), t("voice.note"), t("voice.how.sound"), t("voice.how.sends"), t("voice.how.sign")]) expect(how).toHaveTextContent(text);
+    for (const text of [t("voice.how.here"), t("voice.note"), t("voice.how.sound"), t("voice.how.browser"), t("voice.how.sends"), t("voice.how.sign")]) expect(how).toHaveTextContent(text);
     expect(how).not.toHaveTextContent(t("voice.unsupported"));
   });
 });

@@ -60,7 +60,7 @@ export function VoiceLine({ voice }: { voice: Voice }) {
         <div className="voice-line" data-state={state}>
           {on ? <span className="voice-line__dot" aria-hidden="true" /> : <Icon name={state === "recognized" ? "check" : "info"} size={20} />}
           <p className="voice-line__state">{t(`voice.${state}`)}</p>
-          {on ? <p className="voice-line__note">{t("voice.note")}</p> : null}
+          {on ? <p className="voice-line__note">{t(state === "starting" ? "voice.starting_note" : "voice.note")}</p> : null}
           {on ? (
             <button
               type="button"
@@ -89,6 +89,7 @@ export function VoiceHowItWorks() {
       <ul className="voice-how">
         <li>{t("voice.note")}</li>
         <li>{t("voice.how.sound")}</li>
+        <li>{t("voice.how.browser")}</li>
         <li>{t("voice.how.sends")}</li>
         <li>{t("voice.how.sign")}</li>
       </ul>
