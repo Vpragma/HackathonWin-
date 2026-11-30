@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import type { StandBoardData } from "../api/agent";
 import { AssistantMark } from "../v4/Brand";
 import { useSession } from "../session/SessionProvider";
+import { savedToken } from "../admin/api";
+import { useSite } from "../site/useSite";
 import { t } from "../texts";
 
 const REFRESH_MS = 3000;
@@ -16,7 +18,8 @@ export function StandBoard() {
   const [board, setBoard] = useState<StandBoardData | null>(null);
   const [off, setOff] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const token = session?.access_token ?? "";
+  const site = useSite();
+  const token = (site.public ? savedToken() : session?.access_token) ?? "";
 
   const load = useCallback(async () => {
     if (!token) return;

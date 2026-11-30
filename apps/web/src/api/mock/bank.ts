@@ -158,6 +158,24 @@ export function createMockBankApi(state = new MockBankState()): BankApi {
         expires_at: "2026-11-25T18:00:00+03:00",
       };
     },
+    async loginOptions() {
+      return {
+        public: true,
+        guest: { open: true, left: 59 },
+        password: true,
+        clients: [
+          { login: "main", name: state.data.main.client.short_name ?? state.data.main.client.name, about: "мебель на заказ" },
+          { login: "second", name: state.data.second.client.short_name ?? state.data.second.client.name, about: "столярная мастерская" },
+        ],
+      };
+    },
+    async guestLogin() {
+      const main = await this.demoLogin("main");
+      return { ...main, client: { ...main.client, id: "cl_guest12", short_name: "Гость 12", name: "Гость 12" } };
+    },
+    async passwordLogin(login) {
+      return this.demoLogin(login === "second" ? "second" : "main");
+    },
     async logout() {},
     async getClient(token) {
       return state.owner(token, ["access"]).client;

@@ -194,13 +194,22 @@ function change(me: Person, key: string, value: unknown) {
   return { change: item, applied: !risky, header: header(me) };
 }
 
+/** Заглушка «как на сайте по ссылке» (?site=1): вход сотрудника — по паролю, подходит любой. */
+function onSite(): boolean {
+  try {
+    return sessionStorage.getItem("hw.mock.site") === "1";
+  } catch {
+    return false;
+  }
+}
+
 function route(me: Person | null, path: string, opts: RequestOptions): unknown {
   const [clean = "", search = ""] = path.split("?");
   const query = new URLSearchParams(search);
   const method = opts.method ?? "GET";
   const body = (opts.body ?? {}) as Record<string, unknown>;
   const parts = clean.split("/").filter(Boolean).map(decodeURIComponent);
-  if (clean === "/staff") return { items: PEOPLE, bank_name: "Банк Вежа" };
+  if (clean === "/staff") return { items: PEOPLE, bank_name: "Банк Вежа", password: onSite() };
   if (clean === "/login") {
     const person = PEOPLE.find((p) => p.id === body.staff_id);
     if (!person) fail("NOT_FOUND", 404, "Такой записи нет.");

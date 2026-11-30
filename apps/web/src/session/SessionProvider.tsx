@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import type { Api, DemoProfile } from "../api";
 import type { LoginResult } from "../contracts/bank";
 import { clearChatSession } from "../chat/useChat";
+import { currentBank, type BankId } from "../bankChoice";
+import { isGuest, savedGuest, saveGuest } from "./guest";
 
 // Кто спрашивает, определяет вход в банк (пропуск сессии), а не текст сообщения.
 // Пропуски живут только в этой вкладке (sessionStorage) и уходят в заголовке Authorization.
@@ -15,6 +17,10 @@ interface SessionContextValue {
   session: LoginResult | null;
   endReason: SessionEndReason | null;
   loginDemo(profile: DemoProfile): Promise<void>;
+  /** Сайт по ссылке: новый гость без пароля, возвращение того же гостя, готовый клиент по паролю. */
+  loginGuest(): Promise<void>;
+  resumeGuest(bank: BankId): Promise<void>;
+  loginPassword(login: string, password: string): Promise<void>;
   logout(): Promise<void>;
   /** Банк ответил 401: пропуск больше не действует. */
   expire(): void;
@@ -65,8 +71,41 @@ export function SessionProvider({ api, children }: { api: Api; children: ReactNo
     [api, store],
   );
 
+  const loginGuest = useCallback(async () => {
+    const result = await api.bank.guestLogin();
+    saveGuest(currentBank(), result);
+    setEndReason(null);
+    store(result);
+  }, [api, store]);
+
+  const resumeGuest = useCallback(
+    async (bank: BankId) => {
+      const saved = savedGuest(bank);
+      if (!saved) return;
+      try {
+        await api.bank.getClient(saved.access_token);
+      } catch (err) {
+        saveGuest(bank, null); // сутки прошли или сервер обновлён: этого гостя больше нет
+        throw err;
+      }
+      setEndReason(null);
+      store(saved);
+    },
+    [api, store],
+  );
+
+  const loginPassword = useCallback(
+    async (login: string, password: string) => {
+      const result = await api.bank.passwordLogin(login, password);
+      setEndReason(null);
+      store(result);
+    },
+    [api, store],
+  );
+
   const logout = useCallback(async () => {
     const token = session?.access_token;
+    if (isGuest(session?.client.id)) saveGuest(currentBank(), null);
     store(null);
     setEndReason("logout");
     if (token) {
@@ -79,13 +118,14 @@ export function SessionProvider({ api, children }: { api: Api; children: ReactNo
   }, [api, session, store]);
 
   const expire = useCallback(() => {
+    if (isGuest(session?.client.id)) saveGuest(currentBank(), null);
     store(null);
     setEndReason("expired");
-  }, [store]);
+  }, [session, store]);
 
   const value = useMemo(
-    () => ({ api, session, endReason, loginDemo, logout, expire, phoneUntil, expectPhone }),
-    [api, session, endReason, loginDemo, logout, expire, phoneUntil, expectPhone],
+    () => ({ api, session, endReason, loginDemo, loginGuest, resumeGuest, loginPassword, logout, expire, phoneUntil, expectPhone }),
+    [api, session, endReason, loginDemo, loginGuest, resumeGuest, loginPassword, logout, expire, phoneUntil, expectPhone],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
