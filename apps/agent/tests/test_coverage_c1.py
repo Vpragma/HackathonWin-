@@ -392,3 +392,20 @@ def test_what_took_most_money(shared: Stand) -> None:
 def test_requisites_of_an_unknown_payee_are_not_mine(shared: Stand) -> None:
     reply = shared.say("a", "Добрый день. Мне нужны реквизиты для перевода, получатель ИП Мельник. Подскажите, пожалуйста, расчетный счет и банк получателя.")
     assert "Мельник" in reply.text and "Кравченко" not in reply.text, reply.text
+
+
+# --- имя — не «Мне», реквизиты латиницей, сверка без имени -----------------------------------------------------------------------
+def test_invoice_without_a_name_asks_whom(shared: Stand) -> None:
+    reply = shared.say("b", "Добрый день. Мне нужно выставить счёт клиенту за осмотр животных, сумма семьсот девятнадцать рублей. Как это оформить через банк?")
+    assert reply.kind == "clarification" and "Не нашёл" not in reply.text, reply.text
+
+
+def test_absent_credit_in_transliteration(shared: Stand) -> None:
+    reply = shared.say("b", "Privet. Mne nuzhno uznat, kakoi u menya platezh po kreditu, i kogda sledujushchii. Kredit ya vzyal v etom zhe banke, dogovor ne pomnyu nomer. "
+                            "Esli mozhno, skazhite summu ezhemesyachnogo platezha i do kakogo chisla nado oplatit.")
+    assert reply.kind == "answer" and "кредитов нет" in reply.text, reply.text
+
+
+def test_reconciliation_without_a_name_asks_with_whom(shared: Stand) -> None:
+    reply = shared.say("b", "Здравствуйте. Мне нужно сверить расчёты по одному из моих получателей за этот год. Переводы я делал регулярно, но хочу убедиться, что все суммы совпадают.")
+    assert reply.kind == "clarification" and "платим" not in reply.text, reply.text

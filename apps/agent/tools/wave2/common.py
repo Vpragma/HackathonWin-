@@ -221,6 +221,12 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
     sure = bool(ctx.session.resolved.get("counterparty_id")) or (bool(value) and not raw)  # точно номер, а не имя
     if ctx.session.reference is not None and not ctx.session.resolved.get("counterparty_id"):
         value, sure = ctx.session.reference[0], True  # «выставь этим ребятам счёт»: получателя назвал человек ссылкой
+    asks_whom = ("repeat_payment", "schedule_payment", "issue_invoice", "reconcile_counterparty")
+    if value and not sure and operation in asks_whom:
+        from apps.agent.tools.ops.counterparty import _nobody_named
+
+        if _nobody_named(ctx.session.message or "", ctx.labeler.unmask_text(str(value)).strip()):
+            value = None  # «Я тут по поводу оплаты за лак»: слово дела или местоимение — не имя
     if not value and operation in ("issue_invoice", "reconcile_counterparty", "get_tariffs_and_limits"):
         from apps.agent.tools.ops.counterparty import named_in_message
 
@@ -230,11 +236,6 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
             return OpResult(status="clarification", brief=question, clarification=Clarification(
                 topic="counterparty", question=question, reason=texts.t("clarify.counterparty.why"), options=[],
                 operation=operation))  # fmt: skip
-    if value and not sure and operation in ("repeat_payment", "schedule_payment"):
-        from apps.agent.tools.ops.counterparty import _nobody_named
-
-        if _nobody_named(ctx.session.message or "", ctx.labeler.unmask_text(str(value)).strip()):
-            value = None  # «Я тут по поводу оплаты за лак»: слово дела или местоимение — не имя
     if not value and operation in ("repeat_payment", "schedule_payment"):
         # «повтори, как в прошлый раз», а кому — не сказано: спросить, а не «ничего не нашёл» (круг 10)
         from apps.agent.tools.ops.counterparty import _ask_whom

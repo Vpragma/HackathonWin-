@@ -229,7 +229,7 @@ OWN_OBJECT_RE = re.compile(
 async def _about_absent(run: Run, absent: dict[str, BankFeature], drafts: set[str]) -> set[str]:
     """«Закинуть бабки на депозит», «нужен кредит, закиньте 5 000 на счёт», «хочу закрыть его досрочно одним платежом»: речь
     только о том, чего в банке нет, получатель не назван — глагол платежа тут про сам продукт."""
-    if not drafts & set(absent) or drafts - set(absent) - {"create_payment_draft", "create_own_transfer"}:
+    if not drafts & set(absent) or drafts - set(absent) - {"create_payment_draft", "create_own_transfer", "schedule_payment"}:
         return set()
     low = english.low_of(run.message)
     topics = {key for key, rx in TOPICS.items() if re.search(rx, low)}

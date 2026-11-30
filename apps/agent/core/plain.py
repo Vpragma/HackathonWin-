@@ -436,6 +436,7 @@ DEBTORS_RE = re.compile(
     r"(?<![а-я])(?:кто|хто|которые|какие|яки[яе])\s+(?:\S+\s+){0,6}?(?:покупател|клиент|заказчик|кліент|клиент|пакупник)\w*\s+(?:\S+\s+){0,7}?не\s+(?:за|о|рас)?(?:плат|плац)|"
     r"(?<![а-я])(?:кто|хто)\s+(?:\S+\s+){0,4}?(?:мне|нам|мною)\s+(?:\S+\s+){0,2}?(?:должен|должны|вин[еа]н)|(?:клиент|покупател|заказчик)\w*\s+(?:\S+\s+){0,3}?должн"
 )
+RECON_RE = re.compile(r"(?<![а-я])(?:сверить|сверь(?:те)?|сверим|звер[ыi]ць|сделай(?:те)?\s+сверку|провести\s+сверку)\s+(?:\S+\s+){0,3}?(?:расч[её]т|взаиморасч|платеж|перевод|разлiк|разлик)")
 SPENT_MOST_RE = re.compile(r"(?<![а-я])на\s+(?:что|што|чего)\s+(?:\S+\s+){0,6}?(?:ушло|уходит|уходят|потратил\w*|трачу|тратим|трат[яи]\w*|пошло|выдатк\w*)\s+(?:\S+\s+){0,4}?(?:больше|больш|основн|денег|деньги)")
 NAMED_PAYEE_RE = re.compile(r"(?:получател\w*|атрымальник\w*|для|фирм\w*|компани\w*)\s+(?P<who>(?:ООО|ОАО|ЗАО|ОДО|ЧУП|ЧТУП|УП|ИП|ЧУО)\s+[«\"]?[А-ЯЁ][\w-]+(?:[\s-][А-ЯЁ][\w-]+){0,2}[»\"]?)")
 
@@ -452,6 +453,16 @@ async def _clear_read(orch: Orchestrator, run: Run, low: str) -> bool:
         else:
             _say(run, "iso_which")
         return True
+    if RECON_RE.search(low) and not intent.user_amounts(run.message) and run.allowed_drafts <= {"create_payment_draft", "schedule_payment"}:
+        from apps.agent.core import payees
+
+        try:
+            hit = payees.mentions(run.message, await payees.book(run))
+        except BankError:
+            hit = []
+        if not hit:
+            _read(run, "reconcile_counterparty", {})  # «сверить расчёты по одному из получателей»: с кем — спросит операция
+            return True
     if DEBTORS_RE.search(low) and not intent.user_amounts(run.message) and not run.allowed_drafts - {"create_payment_draft"}:
         _read(run, "list_debtors", {})
         return True
