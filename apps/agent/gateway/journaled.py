@@ -73,6 +73,10 @@ def learn_names(labeler: Any, result: Any) -> None:
             labeler.label("unp", item.unp)
 
 
+# Названия, которые человек придумал сам («Аренда — Ковалёв»): имя внутри такого названия справочник может не знать,
+# поэтому слова с большой буквы в нём закрываются целиком. На сами данные это не влияет — только на запись в журнал.
+OWN_TITLES = frozenset({"PaymentTemplate", "PaymentSchedule", "Reminder", "AssistantRule"})
+OWN_WORDS = frozenset({"title", "purpose", "text", "note"})
 MAX_ITEMS = 12
 MAX_BRIEF = 1200
 
@@ -106,6 +110,10 @@ def _flat(model: BaseModel, depth: int = 0) -> str:
         if isinstance(value, list | dict):
             continue
         text = _scalar(value)
+        if text and name in OWN_WORDS and type(model).__name__ in OWN_TITLES:
+            from apps.agent.core.intent import hide_names
+
+            text = hide_names(f"— {text}").removeprefix("— ")
         if text not in (None, ""):
             parts.append(f"{name}={text}")
     return ", ".join(parts)

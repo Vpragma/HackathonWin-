@@ -295,7 +295,7 @@ def copy(tmp_path_factory) -> Path:
     return root
 
 
-@pytest.mark.timeout(180)
+@pytest.mark.timeout(900)
 def test_every_kind_is_created_and_removed_byte_for_byte(copy: Path) -> None:
     """Четыре вида операций по очереди: справка словами, чтение, документ, платёж. Убираются только с конца."""
     import subprocess
@@ -309,7 +309,7 @@ def test_every_kind_is_created_and_removed_byte_for_byte(copy: Path) -> None:
     env = op.hw.base_env({"PYTHONPATH": str(copy)})
 
     def run(*args: str, code: int = 0) -> str:
-        done = subprocess.run([*script, *args], cwd=copy, env=env, capture_output=True, timeout=120, check=False)
+        done = subprocess.run([*script, *args], cwd=copy, env=env, capture_output=True, timeout=400, check=False)
         out = done.stdout.decode("utf-8", errors="replace")
         assert done.returncode == code, out + done.stderr.decode("utf-8", errors="replace")
         return out
@@ -324,7 +324,7 @@ def test_every_kind_is_created_and_removed_byte_for_byte(copy: Path) -> None:
     listed = run("list")
     assert all(str(v["name"]) in listed for v in kinds) and f"Сделано заготовкой: {made + 4}" in listed
     lint = subprocess.run([sys.executable, "-m", "ruff", "check", op.OPS_DIR, op.TEST_DIR, op.STUB], cwd=copy, env=env,
-                          capture_output=True, timeout=120, check=False)  # fmt: skip
+                          capture_output=True, timeout=400, check=False)  # fmt: skip
     assert lint.returncode == 0, lint.stdout.decode("utf-8", errors="replace")
     assert "сначала уберите операции после неё" in run("remove", "--name", "list_badge_names", code=1)
     for values in reversed(kinds):

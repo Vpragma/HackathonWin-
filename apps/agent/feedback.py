@@ -20,12 +20,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from apps.agent import texts
 from apps.agent.admin.code_guard import hide_codes
+from apps.agent.admin.error_buttons import error_button
 from apps.agent.admin.handoff import Handoff
 from apps.agent.admin.human_words import asks_human, only_human
 from apps.agent.admin.outcome import MISSES, outcome
 from apps.agent.admin.state import new_id
 from apps.agent.api import _not_found, identify
-from apps.agent.core import intent
 from apps.agent.core.sessions import Identity, Session
 from apps.agent.privacy.labeler import scrub
 
@@ -146,22 +146,6 @@ def after_turn(admin: Any, run: Any, kind: str, summary: str) -> str:
         # что делать дальше теперь одно: ждать сотрудника здесь же или повторить запрос
         run.error = run.error.model_copy(update={"next_text": f"{said} {texts.t('handoff.or_repeat')}"})
     return said
-
-
-def error_button(run: Any) -> None:
-    """Кнопки под ошибкой — не ответ на вопрос помощника: «Повторить» отправляет прошлую просьбу ещё раз, «Позвать
-    оператора» зовёт сотрудника. Свой вопрос помощника с такими же вариантами важнее."""
-    chosen, pending = run.request.option_id, run.session.pending
-    if chosen not in ("retry", "operator") or (pending is not None and any(o.id == chosen for o in pending.options)):
-        return
-    said = run.raw_message or run.message or texts.t("handoff.call_words")
-    if chosen == "retry":
-        said = next((t.user_message for t in reversed(run.session.turns) if t.user_message and t.option_id != "retry"), said)
-    run.request = run.request.model_copy(update={"option_id": None})
-    run.raw_message = said
-    run.message, run.money_words = intent.normalize_money(said)
-    run.masked_message = run.view.message = run.message
-    run.view.human_messages[-1:] = [run.message]
 
 
 def summary_of(sess: Session) -> str:

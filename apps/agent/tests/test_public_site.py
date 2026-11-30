@@ -297,3 +297,17 @@ async def test_reading_a_photo_is_on_guests_money(tmp_path, monkeypatch):
     finally:
         STAND_SPEND.reset(mark)
     assert orch._image_reader(run) is not None  # остальным чтение снимков открыто
+
+
+@pytest.mark.security
+def test_bare_code_in_chat_never_reaches_journal_nor_model(site):
+    """Шесть цифр и больше ничего — код из SMS: в журнал, модель и историю он не попадает, документ не подписывается."""
+    token = site.guest()["access_token"]
+    site.say(token, "заплати Ковалёву 800 за аренду")
+    for text in ("643668", "643 668", " 643668. "):
+        answer = site.say(token, text).json()
+        svc = site.app.state.agent
+        blob = "".join(str(e.model_dump(mode="json")) for e in svc.journal.by_trace(answer["trace_id"]))
+        seen = str(svc.store.turns[answer["trace_id"]].llm) + str([t.user_message for s in svc.store.sessions.values() for t in s.turns])
+        assert "643668" not in blob + seen and "643 668" not in blob + seen, text
+        assert "643" not in answer["summary"]

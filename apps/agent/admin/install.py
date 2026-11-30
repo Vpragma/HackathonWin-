@@ -145,6 +145,24 @@ def install_admin(
         return None  # чужие люди в одном запуске: без паролей пульта банка в нём быть не должно
     if path is None and not is_testing():
         path = settings.service_data_dir("agent") / "admin.db"
+    admin = _install_state(app, agent, transport, path)
+    app.include_router(router)
+    app.add_exception_handler(AdminError, admin_error)
+    app.add_exception_handler(BankServiceError, bank_error)
+    return admin
+
+
+def install_talks(app: FastAPI, agent: AgentService, *, transport: httpx.AsyncBaseTransport | None = None) -> Admin | None:
+    """Пульта в этом запуске нет (сайт без паролей сотрудников), а оценить ответ и позвать сотрудника клиент может:
+    состояние пульта есть, его маршрутов нет — `/v1/admin/*` отвечает 404, войти сотрудником некуда."""
+    if getattr(app.state, "admin", None) is not None or not agent.settings.admin_console:
+        return None
+    path = None if is_testing() else agent.settings.service_data_dir("agent") / "admin.db"
+    return _install_state(app, agent, transport, path)
+
+
+def _install_state(app: FastAPI, agent: AgentService, transport: httpx.AsyncBaseTransport | None, path: Path | None) -> Admin:
+    settings = agent.settings
     state = AdminState(path)
     service = AdminService(
         settings=settings, clock=agent.clock, journal=agent.journal, state=state, controls=agent.orchestrator.controls,
@@ -161,9 +179,6 @@ def install_admin(
         service.rebuild_model()  # модель, выбранная в пульте, переживает перезапуск
     app.state.admin = admin
     agent.orchestrator.admin = admin
-    app.include_router(router)
-    app.add_exception_handler(AdminError, admin_error)
-    app.add_exception_handler(BankServiceError, bank_error)
     return admin
 
 
