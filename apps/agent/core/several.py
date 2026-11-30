@@ -159,8 +159,9 @@ async def pieces(run: Run, text: str) -> list[Piece]:
         out.append(Piece(text=part, cps=tuple(m.cps), said=payees.said_of(text, m), amount=value,
                          purpose=_purpose(part, name), sure=payees.sure(text, m)))  # fmt: skip
     if len(amounts) == 1 and len({p.purpose for p in out}) > 1 and not any(p.purpose for p in out[:-1]):
-        for p in out:  # «Ковалёву и Савицкому по 50 за доставку»: за что — общее
+        for p in out[:-1]:  # «Ковалёву и Савицкому по 50 за доставку»: за что — общее
             p.purpose = out[-1].purpose
+            p.text = f"{p.text} за {p.purpose}"
     return out
 
 

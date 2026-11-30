@@ -137,18 +137,22 @@ async def guard(ctx: OpContext, result: OpResult, doc: Document) -> Guard:
     except BankError:
         return Guard("unknown")
     known = [c for c in result.checks if c.code == CODE]
+    names: list[str] = []
     if not known and who:
         if len(who) == 1 and doc.type != "payment_batch":
             known = [registry_check_item(await registry_check(ctx, who[0][0]))]
         else:
             got = await asyncio.gather(*(registry_check(ctx, cp, quiet=True) for cp, _ in who))
             known = [_batch_check([(cp, r) for (cp, _), r in zip(who, got, strict=True)])]
+            names = [cp.name for (cp, _), r in zip(who, got, strict=True) if r is not None and r.level != "green"]
         result.checks += known
     if not known:
         return Guard()
     bad = next((c for level in ("failed", "warning") for c in known if c.result == level), None)
     if bad is not None:
         finding = bad.text.split(". ")[0].strip(" .")
+        if names:  # в ответе — коротко, подробности в проверках карточки: суммы пакета должны остаться на виду
+            finding = texts.t("registry.batch_short", names=", ".join(names[:3]))
         strange = any(_strange(ctx, cp, amount) for cp, amount in who)
         return Guard("found", bad.text if bad.result == "failed" and strange else None, finding)
     return Guard("unknown" if any(c.result == "not_checked" for c in known) else "clean")
