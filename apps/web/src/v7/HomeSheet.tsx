@@ -38,7 +38,7 @@ export function HomeSheet({ accounts, waiting, due, today, onAsk, onDraft }: Pro
   const main = accounts.find((a) => a.account.is_default) ?? accounts[0];
   const narrow = useNarrow();
   return (
-    <div className="h7-pile">
+    <div className="home7-pile">
       {due ? (
         <Paper className="ph__lead" state="draft" data-enter="true">
           <PaperHead as="h2" title={t("v7.home.order")} note={t("v7.home.blank")} seed={due.id} />
@@ -131,7 +131,7 @@ export function HomeRows({ accounts, spend, monthIndex, onAsk, onFile, skipBalan
   const balance = main?.balance ? formatMoney(main.balance.available, main.balance.currency) : null;
   const go = <Icon name="chevron-right" size={18} />;
   return (
-    <ul className={narrow ? "ph__rows h7-rows p7-scope" : "ph__rows h7-margin"}>
+    <ul className={narrow ? "ph__rows home7-rows p7-scope" : "ph__rows home7-margin"}>
       {narrow && (due ? waiting : waiting.slice(1)).length ? (
         <li data-row="sign">
           <WaitingEdges waiting={waiting} due={due} />
