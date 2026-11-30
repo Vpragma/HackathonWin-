@@ -8,7 +8,9 @@ from decimal import Decimal
 
 from apps.agent import texts
 from apps.common.bank import Document, Precheck
-from apps.common.money import Currency, format_amount, format_money, q
+from apps.common.money import Currency, format_money, q
+
+Z = Decimal("0.00")
 
 
 def fee_of(doc: Document | None, amount: Decimal | None = None) -> tuple[Decimal | None, Decimal | None]:
@@ -36,21 +38,20 @@ class Cost:
 
     @property
     def shortfall(self) -> Decimal:
-        return q(-self.after) if self.after < 0 else Decimal("0.00")
+        return q(-self.after) if self.after < 0 else Z
 
-    def line(self, amount: Decimal, currency: Currency | str = Currency.BYN) -> str:
-        """Строка ответа: «Сумма 228,50 + комиссия банка 1,20 = спишется 229,70 BYN. На счёте останется …»."""
-        left = format_money(self.after, currency)
+    def line(self, amount: Decimal, currency: Currency | str = Currency.BYN, *, overdraft: Decimal = Z) -> str:
+        """Строка ответа: «Сумма 228,50 + комиссия банка 1,20 = спишется 229,70 BYN. На счёте останется …», а с
+        овердрафтом — сколько своих денег. Комиссии банк ещё не назвал — остаток без неё, и об этом сказано."""
+        from apps.agent.tools.wave2.common import balance_text, rest_text  # общий модуль второй волны зовёт нас самих
+
         if not self.known:
-            return texts.t("after_payment.balance_no_fee", balance_after=left)
+            return f"{rest_text(self.after, currency, overdraft)} {texts.t('after_payment.fee_unknown')}"
         if self.shortfall:
             short = format_money(self.shortfall, currency)
             return texts.t("after_payment.fee_short", fee=format_money(self.fee, currency),
                            total=format_money(self.total, currency), shortfall=short)  # fmt: skip
-        if self.fee > 0:
-            return texts.t("after_payment.breakdown", amount=format_amount(amount), fee=format_amount(self.fee),
-                           total=format_money(self.total, currency), balance_after=left)  # fmt: skip
-        return texts.t("after_payment.balance", balance_after=left)
+        return balance_text(self.after, currency, amount=amount, fee=self.fee, total=self.total, overdraft=overdraft)
 
 
 def cost_of(pre: Precheck, doc: Document | None, amount: Decimal) -> Cost:

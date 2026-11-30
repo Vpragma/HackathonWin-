@@ -198,7 +198,8 @@ async def assistant_mode(request: Request, authorization: str | None = Header(de
     provider = svc.orchestrator.provider
     exhausted = getattr(provider, "exhausted", None)
     rules = provider.name.startswith("stub") or svc.guests.rules_only(ident) or bool(exhausted and exhausted())
-    return {"rules_only": rules, "note": texts.t("guest.rules_only") if rules and svc.settings.is_public else None}
+    note = texts.t("guest.rules_only") if rules and svc.settings.is_public else None
+    return {"rules_only": rules, "note": note, "max_message": svc.guests.max_message(ident)}
 
 
 class OperationRequest(BaseModel):

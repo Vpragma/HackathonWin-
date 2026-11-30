@@ -72,11 +72,12 @@ MISSING: dict[str, tuple[str, str | None]] = {
     "order_card": ("product", None), "change_tariff_plan": ("plan", None), "set_assistant_rule": ("amount", "поставь правило про запас на счёте"),
     "create_reminder": ("when", None), "cancel_document": ("number", None), "create_counterparty": ("iban", None), "change_overdraft": ("amount", None),
     "find_counterparty": ("payee", "покажи реквизиты получателя"), "check_payee": ("payee", "проверь, надёжный ли получатель"), "reconcile_counterparty": ("payee", None),
-    "export_payment_iso": ("number", "выгрузи платёж в формате ISO 20022"),
+    "export_payment_iso": ("number", "выгрузи платёж в формате ISO 20022"), "get_payment_order_pdf": ("number", None),
 }  # fmt: skip
 CUSTOM = ("create_budget_payment", "manage_card", "search_transactions", "analyze_spending", "list_cards", "compare_cards")
 ASKING = (*MISSING, *CUSTOM)
 QUIET = {
+    "create_batch_from_file": "ведомость несёт всё нужное в файле: полей для вопроса у неё нет",
     "create_payment_batch": "пакет собирается из счетов со сроком: полей для вопроса у него нет", "create_salary_payment": "ведомость прошлого месяца банк знает сам: вопроса не бывает",
     "create_certificate_request": "без вида справки готовится справка об остатке: вопроса не бывает", "handoff_to_operator": "просьба позвать человека вопросов не требует",
     "create_credit_request": "без суммы показывает предложения банка: спрашивать нечего", FROM_FILE: "дело начинается с файла: проверено в столбцах «Вложение»",
@@ -91,6 +92,8 @@ def deed(ctx: Ctx) -> Deed:
     d = ctx.deed()
     if d.op == "cancel_document" and len(drafts(ctx)) < 2:
         raise Skip("неподписанный документ один: спрашивать, какой отменить, не о чем")
+    if d.op == "get_payment_order_pdf" and sum(status(x) not in ("CANCELLED", "EXPIRED") and x.type in ("payment_order", "budget_payment", "own_transfer") for x in ctx.world.docs) < 2:
+        raise Skip("платёжка одна: спрашивать, какую печатать, не о чем")
     for _ in range(30):  # на 600 рублей подходит один депозит, и спрашивать о сроке нечего: вопрос — с тысячи
         if d.op != "create_deposit_order" or d.expect.amount == "1000.00":
             break
@@ -556,6 +559,7 @@ QUESTIONS: dict[str, tuple[Asked, ...]] = {
     "check_payee": (Asked("payee", q_generic(number="1")), Asked("twins", q_twins_read("проверь {of}"), "b")),
     "reconcile_counterparty": (Asked("twins", q_twins_read("сверь расчёты с {with_}")), Asked("show_all", q_show_list("сверь расчёты с Тьмутараканью"), "b")),
     "export_payment_iso": (Asked("document", q_generic(number="первый")),),
+    "get_payment_order_pdf": (Asked("document", q_generic(number="второй")),),
     "get_document_status": (Asked("show_all", q_show_list("статус платежа 999999", then=True), "bw"),),
     "search_transactions": (Asked("period", q_generic("прошлый месяц", "прошлый месяц", "2")),),
     "analyze_spending": (Asked("period", q_generic("прошлый месяц", "прошлый", "второй")),),

@@ -19,10 +19,11 @@ from apps.agent.tools.doc_number import by_number
 from apps.agent.tools.ops import cancel_target
 from apps.agent.tools.periods import resolve_period
 from apps.agent.tools.registry import Operation, OpInput
-from apps.common.agent_response import Assumption, Option, ResponseView, ViewItem
+from apps.common.agent_response import Assumption, Option, ResponseView, ViewFile, ViewItem
 from apps.common.bank import EDITABLE_STATUSES, BankError, BankErrorCode, DocStatus, Document, RejectReason
 from apps.common.money import format_date, format_money
 from apps.common.operations import RiskClass
+from apps.common.settings import WEB_PREFIX_BANK
 
 
 class GetDocumentStatusInput(OpInput):
@@ -261,6 +262,29 @@ def _describe(ctx: OpContext, doc: Document, ev: str | None, result: OpResult) -
             result.summary_lines.append(hint)
     result.data_for_model = {"document": doc_row(doc)}
     ctx.session.last_document_id = doc.id
+    if doc.type == "request" and str((doc.details or {}).get("kind") or "").startswith("certificate"):
+        _certificate_file(doc, result)
+
+
+def _certificate_file(doc: Document, result: OpResult) -> None:
+    """«И где моя справка»: исполненная — с кнопкой «Скачать справку», неисполненная — что осталось сделать."""
+    if doc.status is not DocStatus.EXECUTED:
+        return
+    language = "en" if (doc.details or {}).get("language") == "en" else "ru"
+    result.summary_lines = [
+        result.summary_lines[0],
+        texts.t("operations.get_document_status.certificate_ready", doc_number=doc.number),
+    ]
+    result.view = ResponseView(
+        files=[
+            ViewFile(
+                file_label=texts.t("operations.get_document_status.certificate_label"),
+                file_url=f"{WEB_PREFIX_BANK}/v1/documents/{doc.id}/certificate",
+                file_name=f"certificate_{doc.number}_{language}.pdf",
+            )
+        ]
+    )
+    result.keep_template = True  # «скачайте кнопкой ниже» не теряется в пересказе модели
 
 
 async def get_document_status(ctx: OpContext, args: GetDocumentStatusInput) -> OpResult:

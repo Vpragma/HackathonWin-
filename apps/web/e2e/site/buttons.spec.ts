@@ -63,7 +63,7 @@ test.describe("карточка «не хватает денег»", () => {
 
   test("«Заплатить …» готовит платёж на доступную сумму", async ({ home: page }) => {
     const turn = await ask(page, PHRASE);
-    const button = option(turn, /^Подготовить платёж на/);
+    const button = option(turn, /^Подготовить\s+платёж\s+на/);
     await expect(button).toBeVisible();
     const next = await press(page, button);
     await expectSense(next!, "«Заплатить …»");
@@ -99,7 +99,7 @@ test.describe("карточка «не хватает денег»", () => {
 });
 
 test.describe("уже исполненный документ", () => {
-  test("«Позвать оператора» и «Новый платёж» делают своё дело", async ({ home: page }, info) => {
+  test("«Позвать сотрудника» и «Новый платёж» делают своё дело", async ({ home: page }, info) => {
     const paid = await ask(page, "заплати Ковалёву 120 за аренду");
     const card = paid.locator(".sign-card").last();
     await sign(page, info, card);
@@ -114,11 +114,11 @@ test.describe("уже исполненный документ", () => {
         expect.soft(text, "спрашивает, кому и сколько").toMatch(/кому|сколько|получател/i);
       } else await expect.soft(page.locator(".composer__input").last(), "«Новый платёж»: курсор в поле").toBeFocused();
     } else expect.soft(await said(turn), "под отказом есть «Новый платёж»").toContain("Новый платёж");
-    const call = option(turn, "Позвать оператора");
-    await expect.soft(call, "под отказом есть «Позвать оператора»").toBeVisible();
+    const call = option(turn, "Позвать сотрудника");
+    await expect.soft(call, "под отказом есть «Позвать сотрудника»").toBeVisible();
     const next = await press(page, call, false);
     if (next) {
-      const text = await expectSense(next, "«Позвать оператора»");
+      const text = await expectSense(next, "«Позвать сотрудника»");
       expect.soft(text, "речь об операторе").toMatch(/оператор|сотрудник/i);
     } else await expect.soft(page.getByText(/оператор|сотрудник/i).last()).toBeVisible();
   });
@@ -271,7 +271,13 @@ test.describe("кнопки карточки подписи", () => {
   test("под ответом: «Почему так?», журнал и «Что видела модель» открываются", async ({ home: page }) => {
     const turn = await ask(page, "заплати Ковалёву 145 за аренду");
     for (const name of [/Почему так/, /Журнал/, /Что видел|Модель/]) {
-      const button = option(turn, name);
+      let button = option(turn, name);
+      // на телефоне «Что видел Писарь» — строкой в листе «Почему так?»
+      if (String(name).includes("Что видел") && !(await button.isVisible())) {
+        await option(turn, /Почему так/).click();
+        button = page.getByRole("dialog").getByRole("button", { name });
+        await button.waitFor({ timeout: 5000 }).catch(() => undefined);
+      }
       if (!(await button.isVisible())) {
         expect.soft(false, `под ответом есть кнопка ${name}`).toBe(true);
         continue;

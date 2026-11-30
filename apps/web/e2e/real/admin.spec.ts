@@ -77,7 +77,7 @@ test("показ пульта: обзор, разбор запроса, стоп
 
   await section(admin, "Безопасность");
   await admin.getByRole("button", { name: "Проверить целостность журнала" }).click();
-  await expect(admin.locator(".adm-note")).toContainText("цепочка цела");
+  await expect(admin.locator(".adm-note")).toContainText("Журнал цел");
   await section(admin, "Клиенты");
   await expect(admin.locator(".adm-clients li").first()).toContainText("Запросов");
   await guard.close();

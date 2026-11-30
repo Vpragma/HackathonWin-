@@ -175,3 +175,17 @@ def test_attachment_of_another_client_is_not_used(tmp_path: Path) -> None:
             headers=svc.auth(svc.second.access_token),
         ).json()  # fmt: skip
     assert "create_payment_from_file" not in [s["operation"] for s in resp.get("steps", [])]
+
+
+@pytest.mark.parametrize("said", [
+    "проверь, надёжный ли этот поставщик, платить пока не надо", "просто посмотри, кто это, не плати",
+    "оплачивать не нужно, только проверь",
+])  # fmt: skip
+async def test_check_only_makes_no_payment(h: Harness, said: str) -> None:
+    """Карта покрытия: счёт файлом и «проверь, платить пока не надо» — проверка получателя, документа нет."""
+    attach(h, "01-schet-lakkraska.pdf")
+    h.session.message = said
+    before = len(await h.inner.list_documents())
+    r = await h.run("create_payment_from_file")
+    assert r.status == "ok" and r.document is None and len(await h.inner.list_documents()) == before
+    assert any("ЛакКраска" in line for line in [r.brief, *r.summary_lines])

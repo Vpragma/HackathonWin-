@@ -20,9 +20,10 @@ from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import Clarification, OpContext, OpResult
 from apps.agent.tools.payee_ref import payee_by_id
 from apps.agent.tools.periods import Period, all_time, is_all_time, resolve_period
-from apps.common.agent_response import Assumption, Check, Option
+from apps.common.agent_response import Assumption, Check, Fact, Option
 from apps.common.bank import (
     Account,
+    Balance,
     BankError,
     BankErrorCode,
     Counterparty,
@@ -89,7 +90,7 @@ def money(amount: Decimal, currency: Currency | str = Currency.BYN) -> str:
 
 def check(code: str, result: str, fact_ids: list[str] | None = None, **values: Any) -> Check:
     text = texts.t_or(f"checks.{code}.{result}", texts.t_or(f"checks.{code}.title", code), **values)
-    base = result.removesuffix("_no_fee")  # «денег хватает, комиссию назовёт банк» — тот же результат проверки
+    base = result if result == "not_checked" else result.split("_")[0]  # «passed_own» — другой текст, итог тот же
     return Check(code=code, result=base, text=text, fact_ids=fact_ids or [], source="policy")  # type: ignore[arg-type]
 
 
@@ -210,6 +211,15 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
     sure = bool(ctx.session.resolved.get("counterparty_id")) or (bool(value) and not raw)  # точно номер, а не имя
     if ctx.session.reference is not None and not ctx.session.resolved.get("counterparty_id"):
         value, sure = ctx.session.reference[0], True  # «выставь этим ребятам счёт»: получателя назвал человек ссылкой
+    if not value and operation in ("issue_invoice", "reconcile_counterparty", "get_tariffs_and_limits"):
+        from apps.agent.tools.ops.counterparty import named_in_message
+
+        if await named_in_message(ctx) is None:
+            # «выставь счёт на 300», «сверь расчёты»: кому и с кем — не сказано, это вопрос, а не «ничего не нашёл»
+            question = texts.t(f"clarify.counterparty.question_{operation}")
+            return OpResult(status="clarification", brief=question, clarification=Clarification(
+                topic="counterparty", question=question, reason=texts.t("clarify.counterparty.why"), options=[],
+                operation=operation))  # fmt: skip
     if not value and operation in ("repeat_payment", "schedule_payment"):
         # «повтори, как в прошлый раз», а кому — не сказано: спросить, а не «ничего не нашёл» (круг 10)
         from apps.agent.tools.ops.counterparty import _ask_whom
@@ -389,6 +399,7 @@ async def funds_or_error(ctx: OpContext, account: Account, total: Decimal, resul
     """Р-13: при нехватке денег черновик не создаётся — называем точную нехватку и варианты.
     Возвращает остаток после списания (для строки «На счёте останется …»)."""
     bal, ev = await ctx.gw.tracked("get_balance", account.id)
+    await know_overdraft(ctx, account, bal)
     f_av = ctx.facts.money(texts.label("available_on", account=account.title), bal.available, bal.currency,
                            step=ctx.step_id, event=ev)  # fmt: skip
     result.fact_ids.append(f_av.id)
@@ -412,26 +423,103 @@ async def funds_or_error(ctx: OpContext, account: Account, total: Decimal, resul
     return q(bal.available - total)
 
 
+async def know_overdraft(ctx: OpContext, account: Account, balance: Balance | None = None) -> Decimal:
+    """Сколько в «доступно» этого счёта чужих денег: лимит овердрафта. Где овердрафта к счёту нет — ноль, и банк лишний
+    раз не спрашиваем. Нужно, чтобы «останется» говорило о своих деньгах (круг проверяющих 2, п. 54)."""
+    found = balance or account.balance
+    caps = getattr(ctx.gw, "caps", None)
+    feature = caps.feature("overdraft") if caps is not None else None
+    if found is None and feature is not None and feature.available:
+        try:
+            found = await ctx.gw.get_balance(account.id)
+        except BankError:
+            found = None
+    ctx.overdraft = q(found.overdraft) if found is not None and found.overdraft else Z
+    return ctx.overdraft
+
+
+def own_money(ctx: OpContext, available: Decimal) -> Decimal:
+    """Свои деньги из «доступно»: без лимита овердрафта. Отрицательное — столько должны банку."""
+    return q(available - ctx.overdraft)
+
+
+def after_fact(ctx: OpContext, result: OpResult, after: Decimal, currency: Currency | str = Currency.BYN, *,
+               derived_from: list[str] | None = None, formula: str | None = None) -> Fact:  # fmt: skip
+    """Факт «Останется на счёте». С овердрафтом это свои деньги, а «доступно вместе с ним» — отдельный факт: те же числа
+    берут ответ, карточка подписи и паспорт."""
+    step, label = ctx.step_id, texts.label
+    if not ctx.overdraft:
+        f = ctx.facts.money(label("balance_after"), after, currency, step=step, event=None, source="calc",
+                            derived_from=derived_from, formula=formula)  # fmt: skip
+        result.fact_ids.append(f.id)
+        return f
+    own = own_money(ctx, after)
+    f_all = ctx.facts.money(label("available_after"), after, currency, step=step, event=None, source="calc",
+                            derived_from=derived_from, formula=formula)  # fmt: skip
+    f_lim = ctx.facts.money(label("overdraft_limit"), ctx.overdraft, currency, step=step, event=ctx.gw.last_event_id)
+    f = ctx.facts.money(label("own_after"), own, currency, step=step, event=None, source="calc",
+                        derived_from=[f_all.id, f_lim.id], formula=f"{f_all.id} − {f_lim.id}")  # fmt: skip
+    result.fact_ids += [f.id, f_all.id, f_lim.id]
+    if own < 0:
+        debt = ctx.facts.money(label("overdraft_debt"), -own, currency, step=step, event=None, source="calc",
+                               derived_from=[f.id], formula=f"−{f.id}")  # fmt: skip
+        result.fact_ids.append(debt.id)
+    return f
+
+
+def rest_text(after: Decimal, currency: Currency | str = Currency.BYN, overdraft: Decimal = Z) -> str:
+    """«На счёте останется …», а с овердрафтом — сколько своих денег и сколько доступно вместе с ним."""
+    if not overdraft:
+        return texts.t("after_payment.balance", balance_after=money(after, currency))
+    own = q(after - overdraft)
+    key = "balance_own" if own >= 0 else "balance_debt"
+    return texts.t(f"after_payment.{key}", own=money(own, currency), debt=money(-own, currency),
+                   balance_after=money(after, currency))  # fmt: skip
+
+
+def enough_check(ctx: OpContext, available: Decimal, required: Decimal, fact_ids: list[str], *,
+                 fee_known: bool = True, **values: Any) -> Check:  # fmt: skip
+    """«Денег хватает». С овердрафтом — о своих деньгах, а без него не обойтись — предупреждение: это деньги в долг.
+    Комиссию банк заранее не называет (`fee_known` — нет) — сравниваем без неё и так и говорим."""
+    values |= {"available": money(available), "required": money(required), "amount": money(required)}
+    tail = "" if fee_known else "_no_fee"
+    if not ctx.overdraft:
+        return check("balance_with_fee", f"passed{tail}", fact_ids, **values)
+    own = max(own_money(ctx, available), Z)
+    step, ev = ctx.step_id, ctx.gw.last_event_id
+    f_own = ctx.facts.money(texts.label("own_available"), own, step=step, event=ev, source="calc")
+    values["own"] = money(own)
+    if own >= required:
+        return check("balance_with_fee", f"passed_own{tail}", [*fact_ids, f_own.id], **values)
+    f_loan = ctx.facts.money(texts.label("overdraft_take"), q(required - own), step=step, event=ev, source="calc")
+    values["borrow"] = money(q(required - own))
+    return check("balance_with_fee", f"warning_overdraft{tail}", [f_loan.id, f_own.id, *fact_ids], **values)
+
+
 def balance_text(after: Decimal, currency: Currency | str = Currency.BYN, *, amount: Decimal | None = None,
-                 fee: Decimal | None = None, total: Decimal | None = None) -> str:  # fmt: skip
+                 fee: Decimal | None = None, total: Decimal | None = None, overdraft: Decimal = Z) -> str:  # fmt: skip
     """«Сумма 228,50 + комиссия банка 1,20 = спишется 229,70 BYN. На счёте останется …» — те же числа, что в карточке
     подписи (docs/19, пункт 2). Комиссии нет — только остаток: спишется ровно названная сумма."""
+    if amount is not None and fee is not None and fee > 0 and overdraft:
+        head = texts.t("after_payment.breakdown_sum", amount=format_amount(amount), fee=format_amount(fee),
+                       total=money(total if total is not None else q(amount + fee), currency))  # fmt: skip
+        return f"{head} {rest_text(after, currency, overdraft)}"
     if amount is not None and fee is not None and fee > 0:
         return texts.t("after_payment.breakdown", amount=format_amount(amount), fee=format_amount(fee),
                        total=money(total if total is not None else q(amount + fee), currency),
                        balance_after=money(after, currency))  # fmt: skip
-    return texts.t("after_payment.balance", balance_after=money(after, currency))
+    return rest_text(after, currency, overdraft)
 
 
 def remaining_line(ctx: OpContext, result: OpResult, after: Decimal, currency: Currency | str = Currency.BYN,
                    doc: Document | None = None) -> None:  # fmt: skip
     """Строка «На счёте останется …» — как у платежа контрагенту; с документом — и разбор «сумма + комиссия»."""
-    f = ctx.facts.money(texts.label("balance_after"), after, currency, step=ctx.step_id, event=None, source="calc")
-    result.fact_ids.append(f.id)
+    after_fact(ctx, result, after, currency)
     amount = doc.amount if doc is not None else None
     fee = doc.fee if doc is not None else None
     total = doc.total_debit if doc is not None else None
-    result.summary_lines.append(balance_text(after, currency, amount=amount, fee=fee, total=total))
+    line = balance_text(after, currency, amount=amount, fee=fee, total=total, overdraft=ctx.overdraft)
+    result.summary_lines.append(line)
 
 
 def bank_error_result(err: BankError, **values: Any) -> OpResult:
@@ -543,8 +631,7 @@ def clarify_amount(ctx: OpContext, cp: Counterparty, operation: str) -> OpResult
     """Суммы нет — вопрос, а не догадка (Р-09). Вариант «как в прошлый раз» — если банк знает обычную сумму."""
     options: list[Option] = []
     if cp.usual_amount is not None and cp.last_payment_at is not None:
-        options.append(Option(id="o1", label=texts.t("clarify.amount.option_last", amount=money(cp.usual_amount),
-                                                      date=format_date(cp.last_payment_at)),
+        options.append(Option(id="o1", label=texts.t("clarify.amount.option_usual", amount=money(cp.usual_amount)),
                               payload={"amount": f"{cp.usual_amount:.2f}"}))  # fmt: skip
     options.append(Option(id="other", label=texts.t("clarify.amount.option_other"), payload={"action": "other"}))
     question = texts.t("clarify.amount.question", counterparty=cp.name)
