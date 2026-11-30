@@ -59,7 +59,7 @@ export function PassportScreen() {
   const [attempt, setAttempt] = useState(0);
   const [doc, setDoc] = useState<Document | null>(null);
   // слова человека дословно, проверки и данные с настоящими именами — только ему: у маршрута паспорта вместо них метки
-  const [own, setOwn] = useState<{ words?: string; checks?: DocumentChecks; answer?: AgentResponse | null }>({});
+  const [own, setOwn] = useState<{ words?: string; answers?: string[]; iso?: Record<string, string>; checks?: DocumentChecks; answer?: AgentResponse | null }>({});
 
   useEffect(() => {
     if (!session) return;
@@ -78,9 +78,15 @@ export function PassportScreen() {
       (value) => {
         if (!alive) return;
         setState({ status: "ready", value });
+        if (value.iso)
+          api.agent.isoValues(session.access_token, id).then(
+            ({ values }) => alive && setOwn((old) => ({ ...old, iso: values })),
+            () => undefined, // значений нет: останутся поле и элемент
+          );
         if (!value.trace_id || value.created_via === "web") return;
         api.agent.turnWords(session.access_token, value.trace_id).then(
-          ({ text }) => alive && setOwn((old) => ({ ...old, words: text })),
+          // просьба — первая реплика дела; надпись нажатой кнопки — отдельной строкой «Уточнили» (круг 3, А29)
+          ({ text, asked, answers }) => alive && setOwn((old) => ({ ...old, words: asked || text, answers: asked ? answers : [] })),
           () => undefined, // ход забыт: останутся слова из журнала
         );
         api.agent.getTurn(session.access_token, value.trace_id).then(
@@ -247,6 +253,11 @@ export function PassportScreen() {
                             <BankText value={words_said} />
                           </blockquote>
                         ) : null}
+                        {own.answers?.length ? (
+                          <p className="passport__sub">
+                            <BankText value={t("passport.clarified", { words: own.answers.map((x) => `«${x}»`).join(", ") })} />
+                          </p>
+                        ) : null}
                       </dd>
                     </div>
                   ) : null}
@@ -320,6 +331,12 @@ export function PassportScreen() {
                           <tr key={r.element}>
                             <th scope="row">{r.field}</th>
                             <td>
+                              {own.iso?.[r.element] ? (
+                                <>
+                                  <BankText className="num" value={own.iso[r.element]} />
+                                  <br />
+                                </>
+                              ) : null}
                               <code>{r.element}</code>
                             </td>
                             <td className="why-details__source">{r.rule}</td>

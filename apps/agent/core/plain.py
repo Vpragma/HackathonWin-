@@ -18,7 +18,7 @@ from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
 from apps.agent import texts
-from apps.agent.core import hypo, intent, next_step, repeats, wishes
+from apps.agent.core import hypo, intent, last_paid, new_payee, next_step, repeats, wishes
 from apps.agent.core.references import spoken as S
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification
@@ -44,6 +44,13 @@ MATH_TASK_RE = re.compile(
     r"(?:квадратн\w+\s+уравнени|производн\w+\s+от|площадь\s+(?:круга|треугольника|квадрата)|теорем\w+\s+пифагора)"
 )
 BALANCE_RE = re.compile(r"(?<![а-я])(?:баланс\w*|остат\w*|на\s+сч[её]т[уе])")
+
+
+OVERDRAFT_COST_RE = re.compile(
+    r"(?<![а-я])(?:сколько|скока|скок|кольки|на\s+сколько|насколько|какая|какой)\s+[^.!?]{0,60}?(?:уйти|уходить|уйду|зайти|выйти|пайсци|залез\w*)\s+у?в?\s*минус"
+    r"|(?:сколько|скока|скок|кольки)\s+[^.!?]{0,30}?(?:стоит|стоить|обойд[её]тся|кашту\w*)\s+[^.!?]{0,20}?(?:овердрафт|авердрафт|минус(?!\s+\d))"
+    r"|(?:(?:уйти|уходить|уйду|зайти|пайсци)\s+(?:в|у)\s+минус|(?:овердрафт|авердрафт|оверадрафт)\w*)[^.!?]{0,60}?(?:стоить|стоит|обойд[её]тся|процент\w*\s+(?:за|набеж)|заплачу|кашту\w*)"
+)
 
 
 def _value(node: ast.AST) -> Decimal:
@@ -132,12 +139,33 @@ SAD_RE = re.compile(
 NO_MONEY_RE = re.compile(r"(?<![а-я])(?:денег\s+(?:совсем\s+|больше\s+|вообще\s+)?нет(?:у)?|нет(?:у)?\s+(?:совсем\s+)?денег|без\s+денег|грошай\s+няма|няма\s+грошай|жить\s+не\s+на\s+что|на\s+нуле|банкрот|разор)")
 # --- кривой счёт ---------------------------------------------------------------------------------------------------------
 NEW_PAYEE_RE = re.compile(
-    r"(?<![а-я])(?:созда(?:й|ть|йте)|добав(?:ь|ить|ьте)|завед(?:и|ите)|завести|внес(?:и|ти)|дадай\w*|завядзи\w*|нов\w+)\s+(?:\S+\s+){0,2}?(?:контрагент|получател|поставщик|пастаушчык|атрымальник|справочник)"
+    r"(?<![а-я])(?:созда(?:й|ть|йте)|добав(?:ь|ить|ьте)?(?![а-я])|завед(?:и|ите)|завести|внес(?:и|ти)|дадай\w*|завядзи\w*)\s+(?:[^\s.!?]+\s+){0,2}?(?:контрагент|получател|поставщик|пастаушчык|атрымальник|справочник)"
+    r"|(?:^|[.!?:]\s*|(?:нуж(?:ен|но|на)|надо|хочу|трэба|запиши(?:те)?|вот|это)\s+(?:[^\s.!?]+\s+){0,2}?)нов(?:ый|ого|ому|ая|ую|ой|ые|ых|ы|ага|аму)\s+(?:контрагент|получател|поставщик|пастаушчык|атрымальник)"
 )
+NEW_NOUN_RE = re.compile(r"(?<![а-я])нов\w+\s+(?:[^\s.!?]+\s+){0,2}?(?:контрагент|получател|поставщик|пастаушчык|атрымальник)")
 # слитно или четвёрками: «BE10 0015 9490 3504»; число после счёта («… 100 рублей») — сумма, а не хвост счёта
 ACCOUNT_RE = re.compile(
     r"(?<![A-Za-zА-Яа-я0-9])([A-Z]{2}\d{2}(?:[A-Z0-9]{8,30}|(?: [A-Z0-9]{4}){1,7}(?: [A-Z0-9]{1,3}(?!\s*(?:руб|р(?![а-я])|byn|usd|eur|долл|евро|бакс|\$|€)))?)|[A-Z]{2} ?\d{8,30})(?![A-Za-z0-9])",
 )
+NUMBER_WORD_RE = re.compile(
+    r"(?<![а-я])(?:ноль|нуль|один|одна|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|[а-я]{2,8}надцать|двадцать|тридцать|сорок|[а-я]{4,6}десят|девяносто|сто|двести|триста|"
+    r"четыреста|[а-я]{4,6}сот)(?![а-я])"
+)
+FORM_NAME_RE = re.compile(
+    r"(?<![А-Яа-яЁёA-Za-z])(?P<name>(?:ООО|ОАО|ЗАО|ОДО|ЧУП|ЧТУП|ЧУО|УП|ИП)\s+(?:[«\"„][^»\"“]{2,80}[»\"“]|[А-ЯЁ][\w-]+(?:\s+(?!(?:УНП|УНН|УПН|БИК|IBAN|[Сс]ч[её]т|[Бб]анк|[Аа]дрес|[Дд]оговор)(?![А-Яа-яЁёA-Za-z]))[А-ЯЁ][\w-]+){0,2}))"
+)
+# голосом и строчными: «ооо ромашка плюс унп 193… счет by66…»
+LOOSE_NAME_RE = re.compile(r"(?i)(?<![а-яёa-z])(?P<form>ооо|оао|зао|одо|чуп|чтуп|чуо|уп|ип)\s+(?P<name>[а-яё][а-яё\s-]{1,60}?)(?=[\s,;:.—-]*(?:унп|упн|сч[её]т|р/с|рахун|iban|by\d{2}|бик|$))")
+
+
+def _written(m: re.Match[str]) -> str:
+    """«ооо ромашка плюс» — «ООО «Ромашка плюс»», «ип иванов иван» — «ИП Иванов Иван»: как пишут в реквизитах."""
+    form, words = m.group("form").upper(), re.sub(r"\s+", " ", m.group("name")).strip()
+    if form == "ИП":
+        return f"{form} {' '.join(w[:1].upper() + w[1:] for w in words.split())}"
+    return f"{form} «{words[:1].upper() + words[1:]}»"
+
+
 FIND_RE = re.compile(r"^(?:найди|найти|поищи|поиск|есть\s+ли|покажи)\s+(?:мне\s+|у\s+меня\s+|в\s+справочнике\s+|среди\s+\S+\s+){0,3}(?:(?:у\s+меня\s+)?(?:контрагент\w*|получател\w*|поставщик\w*|фирм\w*|компани\w*)\s+)?(?P<who>.{3,60}?)[\s?.!]*$")
 NAME_RE = re.compile(r"(?i)(?:контрагент\w*|получател\w*|поставщик\w*|пастаушчык\w*|атрымальник\w*)[\s:—-]+(?P<name>.+?)(?=[\s,;:—-]*(?:унп|упн|сч[её]т|р/с|рахун|iban|by\d{2}|бик|$))")
 HUGE_PURPOSE_RE = re.compile(r"(?<!\d)(\d[\d\s]{2,12})\s*(?:раз|букв|символ|знак)")
@@ -253,6 +281,8 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
     if run.view.attachment is not None or run.qa or not low:
         return False
     fresh_doc = run.session.last_ask is not None and run.turn - run.session.last_ask.turn <= 1
+    if await new_payee.go_on(run, low):
+        return run.resume_call is None  # «готово» после карточки нового получателя: платёж, который ждал её подписи
     if (done := arithmetic(run.raw_message or text)) is not None:
         expr, value = done
         shown = f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",")
@@ -265,6 +295,11 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
     if pushed and (safe or (SCAM_ASK_RE.search(low) and not wishes.pay_clause(low))) and not intent.user_amounts(text) and not await _one_name(run):
         # «мне позвонили из службы безопасности, что делать?» — прямая помощь, а не запасная фраза
         return _say(run, "scam_help")
+    if OVERDRAFT_COST_RE.search(low):
+        # «сколько могу уйти в минус и сколько это будет стоить, если взять 1000 на месяц» — овердрафт, а не задачка
+        said = [a for a in intent.user_amounts(intent.normalize_money(run.raw_message or text, about_money=True)[0]) if a > 0]
+        args = {"amount": f"{said[0]:.2f}", "term": (run.raw_message or text)[:200]} if len(said) == 1 else {}
+        return _read(run, "get_overdraft", args)
     if MATH_WORD_RE.search(low) and COUNT_RE.search(low) and not wishes.wished(text):
         if BALANCE_RE.search(low):
             return _read(run, "get_balances", {}, texts.t("plain.math_balance"))
@@ -306,15 +341,27 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
         run.allowed_drafts = {"create_own_transfer"}
         run.resume_call = ToolCall(id=f"code_{run.turn}", name="create_own_transfer", arguments={})
         return False
+    if await _contradiction(run, low):
+        return True
+    if await _salary(run, low):
+        return False
     if await _old_month(orch, run, low):
         return True
     if _rule_question(run, low):
         return True
+    if _adds_payee(run.raw_message or text, low):
+        if _spelled(run, run.raw_message or text, low):
+            return True
+        from apps.agent.core import missing
+
+        return missing.new_payee(run, run.raw_message or text)  # «добавь нового получателя ООО „Ромашка“, УНП …»: счёта нет — спросим
     if await _clear_read(orch, run, low):
         return run.resume_call is None
     if hypo.do_it(run, low) or await hypo.answer(run, low):
         return False
-    if await _accounts(orch, run, low):
+    if await last_paid.answer(run, low):
+        return False
+    if await new_payee.ask(run) or await _accounts(orch, run, low):
         return True
     if run.resume_call is not None or await _plan(orch, run, low) or await repeats.as_before(orch, run, low):
         return False
@@ -407,6 +454,66 @@ def _period_words(text: str, today: date) -> str:
     return (hit or text)[:300]
 
 
+DONT_PAY_RE = re.compile(r"(?<![а-я])не\s+(?:плати|заплати|переводи|переведи|отправляй|отправь|кидай|надо\s+(?:платить|переводить)|нужно\s+(?:платить|переводить)|плаци)(?:те)?(?![а-я])")
+
+
+async def _contradiction(run: Run, low: str) -> bool:
+    """«Заплати Ковалёву 31 рубль за аренду и не плати Ковалёву ничего»: и просят, и запрещают — решает человек."""
+    from apps.agent.core import payees, purposes
+
+    ban = DONT_PAY_RE.search(low)
+    amounts = intent.user_amounts(run.message)
+    if ban is None or len(amounts) != 1 or not intent.STRICT_PAY_RE.search(DONT_PAY_RE.sub(" ", low)) or re.search(r"(?<![а-я])(?:сам|без\s|пока|сразу|сегодня|до\s|раньше|дважды|два\s+раза|повторно|больше|лишн)", low[ban.start() :]):
+        return False
+    try:
+        found = {c.id: c for m in payees.mentions(run.message, await payees.book(run)) for c in m.cps}
+    except BankError:
+        return False
+    if len(found) != 1:
+        return False  # «Ковалёву 300, а Савицкому не плати» — о разных получателях
+    cp = next(iter(found.values()))
+    run.session.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
+    shown = format_money(amounts[0])
+    run.facts.money(texts.t("plain.number_label"), amounts[0], step=None, event=None, source="user")
+    args = {"counterparty_id": cp.id, "amount": f"{amounts[0]:.2f}"}
+    if said := purposes.guard(purposes.from_words([run.message], cp.name)):
+        args["purpose"] = texts.t("purpose_templates.from_words", words=said)
+    run.allowed_drafts = set()
+    run.clarification = Clarification(
+        topic="ambiguous", question=texts.t("plain.contradiction", counterparty=cp.name, amount=shown), reason=texts.t("plain.number_why"), operation="",
+        options=[
+            Option(id="o1", label=texts.t("plain.old_month_pay", amount=shown), payload={
+                "action": "call", "operation": "create_payment_draft", "match": r"(?<![а-я])да(?![а-я])|заплат|оплат|перев|плати|подготов", "args": args}),
+            Option(id="o2", label=texts.t("plain.contradiction_no"), payload={"action": "other"}),
+        ],
+    )  # fmt: skip
+    return True
+
+
+SALARY_DO_RE = re.compile(
+    r"(?<![а-я])(?:выплат|заплат|перечисл|перевед|перевес|выда(?:ть|й)|выплац|заплац|пералич|перавес|перавядз)\w*[\s,]+(?:\S+\s+){0,3}?(?:зарплат\w*|заработн\w+\s+плат\w*|заробк\w*|заробак|заробатн\w+\s+плат\w*)"
+)
+SALARY_ASK_RE = re.compile(r"(?<![а-я])(?:сколько|кольки\s+(?:будзе|каштуе)|когда|хватит|хопиць|какая|какие|кому|почему|уже|выплатил\w*|заплатил\w*)(?![а-я])|не\s+(?:надо|нужно|плат|выплат)")
+
+
+SAME_AS_RE = re.compile(r"столько(?:\s+же)?[\s,]+сколько|стольки(?:\s+ж)?[\s,]+кольки")
+
+
+async def _salary(run: Run, low: str) -> bool:
+    """«Трэба выплаціць зарплату працаўнікам, столькі ж, колькі ў мінулым месяцы»: просьба одна и ясная — выплата по ведомости."""
+    drafts = hypo.opened(run)
+    if "create_salary_payment" not in drafts or drafts - {"create_salary_payment", "create_payment_draft"}:
+        return False
+    asks = SALARY_ASK_RE.search(SAME_AS_RE.sub(" ", low))  # «столько же, сколько в прошлом месяце» — не вопрос
+    if not SALARY_DO_RE.search(low) or asks or intent.user_amounts(run.message) or intent.several_asks(run.raw_message or run.message):
+        return False
+    if await _one_name(run):
+        return False
+    run.allowed_drafts = {"create_salary_payment"}
+    run.resume_call = ToolCall(id=f"code_{run.turn}", name="create_salary_payment", arguments={})
+    return True
+
+
 RULE_Q_RE = re.compile(
     r"(?:останется|астанецца|застанецца|будет)\s+(?:\S+\s+){0,3}?(?:меньше|менш\w*|ниже)\s+[^.!?]{0,60}?(?:скажешь|скажете|предупредишь|предупредите\s+ли|сообщишь|сообщите\s+ли|"
     r"папярэдзіш|папярэдзиш|узнаю|увижу)"
@@ -417,7 +524,7 @@ def _rule_question(run: Run, low: str) -> bool:
     """«Если после платежа останется меньше 500, ты мне скажешь?» — спрашиваем, поставить ли правило. Само не ставится."""
     m = RULE_Q_RE.search(low)
     amounts = intent.user_amounts(low[m.start() : m.end()]) if m is not None else []
-    if len(amounts) != 1 or run.allowed_drafts - {"create_payment_draft", "set_assistant_rule"}:
+    if len(amounts) != 1 or hypo.opened(run) - {"create_payment_draft", "set_assistant_rule"}:
         return False
     shown = format_money(amounts[0])
     run.facts.money(texts.t("plain.number_label"), amounts[0], step=None, event=None, source="user")
@@ -438,6 +545,10 @@ DEBTORS_RE = re.compile(
     r"(?<![а-я])(?:кто|хто|которые|какие|яки[яе])\s+(?:\S+\s+){0,6}?(?:покупател|клиент|заказчик|кліент|клиент|пакупник)\w*\s+(?:\S+\s+){0,7}?не\s+(?:за|о|рас)?(?:плат|плац)|"
     r"(?<![а-я])(?:кто|хто)\s+(?:\S+\s+){0,4}?(?:мне|нам|мною)\s+(?:\S+\s+){0,2}?(?:должен|должны|вин[еа]н)|(?:клиент|покупател|заказчик)\w*\s+(?:\S+\s+){0,3}?должн"
 )
+LAST_OPS_RE = re.compile(
+    r"(?:последн|крайн|свеж|апошн)\w*\s+(?:\S+\s+)?(?:операци|аперацы|движени|списани|проводк)[а-я]*(?![а-я])(?!\s+(?:по|на|с)\s+карт)"
+    r"(?!.*(?:за\s+(?:последн|апошн)\w*\s+(?:время|час|дни|дней)|выписк|файл|сравн|катег|итог|сколько|кольки))"
+)
 RECON_RE = re.compile(r"(?<![а-я])(?:сверить|сверь(?:те)?|сверим|звер[ыi]ць|сделай(?:те)?\s+сверку|провести\s+сверку)\s+(?:\S+\s+){0,3}?(?:расч[её]т|взаиморасч|платеж|перевод|разлiк|разлик)")
 SPENT_MOST_RE = re.compile(r"(?<![а-я])на\s+(?:что|што|чего)\s+(?:\S+\s+){0,6}?(?:ушло|уходит|уходят|потратил\w*|трачу|тратим|трат[яи]\w*|пошло|выдатк\w*)\s+(?:\S+\s+){0,4}?(?:больше|больш|основн|денег|деньги)")
 NAMED_PAYEE_RE = re.compile(r"(?:получател\w*|атрымальник\w*|для|фирм\w*|компани\w*)\s+(?P<who>(?:ООО|ОАО|ЗАО|ОДО|ЧУП|ЧТУП|УП|ИП|ЧУО)\s+[«\"]?[А-ЯЁ][\w-]+(?:[\s-][А-ЯЁ][\w-]+){0,2}[»\"]?)")
@@ -453,7 +564,9 @@ async def _clear_read(orch: Orchestrator, run: Run, low: str) -> bool:
         elif run.session.last_draft_call is not None or run.session.last_document_id:
             _read(run, "export_payment_iso", {})
         else:
-            _say(run, "iso_which")
+            from apps.agent.core import missing
+
+            await missing.which_payment(run, "export_payment_iso", texts.t("missing.iso"))
         return True
     if RECON_RE.search(low) and not intent.user_amounts(run.message) and run.allowed_drafts <= {"create_payment_draft", "schedule_payment"}:
         from apps.agent.core import payees
@@ -470,6 +583,9 @@ async def _clear_read(orch: Orchestrator, run: Run, low: str) -> bool:
         return True
     if SPENT_MOST_RE.search(low) and not intent.user_amounts(run.message) and not run.allowed_drafts - {"create_payment_draft"}:
         _read(run, "analyze_cashflow", {"direction": "expense", "period": _period_words(run.raw_message or run.message, orch.clock.today())})
+        return True
+    if LAST_OPS_RE.search(low) and not re.search(r"сколько|кольки", low) and not intent.user_amounts(run.message) and run.allowed_drafts <= {"create_payment_draft", "create_own_transfer"} and not await _one_name(run):
+        _read(run, "search_transactions", {})  # «последние операции кинь» — показать, а не заплатить
         return True
     if FLOW_RE.search(low) and not intent.user_amounts(run.message) and not wishes.pay_clause(low):
         # «сколько заработал и сколько потратил за октябрь, и разница»: три числа, а не одни траты
@@ -558,18 +674,27 @@ async def _accounts(orch: Orchestrator, run: Run, low: str) -> bool:
     m = ACCOUNT_RE.search(text)
     account = re.sub(r"\s", "", m.group(1)).upper() if m else ""
     wrong = bool(account) and (not account.startswith("BY") or len(account) != 28)
-    new = NEW_PAYEE_RE.search(low)
+    # «у нас новый поставщик, вот реквизиты…»: счёт назван — это о нём; без счёта слово «новый» само по себе — не просьба
+    new = NEW_PAYEE_RE.search(low) or (NEW_NOUN_RE.search(low) if account else None)
     pays = bool(intent.user_amounts(text)) or wishes.pay_clause(low) or bool(FOREIGN_MONEY_RE.search(text))
-    if new and account and not wrong and not re.search(r"(?<![а-я])(?:переве|оплат|заплат|скин|отправ)", low):
+    if new and account and not wrong and not re.search(r"(?<![а-я])(?:перевед|перевест|оплати|оплатит|заплат|скин(?:ь|ут)|отправ(?:ь|ит))", low):
         # реквизиты продиктованы целиком: карточку нового контрагента готовит операция, проверяет банк, подписывает человек
-        name = NAME_RE.search(text)
+        formed = FORM_NAME_RE.search(text)
+        loose = None if formed else LOOSE_NAME_RE.search(text)
+        name = formed or NAME_RE.search(text)
         unp = re.search(r"(?<!\d)\d{9}(?!\d)", text.replace(m.group(1), " "))  # type: ignore[union-attr]
-        args = {"iban": account, "name": (name.group("name") if name else "").strip(" ,.«»\"") or None, "unp": unp.group(0) if unp else None}
+        args = {"iban": account, "name": formed.group("name") if formed else _written(loose) if loose else (name.group("name") if name else "").strip(" ,.«»\"") or None, "unp": unp.group(0) if unp else None}
         run.allowed_drafts = {"create_counterparty"}
         run.resume_call = ToolCall(id=f"code_{run.turn}", name="create_counterparty", arguments={k: v for k, v in args.items() if v})
         return False
     if not wrong and not (new and not account):
         return False
+    if new and not wrong and _spelled(run, text, low):
+        return True
+    if new and not wrong and not pays:
+        from apps.agent.core import missing
+
+        return missing.new_payee(run, text)  # названное запомнили, не хватает — спросили
     problems: list[str] = []
     if wrong:
         key = "account_short" if account.startswith("BY") else "account_foreign"
@@ -594,6 +719,23 @@ async def _accounts(orch: Orchestrator, run: Run, low: str) -> bool:
     run.keep_template = True
     run.log.emit("verification", "system", result_brief=f"реквизиты не подходят: помех — {len(problems)}, документ не готовится")
     return True
+
+
+def _spelled(run: Run, text: str, low: str) -> bool:
+    """«УНП сто девяносто три… счёт BY шестьдесят один…»: цифры словами легко записать с ошибкой, а это деньги — просим цифрами."""
+    if ACCOUNT_RE.search(text) or len(NUMBER_WORD_RE.findall(low)) < 6 or not re.search(r"(?<![а-я])(?:унп|счет|рахун|iban)", low):
+        return False
+    run.allowed_drafts, run.summary_lines = set(), [texts.t("plain.new_payee_words")]
+    run.summary_key, run.keep_template = "answer", True
+    run.log.emit("verification", "system", result_brief="реквизиты названы словами — просим цифрами, документ не готовится")
+    return True
+
+
+def _adds_payee(text: str, low: str) -> bool:
+    """Просят завести получателя, а счёта в реплике нет. Поиск, вопрос и платёж новому получателю — не оно."""
+    if NEW_PAYEE_RE.search(low) is None or ACCOUNT_RE.search(text) or "?" in text or wishes.pay_clause(low) or intent.user_amounts(text):
+        return False
+    return not re.search(r"(?<![а-я])(?:найди|найти|есть\s+ли|провер\w*|чей|чья|покаж\w*|кто|заплат\w*|оплат\w*|перевед\w*|переведи\w*|скин\w*|отправ\w*)(?![а-я])", low)
 
 
 def _before(run: Run) -> str:

@@ -60,9 +60,9 @@ FEATURE_OF: dict[str, str] = {
 SAME_TOPIC: dict[str, tuple[str, str]] = {"create_credit_request": ("get_overdraft", r"овердрафт|оверадрафт")}
 # О чём говорят слова: нужно, когда в реплике два дела и одно из них банк не умеет.
 TOPICS: dict[str, str] = {
-    "deposits": r"депозит|дэпазит|(?<![а-я])вклад(?!ыш)",
+    "deposits": r"депозит|дэпази[тц]|(?<![а-я])вклад(?!ыш)",
     "fx": r"(?<![а-я])валют|доллар|даляр|(?<![а-я])евро(?![а-я])|(?<![а-я])бакс|(?<![a-z])(?:usd|eur)(?![a-z])",
-    "credits": r"(?<![а-я])кредит(?!ор|ов?к)|крэдыт",
+    "credits": r"(?<![а-я])кредит(?!ор|ов?к)|крэды[тц]",
 }
 # Овердрафт к счёту: вопрос и просьба сменить лимит понятны коду целиком, модель для них не нужна.
 OVERDRAFT_RE = re.compile(r"овердрафт|оверадрафт|авердрафт|аувердрафт|оввердрафт")
@@ -83,6 +83,15 @@ TARGET_RE = re.compile(
 )
 
 
+# свой кредит: «когда платёж по кредиту», «закрыть кредит раньше срока», «у меня кредит в вашем банке» — не просьба его выдать
+OWN_LOAN_RE = re.compile(
+    r"(?<![а-я])(?:плат[её]ж\w*|платить|плачу|погас\w*|погаш\w*|закр\w*|досрочн\w*|график\w*|долг\w*|остал\w*|внести|взнос\w*|выплат\w*|процент\w*|плацеж\w*|плаціць|плациць|пагас\w*|"
+    r"закры\w*|датэрмінов\w*)\s+(?:\S+\s+){0,6}?(?:кредит|крэдыт|займ|заем)|"
+    r"(?:кредит|крэдыт|займ|заем)\w*\s+(?:\S+\s+){0,8}?(?:плат[её]ж\w*|платить|погас\w*|погаш\w*|закр\w*|досрочн\w*|раньше|график\w*|остал\w*|внести|взнос\w*|выплат\w*|плацеж\w*|пагас\w*)|"
+    r"(?:у\s+меня|мой|моего|моему|моим|мае|мой)\s+(?:\S+\s+){0,2}?(?:кредит|крэдыт|займ|заем)|(?:next|loan)\s+payment|pay\s+off\s+(?:my\s+)?loan|close\s+(?:my\s+)?loan"
+)
+
+
 # --- подключение к ходу ----------------------------------------------------------------------------------------------
 async def attach(orch: Orchestrator, gw: JournaledGateway, inner: Any, bank: str | None) -> None:
     """Узнать возможности банка и назвать его своим именем. Банк не ответил — ход идёт как обычно."""
@@ -96,6 +105,11 @@ def known(run: Run) -> None:
     low = english.low_of(run.message)
     if not (OVERDRAFT_RE.search(low) or OVERDRAFT_ASK_RE.search(low)) or PAY_WORDS_RE.search(low):
         return
+    if {"change_overdraft", "create_credit_request"} <= run.allowed_drafts and "change_overdraft" in absent_ops(run):
+        # «нужен овердрафт, какие условия?» там, где его подключают по заявке: условия заявки полезнее, чем «нет»
+        run.allowed_drafts = {"create_credit_request"}
+        run.resume_call = ToolCall(id=f"code_{run.turn}", name="create_credit_request", arguments={"kind": "overdraft"})
+        return
     if "change_overdraft" in run.allowed_drafts:
         # «подними овердрафт до 5 000» — лимит счёта, а не платёж на 5 000 и не лимит карты
         run.allowed_drafts = {"change_overdraft"}
@@ -105,7 +119,7 @@ def known(run: Run) -> None:
         if not said and OVERDRAFT_OFF_RE.search(low):
             args = {"off": True}
         run.resume_call = ToolCall(id=f"code_{run.turn}", name="change_overdraft", arguments=args)
-    elif OVERDRAFT_ASK_RE.search(low) and not run.allowed_drafts:
+    elif OVERDRAFT_ASK_RE.search(low) and not run.allowed_drafts and run.resume_call is None:  # стоимость за срок уже считают
         run.resume_call = ToolCall(id=f"code_{run.turn}", name="get_overdraft", arguments={})
         run.code_only = True
 
@@ -161,9 +175,16 @@ def _say(orch: Orchestrator, run: Run, missing: list[BankFeature]) -> None:
     )
     note = first.note if first.note and not re.search(r"\d", first.note) else ""
     offers = [f for f in (caps.feature(key) for key in first.instead) if f is not None and f.available and f.offer]
+    own_loan = first.key == "credits" and bool(OWN_LOAN_RE.search(english.low_of(run.message)))
+    if own_loan:
+        # «когда платёж по кредиту?»: сначала ответ на вопрос, потом — что здесь есть вместо
+        note = texts.t("bank_caps.own_loan")
     run.summary_lines = [f"{head} {note}".strip()]
     if offers:
-        run.summary_lines.append(texts.t("bank_caps.offers", items=", ".join(f.offer for f in offers)))
+        line = texts.t("bank_caps.offers", items=", ".join(f.offer for f in offers))
+        if first.key == "overdraft" and any(f.key == "credit_request" for f in offers):
+            line = f"{line} {texts.t('bank_caps.overdraft_next')}"
+        run.summary_lines.append(line)
         run.layout = ResponseView(
             items=[
                 ViewItem(
@@ -229,9 +250,11 @@ OWN_OBJECT_RE = re.compile(
 async def _about_absent(run: Run, absent: dict[str, BankFeature], drafts: set[str]) -> set[str]:
     """«Закинуть бабки на депозит», «нужен кредит, закиньте 5 000 на счёт», «хочу закрыть его досрочно одним платежом»: речь
     только о том, чего в банке нет, получатель не назван — глагол платежа тут про сам продукт."""
-    if not drafts & set(absent) or drafts - set(absent) - {"create_payment_draft", "create_own_transfer", "schedule_payment"}:
+    if drafts - set(absent) - {"create_payment_draft", "create_own_transfer", "schedule_payment"}:
         return set()
     low = english.low_of(run.message)
+    if not drafts & set(absent) and (intent.user_amounts(run.message) or intent.STRICT_PAY_RE.search(low)):
+        return set()  # «ці выплачаны мой чарговы платёж па крэдыце» платежом не просят; «заплати 100 по кредиту» — просят
     topics = {key for key, rx in TOPICS.items() if re.search(rx, low)}
     if len(topics) != 1 or not any(f.key in topics for f in absent.values()) or intent.NEW_IBAN_RE.search(run.message.upper()):
         return set()
@@ -255,7 +278,7 @@ def _topic_ops(run: Run, absent: dict[str, BankFeature]) -> set[str]:
     речь только об этом. Два дела в реплике сюда не попадают."""
     if intent.several_asks(run.raw_message or run.message):
         return set()
-    low = intent.spoken(run.message)
+    low = english.low_of(run.message)
     topics = {key for key, rx in TOPICS.items() if re.search(rx, low)}
     return {name for name, f in absent.items() if f.key in topics}
 

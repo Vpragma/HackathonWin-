@@ -64,6 +64,8 @@ export interface Header {
   product_name: string;
   bank_name: string;
   now: string;
+  /** Это сайт по ссылке: гости бывают только на нём. */
+  public?: boolean;
 }
 
 export interface Period {
@@ -151,7 +153,7 @@ export interface Turn extends TurnRow {
   calls_to_model: number;
   calls_to_bank: number;
   seen_by_model: SeenByModel[];
-  documents: { id: string; number: string; signed_at: string | null }[];
+  documents: { id: string; number: string; signed_at: string | null; status?: string; status_text?: string; status_at?: string | null }[];
   neighbours: { trace_id: string; question: string; at: string }[];
   can_reveal: boolean;
 }
@@ -184,6 +186,8 @@ export interface HandoffFull extends Handoff {
     rating?: { value: "good" | "bad"; comment: string };
   }[];
   mine?: boolean;
+  /** Что помощник подготовил в этом разговоре и что с этим сейчас — по ответу банка. */
+  documents?: { number: string; status?: string; status_text?: string; status_at?: string | null }[];
 }
 
 export interface Rating {

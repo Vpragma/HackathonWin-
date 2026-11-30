@@ -127,6 +127,11 @@ export function SummaryText({
 
   const tail: Part[][] = narrow ? (rest ?? []).map((line) => [{ text: line }]) : [];
   if (tail.length) cut = true;
+  const list = narrow && !lead ? firstRows([...whole, ...tail]) : null;
+  if (list) {
+    shown = list.lines;
+    cut = list.cut;
+  }
 
   const blocksOf = (list: Part[][]) => {
   const blocks: { list: boolean; lines: Part[][] }[] = [];
@@ -243,6 +248,22 @@ export function opening(lines: Part[][]): { lines: Part[][]; cut: boolean } {
     return { lines: [[{ text: taken.trim() }]], cut: taken.trim().length < text.trim().length || lines.length > 1 };
   }
   return { lines: out, cut: out.length < lines.length };
+}
+
+/** Сколько строк списка видно на телефоне сразу. */
+const FIRST_ROWS = 3;
+
+/**
+ * Список на телефоне: слова над ним и первые три строки, остальное — по «Показать все». Человек спросил, что оплатить, а на
+ * первом экране не было ни одного счёта — итог и кнопка (круг 3 проверяющих, А32). Не список — null.
+ */
+export function firstRows(lines: Part[][]): { lines: Part[][]; cut: boolean } | null {
+  const row = (line: Part[]) => !line[0].fact_id && ITEM.test(line[0].text ?? "");
+  const from = lines.findIndex(row);
+  let to = from;
+  while (to >= 0 && to < lines.length && to - from < FIRST_ROWS && row(lines[to])) to += 1;
+  if (from < 0 || to - from < 2) return null;
+  return { lines: lines.slice(0, to), cut: to < lines.length };
 }
 
 /** Конец фразы: точка, «!» или «?» перед пробелом и заглавной — но не точка инициала («С. М.»). */

@@ -192,7 +192,7 @@ def test_files_are_created_once_and_removed(tmp_path: Path) -> None:
 def test_generated_code_passes_the_linter(tmp_path: Path) -> None:
     import subprocess
 
-    for name in ("demo_b", "sandbox"):
+    for name in ("demo_b", "sandbox", "kopecks"):
         generated(name)
         path = na.hw.cache_dir("tmp", "generated_gateway") / f"bank_{name}.py"
         args = ["ruff", "check", "--no-force-exclude", "--config", str(ROOT / "pyproject.toml"), str(path)]

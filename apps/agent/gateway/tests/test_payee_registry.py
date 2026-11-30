@@ -68,6 +68,28 @@ async def test_silent_registry_is_not_a_clean_result() -> None:
         await HttpPayeeRegistry("http://registry.test", transport=httpx.MockTransport(refused)).check("991000016")
 
 
+async def test_silent_registry_does_not_slow_every_payment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Реестры спрашивают в каждом платеже: молчащий сервис ждём один раз, потом четверть минуты не спрашиваем."""
+    from apps.agent.gateway import payee_registry
+
+    now, calls = [100.0], []
+    monkeypatch.setattr(payee_registry.time, "monotonic", lambda: now[0])
+
+    def refused(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        raise httpx.ConnectError("нет связи", request=request)
+
+    registry = HttpPayeeRegistry("http://registry.test", transport=httpx.MockTransport(refused))
+    for _ in range(3):
+        with pytest.raises(RegistryUnavailable):
+            await registry.check("991000016")
+    assert len(calls) == 1
+    now[0] += payee_registry.DOWN_PAUSE_S + 1
+    with pytest.raises(RegistryUnavailable):
+        await registry.check("991000016")
+    assert len(calls) == 2
+
+
 def test_level_rules() -> None:
     now = FixedClock(NOW).now()
 

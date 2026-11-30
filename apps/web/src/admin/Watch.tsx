@@ -287,6 +287,13 @@ function StepRow({ step }: { step: Step }) {
   );
 }
 
+/** Что с документом сейчас — словами банка. Банк не ответил — так и сказано: «ждёт подписи» об отменённом не пишем. */
+export function docState(d: { status?: string; status_text?: string; status_at?: string | null }): string {
+  if (!d.status) return at("journal.document_unknown");
+  if (d.status === "DRAFT" || d.status === "AWAITING_SIGNATURE") return at("journal.document_waiting");
+  return [d.status_text || d.status, d.status_at ? when(d.status_at) : ""].filter(Boolean).join(", ");
+}
+
 function TurnView({ id, back }: { id: string; back: () => void }) {
   const desk = useDesk();
   const state = useLoad(() => desk.api.turn(id), [id]);
@@ -313,7 +320,7 @@ function TurnView({ id, back }: { id: string; back: () => void }) {
         <p className="adm-quote">{shown ? shown.answer : <Masked text={data.answer || "—"} />}</p>
         {data.documents.map((d) => (
           <p key={d.number}>
-            <b>{at("journal.document", { number: d.number })}</b> — {d.signed_at ? at("journal.document_signed", { name: clientName(data), at: when(d.signed_at) }) : at("journal.document_waiting")}
+            <b>{at("journal.document", { number: d.number })}</b> — {d.signed_at && (!d.status || d.status !== "CANCELLED") ? at("journal.document_signed", { name: clientName(data), at: when(d.signed_at) }) : docState(d)}
           </p>
         ))}
         <p className="adm-muted">{at("journal.calls", { model: data.calls_to_model, bank: data.calls_to_bank, usd: data.usd.replace(".", ",") })}</p>
@@ -586,6 +593,11 @@ function HandoffView({ id, siblings, onChange }: { id: string; siblings: Handoff
       ) : null}
       <h3 className="adm-sub">{at("queue.summary")}</h3>
       <p className="adm-brief">{data.summary}</p>
+      {data.documents?.map((d) => (
+        <p key={d.number}>
+          <b>{at("journal.document", { number: d.number })}</b> — {docState(d)}
+        </p>
+      ))}
       <div className="adm-row adm-row--apart">
         <h3 className="adm-sub">{at("queue.talk")}</h3>
         {data.talk?.length ? (

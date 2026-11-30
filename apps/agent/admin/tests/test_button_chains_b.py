@@ -14,7 +14,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from apps.agent.admin.tests.test_button_chains import Talk, number
+from apps.agent.admin.tests.test_button_chains import Talk, in_the_queue, number
 from apps.agent.app import create_app as create_agent
 from apps.common.clock import FixedClock
 from apps.common.settings import load_settings
@@ -60,7 +60,7 @@ def site(tmp_path_factory):
 CODE = "Заплати ЗооНовации 120 за членский билет"  # код из слов не понять: банк требует его выбрать
 KINDS = [
     (CODE, "o1", "confirmation_required"), (CODE, "o5", "confirmation_required"),
-    ("заплати 300", "o1", "confirmation_required"), ("заплати 300", "other", "clarification"),
+    ("заплати 300 за ремонт", "o1", "confirmation_required"), ("заплати 300", "o1", "clarification"), ("заплати 300", "other", "clarification"),
     ("заплати Лапа-Фарм 100", "o1", "confirmation_required"), ("заплати Лапа-Фарм 100", "other", "clarification"),
     ("заплати лапа-фарм 100000 за лекарства", "reduce_amount", "confirmation_required"),
     ("заплати лапа-фарм 100000 за лекарства", "other_account", "answer"), ("заплати лапа-фарм 100000 за лекарства", "cancel", "answer"),
@@ -71,7 +71,7 @@ KINDS = [
     ("отмени документ № 999999", "show_all", "clarification"), ("статус платежа 156", "show_all", "clarification"),
     ("Покажи реквизиты Ромашки", "show_all", "clarification"), ("заплати иванову 200 за ремонт", "show_all", "clarification"),
     ("заплати иванову 200 за ремонт", "rephrase", "answer"),
-    ("отмени платёж № 26110011", "new_payment", "answer"), ("отмени платёж № 26110011", "operator", "confirmation_required"),
+    ("отмени платёж № 26110011", "new_payment", "answer"), ("отмени платёж № 26110011", "operator", "answer"),
     ("закинь налог в имнс", "o1", "confirmation_required"), ("отправь 100 руб в фсзн", "o2", "confirmation_required"),
     ("Сколько я потратил в последнем месяце?", "o2", "answer"), ("перейди на пакет подешевле", "o1", "confirmation_required"),
     ("повтори платёж", "o1", "confirmation_required"), ("удали черновик", "o1", "answer"),
@@ -87,6 +87,8 @@ def test_every_kind_of_button_in_bank_b(site, case, stream):
     done = talk.press(what)
     assert done["kind"] == kind, (done["summary"], done["error"])
     assert bool(done["pending_actions"]) is (kind == "confirmation_required")
+    if what == "operator":
+        in_the_queue(talk, done)
 
 
 @STREAM
@@ -166,8 +168,9 @@ def test_offered_sum_passes_every_limit(site, said):
     talk = site.talk()
     talk.send(said)
     label = next(o["label"] for o in talk.buttons() if o["id"] == "reduce_amount").replace("\xa0", " ")
-    assert label == "Заплатить 3 000,00 BYN"
-    assert str(site.document(talk.press("reduce_amount")).amount) == "3000.00"
+    assert label == "Подготовить платёж на 3 000,00 BYN"
+    doc = site.document(talk.press("reduce_amount"))
+    assert str(doc.amount) == "3000.00" and doc.payee_name == "ООО «Лапа-Фарм»" and "лекарства" in doc.purpose
 
 
 def test_offered_sum_counts_what_is_already_spent_today(site):
@@ -178,7 +181,21 @@ def test_offered_sum_counts_what_is_already_spent_today(site):
         doc.status, doc.signed_at, doc.executed_at = "EXECUTED", site.core.now(), site.core.now()
     failed = talk.send("заплати лапа-фарм 2000 за лекарства")
     label = next((o["label"] for o in talk.buttons() if o["id"] == "reduce_amount"), "").replace("\xa0", " ")
-    assert failed["kind"] == "error" and label == "Заплатить 1 100,00 BYN", (failed["summary"], failed["error"])
+    assert failed["kind"] == "error" and label == "Подготовить платёж на 1 100,00 BYN", (failed["summary"], failed["error"])
+    assert "выйдет 6 900,00 BYN" in failed["error"]["why"].replace("\xa0", " ")  # вместе с тем, что уже списано сегодня
+    assert str(site.document(talk.press("reduce_amount")).amount) == "1100.00"
+
+
+@pytest.mark.parametrize("who", ["лапа-фарм", "гурко павлу", "нить-связи", "теплодому", "пчёлке"])
+@pytest.mark.parametrize("amount", [3000.01, 5000, 9412.30, 50000])
+def test_bank_takes_every_offered_sum(site, who, amount):
+    """Что бы ни мешало — деньги, предел платежа или дня, — предложенную сумму банк принимает с первого нажатия."""
+    talk = site.talk()
+    failed = talk.send(f"заплати {who} {amount} за услуги".replace(".", ","))
+    assert failed["kind"] == "error", failed["summary"]
+    option = next(o for o in talk.buttons() if o["id"] == "reduce_amount")
+    doc = site.document(talk.press("reduce_amount"))
+    assert f"{doc.amount:.2f}" == option["payload"]["amount"] and doc.status == "DRAFT"
 
 
 # --- овердрафт -----------------------------------------------------------------------------------------------------------

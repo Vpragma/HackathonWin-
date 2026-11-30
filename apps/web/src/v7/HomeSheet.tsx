@@ -14,6 +14,7 @@ import { overdraftLimit } from "../bankCaps";
 import { formatDate } from "../format/date";
 import { formatMoney } from "../format/money";
 import { OWN_MOVES } from "../sign/DocDetails";
+import { mainMoney } from "../sign/money";
 import { t, tList } from "../texts";
 import { splitLegal } from "../v4/PaymentsScreen";
 import type { Due } from "../v4/due";
@@ -56,7 +57,7 @@ export function HomeSheet({ accounts, waiting, due, today, onAsk, onDraft }: Pro
       ) : first ? (
         <Paper className="ph__lead" data-enter="true">
           <PaperHead as="h2" title={docTitle(first)} date={formatDate(first.created_at)} />
-          <PaperAmount className="ph__amount" amount={first.total_debit ?? first.amount ?? "0"} currency={first.currency ?? "BYN"} />
+          <PaperAmount className="ph__amount" amount={mainMoney(first)?.amount ?? "0"} currency={first.currency ?? "BYN"} />
           <PaperCells>
             {first.payee?.name && !OWN_MOVES.has(first.type ?? "") ? (
               <PaperCell label={t("v7.home.payee")} size="name">
@@ -95,7 +96,7 @@ const printedBy = (doc: Document) => (doc.created_via && doc.created_via !== "ag
 const signTo = (doc: Document) => `/sign?doc=${encodeURIComponent(doc.id)}`;
 // перевод себе, обмен, депозит: получатель — сам человек, поэтому называем дело, а не его имя
 const payeeOf = (doc: Document) => (OWN_MOVES.has(doc.type ?? "") ? orderName(doc) : doc.payee?.name ? splitLegal(doc.payee.name).short : t("v4.document"));
-const sumOf = (doc: Document) => formatMoney(doc.total_debit ?? doc.amount ?? "0", doc.currency ?? "BYN");
+const sumOf = (doc: Document) => formatMoney(mainMoney(doc)?.amount ?? "0", doc.currency ?? "BYN");
 const balanceTitle = (a?: AccountWithBalance) => (a?.balance && overdraftLimit(a.balance) ? t("bankb.account.with_overdraft") : t("v6.home.balance"));
 
 /** Тихие строки на столе: сколько на счёте (вход в банк), траты месяца, счёт по фото. */

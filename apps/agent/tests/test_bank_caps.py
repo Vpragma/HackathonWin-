@@ -375,7 +375,7 @@ def test_prompt_is_not_touched_when_the_talk_is_about_other_things(stand: Stand)
 def test_broken_model_cannot_call_what_the_bank_has_not(stand: Stand, call: ToolCall) -> None:
     before = stand.documents("b")
     stand.spy.script = [call]
-    r = stand.say("b", "Покажи последние операции")
+    r = stand.say("b", "глянь, что там было по операциям")  # фраза, на которую отвечает модель: код её сам не разбирает
     assert r.body["pending_actions"] == [] and stand.documents("b") == before
     assert "В Банке Брама" in r.text and " нет." in r.text
     assert not [s for s in r.body["steps"] if s["operation"] == call.name]

@@ -71,7 +71,8 @@ def test_turn_says_which_document_and_who_signed_it(svc, analyst):
     resp = svc.chat(PAY)
     doc = resp["pending_action"]
     before = analyst.get(f"/turns/{resp['trace_id']}")["documents"]
-    assert before == [{"id": doc["document_id"], "number": doc["document_number"], "signed_at": None}]
+    unknown = {"status": "", "status_text": "", "status_at": None}  # служебной точки банка в этом запуске нет
+    assert before == [{"id": doc["document_id"], "number": doc["document_number"], "signed_at": None, **unknown}]
     sign(svc, doc)
     (after,) = analyst.get(f"/turns/{resp['trace_id']}")["documents"]
     assert after["number"] == doc["document_number"] and after["signed_at"].startswith("2026-11-25T10:")
@@ -100,6 +101,90 @@ def test_not_understood_is_not_counted_as_understood(svc, analyst):
     svc.chat("фывапролдж")
     svc.chat("абракадабра")
     assert analyst.get("/overview")["today"]["understood_pct"] == 50.0
+
+
+def test_said_not_understood_and_thumb_down_are_not_understood(svc, analyst):
+    """Круг 3 проверяющих, А33: «понято 98,2 %» при десятках непонятых. «Не понял ответ.» вопросом и «пальцем вниз» — не понял."""
+    asked = svc.chat("Заплати 45 рублей")
+    assert asked["kind"] == "clarification"
+    share = lambda: analyst.get("/overview")["today"]["understood_pct"]  # noqa: E731
+    assert share() == 100.0  # вопрос по делу — понял
+    again = svc.chat("ыыы", session_id=asked["session_id"])
+    assert again["kind"] == "clarification" and again["summary"].startswith("Не понял"), again["summary"]
+    assert share() == 50.0
+    money = svc.chat("Сколько у меня денег?")
+    assert share() == 66.7
+
+    def rate(value: str) -> None:
+        head = svc.auth(svc.main.access_token)
+        assert svc.client.post(f"/v1/chat/turns/{money['trace_id']}/rating", json={"value": value}, headers=head).status_code == 200
+
+    rate("bad")
+    assert share() == 33.3
+    rate("good")  # передумал: считается последняя оценка
+    assert share() == 66.7
+
+
+@pytest.mark.parametrize(("kind", "text", "failed"), [
+    ("clarification", "Не понял ответ. Кому платим?", True),
+    ("answer", "Я спросил дважды и всё равно не могу продолжить, поэтому останавливаюсь.", True),
+    ("answer", "Не понял вас.", True),
+    ("clarification", "Кому платим?", False),
+    ("answer", "Не хватает 10,00 BYN.", False),
+    ("answer", "На счёте 10,00 BYN. Не понял, за какой период, — взял месяц.", False),
+    ("confirmation_required", "Не понял назначение, взял прежнее.", False),
+])  # fmt: skip
+def test_what_counts_as_not_understood(kind, text, failed):
+    from apps.agent.admin.outcome import not_understood
+
+    assert not_understood(kind, text) is failed
+
+
+# --- что с документом сейчас (А33) -----------------------------------------------------------------------------------------
+class FakeBank:
+    """Служебная точка банка: состояние документов; `silent` — не отвечает."""
+
+    def __init__(self, svc) -> None:
+        self.svc, self.silent, self.asked = svc, False, []
+
+    async def documents(self, ids):
+        from apps.agent.admin.bank import BankServiceError
+
+        self.asked.append(list(ids))
+        if self.silent:
+            raise BankServiceError("503")
+        docs = self.svc.bank.clients["cl_main"].documents
+        return [{"id": i, "number": docs[i].number, "status": docs[i].status.value, "at": "2026-11-25T10:05:00+03:00"} for i in ids if i in docs]
+
+
+def test_console_says_what_became_of_the_document(svc, analyst):
+    """«ждёт подписи» стояло и у отменённого документа: состояние — по ответу банка, а не по журналу помощника."""
+    bank = svc.app.state.admin.bank = FakeBank(svc)
+    resp = svc.chat(PAY)
+    (doc,) = analyst.get(f"/turns/{resp['trace_id']}")["documents"]
+    assert doc["status"] == "DRAFT" and doc["status_text"] == "черновик"
+    svc.chat(f"Отмени черновик № {doc['number']}", session_id=resp["session_id"])
+    (doc,) = analyst.get(f"/turns/{resp['trace_id']}")["documents"]
+    assert doc["status"] == "CANCELLED" and doc["status_text"] == "отменён"
+    bank.silent = True
+    (doc,) = analyst.get(f"/turns/{resp['trace_id']}")["documents"]
+    assert doc["status"] == "" and doc["status_text"] == ""  # не знаем — не выдумываем
+
+
+def test_operator_sees_documents_of_the_talk_with_their_state(svc):
+    svc.app.state.admin.bank = FakeBank(svc)
+    operator = Desk(svc, "st_operator")
+    resp = svc.chat(PAY)
+    svc.chat("позови сотрудника банка", session_id=resp["session_id"])
+    item = operator.get("/handoffs")["items"][0]
+    assert "Подготовленные документы" not in item["summary"]  # изложение пишется раз, а документ меняется
+    path = f"/handoffs/{item['id']}"
+    (doc,) = operator.get(path)["documents"]
+    assert doc["status"] == "DRAFT" and doc["number"] == resp["pending_action"]["document_number"] and "id" not in doc
+    number = doc["number"]
+    other = svc.chat(f"Отмени черновик № {number}")  # отменил в другом разговоре
+    assert "отменён" in other["summary"]
+    assert operator.get(path)["documents"][0]["status_text"] == "отменён"
 
 
 def test_turn_that_called_a_human_says_why_by_steps(svc, analyst):

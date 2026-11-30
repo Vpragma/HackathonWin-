@@ -159,6 +159,7 @@
     "document": "Документ № {number}",
     "document_signed": "подписал клиент {name}, {at}",
     "document_waiting": "ждёт подписи клиента",
+    "document_unknown": "что с ним сейчас, банк не ответил",
     "dialog": "Весь разговор",
     "actors": {
       "user": "Клиент",

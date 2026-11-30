@@ -15,7 +15,7 @@ import { useSaid } from "./replyTo";
 type View = NonNullable<AgentResponse["view"]>;
 
 const CATEGORY_KEYS = new Set(["groceries", "cafe", "fuel", "transport", "travel", "telecom", "rent", "suppliers", "ads", "taxes", "salary", "fees", "cash", "credit", "other", "none"]);
-const SCREENS = new Set(["/analytics", "/statement", "/cards", "/loans"]);
+const SCREENS = new Set(["/analytics", "/statement", "/cards", "/loans", "/sign"]);
 
 const withUnit = (f: Fact) => `${f.value}${f.unit ? ` ${f.unit}` : ""}`;
 

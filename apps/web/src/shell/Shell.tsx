@@ -7,6 +7,7 @@ import { awaitingHuman } from "../components/BankRail";
 import { docTitle } from "../components/docTitle";
 import { formatMoney } from "../format/money";
 import { OWN_MOVES } from "../sign/DocDetails";
+import { mainMoney } from "../sign/money";
 import { splitLegal } from "../v4/PaymentsScreen";
 import { sectionsOf } from "../bankb/look";
 import { useBankCaps } from "../bankb/useBankCaps";
@@ -281,7 +282,7 @@ export function Shell() {
                         <span className="p7-paperlink__leaf" aria-hidden="true" />
                         <span>
                           <b>{d.payee?.name && !OWN_MOVES.has(d.type ?? "") ? <BankText value={splitLegal(d.payee.name).short} /> : docTitle(d)}</b>
-                          <small className="num">{[`№\u00a0${d.number}`, d.amount ? formatMoney(d.total_debit ?? d.amount, d.currency ?? "BYN") : ""].filter(Boolean).join(" · ")}</small>
+                          <small className="num">{[`№\u00a0${d.number}`, mainMoney(d) ? formatMoney(mainMoney(d)!.amount, d.currency ?? "BYN") : ""].filter(Boolean).join(" · ")}</small>
                         </span>
                       </Link>
                     </li>

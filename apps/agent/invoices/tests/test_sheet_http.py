@@ -124,6 +124,17 @@ def xlsx(rows: list[list], extra: dict[str, bytes] | None = None) -> bytes:
     return out.getvalue()
 
 
+def test_payees_of_the_sheet_are_checked_by_registries(room: Room) -> None:
+    """Реестры — в каждом платеже, и в пакете из файла: запись о получателе видна в ответе и в проверках (круг 2, Б-2)."""
+    a = room.send(HEAD + "ИП Савицкий Олег Петрович;;;163,70;Доставка мебели\n" + GOOD, "Оплати по этой ведомости")
+    assert a["kind"] == "confirmation_required", a["summary"]
+    [found] = [c for c in a["checks"] if c["code"] == "payee_registry"]
+    assert found["result"] == "failed" and "Савицкий" in found["text"] and "исключении" in found["text"]
+    assert "Савицкий" in a["summary"]
+    [fraud] = [c for c in a["checks"] if c["code"] == "fraud_risk"]
+    assert "не нашли" not in fraud["text"]
+
+
 # --- пакет готов, деньги на месте -------------------------------------------------------------------------------------
 @pytest.mark.parametrize(
     "words",

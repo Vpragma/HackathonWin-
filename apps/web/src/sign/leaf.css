@@ -441,6 +441,9 @@
 .signq .held4__title { margin: 0 0 8px; font: 500 var(--p7-15) / 1.3 var(--font-sans); color: var(--p7-on2); }
 .signq .hold-mark { padding: 0; margin: 0; background: none; border: 0; font: inherit; font-weight: 600; color: var(--p7-red); }
 .signq .count-badge { border-radius: 2px; }
+/* «Если подписать все: на счёте останется …» — строкой над стопкой */
+.signq > .empty4__sub { margin: 0; padding: 0 8px; max-width: none; font: 400 var(--p7-15) / 1.4 var(--font-sans); color: var(--p7-on2); text-align: left; }
+.signq > .empty4__sub[data-tone="warn"] { font-weight: 600; color: var(--p7-on); }
 .signq .page4__card > .button { margin-top: 12px; border-radius: 2px; }
 @media (min-width: 1024px) {
   /* края и поле помощника — как на главной и в разделах: лист слева, стопка и поле на полях справа */
@@ -448,6 +451,7 @@
   .app4 .signq.page4 { display: grid; width: 100%; grid-template-columns: minmax(0, var(--d7-a)) minmax(var(--d7-b0), var(--d7-b)); grid-template-rows: auto auto 1fr; gap: 16px var(--d7-gap); justify-content: center; align-items: start; max-width: none; margin: 0; padding: var(--d7-top) var(--d7-r) calc(var(--d7-bottom) + 98px) var(--d7-l); box-sizing: border-box; }
   .signq > .page4__head { grid-column: 1 / -1; }
   .signq > .page4__card { grid-column: 1; grid-row: 2 / span 3; }
+  .signq > .empty4__sub { grid-column: 2; padding: 0; }
   .signq > .rows4,
   .signq > .held4 { grid-column: 2; }
   .signq > .empty4 { grid-column: 1; }

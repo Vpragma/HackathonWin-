@@ -2036,14 +2036,15 @@ def gap_line(text: str) -> str:
 def error_code(plan: Plan) -> str:
     codes = "".join(f"        {lit(k)}: {lit(v)},\n" for k, v in plan.codes.items())
     pairs = {k: v for k, v in plan.pairs.items() if k != v and "." not in v}
-    fields = "".join(f"        {lit(k)}: {lit(v)},\n" for k, v in sorted(pairs.items()))
     e = plan.error
     minor = [k for k in e.get("minor", "").split(",") if k]
     detail = {"available": "available", "required": "required", "fee": "fee", "limit": "limit", "used": "used",
               "shortfall": "shortfall", "remaining": "remaining"}  # fmt: skip
     for k in minor:  # «availableKop» → «available»: теми именами, по которым помощник объясняет отказ
         word = "_".join(w for w in tokens(k) if w not in UNITS)
-        fields += f"        {lit(k)}: {lit(detail[word])},\n" if word in detail else ""
+        if word in detail:
+            pairs[k] = detail[word]
+    fields = "".join(f"        {lit(k)}: {lit(v)},\n" for k, v in sorted(pairs.items()))
     return (
         "# Тело ошибки банка: где код, текст, поле и подробности; коды и имена полей — в наши.\n"
         f"ERRORS = ErrorMap(\n    root={lit(e['root'])},\n    code={lit(e['code'])},\n    text={lit(e['text'])},\n"

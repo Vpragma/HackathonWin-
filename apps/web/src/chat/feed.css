@@ -484,13 +484,17 @@
   .app4:has(.code-entry) .conv > .turn:not(:has(.code-entry)),
   .app4 .turn:has(.code-entry) > .turn__ask,
   .app4 .turn:has(.code-entry) .turn__who,
-  .app4 .turn:has(.code-entry) .turn__body > :not(.past),
+  .app4 .turn:has(.code-entry) .turn__body > :not(.past, .papers),
+  .app4 .turn:has(.code-entry) .papers > .past:not(:has(.code-entry)),
   .app4 .turn:has(.code-entry) .past__row,
   .app4 .turn:has(.code-entry) .replies { display: none; }
   .app4 .turn:has(.code-entry) .turn__body > .past { display: block; }
   .app4 .assistant__scroll .turn:has(.code-entry) { padding: 0; border: 0; }
   .app4 .turn:has(.code-entry) .turn__reply { margin: 0; }
 }
+
+/* несколько документов в одном ответе: листы один под другим */
+.app4 .turn .papers { display: grid; gap: 16px; min-width: 0; }
 
 /* ---------- компьютер: слова на полях справа, лист слева ---------- */
 @media (min-width: 1024px) {
@@ -532,7 +536,8 @@
   .app4 .turn[data-sheet] :is(.turn__reply, .turn__body, .answer) { display: contents; }
   .app4 .turn[data-sheet] > * ,
   .app4 .turn[data-sheet] :is(.turn__who, .answer__summary, .turn__foot, .assumptions, .why-details, .fact-source, .answer__sources, .route, .refusal, .checks) { grid-column: 2; }
-  .app4 .turn[data-sheet] :is(.past, .read, .money-view, .clarification, .error-block) { grid-column: 1; grid-row: 1 / -1; min-width: 0; }
+  .app4 .turn[data-sheet] :is(.papers, .past, .read, .money-view, .clarification, .error-block) { grid-column: 1; grid-row: 1 / -1; min-width: 0; }
+  .app4 .turn[data-sheet] .papers > .past { grid-column: auto; grid-row: auto; }
   .app4 .turn[data-sheet] .turn__who { margin-top: 18px; }
   /* слова без листа стоят в первом столбце на той же сетке: лента не скачет */
   .app4 .turn.p7-turn:not([data-sheet]) {

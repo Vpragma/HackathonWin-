@@ -270,6 +270,10 @@ def _describe(ctx: OpContext, doc: Document, ev: str | None, result: OpResult) -
         result.summary_lines = [texts.t(key, doc_number=doc.number, status=label_of(doc), **words)]
         if hint:
             result.summary_lines.append(hint)
+        if doc.status in EDITABLE_STATUSES:
+            # подсказка зовёт «в карточку» — вот она: в ответе о статусе карточки нет (круг 3 проверяющих, А37)
+            label = texts.t("summary.open_card", doc_number=doc.number)
+            result.view = ResponseView(link_url=f"/sign?doc={doc.id}", link_label=label)
     result.data_for_model = {"document": doc_row(doc)}
     ctx.session.last_document_id = doc.id
     if doc.type == "request" and str((doc.details or {}).get("kind") or "").startswith("certificate"):
@@ -489,6 +493,9 @@ async def _unsigned_for(ctx: OpContext, query: str) -> tuple[Document, str | Non
 
 async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult:
     target = await cancel_target.resolve(ctx, args)  # что отменить, решают слова человека, а не догадка модели или кода
+    picked = ctx.session.resolved.get("document_id") or ctx.session.resolved.get("document_ids")
+    if ctx.session.ask_cancel and not picked:
+        return cancel_target.offer(ctx, target, args.number)  # вопрос или второе дело: спрашиваем, а не отменяем
     if isinstance(target, OpResult):
         return target
     if target is not None and target.many:
@@ -575,8 +582,18 @@ async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult
     refused = target is not None and target.refused
     result.summary_lines = [texts.t("summary.refused" if refused else "summary.cancelled", doc_number=cancelled.number)]
     result.data_for_model = {"document": doc_row(cancelled)}
+    if cancelled.id in ctx.session.replacing:
+        # прежний документ поправки: новый уже готов, речь дальше о нём
+        result.summary_lines = [texts.t("again.replaced_plain", number=cancelled.number)]
+        ctx.session.gone.append(cancelled.number)
+        return result
     ctx.session.last_document_id = cancelled.id
     ctx.session.cancelled.append(cancelled.id)
+    if target is not None and target.kept:
+        for d in target.kept:
+            cancel_target.note(ctx.facts, d, step=ctx.step_id, event=ev2)
+        rows = "; ".join(cancel_target.row(d) for d in target.kept)
+        result.summary_lines.append(texts.t("clarify.cancel.kept_rows", documents=rows))
     return result
 
 

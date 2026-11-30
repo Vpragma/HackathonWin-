@@ -554,6 +554,7 @@
       "signed_line_plain": "{title}",
       "signed_line_fee": "{title}, плата {amount}",
       "no_debit": "Деньги не списываются",
+      "fee_debit": "Плата",
       "stale": "Банк сейчас не отвечает. Показано последнее состояние на {time} — оно могло измениться.",
       "all_fields": "Все реквизиты",
       "code_in_telegram": "Код отправлен в ваш Telegram."
@@ -601,6 +602,13 @@
       "card": "Карта",
       "plan": "Пакет услуг",
       "card_fee": "Обслуживание",
+      "card_reason": "Причина",
+      "card_actions": {
+        "block": "Блокировка карты",
+        "unblock": "Разблокировка карты",
+        "set_limit": "Новый лимит по карте"
+      },
+      "per_day": "{amount} в день",
       "plan_fee": "Плата за пакет",
       "per_month": "{amount} в месяц",
       "certificate": "Справка",
@@ -632,6 +640,12 @@
       "rule_delete": "Удаление правила — проверок станет меньше",
       "iso_download": "Скачать {standard}",
       "iso_note": "Учебная выгрузка по стандарту {standard}; что из национальных правил учтено — в паспорте платежа."
+    },
+    "card_titles": {
+      "_about": "Действие с картой — делом и картой (круг 3, А13): название документа у банка, в списках и в SMS. {card} — «•• 7302».",
+      "block": "Блокировка карты {card}",
+      "unblock": "Разблокировка карты {card}",
+      "set_limit": "Лимит карты {card}: {limit} в день"
     },
     "request_titles": {
       "_about": "Название заявки в карточке по её виду (details.kind): вместо общего «Заявка».",
@@ -806,7 +820,7 @@
       "_about": "Подставляется в phone.sms_confirm_action вместо {action}. {card} — маска карты от банка, «**** 4821».",
       "block": "блокировка карты {card}",
       "unblock": "разблокировка карты {card}",
-      "set_limit": "новый дневной лимит по карте {card}"
+      "set_limit": "новый дневной лимит {limit} по карте {card}"
     },
     "sms_paid_request": "{bank_name}: код {code} для заявки «{title}», плата {fee}. Никому не сообщайте код, даже сотруднику банка.",
     "telegram_sign": "{bank_name}: код {code}. Подпись: {doc_type} № {doc_number}, {amount}, {recipient}, счёт •• {account_last4}. Отпечаток {fingerprint}. Никому не сообщайте код.",
@@ -816,6 +830,7 @@
     "_about": "Поля PaymentPassport (apps/common/agent_response.py).",
     "title": "Паспорт {doc_gen} № {doc_number}",
     "requested_by": "Кто попросил",
+    "clarified": "Уточнили: {words}",
     "requested_at": "Когда попросил",
     "channel": "Канал",
     "request": "Запрос",

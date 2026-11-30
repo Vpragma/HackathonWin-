@@ -41,14 +41,24 @@ MORE_RE = re.compile(
     r"(?<![а-я])(?:еще|яшчэ|также|тоже|таксама|отдельн\w+|дополнительн\w+|втор(?:ой|ую|ое)|нов(?:ый|ую|ое)|друг(?:ой|ую|ое)|плюс|снова|повтори\w*|паутар\w*|заново|опять|"
     r"(?:столько|стольки|такой|такую|такое|то|тот|ту)\s+же?)(?![а-я])|^(?:ну\s+)?и(?:\s+еще)?\s"
 )
+# замена — только явная поправка: «давай быстрее», «ну», «кинь давай» заменой не бывают (круг 3, Н14) — о них вопрос
 FIX_RE = re.compile(
-    r"^(?:(?:ладно|хорошо|ок|окей|слушай|знаешь|а|да|так|блин)[\s,.!]+)*(?:ну|не|нет|неа|ой|тогда|тады|лучше|давай(?:те)?|хотя|стоп|погоди\w*|подожди\w*|пусть|вместо)(?![а-я])"
+    r"^(?:(?:ладно|хорошо|ок|окей|слушай|знаешь|а|да|так|блин|ну|давай)[\s,.!]+)*(?:не|нет|неа|ой|лучше|хотя|стоп|погоди\w*|подожди\w*|вместо)(?![а-я])"
     r"|(?<![а-я])(?:лучше|вместо|заместо|передумал\w*|поменя(?:й|йте|ть)|измени(?:те|ть)?|исправ(?:ь|ьте|ить)|замени(?:те|ть)?|не\s+\d[\d\s,.]*\S*\s*,?\s+а|все-?\s?таки|только|всего(?:\s+лишь)?)(?![а-я])"
 )
 REPLACE_SAID = re.compile(r"(?<![а-я])(?:замен\w*|вместо|поменя\w*|исправ\w*|(?:перв|стар|прежн|т)\w+\s+(?:отмени\w*|убери\w*|удали\w*|не\s+(?:нуж|над)\w*)|(?:отмени\w*|убери\w*|удали\w*)\s+(?:перв|стар|прежн|т)\w+|только\s+(?:эт|нов)\w+)")
 MORE_SAID = re.compile(r"(?<![а-я])(?:еще|яшчэ|обе|оба|вторую|второй|отдельн\w*|не\s+замен\w*|остав\w*\s+(?:об|перв|стар|прежн)\w*|нуж\w+\s+(?:об|дв)\w*)")
 YES_RE = re.compile(r"^(?:(?:да|ага|угу|так|ок|окей|конечно|давай\w*|верно|нужен|нужно|нужна|надо|подготов\w*|сделай\w*|готовь|хочу|пожалуйста|трэба|еще|один|раз)[\s,.!]*)+$")
 NO_RE = re.compile(r"^(?:(?:нет|не|неа|не-а|не\s+надо|не\s+нужно|не\s+нужен|не\s+трэба|хватит|достаточно|этого|этот|эта|остав\w*|отмена|отбой|передумал\w*|спасибо|случайно|ошиб\w*)[\s,.!]*)+$")
+
+
+ONE_MORE_RE = re.compile(r"(?<![а-я])(?:еще|яшчэ|также|тоже|таксама|отдельн\w+|дополнительн\w+|втор(?:ой|ую|ое)|плюс)(?![а-я])")
+# явная поправка получателя или платежа целиком: «не, …», «стоп, это савицкому», «…, а не стройдреву», «не ему»
+INSTEAD_RE = re.compile(
+    r"^(?:(?:ладно|слушай|блин|ну|а|да)[\s,.!]+)*(?:не|нет|неа|ой|стоп|погоди\w*|подожди\w*|ошиб\w*|перепутал\w*)(?![а-я])|(?<![а-я])а\s+не\s+[а-я]{3,}|(?<![а-я])не\s+[а-я]{3,}[\s,]+а\s|"
+    r"(?<![а-я])не\s+(?:ему|ей|им|тому|той|туда)(?![а-я])|(?<![а-я])(?:вместо|перепутал\w*|ошиб(?:ся|лась)|не\s+тому|не\s+туда)(?![а-я])"
+)
+THANKS_RE = re.compile(r"^(?:нет|не|неа)[\s,.!]+(?:спасибо|все\s+(?:верно|так|правильно|хорошо)|дзякуй|норм\w*|окей|ок)(?![а-я])")
 
 
 @dataclass
@@ -129,6 +139,23 @@ class Guard:
                 run.replaced = doc
                 return
             raise AskAgain(doc, exact)
+        if name == "create_payment_draft":
+            run.replaced = await self._corrected(words, draft, gw)
+
+    async def _corrected(self, words: str, draft: Any, gw: JournaledGateway) -> Document | None:
+        """«не, аренду гурко павлу повтори», «50 это савицкому, а не стройдреву» следом за карточкой: новый платёж — вместо
+        прежнего, кто бы его ни готовил — код или модель (круг 3, А5)."""
+        ask = self.run.session.last_ask
+        if ask is None or self.run.turn - ask.turn != 1 or ONE_MORE_RE.search(words) or not INSTEAD_RE.search(words) or THANKS_RE.search(words):
+            return None
+        try:
+            doc = await gw.get_document(ask.document_id)
+        except BankError:
+            return None
+        same_payee = doc.fields is not None and doc.fields.counterparty_id == draft.counterparty_id
+        if doc.status not in EDITABLE_STATUSES or doc.type != "payment_order" or same_payee and doc.amount == draft.amount:
+            return None
+        return doc
 
     def after(self, name: str, draft: Any, doc: Any) -> None:
         made = self.run.session.made
@@ -184,6 +211,7 @@ async def drop_replaced(run: Run, ctx: OpContext, result: OpResult) -> None:
     try:
         await ctx.gw.cancel_draft(doc.id, idempotency_key=ctx.idempotency_key("cancel_document", {"document_id": doc.id}))
         key = "again.replaced"
+        run.dropped.append(doc.id)
     except BankError:
         key = "again.not_replaced"
     ev = ctx.gw.last_event_id
@@ -194,15 +222,6 @@ async def drop_replaced(run: Run, ctx: OpContext, result: OpResult) -> None:
         amount = format_money(doc.amount, doc.currency)
     line = texts.t(key, number=doc.number, amount=amount) if amount else texts.t(f"{key}_plain", number=doc.number)
     result.summary_lines.insert(min(1, len(result.summary_lines)), line)
-
-
-def name_replaced(run: Run, ctx: OpContext, result: OpResult) -> None:
-    """Поправка: прежний документ отменён — и назван в ответе, чтобы человек не искал, куда он делся."""
-    doc, run.old_doc = run.old_doc, None
-    if doc is None or result.document is None or doc.id == result.document.id:
-        return
-    ctx.facts.text(texts.label("doc_number"), doc.number, step=ctx.step_id, event=ctx.gw.last_event_id)
-    result.summary_lines.insert(min(1, len(result.summary_lines)), texts.t("again.replaced_plain", number=doc.number))
 
 
 _LEAD = r"(?:(?:ну|нет|не|а|да|и|лучше|давай(?:те)?|тогда|тады|хотя|ой|ладно|пусть|окей|ок|слушай|пожалуйста|только|всего|просто)[\s,.!]+)*"

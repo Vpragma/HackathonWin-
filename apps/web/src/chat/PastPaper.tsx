@@ -4,6 +4,7 @@ import { Icon } from "../components/Icon";
 import type { AgentResponse } from "../contracts/agent_response";
 import { formatMoney, NBSP } from "../format/money";
 import { OWN_MOVES } from "../sign/DocDetails";
+import { mainMoney } from "../sign/money";
 import { knownDocument } from "../sign/SignatureCard";
 import { t, tAgent } from "../texts";
 
@@ -47,7 +48,7 @@ export function PastPaper({ past, pending, children }: { past: boolean; pending:
               {doc ? ` · ${tAgent(`doc_status.${doc.status}.label`).toLowerCase()}` : ""}
             </span>
           </span>
-          {doc?.amount ? <span className="p7-row__a amount">{formatMoney(doc.total_debit ?? doc.amount, doc.currency ?? "BYN")}</span> : null}
+          {doc && mainMoney(doc) ? <span className="p7-row__a amount">{formatMoney(mainMoney(doc)!.amount, doc.currency ?? "BYN")}</span> : null}
           <Icon name="chevron-down" size={18} className="past__chev" />
         </button>
       ) : null}

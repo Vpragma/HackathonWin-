@@ -10,11 +10,17 @@
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from apps.agent import texts
 from apps.agent.core.references import spoken
+from apps.agent.core.wishes import clauses
+from apps.agent.explain import answer_rules
 from apps.agent.llm.base import ToolCall
+from apps.common.bank import BankError
+from apps.common.money import format_money, q
+from apps.common.operations import RiskClass
 
 if TYPE_CHECKING:
     from apps.agent.core.orchestrator import Orchestrator, Run
@@ -41,6 +47,13 @@ DEBTORS_RE = re.compile(r"(?<![а-я])(?:кто|хто)\s+(?:[^\s.!?]+\s+){0,4}?
 BILLS_RE = re.compile(r"(?<![а-я])(?:какие|сколько|что\s+за)\s+(?:[^\s.!?]+\s+){0,4}?сч[её]т(?:а|ов)\s+(?:[^\s.!?]+\s+){0,4}?(?:оплат\w*|не\s*оплачен\w*|к\s+оплате|висят)")
 
 
+def past(low: str) -> bool:
+    """«Когда последний раз платил взносы»: спрашивают о прошлом платеже, а не о календаре."""
+    from apps.agent.core import last_paid
+
+    return bool(last_paid.LAST_RE.search(low) and last_paid.PAID_RE.search(low))
+
+
 def asks(text: str) -> list[ToolCall]:
     """Вопросы реплики, на которые отвечает чтение: по одному вызову на вопрос, в порядке реплики."""
     low = spoken(text)
@@ -59,9 +72,13 @@ def asks(text: str) -> list[ToolCall]:
         (BILLS_RE, "list_incoming_invoices", {}),
     ):
         m = rx.search(low)
-        if m is not None:
+        if m is not None and not (rx is TAX_RE and past(low)):
             found.append((m.start(), name, dict(args)))
-    m = ENOUGH_RE.search(low)
+    from apps.agent.core import intent
+
+    # «хватит ли денег заплатить ковалёву 100?» — ответил расчёт платежа; прогноз рядом сказал бы «не хватит» о другом
+    counted = intent.about_payment(text) is not None and bool(intent.user_amounts(text))
+    m = None if counted else ENOUGH_RE.search(low)
     if m is not None and "?" in text or (m is not None and re.search(r"(?<![а-я])(?:хватит|хватает|хопиць)\s+(?:\S+\s+){0,2}?ли", m.group(0))):
         found.append((m.start(), "forecast_balance", {"period": m.group(0)}))  # type: ignore[union-attr]
     found.sort(key=lambda x: x[0])
@@ -107,6 +124,9 @@ def both(text: str, read_name: str, drafts: set[str]) -> bool:
     if any(op in drafts and rx.search(spoken(text)) for op, rx in NEEDS_PAPER.items()):
         return True
     plain = intent.draft_asked_plainly(text) & drafts
+    if not plain:
+        # «сколько денег на счетах и подготовь налог 325»: просьба видна в своей части, вопрос — в своей
+        plain = {op for part in clauses(text) for op in intent.draft_asked_plainly(part)} & drafts
     return bool(plain) and bool(intent.user_amounts(text)) and any(c.name == read_name for c in asks(text))
 
 
@@ -129,6 +149,24 @@ def self_part(text: str) -> tuple[str, str] | None:
     return (amount, rest) if len(intent.user_amounts(rest)) == 1 else None
 
 
+_LOCK_RE = re.compile(r"(?<![а-я])(?P<un>раз|адз)?(?:за)?бл[ао]к[иі]р(?:уй(?:те|це)?|овать|аваць)(?![а-я])")
+_LIMIT_RE = re.compile(r"(?<![а-я])л[иі]м[иі]т\w*")
+
+
+def card_pair(text: str) -> list[ToolCall]:
+    """«заблокируй карту и поставь лимит 500»: два действия с картой, оба названы (круг проверяющих 3, А4). Иначе — пусто."""
+    from apps.agent.core import intent
+
+    low = spoken(text)
+    lock, limit, sums = _LOCK_RE.search(low), _LIMIT_RE.search(low), [a for a in intent.user_amounts(text) if a > 0]
+    if lock is None or limit is None or len(sums) != 1 or not re.search(r"(?<![а-я])карт\w*", low):
+        return []
+    if re.search(r"(?<![а-я])(?:не|или|либо|если|ці|кали)(?![а-я])", low):
+        return []
+    calls = [(lock.start(), {"action": "unblock" if lock.group("un") else "block"}), (limit.start(), {"action": "set_limit", "new_limit": f"{sums[0]:.2f}"})]
+    return [ToolCall(id=f"card_{i}", name="manage_card", arguments=args) for i, (_, args) in enumerate(sorted(calls, key=lambda x: x[0]))]
+
+
 async def pair(orch: Orchestrator, run: Run) -> list[ToolCall]:
     """Два перевода в одной фразе — себе и другому: оба вызова с их суммами ставит код. Иначе суммы путаются: «переведи 100
     себе и 50 ковалёву» готовило Ковалёву 100 (круг проверяющих 2, п. 11). Получатель неясен — пусто, обычный путь."""
@@ -137,6 +175,8 @@ async def pair(orch: Orchestrator, run: Run) -> list[ToolCall]:
     text = run.message
     if "?" in text or run.qa or run.view.attachment is not None:
         return []
+    if "manage_card" in run.allowed_drafts and (cards := card_pair(text)):
+        return cards
     part = self_part(text)
     if part is None or not ({"create_own_transfer", "create_payment_draft"} & run.allowed_drafts):
         return []
@@ -168,6 +208,83 @@ def intent_word(amount: Any, text: str) -> str:
     return next((text[a:b] for a, b, v in intent.amount_spans(text) if v == amount), "")
 
 
+# строки об остатке и о том, на что его хватит, посчитаны по одному документу: рядом с двумя они противоречат друг другу
+REST_RE = re.compile(r"(?:На счёте останется|Своих денег (?:не )?останется)[^\n]*$")
+WARN_RE = re.compile(r"(?:Проверка получателя|Похоже|Столько же|В этом месяце|За [а-я]+ \d{4} вы|Такой же|Такой черновик|Регулярный платёж|Обратите внимание)")
+SINGLE_RE = re.compile(r"^(?:Хватит и на «|На «[^»]+» \()")
+
+
+SENTENCE_RE = re.compile(r"(?<=[а-яёA-Za-z»)\d%]{2}[.!?])\s+(?=[А-ЯЁ«])")  # «г. Минска» — не конец фразы
+
+
+def _short(doc: Any) -> str:
+    """«№ 170 — 50,00 BYN, ИП Ковалёв Сергей Михайлович»: документ одной строкой."""
+    who = doc.payee.name if doc.payee is not None else doc.title or texts.t_or(f"doc_kinds.{doc.type}", texts.t("doc_kinds.other"))
+    if not doc.amount:
+        return texts.t("second.doc_plain", doc_number=doc.number, who=who)
+    return texts.t("second.doc", doc_number=doc.number, amount=format_money(doc.amount, doc.currency), who=who)
+
+
+async def _several_drafts(run: Run) -> None:
+    """Два и больше документов в одном ответе: у каждого — номер и строка, остаток считается после всех, а не после каждого."""
+    from apps.agent.tools.wave2.common import rest_text
+
+    docs = [d for d, _ in run.drafts]
+    warned: dict[str, list[str]] = {}
+    tails: list[str] = []
+    at = 0
+    for block, op in zip(run.summary_blocks, run.summary_block_ops, strict=False):
+        if not block:
+            continue
+        if run_risk(op) and at < len(docs):
+            number = docs[at].number
+            at += 1
+            rest = [x for line in block if (x := REST_RE.sub("", line).strip()) and not SINGLE_RE.match(line)]
+            rest = [texts.t("second.numbered", doc_number=number, text=x[:1].lower() + x[1:]) if x.startswith("Сумма") else x for x in rest]
+            warned[number] = [x for x in rest if WARN_RE.match(x)]
+            tails += [x for x in rest if not WARN_RE.match(x)]
+        else:
+            tails += block
+    lead = texts.t("second.ready", count=len(docs))
+    run.facts.count(texts.label("drafts_count"), len(docs), step=None, event=None, source="calc")
+    accounts = {_account(d) for d in docs if d.amount is not None}
+    same = len(accounts) == 1 and None not in accounts and len({d.currency for d in docs}) == 1
+    if same and all(d.amount is not None for d in docs):
+        currency = docs[0].currency
+        total = q(sum((d.total_debit if d.total_debit is not None else d.amount + (d.fee or 0) for d in docs), Decimal("0")))
+        try:
+            bal = await run.gw.get_balance(next(iter(accounts)))
+        except BankError:
+            bal = None
+        if bal is not None and bal.available >= total:
+            after, overdraft = q(bal.available - total), bal.overdraft or Decimal("0")
+            run.facts.money(texts.label("total"), total, currency, step=None, event=None, source="calc")
+            label = "own_after" if overdraft else "balance_after"
+            run.facts.money(texts.label(label), q(after - overdraft), currency, step=None, event=None, source="calc")
+            if overdraft:
+                run.facts.money(texts.label("available_after"), after, currency, step=None, event=None, source="calc")
+            rest = rest_text(after, currency, overdraft)
+            lead += " " + texts.t("second.together", total=format_money(total, currency), rest=rest)
+    # предупреждение — рядом со своим документом: под общим списком не видно, к какому оно относится
+    heads = [". ".join([_short(d), *[x.rstrip(".") for x in warned.get(d.number, [])]]) for d in docs]
+    run.summary_lines = [lead, *heads, *dict.fromkeys(tails)]
+    run.keep_lines = 1 + min(len(docs), 4)  # каждый документ и его предупреждение — в самом ответе, а не под «Подробнее»
+
+
+def _account(doc: Any) -> str | None:
+    if doc.fields is not None and doc.fields.from_account_id:
+        return doc.fields.from_account_id
+    return doc.payer.account_id if doc.payer is not None else None
+
+
+def run_risk(op_name: str) -> bool:
+    """Строки документа, а не чтения, которое попросили рядом с ним."""
+    from apps.agent.tools.registry import build_registry
+
+    op = build_registry().get(op_name)
+    return op is not None and op.risk is RiskClass.DRAFT
+
+
 async def _named_requisites(run: Run, text: str) -> ToolCall | None:
     """Просят реквизиты названного получателя (не свои) — чтение карточки."""
     from apps.agent.core import expected
@@ -179,18 +296,27 @@ async def _named_requisites(run: Run, text: str) -> ToolCall | None:
     return ToolCall(id="second_req", name="find_counterparty", arguments={"query": one.name}) if one is not None else None
 
 
+def _room(line: str, heads: list[str]) -> tuple[str, list[str]]:
+    """Строка документа и ответ на вопрос вместе не помещаются: из строки остаются первая и последняя фразы, середина — ниже.
+    Иначе «сколько денег на счетах и подготовь налог» показывает документ, а остаток прячет в «Подробнее» (круг 3, А22)."""
+    said = SENTENCE_RE.split(line)
+    limit = answer_rules.LINE_LIMITS["confirmation_required"]
+    if len(said) < 3 or answer_rules.visual_lines("\n".join([line, *heads])) <= limit:
+        return line, []
+    return f"{said[0]} {said[-1]}", [" ".join(said[1:-1])]
+
+
 async def finish(orch: Orchestrator, run: Run) -> None:
     """После хода: вопросы этой же реплики, на которые ещё не ответили, — чтением. Вопрос, ошибка, отказ — не трогаем."""
     if run.error is not None or run.refusal is not None or run.clarification is not None or run.gave_up:
         return
+    if len(run.drafts) >= 2 and len(run.summary_blocks) >= 2:
+        # два документа — оба в первых строках: иначе второй уходит в «Подробнее», и человек думает, что готов один
+        await _several_drafts(run)
+        run.keep_template = True
     if run.qa or run.direct is not None or run.request.option_id or not run.steps or run.view.attachment is not None:
         return
     text = run.raw_message or run.message
-    if len(run.drafts) >= 2 and len(run.summary_blocks) >= 2:
-        # два документа — оба в первых строках: иначе второй уходит в «Подробнее», и человек думает, что готов один
-        blocks = [b for b in run.summary_blocks if b]
-        run.summary_lines = [*[b[0] for b in blocks], *[line for b in blocks for line in b[1:]]]
-        run.keep_template = True
     calls = asks(text)
     if not calls:
         return
@@ -220,5 +346,6 @@ async def finish(orch: Orchestrator, run: Run) -> None:
         added.append([line for line in run.summary_lines if line not in known])
     # первая строка каждого ответа — сразу: иначе второй ответ уходит в «Подробнее», и человек его не видит
     heads, tails = [b[0] for b in added if b], [line for b in added for line in b[1:]]
-    run.summary_lines = [*first[:1], *heads, *first[1:], *tails]
+    lead, rest = _room(first[0], heads[:1]) if run.drafts and first and heads else (None, [])
+    run.summary_lines = [*([lead] if lead else first[:1]), *heads, *rest, *first[1:], *tails]
     run.keep_template = True

@@ -21,6 +21,12 @@ def raw(h: Harness, result, label_part: str) -> Decimal:
 
 
 # --- 3 прогноз остатка ---------------------------------------------------------------------------------------
+async def waiting_sum(h: Harness) -> Decimal:
+    """Документы, которые ждут подписи: деньги ещё на счёте, но уже обещаны (круг проверяющих 3, А31)."""
+    docs = [d for d in await h.inner.list_documents(limit=100) if d.status.value in ("DRAFT", "AWAITING_SIGNATURE")]
+    return sum((d.total_debit for d in docs if d.payer is None or d.payer.account_id == "acc_main_byn"), D("0"))
+
+
 async def test_forecast_matches_bank_data(h: Harness) -> None:
     r = await h.run("forecast_balance", period="до конца месяца")
     assert r.status == "ok"
@@ -32,20 +38,22 @@ async def test_forecast_matches_bank_data(h: Harness) -> None:
     income = sum((i.amount for i in outgoing if TODAY <= i.due_date <= until), D("0"))
     acq = await h.inner.get_acquiring_summary(TODAY - timedelta(days=14), TODAY)
     per_day = (acq.net_total / 14).quantize(D("0.01"))
-    expected = bal.available + income + per_day * 5 - to_pay
-    assert raw(h, r, "Останется по прогнозу") == expected
+    pending = await waiting_sum(h)
+    expected = bal.available + income + per_day * 5 - to_pay - pending
+    assert raw(h, r, "Останется по прогнозу") == expected and raw(h, r, "ждут подписи") == pending > 0
     assert raw(h, r, "Ожидаемые поступления по эквайрингу") == per_day * 5 > 0
     assert h.fact(r, "Прогноз на дату").raw == "2026-11-30"
     assert any("эквайринг" in line for line in r.summary_lines)  # прямо сказано, как учтены поступления
     f = h.fact(r, "Останется по прогнозу")
-    assert f.source == "calc" and len(f.derived_from) == 6
+    assert f.source == "calc" and len(f.derived_from) == 7
 
 
 async def test_forecast_until_today_and_friday(h: Harness) -> None:
     r = await h.run("forecast_balance", until=TODAY.isoformat())
     overdue = sum((i.amount for i in await h.inner.list_invoices("incoming", status="unpaid")
                    if i.due_date <= TODAY), D("0"))  # fmt: skip
-    assert raw(h, r, "Останется по прогнозу") == D("4870.40") - overdue  # на сегодня эквайринга ещё не ждём
+    # на сегодня эквайринга ещё не ждём; ждущее подписи вычтено
+    assert raw(h, r, "Останется по прогнозу") == D("4870.40") - overdue - await waiting_sum(h)
     r = await h.run("forecast_balance", period="до пятницы")
     assert h.fact(r, "Прогноз на дату").raw == "2026-11-27"
     # счета до пятницы — 3 484,90; доступно 4 870,40
@@ -153,8 +161,12 @@ async def test_debtors_overdue_only(h: Harness) -> None:
 
 
 async def test_debtors_period_without_invoices(hh: Harness) -> None:
+    """За этот период счетов не выставляли: показываем всех должников и прямо говорим об этом (карта c1)."""
+    everyone = await hh.run("list_debtors")
     r = await hh.run("list_debtors", date_from="2027-01-01", date_to="2027-01-31")
-    assert r.status == "ok" and hh.fact(r, "Неоплаченных").raw == "0"
+    count = hh.fact(everyone, "Неоплаченных").raw
+    assert r.status == "ok" and hh.fact(r, "Неоплаченных").raw == count
+    assert count == "0" or any("01.01.2027" in a.text and "31.01.2027" in a.text for a in r.assumptions)
 
 
 # --- 26 эквайринг ----------------------------------------------------------------------------------------------

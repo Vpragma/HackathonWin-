@@ -70,6 +70,22 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
   const working = turn.phase === "streaming" || turn.phase === "recovering";
   const fact = activeFact ? answer?.facts?.find((f) => f.id === activeFact) : undefined;
   const pending = answer?.pending_action;
+  // документов в ответе может быть несколько («50 Савицкому и 100 Стройдреву»): карточка — у каждого, а не у первого
+  const cards = answer?.pending_actions?.length ? answer.pending_actions : pending ? [pending] : [];
+  const paper = (card: (typeof cards)[number], i: number) => (
+    <PastPaper key={card.document_id} past={past} pending={card}>
+      <SignatureCard
+        documentId={card.document_id}
+        documentNumber={card.document_number}
+        expectedFingerprint={card.fingerprint}
+        onBankChanged={onBankChanged}
+        onAsk={onAsk}
+        onPrefill={onPrefill}
+        inChat
+        dense={i > 0}
+      />
+    </PastPaper>
+  );
   const kind = answer?.kind ?? (turn.phase === "failed" ? "error" : undefined);
 
   // Почему итог собран по шаблону (число без источника, модель не ответила) — служебное: оно показано в
@@ -159,19 +175,7 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
             </div>
           ) : null}
 
-          {pending ? (
-            <PastPaper past={past} pending={pending}>
-              <SignatureCard
-                documentId={pending.document_id}
-                documentNumber={pending.document_number}
-                expectedFingerprint={pending.fingerprint}
-                onBankChanged={onBankChanged}
-                onAsk={onAsk}
-                onPrefill={onPrefill}
-                inChat
-              />
-            </PastPaper>
-          ) : null}
+          {cards.length > 1 ? <div className="papers">{cards.map(paper)}</div> : cards.map(paper)}
 
           {answer ? (
             <>
