@@ -153,8 +153,12 @@ async def test_debtors_overdue_only(h: Harness) -> None:
 
 
 async def test_debtors_period_without_invoices(hh: Harness) -> None:
+    """За этот период счетов не выставляли: показываем всех должников и прямо говорим об этом (карта c1)."""
+    everyone = await hh.run("list_debtors")
     r = await hh.run("list_debtors", date_from="2027-01-01", date_to="2027-01-31")
-    assert r.status == "ok" and hh.fact(r, "Неоплаченных").raw == "0"
+    count = hh.fact(everyone, "Неоплаченных").raw
+    assert r.status == "ok" and hh.fact(r, "Неоплаченных").raw == count
+    assert count == "0" or any("01.01.2027" in a.text and "31.01.2027" in a.text for a in r.assumptions)
 
 
 # --- 26 эквайринг ----------------------------------------------------------------------------------------------
