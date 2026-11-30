@@ -13,7 +13,7 @@ from __future__ import annotations
 import ast
 import operator
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
@@ -306,7 +306,7 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
         return False
     if await _old_month(orch, run, low):
         return True
-    if await _clear_read(run, low):
+    if await _clear_read(orch, run, low):
         return run.resume_call is None
     if hypo.do_it(run, low) or await hypo.answer(run, low):
         return False
@@ -383,7 +383,27 @@ PAYEE_REQ_RE = re.compile(r"реквизит|рэквизит|rekvizit|расч[
 OWN_REQ_RE = re.compile(r"(?<![а-я])(?:мо[ийяеюих]+|наш\w*|свои\w*|мае|маих|мои|мне\s+выстав\w*)(?![а-я])\s+(?:\S+\s+)?(?:реквизит|рэквизит|сч[её]т|унп)|(?<![a-z])my\s+(?:\w+\s+)?(?:bank|account)")
 
 
-async def _clear_read(run: Run, low: str) -> bool:
+_IN = r"(?:доход|заработ|поступ|пришл[оа]|приход|выручк|прыход|заробак|даход)\w*"
+_OUT = r"(?:расход|потрат|трат[аыу]|ушл[оа]|списа|выдат|патрач|расхад)\w*"
+FLOW_RE = re.compile(
+    r"(?:сравн|параунай|разниц|рознiц|розниц|сальдо|больше\s+(?:чем|или)|перекры|в\s+плюс|в\s+минус)\w*[^?]{0,160}?" + _IN + r"[^.!?]{0,60}?(?<![а-я])" + _OUT
+    + r"|(?:сравн|параунай|разниц|сальдо)\w*[^?]{0,160}?" + _OUT + r"[^.!?]{0,60}?(?<![а-я])" + _IN
+    + r"|(?:сколько|скока|скок|кольки)\s+(?:\S+\s+){0,3}?" + _IN + r"\s+(?:\S+\s+){0,4}?(?:сколько|скока|скок|кольки)\s+(?:\S+\s+){0,3}?" + _OUT
+    + r"|" + _IN + r"\s+(?:и|против|минус|vs)\s+(?:мои\s+)?" + _OUT + r"\s+(?:за|в|у|по)\s"
+)
+
+
+def _period_words(text: str, today: date) -> str:
+    """Слова о периоде — предложение, где он назван: рассказ о прошлых годах в длинной реплике периодом не становится."""
+    from apps.agent.tools.periods import resolve_period
+
+    parts = [p for p in re.split(r"(?<=[.!?])\s+", text) if p.strip()]
+    hit = next((p for p in parts if FLOW_RE.search(S(p)) and resolve_period(p, today).explicit), None)
+    hit = hit or next((p for p in parts if resolve_period(p, today).explicit), None)
+    return (hit or text)[:300]
+
+
+async def _clear_read(orch: Orchestrator, run: Run, low: str) -> bool:
     """Чтение, которое видно по словам и где модель промахивалась: файл ISO 20022 (а не новый платёж) и реквизиты получателя
     (а не свои). Остальное читает модель."""
     if ISO_RE.search(low) and not run.view.unsure_amount and not wishes.pay_clause(low):  # «заплати и выгрузи в ISO» — сначала документ
@@ -394,6 +414,10 @@ async def _clear_read(run: Run, low: str) -> bool:
             _read(run, "export_payment_iso", {})
         else:
             _say(run, "iso_which")
+        return True
+    if FLOW_RE.search(low) and not intent.user_amounts(run.message) and not wishes.pay_clause(low):
+        # «сколько заработал и сколько потратил за октябрь, и разница»: три числа, а не одни траты
+        _read(run, "analyze_cashflow", {"direction": "both", "period": _period_words(run.raw_message or run.message, orch.clock.today())})
         return True
     if PAYEE_REQ_RE.search(low) and not OWN_REQ_RE.search(low) and not intent.user_amounts(run.message) and not intent.several_asks(run.raw_message or run.message):
         from apps.agent.core import payees

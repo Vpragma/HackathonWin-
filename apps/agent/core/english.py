@@ -36,6 +36,7 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"make sure (?:that )?(?:you )?", ""),
     # вопрос и показ — раньше дел: «I need to know when…», «show me my cards», «how much do I owe» записи не открывают
     (r"(?:let me know|tell me|i(?:['’]d| would) like to know|нужно know|нужно find out|find out|know|check|look up|verify)", "узнать"),
+    (r"is it possible(?: for me)? to|am i able to|can i", "возможно"),
     (r"show me|show|display|give me a list of", "покажи"), (r"see|view|look at|have a look at", "посмотреть"), (r"compare", "сравнить"),
     (r"how much(?: is| are| do| does| did| will| would)?", "сколько"), (r"what(?:['’]s| is| are| was| were)?", "какой"), (r"which", "какие"), (r"when(?:['’]s| is)?(?= (?:it|is|the|my|do|will|are|i))", "когда"),
     (r"do(?:n['’]?t| not)|does(?:n['’]?t| not)|never", "не"), (r"exchange rate|usd rate|rate", "курс"),
@@ -91,6 +92,13 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"roubles?|rubles?|byn", "рублей"), (r"\bto (?=\d)", "до "), (r"\bfor\b", "за"), (r"\bif\b", "если"), (r"\bwhen\b", "когда"), (r"\bto myself\b", "себе"),
 )
 _COMPILED = tuple((re.compile(r"(?<![A-Za-z])(?:" + rx + r")(?![A-Za-z])" if not rx.startswith(r"\b") else rx, re.IGNORECASE), ru) for rx, ru in _RULES)
+
+
+def low_of(text: str) -> str:
+    """Запись для распознавания: английская реплика — словами дела, остальные — как обычно."""
+    from apps.agent.core.references import spoken
+
+    return spoken(gloss(text)) if is_english(text) else spoken(text)
 
 
 def gloss(text: str) -> str:
