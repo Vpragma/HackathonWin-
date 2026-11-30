@@ -2333,8 +2333,8 @@ class Orchestrator:
         odd = run.view.unsure_amount
         if odd is None or odd.unsure != "odd" or run.view.resolved.get("amount") or call.arguments.get("amount") in (None, ""):
             return False
-        if call.name in ("create_payment_draft", "create_own_transfer"):
-            return False  # спросит сама операция: у неё и получатель, и варианты
+        if call.name in ("create_payment_draft", "create_own_transfer") or re.search(r"rule|remind|limit|alert", call.name):
+            return False  # спросит сама операция: у неё и получатель, и варианты; в правилах и лимитах «больше 5 000» — условие
         plain_words = re.search(r"\d[A-Za-zА-Яа-я]", odd.text) is None  # «2e5» в ответе не повторяем
         if plain_words:
             run.facts.text(texts.label("amount"), odd.text, step=None, event=None, source="user")

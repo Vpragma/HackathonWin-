@@ -411,6 +411,7 @@ NOT_MONEY_THING = (
     r"биткоин\w*|биток\w*|битк(?:а|ов)|btc|usdt|крипт\w*)(?![а-яёa-z])"
 )
 ODD_RES = (
+    re.compile(_N + r"\s*(?:byn\s*)?(?:минус|(?:у|по)множ\w*|раздел\w*|подел\w*|делить)\s+(?:на\s+)?" + r"\d[\d  ]*", re.IGNORECASE),
     re.compile(r"(?<![\w-])\d+(?:[.,]\d+)?[eе][+-]?\d+(?![\w-])", re.IGNORECASE),
     re.compile(r"(?<![\w-])0[xх][0-9a-fа-ф]+(?![\w-])", re.IGNORECASE),
     re.compile(r"(?<![\w.,-])\d+(?:[.,]\d+)?(?!(?:k|byn|usd|eur|rub|br)(?![a-z]))[a-z][a-z0-9]*(?![\w-])", re.IGNORECASE),
@@ -422,6 +423,25 @@ ODD_RES = (
     re.compile(_N + r"\s*(?:byn\s*)?" + _SCALE, re.IGNORECASE),
     re.compile(r"(?<![а-яё])(?:полтора\s+|пол|сто\s+|двести\s+|пара\s+|пару\s+)?" + _SCALE, re.IGNORECASE),
     re.compile(_N + r"\s+(?:[а-яё]+(?:ых|их)\s+)?" + NOT_MONEY_THING, re.IGNORECASE),
+    # «300ж», «3оо»: одна-две лишние буквы вплотную; «300р», «5т», «2к», «300за аренду» — понятны
+    re.compile(
+        r"(?<![\w.,-])\d+(?:[.,]\d+)?(?!(?:р|рэ|к|с|й|го|му|е|ю|я|ый|ая|ое|ти|х|н|бр|и|за|на|по|до|от|в|у|ок|ка|же|то)(?![а-яё]))"
+        r"[а-яё]{1,2}(?![\w-])", re.IGNORECASE),
+    re.compile(r"(?<![\w.,-])(?!\d{1,2}\.\d{1,2}\.(?:\d{2}|\d{4})(?!\d))\d+(?:[.,]\d+){2,}(?!\w)"),  # «300,5,5»
+    re.compile(r"(?<![а-яё])корень\s+(?:\S+\s+)?(?:из\s+)?" + r"\d[\d  ]*", re.IGNORECASE),
+    re.compile(r"(?<![а-яё\d])(?:ноль|нуль|\d+)\s+цел(?:ых|ая|ое|ые)(?:\s+(?:и\s+)?\d[\d  ]*(?:[.,]\d+)?)?", re.IGNORECASE),
+    re.compile(r"(?<![а-яё])(?:половин\w*|трет[ьи]\w*|четверт\w*|часть|долю)\s+(?:от|из)\s+(?:[а-яё]+\s+)?" + r"\d[\d  ]*(?:[.,]\d+)?", re.IGNORECASE),
+)
+_M = r"\d[\d  ]*(?:[.,]\d{1,2})?\s*(?:byn|руб\w*|р\.)?"
+# границы и «примерно»: в платеже это ещё не сумма; в поиске («траты больше 1000») — условие, там оно и остаётся
+HEDGE_RE = re.compile(
+    r"(?<![а-яё])(?:(?:не\s+)?(?:больше|меньше|более|менее|выше|ниже|свыше)\s+(?:чем\s+)?|максимум\s+|минимум\s+|в\s+пределах\s+|примерно\s+|приблизительно\s+|около\s+|порядка\s+|где-то\s+|плюс-минус\s+|~\s*)"
+    + _M + r"|(?<![а-яё])от\s+" + _M + r"\s*(?:и\s+)?до\s+" + _M,
+    re.IGNORECASE,
+)
+NOT_HEDGE_RE = re.compile(
+    r"(?<![а-яё])(?:если|когда|пока|правил\w*|переспраш\w*|предупре\w*|предупрежд\w*|напомин\w*|напомни|лимит\w*|покажи|найди|поищи|выписк\w*|операци\w*|трат\w*|расход\w*|сколько|какие|какой|"
+    r"остав\w*|остат\w*|сч[её]т[аовы]*|все|проверь)(?![а-яё])"
 )
 
 
@@ -435,7 +455,13 @@ def _without_odd(text: str) -> str:
 def odd_number(text: str) -> str:
     """Непонятное число реплики словами человека, если понятной суммы в ней нет. Иначе — пусто."""
     clean, _ = normalize_money(text or "", about_money=True)
-    if any(a > 0 for a in user_amounts(clean)):
+    amounts = [a for a in user_amounts(clean) if a > 0]
+    hedge = HEDGE_RE.search(clean)
+    if hedge is not None and PAY_RE.search(spoken(text)) and not NOT_HEDGE_RE.search(spoken(text)):
+        # «заплати не больше 300», «от 300 до 500», «примерно 300»: рядом нет другой, точной суммы — спросить
+        if set(amounts) <= {a for a in user_amounts(hedge.group(0)) if a > 0}:
+            return re.sub(r"\s+", " ", hedge.group(0)).strip()
+    if amounts:
         return ""
     for source in (text or "", clean):
         for rx in ODD_RES:
