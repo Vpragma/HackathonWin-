@@ -599,7 +599,8 @@ def live_settings(model: str | None) -> Any:
         raise HarnessUnavailable("живой прогон — только с HW_LIVE_LLM=1 по задаче lead")
     if model not in LIVE_MODELS:
         raise HarnessUnavailable(f"модель {model} в живом прогоне не разрешена")
-    data = ROOT_DIR / ".cache" / "evals-live"
+    # у каждого работника круга (evals/sim) — свой каталог: журнал и счётчик расхода не пересекаются
+    data = Path(os.environ.get("HW_EVALS_LIVE_DIR") or ROOT_DIR / ".cache" / "evals-live")
     data.mkdir(parents=True, exist_ok=True)
     settings = load_settings(
         HW_DATA_DIR=str(data),

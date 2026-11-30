@@ -15,6 +15,7 @@ from typing import Literal
 from pydantic import Field
 
 from apps.agent import texts
+from apps.agent.core.purposes import from_words as purpose_from_words
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.policy.injection import scan
 from apps.agent.tools.context import Clarification, OpContext, OpResult
@@ -767,6 +768,16 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             ctx.log.emit("policy_check", "policy", tool="purpose_from_user", step=ctx.step_id, status="warning",
                          error_code="PURPOSE_NOT_FROM_USER", input={"field": "purpose"},
                          result_brief="назначения нет в словах человека — спрашиваем")  # fmt: skip
+    if not purpose:
+        # «это за кромку», «оплатить интернет фирме…»: за что платёж, человек уже сказал — не переспрашиваем
+        mine = [m for m in (ctx.session.human_messages or [])[-4:] if m] or [ctx.session.message]
+        if ctx.session.message and ctx.session.message not in mine:
+            mine.append(ctx.session.message)
+        own = purpose_from_words([ctx.session.message], cp.name) or (
+            purpose_from_words(mine[-2:], cp.name) if ctx.session.resolved else ""
+        )
+        if own:
+            purpose = texts.t("purpose_templates.from_words", words=own)
     if not purpose and invoice is not None:
         purpose = texts.t(
             "purpose_templates.invoice", invoice_number=invoice.number, invoice_date=format_date(invoice.issued_at)

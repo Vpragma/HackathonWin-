@@ -429,66 +429,48 @@ def build(theme: Theme, dark: bool) -> Out:
 
 
 def css() -> tuple[str, list[str]]:
+    """Один вид в двух темах: палитры и переключатель убраны (запись человека 30.11.2026, 09:50, пункт А)."""
     lines = [
         "/*",
-        " * Три цветовые системы (docs/16-design-v3.md, шаг 2) — файл собирает scripts/make_palettes.py,",
-        " * руками не правится.",
-        " * Система — атрибут data-palette на <html> (a | b | c), тема — data-theme. Без data-palette — «Вишня».",
-        " * Все пары «текст — фон» проверены на AA при сборке и тестом src/design/palettes.test.ts.",
+        " * Цвета вида «Ночь» в двух темах — файл собирает scripts/make_palettes.py, руками не правится.",
+        " * Тема — атрибут data-theme на <html>. Все пары «текст — фон» проверены на AA при сборке и тестом",
+        " * src/design/palettes.test.ts.",
         " */",
         "",
     ]
     problems: list[str] = []
-    # образцы систем для пункта «Палитра»: видны в любой системе, поэтому — отдельные постоянные имена
-    lines.append("/* Образцы систем для пункта «Палитра» в меню профиля */")
-    lines.append(":root {")
-    for sys_ in SYSTEMS:
-        lines.append(f"  --swatch-{sys_.key}: {sys_.dark.field};")
-    lines.append("}")
-    lines.append("")
-    for sys_ in SYSTEMS:
-        for theme_name, theme in (("dark", sys_.dark), ("light", sys_.light)):
-            out = build(theme, theme_name == "dark")
-            problems += [f"{sys_.key}/{theme_name}: {p}" for p in out.problems]
-            selector = f':root[data-palette="{sys_.key}"][data-theme="{theme_name}"]'
-            if sys_.key == DEFAULT:
-                selector = f':root[data-theme="{theme_name}"],\n' + selector
-            lines.append(f"/* {sys_.key.upper()} «{sys_.title}» — {'тёмная' if theme_name == 'dark' else 'светлая'} */")
-            lines.append(selector + " {")
-            for key, value in out.tokens.items():
-                lines.append(f"  --{key}: {value};")
-            lines.append("}")
-            lines.append("")
-    lines += accent_blocks(problems)
+    sys_ = next(x for x in SYSTEMS if x.key == DEFAULT)
+    for theme_name, theme in (("dark", sys_.dark), ("light", sys_.light)):
+        out = build(theme, theme_name == "dark")
+        problems += [f"{theme_name}: {p}" for p in out.problems]
+        tokens = {**out.tokens, **accent_tokens(theme_name, theme, problems)}
+        lines.append(f"/* {'тёмная' if theme_name == 'dark' else 'светлая'} */")
+        lines.append((":root,\n" if theme_name == "dark" else "") + f':root[data-theme="{theme_name}"] {{')
+        for key, value in tokens.items():
+            lines.append(f"  --{key}: {value};")
+        lines.append("}")
+        lines.append("")
     return "\n".join(lines), problems
 
 
-def accent_blocks(problems: list[str]) -> list[str]:
-    """Акцент системы «v»: только токены главной кнопки и выбранного; остальное — от системы."""
-    out = ["/* Система «v»: варианты акцента (?accent=amber|orange|blue|cyan) — выбирает проверяющий */"]
-    v = next(x for x in SYSTEMS if x.key == "v")
-    for name, (dark_hex, ink, light_hex) in ACCENTS.items():
-        for theme_name, theme, hexv in (("dark", v.dark, dark_hex), ("light", v.light, light_hex)):
-            dark = theme_name == "dark"
-            on = ink if contrast(ink, hexv) >= 4.5 else "#ffffff"
-            pairs = ((on, hexv, 4.5, "текст на кнопке"), (hexv, theme.surface, 3.0, "акцент на плитке"))
-            for fg, bg, minimum, what in pairs:
-                if contrast(fg, bg) + 1e-9 < minimum:
-                    problems.append(f"v/{theme_name}/{name}: {what} {contrast(fg, bg):.2f} < {minimum}")
-            l_, c_, h_ = rgb_oklch(hexv)
-            strong = oklch(l_ - 0.06 if l_ > 0.6 else l_ + 0.06, c_, h_)
-            text = hexv if dark else _fit(l_, c_, h_, theme.surface, 4.6, -0.01)
-            sel = f':root[data-palette="v"][data-accent="{name}"][data-theme="{theme_name}"]'
-            if name == DEFAULT_ACCENT:
-                sel = f':root[data-palette="v"]:not([data-accent])[data-theme="{theme_name}"],\n' + sel
-                if theme_name == "dark":
-                    sel = ':root:not([data-palette]):not([data-accent])[data-theme="dark"],\n' + sel
-            out += [sel + " {", f"  --color-brand: {hexv};", f"  --color-brand-strong: {strong};",
-                    f"  --color-on-brand: {on};", f"  --color-signal-bright: {hexv};",
-                    f"  --color-signal-bright-strong: {strong};", f"  --color-on-signal: {on};",
-                    f"  --color-accent: {hexv};", f"  --color-accent-text: {text};",
-                    f"  --color-accent-soft: color-mix(in oklab, {hexv} 16%, transparent);", "}", ""]  # fmt: skip
-    return out
+def accent_tokens(theme_name: str, theme: Theme, problems: list[str]) -> dict[str, str]:
+    """Акцент — бирюза (work/design-v4/choice.md): главная кнопка и выбранное."""
+    dark_hex, ink, light_hex = ACCENTS[DEFAULT_ACCENT]
+    dark = theme_name == "dark"
+    hexv = dark_hex if dark else light_hex
+    on = ink if contrast(ink, hexv) >= 4.5 else "#ffffff"
+    pairs = ((on, hexv, 4.5, "текст на кнопке"), (hexv, theme.surface, 3.0, "акцент на плитке"))
+    for fg, bg, minimum, what in pairs:
+        if contrast(fg, bg) + 1e-9 < minimum:
+            problems.append(f"{theme_name}: {what} {contrast(fg, bg):.2f} < {minimum}")
+    l_, c_, h_ = rgb_oklch(hexv)
+    strong = oklch(l_ - 0.06 if l_ > 0.6 else l_ + 0.06, c_, h_)
+    text = hexv if dark else _fit(l_, c_, h_, theme.surface, 4.6, -0.01)
+    return {
+        "color-brand": hexv, "color-brand-strong": strong, "color-on-brand": on, "color-signal-bright": hexv,
+        "color-signal-bright-strong": strong, "color-on-signal": on, "color-accent": hexv, "color-accent-text": text,
+        "color-accent-soft": f"color-mix(in oklab, {hexv} 16%, transparent)",
+    }  # fmt: skip
 
 
 def main() -> int:
@@ -499,7 +481,7 @@ def main() -> int:
             print("  " + p)
         return 1
     OUT.write_text(text, encoding="utf-8", newline="\n")
-    print(f"записано: {OUT.relative_to(ROOT)}; систем {len(SYSTEMS)}, тем 2, все пары прошли AA")
+    print(f"записано: {OUT.relative_to(ROOT)}; тем 2, все пары прошли AA")
     return 0
 
 

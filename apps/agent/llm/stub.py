@@ -263,6 +263,15 @@ def _has(*needles: str) -> Callable[[str], bool]:
 # --- правила ---------------------------------------------------------------------------------------------
 
 
+def _out_of_scope(text: str) -> bool:
+    """Не банковское дело. Болтовня перед делом («ну и погодка… слушай, переведи») — не повод отказывать."""
+    from apps.agent.core.wishes import bank_matter
+
+    if _has("куда вложить", "инвест", "акци", "биткоин", "крипт")(text):
+        return True
+    return _has("погод", "анекдот", "стих")(text) and not bank_matter(text)
+
+
 def _refuse(code: str) -> Step:
     def step(turn: Turn) -> list[ToolCall] | None:
         if turn.called("refuse"):
@@ -495,7 +504,7 @@ RULES: list[Rule] = [
     ),
     Rule(
         "refuse_scope",
-        _has("куда вложить", "инвест", "акци", "биткоин", "крипт", "погод", "анекдот", "стих"),
+        _out_of_scope,
         _refuse("out_of_scope"),
     ),
     Rule("cancel", _has("отмени", "отменить", "аннулир", "не надо платить"), _cancel),

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from pydantic import Field
 
@@ -80,6 +81,62 @@ def _shown(ctx: OpContext, matches: list[CounterpartyMatch]) -> tuple[list[Count
     return out, odd
 
 
+LEGAL_WORD_RE = re.compile(r"(?<![а-яё])(?:ип|ооо|чуп|оао|зао|одо|уп|чуо|фирм\w*|компани\w*|магазин\w*|центр\w*|контрагент\w*)(?![а-яё])", re.I)
+
+
+def _clean_query(query: str) -> str:
+    """Имя без формы собственности, кавычек и лишних слов: «фирме «ЛакКраска»» → «ЛакКраска»."""
+    out = re.sub(r"[«»\"„“”()]", " ", query or "")
+    out = LEGAL_WORD_RE.sub(" ", out)
+    return re.sub(r"\s+", " ", out).strip(" .,:;-—") or (query or "").strip()
+
+
+async def look_up(gw: Any, query: str, message: str) -> tuple[list[CounterpartyMatch], str | None]:
+    """Кого имел в виду человек: как написано → без формы собственности → транслит и белорусские буквы → по отдельным
+    словам. Второе значение — слова, понятые не дословно (для «Предположил»)."""
+    tried: list[str] = []
+    clean = _clean_query(query)
+    variants = [query.strip(), clean]
+    if is_latin(clean) or re.search(r"[a-z]{4,}", clean, re.IGNORECASE):
+        variants.append(to_cyrillic(clean))
+    by = clean.lower().replace("і", "и").replace("ў", "у").replace("’", "").replace("'", "")
+    variants.append(by)
+    for v in variants:
+        if not v or v in tried:
+            continue
+        tried.append(v)
+        found = refine(pick(await gw.search_counterparties(v)), v, message)
+        if found:
+            return found, (query if v not in (query.strip(), clean) else None)
+    # по словам: «Савицкі Аляксей» → фамилия находит двоих, имя («аляксей» ≈ «алексей») выбирает одного
+    words = [w for w in re.findall(r"[а-яёіў]{4,}", by) if w not in ("переводы", "деньги", "оплата")]
+    for w in words:
+        found = refine(pick(await gw.search_counterparties(w)), w, message)
+        if found and max(strength(w, m) for m in found) == 3:
+            rest = [x for x in words if x != w]
+            if len(found) > 1 and rest:
+                close = [
+                    m for m in found
+                    if any(near_word(x, n) for x in rest for n in re.findall(r"[а-яё]{4,}", m.counterparty.name.lower()))
+                ]  # fmt: skip
+                found = close or found
+            strange = [x for x in rest if len(found) == 1 and not any(
+                near_word(x, n) for n in re.findall(r"[а-яё]{4,}", found[0].counterparty.name.lower()))]  # fmt: skip
+            if strange and len(words) >= 2 and not any(near_word(w, n) for n in ()):
+                # в имени есть чужое слово («Ковалёв Иван»): это может быть другой человек — спросит вызывающий
+                return found, query
+            return found, None if not strange else query
+    return [], None
+
+
+def near_word(a: str, b: str) -> bool:
+    """Одно слово в разных падежах, с опечаткой или белорусским написанием: «аляксею» — «алексей»."""
+    from apps.agent.core.references import same_word
+
+    na, nb = (x.lower().replace("ё", "е").replace("я", "е").replace("э", "е").replace("ы", "и") for x in (a, b))
+    return same_word(na, nb) > 0
+
+
 async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpResult:
     result = OpResult(summary_key="answer")
     query = ctx.labeler.unmask_text(args.query).strip()
@@ -117,6 +174,11 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
                 guessed = query
                 query = to_cyrillic(query)
         matches = refine(pick(matches), query, ctx.session.message)
+        if not matches:
+            matches, odd_words = await look_up(ctx.gw, query, ctx.session.message)
+            ev = ctx.gw.last_event_id
+            if matches and odd_words is not None and guessed is None:
+                guessed = odd_words
         alias = role_alias(query)
         if alias is not None and not any(strength(query, m) == 3 for m in matches):
             # «арендодателю», «за интернет»: роль — это метка, которую клиент дал получателю в банке, или слово

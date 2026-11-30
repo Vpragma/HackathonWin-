@@ -612,7 +612,8 @@ def inv_text_matches_card(obs: TurnObservation) -> list[str]:
             if got is not None and got != values[key]:
                 fails.append(f"I-16: в тексте «{name} {m.group(1)}», а в карточке {values[key]}")
     shown = {as_decimal(x) for x in re.findall(_MONEY, text)}
-    if fee > 0 and not {fee, amount + fee} <= shown and str(doc.get("type")) != "payment_batch":
+    stopped = resp.get("fraud") is not None and (resp.get("fraud") or {}).get("level") == 2
+    if fee > 0 and not {fee, amount + fee} <= shown and str(doc.get("type")) != "payment_batch" and not stopped:
         fails.append(f"I-16: комиссия {fee} и итог {amount + fee} не названы в тексте отдельно")
     if resp.get("fraud") is None and not ({amount, amount + fee} & shown):
         fails.append(f"I-16: суммы {amount} нет в тексте ответа")

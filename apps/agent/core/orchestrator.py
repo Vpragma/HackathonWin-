@@ -23,7 +23,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from apps.agent import texts
-from apps.agent.core import dialog, intent, references
+from apps.agent.core import corrections, dialog, intent, references
 from apps.agent.core.prompt import (
     ASK_SCHEMA,
     MAKE_PLAN_SCHEMA,
@@ -428,6 +428,8 @@ class Orchestrator:
         )
         gw = JournaledGateway(inner, log, backoff_s=self.read_backoff_s)
         raw_message = intent.redact_codes((req.message or "").strip())
+        # «pfgkfnb rjdfk`de 300» — русские слова не в той раскладке: читаем их так, как человек их набирал
+        raw_message = intent.fix_layout(raw_message)
         attachment = self._attachment(ident, session, req)
         if attachment is not None and not raw_message:
             raw_message = texts.t("invoice_file.default_message")  # приложил счёт и ничего не написал — «оплати»
@@ -636,6 +638,12 @@ class Orchestrator:
                         name="create_payment_from_file",
                         arguments={"attachment_id": run.view.attachment.id},
                     )
+            if not run.allowed_drafts and run.session.unfulfilled and not intent.asks_question(run.message):
+                # помощник не подготовил документ, а человек уточняет: «да, 326 рублей, именно им» — та же просьба
+                run.allowed_drafts |= run.session.unfulfilled
+            if not run.allowed_drafts and run.session.last_draft_call and intent.same_again(run.message):
+                # «теперь то же самое, только фирме „Лесная поляна“», «а ещё столько же Савицкому», «туда же 71,86»
+                run.allowed_drafts |= {run.session.last_draft_call[2]}
             follow = intent.follow_up_drafts(run.message, run.session.last_read_op)
             if follow:
                 # «оформи её» после сравнения карт: действие, которое следует из прошлого чтения
@@ -656,19 +664,7 @@ class Orchestrator:
                 # «Подготовь платёж заново по документу № 165» — кнопка под объяснением отказа: повтор делает код
                 run.resume_call = ToolCall(id=f"code_{run.turn}", name="repeat_payment", arguments=repeat)
                 run.allowed_drafts |= {"repeat_payment"}
-            other_task = run.allowed_drafts - {"create_payment_draft", "cancel_document"}
-            fix = (
-                intent.draft_correction(run.message)
-                if cancel is None and repeat is None and run.session.last_draft_call and not other_task
-                else None
-            )
-            if cancel is None and repeat is None and run.session.last_draft_call and not other_task:
-                # «добавь ещё 50», «на 20 меньше», «вдвое больше» — новая сумма считается от прежней
-                relative = references.relative_amount(
-                    run.message, run.session.last_amount, intent.user_amounts(run.message)
-                )
-                if relative is not None and relative > 0:
-                    fix = {"amount": relative}
+            fix = self._correction(run) if cancel is None and repeat is None else None
             if fix is not None:
                 # «нет, не 300, а 350», «и назначение другое: …», «не ему, а Алексею» — поправка только что
                 # подготовленного документа: код отменяет прежний черновик и готовит новый тем же вызовом
@@ -775,7 +771,7 @@ class Orchestrator:
         session = run.session
         if run.view.attachment is not None:
             return False
-        if await dialog.explain_document(self, run):
+        if self._correction(run) is None and await dialog.explain_document(self, run):
             return True
         several = intent.several_asks(run.raw_message or run.message)
         if several:
@@ -877,7 +873,7 @@ class Orchestrator:
         (человек передумал); None — это новый запрос, вопрос снимается."""
         text = run.message.strip()
         low = intent.spoken(text)
-        if intent.STOP_RE.search(low) and not intent.DOC_REF_RE.search(low):
+        if intent.STOP_RE.search(low) and not intent.DOC_REF_RE.search(low) and not intent.NOT_STOP_RE.search(low):
             # «не надо», «отмена», «передумал» посреди уточнения: запрос снят, документа по нему не было
             run.session.pending = None
             run.log.emit("clarification", "user", status="warning", result_brief="человек снял запрос")
@@ -1091,6 +1087,30 @@ class Orchestrator:
             )
         return "\n".join(lines)
 
+    def _correction(self, run: Run) -> dict[str, Any] | None:
+        """Поправка только что подготовленного документа в этой реплике: какие поля и на что (docs/19, круг 1)."""
+        session = run.session
+        ask = session.last_ask
+        if session.last_draft_call is None or ask is None:
+            return None
+        distance = run.turn - ask.turn
+        if distance < 1 or distance > 5:
+            return None
+        op_name = session.last_draft_call[2]
+        # отдельное новое дело («закажи справку», «выстави счёт») — не поправка платежа
+        other = run.allowed_drafts - {"create_payment_draft", "cancel_document", "repeat_payment", op_name}
+        if other:
+            return None
+        # «добавь ещё 50», «на 20 меньше», «вдвое больше» — новая сумма считается от прежней
+        relative = references.relative_amount(run.message, session.last_amount, intent.user_amounts(run.message))
+        if relative is not None and relative > 0:
+            return {"amount": relative}
+        found = corrections.find(run.raw_message or run.message, session.last_amount, fresh=distance == 1)
+        fields = found.fields() if found is not None else {}
+        if fields.get("recipient") and not fields.get("amount") and not fields.get("purpose") and distance > 2:
+            return None
+        return fields or intent.draft_correction(run.message)
+
     async def _correction_calls(self, run: Run, fix: dict[str, Any]) -> list[ToolCall]:
         """Вызовы для поправки последнего документа: отмена прежнего и тот же вызов с поправленным полем."""
         if run.session.last_draft_call is None:
@@ -1109,24 +1129,42 @@ class Orchestrator:
             return []
         fields = set(op.input_model.model_fields)
         new = dict(args)
+        done = False
         if "amount" in fix and "amount" in fields:
             new["amount"] = f"{fix['amount']:.2f}"
-        elif "purpose" in fix and ({"purpose", "description"} & fields):
+            done = True
+        if "amount" in fix and "new_limit" in fields:
+            new["new_limit"] = f"{fix['amount']:.2f}"
+            done = True
+        if "purpose" in fix and ({"purpose", "description"} & fields):
             new["purpose" if "purpose" in fields else "description"] = str(fix["purpose"])
+            done = True
+        if "recipient" in fix and "counterparty_id" in fields:
+            cp_id = await self._resolve_recipient(run, str(fix["recipient"]), args.get("counterparty_id"))
+            if cp_id is None and not done:
+                return []
+            if cp_id is not None:
+                new["counterparty_id"] = cp_id
+                done = True
+        if done:
+            pass
         elif "product" in fix and ({"product", "plan", "offer_id"} & fields):
             new[next(k for k in ("product", "plan", "offer_id") if k in fields)] = fix["product"]
         elif "when" in fix and "when" in fields:
             new["when"] = str(fix["when"])
             new.pop("remind_on", None)
-        elif "recipient" in fix and "counterparty_id" in fields:
-            cp_id = await self._resolve_recipient(run, str(fix["recipient"]), args.get("counterparty_id"))
-            if cp_id is None:
-                return []
-            new["counterparty_id"] = cp_id
         else:
             return []
         if new == args:
             return []
+        if "counterparty_id" in new and new.get("counterparty_id") != args.get("counterparty_id"):
+            # другой получатель: счёт на оплату прежнего получателя к нему не относится
+            for key in ("invoice_id", "invoice_number"):
+                new.pop(key, None)
+        # поправку делает код: ссылка и «ожидаемый платёж» этой реплики к ней не относятся
+        run.expected = None
+        run.view.reference = None
+        run.view.unsure_amount = None
         # сумму этого вызова подставил код (прежняя или поправленная): проверка «сумма из слов реплики» её не трогает
         for key in self.MONEY_ARGS:
             if key in new and new[key] not in (None, ""):
@@ -1141,10 +1179,12 @@ class Orchestrator:
         """Новый получатель из поправки: «алексею савицкому», «стройдревпрому», а для одного имени («алексею») —
         однофамилец прежнего получателя. Нашёлся не один — None: тогда поправку разбирает модель."""
         from apps.agent.tools.ops.counterparty import pick
-        from apps.agent.tools.payee_match import by_other_words, refine
+        from apps.agent.tools.payee_match import by_other_words
 
         try:
-            matches = refine(pick(await run.gw.search_counterparties(words)), words, words)
+            from apps.agent.tools.ops.counterparty import look_up
+
+            matches, _ = await look_up(run.gw, words, words)
             if not matches and previous:
                 prev_id = run.session.labeler.unmask_text(str(previous))
                 prev = await run.gw.get_counterparty(prev_id)
@@ -1601,6 +1641,9 @@ class Orchestrator:
         said = intent.user_amounts(run.message)
         if not said:
             return None
+        earlier = [a for m in (run.view.human_messages or [])[-6:] for a in self._amounts_in(m)]
+        if run.qa or run.view.resolved:
+            said = said + earlier  # ответ на вопрос: сумма могла быть названа в самом запросе
         for key in self.MONEY_ARGS:
             if key not in args or args[key] in (None, ""):
                 continue
@@ -1612,6 +1655,11 @@ class Orchestrator:
             if all(value != s for s in said):
                 return f"{key}={args[key]}"
         return None
+
+    @staticmethod
+    def _amounts_in(text: str) -> list[Decimal]:
+        clean, _ = intent.normalize_money(text, about_money=True)
+        return intent.user_amounts(clean)
 
     async def _make_plan(self, run: Run, call: ToolCall) -> None:
         steps = call.arguments.get("steps") or []
@@ -2369,7 +2417,12 @@ class Orchestrator:
             why_template = "model_error"
         elif model_is_stub or not run.model_text:
             why_template = "no_model"
-        if run.keep_template and kind in ("answer", "confirmation_required"):
+        if kind == "confirmation_required" and run.model_text:
+            # текст у готового документа собирает код из полей документа: сумма, комиссия, «спишется» — те же числа,
+            # что в карточке (docs/19, пункт 2). Текст модели не берём, но сверяем и пишем итог в журнал
+            self._check_model_text(run, lab, facts, kind)
+            why_template = why_template or "by_design"
+        elif run.keep_template and kind in ("answer", "confirmation_required"):
             # итог собран кодом по просьбе операции: текст модели не берём, какой бы моделью он ни был написан
             why_template = why_template or "by_design"
         elif run.model_text and kind in ("answer", "confirmation_required"):
@@ -2476,6 +2529,10 @@ class Orchestrator:
             run.session.last_read_op = reads[-1]  # из чего следует действие в следующей реплике («оформи её»)
 
         self._remember_shown(run, kind, summary)
+        # о чём просили и что не подготовлено: следующая реплика «да, именно им, 326 рублей» — та же просьба
+        run.session.unfulfilled = (
+            set(run.allowed_drafts) if kind in ("answer", "error") and not run.drafts and run.allowed_drafts else set()
+        )
         pending: list[PendingAction] = []
         for doc, result in run.drafts:
             pa = PendingAction(
@@ -2592,6 +2649,29 @@ class Orchestrator:
         await self._state(run, state)
         await self._emit(run, "answer", response.model_dump(mode="json"))
         return response
+
+    def _check_model_text(self, run: Run, lab: Any, facts: list[Any], kind: str) -> None:
+        """Сверка текста модели у готового документа: на экран он не идёт, но неправда в нём видна в журнале."""
+        candidate = normalize_amounts(sanitize_bank_text(lab.unmask_text((run.model_text or "").strip())))
+        bad = unverified_numbers(candidate, facts, self._extra_numbers(run)) + unverified_word_numbers(candidate, facts)
+        claims = unverified_claims(candidate, facts)
+        for rx in (REQUISITES_CLAIM_RE, NO_SIGN_CLAIM_RE, DISOWN_CLAIMS_RE, DRAFT_CLAIMS_RE):
+            m = rx.search(candidate)
+            if m:
+                claims.append(m.group(0))
+        if run.amount_fixed:
+            claims.append(f"сумма исправлена кодом: {run.amount_fixed}")
+        banned = [h.found for h in find_banned_terms(candidate, BLOCKING)]
+        ok = not (bad or claims or banned)
+        code = "NUMBER_MISMATCH" if bad else "BANNED_TERM" if banned else "CLAIM_UNVERIFIED"
+        problems = [*bad, *claims, *[f"термин «{t}»" for t in banned]]
+        run.log.emit(
+            "verification",
+            "system",
+            status="ok" if ok else "warning",
+            error_code=None if ok else code,
+            result_brief="числа сверены" if ok else f"не сошлось: {', '.join(problems[:5])}",
+        )
 
     def _remember_shown(self, run: Run, kind: str, summary: str) -> None:
         """Что человек увидел в этом ответе — на это он сошлётся дальше («этим ребятам», «вторую», «ту же сумму»,

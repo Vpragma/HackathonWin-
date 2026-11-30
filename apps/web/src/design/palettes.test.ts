@@ -1,24 +1,23 @@
 /// <reference types="node" />
 /**
- * Три цветовые системы (docs/16-design-v3.md, шаг 2, правило 8): контраст AA для каждой пары «текст — фон»
- * в каждой системе и теме считается кодом, а не на глаз; старых готовых значений не осталось нигде.
+ * Один вид в двух темах (запись человека 30.11.2026, пункт А: палитры убраны совсем): контраст AA для каждой пары
+ * «текст — фон» считается кодом, а не на глаз; палитр и старых готовых значений не осталось нигде.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { PALETTES } from "./theme";
 
 const SRC = join(process.cwd(), "src");
 const CSS = readFileSync(join(SRC, "design", "palettes.css"), "utf-8");
 
-/** Блоки вида :root[data-palette="a"][data-theme="dark"] { --имя: #значение; … } */
+/** Блоки вида :root[data-theme="dark"] { --имя: #значение; … } */
 function blocks(): Map<string, Map<string, string>> {
   const out = new Map<string, Map<string, string>>();
-  const re = /:root\[data-palette="([abcv])"\]\[data-theme="(dark|light)"\]\s*\{([^}]*)\}/g;
+  const re = /:root\[data-theme="(dark|light)"\]\s*\{([^}]*)\}/g;
   for (const m of CSS.matchAll(re)) {
     const tokens = new Map<string, string>();
-    for (const t of m[3].matchAll(/--([\w-]+):\s*([^;]+);/g)) tokens.set(t[1], t[2].trim());
-    out.set(`${m[1]}/${m[2]}`, tokens);
+    for (const t of m[2].matchAll(/--([\w-]+):\s*([^;]+);/g)) tokens.set(t[1], t[2].trim());
+    out.set(m[1], tokens);
   }
   return out;
 }
@@ -66,17 +65,37 @@ const PAIRS: [fg: string, bg: string, min: number][] = [
   ["cat-taxes-ink", "cat-taxes-surface", 4.5],
 ];
 
-describe("три цветовые системы", () => {
+function files(dir: string): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) {
+      if (name === "contracts") continue;
+      out.push(...files(full));
+    } else if (/\.(css|tsx|ts)$/.test(name) && !name.endsWith("palettes.test.ts")) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+describe("цвета: один вид, две темы", () => {
   const all = blocks();
 
-  it("каждая система есть в обеих темах", () => {
-    for (const p of PALETTES) {
-      expect(all.has(`${p}/dark`), `${p}/dark`).toBe(true);
-      expect(all.has(`${p}/light`), `${p}/light`).toBe(true);
-    }
+  it("есть обе темы, и больше ничего", () => {
+    expect([...all.keys()].sort()).toEqual(["dark", "light"]);
   });
 
-  it("у всех систем и тем — один набор имён", () => {
+  it("палитр нет: ни атрибута, ни переключателя, ни образцов", () => {
+    const left: string[] = [];
+    for (const path of files(SRC)) {
+      const text = readFileSync(path, "utf-8");
+      if (/data-palette|setPalette|usePalette|--swatch-|client-menu__palette|data-accent/.test(text)) left.push(path);
+    }
+    expect(left).toEqual([]);
+  });
+
+  it("у обеих тем — один набор имён", () => {
     const names = [...all.values()].map((t) => [...t.keys()].sort().join(","));
     expect(new Set(names).size).toBe(1);
   });
@@ -96,12 +115,6 @@ describe("три цветовые системы", () => {
     });
   }
 
-  it("цвет бренда — поле: тёмная и светлая темы у системы одного поля", () => {
-    for (const p of PALETTES) {
-      expect(all.get(`${p}/dark`)!.get("color-field")).toBe(all.get(`${p}/light`)!.get("color-field"));
-    }
-  });
-
   it("«нужны вы» — янтарный, не цвет бренда", () => {
     for (const [key, tokens] of all) {
       expect(tokens.get("color-attention"), key).not.toBe(tokens.get("color-field"));
@@ -113,20 +126,6 @@ describe("три цветовые системы", () => {
 describe("старых готовых значений нет", () => {
   // Цвета второго круга (docs/16, «Что не так сейчас», п. 1): малиновый, зелёный прихода, серый фон и плитка.
   const OLD = ["#d6336c", "#3dd68c", "#ff6f9f", "#c2255c", "#0c0c0c", "#171717", "#24242c"];
-
-  function files(dir: string): string[] {
-    const out: string[] = [];
-    for (const name of readdirSync(dir)) {
-      const full = join(dir, name);
-      if (statSync(full).isDirectory()) {
-        if (name === "contracts") continue;
-        out.push(...files(full));
-      } else if (/\.(css|tsx|ts)$/.test(name) && !name.endsWith("palettes.test.ts")) {
-        out.push(full);
-      }
-    }
-    return out;
-  }
 
   it("ни в одном файле интерфейса", () => {
     const found: string[] = [];

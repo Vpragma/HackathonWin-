@@ -79,42 +79,8 @@ export function pickFont(search: string): string | null {
   return asked && (FONTS as readonly string[]).includes(asked) && asked !== "onest" ? asked : null;
 }
 
-/* ---------- Цветовая система (docs/16-design-v3.md, шаг 2): A «Ультрамарин», B «Пуща», C «Вишня» ---------- */
-
-export const PALETTES = ["v", "a", "b", "c"] as const;
-export type Palette = (typeof PALETTES)[number];
-export const DEFAULT_PALETTE: Palette = "v";
-export const PALETTE_KEY = "veza.palette";
-
-function isPalette(value: unknown): value is Palette {
-  return typeof value === "string" && (PALETTES as readonly string[]).includes(value);
-}
-
-/** Какую систему показать: адрес ?palette=… (для снимков и сравнения) → выбор человека → «Вишня». */
-export function pickPalette(search: string, saved: string | null): Palette {
-  const asked = new URLSearchParams(search).get("palette");
-  if (isPalette(asked)) return asked;
-  if (isPalette(saved)) return saved;
-  return DEFAULT_PALETTE;
-}
-
-export function currentPalette(root: HTMLElement = document.documentElement): Palette {
-  return isPalette(root.dataset.palette) ? root.dataset.palette : DEFAULT_PALETTE;
-}
-
-/** Выбор человека в меню «Палитра»: сразу на экране и запомнен, как тема. */
-export function setPalette(palette: Palette): void {
-  document.documentElement.dataset.palette = palette;
-  storage()?.setItem(PALETTE_KEY, palette);
-  for (const fn of listeners) fn();
-}
-
-export function usePalette(): Palette {
-  return useSyncExternalStore(subscribe, () => currentPalette(), () => DEFAULT_PALETTE);
-}
-
-// На случай, если theme-init.js не загрузился: тема и система всё равно встанут до первого кадра приложения.
+// На случай, если theme-init.js не загрузился: тема всё равно встанет до первого кадра приложения.
 applyTheme(pickTheme(window.location.search, storage()?.getItem(THEME_KEY) ?? null));
-document.documentElement.dataset.palette = pickPalette(window.location.search, storage()?.getItem(PALETTE_KEY) ?? null);
+storage()?.removeItem("veza.palette"); // палитр больше нет: выбор прошлых дней не должен ломать вид
 const font = pickFont(window.location.search);
 if (font) document.documentElement.dataset.font = font;

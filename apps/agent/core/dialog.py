@@ -441,12 +441,14 @@ AMBIGUITIES: tuple[Ambiguity, ...] = (
 def ambiguous_topic(text: str) -> Ambiguity | None:
     """Вопрос, который можно понять двояко: «какие карты доступны» — свои или новые. Сказано «мои» или «новые» —
     не двояко."""
-    low = S(text).strip().rstrip("?!. ")
-    if not low or len(low) > 90:
-        return None
-    for a in AMBIGUITIES:
-        if a.ask.search(low) and not a.own.search(low) and not a.other.search(low):
-            return a
+    low = S(text).strip()
+    for part in re.split(r"[.!?;]+", low):
+        part = part.strip(" ,")
+        if not part or len(part) > 110:
+            continue
+        for a in AMBIGUITIES:
+            if a.ask.search(part) and not a.own.search(low) and not a.other.search(part):
+                return a
     return None
 
 
@@ -563,6 +565,12 @@ def superlative(text: str) -> Superlative | None:
         return None
     order = "smallest" if (m.group("small") or m.group("small2")) else "largest"
     direction = "debit" if m.group("out") else "credit" if m.group("in") else None
+    if direction is None:
+        # «глянуть траты за октябрь, какая самая крупная одна операция» — о тратах
+        if re.search(_THING_OUT + r"|потратил|ушло|списал", low) and not re.search(_THING_IN + r"|пришло", low):
+            direction = "debit"
+        elif re.search(_THING_IN + r"|пришло|получил", low) and not re.search(_THING_OUT, low):
+            direction = "credit"
     plural = bool(
         re.search(
             r"(трат[ыа]?м?и?|расход(?:ы|ов)|платеж(?:и|ей)|операци(?:и|й)|списани(?:я|й)|покупк(?:и|ок)|переводы)$",

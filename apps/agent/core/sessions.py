@@ -98,6 +98,8 @@ class Session:
     last_amount: Decimal | None = None
     # документ, подготовленный последним, и что человек о нём просил: слова запроса и ответов на вопросы
     last_ask: LastAsk | None = None
+    # операции записи, о которых человек просил прошлым ходом, а документа не получилось
+    unfulfilled: set[str] = field(default_factory=set)
     # платёж, в котором коду понятно всё, кроме «кого из похожих»: сумма и назначение ждут выбора человека
     pending_payment: dict[str, Any] | None = None
     lock: Any = field(default_factory=lambda: None)

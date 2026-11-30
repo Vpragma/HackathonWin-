@@ -92,10 +92,12 @@ NOT_MONEY_NEXT = re.compile(
     re.IGNORECASE,
 )
 RUB_WORD = re.compile(
-    r"рубл\w*|рублю|рублик\w*|рубас\w*|руб|р|byn|бун\w*|рублёў|рублеу|рублі|бр|бел\w{0,10}", re.IGNORECASE
+    r"руб(?!и|а(?!с))\w*|рулб\w*|рбул\w*|рбл\w*|руюл\w*|р|byn|бун\w*|бр|бел\w{0,10}|rub\w*", re.IGNORECASE
 )
-MONEY_NEXT = re.compile(r"\s*(?:бел\w*\.?\s*)?(?:рубл|рубас|руб|р\.|р(?![а-яё])|byn|бун|т\.?\s?р)", re.IGNORECASE)
-KOP_WORD = re.compile(r"копе\w*|копи\w*ек|коп|капе\w*", re.IGNORECASE)
+MONEY_NEXT = re.compile(
+    r"\s*(?:бел\w*\.?\s*)?(?:руб|рулб|рбул|рбл|р\.|р(?![а-яё])|byn|бун|т\.?\s?р|rub)", re.IGNORECASE
+)
+KOP_WORD = re.compile(r"копе\w*|копи\w*ек|копек\w*|кпое\w*|коеп\w*|копй\w*|коп|капе\w*|kop\w*", re.IGNORECASE)
 # «с копейками», «с хвостиком», «с чем-то»: сколько копеек, человек не сказал
 UNSURE_TAIL = re.compile(
     r"[\s,]*(?:с|и|со)\s+(?:какими[\s-]*то\s+|небольшими\s+)?(?:копейками|копеечками|копьем|копейкой|хвостиком|хвостом|чем[\s-]?то|"
@@ -646,6 +648,8 @@ def is_money_context(text: str, found: Found, about_money: bool) -> bool:
     tail = text[found.end :]
     if (NOT_MONEY_NEXT.match(tail) and not MONEY_NEXT.match(tail)) or (found.words and ORDINAL_NEXT.match(tail)):
         return False
+    if found.money and not found.weak and re.fullmatch(r"[а-яё]+", found.text.lower()) and found.text.lower() in SLANG:
+        return True  # «полтинник», «пятихатку» — всегда деньги
     if not found.words and not found.weak:
         return True  # «2 тыс», «1.5к», «228 рублей 50 копеек» — сокращения сумм
     if found.weak:

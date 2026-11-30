@@ -188,7 +188,11 @@ def resolve_period(text: str | None, today: date, default_days: int = 30, *, fut
             prev_start = date(prev_end.year, 3 * ((prev_end.month - 1) // 3) + 1, 1)
             return Period(prev_start, prev_end, "в прошлом квартале", True)
         return Period(q_start, today, "за квартал", True)
-    if "за год" in low or "этом году" in low:
+    if re.search(r"за\s+(?:весь\s+)?(?:прошл\w+|минул\w+)\s+год(?!у)|в\s+прошлом\s+году|у\s+минулым\s+годзе", low) and not re.search(
+        r"(?:" + "|".join(MONTH_STEMS) + r")[а-я]*\s+(?:прошл|минул)", low
+    ):
+        return Period(date(today.year - 1, 1, 1), date(today.year - 1, 12, 31), "за прошлый год", True)
+    if re.search(r"за\s+(?:весь\s+)?(?:этот\s+|текущий\s+|цел\w+\s+|гэты\s+)?год(?![а-я])|этом\s+году|с\s+начала\s+(?:этого\s+)?года|гэтым\s+годзе", low):
         return Period(date(today.year, 1, 1), today, "за год", True)
     back = 2 if "позапрошл" in low and "год" in low else 1 if "прошл" in low and "год" in low else 0
     for i, stem in [*enumerate(MONTH_STEMS, start=1), *enumerate(BY_MONTH_STEMS, start=1)]:

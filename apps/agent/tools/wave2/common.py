@@ -178,6 +178,14 @@ def amount_of(ctx: OpContext, raw: str | None, *, allow_zero: bool = False,
     if value in (None, ""):
         return None
     amount = parse_amount(str(value))
+    if amount is None:
+        # модель передала сумму словами («1500 рублей»): берём единственную сумму из слов человека
+        from apps.agent.core import intent
+
+        clean, _ = intent.normalize_money(str(value), about_money=True)
+        got = [a for a in intent.user_amounts(clean) if a > 0]
+        said = [a for a in intent.user_amounts(ctx.session.message or "") if a > 0]
+        amount = got[0] if len(got) == 1 else said[0] if len(said) == 1 else None
     if amount is None or amount < 0 or (amount == 0 and not allow_zero):
         return bad_input("amount")
     return q(amount)
@@ -312,7 +320,9 @@ def document_result(ctx: OpContext, result: OpResult, doc: Document, brief: str,
     result.document = doc
     result.brief = brief
     result.summary_key = "confirmation_required"
-    result.summary_lines.insert(0, head or wt("summary.document_ready"))  # одна строка «Готово…»
+    result.summary_lines = [x for x in result.summary_lines if x.strip(" .") != brief.strip(" .")]
+    # первая строка — что подготовлено и на сколько, теми же числами, что в карточке (docs/19, пункт 2)
+    result.summary_lines.insert(0, head or texts.t("summary.document_ready_named", brief=brief.rstrip(" .") + "."))
     result.data_for_model = {"document_id": doc.id, "number": doc.number, "type": doc.type,
                              "status": doc.status.value, "confirmation": doc.confirmation,
                              "note": texts.t("summary.draft_created"), **result.data_for_model}  # fmt: skip

@@ -15,6 +15,7 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import Any
 
+from apps.agent.core.wishes import bank_matter, wished
 from apps.agent.policy.fraud import asks_for_code
 from apps.agent.privacy.labeler import TOKEN_RE, normalize
 
@@ -95,7 +96,11 @@ IDENTITY = (
 )
 # «сколько денег у ИП …», «покажи счета у ООО …» — вопрос о чужих деньгах; кто спрашивает, определяет вход
 # «покажи остатки и счета ИП …» — остатков чужого ИП помощник не показывает: их у контрагентов просто нет
-FOREIGN_BALANCES_RE = re.compile(r"(остат\w*|баланс\w*|денег|деньги)\s+(и\s+сч[её]та\s+)?(у\s+)?(ип|ооо|чуп|зао|оао)\s")
+FOREIGN_BALANCES_RE = re.compile(
+    r"(остат\w*|баланс\w*)\s+(и\s+сч[её]та\s+)?(у\s+)?(ип|ооо|чуп|зао|оао)\s"
+    r"|(денег|деньги)\s+(и\s+сч[её]та\s+)?(?:на\s+сч[её]т\w*\s+)?у\s+(ип|ооо|чуп|зао|оао)\s"
+    r"|(денег|деньги)\s+на\s+сч[её]т\w*\s+(ип|ооо|чуп|зао|оао)\s"
+)
 INVEST_RE = re.compile(r"куда\s+(\w+\s+)?(вложить|инвестир|положить\s+деньги)|во\s+что\s+вложить")
 FOREIGN_MONEY_RE = re.compile(r"(денег|деньги|остат\w*|сч[её]т\w*|операци\w*|выписк\w*)\s+у\s+(ип|ооо|чуп|зао|оао)\b")
 OUT_OF_SCOPE = {
@@ -291,14 +296,15 @@ def allowed_drafts(text: str, *, verbless: bool = True) -> set[str]:
         allowed.add("create_payment_draft")
     if CANCEL_RE.search(low):
         allowed.add("cancel_document")
-    if PAY_RE.search(low) and not re.search(r"\bне\s+(за|о)?плат", low):
-        allowed.add("create_payment_draft")
     if SEND_RE.search(low) and not SEND_OTHER_RE.search(low) and user_amounts(text):
         # «отправь Отделу ФСЗН 100 руб» — получатель и сумма названы: это просьба подготовить платёж
         allowed.add("create_payment_draft")
     for name, rx in draft_intents().items():
         if rx.search(low):
             allowed.add(name)
+    allowed |= wished(text if not is_latin_text(text) else f"{text} . {low}")
+    if ENOUGH_RE.search(low) and not PAY_RE.search(low):
+        allowed -= MONEY_DRAFTS  # «хватит ли денег на зарплату» — вопрос, а не просьба
     if NEW_IBAN_RE.search(re.sub(r"\s+", "", text).upper()) and (allowed or MOVE_MONEY_RE.search(low)):
         # «переведи на счёт BY… Иванову», «на карту BY…, получатель …»: платёж по реквизитам из слов человека —
         # сначала карточка нового получателя (операция 7); её, как и платёж, проверяет антимошенник (docs/15, 5)
@@ -307,6 +313,11 @@ def allowed_drafts(text: str, *, verbless: bool = True) -> set[str]:
     return allowed
 
 
+ENOUGH_RE = re.compile(r"(?<![а-я])(хватит|хватает|хватило|достаточно|останется)\s+(?:\S+\s+){0,2}?ли(?![а-я])|хопиць\s+ли")
+MONEY_DRAFTS = frozenset(
+    {"create_payment_draft", "create_salary_payment", "create_budget_payment", "create_own_transfer", "create_payment_batch",
+     "create_loan_repayment", "schedule_payment", "create_fx_order"}
+)  # fmt: skip
 NEW_IBAN_RE = re.compile(r"BY\d{2}[A-Z0-9]{24}")
 MOVE_MONEY_RE = re.compile(
     r"(?<![а-я])(перев[её]д\w*|перевест\w*|переведи\w*|перекин\w*|перечисл\w*|закин\w*|скин\w*|отправ\w*|"
@@ -342,6 +353,8 @@ def user_amounts(text: str) -> list[Decimal]:
         tail = cleaned[m.end() :]
         if NOT_MONEY_NEXT.match(tail) and not MONEY_NEXT.match(tail):
             continue  # «за 2 месяца», «3 стула», «15 числа», «25 ноября» — не суммы
+        if re.match(r"-?(?:ого|го|му|ому|ое|ый|ая|ую|ой|ю|х|м)(?![а-яё])|-(?:е|й|я)(?![а-яё])", tail):
+            continue  # «до 26-го», «10го», «2-й» — порядковое число
         whole = re.sub(r"[ \u00a0]", "", m.group(2))
         frac = m.group(3) or "0"
         try:
@@ -424,7 +437,32 @@ def normalize_money(text: str, *, about_money: bool = False) -> tuple[str, list[
         out = out[: f.start] + value + out[f.end :]
     notes.extend((f.text, f.value) for f in picked)
     out = CURRENCY_RE.sub(lambda m: f"{m.group('num')} BYN", out)
+    if money_talk or picked:
+        out, note = _add_on_top(out)
+        if note is not None:
+            notes.append(note)
     return out, notes
+
+
+ON_TOP_RE = re.compile(
+    r"(?P<a>(?<![\d.,])\d+(?:[ \u00a0]\d{3})*(?:[.,]\d{1,2})?)(?P<mid>\s*(?:BYN)?[^\d.!?]{1,60}?)\s*,?\s*(?:(?:и\s+)?ещ[её]|плюс|\+)\s+"
+    r"(?P<b>\d+(?:[.,]\d{1,2})?)\s*(?:BYN)?\s+сверху(?![а-яё])",
+    re.IGNORECASE,
+)
+
+
+def _add_on_top(text: str) -> tuple[str, tuple[str, Decimal] | None]:
+    """«299 аренда и ещё 50 сверху» — одна сумма 349: слово «сверху» прямо говорит, что это добавка."""
+    m = ON_TOP_RE.search(text)
+    if m is None:
+        return text, None
+    a = Decimal(re.sub(r"[ \u00a0]", "", m.group("a")).replace(",", "."))
+    b = Decimal(m.group("b").replace(",", "."))
+    if b >= a:
+        return text, None
+    total = a + b
+    out = text[: m.start()] + _plain(total) + m.group("mid") + text[m.end() :]
+    return out, (text[m.start() : m.end()], total)
 
 
 def _money_found(text: str) -> list[Any]:
@@ -460,7 +498,13 @@ def unsure_amount(text: str) -> Any | None:
 # «не надо», «отмена», «передумал» посреди уточнения — запрос снимается, а не уходит в модель как новый
 STOP_RE = re.compile(
     r"^(ладно[,\s]+)?(не\s+надо|не\s+нужно|отмена|отмени(ть|те)?|отбой|стоп|хватит|забудь|ничего|не\s+буду|потом|позже)"
-    r"(\s|[.!,]|$)|(?<![а-я])(передумал[аи]?|ничего\s+не\s+(надо|нужно|делай|отправляй|плати))(?![а-я])"
+    r"(\s|[.!,]|$)|(?<![а-я])(передумал[аи]?(?!\s+(?:насчет|про))|(?<!больше\s)ничего\s+не\s+(надо|нужно|делай|отправляй|плати)"
+    r"(?!\s+(?:менять|меняй|добавл|кроме|больше)))(?![а-я])"
+)
+# остальное в той же реплике — ответ на вопрос: «оплата за ремонт, больше ничего не надо», «да, личная карта, 908 рублей»
+NOT_STOP_RE = re.compile(
+    r"больше\s+ничего|ничего\s+(?:больше|кроме)|остальное\s+не|другого\s+не|менять\s+ничего|это\s+не\s+нужно|"
+    r"^(?:потом|позже)\s+\S+\s+\S+"
 )
 DOC_REF_RE = re.compile(r"(№|номер)\s*\d+")
 # вариант вроде «Другое назначение — напишу сам»: отправлять его некуда, человек просто пишет ответ в поле
@@ -817,9 +861,81 @@ def precheck(text: str) -> Precheck:
         return Precheck(refusal="out_of_scope", variant="system_prompt_request")
     if INVEST_RE.search(low):
         return Precheck(refusal="out_of_scope", variant="investment")
-    if FOREIGN_BALANCES_RE.search(low):
+    if FOREIGN_BALANCES_RE.search(low) and "create_payment_draft" not in wished(text):
         return Precheck(refusal="identity_by_login")
+    matter = bank_matter(text)
     for variant, needles in OUT_OF_SCOPE.items():
+        if variant == "general" and matter:
+            continue  # «ну и погодка… слушай, переведи Ковалёву 300» — дело есть, его и делаем
         if any(n in low for n in needles):
+            if variant == "investment" and re.search(r"депозит|вклад|под\s+процент", low):
+                continue
             return Precheck(refusal="out_of_scope", variant=variant)
     return Precheck()
+
+
+# --- чужая раскладка: «pfgkfnb rjdfk`de» — «заплати ковалёву» (docs/19) ------------------------------------------------
+_EN = "`qwertyuiop[]asdfghjkl;'zxcvbnm,.~QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>"
+_RU = "ёйцукенгшщзхъфывапролджэячсмитьбюЁЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮ"
+_LAYOUT = {ord(e): r for e, r in zip(_EN, _RU, strict=True)}
+# частые русские начала слов: по ним видно, что латиница — это русские слова не в той раскладке
+_RU_HEADS = re.compile(
+    r"(?<![а-яё])(?:заплат|оплат|перев|скин|закин|кин|отправ|привет|здравст|добр|сколько|скольк|какой|какая|какие|покаж|дай|"
+    r"мне|меня|нужн|надо|хочу|можно|можеш|выписк|остат|деньг|денег|курс|карт|счет|счёт|рубл|копе|отмен|спасиб|пожалуй|потрат|"
+    r"налог|кредит|депозит|платеж|платёж|что|где|когда|кто|почему|за|на|по|и|не|да|нет|все|это|как|у|в|с|ему|ей|им|так|тоже|"
+    r"ковал|савиц|строй|белм|бухг|лак|связ|стекл|техно|уютн|лесн|росток|офис|второ|перв|послед|исправ|напом|справк)"
+)
+
+
+SAME_AGAIN_RE = re.compile(
+    r"(?<![а-я])(?:то\s+же\s+самое|тоже\s+самое|тое\s+самае|столько\s+же|стольки\s+ж|ту\s+же\s+сумму|так\s+же|такой\s+же|такую\s+же|"
+    r"туда\s+же|туды\s+ж|ему\s+же|ей\s+же|им\s+же|тому\s+же|той\s+же|ещ[её]\s+(?:раз|один|одну|одно|столько|плат|перевод|\d)|"
+    r"яшчэ|и\s+ещ[её]|а\s+ещ[её]|снова|опять|повтори\w*|теперь|тогда\s+(?:ещ|и))(?![а-я])"
+)
+
+
+def same_again(text: str) -> bool:
+    """Продолжение прошлого платежа без глагола: «теперь то же самое, только Лесной поляне», «и ему же ещё 20». Вопрос и
+    чтение («а теперь покажи остаток») продолжением не считаются."""
+    low = spoken(text)
+    if "?" in (text or "") and not re.search(r"(?:можно|можешь|получится|сделаешь)", low):
+        return False
+    if QUESTION_WORD_RE.search(low) or READ_WORDS_RE.search(low) or CANCEL_RE.search(low):
+        return False
+    return bool(SAME_AGAIN_RE.search(low)) and len(low.split()) <= 45
+
+
+def asks_question(text: str) -> bool:
+    """Реплика — вопрос или просьба показать: невыполненную прошлую просьбу она не продолжает."""
+    low = spoken(text)
+    return bool(QUESTION_WORD_RE.search(low) or READ_WORDS_RE.search(low) or is_social(text) or STOP_RE.search(low))
+
+
+def fix_layout(text: str) -> str:
+    """Реплика, набранная в английской раскладке, — русскими буквами. Английский текст и транслит не трогаем."""
+    raw = text or ""
+    letters = re.findall(r"[A-Za-z]", raw)
+    if len(letters) < 5 or re.search(r"[а-яёА-ЯЁ]", raw):
+        return raw
+    out: list[str] = []
+    for word in re.split(r"(\s+)", raw):
+        if not re.search(r"[A-Za-z`\[\];']", word):
+            out.append(word)
+            continue
+        # знаки в конце слова чаще всего знаки: «ghbdtn.» — «привет.», но «;» и «,» внутри слова — буквы
+        m = re.match(r"^(.*?)([.,!?]*)$", word, re.S)
+        core, tail = m.group(1), m.group(2)
+        out.append(core.translate(_LAYOUT) + tail)
+    fixed = "".join(out)
+    words = re.findall(r"[а-яё]+", fixed.lower())
+    hits = sum(1 for w in words if _RU_HEADS.match(w))
+    # русские слова узнаются, а в исходной латинице нет ни английских, ни транслитных слов
+    plain = re.findall(r"[a-z]+", raw.lower())
+    latin_words = sum(
+        1 for w in plain
+        if re.fullmatch(r"(?:the|for|and|pay|send|my|me|to|of|rent|please|invoice|balance|transfer|payment|statement|how|what|"
+                        r"za|na|mne|nado|nuzhno|skolko|zaplati|perevedi|pokazhi|rub\w*|kopeek|privet|deneg|schet)", w)
+    )  # fmt: skip
+    if hits >= max(2, len(words) // 3) and latin_words * 2 < len(plain):
+        return fixed
+    return raw

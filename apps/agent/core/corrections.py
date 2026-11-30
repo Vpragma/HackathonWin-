@@ -1,0 +1,185 @@
+"""Поправка только что подготовленного документа живыми словами (docs/19, круг 1).
+
+«Нет, не 190, а 453 руб.», «давай 287,28, а не 267», «исправь на 287,28 и скажи, сколько с комиссией», «переводить надо
+не бухгалтеру, а офис-мастер», «назначение поменяйте на „за электричество“». Что поправлено — решает код: прежний
+неподписанный черновик отменяется, новый готовится с тем же самым, кроме названных полей.
+
+Новое дело («заплати Ковалёву 900») поправкой не считается: в нём нет слова-поправки и есть свой получатель.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Any
+
+from apps.agent.core.references import spoken
+
+CUE_RE = re.compile(
+    r"(?<![а-я])(?:нет|не\s+то|не\s+та|не\s+так|не\s+тот|ошиб\w*|исправ\w*|поправ\w*|поменя\w*|помен\w*|измен\w*|замен\w*|передела\w*|"
+    r"лучше|давай(?:те)?|пусть|сделай(?:те)?|стоп\w*|стойте|стой|погод\w*|вместо|а\s+не|точнее|вернее|ой|хотя|перепут\w*|"
+    r"не\s+\S+(?:\s+\S+){0,5}?\s*,?\s+а\s|нужно\s+было|надо\s+было|должно\s+быть|на\s+самом\s+деле|новый\s+плат\w*|"
+    r"переправ\w*|выправ\w*|змян\w*|зман\w*|скорректир\w*|обнови\w*|не,)"
+)
+# просьба о другом деле рядом с поправкой: «…и заодно покажи остаток» — поправка остаётся поправкой
+PURPOSE_RES = (
+    re.compile(
+        r"назначени\w*(?:\s+платежа)?\s*(?:(?:надо|нужно|лучше|пусть|давай|можно|мне|пожалуйста|просто)\s+)*"
+        r"(?:поменя\w*|помен\w*|измен\w*|замен\w*|исправ\w*|сдела\w*|напиш\w*|укаж\w*|постав\w*|пусть\s+будет|будет|другое|такое|"
+        r"переправ\w*|поправ\w*|должно\s+быть)?\s*(?:на|:|—|-|,)?\s*[«\"„]?(?P<p>[^«»\"“”.!?]{3,160})"
+    ),
+    re.compile(
+        r"(?:поменя\w*|измен\w*|исправ\w*|замен\w*|помен\w*)\s+назначени\w*(?:\s+платежа)?\s*(?:на|:|—|-)?\s*[«\"„]?(?P<p>[^«»\"“”.!?]{3,160})"
+    ),
+    re.compile(
+        r"в\s+назначени\w*\s+(?:напиш\w*|укаж\w*|постав\w*|пусть\s+будет|должно\s+быть)\s*[:«\"„-]*\s*(?P<p>[^«»\"“”.!?]{3,160})"
+    ),
+)
+_STOP_TAIL = re.compile(
+    r"[\s,]+(?:плиз|пожалуйста|пж|спасибо|пожалуй|если\s+можно|ладно|ок|ага|ну\s+то\s+есть|то\s+есть|а\s+не|вместо|мне\s+так|остальное|"
+    r"сумм\w+|а\s+сумм\w+|получател\w+|и\s+всё|и\s+все|так\s+удобнее).*$"
+)
+NOT_X_A_Y = re.compile(r"(?<![а-я])не\s+(?P<x>[^.!?;]{1,70}?)[\s,]+а\s+(?:на\s+|для\s+|в\s+)?(?P<y>[^.!?;]{2,70})")
+Y_A_NE_X = re.compile(r"(?P<y>[^.!?;,]{2,70})[\s,]+а\s+не\s+(?P<x>[^.!?;,]{1,70})")
+NEW_ON = re.compile(r"нов\w+\s+(?:\S+\s+){0,3}?на\s+(?P<y>\d[\d\s]*(?:[.,]\d{1,2})?)")
+FIX_ON = re.compile(
+    r"(?:исправ\w*|поменя\w*|помен\w*|измен\w*|замен\w*|сдела\w*|поправ\w*|давай\w*|пусть|выправ\w*|змян\w*|переправ\w*)\s+(?:\S+\s+){0,4}?"
+    r"(?:на\s+|будет\s+)?(?P<y>\d[\d\s]*(?:[.,]\d{1,2})?)"
+)
+MUST_BE = re.compile(r"(?:нужно|надо|должно)\s+(?:было|быть)?\s*(?:\S+\s+){0,3}?(?P<y>\d[\d\s]*(?:[.,]\d{1,2})?)")
+RECIPIENT_HEAD = re.compile(
+    r"(?:получател\w*|адресат\w*)\s+(?:\S+\s+){0,3}?(?:поменя\w*|измен\w*|исправ\w*|замен\w*|другой|должен\s+быть|нужен|на|—|-|:)\s*(?:на\s+)?"
+    r"(?P<y>[^.!?;,]{2,60})"
+)
+_PRONOUN_X = re.compile(r"^(?:ему|ей|им|тому|той|этому|этой|туда|ему\s+же|этим|тем)$")
+WHEN_RE = re.compile(
+    r"(?:перенеси|перенести|лучше|давай|на)\s+(?:на\s+)?(?P<w>завтра|послезавтра|понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье|"
+    r"через\s+\S+\s+\S+|\d{1,2}\s+(?:январ|феврал|март|апрел|ма[яй]|июн|июл|август|сентябр|октябр|ноябр|декабр)\w*|\d{1,2}\.\d{1,2}(?:\.\d{4})?)"
+)
+
+
+@dataclass
+class Correction:
+    amount: Decimal | None = None
+    recipient: str = ""
+    purpose: str = ""
+    when: str = ""
+
+    def fields(self) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        if self.amount is not None:
+            out["amount"] = self.amount
+        if self.recipient:
+            out["recipient"] = self.recipient
+        if self.purpose:
+            out["purpose"] = self.purpose
+        if self.when:
+            out["when"] = self.when
+        return out
+
+
+def _amounts(text: str) -> list[Decimal]:
+    from apps.agent.core import intent
+
+    clean, _ = intent.normalize_money(text, about_money=True)
+    return [a for a in intent.user_amounts(clean) if a > 0]
+
+
+def _amount_fix(text: str, current: Decimal | None) -> Decimal | None:
+    from apps.agent.core import intent
+
+    clean, _ = intent.normalize_money(text, about_money=True)
+    low = spoken(clean)
+    all_amounts = [a for a in intent.user_amounts(clean) if a > 0]
+    if not all_amounts:
+        return None
+    fresh = [a for a in dict.fromkeys(all_amounts) if a != current]
+    for rx in (NOT_X_A_Y, Y_A_NE_X):
+        m = rx.search(low)
+        if m:
+            y = [a for a in intent.user_amounts(clean[m.start("y") : m.end("y")]) if a > 0]
+            if y:
+                pick = y[-1] if rx is Y_A_NE_X else y[0]
+                return pick if pick != current else None
+    for rx in (NEW_ON, FIX_ON, MUST_BE):
+        m = rx.search(low)
+        if m:
+            y = [a for a in intent.user_amounts(clean[m.start("y") : m.end("y") + 1]) if a > 0]
+            if y and y[0] != current and y[0] in fresh:
+                return y[0]
+    if len(fresh) == 1:
+        return fresh[0]
+    return None
+
+
+def _recipient_fix(text: str) -> str:
+    low = spoken(text).replace("«", "").replace("»", "").replace('"', "")
+    for rx in (NOT_X_A_Y, Y_A_NE_X, RECIPIENT_HEAD):
+        for m in rx.finditer(low):
+            y = re.sub(r"\d[\d\s.,]*(?:byn|руб\w*|р\.?|коп\w*)?", " ", m.group("y")).strip(" ,.-")
+            x = (m.groupdict().get("x") or "").strip(" ,.-")
+            if rx is Y_A_NE_X:
+                y = y.split(" ", 12)[-1] if False else y
+            y = re.sub(
+                r"^(?:для|в|на|к|фирме|компании|ип|ооо|чуп|это|нужно|надо|переведи\w*|перевод\w*)\s+", "", y
+            ).strip()
+            if not y or not re.search(r"[а-яa-z]{3,}", y):
+                continue
+            if re.search(r"\d", m.group("y")) and not re.search(r"[а-я]{4,}", re.sub(r"(руб\w*|коп\w*|byn)", "", y)):
+                continue  # «не 300, а 350» — сумма, а не получатель
+            if re.match(r"(?:за|назначени\w*|сумм\w*|на\s+\d|с\s+комисси\w*|потом|завтра)", y):
+                continue
+            if x and not _PRONOUN_X.match(x) and re.match(r"за\s", x):
+                continue  # «не за ключи, а за электричество» — назначение
+            return y[:60]
+    return ""
+
+
+def _purpose_fix(text: str) -> str:
+    low = spoken(text)
+    for rx in PURPOSE_RES:
+        m = rx.search(low)
+        if m:
+            start, end = m.start("p"), m.end("p")
+            raw = text[start:end].strip(' «»"„“,-—:')
+            cut = _STOP_TAIL.search(spoken(raw))
+            if cut:
+                raw = raw[: cut.start()].strip()
+            raw = re.sub(r"^(?:на|будет|пусть\s+будет)\s+", "", raw, flags=re.IGNORECASE).strip(' «»"„“')
+            if len(raw) >= 3 and not re.fullmatch(
+                r"(?:то\s+же|тоже|прежнее|как\s+было|оставь\w*|не\s+трогай\w*|такое\s+же).*", spoken(raw)
+            ):
+                return raw[:200]
+    m = re.search(r"не\s+за\s+[^,.]{2,40}[\s,]+а\s+за\s+(?P<p>[^,.!?]{3,80})", low)
+    if m:
+        return "Оплата за " + text[m.start("p") : m.end("p")].strip()
+    return ""
+
+
+def find(text: str, current: Decimal | None, *, fresh: bool) -> Correction | None:
+    """Поправка документа или None. `fresh` — документ подготовлен прошлым ходом: тогда хватает и слабого знака."""
+    low = spoken(text).strip()
+    if not low or len(low) > 600:
+        return None
+    out = Correction(purpose=_purpose_fix(text))
+    cue = bool(CUE_RE.search(low))
+    if cue:
+        out.amount = _amount_fix(text, current)
+        out.recipient = _recipient_fix(text)
+        m = WHEN_RE.search(low)
+        if m and fresh:
+            out.when = m.group("w")
+    elif fresh and re.fullmatch(
+        r"(?:на\s+)?\d[\d\s]*(?:[.,]\d{1,2})?\s*(?:byn|руб\w*|р\.?)?[\s.!]*", spoken(_norm(text))
+    ):
+        out.amount = _amount_fix(text, current)  # одно число сразу после документа — новая сумма
+    if out.purpose and out.recipient and spoken(out.recipient) in spoken(out.purpose):
+        out.recipient = ""
+    return out if out.fields() else None
+
+
+def _norm(text: str) -> str:
+    from apps.agent.core import intent
+
+    return intent.normalize_money(text, about_money=True)[0]
