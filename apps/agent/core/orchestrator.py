@@ -802,7 +802,12 @@ class Orchestrator:
                     run.summary_lines, run.summary_key, run.keep_template = [texts.t("clarify.cancel.kept")], "answer", True
                     self._log_user_message(run)
                     return
-            elif run.allowed_drafts <= {"create_payment_draft"} and undo.numbered(run.message) and await self._known_number(run):
+            elif (
+                run.resume_call is None  # «распечатай платёжку № 58; отмени 166»: ход уже отдан печати
+                and run.allowed_drafts <= {"create_payment_draft"}
+                and undo.numbered(run.message)
+                and await self._known_number(run)
+            ):
                 run.allowed_drafts = {"cancel_document"}  # «убери 157, 158»: номера документов, слова «платёж» нет
             elif "cancel_document" in run.allowed_drafts and undo.only_cancel(run.message):
                 run.allowed_drafts = {"cancel_document"}  # «отмени 158 и депозит»: депозит — то, что отменяют
