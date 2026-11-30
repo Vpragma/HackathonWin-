@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /** Классы главной (home7…) заводит только home.css: чужое правило с тем же именем однажды залило главную чернилами. */
@@ -13,7 +13,7 @@ const cssFiles = (dir: string): string[] =>
 
 describe("имена классов главной", () => {
   it("правил для home7 нет нигде, кроме home.css", () => {
-    const found = cssFiles(SRC).filter((path) => /\.home7\b/.test(readFileSync(path, "utf-8"))).map((path) => path.slice(SRC.length + 1).replace(/\/g, "/"));
+    const found = cssFiles(SRC).filter((path) => /\.home7\b/.test(readFileSync(path, "utf-8"))).map((path) => relative(SRC, path).split(sep).join("/"));
     expect(found).toEqual(["v7/home.css"]);
   });
 
