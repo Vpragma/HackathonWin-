@@ -63,7 +63,7 @@ const SCREENS = {
     line: 'whole',
     ca: `${op('21.11', 'Северный двор', '+2 300,00', 'far')}${op('24.11', 'Эквайринг', '+1 240,00', 'mid')}${op('24.11', 'Банк ' + BANK[S.bank].name, '−45,00', 'mid')}
          ${pisar('09:40', 'Сегодня последний день взносов в&nbsp;ФСЗН', 'big')}`,
-    ra: `<div class="side"><h2>Пришло больше, чем ушло</h2>${pairs([['24.11 Банк Вежа', amt('−45,00')], ['24.11 Эквайринг', amt('+1 240,00', 'in')], ['21.11 Северный двор', amt('+2 300,00', 'in')]]).replace('Банк Вежа', 'Банк ' + BANK[S.bank].name)}</div>`,
+    ra: `<div class="side"><h2>Пришло больше, чем ушло</h2>${pairs([['21.11 Северный двор', amt('+2 300,00', 'in')], ['24.11 Эквайринг', amt('+1 240,00', 'in')], ['24.11 Банк Вежа', amt('−45,00')]]).replace('Банк Вежа', 'Банк ' + BANK[S.bank].name)}</div>`,
     cb: `<h2 class="onl">Ждёт вас: <span class="n">2</span></h2>
       <div class="rec">${row('25.11', `${sum('875,00', 'hero')}<h1>Взносы в&nbsp;ФСЗН</h1>`)}</div>
       <button class="main" data-go="card">Подготовить платёж</button>
@@ -128,7 +128,7 @@ const SCREENS = {
     ra: '',
     cb: `<div class="stopmsg"><h1>Положите трубку</h1>
       <p class="rule">Банк никогда не просит переводить на&nbsp;безопасный счёт.</p>
-      <ul><li>«Безопасный счёт» говорят только мошенники</li><li>Мошенники всегда торопят</li></ul></div>
+      <ul><li>«Безопасный счёт» — слова мошенников</li><li>Мошенники всегда торопят</li></ul></div>
       <div class="stopped"><time>№ 59</time>${amt('300,00')}<span>Ковалёв С. М.</span></div>
       <div class="acts"><button class="main" data-go="home">Отменить платёж</button>
       <button class="second">Позвонить в банк</button>
@@ -162,8 +162,9 @@ function keep(bank, x, u) { // башня или ворота одним рос�
       `M${f(x + 20 * u)} 0V${f(-17 * u)}a${f(10 * u)} ${f(10 * u)} 0 0 1 ${f(20 * u)} 0V0`, 60 * u];
   }
   const R = 36 * u, r = 22 * u;
-  return [`L${f(x)} 0V${f(-8 * u)}H${f(x + 4 * u)}V${f(-40 * u)}A${f(R)} ${f(R)} 0 0 1 ${f(x + 33 * u)} ${f(-75.3 * u)}L${f(x + 30 * u)} ${f(-88 * u)}H${f(x + 50 * u)}L${f(x + 47 * u)} ${f(-75.3 * u)}A${f(R)} ${f(R)} 0 0 1 ${f(x + 76 * u)} ${f(-40 * u)}V${f(-8 * u)}H${f(x + 80 * u)}V0`,
-    `M${f(x + 18 * u)} 0V${f(-40 * u)}a${f(r)} ${f(r)} 0 0 1 ${f(2 * r)} 0V0`, 80 * u];
+  return [`L${f(x)} 0V${f(-8 * u)}H${f(x + 4 * u)}V${f(-40 * u)}a${f(R)} ${f(R)} 0 0 1 ${f(2 * R)} 0V${f(-8 * u)}H${f(x + 80 * u)}V0`,
+    `M${f(x + 18 * u)} 0V${f(-40 * u)}a${f(r)} ${f(r)} 0 0 1 ${f(2 * r)} 0V0`, 80 * u,
+    `M${f(x + 36 * u)} ${f(-59 * u)}L${f(x + 32 * u)} ${f(-83 * u)}H${f(x + 48 * u)}L${f(x + 44 * u)} ${f(-59 * u)}Z`];
 }
 /* росчерк: черта сама становится подписью */
 const FLOURISH = 'c15 0 20 -22 27 -50 c5 -19 -5 -20 -9 -2 c-6 24 -8 60 -3 62 c7 2 18 -50 33 -58 c9 -4 4 17 -14 24 c10 -2 12 24 22 24 c10 0 12 -25 23 -25 c9 0 -4 24 6 25 c10 1 13 -24 22 -24 c8 0 -1 24 9 24 c9 0 12 -19 20 -19 c6 0 2 19 12 19 c14 0 26 -13 44 -13 c12 0 14 13 30 13';
@@ -175,7 +176,7 @@ function drawLine(state) {
   svg.setAttribute('viewBox', `0 0 ${W} 1`); svg.setAttribute('width', W);
   const u = d ? 1.7 : 1.04;
   const kx = d ? 60 : W - (S.bank === 'brama' ? 80 : 60) * u - (S.bank === 'brama' ? 16 : 24);
-  const [k, gate, kw] = keep(S.bank, kx, u);
+  const [k, gate, , stone] = keep(S.bank, kx, u);
   let out = '';
   const stroke = (p, c = '') => `<path pathLength="1" class="st ${c}" d="${p}"/>`;
   if (state === 'whole') out = stroke(`M0 0${k}L${W} 0`) + stroke(gate, 'gate');
@@ -200,7 +201,7 @@ function drawLine(state) {
       const x = c.x + i * (c.w + c.g);
       const full = i < n;
       const join = full && i < 5 && i + 1 < n ? c.g : 0;
-      out += `<path class="seg ${full ? 'on' : ''} ${i === n ? 'cur' : ''}" d="M${x} 0H${x + c.w + join}"/>`;
+      out += `<path class="seg ${full ? 'on' : ''} ${i === n ? 'cur' : ''}" d="M${x} 0H${x + c.w + join + (join ? 1 : 0)}"/>`;
     }
     const end = c.x + 6 * c.w + 5 * c.g;
     out += `<path class="seg on" d="M${n === 6 ? end : end + c.g + 2} 0H${W}"/>`;
@@ -209,8 +210,8 @@ function drawLine(state) {
   if (state === 'signed') {
     const sx = d ? 432 : 68, z = d ? 1.7 : 1;
     const fl = FLOURISH.replace(/-?\d+/g, n => f(n * z));
-    out += (d ? stroke(`M0 0${k}L${sx} 0${fl}`, 'ink') + stroke(`M${sx + FL_W * z} 0L${W} 0`)
-      : stroke(`M0 0L${sx} 0${fl}`, 'ink') + stroke(`M${sx + FL_W} 0${k}L${W} 0`)) + stroke(gate, 'gate');
+    out += stroke(d ? `M0 0${k}L${sx} 0` : `M0 0L${sx} 0`) + stroke(`M${sx - 1} 0${fl}`, 'ink')
+      + stroke(d ? `M${sx + FL_W * z} 0L${W} 0` : `M${sx + FL_W} 0${k}L${W} 0`) + stroke(gate, 'gate');
   }
   if (state === 'wall') {
     const h = d ? 104 : 72, m = d ? 44 : 26, g = d ? 28 : 16, mh = d ? 34 : 20;
@@ -222,6 +223,7 @@ function drawLine(state) {
     }
     out += `<path class="wall" d="${p}H${W}V${h}Z"/>`;
   }
+  if (stone && out.includes(gate)) out += `<path class="stone" d="${stone}"/>`;
   svg.innerHTML = out;
 }
 function codeGeom() {
@@ -246,7 +248,7 @@ function render(first) {
     <div class="above"><div class="la">${h}</div><div class="ca">${s.ca}</div><div class="ra">${s.ra}</div></div>
     <svg class="line" height="1" aria-hidden="true"></svg>
     ${s.line === 'wall' ? `<div class="walltext">${pen}Стоп. Дальше не пущу</div>` : ''}
-    <div class="below"><div class="lb">${S.screen === 'bank' || S.screen === 'stop' ? '' : tasks(S.screen)}</div><div class="cb">${s.cb}</div><div class="rb">${s.rb}</div></div>
+    <div class="below"><div class="lb">${S.screen === 'stop' || S.screen === 'bank' || s.line === 'code' ? '' : tasks(S.screen)}</div><div class="cb">${s.cb}</div><div class="rb">${s.rb}</div></div>
     ${s.foot ? `<div class="foot">${s.foot}</div>` : ''}${S.kb ? keyboard() : ''}<div class="sheetwrap" hidden></div>`;
   placeCode(); drawLine(s.line);
   const inp = app.querySelector('#code');

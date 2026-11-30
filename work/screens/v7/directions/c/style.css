@@ -94,7 +94,7 @@ time { font: 500 16px/22px FC; color: var(--ink2); font-variant-numeric: tabular
 .hero.long { font-size: 80px; }
 .hero i { font-size: .5em; letter-spacing: 0; }
 .hero em { font: 500 20px FS; letter-spacing: 0; color: var(--ink2); margin-left: 8px; }
-.rec > .row > time { padding-top: 46px; }
+.rec > .row > time { padding-top: 56px; }
 .rec h1 { font: 600 20px/26px FS; white-space: nowrap; }
 .acc { font: 500 18px FC; color: var(--ink2); margin-left: 4px; }
 .why { color: var(--ink2); margin-top: 4px; }
@@ -115,16 +115,16 @@ time { font: 500 16px/22px FC; color: var(--ink2); font-variant-numeric: tabular
 .blank { color: var(--hair); }
 .blank em { color: var(--ink2); }
 .opts { margin-top: 20px; }
-.opt { min-height: 76px; align-items: center; }
+.opt { min-height: 84px; align-items: center; }
 .opt + .opt .what { border-top: 1px solid var(--hair); }
-.opt .what { display: flex; flex-direction: column; justify-content: center; height: 76px; }
+.opt .what { display: flex; flex-direction: column; justify-content: center; height: 84px; }
 .opt b { font: 500 20px/26px FS; }
 .opt small { font: 400 13px/18px FS; color: var(--ink2); }
 .ring { display: block; width: 22px; height: 22px; border: 2px solid var(--ink2); border-radius: 50%; }
 
 /* ---- подпись: цифры стоят на черте ---- */
 .codebox { position: relative; margin: 24px calc(-1 * var(--pad)) -20px; padding-left: var(--cx); height: 100px; flex: none; }
-.codebox label { font: 400 16px/22px FS; color: var(--ink2); position: absolute; top: 0; }
+.codebox label { font: 400 16px/22px FS; color: var(--ink2); position: absolute; top: 0; left: calc(var(--pad) + var(--col)); }
 .digits { position: absolute; left: var(--cx); bottom: 4px; display: flex; gap: var(--cg); }
 .digits span { width: var(--cw); text-align: center; font: 600 48px/48px FC; }
 .codebox input { position: absolute; inset: 24px 8px 0; color: transparent; caret-color: transparent; outline: 0 !important; }
@@ -178,7 +178,7 @@ time { font: 500 16px/22px FC; color: var(--ink2); font-variant-numeric: tabular
 .sign .ca { overflow: visible; }
 .sign .rec:not(.after) { padding-top: 24px; }
 .bank { --h: 524px; }
-.question { --h: 524px; }
+.question { --h: 532px; }
 .stop { --h: 236px; }
 .bank .ca { padding-bottom: 8px; }
 .total { margin-top: 8px; }
@@ -199,6 +199,7 @@ time { font: 500 16px/22px FC; color: var(--ink2); font-variant-numeric: tabular
   .move .st { stroke-dasharray: 1; animation: draw .28s cubic-bezier(.4, 0, .1, 1) both; }
   .move .cb > * { animation: rise .24s cubic-bezier(.2, 0, .1, 1) both; }
   .move .wall, .move .walltext { animation: up .24s cubic-bezier(.2, 0, 0, 1) both; }
+  .l-signed.move .st:not(.ink) { animation: none; stroke-dasharray: none; }
   .sheet { animation: rise .2s both; }
   @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
   @keyframes rise { from { transform: translateY(24px); opacity: 0; } }
@@ -233,7 +234,7 @@ time { font: 500 16px/22px FC; color: var(--ink2); font-variant-numeric: tabular
   .bank .cb .onl, .bank .cb > .task { display: grid; }
   .hero, .hero.long, .total .hero { font-size: 144px; line-height: 128px; margin-left: -5px; }
   .hero em { font-size: 28px; }
-  .rec > .row > time { padding-top: 80px; }
+  .rec > .row > time { padding-top: 96px; }
   .rec h1 { font: 600 28px/36px FS; margin-top: 4px; }
   .acc { font-size: 24px; }
   .why { font-size: 18px; line-height: 26px; }
@@ -307,7 +308,7 @@ time { font: 500 16px/22px FC; color: var(--ink2); font-variant-numeric: tabular
   .say { margin-top: 8px; }
   .far, .home .mid + .mid, .question .op, .sign .say.you, .stop .ca .op { display: none; }
   .hero { font-size: 72px; line-height: 68px; }
-  .rec > .row > time { padding-top: 34px; }
+  .rec > .row > time { padding-top: 43px; }
   .onl { padding-top: 12px; }
   .card .pairs div:first-child { display: none; }
   .card .pairs { margin-top: 4px; }
@@ -332,8 +333,19 @@ time { font: 500 16px/22px FC; color: var(--ink2); font-variant-numeric: tabular
   .card .main { margin-top: 10px; }
   .card { --h: 262px; }
 }
-.bal .sum { display: block; }
+.bal .sum { display: block; height: 32px; }
+.stone { fill: var(--bank); }
 .bal .sub { line-height: 20px; }
 .stop .head { min-height: 0; padding-top: 12px; }
 @media (min-width: 1100px) { .stop .head { padding-top: 0; } }
 @media (min-width: 1100px) { .card .act { display: none; } }
+@media (min-width: 1100px) {
+  .codebox label { font-size: 18px; line-height: 26px; }
+  .opt, .opt .what { min-height: 92px; height: 92px; }
+  .opt b { font-size: 24px; line-height: 32px; }
+  .total .hero { margin-left: -2px; }
+  .stop { --h: 340px; }
+}
+@media (max-height: 780px) and (max-width: 1099px) {
+  .opt, .opt .what { min-height: 76px; height: 76px; }
+}
