@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import mimetypes
 import os
 import posixpath
 import sys
@@ -91,11 +92,19 @@ SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
 )
 
 
+# Сайт по ссылке: только https и не для поисковиков.
+PUBLIC_HEADERS: tuple[tuple[bytes, bytes], ...] = (
+    (b"strict-transport-security", b"max-age=31536000"),
+    (b"x-robots-tag", b"noindex, nofollow"),
+)
+
+
 class SecurityHeaders:
     """Заголовки безопасности на каждом ответе. Чистый ASGI: поток SSE не копится и не задерживается."""
 
-    def __init__(self, app) -> None:
+    def __init__(self, app, public: bool = False) -> None:
         self.app = app
+        self.headers = SECURITY_HEADERS + (PUBLIC_HEADERS if public else ())
 
     async def __call__(self, scope, receive, send) -> None:
         if scope["type"] != "http":
@@ -104,9 +113,9 @@ class SecurityHeaders:
 
         async def send_with_headers(message) -> None:
             if message["type"] == "http.response.start":
-                names = {name for name, _ in SECURITY_HEADERS}
+                names = {name for name, _ in self.headers} | {b"server"}
                 headers = [(k, v) for k, v in message.get("headers", []) if k.lower() not in names]
-                message = {**message, "headers": [*headers, *SECURITY_HEADERS]}
+                message = {**message, "headers": [*headers, *self.headers]}
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
@@ -184,12 +193,17 @@ def safe_file(base: Path, rel_path: str) -> Path | None:
     return candidate if candidate.is_file() else None
 
 
-def static_response(dist: Path, path: str) -> Response:
+def static_response(dist: Path, path: str, gzip: bool = False) -> Response:
     found = safe_file(dist, path) if path not in ("", "/") else None
-    if found is not None:
+    if found is not None and found.suffix != ".gz":
         headers = {}
         if "/assets/" in found.as_posix():
             headers["Cache-Control"] = "public, max-age=31536000, immutable"  # у файлов сборки хэш в имени
+        packed = found.with_name(found.name + ".gz")
+        if gzip and packed.is_file():  # сжатые копии кладёт scripts/deploy.py: сайт открывается в разы быстрее
+            kind = mimetypes.guess_type(found.name)[0] or "application/octet-stream"
+            headers |= {"Content-Encoding": "gzip", "Vary": "Accept-Encoding"}
+            return FileResponse(packed, headers=headers, media_type=kind)
         return FileResponse(found, headers=headers)
     last = path.rstrip("/").rsplit("/", 1)[-1]
     if "." in last:  # запросили файл, а его нет — честный 404, а не страница интерфейса
@@ -204,7 +218,18 @@ def static_response(dist: Path, path: str) -> Response:
 # --- Режим «попробуйте сами» (BACKLOG 4.8) -----------------------------------------------------------
 # Публичный адрес: закрыто всё служебное, а частота и длина сообщений ограничены до того, как дело дойдёт до модели.
 PUBLIC_CLOSED_SEGMENTS = {"_service", "admin"}
-PUBLIC_CLOSED_TAILS = {"/v1/auth/demo-login"}  # общие демо-ИП гостям не нужны: у каждого своя песочница
+PUBLIC_CLOSED_TAILS = {
+    "/v1/auth/demo-login",  # общие демо-ИП гостям не нужны: у каждого своя песочница
+    "/docs",  # описание точек сервиса снаружи не раздаём
+    "/redoc",
+    "/openapi.json",
+}
+PUBLIC_CLOSED_STARTS = ("/v1/operations/",)  # вход для других ИИ (MCP) на сайте закрыт
+# Вход сотрудника по паролю (docs/21): с паролями в окружении пульт открыт, но только его точки и только у помощника.
+STAFF_PASSWORDS = ("HW_PASSWORD_OPERATOR", "HW_PASSWORD_ANALYST", "HW_PASSWORD_SECURITY", "HW_PASSWORD_ADMIN")
+ADMIN_API = "/v1/admin/"
+ADDR_HEADER = "X-Client-Addr"  # адрес посетителя — сервисам; присланный из браузера отбрасывается
+BODY_MAX = 10 * 1024 * 1024  # больше десяти мегабайт сайт не принимает ни в каком запросе
 CHAT_TAILS = ("/v1/chat", "/v1/chat/stream")
 GUEST_LOGIN_TAIL = "/v1/auth/guest-login"
 
@@ -271,6 +296,7 @@ PUBLIC_FALLBACK = {
     "message_too_long": "Сообщение слишком длинное: не больше {max_len} символов.",
     "guest_logins": "Слишком много новых песочниц с одного адреса. Попробуйте позже.",
     "closed": "Этот раздел в режиме «попробуйте сами» закрыт.",
+    "body_too_large": "Запрос слишком большой.",
 }
 
 
@@ -287,17 +313,21 @@ def create_app(
     console: bool | None = None,
     service_key: str | None = None,
     public: bool | None = None,
+    staff: bool | None = None,
     limits: PublicLimits | None = None,
     clock: Any = time.monotonic,
 ) -> Starlette:
     """console — пульт сбоев (HW_DEMO_CONSOLE=1); service_key — ключ банка (HW_BANK_SERVICE_KEY);
-    public — режим «попробуйте сами» (HW_PUBLIC=1 или HW_PROFILE=public): пульт и всё служебное закрыты."""
+    public — режим «попробуйте сами» (HW_PUBLIC=1 или HW_PROFILE=public): пульт и всё служебное закрыты;
+    staff — в этом режиме заданы пароли сотрудников (docs/21): пульт банка открыт, вход в него по паролю."""
     if public is None:
         public = is_public_mode()
     if console is None:
         console = os.environ.get("HW_DEMO_CONSOLE", "").strip() == "1"
     if public:
         console = False  # пульт сбоев снаружи не открывается ни при каких настройках
+    if staff is None:
+        staff = any(len(os.environ.get(name, "").strip()) >= 8 for name in STAFF_PASSWORDS)
     if service_key is None:
         service_key = os.environ.get("HW_BANK_SERVICE_KEY", "").strip() or None
     limits = limits or PublicLimits.from_env()
@@ -310,9 +340,12 @@ def create_app(
         return JSONResponse({"error": {"code": code, "message": message}}, status_code=status, headers=headers)
 
     def client_ip(request: Request) -> str:
-        forwarded = request.headers.get("x-forwarded-for", "")
-        if limits.trust_forwarded and forwarded:
-            return forwarded.split(",")[0].strip()
+        if limits.trust_forwarded:
+            # X-Real-IP ставит сам прокси хостинга; X-Forwarded-For посетитель может дописать
+            real = request.headers.get("x-real-ip", "").strip()
+            forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+            if real or forwarded:
+                return (real or forwarded)[:64]
         return request.client.host if request.client else "unknown"
 
     def who(request: Request) -> str:
@@ -324,8 +357,13 @@ def create_app(
     def public_gate(request: Request, prefix: str, tail: str, body: bytes) -> Response | None:
         """Что публичный адрес не пропускает и где ограничивает частоту — до обращения к сервисам."""
         segments = {part.lower() for part in tail.split("/")}
-        if segments & PUBLIC_CLOSED_SEGMENTS or tail.rstrip("/") in PUBLIC_CLOSED_TAILS:
+        desk = staff and prefix == AGENT_PREFIX and tail.startswith(ADMIN_API) and "_service" not in segments
+        if not desk and segments & PUBLIC_CLOSED_SEGMENTS:
             return not_found()
+        if tail.rstrip("/").lower() in PUBLIC_CLOSED_TAILS or tail.lower().startswith(PUBLIC_CLOSED_STARTS):
+            return not_found()
+        if len(body) > BODY_MAX:
+            return limited("BODY_TOO_LARGE", "body_too_large", status=413)
         if prefix.startswith("/bank") and tail.rstrip("/") == GUEST_LOGIN_TAIL and request.method == "POST":
             if not limiter.hit("guest:" + client_ip(request), limits.guest_logins_per_hour, 3600):
                 return limited("GUEST_LIMIT", "guest_logins")
@@ -361,7 +399,10 @@ def create_app(
         upstream, title = routes_map[prefix]
         tail = normalize_tail(request.url.path[len(prefix) :])
         # Клиент не может прислать служебный ключ: его подставляет только сам прокси и только для пульта.
-        headers = [(k, v) for k, v in request.headers.items() if k.lower() not in HOP_BY_HOP | {"x-service-key"}]
+        dropped = HOP_BY_HOP | {"x-service-key", ADDR_HEADER.lower()}
+        headers = [(k, v) for k, v in request.headers.items() if k.lower() not in dropped]
+        if public:
+            headers.append((ADDR_HEADER, client_ip(request)))
         if is_service_path(tail):
             allowed = prefix in CONSOLE_PREFIXES or (prefix == AGENT_PREFIX and tail in AGENT_CONSOLE_TAILS)
             if not (console and service_key and allowed):
@@ -403,6 +444,21 @@ def create_app(
             response.raw_headers.append((b"content-length", str(len(upstream_resp.content)).encode("ascii")))
         return response
 
+    async def healthz(request: Request) -> Response:
+        """Жив ли каждый сервис. Адресов, ключей и настроек здесь нет."""
+        client: httpx.AsyncClient = request.app.state.client
+        services: dict[str, str] = {}
+        for prefix, (upstream, _title) in routes_map.items():
+            try:
+                resp = await client.get(upstream + "/health", timeout=3.0)
+                services[prefix.split("/")[1]] = "ok" if resp.status_code == 200 else "error"
+            except httpx.HTTPError:
+                services[prefix.split("/")[1]] = "down"
+        built = (web_dist / "index.html").is_file()
+        ok = built and all(v == "ok" for v in services.values())
+        body = {"status": "ok" if ok else "error", "services": services, "web": built}
+        return JSONResponse(body, status_code=200 if ok else 503)
+
     async def dispatch(request: Request) -> Response:
         path = request.url.path
         for prefix in routes_map:
@@ -413,19 +469,23 @@ def create_app(
         if path == "/_serve/health":
             return JSONResponse({"status": "ok", "web_built": (web_dist / "index.html").is_file()})
         if path == "/_serve/config":  # интерфейс узнаёт режим: в «попробуйте сами» — вход гостя вместо демо-ИП
-            return JSONResponse({"public": public})
+            return JSONResponse({"public": public, "staff": True} if public and staff else {"public": public})
+        if path == "/healthz":
+            return await healthz(request)
+        if path == "/robots.txt":
+            return Response("User-agent: *\nDisallow: /\n", media_type="text/plain")
         if path == "/admin" or path.startswith("/admin/"):
-            if public:
+            if public and not staff:
                 return not_found()  # админ-панель снаружи не отдаётся вовсе
             if (admin_dist / "index.html").is_file():
                 return static_response(admin_dist, path[len("/admin") :])
-        return static_response(web_dist, path)
+        return static_response(web_dist, path, "gzip" in request.headers.get("accept-encoding", ""))
 
     methods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
     return Starlette(
         routes=[Route("/{path:path}", dispatch, methods=methods)],
         lifespan=lifespan,
-        middleware=[Middleware(SecurityHeaders)],
+        middleware=[Middleware(SecurityHeaders, public=public)],
     )
 
 

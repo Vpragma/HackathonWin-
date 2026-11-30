@@ -48,8 +48,8 @@ export function saveToken(token: string | null): void {
 }
 
 export interface AdminApi {
-  staff(): Promise<{ items: Person[]; bank_name: string }>;
-  login(staffId: string): Promise<LoginData>;
+  staff(): Promise<{ items: Person[]; bank_name: string; password?: boolean }>;
+  login(staffId: string, password?: string): Promise<LoginData>;
   logout(): Promise<unknown>;
   header(): Promise<Header>;
   overview(): Promise<Overview>;
@@ -97,7 +97,7 @@ export function adminApi(call: Call, download: (path: string) => Promise<Blob>):
   const id = encodeURIComponent;
   return {
     staff: () => call("/staff"),
-    login: (staffId) => post("/login", { staff_id: staffId }),
+    login: (staffId, password) => post("/login", { staff_id: staffId, ...(password ? { password } : {}) }),
     logout: () => post("/logout"),
     header: () => call("/header"),
     overview: () => call("/overview"),

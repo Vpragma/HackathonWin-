@@ -353,6 +353,17 @@ class BankCore:
         self._dirty.pop((kind, obj_key(obj)), None)
         self.store.delete(kind, obj_key(obj))
 
+    def remove_many(self, rows: list[tuple[str, Any]]) -> None:
+        """Убрать много объектов разом: по одному удаление клиента со всей историей заняло бы секунды."""
+        by_kind: dict[str, set[int]] = {}
+        for kind, obj in rows:
+            by_kind.setdefault(kind, set()).add(id(obj))
+            self._dirty.pop((kind, obj_key(obj)), None)
+        for kind, ids in by_kind.items():
+            coll = getattr(self.data, kind) if kind in DATA_KINDS else self.rt[kind]
+            coll[:] = [o for o in coll if id(o) not in ids]
+        self.store.delete_many([(kind, obj_key(obj)) for kind, obj in rows])
+
     @property
     def today(self) -> date:
         return self.clock.today()

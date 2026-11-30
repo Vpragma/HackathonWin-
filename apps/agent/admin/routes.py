@@ -28,6 +28,7 @@ from apps.agent.admin.service import AdminError
 from apps.agent.admin.staff import RIGHTS, SECTIONS, STAFF, Staff
 from apps.agent.admin.state import new_id
 from apps.agent.obs.integrity_routes import report_view
+from apps.common.gate import ADDR_HEADER, same
 
 router = APIRouter(prefix="/v1/admin", tags=["пульт банка"])
 
@@ -38,6 +39,7 @@ class Body(BaseModel):
 
 class LoginBody(Body):
     staff_id: str = Field(max_length=32, pattern=r"^[a-z_]+$")
+    password: str = Field(default="", max_length=200)
 
 
 class ChangeBody(Body):
@@ -154,14 +156,30 @@ def _header(request: Request, staff: Staff) -> dict[str, Any]:
 # --- вход ------------------------------------------------------------------------------------------------------------
 @router.get("/staff")
 async def staff_list(request: Request):
-    """Учебные сотрудники — для кнопок входа. Вход кнопкой, как у учебного ИП."""
+    """Учебные сотрудники — для кнопок входа. Дома вход кнопкой, на сайте по ссылке — с паролем."""
     svc = request.app.state.admin.service
-    return {"items": [svc.person(s.id) for s in STAFF], "bank_name": svc.settings.bank_name}
+    settings = svc.settings
+    shown = [s for s in STAFF if not settings.is_public or settings.password(s.role.value)]
+    return {"items": [svc.person(s.id) for s in shown], "bank_name": settings.bank_name, "password": settings.is_public}
 
 
 @router.post("/login")
 async def login(body: LoginBody, request: Request):
     svc = request.app.state.admin.service
+    gate, addr = request.app.state.admin.gate, request.headers.get(ADDR_HEADER, "") or "-"
+    if svc.settings.is_public:
+        # сайт по ссылке: только по паролю из окружения сервера; пять неверных подряд — пауза
+        known = svc.staff.by_id(body.staff_id)
+        secret = svc.settings.password(known.role.value) if known else None
+        if secret is None:
+            return _fail("LOGIN_CLOSED", 403)
+        if gate.wait_s(body.staff_id, addr):
+            return _fail("LOGIN_PAUSE", 429)
+        if not same(body.password, secret):
+            gate.failed(body.staff_id, addr)
+            svc.log(known, "login_failed")
+            return _fail("LOGIN_FAILED", 401)
+        gate.passed(body.staff_id, addr)
     got = svc.staff.login(body.staff_id, svc.clock.now())
     if got is None:
         return _fail("NOT_FOUND", 404)

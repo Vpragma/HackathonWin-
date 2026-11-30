@@ -117,6 +117,9 @@ async def upload_attachment(
         return _not_found()
     data = await file.read(MAX_BYTES + 1)
     svc = request.app.state.agent
+    stop = svc.guests.file(ident, len(data))
+    if stop is not None:
+        return _error(429, *stop)
     try:
         att = svc.store.attachments.add(
             owner=ident.client_id, session_id=sess.id, name=file.filename or "", mime=file.content_type or "", data=data
@@ -160,9 +163,28 @@ async def chat(body: ChatRequest, request: Request, authorization: str | None = 
     sess = _session(request, ident, body.session_id)
     if sess is None:
         return _not_found()
+    svc = request.app.state.agent
+    stop = svc.guests.message(ident, body.message or "")
+    if stop is not None:
+        return _error(429, *stop)
+    svc.guests.bind(ident)
+    svc.guests.purge(svc.store, svc.identities)
     async with sess.lock:
-        resp = await request.app.state.agent.orchestrator.handle(ident, body, sess)
+        resp = await svc.orchestrator.handle(ident, body, sess)
     return resp.model_dump(mode="json")
+
+
+@router.get("/assistant/mode")
+async def assistant_mode(request: Request, authorization: str | None = Header(default=None)):
+    """Чем помощник отвечает этому человеку сейчас: моделью или встроенными правилами — для честной строки на экране."""
+    ident = await identify(request, authorization)
+    if isinstance(ident, JSONResponse):
+        return ident
+    svc = request.app.state.agent
+    provider = svc.orchestrator.provider
+    exhausted = getattr(provider, "exhausted", None)
+    rules = provider.name.startswith("stub") or svc.guests.rules_only(ident) or bool(exhausted and exhausted())
+    return {"rules_only": rules, "note": texts.t("guest.rules_only") if rules and svc.settings.is_public else None}
 
 
 class OperationRequest(BaseModel):
@@ -193,7 +215,8 @@ async def call_operation(
         return ident
     svc = request.app.state.agent
     op = svc.registry.get(name)
-    if op is None:
+    # на сайте по ссылке вход для других ИИ закрыт: ни гостю, ни клиенту
+    if op is None or svc.settings.is_public:
         return _error(404, AgentErrorCode.BAD_REQUEST.value)
     if name in svc.registry.disabled:
         return _error(409, AgentErrorCode.OPERATION_DISABLED.value)
@@ -224,6 +247,12 @@ async def chat_stream(body: ChatRequest, request: Request, authorization: str | 
     sess = _session(request, ident, body.session_id)
     if sess is None:
         return _not_found()
+    svc = request.app.state.agent
+    stop = svc.guests.message(ident, body.message or "")
+    if stop is not None:
+        return _error(429, *stop)
+    svc.guests.bind(ident)  # до создания задачи хода: задача берёт его с собой
+    svc.guests.purge(svc.store, svc.identities)
     queue: asyncio.Queue[tuple[str, Any] | None] = asyncio.Queue()
 
     async def emit(event: str, data: dict[str, Any]) -> None:

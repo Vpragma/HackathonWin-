@@ -90,19 +90,30 @@ export default function AdminApp() {
 function StaffLogin({ api, expired, onEnter }: { api: AdminApi; expired: boolean; onEnter: (token: string) => void }) {
   const [people, setPeople] = useState<Person[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [needPassword, setNeedPassword] = useState(false);
+  const [chosen, setChosen] = useState<Person | null>(null);
+  const [password, setPassword] = useState("");
   useEffect(() => {
     api
       .staff()
-      .then((r) => setPeople(r.items))
+      .then((r) => {
+        setPeople(r.items);
+        setNeedPassword(Boolean(r.password));
+      })
       .catch((err: unknown) => setError(err instanceof ApiError && err.status === 404 ? at("login.unavailable") : errorText(err)));
   }, [api]);
-  const login = (id: string) => {
+  const login = (id: string, secret?: string) => {
     setError(null);
     api
-      .login(id)
+      .login(id, secret)
       .then((r) => onEnter(r.token))
-      .catch((err: unknown) => setError(errorText(err)));
+      .catch((err: unknown) => {
+        setPassword("");
+        setError(errorText(err));
+      });
   };
+  // Дома вход кнопкой; на сайте по ссылке кнопка роли открывает поле пароля.
+  const pick = (p: Person) => (needPassword ? (setError(null), setPassword(""), setChosen(p)) : login(p.id));
   return (
     <main className="adm-login">
       <header className="adm-login__head">
@@ -110,14 +121,36 @@ function StaffLogin({ api, expired, onEnter }: { api: AdminApi; expired: boolean
         <ThemeToggle />
       </header>
       <h1>{at("login.title")}</h1>
-      <p className="adm-lead">{expired ? at("login.expired") : at("login.lead")}</p>
+      <p className="adm-lead">{expired ? at("login.expired") : at(needPassword ? "login.lead_password" : "login.lead")}</p>
       {error ? (
         <p className="adm-note" data-tone="error" role="alert">
           <Icon name="alert" size={18} />
           <span>{error}</span>
         </p>
       ) : null}
-      <ul className="adm-people">
+      {chosen ? (
+        <form
+          className="adm-password"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (password) login(chosen.id, password);
+          }}
+        >
+          <p className="adm-people__role">{chosen.role_title}</p>
+          <p className="adm-people__name">{chosen.name}</p>
+          <label className="adm-field">
+            <span className="adm-field__label">{at("login.password")}</span>
+            <input className="adm-input" type="password" autoComplete="current-password" maxLength={200} autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
+          </label>
+          <div className="adm-actions">
+            <Button kind="main" type="submit" disabled={!password}>
+              {at("login.enter")}
+            </Button>
+            <Button onClick={() => setChosen(null)}>{at("login.back")}</Button>
+          </div>
+        </form>
+      ) : null}
+      <ul className="adm-people" hidden={chosen !== null}>
         {(people ?? []).map((p) => (
           <li key={p.id}>
             <div>
@@ -125,7 +158,7 @@ function StaffLogin({ api, expired, onEnter }: { api: AdminApi; expired: boolean
               <p className="adm-people__name">{p.name}</p>
               <p className="adm-muted">{at(`login.roles.${p.role}`)}</p>
             </div>
-            <Button kind="main" onClick={() => login(p.id)} label={`${at("login.enter")}: ${p.role_title}, ${p.name}`}>
+            <Button kind="main" onClick={() => pick(p)} label={`${at("login.enter")}: ${p.role_title}, ${p.name}`}>
               {at("login.enter")}
             </Button>
           </li>

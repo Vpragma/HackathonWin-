@@ -20,6 +20,7 @@ from apps.agent.feedback import router as feedback_router
 from apps.agent.gateway.factory import BankChoice, BankConnector
 from apps.agent.gateway.memory import MemoryBank
 from apps.agent.gateway.payee_registry import HttpPayeeRegistry, LocalPayeeRegistry, PayeeRegistry
+from apps.agent.guests import Guests
 from apps.agent.llm.base import LLMProvider
 from apps.agent.llm.factory import make_provider
 from apps.agent.obs.integrity_routes import install_integrity, report_view
@@ -39,6 +40,7 @@ class AgentService:
     registry: Registry
     store: Store
     orchestrator: Orchestrator
+    guests: Guests
     identities: dict[str, Identity] = field(default_factory=dict)
 
 
@@ -114,6 +116,7 @@ def create_app(
         registry=registry,
         store=store,
         orchestrator=orchestrator,
+        guests=Guests(settings, clock),
     )
     app.add_middleware(BankChoice)  # банк запроса — из заголовка X-Bank (пункт 3.8)
     app.state.confirm = ConfirmationService(connector, journal, store)
@@ -127,8 +130,9 @@ def create_app(
     install_admin(app, app.state.agent, transport=transport)  # пульт банка: только для пропуска сотрудника
     # целостность журнала: проверка, якорь в банке, правка задним числом для пульта (docs/15, раздел 3)
     install_integrity(app, journal, settings, connect_bank=settings.bank_adapter != "memory" and not is_testing())
-    # бот Telegram (docs/15, раздел 2): только с HW_TELEGRAM_TOKEN и не в тестах — тесты подключают бота сами
-    if settings.telegram_token is not None and not is_testing():
+    # бот Telegram (docs/15, раздел 2): только с HW_TELEGRAM_TOKEN и не в тестах — тесты подключают бота сами.
+    # Опрашивает бота одно место: на сайте — сервер, дома — только если человек включил (docs/21, раздел 1.4).
+    if settings.telegram_token is not None and settings.telegram_bot_on and not is_testing():
         from apps.telegram import install as install_telegram
 
         install_telegram(app)

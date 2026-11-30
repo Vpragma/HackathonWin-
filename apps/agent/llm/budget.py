@@ -132,8 +132,12 @@ class StandSpend:
     def exhausted(self) -> bool:
         return self.spent_usd >= self.cap_usd
 
+    def add(self, usd: Decimal) -> None:
+        self.spent_usd += usd
 
-# Реплика участника стенда: бот ставит его счёт расхода на время хода; выбран потолок — отвечает запасной провайдер.
+
+# Реплика участника стенда или гостя сайта: на время хода ставится его счёт расхода (у гостей — `GuestSpend` из
+# apps/agent/guests.py с тем же видом); выбран потолок — отвечает запасной провайдер.
 STAND_SPEND: ContextVar[StandSpend | None] = ContextVar("hw_stand_spend", default=None)
 
 
@@ -184,7 +188,10 @@ class BudgetGuard:
         except asyncio.CancelledError:
             # ход не дождался ответа (предел ожидания чтения): запрос ушёл — расход по оценке, чтобы предохранитель
             # не занижал траты
-            self.ledger.add(estimated_usage(getattr(self.inner, "model", self.name), req))
+            lost = estimated_usage(getattr(self.inner, "model", self.name), req)
+            self.ledger.add(lost)
+            if stand is not None:
+                stand.add(lost.cost_usd)
             raise
         usage = resp.usage
         if usage.cost_usd == 0 and (usage.input_tokens or usage.output_tokens):
@@ -193,7 +200,7 @@ class BudgetGuard:
         async with self._lock:
             total = self.ledger.add(usage)
             if stand is not None:
-                stand.spent_usd += usage.cost_usd
+                stand.add(usage.cost_usd)
         if total >= self.budget_usd:
             self._emit(
                 {

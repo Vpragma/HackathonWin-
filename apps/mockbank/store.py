@@ -46,8 +46,9 @@ class Store:
     def replace_all(self, rows: Iterable[tuple[str, str, str]], meta: dict[str, str]) -> None:
         with self._lock:
             cur = self.conn.cursor()
-            kept = cur.execute("SELECT key, value FROM meta WHERE key IN ('journal_anchor')").fetchall()
-            meta = {**dict(kept), **meta}  # якорь журнала помощника — не данные демо: сброс его не стирает
+            kept = cur.execute("SELECT key, value FROM meta WHERE key IN ('journal_anchor', 'guest_last')").fetchall()
+            # якорь журнала помощника и последний номер гостя — не данные демо: сброс их не стирает
+            meta = {**dict(kept), **meta}
             cur.execute("BEGIN")
             try:
                 cur.execute("DELETE FROM objects")
@@ -77,6 +78,17 @@ class Store:
     def delete(self, kind: str, obj_id: str) -> None:
         with self._lock:
             self.conn.execute("DELETE FROM objects WHERE kind = ? AND id = ?", (kind, obj_id))
+
+    def delete_many(self, rows: Iterable[tuple[str, str]]) -> None:
+        with self._lock:
+            cur = self.conn.cursor()
+            cur.execute("BEGIN")
+            try:
+                cur.executemany("DELETE FROM objects WHERE kind = ? AND id = ?", list(rows))
+                cur.execute("COMMIT")
+            except Exception:
+                cur.execute("ROLLBACK")
+                raise
 
     def set_meta(self, key: str, value: str) -> None:
         with self._lock:

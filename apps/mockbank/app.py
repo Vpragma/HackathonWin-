@@ -31,8 +31,9 @@ from apps.common.clock import Clock, FixedClock
 from apps.common.iso20022 import pain001
 from apps.common.money import Currency
 from apps.common.settings import Settings, get_settings, is_testing
-from apps.mockbank import money, views
+from apps.mockbank import guests, money, views
 from apps.mockbank.core import FAULT_TYPES, FIRED, WRITE_OPERATIONS, BankCore, Session
+from apps.mockbank.logins import install_logins
 from apps.mockbank.store import Store
 
 E = BankErrorCode
@@ -41,10 +42,6 @@ E = BankErrorCode
 # --- тела запросов ----------------------------------------------------------------------------------------
 class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-
-class DemoLogin(Strict):
-    profile: Literal["main", "second"] = "main"
 
 
 class DraftPatch(Strict):
@@ -286,6 +283,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
             assert last is not None
             raise last
         request.state.client_id = sess.client_id
+        if settings.is_public:
+            guests.seen(core, sess, timedelta(hours=settings.guest_ttl_h))
         core.tick()
         fault = core.request_fault(operation, core.client(sess.client_id).profile)
         if fault is not None:
@@ -514,12 +513,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         return {"now": core.now().isoformat()}
 
     # --- вход ---------------------------------------------------------------------------------------------------
-    @app.post("/v1/auth/demo-login", response_model=c.LoginResult, tags=["auth"])
-    def demo_login(body: DemoLogin | None = Body(default=None)) -> c.LoginResult:
-        body = body or DemoLogin()
-        client, tokens, expires = core.login(body.profile)
-        return c.LoginResult(access_token=tokens["access"], sign_token=tokens["sign"], phone_token=tokens["phone"],
-                             expires_at=expires, client=views.client_profile(client))  # fmt: skip
+    app.state.gate = install_logins(app, core, settings)
 
     @app.post("/v1/auth/logout", status_code=204, tags=["auth"])
     def logout(request: Request) -> Response:
