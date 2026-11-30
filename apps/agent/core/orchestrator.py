@@ -35,6 +35,7 @@ from apps.agent.core import (
     dialog,
     expected,
     intent,
+    money_words,
     payees,
     plain,
     purposes,
@@ -325,7 +326,7 @@ FRAUD_CARD = "counterparty_card"
 # сумма по слову человека — как у прежнего платежа: её и берут из выписки или документа
 SAME_SUM_SAID_RE = re.compile(
     r"(?<![а-я])(?:как\s+(?:и\s+)?(?:в\s+)?(?:прошл\w+|обычно|всегда|раньше|тогда|то[тй])|як\s+(?:звычайна|заусед\w*)|столько\s+же|стольки\s+ж|так(?:ой|ую|ая|ого)\s+же|т(?:от|у|ой|а)\s+же|"
-    r"прежн\w+|повтор\w*|паутар\w*|ещ[её]\s+раз|обычн\w+|(?:всю|полн\w+)\s+сумм\w*|полностью|целиком|долг\w*|задолженност\w*|остаток)"
+    r"прежн\w+|повтор\w*|паутар\w*|ещ[её]\s+раз|обычн\w+|(?:всю|полн\w+)\s+сумм\w*|полностью|целиком|долг(?:а|у|ом|и|ов)?(?![а-я])|задолженност\w*|остаток)"
 )
 INVOICE_SAID_RE = re.compile(
     r"сч[её]т\w*\s+(?:\S+\s+){0,3}?(?:№|no|номер)?\s*[а-я]{0,3}-?\d|по\s+сч[её]т\w*|сч[её]т\w*\s+(?:от|поставщик)|(?:этот|тот|этому)\s+сч[её]т|"
@@ -663,7 +664,9 @@ class Orchestrator:
             # Вопрос задан и ждёт ответа: следующая реплика человека — ответ на него, а не новый запрос.
             picked = batch_file.plain_answer(run.message, session.pending)
             picked = picked or intent.match_option(run.message, [(o.id, o.label) for o in session.pending.options])
-            picked = picked or dialog.match_answer(run.message, session.pending)
+            # в ответе на «кому?» названа и сумма — её вариант не знает: разберёт _free_answer вместе с получателем
+            with_sum = session.pending.topic == "counterparty" and bool(intent.user_amounts(run.message))
+            picked = picked or (None if with_sum else dialog.match_answer(run.message, session.pending))
             if picked is not None:
                 # человек не нажал вариант, а написал его словами — обрабатываем как нажатие
                 run.request = run.request.model_copy(update={"option_id": picked})
@@ -1205,6 +1208,9 @@ class Orchestrator:
             return None
         if pending.topic in ("purpose", "amount") and await self._names_other_payee(run, pending, text):
             return None
+        named = await self._named_in_reply(run, pending, text)
+        if named != "":
+            return True if named == "answer" else None
         free_topic = pending.topic in ("purpose", "amount")
         delegated = pending.topic == "purpose" and bool(intent.DELEGATE_RE.search(low))
         said_purpose = ""
@@ -1240,7 +1246,7 @@ class Orchestrator:
         elif pending.topic == "amount" and len(intent.user_amounts(text)) == 1:
             payload = {"amount": f"{intent.user_amounts(text)[0]:.2f}"}
             rest = intent.text_without_amounts(text)
-            if len(rest) >= 3 and "purpose" not in pending.resolved:
+            if len(rest) >= 3 and "purpose" not in pending.resolved and not money_words.number_like(rest):
                 payload["purpose"] = rest[:210]  # «500 за аренду» — и сумма, и назначение одним ответом
         else:
             payload = {"answer": text}
@@ -1250,6 +1256,31 @@ class Orchestrator:
             Assumption(kind="other", text=texts.t("assumptions.answered", answer=(run.raw_message or text)[:120]))
         )
         return True
+
+    async def _named_in_reply(self, run: Run, pending: PendingClarification, text: str) -> str:
+        """Валюта, период и получатель, названные в ответе (apps/agent/core/replies.py): «answer» — ответ принят, «request» —
+        просьба заново, пусто — решают остальные правила."""
+        from apps.agent.core import replies
+
+        if pending.topic == "amount" and (again := replies.in_currency(text, pending.root or pending.message)):
+            run.message = run.raw_message = run.view.message = again
+            run.view.human_messages[-1:] = [again]
+            run.session.pending = None
+            return "request"
+        payload = replies.period(text, self.clock.today()) if pending.topic == "period" else None
+        if pending.topic == "counterparty":
+            payload = await replies.payee(run, text)
+            said = intent.user_amounts(text)
+            if payload is not None and len(said) == 1 and said[0] > 0 and self._takes_amount(pending):
+                payload["amount"] = f"{said[0]:.2f}"  # «савицкому олегу 350 за доставку»: новая сумма — в том же ответе
+        if payload is None:
+            return ""
+        self._apply_answer(run, pending, payload, text)
+        run.log.emit("clarification", "user", input={"answer": text, "topic": pending.topic}, result_brief=text[:120])
+        run.assumptions.append(
+            Assumption(kind="other", text=texts.t("assumptions.answered", answer=(run.raw_message or text)[:120]))
+        )
+        return "answer"
 
     def _takes_amount(self, pending: PendingClarification) -> bool:
         """Дело, о котором вопрос, — с суммой: спросила сама операция или поиск получателя перед платежом."""
@@ -1322,17 +1353,19 @@ class Orchestrator:
         """Найти в банке названия из реплики, чтобы модель получила метки вместо имён (docs/03, принцип 6)."""
         run.names_known = True
         tokens: list[str] = []
+        # «Добрый день» — не «Добрый хвост»: приветствие именем не бывает
+        plain_text = payees.GREETING_RE.sub(lambda m: " " * len(m.group(0)), run.message)
         for quoted in re.findall(r"[«\"]([^»\"]{3,60})[»\"]", run.message):
             tokens.append(quoted)
         # название из нескольких слов — целиком: «Отдел ФСЗН Ленинского района г. Минск» ищем как одно имя,
         # а не по слову «Минск», которое есть у половины справочника
-        for phrase in NAME_PHRASE_RE.findall(run.message):
+        for phrase in NAME_PHRASE_RE.findall(plain_text):
             words = phrase.split()
             while words and words[0].lower().replace("ё", "е") in NAME_STOPWORDS:
                 words = words[1:]  # «Оплати Белмебель» — глагол в начале фразы не часть названия
             if len(words) >= 2:
                 tokens.append(" ".join(words))
-        for word in re.findall(r"(?<![\wЁё])([А-ЯЁ][а-яё]+(?:[А-ЯЁ][а-яё]+)*(?:-[А-ЯЁ]?[а-яё]+)?)(?![\wЁё])", run.message):
+        for word in re.findall(r"(?<![\wЁё])([А-ЯЁ][а-яё]+(?:[А-ЯЁ][а-яё]+)*(?:-[А-ЯЁ]?[а-яё]+)?)(?![\wЁё])", plain_text):
             if len(word) >= 4 and word.lower() not in NAME_STOPWORDS:
                 tokens.append(word)
         seen: set[str] = set()
@@ -1354,6 +1387,8 @@ class Orchestrator:
             ]
             if len(good) == 1:
                 cp = good[0].counterparty
+                if " " not in token and len(payees.core(cp)) > 1 and not payees.is_person(cp) and not payees.mentions(run.message, [cp]):
+                    continue  # «Светлая полоса в жизни» — одно общее слово из двух: это ещё не «Светлая грива»
                 label = run.session.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
                 run.session.known_counterparties[label] = (cp, ev)
             elif len(good) > 1:
@@ -1519,7 +1554,9 @@ class Orchestrator:
         if distance < 1 or distance > 5:
             return None
         op_name = session.last_draft_call[2]
-        message = run.raw_message or run.message
+        message = corrections.without_questions(run.raw_message or run.message)
+        if not message:
+            return None  # вопрос документа не меняет: «а что за счета на 16 тысяч?» — не «исправь на 16 000»
         if order_pdf.asked(message) is not None:
             return None  # «распечатай её» после карточки — просьба о бумаге, а не правка документа
         total = run.session.last_total
@@ -1533,7 +1570,8 @@ class Orchestrator:
         if other and not strong:
             return None
         # «добавь ещё 50», «на 20 меньше», «вдвое больше» — новая сумма считается от прежней
-        relative = references.relative_amount(run.message, current, intent.user_amounts(run.message))
+        asked = corrections.without_questions(run.message)
+        relative = references.relative_amount(asked, current, intent.user_amounts(asked))
         if relative is not None and relative > 0:
             return {"amount": relative}
         if op_name == "create_fx_order" and (side := corrections.side_fix(message, session.last_draft_call[3].get("side", "buy"))):
@@ -1541,7 +1579,7 @@ class Orchestrator:
         fields = found.fields() if found is not None else {}
         if fields.get("recipient") and not fields.get("amount") and not fields.get("purpose") and distance > 2:
             return None
-        fields = fields or intent.draft_correction(run.message) or {}
+        fields = fields or intent.draft_correction(asked) or {}
         if not fields and distance == 1 and (what := corrections.short_purpose(message)):
             return {"purpose": expected.purpose_text(what)[:210]}
         return fields or None

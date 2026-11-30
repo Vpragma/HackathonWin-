@@ -274,7 +274,7 @@ def test_old_question_is_answered_later(talk):
 GONE = [
     ("show_all", "Показать список"), ("rephrase", "Уточню запрос"), ("other_account", "Выбрать другой счёт"), ("cancel", "Отменить"),
     ("reduce_amount", "Заплатить 100,00 BYN"), ("new_payment", "Новый платёж"), ("check_status", "Проверить статус"), ("o1", "ИП Ковалёв"),
-    ("restart", "Начать заново"), ("operator", "Позвать оператора"), ("retry", "Повторить"),
+    ("restart", "Начать заново"), ("operator", "Позвать сотрудника"), ("retry", "Повторить"),
 ]  # fmt: skip
 
 

@@ -58,3 +58,13 @@ items:
   - {id: H-674, say: "скинь мне денег", op: create_own_transfer, kind: question, no_doc: true, has: ["Сколько"], stub: true}
   - {id: H-675, say: "внеси в справочник ИП Пупкин", op: none, kind: answer, no_doc: true, has: ["УНП"], not: ["Не нашёл"], stub: true}
   - {id: H-676, say: "посчитай 15% от 300", op: none, kind: answer, no_doc: true, has: ["45"], not: ["BYN"], stub: true}
+  # --- числительное с опечаткой — число, а не назначение -------------------------------------------------------------------------------
+  - {id: H-677, say: "заплати ковалёву сто дваццать рублей за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "120.00"}, stub: true}
+  - {id: H-678, say: "заплати ковалёву питьсот рублей за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "500.00"}, stub: true}
+  - {id: H-679, say: "заплати ковалёву сто хрюнцать рублей за аренду", op: [find_counterparty, create_payment_draft], kind: question, no_doc: true, stub: true}
+  - {id: H-680, say: "заплати стеклодекору сто рублей за шерсть", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_steklodekor", amount: "100.00"}, note: "обратное: похожее слово в назначении — не число", stub: true}
+  # --- одно слово и оборванная фраза (карта покрытия) ------------------------------------------------------------------------------------
+  - {id: H-681, say: "зарплата", op: none, kind: question, no_doc: true, has: ["зарплат"], stub: true}
+  - {id: H-682, say: "справка", op: none, kind: question, no_doc: true, has: ["справк"], stub: true}
+  - {id: H-683, say: "заплати взносы в", op: none, kind: answer, no_doc: true, has: ["оборвалась"], stub: true}
+  - {id: H-684, say: "заплати взносы в фсзн", op: create_budget_payment, kind: card, note: "обратное: сказано целиком", stub: true}

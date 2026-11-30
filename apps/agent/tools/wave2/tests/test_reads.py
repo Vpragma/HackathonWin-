@@ -10,7 +10,6 @@ from openpyxl import load_workbook
 from pydantic import ValidationError
 
 from apps.agent.tools.wave2.tests.conftest import Harness
-from apps.common.moneylogic import is_spending
 
 D = Decimal
 TODAY = date(2026, 11, 25)
@@ -263,7 +262,7 @@ async def test_spent_is_the_same_number_as_on_the_home_screen(h: Harness, period
     total = raw(h, r, "Потрачено")
     d1, d2 = (date(int(x[6:]), int(x[3:5]), int(x[:2])) for x in view.period_text.split("–"))
     rows = await h.inner.list_transactions("acc_main_byn", d1, d2, limit=1000)
-    mine = sum((x.amount for x in rows if x.direction == "debit" and is_spending(x.spending or "")), D("0"))
+    mine = sum((x.amount for x in rows if x.direction == "debit" and x.spending != "transfer"), D("0"))
     assert total == mine > 0, (period, total, mine)
     by_id = {f.id: f for f in h.facts.facts}
     assert sum((D(by_id[i].raw) for i in view.table_fact_ids), D("0")) == total

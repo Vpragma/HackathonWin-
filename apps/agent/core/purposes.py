@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 
+from apps.agent.core import money_words
 from apps.agent.core.references import spoken
 from apps.agent.tools.payee_match import normalize, stem_forms, to_cyrillic
 
@@ -170,7 +171,7 @@ def leftover(text: str, payee: str) -> str:
         plain = _PLAIN_WORD.fullmatch(word)
         mine = bool(plain) and (_same_name(word, payee) or _near_name(word, payee))
         named = named or mine
-        bad = not plain or _NOT_LEFT.fullmatch(spoken(word)) or mine
+        bad = not plain or _NOT_LEFT.fullmatch(spoken(word)) or mine or money_words.number_like(word)
         if bad:
             ended = bool(out)
             continue
