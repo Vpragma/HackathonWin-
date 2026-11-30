@@ -171,6 +171,8 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
       if ((!message && !optionId && !file) || busyRef.current) return;
       busyRef.current = true;
       setBusy(true);
+      // «Повторить» после неудачи: та же реплика встаёт на место не ушедшей, а не второй раз
+      setTurns((all) => all.filter((x) => !(x.failure?.kind === "send" && x.text === message && x.optionId === optionId)));
       const key = `t${++localSeq}`;
       const shown = file ? { name: file.name, size: file.size, type: file.type } : undefined;
       const turn: ChatTurn = { key, text: message, file: shown, optionId, voice: voice || undefined, askedAt: new Date().toISOString(), plan: [], steps: [], phase: "streaming", recoverTries: 0 };

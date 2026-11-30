@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -51,7 +52,16 @@ def every_button() -> set[str]:
 
 def fake_turn(said: str, option_id: str | None = None, *buttons: Option) -> SimpleNamespace:
     error = ErrorInfo(code="X", what="Не нашёл документ № 12.", why="", next=list(buttons))
-    return SimpleNamespace(user_message=said, option_id=option_id, response=SimpleNamespace(error=error, kind="error"))
+    response = SimpleNamespace(error=error, kind="error", steps=[], facts=[], options=[], pending_actions=[])
+    return SimpleNamespace(user_message=said, option_id=option_id, response=response)
+
+
+async def nothing() -> list:
+    return []
+
+
+def pressed(run: SimpleNamespace) -> bool:
+    return asyncio.run(error_button(run))
 
 
 def button(option_id: str, label: str = "Кнопка") -> Option:
@@ -62,7 +72,8 @@ def fake_run(option_id: str, *turns: SimpleNamespace) -> SimpleNamespace:
     return SimpleNamespace(
         request=ChatRequest(message="Кнопка", option_id=option_id), session=SimpleNamespace(pending=None, turns=list(turns), unfulfilled={"create_payment_draft"}),
         raw_message="Кнопка", message="Кнопка", money_words=[], masked_message="", view=SimpleNamespace(message="", human_messages=["Кнопка"]),
-        log=SimpleNamespace(emit=lambda *a, **k: None), turn=2, resume_call=None, code_only=False,
+        log=SimpleNamespace(emit=lambda *a, **k: None), turn=2, resume_call=None, code_only=False, direct=None, clarification=None,
+        gw=SimpleNamespace(directory=nothing, list_documents=nothing, list_accounts=nothing), facts=None,
     )  # fmt: skip
 
 
@@ -70,7 +81,7 @@ def fake_run(option_id: str, *turns: SimpleNamespace) -> SimpleNamespace:
 def test_every_button_of_every_error_is_understood(option_id):
     """Редактор добавил кнопку в тексты ошибок — у неё обязан быть исполнитель."""
     run = fake_run(option_id, fake_turn("Заплати Ковалёву 100 за аренду", None, button(option_id, "Заплатить 50,00 BYN")))
-    ready = error_button(run)
+    ready = pressed(run)
     assert run.request.option_id is None, f"кнопка «{option_id}» осталась без исполнителя"
     assert (ready and run.summary_lines[0]) or run.resume_call is not None or run.message
 
@@ -95,7 +106,7 @@ def test_sum_is_taken_from_the_button_and_not_from_the_screen(svc):
 def test_smaller_sum_after_a_question(svc):
     """Сумму человек назвал ответом на вопрос помощника — просьба всё равно та же."""
     asked = svc.chat("Заплати Ковалёву за аренду")
-    first = svc.chat("100000", session_id=asked["session_id"])
+    first = svc.chat("99999", session_id=asked["session_id"])  # шесть цифр подряд — код из SMS, а не сумма
     assert first["error"]["code"] == "INSUFFICIENT_FUNDS"
     doc = document(svc, press(svc, first, "reduce_amount"))
     assert "Ковалёв" in doc.payee.name and format_money(doc.amount) in offered(first)
@@ -105,8 +116,9 @@ def test_which_of_two_sums_is_not_guessed():
     said = ["Заплати Ковалёву 100000 за аренду и 200000 за воду"]
     assert _with_amount(said, button("reduce_amount", "Заплатить 50,00 BYN")) == ""
     run = fake_run("reduce_amount", fake_turn(said[0], None, button("reduce_amount", "Заплатить 50,00 BYN")))
-    assert error_button(run) and run.summary_lines == ["Заплатить 50,00 BYN: напишите, кому и за что, — подготовлю."]
-    assert _with_amount(["Заплати Ковалёву за аренду"], button("reduce_amount", "Заплатить 50,00 BYN")) == ""
+    assert pressed(run) and run.summary_lines == ["Заплатить 50,00 BYN: напишите, кому и за что, — подготовлю."]
+    # суммы в просьбе не было («оплати счёт») — с этой суммой
+    assert _with_amount(["Оплати счёт Белмебельторга"], button("reduce_amount", "Заплатить 50,00 BYN")) == "Оплати счёт Белмебельторга, 50,00 BYN"
     assert _with_amount(["Заплати Ковалёву сто тысяч за аренду"], button("reduce_amount", "Заплатить 50,00 BYN")) == "Заплати Ковалёву 50,00 за аренду"
     # номер счёта и дата — не сумма
     again = _with_amount(["Оплати счёт № 418 от 17.11.2026 Белмебельторгу на 90000"], button("reduce_amount", "Заплатить 50,00 BYN"))
@@ -122,10 +134,27 @@ def test_button_under_a_button():
     assert _with_amount(_asked(turns, 2), second) == "Заплати Ковалёву 1000,00 за аренду"
 
 
-def test_other_account_shows_the_accounts(svc):
+def test_other_account_says_there_is_none(svc):
+    """Платить больше не с чего — так и сказано, с остатками; платёж сам не создаётся."""
     done = press(svc, svc.chat(TOO_MUCH), "other_account")
-    assert done["kind"] == "answer" and [s["operation"] for s in done["steps"]] == ["get_balances"]
-    assert "Расчётный счёт BYN" in done["summary"]
+    assert done["kind"] == "answer" and done["pending_actions"] == []
+    assert "Другого счёта" in done["summary"] and "Расчётный счёт BYN" in done["summary"] and "4 870,40" in done["summary"].replace(" ", " ")
+
+
+def test_other_account_offers_the_ones_that_fit(svc):
+    """Есть второй расчётный счёт с деньгами — он в вариантах, выбор продолжает тот же платёж с него."""
+    data = svc.bank.clients["cl_main"]
+    first = svc.chat("Заплати Ковалёву 5000 за аренду")
+    source = next(a for a in data.accounts.values() if a.kind == "current")
+    balance = source.balance.model_copy(update={"available": Decimal("9000.00"), "booked": Decimal("9000.00")}) if source.balance else None
+    second = source.model_copy(update={"id": "acc_byn2", "title": "Второй счёт BYN", "is_default": False, "balance": balance})
+    data.accounts["acc_byn2"] = second
+    if "acc_byn" in getattr(data, "balances", {}):
+        data.balances["acc_byn2"] = data.balances["acc_byn"].model_copy(update={"available": Decimal("9000.00")})
+    asked = press(svc, first, "other_account")
+    assert asked["kind"] == "clarification" and [o["payload"].get("from_account_id") for o in asked["options"]] == ["acc_byn2", None]
+    done = svc.chat(asked["options"][0]["label"], session_id=first["session_id"], option_id="o1")
+    assert document(svc, done).fields.from_account_id == "acc_byn2"
 
 
 def test_cancel_does_nothing(svc):
@@ -139,8 +168,8 @@ def test_cancel_does_nothing(svc):
 
 def test_not_found_shows_the_list_or_says_where_it_is(svc):
     documents = press(svc, svc.chat("отмени документ № 999999"), "show_all")
-    assert documents["kind"] == "answer" and [s["operation"] for s in documents["steps"]] == ["get_document_status"]
-    payees = press(svc, svc.chat("найди контрагента Пупкинзон"), "show_all")
+    assert documents["kind"] == "clarification" and all("№" in o["label"] for o in documents["options"][:-1])
+    payees = press(svc, svc.chat("найди контрагента Пупкинзон"), "show_all")  # банк в памяти справочник целиком не отдаёт
     assert payees["kind"] == "answer" and "«Контрагенты»" in payees["summary"]
     words = press(svc, svc.chat("найди контрагента Пупкинзон"), "rephrase")
     assert words["kind"] == "answer" and "Напишите" in words["summary"]
@@ -177,7 +206,9 @@ def test_operator_leads_the_talk_and_gets_the_words(svc):
 
 
 def test_strange_button_is_still_refused(svc):
+    """Кнопка, которой не было: ничего не делается, но и не «сообщение пустое» — разговор мог начаться заново."""
     sid = svc.chat("Сколько у меня денег?")["session_id"]
     for option_id in ("reduce_amount", "cancel", "o9"):
-        assert svc.chat("x", session_id=sid, option_id=option_id)["error"]["code"] == "BAD_REQUEST"
+        done = svc.chat("Заплатить 100,00 BYN", session_id=sid, option_id=option_id)
+        assert done["kind"] == "answer" and done["steps"] == [] and done["pending_actions"] == [] and "уже закрыт" in done["summary"]
 
