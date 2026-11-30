@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
 import type { SavingFinding } from "../contracts/bank_money";
 import { categoryKey, categoryLabel } from "../format/category";
 import { formatDate } from "../format/date";
@@ -13,6 +14,7 @@ import { BarList, Legend, MonthColumns, type BarRow, type Column } from "./chart
 import { shareText as share, SpendingDonut } from "./Donut";
 import { lastMonths, monthBounds } from "./num";
 import { Loaded, monthLabel, Operations, Panel, seasonLabel, Segmented } from "./parts";
+import { readPreset, type Preset } from "./preset";
 import { useLoad } from "./useLoad";
 
 type View = "chart" | "table";
@@ -28,12 +30,20 @@ type Pick = { kind: "category" | "month"; key: string } | null;
  * на столбец открывает операции, из которых он сложен; рядом — те же цифры таблицей.
  */
 export function AnalyticsScreen() {
+  const [params] = useSearchParams();
+  const preset = useMemo(() => readPreset(params), [params]);
+  return <Analytics key={params.toString()} preset={preset} />;
+}
+
+function Analytics({ preset }: { preset: Preset | null }) {
   const { overview, ask } = useShell();
   const [months, setMonths] = useState<3 | 6 | 12>(6);
   const [view, setView] = useState<View>("chart");
-  const [pick, setPick] = useState<Pick>(null);
-  const [allCats, setAllCats] = useState(false);
-  const period = useMemo(() => lastMonths(months), [months]);
+  // «Открыть аналитику» под ответом: тот же период и та же категория, что в ответе (круг 2, п. 7)
+  const [fixed, setFixed] = useState(preset);
+  const [pick, setPick] = useState<Pick>(preset?.category ? { kind: "category", key: preset.category } : null);
+  const [allCats, setAllCats] = useState(Boolean(preset?.category));
+  const period = useMemo(() => (fixed ? { from: fixed.from, to: fixed.to } : lastMonths(months)), [fixed, months]);
   const year = useMemo(() => lastMonths(12), []);
   const account = overview.status === "ready" ? (overview.data.accounts.find((a) => a.account.is_default) ?? overview.data.accounts[0])?.account.id : undefined;
 
@@ -76,11 +86,12 @@ export function AnalyticsScreen() {
         <div className="page__head">
           <BackToBank />
           <h1 className="page__title">{t("nav.analytics")}</h1>
-          <Segmented<3 | 6 | 12>
-            value={months}
+          <Segmented<0 | 3 | 6 | 12>
+            value={fixed ? 0 : months}
             label={t("money.period_label")}
             onChange={(m) => {
-              setMonths(m);
+              setFixed(null);
+              if (m) setMonths(m);
               setPick(null);
             }}
             options={[
@@ -90,6 +101,26 @@ export function AnalyticsScreen() {
             ]}
           />
         </div>
+
+        {fixed ? (
+          <p className="statement__preset" role="status">
+            <span>
+              {t("money.statement.preset", {
+                filter: [t("money.statement.preset_period", { from: formatDate(fixed.from), to: formatDate(fixed.to) }), fixed.category ? categoryLabel(categoryKey(fixed.category)) : ""].filter(Boolean).join(", "),
+              })}
+            </span>
+            <button
+              type="button"
+              className="chip"
+              onClick={() => {
+                setFixed(null);
+                setPick(null);
+              }}
+            >
+              {t("money.analytics.preset_all")}
+            </button>
+          </p>
+        ) : null}
 
         {categories.state.status === "ready" && (categories.state.data.groups ?? []).length ? (
           <AnalyticsNote groups={categories.state.data.groups ?? []} />

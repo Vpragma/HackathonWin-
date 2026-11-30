@@ -162,10 +162,26 @@ class SessionView:
     shown: list[Shown] = field(default_factory=list)
     # операцию зовёт чужая программа: что отменить, она называет сама (apps/agent/tools/ops/cancel_target.py)
     direct: bool = False
-    # единственный документ, подготовленный прошлым ходом: «отмени» сразу после карточки — о нём
-    just_prepared: str | None = None
+    # разговор можно передать сотрудникам банка прямо здесь: документ для этого не нужен
+    desk: bool = False
+    # документы, подготовленные прошлым ходом; если он один, «отмени» сразу после карточки — о нём
+    prepared: list[str] = field(default_factory=list)
+    # документы из вариантов вопроса, на который человек ответил словами («оба», «176 и 177»)
+    offered: list[str] = field(default_factory=list)
+    # карточка, от которой человек отказался: «убери», «не надо её», «я просто спросил» (apps/agent/core/undo.py)
+    refused: str | None = None
+    # что предлагалось отменить последним вопросом: «а остальные?» — об этих (список живёт в разговоре)
+    cancel_offer: list[str] = field(default_factory=list)
+    # что уже отменено этим ходом: второй вызов модели о том же — не ошибка
+    cancelled: list[str] = field(default_factory=list)
     # документ, который поправка заменяет новым: его отменяет код, а не слова просьбы
     replacing: str | None = None
+    # что банк в этом ходе не дал («invoice» — счета на оплату): платёж готовится, а проверка — «не проверено»
+    unchecked: set[str] = field(default_factory=set)
+
+    @property
+    def just_prepared(self) -> str | None:
+        return self.prepared[0] if len(self.prepared) == 1 else None
 
 
 @dataclass

@@ -139,7 +139,7 @@ const ERROR_DUO: Record<string, DuoName> = {
 };
 
 /** Простые случаи: ничего не случилось и ничего не сделано — разбирать по пунктам нечего. */
-const PLAIN_ERRORS = new Set(["NOT_FOUND"]);
+export const PLAIN_ERRORS = new Set(["NOT_FOUND"]);
 
 function PlainError({ error, disabled, onChoose }: { error: NonNullable<AgentResponse["error"]>; disabled: boolean; onChoose: (o: Option) => void }) {
   const hint = error.next_text || error.why;
@@ -304,26 +304,32 @@ export function ErrorBlock({ answer, disabled, onChoose }: { answer: AgentRespon
 }
 
 /** Отказ — не авария, а граница: спокойный текст и знак «замок» там, где подписывает только человек. */
+/** Начало отказа, которое телефон показывает сразу: одна-две фразы, остальное — под «Подробнее». */
+export function refusalLead(text: string): string {
+  const phrases = text.match(/[^.!?]+[.!?]+(?=\s|$)|[^.!?]+$/gu) ?? [text];
+  let short = "";
+  for (const phrase of phrases) {
+    if (short && (short + phrase).length > 120) break;
+    short += phrase;
+  }
+  return short.trim();
+}
+
 export function RefusalBlock({ answer }: { answer: AgentResponse }) {
   const narrow = useNarrow();
   const [more, setMore] = useState(false);
   const r = answer.refusal;
   if (!r) return null;
   // на телефоне — суть одной-двумя фразами, остальное листом снизу
-  const phrases = r.text.match(/[^.!?]+[.!?]+(?=\s|$)|[^.!?]+$/gu) ?? [r.text];
-  let short = "";
-  for (const phrase of phrases) {
-    if (short && (short + phrase).length > 120) break;
-    short += phrase;
-  }
-  const cut = narrow && short.trim().length < r.text.trim().length;
+  const short = refusalLead(r.text);
+  const cut = narrow && short.length < r.text.trim().length;
   return (
     <section className="refusal" data-refusal={r.code} data-tone={r.code === "injection_detected" ? "warn" : "neutral"}>
       <Duo name={r.code === "no_sign_without_human" ? "lock" : r.code === "injection_detected" ? "alert" : "shield"} size={32} className="refusal__art" />
       <div className="refusal__body">
         <p className="refusal__stop">{t("route.refused")}</p>
         <p className="refusal__text">
-          <BankText value={cut ? short.trim() : r.text} />
+          <BankText value={cut ? short : r.text} />
         </p>
         {cut ? (
           <button type="button" className="answer__more refusal__more" onClick={() => setMore(true)}>

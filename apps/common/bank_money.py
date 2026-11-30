@@ -28,10 +28,13 @@ class StatementFilter(Model):
     direction: Literal["debit", "credit"] | None = None
     amount_min: Money | None = None
     amount_max: Money | None = None
+    category: str | None = Field(default=None, description="Категория операций банка: «tax», «rent»")
 
     @property
     def active(self) -> bool:
-        return bool(self.word or self.direction or self.amount_min is not None or self.amount_max is not None)
+        return bool(
+            self.word or self.direction or self.category or self.amount_min is not None or self.amount_max is not None
+        )
 
 
 class MonthSummary(Model):

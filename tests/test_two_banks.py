@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from apps.agent.app import create_app as create_agent
 from apps.agent.llm.stub import StubProvider
 from apps.common import bank_b_wire as wire
+from apps.common.bank import BankError, BankErrorCode
 from apps.common.clock import FixedClock
 from apps.common.settings import load_settings
 from apps.mockbank.app import create_app as create_bank_a
@@ -105,9 +106,10 @@ def test_bank_is_chosen_by_login_not_by_header_alone(stand: Stand) -> None:
     cross_a = stand.agent.post("/v1/chat", json={"message": "Сколько денег на счёте?"},
                                headers=stand.h(stand.b["access_token"]))  # fmt: skip
     assert cross_b.status_code == 401 and cross_a.status_code == 401
-    # неизвестное значение заголовка — банк по умолчанию, а не «какой-нибудь»
-    odd = stand.chat("Сколько денег на счёте?", stand.a["access_token"], bank="zzz")
-    assert A_MONEY in odd["summary"]
+    # неизвестное значение заголовка — отказ, а не банк по умолчанию: даже со своим пропуском банка А
+    odd = stand.agent.post("/v1/chat", json={"message": "Сколько денег на счёте?"},
+                           headers=stand.h(stand.a["access_token"], "zzz"))  # fmt: skip
+    assert odd.status_code == 400 and A_MONEY not in odd.text and B_MONEY not in odd.text
 
 
 @pytest.mark.security
@@ -174,3 +176,48 @@ def test_capabilities_name_both_banks(stand: Stand) -> None:
     assert off[0] == {"get_overdraft", "change_overdraft"} & set(names[0])
     assert off[1] == {"create_deposit_order", "create_fx_order", "get_fx_rates", "get_loan_info",
                       "create_loan_repayment", "create_credit_request"}  # fmt: skip
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("name", ["tz", "c", "aa", "bank-b", "a,b", "  z ", "bb" * 20, "б"])
+def test_unknown_bank_is_refused_and_no_bank_sees_the_pass(stand: Stand, name: str) -> None:
+    """Банк, которого помощник не знает: отказ 400. Банк по умолчанию брать нельзя — в него ушёл бы чужой пропуск."""
+    asked = len(stand.to_a.paths), len(stand.to_b.paths)
+    head = {**stand.h(stand.b["access_token"]), "X-Bank": name.encode("utf-8")}
+    for method, path, body in (
+        ("POST", "/v1/chat", {"message": "Сколько денег на счёте?"}),
+        ("POST", "/v1/confirm/doc_1/code", {"fingerprint": "f" * 64}),
+        ("GET", "/v1/capabilities", None),
+        ("POST", "/v1/operations/get_balances", {}),
+    ):
+        r = stand.agent.request(method, path, json=body, headers=head)
+        assert r.status_code == 400 and r.json()["error"]["code"] == "BAD_REQUEST", (path, r.status_code, r.text[:120])
+        assert "не знает" in r.json()["error"]["what"]
+    assert (len(stand.to_a.paths), len(stand.to_b.paths)) == asked, "пропуск ушёл в банк"
+
+
+@pytest.mark.security
+def test_two_bank_names_in_one_request_are_refused(stand: Stand) -> None:
+    asked = len(stand.to_a.paths), len(stand.to_b.paths)
+    head = [("Authorization", f"Bearer {stand.b['access_token']}"), ("X-Bank", "a"), ("X-Bank", "b")]
+    r = stand.agent.post("/v1/chat", json={"message": "Сколько денег на счёте?"}, headers=head)
+    assert r.status_code == 400
+    assert (len(stand.to_a.paths), len(stand.to_b.paths)) == asked
+
+
+def test_known_bank_in_any_case_and_an_empty_header_still_work(stand: Stand) -> None:
+    for bank, login in (("B", stand.b), (" b ", stand.b), ("A", stand.a), ("", stand.a)):
+        r = stand.agent.post("/v1/chat", json={"message": "Сколько денег на счёте?"},
+                             headers={**stand.h(login["access_token"]), "X-Bank": bank})  # fmt: skip
+        assert r.status_code == 200 and r.json()["kind"] == "answer", (bank, r.text[:120])
+
+
+@pytest.mark.security
+def test_unknown_bank_named_by_code_is_refused_too(stand: Stand) -> None:
+    connector = stand.agent.app.state.connector  # type: ignore[attr-defined]
+    for call in (lambda: connector.pick("tz"), lambda: connector.gateway("pass", bank="tz"),
+                 lambda: connector.display_name("tz")):  # fmt: skip
+        with pytest.raises(BankError) as err:
+            call()
+        assert err.value.code is BankErrorCode.ACCESS_DENIED
+    assert connector.pick("b") == "b" and connector.pick(None) == "a"

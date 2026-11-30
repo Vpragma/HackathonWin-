@@ -72,6 +72,7 @@ class HandoffStore:
         self._lock = threading.RLock()
         self._items: dict[str, Handoff] = {}
         self._misses: dict[str, int] = {}  # сколько раз подряд помощник не справился в этом разговоре
+        self._reasons: dict[str, str] = {}  # что не так — словами клиента, как написал; в базе оценок они обезличены
 
     def open(self, *, session_id: str, client_id: str, user: str, client_name: str, channel: str, reason: str, summary: str,
              at: datetime) -> tuple[Handoff, bool]:  # fmt: skip
@@ -86,6 +87,16 @@ class HandoffStore:
             for old in closed[: max(0, len(self._items) - KEPT)]:
                 del self._items[old]
             return item, True
+
+    def keep_reason(self, trace_id: str, text: str) -> None:
+        """Причина под «пальцем вниз» — для сотрудника, который ведёт этот разговор. Только в памяти, как и сам разговор."""
+        with self._lock:
+            self._reasons[trace_id] = text
+            while len(self._reasons) > KEPT:
+                del self._reasons[next(iter(self._reasons))]
+
+    def reason(self, trace_id: str) -> str:
+        return self._reasons.get(trace_id, "")
 
     def miss(self, session_id: str) -> int:
         """Помощник не справился ещё раз. Сколько это раз подряд."""
@@ -129,8 +140,9 @@ class HandoffStore:
             return sorted(self._items.values(), key=lambda h: (order[h.status], h.at.timestamp() * (-1 if h.status == CLOSED else 1)))
 
     def waiting(self) -> int:
+        """Сколько клиентов ждут сотрудника: у кого два разговора в очереди — тот один (в списке он одной строкой)."""
         with self._lock:
-            return sum(h.status == WAITING for h in self._items.values())
+            return len({h.client_id for h in self._items.values() if h.status == WAITING})
 
     def take(self, item: Handoff, operator_id: str, operator_name: str, at: datetime) -> bool:
         with self._lock:

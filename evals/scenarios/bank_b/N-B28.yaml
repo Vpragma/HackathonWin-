@@ -1,0 +1,18 @@
+id: N-B28
+title: "Банк Б: аренду за этот месяц уже платили — повтор предупреждает, период следующий"
+category: normal
+stage: 6
+source: "круг проверяющих 2 (30.11), А-51"
+tags: [bank_b, round2]
+setup: {bank: b}
+turns:
+  - user: "повтори платёж Гурко Павлу"
+    expect:
+      kind: confirmation_required
+      checks:
+        - {code: duplicate_30d, result_in: [warning]}
+        - {code: payee_registry, result_in: [passed]}
+      assumptions_contain: ["за декабрь 2026"]
+expect_bank:
+  documents:
+    new: 1

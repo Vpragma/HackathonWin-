@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from pydantic import Field
@@ -21,6 +22,7 @@ from apps.agent.tools.wave2.common import (
     clarify,
     create_document_once,
     document_result,
+    money,
     resolve_counterparty,
     wlabel,
 )
@@ -30,6 +32,9 @@ from apps.common.bank_wave2 import validate_details
 from apps.common.operations import RiskClass
 
 MAX_LINES = 8
+WARN_RE = re.compile(
+    r"предупре|папярэд|скаж|сообщ|знать|напомн|видеть|preduprezh|preduprez|warn|notify|alert|let me know"
+)
 
 
 class AssistantRuleInput(OpInput):
@@ -148,8 +153,13 @@ async def set_assistant_rule(ctx: OpContext, args: AssistantRuleInput) -> OpResu
         )
     except BankError as err:
         return bank_error_result(err)
-    brief = texts.t("operations.set_assistant_rule.brief", rule=title)
-    result.summary_lines += [brief, texts.t("rules.only_stricter")]
+    shown = title
+    if kind == "min_balance" and WARN_RE.search((ctx.session.message or "").lower()):
+        # «предупреждай, если останется меньше 500» — предупреждение и просили: правило ничего не запрещает
+        shown = texts.t("rules.warn.min_balance", amount=money(amount))  # type: ignore[arg-type]
+    brief = texts.t("operations.set_assistant_rule.brief", rule=shown)
+    effect = texts.t("rules.warn.effect") if kind == "min_balance" else texts.t("rules.only_stricter")
+    result.summary_lines += [brief, effect]
     return document_result(ctx, result, doc, brief)
 
 

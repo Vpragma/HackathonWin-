@@ -5,6 +5,7 @@ import type { Loan, SpendingReport } from "../contracts/bank_money";
 import type { AccountWithBalance } from "../components/AccountsPanel";
 import { signable } from "../components/BankRail";
 import { BankText } from "../components/BankText";
+import { OWN_MOVES } from "../sign/DocDetails";
 import { docTitle } from "../components/docTitle";
 import { ATTACH_ACCEPT } from "../chat/Attachment";
 import { Icon, type IconName } from "../components/Icon";
@@ -127,7 +128,7 @@ export function AwaitingTile({ documents }: { documents: Document[] }) {
                   <Duo name={duoOf(doc.fraud_hold ? "alert" : kindIcon(doc))} size={22} />
                 </span>
                 <span className="row__who">
-                  <BankText className="row__name" value={doc.payee?.name ? payeeShort(doc.payee.name) : doc.title} />
+                  <BankText className="row__name" value={doc.payee?.name && !OWN_MOVES.has(doc.type ?? "") ? payeeShort(doc.payee.name) : doc.title} />
                   <span className="row__meta" title={docTitle(doc)}>
                     <span className="visually-hidden">{docTitle(doc)}</span>
                     <span className="num" aria-hidden="true">

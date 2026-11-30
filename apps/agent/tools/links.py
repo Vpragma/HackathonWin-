@@ -24,6 +24,7 @@ def statement_link(
     amount: Decimal | None = None,
     counterparty_id: str | None = None,
     account_id: str | None = None,
+    category: str | None = None,
 ) -> str:
     """Экран «Операции» с тем же периодом и отбором. Имён и счетов в адресе нет — только номера записей банка."""
     params = {"from": date_from.isoformat(), "to": date_to.isoformat()}
@@ -37,4 +38,6 @@ def statement_link(
         params["payee"] = counterparty_id
     if account_id:
         params["account"] = account_id
+    if category:
+        params["category"] = category
     return "/statement?" + urlencode(params)

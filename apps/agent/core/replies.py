@@ -51,7 +51,8 @@ async def payee(run: Any, text: str) -> dict[str, str] | None:
         return None
     cp = found[0]
     run.session.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
-    said = purposes.from_words([text]) or _after_for(text)
+    named = re.search(r"(?<![а-яё])(?:за|оплат\w*|назначени\w*)(?![а-яё])", text.lower())
+    said = (purposes.from_words([text]) if named else "") or _after_for(text)  # «я сказал нить-связь»: назначения тут нет
     return {"counterparty_id": cp.id, **({"purpose": expected.purpose_text(said)[:210]} if said else {})}
 
 

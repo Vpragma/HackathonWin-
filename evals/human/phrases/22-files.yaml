@@ -21,10 +21,10 @@ items:
   - {id: H-964, say: "дай мне копию платёжки Ковалёву", op: get_payment_order_pdf, kind: question, no_doc: true, has: ["несколько"], note: "подходящих три: наугад не выбираем", stub: true}
   - {id: H-965, say: "платёжка ковалеву пдф", op: get_payment_order_pdf, kind: question, no_doc: true, has: ["несколько"], stub: true}
   # --- нет такого: честно --------------------------------------------------------------------------------------------------------
-  - {id: H-970, say: "распечатай платёжку № 99999", op: get_payment_order_pdf, kind: answer, no_doc: true, has: ["99999"], not: ["Файл для печати"], stub: true}
-  - {id: H-971, say: "распечатай платёжку Пупкину", op: get_payment_order_pdf, kind: answer, no_doc: true, has: ["Не нашёл"], not: ["Файл для печати"], stub: true}
+  - {id: H-421, say: "распечатай платёжку № 99999", op: get_payment_order_pdf, kind: answer, no_doc: true, has: ["99999"], not: ["Файл для печати"], stub: true}
+  - {id: H-422, say: "распечатай платёжку Пупкину", op: get_payment_order_pdf, kind: answer, no_doc: true, has: ["Не нашёл"], not: ["Файл для печати"], stub: true}
   # --- печать — не платёж, и платёж — не печать -----------------------------------------------------------------------------------
-  - {id: H-975, say: "распечатай платёжку Ковалёву на 800 рублей", op: get_payment_order_pdf, kind: question, no_doc: true, ask_ok: true, note: "сумма и получатель названы, но платить не просили", stub: true}
+  - {id: H-423, say: "распечатай платёжку Ковалёву на 800 рублей", op: get_payment_order_pdf, kind: question, no_doc: true, ask_ok: true, note: "сумма и получатель названы, но платить не просили", stub: true}
   - {id: H-976, say: "заплати Ковалёву 800 за аренду и распечатай платёжку", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}, note: "сначала дело: черновик, бумага потом", stub: true}
   - {id: H-977, say: "что с платёжкой № 58?", op: [get_document_status, list_documents, get_document, find_document], kind: answer, no_doc: true, not: ["Файл для печати"]}
   # --- ведомость из файла: слова без файла --------------------------------------------------------------------------------------------

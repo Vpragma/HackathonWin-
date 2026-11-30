@@ -38,7 +38,7 @@ function Movements({ preset }: { preset: Preset | null }) {
   const [saved, setSaved] = useState("");
   const period = useMemo(() => (fixed ? { from: fixed.from, to: fixed.to } : lastMonths(months)), [fixed, months]);
   const query = useMemo(
-    () => ({ from: period.from, to: period.to, word: word || undefined, direction: direction === "all" ? undefined : direction, amount: fixed?.amount || undefined, payee: fixed?.payee || undefined }),
+    () => ({ from: period.from, to: period.to, word: word || undefined, direction: direction === "all" ? undefined : direction, amount: fixed?.amount || undefined, payee: fixed?.payee || undefined, category: fixed?.category || undefined }),
     [period, word, direction, fixed],
   );
   const account = overview.status === "ready" ? chooseAccount(overview.data.accounts, fixed?.account)?.account : undefined;

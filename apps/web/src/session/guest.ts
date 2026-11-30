@@ -22,6 +22,28 @@ export function savedGuest(bank: BankId): LoginResult | null {
   }
 }
 
+const TALK = "hw.guest.talk.v1";
+
+/** Ушёл в другой банк — запомнить, на каком разговоре остановился: вернётся тем же гостем и увидит его. */
+export function keepTalk(bank: BankId, clientId: string, talk: string | null): void {
+  try {
+    if (talk) sessionStorage.setItem(`${TALK}.${bank}`, JSON.stringify({ client: clientId, talk }));
+    else sessionStorage.removeItem(`${TALK}.${bank}`);
+  } catch {
+    // хранилища нет — разговор найдётся в «Недавних»
+  }
+}
+
+/** Разговор, на котором этот гость остановился в этом банке. */
+export function keptTalk(bank: BankId, clientId: string): string | null {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(`${TALK}.${bank}`) ?? "null") as { client?: string; talk?: string } | null;
+    return value?.client === clientId ? (value.talk ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function saveGuest(bank: BankId, value: LoginResult | null): void {
   try {
     if (value) localStorage.setItem(`${KEY}.${bank}`, JSON.stringify(value));

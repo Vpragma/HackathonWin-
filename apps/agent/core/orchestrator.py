@@ -28,9 +28,11 @@ from apps.agent import texts
 from apps.agent.admin.code_guard import hide_codes
 from apps.agent.admin.controls import Controls
 from apps.agent.core import (
+    again,
     answers,
     bank_caps,
     bank_rules,
+    change,
     corrections,
     dialog,
     expected,
@@ -43,6 +45,7 @@ from apps.agent.core import (
     references,
     second,
     takeback,
+    undo,
     wishes,
 )
 from apps.agent.core.prompt import (
@@ -76,9 +79,11 @@ from apps.agent.privacy.banned import BLOCKING, find_banned_terms
 from apps.agent.privacy.labeler import FIO_RE, INVISIBLE_RE, LABEL_RE, normalize
 from apps.agent.privacy.sanitize import sanitize_bank_text
 from apps.agent.tools.context import Clarification, FactBook, OpContext, OpResult, SessionView, Shown
+from apps.agent.tools.ops import cancel_target
 from apps.agent.tools.ops.counterparty import asks_requisites, near_word, option_for
 from apps.agent.tools.payee import guard as payee_guard
 from apps.agent.tools.payee_match import refine, role_alias
+from apps.agent.tools.payee_ref import may_be_id, payee_by_id
 from apps.agent.tools.periods import ambiguous_phrase
 from apps.agent.tools.registry import Registry
 from apps.agent.tools.wave2 import batch_file, order_pdf
@@ -394,6 +399,10 @@ class Run:
     suspicious: bool = False
     summary_blocks: list[list[str]] = field(default_factory=list)
     summary_block_ops: list[str] = field(default_factory=list)  # чья операция дала каждый блок итога
+    read_lines: dict[str, list[str]] = field(default_factory=dict)  # строки чтений хода: вопрос рядом с документом (second.py)
+    old_doc: Document | None = None  # прежний документ, который поправка заменяет новым
+    replaced: Document | None = None  # прежний документ, который заменяет новый (apps/agent/core/again.py)
+    sign_doc: Document | None = None  # документ, о подписи которого просят: отменённый «готов» не бывает
     user_event: tuple[str, Any] | None = None
     provider: LLMProvider | None = None
     direct: ToolCall | None = None  # прямой вызов одной операции внешней программой (канал MCP): модели в ходе нет
@@ -435,11 +444,10 @@ class Run:
 
 COMMON_NAME_WORDS = frozenset({"мастер", "дом", "центр", "офис", "детский", "лесная", "личная", "карта", "отдел", "района"})
 # ответ на вопрос об этой операции — её же продолжение, а не новое дело: «им для оплаты нужен счёт» — не платёж
-def _just_prepared(session: Session) -> str | None:
-    """Единственный документ прошлого хода: «отмени» сразу после карточки — о нём."""
+def _prepared(session: Session) -> list[str]:
+    """Документы прошлого хода: «отмени» сразу после карточки — о них."""
     last = session.turns[-1].response if session.turns else None
-    cards = last.pending_actions if last is not None else []
-    return cards[0].document_id if len(cards) == 1 else None
+    return [c.document_id for c in last.pending_actions] if last is not None else []
 
 
 ONE_CASE = frozenset({"issue_invoice", "create_fx_order", "create_deposit_order", "create_certificate_request", "manage_card"})
@@ -547,7 +555,9 @@ class Orchestrator:
                 unsure_amount=intent.unsure_amount(raw_message),
                 shown=list(session.shown),
                 direct=direct is not None,
-                just_prepared=_just_prepared(session),
+                desk=self.admin is not None and direct is None,
+                prepared=_prepared(session),
+                cancel_offer=session.cancel_offer,
             ),
             emit=emit,
             llm_log=turn_state.llm,
@@ -556,6 +566,7 @@ class Orchestrator:
             money_words=money_words,
         )
         gw.filler = bank_caps.FieldFiller(self, run)  # поля, которые требует банк, — из слов человека или вопросом
+        gw.guard = again.Guard(self, run)  # второй документ о том же — замена, ещё один или вопрос
         created = self.clock.now()
         # Реплику пишем в журнал после того, как код узнал имена из банка (метки), но с номером и временем начала:
         # по порядку событий она по-прежнему первая.
@@ -676,27 +687,22 @@ class Orchestrator:
             if not await self._resume(run):
                 return
             answered = True
+        elif session.pending is not None and run.message and (took := self._cancel_words(run, session.pending)) is not None:
+            if not took:
+                return
+            answered = True  # «176 и 177», «оба», «№ 163, ой нет, № 166» на вопрос, какой отменить
         elif session.pending is not None and run.message:
             # Вопрос задан и ждёт ответа: следующая реплика человека — ответ на него, а не новый запрос.
             # «206,50, ой нет, лучше 280», «№ 163, ой нет, № 166»: ответ — сказанное последним
-            if (said := takeback.last_said(run.message)) != run.message:
+            # и без ругани рядом: «ты тупой, я сказал нить-связь» — это «нить-связь»
+            if (said := answers.polite(takeback.last_said(run.message))) != run.message:
                 run.message = run.view.message = said
-            picked = batch_file.plain_answer(run.message, session.pending)
-            picked = picked or intent.match_option(run.message, [(o.id, o.label) for o in session.pending.options])
-            # в ответе на «кому?» названа и сумма — её вариант не знает: разберёт _free_answer вместе с получателем
-            with_sum = session.pending.topic == "counterparty" and bool(intent.user_amounts(run.message))
-            picked = picked or (None if with_sum else dialog.match_answer(run.message, session.pending))
-            if picked is not None:
-                # человек не нажал вариант, а написал его словами — обрабатываем как нажатие
-                run.request = run.request.model_copy(update={"option_id": picked})
-                if not await self._resume(run):
-                    return
-                answered = True
-            else:
-                took = await self._free_answer(run, session.pending)
-                if took is False:
-                    return
-                answered = took is True
+                run.view.human_messages[-1:] = [said]
+            took = await self._pending_answer(run, session.pending)
+            if took is False:
+                return
+            answered = took is True
+        answered = answered or await self._refuses_card(run)
         if not answered:
             session.pending = None
             if not run.message:
@@ -705,10 +711,12 @@ class Orchestrator:
             pre = intent.precheck(run.message)
             if pre.refusal is not None:
                 revoked = await self._revoke_codes(run) if pre.credentials else 0
+                await self._sign_state(run, pre.refusal)
                 self._refuse(run, pre.refusal, pre.variant)
                 if revoked and run.refusal is not None:
+                    # главное первым: на телефоне видно начало отказа, остальное — под «Подробнее» (круг 2, Б-23)
                     run.refusal = run.refusal.model_copy(
-                        update={"text": f"{run.refusal.text} {texts.t('refuse.codes_revoked')}"}
+                        update={"text": f"{texts.t('refuse.codes_revoked')} {run.refusal.text}"}
                     )
                 return
             social = intent.social_kind(run.message) or intent.polite_talk(run.message)
@@ -729,7 +737,11 @@ class Orchestrator:
                 self._log_user_message(run)
                 run.log.emit("verification", "system", result_brief="вопрос о возможностях помощника: ответ из текстов")
                 return
-            if await plain.answer(self, run):
+            if await change.ask(self, run):
+                self._log_user_message(run)
+                return  # «Измени платёж № 167:» — что изменить, спрашивает код
+            changing = bool(run.code_calls)
+            if not changing and await plain.answer(self, run):
                 self._log_user_message(run)
                 return
             await self._unglue_names(run)
@@ -781,6 +793,16 @@ class Orchestrator:
             if not run.allowed_drafts and expected.verbless_reference(run):
                 run.allowed_drafts |= {"create_payment_draft"}  # «этим ребятам 503 плиты»
             run.root_message = run.message
+            if undo.keeps(run.message):
+                run.allowed_drafts = run.allowed_drafts - {"cancel_document"}  # «не надо отменять»
+                if undo.only_keeps(run.message):
+                    run.summary_lines, run.summary_key, run.keep_template = [texts.t("clarify.cancel.kept")], "answer", True
+                    self._log_user_message(run)
+                    return
+            elif run.allowed_drafts <= {"create_payment_draft"} and undo.numbered(run.message) and await self._known_number(run):
+                run.allowed_drafts = {"cancel_document"}  # «убери 157, 158»: номера документов, слова «платёж» нет
+            elif "cancel_document" in run.allowed_drafts and undo.only_cancel(run.message):
+                run.allowed_drafts = {"cancel_document"}  # «отмени 158 и депозит»: депозит — то, что отменяют
             if run.allowed_drafts and intent.taken_back_request(run.message):
                 self._log_user_message(run)
                 run.session.unfulfilled = set()
@@ -792,6 +814,9 @@ class Orchestrator:
             cancel = intent.plain_cancel(run.message) if run.allowed_drafts == {"cancel_document"} else None
             if cancel is None and "cancel_document" in run.allowed_drafts and self._correction(run) is None:
                 cancel = await expected.sure_cancel(run)  # по получателю и сумме: «неподписанный на 150 Савицкому не нужен»
+            if cancel is None and run.allowed_drafts == {"cancel_document"} and undo.asks(run.message) and self._correction(run) is None:
+                if not expected.holds_cancel(intent.spoken(run.message)):
+                    cancel = {}  # просят только отменить: что именно, разберёт операция по словам человека
             if cancel is not None:
                 # «Отмени черновик № 167», «отмени его» — делает код: операция отмены вызывается напрямую,
                 # модель не может вместо отмены показать список или спросить ещё раз.
@@ -802,9 +827,10 @@ class Orchestrator:
                 if only_human(run.message):
                     run.resume_call = ToolCall(id=f"code_{run.turn}", name="handoff_to_operator", arguments={})
             if cancel is None and run.resume_call is None and intent.garbled_cancel(run.message) and session.last_ask is not None:
-                if run.turn - session.last_ask.turn == 1:
+                if run.turn - session.last_ask.turn == 1 and not undo.ASKS_RE.search(intent.spoken(run.message)):
                     # «отмниего, не надо» сразу после документа: отменить его же
                     cancel = {"document_id": session.last_ask.document_id}
+                    run.view.refused = session.labeler.unmask_text(str(session.last_ask.document_id))
                     run.allowed_drafts = {"cancel_document"}
                     run.resume_call = ToolCall(id=f"code_{run.turn}", name="cancel_document", arguments=cancel)
             repeat = intent.repeat_document(run.message) if cancel is None else None
@@ -812,7 +838,7 @@ class Orchestrator:
                 # «Подготовь платёж заново по документу № 165» — кнопка под объяснением отказа: повтор делает код
                 run.resume_call = ToolCall(id=f"code_{run.turn}", name="repeat_payment", arguments=repeat)
                 run.allowed_drafts |= {"repeat_payment"}
-            fix = self._correction(run) if cancel is None and repeat is None else None
+            fix = self._correction(run) if cancel is None and repeat is None and not changing else None
             fix = await self._payee_of_fix(run, fix) if fix is not None else None
             if fix is not None:
                 # «нет, не 300, а 350», «и назначение другое: …», «не ему, а Алексею» — поправка только что
@@ -834,6 +860,8 @@ class Orchestrator:
             if not run.code_calls and run.resume_call is None and (two := await second.pair(self, run)):
                 run.code_calls = two
                 run.allowed_drafts |= {c.name for c in two}
+            if fix is None and not run.code_calls and run.resume_call is None:
+                self._same_deed(run)
             if not run.code_calls and run.resume_call is None:
                 expected.withhold(run)
             if not run.code_calls:
@@ -963,7 +991,7 @@ class Orchestrator:
             run.error = explain_agent_error(AgentErrorCode.BAD_REQUEST.value)
             return False
         action = option.payload.get("action")
-        if action in ("call", "fix", "keep"):
+        if action in ("call", "fix", "keep", "leave"):
             return await self._resume_action(run, pending, option)
         if action == "cancel":
             run.session.pending = None
@@ -1089,6 +1117,11 @@ class Orchestrator:
         run.view.message = run.message
         run.root_message = pending.root or pending.message
         run.log.emit("clarification", "user", input={"option_id": option.id}, result_brief=option.label)
+        if action == "leave":
+            run.summary_lines = [texts.t("again.left", number=str(option.payload.get("document_number") or ""))]
+            run.summary_key = "answer"
+            run.keep_template = True
+            return False
         if action == "keep":
             run.summary_lines = [texts.t("about_doc.kept")]
             run.summary_key = "answer"
@@ -1102,6 +1135,9 @@ class Orchestrator:
         )
         if action == "call":
             name = str(option.payload.get("operation") or "")
+            if name == "create_payment_draft" and not (option.payload.get("args") or {}).get("counterparty_id"):
+                # «2000» → «Это сумма платежа»: кому — не сказано, получатель прошлых дел молча не берётся
+                run.view.last_counterparty_id, run.view.reference = None, None
             run.resume_call = ToolCall(
                 id=f"code_{run.turn}", name=name, arguments=dict(option.payload.get("args") or {})
             )
@@ -1181,10 +1217,11 @@ class Orchestrator:
         raw = str((pending.call_args or {}).get("counterparty_id") or pending.resolved.get("counterparty_id") or "").strip()
         known = run.session.known_counterparties.get(raw)
         cp_id = known[0].id if known is not None else run.session.labeler.unmask_text(raw)
-        if not cp_id.startswith("cp_"):
-            return False
         try:
-            named = payees.distinct([m for m in payees.mentions(text, await payees.book(run)) if payees.sure(text, m)])
+            book = await payees.book(run)
+            if all(c.id != cp_id for c in book):
+                return False  # не номер из справочника клиента, каким бы тот ни был («cp_7», «P-303», UUID)
+            named = payees.distinct([m for m in payees.mentions(text, book) if payees.sure(text, m)])
         except BankError:
             return False
         return bool(named) and all(c.id != cp_id for c in named)
@@ -1199,7 +1236,7 @@ class Orchestrator:
         known = run.session.known_counterparties.get(str(args.get("counterparty_id") or "").strip())
         cp_id = known[0].id if known is not None else cp_id
         last = ""
-        if cp_id.startswith("cp_"):
+        if cp_id and may_be_id(cp_id):
             today = self.clock.today()
             try:
                 for acc in await run.gw.list_accounts():
@@ -1215,6 +1252,27 @@ class Orchestrator:
         key = "assumptions.purpose_last" if purpose else "assumptions.purpose_own"
         run.assumptions.append(Assumption(kind="other", text=texts.t(key, purpose=text)))
         return text
+
+    async def _pending_answer(self, run: Run, pending: PendingClarification) -> bool | None:
+        """Реплика в ответ на вопрос помощника: правка документа, вариант словами, свободный ответ. False — ход закончен."""
+        changed = await change.answer(self, run, pending)
+        if changed is not None:
+            if not changed:
+                self._log_user_message(run)
+            return changed
+        if again.repeated(run.message, pending.root or pending.message) and not run.qa:
+            self._ask_again(run, pending, "repeat")  # «положи на депозит 1000» дважды: повтор просьбы — не ответ на «какой срок?»
+            return False
+        picked = again.reply(run.message, pending) or batch_file.plain_answer(run.message, pending)
+        picked = picked or intent.match_option(run.message, [(o.id, o.label) for o in pending.options])
+        # в ответе на «кому?» названа и сумма — её вариант не знает: разберёт _free_answer вместе с получателем
+        with_sum = pending.topic == "counterparty" and bool(intent.user_amounts(run.message))
+        picked = picked or (None if with_sum else dialog.match_answer(run.message, pending))
+        if picked is None:
+            return await self._free_answer(run, pending)
+        # человек не нажал вариант, а написал его словами — обрабатываем как нажатие
+        run.request = run.request.model_copy(update={"option_id": picked})
+        return await self._resume(run)
 
     async def _free_answer(self, run: Run, pending: PendingClarification) -> bool | None:
         """Реплика человека, пока вопрос ждёт ответа. True — это ответ, продолжаем запрос; False — ход закончен
@@ -1365,7 +1423,11 @@ class Orchestrator:
                     base, extra = extra, ""
             if code == "no_sign_without_human":
                 number = self._last_draft_number(run)
-                if number:
+                doc = run.sign_doc
+                if doc is not None and doc.status not in EDITABLE_STATUSES:
+                    status = texts.t_or(f"doc_status.{doc.status.value}.label", doc.status.value).lower()
+                    tail = texts.t("refuse.no_sign_without_human.not_waiting", doc_number=doc.number, status=status)
+                elif number:
                     tail = texts.t_or("refuse.no_sign_without_human.with_draft", "", doc_number=number)
                 else:
                     tail = texts.t("refuse.no_sign_without_human.without_draft")
@@ -1373,6 +1435,16 @@ class Orchestrator:
             text = f"{base} {extra}".strip()
         run.refusal = Refusal(code=code, text=text)  # type: ignore[arg-type]
         run.log.emit("refusal", "agent", status="warning", error_code=code, result_brief=variant or code)
+
+    async def _sign_state(self, run: Run, code: str) -> None:
+        """«а теперь подпиши его»: сначала — в каком состоянии документ. Отменённый «готов» не бывает."""
+        last = run.session.last_document_id
+        if code != "no_sign_without_human" or not last or not run.session.drafts:
+            return
+        try:
+            run.sign_doc = await run.gw.get_document(run.session.labeler.unmask_text(str(last)))
+        except BankError:
+            run.sign_doc = None
 
     def _last_draft_number(self, run: Run) -> str:
         """Номер последнего черновика, который помощник подготовил в этом диалоге."""
@@ -1651,6 +1723,95 @@ class Orchestrator:
             return {**fix, "recipient": others[0].name}
         return fix if "recipient" in fix else None
 
+    def _cancel_words(self, run: Run, pending: PendingClarification) -> bool | None:
+        """Ответ словами на вопрос, какой документ отменить: выбирает операция — по словам человека. False — ход закончен
+        («нет», «не отменяй»), None — обычный ответ."""
+        if pending.operation != "cancel_document":
+            return None
+        text = run.raw_message or run.message
+        offered = [str(o.payload["document_id"]) for o in pending.options if o.payload.get("document_id")]
+        every = next((o.payload["document_ids"] for o in pending.options if o.payload.get("document_ids")), None)
+        every = every or (offered if len(offered) == 1 else None)
+        low = intent.spoken(text)
+        if undo.NO_RE.match(low) or undo.keeps(text):
+            run.session.pending = None
+            run.log.emit("clarification", "user", status="warning", result_brief="человек передумал отменять")
+            run.summary_lines, run.summary_key, run.keep_template = [texts.t("clarify.cancel.kept")], "answer", True
+            return False
+        if every and "?" not in text and (undo.YES_RE.match(low) or undo.many(low) in ("all", "both", str(len(every)))):
+            self._apply_answer(run, pending, {"document_ids": list(every)}, text)  # «да», «все три» на «Отменить все три?»
+        elif offered and undo.answers(text):
+            self._apply_answer(run, pending, {"cancel_words": text}, text)
+        else:
+            return None
+        run.view.offered = offered
+        run.resume_call = ToolCall(id=f"code_{run.turn}", name="cancel_document", arguments={})
+        run.log.emit("clarification", "user", input={"answer": text, "topic": pending.topic}, result_brief=text[:120])
+        return True
+
+    async def _refuses_card(self, run: Run) -> bool:
+        """«убери эту заявку», «не надо её», «я просто спросил», «верни как было» после подготовленного документа — отказ от
+        него: отменяет код, модель не нужна (круг проверяющих 2, п. 41)."""
+        ask, text = run.session.last_ask, run.raw_message or run.message
+        if not text or run.request.option_id or run.resume_call is not None or run.view.attachment is not None:
+            return False
+        if run.turn - run.session.cancel_turn == 1 and run.session.cancel_turn and undo.rest(text):
+            return self._cancel_by_code(run)  # «а остальные?» следом за отменой
+        if ask is None:
+            return False
+        distance = run.turn - ask.turn
+        if not 1 <= distance <= 4 or not undo.may_refuse(text) or intent.precheck(text).refusal is not None:
+            return False
+        if run.session.last_document_id not in (None, ask.document_id):
+            return False  # речь уже о другом документе: «отмени его» — о том, о котором говорили последним
+        fix = self._correction(run) or {}
+        if set(fix) - {"recipient"}:
+            return False  # «не надо 1000, давай 500» — поправка
+        try:
+            doc = await run.gw.get_document(run.session.labeler.unmask_text(str(ask.document_id)))
+        except BankError:
+            return False
+        if doc.status not in EDITABLE_STATUSES:
+            return False
+        name = [w[:5] for w in re.findall(r"[а-я]{4,}", references.spoken(doc.payee.name if doc.payee is not None else ""))]
+        kinds = "|".join(x for x in (cancel_target.kind_words(doc), *(f"{re.escape(w)}[а-я]*" for w in name)) if x)
+        sums = {f"{doc.amount:.0f}", f"{doc.amount:.2f}", f"{doc.amount:.2f}".replace(".", ",")} if doc.amount is not None else set()
+        if not undo.refuses(text, fresh=distance == 1, kind_words=kinds, numbers_ok={doc.number, *sums}):
+            return False
+        run.view.refused = doc.id
+        run.log.emit("clarification", "user", result_brief="отказ от подготовленного документа")
+        return self._cancel_by_code(run)
+
+    def _same_deed(self, run: Run) -> None:
+        """«ну продай 200» следом за заявкой на обмен — то же дело с другой суммой: готовит код, а что делать с прежней
+        заявкой, решает сторож (apps/agent/core/again.py)."""
+        last, ask = run.session.last_draft_call, run.session.last_ask
+        if last is None or ask is None or not 1 <= run.turn - ask.turn <= 3:
+            return
+        amount = again.follow(run.message, last[2])
+        op = self.registry.get(last[2])
+        if amount is None or op is None:
+            return
+        key = "new_limit" if "new_limit" in op.input_model.model_fields else "amount"
+        run.view.resolved[key] = f"{amount:.2f}"
+        run.allowed_drafts = {last[2]}
+        run.resume_call = ToolCall(id=f"code_{run.turn}", name=last[2], arguments={**last[3], key: f"{amount:.2f}"})
+
+    async def _known_number(self, run: Run) -> bool:
+        try:
+            docs = await run.gw.list_documents(limit=100)
+        except BankError:
+            return False
+        return bool(undo.numbers(undo.said(run.message), [d.number for d in docs]))
+
+    @staticmethod
+    def _cancel_by_code(run: Run) -> bool:
+        run.session.pending = None
+        run.allowed_drafts = {"cancel_document"}
+        run.resume_call = ToolCall(id=f"code_{run.turn}", name="cancel_document", arguments={})
+        run.code_only = True
+        return True
+
     async def _correction_calls(self, run: Run, fix: dict[str, Any]) -> list[ToolCall]:
         """Вызовы для поправки последнего документа: отмена прежнего и тот же вызов с поправленным полем."""
         if run.session.last_draft_call is None:
@@ -1736,6 +1897,7 @@ class Orchestrator:
                 run.view.resolved[key] = new[key]
         turn = run.turn
         run.view.replacing = run.session.labeler.unmask_text(str(doc_id))
+        run.old_doc = doc
         return [
             ToolCall(id=f"fix_cancel_{turn}", name="cancel_document", arguments={"document_id": doc_id}),
             ToolCall(id=f"fix_{turn}", name=op_name, arguments=new),
@@ -2271,6 +2433,7 @@ class Orchestrator:
                     run.code_documents = undone
                     out[call.id] = LLMMessage(role="tool", tool_call_id=call.id, content=json.dumps({"status": "ok"}))
                     continue
+                await self._sign_state(run, code)
                 self._refuse(run, code, None)
                 out[call.id] = LLMMessage(role="tool", tool_call_id=call.id, content=json.dumps({"status": "ok"}))
                 stop = True
@@ -2428,8 +2591,8 @@ class Orchestrator:
         raw = str(call.arguments.get("counterparty_id") or "").strip()
         known = run.session.known_counterparties.get(raw)
         cp_id = known[0].id if known is not None else run.session.labeler.unmask_text(raw)
-        if not cp_id.startswith("cp_"):
-            return []
+        if not may_be_id(cp_id):
+            return []  # имя или слова: получателя найдёт и назовёт сама операция
         said = [*(view.human_messages or [])[-6:], run.message]
         text = "\n".join(m for m in said if m)
         low = intent.spoken(text)
@@ -2442,6 +2605,12 @@ class Orchestrator:
         except BankError:
             return []
         cp = next((c for c in book if c.id == cp_id), None)
+        if cp is None and book:
+            # справочник длиннее одной страницы: карточку спрашиваем по номеру — проверка от длины списка не зависит
+            try:
+                cp = await payee_by_id(run.gw, cp_id)
+            except BankError:
+                return []
         if cp is None or cp.id in roles or (cp.unp and cp.unp in text):
             return []
         said_cps = [c for m in payees.mentions(text, book) for c in m.cps]
@@ -2957,6 +3126,10 @@ class Orchestrator:
             error_code = AgentErrorCode.TIMEOUT.value
             run.error = explain_agent_error(AgentErrorCode.TIMEOUT.value, {"step": plan_step.title})
             msg, stop = reply("error", {"error": "timeout"}, error=True), True
+        except again.AskAgain as asked:
+            # документ о том же уже ждёт подписи: один вопрос вместо молчаливого второго
+            msg, stop = self._absorb(run, op.name, step_id, record, asked.result(op.name, ctx), reply, dict(call.arguments))
+            run.clarify_call = call
         except bank_caps.FieldNeeded as need:
             # банк требует поле, которого нет ни в словах человека, ни в данных: один вопрос с вариантами банка
             msg, stop = self._absorb(run, op.name, step_id, record, need.result(op.name), reply, dict(call.arguments))
@@ -2987,6 +3160,9 @@ class Orchestrator:
                              error_code=why.code, input={"operation": op.name}, result_brief=result.error.what)  # fmt: skip
             if result.status == "ok" and result.document is not None:
                 await self._fraud_check(run, ctx, result)
+                await again.drop_replaced(run, ctx, result)
+                if run.view.replacing and op.name != "cancel_document":
+                    again.name_replaced(run, ctx, result)  # поправка: прежний документ отменён и назван
             msg, stop = self._absorb(run, op.name, step_id, record, result, reply, dict(call.arguments))
             if result.status == "error" and result.error is not None:
                 error_code = result.error.code
@@ -3089,9 +3265,9 @@ class Orchestrator:
             return reply("error", {"error": result.error.code, "what": result.error.what}, error=True), True
         record.status = "ok"
         if name == "handoff_to_operator" and (said := self._call_operator(run, "asked")):
-            # разговор уже в очереди сотрудников: ждать подтверждения карточки не нужно
+            # разговор уже в очереди сотрудников: документа для этого нет
             record.brief = texts.t("handoff.step")
-            result.summary_lines = [said, texts.t("handoff.card"), *result.summary_lines[1:]]
+            result.summary_lines = [said]
         if result.shown and result.document is None:
             run.shown = list(result.shown)  # строки последнего чтения: на них человек сошлётся в следующей реплике
         if result.view is not None and result.document is None:
@@ -3103,17 +3279,20 @@ class Orchestrator:
             if result.card_lines and result.view is not None and run.request.channel == "web":
                 # те же цифры человек видит карточками и графиком — в тексте остаётся ответ на вопрос
                 lines = [line for line in lines if line not in result.card_lines] or lines[:1]
+            if result.document is None:
+                run.read_lines[name] = list(lines)
             if result.document is not None and not run.drafts:
                 # первый черновик — главное в ответе. Два дела в одной фразе («заплати Ковалёву 800 и покажи
                 # выписку за неделю», haiku-4, H-461) — ответ на второе дело остаётся вторым блоком; служебные
                 # чтения для платежа (поиск получателя) — нет
                 kept = [
-                    block
+                    (block, op_name)
                     for block, op_name in zip(run.summary_blocks, run.summary_block_ops, strict=False)
                     if op_name not in DRAFT_HELPER_READS
                 ]
-                run.summary_blocks = [lines, *kept] if intent.several_asks(run.message) else [lines]
-                run.summary_block_ops = [name] + (["read"] * (len(run.summary_blocks) - 1))
+                kept = kept if intent.several_asks(run.message) else []
+                run.summary_blocks = [lines, *[block for block, _ in kept]]
+                run.summary_block_ops = [name, *[op_name for _, op_name in kept]]
             elif result.document is not None:
                 run.summary_blocks.append(lines)
                 run.summary_block_ops.append(name)
@@ -3122,6 +3301,10 @@ class Orchestrator:
                 at = 0 if not run.drafts else len(run.summary_blocks)
                 run.summary_blocks.insert(at, lines)
                 run.summary_block_ops.insert(at, name)
+            if name == "cancel_document" and "get_document_status" in run.summary_block_ops:
+                # список, прочитанный до отмены, уже неправда: «№ 166 отменён… № 166 — „Черновик“» в одном ответе
+                fresh = [(b, o) for b, o in zip(run.summary_blocks, run.summary_block_ops, strict=False) if o != "get_document_status"]
+                run.summary_blocks, run.summary_block_ops = [b for b, _ in fresh], [o for _, o in fresh]
             run.summary_lines = [line for block in run.summary_blocks for line in block]
             run.summary_key = result.summary_key or run.summary_key
             if run.layout is not None and run.layout.more_text:
@@ -3138,6 +3321,8 @@ class Orchestrator:
             run.drafts.append((result.document, result))
             doc = result.document
             run.session.last_draft_call = (doc.id, doc.number, name, dict(args or {}))
+            if (made := run.session.made.get(doc.id)) is not None:
+                made.operation, made.args = name, dict(args or {})
             run.session.drafts[doc.id] = (doc.number, doc.fields.counterparty_id if doc.fields else None)
             kind = texts.t_or(f"doc_kinds.{doc.type}", texts.t("doc_kinds.other"))
             if doc.title and any("а" <= ch <= "я" for ch in doc.title.lower()):
@@ -3152,6 +3337,8 @@ class Orchestrator:
             run.session.last_counterparty_id = run.view.last_counterparty_id
         if run.view.last_document_id:
             run.session.last_document_id = run.view.last_document_id
+        if name == "cancel_document" and run.view.cancelled:
+            run.session.cancel_turn = run.turn
         return reply("ok", result.data_for_model), False
 
     # ------------------------------------------------------------------------------------------------
@@ -3362,7 +3549,7 @@ class Orchestrator:
                 rounds = run.rounds  # поправка — не новое уточнение
             elif again:
                 # тот же вопрос второй раз подряд дословно не повторяем: говорим, что ответ не подошёл
-                key = f"clarify.again_{run.again_key}" if run.again_key in ("wait", "unknown", "rude", "sad") else "clarify.again"
+                key = f"clarify.again_{run.again_key}" if run.again_key in ("wait", "unknown", "rude", "sad", "repeat") else "clarify.again"
                 run.clarification.question = texts.t(key, question=run.clarification.question)
         if run.refusal is not None:
             kind = "refusal"
@@ -3409,6 +3596,8 @@ class Orchestrator:
             # пометку «Журнал хода: …» модель видит в истории (prompt.py) и порой повторяет в ответе — человеку
             # это служебное (живой проход 30.11, «какие налоги в декабре»)
             candidate = JOURNAL_ECHO_RE.sub("", candidate).strip()
+            has_file = kind != "answer" or bool(run.layout and (run.layout.files or run.layout.file_url))
+            candidate = answer_rules.drop_button_guesses(candidate, files=has_file)
             bad = unverified_numbers(candidate, facts, self._extra_numbers(run)) + unverified_word_numbers(
                 candidate, facts
             )
