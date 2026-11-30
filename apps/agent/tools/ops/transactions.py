@@ -399,7 +399,7 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
             period_text=f"{format_date(date_from)}–{format_date(date_to)}",
             link_url=statement_link(
                 date_from, date_to, query=text_query, direction=args.direction, amount=amount,
-                counterparty_id=counterparty_id, account_id=account.id,
+                counterparty_id=counterparty_id, account_id=account.id, category=category,
             ),  # fmt: skip
             link_label=label if len(by_account) == 1 else f"{label}: {account.title}",
             # первые строки — сразу в ответе: «нашёл 15» без самих операций ни о чём не говорит (круг проверяющих)

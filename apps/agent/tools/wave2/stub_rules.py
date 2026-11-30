@@ -20,6 +20,7 @@ BY_MONTHS = {
 }  # fmt: skip
 STOP_NAMES = {"excel", "эксель", "ці", "ци", "колькі", "кольки", "сколько", "что", "кто", "хто", "какой", "какая"}
 AMOUNT_RE = re.compile(r"(?<![\d.,])\d{1,3}(?:[ \u00a0]\d{3})+(?:[.,]\d{1,2})?|(?<![\d.,])\d+(?:[.,]\d{1,2})?")
+TERM_NUMBER_RE = re.compile(r"\d+\s*(?:месяц\w*|мес(?![а-я])|дн\w*|день|недел\w*|год\w*|лет)(?![а-я])", re.IGNORECASE)
 DAY_RE = re.compile(r"(\d{1,2})\s*(?:-?\s*(?:го|е|ое)\b|\s*числ)")
 # метка обезличивания («[КОНТРАГЕНТ_1]»): её цифра — не сумма и не день, а сама она — ссылка на контрагента
 LABEL_TOKEN_RE = re.compile(r"\[[A-ZА-ЯЁ_]+_\d+\]")
@@ -229,7 +230,9 @@ def match(text: str, today: date | None = None) -> tuple[str, dict[str, Any]] | 
         from apps.agent.core.expected import TERMS
 
         term = next((phrase for phrase, rx in TERMS if re.search(rx, low)), None)
-        return "create_deposit_order", {**({"amount": a} if (a := _first_amount(raw)) else {}),
+        # «Открой депозит „Бизнес-резерв 3 месяца“»: тройка — срок из названия, а не сумма
+        said = TERM_NUMBER_RE.sub(" ", re.sub(r"«[^»]*»", " ", raw))
+        return "create_deposit_order", {**({"amount": a} if (a := _first_amount(said)) else {}),
                                         **({"term": term} if term else {})}  # fmt: skip
     if _has(low, "овердрафт", "оверадрафт", "кредит", "крэдыт"):
         return "create_credit_request", {"kind": "credit" if _has(low, "кредит", "крэдыт") else "overdraft"}
@@ -237,7 +240,8 @@ def match(text: str, today: date | None = None) -> tuple[str, dict[str, Any]] | 
         return "get_acquiring_income", {"period": period_phrase(raw)}
     if _has(low, "выписк", "выпиш") and _has(low, "excel", "эксель", "ексель", "бухгалтер", "файл", "xlsx"):
         return "export_statement", {"period": period_phrase(raw)}
-    if _has(low, "зарплат", "зарплп", "заробак", "заработн"):
+    taxes = _has(low, "подоходн", "падаходн", "налог", "падатак")  # «подоходный с зарплаты» — налог, а не выплата
+    if _has(low, "зарплат", "зарплп", "заробак", "заработн") and not taxes:
         return "create_salary_payment", {}
     if asks_sheet(low):
         return "create_batch_from_file", {}

@@ -1,5 +1,5 @@
-"""«Светофор» проверки получателя в платеже (пункт 4.1): новый получатель или необычно крупная сумма — помощник
-смотрит реестры и показывает цвет, причину, источник и дату. Проверка ничего не блокирует и ничего не разрешает.
+"""«Светофор» проверки получателя в платеже (пункт 4.1): в каждом платеже помощник смотрит реестры и показывает цвет,
+причину, источник и дату. Проверка ничего не блокирует и ничего не разрешает.
 
 Живая связка внутри процесса: банк А по HTTP, помощник, реестры без сети (те же записи, что в `apps/registry`).
 """
@@ -85,10 +85,21 @@ def test_new_payee_from_risk_registry_gets_a_yellow_light_in_the_card(stand: Sta
     assert doc["status"] == "DRAFT"
 
 
-def test_regular_payee_and_usual_amount_need_no_registry_check(stand: Stand) -> None:
+def test_regular_payee_and_usual_amount_are_checked_too(stand: Stand) -> None:
+    """Реестры — в каждом платеже: иначе «признаков обмана не нашли» сказано о том, чего не смотрели (круг 2, Б-2)."""
     reply = stand.chat("Заплати Ковалёву 800 за аренду")
     assert reply["kind"] == "confirmation_required"
-    assert light(reply["checks"]) is None
+    item = light(reply["checks"])
+    assert item is not None and item["result"] == "passed" and item["registry"]["level"] == "green"
+
+
+def test_known_payee_excluded_from_the_register_is_a_warning_not_a_stop(stand: Stand) -> None:
+    reply = stand.chat("Заплати Савицкому Олегу 163,70 за доставку")
+    item = light(reply["checks"])
+    assert item is not None and item["result"] == "failed" and "исключении" in reply["summary"]
+    assert (reply.get("fraud") or {}).get("level", 0) < 2
+    fraud = next(c for c in reply["checks"] if c["code"] == "fraud_risk")
+    assert "не нашли" not in fraud["text"]
 
 
 def test_unusually_large_amount_to_a_known_payee_is_checked_too(stand: Stand) -> None:

@@ -1049,6 +1049,19 @@
           "default": null,
           "title": "Amount Min"
         },
+        "category": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Категория операций банка: «tax», «rent»",
+          "title": "Category"
+        },
         "direction": {
           "anyOf": [
             {

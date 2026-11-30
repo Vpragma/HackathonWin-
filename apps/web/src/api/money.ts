@@ -28,6 +28,8 @@ export interface StatementQuery {
   amount?: string;
   /** Получатель или плательщик: номер записи банка. */
   payee?: string;
+  /** Категория операций банка: «tax», «rent». */
+  category?: string;
 }
 
 /**
@@ -61,6 +63,7 @@ function statementParams(q: StatementQuery): string {
   if (q.direction) parts.push(`direction=${q.direction}`);
   if (q.amount) parts.push(`amount_min=${enc(q.amount)}`, `amount_max=${enc(q.amount)}`);
   if (q.payee) parts.push(`counterparty_id=${enc(q.payee)}`);
+  if (q.category) parts.push(`category=${enc(q.category)}`);
   return parts.join("&");
 }
 
