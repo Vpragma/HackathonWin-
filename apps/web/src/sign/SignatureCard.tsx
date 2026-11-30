@@ -769,7 +769,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
               <BankText value={d.payee.name} />
             </span>
             {/* контрольные цифры счёта — рядом с последними: у своего счёта последние такие же, и «•• 0001» было бы у обеих сторон */}
-            {!full && accShort && !(brief && !inCode) ? <span className="sign-card__acc num"> {accShort}</span> : null}
+            {!full && accShort && narrow && inCode ? <span className="sign-card__acc num"> {accShort}</span> : null}
           </dd>
           {full ? null : tick("requisites_valid", "v7_sign.tick_payee")}
         </div>
@@ -799,7 +799,10 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           <dt className="p7-label">
             {t("sign.fields.recipient_account")} {mark("iban")}
           </dt>
-          <dd className="p7-cell__v iban">{formatIban(d.payee.iban)}</dd>
+          <dd className="p7-cell__v iban">
+            {/* на компьютере счёт получателя стоит под именем целиком */}
+            {narrow ? formatIban(d.payee.iban) : <span className="sign-card__acc num">{formatIban(d.payee.iban)}</span>}
+          </dd>
         </div>
       ) : null}
       {d.payee?.bank_name ? (
