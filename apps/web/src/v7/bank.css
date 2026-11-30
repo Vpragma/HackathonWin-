@@ -1285,3 +1285,10 @@
   .stand .stand__tile:not(:nth-child(2n)) { border-right: 1px solid var(--p7-rule); }
   .stand :is(.stand__hero, .stand__tile, .stand__rules) { padding-inline: var(--p7-pad); }
 }
+
+/* журнал на компьютере: выбор — словами подряд, действия — строкой, как на телефоне */
+@media (min-width: 1024px) {
+  .service-panel .segments__item { flex: 0 0 auto; }
+  .service-panel .journal__tools { gap: 4px 24px; }
+  .service-panel .journal__tools > .button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--p7-ink); font: 500 var(--p7-15) / 1.2 var(--font-sans); }
+}
