@@ -224,6 +224,12 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
         run.allowed_drafts = {"create_payment_draft"}
         run.resume_call = ToolCall(id=f"code_{run.turn}", name="create_payment_draft", arguments={})
         return False
+    if _cut(low) and intent.allowed_drafts(text):
+        # «заплати взносы в», «оплати все сче»: фраза оборвалась — документ по половине просьбы не готовим
+        run.allowed_drafts = set()
+        return _say(run, "cut", words=re.sub(r"\s+", " ", run.raw_message or text).strip()[:80])
+    if (noun := NOUN_RE.match(low)) is not None and run.session.focus is None:
+        return _noun(run, noun.group("noun"))
     if SELF_MONEY_RE.match(low):
         # себе, сумма не названа: спросит операция перевода на свою карту, и ответ «100» попадёт в неё
         run.allowed_drafts = {"create_own_transfer"}
@@ -252,6 +258,48 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
         amount = intent.user_amounts(text)[0]
         return _read(run, "search_transactions", {"amount": f"{amount:.2f}", "direction": "debit"})
     return False
+
+
+# одно слово, по которому готовился документ: «зарплата», «справка» — что с ней сделать, решает человек
+NOUN_RE = re.compile(r"^(?:(?:ну|а|и|так|моя|мне|наша|надо|нужна)\s+){0,2}(?P<noun>зарплат[ауы]|заработная\s+плата|зарплата|справк[ауи]|даведк[ау]|зарплату)[\s.!…]*$")
+DANGLING_RE = re.compile(r"\S\s+(?:в|на|за|с|со|к|ко|по|для|от|до|и|или|из|у|о|об|про|через|между|без|а|но|если|когда|чтобы|что)\s*[.…]*$")
+CUT_WORDS = (
+    "счета счетов платежи платежей платеж зарплату налоги налогов взносы взносов справку выписку кредит депозит карту перевод получателю поставщику поставщикам поставщиков "
+    "аренду документ документы черновик напоминание доллары валюту лимит рублей копеек бухгалтерию доставку"
+).split()
+
+
+def _cut(low: str) -> bool:
+    """Фраза оборвалась: последним стоит предлог («взносы в») или начало слова («все сче»)."""
+    words = low.rstrip(" .…").split()
+    if not 2 <= len(words) <= 8 or "?" in low:
+        return False
+    if DANGLING_RE.search(low) and not re.search(r"(?:что|это)\s+за$", low.rstrip(" .…")):
+        return True
+    last = words[-1]
+    return 3 <= len(last) <= 6 and last not in CUT_WORDS and any(w.startswith(last) and len(w) - len(last) >= 2 for w in CUT_WORDS) and last not in (
+        "плат", "счет", "карт", "перевод", "кредит", "налог", "взнос", "документ", "лимит", "валют"
+    )
+
+
+def _noun(run: Run, noun: str) -> bool:
+    """«Зарплата», «справка»: документ по одному слову не готовится — вопрос с тем, что с ней делают."""
+    run.allowed_drafts = set()
+    salary = noun.startswith("за")
+    kinds = (("salary_pay", "create_salary_payment", {}, r"выплат|заплат|перечисл|отправ|да"),
+             ("salary_show", "search_transactions", {"category": "зарплата", "direction": "debit"}, r"покаж|посмотр|прошл|истор")) if salary else (
+            ("cert_balance", "create_certificate_request", {"kind": "certificate_balance"}, r"остат|баланс|сч[её]т"),
+            ("cert_turnover", "create_certificate_request", {"kind": "certificate_turnover"}, r"оборот|движен"),
+            ("cert_debt", "create_certificate_request", {"kind": "certificate_no_debt"}, r"долг|задолж"))  # fmt: skip
+    options = [
+        Option(id=f"o{i}", label=texts.t(f"plain.{key}"), payload={"action": "call", "operation": op, "args": args, "match": words})
+        for i, (key, op, args, words) in enumerate(kinds, start=1)
+    ]
+    run.clarification = Clarification(
+        topic="ambiguous", question=texts.t("plain.noun_salary" if salary else "plain.noun_cert"), reason=texts.t("plain.number_why"),
+        options=options, operation="",
+    )  # fmt: skip
+    return True
 
 
 async def _one_name(run: Run) -> bool:

@@ -35,6 +35,7 @@ from apps.agent.core import (
     dialog,
     expected,
     intent,
+    money_words,
     payees,
     plain,
     purposes,
@@ -325,7 +326,7 @@ FRAUD_CARD = "counterparty_card"
 # сумма по слову человека — как у прежнего платежа: её и берут из выписки или документа
 SAME_SUM_SAID_RE = re.compile(
     r"(?<![а-я])(?:как\s+(?:и\s+)?(?:в\s+)?(?:прошл\w+|обычно|всегда|раньше|тогда|то[тй])|як\s+(?:звычайна|заусед\w*)|столько\s+же|стольки\s+ж|так(?:ой|ую|ая|ого)\s+же|т(?:от|у|ой|а)\s+же|"
-    r"прежн\w+|повтор\w*|паутар\w*|ещ[её]\s+раз|обычн\w+|(?:всю|полн\w+)\s+сумм\w*|полностью|целиком|долг\w*|задолженност\w*|остаток)"
+    r"прежн\w+|повтор\w*|паутар\w*|ещ[её]\s+раз|обычн\w+|(?:всю|полн\w+)\s+сумм\w*|полностью|целиком|долг(?:а|у|ом|и|ов)?(?![а-я])|задолженност\w*|остаток)"
 )
 INVOICE_SAID_RE = re.compile(
     r"сч[её]т\w*\s+(?:\S+\s+){0,3}?(?:№|no|номер)?\s*[а-я]{0,3}-?\d|по\s+сч[её]т\w*|сч[её]т\w*\s+(?:от|поставщик)|(?:этот|тот|этому)\s+сч[её]т|"
@@ -1245,7 +1246,7 @@ class Orchestrator:
         elif pending.topic == "amount" and len(intent.user_amounts(text)) == 1:
             payload = {"amount": f"{intent.user_amounts(text)[0]:.2f}"}
             rest = intent.text_without_amounts(text)
-            if len(rest) >= 3 and "purpose" not in pending.resolved:
+            if len(rest) >= 3 and "purpose" not in pending.resolved and not money_words.number_like(rest):
                 payload["purpose"] = rest[:210]  # «500 за аренду» — и сумма, и назначение одним ответом
         else:
             payload = {"answer": text}
@@ -1352,17 +1353,19 @@ class Orchestrator:
         """Найти в банке названия из реплики, чтобы модель получила метки вместо имён (docs/03, принцип 6)."""
         run.names_known = True
         tokens: list[str] = []
+        # «Добрый день» — не «Добрый хвост»: приветствие именем не бывает
+        plain_text = payees.GREETING_RE.sub(lambda m: " " * len(m.group(0)), run.message)
         for quoted in re.findall(r"[«\"]([^»\"]{3,60})[»\"]", run.message):
             tokens.append(quoted)
         # название из нескольких слов — целиком: «Отдел ФСЗН Ленинского района г. Минск» ищем как одно имя,
         # а не по слову «Минск», которое есть у половины справочника
-        for phrase in NAME_PHRASE_RE.findall(run.message):
+        for phrase in NAME_PHRASE_RE.findall(plain_text):
             words = phrase.split()
             while words and words[0].lower().replace("ё", "е") in NAME_STOPWORDS:
                 words = words[1:]  # «Оплати Белмебель» — глагол в начале фразы не часть названия
             if len(words) >= 2:
                 tokens.append(" ".join(words))
-        for word in re.findall(r"(?<![\wЁё])([А-ЯЁ][а-яё]+(?:[А-ЯЁ][а-яё]+)*(?:-[А-ЯЁ]?[а-яё]+)?)(?![\wЁё])", run.message):
+        for word in re.findall(r"(?<![\wЁё])([А-ЯЁ][а-яё]+(?:[А-ЯЁ][а-яё]+)*(?:-[А-ЯЁ]?[а-яё]+)?)(?![\wЁё])", plain_text):
             if len(word) >= 4 and word.lower() not in NAME_STOPWORDS:
                 tokens.append(word)
         seen: set[str] = set()
@@ -1384,6 +1387,8 @@ class Orchestrator:
             ]
             if len(good) == 1:
                 cp = good[0].counterparty
+                if " " not in token and len(payees.core(cp)) > 1 and not payees.is_person(cp) and not payees.mentions(run.message, [cp]):
+                    continue  # «Светлая полоса в жизни» — одно общее слово из двух: это ещё не «Светлая грива»
                 label = run.session.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
                 run.session.known_counterparties[label] = (cp, ev)
             elif len(good) > 1:

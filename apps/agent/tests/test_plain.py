@@ -14,7 +14,7 @@ from decimal import Decimal
 
 import pytest
 
-from apps.agent.core import corrections, intent, plain, takeback
+from apps.agent.core import corrections, intent, money_words, plain, purposes, takeback
 from apps.agent.core.references import spoken
 from apps.agent.privacy.labeler import Labeler
 from apps.agent.tests.test_bank_caps import Stand
@@ -167,13 +167,15 @@ def test_who_asked_is_not_the_payee() -> None:
 ODD = [
     "2e5", "1e9 рублей", "2+2 рубля", "0x64", "0x64 рублей", "50%", "50 процентов", "минус сто", "минус двести рублей", "тысячу миллионов", "сто тысяч миллионов",
     "300 обнимашек", "5 больших конфет", "100500 млн", "2 млн", "полтора миллиона", "миллиард рублей", "100 злотых", "100 юаней", "300*2", "100/2 рублей", "300/400", "100abc",
-    "300 минус 20", "300 умножить на 2", "половину от 800", "треть от 300", "корень из 900", "ноль целых пять рублей", "300ж", "3оо рублей", "5т", "5л краски", "300,5,5", "1.000.000",
+    "сто хрюнцать рублей", "сто хрюнцать", "сто дцать", "300 минус 20", "300 умножить на 2", "половину от 800", "треть от 300", "корень из 900", "ноль целых пять рублей", "300ж", "3оо рублей", "5т", "5л краски", "300,5,5", "1.000.000",
 ]  # fmt: skip
 CLEAR = [
     ("300 рублей", "300"), ("300р", "300"), ("300 р за 3d печать", "300"), ("2,5к", "2500"), ("3k", "3000"), ("1 250,50", "1250.50"), ("300 руб, в том числе НДС 20%", "300"),
     ("800 BYN за ноябрь", "800"), ("415,60 зеркала", "415.60"), ("три тысячи двести", "3200"), ("сотку", "100"), ("полторы тысячи", "1500"), ("10 000", "10000"),
     ("по договору 12/34 300", "300"), ("300 за лимонад", "300"), ("за 5 стульев 800", "800"), ("1000 тысяч", "1000000"), ("300 на карту", "300"),
-    ("300за аренду", "300"), ("300рэ", "300"), ("5т.р.", "5000"), ("25.11.2026 300", "300"), ("300 плюс комиссия", "300"), ("около офиса 300", "300"),
+    ("сто дваццать рублей", "120"), ("сто дваццать", "120"), ("шисот рублей", "600"), ("питьсот", "500"), ("тыщща", "1000"), ("двести пядьдесят рублей", "250"),
+    ("сто двадцатьпять рублей", "125"), ("пятьдесят пьять рублей", "55"), ("двадцать пьять тысяч", "25000"), ("за шерсть сто рублей", "100"), ("300 шерсть", "300"),
+    ("трасса сто рублей", "100"), ("сто честных рублей", "100"), ("300за аренду", "300"), ("300рэ", "300"), ("5т.р.", "5000"), ("25.11.2026 300", "300"), ("300 плюс комиссия", "300"), ("около офиса 300", "300"),
 ]  # fmt: skip
 
 
@@ -193,6 +195,14 @@ def test_clear_sum_stays_a_sum(words: str, amount: str) -> None:
     clean, _ = intent.normalize_money(text, about_money=True)
     assert [a for a in intent.user_amounts(clean) if a > 0] == [D(amount)]
     assert intent.unsure_amount(text) is None
+
+
+@pytest.mark.parametrize(("rest", "number"), [
+    ("дваццать", True), ("хрюнцать", True), ("питьсот", True), ("за аренду", False), ("за доставку", False), ("за пятницу", False), ("сотрудник", False),
+])  # fmt: skip
+def test_rest_of_a_number_is_never_a_purpose(rest: str, number: bool) -> None:
+    assert money_words.number_like(rest) is number
+    assert (purposes.leftover(f"савицкому олегу {rest}", "ИП Савицкий Олег Петрович") == "") or not number
 
 
 @pytest.mark.parametrize(("text", "asks"), [
@@ -261,6 +271,24 @@ def test_bare_verb_with_a_sum_names_nobody(text: str, hit: bool) -> None:
 ])  # fmt: skip
 def test_money_to_myself_without_a_sum(text: str, hit: bool) -> None:
     assert bool(plain.SELF_MONEY_RE.match(spoken(text).strip())) is hit
+
+
+@pytest.mark.parametrize(("text", "cut"), [
+    ("заплати взносы в", True), ("оплати все сче", True), ("переведи ковалёву 300 за", True), ("оплати счёт и", True),
+    ("заплати взносы в фсзн", False), ("оплати все счета", False), ("что за", False), ("а это что за", False), ("переведи", False), ("заплати налог", False),
+    ("отправь выписку", False),
+])  # fmt: skip
+def test_cut_phrase(text: str, cut: bool) -> None:
+    assert plain._cut(spoken(text).strip()) is cut
+
+
+def test_greeting_is_not_a_name() -> None:
+    """«Добрый день» не становится меткой «Доброго хвоста»: иначе модель видит в приветствии получателя."""
+    lab = Labeler()
+    lab.register_counterparty("ООО «Добрый хвост»")
+    for text in ("Добрый день! Сколько на счёте?", "добрый вечер, заплати 300", "Доброго времени суток"):
+        assert lab.mask_text(text) == text
+    assert lab.mask_text("заплати Доброму хвосту") == "заплати [КОНТРАГЕНТ_1]"
 
 
 def test_everyday_words_are_not_typos_of_names() -> None:
@@ -336,6 +364,14 @@ def stand(tmp_path) -> Iterator[Stand]:  # noqa: ANN001
         yield s
 
 
+@pytest.fixture(scope="module")
+def shared(tmp_path_factory) -> Iterator[Stand]:  # noqa: ANN001
+    """Один стенд на реплики, после которых документов быть не должно: каждая — в своём разговоре."""
+    s = Stand(str(tmp_path_factory.mktemp("plain")))
+    with s.agent, s.banks["a"], s.banks["b"]:
+        yield s
+
+
 @pytest.mark.parametrize("bank", ["a", "b"])
 @pytest.mark.parametrize("text", [
     "111", "90000354", "упн 56043", "сколько будет 2+2*2", "Можно ли заплатить за аренду котом?", "переведи мне миллиард лайков", "мне грустно",
@@ -344,30 +380,30 @@ def stand(tmp_path) -> Iterator[Stand]:  # noqa: ANN001
     "посчитай 15% от 300", "сам ты контрагент", "ты тупой как пробка", "ты человек?",
     "переведи слово дом на английский", "переведи душу банку", "найди по унп 993",
 ])  # fmt: skip
-def test_no_bank_data_and_no_documents(stand: Stand, bank: str, text: str) -> None:
+def test_no_bank_data_and_no_documents(shared: Stand, bank: str, text: str) -> None:
     """Ни документа, ни операций банка, ни «не нашёл контрагента», ни пустого ответа — в обоих банках."""
-    before = stand.documents(bank)
-    reply = stand.say(bank, text)
-    assert stand.documents(bank) == before
+    before = shared.documents(bank)
+    reply = shared.say(bank, text)
+    assert shared.documents(bank) == before
     assert reply.kind in ("answer", "clarification")
     assert reply.text.strip() and "Не нашёл контрагента" not in reply.text
     assert not reply.steps
 
 
 @pytest.mark.parametrize("text", ["заплати", "переведи", "оплати срочно"])
-def test_bare_verb_asks_whom(stand: Stand, text: str) -> None:
+def test_bare_verb_asks_whom(shared: Stand, text: str) -> None:
     """Дело названо, кому — нет: один вопрос «кому», а не «не нашёл контрагента»."""
-    before = stand.documents("a")
-    reply = stand.say("a", text)
+    before = shared.documents("a")
+    reply = shared.say("a", text)
     assert reply.kind == "clarification" and "Кому платим" in reply.text
-    assert stand.documents("a") == before
+    assert shared.documents("a") == before
 
 
 @pytest.mark.parametrize("bank", ["a", "b"])
-def test_rows_are_shown_with_the_count(stand: Stand, bank: str) -> None:
+def test_rows_are_shown_with_the_count(shared: Stand, bank: str) -> None:
     """«Подходящих операций: 15» — вместе с самими операциями."""
     for text in ("Прочее это что конкретно", "покажи операции за ноябрь"):
-        reply = stand.say(bank, text)
+        reply = shared.say(bank, text)
         assert reply.kind == "answer"
         view = reply.body.get("view") or {}
         assert view.get("more_text"), text
@@ -379,10 +415,10 @@ def test_rows_are_shown_with_the_count(stand: Stand, bank: str) -> None:
     "заплати Ковалёву тысячу миллионов за аренду", "заплати Ковалёву 2 млн за аренду", "300 обнимашек Ковалёву", "положи 2e5 на депозит на месяц",
     "переведи себе на карту 2+2 рубля", "переведи Ковалёву 300 саморезов", "заплати Ковалёву 100 злотых за аренду",
 ])  # fmt: skip
-def test_half_understood_number_makes_no_document(stand: Stand, text: str) -> None:
-    before = stand.documents("a")
-    reply = stand.say("a", text)
-    assert stand.documents("a") == before
+def test_half_understood_number_makes_no_document(shared: Stand, text: str) -> None:
+    before = shared.documents("a")
+    reply = shared.say("a", text)
+    assert shared.documents("a") == before
     assert reply.kind in ("clarification", "answer", "error") and reply.doc is None
 
 
@@ -391,6 +427,38 @@ def test_sum_asked_after_an_odd_number_is_taken(stand: Stand) -> None:
     assert first.kind == "clarification" and "Сколько именно" in first.text
     second = stand.say("a", "300", session=first.body["session_id"])
     assert second.doc is not None and D(str(second.doc["amount"])) == D("300")
+
+
+LONG = (
+    "Добрый день! Извините, что отвлекаю, у меня тут небольшая история. Утром был сильный снег, ехали долго, потом ещё стояли в пробке у моста, и только к "
+    "обеду я наконец добрался до рабочего места. Сотрудник приболел, пришлось всё делать самому, телефон разрывается, кофе остыл. В общем, просьба такая: "
+    "{ask}. Если честно, я давно собирался этим заняться, но всё время что-то мешало: то заказчики, то погода, то просто забывал. Спасибо, что помогаете!"
+)
+
+
+@pytest.mark.parametrize(("ask", "words"), [
+    ("заплати Пчёлке-Учёт 32 рубля за бухгалтерию", ["Пчёлка-Учёт", "32,00"]),
+    ("выставь счёт Светлой гриве на 783 рубля за осмотр животных", ["Светлая грива", "783,00"]),
+    ("закажи справку об остатке на счёте", ["об остатк"]),
+])  # fmt: skip
+def test_long_letter_with_a_greeting(stand: Stand, ask: str, words: list[str]) -> None:
+    """Карта покрытия, очень длинное: «Добрый день» платил «Доброму хвосту», «ехали долго» — справка о долгах."""
+    reply = stand.say("b", LONG.format(ask=ask))
+    assert reply.kind == "confirmation_required"
+    assert all(w in reply.text for w in words), reply.text
+
+
+@pytest.mark.parametrize("text", ["зарплата", "справка", "заплати взносы в", "оплати все сче"])
+def test_half_a_request_makes_no_document(shared: Stand, text: str) -> None:
+    """Одно слово и оборванная фраза — вопрос или просьба договорить, а не документ."""
+    before = shared.documents("a")
+    reply = shared.say("a", text)
+    assert shared.documents("a") == before and reply.kind in ("clarification", "answer") and not reply.steps
+
+
+def test_typo_in_every_month_is_still_a_schedule(stand: Stand) -> None:
+    reply = stand.say("a", "плати Лесной поляне 87 рублей 50 коепек кажыдй месяц 20 числа за доски")
+    assert reply.doc is not None and reply.doc["type"] == "payment_schedule"
 
 
 def test_light_sum_replaces_the_fresh_card(stand: Stand) -> None:
@@ -413,6 +481,21 @@ def test_sum_said_with_the_payee_is_not_asked_again(stand: Stand, first: str, se
     assert asked.kind == "clarification"
     done = stand.say("a", second, session=asked.body["session_id"])
     assert done.doc is not None and D(str(done.doc["amount"])) == D(amount)
+
+
+def test_number_with_a_typo_in_the_answer(stand: Stand) -> None:
+    """Проверяющий с браузером: «Сколько и за что?» → «сто дваццать рублей» — это 120, а «за что» ещё надо спросить."""
+    asked = stand.say("a", "заплати савицкому олегу")
+    said = stand.say("a", "сто дваццать рублей", session=asked.body["session_id"])
+    assert said.kind == "clarification" and "дваццать" not in said.text
+    done = stand.say("a", "за доставку", session=asked.body["session_id"])
+    assert done.doc is not None and D(str(done.doc["amount"])) == D("120") and "дваццать" not in str(done.doc)
+
+
+def test_unknown_word_inside_a_number_is_a_question(stand: Stand) -> None:
+    asked = stand.say("a", "заплати савицкому олегу")
+    said = stand.say("a", "сто хрюнцать рублей", session=asked.body["session_id"])
+    assert said.kind == "clarification" and said.doc is None
 
 
 def test_money_to_myself_asks_the_sum(stand: Stand) -> None:

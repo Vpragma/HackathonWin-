@@ -79,6 +79,11 @@ EVERYDAY_WORDS = frozenset(
     "путем вашим вашем вашими панель панели ромашка ромашке ромашку ромашки ромашкой светлая светлый светлое светофор светлана "
     "нарочно билет билета колонка колонке колонку".split()
 )
+# «Добрый день» после платежа «Доброму хвосту»: приветствие меткой не становится
+GREET_WORDS_RE = re.compile(
+    r"(?i)(?<![а-яёіў])добр(?:ый|ого|ай|ое|ага|аго)\s+(?:день|дня|дзень|вечер|вечера|вечар|вечара|утро|утра|ранак|раницы|время|времени)(?![а-яёіў])"
+)
+GREET_MARK_RE = re.compile("\x01([0-9]+)\x02")
 LABEL_RUN_RE = re.compile(r"(\[(?:КОНТРАГЕНТ|ЛИЦО|КЛИЕНТ)_\d+\])(?:[ \t\xa0]+\1)+")
 # Невидимые и управляющие символы направления текста: прячут подмену названий и команд.
 INVISIBLE_RE = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|[\U000e0000-\U000e007f]")
@@ -315,6 +320,8 @@ class Labeler:
         out = TOKEN_RE.sub(TOKEN_MARK, out)
         out = HYPHEN_BREAK_RE.sub(r"\1\2", out)
         out = fix_homoglyphs(out)
+        greets: list[str] = []
+        out = GREET_WORDS_RE.sub(lambda m: greets.append(m.group(0)) or f"\x01{len(greets) - 1}\x02", out)
         out = EMAIL_RE.sub(lambda m: self.label("email", m.group(0)), out)
         out = IBAN_RE.sub(lambda m: self.label("iban", m.group(0)), out)
         out = CARD_RE.sub(lambda m: self.label("card", m.group(0)), out)
@@ -332,7 +339,7 @@ class Labeler:
         out = UNP_TAGGED_RE.sub(lambda m: m.group(1) + m.group(2) + self.label("unp", m.group(3)), out)
         out = UNP_DASHED_RE.sub(lambda m: self.label("unp", m.group(0)), out)
         out = UNP_RE.sub(lambda m: self.label("unp", m.group(0)), out)
-        return out
+        return GREET_MARK_RE.sub(lambda m: greets[int(m.group(1))], out)
 
     def unmask_text(self, text: str) -> str:
         if not text:
