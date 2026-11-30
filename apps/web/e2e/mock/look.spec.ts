@@ -635,3 +635,56 @@ test("главная на компьютере: на полях справа м�
     expect(at.go, `${width}×${height}: кнопка листа в окне`).toBeLessThanOrEqual(height);
   }
 });
+
+// ---------- слепая проверка «Листа» (work/design-v7/verdict-2.md): на каждую общую находку — проверка ----------
+
+test("компьютер: верх листа на одной линии — главная, обзор, карточка и «стоп» в разговоре; обрывка линии у заголовка нет", async ({ page, baseURL }, info) => {
+  test.skip(info.project.name.includes("mobile"), "на телефоне лист стоит под словами");
+  await login(page, baseURL);
+  const top = (sel: string) => page.locator(sel).filter({ visible: true }).first().evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  const line = (sel: string) => page.locator(sel).filter({ visible: true }).first().evaluate((el) => getComputedStyle(el, "::before").content);
+  const tops: Record<string, number> = { главная: await top(".ph__lead") };
+  expect(await line(".p7-hello")).toBe("none");
+  await go(page, "/bank");
+  tops["обзор"] = await top(".b7-account");
+  expect(await line(".says")).toBe("none");
+  for (const [name, text, sheet] of [
+    ["карточка", "Заплати Ковалёву 800 за аренду", ".sign-card"],
+    ["стоп", "Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт", ".fraud-stop__paper"],
+  ] as const) {
+    await go(page, "/");
+    const fresh = page.getByRole("button", { name: "Новый разговор" }).filter({ visible: true }).first();
+    if (await fresh.count()) await fresh.click();
+    await page.getByLabel("Сообщение помощнику").last().fill(text);
+    await page.getByRole("button", { name: "Отправить", exact: true }).last().click();
+    await page.locator(sheet).first().waitFor();
+    await page.waitForTimeout(800);
+    tops[name] = await top(sheet);
+  }
+  const first = tops["главная"];
+  expect(Object.entries(tops).filter(([, y]) => Math.abs(y - first) > 1), JSON.stringify(tops)).toEqual([]);
+});
+
+test("телефон: над полем ввода нет обрезка подсказки — она видна целиком или не видна; «ИИ-помощник» рядом с именем", async ({ page, baseURL }, info) => {
+  test.skip(!info.project.name.includes("mobile"), "телефон");
+  await login(page, baseURL);
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    const role = page.locator(".mtop__role");
+    await expect(role).toBeVisible();
+    const box = (await role.boundingBox())!;
+    const next = (await page.locator(".mtop .client-menu, .mtop .avatar").first().boundingBox())!;
+    expect(box.x + box.width, `${width}: подпись не заходит на профиль`).toBeLessThanOrEqual(next.x);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByLabel("Сообщение помощнику").fill("Заплати Ковалёву 800 за аренду");
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await page.locator(".sign-card").first().waitFor();
+  await page.waitForTimeout(800);
+  const state = await page.locator(".replies").last().evaluate((el) => {
+    const feed = el.closest(".assistant__scroll")!.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    return { seen: Number(getComputedStyle(el).opacity) > 0, out: box.top >= feed.bottom, whole: box.bottom <= feed.bottom + 1 };
+  });
+  expect(state.out || state.whole || !state.seen, JSON.stringify(state)).toBe(true);
+});

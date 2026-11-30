@@ -104,7 +104,7 @@ function Picture({ item, items }: { item: AccountWithBalance; items: Transaction
   const from = own.map((x) => dayOf(x.booked_at)).sort()[0];
   if (!item.balance || own.length < 2 || !from) return null;
   const to = todayIso();
-  return <MoneyNet days={balanceByDay(item.balance.balance, own, from, to)} items={own} label={t("v7.bank.picture", { from: formatDate(from), to: formatDate(to) })} left={formatDate(from)} right={t("v7.bank.today")} />;
+  return <MoneyNet days={balanceByDay(item.balance.balance, own, from, to)} items={own} label={t("v7.bank.picture", { from: formatDate(from), to: formatDate(to) })} right={t("v7.bank.today")} />;
 }
 
 const weekday = new Intl.DateTimeFormat("ru-RU", { timeZone: "UTC", weekday: "long" });

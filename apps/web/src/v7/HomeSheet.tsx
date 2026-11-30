@@ -169,7 +169,7 @@ export function HomeRows({ accounts, spend, monthIndex, onAsk, onFile, skipBalan
             }}
           />
           <span>{t("v6.home.photo")}</span>
-          {go}
+          <Icon name="camera" size={18} />
         </label>
       </li>
     </ul>

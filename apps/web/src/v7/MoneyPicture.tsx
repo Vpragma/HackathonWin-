@@ -3,6 +3,8 @@ import { dayOf } from "../components/TxList";
 import type { Transaction } from "../contracts/bank";
 import { formatMoney } from "../format/money";
 import { kop } from "../money/num";
+import { tList } from "../texts";
+import { splitLegal } from "../v4/PaymentsScreen";
 
 /**
  * Живая картина денег на листе — той же рукой, что защитная сетка шапки: волны идут через всё поле, а под остатком сгущаются.
@@ -39,8 +41,8 @@ export function balanceByDay(closing: string, items: Pick<Transaction, "booked_a
 
 const W = 600;
 const H = 120;
-/** Сколько места над самой высокой ступенью — под подписи событий. */
-const TOP = 30;
+/** Сколько места над самой высокой ступенью — под подпись события в две строки. */
+const TOP = 48;
 
 /** Высоты ступеней в долях поля: самый большой остаток — под подписями, самый малый — не ниже седьмой части. */
 export function heights(days: DayBalance[]): number[] {
@@ -55,21 +57,78 @@ export interface Event {
   /** Номер дня на оси. */
   at: number;
   text: string;
+  /** «21.11 Северный двор»: день и от кого (кому). */
+  who: string;
   kind: "credit" | "debit";
 }
 
-/** Самый большой приход и самый большой расход отрезка — их и подписываем. */
+const MAX_NAME = 18;
+
+/** Имя коротко: без формы собственности и уточнений после запятой, целыми словами. */
+export function shortName(name: string): string {
+  const short = splitLegal(name).short.split(/,| №/)[0].trim();
+  if (short.length <= MAX_NAME) return short;
+  const cut = short.slice(0, MAX_NAME + 1);
+  return cut.includes(" ") ? cut.slice(0, cut.lastIndexOf(" ")) : short.slice(0, MAX_NAME);
+}
+
+/**
+ * Самый большой приход и самый большой расход — их и подписываем: сумма, день и имя. Сначала из последнего месяца отрезка —
+ * о нём говорят слова рядом; в нём пусто — из всего отрезка.
+ */
 export function events(days: DayBalance[], items: Transaction[]): Event[] {
   const index = new Map(days.map((d, i) => [d.day, i]));
+  const month = days.at(-1)?.day.slice(0, 7) ?? "";
   const pick = (kind: "credit" | "debit"): Event | null => {
-    const best = items
-      .filter((x) => x.direction === kind && index.has(dayOf(x.booked_at)))
-      .sort((a, b) => Math.abs(kop(b.amount)) - Math.abs(kop(a.amount)))[0];
+    const all = items.filter((x) => x.direction === kind && index.has(dayOf(x.booked_at)));
+    const own = all.filter((x) => dayOf(x.booked_at).startsWith(month));
+    const best = [...(own.length ? own : all)].sort((a, b) => Math.abs(kop(b.amount)) - Math.abs(kop(a.amount)))[0];
     if (!best) return null;
+    const day = dayOf(best.booked_at);
     const signed = kind === "debit" && !best.amount.startsWith("-") ? `-${best.amount}` : best.amount;
-    return { at: index.get(dayOf(best.booked_at)) ?? 0, text: formatMoney(signed, undefined, { showPlus: kind === "credit" }), kind };
+    const name = shortName(best.counterparty_name || best.purpose || "");
+    return { at: index.get(day) ?? 0, text: formatMoney(signed, undefined, { showPlus: kind === "credit" }), who: `${day.slice(8, 10)}.${day.slice(5, 7)} ${name}`.trim(), kind };
   };
   return [pick("credit"), pick("debit")].filter((x): x is Event => x !== null);
+}
+
+export interface Month {
+  /** С какого дня оси начинается. */
+  at: number;
+  name: string;
+}
+
+/** Месяцы на оси: имя стоит у первого своего дня. Отрезок длинный — имена короткие. */
+export function months(days: DayBalance[]): Month[] {
+  const starts = days.map((d, i) => ({ d, i })).filter(({ d, i }) => i === 0 || d.day.slice(0, 7) !== days[i - 1].day.slice(0, 7));
+  const names = tList("v7.bank.months");
+  return starts.map(({ d, i }) => {
+    const name = names[Number(d.day.slice(5, 7)) - 1] ?? "";
+    return { at: i, name: starts.length > 3 ? name.slice(0, 3) : name };
+  });
+}
+
+export interface Grade {
+  kop: number;
+  text: string;
+}
+
+/** Шкала: два-три круглых числа между самым малым и самым большим остатком. Это деления оси, а не чьи-то деньги. */
+export function grades(days: DayBalance[]): Grade[] {
+  if (!days.length) return [];
+  const max = Math.max(...days.map((d) => d.kop));
+  const min = Math.min(...days.map((d) => d.kop));
+  const span = max - min;
+  if (span < 200) return [];
+  const text = (v: number) => formatMoney(`${v / 100}.00`).replace(/,\d{2}$/, "");
+  for (let unit = 10 ** Math.floor(Math.log10(span)); unit >= 100; unit /= 10) {
+    for (const step of [unit, unit / 2, unit / 5].filter((s) => s >= 100 && Number.isInteger(s / 100))) {
+      const list: number[] = [];
+      for (let v = Math.ceil((min + span * 0.06) / step) * step; v <= max - span * 0.06; v += step) list.push(v || 0);
+      if (list.length >= 2) return (list.length > 3 ? [list[0], list[Math.floor(list.length / 2)], list[list.length - 1]] : list).map((v) => ({ kop: v, text: text(v) }));
+    }
+  }
+  return [];
 }
 
 export type Side = "start" | "mid" | "end";
@@ -77,8 +136,8 @@ export type Side = "start" | "mid" | "end";
 /** С какой стороны от дня стоит подпись: у краёв поля — внутрь. */
 export const sideOf = (at: number, days: number): Side => ((at + 0.5) / days > 0.72 ? "end" : (at + 0.5) / days < 0.28 ? "start" : "mid");
 
-/** Сколько точек подпись занимает левее и правее своего дня (кегль 15, «+12 300,00»). */
-const REACH: Record<Side, [number, number]> = { start: [12, 76], mid: [44, 44], end: [76, 12] };
+/** Сколько точек подпись занимает левее и правее своего дня (кегль 13, «21.11 Северный двор»). */
+const REACH: Record<Side, [number, number]> = { start: [12, 140], mid: [76, 76], end: [140, 12] };
 /** Самое узкое поле рисунка: телефон 360. */
 const NARROW = 336;
 
@@ -95,7 +154,7 @@ export function spaced(list: Event[], days: number): Event[] {
 
 /** На какой высоте стоит подпись: выше всех ступеней, над которыми она лежит. Иначе она попадёт на толстые линии соседа. */
 export function markLevel(level: number[], at: number, side: Side): number {
-  const wide = Math.ceil(level.length * 0.25); // ширина подписи на самом узком поле — четверть его
+  const wide = Math.ceil(level.length * 0.45); // ширина подписи на самом узком поле — до 0,45 его
   const from = side === "start" ? at - 2 : side === "end" ? at - wide : at - Math.ceil(wide / 2);
   const to = side === "start" ? at + wide : side === "end" ? at + 2 : at + Math.ceil(wide / 2);
   return Math.max(...level.slice(Math.max(0, from), to + 1));
@@ -105,21 +164,26 @@ export function markLevel(level: number[], at: number, side: Side): number {
  * Остаток по дням гравюрой. Волны — по всему полю, толстые — под остатком; верхний край — чернилами; справа — сегодня.
  * label — что нарисовано, словами: рисунок читается с экрана одной фразой.
  */
-export function MoneyNet({ days, items, label, left, right }: { days: DayBalance[]; items: Transaction[]; label: string; left: ReactNode; right: ReactNode }) {
+export function MoneyNet({ days, items, label, right }: { days: DayBalance[]; items: Transaction[]; label: string; right: ReactNode }) {
   const id = useId().replace(/:/g, "");
   const level = useMemo(() => heights(days), [days]);
   const marks = useMemo(() => spaced(events(days, items), days.length), [days, items]);
+  const axis = useMemo(() => months(days), [days]);
+  const scale = useMemo(() => grades(days), [days]);
   const waves = useMemo(() => {
     let d = "";
     for (let y = 2; y < H + 8; y += 5) for (let x = 0; x <= W; x += 10) d += `${x ? "L" : "M"}${x} ${(y + 1.6 * Math.sin(x / 46 + y / 17)).toFixed(1)}`;
     return d;
   }, []);
   if (days.length < 2) return null;
+  const max = Math.max(...days.map((d) => d.kop));
+  const min = Math.min(...days.map((d) => d.kop));
+  const levelOf = (v: number) => ((0.14 + 0.86 * ((v - min) / Math.max(1, max - min))) * (H - TOP) * 100) / H;
   const step = W / days.length;
   const y = (h: number) => H - h * (H - TOP);
   const edge = level.map((h, i) => `${i ? "L" : "M"}${(i * step).toFixed(1)} ${y(h).toFixed(1)}L${((i + 1) * step).toFixed(1)} ${y(h).toFixed(1)}`).join("");
   return (
-    <figure className="m7" role="img" aria-label={label}>
+    <figure className="m7" role="img" aria-label={[label, ...marks.map((m) => `${m.who}: ${m.text}`)].join("; ")}>
       <div className="m7__field">
         <svg className="m7__net" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true" focusable="false">
           <defs>
@@ -133,6 +197,15 @@ export function MoneyNet({ days, items, label, left, right }: { days: DayBalance
           </g>
           <path className="m7__edge" d={edge} />
         </svg>
+        {axis.slice(1).map((m) => (
+          <i key={m.at} className="m7__month" style={{ left: `${(m.at / days.length) * 100}%` }} />
+        ))}
+        {scale.map((g, i) => (
+          <span key={g.kop} className="m7__grade num" aria-hidden="true" style={{ bottom: `${levelOf(g.kop)}%` }}>
+            {g.text}
+            {i === scale.length - 1 ? " BYN" : ""}
+          </span>
+        ))}
         {marks.map((m) => {
           const left = `${((m.at + 0.5) / days.length) * 100}%`;
           const side = sideOf(m.at, days.length);
@@ -141,16 +214,24 @@ export function MoneyNet({ days, items, label, left, right }: { days: DayBalance
           return (
             <Fragment key={m.kind}>
               {up - at > 4 ? <i className="m7__lead" style={{ left, bottom: `${at}%`, height: `${up - at}%` }} /> : null}
-              <span className="m7__mark num" data-kind={m.kind} data-side={side} style={{ left, bottom: `${up}%` }}>
-                {m.text}
+              <span className="m7__mark num" data-kind={m.kind} data-side={side} style={{ left: side === "start" ? `max(84px, ${left})` : left, bottom: `${up}%` }}>
+                <span className="m7__who">{m.who}</span>
+                <b>{m.text}</b>
               </span>
             </Fragment>
           );
         })}
       </div>
-      <figcaption className="m7__axis">
-        <span>{left}</span>
-        <span>{right}</span>
+      <figcaption className="m7__axis" data-months={axis.length}>
+        {axis.map((m, i) => (
+          // месяц, от которого на оси меньше восьмой части, имени не получает: слова налезли бы друг на друга
+          ((axis[i + 1]?.at ?? days.length) - m.at) / days.length >= (axis.length > 3 ? 0.06 : 0.16) ? (
+            <span key={m.at} style={{ left: `${(m.at / days.length) * 100}%` }}>
+              {m.name}
+            </span>
+          ) : null
+        ))}
+        <span className="m7__now">{right}</span>
       </figcaption>
     </figure>
   );

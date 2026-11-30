@@ -131,6 +131,8 @@ export function Clarification({ answer, disabled, onChoose }: { answer: AgentRes
   const said = (answer.facts ?? []).filter((f) => f.source === "user").slice(0, 2);
   // платёж ещё не собран — бланк-черновик
   const blank = !disabled && (field === "payee" || field === "amount" || field === "account");
+  // «Напишу сам» и есть пустая графа: нажатие ведёт в поле внизу, второго места ввода на бланке нет
+  const inField = field && !disabled ? own[0] : undefined;
   const words = find.trim().toLowerCase();
   const shown = words ? choices.filter((o) => `${o.label} ${o.hint ?? ""}`.toLowerCase().includes(words)) : choices;
   const button = (o: Option, quiet: boolean) => (
@@ -140,7 +142,7 @@ export function Clarification({ answer, disabled, onChoose }: { answer: AgentRes
           <BankText className="option-button__label" value={o.label} />
           {o.hint ? <BankText className="option-button__hint" value={o.hint} /> : null}
         </span>
-        {quiet ? null : <Icon name="chevron-right" size={20} className="option-button__go" />}
+        <Icon name={quiet ? "pen" : "chevron-right"} size={20} className="option-button__go" />
       </button>
     </li>
   );
@@ -162,12 +164,17 @@ export function Clarification({ answer, disabled, onChoose }: { answer: AgentRes
       {answer.clarification_reason ? <p className="clarification__reason">{answer.clarification_reason}</p> : null}
       <p className="visually-hidden">{t("chat.clarify_choose")}</p>
       {field && !disabled ? (
-        <div className="p7-cell clarification__ask" data-ask="true" aria-hidden="true">
+        <div className="p7-cell clarification__ask" data-ask="true">
           <p className="p7-label">{t(`v7.feed.field.${field}`)}</p>
-          <p className="p7-cell__v">
-            <i className="p7-caret" />
-          </p>
-          <span className="p7-flag">{t("v7.feed.you")}</span>
+          {inField ? (
+            <button type="button" className="option-button clarification__write" data-own="true" onClick={() => onChoose(inField)}>
+              <Icon name="pen" size={20} className="option-button__go" />
+              <BankText className="option-button__label" value={inField.label} />
+            </button>
+          ) : null}
+          <span className="p7-flag" aria-hidden="true">
+            {t("v7.feed.you")}
+          </span>
         </div>
       ) : null}
       {choices.length > SEARCH_FROM && !disabled ? (
@@ -183,7 +190,7 @@ export function Clarification({ answer, disabled, onChoose }: { answer: AgentRes
             {t("v7.feed.none")}
           </li>
         )}
-        {own.map((o) => button(o, true))}
+        {own.filter((o) => o !== inField).map((o) => button(o, true))}
       </ul>
       {blank ? (
         <div className="clarification__place" aria-hidden="true">

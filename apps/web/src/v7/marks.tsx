@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from "react";
+import { useId, useMemo, type ReactNode } from "react";
 import { currentBank, type BankId } from "../bankChoice";
 
 /** Силуэты банков: башня «Вежи» и ворота «Брамы» — контуры из assets/art и assets/banks; box — x, y, ширина, высота. */
@@ -30,10 +30,17 @@ function seedOf(text: string): number {
   return h / 9973;
 }
 
-/** Защитная сетка шапки: волны из номера документа. Под числом её нет; знак банка стоит в шапке отдельно и целиком. */
-export function Net({ seed = "" }: { seed?: string }) {
+/** Защитная сетка шапки: волны из номера документа, у правого края в них проступает знак банка. Под числом её нет. */
+export function Net({ seed = "", bank = currentBank() }: { seed?: string; bank?: BankId }) {
+  const id = useId().replace(/:/g, "");
   const w = 620;
   const h = 80;
+  const s = SIGN[bank];
+  // знак целиком внутри шапки любой ширины: на самой широкой видно 68 из 80 по высоте
+  const size = 60;
+  const k = size / s.box[3];
+  const x0 = w - s.box[2] * k - 26;
+  const y0 = 10;
   const d = useMemo(() => {
     const f = seedOf(seed);
     const at = (x: number, y: number) => y + (3 + 2 * f) * Math.sin(x / (44 + 22 * f) + y / 26 + f * 9) + 1.5 * Math.sin(x / 19 - y / (18 + 10 * f));
@@ -45,7 +52,16 @@ export function Net({ seed = "" }: { seed?: string }) {
   }, [seed]);
   return (
     <svg className="p7-net" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMaxYMid slice" aria-hidden="true" focusable="false">
+      <defs>
+        <clipPath id={id}>
+          <path clipRule="evenodd" d={s.d} transform={`translate(${x0 - s.box[0] * k} ${y0 - s.box[1] * k}) scale(${k})`} />
+        </clipPath>
+      </defs>
       <path className="p7-net__thin" d={d} />
+      <path className="p7-net__sign" fillRule="evenodd" d={s.d} transform={`translate(${x0 - s.box[0] * k} ${y0 - s.box[1] * k}) scale(${k})`} />
+      <g clipPath={`url(#${id})`}>
+        <path className="p7-net__thick" d={d} />
+      </g>
     </svg>
   );
 }

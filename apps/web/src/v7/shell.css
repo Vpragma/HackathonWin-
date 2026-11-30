@@ -50,7 +50,7 @@ html, body, .app4 {
   .app4 .mtop .bank-switch__button { min-height: 24px; }
   .app4 .mtop__brand { display: grid; color: var(--p7-on); }
   .app4 .mtop__name { font-size: 1.0625rem; font-weight: 600; color: var(--p7-on); }
-  .app4 .mtop__role { display: none; }
+  .app4 .mtop__role { display: inline; font-size: 0.8125rem; font-weight: 400; color: var(--p7-on2); white-space: nowrap; }
   .app4 .mtop .bank-switch__text { font-size: 0.8125rem; color: var(--p7-on2); }
   .app4 .mtop .avatar {
     width: 36px;
@@ -242,7 +242,7 @@ html, body, .app4 {
     column-gap: 64px;
     justify-content: center;
     height: 100%;
-    padding: 36px 48px 40px 24px;
+    padding: 24px 48px 40px 24px;
     box-sizing: border-box;
   }
   .app4 .home4 .p7-hello { grid-area: hello; padding: 74px 0 0; position: relative; }
@@ -251,8 +251,7 @@ html, body, .app4 {
     left: -46px;
     top: 96px;
     width: 30px;
-    border-top: 1px solid var(--p7-on2);
-    content: "";
+    content: none; /* черта к заголовку читалась обрывком линии */
   }
   .app4 .home4 .assistant__start > .composer { grid-area: dock; max-width: none; margin: 0; }
   .app4 .home4 .assistant__start > .assistant__examples {
@@ -260,21 +259,21 @@ html, body, .app4 {
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-start;
-    gap: 4px 18px;
-    margin: 0 0 8px;
+    gap: 8px;
+    margin: 0 0 10px;
     padding: 0;
   }
   .app4 .home4 .assistant__start > .assistant__examples li .chip.chip {
-    min-height: 36px;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
+    min-height: 44px;
+    padding: 0 13px;
+    border: 1px solid var(--p7-on2);
+    border-radius: 2px;
     background: none;
-    color: var(--p7-on2);
-    font-size: 1.0625rem;
-    font-weight: 400;
+    color: var(--p7-on);
+    font-size: 0.9375rem;
+    font-weight: 500;
   }
-  .app4 .home4 .assistant__start > .assistant__examples li .chip.chip:hover { color: var(--p7-on); background: none; }
+  .app4 .home4 .assistant__start > .assistant__examples li .chip.chip:hover { border-color: var(--p7-on); background: var(--p7-field); }
   .app4 .composer .composer__box, .app4 .composer[data-hero="true"] .composer__box { min-height: 60px; padding: 8px; }
 }
 @media (min-width: 1024px) and (max-width: 1360px) {
@@ -451,16 +450,8 @@ html, body, .app4 {
   .app4 .side__link { min-height: 36px; }
   .p7-paperlink { min-height: 50px; }
 }
-@media (min-width: 1024px) and (max-height: 930px) and (min-height: 881px) { .p7-moves li:nth-child(6) { display: grid; } }
-@media (min-width: 1024px) and (max-height: 800px) and (min-height: 781px) { .p7-moves li:nth-child(3) { display: grid; } }
 
-/*
- * Телефон: сколько места у главной, решает не окно, а сама область над полем: в публичной сборке шапка выше на строку «учебный
- * банк», а над экраном бывает строка «Ответил сотрудник». Ступени: 590 (≈ окно 760), 530 (≈ 700), 480 (664 со строкой).
- */
-@media (max-width: 1023px) {
-  .app4 .home4[data-empty="true"] .assistant__scroll { container: p7home / size; }
-}
 @media (min-width: 1024px) and (max-height: 720px) {
   .app4 .side .p7-papers { display: none; }
 }
+

@@ -23,7 +23,17 @@ export function BankScreen() {
                       <Duo name={duoOf(n.icon)} size={22} />
                     </span>
                     <span className="row4__text">
-                      <span className="row4__title">{t(n.label)}</span>
+                      <span className="row4__title">
+                        {/* строка разделов на телефоне узкая: видно «Платежи», вслух — полное имя */}
+                        {n.to === "/documents" ? (
+                          <>
+                            <span className="visually-hidden">{t(n.label)}</span>
+                            <span aria-hidden="true">{t("v7.bank.payments_short")}</span>
+                          </>
+                        ) : (
+                          t(n.label)
+                        )}
+                      </span>
                     </span>
                     <Icon name="chevron-right" size={18} />
                   </Link>

@@ -121,7 +121,7 @@
   .h7-margin .p7-line b { color: var(--p7-on); }
   .h7-margin .p7-line:hover { color: var(--p7-on); }
   /* суммы — по одному правому краю: стрелке в этом столбце места нет */
-  .h7-margin .p7-line > .icon { display: none; }
+  .h7-margin li:not([data-row="photo"]) .p7-line > .icon { display: none; }
 }
 @media (min-width: 1024px) and (max-height: 820px) {
   .h7-pile .p7-amount { padding-block: 22px 20px; }

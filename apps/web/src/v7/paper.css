@@ -56,21 +56,14 @@
   height: 100%;
   fill: none;
 }
-.p7-head__sign {
-  position: absolute;
-  right: var(--p7-pad);
-  top: calc(50% - 20px);
-  color: var(--p7-engr);
-}
-.p7[data-state="draft"] > .p7-head .p7-head__sign { color: var(--p7-rule); }
-/* на карточке подписи телефона в этом месте стоит дата */
-@media (max-width: 1023px) {
-  .sign-card.leaf:not(.sign-card--done) .p7-head__sign { display: none; }
-}
 .p7-net__thin {
   stroke: var(--p7-engr-thin);
   stroke-width: 0.8;
 }
+/* силуэт знака под его линиями: маленький знак читается целиком, а не обрывками волн */
+.p7-net__sign { fill: var(--p7-engr-thin); stroke: none; }
+/* на красном «стопе» знака банка нет ни линиями, ни силуэтом */
+.fraud-stop__paper .p7-net__sign { display: none; }
 .p7-net__thick {
   stroke: var(--p7-engr);
   stroke-width: 2.4;
