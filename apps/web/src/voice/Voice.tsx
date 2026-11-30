@@ -31,6 +31,9 @@ export function VoiceButton({ voice, disabled }: { voice: Voice; disabled?: bool
       className="composer__attach voice-button"
       data-state={voice.on ? voice.state : undefined}
       onClick={voice.toggle}
+      onKeyDown={(e) => {
+        if (e.repeat) e.preventDefault(); // зажатый Enter не включает и не выключает запись по кругу
+      }}
       disabled={disabled}
       aria-label={label}
       title={voice.on ? label : `${label}. ${t("voice.note")}`}
@@ -55,11 +58,20 @@ export function VoiceLine({ voice }: { voice: Voice }) {
       </p>
       {shown ? (
         <div className="voice-line" data-state={state}>
-          {on ? <span className="voice-line__dot" aria-hidden="true" /> : <Icon name={state === "recognized" ? "pen" : "info"} size={20} />}
+          {on ? <span className="voice-line__dot" aria-hidden="true" /> : <Icon name={state === "recognized" ? "check" : "info"} size={20} />}
           <p className="voice-line__state">{t(`voice.${state}`)}</p>
           {on ? <p className="voice-line__note">{t("voice.note")}</p> : null}
           {on ? (
-            <button type="button" className="button button--text button--sm voice-line__stop" onClick={stop}>
+            <button
+              type="button"
+              className="button button--text button--sm voice-line__stop"
+              onClick={(e) => {
+                // кнопка сейчас исчезнет: фокус — на микрофон, а не в начало страницы
+                const mic = e.currentTarget.form?.querySelector<HTMLButtonElement>(".voice-button");
+                stop();
+                mic?.focus();
+              }}
+            >
               {t("voice.stop")}
             </button>
           ) : null}

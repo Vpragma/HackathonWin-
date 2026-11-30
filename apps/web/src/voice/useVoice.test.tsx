@@ -133,6 +133,7 @@ describe("голосовой ввод: остановка", () => {
     await listen(user);
     hear("денег на счёте");
     await user.click(screen.getByRole("button", { name: t("voice.stop") }));
+    expect(micButton()).toHaveFocus();
     await act(() => new Promise<void>((r) => setTimeout(r, 30)));
     expect(field()).toHaveValue("сколько у меня денег на счёте");
     expect(sent).toEqual([]);
@@ -361,6 +362,34 @@ describe("голосовой ввод: не вышло — честная стр
       expect(sent[0]).not.toHaveProperty("voice");
     });
   }
+
+  it("объект в браузере есть, но сломан: строка, а не ошибка страницы", async () => {
+    const { user, field, sent } = await enter();
+    for (const broken of [
+      function () {
+        throw new Error("нельзя");
+      },
+      function () {
+        return {
+          start() {
+            throw new Error("нельзя");
+          },
+          abort() {
+            throw new Error("нельзя");
+          },
+        };
+      },
+    ]) {
+      Object.defineProperty(window, "webkitSpeechRecognition", { value: broken, configurable: true, writable: true });
+      await listen(user);
+      expect(line()).toHaveTextContent(t("voice.unsupported"));
+      await user.type(field(), "а");
+      expect(line()).toBeNull();
+    }
+    await user.clear(field());
+    await user.type(field(), "Сколько у меня денег?{Enter}");
+    await waitFor(() => expect(sent).toHaveLength(1));
+  });
 
   it("связь пропала посреди речи: сказанное осталось, причина видна", async () => {
     const { user, field } = await enter();

@@ -79,7 +79,13 @@ export function useVoice({ field, text, setText, blocked }: VoiceField): Voice {
     drop("starting");
     heard.current = false;
     const typed = now.current.text;
-    const rec = new Browser();
+    let rec: Recognizer;
+    try {
+      rec = new Browser();
+    } catch {
+      drop("unsupported");
+      return;
+    }
     rec.lang = VOICE_LANG;
     rec.continuous = true; // пауза посреди фразы записи не обрывает (Chrome на Android этого не умеет — обрывает)
     rec.interimResults = true;
