@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+PASSWORD_MIN = 8  # то же правило, что в apps/common/settings.py
 
 
 def prepare_env(env: dict[str, str]) -> None:
@@ -38,6 +39,26 @@ def prepare_env(env: dict[str, str]) -> None:
     env["HW_BANK_SERVICE_KEY"] = secrets.token_urlsafe(32)
     env["HW_DEMO_CONSOLE"] = "0"
     env["HW_HOST"] = "127.0.0.1"
+
+
+SECRET_NAMES = ("AGENT_CLAUDE_API_KEY", "HW_TELEGRAM_TOKEN", "HW_PASSWORD_CLIENT", "HW_PASSWORD_OPERATOR",
+                "HW_PASSWORD_ANALYST", "HW_PASSWORD_SECURITY", "HW_PASSWORD_ADMIN")  # fmt: skip
+
+
+def secret_state(name: str, env: dict[str, str]) -> str:
+    """Что с секретом — одним словом, без самого значения: нет, пусто, не подставлен, короткий, есть."""
+    if name not in env:
+        return "нет"
+    value = env[name].strip()
+    if not value:
+        return "пусто"
+    if value.startswith("${{"):
+        return "ссылка не подставлена"
+    if name.startswith("HW_PASSWORD_") and len(value) < PASSWORD_MIN:
+        return f"короче {PASSWORD_MIN} знаков"
+    if name == "AGENT_CLAUDE_API_KEY" and not value.startswith("sk-"):
+        return "не похож на ключ"
+    return "есть"
 
 
 def serve_in_thread(app, port: int, name: str) -> threading.Thread:
@@ -110,6 +131,7 @@ def main() -> int:
         f"бот — {'включён' if settings.telegram_token and settings.telegram_bot_on else 'выключен'}",
         flush=True,
     )
+    print("Секреты:", "; ".join(f"{n} — {secret_state(n, dict(os.environ))}" for n in SECRET_NAMES), flush=True)
     uvicorn.run(
         front_app(), host="0.0.0.0", port=int(os.environ.get("PORT") or 8080),  # noqa: S104 — это и есть адрес наружу
         log_level="warning", access_log=False, proxy_headers=False, server_header=False,
