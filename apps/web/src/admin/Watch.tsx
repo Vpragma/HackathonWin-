@@ -4,7 +4,7 @@ import { formatDate } from "../format/date";
 import { Columns } from "./charts";
 import { at, atOr } from "./text";
 import type { HandoffFull, Period, Step, TurnRow } from "./types";
-import { Button, can, clientName, Empty, Field, Loading, Masked, Notes, num, Panel, percent, Pill, seconds, Stat, usd, useAction, useDesk, useLoad, when } from "./ui";
+import { Button, can, channelName, clientName, Empty, Field, Loading, Masked, Notes, num, Panel, percent, Pill, saveFile, seconds, Stat, usd, useAction, useDesk, useLoad, when } from "./ui";
 
 const EVERY_S = 5;
 const KIND_TONE: Record<string, "ok" | "warn" | "danger" | "accent" | "neutral"> = {
@@ -16,18 +16,39 @@ const KIND_TONE: Record<string, "ok" | "warn" | "danger" | "accent" | "neutral">
 };
 
 // --- обзор ----------------------------------------------------------------------------------------------------------
-function PeriodStats({ data, today }: { data: Period; today: boolean }) {
+function PeriodStats({ data }: { data: Period }) {
   const desk = useDesk();
   return (
-    <div className="adm-stats">
+    <div className="adm-stats adm-stats--five">
       <Stat label={at("overview.turns")} value={num(data.turns)} onClick={() => desk.open("journal")} />
-      <Stat label={at("overview.prepared")} value={num(data.prepared)} />
+      <Stat label={at("overview.conversations")} value={num(data.conversations)} />
+      <Stat label={at("overview.clients")} value={num(data.clients)} />
+      <Stat label={at("overview.prepared")} value={num(data.prepared)} onClick={() => desk.open("journal", "outcome=confirmation_required")} />
       <Stat label={at("overview.signed")} value={num(data.signed)} />
       <Stat label={at("overview.understood")} value={percent(data.understood_pct)} />
       <Stat label={at("overview.time")} value={seconds(data.p50_ms)} note={at("overview.time_note", { p90: seconds(data.p90_ms) })} />
       <Stat label={at("overview.usd")} value={usd(data.usd, 2)} />
+      <Stat label={at("overview.refusals")} value={num(data.refusals)} note={data.blocked_by_bank ? at("overview.blocked", { n: num(data.blocked_by_bank) }) : undefined} onClick={() => desk.open("journal", "outcome=refusal")} />
       <Stat label={at("overview.fraud")} value={num(data.fraud_stops)} tone={data.fraud_stops ? "warn" : undefined} />
-      <Stat label={today ? at("overview.refusals") : at("overview.clients")} value={num(today ? data.refusals : data.clients)} />
+    </div>
+  );
+}
+
+/** Что ждёт человека: обращения и плохие оценки — строкой над числами, если есть. */
+function Attention() {
+  const desk = useDesk();
+  const { me, waiting, bad_ratings } = desk.header;
+  const rows = ([["queue", at("overview.queue"), waiting], ["ratings", at("overview.bad"), bad_ratings]] as const).filter(([section, , n]) => n > 0 && me.sections.includes(section));
+  if (!rows.length) return null;
+  return (
+    <div className="adm-attention">
+      {rows.map(([section, label, n]) => (
+        <button key={section} type="button" onClick={() => desk.open(section)}>
+          <span>{label}</span>
+          <b className="num">{num(n)}</b>
+          <Icon name="chevron-right" size={18} />
+        </button>
+      ))}
     </div>
   );
 }
@@ -51,7 +72,8 @@ export function OverviewSection() {
         </div>
         <p className="adm-muted">{at("overview.lead", { n: EVERY_S })}</p>
       </div>
-      <PeriodStats data={week ? data.week : data.today} today={!week} />
+      <Attention />
+      <PeriodStats data={week ? data.week : data.today} />
       <div className="adm-grid">
         <Panel title={week ? at("overview.days") : at("overview.hours")}>
           {week ? (
@@ -97,17 +119,37 @@ export function JournalSection({ query }: { query: URLSearchParams }) {
   return <TurnList query={query} />;
 }
 
+/** Чем кончился запрос: подписанный документ подписи уже не ждёт. */
+function Outcome({ row }: { row: TurnRow }) {
+  if (row.signed) return <Pill tone="ok">{at("journal.signed")}</Pill>;
+  return <Pill tone={KIND_TONE[row.kind] ?? "neutral"}>{atOr(`journal.kinds.${row.kind || "none"}`, row.kind)}</Pill>;
+}
+
+function nextDay(day: string): string {
+  const next = new Date(`${day}T12:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return next.toISOString().slice(0, 10);
+}
+
 function TurnList({ query }: { query: URLSearchParams }) {
   const desk = useDesk();
   const [text, setText] = useState(query.get("text") ?? "");
-  const filters = { user: query.get("user") ?? "", operation: query.get("operation") ?? "", outcome: query.get("outcome") ?? "", since: query.get("since") ?? "", text: query.get("text") ?? "" };
+  const filters = {
+    user: query.get("user") ?? "",
+    operation: query.get("operation") ?? "",
+    outcome: query.get("outcome") ?? "",
+    since: query.get("since") ?? "",
+    until: query.get("until") ?? "",
+    text: query.get("text") ?? "",
+  };
   const [before, setBefore] = useState<string | null>(null);
   const [older, setOlder] = useState<TurnRow[]>([]);
   const clean = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
   const key = JSON.stringify(clean);
-  const state = useLoad(() => desk.api.turns(clean), [key], before ? 0 : 7000);
-  const seesOperations = desk.header.me.sections.includes("operations");
-  const ops = useLoad(() => (seesOperations ? desk.api.operations() : Promise.resolve({ items: [], pending: [] })), [seesOperations]);
+  // «по дату» — вместе с этим днём: серверу уходит начало следующего
+  const asked: Record<string, string> = clean.until ? { ...clean, until: nextDay(clean.until) } : clean;
+  const state = useLoad(() => desk.api.turns(asked), [key], before ? 0 : 7000);
+  const lists = useLoad(() => desk.api.filters(), []);
   useEffect(() => {
     setOlder([]);
     setBefore(null);
@@ -124,7 +166,7 @@ function TurnList({ query }: { query: URLSearchParams }) {
   const next = before ?? state.data?.next ?? null;
   const more = async () => {
     if (!next) return;
-    const page = await desk.api.turns({ ...clean, before: next });
+    const page = await desk.api.turns({ ...asked, before: next });
     setOlder((list) => [...list, ...page.items]);
     setBefore(page.next ?? "");
   };
@@ -134,6 +176,16 @@ function TurnList({ query }: { query: URLSearchParams }) {
       <form className="adm-filters" onSubmit={submit}>
         <Field label={at("journal.search")}>
           <input className="adm-input" value={text} onChange={(e) => setText(e.target.value)} />
+        </Field>
+        <Field label={at("journal.client")}>
+          <select className="adm-input" value={filters.user} onChange={(e) => go({ user: e.target.value })}>
+            <option value="">{at("journal.all")}</option>
+            {(lists.data?.clients ?? []).map((c) => (
+              <option key={c.user} value={c.user}>
+                {clientName(c)}
+              </option>
+            ))}
+          </select>
         </Field>
         <Field label={at("journal.outcome")}>
           <select className="adm-input" value={filters.outcome} onChange={(e) => go({ outcome: e.target.value })}>
@@ -145,20 +197,21 @@ function TurnList({ query }: { query: URLSearchParams }) {
             ))}
           </select>
         </Field>
-        {ops.data?.items.length ? (
-          <Field label={at("journal.operation")}>
-            <select className="adm-input" value={filters.operation} onChange={(e) => go({ operation: e.target.value })}>
-              <option value="">{at("journal.all")}</option>
-              {ops.data.items.map((o) => (
-                <option key={o.name} value={o.name}>
-                  {o.title}
-                </option>
-              ))}
-            </select>
-          </Field>
-        ) : null}
+        <Field label={at("journal.operation")}>
+          <select className="adm-input" value={filters.operation} onChange={(e) => go({ operation: e.target.value })}>
+            <option value="">{at("journal.all")}</option>
+            {(lists.data?.operations ?? []).map((o) => (
+              <option key={o.name} value={o.name}>
+                {o.title}
+              </option>
+            ))}
+          </select>
+        </Field>
         <Field label={at("journal.since")}>
-          <input className="adm-input" type="date" value={filters.since} onChange={(e) => go({ since: e.target.value })} />
+          <input className="adm-input" type="date" value={filters.since} max={filters.until || undefined} onChange={(e) => go({ since: e.target.value })} />
+        </Field>
+        <Field label={at("journal.until")}>
+          <input className="adm-input" type="date" value={filters.until} min={filters.since || undefined} onChange={(e) => go({ until: e.target.value })} />
         </Field>
         <div className="adm-filters__actions">
           <Button type="submit" kind="main">
@@ -183,12 +236,13 @@ function TurnList({ query }: { query: URLSearchParams }) {
                     <Masked text={r.question || "—"} />
                   </span>
                   <span className="adm-turn__meta">
-                    {clientName(r)}, {when(r.at)}
+                    {[clientName(r), when(r.at), channelName(r.channel)].filter(Boolean).join(", ")}
                     {r.operations.length ? ` — ${r.operations.map((o) => o.title).join(", ")}` : ""}
+                    {(r.numbers ?? []).map((n) => `, № ${n}`)}
                   </span>
                 </span>
                 <span className="adm-turn__side">
-                  <Pill tone={KIND_TONE[r.kind] ?? "neutral"}>{atOr(`journal.kinds.${r.kind || "none"}`, r.kind)}</Pill>
+                  <Outcome row={r} />
                   <span className="adm-muted num">{seconds(r.duration_ms)}</span>
                 </span>
               </button>
@@ -250,21 +304,16 @@ function TurnView({ id, back }: { id: string; back: () => void }) {
       </button>
       <Panel
         title={at("journal.asked")}
-        actions={
-          <>
-            <Pill tone={KIND_TONE[data.kind] ?? "neutral"}>{atOr(`journal.kinds.${data.kind || "none"}`, data.kind)}</Pill>
-            {data.signed ? <Pill tone="ok">{at("journal.signed")}</Pill> : null}
-          </>
-        }
+        actions={<Outcome row={data} />}
       >
         <p className="adm-quote">{shown ? shown.question : <Masked text={data.question} />}</p>
-        <p className="adm-muted">
-          {clientName(data)}, {when(data.at)}
-        </p>
+        <p className="adm-muted">{[clientName(data), when(data.at), channelName(data.channel)].filter(Boolean).join(", ")}</p>
         <h3 className="adm-sub">{at("journal.answered")}</h3>
         <p className="adm-quote">{shown ? shown.answer : <Masked text={data.answer || "—"} />}</p>
         {data.documents.map((d) => (
-          <p key={d.id}>{at("journal.document", { number: d.number })}</p>
+          <p key={d.number}>
+            <b>{at("journal.document", { number: d.number })}</b> — {d.signed_at ? at("journal.document_signed", { name: clientName(data), at: when(d.signed_at) }) : at("journal.document_waiting")}
+          </p>
         ))}
         <p className="adm-muted">{at("journal.calls", { model: data.calls_to_model, bank: data.calls_to_bank, usd: data.usd.replace(".", ",") })}</p>
         <Notes error={action.error} note={action.note} />
@@ -369,23 +418,64 @@ export function QueueSection({ query }: { query: URLSearchParams }) {
                 <button type="button" className="adm-turn" aria-current={h.id === picked ? "true" : undefined} onClick={() => desk.open("queue", `id=${h.id}`)}>
                   <span className="adm-turn__main">
                     <span className="adm-turn__ask">{clientName(h)}</span>
-                    <span className="adm-turn__meta">
-                      {atOr(`queue.${h.reason}`, h.reason)}, {when(h.at)}
-                    </span>
+                    <span className="adm-turn__meta">{[atOr(`queue.${h.reason}`, h.reason), when(h.at), channelName(h.channel)].filter(Boolean).join(", ")}</span>
                   </span>
                   <Pill tone={QUEUE_TONE[h.status]}>{atOr(`queue.${h.status}`, h.status)}</Pill>
                 </button>
               </li>
             ))}
           </ul>
-          {picked ? <HandoffView id={picked} /> : <Empty text={at("queue.choose")} />}
+          {picked ? <HandoffView key={picked} id={picked} onChange={state.reload} /> : <Empty text={at("queue.choose")} />}
         </div>
       ) : null}
     </>
   );
 }
 
-function HandoffView({ id }: { id: string }) {
+const SHOWN_TALK = 6;
+
+/** Весь разговор одной лентой: что клиент говорил с помощником и что — с сотрудником. */
+function Thread({ data }: { data: HandoffFull }) {
+  const talk = data.talk ?? [];
+  const earlier = talk.slice(0, -SHOWN_TALK);
+  const recent = talk.slice(-SHOWN_TALK);
+  const turn = (t: (typeof talk)[number]) => (
+    <li key={t.trace_id}>
+      <p data-author="client">{t.question}</p>
+      <div className="adm-talk__reply" data-author="agent">
+        <span className="adm-talk__who">{at("queue.assistant")}</span>
+        <p data-author="agent">{t.answer}</p>
+      </div>
+    </li>
+  );
+  return (
+    <>
+      {earlier.length ? (
+        <details className="adm-details">
+          <summary>{at("queue.earlier", { count: earlier.length })}</summary>
+          <ul className="adm-talk">{earlier.map(turn)}</ul>
+        </details>
+      ) : null}
+      <ul className="adm-talk" aria-live="polite">
+        {recent.map(turn)}
+        {data.messages.map((m) => (
+          <li key={m.n}>
+            {m.author === "operator" ? (
+              <div className="adm-talk__reply" data-author="operator">
+                <span className="adm-talk__who">{m.name || data.operator}</span>
+                <p data-author="operator">{m.text}</p>
+              </div>
+            ) : (
+              <p data-author={m.author}>{m.text}</p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function HandoffView({ id, onChange }: { id: string; onChange: () => void }) {
   const desk = useDesk();
   const state = useLoad(() => desk.api.handoff(id), [id], 3000);
   const action = useAction();
@@ -397,13 +487,16 @@ function HandoffView({ id }: { id: string }) {
     action.run(async () => {
       await run();
       state.reload();
+      onChange();
     });
   const send = (e: FormEvent) => {
     e.preventDefault();
     const value = text.trim();
     if (!value) return;
-    setText("");
-    void act(() => desk.api.reply(id, value));
+    // не ушло (например, просьба назвать код) — слова остаются в поле, их можно переписать
+    void act(() => desk.api.reply(id, value)).then((ok) => {
+      if (ok) setText("");
+    });
   };
   return (
     <Panel
@@ -424,29 +517,9 @@ function HandoffView({ id }: { id: string }) {
       }
     >
       <h3 className="adm-sub">{at("queue.summary")}</h3>
-      <p className="adm-quote adm-quote--lines">{data.summary}</p>
-      {data.talk?.length ? (
-        <details className="adm-details">
-          <summary>{at("queue.talk")}</summary>
-          <ul className="adm-talk">
-            {data.talk.map((t) => (
-              <li key={t.trace_id}>
-                <p data-author="client">{t.question}</p>
-                <p data-author="agent">{t.answer}</p>
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
-      {data.status !== "waiting" ? (
-        <ul className="adm-talk" aria-live="polite">
-          {data.messages.map((m) => (
-            <li key={m.n}>
-              <p data-author={m.author}>{m.text}</p>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <p className="adm-brief">{data.summary}</p>
+      <h3 className="adm-sub">{at("queue.talk")}</h3>
+      <Thread data={data} />
       <Notes error={action.error} note={null} />
       {data.status === "active" && data.mine ? (
         <form className="adm-send" onSubmit={send}>
@@ -459,8 +532,9 @@ function HandoffView({ id }: { id: string }) {
         </form>
       ) : null}
       {data.status === "active" ? <p className="adm-muted">{data.mine ? at("queue.mine") : at("queue.other", { name: data.operator })}</p> : null}
-      <p className="adm-muted">
-        <Icon name="lock" size={16} /> {at("queue.sign_note")}
+      <p className="adm-muted adm-iconline">
+        <Icon name="lock" size={16} />
+        <span>{at("queue.sign_note")}</span>
       </p>
     </Panel>
   );
@@ -470,13 +544,31 @@ function HandoffView({ id }: { id: string }) {
 export function RatingsSection() {
   const desk = useDesk();
   const [value, setValue] = useState("bad");
-  const state = useLoad(() => desk.api.ratings(value), [value], 8000);
+  const [guests, setGuests] = useState(false);
+  const state = useLoad(() => desk.api.ratings(value, guests), [value, guests], 8000);
   const action = useAction();
   const data = state.data;
   if (!data) return <Loading state={state} />;
+  const take = () =>
+    void action.run(async () => saveFile(await desk.api.guestTalks(), `guests-${new Date().toISOString().slice(0, 10)}.jsonl`), at("ratings.exported"));
   return (
     <>
       <p className="adm-lead">{at("ratings.lead")}</p>
+      <div className="adm-toolbar">
+        <div className="adm-seg" role="group" aria-label={at("ratings.who")}>
+          {[false, true].map((g) => (
+            <button key={String(g)} type="button" aria-pressed={guests === g} onClick={() => setGuests(g)}>
+              {at(g ? "ratings.guests" : "ratings.everyone")}
+            </button>
+          ))}
+        </div>
+        {can(desk, "guests") ? (
+          <Button icon="download" disabled={action.busy} onClick={take}>
+            {at("ratings.export")}
+          </Button>
+        ) : null}
+        <p className="adm-muted">{at("ratings.guest_count", { n: num(data.guests) })}</p>
+      </div>
       <div className="adm-stats adm-stats--two">
         <Stat label={at("ratings.bad")} value={num(data.bad)} tone={data.bad ? "warn" : undefined} />
         <Stat label={at("ratings.good")} value={num(data.good)} />
@@ -497,7 +589,9 @@ export function RatingsSection() {
                 actions={
                   <>
                     <Pill tone={r.status === "new" ? "warn" : "ok"}>{atOr(`ratings.status.${r.status}`, r.status)}</Pill>
-                    <span className="adm-muted">{when(r.at)}</span>
+                    <span className="adm-muted">
+                      {clientName(r)}, {when(r.at)}
+                    </span>
                   </>
                 }
               >

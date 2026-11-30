@@ -10,6 +10,7 @@ import type {
   Handoff,
   HandoffFull,
   Header,
+  JournalFilters,
   JournalPage,
   LoginData,
   ModelData,
@@ -54,6 +55,7 @@ export interface AdminApi {
   header(): Promise<Header>;
   overview(): Promise<Overview>;
   turns(query: Record<string, string>): Promise<JournalPage>;
+  filters(): Promise<JournalFilters>;
   turn(id: string): Promise<Turn>;
   reveal(id: string): Promise<{ question: string; answer: string }>;
   handoffs(): Promise<{ items: Handoff[] }>;
@@ -61,7 +63,8 @@ export interface AdminApi {
   take(id: string): Promise<HandoffFull>;
   reply(id: string, text: string): Promise<HandoffFull>;
   giveBack(id: string): Promise<HandoffFull>;
-  ratings(value: string): Promise<RatingsData>;
+  ratings(value: string, guests: boolean): Promise<RatingsData>;
+  guestTalks(): Promise<Blob>;
   decideRating(id: string, status: string): Promise<unknown>;
   change(key: string, value: unknown): Promise<{ change: Change; applied: boolean; header: Header }>;
   decide(id: string, accept: boolean): Promise<{ change: Change; header: Header }>;
@@ -102,6 +105,7 @@ export function adminApi(call: Call, download: (path: string) => Promise<Blob>):
     header: () => call("/header"),
     overview: () => call("/overview"),
     turns: (query) => call(`/turns?${new URLSearchParams(query).toString()}`),
+    filters: () => call("/journal/filters"),
     turn: (x) => call(`/turns/${id(x)}`),
     reveal: (x) => post(`/turns/${id(x)}/reveal`),
     handoffs: () => call("/handoffs"),
@@ -109,7 +113,8 @@ export function adminApi(call: Call, download: (path: string) => Promise<Blob>):
     take: (x) => post(`/handoffs/${id(x)}/take`),
     reply: (x, text) => post(`/handoffs/${id(x)}/messages`, { text }),
     giveBack: (x) => post(`/handoffs/${id(x)}/return`),
-    ratings: (value) => call(`/ratings${value ? `?value=${value}` : ""}`),
+    ratings: (value, guests) => call(`/ratings?value=${value}&guests=${guests}`),
+    guestTalks: () => download("/guests/export"),
     decideRating: (x, status) => post(`/ratings/${id(x)}`, { status }),
     change: (key, value) => post("/changes", { key, value }),
     decide: (x, accept) => post(`/changes/${id(x)}/decide`, { accept }),

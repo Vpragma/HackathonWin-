@@ -272,6 +272,10 @@ class Stats:
             "trace_id": trace_id, "session_id": asked.session_id, "at": asked.ts.isoformat(), "channel": asked.channel,
             "question": hide_codes(str((asked.input or {}).get("text") or "")), **self.client(asked.user), **brief, "steps": steps,
             "usd": f"{usd:.4f}", "calls_to_model": sum(e.event == "llm_call" for e in events),
+            "signatures": [
+                {"document_id": e.document_id or "", "at": e.ts.isoformat()}
+                for e in events if e.event == "signature_result" and e.status == "ok"
+            ],
             "calls_to_bank": sum(e.event == "bank_response" for e in events),
             "neighbours": [
                 {"trace_id": t, "question": hide_codes(q or ""), "at": ts}
@@ -281,6 +285,16 @@ class Stats:
                 )
             ],
         }  # fmt: skip
+
+    def filters(self) -> dict[str, Any]:
+        """Чем отбирать журнал: клиенты, которые писали, и операции, которые вызывались."""
+        used = self.by_user()
+        clients = [{**self.client(u), "turns": row["turns"], "last_at": row["last_at"]} for u, row in used.items()]
+        operations = [{"name": n, "title": self.title(n), "calls": row["calls"]} for n, row in self.operations().items() if self.registry.get(n)]
+        return {
+            "clients": sorted(clients, key=lambda c: c["last_at"] or "", reverse=True)[:200],
+            "operations": sorted(operations, key=lambda o: o["title"]),
+        }
 
     # --- безопасность ------------------------------------------------------------------------------------------------
     def attacks(self, limit: int = 100) -> list[dict[str, Any]]:

@@ -4,7 +4,7 @@ import { Icon, type IconName } from "../components/Icon";
 import { formatDate, formatTime } from "../format/date";
 import type { AdminApi } from "./api";
 import type { Header } from "./types";
-import { at } from "./text";
+import { at, atOr } from "./text";
 
 /** Общее для всех разделов пульта: запросы, шапка и что делать, когда пропуск истёк. */
 export interface Desk {
@@ -288,6 +288,21 @@ export function Masked({ text }: { text: string }) {
       )}
     </>
   );
+}
+
+/** Файл из пульта — сохранить на компьютер. */
+export function saveFile(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/** Откуда пришла реплика; обычный случай — интернет-банк — не подписываем. */
+export function channelName(channel: string): string | null {
+  return channel === "web" ? null : atOr(`journal.channels.${channel}`, channel);
 }
 
 export function clientName(row: { name: string; user: string }): string {

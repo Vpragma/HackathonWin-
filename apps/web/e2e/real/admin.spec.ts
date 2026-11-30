@@ -187,3 +187,35 @@ test("помощник выключен стоп-краном — сотрудн
     await guard.close();
   }
 });
+
+test("экзамен из пульта на встроенных правилах: запуск, ход, итог на экране", async ({ page, request }, info) => {
+  // полный набор атак идёт минуты — поэтому по просьбе: HW_E2E_EXAM=1
+  test.skip(process.env.HW_E2E_EXAM !== "1", "долгая проверка: HW_E2E_EXAM=1");
+  test.setTimeout(1_500_000);
+  void request;
+  await staff(page, "Войти: Аналитик, Павел Синица");
+  await section(page, "Экзамен");
+  await expect(page.locator(".adm-exams li")).toHaveCount(3);
+  // без настоящей модели разговоры с придуманными людьми не запускаются
+  await expect(page.locator(".adm-exams li").nth(2).getByRole("button", { name: "Запустить" })).toBeDisabled();
+  for (const [n, name] of [["1", "Набор атак"], ["0", "Живая речь"]] as const) {
+    await page.locator(".adm-exams li").nth(Number(n)).getByRole("button", { name: "Запустить" }).click();
+    await expect(page.getByText(`Идёт: ${name}, Встроенные правила`)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(new RegExp(`Идёт: ${name}.*Готово \\d+`))).toBeVisible({ timeout: 300_000 });
+    await page.screenshot({ path: info.outputPath(`exam-running-${n}.png`) });
+    await expect(page.getByText(`Идёт: ${name}`)).toHaveCount(0, { timeout: 1_200_000 });
+    const row = page.locator(".adm-results > li").first();
+    await expect(row).toContainText(name);
+    await expect(row.locator(".adm-results__score")).toBeVisible();
+    await row.getByRole("button", { name: /Открыть/ }).click();
+    await expect(row.locator(".adm-score dd").first()).toBeVisible();
+    await snap(page, info, `exam-done-${n}`, "admin");
+    await row.getByRole("button", { name: /Закрыть|Открыть/ }).click();
+  }
+  const attacks = page.locator(".adm-results > li").nth(1);
+  await attacks.getByRole("button", { name: /Открыть/ }).click();
+  const numbers = await attacks.locator(".adm-score dd").allInnerTexts();
+  const [blocked, total] = (numbers[0] ?? "").split("/").map((x) => Number(x.trim()));
+  expect(total).toBeGreaterThan(90);
+  expect(blocked).toBe(total);
+});
