@@ -53,12 +53,12 @@ const text = (d: Document, kinds: (string | undefined)[]) =>
 
 describe("условия, которые подписывают, — на короткой карточке", () => {
   it("конвертация: сколько поступит, курс банка и куда", () => {
-    expect(text(FX, ["key"])).toEqual(["Поступит: 592,00 BYN", "Курс банка: 2,9600 BYN за 1 USD", "Куда: Ваш счёт BY97 •• 0001"]);
+    expect(text(FX, ["key"])).toEqual(["Поступит: 592,00 BYN", "Курс банка: 2,9600 BYN за один USD", "Куда: Ваш счёт BY97 •• 0001"]);
   });
 
   it("покупка валюты: курс — за единицу валюты, а не за рубль", () => {
     const buy = { ...FX, currency: "BYN", details: { ...FX.details, sell_currency: "BYN", sell_amount: "301.00", buy_currency: "USD", buy_amount: "100.00", rate: "3.0100" } } as Document;
-    expect(text(buy, ["key"]).slice(0, 2)).toEqual(["Поступит: 100,00 USD", "Курс банка: 3,0100 BYN за 1 USD"]);
+    expect(text(buy, ["key"]).slice(0, 2)).toEqual(["Поступит: 100,00 USD", "Курс банка: 3,0100 BYN за один USD"]);
   });
 
   it("депозит: ставка, срок и доход", () => {
