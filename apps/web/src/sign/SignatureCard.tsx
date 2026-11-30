@@ -534,7 +534,8 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   /** Под именем бланка: банк, дата, состояние. */
   const headNote = (
     <>
-      {`${formatDate(d.created_at)} · `}
+      {formatDate(d.created_at)}
+      <span data-part="dash">{" · "}</span>
       <span data-part="status">{tAgent(`doc_status.${d.status}.label`)}</span>
     </>
   );
