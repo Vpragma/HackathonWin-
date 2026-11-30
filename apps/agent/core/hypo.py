@@ -33,6 +33,7 @@ CREDIT_RE = re.compile(r"(?<![а-я])(?:кредит\w*|займ\w*|заем\w*|
 MONTHLY_RE = re.compile(r"(?<![а-я])(?:плат[ией]\w*|платеж\w*|выплачива\w*|отдава\w*|погаша\w*)")
 PAY_RE = re.compile(r"(?<![а-я])(?:за|о|у)?плат(?:ить|ил\w*|ю|им)|(?<![а-я])заплачу|(?<![а-я])(?:перев(?:ести|еду|едем)|отправ(?:ить|лю)|перечисл(?:ить|ю)|скинуть|скину)(?![а-я])")
 ORDER_RE = re.compile(r"(?<![а-я])(?:подготовь|оформи|сделай|создай|положи|заплати|переведи|продай|купи|открой)(?:те)?(?![а-я])")
+RUB_TO_FX_RE = re.compile(r"(?<![а-я])(?:рубл|руб(?![а-я])|белк)\w*\s+(?:\S+\s+){0,3}?(?:на|в)\s+(?:доллар|даляр|далар|бакс|евро|еура|валют|usd|eur)")
 FULL_LOAN_RE = re.compile(r"(?<![а-я])(?:погас\w*|закр\w*|досрочн\w*)")
 
 
@@ -48,7 +49,8 @@ async def answer(run: Run, low: str) -> bool:
     """Расчёт по вопросу «а если»: True — операция чтения выбрана кодом. Прямая просьба рядом — обычный путь."""
     fee = intent.fee_question(low)
     offer = bool(OFFER_ASK_RE.search(low)) and bool(DEPOSIT_TALK_RE.search(low))
-    hypo = fee or offer or bool(intent.HYPO_RE.search(low)) or (bool(IF_RE.search(low)) and bool(HOW_MUCH_RE.search(low)))
+    maybe = bool(IF_RE.search(low)) and bool(HOW_MUCH_RE.search(low)) and not intent.HYPO_DO_RE.search(low)
+    hypo = fee or offer or maybe or bool(intent.HYPO_RE.search(low))
     if not hypo or ORDER_RE.search(low) or run.view.attachment is not None or run.resume_call is not None:
         return False
     amounts = list(dict.fromkeys(a for a in intent.user_amounts(run.message) if a > 0))
@@ -118,6 +120,8 @@ async def _args(run: Run, low: str, amount: Decimal | None, *, fee: bool = False
     code = "USD" if DOLLAR_RE.search(low) else "EUR" if EURO_RE.search(low) else None
     if code is not None and (SELL_RE.search(low) or BUY_RE.search(low)):
         side = "buy" if BUY_RE.search(low) and not SELL_RE.search(low) else "sell"
+        if RUB_TO_FX_RE.search(low):
+            side = "buy"  # «поменять рубли на доллары» — человек покупает валюту
         if amount is None and side == "sell" and (ALL_RE.search(low) or re.search(r"(?<![а-я])(?:мои|мае|остаток)", low)):
             amount = await _currency_balance(run, code)
         return ("get_fx_rates", {"currency": code, "amount": f"{amount:.2f}", "side": side}) if amount else None

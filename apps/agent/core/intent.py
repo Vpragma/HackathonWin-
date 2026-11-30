@@ -321,7 +321,9 @@ def denies_payment(text: str) -> bool:
 
 
 # «прошу снять документ № 26110012 с оформления и закрыть его»
-DROP_DOC_RE = re.compile(r"(?<![а-я])(?:снять|снимите|сними|закрыть|закройте|закрой|зняць)\s+(?:\S+\s+){0,2}?(?:документ|черновик|плат[её]ж|поручени|заявк)\w*\s+(?:№|номер|no)\s*\d")
+DROP_DOC_RE = re.compile(
+    r"(?<![а-я])(?:документ|черновик|плат[её]ж|поручени|заявк)\w*\s+(?:№|номер|no)\s*\d+\s+(?:был\w*\s+)?(?:снят|отозван|аннулирован|убран|удален|закрыт)\w*|"
+    r"(?<![а-я])(?:снять|снимите|сними|закрыть|закройте|закрой|зняць)\s+(?:\S+\s+){0,2}?(?:документ|черновик|плат[её]ж|поручени|заявк)\w*\s+(?:№|номер|no)\s*\d")
 
 
 def english_drafts(text: str) -> set[str]:
@@ -401,9 +403,10 @@ def allowed_drafts(text: str, *, verbless: bool = True) -> set[str]:
         # сначала карточка нового получателя (операция 7); её, как и платёж, проверяет антимошенник (docs/15, 5)
         allowed.add("create_counterparty")
         allowed.add("create_payment_draft")
-    if len(text) > STORY_LEN and not english.is_english(text) and allowed - STORY_KEEP:
+    if len(text) > STORY_LEN and not english.is_english(text):
         keep = STORY_KEEP | ({"create_counterparty"} if NEW_IBAN_RE.search(re.sub(r"\s+", "", text).upper()) else set())
-        allowed &= keep | _story_drafts(text)
+        story = _story_drafts(text)
+        allowed = allowed & (keep | story) | (story - FEE_CLOSED)  # деньги из отдельного предложения сами не открываются
     return allowed
 
 
@@ -428,12 +431,36 @@ STORY_OFFER_RE = re.compile(
 )
 
 
+# «знакомые посоветовали бизнес-карту «Всё включено». Мне бы хотелось именно её оформить»
+STORY_IT_RE = re.compile(r"(?<![а-я])(?:ее|его|их|эту|этот|это|такую|такой|такое|именно|гэта|яе|яго)(?![а-я])")
+_PAYROLL = r"(?:зарплат|заработн\w+\s+плат|заробак|заробк|заробатн)\w*"
+STORY_SALARY_RE = re.compile(
+    r"(?<![а-я])(?:выплат|заплат|перечисл|перевед|перевес|выда(?:ть|й)|начисл|отправ|раздай|раскид|выплац|заплац|пералич|перавес|перавядз)\w*[\s,]+(?:\S+\s+){0,3}?" + _PAYROLL
+    + r"|" + _PAYROLL + r"\s+(?:\S+\s+){0,4}?(?:выплат|заплат|перечисл|перевед|перевес|начисл|выплац|заплац)\w*"
+)
+_GET = r"(?:оформ|заказ|завест|откры|выпуст|получ|аформ|замов)\w*"
+STORY_CARD_RE = re.compile(
+    r"(?<![а-я])(?:ее|эту|такую|яе)\s+(?:[^\s.!?]+\s+){0,3}?" + _GET + r"|" + _GET + r"\s+(?:[^\s.!?]+\s+){0,2}?(?:ее|эту|такую|яе)(?![а-я])"
+)
+STORY_NOUN_OPS = frozenset({"create_salary_payment", "create_certificate_request", "schedule_payment"})  # открываются одним словом
+
+
 def _story_drafts(text: str) -> set[str]:
     out: set[str] = set()
+    before = ""
     for sentence in re.split(r"(?<=[.!?…])\s+|\n+", text):
         low = spoken(sentence).strip()
         if low and not STORY_OFFER_RE.search(low) and STORY_ASK_RE.search(low):
-            out |= allowed_drafts(sentence[:STORY_LEN], verbless=False)
+            mine = allowed_drafts(sentence[:STORY_LEN], verbless=False)
+            if before and STORY_IT_RE.search(low):
+                pair = f"{before} {sentence}"[-STORY_LEN:]
+                mine |= allowed_drafts(pair, verbless=False) - STORY_NOUN_OPS
+                if STORY_CARD_RE.search(low) and re.search(r"(?<![а-я])карт(?:а|у|очк)", spoken(before)):
+                    mine.add("order_card")
+            if not STORY_SALARY_RE.search(low):
+                mine.discard("create_salary_payment")
+            out |= mine
+        before = sentence
     return out
 
 
