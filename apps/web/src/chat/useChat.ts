@@ -24,7 +24,7 @@ export interface ChatTurn {
   phase: "streaming" | "recovering" | "done" | "lost" | "failed";
   /** Сколько раз помощник ответил «ещё работаю» при восстановлении. */
   recoverTries: number;
-  failure?: { kind: "send" | "service"; error?: StreamError; /** Почему не ушло — словами сервиса. */ what?: string };
+  failure?: { kind: "send" | "service"; error?: StreamError };
 }
 
 export interface UseChatOptions {
@@ -169,11 +169,12 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
       if ((!message && !optionId && !file) || busyRef.current) return;
       busyRef.current = true;
       setBusy(true);
+      // «Повторить» после неудачи: та же реплика встаёт на место не ушедшей, а не второй раз
+      setTurns((all) => all.filter((x) => !(x.failure?.kind === "send" && x.text === message && x.optionId === optionId)));
       const key = `t${++localSeq}`;
       const shown = file ? { name: file.name, size: file.size, type: file.type } : undefined;
       const turn: ChatTurn = { key, text: message, file: shown, optionId, askedAt: new Date().toISOString(), plan: [], steps: [], phase: "streaming", recoverTries: 0 };
-      // «Повторить» после неудачи: та же реплика встаёт на место не ушедшей, а не второй раз
-      setTurns((all) => [...all.filter((x) => !(x.failure?.kind === "send" && x.text === message && x.optionId === optionId)), turn]);
+      setTurns((all) => [...all, turn]);
 
       let traceId: string | undefined;
       let answered = false;
@@ -210,10 +211,7 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
         if (!handleError(err)) {
           // Реплика могла дойти: если знаем её след — узнаём итог, а не отправляем заново.
           if (traceId) await recover(key, traceId);
-          else {
-            const what = err instanceof ApiError && err.status === 429 && err.message ? err.message : undefined;
-            update(key, (t) => ({ ...t, phase: "failed", failure: { kind: "send", what } }));
-          }
+          else update(key, (t) => ({ ...t, phase: "failed", failure: { kind: "send" } }));
         }
       } finally {
         busyRef.current = false;

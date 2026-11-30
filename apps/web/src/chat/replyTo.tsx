@@ -1,3 +1,4 @@
+import { createContext, useContext } from "react";
 import { BankText } from "../components/BankText";
 import { Icon } from "../components/Icon";
 import type { Option } from "../contracts/agent_response";
@@ -38,6 +39,21 @@ export function usedButtons(turns: ChatTurn[], at: number): ReadonlySet<string> 
     }
   }
   return used;
+}
+
+const Used = createContext<ReadonlySet<string>>(new Set());
+
+/** Уже нажатые кнопки под ошибкой этой реплики. */
+export const UsedButtons = Used.Provider;
+
+/** Кнопка «что можно сделать» под ошибкой. */
+export function NextButton({ option, disabled, onChoose }: { option: Option; disabled: boolean; onChoose: (o: Option) => void }) {
+  const used = useContext(Used).has(option.id);
+  return (
+    <button type="button" className="option-button" disabled={disabled || used} onClick={() => onChoose(option)}>
+      <BankText className="option-button__label" value={option.label} />
+    </button>
+  );
 }
 
 export function ReplyHint({ reply, onClear }: { reply: ReplyTo; onClear: () => void }) {

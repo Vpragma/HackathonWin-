@@ -6,7 +6,7 @@ import { AttachButton, AttachmentChip, useAttachment } from "./Attachment";
 import { t, tList } from "../texts";
 import { useSession } from "../session/SessionProvider";
 import { HandoffFeed, useHandoff } from "./Feedback";
-import { ReplyHint, replyTo, usedButtons, type ReplyTo } from "./replyTo";
+import { ReplyHint, replyTo, usedButtons, UsedButtons, type ReplyTo } from "./replyTo";
 import { TurnView } from "./TurnView";
 import type { ChatTurn } from "./useChat";
 
@@ -100,13 +100,17 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
     }
     setTooLong(false);
     setText("");
-    setReply(null);
     attach.clear();
+    setReply(null);
+    if (reply?.optionId && !human.active) {
+      void send(message, reply.optionId, file);
+      return;
+    }
     if (human.active && !file) {
       void human.say(message).catch(() => setText(message));
       return;
     }
-    void send(message, reply?.optionId, file);
+    void send(message, undefined, file);
   }
 
   const prefill = useCallback((value: string) => {
@@ -245,12 +249,11 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
             </div>
           ) : (
             turns.map((turn, i) => (
+              <UsedButtons key={turn.key} value={usedButtons(turns, i)}>
               <TurnView
-                key={turn.key}
                 turn={turn}
                 busy={busy}
                 past={i < last}
-                used={usedButtons(turns, i)}
                 withReplies={i === last && !disabled && human.state.status === "none"}
                 onChoose={choose}
                 onAsk={(value) => void send(value)}
@@ -259,6 +262,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
                 onRetry={(failed) => void send(failed.text, failed.optionId)}
                 onCallHuman={human.state.status === "none" || human.state.status === "closed" ? human.call : undefined}
               />
+              </UsedButtons>
             ))
           )}
           {empty ? null : <HandoffFeed chat={human} />}

@@ -5,6 +5,7 @@ import { humanFormula } from "../format/formula";
 import { NBSP } from "../format/money";
 import { t, tAgent } from "../texts";
 import { Art, type ArtName } from "../v4/Art";
+import { NextButton } from "./replyTo";
 
 const withUnit = (fact: Fact) => `${fact.value}${fact.unit ? `${NBSP}${fact.unit}` : ""}`;
 
@@ -130,7 +131,7 @@ const ERROR_ART: Record<string, ArtName> = {
 };
 
 /** Разбор ошибки по четырём пунктам: что, почему, что уже сделано, что можно сделать. Код человеку не показываем. */
-export function ErrorBlock({ answer, disabled, used, onChoose }: { answer: AgentResponse; disabled: boolean; used?: ReadonlySet<string>; onChoose: (o: Option) => void }) {
+export function ErrorBlock({ answer, disabled, onChoose }: { answer: AgentResponse; disabled: boolean; onChoose: (o: Option) => void }) {
   const e = answer.error;
   if (!e) return null;
   const warn = ["BANK_UNAVAILABLE", "STATUS_UNKNOWN", "LLM_UNAVAILABLE", "LLM_BUDGET_EXCEEDED", "STEP_LIMIT", "TIMEOUT"].includes(e.code);
@@ -168,9 +169,7 @@ export function ErrorBlock({ answer, disabled, used, onChoose }: { answer: Agent
             <ul className="clarification__options">
               {e.next.map((o) => (
                 <li key={o.id}>
-                  <button type="button" className="option-button" disabled={disabled || used?.has(o.id)} onClick={() => onChoose(o)}>
-                    <BankText className="option-button__label" value={o.label} />
-                  </button>
+                  <NextButton option={o} disabled={disabled} onChoose={onChoose} />
                 </li>
               ))}
             </ul>
