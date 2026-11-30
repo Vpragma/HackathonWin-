@@ -763,3 +763,18 @@ def test_service_word_does_not_hide_the_name(stand: Stand, operation: str, ask: 
     reply = stand.say("a", ask)
     stand.spy.script = []
     assert "Кому платим" not in reply.text and "Не нашёл" not in reply.text, reply.text
+
+
+@pytest.mark.parametrize(("text", "name"), [
+    (f"добрый день нужно добавить получателя в справочник ооо ромашка плюс унп 193006630 счет {IBAN.lower()}", "ООО «Ромашка плюс»"),
+    (f"dobryy den. nuzhno dobavit novogo poluchatelya v spravochnik: ooo romashka unp 193006630, schet {IBAN.lower()}", "ООО «Ромашка»"),
+])  # fmt: skip
+def test_name_said_by_voice_or_in_latin_is_written_properly(stand: Stand, text: str, name: str) -> None:
+    reply = stand.say("b", text)
+    assert reply.kind == "confirmation_required" and reply.doc["details"]["name"] == name, (reply.text, reply.doc)
+    assert reply.doc["details"]["iban"] == IBAN and reply.doc["details"]["unp"] == "193006630"
+
+
+def test_overdraft_needed_where_it_is_by_request(shared: Stand) -> None:
+    reply = shared.say("a", "здравствуйте мне нужен овердрафт к расчётному счёту для ип хотел бы узнать можно ли его подключить и как")
+    assert "вердрафт" in reply.text and "14,5" in reply.text and reply.doc is None, reply.text

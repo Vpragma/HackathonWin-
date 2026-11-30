@@ -154,6 +154,18 @@ NUMBER_WORD_RE = re.compile(
 FORM_NAME_RE = re.compile(
     r"(?<![А-Яа-яЁёA-Za-z])(?P<name>(?:ООО|ОАО|ЗАО|ОДО|ЧУП|ЧТУП|ЧУО|УП|ИП)\s+(?:[«\"„][^»\"“]{2,80}[»\"“]|[А-ЯЁ][\w-]+(?:\s+[А-ЯЁ][\w-]+){0,2}))"
 )
+# голосом и строчными: «ооо ромашка плюс унп 193… счет by66…»
+LOOSE_NAME_RE = re.compile(r"(?i)(?<![а-яёa-z])(?P<form>ооо|оао|зао|одо|чуп|чтуп|чуо|уп|ип)\s+(?P<name>[а-яё][а-яё\s-]{1,60}?)(?=[\s,;:.—-]*(?:унп|упн|сч[её]т|р/с|рахун|iban|by\d{2}|бик|$))")
+
+
+def _written(m: re.Match[str]) -> str:
+    """«ооо ромашка плюс» — «ООО «Ромашка плюс»», «ип иванов иван» — «ИП Иванов Иван»: как пишут в реквизитах."""
+    form, words = m.group("form").upper(), re.sub(r"\s+", " ", m.group("name")).strip()
+    if form == "ИП":
+        return f"{form} {' '.join(w[:1].upper() + w[1:] for w in words.split())}"
+    return f"{form} «{words[:1].upper() + words[1:]}»"
+
+
 FIND_RE = re.compile(r"^(?:найди|найти|поищи|поиск|есть\s+ли|покажи)\s+(?:мне\s+|у\s+меня\s+|в\s+справочнике\s+|среди\s+\S+\s+){0,3}(?:(?:у\s+меня\s+)?(?:контрагент\w*|получател\w*|поставщик\w*|фирм\w*|компани\w*)\s+)?(?P<who>.{3,60}?)[\s?.!]*$")
 NAME_RE = re.compile(r"(?i)(?:контрагент\w*|получател\w*|поставщик\w*|пастаушчык\w*|атрымальник\w*)[\s:—-]+(?P<name>.+?)(?=[\s,;:—-]*(?:унп|упн|сч[её]т|р/с|рахун|iban|by\d{2}|бик|$))")
 HUGE_PURPOSE_RE = re.compile(r"(?<!\d)(\d[\d\s]{2,12})\s*(?:раз|букв|символ|знак)")
@@ -655,9 +667,10 @@ async def _accounts(orch: Orchestrator, run: Run, low: str) -> bool:
     if new and account and not wrong and not re.search(r"(?<![а-я])(?:перевед|перевест|оплати|оплатит|заплат|скин(?:ь|ут)|отправ(?:ь|ит))", low):
         # реквизиты продиктованы целиком: карточку нового контрагента готовит операция, проверяет банк, подписывает человек
         formed = FORM_NAME_RE.search(text)
+        loose = None if formed else LOOSE_NAME_RE.search(text)
         name = formed or NAME_RE.search(text)
         unp = re.search(r"(?<!\d)\d{9}(?!\d)", text.replace(m.group(1), " "))  # type: ignore[union-attr]
-        args = {"iban": account, "name": formed.group("name") if formed else (name.group("name") if name else "").strip(" ,.«»\"") or None, "unp": unp.group(0) if unp else None}
+        args = {"iban": account, "name": formed.group("name") if formed else _written(loose) if loose else (name.group("name") if name else "").strip(" ,.«»\"") or None, "unp": unp.group(0) if unp else None}
         run.allowed_drafts = {"create_counterparty"}
         run.resume_call = ToolCall(id=f"code_{run.turn}", name="create_counterparty", arguments={k: v for k, v in args.items() if v})
         return False
