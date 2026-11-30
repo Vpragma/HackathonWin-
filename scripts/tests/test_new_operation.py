@@ -268,6 +268,7 @@ async def test_people_reach_the_model_and_the_journal_only_as_labels(
     import httpx
     from fastapi.testclient import TestClient
 
+    from apps.agent.core import intent
     from apps.agent.gateway.journaled import JournaledGateway
     from apps.agent.gateway.money import BankAGatewayMoney
     from apps.agent.obs.journal import Journal, TraceLog
@@ -309,7 +310,8 @@ async def test_people_reach_the_model_and_the_journal_only_as_labels(
     if staff.reads == "list_employees":
         assert staff.private["name"] == "person" and "ЛИЦО_1" in sent
     elif staff.reads == "list_templates":
-        assert staff.hidden_names and "КОНТРАГЕНТ_1" in written
+        # названия, которые человек придумал сам, журнал закрывает целиком: имя в них справочник может и не знать
+        assert staff.hidden_names and intent.NAME_MARK in written
         assert set(result.data_for_model["rows"][0]) == {"amount"}  # свободного текста у модели нет
     else:
         assert "КОНТРАГЕНТ_1" in sent and "КОНТРАГЕНТ_1" in written
