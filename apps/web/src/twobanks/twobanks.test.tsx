@@ -101,6 +101,37 @@ describe("экран «Два банка»", () => {
     expect(screen.getByText(/изменено на 3 строки/)).toBeInTheDocument();
   });
 
+  it("отчёт и возможности не пришли с первого раза — приходят после ответа, без перезагрузки страницы", async () => {
+    const client = createMockTwoBanks();
+    const { report, capabilities } = client;
+    let [reports, caps] = [0, 0];
+    client.report = (s) => (++reports === 1 ? Promise.reject(new ApiError(502, null, "")) : report(s));
+    client.capabilities = (s) => (++caps <= 2 ? Promise.reject(new ApiError(502, null, "")) : capabilities(s));
+    const user = userEvent.setup();
+    show(client);
+    await user.click(screen.getByRole("button", { name: RENT }));
+    expect(await screen.findByText(/412 строк в 3 файлах/, undefined, { timeout: 5000 })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: t("twobanks.tabs.diff") }));
+    expect(await screen.findByRole("row", { name: /Депозиты есть нет/ }, { timeout: 5000 })).toBeInTheDocument();
+    expect(reports).toBe(2);
+    expect(caps).toBe(4);
+  });
+
+  it("таблице отличий не хватает банка — так и сказано, «Повторить» спрашивает снова", async () => {
+    const client = createMockTwoBanks();
+    const { capabilities } = client;
+    let silent = true;
+    client.capabilities = (s) => (silent && s.bank === "b" ? Promise.reject(new ApiError(502, null, "")) : capabilities(s));
+    const user = userEvent.setup();
+    show(client);
+    await user.click(screen.getByRole("tab", { name: t("twobanks.tabs.diff") }));
+    expect(await screen.findByRole("alert", undefined, { timeout: 5000 })).toHaveTextContent(t("twobanks.errors.silent"));
+    silent = false;
+    await user.click(screen.getByRole("button", { name: t("actions.retry") }));
+    expect(await screen.findByRole("row", { name: /Депозиты есть нет/ }, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("фраза и таблица отличий сразу — вход в каждый банк всё равно один", async () => {
     const client = createMockTwoBanks();
     const enter = vi.spyOn(client, "enter");
@@ -201,8 +232,11 @@ describe("клиент экрана «Два банка»", () => {
     expect(await client.mode()).toBe("home");
     vi.stubGlobal("fetch", vi.fn(async () => new Response("<!doctype html>", { status: 200, headers: { "Content-Type": "text/html" } })));
     expect(await client.mode()).toBe("home");
+    // связи нет или сервер ещё поднимается — режим не угадываем: иначе на сайте по ссылке экран пошёл бы за демо-входом
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("нет связи"))));
-    expect(await client.mode()).toBe("home");
+    await expect(client.mode()).rejects.toMatchObject({ status: 0 });
+    vi.stubGlobal("fetch", vi.fn(async () => json({}, 502)));
+    await expect(client.mode()).rejects.toMatchObject({ status: 502 });
   });
 
   it("дома — демо-вход в оба банка, на сайте — гость в каждом; остаётся только пропуск чтения", async () => {

@@ -67,14 +67,17 @@ async function failure(res: Response): Promise<ApiError> {
 export function createHttpTwoBanks(): TwoBanksClient {
   return {
     async mode() {
+      let res: Response;
       try {
-        const res = await fetch(CONFIG_URL, { credentials: "same-origin" });
-        // сервер разработки такого адреса не знает и отдаёт страницу — это «дома»
-        if (!res.ok || !(res.headers.get("Content-Type") ?? "").includes("json")) return "home";
-        return ((await res.json()) as { public?: unknown }).public === true ? "public" : "home";
+        res = await fetch(CONFIG_URL, { credentials: "same-origin" });
       } catch {
-        return "home";
+        throw new ApiError(0, null, "network"); // не узнали — не угадываем: следующая фраза спросит снова
       }
+      if (res.status >= 500) throw new ApiError(res.status, null, "config");
+      // сервер разработки такого адреса не знает и отдаёт страницу — это «дома»
+      if (!res.ok || !(res.headers.get("Content-Type") ?? "").includes("json")) return "home";
+      const data = (await res.json().catch(() => null)) as { public?: unknown } | null;
+      return data?.public === true ? "public" : "home";
     },
 
     async enter(bank, mode) {

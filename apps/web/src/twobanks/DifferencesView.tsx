@@ -13,18 +13,21 @@ const LEFT: ReadonlySet<GroupKey> = new Set<GroupKey>(["format", "fees"]);
 
 export function Differences({ groups, report, failed, onRetry }: { groups: DifferenceGroup[]; report: BanksReport | null; failed: boolean; onRetry: () => void }) {
   const [open, setOpen] = useState<readonly GroupKey[]>([]);
+  const notice = failed ? (
+    <div className="notice notice--danger" role="alert">
+      <p>{t("twobanks.errors.silent")}</p>
+      <button type="button" className="button button--secondary" onClick={onRetry}>
+        {t("actions.retry")}
+      </button>
+    </div>
+  ) : null;
   if (!groups.length) {
-    return failed ? (
-      <div className="notice notice--danger" role="alert">
-        <p>{t("twobanks.errors.silent")}</p>
-        <button type="button" className="button button--secondary" onClick={onRetry}>
-          {t("actions.retry")}
-        </button>
-      </div>
-    ) : (
-      <p className="tb-empty" role="status">
-        {t("twobanks.diff.loading")}
-      </p>
+    return (
+      notice ?? (
+        <p className="tb-empty" role="status">
+          {t("twobanks.diff.loading")}
+        </p>
+      )
     );
   }
   const table = (g: DifferenceGroup) => {
@@ -66,36 +69,39 @@ export function Differences({ groups, report, failed, onRetry }: { groups: Diffe
     );
   };
   return (
-    <div className="tb-diff">
-      <div>
-        {groups.filter((g) => LEFT.has(g.key)).map(table)}
-        {report?.adapter.items.length ? (
-          <section className="tb-group" data-group="files" aria-labelledby="tb-group-files">
-            <table className="tb-table">
-              <thead>
-                <tr>
-                  <th scope="col" id="tb-group-files" className="tb-table__group">
-                    {t("twobanks.diff.files")}
-                  </th>
-                  <th scope="col">{t("twobanks.diff.lines")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.adapter.items.map((x) => (
-                  <tr key={x.path}>
-                    <th scope="row" data-code="true">
-                      {x.path}
+    <>
+      {notice}
+      <div className="tb-diff">
+        <div>
+          {groups.filter((g) => LEFT.has(g.key)).map(table)}
+          {report?.adapter.items.length ? (
+            <section className="tb-group" data-group="files" aria-labelledby="tb-group-files">
+              <table className="tb-table">
+                <thead>
+                  <tr>
+                    <th scope="col" id="tb-group-files" className="tb-table__group">
+                      {t("twobanks.diff.files")}
                     </th>
-                    <td className="num">{x.lines}</td>
+                    <th scope="col">{t("twobanks.diff.lines")}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-        ) : null}
+                </thead>
+                <tbody>
+                  {report.adapter.items.map((x) => (
+                    <tr key={x.path}>
+                      <th scope="row" data-code="true">
+                        {x.path}
+                      </th>
+                      <td className="num">{x.lines}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          ) : null}
+        </div>
+        <div>{groups.filter((g) => !LEFT.has(g.key)).map(table)}</div>
       </div>
-      <div>{groups.filter((g) => !LEFT.has(g.key)).map(table)}</div>
-    </div>
+    </>
   );
 }
 

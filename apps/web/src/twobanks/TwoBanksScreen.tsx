@@ -24,7 +24,7 @@ type View = "answers" | "diff";
  */
 export default function TwoBanksScreen({ client }: { client?: TwoBanksClient }) {
   const own = useMemo(() => client ?? (config.apiMode === "mock" ? createMockTwoBanks() : createHttpTwoBanks()), [client]);
-  const { sides, state, caps, report, asked, busy, ask, open } = useTwoBanks(own);
+  const { sides, state, caps, report, lost, asked, busy, ask, open } = useTwoBanks(own);
   const phrases = tList("twobanks.phrases");
   const [text, setText] = useState(phrases[0] ?? "");
   const [view, setView] = useState<View>("answers");
@@ -49,7 +49,7 @@ export default function TwoBanksScreen({ client }: { client?: TwoBanksClient }) 
 
   function show(next: View) {
     setView(next);
-    if (next === "diff" && !groups.length) void open();
+    if (next === "diff" && !(caps.a && caps.b)) void open();
   }
 
   return (
@@ -111,7 +111,7 @@ export default function TwoBanksScreen({ client }: { client?: TwoBanksClient }) 
           </div>
         ) : (
           <div className="tb-panel" role="tabpanel" id="tb-panel-diff" aria-labelledby="tb-tab-diff">
-            <Differences groups={groups} report={report} failed={BANKS.some((id) => state[id].phase === "error")} onRetry={() => void open()} />
+            <Differences groups={groups} report={report} failed={lost} onRetry={() => void open()} />
           </div>
         )}
       </main>

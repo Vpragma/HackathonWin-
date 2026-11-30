@@ -42,28 +42,41 @@ export function useTwoBanks(client: TwoBanksClient) {
   const [report, setReport] = useState<BanksReport | null>(null);
   const [asked, setAsked] = useState("");
   const [busy, setBusy] = useState(false);
+  const [lost, setLost] = useState(false);
   const inside = useRef<ByBank<Side | null>>(each(null));
   const entering = useRef<ByBank<Promise<Side> | null>>(each(null));
   const drafts = useRef<ByBank<string | null>>(each(null));
   const mode = useRef<Mode | null>(null);
   const running = useRef(false);
   const alive = useRef(true);
-  const reported = useRef(false);
+  const jobs = useRef(new Map<string, Promise<boolean>>());
 
   const put = useCallback((bank: BankId, value: SideState) => {
     if (alive.current) setState((prev) => ({ ...prev, [bank]: value }));
   }, []);
 
-  /** Числа для строки итога: любому из двух входов помощник отвечает одно и то же, спрашиваем один раз. */
-  const loadReport = useCallback(
-    async (side: Side) => {
-      if (reported.current) return;
-      reported.current = true;
-      const value = await client.report(side).catch(() => null);
-      if (!value) reported.current = false;
-      else if (alive.current) setReport(value);
+  /** Пришедшее не спрашивается снова; не пришло (служба ещё поднимается) — спросим при следующем случае. */
+  const once = useCallback(<T,>(key: string, load: () => Promise<T | null>, keep: (value: T) => void): Promise<boolean> => {
+    const known = jobs.current.get(key);
+    if (known) return known;
+    const job = load()
+      .catch(() => null)
+      .then((value) => {
+        if (value === null) jobs.current.delete(key);
+        else if (alive.current) keep(value);
+        return value !== null;
+      });
+    jobs.current.set(key, job);
+    return job;
+  }, []);
+
+  /** Отчёт помощника (строка итога, один на оба входа) и возможности банка (таблица отличий); ответ — пришли ли они. */
+  const complete = useCallback(
+    (side: Side): Promise<boolean> => {
+      void once("report", () => client.report(side), setReport);
+      return once(side.bank, () => client.capabilities(side), (value) => setCaps((prev) => ({ ...prev, [side.bank]: value })));
     },
-    [client],
+    [client, once],
   );
 
   const login = useCallback(
@@ -76,14 +89,10 @@ export function useTwoBanks(client: TwoBanksClient) {
       }
       inside.current[bank] = side;
       setSides((prev) => ({ ...prev, [bank]: side }));
-      void loadReport(side);
-      client.capabilities(side).then(
-        (value) => alive.current && setCaps((prev) => ({ ...prev, [bank]: value })),
-        () => undefined, // без возможностей нет только таблицы отличий
-      );
+      void complete(side);
       return side;
     },
-    [client, loadReport],
+    [client, complete],
   );
 
   /** Вход в банк, если ещё не вошли; фраза и таблица отличий вместе — всё равно один вход. */
@@ -131,11 +140,12 @@ export function useTwoBanks(client: TwoBanksClient) {
           client.wire(side, answer.trace_id).catch(() => null),
         ]);
         put(bank, { phase: "done", answer, doc, wire });
+        void complete(side);
       } catch (err) {
         failed(bank, err);
       }
     },
-    [client, enter, failed, put, tidy],
+    [client, complete, enter, failed, put, tidy],
   );
 
   /** Одна и та же фраза — в оба банка сразу. */
@@ -155,8 +165,17 @@ export function useTwoBanks(client: TwoBanksClient) {
 
   /** Только войти: для таблицы отличий фраза не нужна. */
   const open = useCallback(async () => {
-    await Promise.all(BANKS.map((bank) => enter(bank).catch((err: unknown) => failed(bank, err))));
-  }, [enter, failed]);
+    setLost(false);
+    const got = await Promise.all(
+      BANKS.map((bank) =>
+        enter(bank).then(complete, (err: unknown) => {
+          failed(bank, err);
+          return false;
+        }),
+      ),
+    );
+    if (alive.current) setLost(got.includes(false));
+  }, [complete, enter, failed]);
 
   useEffect(() => {
     alive.current = true;
@@ -178,5 +197,5 @@ export function useTwoBanks(client: TwoBanksClient) {
     };
   }, [client]);
 
-  return { sides, state, caps, report, asked, busy, ask, open };
+  return { sides, state, caps, report, lost, asked, busy, ask, open };
 }
