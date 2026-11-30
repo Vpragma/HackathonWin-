@@ -39,6 +39,7 @@ from apps.common.bank import (
     DocStatus,
     PaymentDraftInput,
 )
+from apps.common.bank_caps import CAPS_READ_METHODS, BankGatewayCaps
 from apps.common.bank_money import MONEY_READ_METHODS, BankGatewayMoney
 from apps.common.bank_wave2 import WAVE2_READ_METHODS, BankGatewayWave2
 from apps.common.clock import MINSK
@@ -46,7 +47,8 @@ from apps.common.operations import FORBIDDEN_NAME_PARTS
 
 E = BankErrorCode
 Z = Decimal("0.00")
-ALL_METHODS = (READ_METHODS | DRAFT_METHODS | WAVE2_READ_METHODS | MONEY_READ_METHODS) - SIGN_METHODS
+OPTIONAL_READS = WAVE2_READ_METHODS | MONEY_READ_METHODS | CAPS_READ_METHODS
+ALL_METHODS = (READ_METHODS | DRAFT_METHODS | OPTIONAL_READS) - SIGN_METHODS
 API, FALLBACK, ABSENT = "банк", "замена", "нет в API"
 CLOSED = (E.NOT_FOUND, E.ACCESS_DENIED)
 ODD_IDS = ("../accounts", "x/sign?", "x?y=1", "x#y", "x y", "..", "%2e%2e")
@@ -292,6 +294,7 @@ class AdapterContract:
             (BankGateway, READ_METHODS | DRAFT_METHODS),
             (BankGatewayWave2, WAVE2_READ_METHODS),
             (BankGatewayMoney, MONEY_READ_METHODS),
+            (BankGatewayCaps, CAPS_READ_METHODS),
         ):
             for name in names:
                 have = inspect.signature(getattr(gw, name)).parameters
@@ -612,6 +615,25 @@ class AdapterContract:
         after = await gw.get_balance(seed.account.id)
         assert (after.balance, after.available) == (before.balance, before.available)
         assert (await gw.get_document(doc.id)).status is doc.status
+
+    @pytest.mark.contract
+    async def test_field_the_bank_requires_is_sent_and_never_made_up(self, case: AdapterCase) -> None:
+        """Банк требует от платежа своё поле (код назначения): переходник его доносит, а сам за человека не
+        подставляет — без поля банк отказывает, и черновика не появляется."""
+        case.need_state()
+        case.need("get_capabilities", "create_payment_draft", "search_counterparties", "list_documents")
+        seed, gw = await seed_of(case), case.gateway()
+        if not seed.extra:
+            pytest.skip("банк не требует от платежа ничего сверх обычного")
+        for name, value in seed.extra.items():
+            bare = payment(seed, "14.00", "Оплата 14").model_copy(update={name: None})
+            with pytest.raises(BankError) as err:
+                await gw.create_payment_draft(bare, idempotency_key=f"kit-required-{name}")
+            assert err.value.code is E.INVALID_REQUISITES and err.value.field == name
+            if case.how("list_documents") == API:
+                assert await gw.list_documents(idempotency_key=f"kit-required-{name}") == []
+            doc = await gw.create_payment_draft(payment(seed, "14.00"), idempotency_key=f"kit-given-{name}")
+            assert doc.fields is not None and getattr(doc.fields, name) == value
 
     @pytest.mark.contract
     @pytest.mark.parametrize("amount", ["0.01", "0.10", "1234.56", "999.90"])

@@ -106,10 +106,13 @@ def test_archive_has_all_to_run_and_nothing_extra(tmp_path, capsys):
     assert not any(pack.forbidden(n) or pack.heavy(n) for n in names)
     assert b"py scripts\\setup.py" in run and b"\r\n" in run
     assert pack.leaks(out) == []
-    assert pack.verify(out, web=False, tests=False), capsys.readouterr().out
+    clean = tmp_path / "clean"
+    clean.mkdir()
+    assert pack.verify(out, web=False, tests=False, where=clean), capsys.readouterr().out
     shown = capsys.readouterr().out
     assert "[ OK ] состав" in shown and "[ OK ] секреты" in shown and "[FAIL]" not in shown
-    assert [p.name for p in pack.hw.cache_dir("release").glob("check-*")] == [], "распакованная папка убрана за собой"
+    assert "[ OK ] запуск из этой папки — банки, реестры, помощник и интерфейс отвечают" in shown
+    assert list(clean.iterdir()) == [], "распакованная папка убрана за собой"
 
 
 @needs_git
@@ -135,6 +138,22 @@ def test_core_tests_pass_from_the_unpacked_folder(tmp_path, capsys):
     assert pack.main(["--no-web", "--out", str(out)]) == 0
     assert pack.verify(out, web=False), capsys.readouterr().out
     assert "[ OK ] тесты ядра из распакованной папки" in capsys.readouterr().out
+
+
+@needs_git
+@pytest.mark.timeout(180)
+def test_archive_that_does_not_start_is_refused(tmp_path, capsys):
+    """Проверка распаковкой ловит и то, чего не видно по списку файлов: сервис не поднимается."""
+    out = tmp_path / "release.zip"
+    assert pack.main(["--no-web", "--out", str(out)]) == 0
+    broken = tmp_path / "broken.zip"
+    with zipfile.ZipFile(out) as src, zipfile.ZipFile(broken, "w") as dst:
+        for info in src.infolist():
+            text = src.read(info)
+            dst.writestr(info, b"raise SystemExit('broken')\n" if info.filename == "apps/registry/app.py" else text)
+    capsys.readouterr()
+    assert not pack.verify(broken, web=False, tests=False)
+    assert "[FAIL] запуск из этой папки" in capsys.readouterr().out
 
 
 def test_verify_reports_a_broken_archive(tmp_path, capsys):

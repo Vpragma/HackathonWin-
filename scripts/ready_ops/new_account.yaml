@@ -1,0 +1,14 @@
+# Заявление на открытие ещё одного счёта.
+name: request_new_account
+title: Открыть счёт
+class: DRAFT
+section: accounts
+document: other
+requirement: Клиент готовит заявление на открытие ещё одного счёта в нужной валюте.
+field:
+  - "currency:choice(BYN|USD|EUR):Валюта счёта:В какой валюте открыть счёт?"
+phrase:
+  - "Хочу открыть новый счёт в USD"
+  - "Нужен новый счёт в EUR"
+  - "Патрэбен новы рахунак у USD"
+words: 'нов\w+ (счет|рахун)'
