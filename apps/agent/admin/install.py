@@ -48,15 +48,15 @@ class Admin:
     # --- имена для пульта: в журнале только метки ----------------------------------------------------------------
     def names(self) -> dict[str, dict[str, str]]:
         out = {i.user_label: {"client_id": i.client_id, "name": i.client_name} for i in self.agent.identities.values()}
-        gone = {user: {"client_id": "", "name": name} for user, name in self.service.state.guests().items()}
-        return {**gone, **self._known, **out}  # удалённый гость остаётся в журнале под своим именем «Гость 12»
+        # удалённый гость остаётся в журнале под своим именем «Гость 12»
+        return {**{user: {"client_id": "", "name": name} for user, name in self._seen.items()}, **self._known, **out}
 
     _known: dict[str, dict[str, str]] = None  # type: ignore[assignment]
-    _seen: set[str] = None  # type: ignore[assignment]
+    _seen: dict[str, str] = None  # type: ignore[assignment]  # гости, которые писали: метка → имя
 
     def __post_init__(self) -> None:
         self._known = {}
-        self._seen = set()
+        self._seen = self.service.state.guests()
         self.guests = GuestTalks(self.stats, self.service.state, self.full_answer)
 
     async def clients(self, used: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
@@ -70,7 +70,7 @@ class Admin:
         telegram = getattr(self.app.state, "telegram", None)
         if telegram is not None:
             links = telegram.links.by_client()
-        out, guests = [], self.service.state.guests()
+        out, guests = [], self._seen
         for user, who in self.names().items():
             stat = used.get(user, {"turns": 0, "conversations": 0, "last_at": None})
             out.append({
@@ -85,8 +85,12 @@ class Admin:
     def saw(self, ident: Identity) -> None:
         """Клиент пишет помощнику. Гостя запоминаем: банк удалит его через сутки, а разговоры нужны для тренировки."""
         if ident.user_label not in self._seen and is_guest(ident.client_id):
-            self._seen.add(ident.user_label)
+            self._seen[ident.user_label] = ident.client_name
             self.service.state.saw_guest(ident.user_label, ident.client_name, self.service.clock.now().isoformat())
+
+    def known_guests(self) -> dict[str, str]:
+        """Гости сайта, которые писали помощнику: метка → имя."""
+        return dict(self._seen)
 
     def full_answer(self, trace_id: str) -> str:
         """Ответ целиком, с метками вместо имён, пока ход в памяти сервиса."""

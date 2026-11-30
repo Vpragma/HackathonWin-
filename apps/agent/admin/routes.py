@@ -367,7 +367,7 @@ async def ratings(
     _sees(request, authorization, "ratings")
     admin = request.app.state.admin
     svc = admin.service
-    names, known = admin.names(), svc.state.guests()
+    names, known = admin.names(), admin.known_guests()
     everything = [r for r in svc.state.ratings(limit=2000) if not guests or r["user"] in known]
     rows = [r for r in everything if value not in ("good", "bad") or r["value"] == value][:200]
     good = sum(r["value"] == "good" for r in everything)
