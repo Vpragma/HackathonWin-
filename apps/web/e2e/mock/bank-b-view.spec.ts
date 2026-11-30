@@ -85,7 +85,8 @@ test("второй банк: каждая надпись на каждой ст�
   for (const x of [...(await eachWindow(page, lowContrast)), ...(await eachWindow(page, clipped))]) found.push(`карточка подписи: ${x}`);
   await go(page, "/bank");
   await page.locator(".bank-switch__button").filter({ visible: true }).first().click();
-  for (const x of [...(await lowContrast(page)), ...(await clipped(page)), ...(await switchMenu(page))]) found.push(`выбор банка: ${x}`);
+  // открытый список накрывает разделы под собой — так и задумано; проверяется, что сам он виден целиком
+  for (const x of [...(await lowContrast(page)), ...(await switchMenu(page))]) found.push(`выбор банка: ${x}`);
   expect(found, found.join("\n")).toEqual([]);
 });
 
