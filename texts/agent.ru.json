@@ -700,6 +700,7 @@
     "numbered": "№ {doc_number}: {text}",
     "together": "Вместе спишется {total}. {rest}"
   },
+  "card_same": "Такая заявка уже ждёт подписи — № {doc_number}: показываю её, вторую не создавал.",
   "repeat_short": {
     "_about": "Строка ответа о том, что похоже на двойную оплату (apps/agent/tools/repeats.py); полный текст — в проверках карточки.",
     "period": "За {period} вы этому получателю уже заплатили {date}: {amount}.",
