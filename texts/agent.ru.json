@@ -91,7 +91,9 @@
       "plan": "Статус документа",
       "brief": "Посмотрел документ № {doc_number}: статус «{status}».",
       "brief_rejected": "Посмотрел документ № {doc_number}: банк его отклонил — {reason}.",
-      "summary": "Платёж № {doc_number}: {status}."
+      "summary": "Платёж № {doc_number}: {status}.",
+      "certificate_ready": "Файл готов: скачайте его кнопкой ниже.",
+      "certificate_label": "Скачать справку (PDF)"
     },
     "cancel_document": {
       "title": "Отмена неподписанного документа",
@@ -3221,7 +3223,18 @@
   "file_formats": {
     "xlsx": "Excel (xlsx)"
   },
+  "certificate_periods": {
+    "question": "За какой период нужна справка об оборотах?",
+    "why": "Период войдёт в справку и в документ, который вы подпишете: сам я его не выбираю.",
+    "months_3": "Три месяца",
+    "months_6": "Полгода",
+    "this_year": "С начала года",
+    "months_12": "Год"
+  },
   "statement_file": {
+    "ready": "Выписка с {date_from} по {date_to} готова, операций: {count}. Скачайте файл кнопкой ниже.",
+    "download_xlsx": "Скачать выписку (Excel)",
+    "download_pdf": "Скачать PDF",
     "title": "Выписка по счёту {iban}",
     "client": "Клиент: {client}, УНП {unp}",
     "period": "Период: с {date_from} по {date_to}",

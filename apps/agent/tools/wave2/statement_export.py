@@ -7,6 +7,7 @@ import re
 from datetime import date
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlencode
 
 from openpyxl import Workbook
 from openpyxl.styles import Font
@@ -26,9 +27,11 @@ from apps.agent.tools.wave2.common import (
     wlist,
     wt,
 )
+from apps.common.agent_response import ViewFile
 from apps.common.bank_wave2 import Statement
 from apps.common.money import Currency, format_date
 from apps.common.operations import RiskClass
+from apps.common.settings import WEB_PREFIX_BANK
 
 MONEY_FORMAT = "#,##0.00"
 
@@ -102,6 +105,17 @@ async def export_statement(ctx: OpContext, args: ExportStatementInput) -> OpResu
     result.fact_ids += [f.id for f in facts]
     set_view(ctx, result, facts[3].id, [facts[0].id, facts[1].id, facts[2].id, facts[3].id], facts[3].id,
              (period.date_from, period.date_to), file_name=name)  # fmt: skip
+    # файл человек скачивает кнопкой под ответом — у банка, по своему пропуску (круг 2, п. 31: «скачать негде»)
+    assert result.view is not None
+    dates = {"date_from": period.date_from.isoformat(), "date_to": period.date_to.isoformat()}
+    base = f"{WEB_PREFIX_BANK}/v1/accounts/{acc.id}/statement-file"
+    result.view.files = [
+        ViewFile(file_label=wt(f"statement_file.download_{kind}"),
+                 file_url=f"{base}?{urlencode({'format': kind, **dates})}",
+                 file_name=f"statement_{period.date_from:%Y%m%d}_{period.date_to:%Y%m%d}.{kind}")
+        for kind in ("xlsx", "pdf")
+    ]  # fmt: skip
+    result.keep_template = True  # слова «файл готов, скачайте кнопкой» не теряются в пересказе модели
     result.summary_lines.append(wt("steps.statement_ready", opening=money(st.opening_balance, st.currency),
                                    debit=money(st.turnover_debit, st.currency),
                                    credit=money(st.turnover_credit, st.currency),
@@ -109,7 +123,8 @@ async def export_statement(ctx: OpContext, args: ExportStatementInput) -> OpResu
     result.brief = texts.t("operations.export_statement.brief", date_from=format_date(period.date_from),
                            date_to=format_date(period.date_to), file_format=wt(f"file_formats.{args.file_format}"),
                            count=len(st.transactions))  # fmt: skip
-    result.summary_lines.insert(0, result.brief)
+    result.summary_lines.insert(0, wt("statement_file.ready", date_from=format_date(period.date_from),
+                                      date_to=format_date(period.date_to), count=len(st.transactions)))  # fmt: skip
     result.data_for_model = {
         "file": name, "file_format": args.file_format, "count": len(st.transactions),
         "opening": f"{st.opening_balance:.2f}", "closing": f"{st.closing_balance:.2f}",
