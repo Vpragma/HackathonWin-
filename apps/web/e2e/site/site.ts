@@ -1,7 +1,6 @@
 import { expect, test as base, type Locator, type Page, type TestInfo } from "@playwright/test";
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, statSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -66,75 +65,76 @@ export interface Site {
   admin: string;
 }
 
-async function waitFor(url: string, proc: ChildProcess): Promise<void> {
-  const deadline = Date.now() + 120_000;
-  while (Date.now() < deadline) {
-    if (proc.exitCode !== null) throw new Error(`сайт не поднялся, код ${proc.exitCode}: .cache/site-e2e.log`);
-    try {
-      if ((await fetch(url)).ok) return;
-    } catch {
-      /* ещё не слушает */
-    }
+async function answers(url: string): Promise<boolean> {
+  try {
+    return (await fetch(url)).ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Сайт этого прогона: уже поднят другим исполнителем — берём его, нет — поднимаем. Гасит его server.mjs. */
+async function startSite(): Promise<Site> {
+  const runner = String(process.ppid);
+  const staff = { operator: process.env.E2E_SITE_OPERATOR ?? "", admin: process.env.E2E_SITE_ADMIN ?? "" };
+  const state = path.join(cacheDir, `site-e2e-${runner}.json`);
+  if (existsSync(state)) {
+    const url = readFileSync(state, "utf-8").trim();
+    if (await answers(`${url}/healthz`)) return { url, ...staff };
+  }
+  const dist = ensureDist();
+  const portBase = await freeBase();
+  mkdirSync(cacheDir, { recursive: true });
+  const data = mkdtempSync(path.join(cacheDir, "site-e2e-"));
+  const log = openSync(path.join(cacheDir, "site-e2e.log"), "w");
+  const url = `http://127.0.0.1:${portBase + 5}`;
+  const host = spawn(process.execPath, [fileURLToPath(new URL("./server.mjs", import.meta.url)), runner, pythonPath(), repoRoot], {
+    detached: true,
+    stdio: ["ignore", log, log],
+    env: {
+      ...process.env,
+      PYTHONUTF8: "1",
+      PYTHONPATH: repoRoot,
+      PORT: String(portBase + 5),
+      HW_PORT_BASE: String(portBase),
+      HW_DATA_DIR: data,
+      HW_WEB_DIST: dist,
+      HW_WEB_URL: url,
+      HW_PUBLIC: "1",
+      HW_PROFILE: "public",
+      HW_GUESTS_OPEN: "1",
+      // настоящая модель и бот не вызываются никогда: ключа и токена у этого процесса нет
+      AGENT_LLM_PROVIDER: "stub",
+      AGENT_CLAUDE_API_KEY: "",
+      HW_TELEGRAM_TOKEN: "",
+      HW_TELEGRAM_BOT: "0",
+      HW_PASSWORD_OPERATOR: staff.operator,
+      HW_PASSWORD_ADMIN: staff.admin,
+      // пределы частоты проверяет scripts/site_check.py; здесь десятки гостей подряд с одного адреса
+      HW_GUEST_GAP_S: "0",
+      HW_GUEST_MESSAGES: "1000",
+      HW_GUESTS_MAX: "500",
+      HW_PUBLIC_RATE_PER_MIN: "5000",
+      HW_PUBLIC_CHAT_PER_DAY: "50000",
+      HW_PUBLIC_GUEST_LOGINS_PER_HOUR: "5000",
+      HW_BANK_PROCESSING_DELAY_MS: "300",
+    },
+  });
+  closeSync(log);
+  const deadline = Date.now() + 150_000;
+  while (!(await answers(`${url}/healthz`))) {
+    if (host.exitCode !== null || Date.now() > deadline) throw new Error("сайт не поднялся: .cache/site-e2e.log");
     await new Promise((r) => setTimeout(r, 400));
   }
-  throw new Error("сайт не ответил за две минуты: .cache/site-e2e.log");
+  host.unref();
+  writeFileSync(state, url, "utf-8");
+  return { url, ...staff };
 }
 
 export const test = base.extend<{ problems: string[]; home: Page }, { site: Site }>({
   site: [
     async ({}, use) => {
-      const dist = ensureDist();
-      const portBase = await freeBase();
-      mkdirSync(cacheDir, { recursive: true });
-      const data = mkdtempSync(path.join(cacheDir, "site-e2e-"));
-      const log = openSync(path.join(cacheDir, "site-e2e.log"), "w");
-      const url = `http://127.0.0.1:${portBase + 5}`;
-      const site: Site = { url, operator: randomBytes(12).toString("hex"), admin: randomBytes(12).toString("hex") };
-      const proc = spawn(pythonPath(), ["-m", "apps.site"], {
-        cwd: repoRoot,
-        stdio: ["ignore", log, log],
-        env: {
-          ...process.env,
-          PYTHONUTF8: "1",
-          PYTHONPATH: repoRoot,
-          PORT: String(portBase + 5),
-          HW_PORT_BASE: String(portBase),
-          HW_DATA_DIR: data,
-          HW_WEB_DIST: dist,
-          HW_WEB_URL: url,
-          HW_PUBLIC: "1",
-          HW_PROFILE: "public",
-          HW_GUESTS_OPEN: "1",
-          // настоящая модель и бот не вызываются никогда: ключа и токена у этого процесса нет
-          AGENT_LLM_PROVIDER: "stub",
-          AGENT_CLAUDE_API_KEY: "",
-          HW_TELEGRAM_TOKEN: "",
-          HW_TELEGRAM_BOT: "0",
-          HW_PASSWORD_OPERATOR: site.operator,
-          HW_PASSWORD_ADMIN: site.admin,
-          // пределы частоты проверяет scripts/site_check.py; здесь десятки гостей подряд с одного адреса
-          HW_GUEST_GAP_S: "0",
-          HW_GUEST_MESSAGES: "1000",
-          HW_GUESTS_MAX: "500",
-          HW_PUBLIC_RATE_PER_MIN: "5000",
-          HW_PUBLIC_CHAT_PER_DAY: "50000",
-          HW_PUBLIC_GUEST_LOGINS_PER_HOUR: "5000",
-          HW_BANK_PROCESSING_DELAY_MS: "300",
-        },
-      });
-      try {
-        await waitFor(`${url}/healthz`, proc);
-        await use(site);
-      } finally {
-        if (process.platform === "win32" && proc.pid) {
-          try {
-            execFileSync("taskkill", ["/PID", String(proc.pid), "/T", "/F"], { stdio: "ignore" });
-          } catch {
-            /* уже погас */
-          }
-        } else proc.kill("SIGKILL");
-        closeSync(log);
-      }
+      await use(await startSite());
     },
     { scope: "worker", timeout: 900_000 },
   ],

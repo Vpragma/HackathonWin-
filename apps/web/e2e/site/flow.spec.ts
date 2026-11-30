@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { ask, expect, expectFits, expectSense, goTo, isMobile, noProblems, option, press, said, settled, sign, test, turns } from "./site";
+import { ask, expect, expectFits, expectSense, goTo, noProblems, press, said, settled, sign, test, turns } from "./site";
 
 // Круг живых проверяющих, разделы А2–А8: путь гостя от фразы до бумаги. Разговор с уточнением в три хода, подпись → итог →
 // «Ждут подписи», ссылка из ответа → те же строки, печать паспорта, поиск на «Операциях», оценка, оператор.
@@ -211,9 +211,20 @@ test.describe("А5: печать паспорта", () => {
       return {
         outside: [...document.querySelectorAll("button, nav, textarea, .tabbar, .phone, aside")].filter((el) => seen(el)).map((el) => (el as HTMLElement).innerText.trim().slice(0, 40) || el.className || el.tagName),
         text: (passport as HTMLElement | null)?.innerText ?? "",
+        // прокручиваемый ящик на бумаге обрезает содержимое: на листе остаётся один заголовок
+        clipped: [...document.querySelectorAll("main.passport, main.passport *, body, html, #root, .app4, .app4__main, .app4__scroll")]
+          .filter((el) => /auto|scroll|hidden|clip/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 2 && el.contains(document.querySelector(".passport__rows")))
+          .map((el) => el.className || el.tagName),
+        // белый текст тёмной темы на белой бумаге не виден
+        pale: [...document.querySelectorAll("main.passport h1, main.passport dt, main.passport dd")].filter((el) => {
+          const rgb = (getComputedStyle(el).color.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
+          return seen(el) && rgb.length === 3 && (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255 > 0.6;
+        }).length,
       };
     });
     expect.soft(shown.outside, "на бумаге нет кнопок, меню, телефона и поля ввода").toEqual([]);
+    expect.soft(shown.clipped, "на бумаге содержимое не обрезано прокруткой").toEqual([]);
+    expect.soft(shown.pale, "на бумаге бледных надписей нет").toBe(0);
     expect.soft(shown.text, "на бумаге получатель").toMatch(/Ковалёв/);
     expect.soft(digits(shown.text), "на бумаге сумма").toMatch(/260,00/);
     const pdf = (await page.pdf({ format: "A4", printBackground: false })).toString("latin1");
@@ -293,25 +304,37 @@ test.describe("оценка и оператор", () => {
     noProblems(problems);
   });
 
-  test("«Позвать сотрудника» → обращение видно в пульте, ответ сотрудника — у гостя", async ({ home: page, site, problems, browser }, info) => {
+  test("«Позвать сотрудника» → пульт → сотрудник отвечает → гость пишет ему → снова помощник", async ({ home: page, site, problems }) => {
     await ask(page, "сколько денег на счёте");
     await page.getByRole("button", { name: "Позвать сотрудника" }).last().click();
-    await expect.soft(page.locator(".handoff, [class*=handoff]").first(), "гость видит, что ждёт сотрудника").toBeVisible({ timeout: 15_000 });
+    const feed = page.getByRole("region", { name: "Разговор с сотрудником банка" }).last();
+    await expect(feed, "гость видит, что сотрудника позвали").toContainText(/сотрудник банка/i, { timeout: 15_000 });
+
     const api = `${site.url}/agent/api/v1/admin`;
     const login = await page.request.post(`${api}/login`, { data: { staff_id: "st_operator", password: site.operator } });
     expect(login.ok(), `вход оператора: ${login.status()}`).toBe(true);
-    const token = (await login.json()).token as string;
-    const list = await page.request.get(`${api}/handoffs`, { headers: { Authorization: `Bearer ${token}` } });
-    expect.soft(list.ok(), `очередь пульта: ${list.status()}`).toBe(true);
-    if (list.ok()) expect.soft(JSON.stringify(await list.json()), "обращение гостя в очереди").toMatch(/waiting|"status"/);
-    // и глазами: в пульте очередь не пуста
-    if (!isMobile(info)) {
-      const desk = await browser.newPage();
-      await desk.goto(`${site.url}/admin`);
-      await desk.waitForTimeout(1500);
-      expect.soft((await desk.locator("body").innerText()).length, "страница входа в пульт не пустая").toBeGreaterThan(20);
-      await desk.close();
-    }
+    const headers = { Authorization: `Bearer ${(await login.json()).token}` };
+    const list = await page.request.get(`${api}/handoffs`, { headers });
+    expect(list.ok(), `очередь пульта: ${list.status()}`).toBe(true);
+    const items = (await list.json()).items as { id: string; status: string }[];
+    const waiting = items.filter((x) => x.status === "waiting");
+    expect(waiting.length, `обращение гостя в очереди: ${JSON.stringify(items).slice(0, 200)}`).toBeGreaterThan(0);
+    const id = waiting[waiting.length - 1].id;
+    expect.soft((await page.request.post(`${api}/handoffs/${id}/take`, { headers })).ok(), "сотрудник взял разговор").toBe(true);
+    const hello = "Здравствуйте, вижу ваш разговор. Чем помочь?";
+    expect.soft((await page.request.post(`${api}/handoffs/${id}/messages`, { headers, data: { text: hello } })).ok(), "сотрудник ответил").toBe(true);
+    await expect.soft(page.getByText(hello), "слова сотрудника у гостя").toBeVisible({ timeout: 15_000 });
+
+    const input = page.getByLabel("Сообщение помощнику").last();
+    await input.fill("хочу поменять пакет услуг");
+    await page.locator(".composer__send").last().click();
+    await expect.soft(page.locator(".handoff__text").filter({ hasText: "хочу поменять пакет услуг" }), "реплика гостя ушла сотруднику").toBeVisible({ timeout: 15_000 });
+    const whole = await page.request.get(`${api}/handoffs/${id}`, { headers });
+    expect.soft(JSON.stringify(await whole.json()), "сотрудник видит реплику гостя").toContain("хочу поменять пакет услуг");
+    expect.soft((await page.request.post(`${api}/handoffs/${id}/return`, { headers })).ok(), "разговор вернули помощнику").toBe(true);
+    await page.waitForTimeout(4000);
+    const back = await ask(page, "сколько денег на счёте");
+    expect.soft(await expectSense(back, "снова отвечает помощник")).toMatch(/BYN/);
     noProblems(problems);
   });
 });
@@ -338,6 +361,5 @@ test.describe("страница целиком", () => {
     await page.waitForTimeout(1500);
     expect.soft((await turns(page).count()) - before, "двойное нажатие — одна реплика").toBe(1);
     expect.soft(await page.locator(".sign-card").count(), "документ один").toBe(1);
-    expect(await option(page, "Отправить").count()).toBeGreaterThanOrEqual(0);
   });
 });

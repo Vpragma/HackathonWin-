@@ -23,6 +23,9 @@ const mockWebPort = base + 8;
 
 // Служебный ключ банка (Р-37): свой на каждый прогон; уходит только банку и тестам, нигде не печатается.
 process.env.HW_BANK_SERVICE_KEY ||= randomBytes(24).toString("base64url");
+// Пароли сотрудников сайта из e2e/site — случайные на прогон: их знают только сайт и исполнители этого прогона.
+process.env.E2E_SITE_OPERATOR ||= randomBytes(12).toString("hex");
+process.env.E2E_SITE_ADMIN ||= randomBytes(12).toString("hex");
 process.env.E2E_BANK_URL = bankUrl;
 process.env.E2E_BANK_B_URL = bankBUrl;
 
