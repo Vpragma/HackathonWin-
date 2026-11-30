@@ -118,16 +118,44 @@ def test_show_takes_kinds_from_the_bank_model() -> None:
     assert "--arg direction=" in err.value.problems[0]
 
 
+def test_show_takes_a_field_inside_a_field() -> None:
+    everyone = spec(**ALL_PARTIES)
+    op.inspect_method(everyone)
+    assert everyone.private["counterparty.name"] == "counterparty" and everyone.private["counterparty.unp"] == "unp"
+    assert everyone.shown_kinds["counterparty.last_payment_at"] == "date"
+    assert everyone.call_args == ['query=""', "limit=50"]  # число — числом, пустая строка — пустой строкой
+    texts = op.text_values(everyone)
+    words = texts["operations"][everyone.name]
+    assert words["show_counterparty_name"] == "{value}" and words["show_counterparty_unp"] == "УНП: {value}"
+    assert words["show_counterparty_last_payment_at"] == "последний платёж: {value}"
+    assert f"{everyone.name}__counterparty_unp" in texts["fact_labels"]
+    with pytest.raises(op.SpecError) as err:
+        op.inspect_method(spec(reads="list_documents", show=["payee.nothing=Что"]))
+    assert "нет поля «payee.nothing»" in err.value.problems[0]
+
+
+ALL_PARTIES = {
+    "reads": "search_counterparties",
+    "arg": ["query=", "limit=50"],
+    "show": ["counterparty.name=Контрагент", "counterparty.unp=УНП", "counterparty.last_payment_at=Последний платёж"],
+}
+
+
 @pytest.mark.security
 @pytest.mark.parametrize(
-    ("reads", "show", "private"),
+    ("changes", "private"),
     [
-        ("list_employees", ["name=Сотрудник", "position=Должность"], ""),
-        ("list_templates", ["title=Шаблон", "purpose=Назначение", "amount=Сумма"], "Ковалёв Белмебельторг"),
+        ({"reads": "list_employees", "show": ["name=Сотрудник", "position=Должность"]}, ""),
+        ({"reads": "list_templates", "show": ["title=Шаблон", "purpose=Назначение", "amount=Сумма"]},
+         "Ковалёв Белмебельторг"),
+        (ALL_PARTIES, "Ковалёв Белмебельторг"),
+        ({"reads": "list_documents", "arg": ["limit=20"],
+          "show": ["number=Документ", "payee.name=Получатель", "amount=Сумма", "status=Состояние"]}, "Ковалёв"),
     ],
-)
+    ids=["сотрудники", "шаблоны", "контрагенты", "документы"],
+)  # fmt: skip
 async def test_people_reach_the_model_and_the_journal_only_as_labels(
-    monkeypatch, tmp_path: Path, reads: str, show: list[str], private: str
+    monkeypatch, tmp_path: Path, changes: dict, private: str
 ) -> None:
     """Обработчик чтения из заготовки: человек видит имена, модель и журнал — метки. Имя бывает и в свободном тексте
     («Аренда — Ковалёв»): такой текст модель не получает вовсе, а в журнал он попадает уже с меткой."""
@@ -143,7 +171,7 @@ async def test_people_reach_the_model_and_the_journal_only_as_labels(
     from apps.common.settings import load_settings
     from apps.mockbank.app import create_app
 
-    staff = spec(reads=reads, show=show)
+    staff = spec(**changes)
     op.validate(staff, ROOT)
     tree, _ = op.plan_create(staff, ROOT)
     scope: dict = {"__name__": f"apps.agent.tools.ops.{staff.name}"}
@@ -172,11 +200,13 @@ async def test_people_reach_the_model_and_the_journal_only_as_labels(
         assert name in shown
         assert name not in sent and name not in written
     assert f"записей: {result.data_for_model['count']}" in written  # событие на месте, а не пропало вместе с именем
-    if reads == "list_employees":
+    if staff.reads == "list_employees":
         assert staff.private["name"] == "person" and "ЛИЦО_1" in sent
-    else:
+    elif staff.reads == "list_templates":
         assert staff.hidden_names and "КОНТРАГЕНТ_1" in written
         assert set(result.data_for_model["rows"][0]) == {"amount"}  # свободного текста у модели нет
+    else:
+        assert "КОНТРАГЕНТ_1" in sent and "КОНТРАГЕНТ_1" in written
 
 
 @pytest.mark.security

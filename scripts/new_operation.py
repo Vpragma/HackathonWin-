@@ -133,6 +133,7 @@ class Spec:
     mcp: str = ""
     shown_kinds: dict[str, str] = field(default_factory=dict)  # поле → money, rate, date, count, status, text
     private: dict[str, str] = field(default_factory=dict)  # поле → какие личные данные: person, counterparty, iban, unp
+    call_args: list[str] = field(default_factory=list)  # постоянные аргументы метода банка, готовые для кода
     many: bool = True
     hidden_names: bool = False  # в строках есть получатель, но без имени: имя бывает в названии и назначении
     confirm: str = ""
@@ -323,16 +324,35 @@ def inspect_method(spec: Spec) -> None:
     if not spec.show:
         spec.show = [(f, LABELS[f]) for f in model.model_fields if f in LABELS][:4]
     for name, _ in spec.show:
-        if name not in known:
+        owner, last = owner_of(model, name)
+        if owner is None:
             problems.append(f"у ответа {spec.reads} нет поля «{name}». Есть: {', '.join(sorted(known))}")
+        else:
+            spec.shown_kinds[name] = kind_of(owner, last)
+            spec.private[name] = private_of(owner, last)
     if not spec.show and not problems:
         problems.append(f"укажите --show: какие поля показать. Есть: {', '.join(sorted(known))}")
     if problems:
         raise SpecError(problems)
     spec.hidden_names = "counterparty_id" in known and not known & {"counterparty_name", "payee", "name"}
-    for name, _ in spec.show:
-        spec.shown_kinds[name] = kind_of(model, name)
-        spec.private[name] = private_of(model, name)
+    spec.call_args = [f"{n}={int(v) if hints.get(n) is int else py_str(v)}" for n, v in spec.args.items()]
+
+
+def owner_of(model: Any, path: str) -> tuple[Any, str]:
+    """Модель, которой принадлежит поле, и имя поля: «payee.name» → (Counterparty, "name"). Нет такого — (None, "")."""
+    import typing
+
+    from pydantic import BaseModel
+
+    *outer, last = path.split(".")
+    for part in outer:
+        info = model.model_fields.get(part)
+        kinds = [] if info is None else [info.annotation, *typing.get_args(info.annotation)]
+        inner = [k for k in kinds if isinstance(k, type) and issubclass(k, BaseModel)]
+        if not inner:
+            return None, ""
+        model = inner[0]
+    return (model, last) if last in model.model_fields else (None, "")
 
 
 def private_of(model: Any, name: str) -> str:
@@ -526,6 +546,11 @@ def draft_problems(spec: Spec) -> list[str]:
     return bad
 
 
+def key_of(path: str) -> str:
+    """Имя в текстах и подстановках: точка внутри фигурных скобок означала бы другое."""
+    return path.replace(".", "_")
+
+
 def lower_first(title: str) -> str:
     """Подпись в середине строки — со строчной; сокращения («УНП») остаются как есть."""
     return title if title[:2].isupper() else title[:1].lower() + title[1:]
@@ -545,12 +570,10 @@ def text_values(spec: Spec) -> dict[str, dict[str, Any]]:
             clarify[f"{spec.name}__{f.name}"] = item
     elif spec.reads:
         op["empty"] = f"{spec.title}: в банке записей нет."
-        first, *rest = spec.show  # «Новик — должность: Сборщик, прошлая выплата: 1 400,00 BYN»
-        tail = ", ".join(f"{lower_first(title)}: {{{n}}}" for n, title in rest)
-        op["line"] = f"{{{first[0]}}} — {tail}" if rest else f"{{{first[0]}}}"
         labels[f"{spec.name}__count"] = f"{spec.title}: найдено"
-        for name, title in spec.show:
-            labels[f"{spec.name}__{name}"] = title
+        for i, (name, title) in enumerate(spec.show):  # «Новик — должность: Сборщик, прошлая выплата: 1 400,00 BYN»
+            op[f"show_{key_of(name)}"] = f"{lower_first(title)}: {{value}}" if i else "{value}"
+            labels[f"{spec.name}__{key_of(name)}"] = title
     item = {
         "op": spec.name, "title": spec.title, "section": spec.section, "risk": spec.risk,
         "examples": list(spec.phrases), "plan": spec.plan, "brief": spec.brief,
@@ -646,14 +669,21 @@ class @@MODEL@@(OpInput):
 @@INPUT@@
 
 
+def key_of(field: str) -> str:
+    return field.replace(".", "_")
+
+
 def shown(
     ctx: OpContext, row: Any, field: str, kind: str, private: str, event: str | None
 ) -> tuple[str, str | None]:
-    """Значение поля словами и номер факта: число и дата в ответе всегда ссылаются на ответ банка."""
-    value = getattr(row, field, None)
-    if value is None:
-        return "—", None
-    label = texts.label(f"{NAME}__{field}")
+    """Значение поля словами и номер факта: число и дата в ответе всегда ссылаются на ответ банка. Нет значения —
+    нет и факта: такое поле в ответ не идёт."""
+    value = row
+    for part in field.split("."):
+        value = getattr(value, part, None)
+    if value is None or value == "":
+        return "", None
+    label = texts.label(f"{NAME}__{key_of(field)}")
     if kind == "money":
         fact = ctx.facts.money(label, Decimal(value), getattr(row, "currency", "BYN"), step=ctx.step_id, event=event)
         return format_money(value, getattr(row, "currency", "BYN")), fact.id
@@ -677,26 +707,29 @@ def shown(
 async def @@NAME@@(ctx: OpContext, args: @@MODEL@@) -> OpResult:
     result = OpResult(summary_key="answer", keep_template=True)
 @@BODY@@
+    count = ctx.facts.count(texts.label(f"{NAME}__count"), len(rows), step=ctx.step_id, event=event)
+    result.fact_ids.append(count.id)
     if not rows:
         result.brief = texts.t(f"operations.{NAME}.empty")
         result.summary_lines = [result.brief]
         result.data_for_model = {"count": 0}
         return result
-    count = ctx.facts.count(texts.label(f"{NAME}__count"), len(rows), step=ctx.step_id, event=event)
-    result.fact_ids.append(count.id)
     lines: list[str] = []
     table: list[str] = []
     data: list[dict[str, str]] = []
     for row in rows[:MAX_ROWS]:
         values: dict[str, str] = {}
         for field, kind, private in SHOW:
-            values[field], fact_id = shown(ctx, row, field, kind, private, event)
+            text, fact_id = shown(ctx, row, field, kind, private, event)
             if fact_id is not None:
                 table.append(fact_id)
-        lines.append(texts.t(f"operations.{NAME}.line", **values))
+                values[key_of(field)] = text
+        head, *rest = [texts.t(f"operations.{NAME}.show_{k}", value=v) for k, v in values.items()] or [""]
+        lines.append(f"{head} — {', '.join(rest)}" if rest else head)
         # модель видит числа, даты, состояния и метки; свободный текст банка (название, назначение) ей не отдаётся:
         # в нём бывают имена и чужие команды. Человеку он показан целиком
-        data.append({f: ctx.labeler.mask_text(values[f]) for f, kind, private in SHOW if kind != "text" or private})
+        safe = [key_of(f) for f, kind, private in SHOW if kind != "text" or private]
+        data.append({k: ctx.labeler.mask_text(values[k]) for k in safe if k in values})
     result.brief = texts.t(f"operations.{NAME}.brief", count=len(rows))
     result.summary_lines = [result.brief, "; ".join(lines[:2])]
     result.view = ResponseView(table_fact_ids=table, more_text=lines[2:])
@@ -1235,8 +1268,7 @@ def render_read(spec: Spec) -> str:
             "    period_assumption(result, period)",
         ]
         call += ["period.date_from", "period.date_to"]
-    for name, value in spec.args.items():
-        call.append(f"{name}={py_str(value)}")
+    call += spec.call_args
     body.append("    try:")
     if spec.hidden_names:
         body += [
@@ -1282,9 +1314,11 @@ def render_read(spec: Spec) -> str:
 
 
 def signature_params(spec: Spec) -> list[str]:
+    """Обязательные параметры метода банка: счёт и период берём у человека, только если без них не спросить."""
     import inspect
 
-    return list(inspect.signature(gateway_methods()[spec.reads]).parameters)
+    params = inspect.signature(gateway_methods()[spec.reads]).parameters
+    return [name for name, p in params.items() if p.default is inspect.Parameter.empty]
 
 
 def imports(module: str, names: list[str]) -> str:
