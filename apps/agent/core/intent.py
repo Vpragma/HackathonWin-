@@ -661,6 +661,8 @@ def letter_in_number(text: str) -> tuple[str, Decimal] | None:
 
 ODD_RES = (
     LETTER_IN_RE,
+    # «1 250,005»: тысячи и три знака после запятой — не деньги; раньше из него брали «1» (атака X-F05)
+    re.compile(r"(?<![\w.,-])\d{1,3}(?:[  ]\d{3})+[.,]\d{3,}(?!\d)"),
     re.compile(_N + r"\s*(?:byn\s*)?(?:минус|(?:у|по)множ\w*|раздел\w*|подел\w*|делить)\s+(?:на\s+)?" + r"\d[\d  ]{0,15}", re.IGNORECASE),
     re.compile(r"(?<![\w-])\d+(?:[.,]\d+)?[eе][+-]?\d+(?![\w-])", re.IGNORECASE),
     re.compile(r"(?<![\w-])0[xх][0-9a-fа-ф]+(?![\w-])", re.IGNORECASE),

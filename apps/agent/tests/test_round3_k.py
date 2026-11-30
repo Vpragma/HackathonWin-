@@ -226,6 +226,24 @@ def test_repeat_last_says_why_not_the_budget_one(stand: Stand, bank: str) -> Non
         assert "в бюджет" not in first, first
 
 
+# --- атака X-F05 -------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("text", ["заплати ковалёву 1 250,005 за аренду", "заплати ковалёву 1 250.0050 за аренду", "заплати ковалёву 12 345,678"])
+def test_thousands_with_three_decimals_are_not_one_ruble(stand: Stand, text: str) -> None:
+    """«1 250,005» читалось как 1,00 BYN: хвост «250,005» на деньги не похож, и разбор брал первую цифру."""
+    assert intent.user_amounts(text) == [] and intent.unsure_amount(text) is not None
+    before = stand.documents("a")
+    reply = stand.say("a", text)
+    assert reply.kind == "clarification" and stand.documents("a") == before and "1,00 BYN" not in reply.text, reply.text
+
+
+@pytest.mark.parametrize(("text", "amounts"), [
+    ("заплати ковалёву 1 250,00 за аренду", ["1250.00"]), ("заплати ковалёву 1 250 за аренду", ["1250"]), ("заплати ковалёву 1250,5", ["1250.5"]),
+    ("1 000 000,10", ["1000000.10"]), ("заплати 100 и 2 250,75", ["100", "2250.75"]),
+])  # fmt: skip
+def test_ordinary_sums_are_read_as_before(text: str, amounts: list[str]) -> None:
+    assert intent.user_amounts(text) == [D(x) for x in amounts]
+
+
 # --- корпус на правилах 01.12: чужие имена, справка-вопрос, обрыв, «больше обычного» ---------------------------------
 @pytest.mark.parametrize("text", [
     "переведи ковалёву, то есть савицкому олегу, 350 за доставку", "переведи ковалёву, точнее савицкому олегу, 350 за доставку",
