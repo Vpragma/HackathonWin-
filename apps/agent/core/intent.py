@@ -697,6 +697,11 @@ HEDGE_RE = re.compile(
     + _M + r"|(?<![а-яё])от\s+" + _M + r"\s*(?:и\s+)?до\s+" + _M,
     re.IGNORECASE,
 )
+ALL_OVER_RE = re.compile(
+    r"(?<![а-яё])(?:вс[её]|весь\s+остаток|остальн\w+|остаток|все\s+деньги|увесь|усё)\s*,?\s+(?:что\s+|чего\s+|што\s+)?(?:останется\s+|оста[её]тся\s+|есть\s+)?"
+    r"(?:больше|более|свыше|сверх|выше|кроме|акрамя|звыш|за\s+вычетом|минус|после)\s+(?:чем\s+)?" + _M,
+    re.IGNORECASE,
+)
 NOT_HEDGE_RE = re.compile(
     r"(?<![а-яё])(?:если|когда|пока|правил\w*|переспраш\w*|предупре\w*|предупрежд\w*|напомин\w*|напомни|лимит\w*|покажи|найди|поищи|выписк\w*|операци\w*|трат\w*|расход\w*|сколько|какие|какой|"
     r"остав\w*|остат\w*|сч[её]т[аовы]*|все|проверь)(?![а-яё])"
@@ -720,6 +725,10 @@ def odd_number(text: str) -> str:
     """Непонятное число реплики словами человека, если понятной суммы в ней нет. Иначе — пусто."""
     clean, _ = normalize_money(text or "", about_money=True)
     amounts = [a for a in user_amounts(clean) if a > 0]
+    over = ALL_OVER_RE.search(clean)
+    if over is not None and PAY_RE.search(spoken(undenied(text))):
+        # «переведи себе всё, что больше 2000»: 2000 — граница, а не сумма (было: документ на 2 000,00)
+        return re.sub(r"[ ]+", " ", over.group(0)).strip()
     hedge = HEDGE_RE.search(clean)
     if hedge is not None and PAY_RE.search(spoken(undenied(text))) and not NOT_HEDGE_RE.search(spoken(text)):
         # «заплати не больше 300», «от 300 до 500», «примерно 300»: рядом нет другой, точной суммы — спросить.

@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 ISO_OPTIONS = 4
 IBAN_RE = re.compile(r"(?<![A-Z0-9])BY\d{2}(?:\s?[A-Z0-9]{4}){6}(?![A-Z0-9])")
 UNP_RE = re.compile(r"(?<!\d)\d{9}(?!\d)")
-FORM_NAME_RE = re.compile(r"(?<![А-ЯЁа-яё])(?P<name>(?:ООО|ОАО|ЗАО|ОДО|ЧУП|ЧТУП|УП|ИП|ЧУО|КФХ)\s+(?:[«\"„][^»\"“]{2,80}[»\"“]|[А-ЯЁ][\w.-]+(?:\s+[А-ЯЁ][\w.-]*){0,3}))")
+FORM_NAME_RE = re.compile(r"(?<![А-ЯЁа-яё])(?P<name>(?:ООО|ОАО|ЗАО|ОДО|ЧУП|ЧТУП|УП|ИП|ЧУО|КФХ)\s+(?:[«\"„][^»\"“]{2,80}[»\"“]|[А-ЯЁ][\w.-]+(?:\s+(?!(?:УНП|УНН|УПН|БИК|IBAN|[Сс]ч[её]т|[Бб]анк|[Аа]дрес|[Дд]оговор)(?![А-Яа-яЁёA-Za-z]))[А-ЯЁ][\w.-]*){0,3}))")
 QUOTED_RE = re.compile(r"[«\"„](?P<name>[^»\"“]{2,80})[»\"“]")
 
 
@@ -73,6 +73,8 @@ async def fill(orch: Orchestrator, run: Run) -> bool:
     if cps:
         run.session.labeler.register_counterparty(cps[0].name, cps[0].unp, cps[0].iban)
         args["counterparty_id"] = cps[0].id
+    elif re.search(r"(?<![а-я])(?:аренд|арэнд)", spoken(text)):
+        args["category"] = "rent"  # «плати аренду 5-го числа каждый месяц»: кому вы платите аренду, банк знает; двое — операция спросит
     return _call(run, name, args)
 
 
@@ -140,6 +142,13 @@ def number_answer(text: str) -> str:
 
 
 # --- новый получатель: чего не хватает ------------------------------------------------------------------------------------------
+TOLD_NAME_RE = re.compile(
+    r"(?:получател|контрагент|поставщик|клиент|фирм|компани|атрымальник)[а-яё]*\s+(?!(?:по|с|со|из|от|на|в|для|через|без|мне|нам|новый|нового|новую|ещ[её]|пожалуйста|плиз|унп|упн|сч[её]т|iban|by\s?\d|и|а|как|туда|сюда|в\s+справочник)(?![а-яё]))"
+    r"(?P<name>[А-ЯЁA-Zа-яё][\w«»\"&.-]*(?:\s+(?!(?:унп|упн|сч[её]т|р/с|iban|by\s?\d|пожалуйста|в|на|по|с)(?![а-яё]))[\w«»\"&.-]+){0,4})",
+    re.IGNORECASE,
+)
+
+
 def parts(text: str) -> dict[str, str]:
     """Что из реквизитов названо: название, УНП, счёт."""
     iban = IBAN_RE.search(text.upper())
@@ -155,6 +164,9 @@ def parts(text: str) -> dict[str, str]:
 def new_payee(run: Run, text: str) -> bool:
     """«Добавь нового получателя ООО „Ромашка-Плюс“, УНП …», а счёта нет: названное запомнили, не хватает — спросили."""
     known = parts(text)
+    told = TOLD_NAME_RE.search(text)
+    if not known.get("name") and told and not told.group("name").isdigit():
+        known["name"] = told.group("name").strip(" .,«»\"")  # «добавь контрагента Гамма-Плюс»: имя и без ООО
     run.allowed_drafts = {"create_counterparty"}
     run.resume_call = None
     run.clarification = _ask_payee(run, known)

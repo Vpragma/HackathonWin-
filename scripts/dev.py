@@ -102,7 +102,7 @@ def python_unit(svc: hw.Service, profile: hw.Profile, python: str) -> Unit | Mis
     args.append(f"{module}:{attr}")
     if factory:
         args.append("--factory")
-    args += ["--host", "127.0.0.1", "--port", str(port), "--no-access-log"]
+    args += ["--host", "127.0.0.1", "--port", str(port), "--no-access-log", "--timeout-keep-alive", "75"]
     url = profile.url(svc)
     return Unit(svc.name, svc.title, port, url, url, args)
 

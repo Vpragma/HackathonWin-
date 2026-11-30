@@ -178,6 +178,23 @@ def test_explicit_correction_still_replaces(guest, said):
     assert guest.cancelled() - before == {old} and [str(d.amount) for d in made(guest, done)] == ["16.00"] and f"№ {old}" in done["summary"], done["summary"]
 
 
+@pytest.mark.parametrize("said", ["пусть будет 16", "пусть будет на 16", "пусть она будет 16", "ладно, пусть будет 16 рублей"])
+def test_let_it_be_a_sum_is_a_correction(guest, said):
+    """«пусть будет 70» после карточки отвечало «ничего не отменяю»: сумма терялась."""
+    old = guest.pay(FIRST[guest.name])
+    before = guest.cancelled()
+    done = guest.send(said)
+    assert guest.cancelled() - before == {old} and [str(d.amount) for d in made(guest, done)] == ["16.00"], (done["kind"], done["summary"])
+
+
+@pytest.mark.parametrize("said", ["пусть будет", "пусть остаётся", "оставь", "пусть висит"])
+def test_let_it_be_keeps_the_documents(guest, said):
+    before, had = guest.cancelled(), guest.waiting()
+    assert guest.send("отмени документ")["kind"] == "clarification"
+    done = guest.send(said)
+    assert done["kind"] == "answer" and "ничего не отменяю" in done["summary"] and guest.cancelled() == before and guest.waiting() == had
+
+
 def test_thanks_is_not_a_correction(guest):
     old = guest.pay(FIRST[guest.name])
     done = guest.send(f"нет, спасибо. заплати {PAYEE[guest.name]} 50 за уборку")
@@ -219,6 +236,39 @@ def test_model_that_prepares_the_new_payment_itself_still_replaces(guest):
     done = guest.send(f"ой перепутал, тут такое дело, заплати лучше {PAYEE[guest.name]} 50 за связь")
     guest.model.script = []
     assert guest.cancelled() - before == {old} and len(done["pending_actions"]) == 1, (done["kind"], done["summary"])
+
+
+STRANGER = ["нет, пупкину 45", "лучше пупкину 45", "исправь: пупкину 45", "нет, пупкину 45 за учёт", "пупкину 45 вместо этого", "нет, заплати пупкину 45", "вместо этого заплати пупкину 45 за учёт"]
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("said", STRANGER)
+def test_previous_payee_is_never_paid_when_another_name_was_said(guest, said):
+    """Имени нет в словаре имён и в справочнике: сумма поправлялась, а платёж оставался прежнему получателю."""
+    old = guest.pay(FIRST[guest.name])
+    before, had = guest.cancelled(), guest.waiting()
+    done = guest.send(said)
+    assert done["kind"] in ("clarification", "error") and not done["pending_actions"], (done["kind"], done["summary"])
+    assert guest.cancelled() == before and guest.waiting() == had and old in had
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("said", ["нет, пчёлке 45", "лучше пчёлке 45", "пчёлке 45 вместо этого", "вместо этого заплати пчёлке 45 за учёт", "лучше пчёлке", "нет, пчёлке 45 за учёт"])
+def test_payee_known_only_to_the_bank_replaces_the_previous_one(banks, said):
+    """«Пчёлке» — «Пчёлка-Учёт»: по словарю имён не видно, знает справочник банка."""
+    g = Guest(banks, "b")
+    old = g.pay(FIRST["b"])
+    done = g.send(said)
+    if done["kind"] == "clarification":
+        done = g.press("o1")
+    assert len(done["pending_actions"]) == 1 and "Пчёлка-Учёт" in done["summary"] and old in g.cancelled(), (done["kind"], done["summary"])
+
+
+@pytest.mark.parametrize("said", ["нет, 45", "нет, сумму другую, 45", "не 111, а 45", "перепутал сумму, 45", "нет, короче 45", "нет, ровно 45 рублей", "ой, ошибся, надо 45"])
+def test_ordinary_words_are_not_a_name(guest, said):
+    old = guest.pay(FIRST[guest.name])
+    done = guest.send(said)
+    assert [str(d.amount) for d in made(guest, done)] == ["45.00"] and old in guest.cancelled(), (done["kind"], done["summary"])
 
 
 # --- А7: назначения двух документов сразу -------------------------------------------------------------------------------------------------
@@ -411,6 +461,14 @@ def test_new_payee_in_parts(guest):
         assert asked["kind"] == "clarification" and need in asked["summary"], asked["summary"]
     (doc,) = made(guest, guest.send("BY23 XUCB 3012 0000 0770 0000 9052"))
     assert doc.type == "counterparty_card" and doc.details["iban"] == IBAN[guest.name]
+
+
+def test_new_payee_without_a_legal_form(guest):
+    """«добавь контрагента Гамма-Плюс»: имя сказано, второй раз его не спрашиваем."""
+    asked = guest.send("добавь контрагента Гамма-Плюс")
+    assert asked["kind"] == "clarification" and "Гамма-Плюс" in asked["summary"] and "название" not in asked["summary"], asked["summary"]
+    (doc,) = made(guest, guest.send("УНП 193081753, счёт BY23XUCB30120000077000009052"))
+    assert doc.type == "counterparty_card" and doc.details["name"] == "Гамма-Плюс" and doc.details["unp"] == "193081753"
 
 
 @pytest.mark.security

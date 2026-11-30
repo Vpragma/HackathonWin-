@@ -736,6 +736,7 @@ def _leftover(run: Run) -> str:
         text = text[: m.start] + " " * (m.end - m.start) + text[m.end :]
     text = intent.USER_AMOUNT_RE.sub(" ", text)
     rest = [w for w in re.findall(r"[А-Яа-яЁё-]{3,}", text) if not re.fullmatch(r"(?i)сч[её]т\w*|руб\w*|коп\w*|byn|нов\w+|для|нужен|надо|клиент\w*", w)]
+    rest = [w for w in rest if not purposes._NOT_LEFT.fullmatch(S(w))]  # «выставь счёт Лесной поляне на 201» — «выставь» не товар
     return " ".join(rest) if 0 < len(rest) <= 4 else ""
 
 

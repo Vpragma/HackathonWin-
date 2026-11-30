@@ -591,9 +591,7 @@ async def cancel_document(ctx: OpContext, args: CancelDocumentInput) -> OpResult
     ctx.session.cancelled.append(cancelled.id)
     if target is not None and target.kept:
         for d in target.kept:
-            ctx.facts.text(texts.label("doc_number"), d.number, step=ctx.step_id, event=ev2)
-            if d.amount is not None:
-                ctx.facts.money(texts.label("doc_amount"), d.amount, d.currency, step=ctx.step_id, event=ev2)
+            cancel_target.note(ctx.facts, d, step=ctx.step_id, event=ev2)
         rows = "; ".join(cancel_target.row(d) for d in target.kept)
         result.summary_lines.append(texts.t("clarify.cancel.kept_rows", documents=rows))
     return result

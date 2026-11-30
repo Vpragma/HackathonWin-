@@ -202,7 +202,11 @@ async def payment(ctx: OpContext, amount: Decimal, counterparty: str | None) -> 
                                          total=money(total))  # fmt: skip
             result.summary_lines.insert(0, wt("whatif.enough_own", rest=rest_text(after, Currency.BYN, ctx.overdraft)))
         else:
-            result.summary_lines.insert(0, wt("whatif.enough_yes" if after >= 0 else "whatif.enough_no", after=money(abs(after))))
+            # хватает: сумма, комиссия и остаток — одной строкой, чтобы рядом поместилось, что делать дальше (предел ответа — две строки)
+            whole = {"counterparty": cp.name, "fee": money(pre.fee), "total": money(total), "after": money(abs(after))}
+            result.summary_lines.insert(0, wt("whatif.enough_yes" if after >= 0 else "whatif.enough_no", **whole))
+            if after >= 0:
+                result.summary_lines.pop(1)
     result.brief = result.summary_lines[0]
     result.data_for_model = {"amount": f"{amount:.2f}", "fee": f"{pre.fee:.2f}", "total": f"{total:.2f}"}
     return result

@@ -802,9 +802,7 @@ class Orchestrator:
 
     def _ask_documents(self, run: Run, rows: list[Document], question: str, reason: str) -> None:
         for d in rows:
-            run.facts.text(texts.label("doc_number"), d.number, step=None, event=run.gw.last_event_id)
-            if d.amount is not None:
-                run.facts.money(texts.label("doc_amount"), d.amount, d.currency, step=None, event=run.gw.last_event_id)
+            cancel_target.note(run.facts, d, step=None, event=run.gw.last_event_id)
         no = Option(id="no", label=texts.t("clarify.cancel.no"), payload={"action": "kept"})
         if len(rows) == 1:
             options = [Option(id="yes", label=texts.t("clarify.cancel.yes", number=rows[0].number), payload={"document_id": rows[0].id}), no]
@@ -839,14 +837,18 @@ class Orchestrator:
             rows.append(doc)
             if new is not None and new.status in EDITABLE_STATUSES:
                 instead[doc.id] = new
-        sums, who = intent.user_amounts(text), payees.distinct(payees.mentions(text, await payees.book(run)))
-        if not rows or (sums and all(d.amount not in sums for d in rows)) or (who and all(d.payee is None or d.payee.id not in {c.id for c in who} for d in rows)):
+        if not rows:
+            return False
+        try:
+            who = {c.id for c in payees.distinct(payees.mentions(text, await payees.book(run)))}
+        except BankError:
+            return False
+        sums = intent.user_amounts(text)
+        if (sums and all(d.amount not in sums for d in rows)) or (who and all(d.payee is None or d.payee.id not in who for d in rows)):
             return False  # «верни ковалёву 100 рублей за инструмент» — новый платёж, а не об отменённом документе
         session.pending = None
         for d in rows:
-            run.facts.text(texts.label("doc_number"), d.number, step=None, event=run.gw.last_event_id)
-            if d.amount is not None:
-                run.facts.money(texts.label("doc_amount"), d.amount, d.currency, step=None, event=run.gw.last_event_id)
+            cancel_target.note(run.facts, d, step=None, event=run.gw.last_event_id)
             if d.payee is not None:
                 session.labeler.register_counterparty(d.payee.name, d.payee.unp, d.payee.iban)
         key = "back_one" if len(rows) == 1 else "back_many"
@@ -1498,6 +1500,12 @@ class Orchestrator:
         elif said:
             run.qa.append((pending.question, said))
         run.view.message = run.message
+        if answer and pending.operation == "issue_invoice" and (pending.call_args or {}).get("amount") and (pending.call_args or {}).get("counterparty_id"):
+            # «за что выставить счёт?» → «стол и два стула»: покупатель и сумма названы раньше, ответ — описание (через сторожа назначения)
+            what = purposes.guard(answer, sums=False) if "?" not in answer and not intent.allowed_drafts(answer) else ""
+            if what and not intent.user_amounts(answer):
+                run.view.resolved["description"] = what
+                run.resume_call = ToolCall(id=f"resume_{run.turn}", name="issue_invoice", arguments=dict(pending.call_args or {}))
         if not answer and pending.call_args is not None and self.registry.get(pending.operation) is not None:
             # Вопрос задала операция, ответ подставил код: продолжаем ту же операцию с теми же аргументами.
             # Модель в этом не участвует — она не может «не понять» выбор и спросить ещё раз.
@@ -2097,9 +2105,19 @@ class Orchestrator:
             doc = await run.gw.get_document(run.session.labeler.unmask_text(last[0]))
         except BankError:
             return fix
+        if "recipient" not in fix and {"amount", "purpose"} & set(fix) and not payees.mentions(run.message, book):
+            # «нет, пчёлке 45», «лучше пупкину 45»: имени в словаре имён нет. Прежнему по такой реплике не платим: найдёт банк или спросим
+            if (other := corrections.stranger(run.message)) and not intent.user_amounts(other):
+                fix = {**fix, "recipient": other}
         mine = doc.fields.counterparty_id if doc.fields is not None else (doc.payee.id if doc.payee is not None else None)
         named = payees.distinct(found)
         said = intent.spoken(run.message).strip()
+        who = corrections.who_after_verb(run.message) if not named and not payees.mentions(run.message, book) else ""
+        if who and not intent.user_amounts(who):
+            # имени нет в словаре имён («пчёлке» — «Пчёлка-Учёт») или нет вовсе («пупкину»): прежнему получателю по такой реплике не
+            # платим — платёж готовится по своим словам: найдёт получателя банк или скажем, что не нашли
+            run.log.emit("verification", "system", result_brief="назван другой получатель: платёж готовится по своим словам, а не правкой прежнего")
+            return None
         if named and wishes.pay_clause(said) and (intent.user_amounts(run.message) or not corrections.EXPLICIT_RE.search(said)):
             # платёж назван целиком: свои получатель, сумма и назначение. Поправка это или новый — скажет сторож (again.py)
             run.log.emit("verification", "system", result_brief="платёж назван целиком: готовится по своим словам, а не правкой прежнего")
@@ -4390,8 +4408,8 @@ class Orchestrator:
             view=(
                 run.layout
                 if kind == "answer"
-                else ResponseView(more_text=run.layout.more_text)
-                if kind == "confirmation_required" and run.layout is not None and run.layout.more_text
+                else ResponseView(more_text=run.layout.more_text, items=run.layout.items)
+                if kind == "confirmation_required" and run.layout is not None and (run.layout.more_text or run.layout.items)
                 else None
             ),
             options=options,

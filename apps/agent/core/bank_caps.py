@@ -107,7 +107,8 @@ def known(run: Run) -> None:
         return
     if {"change_overdraft", "create_credit_request"} <= run.allowed_drafts and "change_overdraft" in absent_ops(run):
         # «нужен овердрафт, какие условия?» там, где его подключают по заявке: условия заявки полезнее, чем «нет»
-        run.allowed_drafts = run.allowed_drafts - {"change_overdraft"}
+        run.allowed_drafts = {"create_credit_request"}
+        run.resume_call = ToolCall(id=f"code_{run.turn}", name="create_credit_request", arguments={"kind": "overdraft"})
         return
     if "change_overdraft" in run.allowed_drafts:
         # «подними овердрафт до 5 000» — лимит счёта, а не платёж на 5 000 и не лимит карты
@@ -118,7 +119,7 @@ def known(run: Run) -> None:
         if not said and OVERDRAFT_OFF_RE.search(low):
             args = {"off": True}
         run.resume_call = ToolCall(id=f"code_{run.turn}", name="change_overdraft", arguments=args)
-    elif OVERDRAFT_ASK_RE.search(low) and not run.allowed_drafts:
+    elif OVERDRAFT_ASK_RE.search(low) and not run.allowed_drafts and run.resume_call is None:  # стоимость за срок уже считают
         run.resume_call = ToolCall(id=f"code_{run.turn}", name="get_overdraft", arguments={})
         run.code_only = True
 
@@ -180,9 +181,10 @@ def _say(orch: Orchestrator, run: Run, missing: list[BankFeature]) -> None:
         note = texts.t("bank_caps.own_loan")
     run.summary_lines = [f"{head} {note}".strip()]
     if offers:
-        run.summary_lines.append(texts.t("bank_caps.offers", items=", ".join(f.offer for f in offers)))
+        line = texts.t("bank_caps.offers", items=", ".join(f.offer for f in offers))
         if first.key == "overdraft" and any(f.key == "credit_request" for f in offers):
-            run.summary_lines.append(texts.t("bank_caps.overdraft_next"))
+            line = f"{line} {texts.t('bank_caps.overdraft_next')}"
+        run.summary_lines.append(line)
         run.layout = ResponseView(
             items=[
                 ViewItem(
@@ -248,9 +250,11 @@ OWN_OBJECT_RE = re.compile(
 async def _about_absent(run: Run, absent: dict[str, BankFeature], drafts: set[str]) -> set[str]:
     """«Закинуть бабки на депозит», «нужен кредит, закиньте 5 000 на счёт», «хочу закрыть его досрочно одним платежом»: речь
     только о том, чего в банке нет, получатель не назван — глагол платежа тут про сам продукт."""
-    if not drafts & set(absent) or drafts - set(absent) - {"create_payment_draft", "create_own_transfer", "schedule_payment"}:
+    if drafts - set(absent) - {"create_payment_draft", "create_own_transfer", "schedule_payment"}:
         return set()
     low = english.low_of(run.message)
+    if not drafts & set(absent) and (intent.user_amounts(run.message) or intent.STRICT_PAY_RE.search(low)):
+        return set()  # «ці выплачаны мой чарговы платёж па крэдыце» платежом не просят; «заплати 100 по кредиту» — просят
     topics = {key for key, rx in TOPICS.items() if re.search(rx, low)}
     if len(topics) != 1 or not any(f.key in topics for f in absent.values()) or intent.NEW_IBAN_RE.search(run.message.upper()):
         return set()
