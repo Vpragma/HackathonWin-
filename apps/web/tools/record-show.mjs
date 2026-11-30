@@ -273,10 +273,13 @@ const SCENES = [
       const turn = await ask(show, FRAUD, 36);
       await show.wait(() => page.locator(".fraud-stop").last().waitFor({ timeout: 20_000 }), 400);
       await show.scroll(turn.locator(".fraud-stop"), "center");
-      await show.move(page.locator(".fraud-stop").last().getByRole("button", { name: "Отменить платёж" }), 0, -80);
+      const cancel = page.locator(".fraud-stop").last().getByRole("button", { name: "Отменить платёж" });
+      await show.move(cancel, 0, -80);
       await show.hold(3300);
-      await show.click(page.locator(".fraud-stop").last().getByRole("button", { name: "Отменить платёж" }), 900);
-      await show.hold(500);
+      await show.click(cancel, 250);
+      await show.click(page.getByRole("alertdialog").last().getByRole("button", { name: "Отменить платёж" }), 100);
+      await show.wait(() => page.getByText(/Деньги не списаны/).last().waitFor({ timeout: 20_000 }), 500);
+      await show.hold(1300);
     },
   },
   {
