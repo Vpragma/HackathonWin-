@@ -470,6 +470,7 @@
   .app4 .b7-account .action { min-height: 58px; }
   .app4 .b7 .tile { padding: 14px 20px 12px; }
   .app4 .b7 .b7__left > .tile { padding-inline: var(--p7-pad); }
+  .app4 .b7 .b7__left > .tile--spending { order: 2; }
   .app4 .b7 .tile--upcoming,
   .app4 .b7 .bank4__sections { display: none; }
   .app4 .b7 .tile--awaiting .p7-flag { right: -34px; }
@@ -477,7 +478,7 @@
 
   /* поле помощника — внизу правых полей */
   .app4:has(.b7) .app4__main { position: relative; }
-  .app4:has(.b7, .statement, .an6, .products, .pay4, .caps7) .askbar {
+  .app4:has(.b7, .statement, .an6, .products, .pay4, .caps7, .doc7) .askbar {
     position: absolute;
     z-index: 2;
     right: calc(var(--d7-r) + max(0px, (100% - var(--d7-l) - var(--d7-r) - var(--d7-a) - var(--d7-gap) - var(--d7-b)) / 2));
@@ -487,7 +488,7 @@
     padding: 12px 0 40px;
     background: var(--p7-desk);
   }
-  .app4:has(.b7, .statement, .an6, .products, .pay4, .caps7) .askbar .composer { width: 100%; max-width: none; margin: 0; }
+  .app4:has(.b7, .statement, .an6, .products, .pay4, .caps7, .doc7) .askbar .composer { width: 100%; max-width: none; margin: 0; }
 }
 @media (min-width: 1024px) and (max-width: 1360px) {
   .app4 {
@@ -510,14 +511,14 @@
 
 /* ======================= Страницы банка: операции, аналитика, продукты, документы, «Что умеет» ======================= */
 
-.app4 :is(.page.statement, .page.an6, .page.products, .page.caps7),
+.app4 :is(.page.statement, .page.an6, .page.products, .page.caps7, .page.doc7),
 .app4 .page4.pay4 {
   width: 100%;
   max-width: none;
   margin: 0;
   padding: 0;
 }
-.app4 :is(.statement, .an6, .products, .caps7) > .page__main,
+.app4 :is(.statement, .an6, .products, .caps7, .doc7) > .page__main,
 .app4 .page4.pay4 {
   position: relative;
   display: flex;
@@ -785,8 +786,8 @@
 .app4 .an6 .finding .button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--p7-ink); }
 
 @media (min-width: 1024px) {
-  .app4:has(.statement, .an6, .products, .pay4, .caps7) .app4__scroll { scrollbar-gutter: auto; }
-  .app4 :is(.statement, .an6, .products, .caps7) > .page__main,
+  .app4:has(.statement, .an6, .products, .pay4, .caps7, .doc7) .app4__scroll { scrollbar-gutter: auto; }
+  .app4 :is(.statement, .an6, .products, .caps7, .doc7) > .page__main,
   .app4 .page4.pay4 {
     display: grid;
     grid-template-columns: minmax(0, var(--d7-a)) minmax(var(--d7-b0), var(--d7-b));
@@ -795,7 +796,7 @@
     align-items: start;
     padding: 36px var(--d7-r) 40px var(--d7-l);
   }
-  .app4 :is(.statement, .an6, .products, .caps7) > .page__main > *,
+  .app4 :is(.statement, .an6, .products, .caps7, .doc7) > .page__main > *,
   .app4 .page4.pay4 > * { grid-column: 1; min-width: 0; }
   .app4 :is(.statement, .an6, .products, .caps7, .pay4) :is(.page__head, .page4__head) { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 0; }
   .app4 :is(.statement, .an6, .products, .caps7, .pay4) .says {
@@ -820,7 +821,7 @@
   .app4 .an6 .donut__head { grid-column: 2; grid-row: 1; justify-self: stretch; text-align: left; }
   .app4 .an6 .donut__ring { grid-column: 1; grid-row: 1; max-width: 188px; }
   .app4 .an6 .donut__legend { display: grid; margin-top: 10px; }
-  .app4:has(.statement, .an6, .products, .pay4, .caps7) .app4__main { position: relative; }
+  .app4:has(.statement, .an6, .products, .pay4, .caps7, .doc7) .app4__main { position: relative; }
 }
 
 /* ---------- «Платежи и документы»: бланки пунктиром, ниже — бумаги строками ---------- */
@@ -1165,4 +1166,14 @@
 /* вне рабочего стола (вход, «Два банка», пульт, табло) углы те же — 2 px */
 :is(.login, .tb, .adm, .adm-login, .stand) *:not(.avatar, [class*="donut"], [class*="dot"], [class*="spin"], [class*="ring"], [class*="pulse"], [class*="qr"], input[type="radio"]) {
   border-radius: 2px !important;
+}
+
+/* документ по номеру: лист (src/sign/leaf.css) и дорога назад */
+.app4 .doc7 .page__back { margin: 0; padding: 0 8px; }
+.app4 .doc7 .page__back a { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; color: var(--p7-on2); font-size: var(--p7-15); text-decoration: none; }
+@media (hover: hover) {
+  .app4 .doc7 .page__back a:hover { color: var(--p7-on); }
+}
+@media (min-width: 1024px) {
+  .app4 .doc7 .page__back { padding: 0; }
 }

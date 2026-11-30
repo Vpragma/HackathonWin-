@@ -42,6 +42,7 @@ const PAIRS: [string, string, number][] = [
   ["p7-pale", "p7-red", 5],
   ["p7-red", "p7-paper", 4.5],
   ["p7-ok", "p7-paper", 4.5],
+  ["p7-ok-on-desk", "p7-desk", 4.5],
 ];
 
 const base = block(":root");

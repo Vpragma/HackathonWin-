@@ -4,7 +4,10 @@ import { ATTACH_ACCEPT } from "../chat/Attachment";
 import { docTitle } from "../components/docTitle";
 import type { AccountWithBalance } from "../components/AccountsPanel";
 import { Icon } from "../components/Icon";
-import type { Document } from "../contracts/bank";
+import { BankText } from "../components/BankText";
+import { Money } from "../components/Money";
+import { dayOf } from "../components/TxList";
+import type { Document, Transaction } from "../contracts/bank";
 import type { SpendingReport } from "../contracts/bank_money";
 import { overdraftLimit } from "../bankCaps";
 import { formatDate } from "../format/date";
@@ -132,5 +135,29 @@ export function HomeRows({ accounts, spend, monthIndex, onAsk, onFile, skipBalan
         </label>
       </li>
     </ul>
+  );
+}
+
+/** Последние движения на полях компьютера: день, кто, сумма. Имена и суммы — из банка, порядок — его же. */
+export function HomeMoves({ items }: { items: Transaction[] }) {
+  if (!items.length) return null;
+  return (
+    <section className="p7-moves" aria-labelledby="p7-moves">
+      <div className="p7-moves__head">
+        <h2 id="p7-moves">{t("v7.home.moves")}</h2>
+        <Link to="/statement">{t("v7.home.moves_all")}</Link>
+      </div>
+      <ul>
+        {items.slice(0, 7).map((tr) => (
+          <li key={tr.id} data-in={tr.direction === "credit" ? "true" : undefined}>
+            <time className="num" dateTime={dayOf(tr.booked_at)}>
+              {formatDate(tr.booked_at).slice(0, 5)}
+            </time>
+            <BankText value={tr.counterparty_name ? splitLegal(tr.counterparty_name).short : (tr.purpose ?? "")} />
+            <Money amount={tr.amount} currency={tr.currency} direction={tr.direction === "credit" ? "in" : "out"} />
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

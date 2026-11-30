@@ -307,8 +307,7 @@
 .p7[data-state="draft"] > .p7-head .p7-head__sub { color: var(--p7-text2); }
 .p7[data-state="draft"] > .p7-head .p7-net { display: none; }
 .p7[data-state="draft"] .p7-amount__n { color: var(--p7-faint); }
-.p7[data-state="draft"] .p7-print { font-size: var(--p7-17); line-height: 1.3; }
-.p7-rule { border-bottom-style: dashed; border-color: var(--p7-text2); }
+.p7[data-state="draft"] .p7-rule { border-bottom-style: dashed; border-color: var(--p7-text2); }
 
 /* остановленный и отменённый: чернила уходят */
 .p7[data-state="stopped"] > .p7-head,
@@ -390,7 +389,7 @@
 }
 .p7-row + .p7-row { border-top: 1px solid var(--p7-rule); }
 .p7-row__t { flex: 1; min-width: 0; }
-.p7-row__n { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p7-row__n { display: block; font-weight: 500; line-height: 1.2; overflow-wrap: anywhere; }
 .p7-row__s { display: block; font-size: var(--p7-13); line-height: 1.35; color: var(--p7-text2); }
 .p7-row__a { white-space: nowrap; }
 .p7-edge {

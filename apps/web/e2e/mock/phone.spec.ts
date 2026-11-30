@@ -276,7 +276,8 @@ test("код из SMS: шесть ячеек с просветом между т
   await expect(autograph.locator(".autograph__stroke")).toHaveAttribute("data-draw", "true");
   await expect(autograph).toContainText("ИП Кравченко");
   await expect(page.locator(".askbar")).toBeVisible();
-  await expect(page.locator(".sign-card--done")).toContainText("Исполнен", { timeout: 20_000 });
+  // «Исполнен» стоит в пути документа и до исполнения — ждём сам итог
+  await expect(page.locator('.sign-card--done[data-doc-status="EXECUTED"]')).toContainText("Исполнен", { timeout: 20_000 });
   await page.getByRole("link", { name: "Паспорт платежа" }).first().click();
   await expect(page.locator(".passport .stamp")).toContainText(/Исполнен/i);
   await expect(page.locator(".passport .autograph__stroke")).toBeVisible();
@@ -735,4 +736,22 @@ test("листы, шаг с кодом, вопрос об отмене, пасп
   await page.locator(".passport__payment").waitFor();
   await check("паспорт");
   expect(found, found.join("\n")).toEqual([]);
+});
+
+test("главная в низком окне (Telegram, 664): кнопка, край бумаг, «На счёте» и «Траты» — целиком над полем", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  for (const [width, height] of [[390, 664], [360, 664]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(400);
+    const field = (await page.locator(".composer__box").last().boundingBox())!;
+    const balance = page.locator(".ph__rows a[href='/bank']");
+    const spend = page.locator(".ph__rows button");
+    await expect(spend).toContainText(/Траты в .*\d+,\d{2}/);
+    for (const [name, part] of [["кнопка", page.locator(".ph__go")], ["край бумаг", page.locator(".p7-edge")], ["на счёте", balance], ["траты", spend]] as const) {
+      const r = (await part.boundingBox())!;
+      expect(r.y + r.height, `${width}: ${name} над полем`).toBeLessThanOrEqual(field.y + 1);
+      expect(r.height, `${width}: ${name} под палец`).toBeGreaterThanOrEqual(44);
+      expect(r.x + r.width, `${width}: ${name} в окне`).toBeLessThanOrEqual(width);
+    }
+  }
 });
