@@ -24,7 +24,7 @@ import { ChecksList } from "../chat/Answer";
 import { useNarrow } from "../components/useNarrow";
 import { BatchRows } from "./BatchRows";
 import { CodeCells } from "./CodeCells";
-import { CertificateDownload, DocDetailRows, IsoDownload, OrderPrint } from "./DocDetails";
+import { CertificateDownload, DocDetailRows, IsoDownload, OrderPrint, OWN_MOVES } from "./DocDetails";
 import { DocumentPath, isFinal, signedAt } from "./DocumentPath";
 import { GoneRow } from "./GoneRow";
 import { Autograph } from "./Seal";
@@ -710,7 +710,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           {checksValue?.attachment_id ? <InvoiceFile attachmentId={checksValue.attachment_id} /> : null}
           <BatchRows doc={d} rows={checksStale ? [] : checksValue?.rows} />
           <dl className="fields">
-            {d.payee?.name ? (
+            {d.payee?.name && !OWN_MOVES.has(d.type ?? "") ? (
               <div className="fields__row fields__row--main" data-unsure={unsure.has("payee_name") ? "true" : undefined}>
                 <dt>
                   {t("sign.fields.recipient")} {mark("payee_name")}
@@ -723,6 +723,14 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
               </div>
             ) : null}
             <DocDetailRows doc={d} />
+            {full && d.payee?.name && OWN_MOVES.has(d.type ?? "") ? (
+              <div className="fields__row">
+                <dt>{t("sign.details.own_holder")}</dt>
+                <dd>
+                  <BankText value={d.payee.name} />
+                </dd>
+              </div>
+            ) : null}
             {d.payee?.unp ? (
               <div className="fields__row">
                 <dt>{t("sign.fields.recipient_unp")}</dt>

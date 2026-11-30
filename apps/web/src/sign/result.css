@@ -86,3 +86,35 @@
     justify-self: start;
   }
 }
+
+/* условия, которые подписывают (курс, сколько поступит, ставка, срок): подпись и значение видны и в короткой карточке
+   (круг 2, п. 33 и 38) — без подписи число непонятно. Длинный отбор — чтобы пересилить «короткая карточка прячет строки» */
+.sign-card[data-compact] .sign-card__prepared .fields .fields__row.fields__row--key {
+  display: grid;
+}
+
+.sign-card .sign-card__prepared .fields .fields__row.fields__row--key dt {
+  position: static;
+  width: auto;
+  height: auto;
+  clip: auto;
+  clip-path: none;
+  color: var(--color-text-muted);
+}
+
+.sign-card .sign-card__prepared .fields .fields__row.fields__row--key dd {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 599px) {
+  .sign-card[data-compact] .sign-card__prepared .fields .fields__row.fields__row--key {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 0 var(--space-3);
+  }
+
+  .sign-card .sign-card__prepared .fields .fields__row.fields__row--key dd {
+    text-align: right;
+  }
+}

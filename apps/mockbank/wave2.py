@@ -25,6 +25,7 @@ from pydantic import ValidationError
 from apps.common.bank import BankError, BankErrorCode, DocumentDraftInput
 from apps.common.bank_wave2 import validate_details
 from apps.common.money import q
+from apps.common.moneylogic import deposit_income
 from apps.mockbank import requisites as rq
 from apps.mockbank.seed import (
     Account,
@@ -217,8 +218,10 @@ def _deposit_order(core: BankCore, client_id: str, draft: DocumentDraftInput, de
         raise bad("currency", "currency_mismatch", "Валюта депозита не совпадает с валютой счёта")
     if amount < offer.min_amount:
         raise bad("amount", "below_minimum", "Сумма меньше минимальной для этого депозита")
+    # срок и доход считает банк и кладёт в документ: человек подписывает условия, а не только сумму
     details = {**details, "title": offer.title, "rate_percent": format(offer.rate_percent, "f"),
-               "term_days": offer.term_days}  # fmt: skip
+               "term_days": offer.term_days, "end_on": (core.today + timedelta(days=offer.term_days)).isoformat(),
+               "income": f"{deposit_income(amount, offer.rate_percent, offer.term_days):.2f}"}  # fmt: skip
     client = core.client(client_id)
     return Prepared(src, None, amount, src.currency, D("0.00"), details,
                     (client.full_name, client.unp, "", core.self_bic()))  # fmt: skip
