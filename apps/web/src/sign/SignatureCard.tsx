@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useContext, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { ApiError } from "../api/errors";
 import { newIdempotencyKey } from "../api/http";
@@ -15,6 +15,7 @@ import { formatDate, formatTime } from "../format/date";
 import { formatIban, shortIban } from "../format/iban";
 import { formatMoney } from "../format/money";
 import { useSession } from "../session/SessionProvider";
+import { ShellContext } from "../shell/ShellContext";
 import { hasText, t, type TextKey } from "../texts";
 import { Duo } from "../v4/Duo";
 import { Sheet } from "../v4/Sheet";
@@ -24,6 +25,7 @@ import { BatchRows } from "./BatchRows";
 import { CodeCells } from "./CodeCells";
 import { CertificateDownload, DocDetailRows, IsoDownload, OrderPrint } from "./DocDetails";
 import { DocumentPath, isFinal, signedAt } from "./DocumentPath";
+import { GoneRow } from "./GoneRow";
 import { Autograph } from "./Seal";
 import { docValues, docWord } from "./words";
 import "./result.css";
@@ -78,6 +80,16 @@ interface Notice {
   tone: "warn" | "danger";
   checkStatus?: boolean;
 }
+
+/** Банк не принял действие: документ уже в другом состоянии — говорим, в каком на самом деле. */
+const ALREADY: Partial<Record<Document["status"], TextKey>> = {
+  SIGNED: "sign.errors.already_signed",
+  ACCEPTED: "sign.errors.already_signed",
+  EXECUTED: "sign.errors.already_signed",
+  REJECTED: "sign.errors.already_rejected",
+  CANCELLED: "sign.errors.already_cancelled",
+  EXPIRED: "sign.errors.already_expired",
+};
 
 /** Какая проверка помощника говорит о том же, что и пометка банка на документе. */
 const CHECK_OF_FLAG: Record<string, string> = {
@@ -157,6 +169,8 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   // подписали сейчас, на этом экране: росчерк рисуется на глазах; документ открыт позже — он уже стоит
   const [justSigned, setJustSigned] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  // отменили сейчас, кнопкой этой карточки: итог виден целиком, а не строкой
+  const [justCancelled, setJustCancelled] = useState(false);
   const [statusUnknown, setStatusUnknown] = useState(false);
   // банк сейчас не отвечает: показываем последнее известное состояние (время — когда его получили)
   const [staleAt, setStaleAt] = useState<number | null>(null);
@@ -278,8 +292,50 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
     setCode("");
     setPhase("idle");
     setFpAck(false);
-    await Promise.all([loadDoc(), loadChecks()]);
+    const [fresh] = await Promise.all([loadDoc(), loadChecks()]);
+    return fresh;
   }, [loadDoc, loadChecks, doc]);
+
+  // Помощник ответил или в банке что-то изменилось: неподписанный документ мог отмениться поправкой («нет, 120»), и
+  // кнопки подписи на нём быть не должно (круг 2, п. 15). Спрашиваем банк только о нём и молча: банк промолчал —
+  // карточка остаётся как была, подпись он всё равно сверит сам.
+  const shell = useContext(ShellContext);
+  const refreshKey = shell?.refreshKey ?? 0;
+  const seenKey = useRef(refreshKey);
+  const refresh = useRef<() => Promise<void>>(async () => undefined);
+  refresh.current = async () => {
+    const before = current;
+    if (!before || (before.status !== "DRAFT" && before.status !== "AWAITING_SIGNATURE") || busy.current) return;
+    let fresh: Document;
+    try {
+      fresh = await api.bank.getDocument(access, documentId);
+    } catch (err) {
+      fail(err);
+      return;
+    }
+    if (busy.current || (fresh.status === before.status && fresh.fingerprint === before.fingerprint)) return;
+    rememberDocument(fresh);
+    if (fresh.fingerprint !== before.fingerprint) {
+      void reloadAfterChange();
+      return;
+    }
+    if (fresh.status !== "DRAFT" && fresh.status !== "AWAITING_SIGNATURE") {
+      // ввод кода в этой карточке больше ни к чему: и поле, и окно «телефон» закрываются
+      if (phase === "code") expectPhone(0);
+      setChallenge(null);
+      setSpent(false);
+      setCode("");
+      setPhase("idle");
+      setNotice(null);
+      setConfirmCancel(false);
+    }
+    setDoc({ status: "ready", value: fresh });
+  };
+  useEffect(() => {
+    if (seenKey.current === refreshKey) return;
+    seenKey.current = refreshKey;
+    void refresh.current();
+  }, [refreshKey]);
 
   const signError = useCallback(
     (err: unknown) => {
@@ -309,8 +365,16 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           }
         }
         if (err.code === "ALREADY_PROCESSED") {
-          setNotice({ tone: "warn", text: reason === "fingerprint_changed" ? t("sign.errors.draft_changed") : t("sign.errors.already_processed") });
-          void reloadAfterChange();
+          if (reason === "fingerprint_changed") {
+            setNotice({ tone: "warn", text: t("sign.errors.draft_changed") });
+            void reloadAfterChange();
+            return;
+          }
+          expectPhone(0);
+          void reloadAfterChange().then((now) => {
+            const key = now ? ALREADY[now.status] : undefined;
+            setNotice({ tone: "warn", text: key && now ? t(key, docValues(now)) : t("sign.errors.already_processed") });
+          });
           return;
         }
       }
@@ -376,6 +440,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
     setNotice(null);
     try {
       const d = await api.bank.cancelDocument(access, documentId, newIdempotencyKey("cancel"));
+      setJustCancelled(true);
       setDoc({ status: "ready", value: d });
       setConfirmCancel(false);
       setChallenge(null);
@@ -433,6 +498,12 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
         </div>
       </section>
     );
+  }
+
+  // ---------- Отменён не здесь (поправкой, словами, в банке): в разговоре — одной строкой, чем заменён ----------
+
+  if (inChat && d.status === "CANCELLED" && !justCancelled) {
+    return <GoneRow doc={d} title={signedLine(d, title)} titleId={titleId} turns={shell?.turns ?? []} onAsk={onAsk} />;
   }
 
   // ---------- После подписи: строка платежа и путь документа ----------

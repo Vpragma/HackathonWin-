@@ -37,3 +37,52 @@
 .page4__card > .button--wide {
   margin: var(--space-4) 0 0;
 }
+
+/* отменённый документ в разговоре — одной строкой: что с ним стало и ссылка на него целиком (круг 2, п. 15) */
+.sign-card.sign-card--gone {
+  display: grid;
+  grid-template: "icon what again" auto "icon doc again" auto / auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.sign-card__gone-icon {
+  grid-area: icon;
+  color: var(--color-text-muted);
+}
+
+.sign-card__gone-what,
+.sign-card__gone-doc {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sign-card__gone-what {
+  grid-area: what;
+  font-weight: var(--weight-bold);
+}
+
+.sign-card__gone-doc {
+  grid-area: doc;
+  color: var(--color-text-muted);
+}
+
+.sign-card__gone-doc a {
+  color: inherit;
+}
+
+.sign-card__gone-again {
+  grid-area: again;
+}
+
+@media (max-width: 599px) {
+  .sign-card.sign-card--gone {
+    grid-template: "icon what" auto "icon doc" auto ". again" auto / auto minmax(0, 1fr);
+  }
+
+  .sign-card__gone-again {
+    justify-self: start;
+  }
+}
