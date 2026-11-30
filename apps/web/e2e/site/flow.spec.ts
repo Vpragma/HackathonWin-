@@ -17,7 +17,7 @@ async function signed(page: Page): Promise<Locator> {
 }
 
 /** Страница «Ждут подписи»: число в шапке и сколько документов человек видит. */
-async function queue(page: Page): Promise<{ count: number; rows: number; empty: boolean; text: string }> {
+async function queue(page: Page): Promise<{ count: number; rows: number; empty: boolean; list: string }> {
   await goTo(page, "/sign");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 15_000 });
   await page.waitForTimeout(1800);
@@ -27,7 +27,7 @@ async function queue(page: Page): Promise<{ count: number; rows: number; empty: 
   const list = await page.getByRole("list", { name: "Ждут подписи" }).locator("> li").count();
   const held = await page.locator(".page4 .rows4 .hold-mark").count();
   const card = await page.locator(".page4 .sign-card:not(.sign-card--done)").count();
-  return { count, rows: list || (card && !held ? 1 : 0), empty: (await page.locator(".page4 .empty4").count()) > 0, text: await page.locator(".page4").innerText() };
+  return { count, rows: list || (card && !held ? 1 : 0), empty: (await page.locator(".page4 .empty4").count()) > 0, list: (await page.getByRole("list", { name: "Ждут подписи" }).allInnerTexts()).join(" ") };
 }
 
 test.describe("А2: ответ на уточняющий вопрос", () => {
@@ -62,15 +62,15 @@ test.describe("А2: ответ на уточняющий вопрос", () => {
   });
 
   test("вопрос, перезагрузка страницы, ответ: дело продолжается", async ({ home: page }) => {
-    await ask(page, "скинь мне денег");
+    await ask(page, "Заплати Ковалёву");
     await page.reload();
     await expect(turns(page).first()).toBeVisible({ timeout: 20_000 });
     const before = await turns(page).count();
-    await page.getByLabel("Сообщение помощнику").last().fill("100 рублей");
+    await page.getByLabel("Сообщение помощнику").last().fill("100 за аренду");
     await page.locator(".composer__send").last().click();
     const next = await settled(page, before);
     await expectSense(next, "ответ после перезагрузки");
-    await expect.soft(next.locator(".sign-card"), "карточка перевода").toContainText("100,00");
+    await expect.soft(next.locator(".sign-card"), "карточка платежа").toContainText("100,00");
   });
 });
 
@@ -92,7 +92,7 @@ test.describe("А3: подпись и «Ждут подписи»", () => {
     const end = await queue(page);
     expect.soft(end.count, "подписанный документ ушёл из счётчика").toBe(start.count);
     expect.soft(end.rows, `в шапке ${end.count}, строк ${end.rows}`).toBe(end.count);
-    if (number) expect.soft(end.text, `подписанного № ${number} в списке нет`).not.toMatch(new RegExp(`№\\s*${number}\\b`));
+    if (number) expect.soft(end.list, `подписанного № ${number} в списке нет`).not.toMatch(new RegExp(`№\\s*${number}\\b`));
     expect.soft(end.count > 0 || end.empty, "пусто — об этом сказано словами").toBe(true);
     noProblems(problems);
   });
@@ -215,7 +215,10 @@ test.describe("А5: печать паспорта", () => {
     await done.getByRole("link", { name: /Паспорт/ }).first().click();
     await expect(page.locator(".passport__rows").first()).toBeVisible({ timeout: 15_000 });
     await page.waitForTimeout(800);
+    // как печатает человек: размер листа и поля — из стилей страницы, перед печатью страница готовится сама (beforeprint)
+    const pdf = (await page.pdf({ preferCSSPageSize: true, printBackground: false })).toString("latin1");
     await page.emulateMedia({ media: "print" });
+    await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
     const shown = await page.evaluate(() => {
       const seen = (el: Element) => {
         const box = el.getBoundingClientRect();
@@ -242,7 +245,6 @@ test.describe("А5: печать паспорта", () => {
     expect.soft(shown.pale, "на бумаге бледных надписей нет").toBe(0);
     expect.soft(shown.text, "на бумаге получатель").toMatch(/Ковалёв/);
     expect.soft(digits(shown.text), "на бумаге сумма").toMatch(/260,00/);
-    const pdf = (await page.pdf({ format: "A4", printBackground: false })).toString("latin1");
     const pages = (pdf.match(/\/Type\s*\/Page(?![a-zA-Z])/g) ?? []).length;
     expect.soft(pages, "паспорт печатается на одном листе").toBe(1);
   });

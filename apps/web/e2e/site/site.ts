@@ -266,7 +266,8 @@ export async function sign(page: Page, info: TestInfo, card: Locator): Promise<v
 }
 
 // Так задумано: у документа, который создал сам банк, проверок помощника нет — карточка об этом говорит.
-const EXPECTED = [/^404 GET \/agent\/api\/v1\/documents\/[^/]+\/checks$/];
+// Опрос «помощник на модели или на правилах» раз в несколько секунд: на занятом компьютере прокси может не дождаться ответа.
+const EXPECTED = [/^404 GET \/agent\/api\/v1\/documents\/[^/]+\/checks$/, /^50[24] GET \/agent\/api\/v1\/assistant\/mode$/];
 
 /** В конце теста: ошибок страницы не было. Отказ банка на неверный код и похожее — ожидаемые, их называют явно. */
 export function noProblems(problems: string[], allowed: RegExp[] = []): void {

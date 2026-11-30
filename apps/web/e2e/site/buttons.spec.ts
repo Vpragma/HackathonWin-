@@ -89,7 +89,8 @@ test.describe("карточка «не хватает денег»", () => {
   test("погашение кредита: «Выбрать другой счёт» и «Отменить» отвечают по делу", async ({ home: page }) => {
     const turn = await ask(page, "Погаси кредит полностью");
     for (const name of ["Выбрать другой счёт", "Отменить"]) {
-      const button = option(turn, name);
+      // хватает денег — вместо ошибки карточка подписи: у неё своя «Отменить», здесь речь о кнопках под ошибкой
+      const button = option(turn.locator(".error-block"), name);
       if (!(await button.isVisible())) continue;
       const next = await press(page, button);
       await expectSense(next!, `кредит, «${name}»`);
