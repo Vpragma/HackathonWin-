@@ -633,6 +633,57 @@
     color: var(--color-text);
   }
 
+  /* ---------- вопрос с вариантами: вариант — строкой с шевроном, «Напишу сам» — тихой ссылкой ---------- */
+
+  .clarification .option-button:not([data-own]) {
+    position: relative;
+    min-height: 60px;
+    padding-right: 40px;
+  }
+
+  .clarification .option-button:not([data-own])::after {
+    position: absolute;
+    top: 50%;
+    right: 18px;
+    width: 8px;
+    height: 8px;
+    margin-top: -5px;
+    border: solid var(--color-text-muted);
+    border-width: 2px 2px 0 0;
+    content: "";
+    transform: rotate(45deg);
+  }
+
+  .clarification .option-button[data-own] {
+    justify-items: start;
+    width: auto;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-accent-text);
+    text-align: left;
+  }
+
+  /* вопрос антимошенника: главное — он сам; почему — уже сказано на прошлом шаге */
+  .fraud-stop:has(.fraud-stop__question) > .fraud-stop__signals {
+    display: none;
+  }
+
+  .fraud-stop:has(.fraud-stop__question) > .fraud-stop__advice {
+    font-weight: 400;
+  }
+
+  .fraud-stop__question .fraud-stop__question-text {
+    font-size: 1.1875rem;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+
+  .fraud-stop__question .fraud-stop__actions > .button--danger {
+    margin-top: 12px;
+  }
+
   /* ---------- 5. «Не хватает денег» ---------- */
 
   .error-block__lack {
