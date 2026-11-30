@@ -550,9 +550,12 @@
 .app4 :is(.statement, .an6, .products, .b7, .bb) .page__main .segmented:not(:has(> [data-icon])),
 .app4 .filterbar > .segmented {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-start;
   gap: 4px 20px;
+  overflow: visible;
   width: auto;
+  max-width: 100%;
   min-height: 44px;
   padding: 0;
   border: 0;
@@ -1025,7 +1028,9 @@
 .app4 .bb .bb-share rect { fill: var(--p7-ink); }
 .app4 .bb .bb-bars__icon { display: none; }
 .app4 .bb .bb-bars > li { grid-template-columns: minmax(0, 1fr) auto auto; }
-.app4 .bb .bb-plastic { border-radius: 4px; background: repeating-linear-gradient(115deg, transparent 0 6px, var(--p7-engr-thin) 6px 7px), var(--p7-ink); color: var(--p7-on-ink); }
+.app4 .bb .bb-plastic { background: var(--p7-ink); color: var(--p7-on-ink); }
+.app4 .bb .bb-plastic .bb-plastic__gate { background: var(--p7-engr-thin); }
+.app4 .bb .bb-plastic .bb-plastic__foot { color: var(--p7-on-ink2); }
 .app4 .bb .bb-plan { border: 1px solid var(--p7-rule); border-radius: 2px; background: none; }
 .app4 .bb .bb-plan[data-current="true"] { border: 2px solid var(--p7-ink); }
 
