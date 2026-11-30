@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { createApi, type Api } from "../api";
+import { ApiError, createApi, type Api } from "../api";
+import type { AgentApi } from "../api/agent";
+import { hasLabel, onlyLabel, plainLabels } from "../format/labels";
+import { TraceJournal } from "../service/TracePanels";
 import { AppRoutes } from "../App";
 import type { PaymentPassport } from "../contracts/agent_response";
 import type { Document } from "../contracts/bank";
@@ -23,12 +26,12 @@ const passport = (over: Partial<PaymentPassport>): PaymentPassport =>
     ...over,
   }) as unknown as PaymentPassport;
 
-async function open(over: Partial<PaymentPassport> = {}, doc: Partial<Document> = {}): Promise<HTMLElement> {
+async function open(over: Partial<PaymentPassport> = {}, doc: Partial<Document> = {}, agent: Partial<AgentApi> = {}): Promise<HTMLElement> {
   const api: Api = createApi("mock");
   sessionStorage.setItem("hw.session.v1", JSON.stringify(await api.bank.demoLogin("main")));
   const get = api.bank.getDocument;
   api.bank.getDocument = async (token, id) => ({ ...(await get(token, id)), ...doc });
-  api.agent.getPassport = async () => passport(over);
+  Object.assign(api.agent, { getPassport: async () => passport(over) }, agent);
   render(
     <SessionProvider api={api}>
       <MemoryRouter initialEntries={["/documents/doc_57/passport"]}>
@@ -79,5 +82,105 @@ describe("печать одним листом", () => {
     expect(sheetScale(2050, 1025)).toBe(0.5);
     expect(sheetScale(100000)).toBe(0.4);
     expect(sheetScale(0)).toBe(1);
+  });
+});
+
+// Круг 2 проверяющих, А-53 и Б-17: слова человека — дословно, метка модели («[СЧЁТ_7]») на экран человека не попадает.
+const MASKED = {
+  user_message: "ой не ему, [КОНТРАГЕНТ_2] 45 BYN",
+  understood_as: "Платёж контрагенту",
+  steps: [{ id: "s1", operation: "find_counterparty", title: "Контрагент", brief: "Нашёл контрагента: [КОНТРАГЕНТ_2], одно совпадение.", status: "ok", started_at: "2026-11-30T18:16:00+03:00", duration_ms: 1 }],
+  facts: [
+    { id: "f1", label: "Счёт получателя", value: "[СЧЁТ_7]", raw: "", kind: "text" },
+    { id: "f2", label: "Получатель", value: "[КОНТРАГЕНТ_2]", raw: "", kind: "text" },
+    { id: "f3", label: "Сумма платежа", value: "45,00", raw: "45.00", unit: "BYN", kind: "money" },
+  ],
+  assumptions: [{ kind: "other", text: "«ему» понял как [КОНТРАГЕНТ_1]." }],
+  checks: [{ code: "limit", result: "passed", text: "Сумма для [КОНТРАГЕНТ_2] в пределах лимита." }],
+} as unknown as Partial<PaymentPassport>;
+const SAID = "ой не ему, нить-связи 45 рублей";
+const forgotten = async () => {
+  throw new ApiError(404, null, "нет");
+};
+
+describe("паспорт: слова человека и метки", () => {
+  it("слова — дословно, а не переписанные", async () => {
+    const page = await open(MASKED, {}, { turnWords: async () => ({ text: SAID }) });
+    expect(await within(page).findByText(SAID)).toBeInTheDocument();
+    expect(page.textContent).not.toContain("45 BYN»");
+  });
+
+  it("данные, проверки, шаги и допущения — с настоящими именами из своего же ответа", async () => {
+    const page = await open(MASKED, {}, {
+      turnWords: async () => ({ text: SAID }),
+      getDocumentChecks: async () =>
+        ({ document_id: "doc_57", fingerprint: FULL, stale: false, checks: [{ code: "limit", result: "passed", text: "Сумма для ООО «Нить-Связь» в пределах лимита." }],
+          facts: [{ id: "f1", label: "Счёт получателя", value: "BY10XBRM30130000000000060007", raw: "", kind: "text" }] }) as never,
+      getTurn: async () => ({ kind: "confirmation_required", trace_id: "tr_0c4bfe5fb7a1d2d3", session_id: "s", summary: "", assumptions: [{ kind: "other", text: "«ему» понял как ИП Гурко П. А." }],
+        steps: [{ ...MASKED.steps![0], brief: "Нашёл контрагента: ООО «Нить-Связь», одно совпадение." }] }) as never,
+    });
+    for (const text of ["BY10XBRM30130000000000060007", "Нашёл контрагента: ООО «Нить-Связь», одно совпадение.", "«ему» понял как ИП Гурко П. А.", "Сумма для ООО «Нить-Связь» в пределах лимита."])
+      expect(await within(page).findByText((_c, el) => el?.textContent?.trim().startsWith(text) === true && (el.children.length === 0 || el.tagName === "LI"))).toBeInTheDocument();
+    expect(hasLabel(page.textContent)).toBe(false);
+  });
+
+  it("черновик с тех пор изменили (другой отпечаток) — числа из него в паспорт не идут", async () => {
+    const page = await open(MASKED, {}, {
+      getDocumentChecks: async () => ({ document_id: "doc_57", fingerprint: "другой", stale: true, checks: [], facts: [{ id: "f1", label: "Сумма платежа", value: "999,00", raw: "", unit: "BYN", kind: "money" }] }) as never,
+    });
+    expect(await within(page).findByText("45,00 BYN")).toBeInTheDocument();
+    expect(page.textContent).not.toContain("999,00");
+  });
+
+  it("сервис перезапускали, имён взять негде — обычные слова, меток на экране всё равно нет", async () => {
+    const page = await open(MASKED, {}, { turnWords: forgotten, getTurn: async () => null, getDocumentChecks: forgotten });
+    expect(hasLabel(page.textContent)).toBe(false);
+    expect(page.textContent).toContain("ой не ему, получатель");
+    expect(page.textContent).not.toContain("Счёт получателя[");
+  });
+
+  it("«Какие проверки прошёл» — один раз", async () => {
+    const page = await open(MASKED);
+    expect(within(page).getAllByText(t("passport.checks"))).toHaveLength(1);
+  });
+});
+
+describe("журнал для человека", () => {
+  it("его слова — дословно, остальное — без меток", async () => {
+    const api: Api = createApi("mock");
+    sessionStorage.setItem("hw.session.v1", JSON.stringify(await api.bank.demoLogin("main")));
+    api.agent.turnWords = async () => ({ text: SAID });
+    api.agent.getTrace = async () =>
+      [
+        { event_id: "e1", ts: "2026-11-30T18:16:00+03:00", event: "user_message", actor: "user", trace_id: "t", session_id: "s", input: { text: "ой не ему, [КОНТРАГЕНТ_2] 45 BYN" } },
+        { event_id: "e2", ts: "2026-11-30T18:16:01+03:00", event: "tool_call", actor: "agent", tool: "find_counterparty", result_brief: "Нашёл контрагента: [КОНТРАГЕНТ_2], счёт [СЧЁТ_7].", trace_id: "t", session_id: "s" },
+      ] as never;
+    render(
+      <SessionProvider api={api}>
+        <MemoryRouter>
+          <TraceJournal traceId="tr_1" />
+        </MemoryRouter>
+      </SessionProvider>,
+    );
+    expect(await screen.findByText(SAID)).toBeInTheDocument();
+    expect(screen.getByText("Нашёл контрагента: получатель, счёт счёт.")).toBeInTheDocument();
+    expect(hasLabel(document.body.textContent)).toBe(false);
+  });
+});
+
+describe("метка → слово", () => {
+  it.each([
+    ["Платёж [КОНТРАГЕНТ_4] на [СЧЁТ_7]", "Платёж получатель на счёт"],
+    ["[КОНТРАГЕНТ_2] и [КОНТРАГЕНТ_5], снова [КОНТРАГЕНТ_2]", "получатель 1 и получатель 2, снова получатель 1"],
+    ["[ЧТОТО_1]", "личные данные"],
+    ["обычный текст [не метка] № 57", "обычный текст [не метка] № 57"],
+    ["", ""],
+  ])("«%s» → «%s»", (text, words) => {
+    expect(plainLabels(text)).toBe(words);
+  });
+
+  it("строка из одной метки — показывать нечего", () => {
+    expect(onlyLabel("[СЧЁТ_7]")).toBe(true);
+    expect(onlyLabel("счёт [СЧЁТ_7]")).toBe(false);
   });
 });

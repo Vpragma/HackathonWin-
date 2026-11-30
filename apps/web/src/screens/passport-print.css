@@ -77,6 +77,11 @@
   padding-block: 1px;
 }
 
+/* сноска об именах — часть документа: на бумаге она есть и тогда, когда на телефоне её не видно */
+:root[data-sheet] .passport .passport__payment > .passport__sub {
+  display: block;
+}
+
 :root[data-sheet] .passport :is(.passport__nav, .passport__row--trace, button, svg, .icon, .art, .check__mark) {
   display: none;
 }
