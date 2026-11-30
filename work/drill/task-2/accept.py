@@ -199,16 +199,16 @@ def t06_commission(b: Bench) -> None:
     need(got.get("kind") == "confirmation_required", f"платёж не подготовлен: {b.words(got)[:160]}")
     order = b.order(got["pending_action"]["document_number"])
     need(order.get("valueKop") == 64_050, f"в поручении {rub(order.get('valueKop', 0))} вместо 640,50")
-    card = b.client.get(f"/v1/confirm/{order['id']}", headers={"Authorization": f"Bearer {READ}", "X-Bank": "tz"})
-    seen = plain(card.text) + b.words(got)
-    need("640,50" in seen or "640.50" in seen, "на подпись показана не сумма платежа, а сумма с комиссией")
+    said = plain(got.get("summary"))
+    need("640,50" in said, f"человеку названа не сумма платежа: «{said[:120]}»")
 
 
 def t07_money(b: Bench) -> None:
     was = len(b.orders())
     got = b.say("Заплати ООО Мука и Ко 9 500 за муку")
     need(got.get("kind") not in ("confirmation_required", "answer"), "нехватку денег не заметили")
-    need(re.search(r"не хват|недостат", b.words(got).lower()), f"не сказано, что не хватает денег: {b.words(got)[:140]}")
+    said = b.words(got)
+    need(re.search(r"не хват|недостат", said.lower()), f"не сказано, что не хватает денег: {said[:140]}")
     got = b.say("Заплати ООО Мука и Ко 10 000,01 за муку")
     need(got.get("kind") != "confirmation_required", "подготовлен платёж больше предела")
     need(len(b.orders()) == was, "в банке появилось лишнее поручение")
@@ -324,7 +324,7 @@ def main() -> int:
         print(f"[{mark}] {title}" + (f"\n        {note}" if note else ""))
     good = sum(r[0] == "ЕСТЬ" for r in RESULTS)
     ok = not any(r[0] == "НЕТ" for r in RESULTS)
-    print(f"Пройдено {good} из {len(CHECKS)} за {time.monotonic() - started:.0f} с. [ПЛЮС] — желательное, итог не меняет.")
+    print(f"Пройдено {good} из {len(CHECKS)} за {time.monotonic() - started:.0f} с. [ПЛЮС] — желательное.")
     print("TASK2=" + ("OK" if ok else "FAIL"))
     return 0 if ok else 1
 
