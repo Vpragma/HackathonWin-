@@ -133,6 +133,22 @@ def clarify(topic: str, key: str, options: list[Option], operation: str, **value
     )  # fmt: skip
 
 
+def ask_date_again(ctx: OpContext, operation: str, field: str, said: str, day: date | None) -> OpResult:
+    """Дата названа, но не годится: прошла или такой нет. Говорим почему и спрашиваем снова — молча переспросить значит
+    ничего не объяснить."""
+    label, said = texts.label(f"{operation}__{field}"), ctx.labeler.unmask_text(said).strip()[:40]
+    if day is not None:
+        ctx.facts.date(label, day, step=ctx.step_id, event=None, source="user")
+        why = texts.t("clarify.date_again.past", date=format_date(day))
+    else:
+        ctx.facts.text(label, said, step=ctx.step_id, event=None, source="user")
+        why = texts.t("clarify.date_again.unknown", said=said)
+    question = f"{why} {wt(f'clarify.{operation}__{field}.question')}"
+    return OpResult(status="clarification", brief=question, clarification=Clarification(
+        topic="other", question=question, reason=texts.t("clarify.date_again.why"), options=[],
+        operation=operation))  # fmt: skip
+
+
 # --- период ---------------------------------------------------------------------------------------------------
 def period_of(ctx: OpContext, phrase: str | None, date_from: date | None, date_to: date | None,
               default_days: int = 30) -> Period:  # fmt: skip

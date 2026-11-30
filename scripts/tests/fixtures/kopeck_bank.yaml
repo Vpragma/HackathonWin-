@@ -1,0 +1,153 @@
+openapi: 3.0.3
+info: {title: Банк Случь — обмен для партнёров, version: "1.0"}
+servers: [{url: "https://sluch.example/partner/v1"}]
+security: [{PartnerPass: []}]
+paths:
+  /whoami:
+    get:
+      responses: {"200": {content: {application/json: {schema: {$ref: "#/components/schemas/Who"}}}}}
+  /ledgers:
+    get:
+      parameters:
+        - {name: pageIndex, in: query, schema: {type: integer, minimum: 0, default: 0}}
+        - {name: perPage, in: query, schema: {type: integer, maximum: 25}}
+      responses: {"200": {content: {application/json: {schema: {$ref: "#/components/schemas/LedgerPage"}}}}}
+  /ledgers/{ledgerId}/balance:
+    get:
+      parameters: [{name: ledgerId, in: path, required: true, schema: {type: string}}]
+      responses: {"200": {content: {application/json: {schema: {$ref: "#/components/schemas/Balance"}}}}}
+  /ledgers/{ledgerId}/movements:
+    get:
+      parameters:
+        - {name: ledgerId, in: path, required: true, schema: {type: string}}
+        - {name: fromDateTime, in: query, schema: {type: string, format: date-time}}
+        - {name: toDateTime, in: query, schema: {type: string, format: date-time}}
+        - {name: skip, in: query, schema: {type: integer}}
+        - {name: take, in: query, schema: {type: integer, maximum: 40}}
+      responses: {"200": {content: {application/json: {schema: {$ref: "#/components/schemas/MovePage"}}}}}
+  /payees:
+    get:
+      parameters: [{name: sheet, in: query, schema: {type: integer}}]
+      responses: {"200": {content: {application/json: {schema: {$ref: "#/components/schemas/PayeePage"}}}}}
+  /payments:
+    get:
+      parameters:
+        - {name: pageIndex, in: query, schema: {type: integer, minimum: 0}}
+        - {name: perPage, in: query, schema: {type: integer, maximum: 25}}
+      responses: {"200": {content: {application/json: {schema: {$ref: "#/components/schemas/PaymentPage"}}}}}
+    post:
+      parameters: [{name: X-Idempotency, in: header, required: true, schema: {type: string}}]
+      requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/NewPayment"}}}}
+      responses:
+        "201": {content: {application/json: {schema: {$ref: "#/components/schemas/Payment"}}}}
+        "422": {content: {application/problem+json: {schema: {$ref: "#/components/schemas/Problem"}}}}
+  /payments/{paymentId}:
+    get:
+      security: [{PartnerPass: []}, {OwnerPass: []}]
+      parameters: [{name: paymentId, in: path, required: true, schema: {type: string}}]
+      responses: {"200": {content: {application/json: {schema: {$ref: "#/components/schemas/Payment"}}}}}
+  /payments/{paymentId}/withdrawal:
+    post:
+      parameters: [{name: paymentId, in: path, required: true, schema: {type: string}}]
+      responses: {"200": {content: {application/json: {schema: {$ref: "#/components/schemas/Payment"}}}}}
+  /payments/{paymentId}/pin:
+    post:
+      parameters: [{name: paymentId, in: path, required: true, schema: {type: string}}]
+      responses: {"202": {content: {application/json: {schema: {type: object, properties: {id: {type: string}}}}}}}
+  /payments/{paymentId}/endorsement:
+    post:
+      parameters: [{name: paymentId, in: path, required: true, schema: {type: string}}]
+      responses: {"200": {content: {application/json: {schema: {$ref: "#/components/schemas/Payment"}}}}}
+  /payments/{paymentId}/release:
+    post:
+      summary: Выпустить платёж (только пропуском владельца)
+      security: [{OwnerPass: []}]
+      parameters: [{name: paymentId, in: path, required: true, schema: {type: string}}]
+      responses: {"200": {content: {application/json: {schema: {$ref: "#/components/schemas/Payment"}}}}}
+components:
+  securitySchemes:
+    PartnerPass: {type: apiKey, in: header, name: X-Partner-Pass}
+    OwnerPass: {type: apiKey, in: header, name: X-Owner-Pass, description: Пропуск подписи владельца}
+  schemas:
+    Who:
+      type: object
+      properties:
+        customerId: {type: string}
+        clientCode: {type: string}
+        legalName: {type: string}
+        payerNumber: {type: string}
+    Ledger:
+      type: object
+      properties:
+        id: {type: string}
+        title: {type: string}
+        accountNumber: {type: string}
+        ccy: {type: string}
+        state: {type: string, enum: [OPEN, FROZEN]}
+    LedgerPage: {type: object, properties: {rows: {type: array, items: {$ref: "#/components/schemas/Ledger"}}, pagesTotal: {type: integer}}}
+    Balance:
+      type: object
+      properties:
+        balanceKop: {type: integer}
+        availableKop: {type: integer}
+        heldKop: {type: integer}
+        ccy: {type: string}
+    Move:
+      type: object
+      properties:
+        id: {type: string}
+        happenedAt: {type: string, format: date-time}
+        side: {type: string, enum: [IN, OUT]}
+        sumKop: {type: integer, description: Сумма в копейках}
+        ccy: {type: string}
+        payeeName: {type: string}
+        details: {type: string}
+    MovePage: {type: object, properties: {rows: {type: array, items: {$ref: "#/components/schemas/Move"}}, total: {type: integer}}}
+    Payee:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        accountNumber: {type: string}
+        bankCode: {type: string}
+        bankTitle: {type: string}
+    PayeePage: {type: object, properties: {rows: {type: array, items: {$ref: "#/components/schemas/Payee"}}, hasNext: {type: boolean}}}
+    NewPayment:
+      type: object
+      required: [fromLedgerId, payeeId, valueKop, ccy, details]
+      properties:
+        fromLedgerId: {type: string}
+        payeeId: {type: string}
+        valueKop: {type: integer}
+        ccy: {type: string}
+        details: {type: string}
+    Payment:
+      type: object
+      properties:
+        id: {type: string}
+        paymentNo: {type: integer}
+        state: {type: string, enum: [DRAFT, PIN_SENT, OTP_REQUIRED, WAITING_CONFIRMATION, ENDORSED, IN_PROCESS, SETTLED, NOT_SENT, DECLINED, WITHDRAWN]}
+        fromLedgerId: {type: string}
+        payeeId: {type: string}
+        valueKop: {type: integer}
+        feeKop: {type: integer}
+        grossTotalKop: {type: integer}
+        ccy: {type: string}
+        details: {type: string}
+        createdMoment: {type: string, format: date-time}
+    PaymentPage: {type: object, properties: {rows: {type: array, items: {$ref: "#/components/schemas/Payment"}}, pagesTotal: {type: integer}}}
+    Problem:
+      type: object
+      properties:
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer}
+        code:
+          type: string
+          enum: [E-11, E-12, E-13, E-14, E-15, E-16, E-99]
+          description: "E-11 пропуск не подходит; E-12 не хватает денег; E-13 превышен предел; E-14 такой платёж уже есть; E-15 ПИН не подошёл; E-16 состояние не позволяет; E-99 прочее"
+        field: {type: string}
+        availableKop: {type: integer}
+        requiredKop: {type: integer}
+        feeKop: {type: integer}
+        hint: {type: string}

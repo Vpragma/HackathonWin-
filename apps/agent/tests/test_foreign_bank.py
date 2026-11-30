@@ -205,6 +205,26 @@ def test_question_what_if_does_not_invent_a_fee(svc: Service) -> None:
     assert "назовёт банк" in said(r)
 
 
+def test_question_about_the_fee_is_not_answered_with_there_is_none(svc: Service) -> None:
+    """«Комиссии нет» можно сказать, только если это сказал банк."""
+    with foreign(svc, no_fee="never"):
+        r = svc.chat(PAY_FEE)
+        r = svc.chat("А почему такая сумма?", session_id=r["session_id"])
+    assert "комиссии нет" not in said(r).lower() and "не назвал" in said(r), said(r)
+
+
+@pytest.mark.parametrize("text", ["Какие налоги мне платить?", "Заплати налог", "Какой курс доллара?"])
+def test_absent_data_is_said_to_be_absent_and_not_a_failure(svc: Service, text: str) -> None:
+    """Точки у банка нет: это не «банк не отвечает» и не «повторите через пару минут»."""
+    with foreign(svc, absent={"list_obligations", "get_fx_rates"}):
+        r = svc.chat(text)
+    if r["kind"] == "error":
+        shown = normalize_spaces(" ".join(str(r["error"][k]) for k in ("what", "why", "next_text")))
+        assert "таких данных нет" in shown and "не отвечает" not in shown and "пару минут" not in shown, shown
+    else:
+        assert "не отвечает" not in said(r), said(r)
+
+
 # --- (8) причина отказа без поля --------------------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("reason", "message"),
