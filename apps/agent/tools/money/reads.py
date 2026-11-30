@@ -981,8 +981,9 @@ async def get_loan_info(ctx: OpContext, args: LoanInfoInput) -> OpResult:
         result.summary_lines.append(mt("loan.next", due=format_date(nxt.due), payment=money(nxt.payment),
                                        principal=money(nxt.principal), interest=money(nxt.interest)))  # fmt: skip
         # хватает ли — тем же расчётом, что прогноз: счета к оплате и обязательные платежи до того же дня не забыты
-        from apps.agent.tools.wave2.forecast import outlook
+        from apps.agent.tools.wave2.forecast import ENOUGH_RE, outlook
 
+        asked = bool(ENOUGH_RE.search((ctx.session.message or "").lower().replace("ё", "е").replace("і", "и")))
         look = await outlook(ctx, loan.account_id, nxt.due)
         income = ml.q(look.income + look.acquiring)
         f_av = fact_money(ctx, texts.label("available"), look.available, look.events["bal"])
@@ -999,12 +1000,16 @@ async def get_loan_info(ctx: OpContext, args: LoanInfoInput) -> OpResult:
                                  derived=[f_av.id, f_in_all.id, f_obl.id, f_pay.id], formula=formula)  # fmt: skip
             result.fact_ids.append(f_after.id)
             key = "loan.enough" if look.outgo > 0 or income > 0 else "loan.enough_plain"
+            if asked:  # «…и хватит ли денег» — ответ сразу под датой, расчёт — ниже
+                result.summary_lines.append(mt("loan.enough_short", after=money(after)))
             result.summary_lines.append(mt(key, after=money(after), **values))
         else:
             f_short = fact_money(ctx, texts.label("shortfall"), -after, None, calc=True,
                                  derived=[f_av.id, f_in_all.id, f_obl.id, f_pay.id],
                                  formula=f"{f_pay.id} + {f_obl.id} − {f_av.id} − {f_in_all.id}")  # fmt: skip
             result.fact_ids.append(f_short.id)
+            if asked:
+                result.summary_lines.append(mt("loan.not_enough_short", shortfall=money(-after)))
             result.summary_lines.append(mt("loan.not_enough", shortfall=money(-after), **values))
         result.assumptions.append(Assumption(kind="other", text=mt("loan.assumption")))
     result.fact_ids += [f_bal.id, f_int.id, f_total.id, f_left.id]
