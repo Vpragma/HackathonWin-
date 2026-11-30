@@ -124,7 +124,7 @@ class Handler:
                     if await self._link_phone(linked, chat_id):
                         done += " " + text("telegram.phone_linked", "Коды подписи банк будет присылать сюда.")
                     if self.notify is not None:
-                        done = f"{done} {await self.notify.linked(linked)}".strip()
+                        done = f"{done}\n{await self.notify.linked(linked)}".strip()
                     return done
                 if self.stand is not None:
                     return await self._stand_join(chat_id, user_id, code)
@@ -146,7 +146,7 @@ class Handler:
                 return text("stand.sign_owner_only", "Подписать может только владелец в интернет-банке.")
         if message in ("/help", "/start"):
             about = self.notify.about(binding) if self.notify is not None and not binding.stand else ""
-            return " ".join(x for x in (text("telegram.help", "Напишите, что нужно."), about) if x)
+            return "\n".join(x for x in (text("telegram.help", "Напишите, что нужно."), about) if x)
         if is_code(message):
             # код, названный не там, гаснет: банк отзывает все действующие коды клиента; сам код никуда не уходит
             if await self._revoke_codes(binding):

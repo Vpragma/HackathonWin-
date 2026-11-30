@@ -447,7 +447,7 @@ def test_subscribe_again(env: Env, words: str) -> None:
     env.link()
     env.say("/stop")
     env.money("44.00")
-    assert env.say(words)[0].startswith("Пишу первым: платёж отклонён, завтра срок платежа, ")
+    assert env.say(words)[0].startswith("Пишу первым: пришли деньги, завтра срок платежа, платёж отклонён, документ ")
     assert env.tick() == []  # что пришло, пока было выключено, — не новость
     env.money("55.00")
     assert "55,00 BYN" in env.tick()[0]
@@ -527,7 +527,7 @@ def test_stop_and_on_keep_the_choice(env: Env) -> None:
     env.press("notify:money:off")
     env.say("/stop")
     env.say("/on")
-    assert env.kinds() == ("rejected", "due", "waiting")
+    assert env.kinds() == ("due", "rejected", "waiting")
 
 
 def test_setting_is_kept_after_restart(env: Env) -> None:
@@ -579,7 +579,8 @@ def test_command_words(message: str, expected: tuple[str, str | None] | None) ->
 
 def test_link_and_help_tell_about_first_messages(env: Env) -> None:
     answer = env.link()
-    assert "Сам напишу первым: платёж отклонён, завтра срок платежа, документ ждёт подписи второй день, " in answer
+    said = "Сам напишу первым: пришли деньги, завтра срок платежа, платёж отклонён, документ ждёт подписи второй день."
+    assert answer.splitlines()[-1].startswith(said)
     assert "/stop" in answer and "/notify" in answer
     assert "Сам напишу первым" in env.say("/help")[0]
 
@@ -737,7 +738,7 @@ def test_old_keys_are_pruned_settings_stay(tmp_path: Path) -> None:
     store.set_prefs("user_1", n.Prefs(off=frozenset({"money"})))
     store.prune(now)
     assert not store.known("user_1", "money:old") and store.known("user_1", "money:new")
-    assert store.prefs("user_1").kinds == ("rejected", "due", "waiting")
+    assert store.prefs("user_1").kinds == ("due", "rejected", "waiting")
     assert store.sent_today("user_1", now) == 1 and store.sent_today("user_1", old) == 0
     store.close()
 

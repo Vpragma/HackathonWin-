@@ -631,7 +631,7 @@ def test_no_names_sums_chats_and_passes_anywhere(env: Env, caplog: Any, capsys: 
     events = env.journal.by_trace("notify")
     sent = next(e for e in events if e.tool == "notify" and e.status == "ok")
     assert sent.input["kinds"] == {"rejected": 1, "due": 1, "waiting": 1, "money": 1}
-    assert sent.input["documents"] == ["doc_draft1", "doc_draft2"]
+    assert sent.input["documents"] == ["doc_draft1", "doc_draft2"]  # в том же порядке, что в сообщении
     assert (sent.channel, sent.actor, sent.user) == ("telegram", "system", user_label(MAIN))
     assert "Пришли деньги — [СУММА]. Отправитель: [КОНТРАГЕНТ]," in sent.result_brief
     assert "Платёж № 51 отклонён, деньги не списаны: [КОНТРАГЕНТ], [СУММА]" in sent.result_brief

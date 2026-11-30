@@ -47,7 +47,8 @@ from apps.telegram.links import Binding, LinkStore
 
 log = logging.getLogger("apps.telegram")
 
-KINDS = ("rejected", "due", "waiting", "money")  # в этом порядке и пишем: сначала то, что требует действия
+KINDS = ("money", "due", "rejected", "waiting")  # как в docs/20
+URGENT = ("rejected", "due", "waiting", "money")  # порядок строк в сообщении: сначала то, что требует действия
 HAPPENED = ("rejected", "money")  # случилось: что было до привязки — не новость
 SECTIONS = {"rejected": "/documents", "due": "/documents", "waiting": "/sign", "money": "/statement"}
 PARTS = {"rejected": ("rejected",), "due": ("obligations", "invoices"), "waiting": ("waiting",), "money": ("money",)}
@@ -569,6 +570,7 @@ class Notifier:
         return await self._send(chat_id, binding, news, now)
 
     async def _send(self, chat_id: int, binding: Binding, news: list[Found], now: datetime) -> int:
+        news = sorted(news, key=lambda f: (URGENT.index(f.kind), f.order, f.key))
         user, keys = binding.user_label, [f.key for f in news]
         last = self.store.sent_today(user, now) + 1 >= PER_DAY
         message, markup = self.compose(news, last=last)  # до записи: не собралось — событие остаётся новым
@@ -636,7 +638,6 @@ class Notifier:
         self, news: list[Found], *, last: bool = False, button_allowed: bool = True
     ) -> tuple[str, dict[str, Any]]:
         """Текст и кнопки: одно событие — одна-две фразы, несколько — список."""
-        news = sorted(news, key=lambda f: (KINDS.index(f.kind), f.order, f.key))
         if len(news) == 1:
             lines = [news[0].line]
         else:
