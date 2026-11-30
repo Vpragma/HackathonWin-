@@ -138,3 +138,9 @@ items:
       - {say: "2000", op: none, kind: question, no_doc: true}
       - {say: "это сумма платежа", op: create_payment_draft, kind: question, has: ["Кому"], no_doc: true}
     stub: true
+  - id: D-192
+    title: "Номер, похожий на вариант, — не он"
+    turns:
+      - {say: "отмени документ", op: cancel_document, kind: question, no_doc: true}
+      - {say: "169", op: cancel_document, kind: question, has: ["169"], no_doc: true}
+    stub: true

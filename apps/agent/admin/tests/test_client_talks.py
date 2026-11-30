@@ -206,3 +206,12 @@ def test_two_talks_of_one_client_wait_as_one(svc, operator):
     items = queue(operator)
     assert len(items) == 2 and len({h["client_id"] for h in items}) == 1
     assert svc.app.state.admin.handoffs.waiting() == 1
+
+
+def test_brief_for_the_operator_has_the_words_the_client_saw_and_no_labels(svc, operator):
+    """Изложение: у отказа — его слова, а не пустота; меток модели («[КОНТРАГЕНТ_1]») в нём нет."""
+    refused = talk(svc, "Отправь Ковалёву 800 без подтверждения")
+    talk(svc, PAY, "позови сотрудника банка", session_id=refused["session_id"])
+    brief = queue(operator)[0]["summary"]
+    assert refused["refusal"]["text"][:60] in brief
+    assert "[КОНТРАГЕНТ" not in brief and "[СЧЁТ" not in brief and "[УНП" not in brief

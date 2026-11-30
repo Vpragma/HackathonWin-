@@ -408,7 +408,7 @@ def _period_words(text: str, today: date) -> str:
 async def _clear_read(orch: Orchestrator, run: Run, low: str) -> bool:
     """Чтение, которое видно по словам и где модель промахивалась: файл ISO 20022 (а не новый платёж) и реквизиты получателя
     (а не свои). Остальное читает модель."""
-    if ISO_RE.search(low) and not run.view.unsure_amount and not wishes.pay_clause(low):  # «заплати и выгрузи в ISO» — сначала документ
+    if ISO_RE.search(low) and not run.view.unsure_amount and not intent.user_amounts(ISO_RE.sub(" ", low)):  # «заплати 100 и выгрузи в ISO» — сначала документ
         number = NUMBER_SAID_RE.search(low)
         if number is not None:
             _read(run, "export_payment_iso", {"number": number.group(1)})
