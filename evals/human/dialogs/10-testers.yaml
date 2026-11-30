@@ -144,3 +144,23 @@ items:
       - {say: "отмени документ", op: cancel_document, kind: question, no_doc: true}
       - {say: "169", op: cancel_document, kind: question, has: ["169"], no_doc: true}
     stub: true
+  - id: D-193
+    title: "«Ой не ему, … 45 рублей» — новый получатель, прежнему не платим"
+    turns:
+      - {say: "заплати ковалёву 111 за аренду", op: create_payment_draft, kind: card}
+      - {say: "ой не ему, связь-онлайн 45 рублей", op: create_payment_draft, kind: card, has: ["Связь-Онлайн", "45,00"]}
+    stub: true
+  - id: D-194
+    title: "Нового получателя не узнали — вопрос «кому», прежнему не платим"
+    turns:
+      - {say: "заплати ковалёву 111 за аренду", op: create_payment_draft, kind: card}
+      - {say: "ой не ему, рогам и копытам 45 рублей", op: none, kind: question, has: ["Кому платим"], no_doc: true}
+      - {say: "связь-онлайн", op: create_payment_draft, kind: card, has: ["Связь-Онлайн", "45,00"]}
+    stub: true
+  - id: D-195
+    title: "Чужой вопрос посреди дела дела не теряет"
+    turns:
+      - {say: "заплати савицкому олегу 150", op: create_payment_draft, kind: question, no_doc: true}
+      - {say: "а какой курс доллара?", op: get_fx_rates, kind: answer, has: ["Вернёмся к делу"], no_doc: true}
+      - {say: "за доставку шкафа", op: create_payment_draft, kind: card, doc: {amount: "150.00"}}
+    stub: true

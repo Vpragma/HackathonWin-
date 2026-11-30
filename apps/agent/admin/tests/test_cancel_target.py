@@ -327,6 +327,16 @@ def test_all_drafts_of_one_payee_and_the_rest(guest):
     assert rest["kind"] == "clarification" and {o["label"].split()[1] for o in rest["options"] if o["label"].startswith("№")} == {n for n, _, _ in WAITING[guest.name]}
 
 
+@pytest.mark.security
+@pytest.mark.parametrize("answer", ["первую, {p2}", "вторую, {p1}", "последний", "последнюю", "тот самый", "ну тот"])
+def test_answer_that_contradicts_itself_or_names_nothing_is_asked_again(guest, answer):
+    (n1, p1, _), (n2, p2, _) = both_of(guest)
+    before = guest.cancelled()
+    guest.send("отмени документ")
+    done = guest.send(answer.format(p1=p1.lower(), p2=p2.lower()))
+    assert guest.cancelled() == before and done["kind"] == "clarification", (done["kind"], done["summary"])
+
+
 def test_rest_is_what_was_offered_and_not_chosen(guest):
     (n1, _, _), (n2, _, _) = both_of(guest)
     before = guest.cancelled()
