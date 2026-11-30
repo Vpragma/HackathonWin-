@@ -507,6 +507,22 @@ STRICT_PAY_RE = re.compile(
 )
 
 
+COUNT_HOW_RE = re.compile(r"(?<![а-я])(?:сколько|скока|скок|кольки|какой|какая|каков|на\s+сколько)(?![а-я])")
+COUNT_IF_RE = re.compile(r"(?<![а-я])(?:если|кали|кабы)(?![а-я])")
+COUNT_Q_RE = re.compile(r"^(?:а|и|ну|хм)?\s*(?:что|што|как)?\s*(?:если|кали)\s+[^.!]{1,80}\?$")  # «а если 100 евро?»
+
+
+def counts_only(text: str) -> bool:
+    """Просят посчитать: «скока выйдет, если поменять 100 евро в рубли», «какая комиссия», «хватит ли». Документа такая реплика
+    не создаёт и подготовленного не меняет — есть он в разговоре или нет (круг 3, А3)."""
+    low = spoken(text)
+    if STRICT_PAY_RE.search(low):
+        return False
+    what_if = bool(HYPO_RE.search(low) or (COUNT_HOW_RE.search(low) and COUNT_IF_RE.search(low)) or COUNT_Q_RE.match(low.strip()))
+    hypo = what_if and not MOVE_IMP.search(low) and not HYPO_DO_RE.search(low)
+    return hypo or fee_question(low) or about_payment(low) in ("enough", "worth")
+
+
 WANT_PAY_RE = re.compile(r"(?<![а-я])(?:хочу|хотел\w*|нужно|надо|хачу|трэба)\s+(?:[^\s.!?]+\s+){0,5}?(?:(?:за|о)?платить|перевести|отправить|перечислить|скинуть|кинуть|заплациць|перавесци)(?![а-я])")
 
 

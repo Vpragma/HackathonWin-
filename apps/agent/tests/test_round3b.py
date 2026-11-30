@@ -280,3 +280,105 @@ def test_rule_about_the_balance_is_not_a_calculation(shared: Stand) -> None:
     reply = shared.say("a", "если после платежа ковалёву останется меньше 500, предупреди меня")
     assert reply.doc is None or reply.doc["type"] == "assistant_rule", reply.text
     assert "спишется" not in reply.text, reply.text
+
+
+# --- проверяющий А: расчёт посреди разговора (А3, А15, А16, А21, А23, А26) ---------------------------------------------------------------
+@pytest.mark.parametrize("ask", [
+    "скока выйдет если поменять 100 евро в рубли", "сколько будет, если продать 100 евро?", "а если 100 евро?", "какая комиссия за такую покупку?", "сколько получу, если продам 50 долларов",
+])  # fmt: skip
+def test_calculation_never_touches_the_order(stand: Stand, ask: str) -> None:
+    """А3 (а): вопрос-расчёт документа не создаёт и прежний не отменяет — есть документ в разговоре или нет."""
+    first = stand.say("a", "купи 50 долларов")
+    assert first.doc is not None and first.doc["type"] == "fx_order", first.text
+    before = stand.documents("a")
+    reply = stand.say("a", ask, session=first.body["session_id"])
+    assert stand.documents("a") == before and reply.kind != "confirmation_required", reply.text
+    kept = next(d for d in stand.apps["a"].state.core.data.documents if d.id == first.doc["id"])
+    assert str(kept.status) in ("DRAFT", "AWAITING_SIGNATURE"), kept.status
+
+
+@pytest.mark.parametrize(("text", "only"), [
+    ("скока выйдет если поменять 100 евро в рубли", True), ("сколько будет, если продать 50 долларов", True), ("а если 100 евро?", True), ("а если на 12 месяцев?", True),
+    ("поменяй 100 евро в рубли", False), ("нет, лучше продай 100 евро", False), ("хочу поменять 100 евро", False), ("исправь на 100, если можно", False), ("нет, лучше 70", False),
+])  # fmt: skip
+def test_what_only_counts(text: str, only: bool) -> None:
+    assert intent.counts_only(text) is only
+
+
+def test_correction_of_the_order_still_works(stand: Stand) -> None:
+    first = stand.say("a", "купи 50 долларов")
+    second = stand.say("a", "нет, лучше 70", session=first.body["session_id"])
+    assert second.kind == "confirmation_required" and "70,00" in second.text.replace(" ", " "), second.text
+
+
+def test_named_currency_is_never_replaced(stand: Stand) -> None:
+    """А3 (б): евро ≠ доллар — заявка не создаётся, спрашиваем."""
+    stand.spy.script = [ToolCall(id="m1", name="create_fx_order", arguments={"currency": "USD", "amount": "100", "side": "buy"})]
+    before = stand.documents("a")
+    reply = stand.say("a", "купи 100 евро")
+    stand.spy.script = []
+    assert stand.documents("a") == before and reply.doc is None, reply.text
+    assert reply.kind == "clarification" and "евро" in reply.text and "доллары" in reply.text, reply.text
+
+
+def test_waiting_order_is_mentioned_next_to_a_calculation(stand: Stand) -> None:
+    """А15: «это расчёт, документа нет» при ждущей заявке — неправда."""
+    first = stand.say("a", "положи 1000 на депозит на год")
+    assert first.kind == "confirmation_required", first.text
+    reply = stand.say("a", "а сколько процентов набежит, если положить 1000 на 3 месяца?", session=first.body["session_id"])
+    assert "документа нет" not in reply.text and f"№ {first.doc['number']}" in reply.text and "ждёт подписи" in reply.text, reply.text
+
+
+def test_calculation_without_an_order_says_there_is_none(stand: Stand) -> None:
+    reply = stand.say("a", "сколько процентов набежит, если положить 1000 на 3 месяца?")
+    assert "документа нет" in reply.text and "ждёт подписи" not in reply.text, reply.text
+
+
+def test_role_line_is_only_for_a_payee_chosen_by_role(stand: Stand) -> None:
+    """А16: «не за ремонт, а за аренду шкафа» — получатель прежний, назвал его человек: приписки «аренду вы платите…» нет."""
+    first = stand.say("a", "заплати Савицкому Олегу 60 рублей за ремонт")
+    second = stand.say("a", "не, 70 и не за ремонт а за аренду шкафа", session=first.body["session_id"])
+    assert "вы платите получателю" not in first.text + second.text, second.text
+
+
+def test_certificate_language_is_said(stand: Stand) -> None:
+    """А26: язык «для визы» выбран помощником — назван в ответе и предложен русский."""
+    stand.spy.script = [ToolCall(id="m1", name="create_certificate_request", arguments={"kind": "certificate_balance", "language": "en"})]
+    reply = stand.say("a", "нужна справка об остатке для визы")
+    stand.spy.script = []
+    assert reply.kind == "confirmation_required" and "английский, для визы" in reply.text and "на русском" in reply.text, reply.text
+
+
+def test_certificate_language_said_by_the_person(stand: Stand) -> None:
+    stand.spy.script = [ToolCall(id="m1", name="create_certificate_request", arguments={"kind": "certificate_balance", "language": "en"})]
+    reply = stand.say("a", "нужна справка об остатке на английском")
+    stand.spy.script = []
+    assert "Нужен русский" not in reply.text and "английском" in reply.text, reply.text
+
+
+def test_currency_balance_in_roubles(shared: Stand) -> None:
+    """А21: остаток валютного счёта по курсу покупки банка."""
+    reply = shared.say("a", "сколько у меня долларов и сколько это в рублях")
+    assert "1 250,00 USD" in reply.text and "3 700,00 BYN" in reply.text and reply.doc is None, reply.text
+
+
+def test_rate_question_is_not_a_balance(shared: Stand) -> None:
+    assert "1 250,00 USD" not in shared.say("a", "сколько стоит доллар в рублях").text
+
+
+@pytest.mark.parametrize("text", ["сколько я могу уйти в минус и сколько это будет стоить если взять 1000 на месяц", "сколько стоит овердрафт на 1000 на месяц"])
+def test_cost_of_the_overdraft(shared: Stand, text: str) -> None:
+    """А23: лимит, ставка и проценты за срок — считает код, это не «задачка»."""
+    reply = shared.say("b", text)
+    cost = (Decimal("1000") * Decimal("13.9") * 30 / Decimal(36500)).quantize(Decimal("0.01"))
+    assert "Задачи решать" not in reply.text and "3 000,00" in reply.text and "13,9" in reply.text, reply.text
+    assert str(cost).replace(".", ",") in reply.text and reply.doc is None, reply.text
+
+
+def test_overdraft_cost_where_there_is_no_overdraft(shared: Stand) -> None:
+    reply = shared.say("a", "сколько я могу уйти в минус и сколько это будет стоить если взять 1000 на месяц")
+    assert "овердрафта нет" in reply.text and "Задачи решать" not in reply.text, reply.text
+
+
+def test_arithmetic_is_still_arithmetic(shared: Stand) -> None:
+    assert "овердрафт" not in shared.say("b", "сколько будет 5 минус 3").text.lower()

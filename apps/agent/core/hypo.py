@@ -50,6 +50,8 @@ async def answer(run: Run, low: str) -> bool:
     fee = intent.fee_question(low)
     offer = bool(OFFER_ASK_RE.search(low)) and bool(DEPOSIT_TALK_RE.search(low))
     maybe = bool(IF_RE.search(low)) and bool(HOW_MUCH_RE.search(low)) and not intent.HYPO_DO_RE.search(low)
+    if await _holds(run, low):
+        return True
     asks = intent.about_payment(low)
     if asks is not None and run.allowed_drafts - intent.FEE_CLOSED:
         asks = None  # «если после платежа останется меньше 500, предупреди» — правило, а не расчёт
@@ -76,6 +78,32 @@ async def answer(run: Run, low: str) -> bool:
     run.resume_call = ToolCall(id=f"code_{run.turn}", name=name, arguments=arguments)
     run.code_only = True
     run.log.emit("verification", "system", result_brief="вопрос «а если»: расчёт чтением, документа нет")
+    return True
+
+
+HOLDS_RE = re.compile(
+    r"(?<![а-я])(?:сколько|скока|скок|кольки)\s+(?:[^\s.!?]+\s+){0,4}?(?:доллар|баксов|далар|долярау|евро|еура|валют)\w*[^.!?]{0,50}?(?:в|на|у)\s+(?:белорусск\w+\s+)?(?:рубл|руб(?![а-я])|byn)"
+    r"|(?<![а-я])(?:мои|мае|моих)\s+(?:доллар|бакс|далар|евро|еура)\w*\s+(?:в|на|у)\s+(?:рубл|руб(?![а-я])|byn)"
+)
+
+
+async def _holds(run: Run, low: str) -> bool:
+    """«Сколько у меня долларов и сколько это в рублях»: остаток валютного счёта по курсу, по которому банк её покупает."""
+    code = "USD" if DOLLAR_RE.search(low) else "EUR" if EURO_RE.search(low) else None
+    if code is None or run.resume_call is not None or intent.user_amounts(run.message) or not HOLDS_RE.search(low):
+        return False
+    if not re.search(r"(?<![а-я])(?:у\s+меня|у\s+мяне|мои|моих|мае|есть|лежит|на\s+сч[её]т)", low):
+        return False  # «сколько стоит доллар в рублях» — вопрос о курсе, а не об остатке
+    try:
+        amount = await _currency_balance(run, code)
+    except BankError:
+        return False
+    if not amount:
+        return False
+    run.allowed_drafts = set()
+    run.resume_call = ToolCall(id=f"code_{run.turn}", name="get_fx_rates", arguments={"currency": code, "amount": f"{amount:.2f}", "side": "sell"})
+    run.code_only = True
+    run.log.emit("verification", "system", result_brief="остаток валюты в рублях: расчёт чтением, документа нет")
     return True
 
 
@@ -148,8 +176,11 @@ async def _args(run: Run, low: str, amount: Decimal | None, *, fee: bool = False
     code = "USD" if DOLLAR_RE.search(low) else "EUR" if EURO_RE.search(low) else None
     if code is not None and (SELL_RE.search(low) or BUY_RE.search(low)):
         side = "buy" if BUY_RE.search(low) and not SELL_RE.search(low) else "sell"
+        from apps.agent.core import expected
+
+        side = expected.fx_side(low) or side  # «поменять рубли на доллары» — покупка, «евро в рубли» — продажа
         if RUB_TO_FX_RE.search(low):
-            side = "buy"  # «поменять рубли на доллары» — человек покупает валюту
+            side = "buy"
         if amount is None and side == "sell" and (ALL_RE.search(low) or re.search(r"(?<![а-я])(?:мои|мае|остаток)", low)):
             amount = await _currency_balance(run, code)
         return ("get_fx_rates", {"currency": code, "amount": f"{amount:.2f}", "side": side}) if amount else None

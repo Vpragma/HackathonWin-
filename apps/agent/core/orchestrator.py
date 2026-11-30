@@ -1675,6 +1675,8 @@ class Orchestrator:
         if distance < 1 or distance > 5:
             return None
         op_name = session.last_draft_call[2]
+        if intent.counts_only(run.message):
+            return None  # «скока выйдет, если поменять 100 евро в рубли» после заявки на доллары — расчёт, а не её правка
         message = corrections.without_questions(run.raw_message or run.message)
         if not message:
             return None  # вопрос документа не меняет: «а что за счета на 16 тысяч?» — не «исправь на 16 000»
@@ -2420,6 +2422,30 @@ class Orchestrator:
         run.model_text = None
         return True
 
+    def _other_currency(self, run: Run, call: ToolCall) -> bool:
+        """Человек назвал одну валюту, а в вызове другая (евро ≠ доллар): заявка не создаётся — вопрос, какую (круг 3, А3)."""
+        from apps.agent.core import hypo
+
+        low = intent.spoken(run.message)
+        said = {code for code, rx in (("USD", hypo.DOLLAR_RE), ("EUR", hypo.EURO_RE)) if rx.search(low)}
+        given = str(call.arguments.get("currency") or "USD").upper()
+        if len(said) != 1 or given in said:
+            return False
+        want = said.pop()
+        names = {code: texts.t(f"plain.currency_{code.lower()}") for code in ("USD", "EUR")}
+        args = {k: v for k, v in call.arguments.items() if k in ("amount", "side", "amount_in")}
+        run.clarification = Clarification(
+            topic="ambiguous", question=texts.t("plain.other_currency", said=names[want], given=names[given]),
+            reason=texts.t("plain.number_why"), operation="",
+            options=[Option(id=f"o{i}", label=names[code].capitalize(), payload={
+                "action": "call", "operation": "create_fx_order", "args": {**args, "currency": code},
+                "match": "евро|eur" if code == "EUR" else "доллар|бакс|usd"}) for i, code in enumerate((want, given), start=1)],
+        )  # fmt: skip
+        run.clarify_call = None
+        run.log.emit("policy_check", "policy", tool="fx_from_user", status="warning", error_code="FX_NOT_FROM_USER",
+                     result_brief="валюта в вызове не та, что назвал человек: заявки нет, спрашиваем")  # fmt: skip
+        return True
+
     def _fx_from_user(self, run: Run, call: ToolCall) -> ToolCall:
         """Обмен валюты — по словам человека: что на что («поменяйте 100 долларов на рубли» — продажа) и в какой валюте названа
         сумма («поменять 300 рублей на доллары» — рубли, а не 300 долларов)."""
@@ -3075,6 +3101,8 @@ class Orchestrator:
             ), False
         if op.name == "create_fx_order":
             call = self._fx_from_user(run, call)
+            if self._other_currency(run, call):
+                return reply("clarification", {"question": run.clarification.question if run.clarification else ""}), True
         if op.name == "create_loan_repayment" and call.arguments.get("mode") == "full":
             # «погаси кредит 300, чтобы быстрее закрыть»: сумма названа — гасим её, а не весь кредит
             mine = await expected.loan(run) if not expected.LOAN_FULL_RE.search(intent.spoken(run.message)) else None

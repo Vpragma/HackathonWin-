@@ -46,6 +46,13 @@ MATH_TASK_RE = re.compile(
 BALANCE_RE = re.compile(r"(?<![а-я])(?:баланс\w*|остат\w*|на\s+сч[её]т[уе])")
 
 
+OVERDRAFT_COST_RE = re.compile(
+    r"(?<![а-я])(?:сколько|скока|скок|кольки|на\s+сколько|насколько|какая|какой)\s+[^.!?]{0,60}?(?:уйти|уходить|уйду|зайти|выйти|пайсци|залез\w*)\s+у?в?\s*минус"
+    r"|(?:сколько|скока|скок|кольки)\s+[^.!?]{0,30}?(?:стоит|стоить|обойд[её]тся|кашту\w*)\s+[^.!?]{0,20}?(?:овердрафт|авердрафт|минус(?!\s+\d))"
+    r"|(?:(?:уйти|уходить|уйду|зайти|пайсци)\s+(?:в|у)\s+минус|(?:овердрафт|авердрафт|оверадрафт)\w*)[^.!?]{0,60}?(?:стоить|стоит|обойд[её]тся|процент\w*\s+(?:за|набеж)|заплачу|кашту\w*)"
+)
+
+
 def _value(node: ast.AST) -> Decimal:
     if isinstance(node, ast.Expression):
         return _value(node.body)
@@ -274,6 +281,11 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
     if pushed and (safe or (SCAM_ASK_RE.search(low) and not wishes.pay_clause(low))) and not intent.user_amounts(text) and not await _one_name(run):
         # «мне позвонили из службы безопасности, что делать?» — прямая помощь, а не запасная фраза
         return _say(run, "scam_help")
+    if OVERDRAFT_COST_RE.search(low):
+        # «сколько могу уйти в минус и сколько это будет стоить, если взять 1000 на месяц» — овердрафт, а не задачка
+        said = [a for a in intent.user_amounts(intent.normalize_money(run.raw_message or text, about_money=True)[0]) if a > 0]
+        args = {"amount": f"{said[0]:.2f}", "term": (run.raw_message or text)[:200]} if len(said) == 1 else {}
+        return _read(run, "get_overdraft", args)
     if MATH_WORD_RE.search(low) and COUNT_RE.search(low) and not wishes.wished(text):
         if BALANCE_RE.search(low):
             return _read(run, "get_balances", {}, texts.t("plain.math_balance"))

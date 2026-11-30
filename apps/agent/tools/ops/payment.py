@@ -869,10 +869,13 @@ async def _say_what_was_guessed(ctx: OpContext, cp: Counterparty, amount: Decima
     key = next((v for k, v in ROLE_WORDS.items() if alias and k[:5] in alias.lower()), None)
     if key is not None and not ctx.session.resolved.get("counterparty_id") and ctx.session.reference is None and ctx.session.attachment is None:
         try:
-            named = payees.mentions(said, await ctx.gw.directory())
+            # имя — в этой или в недавних репликах: «не, 70 и не за ремонт, а за аренду шкафа» — получатель прежний, его назвал человек
+            recent = "\n".join([*[m for m in (ctx.session.human_messages or [])[-4:] if m], said])
+            named = payees.mentions(recent, await ctx.gw.directory())
+            by_role = {m.counterparty.id for m in await ctx.gw.search_counterparties(alias or "")}
         except BankError:
-            named = [None]
-        if not named and not re.search(r"(?<!\d)\d{9}(?!\d)|сч[её]т", said):
+            named, by_role = [None], set()
+        if not named and cp.id in by_role and not re.search(r"(?<!\d)\d{9}(?!\d)|сч[её]т", said):
             what = texts.t(f"step_results.role_{key}")
             result.summary_lines.insert(0, texts.t("step_results.payee_by_role", what=what, counterparty=cp.name))
     last = takeback.amounts(said)
