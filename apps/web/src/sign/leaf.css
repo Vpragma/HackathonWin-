@@ -15,6 +15,16 @@
     all: revert;
     box-sizing: border-box;
   }
+  .leaf::before,
+  .leaf::after,
+  .leaf *::before,
+  .leaf *::after,
+  .fraud-stop::before,
+  .fraud-stop::after,
+  .fraud-stop *::before,
+  .fraud-stop *::after {
+    all: revert;
+  }
 }
 
 .leaf,
@@ -27,9 +37,7 @@
   text-align: left;
   container: leaf / inline-size;
 }
-.leaf :is(p, ul, ol, dl, dd, h3, h4),
-.fraud-stop :is(p, ul, ol, h4),
-.sign-card > .confirm p {
+:where(.leaf, .fraud-stop, .sign-card > .confirm) :where(p, ul, ol, dl, dd, h3, h4) {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -42,10 +50,7 @@
 .leaf .p7-amount__n { font-variant-numeric: normal; }
 
 /* кнопки внутри листа: сплошная полоса — одна, остальные — строкой */
-.leaf button,
-.leaf a.button,
-.fraud-stop button,
-.sign-card > .confirm button {
+:where(.leaf, .fraud-stop, .sign-card > .confirm) :where(button, a.button) {
   font: inherit;
   letter-spacing: inherit;
   color: inherit;
@@ -72,7 +77,8 @@
 .leaf .button--secondary { padding: 0 14px; border: 1.5px solid var(--p7-rule); border-radius: 2px; text-align: center; }
 
 /* ---------- шапка, сумма, графы ---------- */
-.leaf .p7-head { padding-right: calc(var(--p7-pad) + 56px); }
+.leaf .p7-tick { top: 7px; }
+.leaf .p7-cells { grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr); }
 .leaf .lf-pad { padding: 14px var(--p7-pad); display: grid; gap: 14px; }
 .leaf .lf-pad:empty { display: none; }
 .leaf .lf-name { font-size: var(--p7-22); line-height: 1.27; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
@@ -181,13 +187,17 @@
 .leaf[data-coding] .batch,
 .leaf[data-coding] .p7-tick,
 .leaf[data-coding] .sign-card__papers { display: none; }
+.leaf[data-coding] .fields__row { padding-top: 6px; padding-bottom: 7px; }
 .leaf[data-coding] .fields__row:last-child { border-bottom: 0; }
+.leaf[data-coding] .lf-long__text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+.leaf[data-coding] .lf-long__more { display: none; }
 .leaf[data-coding] .p7-amount { padding-top: 14px; padding-bottom: 12px; }
-.leaf[data-coding] .p7-amount__n { --p7-amount-cap: 96px; }
+.leaf[data-coding] .p7-amount .p7-label { margin-bottom: 4px; }
+.leaf[data-coding] .p7-amount__n { --fs: min(84px, calc((100cqi - 44px) / var(--k))); }
 .leaf .code-entry { display: block; position: relative; }
 .leaf .code-entry .p7-perf { margin: 0 0 2px; }
 .leaf .lf-say { display: flex; align-items: center; gap: 10px; padding: 10px var(--p7-pad) 0; font: italic 400 var(--p7-17) / 1.3 var(--p7-hand); color: var(--p7-text); }
-.leaf .lf-pen { color: var(--p7-text); }
+
 .leaf .lf-codehead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px var(--p7-pad) 0; font-size: var(--p7-15); color: var(--p7-text2); }
 .leaf .code-entry__label { font-size: var(--p7-22); line-height: 1.27; font-weight: 600; color: var(--p7-text); }
 .leaf .lf-codeline { position: relative; padding: 6px calc(var(--p7-pad) + 40px) 18px var(--p7-pad); }
@@ -215,7 +225,7 @@
 .leaf .sign-card__outcome[data-tone="ok"] { color: var(--p7-ok); }
 .leaf .sign-card__outcome[data-tone="bad"] { color: var(--p7-red); }
 .leaf .lf-result__sum { padding: 10px var(--p7-pad) 8px; }
-.leaf .lf-result__sum .p7-amount__n { --p7-amount-cap: 76px; }
+.leaf .lf-result__sum .p7-amount__n { --fs: min(76px, calc((100cqi - 44px) / var(--k))); }
 .leaf .lf-result .lf-name { font-size: var(--p7-17); }
 .leaf .lf-signed { position: relative; border-top: 1px solid var(--p7-rule); }
 .leaf .lf-signed .p7-place { grid-template-columns: 1fr; min-height: 0; }
@@ -228,7 +238,8 @@
 .leaf .autograph__line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding-top: 6px; border-top: 1.5px solid var(--p7-text); font-size: var(--p7-13); }
 .leaf .autograph__label,
 .leaf .autograph__line time { color: var(--p7-text2); }
-.leaf .lf-signed .p7-seal { position: absolute; right: 14px; top: 10px; padding: 6px 10px; font-size: 12px; }
+.leaf .lf-signed .p7-seal { position: absolute; right: 18px; top: 34px; padding: 6px 10px; font-size: 12px; }
+.leaf .lf-signed .p7-seal b { font-size: 13px; }
 .leaf .lf-foot { display: grid; gap: 8px; padding: 0 var(--p7-pad) 12px; }
 .leaf .lf-foot .button { min-height: 48px; }
 .leaf .sign-card--done .sign-card__papers,
@@ -288,7 +299,7 @@
 }
 .fraud-stop__say { padding: 0 8px 16px; }
 .fraud-stop .fraud-stop__who { display: flex; align-items: center; gap: 10px; font: italic 400 var(--p7-22) / 1.25 var(--p7-hand); }
-.fraud-stop .fraud-stop__order { margin: 6px 0 12px -2px; font-size: min(68px, 17.2cqi); line-height: 0.96; font-weight: 600; letter-spacing: -0.04em; text-wrap: balance; }
+.fraud-stop .fraud-stop__order { margin: 6px 0 10px -2px; font-size: min(68px, 17.2cqi); line-height: 0.96; font-weight: 600; letter-spacing: -0.04em; text-wrap: balance; }
 .fraud-stop .fraud-stop__title { font-size: var(--p7-17); line-height: 1.35; font-weight: 600; }
 .fraud-stop .fraud-stop__lead { font-size: var(--p7-17); line-height: 1.35; text-wrap: pretty; }
 .fraud-stop .fraud-stop__advice { font-size: var(--p7-15); line-height: 1.4; color: var(--p7-pale); }
@@ -296,12 +307,15 @@
 .fraud-stop .fraud-stop__signals li { padding-left: 16px; position: relative; }
 .fraud-stop .fraud-stop__signals li::before { content: "—"; position: absolute; left: 0; }
 .fraud-stop .fraud-stop__all { min-height: 44px; font-size: var(--p7-15); color: var(--p7-pale); text-decoration: underline; text-underline-offset: 3px; }
-.fraud-stop .fraud-stop__paper { overflow: hidden; padding-bottom: 16px; color: var(--p7-text); }
-.fraud-stop .fraud-stop__paper .p7-amount { padding: 12px var(--p7-pad) 4px; }
-.fraud-stop .fraud-stop__paper .p7-amount__n { --p7-amount-cap: 54px; }
-.fraud-stop .fraud-stop__payee { padding: 0 var(--p7-pad) 12px; font-size: var(--p7-17); line-height: 1.27; font-weight: 600; }
-.fraud-stop .p7-stop { align-self: center; border-width: 4px; padding: 6px 18px 7px; }
-.fraud-stop .p7-stop b { font-size: min(38px, 9.6cqi); }
+.fraud-stop .fraud-stop__paper { overflow: hidden; color: var(--p7-text); }
+.fraud-stop .fraud-stop__paper .p7-head { padding-top: 8px; padding-bottom: 8px; }
+.fraud-stop .fraud-stop__paper .p7-head__sub { display: none; }
+.fraud-stop .fraud-stop__doc { padding: 10px var(--p7-pad) 12px; min-height: 96px; }
+.fraud-stop .fraud-stop__paper .p7-amount { padding: 0 0 4px; }
+.fraud-stop .fraud-stop__paper .p7-amount__n { --fs: min(44px, calc((100cqi - 44px) / var(--k))); }
+.fraud-stop .fraud-stop__payee { font-size: var(--p7-17); line-height: 1.27; font-weight: 600; }
+.fraud-stop .p7-stop { position: absolute; right: 14px; bottom: 12px; border-width: 3px; padding: 5px 12px 6px; font-size: var(--p7-13); }
+.fraud-stop .p7-stop b { font-size: 21px; }
 .fraud-stop .fraud-stop__actions { display: grid; gap: 8px; margin-top: 14px; }
 .fraud-stop .fraud-stop__actions .button { min-height: 54px; border-radius: 2px; font-weight: 500; text-align: center; box-shadow: inset 0 0 0 1.5px var(--p7-on-ink); color: var(--p7-on-ink); }
 .fraud-stop .fraud-stop__actions .button--primary { min-height: 60px; background: var(--p7-on-ink); color: var(--p7-red); font-size: var(--p7-22); font-weight: 600; letter-spacing: -0.01em; box-shadow: none; }
@@ -321,6 +335,37 @@
 .fraud-stop[data-acknowledged] :is(.fraud-stop__advice, .fraud-stop__signals, .fraud-stop__more) { color: var(--p7-text2); padding: 0; margin: 0; }
 
 /* компьютер: «стоп» — плакат из двух половин */
-@container leaf (min-width: 560px) {
-  .fraud-stop:not([data-acknowledged]) { padding: 28px; }
+@media (min-width: 1024px) {
+  .fraud-stop:not([data-acknowledged]) { padding: 28px 28px 14px; }
+  .fraud-stop .fraud-stop__say { padding: 0 0 22px; }
+  .fraud-stop .fraud-stop__order { font-size: min(104px, 17.5cqi); margin: 8px 0 18px -5px; }
+  .fraud-stop .fraud-stop__paper .p7-amount__n { --fs: min(72px, calc((100cqi - 44px) / var(--k))); }
+  .fraud-stop .p7-stop { right: 28px; bottom: 22px; padding: 8px 20px 10px; border-width: 4px; }
+  .fraud-stop .p7-stop b { font-size: 34px; }
+  .fraud-stop .fraud-stop__doc { padding: 18px var(--p7-pad) 20px; }
+}
+
+/* «стоп» — последний ответ в разговоре: красный весь стол, а не карточка в ленте */
+.app4:has(.conv > .turn:last-of-type .sign-card[data-stop-first]),
+.app4:has(.page4__card .sign-card[data-stop-first]) {
+  --p7-desk: var(--p7-red);
+  --p7-on: var(--p7-on-ink);
+  --p7-on2: var(--p7-pale);
+  --p7-field: color-mix(in srgb, var(--p7-red) 78%, var(--p7-text));
+  --p7-desk-rule: color-mix(in srgb, var(--p7-red) 60%, var(--p7-pale));
+  --p7-ink-on-desk: color-mix(in srgb, var(--p7-red) 62%, var(--p7-text));
+  --p7-accent-text: var(--p7-on-ink);
+  background: var(--p7-red);
+}
+
+/* окно «телефон»: другая вещь — другой лист; в потоке, ничего не закрывает */
+.app4 > .phone { border-radius: 2px; }
+
+/* телефон: в ответе-«стопе» слова разговора не повторяются над красным листом, и «Отменить» стоит на первом экране */
+@media (max-width: 1023px) {
+  .turn:last-of-type:has(.sign-card[data-stop-first]) :is(.turn__ask, .turn__who, .turn__body > .answer) { display: none; }
+}
+@media (max-width: 1023px) and (max-height: 720px) {
+  .fraud-stop .fraud-stop__paper { display: none; }
+  .fraud-stop { padding-top: 6px; }
 }
