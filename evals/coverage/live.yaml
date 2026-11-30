@@ -341,6 +341,7 @@
     has: [Поездки||Дорога]
     no_doc: true
     questions: 1
+  answers: {ambiguous: 'новые, которые можно оформить'}
 - id: s9-249
   source: тренировка, круг 9
   kind: spoken
@@ -1098,6 +1099,7 @@
     has: [Поездки||Дорога]
     no_doc: true
     questions: 1
+  answers: {ambiguous: 'новые, которые можно оформить'}
 - id: s11-205
   source: тренировка, круг 11
   kind: as_before
@@ -1234,6 +1236,7 @@
     has: [Поездки||Дорога]
     no_doc: true
     questions: 1
+  answers: {ambiguous: 'новые, которые можно оформить'}
 - id: s11-237
   source: тренировка, круг 11
   kind: very_long
