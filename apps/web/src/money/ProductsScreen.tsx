@@ -1,11 +1,11 @@
 import { useSearchParams } from "react-router";
 import { BankText } from "../components/BankText";
-import { Icon } from "../components/Icon";
 import { Money } from "../components/Money";
 import { shortIban } from "../format/iban";
 import { HeroMoney } from "../home/Widgets";
 import { useShell } from "../shell/ShellContext";
 import { t, type TextKey } from "../texts";
+import { Art } from "../v4/Art";
 import { CardsScreen } from "./CardsScreen";
 import { LoansScreen } from "./LoansScreen";
 import { Loaded } from "./parts";
@@ -71,10 +71,7 @@ function CardsTab() {
             <ul className="product-list">
               {items.map((c) => (
                 <li key={c.id} className="product" data-status={c.status ?? "active"}>
-                  <span className="product__card" aria-hidden="true">
-                    <span className="product__card-chip" />
-                    <span className="product__card-num num">{c.masked_number.replace(/\*+\s*/, "")}</span>
-                  </span>
+                  <Art name="card" size={80} />
                   <span className="product__body">
                     <span className="product__amount num">
                       {c.daily_limit ? <HeroMoney amount={c.daily_limit} currency={c.currency ?? "BYN"} /> : null}
@@ -112,10 +109,7 @@ function AccountsTab() {
       <ul className="product-list">
         {accounts.map(({ account, balance }) => (
           <li key={account.id} className="product">
-            <span className="product__badge" aria-hidden="true">
-              <Icon name="wallet" size={20} />
-              <span className="product__code">{account.currency}</span>
-            </span>
+            <Art name="coins" size={72} />
             <span className="product__body">
               <span className="product__amount">{balance ? <HeroMoney amount={balance.available} currency={balance.currency} /> : null}</span>
               <span className="product__sub">
@@ -151,9 +145,7 @@ function DepositTab() {
         <ul className="product-list">
           {deposits.map(({ account, balance }) => (
             <li key={account.id} className="product">
-              <span className="product__badge" aria-hidden="true">
-                <Icon name="lock" size={20} />
-              </span>
+              <Art name="lock" size={72} />
               <span className="product__body">
                 <span className="product__amount">{balance ? <HeroMoney amount={balance.balance} currency={balance.currency} /> : null}</span>
                 <span className="product__sub">

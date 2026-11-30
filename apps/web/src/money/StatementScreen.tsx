@@ -206,7 +206,7 @@ export function StatementScreen() {
                 ) : null}
 
                 <section className="tile" aria-labelledby="statement-title">
-                  <h2 id="statement-title" className="tile__title">
+                  <h2 id="statement-title" className="visually-hidden">
                     {t("home.transactions_title")}
                   </h2>
                   {st.count === 0 ? <p className="empty">{t("money.statement.empty")}</p> : <TxList items={[...(st.transactions ?? [])].reverse()} reasons />}

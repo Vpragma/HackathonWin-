@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 import { BankText } from "../components/BankText";
 import { Icon } from "../components/Icon";
-import { categoryIcon, categoryKey, type CategoryKey } from "../format/category";
+import { categoryIcon, type CategoryKey } from "../format/category";
+import { useNarrow } from "../components/useNarrow";
+import { formatMoney } from "../format/money";
 import { kop } from "./num";
 
 /**
@@ -111,28 +113,44 @@ export interface Column {
   lineText?: string;
 }
 
-const W = 560;
-const H = 260;
-const PAD = { top: 16, right: 8, bottom: 32, left: 8 };
+const PAD = { top: 26, right: 4, bottom: 30, left: 4 };
 
-/** Столбцы по месяцам с разбивкой по категориям и линией дохода. */
+/**
+ * Столбцы по месяцам: доход и расход рядом (12.15: «серая ломаная без подписей — непонятно, что это»), над столбцом — его
+ * сумма, снизу — месяц. Размер рисунка — под ширину экрана, чтобы подписи не мельчали.
+ */
 export function MonthColumns({ columns, selected, onSelect, label, lineLabel }: { columns: Column[]; selected?: string | null; onSelect?: (key: string) => void; label: string; lineLabel: string }) {
+  const narrow = useNarrow();
+  const W = narrow ? 326 : 700;
+  const H = narrow ? 220 : 240;
   const max = Math.max(1, ...columns.map((c) => Math.max(kop(c.total), kop(c.line ?? "0"))));
   const innerW = W - PAD.left - PAD.right;
   const innerH = H - PAD.top - PAD.bottom;
   const step = innerW / Math.max(1, columns.length);
-  const barW = Math.min(40, step * 0.58);
+  const gap = narrow ? 4 : 8;
+  const barW = Math.min(narrow ? 40 : 84, step * 0.36);
   const y = (v: number) => PAD.top + innerH - (v / max) * innerH;
-  const points = columns.map((c, i) => `${(PAD.left + step * i + step / 2).toFixed(1)},${y(kop(c.line ?? "0")).toFixed(1)}`).join(" ");
+  const figures = barW >= 30; // сумма над столбцом — когда помещается
+  const bar = (key: string, x: number, value: number, kind: "income" | "expenses", text: string | undefined) => {
+    const h = Math.max(value > 0 ? 3 : 0, (value / max) * innerH);
+    if (h <= 0) return null;
+    return (
+      <g key={key}>
+        <rect className={kind === "income" ? "columns__in" : "columns__seg"} x={x} y={PAD.top + innerH - h} width={barW} height={h} rx={Math.min(6, h / 2)} />
+        {figures && text ? (
+          <text className="columns__sum" x={x + barW / 2} y={PAD.top + innerH - h - 8} textAnchor="middle">
+            {text}
+          </text>
+        ) : null}
+      </g>
+    );
+  };
   return (
     <div className="columns">
       <svg className="columns__svg" viewBox={`0 0 ${W} ${H}`} role="group" aria-label={label}>
-        {[0.25, 0.5, 0.75, 1].map((g) => (
-          <line key={g} className="columns__grid" x1={PAD.left} x2={W - PAD.right} y1={y(max * g)} y2={y(max * g)} />
-        ))}
+        <line className="columns__grid" x1={PAD.left} x2={W - PAD.right} y1={y(0)} y2={y(0)} />
         {columns.map((c, i) => {
-          const x = PAD.left + step * i + (step - barW) / 2;
-          let acc = 0;
+          const mid = PAD.left + step * i + step / 2;
           return (
             <g
               key={c.key}
@@ -155,29 +173,22 @@ export function MonthColumns({ columns, selected, onSelect, label, lineLabel }: 
               }
             >
               <rect className="columns__hit" x={PAD.left + step * i} y={PAD.top} width={step} height={innerH + PAD.bottom} />
-              {c.segments.map((s) => {
-                const h = (kop(s.value) / max) * innerH;
-                const top = y(acc + kop(s.value));
-                acc += kop(s.value);
-                return h > 0.4 ? <rect key={s.key} className="columns__seg" data-cat={categoryKey(s.key)} x={x} y={top} width={barW} height={h} /> : null;
-              })}
-              <text className="columns__label" x={PAD.left + step * i + step / 2} y={H - 10} textAnchor="middle">
+              {c.line ? bar("in", mid - gap / 2 - barW, kop(c.line), "income", whole(c.line)) : null}
+              {c.segments.map((s) => bar(s.key, c.line ? mid + gap / 2 : mid - barW / 2, kop(s.value), "expenses", whole(s.value)))}
+              <text className="columns__label" x={mid} y={H - 8} textAnchor="middle">
                 {c.label}
               </text>
             </g>
           );
         })}
-        {columns.some((c) => c.line) ? (
-          <>
-            <polyline className="columns__line" points={points} />
-            {columns.map((c, i) => (
-              <circle key={c.key} className="columns__dot" cx={PAD.left + step * i + step / 2} cy={y(kop(c.line ?? "0"))} r="3.5" />
-            ))}
-          </>
-        ) : null}
       </svg>
     </div>
   );
+}
+
+/** Сумма над столбцом — без копеек и валюты: точная сумма есть в таблице и в подписи для чтения с экрана. */
+function whole(amount: string): string {
+  return formatMoney(amount).replace(/,\d{2}$/, "");
 }
 
 /** Легенда графика: цвет — слово. */
@@ -186,7 +197,7 @@ export function Legend({ items }: { items: { key: string; label: string; line?: 
     <ul className="legend">
       {items.map((it) => (
         <li key={it.key} className="legend__item">
-          <span className={it.line ? "legend__line" : "legend__swatch"} data-cat={it.line ? undefined : categoryKey(it.key)} aria-hidden="true" />
+          <span className="legend__swatch" data-kind={it.line ? "income" : "expenses"} aria-hidden="true" />
           {it.label}
         </li>
       ))}

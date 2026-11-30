@@ -1,34 +1,32 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { bankDative, bankName, chooseBank, currentBank, type BankId } from "../bankChoice";
 import { BankMark, Icon } from "../components/Icon";
-import { config } from "../config";
 import { useSession } from "../session/SessionProvider";
 import { t } from "../texts";
+import { Art } from "./Art";
+import { assistantName, faceOf, useFace, type FaceId } from "./face";
 
 /**
- * Знак помощника (docs/17, «Продукт — ИИ-помощник»): светящаяся сфера — свет, а не талисман. Круг 3: пузырь с
- * «глазами» проверяющий назвал самой «нейросетевой» деталью (предмет, названный дешёвым, убирается); круг 2: искра —
- * знак Gemini. Перелив цвета акцента и блик — токенами; свечение — только у крупной сферы на главной.
+ * Знак помощника — нарисованная плитка его лица (12.16): ключ, перо или искра. Готов к вставке где угодно: `size` —
+ * сторона самой плитки (тень и поля файла выходят за неё); мельче 20 px — один рисунок цветом текста. Файл стоит фоном, а
+ * не кодом в странице: у файлов одинаковые имена градиентов. `face` — показать чужое лицо (выбор лица в меню).
  */
-export function AssistantMark({ size = 32, glow = false }: { size?: number; glow?: boolean }) {
-  const id = useId().replace(/:/g, "");
-  // Круг 6: глянцевый шар — «стоковый ИИ-шар». Свой знак — монограмма: первая буква имени продукта шрифтом с
-  // засечками (тем же, что приветствие) в скруглённом квадрате с переливом бирюзы в глубокий синий. Имя продукта
-  // ещё не выбрано — буква берётся из настройки PRODUCT_NAME.
-  const letter = (config.productName.trim()[0] ?? "П").toUpperCase();
+export function AssistantMark({ size = 32, glow = false, face: shown }: { size?: number; glow?: boolean; face?: FaceId }) {
+  const mine = useFace();
+  const face = shown ? faceOf(shown) : mine;
+  if (size < 20) {
+    return (
+      <span
+        className="assistant-glyph"
+        aria-hidden="true"
+        style={{ width: size, height: size, maskImage: `url("${face.glyph}")`, WebkitMaskImage: `url("${face.glyph}")` }}
+      />
+    );
+  }
   return (
-    <svg className="assistant-mark" data-glow={glow ? "true" : undefined} width={size} height={size} viewBox="0 0 40 40" aria-hidden="true" focusable="false">
-      <defs>
-        <linearGradient id={`am-${id}`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" className="assistant-mark__hi" />
-          <stop offset="1" className="assistant-mark__lo" />
-        </linearGradient>
-      </defs>
-      <rect x="1" y="1" width="38" height="38" rx="11" fill={`url(#am-${id})`} />
-      <text className="assistant-mark__letter" x="20" y="28.5" textAnchor="middle">
-        {letter}
-      </text>
-    </svg>
+    <span className="assistant-mark" data-glow={glow ? "true" : undefined} aria-hidden="true" style={{ width: size, height: size }}>
+      <span className="assistant-mark__pic" style={{ backgroundImage: `url("${face.mark}")` }} />
+    </span>
   );
 }
 
@@ -54,19 +52,24 @@ export function CardArt({ last4 = "4821", width = 132 }: { last4?: string; width
   );
 }
 
-/** Имя помощника рядом со знаком. */
-export function AssistantName({ size = 32 }: { size?: number }) {
+/** Имя помощника рядом со знаком; `sub` — строкой под именем: «ИИ-помощник», «подключён к Банку Вежа». */
+export function AssistantName({ size = 32, sub }: { size?: number; sub?: ReactNode }) {
+  const face = useFace();
   return (
     <span className="assistant-name">
       <AssistantMark size={size} />
-      <span className="assistant-name__text">{config.productName}</span>
+      <span className="assistant-name__who">
+        <span className="assistant-name__text">{assistantName(face.id)}</span>
+        {sub ? <span className="assistant-name__sub">{sub}</span> : null}
+      </span>
     </span>
   );
 }
 
 /**
  * «Подключён к: Банк Вежа ▾» — помощник подключается к банку, а не живёт в нём (docs/17, «Продукт», п. 2). В списке —
- * второй банк: переход в него — новый вход (пропуск выдаёт сам банк), разговор и данные не смешиваются.
+ * второй банк: переход в него — новый вход (пропуск выдаёт сам банк), разговор и данные не смешиваются. На телефоне —
+ * строкой под именем помощника, как «Всегда на связи» у образца чата.
  */
 export function BankSwitch({ compact = false }: { compact?: boolean }) {
   const { logout } = useSession();
@@ -98,10 +101,10 @@ export function BankSwitch({ compact = false }: { compact?: boolean }) {
   return (
     <div className="bank-switch" ref={box} data-compact={compact ? "true" : undefined}>
       <button type="button" className="bank-switch__button" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((v) => !v)}>
-        <BankMark bank={bank} size={compact ? 18 : 20} />
+        {compact ? null : <BankPicture bank={bank} />}
         <span className="bank-switch__text">
-          {compact ? null : <span className="bank-switch__label">{t("v4.connected_to")}</span>}
-          <span className="bank-switch__name">{compact ? bankName(bank) : bankDative(bankName(bank))}</span>
+          <span className="bank-switch__label">{compact ? t("v6.connected") : t("v4.connected_to")}</span>
+          <span className="bank-switch__name">{bankDative(bankName(bank))}</span>
         </span>
         <Icon name="chevron-down" size={16} />
       </button>
@@ -110,7 +113,7 @@ export function BankSwitch({ compact = false }: { compact?: boolean }) {
           <p className="bank-switch__hint">{t("v4.connected_hint")}</p>
           {(["a", "b"] as BankId[]).map((id) => (
             <button key={id} type="button" role="menuitemradio" aria-checked={id === bank} className="bank-switch__item" onClick={() => void switchTo(id)}>
-              <BankMark bank={id} size={24} />
+              <BankPicture bank={id} />
               <span>{bankName(id)}</span>
               {id === bank ? <Icon name="check" size={18} /> : <span className="bank-switch__go">{t("v4.connect")}</span>}
             </button>
@@ -119,4 +122,9 @@ export function BankSwitch({ compact = false }: { compact?: boolean }) {
       ) : null}
     </div>
   );
+}
+
+/** Предмет банка: у «Вежи» — башня из рисунков штаба, у второго банка — его знак. */
+export function BankPicture({ bank, size = 40 }: { bank: BankId; size?: number }) {
+  return bank === "a" ? <Art name="tower" size={size} /> : <BankMark bank={bank} size={Math.round(size * 0.8)} />;
 }

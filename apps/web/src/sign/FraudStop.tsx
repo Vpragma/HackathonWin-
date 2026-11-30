@@ -1,8 +1,8 @@
 import { useEffect, useId, useState } from "react";
 import type { FraudAssessment } from "../contracts/agent_response";
 import type { FraudHold } from "../contracts/bank";
-import shieldStop from "../assets/art/shield-stop.svg";
 import { t } from "../texts";
+import { Art } from "../v4/Art";
 
 /**
  * Антимошенник, уровень 2 «стоп» (docs/15-standout.md, раздел 5). Помощник не запрещает — решает человек, — но
@@ -49,19 +49,19 @@ export function FraudStop({
 
   return (
     <section className="fraud-stop" role="alert" aria-labelledby={titleId} data-acknowledged={acknowledged ? "true" : undefined}>
+      <Art name="shield-stop" size={72} className="fraud-stop__art" />
       <div className="fraud-stop__head">
-        <img className="fraud-stop__art" src={shieldStop} alt="" width={64} height={64} />
         <h4 className="fraud-stop__title" id={titleId}>
           {t(payment ? "sign.fraud.title" : "sign.fraud.title_card")}
         </h4>
+        {payee || amount ? (
+          <p className="fraud-stop__who">
+            {amount ? <span className="fraud-stop__amount num">{amount}</span> : null}
+            {amount && payee ? <span className="fraud-stop__sep"> · </span> : null}
+            {payee ? <span className="fraud-stop__payee">{payee}</span> : null}
+          </p>
+        ) : null}
       </div>
-      {payee || amount ? (
-        <p className="fraud-stop__who">
-          {amount ? <span className="fraud-stop__amount num">{amount}</span> : null}
-          {amount && payee ? <span className="fraud-stop__sep"> · </span> : null}
-          {payee ? <span className="fraud-stop__payee">{payee}</span> : null}
-        </p>
-      ) : null}
       {fraud.advice ? <p className="fraud-stop__advice">{fraud.advice}</p> : null}
       {hold?.answer === "someone" ? <p className="fraud-stop__advice">{t("sign.fraud.someone_advice")}</p> : null}
       <ul className="fraud-stop__signals" aria-label={t("sign.fraud.signals")}>
@@ -71,10 +71,10 @@ export function FraudStop({
       </ul>
       {!acknowledged && !asking ? (
         <div className="fraud-stop__actions">
-          <button type="button" className="button button--primary button--wide" onClick={onCancel}>
+          <button type="button" className="button button--primary button--danger" onClick={onCancel}>
             {t(payment ? "actions.cancel_payment" : "actions.cancel_document")}
           </button>
-          <button type="button" className="button button--text fraud-stop__continue" onClick={() => setAsking(true)}>
+          <button type="button" className="button button--secondary fraud-stop__continue" onClick={() => setAsking(true)}>
             {t("sign.fraud.continue")}
           </button>
         </div>
@@ -91,7 +91,7 @@ export function FraudStop({
               {t("sign.fraud.answer_nobody")}
             </button>
           </div>
-          <button type="button" className="button button--primary" onClick={onCancel}>
+          <button type="button" className="button button--primary button--danger" onClick={onCancel}>
             {t(payment ? "actions.cancel_payment" : "actions.cancel_document")}
           </button>
         </div>

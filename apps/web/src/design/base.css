@@ -3,6 +3,8 @@
  * Подключать после tokens.css: import "./design/tokens.css"; import "./design/base.css";
  */
 
+@layer base {
+
 html {
   font-family: var(--font-sans);
   font-size: 100%;
@@ -104,4 +106,6 @@ body {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
 }

@@ -6,7 +6,7 @@ import { useShell } from "../shell/ShellContext";
 import { AssistantSays } from "../v4/AssistantSays";
 import { hasText, t } from "../texts";
 import { BarList, Legend, MonthColumns, type BarRow, type Column } from "./charts";
-import { SpendingDonut } from "./Donut";
+import { shareText as share, SpendingDonut } from "./Donut";
 import { lastMonths, monthBounds } from "./num";
 import { Loaded, monthLabel, Operations, Panel, seasonLabel, Segmented } from "./parts";
 import { useLoad } from "./useLoad";
@@ -14,8 +14,6 @@ import { useLoad } from "./useLoad";
 type View = "chart" | "table";
 
 type Pick = { kind: "category" | "month"; key: string } | null;
-
-const share = (value: string) => (value.includes(".") ? value : `${value}.0`).replace(".", ","); // «19,0 %» рядом с «66,2 %»
 
 /**
  * «Аналитика» (docs/10, раздел 2.6): куда уходят деньги — по категориям, по месяцам с линией дохода,
@@ -27,7 +25,6 @@ export function AnalyticsScreen() {
   const [months, setMonths] = useState<3 | 6 | 12>(6);
   const [view, setView] = useState<View>("chart");
   const [pick, setPick] = useState<Pick>(null);
-  const [ringPick, setRingPick] = useState<string | null>(null);
   const period = useMemo(() => lastMonths(months), [months]);
   const year = useMemo(() => lastMonths(12), []);
   const account = overview.status === "ready" ? (overview.data.accounts.find((a) => a.account.is_default) ?? overview.data.accounts[0])?.account.id : undefined;
@@ -59,14 +56,14 @@ export function AnalyticsScreen() {
       label={t("money.view_label")}
       onChange={setView}
       options={[
-        { value: "chart", label: t("money.view_chart") },
-        { value: "table", label: t("money.view_table") },
+        { value: "chart", label: t("money.view_chart"), icon: "analytics" },
+        { value: "table", label: t("money.view_table"), icon: "table" },
       ]}
     />
   );
 
   return (
-    <div className="page">
+    <div className="page an6">
       <main className="page__main page__main--wide">
         <div className="page__head">
           <h1 className="page__title">{t("nav.analytics")}</h1>
@@ -76,7 +73,6 @@ export function AnalyticsScreen() {
             onChange={(m) => {
               setMonths(m);
               setPick(null);
-              setRingPick(null);
             }}
             options={[
               { value: 3, label: t("money.period.m3") },
@@ -90,20 +86,17 @@ export function AnalyticsScreen() {
           <AnalyticsNote groups={categories.state.data.groups ?? []} />
         ) : null}
 
-        <section className="tile ring-tile" aria-labelledby="ring-title">
-          <header className="tile__head">
-            <h2 id="ring-title" className="tile__title">
+        <div className="duo6">
+          <section className="ring-tile" aria-labelledby="ring-title">
+            <h2 id="ring-title" className="visually-hidden">
               {t("money.analytics.ring_title")}
             </h2>
-          </header>
-          {/* кольцо — за тот же период, что и всё на экране: переключатель один (запись человека 16:20, п. 10) */}
-          <Loaded state={categories.state} reload={categories.reload}>
-            {(rep) => <SpendingDonut report={rep} selected={ringPick} onSelect={(key) => setRingPick(ringPick === key ? null : key)} />}
-          </Loaded>
-        </section>
-
-        <div className="analytics">
-          <div className="analytics__col">
+            {/* кольцо — за тот же период, что и всё на экране: переключатель один (запись человека 16:20, п. 10) */}
+            <Loaded state={categories.state} reload={categories.reload}>
+              {(rep) => <SpendingDonut report={rep} selected={pick?.kind === "category" ? pick.key : null} />}
+            </Loaded>
+          </section>
+          <div className="duo6__list">
             <Panel id="an-cat" title={t("money.analytics.by_category")} aside={toggle}>
               <Loaded state={categories.state} reload={categories.reload}>
                 {(rep) => {
@@ -153,14 +146,16 @@ export function AnalyticsScreen() {
                           </tfoot>
                         </table>
                       )}
-                      {view === "chart" && groups.length ? <p className="panel__hint">{t("money.analytics.pick_hint")}</p> : null}
                     </>
                   );
                 }}
               </Loaded>
             </Panel>
-            {picked && pick?.kind === "category" ? <Operations title={picked.title} items={picked.items} onClose={() => setPick(null)} /> : null}
           </div>
+        </div>
+        {picked && pick?.kind === "category" ? <Operations title={picked.title} items={picked.items} onClose={() => setPick(null)} /> : null}
+
+        <div className="analytics">
           <div className="analytics__col">
             <Panel id="an-month" title={t("money.analytics.by_month")} sub={t("money.analytics.by_month_sub")}>
               <Loaded state={monthly.state} reload={monthly.reload}>
@@ -316,7 +311,7 @@ function AnalyticsNote({ groups }: { groups: { key: string; share_percent: strin
     <AssistantSays
       status={false}
       actions={
-        <button type="button" className="chip chip--strong" onClick={() => ask(t("v4.an.ask", { category }))}>
+        <button type="button" className="button button--secondary button--sm" onClick={() => ask(t("v4.an.ask", { category }))}>
           {t("v4.an.ask_label")}
         </button>
       }

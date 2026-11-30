@@ -145,3 +145,35 @@ describe("чат: файл счёта (docs/14, 9.1)", () => {
     expect(result.current.turns[0].file).toEqual({ name: "счёт.pdf", size: file.size, type: "application/pdf" });
   });
 });
+
+describe("чат: прошлые разговоры этой вкладки", () => {
+  it("«Новый разговор» откладывает текущий в «Недавние»; к нему можно вернуться, и реплика уходит в него же", async () => {
+    let n = 0;
+    const streamChat = vi.fn(async (_t: string, r: { session_id?: string | null }, onEvent: (e: ChatStreamEvent) => void) => {
+      const id = r.session_id ?? `ses_${++n}`;
+      onEvent({ type: "answer", data: { ...answer, session_id: id } });
+      return { closed: true };
+    });
+    const { result } = setup(stubAgent({ streamChat: streamChat as unknown as AgentApi["streamChat"] }));
+
+    await act(() => result.current.send("Сколько у меня денег?"));
+    act(() => result.current.newDialog());
+    expect(result.current.turns).toHaveLength(0);
+    expect(result.current.past.map((d) => d.title)).toEqual(["Сколько у меня денег?"]);
+
+    await act(() => result.current.send("Найди платёж"));
+    act(() => result.current.openDialog("ses_1"));
+    expect(result.current.turns.map((x) => x.text)).toEqual(["Сколько у меня денег?"]);
+    expect(result.current.past.map((d) => d.title)).toEqual(["Найди платёж"]);
+
+    await act(() => result.current.send("А на валютном?"));
+    expect(streamChat.mock.calls.at(-1)?.[1]).toMatchObject({ message: "А на валютном?", session_id: "ses_1" });
+    sessionStorage.clear();
+  });
+
+  it("пустой разговор в «Недавние» не попадает", () => {
+    const { result } = setup(stubAgent({}));
+    act(() => result.current.newDialog());
+    expect(result.current.past).toEqual([]);
+  });
+});

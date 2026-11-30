@@ -8,14 +8,15 @@ import { BankText } from "../components/BankText";
 import { docTitle } from "../components/docTitle";
 import { ATTACH_ACCEPT } from "../chat/Attachment";
 import { Icon, type IconName } from "../components/Icon";
-import { Money } from "../components/Money";
+import { BigMoney, Money } from "../components/Money";
 import { TxList } from "../components/TxList";
 import { categoryIcon, categoryKey, categoryLabel } from "../format/category";
 import { formatDate } from "../format/date";
 import { shortIban } from "../format/iban";
-import { formatMoney, MINUS, NBSP, splitAmount } from "../format/money";
+import { formatMoney } from "../format/money";
 import type { Obligation } from "../contracts/bank";
 import { t, tList } from "../texts";
+import { Art } from "../v4/Art";
 import { upcomingRows } from "./Dashboard";
 
 /**
@@ -23,22 +24,9 @@ import { upcomingRows } from "./Dashboard";
  * мало текста. Все суммы — из банка: интерфейс их только раскладывает по разрядам.
  */
 
-/** Крупная сумма: рубли крупно, копейки и код валюты мельче и тише — как у образцов. */
+/** Крупная сумма главного экрана и плиток: то же правило, что у карточки подписи (components/Money). */
 export function HeroMoney({ amount, currency, className }: { amount: string; currency: string; className?: string }) {
-  const { sign, integer, fraction } = splitAmount(amount);
-  return (
-    <span className={["hero-money", "num", className].filter(Boolean).join(" ")}>
-      <span className="hero-money__int">
-        {sign === "-" ? MINUS : ""}
-        {integer}
-      </span>
-      <span className="hero-money__minor">
-        ,{fraction}
-        {NBSP}
-        {currency}
-      </span>
-    </span>
-  );
+  return <BigMoney amount={amount} currency={currency} className={["hero-money", className].filter(Boolean).join(" ")} />;
 }
 
 /** Остаток главного счёта — самый крупный элемент экрана. */
@@ -270,9 +258,7 @@ export function AccountsTiles({ accounts }: { accounts: AccountWithBalance[] }) 
     <section className="minitiles" aria-label={t("v2.tile.accounts")}>
       {others.map(({ account, balance }) => (
         <Link key={account.id} to="/products?tab=accounts" className="minitile">
-          <span className="minitile__badge">
-            <Icon name={account.kind === "deposit" ? "lock" : "wallet"} size={18} />
-          </span>
+          <Art name={account.kind === "deposit" ? "lock" : "coins"} size={48} />
           <span className="minitile__amount num">{balance ? <Money amount={balance.balance} currency={balance.currency} /> : null}</span>
           <BankText className="minitile__name" value={account.title} />
         </Link>

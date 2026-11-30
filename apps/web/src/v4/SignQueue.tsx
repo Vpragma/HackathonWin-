@@ -3,9 +3,12 @@ import { BankText } from "../components/BankText";
 import { awaitingHuman } from "../components/BankRail";
 import { Icon } from "../components/Icon";
 import { Money } from "../components/Money";
+import { formatDate } from "../format/date";
 import { useShell } from "../shell/ShellContext";
 import { SignatureCard } from "../sign/SignatureCard";
 import { t } from "../texts";
+import { Art } from "./Art";
+import { kindIcon, payeeShort } from "./PaymentsScreen";
 
 /**
  * «Подпись» — вкладка на телефоне и пункт колонки на компьютере (docs/17, «Продукт», п. 5): всё, что ждёт человека.
@@ -26,9 +29,7 @@ export function SignQueue() {
       </header>
       {overview.status === "ready" && docs.length === 0 ? (
         <section className="tile4 empty4">
-          <span className="empty4__icon" aria-hidden="true">
-            <Icon name="check" size={28} />
-          </span>
+          <Art name="shield" size={104} />
           <p className="empty4__title">{t("v4.sign_none")}</p>
           <p className="empty4__sub">{t("v4.sign_none_sub")}</p>
           <Link className="button button--secondary" to="/">
@@ -41,12 +42,14 @@ export function SignQueue() {
           {docs.map((d) => (
             <li key={d.id}>
               <button type="button" className="row4" aria-current={d.id === current?.id ? "true" : undefined} onClick={() => setParams({ doc: d.id })}>
-                <span className="row4__icon" data-tone="rent">
-                  <Icon name="pen" size={18} />
+                <span className="row4__icon">
+                  <Icon name={d.fraud_hold ? "alert" : kindIcon(d)} size={22} />
                 </span>
                 <span className="row4__text">
-                  <span className="row4__title">{d.payee?.name ? <BankText value={d.payee.name} /> : d.title || t("v4.document")}</span>
-                  <span className="row4__sub num">№ {d.number}</span>
+                  <span className="row4__title">{d.payee?.name ? <BankText value={payeeShort(d.payee.name)} /> : d.title || t("v4.document")}</span>
+                  <span className="row4__sub num">
+                    {formatDate(d.created_at)} · № {d.number}
+                  </span>
                 </span>
                 {d.amount ? (
                   <span className="row4__amount">

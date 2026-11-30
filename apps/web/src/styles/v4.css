@@ -5,6 +5,8 @@
  * акцент. Цвета — только токены (colors.css).
  */
 
+@layer legacy {
+
 :root[data-theme] {
   --weight-regular: 400;
   --weight-medium: 500;
@@ -4304,4 +4306,6 @@
 :root[data-theme="light"] .app4 .turn__foot .proc,
 :root[data-theme="light"] .app4 .why__link {
   box-shadow: var(--edge);
+}
+
 }

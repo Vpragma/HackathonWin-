@@ -1,4 +1,3 @@
-import { Link } from "react-router";
 import { useNarrow } from "../components/useNarrow";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Icon } from "../components/Icon";
@@ -234,15 +233,6 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
               {intro}
               {narrow ? null : composer}
               {narrow ? null : chipList}
-              <p className="assistant__disclaimer">
-                <Icon name="shield" size={16} />
-                <span>
-                  {t("chat.disclaimer")}{" "}
-                  <Link className="assistant__caps" to="/capabilities">
-                    {t("chat.capabilities_link")}
-                  </Link>
-                </span>
-              </p>
               {below}
             </div>
           ) : (
@@ -273,7 +263,6 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
                 {t("chat.disabled_block")}
               </p>
             ) : null}
-            {empty && narrow ? chipList : null}
             {composer}
           </div>
         </div>
