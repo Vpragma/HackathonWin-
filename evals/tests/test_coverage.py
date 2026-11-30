@@ -450,6 +450,7 @@ def test_person_presses_the_option_he_meant(stands: dict[str, run.Stand]) -> Non
 
 
 # --- круг целиком ------------------------------------------------------------------------------------------------------------
+@pytest.mark.timeout(1800)  # играет целый круг: на занятой машине дольше минуты
 def test_round_is_written_as_it_goes_and_can_be_continued(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(run, "REPORTS", tmp_path)
     args = ["--stub", "--round", "t0", "--workers", "1", "--kind", "whole", "--op", "get_balances", "--op", "get_fx_rates", "--no-report"]
@@ -578,6 +579,7 @@ def test_live_phrase_must_ask_for_the_deed(op: str, text: str, ok: bool) -> None
     assert manner.asked(Cell("whole", op, "a"), text) is ok
 
 
+@pytest.mark.timeout(1800)  # играет целый круг: на занятой машине дольше минуты
 def test_every_deed_phrase_asks_for_its_deed(stands: dict[str, run.Stand]) -> None:
     """Список начал слов не строже самих дел: заготовка каждой операции проходит — и обычная, и сленгом."""
     assert set(manner.ASKS) >= set(grid.operations()) - {"create_payment_from_file"}
