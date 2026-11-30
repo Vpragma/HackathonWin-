@@ -314,12 +314,13 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
     return () => clearTimeout(timer);
   }, [justSigned, narrow]);
 
-  // «Отменить?» встаёт на место кнопки — и виден целиком, где бы кнопка ни стояла
+  // человек ответил на вопрос «стопа»: лист открыт, и сверху стоит, сколько ждать, — экран показывает это, а не середину
+  const acked = current ? Boolean(current.fraud_hold?.acknowledged_at) : null;
+  const wasAcked = useRef<boolean | null>(null);
   useEffect(() => {
-    if (!confirmCancel) return;
-    const timer = setTimeout(() => card.current?.querySelector(".confirm")?.scrollIntoView?.({ block: "nearest" }), 60);
-    return () => clearTimeout(timer);
-  }, [confirmCancel]);
+    if (acked && wasAcked.current === false) card.current?.scrollIntoView?.({ block: "start" });
+    wasAcked.current = acked;
+  }, [acked]);
 
   const reloadAfterChange = useCallback(async () => {
     // Запоминаем, что человек видел: после перечитывания карточка покажет, что изменилось.
@@ -706,10 +707,10 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
 
   const moves = Boolean(d.total_debit || isPayment(d));
   // документ без списания, но с платой (справка): плата — это деньги, она и стоит главным числом
-  const mainSum = moves ? d.total_debit : !isZero(d.fee) ? d.fee : null;
+  const mainSum = moves ? (d.total_debit ?? d.amount) : !isZero(d.fee) ? d.fee : null;
 
-  /** Что подписывает человек: графы, проверки, отпечаток. Одно и то же на листе и в «Все реквизиты». */
   const feeShown = Boolean(d.fee && (d.amount || !isZero(d.fee)));
+  /** Что подписывает человек: графы, проверки, отпечаток. Одно и то же на листе и в «Все реквизиты». */
   const rows = (full: boolean) => (
     <dl className="fields p7-cells">
       {d.payee?.name && !OWN_MOVES.has(d.type ?? "") ? (

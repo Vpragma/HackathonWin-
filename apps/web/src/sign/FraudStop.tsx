@@ -76,14 +76,6 @@ export function FraudStop({
     return () => clearTimeout(timer);
   }, [asking]);
 
-  // ответил — сверху стоит, сколько ждать: показываем это, а не середину листа
-  const pause = useRef<HTMLElement>(null);
-  const wasAsking = useRef(false);
-  useEffect(() => {
-    if (asking) wasAsking.current = true;
-    else if (acknowledged && wasAsking.current) pause.current?.scrollIntoView?.({ block: "start" });
-  }, [asking, acknowledged]);
-
   async function answer(value: "nobody" | "someone") {
     setBusy(true);
     try {
@@ -102,7 +94,7 @@ export function FraudStop({
 
   if (acknowledged)
     return (
-      <section ref={pause} className="fraud-stop leaf" role="alert" aria-labelledby={titleId} data-acknowledged="true">
+      <section className="fraud-stop leaf" role="alert" aria-labelledby={titleId} data-acknowledged="true">
         <h4 className="fraud-stop__title" id={titleId}>
           {t(payment ? "sign.fraud.title" : "sign.fraud.title_card")}
         </h4>
