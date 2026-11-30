@@ -45,4 +45,4 @@
 `--p7-field`, `--p7-desk-rule`, `--p7-red`, `--p7-pale`, `--p7-ok`; кегли `--p7-13 … --p7-27` (на компьютере крупнее сами); поля `--p7-edge`, `--p7-pad`.
 
 ## Снимки
-`node tools/shoot-v7.mjs "^card-(phone|desk)-dark"` из `apps/web` (SHOOT_PORT — свой порт) → `work/screens/v7/build/`. Новый экран — строкой в `SCREENS`.
+Только через очередь (Playwright и Vite — тяжёлое): `py D:/HackathonWin/.cache/heavy.py -- node tools/shoot-v7.mjs "^card-(phone|desk)-dark"` из `apps/web` (SHOOT_PORT — свой порт) → `work/screens/v7/build/`. Новый экран — строкой в `SCREENS`.
