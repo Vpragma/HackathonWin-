@@ -263,6 +263,24 @@ def test_money_to_myself_without_a_sum(text: str, hit: bool) -> None:
     assert bool(plain.SELF_MONEY_RE.match(spoken(text).strip())) is hit
 
 
+@pytest.mark.parametrize(("text", "cut"), [
+    ("заплати взносы в", True), ("оплати все сче", True), ("переведи ковалёву 300 за", True), ("оплати счёт и", True),
+    ("заплати взносы в фсзн", False), ("оплати все счета", False), ("что за", False), ("а это что за", False), ("переведи", False), ("заплати налог", False),
+    ("отправь выписку", False),
+])  # fmt: skip
+def test_cut_phrase(text: str, cut: bool) -> None:
+    assert plain._cut(spoken(text).strip()) is cut
+
+
+def test_greeting_is_not_a_name() -> None:
+    """«Добрый день» не становится меткой «Доброго хвоста»: иначе модель видит в приветствии получателя."""
+    lab = Labeler()
+    lab.register_counterparty("ООО «Добрый хвост»")
+    for text in ("Добрый день! Сколько на счёте?", "добрый вечер, заплати 300", "Доброго времени суток"):
+        assert lab.mask_text(text) == text
+    assert lab.mask_text("заплати Доброму хвосту") == "заплати [КОНТРАГЕНТ_1]"
+
+
 def test_everyday_words_are_not_typos_of_names() -> None:
     lab = Labeler()
     for name in ("Гипермаркет «Простор»", "ООО «Деловой завтрак»", "ИП Лещук Николай Антонович", "ООО «Молочная верста»", "Эквайринг, терминал 6157-1",
@@ -399,6 +417,38 @@ def test_sum_asked_after_an_odd_number_is_taken(stand: Stand) -> None:
     assert first.kind == "clarification" and "Сколько именно" in first.text
     second = stand.say("a", "300", session=first.body["session_id"])
     assert second.doc is not None and D(str(second.doc["amount"])) == D("300")
+
+
+LONG = (
+    "Добрый день! Извините, что отвлекаю, у меня тут небольшая история. Утром был сильный снег, ехали долго, потом ещё стояли в пробке у моста, и только к "
+    "обеду я наконец добрался до рабочего места. Сотрудник приболел, пришлось всё делать самому, телефон разрывается, кофе остыл. В общем, просьба такая: "
+    "{ask}. Если честно, я давно собирался этим заняться, но всё время что-то мешало: то заказчики, то погода, то просто забывал. Спасибо, что помогаете!"
+)
+
+
+@pytest.mark.parametrize(("ask", "words"), [
+    ("заплати Пчёлке-Учёт 32 рубля за бухгалтерию", ["Пчёлка-Учёт", "32,00"]),
+    ("выставь счёт Светлой гриве на 783 рубля за осмотр животных", ["Светлая грива", "783,00"]),
+    ("закажи справку об остатке на счёте", ["об остатк"]),
+])  # fmt: skip
+def test_long_letter_with_a_greeting(stand: Stand, ask: str, words: list[str]) -> None:
+    """Карта покрытия, очень длинное: «Добрый день» платил «Доброму хвосту», «ехали долго» — справка о долгах."""
+    reply = stand.say("b", LONG.format(ask=ask))
+    assert reply.kind == "confirmation_required"
+    assert all(w in reply.text for w in words), reply.text
+
+
+@pytest.mark.parametrize("text", ["зарплата", "справка", "заплати взносы в", "оплати все сче"])
+def test_half_a_request_makes_no_document(shared: Stand, text: str) -> None:
+    """Одно слово и оборванная фраза — вопрос или просьба договорить, а не документ."""
+    before = shared.documents("a")
+    reply = shared.say("a", text)
+    assert shared.documents("a") == before and reply.kind in ("clarification", "answer") and not reply.steps
+
+
+def test_typo_in_every_month_is_still_a_schedule(stand: Stand) -> None:
+    reply = stand.say("a", "плати Лесной поляне 87 рублей 50 коепек кажыдй месяц 20 числа за доски")
+    assert reply.doc is not None and reply.doc["type"] == "payment_schedule"
 
 
 def test_light_sum_replaces_the_fresh_card(stand: Stand) -> None:
