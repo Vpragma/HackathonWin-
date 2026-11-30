@@ -705,11 +705,6 @@ class Orchestrator:
             if not run.allowed_drafts and expected.verbless_reference(run):
                 run.allowed_drafts |= {"create_payment_draft"}  # «этим ребятам 503 плиты»
             run.root_message = run.message
-            if asks_human(run.message):
-                # «дайте человека»: сотрудника банка зовёт код — модель могут обходить именно потому, что не справилась
-                run.allowed_drafts |= {"handoff_to_operator"}
-                if only_human(run.message):
-                    run.resume_call = ToolCall(id=f"code_{run.turn}", name="handoff_to_operator", arguments={})
             cancel = intent.plain_cancel(run.message) if run.allowed_drafts == {"cancel_document"} else None
             if cancel is None and "cancel_document" in run.allowed_drafts and self._correction(run) is None:
                 cancel = await expected.sure_cancel(run)  # по получателю и сумме: «неподписанный на 150 Савицкому не нужен»
@@ -717,6 +712,11 @@ class Orchestrator:
                 # «Отмени черновик № 167», «отмени его» — делает код: операция отмены вызывается напрямую,
                 # модель не может вместо отмены показать список или спросить ещё раз.
                 run.resume_call = ToolCall(id=f"code_{run.turn}", name="cancel_document", arguments=cancel)
+            if asks_human(run.message):
+                # «дайте человека»: сотрудника банка зовёт код — модель могут обходить именно потому, что не справилась
+                run.allowed_drafts |= {"handoff_to_operator"}
+                if only_human(run.message):
+                    run.resume_call = ToolCall(id=f"code_{run.turn}", name="handoff_to_operator", arguments={})
             repeat = intent.repeat_document(run.message) if cancel is None else None
             if repeat is not None and run.resume_call is None:
                 # «Подготовь платёж заново по документу № 165» — кнопка под объяснением отказа: повтор делает код
