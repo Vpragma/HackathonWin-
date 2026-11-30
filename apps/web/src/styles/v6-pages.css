@@ -58,6 +58,9 @@
 
 .page__title,
 .page4__title {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
   margin: 0;
   font-family: var(--font-sans);
   font-size: 1.875rem;
@@ -198,6 +201,10 @@
   .panel {
     padding: var(--space-4);
   }
+
+  .rows4.tile4 {
+    padding: var(--space-1) var(--space-4);
+  }
 }
 
 /* ======================= Слова помощника на странице ======================= */
@@ -290,7 +297,7 @@
 }
 
 .rows4.tile4 {
-  padding-block: var(--space-2);
+  padding: var(--space-2) var(--space-6);
 }
 
 .row4,
@@ -389,6 +396,16 @@ button.row:hover .row__name {
 .row--button {
   grid-template-columns: minmax(0, 1fr) auto;
   cursor: pointer;
+}
+
+.hold-mark {
+  margin-right: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--color-danger-surface);
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+  font-weight: 500;
 }
 
 /* ======================= Платежи ======================= */
@@ -960,8 +977,12 @@ button.bars__button:hover .bars__label {
 
 /* доля стоит в строке имени, а не третьей строкой */
 .duo6 .bars__main {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) 104px;
   column-gap: var(--space-3);
+}
+
+.duo6 .bars__value {
+  text-align: right;
 }
 
 .duo6 .bars__head {
@@ -1722,4 +1743,384 @@ p.notice {
 .stand__hero[data-bad="true"] {
   background: var(--danger-fill);
   color: var(--danger-ink);
+}
+
+/* ======================= Служебные панели: журнал, «Что видела модель», пульт сбоев ======================= */
+
+.service-panel {
+  border: 0;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.service-panel .service-panel__head {
+  min-height: 64px;
+  padding: 0 var(--space-6);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.service-panel .service-panel__close {
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--color-text-muted);
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.service-panel .service-panel__close:hover {
+  background: var(--tonal);
+  color: var(--color-text);
+}
+
+.service-panel__body {
+  padding: var(--space-5) var(--space-6) var(--space-6);
+}
+
+.segments {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--track);
+}
+
+.segments__item {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--color-text-muted);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.segments__item[aria-pressed="true"],
+.segments__item[aria-selected="true"],
+.segments__item[data-active="true"] {
+  background: var(--segment);
+  box-shadow: var(--shadow-segment);
+  color: var(--color-text);
+}
+
+.journal__tools {
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.journal__id,
+.journal__note,
+.model-view__hint,
+.model-view__meta,
+.faults__meta,
+.faults__hint {
+  color: var(--color-text-muted);
+  font-size: 0.9375rem;
+}
+
+.journal__table th,
+.journal__table td {
+  font-size: var(--text-sm);
+}
+
+.faults__title {
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+/* ======================= Окно «телефон» ======================= */
+
+.phone__code {
+  color: var(--color-accent-text);
+}
+
+/* ======================= Ответы помощника: число, таблица, отказ, ошибка ======================= */
+
+.read {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-5) var(--space-6);
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  box-shadow: var(--card-shadow);
+}
+
+.read__label,
+.read__period {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.9375rem;
+}
+
+.read__headline {
+  margin: 0;
+  font-size: 2.25rem;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.read__headline .fact-link {
+  border-bottom: 0;
+  font-variant-numeric: lining-nums proportional-nums;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.read__table {
+  width: 100%;
+  margin-top: var(--space-2);
+  border-collapse: collapse;
+}
+
+.read__table th,
+.read__table td {
+  padding: 10px 0;
+  border: 0;
+  border-top: 1px solid var(--color-border);
+  font-size: var(--text-md);
+  font-weight: 400;
+  text-align: left;
+}
+
+.read__table .amount-col {
+  text-align: right;
+}
+
+.read__table .fact-link {
+  border-bottom: 0;
+  font-weight: 500;
+}
+
+.read__table tfoot th,
+.read__table tfoot td,
+.read__table tfoot .fact-link {
+  border-top-width: 1px;
+  font-weight: 600;
+}
+
+.read__bar {
+  background: var(--color-accent);
+}
+
+.refusal,
+.error-block {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-6);
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  box-shadow: var(--card-shadow);
+}
+
+.refusal {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.refusal__body {
+  display: grid;
+  gap: 4px;
+}
+
+.refusal__stop {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.refusal__text {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--text-md);
+  line-height: 1.45;
+}
+
+.error-block__head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+}
+
+.error-block__mark {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--color-danger-surface);
+  color: var(--color-danger);
+}
+
+.error-block[data-tone="warn"] .error-block__mark {
+  background: var(--color-warn-surface);
+  color: var(--color-warn);
+}
+
+.error-block__what {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.error-block__why {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+}
+
+.answer__section-title {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.clarification__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.option-button {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  min-height: 48px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: var(--radius-btn);
+  background: var(--tonal);
+  color: var(--color-text);
+  font-size: var(--text-md);
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+}
+
+.option-button:hover:not(:disabled) {
+  background: var(--tonal-hover);
+}
+
+.option-button__hint {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.money-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.money-view__chart,
+.money-view__items {
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  box-shadow: var(--card-shadow);
+  list-style: none;
+}
+
+.money-view__items .finding {
+  padding: var(--space-3) 0;
+}
+
+.money-view__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.why-details {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-6);
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  box-shadow: var(--card-shadow);
+}
+
+.answer__sources {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 1023px) {
+  .read,
+  .refusal,
+  .error-block,
+  .why-details {
+    padding: var(--space-4);
+  }
+
+  .read__headline {
+    font-size: 2rem;
+  }
+
+  .service-panel .service-panel__head {
+    padding: 0 var(--space-4);
+  }
+
+  .service-panel__body {
+    padding: var(--space-4);
+  }
+}
+
+/* ======================= Вход: тот же свет и знак, что на главной ======================= */
+
+.login {
+  background:
+    radial-gradient(60% 50% at 50% 34%, var(--glow-a), transparent 72%),
+    radial-gradient(34% 30% at 50% 22%, var(--glow-b), transparent 76%),
+    var(--color-bg);
+}
+
+.login__brand .assistant-mark {
+  width: 64px !important;
+  height: 64px !important;
+}
+
+.login__box {
+  border: 0;
+  border-radius: 28px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-raised);
+}
+
+.login__title {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+:root[data-face="2"] .login__title {
+  font-family: var(--font-serif);
+  font-weight: 500;
+}
+
+/* крупные числа табло — без «дыр» табличных цифр */
+.stand__value,
+.stand__hero-value,
+.caps__grid dd {
+  font-variant-numeric: lining-nums proportional-nums;
+  font-feature-settings: "lnum" 1;
 }

@@ -1,6 +1,6 @@
 import { Link, useSearchParams } from "react-router";
 import { BankText } from "../components/BankText";
-import { awaitingHuman } from "../components/BankRail";
+import { signable } from "../components/BankRail";
 import { Icon } from "../components/Icon";
 import { Money } from "../components/Money";
 import { formatDate } from "../format/date";
@@ -17,7 +17,7 @@ import { kindIcon, payeeShort } from "./PaymentsScreen";
 export function SignQueue() {
   const { overview, bankChanged, ask } = useShell();
   const [params, setParams] = useSearchParams();
-  const docs = overview.status === "ready" ? awaitingHuman(overview.data.documents) : [];
+  const { all: docs, count } = overview.status === "ready" ? signable(overview.data.documents) : { all: [], count: 0 };
   const chosen = params.get("doc") ?? docs[0]?.id ?? null;
   const current = docs.find((d) => d.id === chosen) ?? null;
 
@@ -25,7 +25,7 @@ export function SignQueue() {
     <div className="page4">
       <header className="page4__head">
         <h1 className="page4__title">{t("v4.tabs.sign_long")}</h1>
-        {docs.length ? <span className="count-badge num">{docs.length}</span> : null}
+        {count ? <span className="count-badge num">{count}</span> : null}
       </header>
       {overview.status === "ready" && docs.length === 0 ? (
         <section className="tile4 empty4">
@@ -48,6 +48,7 @@ export function SignQueue() {
                 <span className="row4__text">
                   <span className="row4__title">{d.payee?.name ? <BankText value={payeeShort(d.payee.name)} /> : d.title || t("v4.document")}</span>
                   <span className="row4__sub num">
+                    {d.fraud_hold ? <span className="hold-mark">{t("v4.on_hold")}</span> : null}
                     {formatDate(d.created_at)} · № {d.number}
                   </span>
                 </span>

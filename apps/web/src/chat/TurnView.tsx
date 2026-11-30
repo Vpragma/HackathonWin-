@@ -5,7 +5,7 @@ import type { Option } from "../contracts/agent_response";
 import { BankText } from "../components/BankText";
 import { formatTime } from "../format/date";
 import { SignatureCard } from "../sign/SignatureCard";
-import { t } from "../texts";
+import { t, tList } from "../texts";
 import { Rate } from "./Feedback";
 import { Assumptions, ChecksList, Clarification, ErrorBlock, FactSource, RefusalBlock } from "./Answer";
 import { AttachmentChip } from "./Attachment";
@@ -27,6 +27,16 @@ interface TurnViewProps {
   onRetry: (turn: ChatTurn) => void;
   /** Позвать сотрудника банка в этот же разговор; нет — звать некого. */
   onCallHuman?: () => void;
+  /** Последняя реплика разговора: под ней — что спросить дальше. */
+  withReplies?: boolean;
+}
+
+/** Что спросить дальше: после платежа, после «стоп» антимошенника, после ответа-чтения. */
+export function nextReplies(turn: ChatTurn): string[] {
+  const answer = turn.answer;
+  if (turn.phase !== "done" || !answer || answer.error || answer.options?.length) return [];
+  const list = tList(answer.fraud?.level === 2 ? "v6.replies.fraud" : answer.pending_action ? "v6.replies.pay" : "v6.replies.read");
+  return list.filter((x) => x !== turn.text);
 }
 
 const SOURCE_ORDER = ["bank", "registry", "policy", "calc", "user"] as const;
@@ -36,7 +46,7 @@ const SOURCE_ORDER = ["bank", "registry", "policy", "calc", "user"] as const;
  * (12.16: признаки работы ИИ были самым мелким серым текстом экрана). Дальше слова помощника, карточка подписи, а под
  * ними — «Почему так?», «Журнал запроса», «Что видела модель» и оценка ответа.
  */
-export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill, onBankChanged, onRetry, onCallHuman }: TurnViewProps) {
+export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill, onBankChanged, onRetry, onCallHuman, withReplies = false }: TurnViewProps) {
   const [activeFact, setActiveFact] = useState<string | null>(null);
   const [stepsOpen, setStepsOpen] = useState(false);
   const [why, setWhy] = useState<WhyLevel>("short");
@@ -56,6 +66,7 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
   const sources = SOURCE_ORDER.filter((s) => answer?.facts?.some((f) => (f.source ?? "bank") === s)).map((s) => t(`route.sources_short.${s}`));
   // Факт, на который нажали, подсвечивает свой шаг — тогда шаги раскрыты.
   const showSteps = stepsOpen || Boolean(fact?.source_step_id);
+  const replies = withReplies && !busy ? nextReplies(turn) : [];
   const showSummary = answer && answer.kind !== "refusal" && answer.kind !== "error";
 
   return (
@@ -72,7 +83,7 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
 
       <div className="turn__reply">
         <div className="turn__who">
-          <AssistantMark size={32} />
+          <AssistantMark size={40} />
           <span className="turn__name">{assistantName(face.id)}</span>
           {stops.length || working ? (
             <ProcessLine stops={stops} working={working} open={showSteps} onToggle={() => setStepsOpen((v) => !v)} short={turn.phase === "done"} />
@@ -158,6 +169,18 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
           ) : null}
         </div>
       </div>
+
+      {replies.length ? (
+        <ul className="replies" aria-label={t("v6.replies.title")}>
+          {replies.map((text) => (
+            <li key={text}>
+              <button type="button" className="reply" onClick={() => onAsk(text)}>
+                {text}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </article>
   );
 }

@@ -66,3 +66,131 @@ test("в меню профиля — только светлая и тёмная
   await menu.getByRole("button", { name: "Тёмная" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 });
+
+// ---------- 12.15: один край, меню на месте, поле помощника и три вида кнопок на каждом экране ----------
+
+const ROUTES = ["/", "/bank", "/documents", "/statement", "/analytics", "/products", "/products?tab=credit", "/capabilities", "/sign"];
+
+async function go(page: Page, to: string) {
+  // переход внутри приложения: данные заглушки живут в памяти страницы, перезагрузка их сбросит
+  await page.evaluate((url) => {
+    window.history.pushState({}, "", url);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, to);
+  await page.waitForTimeout(500);
+}
+
+const login = async (page: Page, baseURL: string | undefined) => {
+  await page.goto(`${baseURL}/login`);
+  await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
+  await page.waitForURL(/\/$/);
+};
+
+/** Края того, что человек видит колонкой: страница раздела или разговор, и поле помощника под ней. */
+const edges = (page: Page) =>
+  page.evaluate(() => {
+    const seen = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(sel)).filter((el) => el.checkVisibility() && el.getBoundingClientRect().width > 0);
+    const column = seen(".app4__scroll .page, .app4__scroll .page4, .app4__scroll .home2, .app4__scroll .turn__reply, .app4__scroll .otiles")[0]?.getBoundingClientRect();
+    const field = seen(".composer__box").at(-1)?.getBoundingClientRect();
+    return {
+      column: column ? [Math.round(column.left), Math.round(column.right)] : null,
+      field: field ? [Math.round(field.left), Math.round(field.right), Math.round(field.bottom)] : null,
+      menu: seen(".side__link").map((el) => Math.round(el.getBoundingClientRect().top)),
+      vw: window.innerWidth,
+      vh: window.innerHeight,
+    };
+  });
+
+test("один левый и правый край у всех экранов, поле помощника — на каждом, меню стоит на месте", async ({ page, baseURL }, info) => {
+  test.setTimeout(120_000);
+  await login(page, baseURL);
+  const mobile = info.project.name.includes("mobile");
+  let first: Awaited<ReturnType<typeof edges>> | null = null;
+  const bad: string[] = [];
+  const check = async (name: string) => {
+    const e = await edges(page);
+    first ??= e;
+    if (!e.column) bad.push(`${name}: колонки не видно`);
+    if (!e.field) bad.push(`${name}: нет поля «Напишите, что нужно»`);
+    if (e.column && first.column && e.column.some((x, i) => Math.abs(x - first!.column![i]) > 1)) bad.push(`${name}: колонка ${e.column} вместо ${first.column}`);
+    if (e.field && e.column && (Math.abs(e.field[0] - e.column[0]) > 1 || Math.abs(e.field[1] - e.column[1]) > 1)) bad.push(`${name}: поле ${e.field.slice(0, 2)} не по колонке ${e.column}`);
+    if (e.field && e.field[2] > e.vh) bad.push(`${name}: поле ниже окна`);
+    if (JSON.stringify(e.menu) !== JSON.stringify(first.menu)) bad.push(`${name}: меню ${e.menu} вместо ${first.menu}`);
+  };
+  for (const route of ROUTES) {
+    await go(page, route);
+    await check(route);
+  }
+  // разговор с карточкой подписи: та же колонка, «Ждут подписи» меню не двигает
+  await go(page, "/");
+  await page.getByLabel("Сообщение помощнику").fill("Заплати Ковалёву 800 за аренду");
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await page.locator(".sign-card").first().waitFor();
+  await page.waitForTimeout(600);
+  await check("разговор");
+  if (!mobile) expect(first!.menu.length).toBe(5);
+  expect(bad, bad.join("
+")).toEqual([]);
+});
+
+test("кнопки трёх видов: залитая, тональная, текстом — одной высоты и скругления, без рамок", async ({ page, baseURL }) => {
+  test.setTimeout(120_000);
+  await login(page, baseURL);
+  const bad = new Set<string>();
+  const collect = async (where: string) => {
+    const found = await page.evaluate(() =>
+      Array.from(document.querySelectorAll<HTMLElement>(".app4 .button"))
+        .filter((el) => el.checkVisibility())
+        .map((el) => {
+          const st = getComputedStyle(el);
+          const kind = ["button--primary", "button--sign", "button--secondary", "button--text", "button--quiet"].find((k) => el.classList.contains(k));
+          return { text: (el.textContent ?? "").trim().slice(0, 30), kind, radius: st.borderTopLeftRadius, border: st.borderTopWidth, height: Math.round(el.getBoundingClientRect().height) };
+        }),
+    );
+    for (const b of found) {
+      if (!b.kind) bad.add(`${where}: «${b.text}» — не одного из трёх видов`);
+      if (!["14px", "12px"].includes(b.radius)) bad.add(`${where}: «${b.text}» — скругление ${b.radius}`);
+      if (b.border !== "0px") bad.add(`${where}: «${b.text}» — рамка ${b.border}`);
+      if (b.height < 32) bad.add(`${where}: «${b.text}» — высота ${b.height}`);
+    }
+  };
+  for (const route of ROUTES) {
+    await go(page, route);
+    await collect(route);
+  }
+  await go(page, "/");
+  for (const text of ["Заплати Ковалёву 800 за аренду", "Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт"]) {
+    await page.getByLabel("Сообщение помощнику").fill(text);
+    await page.getByRole("button", { name: "Отправить", exact: true }).click();
+    await page.waitForTimeout(1800);
+    await collect(text);
+  }
+  expect([...bad], [...bad].join("
+")).toEqual([]);
+});
+
+test("лицо помощника: адрес показывает, меню выбирает и запоминает; знак, имя и слова меняются вместе", async ({ page, baseURL }) => {
+  await page.goto(`${baseURL}/login?face=1`);
+  await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
+  await page.waitForURL(/\/$/);
+  await expect(page.locator("html")).toHaveAttribute("data-face", "1");
+  const name = page.locator(".assistant-name__text, .mtop__name").filter({ visible: true }).first();
+  await expect(name).toHaveText("Скарбник");
+  const mark = () => page.locator(".hello .assistant-mark__pic").evaluate((el) => getComputedStyle(el).backgroundImage);
+  const key = await mark();
+  expect(key).toContain("mark-skarbnik");
+  // адрес выбора не запоминает
+  expect(await page.evaluate(() => window.localStorage.getItem("veza.face"))).toBeNull();
+
+  await page.getByRole("button", { name: "Меню профиля" }).click();
+  const faces = page.getByRole("group", { name: "Лицо помощника" });
+  await expect(faces.getByRole("button")).toHaveCount(3);
+  await faces.getByRole("button", { name: "Лад" }).click();
+  await expect(name).toHaveText("Лад");
+  expect(await mark()).not.toBe(key);
+  expect(await page.evaluate(() => window.localStorage.getItem("veza.face"))).toBe("3");
+
+  // выбранное лицо встречает и при следующем входе
+  await page.goto(`${baseURL}/login`);
+  await expect(page.locator("html")).toHaveAttribute("data-face", "3");
+});

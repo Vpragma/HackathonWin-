@@ -242,6 +242,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
                 turn={turn}
                 busy={busy}
                 past={i < last}
+                withReplies={i === last && !disabled && human.state.status === "none"}
                 onChoose={choose}
                 onAsk={(value) => void send(value)}
                 onPrefill={prefill}

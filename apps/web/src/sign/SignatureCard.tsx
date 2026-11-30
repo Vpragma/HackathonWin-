@@ -770,6 +770,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
             narrow ? null : actions
           ) : (
             <form className="code-entry" onSubmit={(e) => void submitCode(e)}>
+              <Art name="phone-code" size={72} className="code-entry__art" />
               <label htmlFor={codeId} className="code-entry__label">
                 {t("sign.code_step.label")}
               </label>

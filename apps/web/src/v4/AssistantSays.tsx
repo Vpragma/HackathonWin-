@@ -15,7 +15,8 @@ export function AssistantSays({ children, actions, label, status = true }: { chi
     <section className="says" aria-label={label ?? t("v4.says_label")}>
       <AssistantMark size={40} />
       <div className="says__body">
-        <p className="says__who">
+        {/* имя — для чтения с экрана: на виду его говорят знак и шапка (12.15: без повторов) */}
+        <p className="visually-hidden">
           <span className="says__name">{assistantName(face.id)}</span>
           {status ? <span className="says__status">{t("v4.says_status", { bank: bankDative(bankName()) })}</span> : null}
         </p>

@@ -14,6 +14,13 @@ export function awaitingHuman(docs: Document[]): Document[] {
   return docs.filter((d) => d.status === "DRAFT" || d.status === "AWAITING_SIGNATURE");
 }
 
+/** Сначала то, что можно подписать; платежи на паузе антимошенника — последними. В счётчик они не входят. */
+export function signable(docs: Document[]): { all: Document[]; count: number } {
+  const waiting = awaitingHuman(docs);
+  const ready = waiting.filter((d) => !d.fraud_hold);
+  return { all: [...ready, ...waiting.filter((d) => d.fraud_hold)], count: ready.length };
+}
+
 /** «27.11» — дата строки без года: в колонке банка места мало, год виден в выписке. */
 function dayMonth(iso: string): string {
   return formatDate(iso).slice(0, 5);

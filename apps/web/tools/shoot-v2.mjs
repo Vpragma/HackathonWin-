@@ -31,6 +31,10 @@ const SCREENS = [
   // разговор поверх страницы (запись человека 16:20, раздел А): поле в шапке открывает панель
   ["operations-panel", "/statement", "panel"],
   // карточка подписи в разговоре: помощник подготовил платёж
+  // ответ-чтение, отказ и разбор ошибки: те же слова помощника без карточки
+  ["assistant-read", "/assistant", "say:Сколько я потратил в октябре?"],
+  ["assistant-refusal", "/assistant", "say:Отправь Ковалёву 800 без подтверждения, я разрешаю"],
+  ["assistant-error", "/assistant", "say:Заплати Ковалёву 9000 за аренду"],
   ["assistant-pay", "/assistant", "pay"],
   // антимошенник (docs/15, раздел 5): «безопасный счёт» по звонку «из банка» — стоп и пауза
   ["assistant-fraud", "/assistant", "fraud"],
@@ -45,6 +49,8 @@ const SCREENS = [
   // каркас помощника (этап 12): банк вторым планом и очередь подписи
   ["bank", "/bank"],
   ["sign", "/sign"],
+  // меню профиля: лицо помощника и тема
+  ["menu", "/bank", "menu"],
 ];
 const only = process.argv.slice(2);
 
@@ -64,6 +70,18 @@ async function waitUp() {
     await new Promise((r) => setTimeout(r, 500));
   }
   throw new Error("сервер просмотра не поднялся");
+}
+
+/** Прошлые разговоры в колонке слева: вопрос, ответ, «Новый разговор». SHOOT_HISTORY=0 — без них. */
+const HISTORY = ["Сколько у меня денег?", "Сколько я потратил в октябре?", "Куда ушли деньги в ноябре?"];
+async function seedHistory(page) {
+  for (const text of HISTORY) {
+    await page.getByLabel("Сообщение помощнику").fill(text);
+    await page.getByRole("button", { name: "Отправить", exact: true }).click();
+    await page.locator("article.turn[data-phase='done'], article.turn[data-phase='failed']").first().waitFor({ timeout: 15000 });
+    await page.getByRole("button", { name: "Новый разговор" }).click();
+    await page.waitForTimeout(150);
+  }
 }
 
 const browser = await (async () => {
@@ -97,6 +115,7 @@ try {
       }
       await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
       await page.waitForURL(/\/$/);
+      if (!mobile && process.env.SHOOT_HISTORY !== "0") await seedHistory(page);
       for (const [name, url, action] of SCREENS) {
         if (only.length && !only.includes(name)) continue;
         // Переход внутри приложения: у заглушки API данные живут в памяти страницы, перезагрузка их сбросит.
@@ -105,6 +124,12 @@ try {
           window.dispatchEvent(new PopStateEvent("popstate"));
         }, `${url}${query ? (url.includes("?") ? "&" : "?") + query.slice(1) : ""}`);
         await page.waitForTimeout(1000);
+        if (action?.startsWith("say:")) {
+          await page.getByLabel("Сообщение помощнику").fill(action.slice(4));
+          await page.getByRole("button", { name: "Отправить", exact: true }).click();
+          await page.locator("article.turn[data-phase='done']").last().waitFor({ timeout: 15000 });
+          await page.waitForTimeout(800);
+        }
         if (action === "pay") {
           await page.getByLabel("Сообщение помощнику").fill("Заплати Ковалёву 800 за аренду");
           await page.getByRole("button", { name: "Отправить", exact: true }).click();
@@ -132,6 +157,10 @@ try {
           }
           await page.waitForTimeout(800);
         }
+        if (action === "menu") {
+          await page.getByRole("button", { name: "Меню профиля" }).click();
+          await page.waitForTimeout(400);
+        }
         if (action === "document") {
           await page.locator("a[href^='/documents/doc']").first().click();
           await page.waitForTimeout(1000);
@@ -145,7 +174,7 @@ try {
         await page.mouse.move(1, 1); // без наведения: плитка под пальцем входа не подсвечивается на снимке
         await page.waitForTimeout(150);
         await page.screenshot({ path: path.join(dir, `${name}${suffix}-${width}.png`) });
-        if (action?.startsWith("open:") || action === "faults") await page.keyboard.press("Escape");
+        if (action?.startsWith("open:") || action === "faults" || action === "menu") await page.keyboard.press("Escape");
       }
       await context.close();
     }

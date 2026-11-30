@@ -177,6 +177,8 @@ export function Shell() {
   // платёж на паузе антимошенника — не задача «подписать» (круг 5): в счётчик не входит, в колонке — ниже, с меткой
   const waitingDocs = allWaiting.filter((d) => !d.fraud_hold);
   const pausedDocs = allWaiting.filter((d) => d.fraud_hold);
+  // документ, который сейчас открыт карточкой в разговоре, в колонке не повторяется (круг 9: «Ковалёв — пять раз»)
+  const inTalk = new Set(onAssistant ? turns.map((x) => x.answer?.pending_action?.document_id) : []);
   const waiting = waitingDocs.length;
   const route = onAssistant
     ? "assistant"
@@ -233,12 +235,12 @@ export function Shell() {
                   ) : null}
                 </h2>
                 <ul className="side__docs">
-                  {waitingDocs.slice(0, 3).map((d) => (
+                  {waitingDocs.filter((d) => !inTalk.has(d.id)).slice(0, 3).map((d) => (
                     <li key={d.id}>
                       <SideDoc doc={d} />
                     </li>
                   ))}
-                  {pausedDocs.slice(0, 2).map((d) => (
+                  {pausedDocs.filter((d) => !inTalk.has(d.id)).slice(0, 2).map((d) => (
                     <li key={d.id}>
                       <SideDoc doc={d} />
                     </li>
@@ -306,7 +308,10 @@ export function Shell() {
               <AssistantMark size={36} />
             </Link>
             <div className="mtop__who">
-              <span className="mtop__name">{assistantName(face.id)}</span>
+              <span className="mtop__title">
+                <span className="mtop__name">{assistantName(face.id)}</span>
+                <span className="mtop__role">{t("v6.role")}</span>
+              </span>
               <BankSwitch compact />
             </div>
             <ClientMenu

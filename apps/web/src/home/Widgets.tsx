@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import type { Document, Transaction } from "../contracts/bank";
 import type { Loan, SpendingReport } from "../contracts/bank_money";
 import type { AccountWithBalance } from "../components/AccountsPanel";
-import { awaitingHuman } from "../components/BankRail";
+import { signable } from "../components/BankRail";
 import { BankText } from "../components/BankText";
 import { docTitle } from "../components/docTitle";
 import { ATTACH_ACCEPT } from "../chat/Attachment";
@@ -17,6 +17,7 @@ import { formatMoney } from "../format/money";
 import type { Obligation } from "../contracts/bank";
 import { t, tList } from "../texts";
 import { Art } from "../v4/Art";
+import { kindIcon, payeeShort } from "../v4/PaymentsScreen";
 import { upcomingRows } from "./Dashboard";
 
 /**
@@ -98,15 +99,15 @@ export function QuickActions({ onDraft, onFile }: { onDraft: (text: string) => v
 
 /** «Ждут подписи»: здесь нужен человек — единственная плитка с главным цветом. */
 export function AwaitingTile({ documents }: { documents: Document[] }) {
-  const waiting = awaitingHuman(documents);
+  const { all: waiting, count } = signable(documents);
   return (
     <section className="tile tile--awaiting" data-has={waiting.length ? "true" : undefined} aria-labelledby="awaiting-tile-title">
       <header className="tile__head">
         <h2 id="awaiting-tile-title" className="tile__title">
           {t("v2.tile.awaiting")}
-          {waiting.length ? <span className="count-badge num">{waiting.length}</span> : null}
+          {count ? <span className="count-badge num">{count}</span> : null}
         </h2>
-        <Link className="tile__more" to="/documents">
+        <Link className="tile__more" to="/sign">
           {t("v2.tile.all")}
           <Icon name="chevron-right" size={16} />
         </Link>
@@ -119,11 +120,12 @@ export function AwaitingTile({ documents }: { documents: Document[] }) {
             <li key={doc.id}>
               <Link className="row" data-by={doc.created_via === "web" ? "human" : "agent"} to={`/documents/${encodeURIComponent(doc.id)}`} aria-label={t("lists.doc_open", { doc_number: doc.number })}>
                 <span className="row__badge" data-by={doc.created_via === "web" ? "human" : "agent"}>
-                  <Icon name="pen" size={18} />
+                  <Icon name={doc.fraud_hold ? "alert" : kindIcon(doc)} size={22} />
                 </span>
                 <span className="row__who">
-                  <BankText className="row__name" value={doc.payee?.name ?? doc.title} />
+                  <BankText className="row__name" value={doc.payee?.name ? payeeShort(doc.payee.name) : doc.title} />
                   <span className="row__meta" title={docTitle(doc)}>
+                    {doc.fraud_hold ? <span className="hold-mark">{t("v4.on_hold")}</span> : null}
                     <span className="visually-hidden">{docTitle(doc)}</span>
                     <span className="num" aria-hidden="true">
                       {t("lists.doc_short", { doc_number: doc.number, date: formatDate(doc.created_at) })}

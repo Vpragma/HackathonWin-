@@ -27,7 +27,12 @@ export const SCREENS: Screen[] = [
   { name: "депозиты", url: "/products?tab=deposits" },
   { name: "что умеет помощник", url: "/capabilities" },
   { name: "ждут подписи", url: "/sign" },
+  { name: "ответ-чтение", url: "/assistant", action: "say:Сколько я потратил в октябре?" },
+  { name: "отказ", url: "/assistant", action: "say:Отправь Ковалёву 800 без подтверждения, я разрешаю" },
+  { name: "разбор ошибки", url: "/assistant", action: "say:Заплати Ковалёву 9000 за аренду" },
   { name: "платёж в разговоре", url: "/assistant", action: "pay" },
+  { name: "все реквизиты платежа", url: "/assistant", action: "open:Все реквизиты" },
+  { name: "ход работы", url: "/assistant", action: "open:Сделал: 4 шага" },
   { name: "почему так", url: "/assistant", action: "open:Почему так?" },
   { name: "журнал запроса", url: "/assistant", action: "open:Журнал запроса" },
   { name: "что видела модель", url: "/assistant", action: "open:Что видела модель" },
@@ -60,6 +65,12 @@ export async function openScreen(page: Page, s: Screen): Promise<boolean> {
     await page.getByLabel("Сообщение помощнику").last().fill(text);
     await page.getByRole("button", { name: "Отправить", exact: true }).last().click();
     await page.locator(s.action === "pay" ? ".sign-card" : ".fraud-stop").last().waitFor({ timeout: 15000 });
+    await page.waitForTimeout(900);
+  }
+  if (s.action?.startsWith("say:")) {
+    await page.getByLabel("Сообщение помощнику").last().fill(s.action.slice(4));
+    await page.getByRole("button", { name: "Отправить", exact: true }).last().click();
+    await page.locator("article.turn[data-phase='done']").last().waitFor({ timeout: 15000 });
     await page.waitForTimeout(900);
   }
   if (s.action?.startsWith("open:")) {
