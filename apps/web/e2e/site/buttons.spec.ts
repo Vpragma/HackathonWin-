@@ -271,7 +271,13 @@ test.describe("кнопки карточки подписи", () => {
   test("под ответом: «Почему так?», журнал и «Что видела модель» открываются", async ({ home: page }) => {
     const turn = await ask(page, "заплати Ковалёву 145 за аренду");
     for (const name of [/Почему так/, /Журнал/, /Что видел|Модель/]) {
-      const button = option(turn, name);
+      let button = option(turn, name);
+      // на телефоне «Что видел Писарь» — строкой в листе «Почему так?»
+      if (String(name).includes("Что видел") && !(await button.isVisible())) {
+        await option(turn, /Почему так/).click();
+        button = page.getByRole("dialog").getByRole("button", { name });
+        await button.waitFor({ timeout: 5000 }).catch(() => undefined);
+      }
       if (!(await button.isVisible())) {
         expect.soft(false, `под ответом есть кнопка ${name}`).toBe(true);
         continue;

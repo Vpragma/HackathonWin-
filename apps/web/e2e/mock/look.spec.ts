@@ -411,6 +411,10 @@ test("журнал запроса: имена операций не рвутся
   await page.getByRole("button", { name: "Отправить", exact: true }).click();
   await page.locator(".sign-card").first().waitFor();
   await page.getByRole("button", { name: /Журнал/ }).last().click();
+  // на телефоне журнал — словами, таблица с именами операций — по «Показать как есть»
+  const raw = page.getByRole("button", { name: "Показать как есть" });
+  await page.locator(".journal__table tbody tr, .journal__item").first().waitFor();
+  if (await raw.isVisible()) await raw.click();
   await page.locator(".journal__table tbody tr").first().waitFor();
   const broken = await page.locator(".journal__tool").evaluateAll((cells) =>
     cells

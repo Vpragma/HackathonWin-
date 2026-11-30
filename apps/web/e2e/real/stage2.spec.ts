@@ -84,15 +84,16 @@ test("«Почему так?», журнал запроса, «Что видел
   // Журнал запроса — служебная панель: события по порядку.
   await turn.getByRole("button", { name: "Журнал запроса" }).click();
   const journal = page.getByRole("dialog", { name: "Журнал запроса" });
-  await expect(journal.locator(".journal__table tbody tr").first()).toBeVisible();
+  await expect(journal.locator(".journal__table tbody tr, .journal__item").first()).toBeVisible();
   await snap(page, info, "17-journal", STAGE);
   await closePanel(page);
 
   // Что видела модель — на заглушке модели обращений нет, это и написано.
-  await turn.getByRole("button", { name: /^Что видел/ }).click();
+  if (info.project.name.includes("mobile")) await turn.getByRole("button", { name: "Почему так?" }).click(); // строкой в этом листе
+  await page.getByRole("button", { name: /^Что видел/ }).filter({ visible: true }).last().click();
   const model = page.getByRole("dialog", { name: /^Что видел/ });
   await expect(model).toBeVisible();
-  await expect(model.locator(".model-view__call, .empty").first()).toBeVisible();
+  await expect(model.locator(".model-view__call, .empty, .model-view__main").first()).toBeVisible();
   await snap(page, info, "18-model", STAGE);
   await closePanel(page);
 
