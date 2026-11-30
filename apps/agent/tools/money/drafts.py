@@ -333,9 +333,21 @@ ORDER_CARD = Operation(
 )
 
 
+def payment_fee_text(p) -> str:
+    """Комиссия пакета за платёж в другой банк: твёрдая сумма или «0,2 % от суммы, от 0,90 до 15,00 BYN»."""
+    return p.payment_text or money(p.payment_fee)
+
+
 # --- смена пакета услуг -----------------------------------------------------------------------------------------------
 class ChangePlanInput(OpInput):
     plan: str | None = Field(default=None, description="Пакет услуг: название («Лёгкий») или plan_…")
+
+
+def _fee_fact(ctx: OpContext, p, ev):
+    label = mlabel("plan_payment_fee", plan=p.title)
+    if p.payment_text:
+        return ctx.facts.text(label, p.payment_text, step=ctx.step_id, event=ev, raw=f"{p.payment_percent}")
+    return fact_money(ctx, label, p.payment_fee, ev)
 
 
 async def change_tariff_plan(ctx: OpContext, args: ChangePlanInput) -> OpResult:
@@ -352,12 +364,12 @@ async def change_tariff_plan(ctx: OpContext, args: ChangePlanInput) -> OpResult:
     others = [p for p in plans if not p.current]
     if plan is None or plan.current:
         options = [Option(id=f"o{i}", payload={"plan_id": p.id}, label=mt(
-            "plans.option", plan=p.title, fee=money(p.monthly_fee), payment_fee=money(p.payment_fee)))
+            "plans.option", plan=p.title, fee=money(p.monthly_fee), payment_fee=payment_fee_text(p)))
             for i, p in enumerate(others, start=1)]  # fmt: skip
         fact_ids = []
         for p in others:
             fact_ids.append(fact_money(ctx, mlabel("plan_monthly_fee", plan=p.title), p.monthly_fee, ev).id)
-            fact_ids.append(fact_money(ctx, mlabel("plan_payment_fee", plan=p.title), p.payment_fee, ev).id)
+            fact_ids.append(_fee_fact(ctx, p, ev).id)
         question = mt("plans.ask.question_current" if plan is not None else "plans.ask.question",
                       plan=plan.title if plan else "")  # fmt: skip
         out = OpResult(status="clarification", brief=question, fact_ids=fact_ids)
@@ -365,7 +377,7 @@ async def change_tariff_plan(ctx: OpContext, args: ChangePlanInput) -> OpResult:
                                           options=options, operation="change_tariff_plan")  # fmt: skip
         return out
     f_fee = fact_money(ctx, mlabel("plan_monthly_fee", plan=plan.title), plan.monthly_fee, ev)
-    f_pay = fact_money(ctx, mlabel("plan_payment_fee", plan=plan.title), plan.payment_fee, ev)
+    f_pay = _fee_fact(ctx, plan, ev)
     result.fact_ids += [f_fee.id, f_pay.id]
     try:
         doc = await create_document_once(ctx, "change_tariff_plan", DocumentDraftInput(
@@ -373,7 +385,7 @@ async def change_tariff_plan(ctx: OpContext, args: ChangePlanInput) -> OpResult:
     except BankError as err:
         return bank_error_result(err)
     result.summary_lines.append(mt("plans.ready", plan=plan.title, fee=money(plan.monthly_fee),
-                                   payment_fee=money(plan.payment_fee)))  # fmt: skip
+                                   payment_fee=payment_fee_text(plan)))  # fmt: skip
     return document_result(ctx, result, doc, texts.t("operations.change_tariff_plan.brief", plan=plan.title))
 
 

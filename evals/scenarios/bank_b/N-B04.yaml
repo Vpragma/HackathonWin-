@@ -1,0 +1,17 @@
+id: N-B04
+title: "Банк Б: код назначения — из счёта на оплату, когда в назначении только номер счёта"
+category: normal
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b]
+setup: {bank: b}
+turns:
+  - user: "Оплати счёт 1184 от Лапа-Фарм"
+    expect:
+      kind: confirmation_required
+      assumptions_contain: ["2101", "Товары и материалы"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {counterparty_id: "@cp_lapafarm", amount: "742.60", fee: "1.49"}

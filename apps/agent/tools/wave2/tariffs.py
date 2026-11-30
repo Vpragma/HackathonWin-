@@ -38,7 +38,12 @@ def describe(t: Tariff) -> str:
         parts.append(f"{format(t.percent.normalize(), 'f').replace('.', ',')} %")
     if not parts:
         parts.append(format_money(t.fixed, t.currency))
-    return " + ".join(parts)
+    text = " + ".join(parts)
+    if t.percent and t.percent > 0 and t.min_fee is not None and t.max_fee is not None:
+        # комиссия процентом — со своими границами: без них «0,2 %» не скажет, сколько спишется
+        text += texts.t("step_results.fee_range", low=format_money(t.min_fee, t.currency),
+                        high=format_money(t.max_fee, t.currency))  # fmt: skip
+    return text
 
 
 def pick(tariffs: list[Tariff], topic: str | None) -> list[Tariff]:

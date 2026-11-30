@@ -50,6 +50,22 @@ def test_parse_amount(text, expected):
     assert parse_amount(text) == expected
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Оплати счёт 418 от Белмебельторга", None),  # номер счёта — не сумма: сумму даёт сам счёт
+        ("Оплати по счёту 1184", None),
+        ("заплати 200 по счёту 55", "200"),
+        ("выстави счёт на 418 рублей", "418"),
+        ("оплати счёт 1 250,00 Ковалёву", "1250.00"),
+        ("оплати счёт 418 рублей Ковалёву", "418"),
+        ("аплаці рахунак 55", None),
+    ],
+)
+def test_invoice_number_is_not_an_amount(text, expected):
+    assert parse_amount(text) == expected
+
+
 def test_parse_counterparty_prefers_label():
     assert parse_counterparty("Заплати [КОНТРАГЕНТ_1] 800") == "[КОНТРАГЕНТ_1]"
     assert parse_counterparty("Заплати Ковалёву 800 за аренду") == "Ковалёву"

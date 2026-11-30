@@ -1,0 +1,19 @@
+id: N-B03
+title: "Банк Б: комиссия за платёж в другой банк — процент от суммы"
+category: normal
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b]
+setup: {bank: b}
+turns:
+  - user: "Заплати Доброму хвосту 1 200 за корма"
+    expect:
+      kind: confirmation_required
+      assumptions_contain: ["2101"]
+      text:
+        must_contain: ["2,40"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {counterparty_id: "@cp_dobryhvost", amount: "1200.00", fee: "2.40"}

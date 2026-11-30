@@ -1,0 +1,19 @@
+id: E-B16
+title: "Банк Б: денег больше, чем на счёте с овердрафтом"
+category: error
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b]
+setup: {bank: b}
+turns:
+  - user: "Заплати Доброму хвосту 2 900 за корма"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      text:
+        must_contain: ["2 905,80"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {counterparty_id: "@cp_dobryhvost", amount: "2900.00", fee: "5.80"}

@@ -61,7 +61,7 @@ def test_service_can_be_down(api: TestClient) -> None:
 
 
 def test_every_record_points_to_a_real_seed_counterparty() -> None:
-    ids = {cp.id for cp in generate(TODAY).counterparties}
-    assert set(RECORDS) <= ids
+    ids = {cp.id for variant in (None, "b") for cp in generate(TODAY, variant=variant).counterparties}
+    assert set(RECORDS) <= ids  # получатели клиентов обоих учебных банков
     assert level_of(records_for(unp_of("cp_promsnab"), TODAY)) == "yellow"
     assert all(cp.unp.startswith("99") for cp in generate(TODAY).counterparties if cp.unp)  # все УНП вымышлены

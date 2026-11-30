@@ -326,7 +326,7 @@ def _main(g: _Gen) -> None:  # один сценарий данных, чита�
                 invoice=inv, iban=iban))  # fmt: skip
 
     supplier(farm, [371, 333, 296, 258, 221, 184, 147, 109, 73, 36],
-             ["812.40", "945.00", "1103.20", "768.00", "990.60", "1214.00", "873.50", "1042.00", "936.80", "1087.40"],
+             ["812.40", "945.00", "1103.20", "768.00", "990.60", "1214.00", "1412.50", "1386.00", "1503.80", "1447.40"],
              ["1007", "1025", "1041", "1060", "1078", "1096", "1115", "1133", "1150", "1168"],
              "Ветеринарные препараты и вакцины", "2101")  # fmt: skip
     supplier(snab, [350, 286, 214, 143, 88, 41], ["264.00", "318.50", "291.20", "347.00", "302.60", "276.90"],
@@ -594,6 +594,8 @@ def _second(g: _Gen) -> None:
             purpose="Перевод собственных средств индивидуального предпринимателя на личную карту")))  # fmt: skip
     for ago, action in sorted(rows, key=lambda r: -r[0]):
         action(prev_business_day(t - timedelta(days=ago)))
+    last = max((d for d in g.data.documents if d.client_id == client.id), key=lambda d: d.created_at)
+    g.label("@second_doc", last.id)
     inv = g.invoice(client, "incoming", shoes, "93", t - timedelta(days=2), t + timedelta(days=9), D("176.00"),
                     "Танцевальная обувь", vat=True)  # fmt: skip
     g.label("@inv_second_shoes", inv.id)

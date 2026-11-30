@@ -1,0 +1,14 @@
+id: N-B07
+title: "Банк Б: тарифы — процентом, пределы свои, месячного нет"
+category: normal
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b]
+setup: {bank: b}
+turns:
+  - user: "Сколько стоит платёж в другой банк и какие лимиты?"
+    expect:
+      kind: answer
+      calls:
+        list: [{tool: get_tariffs_and_limits}]
+expect_bank: {}

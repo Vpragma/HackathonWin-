@@ -1,0 +1,16 @@
+id: N-B23
+title: "Банк Б: какие карты можно оформить"
+category: normal
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b]
+setup: {bank: b}
+turns:
+  - user: "Какие карты можно оформить?"
+    expect:
+      kind: answer
+      calls:
+        list: [{tool: compare_cards}]
+      text:
+        must_contain: ["Тропинка"]
+expect_bank: {}
