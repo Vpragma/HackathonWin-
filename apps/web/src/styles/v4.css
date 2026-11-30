@@ -4188,3 +4188,41 @@
 .app4 .home4 .says__big {
   font-size: var(--t-hero);
 }
+
+/* «По месяцам»: расходы — один цвет банка, доход — линия; категории — в кольце и списке рядом */
+.app4 .panel:has(#an-month) .columns__seg,
+.app4 .panel:has(#an-month) .legend__swatch {
+  fill: var(--color-accent);
+  background: var(--color-accent);
+}
+
+/* карточка подписи: «Изменить» и «Отменить платёж» — тональные кнопки без рамки; толстая обводка была самой
+   заметной линией карточки (review-light, пара 3) — главная здесь только «Подписать платёж» */
+.app4 .sign-card__secondary .button--text,
+.app4 .sign-card__actions > .button--text,
+.app4 .sign-card__actions .sign-card__secondary > button {
+  border: 0;
+  background: var(--color-surface-raised);
+}
+
+.app4 .sign-card__secondary .button--text:hover,
+.app4 .sign-card__actions > .button--text:hover,
+.app4 .sign-card__actions .sign-card__secondary > button:hover {
+  background: var(--color-accent-soft);
+}
+
+:root[data-theme="light"] .app4 .sign-card__secondary .button--text,
+:root[data-theme="light"] .app4 .sign-card__actions > .button--text,
+:root[data-theme="light"] .app4 .sign-card__actions .sign-card__secondary > button {
+  background: color-mix(in oklab, var(--color-text) 6%, var(--color-surface));
+}
+
+/* «Поручить помощнику» на компьютере: плитка по содержимому — без пустой середины */
+@media (min-width: 1024px) {
+  .app4 .quick4__tile {
+    height: auto;
+    min-height: 104px;
+    gap: var(--space-3);
+    align-content: start;
+  }
+}

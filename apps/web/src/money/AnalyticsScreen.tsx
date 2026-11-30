@@ -167,12 +167,12 @@ export function AnalyticsScreen() {
                 {(rep) => {
                   const flows = rep.months ?? [];
                   const currency = rep.currency ?? "BYN";
-                  const cats = [...new Set(flows.flatMap((m) => Object.keys(m.by_category ?? {})))];
-                  const order = cats.sort((a, b) => flows.reduce((s, m) => s + Number((m.by_category ?? {})[b] ?? 0) - Number((m.by_category ?? {})[a] ?? 0), 0));
+                  // столбец — расходы месяца одним цветом: разбивка по категориям уже в кольце и списке рядом, а
+                  // второй набор цветов на том же экране проверяющие читали как «несвязанные тона» (review-light)
                   const columns: Column[] = flows.map((m) => ({
                     key: m.month,
                     label: monthLabel(m.month, true),
-                    segments: order.map((k) => ({ key: k, value: (m.by_category ?? {})[k] ?? "0.00" })),
+                    segments: [{ key: "expenses", value: m.expenses }],
                     total: m.expenses,
                     totalText: formatMoney(m.expenses, currency),
                     line: m.income,
@@ -181,7 +181,7 @@ export function AnalyticsScreen() {
                   return view === "chart" ? (
                     <>
                       <MonthColumns columns={columns} label={t("money.analytics.by_month")} lineLabel={t("money.analytics.income")} selected={pick?.kind === "month" ? pick.key : null} onSelect={(key) => setPick(pick?.key === key ? null : { kind: "month", key })} />
-                      <Legend items={[...order.slice(0, 6).map((k) => ({ key: k, label: categoryLabel(categoryKey(k)) })), { key: "income", label: t("money.analytics.income"), line: true }]} />
+                      <Legend items={[{ key: "expenses", label: t("money.table.expenses") }, { key: "income", label: t("money.analytics.income"), line: true }]} />
                     </>
                   ) : (
                     <table className="table" aria-label={t("money.analytics.by_month")}>
