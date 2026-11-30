@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ApiError } from "../api";
 import type { Document, Transaction } from "../contracts/bank";
 import type { AccountWithBalance } from "../components/AccountsPanel";
+import { awaitingHuman } from "../components/BankRail";
 import { useSession } from "../session/SessionProvider";
 
 export interface BankOverview {
@@ -15,6 +16,11 @@ export type OverviewState =
   | { status: "error"; error: ApiError | Error }
   | { status: "ready"; data: BankOverview };
 
+/** Последние двадцать документов и все, что ждут человека: старый черновик не пропадает из «Ждут подписи». */
+export function recent(all: Document[], limit = 20): Document[] {
+  return [...all.slice(0, limit), ...awaitingHuman(all.slice(limit))];
+}
+
 /** Данные главного экрана: всё — у банка, независимые чтения идут параллельно. */
 export function useBankOverview(refreshKey = 0): { state: OverviewState; reload: () => void } {
   const { api, session, expire } = useSession();
@@ -27,7 +33,7 @@ export function useBankOverview(refreshKey = 0): { state: OverviewState; reload:
     let cancelled = false;
 
     (async () => {
-      const [accounts, documents] = await Promise.all([api.bank.listAccounts(token), api.bank.listDocuments(token, 20)]);
+      const [accounts, all] = await Promise.all([api.bank.listAccounts(token), api.bank.listDocuments(token, 200)]);
       const main = accounts.find((a) => a.is_default) ?? accounts[0];
       const [balances, transactions] = await Promise.all([
         // Банк кладёт остаток прямо в список счетов; если не положил — спрашиваем отдельно.
@@ -37,7 +43,7 @@ export function useBankOverview(refreshKey = 0): { state: OverviewState; reload:
       return {
         accounts: accounts.map((account, i) => ({ account, balance: balances[i] ?? null })),
         transactions,
-        documents,
+        documents: recent(all),
       };
     })().then(
       (data) => {

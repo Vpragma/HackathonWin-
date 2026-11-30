@@ -14,12 +14,13 @@ import { formatDate, formatTime } from "../format/date";
 import { formatIban, shortIban } from "../format/iban";
 import { formatMoney } from "../format/money";
 import { useSession } from "../session/SessionProvider";
-import { hasText, t } from "../texts";
+import { hasText, t, type TextKey } from "../texts";
 import { Art } from "../v4/Art";
 import { ChecksList } from "../chat/Answer";
 import { useNarrow } from "../components/useNarrow";
 import { CertificateDownload, DocDetailRows, IsoDownload } from "./DocDetails";
 import { DocumentPath, isFinal } from "./DocumentPath";
+import "./result.css";
 
 type Load<T> = { status: "loading" } | { status: "error"; error: unknown } | { status: "ready"; value: T };
 /** none — у помощника проверок этого документа нет: он создан не в чате (банк, внешний клиент). */
@@ -52,6 +53,14 @@ export function signLabel(doc: Pick<Document, "type">): string {
   return doc.type && doc.type !== "payment_order" ? t("sign.confirm_labels.other") : t("actions.sign_payment");
 }
 
+/** Почему код больше не подойдёт — и что об этом сказать. Дальше один путь: новый код. */
+const SPENT_CODE: Record<string, TextKey> = {
+  code_expired: "sign.errors.code_expired",
+  attempts_exceeded: "sign.card.attempts_exceeded",
+  code_used: "sign.card.code_used",
+  other_document: "sign.card.other_document",
+};
+
 type SignPhase = "idle" | "requesting" | "code" | "signing";
 interface Notice {
   text: string;
@@ -80,6 +89,9 @@ const PAYMENT_TYPES = new Set(["payment_order", "budget_payment", "payment_batch
 export function isPayment(doc: Pick<Document, "type">): boolean {
   return PAYMENT_TYPES.has(doc.type ?? "payment_order");
 }
+
+/** Цвет строки итога: удача, отказ, остальное — спокойно. */
+const OUTCOME_TONE: Partial<Record<Document["status"], "ok" | "bad">> = { SIGNED: "ok", ACCEPTED: "ok", EXECUTED: "ok", REJECTED: "bad" };
 
 const isZero = (amount: string | null | undefined) => !amount || /^-?0+(\.0+)?$/.test(amount);
 
@@ -129,6 +141,8 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   const [challenge, setChallenge] = useState<CodeChallenge | null>(null);
   const [code, setCode] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
+  // код больше не годится (попытки закончились, устарел, уже использован): одна главная кнопка — новый код
+  const [spent, setSpent] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [statusUnknown, setStatusUnknown] = useState(false);
   // банк сейчас не отвечает: показываем последнее известное состояние (время — когда его получили)
@@ -245,6 +259,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
     // Запоминаем, что человек видел: после перечитывания карточка покажет, что изменилось.
     prevDoc.current = doc.status === "ready" ? doc.value : prevDoc.current;
     setChallenge(null);
+    setSpent(false);
     setCode("");
     setPhase("idle");
     setFpAck(false);
@@ -263,10 +278,13 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
             codeInput.current?.focus();
             return;
           }
-          if (reason === "code_expired") return void setNotice({ tone: "warn", text: t("sign.errors.code_expired") });
-          if (reason === "attempts_exceeded") return void setNotice({ tone: "danger", text: t("sign.card.attempts_exceeded") });
-          if (reason === "code_used") return void setNotice({ tone: "warn", text: t("sign.card.code_used") });
-          if (reason === "other_document") return void setNotice({ tone: "warn", text: t("sign.card.other_document") });
+          const dead = SPENT_CODE[reason];
+          if (dead) {
+            setSpent(true);
+            setCode("");
+            setNotice({ tone: reason === "attempts_exceeded" ? "danger" : "warn", text: t(dead) });
+            return;
+          }
           if (reason === "fingerprint_changed") {
             setNotice({ tone: "warn", text: t("sign.errors.draft_changed") });
             void reloadAfterChange();
@@ -293,6 +311,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
     try {
       const ch = await api.agent.confirmCode(signToken, documentId, current.fingerprint, newIdempotencyKey("code"));
       setChallenge(ch);
+      setSpent(false);
       setCode("");
       setPhase("code");
       expectPhone();
@@ -407,6 +426,9 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
         <div className="sign-card__receipt">
           <Art name={art} size={56} className="sign-card__art" />
           <div className="sign-card__receipt-text">
+            <p className="sign-card__outcome" data-tone={OUTCOME_TONE[d.status]}>
+              {t(`sign.outcome.${d.status}` as TextKey)}
+            </p>
             <p className="sign-card__line" id={titleId}>
               {signedLine(d, title)}
             </p>
@@ -781,31 +803,44 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           ) : (
             <form ref={codeForm} className="code-entry" onSubmit={(e) => void submitCode(e)}>
               <Art name="phone-code" size={72} className="code-entry__art" />
-              <label htmlFor={codeId} className="code-entry__label">
-                {t("sign.code_step.label")}
-              </label>
-              <input
-                id={codeId}
-                ref={codeInput}
-                className="code-entry__input num"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                pattern="[0-9]*"
-                maxLength={8}
-                value={code}
-                aria-invalid={notice?.tone === "danger" ? true : undefined}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-                disabled={phase === "signing"}
-              />
-              {challenge?.delivered_to === "telegram" ? <p className="sign-card__muted">{t("sign.card.code_in_telegram")}</p> : null}
-              {challenge ? <p className="sign-card__muted">{t("sign.card.code_expires", { time: formatTime(challenge.expires_at) })}</p> : null}
-              <button type="submit" className="button button--sign button--wide" disabled={phase === "signing" || code.length < 4} aria-busy={phase === "signing"}>
-                {phase === "signing" ? t("sign.card.signing") : signLabel(d)}
-              </button>
+              {spent ? (
+                <>
+                  {notice ? <NoticeLine notice={notice} onCheck={() => void reloadAfterChange()} /> : null}
+                  <button type="button" className="button button--sign button--wide" onClick={() => void requestCode()}>
+                    {t("sign.card.new_code")}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <label htmlFor={codeId} className="code-entry__label">
+                    {t("sign.code_step.label")}
+                  </label>
+                  <input
+                    id={codeId}
+                    ref={codeInput}
+                    className="code-entry__input num"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]*"
+                    maxLength={8}
+                    value={code}
+                    aria-invalid={notice?.tone === "danger" ? true : undefined}
+                    onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                    disabled={phase === "signing"}
+                  />
+                  {challenge?.delivered_to === "telegram" ? <p className="sign-card__muted">{t("sign.card.code_in_telegram")}</p> : null}
+                  {challenge ? <p className="sign-card__muted">{t("sign.card.code_expires", { time: formatTime(challenge.expires_at) })}</p> : null}
+                  <button type="submit" className="button button--sign button--wide" disabled={phase === "signing" || code.length < 4} aria-busy={phase === "signing"}>
+                    {phase === "signing" ? t("sign.card.signing") : signLabel(d)}
+                  </button>
+                </>
+              )}
               <div className="sign-card__secondary">
-                <button type="button" className="button button--text" disabled={phase === "signing"} onClick={() => void requestCode()}>
-                  {t("sign.code_step.resend")}
-                </button>
+                {spent ? null : (
+                  <button type="button" className="button button--text" disabled={phase === "signing"} onClick={() => void requestCode()}>
+                    {t("sign.code_step.resend")}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="button button--text"
@@ -813,6 +848,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
                   onClick={() => {
                     setPhase("idle");
                     setChallenge(null);
+                    setSpent(false);
                     setCode("");
                     setNotice(null);
                   }}
@@ -823,7 +859,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
             </form>
           )}
 
-          {notice ? <NoticeLine notice={notice} onCheck={() => void reloadAfterChange()} /> : null}
+          {notice && !spent ? <NoticeLine notice={notice} onCheck={() => void reloadAfterChange()} /> : null}
 
           {stopFirst ? null : cancelDialog}
         </div>

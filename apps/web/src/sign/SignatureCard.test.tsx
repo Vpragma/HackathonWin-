@@ -106,6 +106,30 @@ describe("карточка подписи", () => {
     expect(await screen.findByText(t("sign.errors.wrong_code", { attempts: "2" }))).toBeInTheDocument();
   });
 
+  it("попытки закончились — одна главная кнопка «Получить новый код», поля больше нет; новый код возвращает ввод", async () => {
+    const api = await loggedIn();
+    const user = userEvent.setup();
+    const asked = vi.spyOn(api.agent, "confirmCode");
+    wrap(api, <SignatureCard documentId="doc_57" expectedFingerprint="fp_57_v1" />);
+    const sign = await screen.findByRole("button", { name: t("actions.sign_payment") });
+    await waitFor(() => expect(sign).toBeEnabled());
+    await user.click(sign);
+    for (let i = 0; i < 3; i += 1) {
+      const input = await screen.findByLabelText(t("sign.code_step.label"));
+      await user.clear(input);
+      await user.type(input, "000000");
+      await user.click(screen.getByRole("button", { name: t("actions.sign_payment") }));
+      await waitFor(() => expect(screen.queryByText(t("sign.card.signing"))).not.toBeInTheDocument());
+    }
+    expect(await screen.findByText(t("sign.card.attempts_exceeded"))).toBeInTheDocument();
+    expect(screen.queryByLabelText(t("sign.code_step.label"))).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: t("sign.code_step.resend") })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: t("sign.card.new_code") }));
+    expect(await screen.findByLabelText(t("sign.code_step.label"))).toHaveValue("");
+    expect(screen.queryByText(t("sign.card.attempts_exceeded"))).not.toBeInTheDocument();
+    expect(asked).toHaveBeenCalledTimes(2);
+  });
+
   it("верный код → подпись → путь документа до «исполнен» по опросу статуса", async () => {
     const api = await loggedIn();
     const user = userEvent.setup();
