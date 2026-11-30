@@ -385,3 +385,14 @@ def test_own_transfer_amount_is_corrected_without_a_crash(site, said):
     assert first["kind"] == "confirmation_required" and "300,00" in first["summary"], first["summary"]
     second = talk.send(said)
     assert second["kind"] == "confirmation_required" and "150,00" in second["summary"], (second["summary"], second["error"])
+
+
+@pytest.mark.parametrize(
+    "said", ["переведи 100 себе и 50 ковалёву за аренду", "заплати ковалёву 50 за аренду и себе на карту 100"]
+)
+def test_two_payments_in_one_phrase_are_both_prepared(site, said):
+    """Круг проверяющих 2, п. 11: из двух дел сделал одно и промолчал."""
+    talk = Talk(site, site.guest()["access_token"])
+    a = talk.send(said)
+    assert a["kind"] == "confirmation_required" and len(a["pending_actions"]) == 2, (a["summary"], a["pending_actions"])
+    assert "100,00" in a["summary"] and "50,00" in a["summary"], a["summary"]

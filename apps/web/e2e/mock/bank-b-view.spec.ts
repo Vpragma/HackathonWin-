@@ -137,7 +137,8 @@ test("второй банк: карточка счёта — остаток, п�
 test("второй банк: что ждёт подписи, видно на странице счёта — один раз", async ({ page, baseURL }, info) => {
   await enter(page, baseURL!, info);
   await go(page, "/bank");
-  const waits = page.getByRole("region", { name: /^Ждут подписи/ });
+  // в колонке слева «Ждут подписи» — пункт меню; на самой странице счёта блок один
+  const waits = page.getByRole("main").getByRole("region", { name: /^Ждут подписи/ });
   await expect(waits).toHaveCount(1);
   await expect(waits).toContainText("ООО «БинтСнаб»");
   await expect(waits).toContainText("187,30 BYN");

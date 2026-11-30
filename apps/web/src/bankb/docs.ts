@@ -8,7 +8,7 @@ import { detailRows } from "../sign/DocDetails";
  */
 export function orderName(doc: Document): string {
   if (doc.payee?.name) return doc.payee.name;
-  const main = detailRows(doc).find(([, , important]) => important);
+  const main = detailRows(doc).find(([, , kind]) => kind === "main");
   if (!main) return doc.title || docTitle(doc);
   const [label, value] = main;
   return value.startsWith(label) ? value : `${label}: ${value}`; // «Карта «Тропинка»», а не «Карта: Карта «Тропинка»»

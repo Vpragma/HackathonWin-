@@ -272,11 +272,18 @@ async def test_loan_info(hh: Harness) -> None:
 async def test_loan_info_matches_demo(h: Harness) -> None:
     r = await h.run("get_loan_info")
     text = "\n".join(r.summary_lines)
-    assert "15.12.2026" in text and "587,56" in text and "Денег хватает" in text
-    after = D(h.fact(r, "Останется после платежа по кредиту").raw)
+    assert "15.12.2026" in text and "587,56" in text
     avail = D(h.fact(r, "Доступно").raw)
-    obl = D(h.fact(r, "Обязательные платежи до этой даты").raw)
-    assert after == avail - obl - D("587.56")
+    income = D(h.fact(r, "Ожидаемые поступления до платежа").raw)
+    out = D(h.fact(r, "Счета и обязательные платежи до этой даты").raw)
+    left = avail + income - out - D("587.56")
+    # «хватает ли» — тем же расчётом, что прогноз на этот день: неоплаченные счета не забыты (проверяющий, п. 42)
+    f = await h.run("forecast_balance", until="2026-12-15")
+    assert D(h.fact(f, "Останется по прогнозу").raw) - D("587.56") == left
+    if left >= 0:
+        assert "Денег хватает" in text and D(h.fact(r, "Останется после платежа по кредиту").raw) == left
+    else:
+        assert "Денег может не хватить" in text and D(h.fact(r, "Не хватает").raw) == -left
 
 
 # --- черновики ----------------------------------------------------------------------------------------------------

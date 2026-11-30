@@ -48,7 +48,7 @@ async function open(browser, theme, device, bank = "a") {
   await page.clock.setFixedTime(new Date("2026-11-25T10:00:00+03:00"));
   let removed = 0;
   await page.route(/\/assets\/.*\.js$/, async (route) => {
-    const response = await route.fetch();
+    const response = await route.fetch({ timeout: 180_000 });
     const body = (await response.text()).replace(EXTRA, () => {
       removed += 1;
       return "";
@@ -107,9 +107,18 @@ async function open(browser, theme, device, bank = "a") {
 }
 
 const browser = await chromium.launch({ channel: process.env.PW_CHANNEL ?? "msedge" });
+const stopOnly = process.argv.includes("stop");
 try {
   for (const theme of ["dark", "light"]) {
     for (const device of ["phone", "desktop"]) {
+      // «стоп» — в своём окне: окно SMS от шага с кодом на нём ни при чём
+      const s = await open(browser, theme, device);
+      await s.say("Заплати Ковалёву 800 за аренду");
+      await s.fresh();
+      await s.say("Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт");
+      await s.shot("stop");
+      await s.ctx.close();
+      if (stopOnly) continue;
       const { ctx, page, go, fresh, say, shot, phone } = await open(browser, theme, device);
       await shot("home");
       await say("Переведи деньги");
@@ -146,11 +155,11 @@ try {
       }
       await fresh();
       await say("Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт");
-      await shot("stop");
       await go("/bank");
       await shot("bank");
       await ctx.close();
     }
+    if (stopOnly) continue;
     const b = await open(browser, theme, "phone", "b");
     await b.shot("home-b");
     await b.say("Заплати 800 за аренду"); // у банка Б свой получатель аренды

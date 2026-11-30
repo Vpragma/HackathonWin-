@@ -182,6 +182,8 @@ export async function openChat(page: Page): Promise<void> {
 export async function settled(page: Page, before: number): Promise<Locator> {
   const turn = turns(page).nth(before);
   await expect(turn, "на нажатие или фразу пришёл ответ").toHaveAttribute("data-phase", "done", { timeout: 40_000 });
+  // документ ответа карточка читает у банка: на занятом компьютере «Загружаем документ…» держится дольше самого ответа
+  await expect(turn.locator(".sign-card[aria-busy='true']"), "документ загрузился").toHaveCount(0, { timeout: 30_000 });
   return turn;
 }
 

@@ -1,7 +1,7 @@
 // Заглушка банка по контракту apps/common: интерфейс работает на ней, пока нет apps/mockbank.
 // Права — как у банка: access_token читает и ведёт черновики, sign_token — подпись и чтение документа,
 // phone_token — только «телефон». Чужое — NOT_FOUND, не тот пропуск — ACCESS_DENIED.
-import type { HandoffState } from "../agent";
+import type { HandoffState, HumanNews } from "../agent";
 import type { BankApi, DemoProfile } from "../bank";
 import type { AgentResponse, DocumentChecks, TurnRecord } from "../../contracts/agent_response";
 import type { Document, LoginResult } from "../../contracts/bank";
@@ -49,6 +49,8 @@ export class MockBankState {
   standRound = 0;
   /** Разговор с сотрудником банка в демо-режиме: очередь без сотрудника. */
   handoff: HandoffState = { status: "none", operator: "", messages: [] };
+  /** Ответы сотрудника, которых клиент ещё не видел (заглушка: пусто, пока тест не положит). */
+  humanNews: HumanNews = { items: [], unread: 0, open: false };
   /** Пауза между событиями потока помощника; в тестах — 0. */
   streamDelayMs = 150;
   private seq = 100;
@@ -140,6 +142,8 @@ export class MockBankState {
       available: fromKopecks(toKopecks(account.balance.available) - debit),
       as_of: this.iso(),
     };
+    // категория — как у прошлых платежей этому получателю: подписанная аренда не должна лечь в «Без категории»
+    const before = data.transactions.find((x) => x.counterparty_name === doc.payee?.name && x.spending);
     data.transactions.unshift({
       id: this.nextId("tr"),
       account_id: account.id,
@@ -151,6 +155,7 @@ export class MockBankState {
       counterparty_name: doc.payee?.name,
       purpose: doc.fields?.purpose,
       document_id: doc.id,
+      ...(before ? { spending: before.spending, category: before.category } : {}),
     });
   }
 

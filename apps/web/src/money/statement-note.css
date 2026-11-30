@@ -1,0 +1,14 @@
+/* Отбор, который что-то прячет, и скачанный файл: человек видит, что сделал (круг 2, находки 44 и 46). */
+
+.flow__amount[data-hidden="true"] {
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+  font-weight: 400;
+}
+
+.file-saved {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}

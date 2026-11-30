@@ -50,6 +50,16 @@ class Handoff:
     closed_at: datetime | None = None
     messages: list[Message] = field(default_factory=list)
     opened_by: set[str] = field(default_factory=set)  # кто из сотрудников уже открывал: запись в журнале — один раз
+    seen_n: int = 0  # до какого сообщения клиент уже видел разговор на своём экране
+
+    @property
+    def unread(self) -> int:
+        """Сколько ответов сотрудника клиент ещё не видел."""
+        return sum(m.author == "operator" and m.n > self.seen_n for m in self.messages)
+
+    def mark_seen(self) -> None:
+        """Клиент видит весь разговор: экран его только что спросил."""
+        self.seen_n = len(self.messages)
 
     def say(self, author: str, text: str, at: datetime, name: str = "") -> Message:
         msg = Message(len(self.messages) + 1, at, author, text, name)
@@ -100,6 +110,11 @@ class HandoffStore:
         with self._lock:
             found = [h for h in self._items.values() if h.session_id == session_id]
             return found[-1] if found else None
+
+    def of_client(self, client_id: str) -> list[Handoff]:
+        """Обращения клиента по порядку: из любого его разговора."""
+        with self._lock:
+            return [h for h in self._items.values() if h.client_id == client_id]
 
     def past_of_session(self, session_id: str) -> list[Handoff]:
         """Законченные разговоры с сотрудником в этом чате, кроме последнего обращения."""

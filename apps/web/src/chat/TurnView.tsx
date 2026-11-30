@@ -104,14 +104,17 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
           ) : null}
 
           {answer ? (
-            <div className="answer" data-voice={showSummary && !answer.view ? "true" : undefined}>
+            <div className="answer" data-voice={showSummary && !isRichView(answer.view) ? "true" : undefined}>
               {isRichView(answer.view) ? (
                 <>
-                  <SummaryText answer={answer} activeFact={activeFact} onFact={setActiveFact} />
-                  <MoneyView answer={answer} activeFact={activeFact} onFact={setActiveFact} onAsk={onAsk} disabled={busy || past} />
+                  <SummaryText answer={answer} activeFact={activeFact} onFact={setActiveFact} lead={narrow && Boolean(pending)} rest={answer.view.more_text ?? undefined} />
+                  <MoneyView answer={answer} activeFact={activeFact} onFact={setActiveFact} onAsk={onAsk} disabled={busy} />
                 </>
               ) : answer.view ? (
-                <ReadView answer={answer} activeFact={activeFact} onFact={setActiveFact} />
+                <>
+                  <SummaryText answer={answer} activeFact={activeFact} onFact={setActiveFact} phrase />
+                  <ReadView answer={answer} activeFact={activeFact} onFact={setActiveFact} />
+                </>
               ) : showSummary ? (
                 <SummaryText
                   answer={answer}
@@ -191,7 +194,7 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
           {turn.phase === "failed" ? (
             <div className="notice notice--danger" role="alert">
               <p>
-                {turn.failure?.kind === "refused" ? (
+                {turn.failure?.kind === "refused" || turn.failure?.kind === "long" ? (
                   <BankText value={turn.failure.text ?? ""} />
                 ) : turn.failure?.kind === "service" ? (
                   t("chat.errors.timeout")
@@ -199,6 +202,11 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
                   t("chat.errors.send_failed")
                 )}
               </p>
+              {turn.failure?.kind === "long" ? (
+                <button type="button" className="button button--secondary" onClick={() => onPrefill(turn.text)}>
+                  {t("chat.errors.back_to_field")}
+                </button>
+              ) : null}
               {turn.failure?.kind === "send" ? (
                 <button type="button" className="button button--secondary" disabled={busy} onClick={() => onRetry(turn)}>
                   {t("actions.retry")}
