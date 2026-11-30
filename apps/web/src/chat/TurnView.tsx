@@ -108,7 +108,7 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
               {isRichView(answer.view) ? (
                 <>
                   <SummaryText answer={answer} activeFact={activeFact} onFact={setActiveFact} />
-                  <MoneyView answer={answer} activeFact={activeFact} onFact={setActiveFact} onAsk={onAsk} disabled={busy || past} />
+                  <MoneyView answer={answer} activeFact={activeFact} onFact={setActiveFact} onAsk={onAsk} disabled={busy} />
                 </>
               ) : answer.view ? (
                 <ReadView answer={answer} activeFact={activeFact} onFact={setActiveFact} />
