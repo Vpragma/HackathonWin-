@@ -2480,3 +2480,25 @@ p.notice {
   font-weight: 600;
   letter-spacing: -0.01em;
 }
+
+/* ======================= Печать паспорта: только лист, без колонки, поля и вкладок ======================= */
+
+@media print {
+  .side,
+  .mtop,
+  .tabs3,
+  .askbar,
+  .phone,
+  .passport__nav,
+  .service-panel {
+    display: none;
+  }
+
+  .app4,
+  .app4__main,
+  .app4__scroll {
+    display: block;
+    overflow: visible;
+    height: auto;
+  }
+}
