@@ -13,6 +13,7 @@ from __future__ import annotations
 import ast
 import operator
 import re
+from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
@@ -277,7 +278,10 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
         return _say(run, f"talk_{talk}")
     if SAD_RE.search(low) and not wishes.wished(text) and not intent.user_amounts(text):
         if NO_MONEY_RE.search(low) or re.search(r"(?<![а-я])(?:деньг|денег|долг|платить|оплат|кредит|счет)", low):
-            return _read(run, "forecast_balance", {"period": texts.t("phrases.until_month_end")}, texts.t("plain.sad_money"))
+            today = orch.clock.today()
+            ahead = today + timedelta(days=30)  # в последние дни месяца «до конца месяца» — это прогноз на сегодня, с нулями
+            args = {"until": ahead.isoformat()} if (today + timedelta(days=4)).month != today.month else {"period": texts.t("phrases.until_month_end")}
+            return _read(run, "forecast_balance", args, texts.t("plain.sad_money"))
         return _say(run, "sad")
     bare = re.sub(r"^[^а-яa-z0-9]+", "", low)  # «*** ***, что за дичь ты пишешь»
     rude = INSULT_RE.search(bare) and not BUSINESS_RE.search(bare)
@@ -448,7 +452,7 @@ async def _bare(orch: Orchestrator, run: Run, low: str) -> bool:
             return False
         hits = [c for c in book if c.unp and digits in c.unp]
         if len(hits) == 1:
-            return _read(run, "find_counterparty", {"query": hits[0].unp})
+            return _read(run, "find_counterparty", {"query": hits[0].unp}, texts.t("plain.unp_part") if len(digits) < 9 else "")
         run.facts.text(texts.t("plain.unp_label"), digits, step=None, event=None, source="user")
         if hits:
             for c in hits:

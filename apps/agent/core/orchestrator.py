@@ -1015,11 +1015,11 @@ class Orchestrator:
         if not re.search(r"[а-яё]{11,}", run.message.lower()):
             return
         try:
-            fixed = payees.glued_name(run.message, await payees.book(run))
+            fixed = payees.glued_name(payees.unglue(run.message), await payees.book(run))
         except BankError:
             return
         if fixed != run.message:
-            run.raw_message = payees.glued_name(run.raw_message or run.message, run.book or [])
+            run.raw_message = payees.glued_name(payees.unglue(run.raw_message or run.message), run.book or [])
             run.message = fixed
             run.view.message = fixed
             run.view.human_messages[-1:] = [fixed]
@@ -3322,7 +3322,7 @@ class Orchestrator:
                 rounds = run.rounds  # поправка — не новое уточнение
             elif again:
                 # тот же вопрос второй раз подряд дословно не повторяем: говорим, что ответ не подошёл
-                key = f"clarify.again_{run.again_key}" if run.again_key in ("wait", "unknown", "rude") else "clarify.again"
+                key = f"clarify.again_{run.again_key}" if run.again_key in ("wait", "unknown", "rude", "sad") else "clarify.again"
                 run.clarification.question = texts.t(key, question=run.clarification.question)
         if run.refusal is not None:
             kind = "refusal"
