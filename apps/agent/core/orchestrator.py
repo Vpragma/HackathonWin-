@@ -397,6 +397,7 @@ class Run:
     suspicious: bool = False
     summary_blocks: list[list[str]] = field(default_factory=list)
     summary_block_ops: list[str] = field(default_factory=list)  # чья операция дала каждый блок итога
+    read_lines: dict[str, list[str]] = field(default_factory=dict)  # строки чтений хода: вопрос рядом с документом (second.py)
     sign_doc: Document | None = None  # документ, о подписи которого просят: отменённый «готов» не бывает
     user_event: tuple[str, Any] | None = None
     provider: LLMProvider | None = None
@@ -3224,17 +3225,20 @@ class Orchestrator:
             if result.card_lines and result.view is not None and run.request.channel == "web":
                 # те же цифры человек видит карточками и графиком — в тексте остаётся ответ на вопрос
                 lines = [line for line in lines if line not in result.card_lines] or lines[:1]
+            if result.document is None:
+                run.read_lines[name] = list(lines)
             if result.document is not None and not run.drafts:
                 # первый черновик — главное в ответе. Два дела в одной фразе («заплати Ковалёву 800 и покажи
                 # выписку за неделю», haiku-4, H-461) — ответ на второе дело остаётся вторым блоком; служебные
                 # чтения для платежа (поиск получателя) — нет
                 kept = [
-                    block
+                    (block, op_name)
                     for block, op_name in zip(run.summary_blocks, run.summary_block_ops, strict=False)
                     if op_name not in DRAFT_HELPER_READS
                 ]
-                run.summary_blocks = [lines, *kept] if intent.several_asks(run.message) else [lines]
-                run.summary_block_ops = [name] + (["read"] * (len(run.summary_blocks) - 1))
+                kept = kept if intent.several_asks(run.message) else []
+                run.summary_blocks = [lines, *[block for block, _ in kept]]
+                run.summary_block_ops = [name, *[op_name for _, op_name in kept]]
             elif result.document is not None:
                 run.summary_blocks.append(lines)
                 run.summary_block_ops.append(name)
