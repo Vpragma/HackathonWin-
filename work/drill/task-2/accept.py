@@ -136,7 +136,9 @@ def bench() -> Iterator[Bench]:
         (ROOT / ".cache" / "tmp").mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=ROOT / ".cache" / "tmp", ignore_cleanup_errors=True) as tmp:
             clock = SystemClock()
-            settings = load_settings(AGENT_BANK_ADAPTER="a", HW_DATA_DIR=tmp)
+            nowhere = "http://127.0.0.1:9"  # прежние банки приёмке не нужны: их стенды не трогаем
+            settings = load_settings(AGENT_BANK_ADAPTER="a", HW_DATA_DIR=tmp, AGENT_BANK_URL=nowhere,
+                                     AGENT_BANK_B_URL=nowhere)  # fmt: skip
             agent = create_app(settings, clock, provider=StubProvider(), read_backoff_s=(0,),
                                journal=Journal(Path(tmp) / "j", clock=clock))  # fmt: skip
             with TestClient(agent) as client:
