@@ -413,6 +413,12 @@ def _payee_answer(text: str, options: list[Option]) -> str | None:
     return cps[0].id if len(cps) == 1 else None
 
 
+AS_LAST_TIME_RE = re.compile(
+    r"(?<![а-яё])(?:как\s+(?:и\s+)?(?:в\s+)?(?:прошл\w*|тот\s+раз|раньше|обычно|всегда)|(?:столько|стольки)\s+же|(?:та|ту|такую|такая)\s+же"
+    r"(?:\s+сумм\w+)?|так\s+же|сколько\s+(?:и\s+)?(?:в\s+)?прошл\w*|як\s+(?:и\s+)?(?:у\s+)?(?:минул\w*|раней|звычайна|зауседы))(?![а-яё])"
+)
+
+
 def match_answer(text: str, pending: Any) -> str | None:
     """Ответ человека своими словами на вопрос с вариантами — какой это вариант: «второй», «тому что пром», «новые»,
     «да, исправь». Не похоже на вариант — None."""
@@ -449,6 +455,10 @@ def match_answer(text: str, pending: Any) -> str | None:
     if pending.topic == "amount" and amounts:
         same = [o.id for o in options if o.payload.get("amount") == f"{amounts[0]:.2f}" and len(amounts) == 1]
         return same[0] if len(same) == 1 and not intent.text_without_amounts(said) else None
+    if pending.topic == "amount":
+        # деньги по созвучию слов не выбираем («какие счета…» — не «как в прошлый раз»): только прямо сказанное
+        priced = [o.id for o in options if o.payload.get("amount")]
+        return priced[0] if len(priced) == 1 and AS_LAST_TIME_RE.search(low) and not intent.NEW_REQUEST_RE.match(low) else None
     if pending.topic in ("purpose",):
         return None  # назначение — свободный текст, его не подгоняем под вариант
     got = references.ordinal(text)
@@ -459,6 +469,8 @@ def match_answer(text: str, pending: Any) -> str | None:
         return by_unp[0]
     if amounts and pending.topic not in ("counterparty", "reference", "other", "account"):
         return None
+    if intent.new_request(text, free_topic=True):
+        return None  # «какие счета надо оплатить» — новый вопрос, а не вариант, похожий на него словом
     named = references.named_in(text, [(o.id, o.label) for o in options])
     return named[0] if len(named) == 1 else None
 
