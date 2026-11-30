@@ -21,6 +21,7 @@ from apps.mockbank.core import DATA_KINDS, RUNTIME_KINDS, BankCore
 from apps.mockbank.seed import Client, SeedData
 
 PROFILE = "stand"
+ENTREPRENEUR = "Индивидуальный предприниматель "
 SIGNED_STATUSES = frozenset({"SIGNED", "ACCEPTED", "EXECUTED"})
 
 
@@ -66,19 +67,22 @@ def _pool(value: Any, pool: dict[Any, Any]) -> dict[Any, Any]:
     return pool
 
 
-def _remap(value: Any, mapping: dict[str, str], pool: dict[Any, Any]) -> Any:
-    """Копия значения с новыми номерами. Неизменяемое (суммы, даты, слова) — общее с тем, что уже в памяти."""
+def _remap(value: Any, mapping: dict[str, str], pool: dict[Any, Any], names: tuple[str, str] = ("", "")) -> Any:
+    """Копия значения с новыми номерами. Неизменяемое (суммы, даты, слова) — общее с тем, что уже в памяти. `names` —
+    чьё имя на чьё менять внутри слов."""
     if isinstance(value, str) and value in mapping:
         return mapping[value]
+    if isinstance(value, str) and names[0] and names[0] in value:
+        return value.replace(*names)
     if isinstance(value, str | Decimal | date):
         return pool.get(_key(value), value)
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        new = {f.name: _remap(getattr(value, f.name), mapping, pool) for f in dataclasses.fields(value) if f.init}
-        return dataclasses.replace(value, **new)
+        fields = [f.name for f in dataclasses.fields(value) if f.init]
+        return dataclasses.replace(value, **{x: _remap(getattr(value, x), mapping, pool, names) for x in fields})
     if isinstance(value, list):
-        return [_remap(v, mapping, pool) for v in value]
+        return [_remap(v, mapping, pool, names) for v in value]
     if isinstance(value, dict):
-        return {k: _remap(v, mapping, pool) for k, v in value.items()}
+        return {k: _remap(v, mapping, pool, names) for k, v in value.items()}
     return value
 
 
@@ -104,6 +108,9 @@ def copy_main(core: BankCore, *, profile: str, tail: str, display: str, full: st
         # найдена»: «скинь мне денег» → «100» → «ничего не нашёл» (круг живых проверяющих, снимок 7)
         unp = rq.next_unp(f"{unp_seed:08d}")
         mapping: dict[str, str] = {main.id: f"cl_{profile}", main.unp: unp}
+        # имя владельца — в его личной карте и в переводах между своими: у копии оно своё, иначе «себе на карту»
+        # выглядит платежом незнакомому человеку
+        names = (main.full_name.removeprefix(ENTREPRENEUR), full.removeprefix(ENTREPRENEUR))
         for kind, o in objs:
             obj_id = getattr(o, "id", None)
             if obj_id:
@@ -119,7 +126,7 @@ def copy_main(core: BankCore, *, profile: str, tail: str, display: str, full: st
         client.unp = unp
         core.add("clients", client)
         for kind, o in objs:
-            core.add(kind, _remap(o, mapping, pool))
+            core.add(kind, _remap(o, mapping, pool, names))
         core.flush()
         return client
 
