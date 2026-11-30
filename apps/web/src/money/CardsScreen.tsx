@@ -5,6 +5,7 @@ import { useShell } from "../shell/ShellContext";
 import { t } from "../texts";
 import { kop, ratio } from "./num";
 import { Loaded, Segmented } from "./parts";
+import "./offers.css";
 import { useLoad } from "./useLoad";
 
 const pct = (value: string) => value.replace(/\.0+$/, "").replace(".", ",");
@@ -64,6 +65,7 @@ export function CardsScreen({ embedded = false }: { embedded?: boolean }) {
                           </div>
                           <p className="offer__net num" data-negative={Number(o.net_year) <= 0 ? "true" : undefined}>
                             {t("money.cards.per_year", { amount: formatMoney(o.net_year, rep.currency) })}
+                            <span className="offer__net-label">{t(Number(o.net_year) > 0 ? "money.cards.net_label" : "money.cards.net_loss")}</span>
                           </p>
                           <svg className="offer__bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true" focusable="false">
                             <rect className="bars__rail" x="0" y="0" width="100" height="6" rx="3" />
