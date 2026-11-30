@@ -88,6 +88,20 @@
   }
 }
 
+/* старое «к началу» сжимало колонку по содержимому: ячейки и кнопка были уже карточки */
+.sign-card__human {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.code-entry {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 372px;
+}
+
+.code-entry > * {
+  grid-column: 1;
+}
+
 /* код — внутри текста банка, крупно и один раз */
 .phone__text .phone__code {
   margin: 0;
@@ -372,7 +386,9 @@
   }
 
   :root[data-keyboard="true"] .sign-card:has(.code-entry) .sign-card__prepared > :not(.fields, .sign-card__warnings),
-  :root[data-keyboard="true"] .sign-card:has(.code-entry) .fields__row--wide {
+  :root[data-keyboard="true"] .sign-card:has(.code-entry) .fields__row--wide,
+  :root[data-keyboard="true"] .sign-card:has(.code-entry) .sign-card__what,
+  :root[data-keyboard="true"] .code-entry > .sign-card__secondary {
     display: none;
   }
 
@@ -467,7 +483,7 @@
     padding: 8px 0;
   }
 
-  .passport__payment .passport__grid > div:first-child dd {
+  .passport__payment .passport__grid:not(.passport__accounts) > div:first-child dd {
     font-size: 1.0625rem;
     font-weight: 600;
   }
@@ -476,10 +492,11 @@
     overflow-wrap: anywhere;
   }
 
-  .passport__payment .passport__grid .iban {
+  .passport__payment .passport__accounts dd.iban {
     font-size: 0.9375rem;
-    letter-spacing: 0;
-    word-spacing: -0.04em;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    word-spacing: -0.06em;
   }
 
   .passport__payment .tear {
@@ -616,6 +633,57 @@
     color: var(--color-text);
   }
 
+  /* ---------- вопрос с вариантами: вариант — строкой с шевроном, «Напишу сам» — тихой ссылкой ---------- */
+
+  .clarification .option-button:not([data-own]) {
+    position: relative;
+    min-height: 60px;
+    padding-right: 40px;
+  }
+
+  .clarification .option-button:not([data-own])::after {
+    position: absolute;
+    top: 50%;
+    right: 18px;
+    width: 8px;
+    height: 8px;
+    margin-top: -5px;
+    border: solid var(--color-text-muted);
+    border-width: 2px 2px 0 0;
+    content: "";
+    transform: rotate(45deg);
+  }
+
+  .clarification .option-button[data-own] {
+    justify-items: start;
+    width: auto;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-accent-text);
+    text-align: left;
+  }
+
+  /* вопрос антимошенника: главное — он сам; почему — уже сказано на прошлом шаге */
+  .fraud-stop:has(.fraud-stop__question) > .fraud-stop__signals {
+    display: none;
+  }
+
+  .fraud-stop:has(.fraud-stop__question) > .fraud-stop__advice {
+    font-weight: 400;
+  }
+
+  .fraud-stop__question .fraud-stop__question-text {
+    font-size: 1.1875rem;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+
+  .fraud-stop__question .fraud-stop__actions > .button--danger {
+    margin-top: 12px;
+  }
+
   /* ---------- 5. «Не хватает денег» ---------- */
 
   .error-block__lack {
@@ -722,6 +790,7 @@
 
   .sign-card__acc {
     display: inline-block;
+    margin-left: 8px;
   }
 
   .sheet .sign-card__papers {
@@ -1266,6 +1335,10 @@
 
   /* ---------- 9. Мелкий брак ---------- */
 
+  .ph__rows {
+    padding-block: 6px;
+  }
+
   .page4:has(> .page4__card) > .rows4 > li:has(> .row4[aria-current="true"]) + li,
   .page4:has(> .page4__card) > .rows4 > li:has(> .row4[aria-current="true"]) + li > .row4 {
     border-top: 0;
@@ -1309,6 +1382,10 @@
   /* «Что умеет помощник»: сразу примеры, с чем работает — в конце */
   .page__main:has(> .caps__counts) > :has(.caps__with) {
     order: 5;
+  }
+
+  .page__main:has(> .caps__counts) > :has(.voice-how) {
+    order: 6;
   }
 
   .page4__card .sign-card:not(.sign-card--done) .sign-card__top > .status-badge {
@@ -1451,9 +1528,14 @@
   .page4__head:has(> .back4) {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     justify-content: flex-start;
-    gap: 0;
+    gap: 0 4px;
     min-height: 44px;
+  }
+
+  .page4__head:has(> .back4) > .page4__title {
+    flex: 1 1 60%;
   }
 
   .page__title,
