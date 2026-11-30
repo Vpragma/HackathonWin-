@@ -90,4 +90,55 @@ describe("страница операций по ссылке из ответа"
     await userEvent.click(await screen.findByRole("button", { name: t("money.statement.preset_all") }, { timeout: 4000 }));
     expect(screen.queryByText(/Отбор из ответа помощника/)).not.toBeInTheDocument();
   });
+
+  // круг 2 проверяющих, находки 44–46: ноль на месте того, что не показано, — неправда; «Вся выписка» — вся
+  it.each<BankId>(["a", "b"])("банк %s: «Вся выписка» снимает и направление, и слово, и сумму", async (bank) => {
+    const user = userEvent.setup();
+    await open(bank, "from=2026-11-01&to=2026-11-25&dir=credit&q=%D0%BC%D0%B5%D0%B1%D0%B5%D0%BB%D1%8C&amount=800.00");
+    await user.click(await screen.findByRole("button", { name: t("money.statement.preset_all") }, { timeout: 4000 }));
+    expect(screen.getByRole("button", { name: t("money.statement.direction.all") })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText(t("money.statement.word_label"))).toHaveValue("");
+    await waitFor(() => expect(screen.queryByText(t("money.statement.not_shown"))).not.toBeInTheDocument(), { timeout: 4000 });
+    const rows = bank === "a" ? () => Number(screen.getByTestId("statement-count").textContent) : () => document.querySelectorAll(".bb-move").length;
+    await waitFor(() => expect(rows()).toBeGreaterThan(3), { timeout: 4000 });
+  });
+
+  it.each([
+    ["credit", "preset_credit", "statement-debit", "statement-credit"],
+    ["debit", "preset_debit", "statement-credit", "statement-debit"],
+  ] as const)("отбор «%s»: сказано словами, а на месте спрятанного — «не показано», не 0,00", async (dir, words, gone, shown) => {
+    await open("a", `from=2026-09-01&to=2026-11-25&dir=${dir}`);
+    expect(await screen.findByText(new RegExp(`Отбор из ответа помощника: .*${t(`money.statement.${words}`)}`), undefined, { timeout: 4000 })).toBeInTheDocument();
+    expect(await screen.findByTestId(gone, undefined, { timeout: 4000 })).toHaveTextContent(t("money.statement.not_shown"));
+    expect(screen.getByTestId(shown)).toHaveTextContent(/BYN/);
+    expect(screen.queryByText(/^0,00/)).not.toBeInTheDocument();
+  });
+
+  it("сменил направление руками — в строке отбора новое, а не то, что было в ссылке", async () => {
+    const user = userEvent.setup();
+    await open("a", "from=2026-09-01&to=2026-11-25&dir=credit");
+    await screen.findByText(new RegExp(t("money.statement.preset_credit")), undefined, { timeout: 4000 });
+    await user.click(screen.getByRole("button", { name: t("money.statement.direction.debit") }));
+    expect(await screen.findByText(new RegExp(t("money.statement.preset_debit")), undefined, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.queryByText(new RegExp(t("money.statement.preset_credit")))).not.toBeInTheDocument();
+  });
+
+  it("банк Б: при отборе «Списания» — «не показано» на месте поступлений", async () => {
+    await open("b", "from=2026-09-01&to=2026-11-25&dir=debit");
+    const strip = await screen.findByLabelText(t("money.statement.totals_label"), undefined, { timeout: 4000 });
+    expect(strip).toHaveTextContent(`${t("bankb.movements.credit")}${t("money.statement.not_shown")}`);
+  });
+
+  it.each<[BankId, "pdf" | "csv"]>([
+    ["a", "pdf"],
+    ["a", "csv"],
+    ["b", "csv"],
+  ])("банк %s: файл %s скачан — видно имя", async (bank, format) => {
+    const user = userEvent.setup();
+    URL.createObjectURL ??= () => "blob:test";
+    URL.revokeObjectURL ??= () => undefined;
+    await open(bank, "from=2026-11-01&to=2026-11-25&dir=credit");
+    await user.click(await screen.findByRole("button", { name: t(`money.statement.download_${format}`) }, { timeout: 4000 }));
+    expect(await screen.findByText(t("money.file_saved", { name: `statement_20261101_20261125.${format}` }), undefined, { timeout: 4000 })).toBeInTheDocument();
+  });
 });

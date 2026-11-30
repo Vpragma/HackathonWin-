@@ -39,7 +39,7 @@ def outcome(run: Any, kind: str, summary: str) -> str:
     """Справился ли помощник с этим ходом: «failed» — нет, и сам не справится; «miss» — не понял; «ok» — справился;
     пусто — ход не в счёт (вопрос клиенту, отказ, вежливая реплика, запрет банка)."""
     if run.gave_up:
-        return "failed"
+        return "miss"  # сотрудника предлагает кнопка; сам помощник зовёт, когда не справился несколько раз подряд
     if kind == "error":
         code = run.error.code if run.error is not None else ""
         return "failed" if code in FAILED else "" if code in BANK_STOPPED else "miss"

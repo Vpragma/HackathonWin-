@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router";
 import { useNarrow } from "../components/useNarrow";
 import { t, tAgent } from "../texts";
 import { Sheet } from "../v4/Sheet";
@@ -292,6 +293,12 @@ export function shareOf(raw: string, max: string): number {
   return Math.max(0, Math.min(100, Math.round(pct / 5) * 5));
 }
 
+/** «Операции» за период ответа: там же файлы выписки — PDF и CSV. Период не прочитался — без отбора. */
+export function statementLink(period: string | null | undefined): string {
+  const found = [...(period ?? "").matchAll(/(\d{2})\.(\d{2})\.(\d{4})/g)].map((m) => `${m[3]}-${m[2]}-${m[1]}`);
+  return found.length === 2 && found[0] <= found[1] ? `/statement?from=${found[0]}&to=${found[1]}` : "/statement";
+}
+
 /** Ссылка только на свой адрес: «/agent/api/…», без «//чужой.домен» и без «javascript:». */
 export function isOwnLink(url: string): boolean {
   return /^\/(?!\/)/.test(url);
@@ -384,6 +391,11 @@ export function ReadView({ answer, activeFact, onFact }: { answer: AgentResponse
         <Sheet title={view.headline_label ?? t("v4.more")} onClose={() => setAllRows(false)}>
           <div className="read read--sheet">{list(rows, true)}</div>
         </Sheet>
+      ) : null}
+      {view.file_name && !view.file_url ? (
+        <p className="read__file">
+          <Link to={statementLink(view.period_text)}>{t("v6.file_on_statement")}</Link>
+        </p>
       ) : null}
       {view.file_url && isOwnLink(view.file_url) ? (
         <p className="read__file">

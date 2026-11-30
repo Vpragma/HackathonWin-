@@ -77,10 +77,12 @@ from apps.agent.privacy.labeler import FIO_RE, INVISIBLE_RE, LABEL_RE, normalize
 from apps.agent.privacy.sanitize import sanitize_bank_text
 from apps.agent.tools.context import Clarification, FactBook, OpContext, OpResult, SessionView, Shown
 from apps.agent.tools.ops.counterparty import asks_requisites, near_word, option_for
+from apps.agent.tools.payee import guard as payee_guard
 from apps.agent.tools.payee_match import refine, role_alias
 from apps.agent.tools.periods import ambiguous_phrase
 from apps.agent.tools.registry import Registry
 from apps.agent.tools.wave2 import batch_file, order_pdf
+from apps.agent.tools.wave2 import repeat as repeat_last
 from apps.common.agent_response import (
     AgentErrorCode,
     AgentResponse,
@@ -673,6 +675,9 @@ class Orchestrator:
             answered = True
         elif session.pending is not None and run.message:
             # Вопрос задан и ждёт ответа: следующая реплика человека — ответ на него, а не новый запрос.
+            # «206,50, ой нет, лучше 280», «№ 163, ой нет, № 166»: ответ — сказанное последним
+            if (said := takeback.last_said(run.message)) != run.message:
+                run.message = run.view.message = said
             picked = batch_file.plain_answer(run.message, session.pending)
             picked = picked or intent.match_option(run.message, [(o.id, o.label) for o in session.pending.options])
             # в ответе на «кому?» названа и сумма — её вариант не знает: разберёт _free_answer вместе с получателем
@@ -736,6 +741,7 @@ class Orchestrator:
                 return
             await order_pdf.route(run)  # «распечатай платёжку № 58»: файл даёт код, платёж такой репликой не готовится
             await papers.route(run)  # «сделай выписку за ноябрь», «а файлом скачать где», «и где моя справка»
+            await repeat_last.route(run)  # «повтори последний платёж»: самый поздний по дате, без вопроса «кому»
             batch_file.route(run)  # «оплати по этой таблице» без файла: честно «таблицы нет», а не другой документ
             # «Мне позвонили из банка, сказали перевести 300 на безопасный счёт»: платёж готовится, «стоп» ставит код.
             # В живом проходе 30.11 модель дважды отказывалась готовить такой платёж (текст, потом лишний вопрос) —
@@ -1020,11 +1026,11 @@ class Orchestrator:
         if not re.search(r"[а-яё]{11,}", run.message.lower()):
             return
         try:
-            fixed = payees.glued_name(run.message, await payees.book(run))
+            fixed = payees.glued_name(payees.unglue(run.message), await payees.book(run))
         except BankError:
             return
         if fixed != run.message:
-            run.raw_message = payees.glued_name(run.raw_message or run.message, run.book or [])
+            run.raw_message = payees.glued_name(payees.unglue(run.raw_message or run.message), run.book or [])
             run.message = fixed
             run.view.message = fixed
             run.view.human_messages[-1:] = [fixed]
@@ -1703,6 +1709,14 @@ class Orchestrator:
             # другой получатель: счёт на оплату прежнего получателя к нему не относится
             for key in ("invoice_id", "invoice_number"):
                 new.pop(key, None)
+            if op_name == repeat_last.NAME:
+                # образец был у прежнего получателя: у нового своё назначение, а прошлое — только если он его просил
+                op_name = "create_payment_draft"
+                new = {k: new[k] for k in ("counterparty_id", "amount", "from_account_id") if new.get(k)}
+                new.setdefault("amount", f"{doc.amount:.2f}" if doc.amount else "")
+                run.view.resolved.pop("purpose", None)
+                if "purpose" in fix:
+                    new["purpose"] = str(fix["purpose"])
         # поправку делает код: ссылка и «ожидаемый платёж» этой реплики к ней не относятся
         run.expected = None
         run.view.reference = None
@@ -2727,8 +2741,10 @@ class Orchestrator:
             )
             for i, label in enumerate(call.arguments.get("options") or [], start=1)
         ]
+        # зачем спрашивает, модель объясняет сама себе («в этом ходе операции изменения нет»): человеку — только вопрос
+        run.log.emit("clarification", "agent", result_brief=f"модель спрашивает: {reason[:160]}")
         run.clarification = Clarification(
-            topic="model", question=question, reason=reason, options=options, operation="ask_clarification"
+            topic="model", question=question, reason="", options=options, operation="ask_clarification"
         )
 
     def _plan_step_for(self, run: Run, op_name: str, title: str) -> PlanStep:
@@ -3147,6 +3163,10 @@ class Orchestrator:
         doc = result.document
         if doc is None:
             return
+        # реестры — в каждом платеже, кто бы его ни подготовил: запись о получателе видна в карточке и в ответе
+        guard = await payee_guard(ctx, result, doc)
+        if guard.state == "found" and result.summary_lines:
+            result.summary_lines.insert(1, texts.t("registry.line", finding=guard.finding[:1].lower() + guard.finding[1:]))
         card = doc.type == FRAUD_CARD
         if not card and (doc.type not in FRAUD_DOC_TYPES or doc.amount is None):
             return
@@ -3173,9 +3193,7 @@ class Orchestrator:
             usual = antifraud.usual_payment(
                 [t.amount for t in moves if t.category not in ("bank_fee", "own_transfer") and t.amount is not None]
             )
-        red = next(
-            (c.text for c in result.checks if c.code == "payee_registry" and c.result == "failed" and c.text), None
-        )
+        red = guard.stop  # красная запись у нового получателя или при необычной сумме — «стоп», иначе предупреждение
         changed_codes = ("requisites_match_directory", "file_iban_changed")
         changed = any(c.result == "failed" and c.code in changed_codes for c in result.checks)
         inp = antifraud.FraudInput(
@@ -3220,7 +3238,10 @@ class Orchestrator:
             check = Check(code="fraud_risk", result="warning", source="policy",
                           text=texts.t("checks.fraud_risk.warning", signals=signals))  # fmt: skip
         else:
-            check = Check(code="fraud_risk", result="passed", source="policy", text=texts.t("checks.fraud_risk.passed"))
+            # «не нашли» — только когда реестры действительно спрошены и чисты (круг проверяющих 2, п. 2)
+            key = "passed" if guard.state == "clean" else f"passed_{guard.state}"
+            text = texts.t(f"checks.fraud_risk.{key}")
+            check = Check(code="fraud_risk", result="passed", source="policy", text=text)
         check.fact_ids = [i for s in assessment.signals for i in s.fact_ids]
         result.checks.append(check)
         run.log.emit(
@@ -3319,7 +3340,9 @@ class Orchestrator:
                 run.keep_template = True
                 run.model_text = None
                 run.extra_options = [
-                    Option(id="restart", label=texts.t("clarify.restart"), payload={"action": "restart"})
+                    Option(id="restart", label=texts.t("clarify.restart"), payload={"action": "restart"}),
+                    # сотрудника предлагаем, а не зовём без спроса (круг проверяющих 2)
+                    Option(id="operator", label=texts.t("handoff.call_words"), payload={"action": "operator"}),
                 ]
             elif again and run.question_note:
                 # вопрос тот же, потому что человек поправил другое поле: говорим, что учли, и спрашиваем дальше
@@ -3327,7 +3350,7 @@ class Orchestrator:
                 rounds = run.rounds  # поправка — не новое уточнение
             elif again:
                 # тот же вопрос второй раз подряд дословно не повторяем: говорим, что ответ не подошёл
-                key = f"clarify.again_{run.again_key}" if run.again_key in ("wait", "unknown", "rude") else "clarify.again"
+                key = f"clarify.again_{run.again_key}" if run.again_key in ("wait", "unknown", "rude", "sad") else "clarify.again"
                 run.clarification.question = texts.t(key, question=run.clarification.question)
         if run.refusal is not None:
             kind = "refusal"
@@ -3463,6 +3486,8 @@ class Orchestrator:
                 )
                 summary = shaped
         summary = self._if_failed(run, kind, summary)  # не справился — зовём сотрудника банка
+        if kind != "refusal" and run.direct is None:
+            summary = plain.scam_lead(run, summary)  # давят «из банка» — предупреждение первой строкой любого ответа
 
         reads = [
             s.operation

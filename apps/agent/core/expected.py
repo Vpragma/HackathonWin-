@@ -144,6 +144,9 @@ def purpose_text(words: str) -> str:
     words = words.strip()
     if not words:
         return ""
+    head, _, tail = words.partition(" ")
+    # «доставка мебели» → «за доставку мебели», «арэнду» → «аренду»: в платёжку — без ошибок (круг проверяющих 2)
+    words = f"{purposes.for_what(head)} {tail}".strip()
     if re.match(r"(?:оплата|плата|возврат|предоплата|аванс|частичная|окончательн|за\s)", S(words)):
         return words[:1].upper() + words[1:]
     return texts.t("purpose_templates.from_words", words=words)

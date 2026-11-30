@@ -358,7 +358,8 @@ async def reply(handoff_id: str, body: ReplyBody, request: Request, authorizatio
     item.say("operator", said, admin.service.clock.now(), item.operator_name)
     admin.service.log(staff, "reply", data={"handoff": item.id, "length": len(body.text)})
     admin.note(item, "handoff_reply")
-    await admin.push(item, texts.t("handoff.telegram", name=item.operator_name, text=said))
+    if await admin.push(item, texts.t("handoff.telegram", name=item.operator_name, text=said)):
+        item.mark_seen()  # разговор идёт в Telegram, и ответ туда дошёл
     return handoff_module.view(item)
 
 

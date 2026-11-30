@@ -44,3 +44,20 @@ def test_words_about_the_old_purpose_are_not_in_the_new_one(said: str, purpose: 
     """Круг проверяющих 2: в платёжку попало «не то, за доставку товара по договору 12»."""
     fix = find(said, None, fresh=True)
     assert fix is not None and fix.purpose == purpose, fix
+
+
+@pytest.mark.parametrize(
+    ("words", "purpose"),
+    [
+        ("доставка мебели заказчикам", "Оплата за доставку мебели заказчикам"),
+        ("доставку мебели", "Оплата за доставку мебели"),
+        ("арэнду", "Оплата за аренду"),
+        ("аренда склада", "Оплата за аренду склада"),
+        ("ремонт станка", "Оплата за ремонт станка"),
+        ("рога", "Оплата за рога"),
+    ],
+)
+def test_purpose_is_written_without_mistakes(words: str, purpose: str) -> None:
+    from apps.agent.core.expected import purpose_text
+
+    assert purpose_text(words) == purpose

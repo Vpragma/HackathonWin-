@@ -5,6 +5,7 @@ import type { LlmExchange } from "../contracts/agent_response";
 import type { JournalEvent } from "../contracts/journal";
 import { BankText } from "../components/BankText";
 import { useNarrow } from "../components/useNarrow";
+import { plainLabels } from "../format/labels";
 import { useSession } from "../session/SessionProvider";
 import { hasAgentText, hasText, t, tAgent, type AgentTextKey } from "../texts";
 
@@ -86,6 +87,10 @@ export function TraceJournal({ traceId }: { traceId: string }) {
   const [checking, setChecking] = useState(false);
   const narrow = useNarrow();
   const [raw, setRaw] = useState(false);
+  // слова человека дословно — в журнале их нет, их отдаёт только его же разговор (круг 2, А-53)
+  const said = useLoad(() => api.agent.turnWords(token, traceId), [api, token, traceId]);
+  const words = said.status === "ready" ? said.value.text : "";
+  const briefOf = (e: JournalEvent) => (e.event === "user_message" && words ? words : plainLabels(stateWord(e.result_brief ?? "")));
 
   // «Проверить целостность» (docs/15, раздел 3): вся цепочка отпечатков и сверка с якорями — одной строкой
   async function verify() {
@@ -165,7 +170,7 @@ export function TraceJournal({ traceId }: { traceId: string }) {
         ) : narrow && !raw ? (
           <ol className="journal__list">
             {shown(state.value).map((e) => {
-              const brief = e.event === "bank_response" && (e.result_brief ?? "ok") === "ok" ? "" : humanBrief(stateWord(e.result_brief ?? ""));
+              const brief = e.event === "bank_response" && (e.result_brief ?? "ok") === "ok" ? "" : e.event === "user_message" && words ? words : humanBrief(briefOf(e));
               return (
                 <li key={e.event_id} className="journal__item" data-actor={e.actor} data-event-status={e.status ?? "ok"}>
                   <p className="journal__line">
@@ -210,7 +215,7 @@ export function TraceJournal({ traceId }: { traceId: string }) {
                     <td>{word("journal.events", e.event)}</td>
                     <td className="journal__tool">{e.tool ?? ""}</td>
                     <td className="journal__result">
-                      <BankText value={stateWord(e.result_brief ?? "")} />
+                      <BankText value={raw ? stateWord(e.result_brief ?? "") : briefOf(e)} />
                     </td>
                     <td>{word("journal.statuses", e.status ?? "ok")}</td>
                     <td className="num">{e.duration_ms ? t("why.step_duration", { duration: String(e.duration_ms) }) : ""}</td>

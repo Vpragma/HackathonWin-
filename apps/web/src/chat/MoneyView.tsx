@@ -6,6 +6,7 @@ import { BankText } from "../components/BankText";
 import { Icon } from "../components/Icon";
 import { useNarrow } from "../components/useNarrow";
 import { hasText, t } from "../texts";
+import "../money/statement-note.css";
 import { BarList, type BarRow } from "../money/charts";
 import { useSession } from "../session/SessionProvider";
 import type { CategoryKey } from "../format/category";
@@ -30,7 +31,7 @@ export function isRichView(view: AgentResponse["view"]): view is View {
  */
 export function MoneyView({ answer, activeFact, onFact, onAsk, disabled }: { answer: AgentResponse; activeFact: string | null; onFact: (id: string | null) => void; onAsk?: (text: string) => void; disabled?: boolean }) {
   const { api, session } = useSession();
-  const [fileState, setFileState] = useState<{ busy: string | null; error: boolean }>({ busy: null, error: false });
+  const [fileState, setFileState] = useState<{ busy: string | null; error: boolean; saved?: string }>({ busy: null, error: false });
   const said = useSaid();
   const narrow = useNarrow();
   const view = answer.view;
@@ -66,7 +67,7 @@ export function MoneyView({ answer, activeFact, onFact, onAsk, disabled }: { ans
     setFileState({ busy: url, error: false });
     try {
       saveBlob(await api.money.file(session.access_token, url), name);
-      setFileState({ busy: null, error: false });
+      setFileState({ busy: null, error: false, saved: name });
     } catch {
       setFileState({ busy: null, error: true });
     }
@@ -162,6 +163,11 @@ export function MoneyView({ answer, activeFact, onFact, onAsk, disabled }: { ans
           {fileState.error ? (
             <span className="money-view__error" role="alert">
               {t("money.file_error")}
+            </span>
+          ) : null}
+          {fileState.saved ? (
+            <span className="file-saved" role="status">
+              {t("money.file_saved", { name: fileState.saved })}
             </span>
           ) : null}
         </div>
