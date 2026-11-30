@@ -479,6 +479,9 @@ def match_answer(text: str, pending: Any) -> str | None:
         return priced[0] if len(priced) == 1 and AS_LAST_TIME_RE.search(low) and not intent.NEW_REQUEST_RE.match(low) else None
     if pending.topic in ("purpose",):
         return None  # назначение — свободный текст, его не подгоняем под вариант
+    if pending.topic == "reference" and (number := re.fullmatch(r"(?:(?:№|no|номер|документ\w*|плат[её]ж\w*)\s*)*(\d{2,})[\s.!]*", low)):
+        same = [o.id for o in options if re.search(rf"№\s*{number.group(1)}(?!\d)", o.label)]
+        return same[0] if len(same) == 1 else None  # номер из цифр — только целиком: похожий — не он
     got = references.ordinal(text)
     if got is not None and len(low.split()) <= 4 and -len(options) <= got[0] < len(options):
         return options[got[0]].id

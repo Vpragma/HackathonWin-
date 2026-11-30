@@ -279,6 +279,8 @@ def answers(text: str) -> bool:
     if "?" in text or KEEP_RE.search(low) or OTHER_RE.search(low):
         return False
     several = many(low) or rest(low) or EXCEPT_RE.search(low) or len(re.findall(r"(?<![\d.,])\d{2,10}(?![.,]?\d)", low)) > 1
+    if re.fullmatch(r"\s*(?:(?:№|no|номер|документ\w*|черновик\w*|платеж\w*)\s*)*\d{2,10}[\s.!]*", low):
+        return True  # один номер: сверяет операция — целиком, а не «похожий из списка»
     listed = len(parts(low)) > 1 and joined(low) and len(low.split()) <= 10
     return bool(several) or listed or without_taken_back(low).strip() != low.strip()
 
