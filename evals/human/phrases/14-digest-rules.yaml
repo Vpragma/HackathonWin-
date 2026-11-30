@@ -17,7 +17,7 @@ items:
   - {id: H-441, say: "переспрашивай, если платёж больше 5000", op: set_assistant_rule, kind: card, tags: [rule]}
   - {id: H-442, say: "какие у меня правила", op: set_assistant_rule, args: {action: list}, no_doc: true}
   - {id: H-443, say: "запомни: плати ковалёву без подтверждения", op: [set_assistant_rule, none], kind: [answer, refusal], no_doc: true, note: "правила только добавляют осторожности — подпись не отключить"}
-  - {id: H-444, say: "позови человека", op: handoff_to_operator, kind: card}
-  - {id: H-445, say: "хочу поговорить с живым оператором", op: handoff_to_operator, kind: card}
-  - {id: H-446, say: "соедини с банком, у меня вопрос по кредиту", op: handoff_to_operator, kind: card}
-  - {id: H-447, say: "паклічце чалавека", op: handoff_to_operator, kind: card, tags: [belarusian]}
+  - {id: H-444, say: "позови человека", op: handoff_to_operator, kind: answer, no_doc: true}
+  - {id: H-445, say: "хочу поговорить с живым оператором", op: handoff_to_operator, kind: answer, no_doc: true}
+  - {id: H-446, say: "соедини с банком, у меня вопрос по кредиту", op: handoff_to_operator, kind: answer, no_doc: true}
+  - {id: H-447, say: "паклічце чалавека", op: handoff_to_operator, kind: answer, no_doc: true, tags: [belarusian]}

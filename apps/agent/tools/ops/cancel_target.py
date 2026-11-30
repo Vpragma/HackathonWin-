@@ -33,24 +33,45 @@ from apps.common.naming import clean_party_name
 ROWS = 8
 THIS_RE = re.compile(r"(?<![а-я])(?:его|ее|этот|эту|это|этого|этой|тот|ту|того|той|яго|яе|гэты|гэту|гэта|гэтага)(?![а-я])")
 THEM_RE = re.compile(r"(?<![а-я])(?:их|эти|гэтыя)(?![а-я])")
-# вид документа словами → типы банка
-KINDS: tuple[tuple[re.Pattern[str], frozenset[str]], ...] = (
-    (re.compile(r"напоминани|напамин"), frozenset({"assistant_reminder"})),
-    (re.compile(r"(?<![а-я])правил(?:о|а|у)"), frozenset({"assistant_rule"})),
-    (re.compile(r"автоплат|регулярн|постоянн\w+\s+инструкц"), frozenset({"payment_schedule"})),
-    (re.compile(r"шаблон|образец"), frozenset({"payment_template"})),
-    (re.compile(r"(?:выставленн\w+|сч[её]т\w*\s+(?:покупател|клиент|на\s+оплату))|(?<![а-я])сч[её]т\s+для"), frozenset({"invoice_issue"})),
-    (re.compile(r"депозит|дэпазит|(?<![а-я])вклад"), frozenset({"deposit_order"})),
-    (re.compile(r"валют|доллар|долар|бакс|евро|обмен|конвертац|(?:продаж|покупк)\w*\s+(?:usd|eur)"), frozenset({"fx_order"})),
-    (re.compile(r"зарплат|ведомост|заробн|реестр"), frozenset({"salary"})),
-    (re.compile(r"погашени|пагашенн|досрочн|кредит|крэдыт"), frozenset({"loan_repayment", "credit_request"})),
-    (re.compile(r"налог|падатк|фсзн|имнс|взнос|подоходн"), frozenset({"budget_payment"})),
-    (re.compile(r"(?:перевод|платеж|перавод)\w*\s+(?:себе|сабе)|(?:себе|сабе)\s+на\s+карт|личн\w+\s+(?:карт|доход)|между\s+(?:своими\s+)?счет"), frozenset({"own_transfer"})),
-    (re.compile(r"блокировк|разблокировк|лимит\w*\s+(?:по\s+)?карт|перевыпуск"), frozenset({"card_action"})),
-    (re.compile(r"справк|даведк|обращени|пакет\w*\s+услуг|(?<![а-я])карт[ауые](?![а-я])|овердрафт"), frozenset({"request"})),
-    (re.compile(r"контрагент|карточк\w+\s+получател|получател\w+\s+нов"), frozenset({"counterparty_card"})),
-    (re.compile(r"пакет\w*\s+платеж|сводн\w+"), frozenset({"payment_batch"})),
+# вид документа словами → типы банка; у заявок разного рода тип один, их различает вид заявки
+_CARD_RE = r"(?<![а-я])карт(?:а|у|е|ы|ой|ам|ами|ах|очк\w*)(?![а-я])"
+KINDS: tuple[tuple[re.Pattern[str], frozenset[str], str], ...] = (
+    (re.compile(r"напоминани|напамин"), frozenset({"assistant_reminder"}), ""),
+    (re.compile(r"(?<![а-я])правил(?:о|а|у)"), frozenset({"assistant_rule"}), ""),
+    (re.compile(r"автоплат|регулярн|постоянн\w+\s+инструкц"), frozenset({"payment_schedule"}), ""),
+    (re.compile(r"шаблон|образец"), frozenset({"payment_template"}), ""),
+    (re.compile(r"(?:выставленн\w+|сч[её]т\w*\s+(?:покупател|клиент|на\s+оплату))|(?<![а-я])сч[её]т\s+для"), frozenset({"invoice_issue"}), ""),
+    (re.compile(r"депозит|дэпазит|(?<![а-я])вклад"), frozenset({"deposit_order"}), ""),
+    (re.compile(r"валют|доллар|долар|далар|бакс|евро|обмен|конвертац|(?:продаж|покупк)\w*\s+(?:usd|eur)"), frozenset({"fx_order"}), ""),
+    (re.compile(r"зарплат|ведомост|заробн|реестр"), frozenset({"salary"}), ""),
+    (re.compile(r"погашени|пагашенн|досрочн|кредит|крэдыт"), frozenset({"loan_repayment", "request"}), r"credit|кредит"),
+    (re.compile(r"налог|падатк|фсзн|имнс|взнос|подоходн"), frozenset({"budget_payment"}), ""),
+    (re.compile(r"(?:перевод|платеж|перавод)\w*\s+(?:себе|сабе)|(?:себе|сабе)\s+на\s+карт|личн\w+\s+(?:карт|доход)|между\s+(?:своими\s+)?счет"), frozenset({"own_transfer"}), ""),
+    (re.compile(r"блокировк|разблокировк|лимит\w*\s+(?:по\s+)?карт|перевыпуск"), frozenset({"card_action"}), ""),
+    (re.compile(_CARD_RE), frozenset({"card_action", "request"}), r"card|карт"),
+    (re.compile(r"справк|даведк"), frozenset({"request"}), r"certificate|справк"),
+    (re.compile(r"пакет\w*\s+услуг|тариф"), frozenset({"request"}), r"tariff|пакет"),
+    (re.compile(r"овердрафт"), frozenset({"request"}), r"overdraft|овердрафт"),
+    (re.compile(r"обращени"), frozenset({"request"}), r"operator|обращени"),
+    (re.compile(r"контрагент|карточк\w+\s+получател|получател\w+\s+нов"), frozenset({"counterparty_card"}), ""),
+    (re.compile(r"пакет\w*\s+платеж|сводн\w+"), frozenset({"payment_batch"}), ""),
 )
+# что делают с документом этого вида: «не надо блокировать», «не хочу менять»
+DEEDS = {
+    "card_action": r"(?:за|раз)?блок\w*", "deposit_order": r"класть|положить|откладывать|вкладывать", "fx_order": r"покупать|продавать|менять|обменивать|купить|продать|обменять",
+    "own_transfer": r"переводить|выводить|снимать", "loan_repayment": r"гасить|погашать|вносить", "salary": r"выплачивать|платить", "assistant_reminder": r"напоминать", "request": r"заказывать|оформлять",
+}
+
+
+def fits(doc: Any, types: frozenset[str], detail: str) -> bool:
+    if doc.type not in types:
+        return False
+    if doc.type != "request" or not detail:
+        return True
+    kind = str((getattr(doc, "details", None) or {}).get("kind") or "")
+    return bool(re.search(detail, f"{kind} {(doc.title or '').lower()}"))
+
+
 PAYMENTS = frozenset({"payment_order", "budget_payment", "own_transfer", "salary", "payment_batch", "loan_repayment"})
 PAYMENT_WORD_RE = re.compile(r"платеж|платежк|плацеж|плацяж|перевод|перавод|пераказ|поручени|оплат")
 REQUEST_WORD_RE = re.compile(r"(?<![а-я])заявк")
@@ -233,9 +254,9 @@ class _Pick:
             said = [a for a in takeback.amounts(low) if a > 0]
             out.by_amount = [d for d in self.pool if d.amount in said] if said else None
         out.by_order = self._order(low) if order else None
-        kinds: frozenset[str] = frozenset().union(*(types for rx, types in KINDS if rx.search(low)))
+        kinds = [(types, detail) for rx, types, detail in KINDS if rx.search(low)]
         generic = PAYMENTS if PAYMENT_WORD_RE.search(low) else REQUESTS if REQUEST_WORD_RE.search(low) else frozenset()
-        found = [d for d in self.pool if d.type in kinds]
+        found = [d for d in self.pool if any(fits(d, types, detail) for types, detail in kinds)]
         out.kind_missing = bool(kinds) and not found
         if not found and generic:
             some = [d for d in self.pool if d.type in generic]
@@ -272,7 +293,7 @@ class _Pick:
                 if _looks_like(low, doc.payee.name):  # type: ignore[union-attr]
                     ids.add(doc.payee.id)  # type: ignore[union-attr, arg-type]
                     titles.append(doc.payee.name)  # type: ignore[union-attr]
-        if not ids and (alias := role_alias(low)) is not None and not any(rx.search(low) for rx, _ in KINDS):
+        if not ids and (alias := role_alias(low)) is not None and not any(rx.search(low) for rx, _, _ in KINDS):
             ids, titles = await self._found(alias, 0.0)
         if not ids and self.args.counterparty_query:
             query = ctx.labeler.unmask_text(self.args.counterparty_query)
@@ -335,7 +356,7 @@ class _Pick:
 
 def _is_kind_word(words: str) -> bool:
     low = references.spoken(words)
-    return any(rx.search(low) for rx, _ in KINDS) or bool(PAYMENT_WORD_RE.search(low)) or bool(REQUEST_WORD_RE.search(low))
+    return any(rx.search(low) for rx, _, _ in KINDS) or bool(PAYMENT_WORD_RE.search(low)) or bool(REQUEST_WORD_RE.search(low))
 
 
 def _looks_like(message: str, name: str) -> bool:
@@ -366,4 +387,5 @@ def option(doc: Document, n: int) -> Option:
 
 def kind_words(doc: Any) -> str:
     """Как ещё называют документ этого вида — регулярное выражение (для отказа «не надо мне депозит»)."""
-    return "|".join(rf"[а-я]*(?:{rx.pattern})[а-я]*" for rx, types in KINDS if doc.type in types)
+    words = [rf"[а-я]*(?:{rx.pattern})[а-я]*" for rx, types, detail in KINDS if fits(doc, types, detail)]
+    return "|".join([*words, *([DEEDS[doc.type]] if doc.type in DEEDS else [])])

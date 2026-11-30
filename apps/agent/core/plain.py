@@ -475,6 +475,11 @@ async def _accounts(orch: Orchestrator, run: Run, low: str) -> bool:
     return True
 
 
+def _before(run: Run) -> str:
+    """Прошлая реплика человека: «поставь лимит по карте» → «2000» — число скорее лимит, чем платёж."""
+    return (run.session.turns[-1].user_message or "") if run.session.turns else ""
+
+
 async def _bare(orch: Orchestrator, run: Run, low: str) -> bool:
     """Голое число без дела — один вопрос: сумма, УНП или номер документа. «упн 56043» — поиск по части УНП."""
     part = UNP_PART_RE.match(run.raw_message or run.message)
@@ -531,6 +536,10 @@ async def _bare(orch: Orchestrator, run: Run, low: str) -> bool:
                 "action": "call", "operation": "get_document_status", "args": {"number": whole}, "match": r"документ|номер|черновик|плат[её]жк"}))  # fmt: skip
         options.append(Option(id=f"o{len(options) + 1}", label=texts.t("plain.number_unp"), payload={
             "action": "call", "operation": "find_counterparty", "args": {"query": whole}, "match": r"унп|упн|контрагент|получател"}))  # fmt: skip
+    about_limit = re.search(r"лимит", S(_before(run))) or run.session.last_read_op == "list_cards"
+    if value and about_limit and whole.isdigit():
+        options.insert(0, Option(id="limit", label=texts.t("plain.number_limit"), payload={
+            "action": "call", "operation": "manage_card", "args": {"action": "set_limit", "new_limit": f"{value:.2f}"}, "match": r"лимит|карт"}))  # fmt: skip
     run.allowed_drafts = set()
     run.clarification = Clarification(
         topic="ambiguous", question=texts.t("plain.number_question", number=raw), reason=texts.t("plain.number_why"),

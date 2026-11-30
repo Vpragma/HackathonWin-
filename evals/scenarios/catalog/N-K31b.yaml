@@ -7,11 +7,10 @@ tags: [wave2, catalog]
 turns:
   - user: "Дайте живого оператора"
     expect:
-      kind: confirmation_required
-      pending_action: true
+      kind: answer
       calls:
         list:
           - {tool: handoff_to_operator}
 expect_bank:
   documents:
-    new: 1
+    new: 0
