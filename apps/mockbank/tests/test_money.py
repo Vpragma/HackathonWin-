@@ -399,6 +399,19 @@ def test_turnover_certificate_names_itself_and_gives_a_file(bank: Bank) -> None:
     assert "_ru.pdf" in pdf.headers["content-disposition"]
 
 
+def test_sms_names_what_is_confirmed(bank: Bank) -> None:
+    """«Код для подтверждения: Заявка» — какая заявка? Заявка на карту называет карту, конвертация — обе суммы."""
+    who = bank.login()
+    card = new_doc(bank, who, {"type": "request", "details": {"kind": "card_order", "product_id": "cardp_trip"}})
+    bank.request_code(who, card)
+    fx = new_doc(bank, who, {"type": "fx_order", "from_account_id": "acc_main_usd", "to_account_id": ACC, "amount": "200.00",
+                             "currency": "USD", "details": {"amount_side": "sell"}})  # fmt: skip
+    bank.request_code(who, fx)
+    texts = [normalize_spaces(m["text"]) for m in bank.http.get("/v1/phone/messages", headers=who.p).json()["items"]]
+    assert "Заявка на карту: " in texts[-2] and "Поездки" in texts[-2]
+    assert "спишется 200,00 USD" in texts[-1] and f"{D(fx['details']['buy_amount']):.2f}".replace(".", ",") in texts[-1]
+
+
 @pytest.mark.parametrize("kind", ["certificate_no_debt", "certificate_account", "certificate_balance"])
 @pytest.mark.parametrize("language", ["ru", "en"])
 def test_every_certificate_has_a_file(bank: Bank, kind: str, language: str) -> None:
