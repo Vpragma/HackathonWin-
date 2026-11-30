@@ -545,3 +545,46 @@ a.p7-line { width: 100%; }
 /* имя получателя целиком: смысл бывает в конце */
 .p7-paperlink b { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.2; }
 .p7-paperlink small { white-space: normal; }
+
+/* подпись с клавиатурой: шапки нет — и места под неё нет, всё до клавиатуры отдано SMS и листу */
+@media (max-width: 1023px) {
+  :root[data-keyboard="true"] .app4:has(.code-entry) {
+    grid-template-rows: env(safe-area-inset-top) auto minmax(0, 1fr);
+  }
+}
+
+/* телефон: строки на столе — в один ряд, подпись над числом: место под краем бумаг одно и то же в обоих банках */
+@media (max-width: 1023px) {
+  .app4 .p7-home > .p7-lines,
+  .p7-home > .p7-lines .p7-lines__pair { display: flex; justify-content: space-between; gap: 14px; }
+  .app4 .p7-home > .p7-lines > li { min-width: 0; }
+  .p7-home > .p7-lines .p7-lines__pair { flex: 1; justify-content: flex-end; }
+  .p7-home > .p7-lines .p7-line { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; width: auto; min-height: 44px; font-size: 0.8125rem; line-height: 1.25; color: var(--p7-on2); text-decoration: none; white-space: nowrap; }
+  .p7-home > .p7-lines .p7-line b { margin: 0; font-size: 1rem; line-height: 1.2; }
+  .p7-home > .p7-lines a.p7-line .icon { display: none; }
+  .p7-home > .p7-lines .p7-line__wide { display: block; }
+  .p7-home > .p7-lines a.p7-line { white-space: normal; }
+  .p7-home > .p7-lines label.p7-line { flex: none; font-size: 0.9375rem; color: var(--p7-on); text-decoration: underline; text-decoration-color: var(--p7-desk-rule); text-underline-offset: 4px; }
+}
+/* узкое или низкое окно: файл — скрепкой в поле и действием в «Банке» */
+@media (max-width: 374px), (max-width: 1023px) and (max-height: 700px) {
+  .p7-home > .p7-lines label.p7-line { display: none; }
+}
+@media (max-width: 1023px) and (max-height: 760px) {
+  .p7-home__pile .p7-amount { padding-block: 6px; }
+  .p7-home__pile .p7-place { min-height: 72px; }
+  .p7-home__pile .p7-head__title { font-size: 0.9375rem; }
+  .p7-home__pile .p7-head { padding-right: calc(var(--p7-pad) + 48px); }
+  .p7-home__pile .p7-edge { padding-block: 4px; }
+}
+@media (max-width: 1023px) and (max-height: 700px) {
+  .p7-home__pile .p7-place { min-height: 64px; }
+}
+/* низкое окно компьютера: профиль внизу колонки — целиком */
+@media (min-width: 1024px) and (max-height: 720px) {
+  .app4 .side { gap: 12px; padding-block: 18px 12px; }
+  .app4 .side__link { min-height: 36px; }
+  .p7-paperlink { min-height: 50px; }
+}
+@media (min-width: 1024px) and (max-height: 930px) and (min-height: 881px) { .p7-moves li:nth-child(6) { display: grid; } }
+@media (min-width: 1024px) and (max-height: 800px) and (min-height: 781px) { .p7-moves li:nth-child(3) { display: grid; } }

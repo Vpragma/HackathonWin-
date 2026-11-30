@@ -338,14 +338,16 @@ test("«Ждут подписи» — одна строка в колонке н
       const link = page.locator(".side__sign");
       await expect(link, route).toBeVisible();
       await expect(link.locator(".side__count"), route).toHaveText("1");
-      // под меню и над профилем, а не в самом низу колонки
-      const [menu, foot, top] = await Promise.all([
-        page.locator(".side__nav").evaluate((el) => el.getBoundingClientRect().bottom),
+      // под шапкой и над профилем, а не в самом низу колонки; на меню разделов не ложится (вид v7: бумаги — выше разделов)
+      const [head, nav, foot, box] = await Promise.all([
+        page.locator(".side__new").evaluate((el) => el.getBoundingClientRect().bottom),
+        page.locator(".side__nav").evaluate((el) => ({ top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom })),
         page.locator(".side__foot").evaluate((el) => el.getBoundingClientRect().top),
-        link.evaluate((el) => el.getBoundingClientRect().top),
+        page.locator(".side__group[data-papers]").evaluate((el) => ({ top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom })),
       ]);
-      expect(top, route).toBeGreaterThanOrEqual(menu - 1);
-      expect(top, route).toBeLessThan(foot);
+      expect(box.top, route).toBeGreaterThanOrEqual(head - 1);
+      expect(box.bottom, route).toBeLessThanOrEqual(foot + 1);
+      expect(box.bottom <= nav.top + 1 || box.top >= nav.bottom - 1, `${route}: бумаги и меню`).toBe(true);
       places.add(JSON.stringify(await link.evaluate((el) => [Math.round(el.getBoundingClientRect().left), Math.round(el.getBoundingClientRect().top)])));
     }
     expect([...places]).toHaveLength(1);

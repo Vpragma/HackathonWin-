@@ -5,6 +5,9 @@
  * Правила вне слоёв: сильнее прошлых кругов (они в @layer legacy и tokens).
  */
 :root {
+  /* чернила двух банков по именам: «Два банка» показывает оба рядом */
+  --p7-ink-a: #1e46b8;
+  --p7-ink-b: #8f4216;
   --p7-ink: #1e46b8;
   --p7-ink-deep: #17378f;
   --p7-on-ink: #ffffff;
@@ -153,7 +156,13 @@
 .sheet__box,
 .client-menu__panel,
 .bank-switch__menu,
-.login__box {
+.login__box,
+.adm-people,
+.adm-panel,
+.adm-stat,
+.adm-list,
+.adm-sheet,
+.adm-stop {
   --color-bg: var(--p7-paper);
   --color-surface: var(--p7-paper);
   --color-surface-raised: var(--p7-tint);

@@ -239,3 +239,24 @@ test("длинное имя получателя на главной — цел�
     expect(cut[2]).not.toBe("ellipsis");
   }
 });
+
+test("главная на телефоне: край бумаг с длинным именем и строки на столе — целиком над полем, на любой высоте", async ({ page, baseURL }, info) => {
+  test.skip(!isMobile(info), "телефон");
+  await enter(page, baseURL!, info);
+  for (const [width, height] of [[390, 844], [360, 740], [390, 664], [430, 932]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(400);
+    const field = (await page.locator(".composer__box").last().boundingBox())!;
+    for (const [name, part] of [["кнопка", page.locator(".ph__go")], ["край бумаг", page.locator(".p7-edge")], ["остаток", page.locator(".ph__rows a[href='/bank']")], ["траты", page.locator(".ph__rows button")]] as const) {
+      const r = (await part.boundingBox())!;
+      expect(r.y + r.height, `${width}×${height}: ${name} над полем`).toBeLessThanOrEqual(field.y + 1);
+      expect(r.x + r.width, `${width}×${height}: ${name} в окне`).toBeLessThanOrEqual(width);
+    }
+    // счёт по фото: строкой, где ей есть место (390 и шире, не низкое окно)
+    if (width >= 375 && height > 700) {
+      const photo = (await page.locator(".ph__rows label").boundingBox())!;
+      expect(photo.x + photo.width).toBeLessThanOrEqual(width);
+      expect(photo.y + photo.height).toBeLessThanOrEqual(field.y + 1);
+    }
+  }
+});

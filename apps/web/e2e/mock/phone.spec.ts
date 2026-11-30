@@ -403,8 +403,10 @@ test("экраны не спорят друг с другом: двойная о
   await expect(sheet.locator(".model-view__pair")).toContainText("Заплати [КОНТРАГЕНТ_1] 800 за аренду");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Журнал запроса" }).last().click();
-  await expect(sheet).toContainText("[КОНТРАГЕНТ_1]");
-  await expect(sheet).not.toContainText("Ковал");
+  // журнал клиента: его реплика — дословно, в остальных записях вместо имени обычное слово, меток модели нет (круг 2, А-53); метки — выше, в «Что видел»
+  await expect(sheet).toContainText("получатель");
+  await expect(sheet).not.toContainText("[КОНТРАГЕНТ_");
+  await expect(sheet.locator(".journal__sub").filter({ hasText: "Ковал" })).toHaveCount(1);
   // время событий идёт, а не стоит на месте
   const times = await sheet.locator(".journal__line > time").allTextContents();
   expect(new Set(times).size).toBeGreaterThan(times.length / 2);
@@ -764,5 +766,41 @@ test("главная в низком окне (Telegram, 664): кнопка, к�
       expect(r.height, `${width}: ${name} под палец`).toBeGreaterThanOrEqual(44);
       expect(r.x + r.width, `${width}: ${name} в окне`).toBeLessThanOrEqual(width);
     }
+  }
+});
+
+test("подпись с клавиатурой: места под спрятанную шапку сверху нет, сумма, код и кнопка — над клавиатурой", async ({ page, baseURL }, info) => {
+  await page.addInitScript(() => {
+    const real = window.visualViewport!;
+    let height: number | null = null;
+    const fake = new Proxy(real, {
+      get(target, key) {
+        if (key === "height") return height ?? target.height;
+        if (key === "scale") return 1;
+        const value = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    Object.defineProperty(window, "visualViewport", { configurable: true, get: () => fake });
+    (window as unknown as { setVisible: (h: number | null) => void }).setVisible = (h) => {
+      height = h;
+      real.dispatchEvent(new Event("resize"));
+    };
+  });
+  await login(page, baseURL, themeOf(info.project.name));
+  await go(page, "/sign");
+  await page.locator(".page4__card").getByRole("button", { name: "Подписать платёж" }).click();
+  await page.locator(".code-entry").waitFor();
+  const visible = 553;
+  await page.evaluate((h) => (window as unknown as { setVisible: (x: number | null) => void }).setVisible(h), visible);
+  await page.waitForTimeout(600);
+  const edge = (sel: string) => page.locator(sel).filter({ visible: true }).first().evaluate((el) => [el.getBoundingClientRect().top, el.getBoundingClientRect().bottom]);
+  await expect(page.locator(".app4 > .mtop")).toBeHidden();
+  const tops = await Promise.all([".phone", ".sign-card"].map(async (s) => ((await page.locator(s).filter({ visible: true }).count()) ? (await edge(s))[0] : Infinity)));
+  expect(Math.min(...tops), "первая вещь — у верха окна").toBeLessThanOrEqual(24);
+  for (const part of [".sign-card .p7-amount__n", ".code-entry .code-cells", ".code-entry .button--sign"]) {
+    const [top, bottom] = await edge(part);
+    expect(top, part).toBeGreaterThanOrEqual(0);
+    expect(bottom, part).toBeLessThanOrEqual(visible);
   }
 });
