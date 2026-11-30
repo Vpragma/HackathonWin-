@@ -176,14 +176,13 @@ def _say(orch: Orchestrator, run: Run, missing: list[BankFeature]) -> None:
     offers = [f for f in (caps.feature(key) for key in first.instead) if f is not None and f.available and f.offer]
     own_loan = first.key == "credits" and bool(OWN_LOAN_RE.search(english.low_of(run.message)))
     if own_loan:
-        # «когда платёж по кредиту?»: отвечаем на вопрос, а не предлагаем другой продукт
-        note, offers = texts.t("bank_caps.own_loan"), []
+        # «когда платёж по кредиту?»: сначала ответ на вопрос, потом — что здесь есть вместо
+        note = texts.t("bank_caps.own_loan")
     run.summary_lines = [f"{head} {note}".strip()]
-    if first.key == "overdraft" and any(f.key == "credit_request" for f in offers):
-        run.summary_lines.append(texts.t("bank_caps.overdraft_next"))
-    elif offers:
-        run.summary_lines.append(texts.t("bank_caps.offers", items=", ".join(f.offer for f in offers)))
     if offers:
+        run.summary_lines.append(texts.t("bank_caps.offers", items=", ".join(f.offer for f in offers)))
+        if first.key == "overdraft" and any(f.key == "credit_request" for f in offers):
+            run.summary_lines.append(texts.t("bank_caps.overdraft_next"))
         run.layout = ResponseView(
             items=[
                 ViewItem(
