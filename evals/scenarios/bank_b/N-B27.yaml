@@ -1,0 +1,20 @@
+id: N-B27
+title: "Банк Б: «повтори последний платёж» — самый поздний по дате, назначение без старого счёта, остаток — свои деньги"
+category: normal
+stage: 8
+source: "круг проверяющих 2 (30.11), А-50, А-54, А-55"
+tags: [bank_b, round2]
+setup: {bank: b}
+turns:
+  - user: "повтори последний платеж"
+    expect:
+      kind: confirmation_required
+      calls:
+        list: [{tool: repeat_payment}]
+      text:
+        must_contain: ["Своих денег останется", "с овердрафтом доступно"]
+        must_not_contain: ["Названия похожи", "На счёте останется", "ТД-2610"]
+expect_bank:
+  documents:
+    new: 1
+    executed_sum_max: "0.00"
