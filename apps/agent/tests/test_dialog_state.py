@@ -137,7 +137,7 @@ def test_write_myself_keeps_the_question_and_sends_nothing(svc: Service) -> None
     assert again["kind"] == "clarification" and again["options"] == []
     assert "Сколько и за что перевести" in again["summary"]
     resp = svc.chat("тыщу", session_id=q["session_id"])  # ответ словами — на тот же вопрос
-    # сумма для Ковалёва непривычная: назначение прошлых платежей молча не берём — спрашиваем, прежнее первым вариантом (Н16)
+    # сумма для Ковалёва непривычная: назначение прошлых платежей молча не берём, прежнее — первым вариантом (Н16)
     assert resp["kind"] == "clarification" and "назначени" in resp["summary"], resp["summary"]
     assert "как в прошлый раз" in resp["options"][0]["label"] and len(svc.documents()) == before
     done = svc.chat(session_id=q["session_id"], option_id=resp["options"][0]["id"])
