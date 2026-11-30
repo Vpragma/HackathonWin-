@@ -295,6 +295,14 @@ def check_duplicate(intent: PaymentIntent, data: PolicyData, facts: FactBook, st
                         source="policy")  # fmt: skip
         return _check("duplicate_30d", "warning", [f.id], variant="warning_regular" if regular else "warning",
                       date=format_date(when), amount=money(value), doc_number=number or "—")  # fmt: skip
+    this_month = [p for p in payments if p[1] == intent.amount and p[0].replace(day=1) == data.today.replace(day=1)]
+    if regular and this_month:
+        # аренда раз в месяц окна в три дня не нарушает, но второй раз за тот же месяц — похоже на двойную оплату
+        when, value, number = this_month[-1]
+        f = facts.money(_label("policy_same_payment", date=format_date(when)), value, step=step, event=None,
+                        source="policy")  # fmt: skip
+        return _check("duplicate_30d", "warning", [f.id], variant="warning_month",
+                      date=format_date(when), amount=money(value), doc_number=number or "—")  # fmt: skip
     return _check("duplicate_30d", "passed", variant="passed_regular" if regular else "passed",
                   date_from=format_date(date_from), amount=money(intent.amount))  # fmt: skip
 

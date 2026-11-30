@@ -8,6 +8,7 @@ import { formatMoney } from "../format/money";
 import { useSession } from "../session/SessionProvider";
 import { useShell } from "../shell/ShellContext";
 import { AssistantSays } from "../v4/AssistantSays";
+import { BackToBank } from "../v4/BackToBank";
 import { t } from "../texts";
 import { EmptyNote } from "../v4/Art";
 import { kop, lastMonths } from "./num";
@@ -72,6 +73,7 @@ function Statement({ preset }: { preset: Preset | null }) {
     <div className="page statement">
       <main className="page__main page__main--wide">
         <div className="page__head">
+          <BackToBank />
           <h1 className="page__title">{t("nav.operations")}</h1>
           <Segmented<0 | 1 | 3 | 6 | 12>
             value={fixed ? 0 : months}

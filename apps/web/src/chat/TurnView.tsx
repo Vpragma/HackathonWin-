@@ -13,7 +13,7 @@ import { Assumptions, ChecksList, Clarification, ErrorBlock, FactSource, Refusal
 import { AttachmentChip } from "./Attachment";
 import { isRichView, MoneyView } from "./MoneyView";
 import { ReadView, SummaryText } from "./ReadView";
-import { WhyDetails, WhyLine, type WhyLevel } from "./Why";
+import { SeenLink, WhyDetails, WhyLine, type WhyLevel } from "./Why";
 import { buildStops, ProcessLine, Route } from "./Route";
 import type { ChatTurn } from "./useChat";
 import { useFitLines } from "./useFitLines";
@@ -166,6 +166,7 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
                   <WhyDetails answer={answer} onNotSo={onPrefill} />
                   {sources.length ? <p className="answer__sources">{t("route.sources_line", { sources: sources.join(", ") })}</p> : null}
                   {answer.fraud?.note ? <p className="answer__sources">{answer.fraud.note}</p> : null}
+                  <SeenLink answer={answer} onGo={() => setWhy("short")} />
                 </Sheet>
               ) : null}
               {turn.phase === "done" && why === "steps" && !narrow ? (

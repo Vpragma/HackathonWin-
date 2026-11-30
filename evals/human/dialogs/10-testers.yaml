@@ -46,6 +46,13 @@ items:
       - {say: "заплати", op: create_payment_draft, kind: question, no_doc: true, has: ["Кому"]}
       - {say: "ковалёву 300 за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "300.00"}}
     stub: true
+  - id: D-179
+    title: "Числительное с опечаткой в ответе: «сто дваццать рублей» — 120, назначение спросить"
+    turns:
+      - {say: "заплати савицкому олегу", op: [find_counterparty, create_payment_draft], kind: question, no_doc: true}
+      - {say: "сто дваццать рублей", op: [find_counterparty, create_payment_draft], kind: question, no_doc: true, not: ["дваццать"]}
+      - {say: "за доставку", op: [find_counterparty, create_payment_draft], kind: card, doc: {counterparty_id: "@cp_savitsky_o", amount: "120.00"}}
+    stub: true
   - id: D-178
     title: "Непонятное число — вопрос, ответ на него — сумма"
     turns:

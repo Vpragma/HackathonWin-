@@ -21,6 +21,7 @@ import "./styles/v6.css";
 import "./styles/v6-pages.css";
 import "./styles/v6-second.css";
 import "./styles/phone.css";
+import "./styles/phone-second.css";
 import { App } from "./App";
 import { createApi } from "./api";
 import { bankName } from "./bankChoice";

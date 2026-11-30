@@ -274,7 +274,7 @@ def test_old_question_is_answered_later(talk):
 GONE = [
     ("show_all", "Показать список"), ("rephrase", "Уточню запрос"), ("other_account", "Выбрать другой счёт"), ("cancel", "Отменить"),
     ("reduce_amount", "Заплатить 100,00 BYN"), ("new_payment", "Новый платёж"), ("check_status", "Проверить статус"), ("o1", "ИП Ковалёв"),
-    ("restart", "Начать заново"), ("operator", "Позвать оператора"), ("retry", "Повторить"),
+    ("restart", "Начать заново"), ("operator", "Позвать сотрудника"), ("retry", "Повторить"),
 ]  # fmt: skip
 
 
@@ -299,7 +299,7 @@ def test_give_up_and_start_again(site):
 # --- слова вместо нажатия: Telegram и голос -------------------------------------------------------------------------------
 WORDS = [
     ("заплати ковалёву 100000 за аренду", "отменить", "answer", "ничего не делаю"),
-    ("заплати ковалёву 100000 за аренду", "Заплатить 4 870,40 BYN", "confirmation_required", "4 870,40"),
+    ("заплати ковалёву 100000 за аренду", "Подготовить платёж на 4 870,40 BYN", "confirmation_required", "4 870,40"),
     ("заплати ковалёву 100000 за аренду", "выбрать другой счёт", "answer", "Другого счёта"),
     ("заплати ковалёву 100000 за аренду", "позвать оператора", "confirmation_required", "Позвал сотрудника"),
     ("заплати иванову 200 за ремонт", "показать список", "clarification", "Кого выбрать"),
@@ -375,3 +375,13 @@ def test_guest_moves_money_to_own_card_in_three_turns(site, stream):
     done = talk.send("100")
     assert done["kind"] == "confirmation_required" and "100,00" in done["summary"], (done["summary"], done["error"])
     assert "личную карту" in done["summary"]
+
+
+@pytest.mark.parametrize("said", ["нет, 150", "лучше 150", "не 300, а 150"])
+def test_own_transfer_amount_is_corrected_without_a_crash(site, said):
+    """Круг проверяющих 2: «кинь мне на карту 300» → «нет, 150» — сбой помощника (у документа без назначения искали его)."""
+    talk = Talk(site, site.guest()["access_token"])
+    first = talk.send("кинь мне на карту 300")
+    assert first["kind"] == "confirmation_required" and "300,00" in first["summary"], first["summary"]
+    second = talk.send(said)
+    assert second["kind"] == "confirmation_required" and "150,00" in second["summary"], (second["summary"], second["error"])
