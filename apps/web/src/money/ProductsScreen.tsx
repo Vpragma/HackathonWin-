@@ -5,7 +5,7 @@ import { shortIban } from "../format/iban";
 import { HeroMoney } from "../home/Widgets";
 import { useShell } from "../shell/ShellContext";
 import { t, type TextKey } from "../texts";
-import { Art } from "../v4/Art";
+import { Art, EmptyNote } from "../v4/Art";
 import { CardsScreen } from "./CardsScreen";
 import { LoansScreen } from "./LoansScreen";
 import { Loaded } from "./parts";
@@ -66,7 +66,9 @@ function CardsTab() {
       <Loaded state={cards.state} reload={cards.reload}>
         {(items) =>
           items.length === 0 ? (
-            <p className="tile tile__empty">{t("v2.products.no_cards")}</p>
+            <div className="tile">
+              <EmptyNote art="card">{t("v2.products.no_cards")}</EmptyNote>
+            </div>
           ) : (
             <ul className="product-list">
               {items.map((c) => (
@@ -140,7 +142,9 @@ function DepositTab() {
   return (
     <>
       {deposits.length === 0 ? (
-        <p className="tile tile__empty">{t("v2.products.no_deposit")}</p>
+        <div className="tile">
+          <EmptyNote art="lock">{t("v2.products.no_deposit")}</EmptyNote>
+        </div>
       ) : (
         <ul className="product-list">
           {deposits.map(({ account, balance }) => (

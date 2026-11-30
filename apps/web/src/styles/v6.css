@@ -395,6 +395,19 @@
     font-weight: 500;
   }
 
+  .mtop__new {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--tonal);
+    color: var(--color-text);
+    cursor: pointer;
+  }
+
   .mtop .bank-switch {
     justify-self: start;
     margin: 0;
@@ -1008,8 +1021,8 @@ textarea.composer__input,
 :root[data-face="1"] .answer[data-voice] > .answer__summary {
   width: fit-content;
   max-width: 100%;
-  padding: 14px 18px;
-  border-radius: 6px 22px 22px 22px;
+  padding: 10px 16px;
+  border-radius: 6px 20px 20px 20px;
   background: var(--voice-surface);
   color: var(--voice-ink);
 }
@@ -1909,6 +1922,11 @@ textarea.composer__input,
 .otile:hover {
   background: color-mix(in oklab, var(--color-text) 5%, var(--color-surface));
   text-decoration: none;
+}
+
+.otile--loading {
+  cursor: default;
+  opacity: 0.55;
 }
 
 .otile__title {

@@ -314,6 +314,11 @@ export function Shell() {
               </span>
               <BankSwitch compact />
             </div>
+            {onAssistant && turns.length ? (
+              <button type="button" className="mtop__new" onClick={startNew} aria-label={t("v4.new_chat")} title={t("v4.new_chat")}>
+                <Icon name="plus" size={20} />
+              </button>
+            ) : null}
             <ClientMenu
               name={session.client.short_name}
               unp={session.client.unp}

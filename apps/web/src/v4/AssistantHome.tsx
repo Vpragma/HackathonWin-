@@ -67,6 +67,13 @@ export function AssistantHome() {
               monthIndex={Number(today.slice(5, 7)) - 1}
               onFile={(file) => void send("", undefined, file)}
             />
+          ) : overview.status === "loading" ? (
+            // места плиток заняты сразу: данные банка приходят и ничего не сдвигают
+            <div className="otiles" aria-hidden="true">
+              {[0, 1, 2, 3].map((i) => (
+                <span key={i} className="otile otile--loading" />
+              ))}
+            </div>
           ) : null
         }
       />

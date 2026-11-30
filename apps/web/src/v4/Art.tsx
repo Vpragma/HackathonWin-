@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import calendar from "../assets/art/calendar.svg";
 import card from "../assets/art/card.svg";
 import chart from "../assets/art/chart.svg";
@@ -40,5 +41,15 @@ export function Art({ name, size, className }: { name: ArtName; size: number; cl
       aria-hidden="true"
       style={{ width: size, height: size, backgroundImage: `url("${FILES[name]}")` }}
     />
+  );
+}
+
+/** Пустое состояние: предмет и одна строка — что здесь появится или почему пусто. */
+export function EmptyNote({ art, children }: { art: ArtName; children: ReactNode }) {
+  return (
+    <div className="empty-note">
+      <Art name={art} size={72} />
+      <p>{children}</p>
+    </div>
   );
 }

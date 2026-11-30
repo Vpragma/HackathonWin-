@@ -9,7 +9,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import { formatDate } from "../format/date";
 import { useShell } from "../shell/ShellContext";
 import { t } from "../texts";
-import { Art, type ArtName } from "./Art";
+import { Art, EmptyNote, type ArtName } from "./Art";
 import { AssistantSays } from "./AssistantSays";
 
 /** Плитки быстрых платежей: каждая открывает разговор с начатой фразой — готовит помощник, подписываете вы. */
@@ -73,7 +73,7 @@ export function PaymentsScreen() {
             {t("v4.pay.recent_title")}
           </h2>
         </header>
-        {overview.status === "ready" && recent.length === 0 ? <p className="tile4__empty">{t("v4.pay.recent_none")}</p> : null}
+        {overview.status === "ready" && recent.length === 0 ? <EmptyNote art="document">{t("v4.pay.recent_none")}</EmptyNote> : null}
         <ul className="rows4">
           {recent.map((d) => (
             <li key={d.id}>

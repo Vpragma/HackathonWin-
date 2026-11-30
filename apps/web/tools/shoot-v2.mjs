@@ -38,7 +38,11 @@ const SCREENS = [
   ["assistant-pay", "/assistant", "pay"],
   // антимошенник (docs/15, раздел 5): «безопасный счёт» по звонку «из банка» — стоп и пауза
   ["assistant-fraud", "/assistant", "fraud"],
+  // антимошенник спрашивает; шаг с кодом и окно «телефон»
+  ["assistant-fraud-ask", "/assistant", "fraud-ask"],
+  ["assistant-code", "/assistant", "code"],
   // служебные экраны (7.7) — из строки под ответом про платёж и из шапки; открываются поверх разговора
+  ["service-steps", "/assistant", "open:Сделал: 4 шага"],
   ["service-why", "/assistant", "open:Почему так?"],
   ["service-journal", "/assistant", "open:Журнал запроса"],
   ["service-model", "/assistant", "open:Что видела модель"],
@@ -142,6 +146,21 @@ try {
           await page.getByRole("button", { name: "Отправить", exact: true }).click();
           await page.locator(".fraud-stop").first().waitFor({ timeout: 15000 });
           await page.waitForTimeout(800);
+        }
+        if (action === "fraud-ask") {
+          await page.locator(".fraud-stop").last().getByRole("button", { name: "Всё равно продолжить" }).click();
+          await page.waitForTimeout(500);
+        }
+        if (action === "code") {
+          await page.getByLabel("Сообщение помощнику").fill("Заплати Ковалёву 450 за аренду");
+          await page.getByRole("button", { name: "Отправить", exact: true }).click();
+          await page.locator("article.turn[data-phase='done']").last().waitFor({ timeout: 15000 });
+          await page.waitForTimeout(800);
+          const sign = page.locator(".sign-card").last().getByRole("button", { name: "Подписать платёж" });
+          await sign.waitFor({ timeout: 15000 });
+          await sign.click();
+          await page.locator(".code-entry").last().waitFor({ timeout: 15000 });
+          await page.waitForTimeout(900);
         }
         if (action?.startsWith("open:")) {
           // кнопка из строки под последним ответом; диалог закрывается после снимка

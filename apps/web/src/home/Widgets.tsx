@@ -16,7 +16,7 @@ import { shortIban } from "../format/iban";
 import { formatMoney } from "../format/money";
 import type { Obligation } from "../contracts/bank";
 import { t, tList } from "../texts";
-import { Art } from "../v4/Art";
+import { Art, EmptyNote } from "../v4/Art";
 import { kindIcon, payeeShort } from "../v4/PaymentsScreen";
 import { upcomingRows } from "./Dashboard";
 
@@ -113,7 +113,7 @@ export function AwaitingTile({ documents }: { documents: Document[] }) {
         </Link>
       </header>
       {waiting.length === 0 ? (
-        <p className="tile__empty">{t("v2.tile.awaiting_none")}</p>
+        <EmptyNote art="shield">{t("v2.tile.awaiting_none")}</EmptyNote>
       ) : (
         <ul className="rows">
           {waiting.slice(0, 3).map((doc) => (
@@ -196,7 +196,7 @@ export function SpendingTile({
               ))}
             </div>
           ) : (
-            <p className="tile__empty">{t("v2.tile.spending_none")}</p>
+            <EmptyNote art="chart">{t("v2.tile.spending_none")}</EmptyNote>
           )}
           {onAsk && groups.length ? (
             <button type="button" className="button button--secondary button--small tile__ask" onClick={() => onAsk(t("v2.tile.spending_ask", { month }))}>
@@ -224,7 +224,7 @@ export function UpcomingTile({ obligations, loans, failed = false }: { obligatio
       {rows.length === 0 && failed ? (
         <p className="tile__empty">{t("v2.tile.upcoming_failed")}</p>
       ) : rows.length === 0 ? (
-        <p className="tile__empty">{t("dash.upcoming_empty")}</p>
+        <EmptyNote art="calendar">{t("dash.upcoming_empty")}</EmptyNote>
       ) : (
         <ul className="rows">
           {rows.map((o) => (

@@ -3,6 +3,7 @@ import type { SavingFinding } from "../contracts/bank_money";
 import { categoryKey, categoryLabel } from "../format/category";
 import { formatMoney } from "../format/money";
 import { useShell } from "../shell/ShellContext";
+import { EmptyNote } from "../v4/Art";
 import { AssistantSays } from "../v4/AssistantSays";
 import { hasText, t } from "../texts";
 import { BarList, Legend, MonthColumns, type BarRow, type Column } from "./charts";
@@ -113,7 +114,7 @@ export function AnalyticsScreen() {
                   return (
                     <>
                       {/* итог — в центре кольца выше и в строке «Итого» таблицы: здесь не повторяем (круг 3) */}
-                      {groups.length === 0 ? <p className="empty">{t("money.analytics.empty")}</p> : null}
+                      {groups.length === 0 ? <EmptyNote art="chart">{t("money.analytics.empty")}</EmptyNote> : null}
                       {view === "chart" ? (
                         <BarList rows={bars} total={rep.total} label={t("money.analytics.by_category")} selected={pick?.kind === "category" ? pick.key : null} onSelect={(key) => setPick(pick?.key === key ? null : { kind: "category", key })} />
                       ) : (
@@ -240,7 +241,7 @@ export function AnalyticsScreen() {
           <Loaded state={savings.state} reload={savings.reload}>
             {(rep) =>
               (rep.findings ?? []).length === 0 ? (
-                <p className="empty">{t("money.savings.empty")}</p>
+                <EmptyNote art="coins">{t("money.savings.empty")}</EmptyNote>
               ) : (
                 <ul className="findings">
                   {[...(rep.findings ?? [])]

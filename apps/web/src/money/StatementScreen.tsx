@@ -7,6 +7,7 @@ import { formatMoney } from "../format/money";
 import { useSession } from "../session/SessionProvider";
 import { useShell } from "../shell/ShellContext";
 import { t } from "../texts";
+import { EmptyNote } from "../v4/Art";
 import { kop, lastMonths } from "./num";
 import { Loaded, monthLabel, Panel, Segmented } from "./parts";
 import { useLoad } from "./useLoad";
@@ -209,7 +210,7 @@ export function StatementScreen() {
                   <h2 id="statement-title" className="visually-hidden">
                     {t("home.transactions_title")}
                   </h2>
-                  {st.count === 0 ? <p className="empty">{t("money.statement.empty")}</p> : <TxList items={[...(st.transactions ?? [])].reverse()} reasons />}
+                  {st.count === 0 ? <EmptyNote art="coins">{t("money.statement.empty")}</EmptyNote> : <TxList items={[...(st.transactions ?? [])].reverse()} reasons />}
                 </section>
               </>
             );
