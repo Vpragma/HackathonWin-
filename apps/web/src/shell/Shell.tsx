@@ -4,6 +4,9 @@ import type { AgentResponse } from "../contracts/agent_response";
 import { BankText } from "../components/BankText";
 import { Icon, type IconName } from "../components/Icon";
 import { awaitingHuman } from "../components/BankRail";
+import { docTitle } from "../components/docTitle";
+import { formatMoney } from "../format/money";
+import { splitLegal } from "../v4/PaymentsScreen";
 import { sectionsOf } from "../bankb/look";
 import { useBankCaps } from "../bankb/useBankCaps";
 import { useChat } from "../chat/useChat";
@@ -15,7 +18,8 @@ import { ModelView, TraceJournal } from "../service/TracePanels";
 import { useSession } from "../session/SessionProvider";
 import { PhoneWindow } from "../sign/PhoneWindow";
 import { SiteLine } from "../site/SiteLine";
-import { AssistantName, BankSwitch } from "../v4/Brand";
+import { BankSwitch } from "../v4/Brand";
+import { Pen } from "../v7/Pen";
 import { t, type TextKey } from "../texts";
 import { AskBar } from "../v4/AskBar";
 import { AssistantMark } from "../v4/Brand";
@@ -216,7 +220,11 @@ export function Shell() {
                 className="side__brand"
                 aria-label={t("v4.tabs.assistant")}
               >
-                <AssistantName size={40} sub={t("v6.role")} />
+                <Pen size={42} />
+                <span className="assistant-name__who">
+                  <span className="assistant-name__text">{assistantName(face.id)}</span>
+                  <span className="assistant-name__sub">{t("v6.role")}</span>
+                </span>
               </Link>
               <BankSwitch />
               <SiteLine />
@@ -241,12 +249,29 @@ export function Shell() {
             </nav>
 
             {/* одна строка на любом экране: число — сколько ждёт, сами документы — на «Подписи» и «Обзоре» */}
-            <section className="side__group" aria-label={t("v4.tabs.sign_long")}>
+            <section className="side__group" aria-label={t("v4.tabs.sign_long")} data-papers="true">
               <NavLink to="/sign" className="side__link side__sign">
                 <Icon name="sign" size={20} />
                 <span>{t("v4.tabs.sign_long")}</span>
                 {waiting > 0 ? <span className="side__count num">{waiting}</span> : null}
               </NavLink>
+              {/* бумаги на столе: первые три, остальные — за числом */}
+              {waiting > 0 ? (
+                <ul className="p7-papers">
+                  {waitingDocs.slice(0, 3).map((d) => (
+                    <li key={d.id}>
+                      <Link className="p7-paperlink" to={`/sign?doc=${encodeURIComponent(d.id)}`}>
+                        <span className="p7-paperlink__leaf" aria-hidden="true" />
+                        <span>
+                          <b>{d.payee?.name ? <BankText value={splitLegal(d.payee.name).short} /> : docTitle(d)}</b>
+                          <small className="num">{`№\u00a0${d.number}`}</small>
+                        </span>
+                        <span className="amount">{d.amount ? formatMoney(d.total_debit ?? d.amount) : ""}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
             </section>
 
             {past.length ? (
@@ -305,7 +330,7 @@ export function Shell() {
               className="mtop__brand"
               aria-label={t("v4.tabs.assistant")}
             >
-              <AssistantMark size={36} />
+              <Pen size={34} />
             </Link>
             <div className="mtop__who">
               <span className="mtop__title">
