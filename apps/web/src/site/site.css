@@ -140,10 +140,7 @@ button.login__staff {
 
 .login__closed {
   margin: 0;
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-raised, var(--color-bg));
-  color: var(--color-text);
-  font-weight: var(--weight-medium, 500);
+  padding: var(--space-2) 0;
+  color: var(--color-text-muted);
   text-align: center;
 }
