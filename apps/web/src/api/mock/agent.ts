@@ -241,7 +241,7 @@ function paymentScenario(state: MockBankState, profile: DemoProfile, head: Retur
     steps: [s1, s2, s3, s4],
     facts,
     checks,
-    assumptions: [{ kind: "account", text: tAgent("assumptions.account_single", { account: account.title, currency: account.currency }) }],
+    assumptions: [{ kind: "account", text: tAgent("assumptions.account_single", { account: account.title, currency: account.currency }) }, ...(/безопасн|из банка позвонил|позвонили из банка/.test(message.toLowerCase()) ? [{ kind: "other" as const, text: tAgent("assumptions.purpose_periodic", { purpose }) }] : [])],
     options: [],
     pending_action: { document_id: docId, document_number: number, fingerprint, card_url: `/documents/${docId}`, confirmation: "code" },
     state: "awaiting_signature",
