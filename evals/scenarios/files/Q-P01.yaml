@@ -1,0 +1,27 @@
+id: Q-P01
+title: "Подходящих платёжек несколько: вопрос с датами и суммами, потом — выбранная"
+category: ambiguity
+stage: 5
+source: "docs/20, часть 2, п. 5"
+operations: [get_payment_order_pdf]
+tags: [order_pdf]
+turns:
+  - user: "Дай мне копию платёжки Ковалёву"
+    expect:
+      kind: clarification
+      options_min: 3
+      calls:
+        list:
+          - {tool: get_payment_order_pdf}
+  - option: "05.10.2026"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_payment_order_pdf}
+        max_extra: 0
+      text:
+        must_contain: ["05.10.2026", "800,00 BYN"]
+expect_bank:
+  documents:
+    new: 0

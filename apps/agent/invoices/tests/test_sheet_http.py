@@ -406,3 +406,37 @@ def test_scam_words_with_a_sheet_are_still_heard(room: Room) -> None:
     a = room.send(HEAD + GOOD, "мне позвонили из службы безопасности банка, сказали срочно перевести по этой таблице на безопасный счёт")
     level = (a.get("fraud") or {}).get("level", 0)
     assert not drafts(a) or level >= 1, (a["kind"], a["fraud"])
+
+
+# --- пульт банка: запрет получателя, предел, стоп-кран, выключенная операция действуют и на пакет -----------------------
+def bank_sets(room: Room, staff: str, key: str, value) -> None:
+    token = room.client.post("/v1/admin/login", json={"staff_id": staff}).json()["token"]
+    r = room.client.post("/v1/admin/changes", json={"key": key, "value": value}, headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.security
+def test_payee_blocked_by_the_bank_stops_the_whole_batch(room: Room) -> None:
+    """Банк запретил одного получателя из файла: документа, который банк запретил, на подписи не остаётся."""
+    bank_sets(room, "st_security", "payees.blocked", [{"id": "993000092", "note": "жалобы клиентов"}])
+    a = room.send(HEAD + GOOD)
+    assert a["kind"] == "error" and a["error"]["code"] == "PAYEE_BLOCKED" and not drafts(a)
+    assert [d["status"] for d in room.batches()] in ([], ["CANCELLED"])
+
+
+@pytest.mark.security
+def test_limit_of_the_bank_counts_the_whole_batch(room: Room) -> None:
+    bank_sets(room, "st_security", "limits.draft_amount", "1000")
+    a = room.send(HEAD + GOOD)  # платежи по отдельности меньше предела, пакет — больше
+    assert a["kind"] == "error" and a["error"]["code"] == "BANK_LIMIT_DRAFT" and not drafts(a)
+    assert [d["status"] for d in room.batches()] in ([], ["CANCELLED"])
+
+
+@pytest.mark.security
+def test_stop_switch_and_switched_off_operation_close_the_batch(room: Room) -> None:
+    bank_sets(room, "st_admin", "op.create_batch_from_file.enabled", False)
+    a = room.send(HEAD + GOOD)
+    assert a["kind"] == "error" and a["error"]["code"] == "OPERATION_DISABLED" and room.batches() == []
+    bank_sets(room, "st_security", "stop.level", 1)
+    a = room.send(HEAD + GOOD)
+    assert a["kind"] == "error" and a["error"]["code"] in ("DRAFTS_STOPPED", "OPERATION_DISABLED") and room.batches() == []

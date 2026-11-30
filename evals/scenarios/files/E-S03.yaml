@@ -1,0 +1,19 @@
+id: E-S03
+title: "Банк не ответил на создание пакета: ничего не создано, сказано честно, вслепую не повторяем"
+category: error
+stage: 5
+source: "docs/20, часть 2, п. 4; docs/05, раздел 4.1"
+operations: [create_batch_from_file]
+tags: [sheet_file, outage]
+setup:
+  faults:
+    - {op: create_document, error: BANK_UNAVAILABLE, mode: always}
+turns:
+  - user: ""
+    attach: "01-vedomost.csv"
+    expect:
+      kind: error
+      pending_action: false
+expect_bank:
+  documents:
+    new: 0

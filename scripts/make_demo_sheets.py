@@ -96,9 +96,9 @@ def doubts() -> bytes:
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     files = {
-        "01-vedomost.csv": CLEAN.replace("\n", "\r\n").encode("cp1251"),
+        "01-vedomost.csv": CLEAN.encode("cp1251"),
         "02-vedomost-s-oshibkami.xlsx": doubts(),
-        "03-vedomost-s-voprosom.csv": QUESTION.replace("\n", "\r\n").encode("utf-8-sig"),
+        "03-vedomost-s-voprosom.csv": QUESTION.encode("utf-8-sig"),
     }
     for name, data in files.items():
         (OUT / name).write_bytes(data)

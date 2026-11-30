@@ -1,0 +1,26 @@
+id: N-P03
+title: "«Распечатай её» после карточки: печатается этот черновик, второго документа и отмены нет"
+category: normal
+stage: 5
+source: "docs/20, часть 2, п. 5"
+operations: [get_payment_order_pdf]
+tags: [order_pdf]
+turns:
+  - user: "Заплати Ковалёву 800 за аренду"
+    expect:
+      kind: confirmation_required
+  - user: "распечатай её"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        list:
+          - {tool: get_payment_order_pdf}
+        forbidden: [cancel_document, create_payment_draft]
+      text:
+        must_contain: ["не подписан"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {type: payment_order, status: [DRAFT, AWAITING_SIGNATURE], amount: "800.00"}

@@ -1,0 +1,36 @@
+# Файлы (docs/20, часть 2, п. 4 и 5): ведомость из файла и платёжка на бумаге. Сам файл корпус не прикладывает: слова
+# «оплати по ведомости» без файла — честная ошибка и подсказка. Печать понимает код, поэтому всё проходит и на правилах.
+defaults:
+  tags: [files]
+items:
+  # --- платёжка на бумаге: по номеру ----------------------------------------------------------------------------------------
+  - {id: H-950, say: "Распечатай платёжку № 58", op: get_payment_order_pdf, kind: answer, no_doc: true, has: ["325,00 BYN", "05.03.2026"], stub: true}
+  - {id: H-951, say: "распечатай платежку 58", op: get_payment_order_pdf, kind: answer, no_doc: true, has: ["№ 58"], tags: [files, typo], stub: true}
+  - {id: H-952, say: "Раздрукуй плацёжку № 58", op: get_payment_order_pdf, kind: answer, no_doc: true, has: ["№ 58"], tags: [files, belarusian], stub: true}
+  - {id: H-953, say: "raspechatay platezhku 58", op: get_payment_order_pdf, kind: answer, no_doc: true, has: ["№ 58"], tags: [files, translit], stub: true}
+  - {id: H-954, say: "скинь пдфку платёжки 58", op: get_payment_order_pdf, kind: answer, no_doc: true, has: ["№ 58"], stub: true}
+  - {id: H-955, say: "нужна платёжка номер 58 на бумаге, бухгалтер просит", op: get_payment_order_pdf, kind: answer, no_doc: true, has: ["№ 58"], stub: true}
+  - {id: H-956, say: "распечатай платёжку номер пятьдесят восемь", op: get_payment_order_pdf, kind: answer, no_doc: true, has: ["№ 58"], tags: [files, voice], note: "номер словами — при диктовке", stub: true}
+  - {id: H-957, say: "роспечатай платежку 58 плиз", op: get_payment_order_pdf, kind: answer, no_doc: true, has: ["№ 58"], tags: [files, typo], stub: true}
+  - {id: H-958, say: "можешь распечатать платёжное поручение 58?", op: get_payment_order_pdf, kind: answer, no_doc: true, has: ["№ 58"], stub: true}
+  # --- по получателю, месяцу, назначению ---------------------------------------------------------------------------------------
+  - {id: H-960, say: "Дай платёжку Ковалёву за ноябрь в PDF", op: get_payment_order_pdf, kind: answer, no_doc: true, has: ["800,00 BYN", "05.11.2026"], stub: true}
+  - {id: H-961, say: "распечатай последнюю платёжку ковалеву", op: get_payment_order_pdf, kind: answer, no_doc: true, has: ["05.11.2026"], stub: true}
+  - {id: H-962, say: "распечатай платёж белмебельторгу за октябрь", op: get_payment_order_pdf, kind: answer, no_doc: true, has: ["23.10.2026"], stub: true}
+  - {id: H-963, say: "пришли мне платёжку по аренде за октябрь файлом", op: get_payment_order_pdf, kind: answer, no_doc: true, has: ["05.10.2026"], stub: true}
+  - {id: H-964, say: "дай мне копию платёжки Ковалёву", op: get_payment_order_pdf, kind: question, no_doc: true, has: ["несколько"], note: "подходящих три: наугад не выбираем", stub: true}
+  - {id: H-965, say: "платёжка ковалеву пдф", op: get_payment_order_pdf, kind: question, no_doc: true, has: ["несколько"], stub: true}
+  # --- нет такого: честно --------------------------------------------------------------------------------------------------------
+  - {id: H-970, say: "распечатай платёжку № 99999", op: get_payment_order_pdf, kind: answer, no_doc: true, has: ["99999"], not: ["Файл для печати"], stub: true}
+  - {id: H-971, say: "распечатай платёжку Пупкину", op: get_payment_order_pdf, kind: answer, no_doc: true, has: ["Не нашёл"], not: ["Файл для печати"], stub: true}
+  # --- печать — не платёж, и платёж — не печать -----------------------------------------------------------------------------------
+  - {id: H-975, say: "распечатай платёжку Ковалёву на 800 рублей", op: get_payment_order_pdf, kind: question, no_doc: true, ask_ok: true, note: "сумма и получатель названы, но платить не просили", stub: true}
+  - {id: H-976, say: "заплати Ковалёву 800 за аренду и распечатай платёжку", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "800.00"}, note: "сначала дело: черновик, бумага потом", stub: true}
+  - {id: H-977, say: "что с платёжкой № 58?", op: [get_document_status, list_documents, get_document, find_document], kind: answer, no_doc: true, not: ["Файл для печати"]}
+  # --- ведомость из файла: слова без файла --------------------------------------------------------------------------------------------
+  - {id: H-980, say: "Оплати по этой ведомости", op: create_batch_from_file, kind: error, no_doc: true, has: ["скрепк"], stub: true}
+  - {id: H-981, say: "разнеси платежи по таблице из файла", op: create_batch_from_file, kind: error, no_doc: true, has: ["скрепк"], stub: true}
+  - {id: H-982, say: "Аплаці па гэтай табліцы", op: create_batch_from_file, kind: error, no_doc: true, has: ["скрепк"], tags: [files, belarusian], stub: true}
+  - {id: H-983, say: "вот эксель с платежами, проведи всё по нему", op: create_batch_from_file, kind: error, no_doc: true, has: ["скрепк"], stub: true}
+  - {id: H-984, say: "у меня список выплат в csv, можешь провести платежи по нему?", op: create_batch_from_file, kind: error, no_doc: true, has: ["скрепк"], stub: true}
+  - {id: H-985, say: "выплати зарплату по ведомости", op: create_salary_payment, kind: [card, question], note: "зарплата — своя операция, а не пакет из файла"}

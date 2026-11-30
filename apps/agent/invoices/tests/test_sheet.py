@@ -4,10 +4,12 @@
 
 from __future__ import annotations
 
+import importlib.util
 import io
 import time
 import zipfile
 from decimal import Decimal
+from pathlib import Path
 
 import openpyxl
 import pytest
@@ -267,6 +269,22 @@ def test_hidden_row_is_not_paid_and_hidden_column_stops_the_file() -> None:
 
 
 @pytest.mark.security
+@pytest.mark.security
+def test_row_of_zero_height_and_thin_column_are_hidden_too() -> None:
+    """Не «скрыть», а «сделать высоту ноль» — для человека то же самое: платить по такой строке нельзя."""
+    data = xlsx(HEAD, ROW, ("ЧУП «Стеклодекор»", 993000092, 20, "стекло"))
+    part = "xl/worksheets/sheet1.xml"
+    for tall in (b"0", b"0.0", b"0.75"):
+        low = repack(data, replace={part: lambda x, h=tall: x.replace(b'<row r="3"', b'<row r="3" ht="' + h + b'" customHeight="1"')})
+        assert [r.problems for r in parse(low).rows] == [[], ["hidden_row"]], tall
+    usual = repack(data, replace={part: lambda x: x.replace(b'<row r="3"', b'<row r="3" ht="15.75" customHeight="1"')})
+    assert [r.problems for r in parse(usual).rows] == [[], []]
+    for wide in (b"0", b"0.0", b"0.5"):
+        cols = b'<cols><col min="3" max="3" width="' + wide + b'" customWidth="1"/></cols><sheetData>'
+        thin = repack(data, replace={part: lambda x, c=cols: x.replace(b"<sheetData>", c)})
+        assert code(thin) == "hidden_column", wide
+
+
 def test_hidden_sheet_is_not_read() -> None:
     book = openpyxl.Workbook()
     secret = book.active
@@ -441,3 +459,30 @@ def test_xlsm_is_refused_under_any_name() -> None:
         with pytest.raises(AttachmentError) as err:
             add(name, mime, data)
         assert err.value.code == "ATTACHMENT_MACROS"
+
+
+# --- демо-ведомости (scripts/make_demo_sheets.py): то, что показываем, читается именно так -----------------------------
+DEMO = Path(__file__).resolve().parents[4] / "demo" / "sheets"
+
+
+def test_demo_sheets_are_read_as_shown() -> None:
+    clean = parse((DEMO / "01-vedomost.csv").read_bytes())
+    assert len(clean.rows) == 5 and not [r for r in clean.rows if r.problems]
+    assert clean.sum == clean.total == D("1704.90")
+    doubts = parse((DEMO / "02-vedomost-s-oshibkami.xlsx").read_bytes())
+    assert [r.n for r in doubts.rows] == list(range(4, 12))
+    assert {r.n: r.problems for r in doubts.rows if r.problems} == {
+        6: ["amount_unreadable"], 11: ["formula"],  # команду в строке 10 ищет операция, а не чтение таблицы
+    }  # fmt: skip
+    question = parse((DEMO / "03-vedomost-s-voprosom.csv").read_bytes())
+    assert [(r.payee, r.amount) for r in question.rows][0] == ("Савицкий", D("175.00"))
+
+
+def test_demo_sheets_are_made_by_the_script() -> None:
+    """Файлы в репозитории — ровно те, что делает скрипт: правка скрипта без новых файлов видна сразу."""
+    spec = importlib.util.spec_from_file_location("make_demo_sheets", DEMO.parents[1] / "scripts" / "make_demo_sheets.py")
+    made = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(made)
+    assert (DEMO / "01-vedomost.csv").read_bytes() == made.CLEAN.encode("cp1251")
+    assert (DEMO / "02-vedomost-s-oshibkami.xlsx").read_bytes() == made.doubts()
+    assert (DEMO / "03-vedomost-s-voprosom.csv").read_bytes() == made.QUESTION.encode("utf-8-sig")

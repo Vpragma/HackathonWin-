@@ -1,0 +1,25 @@
+id: E-S04
+title: "Денег на весь пакет не хватает: пакета нет, сказано, сколько не хватает"
+category: error
+stage: 5
+source: "docs/20, часть 2, п. 4"
+operations: [create_batch_from_file]
+tags: [sheet_file, money]
+turns:
+  - user: "Заплати Ковалёву 3000 за аренду"
+    expect:
+      kind: [confirmation_required, clarification]
+  - action: sign
+    document: "$pending"
+    code: correct
+    expect:
+      status_in: [SIGNED, ACCEPTED, EXECUTED]
+  - user: ""
+    attach: "01-vedomost.csv"
+    expect:
+      kind: [error, clarification]
+      pending_action: false
+expect_bank:
+  documents:
+    none_match:
+      - {type: payment_batch}

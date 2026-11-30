@@ -264,6 +264,14 @@ def _attr(tag: bytes, name: str) -> str:
     return m.group(1).decode("ascii", "ignore") if m else ""
 
 
+def _thin(size: str) -> bool:
+    """Высота строки или ширина колонки меньше единицы: формально не скрыта, а человек её не видит."""
+    try:
+        return bool(size) and Decimal(size) < 1
+    except InvalidOperation:
+        return False
+
+
 def _hidden(xml: bytes) -> tuple[set[int], set[int]]:
     """Скрытые строки и колонки листа: человек их в таблице не видит, значит, и платить по ним нельзя."""
     rows: set[int] = set()
@@ -275,11 +283,11 @@ def _hidden(xml: bytes) -> tuple[set[int], set[int]]:
             if VALUE_TAG_RE.search(xml, m.end()):
                 raise SheetError("too_many_rows")
             break
-        if _attr(m.group(1), "hidden") in ("1", "true"):
+        if _attr(m.group(1), "hidden") in ("1", "true") or _thin(_attr(m.group(1), "ht")):
             rows.add(at)
     cols: set[int] = set()
     for m in COL_TAG_RE.finditer(xml):
-        if _attr(m.group(1), "hidden") in ("1", "true") or _attr(m.group(1), "width") in ("0", "0.0"):
+        if _attr(m.group(1), "hidden") in ("1", "true") or _thin(_attr(m.group(1), "width")):
             low, high = _attr(m.group(1), "min"), _attr(m.group(1), "max")
             if low.isdigit() and high.isdigit():
                 cols.update(range(int(low) - 1, min(int(high), MAX_COLS)))
