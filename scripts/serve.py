@@ -341,9 +341,10 @@ def create_app(
 
     def client_ip(request: Request) -> str:
         if limits.trust_forwarded:
-            # X-Real-IP ставит сам прокси хостинга; X-Forwarded-For посетитель может дописать
+            # X-Real-IP ставит сам прокси хостинга. В X-Forwarded-For посетитель может дописать что угодно слева,
+            # поэтому без X-Real-IP верим только последнему адресу — его добавил ближайший прокси.
             real = request.headers.get("x-real-ip", "").strip()
-            forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+            forwarded = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
             if real or forwarded:
                 return (real or forwarded)[:64]
         return request.client.host if request.client else "unknown"
