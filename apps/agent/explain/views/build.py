@@ -161,7 +161,9 @@ def checks_from(events: list[JournalEvent]) -> list[Check]:
 def confirmation_from(events: list[JournalEvent], doc: Document, user_label: str) -> PassportConfirmation | None:
     signed = [e for e in events if e.event == "signature_result" and e.status == "ok" and e.document_id == doc.id]
     if signed:
-        return PassportConfirmation(method=doc.confirmation, by=user_label, at=signed[-1].ts)
+        # как подписали на деле, а не как положено этому виду: экран спрашивает код и там, где банку хватило бы кнопки
+        by_code = bool((signed[-1].input or {}).get("challenge_id"))
+        return PassportConfirmation(method="code" if by_code else doc.confirmation, by=user_label, at=signed[-1].ts)
     history = [h for h in doc.status_history if h.status == "SIGNED"]
     if history:  # документ подписан не через помощника (кнопкой в интерфейсе банка)
         return PassportConfirmation(method=doc.confirmation, by=user_label, at=history[-1].at)
