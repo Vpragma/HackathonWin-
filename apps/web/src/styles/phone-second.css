@@ -372,7 +372,9 @@
   }
 
   :root[data-keyboard="true"] .sign-card:has(.code-entry) .sign-card__prepared > :not(.fields, .sign-card__warnings),
-  :root[data-keyboard="true"] .sign-card:has(.code-entry) .fields__row--wide {
+  :root[data-keyboard="true"] .sign-card:has(.code-entry) .fields__row--wide,
+  :root[data-keyboard="true"] .sign-card:has(.code-entry) .sign-card__what,
+  :root[data-keyboard="true"] .code-entry > .sign-card__secondary {
     display: none;
   }
 
@@ -1265,6 +1267,10 @@
   }
 
   /* ---------- 9. Мелкий брак ---------- */
+
+  .ph__rows {
+    padding-block: 6px;
+  }
 
   .page4:has(> .page4__card) > .rows4 > li:has(> .row4[aria-current="true"]) + li,
   .page4:has(> .page4__card) > .rows4 > li:has(> .row4[aria-current="true"]) + li > .row4 {

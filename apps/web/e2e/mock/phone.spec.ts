@@ -418,8 +418,12 @@ test("паспорт — документ: сумма 34 сверху, штам�
   const y = async (sel: string) => (await paper.locator(sel).first().boundingBox())!.y;
   expect(await y(".passport__sum")).toBeLessThan(await y(".passport__grid"));
   expect(await y(".passport__grid")).toBeLessThan(await y(".autograph"));
-  expect((await page.locator(".passport").innerText()).match(/№\s?56/g) ?? []).toHaveLength(1);
-  await expect(page.locator(".passport__nav .back4")).toBeVisible();
+  const head = `${await page.locator(".passport__head").innerText()} ${await paper.innerText()}`;
+  expect(head.match(/№\s?56/g) ?? [], "номер назван один раз").toHaveLength(1);
+  await expect(page.locator(".passport__head .back4")).toBeVisible();
+  // документ с подписью — на первом экране, поле помощника его не закрывает
+  const line = (await paper.locator(".autograph__line").boundingBox())!;
+  expect(line.y + line.height).toBeLessThanOrEqual((await page.locator(".askbar").boundingBox())!.y);
 });
 
 test("под ответом одна тихая строка: ссылки слева, пальцы справа, ничего не переносится — 390 и 430", async ({ page, baseURL }, info) => {
@@ -508,6 +512,21 @@ test("вход в пульт — строками на один экран, «Д
   const intro = (await page.locator(".tb-intro").boundingBox())!;
   expect(intro.y).toBeLessThan((await page.locator(".tb-ask").boundingBox())!.y);
   expect(intro.y).toBeLessThanOrEqual(260);
+  // пульт: роль — строкой, нажимается вся строка, все четыре — на одном экране
+  await go(page, "/admin");
+  const rows = page.locator(".adm-people li");
+  await expect(rows).toHaveCount(4);
+  for (const row of await rows.all()) {
+    const r = (await row.boundingBox())!;
+    expect(r.height).toBeGreaterThanOrEqual(72);
+    expect(r.y + r.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+    const button = (await row.getByRole("button").boundingBox())!;
+    expect(Math.round(button.height)).toBeGreaterThanOrEqual(Math.round(r.height) - 2);
+    const text = (await row.locator(".adm-people__role").boundingBox())!;
+    expect(text.x - r.x, "текст не прилип к краю карточки").toBeGreaterThanOrEqual(0);
+  }
+  const card = (await page.locator(".adm-people").boundingBox())!;
+  expect((await page.locator(".adm-people__role").first().boundingBox())!.x - card.x).toBeGreaterThanOrEqual(14);
 });
 
 test("красное — только обману: «Отменить платёж» у обычного платежа тихий", async ({ page, baseURL }, info) => {
