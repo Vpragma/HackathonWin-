@@ -82,7 +82,7 @@ def invoice(ctx: Ctx, amount: Decimal, *, swapped: bool = False) -> tuple[str, s
                        extra=["С 24.11.2026 у нас новый расчётный счёт."] if swapped else [])  # fmt: skip
 
     def draw() -> bytes:
-        was, demo.BUYER = demo.BUYER, (me.name, me.unp, own.iban, "Учебный банк", own.iban[4:8])
+        was, demo.BUYER = demo.BUYER, (me.display_name, me.unp, own.iban, "Учебный банк", own.iban[4:8])
         tmp = MADE / f"draw-{os.getpid()}.pdf"
         try:
             demo.make_pdf(inv, tmp)
@@ -249,9 +249,14 @@ def variants(cell: Cell) -> int:
     return own(cell) + len(live.phrases(cell))
 
 
+def invoices_of(cell: Cell) -> list[Callable[[Ctx], Talk]]:
+    """Счета этой клетки. Снимок из демо-набора — от поставщика клиента банка А: в банке Б его нет."""
+    return [m for m in INVOICES.get(cell.op, ()) if cell.bank == "a" or m is not photo]
+
+
 def own(cell: Cell) -> int:
     if cell.kind == "invoice_file":
-        return len(INVOICES[cell.op]) if cell.op in INVOICES else 1
+        return max(1, len(invoices_of(cell)))
     return len(OTHER if cell.kind == "not_invoice" else GARBAGE) if cell.op in (NO_OP, FROM_FILE) else 1
 
 
@@ -261,7 +266,7 @@ def build(ctx: Ctx, variant: int) -> Talk:
     if count <= variant < count + len(phrases):
         return live.talk(ctx, phrases[variant - count])
     if ctx.cell.kind == "invoice_file":
-        rows = INVOICES[ctx.cell.op]
+        rows = invoices_of(ctx.cell)
         return rows[variant % len(rows)](ctx)
     return wrong_file(ctx, variant)
 

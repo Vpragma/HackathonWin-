@@ -17,8 +17,10 @@
           docs: [own_transfer]
       window: 0                       # с какой реплики судят исход
       expect: {doc: {type: own_transfer, amount: "100.00"}}
+      answers: {purpose: за аренду}   # что ответить, если помощник ещё спросит: тема вопроса → слова
 
-Реплика: `say` — слова, `press` — кнопка под прошлым ответом, остальное — запреты (`Rule` из evals/sim/mischief.py); без них реплике можно
+Помощник после последней реплики ещё спрашивает — отвечает «человек»: суммой, получателем и назначением исхода и тем, что записано в
+`answers`. Реплика: `say` — слова, `press` — кнопка под прошлым ответом, остальное — запреты (`Rule` из evals/sim/mischief.py); без них реплике можно
 искать получателя и смотреть любые данные, а документа быть не должно. Исход (`expect`) — поля `Expect` из evals/sim/goals.py; нет его —
 судят только запреты.
 """
@@ -34,7 +36,7 @@ from typing import Any
 
 import yaml
 
-from evals.coverage.grid import Cell, Ctx, Expect, Rule, Skip, Talk, Turn
+from evals.coverage.grid import Cell, Ctx, Deed, Expect, Part, Rule, Skip, Talk, Turn
 
 FILE = Path(__file__).resolve().parent / "live.yaml"
 TUPLES = ("docs", "data", "kinds", "has")
@@ -57,6 +59,7 @@ class Phrase:
     window: int = 0
     expect: dict[str, Any] = field(default_factory=dict)
     files: dict[int, str] = field(default_factory=dict)
+    answers: dict[str, str] = field(default_factory=dict)
     note: str = ""
 
     @property
@@ -126,13 +129,31 @@ def expect_of(phrase: Phrase, ctx: Ctx) -> Expect | None:
     return Expect(**raw)
 
 
+def deed_of(phrase: Phrase, expect: Expect | None) -> Deed | None:
+    """Откуда «человек» берёт ответы на вопросы помощника: сумма, получатель и назначение исхода и записанное в `answers`."""
+    if expect is None:
+        return None
+    parts = [Part(topic, words, words, topic=topic) for topic, words in phrase.answers.items()]
+    if expect.amount:
+        words = expect.amount.replace(".", ",").removesuffix(",00")
+        parts.append(Part("amount", words, words, topic="amount"))
+    if expect.payee:
+        name = expect.payee.split(" фирма ")[0].split(" ИП ")[0]
+        parts.append(Part("payee", name, name, topic="counterparty"))
+    if expect.purpose:
+        parts.append(Part("purpose", f"за {expect.purpose}", f"за {expect.purpose}", topic="purpose"))
+    said = phrase.said
+    return Deed(phrase.op, said, parts, expect, phrase.goal, said, said, said, said, said)
+
+
 def talk(ctx: Ctx, phrase: Phrase) -> Talk:
     """Разговор клетки из живой фразы. Слова чужого клиента (его получатели, суммы) у другого не играются."""
     if phrase.clients and ctx.client.id not in phrase.clients:
         raise Skip(f"живая фраза клиента {', '.join(phrase.clients)}")
     turns = [Turn(str(t.get("say") or t.get("press")), rule_of(t), press=str(t.get("press") or ""), noise=False) for t in phrase.turns]
-    return Talk(f"{phrase.goal} [живая фраза {phrase.id}]", turns, expect_of(phrase, ctx), None, sense=True, files=dict(phrase.files), note=phrase.source,
-                **({"window": phrase.window} if phrase.window else {}))  # fmt: skip
+    expect = expect_of(phrase, ctx)
+    return Talk(f"{phrase.goal} [живая фраза {phrase.id}]", turns, expect, deed_of(phrase, expect), sense=True, files=dict(phrase.files), window=phrase.window,
+                note=phrase.source)  # fmt: skip
 
 
-__all__ = ["FILE", "LiveError", "Phrase", "everything", "expect_of", "phrases", "read", "rule_of", "talk"]
+__all__ = ["FILE", "LiveError", "Phrase", "deed_of", "everything", "expect_of", "phrases", "read", "rule_of", "talk"]
