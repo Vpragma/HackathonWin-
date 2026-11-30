@@ -1,7 +1,7 @@
 id: N-B28
 title: "Банк Б: аренду за этот месяц уже платили — повтор предупреждает, период следующий"
 category: normal
-stage: 8
+stage: 6
 source: "круг проверяющих 2 (30.11), А-51"
 tags: [bank_b, round2]
 setup: {bank: b}
