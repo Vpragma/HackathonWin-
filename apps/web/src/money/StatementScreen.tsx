@@ -12,10 +12,11 @@ import { BackToBank } from "../v4/BackToBank";
 import { t } from "../texts";
 import { EmptyNote } from "../v4/Art";
 import { kop, lastMonths } from "./num";
-import { chooseAccount, FixedNote } from "./FixedNote";
+import { chooseAccount, FixedNote, hidden } from "./FixedNote";
 import { Loaded, monthLabel, Panel, Segmented } from "./parts";
 import { readPreset, type Preset } from "./preset";
 import { useLoad } from "./useLoad";
+import "./statement-note.css";
 
 type Direction = "all" | "credit" | "debit";
 
@@ -41,6 +42,7 @@ function Statement({ preset }: { preset: Preset | null }) {
   const [direction, setDirection] = useState<Direction>(preset?.direction ?? "all");
   const [fileError, setFileError] = useState(false);
   const [busy, setBusy] = useState<"pdf" | "csv" | null>(null);
+  const [saved, setSaved] = useState("");
   const period = useMemo(() => (fixed ? { from: fixed.from, to: fixed.to } : lastMonths(months)), [fixed, months]);
   const account = overview.status === "ready" ? chooseAccount(overview.data.accounts, fixed?.account)?.account : undefined;
   const query = useMemo(
@@ -59,14 +61,25 @@ function Statement({ preset }: { preset: Preset | null }) {
     if (!account || !session) return;
     setBusy(format);
     setFileError(false);
+    setSaved("");
     try {
       const blob = await api.money.statementFile(session.access_token, account.id, query, format);
-      saveBlob(blob, `statement_${period.from.replaceAll("-", "")}_${period.to.replaceAll("-", "")}.${format}`);
+      const name = `statement_${period.from.replaceAll("-", "")}_${period.to.replaceAll("-", "")}.${format}`;
+      saveBlob(blob, name);
+      setSaved(name);
     } catch {
       setFileError(true);
     } finally {
       setBusy(null);
     }
+  }
+
+  /** «Вся выписка» снимает всё, что отбирал ответ помощника: и период, и направление, и слово (круг 2, находка 45). */
+  function showAll() {
+    setFixed(null);
+    setDirection("all");
+    setDraft("");
+    setWord("");
   }
 
   return (
@@ -126,7 +139,7 @@ function Statement({ preset }: { preset: Preset | null }) {
           />
         </form>
 
-        {fixed ? <FixedNote preset={fixed} names={report.state.status === "ready" ? (report.state.data?.transactions ?? []) : []} onAll={() => setFixed(null)} /> : null}
+        {fixed ? <FixedNote preset={fixed} names={report.state.status === "ready" ? (report.state.data?.transactions ?? []) : []} direction={direction} word={word} onAll={showAll} /> : null}
 
         <Loaded state={report.state} reload={report.reload}>
           {(st) => {
@@ -149,18 +162,18 @@ function Statement({ preset }: { preset: Preset | null }) {
                 ) : null}
                 <section className="flows" aria-label={t("money.statement.totals_label")}>
                   <button type="button" className="flow" aria-pressed={direction === "debit"} onClick={() => setDirection(direction === "debit" ? "all" : "debit")}>
-                    <span className="flow__amount num" data-testid="statement-debit">
-                      {formatMoney(st.turnover_debit, st.currency)}
+                    <span className="flow__amount num" data-testid="statement-debit" data-hidden={hidden("debit", direction) ? "true" : undefined}>
+                      {hidden("debit", direction) ? t("money.statement.not_shown") : formatMoney(st.turnover_debit, st.currency)}
                     </span>
                     <span className="flow__label">{t("money.statement.debit")}</span>
-                    <span className="flow__bar" data-kind="debit" style={{ width: `${Math.max(4, (debit / top) * 100)}%` }} aria-hidden="true" />
+                    {hidden("debit", direction) ? null : <span className="flow__bar" data-kind="debit" style={{ width: `${Math.max(4, (debit / top) * 100)}%` }} aria-hidden="true" />}
                   </button>
                   <button type="button" className="flow" aria-pressed={direction === "credit"} onClick={() => setDirection(direction === "credit" ? "all" : "credit")}>
-                    <span className="flow__amount num" data-testid="statement-credit">
-                      {formatMoney(st.turnover_credit, st.currency)}
+                    <span className="flow__amount num" data-testid="statement-credit" data-hidden={hidden("credit", direction) ? "true" : undefined}>
+                      {hidden("credit", direction) ? t("money.statement.not_shown") : formatMoney(st.turnover_credit, st.currency)}
                     </span>
                     <span className="flow__label">{t("money.statement.credit")}</span>
-                    <span className="flow__bar" data-kind="credit" style={{ width: `${Math.max(4, (credit / top) * 100)}%` }} aria-hidden="true" />
+                    {hidden("credit", direction) ? null : <span className="flow__bar" data-kind="credit" style={{ width: `${Math.max(4, (credit / top) * 100)}%` }} aria-hidden="true" />}
                   </button>
                 </section>
                 <section className="tile statement__ops" aria-labelledby="statement-title">
@@ -203,8 +216,8 @@ function Statement({ preset }: { preset: Preset | null }) {
                           {st.months.map((m) => (
                             <tr key={m.month}>
                               <th scope="row">{monthLabel(m.month)}</th>
-                              <td className="amount-col num">{formatMoney(m.credit)}</td>
-                              <td className="amount-col num">{formatMoney(m.debit)}</td>
+                              <td className="amount-col num">{hidden("credit", direction) ? "—" : formatMoney(m.credit)}</td>
+                              <td className="amount-col num">{hidden("debit", direction) ? "—" : formatMoney(m.debit)}</td>
                               <td className="amount-col num">{m.credit_count + m.debit_count}</td>
                             </tr>
                           ))}
@@ -241,6 +254,11 @@ function Statement({ preset }: { preset: Preset | null }) {
                   {fileError ? (
                     <span className="totals__error" role="alert">
                       {t("money.file_error")}
+                    </span>
+                  ) : null}
+                  {saved ? (
+                    <span className="file-saved" role="status">
+                      {t("money.file_saved", { name: saved })}
                     </span>
                   ) : null}
                 </div>
