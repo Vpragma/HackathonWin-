@@ -546,3 +546,13 @@
 .app4 .turn .read[data-bare] { padding-top: 6px; }
 .app4 .turn .read[data-bare] .read__table { margin-top: 0; }
 .app4 .turn .read[data-bare] .read__table tbody tr:first-child :is(th, td) { border-top: 0; }
+
+/* сотрудник банка: имя строкой, без таблетки; длина сообщения — тихой строкой под полем */
+.app4 .handoff__who { padding: 0; border-radius: 0; background: none; }
+.app4 .turn .turn__body > .handoff--past { padding: 14px 8px 0; border-top: 1px solid var(--p7-desk-rule); }
+.app4 .length-note { color: var(--p7-on2); font-size: var(--p7-13); line-height: 1.4; }
+.app4 .composer .length-note.notice { padding: 6px 8px 0; background: none; color: var(--p7-on); font-size: var(--p7-15); }
+.app4 .turn .rate__form { gap: 8px; margin-top: 4px; }
+.app4 .turn .rate__input { min-height: 44px; padding: 0 12px; border: 1px solid var(--p7-desk-rule); border-radius: 2px; background: var(--p7-field); color: var(--p7-on); font: 400 1rem/1.3 var(--font-sans); }
+.app4 .turn .rate__send { min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--p7-on); font: 500 var(--p7-15) / 1.2 var(--font-sans); text-decoration: underline; text-decoration-color: var(--p7-desk-rule); text-underline-offset: 4px; }
+.app4 .turn .rate__thanks { color: var(--p7-on2); font-size: var(--p7-13); }
