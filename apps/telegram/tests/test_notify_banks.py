@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -46,6 +47,19 @@ class Spy(httpx.ASGITransport):
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         self.seen.append(request)
         return await super().handle_async_request(request)
+
+
+class SlowTelegram(httpx.AsyncBaseTransport):
+    """Как настоящий длинный опрос: getUpdates отвечает не сразу."""
+
+    def __init__(self, tg: FakeTelegram) -> None:
+        self.tg = tg
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        await request.aread()
+        if request.url.path.endswith("getUpdates"):
+            await asyncio.sleep(0.05)
+        return self.tg.handler(request)
 
 
 @dataclass
@@ -292,6 +306,27 @@ def test_journal_of_the_service_has_no_names_and_sums(world: World, tmp_path: Pa
     for secret in ("Эволюшн", "ТехноИнструмент", "Савицк", "Стеклодекор", "2 400,00", "2400.00", "1 120,00",
                    "410,00", who["access_token"], str(CHAT)):  # fmt: skip
         assert secret not in journal, secret
+
+
+def test_it_works_by_itself(tmp_path: Path) -> None:
+    """Целиком, как в работе: опрос бота и следящая задача идут фоном, сообщение приходит само — и один раз."""
+    world = build(tmp_path)
+    install(world.agent, token=TOKEN, transport=SlowTelegram(world.tg), notify=True)
+    world.state.notifier.poll_s = 0.1
+
+    def arrived() -> list[str]:
+        return [m["text"] for m in world.tg.sent if "ждёт подписи с " in m["text"]]
+
+    with TestClient(world.agent) as client:
+        who = world.login()
+        head = {"Authorization": f"Bearer {who['access_token']}"}
+        world.tg.say(CHAT, f"/start {client.post('/v1/channels/telegram/link', headers=head).json()['code']}")
+        deadline = time.monotonic() + 30
+        while not arrived() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert len(arrived()) == 1
+        time.sleep(0.6)  # ещё несколько обходов
+        assert len(arrived()) == 1 and [m["chat_id"] for m in world.tg.sent] == [CHAT, CHAT]
 
 
 def test_second_bank(world: World) -> None:
