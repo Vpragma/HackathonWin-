@@ -7,8 +7,8 @@ import { savedGuest } from "../session/guest";
 import { useSite } from "../site/useSite";
 import type { LoginOptions } from "../api/bank";
 import { t } from "../texts";
-import { config } from "../config";
 import { AssistantMark } from "../v4/Brand";
+import { assistantName, useFace } from "../v4/face";
 import "../site/site.css";
 
 /**
@@ -32,10 +32,27 @@ export function loginErrorText(err: unknown): string {
 
 type Way = "guest" | "client" | null;
 
+/** Готовые клиенты — строками с делом: в выпадающем списке на телефоне дело обрезалось бы. */
+function ClientPick({ clients, value, onPick }: { clients: LoginOptions["clients"]; value: string; onPick: (login: string) => void }) {
+  return (
+    <fieldset className="login__pick">
+      <legend>{t("login.client_label")}</legend>
+      {clients.map((c) => (
+        <label key={c.login} className="login__client" data-on={c.login === value ? "true" : undefined}>
+          <input type="radio" name="client" className="visually-hidden" checked={c.login === value} onChange={() => onPick(c.login)} />
+          <span className="login__client-name">{c.name}</span>
+          {c.about ? <span className="login__client-about">{c.about}</span> : null}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 /** Вход. Дома — одной кнопкой, без пароля; на сайте по ссылке — гость, готовый клиент и сотрудник (docs/21, 1.1). */
 export function LoginScreen() {
   const { api, loginDemo, loginGuest, resumeGuest, loginPassword, endReason } = useSession();
   const site = useSite();
+  const face = useFace();
   const [busy, setBusy] = useState<DemoProfile | "guest" | "resume" | "password" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [bank, setBank] = useState<BankId>(currentBank);
@@ -107,7 +124,7 @@ export function LoginScreen() {
       <div className="login__box">
         <p className="login__brand">
           <AssistantMark size={44} />
-          <span className="login__product">{config.productName}</span>
+          <span className="login__product">{assistantName(face.id)}</span>
         </p>
         <h1 className="login__title">{t("login.title")}</h1>
         <p className="login__subtitle">{t("login.subtitle", { bank_name: bankName(bank) })}</p>
@@ -141,6 +158,8 @@ export function LoginScreen() {
 
         {site.public ? (
           <section className="login__ways" aria-label={t("login.ways_title")}>
+            {way === "client" ? null : (
+              <>
             {guest ? (
               <button type="button" className="button button--primary button--wide" aria-busy={busy === "resume"} disabled={busy !== null} onClick={() => run("resume", () => resumeGuest(bank))}>
                 {t("login.guest_resume", { name: guest.client.short_name || guest.client.name })}
@@ -156,20 +175,13 @@ export function LoginScreen() {
               {t(guest ? "login.guest_new" : "login.guest_button")}
             </button>
             <p className="login__hint">{t("login.guest_hint")}</p>
+              </>
+            )}
 
             {options?.password ? (
               way === "client" ? (
                 <form className="login__form" onSubmit={submitPassword}>
-                  <label className="login__field">
-                    <span>{t("login.client_label")}</span>
-                    <select value={login} onChange={(e) => setLogin(e.target.value)}>
-                      {options.clients.map((c) => (
-                        <option key={c.login} value={c.login}>
-                          {c.about ? `${c.name} — ${c.about}` : c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <ClientPick clients={options.clients} value={login} onPick={setLogin} />
                   <label className="login__field">
                     <span>{t("login.password_label")}</span>
                     <input type="password" autoComplete="current-password" maxLength={200} value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
@@ -184,7 +196,11 @@ export function LoginScreen() {
                 </button>
               )
             ) : null}
-            {site.staff ? (
+            {way === "client" ? (
+              <button type="button" className="login__staff" onClick={() => setWay(null)}>
+                {t("login.other_way")}
+              </button>
+            ) : site.staff ? (
               <a className="login__staff" href="/admin">
                 {t("login.staff_button")}
               </a>
@@ -203,19 +219,19 @@ export function LoginScreen() {
             </div>
             {(options?.clients ?? []).length > 2 ? (
               <div className="login__option">
-                <label className="login__field">
-                  <span>{t("login.demo_other_label")}</span>
-                  <select value={login === "main" ? "" : login} disabled={busy !== null} onChange={(e) => e.target.value && void enter(e.target.value)}>
-                    <option value="">{t("login.demo_other_pick")}</option>
-                    {(options?.clients ?? [])
-                      .filter((c) => c.login !== "main")
-                      .map((c) => (
-                        <option key={c.login} value={c.login}>
-                          {c.about ? `${c.name} — ${c.about}` : c.name}
-                        </option>
-                      ))}
-                  </select>
-                </label>
+                <p className="login__hint">{t("login.demo_other_label")}</p>
+                <ul className="login__others">
+                  {(options?.clients ?? [])
+                    .filter((c) => c.login !== "main")
+                    .map((c) => (
+                      <li key={c.login}>
+                        <button type="button" className="login__client" disabled={busy !== null} aria-busy={busy === c.login} onClick={() => enter(c.login)}>
+                          <span className="login__client-name">{c.name}</span>
+                          {c.about ? <span className="login__client-about">{c.about}</span> : null}
+                        </button>
+                      </li>
+                    ))}
+                </ul>
               </div>
             ) : (
               <div className="login__option">
