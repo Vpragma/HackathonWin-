@@ -12,11 +12,13 @@
 from __future__ import annotations
 
 import dataclasses
+from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from apps.mockbank import requisites as rq
 from apps.mockbank.core import DATA_KINDS, RUNTIME_KINDS, BankCore
-from apps.mockbank.seed import Client
+from apps.mockbank.seed import Client, SeedData
 
 PROFILE = "stand"
 SIGNED_STATUSES = frozenset({"SIGNED", "ACCEPTED", "EXECUTED"})
@@ -30,45 +32,74 @@ def is_stand(client: Client) -> bool:
     return client.profile.startswith(PROFILE)
 
 
-def owned(core: BankCore, client_ids: set[str]) -> list[tuple[str, Any]]:
+def owned(data: SeedData, client_ids: set[str]) -> list[tuple[str, Any]]:
     """Всё, что принадлежит этим клиентам: объекты с номером клиента и строки выписки по его счетам."""
-    accounts = {a.id for a in core.data.accounts if a.client_id in client_ids}
+    accounts = {a.id for a in data.accounts if a.client_id in client_ids}
     return [
         (kind, o)
         for kind in DATA_KINDS
-        for o in getattr(core.data, kind)
+        for o in getattr(data, kind)
         if kind != "clients"
         and (getattr(o, "client_id", None) in client_ids
              or (getattr(o, "client_id", None) is None and getattr(o, "account_id", None) in accounts))
     ]  # fmt: skip
 
 
-def _remap(value: Any, mapping: dict[str, str]) -> Any:
-    """Копия значения с новыми номерами. Неизменяемое (суммы, даты, слова) — общее с оригиналом: так легче памяти."""
-    if isinstance(value, str):
-        return mapping.get(value, value)
+def _key(value: Any) -> Any:
+    """Ключ неизменяемого значения: 1.0 и 1.00 равны, но это разные суммы на экране."""
+    return (value, value.as_tuple().exponent) if isinstance(value, Decimal) else (type(value), value)
+
+
+def _pool(value: Any, pool: dict[Any, Any]) -> dict[Any, Any]:
+    """Неизменяемые значения, которые уже есть в памяти банка: копия клиента берёт их, а не держит свои."""
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return dataclasses.replace(
-            value, **{f.name: _remap(getattr(value, f.name), mapping) for f in dataclasses.fields(value) if f.init}
-        )
+        for f in dataclasses.fields(value):
+            _pool(getattr(value, f.name), pool)
+    elif isinstance(value, list):
+        for v in value:
+            _pool(v, pool)
+    elif isinstance(value, dict):
+        for v in value.values():
+            _pool(v, pool)
+    elif isinstance(value, str | Decimal | date):
+        pool.setdefault(_key(value), value)
+    return pool
+
+
+def _remap(value: Any, mapping: dict[str, str], pool: dict[Any, Any]) -> Any:
+    """Копия значения с новыми номерами. Неизменяемое (суммы, даты, слова) — общее с тем, что уже в памяти."""
+    if isinstance(value, str) and value in mapping:
+        return mapping[value]
+    if isinstance(value, str | Decimal | date):
+        return pool.get(_key(value), value)
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        new = {f.name: _remap(getattr(value, f.name), mapping, pool) for f in dataclasses.fields(value) if f.init}
+        return dataclasses.replace(value, **new)
     if isinstance(value, list):
-        return [_remap(v, mapping) for v in value]
+        return [_remap(v, mapping, pool) for v in value]
     if isinstance(value, dict):
-        return {k: _remap(v, mapping) for k, v in value.items()}
+        return {k: _remap(v, mapping, pool) for k, v in value.items()}
     return value
 
 
-def copy_main(core: BankCore, *, profile: str, tail: str, display: str, full: str, unp_seed: int, iban: int) -> Client:
+def copy_main(core: BankCore, *, profile: str, tail: str, display: str, full: str, unp_seed: int, iban: int,
+              source: SeedData | None = None) -> Client:  # fmt: skip
     """Новый учебный клиент — копия главного: свои счета с новыми номерами, получатели, документы, операции.
 
+    Копия снимается с исходных данных дня сброса (`source` — уже построенные `core.initial()`), а не с нынешних: что
+    главный клиент делал после — документы, подписи, операции, остаток, новые получатели, — новому клиенту не видно.
     Ссылки на счета главного клиента («себе на карту») становятся ссылками на свои. Уже есть — возвращается он же.
     """
     with core.lock:
         existing = next((c for c in core.data.clients if c.profile == profile), None)
         if existing is not None:
             return existing
-        main = core.client_by_profile("main")
-        objs = owned(core, {main.id})
+        if source is None or (source.today, source.seed, source.overlays) != (
+            core.data.today, core.data.seed, core.data.overlays
+        ):  # пока строили, банк сбросили: исходные данные теперь другие
+            source = core.initial()
+        main = next(c for c in source.clients if c.profile == "main")
+        objs = owned(source, {main.id})
         # УНП главного клиента — в его личной карте и в плательщике документов: у копии он свой. Иначе «личная карта не
         # найдена»: «скинь мне денег» → «100» → «ничего не нашёл» (круг живых проверяющих, снимок 7)
         unp = rq.next_unp(f"{unp_seed:08d}")
@@ -80,14 +111,15 @@ def copy_main(core: BankCore, *, profile: str, tail: str, display: str, full: st
             if kind == "accounts":
                 # свой номер счёта: иначе перевод «себе» зачислился бы на счёт главного клиента
                 mapping[o.iban] = rq.make_iban(o.iban[4:8], o.iban[8:12], f"{iban + len(mapping):016d}")
-        client = _remap(main, mapping)
+        pool = _pool([o for _, o in owned(core.data, {main.id})], {})
+        client = _remap(main, mapping, pool)
         client.profile = profile
         client.display_name = display
         client.full_name = full
         client.unp = unp
         core.add("clients", client)
         for kind, o in objs:
-            core.add(kind, _remap(o, mapping))
+            core.add(kind, _remap(o, mapping, pool))
         core.flush()
         return client
 
@@ -135,7 +167,7 @@ def remove_clients(core: BankCore, ids: set[str]) -> int:
     with core.lock:
         if not ids:
             return 0
-        rows = owned(core, ids)
+        rows = owned(core.data, ids)
         rows += [(k, o) for k in RUNTIME_KINDS for o in core.rt[k] if getattr(o, "client_id", None) in ids]
         rows += [("clients", c) for c in core.data.clients if c.id in ids]
         core.remove_many(rows)
