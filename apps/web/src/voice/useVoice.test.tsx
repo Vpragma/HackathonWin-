@@ -107,7 +107,7 @@ describe("голосовой ввод: слова встают в поле, от
     expect(line()).toHaveTextContent(t("voice.starting"));
     expect(line()).toHaveTextContent(t("voice.starting_note"));
     expect(aloud()).toContain(t("voice.live.starting"));
-    expect(stopButton()).toBeInTheDocument();
+    expect(stopButton()).toHaveAttribute("title", t("voice.stop_hint"));
 
     act(() => speech().allow());
     expect(line()).toHaveTextContent(t("voice.listening"));

@@ -83,6 +83,9 @@ async function typeAndSend(page: Page, text: string) {
   await page.locator("article.turn[data-phase='done']").last().waitFor();
 }
 
+/** Как голос работает, от темы не зависит: в светлой — только вид (место кнопок, подсказка, читаемость). */
+const anyTheme = (info: TestInfo) => test.skip(info.project.name.endsWith("light"), "от темы не зависит");
+
 /** Экран цел: нет прокрутки вбок, поле и меню на месте, ошибок в странице нет. */
 async function intact(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
@@ -92,6 +95,7 @@ async function intact(page: Page) {
 }
 
 test("слова появляются в поле по ходу речи, дописываются к набранному и сами не отправляются", async ({ page }, info) => {
+  anyTheme(info);
   const watched = await enter(page, info);
   await field(page).fill("Заплати");
   await listen(page);
@@ -122,6 +126,7 @@ test("слова появляются в поле по ходу речи, доп
 });
 
 test("остановить: кнопкой в поле, кнопкой «Остановить» и клавишей Esc; сказанное остаётся", async ({ page }, info) => {
+  anyTheme(info);
   await enter(page, info, { tail: 150 });
   for (const [n, how] of [
     [1, () => stop(page).click()],
@@ -141,6 +146,7 @@ test("остановить: кнопкой в поле, кнопкой «Ост�
 });
 
 test("состояния видны и озвучены: включаю, слушаю, остановлено; подпись про браузер — у кнопки и в строке", async ({ page }, info) => {
+  anyTheme(info);
   await enter(page, info, { ask: true });
   await expect(line(page)).toHaveCount(0);
   await expect(mic(page)).toHaveAttribute("title", "Сказать голосом. Речь распознаёт ваш браузер. В настоящем банке — свой сервис распознавания");
@@ -160,6 +166,7 @@ test("состояния видны и озвучены: включаю, слу�
 });
 
 test("с клавиатуры: до микрофона доходит Tab, Enter начинает, Esc останавливает, фокус не теряется", async ({ page }, info) => {
+  anyTheme(info);
   await enter(page, info);
   await field(page).focus();
   await page.keyboard.press("Tab");
@@ -182,6 +189,7 @@ test("с клавиатуры: до микрофона доходит Tab, Enter
 });
 
 test("отправил — запись остановлена; в журнале запроса «ввод голосом», у набранной реплики пометки нет", async ({ page }, info) => {
+  anyTheme(info);
   await enter(page, info);
   await typeAndSend(page, "Сколько у меня денег?");
   await page.getByRole("button", { name: "Журнал запроса" }).last().click();
@@ -204,6 +212,7 @@ test("отправил — запись остановлена; в журнал�
 });
 
 test("начал писать, ушёл на другой экран, свернул вкладку — запись остановлена, слова целы", async ({ page }, info) => {
+  anyTheme(info);
   await enter(page, info);
   await listen(page);
   await hear(page, "заплати ковалёву");
@@ -250,6 +259,7 @@ const PROBLEMS: [error: string, text: string][] = [
 ];
 
 test("отказ в доступе, нет микрофона, нет сети, служба закрыта, тишина: честная строка, экран цел, писать можно", async ({ page }, info) => {
+  anyTheme(info);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -276,6 +286,7 @@ test("отказ в доступе, нет микрофона, нет сети, 
 });
 
 test("браузер не умеет: кнопки нет, экран как раньше; честная строка — в «Как это работает»", async ({ page }, info) => {
+  anyTheme(info);
   await enter(page, info, { none: true });
   await expect(mic(page)).toHaveCount(0);
   await expect(line(page)).toHaveCount(0);
@@ -343,6 +354,7 @@ test("подсказка в пустом поле — одной строкой 
 });
 
 test("меньше движения: кольцо и точка не двигаются, состояние видно и так", async ({ page }, info) => {
+  anyTheme(info);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await enter(page, info);
   await listen(page);
@@ -358,6 +370,7 @@ test("меньше движения: кольцо и точка не двига�
 });
 
 test("звук никуда не уходит: страница микрофон сама не открывает, чужих адресов не зовёт, её политика ничего не ломает", async ({ page }, info) => {
+  anyTheme(info);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));

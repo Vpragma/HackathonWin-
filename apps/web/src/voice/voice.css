@@ -155,6 +155,17 @@
   visibility: hidden;
 }
 
+/* окно «телефон» (код подписи) строку голоса не закрывает: свёрнутое ждёт, раскрытое стоит выше */
+.app4:has(.composer > .voice-line) > .phone:not([data-open="true"]) {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .app4:has(.composer > .voice-line) > .phone[data-open="true"] {
+    bottom: 176px;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .voice-button[data-state="listening"]::after {
     animation: voice-ring 1.6s var(--ease-standard) infinite;

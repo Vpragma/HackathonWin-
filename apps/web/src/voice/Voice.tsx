@@ -36,7 +36,7 @@ export function VoiceButton({ voice, disabled }: { voice: Voice; disabled?: bool
       }}
       disabled={disabled}
       aria-label={label}
-      title={voice.on ? label : `${label}. ${t("voice.note")}`}
+      title={voice.on ? t("voice.stop_hint") : `${label}. ${t("voice.note")}`}
     >
       <VoiceIcon on={voice.on} />
     </button>
