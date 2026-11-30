@@ -1974,7 +1974,7 @@ def create(name: str, api: Description, root: Path) -> tuple[Plan, list[str]]:
                        "SPEC": files["spec"].rsplit("/", 1)[-1], "TEST": files["test"]}.items():  # fmt: skip
         test = test.replace(f"@@{key}@@", value)
     spec = json.dumps(api.raw, ensure_ascii=False, indent=1) + "\n"
-    for rel, text in ((files["adapter"], code), (files["test"], test), (files["spec"], spec)):
+    for rel, text in ((files["adapter"], code), (files["test"], pretty(test)), (files["spec"], spec)):
         (root / rel).write_text(text, encoding="utf-8", newline="\n")
     return plan, list(files.values())
 
@@ -2158,7 +2158,7 @@ def demo() -> bool:
         res = hw.run_capture([sys.executable, "-m", "pytest", "--no-header", f"{TEST_DIR}/{live.name}"], cwd=root,
                              env=env, timeout=900)  # fmt: skip
         if res.code == 0:
-            print(f"[ OK ] договорный набор на настоящем банке Б: {hw.tail(res.output, 1).strip()}")
+            print(f"[ OK ] договорный набор на настоящем банке Б: {res.output.strip().splitlines()[-1]}")
         else:
             ok = False
             print("[FAIL] договорный набор на настоящем банке Б")
