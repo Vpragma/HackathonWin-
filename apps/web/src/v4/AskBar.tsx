@@ -1,8 +1,10 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { AttachButton, AttachmentChip, useAttachment } from "../chat/Attachment";
 import { Icon } from "../components/Icon";
 import { useShell } from "../shell/ShellContext";
 import { t } from "../texts";
+import { useVoice } from "../voice/useVoice";
+import { VoiceButton, VoiceLine } from "../voice/Voice";
 
 /**
  * Поле «Напишите, что нужно» на каждом экране банка (12.15: «Платежи» и «Аналитика» обходились без помощника): то же поле,
@@ -13,20 +15,23 @@ export function AskBar() {
   const [text, setText] = useState("");
   const attach = useAttachment();
   const id = useId();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const voice = useVoice({ field, text, setText, blocked: busy });
 
   function submit(e: FormEvent) {
     e.preventDefault();
     const value = text.trim();
     const file = attach.file ?? undefined;
     if ((!value && !file) || busy) return;
+    const dictated = voice.finish();
     setText("");
     attach.clear();
     if (file) {
-      void send(value, undefined, file);
+      void send(value, undefined, file, dictated);
       openChat();
       return;
     }
-    ask(value);
+    ask(value, dictated);
   }
 
   return (
@@ -37,11 +42,30 @@ export function AskBar() {
             {t("actions.ask_assistant")}
           </label>
           <AttachButton onPick={attach.offer} disabled={busy} />
-          <input id={id} className="composer__input" value={text} maxLength={4000} placeholder={t("v4.ask_short")} onChange={(e) => setText(e.target.value)} autoComplete="off" />
+          {/* несколько строк, как в разговоре: надиктованное видно целиком, до последнего слова */}
+          <textarea
+            id={id}
+            ref={field}
+            className="composer__input"
+            rows={1}
+            value={text}
+            maxLength={4000}
+            placeholder={t("v4.ask_short")}
+            onChange={(e) => voice.typed(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
+            autoComplete="off"
+          />
+          <VoiceButton voice={voice} disabled={busy} />
           <button type="submit" className="composer__send" disabled={(!text.trim() && !attach.file) || busy} aria-label={t("chat.send")} title={t("chat.send")}>
             <Icon name="arrow-up" size={20} />
           </button>
         </div>
+        <VoiceLine voice={voice} />
         {attach.file ? <AttachmentChip file={attach.file} preview={attach.preview} onRemove={attach.clear} /> : null}
         {attach.problem ? (
           <p className="notice notice--warn" role="alert">

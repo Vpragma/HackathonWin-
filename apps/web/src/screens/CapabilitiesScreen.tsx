@@ -4,6 +4,7 @@ import { useLoad } from "../money/useLoad";
 import { useShell } from "../shell/ShellContext";
 import { hasText, t } from "../texts";
 import { Art } from "../v4/Art";
+import { VoiceHowItWorks } from "../voice/Voice";
 
 /** Операции по разделам каталога, в порядке номеров. */
 export function bySection(operations: CapabilityOperation[]): { section: string; rows: CapabilityOperation[] }[] {
@@ -120,6 +121,8 @@ export function CapabilitiesScreen() {
                     </div>
                   </dl>
                 </Panel>
+
+                <VoiceHowItWorks />
 
                 {bySection(data.operations).map(({ section, rows }, index) => (
                   <Panel key={section} id={`caps-section-${index}`} title={section} sub={t("capabilities.section_count", { count: String(rows.length) })}>

@@ -119,10 +119,10 @@ export function Shell() {
     if (!onAssistant) navigate("/");
   }, [onAssistant, navigate]);
   const ask = useCallback(
-    (text: string) => {
+    (text: string, voice?: boolean) => {
       const message = text.trim();
       if (!message) return;
-      void send(message);
+      void send(message, undefined, undefined, voice);
       openChat();
     },
     [send, openChat],

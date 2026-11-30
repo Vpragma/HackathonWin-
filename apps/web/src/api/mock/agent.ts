@@ -369,7 +369,7 @@ function streamFrom(events: SseEvent[], delayMs: number): ReadableStream<Uint8Ar
 }
 
 /** Журнал запроса заглушки — по тем же событиям, что пишет ядро (обезличенно, метками). */
-function journalOf(userMessage: string, r: AgentResponse | null, traceId: string): JournalEvent[] {
+function journalOf(userMessage: string, r: AgentResponse | null, traceId: string, voice = false): JournalEvent[] {
   const ev = (n: number, actor: JournalEvent["actor"], event: JournalEvent["event"], extra: Partial<JournalEvent> = {}): JournalEvent => ({
     event_id: `${traceId}_${String(n).padStart(3, "0")}`,
     ts: r?.created_at ?? new Date().toISOString(),
@@ -382,7 +382,8 @@ function journalOf(userMessage: string, r: AgentResponse | null, traceId: string
     status: "ok",
     ...extra,
   });
-  const out: JournalEvent[] = [ev(1, "user", "user_message", { result_brief: userMessage.length > 60 ? `${userMessage.slice(0, 60)}…` : userMessage })];
+  const said = userMessage.length > 60 ? `${userMessage.slice(0, 60)}…` : userMessage;
+  const out: JournalEvent[] = [ev(1, "user", "user_message", voice ? { input: { voice }, result_brief: tAgent("voice.journal") } : { result_brief: said })];
   let n = 2;
   if (r?.plan?.length) out.push(ev(n++, "agent", "plan", { result_brief: r.plan.map((p) => p.title).join(" → ") }));
   for (const s of r?.steps ?? []) {
@@ -397,6 +398,7 @@ function journalOf(userMessage: string, r: AgentResponse | null, traceId: string
 export function createMockAgentApi(state: MockBankState): AgentApi {
   let sessionSeq = 0;
   let attachSeq = 0;
+  const voiced = new Set<string>(); // какие реплики надиктованы
   const files = new Map<string, { profile: string; blob: Blob; name: string }>();
   return {
     async uploadAttachment(token, file, sessionId) {
@@ -426,6 +428,7 @@ export function createMockAgentApi(state: MockBankState): AgentApi {
         ? refusal(head, "out_of_scope", t("chat.attach.mock_note", { name: attached.name }))
         : scenarioFor(state, profile, req.message ?? "", head);
       const record = { turn, trace_id: traceId, user_message: req.message ?? "", option_id: req.option_id ?? null, created_at: state.iso() };
+      if (req.voice) voiced.add(traceId);
       state.saveTurn(profile, record, null);
       state.sessions.set(sessionId, { profile, traces: [...(state.sessions.get(sessionId)?.traces ?? []), traceId] });
 
@@ -630,7 +633,7 @@ export function createMockAgentApi(state: MockBankState): AgentApi {
       const profile = state.profileOf(token, ["access"]);
       const t = state.turns.get(traceId);
       if (!t || t.profile !== profile) throw notFound();
-      return journalOf(t.record.user_message, t.record.response ?? null, traceId);
+      return journalOf(t.record.user_message, t.record.response ?? null, traceId, voiced.has(traceId));
     },
 
     async getLlm(token, traceId) {

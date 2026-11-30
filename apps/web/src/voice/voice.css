@@ -1,0 +1,190 @@
+/*
+ * Голосовой ввод (15.6): кнопка в поле, строка состояния у поля, «Как это работает». Цвета — только токены, обе темы.
+ * Правила вне слоёв, как в v6.css.
+ */
+
+/* ---------- Кнопка: тот же кружок, что скрепка; слушает — залита, вокруг расходится кольцо ---------- */
+
+.composer__attach.voice-button {
+  position: relative;
+  cursor: pointer;
+}
+
+.composer__attach.voice-button:disabled {
+  cursor: default;
+}
+
+.composer__attach.voice-button[data-state],
+.composer__attach.voice-button[data-state]:hover:not(:disabled) {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+}
+
+.voice-button[data-state="listening"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--color-accent);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+/* ---------- Строка у поля ---------- */
+
+.voice-line {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 var(--space-3);
+  min-height: 44px;
+  padding: 6px var(--space-4);
+  border-radius: 18px;
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+
+.voice-line[data-state="listening"],
+.voice-line[data-state="starting"] {
+  padding-right: var(--space-1);
+}
+
+/* причина, почему голоса нет: спокойная строка, а не тревога */
+.voice-line:not([data-state="listening"], [data-state="starting"], [data-state="recognized"]) {
+  background: var(--color-surface-raised);
+}
+
+.voice-line > .icon {
+  color: var(--color-accent-text);
+}
+
+/* строка над полем, поле и кнопка — на прежнем месте: палец и мышь не промахиваются */
+.assistant__composer .voice-line,
+.askbar .voice-line {
+  order: -1;
+}
+
+.voice-line__dot {
+  position: relative;
+  justify-self: center;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--color-accent);
+}
+
+.voice-line[data-state="starting"] .voice-line__dot {
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--color-accent);
+}
+
+.voice-line__text {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.voice-line__note {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.voice-line[data-state="listening"] .voice-line__state,
+.voice-line[data-state="starting"] .voice-line__state {
+  font-weight: 500;
+}
+
+.voice-line__stop {
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .voice-button[data-state="listening"]::after {
+    animation: voice-ring 1.6s var(--ease-out) infinite;
+  }
+
+  .voice-line[data-state="listening"] .voice-line__dot {
+    animation: voice-dot 1.6s var(--ease-standard) infinite;
+  }
+
+  .voice-line {
+    animation: voice-in 160ms var(--ease-out);
+  }
+}
+
+@keyframes voice-ring {
+  from {
+    opacity: 0.9;
+    transform: scale(0.9);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(1.3);
+  }
+}
+
+@keyframes voice-dot {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+
+@keyframes voice-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* ---------- Телефон: в поле четыре кнопки, слова подсказки помещаются ---------- */
+
+@media (max-width: 480px) {
+  .composer__box:has(.voice-button) {
+    gap: 0;
+  }
+
+  .composer__box:has(.voice-button) > .composer__attach,
+  .composer__box:has(.voice-button) > .composer__send {
+    width: 40px;
+  }
+
+  .composer__box:has(.voice-button) > .composer__send {
+    height: 40px;
+  }
+
+  .voice-line {
+    gap: 0 var(--space-2);
+    padding-left: var(--space-3);
+  }
+}
+
+/* ---------- «Как это работает» ---------- */
+
+.voice-how {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.voice-how li {
+  position: relative;
+  padding-left: var(--space-5);
+  text-wrap: pretty;
+}
+
+.voice-how li::before {
+  content: "";
+  position: absolute;
+  top: 0.62em;
+  left: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-accent);
+}
