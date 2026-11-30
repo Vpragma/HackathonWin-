@@ -1180,3 +1180,20 @@ a.bb-order:hover .bb-order__name {
     font-size: 2.375rem;
   }
 }
+
+/* ---------- Самый узкий телефон (320) ---------- */
+
+@container bb (max-width: 330px) {
+  .bb .segmented .segmented__item {
+    padding-inline: var(--space-2);
+    font-size: var(--text-sm);
+  }
+
+  .bb-table {
+    font-size: var(--text-sm);
+  }
+
+  .bb-table .bb-table__sum {
+    padding-left: var(--space-2);
+  }
+}

@@ -89,6 +89,20 @@ test("второй банк: каждая надпись на каждой ст�
   expect(found, found.join("\n")).toEqual([]);
 });
 
+test("второй банк на самом узком телефоне (320): страницы не шире экрана", async ({ page, baseURL }, info) => {
+  test.skip(!isMobile(info), "ширина телефона");
+  await page.setViewportSize({ width: 320, height: 640 });
+  await enter(page, baseURL!, info);
+  const found: string[] = [];
+  for (const p of PAGES) {
+    await go(page, p.url);
+    await expect(page.getByRole("heading", { level: 1, name: p.title, exact: true })).toBeVisible();
+    for (const x of await eachWindow(page, clipped)) found.push(`${p.name}: ${x}`);
+  }
+  expect(found, found.join("
+")).toEqual([]);
+});
+
 test("второй банк: разделы — из его возможностей, под своими именами", async ({ page, baseURL }, info) => {
   await enter(page, baseURL!, info);
   if (isMobile(info)) {
