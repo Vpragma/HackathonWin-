@@ -10,9 +10,10 @@ import type { OverviewState } from "../screens/useBankOverview";
 export interface ShellValue {
   turns: ChatTurn[];
   busy: boolean;
-  send(text: string, optionId?: string, file?: File): Promise<void> | void;
+  /** voice — реплику надиктовали: пометка для журнала. */
+  send(text: string, optionId?: string, file?: File, voice?: boolean): Promise<void> | void;
   /** Спросить из любого раздела: реплика уходит, открывается разговор с помощником. */
-  ask(text: string): void;
+  ask(text: string, voice?: boolean): void;
   /** Открыть разговор с начатой фразой в поле ввода: человек допишет и отправит сам. */
   draft(text: string): void;
   /** Открыть разговор поверх страницы (в разделе «Помощник» он и так открыт). */

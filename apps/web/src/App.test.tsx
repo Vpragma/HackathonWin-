@@ -50,7 +50,7 @@ describe("вход и главный экран", () => {
     expect(within(hero).getByLabelText(`${t("v2.available")}: 3 870,40 BYN`)).toBeInTheDocument();
     expect(screen.getByText(docTitle({ type: "payment_order", number: "57" }))).toBeInTheDocument();
     // помощник на главном — поле «Спросить» (сам разговор — на экране помощника)
-    expect(screen.getAllByLabelText(t("actions.ask_assistant")).some((el) => el.tagName === "INPUT")).toBe(true);
+    expect(screen.getAllByLabelText(t("actions.ask_assistant")).some((el) => ["INPUT", "TEXTAREA"].includes(el.tagName))).toBe(true);
   });
 
   it("второй ИП видит только свои данные", async () => {

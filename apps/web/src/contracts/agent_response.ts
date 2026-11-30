@@ -392,6 +392,10 @@ export type OptionId = string | null;
  * Диалог. Нет — сервис заведёт новый
  */
 export type SessionId1 = string | null;
+/**
+ * Надиктовано: речь распознал браузер, звука здесь нет. Пометка для журнала, на ответ не влияет
+ */
+export type Voice = boolean;
 export type Fingerprint1 = string;
 /**
  * Нужен для документов с confirmation=code
@@ -878,6 +882,7 @@ export interface ChatRequest {
   message?: Message;
   option_id?: OptionId;
   session_id?: SessionId1;
+  voice?: Voice;
 }
 /**
  * POST /v1/confirm/{document_id}/code — человек нажал «Подписать».
