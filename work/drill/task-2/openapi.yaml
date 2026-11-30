@@ -1,0 +1,369 @@
+openapi: 3.0.3
+info:
+  title: Банк Птичь — API для бизнес-клиентов
+  version: "3.2"
+  description: >
+    Описание обмена для партнёров. Все суммы — целые числа в копейках. Время — с часовым поясом (RFC 3339).
+    Списки — постранично, страницы считаются с единицы. Ошибки — application/problem+json. Все данные вымышлены.
+servers:
+  - url: http://127.0.0.1:8340/api/business/v3
+security:
+  - ClientToken: []
+paths:
+  /self:
+    get:
+      operationId: whoAmI
+      summary: Кому принадлежит пропуск
+      responses:
+        "200":
+          description: Клиент банка
+          content: {application/json: {schema: {$ref: "#/components/schemas/Self"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+  /wallets:
+    get:
+      operationId: listWallets
+      summary: Счета клиента
+      parameters:
+        - {$ref: "#/components/parameters/pageNo"}
+        - {$ref: "#/components/parameters/pageSize"}
+      responses:
+        "200":
+          description: Страница счетов
+          content: {application/json: {schema: {$ref: "#/components/schemas/WalletPage"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+  /wallets/{walletId}/funds:
+    get:
+      operationId: walletFunds
+      summary: Остаток на счёте
+      parameters:
+        - {$ref: "#/components/parameters/walletId"}
+      responses:
+        "200":
+          description: Остаток на момент ответа
+          content: {application/json: {schema: {$ref: "#/components/schemas/Funds"}}}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /wallets/{walletId}/journal:
+    get:
+      operationId: walletJournal
+      summary: Операции по счёту, новые сверху
+      parameters:
+        - {$ref: "#/components/parameters/walletId"}
+        - {name: fromMoment, in: query, description: Начиная с этого времени, schema: {type: string, format: date-time}}
+        - {name: tillMoment, in: query, description: До этого времени, не включая его, schema: {type: string, format: date-time}}
+        - {name: side, in: query, schema: {$ref: "#/components/schemas/Side"}}
+        - {name: partnerId, in: query, schema: {type: string}}
+        - {name: find, in: query, description: Слово из назначения или названия получателя, schema: {type: string}}
+        - {$ref: "#/components/parameters/pageNo"}
+        - {$ref: "#/components/parameters/pageSize"}
+      responses:
+        "200":
+          description: Страница операций
+          content: {application/json: {schema: {$ref: "#/components/schemas/JournalPage"}}}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/BadRequest"}
+  /wallets/{walletId}/extract:
+    get:
+      operationId: walletExtract
+      summary: Выписка за период — остатки на начало и конец и обороты
+      parameters:
+        - {$ref: "#/components/parameters/walletId"}
+        - {name: sinceMoment, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: tillMoment, in: query, required: true, schema: {type: string, format: date-time}}
+      responses:
+        "200":
+          description: Выписка
+          content: {application/json: {schema: {$ref: "#/components/schemas/Extract"}}}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/BadRequest"}
+  /partners:
+    get:
+      operationId: listPartners
+      summary: Получатели из справочника клиента
+      parameters:
+        - {name: find, in: query, description: Часть названия или УНП, schema: {type: string}}
+        - {$ref: "#/components/parameters/pageNo"}
+        - {$ref: "#/components/parameters/pageSize"}
+      responses:
+        "200":
+          description: Страница получателей
+          content: {application/json: {schema: {$ref: "#/components/schemas/PartnerPage"}}}
+  /payment-orders:
+    get:
+      operationId: listOrders
+      summary: Платёжные поручения, новые сверху
+      parameters:
+        - {name: stage, in: query, schema: {$ref: "#/components/schemas/Stage"}}
+        - {name: orderNo, in: query, description: Номер поручения, schema: {type: integer}}
+        - {$ref: "#/components/parameters/pageNo"}
+        - {$ref: "#/components/parameters/pageSize"}
+      responses:
+        "200":
+          description: Страница поручений
+          content: {application/json: {schema: {$ref: "#/components/schemas/OrderPage"}}}
+    post:
+      operationId: prepareOrder
+      summary: Подготовить платёжное поручение (черновик, деньги не двигаются)
+      parameters:
+        - name: X-Request-Key
+          in: header
+          required: true
+          description: Ключ повтора. Тот же ключ с тем же телом возвращает то же поручение, с другим телом — ошибка P-1030
+          schema: {type: string, maxLength: 64}
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/OrderRequest"}}}
+      responses:
+        "201":
+          description: Поручение подготовлено и ждёт подписи
+          content: {application/json: {schema: {$ref: "#/components/schemas/Order"}}}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/BadRequest"}
+  /payment-orders/{orderId}:
+    get:
+      operationId: oneOrder
+      summary: Поручение и его состояние
+      parameters:
+        - {$ref: "#/components/parameters/orderId"}
+      responses:
+        "200":
+          description: Поручение
+          content: {application/json: {schema: {$ref: "#/components/schemas/Order"}}}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /payment-orders/{orderId}/withdrawal:
+    post:
+      operationId: withdrawOrder
+      summary: Отменить неподписанное поручение
+      parameters:
+        - {$ref: "#/components/parameters/orderId"}
+      responses:
+        "200":
+          description: Поручение отменено
+          content: {application/json: {schema: {$ref: "#/components/schemas/Order"}}}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /payment-orders/{orderId}/pin:
+    post:
+      operationId: askPin
+      summary: Прислать клиенту одноразовый ПИН для подписи (только пропуском подписи)
+      security:
+        - SignerToken: []
+      parameters:
+        - {$ref: "#/components/parameters/orderId"}
+      responses:
+        "202":
+          description: ПИН отправлен на телефон клиента
+          content: {application/json: {schema: {$ref: "#/components/schemas/PinTicket"}}}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /payment-orders/{orderId}/endorsement:
+    post:
+      operationId: endorseOrder
+      summary: Подписать поручение ПИНом (только пропуском подписи)
+      security:
+        - SignerToken: []
+      parameters:
+        - {$ref: "#/components/parameters/orderId"}
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/Endorsement"}}}
+      responses:
+        "200":
+          description: Поручение подписано
+          content: {application/json: {schema: {$ref: "#/components/schemas/Order"}}}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/BadRequest"}
+components:
+  securitySchemes:
+    ClientToken: {type: apiKey, in: header, name: X-Client-Token, description: "Пропуск клиента: чтение и подготовка поручений"}
+    SignerToken: {type: apiKey, in: header, name: X-Signer-Token, description: "Пропуск подписи: только /pin и /endorsement"}
+  parameters:
+    walletId: {name: walletId, in: path, required: true, schema: {type: string}}
+    orderId: {name: orderId, in: path, required: true, schema: {type: string}}
+    pageNo: {name: pageNo, in: query, description: Номер страницы с единицы, schema: {type: integer, minimum: 1, default: 1}}
+    pageSize: {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 50, default: 20}}
+  responses:
+    Unauthorized:
+      description: Пропуск не указан, не подходит или истёк
+      content: {application/problem+json: {schema: {$ref: "#/components/schemas/Problem"}}}
+    NotFound:
+      description: Такого объекта нет (чужой выглядит так же)
+      content: {application/problem+json: {schema: {$ref: "#/components/schemas/Problem"}}}
+    Conflict:
+      description: Состояние не позволяет
+      content: {application/problem+json: {schema: {$ref: "#/components/schemas/Problem"}}}
+    BadRequest:
+      description: Запрос не годится
+      content: {application/problem+json: {schema: {$ref: "#/components/schemas/Problem"}}}
+  schemas:
+    Side:
+      type: string
+      enum: [IN, OUT]
+      description: IN — деньги пришли, OUT — ушли
+    Stage:
+      type: string
+      enum: [PREPARED, PIN_SENT, ENDORSED, IN_PROCESS, SETTLED, DECLINED, WITHDRAWN, OUTDATED]
+      description: >
+        PREPARED — подготовлено, ждёт подписи; PIN_SENT — клиент запросил ПИН; ENDORSED — подписано; IN_PROCESS — в обработке;
+        SETTLED — проведено; DECLINED — отклонено банком; WITHDRAWN — отменено клиентом; OUTDATED — не подписано вовремя
+    Self:
+      type: object
+      required: [clientCode, legalName, payerNumber]
+      properties:
+        clientCode: {type: string, example: "C-204417"}
+        legalName: {type: string, description: Полное наименование}
+        displayName: {type: string, description: Короткое обращение}
+        payerNumber: {type: string, description: "УНП, девять цифр"}
+    Wallet:
+      type: object
+      required: [id, label, accountNumber, currencyCode, kind, stage]
+      properties:
+        id: {type: string, example: "W-1001"}
+        label: {type: string, example: Основной счёт}
+        accountNumber: {type: string, description: "Номер счёта IBAN, 28 знаков"}
+        currencyCode: {type: string, example: "BYN"}
+        kind: {type: string, enum: [CURRENT, FOREIGN, SAVINGS]}
+        stage: {type: string, enum: [OPEN, FROZEN, CLOSED]}
+        main: {type: boolean, description: Счёт списания по умолчанию}
+    WalletPage:
+      type: object
+      properties:
+        content: {type: array, items: {$ref: "#/components/schemas/Wallet"}}
+        pageNo: {type: integer}
+        totalPages: {type: integer}
+        totalItems: {type: integer}
+    Funds:
+      type: object
+      required: [walletId, balanceKop, heldKop, freeKop, currencyCode, moment]
+      properties:
+        walletId: {type: string}
+        balanceKop: {type: integer, format: int64, description: "Остаток по счёту, копеек"}
+        heldKop: {type: integer, format: int64, description: "Удержано под неисполненные поручения, копеек"}
+        freeKop: {type: integer, format: int64, description: "Можно потратить, копеек"}
+        currencyCode: {type: string}
+        moment: {type: string, format: date-time}
+    JournalEntry:
+      type: object
+      required: [id, walletId, moment, side, valueKop, currencyCode]
+      properties:
+        id: {type: string}
+        walletId: {type: string}
+        moment: {type: string, format: date-time}
+        side: {$ref: "#/components/schemas/Side"}
+        valueKop: {type: integer, format: int64, description: "Сумма, копеек, всегда больше нуля"}
+        currencyCode: {type: string}
+        partnerId: {type: string, nullable: true}
+        partnerName: {type: string, nullable: true}
+        narrative: {type: string, description: Назначение платежа}
+        orderId: {type: string, nullable: true}
+    JournalPage:
+      type: object
+      properties:
+        content: {type: array, items: {$ref: "#/components/schemas/JournalEntry"}}
+        pageNo: {type: integer}
+        totalPages: {type: integer}
+        totalItems: {type: integer}
+    Extract:
+      type: object
+      properties:
+        walletId: {type: string}
+        sinceMoment: {type: string, format: date-time}
+        tillMoment: {type: string, format: date-time}
+        currencyCode: {type: string}
+        openingKop: {type: integer, format: int64}
+        closingKop: {type: integer, format: int64}
+        inKop: {type: integer, format: int64, description: "Поступило, копеек"}
+        outKop: {type: integer, format: int64, description: "Списано, копеек"}
+        preparedMoment: {type: string, format: date-time}
+        entries: {type: array, items: {$ref: "#/components/schemas/JournalEntry"}}
+    Partner:
+      type: object
+      required: [id, title, accountNumber, bankCode]
+      properties:
+        id: {type: string, example: "P-301"}
+        title: {type: string, example: "ООО «Ясень»"}
+        payerNumber: {type: string, nullable: true, description: "УНП, девять цифр; у физического лица может не быть"}
+        accountNumber: {type: string}
+        bankCode: {type: string, description: БИК банка получателя}
+        bankTitle: {type: string}
+        kind: {type: string, enum: [COMPANY, ENTREPRENEUR, INDIVIDUAL, BUDGET]}
+        ordersCount: {type: integer, description: Сколько раз ему уже платили}
+        lastOrderMoment: {type: string, format: date-time, nullable: true}
+        typicalKop: {type: integer, format: int64, nullable: true, description: "Обычная сумма, копеек"}
+    PartnerPage:
+      type: object
+      properties:
+        content: {type: array, items: {$ref: "#/components/schemas/Partner"}}
+        pageNo: {type: integer}
+        totalPages: {type: integer}
+        totalItems: {type: integer}
+    OrderRequest:
+      type: object
+      required: [fromWalletId, partnerId, valueKop, currencyCode, narrative]
+      properties:
+        fromWalletId: {type: string, description: Счёт списания}
+        partnerId: {type: string}
+        valueKop: {type: integer, format: int64, minimum: 1, description: "Сумма, копеек"}
+        currencyCode: {type: string, example: "BYN"}
+        narrative: {type: string, minLength: 3, maxLength: 210, description: Назначение платежа}
+        rush: {type: boolean, default: false, description: Срочно}
+        executeMoment: {type: string, format: date-time, nullable: true, description: Не раньше этого времени}
+    Order:
+      type: object
+      properties:
+        id: {type: string, example: "PO-7f3a91c2"}
+        orderNo: {type: integer, example: 4012}
+        stage: {$ref: "#/components/schemas/Stage"}
+        fromWalletId: {type: string}
+        partner: {$ref: "#/components/schemas/Partner"}
+        valueKop: {type: integer, format: int64}
+        feeKop: {type: integer, format: int64, description: "Комиссия банка, копеек"}
+        totalKop: {type: integer, format: int64, description: "Спишется всего, копеек"}
+        currencyCode: {type: string}
+        narrative: {type: string}
+        rush: {type: boolean}
+        digest: {type: string, description: Отпечаток содержимого; меняется при любой правке}
+        createdMoment: {type: string, format: date-time}
+        changedMoment: {type: string, format: date-time}
+        expiresMoment: {type: string, format: date-time, nullable: true}
+        declineCode: {type: string, nullable: true, description: "Код причины отказа: P-2001 не хватило денег, P-2002 счёт получателя закрыт, P-2003 превышен предел"}
+        declineText: {type: string, nullable: true}
+    OrderPage:
+      type: object
+      properties:
+        content: {type: array, items: {$ref: "#/components/schemas/Order"}}
+        pageNo: {type: integer}
+        totalPages: {type: integer}
+        totalItems: {type: integer}
+    PinTicket:
+      type: object
+      properties:
+        ticket: {type: string}
+        orderId: {type: string}
+        validTill: {type: string, format: date-time}
+    Endorsement:
+      type: object
+      required: [digest, pin]
+      properties:
+        digest: {type: string, description: Отпечаток того содержимого, которое видел человек}
+        pin: {type: string}
+    Problem:
+      type: object
+      description: RFC 9457
+      required: [type, title, status, code]
+      properties:
+        type: {type: string, example: "urn:ptich:problem:not-enough-money"}
+        title: {type: string, example: Не хватает денег}
+        status: {type: integer, example: 422}
+        detail: {type: string}
+        code:
+          type: string
+          enum: [P-1001, P-1003, P-1005, P-1007, P-1010, P-1012, P-1015, P-1020, P-1030, P-1040, P-1099]
+          description: >
+            P-1001 пропуск не подходит; P-1003 не найдено; P-1005 счёт заморожен; P-1007 не хватает денег; P-1010 превышен предел;
+            P-1012 ошибка в полях или реквизитах; P-1015 такое поручение уже есть; P-1020 состояние не позволяет;
+            P-1030 ключ повтора занят другим телом; P-1040 ПИН не подошёл или истёк; P-1099 банк временно недоступен
+        field: {type: string, nullable: true, description: Имя поля запроса}
+        availableKop: {type: integer, format: int64, nullable: true}
+        requiredKop: {type: integer, format: int64, nullable: true}
+        feeKop: {type: integer, format: int64, nullable: true}
+        limitKop: {type: integer, format: int64, nullable: true}
