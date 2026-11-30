@@ -62,6 +62,7 @@ CORE_TESTS = (
     "apps/agent/privacy/tests", "apps/agent/gateway/tests/test_contract.py", "apps/agent/llm/tests",
     "tests/test_mandatory_checks.py",
 )  # fmt: skip
+NEEDS_GIT = "tests/test_mandatory_checks.py::test_stack_reports_tracked_files"
 # То же, что делает start.bat, но внутри одного процесса: без портов и сети. Выполняется из распакованной папки.
 SMOKE = """
 import os, sys
@@ -243,7 +244,9 @@ def verify(archive: Path, web: bool, tests: bool = True, where: Path | None = No
         last = res.output.strip().splitlines()[-1:] or [""]
         step("запуск из этой папки", [] if res.code == 0 else [hw.tail(res.output, 12)], last[0])
         if tests:
-            res = hw.run_capture([python, "-m", "pytest", "--no-header", *CORE_TESTS], cwd=root, env=env, timeout=1800)
+            # в архиве нет .git — и не должно быть: «сервис сдан» проверяем по файлам, проверку самого git не берём
+            args = [python, "-m", "pytest", "--no-header", *CORE_TESTS, "--deselect", NEEDS_GIT]
+            res = hw.run_capture(args, cwd=root, env={**env, "HW_TEST_WIP": "1"}, timeout=1800)
             step("тесты ядра из распакованной папки", [] if res.code == 0 else [hw.tail(res.output, 30)],
                  (res.output.strip().splitlines()[-1:] or [""])[0])  # fmt: skip
     return ok
