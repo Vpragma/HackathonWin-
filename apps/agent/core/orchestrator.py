@@ -2085,9 +2085,19 @@ class Orchestrator:
             doc = await run.gw.get_document(run.session.labeler.unmask_text(last[0]))
         except BankError:
             return fix
+        if "recipient" not in fix and {"amount", "purpose"} & set(fix) and not payees.mentions(run.message, book):
+            # «нет, пчёлке 45», «лучше пупкину 45»: имени в словаре имён нет. Прежнему по такой реплике не платим: найдёт банк или спросим
+            if (other := corrections.stranger(run.message)) and not intent.user_amounts(other):
+                fix = {**fix, "recipient": other}
         mine = doc.fields.counterparty_id if doc.fields is not None else (doc.payee.id if doc.payee is not None else None)
         named = payees.distinct(found)
         said = intent.spoken(run.message).strip()
+        who = corrections.who_after_verb(run.message) if not named and not payees.mentions(run.message, book) else ""
+        if who and not intent.user_amounts(who):
+            # имени нет в словаре имён («пчёлке» — «Пчёлка-Учёт») или нет вовсе («пупкину»): прежнему получателю по такой реплике не
+            # платим — платёж готовится по своим словам: найдёт получателя банк или скажем, что не нашли
+            run.log.emit("verification", "system", result_brief="назван другой получатель: платёж готовится по своим словам, а не правкой прежнего")
+            return None
         if named and wishes.pay_clause(said) and (intent.user_amounts(run.message) or not corrections.EXPLICIT_RE.search(said)):
             # платёж назван целиком: свои получатель, сумма и назначение. Поправка это или новый — скажет сторож (again.py)
             run.log.emit("verification", "system", result_brief="платёж назван целиком: готовится по своим словам, а не правкой прежнего")
