@@ -103,6 +103,12 @@ export interface HandoffState {
   messages: { n: number; at: string; author: "client" | "operator" | "system"; text: string; name: string }[];
 }
 
+/** Что останется, если подписать всё, что ждёт: готовые строки, числа посчитал сервер (apps/agent/sign_all.py). */
+export interface ToSign {
+  documents: number;
+  lines: { text: string; tone: "calm" | "warn" }[];
+}
+
 export interface AssistantMode {
   rules_only: boolean;
   note: string | null;
@@ -130,6 +136,8 @@ export interface HumanNews {
 export interface AgentApi {
   /** Чем помощник отвечает сейчас: моделью или встроенными правилами (docs/21, раздел 1.2) — и сколько знаков он примет. */
   assistantMode(accessToken: string): Promise<AssistantMode>;
+  /** «Если подписать все: на счёте останется …». */
+  toSign(accessToken: string): Promise<ToSign>;
   /** «Что умеет помощник»: операции, банки, каналы и модель — из реестра помощника (BACKLOG 3.10). */
   capabilities(accessToken: string): Promise<Capabilities>;
   streamChat(accessToken: string, req: ChatRequest, onEvent: (e: ChatStreamEvent) => void, signal?: AbortSignal): Promise<SseResult>;
@@ -274,6 +282,7 @@ export function createHttpAgentApi(base: string = config.agentBase): AgentApi {
     turnWords: (token, traceId) => requestJson<{ text: string }>(base, `${agentPaths.turn(traceId)}/words`, { token }),
     verifyJournal: (token) => requestJson<JournalIntegrity>(base, agentPaths.verifyJournal, { token }),
     assistantMode: (token) => requestJson<AssistantMode>(base, "/assistant/mode", { token }),
+    toSign: (token) => requestJson<ToSign>(base, "/to-sign", { token }),
     standBoard: (token) => requestJson<StandBoardData>(base, "/stand/board", { token }),
     standRotate: (token) => requestJson<StandBoardData>(base, "/stand/code", { method: "POST", token, body: {} }),
     standReset: (token) => requestJson<StandBoardData>(base, "/stand/reset", { method: "POST", token, body: {} }),

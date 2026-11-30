@@ -445,6 +445,21 @@ class Run:
 
 COMMON_NAME_WORDS = frozenset({"мастер", "дом", "центр", "офис", "детский", "лесная", "личная", "карта", "отдел", "района"})
 # ответ на вопрос об этой операции — её же продолжение, а не новое дело: «им для оплаты нужен счёт» — не платёж
+def _own_facts(doc: Document, run: Run, facts: list[Any]) -> list[Any]:
+    """Факты хода, относящиеся к этому документу: без шагов, где готовились другие. Иначе карточка второго документа той же
+    реплики показывала «Останется на счёте» от первого (круг 3 проверяющих, А10)."""
+    labels = {texts.label("draft_number"), texts.label("doc_number")}
+    made = {f.value: _root(f.source_step_id) for f in facts if f.label in labels and f.source_step_id}
+    others = {made[d.number] for d, _ in run.drafts if d.id != doc.id and d.number in made} - {made.get(doc.number)}
+    steps = {s.id for s in run.steps}
+    return [f for f in facts if f.source_step_id in steps and _root(f.source_step_id) not in others]
+
+
+def _root(step_id: str) -> str:
+    """Шаг операции: «s2.5» — часть шага «s2»."""
+    return step_id.split(".")[0]
+
+
 def _prepared(session: Session) -> list[str]:
     """Документы прошлого хода: «отмени» сразу после карточки — о них."""
     last = session.turns[-1].response if session.turns else None
@@ -3779,7 +3794,7 @@ class Orchestrator:
                 confirmation=doc.confirmation,
             )
             pending.append(pa)
-            doc_facts = [f for f in facts if f.source_step_id in {s.id for s in run.steps}]
+            doc_facts = _own_facts(doc, run, facts)
             self.store.remember_document(
                 doc.id,
                 doc.fingerprint,

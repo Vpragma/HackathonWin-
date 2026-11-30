@@ -10,6 +10,7 @@ import type { Document } from "../contracts/bank";
 import { formatDate } from "../format/date";
 import { useShell } from "../shell/ShellContext";
 import { OWN_MOVES } from "../sign/DocDetails";
+import { SignAll } from "../sign/SignAll";
 import { SignatureCard } from "../sign/SignatureCard";
 import { t } from "../texts";
 import { Art } from "./Art";
@@ -104,6 +105,7 @@ export function SignQueue() {
         <h1 className="page4__title">{t("v4.tabs.sign_long")}</h1>
         {rows.length ? <span className="count-badge num">{rows.length}</span> : null}
       </header>
+      <SignAll docs={rows} />
       {ready && docs.length === 0 && !done ? (
         <section className="tile4 empty4">
           <Art name="shield" size={104} />

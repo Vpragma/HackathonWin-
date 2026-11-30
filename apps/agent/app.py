@@ -28,6 +28,7 @@ from apps.agent.llm.factory import make_provider
 from apps.agent.obs.integrity_routes import install_integrity, report_view
 from apps.agent.obs.journal import Journal
 from apps.agent.service_routes import router as service_router
+from apps.agent.sign_all import router as sign_all_router
 from apps.agent.tools.registry import Registry, build_registry
 from apps.common.agent_response import AgentErrorCode
 from apps.common.clock import Clock, SystemClock
@@ -137,6 +138,7 @@ def create_app(
     app.include_router(service_router)  # выключатель помощника: только по служебному ключу
     app.include_router(feedback_router)  # оценка ответа и разговор с сотрудником банка (docs/20, часть 2)
     app.include_router(talks_router)  # недавние разговоры, новости от сотрудника, слова человека дословно
+    app.include_router(sign_all_router)  # «Если подписать все: на счёте останется …»
     install_admin(app, app.state.agent, transport=transport)  # пульт банка: только для пропуска сотрудника
     install_talks(app, app.state.agent, transport=transport)  # оценка и «позвать сотрудника» — и там, где пульта нет
     # целостность журнала: проверка, якорь в банке, правка задним числом для пульта (docs/15, раздел 3)
