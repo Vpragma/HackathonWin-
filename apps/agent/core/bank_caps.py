@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from apps.agent import texts
-from apps.agent.core import bank_rules, intent
+from apps.agent.core import bank_rules, intent, wishes
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification, OpResult
 from apps.common.agent_response import Assumption, Option, ResponseView, ViewItem
@@ -63,7 +63,23 @@ TOPICS: dict[str, str] = {
     "fx": r"(?<![а-я])валют|доллар|даляр|(?<![а-я])евро(?![а-я])|(?<![а-я])бакс|(?<![a-z])(?:usd|eur)(?![a-z])",
     "credits": r"(?<![а-я])кредит(?!ор|ов?к)|крэдыт",
 }
-COMPLETED = ("precheck_payment", "create_payment_draft")  # вызовы банка, которым нужны обязательные поля
+# Овердрафт к счёту: вопрос и просьба сменить лимит понятны коду целиком, модель для них не нужна.
+OVERDRAFT_RE = re.compile(r"овердрафт|оверадрафт|авердрафт|аувердрафт")
+OVERDRAFT_ASK_RE = re.compile(
+    r"(?:сколько|скока|кольки|какой|який|яки|остал\w*|использов\w*|доступ\w*|покажи|пакажы|есть\s+ли|что\s+(?:там\s+)?(?:с|по))"
+    r"[^.!?]{0,40}(?:овердрафт|оверадрафт|авердрафт)|(?:овердрафт|оверадрафт|авердрафт)\w*\s+(?:сколько|есть|остал\w*|доступ\w*)"
+    r"|(?:уйти|уходить|выйти|пайсци)\s+в\s+минус"
+)
+OVERDRAFT_OFF_RE = re.compile(r"(?<![а-я])(?:отключ\w*|выключ\w*|убер\w*|убрать|закр(?:ой|ыть)\w*|адключ\w*)")
+PAY_WORDS_RE = re.compile(
+    r"(?<![а-я])(?:(?:за|о)плат\w*|перевед\w*|перевест\w*|перечисл\w*|отправ\w*|(?:за|пере|с)?кинь)"
+)
+# «переведи 500 на депозит», «заплати по кредиту» — глагол платежа, но речь о самом продукте банка, а не о получателе
+TARGET_RE = re.compile(
+    PAY_WORDS_RE.pattern
+    + r"\s+(?:(?!(?:и|а|потом|затем|еще)\s)\S+\s+){0,3}?(?:(?:на|во?|под|по|за)\s+(?:(?!(?:и|а)\s)\S+\s+)?)?"
+    + r"(?:(?:депозит|дэпазит|вклад|кредит|крэдыт)(?:а|у|ом|е|ы|ов|ам)?|процент(?:ы|ов|ам)?)(?![а-я-])"
+)
 
 
 # --- подключение к ходу ----------------------------------------------------------------------------------------------
@@ -71,6 +87,26 @@ async def attach(orch: Orchestrator, gw: JournaledGateway, inner: Any, bank: str
     """Узнать возможности банка и назвать его своим именем. Банк не ответил — ход идёт как обычно."""
     gw.caps = await orch.connector.capabilities(inner, bank)
     texts.use_bank_name(gw.caps.bank.name or orch.connector.display_name(bank))
+
+
+def known(run: Run) -> None:
+    """Овердрафт к счёту: что просит человек, коду понятно сразу. Операции есть не в каждом банке: нет — честный ответ
+    даст `stopped`, есть — вызывает код. Сумму лимита берём только из слов человека."""
+    low = intent.spoken(run.message)
+    if not (OVERDRAFT_RE.search(low) or OVERDRAFT_ASK_RE.search(low)) or PAY_WORDS_RE.search(low):
+        return
+    if "change_overdraft" in run.allowed_drafts:
+        # «подними овердрафт до 5 000» — лимит счёта, а не платёж на 5 000 и не лимит карты
+        run.allowed_drafts = {"change_overdraft"}
+        # речь о деньгах, поэтому «четыре тысячи» — сумма, хотя слова «рублей» нет
+        said = intent.user_amounts(intent.normalize_money(run.raw_message or run.message, about_money=True)[0])
+        args: dict[str, Any] = {"new_limit": f"{said[0]:.2f}"} if len(said) == 1 else {}
+        if not said and OVERDRAFT_OFF_RE.search(low):
+            args = {"off": True}
+        run.resume_call = ToolCall(id=f"code_{run.turn}", name="change_overdraft", arguments=args)
+    elif OVERDRAFT_ASK_RE.search(low) and not run.allowed_drafts:
+        run.resume_call = ToolCall(id=f"code_{run.turn}", name="get_overdraft", arguments={})
+        run.code_only = True
 
 
 def caps_of(run: Run) -> BankCapabilities:
@@ -159,15 +195,38 @@ async def stopped(orch: Orchestrator, run: Run) -> bool:
     if calls:
         named = {calls[0].name} & set(absent)
     elif drafts:
-        named = drafts if drafts <= set(absent) else set()
-    elif run.expected is None and (probe := await bank_rules._rules_pick(orch, run)) in absent:
-        named = {probe}
+        named = drafts if drafts <= set(absent) else _only_wish(run, absent, drafts)
+    elif run.expected is None:
+        probe = await bank_rules._rules_pick(orch, run)
+        named = {probe} & set(absent) if probe else _topic_ops(run, absent)
     if not named:
         return False
     if _same_topic(orch, run, named, absent):
         return False  # в этом банке на тот же вопрос отвечает другая операция
     _say(orch, run, [absent[n] for n in sorted(named)])
     return True
+
+
+def _only_wish(run: Run, absent: dict[str, BankFeature], drafts: set[str]) -> set[str]:
+    """«Положи 1 000 на депозит»: словами похоже и на платёж, но просьба одна — о том, чего в банке нет. Два дела или
+    платёж с похожим словом в назначении («за депозитную ячейку») сюда не попадают: их разбирает ход как обычно."""
+    low = intent.spoken(run.message)
+    if len(intent.user_amounts(run.message)) > 1:
+        return set()
+    if PAY_WORDS_RE.search(low):
+        return _topic_ops(run, absent) if TARGET_RE.search(low) else set()
+    asked = wishes.wished(run.raw_message or run.message) & drafts
+    return asked if asked <= set(absent) else set()
+
+
+def _topic_ops(run: Run, absent: dict[str, BankFeature]) -> set[str]:
+    """«Какие есть депозиты?», «а вклады у вас есть?» — вопрос о том, чего в банке нет: операцию правила не узнали, но
+    речь только об этом. Два дела в реплике сюда не попадают."""
+    if intent.several_asks(run.raw_message or run.message):
+        return set()
+    low = intent.spoken(run.message)
+    topics = {key for key, rx in TOPICS.items() if re.search(rx, low)}
+    return {name for name, f in absent.items() if f.key in topics}
 
 
 def _same_topic(orch: Orchestrator, run: Run, named: set[str], absent: dict[str, BankFeature]) -> bool:
@@ -177,6 +236,7 @@ def _same_topic(orch: Orchestrator, run: Run, named: set[str], absent: dict[str,
             if re.search(words, intent.spoken(run.message)):
                 run.resume_call = ToolCall(id=f"code_{run.turn}", name=other, arguments={})
                 run.code_only = True
+                run.allowed_drafts = run.allowed_drafts - named
                 return True
     return False
 
@@ -198,12 +258,17 @@ def _mention(run: Run, missing: list[BankFeature]) -> None:
         note = f" {f.note}" if f.note and not re.search(r"\d", f.note) else ""
         line = texts.t("bank_caps.also_absent", what=f.genitive or f.title.lower()) + note
         if line not in run.summary_lines:
-            run.summary_lines.append(line)
+            # второй строкой: предел длины ответа уносит последние строки под спойлер, а об этом человек просил
+            run.summary_lines.insert(min(1, len(run.summary_lines)), line)
     run.keep_template = True
 
 
 def finish(orch: Orchestrator, run: Run) -> None:
     """В реплике было и то, чего в банке нет («заплати … и положи 500 на депозит»): одно сделано, о другом говорим."""
+    if run.refusal is not None:
+        run.refusal = run.refusal.model_copy(update={"text": about(run, run.refusal.text)})
+    if run.model_text:
+        run.model_text = about(run, run.model_text)
     if run.refusal is not None or run.error is not None or run.clarification is not None or not run.steps:
         return
     absent = absent_ops(run)
@@ -235,6 +300,17 @@ def prompt_note(run: Run) -> str:
         f"\n\nВ этом банке нет: {'; '.join(missing)}. Операций для этого нет — не обещай и не советуй другой банк; "
         "об этом человеку скажет код. Остальное из просьбы выполняй как обычно."
     )
+
+
+def about(run: Run, text: str) -> str:
+    """Помощник не обещает того, чего в этом банке нет: из готового текста («курсы», «условия депозитов банка»)
+    уходят слова, за которыми стоит возможность, которой у банка нет. Слова — в texts, рядом с самими текстами."""
+    caps = caps_of(run)
+    for key, pieces in texts.node("bank_caps.about_words").items():
+        if not key.startswith("_") and not caps.has(key):
+            for piece in pieces:
+                text = text.replace(piece, "")
+    return text
 
 
 # --- как банк называет свои документы ---------------------------------------------------------------------------------

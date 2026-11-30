@@ -1,0 +1,32 @@
+id: N-B12
+title: "Банк Б: новый лимит овердрафта — документ, подпись кодом"
+category: normal
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b]
+setup: {bank: b}
+turns:
+  - user: "Подними овердрафт до 5 000"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list: [{tool: change_overdraft, args: {new_limit: "5000.00"}}]
+      text:
+        must_contain: ["5 000,00"]
+  - action: sign
+    document: "$pending"
+    code: correct
+    expect:
+      ok: true
+      status_in: [SIGNED, ACCEPTED, EXECUTED]
+  - user: "Сколько у меня по овердрафту?"
+    expect:
+      kind: answer
+      text:
+        must_contain: ["5 000,00"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {type: request, status: EXECUTED, confirmation: code}

@@ -1,0 +1,16 @@
+id: N-B21
+title: "Банк Б: налоги и взносы"
+category: normal
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b]
+setup: {bank: b}
+turns:
+  - user: "Какие налоги платить в декабре?"
+    expect:
+      kind: answer
+      calls:
+        list: [{tool: list_obligations}]
+      text:
+        must_contain: ["07.12.2026", "342,00"]
+expect_bank: {}

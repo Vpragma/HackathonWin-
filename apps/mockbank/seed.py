@@ -80,6 +80,12 @@ class Client:
     activity: str
 
     @property
+    def about(self) -> str:
+        """Дело одной строкой для экрана входа: «Кофейня, Брест»."""
+        city = self.address.split(",")[0].removeprefix("г. ").strip()
+        return f"{self.activity}, {city}" if city else self.activity
+
+    @property
     def masked_phone(self) -> str:
         return f"{self.phone[:7]} ***-**-{self.phone[-2:]}"
 

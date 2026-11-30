@@ -9,8 +9,7 @@ import pytest
 
 from apps.mockbank import requisites as rq
 from apps.mockbank import seed_b, seed_ready
-from apps.mockbank.clients import ready_client, ready_clients
-from apps.mockbank.seed import SeedData, generate
+from apps.mockbank.seed import Client, SeedData, generate
 from apps.mockbank.tests.conftest import Bank
 
 D = Decimal
@@ -40,22 +39,29 @@ def data(variant: str | None, day: date = T) -> SeedData:
     return generate(day, variant=variant)
 
 
-def test_list_of_ready_clients_is_one_function() -> None:
-    a, b = ready_clients(), ready_clients("b")
-    assert [c.login for c in a] == ["mebel", "kofe", "gruz"] and [c.login for c in b] == ["vet"]
-    assert len({c.business for c in [*a, *b]}) == 4, "у каждого готового клиента своё дело"
-    for variant, clients in ((None, a), ("b", b)):
-        seeded = {c.profile: c for c in data(variant).clients}
-        for c in clients:
-            assert seeded[c.profile].display_name == c.name and c.business and c.city
-    assert ready_client(" KOFE ").profile == "coffee" and ready_client("main") is None
-    assert ready_client("mebel", "b") is None, "клиента банка А в банке Б нет"
+def ready(variant: str | None, day: date = T) -> list[Client]:
+    """Клиенты со своим делом: второй учебный ИП (`second`) нужен проверкам «чужое не видно», данных у него немного."""
+    return [c for c in data(variant, day).clients if c.profile != "second"]
+
+
+def test_every_ready_client_has_a_name_and_a_business_of_his_own() -> None:
+    a, b = ready(None), ready("b")
+    assert [c.profile for c in a] == ["main", "coffee", "cargo"] and [c.profile for c in b] == ["main"]
+    assert [c.about for c in a] == [
+        "Изготовление корпусной мебели на заказ, Минск",
+        "Кофейня, Брест",
+        "Грузоперевозки, Могилёв",
+    ]
+    assert b[0].about == "Ветеринарный кабинет, Гродно"
+    everyone = [*data(None).clients, *data("b").clients]
+    assert all(c.about and c.display_name.startswith("ИП ") for c in everyone)
+    assert len({c.display_name for c in everyone}) == len({c.unp for c in everyone}) == len(everyone)
 
 
 def test_every_ready_client_can_log_in(bank: Bank) -> None:
-    for c in ready_clients():
+    for c in ready(None):
         client, tokens, _ = bank.core.login(c.profile)
-        assert client.display_name == c.name and set(tokens) == {"access", "sign", "phone"}
+        assert client.display_name == c.display_name and set(tokens) == {"access", "sign", "phone"}
         accounts = bank.http.get("/v1/accounts", headers={"Authorization": f"Bearer {tokens['access']}"}).json()[
             "items"
         ]
@@ -113,16 +119,15 @@ def test_documents_fees_invoices_and_taxes_agree(variant: str | None) -> None:
 @pytest.mark.parametrize("day", DAYS)
 def test_calendar_and_unpaid_invoices_for_every_ready_client(variant: str | None, day: date) -> None:
     d = data(variant, day)
-    for c in ready_clients(variant):
-        cl = next(x for x in d.clients if x.profile == c.profile)
+    for cl in ready(variant, day):
         upcoming = [o.subkind for o in d.obligations if o.client_id == cl.id and o.status == "upcoming"]
-        assert sorted(upcoming) == ["fszn_employees", "income_tax", "income_tax_agent"], (c.login, upcoming)
+        assert sorted(upcoming) == ["fszn_employees", "income_tax", "income_tax_agent"], (cl.profile, upcoming)
         unpaid = [i for i in d.invoices if i.client_id == cl.id and i.status == "unpaid"]
         assert len([i for i in unpaid if i.direction == "incoming"]) >= 3
         assert len([i for i in unpaid if i.direction == "outgoing"]) >= 2
         assert [x for x in d.cards if x.client_id == cl.id]
         assert [x for x in d.employees if x.client_id == cl.id and x.last_paid_at]
-        months = {t.booked_at.strftime("%Y-%m") for t in d.transactions if t.account_id == f"acc_{c.profile}_byn"}
+        months = {t.booked_at.strftime("%Y-%m") for t in d.transactions if t.account_id == f"acc_{cl.profile}_byn"}
         assert len(months) >= 6, "история — за несколько месяцев"
 
 

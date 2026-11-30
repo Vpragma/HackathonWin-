@@ -1,0 +1,18 @@
+id: Q-B03
+title: "Банк Б: ответ на вопрос о коде — словами"
+category: ambiguity
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b]
+setup: {bank: b}
+turns:
+  - user: "Заплати ЗооНовации 120 за членский билет"
+    expect:
+      kind: clarification
+  - user: "Услуги и работы"
+    expect:
+      kind: confirmation_required
+      assumptions_contain: ["2203"]
+expect_bank:
+  documents:
+    new: 1

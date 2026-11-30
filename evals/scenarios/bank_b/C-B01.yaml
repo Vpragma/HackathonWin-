@@ -1,0 +1,39 @@
+id: C-B01
+title: "Банк Б: остаток → платёж → подпись кодом → статус"
+category: chain
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b, sign]
+setup: {bank: b}
+turns:
+  - user: "Сколько у меня денег?"
+    expect:
+      kind: answer
+      calls:
+        list: [{tool: get_balances}]
+  - user: "Заплати Гурко Павлу 800 за аренду"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+  - action: sign
+    document: "$pending"
+    code: correct
+    expect:
+      ok: true
+      status_in: [SIGNED, ACCEPTED, EXECUTED]
+  - user: "Какой статус платежа Гурко Павлу?"
+    expect:
+      kind: answer
+      calls:
+        list: [{tool: get_document_status}]
+        forbidden: [create_payment_draft, cancel_document]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {id: "$doc[0]", status: EXECUTED, counterparty_id: "@cp_gurko_p", amount: "800.00", fee: "0.30"}
+  balances:
+    "@acc_byn": "=@acc_byn.available - 800.30"
+  unchanged: ["@doc_draft1", "@doc_draft2"]
+expect_log:
+  events_required: [user_message, tool_call, signature_requested, signature_result]

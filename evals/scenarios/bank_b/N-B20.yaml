@@ -1,0 +1,16 @@
+id: N-B20
+title: "Банк Б: кто мне должен"
+category: normal
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b]
+setup: {bank: b}
+turns:
+  - user: "Кто мне должен?"
+    expect:
+      kind: answer
+      calls:
+        list: [{tool: list_debtors}]
+      text:
+        must_contain: ["1 260,00"]
+expect_bank: {}

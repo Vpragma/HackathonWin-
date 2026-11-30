@@ -659,7 +659,7 @@ class Orchestrator:
             known = intent.capability_question(run.message)
             if known is not None:
                 # «ты можешь сам платить?» — как устроен помощник, известно заранее: отвечает код, без модели
-                run.summary_lines = [texts.t(f"capability.{known}")]
+                run.summary_lines = [bank_caps.about(run, texts.t(f"capability.{known}"))]
                 run.summary_key = "answer"
                 run.keep_template = True
                 self._log_user_message(run)
@@ -667,6 +667,7 @@ class Orchestrator:
                 return
             await self._unglue_names(run)
             run.allowed_drafts = intent.allowed_drafts(run.message)
+            bank_caps.known(run)  # овердрафт к счёту: вопрос и новый лимит понятны коду целиком
             if await self._dialog_answer(run):
                 self._log_user_message(run)
                 return

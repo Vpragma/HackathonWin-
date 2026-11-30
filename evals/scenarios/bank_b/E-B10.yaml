@@ -1,0 +1,16 @@
+id: E-B10
+title: "Банк Б: овердрафт выше наибольшего — вопрос, а не документ"
+category: error
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b]
+setup: {bank: b}
+turns:
+  - user: "Подними овердрафт до 20 000"
+    expect:
+      kind: clarification
+      pending_action: false
+      text:
+        must_contain: ["8 000,00"]
+expect_bank:
+  documents: {new: 0}
