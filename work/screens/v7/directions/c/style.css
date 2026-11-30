@@ -139,8 +139,8 @@ time { font: 500 16px/22px FC; color: var(--ink2); font-variant-numeric: tabular
 .stopmsg h1 { font: 600 40px/44px FS; letter-spacing: -.02em; }
 .rule { font: 500 18px/24px FS; margin-top: 8px; }
 .stopmsg ul { margin-top: 12px; color: var(--ink2); }
-.stopped { display: flex; align-items: baseline; gap: 12px; margin-top: 20px; }
-.stopped .amt { font-size: 20px; }
+.stopped { display: flex; align-items: baseline; gap: 12px; margin-top: 24px; }
+.stopped .amt { font-size: 28px; }
 .acts { margin-top: auto; display: flex; flex-direction: column; }
 .stop .main { background: var(--stop); color: #fff; }
 .second { min-height: 52px; border: 1.500px solid var(--ink2); border-radius: 10px; text-align: center; font: 600 18px/22px FS; margin-top: 8px; }
@@ -179,7 +179,7 @@ time { font: 500 16px/22px FC; color: var(--ink2); font-variant-numeric: tabular
 .sign .rec:not(.after) { padding-top: 24px; }
 .bank { --h: 524px; }
 .question { --h: 532px; }
-.stop { --h: 208px; }
+.stop { --h: 232px; }
 .bank .ca { padding-bottom: 8px; }
 .total { margin-top: 8px; }
 .total .hero { font-size: 80px; line-height: 76px; margin-left: -1px; }
