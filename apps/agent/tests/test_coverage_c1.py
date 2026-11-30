@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from apps.agent import texts
-from apps.agent.core import english, intent
+from apps.agent.core import english, intent, typos
 from apps.agent.core.orchestrator import PAYEE_OPS, Orchestrator
 from apps.agent.explain.numbers import unverified_numbers
 from apps.agent.llm.base import ToolCall
@@ -218,9 +218,9 @@ def test_role_is_not_a_name(shared: Stand, text: str) -> None:
     ("заплати Стеклодекору", "Стеклодекор", False), ("заплати поставщику «Фурнитура»", "Фурнитура", False), ("заплати Ковалёву", "Ковалёв", False),
 ])  # fmt: skip
 def test_nobody_named(message: str, query: str, nobody: bool) -> None:
-    from apps.agent.tools.ops.counterparty import _nobody_named
+    from apps.agent.tools.ops.counterparty import nobody_named
 
-    assert _nobody_named(message, query) is nobody
+    assert nobody_named(message, query) is nobody
 
 
 # --- рассказ с просьбой внутри: операцию открывает предложение, в котором просят ---------------------------------------------
@@ -553,3 +553,87 @@ def test_deposit_order_is_still_an_order(shared: Stand, text: str) -> None:
 def test_offer_in_the_bank_without_deposits_is_honest(shared: Stand) -> None:
     reply = shared.say("b", "Добры дзень. Ёсць 800 рублёў. Хацеў бы адкласці іх пад працэнты на месяц. Што можаце прапанаваць?")
     assert "депозитов нет" in reply.text and reply.doc is None, reply.text
+
+
+# --- круг c2: имя в той же реплике, овердрафт суммой, опечатки в словах дела, служебные слова -------------------------------------
+def test_name_in_quotes_is_taken_for_the_card(stand: Stand) -> None:
+    reply = stand.say("b", "Привет! Слушай, мне надо закинуть бабки контрагенту, ООО «Ромашка-Плюс». Можешь добавить его в справочник получателей? УНП 193061882, "
+                           "счёт BY31XUCB30120000077000037426. Че там надо от меня, скажи.")
+    assert reply.kind == "confirmation_required" and reply.doc["type"] == "counterparty_card", reply.text
+    assert reply.doc["details"]["name"] == "ООО «Ромашка-Плюс»" and reply.doc["details"]["iban"] == "BY31XUCB30120000077000037426"
+
+
+@pytest.mark.parametrize("text", [
+    "Здравствуйте. Мне нужен овердрафт на счёт, сумма 5000 рублей. Че там можно сделать?", "zdravstvuyte. mne nuzhen overdraft na schet, chtoby on byl 5000 rubley. podskazhite, mozhno li eto oformit?",
+    "Добры дзень. Мне патрэбны авердрафт на рахунку. Калі ласка, зрабіце так, каб ён быў 5000 рублёў.", "хочу овердрафт на 5000 рублей",
+])  # fmt: skip
+def test_overdraft_by_its_sum(shared: Stand, text: str) -> None:
+    there = shared.say("b", text)
+    assert there.kind == "confirmation_required" and "5 000,00" in there.text.replace("\u00a0", " "), there.text
+    absent = shared.say("a", text)  # в Веже овердрафт подключают по заявке
+    assert absent.doc is None or absent.doc["type"] == "request", absent.text
+    assert "вердрафт" in absent.text and "не найд" not in absent.text.lower(), absent.text
+
+
+@pytest.mark.parametrize(("typo", "word"), [
+    ("запрлату", "зарплату"), ("зарпалту", "зарплату"), ("креиту", "кредиту"), ("кридит", "кредит"), ("дипозит", "депозит"), ("деопзит", "депозит"), ("оввердрафт", "овердрафт"),
+    ("овердарфт", "овердрафт"), ("овердрфт", "овердрафт"), ("спарвку", "справку"), ("спавку", "справку"), ("выпсику", "выписку"), ("выпску", "выписку"), ("плаёж", "платеж"),
+    ("плтаёж", "платеж"), ("напомниание", "напоминание"), ("крату", "карту"), ("крус", "курс"), ("подянть", "поднять"), ("выплаьить", "выплатить"), ("увелчить", "увеличить"), ("реквзиты", "реквизиты"),
+])  # fmt: skip
+def test_typo_in_a_deed_word(typo: str, word: str) -> None:
+    assert typos.like_deed(typo) == word and typos.fix_deeds(f"нужно {typo} сегодня") == f"нужно {word} сегодня"
+
+
+@pytest.mark.parametrize("word", (
+    "справа понять карат карате курица курсор круг крут плата плату платок платье кредитка кредитор кредо выпуска выпуск прописка счеты счастье сеть учет расчет отчет пакет депо депутат напоминает "
+    "напоминаете выплата выплату поднят поднял повесить зарыть отрыть каска карта картон картина картошка картофель картель картридж курсант курьер курорт корзина краска платформа платина плитка плотник "
+    "оформление погашение увеличение подключение справедливо справочник выписать выписал письмо переписка реквием зарядка заработок заплатить оплата доплата предоплата переплата кредитный депозитный "
+    "карточный платежный платёжка платёжку счетчик счётчик счетов курсы напомни подними поменять повторить увеличено погашен оформили подключено заблокирована выгрузка скидка доставка стройка подарок "
+    "статья станок свет совет билет привет заказ закупка запас кадры материалы доски фурнитура столярка"
+).split())  # fmt: skip
+def test_ordinary_word_is_not_a_typo(word: str) -> None:
+    assert typos.like_deed(word) == "" and typos.fix_deeds(f"заплати 100 за {word} Ковалёву") == f"заплати 100 за {word} Ковалёву"
+
+
+@pytest.mark.parametrize("text", ["заплати ООО «Кредти» 100", "заплати Крусу 100", "переведи ИП Спарвке 50 рублей", "оплати счёт от «Овердарфт-Плюс»"])
+def test_names_are_never_corrected(text: str) -> None:
+    assert typos.fix_deeds(text) == text
+
+
+def test_typo_in_a_deed_reaches_the_operation(stand: Stand) -> None:
+    salary = stand.say("a", "Здравствуйте. Нужно выплаьить запрлату сотрудникам мастерской, сумма тауая же, как в прошлом месяце. Подскажите, как это оформить.")
+    assert salary.kind == "confirmation_required" and salary.doc["type"] == "salary", salary.text
+    loan = stand.say("b", "Дборый день. Подскажите, пожалуйста, когда у меня следующий плаёж по креиту и ккаая сумма?")
+    assert "кредитов нет" in loan.text and loan.doc is None, loan.text
+    overdraft = stand.say("a", "Здравствуйте. Мне нужно подянть овердрафт по моему счёту, он сейчас меньше, чем нужно для работы кофейни. Мржно это сделать?")
+    assert "овердрафта нет" in overdraft.text and overdraft.doc is None, overdraft.text
+
+
+@pytest.mark.parametrize("word", ["Нужно", "Хочу", "Мне", "Мне нужно", "Здравствуйте", "Добрый день", "Получатель", "Подскажите", "Каждый месяц", "Можно", "Сумма", "Я", "Повтори"])
+def test_service_word_is_never_a_payee(word: str) -> None:
+    from apps.agent.tools.ops.counterparty import nobody_named
+
+    assert nobody_named(f"{word} последний платёж", word)
+
+
+@pytest.mark.parametrize("name", ["Ковалёв", "Стеклодекор", "Добрый хвост", "Доброму хвосту", "Лесная поляна", "Теплодом", "Чистый круг", "Пчёлка-Учёт", "Савицкий Олег", "Нужный", "Рублёв", "Банков", "Счетчикова", "Картель", "Мельник", "993000023"])
+def test_real_name_is_a_payee(name: str) -> None:
+    from apps.agent.tools.ops.counterparty import nobody_named
+
+    assert not nobody_named(f"заплати {name} 100", name)
+
+
+@pytest.mark.parametrize("operation", ["repeat_payment", "schedule_payment", "create_payment_draft", "issue_invoice"])
+@pytest.mark.parametrize("word", ["Нужно", "Хочу", "Мне"])
+def test_one_guard_for_every_operation(stand: Stand, operation: str, word: str) -> None:
+    """«Сломанная модель» передала служебное слово получателем: любая операция спрашивает, прошлого получателя не берёт."""
+    first = stand.say("a", "заплати Ковалёву 41 рубль за доски")
+    ask = {"repeat_payment": "повтори платёж ещё раз", "schedule_payment": "каждый месяц 5 числа плати 93 рубля за доски", "create_payment_draft": "нужно сделать платёж 93 рубля за доски",
+           "issue_invoice": "выставь счёт на 93 рубля за кухню"}[operation]  # fmt: skip
+    args = {"counterparty_id": word, "amount": "93", "purpose": "доски", "day": 5} if operation == "schedule_payment" else {"counterparty_id": word, "amount": "93"}
+    stand.spy.script = [ToolCall(id="m1", name=operation, arguments=args)]
+    before = stand.documents("a")
+    reply = stand.say("a", ask, session=first.body["session_id"])
+    stand.spy.script = []
+    assert reply.kind == "clarification" and stand.documents("a") == before, reply.text
+    assert "Не нашёл" not in reply.text, reply.text

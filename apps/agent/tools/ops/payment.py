@@ -86,7 +86,8 @@ def _check(code: str, result: str, fact_ids: list[str] | None = None, **values: 
 
 
 async def _resolve_counterparty(ctx: OpContext, raw: str | None) -> Counterparty | OpResult:
-    value = ctx.session.resolved.get("counterparty_id") or raw or ctx.session.last_counterparty_id
+    last = None if ctx.session.nobody else ctx.session.last_counterparty_id
+    value = ctx.session.resolved.get("counterparty_id") or raw or last
     # вариант из вопроса, ссылка или получатель прошлого хода — точно номер; из аргумента модели — номер, имя или УНП
     sure = bool(ctx.session.resolved.get("counterparty_id")) or not raw
     if ctx.session.reference is not None and not ctx.session.resolved.get("counterparty_id"):

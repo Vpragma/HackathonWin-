@@ -45,6 +45,7 @@ from apps.agent.core import (
     references,
     second,
     takeback,
+    typos,
     undo,
     wishes,
 )
@@ -531,6 +532,7 @@ class Orchestrator:
         # «100 руб» — это BYN, «тыщу» — это 1 000: решает код до модели, без вопроса человеку
         asked_amount = session.pending is not None and session.pending.topic == "amount"
         message, money_words = intent.normalize_money(raw_message, about_money=asked_amount)
+        message = typos.fix_deeds(message)  # «выплаьить запрлату» — «выплатить зарплату»; в журнале — как написано
         run = Run(
             trace_id=trace_id,
             session=session,
@@ -2588,6 +2590,28 @@ class Orchestrator:
             reason=texts.t("clarify.amount.why"), options=options, operation=operation,
         )  # fmt: skip
 
+    def _without_service_words(self, run: Run, call: ToolCall) -> ToolCall:
+        """«Нужно», «Хочу», «Мне», «Получатель» — никогда не имя: у любой операции такой получатель не назван, и она спросит,
+        кого имел в виду человек. Получатель прошлой реплики вместо него не берётся."""
+        from apps.agent.tools.ops.counterparty import nobody_named
+
+        drop = []
+        for key in ("counterparty_id", "counterparty_query"):
+            raw = call.arguments.get(key)
+            if not isinstance(raw, str) or not raw.strip() or raw in run.session.known_counterparties:
+                continue
+            said = run.session.labeler.unmask_text(raw).strip()
+            if nobody_named(run.raw_message or run.message, said) and not any(said in (c.id, c.name, c.short_name) for c in run.book or []):
+                drop.append(key)
+        if not drop:
+            return call
+        run.view.nobody = True
+        run.log.emit(
+            "policy_check", "policy", tool="payee_from_user", status="warning", error_code="SERVICE_WORD_NOT_PAYEE",
+            result_brief="слово дела вместо имени получателя: получатель не назван",
+        )  # fmt: skip
+        return call.model_copy(update={"arguments": {k: v for k, v in call.arguments.items() if k not in drop}})
+
     async def _payee_unsaid(self, run: Run, call: ToolCall) -> list[Any]:
         """Получатель вызова, которого человек не называл: ни имени, ни роли («за интернет»), ни УНП, ни счёта на оплату,
         ни ссылки на показанное. Пусто — назван (или понять нельзя): вопроса не будет."""
@@ -2999,6 +3023,7 @@ class Orchestrator:
                 call = call.model_copy(update={"arguments": {"mode": "reduce_term", **mine}})
         if op.name == "create_payment_draft" and run.expected is not None:
             call = self._enforce_expected(run, call)
+        call = self._without_service_words(run, call)
         if op.name in PAYEE_OPS and (guess := await self._payee_unsaid(run, call)):
             # «мне нужно оплатить то же, что в прошлый раз» — модель взяла получателя из выписки. Получателя помощник не
             # угадывает никогда (Р-09): код спрашивает, догадка модели — первый вариант
