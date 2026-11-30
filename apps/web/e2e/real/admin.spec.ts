@@ -24,7 +24,7 @@ async function section(page: Page, name: string): Promise<void> {
 // пульт — обычная страница с прокруткой: снимок целиком, а не по правилам экрана клиента (snap)
 const SCREENS = fileURLToPath(new URL("../../../../work/screens/admin/", import.meta.url));
 const PENDING = /Ждут второго сотрудника/;
-const GARBAGE = ["бла бла бла", "фывапролдж", "ну и что"];
+const GARBAGE = ["абракадабра", "фывапролдж", "ну и что"];
 const CALLED = "Позвал сотрудника банка: он ответит прямо здесь";
 
 /** Сверху вниз: первый элемент стоит выше второго. */

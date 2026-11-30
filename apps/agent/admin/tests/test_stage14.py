@@ -98,14 +98,14 @@ def test_not_understood_is_not_counted_as_understood(svc, analyst):
     svc.chat("Сколько у меня денег?")
     svc.chat("спасибо")  # вежливый ответ — понято
     svc.chat("фывапролдж")
-    svc.chat("бла бла бла")
+    svc.chat("абракадабра")
     assert analyst.get("/overview")["today"]["understood_pct"] == 50.0
 
 
 def test_turn_that_called_a_human_says_why_by_steps(svc, analyst):
     """Почему разговор оказался у сотрудника, видно в разборе самого запроса; на долю понятых это не влияет в лучшую сторону."""
     sid = svc.chat("фывапролдж")["session_id"]
-    svc.chat("бла бла бла", session_id=sid)
+    svc.chat("абракадабра", session_id=sid)
     last = svc.chat("ну и что", session_id=sid)
     steps = analyst.get(f"/turns/{last['trace_id']}")["steps"]
     assert [s["brief"] for s in steps if s["event"] == "handoff"] == ["помощник не справился: позван сотрудник банка"]

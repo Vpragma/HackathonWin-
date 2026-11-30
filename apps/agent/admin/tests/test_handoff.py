@@ -22,7 +22,7 @@ from apps.agent.tests.conftest import Service, make_service
 
 CALLED = "Позвал сотрудника банка"
 ALREADY = "уже видит этот разговор"
-GARBAGE = ("бла бла бла", "фывапролдж", "ну и что")
+GARBAGE = ("абракадабра", "фывапролдж", "ну и что")
 
 
 @pytest.fixture
