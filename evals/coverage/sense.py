@@ -15,7 +15,8 @@
     .venv/Scripts/python.exe evals/coverage/sense.py --round c1 --dry                           # что и почём будет судить, без модели
 
 Круг читается из `evals/reports/coverage-<круг>.jsonl`, решения пишутся по мере готовности в `coverage-<круг>-sense.jsonl`;
-повторный запуск продолжает с того места, где остановился.
+повторный запуск продолжает с того места, где остановился. Каждое «нет» на «прошло» дописывается и в сам круг (`marked`): карта
+(`run.py --report <круг>`) и `--only-red` видят эту клетку красной.
 """
 
 # ruff: noqa: E501  — длинные строки: тексты для модели
@@ -129,7 +130,7 @@ def outcome(code: str, opinion: Opinion | None) -> str:
 
 def wants(record: dict[str, Any]) -> bool:
     """Отдавать ли разговор судье: клетка без цели или ответ на вопрос — всегда; из «прошло» с целью — каждый пятый."""
-    if record.get("outcome") == "crash" or not sample_of(record).lines:
+    if record.get("outcome") in ("crash", "stopped", "unbuilt", "never") or not sample_of(record).lines:
         return False
     if record.get("sense"):
         return True
@@ -144,14 +145,35 @@ def key_of(record: dict[str, Any]) -> str:
 
 
 def sample_of(record: dict[str, Any]) -> Sample:
-    """Запись круга → разговор. Реплики лежат в `turns` или, как у тренировки, в `steps[].turns`."""
-    turns = record.get("turns") or [t for s in record.get("steps") or [] for t in s.get("turns") or []]
+    """Запись круга → разговор. Реплики лежат в `log` (карта), в `turns` или, как у тренировки, в `steps[].turns`."""
+    turns = record.get("log") or record.get("turns") or [t for s in record.get("steps") or [] for t in s.get("turns") or []]
     lines = [
         Line(str(t.get("sent") or t.get("said") or ""), str(t.get("answer") or t.get("shown") or ""), str(t.get("kind") or ""),
              tuple(str(o) for o in t.get("options") or ()))
         for t in turns
     ]  # fmt: skip
-    return Sample(key_of(record), tuple(x for x in lines if x.said or x.answer), str(record.get("goal") or ""), str(record.get("client_title") or ""))
+    return Sample(key_of(record), tuple(x for x in lines if x.said or x.answer), str(record.get("goal") or ""), client_title(record))
+
+
+def client_title(record: dict[str, Any]) -> str:
+    """«мебель», «кофейня», «ветеринар (банк Б)» — чьё это дело: судье так понятнее, о чём речь."""
+    from evals.coverage.grid import CLIENTS
+
+    return next((c.title for c in CLIENTS if c.id == record.get("client")), str(record.get("client") or ""))
+
+
+def marked(record: dict[str, Any], opinion: Opinion) -> dict[str, Any]:
+    """Та же запись круга с решением судьи: «нет» на «прошло» — «ответ не по делу», причина — первой строкой."""
+    why = [f"здравый смысл: {opinion.why or 'толковый сотрудник ответил бы не так'}", *(record.get("why") or [])]
+    return {**record, "outcome": outcome(str(record.get("outcome")), opinion), "why": why, "sense_verdict": opinion.verdict}
+
+
+def latest(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Последняя запись по каждой клетке и варианту: круг дописывается, а не переписывается (evals/coverage/run.py)."""
+    out: dict[tuple[str, str], dict[str, Any]] = {}
+    for n, r in enumerate(rows):
+        out[(str(r.get("cell") or r.get("key") or n), str(r.get("variant") or 0))] = r
+    return list(out.values())
 
 
 def packs(samples: Sequence[Sample], size: int = PACK) -> Iterator[list[Sample]]:
@@ -373,7 +395,8 @@ def main(argv: list[str] | None = None) -> int:
         print("SENSE=FAIL имя круга — буквы, цифры и дефис")
         return 2
     source, target = args.reports / f"coverage-{args.round}.jsonl", args.reports / f"coverage-{args.round}-sense.jsonl"
-    records = [r for r in read_jsonl(source) if wants(r)]
+    records = [r for r in latest(read_jsonl(source)) if wants(r)]
+    by_key = {key_of(r): r for r in records}
     have = {k for k, o in opinions_of(target).items() if o.judged}
     samples = [sample_of(r) for r in records if key_of(r) not in have]
     price = sum((estimate(x) for x in packs(samples, args.size)), Decimal("0")).quantize(Decimal("0.0001"))
@@ -395,6 +418,11 @@ def main(argv: list[str] | None = None) -> int:
             for o in rows:
                 if o.judged:
                     f.write(json.dumps({"key": o.key, "verdict": o.verdict, "why": o.why}, ensure_ascii=False) + "\n")
+        # «нет» на «прошло» — красная клетка: запись дописывается в круг, карта и `--only-red` берут последнюю
+        bad = [marked(by_key[o.key], o) for o in rows if o.verdict == NO and by_key[o.key].get("outcome") == "passed"]
+        if bad:
+            with source.open("a", encoding="utf-8", newline="\n") as f:
+                f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in bad)
 
     got = judge.run(samples, write)
     print(f"SENSE={'STOP' if judge.spend.stopped else 'OK'} {summary(got, judge.spend)}; файл {target.name}")

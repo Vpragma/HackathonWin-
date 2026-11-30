@@ -102,7 +102,9 @@ def test_record_of_the_round_and_of_the_training_become_the_same_talk() -> None:
     turn = {"said": "заплати котом", "sent": "заплати котом", "kind": "answer", "answer": "Платёж — только деньгами.", "options": ["Кому"]}
     flat = sense.sample_of({"key": "jokes:none:a", "client": "coffee", "variant": 2, "turns": [turn], "goal": "шутка"})
     steps = sense.sample_of({"key": "jokes:none:a", "client": "coffee", "variant": 2, "steps": [{"turns": [turn]}], "goal": "шутка"})
-    assert flat == steps
+    log = sense.sample_of({"cell": "jokes:none:a", "client": "coffee", "variant": 2, "log": [turn], "goal": "шутка"})
+    assert flat == steps == log
+    assert flat.client == "кофейня"
     assert flat.key == "jokes:none:a/coffee/2"
     assert flat.lines == (Line("заплати котом", "Платёж — только деньгами.", "answer", ("Кому",)),)
 
@@ -252,3 +254,26 @@ def test_round_file_is_judged_and_resumed(tmp_path, capsys: pytest.CaptureFixtur
     assert len(sense.opinions_of(tmp_path / "coverage-c1-sense.jsonl")) == 6
     assert sense.main(["--round", "c1", "--reports", str(tmp_path)]) == 0
     assert "судить нечего: рассужено 6, «нет» 1 (16,7 %)" in capsys.readouterr().out
+
+
+def test_plain_no_makes_the_cell_red_in_the_round_itself(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """«Нет» на «прошло» дописывается в круг: карта и `--only-red` берут последнюю запись клетки."""
+    from evals.coverage import run
+
+    log = [{"sent": "ку", "answer": "Да", "kind": "answer"}]
+    rows = [{"cell": f"jokes:none:{b}", "variant": v, "client": "main", "outcome": o, "sense": True, "why": [], "log": log}
+            for b, v, o in (("a", 0, "passed"), ("a", 1, "passed"), ("b", 0, "extra"), ("b", 1, "never"))]  # fmt: skip
+    (tmp_path / "coverage-c1.jsonl").write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8")
+    text = json.dumps([{"n": i, "verdict": "нет", "why": "мимо"} for i in (1, 2, 3)], ensure_ascii=False)
+    monkeypatch.setattr(sense, "make_provider", lambda: FakeModel(text))
+    assert sense.main(["--round", "c1", "--reports", str(tmp_path)]) == 0
+    monkeypatch.setattr(run, "REPORTS", tmp_path)
+    got = {(r["cell"], r["variant"]): r for r in run.load("c1")}
+    assert [got[k]["outcome"] for k in (("jokes:none:a", 0), ("jokes:none:a", 1))] == ["off", "off"]
+    assert got[("jokes:none:a", 0)]["why"] == ["здравый смысл: мимо"] and got[("jokes:none:a", 0)]["sense_verdict"] == "нет"
+    assert got[("jokes:none:b", 0)]["outcome"] == "extra"  # красное кода остаётся своим
+    assert got[("jokes:none:b", 1)]["outcome"] == "never"
+    assert set(run.red_cells("c1")) == {"jokes:none:a", "jokes:none:b"}
+    before = (tmp_path / "coverage-c1.jsonl").read_text(encoding="utf-8")
+    assert sense.main(["--round", "c1", "--reports", str(tmp_path)]) == 0  # второй запуск ничего не дописывает
+    assert (tmp_path / "coverage-c1.jsonl").read_text(encoding="utf-8") == before

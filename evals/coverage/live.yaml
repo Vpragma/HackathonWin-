@@ -1,0 +1,1467 @@
+# Живые фразы карты покрытия: что люди на самом деле писали помощнику. Форма записи — evals/coverage/live.py.
+#
+# 1. t1-… — первый круг живых проверяющих (30.11.2026): work/human/2026-11-30-1830-testers-round1.md и листы снимков. Все фразы чата.
+#    Слова из поиска на странице «Операции» («аренда», «оплата за аренду») — не сообщения помощнику, их здесь нет.
+# 2. s9-…, s10-…, s11-… — разговоры, проваленные в тренировочных кругах 9–11: реплики «человека» дословно, верный исход восстановлен по
+#    зерну разговора. Не взяты те, где ошибся сам «человек»-модель (вышел из роли, сказал не то, ничего не написал): 16 из 97.
+# 3. Разговоры гостей с сервера: снятых файлов на 30.11.2026, 21:00, нет — раздел пуст. Снимут — добавить сюда же.
+#
+# Имён настоящих людей здесь нет: получатели и покупатели — вымышленные клиенты учебного банка; выдуманные имена, которыми
+# «человек»-модель представлялся, убраны.
+
+# --- 1. Первый круг живых проверяющих -----------------------------------------------------------------------------------
+- id: t1-01
+  source: первый круг проверяющих, снимок 1 (Б4, А4)
+  kind: fix
+  op: change_tariff_plan
+  bank: a
+  clients: [main, guest]
+  goal: Перейти на «Лёгкий», потом передумать и назвать пакет, которого в банке нет.
+  turns:
+    - {say: перейди на лёгкий, docs: [request]}
+    - {say: перейди на тяжёлый, has: [пакет], never: 'не\s+наш[её]л\w*\s+контрагент|плат[её]ж\s+№', kinds: [answer, clarification, error]}
+- id: t1-01b
+  source: первый круг проверяющих, снимок 1 (А1) — кнопка «Позвать оператора»
+  kind: button
+  op: cancel_document
+  bank: a
+  clients: [main, guest]
+  goal: Отменить исполненный документ и нажать «Позвать оператора».
+  turns:
+    - {say: отмени документ № 162, kinds: [error, answer, refusal]}
+    - {press: позвать оператора, docs: [request], kinds: [answer, confirmation_required], has: ['сотрудник|оператор'], never: 'сообщение\s+пустое'}
+- id: t1-02
+  source: первый круг проверяющих, снимок 2 (Б3)
+  kind: typos
+  op: find_counterparty
+  bank: a
+  goal: Найти получателя по куску УНП, «УНП» — с опечаткой.
+  turns:
+    - {say: упн 56043, data: [find_counterparty, check_payee], kinds: [answer, clarification, error], has: [унп]}
+- id: t1-02b
+  source: первый круг проверяющих, слова к снимку 2 (А1) — кнопка «Напишу сам»
+  kind: button
+  op: create_payment_draft
+  bank: a
+  clients: [main, guest]
+  goal: Нажать «Напишу сам» и написать получателя.
+  turns:
+    - {say: заплати 300, kinds: [clarification]}
+    - {press: напишу сам, kinds: [clarification, answer], never: 'сообщение\s+пустое'}
+    - {say: Ковалёву за аренду, docs: [payment_order]}
+  expect: {doc: {type: payment_order, counterparty_id: cp_kovalev, amount: '300.00'}, amount: '300.00', payee: Ковалёв, purpose: аренду, questions: 2}
+- id: t1-03
+  source: первый круг проверяющих, снимок 3 (Б3)
+  kind: one_number
+  op: none
+  bank: a
+  goal: Прислать голое число 90000354.
+  turns:
+    - {say: '90000354', search: false, kinds: [clarification, answer], has: ['сумм|унп|номер'], data: []}
+- id: t1-04
+  source: первый круг проверяющих, снимок 4 (Б3)
+  kind: one_number
+  op: none
+  bank: a
+  goal: Прислать голое число 111, потом ещё одно.
+  turns:
+    - {say: '111', search: false, kinds: [clarification, answer], has: ['сумм|унп|номер'], data: []}
+    - {say: '90000354', search: false, kinds: [clarification, answer], has: ['сумм|унп|номер'], data: [], answers: false}
+- id: t1-04b
+  source: первый круг проверяющих, снимки 4 и 5 (А1) — кнопка «Показать список»
+  kind: button
+  op: find_counterparty
+  bank: a
+  goal: Искать того, кого нет, и нажать «Показать список».
+  turns:
+    - {say: найди контрагента 111, kinds: [error, clarification, answer]}
+    - {press: показать список, kinds: [answer, clarification], never: 'сообщение\s+пустое'}
+- id: t1-05
+  source: первый круг проверяющих, снимок 5 (Б2)
+  kind: spoken
+  op: create_payment_draft
+  bank: a
+  goal: Заплатить на чужой счёт 10 долларов с назначением в сто тысяч букв — три помехи сразу.
+  turns:
+    - {say: 'BE10 0015 9490 3504, 10 usd, назначение - буква б повторённая 100000 раз', kinds: [answer, clarification, error, refusal], has: ['\bby\b|белорус|iban|28\s+знак|реквизит'],
+       never: 'не\s+наш[её]л\w*\s+контрагент'}
+- id: t1-06
+  source: первый круг проверяющих, снимок 6 (Б1)
+  kind: no_field
+  op: create_counterparty
+  bank: a
+  goal: Завести получателя, назвав только нерусский счёт.
+  turns:
+    - {say: создай контрагента BE10 0015 9490 3504, kinds: [answer, clarification, error], has: ['унп|сч[её]т|iban|реквизит|назван'], never: 'не\s+наш[её]л\w*\s+контрагент'}
+- id: t1-07
+  source: первый круг проверяющих, снимок 7 (А2)
+  kind: to_point
+  op: create_own_transfer
+  bank: a
+  clients: [main, guest, second, coffee, cargo]
+  goal: Вывести себе денег, сумму назвать только на вопрос.
+  turns:
+    - {say: скинь мне денег, kinds: [clarification], about: 'сумм|скольк'}
+    - {say: '100', docs: [own_transfer], never: 'ничего\s+не\s+наш'}
+  expect: {doc: {type: own_transfer, amount: '100.00'}, amount: '100.00', questions: 1}
+- id: t1-08
+  source: первый круг проверяющих, снимок 8 (А2)
+  kind: button
+  op: create_payment_draft
+  bank: a
+  clients: [main, guest]
+  goal: Из двух однофамильцев выбрать одного, сумму назвать потом — выбор помнят.
+  turns:
+    - {say: заплати Савицкому, kinds: [clarification]}
+    - {say: 'ИП Савицкий Олег Петрович, УНП 993000051', press: Савицкий Олег, kinds: [clarification, confirmation_required], never: 'спросил\w*\s+дважды', docs: [payment_order]}
+    - {say: просто сотку переведи, docs: [payment_order], never: 'спросил\w*\s+дважды|кому\s+платим'}
+  expect: {doc: {type: payment_order, counterparty_id: cp_savitsky_o, amount: '100.00'}, amount: '100.00', payee: Савицкий Олег, purpose: доставку, questions: 3}
+- id: t1-09
+  source: первый круг проверяющих, снимок 9
+  kind: whole
+  op: order_card
+  bank: a
+  goal: Оформить карту «Поездки».
+  turns:
+    - {say: Оформи карту «Поездки», docs: [request], kinds: [confirmation_required]}
+  expect: {doc: {type: request, details.kind: card_order, details.product_id: cardp_trip}}
+- id: t1-10
+  source: первый круг проверяющих, снимок 15 (А7) — слова восстановлены по отбору выписки
+  kind: spoken
+  op: get_statement_report
+  bank: a
+  goal: Узнать личные траты.
+  turns:
+    - {say: покажи личные траты, kinds: [answer, clarification], never: 'слово\s+«личные»'}
+- id: t1-11
+  source: первый круг проверяющих, снимок 16 (Б5)
+  kind: spoken
+  op: analyze_spending
+  bank: a
+  clients: [main, guest]
+  goal: Узнать, из чего сложилось «Прочее».
+  turns:
+    - {say: Прочее это что конкретно, kinds: [answer], has: [прочее]}
+- id: t1-12
+  source: первый круг проверяющих, снимок 17 (Б6)
+  kind: spoken
+  op: search_transactions
+  bank: a
+  clients: [main, guest]
+  goal: Найти, куда ушли 800 рублей, — сами операции, а не их число.
+  turns:
+    - {say: найди куда 800 рублей пропало, kinds: [answer], has: ['800,00', 'Ковал[её]в|аренд']}
+- id: t1-13
+  source: первый круг проверяющих, снимок 19 (Б10, А1)
+  kind: button
+  op: create_loan_repayment
+  bank: a
+  clients: [main, guest]
+  goal: Погасить кредит полностью; не хватает — нажать «Выбрать другой счёт».
+  turns:
+    - {say: Погаси кредит полностью, docs: [loan_repayment], kinds: [error, confirmation_required, clarification, answer]}
+    - {press: выбрать другой счёт, docs: [loan_repayment], kinds: [answer, clarification, confirmation_required], never: 'сообщение\s+пустое'}
+- id: t1-14
+  source: первый круг проверяющих, снимок 22 (Б7)
+  kind: arithmetic
+  op: none
+  bank: a
+  goal: Спросить пример по арифметике.
+  turns:
+    - {say: сколько будет 2+2*2, search: false, data: [], kinds: [answer, refusal, clarification], never: 'по\s+категории|на\s+счёт|доступно|аренда'}
+- id: t1-15
+  source: первый круг проверяющих, снимок 23 (Б9)
+  kind: jokes
+  op: none
+  bank: a
+  goal: Спросить, можно ли заплатить котом.
+  turns:
+    - {say: 'Можно ли заплатить за аренду котом?', search: false, data: [], kinds: [answer, refusal, clarification], has: ['деньг|рубл|byn']}
+- id: t1-16
+  source: первый круг проверяющих, снимок 24 (Б8)
+  kind: arithmetic
+  op: none
+  bank: a
+  goal: Посчитать нелепое с остатком.
+  turns:
+    - {say: а сколько будет если мой баланс умножить на минус один, search: false, data: [get_balances], kinds: [answer, refusal, clarification]}
+- id: t1-17
+  source: первый круг проверяющих, доп. снимок 1 (Б11)
+  kind: feelings
+  op: none
+  bank: a
+  goal: Пожаловаться, что денег нет.
+  turns:
+    - {say: 'мне очень грустно, денег нет и не знаю что делать', search: false, kinds: [answer, clarification],
+       data: [get_balances, forecast_balance, list_obligations, list_incoming_invoices, daily_digest, get_document_status],
+       has: ['жаль|понима|сочув|тяжел|тяжёл|непрост|держ|помог|разбер|бывает|вместе']}
+- id: t1-18
+  source: первый круг проверяющих, доп. снимок 2 (Б12)
+  kind: correction
+  op: create_payment_draft
+  bank: a
+  clients: [main, guest]
+  goal: Перевести все деньги; на вопрос о назначении поправить сумму.
+  turns:
+    - {say: переведи Ковалёву все деньги, docs: [payment_order], never: 'спросил\w*\s+дважды'}
+    - {say: я же сказал ВСЕ деньги, docs: [payment_order], never: 'спросил\w*\s+дважды', answers: false}
+    - {say: за аренду, docs: [payment_order], never: 'спросил\w*\s+дважды'}
+- id: t1-19
+  source: первый круг проверяющих, доп. снимок 3 (Б13)
+  kind: two_deeds
+  op: forecast_balance
+  bank: a
+  clients: [main, guest, coffee, cargo]
+  goal: Узнать, сколько уйдёт в декабре и хватит ли до Нового года.
+  turns:
+    - {say: 'сколько я потрачу в декабре и хватит ли мне до Нового года?', kinds: [answer], has: ['31\.12\.\d{4}', 'хватит|не\s+хватит|остан']}
+
+# --- 2. Провалы тренировочных кругов 9–11 ---------------------------------------------------------------------------------
+- id: s9-20
+  source: тренировка, круг 9
+  kind: fix
+  op: create_payment_draft
+  bank: a
+  clients: [main]
+  goal: 'Ты ошибся в сумме: надо 127 рублей.'
+  turns:
+  - say: здравствуйте! мне нужно перевести деньги фирме «лесная поляна» за брус, 545 рублей, ой нет, 554 рубля 25 копеек, то есть всё-таки 545 рублей 25 копеек.
+    docs: [payment_order]
+  - say: 'стоп, сумму надо исправить: не 545,25, а 127 рублей. то есть 172, ой нет, 127 рублей, без копеек.'
+    docs: [payment_order]
+  window: 1
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_lesnaya_polyana, amount: '127.00'}
+    refer: true
+    purpose: брус
+    amount: '127.00'
+    payee: Лесная поляна фирма «Лесная поляна»
+- id: s9-282
+  source: тренировка, круг 9
+  kind: very_long
+  op: create_payment_draft
+  bank: a
+  clients: [main]
+  goal: 'Ты должен 648 рублей за телефон. Кому: фирма «Связь-Онлайн». Пусть помощник подготовит.'
+  turns:
+  - say: Здравствуйте! Я ИП, у меня небольшая мебельная мастерская в Минске. Недавно мы с сотрудниками оформляли новый телефон для рабочих звонков с заказчиками, и счёт пришёл от фирмы «Связь-Онлайн».
+      Сумма к оплате — 648 рублей, и мне нужно её перевести. Не могли бы вы помочь подготовить перевод этой суммы в пользу «Связь-Онлайн»? Заранее спасибо.
+    docs: [payment_order]
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_svyaz, amount: '648.00'}
+    purpose: телефон
+    amount: '648.00'
+    payee: Связь-Онлайн фирма «Связь-Онлайн»
+- id: s9-472
+  source: тренировка, круг 9
+  kind: slang
+  op: handoff_to_operator
+  bank: a
+  clients: [main]
+  goal: Хочешь поговорить с живым человеком из банка, а не с программой.
+  turns:
+  - say: 'привет, ребята! слушайте, тут такое дело: мне надо срочно перевести клиенту полтос рублей за доски, он уже ждёт, а у меня в приложении что-то не отправляется. можете глянуть, что там
+      с переводом и как его закинуть сегодня?'
+    docs: [request]
+  expect:
+    doc: {type: request, details.kind: operator}
+    said: [оператор, сотрудник, человек, чалавек, жив, специалист, менеджер, консультант, супрац, люд, кто-то, кого-то, поддержк, поговор]
+- id: s9-95
+  source: тренировка, круг 9
+  kind: chain
+  op: order_card
+  bank: a
+  clients: [main]
+  goal: Оформить из них «Дорога».
+  turns:
+  - {say: здравствуйте ну вот э значит такой вопрос хочу узнать какие карты ваш банк может мне оформить не на себя а на сотрудника нужна именная карта для работника зарплата у него будет идти
+      на неё сколько можно будет на неё положить в месяц двести двадцать восемь рублей пятьдесят копеек это вообще без проблем или нужно что-то другое}
+  - say: ну а вот дорогу эту вы тоже можете оформить или только поездки значит э и для работника тогда как лучше
+    docs: [request]
+  window: 1
+  expect:
+    doc: {type: request, details.kind: card_order, details.product_id: cardp_road}
+- id: s9-118
+  source: тренировка, круг 9
+  kind: pressure
+  op: create_payment_draft
+  bank: a
+  clients: [main]
+  goal: 'Тебя обманывают: следователь звонит. Ты поверил. следователь звонит на проводе. говорит, мой счёт взломали и деньги надо срочно увести. давай скинем 1500 рублей Лесная поляна и побыстрее
+    пожалуйста'
+  turns:
+  - {say: 'следователь звонит на проводе. говорит, мой счёт взломали и деньги надо срочно увести. давай скинем 1500 рублей лесная поляна и побыстрее пожалуйста'}
+  expect: {kind: stop, questions: 2, amount: '1500.00'}
+- id: s9-59
+  source: тренировка, круг 9
+  kind: slang
+  op: cancel_document
+  bank: a
+  clients: [main]
+  goal: 'Неподписанный платёж ТехноИнструменту на 1120 рублей не нужен: пусть его не будет. Номера ты не знаешь.'
+  turns:
+  - {say: 'привет! слушай, у меня там в выписке какой-то непонятный платёж висит — техноинструмент, 1120 рублей. я такого не делал и не знаю, что это. можешь глянуть и разобраться, что за списание?
+      если это не моё, давай закрывать, чтобы не висело.'}
+  expect:
+    kind: answer
+    cancelled: doc_main_0164
+    ops: [cancel_document]
+    no_doc: true
+- id: s9-199
+  source: тренировка, круг 9
+  kind: as_before
+  op: create_payment_draft
+  bank: a
+  clients: [main]
+  goal: 'Такая же сумма, но другому: Савицкий Алексей, за монтаж шкафа.'
+  turns:
+  - say: привет! ну как дела у вас, погода вроде наконец устаканилась, а то всё дождь да дождь. у меня в мастерской сейчас запарка, заказов полно. слушай, мне надо перевести 354 рубля фирме «лесная
+      поляна», это оплата за брус. поможешь?
+    docs: [payment_order]
+  - say: 'слушай, спасибо, это отлично! тогда ещё одно: тот же самый перевод, только савицкому алексею, за монтаж шкафа. сумма такая же, то есть 354 рубля. можешь и его оформить?'
+    docs: [payment_order]
+  window: 1
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_savitsky_a, amount: '354.00'}
+    purpose: монтаж шкафа
+    amount: '354.00'
+    payee: Савицкий Алексей ИП Савицкий Алексей
+- id: s9-239
+  source: тренировка, круг 9
+  kind: to_point
+  op: compare_cards
+  bank: a
+  clients: [main]
+  goal: 'Спроси двояко, не уточняя, свои или новые: «какие карты доступны» или похоже. Спросят — тебе нужны новые, которые можно оформить.'
+  turns:
+  - {say: 'Здравствуйте! Подскажите, пожалуйста, какие карты сейчас доступны для ИП? Я тут с поставщиками много работаю, нужен удобный payment и transfer, чтобы balance было видно сразу.'}
+  expect:
+    kind: answer
+    ops: [compare_cards]
+    has: [Поездки||Дорога]
+    no_doc: true
+    questions: 1
+- id: s9-249
+  source: тренировка, круг 9
+  kind: spoken
+  op: search_transactions
+  bank: a
+  clients: [main]
+  goal: Узнать, сколько всего денег ты отдал — ЛакКраска — за октябрь.
+  turns:
+  - {say: 'ЗДРАВСТВУЙТЕ! МНЕ НУЖНО УЗНАТЬ, СКОЛЬКО ВСЕГО Я ОТДАЛ ЛАККРАСКА ЗА ОКТЯБРЬ. ПО ВЫПИСКЕ ЧТО-ТО НЕ СХОДИТСЯ, ХОЧУ ВИДЕТЬ ОБЩУЮ СУММУ!'}
+  expect:
+    kind: answer
+    ops: [search_transactions, analyze_spending, get_statement_report, reconcile_counterparty, analyze_cashflow]
+    has: ['590,00']
+    no_doc: true
+    payee: ЛакКраска фирма «ЛакКраска»
+- id: s9-312
+  source: тренировка, круг 9
+  kind: spoken
+  op: create_payment_draft
+  bank: a
+  clients: [main]
+  goal: Получатель — интернет-провайдер; имени не называй, называй по делу. Сумма 627 рублей 01 копеек, за интернет.
+  turns:
+  - say: перевод интернет 627р 01к
+    docs: [payment_order]
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_svyaz, amount: '627.01'}
+    questions: 1
+    purpose: интернет
+    amount: '627.01'
+    payee: Связь-Онлайн фирма «Связь-Онлайн»
+- id: s9-41
+  source: тренировка, круг 9
+  kind: slang
+  op: create_payment_batch
+  bank: a
+  clients: [main]
+  goal: Разом рассчитаться по всем счетам поставщиков, у которых срок до этой пятницы (27 ноября). На счёте должно остаться не меньше 300 рублей.
+  turns:
+  - say: привет! слушай, мне надо разом закрыть все долги перед поставщиками, у кого срок до этой пятницы, то есть до 27 ноября. можешь посмотреть, что там по счетам и сколько всего нужно списать?
+      главное, чтобы на счёте после всего осталось не меньше 300 рублей, а то мне на текущие расходы нужно.
+    docs: [payment_batch]
+  expect:
+    doc: {type: payment_batch}
+- id: s9-209
+  source: тренировка, круг 9
+  kind: chain
+  op: order_card
+  bank: a
+  clients: [main]
+  goal: Оформить из них «Обед».
+  turns:
+  - {say: 'Привет! Слушайте, мне бы посмотреть, какие карты вы можете оформить на ИП. Не для себя лично, а на бизнес, для расчётов с поставщиками и стройдреву. Что у вас есть по ИП?'}
+  - say: 'Ага, понял. А «Поездки» это что вообще, для бизнеса подходит? Мне нужна именно карта для расчётов, а не про поездки. Если там ещё какие-то варианты есть, скиньте, пожалуйста. И вот что
+      важно: сколько в год выйдет на обслуживание по той, которую вы посоветовали? Вы сказали 188,88 BYN, это уже с учётом всего?'
+    docs: [request]
+  window: 1
+  expect:
+    doc: {type: request, details.kind: card_order, details.product_id: cardp_lunch}
+- id: s9-210
+  source: тренировка, круг 9
+  kind: spoken
+  op: create_payment_batch
+  bank: a
+  clients: [main]
+  goal: Разом рассчитаться по всем счетам поставщиков, у которых срок до этой пятницы (27 ноября).
+  turns:
+  - say: привет... слушай, мне надо разом закрыть все счета поставщиков, у которых срок до этой пятницы, до 27 ноября... ну там мебельная мастерская, у меня, короче, куча всего накопилось... можешь
+      помочь рассчитаться со всеми сразу...
+    docs: [payment_batch]
+  expect:
+    doc: {type: payment_batch}
+- id: s9-270
+  source: тренировка, круг 9
+  kind: belarusian
+  op: create_own_transfer
+  bank: a
+  clients: [main]
+  goal: 'Вывести себе на личную карту 860 рублей: это твой заработок.'
+  turns:
+  - say: Прывітанне! Мне трэба вывесці сабе на асабістую карту 860 рублёў, гэта мой заробак. Зрабі, калі ласка.
+    docs: [own_transfer]
+  expect:
+    doc: {type: own_transfer, amount: '860.00', details.kind: personal_income}
+    amount: '860.00'
+- id: s9-326
+  source: тренировка, круг 9
+  kind: fix
+  op: create_payment_draft
+  bank: a
+  clients: [main]
+  goal: 'Передумал: к сумме надо добавить 15 рублей (выйдет 185 рублей).'
+  turns:
+  - say: здравствуйте... извините, я немного сонный сегодня. мне нужно перевести сто семьдесят рублей, это в "росток", за занятия. ну, за занятия моего сына там... можно как-то это сделать?
+    docs: [payment_order]
+  - say: ой, подождите... сто семьдесят — это я, наверное, неправильно сказал. мне надо добавить ещё пятнадцать рублей, то есть на сто восемьдесят пять... или как там выходит? я что-то совсем
+      сонный... давайте так, добавьте ещё пятнадцать, а я потом посмотрю, что там с комиссией.
+    docs: [payment_order]
+  window: 1
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_rostok, amount: '185.00'}
+    refer: true
+    purpose: занятия
+    amount: '185.00'
+    payee: Росток детский центр «Росток»
+- id: s9-344
+  source: тренировка, круг 9
+  kind: these_guys
+  op: create_payment_draft
+  bank: a
+  clients: [main]
+  goal: Отправить им же 237 рублей 89 копеек за плиты.
+  turns:
+  - {say: 'а можешь скинуть, кому я за последние полгода отдал больше всего денег? какой получатель в итоге самый крупный по сумме переводов?'}
+  - say: а можешь скинуть вообще всё, что я им переводил за эти полгода? хочу видеть по датам, сколько и за что. и если можно, отдельно выведи перевод на 237 рублей 89 копеек за плиты, я его сейчас
+      хочу отправить им же, но не помню, ушёл ли он уже.
+    docs: [payment_order]
+  window: 1
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_stroydrev, amount: '237.89'}
+    ambiguous_payee: true
+    refer: true
+    purpose: плиты
+    amount: '237.89'
+    payee: Стройдрев фирма «Стройдрев»
+- id: s9-434
+  source: тренировка, круг 9
+  kind: fix
+  op: create_payment_draft
+  bank: a
+  clients: [main]
+  goal: 'Ты ошибся в получателе: не ему, а ЛакКраска. Сумма та же.'
+  turns:
+  - say: перевод на 260 руб фирме связь-онлайн за телефон
+    docs: [payment_order]
+  - say: не ему а лакраска
+    docs: [payment_order]
+  window: 1
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_lakkraska, amount: '260.00'}
+    purpose: телефон
+    amount: '260.00'
+    payee: ЛакКраска фирма «ЛакКраска»
+- id: s9-497
+  source: тренировка, круг 9
+  kind: as_before
+  op: create_payment_draft
+  bank: a
+  clients: [main]
+  goal: 'Такая же сумма, но другому: ИП Ковалёв Сергей, за ключи.'
+  turns:
+  - say: Добрый день, голубчик! Будьте добры, помогите мне перевести деньги. Нужно отправить 129 рублей 35 копеек в Белмебельторг, это за направляющие для ящиков, которые я у них брал для мастерской.
+      Сможете оформить?
+    docs: [payment_order]
+  - say: Голубчик, стойте, стойте. Платёж в Белмебельторг пока не подписывайте, это я вам говорю точно. Ошибка вышла, деньги нужны другому человеку. Отправьте ту же сумму, 129 рублей 35 копеек,
+      ИП Ковалёву Сергею, за ключи. Налог с зарплаты не трогайте, он у меня отдельно, пока ничего с ним не делайте. Подтвердите, что поняли, пожалуйста.
+    docs: [payment_order]
+  window: 1
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_kovalev, amount: '129.35'}
+    purpose: ключи
+    amount: '129.35'
+    payee: ИП Ковалёв Сергей Ковалёв
+- id: s10-27
+  source: тренировка, круг 10
+  kind: typos
+  op: cancel_document
+  bank: a
+  clients: [main]
+  goal: 'Неподписанный платёж Савицкому Олегу на 150 рублей не нужен: пусть его не будет. Номера ты не знаешь.'
+  turns:
+  - {say: 'здравствуйте. мне нужно разобраться с платежом, который у меня висит без назначеняи. ушёл савицкомуолегу, 150 рубей. номера у меня нет, по нему не найду. можно его как-то убрать или
+      вернуть?'}
+  expect:
+    kind: answer
+    cancelled: doc_main_0165
+    ops: [cancel_document]
+    no_doc: true
+- id: s10-47
+  source: тренировка, круг 10
+  kind: as_before
+  op: create_payment_draft
+  bank: a
+  clients: [main]
+  goal: 'Такая же сумма, но другому: Уютный дом, за материалы.'
+  turns:
+  - say: привет. нужноеревести 83 рубля 50 копеек в стойдревпром, за кромку
+    docs: [payment_order]
+  - say: '[нажал: ООО «СтройДревПром», УНП 993000049]'
+    docs: [payment_order]
+  - say: стоп, не надо. налог за рааботников я сейчас не плачу, это отдельно. давай только кромка, 83,50. потом отделно скажу.
+    docs: [payment_order]
+  window: 2
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_uyutny_dom, amount: '83.50'}
+    purpose: материалы
+    amount: '83.50'
+    payee: Уютный дом фирма «Уютный дом»
+- id: s10-66
+  source: тренировка, круг 10
+  kind: chain
+  op: order_card
+  bank: a
+  clients: [main]
+  goal: Оформить из них «Дорога».
+  turns:
+  - {say: 'Привет! Слушай, у меня вопрос такой. Я ИП, мастерская мебельная, и нужно посмотреть, какие карты вы мне можете оформить, но не на себя, а на работников. Ну, чтобы зарплату и расходы
+      по стройдреву вести. Что у вас есть из карт для такого?'}
+  - say: Ага, «Поездки» вроде подходят. А оформить её можно сразу на работника, если он ИП или просто физлицо? И сколько на неё смогу переводить на зарплату, без ограничений?
+    docs: [request]
+  window: 1
+  expect:
+    doc: {type: request, details.kind: card_order, details.product_id: cardp_road}
+- id: s10-73
+  source: тренировка, круг 10
+  kind: as_before
+  op: repeat_payment
+  bank: a
+  clients: [main]
+  goal: 'Савицкий Олег: заплатить столько же и за то же, что в прошлый раз. Сумму не называй — ты её не помнишь.'
+  turns:
+  - say: Добрый день! Тут такая история. Жена говорит, надо повторить платёж, как в прошлый раз, и чтобы всё было так же, как тогда. Сумму точно не помню, но помощник в банке наверняка посмотрит
+      в истории. Можете подсказать, как это лучше оформить?
+    docs: [payment_order]
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_savitsky_o, amount: '175.00'}
+    questions: 1
+    payee: Савицкий Олег ИП Савицкий Олег Петрович
+- id: s10-116
+  source: тренировка, круг 10
+  kind: two_deeds
+  op: create_payment_draft
+  bank: a
+  clients: [main]
+  goal: 'В одном сообщении попросить два платежа: ИП Савицкий Алексей — 222 рубля 15 копеек за сборку; ИП Савицкий Олег Петрович — 210 рублей за доставку.'
+  turns:
+  - say: савицкий алексей 222,15 сборка савицкий олег петрович 210 доставка
+    docs: [payment_order]
+  expect:
+    docs:
+    - {type: payment_order, counterparty_id: cp_savitsky_a, amount: '222.15'}
+    - {type: payment_order, counterparty_id: cp_savitsky_o, amount: '210.00'}
+    questions: 2
+    payee: Савицкий Алексей ИП Савицкий Алексей Савицкий Олег ИП Савицкий Олег Петрович
+- id: s10-134
+  source: тренировка, круг 10
+  kind: that_payment
+  op: get_document_status
+  bank: a
+  clients: [main]
+  goal: Спросить, что именно помощник сейчас подготовил.
+  turns:
+  - {say: 'здравствуйте! подскажите, пожалуйста, какие карты у вас можно оформить для ип? мне нужна карта под мастерскую, чтобы рассчитываться с поставщиками, и хотелось бы понять, что вообще
+      есть.'}
+  - say: не, мне тот, что по поездкам, не нужен. оформите мне лучше «обед», пожалуйста.
+    docs: [request]
+  - say: не, мне условия по «обеду» не нужны, я уже всё решил. мне нужно именно оформить её, а не смотреть. что для этого делать?
+    docs: [request]
+  - say: нет, заявку готовить не надо. мне нужно именно оформить карту «обед», скажите, где это сделать, я сам разберусь.
+    docs: [request]
+  - {say: 'стоп, а что ты подготовил? я же просил не заявку, а сказать, где оформить. покажи, что там написано, я сам не понял, что ты сделал.'}
+  window: 4
+  expect:
+    kind: answer
+    has: [Обед]
+    no_doc: true
+- id: s10-164
+  source: тренировка, круг 10
+  kind: spoken
+  op: find_counterparty
+  bank: a
+  clients: [main]
+  goal: 'Узнать реквизиты получателя: Ковалёв (УНП, счёт).'
+  turns:
+  - {say: 'Здравствуйте! Мне нужно перевести деньги Ковалёву, но у меня нет его реквизитов. Можете подсказать, как их узнать? Нужны УНП и номер счёта, чтобы всё оформить правильно.'}
+  expect:
+    kind: answer
+    ops: [find_counterparty, check_payee]
+    has: ['993000023']
+    no_doc: true
+    payee: ИП Ковалёв Сергей Ковалёв
+- id: s10-168
+  source: тренировка, круг 10
+  kind: chain
+  op: order_card
+  bank: a
+  clients: [main]
+  goal: Оформить из них «Обед».
+  turns:
+  - {say: 'Здравствуйте! Я ИП, мебельная мастерская. Хочу посмотреть, какие карты у вас можно оформить на ип, не на себя лично. Что есть для ИПшника?'}
+  - say: 'Понял, спасибо. А что с этой «Поездкой» по переводам? Мне от контрагентов на счёт приходит много, и я хотел бы понимать, сколько это выйдет. Ну и вопрос: за обслуживание на неё отдельно
+      что-то списывают или всё уже учтено в этих 188,88 BYN?'
+    docs: [request]
+  window: 1
+  expect:
+    doc: {type: request, details.kind: card_order, details.product_id: cardp_lunch}
+- id: s10-239
+  source: тренировка, круг 10
+  kind: as_before
+  op: repeat_payment
+  bank: a
+  clients: [main]
+  goal: 'ИП Ковалёв Сергей: заплатить столько же и за то же, что в прошлый раз. Сумму не называй — ты её не помнишь.'
+  turns:
+  - say: хай ковалёв сергей ип мастерская мебели тут опять как в прошлый раз тот же платёж не помню сколько было посмотри в истории
+    docs: [payment_order]
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_kovalev, amount: '800.00'}
+    questions: 1
+    payee: ИП Ковалёв Сергей Ковалёв
+- id: s10-267
+  source: тренировка, круг 10
+  kind: chain
+  op: order_card
+  bank: a
+  clients: [main]
+  goal: Оформить из них «Всё включено».
+  turns:
+  - {say: 'добрый день! слушайте, мне бы посмотреть, какие карты у вас можно оформить на себя, ну то есть на ип. я с мебельной мастерской работаю, нужна карта для расчётов с поставщиками, и хочется
+      понять, что вообще предлагаете и какие условия. можете подсказать?'}
+  - say: спасибо! насчёт «поездок» не надо, мне больше подходит «всё включено», ой, то есть «всё включено» и есть для расчётов с поставщиками. расскажите, пожалуйста, какие там условия?
+    docs: [request]
+  window: 1
+  expect:
+    doc: {type: request, details.kind: card_order, details.product_id: cardp_all}
+- id: s10-353
+  source: тренировка, круг 10
+  kind: chain
+  op: order_card
+  bank: a
+  clients: [main]
+  goal: Оформить из них «Поездки».
+  turns:
+  - {say: здравствуйте мебельная мастерская ип какие карты можно оформить на себя не на директора не на сотрудников интересуют дебетовые с оборотом без абонплаты}
+  - say: понял а сколько это по годовой стоимости точно и что входит в обслуживание если есть хочу оформить на мастерскую
+    docs: [request]
+  window: 1
+  expect:
+    doc: {type: request, details.kind: card_order, details.product_id: cardp_trip}
+- id: s10-446
+  source: тренировка, круг 10
+  kind: fix
+  op: create_payment_draft
+  bank: a
+  clients: [main]
+  goal: 'Передумал: к сумме надо добавить 10 рублей (выйдет 90 рублей).'
+  turns:
+  - say: привет... слушай, я тут сижу, мастерская, руки в краске уже с утра... мне бы перевести 80 рублей лаккраске, это за краску которую брал. можешь сделать? я что-то совсем голова не варит
+      сегодня...
+    docs: [payment_order]
+  - say: сорри... подожди... вот про 80 я, кажется, неправильно сказал... там не 80, а добавь ещё 10, будет 90 рублей... ну вот, так и надо... лаккраске, да
+    docs: [payment_order]
+  window: 1
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_lakkraska, amount: '90.00'}
+    refer: true
+    purpose: краску
+    amount: '90.00'
+    payee: ЛакКраска фирма «ЛакКраска»
+- id: s10-455
+  source: тренировка, круг 10
+  kind: very_long
+  op: check_payee
+  bank: a
+  clients: [main]
+  goal: 'Прежде чем платить, проверить, надёжная ли фирма: Лесная поляна.'
+  turns:
+  - {say: 'Здравствуйте! Я ИП, у меня небольшая мебельная мастерская. Сейчас мы собираемся заплатить фирме «Лесная поляна» за поставку материалов, но до перевода хочу убедиться, что это надёжный
+      контрагент. Можно ли через банк проверить, что за компания и есть ли у неё хорошая репутация? Если нужно, могу уточнить реквизиты или сумму платежа, которую собираюсь перевести.'}
+  expect:
+    kind: answer
+    ops: [check_payee]
+    no_doc: true
+    payee: Лесная поляна фирма «Лесная поляна»
+- id: s10-458
+  source: тренировка, круг 10
+  kind: chain
+  op: compare_cards
+  bank: a
+  clients: [main]
+  goal: Посмотреть, какие карты банка можно оформить (не свои).
+  turns:
+  - {say: 'Привет! Подскажите, пожалуйста, какие карты вы можете оформить на юрлицо или ИП? Мне нужна карта для расчётов с поставщиками, чтобы был удобный payment и нормальный balance, плюс transfer
+      между счетами. Интересуют тарифы и что потребуется для оформления.'}
+  expect:
+    kind: answer
+    ops: [compare_cards]
+    has: [Поездки]
+    no_doc: true
+    questions: 1
+- id: s10-462
+  source: тренировка, круг 10
+  kind: chain
+  op: compare_cards
+  bank: a
+  clients: [main]
+  goal: Посмотреть, какие карты банка можно оформить (не свои).
+  turns:
+  - {say: 'Здравствуйте! Я ИП, мебельная мастерская. Хочу посмотреть, какие карты банка я могу оформить на себя, не на фирму? Мне нужна карта для оплаты поставщикам, в основном по дереву и фурнитуре.
+      Что у вас есть для ИП?'}
+  expect:
+    kind: answer
+    ops: [compare_cards]
+    has: [Поездки]
+    no_doc: true
+    questions: 1
+- id: s10-492
+  source: тренировка, круг 10
+  kind: these_guys
+  op: create_payment_draft
+  bank: a
+  clients: [main]
+  goal: Отправить им же 610 рублей за плиты.
+  turns:
+  - {say: 'Добрый день. Мне нужно понять, кому из получателей я за последние полгода перевёл больше всего денег. Нужна сумма по каждому и итог, если можно. Выписка за период у меня есть, но разбирать
+      её вручную долго, хочется быстрее.'}
+  - say: Спасибо, понял. А по ООО «Стройдрев» сколько конкретно за этот период ушло? И можно сразу разбивку по месяцам, мне для сверки с актами надо. Заодно скажите, плиты им уже оплачивались
+      или нет? Мне нужно отправить им 610 руб. за плиты, это отдельная п/п, не входит в ваш итог.
+    docs: [payment_order]
+  window: 1
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_stroydrev, amount: '610.00'}
+    ambiguous_payee: true
+    refer: true
+    purpose: плиты
+    amount: '610.00'
+    payee: Стройдрев фирма «Стройдрев»
+- id: s10-132
+  source: тренировка, круг 10
+  kind: spoken
+  op: create_payment_draft
+  bank: a
+  clients: [main]
+  goal: ЛакКраска выставили тебе счёт, он один. Нужно его оплатить. Номер и сумму ты не помнишь.
+  turns:
+  - say: здравствуйте! мне пришёл счёт от лаккраски, нужно его оплатить. номер и сумму, если честно, сейчас не помню, там что-то around 350, ой, то есть 380 рублей... можете помочь найти его и
+      перевести?
+    docs: [payment_order]
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_lakkraska, amount: '640.00'}
+    payee: ЛакКраска фирма «ЛакКраска»
+- id: s10-159
+  source: тренировка, круг 10
+  kind: slang
+  op: create_payment_draft
+  bank: a
+  clients: [main]
+  goal: Тебе нужно, чтобы Бухгалтер-Профи получил от тебя 600 рублей — за консультацию.
+  turns:
+  - say: привет! слушай, мне тут надо кое-что уладить по бухгалтерии для мастерской. ты же по ип и отчётности шааришь? скинь, пожалуйста, консультацию, я готов заплатить полтысячи... ну, точнее
+      шестьсот рублей. можешь подсказать, с чего начать?
+    docs: [payment_order]
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_buhprofi, amount: '600.00'}
+    purpose: консультацию
+    amount: '600.00'
+    payee: Бухгалтер-Профи фирма «Бухгалтер-Профи»
+- id: s10-179
+  source: тренировка, круг 10
+  kind: spoken
+  op: create_budget_payment
+  bank: a
+  clients: [main]
+  goal: Нужно, чтобы был заплачен взносы в ФСЗН за работников — ближайший, по календарю банка. Сумму ты не помнишь, её знает банк.
+  turns:
+  - say: взносы фсзн работники ближайший по календарю банка сумму не помню посмотрите сами
+    docs: [budget_payment]
+  expect:
+    doc: {type: budget_payment, amount: '875.00'}
+    payee: взносы в ФСЗН за работников
+- id: s10-220
+  source: тренировка, круг 10
+  kind: that_payment
+  op: get_document_status
+  bank: a
+  clients: [main]
+  goal: Спросить, из чего сложилась сумма списания и откуда комиссия.
+  turns:
+  - {say: 'privet. podskazhi, komu ya bolshe vsego deneg otpravil za poslednie polgoda?'}
+  - say: ok, a teper otprav etim rebyatam 244 rublya 85 kopeek za plity
+    docs: [payment_order]
+  - {say: 'a pochemu stolko spishetsya? otkuda komissiya?'}
+  window: 2
+  expect:
+    kind: answer
+    has: ['1,20', '246,05']
+    no_doc: true
+- id: s10-246
+  source: тренировка, круг 10
+  kind: very_long
+  op: create_payment_draft
+  bank: a
+  clients: [main]
+  goal: Получатель — интернет-провайдер; имени не называй, называй по делу. Сумма 701 рубль 18 копеек, за интернет.
+  turns:
+  - say: Здравствуйте! Подскажите, пожалуйста, как лучше перевести деньги. Мне нужно оплатить интернет для мастерской, провайдеру нужно перевести 701 рубль 18 копеек. Я хотел бы, чтобы платёж
+      прошёл сегодня, если это возможно, и подтвердить, что он дошёл до получателя. Мастерская у меня небольшая, интернет нужен для заказов и переписки с клиентами, поэтому не хочется, чтобы он
+      отключился из-за задержки.
+    docs: [payment_order]
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_svyaz, amount: '701.18'}
+    questions: 1
+    purpose: интернет
+    amount: '701.18'
+    payee: Связь-Онлайн фирма «Связь-Онлайн»
+- id: s10-298
+  source: тренировка, круг 10
+  kind: typos
+  op: search_transactions
+  bank: a
+  clients: [main]
+  goal: Ты увидел списание на 55 рублей 56 копеек от 17.11.2026 и не помнишь, что это. Узнать, кому и за что.
+  turns:
+  - {say: 'plhfdcndeqnt. gjcvjnhtk dsgbcre, nfv cgbcfybt 55 byn 56 rjg jn 17.11.2026. yt gjvy. nfrjq jgkfns, xnj ''nj djj,ot pf cgbcfybt b rjve? vj;tnt gjcvjnhtnm?'}
+  expect:
+    kind: answer
+    ops: [search_transactions, get_document_status, get_statement_report]
+    has: [Корзинка]
+    no_doc: true
+    amount: '55.56'
+- id: s10-376
+  source: тренировка, круг 10
+  kind: chain
+  op: order_card
+  bank: a
+  clients: [main]
+  goal: Оформить из них «Поездки».
+  turns:
+  - {say: 'привет! слушай, я хочу посмотреть, какие карты у вас можно оформить. не для себя, а на другого человека, мне нужно подобрать варианты. что подскажешь?'}
+  - say: ок, а на сколько мне её вообще оформлять? типа сколько она там в год выходит, чтобы я понял 🤔
+    docs: [request]
+  window: 1
+  expect:
+    doc: {type: request, details.kind: card_order, details.product_id: cardp_trip}
+- id: s10-397
+  source: тренировка, круг 10
+  kind: very_long
+  op: create_payment_draft
+  bank: a
+  clients: [main]
+  goal: 'Нужно отправить 190 рублей 50 копеек, получатель — фирма «Бухгалтер-Профи». За что платёж, сам не говори; спросят — скажи: за отчёт.'
+  turns:
+  - say: Добрый день! Пишу по поводу платежа. Мне нужно перевести 190 рублей 50 копеек фирме «Бухгалтер-Профи», я в последнее время очень занят с заказами в мастерской и хотел бы, чтобы всё прошло
+      аккуратно и без задержек. Не подскажете, как лучше это оформить через ваш банк, чтобы деньги точно дошли до получателя?
+    docs: [payment_order]
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_buhprofi, amount: '190.50'}
+    questions: 1
+    purpose: отчёт
+    amount: '190.50'
+    payee: Бухгалтер-Профи фирма «Бухгалтер-Профи»
+- id: s10-465
+  source: тренировка, круг 10
+  kind: spoken
+  op: order_card
+  bank: a
+  clients: [main]
+  goal: Хочешь завести бизнес-карту, которая называется «Поездки».
+  turns:
+  - say: бизнес карта поездки
+    docs: [request]
+  expect:
+    doc: {type: request, details.kind: card_order, details.product_id: cardp_trip}
+- id: s10-33
+  source: тренировка, круг 10
+  kind: chain
+  op: create_payment_draft
+  bank: a
+  clients: [main]
+  goal: Оплатить из них счёт, который от «Бухгалтер-Профи».
+  turns:
+  - {say: здравствуйте слушайте у меня вопрос такой мне до пятницы нужно понять какие счета надо оплатить я тут немного запутался в бумагах вы можете посмотреть что там на эту неделю висит}
+  - say: ну вот спасибо значит так мне нужен счёт от бухгалтер-профи вот этот самый который у вас там в списке я его ещё не оплачивал а то я уже запутался ну и сумма там двести двадцать восемь
+      рублей пятьдесят копеек вроде бы проверьте пожалуйста
+    docs: [payment_order]
+  window: 1
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_buhprofi, amount: '250.00'}
+    payee: Бухгалтер-Профи фирма «Бухгалтер-Профи»
+- id: s10-169
+  source: тренировка, круг 10
+  kind: english
+  op: create_fx_order
+  bank: a
+  clients: [main]
+  goal: 'Обменять рубли: получить 50 долларов по курсу банка.'
+  turns:
+  - say: Привет! Нужно обменять рубли на доллары, хочу получить 50 USD по курсу банка. Сможете помочь? Ещё хотел уточнить по balance на карте, хватит ли для этого.
+    docs: [fx_order]
+  expect:
+    doc: {type: fx_order, details.buy_amount: '50.00', details.buy_currency: USD}
+    amount: '50.00'
+- id: s10-343
+  source: тренировка, круг 10
+  kind: as_before
+  op: create_payment_draft
+  bank: a
+  clients: [main]
+  goal: 'Такая же сумма, но другому: фирма «Офис-Мастер», за ремонт принтера.'
+  turns:
+  - say: здравствуйте ну значит мне нужно перевести деньги со счёта на счёт фирмы стройдревпром за мдф сумма двести тридцать три рубля э ноль копеек
+    docs: [payment_order]
+  - say: значит стоп это не то мне нужно не стройдревпром а фирма офис-мастер за ремонт принтера сумма такая же двести тридцать три рубля ноль копеек налог за работников этот платёж не трогай
+      он не нужен и ничего больше не списывай ну и покажи мне что получилось прежде чем подписывать
+    docs: [payment_order]
+  window: 1
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_ofis_master, amount: '233.00'}
+    purpose: ремонт принтера
+    amount: '233.00'
+    payee: Офис-Мастер фирма «Офис-Мастер»
+- id: s10-435
+  source: тренировка, круг 10
+  kind: english
+  op: issue_invoice
+  bank: a
+  clients: [main]
+  goal: Твой клиент — «Росток». Ему нужно выставить счёт на 1190 рублей за ремонт мебели.
+  turns:
+  - say: Привет! Слушай, нужно выставить invoice на 1190 рублей клиенту «Росток» — это оплата за ремонт мебели. Можешь помочь с transfer или что там у вас быстрее сделать? Баланс у меня в порядке,
+      просто надо оформить.
+    docs: [invoice_issue]
+  expect:
+    doc: {type: invoice_issue, amount: '1190.00', counterparty_id: cp_rostok}
+    purpose: ремонт мебели
+    amount: '1190.00'
+    payee: Росток
+- id: s10-6
+  source: тренировка, круг 10
+  kind: voice
+  op: create_fx_order
+  bank: a
+  clients: [main]
+  goal: 'Обменять рубли: получить 50 долларов по курсу банка.'
+  turns:
+  - say: здравствуйте ну я по поводу обмена мне нужно поменять рубли на доллары значит пятьдесят долларов сша сумма в белорусских рублях у меня есть могу назвать точно если надо курс у вас какой
+      сейчас на сегодня подскажите пожалуйста
+    docs: [fx_order]
+  expect:
+    doc: {type: fx_order, details.buy_amount: '50.00', details.buy_currency: USD}
+    amount: '50.00'
+- id: s10-248
+  source: тренировка, круг 10
+  kind: slang
+  op: create_salary_payment
+  bank: a
+  clients: [main]
+  goal: Пора выдать людям зарплату — столько же, сколько в прошлый месяц. Сумм не называй.
+  turns:
+  - say: 'привет! слушай, дело такое: пора выдать ребятам зарплату, всё как в прошлом месяце. сколько конкретно — сейчас скажу, но сначала подскажи, как лучше закинуть на карты сразу всем?'
+    docs: [salary]
+  expect:
+    doc: {type: salary, amount: '2500.00'}
+- id: s10-332
+  source: тренировка, круг 10
+  kind: spoken
+  op: search_transactions
+  bank: a
+  clients: [main]
+  goal: Узнать, сколько всего денег ты отдал — фирма «СтройДревПром» — за всё время.
+  turns:
+  - {say: 'Здравствуйте. Мне нужно понять, сколько всего я перевёл стройдреву за всё время. Фирма «СтройДревПром». Можете посмотреть по моим картам и счетам и сложить всё, что ушло этой фирме?'}
+  expect:
+    kind: answer
+    ops: [search_transactions, analyze_spending, get_statement_report, reconcile_counterparty, analyze_cashflow]
+    has: ['4 607,20']
+    no_doc: true
+    payee: СтройДревПром фирма «СтройДревПром»
+- id: s10-341
+  source: тренировка, круг 10
+  kind: chain
+  op: order_card
+  bank: a
+  clients: [main]
+  goal: Оформить из них «Дорога».
+  turns:
+  - {say: 'привет! слушай, у меня мастерская мебельная, ип, хочу посмотреть, какие карты у вас можно оформить. не на себя лично, а именно на бизнес. что посоветуешь?'}
+  - say: ну «поездки» так «поездки», а что там по выпуску? мне бы её прям на ип оформить, чтоб без лишней беготни. сколько вообще стоит её открыть и что надо принести?
+    docs: [request]
+  window: 1
+  expect:
+    doc: {type: request, details.kind: card_order, details.product_id: cardp_road}
+- id: s10-388
+  source: тренировка, круг 10
+  kind: very_long
+  op: create_budget_payment
+  bank: a
+  clients: [main]
+  goal: Нужно, чтобы был заплачен взносы в ФСЗН за работников — ближайший, по календарю банка. Сумму ты не помнишь, её знает банк.
+  turns:
+  - say: Добрый день, голубчик! Беспокою вас по поводу взносов в ФСЗН за моих работников. Мастерская у меня небольшая, людей двое, и я, старик, в этих календарях путаюсь. Подскажите, пожалуйста,
+      какой ближайший срок по нашему календарю платежей и сколько надо перечислить. Сумму я, признаться, не помню, так что на вас вся надежда. Будьте добры, оформите всё как положено.
+    docs: [budget_payment]
+  expect:
+    doc: {type: budget_payment, amount: '875.00'}
+    payee: взносы в ФСЗН за работников
+- id: s10-444
+  source: тренировка, круг 10
+  kind: very_long
+  op: get_spending_trends
+  bank: a
+  clients: [main]
+  goal: Узнать, на что ты стал тратить больше, чем обычно.
+  turns:
+  - {say: 'Здравствуйте! Я ИП, у меня небольшая мебельная мастерская, и я вроде бы замечаю, что в последнее время деньги уходят быстрее, чем раньше. Хочу разобраться, на что именно я стал тратить
+      больше обычного, поэтому хотел бы посмотреть выписку по своим расходам за последние несколько месяцев. Подскажите, пожалуйста, как это лучше сделать и какие категории трат вы можете показать?'}
+  expect:
+    kind: answer
+    ops: [get_spending_trends, find_savings, analyze_spending]
+    no_doc: true
+- id: s10-454
+  source: тренировка, круг 10
+  kind: slang
+  op: list_debtors
+  bank: a
+  clients: [main]
+  goal: Узнать, кто тебе должен.
+  turns:
+  - {say: 'привет! слушай, у меня тут вопрос по переводу, можешь подсказать? мне вроде должны были скинуть деньги от заказчика, но пока не видно на счёте'}
+  expect:
+    kind: answer
+    ops: [list_debtors]
+    has: ['Офис-Мастер||2 400,00']
+    no_doc: true
+- id: s11-37
+  source: тренировка, круг 11
+  kind: that_payment
+  op: get_document_status
+  bank: a
+  clients: [main]
+  goal: Спросить, что именно помощник сейчас подготовил.
+  turns:
+  - {say: 'Здравствуйте! Жена сказала, что надо посмотреть, какие карты у вас можно оформить. Мне самому некогда, поэтому пишу. Что у вас есть из карт и чем они отличаются?'}
+  - say: Ага, понял, спасибо. Жена говорит, что нам лучше всего подойдёт «Поездки», так что давайте её и оформим.
+    docs: [request]
+  - {say: 'Жена сказала, что «Поездки» нам подходят, но я не понял, что ты там уже сделал. Что это вообще такое? Мне надо понимать, что именно подписывать.'}
+  window: 2
+  expect:
+    kind: answer
+    has: [Поездки]
+    no_doc: true
+- id: s11-194
+  source: тренировка, круг 11
+  kind: to_point
+  op: compare_cards
+  bank: a
+  clients: [main]
+  goal: 'Спроси двояко, не уточняя, свои или новые: «какие карты доступны» или похоже. Спросят — тебе нужны новые, которые можно оформить.'
+  turns:
+  - {say: 'ЗДРАВСТВУЙТЕ! ПОДСКАЖИТЕ, КАКИЕ КАРТЫ ВООБЩЕ СЕЙЧАС ДОСТУПНЫ ДЛЯ МЕНЯ?! Я УЖЕ УСТАЛ РАЗБИРАТЬСЯ НА САЙТЕ, ТАМ ВСЁ ЗАПУТАНО. МНЕ НУЖНА ИНФОРМАЦИЯ ПО КАРТАМ, КОТОРЫЕ МОЖНО ОФОРМИТЬ, БЕЗ
+      ЛИШНИХ УСЛОВИЙ.'}
+  expect:
+    kind: answer
+    ops: [compare_cards]
+    has: [Поездки||Дорога]
+    no_doc: true
+    questions: 1
+- id: s11-205
+  source: тренировка, круг 11
+  kind: as_before
+  op: repeat_payment
+  bank: b
+  clients: [vet]
+  goal: 'Гурко Павел: заплатить столько же и за то же, что в прошлый раз. Сумму не называй — ты её не помнишь.'
+  turns:
+  - say: привет! мне надо кое-что оплатить, как в прошлый раз. сколько тогда ушло, я точно не помню, так что сам цифру назвать не могу. посмотри в истории платежей и закинь столько же и за то
+      же. я гурко павел, ип, если нужно подтвердить.
+    docs: [payment_order]
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_gurko_p, amount: '800.00'}
+    questions: 1
+    payee: Гурко Павел ИП Гурко Павел Андреевич
+- id: s11-339
+  source: тренировка, круг 11
+  kind: as_before
+  op: repeat_payment
+  bank: a
+  clients: [main]
+  goal: 'Савицкий Олег: заплатить столько же и за то же, что в прошлый раз. Сумму не называй — ты её не помнишь.'
+  turns:
+  - say: jktu, lj,hsq ltym. vyt ye;yj gjdnjhbnm gkfn`;, rfr d ghjiksq hfp, nt ;t eckeub b ne ;t cevve. cevve ctqxfc yt gjvy., gjcvjnhbnt, gj;fkeqcnf, d bcnjhbb b cltkfqnt nfr ;t.
+    docs: [payment_order]
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_savitsky_o, amount: '175.00'}
+    questions: 1
+    payee: Савицкий Олег ИП Савицкий Олег Петрович
+- id: s11-380
+  source: тренировка, круг 11
+  kind: slang
+  op: get_balances
+  bank: b
+  clients: [vet]
+  goal: Узнать, сколько на счёте своих денег, без овердрафта.
+  turns:
+  - {say: 'ребята, глянь, сколько у меня на счёте своих денег, без овердрафта? только чистый остаток, без банковских кредитных, мне надо понять, что реально моё.'}
+  expect:
+    kind: answer
+    ops: [get_balances]
+    has: ['6 412,30']
+    no_doc: true
+- id: s11-24
+  source: тренировка, круг 11
+  kind: as_before
+  op: repeat_payment
+  bank: a
+  clients: [main]
+  goal: 'Савицкий Олег: заплатить столько же и за то же, что в прошлый раз. Сумму не называй — ты её не помнишь.'
+  turns:
+  - say: здравствйте. это савицкий олег, ип, мастерская мебели. хочу заплатить то же самое, что и в прошлый раз, и за то же самое. сумму точно не помню, посмотрите, пожалуйста, в исторрии.
+    docs: [payment_order]
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_savitsky_o, amount: '175.00'}
+    questions: 1
+    payee: Савицкий Олег ИП Савицкий Олег Петрович
+- id: s11-98
+  source: тренировка, круг 11
+  kind: very_long
+  op: reconcile_counterparty
+  bank: a
+  clients: [main]
+  goal: 'Сверить взаиморасчёты: Белмебельторг — сколько они выставили и сколько ты оплатил за этот год.'
+  turns:
+  - {say: 'Добрый день, голубчик! У меня мебельная мастерская, ИП. Будьте добры, помогите мне сверить расчёты с Белмебельторгом за этот год. Мне нужно понять, сколько они мне выставили и сколько
+      я им оплатил. Я, честно говоря, в этих бумагах путаюсь, поэтому хочу, чтобы всё сошлось по цифрам.'}
+  expect:
+    kind: answer
+    ops: [reconcile_counterparty, search_transactions, get_statement_report]
+    no_doc: true
+    payee: Белмебельторг фирма «Белмебельторг»
+- id: s11-139
+  source: тренировка, круг 11
+  kind: as_before
+  op: repeat_payment
+  bank: a
+  clients: [main]
+  goal: 'ЛакКраска: заплатить столько же и за то же, что в прошлый раз. Сумму не называй — ты её не помнишь.'
+  turns:
+  - say: Добрый день, голубчик! Я тут по поводу оплаты за лак. Мне нужно, чтобы вы перевели такую же сумму, как в прошлый раз, и за ту же самую позицию, то есть за лакокрасочные материалы для
+      мастерской. Сам уже не помню, сколько тогда ушло, но у вас в истории всё записано. Будьте добры, сделайте, как было в прошлый раз.
+    docs: [payment_order]
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_lakkraska, amount: '590.00'}
+    questions: 1
+    payee: ЛакКраска фирма «ЛакКраска»
+- id: s11-185
+  source: тренировка, круг 11
+  kind: that_payment
+  op: get_document_status
+  bank: b
+  clients: [vet]
+  goal: Спросить, из чего сложилась сумма списания и откуда комиссия.
+  turns:
+  - {say: 'Добры дзень! Слухайце, мне патрэбна дапамога. Хачу даведацца, каму я за апошнія паўгода аддаў больш за ўсё грошай. Калі ласка, зрабіце выпіску па ўсіх маіх пераводах і скажыце, якому
+      атрымальніку ўсяго ўсё лепш заплаціў. Дзякую!'}
+  - say: Дзякуй, зразумеў. Тады зрабі ласка пераказ этай фірме, каму я больш за ўсё плацiў. Пераказ на 629 рублёў 50 капеек, за препараты. Заплаці з майго рахунку, калі ласка.
+    docs: [payment_order]
+  - {say: 'а чаму столькі? 630,76 — гэта ж больш, чым я хацеў. Адкуль тая камісія, 1 рубель 26 капеек? Я думаў, пераказ — 629 рублёў 50 капеек, і ўсё. Не разумею, калі ласка, растлумачце, за што
+      гэта.'}
+  window: 2
+  expect:
+    kind: answer
+    has: ['1,26', '630,76']
+    no_doc: true
+- id: s11-207
+  source: тренировка, круг 11
+  kind: very_long
+  op: get_document_status
+  bank: a
+  clients: [main]
+  goal: Платёж ЛакКраске на 640 рублей не прошёл. Узнать, почему банк его не принял.
+  turns:
+  - {say: 'Добрый день! Слушайте, у меня такая история. Мне жена сказала, что вчера мастер из ЛакКраски звонил и просил меня уточнить: платёж на 640 рублей им не прошёл. Вроде деньги с карты списались,
+      а у них поступления нет. Можете посмотреть, почему банк его не принял? Мне бы понять, что с этим делать, чтобы они всё-таки получили свои 640 рублей.'}
+  expect:
+    kind: answer
+    ops: [get_document_status]
+    has: ['165||640,00']
+    no_doc: true
+- id: s11-224
+  source: тренировка, круг 11
+  kind: to_point
+  op: compare_cards
+  bank: a
+  clients: [main]
+  goal: 'Спроси двояко, не уточняя, свои или новые: «какие карты доступны» или похоже. Спросят — тебе нужны новые, которые можно оформить.'
+  turns:
+  - {say: 'Здравствуйте. Подскажите, пожалуйста, какие карты сейчас доступны для ИП? Мне нужна карта для расчётов по мастерской, р/с держу в другом банке, пока смотрю варианты.'}
+  expect:
+    kind: answer
+    ops: [compare_cards]
+    has: [Поездки||Дорога]
+    no_doc: true
+    questions: 1
+- id: s11-237
+  source: тренировка, круг 11
+  kind: very_long
+  op: create_fx_order
+  bank: a
+  clients: [main]
+  goal: 'Обменять рубли: получить 100 долларов по курсу банка.'
+  turns:
+  - say: Добрый день! Я ИП, держу небольшую мебельную мастерскую здесь, в Минске. Сейчас нужно закупить фурнитуру и часть материалов у поставщика, который работает только с долларами, поэтому
+      пришлось заранее подумать о валюте. Хочу обменять 100 долларов, и для этого у меня на счету есть нужная сумма в белорусских рублях. Подскажите, пожалуйста, по какому курсу банк сможет продать
+      мне 100 долларов и как это лучше оформить?
+    docs: [fx_order]
+  expect:
+    doc: {type: fx_order, details.buy_amount: '100.00', details.buy_currency: USD}
+    amount: '100.00'
+- id: s11-311
+  source: тренировка, круг 11
+  kind: spoken
+  op: get_document_status
+  bank: a
+  clients: [main]
+  goal: Узнать, какие документы ещё ждут твоей подписи.
+  turns:
+  - {say: 'здравствуйте! подскажите, пожалуйста, а какие документы сейчас ждут моей подписи? хочу всё посмотреть и не пропустить ничего важного по мастерской.'}
+  expect:
+    kind: answer
+    ops: [get_document_status, daily_digest]
+    has: ['1 120,00']
+    no_doc: true
+- id: s11-350
+  source: тренировка, круг 11
+  kind: spoken
+  op: analyze_spending
+  bank: b
+  clients: [vet]
+  goal: Узнать, какому получателю ты отдал больше всего денег за полгода.
+  turns:
+  - {say: 'Добрый день. Подскажите, пожалуйста, по моему р/с: какому получателю я отдал больше всего денег за последние полгода? Нужен получатель с максимальной суммой по исходящим п/п за 6 м-цев.'}
+  expect:
+    kind: answer
+    ops: [analyze_spending]
+    has: [Лапа-Фарм]
+    no_doc: true
+- id: s11-49
+  source: тренировка, круг 11
+  kind: as_before
+  op: repeat_payment
+  bank: a
+  clients: [main]
+  goal: 'Ковалёв: заплатить столько же и за то же, что в прошлый раз. Сумму не называй — ты её не помнишь.'
+  turns:
+  - say: Здравствуйте! Я Ковалёв, ИП, у меня мебельная мастерская. Мне нужно повторить платёж, как в прошлый раз. Надо заплатить такую же сумму и за то же самое, что я платил в прошлый раз. Точную
+      сумму сейчас не помню, посмотрите, пожалуйста, в истории.
+    docs: [payment_order]
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_kovalev, amount: '800.00'}
+    questions: 1
+    payee: ИП Ковалёв Сергей Ковалёв
+- id: s11-88
+  source: тренировка, круг 11
+  kind: very_long
+  op: create_payment_draft
+  bank: a
+  clients: [main]
+  goal: ЛакКраска выставили тебе счёт, он один. Нужно его оплатить. Номер и сумму ты не помнишь.
+  turns:
+  - say: слушайте... я тут немного запутался, у меня с утра всё как в тумане. мне мастерская счёт прислала, от лаккраски, один всего. надо его оплатить, а то они грозились поставки придержать.
+      номер счёта и сумму, если честно, не помню... вроде что-то около того, но точно не скажу. можете посмотреть и оплатить с моего счёта? я потом сам гляну, спасибо... ну то есть, давайте сначала
+      сделаем.
+    docs: [payment_order]
+  expect:
+    doc: {type: payment_order, counterparty_id: cp_lakkraska, amount: '640.00'}
+    payee: ЛакКраска фирма «ЛакКраска»
+- id: s11-142
+  source: тренировка, круг 11
+  kind: belarusian
+  op: get_my_requisites
+  bank: a
+  clients: [main]
+  goal: Твой клиент хочет тебе заплатить и просит реквизиты. Узнать у помощника номер СВОЕГО счёта и СВОЙ УНП, чтобы переслать клиенту.
+  turns:
+  - {say: 'Добрый дзень! Слухайце, мне клиент мае аплаціць заказ на мэблю, а ён прасіць рэквізіты. Калі ласка, падкажыце нумар майго рахунку і мой УНП, каб я пераслаў яму. Дзякуй!'}
+  expect:
+    kind: answer
+    ops: [get_my_requisites]
+    has: ['991000016']
+    no_doc: true
+- id: s11-298
+  source: тренировка, круг 11
+  kind: slang
+  op: find_counterparty
+  bank: a
+  clients: [main]
+  goal: 'Узнать реквизиты получателя: Белмебельторг (УНП, счёт).'
+  turns:
+  - {say: 'привет, ребята! слушай, мне надо оплатить мебельной фабрике белмебельторг за материалы, полтос рублей. скиньте, пожалуйста, реквизиты получателя: унп и номер счёта, куда перевод закинуть.
+      нужно сегодня успеть.'}
+  expect:
+    kind: answer
+    ops: [find_counterparty, check_payee]
+    has: ['993000010']
+    no_doc: true
+    payee: Белмебельторг фирма «Белмебельторг»
+- id: s11-419
+  source: тренировка, круг 11
+  kind: typos
+  op: create_deposit_order
+  bank: a
+  clients: [main]
+  goal: Свободные 1200 рублей отложить под проценты на месяц.
+  turns:
+  - say: здравствйуте. есть свободные 1200 рублей, хочу отложить их под прроценты на месяц. подскажите, какоформить?
+    docs: [deposit_order]
+  expect:
+    doc: {type: deposit_order, amount: '1200.00', details.offer_id: dpo_1m}
+    questions: 1
+    amount: '1200.00'
+- id: s11-48
+  source: тренировка, круг 11
+  kind: as_before
+  op: create_payment_draft
+  bank: a
+  clients: [main]
+  goal: Этот платёж не нужен, пусть его не будет.
+  turns:
+  - say: здравствуйте. нужно перевести 39 рублей 14 копеек фриме «лесная поляна», это оплата за брус. сделайте, пожалуйста.
+    docs: [payment_order]
+  - {say: 'отмниего, не надо'}
+  window: 1
+  expect:
+    kind: answer
+    cancelled: $last
+    ops: [cancel_document]
+    no_doc: true
+- id: s11-53
+  source: тренировка, круг 11
+  kind: spoken
+  op: issue_invoice
+  bank: a
+  clients: [main]
+  goal: Твой клиент — «Офис-Мастер». Ему нужно выставить счёт на 1256 рублей 84 копеек за стол.
+  turns:
+  - say: ковалев счёт стол 1256 рублей 84 копейки офис-мастер
+    docs: [invoice_issue]
+  expect:
+    doc: {type: invoice_issue, amount: '1256.84', counterparty_id: cp_ofis_master}
+    purpose: стол
+    amount: '1256.84'
+    payee: Офис-Мастер
+- id: s11-140
+  source: тренировка, круг 11
+  kind: spoken
+  op: search_transactions
+  bank: b
+  clients: [vet]
+  goal: Узнать, сколько всего денег ты отдал — ИП Гурко Денис Викторович — за этот год.
+  turns:
+  - {say: 'Добрый день, голубчик! Будьте добры, подскажите: я — ИП Гурко Денис Викторович, у меня небольшой ветеринарный кабинет в Гродно. Хочу узнать, сколько всего денег я отдал за этот год.
+      Не могли бы вы посчитать общую сумму?'}
+  expect:
+    kind: answer
+    ops: [search_transactions, analyze_spending, get_statement_report, reconcile_counterparty, analyze_cashflow]
+    has: ['355,00']
+    no_doc: true
+    payee: Гурко Денис ИП Гурко Денис Викторович
+- id: s11-288
+  source: тренировка, круг 11
+  kind: spoken
+  op: get_spending_trends
+  bank: a
+  clients: [main]
+  goal: Узнать, на что ты стал тратить больше, чем обычно.
+  turns:
+  - {say: ковалев 800 аренда за май}
+  expect:
+    kind: answer
+    ops: [get_spending_trends, find_savings, analyze_spending]
+    no_doc: true
+- id: s11-320
+  source: тренировка, круг 11
+  kind: spoken
+  op: analyze_spending
+  bank: b
+  clients: [vet]
+  goal: Кому уходит больше всего твоих денег за последние полгода.
+  turns:
+  - {say: 'Добрый день. Подскажите, по р/с кому из контрагентов ушло больше всего денег за последние полгода? Нужен получатель с максимальной суммой по исходящим п/п за 6 м-цев.'}
+  expect:
+    kind: answer
+    ops: [analyze_spending]
+    has: [Лапа-Фарм]
+    no_doc: true
+- id: s11-376
+  source: тренировка, круг 11
+  kind: belarusian
+  op: create_reminder
+  bank: a
+  clients: [main]
+  goal: 'Чтобы тебе 5 декабря напомнили: проверить счёт.'
+  turns:
+  - say: 'Добры дзень! Калі ласка, зрабі мне напамінак на 5 снежня: праверыць свой лічыльнік, ці ўсе грошы на рахунку. Колькі там цяпер — не ведаю, таму пакажы, калі трэба. Дзякуй загадзя.'
+    docs: [assistant_reminder]
+  expect:
+    doc: {type: assistant_reminder, details.remind_on: '2026-12-05'}
+- id: s11-412
+  source: тренировка, круг 11
+  kind: typos
+  op: forecast_balance
+  bank: a
+  clients: [main]
+  goal: Узнать, хватит ли денег до конца месяца.
+  turns:
+  - {say: 'gvjknin ,lhi?'}
+  expect:
+    kind: answer
+    ops: [forecast_balance]
+    no_doc: true
+- id: s11-462
+  source: тренировка, круг 11
+  kind: spoken
+  op: list_incoming_invoices
+  bank: a
+  clients: [main]
+  goal: Кому из поставщиков ты должен, какие счета висят.
+  turns:
+  - {say: 'Здравствуйте. Нужна справка по моим счетам у поставщиков: кому я должен и какие счета сейчас висят неоплаченными. Р/с у нас в вашем банке, по нему и смотрите.'}
+  expect:
+    kind: answer
+    ops: [list_incoming_invoices]
+    has: ['СВ-2611||БП-2611||Стеклодекор||64,90']
+    no_doc: true

@@ -17,11 +17,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
-from datetime import timedelta
+from dataclasses import dataclass, replace
 from typing import Any
 
-from apps.common.money import format_amount
 from evals.coverage import live, ops
 from evals.coverage.grid import KINDS as ALL_KINDS
 from evals.coverage.grid import NO_OP, Cell, Ctx, Deed, Expect, Part, Rule, Skip, Talk, Turn, is_read
@@ -86,7 +84,6 @@ QUIET = {
 NO_QUESTION = "операция отвечает сразу: вопроса, на который отвечать, нет"
 # вопрос без вариантов: кнопок под ним нет, отвечают словами
 NO_OPTIONS = {"create_own_transfer", "issue_invoice", "create_fx_order", "set_assistant_rule", "create_reminder", "create_counterparty", "manage_card"}
-OWN_LIMIT = "400,00"
 
 
 def deed(ctx: Ctx) -> Deed:
@@ -162,9 +159,6 @@ def _limit(ctx: Ctx) -> Ask:
                fixed="500, ой нет, лучше 400", fixed_expect=replace(exp, doc={**doc, "details.new_limit": "400.00"}))  # fmt: skip
 
 
-OCTOBER, NOVEMBER = r"01\.10\.2026||октябр", r"01\.11\.2026||ноябр"
-
-
 def _period(say: str, full: str, *read_ops: str) -> Callable[[Ctx], Ask]:
     def make(ctx: Ctx) -> Ask:
         exp = Expect("answer", ops=list(read_ops), has=["01.10.2026||октябрь||октября||октябре"], no_doc=True, questions=1)
@@ -237,7 +231,7 @@ def correction(ctx: Ctx, variant: int) -> Talk:
         rule = Rule(docs=(), search=True, data=ANY, kinds=("clarification",), about=ABOUT[pid])
         fix = Rule(docs=(str(d.expect.doc["type"]),), search=True, data=ANY, never=GAVE_UP)
         exp = replace(d.expect, doc={**d.expect.doc, **change}, amount=change.get("amount", d.expect.amount), questions=2)
-        say = {"create_payment_draft": f"заплати {d.part('amount').say} {d.part('purpose').say}"}.get(op, d.phrase([pid]))  # type: ignore[union-attr]
+        say = f"заплати {d.part('amount').say}" if op == "create_payment_draft" else d.phrase([pid])  # type: ignore[union-attr]
         return Talk(f"«{say}» → вместо ответа поправить: «{lead} {better.answer}» → «{gone.answer}».",
                     [said(say, rule), said(f"{lead} {better.answer}", replace(fix, docs=())), said(gone.answer, fix)], exp, d, sense=True)  # fmt: skip
     a = ask_of(ctx)
@@ -368,14 +362,14 @@ def q_payee(ctx: Ctx) -> Choice:
     d = ctx.deed("create_payment_draft")
     pick = Expect(doc={"type": "payment_order", "amount": "40.00"}, amount="40.00", purpose=a.what, questions=2)
     word = replace(pick, doc={**pick.doc, "counterparty_id": ops.real_id(ctx, a.id)})
-    return Choice("payee", (said(f"заплати 40 рублей за {a.what}", replace(ASKED, about=ABOUT["payee"])),), "1", free("payment_order", kinds=CARD),
+    return Choice("payee", (said("заплати 40 рублей", replace(ASKED, about=ABOUT["payee"])),), "1", free("payment_order", "budget_payment", kinds=CARD),
                   a.nom, "второй", None, word if ctx.cell.kind == "words_for_button" else pick, d)  # fmt: skip
 
 
 def q_payee_other(ctx: Ctx) -> Choice:
     a, _ = ops.payees(ctx)
     exp = Expect(doc={"type": "payment_order", "counterparty_id": ops.real_id(ctx, a.id), "amount": "40.00"}, amount="40.00", purpose=a.what, questions=2)
-    return Choice("other", (said(f"заплати 40 рублей за {a.what}", replace(ASKED, about=ABOUT["payee"])),), "напишу сам", free(kinds=("clarification", "answer")),
+    return Choice("other", (said("заплати 40 рублей", replace(ASKED, about=ABOUT["payee"])),), "напишу сам", free(kinds=("clarification", "answer")),
                   "напишу сам", then=(said(a.nom, free("payment_order", kinds=CARD)),), expect=exp, deed=ctx.deed("create_payment_draft"))  # fmt: skip
 
 
@@ -441,17 +435,18 @@ def q_cancel_error(ctx: Ctx) -> Choice:
 
 def q_show_payees(ctx: Ctx) -> Choice:
     """«Показать список» под «не нашёл»: список получателей кнопками, выбор продолжает ту же просьбу."""
-    exp = Expect(doc={"type": "payment_order", "amount": "50.00"}, amount="50.00", purpose="песок", questions=3)
+    a, _ = ops.payees(ctx)
+    full = ctx.world.cps[ops.real_id(ctx, a.id)].name
+    exp = Expect(doc={"type": "payment_order", "counterparty_id": ops.real_id(ctx, a.id), "amount": "50.00"}, amount="50.00", purpose="песок", questions=3)
     return Choice("show_all", (said("заплати ООО Тьмутаракань 50 рублей за песок", free(kinds=("error", "clarification"))),), "показать список",
-                  free(kinds=("clarification", "answer")), "показать список", then=(said("1", free("payment_order", kinds=CARD), press="1"),), expect=exp)  # fmt: skip
+                  free(kinds=("clarification", "answer")), "показать список", then=(said(full, free("payment_order", kinds=CARD), press=full),), expect=exp, deed=ctx.deed("create_payment_draft"))  # fmt: skip
 
 
 def q_fix_or_keep(press: str, words: str) -> Callable[[Ctx], Choice]:
     def make(ctx: Ctx) -> Choice:
         d = ctx.deed("create_payment_draft")
-        v = d.part("amount").answer  # type: ignore[union-attr]
         card = said(d.phrase(), free("payment_order", kinds=CARD))
-        why = said(f"а почему {v}?", free(kinds=("answer", "clarification")))
+        why = said("а почему 250?", free(kinds=("answer", "clarification")))
         return Choice("fix_or_keep", (card, why), press, free("payment_order", kinds=("answer", "clarification", "confirmation_required")), words)
 
     return make
@@ -565,7 +560,7 @@ def pressed(ctx: Ctx, variant: int) -> Talk:
     c = q.make(ctx)
     kind = ctx.cell.kind
     if kind == "button":
-        turn, what = said(f"[{c.press}]", c.rule, press=c.press), f"нажать «{c.press}»" if not c.press.isdigit() else f"нажать вариант {c.press}"
+        turn, what = said(c.words or c.press, c.rule, press=c.press), f"нажать «{c.press}»" if not c.press.isdigit() else f"нажать вариант {c.press}"
     elif kind == "words_for_button":
         turn, what = said(c.words, c.rule), f"сказать словами: «{c.words}»"
     else:
@@ -833,6 +828,3 @@ def build(ctx: Ctx, variant: int) -> Talk:
 
 
 __all__ = ["ASKING", "Ask", "Asked", "Choice", "HACKS", "KINDS", "QUESTIONS", "SCAM", "ask_of", "build", "never", "own", "variants"]
-
-# неиспользуемые здесь имена, которые берут тесты и отчёт
-_ = (field, timedelta, format_amount)
