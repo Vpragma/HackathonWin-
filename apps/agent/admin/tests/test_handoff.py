@@ -269,7 +269,7 @@ def test_model_unavailable_but_rules_answered_is_not_a_failure(tmp_path):
 
 
 def test_buttons_under_an_error_work(tmp_path):
-    """«Позвать оператора» и «Повторить» под ошибкой — просьбы, а не ответ на вопрос, которого нет."""
+    """«Позвать сотрудника» и «Повторить» под ошибкой — просьбы, а не ответ на вопрос, которого нет."""
     said = "Расскажи, что у меня с налогами и взносами за год"
     s = make(tmp_path, RuntimeError("упало"), RuntimeError("ещё раз"), [ToolCall(id="c1", name="get_balances", arguments={})], "Готово.")
     with s.client:
@@ -286,7 +286,7 @@ def test_buttons_under_an_error_work(tmp_path):
 
 def test_operator_button_under_an_error_calls_a_human(svc, operator):
     sid = svc.chat("Сколько у меня денег?")["session_id"]
-    resp = svc.chat("Позвать оператора", session_id=sid, option_id="operator")
+    resp = svc.chat("Позвать сотрудника", session_id=sid, option_id="operator")
     assert CALLED in resp["summary"] and queue(operator)[0]["reason"] == "asked"
     strange = svc.chat("x", session_id=sid, option_id="o9")  # чужой вариант — по-прежнему ничего не делает
     assert strange["kind"] == "answer" and strange["steps"] == [] and "уже закрыт" in strange["summary"]
