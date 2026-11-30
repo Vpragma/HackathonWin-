@@ -47,6 +47,23 @@ async function go(page: Page, to: string): Promise<void> {
   await page.waitForTimeout(600);
 }
 
+/** Список банков виден целиком (его не режет колонка и край экрана), названия банков — по одной линии. */
+async function switchMenu(page: Page): Promise<string[]> {
+  return page.locator(".bank-switch__menu").evaluate((menu) => {
+    const r = menu.getBoundingClientRect();
+    const edges: [string, number, number][] = [
+      ["слева", r.left + 2, r.top + r.height / 2],
+      ["справа", r.right - 2, r.top + r.height / 2],
+      ["сверху", r.left + r.width / 2, r.top + 2],
+      ["снизу", r.left + r.width / 2, r.bottom - 2],
+    ];
+    const out = edges.filter(([, x, y]) => !menu.contains(document.elementFromPoint(x, y))).map(([side]) => `список обрезан ${side}`);
+    const names = Array.from(menu.querySelectorAll(".bank-switch__item > :nth-child(2)")).map((el) => Math.round(el.getBoundingClientRect().left));
+    if (new Set(names).size !== 1) out.push(`названия банков не в линию: ${names.join(", ")}`);
+    return out;
+  });
+}
+
 test("второй банк: каждая надпись на каждой странице читается, ничего не обрезано и не перекрыто", async ({ page, baseURL }, info) => {
   test.setTimeout(300_000);
   await enter(page, baseURL!, info);
@@ -68,7 +85,7 @@ test("второй банк: каждая надпись на каждой ст�
   for (const x of [...(await eachWindow(page, lowContrast)), ...(await eachWindow(page, clipped))]) found.push(`карточка подписи: ${x}`);
   await go(page, "/bank");
   await page.locator(".bank-switch__button").filter({ visible: true }).first().click();
-  for (const x of await lowContrast(page)) found.push(`выбор банка: ${x}`);
+  for (const x of [...(await lowContrast(page)), ...(await clipped(page)), ...(await switchMenu(page))]) found.push(`выбор банка: ${x}`);
   expect(found, found.join("\n")).toEqual([]);
 });
 

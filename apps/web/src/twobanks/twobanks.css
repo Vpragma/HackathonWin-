@@ -324,6 +324,10 @@
   font-weight: var(--weight-bold);
 }
 
+.tb-doc__no {
+  white-space: nowrap;
+}
+
 .tb-doc__label {
   color: var(--color-text-muted);
 }
@@ -753,9 +757,24 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* примеры — одной строкой, листаются пальцем: ответы банков ближе к полю */
+  .tb .tb-phrases {
+    flex-wrap: nowrap;
+    margin-inline: calc(-1 * var(--space-4));
+    padding-inline: var(--space-4);
+    overflow-x: auto;
+    scroll-padding-inline: var(--space-4);
+    scrollbar-width: none;
+  }
+
+  .tb-phrases > li {
+    flex: none;
+  }
+
   .tb .tb-phrases .chip {
     padding-inline: var(--space-3);
     font-size: var(--text-sm);
+    white-space: nowrap;
   }
 
   .tb-intro__marks img,

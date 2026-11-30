@@ -137,7 +137,7 @@ function DocumentCard({ doc, bank }: { doc: Document; bank: BankId }) {
     <article className="tb-doc" aria-label={`${title} № ${doc.number}`}>
       <header className="tb-doc__head">
         <h3 className="tb-doc__title">
-          <BankText value={title} /> <span className="num">№ {doc.number}</span>
+          <BankText value={title} /> <span className="num tb-doc__no">№ {doc.number}</span>
         </h3>
         <StatusBadge status={doc.status} />
       </header>

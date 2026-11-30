@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { isMobile, login, openAssistant, resetBank, snap } from "./bank";
+import { isMobile, login, openAssistant, profileMenu, resetBank, snap } from "./bank";
 
 // BACKLOG 3.10: «Что умеет помощник» — все операции, банки, каналы и модель на одном экране, из реестра помощника.
 test.describe.configure({ timeout: 90_000 });
@@ -11,17 +11,25 @@ test.beforeEach(async ({ request }) => {
 test("что умеет помощник: счётчики из реестра, два банка, пример уходит в чат", async ({ page }, info) => {
   await login(page, info);
   await openAssistant(page, info);
-  await page.getByRole("link", { name: "Что умеет помощник" }).first().click();
+  // ссылка — в меню профиля; что пришло из реестра помощника, то и на экране
+  const answer = page.waitForResponse((r) => r.url().endsWith("/v1/capabilities") && r.url().includes("/agent/"));
+  await (await profileMenu(page)).getByRole("menuitem", { name: "Что умеет помощник" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Что умеет помощник" })).toBeVisible();
+  const { operations } = (await (await answer).json()) as { operations: { risk: string; title: string }[] };
+  const count = (risk: string) => String(operations.filter((op) => op.risk === risk).length);
 
   // счётчики: операций исполнения у помощника нет вовсе
   const counts = page.getByRole("region", { name: "Сколько операций" });
-  // 47 операций: 25 чтений (с курсами, картами и реквизитами — операции 45–47, с выгрузкой в ISO 20022 — 48,
-  // docs/15) и 22 черновика (с платежом по файлу счёта — операция 21, docs/14)
-  await expect(counts.locator("dd").nth(0)).toHaveText("47");
-  await expect(counts.locator("dd").nth(1)).toHaveText("25");
-  await expect(counts.locator("dd").nth(2)).toHaveText("22");
+  expect(operations.length).toBeGreaterThanOrEqual(49);
+  await expect(counts.locator("dd").nth(0)).toHaveText(String(operations.length));
+  await expect(counts.locator("dd").nth(1)).toHaveText(count("READ"));
+  await expect(counts.locator("dd").nth(2)).toHaveText(count("DRAFT"));
   await expect(counts.locator("dd").nth(3)).toHaveText("0");
+  expect(operations.filter((op) => !["READ", "DRAFT"].includes(op.risk))).toEqual([]);
+  // овердрафта в первом банке нет — так и сказано, примера-кнопки у операции нет
+  const absent = page.locator(".caps__op", { hasText: "в этом банке этого нет" });
+  await expect(absent.first()).toBeVisible();
+  await expect(absent.getByRole("button")).toHaveCount(0);
 
   // оба банка стенда; человек вошёл в первый
   const works = page.getByRole("region", { name: "С чем работает" });

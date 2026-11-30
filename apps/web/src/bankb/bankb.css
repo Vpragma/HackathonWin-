@@ -31,6 +31,40 @@
   display: block;
 }
 
+/* ---------- Выбор банка: список целиком на экране (колонка слева его не режет), знаки банков друг под другом ---------- */
+
+.bank-switch .bank-switch__menu {
+  position: fixed; /* место то же — под кнопкой */
+  inset: auto;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  column-gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+
+.mtop .bank-switch .bank-switch__menu {
+  inset-inline: var(--space-4);
+  width: auto;
+}
+
+.bank-switch .bank-switch__hint {
+  grid-column: 1 / -1;
+}
+
+.bank-switch .bank-switch__item {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+
+.bank-switch .bank-switch__item > :first-child {
+  justify-self: center;
+}
+
+.bank-switch .bank-switch__item > :last-child {
+  justify-self: end;
+}
+
 /* ---------- Страница и плитки ---------- */
 
 .bb {

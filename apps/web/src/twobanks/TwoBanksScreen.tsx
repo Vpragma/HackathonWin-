@@ -89,7 +89,7 @@ export default function TwoBanksScreen({ client }: { client?: TwoBanksClient }) 
               <button type="submit" className="button button--primary tb-ask__send" disabled={busy || !text.trim()} aria-busy={busy}>
                 {t("twobanks.show")}
               </button>
-              <ul className="tb-phrases" aria-label={t("twobanks.phrases_label")}>
+              <ul className="tb-phrases" aria-label={t("twobanks.phrases_label")} data-scroll-x>
                 {phrases.map((p) => (
                   <li key={p}>
                     <button type="button" className="chip" disabled={busy} aria-pressed={asked === p} onClick={() => send(p)}>
