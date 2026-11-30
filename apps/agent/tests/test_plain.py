@@ -12,10 +12,11 @@ from decimal import Decimal
 
 import pytest
 
-from apps.agent.core import intent, plain, takeback
+from apps.agent.core import corrections, intent, plain, takeback
 from apps.agent.core.references import spoken
+from apps.agent.privacy.labeler import Labeler
 from apps.agent.tests.test_bank_caps import Stand
-from apps.agent.tools.ops.counterparty import asked_for_payee
+from apps.agent.tools.ops.counterparty import BARE_PAY_RE, asked_for_payee
 from apps.agent.tools.ops.payment import ALL_MONEY_RE, _amount_problem
 from apps.agent.tools.ops.transactions import category_code
 from apps.agent.tools.wave2.common import named_target
@@ -179,6 +180,46 @@ def test_bad_amount_is_named_in_words(raw: str, amount: Decimal | None, why: str
     assert _amount_problem(raw, amount) == why
 
 
+@pytest.mark.parametrize(("text", "amount"), [
+    ("350", D("350")), ("просто сотку", D("100")), ("просто сотку переведи", D("100")), ("только 100, хватит", D("100")), ("просто переведи 90", D("90")),
+    ("ну 250 рублей", D("250")),
+    ("переведи сотку", None),  # может быть и новым платежом: спросим, кому
+    ("100 ковалёву", None),
+    ("просто скажи, сколько стоит 100 долларов", None),
+])  # fmt: skip
+def test_light_sum_right_after_the_card(text: str, amount: Decimal | None) -> None:
+    fix = corrections.find(text, D("300"), fresh=True)
+    assert (fix.amount if fix else None) == amount
+    assert corrections.find(text, D("300"), fresh=False) is None  # не сразу после карточки — не поправка
+
+
+@pytest.mark.parametrize(("text", "hit"), [
+    ("просто 100 переведи", True), ("переведи", True), ("ну заплати 100 рублей", True), ("просто переведи", True),
+    ("переведи ковалёву", False), ("просто росток", False),
+])  # fmt: skip
+def test_bare_verb_with_a_sum_names_nobody(text: str, hit: bool) -> None:
+    assert bool(BARE_PAY_RE.fullmatch(text)) is hit
+
+
+@pytest.mark.parametrize(("text", "hit"), [
+    ("скинь мне денег", True), ("кинь мне деньжат на карту", True), ("переведи мне немного денег на личную карту", True),
+    ("скинь денег ковалёву", False), ("скинь мне денег ковалёву", False), ("скинь мне чек", False), ("переведи деньги", False),
+])  # fmt: skip
+def test_money_to_myself_without_a_sum(text: str, hit: bool) -> None:
+    assert bool(plain.SELF_MONEY_RE.match(spoken(text).strip())) is hit
+
+
+def test_everyday_words_are_not_typos_of_names() -> None:
+    lab = Labeler()
+    for name in ("Гипермаркет «Простор»", "ООО «Деловой завтрак»", "ИП Лещук Николай Антонович", "ООО «Молочная верста»", "Эквайринг, терминал 6157-1",
+                 "Банкомат, снятие наличных", "ИП Ковалёв Сергей Михайлович"):  # fmt: skip
+        lab.register_counterparty(name)
+    for text in ("просто сотку переведи", "заплати завтра", "никому не плати", "какая версия", "комиссия за эквайринг", "снятие наличных в банкомате"):
+        assert lab.mask_text(text) == text, text
+    assert lab.mask_text("заплати Кавалёву") == "заплати [КОНТРАГЕНТ_7]"  # опечатка в имени по-прежнему прячется
+    assert lab.mask_text("в Просторе") == "в [КОНТРАГЕНТ_1]"
+
+
 # --- разговор на встроенных правилах ----------------------------------------------------------------------------------------------
 @pytest.fixture
 def stand(tmp_path) -> Iterator[Stand]:  # noqa: ANN001
@@ -223,6 +264,22 @@ def test_rows_are_shown_with_the_count(stand: Stand, bank: str) -> None:
         view = reply.body.get("view") or {}
         assert view.get("more_text"), text
         assert all("BYN" in line for line in view["more_text"])
+
+
+def test_light_sum_replaces_the_fresh_card(stand: Stand) -> None:
+    """«Просто сотку переведи» следом за карточкой — другая сумма того же платежа, а не поиск «просто 100 переведи»."""
+    first = stand.say("a", "заплати Савицкому Олегу 300 за доставку")
+    assert first.doc is not None
+    second = stand.say("a", "просто сотку переведи", session=first.body["session_id"])
+    assert second.doc is not None and D(str(second.doc["amount"])) == D("100")
+    assert "Савицкий Олег" in second.text
+
+
+def test_money_to_myself_asks_the_sum(stand: Stand) -> None:
+    first = stand.say("a", "скинь мне денег")
+    assert first.kind == "clarification" and "Сколько" in first.text
+    second = stand.say("a", "100", session=first.body["session_id"])
+    assert second.doc is not None and second.doc["type"] == "own_transfer" and D(str(second.doc["amount"])) == D("100")
 
 
 def test_forecast_answers_both_questions(stand: Stand) -> None:
