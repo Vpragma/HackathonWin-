@@ -112,6 +112,8 @@ def test_words_about_paper_are_understood(message: str, number: str) -> None:
         "перевод нужен офис мастер ремонт принтера 501 рубль и 5 копеек",
         "50 рублей офис мастер за распечатку документов, перевод",
         "перевод за печать визиток",
+        "zaplati kovalevu 100 i raspechatay platezhku",
+        "oplati printer 300",
         "",
     ],
 )

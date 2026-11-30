@@ -20,7 +20,7 @@ from apps.agent import texts
 from apps.agent.core import intent, money_words, payees
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification, OpContext, OpResult, Shown
-from apps.agent.tools.payee_match import refine
+from apps.agent.tools.payee_match import refine, to_cyrillic
 from apps.agent.tools.periods import resolve_period
 from apps.agent.tools.registry import Operation, OpInput
 from apps.common.agent_response import Assumption, Option, ResponseView, ViewFile
@@ -244,7 +244,7 @@ async def get_payment_order_pdf(ctx: OpContext, args: OrderPdfInput) -> OpResult
 PAPER_RE = re.compile(
     r"(?<![а-я])(?:рас|на)?печата(?:й|ть|ем|ешь|йте|йка)\w*|(?<![а-я])р[ао]сп[еи]ч[ао]т\w*|раздрук\w*|надрук\w*|(?<![а-я])принт(?!ер)\w*|"
     r"на\s+бума[гж]\w*|на\s+папер\w*|(?<![а-я])бумажк[уиа](?![а-я])|бумажн\w+\s+(?:плат|поруч|копи|вариант)|"
-    r"(?<![a-z])(?:raspechat|print)\w*"
+    r"(?<![a-z])(?:raspechat|print(?!er))\w*"
 )
 PDF_RE = re.compile(r"(?<![a-z])pdf(?![a-z])|(?<![а-я])пдф")
 FILE_RE = re.compile(r"(?<![а-я])файл\w*|(?<![а-я])копи[юяи](?![а-я])|(?<![а-я])скан(?:ом|у|а)?(?![а-я])")
@@ -312,6 +312,8 @@ def _number(low: str) -> str:
 def asked(message: str) -> dict[str, str] | None:
     """Просят ли бумажную платёжку — и какую: номер из реплики. Просьба заплатить, выписка, справка — None."""
     low = intent.spoken(message or "").replace("ё", "е")
+    if intent.is_latin_text(message or ""):
+        low = f"{low} . {intent.spoken(to_cyrillic((message or '').lower())).replace('ё', 'е')}"  # «zaplati i raspechatay»
     if OTHER_RE.search(low) or PAY_NOW_RE.search(low):
         return None
     paper = bool(PAPER_RE.search(low)) and bool(DOC_RE.search(low) or ORDER_RE.search(low) or NUMBER_RE.search(low))
