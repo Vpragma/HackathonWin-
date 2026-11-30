@@ -44,6 +44,14 @@ def status_label(status: DocStatus) -> str:
     return texts.t_or(f"doc_status.{status.value}.label", status.value)
 
 
+def label_of(doc: Document) -> str:
+    """Статус словами; документ на паузе антимошенника — «На паузе»: подписать его пока нельзя."""
+    hold = doc.fraud_hold
+    if hold is not None and not hold.can_sign and doc.status in EDITABLE_STATUSES:
+        return texts.t("doc_status.HOLD.label")
+    return status_label(doc.status)
+
+
 def _kind(doc: Document) -> str:
     """Вид документа словами: название из данных банка, а если его нет — из текстов."""
     if doc.title and any("а" <= ch <= "я" or ch == "ё" for ch in doc.title.lower()):
@@ -191,7 +199,7 @@ def _describe(ctx: OpContext, doc: Document, ev: str | None, result: OpResult) -
     result.fact_ids.append(ctx.facts.text(texts.label("doc_number"), doc.number, step=ctx.step_id, event=ev).id)
     result.fact_ids.append(
         ctx.facts.text(
-            texts.label("doc_status"), status_label(doc.status), step=ctx.step_id, event=ev, raw=doc.status.value
+            texts.label("doc_status"), label_of(doc), step=ctx.step_id, event=ev, raw=doc.status.value
         ).id
     )
     if doc.amount is not None:
@@ -218,16 +226,18 @@ def _describe(ctx: OpContext, doc: Document, ev: str | None, result: OpResult) -
         result.summary_lines = [f"{first} {texts.t_or('doc_status.REJECTED.not_debited', 'Деньги не списаны.')}"]
     else:
         result.brief = texts.t(
-            "operations.get_document_status.brief", doc_number=doc.number, status=status_label(doc.status)
+            "operations.get_document_status.brief", doc_number=doc.number, status=label_of(doc)
         )
         hint = texts.t_or(f"doc_status.{doc.status.value}.hint", "", reason="")
-        if doc.type != "payment_order":
+        if label_of(doc) != status_label(doc.status):
+            hint = texts.t("doc_status.HOLD.hint")
+        elif doc.type != "payment_order":
             hint = texts.t_or(f"doc_status.{doc.status.value}.hint_doc", hint, reason="")
         key = "summary.status" if doc.type == "payment_order" else "summary.status_doc"
         words = doc_words.values(doc)
         # «Заявка на карту», а не просто «Заявка»: вид заявки человек называл сам
         words["title"] = words["doc_cap"] if doc.type == "request" else _kind(doc)
-        result.summary_lines = [texts.t(key, doc_number=doc.number, status=status_label(doc.status), **words)]
+        result.summary_lines = [texts.t(key, doc_number=doc.number, status=label_of(doc), **words)]
         if hint:
             result.summary_lines.append(hint)
     result.data_for_model = {"document": doc_row(doc)}
@@ -242,21 +252,30 @@ async def get_document_status(ctx: OpContext, args: GetDocumentStatusInput) -> O
         for status in (DocStatus.DRAFT, DocStatus.AWAITING_SIGNATURE):
             part, ev = await ctx.gw.tracked("list_documents", status=status)
             docs += part
+        # как в меню банка: подписать можно готовые, документы на паузе антимошенника — отдельно и последними
+        held = [d for d in docs if d.fraud_hold is not None]
+        docs = [d for d in docs if d.fraud_hold is None] + held
+        count = len(docs) - len(held)
         result.fact_ids.append(
-            ctx.facts.count(texts.label("unsigned_count"), len(docs), step=ctx.step_id, event=None, source="calc").id
+            ctx.facts.count(texts.label("unsigned_count"), count, step=ctx.step_id, event=None, source="calc").id
         )
-        result.brief = texts.t_or(
-            "step_results.unsigned_count", f"Неподписанных документов: {len(docs)}.", count=len(docs)
-        )
+        if held:
+            ctx.facts.count(texts.label("held_count"), len(held), step=ctx.step_id, event=None, source="calc")
+        key = "unsigned_count" if count else "unsigned_held" if held else "unsigned_none"
+        result.brief = texts.t(f"step_results.{key}", count=count, held=len(held))
+        if count and held:
+            result.brief += " " + texts.t("step_results.unsigned_held", held=len(held))
         lines = [result.brief]
         for d in docs:
             if d.payee:
                 ctx.labeler.register_counterparty(d.payee.name, d.payee.unp, d.payee.iban)
             ctx.facts.text(texts.label("doc_number"), d.number, step=ctx.step_id, event=ev)
-            if d.amount is not None:
-                ctx.facts.money(texts.label("doc_amount"), d.amount, d.currency, step=ctx.step_id, event=ev)
+            # сумма — та же, что в списке и в меню: вместе с комиссией, столько и спишется
+            amount = d.total_debit if d.total_debit is not None else d.amount
+            if amount is not None:
+                ctx.facts.money(texts.label("doc_amount"), amount, d.currency, step=ctx.step_id, event=ev)
             # в строке — только то, что у документа есть: у заявки нет ни суммы, ни получателя
-            what = [format_money(d.amount, d.currency)] if d.amount is not None else []
+            what = [format_money(amount, d.currency)] if amount is not None else []
             if d.payee:
                 what.append(d.payee.name)
             if not d.payee or d.amount is None:
@@ -266,7 +285,7 @@ async def get_document_status(ctx: OpContext, args: GetDocumentStatusInput) -> O
                     "step_results.unsigned_line",
                     doc_number=d.number,
                     what=", ".join(what),
-                    status=status_label(d.status),
+                    status=texts.t("doc_status.HOLD.label") if d in held else status_label(d.status),
                 )
             )
         result.summary_lines = lines

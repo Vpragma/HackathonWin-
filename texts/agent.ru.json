@@ -413,6 +413,7 @@
     "doc_status": "Статус",
     "reject_reason": "Причина отказа",
     "unsigned_count": "Неподписанных документов",
+    "held_count": "Документов на паузе",
     "invoice_number": "Номер счёта на оплату",
     "invoice_date": "Дата счёта на оплату",
     "transactions_found": "Найдено операций",
@@ -591,6 +592,8 @@
     "transaction_line": "{date} — {direction} {amount}: {counterparty}, «{purpose}».",
     "transaction_line_no_purpose": "{date} — {counterparty}: {direction} {amount}.",
     "unsigned_count": "Нашёл неподписанные документы: {count}.",
+    "unsigned_none": "Неподписанных документов нет.",
+    "unsigned_held": "На паузе: {held}.",
     "unsigned_line": "№ {doc_number} — {what}, статус «{status}».",
     "spent_total": "С {date_from} по {date_to} потрачено {amount}.",
     "received_total": "С {date_from} по {date_to} поступило {amount}.",
@@ -630,6 +633,14 @@
     "cancel_document": "№ {doc_number} отменён",
     "unsigned_count": "Неподписанных: {count}",
     "search_transactions_day": "{date}, операций: {count}"
+  },
+  "repeat_short": {
+    "_about": "Строка ответа о том, что похоже на двойную оплату (apps/agent/tools/repeats.py); полный текст — в проверках карточки.",
+    "period": "За {period} вы этому получателю уже заплатили {date}: {amount}.",
+    "month": "В этом месяце вы этому получателю уже платили: {date}, {amount}.",
+    "recent": "Столько же этому получателю вы уже платили {date}, документ № {doc_number}.",
+    "recent_plain": "Столько же этому получателю вы уже платили {date}.",
+    "pending": "Такой же черновик уже ждёт подписи: № {doc_number}."
   },
   "after_payment": {
     "title": "Что будет после платежа",
@@ -1209,6 +1220,10 @@
     }
   },
   "doc_status": {
+    "HOLD": {
+      "label": "На паузе",
+      "hint": "Похоже на обман, поэтому банк поставил паузу. Ответьте на вопрос в карточке: до этого подпись не пройдёт."
+    },
     "DRAFT": {
       "label": "Черновик",
       "path_label": "Создан",
@@ -2799,6 +2814,7 @@
   },
   "registry": {
     "line": "Проверка получателя: {finding}. Решение за вами.",
+    "line_many": "{finding}. Решение за вами.",
     "_about": "Проверка получателя по реестрам (RegistryCheck, RegistryReason). Без обвинений: «в реестре есть запись», решает человек. Названия реестров сверить по официальным сайтам перед финалом (work/TEXT.md); в прототипе реестры — имитация с выдуманными компаниями.",
     "levels": {
       "green": "Замечаний нет",
