@@ -31,6 +31,17 @@ FORM_NAME_RE = re.compile(r"(?<![А-ЯЁа-яё])(?P<name>(?:ООО|ОАО|ЗА�
 QUOTED_RE = re.compile(r"[«\"„](?P<name>[^»\"“]{2,80})[»\"“]")
 
 
+_NOT_A_NAME = (
+    r"(?:(?:на|за|в|во|по|от|до|с|со|у|мне|нам|его|ее|ему|ей|им|это|этот|этому|тому|кому|чтобы|что|и|а|или|byn|бел|бн|сегодня|завтра|давай|опять|снова|еще|один|одну|плиз|срочно|быстро|пожалуйста)|"
+    r"(?:клиент|покупател|заказчик|контрагент|фирм|компани|человек|людям|оплат|сумм)[а-яё]*|нов(?:ый|ого|ые|ых|ую)|руб(?:л[а-яё]*)?|белорусск[а-яё]*)(?![а-яё])"
+)
+# имя, названное рядом со словом «счёт»: «выставь счёт Пупкинзону 300», «счёт для Рогов и копыт», «выстави Пупкинзону счёт»
+STRANGER_RE = re.compile(
+    rf"(?<![а-я])счет\s+(?:для\s+)?(?!{_NOT_A_NAME})[«\"]?[а-яёa-z][а-яёa-z-]{{2,}}|"
+    rf"(?<![а-я])(?:выстав|выпиш|сдела|создай|оформ)\w*\s+(?!{_NOT_A_NAME})[«\"]?[а-яёa-z][а-яёa-z-]{{2,}}\s+счет(?![а-я])"
+)
+
+
 async def fill(orch: Orchestrator, run: Run) -> bool:
     """True — вопрос задан, ход закончен. False — обычный путь (возможно, с готовым вызовом, который спросит сам)."""
     if run.code_calls or run.resume_call is not None or run.qa or run.view.attachment is not None or run.reference_span is not None:
@@ -43,8 +54,8 @@ async def fill(orch: Orchestrator, run: Run) -> bool:
     amounts = [a for a in intent.user_amounts(run.message) if a > 0]
     amount = {"amount": f"{amounts[0]:.2f}"} if len(amounts) == 1 else {}
     if name == "issue_invoice":
-        if not re.search(r"(?<![а-я])(?:выстав|выпиш|сдела|зраби|создай|оформ)", spoken(run.message)):
-            return False
+        if not re.search(r"(?<![а-я])(?:выстав|выпиш|сдела|зраби|создай|оформ)", spoken(run.message)) or STRANGER_RE.search(spoken(run.message)):
+            return False  # «выставь счёт Пупкинзону»: имя названо, но его нет в справочнике — «не нашёл» со списком
         what = purposes.goods(run.message, "") or purposes.from_words([run.message])
         return _call(run, name, {"action": "issue", **amount, **({"description": what[:200]} if what else {})})
     if await expected.schedule(run) is not None:
