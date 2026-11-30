@@ -51,8 +51,19 @@ class BudgetPaymentInput(OpInput):
 
 # в самой просьбе суммой считаем только число с «руб.»/BYN: «за 3 квартал 2026» — не сумма
 SAID_SUM_RE = re.compile(
-    r"(?<![\d.,№])\d[\d\s]*(?:[.,]\d{1,2})?\s*(?:byn|бел\w*\s*руб\w*|руб\w*|р\.?(?![а-яё]))", re.IGNORECASE
+    r"(?<![\d.,№])\d[\d\s]*(?:[.,]\d{1,2})?\s*(?:byn|бел\w*\s*руб\w*|руб\w*|р\.?(?![а-яё]))"
+    r"|(?<![\d.,№])\d[\d\s]*,\d{2}(?![\d.,])",  # «заплати фсзн 203,50»: копейки бывают только у суммы
+    re.IGNORECASE,
 )
+# голое число рядом с налогом («подготовь налог 325») выбирает платёж из календаря, если он на эту сумму один
+BARE_SUM_RE = re.compile(r"(?<![\d.,№])\d[\d ]*(?:[.,]\d{1,2})?(?![\d.,]*\s*(?:квартал|кв\.|год|г\.|числ|месяц))")
+
+
+def _by_amount(found: list, message: str) -> list:
+    """«Подготовь налог 325»: из подходящих — тот, у кого в календаре эта сумма. Таких нет или несколько — как было."""
+    said = {parse_amount(m.strip()) for m in BARE_SUM_RE.findall(message or "") if m.strip()}
+    hit = [o for o in found if o.amount in said]
+    return hit if len(hit) == 1 else found
 
 
 def _said_amount(ctx: OpContext, args: BudgetPaymentInput) -> Decimal | None | OpResult:
@@ -97,6 +108,8 @@ async def create_budget_payment(ctx: OpContext, args: BudgetPaymentInput) -> OpR
         found = select(open_, args.query or "")
     if not found:
         return not_found("obligation", args.query or "")
+    if len(found) > 1 and not wanted:
+        found = _by_amount(found, ctx.session.message)
     if len(found) > 1:
         options = [Option(id=f"o{i}", label=wt("clarify.obligation.option", obligation=o.title, amount=money(o.amount),
                                                due_date=format_date(o.due_date)), payload={"obligation_id": o.id})
@@ -164,5 +177,11 @@ OPERATION = Operation(
     intent=(
         r"(заплати|оплати|уплати|перечисли|закинь|заплаци|аплаци)\w*\s+(\w+\s+)?(налог|подоходн|падаходн|п"
         r"адатак|взнос|фсзн|имнс|в\s+бюджет)|в\s+налогов"
+        r"|(?:(?:подготовь|приготовь|сделай|оформи|создай|падрыхтуй|зраби)(?:те|це)?"
+        r"|(?:нужно|надо|нада|хочу|можешь|можете|помоги|помогите|трэба)\s+(?:мне\s+|пожалуйста\s+)?"
+        r"(?:подготовить|приготовить|оформить|создать|сделать))\s+(?:(?:мне|нам|пожалуйста|сразу|сейчас|еще|и|тогда|"
+        r"заодно|плат[её]ж|плат[её]жку|оплату|перечисление|на|за|по|в|этот|мой|наш|ближайший|обязательный)\s+){0,3}"
+        r"(?:налог(?:а|и|у|ов|ами?|ом)?|подоходн\w*|падаходн\w*|падатак|падатки|взнос\w*|фсзн|имнс)(?![а-я])"
+        r"(?!\s+(?:на|в|по)\s+(?:депозит|вклад|кредит|уставн))"
     ),
 )
