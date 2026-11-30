@@ -23,8 +23,9 @@ from apps.agent import texts
 from apps.agent.admin import exam as exam_module
 from apps.agent.admin import handoff as handoff_module
 from apps.agent.admin.bank import BankServiceError
-from apps.agent.admin.code_guard import asks_code
+from apps.agent.admin.code_guard import asks_code, hide_codes
 from apps.agent.admin.controls import MODELS, WEAK_SIGNALS, model_title
+from apps.agent.admin.guests import valid_since
 from apps.agent.admin.service import AdminError
 from apps.agent.admin.staff import RIGHTS, SECTIONS, STAFF, Staff
 from apps.agent.admin.state import new_id
@@ -219,7 +220,7 @@ async def turn(trace_id: str, request: Request, authorization: str | None = Head
     if state is not None:
         from apps.agent.api import llm_exchange
 
-        found["seen_by_model"] = [llm_exchange(trace_id, i, e) for i, e in enumerate(state.llm, start=1)]
+        found["seen_by_model"] = [_without_codes(llm_exchange(trace_id, i, e)) for i, e in enumerate(state.llm, start=1)]
         resp = state.response
         if resp is not None:
             found["documents"] = [{"id": p.document_id, "number": p.document_number} for p in resp.pending_actions]
@@ -228,6 +229,14 @@ async def turn(trace_id: str, request: Request, authorization: str | None = Head
     found["rating"] = admin.service.state.rating_of(trace_id)
     found["can_reveal"] = staff.can("reveal") and state is not None
     return found
+
+
+def _without_codes(exchange: dict[str, Any]) -> dict[str, Any]:
+    """«Что видела модель» — без кодов и паролей, которые клиент написал сам: сотрудник их не видит нигде."""
+    for m in exchange["messages"]:
+        if m["role"] == "user":
+            m["text"] = "\n".join(hide_codes(line) for line in (m["text"] or "").splitlines())
+    return exchange
 
 
 @router.post("/turns/{trace_id}/reveal")
@@ -242,7 +251,8 @@ async def reveal(trace_id: str, request: Request, authorization: str | None = He
     if record is None:
         return _fail("NOT_FOUND", 404)
     admin.service.log(staff, "reveal", trace_id=trace_id)
-    return {"question": record.user_message, "answer": record.response.summary if record.response else ""}
+    # имена — да, код и пароль — никогда, даже если клиент написал их сам
+    return {"question": hide_codes(record.user_message), "answer": record.response.summary if record.response else ""}
 
 
 # --- обращения (оператор) -------------------------------------------------------------------------------------------------
@@ -263,7 +273,7 @@ async def handoff(handoff_id: str, request: Request, authorization: str | None =
     sess = admin.agent.store.sessions.get(item.session_id)
     talk = []
     for t in sess.turns if sess is not None else []:
-        talk.append({"trace_id": t.trace_id, "question": t.user_message, "at": t.created_at.isoformat(),
+        talk.append({"trace_id": t.trace_id, "question": hide_codes(t.user_message), "at": t.created_at.isoformat(),
                      "answer": t.response.summary if t.response else "", "kind": t.response.kind if t.response else ""})  # fmt: skip
     return {**handoff_module.view(item), "talk": talk, "mine": item.operator_id == staff.id}
 
@@ -325,15 +335,41 @@ async def give_back(handoff_id: str, request: Request, authorization: str | None
 
 # --- оценки ----------------------------------------------------------------------------------------------------------------
 @router.get("/ratings")
-async def ratings(request: Request, authorization: str | None = Header(default=None), value: str | None = None):
+async def ratings(
+    request: Request, authorization: str | None = Header(default=None), value: str | None = None, guests: bool = False
+):
+    """Оценки ответов; `guests=true` — только гости сайта."""
     _sees(request, authorization, "ratings")
-    svc = request.app.state.admin.service
-    rows = svc.state.ratings(value=value if value in ("good", "bad") else None)
-    good = sum(r["value"] == "good" for r in svc.state.ratings())
+    admin = request.app.state.admin
+    svc = admin.service
+    names, known = admin.names(), svc.state.guests()
+    everything = [r for r in svc.state.ratings(limit=2000) if not guests or r["user"] in known]
+    rows = [r for r in everything if value not in ("good", "bad") or r["value"] == value][:200]
+    good = sum(r["value"] == "good" for r in everything)
     return {
-        "items": [{**r, "decided": svc.person(r["decided_by"])} for r in rows],
-        "good": good, "bad": len(svc.state.ratings()) - good,
+        "items": [
+            {**r, "decided": svc.person(r["decided_by"]), "name": names.get(r["user"], {}).get("name", ""), "guest": r["user"] in known}
+            for r in rows
+        ],
+        "good": good, "bad": len(everything) - good, "guests": len(known),
     }  # fmt: skip
+
+
+@router.get("/guests/export")
+async def guests_export(request: Request, authorization: str | None = Header(default=None), since: str | None = None) -> Response:
+    """Разговоры гостей сайта файлом JSONL: что спросили, что ответили, операции, документы, оценка и «что не так». С `since`
+    — только строки, которые появились или изменились после этого времени. Аналитику и администратору; остальным — 403."""
+    staff = _who(request, authorization)
+    admin = request.app.state.admin
+    admin.service.need(staff, "guests")
+    if not valid_since(since):
+        return _fail("BAD_SINCE", 422)
+    body = await asyncio.to_thread(lambda: "".join(admin.guests.export(since)))
+    admin.service.log(staff, "export", what=texts.t("admin.reports.guests"))
+    day = admin.service.clock.today().isoformat()
+    return PlainTextResponse(
+        body, media_type="application/x-ndjson", headers={"Content-Disposition": f'attachment; filename="guests-{day}.jsonl"'}
+    )
 
 
 @router.post("/ratings/{rating_id}")

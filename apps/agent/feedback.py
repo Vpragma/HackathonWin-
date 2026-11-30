@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.agent import texts
+from apps.agent.admin.code_guard import hide_codes
 from apps.agent.admin.handoff import Handoff
 from apps.agent.admin.state import new_id
 from apps.agent.api import _not_found, identify
@@ -66,10 +67,10 @@ async def rate(trace_id: str, body: RatingBody, request: Request, authorization:
     sess = svc.store.sessions.get(state.session_id)
     lab = sess.labeler if sess is not None else None
     record = next((t for t in sess.turns if t.trace_id == trace_id), None) if sess is not None else None
-    said = intent.redact_codes(record.user_message) if record is not None else ""
+    said = hide_codes(record.user_message) if record is not None else ""
     admin.service.state.rate({
         "id": new_id("rate"), "at": svc.clock.now().isoformat(), "trace_id": trace_id, "session_id": state.session_id,
-        "user": ident.user_label, "value": body.value, "comment": str(scrub(intent.redact_codes(body.comment or ""), lab)),
+        "user": ident.user_label, "value": body.value, "comment": str(scrub(hide_codes(body.comment or ""), lab)),
         "question": str(scrub(said, lab)), "answer": str(scrub(state.response.summary, lab)),
     })  # fmt: skip
     svc.journal.emit(
@@ -111,7 +112,7 @@ async def say(session_id: str, body: MessageBody, request: Request, authorizatio
     if item is None:
         return _not_found()
     # коды подписи и пароли до сотрудника не доходят: их вырезает код, как и в разговоре с помощником
-    item.say("client", intent.redact_codes(body.text.strip()), request.app.state.agent.clock.now())
+    item.say("client", hide_codes(body.text.strip()), request.app.state.agent.clock.now())
     return admin.handoff_view(session_id) or {}
 
 
@@ -203,7 +204,7 @@ def summary_of(sess: Session) -> str:
     lines: list[str] = []
     for t in sess.turns[-4:]:
         answer = (t.response.summary if t.response else "").split("\n")[0]
-        lines.append(texts.t("handoff.line", question=t.user_message[:140], answer=answer[:140]))
+        lines.append(texts.t("handoff.line", question=hide_codes(t.user_message)[:140], answer=answer[:140]))
     docs = [p.document_number for t in sess.turns for p in (t.response.pending_actions if t.response else [])]
     if docs:
         lines.append(texts.t("handoff.documents", numbers=", ".join(docs[-4:])))
@@ -214,7 +215,7 @@ def open_handoff(
     admin: Any, ident: Identity, sess: Session, reason: str, channel: str = "web", said: str = "", what: str = ""
 ) -> tuple[Handoff, bool]:
     """Поставить разговор в очередь сотрудников. Второй раз тот же разговор не ставится (второе значение — False)."""
-    text = summary_of(sess)
+    text, said = summary_of(sess), hide_codes(said)
     if said and reason == "failed":
         last = texts.t("handoff.last_failed", question=said[:200], what=what[:200])
     else:
@@ -222,7 +223,7 @@ def open_handoff(
     text = "\n".join(x for x in (text, last) if x) or texts.t("handoff.empty")
     item, fresh = admin.handoffs.open(
         session_id=sess.id, client_id=ident.client_id, user=ident.user_label, client_name=ident.client_name, channel=channel,
-        reason=reason, summary=intent.redact_codes(text), at=admin.service.clock.now(),
+        reason=reason, summary=text, at=admin.service.clock.now(),
     )  # fmt: skip
     if fresh:
         admin.note(item, "handoff_opened")

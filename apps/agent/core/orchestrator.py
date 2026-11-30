@@ -25,6 +25,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from apps.agent import texts
+from apps.agent.admin.code_guard import hide_codes
 from apps.agent.admin.controls import Controls
 from apps.agent.admin.human_words import asks_human, only_human
 from apps.agent.core import bank_rules, corrections, dialog, expected, intent, payees, purposes, references
@@ -783,6 +784,7 @@ class Orchestrator:
         """Разговор ведёт сотрудник банка: помощник реплику не разбирает, а передаёт её ему (docs/20, часть 2, п. 1)."""
         if self.admin is None or run.direct is not None:
             return False
+        self.admin.saw(run.ident)
         item = self.admin.handoffs.of_session(run.session.id)
         if item is None or item.status != "active":
             if not asks_human(run.message):
@@ -797,7 +799,7 @@ class Orchestrator:
                 run.summary_key, run.keep_template = "answer", True
                 return True
             return False
-        item.say("client", intent.redact_codes(run.raw_message or run.message), self.clock.now())
+        item.say("client", hide_codes(run.raw_message or run.message), self.clock.now())
         run.session.pending = None
         run.summary_lines = [texts.t("handoff.passed", name=item.operator_name)]
         run.summary_key = "answer"

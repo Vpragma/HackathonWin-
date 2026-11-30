@@ -9,12 +9,14 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 from apps.agent import texts
+from apps.agent.admin.code_guard import hide_codes
 from apps.agent.obs.journal import Journal
 from apps.common.clock import Clock
 from apps.common.operations import RiskClass
@@ -24,6 +26,7 @@ UNDERSTOOD = {"answer", "confirmation_required", "clarification", "refusal"}
 # ошибки самого помощника: ответ «не понял», сбой, не уложился — всё остальное клиент понял и получил
 FAILED_CODES = {"INTERNAL", "TIMEOUT", "STEP_LIMIT", "LLM_UNAVAILABLE", "BAD_REQUEST", "CLARIFICATION_LIMIT"}
 PAGE = 50
+NUMBER_RE = re.compile(r"№\s*(\d{1,9})")  # номер документа в итоге операции: «Создал черновик платёжного поручения № 57»
 
 
 def nanos(event_id: str) -> int:
@@ -205,17 +208,18 @@ class Stats:
             (*args, limit + 1),
         )
         more, rows = len(rows) > limit, rows[:limit]
-        extra = self._brief_of([r[1] for r in rows])
+        extra = self.brief_of([r[1] for r in rows])
         items = [
             {
-                "trace_id": t, "session_id": s, "at": ts, "channel": ch, "turn": turn, "question": q or "", **self.client(u),
-                **extra.get(t, {"kind": "", "answer": "", "operations": [], "duration_ms": 0, "document": False, "signed": False}),
+                "trace_id": t, "session_id": s, "at": ts, "channel": ch, "turn": turn, "question": hide_codes(q or ""), **self.client(u),
+                **extra.get(t, {"kind": "", "answer": "", "operations": [], "duration_ms": 0, "document": False, "signed": False,
+                                "numbers": []}),
             }
             for _e, t, s, u, ts, ch, q, turn in rows
         ]  # fmt: skip
         return {"items": items, "next": rows[-1][0] if more and rows else None}
 
-    def _brief_of(self, traces: list[str]) -> dict[str, dict[str, Any]]:
+    def brief_of(self, traces: list[str]) -> dict[str, dict[str, Any]]:
         out: dict[str, dict[str, Any]] = {}
         if not traces:
             return out
@@ -227,13 +231,14 @@ class Stats:
         ):
             row = out.setdefault(
                 trace, {"kind": "", "answer": "", "operations": [], "first": event_id, "duration_ms": 0, "document": False,
-                        "signed": False, "code": None},
+                        "signed": False, "code": None, "numbers": []},
             )  # fmt: skip
             if event == "tool_call" and actor == "agent" and tool and ":" not in tool and self.registry.get(tool) is not None:
                 if tool not in [o["name"] for o in row["operations"]]:
                     row["operations"].append({"name": tool, "title": self.title(tool), "ok": status != "error"})
                 if status == "ok" and tool in self.drafts():
                     row["document"] = True
+                    row["numbers"] += NUMBER_RE.findall(brief or "")[:1]
             elif event == "answer":
                 row["kind"], row["answer"] = split_answer(brief)
                 row["code"] = code
@@ -251,7 +256,7 @@ class Stats:
         if asked is None:
             return None
         start = min(nanos(e.event_id) for e in events)
-        brief = self._brief_of([trace_id]).get(trace_id, {})
+        brief = self.brief_of([trace_id]).get(trace_id, {})
         steps = []
         for e in sorted(events, key=lambda x: x.event_id):
             steps.append({
@@ -259,17 +264,17 @@ class Stats:
                 "actor": e.actor, "event": e.event, "tool": e.tool, "title": self.title(e.tool) if e.tool else "",
                 "brief": e.result_brief or "", "status": e.status, "error_code": e.error_code, "duration_ms": e.duration_ms,
                 "model": e.model, "tokens_in": e.tokens_in, "tokens_out": e.tokens_out, "cost_usd": e.cost_usd,
-                "input": e.input, "document_id": e.document_id, "step": e.step, "parent_id": e.parent_id, "seq": e.seq,
+                "input": _shown(e.input), "document_id": e.document_id, "step": e.step, "parent_id": e.parent_id, "seq": e.seq,
                 "hash": (e.hash or "")[:16],
             })  # fmt: skip
         usd = sum((Decimal(str(e.cost_usd)) for e in events if e.cost_usd), Decimal("0"))
         return {
             "trace_id": trace_id, "session_id": asked.session_id, "at": asked.ts.isoformat(), "channel": asked.channel,
-            "question": str((asked.input or {}).get("text") or ""), **self.client(asked.user), **brief, "steps": steps,
+            "question": hide_codes(str((asked.input or {}).get("text") or "")), **self.client(asked.user), **brief, "steps": steps,
             "usd": f"{usd:.4f}", "calls_to_model": sum(e.event == "llm_call" for e in events),
             "calls_to_bank": sum(e.event == "bank_response" for e in events),
             "neighbours": [
-                {"trace_id": t, "question": q or "", "at": ts}
+                {"trace_id": t, "question": hide_codes(q or ""), "at": ts}
                 for t, q, ts in self.journal.select(
                     "SELECT trace_id, json_extract(body,'$.input.text'), ts FROM events WHERE session_id=? AND event='user_message' "
                     "ORDER BY event_id LIMIT 100", (asked.session_id,),
@@ -307,7 +312,7 @@ class Stats:
             return {}
         marks = ",".join("?" * len(traces))
         return {
-            t: q or "" for t, q in self.journal.select(
+            t: hide_codes(q or "") for t, q in self.journal.select(
                 f"SELECT trace_id, json_extract(body,'$.input.text') FROM events WHERE event='user_message' AND trace_id IN ({marks})",
                 tuple(traces),
             )
@@ -332,6 +337,13 @@ class Stats:
 
     def spend_days(self, days: int = 14) -> list[dict[str, Any]]:
         return [{"day": d["day"], "usd": d["usd"]} for d in self.overview()["days"][-days:]]
+
+
+def _shown(value: Any) -> Any:
+    """Что написал клиент, в пульте видно без кодов и паролей, даже если в журнал они попали «голым» числом."""
+    if isinstance(value, dict) and isinstance(value.get("text"), str):
+        return {**value, "text": hide_codes(value["text"])}
+    return value
 
 
 def moment(value: str | None) -> datetime | None:
