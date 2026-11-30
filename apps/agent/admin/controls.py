@@ -99,6 +99,10 @@ def to_choice(*allowed: Any) -> Callable[[Any], Any]:
 PAYEE_ID_RE = re.compile(r"^(?:\d{9}|[A-Z]{2}\d[A-Z0-9]{6}|BY\d{2}[A-Z0-9]{24})$")
 
 
+def _bad_payee() -> SettingError:
+    return SettingError(_say("bad_payee", unp="9", iban="28"))
+
+
 def to_payees(value: Any) -> list[dict[str, str]]:
     """Получатель в списке — по УНП или счёту: имя можно подделать, УНП и счёт проверяет банк."""
     if not isinstance(value, list) or len(value) > 50:
@@ -106,11 +110,11 @@ def to_payees(value: Any) -> list[dict[str, str]]:
     out: list[dict[str, str]] = []
     for item in value:
         if not isinstance(item, dict):
-            raise SettingError(_say("bad_payee"))
+            raise _bad_payee()
         key = re.sub(r"\s+", "", str(item.get("id") or "")).upper()
         note = re.sub(r"\s+", " ", str(item.get("note") or "")).strip()[:80]
         if not PAYEE_ID_RE.match(key) or re.search(r"[<>{}]", note):
-            raise SettingError(_say("bad_payee"))
+            raise _bad_payee()
         if key not in {p["id"] for p in out}:
             out.append({"id": key, "note": note})
     return out
@@ -139,8 +143,19 @@ def show_stop(value: Any) -> str:
     return _say(f"stop_{int(value or 0)}")
 
 
+CLAUDE_RE = re.compile(r"^claude-([a-z]+)-(\d+)-(\d+)$")
+
+
+def model_title(name: str) -> str:
+    """Название модели для человека. Номер версии — из имени модели: в текстах чисел нет."""
+    m = CLAUDE_RE.match(name)
+    if m is None:
+        return _say(f"model_{name}")
+    return _say(f"model_claude_{m.group(1)}", version=f"{m.group(2)}.{m.group(3)}")
+
+
 def show_model(value: Any) -> str:
-    return _say(f"model_{str(value).replace('-', '_')}")
+    return model_title(str(value))
 
 
 def show_plain(value: Any) -> str:

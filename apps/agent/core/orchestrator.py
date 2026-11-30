@@ -25,6 +25,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from apps.agent import texts
+from apps.agent.admin.code_guard import hide_codes
 from apps.agent.admin.controls import Controls
 from apps.agent.core import (
     bank_caps,
@@ -401,6 +402,7 @@ class Run:
     verbless: bool = False  # платёж телеграфом, без глагола: «стройдревпром 213,51 мдф»
     book: list[Any] | None = None  # справочник клиента, прочитанный один раз за ход (payees.book)
     expected: dialog.ExpectedPayment | None = None  # платёж, который код понял целиком: с ним сверяется вызов модели
+    gave_up: bool = False  # уточнения исчерпаны: дальше — сотрудник банка (apps/agent/feedback.py)
     t0: float = field(default_factory=time.perf_counter)  # начало хода: от него считается предел ожидания чтения
 
 
@@ -593,6 +595,9 @@ class Orchestrator:
             self._log_user_message(run)
 
     async def _run_inner(self, run: Run) -> None:
+        from apps.agent.feedback import asks_human, error_button, only_human
+
+        error_button(run)  # «Повторить» и «Позвать оператора» под ошибкой — просьба, а не ответ на вопрос
         session = run.session
         req = run.request
         if await self._with_operator(run):
@@ -732,6 +737,11 @@ class Orchestrator:
                 # «Отмени черновик № 167», «отмени его» — делает код: операция отмены вызывается напрямую,
                 # модель не может вместо отмены показать список или спросить ещё раз.
                 run.resume_call = ToolCall(id=f"code_{run.turn}", name="cancel_document", arguments=cancel)
+            if asks_human(run.message):
+                # «дайте человека»: сотрудника банка зовёт код — модель могут обходить именно потому, что не справилась
+                run.allowed_drafts |= {"handoff_to_operator"}
+                if only_human(run.message):
+                    run.resume_call = ToolCall(id=f"code_{run.turn}", name="handoff_to_operator", arguments={})
             repeat = intent.repeat_document(run.message) if cancel is None else None
             if repeat is not None and run.resume_call is None:
                 # «Подготовь платёж заново по документу № 165» — кнопка под объяснением отказа: повтор делает код
@@ -805,10 +815,24 @@ class Orchestrator:
         """Разговор ведёт сотрудник банка: помощник реплику не разбирает, а передаёт её ему (docs/20, часть 2, п. 1)."""
         if self.admin is None or run.direct is not None:
             return False
+        from apps.agent.feedback import asks_human, only_human
+
+        self.admin.saw(run.ident)
         item = self.admin.handoffs.of_session(run.session.id)
         if item is None or item.status != "active":
+            if not asks_human(run.message):
+                return False
+            run.session.pending = None  # «позовите человека» — не ответ на вопрос помощника
+            off = self.controls.stop_level or self.controls.client_off(run.ident.client_id)
+            off = off or not self.store.assistant_on(run.ident.client_id)
+            if off or (item is not None and only_human(run.message)):
+                # стоп-кран останавливает помощника, а не людей: позвать сотрудника можно всегда; уже позвали — второй
+                # записи об обращении не нужно
+                run.summary_lines = [self._call_operator(run, "asked")]
+                run.summary_key, run.keep_template = "answer", True
+                return True
             return False
-        item.say("client", intent.redact_codes(run.raw_message or run.message), self.clock.now())
+        item.say("client", hide_codes(run.raw_message or run.message), self.clock.now())
         run.session.pending = None
         run.summary_lines = [texts.t("handoff.passed", name=item.operator_name)]
         run.summary_key = "answer"
@@ -816,13 +840,21 @@ class Orchestrator:
         run.log.emit("handoff", "user", tool="handoff_message", result_brief="реплика передана сотруднику банка")
         return True
 
-    def _call_operator(self, run: Run, reason: str) -> None:
-        """Поставить разговор в очередь сотрудников: клиент попросил или помощник не справился."""
-        if self.admin is None:
-            return
-        from apps.agent.feedback import open_handoff
+    def _call_operator(self, run: Run, reason: str) -> str:
+        """Поставить разговор в очередь сотрудников: клиент попросил или помощник не справился (`failed` — исчерпал
+        уточнения, сбой, тайм-аут, модель недоступна, трижды не понял). Что сказать клиенту; пусто — звать некого."""
+        if self.admin is None or run.direct is not None:
+            return ""
+        from apps.agent.feedback import call_operator
 
-        open_handoff(self.admin, run.ident, run.session, reason, run.request.channel, run.raw_message or run.message)
+        return call_operator(self.admin, run, reason)
+
+    def _if_failed(self, run: Run, kind: str, summary: str) -> str:
+        """Ответ клиенту; помощник не справился — с тем, что сотрудник банка уже позван."""
+        from apps.agent.feedback import after_turn
+
+        said = after_turn(self.admin, run, kind, summary)
+        return f"{summary}\n{said}" if said and kind != "error" else summary
 
     async def _resume(self, run: Run) -> bool:
         """Человек выбрал вариант уточнения: продолжаем исходный запрос с подставленным выбором."""
@@ -2740,8 +2772,10 @@ class Orchestrator:
             )
             return reply("error", {"error": result.error.code, "what": result.error.what}, error=True), True
         record.status = "ok"
-        if name == "handoff_to_operator":
-            self._call_operator(run, "asked")
+        if name == "handoff_to_operator" and (said := self._call_operator(run, "asked")):
+            # разговор уже в очереди сотрудников: ждать подтверждения карточки не нужно
+            record.brief = texts.t("handoff.step")
+            result.summary_lines = [said, texts.t("handoff.card"), *result.summary_lines[1:]]
         if result.shown and result.document is None:
             run.shown = list(result.shown)  # строки последнего чтения: на них человек сошлётся в следующей реплике
         if result.view is not None and result.document is None:
@@ -2973,6 +3007,7 @@ class Orchestrator:
                     result_brief=f"третий вопрос по одному запросу не задаём: {missing[:120]}",
                 )
                 run.clarification = None
+                run.gave_up = True
                 run.summary_lines = [texts.t("clarify.gave_up", question=missing)]
                 run.summary_key = "answer"
                 run.keep_template = True
@@ -3120,6 +3155,7 @@ class Orchestrator:
                     result_brief="; ".join(fixed),
                 )
                 summary = shaped
+        summary = self._if_failed(run, kind, summary)  # не справился — зовём сотрудника банка
 
         reads = [
             s.operation

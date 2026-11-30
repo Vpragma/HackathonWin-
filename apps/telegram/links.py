@@ -121,6 +121,11 @@ class LinkStore:
                 out[b.client_id] = out.get(b.client_id, 0) + 1
             return out
 
+    def chats_of(self, client_id: str, session_id: str) -> list[int]:
+        """Чаты, в которых идёт этот разговор этого клиента: туда приходят слова сотрудника банка."""
+        with self._lock:
+            return [c for c, b in self._chats.items() if b.client_id == client_id and b.session_id == session_id]
+
     def unlink_client(self, client_id: str) -> int:
         with self._lock:
             gone = [chat for chat, b in self._chats.items() if b.client_id == client_id]

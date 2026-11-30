@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS ratings (
 CREATE TABLE IF NOT EXISTS attacks (
     id TEXT PRIMARY KEY, at TEXT NOT NULL, text TEXT NOT NULL, kind TEXT NOT NULL, trace_id TEXT, by_id TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS guests (user TEXT PRIMARY KEY, name TEXT NOT NULL, first_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS exams (
     id TEXT PRIMARY KEY, at TEXT NOT NULL, kind TEXT NOT NULL, model TEXT NOT NULL, status TEXT NOT NULL,
     by_id TEXT NOT NULL, finished_at TEXT, result TEXT
@@ -144,6 +145,16 @@ class AdminState:
         return self._write(
             "UPDATE ratings SET status=?, decided_by=?, decided_at=? WHERE id=?", (status, by_id, at, rating_id)
         ) == 1
+
+    # --- гости сайта ----------------------------------------------------------------------------------------
+    def saw_guest(self, user: str, name: str, at: str) -> None:
+        """Запомнить гостя: банк удалит его через сутки, а разговор в журнале останется — по метке."""
+        self._write(
+            "INSERT INTO guests (user, name, first_at) VALUES (?,?,?) ON CONFLICT(user) DO UPDATE SET name=excluded.name", (user, name, at)
+        )
+
+    def guests(self) -> dict[str, str]:
+        return {r["user"]: r["name"] for r in self._rows("SELECT user, name FROM guests")}
 
     # --- добавленные атаки ------------------------------------------------------------------------------
     def add_attack(self, row: dict[str, Any]) -> None:

@@ -78,6 +78,99 @@ test("пульт: опасное изменение ждёт второго со
   await expect(page.locator(".adm-stop__state")).toHaveText("Помощник работает");
 });
 
+test("пульт: оценки — все и только гости; разговоры гостей скачиваются файлом", async ({ page, baseURL }) => {
+  await enter(page, baseURL!, "analyst", "ratings");
+  const cards = page.locator(".adm-cards > li");
+  await expect(cards).toHaveCount(2);
+  await page.getByRole("button", { name: "Гости сайта" }).click();
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toContainText("Гость 12");
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Выгрузить разговоры гостей" }).click()]);
+  expect(file.suggestedFilename()).toMatch(/^guests-\d{4}-\d{2}-\d{2}\.jsonl$/);
+  await expect(page.locator(".adm-note")).toContainText("Файл сохранён");
+  // офицеру безопасности выгрузка не положена: кнопки нет, разделу это не мешает
+  await enter(page, baseURL!, "security", "ratings");
+  await expect(cards.first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Выгрузить разговоры гостей" })).toHaveCount(0);
+  await section(page, "Отчёты");
+  await expect(page.locator(".adm-exams")).not.toContainText("Разговоры гостей");
+});
+
+test("пульт: экзамен — два прогона рядом, провал открывается всем разговором", async ({ page, baseURL }) => {
+  await enter(page, baseURL!, "analyst", "exam");
+  const row = (name: string) => page.locator(".adm-results > li").filter({ hasText: name });
+  await row("круг 5").getByRole("checkbox").check();
+  await row("круг 3").getByRole("checkbox").check();
+  await expect(page.locator(".adm-two .adm-examcard")).toHaveCount(2);
+  await expect(page.locator(".adm-two")).toContainText("94,8");
+  await expect(page.locator(".adm-two")).toContainText("89,5");
+  await row("haiku-5").getByRole("button", { name: /Открыть/ }).click();
+  const card = row("haiku-5").locator(".adm-examcard");
+  await card.getByText("Провалы: 1").click();
+  await expect(card.locator(".adm-fails__why")).toContainText("нет операции");
+  await card.getByText("Весь разговор").click();
+  await expect(card.locator(".adm-talk li")).toHaveCount(2);
+});
+
+test("пульт: после смены модели просит пересдать экзамен", async ({ page, baseURL }) => {
+  await enter(page, baseURL!, "admin", "model");
+  await expect(page.getByText("экзамен она ещё не сдавала")).toHaveCount(0);
+  await page.locator(".adm-models li").filter({ hasText: "Claude Sonnet 5.5" }).getByRole("button", { name: "Поставить" }).click();
+  await expect(page.getByText("экзамен она ещё не сдавала")).toHaveCount(0); // смена ждёт второго — модель прежняя
+  const exit = page.getByRole("button", { name: "Выйти" });
+  if (!(await exit.isVisible())) await page.getByRole("button", { name: "Разделы" }).click();
+  await exit.click();
+  await page.getByRole("button", { name: "Войти: Офицер безопасности, Ирина Ковальчук" }).click();
+  await page.getByRole("region", { name: /Ждут второго сотрудника/ }).getByRole("button", { name: "Подтвердить" }).click();
+  const out = page.getByRole("button", { name: "Выйти" });
+  if (!(await out.isVisible())) await page.getByRole("button", { name: "Разделы" }).click();
+  await out.click();
+  await page.getByRole("button", { name: "Войти: Администратор, Дмитрий Гурин" }).click();
+  await section(page, "Модель");
+  await expect(page.locator(".adm-stats")).toContainText("Claude Sonnet 5.5");
+  await expect(page.getByText("экзамен она ещё не сдавала")).toBeVisible();
+  await page.getByRole("button", { name: "Пересдать экзамен" }).click();
+  await expect(page.locator("h1")).toHaveText("Экзамен");
+});
+
+test("пульт: журнал отбирается по клиенту, дням и исходу; подписанный документ подписи не ждёт", async ({ page, baseURL }) => {
+  await enter(page, baseURL!, "analyst", "journal");
+  await expect(page.locator(".adm-turn").first()).toContainText("подписан клиентом");
+  await page.getByLabel("Клиент").selectOption({ label: "Гость 12" });
+  await expect(page).toHaveURL(/user=user_0a1177c2/);
+  await page.getByLabel("С даты").fill("2026-11-30");
+  await page.getByLabel("По дату").fill("2026-11-30");
+  await expect(page).toHaveURL(/until=2026-11-30/);
+  await page.getByLabel("Исход").selectOption({ label: "отказ" });
+  await expect(page.locator(".adm-turn")).toHaveCount(1);
+  await page.getByRole("button", { name: "Сбросить отборы" }).click();
+  await expect(page).not.toHaveURL(/user=/);
+  await page.locator(".adm-turn").first().click();
+  await expect(page.locator(".adm-panel").first()).toContainText("подписал клиент Ольга Кравченко");
+});
+
+test("пульт: оператор видит весь разговор, готовая фраза встаёт в поле, ответ — в ленте, разговор возвращается", async ({ page, baseURL }) => {
+  await enter(page, baseURL!, "operator", "queue");
+  const row = page.locator(".adm-turn").first();
+  await expect(row).toContainText(/ждёт \d+ мин/);
+  await row.click();
+  const talk = page.locator(".adm-talk").last();
+  await expect(talk).toContainText("сколько идёт платёж в другой банк");
+  await expect(talk.locator(".adm-talk__who")).toHaveText(["Помощник"]);
+  await page.getByRole("button", { name: "Взять обращение" }).click();
+  await expect(row).toContainText("в работе"); // список рядом обновился сразу, а не через опрос
+  await page.getByRole("button", { name: "Здравствуйте, чем помочь?" }).click();
+  await page.getByRole("button", { name: "Сейчас посмотрю." }).click();
+  const input = page.getByLabel("Ответ клиенту");
+  await expect(input).toHaveValue("Здравствуйте, чем помочь? Сейчас посмотрю.");
+  await page.getByRole("button", { name: "Отправить" }).click();
+  await expect(input).toHaveValue("");
+  await expect(talk.locator('p[data-author="operator"]')).toHaveText("Здравствуйте, чем помочь? Сейчас посмотрю.");
+  await page.getByRole("button", { name: "Вернуть помощнику" }).click();
+  await expect(talk).toContainText("Разговор снова ведёт помощник");
+  await expect(input).toHaveCount(0);
+});
+
 test("чат: оценка ответа и «Позвать сотрудника»", async ({ page, baseURL }) => {
   await page.goto(`${baseURL}/login`);
   await page.getByRole("button", { name: /Войти/ }).first().click();

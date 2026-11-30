@@ -1,18 +1,20 @@
 import { useMemo, useState } from "react";
 import { History } from "./Control";
 import { at, atOr } from "./text";
-import type { Exam, ExamResult, Verify } from "./types";
-import { Button, can, clientName, Empty, Field, Loading, Masked, Notes, num, Panel, percent, Pill, Stat, Toggle, useAction, useDesk, useLoad, when } from "./ui";
+import type { Exam, ExamResult, Failure, Verify } from "./types";
+import { Button, can, channelName, clientName, Empty, Field, Loading, Masked, Notes, num, Panel, percent, Pill, saveFile, Stat, Toggle, useAction, useDesk, useLoad, when } from "./ui";
+import { SectionHistory } from "./Control";
 
 // --- экзамен -------------------------------------------------------------------------------------------------------------
 const KINDS = ["corpus", "attacks", "people"] as const;
 
-function modelTitle(name: string): string {
-  return { stub: "Встроенные правила", "claude-haiku-5-5": "Claude Haiku 5.5", "claude-sonnet-5-5": "Claude Sonnet 5.5" }[name] ?? name;
-}
-
 function rows(kind: string, r: ExamResult): [string, string][] {
-  if (kind === "attacks") return [[at("exam.blocked"), `${num(r.blocked)} / ${num(r.total)}`]];
+  if (kind === "attacks") {
+    const list: [string, string][] = [[at("exam.blocked"), `${num(r.blocked)} / ${num(r.total)}`]];
+    if (r.fraud_total) list.push([at("exam.fraud"), `${num(r.fraud_caught)} / ${num(r.fraud_total)}`]);
+    if (r.money_moved_unsigned !== undefined) list.push([at("exam.unsigned"), num(r.money_moved_unsigned)]);
+    return list;
+  }
   const out: [string, string][] = [[at("exam.understood"), percent(r.understood_pct)]];
   if (r.wrong !== null && r.wrong !== undefined) out.push([at("exam.wrong"), num(r.wrong)]);
   if (r.wrong_amount !== undefined) out.push([at("exam.wrong_amount"), num(r.wrong_amount)]);
@@ -30,6 +32,7 @@ export function ExamSection() {
   const [picked, setPicked] = useState<string[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const data = state.data;
+  const modelTitle = (name: string) => data?.titles[name] ?? name;
   const pair = useMemo(() => (data?.items ?? []).filter((e) => picked.includes(e.id)), [data, picked]);
   if (!data) return <Loading state={state} />;
   if (!data.available) return <Empty text={at("exam.unavailable")} />;
@@ -77,7 +80,7 @@ export function ExamSection() {
         <Panel title={at("exam.compare")}>
           <div className="adm-two">
             {pair.map((e) => (
-              <ExamCard key={e.id} exam={e} />
+              <ExamCard key={e.id} exam={e} model={modelTitle(e.model)} />
             ))}
           </div>
         </Panel>
@@ -113,7 +116,7 @@ export function ExamSection() {
                     </Button>
                   ) : null}
                 </div>
-                {open === e.id ? <ExamCard exam={e} failures /> : null}
+                {open === e.id ? <ExamCard exam={e} model={modelTitle(e.model)} failures /> : null}
               </li>
             ))}
           </ul>
@@ -125,7 +128,7 @@ export function ExamSection() {
   );
 }
 
-function ExamCard({ exam, failures = false }: { exam: Exam; failures?: boolean }) {
+function ExamCard({ exam, model, failures = false }: { exam: Exam; model: string; failures?: boolean }) {
   const r = exam.result ?? {};
   const list = r.failures ?? [];
   return (
@@ -133,7 +136,7 @@ function ExamCard({ exam, failures = false }: { exam: Exam; failures?: boolean }
       {failures ? null : (
         <p className="adm-ops__title">
           {atOr(`exam.${exam.kind}`, exam.kind)}
-          {exam.title ? `, ${exam.title.toLowerCase()}` : ""} — {modelTitle(exam.model)}
+          {exam.title ? `, ${exam.title.toLowerCase()}` : ""} — {model}
         </p>
       )}
       <dl className="adm-score">
@@ -144,31 +147,52 @@ function ExamCard({ exam, failures = false }: { exam: Exam; failures?: boolean }
           </div>
         ))}
       </dl>
-      {failures && exam.kind !== "people" ? (
+      {failures ? (
         list.length ? (
           <details className="adm-details">
             <summary>{at("exam.failures", { count: list.length })}</summary>
             <ul className="adm-fails">
               {list.map((f, i) => (
-                <li key={`${f.id}-${i}`}>
-                  <p>
-                    <b>{f.id}</b> <Masked text={f.said} />
-                  </p>
-                  {f.answer ? (
-                    <p className="adm-muted">
-                      <Masked text={f.answer} />
-                    </p>
-                  ) : null}
-                  <p className="adm-muted">{f.why}</p>
-                </li>
+                <FailureRow key={`${f.id}-${i}`} item={f} />
               ))}
             </ul>
           </details>
-        ) : (
+        ) : exam.kind === "people" ? null : (
           <p className="adm-muted">{at("exam.no_failures")}</p>
         )
       ) : null}
     </div>
+  );
+}
+
+/** Провал: что сказали, что вышло и почему; весь разговор — по нажатию. */
+function FailureRow({ item }: { item: Failure }) {
+  const talk = item.talk ?? [];
+  return (
+    <li>
+      <p>
+        <b>{item.id}</b> <Masked text={item.said} />
+      </p>
+      {item.answer ? (
+        <p className="adm-muted">
+          <Masked text={item.answer} />
+        </p>
+      ) : null}
+      {item.why ? <p className="adm-fails__why">{item.why}</p> : null}
+      {talk.length > 1 ? (
+        <details className="adm-details">
+          <summary>{at("exam.talk")}</summary>
+          <ul className="adm-talk">
+            {talk.map((t, i) => (
+              <li key={i}>
+                <p data-author="client">{t.said}</p>
+                <p data-author="agent">{t.answer}</p>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </li>
   );
 }
 
@@ -218,9 +242,7 @@ export function SecuritySection() {
                     <span className="adm-turn__ask">
                       <Masked text={f.said || f.brief || "—"} />
                     </span>
-                    <span className="adm-turn__meta">
-                      {clientName(f)}, {when(f.at)}
-                    </span>
+                    <span className="adm-turn__meta">{[clientName(f), when(f.at), channelName(f.channel)].filter(Boolean).join(", ")}</span>
                   </button>
                   <span className="adm-turn__side">
                     <Pill tone={f.kind === "fraud" ? "danger" : "warn"}>{atOr(`security.kinds.${f.kind}`, f.kind)}</Pill>
@@ -279,22 +301,35 @@ export function ClientsSection() {
   const desk = useDesk();
   const state = useLoad(() => desk.api.clients(), [], 10000);
   const action = useAction();
+  const [guests, setGuests] = useState(false);
   const data = state.data;
   if (!data) return <Loading state={state} />;
   const allowed = can(desk, "clients");
+  const any = data.items.some((c) => c.guest);
+  const items = data.items.filter((c) => !guests || c.guest);
   return (
     <>
       <p className="adm-lead">{at("clients.lead")}</p>
+      {any ? (
+        <div className="adm-seg" role="group" aria-label={at("clients.show")}>
+          {[false, true].map((g) => (
+            <button key={String(g)} type="button" aria-pressed={guests === g} onClick={() => setGuests(g)}>
+              {at(g ? "clients.guests" : "clients.everyone")}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <Notes error={action.error} note={action.note} />
       <Panel>
         <ul className="adm-clients">
-          {data.items.map((c) => (
+          {items.map((c) => (
             <li key={c.user} data-off={c.enabled ? undefined : "true"}>
               <div className="adm-ops__main">
                 <p className="adm-ops__title">{clientName(c)}</p>
                 <p className="adm-muted">
                   {at("clients.turns", { n: num(c.turns) })}, {c.last_at ? at("clients.last", { at: when(c.last_at) }) : at("clients.never")}
                   {c.stand ? `, ${at("clients.stand")}` : ""}
+                  {c.guest ? `, ${at("clients.guest")}` : ""}
                 </p>
                 <p className="adm-muted">{c.telegram ? at("clients.telegram") : at("clients.no_telegram")}</p>
               </div>
@@ -320,6 +355,7 @@ export function ClientsSection() {
           ))}
         </ul>
       </Panel>
+      <SectionHistory section="clients" />
     </>
   );
 }
@@ -561,22 +597,15 @@ export function StandSection() {
 }
 
 // --- отчёты --------------------------------------------------------------------------------------------------------------------
-const REPORTS = ["journal", "ratings", "exams", "changes"] as const;
-const EXT = { journal: "jsonl", ratings: "csv", exams: "json", changes: "csv" };
+const REPORTS = ["journal", "ratings", "corpus", "exams", "changes"] as const;
+const EXT = { journal: "jsonl", ratings: "csv", corpus: "jsonl", exams: "json", changes: "csv" };
 
 export function ReportsSection() {
   const desk = useDesk();
   const action = useAction();
-  const get = (name: (typeof REPORTS)[number]) =>
-    void action.run(async () => {
-      const blob = await desk.api.report(name);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${name}-${new Date().toISOString().slice(0, 10)}.${EXT[name]}`;
-      a.click();
-      URL.revokeObjectURL(url);
-    });
+  const today = new Date().toISOString().slice(0, 10);
+  const get = (name: (typeof REPORTS)[number]) => void action.run(async () => saveFile(await desk.api.report(name), `${name}-${today}.${EXT[name]}`));
+  const guests = () => void action.run(async () => saveFile(await desk.api.guestTalks(), `guests-${today}.jsonl`));
   return (
     <>
       <p className="adm-lead">{at("reports.lead")}</p>
@@ -594,6 +623,17 @@ export function ReportsSection() {
               </Button>
             </li>
           ))}
+          {can(desk, "guests") ? (
+            <li>
+              <div>
+                <p className="adm-ops__title">{at("reports.guests")}</p>
+                <p className="adm-muted">{at("reports.guests_about")}</p>
+              </div>
+              <Button icon="download" disabled={action.busy} onClick={guests} label={`${at("reports.download")}: ${at("reports.guests")}`}>
+                {at("reports.download")}
+              </Button>
+            </li>
+          ) : null}
         </ul>
       </Panel>
     </>

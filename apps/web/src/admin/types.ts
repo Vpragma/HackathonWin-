@@ -105,6 +105,13 @@ export interface TurnRow {
   duration_ms: number;
   document: boolean;
   signed: boolean;
+  numbers?: string[];
+}
+
+/** Чем отбирать журнал: клиенты, которые писали, и операции, которые вызывались. */
+export interface JournalFilters {
+  clients: { user: string; name: string; turns: number }[];
+  operations: { name: string; title: string }[];
 }
 
 export interface JournalPage {
@@ -142,7 +149,7 @@ export interface Turn extends TurnRow {
   calls_to_model: number;
   calls_to_bank: number;
   seen_by_model: SeenByModel[];
-  documents: { id: string; number: string }[];
+  documents: { id: string; number: string; signed_at: string | null }[];
   neighbours: { trace_id: string; question: string; at: string }[];
   can_reveal: boolean;
 }
@@ -177,12 +184,16 @@ export interface Rating {
   question: string;
   answer: string;
   status: "new" | "seen" | "fixed" | "corpus";
+  name: string;
+  guest: boolean;
 }
 
 export interface RatingsData {
   items: Rating[];
   good: number;
   bad: number;
+  /** Сколько гостей сайта писали помощнику. */
+  guests: number;
 }
 
 export interface OperationRow {
@@ -227,6 +238,17 @@ export interface ModelData {
   days: { day: string; usd: string }[];
   budget_cap: string;
   history: Change[];
+  /** Сдан ли экзамен этой моделью с тех пор, как её поставили. */
+  exam: { due: boolean; changed_at: string | null; last_at: string | null };
+}
+
+/** Провал экзамена: что сказали, что ответили, почему не так и весь разговор до этого места. */
+export interface Failure {
+  id: string;
+  said: string;
+  answer: string;
+  why: string;
+  talk?: { said: string; answer: string }[];
 }
 
 export interface ExamResult {
@@ -236,10 +258,13 @@ export interface ExamResult {
   wrong?: number | null;
   wrong_amount?: number;
   blocked?: number;
+  fraud_total?: number;
+  fraud_caught?: number;
+  money_moved_unsigned?: number;
   needless_pct?: number | null;
   p90_s?: number | null;
   usd_per_request?: string | null;
-  failures?: { id: string; said: string; answer: string; why: string }[];
+  failures?: Failure[];
   error?: string;
 }
 
@@ -263,6 +288,7 @@ export interface ExamData {
   attacks_added: number;
   sizes: Record<string, number>;
   max_usd: string;
+  titles: Record<string, string>;
 }
 
 export interface SecurityData {
@@ -284,6 +310,7 @@ export interface ClientRow {
   name: string;
   telegram: number;
   stand: boolean;
+  guest: boolean;
   turns: number;
   conversations: number;
   last_at: string | null;
