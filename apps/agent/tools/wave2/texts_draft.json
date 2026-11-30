@@ -199,7 +199,8 @@
     "credit_offer_credit": "Банк предлагает кредит до {limit}, ставка {rate}. Заявку подготовлю, если скажете.",
     "operator_ready": "Подготовил обращение к сотруднику банка.",
     "operator_called": "Разговор передан сотрудникам банка.",
-    "batch_total": "Платежи {amount} + комиссия {fee} = спишется {total}."
+    "batch_total": "Платежи {amount} + комиссия {fee} = спишется {total}.",
+    "batch_total_no_fee": "Платежи на {amount}. Комиссию назовёт банк."
   },
   "assumptions_salary": {
     "period": "«{phrase}» понял как выплату за {period} — по суммам прошлой выплаты из банка."

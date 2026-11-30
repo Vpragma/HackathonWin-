@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -12,8 +13,10 @@ from apps.agent.llm.base import LLMRequest, LLMResponse, ToolCall
 from apps.agent.llm.stub import StubProvider
 from apps.agent.tests.conftest import Service, make_service
 from apps.agent.tests.foreign_bank import STYLES, foreign
+from apps.agent.tools.context import OpResult
 from apps.agent.tools.doc_number import by_number
 from apps.agent.tools.payee_ref import may_be_id
+from apps.agent.tools.wave2 import common as wave2
 from apps.common.money import normalize_spaces
 
 PAY = "Заплати Ковалёву 800 за аренду"
@@ -224,6 +227,22 @@ def test_absent_data_is_said_to_be_absent_and_not_a_failure(svc: Service, text: 
         assert "таких данных нет" in shown and "не отвечает" not in shown and "пару минут" not in shown, shown
     else:
         assert "не отвечает" not in said(r), said(r)
+
+
+def test_batch_and_transfer_lines_do_not_call_an_unknown_fee_zero(svc: Service) -> None:
+    """Пакет, выплата, перевод: комиссии в документе нет — так и сказано; ноль, который назвал банк, — это ноль."""
+    ctx = SimpleNamespace(overdraft=Decimal("0.00"), step_id="s1", gw=SimpleNamespace(last_event_id=None),
+                          facts=SimpleNamespace(money=lambda *a, **k: SimpleNamespace(id="f1")))  # fmt: skip
+    doc = next(d for d in svc.documents().values() if d.amount is not None)
+    silent = type(doc).model_validate(
+        doc.model_dump(mode="json", exclude={"fee", "total_debit"}, exclude_unset=True)
+    )
+    told = silent.model_copy(update={"fee": Decimal("0.00"), "total_debit": doc.amount})
+    for shown, honest in ((silent, True), (told, False)):
+        result = OpResult()
+        wave2.remaining_line(ctx, result, Decimal("100.00"), doc=shown)
+        assert ("её назовёт банк" in result.summary_lines[0]) is honest, result.summary_lines
+    assert "назовёт банк" in wave2.wt("briefs.batch_total_no_fee", amount="300,00 BYN")
 
 
 # --- (8) причина отказа без поля --------------------------------------------------------------------------------------

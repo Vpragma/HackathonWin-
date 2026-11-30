@@ -473,16 +473,19 @@ def _no_money(ctx: OpContext, acc: Account, taken: list[Line], available: Decima
         return None
     short = q(debit - available)
     event = ctx.gw.last_event_id
+    known = all(x.pre.fee_known for x in taken if x.pre is not None)  # банк комиссию не называет — нуля не пишем
     facts = (
         (texts.label("shortfall"), short, "calc"),
         (texts.label("available_on", account=acc.title), available, "bank"),
         (wlabel("batch_total"), total, "user"),
-        (wlabel("batch_fee"), fee, "bank"),
+        *(((wlabel("batch_fee"), fee, "bank"),) if known else ()),
     )
     ids = [ctx.facts.money(label, value, step=ctx.step_id, event=event, source=src).id for label, value, src in facts]
     values = {"account": acc.title, "amount": money(total), "fee": money(fee), "required": money(debit),
               "available": money(available), "shortfall": money(short)}  # fmt: skip
     info = texts.error_info("INSUFFICIENT_FUNDS", reason="sheet", values=values)
+    if not known:
+        info.why = texts.t("error_parts.no_money_no_fee", **values)
     return OpResult(status="error", error=info, fact_ids=ids)
 
 
