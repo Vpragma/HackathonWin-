@@ -86,6 +86,14 @@ export async function profileMenu(page: Page): Promise<import("@playwright/test"
   return menu;
 }
 
+/** Пульт сбоев: на компьютере — кнопка внизу колонки, на телефоне — пункт меню профиля. */
+export async function openFaults(page: Page): Promise<void> {
+  const button = page.getByRole("button", { name: "Пульт сбоев", exact: true }).filter({ visible: true }).first();
+  if (await button.isVisible()) await button.click();
+  else await (await profileMenu(page)).getByRole("menuitem", { name: "Пульт сбоев" }).click();
+  await expect(page.getByRole("dialog", { name: "Пульт сбоев" })).toBeVisible();
+}
+
 export async function logout(page: Page): Promise<void> {
   await (await profileMenu(page)).getByRole("menuitem", { name: "Выйти" }).click();
 }
