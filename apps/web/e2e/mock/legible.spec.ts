@@ -35,7 +35,6 @@ for (const face of [1, 3]) {
       if (!(await openScreen(page, s))) continue;
       for (const x of [...(await eachWindow(page, lowContrast)), ...(await eachWindow(page, clipped))]) found.push(`${s.name}: ${x}`);
     }
-    expect(found, found.join("
-")).toEqual([]);
+    expect(found, found.join("\n")).toEqual([]);
   });
 }

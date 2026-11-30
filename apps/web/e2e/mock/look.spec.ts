@@ -129,8 +129,7 @@ test("один левый и правый край у всех экранов, �
   await page.waitForTimeout(600);
   await check("разговор");
   if (!mobile) expect(first!.menu.length).toBe(5);
-  expect(bad, bad.join("
-")).toEqual([]);
+  expect(bad, bad.join("\n")).toEqual([]);
 });
 
 test("кнопки трёх видов: залитая, тональная, текстом — одной высоты и скругления, без рамок", async ({ page, baseURL }) => {
@@ -165,8 +164,7 @@ test("кнопки трёх видов: залитая, тональная, те
     await page.waitForTimeout(1800);
     await collect(text);
   }
-  expect([...bad], [...bad].join("
-")).toEqual([]);
+  expect([...bad], [...bad].join("\n")).toEqual([]);
 });
 
 test("лицо помощника: адрес показывает, меню выбирает и запоминает; знак, имя и слова меняются вместе", async ({ page, baseURL }) => {

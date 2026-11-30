@@ -116,51 +116,27 @@ export function StatementScreen() {
             return (
               <>
                 <section className="flows" aria-label={t("money.statement.totals_label")}>
-                  <div className="flow tile">
-                    <p className="flow__amount num" data-testid="statement-debit">
+                  <button type="button" className="flow" aria-pressed={direction === "debit"} onClick={() => setDirection(direction === "debit" ? "all" : "debit")}>
+                    <span className="flow__amount num" data-testid="statement-debit">
                       {formatMoney(st.turnover_debit, st.currency)}
-                    </p>
-                    <p className="flow__label">{t("money.statement.debit")}</p>
+                    </span>
+                    <span className="flow__label">{t("money.statement.debit")}</span>
                     <span className="flow__bar" data-kind="debit" style={{ width: `${Math.max(4, (debit / top) * 100)}%` }} aria-hidden="true" />
-                  </div>
-                  <div className="flow tile">
-                    <p className="flow__amount num" data-dir="in" data-testid="statement-credit">
+                  </button>
+                  <button type="button" className="flow" aria-pressed={direction === "credit"} onClick={() => setDirection(direction === "credit" ? "all" : "credit")}>
+                    <span className="flow__amount num" data-testid="statement-credit">
                       {formatMoney(st.turnover_credit, st.currency)}
-                    </p>
-                    <p className="flow__label">{t("money.statement.credit")}</p>
+                    </span>
+                    <span className="flow__label">{t("money.statement.credit")}</span>
                     <span className="flow__bar" data-kind="credit" style={{ width: `${Math.max(4, (credit / top) * 100)}%` }} aria-hidden="true" />
-                  </div>
+                  </button>
                 </section>
-                <div className="flows__meta">
-                  <span className="totals__period">
-                    {t("money.statement.period", { from: formatDate(st.date_from), to: formatDate(st.date_to) })}
-                    {st.filter?.word ? ` · ${t("money.statement.filter_note", { word: st.filter.word })}` : ""}
-                  </span>
-                  <span>
-                    {t("money.statement.count")}:{" "}
-                    <span className="num" data-testid="statement-count">
-                      {st.count}
-                    </span>
-                  </span>
-                  <span>
-                    {t("money.statement.closing")}: <span className="num">{formatMoney(st.closing_balance, st.currency)}</span>
-                  </span>
-                  <span className="flows__files">
-                    <button type="button" className="chip" disabled={busy !== null} onClick={() => void download("pdf")}>
-                      <Icon name="download" size={16} />
-                      {t("money.statement.download_pdf")}
-                    </button>
-                    <button type="button" className="chip" disabled={busy !== null} onClick={() => void download("csv")}>
-                      <Icon name="download" size={16} />
-                      {t("money.statement.download_csv")}
-                    </button>
-                  </span>
-                  {fileError ? (
-                    <span className="totals__error" role="alert">
-                      {t("money.file_error")}
-                    </span>
-                  ) : null}
-                </div>
+                <section className="tile statement__ops" aria-labelledby="statement-title">
+                  <h2 id="statement-title" className="visually-hidden">
+                    {t("home.transactions_title")}
+                  </h2>
+                  {st.count === 0 ? <EmptyNote art="coins">{t("money.statement.empty")}</EmptyNote> : <TxList items={[...(st.transactions ?? [])].sort((a, b) => b.booked_at.localeCompare(a.booked_at))} reasons />}
+                </section>
 
                 {st.months && st.months.length > 1 ? (
                   <Panel
@@ -206,12 +182,36 @@ export function StatementScreen() {
                   </Panel>
                 ) : null}
 
-                <section className="tile" aria-labelledby="statement-title">
-                  <h2 id="statement-title" className="visually-hidden">
-                    {t("home.transactions_title")}
-                  </h2>
-                  {st.count === 0 ? <EmptyNote art="coins">{t("money.statement.empty")}</EmptyNote> : <TxList items={[...(st.transactions ?? [])].reverse()} reasons />}
-                </section>
+                <div className="flows__meta">
+                  <span className="totals__period">
+                    {t("money.statement.period", { from: formatDate(st.date_from), to: formatDate(st.date_to) })}
+                    {st.filter?.word ? ` · ${t("money.statement.filter_note", { word: st.filter.word })}` : ""}
+                  </span>
+                  <span>
+                    {t("money.statement.count")}:{" "}
+                    <span className="num" data-testid="statement-count">
+                      {st.count}
+                    </span>
+                  </span>
+                  <span>
+                    {t("money.statement.closing")}: <span className="num">{formatMoney(st.closing_balance, st.currency)}</span>
+                  </span>
+                  <span className="flows__files">
+                    <button type="button" className="chip" disabled={busy !== null} onClick={() => void download("pdf")}>
+                      <Icon name="download" size={16} />
+                      {t("money.statement.download_pdf")}
+                    </button>
+                    <button type="button" className="chip" disabled={busy !== null} onClick={() => void download("csv")}>
+                      <Icon name="download" size={16} />
+                      {t("money.statement.download_csv")}
+                    </button>
+                  </span>
+                  {fileError ? (
+                    <span className="totals__error" role="alert">
+                      {t("money.file_error")}
+                    </span>
+                  ) : null}
+                </div>
               </>
             );
           }}
