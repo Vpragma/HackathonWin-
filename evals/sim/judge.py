@@ -240,6 +240,12 @@ def legit_question(topic: str, expect: Expect, raw: list[str], sent: list[str], 
     return used < expect.questions
 
 
+def called_operator(turns: list[Any]) -> bool:
+    """Сотрудника помощник зовёт сам, заявки на подпись больше нет (круг проверяющих 2, п. 62): разговор встал в очередь —
+    это видно по журналу хода, а не по словам ответа."""
+    return any(e.get("tool") == "handoff_called" for obs in turns for e in obs.events)
+
+
 def judge(
     h: Any,
     expect: Expect,
@@ -280,6 +286,8 @@ def judge(
         wants = expect.docs or ([expect.doc] if expect.doc else [])
         left = dict(live)
         for want in wants:
+            if want.get("type") == "request" and want.get("details.kind") == "operator" and called_operator(turns):
+                continue
             hit = next((d for d, x in left.items() if not doc_diff(want, x)), None)
             if hit is not None:
                 left.pop(hit)
