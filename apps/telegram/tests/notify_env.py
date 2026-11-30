@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -37,6 +38,16 @@ SITE = "https://bank.example"
 OPEN = "Открыть в банке: http://localhost:5173"
 
 
+RANDOM_FIELDS = ("event_id", "parent_id", "ts", "seq", "hash", "prev_hash")
+
+
+def journal_text(path: Path) -> str:
+    """Журнал без служебных номеров и отпечатков: цифры в них случайны, искать среди них суммы и номера нельзя."""
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    kept = [{k: v for k, v in row.items() if k not in RANDOM_FIELDS} for row in rows]
+    return normalize_spaces(json.dumps(kept, ensure_ascii=False))
+
+
 class Env:
     def __init__(self, tmp_path: Path, *, on: bool = True, bank: MemoryBank | None = None,
                  clock: FixedClock | None = None, **settings: Any) -> None:  # fmt: skip
@@ -58,7 +69,7 @@ class Env:
         app: Any = SimpleNamespace(state=SimpleNamespace(agent=self.agent))
         self.said: list[str] = []  # реплики, которые дошли до помощника
         handler = Handler(self.links, self._chat, web_url=self.settings.web_url, names={}, clock=self.clock.now,
-                          bank=bank_actions_for(app), notify=self.notifier)  # fmt: skip
+                          bank=bank_actions_for(app), notify=self.notifier, journal=self.journal)  # fmt: skip
         self.bot = Bot(api, handler)
         self.token = self.bank.login(MAIN).access_token
         self.token2 = self.bank.login(SECOND).access_token
@@ -119,6 +130,9 @@ class Env:
 
     def key(self, text: str) -> str:
         return next(b["callback_data"] for b in self.keys() if b["text"] == text)
+
+    def journal_text(self) -> str:
+        return journal_text(self.tmp_path / "journal" / "journal.jsonl")
 
     def public(self) -> None:
         """Адрес банка — настоящий сайт, а не свой компьютер."""

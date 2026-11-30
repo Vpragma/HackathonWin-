@@ -638,13 +638,13 @@ def test_no_names_sums_chats_and_passes_anywhere(env: Env, caplog: Any, capsys: 
     assert any(e.tool == "notify" and e.status == "warning" and e.error_code == "403" for e in events)
     db = env.tmp_path / "telegram" / n.DB_NAME
     places = {
-        "журнал": (env.tmp_path / "journal" / "journal.jsonl").read_text(encoding="utf-8"),
+        "журнал": env.journal_text(),
         "база": db.read_bytes().decode("utf-8", "replace"),
         "лог": caplog.text + "".join(capsys.readouterr()),
         "привязка": repr(env.binding()),
         "api": repr(env.notifier.api),
     }
-    hidden = ["Тихий двор", "Белмебель", "1 234,56", "1234.56", "1840", "1 840,00", "300,00", "300.00", TOKEN,
+    hidden = ["Тихий двор", "Белмебель", "1 234,56", "1234.56", "1 840,00", "1840.00", "300,00", "300.00", TOKEN,
               env.token, "Савицкая Алина"]  # fmt: skip
     for place, text in places.items():
         plain = normalize_spaces(text)

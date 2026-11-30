@@ -190,7 +190,7 @@ def install(
                             agent=app.state.agent)  # fmt: skip
         handler = Handler(links, agent_chat_for(app), web_url=settings.web_url, names=names,
                           clock=app.state.agent.clock.now, bank=bank_actions_for(app), stand=stand_obj,
-                          notify=notifier)  # fmt: skip
+                          notify=notifier, journal=app.state.agent.journal)  # fmt: skip
         bot = Bot(api, handler)
     app.state.telegram = TelegramState(links=links, bot=bot, stand=bot.handler.stand if bot else None,
                                        notifier=notifier)  # fmt: skip

@@ -28,6 +28,7 @@ from apps.mockbank.seed import Transaction
 from apps.mockbank_b.app import create_app as create_bank_b
 from apps.telegram import install
 from apps.telegram import notify as n
+from apps.telegram.tests.notify_env import journal_text
 from apps.telegram.tests.test_bot import CHAT, OTHER_CHAT, TOKEN, FakeTelegram
 
 KEY = "notify-test-service-key"
@@ -286,7 +287,7 @@ def test_journal_of_the_service_has_no_names_and_sums(world: World, tmp_path: Pa
     world.came("2400.00")
     text = world.tick()[0]
     assert "Эволюшн" in text and "ТехноИнструмент" in text
-    journal = normalize_spaces((tmp_path / "journal" / "journal.jsonl").read_text(encoding="utf-8"))
+    journal = journal_text(tmp_path / "journal" / "journal.jsonl")
     assert '"tool": "notify"' in journal
     for secret in ("Эволюшн", "ТехноИнструмент", "Савицк", "Стеклодекор", "2 400,00", "2400.00", "1 120,00",
                    "410,00", who["access_token"], str(CHAT)):  # fmt: skip

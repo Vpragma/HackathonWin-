@@ -53,6 +53,19 @@ class FakeTelegram:
             }
         )
 
+    def media(self, chat_id: int, kind: str, *, caption: str | None = None, chat_type: str = "private",
+              from_id: int | None = None) -> None:  # fmt: skip
+        """Голосовое, кружок, видео, снимок — как их присылает Bot API: без текста, с описанием файла."""
+        self.next_update += 1
+        file = {"file_id": "AwACAgIAAxkBAAsecretfile", "file_unique_id": "AgADsecret", "duration": 73,
+                "mime_type": "audio/ogg", "file_size": 987654, "file_name": "секретная запись.ogg"}  # fmt: skip
+        message = {
+            "message_id": self.next_update, "chat": {"id": chat_id, "type": chat_type}, "date": 1764054000,
+            "from": {"id": from_id or chat_id, "is_bot": False, "first_name": "Тест"},
+            kind: [file] if kind == "photo" else file, **({"caption": caption} if caption is not None else {}),
+        }  # fmt: skip
+        self.inbox.append({"update_id": self.next_update, "message": message})
+
     def press(self, chat_id: int, data: str, *, chat_type: str = "private", from_id: int | None = None) -> None:
         """Человек нажал кнопку под сообщением бота."""
         self.next_update += 1
