@@ -23,6 +23,14 @@ def test_link_carries_the_filter_and_no_names() -> None:
         "payee": ["cp_kovalev"], "account": ["acc_main_byn"],
     }  # fmt: skip
     assert statement_link(date(2026, 9, 1), date(2026, 9, 2)) == "/statement?from=2026-09-01&to=2026-09-02"
+    assert statement_link(date(2026, 9, 1), date(2026, 9, 2), category="tax").endswith("&category=tax")
+
+
+async def test_link_of_a_category_answer_keeps_the_category(h) -> None:
+    """Круг 2, п. 74: ответ об аренде — и выписка по ссылке об аренде, а не обо всех тратах."""
+    res = await h.run("search_transactions", period="за год", category="аренда", direction="debit")
+    assert res.data_for_model["count"] > 0 and res.view is not None
+    assert parse_qs(urlsplit(res.view.link_url).query)["category"] == ["rent"]
 
 
 @pytest.mark.parametrize(
