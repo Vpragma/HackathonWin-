@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
+from apps.agent.core import takeback
 from apps.agent.core.references import spoken
 
 CUE_RE = re.compile(
@@ -69,7 +70,10 @@ RECIPIENT_HEAD = re.compile(
     r"(?:получател\w*|адресат\w*)\s+(?:\S+\s+){0,3}?(?:поменя\w*|измен\w*|исправ\w*|замен\w*|другой|должен\s+быть|нужен|на|—|-|:)\s*(?:на\s+)?"
     r"(?P<y>[^.!?;,]{2,60})"
 )
-SAME_SUM_RE = re.compile(r"сумм\w*\s+(?:\S+\s+){0,2}?(?:та\s+же|прежн\w+|не\s+меня\w*|остав\w*|тая\s+ж)|(?:та\s+же|прежн\w+)\s+сумм\w*")
+SAME_SUM_RE = re.compile(
+    r"сумм\w*\s+(?:\S+\s+){0,2}?(?:та\s+же|такая\s+же|ту\s+же|такую\s+же|прежн\w+|не\s+меня\w*|остав\w*|тая\s+ж|такая\s+ж)|"
+    r"(?:та|ту|такая|такую|той|такой)\s+же\s+(?:самая\s+|самую\s+)?сумм\w*|прежн\w+\s+сумм\w*"
+)
 FEE_SUM_RE = re.compile(
     r"\d[\d\s]*(?:[.,]\d{1,2})?\s*(?:BYN|руб\w*|р\.?)?\s*(?:\S+\s+)?комисс\w*|комисс\w*\s+(?:\S+\s+){0,2}?\d[\d\s]*(?:[.,]\d{1,2})?\s*(?:BYN|руб\w*|р\.?)?",
     re.IGNORECASE,
@@ -122,6 +126,10 @@ def _amount_fix(text: str, current: Decimal | None) -> Decimal | None:
     all_amounts = [a for a in intent.user_amounts(clean) if a > 0]
     if not all_amounts:
         return None
+    # «не 545, а 127… то есть 172, ой нет, 127»: взятое назад суммой не становится
+    final = list(dict.fromkeys(takeback.amounts(clean)))
+    if len(final) == 1 and len(set(all_amounts)) > 1:
+        return final[0] if final[0] != current else None
     fresh = [a for a in dict.fromkeys(all_amounts) if a != current]
     # сумма сказана дважды («убавить на 50, то есть на 220 вместо 270»): верна та, что сходится с прежней
     for rx in (INSTEAD, TOTAL_SAID):
@@ -198,7 +206,7 @@ def _purpose_fix(text: str) -> str:
                 r"(?:то\s+же|тоже|прежнее|как\s+было|оставь\w*|не\s+трогай\w*|такое\s+же).*", spoken(raw)
             ):
                 return raw[:200]
-    m = re.search(r"не\s+за\s+[^,.]{2,40}[\s,]+а\s+за\s+(?P<p>[^,.!?]{3,80})", low)
+    m = re.search(r"(?<![а-я])не\s+за\s+[^,.]{2,40}[\s,]+а\s+за\s+(?P<p>[^,.!?]{3,80})", low)
     if m:
         return "Оплата за " + text[m.start("p") : m.end("p")].strip()
     return ""
@@ -214,6 +222,21 @@ def without_number(purpose: str) -> str:
     out = re.sub(r"[,\s]*(?:за|от)\s+(?:\d{1,2}\.\d{1,2}\.\d{2,4}|" + _MONTHS + r"(?:\s+\d{4})?(?:\s*г(?:ода|\.)?)?)", "", out, flags=re.I)
     out = re.sub(r"\s+", " ", out).strip(" ,.;—-")
     return out if len(out.split()) >= 2 else ""
+
+
+# «тогда ещё одно: тот же перевод, только Савицкому», «и ему столько же» — второй платёж рядом с первым, а не поправка
+ANOTHER_RE = re.compile(
+    r"(?<![а-я])(?:ещ[её]\s+(?:один|одна|одно|одну|раз|перевод|плат[её]ж|столько|такой|такую|такая|по)|(?:а|и|тогда|теперь|потом)\s+ещ[её]|яшчэ|"
+    r"также|тоже|таксама|(?:тот|такой|той|тый)\s+ж[еэ]?\s+(?:самый\s+)?(?:перевод|плат[её]ж|пераказ|плацеж)|то\s+же\s+самое|столько\s+же|"
+    r"(?:ту|такую|та|такая)\s+же\s+(?:самую\s+|самая\s+)?сумм\w*|сумм\w*\s+(?:та|такая)\s+же|втор(?:ой|ую|ое)\s+(?:перевод|плат[её]ж|платежк)|"
+    r"нов(?:ый|ую)\s+(?:перевод|плат[её]ж|платежк)|отдельн\w+\s+(?:перевод|плат[её]ж|платежк)|следующ\w+\s+(?:перевод|плат[её]ж)|теперь|затем)(?![а-я])"
+)
+# прежнего получателя отменяют: «не ему», «ошибся», «поменяй получателя», «вместо Ковалёва», «нет, лучше Савицкому»
+NOT_HIM_RE = re.compile(
+    r"(?<![а-я])(?:не\s+(?:ему|ей|им|тому|той|туда|этому|этой|тем|этим|то|так|тот|та)(?![а-я])|ошиб\w*|перепута\w*|напута\w*|вместо|заместо|замест|"
+    r"исправ\w*|поправ\w*|поменя\w*|помен\w*|замен\w*|измени\w*|переделай\w*|змян\w*|нет[\s,.!]+(?:не|лучше|давай\w*|надо|нужно|это|пусть)|"
+    r"другому\s+(?:человек\w*|получател\w*|чалавек\w*)|получател\w*\s+(?:другой|не\s+тот|поменя\w*|сменить))|^(?:ой|нет|не)(?![а-я])"
+)
 
 
 EXPLAIN_RE = re.compile(r"(?<![а-я])(?:откуда|почему|чаму|адкуль|из\s+чего|объясн\w*|растолм\w*|поясн\w*|чего\s+это|с\s+чего)")
@@ -232,7 +255,7 @@ def find(
         return None  # «я просил 177, а спишется 178,20 — откуда комиссия?» — вопрос, а не поправка
     text = WHY_SENTENCE.sub(lambda m: " " * len(m.group(0)), spoken(text)) if WHY_SENTENCE.search(spoken(text)) else text
     low = spoken(text).strip()
-    if not low or len(low) > 600:
+    if not low or len(low) > 800:
         return None
     out = Correction(purpose=_purpose_fix(text))
     cue = bool(CUE_RE.search(low))
@@ -251,6 +274,20 @@ def find(
     if out.purpose and out.recipient and spoken(out.recipient) in spoken(out.purpose):
         out.recipient = ""
     return out if out.fields() else None
+
+
+SIDE_FIX_RE = re.compile(r"(?<!не )(?<![а-я])(?:(?P<sell>прода(?:ть|й\w*|м|ю|жа|жу)|прада(?:ць|й\w*)|сдать|отдать)|(?P<buy>купить|купи(?:те)?|куплю|покупк\w*|купиць))(?![а-я])")
+
+
+def side_fix(text: str, current: str) -> str | None:
+    """Обмен валюты в другую сторону: «нет, продать», «не купить, а продать», «наоборот»."""
+    low = spoken(text).strip()
+    if len(low.split()) > 12 or "?" in text or re.search(r"\d", low):
+        return None
+    if re.search(r"(?<![а-я])(?:наоборот|наадварот)", low):
+        return "sell" if current == "buy" else "buy"
+    said = {"sell" if m.group("sell") else "buy" for m in SIDE_FIX_RE.finditer(low)}
+    return said.pop() if len(said) == 1 and current not in said else None
 
 
 def _norm(text: str) -> str:

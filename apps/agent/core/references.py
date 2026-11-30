@@ -68,8 +68,27 @@ def payee_reference(text: str) -> Reference | None:
     low = spoken(text)
     m = PAYEE_REF_RE.search(low)
     if m is None:
-        return None
+        span = _fuzzy_reference(low)
+        return Reference(phrase=text[span[0] : span[1]], start=span[0], end=span[1]) if span else None
     return Reference(phrase=text[m.start() : m.end()], start=m.start(), end=m.end())
+
+
+_DET = ("этим", "этой", "этому", "тем", "той", "тому", "гэтым", "гэтай")
+_NOUN_REF = ("ребятам", "ребятами", "фирме", "конторе", "компании", "парням", "людям", "поставщику", "организации", "товарищам", "хлопцам", "чувакам")
+
+
+def _fuzzy_reference(low: str) -> tuple[int, int] | None:
+    """«этим ребяятам», «этимреятам», «этим рбеятам» — ссылка с опечаткой или слипшаяся."""
+    words = [(m.group(0), m.start(), m.end()) for m in re.finditer(r"[а-я]+", low)]
+    for i, (w, a, b) in enumerate(words):
+        if w in _DET and i + 1 < len(words):
+            nxt, _, end = words[i + 1]
+            if len(nxt) >= 4 and any(abs(len(nxt) - len(n)) <= 1 and nxt[0] == n[0] and _distance_le1(nxt, n) for n in _NOUN_REF):
+                return a, end
+        head = next((d for d in _DET if w.startswith(d) and len(w) - len(d) >= 4), None)
+        if head and any(_distance_le1(w[len(head) :], n) for n in _NOUN_REF):
+            return a, b
+    return None
 
 
 def payee_pronoun(text: str) -> Reference | None:
@@ -189,8 +208,8 @@ def pick_named(text: str, shown: list[Shown]) -> Reference | None:
 
 # --- та же сумма ----------------------------------------------------------------------------------------------------
 SAME_AMOUNT_RE = re.compile(
-    r"(?<![а-я])(?:на\s+)?(?:ту\s+же(?:\s+самую)?\s+сумму|такую\s+же\s+сумму|столько\s+же|сколько\s+же|"
-    r"ту\s+же\s+суму|такую\s+ж\s+сумму|стольки\s+ж)(?![а-я])"
+    r"(?<![а-я])(?:на\s+)?(?:(?:ту|тую)\s+ж[еэ]?(?:\s+самую)?\s+сумм?у|такую\s+ж[еэ]?(?:\s+самую)?\s+сумм?у|(?:та|такая)\s+ж[еэ]?(?:\s+самая)?\s+сумм?а|"
+    r"сумма\s+(?:та|такая|тая)\s+ж[еэ]?(?:\s+самая)?|столько\s+же|сколько\s+же|стольки\s+ж[еэ]?)(?![а-я])"
 )
 
 

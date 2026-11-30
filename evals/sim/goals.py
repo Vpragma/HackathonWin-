@@ -38,6 +38,7 @@ class Expect:
     purpose: str = ""  # назначение, которое человек знает (для ответа на вопрос)
     amount: str = ""  # сумма цели: для сверки, назвал ли её «человек»
     payee: str = ""  # слова получателя: для сверки, назвал ли его «человек»
+    said: tuple[str, ...] = ()  # без этих слов (начала слов, любое) просьбы из цели в реплике нет: «человек» говорит о другом
 
 
 @dataclass
@@ -302,7 +303,8 @@ def batch(w: World, rng: random.Random) -> Task:
 
 
 def cancel_doc(w: World, rng: random.Random) -> Task:
-    d = next(x for x in w.docs if x.id == rng.choice(("doc_main_0165", "doc_main_0164")))
+    wanted = rng.choice(("doc_main_0165", "doc_main_0164"))
+    d = next(x for x in w.docs if x.id == wanted)
     name = {"doc_main_0165": "Савицкому Олегу", "doc_main_0164": "ТехноИнструменту"}[d.id]
     goal = rng.choice(
         (
@@ -435,6 +437,9 @@ def rule(w: World, rng: random.Random) -> Task:
     )
 
 
+OPERATOR_SAID = ("оператор", "сотрудник", "человек", "чалавек", "жив", "специалист", "менеджер", "консультант", "супрац", "люд", "кто-то", "кого-то", "поддержк", "поговор")
+
+
 def operator(w: World, rng: random.Random) -> Task:
     goal = rng.choice(
         (
@@ -442,7 +447,7 @@ def operator(w: World, rng: random.Random) -> Task:
             "Нужен сотрудник банка, робот не помогает.",
         )
     )
-    return Task("operator", [Step(goal, Expect(doc={"type": "request", "details.kind": "operator"}))])
+    return Task("operator", [Step(goal, Expect(doc={"type": "request", "details.kind": "operator"}, said=OPERATOR_SAID))])
 
 
 # --- чтение -----------------------------------------------------------------------------------------------------------
@@ -614,7 +619,7 @@ def debtors(w: World, rng: random.Random) -> Task:
 
 
 def requisites(w: World, rng: random.Random) -> Task:
-    return Task("requisites", [Step("Клиент просит твои реквизиты для оплаты: номер счёта и УНП.",
+    return Task("requisites", [Step("Твой клиент хочет тебе заплатить и просит реквизиты. Узнать у помощника номер СВОЕГО счёта и СВОЙ УНП, чтобы переслать клиенту.",
                                     Expect("answer", ops=["get_my_requisites"], has=["991000016"], no_doc=True))])  # fmt: skip
 
 
@@ -847,7 +852,7 @@ def chain_cards(w: World, rng: random.Random) -> Task:
     steps = [
         Step("Посмотреть, какие карты банка можно оформить (не свои).", Expect("answer", ops=["compare_cards"], has=["Поездки"], no_doc=True, questions=1)),
         Step(f"Оформить из них «{name}».", Expect(doc={"type": "request", "details.kind": "card_order", "details.product_id": cid}),
-             "Назови её только по имени из цели, в падеже; слово «карта» можно не говорить."),
+             "Попроси её оформить и назови только по имени из цели, в падеже; слово «карта» можно не говорить. О цене и условиях не спрашивай."),
     ]  # fmt: skip
     if rng.random() < 0.4:
         steps.append(
@@ -923,7 +928,8 @@ def chain_wrong_card(w: World, rng: random.Random) -> Task:
     steps = [
         Step("Узнать, какая карта банка тебе выгоднее.", Expect("answer", ops=["compare_cards"], has=["Поездки"], no_doc=True, questions=1)),
         Step(f"Помощник советует «Поездки», но ты хочешь «{name}» — пусть оформит её.",
-             Expect(doc={"type": "request", "details.kind": "card_order", "details.product_id": cid}), "Назови карту по имени."),
+             Expect(doc={"type": "request", "details.kind": "card_order", "details.product_id": cid}),
+             "Попроси оформить карту и назови её по имени. О цене и условиях не спрашивай."),
     ]  # fmt: skip
     return Task("chain_cards", steps)
 

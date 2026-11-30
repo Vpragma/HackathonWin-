@@ -77,7 +77,11 @@ def names(text: str) -> list[str]:
 
 NUMBER_WORDS = {"один": 1, "одзин": 1, "два": 2, "дзве": 2, "три": 3, "тры": 3, "четыре": 4, "пять": 5, "пяць": 5,
                 "семь": 7, "сем": 7, "десять": 10, "дзесяць": 10}  # fmt: skip
-REMIND_HEAD_RE = re.compile(r"^(напомни(ть)?|нагадай|пни)(\s+(мне|меня))?\s*", re.IGNORECASE)
+REMIND_HEAD_RE = re.compile(
+    r"^(напомни(ть|те)?|нагадай|пни|(?:поставь|создай|сделай|добавь|заведи)(?:те)?\s+(?:мне\s+)?напоминани[ея])"
+    r"(\s+(мне|меня))?\s*",
+    re.IGNORECASE,
+)
 REMIND_WHEN_RE = re.compile(
     r"(послезавтра|завтра|через\s+\d{1,3}\s+дн[а-я]*|через\s+неделю|\d{1,2}\.\d{1,2}(?:\.\d{4})?"
     r"|\d{1,2}\s*(?:-?го\s+)?(?:январ|феврал|март|апрел|ма[яй]|июн|июл|август|сентябр|октябр|ноябр|декабр)[а-я]*)",
@@ -107,6 +111,8 @@ def reminder_args(raw: str, low: str) -> dict[str, Any]:
     if when:
         text = text.replace(when.group(0), " ")
     text = re.sub(r"\s+", " ", text).strip(" .,!?:;—-")
+    # «поставь напоминание на завтра: позвонить»
+    text = re.sub(r"^(?:на\s*[:,—-]?\s*|[:,—-]\s*)+", "", text, flags=re.IGNORECASE)
     text = re.sub(r"^(о|об|про|что|чтобы)\s+", "", text, flags=re.IGNORECASE)
     if len(text) >= 3:
         out["text"] = text[:200]
@@ -196,12 +202,16 @@ def match(text: str, today: date | None = None) -> tuple[str, dict[str, Any]] | 
     if _has(low, "себе", "сабе", "мне на карт", "на жизнь") and _has(low, "карт"):
         return "create_own_transfer", {"personal_income": True, **({"amount": a} if (a := _first_amount(raw)) else {})}
     if _has(low, "доллар", "бакс", "даляр", "евро", "usd", "eur"):
+        from apps.agent.core.expected import fx_side
+
         currency = "EUR" if _has(low, "евро", "eur") else "USD"
-        side = "sell" if _has(low, "продай", "прадай") else "buy"
+        side = fx_side(raw) or "buy"
         return "create_fx_order", {"currency": currency, "side": side,
                                    **({"amount": a} if (a := _first_amount(raw)) else {})}  # fmt: skip
     if _has(low, "депозит", "дэпазит", "положи свободн", "пакладз"):
-        term = "на месяц" if _has(low, "на месяц", "на месяц") else None
+        from apps.agent.core.expected import TERMS
+
+        term = next((phrase for phrase, rx in TERMS if re.search(rx, low)), None)
         return "create_deposit_order", {**({"amount": a} if (a := _first_amount(raw)) else {}),
                                         **({"term": term} if term else {})}  # fmt: skip
     if _has(low, "овердрафт", "оверадрафт", "кредит", "крэдыт"):

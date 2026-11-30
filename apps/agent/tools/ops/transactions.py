@@ -6,9 +6,10 @@ from __future__ import annotations
 
 import asyncio
 import re
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -67,6 +68,30 @@ NAMED_PERIOD_RE = re.compile(
 
 def S(text: str | None) -> str:
     return (text or "").lower().replace("ё", "е").replace("і", "и").replace("ў", "у")
+
+
+async def _named_payee(ctx: OpContext, query: str, good: list) -> Any:
+    """Чьи операции ищут: «Лакраска» от модели — «ЛакКраска» в справочнике, «Стройдрев» рядом со «СтройДревПромом» — он сам.
+    Один получатель — он; слово из назначения («аренда») или двое — None."""
+    from apps.agent.core import payees, takeback
+
+    if any(m.matched_by == "alias" for m in good):
+        return None
+    book = await ctx.gw.directory()
+    exact = [c for c in book if c.name == query or "".join(payees.core(c)) == "".join(payees.core(_Name(query)))]
+    if len(exact) == 1:
+        return exact[0]
+    by_query = list({c.id: c for m in payees.mentions(query, book) for c in m.cps}.values())
+    if len(by_query) == 1 and not good:
+        return by_query[0]
+    said = ctx.session.message or ""
+    cps = list({c.id: c for m in takeback.names(said, payees.mentions(said, book), book) for c in m.cps}.values())
+    return cps[0] if len(good) > 1 and len(cps) == 1 and any(m.counterparty.id == cps[0].id for m in good) else None
+
+
+@dataclass(frozen=True)
+class _Name:
+    name: str
 
 
 def _period_question(phrase: str, today: date) -> OpResult:
@@ -167,7 +192,10 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
         query = ctx.labeler.unmask_text(args.query).strip()
         matches = await ctx.gw.search_counterparties(query)
         good = [m for m in matches if m.score >= 0.85]
-        if len(good) == 1:
+        if len(good) != 1 and (named := await _named_payee(ctx, query, good)) is not None:
+            counterparty_id = named.id
+            ctx.labeler.register_counterparty(named.name, named.unp, named.iban)
+        elif len(good) == 1:
             counterparty_id = good[0].counterparty.id
             ctx.labeler.register_counterparty(
                 good[0].counterparty.name, good[0].counterparty.unp, good[0].counterparty.iban

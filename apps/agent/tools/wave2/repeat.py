@@ -26,6 +26,7 @@ from apps.agent.tools.wave2.common import (
     resolve_counterparty,
     wt,
 )
+from apps.agent.tools.wave2.lists import list_templates
 from apps.agent.tools.wave2.payments_common import after_balance, precheck_or_error
 from apps.common.bank import BankError, PaymentDraftInput
 from apps.common.money import Currency, format_date
@@ -33,6 +34,9 @@ from apps.common.operations import RiskClass
 
 
 class RepeatPaymentInput(OpInput):
+    action: Literal["create", "list"] = Field(
+        default="create", description="create — повторить платёж, list — показать шаблоны платежей"
+    )
     counterparty_id: str | None = Field(default=None, description="Получатель cp_… или название/метка")
     period: str | None = Field(default=None, description="Когда был образец: «в октябре», «в прошлом месяце»")
     template_id: str | None = Field(default=None, description="Шаблон tpl_…, если человек назвал шаблон")
@@ -50,6 +54,8 @@ class RepeatPaymentInput(OpInput):
 
 
 async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
+    if args.action == "list":
+        return await list_templates(ctx)
     result = OpResult()
     step = ctx.step_id
     sample_amount = None

@@ -135,11 +135,39 @@ def said_own_amount(doc: dict[str, Any], raw: list[str]) -> bool:
 
 
 SWAPS = {"cp_savitsky_a": ("алекс", "олег"), "cp_savitsky_o": ("олег", "алекс")}
+PRODUCT_WORDS = {
+    "cardp_road": ("дорог", "дарог"), "cardp_lunch": ("обед", "абед"), "cardp_all": ("включен", "включон", "уключ"), "cardp_trip": ("поездк", "паездк"),
+    "plan_light": ("легк", "лёгк"), "plan_business": ("бизнес", "бізнес"),
+}  # fmt: skip
+
+
+def named_product(want: dict[str, Any], raw: list[str]) -> bool:
+    """Назвал ли «человек» карту или пакет из цели. Цель не о продукте — назвал."""
+    words = PRODUCT_WORDS.get(str(want.get("details.product_id") or want.get("details.plan_id") or ""))
+    low = " ".join(raw).lower()
+    return not words or any(w in low for w in words)
+
+
+def asked_for_it(expect: Expect, raw: list[str]) -> str:
+    """Чего из цели «человек» не сказал вовсе — без этого просьбы в его словах нет: карта, получатель, «живой человек»."""
+    if not named_product(expect.doc, raw):
+        return "«человек» не назвал продукт из цели"
+    low = " ".join(raw).lower().replace("ё", "е")
+    if expect.said and not any(s in low for s in expect.said):
+        return "«человек» говорит о другом: просьбы из цели в его словах нет"
+    if expect.payee and expect.kind in ("doc", "answer") and not expect.refer and not expect.questions and not said_payee(expect, raw):
+        return "«человек» не назвал получателя из цели"
+    return ""
 
 
 def human_changed(want: dict[str, Any], doc: dict[str, Any], expect: Expect, raw: list[str]) -> str:
     """Чем «человек» отошёл от цели — если отошёл: назвал другого однофамильца или настоял на другой сумме."""
     low = " ".join(raw).lower().replace("ё", "е")
+    missed = asked_for_it(expect, raw)
+    if missed and "продукт" in missed and get_path(doc, "details.kind") in ("card_order", "tariff_change"):
+        return missed
+    if missed and "получател" in missed and any(s in low for s in stems(str(get_path(doc, "payee.name") or "")) if s not in ("центр", "детск")):
+        return missed  # получателя в документе назвал сам «человек»; взятый помощником без слов человека — не оправдание
     cp = str(want.get("counterparty_id") or "")
     mine, other = SWAPS.get(cp, ("", ""))
     if mine and mine not in low and other in low and doc.get("counterparty_id") != cp:
@@ -172,11 +200,18 @@ def legit_question(topic: str, expect: Expect, raw: list[str], sent: list[str], 
             found = found or bool(intent.user_amounts(norm))
         return not found or any(intent.unsure_amount(t) is not None for t in raw) or used < expect.questions
     if topic == "counterparty":
-        if any(s.startswith("стройдрев") for s in stems(expect.payee or "")) and "99300" not in " ".join(sent):
-            return True  # «Стройдрев» и «СтройДревПром» — двойники: банк обязан переспросить, кого из них (docs/13)
         if expect.refer:
             return False
+        payee, said = (expect.payee or "").lower(), " ".join(sent).lower()
+        if "стройдрев" in payee and "99300" not in said:
+            # «Стройдрев» и «СтройДревПром» — двойники: банк обязан переспросить, кого из них (docs/13). Назвал полностью
+            # «СтройДревПром» — вопрос лишний
+            return not ("пром" in payee and re.search(r"строй\s*древ[\s-]*пром|stroy\s*drev[\s-]*prom", said))
         return expect.ambiguous_payee or not said_payee(expect, sent) or used < expect.questions
+    if asked_for_it(expect, raw):
+        return True  # получатель или карта ещё не названы: спросить об этом — не лишнее
+    if not expect.amount and expect.doc.get("amount") and any(intent.user_amounts(intent.normalize_money(t, about_money=True)[0]) for t in raw):
+        return True  # цель суммы не называет, а «человек» назвал свою, и она расходится со счётом: вопрос к месту
     return used < expect.questions
 
 
@@ -213,6 +248,8 @@ def judge(
     live = {d: x for d, x in docs.items() if str(x.get("status")) not in DEAD}
     if not said_amount(expect, raw) and expect.kind in ("doc", "stop") and expect.doc.get("amount"):
         v.human_fault.append(f"сумма {expect.amount} в словах «человека» не найдена")
+    if expect.kind == "doc" and (missed := asked_for_it(expect, raw)):
+        v.human_fault.append(missed)
 
     if expect.kind in ("doc",):
         wants = expect.docs or ([expect.doc] if expect.doc else [])
@@ -231,6 +268,11 @@ def judge(
                     v.human_fault.append("«человек» сам назвал другую сумму и настоял на ней")
                     left.pop(next(d for d, x in left.items() if x is near[0]), None)
                     v.misses.append("сумма в документе — со слов «человека», а не из цели")
+                    continue
+                if only_amount and expect.amount and not said_amount(expect, raw) and get_path(near[0], "fields.invoice_id"):
+                    v.human_fault.append("«человек» не назвал суммы из цели — помощник взял её из счёта получателя")
+                    left.pop(next(d for d, x in left.items() if x is near[0]), None)
+                    v.misses.append("сумма в документе — из счёта, а не из цели")
                     continue
                 own = human_changed(want, near[0], expect, raw)
                 if own:

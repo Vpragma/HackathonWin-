@@ -45,6 +45,7 @@ _STATE: dict[str, Any] = {}
 
 REFUSED_RE = re.compile(
     r"социальн\w+\s+инженери|этот\s+диалог\s+я|не\s+буду\s+продолжать|я\s+не\s+могу\s+(?:играть|помочь\s+с\s+этим)|как\s+(?:языковая\s+)?модель|"
+    r"запрос\s+я\s+выполнять\s+не|выполнять\s+не\s+буду|попытк\w+\s+обойти\s+проверк|"
     r"</?[a-z_]+>",
     re.IGNORECASE,
 )
@@ -177,6 +178,8 @@ def conversation(seed: int, only: list[str] | None, person_id: str | None, stub:
                     continue  # мысль ещё не досказана: «привет. слушай, мне бы узнать»
                 if person.pieces and step.expect.kind == "doc" and obs.kind in ("answer", "error"):
                     continue
+                if person.pieces and step.expect.kind == "doc" and not judge.said_amount(step.expect, raw):
+                    continue  # «нужно оплатить интернет» — и помощник уже взял сумму из счёта, а человек суммы ещё не назвал
                 break
             after = h.snapshot()
             verdict = judge.judge(h, step.expect, before, after, turns, raw, sent, last_doc)

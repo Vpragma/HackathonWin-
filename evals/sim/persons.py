@@ -83,6 +83,28 @@ def glue(text: str, rng: random.Random) -> str:
     return text[:p] + text[p + 1 :]
 
 
+HEARD = (
+    ("белмебельторг", "белмебель торг"), ("офис-мастер", "офис мастер"), ("стеклодекор", "стекло декор"),
+    ("техноинструмент", "техно инструмент"), ("лаккраск", "лак краск"), ("связь-онлайн", "связь онлайн"),
+    ("бухгалтер-профи", "бухгалтер профи"), ("промснабкомплект", "пром снаб комплект"),
+)  # fmt: skip
+
+
+def heard(text: str, rng: random.Random) -> str:
+    """Как из распознавания речи: составное имя — двумя словами, слово иногда повторено. Чисел шум не трогает."""
+    out = text.lower()
+    for whole, split in HEARD:
+        if whole in out and rng.random() < 0.6:
+            out = out.replace(whole, split)
+    words = out.split(" ")
+    said_twice = r"(?:переведи|отправь|заплати|оплати|надо|нужно|хочу|за|мне)"
+    spots = [i for i, w in enumerate(words) if re.fullmatch(said_twice, w)]
+    if spots and rng.random() < 0.35:
+        i = rng.choice(spots)
+        words.insert(i, words[i])
+    return " ".join(words)
+
+
 @dataclass(frozen=True)
 class Person:
     id: str
@@ -146,8 +168,9 @@ PERSONS: tuple[Person, ...] = (
         "voice",
         "диктует голосом",
         "Ты диктуешь голосом: все числа и суммы словами («двести двадцать восемь рублей пятьдесят "
-        "копеек»), без знаков препинания и заглавных, с «ну», «э», «значит».",
-        (lower, no_punct),
+        "копеек»), без знаков препинания и заглавных, с «ну», «э», «значит». Бывает, оговоришься и тут же "
+        "поправишься: «восемьсот нет девятьсот» — верное всегда последнее и точно как в цели.",
+        (lower, no_punct, heard),
         0.2,
         1.6,
     ),
