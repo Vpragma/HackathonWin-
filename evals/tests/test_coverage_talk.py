@@ -128,7 +128,7 @@ def test_all_clients_meet_every_kind() -> None:
         for bank in grid.BANKS:
             cell = Cell(kind, NO_OP, bank)
             pool = grid.clients_of(bank)
-            seen = {grid.client_of(cell, v).id for v in range(run.variants_of(cell))}
+            seen = {grid.client_of(cell, 0, v).id for v in range(run.variants_of(cell))}
             assert seen == {c.id for c in pool}, f"{kind}:{bank} — {seen}"
 
 
@@ -445,3 +445,27 @@ def test_no_personal_names_of_the_players() -> None:
     """Имена, которыми «человек»-модель представлялся, в файл не попали."""
     text = live.FILE.read_text(encoding="utf-8")
     assert not re.search(r"меня\s+зовут|беспокоит\s+[А-ЯЁ]", text, re.I)
+
+
+def test_live_phrases_of_the_deed_cells_are_played_too(seats: Any) -> None:
+    """У видов с целью живые фразы подмешивает запуск круга: после своих вариантов клетки."""
+    from evals.coverage import cells_goal
+
+    for p in live.everything():
+        if grid.kind_of(p.kind).source != "goal":
+            continue
+        rows = live.phrases(p.cell)
+        own = run.variants_of(p.cell) - len(rows)
+        seat = next(s for s in seats if s[0].bank == p.bank and (not p.clients or s[0].id in p.clients))
+        assert run.build(cells_goal, ctx_of(p.cell, seat), own + rows.index(p)).goal.endswith(f"[живая фраза {p.id}]")
+        assert "живая фраза" not in run.build(cells_goal, ctx_of(p.cell, seat), 0).goal if grid.never(p.cell) is None and _builds(p.cell, seat) else True
+
+
+def _builds(cell: Cell, seat: Any) -> bool:
+    from evals.coverage import cells_goal
+
+    try:
+        cells_goal.build(ctx_of(cell, seat), 0)
+    except Skip:
+        return False
+    return True

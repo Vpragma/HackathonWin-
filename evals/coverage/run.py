@@ -124,7 +124,23 @@ def variants_of(cell: Any) -> int:
     module = grid.source_of(grid.kind_of(cell.kind).source)
     n = module.variants(cell) if module is not None and hasattr(module, "variants") else 1
     cells, clients = len(grid.living(cell.kind, cell.bank)), len(grid.clients_of(cell.bank))
-    return max(n, -(-clients // max(cells, 1)))  # вид с горсткой клеток доходит до каждого клиента вариантами
+    return max(n, -(-clients // max(cells, 1))) + len(live_of(cell))  # вид с горсткой клеток доходит до каждого клиента вариантами
+
+
+def live_of(cell: Any) -> list[Any]:
+    """Живые фразы клетки (live.yaml) — добавочные разговоры. Источники В подмешивают их сами, остальным — здесь."""
+    from evals.coverage import grid, live
+
+    return live.phrases(cell) if grid.kind_of(cell.kind).source == "goal" else []
+
+
+def build(module: Any, ctx: Any, variant: int) -> Any:
+    """Разговор клетки: свой у источника или живая фраза."""
+    from evals.coverage import live
+
+    rows = live_of(ctx.cell)
+    own = variants_of(ctx.cell) - len(rows)
+    return live.talk(ctx, rows[variant - own]) if variant >= own and rows else module.build(ctx, variant)
 
 
 def plan(turn: int = 0, only: Iterable[str] | None = None, limit: int | None = None) -> list[Job]:
@@ -386,7 +402,7 @@ def one(job: Job, stub: bool = True) -> dict[str, Any]:
             st = stand(cell.bank, stub)
             world, owner = st.seat(client)
             ctx = grid.Ctx(cell, client, rng, world, st.core.data, owner, live=not stub)
-            talk = module.build(ctx, job.variant)
+            talk = build(module, ctx, job.variant)
         except grid.Skip as why:
             reasons.append(str(why))
             continue
@@ -398,7 +414,7 @@ def one(job: Job, stub: bool = True) -> dict[str, Any]:
             if human is not None and played.outcome != "passed" and played.human_fault:
                 # «человек»-модель отошла от цели: тот же разговор — заготовленными репликами
                 st.seat(client)
-                played = play(st, cell, module.build(ctx, job.variant), random.Random(job.seed), None)
+                played = play(st, cell, build(module, ctx, job.variant), random.Random(job.seed), None)
                 rec["replayed"] = True
             usd = sum((Decimal(str(e.get("cost_usd") or "0")) for r in st.h.records for e in r.get("events") or [] if e.get("event") == "llm_call"
                        and not str(e.get("model") or "").startswith("stub")), Decimal("0"))  # fmt: skip
