@@ -203,12 +203,24 @@ def clarify_unsure(ctx: OpContext, found: Any, operation: str) -> OpResult:
         operation=operation))  # fmt: skip
 
 
+# операции, у которых граница — сама суть просьбы: правило, лимит карты, лимит овердрафта, «оставь не меньше 2 000»
+BOUND_OPS = ("set_assistant_rule", "manage_card", "change_overdraft", "create_payment_batch")
+
+
+def _bound(found: Any, operation: str) -> bool:
+    """«Лимит не больше 300», «никогда не плати больше 500»: число понято до конца, спрашивать о нём нечего."""
+    from apps.agent.core import intent
+
+    return operation in BOUND_OPS and found.unsure == "odd" and intent.is_bound(found.text)
+
+
 def amount_of(ctx: OpContext, raw: str | None, *, allow_zero: bool = False,
               resolved_key: str | None = "amount", operation: str = "") -> Decimal | None | OpResult:  # fmt: skip
     """Сумма из слов человека. Нет — None (вопрос задаст операция). Не сумма или не больше нуля — ошибка."""
     value = (ctx.session.resolved.get(resolved_key) if resolved_key else None) or raw
-    if ctx.session.unsure_amount is not None and not (resolved_key and ctx.session.resolved.get(resolved_key)):
-        return clarify_unsure(ctx, ctx.session.unsure_amount, operation)  # «с копейками» — сколько, не сказано
+    unsure = ctx.session.unsure_amount
+    if unsure is not None and not (resolved_key and ctx.session.resolved.get(resolved_key)) and not _bound(unsure, operation):
+        return clarify_unsure(ctx, unsure, operation)  # «с копейками» — сколько, не сказано
     if value in (None, ""):
         return None
     amount = parse_amount(str(value))
