@@ -1,7 +1,14 @@
 import { useState } from "react";
-import { t } from "../texts";
+import { useNarrow } from "../components/useNarrow";
+import { t, tAgent } from "../texts";
+import { Sheet } from "../v4/Sheet";
 import type { AgentResponse, Fact } from "../contracts/agent_response";
 import { BankText } from "../components/BankText";
+
+/** Сколько знаков ответа телефон показывает целиком: длиннее — суть и «Подробнее». */
+const LONG = 200;
+/** Сколько строк ответа-чтения видно сразу на телефоне. */
+const ROWS = 4;
 
 type Part = NonNullable<AgentResponse["summary_parts"]>[number];
 
@@ -42,14 +49,18 @@ export function SummaryText({
   activeFact,
   onFact,
   lead = false,
+  instead,
 }: {
   answer: AgentResponse;
   activeFact: string | null;
   onFact: (id: string | null) => void;
   /** Под карточкой подписи — только первая фраза: остальное карточка показывает сама (круг 2: «800» пять раз). */
   lead?: boolean;
+  /** Первая фраза вместо слов ответа: над остановленным платежом — «Остановил», слова целиком — по «Подробнее». */
+  instead?: string;
 }) {
   const [all, setAll] = useState(false);
+  const narrow = useNarrow();
   const facts = new Map((answer.facts ?? []).map((f) => [f.id, f]));
   const parts: Part[] = answer.summary_parts?.length ? answer.summary_parts : [{ text: answer.summary }];
   const controls = `fact-${answer.trace_id}`;
@@ -85,16 +96,25 @@ export function SummaryText({
       return <FactButton key={`${key}-${i}`} fact={fact} label={label} active={activeFact === fact.id} onFact={onFact} controls={controls} />;
     });
 
-  let shown = lines.filter((l) => l.length);
+  const whole = lines.filter((l) => l.length);
+  // на телефоне длинный ответ — суть и «Подробнее» листом: до первой кнопки не больше пяти строк (запись 19:05)
+  const size = whole.reduce((sum, l) => sum + l.reduce((n, p) => n + (p.text ?? "").length, 0), 0);
+  const short = lead || (narrow && size > LONG);
+  let shown = lead && instead ? [[{ text: instead } as Part], ...whole] : whole;
   let cut = false;
-  if (lead && !all && shown.length) {
+  if (lead && (narrow || !all) && shown.length) {
     const first = firstSentence(shown[0]);
     cut = first.cut || shown.length > 1;
     shown = [first.line];
+  } else if (short && shown.length) {
+    const start = opening(shown);
+    cut = start.cut;
+    shown = start.lines;
   }
 
+  const blocksOf = (list: Part[][]) => {
   const blocks: { list: boolean; lines: Part[][] }[] = [];
-  for (const line of shown) {
+  for (const line of list) {
     const head = line[0];
     const isItem = !head.fact_id && LIST_MARK.test(head.text ?? "");
     const clean = isItem ? [{ text: (head.text ?? "").replace(LIST_MARK, "") }, ...line.slice(1)] : line;
@@ -102,34 +122,74 @@ export function SummaryText({
     if (prev && prev.list === isItem && isItem) prev.lines.push(clean);
     else blocks.push({ list: isItem, lines: [clean] });
   }
+  return blocks;
+  };
+
+  const moreButton = (
+    <button type="button" className="answer__more" onClick={() => setAll(true)}>
+      {t("v4.more")}
+    </button>
+  );
+
+  const body = (list: Part[][], more: boolean) =>
+    blocksOf(list).map((b, i) =>
+      b.list ? (
+        <ul key={i} className="answer__list">
+          {b.lines.map((l, j) => (
+            <li key={j}>{render(l, i * 100 + j)}</li>
+          ))}
+        </ul>
+      ) : (
+        b.lines.map((l, j) => (
+          <p key={`${i}-${j}`}>
+            {render(l, i * 100 + j)}
+            {more && lead && i === 0 && j === 0 ? <> {moreButton}</> : null}
+          </p>
+        ))
+      ),
+    );
 
   return (
     <div className="answer__summary">
-      {blocks.map((b, i) =>
-        b.list ? (
-          <ul key={i} className="answer__list">
-            {b.lines.map((l, j) => (
-              <li key={j}>{render(l, i * 100 + j)}</li>
-            ))}
-          </ul>
-        ) : (
-          b.lines.map((l, j) => (
-            <p key={`${i}-${j}`}>
-              {render(l, i * 100 + j)}
-              {cut && i === 0 && j === 0 ? (
-                <>
-                  {" "}
-                  <button type="button" className="answer__more" onClick={() => setAll(true)}>
-                    {t("v4.more")}
-                  </button>
-                </>
-              ) : null}
-            </p>
-          ))
-        ),
-      )}
+      {body(shown, cut)}
+      {cut && !lead ? moreButton : null}
+      {narrow && all ? (
+        <Sheet title={t("v4.more")} onClose={() => setAll(false)}>
+          <div className="answer__summary">{body(whole, false)}</div>
+        </Sheet>
+      ) : null}
     </div>
   );
+}
+
+const sizeOf = (line: Part[]): number => line.reduce((n, p) => n + (p.text ?? "").length, 0);
+
+/**
+ * Начало длинного ответа на телефоне: до пяти строк, остальное — по «Подробнее». Заголовок без строк под ним не остаётся: люди
+ * видели «нашёл 10:» и пустоту (круг проверяющих 30.11, раздел Б).
+ */
+export function opening(lines: Part[][]): { lines: Part[][]; cut: boolean } {
+  const out: Part[][] = [];
+  let size = 0;
+  for (const line of lines) {
+    const n = sizeOf(line);
+    const heading = out.length > 0 && /:\s*$/.test(out[out.length - 1].map((p) => p.text ?? "").join(""));
+    if (out.length && !heading && (out.length >= 5 || size + n > LONG)) break;
+    out.push(line);
+    size += n;
+  }
+  // один длинный абзац — целыми фразами
+  if (out.length === 1 && sizeOf(out[0]) > LONG && !out[0].some((p) => p.fact_id)) {
+    const text = out[0].map((p) => p.text ?? "").join("");
+    const phrases = text.match(/[^.!?]+[.!?]+(?=\s|$)|[^.!?]+$/gu) ?? [text];
+    let taken = "";
+    for (const phrase of phrases) {
+      if (taken && (taken + phrase).length > LONG) break;
+      taken += phrase;
+    }
+    return { lines: [[{ text: taken.trim() }]], cut: taken.trim().length < text.trim().length || lines.length > 1 };
+  }
+  return { lines: out, cut: out.length < lines.length };
 }
 
 /** Конец фразы: точка, «!» или «?» перед пробелом и заглавной — но не точка инициала («С. М.»). */
@@ -191,21 +251,67 @@ export function isOwnLink(url: string): boolean {
  */
 export function ReadView({ answer, activeFact, onFact }: { answer: AgentResponse; activeFact: string | null; onFact: (id: string | null) => void }) {
   const view = answer.view;
+  const narrow = useNarrow();
+  const [allRows, setAllRows] = useState(false);
   if (!view) return null;
   const facts = new Map((answer.facts ?? []).map((f) => [f.id, f]));
   const headline = view.headline_fact_id ? facts.get(view.headline_fact_id) : undefined;
-  const rows = (view.table_fact_ids ?? []).map((id) => facts.get(id)).filter((f): f is Fact => Boolean(f));
+  const rows = (view.table_fact_ids ?? [])
+    .map((id) => facts.get(id))
+    .filter((f): f is Fact => Boolean(f))
+    // на телефоне главное число уже стоит крупно: той же строкой ниже оно не повторяется
+    .filter((f) => !narrow || f.id !== headline?.id || view.table_fact_ids?.length === 1);
   const total = view.total_fact_id ? facts.get(view.total_fact_id) : undefined;
   const maxRaw = rows.reduce((m, f) => (toKop(f.raw) > toKop(m) ? f.raw : m), "0");
   // Полосы долей — только если все строки в одной валюте: иначе сравнивать нечего.
-  const sameUnit = rows.every((f) => f.kind === "money" && f.unit === rows[0]?.unit);
+  const unit = (headline ?? rows[0])?.unit;
+  const sameUnit = rows.every((f) => f.kind === "money" && f.unit === unit);
   const controls = `fact-${answer.trace_id}`;
+  // «Доступно — Валютный счёт» — язык базы: на телефоне счёт назван по имени, «доступно» сказано один раз — у главного числа
+  const available = tAgent("fact_labels.available_on", { account: "" });
+  const short = (label: string) => (narrow && label.startsWith(available) && label.length > available.length ? label.slice(available.length) : label);
   const withUnit = (f: Fact) => `${f.value}${f.unit ? ` ${f.unit}` : ""}`;
   const assumptions = (answer.assumptions ?? []).map((a) => a.text).join(" ");
 
+  const list = (shown: Fact[], foot: boolean) => (
+    <table className="read__table">
+      <tbody>
+        {shown.map((f) => (
+          <tr key={f.id}>
+            <th scope="row">
+              <BankText value={short(f.label)} />
+            </th>
+            <td className="amount-col">
+              <FactButton fact={f} label={sameUnit ? f.value : withUnit(f)} active={activeFact === f.id} onFact={onFact} controls={controls} />
+            </td>
+            <td className="read__bar-cell" aria-hidden="true">
+              {sameUnit ? <span className="read__bar" data-share={shareOf(f.raw, maxRaw)} /> : null}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+      {total && foot ? (
+        <tfoot>
+          <tr>
+            <th scope="row">
+              <BankText value={total.label} />
+            </th>
+            <td className="amount-col">
+              <FactButton fact={total} label={total.value} active={activeFact === total.id} onFact={onFact} controls={controls} />
+            </td>
+            <td />
+          </tr>
+        </tfoot>
+      ) : null}
+    </table>
+  );
+  const few = narrow && rows.length > ROWS + 1;
+
   return (
     <div className="read">
-      {view.headline_label ? <p className="read__label">{view.headline_label}</p> : null}
+      {view.headline_label ? (
+        <p className="read__label">{short(view.headline_label) === view.headline_label ? view.headline_label : t("v6.available_on", { account: short(view.headline_label) })}</p>
+      ) : null}
       {headline ? (
         <p className="read__headline">
           <FactButton fact={headline} label={withUnit(headline)} active={activeFact === headline.id} onFact={onFact} controls={controls} big />
@@ -213,40 +319,19 @@ export function ReadView({ answer, activeFact, onFact }: { answer: AgentResponse
       ) : null}
       {view.period_text || assumptions ? (
         <p className="read__period">
-          <BankText value={[view.period_text, assumptions].filter(Boolean).join(". ")} />
+          <BankText value={narrow ? (view.period_text ?? assumptions) : [view.period_text, assumptions].filter(Boolean).join(". ")} />
         </p>
       ) : null}
-      {rows.length ? (
-        <table className="read__table">
-          <tbody>
-            {rows.map((f) => (
-              <tr key={f.id}>
-                <th scope="row">
-                  <BankText value={f.label} />
-                </th>
-                <td className="amount-col">
-                  <FactButton fact={f} label={sameUnit ? f.value : withUnit(f)} active={activeFact === f.id} onFact={onFact} controls={controls} />
-                </td>
-                <td className="read__bar-cell" aria-hidden="true">
-                  {sameUnit ? <span className="read__bar" data-share={shareOf(f.raw, maxRaw)} /> : null}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-          {total ? (
-            <tfoot>
-              <tr>
-                <th scope="row">
-                  <BankText value={total.label} />
-                </th>
-                <td className="amount-col">
-                  <FactButton fact={total} label={total.value} active={activeFact === total.id} onFact={onFact} controls={controls} />
-                </td>
-                <td />
-              </tr>
-            </tfoot>
-          ) : null}
-        </table>
+      {rows.length ? list(few ? rows.slice(0, ROWS) : rows, !few) : null}
+      {few ? (
+        <button type="button" className="read__all" onClick={() => setAllRows(true)}>
+          {t("v6.all_rows", { count: String(rows.length) })}
+        </button>
+      ) : null}
+      {few && allRows ? (
+        <Sheet title={view.headline_label ?? t("v4.more")} onClose={() => setAllRows(false)}>
+          <div className="read read--sheet">{list(rows, true)}</div>
+        </Sheet>
       ) : null}
       {view.file_url && isOwnLink(view.file_url) ? (
         <p className="read__file">

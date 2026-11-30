@@ -108,7 +108,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
     attach.clear();
     setReply(null);
     if (reply?.optionId && !human.active) {
-      void send(message, reply.optionId, file);
+      void send(message, reply.optionId, file, dictated);
       return;
     }
     if (human.active && !file) {

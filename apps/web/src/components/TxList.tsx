@@ -3,7 +3,7 @@ import { categoryIcon, categoryKey, categoryLabel, categoryReason } from "../for
 import { formatDate } from "../format/date";
 import { t } from "../texts";
 import { BankText } from "./BankText";
-import { Icon } from "./Icon";
+import { Duo, duoOf } from "../v4/Duo";
 import { Money } from "./Money";
 
 const dayFmt = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Minsk", day: "numeric", month: "long" });
@@ -61,13 +61,13 @@ export function TxList({ items, limit, compact = false, reasons = false, now }: 
               return (
                 <li key={tr.id} className="tx__row">
                   <span className="icon-tile" data-cat={key}>
-                    <Icon name={categoryIcon(key)} size={18} />
+                    <Duo name={duoOf(categoryIcon(key))} size={20} />
                   </span>
                   <span className="tx__who">
                     <BankText className="tx__name" value={name} />
                     <span className="tx__meta">
                       <span className="tx__cat">{categoryLabel(key)}</span>
-                      {reason ? <span className="tx__reason"> ({reason})</span> : null}
+                      {reason ? <span className="tx__reason visually-hidden"> ({reason})</span> : null}
                       {!compact && tr.purpose && tr.purpose !== name ? (
                         <>
                           <span className="tx__sep"> · </span>

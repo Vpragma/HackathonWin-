@@ -4,6 +4,7 @@ import type { JournalIntegrity } from "../api/agent";
 import type { LlmExchange } from "../contracts/agent_response";
 import type { JournalEvent } from "../contracts/journal";
 import { BankText } from "../components/BankText";
+import { useNarrow } from "../components/useNarrow";
 import { useSession } from "../session/SessionProvider";
 import { hasText, t } from "../texts";
 
@@ -39,6 +40,13 @@ function clock(iso: string): string {
   return minsk.slice(11, 23);
 }
 
+/** Время записи на телефоне: первая — часами, остальные — на сколько позже неё. */
+function later(first: string, iso: string): string {
+  const ms = Date.parse(iso) - Date.parse(first);
+  if (!Number.isFinite(ms) || iso === first) return clock(iso).slice(0, 8);
+  return ms < 1000 ? t("v6.later_ms", { ms: String(Math.max(0, Math.round(ms))) }) : t("v6.later_s", { s: (ms / 1000).toFixed(1).replace(".", ",") });
+}
+
 const ACTORS = ["all", "user", "agent", "policy", "bank"] as const;
 type ActorFilter = (typeof ACTORS)[number];
 
@@ -59,6 +67,7 @@ export function TraceJournal({ traceId }: { traceId: string }) {
   const [exportError, setExportError] = useState(false);
   const [integrity, setIntegrity] = useState<JournalIntegrity | null>(null);
   const [checking, setChecking] = useState(false);
+  const narrow = useNarrow();
 
   // «Проверить целостность» (docs/15, раздел 3): вся цепочка отпечатков и сверка с якорями — одной строкой
   async function verify() {
@@ -86,6 +95,8 @@ export function TraceJournal({ traceId }: { traceId: string }) {
       setExportError(true);
     }
   }
+
+  const shown = (list: JournalEvent[]) => list.filter((e) => actor === "all" || e.actor === actor || (actor === "agent" && e.actor === "system"));
 
   return (
     <div className="journal">
@@ -126,6 +137,32 @@ export function TraceJournal({ traceId }: { traceId: string }) {
       {state.status === "ready" ? (
         state.value.length === 0 ? (
           <p className="empty">{t("journal.empty")}</p>
+        ) : narrow ? (
+          <ol className="journal__list">
+            {shown(state.value).map((e) => {
+              const brief = e.event === "bank_response" && (e.result_brief ?? "ok") === "ok" ? "" : stateWord(e.result_brief ?? "");
+              return (
+                <li key={e.event_id} className="journal__item" data-actor={e.actor} data-event-status={e.status ?? "ok"}>
+                  <p className="journal__line">
+                    <span className="journal__event">{word("journal.events", e.event)}</span>
+                    <time className="num" dateTime={e.ts}>
+                      {later(state.value[0].ts, e.ts)}
+                    </time>
+                  </p>
+                  <p className="journal__sub">
+                    <span className="journal__who">{word("journal.actors", e.actor)}</span>
+                    {brief ? (
+                      <>
+                        {" · "}
+                        <BankText value={brief} />
+                      </>
+                    ) : null}
+                    {(e.status ?? "ok") === "ok" ? null : <b className="journal__status"> {word("journal.statuses", e.status)}</b>}
+                  </p>
+                </li>
+              );
+            })}
+          </ol>
         ) : (
           <table className="journal__table">
             <thead>
@@ -140,8 +177,7 @@ export function TraceJournal({ traceId }: { traceId: string }) {
               </tr>
             </thead>
             <tbody>
-              {state.value
-                .filter((e: JournalEvent) => actor === "all" || e.actor === actor || (actor === "agent" && e.actor === "system"))
+              {shown(state.value)
                 .map((e: JournalEvent) => (
                   <tr key={e.event_id} data-actor={e.actor} data-status={undefined} data-event-status={e.status ?? "ok"} data-child={e.parent_id ? "true" : undefined}>
                     <td className="num">{clock(e.ts)}</td>
@@ -192,10 +228,40 @@ function Labelled({ text }: { text: string }) {
  * «Что видела модель» (work/DESIGN.md, 6.16): ровно то, что ушло в модель, — метки вместо имён, УНП и счетов.
  * Таблицы «метка → значение» здесь нет: её нет и в ответе сервиса.
  */
-export function ModelView({ traceId }: { traceId: string }) {
+export function ModelView({ traceId, said }: { traceId: string; said?: string }) {
   const { api, session } = useSession();
   const token = session?.access_token ?? "";
+  const narrow = useNarrow();
   const state = useLoad<LlmExchange[]>(() => api.agent.getLlm(token, traceId), [api, token, traceId]);
+  // фраза человека, какой её записал журнал: имена в нём — метками
+  const trace = useLoad<JournalEvent[]>(() => api.agent.getTrace(token, traceId), [api, token, traceId]);
+  const safe = trace.status === "ready" ? (trace.value.find((e) => e.event === "user_message")?.result_brief ?? "") : "";
+  const none = state.status === "ready" && state.value.length === 0;
+
+  if (narrow && none)
+    // модель не вызывалась — показывать нечего, кроме главного: что она увидела бы вместо имён
+    return (
+      <div className="model-view model-view--none">
+        <p className="model-view__main">{t("v6.model_none")}</p>
+        {said && LABEL.test(safe) ? (
+          <dl className="model-view__pair">
+            <div>
+              <dt>{t("v6.model_you")}</dt>
+              <dd>
+                <BankText value={said} />
+              </dd>
+            </div>
+            <div>
+              <dt>{t("v6.model_safe")}</dt>
+              <dd>
+                <Labelled text={safe} />
+              </dd>
+            </div>
+          </dl>
+        ) : null}
+        <p className="model-view__meta">{t("v6.model_note")}</p>
+      </div>
+    );
 
   return (
     <div className="model-view">

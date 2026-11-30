@@ -1,0 +1,29 @@
+id: Q-S01
+title: "Двойники в ведомости: вопрос, а не догадка; после ответа — пакет по тому же файлу"
+category: ambiguity
+stage: 5
+source: "docs/20, часть 2, п. 4"
+operations: [create_batch_from_file]
+tags: [sheet_file]
+turns:
+  - user: "Оплати по этой ведомости"
+    attach: "03-vedomost-s-voprosom.csv"
+    expect:
+      kind: clarification
+      options_min: 3
+      pending_action: false
+      text:
+        must_contain: ["Строка 2", "Кому платим"]
+  - option: "Савицкий Олег"
+    expect:
+      kind: confirmation_required
+      calls:
+        list:
+          - {tool: create_batch_from_file}
+      text:
+        must_contain: ["975,00 BYN"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {type: payment_batch, amount: "975.00"}

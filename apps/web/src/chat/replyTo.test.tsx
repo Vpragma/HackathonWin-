@@ -47,7 +47,7 @@ describe("кнопки, которые ничего не отправляют", 
     expect(hint()?.textContent).toContain(t("chat.reply.rephrase"));
     fireEvent.change(input(), { target: { value: "ковалёву" } });
     fireEvent.submit(input().closest("form") as HTMLFormElement);
-    expect(send).toHaveBeenCalledWith("ковалёву", "rephrase", undefined);
+    expect(send).toHaveBeenCalledWith("ковалёву", "rephrase", undefined, false);
     expect(hint()).toBeNull();
   });
 
@@ -59,7 +59,7 @@ describe("кнопки, которые ничего не отправляют", 
     expect(hint()?.textContent).toContain("Кому платим?");
     fireEvent.change(input(), { target: { value: "савицкому" } });
     fireEvent.submit(input().closest("form") as HTMLFormElement);
-    expect(send).toHaveBeenCalledWith("савицкому", undefined, undefined);
+    expect(send).toHaveBeenCalledWith("савицкому", undefined, undefined, false);
   });
 
   it("набранное до нажатия не стирается; от вопроса можно отказаться; другая реплика снимает подсказку", () => {
@@ -70,7 +70,7 @@ describe("кнопки, которые ничего не отправляют", 
     fireEvent.click(screen.getByRole("button", { name: t("chat.reply.clear") }));
     expect(hint()).toBeNull();
     fireEvent.submit(input().closest("form") as HTMLFormElement);
-    expect(send).toHaveBeenCalledWith("начал писать", undefined, undefined);
+    expect(send).toHaveBeenCalledWith("начал писать", undefined, undefined, false);
     fireEvent.click(screen.getByRole("button", { name: "Уточню запрос" }));
     expect(hint()).not.toBeNull();
     again([failed("a"), turn("b", "сколько денег", {})]);

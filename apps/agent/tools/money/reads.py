@@ -555,12 +555,53 @@ def _finding_item(ctx: OpContext, result: OpResult, f: object, ev: str | None) -
                     note_text=mt(f"savings.notes.{kind}"))  # fmt: skip
 
 
+# кнопка находки («Показать списания», «Проверить оплаты») отправляет эту фразу: ответ — одна находка со строками
+REVIEWS = {"subscriptions": "review_subscriptions", "duplicates": "review_duplicates", "cash_fees": "review_cash"}
+
+
+def review_of(message: str) -> str | None:
+    """О какой находке фраза с кнопки."""
+    said = " ".join((message or "").lower().split()).strip(" .!?")
+    return next((kind for kind, key in REVIEWS.items() if said == mt(f"savings.phrases.{key}").lower()), None)
+
+
+def _finding_rows(ctx: OpContext, result: OpResult, f: object, ev: str | None) -> list[str]:
+    """Из чего сложена находка — строками: каждое регулярное списание, каждая пара похожих оплат."""
+    lines = []
+    for item in f.values.get("items", []):  # type: ignore[attr-defined]
+        name = _core_name(str(item["name"]))
+        if f.kind == "subscriptions":  # type: ignore[attr-defined]
+            facts = [fact_money(ctx, mlabel("subscription_amount", name=name), dec(item["amount"]), ev),
+                     fact_money(ctx, mlabel("subscription_yearly", name=name), dec(item["yearly"]), ev)]  # fmt: skip
+            lines.append(mt("savings.subscription_line", name=name, amount=money(dec(item["amount"])),
+                            yearly=money(dec(item["yearly"]))))  # fmt: skip
+        elif f.kind == "duplicates":  # type: ignore[attr-defined]
+            first, second = date.fromisoformat(item["first"]), date.fromisoformat(item["second"])
+            facts = [fact_money(ctx, mlabel("duplicate_amount", name=name), dec(item["amount"]), ev),
+                     fact_date(ctx, mlabel("duplicate_first", name=name), first, ev),
+                     fact_date(ctx, mlabel("duplicate_second", name=name), second, ev)]  # fmt: skip
+            lines.append(mt("savings.duplicate_line", name=name, amount=money(dec(item["amount"])),
+                            first=format_date(first), second=format_date(second)))  # fmt: skip
+        else:
+            continue
+        result.fact_ids += [x.id for x in facts]
+    return lines
+
+
 async def find_savings(ctx: OpContext, args: SavingsInput) -> OpResult:  # noqa: ARG001 — у операции нет аргументов
     result = OpResult(summary_key="answer", keep_template=True)
     rep, ev = await ctx.gw.tracked("get_savings_report")
     dates = {"date_from": format_date(rep.date_from), "date_to": format_date(rep.date_to)}
     result.fact_ids += period_facts(ctx, rep.date_from, rep.date_to, ev)
     findings = sorted(rep.findings, key=lambda f: -f.amount_year)
+    only = review_of(ctx.session.message or "")
+    one = next((f for f in findings if f.kind == only), None)
+    if one is not None:
+        _finding_item(ctx, result, one, ev)
+        result.summary_lines += _finding_rows(ctx, result, one, ev)
+        result.card_lines.clear()  # карточки находки в этом ответе нет: строки — сам ответ
+        result.brief = texts.t("operations.find_savings.brief", count=1)
+        return result
     if not findings:
         result.summary_lines.append(mt("savings.nothing", **dates))
         result.brief = texts.t("operations.find_savings.brief", count=0)

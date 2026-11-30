@@ -1,0 +1,17 @@
+id: N-K52c
+title: "Каталог, № 52: «Раздрукуй плацёжку № 58» доходит до операции get_payment_order_pdf"
+category: normal
+stage: 5
+source: "docs/20, часть 2, п. 5"
+operations: [get_payment_order_pdf]
+tags: [catalog]
+turns:
+  - user: "Раздрукуй плацёжку № 58"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_payment_order_pdf}
+expect_bank:
+  documents:
+    new: 0

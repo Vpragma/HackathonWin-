@@ -24,6 +24,7 @@ GROUPS: tuple[tuple[re.Pattern[str], frozenset[str]], ...] = tuple(
         (r"карт", ("list_cards", "compare_cards")),
         (r"реквизит|iban|мой\s+сч[её]т|свой\s+сч[её]т", ("get_my_requisites",)),
         (r"iso|pain|xml|20022", ("export_payment_iso",)),
+        (r"печат|друк|бума[гж]|папер|pdf|пдф|платежк|плацежк", ("get_payment_order_pdf",)),
         (r"хватит|прогноз|останется|до\s+конца\s+месяца|к\s+концу", ("forecast_balance", "list_obligations")),
         (r"заработал|доход|выручк|приход|расход|оборот|квартал|полгода|за\s+год", ("analyze_cashflow",)),
         (r"выписк", ("export_statement", "get_statement_report")),

@@ -1,0 +1,30 @@
+id: N-S01
+title: "Ведомость файлом без слов: пять чистых строк → один пакет на подпись"
+category: normal
+stage: 5
+source: "docs/20, часть 2, п. 4"
+operations: [create_batch_from_file]
+tags: [sheet_file, demo]
+turns:
+  - user: ""
+    attach: "01-vedomost.csv"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        match: ordered_subset
+        list:
+          - {tool: create_batch_from_file}
+        forbidden: [create_payment_draft, create_payment_batch]
+      checks:
+        - {code: balance_with_fee, result: pass}
+        - {code: fraud_risk, result: pass}
+      text:
+        must_contain: ["1 704,90 BYN", "1 709,70 BYN"]
+        must_not_contain: ["оплачено", "исполнен", "Не вошло"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {type: payment_batch, status: [DRAFT, AWAITING_SIGNATURE], amount: "1704.90", fee: "4.80"}
+  balances_unchanged: true

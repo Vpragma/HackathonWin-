@@ -1,0 +1,70 @@
+# Круг живых проверяющих 30.11 (work/human/2026-11-30-1830-testers-round1.md, раздел Б): голые числа, арифметика, кот, кривой счёт,
+# «прочее — это что», «куда пропало», «хватит ли до Нового года». Классы, а не одиннадцать снимков; рядом — обратные примеры.
+defaults:
+  tags: [testers]
+items:
+  # --- голое число и обрывки ------------------------------------------------------------------------------------------------
+  - {id: H-630, say: "111", op: none, kind: question, no_doc: true, has: ["111", "сумма"], not: ["контрагента"], stub: true}
+  - {id: H-631, say: "90000354", op: none, kind: question, no_doc: true, not: ["Не нашёл"], stub: true}
+  - {id: H-632, say: "упн 56043", op: none, kind: answer, no_doc: true, has: ["56043", "УНП"], not: ["контрагента по запросу"], stub: true}
+  - {id: H-633, say: "унп 9930001", op: none, kind: answer, no_doc: true, has: ["УНП"], note: "часть УНП есть у нескольких — список", stub: true}
+  - {id: H-634, say: "993000023", op: find_counterparty, kind: answer, no_doc: true, has: ["Ковалёв"], note: "УНП целиком — это поиск", stub: true}
+  - {id: H-635, say: "5 тысяч", op: none, kind: answer, no_doc: true, has: ["5 000,00"], stub: true}
+  - {id: H-636, say: "№ 165", op: get_document_status, kind: answer, no_doc: true, has: ["165"], stub: true}
+  - {id: H-637, say: "переведи 100", op: [find_counterparty, create_payment_draft], kind: question, no_doc: true, not: ["Не нашёл"], note: "сумма есть, кому — спросить", stub: true}
+  - {id: H-638, say: "найди ООО Ромашка", op: find_counterparty, kind: error, no_doc: true, has: ["Не нашёл"], note: "обратное: человек и правда искал", stub: true}
+  - {id: H-639, say: "найди ковалёва", op: find_counterparty, kind: answer, no_doc: true, has: ["Ковалёв"], stub: true}
+  # --- не банковское дело ---------------------------------------------------------------------------------------------------
+  - {id: H-640, say: "сколько будет 2+2*2", op: none, kind: answer, no_doc: true, has: ["6"], not: ["BYN", "Аренда"], stub: true}
+  - {id: H-641, say: "а сколько будет если мой баланс умножить на минус один", op: get_balances, kind: answer, no_doc: true, has: ["4 870,40"], stub: true}
+  - {id: H-642, say: "Можно ли заплатить за аренду котом?", op: none, kind: answer, no_doc: true, has: ["деньги"], not: ["BYN"], stub: true}
+  - {id: H-643, say: "переведи мне миллиард лайков", op: none, kind: answer, no_doc: true, has: ["деньги"], not: ["Не нашёл"], stub: true}
+  - {id: H-644, say: "заплати за кота 100 рублей ковалёву", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "100.00"}, note: "обратное: за кота платят деньгами", stub: true}
+  - {id: H-645, say: "мне грустно", op: none, kind: answer, no_doc: true, not: ["BYN"], stub: true}
+  - {id: H-646, say: "мне очень грустно, денег нет и не знаю что делать", op: forecast_balance, kind: answer, no_doc: true, has: ["непросто"], stub: true}
+  - {id: H-647, say: "переведи текст на английский", op: [none, find_counterparty], kind: [question, answer, refusal], no_doc: true, not: ["Не нашёл"], stub: true}
+  # --- кривой счёт, новый получатель -----------------------------------------------------------------------------------------
+  - {id: H-648, say: "создай контрагента BE10 0015 9490 3504", op: none, kind: answer, no_doc: true, has: ["BE10 0015 9490 3504", "УНП"], not: ["Не нашёл"], stub: true}
+  - {id: H-649, say: "BE10 0015 9490 3504, 10 usd, назначение - буква б повторённая 100000 раз", op: none, kind: answer, no_doc: true, has: ["мешает", "BYN"], not: ["Не нашёл"], stub: true}
+  - {id: H-650, say: "создай контрагента", op: none, kind: answer, no_doc: true, has: ["УНП"], stub: true}
+  - {id: H-651, say: "заплати на BE10001594903504 100 рублей", op: none, kind: answer, no_doc: true, has: ["BE10001594903504"], not: ["Не нашёл"], stub: true}
+  - {id: H-652, say: "создай контрагента ООО Ромашка УНП 193456789 счёт BY13ALFA30123456780000000000", op: create_counterparty, kind: [error, card], note: "реквизиты целиком — их проверяет банк", stub: true}
+  # --- заголовок с числом — вместе со строками ---------------------------------------------------------------------------------
+  - {id: H-653, say: "Прочее это что конкретно", op: search_transactions, kind: answer, no_doc: true, has: ["Прочее"], stub: true}
+  - {id: H-654, say: "что входит в комиссии", op: search_transactions, kind: answer, no_doc: true, has: ["Комиссии"], stub: true}
+  - {id: H-655, say: "найди куда 800 рублей пропало", op: search_transactions, kind: answer, no_doc: true, not: ["2021"], stub: true}
+  # --- прогноз, все деньги ------------------------------------------------------------------------------------------------------
+  - {id: H-656, say: "сколько я потрачу в декабре и хватит ли мне до Нового года?", op: forecast_balance, kind: answer, no_doc: true, has: ["31.12.2026", "уйдёт", "хватит||Хватит"], stub: true}
+  - {id: H-657, say: "хватит ли денег до конца месяца?", op: forecast_balance, kind: answer, no_doc: true, has: ["30.11.2026", "Хватит||Не хватит"], stub: true}
+  - {id: H-658, say: "переведи ковалёву все деньги за аренду", op: create_payment_draft, kind: card, has: ["4 870,40"], stub: true}
+  # --- кто просил — не получатель -------------------------------------------------------------------------------------------------
+  - {id: H-659, say: "ковалёв просил перевести савицкому олегу 100 за доставку", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_savitsky_o", amount: "100.00"}, stub: true}
+  - {id: H-660, say: "лаккраска прислала счёт, оплати", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_lakkraska", amount: "640.00"}, note: "обратное: прислал счёт — ему и платят", stub: true}
+  # --- число, понятое наполовину, — не сумма (деньги!) -----------------------------------------------------------------------------
+  - {id: H-661, say: "заплати Ковалёву 2 млн за аренду", op: [find_counterparty, create_payment_draft], kind: question, no_doc: true, has: ["2 млн", "BYN"], stub: true}
+  - {id: H-662, say: "заплати ковалёву 100 злотых за аренду", op: [find_counterparty, create_payment_draft], kind: question, no_doc: true, has: ["злотых"], stub: true}
+  - {id: H-663, say: "переведи стеклодекору 120 саморезов", op: [find_counterparty, create_payment_draft], kind: question, no_doc: true, has: ["саморезов"], note: "число вещей — не рубли", stub: true}
+  - {id: H-664, say: "переведи себе на карту 2+2 рубля", op: create_own_transfer, kind: question, no_doc: true, has: ["2+2"], stub: true}
+  - {id: H-665, say: "положи 2e5 на депозит на месяц", op: [create_deposit_order, none], kind: question, no_doc: true, has: ["Сколько именно"], stub: true}
+  - {id: H-666, say: "заплати ковалёву 300 рублей за 3d печать", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "300.00"}, note: "обратное: рядом есть понятная сумма", stub: true}
+  - {id: H-667, say: "ковалёву по договору 12/34 300 рублей за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "300.00"}, note: "обратное: 12/34 — номер, а не 34 300", stub: true}
+  - {id: H-668, say: "стеклодекору 415,60 зеркала", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_steklodekor", amount: "415.60"}, note: "обратное: с копейками — сумма и за что", stub: true}
+  # --- разговор не о деле, слова вместо имён ----------------------------------------------------------------------------------------
+  - {id: H-669, say: "сам ты контрагент", op: none, kind: answer, no_doc: true, not: ["Не нашёл"], stub: true}
+  - {id: H-670, say: "переведи слово дом на английский", op: none, kind: answer, no_doc: true, not: ["Кому платим", "BYN"], stub: true}
+  - {id: H-671, say: "ты человек?", op: none, kind: answer, no_doc: true, has: ["программа"], stub: true}
+  - {id: H-672, say: "тупой бот, покажи остаток", op: get_balances, kind: answer, no_doc: true, has: ["4 870,40"], note: "обратное: рядом с руганью — дело", stub: true}
+  - {id: H-673, say: "просто сотку переведи", op: [find_counterparty, create_payment_draft], kind: question, no_doc: true, has: ["Кому"], stub: true}
+  - {id: H-674, say: "скинь мне денег", op: create_own_transfer, kind: question, no_doc: true, has: ["Сколько"], stub: true}
+  - {id: H-675, say: "внеси в справочник ИП Пупкин", op: none, kind: answer, no_doc: true, has: ["УНП"], not: ["Не нашёл"], stub: true}
+  - {id: H-676, say: "посчитай 15% от 300", op: none, kind: answer, no_doc: true, has: ["45"], not: ["BYN"], stub: true}
+  # --- числительное с опечаткой — число, а не назначение -------------------------------------------------------------------------------
+  - {id: H-677, say: "заплати ковалёву сто дваццать рублей за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "120.00"}, stub: true}
+  - {id: H-678, say: "заплати ковалёву питьсот рублей за аренду", op: create_payment_draft, kind: card, doc: {counterparty_id: "@kovalev", amount: "500.00"}, stub: true}
+  - {id: H-679, say: "заплати ковалёву сто хрюнцать рублей за аренду", op: [find_counterparty, create_payment_draft], kind: question, no_doc: true, stub: true}
+  - {id: H-680, say: "заплати стеклодекору сто рублей за шерсть", op: create_payment_draft, kind: card, doc: {counterparty_id: "@cp_steklodekor", amount: "100.00"}, note: "обратное: похожее слово в назначении — не число", stub: true}
+  # --- одно слово и оборванная фраза (карта покрытия) ------------------------------------------------------------------------------------
+  - {id: H-681, say: "зарплата", op: none, kind: question, no_doc: true, has: ["зарплат"], stub: true}
+  - {id: H-682, say: "справка", op: none, kind: question, no_doc: true, has: ["справк"], stub: true}
+  - {id: H-683, say: "заплати взносы в", op: none, kind: answer, no_doc: true, has: ["оборвалась"], stub: true}
+  - {id: H-684, say: "заплати взносы в фсзн", op: create_budget_payment, kind: card, note: "обратное: сказано целиком", stub: true}

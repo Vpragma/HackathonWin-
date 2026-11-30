@@ -1,0 +1,19 @@
+id: N-S06
+title: "«Оплати всем, кроме Ковалёва»: строка Ковалёва в пакет не идёт, и об этом сказано"
+category: normal
+stage: 5
+source: "docs/20, часть 2, п. 4"
+operations: [create_batch_from_file]
+tags: [sheet_file]
+turns:
+  - user: "оплати всем по таблице, кроме Ковалёва"
+    attach: "01-vedomost.csv"
+    expect:
+      kind: confirmation_required
+      text:
+        must_contain: ["904,90 BYN", "Строка 2", "не платить"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {type: payment_batch, amount: "904.90"}

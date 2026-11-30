@@ -1052,6 +1052,27 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         return Response(content=xml, media_type="application/xml",
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})  # fmt: skip
 
+    @app.get("/v1/documents/{document_id}/order.pdf", name="get_document_order", tags=["read"])
+    def get_document_order(request: Request, document_id: str) -> Response:
+        """Платёжное поручение на бумаге (docs/20, часть 2, п. 5): только свой документ, он от печати не меняется."""
+        from apps.mockbank import order_pdf
+        from apps.mockbank.texts import doc_type_title
+
+        sess = begin(request, "get_document", "read")
+        with core.lock:
+            doc = views.document(core, core.document(sess.client_id, document_id))
+        try:
+            title = getattr(core, "doc_title", doc_type_title)("payment_order")  # как бланк называет этот банк
+            content = order_pdf.build(doc, bank_name=core.bank_name, bank_bic=core.self_bic(), form_title=title,
+                                      now=core.now())  # fmt: skip
+        except order_pdf.NotPrintable as exc:
+            raise BankError(E.NOT_FOUND, "Этот документ не платёж: бумажной формы у него нет",
+                            details={"entity": "order_pdf", "document_id": document_id}) from exc  # fmt: skip
+        name = f"payment-order-{doc.number}.pdf"
+        return Response(content=content, media_type="application/pdf",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"',
+                                 "X-Content-Type-Options": "nosniff"})  # fmt: skip
+
     # --- окно «телефон» -----------------------------------------------------------------------------------------
     @app.get("/v1/phone/messages", response_model=Page[c.PhoneMessage], name="phone_messages", tags=["phone"])
     def phone_messages(request: Request, after: str | None = None) -> Page[c.PhoneMessage]:

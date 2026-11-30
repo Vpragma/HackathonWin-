@@ -75,6 +75,8 @@ describe("страница «Ждут подписи»", () => {
     await waitFor(() => expect(main().getByText(t("v4.sign_done_all"))).toBeInTheDocument(), { timeout: 4000 });
     expect(card()).toHaveTextContent(/Подписано/);
     expect(badge()).toBe("");
+    // окно «телефон» свернулось: итог под ним не спрятан
+    await waitFor(() => expect(document.querySelector(".phone")?.getAttribute("data-open") ?? null).toBeNull());
   });
 
   it("ссылка на уже подписанный документ, а ждёт другой — карточка с итогом и строка второго, не пустота со счётчиком «1»", async () => {

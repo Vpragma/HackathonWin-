@@ -5,14 +5,16 @@ import type { PaymentPassport } from "../contracts/agent_response";
 import type { DocStatus, Document } from "../contracts/bank";
 import { BankText } from "../components/BankText";
 import { docTitle } from "../components/docTitle";
+import { BigMoney } from "../components/Money";
 import { StatusBadge } from "../components/StatusBadge";
 import { formatDate, formatTime } from "../format/date";
 import { formatIban } from "../format/iban";
-import { formatMoney } from "../format/money";
 import { useSession } from "../session/SessionProvider";
 import { hasAgentText, hasText, t, tAgent } from "../texts";
 import { ChecksList } from "../chat/Answer";
 import { usePanel } from "../service/ServicePanel";
+import { Autograph, Stamp } from "../sign/Seal";
+import { BackToBank } from "../v4/BackToBank";
 import "./passport-print.css";
 import { useOneSheet } from "./oneSheet";
 import { detailRows } from "../sign/DocDetails";
@@ -87,12 +89,20 @@ export function PassportScreen() {
   const words = docValues(doc ?? {});
   const details = doc ? detailRows(doc) : [];
   const named = p ? labelResolver(p, doc) : (text: string | null | undefined) => text ?? "";
+  // конец пути — штампом на документе; пока документ в пути, статус остаётся пилюлей в заголовке
+  const final = ["EXECUTED", "REJECTED", "CANCELLED", "EXPIRED"].includes(status);
+  const finalAt = final ? [...(p?.status_history ?? [])].reverse().find((h) => h.status === status)?.at : undefined;
+  const paper = Boolean(doc && (doc.payee?.name || doc.amount || doc.fields?.purpose || details.length));
+  const kind = doc ? docTitle(doc).replace(/\s*№\s*\S+$/, "") : "";
 
   return (
     <div className="page">
       <main ref={sheet} className="page__main passport">
         <p className="passport__nav">
-          <Link to={`/documents/${encodeURIComponent(id)}`}>{t("actions.back")}</Link>
+          <BackToBank to={`/documents/${encodeURIComponent(id)}`} />
+          <Link className="passport__back" to={`/documents/${encodeURIComponent(id)}`}>
+            {t("actions.back")}
+          </Link>
           <button type="button" className="button button--secondary" onClick={() => window.print()}>
             {t("passport.print")}
           </button>
@@ -110,14 +120,23 @@ export function PassportScreen() {
           <>
             <header className="passport__head">
               <h1 className="passport__title">{t("passport.title", { ...words, doc_number: p.document_number })}</h1>
-              <StatusBadge status={status} />
+              {final && paper ? null : <StatusBadge status={status} />}
             </header>
             <p className="passport__meta">
               {t("passport.generated_at", { date: formatDate(p.generated_at), time: formatTime(p.generated_at) })} {t("passport.model_note")}
             </p>
-            {doc && (doc.payee?.name || doc.amount || doc.fields?.purpose || details.length) ? (
+            {doc && paper ? (
               <section className="card passport__payment" aria-label={words.doc_cap}>
-                <h2 className="card__title">{docTitle(doc)}</h2>
+                <div className="passport__top">
+                  <h2 className="card__title">{kind}</h2>
+                  {final ? <Stamp status={status} at={finalAt ? String(finalAt) : null} /> : null}
+                </div>
+                {doc.amount ? (
+                  <p className="passport__sum">
+                    <span className="visually-hidden">{t("passport.amount")}: </span>
+                    <BigMoney amount={doc.amount} currency={doc.currency ?? undefined} />
+                  </p>
+                ) : null}
                 <dl className="passport__grid">
                   {doc.payee?.name ? (
                     <div>
@@ -126,12 +145,6 @@ export function PassportScreen() {
                         <BankText value={doc.payee.name} />
                         {doc.payee.unp ? <span className="passport__sub num">{t("home.client_unp", { unp: doc.payee.unp })}</span> : null}
                       </dd>
-                    </div>
-                  ) : null}
-                  {doc.amount ? (
-                    <div>
-                      <dt>{t("passport.amount")}</dt>
-                      <dd className="num passport__amount">{formatMoney(doc.amount, doc.currency ?? "BYN")}</dd>
                     </div>
                   ) : null}
                   {details.map(([label, value]) => (
@@ -164,6 +177,17 @@ export function PassportScreen() {
                   ) : null}
                 </dl>
                 {doc.payee?.name ? <p className="passport__sub">{t("passport.names_note", words)}</p> : null}
+                {p.confirmation ? (
+                  <>
+                    <hr className="tear" />
+                    <div className="passport__signed">
+                      <Autograph name={session.client.short_name} at={p.confirmation.at} flourish={p.confirmation.method !== "button"} />
+                      <p className="passport__print num" title={t("passport.fingerprint_hint")}>
+                        {t("sign.card.fingerprint_line", { fingerprint: doc.fingerprint_short ?? p.fingerprint.slice(0, 12) })}
+                      </p>
+                    </div>
+                  </>
+                ) : null}
               </section>
             ) : null}
             <dl className="passport__rows card">

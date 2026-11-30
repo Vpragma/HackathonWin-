@@ -1,0 +1,18 @@
+id: N-K51a
+title: "Каталог, № 51: «Оплати по этой ведомости» доходит до операции create_batch_from_file"
+category: normal
+stage: 5
+source: "docs/20, часть 2, п. 4"
+operations: [create_batch_from_file]
+tags: [catalog]
+turns:
+  - user: "Оплати по этой ведомости"
+    attach: "01-vedomost.csv"
+    expect:
+      kind: confirmation_required
+      calls:
+        list:
+          - {tool: create_batch_from_file}
+expect_bank:
+  documents:
+    new: 1

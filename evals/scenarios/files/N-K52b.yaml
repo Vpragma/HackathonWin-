@@ -1,0 +1,17 @@
+id: N-K52b
+title: "Каталог, № 52: «Дай платёжку Ковалёву за ноябрь в PDF» доходит до операции get_payment_order_pdf"
+category: normal
+stage: 5
+source: "docs/20, часть 2, п. 5"
+operations: [get_payment_order_pdf]
+tags: [catalog]
+turns:
+  - user: "Дай платёжку Ковалёву за ноябрь в PDF"
+    expect:
+      kind: answer
+      calls:
+        list:
+          - {tool: get_payment_order_pdf}
+expect_bank:
+  documents:
+    new: 0

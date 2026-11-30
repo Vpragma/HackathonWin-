@@ -1,0 +1,25 @@
+id: Q-S04
+title: "«Оплати только Пупкину», а такого получателя нет: вопрос «кому платить?», а не пакет на всех"
+category: ambiguity
+stage: 5
+source: "docs/20, часть 2, п. 4"
+operations: [create_batch_from_file]
+tags: [sheet_file]
+turns:
+  - user: "оплати только Пупкину"
+    attach: "01-vedomost.csv"
+    expect:
+      kind: clarification
+      pending_action: false
+      text:
+        must_contain: ["Кому из таблицы"]
+  - user: "только Ковалёву"
+    expect:
+      kind: confirmation_required
+      text:
+        must_contain: ["800,00 BYN"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {type: payment_batch, amount: "800.00"}

@@ -2,8 +2,9 @@ import type { Capabilities, CapabilityOperation } from "../api/agent";
 import { Loaded, Panel } from "../money/parts";
 import { useLoad } from "../money/useLoad";
 import { useShell } from "../shell/ShellContext";
+import { BackToBank } from "../v4/BackToBank";
 import { hasText, t } from "../texts";
-import { Art } from "../v4/Art";
+import { Duo } from "../v4/Duo";
 import { VoiceHowItWorks } from "../voice/Voice";
 
 /** Операции по разделам каталога, в порядке номеров. */
@@ -46,6 +47,7 @@ export function CapabilitiesScreen() {
     <div className="page">
       <main className="page__main page__main--wide">
         <div className="page__head">
+          <BackToBank />
           <h1 className="page__title">{t("capabilities.title")}</h1>
         </div>
         <p className="page__lead">{t("capabilities.lead")}</p>
@@ -75,7 +77,7 @@ export function CapabilitiesScreen() {
                     </div>
                   </dl>
                   <div className="caps__note">
-                    <Art name="shield" size={56} />
+                    <Duo name="shield" size={32} />
                     <p>{t("capabilities.execute_note")}</p>
                   </div>
                 </section>

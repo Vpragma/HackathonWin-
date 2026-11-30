@@ -1,0 +1,22 @@
+id: N-P01
+title: "«Распечатай платёжку № 58»: документ найден, файл — кнопкой, ничего не изменилось"
+category: normal
+stage: 5
+source: "docs/20, часть 2, п. 5"
+operations: [get_payment_order_pdf]
+tags: [order_pdf, demo]
+turns:
+  - user: "Распечатай платёжку № 58"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        list:
+          - {tool: get_payment_order_pdf}
+        max_extra: 0
+      text:
+        must_contain: ["№ 58", "05.03.2026", "325,00 BYN", "Учебная форма"]
+expect_bank:
+  documents:
+    new: 0
+  balances_unchanged: true

@@ -121,3 +121,161 @@ def test_period_or_question_after_the_card_is_not_a_purpose(tmp_path: Path, said
         drafts = [d for d in s.documents().values() if d.status == "DRAFT" and d.amount == 100]
         words = said.split()[-1].strip("?")
         assert len(drafts) == 1 and words not in (drafts[0].fields.purpose or ""), [d.fields.purpose for d in drafts]
+
+
+# --- «вредные»: что в реплике — ответ, а что нет ----------------------------------------
+def purpose_asked(s) -> dict:
+    """Получатель и сумма названы, не хватает назначения: «Что написать в назначении платежа?»."""
+    one = s.chat("отправь Отдел ФСЗН Ленинского района г. Минск 77 руб")
+    assert one["kind"] == "clarification" and "назначении" in one["summary"], one["summary"]
+    return one
+
+
+@pytest.mark.parametrize(
+    ("said", "amount"),
+    [
+        ("120 рублей за взносы", "120,00"),
+        ("ладно, пусть 120 за взносы", "120,00"),
+        ("не 77, а 150, за взносы", "150,00"),
+        ("120 за взносы", "120,00"),
+        ("нет, лучше 350", "350,00"),
+    ],
+)
+def test_new_amount_in_the_answer_wins(tmp_path: Path, said: str, amount: str) -> None:
+    """Новая сумма в ответе на вопрос о назначении не теряется: платежа на прежнюю сумму нет."""
+    s = make_service(tmp_path)
+    with s.client:
+        one = purpose_asked(s)
+        reply = s.chat(said, session_id=one["session_id"])
+        if reply["kind"] == "clarification":
+            assert amount in reply["summary"].replace(chr(0xA0), " ") or not reply["pending_actions"], reply["summary"]
+            reply = s.chat("взносы за ноябрь", session_id=one["session_id"])
+        assert reply["kind"] == "confirmation_required" and amount in reply["summary"], reply["summary"]
+
+
+@pytest.mark.parametrize("said", ["за 3 стула", "по договору 12", "предоплата 50%", "взносы за ноябрь 2026"])
+def test_number_that_is_not_money_keeps_the_amount(tmp_path: Path, said: str) -> None:
+    s = make_service(tmp_path)
+    with s.client:
+        one = purpose_asked(s)
+        reply = s.chat(said, session_id=one["session_id"])
+        if reply["kind"] == "clarification":
+            reply = s.chat("взносы за ноябрь", session_id=one["session_id"])
+        assert reply["kind"] == "confirmation_required" and "77,00" in reply["summary"], reply["summary"]
+
+
+NOT_ANSWERS = ["ты тупой", "нет", "не знаю", "дай подумать", "🤡", "первый раз такое вижу"]
+NOT_ANSWERS += ["ну ты понял", "что?", "ага"]
+
+
+@pytest.mark.parametrize("said", NOT_ANSWERS)
+def test_not_an_answer_never_becomes_the_purpose(tmp_path: Path, said: str) -> None:
+    s = make_service(tmp_path)
+    with s.client:
+        one = purpose_asked(s)
+        before = len(s.documents())
+        reply = s.chat(said, session_id=one["session_id"])
+        assert not reply["pending_actions"] and len(s.documents()) == before, reply["summary"]
+        assert "назначении" in reply["summary"] or "Не хватает" in reply["summary"], reply["summary"]
+        done = s.chat("взносы за ноябрь", session_id=one["session_id"])
+        assert done["kind"] == "confirmation_required" and "77,00" in done["summary"], done["summary"]
+
+
+def test_thinking_is_not_a_wrong_answer(tmp_path: Path) -> None:
+    """«Дай подумать» сколько угодно раз — помощник ждёт, а не «спросил дважды»."""
+    s = make_service(tmp_path)
+    with s.client:
+        sid = purpose_asked(s)["session_id"]
+        for said in ("дай подумать", "секунду", "сейчас посмотрю", "подожди"):
+            reply = s.chat(said, session_id=sid)
+            assert reply["kind"] == "clarification", (said, reply["summary"])
+        done = s.chat("взносы за ноябрь", session_id=sid)
+        assert done["kind"] == "confirmation_required", done["summary"]
+
+
+OTHER_TALK = ["первый раз такое вижу", "как дела", "кстати какие у меня карты", "погоди какие налоги в декабре"]
+
+
+@pytest.mark.parametrize("said", OTHER_TALK)
+def test_choice_of_payee_is_not_made_by_chance(tmp_path: Path, said: str) -> None:
+    s = make_service(tmp_path)
+    with s.client:
+        one = s.chat("заплати белмебелю 70 рублей за доставку")
+        assert one["kind"] == "clarification", one["summary"]
+        before = len(s.documents())
+        reply = s.chat(said, session_id=one["session_id"])
+        assert not reply["pending_actions"] and len(s.documents()) == before, reply["summary"]
+
+
+def test_amount_said_instead_of_the_payee_is_kept(tmp_path: Path) -> None:
+    s = make_service(tmp_path)
+    with s.client:
+        one = s.chat("заплати белмебелю")
+        sid = one["session_id"]
+        two = s.chat("сто рублей", session_id=sid)
+        assert two["kind"] == "clarification" and "100,00" in two["summary"], two["summary"]
+        three = s.chat(session_id=sid, option_id=pick(two, "сервис"))
+        if three["kind"] == "clarification":
+            assert "Сколько" not in three["summary"], three["summary"]
+            three = s.chat("за доставку", session_id=sid)
+        assert three["kind"] == "confirmation_required" and "100,00" in three["summary"], three["summary"]
+
+
+QUESTIONS = ["а что за счета на 16 тысяч?", "что за счета на 300", "а почему 100?", "откуда 101,20?"]
+QUESTIONS += ["а сколько комиссия с 500?", "какие счета на 1250", "когда уйдут эти 100"]
+
+
+@pytest.mark.parametrize("said", QUESTIONS)
+def test_question_with_a_number_does_not_touch_the_prepared_payment(tmp_path: Path, said: str) -> None:
+    """Круг проверяющих 2, самое страшное: вопрос отменил готовый платёж и предложил отдать получателю все деньги."""
+    s = make_service(tmp_path)
+    with s.client:
+        sid = asked(s)["session_id"]
+        card = s.chat("просто сотку переведи за доставку", session_id=sid)
+        assert card["kind"] == "confirmation_required", card["summary"]
+        before = {d.id: (d.status, d.amount) for d in s.documents().values()}
+        reply = s.chat(said, session_id=sid)
+        assert {d.id: (d.status, d.amount) for d in s.documents().values()} == before, reply["summary"]
+        assert not reply["pending_actions"], reply["summary"]
+
+
+@pytest.mark.parametrize("said", ["почему 100? надо было 350", "а можно 350?", "а может лучше 350?", "нет, 350"])
+def test_correction_next_to_a_question_still_works(tmp_path: Path, said: str) -> None:
+    s = make_service(tmp_path)
+    with s.client:
+        sid = asked(s)["session_id"]
+        s.chat("просто сотку переведи за доставку", session_id=sid)
+        reply = s.chat(said, session_id=sid)
+        assert reply["kind"] == "confirmation_required" and "350,00" in reply["summary"], reply["summary"]
+
+
+@pytest.mark.parametrize("said", ["что оплатить на этой неделе?", "сколько ушло с этой карты", "что по этому счёту"])
+def test_this_week_is_not_a_payee(said: str) -> None:
+    """Круг проверяющих 2: ««этой» понял как ИП Ковалёв» — из «на этой неделе»."""
+    from apps.agent.core.references import payee_pronoun
+
+    assert payee_pronoun(said) is None
+    assert payee_pronoun("скинь этому 300") is not None and payee_pronoun("переведи ей ещё 20") is not None
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "а если все мои баксы продать скока выйдет",
+        "сколько получится если продать 200 долларов",
+        "если положить 5000 на год, сколько получу?",
+        "сколько спишется, если заплатить Ковалёву 500",
+    ],
+)
+def test_how_much_would_it_be_is_not_a_request(said: str) -> None:
+    """Круг проверяющих 2: спросил «сколько выйдет» — получил заявку продать все доллары."""
+    from apps.agent.core import intent
+
+    assert intent.allowed_drafts(said) == set()
+
+
+@pytest.mark.parametrize("said", ["продай 200 долларов, сколько выйдет?", "хочу продать 200 баксов, сколько получу"])
+def test_order_with_a_question_is_still_an_order(said: str) -> None:
+    from apps.agent.core import intent
+
+    assert "create_fx_order" in intent.allowed_drafts(said)

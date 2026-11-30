@@ -363,3 +363,13 @@ async def test_paid_certificate_shows_price_and_language(hh: Harness) -> None:
     assert "5,00" in text and "английском" in text
     free = await hh.run("create_certificate_request", kind="certificate_no_debt")
     assert free.document.confirmation == "button"
+
+
+@pytest.mark.parametrize("period", ["в ноябре", "в октябре"])
+async def test_cashflow_and_spending_report_say_the_same_spent(h: Harness, period: str) -> None:
+    """Круг проверяющих 2: «потрачено» в ответе и на главной — одно число, какой бы операцией ни ответили."""
+    flow = await h.run("analyze_cashflow", period=period)
+    report = await h.run("analyze_spending", period=period)
+    one = {D(f.raw) for f in h.facts.facts if f.id in flow.fact_ids and f.label == "Потрачено"}
+    head = next(f for f in h.facts.facts if f.id == report.view.headline_fact_id)  # type: ignore[attr-defined]
+    assert one == {D(head.raw)}, (one, head.label, head.raw)

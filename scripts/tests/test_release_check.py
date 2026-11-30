@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import random
 import socket
+import sys
 
 import pytest
 
@@ -182,6 +183,8 @@ def fake_project(tmp_path, monkeypatch):
             hwcommon.Service("agent", str(agent), 1, "Помощник", "HW_AGENT_URL"),
         )
         monkeypatch.setattr(hwcommon, "SERVICES", services)
+        # сервисы — на том же Python, на котором идут тесты: в рабочей копии помощника своего .venv нет
+        monkeypatch.setattr(hwcommon, "tools_python", lambda: (sys.executable, True))
         monkeypatch.setattr(hwcommon.Profile, "logs_dir", property(lambda self: tmp_path / "logs"))
         monkeypatch.setattr(hwcommon.Profile, "data_dir", property(lambda self: tmp_path / "data"))
         monkeypatch.setattr(release_check.reset_demo, "SCAN_EXTRA_APPS", False)  # настоящие apps/* не трогаем

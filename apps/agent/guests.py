@@ -17,6 +17,7 @@ from decimal import Decimal
 from typing import Any
 
 from apps.agent.core.sessions import Identity, Store
+from apps.agent.invoices.sheet import is_sheet
 from apps.agent.llm.base import LLMUsage
 from apps.agent.llm.budget import STAND_SPEND, SpendLedger
 from apps.common.clock import Clock
@@ -91,6 +92,10 @@ class Guests:
             row.messages += 1
             row.last_at = now
             return None
+
+    def sheet(self, ident: Identity, name: str, mime: str) -> bool:
+        """Таблицу гость приложить не может: ему открыты только PDF и картинки. Счётчик файлов это не тратит."""
+        return is_guest(ident.client_id) and is_sheet(name, mime.lower().split(";")[0].strip())
 
     def file(self, ident: Identity, size: int) -> tuple[str, dict[str, Any]] | None:
         if not is_guest(ident.client_id):

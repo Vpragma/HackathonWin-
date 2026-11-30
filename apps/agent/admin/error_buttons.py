@@ -1,7 +1,7 @@
 """Каждая кнопка под ответом делает то, что на ней написано (docs/04, строка 8; запись человека 30.11, 19:05, А1).
 
 Кнопка под ошибкой — не ответ на вопрос помощника: вопроса нет. Её исполняет код, а не модель: «Повторить» отправляет
-прошлую просьбу ещё раз, «Позвать оператора» зовёт сотрудника, «Заплатить 4 870,40 BYN» — та же просьба с этой суммой,
+прошлую просьбу ещё раз, «Позвать сотрудника» зовёт сотрудника, «Заплатить 4 870,40 BYN» — та же просьба с этой суммой,
 «Показать список» и «Выбрать другой счёт» — вопрос с вариантами, из которых можно выбрать и продолжить, «Отменить» —
 ничего не делаем. «Уточню запрос», «Исправить реквизиты», «Новый платёж» на экране ничего не шлют: ставят курсор, а
 набранное приходит с номером кнопки — это ответ на тот же вопрос. Там, где кнопок нет (Telegram), работают их слова.
@@ -23,6 +23,7 @@ from apps.agent.core import intent
 from apps.agent.core.sessions import TurnRecord
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification
+from apps.agent.tools.money.reads import review_of
 from apps.agent.tools.ops.counterparty import option_for
 from apps.common.agent_response import ErrorInfo, Option
 from apps.common.bank import EDITABLE_STATUSES, BankError
@@ -31,7 +32,7 @@ from apps.common.naming import clean_party_name
 
 CURSOR = frozenset({"rephrase", "edit_requisites", "new_payment"})  # на экране ничего не шлют: курсор в поле
 ONCE = frozenset({"reduce_amount", "cancel_draft"})  # второе нажатие второго документа не делает
-ROWS = 10  # столько строк в списке, из которого выбирают
+ROWS = 9  # столько строк на странице списка, из которого выбирают; дальше — «Показать ещё»
 UNSIGNED = ("get_document_status", {"only_unsigned": True})
 # что не нашлось → чтение, которое показывает всё такое; получателей и документы показывает вопрос с вариантами
 LISTS: dict[str, tuple[str, dict[str, Any]]] = {
@@ -55,12 +56,29 @@ WORDS = {
     "retry": re.compile(r"(?:повтори|повторить|повторите|ещё\s+раз|еще\s+раз|попробуй\s+(?:ещё|еще)(?:\s+раз)?)"),
 }
 QUERY_RE = re.compile(r"«([^»]+)»")
+MORE_RE = re.compile(r"(?:покажи(?:те)?\s+)?(?:ещ[её]|дальше|остальн\w+)(?:\s+покажи(?:те)?)?")
+# «2», «2)», «номер 2», «вариант два», «под номером 2»: вариант по номеру. У вопроса о сумме и о дне число — сам ответ
+_SPOKEN_NUMBERS = {"один": 1, "одна": 1, "два": 2, "две": 2, "три": 3, "четыре": 4, "пять": 5, "шесть": 6, "семь": 7, "восемь": 8, "девять": 9}
+_NAMED = r"(?:под\s+)?(?:номер\w*|вариант\w*|пункт\w*|цифр\w+|кнопк\w+)"
+OPTION_RE = re.compile(
+    rf"(?:(?:давай|пусть|выбираю|беру|хочу|ну|тогда|это)\s+)?(?P<named>{_NAMED}\s*)?(?:№\s*)?(?P<n>\d{{1,2}}|{'|'.join(_SPOKEN_NUMBERS)})(?:\s*[.)])?"
+    r"(?P<after>-?(?:й|я|е|ый|ой|ая|ое|ий|ю|ую))?(?:\s+(?P<tail>номер|вариант|пункт|кнопка))?"
+)
+NUMBER_IS_ANSWER = frozenset({"amount", "day", "new_limit"})
 
 
 async def error_button(run: Any) -> bool:
     """Разобрать нажатие. True — ответ уже готов. Свой вопрос помощника с таким же вариантом важнее."""
     turns, pending, said = run.session.turns, run.session.pending, run.raw_message or run.message
+    if run.direct is None and pending is not None and (page := _next_page(pending, run.request.option_id, said)) is not None:
+        return await _more(run, pending, page)
+    if run.direct is None and not run.request.option_id and pending is not None and (picked := _by_number(pending, said)):
+        run.request = run.request.model_copy(update={"option_id": picked})  # дальше вариант разберёт ядро, как нажатый
+        return False
     chosen = run.request.option_id or _spoken(turns, pending, said)
+    if run.direct is None and not chosen and pending is None and review_of(said) is not None:
+        # кнопка находки («Показать списания») шлёт готовую фразу: её ответ известен коду, модель не нужна
+        return _read(run, "find_savings", {})
     if run.direct is not None or not chosen or _own(pending, turns, run.request.option_id, said):
         return False
     if chosen == "retry":
@@ -179,6 +197,43 @@ def _stale(run: Any, chosen: str, said: str) -> bool:
     return False
 
 
+def _by_number(pending: Any, said: str) -> str:
+    """Вариант текущего вопроса, названный номером: «2», «вариант 2», «158» — номер документа из варианта."""
+    options = [o for o in pending.options if o.payload.get("action") not in ("write", "other", "more")]
+    plain = " ".join(said.lower().split()).strip(" .!")
+    if not options or not plain:
+        return ""
+    if re.fullmatch(r"(?:№\s*|номер\s+)?\d{1,12}", plain) and all("document_id" in o.payload for o in options):
+        digits = re.sub(r"\D", "", plain)
+        same = [o.id for o in options if re.match(rf"№\s*{digits}(?!\d)", o.label)]
+        if len(same) == 1:
+            return same[0]
+    m = OPTION_RE.fullmatch(plain)
+    if m is None or (not m.group("named") and not m.group("tail") and any(NUMBER_IS_ANSWER & set(o.payload) for o in options)):
+        return ""
+    n = int(m.group("n")) if m.group("n").isdigit() else _SPOKEN_NUMBERS[m.group("n")]
+    return options[n - 1].id if 1 <= n <= len(options) else ""
+
+
+def _next_page(pending: Any, chosen: str | None, said: str) -> int | None:
+    """Нажато или написано «Показать ещё» — с какой строки показывать дальше."""
+    option = next((o for o in pending.options if o.payload.get("action") == "more"), None)
+    if option is None:
+        return None
+    words = not chosen and (_same(said, option.label) or MORE_RE.fullmatch(" ".join(said.lower().split()).strip(" .!")))
+    return int(option.payload["offset"]) if chosen == option.id or words else None
+
+
+async def _more(run: Any, pending: Any, offset: int) -> bool:
+    """Следующая страница того же списка: это не новый вопрос — счёт уточнений не растёт."""
+    asked = pending.root or pending.message
+    run.rounds = max(pending.rounds - 1, 0)
+    run.qa = list(pending.qa)
+    if pending.topic == "reference":
+        return await _documents(run, asked, pending.operation, offset)
+    return await _payees(run, asked, pending.operation, pending.call_args, offset)
+
+
 # --- что делает нажатие ------------------------------------------------------------------------------------------------
 def _say(run: Any, said: str) -> None:
     """Нажатие — то же, что реплика этими словами: дальше её разбирают ядро и модель, как любую другую."""
@@ -205,8 +260,12 @@ def _read(run: Any, name: str, args: dict[str, Any]) -> bool:
     return False
 
 
-def _ask(run: Any, asked: str, *, topic: str, question: str, options: list[Option], operation: str, args: dict[str, Any] | None = None) -> bool:
-    """Вопрос с вариантами о той же просьбе: выбор продолжит её, как ответ на любой вопрос помощника."""
+def _ask(run: Any, asked: str, *, topic: str, question: str, options: list[Option], operation: str, args: dict[str, Any] | None = None,
+         more: int | None = None) -> bool:  # fmt: skip
+    """Вопрос с вариантами о той же просьбе: выбор продолжит её, как ответ на любой вопрос помощника. `more` — есть ещё
+    строки, начиная с этой."""
+    if more is not None:
+        options = [*options, Option(id="more", label=texts.t("error_buttons.more"), payload={"action": "more", "offset": more})]
     _say(run, asked)
     run.masked_message = run.session.labeler.mask_text(run.message)
     run.allowed_drafts = intent.allowed_drafts(run.message)
@@ -235,9 +294,17 @@ async def _show_all(run: Any, turns: list[TurnRecord], at: int) -> bool:
     if what in LISTS:
         return _read(run, *LISTS[what])
     asked = ", ".join(_asked(turns, at))
+    if what == "document":
+        return await _documents(run, asked, operation)
+    search = operation in ("", "find_counterparty")
+    query = QUERY_RE.search(error.what)
+    return await _payees(
+        run, asked, operation or "find_counterparty", {"query": query.group(1) if query else asked[:100]} if search else None
+    )
+
+
+async def _payees(run: Any, asked: str, operation: str, args: dict[str, Any] | None, offset: int = 0) -> bool:
     try:
-        if what == "document":
-            return await _documents(run, asked, operation)
         book = await run.gw.directory()
     except BankError:
         return _answer(run, "show_all")
@@ -246,26 +313,27 @@ async def _show_all(run: Any, turns: list[TurnRecord], at: int) -> bool:
         # счёт выставляют покупателю: сначала те, кому мы сами не платили, и никогда — ФСЗН, налоговая, личная карта
         book = sorted((c for c in book if c.kind not in ("budget", "person")), key=lambda c: c.payments_count or 0)
     options = []
-    for n, cp in enumerate(book[:ROWS], start=1):
+    for n, cp in enumerate(book[offset : offset + ROWS], start=1):
         cp = cp.model_copy(update={"name": clean_party_name(cp.name)[0]})
         run.session.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
         options.append(option_for(cp, n))
     if not options:
         return _answer(run, "show_all")
-    search = operation in ("", "find_counterparty")
-    query = QUERY_RE.search(error.what)
     return _ask(
-        run, asked, topic="counterparty", question="choose_payee", options=options, operation=operation or "find_counterparty",
-        args={"query": query.group(1) if query else asked[:100]} if search else None,
+        run, asked, topic="counterparty", question="choose_payee", options=options, operation=operation, args=args,
+        more=offset + ROWS if len(book) > offset + ROWS else None,
     )  # fmt: skip
 
 
-async def _documents(run: Any, asked: str, operation: str) -> bool:
+async def _documents(run: Any, asked: str, operation: str, offset: int = 0) -> bool:
     cancels = operation == "cancel_document"
-    docs = [d for d in await run.gw.list_documents() if not cancels or d.status in EDITABLE_STATUSES]
+    try:
+        docs = [d for d in await run.gw.list_documents() if not cancels or d.status in EDITABLE_STATUSES]
+    except BankError:
+        return _answer(run, "no_documents")
     docs.sort(key=lambda d: d.created_at, reverse=True)
     options = []
-    for n, doc in enumerate(docs[:ROWS], start=1):
+    for n, doc in enumerate(docs[offset : offset + ROWS], start=1):
         payee = clean_party_name(doc.payee.name)[0] if doc.payee is not None else ""
         if doc.payee is not None:
             run.session.labeler.register_counterparty(doc.payee.name, doc.payee.unp, doc.payee.iban)
@@ -276,7 +344,10 @@ async def _documents(run: Any, asked: str, operation: str) -> bool:
     if not options:
         return _answer(run, "no_documents")
     name = "cancel_document" if cancels else "get_document_status"
-    return _ask(run, asked, topic="reference", question=f"choose_{'cancel' if cancels else 'document'}", options=options, operation=name, args={})
+    return _ask(
+        run, asked, topic="reference", question=f"choose_{'cancel' if cancels else 'document'}", options=options, operation=name, args={},
+        more=offset + ROWS if len(docs) > offset + ROWS else None,
+    )  # fmt: skip
 
 
 async def _other_account(run: Any, turns: list[TurnRecord], at: int) -> bool:

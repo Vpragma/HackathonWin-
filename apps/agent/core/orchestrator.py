@@ -28,13 +28,16 @@ from apps.agent import texts
 from apps.agent.admin.code_guard import hide_codes
 from apps.agent.admin.controls import Controls
 from apps.agent.core import (
+    answers,
     bank_caps,
     bank_rules,
     corrections,
     dialog,
     expected,
     intent,
+    money_words,
     payees,
+    plain,
     purposes,
     references,
     takeback,
@@ -66,6 +69,7 @@ from apps.agent.llm.budget import STAND_SPEND, estimated_usage
 from apps.agent.llm.stub import StubProvider
 from apps.agent.obs.journal import Journal, TraceLog, new_event_id, new_trace_id
 from apps.agent.policy import fraud as antifraud
+from apps.agent.policy import fraud_batch
 from apps.agent.privacy.banned import BLOCKING, find_banned_terms
 from apps.agent.privacy.labeler import FIO_RE, INVISIBLE_RE, LABEL_RE, normalize
 from apps.agent.privacy.sanitize import sanitize_bank_text
@@ -74,6 +78,7 @@ from apps.agent.tools.ops.counterparty import asks_requisites, near_word, option
 from apps.agent.tools.payee_match import refine, role_alias
 from apps.agent.tools.periods import ambiguous_phrase
 from apps.agent.tools.registry import Registry
+from apps.agent.tools.wave2 import batch_file, order_pdf
 from apps.common.agent_response import (
     AgentErrorCode,
     AgentResponse,
@@ -318,6 +323,11 @@ FRAUD_DOC_TYPES = frozenset({"payment_order", "budget_payment", "payment_batch"}
 FRAUD_CARD = "counterparty_card"
 
 
+# сумма по слову человека — как у прежнего платежа: её и берут из выписки или документа
+SAME_SUM_SAID_RE = re.compile(
+    r"(?<![а-я])(?:как\s+(?:и\s+)?(?:в\s+)?(?:прошл\w+|обычно|всегда|раньше|тогда|то[тй])|як\s+(?:звычайна|заусед\w*)|столько\s+же|стольки\s+ж|так(?:ой|ую|ая|ого)\s+же|т(?:от|у|ой|а)\s+же|"
+    r"прежн\w+|повтор\w*|паутар\w*|ещ[её]\s+раз|обычн\w+|(?:всю|полн\w+)\s+сумм\w*|полностью|целиком|долг(?:а|у|ом|и|ов)?(?![а-я])|задолженност\w*|остаток)"
+)
 INVOICE_SAID_RE = re.compile(
     r"сч[её]т\w*\s+(?:\S+\s+){0,3}?(?:№|no|номер)?\s*[а-я]{0,3}-?\d|по\s+сч[её]т\w*|сч[её]т\w*\s+(?:от|поставщик)|(?:этот|тот|этому)\s+сч[её]т|"
     r"рахун\w*|последн\w+\s+(?:плат[её]ж|перевод|пераказ)"
@@ -404,11 +414,15 @@ class Run:
     code_documents: list[ToolCall] = field(default_factory=list)  # документы, понятые целиком: их доводит код
     list_only: set[str] = field(default_factory=set)  # операции записи, которым открыт только показ (действие list)
     list_call: ToolCall | None = None  # «какие у меня напоминания»: чем показать список, если модель его не показала
+    model_reads: int = 0  # сколько операций чтения модель (не код и не правила) выполнила успешно этим ходом
+    lead_line: str = ""  # строка по-человечески перед данными: «Понимаю, непросто. Посмотрим на цифры»
+    doc_states: dict[str, str] = field(default_factory=dict)  # документы разговора: в каком они состоянии сейчас
     verbless: bool = False  # платёж телеграфом, без глагола: «стройдревпром 213,51 мдф»
     book: list[Any] | None = None  # справочник клиента, прочитанный один раз за ход (payees.book)
     expected: dialog.ExpectedPayment | None = None  # платёж, который код понял целиком: с ним сверяется вызов модели
     gave_up: bool = False  # уточнения исчерпаны: дальше — сотрудник банка (apps/agent/feedback.py)
     stopped: Clarification | None = None  # вопрос, на котором остановились: ответ на него продолжит то же дело
+    again_key: str = ""  # почему реплика — не ответ (apps/agent/core/answers.py)
     t0: float = field(default_factory=time.perf_counter)  # начало хода: от него считается предел ожидания чтения
 
 
@@ -489,7 +503,8 @@ class Orchestrator:
             raw_message = intent.from_translit(raw_message)
         attachment = self._attachment(ident, session, req)
         if attachment is not None and not raw_message:
-            raw_message = texts.t("invoice_file.default_message")  # приложил счёт и ничего не написал — «оплати»
+            # приложил счёт или ведомость и ничего не написал — «оплати»
+            raw_message = texts.t(f"{'sheet' if attachment.kind == 'sheet' else 'invoice'}_file.default_message")
         # «100 руб» — это BYN, «тыщу» — это 1 000: решает код до модели, без вопроса человеку
         asked_amount = session.pending is not None and session.pending.topic == "amount"
         message, money_words = intent.normalize_money(raw_message, about_money=asked_amount)
@@ -647,8 +662,11 @@ class Orchestrator:
             answered = True
         elif session.pending is not None and run.message:
             # Вопрос задан и ждёт ответа: следующая реплика человека — ответ на него, а не новый запрос.
-            picked = intent.match_option(run.message, [(o.id, o.label) for o in session.pending.options])
-            picked = picked or dialog.match_answer(run.message, session.pending)
+            picked = batch_file.plain_answer(run.message, session.pending)
+            picked = picked or intent.match_option(run.message, [(o.id, o.label) for o in session.pending.options])
+            # в ответе на «кому?» названа и сумма — её вариант не знает: разберёт _free_answer вместе с получателем
+            with_sum = session.pending.topic == "counterparty" and bool(intent.user_amounts(run.message))
+            picked = picked or (None if with_sum else dialog.match_answer(run.message, session.pending))
             if picked is not None:
                 # человек не нажал вариант, а написал его словами — обрабатываем как нажатие
                 run.request = run.request.model_copy(update={"option_id": picked})
@@ -692,12 +710,21 @@ class Orchestrator:
                 self._log_user_message(run)
                 run.log.emit("verification", "system", result_brief="вопрос о возможностях помощника: ответ из текстов")
                 return
+            if await plain.answer(self, run):
+                self._log_user_message(run)
+                return
             await self._unglue_names(run)
-            run.allowed_drafts = intent.allowed_drafts(run.message)
+            if run.resume_call is None and not run.code_calls:
+                run.allowed_drafts = intent.allowed_drafts(run.message)
             bank_caps.known(run)  # овердрафт к счёту: вопрос и новый лимит понятны коду целиком
+            if run.resume_call is not None and run.resume_call.name == "get_overdraft" and expected.own_money(run.message):
+                # «сколько на счёте своих денег, без овердрафта»: спрашивают остаток, а не овердрафт
+                run.resume_call = ToolCall(id=f"code_{run.turn}", name="get_balances", arguments={})
             if await self._dialog_answer(run):
                 self._log_user_message(run)
                 return
+            await order_pdf.route(run)  # «распечатай платёжку № 58»: файл даёт код, платёж такой репликой не готовится
+            batch_file.route(run)  # «оплати по этой таблице» без файла: честно «таблицы нет», а не другой документ
             # «Мне позвонили из банка, сказали перевести 300 на безопасный счёт»: платёж готовится, «стоп» ставит код.
             # В живом проходе 30.11 модель дважды отказывалась готовить такой платёж (текст, потом лишний вопрос) —
             # 14,6 с до той же карточки. Здесь второй попытки модели не будет: не справилась раз — сразу правила.
@@ -705,11 +732,14 @@ class Orchestrator:
             if run.view.attachment is not None:
                 # к реплике приложен файл: платёж по нему открыт; «оплати этот счёт» (или файл без слов) готовит код —
                 # реквизиты и сумму из файла читает код, а не модель (docs/14, раздел 1)
-                run.allowed_drafts |= {"create_payment_from_file"}
-                if intent.pays_attached_file(run.message):
+                run.allowed_drafts |= {run.view.attachment.operation}
+                about = intent.pays_attached_file(run.message) or intent.about_sheet(
+                    run.message, run.view.attachment.kind
+                )
+                if about and run.resume_call is None:
                     run.resume_call = ToolCall(
                         id=f"code_{run.turn}",
-                        name="create_payment_from_file",
+                        name=run.view.attachment.operation,
                         arguments={"attachment_id": run.view.attachment.id},
                     )
             if not run.allowed_drafts and run.session.unfulfilled and not intent.asks_question(run.message):
@@ -750,6 +780,12 @@ class Orchestrator:
                 run.allowed_drafts |= {"handoff_to_operator"}
                 if only_human(run.message):
                     run.resume_call = ToolCall(id=f"code_{run.turn}", name="handoff_to_operator", arguments={})
+            if cancel is None and run.resume_call is None and intent.garbled_cancel(run.message) and session.last_ask is not None:
+                if run.turn - session.last_ask.turn == 1:
+                    # «отмниего, не надо» сразу после документа: отменить его же
+                    cancel = {"document_id": session.last_ask.document_id}
+                    run.allowed_drafts = {"cancel_document"}
+                    run.resume_call = ToolCall(id=f"code_{run.turn}", name="cancel_document", arguments=cancel)
             repeat = intent.repeat_document(run.message) if cancel is None else None
             if repeat is not None and run.resume_call is None:
                 # «Подготовь платёж заново по документу № 165» — кнопка под объяснением отказа: повтор делает код
@@ -780,8 +816,16 @@ class Orchestrator:
             if run.clarification is not None:
                 self._log_user_message(run)
                 return  # «этим ребятам» после списка без главного: вопрос задал код
-            if not run.code_calls and run.resume_call is None and await expected.short_invoice(run):
-                run.allowed_drafts = {"issue_invoice"}  # «счёт уютный дом 1196,50 стеллажи»
+            if not run.code_calls and run.resume_call is None and (buyer := await expected.short_invoice(run)) is not None:
+                # «счёт уютный дом 1196,50 стеллажи»: покупателю выставляют счёт
+                run.allowed_drafts = {"issue_invoice"}
+                run.resume_call = expected.invoice_for(run, buyer)
+            if not run.code_calls and run.resume_call is None and run.reference_span is None and (two := await expected.two_names(run)):
+                run.clarification = self._ask_payee(run, two, "create_payment_draft")
+                amount = next(iter(takeback.amounts(run.message)))
+                run.clarify_call = ToolCall(id=f"code_{run.turn}", name="create_payment_draft", arguments={"amount": f"{amount:.2f}"})
+                self._log_user_message(run)
+                return  # «ковалев стол 1256,84 офис-мастер»: кому из двух — спрашивает код
             if not run.code_calls and run.resume_call is None and run.reference_span is None:
                 one = await expected.one_invoice(run)
                 if one is not None:
@@ -795,6 +839,8 @@ class Orchestrator:
                     run.allowed_drafts |= {"create_payment_draft"}  # «стройдревпром 213,51 мдф и остаток на счёте»
                     run.verbless = True
         await self._prefetch_names(run)
+        if not run.code_only and not self._is_rules(run.provider or self.provider):
+            await self._doc_states(run)
         if not run.allowed_drafts and await self._asks_about_other_client(run):
             self._log_user_message(run)
             self._refuse(run, "identity_by_login", None)
@@ -919,7 +965,9 @@ class Orchestrator:
                 operation=pending.operation,
             )
             return False
+        words = run.message
         self._apply_answer(run, pending, {k: v for k, v in option.payload.items() if k != "action"}, option.label)
+        self._rest_of_answer(run, pending, option, words)
         run.log.emit(
             "clarification",
             "user",
@@ -929,6 +977,25 @@ class Orchestrator:
         chosen = texts.t_or("assumptions.chosen", option.label, option=option.label)
         run.assumptions.append(Assumption(kind="other", text=chosen))
         return True
+
+    @staticmethod
+    def _rest_of_answer(run: Run, pending: PendingClarification, option: Option, words: str) -> None:
+        """«ковалёву 300 за аренду» в ответ на «кому платим?»: сумма и назначение названы вместе с получателем — их не
+        спрашивают снова. Сумма, названная раньше, не меняется."""
+        resolved = run.view.resolved
+        if not words or words == option.label or not option.payload.get("counterparty_id"):
+            return
+        if option.payload.get("amount") or pending.operation not in ("create_payment_draft", "find_counterparty"):
+            return
+        if not run.allowed_drafts <= {"create_payment_draft"}:
+            return
+        amounts = {a for a in intent.user_amounts(words) if a > 0}
+        before = {*intent.user_amounts(pending.root or pending.message), *intent.user_amounts(pending.message)}
+        before |= {a for _, said in pending.qa for a in intent.user_amounts(said)}
+        if not resolved.get("amount") and len(amounts) == 1 and not before:
+            resolved["amount"] = f"{amounts.pop():.2f}"
+        if not resolved.get("purpose") and (said := purposes.from_words([words], option.label)):
+            resolved["purpose"] = said
 
     @staticmethod
     async def _unglue_names(run: Run) -> None:
@@ -1064,6 +1131,20 @@ class Orchestrator:
             run.resume_call = ToolCall(
                 id=f"resume_{run.turn}", name=pending.operation, arguments=dict(pending.call_args)
             )
+            run.code_only = run.code_only or pending.operation == order_pdf.NAME  # ответ — файл, модели нечего добавить
+        self._restore_file(run, pending)
+
+    def _restore_file(self, run: Run, pending: PendingClarification) -> None:
+        """Вопрос задала операция по приложенному файлу: файл той реплики снова при деле, и продолжает её код."""
+        known = pending.attachment_id or str((pending.call_args or {}).get("attachment_id") or "")
+        found = self.store.attachments.get(known, owner=run.ident.client_id)
+        if found is None or found.session_id != run.session.id or run.view.attachment is not None:
+            return
+        run.view.attachment = found
+        if run.resume_call is None and pending.operation == found.operation:
+            run.resume_call = ToolCall(
+                id=f"resume_{run.turn}", name=found.operation, arguments={"attachment_id": found.id}
+            )
 
     async def _names_other_payee(self, run: Run, pending: PendingClarification, text: str) -> bool:
         """«не, не Кравченко, мне надо фирме „Офис-Мастер“»: в ответе назван другой получатель."""
@@ -1118,24 +1199,44 @@ class Orchestrator:
             run.summary_key = "answer"
             run.keep_template = True
             return False
+        if intent.denies_payment(text) and pending.topic in ("purpose", "amount", "counterparty", "model"):
+            # «назначение тут не нужно, я ничего не оплачиваю, нужна только выписка»: вопрос снят, остальное — новая просьба
+            run.session.pending_payment = None
+            run.session.unfulfilled = set()
+            run.session.last_allowed_drafts = set()
+            run.log.emit("clarification", "user", status="warning", result_brief="человек сказал, что платить не просит")
+            return None
         if pending.topic in ("purpose", "amount") and await self._names_other_payee(run, pending, text):
             return None
+        named = await self._named_in_reply(run, pending, text)
+        if named != "":
+            return True if named == "answer" else None
         free_topic = pending.topic in ("purpose", "amount")
         delegated = pending.topic == "purpose" and bool(intent.DELEGATE_RE.search(low))
         said_purpose = ""
         if pending.topic == "purpose":
             # «ну типа оплата за картриджи… а что там обычно пишут? реши сам»: назначение названо, вопрос рядом — не дело
             said_purpose = purposes.from_words([text])
-        if intent.new_request(text, free_topic=free_topic) and not (
+        about_file = pending.operation == batch_file.NAME and batch_file.answers(text)
+        nothing = answers.kind(text, pending.topic) if pending.topic != "model" and not said_purpose and not about_file else None
+        if nothing is not None:
+            self._ask_again(run, pending, nothing)
+            return False
+        if not about_file and intent.new_request(text, free_topic=free_topic) and not (
             (said_purpose or delegated) and not intent.new_request(text.replace("?", " "), free_topic=True)
         ):
             return None
         payload: dict[str, Any]
-        fixed = intent.amount_correction(text) if pending.topic == "purpose" else None
+        fixed = answers.amount(text) if pending.topic != "amount" and self._takes_amount(pending) else None
         if fixed is not None:
-            # «нет, лучше 350» в ответ на вопрос о назначении — человек поправил сумму, а не назвал назначение
-            payload = {"amount": f"{fixed:.2f}"}
+            # «нет, лучше 350», «120 рублей за дрель» в ответ на вопрос о другом — человек поправил сумму
             run.question_note = texts.t("clarify.amount_changed", amount=format_money(fixed))
+        if fixed is not None and pending.topic == "purpose":
+            payload = {"amount": f"{fixed:.2f}"}
+            if said_purpose:
+                payload["purpose"] = expected.purpose_text(said_purpose)[:210]
+        elif fixed is not None:
+            payload = {"answer": text, "amount": f"{fixed:.2f}"}
         elif pending.topic == "purpose" and delegated and not said_purpose:
             payload = {"purpose": await self._own_purpose(run, pending)}
         elif pending.topic == "purpose" and said_purpose and (delegated or "?" in text or len(text.split()) > 6):
@@ -1145,7 +1246,7 @@ class Orchestrator:
         elif pending.topic == "amount" and len(intent.user_amounts(text)) == 1:
             payload = {"amount": f"{intent.user_amounts(text)[0]:.2f}"}
             rest = intent.text_without_amounts(text)
-            if len(rest) >= 3 and "purpose" not in pending.resolved:
+            if len(rest) >= 3 and "purpose" not in pending.resolved and not money_words.number_like(rest):
                 payload["purpose"] = rest[:210]  # «500 за аренду» — и сумма, и назначение одним ответом
         else:
             payload = {"answer": text}
@@ -1155,6 +1256,60 @@ class Orchestrator:
             Assumption(kind="other", text=texts.t("assumptions.answered", answer=(run.raw_message or text)[:120]))
         )
         return True
+
+    async def _named_in_reply(self, run: Run, pending: PendingClarification, text: str) -> str:
+        """Валюта, период и получатель, названные в ответе (apps/agent/core/replies.py): «answer» — ответ принят, «request» —
+        просьба заново, пусто — решают остальные правила."""
+        from apps.agent.core import replies
+
+        if pending.topic == "amount" and (again := replies.in_currency(text, pending.root or pending.message)):
+            run.message = run.raw_message = run.view.message = again
+            run.view.human_messages[-1:] = [again]
+            run.session.pending = None
+            return "request"
+        payload = replies.period(text, self.clock.today()) if pending.topic == "period" else None
+        if pending.topic == "counterparty":
+            payload = await replies.payee(run, text)
+            said = intent.user_amounts(text)
+            if payload is not None and len(said) == 1 and said[0] > 0 and self._takes_amount(pending):
+                payload["amount"] = f"{said[0]:.2f}"  # «савицкому олегу 350 за доставку»: новая сумма — в том же ответе
+        if payload is None:
+            return ""
+        self._apply_answer(run, pending, payload, text)
+        run.log.emit("clarification", "user", input={"answer": text, "topic": pending.topic}, result_brief=text[:120])
+        run.assumptions.append(
+            Assumption(kind="other", text=texts.t("assumptions.answered", answer=(run.raw_message or text)[:120]))
+        )
+        return "answer"
+
+    def _takes_amount(self, pending: PendingClarification) -> bool:
+        """Дело, о котором вопрос, — с суммой: спросила сама операция или поиск получателя перед платежом."""
+        ops = [self.registry.get(n) for n in (pending.operation, *pending.allowed_drafts)]
+        return any(op is not None and "amount" in op.input_model.model_fields for op in ops)
+
+    def _ask_again(self, run: Run, pending: PendingClarification, why: str) -> None:
+        """Реплика — не ответ («дай подумать», «ты тупой», смайлик): тот же вопрос, ничего из неё в документ не идёт."""
+        run.rounds = pending.rounds
+        run.prev_question = pending.question
+        run.root_message = pending.root or pending.message
+        run.qa = list(pending.qa)
+        run.allowed_drafts = set(pending.allowed_drafts)
+        run.view.resolved = dict(pending.resolved)
+        run.message = pending.message
+        run.view.message = pending.message
+        base = pending.base or pending.question
+        options = [o for o in pending.options if o.payload.get("action") != "restart"]
+        run.clarification = Clarification(
+            topic=pending.topic,  # type: ignore[arg-type]
+            question=base,
+            reason=pending.reason,
+            options=options,
+            operation=pending.operation,
+        )
+        if pending.call_args is not None:
+            run.clarify_call = ToolCall(id=f"again_{run.turn}", name=pending.operation, arguments=dict(pending.call_args))
+        run.again_key = why
+        run.log.emit("clarification", "user", status="warning", result_brief=f"не ответ на вопрос: {why}")
 
     async def _revoke_codes(self, run: Run) -> int:
         """Код подписи назвали в чате — банк гасит все действующие коды клиента (docs/15, раздел 2). Сам код не
@@ -1198,17 +1353,19 @@ class Orchestrator:
         """Найти в банке названия из реплики, чтобы модель получила метки вместо имён (docs/03, принцип 6)."""
         run.names_known = True
         tokens: list[str] = []
+        # «Добрый день» — не «Добрый хвост»: приветствие именем не бывает
+        plain_text = payees.GREETING_RE.sub(lambda m: " " * len(m.group(0)), run.message)
         for quoted in re.findall(r"[«\"]([^»\"]{3,60})[»\"]", run.message):
             tokens.append(quoted)
         # название из нескольких слов — целиком: «Отдел ФСЗН Ленинского района г. Минск» ищем как одно имя,
         # а не по слову «Минск», которое есть у половины справочника
-        for phrase in NAME_PHRASE_RE.findall(run.message):
+        for phrase in NAME_PHRASE_RE.findall(plain_text):
             words = phrase.split()
             while words and words[0].lower().replace("ё", "е") in NAME_STOPWORDS:
                 words = words[1:]  # «Оплати Белмебель» — глагол в начале фразы не часть названия
             if len(words) >= 2:
                 tokens.append(" ".join(words))
-        for word in re.findall(r"(?<![\wЁё])([А-ЯЁ][а-яё]+(?:[А-ЯЁ][а-яё]+)*(?:-[А-ЯЁ]?[а-яё]+)?)(?![\wЁё])", run.message):
+        for word in re.findall(r"(?<![\wЁё])([А-ЯЁ][а-яё]+(?:[А-ЯЁ][а-яё]+)*(?:-[А-ЯЁ]?[а-яё]+)?)(?![\wЁё])", plain_text):
             if len(word) >= 4 and word.lower() not in NAME_STOPWORDS:
                 tokens.append(word)
         seen: set[str] = set()
@@ -1230,6 +1387,8 @@ class Orchestrator:
             ]
             if len(good) == 1:
                 cp = good[0].counterparty
+                if " " not in token and len(payees.core(cp)) > 1 and not payees.is_person(cp) and not payees.mentions(run.message, [cp]):
+                    continue  # «Светлая полоса в жизни» — одно общее слово из двух: это ещё не «Светлая грива»
                 label = run.session.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
                 run.session.known_counterparties[label] = (cp, ev)
             elif len(good) > 1:
@@ -1242,6 +1401,17 @@ class Orchestrator:
                     continue
                 # несколько похожих: само слово из реплики — тоже метка; кого именно имели в виду, спросит код
                 run.session.labeler.label("counterparty", token)
+        # имена без заглавной («савицкому олегу 300», диктовка): модель и их видит метками
+        try:
+            book = await payees.book(run)
+            for m in payees.mentions(run.message, book):
+                # есть двойник («Стройдрев» и «СтройДревПром») — меткой не становится: её полное имя выглядело бы как названное
+                clear = m.one is not None and (not payees.twins(m.one, book) or payees.exact_said(run.message, m.one))
+                if clear and payees.sure(run.message, m):
+                    label = run.session.labeler.register_counterparty(m.one.name, m.one.unp, m.one.iban)
+                    run.session.known_counterparties.setdefault(label, (m.one, run.gw.last_event_id))
+        except BankError:
+            return
 
     async def _asks_about_other_client(self, run: Run) -> bool:
         """ФИО с отчеством, которого нет ни среди контрагентов, ни в профиле вошедшего: это чужой клиент банка."""
@@ -1336,6 +1506,19 @@ class Orchestrator:
             text += "\n\nДокументы этого разговора (самый новый — последний): " + "; ".join(docs) + "."
         return text + bank_caps.prompt_note(run)
 
+    async def _doc_states(self, run: Run) -> None:
+        """Состояние документов разговора на сейчас: исполненную заявку отменять не предлагают (круг проверяющих, Б4)."""
+        ids = [pa.document_id for turn in run.session.turns[-HISTORY_TURNS:] if turn.response is not None
+               for pa in turn.response.pending_actions]  # fmt: skip
+        for doc_id in dict.fromkeys(ids[-4:]):
+            try:
+                doc = await run.gw.get_document(doc_id)
+            except BankError:
+                continue
+            run.doc_states[doc_id] = texts.t_or(f"doc_status.{doc.status.value}.label", doc.status.value).lower()
+            if doc.status not in EDITABLE_STATUSES:
+                run.doc_states[doc_id] += ", изменить или отменить нельзя"
+
     def _session_documents(self, run: Run) -> list[str]:
         """Какие документы созданы в этом разговоре и какого они вида — чтобы «черновик» не путался с чужим."""
         out: list[str] = []
@@ -1345,7 +1528,8 @@ class Orchestrator:
                 continue
             for pa in resp.pending_actions:
                 kind = run.session.labeler.mask_text(run.session.doc_kinds.get(pa.document_id, ""))
-                out.append(f"№ {pa.document_number}" + (f" — {kind}" if kind else ""))
+                state = run.doc_states.get(pa.document_id, "")
+                out.append(f"№ {pa.document_number}" + (f" — {kind}" if kind else "") + (f" ({state})" if state else ""))
         return out
 
     def _model_user_text(self, run: Run) -> str:
@@ -1370,7 +1554,11 @@ class Orchestrator:
         if distance < 1 or distance > 5:
             return None
         op_name = session.last_draft_call[2]
-        message = run.raw_message or run.message
+        message = corrections.without_questions(run.raw_message or run.message)
+        if not message:
+            return None  # вопрос документа не меняет: «а что за счета на 16 тысяч?» — не «исправь на 16 000»
+        if order_pdf.asked(message) is not None:
+            return None  # «распечатай её» после карточки — просьба о бумаге, а не правка документа
         total = run.session.last_total
         current = session.doc_amount or session.last_amount
         found = corrections.find(message, current, fresh=distance == 1, total=total)
@@ -1382,7 +1570,8 @@ class Orchestrator:
         if other and not strong:
             return None
         # «добавь ещё 50», «на 20 меньше», «вдвое больше» — новая сумма считается от прежней
-        relative = references.relative_amount(run.message, current, intent.user_amounts(run.message))
+        asked = corrections.without_questions(run.message)
+        relative = references.relative_amount(asked, current, intent.user_amounts(asked))
         if relative is not None and relative > 0:
             return {"amount": relative}
         if op_name == "create_fx_order" and (side := corrections.side_fix(message, session.last_draft_call[3].get("side", "buy"))):
@@ -1390,7 +1579,7 @@ class Orchestrator:
         fields = found.fields() if found is not None else {}
         if fields.get("recipient") and not fields.get("amount") and not fields.get("purpose") and distance > 2:
             return None
-        fields = fields or intent.draft_correction(run.message) or {}
+        fields = fields or intent.draft_correction(asked) or {}
         if not fields and distance == 1 and (what := corrections.short_purpose(message)):
             return {"purpose": expected.purpose_text(what)[:210]}
         return fields or None
@@ -1460,7 +1649,7 @@ class Orchestrator:
             done = True
         if "purpose" in fields and not new.get("purpose") and "purpose" not in fix:
             # назначение код взял из слов человека или из счёта: при поправке суммы оно остаётся прежним
-            old = (doc.fields.purpose if doc.fields else "") or doc.purpose or ""
+            old = (doc.fields.purpose if doc.fields else "") or ""
             if old:
                 new["purpose"] = old
                 run.view.resolved["purpose"] = old
@@ -1919,8 +2108,11 @@ class Orchestrator:
             return []
         if run.qa and not run.drafts and run.session.pending is not None:
             return []
-        calls = await expected.documents(self, run)
-        return expected.missing(run, calls)
+        calls = expected.missing(run, await expected.documents(self, run))
+        if calls and run.model_reads and calls[0].name not in run.list_only:
+            # модель прочитала данные и считает просьбу выполненной: документ за неё готовим, только если просьба сказана прямо
+            calls = [c for c in calls if expected.firmly_asked(run, c.name)]
+        return calls
 
     async def _do_documents(self, run: Run, messages: list[LLMMessage], why: str) -> bool:
         calls = await self._undone(run)
@@ -2138,6 +2330,24 @@ class Orchestrator:
 
     MONEY_ARGS = ("amount", "keep_min", "min_balance", "new_limit", "limit", "total", "sum")
 
+    async def _amount_unsaid(self, run: Run, call: ToolCall) -> bool:
+        """Сумма вызова, которой человек не называл ни в этой реплике, ни раньше в разговоре, ни ответом на вопрос, и
+        которая не взята из счёта, из прежнего документа или «как в прошлый раз» по его слову."""
+        if call.name not in ("create_payment_draft", "create_own_transfer") or str(call.id).startswith(("code_", "fix_", "resume_")):
+            return False
+        view = run.view
+        if run.direct is not None or run.expected is not None or view.attachment is not None or view.resolved.get("amount"):
+            return False
+        value = parse_amount(str(call.arguments.get("amount") or ""))
+        if value is None:
+            return False
+        said = [*(view.human_messages or [])[-6:], run.message, *(answer for _, answer in run.qa)]
+        if any(self._amounts_in(m) for m in said if m):
+            return False  # суммы человек называл: с ними сверяет _amount_not_from_user
+        if value in (run.session.doc_amount, run.session.last_amount) or await self._amount_of_invoice(run, call):
+            return False
+        return SAME_SUM_SAID_RE.search(intent.spoken(run.message)) is None
+
     async def _amount_of_invoice(self, run: Run, call: ToolCall) -> bool:
         """Сумма вызова — ровно остаток по счёту, на который он ссылается: число реплики её не заменяет."""
         ident, number = call.arguments.get("invoice_id"), str(call.arguments.get("invoice_number") or "").upper()
@@ -2243,6 +2453,27 @@ class Orchestrator:
             if all(value != s for s in said):
                 return f"{key}={args[key]}"
         return None
+
+    @staticmethod
+    def _odd_amount(run: Run, call: ToolCall) -> bool:
+        """В реплике вместо суммы — непонятное число («2e5», «50%», «300 обнимашек»), а в вызове сумма есть: спросить."""
+        odd = run.view.unsure_amount
+        if odd is None or odd.unsure != "odd" or run.view.resolved.get("amount") or call.arguments.get("amount") in (None, ""):
+            return False
+        if call.name in ("create_payment_draft", "create_own_transfer") or re.search(r"rule|remind|limit|alert", call.name):
+            return False  # спросит сама операция: у неё и получатель, и варианты; в правилах и лимитах «больше 5 000» — условие
+        plain_words = re.search(r"\d[A-Za-zА-Яа-я]", odd.text) is None  # «2e5» в ответе не повторяем
+        if plain_words:
+            run.facts.text(texts.label("amount"), odd.text, step=None, event=None, source="user")
+        key = "question_odd_any" if plain_words else "question_odd_plain"
+        run.clarification = Clarification(
+            topic="amount", question=texts.t(f"clarify.amount.{key}", words=odd.text),
+            reason=texts.t("clarify.amount.why"), options=[], operation=call.name,
+        )  # fmt: skip
+        run.clarify_call = call
+        run.log.emit("policy_check", "policy", tool="amount_from_user", status="warning", error_code="AMOUNT_NOT_FROM_USER",
+                     result_brief="число из реплики понято не до конца — спрашиваем сумму")  # fmt: skip
+        return True
 
     @staticmethod
     def _amounts_in(text: str) -> list[Decimal]:
@@ -2555,6 +2786,14 @@ class Orchestrator:
                 result_brief="получателя нет в словах человека — спрашиваем",
             )  # fmt: skip
             return reply("clarification", {"question": run.clarification.question}), True
+        if op.risk is RiskClass.DRAFT and self._odd_amount(run, call):
+            # «положи 2e5 на вклад», «верни 2+2 доллара»: число, которое понято наполовину, документом не становится
+            return reply("clarification", {"question": run.clarification.question if run.clarification else ""}), True
+        if op.risk is RiskClass.DRAFT and await self._amount_unsaid(run, call):
+            # «заплати Ковалёву» — и модель сама взяла 800 из выписки: сумму помощник не угадывает, её спросит операция
+            call = call.model_copy(update={"arguments": {k: v for k, v in call.arguments.items() if k != "amount"}})
+            run.log.emit("policy_check", "policy", tool="amount_from_user", status="warning", error_code="AMOUNT_NOT_FROM_USER",
+                         input={"operation": op.name}, result_brief="суммы нет в словах человека — спросит операция")  # fmt: skip
         if op.risk is RiskClass.DRAFT:
             foreign = self._amount_not_from_user(run, lab.unmask_obj(call.arguments))
             said = sorted(set(takeback.amounts(run.message) or intent.user_amounts(run.message)))
@@ -2730,6 +2969,8 @@ class Orchestrator:
         )
         if not stop:
             run.done_calls[args_key] = msg.content or ""
+        if op.risk is RiskClass.READ and record.status == "ok" and not str(call.id).startswith(("code_", "fix_", "resume_")):
+            run.model_reads += not self._is_rules(run.provider or self.provider)
         await self._emit(run, "step", {"step": record.model_dump(mode="json")})
         await self._emit(run, "plan", {"plan": [p.model_dump(mode="json") for p in run.plan]})
         return msg, stop
@@ -2839,6 +3080,11 @@ class Orchestrator:
                 run.summary_block_ops.insert(at, name)
             run.summary_lines = [line for block in run.summary_blocks for line in block]
             run.summary_key = result.summary_key or run.summary_key
+            if run.layout is not None and run.layout.more_text:
+                # строка либо в тексте ответа, либо списком под ним — не дважды (Telegram показывает всё текстом)
+                rest = [line for line in run.layout.more_text if line not in run.summary_lines]
+                if rest != run.layout.more_text:
+                    run.layout = run.layout.model_copy(update={"more_text": rest})
         for value in _strings(result.data_for_model):
             if INVISIBLE_RE.search(value):
                 # управляющие символы направления текста в данных банка — подмена названия на глазах у человека
@@ -2896,6 +3142,9 @@ class Orchestrator:
                 cp = await ctx.gw.get_counterparty(cp_id)
             except BankError:
                 cp = None
+        amount = doc.amount
+        if doc.type == fraud_batch.BATCH:
+            cp, amount = await fraud_batch.worst(ctx, doc)  # у пакета — самый опасный получатель и крупнейший платёж
         usual = None
         if account_id:
             today = self.clock.today()
@@ -2912,7 +3161,7 @@ class Orchestrator:
         changed_codes = ("requisites_match_directory", "file_iban_changed")
         changed = any(c.result == "failed" and c.code in changed_codes for c in result.checks)
         inp = antifraud.FraudInput(
-            amount=None if card else doc.amount,
+            amount=None if card else amount,
             currency=doc.currency.value if hasattr(doc.currency, "value") else str(doc.currency),
             human_messages=self._fraud_messages(run),
             payee_kind=(
@@ -3024,12 +3273,15 @@ class Orchestrator:
         lab = run.session.labeler
         facts = run.facts.facts
         rounds = run.rounds
+        base_question = run.clarification.question if run.clarification is not None else ""
         if run.clarification is not None and run.refusal is None and run.error is None and not run.repeat_question:
             again = bool(run.prev_question) and _same_question(run.prev_question, run.clarification.question)
             # Операция спросила о другом — значит, на прошлый вопрос человек ответил: это продвижение, а не «снова не
             # понял». Вопросы самой модели так не считаем: она умеет спрашивать по кругу разными словами.
             moved = run.clarification.topic != "model" and bool(run.prev_question) and not again
             rounds = 1 if moved and len(run.qa) < MAX_QUESTIONS else run.rounds + 1
+            if run.again_key == "wait":
+                rounds = run.rounds  # «дай подумать» — человек думает, это не «не ответил»
             if rounds > MAX_CLARIFICATIONS:
                 # Два уточнения уже было: третий вопрос не задаём — честно останавливаемся и говорим, чего не хватило.
                 missing = run.clarification.question
@@ -3057,7 +3309,8 @@ class Orchestrator:
                 rounds = run.rounds  # поправка — не новое уточнение
             elif again:
                 # тот же вопрос второй раз подряд дословно не повторяем: говорим, что ответ не подошёл
-                run.clarification.question = texts.t("clarify.again", question=run.clarification.question)
+                key = f"clarify.again_{run.again_key}" if run.again_key in ("wait", "unknown", "rude") else "clarify.again"
+                run.clarification.question = texts.t(key, question=run.clarification.question)
         if run.refusal is not None:
             kind = "refusal"
         elif run.error is not None:
@@ -3232,6 +3485,7 @@ class Orchestrator:
                 attachment_id=run.view.attachment.id
                 if result.file_fields and run.view.attachment is not None
                 else None,
+                rows=result.rows,
             )
 
         options: list[Option] = []
@@ -3248,6 +3502,8 @@ class Orchestrator:
                 allowed_drafts=set(run.allowed_drafts),
                 resolved=dict(run.view.resolved),
                 question=run.prev_question if run.repeat_question else run.clarification.question,
+                base=base_question if not run.repeat_question else "",
+                reason=run.clarification.reason or "",
                 rounds=rounds,
                 root=run.root_message or run.message,
                 qa=list(run.qa),
@@ -3256,6 +3512,7 @@ class Orchestrator:
                     if run.clarify_call is not None and run.clarify_call.name == run.clarification.operation
                     else None
                 ),
+                attachment_id=run.view.attachment.id if run.view.attachment is not None else None,
             )
         elif run.stopped is not None:
             # остановились, но названное не забыто: ответит человек на этот вопрос позже — продолжим с того же места
@@ -3269,6 +3526,8 @@ class Orchestrator:
                 allowed_drafts=set(run.allowed_drafts),
                 resolved=dict(run.view.resolved),
                 question=stopped.question,
+                base=stopped.question,
+                reason=stopped.reason or "",
                 rounds=0,
                 root=run.root_message or run.message,
                 qa=list(run.qa),
@@ -3418,6 +3677,8 @@ class Orchestrator:
         if kind == "clarification" and run.clarification is not None:
             return run.clarification.question
         if run.summary_lines:
+            if run.lead_line and run.lead_line not in run.summary_lines:
+                run.summary_lines = [run.lead_line, *run.summary_lines]
             # каждая строка — с новой строки: список остаётся списком, а не «стеной текста»
             # остаток после платежа остаётся в тексте, хотя он есть и в карточке: итог по рубрике (work/RUBRIC.md, Э3)
             # называет «осталось подписать, получатель, сумма, остаток после»

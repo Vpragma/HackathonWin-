@@ -68,13 +68,14 @@ ACQ_GROSS_MIN, ACQ_GROSS_MAX = 20200, 45400
 YAS, ZOR, PUS, KAZ, VEZ = "XYASBY2X", "XZORBY2X", "XPUSBY2X", "XKAZBY2X", "XUCBBY2X"
 
 
-def build(g: _Gen) -> None:
+def build(g: _Gen, *, only_main: bool = False) -> None:
     g.unp_next = {"main": 99600001, "second": 99610001, "other": 99620001}
     g.acc_next = 60_001  # счета получателей не совпадают со счетами из данных банка А
     _banks(g)
     _products(g)
     _main(g)
-    _second(g)
+    if not only_main:
+        _second(g)
 
 
 def _banks(g: _Gen) -> None:
