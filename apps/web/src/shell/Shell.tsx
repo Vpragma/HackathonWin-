@@ -280,9 +280,8 @@ export function Shell() {
                         <span className="p7-paperlink__leaf" aria-hidden="true" />
                         <span>
                           <b>{d.payee?.name ? <BankText value={splitLegal(d.payee.name).short} /> : docTitle(d)}</b>
-                          <small className="num">{`№\u00a0${d.number}`}</small>
+                          <small className="num">{[`№\u00a0${d.number}`, d.amount ? formatMoney(d.total_debit ?? d.amount, d.currency ?? "BYN") : ""].filter(Boolean).join(" · ")}</small>
                         </span>
-                        <span className="amount">{d.amount ? formatMoney(d.total_debit ?? d.amount) : ""}</span>
                       </Link>
                     </li>
                   ))}
