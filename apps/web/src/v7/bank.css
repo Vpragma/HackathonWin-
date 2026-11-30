@@ -828,6 +828,15 @@
   color: var(--p7-ink);
   font: 500 var(--p7-15) / 1.2 var(--font-sans);
 }
+/* операции выбранной статьи или месяца: отдельным листом под аналитикой */
+.app4 .page.an6 .ops { margin: 0; padding: 6px var(--p7-pad) 12px; border: 0; background: var(--p7-paper); box-shadow: var(--p7-shadow); color: var(--p7-text); }
+.app4 .page.an6 .ops__head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-height: 44px; }
+.app4 .page.an6 .ops__title { margin: 0; font: 600 var(--p7-17) / 1.3 var(--font-sans); }
+.app4 .page.an6 .ops__head > .button { min-height: 44px; margin-left: auto; padding: 0; background: none; color: var(--p7-ink); font: 500 var(--p7-15) / 1.2 var(--font-sans); }
+.app4 .page.an6 .ops__row { padding: 8px 0 9px; border-top: 1px solid var(--p7-rule); }
+.app4 .page.an6 .ops__name { font-size: var(--p7-17); font-weight: 500; line-height: 1.25; }
+.app4 .page.an6 :is(.ops__meta, .ops__count) { color: var(--p7-text2); font-size: var(--p7-13); line-height: 1.35; }
+.app4 .page.an6 .ops__amount { flex: none; font-size: var(--p7-17); font-weight: 500; white-space: nowrap; }
 .app4 .an6 .columns { color: var(--p7-ink); }
 .app4 .an6 .columns__seg { stroke: var(--p7-ink); stroke-width: 1; }
 .app4 .an6 .columns__grid { stroke: var(--p7-ink); stroke-width: 1.5; }
