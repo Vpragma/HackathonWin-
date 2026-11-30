@@ -751,3 +751,15 @@ def test_exchange_request_with_a_rate_question_is_an_order() -> None:
     low = intent.spoken("мне нужно поменять рубли на доллары значит пятьдесят долларов сша могу назвать точно если надо курс у вас какой сейчас на сегодня подскажите пожалуйста")
     assert "create_fx_order" in intent.allowed_drafts(low)
     assert hypo.RUB_TO_FX_RE.search(low) and not (hypo.IF_RE.search(low) and hypo.HOW_MUCH_RE.search(low) and not intent.HYPO_DO_RE.search(low))
+
+
+@pytest.mark.parametrize(("operation", "ask", "args"), [
+    ("repeat_payment", "Нужно повторить платёж Ковалёву", {}), ("schedule_payment", "Нужно каждый месяц 5 числа платить Ковалёву 93 рубля за аренду", {"amount": "93", "day": 5, "purpose": "аренда"}),
+    ("issue_invoice", "Нужно выставить счёт Ростку на 93 рубля за кухню", {"amount": "93", "purpose": "кухня"}),
+])  # fmt: skip
+def test_service_word_does_not_hide_the_name(stand: Stand, operation: str, ask: str, args: dict) -> None:
+    """Вместо имени пришло «Нужно», а имя в реплике есть: берётся имя, лишнего вопроса «кому» нет."""
+    stand.spy.script = [ToolCall(id="m1", name=operation, arguments={"counterparty_id": "Нужно", **args})]
+    reply = stand.say("a", ask)
+    stand.spy.script = []
+    assert "Кому платим" not in reply.text and "Не нашёл" not in reply.text, reply.text

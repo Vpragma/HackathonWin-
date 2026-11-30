@@ -247,6 +247,13 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
             return OpResult(status="clarification", brief=question, clarification=Clarification(
                 topic="counterparty", question=question, reason=texts.t("clarify.counterparty.why"), options=[],
                 operation=operation))  # fmt: skip
+    if not value and ctx.session.nobody:
+        # вместо имени пришло служебное слово, а имя в реплике есть: «Нужно повторить платёж Ковалёву»
+        from apps.agent.core import payees
+        from apps.agent.tools.ops.counterparty import named_in_message
+
+        named = await named_in_message(ctx)
+        value = " ".join(payees.core(named)) if named is not None else None
     if not value and (operation in ("repeat_payment", "schedule_payment") or ctx.session.nobody):
         # «повтори, как в прошлый раз», а кому — не сказано: спросить, а не «ничего не нашёл» (круг 10)
         from apps.agent.tools.ops.counterparty import _ask_whom

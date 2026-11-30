@@ -93,6 +93,12 @@ async def _resolve_counterparty(ctx: OpContext, raw: str | None) -> Counterparty
     if ctx.session.reference is not None and not ctx.session.resolved.get("counterparty_id"):
         # «скинь этим ребятам»: получателя назвал человек ссылкой, и его уже нашёл код — что бы ни передала модель
         value, sure = ctx.session.reference[0], True
+    if not value and ctx.session.nobody:
+        from apps.agent.core import payees
+        from apps.agent.tools.ops.counterparty import named_in_message
+
+        named = await named_in_message(ctx)
+        value = " ".join(payees.core(named)) if named is not None else None
     if not value:
         # сумма есть, а кому — не сказано: спросить, а не «ничего не нашёл»
         from apps.agent.tools.ops.counterparty import _ask_whom
