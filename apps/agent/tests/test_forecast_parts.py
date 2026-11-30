@@ -173,6 +173,16 @@ def test_calculation_of_a_payment_is_not_contradicted_by_the_forecast(shared: St
     assert "forecast_balance" not in [s["operation"] for s in reply.body["steps"]]
 
 
+@pytest.mark.parametrize(("text", "both"), [
+    ("Когда платёж по кредиту и хватит ли денег?", False), ("Когда платёж по кредиту и хватит ли денег до конца декабря?", True),
+])  # fmt: skip
+def test_loan_question_has_one_answer_about_money(shared: Stand, text: str, both: bool) -> None:
+    """Рядом с «на платёж по кредиту не хватит …» стояло «Не хватит … к 31.12»: две суммы на один вопрос. Срок назван — нужны обе."""
+    reply = shared.say("a", text)
+    assert ("forecast_balance" in [s["operation"] for s in reply.body["steps"]]) is both, reply.text
+    assert "Ближайший платёж по кредиту" in reply.text and "На него" in reply.text, reply.text  # и ответ «хватит ли» — в видимом тексте
+
+
 def test_date_of_the_salary_is_said_by_month(shared: Stand) -> None:
     from apps.agent.tools.wave2.forecast import PREPOSITIONAL
 

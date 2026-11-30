@@ -306,6 +306,13 @@ def _room(line: str, heads: list[str]) -> tuple[str, list[str]]:
     return f"{said[0]} {said[-1]}", [" ".join(said[1:-1])]
 
 
+def _term_named(text: str) -> bool:
+    """Человек назвал срок прогноза: «до конца месяца», «в декабре»."""
+    from apps.agent.tools.wave2.forecast import SAID_TERM_RE
+
+    return bool(SAID_TERM_RE.search(spoken(text)))
+
+
 async def finish(orch: Orchestrator, run: Run) -> None:
     """После хода: вопросы этой же реплики, на которые ещё не ответили, — чтением. Вопрос, ошибка, отказ — не трогаем."""
     if run.error is not None or run.refusal is not None or run.clarification is not None or run.gave_up:
@@ -326,6 +333,10 @@ async def finish(orch: Orchestrator, run: Run) -> None:
         calls.insert(0, await _named_requisites(run, text))  # type: ignore[arg-type]
     # модель могла прочитать остаток перед платежом, но в ответе остались только строки документа: человек его не увидел
     shown = set(run.summary_block_ops) if run.drafts else done
+    if "get_loan_info" in shown and not _term_named(text):
+        # «когда платёж по кредиту и хватит ли денег»: хватит ли — уже сказано про этот платёж; прогноз до конца месяца назвал бы
+        # рядом другую сумму
+        calls = [c for c in calls if c.name != "forecast_balance"]
     todo = [c for c in calls if not (COVERS.get(c.name, {c.name}) & shown) and orch.registry.get(c.name) is not None]
     if not todo or (len(calls) == 1 and not run.drafts and len(done) >= 2):
         return
