@@ -12,7 +12,7 @@ const out = process.env.SHOOT_OUT ?? fileURLToPath(new URL("../../../work/screen
 const port = Number(process.env.SHOOT_PORT ?? 8315);
 const base = `http://127.0.0.1:${port}`;
 const masks = process.argv.slice(2).map((m) => new RegExp(m));
-const VIEW = { phone: [390, 844, 2], p360: [360, 740, 1], tg: [390, 664, 1], p430: [430, 932, 1], desk: [1440, 900, 1], d1280: [1280, 800, 1], d1920: [1920, 1080, 1] };
+const VIEW = { phone: [390, 844, 2], p360: [360, 740, 1], tg: [390, 664, 1], p430: [430, 932, 1], desk: [1440, 900, 1], d1280: [1280, 800, 1], lap: [1366, 640, 1], d1920: [1920, 1080, 1] };
 
 const say = async (p, text) => {
   const before = await p.locator("article.turn").count();

@@ -227,3 +227,15 @@ test("первый банк прежний: свои разделы, оверд�
   await go(page, "/documents");
   await expect(page.getByText("Инструкции", { exact: true })).toHaveCount(0);
 });
+
+test("длинное имя получателя на главной — целиком: без многоточия, в крае бумаг и в колонке", async ({ page, baseURL }, info) => {
+  await enter(page, baseURL!, info);
+  const names = page.locator(isMobile(info) ? ".p7-edge .p7-row__n" : ".p7-edge .p7-row__n, .p7-paperlink b").filter({ visible: true });
+  await expect(names.filter({ hasText: "Гурко Денис Викторович" }).first()).toBeVisible();
+  for (const el of await names.all()) {
+    const cut = await el.evaluate((n) => [n.scrollWidth - n.clientWidth, n.scrollHeight - n.clientHeight, getComputedStyle(n).textOverflow]);
+    expect(cut[0]).toBeLessThanOrEqual(1);
+    expect(cut[1]).toBeLessThanOrEqual(2);
+    expect(cut[2]).not.toBe("ellipsis");
+  }
+});
