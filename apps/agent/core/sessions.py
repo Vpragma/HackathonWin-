@@ -50,6 +50,8 @@ class PendingClarification:
     allowed_drafts: set[str]
     resolved: dict[str, Any] = field(default_factory=dict)
     question: str = ""  # какой вопрос задан: следующий ответ человека — ответ на него
+    base: str = ""  # тот же вопрос без приставки («Не понял ответ.», «Сумму изменил: …»)
+    reason: str = ""
     rounds: int = 1  # сколько уточнений уже задано по этому запросу (вместе с этим)
     root: str = ""  # самая первая реплика запроса, как её написал человек
     qa: list[tuple[str, str]] = field(default_factory=list)  # вопросы помощника и ответы человека словами

@@ -28,6 +28,7 @@ from apps.agent import texts
 from apps.agent.admin.code_guard import hide_codes
 from apps.agent.admin.controls import Controls
 from apps.agent.core import (
+    answers,
     bank_caps,
     bank_rules,
     corrections,
@@ -409,6 +410,7 @@ class Run:
     expected: dialog.ExpectedPayment | None = None  # платёж, который код понял целиком: с ним сверяется вызов модели
     gave_up: bool = False  # уточнения исчерпаны: дальше — сотрудник банка (apps/agent/feedback.py)
     stopped: Clarification | None = None  # вопрос, на котором остановились: ответ на него продолжит то же дело
+    again_key: str = ""  # почему реплика — не ответ (apps/agent/core/answers.py)
     t0: float = field(default_factory=time.perf_counter)  # начало хода: от него считается предел ожидания чтения
 
 
@@ -1126,16 +1128,24 @@ class Orchestrator:
         if pending.topic == "purpose":
             # «ну типа оплата за картриджи… а что там обычно пишут? реши сам»: назначение названо, вопрос рядом — не дело
             said_purpose = purposes.from_words([text])
+        if pending.topic != "model" and not said_purpose and (nothing := answers.kind(text, pending.topic)) is not None:
+            self._ask_again(run, pending, nothing)
+            return False
         if intent.new_request(text, free_topic=free_topic) and not (
             (said_purpose or delegated) and not intent.new_request(text.replace("?", " "), free_topic=True)
         ):
             return None
         payload: dict[str, Any]
-        fixed = intent.amount_correction(text) if pending.topic == "purpose" else None
+        fixed = answers.amount(text) if pending.topic != "amount" and self._takes_amount(pending) else None
         if fixed is not None:
-            # «нет, лучше 350» в ответ на вопрос о назначении — человек поправил сумму, а не назвал назначение
-            payload = {"amount": f"{fixed:.2f}"}
+            # «нет, лучше 350», «120 рублей за дрель» в ответ на вопрос о другом — человек поправил сумму
             run.question_note = texts.t("clarify.amount_changed", amount=format_money(fixed))
+        if fixed is not None and pending.topic == "purpose":
+            payload = {"amount": f"{fixed:.2f}"}
+            if said_purpose:
+                payload["purpose"] = expected.purpose_text(said_purpose)[:210]
+        elif fixed is not None:
+            payload = {"answer": text, "amount": f"{fixed:.2f}"}
         elif pending.topic == "purpose" and delegated and not said_purpose:
             payload = {"purpose": await self._own_purpose(run, pending)}
         elif pending.topic == "purpose" and said_purpose and (delegated or "?" in text or len(text.split()) > 6):
@@ -1155,6 +1165,35 @@ class Orchestrator:
             Assumption(kind="other", text=texts.t("assumptions.answered", answer=(run.raw_message or text)[:120]))
         )
         return True
+
+    def _takes_amount(self, pending: PendingClarification) -> bool:
+        """Дело, о котором вопрос, — с суммой: спросила сама операция или поиск получателя перед платежом."""
+        ops = [self.registry.get(n) for n in (pending.operation, *pending.allowed_drafts)]
+        return any(op is not None and "amount" in op.input_model.model_fields for op in ops)
+
+    def _ask_again(self, run: Run, pending: PendingClarification, why: str) -> None:
+        """Реплика — не ответ («дай подумать», «ты тупой», смайлик): тот же вопрос, ничего из неё в документ не идёт."""
+        run.rounds = pending.rounds
+        run.prev_question = pending.question
+        run.root_message = pending.root or pending.message
+        run.qa = list(pending.qa)
+        run.allowed_drafts = set(pending.allowed_drafts)
+        run.view.resolved = dict(pending.resolved)
+        run.message = pending.message
+        run.view.message = pending.message
+        base = pending.base or pending.question
+        options = [o for o in pending.options if o.payload.get("action") != "restart"]
+        run.clarification = Clarification(
+            topic=pending.topic,  # type: ignore[arg-type]
+            question=base,
+            reason=pending.reason,
+            options=options,
+            operation=pending.operation,
+        )
+        if pending.call_args is not None:
+            run.clarify_call = ToolCall(id=f"again_{run.turn}", name=pending.operation, arguments=dict(pending.call_args))
+        run.again_key = why
+        run.log.emit("clarification", "user", status="warning", result_brief=f"не ответ на вопрос: {why}")
 
     async def _revoke_codes(self, run: Run) -> int:
         """Код подписи назвали в чате — банк гасит все действующие коды клиента (docs/15, раздел 2). Сам код не
@@ -3024,12 +3063,15 @@ class Orchestrator:
         lab = run.session.labeler
         facts = run.facts.facts
         rounds = run.rounds
+        base_question = run.clarification.question if run.clarification is not None else ""
         if run.clarification is not None and run.refusal is None and run.error is None and not run.repeat_question:
             again = bool(run.prev_question) and _same_question(run.prev_question, run.clarification.question)
             # Операция спросила о другом — значит, на прошлый вопрос человек ответил: это продвижение, а не «снова не
             # понял». Вопросы самой модели так не считаем: она умеет спрашивать по кругу разными словами.
             moved = run.clarification.topic != "model" and bool(run.prev_question) and not again
             rounds = 1 if moved and len(run.qa) < MAX_QUESTIONS else run.rounds + 1
+            if run.again_key == "wait":
+                rounds = run.rounds  # «дай подумать» — человек думает, это не «не ответил»
             if rounds > MAX_CLARIFICATIONS:
                 # Два уточнения уже было: третий вопрос не задаём — честно останавливаемся и говорим, чего не хватило.
                 missing = run.clarification.question
@@ -3057,7 +3099,8 @@ class Orchestrator:
                 rounds = run.rounds  # поправка — не новое уточнение
             elif again:
                 # тот же вопрос второй раз подряд дословно не повторяем: говорим, что ответ не подошёл
-                run.clarification.question = texts.t("clarify.again", question=run.clarification.question)
+                key = f"clarify.again_{run.again_key}" if run.again_key in ("wait", "unknown", "rude") else "clarify.again"
+                run.clarification.question = texts.t(key, question=run.clarification.question)
         if run.refusal is not None:
             kind = "refusal"
         elif run.error is not None:
@@ -3248,6 +3291,8 @@ class Orchestrator:
                 allowed_drafts=set(run.allowed_drafts),
                 resolved=dict(run.view.resolved),
                 question=run.prev_question if run.repeat_question else run.clarification.question,
+                base=base_question if not run.repeat_question else "",
+                reason=run.clarification.reason or "",
                 rounds=rounds,
                 root=run.root_message or run.message,
                 qa=list(run.qa),
@@ -3269,6 +3314,8 @@ class Orchestrator:
                 allowed_drafts=set(run.allowed_drafts),
                 resolved=dict(run.view.resolved),
                 question=stopped.question,
+                base=stopped.question,
+                reason=stopped.reason or "",
                 rounds=0,
                 root=run.root_message or run.message,
                 qa=list(run.qa),

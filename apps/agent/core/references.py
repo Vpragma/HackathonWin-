@@ -125,7 +125,7 @@ NUMBERED_RE = re.compile(
 def ordinal(text: str) -> tuple[int, int, int] | None:
     """«вторую», «последнюю карту», «вариант 2» — номер строки (с нуля; −1 — последняя) и место в реплике."""
     low = spoken(text)
-    m = ORDINAL_RE.search(low)
+    m = next((x for x in ORDINAL_RE.finditer(low) if not re.match(r"\s+раз(?![а-я])", low[x.end() :])), None)  # «первый раз вижу»
     if m is not None:
         stem = m.group("ord")
         n = next(v for k, v in _ORDINALS if stem.startswith(k)) if not stem.startswith("предпосл") else -2
