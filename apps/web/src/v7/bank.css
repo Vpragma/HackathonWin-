@@ -332,7 +332,7 @@
 /* траты: сумма, лента, три главные статьи */
 .app4 .b7 .tile--spending .tile__amount { margin: 2px 0 10px; }
 .app4 .b7 .tile--spending .hero-money { color: var(--p7-text); font-size: 2rem; font-weight: 600; letter-spacing: -0.03em; }
-.app4 .b7 .tile--spending .big-money__cur { font-size: var(--p7-15); font-weight: 500; letter-spacing: 0; color: var(--p7-text2); }
+.app4 .b7 .tile--spending .big-money__cur { font-weight: 500; letter-spacing: 0; color: var(--p7-text2); }
 .app4 .b7 .tile--spending .k7 { margin-top: 6px; }
 .app4 .b7 .tile--spending .tile__ask,
 .app4 .b7 .tile .button--secondary {
@@ -559,6 +559,10 @@
   color: var(--p7-on);
   font-weight: 600;
 }
+@media (min-width: 1024px) {
+  .app4 .segmented .segmented__item,
+  .app4 .page__main .segmented:not(:has(> [data-icon])) > .segmented__item { min-width: 0; }
+}
 .app4 .p7 .segmented .segmented__item,
 .app4 .p7-scope .segmented .segmented__item { color: var(--p7-text2); }
 .app4 .p7 .segmented .segmented__item[aria-pressed="true"],
@@ -659,6 +663,15 @@
 .app4 .statement .tx__meta { color: var(--p7-text2); font-size: var(--p7-13); line-height: 1.35; }
 .app4 .statement .tx__amount { font-size: var(--p7-17); font-weight: 500; white-space: nowrap; }
 .app4 .statement .tx__amount[data-dir="in"] { color: var(--p7-ok); }
+@media (max-width: 1023px) {
+  .app4 :is(.statement, .b7, .pay4) .tx__row { grid-template-areas: "name amount" "meta meta"; gap: 0 12px; padding: 9px 0 10px; }
+  .app4 :is(.statement, .b7, .pay4) :is(.tx__name, .tx__amount) { align-self: start; }
+  .app4 .statement .filterbar { top: 6px; right: var(--p7-edge); width: 44px; }
+  .app4 .statement .filterbar:focus-within,
+  .app4 .statement .filterbar:has(.searchpill__clear) { width: calc(100% - 2 * var(--p7-edge)); }
+  .app4 .statement .filterbar > .segmented { display: none; }
+  .app4 :is(.statement, .an6, .products, .pay4, .caps7) .says .says__text { font-size: var(--p7-22); line-height: 1.25; }
+}
 .app4 .statement .flows__meta { padding: 0 8px; color: var(--p7-on2); font-size: var(--p7-15); }
 .app4 .statement .flows__files .chip {
   min-height: 44px;
@@ -686,7 +699,7 @@
 .app4 .an6 .donut { display: grid; gap: 8px; justify-items: center; }
 .app4 .an6 .donut__head { justify-self: start; }
 .app4 .an6 .donut__total { color: var(--p7-text); font-size: 2.5rem; font-weight: 600; letter-spacing: -0.035em; }
-.app4 .an6 .donut__total .big-money__cur { font-size: var(--p7-17); font-weight: 500; letter-spacing: 0; color: var(--p7-text2); }
+.app4 .an6 .donut__total .big-money__cur { font-weight: 500; letter-spacing: 0; color: var(--p7-text2); }
 .app4 .an6 .donut__caption { display: none; }
 .app4 .an6 .donut__ring { position: relative; width: 100%; max-width: 232px; }
 .app4 .an6 .donut__svg { display: block; width: 100%; color: var(--p7-ink); filter: none; overflow: visible; }
@@ -958,7 +971,7 @@
 .app4 .bb .bb-account .bb-account__main dd,
 .app4 .bb .bb-account .bb-account__main dd * { color: var(--p7-text); }
 .app4 .bb .bb-account__main dd { font-size: 3.25rem; font-weight: 600; line-height: 1.05; letter-spacing: -0.04em; }
-.app4 .bb .bb-account__main .big-money__cur { font-size: var(--p7-17); font-weight: 500; letter-spacing: 0; color: var(--p7-text2); }
+.app4 .bb .bb-account__main .big-money__cur { font-weight: 500; letter-spacing: 0; color: var(--p7-text2); }
 .app4 .bb .bb-account__rest dd { color: var(--p7-text); font-size: var(--p7-17); font-weight: 500; }
 .app4 .bb .bb-account .bb-bar { padding: 4px var(--p7-pad) 12px; }
 .app4 .bb .bb-bar__track { height: 4px; border-radius: 0; }
@@ -1063,3 +1076,70 @@
 :is(.service-panel, .sheet) .segments { display: flex; gap: 4px 18px; padding: 0; border: 0; border-radius: 0; background: none; }
 :is(.service-panel, .sheet) .segments__item { min-height: 44px; padding: 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--p7-text2); font: 400 var(--p7-15) / 1.2 var(--font-sans); }
 :is(.service-panel, .sheet) .segments__item[aria-pressed="true"] { border-bottom-color: var(--p7-ink); background: none; color: var(--p7-ink); font-weight: 600; }
+
+/* ======================= Вход: бланк на столе — шапка чернилами банка, строки, одна полоса действия ======================= */
+
+.login {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  padding: 20px var(--p7-edge);
+  background: var(--p7-desk);
+}
+.login .login__box {
+  display: grid;
+  gap: 14px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+  padding: 0 var(--p7-pad) 18px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--p7-paper);
+  box-shadow: var(--p7-shadow);
+  color: var(--p7-text);
+}
+.login .login__brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 68px;
+  margin: 0 calc(-1 * var(--p7-pad)) 10px;
+  padding: 10px var(--p7-pad);
+  border-radius: 2px 2px 0 0;
+  background:
+    repeating-linear-gradient(3deg, var(--p7-engr-thin) 0 1px, transparent 1px 6px),
+    var(--p7-ink);
+  color: var(--p7-on-ink);
+}
+.login .login__brand .assistant-mark { max-width: 40px; max-height: 40px; }
+.login .login__brand .assistant-mark__pic { filter: grayscale(1) brightness(1.75); }
+.login .login__product { font: 600 var(--p7-22) / 1.2 var(--font-sans); letter-spacing: -0.01em; }
+.login .login__title { margin: 0; color: var(--p7-text); font: 600 var(--p7-27) / 1.12 var(--font-sans); letter-spacing: -0.02em; text-wrap: balance; }
+.login .login__subtitle { margin: 0; color: var(--p7-text2); font-size: var(--p7-17); line-height: 1.4; }
+.login :is(.login__bank, .login__ways, .login__demo) { display: grid; gap: 12px; margin: 4px 0 0; padding: 16px 0 0; border: 0; border-top: 1px solid var(--p7-rule); background: none; }
+.login .login__demo-title { margin: 0; color: var(--p7-text2); font: 400 var(--p7-13) / 1.4 var(--font-sans); }
+.login .login__option { display: grid; gap: 6px; }
+.login .login__hint { margin: 0; color: var(--p7-text2); font-size: var(--p7-15); line-height: 1.4; }
+.login .button--wide { min-height: var(--p7-strip); border-radius: 2px; font: 600 var(--p7-17) / 1.2 var(--font-sans); letter-spacing: -0.01em; }
+.login .button--primary.button--wide { background: var(--p7-ink); color: var(--p7-on-ink); font-size: var(--p7-22); }
+.login .button--secondary.button--wide { background: var(--p7-tint); color: var(--p7-text); }
+.login .login__bank-switch { display: flex; gap: 4px 20px; padding: 0; border: 0; border-radius: 0; background: none; }
+.login .login__bank-switch .segmented__item { min-height: 44px; padding: 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; box-shadow: none; color: var(--p7-text2); font: 400 var(--p7-17) / 1.2 var(--font-sans); }
+.login .login__bank-switch .segmented__item[aria-pressed="true"] { border-bottom-color: var(--p7-ink); color: var(--p7-ink); font-weight: 600; }
+.login :is(.login__pick, .login__others) { gap: 0; }
+.login .login__client { min-height: 56px; padding: 8px 10px; border: 0; border-top: 1px solid var(--p7-rule); border-radius: 0; background: none; color: var(--p7-text); }
+.login .login__client[data-on="true"] { border-color: var(--p7-rule); box-shadow: inset 4px 0 0 var(--p7-ink); background: var(--p7-tint); }
+.login .login__client-name { font-size: var(--p7-17); font-weight: 500; }
+.login .login__client-about { color: var(--p7-text2); font-size: var(--p7-13); }
+.login .login__box .login__field input,
+.login .login__box .login__field select { min-height: 52px; padding: 0 2px; border: 0; border-bottom: 2px solid var(--p7-text); border-radius: 0; background: none; color: var(--p7-ink); font-size: var(--p7-22); font-weight: 600; }
+.login .login__box .login__field input:focus-visible,
+.login .login__box .login__field select:focus-visible { border-color: var(--p7-ink); box-shadow: inset 0 -2px 0 var(--p7-ink); }
+.login .login__box .login__staff { min-height: 44px; color: var(--p7-ink); font-size: var(--p7-15); text-decoration: underline; text-underline-offset: 4px; }
+.login .login__note { display: flex; gap: 8px; margin: 0; padding-top: 12px; border-top: 1px solid var(--p7-rule); color: var(--p7-text2); font-size: var(--p7-13); line-height: 1.4; }
+
+/* вне рабочего стола (вход, «Два банка», пульт, табло) углы те же — 2 px */
+:is(.login, .tb, .adm, .adm-login, .stand) *:not(.avatar, [class*="donut"], [class*="dot"], [class*="spin"], [class*="ring"], [class*="pulse"], [class*="qr"], input[type="radio"]) {
+  border-radius: 2px !important;
+}

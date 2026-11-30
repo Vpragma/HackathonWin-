@@ -87,11 +87,12 @@ const login = async (page: Page, baseURL: string | undefined) => {
   await page.waitForURL(/\/$/);
 };
 
-/** Края того, что человек видит колонкой: страница раздела или разговор, и поле помощника под ней. */
+/** Края того, что человек видит: лист (на столе их стопка — берём верхний) и поле помощника: под листом или на полях справа. */
 const edges = (page: Page) =>
   page.evaluate(() => {
     const seen = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(sel)).filter((el) => el.checkVisibility() && el.getBoundingClientRect().width > 0);
-    const column = seen(".app4__scroll .page, .app4__scroll .page4, .app4__scroll .home2, .app4__scroll .turn__reply, .app4__scroll .otiles")[0]?.getBoundingClientRect();
+    const sheets = seen(".app4__scroll :is(.p7, .p7-scope)").filter((el) => !el.parentElement?.closest(".p7, .p7-scope")).map((el) => el.getBoundingClientRect());
+    const column = sheets.length ? { left: Math.min(...sheets.map((r) => r.left)), right: sheets.reduce((a, b) => (b.left < a.left - 1 || (Math.abs(b.left - a.left) <= 1 && b.width > a.width) ? b : a)).right } : null;
     const field = seen(".composer__box").at(-1)?.getBoundingClientRect();
     return {
       column: column ? [Math.round(column.left), Math.round(column.right)] : null,
@@ -114,7 +115,10 @@ test("один левый и правый край у всех экранов, �
     if (!e.column) bad.push(`${name}: колонки не видно`);
     if (!e.field) bad.push(`${name}: нет поля «Напишите, что нужно»`);
     if (e.column && first.column && e.column.some((x, i) => Math.abs(x - first!.column![i]) > 1)) bad.push(`${name}: колонка ${e.column} вместо ${first.column}`);
-    if (e.field && e.column && (Math.abs(e.field[0] - e.column[0]) > 1 || Math.abs(e.field[1] - e.column[1]) > 1)) bad.push(`${name}: поле ${e.field.slice(0, 2)} не по колонке ${e.column}`);
+    if (mobile && e.field && e.column && (Math.abs(e.field[0] - e.column[0]) > 1 || Math.abs(e.field[1] - e.column[1]) > 1)) bad.push(`${name}: поле ${e.field.slice(0, 2)} не по листу ${e.column}`);
+    // на компьютере поле — на полях справа: на каждом экране на одном месте и листа не касается
+    if (!mobile && e.field && first.field && e.field.some((x, i) => Math.abs(x - first!.field![i]) > 1)) bad.push(`${name}: поле ${e.field} вместо ${first.field}`);
+    if (!mobile && e.field && e.column && e.field[0] < e.column[1]) bad.push(`${name}: поле ${e.field.slice(0, 2)} заходит на лист ${e.column}`);
     if (e.field && e.field[2] > e.vh) bad.push(`${name}: поле ниже окна`);
     if (JSON.stringify(e.menu) !== JSON.stringify(first.menu)) bad.push(`${name}: меню ${e.menu} вместо ${first.menu}`);
   };
@@ -149,7 +153,7 @@ test("кнопки трёх видов: залитая, тональная, те
     );
     for (const b of found) {
       if (!b.kind) bad.add(`${where}: «${b.text}» — не одного из трёх видов`);
-      if (!["14px", "12px"].includes(b.radius)) bad.add(`${where}: «${b.text}» — скругление ${b.radius}`);
+      if (b.radius !== "2px") bad.add(`${where}: «${b.text}» — скругление ${b.radius}`);
       if (b.border !== "0px") bad.add(`${where}: «${b.text}» — рамка ${b.border}`);
       if (b.height < 32) bad.add(`${where}: «${b.text}» — высота ${b.height}`);
     }
@@ -175,7 +179,7 @@ test("лицо помощника: адрес показывает, меню в�
   await expect(page.locator("html")).toHaveAttribute("data-face", "1");
   const name = page.locator(".assistant-name__text, .mtop__name").filter({ visible: true }).first();
   await expect(name).toHaveText("Скарбник");
-  const mark = () => page.locator(".hello .assistant-mark__pic").evaluate((el) => getComputedStyle(el).backgroundImage);
+  const mark = () => page.locator(".p7-pen").filter({ visible: true }).first().evaluate((el) => (el as HTMLElement).style.getPropertyValue("--glyph"));
   const key = await mark();
   expect(key).toContain("mark-skarbnik");
   // адрес выбора не запоминает
@@ -359,12 +363,12 @@ test("голос помощника — на каждом экране банк�
   for (const route of ["/bank", "/documents", "/statement", "/analytics", "/products"]) {
     await go(page, route);
     await expect(page.locator(".says").first(), route).toBeVisible();
-    if (mobile) expect(await page.locator(".assistant-mark").filter({ visible: true }).count(), `${route}: перо`).toBe(1);
+    if (mobile) expect(await page.locator(".assistant-mark, .p7-pen").filter({ visible: true }).count(), `${route}: перо`).toBe(1);
   }
   // на главной помощник говорит то, что заметил по датам
   await go(page, "/");
   await expect(page.locator(".p7-hello .p7-voice")).toContainText(/ФСЗН|подписи|подпись/);
-  if (mobile) expect(await page.locator(".assistant-mark").filter({ visible: true }).count(), "главная: перо").toBe(1);
+  if (mobile) expect(await page.locator(".assistant-mark, .p7-pen").filter({ visible: true }).count(), "главная: перо").toBe(1);
 });
 
 test("знаки — одним языком: объёмных картинок на плитках, карточках и списках нет, край знака — по краю подписи", async ({ page, baseURL }) => {
@@ -376,10 +380,16 @@ test("знаки — одним языком: объёмных картинок 
     expect(art - empty, route).toBe(0);
   }
   await go(page, "/documents");
-  const off = await page.locator(".quick6__tile").evaluateAll((tiles) =>
-    tiles.map((tile) => Math.abs(tile.querySelector(".duo")!.getBoundingClientRect().left - tile.querySelector(".quick6__label")!.getBoundingClientRect().left)).filter((x) => x > 2),
+  // знак, если он есть, стоит по краю подписи; у бланков вида v7 знака нет — подписи отступают от края бланка одинаково
+  const left = await page.locator(".quick6__tile").evaluateAll((tiles) =>
+    tiles.map((tile) => {
+      const label = tile.querySelector(".quick6__label")!.getBoundingClientRect().left;
+      const duo = tile.querySelector<HTMLElement>(".duo");
+      return { mark: duo?.checkVisibility() ? Math.abs(duo.getBoundingClientRect().left - label) : 0, label: Math.round(label - tile.getBoundingClientRect().left) };
+    }),
   );
-  expect(off).toEqual([]);
+  expect(left.filter((x) => x.mark > 2)).toEqual([]);
+  expect(new Set(left.map((x) => x.label)).size).toBe(1);
 });
 
 test("карточка обмана на телефоне — целиком на экране вместе со строкой «Почему так?», опасное действие — текстом", async ({ page, baseURL }, info) => {
@@ -503,4 +513,57 @@ test("«Аналитика» на компьютере: имя в кольце �
   const field = (await page.locator(".askbar").boundingBox())!;
   const label = (await page.locator(".columns__label").first().boundingBox())!;
   expect(label.y + label.height).toBeLessThanOrEqual(field.y);
+});
+
+// ---------- вид v7 «Лист»: экраны банка ----------
+
+test("обзор — выписка листом: остаток, картина денег, пришло и ушло с числами, действия; срок рядом — пунктиром", async ({ page, baseURL }, info) => {
+  const mobile = info.project.name.includes("mobile");
+  await login(page, baseURL);
+  await go(page, "/bank");
+  const paper = page.locator(".b7-account");
+  await expect(paper.getByRole("heading", { level: 2 })).toContainText("Выписка по счёту");
+  await expect(paper.locator(".p7-amount__n")).toContainText(/\d+,\d{2}/);
+  // «пришло больше, чем ушло» — только рядом с числами
+  await expect(page.locator(".says").first()).toContainText(/пришло больше, чем ушло|ушло больше, чем пришло/);
+  await expect(paper.locator(".p7-cell").filter({ hasText: "Пришло" })).toContainText(/\+\d/);
+  await expect(paper.locator(".p7-cell").filter({ hasText: "Ушло" })).toContainText(/−\d/);
+  // живая картина: у рисунка есть имя для чтения с экрана, высота 100–200, подпись события в поле рисунка
+  const picture = paper.getByRole("img", { name: /^Остаток по дням/ });
+  const field = (await picture.locator(".m7__field").boundingBox())!;
+  expect(field.height).toBeGreaterThanOrEqual(90);
+  expect(field.height).toBeLessThanOrEqual(200);
+  for (const mark of await picture.locator(".m7__mark").all()) {
+    const r = (await mark.boundingBox())!;
+    expect(r.x).toBeGreaterThanOrEqual(field.x);
+    expect(r.x + r.width).toBeLessThanOrEqual(field.x + field.width);
+    expect(r.y).toBeGreaterThanOrEqual(field.y - 2);
+  }
+  // действия на листе; главное — полосой во всю ширину листа, на первом экране
+  for (const name of ["Заплатить", "Счёт по фото", "Выписка"]) await expect(paper.getByText(name, { exact: true })).toBeVisible();
+  const pay = (await paper.getByRole("button", { name: "Заплатить" }).boundingBox())!;
+  const sheet = (await paper.boundingBox())!;
+  expect(Math.abs(pay.width - sheet.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(pay.y + pay.height - sheet.y - sheet.height), "полоса — нижний край листа").toBeLessThanOrEqual(1);
+  expect(pay.y + pay.height).toBeLessThanOrEqual(mobile ? (await page.locator(".askbar").boundingBox())!.y : page.viewportSize()!.height);
+  // срок: бумаги ещё нет — пунктир и сумма
+  const due = page.locator(".b7-due");
+  await expect(due).toContainText("875,00");
+  expect(await due.evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe("dashed");
+});
+
+test("на компьютере правые поля не уходят под поле помощника и не прокручиваются вбок", async ({ page, baseURL }, info) => {
+  test.skip(info.project.name.includes("mobile"), "поля справа — на компьютере");
+  await login(page, baseURL);
+  for (const [width, height] of [[1152, 720], [1280, 800], [1440, 900], [1920, 1080]] as const) {
+    await page.setViewportSize({ width, height });
+    await go(page, "/bank");
+    const right = page.locator(".b7__right");
+    const r = (await right.boundingBox())!;
+    const field = (await page.locator(".askbar").boundingBox())!;
+    expect(r.y + r.height, `${width}: низ полей`).toBeLessThanOrEqual(field.y + 1);
+    expect(await right.evaluate((el) => el.scrollWidth - el.clientWidth), `${width}: вбок`).toBeLessThanOrEqual(0);
+    const sheet = (await page.locator(".b7-account").boundingBox())!;
+    expect(sheet.x + sheet.width, `${width}: лист`).toBeLessThan(field.x);
+  }
 });
