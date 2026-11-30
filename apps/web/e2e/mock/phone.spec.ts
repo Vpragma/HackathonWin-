@@ -47,8 +47,11 @@ test("подробности — листом снизу, а не в ленте:
   const turn = page.locator("article.turn").last();
   const height = () => turn.evaluate((el) => Math.round(el.getBoundingClientRect().height));
   const before = await height();
+  const open = async (name: string | RegExp) => page.getByRole("button", { name }).filter({ visible: true }).last().click();
   for (const name of ["Все реквизиты", "Почему так?", /Сделал: 4 шага/, "Журнал запроса", /^Что видел/]) {
-    await page.getByRole("button", { name }).filter({ visible: true }).last().click();
+    // «Что видел Писарь» — строкой в листе «Почему так?»: под ответом одна тихая строка
+    if (String(name) === String(/^Что видел/)) await open("Почему так?");
+    await open(name);
     const sheet = page.getByRole("dialog").filter({ visible: true });
     await expect(sheet, String(name)).toHaveCount(1);
     const box = (await sheet.boundingBox())!;
@@ -228,16 +231,87 @@ test("остатки в разных валютах: валюта стоит у 
   await expect(read.locator(".read__table")).not.toContainText("3 870,40");
 });
 
-test("шаг с кодом: окно «телефон» не закрывает сумму и получателя", async ({ page, baseURL }, info) => {
+test("код из SMS: шесть ячеек с просветом между тройками, окно SMS ничего не закрывает, поля разговора и вкладок нет", async ({ page, baseURL }, info) => {
   await login(page, baseURL, themeOf(info.project.name));
   await say(page, "Заплати Ковалёву 800 за аренду");
   await go(page, "/sign");
   await page.locator(".page4__card").getByRole("button", { name: "Подписать платёж" }).click();
   await page.locator(".phone[data-open='true']").waitFor();
   await page.waitForTimeout(500);
-  const bottom = await page.locator(".phone").evaluate((el) => el.getBoundingClientRect().bottom);
-  for (const part of [".sign-card__total", ".fields__row--main dd"]) {
-    expect(await page.locator(`.page4__card ${part}`).first().evaluate((el) => el.getBoundingClientRect().top), part).toBeGreaterThanOrEqual(bottom - 1);
+  const box = (sel: string) => page.locator(sel).filter({ visible: true }).first().evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.x, y: r.y, w: r.width, h: r.height, bottom: r.bottom, right: r.right };
+  });
+  // SMS стоит в потоке: документ ниже него, а не под ним
+  const sms = await box(".phone");
+  for (const part of [".page4__card .sign-card", ".page4__card .sign-card__total", ".page4__card .fields__row--main dd"]) expect((await box(part)).y, part).toBeGreaterThanOrEqual(sms.bottom - 1);
+  expect(await page.locator(".phone").evaluate((el) => (el.textContent ?? "").replace(/\s/g, "").match(/\d{6}/g)?.length)).toBe(1);
+  const cells = await page.locator(".code-cells__cell").evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((r) => ({ x: r.x, y: r.y, w: r.width, h: r.height })));
+  expect(cells).toHaveLength(6);
+  for (const c of cells) {
+    expect(c.w).toBeGreaterThanOrEqual(47);
+    expect(Math.round(c.h)).toBe(56);
+  }
+  expect(Math.round(cells[0].x), "край 32").toBe(32);
+  const gap = (n: number) => cells[n].x - cells[n - 1].x - cells[n - 1].w;
+  expect(gap(3), "между тройками просвет").toBeGreaterThan(gap(1) + 4);
+  for (const hidden of [".askbar", ".tabs3"]) await expect(page.locator(hidden).first(), hidden).toBeHidden();
+  const button = page.locator(".code-entry").getByRole("button", { name: "Подписать платёж" });
+  expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(51.5);
+  expect((await button.boundingBox())!.y + (await button.boundingBox())!.height, "кнопка на экране").toBeLessThanOrEqual(page.viewportSize()!.height);
+  // печатать можно сразу: набранное видно в ячейках
+  await expect(page.getByLabel("Код из SMS")).toBeFocused();
+  await page.keyboard.type("12");
+  await expect(page.locator(".code-cells__cell").nth(0)).toHaveText("1");
+  await expect(page.locator(".code-cells__cell").nth(1)).toHaveText("2");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  for (const x of [...(await lowContrast(page)), ...(await clipped(page))].filter((x) => !x.includes("code-cells"))) expect(x).toBe("");
+  // верный код: росчерк рисуется и остаётся на карточке, потом — в паспорте вместе со штампом
+  const code = ((await page.locator(".phone__code").last().textContent()) ?? "").replace(/\D/g, "");
+  await page.keyboard.type(code);
+  await button.click();
+  const autograph = page.locator(".sign-card--done .autograph");
+  await expect(autograph).toBeVisible();
+  await expect(autograph.locator(".autograph__stroke")).toHaveAttribute("data-draw", "true");
+  await expect(autograph).toContainText("ИП Кравченко");
+  await expect(page.locator(".askbar")).toBeVisible();
+  await expect(page.locator(".sign-card--done")).toContainText("Исполнен", { timeout: 20_000 });
+  await page.getByRole("link", { name: "Паспорт платежа" }).first().click();
+  await expect(page.locator(".passport .stamp")).toContainText(/Исполнен/i);
+  await expect(page.locator(".passport .autograph__stroke")).toBeVisible();
+});
+
+test("клавиатура открыта на коде: видны сумма, ячейки и кнопка", async ({ page, baseURL }, info) => {
+  await page.addInitScript(() => {
+    const real = window.visualViewport!;
+    let height: number | null = null;
+    const fake = new Proxy(real, {
+      get(target, key) {
+        if (key === "height") return height ?? target.height;
+        if (key === "scale") return 1;
+        const value = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    Object.defineProperty(window, "visualViewport", { configurable: true, get: () => fake });
+    (window as unknown as { setVisible: (h: number | null) => void }).setVisible = (h) => {
+      height = h;
+      real.dispatchEvent(new Event("resize"));
+    };
+  });
+  await login(page, baseURL, themeOf(info.project.name));
+  await say(page, "Заплати Ковалёву 800 за аренду");
+  await go(page, "/sign");
+  await page.locator(".page4__card").getByRole("button", { name: "Подписать платёж" }).click();
+  await page.locator(".phone[data-open='true']").waitFor();
+  await page.evaluate(() => (window as unknown as { setVisible: (x: number | null) => void }).setVisible(553));
+  await page.waitForTimeout(500);
+  const sms = await page.locator(".phone").evaluate((el) => el.getBoundingClientRect().bottom);
+  for (const part of [".page4__card .sign-card__total", ".code-cells", ".code-entry > .button"]) {
+    const r = await page.locator(part).first().evaluate((el) => ({ top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom }));
+    expect(r.top, `${part} не под окном SMS`).toBeGreaterThanOrEqual(sms - 1);
+    expect(r.bottom, `${part} выше клавиатуры`).toBeLessThanOrEqual(553);
   }
 });
 
@@ -299,4 +373,149 @@ test("«Продукты»: «Оформить» у каждой карты — 
   expect(bad).toEqual([]);
   await expect(page.locator(".product--card")).toContainText("Лимит на день");
   await expect(page.locator(".product--card .big-money")).toHaveCount(0);
+});
+
+test("экраны не спорят друг с другом: двойная оплата, модель, имена в журнале, счётчик подписи, счета сторон", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  await say(page, "Заплати Ковалёву 800 за аренду");
+  // у получателя — контрольные цифры счёта: последние четыре у своего счёта такие же
+  await expect(page.locator(".sign-card__acc").last()).toHaveText(/BY44/);
+  await page.getByRole("button", { name: "Почему так?" }).last().click();
+  const sheet = page.getByRole("dialog");
+  // аренда 28.10 была: «с 26.10 не было» — неправда; платёж регулярный, окно проверки три дня
+  await expect(sheet).toContainText("регулярный");
+  await expect(sheet).not.toContainText("26.10.2026 не было");
+  await expect(sheet).not.toContainText("написала модель");
+  await sheet.getByRole("button", { name: /^Что видел/ }).click();
+  await expect(sheet).toContainText("Модель не вызывалась");
+  await expect(sheet.locator(".model-view__pair")).toContainText("Заплати [КОНТРАГЕНТ_1] 800 за аренду");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Журнал запроса" }).last().click();
+  await expect(sheet).toContainText("[КОНТРАГЕНТ_1]");
+  await expect(sheet).not.toContainText("Ковал");
+  // время событий идёт, а не стоит на месте
+  const times = await sheet.locator(".journal__line > time").allTextContents();
+  expect(new Set(times).size).toBeGreaterThan(times.length / 2);
+  await page.keyboard.press("Escape");
+  await say(page, "Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт");
+  await go(page, "/sign");
+  const badge = Number(await page.locator(".tabs3__badge").textContent());
+  const held = page.locator(".held4");
+  await expect(held.getByRole("heading", { name: "Остановлены" })).toBeVisible();
+  await expect(held.locator(".row4")).toHaveCount(1);
+  expect(await page.locator(".page4 > .rows4 .row4").count()).toBe(badge);
+});
+
+test("паспорт — документ: сумма 34 сверху, штамп, номер один раз, подпись под линией отрыва", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  await go(page, "/documents");
+  await page.locator("a[href^='/documents/doc']").first().click();
+  await page.waitForTimeout(700);
+  await page.getByRole("link", { name: "Паспорт платежа" }).first().click();
+  const paper = page.locator(".passport__payment");
+  await expect(paper.locator(".stamp")).toContainText(/Исполнен/i);
+  expect(await paper.locator(".passport__sum").evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(34);
+  const y = async (sel: string) => (await paper.locator(sel).first().boundingBox())!.y;
+  expect(await y(".passport__sum")).toBeLessThan(await y(".passport__grid"));
+  expect(await y(".passport__grid")).toBeLessThan(await y(".autograph"));
+  expect((await page.locator(".passport").innerText()).match(/№\s?56/g) ?? []).toHaveLength(1);
+  await expect(page.locator(".passport__nav .back4")).toBeVisible();
+});
+
+test("под ответом одна тихая строка: ссылки слева, пальцы справа, ничего не переносится — 390 и 430", async ({ page, baseURL }, info) => {
+  for (const [width, height] of [[390, 844], [430, 932]] as const) {
+    await page.setViewportSize({ width, height });
+    await login(page, baseURL, themeOf(info.project.name));
+    for (const text of ["Заплати Ковалёву 800 за аренду", "Заплати Ковалёву 9000 за аренду"]) {
+      await say(page, text);
+      const foot = page.locator(".turn__foot").last();
+      expect((await foot.boundingBox())!.height, `${width} ${text}`).toBeLessThanOrEqual(48);
+      const small = await foot.locator("button").evaluateAll((els) => els.filter((el) => el.checkVisibility()).map((el) => [el.getAttribute("aria-label"), el.getBoundingClientRect().height] as const).filter(([, h]) => h < 43.5));
+      expect(small).toEqual([]);
+    }
+    await page.evaluate(() => sessionStorage.clear());
+  }
+});
+
+test("«Не хватает денег»: крупно — сколько не хватает, главная кнопка — не «отдать весь остаток»", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  await say(page, "Заплати Ковалёву 9000 за аренду");
+  const block = page.locator(".error-block").last();
+  await expect(block.locator(".error-block__sum")).toContainText("5 129,60");
+  expect(await block.locator(".error-block__sum").evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(30);
+  await expect(block).toContainText("3 870,40");
+  const buttons = block.locator(".clarification__options .option-button");
+  await expect(buttons.first()).toHaveText("Выбрать другой счёт");
+  await expect(buttons.nth(1)).toHaveText(/Подготовить платёж на 3\s870,40/);
+  await expect(block).not.toContainText("Заплатить");
+});
+
+test("лист один на весь продукт: ручка, заголовок 19, поле 20, прижат к низу, высота по содержимому", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  await say(page, "Заплати Ковалёву 800 за аренду");
+  for (const name of ["Все реквизиты", "Почему так?", /Сделал: 4 шага/, "Журнал запроса"]) {
+    await page.getByRole("button", { name }).filter({ visible: true }).last().click();
+    const look = await page.getByRole("dialog").evaluate((el) => {
+      const title = el.querySelector("h2")!;
+      const body = el.querySelector<HTMLElement>(".sheet__body")!;
+      const st = getComputedStyle(body);
+      const box = el.getBoundingClientRect();
+      return { size: getComputedStyle(title).fontSize, x: title.getBoundingClientRect().x, left: st.paddingLeft, bottom: parseFloat(st.paddingBottom), top: box.top, end: box.bottom, spare: body.clientHeight - body.scrollHeight };
+    });
+    expect(look.size, String(name)).toBe("19px");
+    expect(Math.round(look.x), String(name)).toBe(20);
+    expect(look.left, String(name)).toBe("20px");
+    expect(look.bottom, String(name)).toBeGreaterThanOrEqual(34);
+    expect(look.top, String(name)).toBeGreaterThanOrEqual(72);
+    expect(look.spare, `${name}: высота по содержимому`).toBeLessThanOrEqual(1);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+});
+
+test("журнал: две строки на запись, время справа, «Почему так?» — число справа от названия", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  await say(page, "Заплати Ковалёву 800 за аренду");
+  await page.getByRole("button", { name: "Журнал запроса" }).last().click();
+  const sheet = page.getByRole("dialog");
+  await sheet.locator(".journal__item").first().waitFor();
+  expect((await sheet.locator(".journal__item").first().boundingBox())!.y - (await sheet.boundingBox())!.y, "первое событие — сразу под кнопками").toBeLessThanOrEqual(240);
+  const right = (await sheet.boundingBox())!.width - 20;
+  for (const r of await sheet.locator(".journal__line > time").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().right))) expect(Math.round(r)).toBe(Math.round(right));
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Почему так?" }).last().click();
+  const sides = await page.getByRole("dialog").locator(".why-details__facts tr").evaluateAll((rows) => rows.map((r) => [r.querySelector("th")!.getBoundingClientRect(), r.querySelector("td.amount-col")!.getBoundingClientRect()] as const).map(([a, b]) => Math.abs(a.top - b.top)));
+  for (const d of sides) expect(d, "название и число — на одной строке").toBeLessThanOrEqual(6);
+});
+
+test("вход в пульт — строками на один экран, «Два банка» — схема над фразами, «назад» в разделах, касания от 44", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  await go(page, "/bank");
+  for (const sel of [".mtop .client-menu__button"]) {
+    const r = (await page.locator(sel).first().boundingBox())!;
+    expect(Math.min(r.width, r.height), sel).toBeGreaterThanOrEqual(43.5);
+  }
+  for (const route of ["/documents", "/statement", "/analytics", "/products", "/capabilities"]) {
+    await go(page, route);
+    const back = page.locator(".back4").filter({ visible: true }).first();
+    await expect(back, route).toBeVisible();
+    const r = (await back.boundingBox())!;
+    expect(Math.min(r.width, r.height), route).toBeGreaterThanOrEqual(43.5);
+  }
+  await page.locator(".back4").first().click();
+  await expect(page).toHaveURL(/\/bank$/);
+  await go(page, "/two-banks");
+  const intro = (await page.locator(".tb-intro").boundingBox())!;
+  expect(intro.y).toBeLessThan((await page.locator(".tb-ask").boundingBox())!.y);
+  expect(intro.y).toBeLessThanOrEqual(260);
+});
+
+test("красное — только обману: «Отменить платёж» у обычного платежа тихий", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  await say(page, "Заплати Ковалёву 800 за аренду");
+  const red = (sel: string) => page.locator(sel).filter({ visible: true }).last().evaluate((el) => {
+    const [r, g, b] = (getComputedStyle(el).color.match(/[\d.]+/g) ?? []).map(Number);
+    return r - Math.max(g, b);
+  });
+  expect(await red(".sign-card__sticky .button--danger")).toBeLessThan(30);
 });

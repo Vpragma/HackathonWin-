@@ -41,6 +41,9 @@ async function open(browser, theme, device, bank = "a") {
     timezoneId: "Europe/Minsk",
     colorScheme: theme,
   });
+  // съёмка идёт рядом с чужими прогонами: под нагрузкой страница открывается дольше обычного
+  ctx.setDefaultNavigationTimeout(120_000);
+  ctx.setDefaultTimeout(60_000);
   const page = await ctx.newPage();
   await page.clock.setFixedTime(new Date("2026-11-25T10:00:00+03:00"));
   let removed = 0;

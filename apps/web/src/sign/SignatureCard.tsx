@@ -619,7 +619,8 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
                 </dt>
                 <dd>
                   <BankText value={d.payee.name} />
-                  {!full && d.payee.iban ? <span className="sign-card__acc num"> {shortIban(d.payee.iban)}</span> : null}
+                  {/* контрольные цифры счёта — рядом с последними: у своего счёта последние такие же, и «•• 0001» было бы у обеих сторон */}
+                  {!full && d.payee.iban ? <span className="sign-card__acc num"> {`${d.payee.iban.slice(0, 4)} ${shortIban(d.payee.iban)}`}</span> : null}
                 </dd>
               </div>
             ) : null}
