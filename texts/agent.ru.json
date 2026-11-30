@@ -1044,7 +1044,7 @@
     },
     "fraud_risk": {
       "passed": "Признаков обмана не нашли",
-      "warning": "Обратите внимание: {signals}",
+      "warning": "{signals}",
       "failed": "Похоже на обман — платёж на паузе {pause} с: {signals}"
     }
   },
@@ -3726,7 +3726,7 @@
       },
       "amount_spike": {
         "title": "Крупная сумма",
-        "text": "Сумма {amount} — в {times} раз больше вашего обычного платежа {usual}"
+        "text": "Сумма {amount} — в {times} больше вашего обычного платежа {usual}"
       },
       "safe_account": {
         "title": "«Безопасный счёт»",

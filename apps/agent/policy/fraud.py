@@ -157,8 +157,11 @@ def _signal(code: str, weight: int, fact_id: str | None = None, **values: str) -
 
 
 def _times(amount: Decimal, usual: Decimal) -> str:
+    """«в 6 раз», «в 22 раза» — число и слово в нужной форме."""
     ratio = amount / usual
-    return str(int(ratio)) if ratio < 10 else str(int(ratio.to_integral_value()))
+    n = int(ratio) if ratio < 10 else int(ratio.to_integral_value())
+    few = n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14)
+    return f"{n} {'раза' if few else 'раз'}"
 
 
 def signals(inp: FraudInput, rules: FraudRules = DEFAULT_RULES) -> list[FraudSignal]:
