@@ -1,5 +1,8 @@
-"""Операция 4: аналитика доходов и расходов (READ). Суммы по категориям считает код в Decimal из выписки банка;
-категории размечает банк (`TRANSACTION_CATEGORIES`)."""
+"""Операция 4: аналитика доходов и расходов (READ). Суммы по категориям считает код в Decimal из выписки банка.
+
+«Потрачено» и категории — те же, что на главной и в аналитике (`moneylogic.spending_category`): перевод себе на карту,
+между своими счетами и платёж по кредиту — движение денег, а не трата. Иначе ответ и экран показывают разные числа
+(круг проверяющих 2: 9 734,74 в ответе и 6 784,74 на главной). Одна категория банка считается по его разметке."""
 
 from __future__ import annotations
 
@@ -12,6 +15,7 @@ from pydantic import Field
 
 from apps.agent import texts
 from apps.agent.tools.context import OpContext, OpResult
+from apps.agent.tools.money.common import category as spend_name
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
     Z,
@@ -26,6 +30,7 @@ from apps.agent.tools.wave2.common import (
 )
 from apps.common.bank_wave2 import TRANSACTION_CATEGORIES
 from apps.common.money import Currency, format_date, q
+from apps.common.moneylogic import is_spending
 from apps.common.operations import RiskClass
 
 Category = Literal[
@@ -72,6 +77,13 @@ async def analyze_cashflow(ctx: OpContext, args: AnalyzeCashflowInput) -> OpResu
             debit[cat] += tr.amount
         else:
             credit[cat] += tr.amount
+    spent: dict[str, Decimal] = defaultdict(lambda: Z)
+    moved = {"debit": Z, "credit": Z}  # себе, между счетами, по кредиту: не трата и не доход
+    for tr in rows:
+        if tr.direction == "debit" and is_spending(tr.spending or ""):
+            spent[tr.spending or "none"] += tr.amount
+        elif tr.direction == "debit" or tr.spending == "transfer":
+            moved[tr.direction] += tr.amount
     income, expense = q(sum(credit.values(), Z)), q(sum(debit.values(), Z))
     f_in = ctx.facts.money(wlabel("income_total"), income, step=step, event=ev, source="calc")
     f_out = ctx.facts.money(wlabel("expense_total"), expense, step=step, event=ev, source="calc")
@@ -79,30 +91,49 @@ async def analyze_cashflow(ctx: OpContext, args: AnalyzeCashflowInput) -> OpResu
     dates = {"date_from": format_date(a), "date_to": format_date(b)}
     if args.category:
         cat = args.category
-        spent = q(debit.get(cat, Z))
-        amount = spent if spent > 0 or args.direction == "expense" else q(credit.get(cat, Z))
+        gone = q(debit.get(cat, Z))
+        amount = gone if gone > 0 or args.direction == "expense" else q(credit.get(cat, Z))
         name = category_name(cat)
         f_cat = ctx.facts.money(wlabel("category_total", category=name), amount, step=step, event=ev,
                                 source="calc")  # fmt: skip
         result.fact_ids += [f_cat.id, f_cnt.id]
-        head_key = "steps.category_spent_total" if amount == spent else "steps.category_received_total"
+        head_key = "steps.category_spent_total" if amount == gone else "steps.category_received_total"
         result.summary_lines.append(wt(head_key, category=name, amount=money(amount), **dates))
         set_view(ctx, result, f_cat.id, [], None, (a, b))
     else:
-        side = credit if args.direction == "income" else debit
-        total_fact = f_in if args.direction == "income" else f_out
-        total = income if args.direction == "income" else expense
-        head_key = "steps.received_total" if args.direction == "income" else "steps.spent_total"
+        incoming = args.direction == "income"
+        name_of = category_name if incoming else spend_name
+        away = q(moved["credit" if incoming else "debit"])
+        side = {k: v for k, v in (credit if incoming else spent).items() if v > 0}  # нулевые строки не показываем
+        if incoming and away:
+            side = defaultdict(lambda: Z)
+            for tr in rows:
+                if tr.direction == "credit" and tr.spending != "transfer":
+                    side[tr.category or "other"] += tr.amount
+        total = q(sum(side.values(), Z))
+        label = wlabel("received_total" if incoming else "spent_total")
+        total_fact = ctx.facts.money(label, total, step=step, event=ev, source="calc")
+        head_key = "steps.received_total" if incoming else "steps.spent_total"
         result.fact_ids += [total_fact.id, f_cnt.id]
         result.summary_lines.append(wt(head_key, amount=money(total), **dates))
         line_ids = []
-        for cat, value in sorted(side.items(), key=lambda kv: kv[1], reverse=True)[:TOP]:
-            if value <= 0:
-                continue  # нулевые строки не показываем
-            name = category_name(cat)
+        ranked = sorted(side.items(), key=lambda kv: kv[1], reverse=True)
+        for cat, value in ranked[: TOP if len(ranked) > TOP + 1 else TOP + 1]:
+            name = name_of(cat)
             f = ctx.facts.money(wlabel("category_total", category=name), q(value), step=step, event=ev, source="calc")
             line_ids.append(f.id)
             result.summary_lines.append(wt("steps.category_amount", category=_cap(name), amount=money(value)))
+        rest = q(total - sum((v for _, v in ranked[: len(line_ids)]), Z))
+        if rest > 0:
+            # строк пять, а итог — по всем: остальное названо числом, чтобы строки сходились с итогом
+            f = ctx.facts.money(wlabel("category_rest"), rest, step=step, event=ev, source="calc")
+            line_ids.append(f.id)
+            others = len(ranked) - len(line_ids) + 1
+            result.summary_lines.append(wt("steps.category_rest", count=others, amount=money(rest)))
+        if away > 0:
+            f = ctx.facts.money(wlabel("moved_total"), away, step=step, event=ev, source="calc")
+            result.fact_ids.append(f.id)
+            result.summary_lines.append(wt("steps.moved_in" if incoming else "steps.moved_out", amount=money(away)))
         if args.direction == "both":
             f_net = ctx.facts.money(wlabel("net_flow"), q(income - expense), step=step, event=ev, source="calc",
                                     derived_from=[f_in.id, f_out.id], formula=f"{f_in.id} − {f_out.id}")  # fmt: skip
@@ -113,11 +144,14 @@ async def analyze_cashflow(ctx: OpContext, args: AnalyzeCashflowInput) -> OpResu
             result.summary_lines.append(wt("summary.nothing"))
         set_view(ctx, result, total_fact.id, line_ids, total_fact.id, (a, b))
         top = max(side.items(), key=lambda kv: kv[1], default=("other", Z))
-        name, amount = category_name(top[0]), q(top[1])
+        name, amount = name_of(top[0]), q(top[1])
+        if args.direction == "both":
+            result.fact_ids.append(f_out.id)
     result.brief = texts.t("operations.analyze_cashflow.brief", category=name, amount=money(amount), **dates)
     result.data_for_model = {
         "date_from": a.isoformat(), "date_to": b.isoformat(), "income": f"{income:.2f}", "expense": f"{expense:.2f}",
-        "by_category_debit": {k: f"{v:.2f}" for k, v in debit.items() if v > 0},
+        "spent": f"{q(sum(spent.values(), Z)):.2f}", "not_spending": f"{q(moved['debit']):.2f}",
+        "by_category_spent": {spend_name(k): f"{v:.2f}" for k, v in spent.items() if v > 0},
         "by_category_credit": {k: f"{v:.2f}" for k, v in credit.items() if v > 0},
     }  # fmt: skip
     return result
