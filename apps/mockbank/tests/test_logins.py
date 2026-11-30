@@ -98,7 +98,7 @@ def test_two_guests_do_not_see_each_other_nor_ready_clients():
 
 @pytest.mark.security
 def test_pass_kinds_do_not_fit_each_other():
-    """Пропуск гостя — только его; у пропуска чтения нет прав «подпись» и «телефон»; пропуска сотрудника банк не знает."""
+    """Пропуск гостя — только его; у пропуска чтения нет подписи и «телефона»; пропуска сотрудника банк не знает."""
     client, _, _ = site()
     got = enter(client)
     assert client.get("/v1/phone/messages", headers=auth(got["access_token"])).status_code == 403
