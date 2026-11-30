@@ -161,7 +161,7 @@ async def _paid_before(run: Run) -> bool:
         return False
     if len(found) != 1:
         return False
-    args: dict = {"query": next(iter(found.values())).name, "direction": "debit"}
+    args: dict = {"query": next(iter(found.values())).name, "direction": "debit", "order": "latest"}  # ответ — дата и сумма, а не «операций: 3»
     amounts = list(dict.fromkeys(a for a in intent.user_amounts(run.message) if a > 0))
     if len(amounts) == 1:
         args["amount"] = f"{amounts[0]:.2f}"

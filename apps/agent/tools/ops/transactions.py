@@ -455,6 +455,8 @@ async def _latest(ctx: OpContext, result: OpResult, args: SearchTransactionsInpu
             ev = ev or ev_acc
         if rows:
             break
+    exact = parse_amount(args.amount) if args.amount else None  # «я уже заплатил Ковалёву 800?» — ровно эта сумма
+    rows = [t for t in rows if exact is None or abs(t.amount) == exact]
     result.keep_template = True
     if not rows:
         dates = {"date_from": format_date(since), "date_to": format_date(ctx.today)}
