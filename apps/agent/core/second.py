@@ -80,10 +80,24 @@ COVERS = {
 LIMIT = 2
 
 
+# дела без суммы, названные вещью: «нужна справка из банка: сколько сейчас денег на счёте» — справка, а не остаток
+NEEDS_PAPER = {
+    "create_certificate_request": re.compile(
+        r"(?<![а-я])(?:нужн[аыо]|нужен|закажи\w*|заказать|сдела\w*|хочу|хотел\w*|получить|выда\w*|оформи\w*|дайте|дай|можно|патрэбна|замов\w*)\s+(?:[^\s.!?]+\s+){0,3}?(?:справк|даведк)\w*"
+    ),
+    "create_reminder": re.compile(
+        r"(?<![а-я])(?:напомни(?:те)?|нагадай(?:це)?)(?![а-я])(?!\s+(?:мне\s+)?(?:пожалуйста\s+)?(?:сколько|какой|какая|какие|мои|мой|реквизит))|"
+        r"(?:нужн\w*|хочу|поставь\w*|сдела\w*|созда\w*|завед\w*|добав\w*)\s+(?:[^\s.!?]+\s+){0,3}?напоминани\w*"
+    ),
+}
+
+
 def both(text: str, read_name: str, drafts: set[str]) -> bool:
     """В реплике и прямая просьба о документе, и вопрос: чтение не отменяет просьбы («переведи 90 себе, и мои реквизиты»)."""
     from apps.agent.core import intent
 
+    if any(op in drafts and rx.search(spoken(text)) for op, rx in NEEDS_PAPER.items()):
+        return True
     plain = intent.draft_asked_plainly(text) & drafts
     return bool(plain) and bool(intent.user_amounts(text)) and any(c.name == read_name for c in asks(text))
 
@@ -172,8 +186,8 @@ async def finish(orch: Orchestrator, run: Run) -> None:
     todo = [c for c in calls if not (COVERS.get(c.name, {c.name}) & shown) and orch.registry.get(c.name) is not None]
     if not todo or (len(calls) == 1 and not run.drafts and len(done) >= 2):
         return
-    if not run.drafts and not (done - {"find_counterparty"}):
-        return
+    if not run.drafts and not (done - {"find_counterparty"}) and not re.search(r"реквизит|рэквизит|унп|номер\s+сч", spoken(text)):
+        return  # получателя только искали — главное дело ещё впереди; «нужны его реквизиты» — это и было дело
     first = list(run.summary_lines)
     added: list[list[str]] = []
     for call in todo[:LIMIT]:

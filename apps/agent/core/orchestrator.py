@@ -847,6 +847,8 @@ class Orchestrator:
                 run.resume_call = ToolCall(id=f"code_{run.turn}", name="repeat_payment", arguments=repeat)
                 run.allowed_drafts |= {"repeat_payment"}
             fix = self._correction(run) if cancel is None and repeat is None and not changing else None
+            if fix is None and cancel is None and repeat is None and not changing:
+                fix = await self._other_payee(run)  # «ой, пчёлке же» следом за платежом
             fix = await self._payee_of_fix(run, fix) if fix is not None else None
             if fix is not None:
                 # «нет, не 300, а 350», «и назначение другое: …», «не ему, а Алексею» — поправка только что
@@ -1271,6 +1273,13 @@ class Orchestrator:
         if again.repeated(run.message, pending.root or pending.message) and not run.qa:
             self._ask_again(run, pending, "repeat")  # «положи на депозит 1000» дважды: повтор просьбы — не ответ на «какой срок?»
             return False
+        if pending.resolved.get("fix_payee") and (cp_id := await self._resolve_recipient(run, run.message, None)):
+            # «кому?» после «не ему…»: ответ — новый получатель той же поправки
+            fix = {"recipient_id": cp_id, **({"amount": Decimal(str(pending.resolved["amount"]))} if pending.resolved.get("amount") else {})}
+            run.session.pending = None
+            if calls := await self._correction_calls(run, fix):
+                run.code_calls, run.allowed_drafts = calls, {c.name for c in calls}
+                return True
         picked = again.reply(run.message, pending) or batch_file.plain_answer(run.message, pending)
         picked = picked or intent.match_option(run.message, [(o.id, o.label) for o in pending.options])
         # в ответе на «кому?» названа и сумма — её вариант не знает: разберёт _free_answer вместе с получателем
@@ -1703,6 +1712,8 @@ class Orchestrator:
         op = self.registry.get(last[2]) if last is not None else None
         if last is None or op is None or "counterparty_id" not in op.input_model.model_fields:
             return fix
+        if "recipient" not in fix and corrections.NOT_THIS_PAYEE_RE.search(intent.spoken(run.message)):
+            fix = {**fix, "recipient": corrections.other_who(run.message)}  # «ой не ему, пчёлке 45 рублей»
         try:
             book = await payees.book(run)
             found = takeback.names(run.message, [m for m in payees.mentions(run.message, book) if payees.sure(run.message, m)], book)
@@ -1872,8 +1883,9 @@ class Orchestrator:
             cp_id = await self._resolve_recipient(run, str(fix["recipient"]), args.get("counterparty_id"))
             if cp_id is None and await self._ask_typo(run, fix, op_name):
                 return []
-            if cp_id is None and not done:
-                return []
+            if cp_id is None:
+                await self._ask_other_payee(run, fix, op_name)
+                return []  # новый получатель не понятен: прежнему по такой реплике не платим никогда
             if cp_id is not None:
                 new["counterparty_id"] = cp_id
                 done = True
@@ -1917,6 +1929,44 @@ class Orchestrator:
             ToolCall(id=f"fix_cancel_{turn}", name="cancel_document", arguments={"document_id": doc_id}),
             ToolCall(id=f"fix_{turn}", name=op_name, arguments=new),
         ]
+
+    async def _other_payee(self, run: Run) -> dict[str, Any] | None:
+        """«ой, пчёлке же» следом за карточкой платежа: назван другой получатель из справочника — поправка."""
+        last, ask = run.session.last_draft_call, run.session.last_ask
+        low = intent.spoken(run.message)
+        if corrections.NOT_THIS_PAYEE_RE.search(low) and len(low.split()) <= 4 and last is not None and ask is not None:
+            if run.turn - ask.turn == 1 and not corrections.other_who(run.message) and not intent.user_amounts(run.message):
+                return {"recipient": ""}  # «ой, не ему»: кому — спросим
+        m = corrections.OTHER_WHO_RE.match(low)
+        if m is None or last is None or ask is None or not 1 <= run.turn - ask.turn <= 2 or run.allowed_drafts - {"create_payment_draft"}:
+            return None
+        op = self.registry.get(last[2])
+        if op is None or "counterparty_id" not in op.input_model.model_fields:
+            return None
+        cp_id = await self._resolve_recipient(run, m.group("who"), None)
+        mine = run.session.drafts.get(ask.document_id, ("", None))[1]
+        return {"recipient": m.group("who"), "recipient_id": cp_id} if cp_id and cp_id != mine else None
+
+    async def _ask_other_payee(self, run: Run, fix: dict[str, Any], op_name: str) -> None:
+        """Прежнего получателя отвергли, а нового код не узнал: один вопрос «кому?», сумма и назначение поправки не теряются."""
+        words = str(fix.get("recipient") or "")
+        try:
+            found = [c for m in payees.mentions(words, await payees.book(run)) for c in m.cps]
+        except BankError:
+            found = []
+        extra = {"amount": f"{fix['amount']:.2f}"} if "amount" in fix else {}
+        extra |= {"purpose": str(fix["purpose"])} if "purpose" in fix else {}
+        options = []
+        for n, cp in enumerate(list({c.id: c for c in found}.values())[:6], start=1):
+            run.session.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
+            one = option_for(cp, n)
+            options.append(one.model_copy(update={"payload": {**one.payload, "action": "fix", **extra}}))
+        options.append(Option(id="other", label=texts.t("clarify.other"), payload={"action": "other"}))
+        run.view.resolved = {**run.view.resolved, "fix_payee": True, **extra}
+        run.clarification = Clarification(
+            topic="counterparty", question=texts.t("clarify.counterparty.question_other"), reason=texts.t("clarify.counterparty.why_other"),
+            options=options, operation=op_name,
+        )  # fmt: skip
 
     async def _ask_typo(self, run: Run, fix: dict[str, Any], op_name: str) -> bool:
         """«Не ему, а лакраска»: новый получатель назван с опечаткой. Платёж на догадку код не готовит (docs/13, раздел 6) —
