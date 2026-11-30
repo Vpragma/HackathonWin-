@@ -668,12 +668,11 @@
   background: none;
   box-shadow: none;
 }
-.app4 .statement .tx,
-.app4 .pay4 .tx { display: grid; gap: 0; }
-.app4 .statement .tx__group { margin: 0; padding: 0; }
-.app4 .statement .tx__day { margin: 14px 0 0; color: var(--p7-text2); font: 400 var(--p7-13) / 1.4 var(--font-sans); }
-.app4 .statement .tx__rows { margin: 0; padding: 0; list-style: none; }
-.app4 .statement .tx__row {
+.app4 :is(.statement, .an6, .pay4) .tx { display: grid; gap: 0; }
+.app4 :is(.statement, .an6) .tx__group { margin: 0; padding: 0; }
+.app4 :is(.statement, .an6) .tx__day { margin: 14px 0 0; color: var(--p7-text2); font: 400 var(--p7-13) / 1.4 var(--font-sans); }
+.app4 :is(.statement, .an6) .tx__rows { margin: 0; padding: 0; list-style: none; }
+.app4 :is(.statement, .an6) .tx__row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
@@ -685,14 +684,14 @@
   border-radius: 0;
   background: none;
 }
-.app4 .statement .tx .icon-tile { display: none; }
-.app4 .statement .tx__name { font-size: var(--p7-17); font-weight: 500; line-height: 1.25; }
-.app4 .statement .tx__meta { color: var(--p7-text2); font-size: var(--p7-13); line-height: 1.35; }
-.app4 .statement .tx__amount { font-size: var(--p7-17); font-weight: 500; white-space: nowrap; }
-.app4 .statement .tx__amount[data-dir="in"] { color: var(--p7-ok); }
+.app4 :is(.statement, .an6) .tx .icon-tile { display: none; }
+.app4 :is(.statement, .an6) .tx__name { font-size: var(--p7-17); font-weight: 500; line-height: 1.25; }
+.app4 :is(.statement, .an6) .tx__meta { color: var(--p7-text2); font-size: var(--p7-13); line-height: 1.35; }
+.app4 :is(.statement, .an6) .tx__amount { font-size: var(--p7-17); font-weight: 500; white-space: nowrap; }
+.app4 :is(.statement, .an6) .tx__amount[data-dir="in"] { color: var(--p7-ok); }
 @media (max-width: 1023px) {
-  .app4 :is(.statement, .b7, .pay4) .tx__row { grid-template-areas: "name amount" "meta meta"; gap: 0 12px; padding: 9px 0 10px; }
-  .app4 :is(.statement, .b7, .pay4) :is(.tx__name, .tx__amount) { align-self: start; }
+  .app4 :is(.statement, .b7, .pay4, .an6) .tx__row { grid-template-areas: "name amount" "meta meta"; gap: 0 12px; padding: 9px 0 10px; }
+  .app4 :is(.statement, .b7, .pay4, .an6) :is(.tx__name, .tx__amount) { align-self: start; }
   .app4 .statement .filterbar { top: 6px; right: var(--p7-edge); width: 44px; }
   .app4 .statement .filterbar:focus-within,
   .app4 .statement .filterbar:has(.searchpill__clear) { width: calc(100% - 2 * var(--p7-edge)); }
