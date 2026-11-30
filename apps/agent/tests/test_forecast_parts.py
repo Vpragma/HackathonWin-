@@ -183,6 +183,17 @@ def test_loan_question_has_one_answer_about_money(shared: Stand, text: str, both
     assert "Ближайший платёж по кредиту" in reply.text and "На него" in reply.text, reply.text  # и ответ «хватит ли» — в видимом тексте
 
 
+@pytest.mark.parametrize("text", [
+    "Оплати счёт от Белмебельторга за фурнитуру и скажи, хватит ли потом на подоходный",
+    "заплати ковалёву 100 за доставку, и хватит ли потом на налог?",
+])  # fmt: skip
+def test_enough_for_the_tax_is_answered_by_the_payment(stand: Stand, text: str) -> None:
+    """Запись показа: под документом стояло «Не хватит 6 270,62 к 31.12», а «хватит и на подоходный» ушло в подробности."""
+    reply = stand.say("a", text)
+    assert reply.doc is not None and "на «Подоходный налог" in reply.text, reply.text
+    assert "forecast_balance" not in [s["operation"] for s in reply.body["steps"]], reply.text
+
+
 def test_date_of_the_salary_is_said_by_month(shared: Stand) -> None:
     from apps.agent.tools.wave2.forecast import PREPOSITIONAL
 
