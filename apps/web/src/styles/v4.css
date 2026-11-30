@@ -4082,3 +4082,109 @@
 :root[data-theme="light"] .app4 .chip:not(.chip--strong) {
   box-shadow: var(--edge);
 }
+
+/* ======================= Шкала текста: пять ступеней вместо двадцати двух (review-8, review-light) =======================
+   подпись 14 · текст 16 · заголовок блока 20 · заголовок экрана 28 (телефон 24) · число 40 (телефон 36);
+   главное число главной — 56 (телефон 44). Подписи — одним серым, жирное — заголовок и главное число. */
+.app4 {
+  --t-caption: 0.875rem;
+  --t-body: 1rem;
+  --t-title: 1.25rem;
+  --t-heading: 1.75rem;
+  --t-display: 2.5rem;
+  --t-hero: 3.5rem;
+  --text-sm: var(--t-caption);
+  --text-md: var(--t-body);
+  --text-lg: var(--t-body);
+  --text-xl: var(--t-title);
+  --text-2xl: var(--t-heading);
+  --text-3xl: var(--t-display);
+  --text-answer: var(--t-body);
+  --text-request: var(--t-body);
+  --text-table: var(--t-caption);
+  --text-headline: var(--t-display);
+  --text-amount: var(--t-display);
+}
+
+@media (max-width: 1023px) {
+  .app4 {
+    --t-heading: 1.5rem;
+    --t-display: 2.25rem;
+    --t-hero: 2.75rem;
+  }
+}
+
+/* подписи */
+.app4 .sign-card .fields dt,
+.app4 .says__who,
+.app4 .says__caption,
+.app4 .row4__date,
+.app4 .row4__sub,
+.app4 .panel:has(#an-cat) .bars__note,
+.app4 .side__subtitle,
+.app4 .turn__avatar,
+.app4 .sign-card__iso,
+.app4 .sign-card__iso .button,
+.app4 .sign-card__title,
+.app4 .sign-card[data-compact="true"] .sign-card__title,
+.app4 .donut__center .donut__caption {
+  font-size: var(--t-caption);
+}
+
+.app4 .sign-card__title,
+.app4 .sign-card[data-compact="true"] .sign-card__title {
+  color: var(--color-text-muted);
+  font-weight: var(--weight-medium);
+}
+
+/* текст */
+.app4 .fraud-stop__signals,
+.app4 .row4 .row4__face,
+.app4 .why__link,
+.app4 .sign-card .fields dd,
+.app4 .turn__foot .proc,
+.app4 .says__text,
+.app4 .sign-card__secondary > button,
+.app4 .answer__more,
+.app4 .sign-card__all-fields,
+.app4 .fraud-stop__advice,
+.app4 .fraud-stop__sep,
+.app4 .fraud-stop__payee,
+.app4 .rows4 .row4__amount,
+.app4 .assistant__composer .assistant__examples .chip {
+  font-size: var(--t-body);
+}
+
+/* заголовок блока */
+.app4 .sign-card .fields__row--main dd,
+.app4 .sign-card[data-compact="true"] .fields__row--main dd,
+.app4 .fraud-stop__amount {
+  font-size: var(--t-title);
+}
+
+/* заголовок экрана */
+.app4 .page4__title,
+.app4 .page__title,
+.app4 .hello__title,
+.app4 .home4 .hello__title,
+.app4 .fraud-stop__title,
+.app4 .spend4__total,
+.app4 .home4 .spend4__total,
+.app4 .donut__center .donut__total {
+  font-size: var(--t-heading);
+}
+
+/* число */
+.app4 .sees .hero__amount,
+.app4 .home4 .sees .hero__amount,
+.app4 .donut__total,
+.app4 .sign-card__total,
+.app4 .sign-card[data-compact="true"] .sign-card__total,
+.app4 .says__big {
+  font-size: var(--t-display);
+}
+
+/* главное число главной */
+.app4 .home4 .says__big {
+  font-size: var(--t-hero);
+}
