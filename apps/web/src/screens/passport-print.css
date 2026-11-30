@@ -1,5 +1,5 @@
 /*
- * Печать паспорта (круг живых проверяющих, А5): один лист, всё содержимое, без кнопок, значков и колонок. Цвета — чёрным
+ * Печать паспорта (круг живых проверяющих, А5): один лист, крупно и по-человечески, без кнопок, значков и колонок. Цвета — чёрным
  * по белому системными словами Canvas и CanvasText: на бумаге тёмной темы не бывает.
  */
 
@@ -19,7 +19,8 @@
   margin: 12mm;
 }
 
-/* раскладка листа: ширина бумаги, мелкий плотный текст */
+/* раскладка листа: ширина бумаги, текст 10,5 пункта. На бумагу идёт понятное человеку: реквизиты, кто попросил и
+   подписал, проверки, путь; шаги помощника, исходные данные и разметка ISO остаются на экране (круг 2, п. 17) */
 :root[data-sheet] .passport {
   zoom: var(--sheet-zoom, 1);
   box-sizing: border-box;
@@ -27,15 +28,18 @@
   max-width: none;
   margin: 0;
   padding: 0;
-  font-size: 12px;
-  line-height: 1.35;
+}
+
+:root[data-sheet] .passport * {
+  font-size: 14px;
+  line-height: 1.4;
 }
 
 :root[data-sheet] .passport :is(.card, .passport__row, .passport__payment, .passport__grid, .passport__rows, .passport__head) {
   margin: 0;
-  padding-block: 3px;
+  padding-block: 5px;
   padding-inline: 0;
-  gap: 2px 12px;
+  gap: 4px 16px;
   border-radius: 0;
   background: none;
   box-shadow: none;
@@ -46,9 +50,10 @@
   display: block;
 }
 
-:root[data-sheet] .passport .passport__row:not([hidden]) {
+:root[data-sheet] .passport .passport__row:not([hidden], [data-print="no"]) {
   display: grid;
-  grid-template-columns: 130px minmax(0, 1fr);
+  grid-template-columns: 170px minmax(0, 1fr);
+  break-inside: avoid;
 }
 
 :root[data-sheet] .passport .passport__grid {
@@ -60,24 +65,23 @@
   display: block;
 }
 
-:root[data-sheet] .passport :is(p, dd, dt, li, td, th, blockquote, span, code, b) {
-  font-size: 12px;
-  line-height: 1.35;
+:root[data-sheet] .passport :is(h1, .passport__title) {
+  font-size: 24px;
 }
 
-:root[data-sheet] .passport :is(h1, .passport__title) {
-  font-size: 20px;
+:root[data-sheet] .passport h2 {
+  font-size: 17px;
+}
+
+:root[data-sheet] .passport :is(.passport__sum, .passport__sum *) {
+  font-size: 26px;
 }
 
 :root[data-sheet] .passport :is(p, ol, ul, table, blockquote) {
   margin-block: 2px;
 }
 
-:root[data-sheet] .passport :is(td, th) {
-  padding-block: 1px;
-}
-
-:root[data-sheet] .passport :is(.passport__nav, .passport__row--trace, button, svg, .icon, .art, .check__mark) {
+:root[data-sheet] .passport :is(.passport__nav, .passport__row--trace, .passport__row[data-print="no"], .sign-card__file, button, svg, .icon, .art, .check__mark) {
   display: none;
 }
 

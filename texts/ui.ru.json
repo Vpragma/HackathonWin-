@@ -597,15 +597,22 @@
       "certificate": "Справка",
       "certificates": {
         "certificate_balance": "Об остатке на счёте",
-        "certificate_account": "О наличии счёта"
+        "certificate_account": "О наличии счёта",
+        "certificate_turnover": "Об оборотах по счёту",
+        "certificate_no_debt": "Об отсутствии задолженности"
       },
+      "certificate_period": "За период",
+      "certificate_account": "Счёт",
+      "certificate_purpose": "Для чего",
+      "certificate_fee": "Плата",
+      "certificate_free": "Бесплатно",
       "certificate_language": "Язык справки",
       "languages": {
         "ru": "Русский",
         "en": "Английский"
       },
       "certificate_as_of": "На дату",
-      "certificate_download": "Скачать справку, PDF",
+      "certificate_download": "Скачать справку (PDF)",
       "reminder_text": "О чём напомнить",
       "reminder_date": "Когда",
       "reminder_days_before": "за {days} дн. до срока платежа",
@@ -741,6 +748,7 @@
     "sms_sign_batch": "{bank_name}: код {code} для подписи пакета: платежей {count}, всего {amount}. Никому не сообщайте код, даже сотруднику банка.",
     "sms_confirm_action": "{bank_name}: код {code} для подтверждения: {action}. Никому не сообщайте код, даже сотруднику банка.",
     "overdraft_change": "лимит овердрафта {limit}",
+    "certificate_period": "{title} за {date_from}–{date_to}",
     "empty": "Сообщений нет",
     "demo_title": "Телефон, демо",
     "code_label": "Код",
@@ -2117,6 +2125,7 @@
     "raw_show": "Показать как есть",
     "raw_hide": "Скрыть служебное",
     "verifying": "Проверяю…",
+    "verifying_long": "Проверяю все записи журнала…",
     "none_by_filter": "Таких записей в этом запросе нет.",
     "model_chose": "Модель выбрала: {list}",
     "model_tools": "Операций на выбор: {count}. Операции, которая платит, среди них нет.",

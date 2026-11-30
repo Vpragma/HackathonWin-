@@ -31,7 +31,7 @@ from apps.common.bank import (
     fingerprint_of,
 )
 from apps.common.clock import Clock
-from apps.common.money import format_money, q
+from apps.common.money import format_date, format_money, q
 from apps.common.moneylogic import search_match
 from apps.common.naming import clean_party_name
 from apps.mockbank import codec, wave2
@@ -1222,13 +1222,22 @@ class BankCore:
         if doc.amount <= 0 and doc.type == "request" and doc.fee > 0:
             # Заявка с платой (справка по тарифам): человек видит в SMS, что подтверждает и сколько спишется.
             return text("phone.sms_paid_request", bank_name=self.bank_name, code=code,
-                        title=self.request_title(doc), fee=format_money(doc.fee, doc.currency))  # fmt: skip
+                        title=self.certificate_title(doc), fee=format_money(doc.fee, doc.currency))  # fmt: skip
         if doc.amount <= 0:
             return text("phone.sms_confirm_action", bank_name=self.bank_name, code=code,
                         action=self.action_title(doc))  # fmt: skip
         if doc.counterparty_id and doc.payee_iban and doc.type in PAYMENT_TYPES | {"own_transfer"}:
             return text("phone.sms_sign", bank_name=self.bank_name, code=code, amount=amount,
                         recipient=doc.payee_name, account_last4=rq.iban_tail(doc.payee_iban))  # fmt: skip
+        d = doc.details
+        if doc.type == "fx_order" and d.get("buy_amount"):
+            # что уйдёт и что придёт: курс и рубли человек сверяет и в SMS
+            return text("phone.sms_by_type.fx_order", bank_name=self.bank_name, code=code,
+                        buy_amount=format_money(D(str(d["buy_amount"])), str(d["buy_currency"])),
+                        sell_amount=format_money(D(str(d["sell_amount"])), str(d["sell_currency"])))  # fmt: skip
+        if doc.type == "deposit_order" and d.get("end_on"):
+            return text("phone.sms_by_type.deposit_order", bank_name=self.bank_name, code=code, amount=amount,
+                        date=format_date(date.fromisoformat(str(d["end_on"]))))  # fmt: skip
         return text("phone.sms_sign_document", bank_name=self.bank_name, code=code,
                     doc_type=self.doc_title(doc.type), amount=amount)  # fmt: skip
 
@@ -1242,6 +1251,8 @@ class BankCore:
     def action_title(self, doc: Document) -> str:
         """Что подтверждается, для SMS без суммы: «Действие с картой **** 4821». Тексты — texts/ui.ru.json."""
         title = self.doc_title(doc.type)
+        if doc.type == "request" and str(doc.details.get("kind") or "").startswith("certificate"):
+            return self.certificate_title(doc)
         if doc.type == "request" and doc.details.get("kind") == "overdraft_change":
             return text("phone.overdraft_change", limit=format_money(D(str(doc.details.get("new_limit") or "0"))))
         if doc.type == "card_action":
@@ -1250,6 +1261,15 @@ class BankCore:
             except KeyError:
                 return f"{title} {self._card_mask(doc)}".strip()
         return title
+
+    def certificate_title(self, doc: Document) -> str:
+        """«Справка об оборотах за 01.01–30.11.2026»: что именно подписывают, а не «Заявка»."""
+        title, d = self.request_title(doc), doc.details
+        if not (d.get("date_from") and d.get("date_to")):
+            return title
+        a, b = date.fromisoformat(str(d["date_from"])), date.fromisoformat(str(d["date_to"]))
+        start = f"{a:%d.%m}" if a.year == b.year else format_date(a)
+        return text("phone.certificate_period", title=title, date_from=start, date_to=format_date(b))
 
     def _card_mask(self, doc: Document) -> str:
         card = next((c for c in self.data.cards if c.id == doc.details.get("card_id")), None)

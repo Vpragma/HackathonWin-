@@ -941,7 +941,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
                                    counterparty_id=counterparty_id)  # fmt: skip
 
     @app.get("/v1/accounts/{account_id}/statement-file", name="get_statement_file", tags=["read"])
-    def get_statement_file(request: Request, account_id: str, format: Literal["pdf", "csv"] = "pdf",  # noqa: A002
+    def get_statement_file(request: Request, account_id: str, format: Literal["pdf", "csv", "xlsx"] = "pdf",  # noqa: A002
                            date_from: date | None = None, date_to: date | None = None, q: str | None = None,
                            direction: Literal["debit", "credit"] | None = None, amount_min: str | None = None,
                            amount_max: str | None = None, counterparty_id: str | None = None) -> Response:  # fmt: skip

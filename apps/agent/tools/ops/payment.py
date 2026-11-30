@@ -723,7 +723,7 @@ async def _after_payment_calendar(
     values = {"due_date": format_date(o.due_date), "obligation": o.title, "amount": format_money(o.amount, o.currency)}
     if left >= 0:
         ctx.facts.money(
-            texts.label("balance_after"),
+            texts.label("balance_after_obligation"),
             left,
             step=ctx.step_id,
             event=None,
