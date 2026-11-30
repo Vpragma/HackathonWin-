@@ -13,8 +13,10 @@ for (const theme of ["dark", "light"] as const)
     test.setTimeout(150_000);
     mkdirSync(dir, { recursive: true });
     await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
-    await expect(page.locator(".h7-pile .ph__lead")).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(".home7-pile .ph__lead")).toBeVisible({ timeout: 20_000 });
     await expect(page.locator(".site-line").filter({ visible: true }), "строка «учебный банк» на месте").toHaveCount(1);
+    // обёртка главной прозрачна: на столе лежат листы, а не цветная плита (имя класса однажды совпало со штриховкой графиков)
+    expect(await page.locator(".home7").evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
     for (const [width, height] of isMobile(info) ? PHONE : DESK) {
       await page.setViewportSize({ width, height });
       await page.waitForTimeout(500);
