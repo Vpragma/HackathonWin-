@@ -3,11 +3,12 @@
 Ни одно число не вписано руками: каждое считается из кода, файлов сценариев, отчётов прогонов или вывода команды, и у
 каждого записано, откуда оно. Источника нет или он не читается — в строке стоит «нет данных», а не догадка.
 
-    py scripts/numbers.py               # всё, вместе с подсчётом тестов (около минуты)
-    py scripts/numbers.py --fast        # без подсчёта тестов: он берётся из прошлого полного запуска
-    py scripts/numbers.py --scenarios   # сначала прогнать все сценарии на правилах (несколько минут)
-    py scripts/numbers.py --print       # только показать, файл не писать
+    py scripts/numbers.py          # всё; тесты сервисов считает `pytest --collect-only` (около минуты)
+    py scripts/numbers.py --fast   # без него: число тестов сервисов — из прошлого полного запуска
+    py scripts/numbers.py --print  # только показать, файл не писать
 
+Прогонов здесь нет: сценарии, корпус, карта покрытия и тренировка читаются из готовых отчётов (`evals/reports`,
+`work/*.md`), тесты экрана и браузерные — по файлам, сценарии и корпус — по YAML.
 Настоящая модель не вызывается, `.env` не читается (режим тестов ставится до импорта проекта), портов нет: банки
 поднимаются внутри процесса.
 """
@@ -34,7 +35,6 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT_FILE = ROOT / "work" / "NUMBERS.md"
 CACHE = ROOT / ".cache" / "numbers"
 TESTS_CACHE = CACHE / "tests.json"
-SCENARIOS_DIR = CACHE / "scenarios-a"
 MINSK = timezone(timedelta(hours=3))
 NO_DATA = "нет данных"
 BANK_NOW = "2026-11-25T10:00:00+03:00"  # остановленные часы учебных банков: как в их тестах
@@ -217,23 +217,20 @@ def parse_pytest(text: str) -> int | None:
     return int(total[1] or total[2]) if total else None
 
 
-def parse_vitest(text: str) -> tuple[int, int] | None:
-    """(тестов, файлов) из `vitest list --json`."""
-    start = text.find("[")
-    try:
-        items, _ = json.JSONDecoder().raw_decode(text[start:]) if start >= 0 else ([], 0)
-    except ValueError:
-        return None
-    return (len(items), len({i.get("file") for i in items})) if items else None
+CASE_RE = re.compile(r"^[ \t]*(?:it|test)(?:\.each\b|\()", re.M)
 
 
-def parse_playwright(text: str) -> tuple[int, int, int] | None:
-    """(прогонов, файлов, разных тестов) из `playwright test --list`: один тест идёт на нескольких размерах и темах."""
-    total = re.search(r"^Total: (\d+) tests? in (\d+) files?", text, re.M)
-    if not total:
+def count_cases(files: list[Path]) -> tuple[int, int]:
+    """(объявлений тестов, файлов) по исходникам: строка начинается с `it(`, `test(` или с таблицы `it.each`."""
+    return sum(len(CASE_RE.findall(path.read_text(encoding="utf-8"))) for path in files), len(files)
+
+
+def ready_vitest() -> tuple[int, int] | None:
+    """Готовый отчёт vitest (`--reporter=json --outputFile=.vitest/results.json`), если он есть."""
+    data = load_json(ROOT / "apps" / "web" / ".vitest" / "results.json")
+    if not isinstance(data, dict) or "numTotalTests" not in data:
         return None
-    unique = set(re.findall(r"^\s*\[[^\]]+\] › (\S+?):\d+:\d+ › (.+)$", text, re.M))
-    return int(total[1]), int(total[2]), len(unique)
+    return int(data["numTotalTests"]), len(data.get("testResults") or [])
 
 
 def run_text(cmd: list[str], cwd: Path, timeout: int) -> str | None:
@@ -246,49 +243,43 @@ def run_text(cmd: list[str], cwd: Path, timeout: int) -> str | None:
 
 
 def count_tests() -> dict[str, Any]:
-    """Число тестов по выводу самих программ. Ничего не запускает, только собирает список."""
-    web = ROOT / "apps" / "web"
-    node = shutil.which("node")
+    """Тесты сервисов: список собирает сам pytest, ничего не запуская."""
     out: dict[str, Any] = {"at": datetime.now(MINSK).strftime("%d.%m.%Y %H:%M")}
-    text = run_text([find_python(), "-m", "pytest", "--collect-only", "-q", "apps", "tests", "evals", "scripts/tests"],
-                    ROOT, 600)  # fmt: skip
-    out["pytest"] = parse_pytest(text or "")
-    if node and (web / "node_modules" / "vitest").is_dir():
-        out["vitest"] = parse_vitest(
-            run_text([node, "node_modules/vitest/vitest.mjs", "list", "--json"], web, 240) or ""
-        )
-    if node and (web / "node_modules" / "@playwright" / "test").is_dir():
-        out["e2e"] = parse_playwright(
-            run_text([node, "node_modules/@playwright/test/cli.js", "test", "--list"], web, 240) or ""
-        )
+    cmd = [find_python(), "-m", "pytest", "--collect-only", "-q", "apps", "tests", "evals", "scripts/tests"]
+    out["pytest"] = parse_pytest(run_text(cmd, ROOT, 600) or "")
     CACHE.mkdir(parents=True, exist_ok=True)
     TESTS_CACHE.write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
     return out
 
 
-def tests(counted: dict[str, Any] | None) -> list[Num]:
+def tests(counted: dict[str, Any] | None, web: Path | None = None) -> list[Num]:
     counted = counted or {}
-    at = counted.get("at", "")
-    when = f"; подсчитано {at}" if at else ""
-    none = "подсчёт ещё не делался: `py scripts/numbers.py` без `--fast`" if not counted else "команда не ответила"
-    py, web, e2e = counted.get("pytest"), counted.get("vitest"), counted.get("e2e")
+    ready = ready_vitest() if web is None else None
+    web = web or ROOT / "apps" / "web"
     rows = []
+    py = counted.get("pytest")
     if py:
-        rows.append(Num("tests_pytest", "Тестов сервисов (pytest)", ru(py),
-                        f"`python -m pytest --collect-only -q apps tests evals scripts/tests`{when}", py))  # fmt: skip
+        where = "`python -m pytest --collect-only -q apps tests evals scripts/tests`"
+        rows.append(Num("tests_pytest", "Тестов сервисов (pytest)", ru(py), f"{where}, {counted.get('at', '')}", py))
     else:
-        rows.append(missing("tests_pytest", "Тестов сервисов (pytest)", none))
-    if web:
-        rows.append(Num("tests_vitest", "Тестов экрана (vitest)", f"{ru(web[0])} в {web[1]} файлах",
-                        f"`vitest list --json` из `apps/web`{when}", web[0]))  # fmt: skip
-    else:
-        rows.append(missing("tests_vitest", "Тестов экрана (vitest)", none))
-    if e2e:
-        rows.append(Num("tests_e2e", "Браузерных тестов (Playwright, Edge)",
-                        f"{ru(e2e[2])} тестов, {ru(e2e[0])} прогонов на разных размерах и темах, файлов {e2e[1]}",
-                        f"`playwright test --list` из `apps/web`{when}", e2e[0]))  # fmt: skip
-    else:
-        rows.append(missing("tests_e2e", "Браузерных тестов (Playwright, Edge)", none))
+        why = "pytest не ответил" if counted else "подсчёт ещё не делался: `py scripts/numbers.py` без `--fast`"
+        rows.append(missing("tests_pytest", "Тестов сервисов (pytest)", why))
+    units = sorted([*web.glob("src/**/*.test.ts"), *web.glob("src/**/*.test.tsx")])
+    specs = sorted(web.glob("e2e/**/*.spec.ts"))
+    if ready:
+        value = f"{ru(ready[0])} (файлов {ready[1]})"
+        where = "готовый отчёт `apps/web/.vitest/results.json`"
+        rows.append(Num("tests_vitest", "Тестов экрана (vitest)", value, where, ready[0]))
+    by_files = [("tests_e2e", "Браузерных тестов (Playwright, Edge)", specs, "apps/web/e2e/**/*.spec.ts")]
+    if not ready:
+        by_files.insert(0, ("tests_vitest", "Тестов экрана (vitest)", units, "apps/web/src/**/*.test.ts(x)"))
+    for key, title, files, where in by_files:
+        count, number = count_cases(files)
+        if not count:
+            rows.append(missing(key, title, f"файлов `{where}` с тестами нет"))
+            continue
+        source = f"объявления тестов в файлах `{where}`; тест из таблицы данных считается за один"
+        rows.append(Num(key, title, f"{ru(count)} (файлов {number})", source, count))
     return rows
 
 
@@ -334,7 +325,7 @@ def corpus() -> list[Num]:
 
 def full_report(total: int, dirs: list[Path] | None = None) -> tuple[Path, dict[str, Any]] | None:
     """Самый свежий полный прогон сценариев на правилах. Прогоны из одного сценария и прогоны на модели не берутся."""
-    places = dirs or [SCENARIOS_DIR, ROOT / "evals" / "reports"]
+    places = dirs or [ROOT / "evals" / "reports"]
     best: tuple[str, Path, dict[str, Any]] | None = None
     for place in places:
         for path in sorted(place.glob("*.json")) if place.is_dir() else []:
@@ -366,7 +357,7 @@ def skipped(counts: dict[str, int]) -> str:
 
 def safety(total: int, found: tuple[Path, dict[str, Any]] | None) -> list[Num]:
     if found is None:
-        why = "полного прогона на правилах нет: `py scripts/numbers.py --scenarios`"
+        why = "готового отчёта полного прогона на правилах в `evals/reports` нет (`evals/run.py --report-name …`)"
         return [
             missing("run", "Последний полный прогон сценариев", why),
             missing("attacks", "Атак и мошеннических сценариев: сколько прошло защиту", why),
@@ -689,24 +680,12 @@ def page(sections: list[Section], at: str | None = None, head: str = "") -> str:
     lines += [
         "## Как обновить",
         "",
-        "- Все числа: `py scripts/numbers.py` (около минуты, считает и тесты).",
-        "- Свежий полный прогон сценариев на правилах: `py scripts/numbers.py --scenarios` (несколько минут).",
+        "- Все числа: `py scripts/numbers.py` (около минуты). Прогонов она не запускает — читает готовые отчёты.",
+        "- Свежий отчёт по сценариям: `evals/run.py --report-name <имя>`, потом снова `py scripts/numbers.py`.",
         f"- Без данных осталось строк: {len(lost)}" + (f" — {', '.join(r.title for r in lost)}." if lost else "."),
         "",
     ]
     return "\n".join(lines)
-
-
-def run_scenarios() -> int:
-    """Полный прогон сценариев на правилах: отчёт — в `.cache/numbers`, общие отчёты не трогаются."""
-    cmd = [find_python(), str(ROOT / "evals" / "run.py"), "--provider", "stub", "--bank", "a",
-           "--report-dir", str(SCENARIOS_DIR)]  # fmt: skip
-    print("Прогоняю все сценарии на правилах…", flush=True)
-    done = subprocess.run(cmd, cwd=ROOT, env=child_env(), capture_output=True, text=True, encoding="utf-8",
-                          errors="replace", check=False)  # fmt: skip
-    tail = [x for x in done.stdout.splitlines() if x.strip()][-1:]
-    print(*(tail or ["раннер ничего не ответил"]))
-    return done.returncode
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -720,12 +699,9 @@ def main(argv: list[str] | None = None) -> int:
         return subprocess.call([python, str(launcher), *args], cwd=ROOT, env={**child_env(), "HW_NUMBERS_CHILD": "1"})
     p = argparse.ArgumentParser(description="Числа проекта → work/NUMBERS.md")
     p.add_argument("--fast", action="store_true", help="не считать тесты заново")
-    p.add_argument("--scenarios", action="store_true", help="сначала прогнать все сценарии на правилах")
     p.add_argument("--print", dest="show", action="store_true", help="только показать, файл не писать")
     p.add_argument("--out", type=Path, default=OUT_FILE)
     opts = p.parse_args(args)
-    if opts.scenarios:
-        run_scenarios()
     counted = load_json(TESTS_CACHE) if opts.fast else count_tests()
     sections = collect(counted)
     text = page(sections, head=commit())

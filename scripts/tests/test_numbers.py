@@ -175,7 +175,7 @@ def test_absent_sources_give_no_data_and_not_a_guess(tmp_path):
         *pn.speed([], None),
         *pn.memory([tmp_path / "STATUS.md"]),
         *pn.spend([], tmp_path / "STATUS.md"),
-        *pn.tests(None),
+        *pn.tests(None, tmp_path),
     ]
     assert len(empty) >= 12
     assert {r.value for r in empty} == {pn.NO_DATA}
@@ -224,27 +224,33 @@ def test_counts_are_read_from_the_output_of_the_programs():
         pn.parse_pytest("tests/test_b.py::test_one\ntests/test_b.py::test_two[x y]\n\n2 tests collected in 0.1s") == 2
     )
     assert pn.parse_pytest("ничего") is None
-    listed = json.dumps([{"name": "а", "file": "A.test.tsx"}, {"name": "б", "file": "A.test.tsx"}])
-    assert pn.parse_vitest("шум\n" + listed) == (2, 1)
-    assert pn.parse_vitest("") is None
-    text = (
-        "Listing tests:\n"
-        "  [desktop] › mock\\a.spec.ts:10:3 › платёж › подпись\n"
-        "  [mobile] › mock\\a.spec.ts:10:3 › платёж › подпись\n"
-        "  [desktop] › mock\\a.spec.ts:20:3 › отказ\n"
-        "Total: 3 tests in 1 file\n"
+
+
+def test_screen_tests_are_counted_by_files(tmp_path):
+    src, e2e = tmp_path / "src" / "chat", tmp_path / "e2e" / "mock"
+    src.mkdir(parents=True)
+    e2e.mkdir(parents=True)
+    (src / "a.test.tsx").write_text(
+        'describe("чат", () => {\n  it("раз", () => {});\n  it.each([1, 2])("таблица %s", () => {});\n'
+        '  test("два", () => {});\n  const it2 = "it(";\n});\n',
+        encoding="utf-8",
     )
-    assert pn.parse_playwright(text) == (3, 1, 2)
-    rows = pn.tests({"at": "30.11.2026 20:38", "pytest": 1234, "vitest": [2, 1], "e2e": [3, 1, 2]})
+    (e2e / "b.spec.ts").write_text(
+        'test.describe("платёж", () => {\n  test.beforeEach(() => {});\n  test("подпись", async () => {\n'
+        '    test.setTimeout(1);\n    test.skip(true, "почему");\n  });\n});\n',
+        encoding="utf-8",
+    )
+    rows = pn.tests({"at": "30.11.2026 20:38", "pytest": 1234}, tmp_path)
     assert one(rows, "tests_pytest").value == "1 234"
-    assert one(rows, "tests_e2e").value.startswith("2 тестов, 3 прогонов")
+    assert (one(rows, "tests_vitest").raw, one(rows, "tests_vitest").value) == (3, "3 (файлов 1)")
+    assert one(rows, "tests_e2e").raw == 1
 
 
 # --- страница --------------------------------------------------------------------------------------------
 
 
 def test_every_row_of_the_page_names_its_source():
-    sections = pn.collect({"at": "сейчас", "pytest": 10, "vitest": [2, 1], "e2e": [3, 1, 2]})
+    sections = pn.collect({"at": "сейчас", "pytest": 10})
     rows = [r for s in sections for r in s.rows]
     assert len(rows) >= 20
     assert len({r.key for r in rows}) == len(rows), "одно и то же число названо дважды"
@@ -271,4 +277,4 @@ def test_the_script_named_like_a_standard_module_does_not_break_it():
     assert done.stdout.strip() == "ok", done.stderr
     asked = subprocess.run([sys.executable, str(ROOT / "scripts" / "numbers.py"), "--help"], cwd=ROOT, timeout=50,
                            capture_output=True, text=True, encoding="utf-8", check=False)  # fmt: skip
-    assert asked.returncode == 0 and "--scenarios" in asked.stdout, asked.stderr
+    assert asked.returncode == 0 and "--fast" in asked.stdout, asked.stderr
