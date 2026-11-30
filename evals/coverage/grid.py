@@ -21,8 +21,8 @@
 - вживую первую реплику (или все, `order_all`) говорит модель-«человек» по `goal` и приказу `order`;
 - `sense=True` — разговор отдаётся ещё и судье здравого смысла (`sense.py`, В): клетки без цели и ответы на вопросы.
 
-Клиент клетки выбирается по кругу (`client_of`): за круг каждый вид проверен у каждого клиента. У вида без операции
-строка одна, поэтому его клетка играется столько раз, сколько у банка клиентов (и не меньше `variants`).
+Клиент клетки выбирается по кругу (`client_of`): за круг каждый вид проверен у каждого клиента. Клеток у вида меньше, чем
+клиентов у банка (вид без операции, «как в прошлый раз»), — они играются по нескольку раз, у разных клиентов.
 
 Файлы реплик (`files`): сначала `evals/coverage/files/`, потом `demo/invoices/`.
 """
@@ -174,12 +174,20 @@ def clients_of(bank: str) -> tuple[Client, ...]:
     return tuple(c for c in CLIENTS if c.bank == bank)
 
 
-def client_of(cell: Cell, turn: int = 0) -> Client:
-    """Клиент клетки по кругу: у одного вида соседние операции достаются разным клиентам, и круг от круга — другим."""
-    row = [NO_OP, *operations()].index(cell.op)
-    col = [k.id for k in KINDS].index(cell.kind)
+@lru_cache(maxsize=256)
+def living(kind: str, bank: str) -> tuple[Cell, ...]:
+    """Клетки вида, которые бывают, — по порядку операций."""
+    every = (Cell(kind, op, bank) for op in (NO_OP, *operations()))
+    return tuple(c for c in every if never(c) is None)
+
+
+def client_of(cell: Cell, turn: int = 0, variant: int = 0) -> Client:
+    """Клиент клетки по кругу: соседние клетки вида (и варианты одной клетки) достаются разным клиентам, круг от круга —
+    другим. Вариантов у вида столько, чтобы за круг он дошёл до каждого клиента (`run.variants_of`)."""
+    row = living(cell.kind, cell.bank)
     pool = clients_of(cell.bank)
-    return pool[(row + 2 * col + turn) % len(pool)]
+    col = [k.id for k in KINDS].index(cell.kind)
+    return pool[(row.index(cell) + variant * len(row) + col + turn) % len(pool)]
 
 
 # --- операции ------------------------------------------------------------------------------------------------------------

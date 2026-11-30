@@ -58,6 +58,11 @@ CARDS = {"a": (("cardp_lunch", "Обед"), ("cardp_road", "Дорога"), ("ca
 PLANS = {"a": (("plan_light", "Лёгкий"), ("plan_business", "Бизнес")), "b": (("plan_gate", "Калитка"), ("plan_fort", "Крепость"))}
 
 
+def val(x: Any) -> str:
+    """Значение перечисления или сама строка: банк отдаёт и так, и так."""
+    return str(getattr(x, "value", x))
+
+
 class Me:
     """Клиент клетки глазами построителя дел: получатели, документы, счета — его собственные."""
 
@@ -96,7 +101,7 @@ class Me:
 
     @property
     def byn(self) -> Any:
-        return next(a for a in self.w.accounts if a.currency.value == "BYN" and a.kind.value == "current")
+        return next(a for a in self.w.accounts if val(a.currency) == "BYN" and val(a.kind) == "current")
 
     @property
     def available(self) -> str:
@@ -203,7 +208,7 @@ def _reconcile(me: Me) -> Deed:
 
 @deed_of("get_document_status")
 def _status(me: Me) -> Deed:
-    drafts = [d for d in me.w.docs if d.status.value == "DRAFT"]
+    drafts = [d for d in me.w.docs if val(d.status) == "DRAFT"]
     has = [format_amount(drafts[0].amount)] if len(drafts) == 1 and drafts[0].amount else []
     return read("get_document_status", "какие документы ждут моей подписи", "Узнать, какие документы ещё не подписаны.", word="статус", fragment="какие документы жд",
                 ops=["get_document_status", "daily_digest"], has=has, slang="че там висит неподписанное", en="which documents are waiting for my signature",
@@ -338,7 +343,7 @@ def _requisites(me: Me) -> Deed:
 
 @deed_of("export_payment_iso")
 def _iso(me: Me) -> Deed:
-    docs = [d for d in me.w.docs if d.type.value == "payment_order" and d.status.value in ("EXECUTED", "DRAFT")]
+    docs = [d for d in me.w.docs if val(d.type) == "payment_order" and val(d.status) in ("EXECUTED", "DRAFT")]
     if not docs:
         raise Skip("платежей нет")
     n = docs[0].number
@@ -456,7 +461,7 @@ def _card(me: Me) -> Deed:
 
 @deed_of("create_fx_order")
 def _fx(me: Me) -> Deed:
-    have = {a.currency.value for a in me.w.accounts}
+    have = {val(a.currency) for a in me.w.accounts}
     if "USD" in have:
         cur, word, en, by = "USD", "долларов", "dollars", "даляраў"
     elif "EUR" in have:
@@ -555,7 +560,7 @@ def _reminder(me: Me) -> Deed:
 
 @deed_of("cancel_document")
 def _cancel(me: Me) -> Deed:
-    drafts = [d for d in me.w.docs if d.status.value == "DRAFT"]
+    drafts = [d for d in me.w.docs if val(d.status) == "DRAFT"]
     if not drafts:
         raise Skip("неподписанных документов нет")
     d = drafts[0]
