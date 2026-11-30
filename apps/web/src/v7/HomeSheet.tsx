@@ -1,0 +1,131 @@
+import { Link } from "react-router";
+import { ATTACH_ACCEPT } from "../chat/Attachment";
+import { docTitle } from "../components/docTitle";
+import type { AccountWithBalance } from "../components/AccountsPanel";
+import { Icon } from "../components/Icon";
+import type { Document } from "../contracts/bank";
+import type { SpendingReport } from "../contracts/bank_money";
+import { overdraftLimit } from "../bankCaps";
+import { formatDate } from "../format/date";
+import { formatMoney } from "../format/money";
+import { t, tList } from "../texts";
+import { splitLegal } from "../v4/PaymentsScreen";
+import type { Due } from "../v4/due";
+import { Paper, PaperAmount, PaperCell, PaperCells, PaperEdge, PaperHead, PaperPlace, PaperStrip, PaperStripLink } from "./Paper";
+
+interface Props {
+  accounts: AccountWithBalance[];
+  waiting: Document[];
+  due: Due | null;
+  today: string;
+  onAsk: (text: string) => void;
+  onDraft: (text: string) => void;
+}
+
+/**
+ * Лист на столе: что помощник заметил по датам (черновик — его ещё нет в банке), иначе документ, который ждёт подписи, иначе
+ * остаток. Остальные ждущие бумаги — один край под листом с числом, сколько бы их ни было.
+ */
+export function HomeSheet({ accounts, waiting, due, today, onAsk, onDraft }: Props) {
+  const first = waiting[0];
+  const main = accounts.find((a) => a.account.is_default) ?? accounts[0];
+  const rest = due ? waiting : waiting.slice(1);
+  const next = rest[0];
+  return (
+    <div className="p7-home__pile">
+      {due ? (
+        <Paper className="ph__lead" state="draft" data-enter="true">
+          <PaperHead as="h2" title={t("v7.home.order")} note={t("v7.home.draft", { date: formatDate(today) })} seed={due.id} />
+          <PaperAmount className="ph__amount" amount={due.sum} currency={due.currency} />
+          <PaperCells>
+            <PaperCell label={t("v7.home.what")} size="name">
+              {due.what}
+            </PaperCell>
+          </PaperCells>
+          <PaperPlace byLabel={t("v7.will_fill")} />
+          <PaperStrip className="ph__go" onClick={() => onAsk(due.ask)}>
+            {t("v6.due.action")}
+          </PaperStrip>
+        </Paper>
+      ) : first ? (
+        <Paper className="ph__lead" data-enter="true">
+          <PaperHead as="h2" title={docTitle(first)} date={formatDate(first.created_at)} />
+          <PaperAmount className="ph__amount" amount={first.total_debit ?? first.amount ?? "0"} currency={first.currency ?? "BYN"} />
+          <PaperCells>
+            {first.payee?.name ? (
+              <PaperCell label={t("v7.home.payee")} size="name">
+                {splitLegal(first.payee.name).short}
+              </PaperCell>
+            ) : null}
+          </PaperCells>
+          <PaperPlace flag />
+          <PaperStripLink className="ph__go" to={signTo(first)}>
+            {t("v6.home.open_sign")}
+          </PaperStripLink>
+        </Paper>
+      ) : (
+        <Paper className="ph__lead" data-enter="true">
+          <PaperHead as="h2" title={t("v7.home.account")} note={balanceTitle(main)} date={formatDate(today)} seed={main?.account.id ?? ""} />
+          {main?.balance ? <PaperAmount className="ph__amount" amount={main.balance.available} currency={main.balance.currency} /> : null}
+          <PaperStrip className="ph__go" onClick={() => onDraft(t("v2.action_ask.pay"))}>
+            {t("v2.action.pay")}
+          </PaperStrip>
+        </Paper>
+      )}
+      {next ? (
+        <PaperEdge
+          to={rest.length > 1 ? "/sign" : signTo(next)}
+          title={rest.length > 1 ? t("v6.home.waiting_many", { count: String(rest.length) }) : payeeOf(next)}
+          sub={rest.length > 1 ? t("v6.home.first_of", { payee: payeeOf(next), amount: sumOf(next) }) : t("v7.home.number_waits", { number: next.number })}
+          amount={rest.length > 1 ? undefined : sumOf(next)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+const signTo = (doc: Document) => `/sign?doc=${encodeURIComponent(doc.id)}`;
+const payeeOf = (doc: Document) => (doc.payee?.name ? splitLegal(doc.payee.name).short : t("v4.document"));
+const sumOf = (doc: Document) => formatMoney(doc.total_debit ?? doc.amount ?? "0", doc.currency ?? "BYN");
+const balanceTitle = (a?: AccountWithBalance) => (a?.balance && overdraftLimit(a.balance) ? t("bankb.account.with_overdraft") : t("v6.home.balance"));
+
+/** Тихие строки на столе: сколько на счёте (вход в банк), траты месяца, счёт по фото. */
+export function HomeRows({ accounts, spend, monthIndex, onAsk, onFile, skipBalance = false }: { accounts: AccountWithBalance[]; spend: SpendingReport | null; monthIndex: number; onAsk: (text: string) => void; onFile: (file: File) => void; skipBalance?: boolean }) {
+  const main = accounts.find((a) => a.account.is_default) ?? accounts[0];
+  const month = tList("v2.months_in")[monthIndex] ?? "";
+  const balance = main?.balance ? formatMoney(main.balance.available, main.balance.currency) : null;
+  return (
+    <ul className="p7-lines ph__rows">
+      {balance && !skipBalance ? (
+        <li>
+          <Link className="p7-line ph__row" to="/bank">
+            <span>{balanceTitle(main)}</span>
+            <b className="amount" aria-label={`${t("v2.available")}: ${balance}`}>
+              {balance}
+            </b>
+            <Icon name="chevron-right" size={18} />
+          </Link>
+        </li>
+      ) : null}
+      <li className="p7-lines__pair">
+        <button type="button" className="p7-line ph__row" onClick={() => onAsk(t("v4.spend_ask", { month }))}>
+          <span>{t("v6.home.spend", { month })}</span>
+          {spend ? <b className="amount p7-line__wide">{formatMoney(spend.total, spend.currency ?? "BYN")}</b> : null}
+        </button>
+        <label className="p7-line ph__row">
+          <input
+            type="file"
+            accept={ATTACH_ACCEPT}
+            className="visually-hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) onFile(file);
+            }}
+          />
+          <span>{t("v6.home.photo")}</span>
+        </label>
+      </li>
+    </ul>
+  );
+}
