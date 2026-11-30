@@ -286,6 +286,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           const dead = SPENT_CODE[reason];
           if (dead) {
             setSpent(true);
+            expectPhone(0);
             setCode("");
             setNotice({ tone: reason === "attempts_exceeded" ? "danger" : "warn", text: t(dead, words) });
             return;
@@ -305,7 +306,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
       // Банк или помощник не ответил: подпись повторно вслепую не шлём — предлагаем проверить статус.
       setNotice({ tone: "warn", text: t("sign.errors.bank_unavailable"), checkStatus: true });
     },
-    [current, fail, reloadAfterChange],
+    [current, expectPhone, fail, reloadAfterChange],
   );
 
   async function requestCode() {
@@ -345,6 +346,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
         newIdempotencyKey("sign"),
       );
       setDoc({ status: "ready", value: signed });
+      expectPhone(0);
       setChallenge(null);
       setCode("");
       setPhase("idle");
@@ -853,6 +855,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
                   disabled={phase === "signing"}
                   onClick={() => {
                     setPhase("idle");
+                    expectPhone(0);
                     setChallenge(null);
                     setSpent(false);
                     setCode("");

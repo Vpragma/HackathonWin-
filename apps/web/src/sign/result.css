@@ -31,3 +31,9 @@
   margin: 0;
   color: var(--color-text-muted);
 }
+
+/* что дальше после подписи — не вплотную к карточке */
+.page4__card > .empty4__sub,
+.page4__card > .button--wide {
+  margin: var(--space-4) 0 0;
+}

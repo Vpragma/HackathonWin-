@@ -1632,6 +1632,7 @@
       "period": "С {from} по {to}",
       "filter_note": "только со словом «{word}»",
       "preset": "Отбор из ответа помощника: {filter}",
+      "preset_period": "с {from} по {to}",
       "preset_amount": "сумма {amount}",
       "preset_all": "Вся выписка",
       "credit": "Поступило",
