@@ -779,6 +779,19 @@ WISH_RE = re.compile(
 )
 
 
+CARD_NAME_RE = re.compile(r"дорог\w*|обед\w*|поездк\w*|включен\w*|дарог\w*|абед\w*|паездк\w*|уключан\w*|уключен\w*")
+ORDER_WISH_RE = re.compile(
+    r"(?<![а-я])(?:хочу|хачу|хотел\w*|хочет|нужно|надо|мне\s+бы|трэба|прошу|просил\w*|решил\w*|собираюсь|планирую|думаю)\s+(?:\S+\s+){0,6}?"
+    r"(?:оформить|аформиць|заказать|заказаць|завести|завесци|открыть|адкрыць|получить|подключить|падключыць|выпустить|взять)(?![а-я])"
+)
+ORDER_LEARN_RE = re.compile(
+    r"(?:хочу|хотел\w*|надо|нужно|хачу)\s+(?:\S+\s+){0,3}?(?:понять|узнать|посмотреть|сравнить|разобраться|выбрать|уточнить|зразумець|даведацца)|карт\w*\s+(?:\S+\s+){0,3}?(?:можно|могу)\s+(?:\S+\s+)?"
+    r"(?:оформить|заказать|завести)|(?:как(?:ие|ую|ая)|якия|якую)\s+(?:\S+\s+){0,4}?карт"
+)
+ORDER_HOW_RE = re.compile(
+    r"(?:как|с\s+чего\s+начать|что\s+(?:нужно|надо|потребуется))\s*,?\s*(?:\S+\s+){0,4}?(?:завести|оформить|заказать|открыть|получить|завесци|аформиць)(?![а-я])|"
+    r"(?:завести|оформить|заказать|открыть)\s+(?:\S+\s+){0,4}?(?:как|что\s+(?:нужно|надо))"
+)
 CARD_WORDS_RE = re.compile(r"мо[яиюейхм]+|сво[яиюей]+|украл|потерял|заблок|лимит|не\s+работ|номер|срок|комисс|обслуж|услови|сколько|стоит|пин|код")
 # «„Поездки“ вроде подходят» — мнение, а не просьба
 MAYBE_RE = re.compile(r"(?<![а-я])(?:вроде|кажется|наверно\w*|может\s+быть|возможно|пожалуй|нормальн\w*|неплох\w*|интересно)(?![а-я])")
@@ -792,13 +805,19 @@ def orders_product(text: str) -> bool:
         condition = ORDER_IF_RE.search(part)
         if ORDER_CMD_RE.search(part) and not (asked and condition):
             return True
+        wish, learn = ORDER_WISH_RE.search(part), ORDER_LEARN_RE.search(part)
+        if wish and not (learn and learn.start() <= wish.start()):
+            return True  # «хочу оформить карту „Дорога“, подскажите, как это сделать» — просьба, вопрос о порядке её не отменяет
+        if ORDER_HOW_RE.search(part) and (CARD_NAME_RE.search(part) or CARD_NAME_RE.search(S(text)) and "карт" in S(text)):
+            return True  # «подскажете, как мне завести карту „Всё включено“?» — названа карта, просят завести
         if ORDER_ASK_RE.search(part) and not condition:
             return True
         # «нужна карта для расчётов, а не про „Поездки“»: от названного отказались
         kept = re.sub(r"(?<![а-я])(?:а\s+)?не\s+(?:про\s+|по\s+|о\s+|на\s+|нужн\w*\s+|надо\s+)?[«\"„]?[а-я]+[»\"“]?", " ", part)
         named = re.search(r"[«\"„]|дорог|обед|поездк|включен|стартов|лёгк|легк|бизнес", kept)
         asks_about = re.search(r"услови\w*|расскаж\w*|подробн\w*|что\s+(?:\S+\s+){0,2}?входит", S(text))
-        if not asked and WISH_RE.search(part) and not condition and named and not MAYBE_RE.search(part) and not asks_about:
+        strict = condition and not re.search(r"[«\"„]", kept)
+        if not asked and WISH_RE.search(part) and not strict and named and not MAYBE_RE.search(part) and not asks_about:
             return True
     return False
 

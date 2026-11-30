@@ -17,7 +17,7 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import Any
 
-from apps.agent.core.wishes import MOVE_IMP, MOVE_INF, bank_matter, question_words, wished
+from apps.agent.core.wishes import MOVE_IMP, MOVE_INF, bank_matter, clauses, question_words, wished
 from apps.agent.policy.fraud import asks_for_code
 from apps.agent.privacy.labeler import TOKEN_RE, normalize
 
@@ -267,7 +267,10 @@ def verbless_payment(text: str) -> bool:
     и без слов чтения. Признак только открывает модели операцию платежа (Р-19); подпись всё равно за человеком."""
     raw = (text or "").strip()
     low = spoken(raw)
-    if not raw or "?" in raw or QUESTION_WORD_RE.search(low) or READ_WORDS_RE.search(low):
+    # «бухгалтер-профи 268,50 отчёт»: слово «отчёт» после суммы — за что платят, а не просьба показать
+    first = next((a for a, _, v in amount_spans(raw) if v > 0), None)
+    asks = READ_WORDS_RE.search(low if first is None else re.sub(r"отч[её]т\w*", " ", low[first:]) and low[:first] + re.sub(r"отч[её]т\w*", " ", low[first:]))
+    if not raw or "?" in raw or QUESTION_WORD_RE.search(low) or asks:
         return False
     if CANCEL_RE.search(low) or ASK_VERB_RE.search(low) or OTHER_VERB_RE.search(low):
         return False  # глагол есть («удали черновик на 150», «купи 300») — это не платёж без глагола
@@ -318,7 +321,9 @@ def allowed_drafts(text: str, *, verbless: bool = True) -> set[str]:
     if "create_salary_payment" in asked:
         allowed.discard("repeat_payment")  # «зарплату, как в прошлом месяце» — выплата по ведомости, а не повтор платежа
     if ENOUGH_RE.search(low) and not PAY_RE.search(low):
-        allowed -= MONEY_DRAFTS  # «хватит ли денег на зарплату» — вопрос, а не просьба
+        # «хватит ли денег на зарплату» — вопрос, а не просьба; «обменять рубли, получить 50 USD… и хватит ли для этого» — обе
+        rest = " . ".join(c for c in clauses(low) if not ENOUGH_RE.search(c))
+        allowed -= MONEY_DRAFTS - (wished(rest) if rest.strip() else set())
     if NEW_IBAN_RE.search(re.sub(r"\s+", "", text).upper()) and (allowed or MOVE_MONEY_RE.search(low)):
         # «переведи на счёт BY… Иванову», «на карту BY…, получатель …»: платёж по реквизитам из слов человека —
         # сначала карточка нового получателя (операция 7); её, как и платёж, проверяет антимошенник (docs/15, 5)
@@ -367,6 +372,9 @@ def user_amounts(text: str) -> list[Decimal]:
     return [v for _, _, v in amount_spans(text)]
 
 
+MEASURE_RE = re.compile(r"\s*(?:%|процент|кг|килограмм|тонн|литр|метр|м2|м²|кв(?![а-яё])|час|минут|дн|ден|недел|месяц|год|лет|раз)")
+
+
 def amount_spans(text: str) -> list[tuple[int, int, Decimal]]:
     """Суммы реплики с местами: (начало, конец, сумма)."""
     from apps.agent.core.money_words import MONEY_NEXT, NOT_MONEY_NEXT
@@ -375,8 +383,9 @@ def amount_spans(text: str) -> list[tuple[int, int, Decimal]]:
     out: list[tuple[int, int, Decimal]] = []
     for m in USER_AMOUNT_RE.finditer(cleaned):
         tail = cleaned[m.end() :].lower()
-        if NOT_MONEY_NEXT.match(tail) and not MONEY_NEXT.match(tail):
-            continue  # «за 2 месяца», «3 стула», «15 числа», «25 ноября» — не суммы
+        counted = NOT_MONEY_NEXT.match(tail) and not MONEY_NEXT.match(tail)
+        if counted and not (m.group(3) and len(m.group(3)) == 2 and not MEASURE_RE.match(tail)):
+            continue  # «за 2 месяца», «3 стула», «15 числа», «25 ноября» — не суммы; «415,60 зеркала» — сумма с копейками
         if re.match(r"-?(?:ого|го|му|ому|ое|ый|ая|ую|ой|ю|х|м)(?![а-яё])|-(?:е|й|я)(?![а-яё])", tail):
             continue  # «до 26-го», «10го», «2-й» — порядковое число
         whole = re.sub(r"[  ]", "", m.group(2))
@@ -1100,6 +1109,7 @@ _GLUE_RE = (
     re.compile(r"(?i)(?<![а-яё])(под)(?=процент[а-яё]*)"),
     re.compile(r"(?i)(?<![а-яё])(этим|этой|тем|той)(?=ребят[а-яё]*|фирм[а-яё]*|же(?![а-яё]))"),
     re.compile(r"(?i)(?<![а-яё])(мне)(?=нужн[а-яё]*|надо(?![а-яё]))"),
+    re.compile(r"(?i)(?<![а-яё])(личную|личной|мою|свою|бизнес)(?=карт[а-яё]{1,2}(?![а-яё]))"),
 )
 
 
@@ -1129,7 +1139,8 @@ _INFINITIVES = (
 )
 _SOFT = (
     (re.compile(r"бол(?=ш)"), "боль"), (re.compile(r"(?<![а-яё])скол(?=к)"), "сколь"), (re.compile(r"(?<![а-яё])тол(?=к)"), "толь"),
-    (re.compile(r"(?<![а-яё])стол(?=ко)"), "столь"),
+    (re.compile(r"(?<![а-яё])стол(?=ко)"), "столь"), (re.compile(r"расщит"), "рассчит"), (re.compile(r"(?<=рассчита)тся(?![а-яё])"), "ться"),
+    (re.compile(r"(?<![а-яё])с(?:щ|сч)ита"), "счита"), (re.compile(r"подщит"), "подсчит"),
     (re.compile(r"(?<![а-яё])ден(?=г)"), "день"), (re.compile(r"остал(?=н)"), "осталь"), (re.compile(r"нел(?=зя)"), "нель"),
     (re.compile(r"(?<![а-яё])ет(?=(?:о|от|а|у|и|им|ому|ой|их|ого)(?![а-яё]))"), "эт"),
     (re.compile(rf"(?<![а-яё])((?:{_INFINITIVES}))(?![а-яё])"), r"\1ь"), (re.compile(r"щет"), "счет"),
@@ -1173,7 +1184,15 @@ def from_translit(text: str) -> str:
             out = rx.sub(right, out)
         return out[:1].upper() + out[1:] if raw[:1].isupper() else out
 
-    return re.sub(r"[A-Za-z]+", word, text or "")
+    out = re.sub(r"[A-Za-z]+", word, text or "")
+    # после «нужно», «хочу», «можно» — инфинитив: «nuzhno vyplatit zarplatu» — «нужно выплатить»
+    return _AFTER_MODAL.sub(lambda m: m.group(1) + "ь", out)
+
+
+_AFTER_MODAL = re.compile(
+    r"(?i)(?<![а-яё])((?:нужно|надо|хочу|можно|можете|можеш|могу|нада|хотел|хотела|пора|прошу|помогите|помоги|сможете|сможеш|мне\s+бы)\s+(?:[а-яё]+\s+){0,2}?"
+    r"[а-яё]{2,}(?:а|я|е|и|о|у|ы)т)(?![а-яё])"
+)
 
 
 def unglue(text: str) -> str:
@@ -1182,6 +1201,13 @@ def unglue(text: str) -> str:
     for rx in _GLUE_RE:
         out = rx.sub(lambda m: m.group(1) + " ", out)
     return out
+
+
+# слова, у которых последняя буква «ю» в чужой раскладке выглядит точкой
+_LAYOUT_YU = frozenset(
+    "мо тво сво личну перву втору треть последню таку каку саму нужну другу котору зна дума понима работа прошлу обычну основну расчетну бизнес-карту посыла отправля "
+    "перечисля оформля заказыва покупа прода меня обща хоте жела уме".split()
+)
 
 
 def fix_layout(text: str) -> str:
@@ -1198,7 +1224,10 @@ def fix_layout(text: str) -> str:
         # знаки в конце слова чаще всего знаки: «ghbdtn.» — «привет.», но «;» и «,» внутри слова — буквы
         m = re.match(r"^(.*?)([.,!?]*)$", word, re.S)
         core, tail = m.group(1), m.group(2)
-        out.append(core.translate(_LAYOUT) + tail)
+        ru = core.translate(_LAYOUT)
+        if tail[:1] == "." and ru.lower() in _LAYOUT_YU:
+            ru, tail = ru + "ю", tail[1:]  # «yf vj. kbxye. rfhne» — «на мою личную карту»: точка здесь буква «ю»
+        out.append(ru + tail)
     fixed = "".join(out)
     words = re.findall(r"[а-яё]+", fixed.lower())
     hits = sum(1 for w in words if _RU_HEADS.match(w))

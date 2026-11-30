@@ -812,8 +812,12 @@ def holds(run: Run, name: str) -> bool:
     low = S(words(run))
     if CHECK_FIRST_RE.search(low):
         return name in ("create_payment_draft", "repeat_payment", "schedule_payment", "create_counterparty")
-    if FAILED_RE.search(low) and name in ("create_payment_draft", "repeat_payment", "cancel_document"):
+    if name in ("create_payment_draft", "repeat_payment", "issue_invoice") and _clear_payment(words(run), name):
+        return False  # «нужно перевести 590 Савицкому… если нужны реквизиты, пришлю»: просьба целиком в своей части реплики
+    if FAILED_RE.search(low) and name in ("create_payment_draft", "repeat_payment"):
         return True
+    if FAILED_RE.search(low) and name == "cancel_document":
+        return not STRICT_CANCEL_RE.search(low)  # «завис неподписанный платёж, он мне не нужен» — просят отменить
     if name in ("create_payment_draft", "issue_invoice") and REQ_NEAR_RE.search(low) and not _imperative_pay(low) and not re.search(
         r"(?:перевести|оплатить|заплатить|перечислить|отправить)\s+(?:\S+\s+){0,4}?\d|реквизит\w*\s+(?:\S+\s+){0,4}?(?:не\s+(?:помню|знаю)|есть|у\s+(?:них|меня))", low
     ):
@@ -823,17 +827,22 @@ def holds(run: Run, name: str) -> bool:
 
         if not orders_product(run.message):
             return True  # «„Поездки“ это что вообще? Мне нужна карта для расчётов, сколько стоит „Обед“?» — вопросы, а не заказ
-    if name == "create_certificate_request" and ASKING_RE.search(low) and not re.search(
-        r"официальн|печат|виз[аыу]|посольств|тендер|об?\s+(?:остатк|оборот|отсутств|задолж)|для\s+банк", low
-    ):
-        return True  # «нужна справка по терминалу: сколько поступило» — просят число, а не бумагу
+    if name == "create_certificate_request":
+        # «нужна справка по терминалу: сколько поступило» — просят число, а не бумагу; «справка из банка, сколько денег на счёте» —
+        # бумага
+        return bool(ASKING_RE.search(low) and NUMBER_NOT_PAPER_RE.search(low)) and not re.search(
+            r"официальн|афицыйн|печат|виз[аыу]|посольств|тендер|(?:из|от|с|ад|з)\s+(?:вашего\s+)?банк|бумаг|бумажк|для\s+банк", low
+        )
     if ENOUGH_RE.search(low) and name in intent.MONEY_DRAFTS | {"repeat_payment"}:
         # «хватит ли на зарплату?» — вопрос; «хочу получить 50 долларов… ещё уточнить, хватит ли для этого» — просьба и вопрос
         rest = " . ".join(c for c in wishes.clauses(wishes.question_words(low)) if not ENOUGH_RE.search(c))
         return not (_imperative_pay(low) or (rest and commands(rest)))
-    if re.search(r"выписк|виписк|выпиck", low) and name in ("create_payment_draft", "repeat_payment", "create_payment_batch"):
+    if STATEMENT_WANT_RE.search(low) and name in ("create_payment_draft", "repeat_payment", "create_payment_batch"):
+        # «дай выписку по платежам» — чтение; «надо оплатить счёт лаккраски, номер посмотри в выписке» — просьба
         return not (_plus(run.message) and _imperative_pay(low))
     flat = wishes.question_words(low)
+    if name == "order_card" and len(low.split()) > 9:
+        return False  # просьба оформить есть (проверено выше): вопросы о ней рядом — не помеха
     if name in ASK_FIRST and ("?" in run.message or ASKING_RE.search(flat)) and ASKING_RE.search(flat):
         # вопрос со словами дела: «какие счета надо оплатить до пятницы, что там горит?» — без прямой команды документа нет
         return not commands(flat)
@@ -849,11 +858,38 @@ def holds(run: Run, name: str) -> bool:
     if name == "order_card":
         return not MUST_RE.search(low) and not re.search(r"[«\"„]", run.message)
     if name in ("create_salary_payment", "handoff_to_operator", "create_payment_batch", "create_salary_payment"):
-        return not MUST_RE.search(low)
+        return not MUST_RE.search(low) and not commands(flat)
     return name == "change_tariff_plan" and not MUST_RE.search(low)
 
 
 ENOUGH_RE = re.compile(r"(?<![а-я])(?:хватит|хватает|хопиць|достаточно|дотяну)(?![а-я])")
+NUMBER_NOT_PAPER_RE = re.compile(
+    r"(?:справк|даведк)\w*\s+(?:\S+\s+){0,2}?(?:по|о|об|про|па)\s+(?:\S+\s+){0,2}?(?:терминал|эквайринг|карт|плат[её]ж|расход|трат|поездк|поступлен|операци|налог|курс|"
+    r"тариф|лимит|клиент|поставщик)|(?:справк|даведк)\w*\s*[:,]?\s*(?:\S+\s+){0,3}?сколько\s+(?:\S+\s+){0,3}?(?:пришл|поступил|ушл|потратил|заплатил|перев)"
+)
+STATEMENT_WANT_RE = re.compile(
+    r"(?:дай\w*|покаж\w*|пакаж\w*|нужн\w*|трэба|скин\w*|кин[ьу]\w*|выгруз\w*|сформир\w*|сделай\w*|сделать|подготов\w*|хочу|получить|можно|пришл\w*|отправ\w*|запрос\w*|"
+    r"глянуть|посмотреть|где)\s+(?:\S+\s+){0,4}?(?:выписк|виписк)|^\s*(?:выписк|виписк)"
+)
+
+
+def _clear_payment(text: str, name: str) -> bool:
+    """Просьба заплатить стоит в своей части реплики целиком: с суммой (или со счётом на оплату), без «не прошло», «хватит ли»,
+    «скинь реквизиты» в этой же части."""
+    whole = bool(_plus(text))
+    for c in wishes.clauses(text):
+        if FAILED_RE.search(c) or ENOUGH_RE.search(c) or STATEMENT_WANT_RE.search(c) or CHECK_FIRST_RE.search(c):
+            continue
+        if name == "issue_invoice":
+            if wishes._ISSUE_CLEAR.search(c) and whole:
+                return True
+            continue
+        if not wishes.pay_clause(c) or wishes.QUESTION_RE.search(c) and not wishes._has_amount(c):
+            continue
+        asks_req = REQ_NEAR_RE.search(c)
+        if not asks_req and (wishes._has_amount(c) or whole or wishes.CLOSE_IT_RE.search(c) or wishes.INVOICE_PAY_RE.search(c)):
+            return True
+    return False
 
 
 def withhold(run: Run) -> None:
@@ -872,10 +908,17 @@ ASK_FIRST = frozenset(
 )
 # «можно ли разом рассчитаться», «мне бы подоходный заплатить» — вежливая команда, если до неё нет вопросительного слова
 POLITE_DO_RE = re.compile(
-    r"(?<![а-я])(?:можно|можете|можешь|получится|хочу|хотел\w*|нужно|надо|мне\s+бы|нада|трэба|хачу|прошу|давайте?|пора|необходимо|требуется|час)(?:\s+ли)?\s+(?:\S+\s+){0,6}?"
-    r"(?:рассчитаться|оплатить|закрыть|погасить|заплатить|перечислить|перевести|выдать|выплатить|уплатить|оформить|заказать|напомнить|напомнили|"
-    r"обменять|обменть|поменять|купить|продать|разменять|конвертировать|взять|абмяняць|купиць|"
-    r"аплациць|заплациць|закрыць|различыцца|рассчитацца|аформиць)(?![а-я])"
+    r"(?<![а-я])(?:можно|можете|можешь|сможете|сможешь|получится|хочу|хотел\w*|нужно|надо|мне\s+бы|нада|трэба|хачу|прошу|давайте?|пора|необходимо|требуется|час|"
+    r"помоги(?:те)?|поможе(?:те|шь)|собираюсь|планирую|решил\w*|(?:по)?просил\w*|просит|просят|велел\w*|дапамажы(?:це)?)(?:\s+ли)?[\s,]+(?:\S+\s+){0,6}?"
+    r"(?:рассчитаться|оплатить|закрыть|погасить|заплатить|перечислить|перевести|выдать|выплатить|уплатить|оформить|заказать|напомнить|напомнили|завести|провести|"
+    r"обменять|обменть|поменять|купить|продать|разменять|конвертировать|взять|абмяняць|купиць|получить\s+(?:\d|сто|двест|трист|пятьдесят)|"
+    r"сделать\s+(?:\S+\s+){0,2}?(?:перевод|плат[её]ж|оплату|обмен|заявк|пакет|карт|напоминан)|"
+    r"аплациць|заплациць|закрыць|различыцца|рассчитацца|аформиць|расплатиться|расплациц|разобраться\s+со?\s+(?:всеми\s+)?(?:сч[её]т|долг|поставщик))(?![а-я])"
+)
+# «мне нужно, чтобы банк оплатил взносы», «хочу, чтобы платёж был проведён» — просьба сделать
+DONE_RE = re.compile(
+    r"(?:нужно|надо|хочу|хотел\w*|прошу|трэба|хачу|просьба)\s*,?\s*(?:чтобы|чтоб|каб)\s+(?:\S+\s+){0,8}?(?:(?:за|о|у|вы|про)?платил\w*|(?:за|о|у)?плачен\w*|перечислил\w*|перев[её]л\w*|"
+    r"провел\w*|провед[её]н\w*|прош[её]л|уш[её]л|ушл[аои]|списал\w*|получил\w*|оформил\w*|закрыл\w*|погасил\w*|напомнил\w*|выдал\w*|заплац\w*|аплац\w*)(?![а-я])"
 )
 
 
@@ -884,6 +927,10 @@ def commands(flat: str) -> bool:
     for c in wishes.clauses(flat):
         if COMMAND_RE.search(c):
             return True
+        if DONE_RE.search(c):
+            return True
+        if wishes.MODAL_RE.search(c) and wishes._typo_of(c, ("обменять", "поменять", "разменять", "оплатить", "заплатить", "перевести", "рассчитаться", "закрыть")):
+            return True  # «мне нужно помменять рубли на евро» — просьба с опечаткой
         m = POLITE_DO_RE.search(c)
         if m and not (wishes.QUESTION_RE.search(c[: m.end()]) or ASKING_RE.search(c[: m.end()])):
             return True
