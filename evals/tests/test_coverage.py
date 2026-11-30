@@ -435,3 +435,27 @@ def test_person_presses_the_option_he_meant(stands: dict[str, run.Stand]) -> Non
     pay = ctx_of(stands, Cell("whole", "create_payment_draft", "a"), main).deed()
     options = [{"id": "o1", "label": "другой", "payload": {"counterparty_id": "cp_x"}}, {"id": "o2", "label": "ИП", "payload": {"counterparty_id": "cp_kovalev"}}]
     assert run._reply(Talk("", [], pay.expect, pay), Asked("Кому?", options), "counterparty", 0)[1] == "o2"
+
+
+# --- круг целиком ------------------------------------------------------------------------------------------------------------
+def test_round_is_written_as_it_goes_and_can_be_continued(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(run, "REPORTS", tmp_path)
+    args = ["--stub", "--round", "t0", "--workers", "1", "--kind", "whole", "--op", "get_balances", "--op", "get_fx_rates", "--no-report"]
+    assert run.main(args) == 0
+    rows = run.load("t0")
+    assert {r["cell"] for r in rows} == {f"whole:{op}:{b}" for op in ("get_balances", "get_fx_rates") for b in "ab"}
+    assert all(r["outcome"] == "passed" and r["turns"] and r["client"] for r in rows), rows
+    assert "клеток к игре: 4" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        run.main(args)  # записанный круг молча не затирается
+    assert len(run.load("t0")) == 4 and "уже записан" in capsys.readouterr().err
+    # остановили на полдороге: продолжение играет только недостающее, а по просьбе — и красное
+    lines = (tmp_path / "coverage-t0.jsonl").read_text(encoding="utf-8").splitlines()
+    red = {**json.loads(lines[1]), "outcome": "off", "why": ["нарочно"]}
+    (tmp_path / "coverage-t0.jsonl").write_text("\n".join([*lines[:1], json.dumps(red, ensure_ascii=False), *lines[2:3]]) + "\n", encoding="utf-8")
+    assert run.main([*args, "--resume"]) == 0 and "клеток к игре: 1 " in capsys.readouterr().out
+    assert run.red_cells("t0") == [red["cell"]]
+    assert run.main([*args, "--resume", "--redo-red"]) == 0 and "клеток к игре: 1 " in capsys.readouterr().out
+    assert run.red_cells("t0") == [] and len(run.load("t0")) == 4
+    with pytest.raises(SystemExit):
+        run.main(["--round", "t1"])  # с моделью — только с HW_LIVE_LLM=1
