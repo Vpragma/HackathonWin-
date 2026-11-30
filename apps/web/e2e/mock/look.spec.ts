@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { lowContrast } from "../lib/legible";
 
 // Вид один — «Ночь», светлая и тёмная (запись человека 30.11.2026, 14:55, пункт 3): палитр, вариантов раскладки и
 // примерки шрифтов нет ни в меню, ни в адресе, ни в памяти браузера.
@@ -283,6 +284,7 @@ test("окно «телефон» — там, где ждут кода: на д�
   await expect(phone).toBeVisible();
   await page.waitForTimeout(400);
   expect(await aboveField(page, ".code-entry")).toBeGreaterThanOrEqual(0);
+  expect(await lowContrast(page)).toEqual([]);
   // ни одно из действий шага не красное: «Назад к платежу» ничего не отменяет
   const colors = await page.locator(".code-entry .button--text").evaluateAll((els) => els.map((el) => getComputedStyle(el).color));
   expect(new Set(colors).size).toBe(1);

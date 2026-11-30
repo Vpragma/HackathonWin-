@@ -121,6 +121,11 @@
 
 /* ---------- Колонка слева: один левый край — 24 px ---------- */
 
+/* знак, банк и строка сайта стоят в общем столбце колонки */
+.side__head {
+  display: contents;
+}
+
 .side {
   gap: var(--space-4);
   padding: var(--space-5) var(--side-x) var(--space-3);
@@ -128,7 +133,8 @@
   background: var(--color-surface-sunken);
 }
 
-.side > * {
+.side > *,
+.side__head > * {
   order: 0;
   margin: 0;
 }

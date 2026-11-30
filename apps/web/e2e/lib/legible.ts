@@ -38,6 +38,7 @@ export const SCREENS: Screen[] = [
   { name: "что видела модель", url: "/assistant", action: "open:Что видела модель" },
   { name: "пульт сбоев", url: "/assistant", action: "faults" },
   { name: "похоже на обман", url: "/assistant", action: "fraud" },
+  { name: "вопрос антимошенника", url: "/assistant", action: "open:Всё равно продолжить" },
   { name: "документ", url: "/documents", action: "document" },
   { name: "паспорт платежа", url: "/documents", action: "passport" },
   { name: "табло стенда", url: "/stand" },
@@ -69,9 +70,11 @@ export async function openScreen(page: Page, s: Screen): Promise<boolean> {
     await page.waitForTimeout(900);
   }
   if (s.action?.startsWith("say:")) {
+    const before = await page.locator("article.turn").count();
     await page.getByLabel("Сообщение помощнику").last().fill(s.action.slice(4));
     await page.getByRole("button", { name: "Отправить", exact: true }).last().click();
-    await page.locator("article.turn[data-phase='done']").last().waitFor({ timeout: 15000 });
+    // ждём именно новый ответ: прошлый «готов» уже стоит в ленте
+    await page.locator("article.turn").nth(before).and(page.locator("[data-phase='done'], [data-phase='failed']")).waitFor({ timeout: 15000 });
     await page.waitForTimeout(900);
   }
   if (s.action?.startsWith("open:")) {

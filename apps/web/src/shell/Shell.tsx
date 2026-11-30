@@ -14,10 +14,11 @@ import { ServicePanel, usePanel } from "../service/ServicePanel";
 import { ModelView, TraceJournal } from "../service/TracePanels";
 import { useSession } from "../session/SessionProvider";
 import { PhoneWindow } from "../sign/PhoneWindow";
-import { AskBar } from "../v4/AskBar";
-import { AssistantMark, AssistantName, BankSwitch } from "../v4/Brand";
-import { assistantName, FACES, setFace, useFace } from "../v4/face";
+import { AssistantName, BankSwitch } from "../v4/Brand";
 import { t, type TextKey } from "../texts";
+import { AskBar } from "../v4/AskBar";
+import { AssistantMark } from "../v4/Brand";
+import { assistantName, FACES, setFace, useFace } from "../v4/face";
 import { ShellContext, type ShellValue } from "./ShellContext";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -199,14 +200,16 @@ export function Shell() {
       <div className="app4" data-route={route}>
         {narrow ? null : (
           <aside className="side" aria-label={t("v4.side")}>
-            <Link
-              to="/"
-              className="side__brand"
-              aria-label={t("v4.tabs.assistant")}
-            >
-              <AssistantName size={40} sub={t("v6.role")} />
-            </Link>
-            <BankSwitch />
+            <div className="side__head">
+              <Link
+                to="/"
+                className="side__brand"
+                aria-label={t("v4.tabs.assistant")}
+              >
+                <AssistantName size={40} sub={t("v6.role")} />
+              </Link>
+              <BankSwitch />
+            </div>
 
             <button type="button" className="side__new" onClick={startNew}>
               <Icon name="plus" size={20} />
