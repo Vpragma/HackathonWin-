@@ -671,6 +671,9 @@ class Orchestrator:
             answered = True
         elif session.pending is not None and run.message:
             # Вопрос задан и ждёт ответа: следующая реплика человека — ответ на него, а не новый запрос.
+            # «206,50, ой нет, лучше 280», «№ 163, ой нет, № 166»: ответ — сказанное последним
+            if (said := takeback.last_said(run.message)) != run.message:
+                run.message = run.view.message = said
             picked = batch_file.plain_answer(run.message, session.pending)
             picked = picked or intent.match_option(run.message, [(o.id, o.label) for o in session.pending.options])
             # в ответе на «кому?» названа и сумма — её вариант не знает: разберёт _free_answer вместе с получателем
