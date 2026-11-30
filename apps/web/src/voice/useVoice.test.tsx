@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { AppRoutes } from "../App";
@@ -243,6 +243,45 @@ describe("голосовой ввод: остановка", () => {
     await listen(user);
     await user.click(screen.getByRole("button", { name: t("v4.new_chat") }));
     expect(speech().live).toBe(false);
+  });
+
+  it("браузер не закончил запись сам — она прервана: «остановлено» значит остановлено", async () => {
+    const { user, field } = await enter({ tail: 60_000 });
+    await listen(user);
+    hear("найди платёж");
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(stopButton()!);
+      act(() => void vi.advanceTimersByTime(3000));
+      expect(speech().live).toBe(true);
+      act(() => void vi.advanceTimersByTime(1500));
+      expect(speech().live).toBe(false);
+      expect(speech().calls).toEqual(["start", "stop", "abort"]);
+      expect(field()).toHaveValue("найди платёж");
+      expect(line()).toHaveTextContent(t("voice.recognized"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("забытый микрофон сам не слушает: через две минуты запись остановлена, слова целы", async () => {
+    const { field } = await enter({ ask: true });
+    fireEvent.click(micButton()!);
+    vi.useFakeTimers();
+    try {
+      act(() => speech().allow());
+      hear("найди платёж");
+      act(() => void vi.advanceTimersByTime(119_000));
+      hear("найди платёж ковалёву");
+      expect(speech().live).toBe(true);
+      act(() => void vi.advanceTimersByTime(2000));
+      expect(speech().live).toBe(false);
+      late("чужой разговор в комнате");
+      expect(field()).toHaveValue("найди платёж ковалёву");
+      expect(line()).toHaveTextContent(t("voice.recognized"));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("замолчал после сказанного — не ошибка", async () => {

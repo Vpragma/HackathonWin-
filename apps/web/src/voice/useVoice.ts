@@ -4,6 +4,10 @@ import { append, problemOf, recognizer, spoken, VOICE_LANG, type Recognizer, typ
 
 /** Длина реплики — как у запроса чата (ChatRequest.message). */
 const MAX_LEN = 4000;
+/** Забытый микрофон сам не слушает: через две минуты запись останавливается, нажать можно снова. */
+const MAX_MS = 120_000;
+/** Столько ждём последних слов после остановки; браузер не закончил сам — прерываем: «остановлено» значит остановлено. */
+const LAST_WORDS_MS = 4000;
 
 export type VoiceState =
   | "off" // записи нет, сказать нечего
@@ -136,9 +140,12 @@ export function useVoice({ field, text, setText, blocked }: VoiceField): Voice {
     try {
       rec.stop();
     } catch {
-      drop("stopped");
+      interrupt();
     }
-  }, [drop, state]);
+    window.setTimeout(() => {
+      if (session.current === rec) interrupt();
+    }, LAST_WORDS_MS);
+  }, [drop, interrupt, state]);
 
   const toggle = useCallback(() => {
     if (on) stop();
@@ -180,6 +187,12 @@ export function useVoice({ field, text, setText, blocked }: VoiceField): Voice {
       window.removeEventListener("pagehide", interrupt);
     };
   }, [interrupt]);
+
+  useEffect(() => {
+    if (state !== "listening") return;
+    const timer = window.setTimeout(interrupt, MAX_MS);
+    return () => window.clearTimeout(timer);
+  }, [state, interrupt]);
 
   // Esc — остановить запись; меню и панели под ним закроет следующее нажатие. Занялся чем-то ещё — открыл меню, журнал,
   // нажал плитку — запись остановлена: под открытой панелью микрофон не слушает
