@@ -1,4 +1,4 @@
-import { bankHeaders, bankUrl } from "../bankChoice";
+import { bankHeaders, bankUrl, type BankId } from "../bankChoice";
 import { ApiError } from "./errors";
 
 export interface RequestOptions {
@@ -7,6 +7,8 @@ export interface RequestOptions {
   body?: unknown;
   idempotencyKey?: string;
   signal?: AbortSignal;
+  /** В какой банк — явно (экран «Два банка»); обычно — в тот, куда вошёл человек. */
+  bank?: BankId;
 }
 
 /** Ключ идемпотентности для изменяющих запросов: повтор того же нажатия не создаёт второе действие. */
@@ -15,8 +17,8 @@ export function newIdempotencyKey(prefix = "web"): string {
 }
 
 export async function requestJson<T>(base: string, path: string, opts: RequestOptions = {}): Promise<T> {
-  const url = bankUrl(`${base}${path}`);
-  const headers: Record<string, string> = { Accept: "application/json", "X-Channel": "web", ...bankHeaders(url) };
+  const url = bankUrl(`${base}${path}`, opts.bank);
+  const headers: Record<string, string> = { Accept: "application/json", "X-Channel": "web", ...bankHeaders(url, opts.bank) };
   if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
   if (opts.idempotencyKey) headers["Idempotency-Key"] = opts.idempotencyKey;

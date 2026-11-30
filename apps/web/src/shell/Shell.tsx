@@ -5,6 +5,8 @@ import type { Document } from "../contracts/bank";
 import { BankText } from "../components/BankText";
 import { Icon, type IconName } from "../components/Icon";
 import { awaitingHuman } from "../components/BankRail";
+import { sectionsOf } from "../bankb/look";
+import { useBankCaps } from "../bankb/useBankCaps";
 import { Money } from "../components/Money";
 import { useChat } from "../chat/useChat";
 import { useNarrow } from "../components/useNarrow";
@@ -17,6 +19,9 @@ import { PhoneWindow } from "../sign/PhoneWindow";
 import { SiteLine } from "../site/SiteLine";
 import { AssistantName, BankSwitch } from "../v4/Brand";
 import { t, type TextKey } from "../texts";
+import { AskBar } from "../v4/AskBar";
+import { AssistantMark } from "../v4/Brand";
+import { assistantName, FACES, setFace, useFace } from "../v4/face";
 import { ShellContext, type ShellValue } from "./ShellContext";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -97,7 +102,7 @@ export function Shell() {
     (_answer: AgentResponse) => bankChanged(),
     [bankChanged],
   );
-  const { turns, busy, send, newDialog } = useChat({
+  const { turns, busy, send, newDialog, past, openDialog } = useChat({
     agent: api.agent,
     accessToken: session?.access_token ?? "",
     onUnauthorized: expire,
@@ -107,20 +112,23 @@ export function Shell() {
     useBankOverview(refreshKey);
   const { panel, open, close } = usePanel();
   const faultCount = useFaultCount(refreshKey);
+  // разделы — этого банка: имена его, состав — по его возможностям
+  const nav = sectionsOf(NAV, useBankCaps());
   const [pendingDraft, setPendingDraft] = useState<string | null>(null);
   const onAssistant =
     location.pathname === "/" || location.pathname === "/assistant";
   // колонка слева — на компьютере, шапка и три вкладки — на телефоне: в разметке только одно из двух
   const narrow = useNarrow();
+  const face = useFace();
 
   const openChat = useCallback(() => {
     if (!onAssistant) navigate("/");
   }, [onAssistant, navigate]);
   const ask = useCallback(
-    (text: string) => {
+    (text: string, voice?: boolean) => {
       const message = text.trim();
       if (!message) return;
-      void send(message);
+      void send(message, undefined, undefined, voice);
       openChat();
     },
     [send, openChat],
@@ -175,7 +183,10 @@ export function Shell() {
   // платёж на паузе антимошенника — не задача «подписать» (круг 5): в счётчик не входит, в колонке — ниже, с меткой
   const waitingDocs = allWaiting.filter((d) => !d.fraud_hold);
   const pausedDocs = allWaiting.filter((d) => d.fraud_hold);
+  // документ, который сейчас открыт карточкой в разговоре, в колонке не повторяется (круг 9: «Ковалёв — пять раз»)
+  const inTalk = new Set(onAssistant ? turns.map((x) => x.answer?.pending_action?.document_id) : []);
   const waiting = waitingDocs.length;
+  const sideDocs = waitingDocs.filter((d) => !inTalk.has(d.id));
   const route = onAssistant
     ? "assistant"
     : location.pathname.split("/")[1] || "assistant";
@@ -183,6 +194,10 @@ export function Shell() {
     panel?.kind === "faults" ? close() : open({ kind: "faults" });
   const startNew = () => {
     newDialog();
+    navigate("/");
+  };
+  const openPast = (id: string) => {
+    openDialog(id);
     navigate("/");
   };
 
@@ -197,63 +212,74 @@ export function Shell() {
                 className="side__brand"
                 aria-label={t("v4.tabs.assistant")}
               >
-                <AssistantName size={32} />
+                <AssistantName size={40} sub={t("v6.role")} />
               </Link>
               <BankSwitch />
               <SiteLine />
             </div>
 
             <button type="button" className="side__new" onClick={startNew}>
-              <Icon name="plus" size={18} />
+              <Icon name="plus" size={20} />
               {t("v4.new_chat")}
             </button>
 
-            <section className="side__group" aria-labelledby="side-sign">
-              <h2 className="side__title" id="side-sign">
-                <Link to="/sign">{t("v4.tabs.sign_long")}</Link>
-                {waiting > 0 ? (
-                  <span className="side__count num">{waiting}</span>
-                ) : null}
-              </h2>
-              {waiting === 0 && pausedDocs.length === 0 ? (
-                <p className="side__empty">{t("v4.sign_none")}</p>
-              ) : null}
-              <ul className="side__docs">
-                {waitingDocs.slice(0, 3).map((d) => (
-                  <li key={d.id}>
-                    <SideDoc doc={d} />
-                  </li>
-                ))}
-              </ul>
-              {pausedDocs.length ? (
-                <>
-                  <h3 className="side__subtitle">{t("v4.paused_title")}</h3>
-                  <ul className="side__docs">
-                    {pausedDocs.slice(0, 2).map((d) => (
-                      <li key={d.id}>
-                        <SideDoc doc={d} />
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              ) : null}
-            </section>
-
             <nav className="side__group" aria-label={t("nav.main")}>
-              <h2 className="side__title">{t("v4.bank_sections")}</h2>
               <ul className="side__nav">
-                {NAV.map((item) => (
+                {nav.map((item) => (
                   <li key={item.to}>
                     <NavLink to={item.to} className="side__link">
-                      <span className="side__icon" data-tone={item.tone}>
-                        <Icon name={item.icon} size={18} />
-                      </span>
+                      <Icon name={item.icon} size={20} />
                       <span>{t(item.label)}</span>
                     </NavLink>
                   </li>
                 ))}
               </ul>
             </nav>
+
+            {sideDocs.length || pausedDocs.length ? (
+              <section className="side__group" aria-labelledby="side-sign">
+                <h2 className="side__title" id="side-sign">
+                  <Link to="/sign">{t("v4.tabs.sign_long")}</Link>
+                  {sideDocs.length ? <span className="side__count num">{sideDocs.length}</span> : null}
+                </h2>
+                <ul className="side__docs">
+                  {sideDocs.slice(0, 3).map((d) => (
+                    <li key={d.id}>
+                      <SideDoc doc={d} />
+                    </li>
+                  ))}
+                  {sideDocs.length > 3 ? (
+                    <li>
+                      <Link className="side__ask" to="/sign">
+                        {t("v4.sign_more", { count: String(sideDocs.length - 3) })}
+                      </Link>
+                    </li>
+                  ) : null}
+                  {pausedDocs.filter((d) => !inTalk.has(d.id)).slice(0, 2).map((d) => (
+                    <li key={d.id}>
+                      <SideDoc doc={d} />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+
+            {past.length ? (
+              <section className="side__group side__group--past" aria-labelledby="side-past">
+                <h2 className="side__title" id="side-past">
+                  {t("v6.past")}
+                </h2>
+                <ul className="side__docs">
+                  {past.map((dialog) => (
+                    <li key={dialog.id}>
+                      <button type="button" className="side__ask" onClick={() => openPast(dialog.id)}>
+                        <BankText value={dialog.title} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
 
             <div className="side__foot">
               <ClientMenu
@@ -294,9 +320,20 @@ export function Shell() {
               className="mtop__brand"
               aria-label={t("v4.tabs.assistant")}
             >
-              <AssistantName size={28} />
+              <AssistantMark size={36} />
             </Link>
-            <BankSwitch compact />
+            <div className="mtop__who">
+              <span className="mtop__title">
+                <span className="mtop__name">{assistantName(face.id)}</span>
+                <span className="mtop__role">{t("v6.role")}</span>
+              </span>
+              <BankSwitch compact />
+            </div>
+            {onAssistant && turns.length ? (
+              <button type="button" className="mtop__new" onClick={startNew} aria-label={t("v4.new_chat")} title={t("v4.new_chat")}>
+                <Icon name="plus" size={20} />
+              </button>
+            ) : null}
             <ClientMenu
               name={session.client.short_name}
               unp={session.client.unp}
@@ -309,7 +346,10 @@ export function Shell() {
         ) : null}
 
         <main className="app4__main">
-          <Outlet />
+          <div className="app4__scroll">
+            <Outlet />
+          </div>
+          {onAssistant ? null : <AskBar />}
         </main>
 
         {narrow ? (
@@ -491,6 +531,12 @@ function ClientMenu({
             <Icon name="shield" size={18} />
             {t("nav.capabilities")}
           </Link>
+          {onFaults ? (
+            <Link role="menuitem" className="client-menu__item" to="/two-banks" onClick={() => setOpen(false)}>
+              <Icon name="transfer" size={18} />
+              {t("twobanks.link")}
+            </Link>
+          ) : null}
           <TelegramItem />
           {onFaults ? (
             <button
@@ -506,6 +552,7 @@ function ClientMenu({
               {t("faults.title")}
             </button>
           ) : null}
+          <FacePick />
           <div className="client-menu__theme">
             <span>{t("v4.theme")}</span>
             <ThemeToggle />
@@ -567,5 +614,23 @@ function TelegramItem() {
         </p>
       ) : null}
     </>
+  );
+}
+
+/** «Лицо помощника»: три знака в служебном меню; выбранное запоминается (12.16). */
+function FacePick() {
+  const face = useFace();
+  return (
+    <div className="client-menu__face" role="group" aria-label={t("v6.face.title")}>
+      <span className="client-menu__label">{t("v6.face.title")}</span>
+      <div className="client-menu__faces">
+        {FACES.map((f) => (
+          <button key={f.id} type="button" className="face-pick" aria-pressed={f.id === face.id} onClick={() => setFace(f.id)}>
+            <AssistantMark size={36} face={f.id} />
+            <span>{t(`v6.face.${f.id}.name`)}</span>
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }

@@ -1228,6 +1228,7 @@
             "card_order",
             "tariff_change",
             "overdraft",
+            "overdraft_change",
             "credit",
             "invoice_reminder",
             "operator"
@@ -1251,6 +1252,24 @@
           "default": null,
           "description": "Язык справки: русский или английский",
           "title": "Language"
+        },
+        "new_limit": {
+          "anyOf": [
+            {
+              "examples": [
+                "1250.00"
+              ],
+              "ge": 0,
+              "pattern": "^-?\\d+\\.\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Лимит — для overdraft_change; 0 — отключить",
+          "title": "New Limit"
         },
         "offer_id": {
           "anyOf": [

@@ -20,6 +20,12 @@ from apps.agent.llm.base import HealthState, LLMRequest, LLMResponse, ToolCall
 LABEL_RE = re.compile(r"\[[A-ZА-ЯЁ_]+_\d+\]")
 DOC_NUMBER_RE = re.compile(r"(?:№|номер|n)\s*(\d{1,10})", re.IGNORECASE)
 ANY_NUMBER_RE = re.compile(r"(?:№|номер)\s*([A-Za-zА-Яа-яЁё]{0,4}-?\d[\w-]*)", re.IGNORECASE)
+# «счёт 418», «по счёту 1184» — номер; «на счёте 4 500», «счёт на 418 рублей» — сумма
+INVOICE_NO_RE = re.compile(
+    r"(?<![а-яё])(?:сч[её]т|сч[её]та|сч[её]ту|рахунак|рахунку)\s+\d{1,8}(?![\d.,])"
+    r"(?!\s*(?:[  ]\d{3}|бел|руб|р\.|byn|коп))",
+    re.IGNORECASE,
+)
 PRONOUN_RE = re.compile(r"(?<![а-яё])(его|ему|ей|ее|этому|этой|ним|него|нему)(?![а-яё])", re.IGNORECASE)
 AMOUNT_RE = re.compile(
     r"(?<![№\d\w])(?P<sign>[-−–]\s*)?(?P<whole>\d{1,3}(?:[  ]\d{3})+|\d+)(?:[.,](?P<frac>\d+))?(?!\d)"
@@ -114,6 +120,7 @@ def parse_amount(text: str) -> str | None:
     cleaned = ANY_NUMBER_RE.sub(" ", text)
     cleaned = DATE_RE.sub(" ", cleaned)  # «27.11.2026» — дата, а не сумма 27,11
     cleaned = LABEL_RE.sub(" ", cleaned)
+    cleaned = INVOICE_NO_RE.sub(" ", cleaned)  # «оплати счёт 418»: номер счёта, а не 418 рублей
     m = AMOUNT_RE.search(cleaned)
     if not m:
         return None
@@ -269,7 +276,9 @@ def _out_of_scope(text: str) -> bool:
 
     if _has("куда вложить", "инвест", "акци", "биткоин", "крипт")(text):
         return True
-    return _has("погод", "анекдот", "стих")(text) and not bank_matter(text)
+    # «погоди» — не погода
+    weather = _has("погода", "погоду", "погоды", "погоде", "погодой", "погодк")
+    return (weather(text) or _has("анекдот", "стих")(text)) and not bank_matter(text)
 
 
 def _refuse(code: str) -> Step:
@@ -332,6 +341,14 @@ def _pay(turn: Turn) -> list[ToolCall] | None:
     ]
 
 
+def _why_failed(low: str) -> bool:
+    """«Платёж не прошёл, почему?» — вопрос о прежнем платеже, а не просьба заплатить."""
+    from apps.agent.core.expected import asks_why_failed
+    from apps.agent.core.intent import spoken
+
+    return asks_why_failed(spoken(low))
+
+
 def _status(turn: Turn) -> list[ToolCall] | None:
     if turn.called("get_document_status"):
         return None
@@ -340,7 +357,7 @@ def _status(turn: Turn) -> list[ToolCall] | None:
     if not number and any(w in low for w in UNSIGNED):
         return [_call("get_document_status", 1, only_unsigned=True)]  # «покажи неподписанные платёжки»
     query = None if number else parse_counterparty(turn.text)
-    rejected = "отклон" in low or "отказ" in low
+    rejected = "отклон" in low or "отказ" in low or _why_failed(low)
     return [
         _call(
             "get_document_status",
@@ -459,12 +476,19 @@ def _balances_match(low: str) -> bool:
 def _status_match(low: str) -> bool:
     """Вопрос о документе: статус, «почему отклонили», «платёж № 137», неподписанные платёжки и черновики."""
     words = ("статус", "почему отклон", "отклонили", "что с платеж", "исполнен ли", "прошел ли", "дошел ли", "дошли")
-    if any(w in low for w in words):
+    if any(w in low for w in words) or _why_failed(low):
         return True
     if PAY_VERB_RE.search(low):
         return False  # «оплати платёжку № 418» — это платёж, его разберёт правило pay
     return bool(DOC_REF_RE.search(low)) or any(w in low for w in UNSIGNED)
 
+
+MONEY_TALK_RE = re.compile(
+    r"(?:чё|че|что|как|шо|шт[оа])\s+там\s+(?:у\s+меня\s+)?(?:по|с|на)\s+(?:деньг|деньж|бабк|счет)"
+)
+TAX_WHEN_RE = re.compile(
+    r"когда\s+(?:\S+\s+){0,3}?(?:налог|подоходн)|(?:налог|подоходн)\w*\s+(?:\S+\s+){0,2}?когда"
+)
 
 RULES: list[Rule] = [
     Rule(
@@ -544,6 +568,11 @@ RULES: list[Rule] = [
         ),
         _obligations,
     ),
+    Rule(
+        "obligations_when",
+        lambda low: bool(TAX_WHEN_RE.search(low)),
+        _obligations,
+    ),
     # живой проход 30.11: без ключа эти вопросы получали «Я помогаю с делами в банке…» или «не нашёл контрагента»
     Rule(
         "forecast",
@@ -580,7 +609,8 @@ RULES: list[Rule] = [
                 )
             )
             or (("сколько" in low or "скок" in low or "скольк" in low) and "денег" in low)
-            or ("сколько" in low and "на счет" in low)
+            or (any(w in low for w in ("сколько", "скока", "скок ", "колькi", "кольки")) and "на счет" in low)
+            or bool(MONEY_TALK_RE.search(low))
         ),
         _balances,
     ),
@@ -589,6 +619,9 @@ RULES: list[Rule] = [
         _has(
             "списани",
             "списал",
+            "списан",
+            "чё за",
+            "че за",
             "выписк",
             "операци",
             "поступлен",

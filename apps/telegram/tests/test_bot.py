@@ -32,6 +32,11 @@ class FakeTelegram:
         self.requests: list[str] = []
         self.next_update = 1000
         self.fail_send = False
+        self.markups: list[dict | None] = []  # кнопки под каждым отправленным
+        self.edited: list[dict] = []  # заменённые сообщения: текст и кнопки
+        self.refuse: int | None = None  # код, с которым Telegram отказывает в отправке
+        self.refuse_links = False  # отказывать (400) в сообщении с кнопкой-ссылкой
+        self.broken: type[httpx.HTTPError] | None = None  # сбой связи при отправке
 
     def say(self, chat_id: int, message: str, *, chat_type: str = "private", from_id: int | None = None) -> None:
         self.next_update += 1
@@ -44,6 +49,34 @@ class FakeTelegram:
                     "chat": {"id": chat_id, "type": chat_type},
                     "date": 1764054000,
                     "text": message,
+                },
+            }
+        )
+
+    def media(self, chat_id: int, kind: str, *, caption: str | None = None, chat_type: str = "private",
+              from_id: int | None = None) -> None:  # fmt: skip
+        """Голосовое, кружок, видео, снимок — как их присылает Bot API: без текста, с описанием файла."""
+        self.next_update += 1
+        file = {"file_id": "AwACAgIAAxkBAAsecretfile", "file_unique_id": "AgADsecret", "duration": 73,
+                "mime_type": "audio/ogg", "file_size": 987654, "file_name": "секретная запись.ogg"}  # fmt: skip
+        message = {
+            "message_id": self.next_update, "chat": {"id": chat_id, "type": chat_type}, "date": 1764054000,
+            "from": {"id": from_id or chat_id, "is_bot": False, "first_name": "Тест"},
+            kind: [file] if kind == "photo" else file, **({"caption": caption} if caption is not None else {}),
+        }  # fmt: skip
+        self.inbox.append({"update_id": self.next_update, "message": message})
+
+    def press(self, chat_id: int, data: str, *, chat_type: str = "private", from_id: int | None = None) -> None:
+        """Человек нажал кнопку под сообщением бота."""
+        self.next_update += 1
+        self.inbox.append(
+            {
+                "update_id": self.next_update,
+                "callback_query": {
+                    "id": f"press{self.next_update}",
+                    "from": {"id": from_id or chat_id, "is_bot": False, "first_name": "Тест"},
+                    "message": {"message_id": 7, "chat": {"id": chat_id, "type": chat_type}, "date": 1764054000},
+                    "data": data,
                 },
             }
         )
@@ -63,8 +96,20 @@ class FakeTelegram:
         if method == "sendMessage":
             if self.fail_send:
                 return httpx.Response(400, json={"ok": False, "error_code": 400, "description": "Bad Request"})
+            if self.broken is not None:
+                raise self.broken("связь", request=request)
+            if self.refuse_links and '"url"' in json.dumps(body.get("reply_markup")):
+                return httpx.Response(400, json={"ok": False, "error_code": 400, "description": "Wrong HTTP URL"})
+            if self.refuse is not None:
+                return httpx.Response(self.refuse, json={"ok": False, "error_code": self.refuse, "description": "нет"})
             self.sent.append({"chat_id": body["chat_id"], "text": body["text"]})
+            self.markups.append(body.get("reply_markup"))
             return httpx.Response(200, json={"ok": True, "result": {"message_id": len(self.sent)}})
+        if method == "editMessageText":
+            self.edited.append(body)
+            return httpx.Response(200, json={"ok": True, "result": {"message_id": body["message_id"]}})
+        if method == "answerCallbackQuery":
+            return httpx.Response(200, json={"ok": True, "result": True})
         return httpx.Response(404, json={"ok": False, "error_code": 404})
 
 

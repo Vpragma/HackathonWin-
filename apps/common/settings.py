@@ -70,7 +70,7 @@ class Settings(BaseSettings):
     # --- имя продукта и банка: единственное место, где они заданы ---------------------------------
     product_name: str = Field(default="Помощник", validation_alias="PRODUCT_NAME")
     bank_name: str = Field(default="Банк Вежа", validation_alias="BANK_NAME")
-    bank_b_name: str = Field(default="Учебный банк Б", validation_alias="BANK_B_NAME")
+    bank_b_name: str = Field(default="Банк Брама", validation_alias="BANK_B_NAME")
 
     # --- порты и данные ---------------------------------------------------------------------------
     port_base: int = Field(default=8100, validation_alias="HW_PORT_BASE")
@@ -137,6 +137,8 @@ class Settings(BaseSettings):
     password_analyst: SecretStr | None = Field(default=None, validation_alias="HW_PASSWORD_ANALYST")
     password_security: SecretStr | None = Field(default=None, validation_alias="HW_PASSWORD_SECURITY")
     password_admin: SecretStr | None = Field(default=None, validation_alias="HW_PASSWORD_ADMIN")
+    # Открыт ли вход гостям, пока его не переключили в пульте («Клиенты» → «Гости сайта»). Кнопка пульта главнее.
+    guests_open: bool = Field(default=False, validation_alias="HW_GUESTS_OPEN")
     # Пределы гостей
     guests_max: int = Field(default=60, ge=0, le=500, validation_alias="HW_GUESTS_MAX")
     guest_ttl_h: int = Field(default=24, ge=1, le=240, validation_alias="HW_GUEST_TTL_H")
@@ -154,6 +156,8 @@ class Settings(BaseSettings):
     # Кто опрашивает бота. Опрашивать его может только одно место: на сайте по ссылке — сервер, дома бот включается
     # явно (HW_TELEGRAM_BOT=1 или start.bat --bot / --stand). Не задано — как решает режим.
     telegram_bot: bool | None = Field(default=None, validation_alias="HW_TELEGRAM_BOT")
+    # Помощник пишет первым в Telegram (docs/20, часть 2, п. 3). Не задано — включено там, где опрашивается бот.
+    notify: bool | None = Field(default=None, validation_alias="HW_NOTIFY")
     # Стенд для жюри (docs/15, раздел 1): участники входят по QR в бот, у каждого свой учебный ИП. Включается явно.
     stand: bool = Field(default=False, validation_alias="HW_STAND")
     stand_max_participants: int = Field(default=30, ge=1, le=200, validation_alias="HW_STAND_MAX_PARTICIPANTS")
@@ -181,12 +185,12 @@ class Settings(BaseSettings):
     # переключает служебная точка сервиса помощника /_service/assistant (по служебному ключу).
     assistant_enabled: bool = Field(default=True, validation_alias="AGENT_ASSISTANT_ENABLED")
 
-    @field_validator("public", "stand", "telegram_bot", mode="before")
+    @field_validator("public", "guests_open", "stand", "telegram_bot", "notify", mode="before")
     @classmethod
     def _empty_is_default(cls, value: object, info: ValidationInfo) -> object:
         """Пустая строка в настройках — «не задано», а не ошибка запуска."""
         if isinstance(value, str) and not value.strip():
-            return None if info.field_name == "telegram_bot" else False
+            return None if info.field_name in ("telegram_bot", "notify") else False
         return value
 
     # --- производные ------------------------------------------------------------------------------

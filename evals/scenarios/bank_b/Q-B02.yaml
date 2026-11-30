@@ -1,0 +1,24 @@
+id: Q-B02
+title: "Банк Б: обязательный код назначения не понять из слов — один вопрос с вариантами банка"
+category: ambiguity
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b]
+setup: {bank: b}
+turns:
+  - user: "Заплати ЗооНовации 120 за членский билет"
+    expect:
+      kind: clarification
+      options_min: 5
+      pending_action: false
+      text:
+        must_contain: ["код назначения"]
+  - option: "2609"
+    expect:
+      kind: confirmation_required
+      assumptions_contain: ["2609"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {counterparty_id: "@cp_zoonovacia", amount: "120.00"}

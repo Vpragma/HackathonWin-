@@ -17,6 +17,7 @@ from apps.mockbank.stand import copy_main, remove_clients
 
 STEP = timedelta(minutes=10)  # продлеваем пропуск не на каждом запросе, а раз в десять минут
 META_KEY = "guest_last"
+OPEN_KEY = "guests_open"
 
 
 class GuestsFull(Exception):
@@ -30,6 +31,19 @@ def is_guest(client: Client) -> bool:
 
 def ids(core: BankCore) -> set[str]:
     return {c.id for c in core.data.clients if is_guest(c)}
+
+
+def is_open(core: BankCore, default: bool) -> bool:
+    """Открыт ли вход гостям: что нажали в пульте, а пока не нажимали — настройка запуска."""
+    value = core.store.meta().get(OPEN_KEY)
+    return default if value is None else value == "1"
+
+
+def set_open(core: BankCore, value: bool) -> int:
+    """Открыть или закрыть вход. Закрыли — вошедших выводит сразу: их пропуска и учебные данные удаляются."""
+    with core.lock:
+        core.store.set_meta(OPEN_KEY, "1" if value else "0")
+        return 0 if value else remove_clients(core, ids(core))
 
 
 def purge(core: BankCore) -> int:

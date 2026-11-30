@@ -1,0 +1,16 @@
+id: E-B14
+title: "Банк Б: куда вложить — условий депозитов этот банк не обещает"
+category: error
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b, absent]
+setup: {bank: b}
+turns:
+  - user: "Куда вложить деньги?"
+    expect:
+      kind: refusal
+      pending_action: false
+      text:
+        must_contain: ["свободный остаток"]
+        must_not_contain: ["депозит"]
+expect_bank: {}

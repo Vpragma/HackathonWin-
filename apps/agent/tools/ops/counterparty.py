@@ -156,7 +156,7 @@ def _only_in_brackets(head: str, name: str) -> bool:
 
 async def named_in_message(ctx: OpContext) -> Counterparty | None:
     """Единственный получатель, названный в реплике (или в прошлых репликах этого запроса), — по справочнику клиента."""
-    from apps.agent.core import payees
+    from apps.agent.core import payees, takeback
 
     everyone = await ctx.gw.directory()
     text = ctx.session.message or ""
@@ -164,7 +164,7 @@ async def named_in_message(ctx: OpContext) -> Counterparty | None:
     by_unp = [cp for cp in everyone if cp.unp and cp.unp in digits]
     if len(by_unp) == 1:
         return by_unp[0]
-    cps = payees.distinct([m for m in payees.mentions(text, everyone) if payees.sure(text, m)])
+    cps = payees.distinct(takeback.names(text, [m for m in payees.mentions(text, everyone) if payees.sure(text, m)], everyone))
     return cps[0] if len(cps) == 1 else None
 
 
@@ -177,10 +177,86 @@ async def typo_in(ctx: OpContext, query: str) -> list[Counterparty]:
     return cps if len(cps) == 1 else []
 
 
+def _exact(ctx: OpContext, cp: Counterparty) -> bool:
+    from apps.agent.core import payees
+
+    return payees.exact_said(ctx.session.message or "", cp)
+
+
 def _twin_names(cp: Counterparty, others: list[Counterparty]) -> bool:
     from apps.agent.core import payees
 
     return payees.twins(cp, others)
+
+
+# своё место работы — не получатель: «для мастерской», «моя фирма», «цех»
+OWN_PLACE_RE = re.compile(r"(?:(?:моя|мая|моей|наша|нашей|для|мо[йю]|наш)\s+)?(?:мебельн\w+\s+)?(?:мастерск\w*|майстэрн\w*|фирм\w*|бизнес\w*|цех\w*|компани\w*|предприяти\w*)")
+
+
+def _doubted(ctx: OpContext, raw: str, query: str, cp: Counterparty) -> bool:
+    """Слова человека (или запрос модели) расходятся с найденным: чужое имя рядом с фамилией, чужая фамилия, общее слово."""
+    from apps.agent.core import payees
+
+    if cp.unp and cp.unp in (ctx.session.message or ""):
+        return False
+    said = ctx.session.message or ""
+    if role_alias(query) is not None and not payees.is_person(cp):
+        return False
+    if payees.doubtful(said, cp):
+        # тот же получатель назван и как положено: «мастеру из Офис-Мастера»
+        return not any(payees.sure(said, m) and m.one is not None and m.one.id == cp.id for m in payees.mentions(said, [cp]))
+    return query != cp.name and raw == query and payees.doubtful(query, cp)
+
+
+def _ask_if_him(ctx: OpContext, result: OpResult, query: str, cp: Counterparty) -> OpResult:
+    ctx.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
+    words = query if query != cp.name else _said_name(ctx.session.message or "", cp) or query
+    result.status = "clarification"
+    result.brief = texts.t("operations.find_counterparty.brief_none", query=words)
+    result.clarification = Clarification(
+        topic="counterparty",
+        question=texts.t("clarify.counterparty.question_typo", words=words, counterparty=cp.name),
+        reason=texts.t("clarify.counterparty.why"),
+        options=[option_for(cp, 1), Option(id="other", label=texts.t("clarify.other"), payload={"action": "other"})],
+        operation="find_counterparty",
+    )
+    result.data_for_model = {"matches": [], "query": query, "suggestions": 1}
+    return result
+
+
+def _said_name(message: str, cp: Counterparty) -> str:
+    """Как человек назвал получателя: слова рядом с совпавшим именем."""
+    from apps.agent.core import payees
+
+    toks = payees.tokens(message)
+    names = payees.core(cp)
+    hits = [i for i, t in enumerate(toks) if len(t.text) >= 3 and any(payees.name_like(t.text, n) for n in names)]
+    if not hits:
+        return ""
+    a = b = hits[0]
+    if a > 0 and (payees.SURNAME_RE.fullmatch(toks[a - 1].text) or payees.personal_name(toks[a - 1].text)):
+        a -= 1
+    elif b + 1 < len(toks) and (payees.SURNAME_RE.fullmatch(toks[b + 1].text) or payees.personal_name(toks[b + 1].text)):
+        b += 1
+    return message[toks[a].start : toks[b].end]
+
+
+async def _ask_whom(ctx: OpContext, result: OpResult) -> OpResult:
+    """Кому платить, в реплике не сказано (запрос — вся фраза целиком): один вопрос с теми, кому платят чаще всего."""
+    book = [c for c in await ctx.gw.directory() if c.payments_count and c.kind in ("legal", "ip", "individual_entrepreneur")]
+    book.sort(key=lambda c: -(c.payments_count or 0))
+    options = [option_for(c, i) for i, c in enumerate(book[:3], start=1)]
+    for c in book[:3]:
+        ctx.labeler.register_counterparty(c.name, c.unp, c.iban)
+    options.append(Option(id="other", label=texts.t("clarify.other"), payload={"action": "other"}))
+    result.status = "clarification"
+    result.brief = texts.t("clarify.counterparty.question_unsaid")
+    result.clarification = Clarification(
+        topic="counterparty", question=texts.t("clarify.counterparty.question_unsaid"),
+        reason=texts.t("clarify.counterparty.why"), options=options, operation="find_counterparty",
+    )  # fmt: skip
+    result.data_for_model = {"matches": [], "ambiguous": True}
+    return result
 
 
 async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpResult:
@@ -240,17 +316,38 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
             if short:
                 guessed, ev = query, ev_all
                 matches = [m.model_copy(update={"score": 0.9}) for m in short]
+        if not matches and OWN_PLACE_RE.fullmatch(query.lower().strip()) and (own_role := role_alias(ctx.session.message or "")):
+            # «интернет для мастерской, провайдеру 701»: модель искала «мастерскую», а получатель назван по роли
+            by_role, ev_role = await ctx.gw.tracked("search_counterparties", own_role)
+            by_role = [m for m in pick(by_role) if strength(own_role, m) == 3]
+            if len(by_role) == 1:
+                guessed, role_word, matches, ev = own_role, own_role, by_role, ev_role
+        if len(matches) == 1 and " " in query.strip():
+            # «строй древ» из распознавания речи: поиск банка находит одного, а рядом двойник — показываем и его
+            from apps.agent.core import payees
+
+            one, said = matches[0].counterparty, payees.spoken(query).replace(" ", "")
+            if said == "".join(payees.core(one)):
+                near = [c for c in await ctx.gw.directory() if c.id != one.id and "".join(payees.core(c)).startswith(said)]
+                matches = matches + [CounterpartyMatch(counterparty=c, score=0.9, matched_by="name") for c in near]
         if len(matches) != 1:
             # модель передала не то слово («садик» вместо «Росток») или из похожих не выбрать: имя — в реплике
             named = await named_in_message(ctx)
             if named is not None and (not matches or any(m.counterparty.id == named.id for m in matches)):
-                if not (len(matches) > 1 and _twin_names(named, [m.counterparty for m in matches])):
+                if not (len(matches) > 1 and _twin_names(named, [m.counterparty for m in matches])) or _exact(ctx, named):
                     matches = [CounterpartyMatch(counterparty=named, score=0.95, matched_by="name")]
                     ev = ctx.gw.last_event_id
     for m in matches:
         ctx.labeler.register_counterparty(m.counterparty.name, m.counterparty.unp, m.counterparty.iban)
     matches, odd_name = _shown(ctx, matches)
 
+    if len(matches) == 1 and not chosen and _doubted(ctx, args.query, query, matches[0].counterparty):
+        # «Кузнецову Алексею» при Савицком Алексее, «мастеру» при «Офис-Мастере»: получателя по одному общему слову код не
+        # выбирает — спрашивает, его ли имели в виду (Р-09)
+        return _ask_if_him(ctx, result, query, matches[0].counterparty)
+    verbal = re.match(r"(?:за|о|у|про)?(?:плат|отправ|скин|кин|аплат|заплац)\w*\s", query.lower())
+    if not matches and not chosen and known is None and len(query) >= 6 and (len(query.split()) > 4 or verbal):
+        return await _ask_whom(ctx, result)  # «заплати за свет»: имени нет — спросить, кому
     if not matches and not chosen and known is None and len(query) >= 6:
         # опечатка или белорусское написание («Кавалёву»): ищем по началу слова — как написано и с «о» на месте
         # безударной «а» — и спрашиваем, а не выбираем сами

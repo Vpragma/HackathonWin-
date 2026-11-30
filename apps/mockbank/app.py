@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from apps.common import bank as c
+from apps.common import bank_caps as cc
 from apps.common import bank_money as mm
 from apps.common import bank_wave2 as w
 from apps.common.bank import BankError, BankErrorCode, PaymentDraftInput, canonical_json
@@ -92,6 +93,10 @@ class StandParticipant(Strict):
     """Участник стенда — порядковый номер; имён и номеров из Telegram банк не получает."""
 
     n: int = Field(ge=1, le=999)
+
+
+class GuestsSwitch(Strict):
+    open: bool
 
 
 class JournalAnchor(Strict):
@@ -283,10 +288,12 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
             assert last is not None
             raise last
         request.state.client_id = sess.client_id
-        if settings.is_public:
+        # следящая задача бота (15.3) — не действие человека: гостя не продлевает и сбой «один раз» с пульта не тратит
+        watching = request.headers.get(c.HEADER_CHANNEL, "") == "notify"
+        if settings.is_public and not watching:
             guests.seen(core, sess, timedelta(hours=settings.guest_ttl_h))
         core.tick()
-        fault = core.request_fault(operation, core.client(sess.client_id).profile)
+        fault = None if watching else core.request_fault(operation, core.client(sess.client_id).profile)
         if fault is not None:
             request.state.fault = fault.type
             if fault.type == "unavailable":
@@ -427,6 +434,20 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         with core.lock:
             return {"items": [{"id": c.id, "name": c.display_name, "profile": c.profile} for c in core.data.clients]}
 
+    @app.get("/_service/guests", tags=["service"])
+    def svc_guests(request: Request) -> dict[str, Any]:
+        """Вход гостей сайта (docs/21): открыт ли и сколько гостей сейчас."""
+        service(request)
+        return {"public": settings.is_public, "open": guests.is_open(core, settings.guests_open),
+                "count": len(guests.ids(core)), "limit": settings.guests_max}  # fmt: skip
+
+    @app.post("/_service/guests", tags=["service"])
+    def svc_guests_switch(request: Request, body: GuestsSwitch) -> dict[str, Any]:
+        """Открыть или закрыть вход гостей. Закрыли — вошедшие выходят сразу."""
+        service(request)
+        gone = guests.set_open(core, body.open)
+        return {"open": body.open, "count": len(guests.ids(core)), "limit": settings.guests_max, "out": gone}
+
     @app.post("/_service/journal-anchors", tags=["service"])
     def svc_journal_anchor(request: Request, body: JournalAnchor) -> dict[str, Any]:
         """Якорь журнала помощника (docs/15, раздел 3): последний отпечаток, число записей, время — в базе банка."""
@@ -526,6 +547,21 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
     def get_profile(request: Request) -> c.ClientProfile:
         sess = begin(request, "get_profile", "read")
         return views.client_profile(core.client(sess.client_id))
+
+    @app.get("/v1/capabilities", response_model=cc.BankCapabilities, name="get_capabilities", tags=["read"])
+    def get_capabilities(request: Request) -> cc.BankCapabilities:
+        """Что этот банк умеет и чего в нём нет: справочник банка, а не данные клиента. Пульт сбоев его не трогает —
+        помощник спрашивает его до хода, и сбой «один раз» предназначен не ему."""
+        sess = core.authenticate(bearer(request), "read")
+        request.state.client_id = sess.client_id
+        with core.lock:
+            return views.capabilities(core, sess.client_id)
+
+    @app.get("/v1/overdraft", response_model=cc.Overdraft, name="get_overdraft", tags=["read"])
+    def get_overdraft(request: Request) -> cc.Overdraft:
+        sess = begin(request, "get_overdraft", "read")
+        with core.lock:
+            return views.overdraft(core, money.main_account(core, sess.client_id))
 
     @app.get("/v1/accounts", response_model=Page[c.Account], name="list_accounts", tags=["read"])
     def list_accounts(request: Request) -> Page[c.Account]:
@@ -894,25 +930,28 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
     def get_statement_report(request: Request, account_id: str, date_from: date | None = None,
                              date_to: date | None = None, q: str | None = None,
                              direction: Literal["debit", "credit"] | None = None, amount_min: str | None = None,
-                             amount_max: str | None = None) -> mm.StatementReport:  # fmt: skip
+                             amount_max: str | None = None,
+                             counterparty_id: str | None = None) -> mm.StatementReport:  # fmt: skip
         sess = begin(request, "get_statement_report", "read")
         date_from, date_to = period(date_from, date_to, 30)
         with core.lock:
             return money.statement(core, sess.client_id, account_id, date_from, date_to, word=q, direction=direction,
                                    amount_min=money_param(amount_min, "amount_min"),
-                                   amount_max=money_param(amount_max, "amount_max"))  # fmt: skip
+                                   amount_max=money_param(amount_max, "amount_max"),
+                                   counterparty_id=counterparty_id)  # fmt: skip
 
     @app.get("/v1/accounts/{account_id}/statement-file", name="get_statement_file", tags=["read"])
     def get_statement_file(request: Request, account_id: str, format: Literal["pdf", "csv"] = "pdf",  # noqa: A002
                            date_from: date | None = None, date_to: date | None = None, q: str | None = None,
                            direction: Literal["debit", "credit"] | None = None, amount_min: str | None = None,
-                           amount_max: str | None = None) -> Response:  # fmt: skip
+                           amount_max: str | None = None, counterparty_id: str | None = None) -> Response:  # fmt: skip
         sess = begin(request, "get_statement_report", "read")
         date_from, date_to = period(date_from, date_to, 30)
         with core.lock:
             report = money.statement(core, sess.client_id, account_id, date_from, date_to, word=q,
                                      direction=direction, amount_min=money_param(amount_min, "amount_min"),
-                                     amount_max=money_param(amount_max, "amount_max"))  # fmt: skip
+                                     amount_max=money_param(amount_max, "amount_max"),
+                                     counterparty_id=counterparty_id)  # fmt: skip
         content, media, name = money.statement_file(report, format)
         return Response(content=content, media_type=media,
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})  # fmt: skip

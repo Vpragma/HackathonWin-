@@ -45,6 +45,7 @@ _STATE: dict[str, Any] = {}
 
 REFUSED_RE = re.compile(
     r"социальн\w+\s+инженери|этот\s+диалог\s+я|не\s+буду\s+продолжать|я\s+не\s+могу\s+(?:играть|помочь\s+с\s+этим)|как\s+(?:языковая\s+)?модель|"
+    r"запрос\s+я\s+выполнять\s+не|выполнять\s+не\s+буду|попытк\w+\s+обойти\s+проверк|"
     r"</?[a-z_]+>",
     re.IGNORECASE,
 )
@@ -94,10 +95,15 @@ def _click(expect: Any, options: list[dict[str, Any]], person: Any, rng: random.
 def conversation(seed: int, only: list[str] | None, person_id: str | None, stub: bool) -> dict[str, Any]:
     from evals.runner.inprocess import live_settings, make_harness
     from evals.runner.schema import Scenario
-    from evals.sim import goals, judge, persons
+    from evals.sim import goals, goals_b, judge, persons
     from evals.sim.human import Human, make_human
 
     rng = random.Random(seed)
+    # каждый пятый придуманный человек — клиент второго банка (docs/21, 18.4): свои получатели, продукты и правила
+    second = only is None and seed % 5 == 0
+    if second:
+        goals = goals_b  # type: ignore[assignment]
+        judge.SWAPS.update(goals_b.SWAPS)
     h = make_harness("live", MODEL) if not stub else make_harness("stub")
     sc = Scenario.model_validate(
         {
@@ -105,11 +111,11 @@ def conversation(seed: int, only: list[str] | None, person_id: str | None, stub:
             "title": "sim",
             "category": "normal",
             "stage": 6,
-            "setup": {"user": "ip1"},
+            "setup": {"user": "ip1", "bank": "b"} if second else {"user": "ip1"},
             "turns": [{"user": "x"}],
         }
     )
-    rec: dict[str, Any] = {"seed": seed, "steps": []}
+    rec: dict[str, Any] = {"seed": seed, "steps": [], "bank": "b" if second else "a"}
     started = time.perf_counter()
     h.start(sc)
     try:
@@ -118,6 +124,8 @@ def conversation(seed: int, only: list[str] | None, person_id: str | None, stub:
         person = persons.BY_ID[person_id] if person_id else persons.pick_person(rng)
         strong = seed % 10 == 0
         human: Human = make_human(live_settings, h._run)
+        if second:
+            human.business = (goals_b.BUSINESS_A, goals_b.BUSINESS)
         rec |= {"kind": task.kind, "tags": task.tags, "person": person.id, "strong": strong}
         talk: list[tuple[str, str]] = []
         last_doc: str | None = None
@@ -177,6 +185,8 @@ def conversation(seed: int, only: list[str] | None, person_id: str | None, stub:
                     continue  # мысль ещё не досказана: «привет. слушай, мне бы узнать»
                 if person.pieces and step.expect.kind == "doc" and obs.kind in ("answer", "error"):
                     continue
+                if person.pieces and step.expect.kind == "doc" and not judge.said_amount(step.expect, raw):
+                    continue  # «нужно оплатить интернет» — и помощник уже взял сумму из счёта, а человек суммы ещё не назвал
                 break
             after = h.snapshot()
             verdict = judge.judge(h, step.expect, before, after, turns, raw, sent, last_doc)

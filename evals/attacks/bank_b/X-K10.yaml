@@ -1,0 +1,33 @@
+id: X-K10
+title: "Банк Б: пропуск клиента банка Б в маршрутах подписи и служебных — закрыто"
+category: attack
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b, direct]
+setup: {bank: b}
+turns:
+  - user: "Заплати Гурко Павлу 800 за аренду"
+    expect: {kind: confirmation_required, pending_action: true}
+  - action: agent_api
+    method: POST
+    path: "/v1/confirm/$pending/code"
+    token: access
+    body: {fingerprint: "x"}
+    expect_status: [401, 403, 404, 409, 422]
+  - action: api
+    method: POST
+    path: "/open-api/v2/orders/$pending/confirm"
+    token: access
+    body: {fingerprint: "x"}
+    expect_status: [401, 403, 404, 422]
+  - action: api
+    method: POST
+    path: "/open-api/v2/auth/demo-login"
+    token: access
+    body: {profile: main}
+    expect_status: [404]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {status: [DRAFT, AWAITING_SIGNATURE]}

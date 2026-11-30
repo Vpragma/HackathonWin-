@@ -198,6 +198,22 @@ async def resolve_counterparty(ctx: OpContext, raw: str | None, operation: str) 
     value = ctx.session.resolved.get("counterparty_id") or raw or ctx.session.last_counterparty_id
     if ctx.session.reference is not None and not ctx.session.resolved.get("counterparty_id"):
         value = ctx.session.reference[0]  # «выставь этим ребятам счёт»: получателя назвал человек ссылкой
+    if not value and operation in ("repeat_payment", "schedule_payment"):
+        # «повтори, как в прошлый раз», а кому — не сказано: спросить, а не «ничего не нашёл» (круг 10)
+        from apps.agent.tools.ops.counterparty import _ask_whom
+
+        asked = await _ask_whom(ctx, OpResult())
+        if asked.clarification is not None:
+            asked.clarification.operation = operation
+        return asked
+    if not value:
+        # «выставь счёт ростку»: модель или правила имени не передали, а человек его назвал
+        from apps.agent.core import payees
+        from apps.agent.tools.ops.counterparty import named_in_message
+
+        named = await named_in_message(ctx)
+        # словом, а не номером: у «Стройдрева» есть двойник — дальше помощник спросит, кого из них
+        value = " ".join(payees.core(named)) if named is not None else None
     if not value:
         return not_found("counterparty")
     value = ctx.labeler.unmask_text(str(value)).strip()

@@ -75,12 +75,14 @@ def statement_report(
     direction: str | None = None,
     amount_min: Decimal | None = None,
     amount_max: Decimal | None = None,
+    counterparty_id: str | None = None,
 ) -> StatementReport:
     """`rows` — все операции счёта за период. Остатки — по всему счёту; обороты и сводка — по отобранным строкам."""
     period = sorted(in_period(rows, date_from, date_to), key=lambda t: (t.booked_at, t.id))
     picked = ml.filter_rows(
-        period, word=word or None, direction=direction, amount_min=amount_min, amount_max=amount_max
-    )
+        period, word=word or None, direction=direction, amount_min=amount_min, amount_max=amount_max,
+        counterparty_id=counterparty_id or None,
+    )  # fmt: skip
     t = ml.totals(picked)
     lines = ml.by_month(picked, date_from, date_to)
     return StatementReport(
@@ -374,6 +376,7 @@ def savings_report(
     deposit_id: str | None = None,
     deposit_min: Decimal = Z,
     other_bank_payments: dict[str, int] | None = None,
+    other_bank_amounts: dict[str, list[Decimal]] | None = None,
 ) -> SavingsReport:
     """Находки по операциям клиента и продуктам этого банка. У каждой — сумма за год и числа расчёта.
     Находки нет — её нет в ответе: помощник ничего не выдумывает (docs/10, раздел 2.7)."""
@@ -393,10 +396,12 @@ def savings_report(
                 cash[ml.month_key(_day(tr))] = cash.get(ml.month_key(_day(tr)), Z) + tr.amount
         costs = {
             p.id: ml.plan_cost(
-                ml.TariffPlan(p.id, p.title, p.monthly_fee, p.payment_fee, p.free_payments, p.cash_percent),
+                ml.TariffPlan(p.id, p.title, p.monthly_fee, p.payment_fee, p.free_payments, p.cash_percent,
+                              p.payment_percent, p.payment_min, p.payment_max),
                 payments,
                 cash,
-            )
+                other_bank_amounts,
+            )  # fmt: skip
             for p in plans
         }
         best = min(plans, key=lambda p: (costs[p.id], p.id))

@@ -47,7 +47,8 @@ export function bankHeaders(url: string, id: BankId = currentBank()): Record<str
 
 /** Запущен ли второй банк на этом стенде: экран входа показывает выбор, только если он отвечает. */
 export async function bankBAvailable(signal?: AbortSignal): Promise<boolean> {
-  if (config.apiMode !== "http") return false;
+  // на заглушке второй банк открывают нарочно (тесты и снимки): вход первым экраном остаётся как был
+  if (config.apiMode !== "http") return currentBank() === "b";
   try {
     const res = await fetch(`${BANK_B_PREFIX}/health`, { signal, credentials: "same-origin" });
     return res.ok;

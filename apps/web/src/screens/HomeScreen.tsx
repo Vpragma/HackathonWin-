@@ -1,48 +1,22 @@
-import { useMemo, useState, type FormEvent } from "react";
-import { useLocation } from "react-router";
-import { BankMark, Icon } from "../components/Icon";
-import { currentBank } from "../bankChoice";
-import { buildInsights, Greeting, useHomeExtras } from "../home/Dashboard";
-import { AccountsTiles, AwaitingTile, HeroBalance, QuickActions, RecentTile, SpendingTile, UpcomingTile } from "../home/Widgets";
+import { useMemo, type ReactNode } from "react";
 import { BankText } from "../components/BankText";
-import { useNarrow } from "../components/useNarrow";
-import { useLoad } from "../money/useLoad";
+import { Icon } from "../components/Icon";
+import { buildInsights, useHomeExtras } from "../home/Dashboard";
+import { AccountsTiles, AwaitingTile, HeroBalance, QuickActions, RecentTile, SpendingTile, UpcomingTile } from "../home/Widgets";
 import { todayIso } from "../money/num";
+import { useLoad } from "../money/useLoad";
 import { useSession } from "../session/SessionProvider";
 import { useShell } from "../shell/ShellContext";
-import { t, tList } from "../texts";
-
-/** Раскладка главного экрана на большом экране: два варианта для сравнения (work/DESIGN-V2.md, раздел 3). */
-export type HomeLayout = "a" | "b";
-const LAYOUT_KEY = "veza.home";
+import { t } from "../texts";
+import { AssistantMark } from "../v4/Brand";
+import { assistantName, useFace } from "../v4/face";
 
 /**
- * ?home=b — показать вариант B; выбор живёт до конца вкладки (вход в банк меняет адрес и теряет параметр).
- * Без параметра и без сохранённого выбора — вариант A.
+ * «Обзор» — то, что помощник видит в банке (docs/17, «Продукт», п. 3): остаток с быстрыми действиями — единственное
+ * цветное поле экрана, — «Ждут подписи», что заметил помощник, траты, ближайшие платежи, другие счета, операции.
+ * Раскладка одна; `sections` — разделы банка строками (на телефоне стоят под остатком).
  */
-export function homeLayout(search: string, store: Pick<Storage, "getItem" | "setItem"> | null = safeSession()): HomeLayout {
-  const asked = new URLSearchParams(search).get("home");
-  if (asked === "a" || asked === "b") {
-    store?.setItem(LAYOUT_KEY, asked);
-    return asked;
-  }
-  return store?.getItem(LAYOUT_KEY) === "b" ? "b" : "a";
-}
-
-function safeSession(): Storage | null {
-  try {
-    return window.sessionStorage;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Главный экран второго вида (docs/12-design-v2.md, раздел 2): остаток — самый крупный элемент, под ним ряд
- * круглых действий и поле «Спросить»; ниже — плитки «Ждут подписи», «Траты за месяц» с мини-графиком,
- * «Ближайшие платежи», находки помощника, другие счета и последние операции. Мало текста.
- */
-export function HomeScreen() {
+export function HomeScreen({ sections }: { sections?: ReactNode }) {
   const { session } = useSession();
   const { overview, reloadOverview, refreshKey, ask, draft, busy, send, openChat } = useShell();
   const { obligations, invoices, loans, failed: extrasFailed } = useHomeExtras(refreshKey);
@@ -51,24 +25,14 @@ export function HomeScreen() {
   const monthStart = `${today.slice(0, 7)}-01`;
   const spending = useLoad((api, token) => api.money.spending(token, monthStart, today, "category"), [monthStart, today, refreshKey]);
   const insights = useMemo(() => (ready ? buildInsights(ready.documents, invoices, obligations, { drafts: false }) : []), [ready, invoices, obligations]);
-  const layout = homeLayout(useLocation().search);
   if (!session) return null;
 
   return (
-    <div className="home2" data-layout={layout} aria-busy={overview.status === "loading"}>
-      {/* Сначала помощник: поле и то, что он подготовил и заметил (work/HUMAN.md, 16:20, раздел А) */}
-      <div className="home2__top">
-        <Greeting />
-        <AskField onAsk={ask} busy={busy} />
-      </div>
-      {ready ? (
-        <div className="home2__assistant">
-          <AwaitingTile documents={ready.documents} />
-          <InsightTile items={insights} onAsk={ask} disabled={busy} />
-        </div>
-      ) : null}
+    <div className="home2" aria-busy={overview.status === "loading"}>
+      <header className="page4__head">
+        <h1 className="page4__title">{t("v4.nav.overview")}</h1>
+      </header>
 
-      {/* Банк — фон: остаток, быстрые действия, траты и платежи */}
       <div className="home2__bank">
         {overview.status === "loading" ? (
           <div className="hero hero--loading" role="status" aria-label={t("home.loading")}>
@@ -93,8 +57,12 @@ export function HomeScreen() {
           }}
         />
       </div>
+
+      {sections}
+
       {ready ? (
         <div className="home2__tiles">
+          <AwaitingTile documents={ready.documents} />
           <SpendingTile
             report={spending.state.status === "ready" ? spending.state.data : null}
             failed={spending.state.status === "error"}
@@ -102,6 +70,7 @@ export function HomeScreen() {
             onAsk={ask}
             monthIndex={Number(today.slice(5, 7)) - 1}
           />
+          <InsightTile items={insights} onAsk={ask} disabled={busy} />
           <UpcomingTile obligations={obligations} loans={loans} failed={extrasFailed} />
           <AccountsTiles accounts={ready.accounts} />
           <RecentTile transactions={ready.transactions} />
@@ -111,59 +80,22 @@ export function HomeScreen() {
   );
 }
 
-/** Крупное поле «Спросить» со скрепкой и подсказками-«таблетками» — как у трёх ИИ. */
-function AskField({ onAsk, busy }: { onAsk: (text: string) => void; busy: boolean }) {
-  const narrow = useNarrow(); // на телефоне подсказка короче: длинная обрезалась на полуслове
-  const [text, setText] = useState("");
-  const chips = tList("chat.suggestions").slice(0, 3);
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!text.trim() || busy) return;
-    onAsk(text);
-    setText("");
-  }
-  return (
-    <div className="askfield">
-      <form className="askfield__box" onSubmit={submit}>
-        <label htmlFor="home-ask" className="visually-hidden">
-          {t("actions.ask_assistant")}
-        </label>
-        {/* знак банка, а не «искра»: помощник — часть банка (образец Erica; запись человека 16:20, п. 2) */}
-        <span className="askfield__icon" aria-hidden="true">
-          <BankMark bank={currentBank()} size={22} />
-        </span>
-        <input id="home-ask" className="askfield__input" value={text} maxLength={4000} placeholder={narrow ? t("v2.ask_hint_short") : t("v2.ask_hint")} onChange={(e) => setText(e.target.value)} />
-        <button type="submit" className="askfield__send" disabled={!text.trim() || busy} aria-label={t("chat.send")} title={t("chat.send")}>
-          <Icon name="arrow-up" size={18} />
-        </button>
-      </form>
-      <ul className="askfield__chips" aria-label={t("chat.suggestions_title")}>
-        {chips.map((s) => (
-          <li key={s}>
-            <button type="button" className="chip" disabled={busy} onClick={() => onAsk(s)}>
-              {s}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-/** «Помощник заметил» — одна плитка строками: что заметил и вопрос ему в одно касание. Без цветных значков. */
+/** Что заметил помощник — его знак и строки: что заметил и вопрос ему в одно касание. */
 function InsightTile({ items, onAsk, disabled }: { items: ReturnType<typeof buildInsights>; onAsk: (text: string) => void; disabled?: boolean }) {
+  const face = useFace();
   return (
     <section className="tile tile--insights" aria-labelledby="insights-tile-title">
       <header className="tile__head">
+        <AssistantMark size={28} />
         <h2 id="insights-tile-title" className="tile__title">
-          {t("v2.tile.insights")}
+          {t("v6.noticed", { name: assistantName(face.id) })}
         </h2>
       </header>
       {items.length === 0 ? (
         <p className="tile__empty">{t("v2.tile.insights_none")}</p>
       ) : (
         <ul className="rows">
-          {items.slice(0, 3).map((it) => (
+          {items.slice(0, 2).map((it) => (
             <li key={it.id}>
               <button type="button" className="row row--button" disabled={disabled} onClick={() => onAsk(it.ask)}>
                 <span className="row__who">

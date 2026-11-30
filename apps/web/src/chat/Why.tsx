@@ -11,8 +11,8 @@ export type WhyLevel = "short" | "steps";
 const NUMERIC = new Set(["money", "date", "count", "rate", "percent"]);
 
 /**
- * Строка «Почему так?» под ответом (work/DESIGN.md, 6.14): «Коротко» / «Шаги и проверки» / «Полный след»,
- * переключатель «Что видела модель» и «Журнал запроса». Полный след и взгляд модели — в служебной панели слева.
+ * Под ответом — чем помощник отвечает за свои слова: «Почему так?» (шаги и проверки здесь же), «Журнал запроса» и «Что
+ * видела модель» (служебная панель справа). Одной полосой со значками, а не мелкими серыми ссылками (12.16).
  */
 export function WhyLine({ answer, level, onLevel }: { answer: AgentResponse; level: WhyLevel; onLevel: (l: WhyLevel) => void }) {
   const { panel, open, close } = usePanel();
@@ -20,15 +20,15 @@ export function WhyLine({ answer, level, onLevel }: { answer: AgentResponse; lev
   return (
     <div className="why" role="group" aria-label={t("why.title")}>
       <button type="button" className="why__link" aria-label={t("why.title")} aria-expanded={level === "steps"} onClick={() => onLevel(level === "steps" ? "short" : "steps")}>
-        <Icon name="info" size={15} />
+        <Icon name="info" size={18} />
         <WhyLabel full={t("why.title")} short={t("why.title")} />
       </button>
       <button type="button" className="why__link" aria-label={t("journal.title")} onClick={() => open({ kind: "journal", traceId: answer.trace_id })}>
-        <Icon name="table" size={15} />
+        <Icon name="table" size={18} />
         <WhyLabel full={t("journal.title")} short={t("why.short.journal")} />
       </button>
       <button type="button" className="why__link" aria-label={t("why.model_toggle")} aria-pressed={modelOpen} onClick={() => (modelOpen ? close() : open({ kind: "model", traceId: answer.trace_id }))}>
-        <Icon name="shield" size={15} />
+        <Icon name="shield" size={18} />
         <WhyLabel full={t("why.model_toggle")} short={t("why.short.model")} />
       </button>
     </div>

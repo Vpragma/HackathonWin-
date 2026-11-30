@@ -70,6 +70,7 @@ async def get_balances(ctx: OpContext, args: GetBalancesInput) -> OpResult:
     rows = []
     table: list[str] = []
     lines: list[str] = []
+    own_line = ""
     for acc, (bal, ev) in zip(accounts, balances, strict=True):
         fact = ctx.facts.money(
             texts.label("available_on", account=acc.title), bal.available, bal.currency, step=ctx.step_id, event=ev
@@ -84,6 +85,14 @@ async def get_balances(ctx: OpContext, args: GetBalancesInput) -> OpResult:
         lines.append(
             texts.t("step_results.get_balance", account=acc.title, available=format_money(bal.available, bal.currency))
         )
+        if bal.overdraft is not None and acc.is_default:
+            # в «доступно» уже есть овердрафт: сколько здесь своих денег, человек должен видеть сразу
+            ctx.facts.money(texts.label("overdraft_limit"), bal.overdraft, bal.currency, step=ctx.step_id, event=ev)
+            own_line = texts.t(
+                "step_results.balance_overdraft",
+                own=format_money(bal.balance, bal.currency),
+                overdraft=format_money(bal.overdraft, bal.currency),
+            )
         rows.append(
             {
                 "account_id": acc.id,
@@ -108,6 +117,8 @@ async def get_balances(ctx: OpContext, args: GetBalancesInput) -> OpResult:
         result.view = ResponseView(table_fact_ids=table)
     else:
         result.summary_lines = lines
+    if own_line:
+        result.summary_lines.insert(1, own_line)
     result.brief = texts.t("operations.get_balances.brief", count=len(accounts))
     result.data_for_model = {"accounts": rows}
     result.summary_key = "answer"

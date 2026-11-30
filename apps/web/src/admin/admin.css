@@ -387,6 +387,39 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.adm-stats--five {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+/* что ждёт человека: строкой над числами */
+.adm-attention {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.adm-attention button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: 0 var(--space-3) 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-warn-surface);
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.adm-attention b {
+  color: var(--color-warn);
+}
+
+.adm-attention svg {
+  color: var(--color-text-muted);
+}
+
 .adm-panel .adm-stats {
   box-shadow: none;
 }
@@ -585,6 +618,8 @@ button.adm-stat:hover {
 .adm-rank button:focus-visible,
 .adm-stat:focus-visible,
 .adm-input:focus-visible,
+.adm-attention button:focus-visible,
+.adm-quick button:focus-visible,
 .adm-tags button:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
@@ -619,8 +654,50 @@ button.adm-stat:hover {
   opacity: 1;
 }
 
+input.adm-input,
+select.adm-input {
+  height: 44px;
+  padding-block: 0;
+}
+
 textarea.adm-input {
   resize: vertical;
+}
+
+/* на поле страницы, вне панели: светлая кнопка и переключатель не сливаются с фоном */
+.adm-page > .adm-seg,
+.adm-toolbar > .adm-seg {
+  box-shadow: inset 0 0 0 1px var(--color-border);
+}
+
+.adm-page > .adm-toolbar > .adm-btn[data-kind="plain"] {
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+}
+
+/* кнопка и переключатель — по ширине слов, а не во всю панель */
+.adm-panel > .adm-btn,
+.adm-panel > .adm-seg,
+.adm-page > .adm-seg {
+  justify-self: start;
+}
+
+.adm-row--apart {
+  justify-content: space-between;
+}
+
+.adm-iconline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.adm-iconline svg {
+  flex: none;
+}
+
+.adm-panel[data-tone="accent"] {
+  background: var(--color-accent-soft);
 }
 
 .adm-check {
@@ -870,9 +947,13 @@ textarea.adm-input {
 
 .adm-filters {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)) auto;
+  grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr));
   align-items: end;
-  gap: var(--space-3);
+  gap: var(--space-4) var(--space-3);
+}
+
+.adm-filters__actions {
+  grid-column: span 2;
 }
 
 .adm-filters__actions {
@@ -919,9 +1000,12 @@ button.adm-turn {
   cursor: pointer;
 }
 
-button.adm-turn:hover,
-button.adm-turn[aria-current="true"] {
+button.adm-turn:hover {
   background: var(--color-surface-raised);
+}
+
+button.adm-turn[aria-current="true"] {
+  background: var(--color-accent-soft);
 }
 
 .adm-turn__main {
@@ -1065,9 +1149,17 @@ button.adm-turn__main {
   gap: var(--space-5);
 }
 
+.adm-brief {
+  padding: var(--space-3) var(--space-4) !important;
+  border-radius: var(--radius-md);
+  background: var(--color-neutral-surface);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
 .adm-talk {
   display: grid;
-  gap: var(--space-2);
+  gap: var(--space-3);
 }
 
 .adm-talk li {
@@ -1085,8 +1177,30 @@ button.adm-turn__main {
   white-space: pre-line;
 }
 
-.adm-talk p[data-author="operator"],
+.adm-talk__reply {
+  display: grid;
+  justify-self: end;
+  justify-items: end;
+  gap: 2px;
+  max-width: 80%;
+}
+
+.adm-talk__reply p {
+  max-width: none;
+}
+
+.adm-talk__who {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
 .adm-talk p[data-author="agent"] {
+  justify-self: end;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
+}
+
+.adm-talk p[data-author="operator"] {
   justify-self: end;
   background: var(--color-accent-soft);
 }
@@ -1103,6 +1217,30 @@ button.adm-turn__main {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
   gap: var(--space-3);
+}
+
+/* готовые фразы: вставляются в поле, ничего не отправляют */
+.adm-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.adm-quick button {
+  min-height: 34px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-neutral-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: start;
+  cursor: pointer;
+}
+
+.adm-quick button:hover {
+  background: var(--color-surface-raised);
 }
 
 .adm-details summary {
@@ -1431,7 +1569,19 @@ label.adm-setting > span {
 
 .adm-fails {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--space-5);
+}
+
+.adm-fails li {
+  display: grid;
+  gap: 2px;
+}
+
+.adm-fails__why {
+  color: var(--color-warn);
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
 }
 
 /* ---------- Стенд ---------- */
@@ -1539,6 +1689,25 @@ label.adm-setting > span {
     justify-content: space-between;
   }
 
+  .adm-toolbar > .adm-field {
+    flex: 1 1 100%;
+  }
+
+  /* выключатель клиента — в одной строке с именем, а не под кнопками */
+  .adm-clients li {
+    position: relative;
+  }
+
+  .adm-clients li > :first-child {
+    padding-inline-end: 64px;
+  }
+
+  .adm-clients .adm-switch {
+    position: absolute;
+    top: var(--space-3);
+    right: 0;
+  }
+
   .adm-people li {
     flex-wrap: wrap;
   }
@@ -1629,4 +1798,13 @@ label.adm-setting > span {
 
 .adm-people[hidden] {
   display: none;
+}
+
+/* вход гостей сайта */
+.adm-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
 }

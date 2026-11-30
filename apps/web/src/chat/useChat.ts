@@ -15,6 +15,8 @@ export interface ChatTurn {
   /** Файл, приложенный к реплике: имя, размер и вид — для показа в реплике человека. */
   file?: { name: string; size: number; type: string };
   optionId?: string;
+  /** Реплику надиктовали: пометка для журнала, на ответ не влияет. */
+  voice?: boolean;
   askedAt: string;
   traceId?: string;
   state?: RequestState;
@@ -38,6 +40,14 @@ export interface UseChatOptions {
   storage?: Storage;
 }
 
+/** Прошлый разговор этой вкладки: к нему можно вернуться из колонки слева. */
+export interface PastDialog {
+  id: string;
+  title: string;
+  turns: ChatTurn[];
+}
+
+const PAST_MAX = 8;
 const SESSION_KEY = "hw.chat.session.v1";
 const DEFAULT_DELAYS = [700, 1000, 1500, 2000, 3000, 3000, 5000, 5000, 5000];
 
@@ -93,6 +103,7 @@ function fromRecord(r: TurnRecord): ChatTurn {
 export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverDelaysMs = DEFAULT_DELAYS, storage = sessionStorage }: UseChatOptions) {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(() => storage.getItem(SESSION_KEY));
+  const [past, setPast] = useState<PastDialog[]>([]);
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
@@ -155,14 +166,14 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
   );
 
   const send = useCallback(
-    async (text: string, optionId?: string, file?: File) => {
+    async (text: string, optionId?: string, file?: File, voice?: boolean) => {
       const message = plainSpaces(text).trim(); // неразрывные пробелы подсказок — только для показа
       if ((!message && !optionId && !file) || busyRef.current) return;
       busyRef.current = true;
       setBusy(true);
       const key = `t${++localSeq}`;
       const shown = file ? { name: file.name, size: file.size, type: file.type } : undefined;
-      const turn: ChatTurn = { key, text: message, file: shown, optionId, askedAt: new Date().toISOString(), plan: [], steps: [], phase: "streaming", recoverTries: 0 };
+      const turn: ChatTurn = { key, text: message, file: shown, optionId, voice: voice || undefined, askedAt: new Date().toISOString(), plan: [], steps: [], phase: "streaming", recoverTries: 0 };
       setTurns((all) => [...all, turn]);
 
       let traceId: string | undefined;
@@ -178,7 +189,7 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
           session = info.session_id;
           rememberSession(info.session_id);
         }
-        await agent.streamChat(accessToken, { message, session_id: session, option_id: optionId ?? null, channel: "web", attachment_id: attachmentId }, (e) => {
+        await agent.streamChat(accessToken, { message, session_id: session, option_id: optionId ?? null, channel: "web", attachment_id: attachmentId, ...(voice ? { voice } : {}) }, (e) => {
           if (e.type === "state") {
             traceId = e.data.trace_id;
             rememberSession(e.data.session_id);
@@ -239,14 +250,38 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accessToken]);
 
+  /** Отложить текущий разговор в «Недавние»: первая реплика — его название. */
+  const keep = useCallback(
+    (list: PastDialog[]): PastDialog[] => {
+      const title = turns.find((x) => x.text)?.text;
+      if (!sessionId || !title) return list;
+      return [{ id: sessionId, title, turns }, ...list.filter((x) => x.id !== sessionId)].slice(0, PAST_MAX);
+    },
+    [sessionId, turns],
+  );
+
   const newDialog = useCallback(() => {
     if (busyRef.current) return;
+    setPast(keep);
     storage.removeItem(SESSION_KEY);
     setSessionId(null);
     setTurns([]);
-  }, [storage]);
+  }, [storage, keep]);
 
-  return { turns, busy, send, sessionId, newDialog };
+  /** Вернуться к прошлому разговору: его реплики на экране, следующая реплика уйдёт в него же. */
+  const openDialog = useCallback(
+    (id: string) => {
+      const wanted = past.find((x) => x.id === id);
+      if (busyRef.current || !wanted) return;
+      setPast((list) => keep(list).filter((x) => x.id !== id));
+      storage.setItem(SESSION_KEY, id);
+      setSessionId(id);
+      setTurns(wanted.turns);
+    },
+    [past, storage, keep],
+  );
+
+  return { turns, busy, send, sessionId, newDialog, past, openDialog };
 }
 
 export function clearChatSession(storage: Storage = sessionStorage): void {

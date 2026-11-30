@@ -21,14 +21,20 @@ WANT = re.compile(
     r"возьму|беру|взять|вариант|подойд\w*|подход\w*|остановлюсь|выбираю|выбер\w*|пусть|сделай\w*|сделат\w*|зраби\w*|хачу|трэба|патрэб\w*|"
     r"перейти|перейд\w*|перевед\w*|смен\w*|поменя\w*|открой\w*|завед\w*|завести|нравит\w*|интересу\w*|возьмем|бери"
 )
-DENY_BEFORE = re.compile(r"(?<![а-я])(?:не(?:\s+(?:надо|нужн\w*|хочу|подход\w*|про|по|о|на|ту|эту|мне|вашу|ваши|ваш))*|вместо|заместо|замест|кроме|отказ\w*)$")
+DENY_BEFORE = re.compile(r"(?<![а-я])(?:не(?:\s+(?:надо|нуж\w*|хочу|подход\w*|про|по|о|на|ту|эту|мне|вашу|ваши|ваш))*|вместо|заместо|замест|кроме|отказ\w*)$")
 DENY_AFTER = re.compile(
-    r"^(?:(?:мне|нам|это|я|пока|уже|все|совсем|точно)\s+)*(?:не\s+(?:надо|нужн\w*|хочу|подход\w*|падыход\w*|спрашивал\w*|интересу\w*|беру|трэба|"
+    r"^(?:(?:мне|нам|это|я|пока|уже|все|совсем|точно)\s+)*(?:не\s+(?:надо|нуж\w*|хочу|подход\w*|падыход\w*|спрашивал\w*|интересу\w*|беру|трэба|"
     r"патрэб\w*|подойд\w*|нрав\w*|то)|отпада\w*|лишн\w*|ни\s+к\s+чему)"
 )
 # «про „поездки“ понял», «спасибо за „поездки“», «ага, „поездки“…» — услышал помощника, а не выбрал
 HEARD_AFTER = re.compile(r"^(?:(?:я|это|уже|все|конечно)\s+)*(?:понял\w*|понятно|ясно|посмотрел\w*|видел\w*|хорош\w*|классно|интересно)")
 HEARD_BEFORE = re.compile(r"(?:спасибо\s+(?:вам\s+)?за(?:\s+\S+)?|ага|понял\w*|понятно|слышал\w*\s+про|по\s+сравнению\s+с)$")
+# вопрос-просьба: «а „Дорогу“ можете оформить?» — и вопрос о свойствах: «„Поездки“ это что вообще?»
+POLITE = re.compile(
+    r"(?<![а-я])(?:можно|можна|можешь|можете|можаце|сможешь|сможете|получится|давай\w*|оформ\w*|аформ\w*|закаж\w*|заказ\w*|подключ\w*|падключ\w*|"
+    r"нельзя\s+ли|хочу|хачу|нужн\w*|возьму|беру)(?![а-я])"
+)
+ABOUT_AFTER = re.compile(r"(?:это\s+)?(?:что|шт[оа]|как|зачем|для\s+(?:чего|кого))(?![а-я])|это\s+(?:что|как|для)(?![а-я])|чем\s")
 FIXED = re.compile(r"(?<![а-я])(?:ой|хотя|точнее|вернее|передумал\w*|нет,?\s+(?:лучше|давай|пусть))[\s,.…]+(?:нет[\s,]+)?")
 COMMON = frozenset({"все", "бизнес", "карта", "банк"})
 
@@ -70,6 +76,7 @@ def _want(text: str, toks: list[tuple[str, int, int]], a: int, b: int) -> int:
     sentence_start = max((low.rfind(ch, 0, toks[a][1]) for ch in ".!?…\n"), default=-1) + 1
     ends = [i for i in (low.find(ch, toks[b][2]) for ch in ".!?…\n") if i >= 0]
     sentence_end = min(ends) if ends else len(low)
+    asked = sentence_end < len(low) and low[sentence_end] == "?" and not POLITE.search(low[sentence_start:sentence_end])
     before = re.sub(r"[«»\"„“”,:;—–-]+", " ", low[sentence_start : toks[a][1]])
     after = re.sub(r"[«»\"„“”:;—–-]+", " ", low[toks[b][2] : sentence_end])
     before = re.sub(r"\s+", " ", before).strip()
@@ -79,8 +86,13 @@ def _want(text: str, toks: list[tuple[str, int, int]], a: int, b: int) -> int:
         return -2
     if re.search(r"(?:^|\s)а\s+не$", before):
         return -2
+    # «„Дорогу“ вы тоже можете оформить или только „Поездки“»: слова до «или» — о первой карте
+    before = re.split(r"(?<![а-я])или(?![а-я])", before)[-1]
+    after = re.split(r"(?<![а-я])или(?![а-я])", after)[0]
     near_before = " ".join(before.split()[-6:])
     near_after = " ".join(re.split(r",\s*(?:но|а)\s", after, maxsplit=1)[0].split()[:6])
+    if asked or ABOUT_AFTER.match(after.lstrip(", ")):
+        return 0  # «а „Поездки“ это что вообще, для бизнеса подходит?» — вопрос о карте, а не выбор
     if HEARD_AFTER.match(after.lstrip(", ")) or HEARD_BEFORE.search(before):
         return -1
     if re.search(r"(?:^|\s)(?:не)\s+\S+$", before) and not WANT.search(near_before):
@@ -103,8 +115,12 @@ def chosen(text: str, items: Iterable[tuple[Any, str]]) -> Any | None:
     score: dict[Any, int] = {}
     for key, a, b in found:
         got = _want(text, toks, a, b)
-        # отказ от продукта в одном месте не перебить нейтральным упоминанием в другом; «хочу» — перебивает
-        score[key] = max(score[key], got) if key in score and (got > 0 or score[key] > 0) else min(score.get(key, got), got)
+        # отказ от продукта в одном месте не перебить нейтральным упоминанием в другом; «хочу» — перебивает, но только
+        # сказанное позже: «нужна карта, а не про „Поездки“» после слов о «Поездках» — отказ
+        if got == -2 and key in score:
+            score[key] = -2
+        else:
+            score[key] = max(score[key], got) if key in score and (got > 0 or score[key] > 0) else min(score.get(key, got), got)
     wanted = [k for k, v in score.items() if v > 0]
     if len(wanted) == 1:
         return wanted[0]

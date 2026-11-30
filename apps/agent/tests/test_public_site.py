@@ -28,7 +28,7 @@ class Site:
     def __init__(self, tmp_path, **over):
         self.clock = FixedClock("2026-12-01T10:00:00+03:00")
         self.settings = load_settings(**{
-            "HW_PUBLIC": True, "HW_PASSWORD_CLIENT": PASSWORD, "HW_PASSWORD_ADMIN": PASSWORD, "HW_PASSWORD_ANALYST": OTHER,
+            "HW_PUBLIC": True, "HW_GUESTS_OPEN": True, "HW_PASSWORD_CLIENT": PASSWORD, "HW_PASSWORD_ADMIN": PASSWORD, "HW_PASSWORD_ANALYST": OTHER,
             "HW_DATA_DIR": str(tmp_path), "HW_GUEST_GAP_S": 0, **over,
         })  # fmt: skip
         self.bank = bank_app(self.settings, self.clock, db_path=":memory:", today=self.clock.today(),
@@ -268,3 +268,94 @@ def test_files_of_all_talks_have_common_ceiling(monkeypatch):
     ids = [files.add(owner="cl_guest1", session_id=f"s{i}", name="a.pdf", mime="application/pdf", data=pdf).id for i in range(5)]
     kept = [i for i in ids if files.get(i, owner="cl_guest1")]
     assert kept == ids[-3:]  # старые ушли, новые на месте
+
+
+@pytest.mark.security
+async def test_reading_a_photo_is_on_guests_money(tmp_path, monkeypatch):
+    """Снимок читает модель: его цена идёт в потолок гостей, а выбранный потолок закрывает и чтение снимков."""
+    from types import SimpleNamespace
+
+    from apps.agent.invoices import vision
+
+    site = Site(tmp_path, HW_GUEST_BUDGET_USD="0.0001")
+    orch = site.app.state.agent.orchestrator
+    inner = SimpleNamespace(_client=object(), model="claude-sonnet-5-5", name="claude")
+    orch.provider = SimpleNamespace(inner=inner, exhausted=lambda: False, ledger=None, name="claude")
+
+    async def read_live(*_args, **_kw):
+        return {"is_invoice": True, "fields": {}, "all_text": "", "_usage": {"input_tokens": 2000, "output_tokens": 100}}
+
+    monkeypatch.setattr(vision, "read_live", read_live)
+    run = SimpleNamespace(log=SimpleNamespace(emit=lambda *a, **k: None), llm_log=[])
+    spend = site.app.state.agent.guests.spend
+    mark = STAND_SPEND.set(spend)
+    try:
+        reader = orch._image_reader(run)
+        await reader(b"x", "image/png")
+        assert spend.exhausted and spend.spent_usd > 0
+        assert orch._image_reader(run) is None  # дальше снимок читается только по записи или честная ошибка
+    finally:
+        STAND_SPEND.reset(mark)
+    assert orch._image_reader(run) is not None  # остальным чтение снимков открыто
+
+
+@pytest.mark.security
+def test_bare_code_in_chat_never_reaches_journal_nor_model(site):
+    """Шесть цифр и больше ничего — код из SMS: в журнал, модель и историю он не попадает, документ не подписывается."""
+    token = site.guest()["access_token"]
+    site.say(token, "заплати Ковалёву 800 за аренду")
+    for text in ("643668", "643 668", " 643668. "):
+        answer = site.say(token, text).json()
+        svc = site.app.state.agent
+        blob = "".join(str(e.model_dump(mode="json")) for e in svc.journal.by_trace(answer["trace_id"]))
+        seen = str(svc.store.turns[answer["trace_id"]].llm) + str([t.user_message for s in svc.store.sessions.values() for t in s.turns])
+        assert "643668" not in blob + seen and "643 668" not in blob + seen, text
+        assert "643" not in answer["summary"]
+
+
+@pytest.mark.security
+def test_desk_switch_closes_guest_entry_and_lets_everyone_out(site):
+    """«Клиенты» → «Гости сайта»: закрыли — вошедший гость выходит сразу и из банка, и из разговора; клиент остаётся."""
+    guest, ready = site.guest(), site.ready()
+    answer = site.say(guest["access_token"], "сколько денег на счёте").json()
+    assert site.say(ready["access_token"], "сколько денег на счёте").status_code == 200
+    for who, secret, status in (("st_analyst", OTHER, 403), ("st_admin", PASSWORD, 200)):
+        head = {"Authorization": f"Bearer {site.staff(who, secret).json()['token']}"}
+        r = site.client.post("/v1/admin/guests/entry", json={"open": False}, headers=head)
+        assert r.status_code == status, who
+    assert r.json()["open"] is False and r.json()["out"] == 1
+    assert site.client.get("/v1/admin/guests/entry", headers=head).json()["open"] is False
+    assert site.say(guest["access_token"], "сколько денег на счёте").status_code == 401
+    path = f"/v1/traces/{answer['trace_id']}"
+    assert site.client.get(path, headers={"Authorization": f"Bearer {guest['access_token']}"}).status_code == 401
+    assert site.say(ready["access_token"], "сколько денег на счёте").status_code == 200
+    assert site.bank_client.post("/v1/auth/guest-login", json={}).json()["error"]["code"] == "GUESTS_CLOSED"
+    for token in (guest["access_token"], ready["access_token"], "x"):
+        r = site.client.post("/v1/admin/guests/entry", json={"open": True}, headers={"Authorization": f"Bearer {token}"})
+        assert r.status_code == 401
+    r = site.client.post("/v1/admin/guests/entry", json={"open": True}, headers=head)
+    assert r.status_code == 200 and site.say(site.guest()["access_token"], "сколько денег на счёте").status_code == 200
+    log = [e.model_dump(mode="json") for e in site.app.state.agent.journal.by_trace("staff")]
+    assert {"guests_open", "guests_closed"} <= {e["tool"] for e in log}
+
+
+@pytest.mark.security
+def test_guest_pass_is_rechecked_with_bank_soon(site):
+    """Вход закрыли мимо пульта (перезапуск, служебная точка): сервис помощника узнаёт об этом за секунды."""
+    mono = [100.0]
+    site.app.state.agent.guests._mono = lambda: mono[0]
+    guest = site.guest()
+    assert site.say(guest["access_token"], "сколько денег на счёте").status_code == 200
+    site.bank_client.post("/_service/guests", json={"open": False}, headers={"X-Service-Key": TEST_SERVICE_KEY})
+    mono[0] += 6
+    assert site.say(guest["access_token"], "сколько денег на счёте").status_code == 401
+
+
+def test_home_has_no_guest_entry_switch(tmp_path):
+    settings = load_settings(HW_DATA_DIR=str(tmp_path))
+    bank = bank_app(settings, FixedClock(), db_path=":memory:", service_key=TEST_SERVICE_KEY)
+    with TestClient(create_app(settings, FixedClock(), transport=httpx.ASGITransport(app=bank))) as client:
+        token = client.post("/v1/admin/login", json={"staff_id": "st_admin"}).json()["token"]
+        head = {"Authorization": f"Bearer {token}"}
+        assert client.get("/v1/admin/guests/entry", headers=head).status_code == 404
+        assert client.post("/v1/admin/guests/entry", json={"open": False}, headers=head).status_code == 404

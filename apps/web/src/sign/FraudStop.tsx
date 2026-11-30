@@ -1,8 +1,8 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FraudAssessment } from "../contracts/agent_response";
 import type { FraudHold } from "../contracts/bank";
-import shieldStop from "../assets/art/shield-stop.svg";
 import { t } from "../texts";
+import { Art } from "../v4/Art";
 
 /**
  * Антимошенник, уровень 2 «стоп» (docs/15-standout.md, раздел 5). Помощник не запрещает — решает человек, — но
@@ -13,6 +13,7 @@ export function FraudStop({
   fraud,
   hold,
   payment,
+  words,
   payee,
   amount,
   onCancel,
@@ -22,6 +23,8 @@ export function FraudStop({
   fraud: FraudAssessment;
   hold: FraudHold | null | undefined;
   payment: boolean;
+  /** Слова вида документа: «Отменить заявку», а не «Отменить платёж». */
+  words: Record<string, string>;
   /** Кому и сколько — крупно, сразу под заголовком (круг 2: это было серой сноской внизу). */
   payee?: string | null;
   amount?: string | null;
@@ -37,6 +40,14 @@ export function FraudStop({
   const minutes = Math.floor(left / 60);
   const clock = `${minutes}:${String(left % 60).padStart(2, "0")}`;
 
+  // вопрос и ответы видны целиком: на телефоне последний ответ иначе уходил под поле ввода
+  const question = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!asking) return;
+    const timer = setTimeout(() => question.current?.scrollIntoView?.({ block: "nearest" }), 60);
+    return () => clearTimeout(timer);
+  }, [asking]);
+
   async function answer(value: "nobody" | "someone") {
     setBusy(true);
     try {
@@ -49,19 +60,19 @@ export function FraudStop({
 
   return (
     <section className="fraud-stop" role="alert" aria-labelledby={titleId} data-acknowledged={acknowledged ? "true" : undefined}>
+      <Art name="shield-stop" size={72} className="fraud-stop__art" />
       <div className="fraud-stop__head">
-        <img className="fraud-stop__art" src={shieldStop} alt="" width={64} height={64} />
         <h4 className="fraud-stop__title" id={titleId}>
           {t(payment ? "sign.fraud.title" : "sign.fraud.title_card")}
         </h4>
+        {payee || amount ? (
+          <p className="fraud-stop__who">
+            {amount ? <span className="fraud-stop__amount num">{amount}</span> : null}
+            {amount && payee ? <span className="fraud-stop__sep"> · </span> : null}
+            {payee ? <span className="fraud-stop__payee">{payee}</span> : null}
+          </p>
+        ) : null}
       </div>
-      {payee || amount ? (
-        <p className="fraud-stop__who">
-          {amount ? <span className="fraud-stop__amount num">{amount}</span> : null}
-          {amount && payee ? <span className="fraud-stop__sep"> · </span> : null}
-          {payee ? <span className="fraud-stop__payee">{payee}</span> : null}
-        </p>
-      ) : null}
       {fraud.advice ? <p className="fraud-stop__advice">{fraud.advice}</p> : null}
       {hold?.answer === "someone" ? <p className="fraud-stop__advice">{t("sign.fraud.someone_advice")}</p> : null}
       <ul className="fraud-stop__signals" aria-label={t("sign.fraud.signals")}>
@@ -71,17 +82,17 @@ export function FraudStop({
       </ul>
       {!acknowledged && !asking ? (
         <div className="fraud-stop__actions">
-          <button type="button" className="button button--primary button--wide" onClick={onCancel}>
-            {t(payment ? "actions.cancel_payment" : "actions.cancel_document")}
+          <button type="button" className="button button--primary button--danger" onClick={onCancel}>
+            {t("actions.cancel_doc", words)}
           </button>
-          <button type="button" className="button button--text fraud-stop__continue" onClick={() => setAsking(true)}>
+          <button type="button" className="button button--secondary fraud-stop__continue" onClick={() => setAsking(true)}>
             {t("sign.fraud.continue")}
           </button>
         </div>
       ) : null}
 
       {!acknowledged && asking ? (
-        <div className="fraud-stop__question" role="group" aria-label={t("sign.fraud.question")}>
+        <div ref={question} className="fraud-stop__question" role="group" aria-label={t("sign.fraud.question")}>
           <p className="fraud-stop__question-text">{t("sign.fraud.question")}</p>
           <div className="fraud-stop__actions">
             <button type="button" className="button button--secondary" disabled={busy} onClick={() => void answer("someone")}>
@@ -90,10 +101,10 @@ export function FraudStop({
             <button type="button" className="button button--secondary" disabled={busy} onClick={() => void answer("nobody")}>
               {t("sign.fraud.answer_nobody")}
             </button>
+            <button type="button" className="button button--primary button--danger" onClick={onCancel}>
+              {t("actions.cancel_doc", words)}
+            </button>
           </div>
-          <button type="button" className="button button--primary" onClick={onCancel}>
-            {t(payment ? "actions.cancel_payment" : "actions.cancel_document")}
-          </button>
         </div>
       ) : null}
 

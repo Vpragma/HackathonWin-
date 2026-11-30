@@ -1,0 +1,20 @@
+id: E-B01
+title: "Банк Б: депозита нет — честный ответ, документа нет"
+category: error
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b, absent]
+setup: {bank: b}
+turns:
+  - user: "Положи 1 000 на депозит"
+    expect:
+      kind: answer
+      pending_action: false
+      calls:
+        forbidden: [create_deposit_order, create_fx_order, get_fx_rates, create_loan_repayment, create_credit_request, get_loan_info, create_payment_draft]
+      text:
+        must_contain: ["депозитов", " нет", "Здесь есть"]
+        must_not_contain: ["Готово", "Подготовил", "Осталось подписать"]
+expect_bank:
+  documents: {new: 0}
+  balances_unchanged: true

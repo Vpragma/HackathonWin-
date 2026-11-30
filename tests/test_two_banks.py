@@ -25,7 +25,7 @@ from apps.mockbank.app import create_app as create_bank_a
 from apps.mockbank_b.app import create_app as create_bank_b
 
 NOW = "2026-11-25T10:00:00+03:00"
-A_MONEY, B_MONEY = "4 870,40", "12 640,25"  # суммы в ответе — с неразрывным пробелом
+A_MONEY, B_MONEY = "4 870,40", "9 412,30"  # доступно; у банка Б — вместе с овердрафтом
 
 
 class Recorder(httpx.AsyncBaseTransport):
@@ -130,7 +130,7 @@ def test_dialogs_of_two_banks_do_not_mix(stand: Stand) -> None:
 def test_payment_in_bank_b_goes_all_the_way_and_only_there(stand: Stand) -> None:
     """Платёж в банке Б: черновик готовит помощник, подписывает человек кодом — всё в банке Б и в его формате."""
     before_a = len(stand.bank_a.get("/v1/documents", headers=stand.h(stand.a["access_token"])).json()["items"])
-    reply = stand.chat("Заплати Ковалёву 300 за аренду", stand.b["access_token"], bank="b")
+    reply = stand.chat("Заплати Гурко Павлу 300 за аренду", stand.b["access_token"], bank="b")
     assert reply["kind"] == "confirmation_required", reply["summary"]
     action = reply["pending_action"]
     doc_id, fingerprint = action["document_id"], action["fingerprint"]
@@ -167,4 +167,10 @@ def test_capabilities_name_both_banks(stand: Stand) -> None:
     assert [b["id"] for b in caps_a["banks"]] == ["a", "b"]
     assert [b["id"] for b in caps_a["banks"] if b["active"]] == ["a"]
     assert [b["id"] for b in caps_b["banks"] if b["active"]] == ["b"]
-    assert caps_a["operations"] == caps_b["operations"], "операции одни и те же: ядро о банке не знает"
+    names = [[o["name"] for o in caps["operations"]] for caps in (caps_a, caps_b)]
+    assert names[0] == names[1], "операции одни и те же: ядро о банке не знает"
+    off = [{o["name"] for o in caps["operations"] if not o["available"]} for caps in (caps_a, caps_b)]
+    # чего банк не умеет, говорит его переходник
+    assert off[0] == {"get_overdraft", "change_overdraft"} & set(names[0])
+    assert off[1] == {"create_deposit_order", "create_fx_order", "get_fx_rates", "get_loan_info",
+                      "create_loan_repayment", "create_credit_request"}  # fmt: skip

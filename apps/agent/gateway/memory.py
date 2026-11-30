@@ -63,6 +63,7 @@ from apps.common.bank import (
 from apps.common.bank_wave2 import validate_details
 from apps.common.clock import Clock, SystemClock
 from apps.common.money import q
+from apps.common.moneylogic import search_match
 
 BANK_BIC = "XUCBBY2X"  # вымышленный код банка
 OTHER_BIC = "XOTHBY2X"
@@ -491,7 +492,6 @@ class MemoryGateway:
         if account_id not in client.accounts:
             raise BankError(BankErrorCode.NOT_FOUND, "Счёт не найден", details={"entity": "account"})
         out = []
-        needle = query.lower() if query else None
         for tx in client.transactions:
             day = tx.booked_at.date()
             if tx.account_id != account_id or not (date_from <= day <= date_to):
@@ -504,7 +504,7 @@ class MemoryGateway:
                 continue
             if amount_max is not None and tx.amount > amount_max:
                 continue
-            if needle and needle not in (tx.purpose + " " + tx.counterparty_name).lower():
+            if query and not search_match(query, tx.counterparty_name, tx.purpose):
                 continue
             out.append(tx)
         out.sort(key=lambda t: t.booked_at, reverse=True)

@@ -116,7 +116,7 @@ export default defineConfig(({ mode, command }) => ({
     // Имя продукта и банка не выбраны: рабочие значения, настоящие задаются при запуске.
     __PRODUCT_NAME__: JSON.stringify(process.env.PRODUCT_NAME ?? "Помощник"),
     __BANK_NAME__: JSON.stringify(process.env.BANK_NAME ?? "Банк Вежа"),
-    __BANK_B_NAME__: JSON.stringify(process.env.BANK_B_NAME ?? "Учебный банк Б"),
+    __BANK_B_NAME__: JSON.stringify(process.env.BANK_B_NAME ?? "Банк Брама"),
   },
   server: {
     host: "127.0.0.1",

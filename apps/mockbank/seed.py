@@ -24,6 +24,7 @@ from apps.common import moneylogic as ml
 from apps.common.clock import MINSK
 from apps.common.money import format_money, q
 from apps.mockbank import requisites as rq
+from apps.mockbank.variants import RULES_A, BankRules, rules_of
 
 D = Decimal
 # Деньги: внутри Decimal, в базе SQLite — целые копейки (codec смотрит на эту пометку). Курсы и проценты — Decimal.
@@ -77,6 +78,12 @@ class Client:
     tariff_plan: str
     registered_at: date
     activity: str
+
+    @property
+    def about(self) -> str:
+        """Дело одной строкой для экрана входа: «Кофейня, Брест»."""
+        city = self.address.split(",")[0].removeprefix("г. ").strip()
+        return f"{self.activity}, {city}" if city else self.activity
 
     @property
     def masked_phone(self) -> str:
@@ -436,6 +443,10 @@ class TariffPlan:
     payment_fee: Kop
     free_payments: int = 0
     cash_percent: Decimal = D("0")
+    # комиссия процентом от суммы платежа (банк, который считает её так): процент, не меньше и не больше
+    payment_percent: Decimal = D("0")
+    payment_min: Kop | None = None
+    payment_max: Kop | None = None
 
 
 @dataclass
@@ -494,25 +505,11 @@ class SeedData:
 
 
 # --- Тариф ---------------------------------------------------------------------------------------------
-def fee_for(doc_type: str, same_bank: bool, amount: Decimal, *, personal: bool = False,
-            urgent: bool = False) -> tuple[str, Decimal]:  # fmt: skip
-    """Код тарифа и комиссия за документ. Одна функция для исходных данных и для работающего банка."""
-    if personal:
-        fee = q(amount * PERSONAL_INCOME_PERCENT / 100)
-        return "PERSONAL_INCOME", min(max(fee, D("1.00")), D("15.00"))
-    if doc_type == "budget_payment":
-        return "PAY_BUDGET", D("0.00")
-    if doc_type in {"own_transfer", "deposit_order"}:
-        return "OWN_TRANSFER", D("0.00")
-    if doc_type == "salary":
-        return "SALARY", D("0.00")
-    if doc_type == "fx_order":
-        return "FX", D("0.00")
-    if same_bank:
-        return "PAY_SAME_BANK", D("0.00")
-    if urgent:
-        return "PAY_URGENT", D("2.50")
-    return "PAY_OTHER_BANK", FEE_OTHER_BANK
+def fee_for(doc_type: str, same_bank: bool, amount: Decimal, *, personal: bool = False, urgent: bool = False,
+            rules: BankRules = RULES_A, plan: TariffPlan | None = None) -> tuple[str, Decimal]:  # fmt: skip
+    """Код тарифа и комиссия за документ. Одна функция для исходных данных и для работающего банка; как считать —
+    правила банка (`variants.py`)."""
+    return rules.fee_for(doc_type, same_bank, amount, personal=personal, urgent=urgent, plan=plan)
 
 
 # --- Календарь ------------------------------------------------------------------------------------------
@@ -568,8 +565,10 @@ ROMAN = {1: "I", 2: "II", 3: "III", 4: "IV"}
 
 # --- Генератор ------------------------------------------------------------------------------------------
 class _Gen:
-    def __init__(self, today: date, seed: int, bank_name: str) -> None:
+    def __init__(self, today: date, seed: int, bank_name: str, rules: BankRules = RULES_A) -> None:
         self.t = today
+        self.rules = rules
+        self.bic = rules.bic
         self.rng = random.Random(seed)
         self.data = SeedData(today=today, seed=seed)
         self.bank_name = bank_name
@@ -668,8 +667,10 @@ class _Gen:
             TariffPlan("plan_business", "Бизнес", D("60.00"), D("0.60"), 20, D("1")),
         ]
 
-    def fee_for(self, doc_type: str, payee_bic: str, amount: Decimal, personal: bool = False) -> Decimal:
-        return fee_for(doc_type, payee_bic == "XUCBBY2X", amount, personal=personal)[1]
+    def fee_for(self, doc_type: str, payee_bic: str, amount: Decimal, personal: bool = False,
+                client: Client | None = None) -> Decimal:  # fmt: skip
+        plan = next((p for p in self.data.tariff_plans if client is not None and p.title == client.tariff_plan), None)
+        return fee_for(doc_type, payee_bic == self.bic, amount, personal=personal, rules=self.rules, plan=plan)[1]
 
     # --- объекты ---
     def client(self, profile: str, **kw) -> Client:
@@ -683,7 +684,7 @@ class _Gen:
         acc = Account(
             id=f"acc_{client.profile}_{key}",
             client_id=client.id,
-            iban=self.iban("XUCBBY2X", balance_account),
+            iban=self.iban(self.bic, balance_account),
             currency=currency,
             kind=kind,
             title=title,
@@ -747,7 +748,7 @@ class _Gen:
             payee = (cp.name, cp.unp, iban or cp.iban, cp.bic)
         name, unp, payee_iban, bic = payee
         personal = cp is not None and cp.kind == "person" and cp.unp == client.unp
-        fee = self.fee_for(doc_type, bic, amount, personal=personal)
+        fee = self.fee_for(doc_type, bic, amount, personal=personal, client=client)
         created = self.at(day, self.rng.randint(9, 12))
         doc = Document(
             id=doc_id,
@@ -784,9 +785,8 @@ class _Gen:
             self.tx(client, account, doc.executed_at, "debit", doc.amount, purpose, category, cp=cp,
                     cp_name=name, document_id=doc.id, iban=payee_iban)  # fmt: skip
             if fee > 0:
-                self.tx(client, account, doc.executed_at, "debit", fee,
-                        f"Комиссия банка за платёжное поручение № {number}", "bank_fee",
-                        cp_name=self.bank_name, document_id=doc.id)  # fmt: skip
+                self.tx(client, account, doc.executed_at, "debit", fee, self.rules.fee_line.format(number=number),
+                        "bank_fee", cp_name=self.bank_name, document_id=doc.id)  # fmt: skip
             if invoice is not None:
                 invoice.paid_amount = q(invoice.paid_amount + doc.amount)
                 invoice.status = "paid" if invoice.paid_amount >= invoice.amount else "partially_paid"
@@ -807,7 +807,7 @@ class _Gen:
             payee_iban, payee_bic = cp.iban, cp.bic
         else:
             own = next(a for a in self.data.accounts if a.client_id == client.id and a.kind == "current")
-            payee_iban, payee_bic = own.iban, "XUCBBY2X"
+            payee_iban, payee_bic = own.iban, self.bic
         if not items:
             items = [InvoiceItem(description, D("1"), "усл.", q(amount))]
         inv = Invoice(
@@ -1612,40 +1612,48 @@ def generate(today: date, seed: int = SEED, bank_name: str = "Банк Вежа"
              variant: str | None = None) -> SeedData:  # fmt: skip
     """Собрать исходные данные на день `today`. Один и тот же день и зерно дают одинаковые данные.
 
-    `variant="b"` — данные банка Б (`apps/mockbank_b`): тот же клиент, другие остатки.
+    `variant="b"` — банк Б (`apps/mockbank_b`): свой клиент, свои продукты, тарифы, пределы и документы (`seed_b.py`).
     """
-    g = _Gen(today, seed, bank_name)
-    g.banks()
-    g.tariffs()
-    _main(g)
-    _second(g)
-    _renumber_documents(g.data)
+    rules = rules_of(variant)
+    g = _Gen(today, seed, bank_name, rules)
+    if rules is RULES_A:
+        g.banks()
+        g.tariffs()
+        _main(g)
+        _second(g)
+        from apps.mockbank import seed_ready
+
+        seed_ready.add_clients(g)  # готовые учебные клиенты: кофейня и грузоперевозки
+    else:
+        from apps.mockbank import seed_b
+
+        seed_b.build(g)
+    _renumber_documents(g.data, rules)
     if overlay == "attacks":
         from apps.mockbank.overlays import apply_attacks
 
-        apply_attacks(g.data)
+        apply_attacks(g.data, rules.key)
         g.data.overlays.append("attacks")
     elif overlay:
         raise ValueError(f"Неизвестный набор поверх данных: {overlay}")
-    if variant == "b":
-        from apps.mockbank.overlays import apply_bank_b
-
-        apply_bank_b(g.data)
-    elif variant:
-        raise ValueError(f"Неизвестный вариант данных: {variant}")
     _sort(g.data)
     return g.data
 
 
-def _renumber_documents(data: SeedData) -> None:
+def _renumber_documents(data: SeedData, rules: BankRules = RULES_A) -> None:
     """Номера документов — по порядку создания, как в настоящем банке. id остаются стабильными для меток."""
+    fee_lines: dict[str, list[Transaction]] = {}
+    for tr in data.transactions:
+        if tr.document_id and tr.category == "bank_fee":
+            fee_lines.setdefault(tr.document_id, []).append(tr)
     for client in data.clients:
         docs = sorted((d for d in data.documents if d.client_id == client.id), key=lambda d: (d.created_at, d.id))
-        for n, doc in enumerate(docs, start=1):
-            doc.number = n
-            for tr in data.transactions:
-                if tr.document_id == doc.id and tr.category == "bank_fee":
-                    tr.purpose = f"Комиссия банка за платёжное поручение № {n}"
+        numbers: list[int] = []
+        for doc in docs:
+            doc.number = rules.next_number(numbers, doc.created_at.date())
+            numbers.append(doc.number)
+            for tr in fee_lines.get(doc.id, []):
+                tr.purpose = rules.fee_line.format(number=doc.number)
 
 
 def labels(today: date, seed: int = SEED, overlay: str | None = None) -> dict[str, str]:

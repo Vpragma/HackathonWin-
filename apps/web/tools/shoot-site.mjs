@@ -36,6 +36,7 @@ try {
       await shot("login");
       await page.getByRole("button", { name: "Войти клиентом банка" }).click();
       await shot("login-client");
+      await page.getByRole("button", { name: "Другой вход" }).click();
       await page.getByRole("button", { name: "Попробовать как гость" }).click();
       await page.getByText("Учебный банк. Деньги и люди вымышлены.").first().waitFor();
       await page.waitForTimeout(600);

@@ -11,7 +11,9 @@ import threading
 from collections.abc import Iterable
 from pathlib import Path
 
-SCHEMA_VERSION = "2"  # 2 — история 14 месяцев, коды MCC, кредит, каталог карт (29.11.2026)
+# 2 — история 14 месяцев, коды MCC, кредит, каталог карт (29.11.2026)
+# 3 — банк Б со своим клиентом и правилами, готовые клиенты банка А (30.11.2026): прежняя база заменяется исходной
+SCHEMA_VERSION = "3"
 
 
 class Store:
@@ -46,8 +48,9 @@ class Store:
     def replace_all(self, rows: Iterable[tuple[str, str, str]], meta: dict[str, str]) -> None:
         with self._lock:
             cur = self.conn.cursor()
-            kept = cur.execute("SELECT key, value FROM meta WHERE key IN ('journal_anchor', 'guest_last')").fetchall()
-            # якорь журнала помощника и последний номер гостя — не данные демо: сброс их не стирает
+            keep = "('journal_anchor', 'guest_last', 'guests_open')"
+            kept = cur.execute(f"SELECT key, value FROM meta WHERE key IN {keep}").fetchall()  # noqa: S608 — из кода
+            # якорь журнала помощника, последний номер гостя и выключатель гостей — не данные демо: сброс их не стирает
             meta = {**dict(kept), **meta}
             cur.execute("BEGIN")
             try:

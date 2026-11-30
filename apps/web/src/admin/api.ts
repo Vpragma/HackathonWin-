@@ -10,6 +10,7 @@ import type {
   Handoff,
   HandoffFull,
   Header,
+  JournalFilters,
   JournalPage,
   LoginData,
   ModelData,
@@ -27,6 +28,14 @@ import type {
 
 const KEY = "hw.staff.v1";
 const BASE = `${config.agentBase}/admin`;
+
+/** Вход гостей сайта по ссылке (docs/21): открыт ли, сколько гостей сейчас, сколько вышло при закрытии. */
+export interface GuestEntry {
+  open: boolean;
+  count: number;
+  limit: number;
+  out?: number;
+}
 
 export type Call = <T>(path: string, opts?: RequestOptions) => Promise<T>;
 
@@ -54,6 +63,7 @@ export interface AdminApi {
   header(): Promise<Header>;
   overview(): Promise<Overview>;
   turns(query: Record<string, string>): Promise<JournalPage>;
+  filters(): Promise<JournalFilters>;
   turn(id: string): Promise<Turn>;
   reveal(id: string): Promise<{ question: string; answer: string }>;
   handoffs(): Promise<{ items: Handoff[] }>;
@@ -61,10 +71,13 @@ export interface AdminApi {
   take(id: string): Promise<HandoffFull>;
   reply(id: string, text: string): Promise<HandoffFull>;
   giveBack(id: string): Promise<HandoffFull>;
-  ratings(value: string): Promise<RatingsData>;
+  ratings(value: string, guests: boolean): Promise<RatingsData>;
+  guestTalks(): Promise<Blob>;
   decideRating(id: string, status: string): Promise<unknown>;
   change(key: string, value: unknown): Promise<{ change: Change; applied: boolean; header: Header }>;
   decide(id: string, accept: boolean): Promise<{ change: Change; header: Header }>;
+  /** История изменений раздела: кто, когда, что было и что стало. */
+  changes(section: string): Promise<{ items: Change[] }>;
   operations(): Promise<OperationsData>;
   rules(): Promise<RulesData>;
   model(): Promise<ModelData>;
@@ -76,6 +89,9 @@ export interface AdminApi {
   addAttack(text: string, kind: string, traceId: string | null): Promise<unknown>;
   tamper(action: string): Promise<unknown>;
   clients(): Promise<ClientsData>;
+  /** Вход гостей сайта: открыт ли; дома его нет (404). */
+  guestEntry(): Promise<GuestEntry>;
+  setGuestEntry(open: boolean): Promise<GuestEntry>;
   switchClient(id: string, enabled: boolean): Promise<unknown>;
   unlink(id: string): Promise<{ unlinked: number }>;
   texts(): Promise<TextsData>;
@@ -102,6 +118,7 @@ export function adminApi(call: Call, download: (path: string) => Promise<Blob>):
     header: () => call("/header"),
     overview: () => call("/overview"),
     turns: (query) => call(`/turns?${new URLSearchParams(query).toString()}`),
+    filters: () => call("/journal/filters"),
     turn: (x) => call(`/turns/${id(x)}`),
     reveal: (x) => post(`/turns/${id(x)}/reveal`),
     handoffs: () => call("/handoffs"),
@@ -109,10 +126,12 @@ export function adminApi(call: Call, download: (path: string) => Promise<Blob>):
     take: (x) => post(`/handoffs/${id(x)}/take`),
     reply: (x, text) => post(`/handoffs/${id(x)}/messages`, { text }),
     giveBack: (x) => post(`/handoffs/${id(x)}/return`),
-    ratings: (value) => call(`/ratings${value ? `?value=${value}` : ""}`),
+    ratings: (value, guests) => call(`/ratings?value=${value}&guests=${guests}`),
+    guestTalks: () => download("/guests/export"),
     decideRating: (x, status) => post(`/ratings/${id(x)}`, { status }),
     change: (key, value) => post("/changes", { key, value }),
     decide: (x, accept) => post(`/changes/${id(x)}/decide`, { accept }),
+    changes: (section) => call(`/changes?section=${id(section)}`),
     operations: () => call("/operations"),
     rules: () => call("/rules"),
     model: () => call("/model"),
@@ -124,6 +143,8 @@ export function adminApi(call: Call, download: (path: string) => Promise<Blob>):
     addAttack: (text, kind, traceId) => post("/security/attacks", { text, kind, trace_id: traceId }),
     tamper: (action) => post("/security/tamper", { action }),
     clients: () => call("/clients"),
+    guestEntry: () => call("/guests/entry"),
+    setGuestEntry: (open) => post("/guests/entry", { open }),
     switchClient: (x, enabled) => post(`/clients/${id(x)}/assistant`, { enabled }),
     unlink: (x) => post(`/clients/${id(x)}/unlink`),
     texts: () => call("/texts"),

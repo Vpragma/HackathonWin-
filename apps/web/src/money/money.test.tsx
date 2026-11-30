@@ -13,6 +13,7 @@ import { SessionProvider } from "../session/SessionProvider";
 import { upcomingRows } from "../home/Dashboard";
 import { detailRows } from "../sign/DocDetails";
 import { t } from "../texts";
+import { firstAmount } from "./LoansScreen";
 import { kop, monthBounds, monthsBack } from "./num";
 
 async function openScreen(path: string, api: Api = createApi("mock"), tab?: string) {
@@ -54,6 +55,15 @@ describe("числа для рисования и периоды", () => {
     expect(isBankFileUrl("//evil.example/bank/api/v1/x")).toBe(false);
     expect(isBankFileUrl("/agent/api/v1/chat")).toBe(false);
     expect(isBankFileUrl("javascript:alert(1)")).toBe(false);
+  });
+});
+
+describe("расчёт досрочного погашения", () => {
+  it("открывается с суммой, которая подходит под договор: 2 000, а если долг меньше — половина долга, не меньше минимума", () => {
+    expect(firstAmount({ balance: "7500.00", min_early: "100.00" })).toBe("2000");
+    expect(firstAmount({ balance: "600.00", min_early: "100.00" })).toBe("300");
+    expect(firstAmount({ balance: "150.00", min_early: "100.00" })).toBe("100");
+    expect(firstAmount({ balance: "2000.00", min_early: "99.50" })).toBe("1000");
   });
 });
 

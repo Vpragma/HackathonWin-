@@ -1,34 +1,99 @@
+import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import { orderName } from "../bankb/docs";
 import { BankText } from "../components/BankText";
 import { awaitingHuman } from "../components/BankRail";
+import { docTitle } from "../components/docTitle";
 import { Icon } from "../components/Icon";
 import { Money } from "../components/Money";
+import type { Document } from "../contracts/bank";
+import { formatDate } from "../format/date";
 import { useShell } from "../shell/ShellContext";
 import { SignatureCard } from "../sign/SignatureCard";
 import { t } from "../texts";
+import { Art } from "./Art";
+import { kindIcon, payeeShort } from "./PaymentsScreen";
 
 /**
  * «Подпись» — вкладка на телефоне и пункт колонки на компьютере (docs/17, «Продукт», п. 5): всё, что ждёт человека.
- * Список документов; выбранный — карточкой подписи с теми же полями, код вводится только в ней.
+ * Список документов; выбранный — карточкой подписи с теми же полями, код вводится только в ней. Подписанный или
+ * отменённый документ уходит из списка, а его карточка остаётся на экране с итогом, пока человек не пойдёт дальше.
  */
 export function SignQueue() {
   const { overview, bankChanged, ask } = useShell();
   const [params, setParams] = useSearchParams();
-  const docs = overview.status === "ready" ? awaitingHuman(overview.data.documents) : [];
-  const chosen = params.get("doc") ?? docs[0]?.id ?? null;
-  const current = docs.find((d) => d.id === chosen) ?? null;
+  const [first, setFirst] = useState<string | null>(null);
+  const ready = overview.status === "ready";
+  const docs = ready ? awaitingHuman(overview.data.documents) : [];
+  const rows = docs.filter((d) => !d.fraud_hold);
+  const held = docs.filter((d) => d.fraud_hold);
+  // открытый сам собой первый документ запоминаем: после подписи на его месте не должен молча оказаться другой
+  const opened = params.get("doc") ?? first ?? (rows[0] ?? held[0])?.id ?? null;
+  useEffect(() => {
+    if (!first && opened && !params.get("doc")) setFirst(opened);
+  }, [first, opened, params]);
+  const current = docs.find((d) => d.id === opened) ?? null;
+  const done = ready && opened !== null && !current;
+  const open = (id: string) => setParams({ doc: id });
+  const row = (d: Document) => (
+    <li key={d.id}>
+      <button type="button" className="row4" aria-current={d.id === current?.id ? "true" : undefined} onClick={() => open(d.id)}>
+        <span className="row4__icon">
+          <Icon name={d.fraud_hold ? "alert" : kindIcon(d)} size={22} />
+        </span>
+        <span className="row4__text">
+          <span className="row4__title">
+            <BankText value={d.payee?.name ? payeeShort(d.payee.name) : orderName(d)} />
+          </span>
+          <span className="row4__sub num">
+            {d.fraud_hold ? <span className="hold-mark">{t("v4.on_hold")}</span> : `${formatDate(d.created_at)} · `}
+            {`№\u00a0${d.number}`}
+          </span>
+        </span>
+        {d.amount ? (
+          <span className="row4__amount">
+            <Money amount={d.total_debit ?? d.amount} currency={d.currency ?? undefined} />
+          </span>
+        ) : null}
+      </button>
+    </li>
+  );
+
+  const list =
+    rows.length > 1 || (rows.length && (done || held.length)) ? (
+      <ul key="rows" className="rows4 tile4" aria-label={t("v4.tabs.sign_long")}>
+        {rows.map(row)}
+      </ul>
+    ) : null;
+  const paused =
+    held.length && (docs.length > 1 || done) ? (
+      <ul key="held" className="rows4 tile4" aria-label={t("v4.on_hold")}>
+        {held.map(row)}
+      </ul>
+    ) : null;
+  // одна и та же карточка до и после подписи: она переезжает над списком, а не открывается заново
+  const card = opened ? (
+    <div key={`card-${opened}`} className="page4__card">
+      <SignatureCard documentId={opened} documentNumber={current?.number} onBankChanged={bankChanged} onAsk={ask} />
+      {!done ? null : rows[0] ? (
+        <button type="button" className="button button--secondary button--wide" onClick={() => open(rows[0].id)}>
+          {t("v4.sign_next", { title: docTitle(rows[0]) })}
+        </button>
+      ) : (
+        <p className="empty4__sub">{t("v4.sign_done_all")}</p>
+      )}
+    </div>
+  ) : null;
 
   return (
     <div className="page4">
       <header className="page4__head">
         <h1 className="page4__title">{t("v4.tabs.sign_long")}</h1>
-        {docs.length ? <span className="count-badge num">{docs.length}</span> : null}
+        {rows.length ? <span className="count-badge num">{rows.length}</span> : null}
       </header>
-      {overview.status === "ready" && docs.length === 0 ? (
+      {ready && docs.length === 0 && !done ? (
         <section className="tile4 empty4">
-          <span className="empty4__icon" aria-hidden="true">
-            <Icon name="check" size={28} />
-          </span>
+          <Art name="shield" size={104} />
           <p className="empty4__title">{t("v4.sign_none")}</p>
           <p className="empty4__sub">{t("v4.sign_none_sub")}</p>
           <Link className="button button--secondary" to="/">
@@ -36,33 +101,7 @@ export function SignQueue() {
           </Link>
         </section>
       ) : null}
-      {docs.length > 1 ? (
-        <ul className="rows4 tile4" aria-label={t("v4.tabs.sign_long")}>
-          {docs.map((d) => (
-            <li key={d.id}>
-              <button type="button" className="row4" aria-current={d.id === current?.id ? "true" : undefined} onClick={() => setParams({ doc: d.id })}>
-                <span className="row4__icon" data-tone="rent">
-                  <Icon name="pen" size={18} />
-                </span>
-                <span className="row4__text">
-                  <span className="row4__title">{d.payee?.name ? <BankText value={d.payee.name} /> : d.title || t("v4.document")}</span>
-                  <span className="row4__sub num">№ {d.number}</span>
-                </span>
-                {d.amount ? (
-                  <span className="row4__amount">
-                    <Money amount={d.total_debit ?? d.amount} currency={d.currency ?? undefined} />
-                  </span>
-                ) : null}
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {current ? (
-        <div className="page4__card">
-          <SignatureCard key={current.id} documentId={current.id} documentNumber={current.number} onBankChanged={bankChanged} onAsk={ask} />
-        </div>
-      ) : null}
+      {done ? [card, list, paused] : [list, paused, card]}
     </div>
   );
 }

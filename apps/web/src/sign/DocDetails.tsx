@@ -43,6 +43,11 @@ export function detailRows(doc: Document): Row[] {
       rows.push([t("sign.details.plan"), str(d.title), true]);
       if (d.monthly_fee) rows.push([t("sign.details.plan_fee"), t("sign.details.per_month", { amount: money("monthly_fee") })]);
     }
+    if (kind === "overdraft_change" && d.new_limit) {
+      // новый лимит овердрафта: сколько станет и сколько было — из документа банка, это и подписывают
+      rows.push([t("bankb.overdraft.new_limit"), d.old_limit ? t("sign.details.instead", { after: money("new_limit"), before: money("old_limit") }) : money("new_limit"), true]);
+      if (d.rate_percent) rows.push([t("bankb.overdraft.rate"), t("bankb.overdraft.rate_value", { rate: str(d.rate_percent).replace(".", ",") })]);
+    }
     if (CERTIFICATES.has(kind)) {
       const kindKey = `sign.details.certificates.${kind}`;
       rows.push([t("sign.details.certificate"), hasText(kindKey) ? t(kindKey) : kind, true]);

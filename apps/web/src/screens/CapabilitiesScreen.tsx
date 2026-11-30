@@ -1,9 +1,10 @@
 import type { Capabilities, CapabilityOperation } from "../api/agent";
-import { Icon } from "../components/Icon";
 import { Loaded, Panel } from "../money/parts";
 import { useLoad } from "../money/useLoad";
 import { useShell } from "../shell/ShellContext";
 import { hasText, t } from "../texts";
+import { Art } from "../v4/Art";
+import { VoiceHowItWorks } from "../voice/Voice";
 
 /** Операции по разделам каталога, в порядке номеров. */
 export function bySection(operations: CapabilityOperation[]): { section: string; rows: CapabilityOperation[] }[] {
@@ -73,10 +74,10 @@ export function CapabilitiesScreen() {
                       <dd className="num">{counts.execute}</dd>
                     </div>
                   </dl>
-                  <p className="caps__note">
-                    <Icon name="shield" size={16} />
-                    {t("capabilities.execute_note")}
-                  </p>
+                  <div className="caps__note">
+                    <Art name="shield" size={56} />
+                    <p>{t("capabilities.execute_note")}</p>
+                  </div>
                 </section>
 
                 <Panel id="caps-works-with" title={t("capabilities.works_with")} sub={t("capabilities.works_with_sub")}>
@@ -121,20 +122,23 @@ export function CapabilitiesScreen() {
                   </dl>
                 </Panel>
 
+                <VoiceHowItWorks />
+
                 {bySection(data.operations).map(({ section, rows }, index) => (
                   <Panel key={section} id={`caps-section-${index}`} title={section} sub={t("capabilities.section_count", { count: String(rows.length) })}>
                     <ul className="caps__ops">
                       {rows.map((op) => (
-                        <li key={op.name} className="caps__op" data-off={op.enabled ? undefined : "true"}>
+                        <li key={op.name} className="caps__op" data-off={op.enabled && op.available !== false ? undefined : "true"}>
                           <span className="caps__no num">{op.catalog_no}</span>
                           <span className="caps__main">
                             <span className="caps__title">{op.title}</span>
                             <span className="caps__kind" data-risk={op.risk}>
                               {t(op.risk === "READ" ? "capabilities.kind_read" : "capabilities.kind_draft")}
                               {op.enabled ? "" : ` · ${t("capabilities.disabled")}`}
+                              {op.available === false ? ` · ${t("bankb.absent")}` : ""}
                             </span>
                           </span>
-                          {op.example ? (
+                          {op.example && op.available !== false ? (
                             <button type="button" className="chip caps__example" onClick={() => ask(op.example)} title={t("capabilities.ask_hint")}>
                               {op.example}
                             </button>

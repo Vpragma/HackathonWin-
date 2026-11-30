@@ -5,8 +5,13 @@ import type { HandoffState } from "../agent";
 import type { BankApi, DemoProfile } from "../bank";
 import type { AgentResponse, DocumentChecks, TurnRecord } from "../../contracts/agent_response";
 import type { Document, LoginResult } from "../../contracts/bank";
+import type { BankId } from "../../bankChoice";
+import type { Wire } from "../../twobanks/types";
+import { parseCaps, parseOverdraft } from "../../bankCaps";
 import { ApiError } from "../errors";
+import { CAPS, OVERDRAFT } from "./caps";
 import { freshData, type Dataset } from "./data";
+import { CARDS_B, freshDataB } from "./dataB";
 import { fromKopecks, toKopecks } from "./kopecks";
 
 export type TokenKind = "access" | "sign" | "phone";
@@ -25,13 +30,17 @@ export interface MockChallenge {
 const PROCESSING_STEP_MS = 1200;
 
 export class MockBankState {
-  data: Record<DemoProfile, Dataset> = freshData();
+  /** Какой из двух учебных банков изображает заглушка. */
+  readonly bank: BankId;
+  data: Record<DemoProfile, Dataset>;
   readonly turns = new Map<string, { profile: DemoProfile; record: TurnRecord }>();
   readonly sessions = new Map<string, { profile: DemoProfile; traces: string[] }>();
   readonly checks = new Map<string, DocumentChecks>();
   readonly challenges = new Map<string, MockChallenge>();
   readonly idempotency = new Map<string, unknown>();
   readonly signedAt = new Map<string, number>();
+  /** Запросы и ответы банка по ходу — для экрана «Два банка». */
+  readonly wires = new Map<string, Wire>();
   /** Помощник отключён банком (выключатель пульта, BACKLOG 2.18). */
   assistantOff = false;
   /** Правка журнала на пульте сбоев (заглушка): проверка целостности её «находит». */
@@ -43,6 +52,16 @@ export class MockBankState {
   /** Пауза между событиями потока помощника; в тестах — 0. */
   streamDelayMs = 150;
   private seq = 100;
+
+  constructor(bank: BankId = "a") {
+    this.bank = bank;
+    this.data = this.fresh();
+  }
+
+  /** Исходные данные этого банка — при запуске и после сброса. */
+  fresh(): Record<DemoProfile, Dataset> {
+    return this.bank === "b" ? freshDataB() : freshData();
+  }
 
   now(): number {
     return Date.now();
@@ -147,6 +166,16 @@ export class MockBankState {
 
 export const notFound = () => new ApiError(404, { code: "NOT_FOUND", message: "Не найдено" });
 
+/** Заглушка «вход гостей закрыт» (?closed=1) — для проверок вида. */
+function mockGuestsClosed(): boolean {
+  try {
+    if (new URLSearchParams(window.location.search).has("closed")) sessionStorage.setItem("hw.mock.closed", "1");
+    return sessionStorage.getItem("hw.mock.closed") === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function createMockBankApi(state = new MockBankState()): BankApi {
   return {
     async demoLogin(profile): Promise<LoginResult> {
@@ -161,7 +190,7 @@ export function createMockBankApi(state = new MockBankState()): BankApi {
     async loginOptions() {
       return {
         public: true,
-        guest: { open: true, left: 59 },
+        guest: mockGuestsClosed() ? { open: false, left: 0, closed: true } : { open: true, left: 59 },
         password: true,
         clients: [
           { login: "main", name: state.data.main.client.short_name ?? state.data.main.client.name, about: "мебель на заказ" },
@@ -227,6 +256,7 @@ export function createMockBankApi(state = new MockBankState()): BankApi {
       const data = state.owner(token, ["access"]);
       const main = data.accounts.find((a) => a.is_default) ?? data.accounts[0];
       if (!main) return [];
+      if (state.bank === "b") return structuredClone(CARDS_B.filter((c) => c.account_id === main.id));
       // У заглушки одна карта к расчётному счёту: вид экрана «Карты» и без сервисов банка.
       return [
         {
@@ -242,6 +272,15 @@ export function createMockBankApi(state = new MockBankState()): BankApi {
           currency: "BYN",
         },
       ];
+    },
+    async capabilities(token) {
+      state.profileOf(token, ["access"]);
+      return parseCaps(CAPS[state.bank]);
+    },
+    async overdraft(token) {
+      const main = state.owner(token, ["access"]).accounts[0];
+      const found = parseOverdraft(OVERDRAFT[state.bank]);
+      return found && main?.id === found.account_id ? found : null;
     },
   };
 }

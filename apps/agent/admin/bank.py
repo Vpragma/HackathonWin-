@@ -42,6 +42,12 @@ class BankServicePoint:
     async def clients(self) -> list[dict[str, Any]]:
         return (await self._call("GET", "/_service/clients"))["items"]
 
+    async def guests(self) -> dict[str, Any]:
+        return await self._call("GET", "/_service/guests")
+
+    async def set_guests(self, is_open: bool) -> dict[str, Any]:
+        return await self._call("POST", "/_service/guests", {"open": is_open})
+
     async def state(self) -> dict[str, Any]:
         return await self._call("GET", "/_service/state")
 

@@ -1,7 +1,6 @@
 // Заглушка пульта сбоев: список сбоев, подмена черновика мимо помощника, сброс. Как у банка: подмена меняет
 // сумму и отпечаток и гасит выданные коды — верный код после неё не пройдёт.
 import type { Fault, ServiceApi } from "../service";
-import { freshData } from "./data";
 import { fromKopecks, toKopecks } from "./kopecks";
 import type { MockBankState } from "./bank";
 
@@ -74,7 +73,7 @@ export function createMockServiceApi(state: MockBankState): ServiceApi {
       state.journalTamper = null;
     },
     async reset() {
-      const fresh = freshData();
+      const fresh = state.fresh();
       for (const key of Object.keys(state.data) as (keyof typeof fresh)[]) state.data[key] = fresh[key];
       faults.splice(0, faults.length);
     },

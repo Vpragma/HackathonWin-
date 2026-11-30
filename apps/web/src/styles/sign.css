@@ -4,6 +4,8 @@
  * («подписываете вы»). После подписи пунктир становится сплошной линией пути документа.
  */
 
+@layer legacy {
+
 .sign-card {
   border-radius: var(--radius-xl);
   background: var(--color-surface);
@@ -849,4 +851,6 @@ input.code-entry__input[aria-invalid="true"] {
 
 .fraud-stop__more[open] > summary {
   margin-bottom: var(--space-2);
+}
+
 }

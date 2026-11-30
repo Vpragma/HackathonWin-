@@ -1,0 +1,33 @@
+/* Итог подписи в карточке (круг живых проверяющих, А3): одна строка, по которой видно, чем кончилось. */
+
+.sign-card__outcome {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+.sign-card__outcome[data-tone="ok"] {
+  color: var(--color-ok);
+}
+
+.sign-card__outcome[data-tone="bad"] {
+  color: var(--color-danger);
+}
+
+/* надпись кнопки не вылезает за кнопку и не наезжает на соседнюю */
+.code-entry .sign-card__secondary .button {
+  height: auto;
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+
+/* отбор из ссылки ответа на странице операций (А6) */
+.statement__preset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  color: var(--color-text-muted);
+}

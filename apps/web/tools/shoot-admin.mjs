@@ -28,6 +28,7 @@ const SCREENS = [
     await p.getByLabel("Ответ клиенту").fill("Здравствуйте. Платёж в другой банк обычно приходит до конца дня.");
   }],
   ["ratings", "ratings", "st_analyst"],
+  ["ratings-guests", "ratings", "st_analyst", async (p) => p.getByRole("button", { name: "Гости сайта" }).click()],
   ["stop", "stop", "st_security"],
   ["stop-pulled", "stop", "st_security", async (p) => p.getByRole("button", { name: "Остановить подготовку документов" }).click()],
   ["pending", "stop", "st_security", async (p) => {
@@ -35,9 +36,20 @@ const SCREENS = [
     await p.getByRole("button", { name: "Вернуть в работу" }).click();
   }],
   ["operations", "operations", "st_admin"],
+  ["operations-off", "operations", "st_admin", async (p) => {
+    await p.getByRole("switch", { name: /Пакет платежей/ }).click();
+    await p.getByText("Кто и что менял").scrollIntoViewIfNeeded();
+  }],
   ["rules", "rules", "st_security"],
   ["model", "model", "st_admin"],
   ["exam", "exam", "st_analyst"],
+  ["exam-two", "exam", "st_analyst", async (p) => {
+    for (const round of ["круг 5", "круг 3"]) await p.locator(".adm-results > li").filter({ hasText: round }).getByRole("checkbox").check();
+    const row = p.locator(".adm-results > li").filter({ hasText: "haiku-5" });
+    await row.getByRole("button", { name: /Открыть/ }).click();
+    await row.getByText(/Провалы: /).click();
+    await row.getByText("Весь разговор").click();
+  }],
   ["security", "security", "st_security"],
   ["clients", "clients", "st_security"],
   ["texts", "texts", "st_admin", async (p) => p.getByRole("button", { name: /Править: handoff/ }).click()],

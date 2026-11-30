@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import time
 from contextvars import ContextVar
 
 import httpx
@@ -27,11 +28,14 @@ try:  # «Деньги под контролем» (docs/10): отчёты, кр
     from apps.agent.gateway.money import BankAGatewayMoney, MemoryGatewayMoney, extend_money
 except ImportError:  # pragma: no cover
     BankAGatewayMoney, MemoryGatewayMoney, extend_money = BankAGatewayWave2, MemoryGatewayWave2, None
+from apps.agent.gateway.wire_log import WireLog
 from apps.common.bank import BankError, BankErrorCode, BankGateway
+from apps.common.bank_caps import BankCapabilities
 from apps.common.clock import Clock
 from apps.common.settings import Settings
 
 HEADER_BANK = "X-Bank"  # какой банк обслуживает запрос: "a" или "b"; нет заголовка — банк по умолчанию
+CAPS_TTL_S = 60.0  # возможности банка меняются редко: спрашиваем раз в минуту, а не на каждом ходе
 # Банк текущего запроса. Ставит прослойка `BankChoice` из заголовка X-Bank; вне запроса — None.
 CURRENT_BANK: ContextVar[str | None] = ContextVar("hw_current_bank", default=None)
 
@@ -69,6 +73,8 @@ class BankConnector:
     ) -> None:
         self.settings = settings
         self.adapter = settings.bank_adapter
+        self.wire_log = WireLog()  # запросы и ответы банка по ходам — для экрана «как помощник спросил банк»
+        self._caps: dict[str, tuple[float, BankCapabilities]] = {}
         self.memory_bank: MemoryBank | None = None
         self.http: httpx.AsyncClient | None = None
         self.http_b: httpx.AsyncClient | None = None
@@ -107,6 +113,12 @@ class BankConnector:
         wanted = bank or CURRENT_BANK.get()
         return wanted if wanted in self.banks else self.default_bank
 
+    def client_of(self, bank: str) -> httpx.AsyncClient:
+        """HTTP-клиент банка — для адаптера подписи (signing_adapters.py)."""
+        client = self.http_b if bank == "b" else self.http
+        assert client is not None
+        return client
+
     def display_name(self, bank: str | None = None) -> str:
         return self.settings.bank_b_name if self.pick(bank) == "b" else self.settings.bank_name
 
@@ -120,8 +132,28 @@ class BankConnector:
             "write_timeout_s": self.settings.bank_write_timeout_s,
         }
         if self.pick(bank) == "b":
-            return BankBGateway(self.http_b, access_token, trace_id=trace_id, channel=channel, **timeouts)
-        return BankAGatewayMoney(self.http, access_token, trace_id=trace_id, channel=channel, **timeouts)
+            gw = BankBGateway(self.http_b, access_token, trace_id=trace_id, channel=channel, **timeouts)
+        else:
+            gw = BankAGatewayMoney(self.http, access_token, trace_id=trace_id, channel=channel, **timeouts)
+        gw.wire_log = self.wire_log
+        return gw
+
+    async def capabilities(self, gateway: BankGateway, bank: str | None = None) -> BankCapabilities:
+        """Что умеет банк — от его переходника. Переходник возможностей не описывает или банк не ответил — пустой
+        список: ничего не запрещаем, последнее слово за банком."""
+        key = self.pick(bank)
+        cached = self._caps.get(key)
+        if cached is not None and time.monotonic() - cached[0] < CAPS_TTL_S:
+            return cached[1]
+        ask = getattr(gateway, "get_capabilities", None)
+        if ask is None:
+            return BankCapabilities()
+        try:
+            caps = await ask()
+        except BankError:
+            return BankCapabilities()
+        self._caps[key] = (time.monotonic(), caps)
+        return caps
 
     async def aclose(self) -> None:
         for client in (self.http, self.http_b):

@@ -7,6 +7,8 @@
 «телефон» → документ исполнен → журнал запроса → целостность; двое гостей не видят друг друга; служебное, пульт сбоев,
 демо-вход и вход для других ИИ закрыты; вход сотрудника — только по паролю. С паролем сотрудника из переменной
 окружения HW_CHECK_STAFF_PASSWORD (роль администратора) проверяется и «Обзор» пульта; пароль нигде не печатается.
+Вход гостей выключен человеком («Тестирование закрыто») — это не ошибка: проверяется, что он и правда закрыт, а путь
+гостя пропускается (с паролем клиента в HW_CHECK_CLIENT_PASSWORD — путь клиента).
 """
 
 from __future__ import annotations
@@ -95,7 +97,56 @@ def check_closed(s: Site) -> None:
         s.ok(status in (400, 404), f"закрыто: {method} {path}", f"ответ {status}")
 
 
+def guests_closed(s: Site) -> bool:
+    _, body, _ = s.call("GET", "/bank/api/v1/auth/options")
+    return isinstance(body, dict) and (body.get("guest") or {}).get("open") is False
+
+
+def check_closed_guests(s: Site) -> None:
+    """Вход гостей выключен человеком: новых не пускает ни один банк, экран честно говорит «Тестирование закрыто»."""
+    print("  гости выключены — путь гостя не проходим, проверяем, что закрыто")
+    for bank in ("bank", "bank-b"):
+        status, body, _ = s.call("POST", f"/{bank}/api/v1/auth/guest-login", {})
+        code = (body.get("error") or {}).get("code") if isinstance(body, dict) else ""
+        good = status in (403, 404) and code in ("GUESTS_CLOSED", "NOT_FOUND")
+        s.ok(good, f"гостя не пускает: {bank}", f"{status} {code}")
+    status, body, _ = s.call("GET", "/bank/api/v1/auth/options")
+    s.ok(status == 200 and body.get("password") in (True, False), "вход клиента по паролю на месте", str(status))
+    secret = os.environ.get("HW_CHECK_CLIENT_PASSWORD", "")
+    if secret:
+        status, got, _ = s.call("POST", "/bank/api/v1/auth/password-login", {"login": "main", "password": secret})
+        token = got.get("access_token") if isinstance(got, dict) else None
+        s.ok(status == 200 and bool(token), "клиент входит по паролю", f"ответ {status}")
+        status, a, _ = s.call("POST", "/agent/api/v1/chat", {"message": SAY_BALANCE}, token)
+        s.ok(status == 200 and "BYN" in str(a.get("summary")), "помощник отвечает клиенту", f"ответ {status}")
+
+
+def check_switch(s: Site) -> None:
+    """Выключатель гостей из пульта: закрыли — вошедшие вышли и новых не пускает, открыли — снова пускает."""
+    secret = os.environ.get("HW_CHECK_STAFF_PASSWORD", "")
+    if not secret or guests_closed(s):
+        return
+    _, got, _ = s.call("POST", "/agent/api/v1/admin/login", {"staff_id": "st_admin", "password": secret})
+    desk = got.get("token") if isinstance(got, dict) else None
+    inside = guest(s) or {}
+    token = inside.get("access_token")
+    s.call("POST", "/agent/api/v1/chat", {"message": SAY_BALANCE}, token)
+    status, off, _ = s.call("POST", "/agent/api/v1/admin/guests/entry", {"open": False}, desk)
+    s.ok(status == 200 and off.get("open") is False and off.get("out", 0) >= 1, "пульт закрыл вход гостей", f"{status}")
+    status, _, _ = s.call("GET", "/bank/api/v1/accounts", None, token)
+    s.ok(status in (401, 403), "вошедший гость вышел из банка", f"ответ {status}")
+    status, _, _ = s.call("POST", "/agent/api/v1/chat", {"message": SAY_BALANCE}, token)
+    s.ok(status == 401, "вошедший гость вышел из разговора", f"ответ {status}")
+    check_closed_guests(s)
+    status, on, _ = s.call("POST", "/agent/api/v1/admin/guests/entry", {"open": True}, desk)
+    s.ok(status == 200 and on.get("open") is True, "пульт открыл вход гостей", f"{status}")
+    s.ok(guest(s) is not None, "гость снова входит", "не пустили")
+
+
 def check_guest(s: Site) -> None:
+    if guests_closed(s):
+        check_closed_guests(s)
+        return
     one = guest(s)
     if not s.ok(one is not None, "вход гостем", "не пустили"):
         return
@@ -193,6 +244,7 @@ def check(base: str) -> int:
     check_closed(s)
     check_guest(s)
     check_staff(s)
+    check_switch(s)
     print(f"Проверок {s.done}, не прошло {s.failed}")
     print("SITE=OK" if not s.failed else "SITE=FAIL")
     return 0 if not s.failed else 1
@@ -225,7 +277,7 @@ def run_local(root: Path = ROOT) -> int:
                 "HW_PROFILE": "public", "AGENT_LLM_PROVIDER": "stub", "AGENT_CLAUDE_API_KEY": "",
                 "HW_TELEGRAM_TOKEN": "", "HW_TELEGRAM_BOT": "0", "HW_PASSWORD_CLIENT": secrets.token_urlsafe(12),
                 "HW_PASSWORD_ADMIN": password, "HW_WEB_URL": f"http://127.0.0.1:{base + 5}",
-                "HW_PUBLIC_GUEST_LOGINS_PER_HOUR": "50",
+                "HW_PUBLIC_GUEST_LOGINS_PER_HOUR": "50", "HW_GUESTS_OPEN": "1",
             }
         )  # fmt: skip
         log_path = ROOT / ".cache" / "site-local.log"

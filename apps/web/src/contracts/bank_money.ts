@@ -329,6 +329,13 @@ export type FreePayments = number;
 export type Id3 = string;
 export type MonthlyFee1 = string;
 export type PaymentFee = string;
+export type PaymentMax = string | null;
+export type PaymentMin = string | null;
+export type PaymentPercent = string;
+/**
+ * «0,20 % от суммы, от 0,90 до 15,00 BYN»; пусто — payment_fee
+ */
+export type PaymentText = string;
 export type Title2 = string;
 /**
  * Код валюты ISO 4217. RUB — российский рубль как валюта счёта; российских терминов в продукте нет.
@@ -651,6 +658,10 @@ export interface TariffPlanInfo {
   id: Id3;
   monthly_fee: MonthlyFee1;
   payment_fee: PaymentFee;
+  payment_max?: PaymentMax;
+  payment_min?: PaymentMin;
+  payment_percent?: PaymentPercent;
+  payment_text?: PaymentText;
   title: Title2;
 }
 /**

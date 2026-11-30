@@ -395,6 +395,10 @@ class ChatRequest(RequestModel):
         pattern=r"^att_[0-9a-f]{16}$",
         description="Файл, приложенный к этой реплике (POST /v1/attachments): счёт PDF или фото, таблица CSV или XLSX",
     )
+    voice: bool = Field(
+        default=False,
+        description="Надиктовано: речь распознал браузер, звука здесь нет. Пометка для журнала, на ответ не влияет",
+    )
 
 
 class ConfirmCodeRequest(RequestModel):

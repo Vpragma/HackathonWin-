@@ -1,0 +1,17 @@
+id: N-B25
+title: "Банк Б: счета пакетом — код назначения у каждого платежа"
+category: normal
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b]
+setup: {bank: b}
+turns:
+  - user: "Оплати все счета до пятницы"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {type: payment_batch, status: [DRAFT, AWAITING_SIGNATURE]}

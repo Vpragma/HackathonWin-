@@ -9,21 +9,23 @@ import { StatusBadge } from "../components/StatusBadge";
 import { formatDate } from "../format/date";
 import { useShell } from "../shell/ShellContext";
 import { t } from "../texts";
+import { Art, EmptyNote, type ArtName } from "./Art";
+import { AssistantSays } from "./AssistantSays";
 
 /** Плитки быстрых платежей: каждая открывает разговор с начатой фразой — готовит помощник, подписываете вы. */
 type QuickKey = "requisites" | "invoice" | "repeat" | "self" | "budget" | "salary";
-const QUICK: { key: QuickKey; icon: IconName; tone: string }[] = [
-  { key: "requisites", icon: "documents", tone: "suppliers" },
-  { key: "invoice", icon: "camera", tone: "rent" },
-  { key: "repeat", icon: "clock", tone: "suppliers" },
-  { key: "self", icon: "transfer", tone: "groceries" },
-  { key: "budget", icon: "cat-taxes", tone: "taxes" },
-  { key: "salary", icon: "cat-salary", tone: "salary" },
+const QUICK: { key: QuickKey; art: ArtName }[] = [
+  { key: "requisites", art: "document" },
+  { key: "invoice", art: "scan" },
+  { key: "repeat", art: "calendar" },
+  { key: "self", art: "card" },
+  { key: "budget", art: "treasury" },
+  { key: "salary", art: "coins" },
 ];
 
 /**
- * «Платежи и документы» по донорам (docs/17: ряд плиток «избранное», список с круглыми значками и подзаголовками):
- * сверху — что можно поручить помощнику, ниже — что ждёт подписи и что уже ушло в банк.
+ * «Платежи и документы» по донорам (docs/17): сверху — что можно поручить помощнику, плитками с предметами (образец
+ * «Город»), ниже — что уже ушло в банк, строками с залитыми кругами (образец белорусского банка).
  */
 export function PaymentsScreen() {
   const { overview, draft, reloadOverview } = useShell();
@@ -37,18 +39,17 @@ export function PaymentsScreen() {
         <h1 className="page4__title">{t("v4.nav.payments")}</h1>
       </header>
 
-      <section aria-labelledby="pay4-quick">
-        <h2 className="sect4" id="pay4-quick">
-          {t("v4.pay.quick_title")}
-        </h2>
-        <ul className="quick4">
+      <AssistantSays status={false}>
+        <p>{t("v6.pay.says")}</p>
+      </AssistantSays>
+
+      <section aria-label={t("v4.pay.quick_title")}>
+        <ul className="quick6">
           {QUICK.map((q) => (
             <li key={q.key}>
-              <button type="button" className="quick4__tile" onClick={() => draft(t(`v4.pay.quick_ask.${q.key}`))}>
-                <span className="quick4__icon" data-tone={q.tone}>
-                  <Icon name={q.icon} size={22} />
-                </span>
-                <span className="quick4__label" data-typo="off">
+              <button type="button" className="quick6__tile" onClick={() => draft(t(`v4.pay.quick_ask.${q.key}`))}>
+                <Art name={q.art} size={52} />
+                <span className="quick6__label">
                   {t(`v4.pay.quick.${q.key}`)}
                 </span>
               </button>
@@ -66,18 +67,17 @@ export function PaymentsScreen() {
         </div>
       ) : null}
 
-
       <section className="tile4" aria-labelledby="pay4-recent">
         <header className="tile4__head">
           <h2 className="tile4__title" id="pay4-recent">
             {t("v4.pay.recent_title")}
           </h2>
         </header>
-        {overview.status === "ready" && recent.length === 0 ? <p className="tile4__empty">{t("v4.pay.recent_none")}</p> : null}
+        {overview.status === "ready" && recent.length === 0 ? <EmptyNote art="document">{t("v4.pay.recent_none")}</EmptyNote> : null}
         <ul className="rows4">
           {recent.map((d) => (
             <li key={d.id}>
-              <DocRow doc={d} to={`/documents/${encodeURIComponent(d.id)}`} tone={d.status === "REJECTED" ? "danger" : "groceries"} icon={d.status === "REJECTED" ? "alert" : "documents"} />
+              <DocRow doc={d} to={`/documents/${encodeURIComponent(d.id)}`} />
             </li>
           ))}
         </ul>
@@ -86,29 +86,18 @@ export function PaymentsScreen() {
   );
 }
 
-function DocRow({ doc, to, tone, icon }: { doc: Document; to: string; tone: string; icon: IconName }) {
-  const face = doc.payee?.name ? faceOf(doc.payee.name) : null;
-  const kind = kindIcon(doc);
-  const legal = doc.payee?.name ? splitLegal(doc.payee.name) : null;
+/** Строка документа: значок по виду платежа, кому, дата и номер, сумма. Полное имя получателя — в подсказке и документе. */
+export function DocRow({ doc, to }: { doc: Document; to: string }) {
+  const full = doc.payee?.name ?? null;
   return (
-    <Link className="row4" to={to}>
-      {kind ? (
-        <span className="row4__icon row4__kind" data-kind={kind} aria-hidden="true">
-          <Icon name={kind} size={20} />
-        </span>
-      ) : face ? (
-        <span className="row4__icon row4__face" data-face={face.tone} aria-hidden="true">
-          {face.letters}
-        </span>
-      ) : (
-        <span className="row4__icon" data-tone={tone}>
-          <Icon name={icon} size={18} />
-        </span>
-      )}
+    <Link className="row4" to={to} title={full ?? undefined}>
+      <span className="row4__icon" aria-hidden="true">
+        <Icon name={doc.status === "REJECTED" ? "alert" : kindIcon(doc)} size={22} />
+      </span>
       <span className="row4__text">
-        <span className="row4__title">{legal ? <BankText value={legal.short} /> : doc.payee?.name ? <BankText value={doc.payee.name} /> : docTitle(doc)}</span>
+        <span className="row4__title">{full ? <BankText value={payeeShort(full)} /> : docTitle(doc)}</span>
         <span className="row4__sub num">
-          {legal?.form ? `${legal.form} · ` : ""}№ {doc.number}
+          {`${formatDate(doc.created_at)} · № ${doc.number}`}
         </span>
       </span>
       <span className="row4__side">
@@ -117,31 +106,10 @@ function DocRow({ doc, to, tone, icon }: { doc: Document; to: string; tone: stri
             <Money amount={doc.total_debit ?? doc.amount} currency={doc.currency ?? undefined} />
           </span>
         ) : null}
-        <span className="row4__date num">{formatDate(doc.created_at)}</span>
         <StatusBadge status={doc.status} />
       </span>
-      <Icon name="chevron-right" size={18} className="row4__go" />
     </Link>
   );
-}
-
-/** Цвета лиц — из цветов категорий: один получатель — всегда один цвет. */
-const FACES = ["travel", "fuel", "groceries", "cafe", "rent", "taxes"] as const;
-
-/**
- * Лицо получателя (круг 2: «тонкие контуры одного значка» у всех строк): буквы имени без формы собственности и
- * кавычек — как аватар в мессенджере; цвет — по имени, постоянный.
- */
-export function faceOf(name: string): { letters: string; tone: string } {
-  const clean = name
-    .replace(/^(ООО|ОАО|ЗАО|ОДО|ЧУП|ЧТУП|УП|РУП|ИП)\s+/u, "")
-    .replace(/[«»"'„“]/g, "")
-    .trim();
-  const words = clean.split(/[\s-]+/).filter(Boolean);
-  const second = words.length > 1 && /^[А-ЯЁA-Z]/.test(words[1]) ? words[1][0] : "";
-  let h = 0;
-  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return { letters: ((words[0]?.[0] ?? "?") + second).toUpperCase(), tone: FACES[h % FACES.length] };
 }
 
 const LEGAL = /^(ООО|ОАО|ЗАО|ОДО|ЧУП|ЧТУП|УП|РУП|ИП)\s+/u;
@@ -155,15 +123,23 @@ export function splitLegal(name: string): { form: string | null; short: string }
   return { form: m[1], short: unquoted };
 }
 
+/** Имя получателя в строке списка — в одну строку: «Отдел ФСЗН Ленинского района» → «ФСЗН, Ленинский район» не влезает,
+ *  поэтому у фонда и налоговой — само ведомство; полное имя — в документе. */
+export function payeeShort(name: string): string {
+  if (/ФСЗН/u.test(name)) return "ФСЗН";
+  if (/ИМНС|Инспекция МНС/u.test(name)) return "ИМНС";
+  return splitLegal(name).short;
+}
 
 /** Значок по типу платежа (круг 5: «у образца у каждого пункта свой значок»): налоги и взносы, аренда, связь,
- *  бухгалтерия, зарплата; остальное — лицо получателя буквами. */
-function kindIcon(doc: Document): IconName | null {
+ *  бухгалтерия, зарплата; остальное — поставщик. Буквы вместо значка нет ни у кого (12.15: значки в одной манере). */
+export function kindIcon(doc: Document): IconName {
   const text = `${doc.payee?.name ?? ""} ${doc.fields?.purpose ?? ""}`.toLowerCase();
   if (doc.type === "budget_payment" || /фсзн|имнс|налог|взнос/u.test(text)) return "cat-taxes";
   if (/аренд/u.test(text)) return "cat-rent";
   if (/связ|интернет|телефон/u.test(text)) return "cat-telecom";
   if (/бухгалтер|учёт|учет/u.test(text)) return "receipt";
   if (/зарплат|заработн/u.test(text)) return "cat-salary";
-  return null;
+  if (doc.type === "own_transfer") return "transfer";
+  return "cat-suppliers";
 }

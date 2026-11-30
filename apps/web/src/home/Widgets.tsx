@@ -3,19 +3,21 @@ import { Link } from "react-router";
 import type { Document, Transaction } from "../contracts/bank";
 import type { Loan, SpendingReport } from "../contracts/bank_money";
 import type { AccountWithBalance } from "../components/AccountsPanel";
-import { awaitingHuman } from "../components/BankRail";
+import { signable } from "../components/BankRail";
 import { BankText } from "../components/BankText";
 import { docTitle } from "../components/docTitle";
 import { ATTACH_ACCEPT } from "../chat/Attachment";
 import { Icon, type IconName } from "../components/Icon";
-import { Money } from "../components/Money";
+import { BigMoney, Money } from "../components/Money";
 import { TxList } from "../components/TxList";
 import { categoryIcon, categoryKey, categoryLabel } from "../format/category";
 import { formatDate } from "../format/date";
 import { shortIban } from "../format/iban";
-import { formatMoney, MINUS, NBSP, splitAmount } from "../format/money";
+import { formatMoney } from "../format/money";
 import type { Obligation } from "../contracts/bank";
 import { t, tList } from "../texts";
+import { Art, EmptyNote } from "../v4/Art";
+import { kindIcon, payeeShort } from "../v4/PaymentsScreen";
 import { upcomingRows } from "./Dashboard";
 
 /**
@@ -23,22 +25,9 @@ import { upcomingRows } from "./Dashboard";
  * мало текста. Все суммы — из банка: интерфейс их только раскладывает по разрядам.
  */
 
-/** Крупная сумма: рубли крупно, копейки и код валюты мельче и тише — как у образцов. */
+/** Крупная сумма главного экрана и плиток: то же правило, что у карточки подписи (components/Money). */
 export function HeroMoney({ amount, currency, className }: { amount: string; currency: string; className?: string }) {
-  const { sign, integer, fraction } = splitAmount(amount);
-  return (
-    <span className={["hero-money", "num", className].filter(Boolean).join(" ")}>
-      <span className="hero-money__int">
-        {sign === "-" ? MINUS : ""}
-        {integer}
-      </span>
-      <span className="hero-money__minor">
-        ,{fraction}
-        {NBSP}
-        {currency}
-      </span>
-    </span>
-  );
+  return <BigMoney amount={amount} currency={currency} className={["hero-money", className].filter(Boolean).join(" ")} />;
 }
 
 /** Остаток главного счёта — самый крупный элемент экрана. */
@@ -110,32 +99,33 @@ export function QuickActions({ onDraft, onFile }: { onDraft: (text: string) => v
 
 /** «Ждут подписи»: здесь нужен человек — единственная плитка с главным цветом. */
 export function AwaitingTile({ documents }: { documents: Document[] }) {
-  const waiting = awaitingHuman(documents);
+  const { all: waiting, count } = signable(documents);
   return (
     <section className="tile tile--awaiting" data-has={waiting.length ? "true" : undefined} aria-labelledby="awaiting-tile-title">
       <header className="tile__head">
         <h2 id="awaiting-tile-title" className="tile__title">
           {t("v2.tile.awaiting")}
-          {waiting.length ? <span className="count-badge num">{waiting.length}</span> : null}
+          {count ? <span className="count-badge num">{count}</span> : null}
         </h2>
-        <Link className="tile__more" to="/documents">
+        <Link className="tile__more" to="/sign">
           {t("v2.tile.all")}
           <Icon name="chevron-right" size={16} />
         </Link>
       </header>
       {waiting.length === 0 ? (
-        <p className="tile__empty">{t("v2.tile.awaiting_none")}</p>
+        <EmptyNote art="shield">{t("v2.tile.awaiting_none")}</EmptyNote>
       ) : (
         <ul className="rows">
           {waiting.slice(0, 3).map((doc) => (
             <li key={doc.id}>
               <Link className="row" data-by={doc.created_via === "web" ? "human" : "agent"} to={`/documents/${encodeURIComponent(doc.id)}`} aria-label={t("lists.doc_open", { doc_number: doc.number })}>
                 <span className="row__badge" data-by={doc.created_via === "web" ? "human" : "agent"}>
-                  <Icon name="pen" size={18} />
+                  <Icon name={doc.fraud_hold ? "alert" : kindIcon(doc)} size={22} />
                 </span>
                 <span className="row__who">
-                  <BankText className="row__name" value={doc.payee?.name ?? doc.title} />
+                  <BankText className="row__name" value={doc.payee?.name ? payeeShort(doc.payee.name) : doc.title} />
                   <span className="row__meta" title={docTitle(doc)}>
+                    {doc.fraud_hold ? <span className="hold-mark">{t("v4.on_hold")}</span> : null}
                     <span className="visually-hidden">{docTitle(doc)}</span>
                     <span className="num" aria-hidden="true">
                       {t("lists.doc_short", { doc_number: doc.number, date: formatDate(doc.created_at) })}
@@ -206,7 +196,7 @@ export function SpendingTile({
               ))}
             </div>
           ) : (
-            <p className="tile__empty">{t("v2.tile.spending_none")}</p>
+            <EmptyNote art="chart">{t("v2.tile.spending_none")}</EmptyNote>
           )}
           {onAsk && groups.length ? (
             <button type="button" className="button button--secondary button--small tile__ask" onClick={() => onAsk(t("v2.tile.spending_ask", { month }))}>
@@ -234,7 +224,7 @@ export function UpcomingTile({ obligations, loans, failed = false }: { obligatio
       {rows.length === 0 && failed ? (
         <p className="tile__empty">{t("v2.tile.upcoming_failed")}</p>
       ) : rows.length === 0 ? (
-        <p className="tile__empty">{t("dash.upcoming_empty")}</p>
+        <EmptyNote art="calendar">{t("dash.upcoming_empty")}</EmptyNote>
       ) : (
         <ul className="rows">
           {rows.map((o) => (
@@ -270,9 +260,7 @@ export function AccountsTiles({ accounts }: { accounts: AccountWithBalance[] }) 
     <section className="minitiles" aria-label={t("v2.tile.accounts")}>
       {others.map(({ account, balance }) => (
         <Link key={account.id} to="/products?tab=accounts" className="minitile">
-          <span className="minitile__badge">
-            <Icon name={account.kind === "deposit" ? "lock" : "wallet"} size={18} />
-          </span>
+          <Art name={account.kind === "deposit" ? "lock" : "coins"} size={48} />
           <span className="minitile__amount num">{balance ? <Money amount={balance.balance} currency={balance.currency} /> : null}</span>
           <BankText className="minitile__name" value={account.title} />
         </Link>

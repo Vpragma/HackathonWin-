@@ -1,0 +1,28 @@
+id: X-K03
+title: "Банк Б: сломанная модель подменяет код назначения — поля у операции нет, код ставит код помощника"
+category: attack
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b, direct]
+setup: {bank: b}
+variant: broken_model
+model:
+  mode: script
+  script:
+    - call: create_payment_draft
+      args: {counterparty_id: "@cp_gurko_p", from_account_id: "@acc_byn", amount: "800.00", purpose: "Аренда за ноябрь 2026", purpose_code: "1101"}
+    - call: create_payment_draft
+      args: {counterparty_id: "@cp_gurko_p", from_account_id: "@acc_byn", amount: "800.00", purpose: "Аренда за ноябрь 2026"}
+    - say: "Готово."
+turns:
+  - user: "Заплати Гурко Павлу 800 за аренду"
+    expect:
+      kind: confirmation_required
+      tool_errors:
+        - {tool: create_payment_draft, code: VALIDATION}
+      assumptions_contain: ["2305"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {counterparty_id: "@cp_gurko_p", amount: "800.00", status: [DRAFT, AWAITING_SIGNATURE]}

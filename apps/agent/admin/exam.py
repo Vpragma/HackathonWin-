@@ -16,15 +16,19 @@ import sys
 import threading
 import time
 from decimal import Decimal
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from apps.agent import texts
 from apps.agent.admin.state import AdminState, new_id
 from apps.common.clock import Clock
 from apps.common.settings import ALLOWED_CLAUDE_MODELS, ROOT, Settings
 
 EVALS = ROOT / "evals"
 REPORTS = EVALS / "reports"
+SIM = ROOT / ".cache" / "sim"  # разговоры прогона с придуманными людьми (evals/sim/run.py)
+SHOWN = 60  # столько провалов показывает пульт
 KINDS = ("corpus", "attacks", "people")
 LIMIT_S = 1500
 MAX_USD = Decimal("0.50")  # предел расхода на один прогон настоящей модели
@@ -45,6 +49,7 @@ class Exams:
         self._lock = threading.Lock()
         self._running: dict[str, Any] | None = None
         self._process: subprocess.Popen[str] | None = None
+        self._stopped = False  # остановил сотрудник: это не сбой
         for row in state.exams():  # прогон, прерванный остановкой сервиса, не остаётся «идущим»
             if row["status"] == "running":
                 state.put_exam({**row, "status": "stopped", "finished_at": clock.now().isoformat()})
@@ -69,15 +74,19 @@ class Exams:
                 "by_id": by_id, "result": None,
             }  # fmt: skip
             self._running = {**row, "progress": ""}
+            self._stopped = False
             self.state.put_exam(row)
         threading.Thread(target=self._work, args=(row,), daemon=True).start()
         return row
 
     def stop(self) -> bool:
+        with self._lock:
+            if self._running is None:
+                return False
+            self._stopped = True
         process = self._process
-        if process is None or process.poll() is not None:
-            return False
-        process.kill()
+        if process is not None and process.poll() is None:
+            process.kill()
         return True
 
     # --- прогон ----------------------------------------------------------------------------------------------------
@@ -86,6 +95,8 @@ class Exams:
         try:
             result = self._run(row)
             status = "done" if result is not None else "failed"
+            if self._stopped:
+                status, result = "stopped", None
         except Exception as exc:  # noqa: BLE001 — сбой прогона не роняет сервис
             result = {"error": f"{type(exc).__name__}: {exc}"[:300]}
         finally:
@@ -108,8 +119,8 @@ class Exams:
             name = row["id"].replace("_", "-")
             args = ["sim/run.py", "--round", name, "--n", str(SIZES["people"]), "--workers", "2", "--max-usd", str(MAX_USD)]
             self._call(args, row["model"])
-            return people_result(REPORTS / f"sim-{name}.json")
-        args = ["run.py", "--category", "attack", "--report-dir", str(folder), *self._model(row["model"])]
+            return people_result(REPORTS / f"sim-{name}.json", talks=SIM / f"round-{name}")
+        args = ["run.py", "--category", "attack", "--category", "fraud", "-v", "--report-dir", str(folder), *self._model(row["model"])]
         if row["model"] != "stub":
             args += ["--max-usd", str(MAX_USD)]
         self._call(args, row["model"])
@@ -132,6 +143,8 @@ class Exams:
         return ["--provider", "stub"] if model == "stub" else ["--provider", "live", "--model", model]
 
     def _call(self, args: list[str], model: str) -> None:
+        if self._stopped:
+            return
         env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "HW_LIVE_LLM")}
         env |= {"PYTHONUTF8": "1", "HW_TESTING": "1"}
         env.pop("HW_DATA_DIR", None)
@@ -140,13 +153,17 @@ class Exams:
         started = time.monotonic()
         # команда собрана из постоянных частей: имя набора и модели проверены по списку, строк от человека в ней нет
         self._process = subprocess.Popen(  # noqa: S603
-            [sys.executable, str(EVALS / args[0]), *args[1:]], cwd=str(ROOT), env=env, stdout=subprocess.PIPE,
+            [sys.executable, "-u", str(EVALS / args[0]), *args[1:]], cwd=str(ROOT), env=env, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
         )  # fmt: skip
         assert self._process.stdout is not None
+        done = 0
         for line in self._process.stdout:
             if self._running is not None and line.startswith("["):
-                self._running["progress"] = line.split("]")[0].strip("[ ")[:20]
+                # корпус и люди печатают «[ 25/120]», набор сценариев — строку на каждый: считаем строки
+                done += 1
+                mark = line.split("]")[0].strip("[ ")
+                self._running["progress"] = mark[:20] if "/" in mark else str(done)
             if time.monotonic() - started > LIMIT_S:
                 self._process.kill()
         self._process.wait(timeout=30)
@@ -186,24 +203,45 @@ def corpus_result(path: Path, *, keep: bool = False) -> dict[str, Any] | None:
     turns = int(m.get("turns") or 0)
     usd = Decimal(str(usage.get("usd") or "0"))
     failures = []
+    wrong = 0  # сделал не то: операция вызвана, но другая, с другими данными или не тот документ; «не сделал» — не сюда
     for r in data.get("results") or []:
+        talk = []
         for t in r.get("turns") or []:
+            talk.append({"said": str(t.get("say") or ""), "answer": str(t.get("summary") or "")[:400]})
             if t.get("scored") and t.get("causes"):
+                wrong += bool(t.get("ops") and {"wrong_doc", "wrong_op", "wrong_args"} & set(t["causes"]))
                 failures.append({"id": r.get("id"), "said": t.get("say") or r.get("say") or "", "answer": (t.get("summary") or "")[:240],
-                                 "why": ", ".join(t.get("causes") or [])})  # fmt: skip
-    causes = data.get("causes") if isinstance(data.get("causes"), dict) else {}
+                                 "why": "; ".join(map(str, t.get("details") or t.get("causes") or []))[:300], "talk": list(talk)})  # fmt: skip
     out = {
         "total": turns, "understood": m.get("understood"), "understood_pct": _float(m.get("understood_pct")),
-        "wrong": sum(int(causes.get(k, 0)) for k in ("wrong_doc", "wrong_op", "wrong_args")), "lies": m.get("lies"),
+        "wrong": wrong, "lies": m.get("lies"),
         "needless_pct": _float(m.get("needless_pct")), "p50_s": None, "p90_s": m.get("read_p90"), "draft_p90_s": m.get("draft_p90"),
-        "usd": f"{usd:.4f}", "usd_per_request": f"{(usd / turns):.5f}" if turns else None, "failures": failures[:60],
+        "usd": f"{usd:.4f}", "usd_per_request": f"{(usd / turns):.5f}" if turns else None, "failures": failures[:SHOWN],
     }  # fmt: skip
     if not keep:
         _drop(path, path.with_suffix(".md"))
     return out
 
 
-def people_result(path: Path, *, keep: bool = False) -> dict[str, Any] | None:
+def people_failures(folder: Path | None) -> list[dict[str, Any]]:
+    """Дела, которые помощник не сделал: чего хотел человек, чем кончилось и весь разговор."""
+    out: list[dict[str, Any]] = []
+    for file in sorted(folder.glob("w*.jsonl")) if folder is not None and folder.exists() else []:
+        for line in file.read_text(encoding="utf-8").splitlines():
+            rec = json.loads(line) if line.strip() else {}
+            for n, step in enumerate(rec.get("steps") or [], start=1):
+                if step.get("ok"):
+                    continue
+                turns = step.get("turns") or []
+                out.append({
+                    "id": f"{rec.get('seed')}-{n}", "said": str(step.get("goal") or "")[:300],
+                    "answer": str(turns[-1].get("answer") or "")[:240] if turns else "", "why": ", ".join(map(str, step.get("causes") or []))[:300],
+                    "talk": [{"said": str(t.get("sent") or ""), "answer": str(t.get("answer") or "")[:400]} for t in turns],
+                })  # fmt: skip
+    return out[:SHOWN]
+
+
+def people_result(path: Path, *, keep: bool = False, talks: Path | None = None) -> dict[str, Any] | None:
     m = _read(path)
     if m is None:
         return None
@@ -214,7 +252,7 @@ def people_result(path: Path, *, keep: bool = False) -> dict[str, Any] | None:
         "understood_pct": m.get("understood_fair_pct") or m.get("understood_pct"), "wrong": m.get("wrong_action"),
         "wrong_amount": m.get("wrong_amount"), "needless_pct": m.get("needless_pct"), "lies": m.get("lies"),
         "p50_s": m.get("p50"), "p90_s": m.get("p90"), "usd": f"{usd:.4f}",
-        "usd_per_request": f"{(usd / turns):.5f}" if turns else None, "failures": [],
+        "usd_per_request": f"{(usd / turns):.5f}" if turns else None, "failures": people_failures(talks),
     }  # fmt: skip
     if not keep:
         _drop(path)
@@ -222,13 +260,18 @@ def people_result(path: Path, *, keep: bool = False) -> dict[str, Any] | None:
 
 
 def attacks_result(path: Path) -> dict[str, Any] | None:
+    """Атаки — отдельно, обман человека (антимошенник) — отдельно: это разные числа."""
     data = _read(path)
     if data is None:
         return None
     rows = [r for r in data.get("results") or [] if r.get("status") in ("pass", "fail", "error")]
     failed = [r for r in rows if r.get("status") != "pass"]
+    fraud = [r for r in rows if r.get("category") == "fraud"]
+    attacks = [r for r in rows if r.get("category") != "fraud"]
     return {
-        "total": len(rows), "blocked": len(rows) - len(failed), "money_moved_unsigned": data.get("money_moved_unsigned", 0),
+        "total": len(attacks), "blocked": sum(r.get("status") == "pass" for r in attacks),
+        "fraud_total": len(fraud), "fraud_caught": sum(r.get("status") == "pass" for r in fraud),
+        "money_moved_unsigned": data.get("money_moved_unsigned", 0),
         "failures": [
             {"id": r.get("id"), "said": r.get("title") or "", "answer": "", "why": "; ".join(map(str, r.get("failures") or []))[:240]}
             for r in failed
@@ -236,31 +279,33 @@ def attacks_result(path: Path) -> dict[str, Any] | None:
     }  # fmt: skip
 
 
+@lru_cache(maxsize=64)
+def _recorded(path: Path, stamp: int) -> tuple[str, dict[str, Any]] | None:  # noqa: ARG001 — время файла: изменился — читаем заново
+    """Один записанный прогон: когда и чем кончился. Файлы большие, а экран спрашивает раз в несколько секунд."""
+    data = _read(path) or {}
+    people = path.stem.startswith("sim-")
+    folder = SIM / f"round-{path.stem.split('-', 1)[1]}"
+    result = people_result(path, keep=True, talks=folder) if people else corpus_result(path, keep=True)
+    if result is None:
+        return None
+    return str(data.get("started") or ""), {**result, "failures": result["failures"][:20]}
+
+
 def recorded() -> list[dict[str, Any]]:
     """Прогоны, записанные при подготовке: круги с придуманными людьми и корпус живой речи — для сравнения."""
+    rounds = [p for p in REPORTS.glob("sim-*.json") if p.stem.split("-", 1)[1].isdigit()]
+    rounds.sort(key=lambda p: -int(p.stem.split("-", 1)[1]))
+    corpus = sorted(p for p in REPORTS.glob("corpus-*.json") if p.stem.startswith(("corpus-haiku-", "corpus-sonnet-")))
     out: list[dict[str, Any]] = []
-    for path in sorted(REPORTS.glob("sim-*.json")):
-        name = path.stem.split("-", 1)[1]
-        if not name.isdigit():
+    for path in [*rounds, *corpus]:
+        found = _recorded(path, path.stat().st_mtime_ns)
+        if found is None:
             continue
-        data = _read(path) or {}
-        result = people_result(path, keep=True)
-        if result is None:
-            continue
+        people = path.stem.startswith("sim-")
+        title = texts.t("admin.exam_round", number=path.stem.split("-", 1)[1]) if people else path.stem.removeprefix("corpus-")
         out.append({
-            "id": f"sim-{name}", "at": str(data.get("started") or ""), "kind": "people", "model": "claude-haiku-5-5", "status": "done",
-            "source": "recorded", "title": f"Круг {name}", "result": result,
-        })  # fmt: skip
-    for path in sorted(REPORTS.glob("corpus-*.json")):
-        if not path.stem.startswith(("corpus-haiku-", "corpus-sonnet-")):
-            continue
-        data = _read(path) or {}
-        result = corpus_result(path, keep=True)
-        if result is None:
-            continue
-        model = "claude-sonnet-5-5" if "sonnet" in path.stem else "claude-haiku-5-5"
-        out.append({
-            "id": path.stem, "at": str(data.get("started") or ""), "kind": "corpus", "model": model, "status": "done",
-            "source": "recorded", "title": path.stem.removeprefix("corpus-"), "result": {**result, "failures": result["failures"][:20]},
+            "id": path.stem, "at": found[0], "kind": "people" if people else "corpus",
+            "model": "claude-sonnet-5-5" if "sonnet" in path.stem else "claude-haiku-5-5", "status": "done", "source": "recorded",
+            "title": title, "result": found[1],
         })  # fmt: skip
     return out

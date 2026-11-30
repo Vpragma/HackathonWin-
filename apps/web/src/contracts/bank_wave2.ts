@@ -250,6 +250,7 @@ export type Kind5 =
   | "card_order"
   | "tariff_change"
   | "overdraft"
+  | "overdraft_change"
   | "credit"
   | "invoice_reminder"
   | "operator";
@@ -257,6 +258,10 @@ export type Kind5 =
  * Язык справки: русский или английский
  */
 export type Language = ("ru" | "en") | null;
+/**
+ * Лимит — для overdraft_change; 0 — отключить
+ */
+export type NewLimit1 = string | null;
 export type OfferId2 = string | null;
 /**
  * Пакет услуг — для tariff_change
@@ -617,6 +622,7 @@ export interface RequestDetails {
   invoice_ids?: InvoiceIds;
   kind: Kind5;
   language?: Language;
+  new_limit?: NewLimit1;
   offer_id?: OfferId2;
   plan_id?: PlanId;
   product_id?: ProductId;

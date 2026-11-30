@@ -126,8 +126,10 @@ class InProcessHarness:
     # --- жизненный цикл -----------------------------------------------------------------------------
 
     def start(self, scenario: Scenario) -> None:
-        if scenario.setup.bank != "a":
-            raise HarnessUnavailable("банк Б ещё не подключён к стенду")
+        # сценарий банка Б идёт на банке Б как он есть — своего клиента, продукты и правила в другом банке не проверить
+        own_b = scenario.setup.bank == "b"
+        if own_b and self.bank_kind == "memory":
+            raise HarnessUnavailable("сценарий банка Б: банк в памяти его правил не знает")
         self.scenario = scenario
         self.clock = FixedClock(scenario.setup.clock or DEFAULT_CLOCK)
         # Свежий каталог данных на каждый прогон сценария: журнал и банк прошлого прогона не влияют на этот.
@@ -139,7 +141,7 @@ class InProcessHarness:
             base.mkdir(parents=True, exist_ok=True)
             self._tmp = tempfile.TemporaryDirectory(prefix=f"{scenario.id}-", dir=base, ignore_cleanup_errors=True)
             self.settings = evals_settings(scenario.id, Path(self._tmp.name))
-        self.backend = make_backend(self.bank_kind, self.clock, self._run, self.settings)
+        self.backend = make_backend("b_own" if own_b else self.bank_kind, self.clock, self._run, self.settings)
         self.logins = self.backend.logins
         self.user = scenario.setup.user
         if self.user not in self.logins:

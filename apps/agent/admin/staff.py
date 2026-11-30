@@ -55,6 +55,7 @@ RIGHTS: dict[str, frozenset[Role]] = {
     "exam": frozenset({Role.ANALYST, Role.SECURITY, Role.ADMIN}),
     "reports": frozenset({Role.ANALYST, Role.SECURITY, Role.ADMIN}),
     "confirm": frozenset({Role.SECURITY, Role.ADMIN}),  # второй из «четырёх глаз»
+    "guests": frozenset({Role.ANALYST, Role.ADMIN}),  # выгрузка разговоров гостей сайта
 }
 
 

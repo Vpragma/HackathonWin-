@@ -453,6 +453,12 @@
           "default": null,
           "description": "Диалог. Нет — сервис заведёт новый",
           "title": "Session Id"
+        },
+        "voice": {
+          "default": false,
+          "description": "Надиктовано: речь распознал браузер, звука здесь нет. Пометка для журнала, на ответ не влияет",
+          "title": "Voice",
+          "type": "boolean"
         }
       },
       "title": "ChatRequest",

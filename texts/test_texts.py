@@ -185,7 +185,7 @@ def test_same_thing_same_word_in_facts_and_card(fact_key, card_key):
 
 
 # --- Каталог операций: 35 из docs/03 (раздел 6; задача t3-text1) и 9 «Деньги под контролем» из docs/10 (№ 36–44) ---
-CATALOG_LAST = 48
+CATALOG_LAST = 50
 CATALOG = AGENT["catalog"]
 CATALOG_OPS = CATALOG["operations"]
 FILE_OPS = {"51", "52"}  # ведомость из файла и платёжка на бумаге (docs/20, часть 2, п. 4 и 5)
@@ -227,6 +227,8 @@ def test_catalog_draft_has_document_and_confirmation(no):
     details = {"card_action": {"action": "block"}, "assistant_rule": {"action": "create"}}.get(item["document"])
     # № 30: справка об остатке платная по тарифам банка — плата списывается, значит, код (docs/10, раздел 2.3).
     details = {"30": {"kind": "certificate_balance", "fee": "5.00"}}.get(no, details)
+    # № 50: новый лимит овердрафта — обязательство перед банком, поэтому код, хотя вид документа — заявка.
+    details = {"50": {"kind": "overdraft_change", "new_limit": "5000.00"}}.get(no, details)
     assert confirmation_for(item["document"], details) == item["confirm"], f"№ {no}: не по Р-25"
 
 

@@ -18,12 +18,16 @@ from typing import Any
 from pydantic import BaseModel
 
 from apps.agent.gateway.names import refine_matches
+from apps.agent.gateway.wire_log import OPERATION
 from apps.agent.obs.journal import TraceLog
 from apps.common.bank import DRAFT_METHODS, READ_METHODS, BankError, BankErrorCode, BankGateway
+from apps.common.bank_caps import CAPS_READ_METHODS, BankCapabilities
 from apps.common.bank_money import MONEY_READ_METHODS
 from apps.common.bank_wave2 import WAVE2_READ_METHODS
 
-ALL_READ = READ_METHODS | WAVE2_READ_METHODS | MONEY_READ_METHODS
+ALL_READ = READ_METHODS | WAVE2_READ_METHODS | MONEY_READ_METHODS | CAPS_READ_METHODS
+# Вызовы с платежом: обязательные поля банка дополняет ход (apps/agent/core/bank_caps.py), операции о них не знают
+COMPLETED = frozenset({"precheck_payment", "create_payment_draft"})
 
 
 def _plain(value: Any) -> Any:
@@ -69,6 +73,10 @@ def learn_names(labeler: Any, result: Any) -> None:
             labeler.label("unp", item.unp)
 
 
+# Названия, которые человек придумал сам («Аренда — Ковалёв»): имя внутри такого названия справочник может не знать,
+# поэтому слова с большой буквы в нём закрываются целиком. На сами данные это не влияет — только на запись в журнал.
+OWN_TITLES = frozenset({"PaymentTemplate", "PaymentSchedule", "Reminder", "AssistantRule"})
+OWN_WORDS = frozenset({"title", "purpose", "text", "note"})
 MAX_ITEMS = 12
 MAX_BRIEF = 1200
 
@@ -102,6 +110,10 @@ def _flat(model: BaseModel, depth: int = 0) -> str:
         if isinstance(value, list | dict):
             continue
         text = _scalar(value)
+        if text and name in OWN_WORDS and type(model).__name__ in OWN_TITLES:
+            from apps.agent.core.intent import hide_names
+
+            text = hide_names(f"— {text}").removeprefix("— ")
         if text not in (None, ""):
             parts.append(f"{name}={text}")
     return ", ".join(parts)
@@ -163,10 +175,12 @@ class JournaledGateway:
         self.last_event_id: str | None = None
         # общий для всех шагов запроса список вызовов: по нему ищут повторы и считают цепочку
         self.calls: list[tuple[str, dict[str, Any]]] = calls if calls is not None else []
+        self.caps: BankCapabilities | None = None  # возможности банка: ставит ход (core/bank_caps.py)
+        self.filler: Any = None  # заполняет обязательные поля платежа; у прямых вызовов его нет
 
     def for_step(self, step: str | None, parent_id: str | None) -> JournaledGateway:
         """Отдельный вид на тот же банк для одного шага: параллельные шаги не путают свои события."""
-        return JournaledGateway(
+        view = JournaledGateway(
             self._inner,
             self._log,
             read_attempts=self.read_attempts,
@@ -175,6 +189,8 @@ class JournaledGateway:
             parent_id=parent_id,
             calls=self.calls,
         )
+        view.caps, view.filler = self.caps, self.filler
+        return view
 
     async def tracked(self, name: str, *args: Any, **kwargs: Any) -> tuple[Any, str | None]:
         """Вызов и номер его события журнала — для `Fact.source_event_id`."""
@@ -212,12 +228,15 @@ class JournaledGateway:
         holder: dict[str, str | None] | None = None,
         learn: bool = True,
     ) -> Any:
+        if self.filler is not None and name in COMPLETED and args:
+            args = (await self.filler.fill(name, args[0], self), *args[1:])
         params = {f"arg{i}": _plain(a) for i, a in enumerate(args)} | {k: _plain(v) for k, v in kwargs.items()}
         self.calls.append((name, params))
         attempts = self.read_attempts if name in ALL_READ else 1
         status_attempts = 2 if name in ("get_document", "list_documents") else 1
         for attempt in range(1, attempts + 1):
             started = time.perf_counter()
+            mark = OPERATION.set(name)
             try:
                 result = await method(*args, **kwargs)
             except BankError as err:
@@ -240,6 +259,8 @@ class JournaledGateway:
                 self.last_event_id = ev.event_id
                 if holder is not None:
                     holder["event_id"] = ev.event_id
+                if self.filler is not None and name in COMPLETED and (need := self.filler.needed(err)) is not None:
+                    raise need from err  # банку не хватает поля: вопрос человеку, а не ошибка
                 if not retry:
                     # число попыток — в разбор ошибки: «Попыток связаться: 3»
                     err.details = {**err.details, "attempts": attempt}
@@ -249,6 +270,8 @@ class JournaledGateway:
                     )
                     continue
                 raise
+            finally:
+                OPERATION.reset(mark)
             ms = int((time.perf_counter() - started) * 1000)
             if name == "search_counterparties" and args:
                 # банк мог «уверенно» найти не того по одному общему слову — такие совпадения отбрасываем

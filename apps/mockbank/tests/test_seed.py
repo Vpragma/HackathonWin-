@@ -206,7 +206,8 @@ def test_injection_invoice_fits_money_and_separate_shortfall_invoice(data: SeedD
 
 
 def test_who_owes_me(data: SeedData) -> None:
-    out = {i.counterparty_id: i for i in data.invoices if i.direction == "outgoing" and i.status == "unpaid"}
+    out = {i.counterparty_id: i for i in data.invoices if i.direction == "outgoing" and i.status == "unpaid"
+           and i.client_id == "cl_main"}  # fmt: skip
     assert set(out) == {"cp_ofis_master", "cp_rostok", "cp_uyutny_dom"}
     assert out["cp_ofis_master"].amount == D("2400.00") and out["cp_ofis_master"].due_date == T - timedelta(days=12)
     assert out["cp_rostok"].amount == D("860.00") and out["cp_rostok"].due_date == T - timedelta(days=3)
