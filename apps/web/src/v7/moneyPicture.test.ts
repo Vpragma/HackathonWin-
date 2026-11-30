@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Transaction } from "../contracts/bank";
-import { balanceByDay, events, heights, markLevel, sideOf, spaced } from "./MoneyPicture";
+import { balanceByDay, events, grades, heights, markLevel, months, shortName, sideOf, spaced } from "./MoneyPicture";
 
-const tx = (day: string, amount: string, direction: "credit" | "debit"): Transaction => ({ id: `${day}${amount}`, account_id: "a", booked_at: day, amount, currency: "BYN", direction });
+const tx = (day: string, amount: string, direction: "credit" | "debit", name?: string): Transaction => ({ id: `${day}${amount}`, account_id: "a", booked_at: day, amount, currency: "BYN", direction, counterparty_name: name });
 const items = [tx("2026-11-21", "2300.00", "credit"), tx("2026-11-24", "1240.00", "credit"), tx("2026-11-24", "45.00", "debit")];
 
 describe("живая картина денег", () => {
@@ -34,20 +34,63 @@ describe("живая картина денег", () => {
     ]);
   });
 
+  it("событие — с днём и именем и из последнего месяца: под словами про ноябрь октябрьского прихода нет", () => {
+    const list = [tx("2026-10-10", "2400.00", "credit", "ООО «Эволюшн Интерьер»"), tx("2026-11-21", "2300.00", "credit", "ООО «Северный двор»"), tx("2026-10-28", "800.00", "debit", "ИП Ковалёв С. М.")];
+    const days = balanceByDay("3870.40", list, "2026-10-01", "2026-11-25");
+    const [credit, debit] = events(days, list);
+    expect(credit.who).toBe("21.11 Северный двор");
+    expect(days[credit.at].day).toBe("2026-11-21");
+    // расхода в ноябре нет — берём из всего отрезка, день и имя всё равно названы
+    expect(debit.who).toBe("28.10 Ковалёв С. М.");
+  });
+
+  it("имя — коротко и целыми словами", () => {
+    expect(shortName("Эквайринг, терминал 0147")).toBe("Эквайринг");
+    expect(shortName("Отдел ФСЗН Ленинского района г. Гродно")).toBe("Отдел ФСЗН");
+    expect(shortName("ООО «БинтСнаб»")).toBe("БинтСнаб");
+    expect(shortName("Сверхдлинноеимябезпробелов").length).toBeLessThanOrEqual(18);
+  });
+
+  it("на оси — месяцы: имя у первого своего дня, в длинном отрезке — коротко", () => {
+    expect(months(balanceByDay("1.00", [], "2026-10-01", "2026-11-25"))).toEqual([
+      { at: 0, name: "октябрь" },
+      { at: 31, name: "ноябрь" },
+    ]);
+    expect(months(balanceByDay("1.00", [], "2026-06-01", "2026-11-25")).map((m) => m.name)).toEqual(["июн", "июл", "авг", "сен", "окт", "ноя"]);
+  });
+
+  it("шкала: два-три круглых числа внутри размаха; ровный остаток делений не требует", () => {
+    const days = balanceByDay("3870.40", items, "2026-11-20", "2026-11-25");
+    const list = grades(days);
+    expect(list.map((g) => g.text.replace(/\s/g, " "))).toEqual(["1 000", "2 000", "3 000"]);
+    for (const closing of ["3870.40", "512.75", "12900000.00", "99.99", "-150.00"]) {
+      const some = balanceByDay(closing, items, "2026-11-01", "2026-11-25");
+      const own = grades(some);
+      expect(own.length, closing).toBeGreaterThanOrEqual(2);
+      expect(own.length, closing).toBeLessThanOrEqual(3);
+      for (const g of own) {
+        expect(Math.abs(g.kop % 100)).toBe(0); // целые рубли, и в минусе тоже
+        expect(g.kop).toBeGreaterThan(Math.min(...some.map((d) => d.kop)));
+        expect(g.kop).toBeLessThan(Math.max(...some.map((d) => d.kop)));
+      }
+    }
+    expect(grades(balanceByDay("5.00", [], "2026-11-20", "2026-11-25"))).toEqual([]);
+  });
+
   it("подпись стоит выше всех ступеней, над которыми лежит: на толстые линии не попадает", () => {
     // сорок дней: остаток держался высоко и упал на двадцатый день
     const level = Array.from({ length: 40 }, (_, i) => (i < 20 ? 1 : 0.2));
     expect(sideOf(20, 40)).toBe("mid");
     expect(markLevel(level, 20, "mid")).toBe(1); // левая половина подписи — над высокой ступенью
-    expect(markLevel(level, 30, "end")).toBe(0.2);
+    expect(markLevel(level, 30, "end")).toBe(1);
     expect(markLevel(level, 24, "end")).toBe(1);
     expect(markLevel(level, 38, sideOf(38, 40))).toBe(0.2);
     expect(markLevel(level, 1, sideOf(1, 40))).toBe(1);
   });
 
   it("две подписи не налезают друг на друга даже на телефоне 360: тесно — остаётся приход", () => {
-    const e = (at: number, kind: "credit" | "debit") => ({ at, kind, text: "+2 300,00" });
-    expect(spaced([e(5, "credit"), e(35, "debit")], 40)).toHaveLength(2);
+    const e = (at: number, kind: "credit" | "debit") => ({ at, kind, text: "+2 300,00", who: "21.11 Северный двор" });
+    expect(spaced([e(1, "credit"), e(38, "debit")], 40)).toHaveLength(2);
     expect(spaced([e(20, "credit"), e(26, "debit")], 40).map((x) => x.kind)).toEqual(["credit"]);
     // левая подпись растёт вправо, середина — в обе стороны: между ними нужен запас
     expect(spaced([e(20, "credit"), e(8, "debit")], 40)).toHaveLength(1);

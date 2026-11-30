@@ -137,12 +137,17 @@ export function AwaitingTile({ documents }: { documents: Document[] }) {
                   </span>
                 </span>
                 {doc.amount ? <Money amount={doc.total_debit ?? doc.amount} currency={doc.currency ?? undefined} className="row__sum" /> : null}
-                {i === 0 && !doc.fraud_hold ? <Flag /> : null}
+                {doc.fraud_hold ? null : <Flag />}
               </Link>
             </li>
           ))}
         </ul>
       )}
+      {count ? (
+        <Link className="tile__ask tile__sign" to="/sign">
+          {t("v6.home.open_sign")}
+        </Link>
+      ) : null}
     </section>
   );
 }
@@ -193,14 +198,17 @@ export function SpendingTile({
           </p>
           {groups.length ? (
             <>
-              <Ribbon
-                label={groups.map((g) => `${categoryLabel(categoryKey(g.key))}: ${g.share_percent} %`).join(", ")}
-                parts={groups.map((g) => ({ key: g.key, name: categoryLabel(categoryKey(g.key)), share: g.share_percent }))}
-              />
-              <ul className="k7">
+              {/* лента показывает доли: одна статья — сплошная полоса без смысла, её не рисуем */}
+              {groups.length > 1 ? (
+                <Ribbon
+                  label={groups.map((g) => `${categoryLabel(categoryKey(g.key))}: ${g.share_percent} %`).join(", ")}
+                  parts={groups.map((g) => ({ key: g.key, name: categoryLabel(categoryKey(g.key)), share: g.share_percent }))}
+                />
+              ) : null}
+              <ul className="k7" data-single={groups.length > 1 ? undefined : "true"}>
                 {groups.slice(0, 3).map((g, i) => (
                   <li key={g.key} className="k7__row">
-                    <span className="h7 k7__swatch" data-hatch={i} aria-hidden="true" />
+                    {groups.length > 1 ? <span className="h7 k7__swatch" data-hatch={i} aria-hidden="true" /> : null}
                     <span className="k7__name">{categoryLabel(categoryKey(g.key))}</span>
                     <span className="k7__sum amount">{formatMoney(g.amount)}</span>
                   </li>

@@ -79,7 +79,7 @@ export function HomeScreen({ sections }: { sections?: ReactNode }) {
                 seed={main.account.iban}
               />
               <PaperAmount amount={main.balance.available} currency={main.balance.currency} label={t("v2.available")} name={`${t("v2.available")}: ${formatMoney(main.balance.available, main.balance.currency)}`} />
-              {st ? <MoneyNet days={days} items={st.transactions ?? []} label={t("v7.bank.picture", { from: formatDate(since), to: formatDate(today) })} left={formatDate(since)} right={t("v7.bank.today")} /> : null}
+              {st ? <MoneyNet days={days} items={st.transactions ?? []} label={t("v7.bank.picture", { from: formatDate(since), to: formatDate(today) })} right={t("v7.bank.today")} /> : null}
               {month ? (
                 <PaperCells>
                   <PaperCell half label={t("v7.bank.came", { month: monthIn })}>

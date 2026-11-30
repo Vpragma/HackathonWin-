@@ -170,8 +170,7 @@ function Statement({ preset }: { preset: Preset | null }) {
                     days={balanceByDay(st.closing_balance, st.transactions ?? [], st.date_from, st.date_to)}
                     items={st.transactions ?? []}
                     label={t("v7.bank.picture", { from: formatDate(st.date_from), to: formatDate(st.date_to) })}
-                    left={formatDate(st.date_from)}
-                    right={formatDate(st.date_to)}
+                    right={formatDate(st.date_to).slice(0, 5)}
                   />
                 ) : null}
                 <section className="flows" data-step={Math.max(amountStep(st.turnover_debit), amountStep(st.turnover_credit))} aria-label={t("money.statement.totals_label")}>

@@ -36,10 +36,11 @@ export function Net({ seed = "", bank = currentBank() }: { seed?: string; bank?:
   const w = 620;
   const h = 80;
   const s = SIGN[bank];
-  const size = 116;
+  // знак целиком внутри шапки любой ширины: на самой широкой видно 68 из 80 по высоте
+  const size = 60;
   const k = size / s.box[3];
-  const x0 = w - s.box[2] * k - 18;
-  const y0 = -14;
+  const x0 = w - s.box[2] * k - 26;
+  const y0 = 10;
   const d = useMemo(() => {
     const f = seedOf(seed);
     const at = (x: number, y: number) => y + (3 + 2 * f) * Math.sin(x / (44 + 22 * f) + y / 26 + f * 9) + 1.5 * Math.sin(x / 19 - y / (18 + 10 * f));
@@ -57,6 +58,7 @@ export function Net({ seed = "", bank = currentBank() }: { seed?: string; bank?:
         </clipPath>
       </defs>
       <path className="p7-net__thin" d={d} />
+      <path className="p7-net__sign" fillRule="evenodd" d={s.d} transform={`translate(${x0 - s.box[0] * k} ${y0 - s.box[1] * k}) scale(${k})`} />
       <g clipPath={`url(#${id})`}>
         <path className="p7-net__thick" d={d} />
       </g>
