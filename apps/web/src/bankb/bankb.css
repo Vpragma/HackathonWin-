@@ -75,6 +75,18 @@
   gap: var(--space-4);
 }
 
+/* цифры: в строках и на карточках — обычные (табличные рвут «1 500,00»), в таблице — столбиком */
+.bb .num,
+.bb .amount {
+  font-variant-numeric: lining-nums proportional-nums;
+  font-feature-settings: "lnum" 1;
+}
+
+.bb table .num {
+  font-variant-numeric: lining-nums tabular-nums;
+  font-feature-settings: "lnum" 1, "tnum" 1;
+}
+
 .bb-head {
   display: flex;
   flex-wrap: wrap;
@@ -680,6 +692,12 @@ a.bb-order:hover .bb-order__name {
   gap: var(--space-2);
 }
 
+@container bb (min-width: 620px) {
+  .bb-new .chip {
+    padding-inline: var(--space-3);
+  }
+}
+
 .bb-order {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -839,16 +857,30 @@ a.bb-order:hover .bb-order__name {
   fill: var(--bb-copper);
 }
 
+.bb-bars {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  column-gap: var(--space-3);
+}
+
 .bb-bars > li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: var(--space-3);
   padding: var(--space-2) 0;
 }
 
-.bb-bars > li:has(.bb-bars__icon) {
-  grid-template-columns: 24px minmax(0, 1fr) 4rem 6.5rem;
+.bb-bars__name {
+  grid-column: 2;
+}
+
+.bb-bars > li:not(:has(.bb-bars__icon)) > .bb-bars__name {
+  grid-column: 1 / 4;
+}
+
+.bb-bars__sum {
+  grid-column: 4;
 }
 
 .bb-bars__icon {
@@ -975,52 +1007,32 @@ a.bb-order:hover .bb-order__name {
 
 @container bb (min-width: 620px) {
   .bb-catalog__item {
-    grid-template-columns: 6.5rem minmax(0, 1fr) 9.5rem auto;
+    grid-template-columns: 6.5rem minmax(0, 1fr) 8.5rem auto;
   }
 
-  .bb-catalog__rate {
-    grid-column: 2;
+  .bb-catalog__name,
+  .bb-catalog__fee,
+  .bb-catalog__item > .button {
     grid-row: 1 / span 2;
   }
 
-  .bb-catalog__cap,
+  .bb-catalog__rate,
+  .bb-catalog__cap {
+    grid-column: 2;
+  }
+
   .bb-catalog__fee {
     grid-column: 3;
   }
 
-  .bb-catalog__cap {
-    grid-row: 1;
-    align-self: end;
-  }
-
-  .bb-catalog__fee {
-    grid-row: 2;
-    align-self: start;
-  }
-
-  .bb-catalog__name {
-    grid-row: 1 / span 2;
-  }
-
   .bb-catalog__item > .button {
     grid-column: 4;
-    grid-row: 1 / span 2;
   }
 }
 
 @container bb (min-width: 860px) {
   .bb-catalog__item {
-    grid-template-columns: 8rem minmax(0, 1fr) 10.5rem 9.5rem auto;
-  }
-
-  .bb-catalog__name,
-  .bb-catalog__rate,
-  .bb-catalog__cap,
-  .bb-catalog__fee,
-  .bb-catalog__item > .button {
-    grid-column: auto;
-    grid-row: auto;
-    align-self: center;
+    grid-template-columns: 9rem minmax(0, 1fr) 10rem auto;
   }
 }
 

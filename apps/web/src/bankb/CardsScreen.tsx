@@ -109,7 +109,12 @@ function MyCard({ card }: { card: Card }) {
 export function rateLine(product: CardProduct): string {
   const rates = Object.entries(product.rates ?? {});
   if (!rates.length) return t("bankb.cards.rate_all", { rate: pct(product.base_rate) });
-  return rates.map(([key, rate]) => t("bankb.cards.rate", { category: categoryLabel(categoryKey(key)), rate: pct(rate) })).join(", ");
+  return rates
+    .map(([key, rate], i) => {
+      const category = categoryLabel(categoryKey(key));
+      return t("bankb.cards.rate", { category: i > 0 ? category.charAt(0).toLowerCase() + category.slice(1) : category, rate: pct(rate) });
+    })
+    .join(", ");
 }
 
 function Catalog() {

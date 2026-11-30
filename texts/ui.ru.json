@@ -1257,7 +1257,7 @@
       "status": "Состояние",
       "rate": "{category} {rate} %",
       "rate_all": "{rate} % на все покупки",
-      "cap": "до {cap} в месяц",
+      "cap": "вернёт до {cap} в месяц",
       "free": "без платы",
       "per_month": "{amount} в месяц",
       "limit": "Изменить лимит",

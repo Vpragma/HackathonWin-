@@ -3,6 +3,7 @@ import { docTitle } from "../components/docTitle";
 import { chooseBank } from "../bankChoice";
 import type { Document } from "../contracts/bank";
 import { detailRows } from "../sign/DocDetails";
+import { rateLine } from "./CardsScreen";
 import { orderName } from "./docs";
 
 const doc = (details: Record<string, unknown>, extra: Partial<Document> = {}): Document => ({
@@ -39,5 +40,14 @@ describe("документы второго банка в карточке по�
     } finally {
       chooseBank("a");
     }
+  });
+});
+
+describe("карты второго банка", () => {
+  const card = (rates: Record<string, string>) => ({ id: "c", title: "Карта «Тропинка»", monthly_fee: "3.90", free_from: null, base_rate: "1.0", rates, monthly_cap: "35.00", note: "" }) as Parameters<typeof rateLine>[0];
+
+  it("за что и сколько возвращает: категории через запятую, со строчной; без категорий — на всё", () => {
+    expect(rateLine(card({ fuel: "4.0", transport: "3.0" })).replace(/ /g, " ")).toBe("Топливо 4 %, транспорт и такси 3 %");
+    expect(rateLine(card({})).replace(/ /g, " ")).toBe("1 % на все покупки");
   });
 });
