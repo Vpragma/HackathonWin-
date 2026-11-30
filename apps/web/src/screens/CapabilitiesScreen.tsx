@@ -125,16 +125,17 @@ export function CapabilitiesScreen() {
                   <Panel key={section} id={`caps-section-${index}`} title={section} sub={t("capabilities.section_count", { count: String(rows.length) })}>
                     <ul className="caps__ops">
                       {rows.map((op) => (
-                        <li key={op.name} className="caps__op" data-off={op.enabled ? undefined : "true"}>
+                        <li key={op.name} className="caps__op" data-off={op.enabled && op.available !== false ? undefined : "true"}>
                           <span className="caps__no num">{op.catalog_no}</span>
                           <span className="caps__main">
                             <span className="caps__title">{op.title}</span>
                             <span className="caps__kind" data-risk={op.risk}>
                               {t(op.risk === "READ" ? "capabilities.kind_read" : "capabilities.kind_draft")}
                               {op.enabled ? "" : ` · ${t("capabilities.disabled")}`}
+                              {op.available === false ? ` · ${t("bankb.absent")}` : ""}
                             </span>
                           </span>
-                          {op.example ? (
+                          {op.example && op.available !== false ? (
                             <button type="button" className="chip caps__example" onClick={() => ask(op.example)} title={t("capabilities.ask_hint")}>
                               {op.example}
                             </button>

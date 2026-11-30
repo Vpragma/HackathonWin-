@@ -5,6 +5,8 @@ import type { Document } from "../contracts/bank";
 import { BankText } from "../components/BankText";
 import { Icon, type IconName } from "../components/Icon";
 import { awaitingHuman } from "../components/BankRail";
+import { sectionsOf } from "../bankb/look";
+import { useBankCaps } from "../bankb/useBankCaps";
 import { Money } from "../components/Money";
 import { useChat } from "../chat/useChat";
 import { useNarrow } from "../components/useNarrow";
@@ -110,6 +112,8 @@ export function Shell() {
     useBankOverview(refreshKey);
   const { panel, open, close } = usePanel();
   const faultCount = useFaultCount(refreshKey);
+  // разделы — этого банка: имена его, состав — по его возможностям
+  const nav = sectionsOf(NAV, useBankCaps());
   const [pendingDraft, setPendingDraft] = useState<string | null>(null);
   const onAssistant =
     location.pathname === "/" || location.pathname === "/assistant";
@@ -220,7 +224,7 @@ export function Shell() {
 
             <nav className="side__group" aria-label={t("nav.main")}>
               <ul className="side__nav">
-                {NAV.map((item) => (
+                {nav.map((item) => (
                   <li key={item.to}>
                     <NavLink to={item.to} className="side__link">
                       <Icon name={item.icon} size={20} />
@@ -521,6 +525,12 @@ function ClientMenu({
             <Icon name="shield" size={18} />
             {t("nav.capabilities")}
           </Link>
+          {onFaults ? (
+            <Link role="menuitem" className="client-menu__item" to="/two-banks" onClick={() => setOpen(false)}>
+              <Icon name="transfer" size={18} />
+              {t("twobanks.link")}
+            </Link>
+          ) : null}
           <TelegramItem />
           {onFaults ? (
             <button

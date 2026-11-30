@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { TwoBanksLink } from "../twobanks/AdminLink";
 import { History } from "./Control";
 import { at, atOr } from "./text";
 import type { Exam, ExamResult, Failure, Verify } from "./types";
@@ -493,6 +494,7 @@ export function StandSection() {
   return (
     <>
       <Notes error={action.error} note={action.note} />
+      <TwoBanksLink />
       <Panel title={at("stand.jury")}>
         {data.enabled && data.board ? (
           <>

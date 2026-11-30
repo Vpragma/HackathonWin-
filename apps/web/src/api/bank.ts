@@ -10,7 +10,9 @@ import type {
   Transaction,
 } from "../contracts/bank";
 import type { Card } from "../contracts/bank_wave2";
+import { parseCaps, parseOverdraft, type BankCapabilities, type Overdraft } from "../bankCaps";
 import { config } from "../config";
+import { ApiError } from "./errors";
 import { itemsOf, requestJson, type Page } from "./http";
 
 /** Логин готового учебного клиента: main, second и другие — список даёт банк (`loginOptions`). */
@@ -50,6 +52,10 @@ export interface BankApi {
   phoneMessages(phoneToken: string, afterId?: string): Promise<PhoneMessage[]>;
   /** Бизнес-карты клиента: маскированный номер, статус, дневной лимит. Полного номера банк не отдаёт. */
   listCards(accessToken: string): Promise<Card[]>;
+  /** Что банк умеет: продукты, комиссия, пределы, обязательные поля. Банк такого не отдаёт — null. */
+  capabilities(accessToken: string): Promise<BankCapabilities | null>;
+  /** Овердрафт к счёту; в банке его нет — null. */
+  overdraft(accessToken: string): Promise<Overdraft | null>;
 }
 
 const enc = encodeURIComponent;
@@ -72,7 +78,19 @@ export const bankPaths = {
   cancel: (id: string) => `/documents/${enc(id)}/cancel`,
   phoneMessages: (after?: string) => (after ? `/phone/messages?after=${enc(after)}` : "/phone/messages"),
   cards: "/cards",
+  capabilities: "/capabilities",
+  overdraft: "/overdraft",
 } as const;
+
+/** Чего в банке нет, того нет: 404 — не ошибка, а ответ. */
+async function orNull<T>(data: Promise<unknown>, parse: (v: unknown) => T | null): Promise<T | null> {
+  try {
+    return parse(await data);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return null;
+    throw err;
+  }
+}
 
 export function createHttpBankApi(base: string = config.bankBase): BankApi {
   return {
@@ -96,6 +114,8 @@ export function createHttpBankApi(base: string = config.bankBase): BankApi {
     phoneMessages: async (phoneToken, after) =>
       itemsOf(await requestJson<Page<PhoneMessage>>(base, bankPaths.phoneMessages(after), { token: phoneToken })),
     listCards: async (token) => itemsOf(await requestJson<Page<Card>>(base, bankPaths.cards, { token })),
+    capabilities: (token) => orNull(requestJson(base, bankPaths.capabilities, { token }), parseCaps),
+    overdraft: (token) => orNull(requestJson(base, bankPaths.overdraft, { token }), parseOverdraft),
   };
 }
 

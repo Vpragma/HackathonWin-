@@ -8,6 +8,7 @@ import type { Document } from "../contracts/bank";
 import type { SpendingReport } from "../contracts/bank_money";
 import { formatMoney } from "../format/money";
 import { greetingKey, greetName } from "../home/Dashboard";
+import { overdraftLimit } from "../bankCaps";
 import { todayIso } from "../money/num";
 import { useLoad } from "../money/useLoad";
 import { useSession } from "../session/SessionProvider";
@@ -120,7 +121,7 @@ function HomeTiles({
       )}
       {balance ? (
         <Link className="otile" to="/bank">
-          <Tile art="coins" title={t("v6.home.balance")} value={balance} label={`${t("v2.available")}: ${balance}`} />
+          <Tile art="coins" title={t(main?.balance && overdraftLimit(main.balance) ? "bankb.account.with_overdraft" : "v6.home.balance")} value={balance} label={`${t("v2.available")}: ${balance}`} />
         </Link>
       ) : null}
       <button type="button" className="otile" onClick={() => ask(t("v4.spend_ask", { month }))}>
