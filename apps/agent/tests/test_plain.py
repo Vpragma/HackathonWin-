@@ -12,11 +12,11 @@ from decimal import Decimal
 
 import pytest
 
-from apps.agent.core import plain, takeback
+from apps.agent.core import intent, plain, takeback
 from apps.agent.core.references import spoken
 from apps.agent.tests.test_bank_caps import Stand
 from apps.agent.tools.ops.counterparty import asked_for_payee
-from apps.agent.tools.ops.payment import ALL_MONEY_RE
+from apps.agent.tools.ops.payment import ALL_MONEY_RE, _amount_problem
 from apps.agent.tools.ops.transactions import category_code
 from apps.agent.tools.wave2.common import named_target
 from apps.agent.tools.wave2.forecast import ENOUGH_RE, SPEND_RE
@@ -35,6 +35,8 @@ TODAY = date(2026, 11, 30)
     ("5/0", None),
     ("срок 25.11.2026", None),
     ("сколько будет 300 долларов в рублях", None),
+    ("посчитай 15% от 300", D("45")),
+    ("15% от 300", None),
     ("BY13 ALFA 3012-3456", None),
 ])  # fmt: skip
 def test_arithmetic(text: str, value: Decimal | None) -> None:
@@ -54,7 +56,24 @@ def test_barter(text: str, hit: bool) -> None:
     assert bool(plain.BARTER_RE.search(spoken(text))) is hit
 
 
+@pytest.mark.parametrize(("text", "kind"), [
+    ("ты тупой как пробка", "insult"), ("да пошёл ты", "insult"), ("сам ты контрагент", "insult"), ("что за бред ты несёшь", "insult"),
+    ("тупой бот, отмени", None), ("глупый вопрос: какой остаток?", None), ("это что за операция", None), ("что за платёж", None),
+    ("переведи слово дом на английский", "translate"), ("переведи с английского на русский", "translate"),
+    ("переведи репетитору за английский", None), ("переведи ковалеву за перевод текста", None), ("переведи деньги на карту", None),
+    ("ты человек?", "who"), ("ты бот или человек?", "who"), ("кто ты такой", "who"), ("как вас зовут", "who"), ("кто это", None),
+    ("человек заплатил?", None),
+])  # fmt: skip
+def test_talk_about_the_helper_itself(text: str, kind: str | None) -> None:
+    low = spoken(text).strip()
+    rude = plain.INSULT_RE.search(low) and not plain.BUSINESS_RE.search(low)
+    got = "who" if plain.WHO_RE.search(low) else "translate" if plain.TRANSLATE_RE.search(low) else "insult" if rude else None
+    assert got == kind
+
+
 @pytest.mark.parametrize(("text", "account"), [
+    ("BY12 3456", "BY12 3456"),
+    ("переведи 300 на US 1234567890 за товар", "US 1234567890"),
     ("создай контрагента BE10 0015 9490 3504", "BE10 0015 9490 3504"),
     ("BE10 0015 9490 3504, 10 usd", "BE10 0015 9490 3504"),
     ("заплати на BE10001594903504 100 рублей", "BE10001594903504"),
@@ -142,6 +161,24 @@ def test_who_asked_is_not_the_payee() -> None:
     assert who("переведи ковалёву 300 и савицкому олегу 200") == {"k1", "s2"}
 
 
+@pytest.mark.parametrize(("text", "amounts"), [
+    ("заплати Ковалёву минус 200 рублей", [D("-200.0")]),
+    ("заплати ковалёву −5", [D("-5.0")]),
+    ("заплати ковалёву 1e9 рублей", []),
+    ("заплати ковалёву 300 рублей", [D("300.0")]),
+])  # fmt: skip
+def test_absurd_amounts_are_not_read_as_ordinary(text: str, amounts: list[Decimal]) -> None:
+    assert intent.user_amounts(text) == amounts
+
+
+@pytest.mark.parametrize(("raw", "amount", "why"), [
+    ("0", D("0"), "amount_not_positive"), ("-5", D("-5"), "amount_not_positive"), ("−5", None, "amount_not_positive"),
+    ("12.345", None, "amount_precision"), ("много", None, "format"),
+])  # fmt: skip
+def test_bad_amount_is_named_in_words(raw: str, amount: Decimal | None, why: str) -> None:
+    assert _amount_problem(raw, amount) == why
+
+
 # --- разговор на встроенных правилах ----------------------------------------------------------------------------------------------
 @pytest.fixture
 def stand(tmp_path) -> Iterator[Stand]:  # noqa: ANN001
@@ -154,6 +191,9 @@ def stand(tmp_path) -> Iterator[Stand]:  # noqa: ANN001
 @pytest.mark.parametrize("text", [
     "111", "90000354", "упн 56043", "сколько будет 2+2*2", "Можно ли заплатить за аренду котом?", "переведи мне миллиард лайков", "мне грустно",
     "создай контрагента BE10 0015 9490 3504", "BE10 0015 9490 3504, 10 usd, назначение - буква б повторённая 100000 раз", "создай контрагента",
+    "добавь получателя ООО Ромашка", "внеси в справочник ИП Пупкин", "BY12 3456", "переведи 300 на US 1234567890 за товар",
+    "посчитай 15% от 300", "сам ты контрагент", "ты тупой как пробка", "ты человек?",
+    "переведи слово дом на английский", "переведи душу банку", "найди по унп 993",
 ])  # fmt: skip
 def test_no_bank_data_and_no_documents(stand: Stand, bank: str, text: str) -> None:
     """Ни документа, ни операций банка, ни «не нашёл контрагента», ни пустого ответа — в обоих банках."""
@@ -163,6 +203,15 @@ def test_no_bank_data_and_no_documents(stand: Stand, bank: str, text: str) -> No
     assert reply.kind in ("answer", "clarification")
     assert reply.text.strip() and "Не нашёл контрагента" not in reply.text
     assert not reply.steps
+
+
+@pytest.mark.parametrize("text", ["заплати", "переведи", "оплати срочно"])
+def test_bare_verb_asks_whom(stand: Stand, text: str) -> None:
+    """Дело названо, кому — нет: один вопрос «кому», а не «не нашёл контрагента»."""
+    before = stand.documents("a")
+    reply = stand.say("a", text)
+    assert reply.kind == "clarification" and "Кому платим" in reply.text
+    assert stand.documents("a") == before
 
 
 @pytest.mark.parametrize("bank", ["a", "b"])
