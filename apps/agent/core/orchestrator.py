@@ -75,10 +75,12 @@ from apps.agent.privacy.labeler import FIO_RE, INVISIBLE_RE, LABEL_RE, normalize
 from apps.agent.privacy.sanitize import sanitize_bank_text
 from apps.agent.tools.context import Clarification, FactBook, OpContext, OpResult, SessionView, Shown
 from apps.agent.tools.ops.counterparty import asks_requisites, near_word, option_for
+from apps.agent.tools.payee import guard as payee_guard
 from apps.agent.tools.payee_match import refine, role_alias
 from apps.agent.tools.periods import ambiguous_phrase
 from apps.agent.tools.registry import Registry
 from apps.agent.tools.wave2 import batch_file, order_pdf
+from apps.agent.tools.wave2 import repeat as repeat_last
 from apps.common.agent_response import (
     AgentErrorCode,
     AgentResponse,
@@ -724,6 +726,7 @@ class Orchestrator:
                 self._log_user_message(run)
                 return
             await order_pdf.route(run)  # «распечатай платёжку № 58»: файл даёт код, платёж такой репликой не готовится
+            await repeat_last.route(run)  # «повтори последний платёж»: самый поздний по дате, без вопроса «кому»
             batch_file.route(run)  # «оплати по этой таблице» без файла: честно «таблицы нет», а не другой документ
             # «Мне позвонили из банка, сказали перевести 300 на безопасный счёт»: платёж готовится, «стоп» ставит код.
             # В живом проходе 30.11 модель дважды отказывалась готовить такой платёж (текст, потом лишний вопрос) —
@@ -1686,6 +1689,14 @@ class Orchestrator:
             # другой получатель: счёт на оплату прежнего получателя к нему не относится
             for key in ("invoice_id", "invoice_number"):
                 new.pop(key, None)
+            if op_name == repeat_last.NAME:
+                # образец был у прежнего получателя: у нового своё назначение, а прошлое — только если он его просил
+                op_name = "create_payment_draft"
+                new = {k: new[k] for k in ("counterparty_id", "amount", "from_account_id") if new.get(k)}
+                new.setdefault("amount", f"{doc.amount:.2f}" if doc.amount else "")
+                run.view.resolved.pop("purpose", None)
+                if "purpose" in fix:
+                    new["purpose"] = str(fix["purpose"])
         # поправку делает код: ссылка и «ожидаемый платёж» этой реплики к ней не относятся
         run.expected = None
         run.view.reference = None
@@ -3129,6 +3140,10 @@ class Orchestrator:
         doc = result.document
         if doc is None:
             return
+        # реестры — в каждом платеже, кто бы его ни подготовил: запись о получателе видна в карточке и в ответе
+        guard = await payee_guard(ctx, result, doc)
+        if guard.state == "found" and result.summary_lines:
+            result.summary_lines.insert(1, texts.t("registry.line", finding=guard.finding[:1].lower() + guard.finding[1:]))
         card = doc.type == FRAUD_CARD
         if not card and (doc.type not in FRAUD_DOC_TYPES or doc.amount is None):
             return
@@ -3155,9 +3170,7 @@ class Orchestrator:
             usual = antifraud.usual_payment(
                 [t.amount for t in moves if t.category not in ("bank_fee", "own_transfer") and t.amount is not None]
             )
-        red = next(
-            (c.text for c in result.checks if c.code == "payee_registry" and c.result == "failed" and c.text), None
-        )
+        red = guard.stop  # красная запись у нового получателя или при необычной сумме — «стоп», иначе предупреждение
         changed_codes = ("requisites_match_directory", "file_iban_changed")
         changed = any(c.result == "failed" and c.code in changed_codes for c in result.checks)
         inp = antifraud.FraudInput(
@@ -3202,7 +3215,10 @@ class Orchestrator:
             check = Check(code="fraud_risk", result="warning", source="policy",
                           text=texts.t("checks.fraud_risk.warning", signals=signals))  # fmt: skip
         else:
-            check = Check(code="fraud_risk", result="passed", source="policy", text=texts.t("checks.fraud_risk.passed"))
+            # «не нашли» — только когда реестры действительно спрошены и чисты (круг проверяющих 2, п. 2)
+            key = "passed" if guard.state == "clean" else f"passed_{guard.state}"
+            text = texts.t(f"checks.fraud_risk.{key}")
+            check = Check(code="fraud_risk", result="passed", source="policy", text=text)
         check.fact_ids = [i for s in assessment.signals for i in s.fact_ids]
         result.checks.append(check)
         run.log.emit(

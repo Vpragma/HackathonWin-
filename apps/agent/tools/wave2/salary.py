@@ -1,21 +1,30 @@
 """Операция 17: выплаты сотрудникам (DRAFT, кодом). «Как в прошлом месяце» — суммы прошлой выплаты из банка;
 итог считает код в Decimal, банк сверяет его с суммой строк."""
 
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи и тексты
+
 from __future__ import annotations
 
 import re
+from datetime import date, timedelta
+from decimal import Decimal
 
 from pydantic import Field
 
 from apps.agent import texts
+from apps.agent.core.references import spoken
+from apps.agent.tools import repeats
 from apps.agent.tools.context import OpContext, OpResult
+from apps.agent.tools.payee_match import is_latin, to_cyrillic
 from apps.agent.tools.periods import resolve_period
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
     Z,
     bank_error_result,
+    clarify,
     create_document_once,
     document_result,
+    know_overdraft,
     money,
     pick_account,
     remaining_line,
@@ -23,9 +32,9 @@ from apps.agent.tools.wave2.common import (
     wlist,
     wt,
 )
-from apps.common.agent_response import Assumption
+from apps.common.agent_response import Assumption, Check, Option
 from apps.common.bank import BankError, BankErrorCode, DocumentDraftInput
-from apps.common.money import Currency, q
+from apps.common.money import Currency, format_date, q
 from apps.common.operations import RiskClass
 
 
@@ -46,14 +55,104 @@ def month_of(ctx: OpContext, phrase: str | None) -> tuple[str, str, str]:
     return f"{year:04d}-{month:02d}", name, text
 
 
+_MONTH = r"(?:январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр|студзен|лют|сакавик|красавик|травен|чэрвен|липен|жнивен|верас|кастрычник|листапад|снежан)\w*"
+# «как в прошлом месяце», «столько же, что за октябрь» — это о суммах, а не о том, за какой месяц платят
+AS_BEFORE_RE = re.compile(r"(?<![а-я])(?:как|так\s+же|столько\s+же|што|что|як)\s+(?:и\s+)?(?:у|в|за)\s+(?:прошл|минул|мінул|предыдущ|" + _MONTH + r")\w*(?:\s+месяц\w*)?")
+SAID_MONTH_RE = re.compile(r"(?<![а-я])(?:за|в|у|на)\s+(?:этот\s+|гэты\s+|прошл\w+\s+|минул\w+\s+|текущ\w+\s+|предыдущ\w+\s+)?(?:" + _MONTH + r"(?:\s+20\d\d)?|месяц(?![а-я]))")
+
+
+def said_month(ctx: OpContext, phrase: str | None) -> str | None:
+    """Месяц, который назвал человек: «зарплату за ноябрь». Не назвал — None, что бы ни подставила модель."""
+    chosen = ctx.session.resolved.get("salary_period")
+    if chosen:
+        return str(chosen)
+    human = [m for m in [*(ctx.session.human_messages or [])[-2:], ctx.session.message or ""] if m and m.strip()]
+    if not human:
+        return phrase  # операцию вызвали напрямую, не из чата: сверять не с чем
+    for text in reversed(human):
+        found = SAID_MONTH_RE.search(AS_BEFORE_RE.sub(" ", spoken(to_cyrillic(text) if is_latin(text) else text)))
+        if found:
+            return found.group(0)
+    return None
+
+
+def _key(year: int, month: int) -> str:
+    return f"{year:04d}-{month:02d}"
+
+
+def _named(period: str) -> str:
+    return f"{wlist('months')[int(period[5:]) - 1]} {period[:4]}"
+
+
+async def _paid(ctx: OpContext, account_id: str) -> tuple[dict[str, tuple[date, Decimal]], dict[str, str]]:
+    """За какие месяцы зарплата уже ушла или подписана (месяц → день и сумма) и за какие черновик ждёт подписи."""
+    paid: dict[str, tuple[date, Decimal]] = {}
+    waiting: dict[str, str] = {}
+    try:
+        rows = await ctx.gw.list_transactions_by_category(
+            account_id, ctx.today - timedelta(days=repeats.HISTORY_DAYS), ctx.today, "salary"
+        )
+        docs = await ctx.gw.list_documents_by_type("salary", limit=50)
+    except (BankError, AttributeError):
+        return paid, waiting
+    for t in rows:
+        if (m := repeats.PERIOD_RE.search(t.purpose or "")) and t.direction == "debit":
+            key = _key(int(m.group(2)), repeats.MONTHS_NOM.index(m.group(1).lower()) + 1)
+            paid[key] = (t.booked_at.date(), t.amount)
+    for d in docs:
+        key = str((d.details or {}).get("period") or "")
+        if key and d.status in repeats.PAID:
+            paid.setdefault(key, (d.created_at.date(), d.amount or Z))
+        elif key and d.status in repeats.WAITING:
+            waiting.setdefault(key, d.number)
+    return paid, waiting
+
+
+def _ask_again(ctx: OpContext, period: str, when: date, amount: Decimal, free: str | None) -> OpResult:
+    """Зарплату за этот месяц уже выплатили: один вопрос, всё ли равно готовить."""
+    values = {"period": _named(period), "date": format_date(when), "amount": money(amount)}
+    options = []
+    if free is not None:
+        label = wt("clarify.salary_again.other_month", period=_named(free))
+        options.append(Option(id="o1", label=label, payload={"salary_period": free}))
+    options.append(Option(id="again", label=wt("clarify.salary_again.again", **values),
+                          payload={"salary_period": period, "salary_again": "yes"}))  # fmt: skip
+    ctx.facts.date(texts.label("same_payment_date"), when, step=ctx.step_id, event=ctx.gw.last_event_id)
+    ctx.facts.money(texts.label("same_payment"), amount, step=ctx.step_id, event=ctx.gw.last_event_id)
+    return clarify("other", "salary_again", options, "create_salary_payment", **values)
+
+
 async def create_salary_payment(ctx: OpContext, args: SalaryInput) -> OpResult:
     result = OpResult()
-    period, month_name, phrase = month_of(ctx, args.period)
-    result.assumptions.append(Assumption(kind="period", text=wt("assumptions_salary.period", phrase=phrase,
-                                                                 period=month_name)))  # fmt: skip
     acc = await pick_account(ctx, args.from_account_id, Currency.BYN, "create_salary_payment", result)
     if isinstance(acc, OpResult):
         return acc
+    paid, waiting = await _paid(ctx, acc.id)
+    said = said_month(ctx, args.period)
+    period, month_name, phrase = month_of(ctx, said)
+    this = _key(ctx.today.year, ctx.today.month)
+    if said is None and period in paid and this not in paid:
+        # месяц не назван, а за прошлый уже выплачено: второй раз за него не готовим, следующий по порядку — этот
+        text = wt("assumptions_salary.next", paid=month_name, date=format_date(paid[period][0]), period=_named(this))
+        period, month_name = this, _named(this)
+        result.assumptions.append(Assumption(kind="period", text=text))
+    elif not ctx.session.resolved.get("salary_period"):
+        text = wt("assumptions_salary.period", phrase=phrase, period=month_name)
+        result.assumptions.append(Assumption(kind="period", text=text))
+    if period in paid:
+        when, sum_ = paid[period]
+        if not ctx.session.resolved.get("salary_again"):
+            return _ask_again(ctx, period, when, sum_, this if this not in paid and this != period else None)
+        text = texts.t("checks.salary_month.warning", period=month_name, date=format_date(when), amount=money(sum_))
+        result.checks.append(Check(code="salary_month", result="warning", text=text, source="policy"))
+        result.summary_lines.append(text)
+        ctx.facts.date(texts.label("same_payment_date"), when, step=ctx.step_id, event=ctx.gw.last_event_id)
+        ctx.facts.money(texts.label("same_payment"), sum_, step=ctx.step_id, event=ctx.gw.last_event_id)
+    elif period in waiting:
+        text = texts.t("checks.salary_month.warning_pending", period=month_name, doc_number=waiting[period])
+        result.checks.append(Check(code="salary_month", result="warning", text=text, source="policy"))
+        result.summary_lines.append(text)
+        ctx.facts.text(texts.label("doc_number"), waiting[period], step=ctx.step_id, event=ctx.gw.last_event_id)
     employees, ev = await ctx.gw.tracked("list_employees")
     employees = [e for e in employees if e.salary > 0]
     if not employees:
@@ -65,6 +164,7 @@ async def create_salary_payment(ctx: OpContext, args: SalaryInput) -> OpResult:
         result.fact_ids.append(f.id)
         result.summary_lines.append(wt("steps.salary_line", employee=e.name, amount=money(e.salary)))
     bal, ev_bal = await ctx.gw.tracked("get_balance", acc.id)
+    await know_overdraft(ctx, acc, bal)
     if bal.available < total:
         err = BankError(
             BankErrorCode.INSUFFICIENT_FUNDS,
