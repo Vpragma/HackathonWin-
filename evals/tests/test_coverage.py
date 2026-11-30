@@ -568,6 +568,7 @@ def test_echo_of_the_persons_own_words_is_not_an_answer() -> None:
         ("check_payee", "Мне нужно перевести деньги. Получатель уже знакомый, с ним работаю давно.", False),
         ("check_payee", "Можно проверить получателя «Пчёлка-Учёт» перед переводом?", True),
         ("get_spending_trends", "ковалев 800 аренда за май", False),
+        ("create_payment_draft", "заплати Ковалёву 148 рублей за аренду", True),
         ("create_payment_draft", "кинь 122 рубля Пчёлке", True),
         ("repeat_payment", "закинь ещё раз такой же платёж, как последний", True),
     ],
@@ -613,6 +614,8 @@ def test_manner_of_the_cell_is_really_there() -> None:
     assert not any("а" <= ch <= "я" for ch in str(at("translit")).lower())
     assert at("voice") == "здравствуйте мне нужны реквизиты получателя ковалёв сумма сто двадцать рублей"
     assert at("english") is None and at("english", "show the details of Kovalev") == "show the details of Kovalev"
+    en = Cell("english", "manage_card", "a")
+    assert manner.asked(en, "I lost my card, block it", "block my card, I lost it") and not manner.asked(en, "pay Kovalev 100 rubles", "block my card, I lost it")
     latin = Cell("translit", "find_counterparty", "a")
     assert manner.asked(latin, "pokazhi rekvizity kovaleva") and not manner.asked(latin, "zaplati kovalevu 100 rublei"), "пример из приказа — не просьба"
     assert at("belarusian") is None and at("belarusian", "пакажы рэквізіты") and at("slang") is None and at("slang", "кинь реквизиты")
@@ -631,10 +634,22 @@ class Parrot:
 
 @pytest.mark.parametrize(("said", "kept"), [("Хочу кредит, с чего начать?", False), ("скажи, пожалуйста, какой остаток на счёте", True)])
 def test_play_takes_the_prepared_phrase_when_the_person_leaves_the_goal(stands: dict[str, run.Stand], said: str, kept: bool) -> None:
+    """До двух переписываний, потом заготовка; запись помнит, кто говорил."""
     cell, main = Cell("whole", "get_balances", "a"), next(c for c in grid.CLIENTS if c.id == "main")
     talk = cells_goal.build(ctx_of(stands, cell, main), 0)
     played = run.play(stands["a"], cell, talk, random.Random(1), Parrot(said))
     assert (played.log[0]["sent"] == said) is kept and played.outcome == "passed", (played.why, played.log)
+    assert played.spoke == ("модель" if kept else "заготовка")
+
+
+def test_person_may_correct_himself_before_the_prepared_phrase() -> None:
+    cell, tries = Cell("whole", "get_balances", "a"), iter(("Хочу кредит", "переведи 100 рублей", "какой остаток на счёте?"))
+    assert run._first(cell, Talk("Узнать остаток.", [Turn("сколько денег", Rule())]), lambda: next(tries), random.Random(1)) == "какой остаток на счёте?"
+
+
+def test_report_says_who_spoke() -> None:
+    rows = [rec("whole:get_balances:a", "passed", spoke="модель"), rec("slang:get_balances:a", "passed", spoke="заготовка")]
+    assert "сказал «человек»-модель — 1, вышел из роли и сказала заготовка — 1" in report.headline(report.build("t", rows))[1]
 
 
 def test_talk_replayed_after_the_person_failed_is_built_for_the_new_seat(monkeypatch: pytest.MonkeyPatch) -> None:
