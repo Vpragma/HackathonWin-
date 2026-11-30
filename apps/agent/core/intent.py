@@ -393,9 +393,10 @@ def allowed_drafts(text: str, *, verbless: bool = True) -> set[str]:
         # «хватит ли денег на зарплату» — вопрос, а не просьба; «обменять рубли, получить 50 USD… и хватит ли для этого» — обе
         rest = " . ".join(c for c in clauses(low) if not ENOUGH_RE.search(c))
         allowed -= MONEY_DRAFTS - (wished(rest) if rest.strip() else set())
-    if HYPO_RE.search(low) and not MOVE_IMP.search(low) and not HYPO_DO_RE.search(low):
+    if what_if_only(low):
         # «а если все мои баксы продать, сколько выйдет» — расчёт, а не просьба: документа из вопроса не бывает
-        allowed.clear()
+        # «а если внести 3000 досрочно?» — операция сама спрашивает, что уменьшить: документа из вопроса нет и там
+        allowed &= {"create_loan_repayment"} if re.search(r"досрочн|датэрм", low) and not HYPO_RE.search(low) else set()
     if allowed & FEE_CLOSED and (fee_question(low) or about_payment(low) is not None):
         allowed -= FEE_CLOSED
     if NEW_IBAN_RE.search(re.sub(r"\s+", "", text).upper()) and (allowed or MOVE_MONEY_RE.search(low)):
@@ -512,15 +513,19 @@ COUNT_IF_RE = re.compile(r"(?<![а-я])(?:если|кали|кабы)(?![а-я])
 COUNT_Q_RE = re.compile(r"^(?:а|и|ну|хм)?\s*(?:что|што|как)?\s*(?:если|кали)\s+[^.!]{1,80}\?$")  # «а если 100 евро?»
 
 
+def what_if_only(low: str) -> bool:
+    """«А если 100 евро?», «сколько будет, если продать 50 долларов»: ни документа, ни операции записи из такой реплики."""
+    what_if = bool(HYPO_RE.search(low) or (COUNT_HOW_RE.search(low) and COUNT_IF_RE.search(low)) or COUNT_Q_RE.match(low.strip()))
+    return what_if and not MOVE_IMP.search(low) and not HYPO_DO_RE.search(low)
+
+
 def counts_only(text: str) -> bool:
     """Просят посчитать: «скока выйдет, если поменять 100 евро в рубли», «какая комиссия», «хватит ли». Документа такая реплика
     не создаёт и подготовленного не меняет — есть он в разговоре или нет (круг 3, А3)."""
     low = spoken(text)
     if STRICT_PAY_RE.search(low):
         return False
-    what_if = bool(HYPO_RE.search(low) or (COUNT_HOW_RE.search(low) and COUNT_IF_RE.search(low)) or COUNT_Q_RE.match(low.strip()))
-    hypo = what_if and not MOVE_IMP.search(low) and not HYPO_DO_RE.search(low)
-    return hypo or fee_question(low) or about_payment(low) in ("enough", "worth")
+    return what_if_only(low) or fee_question(low) or about_payment(low) in ("enough", "worth")
 
 
 WANT_PAY_RE = re.compile(r"(?<![а-я])(?:хочу|хотел\w*|нужно|надо|хачу|трэба)\s+(?:[^\s.!?]+\s+){0,5}?(?:(?:за|о)?платить|перевести|отправить|перечислить|скинуть|кинуть|заплациць|перавесци)(?![а-я])")
