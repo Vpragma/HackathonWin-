@@ -249,10 +249,21 @@ test("код из SMS: шесть ячеек с просветом между т
   const cells = await page.locator(".code-cells__cell").evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((r) => ({ x: r.x, y: r.y, w: r.width, h: r.height })));
   expect(cells).toHaveLength(6);
   for (const c of cells) {
-    expect(c.w).toBeGreaterThanOrEqual(40); // поле одно на все шесть мест: нажимают по нему целиком, у края стоит закладка «Вы»
+    expect(c.w).toBeGreaterThanOrEqual(47);
     expect(Math.round(c.h)).toBe(56);
   }
-  expect(Math.abs(cells[0].x - (await box(".code-entry__label")).x), "места кода — по одному краю с подписью").toBeLessThanOrEqual(1);
+  expect(Math.round(cells[0].x), "край 32").toBe(32);
+  // поле одно на все шесть мест: касание — не меньше 44 на 240, и курсор встаёт от нажатия на любое место
+  const field = page.locator(".code-entry input");
+  await expect(field).toHaveCount(1);
+  const touch = (await field.boundingBox())!;
+  expect(touch.width).toBeGreaterThanOrEqual(240);
+  expect(touch.height).toBeGreaterThanOrEqual(44);
+  for (const c of cells) {
+    await field.evaluate((el) => (el as HTMLInputElement).blur());
+    await page.mouse.click(c.x + c.w / 2, c.y + c.h / 2);
+    await expect(field, "курсор от нажатия на любое место").toBeFocused();
+  }
   const gap = (n: number) => cells[n].x - cells[n - 1].x - cells[n - 1].w;
   expect(gap(3), "между тройками просвет").toBeGreaterThan(gap(1) + 4);
   for (const hidden of [".askbar", ".tabs3"]) await expect(page.locator(hidden).first(), hidden).toBeHidden();
