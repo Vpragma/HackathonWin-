@@ -58,7 +58,7 @@ export function HomeSheet({ accounts, waiting, due, today, onAsk, onDraft }: Pro
               </PaperCell>
             ) : null}
           </PaperCells>
-          <PaperPlace flag />
+          <PaperPlace flag print={printedBy(first)} />
           <PaperStripLink className="ph__go" to={signTo(first)}>
             {t("v6.home.open_sign")}
           </PaperStripLink>
@@ -84,6 +84,8 @@ export function HomeSheet({ accounts, waiting, due, today, onAsk, onDraft }: Pro
   );
 }
 
+/** Подготовил не помощник — говорим кто, печатными буквами: его рукой подписано только сделанное им. */
+const printedBy = (doc: Document) => (doc.created_via && doc.created_via !== "agent" ? t(`sign.card.prepared_by.${doc.created_via}`) : undefined);
 const signTo = (doc: Document) => `/sign?doc=${encodeURIComponent(doc.id)}`;
 const payeeOf = (doc: Document) => (doc.payee?.name ? splitLegal(doc.payee.name).short : t("v4.document"));
 const sumOf = (doc: Document) => formatMoney(doc.total_debit ?? doc.amount ?? "0", doc.currency ?? "BYN");
