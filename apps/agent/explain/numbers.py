@@ -64,6 +64,25 @@ def allowed_values(facts: list[Fact]) -> tuple[set[Decimal], set[date]]:
     return numbers, dates
 
 
+CURRENCY_AFTER_RE = re.compile(r"\s*(?:BYN|USD|EUR|руб|бел)", re.IGNORECASE)
+
+
+def exact_values(facts: list[Fact]) -> set[Decimal]:
+    """Числа фактов целиком — без кусков: из «187,42» это 187,42, а не 187 и 42. С ними сверяются деньги."""
+    out: set[Decimal] = set()
+    for f in facts:
+        for source in (f.raw, f.value):
+            stripped = ISO_DATE_RE.sub(" ", DATE_RE.sub(" ", normalize_spaces(source)))
+            whole = _dec(stripped.strip())
+            if whole is not None:
+                out.add(whole)
+            for m in NUMBER_RE.finditer(stripped):
+                n = _dec(m.group(0))
+                if n is not None:
+                    out.add(n)
+    return out
+
+
 # «01.11», «25.11» — дата без года: так её пишут человек и модель, сверяется по дню и месяцу
 SHORT_DATE_RE = re.compile(r"(?<![\d.,])(\d{1,2})\.(\d{1,2})(?![\d]|\.\d)")
 
@@ -78,6 +97,7 @@ def unverified_numbers(text: str, facts: list[Fact], extra: set[Decimal] | None 
     if not text:
         return []
     numbers, dates = allowed_values(facts)
+    exact = exact_values(facts) | (extra or set())
     numbers |= extra or set()
     body = LABEL_RE.sub(" ", normalize_spaces(text))
     bad: list[str] = []
@@ -94,7 +114,8 @@ def unverified_numbers(text: str, facts: list[Fact], extra: set[Decimal] | None 
     body = SHORT_DATE_RE.sub(short_date, body)
     for m in NUMBER_RE.finditer(body):
         n = _dec(m.group(0))
-        if n is None or n not in numbers:
+        money = m.group(2) is not None or CURRENCY_AFTER_RE.match(body, m.end()) is not None
+        if n is None or n not in (exact if money else numbers):
             bad.append(m.group(0))
     return bad
 

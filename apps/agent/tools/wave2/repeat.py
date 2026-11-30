@@ -1,15 +1,25 @@
 """Операция 13: повтор платежа и шаблоны (DRAFT). Образец — шаблон банка или последний платёж получателю
-за названный период; сумму и назначение берём из образца, не придумываем. Платёж — обычное поручение кодом."""
+за названный период; сумму и назначение берём из образца, не придумываем. Платёж — обычное поручение кодом.
+
+Назначение прошлого платежа в новый дословно не идёт: у ежемесячного — следующий период, иначе — без номера счёта, даты,
+месяца и суммы НДС (`corrections.again_purpose`); ничего не осталось — вопрос «за что?». Второй раз за тот же месяц —
+предупреждение (`tools/repeats.py`). «Повтори последний платёж» — самый поздний по дате, без вопроса «кому»."""
+
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи и тексты
 
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
-from typing import Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import Field
 
 from apps.agent import texts
-from apps.agent.core.corrections import without_vat_sum
+from apps.agent.core.corrections import again_purpose, without_vat_sum
+from apps.agent.core.references import spoken
+from apps.agent.llm.base import ToolCall
+from apps.agent.tools import repeats
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
@@ -29,9 +39,26 @@ from apps.agent.tools.wave2.common import (
 )
 from apps.agent.tools.wave2.lists import list_templates
 from apps.agent.tools.wave2.payments_common import after_balance, precheck_or_error
-from apps.common.bank import BankError, PaymentDraftInput
+from apps.common.agent_response import Assumption, Check
+from apps.common.bank import Account, BankError, PaymentDraftInput, Transaction
 from apps.common.money import Currency, format_date
 from apps.common.operations import RiskClass
+
+if TYPE_CHECKING:
+    from apps.agent.core.orchestrator import Run
+
+NAME = "repeat_payment"
+INVOICE_RE = re.compile(r"сч[её]т\w*\s*№", re.IGNORECASE)
+# не платёж контрагенту: комиссия, перевод себе, зарплата, кредит, налоги и взносы — их готовят другие операции
+NOT_PAYEE = frozenset({"bank_fee", "personal_income", "own_transfer", "salary", "loan", "tax", "fszn"})
+_SUM = r"на\s+\d[\d\s]*(?:[.,]\d{1,2})?\s*(?:byn|руб\w*|р\.?)?"
+# «повтори последний платёж», «ещё раз прошлый перевод», «паўтары апошні плацеж» — и больше в реплике ничего
+LAST_RE = re.compile(
+    r"(?:(?:пожалуйста|давай(?:те)?|ну|а|и|мне|плиз|можешь|можно|нужно|надо|хочу|теперь|тогда)[\s,]+)*"
+    r"(?:повтор\w*|продублир\w*|дублир\w*|паутар\w*|(?:сделай|отправь|проведи|подготовь)(?:те)?(?:\s+(?:еще\s+раз|снова|опять|заново))?|"
+    r"(?:еще|яшчэ)\s+раз)\s+(?:мне\s+|мой\s+|самый\s+|самы\s+)*(?:последн|крайн|прошл|предыдущ|апошн|папярэдн)\w*\s+(?:мой\s+)?"
+    r"(?:платеж|перевод|оплат|плацеж|пераказ)\w*(?:[\s,]+(?:пожалуйста|плиз|пж|еще\s+раз|снова|заново|опять|яшчэ\s+раз|" + _SUM + r"))*[\s.!]*"
+)
 
 
 class RepeatPaymentInput(OpInput):
@@ -45,6 +72,12 @@ class RepeatPaymentInput(OpInput):
     category: Literal["rent", "supplier", "salary", "tax", "fszn", "other"] | None = Field(
         default=None, description="Что повторить, если получатель не назван: rent — аренда"
     )
+    last: bool = Field(
+        default=False, description="Самый последний платёж по дате: человек сказал «последний платёж» и никого не назвал"
+    )
+    purpose: str | None = Field(
+        default=None, max_length=210, description="Другое назначение, только если человек его назвал"
+    )
     from_account_id: str | None = Field(default=None, description="Счёт списания acc_…")
     document_number: str | None = Field(
         default=None,
@@ -52,6 +85,70 @@ class RepeatPaymentInput(OpInput):
         description="Повторить документ № N (например, отклонённый): получатель, сумма и назначение — из него, "
         "счёт получателя — нынешний из справочника",
     )
+
+
+async def route(run: Run) -> None:
+    """«Повтори последний платёж» — без имени и без модели: какой платёж последний, решает дата в выписке."""
+    text = run.message
+    if run.resume_call is not None or run.code_calls or not LAST_RE.fullmatch(spoken(text).strip()):
+        return
+    from apps.agent.core import intent, payees
+
+    try:
+        if payees.mentions(text, await payees.book(run)):
+            return
+    except BankError:
+        return
+    args: dict[str, Any] = {"last": True}
+    said = [a for a in intent.user_amounts(text) if a > 0]
+    if len(said) == 1:
+        args["amount"] = f"{said[0]:.2f}"
+    run.resume_call = ToolCall(id=f"code_{run.turn}", name=NAME, arguments=args)
+    run.allowed_drafts = {NAME}
+
+
+async def _last_payment(ctx: OpContext, acc: Account, result: OpResult) -> tuple[Transaction | None, str | None]:
+    """Самый поздний платёж контрагенту. Позже него были налог или перевод себе — говорим, что их пропустили."""
+    rows, ev = await ctx.gw.tracked("list_transactions", acc.id, ctx.today - timedelta(days=repeats.HISTORY_DAYS),
+                                    ctx.today, direction="debit", limit=1000)  # fmt: skip
+    skipped = False
+    for t in sorted((t for t in rows if t.counterparty_id), key=lambda t: t.booked_at, reverse=True):
+        if t.category in NOT_PAYEE:
+            skipped = skipped or t.category != "bank_fee"
+            continue
+        cp = await ctx.gw.get_counterparty(str(t.counterparty_id))
+        if cp.kind == "budget":
+            skipped = True
+            continue
+        if skipped:
+            text = texts.t("assumptions.repeat_last", counterparty=cp.name, date=format_date(t.booked_at.date()))
+            result.assumptions.append(Assumption(kind="other", text=text))
+        return t, ev
+    return None, ev
+
+
+def _said_purpose(ctx: OpContext, args: RepeatPaymentInput, name: str) -> str:
+    """Назначение, которое назвал человек: ответом на вопрос, поправкой или в самой просьбе. Придуманное моделью — нет."""
+    chosen = str(ctx.session.resolved.get("purpose") or "").strip()
+    if chosen or not args.purpose:
+        return chosen
+    from apps.agent.tools.ops.payment import _purpose_from_human
+
+    said = ctx.labeler.unmask_text(str(args.purpose)).strip()
+    human = [m for m in (ctx.session.human_messages or [ctx.session.message or ""]) if m and m.strip()]
+    return said if not human or _purpose_from_human(said, human, name) else ""
+
+
+def again(sample: str, history: list[Transaction]) -> tuple[str, str]:
+    """Назначение нового платежа по образцу: (назначение, какое допущение назвать). Ежемесячный — следующий период."""
+    sample = sample.strip()
+    if repeats.period_of(sample) and not INVOICE_RE.search(sample):
+        shape = repeats.purpose_shape(sample)
+        same = [t for t in history if repeats.purpose_shape(t.purpose or "") == shape]
+        last = max(same, key=lambda t: t.booked_at).purpose if same else sample
+        return repeats.next_period(last.strip())[:210], "purpose_periodic"
+    text = again_purpose(sample)[:210]
+    return text, "purpose_again" if text != sample else ""
 
 
 async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
@@ -63,6 +160,15 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
     sample_purpose = ""
     sample_date: date | None = None
     cp_raw = args.counterparty_id
+    from_history = not args.document_number and not args.template_id
+    the_last = args.last and from_history and not cp_raw and not ctx.session.resolved.get("counterparty_id")
+    acc: Account | OpResult | None = None
+    if the_last:
+        acc = await pick_account(ctx, args.from_account_id, Currency.BYN, NAME, result)
+        if isinstance(acc, OpResult):
+            return acc
+        found, _ = await _last_payment(ctx, acc, result)
+        cp_raw = found.counterparty_id if found is not None else None
     if args.document_number:
         number = "".join(ch for ch in args.document_number if ch.isdigit())
         docs, _ = await ctx.gw.tracked("list_documents", limit=100)
@@ -81,10 +187,11 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
         ctx.facts.text(texts.label("payee"), tpl.title, step=step, event=ev_t)
     if not cp_raw and args.category and not ctx.session.resolved.get("counterparty_id"):
         cp_raw = await last_counterparty_in_category(ctx, args.category, args.period)
-    cp = await resolve_counterparty(ctx, cp_raw, "repeat_payment")
+    cp = await resolve_counterparty(ctx, cp_raw, NAME)
     if isinstance(cp, OpResult):
         return cp
-    acc = await pick_account(ctx, args.from_account_id, Currency.BYN, "repeat_payment", result)
+    if acc is None:
+        acc = await pick_account(ctx, args.from_account_id, Currency.BYN, NAME, result)
     if isinstance(acc, OpResult):
         return acc
     if args.document_number and sample_date is not None:
@@ -111,16 +218,24 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
         result.fact_ids.append(f_from.id)
         result.summary_lines.append(wt("steps.repeat_from", date=format_date(sample_date),
                                        amount=money(sample_amount), purpose=sample_purpose))  # fmt: skip
-    amount = amount_of(ctx, args.amount, operation="repeat_payment")
+    amount = amount_of(ctx, args.amount, operation=NAME)
     if isinstance(amount, OpResult):
         return amount
     amount = amount or sample_amount
     if amount is None:
-        return clarify_amount(ctx, cp, "repeat_payment")
-    if not sample_purpose:
-        return clarify_purpose("repeat_payment")
-    if amount != sample_amount:
+        return clarify_amount(ctx, cp, NAME)
+    data = await repeats.read(ctx, acc.id, cp.id)
+    if said := _said_purpose(ctx, args, cp.name):
+        sample_purpose = said
+    elif from_history:
+        sample_purpose, why = again(sample_purpose, data[0] if data is not None else [])
+        if why and sample_purpose:
+            text = texts.t(f"assumptions.{why}", purpose=sample_purpose)
+            result.assumptions.append(Assumption(kind="other", text=text))
+    elif amount != sample_amount:
         sample_purpose = without_vat_sum(sample_purpose) or sample_purpose  # НДС прошлой суммы к новой не подходит
+    if not sample_purpose:
+        return clarify_purpose(NAME)
     draft = PaymentDraftInput(
         from_account_id=acc.id,
         counterparty_id=cp.id,
@@ -132,8 +247,12 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
     if isinstance(checked, OpResult):
         return checked
     pre, _ = checked
+    dup, line = _duplicate(ctx, data, cp.id, amount, sample_purpose)
+    result.checks.append(dup)
+    if line:
+        result.summary_lines.insert(0, line)  # «в этом месяце платёж уже был»: сразу в ответе, а не только в карточке
     try:
-        doc = await create_payment_once(ctx, "repeat_payment", draft)
+        doc = await create_payment_once(ctx, NAME, draft)
     except BankError as err:
         return bank_error_result(err, counterparty=cp.name)
     after_balance(ctx, pre, result)
@@ -141,6 +260,15 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
                     date=format_date(sample_date) if sample_date else "—", amount=money(amount),
                     counterparty=cp.name)  # fmt: skip
     return document_result(ctx, result, doc, brief)
+
+
+def _duplicate(ctx: OpContext, data: Any, cp_id: str, amount: Any, purpose: str) -> tuple[Check, str]:
+    if data is None:
+        text = texts.t(f"checks.{repeats.CODE}.not_checked")
+        return Check(code=repeats.CODE, result="not_checked", text=text, source="policy"), ""
+    past = repeats.look(*data, cp_id=cp_id, amount=amount, today=ctx.today, purpose=purpose,
+                        days=int(ctx.settings.policy_duplicate_days))  # fmt: skip
+    return repeats.check_of(ctx, past, amount), repeats.short(past, amount)
 
 
 OPERATION = Operation(

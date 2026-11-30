@@ -87,7 +87,7 @@ test("платёж Ковалёву: маршрут, ворота подписи
   await expect(done.locator('.stop[data-path="executed"]')).toBeVisible();
   // После подписи кнопки подписи больше нет.
   await expect(page.getByRole("button", { name: "Подписать платёж" })).toHaveCount(0);
-  await phone.getByRole("button", { name: /Телефон, демо/ }).click();
+  await expect(phone).toBeHidden(); // код больше не ждут — окна SMS на экране нет
   await done.scrollIntoViewIfNeeded();
   await snap(page, info, "07-document-path");
 

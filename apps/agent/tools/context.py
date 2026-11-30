@@ -214,6 +214,8 @@ class OpContext:
     # чтение снимка счёта моделью, которая видит картинки: async (data, mime) -> VisionResult; None — модели нет
     image_reader: Any = None
     phases: Any = None  # трекер фаз от оркестратора: внутренние шаги операции видны в плане и потоке
+    # сколько в «доступно» счёта списания чужих денег (лимит овердрафта): ставит `wave2.common.know_overdraft`
+    overdraft: Decimal = Decimal("0.00")
 
     async def begin_phase(self, key: str) -> None:
         """Начать видимый шаг внутри операции (plan_steps.<key>): «Реквизиты», «Остаток и комиссия»…"""

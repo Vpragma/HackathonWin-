@@ -10,7 +10,15 @@ from apps.agent.explain.errors import explain_bank_error
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.payable import payable
 from apps.agent.tools.rules import rule_checks
-from apps.agent.tools.wave2.common import balance_text, check, money
+from apps.agent.tools.wave2.common import (
+    after_fact,
+    balance_text,
+    check,
+    enough_check,
+    know_overdraft,
+    money,
+    own_money,
+)
 from apps.common.bank import Account, BankError, BankErrorCode, Counterparty, PaymentDraftInput, Precheck
 from apps.common.money import q
 
@@ -23,6 +31,7 @@ async def precheck_or_error(ctx: OpContext, draft: PaymentDraftInput, account: A
     except BankError as err:
         return OpResult(status="error", error=explain_bank_error(err, values={"account": account.title}))
     step = ctx.step_id
+    await know_overdraft(ctx, account)
     f_avail = ctx.facts.money(texts.label("available_on", account=account.title), pre.available, step=step,
                               event=ev)  # fmt: skip
     f_total = ctx.facts.money(texts.label("total"), pre.total_debit, step=step, event=ev)
@@ -48,20 +57,19 @@ async def precheck_or_error(ctx: OpContext, draft: PaymentDraftInput, account: A
             return OpResult(status="error", error=explain_bank_error(err, values={
                 **values, "limit_name": texts.t_or(f"limit_names.{lim.kind}", lim.kind),
                 "limit": money(lim.limit) if lim.limit is not None else ""}))  # fmt: skip
-    result.checks.append(check("balance_with_fee", "passed", [f_avail.id, f_total.id], **values))
+    result.checks.append(enough_check(ctx, pre.available, pre.total_debit, [f_avail.id, f_total.id]))
     if cp.is_new:
         result.checks.append(check("new_payee", "warning"))
     # свои правила человека (операция 32) — как и в обычном платеже: предупреждение в карточке, решает человек
-    result.checks += await rule_checks(ctx, cp, draft.amount, q(pre.available - pre.total_debit))
+    result.checks += await rule_checks(ctx, cp, draft.amount, own_money(ctx, pre.available - pre.total_debit))
     result.fact_ids += [f_avail.id, f_total.id]
     return pre, ev
 
 
 def after_balance(ctx: OpContext, pre: Precheck, result: OpResult) -> Decimal:
     after = q(pre.available - pre.total_debit)
-    f = ctx.facts.money(texts.label("balance_after"), after, step=ctx.step_id, event=None, source="calc")
-    result.fact_ids.append(f.id)
-    result.summary_lines.append(
-        balance_text(after, amount=q(pre.total_debit - pre.fee), fee=pre.fee, total=pre.total_debit)
-    )
+    after_fact(ctx, result, after)
+    amount = q(pre.total_debit - pre.fee)
+    line = balance_text(after, amount=amount, fee=pre.fee, total=pre.total_debit, overdraft=ctx.overdraft)
+    result.summary_lines.append(line)
     return after

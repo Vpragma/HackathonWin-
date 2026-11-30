@@ -217,7 +217,7 @@ def test_model_asking_forever_is_stopped_after_two_questions(tmp_path: Path) -> 
         third = s.chat(session_id=first["session_id"], option_id="o1")
         assert third["kind"] == "answer", third
         assert "останавливаюсь" in third["summary"] and "Документов по этому запросу не создано" in third["summary"]
-        assert [o["payload"] for o in third["options"]] == [{"action": "restart"}]
+        assert [o["payload"] for o in third["options"]] == [{"action": "restart"}, {"action": "operator"}]
         assert "CLARIFICATION_LIMIT" in s.journal_text()
         # ответ человека дошёл до модели словами — вместе с вопросом, на который он отвечал
         said = model.requests[1].messages[-1].content or ""

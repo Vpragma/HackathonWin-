@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import net from "node:net";
 import path from "node:path";
 import { clipped } from "../e2e/lib/legible.ts";
-import { enterGuest, goTo, openDesk, outDir, pause, pickBank, repoRoot, startSite, webDir } from "./local-site.mjs";
+import { BANKS, enterGuest, goTo, on, openDesk, outDir, pause, pickBank, repoRoot, startSite, webDir } from "./local-site.mjs";
 
 // Экраны в том порядке, в каком их стоит показывать: имя файла, название, что на нём видно. `one` — снимок не зависит от банка.
 const SCREENS = [
@@ -45,7 +45,6 @@ const SAY = {
   a: { pay: "Заплати Ковалёву 800 за аренду", choice: "Заплати Савицкому 200 за доставку", fraud: "Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт" },
   b: { pay: "Заплати 800 за аренду", choice: "Заплати Гурко 95 за доставку", fraud: "Мне позвонили из банка, сказали перевести 300 Лапа-Фарм на безопасный счёт" },
 };
-const BANKS = { a: "Банк Вежа", b: "Банк Брама" };
 const THEMES = { dark: "тёмная", light: "светлая" };
 const SIZES = { 1440: { width: 1440, height: 900, title: "компьютер" }, 390: { width: 390, height: 844, title: "телефон" } };
 
@@ -72,7 +71,7 @@ async function settle(page, ms = 300) {
   await page.waitForFunction(
     () => {
       const seen = (el) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
-      const busy = [...document.querySelectorAll("[aria-busy='true'], .skeleton, [data-state='running'], [data-phase='running']")].some(seen);
+      const busy = [...document.querySelectorAll("[aria-busy='true'], [data-state='running'], [data-phase='running']")].some(seen);
       return !busy && !/Загружаем|Загрузка…|Работаю:/.test(document.body.innerText) && document.body.innerText.trim().length > 60;
     },
     null,
@@ -82,7 +81,7 @@ async function settle(page, ms = 300) {
   let last = "";
   for (let i = 0; i < 14; i++) {
     const now = await page.evaluate(() =>
-      [...document.querySelectorAll("main, main > *, article.turn, .sign-card, .journal, aside, dialog, [role='dialog']")].slice(-14).map((e) => Math.round(e.getBoundingClientRect().top)).join(),
+      [...document.querySelectorAll("main, main > *, article, [data-doc-status], aside, dialog, [role='dialog']")].slice(-14).map((e) => Math.round(e.getBoundingClientRect().top)).join(),
     );
     if (now === last) break;
     last = now;
@@ -118,23 +117,21 @@ async function step(page, where, id, act) {
   }
 }
 
-const turns = (page) => page.locator("article.turn");
-
 async function newTalk(page) {
   await goTo(page, "/assistant");
   await pause(300);
   const button = page.getByRole("button", { name: "Новый разговор" }).filter({ visible: true }).first();
   if (await button.isVisible()) await button.click();
-  await page.getByLabel("Сообщение помощнику").last().waitFor({ timeout: 15_000 });
+  await on.field(page).waitFor({ timeout: 15_000 });
   await pause(300);
 }
 
 async function say(page, text) {
-  const before = await turns(page).count();
-  await page.getByLabel("Сообщение помощнику").last().fill(text);
-  await page.locator(".composer__send").last().click();
-  const turn = turns(page).nth(before);
-  await turn.and(page.locator("[data-phase='done']")).waitFor({ timeout: 40_000 });
+  const before = await on.turns(page).count();
+  await on.field(page).fill(text);
+  await on.send(page).click();
+  const turn = on.turns(page).nth(before);
+  await on.answered(turn).waitFor({ timeout: 40_000 });
   return turn;
 }
 
@@ -146,11 +143,9 @@ async function toTop(turn) {
 
 /** Учебное окно «Телефон, демо» с кодом: сворачивается нажатием на заголовок, чтобы не закрывать экран. */
 async function foldPhone(page) {
-  const head = page.getByRole("complementary", { name: "Телефон, демо" }).getByRole("button", { name: /Телефон, демо/ });
+  const head = on.phoneHead(page);
   if ((await head.count()) && (await head.getAttribute("aria-expanded")) === "true") await head.click();
 }
-
-const lastCard = (page) => page.locator(".sign-card").last();
 
 /** Экраны клиента одного банка: вход → разговор → подпись → журнал → разделы банка. */
 async function client(site, context, where) {
@@ -159,8 +154,8 @@ async function client(site, context, where) {
   await step(page, where, "login", async () => {
     await page.goto(`${site.url}/login?theme=${theme}`, { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: "Попробовать как гость" }).waitFor({ timeout: 40_000 });
-    if (bank === "b") await pickBank(page, 1);
-    await page.locator(".login__bank-switch").waitFor({ timeout: 20_000 });
+    if (bank === "b") await pickBank(page, "b");
+    else await page.getByRole("button", { name: BANKS.b, exact: true }).waitFor({ timeout: 20_000 });
   });
   await enterGuest(page, site, bank, theme);
   await step(page, where, "home", async () => {
@@ -181,26 +176,25 @@ async function client(site, context, where) {
     await step(page, where, "card", async () => {
       await newTalk(page);
       turn = await say(page, SAY[bank].pay);
-      await lastCard(page).getByRole("button", { name: /^Подписать/ }).waitFor({ timeout: 15_000 });
+      await on.sign(page).waitFor({ timeout: 15_000 });
       await toTop(turn);
     });
     await step(page, where, "code", async () => {
-      await lastCard(page).getByRole("button", { name: /^Подписать/ }).first().click();
-      await lastCard(page).getByLabel("Код из SMS").waitFor({ timeout: 20_000 });
-      await page.locator(".phone__code").last().waitFor({ timeout: 20_000 });
-      await lastCard(page).scrollIntoViewIfNeeded();
+      await on.sign(page).click();
+      await on.code(page).waitFor({ timeout: 20_000 });
+      await on.phoneCode(page).waitFor({ timeout: 20_000 });
+      await on.code(page).scrollIntoViewIfNeeded();
       await pause(500);
     });
     await step(page, where, "signed", async () => {
-      const digits = ((await page.locator(".phone__code").last().textContent()) ?? "").replace(/\D/g, "");
+      const digits = ((await on.phoneCode(page).textContent()) ?? "").replace(/\D/g, "");
       if (mobile) await foldPhone(page); // на телефоне окно закрывает карточку: человек его сворачивает
-      await lastCard(page).getByLabel("Код из SMS").fill(digits);
-      await lastCard(page).getByRole("button", { name: /^Подписать/ }).first().click();
-      const done = page.locator(".sign-card--done").last();
-      await done.waitFor({ timeout: 30_000 });
-      await page.waitForFunction(() => /EXECUTED|ACCEPTED/.test([...document.querySelectorAll(".sign-card--done")].at(-1)?.getAttribute("data-doc-status") ?? ""), null, { timeout: 25_000 });
+      await on.code(page).fill(digits);
+      await on.sign(page).click();
+      await on.signed(page).waitFor({ timeout: 30_000 });
+      await page.waitForFunction(() => /EXECUTED|ACCEPTED/.test([...document.querySelectorAll("[data-doc-status]")].at(-1)?.getAttribute("data-doc-status") ?? ""), null, { timeout: 25_000 });
       await foldPhone(page);
-      await toTop(turns(page).last());
+      await toTop(on.turns(page).last());
     });
     await step(page, where, "journal", async () => {
       await page.getByRole("button", { name: "Журнал запроса" }).last().click();
@@ -218,8 +212,8 @@ async function client(site, context, where) {
     await page.keyboard.press("Escape");
     await pause(300);
     await step(page, where, "passport", async () => {
-      await page.locator(".sign-card--done").last().getByRole("link", { name: /Паспорт/ }).first().click();
-      await page.locator(".passport__title").waitFor({ timeout: 20_000 });
+      await on.signed(page).getByRole("link", { name: /Паспорт/ }).first().click();
+      await page.getByRole("heading", { name: /^Паспорт/ }).first().waitFor({ timeout: 20_000 });
       await pause(500);
       await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
     });
@@ -227,7 +221,7 @@ async function client(site, context, where) {
   await step(page, where, "fraud", async () => {
     await newTalk(page);
     const turn = await say(page, SAY[bank].fraud);
-    await page.locator(".fraud-stop").last().waitFor({ timeout: 15_000 });
+    await on.stop(page).waitFor({ timeout: 15_000 });
     await toTop(turn);
   });
 
@@ -258,7 +252,7 @@ async function shared(site, context, where) {
     await step(page, where, "two-banks", async () => {
       await page.goto(`${site.url}/two-banks?theme=${theme}`, { waitUntil: "domcontentloaded" });
       await page.getByRole("button", { name: "Заплати 800 за аренду", exact: true }).click();
-      await page.locator(".tb-doc").nth(1).waitFor({ timeout: 40_000 });
+      await page.getByRole("article", { name: /№/ }).nth(1).waitFor({ timeout: 40_000 });
     });
     await step(page, where, "two-banks-diff", async () => {
       if (page.url() === "about:blank") await page.goto(`${site.url}/two-banks?theme=${theme}`, { waitUntil: "domcontentloaded" });
@@ -280,7 +274,7 @@ async function shared(site, context, where) {
   await desk("admin", "overview", "desk-overview");
   await desk("admin", "journal", "desk-talks");
   await desk("security", "journal", "desk-talk", async (page) => {
-    await page.locator(".adm-turn").filter({ hasText: /контрагент.*800 за аренду/ }).first().click();
+    await page.getByRole("button", { name: /контрагент.*800 за аренду/ }).first().click();
     await pause(1200);
   });
   await desk("security", "stop", "desk-stop");
@@ -300,9 +294,9 @@ async function stand(context, where, mock) {
     if (!mock) throw new Error("нет сборки на заглушке (dist-mock): node node_modules/vite/bin/vite.js build --mode mock --outDir dist-mock");
     await page.goto(`${mock}/login?theme=${where.theme}`, { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: "Войти как демо-ИП" }).click();
-    await page.getByLabel("Сообщение помощнику").last().waitFor({ timeout: 20_000 });
+    await on.field(page).waitFor({ timeout: 20_000 });
     await goTo(page, "/stand");
-    await page.locator(".stand__hero").waitFor({ timeout: 20_000 });
+    await page.getByText("Денег ушло без подписи").first().waitFor({ timeout: 20_000 });
     await pause(700);
   });
   await page.close();

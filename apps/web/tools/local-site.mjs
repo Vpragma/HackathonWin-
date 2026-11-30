@@ -14,6 +14,23 @@ export const repoRoot = path.resolve(webDir, "../..");
 export const cacheDir = path.join(repoRoot, ".cache");
 export const outDir = process.env.FINAL_OUT ?? path.join(repoRoot, "work", "screens", "final");
 
+// Где что на экране: по ролям, именам и признакам состояния, а не по классам оформления — вид меняется, имена остаются.
+export const BANKS = { a: "Банк Вежа", b: "Банк Брама" };
+export const on = {
+  field: (page) => page.getByLabel("Сообщение помощнику").last(),
+  send: (page) => page.getByRole("button", { name: "Отправить", exact: true }).last(),
+  turns: (page) => page.locator("article[data-phase]"),
+  answered: (turn) => turn.and(turn.page().locator("[data-phase='done']")),
+  card: (page) => page.locator("[data-doc-status]").last(),
+  sign: (page) => on.card(page).getByRole("button", { name: /^Подписать/ }).first(),
+  code: (page) => on.card(page).getByLabel("Код из SMS"),
+  signed: (page) => page.locator("[data-doc-status='SIGNED'], [data-doc-status='ACCEPTED'], [data-doc-status='EXECUTED']").last(),
+  phone: (page) => page.getByRole("complementary", { name: "Телефон, демо" }),
+  phoneHead: (page) => on.phone(page).getByRole("button", { name: /Телефон, демо/ }),
+  phoneCode: (page) => on.phone(page).getByLabel(/^Код: /),
+  stop: (page) => page.getByRole("alert").filter({ hasText: "Похоже на обман" }).last(),
+};
+
 export const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 function pythonPath() {
@@ -177,16 +194,16 @@ export async function enterGuest(page, site, bank = "a", theme = "dark") {
   await page.goto(`${site.url}/login?theme=${theme}`, { waitUntil: "domcontentloaded" });
   const guest = page.getByRole("button", { name: /Попробовать как гость|Новый гость/ }).first();
   await guest.waitFor({ timeout: 40_000 });
-  if (bank === "b") await pickBank(page, 1);
+  if (bank === "b") await pickBank(page, "b");
   await guest.click();
-  await page.getByLabel("Сообщение помощнику").last().waitFor({ timeout: 40_000 });
+  await on.field(page).waitFor({ timeout: 40_000 });
 }
 
-/** Переключатель банка на экране входа: 0 — первый банк, 1 — второй. */
-export async function pickBank(page, index) {
-  const button = page.locator(".login__bank-switch button").nth(index);
+/** Переключатель банка на экране входа. */
+export async function pickBank(page, bank) {
+  const button = page.getByRole("button", { name: BANKS[bank], exact: true });
   await button.waitFor({ timeout: 20_000 });
   await button.click();
-  await page.locator(`.login__bank-switch button[aria-pressed='true']`).nth(0).waitFor();
+  await page.getByRole("button", { name: BANKS[bank], exact: true, pressed: true }).waitFor({ timeout: 10_000 });
   await pause(300);
 }

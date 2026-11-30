@@ -118,3 +118,10 @@
     text-align: right;
   }
 }
+
+/* длинное название документа: кнопки не сжимаются в столбик сбоку, а уходят ровной строкой под главную */
+@media (min-width: 600px) {
+  .sign-card .sign-card__actions > .sign-card__secondary {
+    flex: 1 1 auto;
+  }
+}

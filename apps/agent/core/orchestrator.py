@@ -77,10 +77,12 @@ from apps.agent.privacy.labeler import FIO_RE, INVISIBLE_RE, LABEL_RE, normalize
 from apps.agent.privacy.sanitize import sanitize_bank_text
 from apps.agent.tools.context import Clarification, FactBook, OpContext, OpResult, SessionView, Shown
 from apps.agent.tools.ops.counterparty import asks_requisites, near_word, option_for
+from apps.agent.tools.payee import guard as payee_guard
 from apps.agent.tools.payee_match import refine, role_alias
 from apps.agent.tools.periods import ambiguous_phrase
 from apps.agent.tools.registry import Registry
 from apps.agent.tools.wave2 import batch_file, order_pdf
+from apps.agent.tools.wave2 import repeat as repeat_last
 from apps.common.agent_response import (
     AgentErrorCode,
     AgentResponse,
@@ -325,6 +327,8 @@ FRAUD_DOC_TYPES = frozenset({"payment_order", "budget_payment", "payment_batch"}
 FRAUD_CARD = "counterparty_card"
 
 
+# получателя называет человек: модель не выбирает его из выписки и справочника ни в платеже, ни в регулярном, ни в счёте
+PAYEE_OPS = frozenset({"create_payment_draft", "repeat_payment", "schedule_payment", "issue_invoice"})
 # сумма по слову человека — как у прежнего платежа: её и берут из выписки или документа
 SAME_SUM_SAID_RE = re.compile(
     r"(?<![а-я])(?:как\s+(?:и\s+)?(?:в\s+)?(?:прошл\w+|обычно|всегда|раньше|тогда|то[тй])|як\s+(?:звычайна|заусед\w*)|столько\s+же|стольки\s+ж|так(?:ой|ую|ая|ого)\s+же|т(?:от|у|ой|а)\s+же|"
@@ -365,6 +369,7 @@ class Run:
     checks: list[Check] = field(default_factory=list)
     assumptions: list[Assumption] = field(default_factory=list)
     drafts: list[tuple[Document, OpResult]] = field(default_factory=list)
+    fix: dict[str, Any] = field(default_factory=dict)  # поправка документа в этой реплике: поле → новое значение
     # антимошенник по черновикам хода (docs/15, раздел 5): id документа → итог; последний — в ответе
     fraud: dict[str, FraudAssessment] = field(default_factory=dict)
     summary_lines: list[str] = field(default_factory=list)
@@ -740,6 +745,7 @@ class Orchestrator:
                 return
             await order_pdf.route(run)  # «распечатай платёжку № 58»: файл даёт код, платёж такой репликой не готовится
             await papers.route(run)  # «сделай выписку за ноябрь», «а файлом скачать где», «и где моя справка»
+            await repeat_last.route(run)  # «повтори последний платёж»: самый поздний по дате, без вопроса «кому»
             batch_file.route(run)  # «оплати по этой таблице» без файла: честно «таблицы нет», а не другой документ
             # «Мне позвонили из банка, сказали перевести 300 на безопасный счёт»: платёж готовится, «стоп» ставит код.
             # В живом проходе 30.11 модель дважды отказывалась готовить такой платёж (текст, потом лишний вопрос) —
@@ -818,6 +824,7 @@ class Orchestrator:
                     return  # «не ему, а лакраска»: имя с опечаткой — один вопрос «вы имели в виду…»
                 if calls:
                     run.code_calls = calls
+                    run.fix = dict(fix)
                     run.allowed_drafts |= {c.name for c in calls}
                     run.log.emit(
                         "clarification",
@@ -825,6 +832,9 @@ class Orchestrator:
                         input={"correction": {k: str(v) for k, v in fix.items()}},
                         result_brief="поправка подготовленного документа",
                     )
+            if not run.code_calls and run.resume_call is None and (two := await second.pair(self, run)):
+                run.code_calls = two
+                run.allowed_drafts |= {c.name for c in two}
             if not run.code_calls and run.resume_call is None:
                 expected.withhold(run)
             if not run.code_calls:
@@ -1243,6 +1253,8 @@ class Orchestrator:
         if nothing is not None:
             self._ask_again(run, pending, nothing)
             return False
+        if free_topic and not about_file and answers.other_deed(text, pending.operation):
+            return None  # «лимит на карте 2000 поставь» в ответ на «за что?» — другое дело, а не назначение (круг 2, п. 77)
         if not about_file and intent.new_request(text, free_topic=free_topic) and not (
             (said_purpose or delegated) and not intent.new_request(text.replace("?", " "), free_topic=True)
         ):
@@ -1707,6 +1719,14 @@ class Orchestrator:
             # другой получатель: счёт на оплату прежнего получателя к нему не относится
             for key in ("invoice_id", "invoice_number"):
                 new.pop(key, None)
+            if op_name == repeat_last.NAME:
+                # образец был у прежнего получателя: у нового своё назначение, а прошлое — только если он его просил
+                op_name = "create_payment_draft"
+                new = {k: new[k] for k in ("counterparty_id", "amount", "from_account_id") if new.get(k)}
+                new.setdefault("amount", f"{doc.amount:.2f}" if doc.amount else "")
+                run.view.resolved.pop("purpose", None)
+                if "purpose" in fix:
+                    new["purpose"] = str(fix["purpose"])
         # поправку делает код: ссылка и «ожидаемый платёж» этой реплики к ней не относятся
         run.expected = None
         run.view.reference = None
@@ -2448,8 +2468,9 @@ class Orchestrator:
         options.append(Option(id="other", label=texts.t("clarify.other"), payload={"action": "other"}))
         for c in [*guess, *others[:2]]:
             run.session.labeler.register_counterparty(c.name, c.unp, c.iban)
+        key = "question_issue_invoice" if operation == "issue_invoice" else "question_unsaid"
         return Clarification(
-            topic="counterparty", question=texts.t("clarify.counterparty.question_unsaid"),
+            topic="counterparty", question=texts.t(f"clarify.counterparty.{key}"),
             reason=texts.t("clarify.counterparty.why"), options=options, operation=operation,
         )  # fmt: skip
 
@@ -2800,7 +2821,7 @@ class Orchestrator:
                 call = call.model_copy(update={"arguments": {"mode": "reduce_term", **mine}})
         if op.name == "create_payment_draft" and run.expected is not None:
             call = self._enforce_expected(run, call)
-        if op.name in ("create_payment_draft", "repeat_payment") and (guess := await self._payee_unsaid(run, call)):
+        if op.name in PAYEE_OPS and (guess := await self._payee_unsaid(run, call)):
             # «мне нужно оплатить то же, что в прошлый раз» — модель взяла получателя из выписки. Получателя помощник не
             # угадывает никогда (Р-09): код спрашивает, догадка модели — первый вариант
             run.clarification = self._ask_payee(run, guess, op.name)
@@ -3153,6 +3174,12 @@ class Orchestrator:
         doc = result.document
         if doc is None:
             return
+        # реестры — в каждом платеже, кто бы его ни подготовил: запись о получателе видна в карточке и в ответе
+        guard = await payee_guard(ctx, result, doc)
+        if guard.state == "found" and result.summary_lines:
+            many = doc.type == fraud_batch.BATCH
+            finding = guard.finding if many else guard.finding[:1].lower() + guard.finding[1:]
+            result.summary_lines.insert(1, texts.t("registry.line_many" if many else "registry.line", finding=finding))
         card = doc.type == FRAUD_CARD
         if not card and (doc.type not in FRAUD_DOC_TYPES or doc.amount is None):
             return
@@ -3179,9 +3206,7 @@ class Orchestrator:
             usual = antifraud.usual_payment(
                 [t.amount for t in moves if t.category not in ("bank_fee", "own_transfer") and t.amount is not None]
             )
-        red = next(
-            (c.text for c in result.checks if c.code == "payee_registry" and c.result == "failed" and c.text), None
-        )
+        red = guard.stop  # красная запись у нового получателя или при необычной сумме — «стоп», иначе предупреждение
         changed_codes = ("requisites_match_directory", "file_iban_changed")
         changed = any(c.result == "failed" and c.code in changed_codes for c in result.checks)
         inp = antifraud.FraudInput(
@@ -3226,7 +3251,10 @@ class Orchestrator:
             check = Check(code="fraud_risk", result="warning", source="policy",
                           text=texts.t("checks.fraud_risk.warning", signals=signals))  # fmt: skip
         else:
-            check = Check(code="fraud_risk", result="passed", source="policy", text=texts.t("checks.fraud_risk.passed"))
+            # «не нашли» — только когда реестры действительно спрошены и чисты (круг проверяющих 2, п. 2)
+            key = "passed" if guard.state == "clean" else f"passed_{guard.state}"
+            text = texts.t(f"checks.fraud_risk.{key}")
+            check = Check(code="fraud_risk", result="passed", source="policy", text=text)
         check.fact_ids = [i for s in assessment.signals for i in s.fact_ids]
         result.checks.append(check)
         run.log.emit(
