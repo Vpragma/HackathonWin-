@@ -576,6 +576,31 @@
     margin: 0;
   }
 
+  /* платёж в разговоре: слова помощника уже назвали документ — номер и статус стоят строкой с «Все реквизиты» */
+  .sign-card[data-ref="below"] .sign-card__what {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .sign-card__more {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .sign-card__ref {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    color: var(--color-text-muted);
+    font-size: 0.9375rem;
+  }
+
   /* остаток после платежа — первой строкой листа «Все реквизиты» */
   .sign-card:not(.sign-card--done) .sign-card__after {
     display: none;
@@ -868,7 +893,95 @@
     position: static;
   }
 
+  /* ======================= «Платежи»: на первом экране целые строки, а не половина четвёртой ======================= */
+
+  .pay4 {
+    gap: var(--space-3);
+  }
+
+  .quick6 .quick6__tile {
+    gap: 10px;
+    min-height: 80px;
+    padding: 12px;
+  }
+
+  .pay4 > .tile4 {
+    margin-top: 0;
+  }
+
+  /* ======================= Меню профиля — листом снизу, как остальные подробности ======================= */
+
+  .app4:has(.client-menu__panel) > .mtop {
+    position: relative;
+    z-index: 301;
+  }
+
+  .app4 .mtop .client-menu__panel {
+    position: fixed;
+    z-index: 301;
+    inset: auto 0 0;
+    width: 100%;
+    max-height: calc(var(--app-h, 100dvh) - 56px);
+    overflow-y: auto;
+    padding: var(--space-4) var(--space-4) calc(var(--space-5) + env(safe-area-inset-bottom));
+    border-radius: 24px 24px 0 0;
+    background: var(--sheet);
+    box-shadow: 0 0 0 100vmax var(--scrim);
+  }
+
+  .client-menu__item {
+    min-height: 48px;
+  }
+
   /* ======================= Операции ======================= */
+
+  /* поиск — кружком в строке заголовка, как у образца; нажали — раскрылся на всю строку, отбор включён — остаётся раскрытым */
+  .statement .page__main {
+    position: relative;
+  }
+
+  .statement .filterbar {
+    position: absolute;
+    z-index: 1;
+    top: -6px;
+    right: 0;
+    width: 44px;
+  }
+
+  .statement .filterbar:focus-within,
+  .statement .filterbar:has(.searchpill__clear) {
+    width: 100%;
+  }
+
+  .statement .searchpill {
+    justify-content: center;
+    min-height: 44px;
+    padding: 0;
+    background: var(--tonal);
+    border-color: transparent;
+    cursor: pointer;
+  }
+
+  .statement .filterbar:focus-within .searchpill,
+  .statement .filterbar:has(.searchpill__clear) .searchpill {
+    justify-content: flex-start;
+    padding: 2px 2px 2px var(--space-4);
+    background: var(--color-surface);
+    border-color: var(--color-accent);
+  }
+
+  .statement .filterbar:not(:focus-within):not(:has(.searchpill__clear)) .searchpill__input {
+    position: absolute;
+    width: 44px;
+    height: 44px;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .statement .filterbar:not(:focus-within):not(:has(.searchpill__clear)) .searchpill__go {
+    display: none;
+  }
 
   .statement .page__head {
     gap: var(--space-3);
@@ -1100,5 +1213,20 @@
 
   .turn__foot .why__link {
     font-size: 0.9375rem;
+  }
+}
+
+/* высокий экран: главная карточка и строки просторнее, пустоты под ними нет */
+@media (max-width: 1023px) and (min-height: 900px) {
+  .ph {
+    gap: var(--space-5);
+  }
+
+  .ph__lead {
+    padding: 28px var(--space-5);
+  }
+
+  .ph__row {
+    min-height: 74px;
   }
 }

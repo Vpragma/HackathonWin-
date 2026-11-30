@@ -37,7 +37,7 @@ test("служебные экраны: «Почему так?», журнал з
 
   // «Что видела модель»: вместо имён, УНП и счетов — метки.
   await turn.getByRole("button", { name: /^Что видел/ }).click();
-  const model = page.getByRole("dialog", { name: "Что видела модель" });
+  const model = page.getByRole("dialog", { name: /^Что видел/ });
   await expect(model).toBeVisible();
   await expect(model).not.toContainText("Ковалёв");
   // В показе — сама реплика с меткой вместо имени, а не пустые заголовки.

@@ -547,6 +547,9 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
     </div>
   );
 
+  // документ без суммы (справка, напоминание) называет себя заголовком: номер вниз уходит только у платежа
+  const refBelow = narrow && Boolean(inChat) && Boolean(d.total_debit || isPayment(d));
+
   /** Что подписывает человек: поля, проверки, отпечаток. Одно и то же в карточке и в листе «Все реквизиты». */
   const prepared = (full: boolean) => (
     <>
@@ -659,10 +662,18 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
             ) : null}
           </dl>
           {compact && !full ? (
-            <button type="button" className="button button--text sign-card__all-fields" onClick={() => setAllFields(true)}>
-              {t("sign.card.all_fields")}
-              <Icon name="chevron-down" size={16} />
-            </button>
+            <div className="sign-card__more">
+              <button type="button" className="button button--text sign-card__all-fields" onClick={() => setAllFields(true)}>
+                {t("sign.card.all_fields")}
+                <Icon name="chevron-down" size={16} />
+              </button>
+              {refBelow ? (
+                <span className="sign-card__ref">
+                  <span className="num">№ {d.number}</span>
+                  <StatusBadge status={d.status} />
+                </span>
+              ) : null}
+            </div>
           ) : null}
 
           {checks.status === "loading" ? <p className="sign-card__muted">{t("sign.card.checks_loading")}</p> : null}
@@ -703,7 +714,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   );
 
   return (
-    <section className="sign-card" aria-labelledby={titleId} data-doc-status={d.status} data-in-chat={inChat ? "true" : undefined} data-compact={compact ? "true" : undefined} data-stop-first={stopFirst ? "true" : undefined}>
+    <section className="sign-card" aria-labelledby={titleId} data-doc-status={d.status} data-in-chat={inChat ? "true" : undefined} data-compact={compact ? "true" : undefined} data-stop-first={stopFirst ? "true" : undefined} data-ref={refBelow ? "below" : undefined}>
       {mismatch && !fpAck ? (
         <div className="sign-card__alert notice notice--warn" role="alert">
           <p>{t("sign.card.fingerprint_mismatch")}</p>

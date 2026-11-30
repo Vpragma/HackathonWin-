@@ -74,7 +74,8 @@ test("до первой кнопки ответа — не больше пяти
       const reply = turn.querySelector(".turn__body") ?? turn;
       const buttons = Array.from(reply.querySelectorAll<HTMLElement>(".button, .option-button, .read__all, .why__link")).filter(visible);
       const first = buttons.map((b) => b.getBoundingClientRect().top).sort((a, b) => a - b)[0] ?? Infinity;
-      const lines = new Set<number>();
+      // строка — по перекрытию по высоте: «800,00» и мелкий «BYN» на одной строке — это одна строка, а не две
+      const lines: { top: number; bottom: number }[] = [];
       const walker = document.createTreeWalker(reply, NodeFilter.SHOW_TEXT);
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
         const el = n.parentElement!;
@@ -83,7 +84,14 @@ test("до первой кнопки ответа — не больше пяти
         if (st.clipPath === "inset(50%)" || st.clip === "rect(0px, 0px, 0px, 0px)" || el.closest("dt")?.getBoundingClientRect().width === 1) continue;
         const range = document.createRange();
         range.selectNodeContents(n);
-        for (const r of range.getClientRects()) if (r.width > 4 && r.height > 8 && r.bottom <= first + 2) lines.add(Math.round((r.top + r.bottom) / 2 / 8));
+        for (const r of range.getClientRects()) {
+          if (r.width <= 4 || r.height <= 8 || r.bottom > first + 2) continue;
+          const same = lines.find((l) => Math.min(l.bottom, r.bottom) - Math.max(l.top, r.top) >= Math.min(l.bottom - l.top, r.height) / 2);
+          if (same) {
+            same.top = Math.min(same.top, r.top);
+            same.bottom = Math.max(same.bottom, r.bottom);
+          } else lines.push({ top: r.top, bottom: r.bottom });
+        }
       }
       const small = Array.from(reply.querySelectorAll<HTMLElement>(".button, .option-button, .why__link")).filter(visible).filter((b) => b.getBoundingClientRect().height < 43.5).map((b) => `${(b.textContent ?? "").trim().slice(0, 24)} ${Math.round(b.getBoundingClientRect().height)}`);
       const main = Array.from(reply.querySelectorAll<HTMLElement>(".button--sign, .button--primary")).filter(visible);
@@ -91,7 +99,7 @@ test("до первой кнопки ответа — не больше пяти
         const card = b.closest(".sign-card, .fraud-stop, .error-block") ?? reply;
         return b.getBoundingClientRect().width < card.getBoundingClientRect().width - 48;
       });
-      return { lines: lines.size, small, mains: main.length, narrow: narrow.map((b) => b.textContent) };
+      return { lines: lines.length, small, mains: main.length, narrow: narrow.map((b) => b.textContent) };
     });
     if (found.lines > 5) bad.push(`${name}: до первой кнопки ${found.lines} строк`);
     for (const b of found.small) bad.push(`${name}: кнопка «${b}» ниже 44`);
@@ -226,4 +234,21 @@ test("шаг с кодом: окно «телефон» не закрывает 
   for (const part of [".sign-card__total", ".fields__row--main dd"]) {
     expect(await page.locator(`.page4__card ${part}`).first().evaluate((el) => el.getBoundingClientRect().top), part).toBeGreaterThanOrEqual(bottom - 1);
   }
+});
+
+test("операции: поиск — кружком в строке заголовка, раскрывается нажатием и отбирает", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  await go(page, "/statement");
+  const bar = page.locator(".statement .filterbar");
+  expect((await bar.boundingBox())!.width).toBeLessThanOrEqual(48);
+  expect((await bar.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+  await bar.locator(".searchpill__input").click();
+  await page.waitForTimeout(150);
+  expect((await bar.boundingBox())!.width).toBeGreaterThanOrEqual(300);
+  await bar.locator(".searchpill__input").fill("аренда");
+  await bar.getByRole("button", { name: "Показать" }).click();
+  await expect(page.locator(".tx__row").first()).toContainText("Ковалёв");
+  // отбор включён — поле остаётся раскрытым, видно, что искали
+  await page.locator(".page__title").click({ force: true });
+  expect((await bar.boundingBox())!.width).toBeGreaterThanOrEqual(300);
 });

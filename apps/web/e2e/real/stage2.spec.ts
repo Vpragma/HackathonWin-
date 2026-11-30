@@ -98,7 +98,7 @@ test("«Почему так?», журнал запроса, «Что видел
 
   // Что видела модель — на заглушке модели обращений нет, это и написано.
   await turn.getByRole("button", { name: /^Что видел/ }).click();
-  const model = page.getByRole("dialog", { name: "Что видела модель" });
+  const model = page.getByRole("dialog", { name: /^Что видел/ });
   await expect(model).toBeVisible();
   await expect(model.locator(".model-view__call, .empty").first()).toBeVisible();
   await snap(page, info, "18-model", STAGE);

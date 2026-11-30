@@ -362,7 +362,7 @@ export function Shell() {
                 ? t("faults.title")
                 : panel.kind === "journal"
                   ? t("journal.title")
-                  : t("model_view.title")
+                  : t("v6.seen_by", { name: assistantName(face.id) })
             }
             onClose={close}
           >
