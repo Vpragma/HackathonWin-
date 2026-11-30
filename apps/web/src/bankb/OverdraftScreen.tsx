@@ -40,7 +40,7 @@ export function OverdraftScreen() {
                   </dl>
                   <OverdraftBar used={od.used} limit={od.limit} currency={od.currency} />
                 </section>
-                <section className="bb-block" aria-label={t("bankb.overdraft.terms")}>
+                <section className="bb-block p7-scope" aria-label={t("bankb.overdraft.terms")}>
                   <Facts
                     rows={[
                       [t("bankb.overdraft.limit"), formatMoney(od.limit, od.currency)],

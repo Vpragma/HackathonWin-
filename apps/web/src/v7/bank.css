@@ -1029,6 +1029,14 @@
   margin: 0;
   padding: 4px var(--p7-edge) 24px;
 }
+/* медь «Брамы» на листе — чернила листа: прежние смеси считались от цвета стола */
+.app4 .bb :is(.p7, .p7-scope) {
+  --bb-copper: var(--p7-ink);
+  --bb-ink: var(--p7-ink);
+  --bb-soft: var(--p7-tint);
+  --bb-on: var(--p7-on-ink);
+  --bb-on-soft: var(--p7-on-ink);
+}
 .app4 .bb .page4__head { display: flex; flex-wrap: wrap; align-items: center; min-height: 48px; padding: 0 8px; }
 .app4 .bb .page4__title { color: var(--p7-on); font: 600 var(--p7-22) / 1.25 var(--font-sans); letter-spacing: -0.01em; }
 .app4 .bb .bb-cols,
