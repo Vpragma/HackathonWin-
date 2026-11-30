@@ -252,3 +252,77 @@ def test_words_of_refusal_are_read_without_the_bank():
     assert not undo.refuses("не надо комиссии", fresh=True)
     assert undo.many("отмени оба") == "both" and undo.many("отмени все черновики") == "all" and undo.many("отмени все-таки платеж") == ""
     assert undo.numbers("отмени 176 и 177", ["176", "177"]) == ["176", "177"]
+
+
+# --- повтор просьбы вместо ответа и чужой вопрос посреди дела (живой круг карты c1; отчёт Б, п. 16) --------------------------------------------
+@pytest.mark.parametrize(("bank", "said", "answer"), [("a", "положи на депозит 1000 рублей", "на 3 месяца"), ("a", "внеси досрочно по кредиту 600 рублей", "сократить срок"), ("a", "заплати налог", "1")])
+def test_repeated_request_is_not_an_answer(banks, bank, said, answer):
+    """Повтор просьбы вместо ответа выбирал вариант сам: кредит, налог, валюта."""
+    g = Guest(banks, bank)
+    had = g.waiting()
+    first = g.send(said)
+    again_asked = g.send(said)
+    assert first["kind"] == again_asked["kind"] == "clarification" and g.waiting() == had
+    assert again_asked["summary"].startswith("Это я запомнил") and first["summary"] in again_asked["summary"]
+    done = g.send(answer)
+    assert len(done["pending_actions"]) == 1, (done["kind"], done["summary"])
+
+
+def test_foreign_question_does_not_lose_the_deed(guest):
+    payee, answer = ("савицкому олегу", "за доставку шкафа") if guest.name == "a" else ("гурко павлу", "за аренду кабинета")
+    asked = guest.send(f"заплати {payee}")
+    assert asked["kind"] == "clarification"
+    aside = guest.send("сколько денег на счёте?")
+    assert aside["kind"] == "answer" and "BYN" in aside["summary"] and "Вернёмся к делу" in aside["summary"], aside["summary"]
+    done = guest.send(f"150 {answer}")
+    assert [str(d.amount) for d in made(guest, done)] == ["150.00"], (done["kind"], done["summary"])
+
+
+def test_thanks_and_a_new_deed_do_not_return_to_the_old_question(guest):
+    payee = "ковалёву" if guest.name == "a" else "гурко павлу"
+    guest.send(f"заплати {payee}")
+    thanks = guest.send("спасибо")
+    assert "Вернёмся" not in thanks["summary"]
+    guest.send(f"заплати {payee}")
+    other_deed = guest.send(f"заплати {payee} 222 за аренду")
+    assert [str(d.amount) for d in made(guest, other_deed)] == ["222.00"] and "Вернёмся" not in other_deed["summary"]
+
+
+# --- «не ему»: прежнему получателю по такой реплике не платим никогда (деньги, банк Б) -------------------------------------------------------
+FIRST = {"a": "заплати ковалёву 111 за аренду", "b": "заплати гурко павлу 111 за аренду"}
+NEW_PAYEE = {"a": ("связь-онлайн", "Связь-Онлайн"), "b": ("пчёлке", "Пчёлка-Учёт")}
+
+
+@pytest.mark.parametrize(("said", "amount"), [("ой не ему, {} 45 рублей", "45.00"), ("не ему, {}", "111.00"), ("ой, {} же", "111.00"), ("не ему, а {}", "111.00"), ("не туда, {} 50", "50.00")])
+def test_rejected_payee_is_replaced_by_the_named_one(guest, said, amount):
+    words, name = NEW_PAYEE[guest.name]
+    before = guest.cancelled()
+    old = guest.pay(FIRST[guest.name])
+    done = guest.send(said.format(words))
+    (doc,) = made(guest, done)
+    assert name in doc.payee_name if hasattr(doc, "payee_name") else name in done["summary"], done["summary"]
+    assert str(doc.amount) == amount and guest.cancelled() - before == {old}
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("said", ["ой не ему, рогам и копытам 45 рублей", "ой, не ему", "не ему, а васе 45", "не туда, а дяде пете 60 рублей"])
+def test_unknown_new_payee_is_asked_and_the_old_one_is_never_paid(guest, said):
+    old = guest.pay(FIRST[guest.name])
+    had = guest.waiting()
+    done = guest.send(said)
+    assert not done["pending_actions"] and guest.waiting() == had, (done["kind"], done["summary"])
+    assert done["kind"] == "clarification" and "Кому платим?" in done["summary"]
+    moved = guest.send(NEW_PAYEE[guest.name][0])
+    (doc,) = made(guest, moved)
+    assert NEW_PAYEE[guest.name][1] in moved["summary"] and old in guest.cancelled()
+    assert str(doc.amount) == ("45.00" if "45" in said else "60.00" if "60" in said else "111.00")
+
+
+def test_twin_names_are_asked_about(banks):
+    """«БинтСнаб» и «БинтСнабТрейд»: похожие названия — вопрос, прежний получатель не берётся."""
+    g = Guest(banks, "b")
+    g.pay(FIRST["b"])
+    done = g.send("ой не ему, а бинтснабу 45")
+    assert done["kind"] == "clarification" and not done["pending_actions"], (done["kind"], done["summary"])
+    chosen = g.press("o1")
+    assert "БинтСнаб" in chosen["summary"] and [str(d.amount) for d in made(g, chosen)] == ["45.00"]

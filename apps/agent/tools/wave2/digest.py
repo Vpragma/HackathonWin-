@@ -49,8 +49,8 @@ async def daily_digest(ctx: OpContext, args: DailyDigestInput) -> OpResult:  # n
             wlabel("digest_available"), balance.available, balance.currency, step=step, event=ev_bal
         )
         result.fact_ids += [f_in.id, f_out.id, f_bal.id]
-        table += [f_in.id, f_out.id]
         if rows:
+            table += [f_in.id, f_out.id]  # движений нет — таблицы из нулей тоже нет
             lines.append(texts.t("digest.income", amount=money(income, acc.currency)))
             lines.append(texts.t("digest.expense", amount=money(expense, acc.currency)))
         lines.append(texts.t("digest.balance", amount=money(balance.available, balance.currency)))
@@ -59,8 +59,8 @@ async def daily_digest(ctx: OpContext, args: DailyDigestInput) -> OpResult:  # n
     waiting = [d for d in docs if d.status in (DocStatus.DRAFT, DocStatus.AWAITING_SIGNATURE)]
     f_wait = ctx.facts.count(wlabel("digest_awaiting"), len(waiting), step=step, event=ev_docs)
     result.fact_ids.append(f_wait.id)
-    table.append(f_wait.id)
     if waiting:
+        table.append(f_wait.id)
         lines.append(texts.t("digest.awaiting_signature", count=len(waiting)))
 
     horizon = today + timedelta(days=OBLIGATION_HORIZON_DAYS)
