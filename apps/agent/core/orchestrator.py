@@ -1549,7 +1549,9 @@ class Orchestrator:
         if distance < 1 or distance > 5:
             return None
         op_name = session.last_draft_call[2]
-        message = run.raw_message or run.message
+        message = corrections.without_questions(run.raw_message or run.message)
+        if not message:
+            return None  # вопрос документа не меняет: «а что за счета на 16 тысяч?» — не «исправь на 16 000»
         if order_pdf.asked(message) is not None:
             return None  # «распечатай её» после карточки — просьба о бумаге, а не правка документа
         total = run.session.last_total
@@ -1563,7 +1565,8 @@ class Orchestrator:
         if other and not strong:
             return None
         # «добавь ещё 50», «на 20 меньше», «вдвое больше» — новая сумма считается от прежней
-        relative = references.relative_amount(run.message, current, intent.user_amounts(run.message))
+        asked = corrections.without_questions(run.message)
+        relative = references.relative_amount(asked, current, intent.user_amounts(asked))
         if relative is not None and relative > 0:
             return {"amount": relative}
         if op_name == "create_fx_order" and (side := corrections.side_fix(message, session.last_draft_call[3].get("side", "buy"))):
@@ -1571,7 +1574,7 @@ class Orchestrator:
         fields = found.fields() if found is not None else {}
         if fields.get("recipient") and not fields.get("amount") and not fields.get("purpose") and distance > 2:
             return None
-        fields = fields or intent.draft_correction(run.message) or {}
+        fields = fields or intent.draft_correction(asked) or {}
         if not fields and distance == 1 and (what := corrections.short_purpose(message)):
             return {"purpose": expected.purpose_text(what)[:210]}
         return fields or None
