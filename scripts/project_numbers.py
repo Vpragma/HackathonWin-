@@ -498,7 +498,7 @@ def speed(rounds: list[tuple[int, dict[str, Any]]], found: tuple[Path, dict[str,
     if rounds and rounds[-1][1].get("p50"):
         no, data = rounds[-1]
         rows.append(
-            Num("speed_sim", "Время ответа в тренировке (настоящая модель, шесть разговоров сразу)",
+            Num("speed_sim", "Время ответа в тренировке, настоящая модель",
                 f"обычно {ru(data['p50'])} с, девять из десяти — не дольше {ru(data['p90'])} с",
                 f"`evals/reports/sim-{no}.json`, поля p50 и p90", (data["p50"], data["p90"]))
         )  # fmt: skip
@@ -686,7 +686,7 @@ def page(sections: list[Section], at: str | None = None, head: str = "") -> str:
     ]
     rows = {r.key: r for s in sections for r in s.rows if r.value != NO_DATA}
     lines += ["## Главное", "", "Те же числа, что в таблицах ниже; там же — откуда каждое.", ""]
-    lines += [f"- {rows[key].title}: {cell(rows[key].value)}" for key in HEAD_KEYS if key in rows]
+    lines += [f"- {rows[key].title} — {cell(rows[key].value)}" for key in HEAD_KEYS if key in rows]
     lines.append("")
     for section in sections:
         lines += [f"## {section.title}", "", "| Что | Число | Откуда |", "|---|---|---|"]
