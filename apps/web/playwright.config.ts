@@ -23,6 +23,9 @@ const mockWebPort = base + 8;
 
 // Служебный ключ банка (Р-37): свой на каждый прогон; уходит только банку и тестам, нигде не печатается.
 process.env.HW_BANK_SERVICE_KEY ||= randomBytes(24).toString("base64url");
+// Пароли сотрудников сайта из e2e/site — случайные на прогон: их знают только сайт и исполнители этого прогона.
+process.env.E2E_SITE_OPERATOR ||= randomBytes(12).toString("hex");
+process.env.E2E_SITE_ADMIN ||= randomBytes(12).toString("hex");
 process.env.E2E_BANK_URL = bankUrl;
 process.env.E2E_BANK_B_URL = bankBUrl;
 
@@ -50,6 +53,10 @@ const services: Record<string, string> = {
   HW_WEB_URL: `http://127.0.0.1:${realWebPort}`,
   HW_BANK_SERVICE_KEY: process.env.HW_BANK_SERVICE_KEY,
 };
+
+// Сайт одним процессом (e2e/site) поднимает сервер сам: просят только его — остальные сервисы и сборки не нужны.
+const asked = process.argv.flatMap((arg, i) => (arg === "--project" ? [process.argv[i + 1] ?? ""] : arg.startsWith("--project=") ? [arg.slice(10)] : []));
+const onlySite = asked.length > 0 && asked.every((name) => name.startsWith("site-"));
 
 const uvicorn = (module: string, port: number) => `"${python}" -m uvicorn ${module} --host 127.0.0.1 --port ${port} --no-access-log`;
 
@@ -90,8 +97,11 @@ export default defineConfig({
     { name: "real-desktop", testDir: "e2e/real", use: { ...devices["Desktop Edge"], ...desktop, channel, baseURL: `http://127.0.0.1:${realWebPort}` } },
     { name: "real-mobile", testDir: "e2e/real", use: { ...mobile, channel, baseURL: `http://127.0.0.1:${realWebPort}` } },
     { name: "real-wide", testDir: "e2e/real", use: { ...devices["Desktop Edge"], ...wide, channel, baseURL: `http://127.0.0.1:${realWebPort}` } },
+    // Публичная сборка, как на сервере: гость, кнопки под ответами, подпись, списки, печать (круг живых проверяющих 30.11).
+    { name: "site-desktop", testDir: "e2e/site", timeout: 90_000, use: { ...devices["Desktop Edge"], ...desktop, channel, actionTimeout: 15_000 } },
+    { name: "site-mobile", testDir: "e2e/site", timeout: 90_000, use: { ...mobile, channel, actionTimeout: 15_000 } },
   ],
-  webServer: [
+  webServer: onlySite ? [] : [
     {
       name: "bank-a",
       command: uvicorn("apps.mockbank.main:app", base),

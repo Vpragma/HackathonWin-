@@ -6,15 +6,18 @@ import { AttachButton, AttachmentChip, useAttachment } from "./Attachment";
 import { t, tList } from "../texts";
 import { useSession } from "../session/SessionProvider";
 import { HandoffFeed, useHandoff } from "./Feedback";
+import { ReplyHint, replyTo, usedButtons, UsedButtons, type ReplyTo } from "./replyTo";
 import { TurnView } from "./TurnView";
 import type { ChatTurn } from "./useChat";
+import { useVoice } from "../voice/useVoice";
+import { VoiceButton, VoiceLine } from "../voice/Voice";
 
 const MAX_LEN = 4000;
 
 interface ChatPanelProps {
   turns: ChatTurn[];
   busy: boolean;
-  send: (text: string, optionId?: string, file?: File) => Promise<void> | void;
+  send: (text: string, optionId?: string, file?: File, voice?: boolean) => Promise<void> | void;
   onBankChanged: () => void;
   suggestions?: string[];
   /** Над полем ввода, пока разговора нет: приветствие. */
@@ -37,6 +40,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
   const feed = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
   const [tooLong, setTooLong] = useState(false);
+  const [reply, setReply] = useState<ReplyTo | null>(null);
   const [dragging, setDragging] = useState(false);
   const attach = useAttachment();
   const narrow = useNarrow(); // на телефоне подсказка в поле короче: длинная переносилась на три строки
@@ -46,6 +50,8 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
   const lastAnswer = answers.length ? answers[answers.length - 1].answer : undefined;
   // сотрудник банка в том же разговоре: пока он на связи, реплики идут ему, а не помощнику
   const human = useHandoff(api.agent, session?.access_token ?? "", lastAnswer?.session_id, lastAnswer);
+  const voice = useVoice({ field: input, text, setText, blocked: busy });
+  const finishVoice = voice.finish;
 
   // Новая реплика — видна без прокрутки руками. Пока человек у нижнего края, лента держится за ним и когда
   // ответ дорастает: пришли шаги, загрузилась карточка подписи, раскрылся путь документа.
@@ -97,16 +103,23 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
       return;
     }
     setTooLong(false);
+    const dictated = voice.finish();
     setText("");
     attach.clear();
+    setReply(null);
+    if (reply?.optionId && !human.active) {
+      void send(message, reply.optionId, file);
+      return;
+    }
     if (human.active && !file) {
       void human.say(message).catch(() => setText(message));
       return;
     }
-    void send(message, undefined, file);
+    void send(message, undefined, file, dictated);
   }
 
   const prefill = useCallback((value: string) => {
+    finishVoice(); // подсказка заняла поле: запись остановлена, надиктованного в реплике больше нет
     setText(value);
     queueMicrotask(() => {
       const el = input.current;
@@ -114,7 +127,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
       el.focus();
       el.setSelectionRange(value.length, value.length);
     });
-  }, []);
+  }, [finishVoice]);
 
   // Быстрое действие главного экрана открыло разговор с начатой фразой: она встаёт в поле, курсор — в конец.
   useEffect(() => {
@@ -127,15 +140,18 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
   // пишет сам. Заданный вопрос помощник помнит — следующая реплика станет ответом на него.
   const choose = useCallback(
     (o: Option) => {
-      const action = (o.payload as { action?: unknown } | undefined)?.action;
-      if (action === "write" || action === "other" || action === "restart") {
-        prefill("");
+      const wait = replyTo(o, turns);
+      setReply(wait);
+      if (wait) {
+        queueMicrotask(() => input.current?.focus());
         return;
       }
       void send(o.label, o.id);
     },
-    [prefill, send],
+    [turns, send],
   );
+  // ушла другая реплика (подсказка, кнопка ответа) — ждать ответа на прежний вопрос больше нечего
+  useEffect(() => setReply(null), [turns.length]);
 
   // Помощник отключён банком: разговор виден, поле ввода неактивно, банк работает как обычно.
   // Разговор ведёт сотрудник банка — писать ему можно и тогда, когда помощник выключен.
@@ -157,6 +173,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
 
   const composer = (
     <form className="composer" data-hero={empty && !narrow ? "true" : undefined} onSubmit={submit}>
+      {reply ? <ReplyHint reply={reply} onClear={() => setReply(null)} /> : null}
       <div className="composer__box">
         <label htmlFor={inputId} className="visually-hidden">
           {t("chat.input_label")}
@@ -171,7 +188,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
           placeholder={disabled ? t("chat.disabled_input") : human.active ? t("handoff.placeholder", { name: human.state.operator }) : t("v4.ask_short")}
           disabled={disabled}
           aria-invalid={tooLong || undefined}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => voice.typed(e.target.value)}
           onPaste={(e) => {
             // снимок счёта из буфера обмена — вложение, а не текст
             const pasted = Array.from(e.clipboardData?.files ?? [])[0];
@@ -184,10 +201,12 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
             }
           }}
         />
+        <VoiceButton voice={voice} disabled={busy || disabled} />
         <button type="submit" className="composer__send" disabled={(!text.trim() && !attach.file) || busy || disabled} aria-label={t("chat.send")} title={t("chat.send")}>
           <Icon name="arrow-up" size={20} />
         </button>
       </div>
+      <VoiceLine voice={voice} />
       {attach.file ? <AttachmentChip file={attach.file} preview={attach.preview} onRemove={attach.clear} /> : null}
       {attach.problem ? (
         <p className="notice notice--warn" role="alert">
@@ -238,8 +257,8 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
             </div>
           ) : (
             turns.map((turn, i) => (
+              <UsedButtons key={turn.key} value={usedButtons(turns, i)}>
               <TurnView
-                key={turn.key}
                 turn={turn}
                 busy={busy}
                 past={i < last}
@@ -248,9 +267,10 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
                 onAsk={(value) => void send(value)}
                 onPrefill={prefill}
                 onBankChanged={onBankChanged}
-                onRetry={(failed) => void send(failed.text, failed.optionId)}
+                onRetry={(failed) => void send(failed.text, failed.optionId, undefined, failed.voice)}
                 onCallHuman={human.state.status === "none" || human.state.status === "closed" ? human.call : undefined}
               />
+              </UsedButtons>
             ))
           )}
           {empty ? null : <HandoffFeed chat={human} />}

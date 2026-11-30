@@ -15,6 +15,8 @@ export interface ChatTurn {
   /** Файл, приложенный к реплике: имя, размер и вид — для показа в реплике человека. */
   file?: { name: string; size: number; type: string };
   optionId?: string;
+  /** Реплику надиктовали: пометка для журнала, на ответ не влияет. */
+  voice?: boolean;
   askedAt: string;
   traceId?: string;
   state?: RequestState;
@@ -164,14 +166,16 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
   );
 
   const send = useCallback(
-    async (text: string, optionId?: string, file?: File) => {
+    async (text: string, optionId?: string, file?: File, voice?: boolean) => {
       const message = plainSpaces(text).trim(); // неразрывные пробелы подсказок — только для показа
       if ((!message && !optionId && !file) || busyRef.current) return;
       busyRef.current = true;
       setBusy(true);
+      // «Повторить» после неудачи: та же реплика встаёт на место не ушедшей, а не второй раз
+      setTurns((all) => all.filter((x) => !(x.failure?.kind === "send" && x.text === message && x.optionId === optionId)));
       const key = `t${++localSeq}`;
       const shown = file ? { name: file.name, size: file.size, type: file.type } : undefined;
-      const turn: ChatTurn = { key, text: message, file: shown, optionId, askedAt: new Date().toISOString(), plan: [], steps: [], phase: "streaming", recoverTries: 0 };
+      const turn: ChatTurn = { key, text: message, file: shown, optionId, voice: voice || undefined, askedAt: new Date().toISOString(), plan: [], steps: [], phase: "streaming", recoverTries: 0 };
       setTurns((all) => [...all, turn]);
 
       let traceId: string | undefined;
@@ -187,7 +191,7 @@ export function useChat({ agent, accessToken, onUnauthorized, onAnswer, recoverD
           session = info.session_id;
           rememberSession(info.session_id);
         }
-        await agent.streamChat(accessToken, { message, session_id: session, option_id: optionId ?? null, channel: "web", attachment_id: attachmentId }, (e) => {
+        await agent.streamChat(accessToken, { message, session_id: session, option_id: optionId ?? null, channel: "web", attachment_id: attachmentId, ...(voice ? { voice } : {}) }, (e) => {
           if (e.type === "state") {
             traceId = e.data.trace_id;
             rememberSession(e.data.session_id);

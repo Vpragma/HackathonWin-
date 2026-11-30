@@ -595,7 +595,8 @@ class Orchestrator:
             "user",
             event_id=event_id,
             ts=ts,
-            input={"text": text, "option_id": run.request.option_id},
+            input={"text": text, "option_id": run.request.option_id, **({"voice": True} if run.request.voice else {})},
+            result_brief=texts.t("voice.journal") if run.request.voice else None,
         )
 
     async def _run(self, run: Run) -> None:
@@ -607,7 +608,8 @@ class Orchestrator:
     async def _run_inner(self, run: Run) -> None:
         from apps.agent.feedback import asks_human, error_button, only_human
 
-        by_code = error_button(run)  # кнопка под ошибкой — просьба, а не ответ на вопрос помощника
+        # кнопка под ответом — просьба, а не ответ на вопрос помощника; говорит сотрудник — слова кнопки уйдут ему
+        by_code = not self._operator_leads(run) and not self._switched_off(run) and await error_button(run)
         session = run.session
         req = run.request
         if await self._with_operator(run) or by_code:
@@ -848,6 +850,14 @@ class Orchestrator:
         if await bank_rules.stopped(self, run) or await bank_caps.stopped(self, run):
             return
         await self._loop(run)
+
+    def _switched_off(self, run: Run) -> bool:
+        off = self.controls.stop_level >= 2 or self.controls.client_off(run.ident.client_id)
+        return off or not self.store.assistant_on(run.ident.client_id)
+
+    def _operator_leads(self, run: Run) -> bool:
+        item = self.admin.handoffs.of_session(run.session.id) if self.admin is not None else None
+        return item is not None and item.status == "active"
 
     async def _with_operator(self, run: Run) -> bool:
         """Разговор ведёт сотрудник банка: помощник реплику не разбирает, а передаёт её ему (docs/20, часть 2, п. 1)."""

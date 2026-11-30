@@ -272,6 +272,9 @@ class Handler:
         problem = body.get("error") or body.get("refusal")
         if isinstance(problem, dict):
             lines += [str(problem[k]) for k in ("what", "next_text", "text") if problem.get(k)]
+            # кнопок под ответом в чате нет: что можно сделать — строками, слова строки работают как нажатие
+            shown = [opt for opt in problem.get("next") or [] if isinstance(opt, dict) and opt.get("label")]
+            lines += [f"— {opt['label']}" for opt in shown]
         pending = body.get("pending_action")
         if isinstance(pending, dict) and pending.get("card_url"):
             binding.last_card_url = pending["card_url"]

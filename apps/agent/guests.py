@@ -24,6 +24,7 @@ from apps.common.guests import is_guest
 from apps.common.settings import Settings
 
 RECHECK_S = 5.0  # пропуск гостя банк подтверждает не реже: закрыли вход — гость выходит за секунды
+PRESS_GAP_S = 0.3  # пауза между нажатиями кнопок под ответом: двойное нажатие — не второе сообщение
 
 
 class GuestSpend:
@@ -72,7 +73,7 @@ class Guests:
             row = self._rows[client_id] = _Guest(day=today, last_at=row.last_at if row else -1e9)
         return row
 
-    def message(self, ident: Identity, text: str) -> tuple[str, dict[str, Any]] | None:
+    def message(self, ident: Identity, text: str, *, pressed: bool = False) -> tuple[str, dict[str, Any]] | None:
         """Код отказа и значения для текста — или None: реплику можно отдать помощнику."""
         if not is_guest(ident.client_id):
             return None
@@ -84,7 +85,8 @@ class Guests:
             if row.messages >= s.guest_messages:
                 return "GUEST_DAY", {"limit": str(s.guest_messages)}
             now = self._mono()
-            if now - row.last_at < s.guest_gap_s:
+            # кнопку под ответом нажимают сразу: для неё пауза короткая, дневной предел — общий
+            if now - row.last_at < (min(s.guest_gap_s, PRESS_GAP_S) if pressed else s.guest_gap_s):
                 return "GUEST_RATE", {}
             row.messages += 1
             row.last_at = now

@@ -17,6 +17,7 @@ from typing import Literal
 from pydantic import Field
 
 from apps.agent import texts
+from apps.agent.core.corrections import again_purpose
 from apps.agent.core.money_words import Found
 from apps.agent.core.purposes import from_words as purpose_from_words
 from apps.agent.explain.errors import explain_bank_error
@@ -444,12 +445,14 @@ async def purpose_options(ctx: OpContext, cp: Counterparty, account_id: str | No
             rows = []
         rows = [t for t in rows if t.category != "bank_fee" and (t.purpose or "").strip()]
         if rows:
-            last = max(rows, key=lambda t: t.booked_at).purpose.strip()
-            if all(o.payload.get("purpose") != last for o in options):
+            last = again_purpose(max(rows, key=lambda t: t.booked_at).purpose)
+            if last and all(o.payload.get("purpose") != last for o in options):
                 options.append(
                     Option(
                         id=f"o{len(options) + 1}",
-                        label=texts.t("clarify.purpose.option_last", purpose=last[:90]),
+                        label=texts.t(
+                            "clarify.purpose.option_last", purpose=last if len(last) <= 90 else f"{last[:88].rstrip(' ,.—')}…"
+                        ),
                         payload={"purpose": last[:210]},
                     )
                 )

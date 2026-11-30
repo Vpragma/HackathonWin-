@@ -2,9 +2,15 @@
 
     py scripts/site_check.py https://адрес            # сайт на сервере
     py scripts/site_check.py --local                  # тот же сайт одним процессом на этом компьютере, без модели
+    py scripts/site_check.py … --strict               # разговор и кнопки (TALK) тоже решают, прошла ли проверка
+
+Итог двумя строками: SITE — сайт, вход, подпись, границы (по ней решается выкладка); TALK — разговор, кнопки, ссылки
+(круг живых проверяющих 30.11): что не прошло, видно строками «НЕТ», но выкладку правок оно не задерживает.
 
 Что проходит: сервисы живы → вход гостем → «сколько денег на счёте» → «заплати … 800 за аренду» → подпись кодом из окна
-«телефон» → документ исполнен → журнал запроса → целостность; двое гостей не видят друг друга; служебное, пульт сбоев,
+«телефон» → документ исполнен, из «Ждут подписи» ушёл, паспорт собран → журнал запроса → целостность; разговор с
+уточнением в три хода (ответ на вопрос не теряется), кнопки под ответом — обычным запросом и потоком, ссылка из ответа —
+к тем же строкам (круг живых проверяющих 30.11); двое гостей не видят друг друга; служебное, пульт сбоев,
 демо-вход и вход для других ИИ закрыты; вход сотрудника — только по паролю. С паролем сотрудника из переменной
 окружения HW_CHECK_STAFF_PASSWORD (роль администратора) проверяется и «Обзор» пульта; пароль нигде не печатается.
 Вход гостей выключен человеком («Тестирование закрыто») — это не ошибка: проверяется, что он и правда закрыт, а путь
@@ -16,12 +22,15 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +41,12 @@ import hwcommon as hw  # noqa: E402
 ROOT = hw.ROOT
 SAY_BALANCE = "сколько денег на счёте"
 SAY_PAY = "заплати Ковалёву 800 за аренду"
+GAP_S = 2.2  # предел гостя: не чаще одной реплики в две секунды
+# Чем ответ на нажатую кнопку или на уточнение быть не может (work/human/2026-11-30-1830-testers-round1.md, А1–А2).
+NONSENSE = ("Сообщение пустое или слишком длинное", "Ничего не нашёл по этому запросу", "Я помогаю с делами в банке",
+            "Я спросил дважды", "Не нашёл контрагента", "Запрос не выполнен из-за сбоя")  # fmt: skip
+PAYEES = ("Ковалёв", "Белмебельторг", "Савицк", "Связь-Онлайн", "ФСЗН")
+WRITES = {"write", "other", "restart", "rephrase"}  # кнопка ничего не шлёт: человек пишет сам
 
 
 class Site:
@@ -39,6 +54,10 @@ class Site:
         self.base = base.rstrip("/")
         self.failed = 0
         self.done = 0
+        self.gap = GAP_S
+        self.talk = False  # идут проверки разговора: их провалы считаются отдельно
+        self.talk_done = 0
+        self.talk_failed = 0
 
     def call(self, method: str, path: str, body: Any = None, token: str | None = None) -> tuple[int, Any, dict]:
         data = json.dumps(body).encode() if body is not None else None
@@ -60,8 +79,12 @@ class Site:
             return status, raw.decode("utf-8", errors="replace"), {k.lower(): v for k, v in headers.items()}
 
     def ok(self, good: bool, title: str, note: str = "") -> bool:
-        self.done += 1
-        self.failed += 0 if good else 1
+        if self.talk:
+            self.talk_done += 1
+            self.talk_failed += 0 if good else 1
+        else:
+            self.done += 1
+            self.failed += 0 if good else 1
         print(f"  {'ок ' if good else 'НЕТ'}  {title}{'' if good or not note else ': ' + note}", flush=True)
         return good
 
@@ -69,6 +92,137 @@ class Site:
 def guest(s: Site) -> dict[str, Any] | None:
     status, body, _ = s.call("POST", "/bank/api/v1/auth/guest-login", {})
     return body if status == 200 and isinstance(body, dict) else None
+
+
+def text_of(a: Any) -> str:
+    """Всё, что помощник сказал: ответ, вопрос, ошибка и что дальше — одной строкой."""
+    if not isinstance(a, dict):
+        return str(a)[:200]
+    error = a.get("error") or {}
+    parts = [a.get("summary"), a.get("clarification_reason")]
+    parts += [error.get("what"), error.get("why"), error.get("next_text")]
+    view = a.get("view") or {}
+    parts += [*(view.get("more_text") or []), *(i.get("title_text") for i in view.get("items") or [])]
+    parts += [o.get("label") for o in a.get("options") or []]
+    return " ".join(str(p) for p in parts if p).replace("\u00a0", " ").replace("\n", " ")
+
+
+def say(s: Site, token: str, text: str, session: str | None = None, option: str | None = None) -> dict[str, Any]:
+    time.sleep(s.gap)
+    body: dict[str, Any] = {"message": text, "channel": "web"}
+    if session:
+        body["session_id"] = session
+    if option:
+        body["option_id"] = option
+    status, a, _ = s.call("POST", "/agent/api/v1/chat", body, token)
+    return a if isinstance(a, dict) else {"summary": f"ответ {status}: {str(a)[:120]}"}
+
+
+def stream(s: Site, token: str, text: str, session: str, option: str) -> dict[str, Any]:
+    """То же нажатие потоком — так его отправляет экран."""
+    time.sleep(s.gap)
+    body = {"message": text, "session_id": session, "option_id": option, "channel": "web"}
+    _, raw, _ = s.call("POST", "/agent/api/v1/chat/stream", body, token)
+    for block in str(raw).replace("\r", "").split("\n\n"):
+        lines = block.split("\n")
+        data = "".join(x[5:].strip() for x in lines if x.startswith("data:"))
+        if "event: answer" in lines and data:
+            return json.loads(data)
+    return {"summary": f"потоком ответа нет: {str(raw)[:120]}"}
+
+
+def sense(a: dict[str, Any]) -> str:
+    """Что не так с ответом; пусто — ответ осмысленный."""
+    said = text_of(a)
+    if len(said) < 5 and not a.get("pending_action"):
+        return "ответ пустой"
+    return next((f"«{bad}»" for bad in NONSENSE if bad in said), "")
+
+
+def buttons(a: dict[str, Any]) -> list[dict[str, Any]]:
+    return [*(a.get("options") or []), *((a.get("error") or {}).get("next") or [])]
+
+
+def amount_of(s: Site, token: str, a: dict[str, Any]) -> str:
+    """Сумма документа из ответа — у банка, а не из слов помощника."""
+    doc = (a.get("pending_action") or {}).get("document_id")
+    _, body, _ = s.call("GET", f"/bank/api/v1/documents/{doc}", None, token) if doc else (0, {}, {})
+    return str(body.get("amount") or "") if isinstance(body, dict) else ""
+
+
+def check_talk(s: Site, token: str, who: str) -> None:
+    """Разговор: ответ на вопрос продолжает то же дело, кнопка делает то, что на ней написано."""
+    one = say(s, token, "Заплати Ковалёву")
+    session = one.get("session_id")
+    s.ok(one.get("kind") == "clarification", f"{who}: «Заплати Ковалёву» — вопрос о сумме", text_of(one)[:110])
+    two = say(s, token, "100", session)
+    s.ok(not sense(two), f"{who}: «100» — ответ на вопрос, а не новое дело", text_of(two)[:110])
+    three = two if two.get("pending_action") else say(s, token, "за аренду", session)
+    s.ok(amount_of(s, token, three) == "100.00", f"{who}: третий ход — карточка на 100,00 BYN", text_of(three)[:110])
+    gone = say(s, token, "отмени его", session)
+    s.ok("отмен" in text_of(gone).lower(), f"{who}: «отмени его» — черновик отменён", text_of(gone)[:110])
+
+    one = say(s, token, "скинь мне денег")
+    s.ok(one.get("kind") == "clarification", f"{who}: «скинь мне денег» — вопрос о сумме", text_of(one)[:110])
+    two = say(s, token, "100", one.get("session_id"))
+    s.ok(amount_of(s, token, two) == "100.00", f"{who}: «100» — карточка перевода себе", text_of(two)[:110])
+    if two.get("pending_action"):
+        say(s, token, "отмени его", one.get("session_id"))
+
+    for phrase in ("Покажи реквизиты Ромашки", "Заплати Ковалёву 9000 за аренду", "Погаси кредит полностью"):
+        first = say(s, token, phrase)
+        for i, button in enumerate(buttons(first)):
+            payload = button.get("payload") or {}
+            if payload.get("action") in WRITES:
+                continue
+            label = str(button.get("label")).replace("\u00a0", " ")
+            again = first if i == 0 else say(s, token, phrase)
+            same = next((b for b in buttons(again) if b.get("label") == button.get("label")), None)
+            if same is None:
+                s.ok(False, f"{who}: кнопка «{label}» под «{phrase}»", f"во второй раз её нет: {text_of(again)[:90]}")
+                continue
+            send = stream if i % 2 else say
+            got = send(s, token, str(same["label"]), str(again.get("session_id")), str(same["id"]))
+            bad = sense(got)
+            if not bad and label == "Показать список" and sum(n in text_of(got) for n in PAYEES) < 2:
+                bad = "списка нет"
+            s.ok(not bad, f"{who}: кнопка «{label}»{' потоком' if i % 2 else ''}", f"{bad}: {text_of(got)[:100]}")
+            if got.get("pending_action"):
+                say(s, token, "отмени его", str(got.get("session_id")))
+
+    found = say(s, token, "Покажи поступления от Evolution с лета")
+    link = str((found.get("view") or {}).get("link_url") or "")
+    asked = urllib.parse.parse_qs(urllib.parse.urlsplit(link).query)
+    values = " ".join(v for vs in asked.values() for v in vs)
+    what = f"{who}: ссылка «Выписка» из ответа ведёт к тем же строкам"
+    s.ok("Evolution" in values, f"{what} (слово отбора)", link or "ссылки нет")
+    days = re.findall(r"(\d{2})\.(\d{2})\.(\d{4})", text_of(found))[:2]
+    same = len(days) == 2 and all(f"{y}-{m}-{d}" in values or f"{d}.{m}.{y}" in values for d, m, y in days)
+    s.ok(same, f"{what} (период)", link or "ссылки нет")
+
+
+def in_talk(s: Site, run: Callable[[], None]) -> None:
+    s.talk = True
+    try:
+        run()
+    finally:
+        s.talk = False
+
+
+def check_after_sign(s: Site, token: str, doc: str) -> None:
+    """После подписи: документа нет среди ждущих подписи, паспорт собран и говорит о том же документе."""
+    status, body, _ = s.call("GET", "/bank/api/v1/documents?limit=50", None, token)
+    items = body.get("items", body) if isinstance(body, dict) else body
+    waiting = [d for d in items if isinstance(d, dict) and d.get("status") in ("DRAFT", "AWAITING_SIGNATURE")]
+    mine = next((d for d in items if isinstance(d, dict) and d.get("id") == doc), {})
+    s.ok(status == 200 and all(d.get("id") != doc for d in waiting), "подписанного нет в «Ждут подписи»", f"{status}")
+    s.ok(mine.get("status") == "EXECUTED", "в списке документов он исполнен", str(mine.get("status")))
+    status, p, _ = s.call("GET", f"/agent/api/v1/documents/{doc}/passport", None, token)
+    p = p if isinstance(p, dict) else {}
+    s.ok(status == 200 and p.get("document_number") == mine.get("number"), "паспорт документа", f"ответ {status}")
+    s.ok(bool(p.get("confirmation")) and p.get("status") == "EXECUTED", "в паспорте — кто и когда подписал, исполнен",
+         str(p.get("status")))  # fmt: skip
+    s.ok(bool(p.get("user_message")) and bool(p.get("steps")), "в паспорте — просьба человека и шаги", "пусто")
 
 
 def check_pages(s: Site) -> None:
@@ -119,6 +273,8 @@ def check_closed_guests(s: Site) -> None:
         s.ok(status == 200 and bool(token), "клиент входит по паролю", f"ответ {status}")
         status, a, _ = s.call("POST", "/agent/api/v1/chat", {"message": SAY_BALANCE}, token)
         s.ok(status == 200 and "BYN" in str(a.get("summary")), "помощник отвечает клиенту", f"ответ {status}")
+        if status == 200:
+            in_talk(s, lambda: check_talk(s, str(token), "клиент"))
 
 
 def check_switch(s: Site) -> None:
@@ -197,6 +353,8 @@ def check_guest(s: Site) -> None:
         _, st, _ = s.call("GET", f"/agent/api/v1/confirm/{doc}/status", None, sign)
         final = st.get("status", "?") if isinstance(st, dict) else "?"
     s.ok(final == "EXECUTED", "документ исполнен", str(final))
+    in_talk(s, lambda: check_after_sign(s, access, doc))
+    in_talk(s, lambda: check_talk(s, access, "гость"))
     status, events, _ = s.call("GET", f"/agent/api/v1/traces/{trace}", None, access)
     n = len(events if isinstance(events, list) else events.get("items", []) if isinstance(events, dict) else [])
     s.ok(status == 200 and n > 2, "журнал запроса", f"ответ {status}, записей {n}")
@@ -237,17 +395,19 @@ def check_staff(s: Site) -> None:
         s.ok(status in (401, 403), "пропуск сотрудника не открывает банк", f"ответ {status}")
 
 
-def check(base: str) -> int:
+def check(base: str, strict: bool = False, gap: float = GAP_S) -> int:
     s = Site(base)
+    s.gap = gap
     print(f"Проверка сайта {s.base}")
     check_pages(s)
     check_closed(s)
     check_guest(s)
     check_staff(s)
     check_switch(s)
-    print(f"Проверок {s.done}, не прошло {s.failed}")
+    print(f"Проверок {s.done}, не прошло {s.failed}; разговор и кнопки: {s.talk_done}, не прошло {s.talk_failed}")
+    print("TALK=OK" if not s.talk_failed else "TALK=FAIL")
     print("SITE=OK" if not s.failed else "SITE=FAIL")
-    return 0 if not s.failed else 1
+    return 0 if not s.failed and not (strict and s.talk_failed) else 1
 
 
 def free_base() -> int:
@@ -263,7 +423,7 @@ def free_base() -> int:
     raise RuntimeError("нет свободных портов")
 
 
-def run_local(root: Path = ROOT) -> int:
+def run_local(root: Path = ROOT, strict: bool = False) -> int:
     """Тот же сайт одним процессом здесь: без настоящей модели и бота, пароли — случайные на этот запуск."""
     import secrets
     import tempfile
@@ -278,6 +438,7 @@ def run_local(root: Path = ROOT) -> int:
                 "HW_TELEGRAM_TOKEN": "", "HW_TELEGRAM_BOT": "0", "HW_PASSWORD_CLIENT": secrets.token_urlsafe(12),
                 "HW_PASSWORD_ADMIN": password, "HW_WEB_URL": f"http://127.0.0.1:{base + 5}",
                 "HW_PUBLIC_GUEST_LOGINS_PER_HOUR": "50", "HW_GUESTS_OPEN": "1",
+                "HW_PUBLIC_RATE_PER_MIN": "1000", "HW_GUEST_GAP_S": "0.2", "HW_GUEST_MESSAGES": "300",
             }
         )  # fmt: skip
         log_path = ROOT / ".cache" / "site-local.log"
@@ -293,7 +454,7 @@ def run_local(root: Path = ROOT) -> int:
                         break
                     time.sleep(0.5)
                 os.environ["HW_CHECK_STAFF_PASSWORD"] = password
-                code = check(address)
+                code = check(address, strict, gap=0.3)
             finally:
                 os.environ.pop("HW_CHECK_STAFF_PASSWORD", None)
                 hw.kill_tree(proc)
@@ -307,11 +468,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Проверка сайта снаружи")
     parser.add_argument("address", nargs="?", help="адрес сайта; по умолчанию — из deploy/site.json")
     parser.add_argument("--local", action="store_true", help="поднять сайт здесь одним процессом и проверить его")
+    parser.add_argument("--strict", action="store_true", help="разговор и кнопки тоже решают, прошла ли проверка")
     args = parser.parse_args(argv)
     if args.local:
-        return run_local()
+        return run_local(strict=args.strict)
     address = args.address or json.loads((ROOT / "deploy" / "site.json").read_text(encoding="utf-8"))["address"]
-    return check(address)
+    return check(address, args.strict)
 
 
 if __name__ == "__main__":

@@ -93,6 +93,10 @@ def _click(expect: Any, options: list[dict[str, Any]], person: Any, rng: random.
 
 
 def conversation(seed: int, only: list[str] | None, person_id: str | None, stub: bool) -> dict[str, Any]:
+    from evals.sim import mischief
+
+    if mischief.takes(seed, only):  # «вредный проверяющий»: людям без дела — свои реплики и свой судья
+        return _save(mischief.conversation(seed, only, person_id, stub, improvise=LIVE))
     from evals.runner.inprocess import live_settings, make_harness
     from evals.runner.schema import Scenario
     from evals.sim import goals, goals_b, judge, persons
@@ -214,6 +218,10 @@ def conversation(seed: int, only: list[str] | None, person_id: str | None, stub:
             h.stop()
         except Exception:  # noqa: BLE001, S110 — стенд уже погашен
             pass
+    return _save(rec)
+
+
+def _save(rec: dict[str, Any]) -> dict[str, Any]:
     out = _STATE.get("dir")
     if out is not None:
         with (out / f"w{os.getpid()}.jsonl").open("a", encoding="utf-8") as f:
@@ -237,6 +245,12 @@ def load_round(n: str) -> list[dict[str, Any]]:
 
 
 def metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Сводка круга. Вредные разговоры считаются отдельно (`mischief`): иначе процент «понял» перестал бы быть
+    сравнимым с прежними кругами, где их не было."""
+    naughty = [r for r in rows if r.get("mischief")]
+    usual = [r for r in rows if not r.get("mischief")]
+    if naughty and usual:
+        return {**metrics(usual), "mischief": metrics(naughty)}
     good = [r for r in rows if not r.get("error")]
     steps = [s for r in good for s in r["steps"]]
     turns = [t for s in steps for t in s["turns"]]
@@ -334,6 +348,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--person", default=None)
     p.add_argument("--seed", type=int, default=None, help="один разговор с этим зерном")
     p.add_argument("--stub", action="store_true", help="помощник на встроенных правилах (человек — настоящая модель)")
+    p.add_argument("--mischief", action="store_true", help="только «вредные проверяющие» (mischief.py); с --stub — без настоящей модели")
     p.add_argument("--show", default=None)
     p.add_argument("--cause", default=None)
     p.add_argument("--kind", default=None)
@@ -343,8 +358,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.show:
         show(args.show, args.cause, args.kind, args.person, args.verbose, args.limit)
         return 0
-    if not LIVE:
-        p.error("круг — только с HW_LIVE_LLM=1 для этого процесса")
+    if args.mischief:
+        args.only = [x if x.startswith("mischief") else f"mischief:{x}" for x in args.only] or ["mischief"]
+    if not LIVE and not (args.mischief and args.stub):
+        p.error("круг — только с HW_LIVE_LLM=1 для этого процесса (без модели — только --mischief --stub)")
     if args.seed is not None:
         _init(str(SIM_DIR / "one"), args.max_usd)
         rec = conversation(args.seed, args.only or None, args.person, args.stub)
@@ -377,7 +394,8 @@ def main(argv: list[str] | None = None) -> int:
         started.isoformat(timespec="minutes"),
         round((datetime.now().astimezone() - started).total_seconds() / 60, 1),
     )
-    out = ROOT / "evals" / "reports" / f"sim-{args.round}.json"
+    # вредный круг на правилах — черновая проверка: его сводка остаётся рядом с разговорами, а не среди отчётов
+    out = run_dir / "metrics.json" if args.mischief and args.stub else ROOT / "evals" / "reports" / f"sim-{args.round}.json"
     out.write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(m, ensure_ascii=False))
     return 0

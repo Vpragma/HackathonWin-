@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import Field
 
 from apps.agent import texts
+from apps.agent.core.corrections import without_vat_sum
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
@@ -118,6 +119,8 @@ async def repeat_payment(ctx: OpContext, args: RepeatPaymentInput) -> OpResult:
         return clarify_amount(ctx, cp, "repeat_payment")
     if not sample_purpose:
         return clarify_purpose("repeat_payment")
+    if amount != sample_amount:
+        sample_purpose = without_vat_sum(sample_purpose) or sample_purpose  # НДС прошлой суммы к новой не подходит
     draft = PaymentDraftInput(
         from_account_id=acc.id,
         counterparty_id=cp.id,
