@@ -38,7 +38,7 @@ export function OrdersScreen() {
   return (
     <Page title={t("bankb.nav.orders")}>
       {fresh.length ? (
-        <ul className="bb-new" aria-label={t("v4.pay.quick_title")}>
+        <ul className="bb-new" aria-label={t("v4.pay.quick_title")} data-scroll-x>
           {fresh.map((n) => (
             <li key={n.type}>
               <button type="button" className="chip" onClick={() => draft(t(n.ask))}>

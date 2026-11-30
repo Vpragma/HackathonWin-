@@ -6,6 +6,7 @@ import { config } from "../config";
 import { ThemeToggle } from "../shell/ThemeToggle";
 import { t, tList } from "../texts";
 import { AssistantMark } from "../v4/Brand";
+import { assistantName, useFace } from "../v4/face";
 import { createHttpTwoBanks, type TwoBanksClient } from "./client";
 import { differences } from "./differences";
 import { Differences, Total } from "./DifferencesView";
@@ -123,6 +124,7 @@ export default function TwoBanksScreen({ client }: { client?: TwoBanksClient }) 
 
 /** До первой фразы: кто с кем соединён и что сейчас будет. */
 function Intro() {
+  const face = useFace();
   return (
     <section className="tb-intro" aria-label={t("twobanks.title")}>
       <div className="tb-intro__marks" aria-hidden="true">
@@ -134,7 +136,7 @@ function Intro() {
       </div>
       <div className="tb-intro__names">
         <span>{bankName("a")}</span>
-        <span>{config.productName}</span>
+        <span>{assistantName(face.id)}</span>
         <span>{bankName("b")}</span>
       </div>
       <p className="tb-intro__text">{t("twobanks.intro")}</p>

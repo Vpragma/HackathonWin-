@@ -783,6 +783,12 @@
     height: 64px;
   }
 
+  /* размер знака задан в самом элементе: на телефоне он шире места, которое ему осталось */
+  .tb-intro__marks .assistant-mark {
+    width: 88px !important;
+    height: 88px !important;
+  }
+
   .tb-intro__names {
     font-size: var(--text-md);
   }

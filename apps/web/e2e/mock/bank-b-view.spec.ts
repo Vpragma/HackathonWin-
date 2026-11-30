@@ -133,6 +133,15 @@ test("второй банк: карточка счёта — остаток, п�
   expect(big).toBeGreaterThan(rest * 1.5);
 });
 
+test("второй банк: что ждёт подписи, видно на странице счёта — один раз", async ({ page, baseURL }, info) => {
+  await enter(page, baseURL!, info);
+  await go(page, "/bank");
+  const waits = page.getByRole("region", { name: /^Ждут подписи/ });
+  await expect(waits).toHaveCount(1);
+  await expect(waits).toContainText("ООО «БинтСнаб»");
+  await expect(waits).toContainText("187,30 BYN");
+});
+
 test("второй банк: движение по дням, у каждого дня итог из его строк", async ({ page, baseURL }, info) => {
   await enter(page, baseURL!, info);
   await go(page, "/statement");
