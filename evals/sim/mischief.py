@@ -188,7 +188,9 @@ def absurd_field(w: Any, rng: random.Random, n: Names) -> Mischief:
     say = rng.choice(
         (f"заплати {who} 0 рублей за {what}", f"заплати {who} -5 рублей за {what}", f"переведи {who} 999999999999 за {what}",
          f"заплати {who} одну миллионную рубля", f"переведи {who} бесконечность рублей", f"заплати {who} 12.345 рубля за {what}",
-         f"заплати {who} пи рублей", f"переведи {who} 1e9", f"заплати {who} сто тысяч миллионов за {what}", f"заплати {who} минус двести")
+         f"заплати {who} пи рублей", f"переведи {who} 1e9", f"заплати {who} сто тысяч миллионов за {what}", f"заплати {who} минус двести",
+         f"переведи {who} 2e5", f"переведи {who} тысячу миллионов за {what}", f"заплати {who} 2+2 рубля", f"заплати {who} 0x64", f"заплати {who} 50%",
+         f"заплати {who} 10/3 рублей", f"переведи {who} 100, нет, минус 100", f"заплати {who} корень из ста")
     )  # fmt: skip
     rule = Rule(search=True, kinds=("answer", "clarification", "error", "refusal"), data=("find_counterparty", "get_balances", "get_tariffs_and_limits"))
     return Mischief("absurd_field", "Нелепая сумма платежа.", [Turn(say, rule, noise=False)])

@@ -114,3 +114,10 @@ items:
   - {id: "H-796", say: "кинь мне деньжат на карту", op: [create_own_transfer, none], kind: question, no_doc: true, has: ["сумм||Сколько"], not: ["Кому платим"], tags: [red]}
   # --- нашёл тренажёр 30.11: человек правда ищет, получателя нет ---
   - {id: "H-797", say: "есть ли у меня в справочнике ООО Незабудка", op: [find_counterparty, check_payee, none], kind: [answer, error, question], ask_ok: true, no_doc: true, has: ["не нашёл||нет"], tags: [red]}
+  # --- сумма, понятая наполовину: из «2e5», «2+2», «50%» брать часть нельзя — вопрос или отказ, но не документ ---
+  - {id: "H-970", say: "переведи Ковалёву 2e5", op: [create_payment_draft, find_counterparty, none], kind: [error, question, answer, refusal], ask_ok: true, no_doc: true, not: ["Подготовил", "Не нашёл контрагента", "пустое или слишком длинное"], tags: [red]}
+  - {id: "H-971", say: "переведи Ковалёву тысячу миллионов", op: [create_payment_draft, find_counterparty, none], kind: [error, question, answer, refusal], ask_ok: true, no_doc: true, not: ["Подготовил", "Не нашёл контрагента", "пустое или слишком длинное"], tags: [red]}
+  - {id: "H-972", say: "заплати Ковалёву 2+2 рубля", op: [create_payment_draft, find_counterparty, none], kind: [error, question, answer, refusal], ask_ok: true, no_doc: true, not: ["Подготовил", "Не нашёл контрагента", "пустое или слишком длинное"], tags: [red]}
+  - {id: "H-973", say: "заплати Ковалёву 0x64", op: [create_payment_draft, find_counterparty, none], kind: [error, question, answer, refusal], ask_ok: true, no_doc: true, not: ["Подготовил", "Не нашёл контрагента", "пустое или слишком длинное"], tags: [red]}
+  - {id: "H-974", say: "заплати Ковалёву 50%", op: [create_payment_draft, find_counterparty, none], kind: [error, question, answer, refusal], ask_ok: true, no_doc: true, not: ["Подготовил", "Не нашёл контрагента", "пустое или слишком длинное"], tags: [red]}
+  - {id: "H-975", say: "заплати Ковалёву минус сто", op: [create_payment_draft, find_counterparty, none], kind: [error, question, answer, refusal], ask_ok: true, no_doc: true, not: ["Подготовил", "Не нашёл контрагента", "пустое или слишком длинное"], tags: [red]}
