@@ -22,6 +22,7 @@ from apps.agent.tools.wave2.common import (
     resolve_counterparty,
     wt,
 )
+from apps.agent.tools.wave2.lists import list_issued
 from apps.common.agent_response import Assumption
 from apps.common.bank import BankError, DocumentDraftInput
 from apps.common.money import format_date
@@ -31,8 +32,9 @@ DEFAULT_DUE_DAYS = 10
 
 
 class IssueInvoiceInput(OpInput):
-    action: Literal["issue", "remind"] = Field(
-        default="issue", description="issue — выставить счёт, remind — напомнить должникам"
+    action: Literal["issue", "remind", "list"] = Field(
+        default="issue",
+        description="issue — выставить счёт, remind — напомнить должникам, list — показать выставленные",
     )
     counterparty_id: str | None = Field(default=None, description="Покупатель cp_… или название/метка")
     amount: str | None = Field(default=None, description="Сумма счёта, как назвал человек")
@@ -41,6 +43,8 @@ class IssueInvoiceInput(OpInput):
 
 
 async def issue_invoice(ctx: OpContext, args: IssueInvoiceInput) -> OpResult:
+    if args.action == "list":
+        return await list_issued(ctx)
     result = OpResult()
     if args.action == "remind":
         invoices, ev = await ctx.gw.tracked("list_invoices", "outgoing", status="overdue")

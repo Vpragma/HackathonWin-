@@ -420,6 +420,10 @@
     "reminders_count": "Действующих напоминаний",
     "reminder_date": "Когда напомнить",
     "rules_count": "Действующих правил",
+    "schedules_count": "Действующих автоплатежей",
+    "schedule_day": "День месяца",
+    "templates_count": "Шаблонов платежей",
+    "issued_count": "Выставленных счетов",
     "rule_amount": "Сумма правила",
     "balance_on_date": "Остаток на {date}: {account}",
     "balance_date": "Дата остатка",
@@ -2483,6 +2487,27 @@
     "due_obligation": "Напоминание: {obligation} на {amount}, срок {due_date}. Сумма — из календаря обязательных платежей.",
     "deleted": "Напоминание удалено.",
     "about_obligation": "Срок платежа — {due_date}, сумма {amount}: и срок, и сумма — из календаря обязательных платежей."
+  },
+  "lists": {
+    "_about": "Показ того, что уже есть: автоплатежи, шаблоны, выставленные счета. Первая строка — ответ, остальное — списком под ней.",
+    "schedules": "Автоплатежей: {count}.",
+    "schedules_empty": "Автоплатежей нет.",
+    "schedule_line": "{counterparty}: {amount}, {rule}. Следующий — {date}.",
+    "schedule_line_plain": "{counterparty}: {amount}, {rule}.",
+    "templates": "Шаблонов платежей: {count}.",
+    "templates_empty": "Шаблонов платежей нет.",
+    "template_line": "«{title}»: {counterparty}, {amount}.",
+    "template_line_plain": "{counterparty}: шаблон «{title}».",
+    "issued": "Выставленных счетов: {count}.",
+    "issued_empty": "Выставленных счетов нет.",
+    "issued_line": "№ {number} — {counterparty}, {amount}, {status}, срок {due_date}.",
+    "invoice_status": {
+      "unpaid": "не оплачен",
+      "overdue": "просрочен",
+      "partially_paid": "оплачен частично",
+      "paid": "оплачен",
+      "cancelled": "отменён"
+    }
   },
   "digest": {
     "_about": "Сводка дня (операция 34): только факты из банка, без советов.",

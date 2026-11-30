@@ -385,6 +385,7 @@ class Run:
     reference_span: tuple[int, int, str] | None = None  # слова-ссылка в реплике и метка получателя вместо них
     code_only: bool = False  # ответ даёт операция, которую вызвал код: модель в этом ходе не нужна
     code_documents: list[ToolCall] = field(default_factory=list)  # документы, понятые целиком: их доводит код
+    list_only: set[str] = field(default_factory=set)  # операции записи, которым открыт только показ (действие list)
     book: list[Any] | None = None  # справочник клиента, прочитанный один раз за ход (payees.book)
     expected: dialog.ExpectedPayment | None = None  # платёж, который код понял целиком: с ним сверяется вызов модели
     t0: float = field(default_factory=time.perf_counter)  # начало хода: от него считается предел ожидания чтения
@@ -1195,7 +1196,8 @@ class Orchestrator:
             follow_up = bool(run.qa or run.view.resolved or run.session.pending)
             read = pick_read_ops(run.message or "", read, follow_up=follow_up)
             run.log.emit("verification", "system", result_brief=f"отбор операций: чтений {len(read)}")
-        drafts = {op.name for op in self.registry.enabled() if op.risk is not RiskClass.READ} & run.allowed_drafts
+        drafts = {op.name for op in self.registry.enabled() if op.risk is not RiskClass.READ}
+        drafts &= run.allowed_drafts | self._list_tools(run)
         drafts = set() if self.controls.stop_level >= 1 else drafts - off
         specs = self.registry.tool_specs(read)
         specs.append(
@@ -1220,6 +1222,12 @@ class Orchestrator:
         run.stable_tools = len(specs)
         specs.extend(self.registry.tool_specs(drafts))
         return specs
+
+    @staticmethod
+    def _list_tools(run: Run) -> set[str]:
+        """Операции записи, которые даются только ради показа: в реплике есть их слово («напоминания», «шаблоны»)."""
+        words = intent.allowed_drafts(run.message) | intent.allowed_drafts(run.raw_message or run.message)
+        return run.list_only & (words | {c.name for c in [run.resume_call] if c is not None})
 
     def _system(self, run: Run) -> str:
         return self._system_static(run) + self._system_dynamic(run)
@@ -2367,14 +2375,15 @@ class Orchestrator:
                 result_brief="такой операции нет" if op is None else "операция выключена",
             )
             return reply("error", {"error": "Такой операции нет"}, error=True), False
-        if op.risk is RiskClass.DRAFT:
+        if op.risk is RiskClass.DRAFT and not (op.name in run.list_only and expected.only_shows(call)):
             run.draft_tried = True
         why = bank_rules.before(self, run, op, call)
         if why is not None:
             # банк выключил операцию, нажал «стоп-кран» или поставил предел: до банка дело не доходит
             bank_rules.block(run, why, op.name)
             return reply("error", {"error": why.code, "what": run.error.what if run.error else ""}, error=True), True
-        if op.risk is RiskClass.DRAFT and op.name not in run.allowed_drafts:
+        shows = op.name in run.list_only and expected.only_shows(call)  # «какие у меня напоминания»: показ, не создание
+        if op.risk is RiskClass.DRAFT and op.name not in run.allowed_drafts and not shows:
             # Р-19: черновик в этом ходе человек не просил — ни данные банка, ни модель его не добавят
             run.log.emit(
                 "tool_call",

@@ -20,6 +20,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
 from apps.agent import texts
@@ -892,12 +893,70 @@ def _clear_payment(text: str, name: str) -> bool:
     return False
 
 
+@lru_cache(maxsize=1)
+def list_actions() -> dict[str, frozenset[str]]:
+    """Операции записи, которые умеют просто показать: действие list («какие у меня напоминания») или explain. Берётся из
+    реестра, а не из списка имён: новая операция с таким действием попадает сюда сама."""
+    from typing import get_args
+
+    from apps.agent.tools.registry import build_registry
+    from apps.common.operations import RiskClass
+
+    out: dict[str, frozenset[str]] = {}
+    for op in build_registry().operations.values():
+        fld = op.input_model.model_fields.get("action")
+        shows = {"list", "explain"} & set(get_args(fld.annotation)) if fld is not None else set()
+        if op.risk is RiskClass.DRAFT and "list" in shows:
+            out[op.name] = frozenset(shows)
+    return out
+
+
+def only_shows(call: ToolCall) -> bool:
+    """Вызов операции записи, который ничего не создаёт: показать список."""
+    return str(call.arguments.get("action") or "") in list_actions().get(call.name, frozenset())
+
+
+# «какие у меня напоминания», «что у меня на автоплатеже», «какие шаблоны есть», «какие счета я выставил»
+_SHOW = (
+    r"(?:как(?:ие|ой|ая|ое)|что|шт[оа]|якия|покаж\w*|пакаж\w*|показать|глян\w*|посмотр\w*|список|перечень|перечисли|есть\s+ли|сколько|кольки|вывед\w*|мои|мае|напомни\s+какие|где)"
+)
+LIST_ASKS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("create_reminder", re.compile(r"(?<![а-я])" + _SHOW + r"\s+(?:\S+\s+){0,4}?(?:напоминани\w*|напаминан\w*|напоминалк\w*)|(?:напоминани\w*|напаминан\w*)\s+(?:\S+\s+){0,3}?(?:какие|есть|стоят|у\s+меня)")),
+    ("set_assistant_rule", re.compile(r"(?<![а-я])" + _SHOW + r"\s+(?:\S+\s+){0,4}?правил(?:а|о|ы)?(?![а-я])|правила\s+(?:\S+\s+){0,3}?(?:какие|есть|стоят|действуют|у\s+меня)")),
+    ("schedule_payment", re.compile(
+        r"(?<![а-я])" + _SHOW + r"\s+(?:\S+\s+){0,4}?(?:автоплат\w*|аутаплац\w*|регулярн\w+\s+плат\w*|расписани\w*|плат\w+\s+по\s+расписанию|отложенн\w+\s+плат\w*|постоянн\w+\s+плат\w*)|"
+        r"(?:на|по)\s+(?:автоплат\w*|расписани\w*)\s+(?:\S+\s+){0,3}?(?:что|какие|стоит|есть)")),
+    ("repeat_payment", re.compile(r"(?<![а-я])" + _SHOW + r"\s+(?:\S+\s+){0,4}?шаблон\w*|шаблоны\s+(?:\S+\s+){0,3}?(?:какие|есть|у\s+меня)")),
+    ("issue_invoice", re.compile(
+        r"(?<![а-я])" + _SHOW + r"\s+(?:\S+\s+){0,3}?сч[её]т\w*\s*,?\s+(?:\S+\s+){0,4}?(?:я|мы|мною|мной)\s+(?:\S+\s+){0,2}?выстав\w*|"
+        r"(?<![а-я])" + _SHOW + r"\s+(?:\S+\s+){0,4}?(?:выставленн\w+|исходящ\w+)\s+(?:\S+\s+){0,1}?сч[её]т\w*|сч[её]т\w*\s*,?\s+(?:котор\w+|что)\s+(?:я|мы)\s+(?:\S+\s+){0,2}?выстав\w*")),
+)
+# «поставь напоминание», «удали правило», «сними с расписания» — просьба изменить, а не показать
+CHANGE_RE = re.compile(
+    r"(?<![а-я])(?:постав\w*|создай\w*|создать|добав\w*|сделай\w*|удали\w*|убери\w*|сними\w*|отмени\w*|отключи\w*|останови\w*|измени\w*|поменяй\w*|напомни(?:те)?\s+(?:мне\s+)?"
+    r"(?:про|о|об|завтра|через|в\s|во\s|\d)|заплат\w*|оплати\w*|выстави(?:ть|те)?(?![а-я])|настрой\w*|запомни\w*|повтори\w*|всегда|не\s+оплач\w*|должн\w*|просроч\w*)"
+)
+
+
+def list_question(run: Run) -> ToolCall | None:
+    """Просят показать то, что уже есть: список показывает та же операция, создание ей этим ходом не открывается."""
+    low = S(words(run))
+    if CHANGE_RE.search(low) or _plus(run.message) or len(low.split()) > 25:
+        return None
+    for name, rx in LIST_ASKS:
+        if rx.search(low):
+            return _call(run, name, {"action": "list"})
+    return None
+
+
 def withhold(run: Run) -> None:
     """Вопрос со словами дела открывать операцию записи не должен: «какие счета надо оплатить до пятницы», «сколько рублей
     выйдет за сто долларов», «справка: сколько поступило». Ни модель, ни правила документ по такой реплике не подготовят."""
     for name in sorted(run.allowed_drafts & (ASK_FIRST | {"create_certificate_request"})):
         if holds(run, name):
             run.allowed_drafts = run.allowed_drafts - {name}
+    # вопрос создание не открывает, а показ списка той же операцией — открывает: по действию, а не по имени
+    run.list_only = set(list_actions()) - run.allowed_drafts
     if "create_payment_batch" in run.allowed_drafts and wanted(run) == "create_payment_batch":
         # «закрыть разом все счета поставщиков до пятницы»: один пакет, а не пять отдельных платежей (круг 9)
         run.allowed_drafts = run.allowed_drafts - {"create_payment_draft", "repeat_payment"}
@@ -1105,6 +1164,12 @@ async def read(orch: Orchestrator, run: Run) -> ToolCall | None:
         return None
     hard = run.allowed_drafts - {"create_payment_draft", "create_own_transfer", "order_card", "repeat_payment", "issue_invoice"}
     from apps.agent.tools.ops.counterparty import asks_requisites
+
+    listed = list_question(run) if not run.qa and not intent.several_asks(run.raw_message or text) else None
+    if listed is not None and orch.registry.get(listed.name) is not None:
+        run.allowed_drafts = set()
+        run.list_only = {listed.name}
+        return listed
 
     named_sum = bool(_plus(text))
     if not run.qa and not named_sum and not run.allowed_drafts and UNSIGNED_RE.search(low) and UNSIGNED_ASK_RE.search(low):
