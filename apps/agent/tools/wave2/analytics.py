@@ -15,7 +15,6 @@ from pydantic import Field
 
 from apps.agent import texts
 from apps.agent.tools.context import OpContext, OpResult
-from apps.agent.tools.money.common import category as spend_name
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.wave2.common import (
     Z,
@@ -50,6 +49,11 @@ class AnalyzeCashflowInput(OpInput):
         default="expense", description="expense — сколько потратил (по умолчанию), income — сколько пришло, both — оба"
     )
     account_id: str | None = Field(default=None, description="Счёт acc_…; не указан — расчётный в BYN")
+
+
+def spend_name(key: str) -> str:
+    """Название категории трат — то же, что в аналитике («Поставщики и товары»)."""
+    return texts.t_or(f"money.categories.{key}", texts.t("money.categories.other"))
 
 
 def _cap(text: str) -> str:
