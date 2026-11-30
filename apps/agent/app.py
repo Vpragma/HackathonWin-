@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 import httpx
 from fastapi import FastAPI
 
-from apps.agent.admin.install import install_admin
+from apps.agent.admin.install import install_admin, install_talks
 from apps.agent.api import router as chat_router
 from apps.agent.confirm.router import router as confirm_router
 from apps.agent.confirm.service import ConfirmationService
@@ -125,6 +125,7 @@ def create_app(
     app.include_router(service_router)  # выключатель помощника: только по служебному ключу
     app.include_router(feedback_router)  # оценка ответа и разговор с сотрудником банка (docs/20, часть 2)
     install_admin(app, app.state.agent, transport=transport)  # пульт банка: только для пропуска сотрудника
+    install_talks(app, app.state.agent, transport=transport)  # оценка и «позвать сотрудника» — и там, где пульта нет
     # целостность журнала: проверка, якорь в банке, правка задним числом для пульта (docs/15, раздел 3)
     install_integrity(app, journal, settings, connect_bank=settings.bank_adapter != "memory" and not is_testing())
     # бот Telegram (docs/15, раздел 2): только с HW_TELEGRAM_TOKEN и не в тестах — тесты подключают бота сами
