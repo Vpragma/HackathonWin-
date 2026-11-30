@@ -152,7 +152,7 @@ NUMBER_WORD_RE = re.compile(
     r"четыреста|[а-я]{4,6}сот)(?![а-я])"
 )
 FORM_NAME_RE = re.compile(
-    r"(?<![А-Яа-яЁёA-Za-z])(?P<name>(?:ООО|ОАО|ЗАО|ОДО|ЧУП|ЧТУП|ЧУО|УП|ИП)\s+(?:[«\"„][^»\"“]{2,80}[»\"“]|[А-ЯЁ][\w-]+(?:\s+[А-ЯЁ][\w-]+){0,2}))"
+    r"(?<![А-Яа-яЁёA-Za-z])(?P<name>(?:ООО|ОАО|ЗАО|ОДО|ЧУП|ЧТУП|ЧУО|УП|ИП)\s+(?:[«\"„][^»\"“]{2,80}[»\"“]|[А-ЯЁ][\w-]+(?:\s+(?!(?:УНП|УНН|УПН|БИК|IBAN|[Сс]ч[её]т|[Бб]анк|[Аа]дрес|[Дд]оговор)(?![А-Яа-яЁёA-Za-z]))[А-ЯЁ][\w-]+){0,2}))"
 )
 # голосом и строчными: «ооо ромашка плюс унп 193… счет by66…»
 LOOSE_NAME_RE = re.compile(r"(?i)(?<![а-яёa-z])(?P<form>ооо|оао|зао|одо|чуп|чтуп|чуо|уп|ип)\s+(?P<name>[а-яё][а-яё\s-]{1,60}?)(?=[\s,;:.—-]*(?:унп|упн|сч[её]т|р/с|рахун|iban|by\d{2}|бик|$))")
@@ -350,6 +350,8 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
     if _rule_question(run, low):
         return True
     if _adds_payee(run.raw_message or text, low):
+        if _spelled(run, run.raw_message or text, low):
+            return True
         from apps.agent.core import missing
 
         return missing.new_payee(run, run.raw_message or text)  # «добавь нового получателя ООО „Ромашка“, УНП …»: счёта нет — спросим
@@ -499,7 +501,8 @@ SAME_AS_RE = re.compile(r"столько(?:\s+же)?[\s,]+сколько|сто�
 
 async def _salary(run: Run, low: str) -> bool:
     """«Трэба выплаціць зарплату працаўнікам, столькі ж, колькі ў мінулым месяцы»: просьба одна и ясная — выплата по ведомости."""
-    if "create_salary_payment" not in run.allowed_drafts or run.allowed_drafts - {"create_salary_payment", "create_payment_draft"}:
+    drafts = hypo.opened(run)
+    if "create_salary_payment" not in drafts or drafts - {"create_salary_payment", "create_payment_draft"}:
         return False
     asks = SALARY_ASK_RE.search(SAME_AS_RE.sub(" ", low))  # «столько же, сколько в прошлом месяце» — не вопрос
     if not SALARY_DO_RE.search(low) or asks or intent.user_amounts(run.message) or intent.several_asks(run.raw_message or run.message):
@@ -521,7 +524,7 @@ def _rule_question(run: Run, low: str) -> bool:
     """«Если после платежа останется меньше 500, ты мне скажешь?» — спрашиваем, поставить ли правило. Само не ставится."""
     m = RULE_Q_RE.search(low)
     amounts = intent.user_amounts(low[m.start() : m.end()]) if m is not None else []
-    if len(amounts) != 1 or run.allowed_drafts - {"create_payment_draft", "set_assistant_rule"}:
+    if len(amounts) != 1 or hypo.opened(run) - {"create_payment_draft", "set_assistant_rule"}:
         return False
     shown = format_money(amounts[0])
     run.facts.money(texts.t("plain.number_label"), amounts[0], step=None, event=None, source="user")
@@ -686,6 +689,8 @@ async def _accounts(orch: Orchestrator, run: Run, low: str) -> bool:
         return False
     if not wrong and not (new and not account):
         return False
+    if new and not wrong and _spelled(run, text, low):
+        return True
     if new and not wrong and not pays:
         from apps.agent.core import missing
 
@@ -703,8 +708,7 @@ async def _accounts(orch: Orchestrator, run: Run, low: str) -> bool:
     ask = texts.t("plain.ask_payee" if new or not pays else "plain.ask_payment")
     run.allowed_drafts = set()
     if not problems:
-        spelled = not account and len(NUMBER_WORD_RE.findall(low)) >= 6 and re.search(r"(?<![а-я])(?:унп|сч[её]т|рахун|iban)", low)
-        run.summary_lines = [texts.t("plain.new_payee_words" if spelled else "plain.new_payee")]
+        run.summary_lines = [texts.t("plain.new_payee")]
     else:
         run.summary_lines = [texts.t("plain.obstacles_one", what=problems[0]) if len(problems) == 1 else texts.t("plain.obstacles"), ask]
         if len(problems) > 1 and run.request.channel == "web":
@@ -714,6 +718,16 @@ async def _accounts(orch: Orchestrator, run: Run, low: str) -> bool:
     run.summary_key = "answer"
     run.keep_template = True
     run.log.emit("verification", "system", result_brief=f"реквизиты не подходят: помех — {len(problems)}, документ не готовится")
+    return True
+
+
+def _spelled(run: Run, text: str, low: str) -> bool:
+    """«УНП сто девяносто три… счёт BY шестьдесят один…»: цифры словами легко записать с ошибкой, а это деньги — просим цифрами."""
+    if ACCOUNT_RE.search(text) or len(NUMBER_WORD_RE.findall(low)) < 6 or not re.search(r"(?<![а-я])(?:унп|счет|рахун|iban)", low):
+        return False
+    run.allowed_drafts, run.summary_lines = set(), [texts.t("plain.new_payee_words")]
+    run.summary_key, run.keep_template = "answer", True
+    run.log.emit("verification", "system", result_brief="реквизиты названы словами — просим цифрами, документ не готовится")
     return True
 
 
