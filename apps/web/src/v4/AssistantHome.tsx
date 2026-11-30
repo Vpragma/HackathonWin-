@@ -29,7 +29,7 @@ import { splitLegal } from "./PaymentsScreen";
  */
 export function AssistantHome() {
   const { session } = useSession();
-  const { turns, busy, send, overview, bankChanged, takeDraft, pendingDraft, refreshKey } = useShell();
+  const { turns, busy, send, overview, bankChanged, takeDraft, maxMessage, pendingDraft, refreshKey } = useShell();
   const face = useFace();
   const narrow = useNarrow();
   const ready = overview.status === "ready" ? overview.data : null;
@@ -56,6 +56,7 @@ export function AssistantHome() {
         suggestions={suggestions}
         draft={pendingDraft}
         takeDraft={takeDraft}
+        maxMessage={maxMessage}
         intro={
           <header className="hello">
             <AssistantMark size={72} glow />

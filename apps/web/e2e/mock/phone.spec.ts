@@ -450,7 +450,7 @@ test("«Не хватает денег»: крупно — сколько не �
   await expect(block).toContainText("3 870,40");
   const buttons = block.locator(".clarification__options .option-button");
   await expect(buttons.first()).toHaveText("Выбрать другой счёт");
-  await expect(buttons.nth(1)).toHaveText(/Подготовить платёж на 3\s870,40/);
+  await expect(buttons.nth(1)).toHaveText(/Подготовить\s+платёж\s+на\s+3\s870,40/);
   await expect(block).not.toContainText("Заплатить");
 });
 
@@ -657,7 +657,11 @@ test("написал со страницы «Подпись» — лента у 
   await say(page, "Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт");
   await say(page, "Заплати Ковалёву 250 за доставку");
   await go(page, "/sign");
-  await say(page, "Заплати Ковалёву 9000 за аренду");
+  const bar = page.locator(".askbar");
+  await bar.getByRole("textbox").fill("Заплати Ковалёву 9000 за аренду");
+  await bar.getByRole("button", { name: /Отправить/ }).click();
+  await page.locator("article.turn").nth(3).and(page.locator("[data-phase='done'], [data-phase='failed']")).waitFor({ timeout: 20_000 });
+  await page.waitForTimeout(700);
   const at = () => page.evaluate(() => {
     const feed = document.querySelector(".assistant__scroll")!.getBoundingClientRect();
     const turns = document.querySelectorAll("article.turn");
@@ -730,6 +734,5 @@ test("листы, шаг с кодом, вопрос об отмене, пасп
   await go(page, "/documents/doc_56/passport");
   await page.locator(".passport__payment").waitFor();
   await check("паспорт");
-  expect(found, found.join("
-")).toEqual([]);
+  expect(found, found.join("\n")).toEqual([]);
 });

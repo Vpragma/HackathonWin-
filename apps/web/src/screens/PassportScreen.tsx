@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ApiError } from "../api/errors";
-import type { PaymentPassport } from "../contracts/agent_response";
+import type { AgentResponse, DocumentChecks, PaymentPassport } from "../contracts/agent_response";
 import type { DocStatus, Document } from "../contracts/bank";
 import { BankText } from "../components/BankText";
 import { docTitle } from "../components/docTitle";
@@ -9,6 +9,7 @@ import { BigMoney } from "../components/Money";
 import { StatusBadge } from "../components/StatusBadge";
 import { formatDate, formatTime } from "../format/date";
 import { formatIban } from "../format/iban";
+import { onlyLabel, plainLabels } from "../format/labels";
 import { useSession } from "../session/SessionProvider";
 import { hasAgentText, hasText, t, tAgent } from "../texts";
 import { ChecksList } from "../chat/Answer";
@@ -17,7 +18,7 @@ import { Autograph, Stamp } from "../sign/Seal";
 import { BackToBank } from "../v4/BackToBank";
 import "./passport-print.css";
 import { useOneSheet } from "./oneSheet";
-import { detailRows } from "../sign/DocDetails";
+import { CertificateDownload, detailRows, OWN_MOVES } from "../sign/DocDetails";
 import { docValues } from "../sign/words";
 
 const when = (iso?: string | null) => (iso ? t("sign.path_time", { date: formatDate(iso), time: formatTime(iso) }) : "—");
@@ -27,9 +28,9 @@ const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 const LABEL_RE = /\[(КОНТРАГЕНТ|УНП)_\d+\]/g;
 
 /**
- * Имена вместо меток — только там, где это однозначно: в паспорте встретилась одна метка контрагента (или УНП),
- * и у документа банка один получатель. Помощник паспорт отдаёт обезличенным (в журнале и у модели — метки),
- * настоящие имена интерфейс берёт у банка по пропуску человека. Неоднозначные метки остаются метками.
+ * Имена вместо меток — там, где это однозначно: в паспорте встретилась одна метка контрагента (или УНП), и у документа
+ * банка один получатель. Помощник паспорт отдаёт обезличенным (в журнале и у модели — метки), настоящие имена экран берёт
+ * у банка и из своего же ответа помощника. Что не узнать — обычным словом: метка модели на экран человека не попадает.
  */
 export function labelResolver(passport: PaymentPassport, doc: Document | null): (text: string | null | undefined) => string {
   const found = new Map<string, Set<string>>();
@@ -43,7 +44,7 @@ export function labelResolver(passport: PaymentPassport, doc: Document | null): 
   if (cp && doc?.payee?.name) map.set(cp, doc.payee.name);
   const unp = one("УНП");
   if (unp && doc?.payee?.unp) map.set(unp, doc.payee.unp);
-  return (text) => (text ?? "").replace(LABEL_RE, (label) => map.get(label) ?? label);
+  return (text) => plainLabels((text ?? "").replace(LABEL_RE, (label) => map.get(label) ?? label));
 }
 
 /**
@@ -56,17 +57,36 @@ export function PassportScreen() {
   const [state, setState] = useState<{ status: "loading" } | { status: "error" } | { status: "ready"; value: PaymentPassport }>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [doc, setDoc] = useState<Document | null>(null);
+  // слова человека дословно, проверки и данные с настоящими именами — только ему: у маршрута паспорта вместо них метки
+  const [own, setOwn] = useState<{ words?: string; checks?: DocumentChecks; answer?: AgentResponse | null }>({});
 
   useEffect(() => {
     if (!session) return;
     let alive = true;
+    setOwn({});
+    api.agent.getDocumentChecks(session.access_token, id).then(
+      (checks) => alive && setOwn((old) => ({ ...old, checks })),
+      () => undefined,
+    );
     // Настоящие имена и счета — из документа банка; не ответил банк — паспорт остаётся с метками.
     api.bank.getDocument(session.access_token, id).then(
       (value) => alive && setDoc(value),
       () => alive && setDoc(null),
     );
     api.agent.getPassport(session.access_token, id).then(
-      (value) => alive && setState({ status: "ready", value }),
+      (value) => {
+        if (!alive) return;
+        setState({ status: "ready", value });
+        if (!value.trace_id || value.created_via === "web") return;
+        api.agent.turnWords(session.access_token, value.trace_id).then(
+          ({ text }) => alive && setOwn((old) => ({ ...old, words: text })),
+          () => undefined, // ход забыт: останутся слова из журнала
+        );
+        api.agent.getTurn(session.access_token, value.trace_id).then(
+          (answer) => alive && setOwn((old) => ({ ...old, answer })),
+          () => undefined,
+        );
+      },
       (err: unknown) => {
         if (!alive) return;
         if (err instanceof ApiError && err.isUnauthorized) expire();
@@ -89,6 +109,13 @@ export function PassportScreen() {
   const words = docValues(doc ?? {});
   const details = doc ? detailRows(doc) : [];
   const named = p ? labelResolver(p, doc) : (text: string | null | undefined) => text ?? "";
+  // данные и проверки — из того же черновика: отпечаток совпал, значит это те же числа, но с именами
+  const same = own.checks && !own.checks.stale && own.checks.fingerprint === p?.fingerprint ? own.checks : null;
+  const facts = ((same?.facts?.length ? same.facts : p?.facts) ?? []).filter((f) => !onlyLabel(named(f.value)) && !onlyLabel(f.value));
+  const checks = (same?.checks?.length ? same.checks : p?.checks) ?? [];
+  const steps = (own.answer?.steps?.length ? own.answer.steps : p?.steps) ?? [];
+  const assumptions = (own.answer?.assumptions?.length ? own.answer.assumptions : p?.assumptions) ?? [];
+  const words_said = own.words || (p?.user_message ? named(p.user_message) : "");
   // конец пути — штампом на документе; пока документ в пути, статус остаётся пилюлей в заголовке
   const final = ["EXECUTED", "REJECTED", "CANCELLED", "EXPIRED"].includes(status);
   const finalAt = final ? [...(p?.status_history ?? [])].reverse().find((h) => h.status === status)?.at : undefined;
@@ -138,7 +165,7 @@ export function PassportScreen() {
                   </p>
                 ) : null}
                 <dl className="passport__grid">
-                  {doc.payee?.name ? (
+                  {doc.payee?.name && !OWN_MOVES.has(doc.type ?? "") ? (
                     <div>
                       <dt>{t("passport.payee")}</dt>
                       <dd>
@@ -181,6 +208,7 @@ export function PassportScreen() {
                   </dl>
                 ) : null}
                 {doc.payee?.name ? <p className="passport__sub">{t("passport.names_note", words)}</p> : null}
+                <CertificateDownload doc={doc} />
                 {p.confirmation ? (
                   <>
                     <hr className="tear" />
@@ -202,7 +230,7 @@ export function PassportScreen() {
                 </div>
               ) : (
                 <>
-                  {p.requested_by || p.user_message ? (
+                  {p.requested_by || words_said ? (
                     <div className="passport__row">
                       <dt>{t("passport.requested_by")}</dt>
                       <dd>
@@ -213,20 +241,20 @@ export function PassportScreen() {
                         ) : (
                           null
                         )}
-                        {p.user_message ? (
+                        {words_said ? (
                           <blockquote className="passport__quote">
-                            <BankText value={named(p.user_message)} />
+                            <BankText value={words_said} />
                           </blockquote>
                         ) : null}
                       </dd>
                     </div>
                   ) : null}
-                  {p.understood_as || p.assumptions?.length ? (
+                  {p.understood_as || assumptions.length ? (
                     <div className="passport__row">
                       <dt>{t("passport.understanding")}</dt>
                       <dd>
                         <BankText value={p.understood_as || ""} />
-                        {(p.assumptions ?? []).map((a, i) => (
+                        {assumptions.map((a, i) => (
                           <p key={i} className="passport__sub">
                             <BankText value={named(a.text)} />
                           </p>
@@ -234,12 +262,12 @@ export function PassportScreen() {
                       </dd>
                     </div>
                   ) : null}
-                  {p.steps?.length ? (
-                    <div className="passport__row">
+                  {steps.length ? (
+                    <div className="passport__row" data-print="no">
                       <dt>{t("passport.steps")}</dt>
                       <dd>
                         <ol className="passport__steps">
-                          {(p.steps ?? []).map((s) => (
+                          {steps.map((s) => (
                             <li key={s.id}>
                               <span className="passport__step-title">{s.title || s.operation}</span> <BankText value={named(s.brief)} /> <span className="num passport__sub">{formatTime(s.started_at)}</span>
                             </li>
@@ -250,13 +278,13 @@ export function PassportScreen() {
                   ) : null}
                 </>
               )}
-              {p.facts?.length ? (
-                <div className="passport__row">
+              {facts.length ? (
+                <div className="passport__row" data-print="no">
                   <dt>{t("passport.data_used")}</dt>
                   <dd>
                     <table className="why-details__facts">
                       <tbody>
-                        {(p.facts ?? []).map((f) => (
+                        {facts.map((f) => (
                           <tr key={f.id}>
                             <th scope="row">
                               <BankText value={named(f.label)} />
@@ -273,16 +301,16 @@ export function PassportScreen() {
                   </dd>
                 </div>
               ) : null}
-              {p.checks?.length ? (
+              {checks.length ? (
                 <div className="passport__row">
                   <dt>{t("passport.checks")}</dt>
                   <dd>
-                    <ChecksList checks={p.checks.map((c) => ({ ...c, text: named(c.text) }))} title={t("passport.checks")} />
+                    <ChecksList checks={checks.map((c) => ({ ...c, text: named(c.text) }))} title={t("passport.checks")} bare />
                   </dd>
                 </div>
               ) : null}
               {p.iso ? (
-                <div className="passport__row" data-iso={p.iso.version}>
+                <div className="passport__row" data-print="no" data-iso={p.iso.version}>
                   <dt>{t("passport.iso_title")}</dt>
                   <dd>
                     <table className="why-details__facts passport__iso">

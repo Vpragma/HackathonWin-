@@ -225,11 +225,19 @@ _NUMBERED = re.compile(r"[,\s]*(?:по\s+)?(?:сч[её]т\w*|акт\w*|накл
 _MONTHS = r"(?:январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)\w*"
 
 
+# «по договору № 5-К от 16.01.2023»: договор у нового платежа тот же, в отличие от счёта, акта и накладной
+_CONTRACT = re.compile(r"(?:по\s+)?договор\w*\s*(?:№\s*)?[\w/-]*\d[\w/-]*(?:\s+от\s+\d{1,2}\.\d{1,2}\.\d{2,4})?", re.IGNORECASE)
+
+
 def without_number(purpose: str) -> str:
     """Прошлое назначение без номера счёта, даты и месяца: они относились к прошлому платежу."""
-    out = _NUMBERED.sub("", purpose or "")
+    kept = [m.group(0) for m in _CONTRACT.finditer(purpose or "")]
+    out = _NUMBERED.sub("", _CONTRACT.sub("\x00", purpose or ""))
     out = re.sub(r"[,\s]*(?:за|от)\s+(?:\d{1,2}\.\d{1,2}\.\d{2,4}|" + _MONTHS + r"(?:\s+\d{4})?(?:\s*г(?:ода|\.)?)?)", "", out, flags=re.I)
     out = re.sub(r"\s+", " ", out).strip(" ,.;—-")
+    out = re.sub(r"^(?:оплата|платеж|платёж|перевод)\s*[.;:—-]\s*(?=[А-ЯЁ])", "", out, flags=re.IGNORECASE)  # «Оплата. Услуги связи»
+    for text in kept:
+        out = out.replace("\x00", text, 1)
     return out if len(out.split()) >= 2 else ""
 
 

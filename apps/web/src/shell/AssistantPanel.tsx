@@ -13,7 +13,7 @@ import { useShell } from "./ShellContext";
  * что в разделе «Помощник».
  */
 export function AssistantPanel({ onClose }: { onClose: () => void }) {
-  const { turns, busy, send, bankChanged, draft: pendingDraft, takeDraft } = useShellPanel();
+  const { turns, busy, send, bankChanged, draft: pendingDraft, takeDraft, maxMessage } = useShellPanel();
   const box = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -40,7 +40,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
           <Icon name="close" size={20} />
         </button>
       </header>
-      <ChatPanel turns={turns} busy={busy} send={send} onBankChanged={bankChanged} draft={pendingDraft} takeDraft={takeDraft} />
+      <ChatPanel turns={turns} busy={busy} send={send} onBankChanged={bankChanged} draft={pendingDraft} takeDraft={takeDraft} maxMessage={maxMessage} />
     </aside>
   );
 }

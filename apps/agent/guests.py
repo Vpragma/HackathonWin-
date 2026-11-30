@@ -25,6 +25,7 @@ from apps.common.guests import is_guest
 from apps.common.settings import Settings
 
 RECHECK_S = 5.0  # пропуск гостя банк подтверждает не реже: закрыли вход — гость выходит за секунды
+MAX_MESSAGE = 4000  # больше помощник не принимает ни от кого (ChatRequest.message)
 PRESS_GAP_S = 0.3  # пауза между нажатиями кнопок под ответом: двойное нажатие — не второе сообщение
 
 
@@ -92,6 +93,16 @@ class Guests:
             row.messages += 1
             row.last_at = now
             return None
+
+    def max_message(self, ident: Identity) -> int:
+        """Сколько знаков примет помощник от этого человека: меньший из пределов сайта и гостя."""
+        s = self.settings
+        limits = [MAX_MESSAGE]
+        if s.is_public:
+            limits.append(s.public_max_message)
+        if is_guest(ident.client_id):
+            limits.append(s.guest_max_len)
+        return min(limits)
 
     def sheet(self, ident: Identity, name: str, mime: str) -> bool:
         """Таблицу гость приложить не может: ему открыты только PDF и картинки. Счётчик файлов это не тратит."""

@@ -37,11 +37,12 @@ export function FactSource({ fact, facts = [], steps, id }: { fact: Fact; facts?
   );
 }
 
-export function ChecksList({ checks, title = t("chat.sections.checks") }: { checks: Check[]; title?: string }) {
+/** bare — заголовок уже написан рядом (строка паспорта): второй раз не пишем. */
+export function ChecksList({ checks, title = t("chat.sections.checks"), bare = false }: { checks: Check[]; title?: string; bare?: boolean }) {
   if (!checks.length) return null;
   return (
     <section className="checks" aria-label={title}>
-      <h4 className="answer__section-title">{title}</h4>
+      {bare ? null : <h4 className="answer__section-title">{title}</h4>}
       <ul className="checks__list">
         {checks.map((c) => (
           <li key={c.code} className="check" data-check={c.result}>
