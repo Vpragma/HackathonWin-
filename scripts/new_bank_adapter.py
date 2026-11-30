@@ -135,11 +135,13 @@ RULES: tuple[Rule, ...] = (
     _rule("get_cashback_report", "get", {"cashback"}, "one"),
     _rule("get_savings_report", "get", {"saving", "economy"}, "one"),
     _rule("list_tariff_plans", "get", {"tariff", "plan"}, also={"plan", "package"}, text=("пакет",)),
+    _rule("get_capabilities", "get", {"capability", "ability", "feature"}, "one"),
+    _rule("get_overdraft", "get", {"overdraft"}, "one", never=OFFER, text=("овердрафт",)),
 )  # fmt: skip
 SIGN_RULES: tuple[tuple[str, frozenset[str]], ...] = (
     ("request_signature_code", frozenset({"code", "otp", "sms"})),
     ("acknowledge_fraud_hold", frozenset({"acknowledge"})),
-    ("sign_document", frozenset({"sign", "confirm", "approve", "signature", "authorize", "submit", "execute"})),
+    ("sign_document", frozenset({"sign", "confirm", "approve", "signature", "authorize", "submit"})),
 )
 
 # Наше поле → как его называют. Порядок — от самого точного слова к запасному.
@@ -217,7 +219,7 @@ SYN: dict[str, tuple[str, ...]] = {
     "score": ("score", "similarity", "relevance", "match"),
     "matched_by": ("matchedBy", "matchBy", "foundBy"),
     "payer": ("payer", "debtor", "sender"),
-    "payee": ("payee", "beneficiary", "recipient", "creditor", "counterparty", "receiver"),
+    "payee": ("payee", "beneficiary", "recipient", "creditor", "counterparty", "receiver", "contractor", "partner"),
     "fields": ("fields", "payment", "data", "body", "content"),
     "reason_code": ("reasonCode", "reason", "code"),
     "bank_message": ("bankMessage", "message", "text"),
@@ -232,6 +234,7 @@ SYN: dict[str, tuple[str, ...]] = {
     "date_from": ("dateFrom", "since", "from", "startDate", "start", "begin", "fromDate"),
     "date_to": ("dateTo", "until", "to", "endDate", "end", "finish", "toDate"),
     "expires_at": ("expiresAt", "validUntil", "expireAt"),
+    "idempotency_key": ("idempotencyKey", "clientRequestId", "externalId", "requestId", "uniqueKey"),
     "flag": ("flag", "mark", "label", "kind"),
     "signals": ("signals", "reasons", "signs"),
     "chat_id": ("chatId", "telegramId", "chat"),
@@ -263,12 +266,14 @@ ARGS: dict[str, tuple[str, ...]] = {
     "amount": ("amount", "sum"),
     "doc_type": ("type", "docType", "documentType", "kind"),
     "cursor": ("cursor", "pageToken", "page_token", "after", "next", "continuation"),
+    "page": ("page", "pageNumber", "page_number", "p"),
 }
 # Значения перечислений: наше → как это называют. Общая приставка («DOC_», «E_») отбрасывается.
 VALUES: dict[str, dict[str, tuple[str, ...]]] = {
     "status.document": {
         "DRAFT": ("draft", "new", "created", "prepared", "initial"),
-        "AWAITING_SIGNATURE": ("awaiting_signature", "to_sign", "for_sign", "pending_signature", "unsigned", "on_sign"),
+        "AWAITING_SIGNATURE": ("awaiting_signature", "to_sign", "for_sign", "pending_signature", "unsigned", "on_sign",
+                               "waiting_signature", "wait_sign"),
         "SIGNED": ("signed", "confirmed", "authorized"),
         "ACCEPTED": ("accepted", "in_work", "processing", "in_progress", "pending", "queued", "sent"),
         "EXECUTED": ("executed", "done", "completed", "paid", "processed", "success", "finished"),
@@ -361,6 +366,8 @@ def tokens(name: str) -> list[str]:
     for word in re.findall(r"[a-zа-яё0-9]+", spaced.lower()):
         if word.endswith("ies") and len(word) > 4:
             word = word[:-3] + "y"
+        elif word.endswith(("xes", "ches", "shes", "sses")):
+            word = word[:-2]
         elif word.endswith("s") and not word.endswith(("ss", "us", "is")) and len(word) > 3:
             word = word[:-1]
         out.append(word)
@@ -390,6 +397,7 @@ class Point:
     reply: dict[str, Any] | None  # схема данных, уже без конверта
     items: str = ""  # путь к списку внутри данных; «.» — данные и есть список; пусто — не список
     following: str = ""  # где в ответе ссылка на продолжение списка
+    total: str = ""  # где в ответе число страниц
     text: str = ""
 
     @property
@@ -536,6 +544,8 @@ class Description:
             return False
         tail = {w for s in point.segments if not s.startswith("{") for w in tokens(s)}
         named = set(tokens(str(op.get("operationId") or "")))
+        if tail & {"code", "otp", "sms"} and not tail & {"void", "revoke", "cancel"}:
+            return True  # запрос или ввод одноразового кода — это путь подписи
         return bool((tail | named) & SIGN)
 
     def _point(self, verb: str, path: str, op: dict[str, Any], shared: list[Any]) -> Point:
@@ -547,7 +557,7 @@ class Description:
         body = None
         content = (self.schema(op.get("requestBody")) or {}).get("content") or {}
         for mime, part in content.items():
-            if "json" in mime:
+            if "json" in mime or mime == "*/*":
                 body = self.schema(part.get("schema"))
         reply = self._reply(op)
         text = " ".join(str(op.get(k) or "") for k in ("operationId", "summary", "description")).lower()
@@ -560,7 +570,7 @@ class Description:
         for code in ("200", "201", "202", "default"):
             answer = self.schema((op.get("responses") or {}).get(code))
             for mime, part in (answer.get("content") or {}).items():
-                if "json" in mime and part.get("schema") is not None:
+                if ("json" in mime or mime == "*/*") and part.get("schema") is not None:
                     return self.schema(part["schema"])
         return None
 
@@ -587,6 +597,7 @@ class Description:
         if rows:
             point.items, point.reply = rows, self.schema(props[rows].get("items"))
             point.following = next((k for k in NEXT_KEYS if k in props and k != rows), "")
+            point.total = next((k for k in ("totalPages", "total_pages", "pages", "pageCount") if k in props), "")
         else:
             point.reply = schema
 
@@ -617,7 +628,7 @@ class Description:
                     if str(code)[:1] not in "45" and str(code) != "default":
                         continue
                     for mime, part in (self.schema(answer).get("content") or {}).items():
-                        if "json" in mime:
+                        if "json" in mime or mime == "*/*":
                             found = self._error_shape(self.schema(part.get("schema")))
                             if found:
                                 return found
@@ -742,6 +753,9 @@ def fits(kind: str, schema: dict[str, Any]) -> bool:
     return True
 
 
+UNITS = {"cent", "minor", "kop", "kopeck", "unit", "byn", "value"}
+
+
 def likeness(want: str, words: tuple[str, ...], name: str) -> float:
     """Насколько имя поля банка похоже на наше: точное слово, слово внутри имени, опечатка."""
     have = flat(name)
@@ -749,6 +763,9 @@ def likeness(want: str, words: tuple[str, ...], name: str) -> float:
         if flat(word) == have:
             return 1.0 - 0.03 * i
     mine, theirs = set(tokens(want)), set(tokens(name))
+    bare = theirs - UNITS  # «amountCents» — это «amount»: единица измерения — не другое поле
+    if bare != theirs and any(set(tokens(w)) == bare for w in (want, *words)):
+        return 0.9
     for i, word in enumerate(words):
         ws = set(tokens(word))
         if len(ws) > 1 and ws <= theirs:
@@ -831,9 +848,8 @@ class Mapper:
                 if not fits(kind, prop):
                     continue
                 rate = likeness(name, words, shown)
-                if "." in path:
-                    tail = likeness(name, words, path.rsplit(".", 1)[-1])
-                    rate = max(rate, tail * 0.55 if kind not in ("one", "many") else 0)
+                if "." in path and kind in ("money", "rate", "date", "time", "int"):
+                    rate = max(rate, likeness(name, words, path.rsplit(".", 1)[-1]) * 0.55)
                 if rate >= 0.5:
                     rated.append((rate, name, path, prop, kind, inner, options))
         rated.sort(key=lambda r: -r[0])
@@ -876,7 +892,16 @@ class Mapper:
         return bool(re.search(r"cent|minor|kop|коп", text))
 
     def _flat_fields(self, schema: dict, model: Any, out: dict[str, Mapped], depth: int) -> None:
-        """Поля платежа лежат прямо в документе, без вложенного объекта: собираем их из самого документа."""
+        """Остаток лежит прямо в счёте, поля платежа — прямо в документе: собираем вложенный объект из самого ответа."""
+        if model.__name__ == "Account" and "balance" not in out:
+            inner = field_kind(model, "balance")[1]
+            nested = self.model(schema, inner, depth + 2)
+            nested["account_id"] = Mapped(out["id"].path if "id" in out else "id", "text")
+            if "balance" in nested or "available" in nested:
+                nested.setdefault("balance", nested.get("available") or nested["balance"])
+                nested.setdefault("available", nested["balance"])
+                nested["as_of"] = Mapped("-", "now")
+                out["balance"] = Mapped("", "one", nested=nested)
         if "fields" not in model.model_fields or "fields" in out or depth > 2:
             return
         inner = field_kind(model, "fields")[1]
@@ -939,6 +964,8 @@ def rate_point(rule: Rule, point: Point) -> float:
     if rule.never & words or (rule.also and not rule.also & words):
         return 0.0
     hit = bool(rule.nouns & words)
+    if rule.name == "cancel_draft" and point.verb == "delete" and point.where == "item":
+        return 3.5 if rule.holder & words else 0.0
     said = sum(1 for root in rule.text if root in point.text)
     if not hit and not said:
         return 0.0
@@ -946,8 +973,6 @@ def rate_point(rule: Rule, point: Point) -> float:
     where = point.where
     if rule.where == where:
         rate += 1.0
-    elif rule.name == "cancel_draft" and point.verb == "delete" and where == "item" and rule.holder & words:
-        rate += 3.0
     elif rule.where == "child" and where == "collection" and point.query("account_id"):
         rate += 0.6  # /transactions?account_id=… вместо /accounts/{id}/transactions
     else:
@@ -1012,7 +1037,8 @@ def contract() -> dict[str, Any]:
     out: dict[str, Any] = {}
     for proto, names in ((BankGateway, READ_METHODS | DRAFT_METHODS), (BankGatewayWave2, WAVE2_READ_METHODS),
                          (BankGatewayMoney, MONEY_READ_METHODS)):  # fmt: skip
-        for name in sorted(names):
+        own = {n for n, f in vars(proto).items() if not n.startswith("_") and inspect.iscoroutinefunction(f)}
+        for name in sorted(names | own):
             if hasattr(proto, name):
                 out[name] = getattr(proto, name)
     return out
@@ -1222,6 +1248,10 @@ def pages_code(point: Point, model: str, table: str, names: list[str], params: s
     cursor = point.query("cursor")
     if point.following and cursor:
         parts += [f'following="{point.following}"', f'cursor="{cursor}"']
+    elif (page := point.query("page")) and "limit=limit" not in params.replace('"', ""):
+        first = next((p.schema.get("default") for p in point.params if p.name == page), None)
+        first = first if isinstance(first, int) else 0 if point.items == "content" else 1
+        parts += [f'page="{page}"', f"first={first}", f'total="{point.total}"']
     if limit:
         parts.append(f"limit={limit}")
     if extra:
@@ -1252,6 +1282,7 @@ def signature(name: str) -> str:
 
 def write_methods(plan: Plan, bad: dict[str, list[str]]) -> None:
     """Код каждого метода контракта: точка банка, замена из соседних точек или честный отказ."""
+    rest: list[str] = []
     for name in contract():
         point = plan.points.get(name, (None, 0.0))[0]
         if point is not None and name in bad:
@@ -1272,8 +1303,13 @@ def write_methods(plan: Plan, bad: dict[str, list[str]]) -> None:
                 plan.methods[name] = f"    # замена: точки в API нет\n{signature(name)}\n{spare}"
             continue
         plan.coverage[name] = ABSENT
-        plan.gaps.append(f"{name}: {PLAIN.get(name, 'точки в API нет')}")
+        if name in PLAIN:
+            plan.gaps.append(f"{name}: {PLAIN[name]}")
+        else:
+            rest.append(name)
         plan.methods[name] = f'{signature(name)}\n        raise not_in_api("{name}")'
+    if rest:
+        plan.gaps.append("необязательного в API нет (операции с этим выключите в пульте): " + ", ".join(rest))
 
 
 # Что значит для человека, если метода в API нет.
@@ -1880,6 +1916,8 @@ def report(plan: Plan) -> str:
 
 def sign_hint(point: Point) -> str:
     words = {w for s in point.segments if not s.startswith("{") for w in tokens(s)}
+    if "execute" in words:
+        return "  → исполнение: не подключается никуда, исполняет банк после подписи человека"
     for name, marks in SIGN_RULES:
         if marks & words:
             return f"  → SigningGateway.{name}"

@@ -1,0 +1,224 @@
+# Выдуманное описание API «песочницы организаторов» — каким его обычно дают на хакатоне: Spring-стиль, суммы числами,
+# страницы по номеру, отмена глаголом DELETE, ключ повтора в теле. Нужно тестам scripts/new_bank_adapter.py.
+openapi: 3.0.3
+info:
+  title: Песочница банка
+  version: "1.0"
+servers:
+  - url: https://sandbox.example.by/api/v1
+security:
+  - bearerAuth: []
+paths:
+  /auth/login:
+    post:
+      summary: Вход
+      responses: {"200": {description: ok}}
+  /me:
+    get:
+      summary: Профиль клиента
+      responses:
+        "200": {content: {"application/json": {schema: {$ref: "#/components/schemas/Client"}}}}
+        "401": {content: {"application/json": {schema: {$ref: "#/components/schemas/ApiError"}}}}
+  /accounts:
+    get:
+      summary: Счета клиента
+      responses:
+        "200": {content: {"application/json": {schema: {type: array, items: {$ref: "#/components/schemas/Account"}}}}}
+  /accounts/{accountId}/transactions:
+    get:
+      summary: Операции по счёту
+      parameters:
+        - {name: accountId, in: path, required: true, schema: {type: string}}
+        - {name: from, in: query, schema: {type: string, format: date}}
+        - {name: to, in: query, schema: {type: string, format: date}}
+        - {name: page, in: query, schema: {type: integer, default: 0}}
+        - {name: size, in: query, schema: {type: integer, default: 50}}
+      responses:
+        "200": {content: {"*/*": {schema: {$ref: "#/components/schemas/TransactionPage"}}}}
+  /contractors:
+    get:
+      summary: Контрагенты
+      parameters:
+        - {name: name, in: query, schema: {type: string}}
+        - {name: page, in: query, schema: {type: integer, default: 0}}
+      responses:
+        "200": {content: {"application/json": {schema: {$ref: "#/components/schemas/ContractorPage"}}}}
+  /contractors/{contractorId}:
+    get:
+      parameters: [{name: contractorId, in: path, required: true, schema: {type: string}}]
+      responses:
+        "200": {content: {"application/json": {schema: {$ref: "#/components/schemas/Contractor"}}}}
+  /payments:
+    get:
+      summary: Платежи
+      parameters:
+        - {name: status, in: query, schema: {$ref: "#/components/schemas/PaymentStatus"}}
+        - {name: page, in: query, schema: {type: integer, default: 0}}
+      responses:
+        "200": {content: {"application/json": {schema: {$ref: "#/components/schemas/PaymentPage"}}}}
+    post:
+      summary: Создать платёж
+      requestBody:
+        content: {"application/json": {schema: {$ref: "#/components/schemas/PaymentRequest"}}}
+      responses:
+        "201": {content: {"application/json": {schema: {$ref: "#/components/schemas/Payment"}}}}
+  /payments/check:
+    post:
+      summary: Проверить платёж
+      requestBody:
+        content: {"application/json": {schema: {$ref: "#/components/schemas/PaymentRequest"}}}
+      responses:
+        "200": {content: {"application/json": {schema: {$ref: "#/components/schemas/PaymentCheck"}}}}
+  /payments/{paymentId}:
+    get:
+      parameters: [{name: paymentId, in: path, required: true, schema: {type: string}}]
+      responses:
+        "200": {content: {"application/json": {schema: {$ref: "#/components/schemas/Payment"}}}}
+    delete:
+      summary: Отменить платёж
+      parameters: [{name: paymentId, in: path, required: true, schema: {type: string}}]
+      responses: {"204": {description: отменён}}
+  /payments/{paymentId}/send-code:
+    post:
+      summary: Отправить код подтверждения
+      parameters: [{name: paymentId, in: path, required: true, schema: {type: string}}]
+      responses: {"204": {description: отправлен}}
+  /payments/{paymentId}/sign:
+    post:
+      summary: Подписать платёж
+      parameters: [{name: paymentId, in: path, required: true, schema: {type: string}}]
+      responses:
+        "200": {content: {"application/json": {schema: {$ref: "#/components/schemas/Payment"}}}}
+  /payments/{paymentId}/execute:
+    post:
+      summary: Исполнить платёж
+      parameters: [{name: paymentId, in: path, required: true, schema: {type: string}}]
+      responses:
+        "200": {content: {"application/json": {schema: {$ref: "#/components/schemas/Payment"}}}}
+  /rates:
+    get:
+      summary: Курсы валют
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/Rate"}}
+  /taxes:
+    get:
+      summary: Налоги и взносы
+      responses:
+        "200": {content: {"application/json": {schema: {type: array, items: {$ref: "#/components/schemas/Tax"}}}}}
+  /loyalty/points:
+    get:
+      summary: Баллы программы лояльности
+      responses:
+        "200": {content: {"application/json": {schema: {type: object, properties: {points: {type: integer}}}}}}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer}
+  schemas:
+    Client:
+      type: object
+      required: [id, fullName, unp]
+      properties:
+        id: {type: string}
+        fullName: {type: string}
+        unp: {type: string, example: "190000001"}
+    Account:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        accountNumber: {type: string, description: IBAN}
+        currencyCode: {type: string}
+        currentBalance: {type: number}
+        availableBalance: {type: number}
+        type: {type: string, enum: [SETTLEMENT, CARD, SAVINGS]}
+        state: {type: string, enum: [OPEN, BLOCKED, CLOSED]}
+    Transaction:
+      type: object
+      properties:
+        id: {type: string}
+        operationDate: {type: string, format: date-time}
+        type: {type: string, enum: [OUT, IN]}
+        amountCents: {type: integer, description: Сумма в копейках}
+        currencyCode: {type: string}
+        contractorId: {type: string}
+        contractorName: {type: string}
+        description: {type: string}
+    TransactionPage:
+      type: object
+      properties:
+        content: {type: array, items: {$ref: "#/components/schemas/Transaction"}}
+        totalPages: {type: integer}
+        totalElements: {type: integer}
+    Contractor:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        taxNumber: {type: string}
+        accountNumber: {type: string}
+        bankCode: {type: string}
+        bankName: {type: string}
+    ContractorPage:
+      type: object
+      properties:
+        content: {type: array, items: {$ref: "#/components/schemas/Contractor"}}
+        totalPages: {type: integer}
+    PaymentStatus:
+      type: string
+      enum: [NEW, WAITING_SIGNATURE, SIGNED, PROCESSING, COMPLETED, DECLINED, CANCELED]
+    Payment:
+      type: object
+      properties:
+        id: {type: string}
+        documentNumber: {type: string}
+        status: {$ref: "#/components/schemas/PaymentStatus"}
+        accountId: {type: string}
+        contractor: {$ref: "#/components/schemas/Contractor"}
+        paymentAmount: {type: number}
+        currencyCode: {type: string}
+        commission: {type: number}
+        paymentPurpose: {type: string}
+        createdAt: {type: string, format: date-time}
+    PaymentPage:
+      type: object
+      properties:
+        content: {type: array, items: {$ref: "#/components/schemas/Payment"}}
+        totalPages: {type: integer}
+    PaymentRequest:
+      type: object
+      required: [accountId, contractorId, paymentAmount, paymentPurpose]
+      properties:
+        accountId: {type: string}
+        contractorId: {type: string}
+        paymentAmount: {type: number}
+        currencyCode: {type: string}
+        paymentPurpose: {type: string}
+        clientRequestId: {type: string}
+    PaymentCheck:
+      type: object
+      properties:
+        commission: {type: number}
+        totalAmount: {type: number}
+        availableBalance: {type: number}
+    Rate:
+      type: object
+      properties:
+        currencyCode: {type: string}
+        buyRate: {type: number}
+        sellRate: {type: number}
+    Tax:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        amount: {type: number}
+        dueDate: {type: string, format: date}
+    ApiError:
+      type: object
+      properties:
+        code: {type: string, enum: [NO_FUNDS, VALIDATION_ERROR, NOT_FOUND, FORBIDDEN, CONFLICT, LIMIT, INTERNAL_ERROR]}
+        message: {type: string}
+        field: {type: string}

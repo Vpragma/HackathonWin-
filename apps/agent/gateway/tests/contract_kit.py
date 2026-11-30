@@ -46,7 +46,7 @@ from apps.common.operations import FORBIDDEN_NAME_PARTS
 
 E = BankErrorCode
 Z = Decimal("0.00")
-ALL_METHODS = READ_METHODS | DRAFT_METHODS | WAVE2_READ_METHODS | MONEY_READ_METHODS
+ALL_METHODS = (READ_METHODS | DRAFT_METHODS | WAVE2_READ_METHODS | MONEY_READ_METHODS) - SIGN_METHODS
 API, FALLBACK, ABSENT = "банк", "замена", "нет в API"
 CLOSED = (E.NOT_FOUND, E.ACCESS_DENIED)
 ODD_IDS = ("../accounts", "x/sign?", "x?y=1", "x#y", "x y", "..", "%2e%2e")

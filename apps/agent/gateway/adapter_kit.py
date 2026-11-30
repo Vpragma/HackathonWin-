@@ -165,6 +165,8 @@ def when(value: Any) -> datetime | None:
 
 
 def read_value(data: Any, f: F) -> Any:
+    if f.kind == "now":
+        return datetime.now(MINSK).isoformat()  # банк не говорит, на какое время остаток: на время ответа
     raw = dig(data, f.path)
     if f.kind == "one":
         return build(raw, f.fields) if isinstance(raw, dict) else f.default
@@ -465,19 +467,28 @@ class MappedHttpBank:
         items: str = "",
         following: str = "",
         cursor: str = "",
+        page: str = "",
+        first: int = 1,
+        total: str = "",
         limit: int = 1000,
     ) -> list[dict[str, Any]]:
-        """Строки списка как их прислал банк; список частями (`following` — где продолжение) собирается целиком."""
+        """Строки списка как их прислал банк. Список частями собирается целиком: по ссылке на продолжение
+        (`following`, `cursor`) или по номеру страницы (`page`, начиная с `first`; `total` — где число страниц)."""
         found: list[dict[str, Any]] = []
         token: Any = None
-        for _ in range(MAX_PAGES):
-            payload = await self.call("GET", path, params={**(params or {}), **({cursor: token} if token else {})})
+        for i in range(MAX_PAGES):
+            ask = {**(params or {}), **({cursor: token} if token else {}), **({page: first + i} if page else {})}
+            payload = await self.call("GET", path, params=ask)
             part = dig(payload, items) if items else payload
             if not isinstance(part, list) or not all(isinstance(x, dict) for x in part):
                 raise bad_body()
             found += part
+            if not part or len(found) >= limit:
+                break
             token = dig(payload, following) if following else None
-            if not token or not cursor or not part or len(found) >= limit:
+            pages = number(dig(payload, total)) if page and total else None
+            more = bool(token and cursor) or (page and (pages is None or i + 1 < pages) and i + 1 < MAX_PAGES)
+            if not more or (page and not total):
                 break
         return found[:limit]
 
@@ -491,11 +502,15 @@ class MappedHttpBank:
         fields: Map,
         following: str = "",
         cursor: str = "",
+        page: str = "",
+        first: int = 1,
+        total: str = "",
         limit: int = 1000,
         **extra: Any,
     ) -> list[T]:
         """Список наших моделей из строк банка."""
-        found = await self.rows(path, params=params, items=items, following=following, cursor=cursor, limit=limit)
+        found = await self.rows(path, params=params, items=items, following=following, cursor=cursor, page=page,
+                                first=first, total=total, limit=limit)  # fmt: skip
         return [self.one(model, row, fields, **extra) for row in found]
 
     def document(self, payload: Any, draft: PaymentDraftInput | None = None) -> Document:
