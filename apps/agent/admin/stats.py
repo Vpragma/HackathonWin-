@@ -17,6 +17,7 @@ from typing import Any
 
 from apps.agent import texts
 from apps.agent.admin.code_guard import hide_codes
+from apps.agent.admin.outcome import unclear
 from apps.agent.obs.journal import Journal
 from apps.common.clock import Clock
 from apps.common.operations import RiskClass
@@ -87,17 +88,20 @@ class Stats:
         rows = self.journal.select(
             "SELECT trace_id, session_id, user, MIN(CASE WHEN event='user_message' OR event='state' THEN event_id END), "
             "MAX(CASE WHEN event='answer' THEN event_id END), MAX(CASE WHEN event='answer' THEN json_extract(body,'$.result_brief') END), "
-            "MAX(CASE WHEN event='answer' THEN error_code END) FROM events "
+            "MAX(CASE WHEN event='answer' THEN error_code END), "
+            "MAX(event='tool_call' AND actor='agent' AND status='ok'), MAX(event='handoff' AND tool='handoff_message') FROM events "
             f"WHERE ts>=? AND {TURN} GROUP BY trace_id HAVING MAX(event='user_message')=1",
             (since,),
         )
         kinds: dict[str, int] = {}
         times: list[int] = []
         failed = 0
-        for _trace, _sess, _user, first, last, brief, code in rows:
-            kind, _ = split_answer(brief)
+        for _trace, _sess, _user, first, last, brief, code, helped, human in rows:
+            kind, text = split_answer(brief)
             kinds[kind or "none"] = kinds.get(kind or "none", 0) + 1
-            if not kind or code in FAILED_CODES or (kind == "error" and code in FAILED_CODES):
+            # «Напишите, что сделать» без единой операции — не понял, хотя ответ и есть; разговор у сотрудника — не в счёт
+            missed = kind == "answer" and not helped and not human and unclear(text)
+            if not kind or code in FAILED_CODES or missed:
                 failed += 1
             if first and last:
                 times.append(max(0, (nanos(last) - nanos(first)) // 1_000_000))

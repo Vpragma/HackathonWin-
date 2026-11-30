@@ -153,7 +153,7 @@ class Exams:
         started = time.monotonic()
         # команда собрана из постоянных частей: имя набора и модели проверены по списку, строк от человека в ней нет
         self._process = subprocess.Popen(  # noqa: S603
-            [sys.executable, str(EVALS / args[0]), *args[1:]], cwd=str(ROOT), env=env, stdout=subprocess.PIPE,
+            [sys.executable, "-u", str(EVALS / args[0]), *args[1:]], cwd=str(ROOT), env=env, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
         )  # fmt: skip
         assert self._process.stdout is not None

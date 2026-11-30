@@ -98,6 +98,7 @@ export function Rate({ answer, onCallHuman }: { answer: AgentResponse; onCallHum
     void rate("bad", comment.trim());
   };
   const stuck = answer.kind === "error" || answer.refusal?.code === "assistant_disabled";
+  const form = value === "bad" && !thanks;
   const call = onCallHuman ? (
     <button type="button" className="rate__send" onClick={onCallHuman}>
       {t("handoff.call")}
@@ -113,12 +114,17 @@ export function Rate({ answer, onCallHuman }: { answer: AgentResponse; onCallHum
           <button type="button" className="rate__btn" aria-pressed={value === "bad"} aria-label={t("rate.bad")} title={t("rate.bad")} onClick={() => void rate("bad")}>
             <Icon name="thumb-down" size={16} />
           </button>
+          {onCallHuman && !form && (!stuck || thanks) ? (
+            <button type="button" className="rate__btn" aria-label={t("handoff.call")} title={t("handoff.call")} onClick={onCallHuman}>
+              <Icon name="user" size={16} />
+            </button>
+          ) : null}
         </div>
         {thanks ? (
           <p className="rate__thanks" role="status">
             {thanks}
           </p>
-        ) : value === "bad" ? (
+        ) : form ? (
           <form className="rate__form" onSubmit={submit}>
             <input className="rate__input" value={comment} maxLength={500} aria-label={t("rate.what")} placeholder={t("rate.what")} onChange={(e) => setComment(e.target.value)} />
             <button type="submit" className="rate__send">

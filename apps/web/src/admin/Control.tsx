@@ -28,6 +28,20 @@ export function History({ items }: { items: Change[] }) {
   );
 }
 
+const SHOWN_CHANGES = 12;
+
+/** История раздела панелью: обновляется, когда меняется шапка (новое изменение, решение второго). */
+export function SectionHistory({ section }: { section: string }) {
+  const desk = useDesk();
+  const state = useLoad(() => desk.api.changes(section), [section], 8000);
+  if (!state.data?.items.length) return null;
+  return (
+    <Panel title={at("common.history")}>
+      <History items={state.data.items.slice(0, SHOWN_CHANGES)} />
+    </Panel>
+  );
+}
+
 /** Изменения, которые ждут второго: видно на каждом экране пульта. */
 export function PendingBar() {
   const desk = useDesk();
@@ -113,6 +127,7 @@ export function StopSection() {
         {level > 0 ? <p className="adm-muted">{waiting ? at("common.asked") : at("common.danger_note")}</p> : null}
         <Notes error={error} note={note} />
       </div>
+      <SectionHistory section="stop" />
     </>
   );
 }
@@ -183,6 +198,7 @@ export function OperationsSection() {
           </ul>
         </Panel>
       ))}
+      <SectionHistory section="operations" />
     </>
   );
 }
@@ -456,6 +472,9 @@ export function ModelSection() {
             );
           })}
         </ul>
+        <p className="adm-muted">
+          {at("model.mode")}: {atOr(`model.modes.${data.mode}`, data.mode)}. {at("model.mode_note")}
+        </p>
         <div className="adm-row adm-row--apart">
           <p className="adm-muted">{at("model.key_note")}</p>
           {data.exam.due ? null : (

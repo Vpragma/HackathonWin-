@@ -175,9 +175,16 @@ async def login(body: LoginBody, request: Request):
 @router.post("/logout")
 async def logout(request: Request, authorization: str | None = Header(default=None)):
     staff = _who(request, authorization)
-    svc = request.app.state.admin.service
+    admin = request.app.state.admin
+    svc = admin.service
     svc.log(staff, "logout")
     svc.staff.logout((authorization or "")[7:].strip())
+    for item in admin.handoffs.release(staff.id):
+        # ушёл, не вернув разговор: он снова в очереди, клиент об этом знает
+        gone = texts.t("handoff.left", name=staff.name.split()[0])
+        item.say("system", gone, svc.clock.now())
+        admin.note(item, "handoff_released")
+        await admin.push(item, gone)
     return {"status": "ok"}
 
 

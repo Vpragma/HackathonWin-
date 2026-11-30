@@ -24,7 +24,7 @@ from apps.agent.admin.routes import admin_error, bank_error, router
 from apps.agent.admin.service import AdminError, AdminService
 from apps.agent.admin.state import AdminState
 from apps.agent.admin.stats import Stats
-from apps.agent.privacy.labeler import scrub, user_label
+from apps.agent.privacy.labeler import user_label
 from apps.common.settings import is_testing
 
 if TYPE_CHECKING:
@@ -90,6 +90,8 @@ class Admin:
 
     def full_answer(self, trace_id: str) -> str:
         """Ответ целиком, с метками вместо имён, пока ход в памяти сервиса."""
+        from apps.agent.privacy.labeler import scrub
+
         state = self.agent.store.turns.get(trace_id)
         if state is None or state.response is None:
             return ""

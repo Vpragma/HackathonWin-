@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { History } from "./Control";
+import { History, SectionHistory } from "./Control";
 import { at, atOr } from "./text";
 import type { Exam, ExamResult, Failure, Verify } from "./types";
 import { Button, can, channelName, clientName, Empty, Field, Loading, Masked, Notes, num, Panel, percent, Pill, saveFile, Stat, Toggle, useAction, useDesk, useLoad, when } from "./ui";
@@ -354,6 +354,7 @@ export function ClientsSection() {
           ))}
         </ul>
       </Panel>
+      <SectionHistory section="clients" />
     </>
   );
 }

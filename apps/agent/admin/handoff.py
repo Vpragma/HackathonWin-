@@ -108,8 +108,9 @@ class HandoffStore:
 
     def items(self) -> list[Handoff]:
         with self._lock:
+            # кто ждёт дольше — первый; законченные — с последнего
             order = {WAITING: 0, ACTIVE: 1, CLOSED: 2}
-            return sorted(self._items.values(), key=lambda h: (order[h.status], -h.at.timestamp()))
+            return sorted(self._items.values(), key=lambda h: (order[h.status], h.at.timestamp() * (-1 if h.status == CLOSED else 1)))
 
     def waiting(self) -> int:
         with self._lock:
@@ -121,6 +122,14 @@ class HandoffStore:
                 return False
             item.status, item.operator_id, item.operator_name, item.taken_at = ACTIVE, operator_id, operator_name, at
             return True
+
+    def release(self, operator_id: str) -> list[Handoff]:
+        """Сотрудник ушёл, не вернув разговоры: они снова в очереди, клиент без ответа не остаётся."""
+        with self._lock:
+            mine = [h for h in self._items.values() if h.status == ACTIVE and h.operator_id == operator_id]
+            for item in mine:
+                item.status, item.operator_id, item.operator_name, item.taken_at = WAITING, "", "", None
+            return mine
 
     def close(self, item: Handoff, at: datetime) -> bool:
         with self._lock:

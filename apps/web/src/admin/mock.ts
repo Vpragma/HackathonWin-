@@ -290,6 +290,10 @@ function route(me: Person | null, path: string, opts: RequestOptions): unknown {
       return { items: all.filter((r) => !value || r.value === value), good: all.filter((r) => r.value === "good").length, bad: all.filter((r) => r.value === "bad").length, guests: 14 };
     }
     case "changes": {
+      if (!parts[1] && method === "GET") {
+        const prefix = { operations: "op.", stop: "stop.", clients: "clients.", model: "model.", rules: "" }[query.get("section") ?? ""];
+        return { items: desk.changes.filter((c) => prefix !== undefined && c.key.startsWith(prefix)) };
+      }
       if (!parts[1]) return change(me, String(body.key), body.value);
       const item = desk.changes.find((c) => c.id === parts[1]);
       if (!item || item.status !== "pending") fail("ALREADY_DECIDED", 409, "Решение по этому изменению уже принято.");

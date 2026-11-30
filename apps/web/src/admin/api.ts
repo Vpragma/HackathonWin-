@@ -68,6 +68,8 @@ export interface AdminApi {
   decideRating(id: string, status: string): Promise<unknown>;
   change(key: string, value: unknown): Promise<{ change: Change; applied: boolean; header: Header }>;
   decide(id: string, accept: boolean): Promise<{ change: Change; header: Header }>;
+  /** История изменений раздела: кто, когда, что было и что стало. */
+  changes(section: string): Promise<{ items: Change[] }>;
   operations(): Promise<OperationsData>;
   rules(): Promise<RulesData>;
   model(): Promise<ModelData>;
@@ -118,6 +120,7 @@ export function adminApi(call: Call, download: (path: string) => Promise<Blob>):
     decideRating: (x, status) => post(`/ratings/${id(x)}`, { status }),
     change: (key, value) => post("/changes", { key, value }),
     decide: (x, accept) => post(`/changes/${id(x)}/decide`, { accept }),
+    changes: (section) => call(`/changes?section=${id(section)}`),
     operations: () => call("/operations"),
     rules: () => call("/rules"),
     model: () => call("/model"),

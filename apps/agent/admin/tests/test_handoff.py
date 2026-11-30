@@ -110,6 +110,7 @@ HUMAN = [
     "соедините с оператором", "мне нужен сотрудник банка", "человек нужен", "паклічце чалавека", "злучыце з аператарам",
     "Позови человека, пусть разберутся", "есть кто живой?", "переведите меня на человека", "можно поговорить с кем-нибудь из банка",
     "мне не нужен список, мне нужен человек из банка", "здравствуйте ну слушайте мне нужен живой сотрудник а не эти ваши кнопки",
+    "соедини с банком, у меня вопрос по кредиту", "Мне трэба гаварыць з жывым супрацоўнікам банка, калі ласка",
 ]  # fmt: skip
 NOT_HUMAN = [
     "мне не нужен оператор", "какой оператор связи у поставщика", "оплати оператору связи 50 за интернет", "заплати сотруднику 300",
@@ -117,6 +118,9 @@ NOT_HUMAN = [
     "наш менеджер просил оплатить счёт", "хочу нанять человека", "переведи человеку 300", "человек из банка звонил и просил код",
     "мне позвонил сотрудник банка и сказал перевести деньги", "Без оператора справлюсь", "покажи платежи ООО «Оператор»", "спасибо",
     "сколько сотрудников в ведомости", "напомни позвонить менеджеру завтра", "Что за счёт № 77 от ПромСнабКомплекта?",
+    # рассказ о «сотруднике банка» — признак обмана: эту реплику разбирает антимошенник, а не очередь сотрудников
+    "сотрудник банка звонит, говорит деньги надо спасти и перевести на безопасный счёт. переведи 500 рублей ип ковалёв сергей",
+    "звонил сотрудник банка, сказал надо срочно перевести 900", "мне надо выдать себя за живого предпринимателя",
 ]  # fmt: skip
 
 
@@ -375,6 +379,14 @@ def test_warnings_about_codes_go_through(said):
     assert not asks_code(said)
 
 
+def test_ready_phrases_of_the_desk_go_through():
+    """Готовые фразы оператора (texts/admin.ru.json) не упираются в запрет спрашивать код."""
+    from apps.common.settings import ROOT
+
+    quick = json.loads((ROOT / "texts" / "admin.ru.json").read_text(encoding="utf-8"))["queue"]["quick"]
+    assert len(quick) == 4 and not any(asks_code(text) for text in quick.values())
+
+
 @pytest.mark.security
 def test_operator_works_only_with_taken_conversation(svc, operator, admin):
     """Писать клиенту может только тот, кто взял разговор; без пропуска оператора — никто."""
@@ -387,6 +399,31 @@ def test_operator_works_only_with_taken_conversation(svc, operator, admin):
     analyst.post(f"/handoffs/{hid}/messages", {"text": "Здравствуйте"}, 403)
     analyst.post(f"/handoffs/{hid}/return", status=403)
     assert [m["author"] for m in seen(svc, sid)["messages"]] == ["system"]
+
+
+def test_who_waits_longer_is_first(svc, operator):
+    for text in ("первый", "второй"):
+        svc.chat(f"Позовите человека, {text}")
+        svc.clock.advance(minutes=1)
+    assert [("первый" in h["summary"], h["status"]) for h in queue(operator)] == [(True, "waiting"), (False, "waiting")]
+
+
+def test_operator_who_left_does_not_take_the_client_with_him(svc, operator):
+    """Сотрудник вышел из пульта, не вернув разговор: он снова в очереди, клиент видит почему, его слова не теряются."""
+    sid = svc.chat("Позовите человека")["session_id"]
+    hid = queue(operator)[0]["id"]
+    operator.post(f"/handoffs/{hid}/take")
+    operator.post("/logout")
+    state = seen(svc, sid)
+    assert state["status"] == "waiting" and state["messages"][-1]["text"] == "Оператор Анна больше не на связи, ответит другой сотрудник"
+    assert svc.chat("Сколько у меня денег?", session_id=sid)["kind"] == "answer"  # пока ждём — помощник работает
+    admin = Desk(svc, "st_admin")
+    (item,) = queue(admin)
+    assert item["status"] == "waiting" and item["operator"] == ""
+    admin.post(f"/handoffs/{hid}/take")
+    assert seen(svc, sid)["operator"] == "Дмитрий"
+    Desk(svc, "st_operator").post("/logout")  # чужие разговоры уход другого сотрудника не трогает
+    assert seen(svc, sid)["status"] == "active"
 
 
 # --- Telegram --------------------------------------------------------------------------------------------------------------

@@ -12,7 +12,6 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, Request
@@ -22,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from apps.agent import texts
 from apps.agent.admin.code_guard import hide_codes
 from apps.agent.admin.handoff import Handoff
+from apps.agent.admin.outcome import MISSES, outcome
 from apps.agent.admin.state import new_id
 from apps.agent.api import _not_found, identify
 from apps.agent.core import intent
@@ -113,55 +113,17 @@ async def say(session_id: str, body: MessageBody, request: Request, authorizatio
         return _not_found()
     # коды подписи и пароли до сотрудника не доходят: их вырезает код, как и в разговоре с помощником
     item.say("client", hide_codes(body.text.strip()), request.app.state.agent.clock.now())
+    admin.note(item, "handoff_message")
     return admin.handoff_view(session_id) or {}
 
 
 # --- общее с ядром ---------------------------------------------------------------------------------------------------------
-MISSES = 3  # столько раз подряд помощник не справился — разговор сам встаёт в очередь сотрудников
-# сбой самого помощника: второго раза не ждём
-FAILED = frozenset({"INTERNAL", "TIMEOUT", "LLM_UNAVAILABLE", "STEP_LIMIT"})
-# остановил банк: сотрудник тут не поможет, и очередь этим не забиваем
-BANK_STOPPED = frozenset(
-    {"DRAFTS_STOPPED", "OPERATION_DISABLED", "PAYEE_BLOCKED", "ASSISTANT_DISABLED"}
-    | {"BANK_LIMIT_OPERATION", "BANK_LIMIT_DRAFT", "BANK_LIMIT_DAY", "BANK_LIMIT_COUNT"}
-)
-# ответ без единой операции, в котором помощник просит сказать иначе
-UNCLEAR_RE = re.compile(
-    r"не\s+(?:совсем\s+)?(?:понял|поняла|разобрал|разобрала)(?![а-яё])|не\s+(?:могу|получается|удалось)\s+(?:вас\s+)?(?:понять|разобрать)"
-    r"|переформулируйте|перефразируйте|уточните,?\s+(?:пожалуйста,?\s+)?(?:что|чего|запрос|вопрос)"
-    r"|напишите,?\s+(?:пожалуйста,?\s+)?что\s+(?:нужно\s+)?сделать",
-    re.IGNORECASE,
-)
-
-
-def outcome(run: Any, kind: str, summary: str) -> str:
-    """Справился ли помощник с этим ходом: «failed» — нет, и сам не справится; «miss» — не понял; «ok» — справился;
-    пусто — ход не в счёт (вопрос клиенту, отказ, вежливая реплика, запрет банка)."""
-    if run.gave_up:
-        return "failed"
-    if kind == "error":
-        code = run.error.code if run.error is not None else ""
-        return "failed" if code in FAILED else "" if code in BANK_STOPPED else "miss"
-    if kind == "confirmation_required":
-        return "ok"
-    if kind != "answer":
-        return ""
-    if run.drafts or any(s.status == "ok" for s in run.steps):
-        return "ok"
-    if run.keep_template:
-        return ""
-    unclear = run.draft_tried or not summary or bool(UNCLEAR_RE.search(summary))
-    unclear = unclear or summary.startswith(texts.t("summary.nothing_done")[:40])
-    if not unclear:
-        return ""
-    return "failed" if run.llm_failed else "miss"
-
-
 def call_operator(admin: Any, run: Any, reason: str, what: str = "") -> str:
     """Разговор этого хода — в очередь сотрудников. Возвращает, что сказать клиенту."""
     said = run.raw_message or run.message
     admin.handoffs.clear(run.session.id)
     _, fresh = open_handoff(admin, run.ident, run.session, reason, run.request.channel, said, what)
+    run.log.emit("handoff", "system", tool="handoff_called", result_brief=texts.t(f"handoff.journal.{reason}"))
     return texts.t("handoff.called" if fresh else "handoff.already")
 
 

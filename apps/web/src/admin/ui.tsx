@@ -268,7 +268,8 @@ export function seconds(ms: number | null | undefined): string {
 
 export function when(iso: string | null | undefined): string {
   if (!iso) return "—";
-  const today = new Date().toISOString().slice(0, 10);
+  // день — по часам сотрудника: после полуночи по Минску по UTC ещё вчера
+  const today = new Date().toLocaleDateString("sv-SE");
   return iso.slice(0, 10) === today ? formatTime(iso) : `${formatDate(iso)}, ${formatTime(iso)}`;
 }
 

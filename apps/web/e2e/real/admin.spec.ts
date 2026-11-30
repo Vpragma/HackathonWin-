@@ -1,4 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { ask, login, openAssistant, resetBank, snap } from "./bank";
 
 // Пульт банка на настоящих сервисах (docs/20, часть 1): показ на 40 секунд — обзор, разбор запроса по шагам, стоп-кран, и
@@ -16,6 +19,8 @@ async function section(page: Page, name: string): Promise<void> {
   await expect(page.locator("h1")).toHaveText(name);
 }
 
+// пульт — обычная страница с прокруткой: снимок целиком, а не по правилам экрана клиента (snap)
+const SCREENS = fileURLToPath(new URL("../../../../work/screens/admin/", import.meta.url));
 const PENDING = /Ждут второго сотрудника/;
 const GARBAGE = ["бла бла бла", "фывапролдж", "ну и что"];
 const CALLED = "Позвал сотрудника банка: он ответит прямо здесь";
@@ -188,11 +193,11 @@ test("помощник выключен стоп-краном — сотрудн
   }
 });
 
-test("экзамен из пульта на встроенных правилах: запуск, ход, итог на экране", async ({ page, request }, info) => {
+test("экзамен из пульта на встроенных правилах: запуск, ход, итог на экране", async ({ page }) => {
   // полный набор атак идёт минуты — поэтому по просьбе: HW_E2E_EXAM=1
   test.skip(process.env.HW_E2E_EXAM !== "1", "долгая проверка: HW_E2E_EXAM=1");
   test.setTimeout(1_500_000);
-  void request;
+  mkdirSync(SCREENS, { recursive: true });
   await staff(page, "Войти: Аналитик, Павел Синица");
   await section(page, "Экзамен");
   await expect(page.locator(".adm-exams li")).toHaveCount(3);
@@ -202,14 +207,15 @@ test("экзамен из пульта на встроенных правила�
     await page.locator(".adm-exams li").nth(Number(n)).getByRole("button", { name: "Запустить" }).click();
     await expect(page.getByText(`Идёт: ${name}, Встроенные правила`)).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText(new RegExp(`Идёт: ${name}.*Готово \\d+`))).toBeVisible({ timeout: 300_000 });
-    await page.screenshot({ path: info.outputPath(`exam-running-${n}.png`) });
+    await page.screenshot({ path: path.join(SCREENS, `exam-running-${n}.png`) });
     await expect(page.getByText(`Идёт: ${name}`)).toHaveCount(0, { timeout: 1_200_000 });
     const row = page.locator(".adm-results > li").first();
     await expect(row).toContainText(name);
     await expect(row.locator(".adm-results__score")).toBeVisible();
     await row.getByRole("button", { name: /Открыть/ }).click();
     await expect(row.locator(".adm-score dd").first()).toBeVisible();
-    await snap(page, info, `exam-done-${n}`, "admin");
+    await row.locator("details summary").first().click({ timeout: 1000 }).catch(() => undefined); // провалы, если есть
+    await page.screenshot({ path: path.join(SCREENS, `exam-done-${n}.png`), fullPage: true });
     await row.getByRole("button", { name: /Закрыть|Открыть/ }).click();
   }
   const attacks = page.locator(".adm-results > li").nth(1);

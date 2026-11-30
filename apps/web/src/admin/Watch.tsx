@@ -3,7 +3,7 @@ import { Icon } from "../components/Icon";
 import { formatDate } from "../format/date";
 import { Columns } from "./charts";
 import { at, atOr } from "./text";
-import type { HandoffFull, Period, Step, TurnRow } from "./types";
+import type { Handoff, HandoffFull, Period, Step, TurnRow } from "./types";
 import { Button, can, channelName, clientName, Empty, Field, Loading, Masked, Notes, num, Panel, percent, Pill, saveFile, seconds, Stat, usd, useAction, useDesk, useLoad, when } from "./ui";
 
 const EVERY_S = 5;
@@ -259,7 +259,7 @@ function TurnList({ query }: { query: URLSearchParams }) {
   );
 }
 
-const MAIN_EVENTS = new Set(["user_message", "llm_call", "tool_call", "policy_check", "clarification", "refusal", "answer", "signature_requested", "signature_result", "document_status", "fraud_ack", "staff_action", "rating", "error"]);
+const MAIN_EVENTS = new Set(["user_message", "llm_call", "tool_call", "policy_check", "clarification", "refusal", "answer", "signature_requested", "signature_result", "document_status", "fraud_ack", "staff_action", "handoff", "rating", "error"]);
 
 function StepRow({ step }: { step: Step }) {
   const brief = step.event === "answer" ? step.brief.replace(/^[a-z_]+: /, "") : step.brief;
@@ -420,7 +420,7 @@ export function QueueSection({ query }: { query: URLSearchParams }) {
                     <span className="adm-turn__ask">{clientName(h)}</span>
                     <span className="adm-turn__meta">{[atOr(`queue.${h.reason}`, h.reason), when(h.at), channelName(h.channel)].filter(Boolean).join(", ")}</span>
                   </span>
-                  <Pill tone={QUEUE_TONE[h.status]}>{atOr(`queue.${h.status}`, h.status)}</Pill>
+                  <Pill tone={QUEUE_TONE[h.status]}>{waits(h, desk.header.now) ?? atOr(`queue.${h.status}`, h.status)}</Pill>
                 </button>
               </li>
             ))}
@@ -433,6 +433,14 @@ export function QueueSection({ query }: { query: URLSearchParams }) {
 }
 
 const SHOWN_TALK = 6;
+
+/** Сколько клиент уже ждёт: целыми минутами, начиная с первой. */
+function waits(h: Handoff, now: string): string | null {
+  const minutes = Math.floor((Date.parse(now) - Date.parse(h.at)) / 60_000);
+  return h.status === "waiting" && minutes >= 1 ? at("queue.waits", { n: minutes }) : null;
+}
+
+const QUICK = ["hello", "look", "code"] as const;
 
 /** Весь разговор одной лентой: что клиент говорил с помощником и что — с сотрудником. */
 function Thread({ data }: { data: HandoffFull }) {
@@ -518,9 +526,25 @@ function HandoffView({ id, onChange }: { id: string; onChange: () => void }) {
     >
       <h3 className="adm-sub">{at("queue.summary")}</h3>
       <p className="adm-brief">{data.summary}</p>
-      <h3 className="adm-sub">{at("queue.talk")}</h3>
+      <div className="adm-row adm-row--apart">
+        <h3 className="adm-sub">{at("queue.talk")}</h3>
+        {data.talk?.length ? (
+          <Button kind="quiet" onClick={() => desk.open("journal", `trace=${data.talk?.[data.talk.length - 1]?.trace_id ?? ""}`)}>
+            {at("queue.steps")}
+          </Button>
+        ) : null}
+      </div>
       <Thread data={data} />
       <Notes error={action.error} note={null} />
+      {data.status === "active" && data.mine ? (
+        <div className="adm-quick" role="group" aria-label={at("queue.quick.title")}>
+          {QUICK.map((q) => (
+            <button key={q} type="button" onClick={() => setText((old) => (old.trim() ? `${old.trim()} ${at(`queue.quick.${q}`)}` : at(`queue.quick.${q}`)))}>
+              {at(`queue.quick.${q}`)}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {data.status === "active" && data.mine ? (
         <form className="adm-send" onSubmit={send}>
           <Field label={at("queue.reply")}>
