@@ -11,6 +11,7 @@ import { formatMoney } from "../format/money";
 import { monthLabel } from "../money/parts";
 import { useShell } from "../shell/ShellContext";
 import { t, type TextKey } from "../texts";
+import { orderName } from "./docs";
 import { Block, LoadError, Page, Waiting } from "./parts";
 import { useBankCaps } from "./useBankCaps";
 
@@ -86,7 +87,7 @@ function Orders({ items }: { items: Document[] }) {
             <Link className="bb-order" to={`/documents/${encodeURIComponent(d.id)}`}>
               <span className="bb-order__text">
                 <span className="bb-order__name">
-                  <BankText value={d.payee?.name ?? docTitle(d)} />
+                  <BankText value={orderName(d)} />
                 </span>
                 <span className="bb-order__title num">{docTitle(d)}</span>
               </span>

@@ -13,6 +13,7 @@ import { useLoad } from "../money/useLoad";
 import { NAV } from "../shell/Shell";
 import { useShell } from "../shell/ShellContext";
 import { t } from "../texts";
+import { orderName } from "./docs";
 import { sectionsOf } from "./look";
 import { AccountCard, Block, DayList, Facts, LoadError, Page, Waiting } from "./parts";
 import { useBankCaps } from "./useBankCaps";
@@ -102,7 +103,7 @@ function Waits({ documents }: { documents: Document[] }) {
               <Link className="bb-row" to={`/sign?doc=${encodeURIComponent(d.id)}`}>
                 <span className="bb-row__text">
                   <span className="bb-row__title">
-                    <BankText value={d.payee?.name ?? d.title ?? ""} />
+                    <BankText value={orderName(d)} />
                   </span>
                   <span className="bb-row__sub num">{docTitle(d)}</span>
                 </span>
