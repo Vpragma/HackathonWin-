@@ -142,6 +142,15 @@ async function toTop(turn) {
   await pause(200);
 }
 
+/** Закрыть журнал, «Что видел…» и лист «Почему так?»: клавишей, а если окно осталось — его же кнопкой. */
+async function closePanel(page) {
+  await page.keyboard.press("Escape");
+  await pause(400);
+  const close = page.getByRole("dialog").getByRole("button", { name: /^Закрыть/ }).filter({ visible: true }).first();
+  if (await close.isVisible().catch(() => false)) await close.click();
+  await pause(300);
+}
+
 /** Учебное окно «Телефон, демо» с кодом: сворачивается нажатием на заголовок, чтобы не закрывать экран. */
 async function foldPhone(page) {
   const head = on.phoneHead(page);
@@ -204,14 +213,18 @@ async function client(site, context, where) {
       await verify.click();
       await pause(1200);
     });
-    await page.keyboard.press("Escape");
-    await pause(300);
+    await closePanel(page);
     await step(page, where, "model", async () => {
-      await page.getByRole("button", { name: /^Что видел/ }).last().click();
+      const seen = page.getByRole("button", { name: /^Что видел/ });
+      // на телефоне эта строка — внутри листа «Почему так?»
+      if (!(await seen.last().isVisible().catch(() => false))) {
+        await page.getByRole("button", { name: "Почему так?" }).last().click();
+        await seen.last().waitFor({ timeout: 10_000 });
+      }
+      await seen.last().click();
       await pause(900);
     });
-    await page.keyboard.press("Escape");
-    await pause(300);
+    await closePanel(page);
     await step(page, where, "passport", async () => {
       await on.signed(page).getByRole("link", { name: /Паспорт/ }).first().click();
       await page.getByRole("heading", { name: /^Паспорт/ }).first().waitFor({ timeout: 20_000 });
@@ -275,7 +288,10 @@ async function shared(site, context, where) {
   await desk("admin", "overview", "desk-overview");
   await desk("admin", "journal", "desk-talks");
   await desk("security", "journal", "desk-talk", async (page) => {
-    await page.getByRole("button", { name: /контрагент.*800 за аренду/ }).first().click();
+    const rows = page.getByRole("button", { name: /за аренду/ });
+    const masked = rows.filter({ hasText: /контрагент/ }); // лучше строка, где имя заменено меткой
+    await rows.first().waitFor({ timeout: 20_000 });
+    await ((await masked.count()) ? masked : rows).first().click();
     await pause(1200);
   });
   await desk("security", "stop", "desk-stop");

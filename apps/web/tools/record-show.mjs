@@ -205,7 +205,7 @@ const SCENES = [
       await show.click(world.client.getByRole("button", { name: "Попробовать как гость" }), 100);
       await show.wait(() => on.field(world.client).waitFor({ timeout: 40_000 }), 500);
       await show.wait(() => pause(900), 300);
-      show.say("home", "Помощник встречает делом", "Что ждёт подписи, сколько на счёте, куда ушли деньги в ноябре — до первого вопроса.");
+      show.say("home", "Помощник встречает делом", "Что ждёт подписи, сколько на счёте, сколько потрачено за месяц — до первого вопроса.");
       await show.hold(2600);
     },
   },
@@ -242,7 +242,9 @@ const SCENES = [
       await show.wait(() => on.signed(page).waitFor({ timeout: 40_000 }), 500);
       await show.wait(() => page.waitForFunction(() => [...document.querySelectorAll("[data-doc-status]")].at(-1)?.getAttribute("data-doc-status") === "EXECUTED", null, { timeout: 40_000 }), 900);
       show.say("signed", "Подписано: деньги ушли по слову человека", "Создан, подписан, принят, исполнен — каждый шаг со временем. Паспорт платежа объясняет каждое поле.");
-      await show.click(on.phoneHead(page), 300);
+      await show.hold(600);
+      // окно «Телефон» сворачивается само; осталось открытым — сворачиваем, чтобы не закрывало итог
+      if ((await on.phoneHead(page).count()) && (await on.phoneHead(page).getAttribute("aria-expanded")) === "true") await show.click(on.phoneHead(page), 300);
       await show.move(on.signed(page).getByRole("link", { name: /Паспорт/ }).first());
       await show.hold(2700);
     },
