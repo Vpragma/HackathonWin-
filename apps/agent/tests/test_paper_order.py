@@ -168,7 +168,7 @@ def test_print_next_to_a_cancel_gives_the_file_and_touches_nothing(talk: Talk, s
     assert ops(a) == ["get_payment_order_pdf"] and talk.documents() == before
     assert a["view"]["files"], a["summary"]
     told = " ".join([a["summary"], *a["view"].get("more_text", [])])
-    assert texts.t("clarify.second_cancel") in told, told
+    assert "166" in told and "отмен" in told.lower(), told  # про отмену сказано прямо: вопрос с кнопками
 
 
 def test_outage_of_the_bank_is_said_plainly(talk: Talk) -> None:

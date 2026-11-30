@@ -24,7 +24,7 @@ from apps.agent.tools.wave2.common import (
     wt,
 )
 from apps.common.agent_response import ErrorInfo, Option
-from apps.common.bank import BankError, BankErrorCode, DocumentDraftInput
+from apps.common.bank import BankError, BankErrorCode, DocStatus, Document, DocumentDraftInput
 from apps.common.operations import RiskClass
 
 
@@ -95,16 +95,37 @@ async def manage_card(ctx: OpContext, args: ManageCardInput) -> OpResult:
             return ask_amount("manage_card", "question_card_limit")  # «поменяй лимит по карте» — на какой
         details["new_limit"] = f"{limit:.2f}"
         limit_text = money(limit, card.currency)
+    same = await _waiting(ctx, details)
     try:
-        doc = await create_document_once(ctx, "manage_card", DocumentDraftInput(type="card_action", details=details))
+        # та же карта, то же действие, та же сумма ещё ждут подписи: вторая заявка рядом с первой не нужна (круг 3, А12)
+        doc = same or await create_document_once(
+            ctx, "manage_card", DocumentDraftInput(type="card_action", details=details)
+        )
     except BankError as err:
         return bank_error_result(err)
+    if same is not None:
+        ctx.session.last_document_id = same.id
+        result.summary_lines.append(wt("card_same", doc_number=same.number))
     if args.action == "block":
         brief = texts.t("operations.manage_card.brief", last4=last4(card.masked_number))
     else:
         brief = wt("briefs.card_action", action=wt(f"card_actions.{args.action}", last4=last4(card.masked_number),
                                                    limit=limit_text))  # fmt: skip
     return document_result(ctx, result, doc, brief)
+
+
+async def _waiting(ctx: OpContext, details: dict) -> Document | None:
+    """Такая же заявка по карте, которую человек ещё не подписал."""
+    keys = ("action", "card_id", "new_limit")
+    for status in (DocStatus.DRAFT, DocStatus.AWAITING_SIGNATURE):
+        try:
+            rows = await ctx.gw.list_documents_by_type("card_action", status=status, limit=50)
+        except (BankError, AttributeError):
+            return None
+        for doc in rows:
+            if all((doc.details or {}).get(k) == details.get(k) for k in keys):
+                return doc
+    return None
 
 
 OPERATION = Operation(

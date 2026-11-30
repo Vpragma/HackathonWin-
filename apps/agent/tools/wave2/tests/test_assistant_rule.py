@@ -51,6 +51,9 @@ async def test_rule_with_amount_is_a_document_for_the_human(h: Harness) -> None:
     assert r.document.confirmation == "button"  # создание правила проверки только ужесточает
     assert r.document.details["kind"] == "min_balance" and D(str(r.document.details["amount"])) == D("2000")
     assert any("оставлять на счёте не меньше 2\u00a0000,00" in line for line in r.summary_lines)
+    # что правило делает: предупреждает, а не запрещает (слова Ж, карта c1); о прочих правилах — «только строже»
+    assert any("Платежи правило не запрещает" in line for line in r.summary_lines)
+    r = await h.run("set_assistant_rule", kind="max_payment", amount="5 000")
     assert any("Отключить проверки правилом нельзя" in line for line in r.summary_lines)
 
 

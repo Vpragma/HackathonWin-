@@ -434,6 +434,7 @@
     "unsigned_count": "Неподписанных документов",
     "cancelled_count": "Отменено документов",
     "held_count": "Документов на паузе",
+    "drafts_count": "Документов готово",
     "invoice_number": "Номер счёта на оплату",
     "invoice_date": "Дата счёта на оплату",
     "transactions_found": "Найдено операций",
@@ -673,6 +674,39 @@
     "unsigned_count": "Неподписанных: {count}",
     "search_transactions_day": "{date}, операций: {count}"
   },
+  "if_signed": {
+    "_about": "«Что будет, если я подпишу № …» (apps/agent/core/if_signed.py): отвечает код, ничего не готовит и не подписывает.",
+    "line": "Если подпишете № {doc_number}, спишется {total}.",
+    "line_fee": "Если подпишете № {doc_number}, спишется {total}: сумма {amount} и комиссия банка {fee}.",
+    "whom": "Получатель — {counterparty}; назначение — «{purpose}».",
+    "whom_only": "Деньги получит {counterparty} — сразу после подписи.",
+    "together": "Если подпишете все, вместе спишется {total}.",
+    "short": "На счёте для этого не хватит {shortfall}.",
+    "only_you": "Подписываете только вы: я ничего не подписал и не отправил.",
+    "done": "Документ № {doc_number} подписывать уже не нужно: его статус — «{status}», {date}.",
+    "held": "Документ № {doc_number} на паузе: подписать его можно после ответа на вопрос в карточке."
+  },
+  "several": {
+    "_about": "Несколько платежей в одной фразе (apps/agent/core/several.py): вопрос — об одном, с суммой и «за что».",
+    "who": "{what}: кому? Подходят несколько получателей «{said}».",
+    "why": "Вопрос только об этом платеже: остальные из вашей фразы готовлю по вашим словам.",
+    "what": "{amount} за {purpose}",
+    "what_for": "Платёж за {purpose}",
+    "invoice": "счёт № {invoice_number} на {amount}",
+    "invoice_of": "Счёт «{said}»",
+    "payment": "{amount}, {counterparty}",
+    "about": "{payment}. {question}",
+    "no_invoices": "Неоплаченных счетов получателя {counterparty} нет."
+  },
+  "second": {
+    "_about": "Два документа одной репликой (apps/agent/core/second.py).",
+    "ready": "Документов готово: {count}, осталось подписать каждый.",
+    "doc": "№ {doc_number} — {amount}, получатель {who}",
+    "doc_plain": "№ {doc_number} — {who}",
+    "numbered": "№ {doc_number}: {text}",
+    "together": "Вместе спишется {total}. {rest}"
+  },
+  "card_same": "Такая заявка уже ждёт подписи — № {doc_number}: показываю её, вторую не создавал.",
   "repeat_short": {
     "_about": "Строка ответа о том, что похоже на двойную оплату (apps/agent/tools/repeats.py); полный текст — в проверках карточки.",
     "period": "За {period} вы этому получателю уже заплатили {date}: {amount}.",
@@ -1606,6 +1640,18 @@
         }
       ],
       "reasons": {
+        "done": {
+          "what": "Такой же платёж уже был: документ № {doc_number} от {date}, статус «{status}».",
+          "why": "Получатель {counterparty}, сумма {amount} и назначение — те же.",
+          "done": "Нового документа нет, второй раз деньги не списаны.",
+          "next": "Если это другой платёж, назовите другое назначение: такой же банк второй раз за сутки не примет.",
+          "options": [
+            {
+              "id": "open_card",
+              "label": "Открыть документ"
+            }
+          ]
+        },
         "regular": {
           "what": "Похоже, регулярный платёж в этом месяце уже был.",
           "why": "Этому получателю каждый месяц уходит {amount}, и {date} такой платёж уже был, документ № {doc_number}."
@@ -2980,6 +3026,7 @@
   "registry": {
     "line": "Проверка получателя: {finding}. Решение за вами.",
     "line_many": "{finding}. Решение за вами.",
+    "batch_short": "Есть записи в реестрах: {names}",
     "_about": "Проверка получателя по реестрам (RegistryCheck, RegistryReason). Без обвинений: «в реестре есть запись», решает человек. Названия реестров сверить по официальным сайтам перед финалом (work/TEXT.md); в прототипе реестры — имитация с выдуманными компаниями.",
     "levels": {
       "green": "Замечаний нет",
@@ -3384,6 +3431,7 @@
     "limit_line": "{limit_name}: {limit}, использовано {used}.",
     "batch_included": "В пакет: {counterparty} — {amount} по счёту № {invoice_number}, срок {due_date}.",
     "batch_excluded": "Не вошло: {counterparty} — {amount} по счёту № {invoice_number}: {reason}.",
+    "repeat_other_sum": "Сумма другая, как вы сказали: {amount} вместо {was}.",
     "salary_line": "{employee}: {amount}.",
     "deposit_offer": "Предложение банка «{offer}»: {rate} % годовых, дней: {term}.",
     "credit_offer": "{offer}: до {limit}, {rate} % годовых. {conditions}",
@@ -4178,6 +4226,8 @@
     "waiting_payment": "Это расчёт; платёж № {number} на {amount} по-прежнему ждёт подписи. Для нового скажите «подготовь платёж».",
     "enough_yes": "Хватит: после платежа на счёте останется {after}.",
     "enough_no": "Не хватит: не хватает {after}.",
+    "enough_own": "Хватит. {rest}",
+    "payment_sum": "{counterparty}: {amount} + комиссия {fee} = спишется {total}.",
     "payment_line": "{counterparty}: {amount} + комиссия {fee} = спишется {total}. На счёте останется {after}.",
     "payment_short": "{counterparty}: {amount} + комиссия {fee} = спишется {total}. Денег на это не хватает: не хватит {after}.",
     "payment_line_no_fee": "{counterparty}: {amount}, комиссию назовёт банк. Без неё на счёте останется {after}.",
@@ -4333,6 +4383,7 @@
     }
   },
   "error_buttons": {
+    "open_card": "Карточка документа № {number} — ниже: проверьте данные и решайте, подписывать ли.",
     "_about": "Кнопки под ответом, на которые отвечает код: ключ — id кнопки из errors.*.options. cancel_draft и pay — просьба словами человека.",
     "cancel_draft": "Отмени черновик № {number}",
     "pay": "Заплати {words}",

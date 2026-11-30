@@ -58,6 +58,8 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
   const working = turn.phase === "streaming" || turn.phase === "recovering";
   const fact = activeFact ? answer?.facts?.find((f) => f.id === activeFact) : undefined;
   const pending = answer?.pending_action;
+  // документов в ответе может быть несколько («50 Савицкому и 100 Стройдреву»): карточка — у каждого, а не у первого
+  const cards = answer?.pending_actions?.length ? answer.pending_actions : pending ? [pending] : [];
   const kind = answer?.kind ?? (turn.phase === "failed" ? "error" : undefined);
 
   // Почему итог собран по шаблону (число без источника, модель не ответила) — служебное: оно показано в
@@ -136,17 +138,19 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
             </div>
           ) : null}
 
-          {pending ? (
+          {cards.map((card, i) => (
             <SignatureCard
-              documentId={pending.document_id}
-              documentNumber={pending.document_number}
-              expectedFingerprint={pending.fingerprint}
+              key={card.document_id}
+              documentId={card.document_id}
+              documentNumber={card.document_number}
+              expectedFingerprint={card.fingerprint}
               onBankChanged={onBankChanged}
               onAsk={onAsk}
               onPrefill={onPrefill}
               inChat
+              dense={i > 0}
             />
-          ) : null}
+          ))}
 
           {answer ? (
             <>

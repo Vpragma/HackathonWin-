@@ -86,8 +86,38 @@ def _check(code: str, result: str, fact_ids: list[str] | None = None, **values: 
     return Check(code=code, result=base, text=text, fact_ids=fact_ids or [], source="policy")  # type: ignore[arg-type]
 
 
+def _reduce_payload(amount: Decimal, cp: Counterparty, purpose: str, account: Account) -> dict[str, str]:
+    """Кнопка «Подготовить платёж на …»: кому, за что и с какого счёта — из этого же платежа. Получатель и назначение могли
+    быть ответами на вопросы, в словах исходной просьбы их нет (круг проверяющих 3, С8)."""
+    return {"action": "reduce_amount", "amount": f"{amount:.2f}", "counterparty_id": cp.id, "purpose": purpose[:210],
+            "from_account_id": account.id}  # fmt: skip
+
+
+async def _own_payee(ctx: OpContext, raw: str | None, chosen: str) -> str:
+    """Ответ на вопрос «кому?» относится к одному платежу. У вызова свой получатель, и человек назвал его в той же фразе
+    рядом с другим, — платим ему, а не выбранному для соседнего платежа (круг проверяющих 3, А2)."""
+    from apps.agent.core import payees
+
+    value = ctx.labeler.unmask_text(raw or "").strip()
+    known = ctx.session.known.get(value)
+    value = known[0].id if known is not None else value
+    if not value or value == chosen:
+        return chosen
+    try:
+        found = payees.mentions(ctx.session.message or "", await ctx.gw.directory())
+    except BankError:
+        return chosen
+    named = {c.id for m in found for c in m.cps}
+    return value if value in named and chosen in named else chosen
+
+
 async def _resolve_counterparty(ctx: OpContext, raw: str | None) -> Counterparty | OpResult:
     last = None if ctx.session.nobody else ctx.session.last_counterparty_id
+    if (chosen := ctx.session.resolved.get("counterparty_id")) and raw:
+        own = await _own_payee(ctx, raw, str(chosen))
+        if own != chosen:
+            ctx.session.resolved = {k: v for k, v in ctx.session.resolved.items() if k != "counterparty_id"}
+            raw = own
     value = ctx.session.resolved.get("counterparty_id") or raw or last
     # вариант из вопроса, ссылка или получатель прошлого хода — точно номер; из аргумента модели — номер, имя или УНП
     sure = bool(ctx.session.resolved.get("counterparty_id")) or not raw
@@ -993,13 +1023,24 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         # слов человека нет вовсе (операцию вызвали напрямую, не из чата) — сверять не с чем, назначение берём
         if not human or _purpose_from_human(said, human, cp.name):
             purpose = _no_command(said, cp) if human else said
-        elif own := _purpose_in_words(ctx.session.message):
+        elif invoice is None and (own := _purpose_in_words(ctx.session.message)):
             # модель пересказала по-своему («за свет» → «электроэнергия») — в документ идут слова человека
             purpose = texts.t("purpose_templates.from_words", words=own)
         else:
             ctx.log.emit("policy_check", "policy", tool="purpose_from_user", step=ctx.step_id, status="warning",
                          error_code="PURPOSE_NOT_FROM_USER", input={"field": "purpose"},
                          result_brief="назначения нет в словах человека — спрашиваем")  # fmt: skip
+    if not purpose and invoice is not None and (args.invoice_number or args.invoice_id):
+        # платим по счёту: назначение — его номер и дата, а не слово из фразы о соседнем платеже (круг 3, А6)
+        purpose = texts.t(
+            "purpose_templates.invoice", invoice_number=invoice.number, invoice_date=format_date(invoice.issued_at)
+        )
+        result.assumptions.append(
+            Assumption(
+                kind="other",
+                text=texts.t("assumptions.purpose_from_invoice", invoice_number=invoice.number, purpose=purpose),
+            )
+        )
     if not purpose:
         # «это за кромку», «оплатить интернет фирме…»: за что платёж, человек уже сказал — не переспрашиваем
         mine = [m for m in (ctx.session.human_messages or [])[-4:] if m] or [ctx.session.message]
@@ -1146,7 +1187,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             info.why = texts.t("error_parts.no_money_no_fee", **values)
         for opt in info.next:
             if opt.id == "reduce_amount" and options_ok:
-                opt.payload = {"amount": f"{max_amount:.2f}", "action": "reduce_amount"}
+                opt.payload = _reduce_payload(max_amount, cp, purpose, account)
         info.next = [o for o in info.next if o.id != "reduce_amount" or options_ok]
         return OpResult(status="error", checks=result.checks, error=info, fact_ids=[f_short.id])
     ids = [f.id for f in (f_avail, f_total) if f is not None]
@@ -1195,6 +1236,9 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             BankError(BankErrorCode.LIMIT_EXCEEDED, details={"limit_kind": lim.kind, "reason": lim.kind}),
             values=err_values,
         )
+        for opt in info.next:
+            if opt.id == "reduce_amount" and payable(pre) > 0:
+                opt.payload = _reduce_payload(payable(pre), cp, purpose, account)
         return OpResult(status="error", checks=result.checks, error=info)
     result.checks.append(_check("account_status", "passed"))
     await ctx.end_phase(limit_brief or texts.t_or("checks.limit_single.passed", ""))
@@ -1234,7 +1278,9 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             raise
         existing = await _duplicate_document(ctx, err)
         if existing is None:
-            raise
+            # такой же платёж уже подписан или исполнен: номер, день и состояние — из банка
+            done = await repeats.same_document(ctx, err)
+            return OpResult(status="error", checks=result.checks, error=repeats.already_done(done, err, cp.name))
         # точный дубль за сутки: второй черновик банк не создаёт — показываем первый, он ждёт подписи. Сам себя документ
         # повтором не считает: предупреждение о «таком же черновике» было бы о нём же (круг проверяющих 2, п. 13)
         again, _ = await repeats.check(ctx, cp.id, account.id, amount, purpose=purpose, exclude=existing.id)

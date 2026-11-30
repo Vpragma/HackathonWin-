@@ -36,6 +36,7 @@ from apps.agent.core import (
     corrections,
     dialog,
     expected,
+    if_signed,
     intent,
     missing,
     money_words,
@@ -45,6 +46,7 @@ from apps.agent.core import (
     purposes,
     references,
     second,
+    several,
     takeback,
     typos,
     undo,
@@ -377,6 +379,14 @@ class Run:
     assumptions: list[Assumption] = field(default_factory=list)
     drafts: list[tuple[Document, OpResult]] = field(default_factory=list)
     fix: dict[str, Any] = field(default_factory=dict)  # поправка документа в этой реплике: поле → новое значение
+    reopen: Document | None = None  # «Открыть карточку»: показать карточку уже готового документа, проверки — прежние
+    plan_items: list[dict[str, Any]] | None = None  # платежи одной фразы, когда получатель одного неясен (core/several.py)
+    plan_at: int = -1
+    plan_answer: dict[str, Any] | None = None
+    # ответ на вопрос о платеже из нескольких — только его вызову: остальным платежам фразы он не достаётся
+    part_resolved: dict[str, dict[str, Any]] = field(default_factory=dict)
+    part_text: dict[str, str] = field(default_factory=dict)  # кусок фразы, из которого этот платёж
+    summary_notes: list[str] = field(default_factory=list)  # что сказать рядом с документами: «неоплаченных счетов нет»
     # антимошенник по черновикам хода (docs/15, раздел 5): id документа → итог; последний — в ответе
     fraud: dict[str, FraudAssessment] = field(default_factory=dict)
     summary_lines: list[str] = field(default_factory=list)
@@ -833,6 +843,9 @@ class Orchestrator:
                 self._log_user_message(run)
                 return  # «Измени платёж № 167:» — что изменить, спрашивает код
             changing = bool(run.code_calls)
+            if not changing and await if_signed.answer(self, run):
+                self._log_user_message(run)
+                return  # «что будет, если я подпишу 179?»: спишется, останется, кому — считает код, ничего не подписывая
             if not changing and await plain.answer(self, run):
                 self._log_user_message(run)
                 return
@@ -964,6 +977,10 @@ class Orchestrator:
             if not run.code_calls and run.resume_call is None and (two := await second.pair(self, run)):
                 run.code_calls = two
                 run.allowed_drafts |= {c.name for c in two}
+            if fix is None and cancel is None and not run.code_calls and run.resume_call is None and await several.plan(self, run):
+                if run.clarification is not None:
+                    self._log_user_message(run)
+                    return  # «100,00 BYN за доски — кому?»: вопрос об одном платеже фразы, остальные ждут ответа
             if fix is None and not run.code_calls and run.resume_call is None:
                 self._same_deed(run)
             if not run.code_calls and run.resume_call is None:
@@ -1002,6 +1019,11 @@ class Orchestrator:
                 elif not run.allowed_drafts and await expected.verbless(run):
                     run.allowed_drafts |= {"create_payment_draft"}  # «стройдревпром 213,51 мдф и остаток на счёте»
                     run.verbless = True
+        if run.plan_answer is not None and session.pending is not None and session.pending.plan is not None:
+            await several.answered(run, session.pending, run.plan_answer)
+            if run.clarification is not None:
+                self._log_user_message(run)
+                return  # ответили об одном платеже, неясен и другой: вопрос о нём
         await self._prefetch_names(run)
         if not run.code_only and not self._is_rules(run.provider or self.provider):
             await self._doc_states(run)
@@ -1034,6 +1056,8 @@ class Orchestrator:
             return
         await self._loop(run)
         await second.finish(self, run)  # «…и подскажите, сколько сейчас денег на счёте»: второй вопрос той же реплики
+        if run.summary_notes and run.drafts:
+            run.summary_lines = [*run.summary_lines[: len(run.drafts) + 1], *run.summary_notes, *run.summary_lines[len(run.drafts) + 1 :]]
 
     def _switched_off(self, run: Run) -> bool:
         off = self.controls.stop_level >= 2 or self.controls.client_off(run.ident.client_id)
@@ -1119,6 +1143,7 @@ class Orchestrator:
             run.parent = pending.trace_id
             run.qa = list(pending.qa)
             run.allowed_drafts = set(pending.allowed_drafts)
+            run.plan_items, run.plan_at = pending.plan, pending.plan_at
             run.view.resolved = dict(pending.resolved)
             run.message = pending.message
             run.view.message = pending.message
@@ -1313,6 +1338,8 @@ class Orchestrator:
             )
             run.code_only = run.code_only or pending.operation == order_pdf.NAME  # ответ — файл, модели нечего добавить
         self._restore_file(run, pending)
+        if pending.plan is not None:
+            run.plan_answer = dict(payload)  # несколько платежей фразы: ответ — только тому, о котором спросили
 
     def _restore_file(self, run: Run, pending: PendingClarification) -> None:
         """Вопрос задала операция по приложенному файлу: файл той реплики снова при деле, и продолжает её код."""
@@ -1446,8 +1473,9 @@ class Orchestrator:
         (человек передумал); None — это новый запрос, вопрос снимается."""
         text = run.message.strip()
         low = intent.spoken(text)
-        if intent.stops(text):
-            # «не надо», «отмена», «передумал» посреди уточнения: запрос снят, документа по нему не было
+        if intent.stops(text) or intent.taken_back_request(run.raw_message or text):
+            # «не надо», «отмена», «передумал» посреди уточнения: запрос снят, документа по нему не было; «заплати ковалёву
+            # 22 за аренду, хотя нет, не надо» — новая просьба, взятая назад в той же реплике
             run.session.pending = None
             run.log.emit("clarification", "user", status="warning", result_brief="человек снял запрос")
             run.summary_lines = [texts.t("clarify.stopped")]
@@ -1580,6 +1608,7 @@ class Orchestrator:
         if pending.call_args is not None:
             run.clarify_call = ToolCall(id=f"again_{run.turn}", name=pending.operation, arguments=dict(pending.call_args))
         run.again_key = why
+        run.plan_items, run.plan_at = pending.plan, pending.plan_at
         run.log.emit("clarification", "user", status="warning", result_brief=f"не ответ на вопрос: {why}")
 
     async def _revoke_codes(self, run: Run) -> int:
@@ -2307,6 +2336,8 @@ class Orchestrator:
                 return
             messages.extend(results)
             if stop or any(m.is_error for m in results) or run.error is not None or run.clarification is not None:
+                if run.clarification is not None and several.is_part(call):
+                    several.keep_rest(run, call, code_calls[code_calls.index(call) + 1 :])
                 return  # вопрос или ошибка: итог соберёт код из фактов хода, дальше не идём
         if code_calls and (run.drafts or any(self._risk(c.name) is RiskClass.DRAFT for c in code_calls)):
             return  # документ готов: итог соберёт код из фактов хода
@@ -3361,6 +3392,10 @@ class Orchestrator:
         plan_step = self._plan_step_for(run, op.name, op.plan_title)
         plan_step.status = "running"
         run.current_step_title = plan_step.title
+        if op.name == several.NAME and several.from_model(call) and (fixed := await several.repair(run, call.arguments)):
+            # несколько получателей в фразе: у платежа своё назначение и своя сумма, соседние в него не попадают
+            run.log.emit("policy_check", "policy", tool="payment_piece", step=step_id, status="warning",
+                         error_code="PIECE_MISMATCH", result_brief=f"из куска фразы об этом получателе взято: {fixed}")  # fmt: skip
         unmasked = lab.unmask_obj(call.arguments)
         # одно событие tool_call на вызов: номер берём сейчас, чтобы ответы банка ссылались на него,
         # а записываем по завершении — со статусом, длительностью и кратким результатом
@@ -3402,7 +3437,8 @@ class Orchestrator:
         result: OpResult | None = None
         try:
             args = op.input_model.model_validate(unmasked)
-            result = await asyncio.wait_for(op.handler(ctx, args), timeout=op.timeout_s)
+            with several.own_answer(run, call):
+                result = await asyncio.wait_for(op.handler(ctx, args), timeout=op.timeout_s)
         except ValidationError as exc:
             record.status = "error"
             error_code = "VALIDATION"
@@ -3611,9 +3647,15 @@ class Orchestrator:
         if result.document is not None:
             run.drafts.append((result.document, result))
             doc = result.document
-            run.session.last_draft_call = (doc.id, doc.number, name, dict(args or {}))
+            if name == several.NAME and run.qa:
+                # ответ на вопрос дан об одном платеже: второму платежу того же хода он не достаётся
+                run.view.resolved = {k: v for k, v in run.view.resolved.items() if k not in several.ANSWERS}
+            call = dict(args or {})
+            if name == "create_budget_payment" and run.view.resolved.get("obligation_id"):
+                call["obligation_id"] = run.view.resolved["obligation_id"]  # какой налог, человек уже выбрал: поправка его не теряет
+            run.session.last_draft_call = (doc.id, doc.number, name, call)
             if (made := run.session.made.get(doc.id)) is not None:
-                made.operation, made.args = name, dict(args or {})
+                made.operation, made.args = name, dict(call)
             run.session.drafts[doc.id] = (doc.number, doc.fields.counterparty_id if doc.fields else None)
             kind = texts.t_or(f"doc_kinds.{doc.type}", texts.t("doc_kinds.other"))
             if doc.title and any("а" <= ch <= "я" for ch in doc.title.lower()):
@@ -4024,6 +4066,11 @@ class Orchestrator:
                 rows=result.rows,
             )
 
+        if run.reopen is not None and all(p.document_id != run.reopen.id for p in pending):
+            d = run.reopen
+            pending.append(PendingAction(document_id=d.id, document_number=d.number, fingerprint=d.fingerprint,
+                                         card_url=f"/sign/{d.id}", confirmation=d.confirmation))  # fmt: skip
+
         options: list[Option] = []
         reason = None
         if kind == "clarification" and run.clarification is not None:
@@ -4050,6 +4097,8 @@ class Orchestrator:
                     else None
                 ),
                 attachment_id=run.view.attachment.id if run.view.attachment is not None else None,
+                plan=run.plan_items,
+                plan_at=run.plan_at,
             )
         elif run.stopped is not None:
             # остановились, но названное не забыто: ответит человек на этот вопрос позже — продолжим с того же места
