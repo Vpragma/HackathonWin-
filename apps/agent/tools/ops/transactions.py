@@ -16,6 +16,7 @@ from pydantic import Field
 from apps.agent import texts
 from apps.agent.policy.injection import scan
 from apps.agent.tools.context import Clarification, OpContext, OpResult, Shown
+from apps.agent.tools.links import statement_link
 from apps.agent.tools.periods import Period, all_time, ambiguous_phrase, is_all_time, period_options, resolve_period
 from apps.agent.tools.registry import Operation, OpInput
 from apps.common.agent_response import Assumption, Option, ResponseView
@@ -342,11 +343,20 @@ async def search_transactions(ctx: OpContext, args: SearchTransactionsInput) -> 
     elif tx_fact_ids:
         # Операции — таблицей под ответом, а не строками текста: в тексте — итог и сколько нашлось
         # (docs/13, раздел 3, правило 2: не повторять то, что видно ниже).
+        # ссылка — с тем же отбором; операции на нескольких счетах — на счёт, где их больше всего, с его названием
+        by_account = sorted(
+            ((len(txs), acc) for acc, (txs, _) in zip(accounts, found, strict=True) if txs), key=lambda x: -x[0]
+        )
+        account = by_account[0][1]
+        label = texts.t_or("views.statement_link", "Выписка")
         result.view = ResponseView(
             table_fact_ids=tx_fact_ids,
             period_text=f"{format_date(date_from)}–{format_date(date_to)}",
-            link_url="/statement",
-            link_label=texts.t_or("views.statement_link", "Выписка"),
+            link_url=statement_link(
+                date_from, date_to, query=text_query, direction=args.direction, amount=amount,
+                counterparty_id=counterparty_id, account_id=account.id,
+            ),  # fmt: skip
+            link_label=label if len(by_account) == 1 else f"{label}: {account.title}",
         )
         result.card_lines.update(lines)
     result.data_for_model = {
@@ -457,8 +467,6 @@ async def _largest(ctx: OpContext, result: OpResult, args: SearchTransactionsInp
         result.view = ResponseView(
             table_fact_ids=table,
             period_text=f"{dates['date_from']}–{dates['date_to']}",
-            link_url="/statement",
-            link_label=texts.t_or("views.statement_link", "Выписка"),
         )
     result.brief = result.summary_lines[0]
     result.data_for_model = {
