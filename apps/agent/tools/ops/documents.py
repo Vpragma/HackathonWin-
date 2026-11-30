@@ -70,6 +70,9 @@ def doc_row(doc: Document) -> dict:
 PAYMENT_TYPES = {"payment_order", "budget_payment", "own_transfer", "salary", "payment_batch", "loan_repayment"}
 
 
+PRONOUN_REF_RE = re.compile(r"(?<![а-я])(его|ее|него|нее|этот|эту|это|тот|ту|него)(?![а-я])")
+
+
 async def _dialog_document(ctx: OpContext, *, editable_only: bool) -> tuple[Document, str | None] | None:
     """Документ этого разговора, о котором говорит человек, когда номера нет: «черновик», «заявка на карту».
 
@@ -81,8 +84,13 @@ async def _dialog_document(ctx: OpContext, *, editable_only: bool) -> tuple[Docu
     want_payment = any(w in low for w in ("платеж", "платежк", "перевод", "поручени"))
     want_request = any(w in low for w in ("заявк", "карт", "справк", "депозит", "правил", "напоминани"))
     candidates = list(reversed(list(ctx.session.drafts)))
-    if ctx.session.last_document_id and ctx.session.last_document_id not in candidates:
-        candidates.append(ctx.session.last_document_id)
+    last = ctx.session.last_document_id
+    if last and PRONOUN_REF_RE.search(low):
+        # «отмени его» сразу после «что с платежом бухгалтерам» — тот документ, о котором только что говорили,
+        # а не самый новый в разговоре (haiku-3, D-64.14)
+        candidates = [last, *[c for c in candidates if c != last]]
+    elif last and last not in candidates:
+        candidates.append(last)
     fallback: tuple[Document, str | None] | None = None
     for doc_id in candidates[:6]:
         try:

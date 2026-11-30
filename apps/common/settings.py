@@ -93,6 +93,8 @@ class Settings(BaseSettings):
     gigachat_ca_bundle: str | None = Field(default=None, validation_alias="AGENT_GIGACHAT_CA_BUNDLE")
     llm_model: str = Field(default="claude-haiku-5-5", validation_alias="AGENT_LLM_MODEL")
     llm_budget_usd: Decimal = Field(default=Decimal("15"), validation_alias="AGENT_LLM_BUDGET_USD")
+    # Отбор операций чтения под реплику (пункт 8.6): короче подсказка модели. Включается по итогам прогона «до и после».
+    tool_selection: bool = Field(default=False, validation_alias="AGENT_TOOL_SELECTION")
     llm_timeout_s: float = Field(default=30.0, validation_alias="AGENT_LLM_TIMEOUT_S")
     # Чтение: к этой секунде от начала хода ответ уже на экране (docs/13, «чтение — до 4 секунд»). Данные получены,
     # а текст модели не успевает — показываем итог, собранный кодом из тех же данных. 0 — не ограничивать.

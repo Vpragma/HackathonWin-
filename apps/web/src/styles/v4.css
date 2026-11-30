@@ -3721,3 +3721,160 @@
 .side__subtitle + .side__docs .side__doc-hold {
   display: none;
 }
+
+/* ======================= Круг 8 (work/design-v4/review-7.md): шум и брак ======================= */
+
+/* знак — плоский: без перелива, один цвет */
+.assistant-mark__hi,
+.assistant-mark__lo {
+  stop-color: color-mix(in oklab, var(--color-accent) 55%, var(--orb-deep));
+}
+
+/* щит — плоский, как остальные значки */
+.shield-art__hi,
+.shield-art__lo {
+  stop-color: var(--color-danger);
+}
+
+/* главная: один свет — ровный ореол по центру за приветствием и полем; без пятна в углу */
+.home4[data-empty="true"] .assistant {
+  background:
+    radial-gradient(60% 42% at 50% 32%, color-mix(in oklab, var(--color-accent) 16%, transparent), transparent 75%),
+    var(--color-bg);
+}
+
+:root[data-theme="light"] .home4[data-empty="true"] .assistant {
+  background:
+    radial-gradient(60% 42% at 50% 32%, color-mix(in oklab, var(--color-accent) 9%, transparent), transparent 75%),
+    var(--color-bg);
+}
+
+/* компьютер: поле, подсказки и сводка — одной ширины, на одной оси */
+@media (min-width: 1024px) {
+  .home4 .composer[data-hero="true"],
+  .home4 .says,
+  .home4 .assistant__examples {
+    box-sizing: border-box;
+    width: min(680px, 100%);
+    margin-inline: auto;
+  }
+}
+
+/* значки — один стиль везде: знак цвета бренда на приглушённом круге того же цвета */
+.row4__icon,
+.row4 .row4__icon,
+.row4 .row4__kind,
+.quick4__icon,
+.home4 .action__circle {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+}
+
+/* круглые действия на главной — все одинаковые; подписи выровнены по верху */
+.home4 .action__circle {
+  border: 0;
+}
+
+.home4 .action {
+  align-content: start;
+}
+
+.home4 .action__label {
+  min-height: 2.6em;
+  line-height: 1.25;
+}
+
+/* «Стоп»: без рамки; красное — щит, заголовок и кнопка отмены; сумма и получатель — одной строкой */
+.app4 .fraud-stop {
+  border: 0;
+}
+
+.fraud-stop__who {
+  display: block;
+  color: var(--color-text-muted);
+}
+
+.app4 .fraud-stop__amount {
+  color: var(--color-text);
+  font-size: 1.0625rem;
+  font-weight: var(--weight-medium, 500);
+}
+
+.fraud-stop__sep,
+.fraud-stop__payee {
+  font-size: 1.0625rem;
+}
+
+.app4 .fraud-stop__signals {
+  padding-left: 0;
+  list-style: none;
+}
+
+.app4 .fraud-stop__signals li {
+  padding-left: 0;
+}
+
+.app4 .fraud-stop__signals li + li {
+  margin-top: 2px;
+}
+
+/* «Всё равно продолжить» и «Как это работает» — одной строкой: карточка короче и не уходит под поле */
+.app4 .fraud-stop {
+  grid-template-columns: auto 1fr;
+}
+
+.app4 .fraud-stop > :not(.fraud-stop__more):not(.fraud-stop__actions) {
+  grid-column: 1 / -1;
+}
+
+.app4 .fraud-stop__actions {
+  grid-column: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+}
+
+.app4 .fraud-stop__more {
+  grid-column: 2;
+  align-self: end;
+  justify-self: end;
+}
+
+@media (max-width: 1023px) {
+  .app4 .fraud-stop .button--primary {
+    flex: 1 1 100%;
+  }
+}
+
+/* колонка «На паузе»: метка заголовка — серым, красного в колонке нет */
+.side__subtitle {
+  color: var(--color-text-muted);
+}
+
+/* служебная строка под ответом — читаемым размером, не самым бледным текстом экрана */
+.app4 .turn__foot .proc,
+.app4 .why__link {
+  font-size: 0.9375rem;
+  color: var(--color-text-muted);
+}
+
+/* кольцо трат: ореол слабее; итог — в центре */
+.donut__glow {
+  opacity: 0.3;
+}
+
+.app4 .donut__center .donut__total {
+  font-size: 1.75rem;
+}
+
+/* «Аналитика»: кольцо выше — сначала кольцо, потом вывод помощника, потом категории */
+.app4 .page__main:has(> .ring-tile) > .ring-tile { order: 1; }
+.app4 .page__main:has(> .ring-tile) > .says { order: 2; }
+.app4 .page__main:has(> .ring-tile) .panel:has(#an-cat) { order: 3; }
+
+@media (min-width: 1024px) {
+  .app4 .page__main:has(> .ring-tile) > .says {
+    grid-column: 1 / -1;
+  }
+}

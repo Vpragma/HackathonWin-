@@ -51,3 +51,4 @@ def test_demo_path_runs_in_replay_mode_without_network(monkeypatch: pytest.Monke
     tried = _guard(monkeypatch)
     assert main(["--provider", "replay", "--id", "C-01", "--stage", "5"]) == 0
     assert tried == [], f"в режиме повтора были попытки выйти в сеть: {tried}"
+

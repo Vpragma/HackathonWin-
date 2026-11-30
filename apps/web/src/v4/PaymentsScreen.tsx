@@ -8,8 +8,6 @@ import { Money } from "../components/Money";
 import { StatusBadge } from "../components/StatusBadge";
 import { formatDate } from "../format/date";
 import { useShell } from "../shell/ShellContext";
-import { AssistantSays } from "./AssistantSays";
-import { formatMoney } from "../format/money";
 import { t } from "../texts";
 
 /** Плитки быстрых платежей: каждая открывает разговор с начатой фразой — готовит помощник, подписываете вы. */
@@ -37,7 +35,6 @@ export function PaymentsScreen() {
       <header className="page4__head">
         <h1 className="page4__title">{t("v4.nav.payments")}</h1>
       </header>
-      {overview.status === "ready" ? <PaymentsSays waiting={waiting.filter((d) => !d.fraud_hold)} executed={docs.filter((d) => d.status === "EXECUTED").length} /> : null}
 
       <section aria-labelledby="pay4-quick">
         <h2 className="sect4" id="pay4-quick">
@@ -155,31 +152,6 @@ export function splitLegal(name: string): { form: string | null; short: string }
   return { form: m[1], short: unquoted };
 }
 
-/** Что помощник видит в документах — первой строкой экрана; дальше — данные банка, из которых это видно. */
-function PaymentsSays({ waiting, executed }: { waiting: Document[]; executed: number }) {
-  const first = waiting[0];
-  if (!first) {
-    return (
-      <AssistantSays status={false}>
-        <p>{t("v4.pay.says_none", { count: String(executed) })}</p>
-      </AssistantSays>
-    );
-  }
-  const payee = first.payee?.name ? splitLegal(first.payee.name).short : t("v4.document");
-  const amount = formatMoney(first.total_debit ?? first.amount ?? "0", first.currency ?? "BYN");
-  return (
-    <AssistantSays
-      status={false}
-      actions={
-        <Link className="chip chip--strong" to={`/sign?doc=${encodeURIComponent(first.id)}`}>
-          {t("v4.brief.open")}
-        </Link>
-      }
-    >
-      <p>{t(waiting.length > 1 ? "v4.brief.waiting_many" : "v4.brief.waiting", { payee, amount, count: String(waiting.length) })}</p>
-    </AssistantSays>
-  );
-}
 
 /** Значок по типу платежа (круг 5: «у образца у каждого пункта свой значок»): налоги и взносы, аренда, связь,
  *  бухгалтерия, зарплата; остальное — лицо получателя буквами. */

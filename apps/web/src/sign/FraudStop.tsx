@@ -58,6 +58,7 @@ export function FraudStop({
       {payee || amount ? (
         <p className="fraud-stop__who">
           {amount ? <span className="fraud-stop__amount num">{amount}</span> : null}
+          {amount && payee ? <span className="fraud-stop__sep"> · </span> : null}
           {payee ? <span className="fraud-stop__payee">{payee}</span> : null}
         </p>
       ) : null}

@@ -884,6 +884,13 @@ class Orchestrator:
         """Инструменты хода. Порядок — для кэша подсказки: сначала то, что одинаково в каждом ходе (чтение и
         служебные), затем операции записи, которые человек просил этим ходом (Р-19)."""
         read = {op.name for op in self.registry.enabled() if op.risk is RiskClass.READ}
+        if self.settings.tool_selection:
+            # пункт 8.6: только подходящие чтения; ответ на вопрос и продолжение разговора — со всеми
+            from apps.agent.core.tool_pick import pick_read_ops
+
+            follow_up = bool(run.qa or run.view.resolved or run.session.pending)
+            read = pick_read_ops(run.message or "", read, follow_up=follow_up)
+            run.log.emit("verification", "system", result_brief=f"отбор операций: чтений {len(read)}")
         drafts = {op.name for op in self.registry.enabled() if op.risk is not RiskClass.READ} & run.allowed_drafts
         specs = self.registry.tool_specs(read)
         specs.append(
