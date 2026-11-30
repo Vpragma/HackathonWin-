@@ -346,13 +346,12 @@ test("меньше движения: кольцо и точка не двига�
   await page.emulateMedia({ reducedMotion: "reduce" });
   await enter(page, info);
   await listen(page);
-  const moving = await page.evaluate(() =>
-    document.getAnimations().filter((a) => {
-      const el = (a.effect as KeyframeEffect | null)?.target;
-      return el?.closest(".voice-line, .voice-button") && a.playState === "running";
-    }).length,
-  );
-  expect(moving).toBe(0);
+  // анимации, а не мгновенные переходы цвета кнопки (0,01 мс при «меньше движения»)
+  const moving = () => page.evaluate(() => document.getAnimations().map((a) => (a as CSSAnimation).animationName ?? "").filter((name) => name.startsWith("voice-")));
+  expect(await moving()).toEqual([]);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  expect((await moving()).sort()).toEqual(["voice-dot", "voice-ring"]);
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const ring = await stop(page).evaluate((el) => getComputedStyle(el, "::after").borderTopWidth);
   expect(parseFloat(ring)).toBeGreaterThan(0);
   await expect(line(page)).toContainText("Слушаю");
