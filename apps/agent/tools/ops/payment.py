@@ -987,7 +987,8 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             "reset_date": format_date(ctx.today + timedelta(days=1)),
         }
         info = explain_bank_error(
-            BankError(BankErrorCode.LIMIT_EXCEEDED, details={"limit_kind": lim.kind}), values=err_values
+            BankError(BankErrorCode.LIMIT_EXCEEDED, details={"limit_kind": lim.kind, "reason": lim.kind}),
+            values=err_values,
         )
         return OpResult(status="error", checks=result.checks, error=info)
     result.checks.append(_check("account_status", "passed"))
