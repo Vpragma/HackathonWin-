@@ -226,6 +226,64 @@ def test_repeat_last_says_why_not_the_budget_one(stand: Stand, bank: str) -> Non
         assert "в бюджет" not in first, first
 
 
+# --- корпус на правилах 01.12: чужие имена, справка-вопрос, обрыв, «больше обычного» ---------------------------------
+@pytest.mark.parametrize("text", [
+    "переведи ковалёву, то есть савицкому олегу, 350 за доставку", "переведи ковалёву, точнее савицкому олегу, 350 за доставку",
+    "переведи ковалёву, вернее савицкому олегу, 350 за доставку", "заплати ковалёву, ой, не ковалёву, а савицкому олегу 350 за доставку",
+])  # fmt: skip
+def test_taken_back_name_is_not_a_second_payment(stand: Stand, text: str) -> None:
+    """H-858: документ Савицкому верный, но следом спрашивал «Сколько перевести получателю ИП Ковалёв?»."""
+    before = stand.documents("a")
+    reply = stand.say("a", text)
+    assert reply.kind == "confirmation_required" and reply.doc is not None, reply.text
+    assert "Савицкий Олег" in reply.doc["payee"]["name"] and D(str(reply.doc["amount"])) == D("350"), reply.doc["payee"]
+    assert stand.documents("a") == before + 1
+
+
+def test_two_names_are_still_two_payments(stand: Stand) -> None:
+    before = stand.documents("a")
+    reply = stand.say("a", "заплати ковалёву 50 за доставку и савицкому олегу 60 за сборку")
+    assert len(reply.body["pending_actions"]) == 2 and stand.documents("a") == before + 2, reply.text
+
+
+@pytest.mark.parametrize(("text", "paper"), [
+    ("нужна справка по моим счетам у поставщиков: кому я должен и какие счета сейчас висят неоплаченными", False),
+    ("дай справку: сколько денег ушло на налоги", False), ("нужна справка по терминалу: сколько поступило за октябрь", False),
+    ("нужна справка из банка: сколько сейчас денег на счёте", True), ("нужна справка об остатке на счёте для посольства", True),
+    ("закажи справку об оборотах", True), ("нужна официальная справка: какие у меня счета", True), ("нужна справка что нет долгов перед банком", True),
+])  # fmt: skip
+def test_info_is_not_a_paper(text: str, paper: bool) -> None:
+    """H-886: «справка: кому я должен, какие счета» — вопрос, готовилась заявка на справку."""
+    assert second.info_not_paper(spoken(text)) is not paper
+
+
+def test_info_answers_and_the_paper_is_prepared(stand: Stand) -> None:
+    before = stand.documents("a")
+    asked = stand.say("a", "нужна справка по моим счетам у поставщиков: кому я должен и какие счета сейчас висят неоплаченными")
+    assert asked.kind == "answer" and stand.documents("a") == before, asked.text
+    assert [s["operation"] for s in asked.body["steps"]] == ["list_incoming_invoices"]
+    paper = stand.say("a", "нужна справка из банка: сколько сейчас денег на счёте")
+    assert paper.doc is not None and "доступно" in paper.text, paper.text
+
+
+@pytest.mark.parametrize(("text", "cut"), [
+    ("сколько заплатить в фсзн и когда", False), ("кому я должен и за что", False), ("заплати взносы в", True), ("оплати все сче", True),
+    ("переведи ковалёву и", True),
+])  # fmt: skip
+def test_question_tail_is_not_a_cut_phrase(text: str, cut: bool) -> None:
+    from apps.agent.core.plain import _cut
+
+    assert _cut(spoken(text)) is cut
+
+
+@pytest.mark.parametrize(("text", "operation"), [
+    ("На что я стал тратить больше, чем обычно?", "get_spending_trends"), ("на что ушло больше всего денег в октябре", "analyze_cashflow"),
+])  # fmt: skip
+def test_more_than_usual_is_the_trends(shared: Stand, text: str, operation: str) -> None:
+    reply = shared.say("a", text)
+    assert operation in [s["operation"] for s in reply.body["steps"]], reply.body["steps"]
+
+
 # --- показ: «кто мне должен» → «напомни им» -------------------------------------------------------------------------
 @pytest.mark.parametrize("bank", ["a", "b"])
 @pytest.mark.parametrize("text", ["напомни им", "ну напомни им", "напомни всем об оплате", "давай напомни должникам что пора платить"])

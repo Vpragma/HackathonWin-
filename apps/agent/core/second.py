@@ -108,12 +108,32 @@ NEEDS_PAPER = {
 }
 
 
+# бумагу называют: откуда, какая и для кого. «Справка: кому, какие, сколько» без этого — вопрос («дай справку» = «подскажи»)
+PAPER_SURE_RE = re.compile(
+    r"(?<![а-я])(?:(?:из|от|в|у)\s+(?:\S+\s+)?банк\w*|официальн\w*|на\s+бланке|с\s+печат\w+|закаж\w*|заказ(?:ать|ыва\w*)|замов\w*|оформ\w*|"
+    r"для\s+(?:\S+\s+)?(?:виз\w*|посольств\w*|консульств\w*|налогов\w*|имнс|суда|тендер\w*|партн[её]р\w*|контрагент\w*|арендодател\w*|лизинг\w*|нотариус\w*|"
+    r"бухгалтер\w*|кредит\w*|друг\w+\s+банк\w*|фсзн|госорган\w*)|в\s+(?:посольств\w*|консульств\w*|налогов\w*|имнс|суд|фсзн)|"
+    r"на\s+(?:английск\w*|русск\w*|белорусск\w*)|об?\s+(?:остатк\w*|оборот\w*|отсутстви\w*|движени\w*)|что\s+(?:у\s+меня\s+)?нет\s+долг\w*)(?![а-я])"
+)
+INFO_PAPER_RE = re.compile(
+    r"(?:справк|даведк)\w*\s*(?:[^.!?]{0,60}?[:—–-]\s*|(?:по|про|о|об|насч[её]т|аб|пра)\s+[^.!?]{0,80}?[\s,:—–-]\s*)"
+    r"(?:кому|кто|каму|хто|какие|какой|какая|якия|яки|сколько|скока|кольки|когда|кали|где|что|чего|на\s+что|куда)(?![а-я])"
+)
+
+
+def info_not_paper(low: str) -> bool:
+    """«Нужна справка по моим счетам у поставщиков: кому я должен и какие счета висят» — спрашивают, бумаги не просят."""
+    return bool(INFO_PAPER_RE.search(low)) and not PAPER_SURE_RE.search(low)
+
+
 def papers(text: str) -> set[str]:
     """Бумага или напоминание, о которых просят прямо: вопрос рядом («…сколько сейчас денег на счёте») их не отменяет."""
     from apps.agent.core import intent, wishes
 
     low = spoken(text)
     known = intent.allowed_drafts(text) | wishes.wished(text)
+    if info_not_paper(low):
+        known = known - {"create_certificate_request"}
     return {op for op, rx in NEEDS_PAPER.items() if op in known and rx.search(low)}
 
 
@@ -121,6 +141,8 @@ def both(text: str, read_name: str, drafts: set[str]) -> bool:
     """В реплике и прямая просьба о документе, и вопрос: чтение не отменяет просьбы («переведи 90 себе, и мои реквизиты»)."""
     from apps.agent.core import intent
 
+    if info_not_paper(spoken(text)):
+        drafts = drafts - {"create_certificate_request"}
     if any(op in drafts and rx.search(spoken(text)) for op, rx in NEEDS_PAPER.items()):
         return True
     plain = intent.draft_asked_plainly(text) & drafts
