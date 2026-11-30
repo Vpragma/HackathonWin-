@@ -85,6 +85,13 @@ def _check(code: str, result: str, fact_ids: list[str] | None = None, **values: 
     return Check(code=code, result=base, text=text, fact_ids=fact_ids or [], source="policy")  # type: ignore[arg-type]
 
 
+def _reduce_payload(amount: Decimal, cp: Counterparty, purpose: str, account: Account) -> dict[str, str]:
+    """Кнопка «Подготовить платёж на …»: кому, за что и с какого счёта — из этого же платежа. Получатель и назначение могли
+    быть ответами на вопросы, в словах исходной просьбы их нет (круг проверяющих 3, С8)."""
+    return {"action": "reduce_amount", "amount": f"{amount:.2f}", "counterparty_id": cp.id, "purpose": purpose[:210],
+            "from_account_id": account.id}  # fmt: skip
+
+
 async def _own_payee(ctx: OpContext, raw: str | None, chosen: str) -> str:
     """Ответ на вопрос «кому?» относится к одному платежу. У вызова свой получатель, и человек назвал его в той же фразе
     рядом с другим, — платим ему, а не выбранному для соседнего платежа (круг проверяющих 3, А2)."""
@@ -1144,7 +1151,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             info.why = texts.t("error_parts.no_money_no_fee", **values)
         for opt in info.next:
             if opt.id == "reduce_amount" and options_ok:
-                opt.payload = {"amount": f"{max_amount:.2f}", "action": "reduce_amount"}
+                opt.payload = _reduce_payload(max_amount, cp, purpose, account)
         info.next = [o for o in info.next if o.id != "reduce_amount" or options_ok]
         return OpResult(status="error", checks=result.checks, error=info, fact_ids=[f_short.id])
     ids = [f.id for f in (f_avail, f_total) if f is not None]
@@ -1193,6 +1200,9 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
             BankError(BankErrorCode.LIMIT_EXCEEDED, details={"limit_kind": lim.kind, "reason": lim.kind}),
             values=err_values,
         )
+        for opt in info.next:
+            if opt.id == "reduce_amount" and payable(pre) > 0:
+                opt.payload = _reduce_payload(payable(pre), cp, purpose, account)
         return OpResult(status="error", checks=result.checks, error=info)
     result.checks.append(_check("account_status", "passed"))
     await ctx.end_phase(limit_brief or texts.t_or("checks.limit_single.passed", ""))

@@ -12,10 +12,13 @@ from decimal import Decimal
 from apps.agent import texts
 from apps.agent.tools.context import OpContext, OpResult
 from apps.agent.tools.wave2.common import (
+    after_fact,
     bank_error_result,
+    know_overdraft,
     money,
     pick_account,
     resolve_counterparty,
+    rest_text,
     set_view,
     wlabel,
     wt,
@@ -172,6 +175,7 @@ async def payment(ctx: OpContext, amount: Decimal, counterparty: str | None) -> 
     f_sum = ctx.facts.money(texts.label("amount"), amount, step=ctx.step_id, event=None, source="user")
     if not pre.fee_known:
         return _without_fee(ctx, result, cp.name, acc.title, amount, bal.available, (f_sum.id, ev_bal))
+    await know_overdraft(ctx, acc, bal)
     f_fee = ctx.facts.money(texts.label("fee"), pre.fee, step=ctx.step_id, event=ev)
     f_av = ctx.facts.money(texts.label("available_on", account=acc.title), bal.available, step=ctx.step_id, event=ev_bal)
     total, after = q(amount + pre.fee), q(bal.available - amount - pre.fee)
@@ -179,11 +183,16 @@ async def payment(ctx: OpContext, amount: Decimal, counterparty: str | None) -> 
                               derived_from=[f_sum.id, f_fee.id], formula=f"{f_sum.id} + {f_fee.id}")  # fmt: skip
     result.fact_ids += [f_sum.id, f_fee.id, f_total.id, f_av.id]
     key = "whatif.payment_line" if after >= 0 else "whatif.payment_short"
-    ctx.facts.money(texts.label("shortfall") if after < 0 else wlabel("after_payment"), abs(after), step=ctx.step_id, event=None, source="calc")
-    result.summary_lines = [
-        wt(key, counterparty=cp.name, amount=money(amount), fee=money(pre.fee), total=money(total), after=money(abs(after))),
-        wt("whatif.payment_offer"),
-    ]
+    line = wt(key, counterparty=cp.name, amount=money(amount), fee=money(pre.fee), total=money(total), after=money(abs(after)))
+    if after >= 0 and ctx.overdraft:
+        # в «доступно» этого банка есть овердрафт: «останется» — о своих деньгах, как в самом платеже (круг 3, С14)
+        after_fact(ctx, result, after)
+        line = wt("whatif.payment_sum", counterparty=cp.name, amount=money(amount), fee=money(pre.fee), total=money(total))
+        line += " " + rest_text(after, Currency.BYN, ctx.overdraft)
+    else:
+        label = texts.label("shortfall") if after < 0 else wlabel("after_payment")
+        ctx.facts.money(label, abs(after), step=ctx.step_id, event=None, source="calc")
+    result.summary_lines = [line, wt("whatif.payment_offer")]
     result.brief = result.summary_lines[0]
     result.data_for_model = {"amount": f"{amount:.2f}", "fee": f"{pre.fee:.2f}", "total": f"{total:.2f}"}
     return result

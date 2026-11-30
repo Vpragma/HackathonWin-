@@ -14,12 +14,14 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 from decimal import Decimal
+from types import SimpleNamespace
+from typing import Any
 
 from apps.agent import texts
 from apps.agent.gateway.payee_registry import RegistryUnavailable
 from apps.agent.tools.context import OpContext, OpResult
 from apps.common.agent_response import Check, RegistryCheck
-from apps.common.bank import BankError, Counterparty, Document
+from apps.common.bank import EDITABLE_STATUSES, BankError, Counterparty, Document
 from apps.common.money import format_date, q
 
 RESULT_OF_LEVEL = {"green": "passed", "yellow": "warning", "red": "failed"}
@@ -156,6 +158,17 @@ async def guard(ctx: OpContext, result: OpResult, doc: Document) -> Guard:
         strange = any(_strange(ctx, cp, amount) for cp, amount in who)
         return Guard("found", bad.text if bad.result == "failed" and strange else None, finding)
     return Guard("unknown" if any(c.result == "not_checked" for c in known) else "clean")
+
+
+async def stored_document_checks(gw: Any, registry: Any, doc: Document, settings: Any) -> list[Check]:
+    """Проверка получателя для страницы подписи: документ подготовлен не в чате, журнала запроса у него нет."""
+    if doc.status not in EDITABLE_STATUSES:
+        return []
+    quiet = SimpleNamespace(emit=lambda *a, **k: None)
+    ctx: Any = SimpleNamespace(gw=gw, payee_registry=registry, settings=settings, log=quiet, step_id=None)
+    result = OpResult()
+    await guard(ctx, result, doc)
+    return result.checks
 
 
 def registry_check_item(found: RegistryCheck | None) -> Check:

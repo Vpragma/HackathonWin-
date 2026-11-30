@@ -327,8 +327,11 @@ async def find_counterparty(ctx: OpContext, args: FindCounterpartyInput) -> OpRe
         cp, ev = await ctx.gw.tracked("get_counterparty", chosen)
         matches = [CounterpartyMatch(counterparty=cp, score=1.0, matched_by="name")]
     elif known is not None:
-        # уже найден кодом при обезличивании реплики — повторно в банк не ходим
+        # уже найден кодом при обезличивании реплики — искать заново нечего; если нашли ходом раньше, платежи с тех пор могли
+        # пройти, и «Платежей: 15» разошлось бы с «Операциями»: карточку читаем заново (круг проверяющих 3, С16)
         cp, ev = known
+        if ev not in ctx.gw.event_ids:
+            cp, ev = await ctx.gw.tracked("get_counterparty", cp.id)
         matches = [CounterpartyMatch(counterparty=cp, score=1.0, matched_by="name")]
     else:
         matches, ev = await ctx.gw.tracked("search_counterparties", query)

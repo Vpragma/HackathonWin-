@@ -1321,8 +1321,9 @@ class Orchestrator:
         (человек передумал); None — это новый запрос, вопрос снимается."""
         text = run.message.strip()
         low = intent.spoken(text)
-        if intent.stops(text):
-            # «не надо», «отмена», «передумал» посреди уточнения: запрос снят, документа по нему не было
+        if intent.stops(text) or intent.taken_back_request(run.raw_message or text):
+            # «не надо», «отмена», «передумал» посреди уточнения: запрос снят, документа по нему не было; «заплати ковалёву
+            # 22 за аренду, хотя нет, не надо» — новая просьба, взятая назад в той же реплике
             run.session.pending = None
             run.log.emit("clarification", "user", status="warning", result_brief="человек снял запрос")
             run.summary_lines = [texts.t("clarify.stopped")]
@@ -3421,9 +3422,12 @@ class Orchestrator:
             if name == several.NAME and run.qa:
                 # ответ на вопрос дан об одном платеже: второму платежу того же хода он не достаётся
                 run.view.resolved = {k: v for k, v in run.view.resolved.items() if k not in several.ANSWERS}
-            run.session.last_draft_call = (doc.id, doc.number, name, dict(args or {}))
+            call = dict(args or {})
+            if name == "create_budget_payment" and run.view.resolved.get("obligation_id"):
+                call["obligation_id"] = run.view.resolved["obligation_id"]  # какой налог, человек уже выбрал: поправка его не теряет
+            run.session.last_draft_call = (doc.id, doc.number, name, call)
             if (made := run.session.made.get(doc.id)) is not None:
-                made.operation, made.args = name, dict(args or {})
+                made.operation, made.args = name, dict(call)
             run.session.drafts[doc.id] = (doc.number, doc.fields.counterparty_id if doc.fields else None)
             kind = texts.t_or(f"doc_kinds.{doc.type}", texts.t("doc_kinds.other"))
             if doc.title and any("а" <= ch <= "я" for ch in doc.title.lower()):

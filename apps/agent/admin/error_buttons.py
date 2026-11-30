@@ -101,6 +101,14 @@ async def error_button(run: Any) -> bool:
         return False
     if chosen in ONCE and (done := _prepared(turns[at + 1 :], option)):
         return _answer(run, "already", numbers=done)
+    if chosen == "reduce_amount" and option.payload.get("counterparty_id") and option.payload.get("amount"):
+        # кому и за что — из самого платежа: получатель и назначение могли быть ответами на вопросы, а не словами просьбы
+        args = {k: str(option.payload[k]) for k in ("counterparty_id", "amount", "purpose", "from_account_id") if option.payload.get(k)}
+        run.request = run.request.model_copy(update={"option_id": None})
+        run.view.resolved = dict(args)
+        run.allowed_drafts = {"create_payment_draft"}
+        run.resume_call, run.code_only = ToolCall(id=f"code_{run.turn}", name="create_payment_draft", arguments=args), True
+        return False
     if chosen == "reduce_amount" and (again := _with_amount(_asked(turns, at), option)):
         _say(run, again)
         return False
