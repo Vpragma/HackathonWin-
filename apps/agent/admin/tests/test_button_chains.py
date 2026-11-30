@@ -101,6 +101,7 @@ QUESTIONS = [
     ("закинь 2 тыщи на вклад", "o1", "confirmation_required"), ("внеси досрочно 2000 по кредиту", "o2", "confirmation_required"),
     ("перейди на пакет подешевле", "o1", "confirmation_required"), ("повтори платёж", "o1", "confirmation_required"),
     ("внеси досрочно", "other", "clarification"), ("внеси досрочно", "o1", "clarification"),
+    # денег на всё не хватает — вариант «на сколько хватает», а не тупик (круг живых проверяющих, Б10)
     ("Погаси кредит полностью", "o1", "confirmation_required"), ("Погаси кредит полностью", "o2", "answer"),
 ]  # fmt: skip
 # потоком идёт тот же ход ядра, что и обычным запросом: каждый четвёртый вид — чтобы не гонять всё дважды
@@ -363,3 +364,14 @@ def test_words_of_a_cursor_button_then_the_answer(site):
     assert "Напишите" in talk.send("уточню запрос")["summary"]
     done = talk.send("ковалёву")
     assert done["kind"] == "confirmation_required" and "Ковалёв" in done["summary"] and "200,00" in done["summary"]
+
+
+@pytest.mark.parametrize("stream", [False, True], ids=["plain", "stream"])
+def test_guest_moves_money_to_own_card_in_three_turns(site, stream):
+    """Снимок 7 проверяющих: «скинь мне денег» → «100». У копии клиента личная карта осталась с чужим УНП — банк её «не находил»."""
+    talk = Talk(site, site.guest()["access_token"], stream=stream)
+    talk.send("скинь мне денег")
+    assert talk.last["kind"] == "clarification", talk.last["summary"]
+    done = talk.send("100")
+    assert done["kind"] == "confirmation_required" and "100,00" in done["summary"], (done["summary"], done["error"])
+    assert "личную карту" in done["summary"]
