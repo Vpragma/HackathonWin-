@@ -19,28 +19,45 @@ from apps.agent.tools.wave2.certificate import language_fix
 from apps.agent.tools.wave2.repeat import again
 
 
-@pytest.fixture
-def stand(tmp_path) -> Iterator[Stand]:  # noqa: ANN001
-    s = Stand(str(tmp_path))
+@pytest.fixture(scope="module")
+def shared(tmp_path_factory) -> Iterator[Stand]:  # noqa: ANN001
+    s = Stand(str(tmp_path_factory.mktemp("r3c")))
     with s.agent, s.banks["a"], s.banks["b"]:
         yield s
 
 
 @pytest.fixture
-def december(tmp_path, monkeypatch) -> Iterator[Stand]:  # noqa: ANN001
+def stand(shared: Stand) -> Iterator[Stand]:
+    """Общий на файл стенд; суммы в тестах разные, чтобы документы не считались повторами."""
+    shared.spy.script = []
+    yield shared
+    shared.spy.script = []
+
+
+@pytest.fixture(scope="module")
+def december(tmp_path_factory) -> Iterator[Stand]:  # noqa: ANN001
     """Тот же стенд на сегодняшней дате — 01.12.2026."""
-    monkeypatch.setattr(test_bank_caps, "NOW", "2026-12-01T10:00:00+03:00")
-    s = Stand(str(tmp_path))
+    was, test_bank_caps.NOW = test_bank_caps.NOW, "2026-12-01T10:00:00+03:00"
+    try:
+        s = Stand(str(tmp_path_factory.mktemp("r3c-dec")))
+    finally:
+        test_bank_caps.NOW = was
     with s.agent, s.banks["a"], s.banks["b"]:
         yield s
 
 
-def _purpose(doc: dict) -> str:
-    return str((doc.get("fields") or {}).get("purpose") or doc.get("purpose") or (doc.get("details") or {}).get("purpose") or "")
+def _saved(stand: Stand, reply):  # noqa: ANN001, ANN202
+    """Документ, как его хранит банк: у заявок назначения в ответе API нет."""
+    assert reply.doc is not None, reply.text
+    return next(d for d in stand.apps["a"].state.core.data.documents if d.id == reply.doc["id"])
 
 
-def _description(doc: dict) -> str:
-    return str((doc.get("details") or {}).get("description") or "")
+def _purpose(stand: Stand, reply) -> str:  # noqa: ANN001
+    return str(_saved(stand, reply).purpose or "")
+
+
+def _description(stand: Stand, reply) -> str:  # noqa: ANN001
+    return str(_saved(stand, reply).details.get("description") or "")
 
 
 # --- (2) один сторож назначения: регулярный платёж, повтор, счёт покупателю -----------------------------------------------------------
@@ -48,9 +65,9 @@ def _description(doc: dict) -> str:
     ("за уборку кинь", "за уборку"), ("не аренда, а за воду", "Оплата за воду"), ("за связь 93 BYN", "за связь"), ("за уборку и не плати никому", "за уборку"),
 ])  # fmt: skip
 def test_guard_in_a_regular_payment(stand: Stand, raw: str, kept: str) -> None:
-    stand.spy.script = [ToolCall(id="m1", name="schedule_payment", arguments={"counterparty_id": "cp_kovalev", "amount": "93", "day": 5, "purpose": raw})]
-    reply = stand.say("a", "каждый месяц 5 числа плати Ковалёву 93 рубля")
-    assert reply.kind == "confirmation_required" and _purpose(reply.doc) == kept, (reply.text, reply.doc)
+    stand.spy.script = [ToolCall(id="m1", name="schedule_payment", arguments={"counterparty_id": "cp_kovalev", "amount": f"{40 + len(raw)}", "day": 5, "purpose": raw})]
+    reply = stand.say("a", f"каждый месяц 5 числа плати Ковалёву {40 + len(raw)} рублей")
+    assert reply.kind == "confirmation_required" and _purpose(stand, reply) == kept, (reply.text, reply.doc)
 
 
 def test_empty_purpose_of_a_regular_payment_is_asked(stand: Stand) -> None:
@@ -62,15 +79,15 @@ def test_empty_purpose_of_a_regular_payment_is_asked(stand: Stand) -> None:
 def test_guard_in_a_repeat(stand: Stand) -> None:
     stand.spy.script = [ToolCall(id="m1", name="repeat_payment", arguments={"counterparty_id": "cp_kovalev", "purpose": "за уборку кинь"})]
     reply = stand.say("a", "повтори платёж Ковалёву, только за уборку кинь")
-    assert reply.kind == "confirmation_required" and _purpose(reply.doc) == "за уборку", (reply.text, reply.doc)
+    assert reply.kind == "confirmation_required" and _purpose(stand, reply) == "за уборку", (reply.text, reply.doc)
 
 
 @pytest.mark.parametrize(("raw", "kept"), [("стол и два стула, давай", "стол и два стула"), ("не шкаф, а стол", "стол"), ("столы 2 шт. по 100 руб.", "столы 2 шт. по 100 руб")])
 def test_guard_in_an_invoice_to_a_buyer(stand: Stand, raw: str, kept: str) -> None:
     buyer = next(c for c in stand.apps["a"].state.core.data.counterparties if "Лесная поляна" in c.name)
-    stand.spy.script = [ToolCall(id="m1", name="issue_invoice", arguments={"counterparty_id": buyer.id, "amount": "200", "description": raw})]
-    reply = stand.say("a", "выставь счёт Лесной поляне на 200 рублей")
-    assert reply.kind == "confirmation_required" and _description(reply.doc).rstrip(".") == kept, (reply.text, reply.doc)
+    stand.spy.script = [ToolCall(id="m1", name="issue_invoice", arguments={"counterparty_id": buyer.id, "amount": f"{200 + len(raw)}", "description": raw})]
+    reply = stand.say("a", f"выставь счёт Лесной поляне на {200 + len(raw)} рублей")
+    assert reply.kind == "confirmation_required" and _description(stand, reply).rstrip(".") == kept, (reply.text, reply.doc)
 
 
 def test_price_stays_in_a_description_and_leaves_a_purpose() -> None:
@@ -82,8 +99,8 @@ def test_regular_rent_has_no_past_month(stand: Stand) -> None:
     """У ежемесячного платежа «за ноябрь 2026» из прошлого платежа было бы неправдой уже во втором месяце."""
     stand.spy.script = [ToolCall(id="m1", name="schedule_payment", arguments={"category": "rent", "day": 5})]
     reply = stand.say("a", "плати аренду 5-го числа каждый месяц")
-    assert reply.kind == "confirmation_required" and "Аренда" in _purpose(reply.doc), (reply.text, reply.doc)
-    assert not repeats.period_of(_purpose(reply.doc)), _purpose(reply.doc)
+    assert reply.kind == "confirmation_required" and "Аренда" in _purpose(stand, reply), (reply.text, reply.doc)
+    assert not repeats.period_of(_purpose(stand, reply)), _purpose(stand, reply)
 
 
 # --- (3) «заплати Ковалёву 100 за аренду, какая комиссия?» ----------------------------------------------------------------------------
@@ -174,13 +191,13 @@ def test_too_early(purpose: str, today: date, early: bool) -> None:
 
 def test_repeat_on_the_first_of_december(december: Stand) -> None:
     reply = december.say("a", "повтори платёж Ковалёву")
-    assert reply.kind == "confirmation_required" and "Аренда" in _purpose(reply.doc), (reply.text, reply.doc)
-    assert repeats.period_of(_purpose(reply.doc)) in ("декабрь 2026", "") and "январь" not in _purpose(reply.doc), _purpose(reply.doc)
+    assert reply.kind == "confirmation_required" and "Аренда" in _purpose(december, reply), (reply.text, reply.doc)
+    assert repeats.period_of(_purpose(december, reply)) in ("декабрь 2026", "") and "январь" not in _purpose(december, reply), _purpose(december, reply)
 
 
 def test_usual_sum_on_the_first_of_december(december: Stand) -> None:
     reply = december.say("a", "заплати ковалёву 800")
-    assert reply.kind == "confirmation_required" and "январь" not in _purpose(reply.doc), (reply.text, reply.doc)
+    assert reply.kind == "confirmation_required" and "январь" not in _purpose(december, reply), (reply.text, reply.doc)
 
 
 def test_text_about_a_purpose_without_a_month_is_ready() -> None:
