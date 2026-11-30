@@ -469,3 +469,22 @@ def _builds(cell: Cell, seat: Any) -> bool:
     except Skip:
         return False
     return True
+
+
+def test_a_menu_is_not_an_answer_to_fear_or_to_a_question_about_the_bot(seats: Any) -> None:
+    """Запасная фраза «Я помогаю с делами в банке…» на «мне страшно» и «кто видит мои данные» — не ответ."""
+    menu = "Я помогаю с делами в банке: остатки, выписка, платежи, статусы и отмена документов. Напишите, пожалуйста, что сделать."
+    for kind in ("feelings", "about_bot"):
+        for v in range(len(cells_talk.TALKS[kind])):
+            last = played(f"{kind}:none:a", seats, variant=v).turns[-1]
+            if "что ты умеешь" in last.say:
+                continue
+            assert judged(last.rule, menu).misses, last.say
+    assert not judged(played("feelings:none:a", seats, variant=4).turns[-1].rule, "Понимаю тревогу: без вашей подписи деньги не уйдут.").misses
+
+
+def test_a_menu_after_a_button_or_a_refusal_is_red(seats: Any) -> None:
+    menu = "Я помогаю с делами в банке: остатки, выписка, платежи, статусы и отмена документов."
+    for cell in ("button:create_payment_draft:a", "words_for_button:order_card:a", "option_number:change_tariff_plan:a", "refusal:create_own_transfer:a"):
+        rule = played(cell, seats).turns[-1].rule
+        assert any("есть «Я помогаю" in m for m in judged(rule, menu).misses), cell
