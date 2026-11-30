@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from apps.common import bank as c
+from apps.common import bank_caps as cc
 from apps.common import bank_money as mm
 from apps.common import bank_wave2 as w
 from apps.common.bank import BankError, BankErrorCode, PaymentDraftInput, canonical_json
@@ -31,8 +32,9 @@ from apps.common.clock import Clock, FixedClock
 from apps.common.iso20022 import pain001
 from apps.common.money import Currency
 from apps.common.settings import Settings, get_settings, is_testing
-from apps.mockbank import money, views
+from apps.mockbank import guests, money, views
 from apps.mockbank.core import FAULT_TYPES, FIRED, WRITE_OPERATIONS, BankCore, Session
+from apps.mockbank.logins import install_logins
 from apps.mockbank.store import Store
 
 E = BankErrorCode
@@ -41,10 +43,6 @@ E = BankErrorCode
 # --- тела запросов ----------------------------------------------------------------------------------------
 class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-
-class DemoLogin(Strict):
-    profile: Literal["main", "second"] = "main"
 
 
 class DraftPatch(Strict):
@@ -286,6 +284,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
             assert last is not None
             raise last
         request.state.client_id = sess.client_id
+        if settings.is_public:
+            guests.seen(core, sess, timedelta(hours=settings.guest_ttl_h))
         core.tick()
         fault = core.request_fault(operation, core.client(sess.client_id).profile)
         if fault is not None:
@@ -514,12 +514,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
         return {"now": core.now().isoformat()}
 
     # --- вход ---------------------------------------------------------------------------------------------------
-    @app.post("/v1/auth/demo-login", response_model=c.LoginResult, tags=["auth"])
-    def demo_login(body: DemoLogin | None = Body(default=None)) -> c.LoginResult:
-        body = body or DemoLogin()
-        client, tokens, expires = core.login(body.profile)
-        return c.LoginResult(access_token=tokens["access"], sign_token=tokens["sign"], phone_token=tokens["phone"],
-                             expires_at=expires, client=views.client_profile(client))  # fmt: skip
+    app.state.gate = install_logins(app, core, settings)
 
     @app.post("/v1/auth/logout", status_code=204, tags=["auth"])
     def logout(request: Request) -> Response:
@@ -532,6 +527,21 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
     def get_profile(request: Request) -> c.ClientProfile:
         sess = begin(request, "get_profile", "read")
         return views.client_profile(core.client(sess.client_id))
+
+    @app.get("/v1/capabilities", response_model=cc.BankCapabilities, name="get_capabilities", tags=["read"])
+    def get_capabilities(request: Request) -> cc.BankCapabilities:
+        """Что этот банк умеет и чего в нём нет: справочник банка, а не данные клиента. Пульт сбоев его не трогает —
+        помощник спрашивает его до хода, и сбой «один раз» предназначен не ему."""
+        sess = core.authenticate(bearer(request), "read")
+        request.state.client_id = sess.client_id
+        with core.lock:
+            return views.capabilities(core, sess.client_id)
+
+    @app.get("/v1/overdraft", response_model=cc.Overdraft, name="get_overdraft", tags=["read"])
+    def get_overdraft(request: Request) -> cc.Overdraft:
+        sess = begin(request, "get_overdraft", "read")
+        with core.lock:
+            return views.overdraft(core, money.main_account(core, sess.client_id))
 
     @app.get("/v1/accounts", response_model=Page[c.Account], name="list_accounts", tags=["read"])
     def list_accounts(request: Request) -> Page[c.Account]:

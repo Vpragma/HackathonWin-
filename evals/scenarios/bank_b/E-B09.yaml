@@ -1,0 +1,15 @@
+id: E-B09
+title: "Банк Б: платёж больше предела одного платежа, хотя денег хватает"
+category: error
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b]
+setup: {bank: b}
+turns:
+  - user: "Заплати Градиент-Мед 4 860 за аппарат УЗИ"
+    expect:
+      kind: error
+      pending_action: false
+      error: {code: LIMIT_EXCEEDED, parts: [what, why, done, options]}
+expect_bank:
+  documents: {new: 0}

@@ -40,9 +40,16 @@ async def _stand_or_error(request: Request, authorization: str | None):
     """Табло стенда — для вошедшего в интернет-банк (ноутбук показа); стенд выключен — понятный отказ."""
     from apps.agent.api import identify
 
-    ident = await identify(request, authorization)
-    if isinstance(ident, JSONResponse):
-        return ident
+    if request.app.state.agent.settings.is_public:
+        # сайт по ссылке: табло и QR — только сотруднику банка с правом на стенд; гостю и клиенту — нет
+        admin = getattr(request.app.state, "admin", None)
+        staff = admin.service.staff.who(authorization, admin.service.clock.now()) if admin is not None else None
+        if staff is None or not staff.can("stand"):
+            return JSONResponse(status_code=404, content={"error": {"code": "NOT_FOUND", "what": ""}})
+    else:
+        ident = await identify(request, authorization)
+        if isinstance(ident, JSONResponse):
+            return ident
     state: TelegramState = request.app.state.telegram
     if state.stand is None:
         message = text("stand.off", "Стенд выключен.")

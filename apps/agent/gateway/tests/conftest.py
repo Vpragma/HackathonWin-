@@ -32,6 +32,9 @@ class ContractEnv(Protocol):
     sign_token: str
     labels: dict[str, str]
     similar: tuple[str, str, str]
+    payee: tuple[str, str]  # как ищут получателя: название и оно же в дательном падеже
+    purpose_code: str | None  # обязательное поле платежа, если банк его требует
+    nsf_other: bool  # нехватку денег проверяем вторым клиентом: предел платежа основного меньше его остатка
 
     def last_code(self, document_id: str) -> str: ...
 
@@ -58,6 +61,9 @@ class MemoryEnv:
     clock: FixedClock
     phone_token: str
     similar: tuple[str, str, str] = ("Белмебель", "cp_belmebel", "cp_belmebelservis")
+    payee: tuple[str, str] = ("Ковалёв", "Ковалёву")
+    purpose_code: str | None = None
+    nsf_other: bool = False
 
     def last_code(self, document_id: str) -> str:
         msgs = [m for m in phone_messages(self.bank, self.phone_token) if m.document_id == document_id]
@@ -115,6 +121,13 @@ BANK_A_LABELS = {
     "@doc_rejected": "@doc_rejected",
     "@doc_executed": "@doc_executed",
 }
+# у банка Б свой клиент: те же роли меток — свои получатели, счета на оплату и документы
+BANK_B_LABELS = {
+    **BANK_A_LABELS,
+    "@kovalev": "@cp_dobryhvost",
+    "@belmebel": "@cp_lapafarm",
+    "@inv_418": "@inv_farm",
+}
 FAULT_TYPES = {"BANK_UNAVAILABLE": "unavailable", "STATUS_UNKNOWN": "status_unknown"}
 
 
@@ -135,9 +148,14 @@ class BankAEnv:
     phone_token: str
     gateway_cls: Any = BankAGateway
     signer_cls: Any = BankASigningGateway
+    payee: tuple[str, str] = ("Ковалёв", "Ковалёву")
+    purpose_code: str | None = None
+    nsf_other: bool = False
+    other_tokens: dict[str, str] | None = None
 
-    def last_code(self, document_id: str) -> str:
-        r = self.service.get("/v1/phone/messages", headers={"Authorization": f"Bearer {self.phone_token}"})
+    def last_code(self, document_id: str, *, other: bool = False) -> str:
+        token = self.other_tokens["phone_token"] if other and self.other_tokens else self.phone_token
+        r = self.service.get("/v1/phone/messages", headers={"Authorization": f"Bearer {token}"})
         assert r.status_code == 200, r.text
         msgs = [m for m in r.json()["items"] if m.get("document_id") == document_id]
         assert msgs, "в телефон не пришёл код"
@@ -173,7 +191,8 @@ def make_bank_a_env() -> ContractEnv:
         from apps.mockbank.app import create_app
     except ImportError:
         pytest.skip("банк А (apps/mockbank/app.py) ещё не готов")
-    return _make_http_env(create_app, BankAGateway, BankASigningGateway)
+    return _make_http_env(create_app, BankAGateway, BankASigningGateway, BANK_A_LABELS,
+                          ("Стройдрев", "@cp_stroydrev", "@cp_stroydrevprom"))  # fmt: skip
 
 
 def make_bank_b_env() -> ContractEnv:
@@ -181,10 +200,13 @@ def make_bank_b_env() -> ContractEnv:
     банка, как и у банка А; помощник ходит только в `/open-api/v2`."""
     from apps.mockbank_b.app import create_app
 
-    return _make_http_env(create_app, BankBGateway, BankBSigningGateway)
+    return _make_http_env(create_app, BankBGateway, BankBSigningGateway, BANK_B_LABELS,
+                          ("БинтСнаб", "@cp_bintsnab", "@cp_bintsnabtrade"), payee=("Добрый хвост", "Доброму хвосту"),
+                          purpose_code="2101", nsf_other=True)  # fmt: skip
 
 
-def _make_http_env(create_app: Any, gateway_cls: Any, signer_cls: Any) -> ContractEnv:
+def _make_http_env(create_app: Any, gateway_cls: Any, signer_cls: Any, names: dict[str, str],
+                   similar: tuple[str, str, str], **extra: Any) -> ContractEnv:  # fmt: skip
     from fastapi.testclient import TestClient
 
     from apps.common.settings import load_settings
@@ -193,7 +215,7 @@ def _make_http_env(create_app: Any, gateway_cls: Any, signer_cls: Any) -> Contra
     app = create_app(load_settings(), clock, db_path=":memory:", service_key=BANK_A_KEY, processing_delay_ms=0)
     service = TestClient(app)
     raw_labels = service.get("/_service/labels", headers={"X-Service-Key": BANK_A_KEY}).json()
-    labels = {mine: raw_labels[theirs] for mine, theirs in BANK_A_LABELS.items() if theirs in raw_labels}
+    labels = {mine: raw_labels[theirs] for mine, theirs in names.items() if theirs in raw_labels}
     main = service.post("/v1/auth/demo-login", json={"profile": "main"}).json()
     second = service.post("/v1/auth/demo-login", json={"profile": "second"}).json()
     http = httpx.AsyncClient(base_url="http://bank.test", transport=httpx.ASGITransport(app=app))
@@ -206,15 +228,13 @@ def _make_http_env(create_app: Any, gateway_cls: Any, signer_cls: Any) -> Contra
         access_token=main["access_token"],
         sign_token=main["sign_token"],
         labels=labels,
-        similar=(
-            "Стройдрев",
-            raw_labels.get("@cp_stroydrev", "cp_stroydrev"),
-            raw_labels.get("@cp_stroydrevprom", "cp_stroydrevprom"),
-        ),
+        similar=(similar[0], raw_labels[similar[1]], raw_labels[similar[2]]),
+        other_tokens=second,
         service=service,
         http=http,
         clock=clock,
         phone_token=main["phone_token"],
+        **extra,
     )
 
 

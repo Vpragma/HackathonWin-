@@ -25,6 +25,7 @@ def draft(env, amount: str = "800.00", purpose: str = "Аренда помеще
         counterparty_id=env.labels["@kovalev"],
         amount=Decimal(amount),
         purpose=purpose,
+        purpose_code=env.purpose_code,
     )
 
 
@@ -64,12 +65,12 @@ async def test_foreign_objects_are_not_visible(env):
         BankErrorCode.NOT_FOUND,
         BankErrorCode.ACCESS_DENIED,
     )
-    found = await env.gw_other.search_counterparties("Ковалёв")
+    found = await env.gw_other.search_counterparties(env.payee[0])
     assert found == []
 
 
 async def test_search_counterparties_finds_declined_name(env):
-    found = await env.gw.search_counterparties("Ковалёву")
+    found = await env.gw.search_counterparties(env.payee[1])
     assert [m.counterparty.id for m in found] == [env.labels["@kovalev"]]
     query, first, second = env.similar
     twins = await env.gw.search_counterparties(query)
@@ -258,11 +259,20 @@ async def test_rejected_document_has_reason(env):
 
 
 async def test_insufficient_funds_rejected_at_processing(env):
-    doc = await env.gw.create_payment_draft(draft(env, amount="19000.00"), idempotency_key="k-nsf-1")
-    ch = await env.signer.request_signature_code(doc.id, doc.fingerprint)
-    await env.signer.sign_document(doc.id, doc.fingerprint, ch.challenge_id, env.last_code(doc.id))
+    if env.nsf_other:
+        # у этого банка предел одного платежа меньше остатка основного клиента — нехватка видна у второго
+        cp = (await env.gw_other.search_counterparties("Балетка"))[0].counterparty
+        pay = PaymentDraftInput(from_account_id=env.labels["@acc2_byn"], counterparty_id=cp.id,
+                                amount=Decimal("2500.00"), purpose="Танцевальная обувь",
+                                purpose_code=env.purpose_code)  # fmt: skip
+        gw, signer, other = env.gw_other, env.signer_with(env.other_tokens["sign_token"]), {"other": True}
+    else:
+        gw, signer, other, pay = env.gw, env.signer, {}, draft(env, amount="19000.00")
+    doc = await gw.create_payment_draft(pay, idempotency_key="k-nsf-1")
+    ch = await signer.request_signature_code(doc.id, doc.fingerprint)
+    await signer.sign_document(doc.id, doc.fingerprint, ch.challenge_id, env.last_code(doc.id, **other))
     env.process()
-    final = await env.gw.get_document(doc.id)
+    final = await gw.get_document(doc.id)
     assert final.status is DocStatus.REJECTED
     assert final.reject_reason is not None and final.reject_reason.code is BankErrorCode.INSUFFICIENT_FUNDS
 
@@ -313,3 +323,23 @@ async def test_create_document_button_and_code_confirmation(env):
     pay = await env.gw.create_payment_draft(draft(env, amount="5.00"), idempotency_key="k-doc-3")
     assert pay.confirmation == "code"
     await expect_error(env.signer.sign_document(pay.id, pay.fingerprint, None, None), BankErrorCode.SIGNATURE_INVALID)
+
+
+async def test_required_field_is_demanded_by_the_bank_itself(env):
+    """Обязательное поле проверяет банк: без кода назначения платёж не создаётся, чужой код не подходит."""
+    if env.purpose_code is None:
+        doc = await env.gw.create_payment_draft(draft(env), idempotency_key="k-code-1")
+        assert doc.fields is not None and doc.fields.purpose_code is None
+        return
+    bare = draft(env).model_copy(update={"purpose_code": None})
+    for call in (env.gw.precheck_payment(bare), env.gw.create_payment_draft(bare, idempotency_key="k-code-2")):
+        err = await expect_error(call, BankErrorCode.INVALID_REQUISITES)
+        assert err.field == "purpose_code" and err.details["reason"] == "purpose_code_missing"
+    odd = draft(env).model_copy(update={"purpose_code": "9999"})
+    err = await expect_error(
+        env.gw.create_payment_draft(odd, idempotency_key="k-code-3"), BankErrorCode.INVALID_REQUISITES
+    )
+    assert err.details["reason"] == "purpose_code_unknown"
+    doc = await env.gw.create_payment_draft(draft(env), idempotency_key="k-code-4")
+    assert doc.fields is not None and doc.fields.purpose_code == env.purpose_code
+    assert doc.details["purpose_code_title"]

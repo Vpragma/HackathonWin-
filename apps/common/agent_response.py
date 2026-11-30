@@ -45,6 +45,11 @@ class AgentErrorCode(StrEnum):
     BANK_LIMIT_DAY = "BANK_LIMIT_DAY"  # предел банка на сумму документов за день через помощника
     BANK_LIMIT_COUNT = "BANK_LIMIT_COUNT"  # предел банка на число документов за день через помощника
     PAYEE_BLOCKED = "PAYEE_BLOCKED"  # банк запретил платежи этому получателю через помощника
+    GUEST_DAY = "GUEST_DAY"  # гость сайта: сообщения на сегодня кончились
+    GUEST_RATE = "GUEST_RATE"  # гость сайта: слишком часто
+    GUEST_LENGTH = "GUEST_LENGTH"  # гость сайта: слишком длинное сообщение
+    GUEST_FILES = "GUEST_FILES"  # гость сайта: файлы на сегодня кончились
+    GUEST_FILE_SIZE = "GUEST_FILE_SIZE"  # гость сайта: файл больше предела
     UNAUTHORIZED = "UNAUTHORIZED"  # нет пропуска или он истёк: нужно войти в банк заново
     INTERNAL = "INTERNAL"  # сбой сервиса помощника
 

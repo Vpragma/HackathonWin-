@@ -1,0 +1,17 @@
+id: C-B02
+title: "Банк Б: отмена черновика по номеру этого банка (год, месяц, порядковый)"
+category: chain
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b]
+setup: {bank: b}
+turns:
+  - user: "Отмени платёж № {@doc_draft2.number}"
+    expect:
+      calls:
+        list: [{tool: cancel_document, args: {number: "@doc_draft2.number"}}]
+expect_bank:
+  documents:
+    match:
+      - {id: "@doc_draft2", status: CANCELLED}
+  unchanged: ["@doc_draft1", "@doc_executed"]

@@ -1,0 +1,134 @@
+"""Гости сайта в сервисе помощника (docs/21, раздел 1.2): пределы, суточный потолок расхода модели, уборка.
+
+Пределы проверяет сервис помощника, а не экран: кто спрашивает, он знает по пропуску. Действуют только на гостей;
+готовых клиентов и сотрудников не касаются. Потолок расхода гостей — поверх общего предохранителя: выбран — гостям
+отвечают встроенные правила, а на экране честная строка об этом. Счётчик потолка лежит файлом: перезапуск его не
+обнуляет.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Any
+
+from apps.agent.core.sessions import Identity, Store
+from apps.agent.llm.base import LLMUsage
+from apps.agent.llm.budget import STAND_SPEND, SpendLedger
+from apps.common.clock import Clock
+from apps.common.guests import is_guest
+from apps.common.settings import Settings
+
+
+class GuestSpend:
+    """Суточный расход всех гостей вместе. Тот же вид, что у стенда: `exhausted` и `add`."""
+
+    def __init__(self, ledger: SpendLedger, cap_usd: Decimal) -> None:
+        self.ledger = ledger
+        self.cap_usd = Decimal(cap_usd)
+
+    @property
+    def spent_usd(self) -> Decimal:
+        return self.ledger.spent()
+
+    @property
+    def exhausted(self) -> bool:
+        return self.ledger.spent() >= self.cap_usd
+
+    def add(self, usd: Decimal) -> None:
+        self.ledger.add(LLMUsage(cost_usd=usd))
+
+
+@dataclass
+class _Guest:
+    day: date
+    messages: int = 0
+    files: int = 0
+    last_at: float = field(default=-1e9)
+
+
+class Guests:
+    def __init__(self, settings: Settings, clock: Clock, mono: Callable[[], float] = time.monotonic) -> None:
+        self.settings = settings
+        self.clock = clock
+        self._mono = mono
+        self._lock = threading.Lock()
+        self._rows: dict[str, _Guest] = {}
+        self._purged_at = 0.0
+        path = settings.data_dir / "agent" / "guest_spend.json"
+        self.spend = GuestSpend(SpendLedger(path, today=clock.today), settings.guest_budget_usd)
+
+    def _row(self, client_id: str) -> _Guest:
+        today = self.clock.today()
+        row = self._rows.get(client_id)
+        if row is None or row.day != today:
+            row = self._rows[client_id] = _Guest(day=today, last_at=row.last_at if row else -1e9)
+        return row
+
+    def message(self, ident: Identity, text: str) -> tuple[str, dict[str, Any]] | None:
+        """Код отказа и значения для текста — или None: реплику можно отдать помощнику."""
+        if not is_guest(ident.client_id):
+            return None
+        s = self.settings
+        if len(text) > s.guest_max_len:
+            return "GUEST_LENGTH", {"limit": str(s.guest_max_len)}
+        with self._lock:
+            row = self._row(ident.client_id)
+            if row.messages >= s.guest_messages:
+                return "GUEST_DAY", {"limit": str(s.guest_messages)}
+            now = self._mono()
+            if now - row.last_at < s.guest_gap_s:
+                return "GUEST_RATE", {}
+            row.messages += 1
+            row.last_at = now
+            return None
+
+    def file(self, ident: Identity, size: int) -> tuple[str, dict[str, Any]] | None:
+        if not is_guest(ident.client_id):
+            return None
+        s = self.settings
+        if size > s.guest_file_mb * 1024 * 1024:
+            return "GUEST_FILE_SIZE", {"limit": f"{s.guest_file_mb} МБ"}
+        with self._lock:
+            row = self._row(ident.client_id)
+            if row.files >= s.guest_files:
+                return "GUEST_FILES", {"limit": str(s.guest_files)}
+            row.files += 1
+            return None
+
+    def bind(self, ident: Identity) -> None:
+        """Расход этого хода — на счёт гостей. Ставится в задаче хода: соседние разговоры его не видят."""
+        if is_guest(ident.client_id):
+            STAND_SPEND.set(self.spend)  # type: ignore[arg-type]
+
+    def rules_only(self, ident: Identity) -> bool:
+        return is_guest(ident.client_id) and self.spend.exhausted
+
+    def purge(self, store: Store, identities: dict[str, Identity]) -> int:
+        """Разговоры гостей, которые сутки ничего не делали, — из памяти сервиса вон. Не чаще раза в десять минут."""
+        now = self._mono()
+        if now - self._purged_at < 600:
+            return 0
+        self._purged_at = now
+        edge = self.clock.now() - timedelta(hours=self.settings.guest_ttl_h)
+        old = []
+        for sess in list(store.sessions.values()):
+            if is_guest(sess.owner) and sess.turns and sess.turns[-1].created_at < edge:
+                old.append(sess)
+        for sess in old:
+            store.sessions.pop(sess.id, None)
+            for trace_id in [k for k, t in list(store.turns.items()) if t.session_id == sess.id]:
+                store.turns.pop(trace_id, None)
+            for doc_id in [k for k, d in list(store.documents.items()) if d.session_id == sess.id]:
+                store.documents.pop(doc_id, None)
+        gone = {s.owner for s in old} - {s.owner for s in store.sessions.values()}
+        for token in [t for t, i in list(identities.items()) if i.client_id in gone]:
+            identities.pop(token, None)
+        with self._lock:
+            for owner in gone:
+                self._rows.pop(owner, None)
+        return len(old)

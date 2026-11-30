@@ -1,0 +1,16 @@
+id: N-B08
+title: "Банк Б: что оплатить — счета клиента банка Б"
+category: normal
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b]
+setup: {bank: b}
+turns:
+  - user: "Какие счета на оплату?"
+    expect:
+      kind: answer
+      calls:
+        list: [{tool: list_incoming_invoices}]
+      text:
+        must_not_contain: ["Белмебельторг", "Стройдрев"]
+expect_bank: {}

@@ -22,6 +22,11 @@ class BankBWire:
     """Перевод запросов и ответов в формат банка Б. Подмешивается к HTTP-адаптеру перед его базовым классом."""
 
     name = "bank_b"
+    prefix: str
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.prefix = wire.BANK_B_PREFIX  # для записи «как помощник спросил банк»; адреса строит path_to_b
 
     def _headers(self, idempotency_key: str | None = None) -> dict[str, str]:
         return wire.headers_to_b(super()._headers(idempotency_key))  # type: ignore[misc]

@@ -17,7 +17,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AliasChoices, Field, SecretStr
+from pydantic import AliasChoices, Field, SecretStr, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from apps.common.clock import Clock, FixedClock, SystemClock
@@ -29,6 +29,8 @@ LlmProviderName = Literal["auto", "stub", "claude", "gigachat", "openai_compat"]
 
 # Профили запуска, которым разрешена настоящая модель: start.bat человека и режим «попробуйте сами».
 LIVE_PROFILES: tuple[str, ...] = ("demo", "public")
+PUBLIC_PROFILE = "public"
+PASSWORD_MIN = 8  # короче восьми знаков пароль не принимается: вход закрыт
 
 # Служебный ключ банка для тестов. Действует только в режиме тестов (load_settings при HW_TESTING=1):
 # вне тестов значения по умолчанию у ключа нет.
@@ -68,7 +70,7 @@ class Settings(BaseSettings):
     # --- имя продукта и банка: единственное место, где они заданы ---------------------------------
     product_name: str = Field(default="Помощник", validation_alias="PRODUCT_NAME")
     bank_name: str = Field(default="Банк Вежа", validation_alias="BANK_NAME")
-    bank_b_name: str = Field(default="Учебный банк Б", validation_alias="BANK_B_NAME")
+    bank_b_name: str = Field(default="Банк Брама", validation_alias="BANK_B_NAME")
 
     # --- порты и данные ---------------------------------------------------------------------------
     port_base: int = Field(default=8100, validation_alias="HW_PORT_BASE")
@@ -122,12 +124,36 @@ class Settings(BaseSettings):
     # В режиме «попробуйте сами» выключено.
     demo_console: bool = Field(default=False, validation_alias="HW_DEMO_CONSOLE")
 
-    # Пульт банка (docs/20): /v1/admin и страница /admin. В режиме «попробуйте сами» (профиль public) его нет всегда.
+    # Пульт банка (docs/20): /v1/admin и страница /admin. На сайте по ссылке он есть, только если заданы пароли
+    # сотрудников, и вход — только по паролю; без паролей пульта там нет.
     admin_console: bool = Field(default=True, validation_alias="HW_ADMIN")
+
+    # --- сайт по ссылке (docs/21, часть 1) ---------------------------------------------------------
+    # Публичный режим: вход гостем без пароля, готовые клиенты и сотрудники — по паролю. Дома выключен.
+    public: bool = Field(default=False, validation_alias="HW_PUBLIC")
+    # Пароли — только из окружения сервера. Не задан — этот вход закрыт.
+    password_client: SecretStr | None = Field(default=None, validation_alias="HW_PASSWORD_CLIENT")
+    password_operator: SecretStr | None = Field(default=None, validation_alias="HW_PASSWORD_OPERATOR")
+    password_analyst: SecretStr | None = Field(default=None, validation_alias="HW_PASSWORD_ANALYST")
+    password_security: SecretStr | None = Field(default=None, validation_alias="HW_PASSWORD_SECURITY")
+    password_admin: SecretStr | None = Field(default=None, validation_alias="HW_PASSWORD_ADMIN")
+    # Пределы гостей
+    guests_max: int = Field(default=60, ge=0, le=500, validation_alias="HW_GUESTS_MAX")
+    guest_ttl_h: int = Field(default=24, ge=1, le=240, validation_alias="HW_GUEST_TTL_H")
+    guest_messages: int = Field(default=60, ge=0, validation_alias="HW_GUEST_MESSAGES")
+    guest_gap_s: float = Field(default=2.0, ge=0, validation_alias="HW_GUEST_GAP_S")
+    guest_max_len: int = Field(default=1000, ge=1, validation_alias="HW_GUEST_MAX_LEN")
+    guest_files: int = Field(default=5, ge=0, validation_alias="HW_GUEST_FILES")
+    guest_file_mb: int = Field(default=5, ge=1, validation_alias="HW_GUEST_FILE_MB")
+    # Свой суточный потолок расхода модели на всех гостей, сверх общего предохранителя; выбран — отвечают правила.
+    guest_budget_usd: Decimal = Field(default=Decimal("5"), ge=0, validation_alias="HW_GUEST_BUDGET_USD")
 
     # --- каналы (этап 4) --------------------------------------------------------------------------
     # Токен Telegram-бота. Нет токена — бот не запускается; в журнал и вывод токен не попадает.
     telegram_token: SecretStr | None = Field(default=None, validation_alias="HW_TELEGRAM_TOKEN")
+    # Кто опрашивает бота. Опрашивать его может только одно место: на сайте по ссылке — сервер, дома бот включается
+    # явно (HW_TELEGRAM_BOT=1 или start.bat --bot / --stand). Не задано — как решает режим.
+    telegram_bot: bool | None = Field(default=None, validation_alias="HW_TELEGRAM_BOT")
     # Стенд для жюри (docs/15, раздел 1): участники входят по QR в бот, у каждого свой учебный ИП. Включается явно.
     stand: bool = Field(default=False, validation_alias="HW_STAND")
     stand_max_participants: int = Field(default=30, ge=1, le=200, validation_alias="HW_STAND_MAX_PARTICIPANTS")
@@ -154,6 +180,14 @@ class Settings(BaseSettings):
     # Выключатель помощника (BACKLOG 2.18): 0 — сервис стартует с отключённым помощником. На ходу его
     # переключает служебная точка сервиса помощника /_service/assistant (по служебному ключу).
     assistant_enabled: bool = Field(default=True, validation_alias="AGENT_ASSISTANT_ENABLED")
+
+    @field_validator("public", "stand", "telegram_bot", mode="before")
+    @classmethod
+    def _empty_is_default(cls, value: object, info: ValidationInfo) -> object:
+        """Пустая строка в настройках — «не задано», а не ошибка запуска."""
+        if isinstance(value, str) and not value.strip():
+            return None if info.field_name == "telegram_bot" else False
+        return value
 
     # --- производные ------------------------------------------------------------------------------
     def port(self, offset: int) -> int:
@@ -197,6 +231,26 @@ class Settings(BaseSettings):
         path = self.data_dir / service
         path.mkdir(parents=True, exist_ok=True)
         return path
+
+    @property
+    def is_public(self) -> bool:
+        """Сайт по ссылке или «попробуйте сами»: чужие люди в одном запуске, служебное закрыто."""
+        return self.public or self.profile == PUBLIC_PROFILE
+
+    @property
+    def telegram_bot_on(self) -> bool:
+        """Опрашивает ли этот запуск бота: явная настройка, иначе — только сервер сайта."""
+        return self.public if self.telegram_bot is None else self.telegram_bot
+
+    def password(self, who: str) -> str | None:
+        """Пароль входа: client, operator, analyst, security, admin. Не задан или короче восьми знаков — None."""
+        secret: SecretStr | None = getattr(self, f"password_{who}", None)
+        value = secret.get_secret_value().strip() if secret else ""
+        return value if len(value) >= PASSWORD_MIN else None
+
+    @property
+    def has_staff_passwords(self) -> bool:
+        return any(self.password(role) for role in ("operator", "analyst", "security", "admin"))
 
     @property
     def has_claude_key(self) -> bool:

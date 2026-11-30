@@ -16,9 +16,18 @@ import { PassportScreen } from "./screens/PassportScreen";
 import { PanelProvider } from "./service/ServicePanel";
 import { Shell } from "./shell/Shell";
 import { StandBoard } from "./screens/StandBoard";
+import { useSite } from "./site/useSite";
 
 /** Пульт банка — отдельная страница со своим входом; клиенту его код не загружается. */
 const AdminApp = lazy(() => import("./admin/AdminApp"));
+
+/** Табло стенда: дома — вошедшему в банк; на сайте по ссылке — сотруднику (проверяет сервис помощника). */
+function StandRoute() {
+  const { session } = useSession();
+  const site = useSite();
+  if (!site.public && !session) return <Navigate to="/login" replace />;
+  return <StandBoard />;
+}
 
 /** Без входа в банк нет ни главного экрана, ни чата. */
 function RequireSession({ children }: { children: ReactNode }) {
@@ -62,11 +71,7 @@ export function AppRoutes() {
       {/* табло стенда для жюри — на весь экран проектора, без колонки и вкладок (docs/15, раздел 1) */}
       <Route
         path="/stand"
-        element={
-          <RequireSession>
-            <StandBoard />
-          </RequireSession>
-        }
+        element={<StandRoute />}
       />
       {/* пульт банка: свой вход сотрудника, клиентский пропуск сюда не подходит (docs/20, часть 1) */}
       <Route

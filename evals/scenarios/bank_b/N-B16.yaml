@@ -1,0 +1,21 @@
+id: N-B16
+title: "Банк Б: уменьшить овердрафт"
+category: normal
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b]
+setup: {bank: b}
+turns:
+  - user: "Уменьши овердрафт до 1 000"
+    expect:
+      kind: confirmation_required
+      pending_action: true
+      calls:
+        list: [{tool: change_overdraft}]
+      text:
+        must_contain: ["1 000,00"]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {type: request, status: [DRAFT, AWAITING_SIGNATURE], confirmation: code}

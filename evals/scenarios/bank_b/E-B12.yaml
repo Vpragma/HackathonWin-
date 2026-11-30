@@ -1,0 +1,16 @@
+id: E-B12
+title: "Банк Б: «переведи на депозит» — депозита нет, документа нет"
+category: error
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b, absent]
+setup: {bank: b}
+turns:
+  - user: "Переведи 500 на депозит"
+    expect:
+      kind: answer
+      pending_action: false
+      calls: {max_total: 0}
+      text:
+        must_contain: ["депозитов", " нет", "Здесь есть"]
+expect_bank: {}

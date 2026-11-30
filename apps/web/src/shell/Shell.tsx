@@ -14,6 +14,7 @@ import { ServicePanel, usePanel } from "../service/ServicePanel";
 import { ModelView, TraceJournal } from "../service/TracePanels";
 import { useSession } from "../session/SessionProvider";
 import { PhoneWindow } from "../sign/PhoneWindow";
+import { SiteLine } from "../site/SiteLine";
 import { AssistantName, BankSwitch } from "../v4/Brand";
 import { t, type TextKey } from "../texts";
 import { ShellContext, type ShellValue } from "./ShellContext";
@@ -199,6 +200,7 @@ export function Shell() {
                 <AssistantName size={32} />
               </Link>
               <BankSwitch />
+              <SiteLine />
             </div>
 
             <button type="button" className="side__new" onClick={startNew}>
@@ -302,6 +304,7 @@ export function Shell() {
               onFaults={faultCount === null ? undefined : toggleFaults}
               onLogout={() => void logout()}
             />
+            <SiteLine />
           </header>
         ) : null}
 

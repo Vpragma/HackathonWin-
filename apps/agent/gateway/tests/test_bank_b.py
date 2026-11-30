@@ -27,7 +27,7 @@ from apps.common.bank import (
 )
 from apps.common.clock import FixedClock
 from apps.common.settings import load_settings
-from apps.mockbank.overlays import BANK_B_MAIN_BYN
+from apps.mockbank.seed_b import OVERDRAFT_MAIN, TARGET_MAIN_BYN
 from apps.mockbank_b.app import create_app
 
 pytestmark = pytest.mark.contract
@@ -74,10 +74,10 @@ async def test_adapter_talks_only_to_partner_api_in_bank_b_words() -> None:
     accounts = await gw.list_accounts()
     main = next(acc for acc in accounts if acc.is_default)
     balance = await gw.get_balance(main.id)
-    kovalev = (await gw.search_counterparties("Ковал"))[0].counterparty
+    gurko = (await gw.search_counterparties("Гурко Павлу"))[0].counterparty
     doc = await gw.create_payment_draft(
-        PaymentDraftInput(from_account_id=main.id, counterparty_id=kovalev.id, amount=Decimal("150.00"),
-                          purpose="Оплата аренды за ноябрь 2026, без НДС"),
+        PaymentDraftInput(from_account_id=main.id, counterparty_id=gurko.id, amount=Decimal("150.00"),
+                          purpose="Оплата аренды за ноябрь 2026, без НДС", purpose_code="2305"),
         idempotency_key="k-b-1",
     )  # fmt: skip
     cancelled = await gw.cancel_draft(doc.id, idempotency_key="k-b-2")
@@ -85,7 +85,8 @@ async def test_adapter_talks_only_to_partner_api_in_bank_b_words() -> None:
         await gw.get_document("doc_нет")
 
     # наружу — общий контракт: те же модели и типы, что у банка А
-    assert profile.unp.startswith("99") and balance.balance == BANK_B_MAIN_BYN
+    assert profile.unp.startswith("99") and balance.balance == TARGET_MAIN_BYN
+    assert balance.overdraft == OVERDRAFT_MAIN and balance.available == TARGET_MAIN_BYN + OVERDRAFT_MAIN
     assert doc.status is DocStatus.DRAFT and doc.amount == Decimal("150.00") and doc.created_via == "agent"
     assert cancelled.status is DocStatus.CANCELLED
     assert err.value.code is BankErrorCode.NOT_FOUND
@@ -101,7 +102,8 @@ async def test_adapter_talks_only_to_partner_api_in_bank_b_words() -> None:
     assert f"/open-api/v2/ledgers/{main.id}/rest" in paths and "/open-api/v2/customer" in paths
     created = next(r for r in rec.seen if r.method == "POST" and r.url.path == "/open-api/v2/orders")
     body = json.loads(created.content)
-    assert body["sum"] == {"units": 15000, "scale": 2} and body["beneficiaryId"] == kovalev.id
+    assert body["sum"] == {"units": 15000, "scale": 2} and body["beneficiaryId"] == gurko.id
+    assert body["purposeCode"] == "2305"
     assert body["debitLedgerId"] == main.id and "amount" not in body and "counterparty_id" not in body
     assert created.headers[wire.B_HEADER_IDEMPOTENCY] == "k-b-1" and created.headers[wire.B_HEADER_CHANNEL] == "agent"
 

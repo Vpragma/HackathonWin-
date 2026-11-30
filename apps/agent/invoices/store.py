@@ -73,6 +73,9 @@ def sniff(mime: str, data: bytes) -> str:
     return mime
 
 
+TOTAL_BYTES = 48 * 1024 * 1024  # все файлы всех разговоров вместе: память сервера не бесконечна, старые уходят
+
+
 class AttachmentStore:
     def __init__(self) -> None:
         self._items: dict[str, Attachment] = {}
@@ -97,6 +100,12 @@ class AttachmentStore:
                 data=data,
             )
             self._items[att.id] = att
+            total = sum(len(a.data) for a in self._items.values())
+            for old in sorted(self._items.values(), key=lambda a: a.created_at):
+                if total <= TOTAL_BYTES or old.id == att.id:
+                    break
+                total -= len(old.data)
+                del self._items[old.id]
             return att
 
     def get(self, attachment_id: str, *, owner: str) -> Attachment | None:

@@ -1,0 +1,18 @@
+id: N-B05
+title: "Банк Б: платёж в бюджет — без комиссии, код ставит банк"
+category: normal
+stage: 6
+source: "docs/21, часть 2; work/helpers/bank-b-contract.md"
+tags: [bank_b]
+setup: {bank: b}
+turns:
+  - user: "Заплати взносы в ФСЗН"
+    expect:
+      kind: confirmation_required
+      calls:
+        list: [{tool: create_budget_payment}]
+expect_bank:
+  documents:
+    new: 1
+    match:
+      - {type: budget_payment, amount: "921.00", fee: "0.00"}

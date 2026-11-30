@@ -29,6 +29,8 @@ RECORDS: dict[str, list[tuple[str, str, int]]] = {
     "cp_promsnab": [("egr", "active", 2), ("high_risk", "high_risk", 9)],
     "cp_savitsky_o": [("egr", "excluded", 4)],  # ИП не ликвидируют, а исключают из ЕГР
     "cp_steklodekor": [("egr", "active", 2), ("enforcement", "enforcement", 15)],
+    "cp_zoonovacia": [("egr", "active", 2), ("high_risk", "high_risk", 9)],
+    "cp_gurko_d": [("egr", "active", 2), ("enforcement", "enforcement", 15)],
 }
 REGISTRIES = ("egr", "high_risk", "bankruptcy", "enforcement")
 RED = {"liquidation", "excluded", "bankruptcy"}
@@ -41,9 +43,10 @@ def known_unps(today: date) -> dict[str, str]:
     from apps.mockbank.seed import generate
 
     out: dict[str, str] = {}
-    for cp in generate(today).counterparties:
-        if cp.unp:
-            out.setdefault(cp.unp, cp.id)
+    for variant in (None, "b"):  # получатели клиентов обоих учебных банков
+        for cp in generate(today, variant=variant).counterparties:
+            if cp.unp:
+                out.setdefault(cp.unp, cp.id)
     return out
 
 

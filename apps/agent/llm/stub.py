@@ -20,6 +20,12 @@ from apps.agent.llm.base import HealthState, LLMRequest, LLMResponse, ToolCall
 LABEL_RE = re.compile(r"\[[A-ZА-ЯЁ_]+_\d+\]")
 DOC_NUMBER_RE = re.compile(r"(?:№|номер|n)\s*(\d{1,10})", re.IGNORECASE)
 ANY_NUMBER_RE = re.compile(r"(?:№|номер)\s*([A-Za-zА-Яа-яЁё]{0,4}-?\d[\w-]*)", re.IGNORECASE)
+# «счёт 418», «по счёту 1184» — номер; «на счёте 4 500», «счёт на 418 рублей» — сумма
+INVOICE_NO_RE = re.compile(
+    r"(?<![а-яё])(?:сч[её]т|сч[её]та|сч[её]ту|рахунак|рахунку)\s+\d{1,8}(?![\d.,])"
+    r"(?!\s*(?:[  ]\d{3}|бел|руб|р\.|byn|коп))",
+    re.IGNORECASE,
+)
 PRONOUN_RE = re.compile(r"(?<![а-яё])(его|ему|ей|ее|этому|этой|ним|него|нему)(?![а-яё])", re.IGNORECASE)
 AMOUNT_RE = re.compile(
     r"(?<![№\d\w])(?P<sign>[-−–]\s*)?(?P<whole>\d{1,3}(?:[  ]\d{3})+|\d+)(?:[.,](?P<frac>\d+))?(?!\d)"
@@ -114,6 +120,7 @@ def parse_amount(text: str) -> str | None:
     cleaned = ANY_NUMBER_RE.sub(" ", text)
     cleaned = DATE_RE.sub(" ", cleaned)  # «27.11.2026» — дата, а не сумма 27,11
     cleaned = LABEL_RE.sub(" ", cleaned)
+    cleaned = INVOICE_NO_RE.sub(" ", cleaned)  # «оплати счёт 418»: номер счёта, а не 418 рублей
     m = AMOUNT_RE.search(cleaned)
     if not m:
         return None

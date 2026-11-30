@@ -11,9 +11,9 @@
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any
 
-from apps.mockbank import codec
 from apps.mockbank import requisites as rq
 from apps.mockbank.core import DATA_KINDS, RUNTIME_KINDS, BankCore
 from apps.mockbank.seed import Client
@@ -30,47 +30,72 @@ def is_stand(client: Client) -> bool:
     return client.profile.startswith(PROFILE)
 
 
-def add_participant(core: BankCore, n: int) -> Client:
-    """Клиент «Участник n»: копия главного учебного ИП. Уже есть — возвращается он же."""
-    profile = f"{PROFILE}{n}"
+def owned(core: BankCore, client_ids: set[str]) -> list[tuple[str, Any]]:
+    """Всё, что принадлежит этим клиентам: объекты с номером клиента и строки выписки по его счетам."""
+    accounts = {a.id for a in core.data.accounts if a.client_id in client_ids}
+    return [
+        (kind, o)
+        for kind in DATA_KINDS
+        for o in getattr(core.data, kind)
+        if kind != "clients"
+        and (getattr(o, "client_id", None) in client_ids
+             or (getattr(o, "client_id", None) is None and getattr(o, "account_id", None) in accounts))
+    ]  # fmt: skip
+
+
+def _remap(value: Any, mapping: dict[str, str]) -> Any:
+    """Копия значения с новыми номерами. Неизменяемое (суммы, даты, слова) — общее с оригиналом: так легче памяти."""
+    if isinstance(value, str):
+        return mapping.get(value, value)
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return dataclasses.replace(
+            value, **{f.name: _remap(getattr(value, f.name), mapping) for f in dataclasses.fields(value) if f.init}
+        )
+    if isinstance(value, list):
+        return [_remap(v, mapping) for v in value]
+    if isinstance(value, dict):
+        return {k: _remap(v, mapping) for k, v in value.items()}
+    return value
+
+
+def copy_main(core: BankCore, *, profile: str, tail: str, display: str, full: str, unp_seed: int, iban: int) -> Client:
+    """Новый учебный клиент — копия главного: свои счета с новыми номерами, получатели, документы, операции.
+
+    Ссылки на счета главного клиента («себе на карту») становятся ссылками на свои. Уже есть — возвращается он же.
+    """
     with core.lock:
         existing = next((c for c in core.data.clients if c.profile == profile), None)
         if existing is not None:
             return existing
         main = core.client_by_profile("main")
-        tail = suffix(n)
-        new_id = f"cl_{profile}"
-        objs = [
-            (kind, o)
-            for kind in DATA_KINDS
-            for o in getattr(core.data, kind)
-            if getattr(o, "client_id", None) == main.id
-        ]
-        mapping: dict[str, str] = {main.id: new_id}
-        for idx, (kind, o) in enumerate(objs):
+        objs = owned(core, {main.id})
+        mapping: dict[str, str] = {main.id: f"cl_{profile}"}
+        for kind, o in objs:
             obj_id = getattr(o, "id", None)
             if obj_id:
                 mapping[obj_id] = obj_id + tail
             if kind == "accounts":
-                # свой номер счёта: иначе перевод «себе» участника зачислился бы на счёт главного клиента
-                number = f"{9_000_000_000_000_000 + n * 1000 + idx:016d}"
-                mapping[o.iban] = rq.make_iban(o.iban[4:8], o.iban[8:12], number)
-
-        def remap(text: str) -> str:
-            for old, new in mapping.items():
-                text = text.replace(f'"{old}"', f'"{new}"')
-            return text
-
-        client = codec.loads(Client, remap(codec.dumps(main)))
+                # свой номер счёта: иначе перевод «себе» зачислился бы на счёт главного клиента
+                mapping[o.iban] = rq.make_iban(o.iban[4:8], o.iban[8:12], f"{iban + len(mapping):016d}")
+        client = _remap(main, mapping)
         client.profile = profile
-        client.display_name = f"ИП Участник {n}"
-        client.full_name = f"Индивидуальный предприниматель Участник {n}"
-        client.unp = rq.next_unp(f"{99400000 + n:08d}")
+        client.display_name = display
+        client.full_name = full
+        client.unp = rq.next_unp(f"{unp_seed:08d}")
         core.add("clients", client)
         for kind, o in objs:
-            core.add(kind, codec.loads(DATA_KINDS[kind], remap(codec.dumps(o))))
+            core.add(kind, _remap(o, mapping))
         core.flush()
         return client
+
+
+def add_participant(core: BankCore, n: int) -> Client:
+    """Клиент «Участник n»: копия главного учебного ИП. Уже есть — возвращается он же."""
+    return copy_main(
+        core, profile=f"{PROFILE}{n}", tail=suffix(n), display=f"ИП Участник {n}",
+        full=f"Индивидуальный предприниматель Участник {n}", unp_seed=99400000 + n,
+        iban=9_000_000_000_000_000 + n * 10_000,
+    )  # fmt: skip
 
 
 def _valid_signature(core: BankCore, doc: Any) -> bool:
@@ -100,14 +125,16 @@ def stats(core: BankCore) -> dict[str, int]:
 def remove_all(core: BankCore) -> int:
     """Сброс стенда: клиенты стенда и всё, что им принадлежит, включая сессии, коды и окно «телефон»."""
     with core.lock:
-        ids = {c.id for c in core.data.clients if is_stand(c)}
+        return remove_clients(core, {c.id for c in core.data.clients if is_stand(c)})
+
+
+def remove_clients(core: BankCore, ids: set[str]) -> int:
+    with core.lock:
         if not ids:
             return 0
-        for kind in [*DATA_KINDS, *RUNTIME_KINDS]:
-            coll = getattr(core.data, kind) if kind in DATA_KINDS else core.rt[kind]
-            for obj in [o for o in coll if getattr(o, "client_id", None) in ids]:
-                core.remove(kind, obj)
-        for client in [c for c in core.data.clients if c.id in ids]:
-            core.remove("clients", client)
+        rows = owned(core, ids)
+        rows += [(k, o) for k in RUNTIME_KINDS for o in core.rt[k] if getattr(o, "client_id", None) in ids]
+        rows += [("clients", c) for c in core.data.clients if c.id in ids]
+        core.remove_many(rows)
         core.flush()
         return len(ids)

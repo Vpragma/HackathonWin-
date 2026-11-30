@@ -1,14 +1,15 @@
 """Подключение пульта банка к сервису помощника (docs/20, часть 1).
 
 Пульт живёт в том же процессе, что и помощник: настройки читаются ядром на каждом ходу, поэтому изменённое действует
-сразу и во всех каналах. В режиме «попробуйте сами» (профиль public) пульта нет вовсе: маршруты отвечают 404.
+сразу и во всех каналах. На сайте по ссылке (docs/21) пульт есть, только если заданы пароли сотрудников, и вход — по
+паролю; без паролей (и в режиме «попробуйте сами») пульта нет вовсе: маршруты отвечают 404.
 """
 
 # ruff: noqa: E501  — длинные строки: регулярные выражения живой речи, тексты и таблицы
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -24,12 +25,11 @@ from apps.agent.admin.service import AdminError, AdminService
 from apps.agent.admin.state import AdminState
 from apps.agent.admin.stats import Stats
 from apps.agent.privacy.labeler import user_label
+from apps.common.gate import Gate
 from apps.common.settings import is_testing
 
 if TYPE_CHECKING:
     from apps.agent.app import AgentService
-
-PUBLIC_PROFILE = "public"  # «попробуйте сами»: чужие люди в одном запуске, пульта банка в нём быть не должно
 
 
 @dataclass
@@ -42,6 +42,7 @@ class Admin:
     bank: BankServicePoint
     app: FastAPI
     testing: bool = False
+    gate: Gate = field(default_factory=Gate)  # пауза после неверных паролей сотрудников
 
     # --- имена для пульта: в журнале только метки ----------------------------------------------------------------
     def names(self) -> dict[str, dict[str, str]]:
@@ -93,8 +94,8 @@ def install_admin(
     app: FastAPI, agent: AgentService, *, transport: httpx.AsyncBaseTransport | None = None, path: Path | None = None
 ) -> Admin | None:
     settings = agent.settings
-    if settings.profile == PUBLIC_PROFILE or not settings.admin_console:
-        return None
+    if not settings.admin_console or (settings.is_public and not settings.has_staff_passwords):
+        return None  # чужие люди в одном запуске: без паролей пульта банка в нём быть не должно
     if path is None and not is_testing():
         path = settings.service_data_dir("agent") / "admin.db"
     state = AdminState(path)

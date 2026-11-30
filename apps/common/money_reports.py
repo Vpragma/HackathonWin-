@@ -374,6 +374,7 @@ def savings_report(
     deposit_id: str | None = None,
     deposit_min: Decimal = Z,
     other_bank_payments: dict[str, int] | None = None,
+    other_bank_amounts: dict[str, list[Decimal]] | None = None,
 ) -> SavingsReport:
     """Находки по операциям клиента и продуктам этого банка. У каждой — сумма за год и числа расчёта.
     Находки нет — её нет в ответе: помощник ничего не выдумывает (docs/10, раздел 2.7)."""
@@ -393,10 +394,12 @@ def savings_report(
                 cash[ml.month_key(_day(tr))] = cash.get(ml.month_key(_day(tr)), Z) + tr.amount
         costs = {
             p.id: ml.plan_cost(
-                ml.TariffPlan(p.id, p.title, p.monthly_fee, p.payment_fee, p.free_payments, p.cash_percent),
+                ml.TariffPlan(p.id, p.title, p.monthly_fee, p.payment_fee, p.free_payments, p.cash_percent,
+                              p.payment_percent, p.payment_min, p.payment_max),
                 payments,
                 cash,
-            )
+                other_bank_amounts,
+            )  # fmt: skip
             for p in plans
         }
         best = min(plans, key=lambda p: (costs[p.id], p.id))

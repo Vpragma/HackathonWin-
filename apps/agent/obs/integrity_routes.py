@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 from typing import Any, Literal
 
 import httpx
@@ -27,6 +28,7 @@ from apps.common.settings import Settings
 router = APIRouter(tags=["журнал"])
 service = APIRouter(prefix="/_service/journal", tags=["служебное"])
 HEADER = "X-Service-Key"
+VERIFY_PAUSE_S = 3.0
 
 
 class TamperBody(BaseModel):
@@ -61,11 +63,22 @@ def report_view(report: IntegrityReport) -> dict[str, Any]:
 
 @router.get("/v1/journal/verify")
 async def verify(request: Request, authorization: str | None = Header(default=None)):
-    if not authorization or not authorization.lower().startswith("bearer "):
-        return JSONResponse(status_code=401, content={"error": {"code": "UNAUTHORIZED", "message": "Нужен вход"}})
+    # пропуск проверяется по-настоящему: журнал большой, проходить его по просьбе кого попало нельзя
+    from apps.agent.api import identify
+
+    ident = await identify(request, authorization)
+    if isinstance(ident, JSONResponse):
+        return ident
     journal: Journal = request.app.state.agent.journal
-    report = await asyncio.to_thread(journal.verify)
-    return report_view(report)
+    if not request.app.state.agent.settings.is_public:
+        return report_view(await asyncio.to_thread(journal.verify))
+    # на сайте одна проверка на всех за несколько секунд: сто гостей не заставят пройти журнал сто раз
+    async with request.app.state.verify_lock:
+        last = getattr(request.app.state, "verify_last", None)
+        if last is None or time.monotonic() - last[0] > VERIFY_PAUSE_S:
+            last = (time.monotonic(), report_view(await asyncio.to_thread(journal.verify)))
+            request.app.state.verify_last = last
+    return last[1]
 
 
 @service.post("/tamper")
@@ -127,5 +140,6 @@ def connect_anchor_to_bank(journal: Journal, settings: Settings) -> None:
 def install_integrity(app: FastAPI, journal: Journal, settings: Settings, *, connect_bank: bool) -> None:
     app.include_router(router)
     app.include_router(service)
+    app.state.verify_lock = asyncio.Lock()
     if connect_bank:
         connect_anchor_to_bank(journal, settings)

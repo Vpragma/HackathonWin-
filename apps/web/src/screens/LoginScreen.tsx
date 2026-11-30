@@ -1,11 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, type DemoProfile } from "../api";
 import { bankBAvailable, bankName, chooseBank, currentBank, type BankId } from "../bankChoice";
 import { Icon } from "../components/Icon";
 import { useSession } from "../session/SessionProvider";
+import { savedGuest } from "../session/guest";
+import { useSite } from "../site/useSite";
+import type { LoginOptions } from "../api/bank";
 import { t } from "../texts";
 import { config } from "../config";
 import { AssistantMark } from "../v4/Brand";
+import "../site/site.css";
 
 /**
  * Что сказать человеку, если вход не удался. Текст банка (BankErrorBody.message) человеку как есть
@@ -14,6 +18,11 @@ import { AssistantMark } from "../v4/Brand";
 export function loginErrorText(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.message) console.warn(`Вход: ${err.code} ${err.message}`);
+    if (err.code === "GUESTS_FULL") return t("login.errors.guests_full");
+    if (err.code === "GUEST_LIMIT") return t("login.errors.guest_limit");
+    if (err.code === "LOGIN_FAILED") return t("login.errors.wrong_password");
+    if (err.code === "LOGIN_PAUSE") return t("login.errors.login_pause");
+    if (err.code === "LOGIN_CLOSED") return t("login.errors.login_closed");
     if (err.isNetwork || err.status >= 500) return t("login.errors.bank_unavailable");
     if (err.isUnauthorized) return t("login.errors.session_expired");
     return t("login.errors.demo_unavailable");
@@ -21,12 +30,21 @@ export function loginErrorText(err: unknown): string {
   return t("login.errors.bank_unavailable");
 }
 
+type Way = "guest" | "client" | null;
+
+/** Вход. Дома — одной кнопкой, без пароля; на сайте по ссылке — гость, готовый клиент и сотрудник (docs/21, 1.1). */
 export function LoginScreen() {
-  const { loginDemo, endReason } = useSession();
-  const [busy, setBusy] = useState<DemoProfile | null>(null);
+  const { api, loginDemo, loginGuest, resumeGuest, loginPassword, endReason } = useSession();
+  const site = useSite();
+  const [busy, setBusy] = useState<DemoProfile | "guest" | "resume" | "password" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [bank, setBank] = useState<BankId>(currentBank);
   const [twoBanks, setTwoBanks] = useState(false);
+  const [options, setOptions] = useState<LoginOptions | null>(null);
+  const [way, setWay] = useState<Way>(null);
+  const [login, setLogin] = useState("main");
+  const [password, setPassword] = useState("");
+  const guest = savedGuest(bank);
 
   // Второй банк показываем, только если он запущен; не отвечает — входим в первый, как раньше.
   useEffect(() => {
@@ -42,6 +60,21 @@ export function LoginScreen() {
     return () => ctl.abort();
   }, []);
 
+  useEffect(() => {
+    let alive = true;
+    api.bank
+      .loginOptions()
+      .then((o) => {
+        if (!alive) return;
+        setOptions(o);
+        setLogin((was) => (o.clients.some((c) => c.login === was) ? was : (o.clients[0]?.login ?? "main")));
+      })
+      .catch(() => alive && setOptions(null));
+    return () => {
+      alive = false;
+    };
+  }, [api, bank]);
+
   function pickBank(id: BankId) {
     if (busy) return;
     chooseBank(id);
@@ -49,16 +82,24 @@ export function LoginScreen() {
     setError(null);
   }
 
-  async function enter(profile: DemoProfile) {
+  async function run(kind: NonNullable<typeof busy>, act: () => Promise<void>) {
     if (busy) return;
-    setBusy(profile);
+    setBusy(kind);
     setError(null);
     try {
-      await loginDemo(profile);
+      await act();
     } catch (err) {
       setError(loginErrorText(err));
+      setPassword("");
       setBusy(null);
     }
+  }
+
+  const enter = (profile: DemoProfile) => run(profile, () => loginDemo(profile));
+
+  function submitPassword(e: FormEvent) {
+    e.preventDefault();
+    if (password) void run("password", () => loginPassword(login, password));
   }
 
   return (
@@ -98,39 +139,98 @@ export function LoginScreen() {
           </section>
         ) : null}
 
-        <section className="login__demo" aria-labelledby="demo-title">
-          <h2 id="demo-title" className="login__demo-title">
-            {t("login.demo_title")}
-          </h2>
-          <div className="login__option">
+        {site.public ? (
+          <section className="login__ways" aria-label={t("login.ways_title")}>
+            {guest ? (
+              <button type="button" className="button button--primary button--wide" aria-busy={busy === "resume"} disabled={busy !== null} onClick={() => run("resume", () => resumeGuest(bank))}>
+                {t("login.guest_resume", { name: guest.client.short_name || guest.client.name })}
+              </button>
+            ) : null}
             <button
               type="button"
-              className="button button--primary button--wide"
-              onClick={() => enter("main")}
-              aria-busy={busy === "main"}
-              disabled={busy !== null}
+              className={`button ${guest ? "button--secondary" : "button--primary"} button--wide`}
+              aria-busy={busy === "guest"}
+              disabled={busy !== null || options?.guest.open === false}
+              onClick={() => run("guest", loginGuest)}
             >
-              {t("login.demo_button")}
+              {t(guest ? "login.guest_new" : "login.guest_button")}
             </button>
-            <p className="login__hint">{t("login.demo_hint")}</p>
-          </div>
-          <div className="login__option">
-            <button
-              type="button"
-              className="button button--secondary button--wide"
-              onClick={() => enter("second")}
-              aria-busy={busy === "second"}
-              disabled={busy !== null}
-            >
-              {t("login.demo_second_button")}
-            </button>
-            <p className="login__hint">{t("login.demo_second_hint")}</p>
-          </div>
-        </section>
+            <p className="login__hint">{t("login.guest_hint")}</p>
+
+            {options?.password ? (
+              way === "client" ? (
+                <form className="login__form" onSubmit={submitPassword}>
+                  <label className="login__field">
+                    <span>{t("login.client_label")}</span>
+                    <select value={login} onChange={(e) => setLogin(e.target.value)}>
+                      {options.clients.map((c) => (
+                        <option key={c.login} value={c.login}>
+                          {c.about ? `${c.name} — ${c.about}` : c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="login__field">
+                    <span>{t("login.password_label")}</span>
+                    <input type="password" autoComplete="current-password" maxLength={200} value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
+                  </label>
+                  <button type="submit" className="button button--primary button--wide" aria-busy={busy === "password"} disabled={busy !== null || !password}>
+                    {t("login.submit")}
+                  </button>
+                </form>
+              ) : (
+                <button type="button" className="button button--secondary button--wide" disabled={busy !== null} onClick={() => setWay("client")}>
+                  {t("login.client_button")}
+                </button>
+              )
+            ) : null}
+            {site.staff ? (
+              <a className="login__staff" href="/admin">
+                {t("login.staff_button")}
+              </a>
+            ) : null}
+          </section>
+        ) : (
+          <section className="login__demo" aria-labelledby="demo-title">
+            <h2 id="demo-title" className="login__demo-title">
+              {t("login.demo_title")}
+            </h2>
+            <div className="login__option">
+              <button type="button" className="button button--primary button--wide" onClick={() => enter("main")} aria-busy={busy === "main"} disabled={busy !== null}>
+                {t("login.demo_button")}
+              </button>
+              <p className="login__hint">{t("login.demo_hint")}</p>
+            </div>
+            {(options?.clients ?? []).length > 2 ? (
+              <div className="login__option">
+                <label className="login__field">
+                  <span>{t("login.demo_other_label")}</span>
+                  <select value={login === "main" ? "" : login} disabled={busy !== null} onChange={(e) => e.target.value && void enter(e.target.value)}>
+                    <option value="">{t("login.demo_other_pick")}</option>
+                    {(options?.clients ?? [])
+                      .filter((c) => c.login !== "main")
+                      .map((c) => (
+                        <option key={c.login} value={c.login}>
+                          {c.about ? `${c.name} — ${c.about}` : c.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              </div>
+            ) : (
+              <div className="login__option">
+                <button type="button" className="button button--secondary button--wide" onClick={() => enter("second")} aria-busy={busy === "second"} disabled={busy !== null}>
+                  {t("login.demo_second_button")}
+                </button>
+                <p className="login__hint">{t("login.demo_second_hint")}</p>
+              </div>
+            )}
+          </section>
+        )}
 
         <p className="login__note">
           <Icon name="shield" size={16} />
-          {t("app.prototype_note")}
+          {t(site.public ? "login.site_note" : "app.prototype_note")}
         </p>
       </div>
     </main>
