@@ -5,6 +5,7 @@
     py scripts/check.py --list              # какие зоны есть и что в них проверяется
     py scripts/check.py --strict            # «не подготовлено» (нет .venv, npm install, ruff) — это ошибка
     py scripts/check.py --e2e               # плюс браузерные тесты (маркер browser и npm run test:e2e)
+    py scripts/check.py --no-site           # без браузерного теста публичной сборки (он идёт в полной проверке всегда)
     py scripts/check.py -v                  # полный вывод каждого шага
     py scripts/check.py --summary           # плюс сводка одной строкой для STATUS и таблица в work/CHECK.md
 
@@ -79,6 +80,9 @@ PYTEST_MARKERS = "not live_llm and not browser"
 PYTEST_MARKERS_E2E = "not live_llm"
 WEB_SCRIPTS = ("lint", "typecheck", "test", "build")
 WEB_E2E_SCRIPTS = ("test:e2e", "e2e")
+# Публичная сборка глазами гостя: кнопки под ответами, разговор, подпись, списки, печать. Идёт в полной проверке всегда:
+# именно этого не ловили остальные проверки (круг живых проверяющих 30.11.2026). С --e2e входит в test:e2e.
+WEB_SITE_SCRIPT = "test:site"
 
 
 # --- Зоны -------------------------------------------------------------------------------------------
@@ -279,8 +283,9 @@ class StepResult:
 
 
 class Checker:
-    def __init__(self, zone: Zone, *, strict: bool, e2e: bool, verbose: bool) -> None:
+    def __init__(self, zone: Zone, *, strict: bool, e2e: bool, verbose: bool, site: bool = True) -> None:
         self.zone = zone
+        self.site = site and zone.name == "all"
         self.strict = strict
         self.e2e = e2e
         self.verbose = verbose
@@ -321,6 +326,17 @@ class Checker:
             res = hw.run_capture([self.python, "-c", code], env=self.env, timeout=60)
             self._modules[module] = res.code == 0
         return self._modules[module]
+
+    def web_scripts(self, scripts: dict[str, str]) -> list[str]:
+        """Что из package.json гоняем: линтер, тесты, сборку; в полной проверке — ещё публичную сборку в браузере."""
+        wanted = [s for s in WEB_SCRIPTS if s in scripts]
+        if "build" in wanted and "typecheck" in wanted and "typecheck" in str(scripts.get("build")):
+            wanted.remove("typecheck")  # сборка уже проверяет типы — второй раз не гоняем
+        if self.e2e:
+            wanted += [s for s in WEB_E2E_SCRIPTS if s in scripts]
+        elif self.site and WEB_SITE_SCRIPT in scripts:
+            wanted.append(WEB_SITE_SCRIPT)
+        return wanted
 
     # Python
     def existing(self, paths: Iterable[str]) -> list[str]:
@@ -437,11 +453,7 @@ class Checker:
                 self.record(StepResult("FAIL", f"интерфейс · {d}", f"package.json не читается: {exc}"))
                 continue
             scripts = pkg.get("scripts") or {}
-            wanted = [s for s in WEB_SCRIPTS if s in scripts]
-            if "build" in wanted and "typecheck" in wanted and "typecheck" in str(scripts.get("build")):
-                wanted.remove("typecheck")  # сборка уже проверяет типы — второй раз не гоняем
-            if self.e2e:
-                wanted += [s for s in WEB_E2E_SCRIPTS if s in scripts]
+            wanted = self.web_scripts(scripts)
             if not wanted:
                 self.record(StepResult("SKIP", f"интерфейс · {d}", "в package.json нет lint/typecheck/test/build"))
                 continue
@@ -449,7 +461,8 @@ class Checker:
                 name = f"npm run {script} · {d}"
 
                 def run(script: str = script, name: str = name, base: Path = base) -> StepResult:
-                    res = hw.run_capture([npm, "run", script], cwd=base, env=self.env, timeout=900)
+                    limit = 2400 if script in (*WEB_E2E_SCRIPTS, WEB_SITE_SCRIPT) else 900
+                    res = hw.run_capture([npm, "run", script], cwd=base, env=self.env, timeout=limit)
                     found = VITEST_COUNT_RE.findall(res.output) if script == "test" else []
                     note = f"тесты: {found[-1].strip()}" if found else ""
                     if res.code == 0:
@@ -863,6 +876,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--list", action="store_true", help="показать зоны и выйти")
     parser.add_argument("--strict", action="store_true", help="неподготовленное окружение — ошибка, а не пропуск")
     parser.add_argument("--e2e", action="store_true", help="добавить браузерные тесты")
+    parser.add_argument("--no-site", action="store_true", help="без браузерного теста публичной сборки")
     parser.add_argument("-v", "--verbose", action="store_true", help="полный вывод каждого шага")
     parser.add_argument("--summary", action="store_true", help="сводка одной строкой для STATUS и work/CHECK.md")
     args = parser.parse_args(argv)
@@ -893,7 +907,7 @@ def main(argv: list[str] | None = None) -> int:
         print("CHECK=FAIL")
         return 2
 
-    checker = Checker(zone, strict=args.strict, e2e=args.e2e, verbose=args.verbose)
+    checker = Checker(zone, strict=args.strict, e2e=args.e2e, verbose=args.verbose, site=not args.no_site)
     ok = checker.run_all()
     if args.summary:
         line = summary_text(checker, ok)

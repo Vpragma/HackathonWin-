@@ -121,3 +121,20 @@ def test_summary_line():
     out = "....\n=== 12 passed, 1 skipped in 0.5s ===\n"
     assert check.summary_line(out) == "12 passed, 1 skipped in 0.5s"
     assert check.summary_line("ничего") == ""
+
+
+def test_public_build_in_the_browser_is_a_part_of_the_full_check():
+    """Круг живых проверяющих 30.11: кнопки под ответами не нажимал никто. Теперь нажимает полная проверка."""
+    import json
+
+    scripts = json.loads((check.ROOT / "apps/web/package.json").read_text(encoding="utf-8"))["scripts"]
+    assert "--project=site-desktop" in scripts["test:site"] and "--project=site-mobile" in scripts["test:site"]
+    full, role = check.zones()["all"], check.zones()["dev-web"]
+    flags = {"strict": False, "verbose": False}
+    assert check.Checker(full, e2e=False, **flags).web_scripts(scripts)[-1] == "test:site"
+    assert "test:site" not in check.Checker(full, e2e=False, site=False, **flags).web_scripts(scripts)
+    assert "test:site" not in check.Checker(role, e2e=False, **flags).web_scripts(scripts)
+    everything = check.Checker(full, e2e=True, **flags).web_scripts(scripts)  # с --e2e он внутри test:e2e
+    assert "test:e2e" in everything and "test:site" not in everything
+    config = (check.ROOT / "apps/web/playwright.config.ts").read_text(encoding="utf-8")
+    assert 'name: "site-desktop"' in config and 'name: "site-mobile"' in config
