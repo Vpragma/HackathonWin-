@@ -196,6 +196,7 @@ def test_shortage_without_precheck_does_not_invent_a_fee(svc: Service) -> None:
     assert r["kind"] == "error" and r["error"]["code"] == "INSUFFICIENT_FUNDS"
     assert "0,00" not in normalize_spaces(r["error"]["why"]) or "100 000,00" in normalize_spaces(r["error"]["why"])
     assert "назовёт банк" in r["error"]["why"] and "комиссия банка 0,00" not in r["error"]["why"]
+    assert "reduce_amount" not in [o["id"] for o in r["error"]["next"]], "весь остаток без комиссии банк не проведёт"
 
 
 def test_question_what_if_does_not_invent_a_fee(svc: Service) -> None:

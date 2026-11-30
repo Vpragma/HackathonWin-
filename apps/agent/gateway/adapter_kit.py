@@ -53,7 +53,7 @@ T = TypeVar("T")
 E = BankErrorCode
 Z = Decimal("0.00")
 NOT_IN_API = "not_in_api"
-MAX_PAGES = 60  # больше страниц не бывает: предел строк — тысяча, страница — от двадцати
+MAX_PAGES = 100  # предел строк — тысяча, страница — от десяти: длиннее — ошибка, а не молча обрезанный список
 
 # Ответ банка без кода ошибки: что он значит по статусу HTTP.
 BY_STATUS: dict[int, BankErrorCode] = {
@@ -485,7 +485,8 @@ class MappedHttpBank:
         вместо номера `step` — сколько строк в странице). Число страниц не названо — читаем, пока страницы полные."""
         found: list[dict[str, Any]] = []
         token: Any = None
-        size, before = 0, None
+        size, before, pages = 0, None, None
+        short = BankError(E.BANK_UNAVAILABLE, "Список прочитан не целиком", details={"reason": "too_many_pages"})
         for i in range(MAX_PAGES):
             ask = {**(params or {}), **({cursor: token} if token else {}), **({page: first + i * step} if page else {})}
             payload = await self.call("GET", path, params=ask)
@@ -493,7 +494,9 @@ class MappedHttpBank:
             if not isinstance(part, list) or not all(isinstance(x, dict) for x in part):
                 raise bad_body()
             if page and part and part == before:
-                break  # банк не понимает номера страницы и присылает одно и то же
+                if pages is not None and pages > i:
+                    raise short  # страниц, по словам банка, больше, а он присылает одну и ту же
+                break  # банк не понимает номера страницы
             found += part
             if not part or len(found) >= limit:
                 break
@@ -506,9 +509,7 @@ class MappedHttpBank:
             if not more:
                 break
         else:
-            # молча отдать часть списка нельзя: по ней посчитали бы неверный итог
-            raise BankError(E.BANK_UNAVAILABLE, "Список длиннее, чем можно прочитать",
-                            details={"reason": "too_many_pages"})  # fmt: skip
+            raise short  # молча отдать часть списка нельзя: по ней посчитали бы неверный итог
         return found[:limit]
 
     async def pages(
