@@ -40,6 +40,7 @@ from apps.agent.core import (
     plain,
     purposes,
     references,
+    second,
     takeback,
     wishes,
 )
@@ -840,7 +841,11 @@ class Orchestrator:
                 if one is not None:
                     run.resume_call = one
                     run.allowed_drafts = {"create_payment_draft"}
+                wished_drafts = set(run.allowed_drafts)
                 look = await expected.read(self, run) if one is None else None
+                if look is not None and second.both(run.raw_message or run.message, look.name, wished_drafts):
+                    # «переведи 90 на мою карту, и ещё мои реквизиты»: сначала документ, вопрос доведёт second.finish
+                    look, run.allowed_drafts, run.list_only, run.list_call = None, wished_drafts, set(), None
                 if look is not None:
                     # «скинь реквизиты ЛакКраски», «какие карты можно оформить»: операция известна, модель не нужна
                     run.resume_call, run.code_only = look, True
@@ -878,6 +883,7 @@ class Orchestrator:
         if await bank_rules.stopped(self, run) or await bank_caps.stopped(self, run):
             return
         await self._loop(run)
+        await second.finish(self, run)  # «…и подскажите, сколько сейчас денег на счёте»: второй вопрос той же реплики
 
     def _switched_off(self, run: Run) -> bool:
         off = self.controls.stop_level >= 2 or self.controls.client_off(run.ident.client_id)
