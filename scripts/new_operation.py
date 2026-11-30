@@ -557,6 +557,51 @@ def taken_problems(spec: Spec, catalog: dict[str, Any]) -> list[str]:
     return [f"слова подходят к просьбе «{phrase}» — это «{title}»: {lost}" for phrase, title in taken[:3]]
 
 
+def stolen_phrases(spec: Spec) -> list[str]:
+    """Какие фразы новой операции заберёт другая: её правило стоит раньше. Не отказ, а предупреждение — с именем, чьи
+    слова сузить. Проверяется настоящими правилами помощника на фразах самой операции."""
+    from apps.agent.llm import stub
+    from apps.agent.tools.money import stub_rules as money_rules
+    from apps.agent.tools.registry import build_registry
+    from apps.agent.tools.wave2 import DRAFT_OPERATIONS
+    from apps.agent.tools.wave2 import stub_rules as wave2_rules
+
+    registry = build_registry().operations
+    drafts = {op.name for op in DRAFT_OPERATIONS}
+
+    def opens(name: str, phrase: str) -> bool:
+        """Черновик выходит вперёд, только если человек назвал его слова: без них операции нет среди инструментов."""
+        op = registry.get(name)
+        return op is not None and (op.intent is None or re.search(op.intent, spoken(phrase)) is not None)
+
+    def thief(phrase: str) -> tuple[str, str] | None:
+        found = money_rules.match(phrase)
+        if found is not None and opens(found[0], phrase):
+            return found[0], "apps/agent/tools/money/stub_rules.py"
+        found = wave2_rules.match(phrase)
+        if found is not None:
+            name, args = found
+            first = name in stub.WAVE2_PRIORITY_READS and (name != "analyze_cashflow" or "category" in args)
+            if first or (name in drafts and opens(name, phrase)):
+                return name, "apps/agent/tools/wave2/stub_rules.py"
+        low = stub.norm(phrase)
+        for rule in stub.RULES:
+            if rule.name == "refuse_scope":
+                return None  # отсюда начинаются правила, которые стоят после новых операций
+            if rule.match(low):
+                return (rule.name, STUB) if rule.name in registry else None
+        return None
+
+    out = []
+    for phrase in spec.phrases:
+        taken = thief(phrase)
+        if taken is not None and taken[0] != spec.name:
+            title = registry[taken[0]].title if taken[0] in registry else taken[0]
+            out.append(f"фразу «{phrase}» раньше новой операции заберёт «{title}» ({taken[0]}): сузьте её слова "
+                       f"в {taken[1]} или скажите иначе")  # fmt: skip
+    return out
+
+
 def read_problems(spec: Spec) -> list[str]:
     if spec.fields or spec.payee or spec.kind:
         return ["--field, --payee и --kind бывают только у DRAFT"]
@@ -673,6 +718,25 @@ FROM_WORDS = '''DAY_RE = re.compile(
     r"послезавтра|пасляза[ўу]тра|завтра|за[ўу]тра|сегодня|сёння|\\d{4}-\\d{2}-\\d{2}|\\d{1,2}\\.\\d{1,2}(?:\\.\\d{4})?",
     re.IGNORECASE,
 )
+# Число, которое деньгами не бывает: дом и квартира, номер договора или телефона, «3 дня», «2 шт.».
+NOT_MONEY_RE = re.compile(
+    r"(?:\\b(?:ул|вул|пр|пер|пл|д|кв|оф|корп|стр|пом|каб)\\.|\\b(?:улиц|вул[іи]ц|просп|переул|площад|дом|квартир|офис|корпус|"
+    r"кабинет)\\w*)[^.;!?\\d]{0,40}\\d+\\w?(?:\\s*[/-]\\s*\\d+\\w?)*"
+    r"|(?:№|\\bномер\\w*|\\b(?:договор|дагавор)\\w*|\\bтел\\w*\\.?|\\bунп)\\s*[:№]?\\s*[\\d/-]+"
+    r"|\\b\\d+\\s*(?:шт|дн|дней|день|дня|мес|лет|год|час|человек|процент|%)\\w*",
+    re.IGNORECASE,
+)
+# «Минск, Учебная, 7»: короткое число между запятыми — часть адреса, если операция спрашивает что-то словами.
+LONE_RE = re.compile(r"(?<=[а-яёіў])\\s*,\\s*(\\d{1,3})[а-я]?(?=\\s*(?:[,;]|\\.(?!\\d)|$))", re.IGNORECASE)
+
+
+def money_words(text: str) -> str:
+    """Реплика без чисел, которые не деньги: дат, адресов, номеров, количеств."""
+    bare = NOT_MONEY_RE.sub(" ", DAY_RE.sub(" ", text))
+    if not any(kind == "text" for _, kind, *_ in FIELDS):
+        return bare
+    needed = any(kind == "money" and required for _, kind, required, _ in FIELDS)  # «монеты завтра, 500» — сумма
+    return LONE_RE.sub(lambda m: m.group(0) if needed and len(m.group(1)) == 3 else " ", bare)
 
 
 def from_words(text: str) -> dict[str, Any]:
@@ -680,7 +744,7 @@ def from_words(text: str) -> dict[str, Any]:
     found: dict[str, Any] = {}
     low = text.lower().replace("ё", "е")
     day = DAY_RE.search(text)
-    sums = amounts(DAY_RE.sub(" ", text))
+    sums = amounts(money_words(text))
     for name, kind, _required, options in FIELDS:
         if kind == "date" and day is not None:
             found[name] = day.group(0)
@@ -948,7 +1012,9 @@ def read_field(
         return None
     if kind == "date":
         day = parse_day(str(raw), ctx.today)
-        return day if day is not None and day >= ctx.today else None
+        if day is None or day < ctx.today:
+            return ask_date_again(ctx, NAME, field, str(raw), day)  # назвал, но не годится: сказать почему
+        return day
     if kind == "choice":
         return next((o for o in options if o.lower() == str(raw).strip().lower()), None)
     return ctx.labeler.unmask_text(str(raw)).strip()[:160] or None
@@ -973,7 +1039,7 @@ async def @@NAME@@(ctx: OpContext, args: @@MODEL@@) -> OpResult:
     for field, kind, required, options in FIELDS:
         value = read_field(ctx, args, field, kind, options)
         if isinstance(value, OpResult):
-            return value  # сумма не больше нуля или названа не до конца
+            return value  # сумма не больше нуля или названа не до конца, дата прошла или её нет
         if value is None and required:
             return ask(field, kind, options)
         if value is not None:
@@ -1033,7 +1099,7 @@ DRAFT_PAYMENT = '''    cp = await resolve_counterparty(ctx, args.counterparty_id
         doc = await create_payment_once(ctx, NAME, draft)
     except BankError as err:
         return bank_error_result(err, counterparty=cp.name)
-    after_balance(ctx, checked[0], result)
+    after_balance(ctx, checked[0], result, doc)
     brief = texts.t(f"operations.{NAME}.brief", amount=format_money(amount), counterparty=cp.name, details=details)
     return document_result(ctx, result, doc, brief)'''
 
@@ -1400,7 +1466,7 @@ def wrap_doc(text: str) -> str:
 
 
 def render_draft(spec: Spec) -> str:
-    wave = ["amount_of", "bank_error_result", "clarify", "document_result"]
+    wave = ["amount_of", "ask_date_again", "bank_error_result", "clarify", "document_result"]
     if spec.document == "payment":
         wave += ["create_payment_once", "pick_account", "resolve_counterparty"]
         amount = next(f.name for f in spec.fields if f.kind == "money")
@@ -1583,7 +1649,10 @@ def edit_stub(text: str, name: str, words: str, *, add: bool) -> str:
 
 
 def edit_web_counts(text: str, risk: str, step: int) -> str | None:
-    """Счётчики экрана «Что умеет помощник» в браузерном тесте: всего, чтений, черновиков. None — не нашёл."""
+    """Счётчики экрана «Что умеет помощник» в браузерном тесте: всего, чтений, черновиков. Берутся из реестра —
+    править нечего; None — не нашёл."""
+    if "toHaveText(String(operations.length))" in text:
+        return text
     done = 0
 
     def bump(m: re.Match[str]) -> str:
@@ -1646,7 +1715,8 @@ def web_counts(tree: Tree, risk: str, step: int) -> list[str]:
     text = edit_web_counts(tree.read(WEB_COUNTS), risk, step)
     if text is None:
         return [f"{WEB_COUNTS}: не нашёл счётчики операций — поправьте числа руками (браузерный тест)"]
-    tree.write(WEB_COUNTS, text)
+    if text != tree.read(WEB_COUNTS):
+        tree.write(WEB_COUNTS, text)
     return []
 
 
@@ -1914,10 +1984,13 @@ def cmd_create(args: argparse.Namespace) -> int:
     spec = spec_from(values)
     validate(spec, ROOT)
     tree, notes = plan_create(spec, ROOT)
+    warnings = stolen_phrases(spec)
     if args.dry_run:
         print(f"Операция № {spec.no} «{spec.title}» ({spec.risk}) — что изменится:")
         for rel in tree.changed:
             print(f"  {'~' if (ROOT / rel).is_file() else '+'} {rel}")
+        for line in warnings:
+            print(f"ВНИМАНИЕ: {line}")
         return 0
     done = tree.commit()
     print(f"Операция № {spec.no} «{spec.title}» ({spec.risk}) создана:")
@@ -1926,6 +1999,8 @@ def cmd_create(args: argparse.Namespace) -> int:
     if spec.is_draft:
         how = "кодом" if spec.confirm == "code" else "кнопкой"
         print(f"Документ — {doc_type(spec)}, подтверждает человек {how}; способ ставит банк по типу документа.")
+    for line in warnings:
+        print(f"ВНИМАНИЕ: {line}")
     print("Дальше:")
     print(f"  1. py scripts/new_operation.py check --name {spec.name}")
     print(f"  2. дописать обработчик под требование: {spec.op_file} (тест: {spec.test_file})")

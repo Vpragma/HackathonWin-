@@ -161,7 +161,9 @@ async def finish(orch: Orchestrator, run: Run) -> None:
     if not calls:
         return
     done = {s.operation for s in run.steps}
-    todo = [c for c in calls if not (COVERS.get(c.name, {c.name}) & done) and orch.registry.get(c.name) is not None]
+    # модель могла прочитать остаток перед платежом, но в ответе остались только строки документа: человек его не увидел
+    shown = set(run.summary_block_ops) if run.drafts else done
+    todo = [c for c in calls if not (COVERS.get(c.name, {c.name}) & shown) and orch.registry.get(c.name) is not None]
     if not todo or (len(calls) == 1 and not run.drafts and len(done) >= 2):
         return
     if not run.drafts and not (done - {"find_counterparty"}):
@@ -169,6 +171,9 @@ async def finish(orch: Orchestrator, run: Run) -> None:
     first = list(run.summary_lines)
     added: list[list[str]] = []
     for call in todo[:LIMIT]:
+        if run.read_lines.get(call.name):
+            added.append(list(run.read_lines[call.name]))  # уже прочитано в этом ходе, но в ответ не попало
+            continue
         known = set(run.summary_lines)
         _results, stop = await orch._execute(run, [call])  # noqa: SLF001 — тот же ход, тот же счётчик шагов
         if stop or run.error is not None or run.clarification is not None:
