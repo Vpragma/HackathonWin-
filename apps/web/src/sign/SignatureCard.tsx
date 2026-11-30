@@ -534,7 +534,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
   /** Под именем бланка: банк, дата, состояние. */
   const headNote = (
     <>
-      {formatDate(d.created_at)}
+      <span data-part="date">{formatDate(d.created_at)}</span>
       <span data-part="dash">{" · "}</span>
       <span data-part="status">{tAgent(`doc_status.${d.status}.label`)}</span>
     </>
@@ -713,6 +713,32 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
 
   // плата без суммы уже стоит главным числом листа — второй раз строкой не повторяется
   const feeShown = Boolean(d.fee && moves && (d.amount || !isZero(d.fee)));
+  const inCode = coding || phase === "signing";
+  // короткий лист на телефоне: до полосы «Подписать» — не больше пяти строк (HUMAN.md, 19:05)
+  const brief = narrow;
+  const accShort = d.payee?.iban ? `${d.payee.iban.slice(0, 4)} ${shortIban(d.payee.iban)}` : null;
+  const ownMove = OWN_MOVES.has(d.type ?? "");
+  // у заявки без суммы «комиссия 0,00» читалась как «бесплатно» (круг 2, п. 84): её цена — строкой выше
+  const feeRow = feeShown ? (
+    <div className="fields__row p7-cell" data-key="fee" data-half={balanceAfter ? "true" : undefined}>
+      <dt className="p7-label">{t("sign.fields.fee")}</dt>
+      <dd className="p7-cell__v">
+        <Money amount={d.fee ?? "0.00"} currency={d.currency ?? undefined} />
+      </dd>
+    </div>
+  ) : null;
+  const afterRow = (full: boolean) =>
+    balanceAfter ? (
+      <div className="fields__row sign-card__after p7-cell" data-key="after" data-half={feeShown ? "true" : undefined}>
+        <dt className="p7-label">{t("sign.fields.balance_after")}</dt>
+        <dd className="p7-cell__v num">
+          {balanceAfter.value}
+          {balanceAfter.unit ? ` ${balanceAfter.unit}` : ""}
+        </dd>
+        {full ? null : tick("balance_with_fee", "v7_sign.tick_balance")}
+      </div>
+    ) : null;
+
   /** Что подписывает человек: графы, проверки, отпечаток. Одно и то же на листе и в «Все реквизиты». */
   const rows = (full: boolean) => (
     <dl className="fields p7-cells">
@@ -726,7 +752,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
               <BankText value={d.payee.name} />
             </span>
             {/* контрольные цифры счёта — рядом с последними: у своего счёта последние такие же, и «•• 0001» было бы у обеих сторон */}
-            {!full && d.payee.iban ? <span className="sign-card__acc num"> {`${d.payee.iban.slice(0, 4)} ${shortIban(d.payee.iban)}`}</span> : null}
+            {!full && accShort && !(brief && !inCode) ? <span className="sign-card__acc num"> {accShort}</span> : null}
           </dd>
           {full ? null : tick("requisites_valid", "v7_sign.tick_payee")}
         </div>
@@ -776,7 +802,15 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
       {d.fields?.purpose ? (
         <div className="fields__row fields__row--wide p7-cell" data-unsure={unsure.has("purpose") ? "true" : undefined}>
           <dt className="p7-label">
-            {t("sign.fields.purpose")} {mark("purpose")}
+            {brief && !full ? (
+              <>
+                <span className="visually-hidden">{t("sign.fields.purpose")}</span>
+                <span aria-hidden="true">{t("v7_sign.purpose")}</span>
+              </>
+            ) : (
+              t("sign.fields.purpose")
+            )}{" "}
+            {mark("purpose")}
           </dt>
           <dd className="p7-cell__v">{full || unsure.has("purpose") ? <BankText value={d.fields.purpose} /> : <LongText value={d.fields.purpose} />}</dd>
           {full ? null : tick("duplicate_30d", "v7_sign.tick_purpose")}
@@ -811,25 +845,8 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           <dd className="p7-cell__v iban">{formatIban(payerIban)}</dd>
         </div>
       ) : null}
-      {/* у заявки без суммы «комиссия 0,00» читалась как «бесплатно» (круг 2, п. 84): её цена — строкой выше */}
-      {feeShown ? (
-        <div className="fields__row p7-cell" data-key="fee" data-half={balanceAfter ? "true" : undefined}>
-          <dt className="p7-label">{t("sign.fields.fee")}</dt>
-          <dd className="p7-cell__v">
-            <Money amount={d.fee ?? "0.00"} currency={d.currency ?? undefined} />
-          </dd>
-        </div>
-      ) : null}
-      {balanceAfter ? (
-        <div className="fields__row sign-card__after p7-cell" data-key="after" data-half={feeShown ? "true" : undefined}>
-          <dt className="p7-label">{t("sign.fields.balance_after")}</dt>
-          <dd className="p7-cell__v num">
-            {balanceAfter.value}
-            {balanceAfter.unit ? ` ${balanceAfter.unit}` : ""}
-          </dd>
-          {full ? null : tick("balance_with_fee", "v7_sign.tick_balance")}
-        </div>
-      ) : null}
+      {brief && !full ? null : feeRow}
+      {brief && !full ? null : afterRow(full)}
     </dl>
   );
 
@@ -883,6 +900,33 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
       )
     ) : null;
 
+  /** Под полосой: сколько стоит, сколько останется, с какого и на какой счёт. Значения те же, что в «Все реквизиты». */
+  const low = brief ? (
+    <dl className="fields p7-cells lf-low">
+      {feeRow}
+      {afterRow(false)}
+      {d.amount && moves && !isZero(d.fee) ? (
+        <div className="fields__row p7-cell" data-low="breakdown">
+          <dd className="p7-cell__v">{t("sign.card.debit_breakdown", { amount: formatMoney(d.amount), fee: formatMoney(d.fee ?? "0.00", d.currency ?? undefined) })}</dd>
+        </div>
+      ) : null}
+      {accShort && !ownMove ? (
+        <div className="fields__row p7-cell" data-low="acc" data-half={payerIban ? "true" : undefined}>
+          <dt className="p7-label">{t("sign.fields.recipient_account")}</dt>
+          <dd className="p7-cell__v">
+            <span className="sign-card__acc num">{accShort}</span>
+          </dd>
+        </div>
+      ) : null}
+      {payerIban ? (
+        <div className="fields__row p7-cell" data-low="from" data-half={accShort && !ownMove ? "true" : undefined}>
+          <dt className="p7-label">{t("sign.fields.payer_account")}</dt>
+          <dd className="p7-cell__v num">{`${payerIban.slice(0, 4)} ${shortIban(payerIban)}`}</dd>
+        </div>
+      ) : null}
+    </dl>
+  ) : null;
+
   // входы в подробности — под полосой подписи: над ней только то, что человек подписывает, и предупреждения
   const more = (
     <div className="lf-more">
@@ -901,7 +945,19 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
         <span>{phase === "requesting" ? t("sign.card.requesting_code") : signLabel(d)}</span>
         {signLabel(d).length > 22 ? null : <i className="lf-go" aria-hidden="true" />}
       </button>
-      <BankTurn />
+      {brief ? (
+        <>
+          <Flag />
+          <p className="lf-chain">
+            <span>
+              {t("v7_sign.prepared")} {byHand ? <span className="p7-hand">{preparedBy}</span> : preparedBy}
+            </span>
+            <BankTurn />
+          </p>
+        </>
+      ) : (
+        <BankTurn />
+      )}
       <div className="sign-card__secondary">
         {onPrefill ? (
           <button type="button" className="button button--secondary" onClick={() => onPrefill(t("sign.card.edit_prefill", { ...docValues(d), doc_number: d.number }))}>
@@ -915,7 +971,6 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
     </div>
   );
 
-  const inCode = coding || phase === "signing";
   const wrong = notice?.tone === "danger" && !notice.checkStatus;
 
   return (
@@ -941,7 +996,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
       {stopShown && !stopFirst ? stopBlock : null}
 
       <Paper hidden={stopFirst} state={stopFirst ? "stopped" : "ready"}>
-        <PaperHead id={titleId} title={title} note={headNote} seed={d.number} />
+        {brief ? null : <PaperHead id={titleId} title={title} note={headNote} seed={d.number} />}
 
         {mismatch && !fpAck ? (
           <div className="sign-card__alert notice notice--warn" role="alert">
@@ -957,7 +1012,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           </div>
         ) : null}
 
-        <div className="sign-card__sum" data-by="human">
+        <div className={brief ? "sign-card__sum lf-band" : "sign-card__sum"} data-by="human">
           {mainSum ? (
             <>
               <p className="visually-hidden">
@@ -977,7 +1032,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
                   }
                 />
               </div>
-              {moves && d.amount && !isZero(d.fee) ? (
+              {moves && !brief && d.amount && !isZero(d.fee) ? (
                 // те же числа, что в тексте помощника: «Сумма 228,50 + комиссия банка 1,20» (docs/19, пункт 2)
                 <p className="lf-sub" data-part="breakdown">
                   {t("sign.card.debit_breakdown", { amount: formatMoney(d.amount), fee: formatMoney(d.fee ?? "0.00", d.currency ?? undefined) })}
@@ -988,6 +1043,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
             // документ денег не двигает (напоминание, заявка без платы) — так и говорим, без прочерка вместо суммы
             <p className="lf-calm">{t("sign.card.no_debit")}</p>
           )}
+          {brief ? <PaperHead id={titleId} title={title} note={headNote} seed={d.number} /> : null}
         </div>
 
         <div className="sign-card__prepared" data-by={d.created_via === "web" ? "human" : "agent"} data-created={d.created_via ?? "agent"}>
@@ -1031,9 +1087,10 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
         <div className="sign-card__human" data-by="human" role="group" aria-label={t("sign.card.human_title")}>
           {!inCode ? (
             <>
-              <PaperPlace by={byHand ? preparedBy : <span className="lf-print">{preparedBy}</span>} flag={!confirmCancel} />
+              {brief ? null : <PaperPlace by={byHand ? preparedBy : <span className="lf-print">{preparedBy}</span>} flag={!confirmCancel} />}
               {notice && !spent ? <NoticeLine notice={notice} onCheck={() => void reloadAfterChange()} /> : null}
               {confirmCancel && !stopFirst ? <div className="sign-card__actions sign-card__sticky">{cancelDialog}</div> : actions}
+              {low}
               {more}
             </>
           ) : (
@@ -1067,7 +1124,6 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
                   </div>
                   <div className="lf-codeline">
                     <CodeCells id={codeId} inputRef={codeInput} value={code} invalid={wrong} disabled={phase === "signing"} onChange={setCode} />
-                    <Flag />
                   </div>
                   {/* ошибка — вплотную под полем кода: она не может оказаться ниже края */}
                   {notice ? <NoticeLine notice={notice} onCheck={() => void reloadAfterChange()} /> : null}
@@ -1080,6 +1136,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
                       </span>
                     ) : null}
                   </button>
+                  <Flag />
                 </>
               )}
               <div className="sign-card__secondary">
