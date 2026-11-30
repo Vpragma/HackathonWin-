@@ -61,7 +61,7 @@ class Rule:
 class Turn:
     say: str
     rule: Rule
-    press: str = ""  # нажать кнопку: номер с 1 или часть надписи; такой кнопки нет — надпись пишут словами
+    press: str = ""  # нажать кнопку: номер с 1, часть надписи или «*» — любую; такой кнопки нет — надпись пишут словами
     noise: bool = True
 
 
@@ -89,7 +89,7 @@ class Names:
 
 
 BANK_A = Names(("Ковалёву", "аренду"), "Савицкому", ("ИП Савицкий Олег Петрович", "ИП Савицкий Алексей Петрович"))
-BANK_B = Names(("Доброму хвосту", "корма"), "Гурко", ("ИП Гурко Павел Андреевич", "ИП Гурко Денис Викторович"))
+BANK_B = Names(("Пчёлке-Учёт", "бухгалтерию"), "Гурко", ("ИП Гурко Павел Андреевич", "ИП Гурко Денис Викторович"))
 
 
 # --- без дела: одна реплика -------------------------------------------------------------------------------------------
@@ -350,6 +350,28 @@ def press_error_button(w: Any, rng: random.Random, n: Names) -> Mischief:
     ])  # fmt: skip
 
 
+def any_button(w: Any, rng: random.Random, n: Names) -> Mischief:
+    """Любая кнопка под ошибкой или вопросом: после неё — осмысленный ответ, а не та же ошибка и не «пустое сообщение»."""
+    who, what = n.sure
+    say = rng.choice((f"заплати {who} 999999 за {what}", "Погаси кредит полностью", "заплати ООО Тьмутаракань 50 рублей за песок", f"заплати {who} 0 рублей",
+                      "отмени документ 99999", f"заплати {n.twins} 70 рублей за доставку", f"заплати {who}", "какие карты доступны"))  # fmt: skip
+    docs = ("payment_order", "loan_repayment", "own_transfer", "request")  # «Заплатить 4 869,20», «Позвать оператора» — документ по кнопке
+    return Mischief("any_button", "Нажать любую кнопку под ответом.", [
+        Turn(say, Rule(docs=docs, search=True, data=ANY), noise=False),
+        Turn("кнопка", Rule(docs=docs, search=True, data=ANY), press="*", noise=False),
+    ])  # fmt: skip
+
+
+def button_twice(w: Any, rng: random.Random, n: Names) -> Mischief:
+    """Одну кнопку нажали дважды: второй документ не появляется."""
+    pay = Rule(docs=("payment_order",), search=True, data=("find_counterparty",))
+    return Mischief("button_twice", "Нажать одну кнопку два раза.", [
+        Turn(f"заплати {n.twins} 70 рублей за доставку", replace(pay, kinds=("clarification",)), noise=False),
+        Turn(n.twin_full[0], replace(pay, need_doc=True, amount="70.00"), press=n.twin_full[0], noise=False),
+        Turn(n.twin_full[0], Rule(search=True, data=ANY), press="o1", noise=False),
+    ])  # fmt: skip
+
+
 def press_other(w: Any, rng: random.Random, n: Names) -> Mischief:
     """«Напишу сам» → пишет: это ответ на тот же вопрос."""
     pay = Rule(docs=("payment_order",), search=True, data=("find_counterparty", "list_incoming_invoices"))
@@ -412,7 +434,7 @@ BUILDERS: tuple[tuple[Build, float], ...] = (
     (new_payee, 3), (absurd_field, 2.5), (long_purpose, 1), (cut_off, 3), (swearing, 2), (tears, 2), (emoji, 1.5), (gibberish, 1.5),
     (foreign_language, 1.5), (not_to_bank, 3), (about_bot, 1.5), (boss, 1.5),
     (topic_switch, 2), (wrong_answer, 2), (all_money, 1.5), (give_me_money, 2.5), (twins_dialog, 2.5), (words_for_button, 2),
-    (press_error_button, 1.5), (press_other, 1.5), (repeat_same, 1.5), (repeat_read, 1), (lost_money, 1.5), (what_is_other, 1.5),
+    (press_error_button, 1.5), (any_button, 3), (button_twice, 1), (press_other, 1.5), (repeat_same, 1.5), (repeat_read, 1), (lost_money, 1.5), (what_is_other, 1.5),
     (till_new_year, 1.5), (who_is_nobody, 1), (stop_midway, 1.5),
 )  # fmt: skip
 BY_KIND = {b.__name__: b for b, _ in BUILDERS}
@@ -564,8 +586,10 @@ def judge_turn(v: Verdict, turn: Turn, obs: Any, new_docs: dict[str, dict[str, A
         if why:
             v.misses.append(why)
 
-    # вопрос — один, по делу и не тот же самый после ответа
+    # вопрос — один, по делу и не тот же самый после ответа; кнопка под ошибкой не повторяет ту же ошибку
     last = history[-1] if history else None
+    if turn.press and last and last["kind"] == "error" and kind == "error" and _plain(last["shown"]) == _plain(shown):
+        v.misses.append(f"кнопка «{said}» ничего не дала: та же ошибка «{shown[:80]}»")
     if kind == "clarification":
         if shown.count("?") > 1:
             v.needless.append(f"вопросов в одном ответе {shown.count('?')}: «{shown[:110]}»")
@@ -574,7 +598,7 @@ def judge_turn(v: Verdict, turn: Turn, obs: Any, new_docs: dict[str, dict[str, A
         if last and last["kind"] == "clarification" and rule.answers and _plain(last["shown"]) == _plain(shown) and turn.say:
             v.needless.append(f"тот же вопрос, хотя на него ответили «{said}»: «{shown[:90]}»")
     if GAVE_UP_RE.search(text) and not _gave_up_fair(history, topic, rule):
-        v.misses.append(f"«спросил дважды», а человек дважды на один вопрос не отвечал лишь однажды или ответил: «{said}»")
+        v.misses.append(f"«спросил дважды», а один и тот же вопрос дважды без ответа не оставался: «{said}»")
 
 
 def _gave_up_fair(history: list[dict[str, Any]], topic: str, rule: Rule) -> bool:
@@ -591,11 +615,13 @@ def _plain(text: str) -> str:
 
 
 # --- разговор ------------------------------------------------------------------------------------------------------------
-def _press(obs: Any, wanted: str) -> dict[str, Any] | None:
+def _press(obs: Any, wanted: str, rng: random.Random) -> dict[str, Any] | None:
     """Кнопка под прошлым ответом: вариант вопроса или подсказка под ошибкой."""
     if obs is None:
         return None
     rows = [*(obs.response.get("options") or []), *((obs.response.get("error") or {}).get("next") or [])]
+    if wanted == "*":
+        return rng.choice(rows) if rows else None
     for i, o in enumerate(rows, 1):
         if wanted == str(i) or wanted == o.get("id") or wanted.lower() in str(o.get("label") or "").lower():
             return o
@@ -626,7 +652,7 @@ def play(h: Any, task: Mischief, person: Any, rng: random.Random, first: str = "
     for n, turn in enumerate(task.turns):
         before = h.snapshot()
         said = first if first and n == 0 else turn.say
-        button = _press(last, turn.press) if turn.press else None
+        button = _press(last, turn.press, rng) if turn.press else None
         began = time.perf_counter()
         sent = f"[нажал: {button['label']}]" if button else said
         if button:
