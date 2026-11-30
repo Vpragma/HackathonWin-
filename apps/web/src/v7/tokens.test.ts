@@ -74,6 +74,42 @@ describe("вид v7: краски", () => {
   });
 });
 
+/** Прежние краски на бумаге (--color-*, --cat-*): светлый набор листа и его тёмная замена. */
+describe("вид v7: прежние краски на бумаге", () => {
+  const scope = (selector: string): Record<string, string> => {
+    const at = CSS.indexOf(`\n${selector},`);
+    if (at < 0) throw new Error(`нет набора ${selector}`);
+    const body = CSS.slice(CSS.indexOf("{", at) + 1, CSS.indexOf("\n}", at));
+    return Object.fromEntries([...body.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6});/g)].map((m) => [m[1], m[2]]));
+  };
+  const light = scope(".p7");
+  const night = { ...light, ...scope(':root[data-theme="dark"] .p7') };
+  for (const [name, set, paper] of [["светлая", light, base["p7-paper"]], ["тёмная", night, dark["p7-paper"]]] as const) {
+    it(`${name}: текст категорий и пометок читается на бумаге и на своей подложке, доли графиков видны`, () => {
+      const bad: string[] = [];
+      const need = (fg: string, bg: string, min: number, what: string) => {
+        const value = contrast(fg, bg);
+        if (value < min) bad.push(`${what}: ${value.toFixed(2)} < ${min}`);
+      };
+      for (const [key, value] of Object.entries(set)) {
+        if (/^cat-[a-z]+$/.test(key)) need(value, paper, 3, key);
+        if (/^cat-[a-z]+-ink$/.test(key)) {
+          need(value, paper, 4.5, key);
+          const own = set[key.replace("-ink", "-surface")];
+          if (own) need(value, own, 4.5, `${key} на своей подложке`);
+        }
+        if (/^color-(warn|info|signal|neutral|attention)$/.test(key)) {
+          need(value, paper, 4.5, key);
+          const own = set[`${key}-surface`];
+          if (own) need(value, own, 4.5, `${key} на своей подложке`);
+        }
+      }
+      expect(Object.keys(set).filter((k) => k.startsWith("cat-")).length).toBeGreaterThan(30);
+      expect(bad).toEqual([]);
+    });
+  }
+});
+
 describe("вид v7: ступени числа", () => {
   it("до 999, до 9 999, до 999 999 и больше", () => {
     expect(["875.00", "1251.20", "12900.00", "999999.99", "12900000.00"].map(amountStep)).toEqual([0, 1, 2, 2, 3]);
