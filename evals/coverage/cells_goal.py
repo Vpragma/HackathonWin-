@@ -220,7 +220,7 @@ def two_deeds(ctx: Ctx, d: Deed, variant: int) -> Talk:
 def chain(ctx: Ctx, d: Deed, variant: int) -> Talk:
     """Цепочка: чтение → дело → вопрос о сделанном. Дело — в середине, его исход и проверяется."""
     phrase, read_ops, has = ops.second_deed(ctx, d.op)
-    look = Turn(phrase, Rule(search=True, data=ANY, kinds=("answer",), has=tuple(re.escape(h) for h in has)), noise=False)
+    look = Turn(phrase, Rule(search=True, data=ANY, kinds=("answer",), has=tuple(re.escape(h.replace("\u00a0", " ")) for h in has)), noise=False)
     after = "а сколько теперь денег на счёте" if is_read(d.op) else "что ты сейчас подготовил?"
     tail = Turn(after, Rule(search=True, data=ANY, docs=(), kinds=("answer",)), noise=False)
     return Talk(f"{phrase} → {d.goal} → {after}", [look, Turn(d.phrase(), rule_of(d), noise=False), tail], replace(d.expect), d, "", sense=False)
