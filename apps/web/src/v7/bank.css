@@ -1116,9 +1116,18 @@
 .tb .tb-ask .tb-ask__send { border-radius: 2px; }
 .tb .tb-phrases .chip { border: 1px solid var(--p7-desk-rule); border-radius: 2px; background: none; color: var(--p7-on); }
 
+/* пульт: бумаги на столе — панели, числа, списки; колонка и шапка — цветом стола */
 .adm,
 .adm-login { --font-serif: var(--font-sans); }
-.adm-login h1 { font-weight: 600; }
+.adm .adm-brand,
+.adm-login .adm-brand,
+.adm-login h1 { font-weight: 600; letter-spacing: -0.01em; }
+.adm .adm-side,
+.adm .adm-top { background: var(--p7-desk); }
+.adm :is(.adm-panel, .adm-stat, .adm-list),
+.adm-login .adm-people { border: 0; box-shadow: var(--p7-shadow); }
+.adm-login .adm-people li { border-radius: 0; box-shadow: none; background: none; }
+.adm-login .adm-people li + li { border-top: 1px solid var(--p7-rule); }
 
 /* ======================= Служебная панель компьютера: бумага сбоку; журнал и «Что видел» строками ======================= */
 
@@ -1226,4 +1235,41 @@
 }
 @media (min-width: 1024px) {
   .app4 .doc7 .page__back { padding: 0; }
+}
+
+/* ======================= Табло стенда: числа одним листом, крупно — «ушло без подписи» ======================= */
+
+.stand { background: var(--p7-desk); color: var(--p7-on); }
+.stand .stand__title { color: var(--p7-on); font: 600 clamp(2rem, 3.4vw, 3.25rem) / 1.1 var(--font-sans); letter-spacing: -0.02em; }
+.stand .stand__status { padding: 8px 14px; border: 1px solid var(--p7-desk-rule); background: none; color: var(--p7-on); }
+.stand .stand__qr { box-sizing: border-box; padding: 12px; background: var(--p7-paper); }
+.stand .stand__qr--none { color: var(--p7-text2); }
+.stand .stand__how .art { display: none; }
+.stand .stand__how { grid-template-columns: minmax(0, 1fr); }
+.stand .stand__numbers { align-self: start; gap: 0; background: var(--p7-paper); box-shadow: var(--p7-shadow); color: var(--p7-text); }
+.stand .stand__hero {
+  gap: 4px;
+  padding: 26px 36px 30px;
+  background:
+    repeating-linear-gradient(3deg, var(--p7-engr-thin) 0 1px, transparent 1px 8px),
+    var(--p7-ink);
+  color: var(--p7-on-ink);
+}
+.stand .stand__hero[data-bad="true"] { background: var(--p7-red); }
+.stand .stand__hero :is(.stand__hero-label, .stand__hero-value) { color: var(--p7-on-ink); }
+.stand .stand__hero .stand__hero-note { color: var(--p7-on-ink2); }
+.stand .stand__hero[data-bad="true"] .stand__hero-note { color: var(--p7-pale); }
+.stand .stand__hero-art { display: none; }
+.stand .stand__tiles { gap: 0; }
+.stand .stand__tile { padding: 18px 36px; border: 0; border-bottom: 1px solid var(--p7-rule); background: none; }
+.stand .stand__value { color: var(--p7-text); font-weight: 600; letter-spacing: -0.03em; }
+.stand .stand__label { color: var(--p7-text2); }
+.stand .stand__rules { padding: 14px 36px 16px; color: var(--p7-text2); }
+.stand .stand__feed li { padding: 10px 0; border-top: 1px solid var(--p7-desk-rule); background: none; color: var(--p7-on); }
+@media (min-width: 901px) {
+  .stand .stand__tile:not(:nth-child(3n)) { border-right: 1px solid var(--p7-rule); }
+}
+@media (max-width: 900px) {
+  .stand .stand__tile:not(:nth-child(2n)) { border-right: 1px solid var(--p7-rule); }
+  .stand :is(.stand__hero, .stand__tile, .stand__rules) { padding-inline: var(--p7-pad); }
 }
