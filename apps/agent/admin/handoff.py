@@ -49,6 +49,7 @@ class Handoff:
     taken_at: datetime | None = None
     closed_at: datetime | None = None
     messages: list[Message] = field(default_factory=list)
+    opened_by: set[str] = field(default_factory=set)  # кто из сотрудников уже открывал: запись в журнале — один раз
 
     def say(self, author: str, text: str, at: datetime, name: str = "") -> Message:
         msg = Message(len(self.messages) + 1, at, author, text, name)

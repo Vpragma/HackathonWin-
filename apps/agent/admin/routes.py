@@ -291,6 +291,10 @@ async def handoff(handoff_id: str, request: Request, authorization: str | None =
     item = admin.handoffs.get(handoff_id)
     if item is None:
         return _fail("NOT_FOUND", 404)
+    if staff.id not in item.opened_by:
+        # в разговоре имена и суммы без меток: кто его открыл, остаётся в журнале с защитой от правки
+        item.opened_by.add(staff.id)
+        admin.service.log(staff, "handoff_view", data={"handoff": item.id})
     sess = admin.agent.store.sessions.get(item.session_id)
     talk = []
     for t in sess.turns if sess is not None else []:

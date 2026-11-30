@@ -27,7 +27,6 @@ from pydantic import ValidationError
 from apps.agent import texts
 from apps.agent.admin.code_guard import hide_codes
 from apps.agent.admin.controls import Controls
-from apps.agent.admin.human_words import asks_human, only_human
 from apps.agent.core import bank_rules, corrections, dialog, expected, intent, payees, purposes, references
 from apps.agent.core.prompt import (
     ASK_SCHEMA,
@@ -580,7 +579,7 @@ class Orchestrator:
             self._log_user_message(run)
 
     async def _run_inner(self, run: Run) -> None:
-        from apps.agent.feedback import error_button
+        from apps.agent.feedback import asks_human, error_button, only_human
 
         error_button(run)  # «Повторить» и «Позвать оператора» под ошибкой — просьба, а не ответ на вопрос
         session = run.session
@@ -671,14 +670,14 @@ class Orchestrator:
                 return
             await self._unglue_names(run)
             run.allowed_drafts = intent.allowed_drafts(run.message)
+            if await self._dialog_answer(run):
+                self._log_user_message(run)
+                return
             if asks_human(run.message):
                 # «дайте человека»: сотрудника банка зовёт код — модель могут обходить именно потому, что не справилась
                 run.allowed_drafts |= {"handoff_to_operator"}
                 if only_human(run.message):
                     run.resume_call = ToolCall(id=f"code_{run.turn}", name="handoff_to_operator", arguments={})
-            if await self._dialog_answer(run):
-                self._log_user_message(run)
-                return
             # «Мне позвонили из банка, сказали перевести 300 на безопасный счёт»: платёж готовится, «стоп» ставит код.
             # В живом проходе 30.11 модель дважды отказывалась готовить такой платёж (текст, потом лишний вопрос) —
             # 14,6 с до той же карточки. Здесь второй попытки модели не будет: не справилась раз — сразу правила.
@@ -784,6 +783,8 @@ class Orchestrator:
         """Разговор ведёт сотрудник банка: помощник реплику не разбирает, а передаёт её ему (docs/20, часть 2, п. 1)."""
         if self.admin is None or run.direct is not None:
             return False
+        from apps.agent.feedback import asks_human, only_human
+
         self.admin.saw(run.ident)
         item = self.admin.handoffs.of_session(run.session.id)
         if item is None or item.status != "active":

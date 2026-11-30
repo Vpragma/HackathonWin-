@@ -401,6 +401,20 @@ def test_operator_works_only_with_taken_conversation(svc, operator, admin):
     assert [m["author"] for m in seen(svc, sid)["messages"]] == ["system"]
 
 
+@pytest.mark.security
+def test_who_opened_the_talk_stays_in_the_journal(svc, operator, admin):
+    """В обращении разговор без меток — это показ персональных данных: запись в журнале есть, и одна на сотрудника."""
+    svc.chat("Позовите человека")
+    hid = queue(operator)[0]["id"]
+    for desk in (operator, operator, admin, operator):
+        desk.get(f"/handoffs/{hid}")
+    seen_by = [e.user for e in svc.app.state.agent.journal.search(event="staff_action", limit=50) if e.tool == "handoff_view"]
+    assert sorted(seen_by) == ["st_admin", "st_operator"]
+    analyst = Desk(svc, "st_analyst")
+    analyst.get(f"/handoffs/{hid}", 403)
+    assert len([e for e in svc.app.state.agent.journal.search(event="staff_action", limit=50) if e.tool == "handoff_view"]) == 2
+
+
 def test_who_waits_longer_is_first(svc, operator):
     for text in ("первый", "второй"):
         svc.chat(f"Позовите человека, {text}")

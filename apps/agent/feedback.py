@@ -21,12 +21,15 @@ from pydantic import BaseModel, ConfigDict, Field
 from apps.agent import texts
 from apps.agent.admin.code_guard import hide_codes
 from apps.agent.admin.handoff import Handoff
+from apps.agent.admin.human_words import asks_human, only_human
 from apps.agent.admin.outcome import MISSES, outcome
 from apps.agent.admin.state import new_id
 from apps.agent.api import _not_found, identify
 from apps.agent.core import intent
 from apps.agent.core.sessions import Identity, Session
 from apps.agent.privacy.labeler import scrub
+
+__all__ = ["after_turn", "asks_human", "call_operator", "error_button", "only_human", "open_handoff", "router", "summary_of"]
 
 router = APIRouter(prefix="/v1", tags=["помощник"])
 

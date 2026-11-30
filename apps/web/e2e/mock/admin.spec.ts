@@ -149,6 +149,28 @@ test("пульт: журнал отбирается по клиенту, дня�
   await expect(page.locator(".adm-panel").first()).toContainText("подписал клиент Ольга Кравченко");
 });
 
+test("пульт: оператор видит весь разговор, готовая фраза встаёт в поле, ответ — в ленте, разговор возвращается", async ({ page, baseURL }) => {
+  await enter(page, baseURL!, "operator", "queue");
+  const row = page.locator(".adm-turn").first();
+  await expect(row).toContainText(/ждёт \d+ мин/);
+  await row.click();
+  const talk = page.locator(".adm-talk").last();
+  await expect(talk).toContainText("сколько идёт платёж в другой банк");
+  await expect(talk.locator(".adm-talk__who")).toHaveText(["Помощник"]);
+  await page.getByRole("button", { name: "Взять обращение" }).click();
+  await expect(row).toContainText("в работе"); // список рядом обновился сразу, а не через опрос
+  await page.getByRole("button", { name: "Здравствуйте, чем помочь?" }).click();
+  await page.getByRole("button", { name: "Сейчас посмотрю." }).click();
+  const input = page.getByLabel("Ответ клиенту");
+  await expect(input).toHaveValue("Здравствуйте, чем помочь? Сейчас посмотрю.");
+  await page.getByRole("button", { name: "Отправить" }).click();
+  await expect(input).toHaveValue("");
+  await expect(talk.locator('p[data-author="operator"]')).toHaveText("Здравствуйте, чем помочь? Сейчас посмотрю.");
+  await page.getByRole("button", { name: "Вернуть помощнику" }).click();
+  await expect(talk).toContainText("Разговор снова ведёт помощник");
+  await expect(input).toHaveCount(0);
+});
+
 test("чат: оценка ответа и «Позвать сотрудника»", async ({ page, baseURL }) => {
   await page.goto(`${baseURL}/login`);
   await page.getByRole("button", { name: /Войти/ }).first().click();
