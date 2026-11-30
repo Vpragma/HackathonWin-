@@ -97,6 +97,7 @@ NOT_MONEY_NEXT = re.compile(
     r"пач(?:ка|ки|ек|ку)\b|упаков\w*|комплект\w*|метр(?:а|ов)?\b|кв\b|м2|м²|кг\b|килограмм\w*|тонн\w{0,2}\b|"
     r"литр\w{0,2}\b|кирпич\w*|фасад\w{0,2}\b|петел\w*|петл\w{1,2}\b|ручек|ручк\w{1,2}\b|полк(?:а|и|у)?\b|полок|"
     r"рейс\w{0,2}\b|доставк(?:и|у)\b|доставок|смен\w{0,1}\b|заказ(?:а|ов)\b|мест(?:а|о)?\b|этаж\w{0,2}\b|окон\b|"
+    r"рулон\w*|ведр\w*|ведер\b|канистр\w*|доск(?:а|и|у|ок)\b|досок\b|брус(?:ка|ков|ьев|а)?\b|картридж\w*|ст[её]кол\b|зеркал\w{0,2}\b|занят(?:ие|ия|ий)\b|"
     r"кресл\w{0,2}\b|платеж(?:а|ей)\b|черновик\w*|документ\w*|январ\w*|феврал\w*|март\w{0,2}\b|апрел\w*|"
     r"ма[йя]\b|июн\w{0,2}\b|июл\w{0,2}\b|август\w{0,2}\b|сентябр\w*|октябр\w*|ноябр\w*|декабр\w*|студзен\w*|"
     r"лют(?:ага|ы|ы)\b|сакавік\w*|красавік\w*|траўн\w*|чэрвен\w*|чэрвеня|ліпен\w*|жніўн\w*|верасн\w*|кастрычн\w*|"
@@ -496,7 +497,7 @@ class _Parser:
             return j + 2
         if w.startswith("бел"):
             return None
-        return j + 1 if RUB_WORD.fullmatch(w) else None
+        return j + 1 if RUB_WORD.fullmatch(w) or _rubles_typo(w) else None
 
     def _connector(self, j: int) -> tuple[int, str]:
         """Связка с позиции j: (номер токена после неё, вид: "add" | "plain" | "")."""
@@ -637,6 +638,18 @@ class _Parser:
         return Decimal(value) / 100, end, nxt
 
 
+_RUBLES = ("рублей", "рубля", "рубль", "рублев", "рублеу", "рублём", "рублем")
+
+
+def _rubles_typo(word: str) -> bool:
+    """«рулей», «рубей», «рбулей», «рублкй», «рублецй» — «рублей» с одной опечаткой (пропуск, перестановка, соседняя клавиша)."""
+    if len(word) < 4 or word[0] not in "рт" or word in ("рулон", "рубли", "рубин", "рубка", "рубаха"):
+        return False
+    from apps.agent.tools.payee_match import _distance_le1
+
+    return any(_distance_le1(word, right) for right in _RUBLES)
+
+
 def _kopecks_typo(word: str) -> bool:
     """«клпеек», «копоек», «кореек» — «копеек» с опечаткой в одну букву."""
     if len(word) < 5 or not word.startswith("к"):
@@ -713,7 +726,9 @@ def is_money_context(text: str, found: Found, about_money: bool) -> bool:
 
 
 def _has_rubles(found: Found) -> bool:
-    return bool(re.search(r"руб|копе|коп(?![а-я])|капе|byn|rub|kop", found.text, re.IGNORECASE))
+    return bool(re.search(r"руб|копе|коп(?![а-я])|капе|byn|rub|kop|\d\s*р(?![а-яё])", found.text, re.IGNORECASE)) or any(
+        _rubles_typo(w) or _kopecks_typo(w) for w in re.findall(r"[а-яё]{4,}", found.text.lower())
+    )
 
 
 def _in_purpose(text: str, found: Found) -> bool:

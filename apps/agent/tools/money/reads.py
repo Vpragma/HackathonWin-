@@ -84,6 +84,36 @@ class StatementReportInput(OpInput):
     account_id: str | None = Field(default=None, description="Счёт acc_…; не указан — расчётный в BYN")
 
 
+def _short_name(name: str) -> str:
+    """«ООО „Стройдрев“» → «Стройдрев»: в строке ответа название стоит в кавычках."""
+    quoted = re.findall(r"[«\"„]([^«»\"„“”]+)[»\"“]", name)
+    return quoted[-1] if quoted else _core_name(name)
+
+
+async def _exact_name(ctx: OpContext, word: str, names: list[str]) -> str | None:
+    """Полное название того, кого назвал человек, среди похожих («Стройдрев» и «СтройДревПром»). Неясно — None."""
+    from apps.agent.core import payees, takeback
+
+    book = [payees.Named(n, n) for n in names]
+    said = ctx.session.message or ""
+    core = {b.id: "".join(payees.core(b)) for b in book}  # type: ignore[arg-type]
+    asked = "".join(payees.core(payees.Named("", f"«{word.strip('«»')}»" if "«" not in word else word + "»")))  # type: ignore[arg-type]
+    hit = [n for n, c in core.items() if c == asked]
+    picked = str(ctx.session.resolved.get("word") or "")
+    if picked:
+        return next((n for n in names if _core_name(n) == picked), None)
+    found = takeback.names(said, payees.mentions(said, book), book)  # type: ignore[arg-type]
+    named = payees.distinct([m for m in found if payees.sure(said, m)])
+    if len(named) == 1:
+        return named[0].id
+    unp = [c for c in await ctx.gw.directory() if c.unp and c.unp in said and c.name in names]
+    if len(unp) == 1:
+        return unp[0].name
+    if len(hit) == 1 and not named and hit[0] in said:
+        return hit[0]
+    return None
+
+
 async def get_statement_report(ctx: OpContext, args: StatementReportInput) -> OpResult:
     result = OpResult(summary_key="answer", keep_template=True)
     period = money_period(ctx, args.period, args.date_from, args.date_to, default_months=3)
@@ -106,6 +136,17 @@ async def get_statement_report(ctx: OpContext, args: StatementReportInput) -> Op
 
         return bank_error_result(err)
     names = list(dict.fromkeys(_core_name(n) for n in st.matched_counterparties))
+    exact = await _exact_name(ctx, word, st.matched_counterparties) if word and len(names) > 1 else None
+    if exact is not None:
+        # «ООО „Стройдрев“, не „СтройДревПром“»: назван один — по полному названию банк отбирает только его (круг 10)
+        try:
+            st, ev = await ctx.gw.tracked("get_statement_report", acc.id, a, b, word=exact, direction=direction,
+                                          amount_min=dec(args.amount_min) if args.amount_min else None,
+                                          amount_max=dec(args.amount_max) if args.amount_max else None)  # fmt: skip
+        except BankError:
+            exact = None
+        else:
+            word, names = _short_name(exact), [exact]
     if word and len(names) > 1 and "word" not in ctx.session.resolved:
         options = [Option(id=f"o{i}", label=name, payload={"word": name}) for i, name in enumerate(names[:5], start=1)]
         question = mt("statement.clarify_word.question", word=word)
@@ -151,7 +192,7 @@ async def get_statement_report(ctx: OpContext, args: StatementReportInput) -> Op
             result.summary_lines.append(mt("statement.every_month"))
     query = {"date_from": a.isoformat(), "date_to": b.isoformat()}
     if word:
-        query["q"] = word
+        query["q"] = exact or word
     if direction:
         query["direction"] = direction
     base = f"{WEB_PREFIX_BANK}/v1/accounts/{acc.id}/statement-file"

@@ -5,6 +5,8 @@
 помощник спрашивает. Показать действующие напоминания — тем же вызовом с `action="list"`.
 """
 
+# ruff: noqa: E501  — длинные строки: регулярные выражения живой речи, тексты и таблицы
+
 from __future__ import annotations
 
 import re
@@ -50,12 +52,24 @@ class ReminderInput(OpInput):
     days_before: int | None = Field(default=None, ge=0, le=60, description="За сколько дней до срока платежа")
 
 
-WEEKDAY_STEMS = ("понедельник", "вторник", "сред[уеы]", "четверг", "пятниц", "суббот", "воскресень")
+WEEKDAY_STEMS = (
+    "(?:понедельник|панядзел)", "(?:вторник|ауторак|ауторк)", "(?:сред[уеы]|серад)", "(?:четверг|чацвер)", "(?:пятниц|пятниц)", "(?:суббот|субот)",
+    "(?:воскресень|нядзел(?!ю\\s+назад))",
+)  # fmt: skip
+AFTER_WORDS = {
+    "один": 1, "одну": 1, "адзин": 1, "пару": 2, "два": 2, "две": 2, "дзве": 2, "три": 3, "тры": 3, "четыре": 4, "чатыры": 4, "пять": 5, "пяць": 5,
+    "шесть": 6, "шэсць": 6, "семь": 7, "сем": 7, "восемь": 8, "восем": 8, "девять": 9, "дзевяць": 9, "десять": 10, "дзесяць": 10, "четырнадцать": 14,
+    "пятнадцать": 15, "двадцать": 20, "тридцать": 30,
+}  # fmt: skip
+AFTER_RE = re.compile(
+    r"(?:через|праз)\s+(?:(?P<n>\d{1,3}|" + "|".join(AFTER_WORDS) + r")\s+)?(?P<u>дн\w*|ден\w*|дзен\w*|недел\w*|тыдз\w*|тыдн\w*|месяц\w*)"
+    r"|(?P<u2>дня|дней|недел\w*|месяц\w*)\s+(?:через|праз)\s+(?P<n2>\d{1,3}|" + "|".join(AFTER_WORDS) + r")(?![а-я])"
+)
 
 
 def parse_when(phrase: str | None, today: date) -> date | None:
     """Дата из слов человека: «завтра», «послезавтра», «через 5 дней», «05.12.2026», «5 декабря». Нет даты — None."""
-    low = (phrase or "").lower().replace("ё", "е")
+    low = (phrase or "").lower().replace("ё", "е").replace("і", "и").replace("ў", "у")
     m = re.search(r"(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?", low)
     if m:
         year = int(m.group(3)) if m.group(3) else today.year
@@ -64,15 +78,21 @@ def parse_when(phrase: str | None, today: date) -> date | None:
         except ValueError:
             return None
         return when if m.group(3) or when >= today else date(year + 1, when.month, when.day)
-    if "послезавтра" in low:
+    if "послезавтра" in low or "паслязаутра" in low:
         return today + timedelta(days=2)
-    if "завтра" in low:
+    if "завтра" in low or "заутра" in low:
         return today + timedelta(days=1)
-    m = re.search(r"через\s+(\d{1,3})\s+д", low)
+    # «через 3 дня», «через три дня», «дня через три», «через пару недель», «праз тыдзень», «через месяц»
+    m = AFTER_RE.search(low)
     if m:
-        return today + timedelta(days=int(m.group(1)))
-    if "через неделю" in low:
-        return today + timedelta(days=7)
+        raw = m.group("n") or m.group("n2") or ""
+        n = int(raw) if raw.isdigit() else AFTER_WORDS.get(raw, 1)
+        unit = m.group("u") or m.group("u2")
+        if unit.startswith(("мес", "месяц")):
+            month = today.month - 1 + n
+            year, month = today.year + month // 12, month % 12 + 1
+            return date(year, month, min(today.day, 28 if month == 2 else 30 if month in (4, 6, 9, 11) else 31))
+        return today + timedelta(days=n * (7 if unit.startswith(("нед", "тыд")) else 1))
     # «в пятницу», «в понедельник», «во вторник» — ближайший такой день после сегодняшнего (сегодня — через неделю)
     for i, stem in enumerate(WEEKDAY_STEMS):
         if re.search(r"\b(в|во|на|к|до)\s+" + stem, low) or re.search(r"\b" + stem + r"\w*\b", low):

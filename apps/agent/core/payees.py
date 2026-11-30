@@ -158,6 +158,75 @@ def _contradicts(cp: Counterparty, toks: list[_Token], a: int, b: int, others: l
     return False
 
 
+# частые имена: «Ковалёву Ивану» при Ковалёве Сергее — другой человек, а не он
+FIRST_NAMES = tuple(
+    "александр алексей анатолий андрей антон аркадий артем артур борис вадим валентин валерий василий виктор виталий владимир владислав всеволод "
+    "вячеслав геннадий георгий глеб григорий давид даниил данила денис дмитрий евгений егор захар иван игнат игорь илья кирилл константин лев леонид "
+    "максим марк матвей михаил никита николай олег павел петр роман руслан святослав семен сергей станислав степан тарас тимофей тимур федор филипп "
+    "эдуард юрий ян ярослав алена алина алиса алла анастасия анна валентина валерия вера вероника виктория галина дарья диана ева евгения екатерина "
+    "елена жанна зинаида зоя инна ирина карина кристина лариса лидия любовь людмила маргарита марина мария надежда наталья нина оксана ольга полина "
+    "раиса светлана софия татьяна юлия яна алесь янка микола пятро василь".split()
+)
+PATRONYMIC_RE = re.compile(r"[а-я]{3,}(?:ович|евич|ьич|инич|овна|евна|инична)(?:у|а|ем|ом|е|ы|ой|ей)?")
+
+
+def personal_name(word: str) -> bool:
+    """Слово — имя или отчество человека, в любом падеже."""
+    return bool(PATRONYMIC_RE.fullmatch(word)) or any(
+        word[0] == n[0] and word_level(word, n) == 3 for n in FIRST_NAMES if len(word) >= 3
+    )
+
+
+def _other_person(cp: Counterparty, toks: list[_Token], a: int, b: int) -> bool:
+    """Рядом с фамилией — чужое имя или отчество («Ковалёву Ивану», «Савицкому Олегу Ивановичу»): может быть другой человек."""
+    own = core(cp)
+    for j in (a - 1, b + 1, b + 2):
+        if 0 <= j < len(toks) and not any(name_like(toks[j].text, n) for n in own) and personal_name(toks[j].text):
+            # «Ковалёву за аренду, Олегу за доставку» — имя относится к другому: между ними есть слова
+            if j != b + 2 or any(name_like(toks[b + 1].text, n) for n in own) or personal_name(toks[b + 1].text):
+                return True
+    return False
+
+
+SURNAME_RE = re.compile(
+    r"[а-я]{2,}(?:ов|ев|ин|ын|ский|цкий|ской|цкой|енко|юк|чук|ич|ко|ак|як|ец|ко|ань|ша|ова|ева|ина|ская|цкая)(?:у|а|ым|ом|е|ой|ому|ого|ую)?"
+)
+
+
+def doubtful(text: str, cp: Counterparty) -> bool:
+    """Получатель найден, но в словах человека рядом с его именем — чужое: «Кузнецову Алексею» при Савицком Алексее,
+    «мастеру» при «Офис-Мастере». Такого код не выбирает сам, а переспрашивает."""
+    toks = tokens(text)
+    names = core(cp)
+    if not names:
+        return False
+    if is_person(cp):
+        hits = [i for i, t in enumerate(toks) if len(t.text) >= 3 and any(name_like(t.text, n) for n in names)]
+        if not hits:
+            return False
+        surname = [i for i in hits if word_level(toks[i].text, names[0])]
+        if surname:
+            return all(_other_person(cp, toks, i, i) for i in surname)
+        # фамилии нет, есть только имя: «Кузнецову Алексею» — рядом чужая фамилия
+        for i in hits:
+            for j in (i - 1, i + 1):
+                if 0 <= j < len(toks) and j not in hits and SURNAME_RE.fullmatch(toks[j].text) and toks[j].text not in NOT_SURNAMES:
+                    return True
+        return False
+    if len(names) < 2:
+        return False
+    found = {n for n in names for t in toks if len(t.text) >= 3 and (word_level(t.text, n) or word_level(t.text, "".join(names)))}
+    joined = any(word_level(t.text, "".join(names)) for t in toks)
+    said_weak = {n for n in found if n in WEAK}
+    # назван только общий кусок имени: «мастеру», «дому», «поляне»
+    return bool(found) and not joined and found == said_weak and len(found) < len(names) and not any(
+        is_contraction(t.text, cp.name) for t in toks if len(t.text) >= 5 and t.text not in WEAK
+    )
+
+
+NOT_SURNAMES = frozenset("деньги денег платежа платеж перевода перевод счета счет рублей рубля сегодня завтра срочно тоже пока всего сразу только можно нужно".split())
+
+
 def _company(cp: Counterparty, toks: list[_Token]) -> list[tuple[int, int, int]]:
     """Где в реплике названа фирма: (первое слово, последнее слово, точность)."""
     names = core(cp)
@@ -219,6 +288,8 @@ def mentions(text: str, book: list[Counterparty]) -> list[Mention]:
         for a, b, level, extra in _person(cp, toks):
             if _contradicts(cp, toks, a, b, people):
                 continue
+            if _other_person(cp, toks, a, b):
+                level = 1  # «Ковалёву Ивану»: имя чужое — помощник переспросит
             found.setdefault((a, b), []).append((level, extra, cp))
     for cp in book:
         if not _known_by_name(cp):
@@ -269,9 +340,16 @@ async def book(run: Any) -> list[Counterparty]:
 
 
 def glued_name(text: str, book_: list[Any]) -> str:
-    """«оплатитьлаккраске», «надооплатитьстройдрев» — имя, слипшееся с глаголом: ставим пробел."""
+    """«оплатитьлаккраске», «надооплатитьстройдрев» — имя, слипшееся с глаголом: ставим пробел. «савицкомуолегу» — тоже."""
     out = text
     for cp in book_:
+        if is_person(cp):
+            names = core(cp)
+            surname = min((f for f in forms(names[0]) if len(f) >= 4), key=len, default=names[0])
+            first = min((f for f in forms(names[1]) if len(f) >= 3), key=len, default=names[1])
+            ends = r"(?:а|у|ым|ом|е|ой|ому|ого|ий|им)?"
+            out = re.sub(rf"(?i)(?<![а-яё])({re.escape(surname)}{ends})({re.escape(first)}[а-яё]{{0,3}})(?![а-яё])", r"\1 \2", out)
+            out = re.sub(rf"(?i)(?<![а-яё])({re.escape(first)}(?:а|у|ю|ем|ом|е|я|й)?)({re.escape(surname)}{ends})(?![а-яё])", r"\1 \2", out)
         for word in core(cp):
             if len(word) < 6:
                 continue

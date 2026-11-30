@@ -18,7 +18,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from apps.agent import texts
-from apps.agent.core import intent, products, references
+from apps.agent.core import intent, products, references, takeback
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification, Shown
 from apps.agent.tools.money.common import short_title
@@ -77,7 +77,7 @@ WRONG_RE = re.compile(
 )
 # о другом деле: прошлые списания, отказ банка, расходы — на это отвечают операции
 OTHER_TOPIC_RE = re.compile(
-    r"отклон|вернул|не\s+прош|вчера|позавчера|прошл|за\s+(?:октябр|ноябр|сентябр|месяц|недел|квартал|год)|расход|трат|"
+    r"отклон|вернул|(?<![а-я])не\s+прош|вчера|позавчера|прошл|за\s+(?:октябр|ноябр|сентябр|месяц|недел|квартал|год)|расход|трат|"
     r"поступлен|пришл|эквайр|курс|выписк|зарплат|списал[иа]|блокир|тариф|овердрафт|справк"
 )
 YES_RE = re.compile(
@@ -95,6 +95,8 @@ def about_document(text: str, *, fresh: bool) -> str | None:
     low = S(text).strip()
     if not low or re.search(r"(?:№|no|номер)\s*\d", low):
         return None
+    if WHAT_DONE_RE.search(low) and not intent.user_amounts(text):
+        return "what"  # «а что ты подготовил? я же просил не заявку» — сначала сказать, что подготовлено
     if CLAIM_RE.search(low) and (intent.user_amounts(text) or "?" in text or fresh):
         return "claim"
     if WRONG_RE.search(low):
@@ -154,6 +156,8 @@ async def explain_document(orch: Orchestrator, run: Run) -> bool:
     product = await _claimed_product(run, doc) if kind == "claim" else None
     if kind == "claim" and claim is None and product is None:
         return False  # «я просил не это» без того, что именно: разберёт модель или поправка документа
+    if await _pays_another(run, doc):
+        return False  # «ошибка вышла, говорю вам точно: отправьте ту же сумму Ковалёву» — новый платёж, а не вопрос о прежнем
     run.log.emit(
         "verification", "system", document_id=doc.id,
         result_brief=f"вопрос о подготовленном документе ({kind}): ответ из его полей",
@@ -216,6 +220,21 @@ async def explain_document(orch: Orchestrator, run: Run) -> bool:
         else:
             lines.append(texts.t("about_doc.no_fee", total=format_money(view.total or view.amount, doc.currency)))
     return _answer(run, [x for x in lines if x], doc)
+
+
+async def _pays_another(run: Run, doc: Document) -> bool:
+    """В реплике — просьба заплатить, и получатель в ней другой, чем в подготовленном документе."""
+    from apps.agent.core import payees, takeback, wishes
+
+    if not any(wishes.pay_clause(c) for c in wishes.clauses(run.message)):
+        return False
+    try:
+        book = await payees.book(run)
+    except BankError:
+        return False
+    sure = [m for m in payees.mentions(run.message, book) if payees.sure(run.message, m)]
+    mine = doc.fields.counterparty_id if doc.fields is not None else (doc.payee.id if doc.payee is not None else None)
+    return any(c.id != mine for c in payees.distinct(takeback.names(run.message, sure, book)))
 
 
 def _answer(run: Run, lines: list[str], doc: Document) -> bool:
@@ -376,7 +395,9 @@ def _payee_answer(text: str, options: list[Option]) -> str | None:
     if not rows or re.search(r"(?<![а-яё])(?:ни\s+тот|никому|отмен|не\s+надо|другой|другому|иной)", S(text)):
         return None
     book = [payees.Named(o.id, o.label.split(", УНП")[0].strip()) for o, _ in rows]
-    cps = payees.distinct(payees.mentions(text, book))
+    cps = payees.distinct(takeback.names(text, payees.mentions(text, book)))
+    if not cps and len(rows) == 1 and YES_RE.match(S(text).strip()) and len(text.split()) <= 6:
+        return rows[0][0].id  # «„Лакраска“ — это ООО „ЛакКраска“?» — «да», «ага, она»
     return cps[0].id if len(cps) == 1 else None
 
 
@@ -692,6 +713,9 @@ async def name_product(run: Run) -> Shown | None:
     quoted = bool(re.search(r"[«\"„]", text))  # название в кавычках: «мне нужна „всё включено“ — оформляйте именно её»
     after_cards = run.session.last_read_op in ("compare_cards", "get_tariffs_and_limits", "list_cards")
     order = CHOOSE_RE.search(low) or (after_cards and NEED_RE.search(low))
+    # «бизнес карта поездки» — телеграфом, одними словами-предметами: карта и её имя, вопроса нет
+    short_card = len(low.split()) <= 4 and "?" not in text and bool(re.search(r"(?<![а-я])(?:бизнес[\s-]*)?карт(?:а|у|очка|очку|ка|ку)(?![а-я])", low))
+    order = order or (short_card and not intent.READ_WORDS_RE.search(low) and not CARD_WORDS_RE.search(low))
     asks_order = bool(ORDER_CARD_RE.search(low))
     if not order or (intent.user_amounts(text) and not ((after_cards or quoted) and asks_order)):
         return None
@@ -701,6 +725,8 @@ async def name_product(run: Run) -> Shown | None:
         return None
     if WHAT_IS_RE.search(low) and not asks_order:
         return None  # «а что вообще входит во „Всё включено“?» — вопрос об условиях, а не заказ
+    if len(low.split()) > 9 and not orders_product(text):
+        return None  # «а оформить её можно на работника, если он ИП?», «нужна карта, а не про „Поездки“» — вопросы, а не заказ
     if len(low.split()) > (80 if asks_order and (quoted or after_cards) else 30 if quoted or after_cards else 9):
         return None
     try:
@@ -731,6 +757,62 @@ async def name_product(run: Run) -> Shown | None:
     if len(low.split()) > 4 and not (PRODUCT_WORD_RE.search(low) or quoted or after_cards):
         return None  # «хочу поехать в дорогу за товаром» — не выбор продукта
     return ref.item
+
+
+# просьба оформить: команда, «можно/можете оформить», «хочу/мне бы оформить»; «оформить её можно, если…» — вопрос об условиях
+ORDER_CMD_RE = re.compile(
+    r"(?<![а-я])(?:оформ(?:и|ите|ляй|ляйте|ляем|им|ляю|лю)|аформ(?:и|ице)|закаж(?:и|ите|ем|у)|заказываю|подключ(?:и|ите|ай|айте|им|аю)|падключы\w*|"
+    r"завед(?:и|ите|ем)|выпусти(?:те)?|откро(?:й|йте|ем)|возьму|беру|бер[её]м|сдела(?:й|йте|ем)|зраби(?:це)?|давай(?:те)?|пусть\s+будет)(?![а-я])"
+)
+ORDER_ASK_RE = re.compile(
+    r"(?<![а-я])(?:можно|можна|можешь|можете|можаце|могу|сможешь|сможете|получится|хочу|хачу|хотел\w*|нужно|надо|мне\s+бы|трэба|прошу|решил\w*|готов\w*)(?:\s+ли)?\s+"
+    r"(?:\S+\s+){0,6}?(?:оформ\w*|аформ\w*|заказ\w*|подключ\w*|падключ\w*|завести|завесци|открыть|выпустить|взять|получить|сделать|перейти|сменить)(?![а-я])"
+    r"|(?<![а-я])(?:оформить|заказать|подключить)\s+(?:\S+\s+){0,3}?(?:можно|можете|можешь)(?![а-я])"
+)
+ORDER_IF_RE = re.compile(
+    r"(?<![а-я])(?:если|кали|на\s+(?:работник|сотрудник|физлиц|юрлиц|мастер|водител)\w*|сколько|что\s+(?:для\s+этого|нужно|надо|потребуется|принести)|какие\s+документ\w*|"
+    r"зачем|почему|когда|как\s+(?:ее|его|это|мне|долго|потом|вообще))(?![а-я])"
+)
+WISH_RE = re.compile(
+    r"(?<![а-я])(?:нуж(?:на|ен|но|ны)|хочу|хачу|хотел\w*|беру|возьму|давай\w*|лучше|именно|выбираю|выбер\w*|остановлюсь|остановимся|пусть|трэба|патрэбн\w*|"
+    r"подход\w*|подойд\w*|интересу\w*|ладно|ок)(?![а-я])"
+)
+
+
+CARD_WORDS_RE = re.compile(r"мо[яиюейхм]+|сво[яиюей]+|украл|потерял|заблок|лимит|не\s+работ|номер|срок|комисс|обслуж|услови|сколько|стоит|пин|код")
+# «„Поездки“ вроде подходят» — мнение, а не просьба
+MAYBE_RE = re.compile(r"(?<![а-я])(?:вроде|кажется|наверно\w*|может\s+быть|возможно|пожалуй|нормальн\w*|неплох\w*|интересно)(?![а-я])")
+
+
+def orders_product(text: str) -> bool:
+    """Есть ли в реплике просьба оформить карту или пакет: предложение с командой или вежливой просьбой, а не вопрос об
+    условиях. «Нужна именно „Дорога“» — просьба; «нужна карта для расчётов, а не про „Поездки“» — нет."""
+    for part in re.findall(r"[^.!?…\n]+[.!?…]*", S(text)):
+        asked = part.rstrip().endswith("?")
+        condition = ORDER_IF_RE.search(part)
+        if ORDER_CMD_RE.search(part) and not (asked and condition):
+            return True
+        if ORDER_ASK_RE.search(part) and not condition:
+            return True
+        # «нужна карта для расчётов, а не про „Поездки“»: от названного отказались
+        kept = re.sub(r"(?<![а-я])(?:а\s+)?не\s+(?:про\s+|по\s+|о\s+|на\s+|нужн\w*\s+|надо\s+)?[«\"„]?[а-я]+[»\"“]?", " ", part)
+        named = re.search(r"[«\"„]|дорог|обед|поездк|включен|стартов|лёгк|легк|бизнес", kept)
+        asks_about = re.search(r"услови\w*|расскаж\w*|подробн\w*|что\s+(?:\S+\s+){0,2}?входит", S(text))
+        if not asked and WISH_RE.search(part) and not condition and named and not MAYBE_RE.search(part) and not asks_about:
+            return True
+    return False
+
+
+# «а можно её оформить прямо сейчас?» после ответа «выгоднее всего „Поездки“»: «её» — карта, которую ответ назвал одну
+PRONOUN_ORDER_RE = re.compile(r"(?<![а-я])(?:ее|е[её]|эту|этой|яе|гэту|гэтую)(?:\s+(?:самую|карту|карточку|же))?(?![а-я])")
+
+
+def main_card(run: Run) -> Shown | None:
+    """Карта, на которую указывает «её»: в прошлом ответе главной названа одна, и просьба — оформить именно её."""
+    if run.session.last_read_op != "compare_cards" or not PRONOUN_ORDER_RE.search(S(run.message)) or not orders_product(run.message):
+        return None
+    main = [s for s in run.session.shown if s.kind == "card_product" and s.main]
+    return main[0] if len(main) == 1 else None
 
 
 def _named_enough(text: str, title: str) -> bool:
@@ -873,8 +955,8 @@ async def apply_references(orch: Orchestrator, run: Run) -> None:
     if run.resume_call is not None or run.code_calls:
         return
     # названное из показанного или из каталога банка: «подключи дорогу», «вторую», «перейди на лёгкий»
-    products = [s for s in session.shown if s.kind in PRODUCT_CALLS]
-    item = choose_shown(run.message, products) if products else None
+    listed = [s for s in session.shown if s.kind in PRODUCT_CALLS]
+    item = choose_shown(run.message, listed) if listed else None
     cards_shown = session.last_read_op == "compare_cards"
     quoted_order = bool(
         (re.search(r"[«\"„]", run.message) or cards_shown) and ORDER_CARD_RE.search(S(run.message))
@@ -882,6 +964,9 @@ async def apply_references(orch: Orchestrator, run: Run) -> None:
     )
     if item is None and (not (run.allowed_drafts - {"order_card", "change_tariff_plan"}) or quoted_order):
         item = await name_product(run)
+        if item is None:
+            named = products.mentions(run.message, [(s.id, s.title) for s in session.shown if s.kind == "card_product"])
+            item = main_card(run) if not named else None
     if item is not None:
         call = product_call(item, run.turn)
         if call is not None and orch._risk(call.name) is RiskClass.DRAFT:
