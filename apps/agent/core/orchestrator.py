@@ -2318,6 +2318,24 @@ class Orchestrator:
         return None
 
     @staticmethod
+    def _odd_amount(run: Run, call: ToolCall) -> bool:
+        """В реплике вместо суммы — непонятное число («2e5», «50%», «300 обнимашек»), а в вызове сумма есть: спросить."""
+        odd = run.view.unsure_amount
+        if odd is None or odd.unsure != "odd" or run.view.resolved.get("amount") or call.arguments.get("amount") in (None, ""):
+            return False
+        if call.name in ("create_payment_draft", "create_own_transfer"):
+            return False  # спросит сама операция: у неё и получатель, и варианты
+        run.facts.text(texts.label("amount"), odd.text, step=None, event=None, source="user")
+        run.clarification = Clarification(
+            topic="amount", question=texts.t("clarify.amount.question_odd_any", words=odd.text),
+            reason=texts.t("clarify.amount.why"), options=[], operation=call.name,
+        )  # fmt: skip
+        run.clarify_call = call
+        run.log.emit("policy_check", "policy", tool="amount_from_user", status="warning", error_code="AMOUNT_NOT_FROM_USER",
+                     result_brief="число из реплики понято не до конца — спрашиваем сумму")  # fmt: skip
+        return True
+
+    @staticmethod
     def _amounts_in(text: str) -> list[Decimal]:
         clean, _ = intent.normalize_money(text, about_money=True)
         return intent.user_amounts(clean)
@@ -2628,6 +2646,9 @@ class Orchestrator:
                 result_brief="получателя нет в словах человека — спрашиваем",
             )  # fmt: skip
             return reply("clarification", {"question": run.clarification.question}), True
+        if op.risk is RiskClass.DRAFT and self._odd_amount(run, call):
+            # «положи 2e5 на вклад», «верни 2+2 доллара»: число, которое понято наполовину, документом не становится
+            return reply("clarification", {"question": run.clarification.question if run.clarification else ""}), True
         if op.risk is RiskClass.DRAFT:
             foreign = self._amount_not_from_user(run, lab.unmask_obj(call.arguments))
             said = sorted(set(takeback.amounts(run.message) or intent.user_amounts(run.message)))

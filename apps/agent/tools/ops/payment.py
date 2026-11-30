@@ -17,6 +17,7 @@ from typing import Literal
 from pydantic import Field
 
 from apps.agent import texts
+from apps.agent.core.money_words import Found
 from apps.agent.core.purposes import from_words as purpose_from_words
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.policy.injection import scan
@@ -796,6 +797,28 @@ async def _whole_balance(
     return amount
 
 
+THING_RE = re.compile(
+    r"(?<![\d.,/])(?P<n>\d[\d  ]*)\s+(?:[а-яё]+(?:ых|их)\s+)?(?P<thing>[а-яё]{3,}(?:ов|ев|ёв|ей|ек|ёк|ок|аций|иц|ств))(?![а-яё])"
+)
+MONEY_WORD_RE = re.compile(r"(?:руб|коп|тысяч|тыщ|косар|долл|доляр|евро|бакс|копеек|рублёв|рублев|сот(?:ен|ок)|десят)")
+
+
+async def _thing_not_money(ctx: OpContext) -> str:
+    """«300 обнимашек Ковалёву», «120 саморезов Стройдреву»: число — это счёт вещей, а не рубли. Имя получателя вещью не
+    бывает («300 Ковалёв»), с копейками — сумма и за что («415,60 зеркал»)."""
+    from apps.agent.core import intent, payees
+
+    text = ctx.session.message or ""
+    for m in THING_RE.finditer(text.lower()):
+        amounts = intent.user_amounts(text)
+        if MONEY_WORD_RE.match(m.group("thing")) or len(set(amounts)) != 1 or amounts[0] != parse_amount(m.group("n").strip()):
+            continue
+        if payees.mentions(m.group("thing"), await ctx.gw.directory()):
+            continue
+        return re.sub(r"\s+", " ", text[m.start() : m.end()]).strip()
+    return ""
+
+
 def _amount_problem(raw: object, amount: Decimal | None) -> str:
     """Чем плоха сумма — по-человечески: не больше нуля, лишние знаки после запятой или не число."""
     m = re.search(r"-?\s*\d+(?:\.\d+)?", str(raw or "").replace("−", "-").replace(",", "."))
@@ -869,6 +892,8 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
     if unsure is not None and invoice is None:
         # «полторы тысячи с копейками», «сотку с полтиной»: часть суммы не названа или двояка — не угадываем (Р-09)
         return clarify_unsure(ctx, unsure, "create_payment_draft")
+    if invoice is None and not ctx.session.resolved.get("amount") and (thing := await _thing_not_money(ctx)):
+        return clarify_unsure(ctx, Found(0, len(thing), thing, Decimal("0"), words=False, unsure="odd"), "create_payment_draft")
     said = _amounts_to_choose(ctx.session.message) if not ctx.session.resolved.get("amount") else []
     if len(said) >= 2:
         # «800 или 900, не помню» — сумму не угадываем, ни модель, ни код: вопрос с суммами человека

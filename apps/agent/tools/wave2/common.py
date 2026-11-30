@@ -165,7 +165,8 @@ def clarify_unsure(ctx: OpContext, found: Any, operation: str) -> OpResult:
     odd = found.unsure == "odd"  # «1e9 рублей»
     if odd:
         ctx.facts.text(texts.label("amount"), found.text, step=ctx.step_id, event=None, source="user")
-    key = "clarify.amount.question_poltina" if found.choices or odd else "clarify.amount.question_kopecks"
+    kind = "odd" if odd else "poltina" if found.choices else "kopecks"
+    key = f"clarify.amount.question_{kind}"
     question = texts.t(key, words=found.text.strip())
     if options:
         options.append(Option(id="other", label=texts.t("clarify.amount.option_other"), payload={"action": "other"}))

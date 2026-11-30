@@ -379,11 +379,10 @@ MOVE_MONEY_RE = re.compile(
 
 
 USER_AMOUNT_RE = re.compile(
-    r"(?<![\d.,])(?P<sign>(?<!\w)(?:[-−–]|(?:минус|мінус)(?=\s))\s?)?(\d{1,3}(?:[ \u00a0]\d{3})+|\d+)(?:[.,](\d{1,2}))?(?![\d.,]?\d)"
+    r"(?<![\d.,])(?P<sign>(?<!\w)[-−–]\s?)?(\d{1,3}(?:[ \u00a0]\d{3})+|\d+)(?:[.,](\d{1,2}))?(?![\d.,]?\d)"
 )
 NOT_AMOUNT_RE = re.compile(
     r"(?<!\d)\d{9}(?!\d)|"  # УНП — не сумма: «УНП 993000036», «стройдрев, 993000036»
-    r"(?<![\w-])\d+(?:[.,]\d+)?[eе][+-]?\d+(?![\w-])|"  # «1e9 рублей» — не сумма: ни один рубль, ни девять
     # «счёт 60 от 26.09», «до 05.12» — день и месяц, а не 26 рублей 9 копеек
     r"(?:(?<=от )|(?<=до )|(?<=за )|(?<=по )|(?<=на )|(?<=с )|(?<=к ))(?:0[1-9]|[12]\d|3[01])\.(?:0[1-9]|1[0-2])(?![\d.,]*\d)|"
     r"(?<=нумар )\d+|"
@@ -401,7 +400,49 @@ NOT_AMOUNT_RE = re.compile(
 )
 
 
-ODD_NUMBER_RE = re.compile(r"(?<![\w-])\d+(?:[.,]\d+)?[eе][+-]?\d+(?![\w-])", re.IGNORECASE)
+# Число, рядом с которым стоит то, чего мы не понимаем, суммой не считается (деньги!): «2e5», «0x64», «2+2 рубля», «50%»,
+# «минус сто», «тысячу миллионов», «2 млн», «300 обнимашек», «100 злотых». Код спросит «сколько именно», документа нет.
+_N = r"(?<![\w.,-])\d[\d  ]*(?:[.,]\d+)?"
+_SCALE = r"(?:миллион\w*|мільён\w*|млн|миллиард\w*|мільярд\w*|млрд|триллион\w*|лям(?:а|ов)?|лимон(?:а|ов|чик\w*)?)(?![а-яё])"
+NOT_MONEY_THING = (
+    r"(?:обнимаш\w*|обнимк\w*|объяти\w*|лайк\w*|поцелу\w*|спасиб\w*|улыб\w*|смайл\w*|сердеч\w*|балл(?:а|ов)|очк(?:о|а|ов)|фантик\w*|бутыл\w*|бутылок|конфет\w*|печен\w*|яблок\w*|"
+    r"огурц\w*|картоф\w*|картош\w*|монеток|бонус\w*|донат\w*|подписчик\w*|котик\w*|котов|мем(?:а|ов)|шут(?:ки|ок)|анекдот\w*|ракуш\w*|бус(?:ин\w*)?|шкур\w*|звезд\w*|звёзд\w*|"
+    r"злот\w*|юан\w*|гривен\w*|гривн\w*|грн|тенге|иен\w*|йен\w*|фунт\w*|франк\w*|крон(?:а|ы)?|лир(?:а|ы)?|шекел\w*|тугрик\w*|динар\w*|песо|рупи\w*|лари|манат\w*|дирхам\w*|"
+    r"биткоин\w*|биток\w*|битк(?:а|ов)|btc|usdt|крипт\w*)(?![а-яёa-z])"
+)
+ODD_RES = (
+    re.compile(r"(?<![\w-])\d+(?:[.,]\d+)?[eе][+-]?\d+(?![\w-])", re.IGNORECASE),
+    re.compile(r"(?<![\w-])0[xх][0-9a-fа-ф]+(?![\w-])", re.IGNORECASE),
+    re.compile(r"(?<![\w.,-])\d+(?:[.,]\d+)?(?!(?:k|byn|usd|eur|rub|br)(?![a-z]))[a-z][a-z0-9]*(?![\w-])", re.IGNORECASE),
+    re.compile(r"(?<![\w.,/-])\d[\d.,]*\s*[+*×^=]\s*\d[\d.,]*(?:\s*[-+*/×^=]\s*\d[\d.,]*)*"),
+    re.compile(r"(?<![\w.,/-])\d[\d.,]*\s*/\s*\d[\d.,]*"),  # «100/2»: не 100 и не 2
+    re.compile(r"(?<![\w.,-])\d[\d.,]*\s*(?:%|процент\w*)", re.IGNORECASE),
+    re.compile(r"(?<!\w)(?:минус|мінус)\s+" + r"\d[\d  ]*(?:[.,]\d+)?", re.IGNORECASE),
+    re.compile(r"(?:тысяч\w*|тыщ\w*|косар\w*)\s+" + _SCALE, re.IGNORECASE),
+    re.compile(_N + r"\s*(?:byn\s*)?" + _SCALE, re.IGNORECASE),
+    re.compile(r"(?<![а-яё])(?:полтора\s+|пол|сто\s+|двести\s+|пара\s+|пару\s+)?" + _SCALE, re.IGNORECASE),
+    re.compile(_N + r"\s+(?:[а-яё]+(?:ых|их)\s+)?" + NOT_MONEY_THING, re.IGNORECASE),
+)
+
+
+def _without_odd(text: str) -> str:
+    """Реплика, в которой непонятные числа («2e5», «2+2», «300 обнимашек») забиты точками: суммами они не считаются."""
+    for rx in ODD_RES:
+        text = rx.sub(lambda m: "·" * len(m.group(0)), text)
+    return text
+
+
+def odd_number(text: str) -> str:
+    """Непонятное число реплики словами человека, если понятной суммы в ней нет. Иначе — пусто."""
+    clean, _ = normalize_money(text or "", about_money=True)
+    if any(a > 0 for a in user_amounts(clean)):
+        return ""
+    for source in (text or "", clean):
+        for rx in ODD_RES:
+            m = rx.search(source)
+            if m is not None:
+                return re.sub(r"\s+", " ", m.group(0)).strip()
+    return ""
 
 
 def user_amounts(text: str) -> list[Decimal]:
@@ -416,7 +457,7 @@ def amount_spans(text: str) -> list[tuple[int, int, Decimal]]:
     """Суммы реплики с местами: (начало, конец, сумма)."""
     from apps.agent.core.money_words import MONEY_NEXT, NOT_MONEY_NEXT
 
-    cleaned = NOT_AMOUNT_RE.sub(lambda m: " " * len(m.group(0)), text or "")
+    cleaned = NOT_AMOUNT_RE.sub(lambda m: " " * len(m.group(0)), _without_odd(text or ""))
     out: list[tuple[int, int, Decimal]] = []
     for m in USER_AMOUNT_RE.finditer(cleaned):
         tail = cleaned[m.end() :].lower()
@@ -614,12 +655,12 @@ def _plain_numbers(text: str, found: list[Any]) -> bool:
 def unsure_amount(text: str) -> Any | None:
     """Сумма, часть которой не названа или двояка: «полторы тысячи с копейками», «сотку с полтиной». Её не угадывает
     ни модель, ни код: операция задаст вопрос (Р-09)."""
-    odd = ODD_NUMBER_RE.search(text or "")
-    if odd is not None:
+    odd = odd_number(text)
+    if odd:
         from apps.agent.core.money_words import Found
 
         # «1e9 рублей»: ни рубль, ни девять — сумму назовёт человек
-        return Found(odd.start(), odd.end(), odd.group(0), Decimal("0"), words=False, money=True, unsure="odd")
+        return Found(0, len(odd), odd, Decimal("0"), words=False, money=True, unsure="odd")
     return next((f for f in _money_found(text) if f.unsure is not None), None)
 
 
@@ -789,6 +830,11 @@ def polite_talk(text: str) -> str | None:
     return "bye" if _PART_RE.search(low) else "thanks"
 
 
+ASIDE_RE = re.compile(
+    r"^(?:(?:кстати|погоди(?:те)?|подожди(?:те)?|постой(?:те)?|стой(?:те)?|стоп|слушай(?:те)?|минутку|секунд\w*|пачакай\w*|ну|так|ой|эй|блин|а|и|хотя)[\s,.!…—-]+)+"
+)
+
+
 def new_request(text: str, *, free_topic: bool = False) -> bool:
     """Пока вопрос ждёт ответа, человек написал не ответ, а другое дело: вопрос с «?», «покажи…», «заплати…».
 
@@ -798,6 +844,11 @@ def new_request(text: str, *, free_topic: bool = False) -> bool:
     # «спасибо, что уточняете. Оплата за отчёт…» — вежливое начало ответа, а не новое дело
     body = re.sub(r"^(?:спасибо|спасиб|привет|дзякуй|благодарю|ок|окей|ага|да|ладно|хорошо)(?![а-я])[\s,.!]*(?:что\s+уточн\w*|за\s+(?:вопрос|уточнени\w*))?[\s,.!]*", "", low)
     if "?" in text or NEW_REQUEST_RE.match(body) or is_social(text):
+        return True
+    aside = ASIDE_RE.sub("", body)
+    if aside != body and not user_amounts(text) and (NEW_REQUEST_RE.match(aside) or capability_question(aside) is not None):
+        return True  # «кстати какие у меня карты», «погоди какие налоги в декабре», «стоп а что ты умеешь»
+    if capability_question(text) == "about":
         return True
     if CANCEL_RE.search(low) and DOC_REF_RE.search(low):
         return True  # «отмени платёж № 57» — отдельное дело

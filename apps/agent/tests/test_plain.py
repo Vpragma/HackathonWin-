@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterator
 from datetime import date
 from decimal import Decimal
@@ -17,7 +18,7 @@ from apps.agent.core.references import spoken
 from apps.agent.privacy.labeler import Labeler
 from apps.agent.tests.test_bank_caps import Stand
 from apps.agent.tools.ops.counterparty import BARE_PAY_RE, asked_for_payee
-from apps.agent.tools.ops.payment import ALL_MONEY_RE, _amount_problem
+from apps.agent.tools.ops.payment import ALL_MONEY_RE, _amount_problem, _thing_not_money
 from apps.agent.tools.ops.transactions import category_code
 from apps.agent.tools.wave2.common import named_target
 from apps.agent.tools.wave2.forecast import ENOUGH_RE, SPEND_RE
@@ -162,14 +163,49 @@ def test_who_asked_is_not_the_payee() -> None:
     assert who("переведи ковалёву 300 и савицкому олегу 200") == {"k1", "s2"}
 
 
-@pytest.mark.parametrize(("text", "amounts"), [
-    ("заплати Ковалёву минус 200 рублей", [D("-200.0")]),
-    ("заплати ковалёву −5", [D("-5.0")]),
-    ("заплати ковалёву 1e9 рублей", []),
-    ("заплати ковалёву 300 рублей", [D("300.0")]),
+ODD = [
+    "2e5", "1e9 рублей", "2+2 рубля", "0x64", "0x64 рублей", "50%", "50 процентов", "минус сто", "минус двести рублей", "тысячу миллионов", "сто тысяч миллионов",
+    "300 обнимашек", "5 больших конфет", "100500 млн", "2 млн", "полтора миллиона", "миллиард рублей", "100 злотых", "100 юаней", "300*2", "100/2 рублей", "300/400", "100abc",
+]  # fmt: skip
+CLEAR = [
+    ("300 рублей", "300"), ("300р", "300"), ("300 р за 3d печать", "300"), ("2,5к", "2500"), ("3k", "3000"), ("1 250,50", "1250.50"), ("300 руб, в том числе НДС 20%", "300"),
+    ("800 BYN за ноябрь", "800"), ("415,60 зеркала", "415.60"), ("три тысячи двести", "3200"), ("сотку", "100"), ("полторы тысячи", "1500"), ("10 000", "10000"),
+    ("по договору 12/34 300", "300"), ("300 за лимонад", "300"), ("за 5 стульев 800", "800"), ("1000 тысяч", "1000000"), ("300 на карту", "300"),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("words", ODD)
+def test_half_understood_number_is_not_a_sum(words: str) -> None:
+    """Деньги: «2e5» — не 2,00, «50%» — не 50,00, «300 обнимашек» — не 300,00. Ни в одном разборе такое число не сумма."""
+    text = f"заплати ковалёву {words} за аренду"
+    clean, _ = intent.normalize_money(text, about_money=True)
+    assert [a for a in intent.user_amounts(clean) if a > 0] == []
+    found = intent.unsure_amount(text)
+    assert found is not None and found.unsure == "odd"
+
+
+@pytest.mark.parametrize(("words", "amount"), CLEAR)
+def test_clear_sum_stays_a_sum(words: str, amount: str) -> None:
+    text = f"заплати ковалёву {words}"
+    clean, _ = intent.normalize_money(text, about_money=True)
+    assert [a for a in intent.user_amounts(clean) if a > 0] == [D(amount)]
+    assert intent.unsure_amount(text) is None
+
+
+@pytest.mark.parametrize(("text", "thing"), [
+    ("переведи ковалёву 300 саморезов", "300 саморезов"), ("300 хрюшек ковалёву", "300 хрюшек"),
+    ("переведи 300 ковалёв", ""), ("ковалёву 300 рублей за 5 саморезов", ""), ("стеклодекору 415,60 зеркал", ""), ("ростку 300 за кружок", ""),
 ])  # fmt: skip
-def test_absurd_amounts_are_not_read_as_ordinary(text: str, amounts: list[Decimal]) -> None:
-    assert intent.user_amounts(text) == amounts
+def test_number_of_things_is_not_money(text: str, thing: str) -> None:
+    from types import SimpleNamespace
+
+    from apps.agent.tests.test_namesakes import _cp
+
+    async def directory() -> list:
+        return [_cp("k1", "ИП Ковалёв Сергей Михайлович"), _cp("r1", "ЧУО «Детский центр „Росток“»")]
+
+    ctx = SimpleNamespace(session=SimpleNamespace(message=text), gw=SimpleNamespace(directory=directory))
+    assert asyncio.run(_thing_not_money(ctx)) == thing  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize(("raw", "amount", "why"), [
@@ -220,6 +256,14 @@ def test_everyday_words_are_not_typos_of_names() -> None:
     assert lab.mask_text("в Просторе") == "в [КОНТРАГЕНТ_1]"
 
 
+@pytest.mark.parametrize(("text", "new"), [
+    ("кстати какие у меня карты", True), ("погоди какие налоги в декабре", True), ("стоп а что ты умеешь", True),
+    ("ну 300 за аренду", False), ("ну за аренду", False), ("погоди, 350", False), ("так, за доставку", False),
+])  # fmt: skip
+def test_aside_before_a_question_is_a_new_request(text: str, new: bool) -> None:
+    assert intent.new_request(text, free_topic=True) is new
+
+
 # --- разговор на встроенных правилах ----------------------------------------------------------------------------------------------
 @pytest.fixture
 def stand(tmp_path) -> Iterator[Stand]:  # noqa: ANN001
@@ -264,6 +308,25 @@ def test_rows_are_shown_with_the_count(stand: Stand, bank: str) -> None:
         view = reply.body.get("view") or {}
         assert view.get("more_text"), text
         assert all("BYN" in line for line in view["more_text"])
+
+
+@pytest.mark.parametrize("text", [
+    "заплати Ковалёву 2e5 за аренду", "заплати Ковалёву 2+2 рубля за аренду", "заплати Ковалёву 50% за аренду", "заплати Ковалёву минус сто за аренду",
+    "заплати Ковалёву тысячу миллионов за аренду", "заплати Ковалёву 2 млн за аренду", "300 обнимашек Ковалёву", "положи 2e5 на депозит на месяц",
+    "переведи себе на карту 2+2 рубля", "переведи Ковалёву 300 саморезов", "заплати Ковалёву 100 злотых за аренду",
+])  # fmt: skip
+def test_half_understood_number_makes_no_document(stand: Stand, text: str) -> None:
+    before = stand.documents("a")
+    reply = stand.say("a", text)
+    assert stand.documents("a") == before
+    assert reply.kind in ("clarification", "answer", "error") and reply.doc is None
+
+
+def test_sum_asked_after_an_odd_number_is_taken(stand: Stand) -> None:
+    first = stand.say("a", "заплати Ковалёву 2e5 за аренду")
+    assert first.kind == "clarification" and "2e5" in first.text
+    second = stand.say("a", "300", session=first.body["session_id"])
+    assert second.doc is not None and D(str(second.doc["amount"])) == D("300")
 
 
 def test_light_sum_replaces_the_fresh_card(stand: Stand) -> None:
