@@ -147,3 +147,38 @@ export function IsoDownload({ doc }: { doc: Document }) {
     </p>
   );
 }
+
+/** Платёжное поручение на бумаге (docs/20, часть 2, п. 5): PDF собирает банк по пропуску человека; форма учебная — так и
+ *  подписано рядом с кнопкой и в самом файле. Документ не меняется. */
+export function OrderPrint({ doc }: { doc: Document }) {
+  const { api, session } = useSession();
+  const [state, setState] = useState<"idle" | "busy" | "error">("idle");
+  if (!ISO_TYPES.has(doc.type ?? "") || !doc.amount || !session) return null;
+
+  async function download() {
+    if (!session) return;
+    setState("busy");
+    try {
+      const blob = await api.money.file(session.access_token, `${config.bankBase}/documents/${encodeURIComponent(doc.id)}/order.pdf`);
+      saveBlob(blob, `payment-order-${doc.number}.pdf`);
+      setState("idle");
+    } catch {
+      setState("error");
+    }
+  }
+
+  return (
+    <p className="sign-card__file sign-card__iso">
+      <button type="button" className="button button--text button--sm" title={t("sign.details.order_note")} disabled={state === "busy"} onClick={() => void download()}>
+        <Icon name="documents" size={16} />
+        {t("sign.details.order_print")}
+      </button>
+      <span className="sign-card__training">{t("sign.details.order_training")}</span>
+      {state === "error" ? (
+        <span className="money-view__error" role="alert">
+          {t("money.file_error")}
+        </span>
+      ) : null}
+    </p>
+  );
+}

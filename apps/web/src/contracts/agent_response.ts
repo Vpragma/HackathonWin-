@@ -379,7 +379,29 @@ export type TableFactIds = string[];
  */
 export type TotalFactId = string | null;
 /**
- * Файл, приложенный к этой реплике (POST /v1/attachments): счёт на оплату PDF или фото
+ * «1 250,00»; не прочиталась — как в файле
+ */
+export type AmountText = string;
+export type Level2 = "ok" | "warning" | "failed";
+/**
+ * Почему не вошла или на что посмотреть
+ */
+export type NoteText2 = string;
+/**
+ * Получатель из справочника; не нашёлся — как в файле
+ */
+export type PayeeText = string;
+export type PurposeText = string;
+/**
+ * Номер строки в файле, как его видит человек в таблице
+ */
+export type Row = number;
+/**
+ * Строка вошла в пакет
+ */
+export type Taken = boolean;
+/**
+ * Файл, приложенный к этой реплике (POST /v1/attachments): счёт PDF или фото, таблица CSV или XLSX
  */
 export type AttachmentId = string | null;
 export type Channel1 = "web" | "telegram" | "voice" | "mcp";
@@ -411,6 +433,10 @@ export type Facts1 = Fact[];
  */
 export type FileFields = string[];
 export type Fingerprint3 = string;
+/**
+ * Строки ведомости, по которой подготовлен пакет: вошедшие и нет
+ */
+export type Rows = BatchRow[];
 /**
  * Черновик изменился после проверок: их нужно пересчитать
  */
@@ -480,7 +506,7 @@ export type Field1 = string;
  * «СПР 3.02-1-2022» — национальное правило; «ISO 20022» — базовая схема
  */
 export type Rule = string;
-export type Rows = PassportIsoRow[];
+export type Rows1 = PassportIsoRow[];
 export type Version = string;
 export type At1 = string;
 export type Channel3 = "web" | "telegram" | "voice" | "mcp";
@@ -867,6 +893,22 @@ export interface ViewItem {
   title_text: TitleText1;
 }
 /**
+ * Строка ведомости в карточке пакета (docs/20, часть 2, п. 4): что в файле и что с ней решено. Что подписывает
+ * человек, карточка берёт у банка; отсюда — номер строки в файле, пометка и строки, которые в пакет не вошли.
+ *
+ * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
+ * via the `definition` "BatchRow".
+ */
+export interface BatchRow {
+  amount_text?: AmountText;
+  level?: Level2;
+  note_text?: NoteText2;
+  payee_text?: PayeeText;
+  purpose_text?: PurposeText;
+  row: Row;
+  taken: Taken;
+}
+/**
  * POST /v1/chat и POST /v1/chat/stream. Кто спрашивает — определяет пропуск в заголовке, а не текст.
  *
  * This interface was referenced by `AgentResponseRoot`'s JSON-Schema
@@ -916,6 +958,7 @@ export interface DocumentChecks {
    * Антимошенник: уровень и признаки
    */
   fraud?: FraudAssessment | null;
+  rows?: Rows;
   stale?: Stale;
   trace_id?: TraceId1;
   uncertain_fields?: UncertainFields;
@@ -969,7 +1012,7 @@ export interface PassportConfirmation {
  */
 export interface PassportIso {
   label: Label2;
-  rows?: Rows;
+  rows?: Rows1;
   version: Version;
 }
 /**

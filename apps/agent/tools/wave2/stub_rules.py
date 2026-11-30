@@ -152,7 +152,9 @@ def rule_args(raw: str, low: str, who: list[str]) -> dict[str, Any]:
 def asks_sheet(low: str) -> bool:
     """«Оплати по этой ведомости», «разнеси платежи по таблице из файла», «аплаці па гэтай табліцы»."""
     paying = _has(low, "оплат", "плати", "аплац", "аплати", "заплац", "разнес", "разняс", "провед", "правяд")
-    return paying and _has(low, "ведомост", "ведамасц", "таблиц", "реестр платеж", "рээстр плац")
+    table = _has(low, "ведомост", "ведамасц", "таблиц", "реестр платеж", "рээстр плац")
+    book = _has(low, "эксел", "ексел", "excel", "xlsx", "csv") and not _has(low, "выпис", "отчет")
+    return paying and (table or book)
 
 
 def _first_amount(text: str, skip_days: bool = False) -> str | None:

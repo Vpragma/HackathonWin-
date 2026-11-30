@@ -17,7 +17,8 @@ import { useSession } from "../session/SessionProvider";
 import { hasText, t } from "../texts";
 import { ChecksList } from "../chat/Answer";
 import { useNarrow } from "../components/useNarrow";
-import { CertificateDownload, DocDetailRows, IsoDownload } from "./DocDetails";
+import { BatchRows } from "./BatchRows";
+import { CertificateDownload, DocDetailRows, IsoDownload, OrderPrint } from "./DocDetails";
 import { DocumentPath, isFinal } from "./DocumentPath";
 
 type Load<T> = { status: "loading" } | { status: "error"; error: unknown } | { status: "ready"; value: T };
@@ -417,7 +418,10 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
         {staleNote}
         {notice ? <NoticeLine notice={notice} onCheck={() => void loadDoc()} /> : null}
         <CertificateDownload doc={d} />
-        <IsoDownload doc={d} />
+        <div className="sign-card__papers">
+          <OrderPrint doc={d} />
+          <IsoDownload doc={d} />
+        </div>
         <DocumentPath
           doc={d}
           unknown={statusUnknown}
@@ -591,6 +595,7 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           ) : null}
 
           {checksValue?.attachment_id ? <InvoiceFile attachmentId={checksValue.attachment_id} /> : null}
+          <BatchRows doc={d} rows={checksStale ? [] : checksValue?.rows} />
           <dl className="fields">
             {d.payee?.name ? (
               <div className="fields__row fields__row--main" data-unsure={unsure.has("payee_name") ? "true" : undefined}>
@@ -720,7 +725,10 @@ export function SignatureCard({ documentId, documentNumber, expectedFingerprint,
           <p className="sign-card__fingerprint" title={t("sign.fingerprint_hint")}>
             {t("sign.card.fingerprint_line", { fingerprint: d.fingerprint_short ?? d.fingerprint.slice(0, 12) })}
           </p>
-          <IsoDownload doc={d} />
+          <div className="sign-card__papers">
+            <OrderPrint doc={d} />
+            <IsoDownload doc={d} />
+          </div>
         </div>
 
         <div className="sign-card__human" data-by="human">
@@ -859,7 +867,7 @@ function NoticeLine({ notice, onCheck }: { notice: Notice; onCheck: () => void }
 function InvoiceFile({ attachmentId }: { attachmentId: string }) {
   const { api, session } = useSession();
   const token = session?.access_token ?? "";
-  const [file, setFile] = useState<{ url: string; pdf: boolean } | null>(null);
+  const [file, setFile] = useState<{ url: string; kind: "pdf" | "image" | "sheet"; ext: string } | null>(null);
   useEffect(() => {
     if (!token || typeof URL.createObjectURL !== "function") return;
     let alive = true;
@@ -869,7 +877,8 @@ function InvoiceFile({ attachmentId }: { attachmentId: string }) {
       .then((blob) => {
         if (!alive) return;
         made = URL.createObjectURL(blob);
-        setFile({ url: made, pdf: blob.type === "application/pdf" });
+        const kind = blob.type.startsWith("image/") ? "image" : blob.type === "application/pdf" ? "pdf" : "sheet";
+        setFile({ url: made, kind, ext: blob.type.startsWith("text/csv") ? "csv" : "xlsx" });
       })
       .catch(() => setFile(null)); // файл не получить — карточка без миниатюры, поля и пометки остаются
     return () => {
@@ -878,9 +887,19 @@ function InvoiceFile({ attachmentId }: { attachmentId: string }) {
     };
   }, [api, token, attachmentId]);
   if (!file) return null;
+  if (file.kind === "sheet")
+    // таблица не открывается страницей, а сохраняется: её содержимое — чужие данные
+    return (
+      <a className="sign-file" href={file.url} download={`${t("sign.file.sheet_name")}.${file.ext}`}>
+        <span className="sign-file__icon" aria-hidden="true">
+          <Icon name="table" size={20} />
+        </span>
+        <span>{t("sign.file.open_sheet")}</span>
+      </a>
+    );
   return (
     <a className="sign-file" href={file.url} target="_blank" rel="noreferrer">
-      {file.pdf ? (
+      {file.kind === "pdf" ? (
         <span className="sign-file__icon" aria-hidden="true">
           <Icon name="statement" size={20} />
         </span>

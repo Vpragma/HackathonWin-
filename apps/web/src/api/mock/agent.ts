@@ -403,7 +403,7 @@ export function createMockAgentApi(state: MockBankState): AgentApi {
       const profile = state.profileOf(token, ["access"]);
       const id = `att_${(++attachSeq).toString(16).padStart(16, "0")}`;
       files.set(id, { profile, blob: file, name: file.name });
-      const kind = file.type === "application/pdf" ? "pdf" : "image";
+      const kind = /\.(csv|xlsx)$/i.test(file.name) ? "sheet" : file.type === "application/pdf" ? "pdf" : "image";
       return { attachment_id: id, session_id: sessionId ?? `ses_${profile}_${++sessionSeq}`, name: file.name, size: file.size, kind };
     },
 

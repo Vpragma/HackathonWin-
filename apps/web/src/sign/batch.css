@@ -1,0 +1,145 @@
+/* «Распечатать» и «ISO 20022» — одной строкой; в чате их нет, как и раньше ISO. */
+.sign-card__papers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-5);
+}
+
+.app4 [data-in-chat="true"] .sign-card__papers {
+  display: none;
+}
+
+.sign-card__training {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+/*
+ * Строки пакета в карточке подписи (docs/20, часть 2, п. 4): кому и сколько, номер строки файла, пометка.
+ * Сверху — то, что подписывает человек; ниже, отдельным тихим блоком, — строки файла, которые в пакет не вошли.
+ */
+
+.batch {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.batch__table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.batch__title {
+  padding-bottom: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  text-align: left;
+}
+
+.batch__table td {
+  padding: var(--space-2) 0;
+  border-top: var(--border-thin) solid var(--color-border);
+  vertical-align: top;
+}
+
+.batch__who {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+td.batch__who {
+  display: table-cell;
+  overflow-wrap: anywhere;
+}
+
+.batch__payee {
+  display: block;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.batch__sub {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.batch__sub > * + *::before {
+  content: " · ";
+}
+
+.batch__n {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-regular);
+  white-space: nowrap;
+}
+
+.batch__payee .batch__n {
+  margin-right: var(--space-2);
+}
+
+td.batch__sum {
+  width: 1%;
+  padding-left: var(--space-3);
+  text-align: right;
+}
+
+.batch__sum {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+
+.batch__note {
+  display: flex;
+  gap: var(--space-1);
+  margin-top: 2px;
+  color: var(--color-warn);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.batch__note .icon {
+  flex: none;
+  margin-top: 1px;
+}
+
+.batch__note[data-level="failed"] {
+  color: var(--color-danger);
+}
+
+.batch__more {
+  justify-self: start;
+  padding-left: 0;
+}
+
+.batch__left {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+
+.batch__left ul {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.batch__left .batch__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-3);
+}
+
+.batch__left .batch__sum {
+  color: var(--color-text-muted);
+  font-weight: var(--weight-regular);
+}

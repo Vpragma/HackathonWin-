@@ -9,7 +9,7 @@ test.describe.configure({ timeout: 150_000 });
 
 const FOLDER = "solo/invoice";
 const demo = (name: string) => fileURLToPath(new URL(`../../../../demo/invoices/${name}`, import.meta.url));
-const PICKER = 'input[type="file"][accept="application/pdf,image/jpeg,image/png,image/webp"]';
+const PICKER = '.composer input[type="file"][accept^="application/pdf,image/jpeg,image/png,image/webp"]';
 
 test.beforeEach(async ({ request }) => {
   await resetBank(request);

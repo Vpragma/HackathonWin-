@@ -214,7 +214,7 @@ async def test_contents_of_the_file_do_not_reach_the_model_or_the_journal(h: Har
 async def test_namesakes_are_asked_about_and_the_answer_is_used(h: Harness) -> None:
     r = await run(h, "Савицкий;;;100;Доставка\nСавицкий;;;50;Сборка\nКовалёв;;;800;Аренда за декабрь 2026\n")
     assert r.status == "clarification" and r.clarification.topic == "counterparty"
-    assert "Строки: 2, 3" in r.clarification.question and not batches(h)
+    assert "Строки 2, 3" in r.clarification.question and not batches(h)
     labels = [o.label for o in r.clarification.options]
     assert any("Олег" in x for x in labels) and any("Алексей" in x for x in labels) and "не платить" in labels[-1]
     r = await answer(h, r, "Олег")

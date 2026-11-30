@@ -178,7 +178,7 @@ export type Mode = "reduce_payment" | "reduce_term" | "full";
 export type Kind3 = "between_accounts" | "personal_income";
 /**
  * @minItems 1
- * @maxItems 30
+ * @maxItems 200
  */
 export type Items = [BatchItem, ...BatchItem[]];
 export type Amount3 = string;

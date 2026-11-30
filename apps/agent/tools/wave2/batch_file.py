@@ -192,14 +192,16 @@ def _ask_payee(ctx: OpContext, line: Line, lines: list[Line]) -> OpResult:
         )
         label = texts.t("clarify.counterparty.option", counterparty=cp.name, unp=cp.unp or "—")
         options.append(Option(id=f"o{i}", label=label, hint=hint, payload={key: cp.id, "counterparty_id": cp.id}))
-    options.append(Option(id="skip", label=_t("ask_payee.skip"), payload={key: "skip"}))
+    skip = _t("ask_payee.skip" if len(same) == 1 else "ask_payee.skip_many")
+    options.append(Option(id="skip", label=skip, payload={key: "skip"}))
     for x in same[:6]:
         ctx.facts.count(wlabel("sheet_row"), x.row.n, step=ctx.step_id, event=None, source="user")
     # имя из файла называем, только если это и правда имя: короткое, из букв
     name = line.row.payee
     name = name if re.fullmatch(r"[\w«»„“”\"'().,&\s-]{2,40}", name) and shown(name) == name else ""
     which = ("one" if len(line.found.options) == 1 else "many") + ("" if name else "_unnamed")
-    question = _t(f"ask_payee.{which}", rows=_numbers(same), name=name)
+    where = _t("ask_payee.row_one" if len(same) == 1 else "ask_payee.row_many", rows=_numbers(same))
+    question = _t(f"ask_payee.{which}", where=where, name=name)
     return _ask("counterparty", question, texts.t("clarify.counterparty.why"), options)
 
 
@@ -684,6 +686,9 @@ OPERATION = Operation(
         r"|(?:оплат|заплат|плати|перевед|перечисл|разнес|разняс|провед|правяд|аплац|заплац)\w*\s+(?:\S+\s+){0,2}?(?:по|па)\s+"
         r"(?:эт|гэт|приложен|прикладз|прикреп|мо)\w+\s+(?:ведомост|ведамасц)\w*"
         r"|пакет\w*\s+(?:платеж\w*\s+)?(?:из|по)\s+файл\w*"
+        # «вот эксель с платежами, проведи всё по нему»
+        r"|(?:таблиц|эксел|ексел|excel|xlsx|csv|ведомост)\w*(?:(?!зарплат|заработн|выписк)[^.?!]){0,40}?(?<![а-я])"
+        r"(?:оплати|заплати|проведи|разнеси|раскидай|провести|оплатить|заплатить|разнести)(?:те)?(?![а-я])"
     ),
 )
 

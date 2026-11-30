@@ -17,7 +17,7 @@ from typing import Any
 from pydantic import Field
 
 from apps.agent import texts
-from apps.agent.core import intent, payees
+from apps.agent.core import intent, money_words, payees
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.context import Clarification, OpContext, OpResult, Shown
 from apps.agent.tools.payee_match import refine
@@ -242,8 +242,9 @@ async def get_payment_order_pdf(ctx: OpContext, args: OrderPdfInput) -> OpResult
 # --- слова человека ---------------------------------------------------------------------------------------------------
 # «распечатай», «на бумаге», «платёжку в PDF»: просят бумагу, а не платёж и не выписку
 PAPER_RE = re.compile(
-    r"(?<![а-я])(?:рас|на)?печата(?:й|ть|ем|ешь|йте|йка)\w*|(?<![а-я])распечат\w*|раздрук\w*|надрук\w*|(?<![а-я])принт\w*|"
-    r"на\s+бума[гж]\w*|на\s+папер\w*|бумажн\w+\s+(?:плат|поруч|копи|вариант)|(?<![a-z])(?:raspechat|print)\w*"
+    r"(?<![а-я])(?:рас|на)?печата(?:й|ть|ем|ешь|йте|йка)\w*|(?<![а-я])р[ао]сп[еи]ч[ао]т\w*|раздрук\w*|надрук\w*|(?<![а-я])принт\w*|"
+    r"на\s+бума[гж]\w*|на\s+папер\w*|(?<![а-я])бумажк[уиа](?![а-я])|бумажн\w+\s+(?:плат|поруч|копи|вариант)|"
+    r"(?<![a-z])(?:raspechat|print)\w*"
 )
 PDF_RE = re.compile(r"(?<![a-z])pdf(?![a-z])|(?<![а-я])пдф")
 FILE_RE = re.compile(r"(?<![а-я])файл\w*|(?<![а-я])копи[юяи](?![а-я])|(?<![а-я])скан(?:ом|у|а)?(?![а-я])")
@@ -291,6 +292,23 @@ def capitalized(text: str) -> list[str]:
     return [x for x in names(text) if not x.startswith("[")]
 
 
+SPOKEN_PLACE_RE = re.compile(
+    r"(?:№|номер\w*|нумар\w*|платежк\w*|плацежк\w*|поручени\w*|даручэнн\w*|документ\w*)\s+(?=[а-я])"
+)
+
+
+def _number(low: str) -> str:
+    """Номер платёжки: цифрами или, при диктовке, словами — «номер пятьдесят восемь»."""
+    m = NUMBER_RE.search(low)
+    if m:
+        return m.group(1) or m.group(2)
+    for place in SPOKEN_PLACE_RE.finditer(low):
+        said = money_words.find_amounts(low[place.end() :])
+        if said and said[0].start == 0 and not said[0].money and said[0].value == int(said[0].value):
+            return str(int(said[0].value))
+    return ""
+
+
 def asked(message: str) -> dict[str, str] | None:
     """Просят ли бумажную платёжку — и какую: номер из реплики. Просьба заплатить, выписка, справка — None."""
     low = intent.spoken(message or "").replace("ё", "е")
@@ -300,8 +318,7 @@ def asked(message: str) -> dict[str, str] | None:
     file = bool(ORDER_RE.search(low) and (PDF_RE.search(low) or FILE_RE.search(low) and GIVE_RE.search(low)))
     if not paper and not file:
         return None
-    m = NUMBER_RE.search(low)
-    number = (m.group(1) or m.group(2)) if m else ""
+    number = _number(low)
     return {"number": number} if number else {}
 
 
