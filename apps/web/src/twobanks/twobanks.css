@@ -90,6 +90,12 @@
 
 /* ---------- Фраза ---------- */
 
+.tb-main {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+}
+
 .tb-panel {
   display: grid;
   align-content: start;
@@ -138,6 +144,11 @@
   flex-wrap: wrap;
   grid-column: 1 / -1;
   gap: var(--space-2);
+}
+
+.tb .tb-phrases .chip[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 /* ---------- До первой фразы ---------- */
@@ -215,8 +226,8 @@
 }
 
 .tb-side[data-bank="b"] {
-  --tb-mine: var(--cat-cafe);
-  --tb-mine-text: var(--cat-cafe-ink);
+  --tb-mine: var(--bb-copper);
+  --tb-mine-text: var(--bb-ink);
 }
 
 .tb-side__head {
@@ -544,6 +555,10 @@
     height: 100dvh;
     padding: var(--space-4) var(--space-8);
     overflow: hidden;
+  }
+
+  .tb-main {
+    grid-template-rows: minmax(0, 1fr);
   }
 
   .tb-top {

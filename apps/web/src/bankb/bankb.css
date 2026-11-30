@@ -1,23 +1,28 @@
 /*
  * Страницы второго банка (docs/21, часть 2, пункт 3). Вид — общий («Ночь», две темы), шрифт, отступы и скругления — те
  * же токены. Своё: раскладка страниц и один цвет — медный, в знаке, карточке счёта, карте и полосе овердрафта.
- * Медь собирается из готовых цветов темы: новых цветов здесь нет.
+ * Медь смешана из цветов темы («опасно» и «внимание»), поэтому читается в обеих темах; новых цветов здесь нет.
  */
 
 :root {
-  --bb-field-a: color-mix(in oklab, var(--cat-cafe) 48%, var(--cat-cafe-surface));
-  --bb-field-b: color-mix(in oklab, var(--cat-cafe) 12%, var(--cat-cafe-surface));
+  --bb-copper: color-mix(in oklab, color-mix(in oklab, var(--color-danger) 52%, var(--color-attention)) 86%, var(--color-bg));
+  --bb-ink: color-mix(in oklab, var(--bb-copper) 84%, var(--color-text));
+  --bb-soft: color-mix(in oklab, var(--bb-copper) 20%, var(--color-surface));
+  --bb-field-a: color-mix(in oklab, var(--bb-copper) 64%, var(--color-bg));
+  --bb-field-b: color-mix(in oklab, var(--bb-copper) 34%, var(--color-bg));
   --bb-on: var(--color-text);
-  --bb-on-soft: color-mix(in oklab, var(--color-text) 86%, var(--cat-cafe));
+  --bb-on-soft: color-mix(in oklab, var(--color-text) 88%, var(--bb-copper));
   --bb-rail: color-mix(in oklab, var(--color-text) 24%, transparent);
-  --bb-ink: var(--cat-cafe-ink);
 }
 
 :root[data-theme="light"] {
-  --bb-field-a: var(--cat-cafe);
-  --bb-field-b: color-mix(in oklab, var(--cat-cafe) 76%, var(--color-text));
+  --bb-copper: color-mix(in oklab, var(--color-danger) 46%, var(--color-attention));
+  --bb-ink: color-mix(in oklab, var(--bb-copper) 92%, var(--color-text));
+  --bb-soft: color-mix(in oklab, var(--bb-copper) 10%, var(--color-surface));
+  --bb-field-a: var(--bb-copper);
+  --bb-field-b: color-mix(in oklab, var(--bb-copper) 74%, var(--color-text));
   --bb-on: var(--color-surface);
-  --bb-on-soft: color-mix(in oklab, var(--color-surface) 90%, var(--cat-cafe));
+  --bb-on-soft: color-mix(in oklab, var(--color-surface) 92%, var(--bb-copper));
   --bb-rail: color-mix(in oklab, var(--color-surface) 34%, transparent);
 }
 
@@ -110,16 +115,10 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  /* колонка узкая: «Ждут подписи», пределы и платежи — рядом над движением */
+  /* колонка узкая: пределы и ближайшие платежи — рядом над движением */
   .bb-cols > .bb-stack {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-row: 1;
-    align-items: start;
-  }
-
-  .bb-cols > .bb-stack > :first-child {
-    grid-row: span 2;
-    height: 100%;
   }
 }
 
@@ -132,10 +131,12 @@
     grid-template-columns: minmax(0, 1fr);
     grid-row: auto;
   }
+}
 
-  .bb-cols > .bb-stack > :first-child {
-    grid-row: auto;
-    height: auto;
+/* на компьютере «Ждут подписи» уже стоит в колонке слева — второй раз не показываем */
+@media (min-width: 1024px) {
+  .bb-stack > .bb-waits {
+    display: none;
   }
 }
 
@@ -236,8 +237,10 @@
   line-height: 1;
 }
 
-.bb-account .bb-account__main .hero-money__minor {
-  color: var(--bb-on-soft);
+/* копейки и код валюты у крупной суммы темнее целых — на медном поле они тоже читаются */
+.bb-account .bb-account__main dd,
+.bb-account .bb-account__main dd * {
+  color: var(--bb-on);
 }
 
 .bb-account__rest dd {
@@ -265,7 +268,7 @@
 }
 
 .bb-bar__fill {
-  fill: var(--cat-cafe);
+  fill: var(--bb-copper);
 }
 
 .bb-account .bb-bar__rail {
@@ -592,7 +595,7 @@ a.bb-order:hover .bb-order__name {
 .bb-facts dd {
   margin: 0;
   font-weight: var(--weight-medium);
-  white-space: nowrap;
+  text-wrap: balance;
 }
 
 /* ---------- Разделы на телефоне ---------- */
@@ -798,7 +801,7 @@ a.bb-order:hover .bb-order__name {
 }
 
 .bb-share[data-kind="out"] rect {
-  fill: var(--cat-cafe);
+  fill: var(--bb-copper);
 }
 
 .bb-bars > li {
@@ -1002,8 +1005,8 @@ a.bb-order:hover .bb-order__name {
 }
 
 .bb-plan[data-current="true"] {
-  border-color: var(--cat-cafe);
-  box-shadow: inset 0 0 0 1px var(--cat-cafe);
+  border-color: var(--bb-copper);
+  box-shadow: inset 0 0 0 1px var(--bb-copper);
 }
 
 .bb-plan > p {
@@ -1021,7 +1024,7 @@ a.bb-order:hover .bb-order__name {
 .bb-plan__mark {
   padding: 2px var(--space-2);
   border-radius: var(--radius-xs);
-  background: var(--cat-cafe-surface);
+  background: var(--bb-soft);
   color: var(--bb-ink);
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);

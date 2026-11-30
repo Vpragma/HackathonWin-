@@ -492,6 +492,12 @@ function ClientMenu({
             <Icon name="shield" size={18} />
             {t("nav.capabilities")}
           </Link>
+          {onFaults ? (
+            <Link role="menuitem" className="client-menu__item" to="/two-banks" onClick={() => setOpen(false)}>
+              <Icon name="transfer" size={18} />
+              {t("twobanks.link")}
+            </Link>
+          ) : null}
           <TelegramItem />
           {onFaults ? (
             <button
@@ -506,12 +512,6 @@ function ClientMenu({
               <Icon name="sliders" size={18} />
               {t("faults.title")}
             </button>
-          ) : null}
-          {onFaults ? (
-            <Link role="menuitem" className="client-menu__item" to="/two-banks" onClick={() => setOpen(false)}>
-              <Icon name="transfer" size={18} />
-              {t("twobanks.link")}
-            </Link>
           ) : null}
           <div className="client-menu__theme">
             <span>{t("v4.theme")}</span>

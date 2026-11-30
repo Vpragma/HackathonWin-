@@ -168,8 +168,13 @@ function Plans() {
                   <BankText value={planFee(p)} />
                 </p>
                 {p.current ? null : (
-                  <button type="button" className="button button--secondary button--sm" onClick={() => ask(t("money.savings.phrases.switch_plan", { plan: p.title }))}>
-                    {t("money.savings.actions.switch_plan", { plan: p.title })}
+                  <button
+                    type="button"
+                    className="button button--secondary button--sm"
+                    aria-label={t("money.savings.actions.switch_plan", { plan: p.title })}
+                    onClick={() => ask(t("money.savings.phrases.switch_plan", { plan: p.title }))}
+                  >
+                    {t("bankb.plans.switch")}
                   </button>
                 )}
               </li>

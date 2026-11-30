@@ -43,9 +43,9 @@ export function AccountScreen() {
             </Block>
             <div className="bb-stack">
               <Waits documents={ready.documents} />
-              {caps && (caps.limits.single || caps.limits.daily) ? (
-                <Block title={t("bankb.account.limits")}>
-                  <Facts rows={limitRows(caps)} />
+              {caps && ruleRows(caps).length ? (
+                <Block title={t("bankb.account.rules")}>
+                  <Facts rows={ruleRows(caps)} />
                 </Block>
               ) : null}
               <Upcoming items={extras.obligations} failed={extras.failed} />
@@ -57,15 +57,19 @@ export function AccountScreen() {
   );
 }
 
-/** Пределы словами банка: предела, которого нет, в списке нет. */
-export function limitRows(caps: BankCapabilities): [string, string][] {
+/** Обычные платежи: их комиссию человек видит рядом с пределами. */
+const USUAL_FEES = ["PAY_SAME_BANK", "PAY_OTHER_BANK"];
+
+/** Пределы и комиссия словами банка: предела, которого нет, в списке нет. */
+export function ruleRows(caps: BankCapabilities): [string, string][] {
   const { single, daily, monthly, currency } = caps.limits;
   const rows: [string, string | null][] = [
     [t("bankb.limits.single"), single],
     [t("bankb.limits.daily"), daily],
     [t("bankb.limits.monthly"), monthly],
   ];
-  return rows.flatMap(([label, value]): [string, string][] => (value ? [[label, formatMoney(value, currency)]] : []));
+  const limits = rows.flatMap(([label, value]): [string, string][] => (value ? [[label, formatMoney(value, currency)]] : []));
+  return [...limits, ...caps.fees.filter((f) => USUAL_FEES.includes(f.code)).map((f): [string, string] => [f.title, f.text])];
 }
 
 /** На телефоне разделы банка — строками над счётом; на компьютере они в колонке слева. */
@@ -88,7 +92,7 @@ function Sections({ caps }: { caps: BankCapabilities | null }) {
 function Waits({ documents }: { documents: Document[] }) {
   const waiting = awaitingHuman(documents);
   return (
-    <Block title={t("v4.tabs.sign_long")} aside={waiting.length ? <span className="count-badge num">{waiting.length}</span> : undefined}>
+    <Block className="bb-waits" title={t("v4.tabs.sign_long")} aside={waiting.length ? <span className="count-badge num">{waiting.length}</span> : undefined}>
       {waiting.length === 0 ? (
         <p className="bb-empty">{t("v4.sign_none")}</p>
       ) : (

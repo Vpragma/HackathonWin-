@@ -27,10 +27,10 @@ export function Page({ title, aside, children }: { title: string; aside?: ReactN
 }
 
 /** Плитка с заголовком; `to` — «всё» по ссылке. */
-export function Block({ title, to, more, children, aside }: { title: string; to?: string; more?: string; children: ReactNode; aside?: ReactNode }) {
+export function Block({ title, to, more, children, aside, className = "" }: { title: string; to?: string; more?: string; children: ReactNode; aside?: ReactNode; className?: string }) {
   const id = useId();
   return (
-    <section className="bb-block" aria-labelledby={id}>
+    <section className={`bb-block ${className}`.trim()} aria-labelledby={id}>
       <header className="bb-block__head">
         <h2 className="bb-block__title" id={id}>
           {title}
