@@ -10,13 +10,15 @@ import { ATTACH_ACCEPT } from "../chat/Attachment";
 import { Icon, type IconName } from "../components/Icon";
 import { BigMoney, Money } from "../components/Money";
 import { TxList } from "../components/TxList";
-import { categoryIcon, categoryKey, categoryLabel } from "../format/category";
+import { categoryKey, categoryLabel } from "../format/category";
 import { formatDate } from "../format/date";
 import { shortIban } from "../format/iban";
 import { formatMoney } from "../format/money";
 import type { Obligation } from "../contracts/bank";
 import { t, tList } from "../texts";
 import { EmptyNote } from "../v4/Art";
+import { Flag } from "../v7/marks";
+import { Ribbon } from "../v7/MoneyPicture";
 import { Duo, duoOf } from "../v4/Duo";
 import { kindIcon, payeeShort } from "../v4/PaymentsScreen";
 import { upcomingRows } from "./Dashboard";
@@ -102,7 +104,7 @@ export function QuickActions({ onDraft, onFile }: { onDraft: (text: string) => v
 export function AwaitingTile({ documents }: { documents: Document[] }) {
   const { all: waiting, count } = signable(documents);
   return (
-    <section className="tile tile--awaiting" data-has={waiting.length ? "true" : undefined} aria-labelledby="awaiting-tile-title">
+    <section className="tile tile--awaiting p7-scope" data-has={waiting.length ? "true" : undefined} aria-labelledby="awaiting-tile-title">
       <header className="tile__head">
         <h2 id="awaiting-tile-title" className="tile__title">
           {t("v2.tile.awaiting")}
@@ -134,6 +136,7 @@ export function AwaitingTile({ documents }: { documents: Document[] }) {
                   </span>
                 </span>
                 {doc.amount ? <Money amount={doc.total_debit ?? doc.amount} currency={doc.currency ?? undefined} className="row__sum" /> : null}
+                {i === 0 && !doc.fraud_hold ? <Flag /> : null}
               </Link>
             </li>
           ))}
@@ -162,9 +165,8 @@ export function SpendingTile({
 }) {
   const month = tList("v2.months_in")[monthIndex] ?? "";
   const groups = useMemo(() => (report?.groups ?? []).filter((g) => Number(g.amount) > 0).slice(0, 5), [report]);
-  const top = groups.reduce((m, g) => Math.max(m, Number(g.share_percent)), 0) || 1;
   return (
-    <section className="tile tile--spending" aria-labelledby="spending-tile-title">
+    <section className="tile tile--spending p7-scope" aria-labelledby="spending-tile-title">
       <header className="tile__head">
         <h2 id="spending-tile-title" className="tile__title">
           {t("v2.tile.spending", { month })}
@@ -189,13 +191,21 @@ export function SpendingTile({
             <HeroMoney amount={report.total} currency={report.currency ?? "BYN"} />
           </p>
           {groups.length ? (
-            <div className="minibars" role="img" aria-label={groups.map((g) => `${categoryLabel(categoryKey(g.key))}: ${g.share_percent} %`).join(", ")}>
-              {groups.map((g) => (
-                <span key={g.key} className="minibars__bar" data-cat={categoryKey(g.key)} style={{ height: `${Math.max(14, (Number(g.share_percent) / top) * 100)}%` }}>
-                  <Icon name={categoryIcon(categoryKey(g.key))} size={14} />
-                </span>
-              ))}
-            </div>
+            <>
+              <Ribbon
+                label={groups.map((g) => `${categoryLabel(categoryKey(g.key))}: ${g.share_percent} %`).join(", ")}
+                parts={groups.map((g) => ({ key: g.key, name: categoryLabel(categoryKey(g.key)), share: g.share_percent }))}
+              />
+              <ul className="k7">
+                {groups.slice(0, 3).map((g, i) => (
+                  <li key={g.key} className="k7__row">
+                    <span className="h7 k7__swatch" data-hatch={i} aria-hidden="true" />
+                    <span className="k7__name">{categoryLabel(categoryKey(g.key))}</span>
+                    <span className="k7__sum amount">{formatMoney(g.amount)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
           ) : (
             <EmptyNote art="chart">{t("v2.tile.spending_none")}</EmptyNote>
           )}
@@ -216,7 +226,7 @@ export function SpendingTile({
 export function UpcomingTile({ obligations, loans, failed = false }: { obligations: Obligation[]; loans: Loan[]; failed?: boolean }) {
   const rows = upcomingRows(obligations, loans).slice(0, 3);
   return (
-    <section className="tile tile--upcoming" aria-labelledby="upcoming-tile-title">
+    <section className="tile tile--upcoming p7-scope" aria-labelledby="upcoming-tile-title">
       <header className="tile__head">
         <h2 id="upcoming-tile-title" className="tile__title">
           {t("v2.tile.upcoming")}
@@ -273,7 +283,7 @@ export function AccountsTiles({ accounts }: { accounts: AccountWithBalance[] }) 
 /** Последние операции плиткой: три–пять строк и «Все». */
 export function RecentTile({ transactions }: { transactions: Transaction[] }) {
   return (
-    <section className="tile tile--recent" aria-labelledby="recent-tile-title">
+    <section className="tile tile--recent p7-scope" aria-labelledby="recent-tile-title">
       <header className="tile__head">
         <h2 id="recent-tile-title" className="tile__title">
           {t("v2.tile.recent")}
