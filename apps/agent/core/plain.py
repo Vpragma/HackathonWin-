@@ -304,6 +304,8 @@ async def answer(orch: Orchestrator, run: Run) -> bool:
         run.allowed_drafts = {"create_own_transfer"}
         run.resume_call = ToolCall(id=f"code_{run.turn}", name="create_own_transfer", arguments={})
         return False
+    if await _old_month(orch, run, low):
+        return True
     if hypo.do_it(run, low) or await hypo.answer(run, low):
         return False
     if await _accounts(orch, run, low):
@@ -369,6 +371,50 @@ def _noun(run: Run, noun: str) -> bool:
     run.clarification = Clarification(
         topic="ambiguous", question=texts.t("plain.noun_salary" if salary else "plain.noun_cert"), reason=texts.t("plain.number_why"),
         options=options, operation="",
+    )  # fmt: skip
+    return True
+
+
+OLD_MONTH_RE = re.compile(r"(?<![а-я])за\s+(?P<m>январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)[а-я]*(?:\s+(?P<y>20\d\d))?")
+_MONTHS = ("январ", "феврал", "март", "апрел", "ма", "июн", "июл", "август", "сентябр", "октябр", "ноябр", "декабр")
+
+
+async def _old_month(orch: Orchestrator, run: Run, low: str) -> bool:
+    """Имя, сумма и давний месяц без глагола: так и платят, и вспоминают прошлый платёж. Документ наугад не готовим."""
+    m = OLD_MONTH_RE.search(low)
+    amounts = intent.user_amounts(run.message)
+    if m is None or len(amounts) != 1 or wishes.pay_clause(low) or intent.PAY_RE.search(low) or wishes.MOVE_INF.search(low) or intent.READ_WORDS_RE.search(low):
+        return False
+    today = orch.clock.today()
+    number = next(i for i, stem in enumerate(_MONTHS, start=1) if m.group("m").startswith(stem))
+    ago = (today.year - int(m.group("y")) if m.group("y") else 0) * 12 + today.month - number
+    if not m.group("y") and ago < 0:
+        ago += 12
+    if ago < 2:
+        return False  # за этот и прошлый месяц платят: «ковалёву 800 за аренду за ноябрь»
+    from apps.agent.core import payees
+
+    try:
+        found = {c.id: c for x in payees.mentions(run.message, await payees.book(run)) if payees.sure(run.message, x) for c in x.cps}
+    except BankError:
+        return False
+    if len(found) != 1:
+        return False
+    cp = next(iter(found.values()))
+    run.session.labeler.register_counterparty(cp.name, cp.unp, cp.iban)
+    shown = format_money(amounts[0])
+    run.facts.money(texts.t("plain.number_label"), amounts[0], step=None, event=None, source="user")
+    run.allowed_drafts = set()
+    run.clarification = Clarification(
+        topic="ambiguous", question=texts.t("plain.old_month", counterparty=cp.name, amount=shown, month=m.group(0)), reason=texts.t("plain.number_why"), operation="",
+        options=[
+            Option(id="o1", label=texts.t("plain.old_month_find"), payload={
+                "action": "call", "operation": "search_transactions", "match": r"найд|наити|выписк|поиск|искать|посмотр|покаж",
+                "args": {"query": cp.name, "amount": f"{amounts[0]:.2f}", "period": m.group(0)}}),
+            Option(id="o2", label=texts.t("plain.old_month_pay", amount=shown), payload={
+                "action": "call", "operation": "create_payment_draft", "match": r"заплат|оплат|перев|плати|новый",
+                "args": {"counterparty_id": cp.id, "amount": f"{amounts[0]:.2f}"}}),
+        ],
     )  # fmt: skip
     return True
 
