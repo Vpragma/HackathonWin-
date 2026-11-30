@@ -83,7 +83,7 @@ function balanceScenario(state: MockBankState, profile: DemoProfile, head: Retur
     source_step_id: "s1",
     source_event_id: s1.event_id,
   }));
-  const summary = [tAgent("summary.answer_ready"), ...facts.map((f) => `${f.label}: ${withUnit(f)}.`)].join(" ");
+  const summary = t("v6.mock_balance", { list: accounts.map((a, i) => `${a.title.charAt(0).toLowerCase()}${a.title.slice(1)} — ${withUnit(facts[i])}`).join(", ") });
   const parts = splitByFacts(summary, facts);
   return {
     plan,

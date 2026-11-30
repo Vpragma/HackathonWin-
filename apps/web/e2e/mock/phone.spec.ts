@@ -519,3 +519,160 @@ test("красное — только обману: «Отменить плат�
   });
   expect(await red(".sign-card__sticky .button--danger")).toBeLessThan(30);
 });
+
+// ---------- находки живого проверяющего на телефоне (работа round2-a, 30.11) ----------
+
+test("«скока у меня денег»: сначала фраза помощника, под ней карточка; пустой шапки у карточки нет (п. 1)", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  await say(page, "Сколько у меня денег?");
+  const turn = page.locator("article.turn").last();
+  const phrase = turn.locator(".answer__phrase");
+  await expect(phrase).toBeVisible();
+  await expect(phrase).toContainText("3 870,40");
+  const read = turn.locator(".read");
+  expect((await phrase.boundingBox())!.y).toBeLessThan((await read.boundingBox())!.y);
+  // карточка без подписи и главного числа: первая строка стоит сразу, без черты и пустоты над ней
+  await read.evaluate((el) => {
+    el.querySelectorAll(".read__label, .read__headline, .read__period").forEach((x) => x.remove());
+    el.setAttribute("data-bare", "true");
+  });
+  const gap = await read.evaluate((el) => el.querySelector("th")!.getBoundingClientRect().top - el.getBoundingClientRect().top);
+  expect(gap).toBeLessThanOrEqual(20);
+  expect(await read.evaluate((el) => getComputedStyle(el.querySelector("th")!).borderTopWidth)).toBe("0px");
+});
+
+test("«Подписать платёж» в разговоре: курсор в коде по самому нажатию, прежние карточки убраны, набранное не теряется (п. 16)", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  await say(page, "Заплати Ковалёву 250 за доставку");
+  await say(page, "Сколько у меня денег?");
+  await say(page, "Заплати Ковалёву 800 за аренду");
+  await page.getByRole("button", { name: "Подписать платёж" }).filter({ visible: true }).last().click();
+  // поле появляется сразу и уже с курсором: цифры, набранные до прихода SMS, на месте
+  await expect(page.getByLabel("Код из SMS")).toBeFocused();
+  await page.keyboard.type("1");
+  await page.locator(".phone[data-open='true']").waitFor();
+  await page.waitForTimeout(600);
+  await expect(page.getByLabel("Код из SMS")).toHaveValue("1");
+  await expect(page.getByLabel("Код из SMS")).toBeFocused();
+  await expect(page.locator("article.turn").filter({ visible: true })).toHaveCount(1);
+  const view = page.viewportSize()!.height;
+  const cells = (await page.locator(".code-cells").boundingBox())!;
+  expect(cells.y).toBeGreaterThan(120);
+  expect(cells.y + cells.height).toBeLessThanOrEqual(view - 60);
+  await page.getByRole("button", { name: "Отправить код ещё раз" }).click();
+  await page.waitForTimeout(800);
+  const again = (await page.locator(".code-cells").boundingBox())!;
+  expect(again.y + again.height).toBeLessThanOrEqual(view - 60);
+  await page.getByRole("button", { name: /Назад/ }).last().click();
+  await expect(page.locator(".askbar, .assistant__composer").filter({ visible: true }).first()).toBeVisible();
+  expect(await page.locator("article.turn").filter({ visible: true }).count()).toBe(3);
+});
+
+test("аналитика «Таблицей»: числа соседних столбцов не слипаются (п. 6)", async ({ page, baseURL }, info) => {
+  for (const [width, height] of [[390, 844], [430, 932]] as const) {
+    await page.setViewportSize({ width, height });
+    await login(page, baseURL, themeOf(info.project.name));
+    await go(page, "/analytics");
+    await page.getByRole("button", { name: "Таблицей" }).first().click();
+    const bad = await page.locator(".an6 .table tr").evaluateAll((rows) => {
+      const out: string[] = [];
+      for (const row of rows) {
+        const cells = Array.from(row.children).filter((c) => (c as HTMLElement).checkVisibility());
+        const boxes = cells.map((c) => {
+          const range = document.createRange();
+          range.selectNodeContents(c);
+          return { text: c.textContent ?? "", r: range.getBoundingClientRect() };
+        }).filter((b) => b.r.width > 0);
+        for (let i = 1; i < boxes.length; i++) {
+          const gap = boxes[i].r.left - boxes[i - 1].r.right;
+          if (gap < 10) out.push(`«${boxes[i - 1].text}» и «${boxes[i].text}»: ${Math.round(gap)}`);
+        }
+      }
+      return out;
+    });
+    expect(bad, bad.join("\n")).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await page.evaluate(() => sessionStorage.clear());
+  }
+});
+
+test("«Ждут подписи: 2» на главной: названо, чья это сумма (п. 13); «уходит поставщикам» (п. 8)", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  await say(page, "Заплати Ковалёву 800 за аренду");
+  await page.getByRole("button", { name: "Новый разговор" }).first().click();
+  const row = page.locator(".ph__row", { hasText: "Ждут подписи: 2" });
+  await expect(row).toContainText("Первый —");
+  await expect(row.locator(".ph__row-sum")).toHaveCount(0);
+  await go(page, "/analytics");
+  await expect(page.locator(".says__text, .says").first()).not.toContainText("на поставщики");
+});
+
+test("вопрос об отмене — на месте кнопок карточки: «Подписать» в это время нет, ответы не закрыты (п. 23)", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  await say(page, "Заплати Ковалёву 800 за аренду");
+  const card = page.locator(".sign-card").last();
+  await card.getByRole("button", { name: "Отменить платёж" }).click();
+  const ask = card.getByRole("alertdialog");
+  await expect(ask).toBeVisible();
+  await expect(card.getByRole("button", { name: "Подписать платёж" })).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Отменить платёж" })).toHaveCount(1);
+  for (const name of ["Отменить платёж", "Оставить"]) {
+    const button = ask.getByRole("button", { name });
+    const free = await button.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return Boolean(hit && (hit === el || el.contains(hit)));
+    });
+    expect(free, `«${name}» ничем не закрыта`).toBe(true);
+  }
+  await ask.getByRole("button", { name: "Оставить" }).click();
+  await expect(card.getByRole("button", { name: "Подписать платёж" })).toBeVisible();
+  await card.getByRole("button", { name: "Отменить платёж" }).click();
+  await card.getByRole("alertdialog").getByRole("button", { name: "Отменить платёж" }).click();
+  await expect(page.locator(".sign-card").last()).toContainText(/Отмен/);
+});
+
+test("написал со страницы «Подпись» — лента у начала нового ответа, и когда он пришёл (п. 19)", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  await say(page, "Заплати Ковалёву 800 за аренду");
+  await say(page, "Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт");
+  await say(page, "Заплати Ковалёву 250 за доставку");
+  await go(page, "/sign");
+  await say(page, "Заплати Ковалёву 9000 за аренду");
+  const at = () => page.evaluate(() => {
+    const feed = document.querySelector(".assistant__scroll")!.getBoundingClientRect();
+    const turns = document.querySelectorAll("article.turn");
+    const last = turns[turns.length - 1].getBoundingClientRect();
+    return { top: last.top - feed.top, feed: feed.height, height: last.height };
+  });
+  const now = await at();
+  expect(now.top, "начало нового ответа — на экране").toBeGreaterThanOrEqual(-2);
+  expect(now.top).toBeLessThan(now.feed - 120);
+  await page.waitForTimeout(1500); // прежние карточки догрузились
+  const later = await at();
+  expect(later.top).toBeGreaterThanOrEqual(-2);
+  expect(later.top).toBeLessThan(later.feed - 120);
+});
+
+test("кнопка подписи не лежит поверх карточки: предупреждение и получатель не закрыты (п. 27)", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  await page.setViewportSize({ width: 390, height: 640 });
+  await say(page, "Заплати Ковалёву 800 за аренду");
+  const card = page.locator(".sign-card").last();
+  expect(await card.locator(".sign-card__sticky").evaluate((el) => getComputedStyle(el).position)).toBe("static");
+  const order = await card.evaluate((el) => [".fields__row--main", ".sign-card__sticky"].map((s) => el.querySelector(s)!.getBoundingClientRect()).map((r) => [r.top, r.bottom]));
+  expect(order[0][1]).toBeLessThanOrEqual(order[1][0] + 1);
+});
+
+test("служебные имена и поля человеку не показаны: журнал и «Что видел» — словами, сырьё за «Показать как есть» (п. 4)", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  await say(page, "Заплати Ковалёву 800 за аренду");
+  await page.getByRole("button", { name: "Журнал запроса" }).last().click();
+  const sheet = page.getByRole("dialog");
+  await sheet.locator(".journal__item").first().waitFor();
+  expect(await sheet.locator(".journal__list").innerText()).not.toMatch(/[a-z]+_[a-z]+|\w+=/);
+  await sheet.getByRole("button", { name: "Показать как есть" }).click();
+  await expect(sheet.locator(".journal__table")).toContainText("create_payment_draft");
+  await sheet.getByRole("button", { name: "Скрыть служебное" }).click();
+  await expect(sheet.locator(".journal__list")).toBeVisible();
+});
