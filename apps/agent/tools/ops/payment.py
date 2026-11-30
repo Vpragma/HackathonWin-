@@ -72,7 +72,7 @@ PENDING_TYPES = ("payment_order", "budget_payment", "payment_batch", "salary")
 def _check(code: str, result: str, fact_ids: list[str] | None = None, **values: object) -> Check:
     text = texts.t_or(f"checks.{code}.{result}", texts.t_or(f"checks.{code}.title", code), **values)
     # варианты текста («регулярный платёж», «с учётом черновиков») — тот же результат проверки
-    base = result.removesuffix("_regular").removesuffix("_pending")
+    base = result.removesuffix("_regular").removesuffix("_pending").removesuffix("_month")
     return Check(code=code, result=base, text=text, fact_ids=fact_ids or [], source="policy")  # type: ignore[arg-type]
 
 
@@ -672,6 +672,12 @@ async def _duplicate_check(ctx: OpContext, cp: Counterparty, account_id: str, am
         t = recent_tx[-1]
         values = {"date": format_date(t.booked_at.date()), "amount": format_money(amount), "doc_number": ""}
         check = _check("duplicate_30d", "warning" + suffix, **values)
+        return check, check.text
+    month = [t for t in same if t.booked_at.date().replace(day=1) == today.replace(day=1)]
+    if regular and month:
+        # ежемесячная аренда тревоги не поднимает, но второй раз за тот же месяц — похоже на двойную оплату (круг 2, п. 21)
+        values = {"date": format_date(month[-1].booked_at.date()), "amount": format_money(amount)}
+        check = _check("duplicate_30d", "warning_month", **values)
         return check, check.text
     values = {"date_from": format_date(date_from), "amount": format_money(amount)}
     return _check("duplicate_30d", "passed" + suffix, **values), texts.t("step_results.duplicate_none", **values)
