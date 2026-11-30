@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { fileURLToPath } from "node:url";
-import { ask, login, openAssistant, resetBank, snap } from "./bank";
+import { ask, bankUrl, demoAccess, login, openAssistant, resetBank, snap } from "./bank";
 
 // Ведомость из файла и платёжка на бумаге (docs/20, часть 2, п. 4 и 5): скрепка → таблица уходит помощнику → карточка
 // пакета со строками, отдельно — что не вошло и почему; «Распечатай платёжку № 58» → кнопка → PDF банка. Модель не нужна.
@@ -49,19 +49,23 @@ test("двойники в ведомости — вопрос, а не дога�
   await expect(card.locator(".batch__table")).toContainText("ИП Савицкий Олег Петрович", { timeout: 30_000 });
 });
 
-test("платёжка на бумаге: из разговора и из карточки документа — PDF банка", async ({ page }, info) => {
+test("платёжка на бумаге: из разговора и из карточки документа — PDF банка", async ({ page, request }, info) => {
+  // номера документов зависят от дня показа: берём настоящий исполненный платёж у банка
+  const list = await request.get(`${bankUrl}/v1/documents?limit=200`, { headers: { Authorization: `Bearer ${await demoAccess(request)}` } });
+  const docs = (await list.json()).items as { id: string; number: string; type: string; status: string }[];
+  const [first, second] = docs.filter((d) => d.type === "payment_order" && d.status === "EXECUTED");
   await login(page, info);
   await openAssistant(page, info);
-  await ask(page, "Распечатай платёжку № 58");
+  await ask(page, `Распечатай платёжку № ${first.number}`);
   const turn = page.locator("article.turn").last();
   await expect(turn).toContainText("Учебная форма");
   const [file] = await Promise.all([page.waitForEvent("download"), turn.getByRole("button", { name: /Скачать платёжку/ }).click()]);
-  expect(file.suggestedFilename()).toBe("payment-order-58.pdf");
+  expect(file.suggestedFilename()).toBe(`payment-order-${first.number}.pdf`);
   await snap(page, info, "03-print-answer", FOLDER);
 
-  await page.goto("/documents/doc_main_0156");
+  await page.goto(`/documents/${second.id}`);
   await expect(page.locator(".sign-card__papers")).toContainText("учебная форма");
   const [pdf] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Распечатать" }).click()]);
-  expect(pdf.suggestedFilename()).toBe("payment-order-156.pdf");
+  expect(pdf.suggestedFilename()).toBe(`payment-order-${second.number}.pdf`);
   await snap(page, info, "04-print-card", FOLDER);
 });

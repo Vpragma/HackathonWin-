@@ -440,3 +440,39 @@ def test_stop_switch_and_switched_off_operation_close_the_batch(room: Room) -> N
     bank_sets(room, "st_security", "stop.level", 1)
     a = room.send(HEAD + GOOD)
     assert a["kind"] == "error" and a["error"]["code"] in ("DRAFTS_STOPPED", "OPERATION_DISABLED") and room.batches() == []
+
+
+# --- слова человека к таблице: отбор, а не «заплачу всем» -----------------------------------------------------------------
+@pytest.mark.security
+def test_unknown_name_in_the_words_is_asked_and_the_answer_is_used(room: Room) -> None:
+    a = room.send(HEAD + GOOD, "оплати только Пупкину")
+    assert a["kind"] == "clarification" and "Кому из таблицы" in a["summary"] and room.batches() == []
+    a = room.say("только Ковалёву")
+    assert a["kind"] == "confirmation_required", a["summary"]
+    [doc] = room.batches()
+    assert doc["amount"] == "800.00" and [i["counterparty_id"] for i in doc["details"]["items"]] == ["cp_kovalev"]
+
+
+def test_not_preparing_is_one_click(room: Room) -> None:
+    a = room.send(HEAD + GOOD, "оплати только Пупкину")
+    assert a["kind"] == "clarification"
+    a = room.say(option="none")
+    assert a["kind"] == "answer" and room.batches() == []
+
+
+@pytest.mark.security
+@pytest.mark.parametrize(
+    ("words", "amount"),
+    [("оплати всем, кроме Ковалёва", "474.90"), ("Ковалёву не плати, остальным оплати", "474.90"), ("оплати только строку 2", "410.00")],
+)
+def test_choice_of_the_human_is_followed(room: Room, words: str, amount: str) -> None:
+    a = room.send(HEAD + GOOD, words)
+    assert a["kind"] == "confirmation_required", a["summary"]
+    assert [d["amount"] for d in room.batches()] == [amount]
+
+
+@pytest.mark.security
+def test_words_about_one_payment_with_a_sheet_do_not_pay_the_whole_sheet(room: Room) -> None:
+    """«Оплати Ковалёву 100 рублей» с приложенной таблицей — не «заплати всем из таблицы»."""
+    a = room.send(HEAD + GOOD, "оплати ковалёву 100 рублей за аренду")
+    assert a["kind"] == "clarification" and room.batches() == []

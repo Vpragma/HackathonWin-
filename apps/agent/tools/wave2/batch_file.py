@@ -37,6 +37,7 @@ from apps.agent.tools.payee import registry_check, registry_check_item
 from apps.agent.tools.payee_match import refine
 from apps.agent.tools.registry import Operation, OpInput
 from apps.agent.tools.rules import active_rules, rule_checks
+from apps.agent.tools.wave2 import batch_words
 from apps.agent.tools.wave2.common import (
     Z,
     bank_error_result,
@@ -154,7 +155,7 @@ def _numbers(lines: list[Line]) -> str:
 
 # --- вопросы --------------------------------------------------------------------------------------------------------
 def _asked(ctx: OpContext) -> int:
-    return len({k for k in ctx.session.resolved if k.startswith("sheet_") or k == "purpose"})
+    return len({k for k in ctx.session.resolved if k.startswith(("sheet_row_", "sheet_amount_col")) or k == "purpose"})
 
 
 def _ask(topic: str, question: str, why: str, options: list[Option]) -> OpResult:
@@ -203,6 +204,41 @@ def _ask_payee(ctx: OpContext, line: Line, lines: list[Line]) -> OpResult:
     where = _t("ask_payee.row_one" if len(same) == 1 else "ask_payee.row_many", rows=_numbers(same))
     question = _t(f"ask_payee.{which}", where=where, name=name)
     return _ask("counterparty", question, texts.t("clarify.counterparty.why"), options)
+
+
+# --- слова человека к таблице ---------------------------------------------------------------------------------------
+def _pick(ctx: OpContext, lines: list[Line], words: batch_words.Words) -> OpResult | None:
+    """«Только Ковалёву», «всем, кроме Савицкого», «строки 2 и 5»: остальные строки в пакет не идут. Отбор назван, а по
+    кому, не понять, — вопрос: заплатить всем вместо одного нельзя."""
+    if ctx.session.resolved.get("sheet_all"):
+        return None
+    if words.unclear or any(n > lines[-1].row.n for n in words.rows_only):
+        options = [
+            Option(id="all", label=_t("ask_who.all"), payload={"sheet_all": "yes"}),
+            Option(id="none", label=_t("ask_who.none"), payload={"action": "cancel"}),
+        ]
+        return _ask("other", _t("ask_who.question"), _t("ask_who.why"), options)
+    for line in lines:
+        payees_ = {cp.id for cp in line.found.options} | ({line.found.cp.id} if line.found.cp is not None else set())
+        if words.picks and not words.takes(line.row.n, payees_):
+            line.out("skipped")
+    return None
+
+
+def _other_sum(ctx: OpContext, taken: list[Line], words: batch_words.Words, total: Decimal) -> OpResult | None:
+    """Сумма в реплике не та, что выходит по таблице: «заплати по файлу Ковалёву 100», а в таблице 800 — вопрос."""
+    said = list(words.amounts)
+    if not said or total in said or ctx.session.resolved.get("sheet_amount_ok"):
+        return None
+    if sorted(said) == sorted(x.amount for x in taken):
+        return None
+    ctx.facts.money(wlabel("batch_total"), total, step=ctx.step_id, event=None, source="calc")
+    ctx.facts.money(texts.label("amount"), said[0], step=ctx.step_id, event=None, source="user")
+    options = [
+        Option(id="sheet", label=_t("ask_sum.sheet", total=money(total)), payload={"sheet_amount_ok": "yes"}),
+        Option(id="none", label=_t("ask_who.none"), payload={"action": "cancel"}),
+    ]
+    return _ask("other", _t("ask_sum.question", said=money(said[0]), total=money(total)), _t("ask_sum.why"), options)
 
 
 # --- получатели -----------------------------------------------------------------------------------------------------
@@ -574,6 +610,10 @@ async def create_batch_from_file(ctx: OpContext, args: BatchFileInput) -> OpResu
     lines = [Line(row=row) for row in sheet.rows]
     command = _scan(ctx, sheet, lines)
     await _match(ctx, lines, book)
+    words = batch_words.read(ctx.session.message or "", book)
+    ask = _pick(ctx, lines, words)
+    if ask is not None:
+        return ask
     _decide(ctx, lines, await _bans(ctx))
     for line in lines:
         if not line.taken or line.cp is not None:
@@ -619,6 +659,9 @@ async def create_batch_from_file(ctx: OpContext, args: BatchFileInput) -> OpResu
     pre = taken[0].pre
     assert pre is not None
     total = q(sum((x.amount for x in taken), Z))
+    ask = _other_sum(ctx, taken, words, total)
+    if ask is not None:
+        return ask
     if pre.account_status != "active":
         err = BankError(BankErrorCode.ACCOUNT_BLOCKED, details={"account_id": acc.id, "reason": "bank_block"})
         return bank_error_result(err, account=acc.title)
@@ -657,8 +700,8 @@ async def create_batch_from_file(ctx: OpContext, args: BatchFileInput) -> OpResu
     result.file_fields = ["sheet"]
     result.keep_template = True
     result.data_for_model = {"count": len(items), "total": f"{total:.2f}", "excluded": len(left)}
-    brief = texts.t("operations.create_batch_from_file.brief", count=len(items), amount=money(total),
-                    excluded_count=len(left))  # fmt: skip
+    brief = texts.t(f"operations.create_batch_from_file.{'brief' if left else 'brief_all'}", count=len(items),
+                    amount=money(total), excluded_count=len(left))  # fmt: skip
     head = _t("head", count=len(items), amount=money(total))
     return document_result(ctx, result, doc, brief, head=head)
 
