@@ -1484,6 +1484,12 @@ class Orchestrator:
         elif said:
             run.qa.append((pending.question, said))
         run.view.message = run.message
+        if answer and pending.operation == "issue_invoice" and (pending.call_args or {}).get("amount") and (pending.call_args or {}).get("counterparty_id"):
+            # «за что выставить счёт?» → «стол и два стула»: покупатель и сумма названы раньше, ответ — описание (через сторожа назначения)
+            what = purposes.guard(answer, sums=False) if "?" not in answer and not intent.allowed_drafts(answer) else ""
+            if what and not intent.user_amounts(answer):
+                run.view.resolved["description"] = what
+                run.resume_call = ToolCall(id=f"resume_{run.turn}", name="issue_invoice", arguments=dict(pending.call_args or {}))
         if not answer and pending.call_args is not None and self.registry.get(pending.operation) is not None:
             # Вопрос задала операция, ответ подставил код: продолжаем ту же операцию с теми же аргументами.
             # Модель в этом не участвует — она не может «не понять» выбор и спросить ещё раз.
