@@ -827,6 +827,9 @@ class Orchestrator:
                         input={"correction": {k: str(v) for k, v in fix.items()}},
                         result_brief="поправка подготовленного документа",
                     )
+            if not run.code_calls and run.resume_call is None and (two := await second.pair(self, run)):
+                run.code_calls = two
+                run.allowed_drafts |= {c.name for c in two}
             if not run.code_calls and run.resume_call is None:
                 expected.withhold(run)
             if not run.code_calls:

@@ -87,6 +87,64 @@ def both(text: str, read_name: str, drafts: set[str]) -> bool:
     return bool(plain) and bool(intent.user_amounts(text)) and any(c.name == read_name for c in asks(text))
 
 
+_SELF = r"(?:себе|мне|сабе)(?:\s+на\s+(?:личную\s+|свою\s+|мою\s+|собственную\s+)?карт(?:у|очку))?"
+SELF_PART_RE = re.compile(
+    r"(?P<a>\d[\d ]*(?:[.,]\d{1,2})?)\s*(?:byn|руб\w*|р\.?)?\s+" + _SELF + r"(?![а-я])|(?<![а-я])" + _SELF + r"\s+(?P<b>\d[\d ]*(?:[.,]\d{1,2})?)(?:\s*(?:byn|руб\w*|р\.?))?",
+    re.IGNORECASE,
+)
+
+
+def self_part(text: str) -> tuple[str, str] | None:
+    """«переведи 100 себе и 50 ковалёву за аренду» → («100», «переведи и 50 ковалёву за аренду»). Одна сумма — не два дела."""
+    from apps.agent.core import intent
+
+    m = SELF_PART_RE.search(text)
+    if m is None or len(intent.user_amounts(text)) != 2:
+        return None
+    amount = (m.group("a") or m.group("b")).strip()
+    rest = re.sub(r"\s+(?:и|а|,)\s+", " ", f"{text[: m.start()]} {text[m.end() :]}", count=1).strip()
+    return (amount, rest) if len(intent.user_amounts(rest)) == 1 else None
+
+
+async def pair(orch: Orchestrator, run: Run) -> list[ToolCall]:
+    """Два перевода в одной фразе — себе и другому: оба вызова с их суммами ставит код. Иначе суммы путаются: «переведи 100
+    себе и 50 ковалёву» готовило Ковалёву 100 (круг проверяющих 2, п. 11). Получатель неясен — пусто, обычный путь."""
+    from apps.agent.core import expected
+
+    text = run.message
+    if "?" in text or run.qa or run.view.attachment is not None:
+        return []
+    part = self_part(text)
+    if part is None or not ({"create_own_transfer", "create_payment_draft"} & run.allowed_drafts):
+        return []
+    said, run.message = run.message, part[1]
+    try:
+        slots = await expected.payments(run)
+    finally:
+        run.message = said
+    if len(slots) != 1 or slots[0].one is None or slots[0].amount is None:
+        return []
+    args = {"counterparty_id": slots[0].one.id, "amount": f"{slots[0].amount:.2f}"}
+    if slots[0].purpose:
+        args["purpose"] = expected.purpose_text(slots[0].purpose)
+    own = intent_amount(part[0])
+    pay = ToolCall(id="pair_pay", name="create_payment_draft", arguments=args)
+    move = ToolCall(id="pair_self", name="create_own_transfer", arguments={"amount": own, "personal_income": True})
+    return [move, pay] if said.find(part[0]) < said.find(intent_word(slots[0].amount, said)) else [pay, move]
+
+
+def intent_amount(words: str) -> str:
+    from apps.agent.core import intent
+
+    return f"{intent.user_amounts(words)[0]:.2f}"
+
+
+def intent_word(amount: Any, text: str) -> str:
+    from apps.agent.core import intent
+
+    return next((text[a:b] for a, b, v in intent.amount_spans(text) if v == amount), "")
+
+
 async def finish(orch: Orchestrator, run: Run) -> None:
     """После хода: вопросы этой же реплики, на которые ещё не ответили, — чтением. Вопрос, ошибка, отказ — не трогаем."""
     if run.error is not None or run.refusal is not None or run.clarification is not None or run.gave_up:
@@ -94,6 +152,11 @@ async def finish(orch: Orchestrator, run: Run) -> None:
     if run.qa or run.direct is not None or run.request.option_id or not run.steps or run.view.attachment is not None:
         return
     text = run.raw_message or run.message
+    if len(run.drafts) >= 2 and len(run.summary_blocks) >= 2:
+        # два документа — оба в первых строках: иначе второй уходит в «Подробнее», и человек думает, что готов один
+        blocks = [b for b in run.summary_blocks if b]
+        run.summary_lines = [*[b[0] for b in blocks], *[line for b in blocks for line in b[1:]]]
+        run.keep_template = True
     calls = asks(text)
     if not calls:
         return
