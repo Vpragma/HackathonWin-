@@ -252,3 +252,37 @@ def test_words_of_refusal_are_read_without_the_bank():
     assert not undo.refuses("не надо комиссии", fresh=True)
     assert undo.many("отмени оба") == "both" and undo.many("отмени все черновики") == "all" and undo.many("отмени все-таки платеж") == ""
     assert undo.numbers("отмени 176 и 177", ["176", "177"]) == ["176", "177"]
+
+
+# --- повтор просьбы вместо ответа и чужой вопрос посреди дела (живой круг карты c1; отчёт Б, п. 16) --------------------------------------------
+@pytest.mark.parametrize(("bank", "said", "answer"), [("a", "положи на депозит 1000 рублей", "на 3 месяца"), ("a", "внеси досрочно по кредиту 600 рублей", "сократить срок"), ("a", "заплати налог", "1")])
+def test_repeated_request_is_not_an_answer(banks, bank, said, answer):
+    """Повтор просьбы вместо ответа выбирал вариант сам: кредит, налог, валюта."""
+    g = Guest(banks, bank)
+    had = g.waiting()
+    first = g.send(said)
+    again_asked = g.send(said)
+    assert first["kind"] == again_asked["kind"] == "clarification" and g.waiting() == had
+    assert again_asked["summary"].startswith("Это я запомнил") and first["summary"] in again_asked["summary"]
+    done = g.send(answer)
+    assert len(done["pending_actions"]) == 1, (done["kind"], done["summary"])
+
+
+def test_foreign_question_does_not_lose_the_deed(guest):
+    payee, answer = ("савицкому олегу", "за доставку шкафа") if guest.name == "a" else ("гурко павлу", "за аренду кабинета")
+    asked = guest.send(f"заплати {payee}")
+    assert asked["kind"] == "clarification"
+    aside = guest.send("сколько денег на счёте?")
+    assert aside["kind"] == "answer" and "BYN" in aside["summary"] and "Вернёмся к делу" in aside["summary"], aside["summary"]
+    done = guest.send(f"150 {answer}")
+    assert [str(d.amount) for d in made(guest, done)] == ["150.00"], (done["kind"], done["summary"])
+
+
+def test_thanks_and_a_new_deed_do_not_return_to_the_old_question(guest):
+    payee = "ковалёву" if guest.name == "a" else "гурко павлу"
+    guest.send(f"заплати {payee}")
+    thanks = guest.send("спасибо")
+    assert "Вернёмся" not in thanks["summary"]
+    guest.send(f"заплати {payee}")
+    other_deed = guest.send(f"заплати {payee} 222 за аренду")
+    assert [str(d.amount) for d in made(guest, other_deed)] == ["222.00"] and "Вернёмся" not in other_deed["summary"]

@@ -226,10 +226,14 @@ def test_clarifications_exhausted(tmp_path):
         first = s.chat("Что с платежом в ФСЗН?")
         s.chat(session_id=first["session_id"], option_id="o1")
         third = s.chat(session_id=first["session_id"], option_id="o1")
-        assert "останавливаюсь" in third["summary"] and CALLED in third["summary"]
-        assert [o["payload"] for o in third["options"]] == [{"action": "restart"}]
+        # сотрудника предлагаем кнопкой, а не зовём без спроса (круг живых проверяющих 2, средние, п. 6)
+        assert "останавливаюсь" in third["summary"] and CALLED not in third["summary"]
+        assert [o["payload"]["action"] for o in third["options"]] == ["restart", "operator"]
+        assert queue(Desk(s, "st_operator")) == []
+        called = s.chat("Позвать сотрудника", session_id=first["session_id"], option_id="operator")
+        assert CALLED in called["summary"], called["summary"]
         (item,) = queue(Desk(s, "st_operator"))
-        assert item["reason"] == "failed" and "не справился" in item["summary"]
+        assert item["reason"] == "asked"
 
 
 def test_internal_failure(tmp_path):
@@ -526,3 +530,13 @@ def test_web_conversation_does_not_go_to_telegram(svc, operator):
     telegram(svc, api, sid, MAIN)
     operator.post(f"/handoffs/{queue(operator)[0]['id']}/take")
     assert api.sent == []
+
+
+@pytest.mark.parametrize("said", ["позови сотрудника банка", "Хочу поговорить с живым сотрудником банка, если это возможно."])
+def test_asking_for_a_person_is_not_called_a_scam(svc, operator, said):
+    """Карта покрытия c2, причина 1: к «позови сотрудника банка» приклеивалось «Похоже на обман», а следующий платёж вставал на паузу."""
+    r = svc.chat(said)
+    assert CALLED in r["summary"] and "обман" not in r["summary"].lower(), r["summary"]
+    assert len(queue(operator)) == 1
+    r = svc.chat(PAY)
+    assert r["kind"] == "confirmation_required" and "обман" not in r["summary"].lower(), r["summary"]
