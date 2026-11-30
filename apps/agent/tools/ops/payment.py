@@ -18,7 +18,7 @@ from pydantic import Field
 
 from apps.agent import texts
 from apps.agent.core.corrections import again_purpose
-from apps.agent.core.money_words import Found
+from apps.agent.core.money_words import RUB_WORD, Found
 from apps.agent.core.purposes import from_words as purpose_from_words
 from apps.agent.explain.errors import explain_bank_error
 from apps.agent.policy.injection import scan
@@ -814,7 +814,10 @@ async def _thing_not_money(ctx: OpContext) -> str:
     text = ctx.session.message or ""
     for m in THING_RE.finditer(text.lower()):
         amounts = intent.user_amounts(text)
-        if MONEY_WORD_RE.match(m.group("thing")) or len(set(amounts)) != 1 or amounts[0] != parse_amount(m.group("n").strip()):
+        word = m.group("thing")
+        # «868 рбулей», «576 рблей» — рубли с опечаткой, а не вещи
+        rub = RUB_WORD.fullmatch(word) or re.fullmatch(r"р\w{0,4}л(?:ей|ёв|ев|я|ь|и)", word)
+        if rub or MONEY_WORD_RE.match(word) or len(set(amounts)) != 1 or amounts[0] != parse_amount(m.group("n").strip()):
             continue
         if payees.mentions(m.group("thing"), await ctx.gw.directory()):
             continue
