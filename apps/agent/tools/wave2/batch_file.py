@@ -646,7 +646,9 @@ async def create_batch_from_file(ctx: OpContext, args: BatchFileInput) -> OpResu
         ctx.log.emit("policy_check", "policy", tool="sheet_row", step=ctx.step_id, status="warning",
                      error_code=line.reason.upper(), input={"row": line.row.n},
                      result_brief="строка в пакет не вошла")  # fmt: skip
-    f_exc = ctx.facts.count(wlabel("excluded_count"), len(left), step=ctx.step_id, event=None, source="calc")
+    if left:
+        f_exc = ctx.facts.count(wlabel("excluded_count"), len(left), step=ctx.step_id, event=None, source="calc")
+        result.fact_ids.append(f_exc.id)
     done = _t("checked" if left else "checked_all", count=len(taken), excluded_count=len(left))
     await ctx.end_phase(done, "ok" if taken else "error")
     result.checks += _danger_checks(ctx, lines, command)
@@ -690,7 +692,7 @@ async def create_batch_from_file(ctx: OpContext, args: BatchFileInput) -> OpResu
     result.checks += await rule_checks(ctx, largest.cp, largest.amount, after)  # свои правила человека (операция 32)
     await ctx.end_phase(enough.text)
     f_cnt = ctx.facts.count(wlabel("batch_count"), len(items), step=ctx.step_id, event=ctx.gw.last_event_id)
-    result.fact_ids += [f_av.id, f_cnt.id, f_exc.id]
+    result.fact_ids += [f_av.id, f_cnt.id]
     if left:
         result.summary_lines.append(_t("excluded", excluded_count=len(left)))
     remaining_line(ctx, result, after, doc=doc)
