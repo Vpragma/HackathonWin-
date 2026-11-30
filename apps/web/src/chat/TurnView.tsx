@@ -149,7 +149,15 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
           ) : null}
           {turn.phase === "failed" ? (
             <div className="notice notice--danger" role="alert">
-              <p>{turn.failure?.kind === "service" ? t("chat.errors.timeout") : t("chat.errors.send_failed")}</p>
+              <p>
+                {turn.failure?.kind === "refused" ? (
+                  <BankText value={turn.failure.text ?? ""} />
+                ) : turn.failure?.kind === "service" ? (
+                  t("chat.errors.timeout")
+                ) : (
+                  t("chat.errors.send_failed")
+                )}
+              </p>
               {turn.failure?.kind === "send" ? (
                 <button type="button" className="button button--secondary" disabled={busy} onClick={() => onRetry(turn)}>
                   {t("actions.retry")}
