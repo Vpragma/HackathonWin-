@@ -987,7 +987,8 @@ class Orchestrator:
 
     def _restore_file(self, run: Run, pending: PendingClarification) -> None:
         """Вопрос задала операция по приложенному файлу: файл той реплики снова при деле, и продолжает её код."""
-        found = self.store.attachments.get(pending.attachment_id or "", owner=run.ident.client_id)
+        known = pending.attachment_id or str((pending.call_args or {}).get("attachment_id") or "")
+        found = self.store.attachments.get(known, owner=run.ident.client_id)
         if found is None or found.session_id != run.session.id or run.view.attachment is not None:
             return
         run.view.attachment = found
