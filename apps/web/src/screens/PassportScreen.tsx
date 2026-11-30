@@ -4,6 +4,7 @@ import { ApiError } from "../api/errors";
 import type { PaymentPassport } from "../contracts/agent_response";
 import type { DocStatus, Document } from "../contracts/bank";
 import { BankText } from "../components/BankText";
+import { docTitle } from "../components/docTitle";
 import { StatusBadge } from "../components/StatusBadge";
 import { formatDate, formatTime } from "../format/date";
 import { formatIban } from "../format/iban";
@@ -11,6 +12,7 @@ import { formatMoney } from "../format/money";
 import { useSession } from "../session/SessionProvider";
 import { hasAgentText, hasText, t, tAgent } from "../texts";
 import { ChecksList } from "../chat/Answer";
+import { docValues } from "../sign/words";
 
 const when = (iso?: string | null) => (iso ? t("sign.path_time", { date: formatDate(iso), time: formatTime(iso) }) : "—");
 
@@ -72,6 +74,7 @@ export function PassportScreen() {
   const p = state.status === "ready" ? state.value : null;
   const manual = p?.created_via === "web";
   const status = (p?.status ?? "DRAFT") as DocStatus;
+  const words = docValues(doc ?? {});
   const named = p ? labelResolver(p, doc) : (text: string | null | undefined) => text ?? "";
 
   return (
@@ -95,15 +98,15 @@ export function PassportScreen() {
         {p ? (
           <>
             <header className="passport__head">
-              <h1 className="passport__title">{t("passport.title", { doc_number: p.document_number })}</h1>
+              <h1 className="passport__title">{t("passport.title", { ...words, doc_number: p.document_number })}</h1>
               <StatusBadge status={status} />
             </header>
             <p className="passport__meta">
               {t("passport.generated_at", { date: formatDate(p.generated_at), time: formatTime(p.generated_at) })} {t("passport.model_note")}
             </p>
             {doc ? (
-              <section className="card passport__payment" aria-label={t("passport.payment_title")}>
-                <h2 className="card__title">{t("passport.payment_title")}</h2>
+              <section className="card passport__payment" aria-label={words.doc_cap}>
+                <h2 className="card__title">{docTitle(doc)}</h2>
                 <dl className="passport__grid">
                   {doc.payee?.name ? (
                     <div>
@@ -141,7 +144,7 @@ export function PassportScreen() {
                     </div>
                   ) : null}
                 </dl>
-                <p className="passport__sub">{t("passport.names_note")}</p>
+                <p className="passport__sub">{t("passport.names_note", words)}</p>
               </section>
             ) : null}
             <dl className="passport__rows card">

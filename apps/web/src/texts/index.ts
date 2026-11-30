@@ -112,6 +112,12 @@ export function tAgentList(key: string): string[] {
   return Array.isArray(value) ? value.map(String) : [];
 }
 
+/** Ключи раздела texts/agent.ru.json (служебные, с подчёркиванием, не в счёт). */
+export function agentKeys(key: string): string[] {
+  const value = lookup(key, agent);
+  return value !== null && typeof value === "object" ? Object.keys(value).filter((k) => !k.startsWith("_")) : [];
+}
+
 /** Список строк по ключу, например примеры фраз для чата. */
 export function tList(key: TextListKey): string[] {
   const value = lookup(key);

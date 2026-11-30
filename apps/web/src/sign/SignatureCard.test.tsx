@@ -9,6 +9,9 @@ import { TurnView } from "../chat/TurnView";
 import type { ChatTurn } from "../chat/useChat";
 import { t } from "../texts";
 import { SignatureCard } from "./SignatureCard";
+import { docValues } from "./words";
+
+const PAYMENT = docValues({ type: "payment_order" });
 
 async function loggedIn(): Promise<Api> {
   const api = createApi("mock");
@@ -103,7 +106,7 @@ describe("карточка подписи", () => {
 
     await user.type(input, "000000");
     await user.click(screen.getByRole("button", { name: t("actions.sign_payment") }));
-    expect(await screen.findByText(t("sign.errors.wrong_code", { attempts: "2" }))).toBeInTheDocument();
+    expect(await screen.findByText(t("sign.errors.wrong_code", { ...PAYMENT, attempts: "2" }))).toBeInTheDocument();
   });
 
   it("попытки закончились — одна главная кнопка «Получить новый код», поля больше нет; новый код возвращает ввод", async () => {
@@ -121,12 +124,12 @@ describe("карточка подписи", () => {
       await user.click(screen.getByRole("button", { name: t("actions.sign_payment") }));
       await waitFor(() => expect(screen.queryByText(t("sign.card.signing"))).not.toBeInTheDocument());
     }
-    expect(await screen.findByText(t("sign.card.attempts_exceeded"))).toBeInTheDocument();
+    expect(await screen.findByText(t("sign.card.attempts_exceeded", PAYMENT))).toBeInTheDocument();
     expect(screen.queryByLabelText(t("sign.code_step.label"))).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: t("sign.code_step.resend") })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: t("sign.card.new_code") }));
     expect(await screen.findByLabelText(t("sign.code_step.label"))).toHaveValue("");
-    expect(screen.queryByText(t("sign.card.attempts_exceeded"))).not.toBeInTheDocument();
+    expect(screen.queryByText(t("sign.card.attempts_exceeded", PAYMENT))).not.toBeInTheDocument();
     expect(asked).toHaveBeenCalledTimes(2);
   });
 

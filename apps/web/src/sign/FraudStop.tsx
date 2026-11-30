@@ -13,6 +13,7 @@ export function FraudStop({
   fraud,
   hold,
   payment,
+  words,
   payee,
   amount,
   onCancel,
@@ -22,6 +23,8 @@ export function FraudStop({
   fraud: FraudAssessment;
   hold: FraudHold | null | undefined;
   payment: boolean;
+  /** Слова вида документа: «Отменить заявку», а не «Отменить платёж». */
+  words: Record<string, string>;
   /** Кому и сколько — крупно, сразу под заголовком (круг 2: это было серой сноской внизу). */
   payee?: string | null;
   amount?: string | null;
@@ -80,7 +83,7 @@ export function FraudStop({
       {!acknowledged && !asking ? (
         <div className="fraud-stop__actions">
           <button type="button" className="button button--primary button--danger" onClick={onCancel}>
-            {t(payment ? "actions.cancel_payment" : "actions.cancel_document")}
+            {t("actions.cancel_doc", words)}
           </button>
           <button type="button" className="button button--secondary fraud-stop__continue" onClick={() => setAsking(true)}>
             {t("sign.fraud.continue")}
@@ -99,7 +102,7 @@ export function FraudStop({
               {t("sign.fraud.answer_nobody")}
             </button>
             <button type="button" className="button button--primary button--danger" onClick={onCancel}>
-              {t(payment ? "actions.cancel_payment" : "actions.cancel_document")}
+              {t("actions.cancel_doc", words)}
             </button>
           </div>
         </div>
