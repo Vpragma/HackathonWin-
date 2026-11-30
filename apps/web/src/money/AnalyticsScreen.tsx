@@ -14,6 +14,7 @@ import { shareText as share, SpendingDonut } from "./Donut";
 import { lastMonths, monthBounds } from "./num";
 import { Loaded, monthLabel, Operations, Panel, seasonLabel, Segmented } from "./parts";
 import { readPreset, type Preset } from "./preset";
+import "./fixed-note.css";
 import { useLoad } from "./useLoad";
 
 type View = "chart" | "table";

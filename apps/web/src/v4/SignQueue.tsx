@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { orderName } from "../bankb/docs";
 import { BankText } from "../components/BankText";
-import { Icon } from "../components/Icon";
 import { awaitingHuman } from "../components/BankRail";
 import { docTitle } from "../components/docTitle";
 import { Money } from "../components/Money";
@@ -13,8 +12,7 @@ import { OWN_MOVES } from "../sign/DocDetails";
 import { SignatureCard } from "../sign/SignatureCard";
 import { t } from "../texts";
 import { Art } from "./Art";
-import { Duo, duoOf } from "./Duo";
-import { kindIcon, payeeShort } from "./PaymentsScreen";
+import { payeeShort } from "./PaymentsScreen";
 
 /**
  * «Подпись» — вкладка на телефоне и пункт колонки на компьютере (docs/17, «Продукт», п. 5): всё, что ждёт человека.
@@ -44,25 +42,21 @@ export function SignQueue() {
   };
   const row = (d: Document) => (
     <li key={d.id}>
-      <button type="button" className="row4" aria-current={d.id === current?.id ? "true" : undefined} onClick={() => open(d.id)}>
-        <span className="row4__icon" data-hold={d.fraud_hold ? "true" : undefined}>
-          <Duo name={duoOf(d.fraud_hold ? "alert" : kindIcon(d))} size={22} />
-        </span>
-        <span className="row4__text">
-          <span className="row4__title">
+      <button type="button" className="row4 p7-row p7-scope" aria-current={d.id === current?.id ? "true" : undefined} onClick={() => open(d.id)}>
+        <span className="p7-row__t">
+          <span className="p7-row__n">
             <BankText value={d.payee?.name && !OWN_MOVES.has(d.type ?? "") ? payeeShort(d.payee.name) : orderName(d)} />
           </span>
-          <span className="row4__sub num">
-            {d.fraud_hold ? <span className="hold-mark">{t("v4.on_hold")}</span> : `${formatDate(d.created_at)} · `}
-            {`№\u00a0${d.number}`}
+          <span className="p7-row__s num">
+            {d.fraud_hold ? <span className="hold-mark">{t("v4.on_hold")}</span> : formatDate(d.created_at)}
+            {` · № ${d.number}`}
           </span>
         </span>
         {d.amount ? (
-          <span className="row4__amount">
+          <span className="p7-row__a">
             <Money amount={d.total_debit ?? d.amount} currency={d.currency ?? undefined} />
           </span>
         ) : null}
-        <Icon name="chevron-right" size={18} className="row4__go" />
       </button>
     </li>
   );
@@ -99,7 +93,7 @@ export function SignQueue() {
   ) : null;
 
   return (
-    <div className="page4" ref={page}>
+    <div className="page4 signq" ref={page}>
       <header className="page4__head">
         <h1 className="page4__title">{t("v4.tabs.sign_long")}</h1>
         {rows.length ? <span className="count-badge num">{rows.length}</span> : null}

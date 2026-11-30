@@ -1,3 +1,5 @@
+/* Слой legacy2: сильнее прошлых кругов (legacy), слабее вида v7 (вне слоёв). */
+@layer legacy2 {
 /* «Распечатать» и «ISO 20022» — одной строкой; в чате их нет, как и раньше ISO. */
 .sign-card__papers {
   display: flex;
@@ -142,4 +144,5 @@ td.batch__sum {
 .batch__left .batch__sum {
   color: var(--color-text-muted);
   font-weight: var(--weight-regular);
+}
 }
