@@ -430,6 +430,8 @@
     --d7-gap: 64px;
     --d7-l: 24px;
     --d7-r: 48px;
+    --d7-top: 36px;
+    --d7-bottom: 40px;
   }
   .app4 .home2.b7 {
     display: grid;
@@ -437,7 +439,7 @@
     column-gap: var(--d7-gap);
     justify-content: center;
     align-items: start;
-    padding: 36px var(--d7-r) 32px var(--d7-l);
+    padding: var(--d7-top) var(--d7-r) 32px var(--d7-l);
   }
   .b7__left,
   .b7__right {
@@ -449,9 +451,9 @@
   .home2.b7 .home2__tiles { display: flex; flex-direction: column; gap: 16px; }
   .b7__right {
     position: sticky;
-    top: 36px;
+    top: var(--d7-top);
     box-sizing: border-box;
-    max-height: calc(100dvh - 150px);
+    max-height: calc(100dvh - var(--d7-top) - var(--d7-bottom) - 74px); /* 74 — поле и просвет над ним */
     margin: 0 -40px 0 -50px;
     padding: 0 40px 4px 50px;
     overflow-y: auto;
@@ -490,7 +492,7 @@
     bottom: 0;
     box-sizing: border-box;
     width: var(--d7-b);
-    padding: 12px 0 40px;
+    padding: 12px 0 var(--d7-bottom);
     background: var(--p7-desk);
   }
   .app4:has(.b7, .statement, .an6, .products, .pay4, .caps7, .doc7) .askbar .composer { width: 100%; max-width: none; margin: 0; }
@@ -511,7 +513,12 @@
     --d7-b0: 400px;
     --d7-b: 600px;
     --d7-gap: 84px;
+    --d7-top: 48px;
+    --d7-bottom: 52px;
   }
+}
+@media (min-width: 1024px) and (max-height: 820px) {
+  .app4 { --d7-top: 22px; --d7-bottom: 24px; }
 }
 
 /* ======================= Страницы банка: операции, аналитика, продукты, документы, «Что умеет» ======================= */
@@ -801,14 +808,14 @@
     gap: 16px var(--d7-gap);
     justify-content: center;
     align-items: start;
-    padding: 36px var(--d7-r) 40px var(--d7-l);
+    padding: var(--d7-top) var(--d7-r) 40px var(--d7-l);
   }
   .app4 :is(.statement, .an6, .products, .caps7, .doc7) > .page__main > *,
   .app4 .page4.pay4 > * { grid-column: 1; min-width: 0; }
   .app4 :is(.statement, .an6, .products, .caps7, .pay4) :is(.page__head, .page4__head) { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 0; }
   .app4 :is(.statement, .an6, .products, .caps7, .pay4) .says {
     position: sticky;
-    top: 36px;
+    top: var(--d7-top);
     grid-column: 2;
     grid-row: 1 / span 3;
     padding: 34px 0 0 !important;
