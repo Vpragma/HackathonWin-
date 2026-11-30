@@ -400,6 +400,7 @@ class Run:
     summary_blocks: list[list[str]] = field(default_factory=list)
     summary_block_ops: list[str] = field(default_factory=list)  # чья операция дала каждый блок итога
     read_lines: dict[str, list[str]] = field(default_factory=dict)  # строки чтений хода: вопрос рядом с документом (second.py)
+    rest_deed: str = ""  # второе дело той же реплики: его очередь — после отмены
     suspended: PendingClarification | None = None  # вопрос, посреди которого человек спросил о другом
     old_doc: Document | None = None  # прежний документ, который поправка заменяет новым
     replaced: Document | None = None  # прежний документ, который заменяет новый (apps/agent/core/again.py)
@@ -804,6 +805,8 @@ class Orchestrator:
                     return
             elif run.allowed_drafts <= {"create_payment_draft"} and undo.numbered(run.message) and await self._known_number(run):
                 run.allowed_drafts = {"cancel_document"}  # «убери 157, 158»: номера документов, слова «платёж» нет
+            elif "cancel_document" not in run.allowed_drafts and undo.numbered(undo.deeds(run.message)[0]) and await self._known_number(run):
+                run.allowed_drafts = run.allowed_drafts | {"cancel_document"}  # «убери 158 и покажи остаток»
             elif "cancel_document" in run.allowed_drafts and undo.only_cancel(run.message):
                 run.allowed_drafts = {"cancel_document"}  # «отмени 158 и депозит»: депозит — то, что отменяют
             if run.allowed_drafts and intent.taken_back_request(run.message):
@@ -815,6 +818,14 @@ class Orchestrator:
                 run.keep_template = True
                 return
             cancel = intent.plain_cancel(run.message) if run.allowed_drafts == {"cancel_document"} else None
+            if cancel is None and "cancel_document" in run.allowed_drafts and self._correction(run) is None:
+                mine, other = undo.deeds(run.raw_message or run.message)
+                if other and not expected.holds_cancel(intent.spoken(mine)):
+                    # «отмени 158 и заплати Ковалёву 300»: сначала отмена, потом второе дело — тем же ходом, молча не теряем
+                    self._log_user_message(run)
+                    run.rest_deed = other
+                    run.message = run.raw_message = run.view.message = mine
+                    run.allowed_drafts, run.code_only, cancel = {"cancel_document"}, True, {}
             if cancel is None and "cancel_document" in run.allowed_drafts and self._correction(run) is None:
                 cancel = await expected.sure_cancel(run)  # по получателю и сумме: «неподписанный на 150 Савицкому не нужен»
             if cancel is None and run.allowed_drafts == {"cancel_document"} and undo.asks(run.message) and self._correction(run) is None:
@@ -932,6 +943,44 @@ class Orchestrator:
             return
         await self._loop(run)
         await second.finish(self, run)  # «…и подскажите, сколько сейчас денег на счёте»: второй вопрос той же реплики
+        await self._rest_of_request(run)
+
+    async def _rest_of_request(self, run: Run) -> None:
+        """Отмена сделана — второе дело той же реплики идёт обычным путём, как отдельная просьба; ответ один на оба."""
+        rest = run.rest_deed
+        if not rest or run.clarification is not None or run.refusal is not None:
+            return  # вопрос, какой отменить: второе дело ждёт вместе с ним (PendingClarification.rest)
+        first, steps = list(run.summary_lines), len(run.steps)
+        if run.error is not None:
+            first, run.error, run.summary_key = [run.error.what], None, "answer"  # отменить нельзя — об этом сказано, второе дело не теряем
+        run.rest_deed = ""
+        run.session.pending = None
+        run.request = run.request.model_copy(update={"option_id": None})
+        run.message = run.raw_message = run.view.message = rest
+        run.view.human_messages[-1:] = [rest]
+        run.view.resolved, run.view.refused, run.view.offered = {}, None, []
+        run.resume_call, run.code_calls, run.code_only, run.expected = None, [], False, None
+        run.allowed_drafts, run.qa, run.rounds, run.money_words = set(), [], 0, []
+        run.root_message, run.prev_question, run.repeat_question = "", "", False
+        run.summary_lines, run.summary_blocks, run.summary_block_ops, run.keep_template = [], [], [], False
+        run.log.emit("clarification", "user", input={"second": rest}, result_brief="второе дело той же реплики")
+        await self._run_inner(run)
+        if run.clarification is not None:
+            run.clarification.question = " ".join([*first[:1], run.clarification.question])
+        elif run.refusal is not None:
+            run.refusal = run.refusal.model_copy(update={"text": " ".join([*first[:1], run.refusal.text])})
+        elif run.error is not None:
+            run.error.what = " ".join([*first[:1], run.error.what])
+        else:
+            if len(run.steps) == steps and not run.drafts and not run.summary_lines:
+                for number in re.findall(r"\d[\d\s.,]*\d|\d", rest):
+                    run.facts.text(texts.t("plain.number_label"), number.strip(), step=None, event=None, source="user")
+                run.model_text = None
+                sign = re.search(r"(?<![а-я])(?:подпиш|подпис|падпиш)", intent.spoken(rest))
+                key = "rest_sign" if sign else "rest_lost"
+                run.summary_lines = [texts.t(f"clarify.cancel.{key}", words=rest if len(rest) <= 80 else rest[:77] + "…")]
+            run.summary_lines = [*first, *run.summary_lines]
+            run.summary_key, run.keep_template = run.summary_key or "answer", True
 
     def _switched_off(self, run: Run) -> bool:
         off = self.controls.stop_level >= 2 or self.controls.client_off(run.ident.client_id)
@@ -1175,6 +1224,7 @@ class Orchestrator:
         resolved = {**pending.resolved, **{k: v for k, v in payload.items() if k != "answer"}}
         run.view.resolved = resolved
         pending.resolved = resolved
+        run.rest_deed = pending.rest
         run.allowed_drafts = set(pending.allowed_drafts)
         run.rounds = pending.rounds
         run.prev_question = pending.question
@@ -1751,6 +1801,10 @@ class Orchestrator:
             run.session.pending = None
             run.log.emit("clarification", "user", status="warning", result_brief="человек передумал отменять")
             run.summary_lines, run.summary_key, run.keep_template = [texts.t("clarify.cancel.kept")], "answer", True
+            if pending.rest:
+                for number in re.findall(r"\d[\d\s.,]*\d|\d", pending.rest):
+                    run.facts.text(texts.t("plain.number_label"), number.strip(), step=None, event=None, source="user")
+                run.summary_lines.append(texts.t("clarify.cancel.rest_waits", words=pending.rest[:80]))
             return False
         if every and "?" not in text and (undo.YES_RE.match(low) or undo.many(low) in ("all", "both", str(len(every)))):
             self._apply_answer(run, pending, {"document_ids": list(every)}, text)  # «да», «все три» на «Отменить все три?»
@@ -3812,6 +3866,7 @@ class Orchestrator:
                 rounds=rounds,
                 root=run.root_message or run.message,
                 qa=list(run.qa),
+                rest=run.rest_deed,
                 call_args=(
                     dict(run.clarify_call.arguments)
                     if run.clarify_call is not None and run.clarify_call.name == run.clarification.operation

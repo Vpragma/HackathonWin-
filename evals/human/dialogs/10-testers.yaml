@@ -164,3 +164,13 @@ items:
       - {say: "а какой курс доллара?", op: get_fx_rates, kind: answer, has: ["Вернёмся к делу"], no_doc: true}
       - {say: "за доставку шкафа", op: create_payment_draft, kind: card, doc: {amount: "150.00"}}
     stub: true
+  - id: D-196
+    title: "Отмена и платёж одной репликой — оба дела, ответ один"
+    turns:
+      - {say: "отмени 166 и заплати ковалёву 300 за аренду", op: [cancel_document, create_payment_draft], kind: card, has: ["166", "Ковалёв"], doc: {counterparty_id: "@kovalev", amount: "300.00"}}
+    stub: true
+  - id: D-197
+    title: "Отмена и вопрос одной репликой"
+    turns:
+      - {say: "убери 166 и покажи остаток", op: [cancel_document, get_balances], kind: answer, has: ["166", "доступно"], no_doc: true}
+    stub: true

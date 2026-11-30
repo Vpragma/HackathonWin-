@@ -40,7 +40,9 @@ OTHER_RE = re.compile(
     r"(?<![а-я])(?<!не )(?:покаж\w*|пакаж\w*|скажи\w*|подскаж\w*|пришли\w*|дай(?:те)?|выгруз\w*|скача\w*|(?:за|о)?плат(?:и|ите)|(?:за|а)плаци\w*|перевед(?:и|ите)|перавядз\w*|перечисл(?:и|ите)|отправ(?:ь|ьте)|"
     r"скинь\w*|кинь\w*|закинь\w*|подготов(?:ь|ьте)|сдела(?:й|йте)|зраби\w*|созда(?:й|йте)|оформ(?:и|ите|ляй\w*)|откро(?:й|йте)|полож(?:и|ите)|купи(?:те)?|прода(?:й|йте)|обменя(?:й|йте)|поменя(?:й|йте)|"
     r"измени(?:те)?|исправ(?:ь|ьте)|закаж(?:и|ите)|выпуст\w*|выстав(?:ь|ьте)|выпиш(?:и|ите)|напомни(?:те)?|постав(?:ь|ьте)|включи(?:те)?|подключ(?:и|ите)|заблокир\w*|разблокир\w*|найди(?:те)?|провер(?:ь|ьте)|"
-    r"сверь(?:те)?|подпиш(?:и|ите)|посчита\w*|запланир\w*|повтори(?:те)?|сколько|кольки|какой|какая|какие|когда)(?![а-я])"
+    r"сверь(?:те)?|подпиш(?:и|ите)|посчита\w*|запланир\w*|повтори(?:те)?|сколько|кольки|какой|какая|какие|когда|"
+    r"заплатить|оплатить|перевести|перечислить|отправить|показать|подготовить|оформить|положить|купить|продать|обменять|выставить|заказать|напомнить|узнать|"
+    r"аплацици|аплациць|заплациць|перавесци|паказаць|падрыхтаваць|прадаць|купиць)(?![а-я])"
 )
 _ALL_NOUN = (
     r"(?:(?:мои|мои\s+же|эти|остальные|прочие|неподписанн\w*|незаверш\w*|готов\w*|нов\w*|подготовленн\w*|созданн\w*|сегодняшн\w*|последн\w*|перечисленн\w*|названн\w*|оставш\w*|имеющ\w*)\s+)*"
@@ -72,6 +74,29 @@ def only_cancel(text: str) -> bool:
     return asks(text) and "?" not in text and not any(s == "other" and not KEEP_RE.search(p) for p, s in _pieces(text))
 
 
+def deeds(text: str) -> tuple[str, str]:
+    """«отмени 158 и заплати Ковалёву 300» → («отмени 158», «заплати Ковалёву 300») — словами человека. Второго дела нет — пусто."""
+    low = spoken(text)
+    pieces = _pieces(text)
+    state = next((s for _, s in pieces if s), "cancel")
+    mine: list[str] = []
+    other: list[str] = []
+    at = 0
+    for piece, kind in pieces:
+        start = low.find(piece, at)
+        if start < 0:
+            return text, ""
+        at = start + len(piece)
+        state = kind or state
+        if KEEP_RE.search(piece):
+            continue
+        (mine if state == "cancel" else other).append(text[start:at])
+    said = " ".join(x.strip() for x in other if x.strip())
+    said = re.sub(r"^(?:(?:и|а|да|ну|но|ещ[её]|потом|затем|заодно|также|ды|потым)[\s,]+)+", "", said.strip(" ,.;:!—–-"), flags=re.IGNORECASE).strip()
+    words = re.findall(r"[а-яёa-z0-9]+", said.lower())
+    return (" ".join(x.strip() for x in mine), said) if len(words) >= 2 and asks(text) else (text, "")
+
+
 def _pieces(text: str) -> list[tuple[str, str]]:
     """Куски реплики: (слова, чей он: "cancel", "other" или "" — без глагола)."""
     out: list[tuple[str, str]] = []
@@ -97,12 +122,18 @@ def _by_verbs(piece: str) -> list[tuple[str, str]]:
     marks.sort()
     out: list[tuple[str, str]] = []
     start = 0
+    # «отмени 158, 157 и покажи выписку»: номера перед союзом — ещё об отмене
+    head = re.match(r"\s*(?:(?:№|номер|no)?\s*\d+[\s,]*)+(?=(?:и|да|потом|затем|заодно)(?![а-я]))", piece)
+    if marks and marks[0][1] == "other" and head is not None and head.end() < marks[0][0]:
+        out, start = [(piece[: head.end()], "")], head.end()
     for n, (_at, kind) in enumerate(marks):
         end = len(piece)
         if n + 1 < len(marks):
             if marks[n + 1][1] == kind:
                 continue
-            end = marks[n + 1][0]
+            # «отмени 158 и ковалёву заплати 300»: второе дело начинается с союза, а не с глагола
+            joints = list(re.finditer(r"(?<![а-я])(?:и|да|ды|потом|затем|еще|заодно)(?![а-я])", piece[marks[n][0] : marks[n + 1][0]]))
+            end = marks[n][0] + joints[-1].start() if joints else marks[n + 1][0]
         out.append((piece[start:end], kind))
         start = end
     return out or [(piece, "")]

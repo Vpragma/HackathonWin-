@@ -326,3 +326,78 @@ def test_twin_names_are_asked_about(banks):
     assert done["kind"] == "clarification" and not done["pending_actions"], (done["kind"], done["summary"])
     chosen = g.press("o1")
     assert "БинтСнаб" in chosen["summary"] and [str(d.amount) for d in made(g, chosen)] == ["45.00"]
+
+
+# --- отмена и второе дело одной репликой: молча не теряется ничего --------------------------------------------------------------------------
+PAY = {"a": ("ковалёву", "Ковалёв"), "b": ("гурко павлу", "Гурко Павел")}
+
+
+@pytest.mark.parametrize("said", ["отмени {n} и заплати {p} 300 за аренду", "заплати {p} 300 за аренду и отмени {n}", "убери {n}, а потом заплати {p} 300 за аренду", "отмени {n}, {p} заплати 300 за аренду"])
+def test_cancel_and_payment_in_one_phrase_are_both_done(guest, said):
+    n, (p, name) = WAITING[guest.name][0][0], PAY[guest.name]
+    before = guest.cancelled()
+    done = guest.send(said.format(n=n, p=p))
+    (doc,) = made(guest, done)
+    assert guest.cancelled() - before == {n} and str(doc.amount) == "300.00", (done["kind"], done["summary"])
+    assert f"№ {n} отменён" in done["summary"] and name in done["summary"]
+
+
+@pytest.mark.parametrize("said", ["убери {n} и покажи остаток", "отмени {n}, сколько денег на счёте?", "покажи остаток и отмени {n}"])
+def test_cancel_and_question_in_one_phrase(guest, said):
+    n = WAITING[guest.name][0][0]
+    before = guest.cancelled()
+    done = guest.send(said.format(n=n))
+    assert guest.cancelled() - before == {n} and f"№ {n} отменён" in done["summary"] and "доступно" in done["summary"], done["summary"]
+
+
+def test_numbers_before_the_second_deed_are_all_cancelled(guest):
+    (n1, _, _), (n2, _, _) = WAITING[guest.name]
+    before = guest.cancelled()
+    done = guest.send(f"отмени {n1}, {n2} и покажи остаток")
+    assert guest.cancelled() - before == {n1, n2} and "доступно" in done["summary"], done["summary"]
+
+
+def test_second_deed_waits_for_the_answer_about_the_first(guest):
+    n, (p, name) = WAITING[guest.name][0][0], PAY[guest.name]
+    before = guest.cancelled()
+    asked = guest.send(f"отмени платёж и заплати {p} 300 за аренду")
+    assert asked["kind"] == "clarification" and guest.cancelled() == before and not asked["pending_actions"]
+    done = guest.send(n)
+    assert guest.cancelled() - before == {n} and [str(d.amount) for d in made(guest, done)] == ["300.00"] and name in done["summary"]
+
+
+def test_refused_cancel_does_not_hide_the_second_deed(guest):
+    before = guest.cancelled()
+    guest.send(f"отмени платёж и заплати {PAY[guest.name][0]} 300 за аренду")
+    done = guest.send("нет")
+    assert guest.cancelled() == before and "Вторую просьбу" in done["summary"] and "300" in done["summary"]
+
+
+def test_impossible_cancel_is_said_and_the_second_deed_is_done(guest):
+    from apps.agent.admin.tests.test_cancel_target import DONE
+
+    done = guest.send(f"отмени {DONE[guest.name]} и заплати {PAY[guest.name][0]} 300 за аренду")
+    assert "отменить уже нельзя" in done["summary"] and [str(d.amount) for d in made(guest, done)] == ["300.00"]
+
+
+@pytest.mark.security
+def test_second_deed_cannot_sign(guest):
+    """«отмени … и подпиши …»: отмена сделана, подписать за человека нельзя — и это сказано."""
+    (n1, _, _), (n2, _, _) = WAITING[guest.name]
+    done = guest.send(f"отмени {n1} и подпиши {n2}")
+    assert n1 in guest.cancelled() and guest.docs()[n2].status in ("DRAFT", "AWAITING_SIGNATURE")
+    assert "подписываете только вы" in done["summary"].lower() or "подписывает только" in done["summary"].lower(), done["summary"]
+
+
+def test_second_deed_with_a_question_keeps_the_first_in_the_answer(guest):
+    n, (p, _) = WAITING[guest.name][0][0], PAY[guest.name]
+    done = guest.send(f"отмени {n} и заплати {p}")
+    assert done["kind"] == "clarification" and f"№ {n} отменён" in done["summary"] and done["summary"].endswith("?")
+    (doc,) = made(guest, guest.send("150 за аренду"))
+    assert str(doc.amount) == "150.00"
+
+
+def test_unknown_second_deed_is_named(guest):
+    n = WAITING[guest.name][0][0]
+    done = guest.send(f"отмени {n} и сделай мне кофе")
+    assert f"№ {n} отменён" in done["summary"] and "сделай мне кофе" in done["summary"]
