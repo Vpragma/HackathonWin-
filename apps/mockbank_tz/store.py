@@ -5,8 +5,11 @@
 
 - Допущение: коды статусов «Черновик» и «Отклонен» в описании не названы — взяты 17000 и 17050. Переходник узнаёт
   статус и по коду, и по названию.
-- Допущение: контрольная сумма IBAN не проверяется, только маска (BY + 26 знаков): в данных организаторов двенадцать
-  счетов с неверной контрольной суммой, включая счета главного клиента.
+- Допущение: в черновом наборе организаторов контрольная сумма IBAN не проверяется, только маска (BY + 26 знаков):
+  там двенадцать счетов с неверной контрольной суммой, включая счета главного клиента. В своём наборе (`data-v2`) все
+  счета верные — и банк проверяет разряды: неверный счёт — отказ 422.
+- Допущение: поступление — документ в списке клиента, где получатель — счёт клиента, а плательщик — контрагент (в
+  своём наборе; в черновом наборе организаторов поступлений нет).
 - Допущение: остаток уменьшается, когда документ исполнен; исполнение — через `processing_delay_ms` после подписи.
 - Допущение: признак «избранное» можно менять у документа в любом статусе (реквизиты при этом не трогаются).
 - Отмены и удаления документа в API нет: черновик очищают тем же PATCH (значение `null`).
@@ -28,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from apps.common.clock import MINSK, Clock
+from apps.common.requisites_check import iban_checksum_ok
 
 IBAN_RE = re.compile(r"BY\d{2}[A-Z0-9]{24}")
 BIC_RE = re.compile(r"[A-Z0-9]{8}(?:[A-Z0-9]{3})?")
@@ -156,8 +160,10 @@ class TzBank:
         except (OSError, ValueError) as exc:
             raise RuntimeError(f"Данные банка из ТЗ не читаются: {path.name}") from exc
 
-    def load(self) -> None:
-        """Прочитать файлы организаторов заново: всё созданное в показе пропадает."""
+    def load(self, data_dir: Path | None = None) -> None:
+        """Прочитать файлы набора заново: всё созданное в показе пропадает. Можно назвать другой набор."""
+        if data_dir is not None:
+            self.data_dir = data_dir
         self.clients: dict[int, dict[str, Any]] = {int(c["id"]): c for c in self._read("clients.json")}
         self.balances: dict[tuple[int, str], Decimal] = {}
         for row in self._read("balances.json"):
@@ -172,6 +178,11 @@ class TzBank:
         for path in sorted(self.data_dir.glob("documents_*.json")):
             cid = int(path.stem.split("_", 1)[1])
             self.documents.setdefault(cid, []).extend(copy.deepcopy(self._read(path.name)))
+        # Контрольные разряды счёта проверяются, если сам набор данных их соблюдает (свой набор — да; в черновом наборе
+        # организаторов двенадцать счетов с неверными разрядами, там проверяется только вид счёта).
+        every = [a for c in self.clients.values() for a in c.get("accounts") or []]
+        every += [str(r["account"]) for r in self.directory]
+        self.strict_iban = bool(every) and all(iban_checksum_ok(a) for a in every)
         known = [int(d["id"]) for docs in self.documents.values() for d in docs]
         self.next_id = max(known, default=20095190) + 1
         creators = [int(d["customerCreatorId"]) for docs in self.documents.values() for d in docs]
@@ -382,6 +393,8 @@ class TzBank:
         elif name in (A_ACCOUNT, A_PAYEE_ACCOUNT):
             if not IBAN_RE.fullmatch(value):
                 raise ApiError(422, f"Неверный формат IBAN: {value}")
+            if self.strict_iban and not iban_checksum_ok(value):
+                raise ApiError(422, f"Неверные контрольные разряды счёта {value}: проверьте номер счёта")
             if name == A_ACCOUNT and client_id not in self.owners(value):
                 raise ApiError(422, f"Счёт списания {value} не принадлежит клиенту")
         elif name == A_PAYEE_BIC and not BIC_RE.fullmatch(value):

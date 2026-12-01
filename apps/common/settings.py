@@ -123,7 +123,9 @@ class Settings(BaseSettings):
     # Данные банка из ТЗ нельзя отправлять во внешнюю модель и внешние сервисы без разрешения организаторов
     # (ТЗ, раздел 5). Включает только человек после слова «разрешили»; по умолчанию и в коде — выключено.
     # Файлы организаторов. Нет файлов (сервер сайта) — банка из ТЗ в этом запуске нет. HW_BANK_TZ=0 выключает явно.
-    tz_data_dir_raw: str = Field(default="work/tz/data", validation_alias="HW_TZ_DATA_DIR")
+    # Набор данных: `work/tz/data` — файлы организаторов как есть; `work/tz/data-v2` — свой набор по их мотивам
+    # (scripts/tz_make_data.py; разрешено 01.12). Не задано — свой набор, если он есть; в тестах — файлы организаторов.
+    tz_data_dir_raw: str = Field(default="", validation_alias="HW_TZ_DATA_DIR")
     bank_tz: bool | None = Field(default=None, validation_alias="HW_BANK_TZ")
     tz_cloud_model: bool = Field(default=False, validation_alias="HW_TZ_CLOUD_MODEL")
     # Просьбы банка из ТЗ разбирает код (apps/agent/core/tz_route.py). 0 — операции выбирает модель сама: так меряют
@@ -245,7 +247,10 @@ class Settings(BaseSettings):
 
     @property
     def tz_data_dir(self) -> Path:
-        path = Path(self.tz_data_dir_raw)
+        if not self.tz_data_dir_raw.strip():
+            own = ROOT / TZ_DATA_OWN
+            return own if (own / "clients.json").is_file() and not is_testing() else ROOT / TZ_DATA_ORIGINAL
+        path = Path(self.tz_data_dir_raw.strip())
         return path if path.is_absolute() else ROOT / path
 
     @property
@@ -337,6 +342,8 @@ class Settings(BaseSettings):
 # Сколько клиент держит простаивающее соединение с соседним сервисом. Меньше, чем сервис (uvicorn — 5 секунд): иначе
 # запрос уходит в соединение, которое на той стороне уже закрыли, и банк «не отвечает» на ровном месте (круг 3, С18).
 IDLE_CONNECTION_S = 2.0
+TZ_DATA_ORIGINAL = "work/tz/data"  # файлы организаторов
+TZ_DATA_OWN = "work/tz/data-v2"  # свой набор по их мотивам
 
 
 def is_testing() -> bool:

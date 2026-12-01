@@ -61,6 +61,7 @@ const STEP_MARK: Record<string, string> = { ok: "✓", error: "✕", clarificati
 
 /** «claude-haiku-5-5» → «Claude Haiku 5.5»; правила и записи — не модель. */
 export function modelTitle(name: string | null | undefined): string {
+  name = (name ?? "").replace(/^(claude|gigachat|openai_compat|local):/, "");
   if (!name || /^(stub|replay|record)/.test(name)) return "";
   const m = /^claude-([a-z]+)-(\d+)-(\d+)$/.exec(name);
   if (m) return `Claude ${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}.${m[3]}`;

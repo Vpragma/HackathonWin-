@@ -37,15 +37,32 @@ function balanceText(b: Balance | undefined): { text: string; unit: string; note
   return { text: "—", unit: "", note: "Банк не ответил на запрос остатка" };
 }
 
-/** Исполненные платежи клиента по счёту — это и есть «операции»: поступлений в API банка нет. */
-export function operationsOf(docs: Doc[], account?: string): Doc[] {
-  return docs
-    .filter((d) => statusKind(d) === "executed" && (!account || attr(d, A.account) === account))
-    .sort((x, y) => (isoDay(attr(y, A.executed) || attr(y, A.date)) + y.id).localeCompare(isoDay(attr(x, A.executed) || attr(x, A.date)) + x.id));
+/** «Операции» по счёту: исполненные платежи клиента и поступления на этот счёт (если банк их отдаёт), новые первыми. */
+export function operationsOf(docs: Doc[], account?: string, incomes: Doc[] = [], kind: "all" | "in" | "out" = "all"): Doc[] {
+  const out = kind === "in" ? [] : docs.filter((d) => statusKind(d) === "executed" && (!account || attr(d, A.account) === account));
+  const come = kind === "out" ? [] : incomes.filter((d) => statusKind(d) === "executed" && (!account || attr(d, A.payeeAccount) === account));
+  return [...out, ...come].sort((x, y) => (isoDay(attr(y, A.executed) || attr(y, A.date)) + y.id).localeCompare(isoDay(attr(x, A.executed) || attr(x, A.date)) + x.id));
 }
 
 export function OperationRow({ doc }: { doc: Doc }) {
   const navigate = useNavigate();
+  const tz = useTz();
+  if (tz.incomes.includes(doc)) {
+    // поступление: плательщика называет справочник по УНП; карточки документа у клиента нет — строка не нажимается
+    const payer = tz.directory.find((c) => c.unp === attr(doc, A.payerUnp))?.name ?? `Плательщик, УНП ${attr(doc, A.payerUnp) || "—"}`;
+    return (
+      <div className="tz-op tz-op--in">
+        <span className="tz-op__main">
+          <strong>{payer}</strong>
+          <small>{attr(doc, A.purpose)}</small>
+        </span>
+        <span className="tz-op__sum">
+          <strong>+{money(attr(doc, A.amount))} BYN</strong>
+          <small>{attr(doc, A.date)}</small>
+        </span>
+      </div>
+    );
+  }
   return (
     <button type="button" className="tz-op" onClick={() => navigate(`/tz/documents/${doc.id}`)}>
       <span className="tz-op__main">
@@ -142,7 +159,7 @@ export function Home() {
   const listed = tz.accounts.filter((a) => a.listed);
   const known = listed.map((a) => tz.balances[a.number]).filter((b): b is { amount: string } => Boolean(b && "amount" in b));
   const total = fromCents(known.reduce((sum, b) => sum + cents(b.amount), 0));
-  const operations = tab === "in" ? [] : operationsOf(tz.docs, account?.number);
+  const operations = operationsOf(tz.docs, account?.number, tz.incomes, tab);
   const name = tz.client ? shortName(tz.client.name, tz.client) : tz.session.name;
   const tone = current?.kind === "total" ? "total" : `c${index % 4}`;
 
@@ -292,7 +309,7 @@ export function Home() {
             {operations.length === 0 ? (
               <Empty
                 title="Операции не найдены"
-                text={tab === "in" ? "Поступлений в данных банка нет: API отдаёт только платежи." : undefined}
+                text={tab === "in" ? "Поступлений на этот счёт в данных банка нет." : undefined}
                 action={
                   <button type="button" className="tz-link" onClick={() => navigate("/tz/create")}>
                     Создать платеж
@@ -373,7 +390,7 @@ export function Statement() {
   const [to, setTo] = useState("");
   const [filters, setFilters] = useState(false);
   const todayIso = new Date().toISOString().slice(0, 10);
-  const all = operationsOf(tz.docs, account);
+  const all = operationsOf(tz.docs, account, tz.incomes);
   const rows = all.filter((d) => {
     const day = isoDay(attr(d, A.executed) || attr(d, A.date));
     if (onlyToday && day !== todayIso) return false;
@@ -381,7 +398,10 @@ export function Statement() {
   });
   const groups = new Map<string, Doc[]>();
   for (const d of rows) groups.set(byDay ? attr(d, A.date) : "", [...(groups.get(byDay ? attr(d, A.date) : "") ?? []), d]);
-  const sum = fromCents(rows.reduce((acc, d) => acc + cents(attr(d, A.amount)), 0));
+  const paid = rows.filter((d) => !tz.incomes.includes(d));
+  const come = rows.filter((d) => tz.incomes.includes(d));
+  const sum = fromCents(paid.reduce((acc, d) => acc + cents(attr(d, A.amount)), 0));
+  const sumIn = fromCents(come.reduce((acc, d) => acc + cents(attr(d, A.amount)), 0));
   const reset = () => {
     setOnlyToday(false);
     setFrom("");
@@ -427,7 +447,7 @@ export function Statement() {
       ) : (
         <>
           <p className="tz-total">
-            Списаний: {rows.length} на {money(sum)} BYN. Поступлений в данных банка нет.
+            Списаний: {paid.length} на {money(sum)} BYN. {come.length > 0 ? `Поступлений: ${come.length} на ${money(sumIn)} BYN.` : "Поступлений в данных банка нет."}
           </p>
           {[...groups.entries()].map(([day, items]) => (
             <section key={day || "all"} className="tz-daygroup">

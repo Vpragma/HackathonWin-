@@ -41,6 +41,7 @@ PARTS: tuple[tuple[str, str], ...] = (
     ("apps/mockbank_b", "**/*.py"),
     ("apps/mockbank_tz", "**/*.py"),
     ("work/tz/data", "*.json"),
+    ("work/tz/data-v2", "*.json"),
     ("apps/registry", "**/*.py"),
     ("apps/telegram", "**/*.py"),
     ("apps/site", "**/*.py"),

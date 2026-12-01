@@ -84,6 +84,7 @@ A_AMOUNT = "COMMON_COLUMNS_AMOUNT"
 A_PURPOSE = "PAYMENT_PURPOSE"
 A_ACCOUNT = "COMMON_COLUMNS_CUSTOMER_ACCOUNT"
 A_CURRENCY = "COMMON_COLUMNS_CUSTOMER_CURRENCY_CODE"
+A_UNP = "COMMON_COLUMNS_CUSTOMER_UNP"
 A_DATE = "COMMON_COLUMNS_DOC_DATE"
 A_NUMBER = "COMMON_COLUMNS_DOC_NUMBER"
 A_REFERENCE = "COMMON_COLUMNS_DOC_REFERENCE"
@@ -321,6 +322,7 @@ class BankTzGateway(LocalReports, Fallbacks, MappedHttpBank):
         self.exchanges: list[dict[str, Any]] = []  # запросы к API за этот ход: метод, путь, X-Request-ID, код, время
         self._client_raw: dict[str, Any] | None = None
         self._docs_raw: list[dict[str, Any]] | None = None
+        self._incoming_raw: list[dict[str, Any]] = []  # поступления: получатель — счёт клиента
         self._directory_raw: list[dict[str, Any]] | None = None
 
     # --- провод ----------------------------------------------------------------------------------------------------
@@ -485,11 +487,21 @@ class BankTzGateway(LocalReports, Fallbacks, MappedHttpBank):
                     break
             else:  # молча отдать часть списка нельзя: по ней посчитали бы неверный итог
                 raise BankError(E.BANK_UNAVAILABLE, "Список прочитан не целиком", details={"reason": "too_many_pages"})
-            self._docs_raw = found
+            # Поступление — документ, где получатель — счёт самого клиента, а плательщик — не он. Документом клиента
+            # (подписать, изменить, повторить) оно не является: в платежи, получатели и «счета клиента» не идёт.
+            own = {str(x) for x in (await self._client_data())["accounts"] if x}
+            coming = [r for r in found if self._is_incoming(attrs_of(r), own)]
+            self._incoming_raw = coming
+            self._docs_raw = [r for r in found if r not in coming]
         return self._docs_raw
+
+    @staticmethod
+    def _is_incoming(attrs: dict[str, str], own: set[str]) -> bool:
+        return attrs.get(A_PAYEE_ACCOUNT, "") in own and attrs.get(A_ACCOUNT, "") not in own
 
     def _forget(self) -> None:
         self._docs_raw = None
+        self._incoming_raw = []
 
     # --- счета -------------------------------------------------------------------------------------------------------
     async def get_profile(self) -> ClientProfile:
@@ -558,14 +570,16 @@ class BankTzGateway(LocalReports, Fallbacks, MappedHttpBank):
             )
             if not cp_id or not iban:
                 continue
-            payee = found.get(cp_id)
+            # второй счёт контрагента бывает и строкой с тем же номером, и отдельной строкой с тем же УНП — это один
+            # контрагент с двумя счетами
+            payee = found.get(cp_id) or (by_unp.get(unp) if unp else None)
             if payee is None:
                 payee = found[cp_id] = Payee(id=cp_id, name=str(row.get("name") or ""), unp=unp, in_directory=True)
                 by_unp.setdefault(unp, payee)
             if all(v.iban != iban for v in payee.variants):
                 payee.variants.append(
                     Variant(
-                        id=f"{cp_id}~{short_hash(iban)[:6]}",
+                        id=f"{payee.id}~{short_hash(iban)[:6]}",
                         iban=iban,
                         bic=str(row.get("bic") or ""),
                         bank_name=str(row.get("bank") or ""),
@@ -674,7 +688,8 @@ class BankTzGateway(LocalReports, Fallbacks, MappedHttpBank):
         amount_max: Decimal | None = None,
         limit: int = 200,
     ) -> list[Transaction]:
-        """Строки выписки — исполненные платежи клиента. Поступлений в API банка нет: их здесь не будет никогда."""
+        """Строки выписки: исполненные платежи клиента и поступления — документы, где получатель — его счёт (такие
+        есть в своём наборе данных; в черновом наборе организаторов поступлений нет)."""
         iban = await self._iban(account_id)
         payees = await self._payees()
         ids = {v.iban + "|" + p.unp: p.id for p in payees.values() for v in p.variants}
@@ -699,6 +714,29 @@ class BankTzGateway(LocalReports, Fallbacks, MappedHttpBank):
                     counterparty_name=attrs.get(A_PAYEE, ""),
                     purpose=attrs.get(A_PURPOSE, ""),
                     document_id=str(raw.get("id")),
+                )
+            )
+        by_unp = {p.unp: p for p in payees.values() if p.unp}
+        for raw in self._incoming_raw:
+            attrs = attrs_of(raw)
+            amount, at = money_of(attrs.get(A_AMOUNT)), moment(attrs.get(A_EXECUTED) or attrs.get(A_DATE))
+            if attrs.get(A_PAYEE_ACCOUNT) != iban or amount is None or at is None:
+                continue
+            if status_of(raw, attrs) is not DocStatus.EXECUTED:
+                continue
+            payer = by_unp.get(attrs.get(A_UNP, ""))
+            rows.append(
+                Transaction(
+                    id=f"tx_{raw.get('id')}",
+                    account_id=account_id,
+                    booked_at=at,
+                    direction="credit",
+                    amount=amount,
+                    currency=Currency.BYN,
+                    counterparty_id=payer.id if payer else None,
+                    counterparty_name=payer.name if payer else f"Плательщик, УНП {attrs.get(A_UNP, '—')}",
+                    purpose=attrs.get(A_PURPOSE, ""),
+                    document_id=None,
                 )
             )
         head = (counterparty_id or "").split("~", 1)[0] or None

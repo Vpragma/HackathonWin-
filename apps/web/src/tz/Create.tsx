@@ -464,7 +464,7 @@ export function PaymentForm() {
       {done ? (
         <Dialog
           title="Документ принят банком"
-          text="Исполнение не мгновенное: статус обновится на «Исполнен», когда банк проведёт платёж."
+          text="Это ещё не исполнение: дальше проверки банка и расчёт, статус обновится на «Исполнен»."
           onClose={() => navigate(`/tz/documents/${done}`, { replace: true })}
           actions={
             <button type="button" className="tz-link" onClick={() => navigate(`/tz/documents/${done}`, { replace: true })}>

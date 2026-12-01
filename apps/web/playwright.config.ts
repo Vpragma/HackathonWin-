@@ -52,6 +52,8 @@ const services: Record<string, string> = {
   AGENT_BANK_B_URL: bankBUrl,
   HW_REGISTRY_URL: registryUrl,
   HW_BANK_TZ_URL: bankTzUrl,
+  // Браузерные проверки оболочки написаны по набору организаторов: числа и номера документов — оттуда.
+  HW_TZ_DATA_DIR: path.join(repoRoot, "work", "tz", "data"),
   HW_AGENT_URL: agentUrl,
   HW_WEB_URL: `http://127.0.0.1:${realWebPort}`,
   HW_BANK_SERVICE_KEY: process.env.HW_BANK_SERVICE_KEY,

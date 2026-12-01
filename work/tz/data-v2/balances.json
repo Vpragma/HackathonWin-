@@ -1,0 +1,77 @@
+[
+  {
+    "clientId": 2000000020,
+    "accountNumber": "BY94UCHB30131962750139330010",
+    "balance": "24950.35"
+  },
+  {
+    "clientId": 2000000020,
+    "accountNumber": "BY28UCHB30131692710539330020",
+    "balance": "19830.20"
+  },
+  {
+    "clientId": 2000000021,
+    "accountNumber": "BY67UCHB30131962750139330011",
+    "balance": "36750.80"
+  },
+  {
+    "clientId": 2000000022,
+    "accountNumber": "BY40UCHB30131962750139330012",
+    "balance": "18.40"
+  },
+  {
+    "clientId": 2000000023,
+    "accountNumber": "BY39UCHB30131926726139330221",
+    "balance": "11040.75"
+  },
+  {
+    "clientId": 2000000030,
+    "accountNumber": "BY11UCHB30121962750139330014",
+    "balance": "118450.60"
+  },
+  {
+    "clientId": 2000000030,
+    "accountNumber": "BY96UCHB30121692710539330022",
+    "balance": "85207.15"
+  },
+  {
+    "clientId": 2000000030,
+    "accountNumber": "BY66UCHB30121862741144130010",
+    "balance": "49800.00"
+  },
+  {
+    "clientId": 2000000030,
+    "accountNumber": "BY24UCHB30121629701539330021",
+    "balance": "178500.45"
+  },
+  {
+    "clientId": 2000000031,
+    "accountNumber": "BY55UCHB30121961417139450010",
+    "balance": "85642.30"
+  },
+  {
+    "clientId": 2000000031,
+    "accountNumber": "BY40UCHB30121626386539330020",
+    "balance": "62452.90"
+  },
+  {
+    "clientId": 2000000031,
+    "accountNumber": "BY56UCHB30121862114563130010",
+    "balance": "55200.10"
+  },
+  {
+    "clientId": 2000000032,
+    "accountNumber": "BY17UCHB30121962223439330121",
+    "balance": "110.25"
+  },
+  {
+    "clientId": 2000000032,
+    "accountNumber": "BY54UCHB30121865434563352010",
+    "balance": "95.10"
+  },
+  {
+    "clientId": 2000000033,
+    "accountNumber": "BY30UCHB30121962763239336521",
+    "balance": "16750.60"
+  }
+]

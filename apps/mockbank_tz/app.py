@@ -34,7 +34,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from apps.common.clock import Clock
-from apps.common.settings import Settings, get_settings
+from apps.common.settings import ROOT, TZ_DATA_ORIGINAL, TZ_DATA_OWN, Settings, get_settings
 from apps.mockbank_tz import tokens
 from apps.mockbank_tz.store import ENDPOINTS, FAULT_MODES, ApiError, TzBank
 
@@ -91,7 +91,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
     settings = settings or get_settings()
     clock = clock or settings.make_clock()
     delay = settings.bank_processing_delay_ms if processing_delay_ms is None else processing_delay_ms
-    bank = TzBank(data_dir or settings.tz_data_dir, clock, processing_delay_ms=delay,
+    start_dir = data_dir or settings.tz_data_dir
+    bank = TzBank(start_dir, clock, processing_delay_ms=delay,
                   fraud_pause_s=settings.fraud_pause_s)  # fmt: skip
     secret = secret or secrets.token_bytes(32)
     service_key = service_key if service_key is not None else settings.service_key
@@ -345,8 +346,16 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, *, 
     @app.post("/_service/reset")
     async def reset(request: Request) -> Response:
         service(request)
-        bank.load()
-        return JSONResponse({"reset": True, "clients": len(bank.clients)})
+        # набор данных: «own» — свой (data-v2), «original» — файлы организаторов; не назван — тот, что при запуске
+        try:
+            wanted = json.loads(await request.body() or b"{}").get("set")
+        except (ValueError, AttributeError):
+            wanted = None
+        sets = {"own": ROOT / TZ_DATA_OWN, "original": ROOT / TZ_DATA_ORIGINAL}
+        if wanted is not None and (wanted not in sets or not (sets[wanted] / "clients.json").is_file()):
+            raise ApiError(400, "Нет такого набора данных")
+        bank.load(sets.get(wanted, start_dir))
+        return JSONResponse({"reset": True, "clients": len(bank.clients), "strictIban": bank.strict_iban})
 
     @app.get("/_service/faults")
     async def faults(request: Request) -> Response:

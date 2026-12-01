@@ -60,6 +60,13 @@ EVERY_RE = re.compile(A + r"(?:мои|все|всю|любые|вообще)" + 
 GENERIC_RE = re.compile(A + r"(?:поставщик\w*|контрагент\w*|партн[её]р\w*|подрядчик\w*|получател\w*|кому-нибудь|кому-то)")
 # о документе по номеру или о его судьбе — это общий путь (статус, отмена, печать), а не поиск платежей контрагенту
 ABOUT_DOC_RE = re.compile(A + r"(?:статус\w*|состояни\w*|исполн\w*|прош[её]л\w*|дош[её]л\w*|уш[её]л\w*|отмен\w*|удал\w*|распечат\w*|измени\w*|исправ\w*)|№\s*\d|\d{7,}")
+# судьба платежа: «где мой платёж?», «дошли ли деньги Альфе?», «почему платёж не прошёл?», «что с документом № …»
+TRACK_RE = re.compile(
+    A + r"(?:где\s+(?:сейчас\s+)?(?:мо[йяи]\s+)?(?:плат[её]ж\w*|деньги|оплат\w*|перевод\w*|документ\w*)|дош(?:ли|[её]л|ла)\s+ли|"
+    r"(?:плат[её]ж\w*|оплат\w*|деньги|перевод\w*|документ\w*)\s+(?:\S+\s+){0,3}?(?:не\s+)?(?:дош|прош|уш|завис|потерял|исполн|застрял)\w*|"
+    r"почему\s+(?:\S+\s+){0,3}?не\s+(?:прош|дош|уш|исполн)\w*|что\s+с\s+(?:мо\w+\s+)?(?:плат[её]ж\w*|документ\w*|оплат\w*)|"
+    r"статус\w*\s+(?:у\s+|по\s+)?(?:плат[её]ж\w*|документ\w*|№|\d)|на\s+каком\s+этапе|почему\s+(?:плат[её]ж\w*|документ\w*)\s+(?:\S+\s+){0,3}?(?:отклон|приостанов|не\s+исполн)\w*)"
+)
 FAV_RE = re.compile(A + r"(?:избранн\w*|шаблон\w*)")
 FAV_ON_RE = re.compile(A + r"(?:добав\w*|сохран\w*|запомни\w*|занеси\w*|сдела\w+\s+шаблон\w*|в\s+шаблон\w*|в\s+избранн\w*)")
 FAV_OFF_RE = re.compile(A + r"(?:убер\w*|убрать|удал\w*|исключ\w*)")
@@ -139,6 +146,28 @@ async def payee_args(run: Run) -> dict[str, Any]:
     return {"query": name} if name else {}
 
 
+async def track_payee(run: Run) -> dict[str, Any]:
+    """О чьём платеже спрашивают в «где мой платёж Альфе?». «Прошёл», «дошли» — не названия: слово человека годится,
+    только если оно с большой буквы или похоже на контрагента из данных банка."""
+    who = await payee_args(run)
+    said = str(who.get("query") or "")
+    if "counterparty_id" in who or said[:1].isupper():
+        return who
+    from apps.agent.tools.payee_match import strength
+    from apps.common.bank import CounterpartyMatch
+
+    try:
+        book = await payees.book(run)
+    except BankError:
+        return {}
+    # «дошли ли деньги альфе?»: имя с маленькой буквы и не после слова «платёж» — ищем его среди слов реплики
+    words = [said] if said else [w for w in re.findall(r"[а-яё-]{4,}", low_of(run.message)) if w not in STOP]
+    for word in words:
+        if any(strength(word, CounterpartyMatch(counterparty=cp, score=1.0, matched_by="name")) >= 2 for cp in book):
+            return {"query": word}
+    return {}
+
+
 def call(run: Run, name: str, **args: Any) -> ToolCall:
     clean = {k: v for k, v in args.items() if v not in (None, "")}
     return ToolCall(id=f"code_{run.turn}", name=name, arguments=clean)
@@ -163,7 +192,7 @@ def fresh(run: Run) -> bool:
     low = low_of(run.message)
     if len(low.split()) < 3:
         return False
-    if FRESH_FORECAST_RE.search(low) or PAID_RE.search(low):
+    if FRESH_FORECAST_RE.search(low) or PAID_RE.search(low) or TRACK_RE.search(low):
         return True
     if PAYMENT_RE.search(low) and (REPEAT_RE.search(low) or FIND_RE.search(low) or LAST_RE.search(low)):
         return True
@@ -183,6 +212,10 @@ async def pick(orch: Orchestrator, run: Run) -> ToolCall | bool | None:
     if not orch.settings.tz_route:
         return None  # круг на другой модели: операции выбирает она
     number = DOC_NO_RE.search(low)
+    if TRACK_RE.search(low) and not (REPEAT_RE.search(low) or PAY_RE.search(low) or CREATE_RE.search(low) or FAV_RE.search(low)):
+        if number:
+            return call(run, "tz_payments", mode="track", document_id=number.group(1))
+        return call(run, "tz_payments", mode="track", **await track_payee(run))
     if FAV_RE.search(low):
         doc = {"document_id": number.group(1)} if number else {}
         if FAV_OFF_RE.search(low) and not PAY_RE.search(low):

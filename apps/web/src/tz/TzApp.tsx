@@ -3,7 +3,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
 
-import { A, attr, bank, BankError, type Client, type ClientRow, type Counterparty, type Doc, type FaultMode, type Faults, isCleared, loadSession, saveSession, type Session } from "./api";
+import { A, attr, bank, BankError, type Client, type ClientRow, type Counterparty, type Doc, type FaultMode, type Faults, isCleared, isIncoming, loadSession, saveSession, type Session } from "./api";
 import { Assistant } from "./Assistant";
 import { CheckList, Faults as FaultsPage, FaultStrip } from "./Check";
 import { CreateList, PaymentForm } from "./Create";
@@ -26,7 +26,9 @@ type Tz = {
   client: Client | null;
   accounts: Account[];
   balances: Record<string, Balance | undefined>;
+  /** Документы клиента: платежи и черновики. Поступления — отдельно, в `incomes`. */
   docs: Doc[];
+  incomes: Doc[];
   directory: Counterparty[];
   state: "loading" | "ready" | "error";
   error: string;
@@ -243,7 +245,7 @@ export default function TzApp() {
         setDirectory(cp);
         setState("ready");
         // остатки — по одному запросу на счёт, как в описании API; нет остатка в данных — так и показываем
-        const numbers = accountsOf(c, d).map((a) => a.number);
+        const numbers = accountsOf(c, d.filter((x) => !isIncoming(x, c.accounts ?? []))).map((a) => a.number);
         setBalances({});
         await Promise.all(
           numbers.map(async (number) => {
@@ -298,12 +300,16 @@ export default function TzApp() {
 
   const value = useMemo<Tz | null>(() => {
     if (!session) return null;
+    const own = client?.accounts ?? [];
+    const live = docs.filter((d) => !isCleared(d));
+    const paid = live.filter((d) => !isIncoming(d, own));
     return {
       session,
       client,
-      accounts: client ? accountsOf(client, docs) : [],
+      accounts: client ? accountsOf(client, paid) : [],
       balances,
-      docs: docs.filter((d) => !isCleared(d)),
+      docs: paid,
+      incomes: live.filter((d) => isIncoming(d, own)),
       directory,
       state,
       error,

@@ -5,8 +5,10 @@
 
 from __future__ import annotations
 
+import calendar
+from datetime import date
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -35,6 +37,73 @@ from apps.common.money import format_date, format_money, parse_amount, q
 from apps.common.operations import RiskClass
 
 MAX_ROWS = 8
+MONTHS_BACK = 3  # ежемесячным платёж считается, если уходил три прошлых месяца подряд
+DAY_SPREAD = 3  # …в одни и те же числа: разброс не больше трёх дней
+MONTH_NAMES = ("января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября",
+               "ноября", "декабря")  # fmt: skip
+
+
+def _back(day: date, months: int) -> tuple[int, int]:
+    """Год и месяц на столько месяцев раньше."""
+    index = day.year * 12 + day.month - 1 - months
+    return index // 12, index % 12 + 1
+
+
+def monthly_due(rows: list[tuple[Any, Any, Any]], today: date) -> list[tuple[Any, Any, Any, date]]:
+    """Ежемесячные платежи, которым в этом месяце ещё предстоит уйти: получателю платили в каждом из трёх прошлых
+    месяцев, в одни и те же числа и на одну сумму, а в этом месяце ещё нет. Срок — то же число этого месяца."""
+    months = [_back(today, k) for k in range(1, MONTHS_BACK + 1)]
+    by_payee: dict[str, list[tuple[Any, Any, Any]]] = {}
+    for row in rows:  # новые первыми
+        by_payee.setdefault(row[0].counterparty_id or row[0].counterparty_name, []).append(row)
+    found: list[tuple[Any, Any, Any, date]] = []
+    for items in by_payee.values():
+        when = [(r[0].booked_at.date(), r) for r in items]
+        if any((d.year, d.month) == (today.year, today.month) for d, _ in when):
+            continue  # в этом месяце уже уплачено
+        last = [next(((d, r) for d, r in when if (d.year, d.month) == m), None) for m in months]
+        if any(x is None for x in last):
+            continue
+        days = [d.day for d, _ in last]  # type: ignore[misc]
+        amounts = {r[0].amount for _, r in last}  # type: ignore[misc]
+        if max(days) - min(days) > DAY_SPREAD or len(amounts) != 1:
+            continue
+        t, acc, ev = last[0][1]  # type: ignore[index]
+        due = date(today.year, today.month, min(days[0], calendar.monthrange(today.year, today.month)[1]))
+        found.append((t, acc, ev, due))
+    return sorted(found, key=lambda x: (x[3], x[0].counterparty_name))
+
+
+async def incomes(ctx: OpContext, today: date) -> tuple[list[Any], date, date]:
+    """Поступления за три прошлых месяца (если банк их отдаёт) и сам период."""
+    year, month = _back(today, MONTHS_BACK)
+    start = date(year, month, 1)
+    year, month = _back(today, 1)
+    end = date(year, month, calendar.monthrange(year, month)[1])
+    accounts, _ = await ctx.gw.tracked("list_accounts")
+    rows: list[Any] = []
+    for acc in accounts:
+        found, _ = await ctx.gw.tracked("list_transactions", acc.id, start, end, direction="credit", limit=500)
+        rows += found
+    return rows, start, end
+
+
+async def income_lines(ctx: OpContext, result: OpResult) -> list[str]:
+    """Строки ответа о поступлениях: они есть в данных — сколько было и почему в расчёт не входят; нет — так и сказано."""
+    got, start, end = await incomes(ctx, ctx.today)
+    if not got:
+        gap(result, "no_income")
+        gap(result, "no_fees")
+        return [T("forecast.caveat")]
+    total = q(sum((t.amount for t in got), Z))
+    span = T("forecast.span", date_from=format_date(start), date_to=format_date(end))
+    gap(result, "income_unknown")
+    gap(result, "no_fees")
+    return [
+        T("forecast.income_seen", span=span, count=str(len(got)), total=format_money(total),
+          average=format_money(q(total / MONTHS_BACK))),
+        T("forecast.caveat_fees"),
+    ]  # fmt: skip
 
 
 # --- остатки ---------------------------------------------------------------------------------------------------------
@@ -105,9 +174,11 @@ MONEY = Operation(
 class PaymentsInput(OpInput):
     counterparty_id: str | None = Field(default=None, max_length=64, description="Контрагент из справочника банка")
     query: str | None = Field(default=None, max_length=80, description="Как человек назвал контрагента")
-    mode: Literal["latest", "list", "total", "favorites"] = Field(
-        default="list", description="Последний, все, сумма или избранные документы (шаблоны)"
+    mode: Literal["latest", "list", "total", "favorites", "track"] = Field(
+        default="list",
+        description="Последний, все, сумма, избранные документы (шаблоны) или track — где документ сейчас и почему",
     )
+    document_id: str | None = Field(default=None, max_length=32, description="Номер документа — для mode=track")
     period: str | None = Field(default=None, max_length=60, description="Период словами: «в ноябре»")
     everyone: bool = Field(default=False, description="Все платежи клиента, а не одному контрагенту")
 
@@ -179,9 +250,83 @@ async def _favorites(ctx: OpContext) -> OpResult:
     return asked
 
 
+MAX_TRACK = 5
+
+
+def _stage(doc: Any) -> str:
+    """На каком этапе документ: черновик, ждёт подписи, принят, приостановлен, отклонён, исполнен."""
+    status = doc.status.value
+    if status == "EXECUTED":
+        return "executed"
+    if status == "REJECTED":
+        return "rejected"
+    if status in ("ACCEPTED", "SIGNED"):
+        return "held" if doc.details.get("bank_note") else "accepted"
+    return "ready" if doc.details.get("ready_to_sign") else "draft"
+
+
+async def _track(ctx: OpContext, args: PaymentsInput) -> OpResult:
+    """«Где мой платёж?», «дошли ли деньги?», «почему платёж не прошёл?»: этап документа, что он значит и что делать.
+    Приём банком — не исполнение, исполнение у плательщика — не зачисление у получателя; отказ с кодом причины — деньги
+    не двигались. Всё — из статуса и реквизитов документа в банке."""
+    step = ctx.step_id
+    docs, ev = await ctx.gw.tracked("list_documents", limit=500)
+    docs = [d for d in docs if d.status.value not in ("CANCELLED", "EXPIRED") and d.payee is not None]
+    result = OpResult(summary_key="answer", keep_template=True)
+
+    def only(line: str) -> OpResult:
+        result.summary_lines, result.brief, result.keep_lines = [line, T("track.source")], line, 2
+        return result
+
+    if args.document_id:
+        wanted = args.document_id.lstrip("№ ").strip()
+        picked = [d for d in docs if wanted in (d.id, d.number)]
+        if not picked:
+            return only(T("track.no_document", number=wanted))
+    else:
+        if args.counterparty_id or args.query:
+            cp = await resolve_payee(ctx, PAYMENTS.name, args.counterparty_id, args.query, args.model_dump(exclude_none=True))
+            if isinstance(cp, OpResult):
+                return cp
+            head = cp.id.split("~", 1)[0]
+            docs = [d for d in docs if d.payee.id.split("~", 1)[0] == head or (cp.unp and d.payee.unp == cp.unp)]
+            if not docs:
+                return only(T("track.none_for", counterparty=cp.name))
+        # всё, что ещё в работе или не прошло, и последний исполненный — чтобы было видно, чем кончился прошлый
+        open_ones = [d for d in docs if _stage(d) != "executed"]
+        done = [d for d in docs if _stage(d) == "executed"]
+        picked = [*open_ones, *done[:1]]
+        if not picked:
+            return only(T("track.nothing"))
+    lines: list[str] = []
+    for d in picked[:MAX_TRACK]:
+        when = d.created_at.date()
+        number = ctx.facts.text(T("label.document"), d.number, step=step, event=ev)
+        result.fact_ids.append(number.id)
+        amount = ""
+        if d.amount is not None:
+            fact = ctx.facts.money(T("label.payment", number=d.number, date=format_date(when)), d.amount, d.currency,
+                                   step=step, event=ev)  # fmt: skip
+            result.fact_ids.append(fact.id)
+            amount = format_money(d.amount, d.currency)
+        lines.append(T("track.head", number=d.number, date=format_date(when), amount=amount or T("track.no_amount"),
+                       counterparty=d.payee.name))  # fmt: skip
+        moved = {s.status.value: format_date(s.at.date()) for s in d.status_history}
+        lines.append(T(f"track.{_stage(d)}", received=moved.get("ACCEPTED", format_date(when)),
+                       executed=moved.get("EXECUTED", format_date(when)), note=str(d.details.get("bank_note") or "").strip(),
+                       acc=tail(d.payer.iban) if d.payer else "", reference=str(d.details.get("reference") or "—")))  # fmt: skip
+    if len(picked) > MAX_TRACK:
+        lines.append(T("track.more", count=str(len(picked) - MAX_TRACK)))
+    lines.append(T("track.source"))
+    result.summary_lines, result.brief, result.keep_lines = lines, lines[0], len(lines)
+    return result
+
+
 async def tz_payments(ctx: OpContext, args: PaymentsInput) -> OpResult:
     if args.mode == "favorites":
         return await _favorites(ctx)
+    if args.mode == "track":
+        return await _track(ctx, args)
     if args.everyone and not args.counterparty_id and not args.query:
         return await _everyone(ctx, args)
     mine = args.model_dump(exclude_none=True)
@@ -294,7 +439,8 @@ async def tz_forecast(ctx: OpContext, args: ForecastInput) -> OpResult:
     balance = q(sum(have.values(), Z))
     asked = parse_amount(args.amount) if args.amount else None
     if args.mode == "amount" and asked is not None and asked > 0:
-        return _one_payment(ctx, result, [p for p in found if p.balance is not None], asked)
+        return await _one_payment(ctx, result, [p for p in found if p.balance is not None], asked)
+    due_dates: dict[str, date] = {}
     if args.mode == "repeat_period":
         period = resolve_period(args.period or "в прошлом месяце", ctx.today)
         rows = await all_payments(ctx, period.date_from, period.date_to)
@@ -304,6 +450,14 @@ async def tz_forecast(ctx: OpContext, args: ForecastInput) -> OpResult:
         what = T("forecast.what_period", span=span)
     else:
         rows_all = await all_payments(ctx, HISTORY_FROM, ctx.today)
+        monthly = monthly_due(rows_all, ctx.today)
+    if args.mode != "repeat_period" and monthly:
+        # история длинная: ежемесячные платежи узнаём по трём прошлым месяцам, срок каждого — то же число этого месяца
+        planned = [(t, acc.id, ev) for t, acc, ev, _due in monthly]
+        due_dates = {t.id: due for t, _acc, _ev, due in monthly}
+        what = T("forecast.what_monthly", month=MONTH_NAMES[ctx.today.month - 1])
+        assume(result, "monthly")
+    elif args.mode != "repeat_period":
         by_payee: dict[str, list] = {}
         for t, acc, _ in rows_all:  # noqa: B007
             by_payee.setdefault(t.counterparty_id or t.counterparty_name, []).append((t, acc, _))
@@ -338,7 +492,11 @@ async def tz_forecast(ctx: OpContext, args: ForecastInput) -> OpResult:
     else:
         lines = [T("forecast.short", lack=format_money(-rest), **money)]
     lines.append(T("forecast.formula", balance=money["balance"], payments=money["payments"], rest=format_money(rest)))
-    if args.mode == "regular":
+    if due_dates:
+        items = "; ".join(T("forecast.monthly_item", date=format_date(due_dates[t.id])[:5], counterparty=t.counterparty_name,
+                            amount=format_money(t.amount)) for t, _, _ in planned[:MAX_ROWS])  # fmt: skip
+        lines.append(T("forecast.monthly_list", items=items))
+    elif args.mode == "regular":
         names = "; ".join(f"{t.counterparty_name} — {format_money(t.amount)}" for t, _, _ in planned[:MAX_ROWS])
         lines.append(T("forecast.regular_list", items=names))
     if len(have) > 1:
@@ -351,9 +509,7 @@ async def tz_forecast(ctx: OpContext, args: ForecastInput) -> OpResult:
             key = "forecast.account" if left >= 0 else "forecast.account_short"
             lines.append(T(key, acc=p.name, balance=format_money(p.balance), payments=format_money(need),
                            rest=format_money(left), lack=format_money(-left)))  # fmt: skip
-    lines.append(T("forecast.caveat"))
-    gap(result, "no_income")
-    gap(result, "no_fees")
+    lines += await income_lines(ctx, result)
     result.summary_lines = lines
     result.keep_lines = len(lines)
     result.brief = lines[0]
@@ -361,7 +517,7 @@ async def tz_forecast(ctx: OpContext, args: ForecastInput) -> OpResult:
     return result
 
 
-def _one_payment(ctx: OpContext, result: OpResult, own: list, amount: Decimal) -> OpResult:
+async def _one_payment(ctx: OpContext, result: OpResult, own: list, amount: Decimal) -> OpResult:
     """«Хватит ли на платёж 5 000?» — по каждому счёту отдельно: платёж уходит с одного счёта, а не со всех сразу."""
     step = ctx.step_id
     if not own:
@@ -383,9 +539,7 @@ def _one_payment(ctx: OpContext, result: OpResult, own: list, amount: Decimal) -
     for p in own:
         if p is not best:
             lines.append(T("forecast.other_account", acc=p.name, balance=format_money(p.balance)))
-    lines.append(T("forecast.caveat"))
-    gap(result, "no_income")
-    gap(result, "no_fees")
+    lines += await income_lines(ctx, result)
     result.summary_lines = lines
     result.keep_lines = len(lines)
     result.brief = lines[0]

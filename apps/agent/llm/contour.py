@@ -71,12 +71,13 @@ def provider_for(settings: Settings, bank: str | None, provider: Any, rules: Any
     return provider, False
 
 
+PROVIDER_PREFIX = re.compile(r"^(?:claude|gigachat|openai_compat|local):")
 MODEL_TITLE = re.compile(r"^claude-([a-z]+)-(\d+)-(\d+)$")
 
 
 def title(model: str | None) -> str:
     """Имя модели для человека: «Claude Haiku 5.5», «GigaChat», «встроенные правила»; незнакомое — как есть."""
-    name = (model or "stub-rules").strip()
+    name = PROVIDER_PREFIX.sub("", (model or "stub-rules").strip())  # «claude:claude-haiku-5-5» → без вида провайдера
     if name.startswith(("stub", "replay", "record")):
         return "встроенные правила"
     found = MODEL_TITLE.match(name)

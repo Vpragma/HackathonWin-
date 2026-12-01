@@ -52,10 +52,10 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: path.join(SHOTS, name) });
 }
 
-test("проверка по ТЗ: 21 строка, фраза уходит помощнику; сбой 500 включается кнопкой, виден полосой и выключается", async ({ page }) => {
+test("проверка по ТЗ: 23 строки, фраза уходит помощнику; сбой 500 включается кнопкой, виден полосой и выключается", async ({ page }) => {
   await login(page);
   await openCheck(page);
-  await expect(page.locator(".tz-checkrow")).toHaveCount(21);
+  await expect(page.locator(".tz-checkrow")).toHaveCount(23);
   await noOverflow(page, "проверка по ТЗ");
   await shot(page, "22-check.png");
 

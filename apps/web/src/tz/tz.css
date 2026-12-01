@@ -1733,6 +1733,16 @@
   font-weight: 500;
 }
 
+.tz-op--in .tz-op__sum strong {
+  color: var(--tz-teal-d);
+}
+
+.tz-sign__hint {
+  margin-top: 8px;
+  color: var(--tz-muted);
+  font-size: 12px;
+}
+
 /* --- проверка по ТЗ и учебные сбои --- */
 .tz-faultstrip {
   flex: none;

@@ -313,6 +313,7 @@ export function SignSheet({ doc, onClose, onDone }: { doc: Doc; onClose: () => v
           {error}
         </p>
       ) : null}
+      <p className="tz-sign__hint">Код подтверждает именно этот документ: если изменить в нём любое поле, код перестанет действовать.</p>
       <button type="button" className="tz-primary" disabled={busy || code.length < 4} onClick={() => void sign()}>
         Подписать и отправить
       </button>
@@ -363,6 +364,27 @@ export function DocumentCard() {
       setBusy(false);
     }
   };
+  // Тот же платёж сообщением ISO 20022 pain.001: файл собирает сервис помощника по документу банка, документ не меняется
+  const downloadIso = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch(`/agent/api/v1/documents/${doc.id}/iso20022`, {
+        headers: { Authorization: `Bearer ${tz.session.accessToken}`, "X-Bank": "tz" },
+        credentials: "same-origin",
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(await res.blob());
+      link.download = `pain001-${doc.id}.xml`;
+      link.click();
+      URL.revokeObjectURL(link.href);
+      tz.toast("Файл pain.001 сохранён: учебная выгрузка ISO 20022");
+    } catch {
+      tz.toast("Выгрузить не получилось: в документе не хватает реквизитов или помощник не подключён");
+    } finally {
+      setBusy(false);
+    }
+  };
   const clear = { [A.amount]: null, [A.purpose]: null, [A.account]: null, [A.payee]: null, [A.payeeUnp]: null, [A.payeeAccount]: null, [A.payeeBank]: null, [A.payeeBic]: null };
 
   return (
@@ -404,7 +426,8 @@ export function DocumentCard() {
         </p>
         <p className="tz-doc__kind">{DOC_TITLE}</p>
         {doc.status.businessDescription ? <p className="tz-doccard__note">{doc.status.businessDescription}</p> : null}
-        {kind === "accepted" ? <p className="tz-doccard__note">Документ принят банком. Исполнение не мгновенное: статус обновится на «Исполнен».</p> : null}
+        {kind === "accepted" && !doc.status.businessDescription ? <p className="tz-doccard__note">Принят банком. Это ещё не исполнение: дальше проверки банка и расчёт, статус обновится на «Исполнен».</p> : null}
+        {kind === "rejected" ? <p className="tz-doccard__note">Отказ с кодом причины: деньги не двигались.</p> : null}
       </div>
       <div className="tz-card tz-rows">
         <Row label="Получатель" value={attr(doc, A.payee)} />
@@ -434,6 +457,10 @@ export function DocumentCard() {
           <Icon name="print" />
           <span>Печатная форма</span>
         </button>
+        <button type="button" disabled={busy} onClick={() => void downloadIso()}>
+          <Icon name="share" />
+          <span>Скачать в ISO 20022</span>
+        </button>
         {editable ? (
           <button type="button" className="is-danger" disabled={busy} onClick={() => setConfirmDelete(true)}>
             <Icon name="trash" />
@@ -460,7 +487,7 @@ export function DocumentCard() {
       {done ? (
         <Dialog
           title="Документ принят банком"
-          text="Исполнение не мгновенное: статус обновится на «Исполнен», когда банк проведёт платёж."
+          text="Это ещё не исполнение: дальше проверки банка и расчёт, статус обновится на «Исполнен»."
           onClose={() => setDone(false)}
         />
       ) : null}

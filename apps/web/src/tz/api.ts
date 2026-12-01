@@ -211,6 +211,12 @@ export function statusKind(doc: Doc): StatusKind {
   return "draft";
 }
 
+/** Поступление: получатель — счёт самого клиента, плательщик — не он. Документом клиента (подписать, повторить) оно не
+ * является; в черновом наборе организаторов поступлений нет, в своём наборе данных — есть. */
+export function isIncoming(doc: Doc, own: string[]): boolean {
+  return own.includes(attr(doc, A.payeeAccount)) && !own.includes(attr(doc, A.account));
+}
+
 /** Черновик, из которого убрали все реквизиты: так в их API выглядит удалённый документ. */
 export function isCleared(doc: Doc): boolean {
   return statusKind(doc) === "draft" && ![A.amount, A.purpose, A.account, A.payee, A.payeeAccount].some((n) => attr(doc, n));

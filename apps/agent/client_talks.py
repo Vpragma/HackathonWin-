@@ -19,7 +19,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Header, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from apps.agent import texts
 from apps.agent.admin.code_guard import hide_codes
@@ -133,6 +133,26 @@ async def iso_values(document_id: str, request: Request, authorization: str | No
     except (BankError, pain001.NotExportable):
         return _not_found()
     return {"values": {r.element: r.value for r in rows}}
+
+
+@router.get("/documents/{document_id}/iso20022")
+async def iso_file(document_id: str, request: Request, authorization: str | None = Header(default=None)):
+    """Платёж сообщением ISO 20022 pain.001 — файлом, для банка, который сам такой выгрузки не даёт (банк из ТЗ: в его
+    API её нет). Документ читается у банка по пропуску человека и не меняется; кодов подписи в файле нет. Выгрузка
+    учебная: то же сообщение, что у банков «Вежа» и «Брама», проходит ту же схему."""
+    ident = await identify(request, authorization)
+    if isinstance(ident, JSONResponse):
+        return ident
+    svc = request.app.state.agent
+    try:
+        gw = svc.connector.gateway(ident.access_token, channel="agent", bank=ident.bank or None)
+        doc = await gw.get_document(document_id)
+        xml = pain001.build(doc, now=svc.orchestrator.clock.now())
+    except (BankError, pain001.NotExportable):
+        return _not_found()
+    name = f"pain001-{doc.number}.xml"
+    return Response(content=xml, media_type="application/xml",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "X-Content-Type-Options": "nosniff"})  # fmt: skip
 
 
 __all__ = ["RECENT", "router"]
