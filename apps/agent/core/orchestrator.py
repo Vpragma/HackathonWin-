@@ -747,6 +747,8 @@ class Orchestrator:
         fresh = ask is not None and run.turn - ask.turn == 1 and not undo.numbered(mine)
         if fresh and undo.only_asks(other) and undo.refuses(mine, fresh=True):
             other = ""  # «а сколько там процентов? убери её» сразу после карточки — отказ от неё, вопрос внутри не мешает
+        if other and undo.orders(mine) and not undo.asks_if(mine) and await self._change_or_cancel(run, mine, other):
+            return True
         if other and undo.orders(mine) and not undo.asks_if(mine) and (change.about(other) or self._correction(run) is None):
             run.said_whole = run.message
             run.aside = mine
@@ -771,6 +773,52 @@ class Orchestrator:
             if named or (intent.user_amounts(text) and not edge):
                 return self._cancel_by_code(run)  # «стройдреву на 50 убери», «сними ковалёву на 50»
         return False
+
+    CHANGE_VERB_RE = re.compile(r"(?<![а-я])(?:измени|измен\w+|поменя\w*|исправ\w*|замени\w*|поправ\w*)(?![а-я])")
+
+    async def _change_or_cancel(self, run: Run, mine: str, other: str) -> bool:
+        """«измени 158 на 200 и отмени 158»: один документ и поправить, и отменить — противоречие: ничего не делаем и
+        спрашиваем двумя кнопками. True — вопрос готов."""
+        o_low, m_low = intent.spoken(other), intent.spoken(mine)
+        if not self.CHANGE_VERB_RE.search(o_low) or "?" in other:
+            return False
+        parsed = change.parse(other)
+        said = re.findall(r"(?<![\d.,])\d{2,10}(?![.,]?\d)", re.sub(r"[^\d\s]", " ", m_low))
+        number = parsed[0] if parsed else ""
+        pronoun = re.search(r"(?<![а-я])(?:его|ее|этот|эту|это)(?![а-я])", m_low) is not None
+        if number and number in said:
+            target = number
+        elif not said and pronoun and (not parsed or True):
+            last = run.session.last_draft_call
+            target = number or (str(last[1]) if last else "")
+            if not target:  # «его» — последний документ, который ещё ждёт подписи
+                try:
+                    waiting = [d for d in await run.gw.list_documents(limit=20) if d.status in EDITABLE_STATUSES]
+                except BankError:
+                    return False
+                target = waiting[0].number if waiting else ""
+        else:
+            return False
+        if not target:
+            return False
+        last = run.session.last_draft_call
+        amounts = intent.user_amounts(parsed[2] if parsed else other)
+        fix: dict[str, Any] = {"action": "other"}
+        if last is not None and str(last[1]) == target and len(amounts) == 1:
+            fix = {"action": "fix", "amount": f"{amounts[0]:.2f}"}
+        run.session.pending = None
+        run.allowed_drafts = set()
+        question = texts.t("clarify.cancel.change_or_cancel", number=target)
+        run.clarification = Clarification(
+            topic="ambiguous", question=question, reason=texts.t("clarify.cancel.change_or_cancel_why"), operation="",
+            options=[
+                Option(id="o1", label=texts.t("clarify.cancel.change_label"), payload=fix),
+                Option(id="o2", label=texts.t("clarify.cancel.cancel_label"),
+                       payload={"action": "call", "operation": "cancel_document", "args": {"number": target}}),
+            ],
+        )
+        run.ended = True
+        return True
 
     async def _not_pay(self, run: Run, text: str) -> bool:
         """«не плати ковалёву»: что ждёт подписи этому получателю — списком и вопросом; молча ничего не отменяется."""

@@ -40,3 +40,13 @@ def test_remove_other_things_is_not_cancel_of_document(stand: Stand, text: str) 
     stand.say("a", "заплати Ковалёву 50 рублей за доски")
     r = stand.say("a", text)
     assert "Черновик №" not in r.text or "отменён" not in r.text, r.text
+
+
+@pytest.mark.parametrize("phrase", ["измени {n} на 200 и отмени {n}", "поменяй сумму на 200 и отмени его"])
+def test_change_and_cancel_same_document_asks(stand: Stand, phrase: str) -> None:
+    doc = stand.say("a", "заплати Ковалёву 50 рублей за доски").doc
+    r = stand.say("a", phrase.format(n=doc["number"]))
+    assert r.kind == "clarification", r.text
+    assert "изменить, и отменить" in r.text, r.text
+    assert "Изменить" in str(r.body) and "Отменить" in str(r.body)
+    assert "Подготовил" not in r.text and "отменён" not in r.text
