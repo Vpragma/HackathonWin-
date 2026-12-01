@@ -4,14 +4,17 @@ import { MemoryRouter } from "react-router";
 import { createApi } from "../api";
 import { AppRoutes } from "../App";
 import { chooseBank, type BankId } from "../bankChoice";
+import { spokenMonth } from "../money/num";
+import type { SpendingReport } from "../contracts/bank_money";
 import { SessionProvider } from "../session/SessionProvider";
 import { HomeRows } from "./HomeSheet";
 
 /** Главная первого числа: операций месяца ещё нет — строка говорит о прошлом и ведёт в аналитику за него же. */
 const row = (today: string, days: string[]) => {
+  const spoken = spokenMonth(today, days.map((booked_at) => ({ booked_at })));
   render(
     <MemoryRouter>
-      <HomeRows accounts={[]} spend={null} today={today} days={days} onFile={() => undefined} />
+      <HomeRows accounts={[]} spend={null} spoken={spoken} onFile={() => undefined} />
     </MemoryRouter>,
   );
   return screen.getByRole("link", { name: /Траты/ });
@@ -26,6 +29,18 @@ describe("«Траты» на главной", () => {
     const link = row(today, [...days]);
     expect(link).toHaveTextContent(new RegExp(`Траты\\sв\\s${month}`));
     expect(link).toHaveAttribute("href", href);
+  });
+
+  it("название, сумма и ссылка — из одного отчёта банка", () => {
+    const report = { count: 3, currency: "BYN", date_from: "2026-11-01", date_to: "2026-11-30", group_by: "category", total: "567.10" } as SpendingReport;
+    render(
+      <MemoryRouter>
+        <HomeRows accounts={[]} spend={report} spoken={spokenMonth("2026-12-01", [{ booked_at: "2026-12-01" }])} onFile={() => undefined} />
+      </MemoryRouter>,
+    );
+    const link = screen.getByRole("link", { name: /Траты/ });
+    expect(link).toHaveTextContent(/Траты\sв\sноябре\s*567,10/);
+    expect(link).toHaveAttribute("href", "/analytics?from=2026-11-01&to=2026-11-30");
   });
 });
 
