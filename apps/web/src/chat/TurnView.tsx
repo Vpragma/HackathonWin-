@@ -220,7 +220,7 @@ export function TurnView({ turn, busy, past = false, onChoose, onAsk, onPrefill,
           {turn.phase === "failed" ? (
             <div className="notice notice--danger" role="alert">
               <p>
-                {turn.failure?.kind === "refused" || turn.failure?.kind === "long" ? (
+                {turn.failure?.text && turn.failure.kind !== "service" ? (
                   <BankText value={turn.failure.text ?? ""} />
                 ) : turn.failure?.kind === "service" ? (
                   t("chat.errors.timeout")

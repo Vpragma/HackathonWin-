@@ -9,7 +9,7 @@ import { HandoffFeed, useHandoff } from "./Feedback";
 import { DEFAULT_LIMIT, LengthNote, lengthOf } from "./limit";
 import { ReplyHint, replyTo, usedButtons, UsedButtons, type ReplyTo } from "./replyTo";
 import { TurnView } from "./TurnView";
-import type { ChatTurn } from "./useChat";
+import { NOT_SENT, type ChatTurn } from "./useChat";
 import { useVoice } from "../voice/useVoice";
 import "./feed.css";
 import { VoiceButton, VoiceLine } from "../voice/Voice";
@@ -17,6 +17,7 @@ import { VoiceButton, VoiceLine } from "../voice/Voice";
 interface ChatPanelProps {
   turns: ChatTurn[];
   busy: boolean;
+  /** NOT_SENT — реплика не принята: текст остаётся в поле. */
   send: (text: string, optionId?: string, file?: File, voice?: boolean) => Promise<void> | void;
   onBankChanged: () => void;
   suggestions?: string[];
@@ -139,18 +140,17 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
     if ((!message && !file) || busy) return;
     if (tooLong) return;
     const dictated = voice.finish();
+    if (human.active && !file) {
+      setText("");
+      setReply(null);
+      void human.say(message).catch(() => setText((now) => now || message));
+      return;
+    }
+    // поле пустеет, только когда реплика уже стоит в ленте
+    if (send(message, human.active ? undefined : reply?.optionId, file, dictated) === NOT_SENT) return;
     setText("");
     attach.clear();
     setReply(null);
-    if (reply?.optionId && !human.active) {
-      void send(message, reply.optionId, file, dictated);
-      return;
-    }
-    if (human.active && !file) {
-      void human.say(message).catch(() => setText(message));
-      return;
-    }
-    void send(message, undefined, file, dictated);
   }
 
   const prefill = useCallback((value: string) => {
@@ -163,6 +163,14 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
       el.setSelectionRange(value.length, value.length);
     });
   }, [finishVoice]);
+
+  /** Нажали кнопку с репликой, а ответ ещё идёт: реплика встаёт в поле, а не пропадает. */
+  const say = useCallback(
+    (value: string) => {
+      if (send(value) === NOT_SENT) prefill(value);
+    },
+    [send, prefill],
+  );
 
   // Быстрое действие главного экрана открыло разговор с начатой фразой: она встаёт в поле, курсор — в конец.
   useEffect(() => {
@@ -295,7 +303,7 @@ export function ChatPanel({ turns, busy, send, onBankChanged, suggestions, intro
                 past={i < last}
                 withReplies={i === last && !disabled && human.state.status === "none"}
                 onChoose={choose}
-                onAsk={(value) => void send(value)}
+                onAsk={say}
                 onPrefill={prefill}
                 onBankChanged={onBankChanged}
                 onRetry={(failed) => void send(failed.text, failed.optionId, undefined, failed.voice)}

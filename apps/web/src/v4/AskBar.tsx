@@ -2,6 +2,7 @@ import { useId, useRef, useState, type FormEvent } from "react";
 import { AttachButton, AttachmentChip, useAttachment } from "../chat/Attachment";
 import { Icon } from "../components/Icon";
 import { DEFAULT_LIMIT, LengthNote, lengthOf } from "../chat/limit";
+import { NOT_SENT } from "../chat/useChat";
 import { useShell } from "../shell/ShellContext";
 import { t } from "../texts";
 import { useVoice } from "../voice/useVoice";
@@ -26,14 +27,15 @@ export function AskBar() {
     const file = attach.file ?? undefined;
     if ((!value && !file) || busy || tooLong) return;
     const dictated = voice.finish();
-    setText("");
-    attach.clear();
     if (file) {
-      void send(value, undefined, file, dictated);
+      if (send(value, undefined, file, dictated) === NOT_SENT) return;
+      setText("");
+      attach.clear();
       openChat();
       return;
     }
-    ask(value, dictated);
+    setText("");
+    ask(value, dictated); // не принята — уходит в поле разговора, а не пропадает
   }
 
   return (

@@ -12,7 +12,7 @@ import { splitLegal } from "../v4/PaymentsScreen";
 import { sectionsOf } from "../bankb/look";
 import { useBankCaps } from "../bankb/useBankCaps";
 import { useMessageLimit } from "../chat/limit";
-import { useChat } from "../chat/useChat";
+import { NOT_SENT, useChat } from "../chat/useChat";
 import { useNarrow } from "../components/useNarrow";
 import { useBankOverview } from "../screens/useBankOverview";
 import { FaultConsole, useFaultCount } from "../service/FaultConsole";
@@ -148,9 +148,12 @@ export function Shell() {
   const ask = useCallback(
     (text: string, voice?: boolean) => {
       const message = text.trim();
-      if (!message) return;
-      void send(message, undefined, undefined, voice);
+      if (!message) return false;
+      const taken = send(message, undefined, undefined, voice) !== NOT_SENT;
+      // идёт ответ: реплика не теряется, а ждёт человека в поле разговора
+      if (!taken) setPendingDraft(message);
       openChat();
+      return taken;
     },
     [send, openChat],
   );
