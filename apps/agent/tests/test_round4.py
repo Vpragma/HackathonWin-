@@ -167,3 +167,8 @@ def test_not_a_plan_name_is_not_taken(stand: Stand) -> None:
     before = stand.documents("a")
     other = stand.say("a", "нет, лучше завтра", session=card.body["session_id"])
     assert stand.documents("a") == before, other.text
+
+
+def test_belarusian_dollars_are_a_named_currency(stand: Stand) -> None:
+    card = stand.say("a", "Купі 500 даляраў")
+    assert card.kind == "confirmation_required" and "500,00 USD" in plain(card.text), card.text
