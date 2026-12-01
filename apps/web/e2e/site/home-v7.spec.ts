@@ -22,7 +22,7 @@ for (const theme of ["dark", "light"] as const)
       await page.waitForTimeout(500);
       await page.screenshot({ path: path.join(dir, `home-${width}x${height}-${theme}.png`) });
       const field = (await page.locator(".composer__box").last().boundingBox())!;
-      const parts = isMobile(info) ? [".ph__go", ".p7-edge", ".ph__rows a[href='/bank']", ".ph__rows button"] : [".ph__go", ".p7-edge"];
+      const parts = isMobile(info) ? [".ph__go", ".p7-edge", ".ph__rows a[href='/bank']", ".ph__rows [data-row='spend'] .ph__row"] : [".ph__go", ".p7-edge"];
       for (const part of parts) {
         const el = page.locator(part).filter({ visible: true }).first();
         if (part === ".p7-edge" && !(await el.count())) continue; // больше бумаг нет

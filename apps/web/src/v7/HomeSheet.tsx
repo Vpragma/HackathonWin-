@@ -9,10 +9,11 @@ import { Money } from "../components/Money";
 import { dayOf } from "../components/TxList";
 import { useNarrow } from "../components/useNarrow";
 import type { Document, Transaction } from "../contracts/bank";
-import type { SpendingReport } from "../contracts/bank_money";
 import { overdraftLimit } from "../bankCaps";
 import { formatDate } from "../format/date";
 import { formatMoney } from "../format/money";
+import type { SpendingReport } from "../contracts/bank_money";
+import type { Period, SpokenMonth } from "../money/num";
 import { OWN_MOVES } from "../sign/DocDetails";
 import { mainMoney } from "../sign/money";
 import { t, tList } from "../texts";
@@ -124,10 +125,12 @@ const sumOf = (doc: Document) => formatMoney(mainMoney(doc)?.amount ?? "0", doc.
 const balanceTitle = (a?: AccountWithBalance) => (a?.balance && overdraftLimit(a.balance) ? t("bankb.account.with_overdraft") : t("v6.home.balance"));
 
 /** Ровные строки: ждёт подписи (на телефоне), сколько на счёте — вход в банк, траты месяца, счёт по фото. */
-export function HomeRows({ accounts, spend, monthIndex, onAsk, onFile, skipBalance = false, waiting = [], due = null }: { accounts: AccountWithBalance[]; spend: SpendingReport | null; monthIndex: number; onAsk: (text: string) => void; onFile: (file: File) => void; skipBalance?: boolean; waiting?: Document[]; due?: Due | null }) {
+export function HomeRows({ accounts, spend, spoken, onFile, skipBalance = false, waiting = [], due = null }: { accounts: AccountWithBalance[]; spend: SpendingReport | null; spoken: SpokenMonth; onFile: (file: File) => void; skipBalance?: boolean; waiting?: Document[]; due?: Due | null }) {
   const narrow = useNarrow();
   const main = accounts.find((a) => a.account.is_default) ?? accounts[0];
-  const month = tList("v2.months_in")[monthIndex] ?? "";
+  // название месяца и ссылка — по самому отчёту: пока новый не пришёл, прежние числа не называются другим месяцем
+  const period: Period = spend ? { from: spend.date_from, to: spend.date_to } : spoken;
+  const month = tList("v2.months_in")[Number(period.from.slice(5, 7)) - 1] ?? "";
   const balance = main?.balance ? formatMoney(main.balance.available, main.balance.currency) : null;
   const go = <Icon name="chevron-right" size={18} />;
   return (
@@ -150,11 +153,11 @@ export function HomeRows({ accounts, spend, monthIndex, onAsk, onFile, skipBalan
         </li>
       ) : null}
       <li data-row="spend">
-        <button type="button" className="p7-line ph__row" onClick={() => onAsk(t("v4.spend_ask", { month }))}>
+        <Link className="p7-line ph__row" to={`/analytics?from=${period.from}&to=${period.to}`}>
           <span>{t("v6.home.spend", { month })}</span>
           {spend ? <b className="amount">{formatMoney(spend.total, spend.currency ?? "BYN")}</b> : null}
           {go}
-        </button>
+        </Link>
       </li>
       <li data-row="photo">
         <label className="p7-line ph__row">

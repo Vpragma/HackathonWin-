@@ -248,7 +248,7 @@ test("главная на телефоне: край бумаг с длинны�
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(400);
     const field = (await page.locator(".composer__box").last().boundingBox())!;
-    for (const [name, part] of [["кнопка", page.locator(".ph__go")], ["край бумаг", page.locator(".p7-edge")], ["остаток", page.locator(".ph__rows a[href='/bank']")], ["траты", page.locator(".ph__rows button")]] as const) {
+    for (const [name, part] of [["кнопка", page.locator(".ph__go")], ["край бумаг", page.locator(".p7-edge")], ["остаток", page.locator(".ph__rows a[href='/bank']")], ["траты", page.locator(".ph__rows [data-row='spend'] .ph__row")]] as const) {
       const r = (await part.boundingBox())!;
       expect(r.y + r.height, `${width}×${height}: ${name} над полем`).toBeLessThanOrEqual(field.y + 1);
       expect(r.x + r.width, `${width}×${height}: ${name} в окне`).toBeLessThanOrEqual(width);

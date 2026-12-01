@@ -770,7 +770,7 @@ test("главная в низком окне (Telegram, 664): кнопка, к�
     await page.waitForTimeout(400);
     const field = (await page.locator(".composer__box").last().boundingBox())!;
     const balance = page.locator(".ph__rows a[href='/bank']");
-    const spend = page.locator(".ph__rows button");
+    const spend = page.locator(".ph__rows [data-row='spend'] .ph__row");
     await expect(spend).toContainText(/Траты\sв\s.*\d+,\d{2}/); // между словами неразрывный пробел
     for (const [name, part] of [["кнопка", page.locator(".ph__go")], ["край бумаг", page.locator(".p7-edge")], ["на счёте", balance], ["траты", spend]] as const) {
       const r = (await part.boundingBox())!;
