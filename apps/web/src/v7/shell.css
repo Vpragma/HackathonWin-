@@ -462,3 +462,7 @@ html, body, .app4 {
 
 /* «стоп»: рамка поля — светом на красном, а не чернильной */
 :root:has(.sign-card[data-stop-first]) .app4 .composer .composer__box { border-color: color-mix(in srgb, var(--p7-on) 55%, transparent); }
+
+/* открытое меню в тёмной теме: вместо широкой тени — волосяная рамка, соседние слова на бумаге не темнеют */
+:root[data-theme="dark"] .app4 .client-menu__panel,
+:root[data-theme="dark"] .app4 .bank-switch__menu { box-shadow: 0 0 0 1px var(--p7-text2); }
