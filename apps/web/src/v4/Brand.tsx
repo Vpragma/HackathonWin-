@@ -1,4 +1,3 @@
-import { BankSign } from "../v7/marks";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { bankDative, bankName, currentBank, type BankId } from "../bankChoice";
 import { BankMark, Icon } from "../components/Icon";
@@ -103,8 +102,6 @@ export function BankSwitch({ compact = false }: { compact?: boolean }) {
     <div className="bank-switch" ref={box} data-compact={compact ? "true" : undefined}>
       <button type="button" className="bank-switch__button" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((v) => !v)}>
         {compact ? null : <BankPicture bank={bank} />}
-        {/* на красном столе плитка знака сливалась в белый квадрат: там — тот же знак рисунком, без плитки */}
-        {!compact && bank === "b" ? <BankSign bank="b" size={32} className="bank-switch__plain" /> : null}
         <span className="bank-switch__text">
           <span className="bank-switch__label">{compact ? t("v6.connected") : t("v4.connected_to")}</span>
           <span className="bank-switch__name">{bankDative(bankName(bank))}</span>
