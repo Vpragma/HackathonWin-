@@ -10,7 +10,7 @@ from decimal import Decimal
 
 import pytest
 
-from apps.agent.core import intent, second
+from apps.agent.core import expected, intent, second
 from apps.agent.core.last_paid import ASK_RE, DO_RE, LAST_RE, PAID_RE
 from apps.agent.core.new_payee import READY_RE, requisites
 from apps.agent.core.references import spoken
@@ -423,3 +423,51 @@ def test_last_payment_is_a_date_and_a_sum(shared: Stand, bank: str, text: str, w
 def test_last_payment_words(text: str, hit: bool) -> None:
     low = spoken(text)
     assert bool(LAST_RE.search(low) and PAID_RE.search(low) and ASK_RE.search(low) and not DO_RE.search(low)) is hit
+
+
+# --- красные сценарии перед полной проверкой 01.12 ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("answer", ["Чистый круг", "Чистый круг. Это компания, которая вывозит у меня отходы, по ним и платим.", "Платим Чистому кругу, он вывозит отходы"])
+def test_answer_to_whom_keeps_the_regular_payment(stand: Stand, answer: str) -> None:
+    """Регулярный платёж после «Кому платим?» готовился разовым, если в ответе было слово «платим» (карта разговора)."""
+    asked = stand.say("b", "Плати каждый месяц 3-го числа 75 рублей за вывоз отходов")
+    assert asked.body["kind"] == "clarification", asked.text
+    reply = stand.say("b", answer, session=asked.body["session_id"])
+    assert reply.doc and reply.doc["type"] == "payment_schedule", reply.text
+    assert D(str(reply.doc["amount"])) == D("75.00")
+    assert reply.doc["details"]["counterparty_id"] == "cp_chistykrug"
+
+
+@pytest.mark.parametrize("text", ["220 каждое 11 число", "220 каждое 11-е число", "каждое 11 число 220", "220 каждое 11-го числа"])
+def test_day_of_month_does_not_take_the_sum(text: str) -> None:
+    """N-B26: «220 каждое 11 число» — после дня оставалось «220 число», и сумма терялась."""
+    left = expected.DAY_RE.sub(" ", text)
+    assert [a for a in intent.user_amounts(left) if a > 0] == [D("220")], left
+
+
+@pytest.mark.parametrize("text", ["Выставь счёт Уютному дому на 3 000", "Выстаў рахунак Уютнаму дому на 3 000"])
+def test_buyer_name_is_not_what_the_invoice_is_for(stand: Stand, text: str) -> None:
+    """N-K23b/c: за что счёт, не сказано — вопрос. Было: описание «дому» и «Выста» из имени и слова просьбы."""
+    before = stand.documents("a")
+    reply = stand.say("a", text)
+    assert reply.body["kind"] == "clarification", reply.text
+    assert not reply.doc and stand.documents("a") == before
+
+
+def test_invoice_with_what_for_is_still_prepared(stand: Stand) -> None:
+    reply = stand.say("a", "Выставь счёт Уютному дому на 3 000 за стеллажи")
+    assert reply.doc and reply.doc["type"] == "invoice_issue" and "стеллажи" in str(reply.doc["details"]["description"]).lower(), reply.text
+
+
+def test_reconcile_looks_for_the_named_company(shared: Stand) -> None:
+    """E-53: имени нет в справочнике — «не нашёл», а не «С кем сверить расчёты?»: имя человек назвал."""
+    named = shared.say("a", "Сверь расчёты с Несуществующим Заводом за год")
+    assert named.body["kind"] == "error" and named.body["error"]["code"] == "NOT_FOUND", named.text
+    assert shared.say("a", "Сверь расчёты с одним из получателей").body["kind"] == "clarification"
+
+
+def test_digits_after_unp_are_not_a_sum(shared: Stand) -> None:
+    """E-64: «ООО Ромашка, УНП 123, счёт BY00» — вопрос о реквизитах, а не общий ответ: «123» считалось суммой."""
+    reply = shared.say("a", "Добавь поставщика ООО Ромашка, УНП 123, счёт BY00")
+    assert reply.body["kind"] == "clarification" and "IBAN" in reply.text and "УНП" in reply.text, reply.text

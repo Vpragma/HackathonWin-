@@ -35,7 +35,8 @@ if TYPE_CHECKING:
 UNPAID = ("unpaid", "partially_paid", "overdue")
 DAY_RE = re.compile(
     r"(?<!\d)(?P<d>[1-9]|[12]\d|3[01])\s*(?:-?\s*(?:го|ого|е|ое|ага|га))?\s*(?:числ\w*|чысл\w*|chisl\w*)"
-    r"|кажд\w+\s+(?P<d2>[1-9]|[12]\d|3[01])(?:-?(?:е|го|ое))?(?!\d|\s*(?:руб|byn|дн|недел))"
+    # «220 каждое 11 число»: слово «число» — часть дня; без него вырезанный день склеивал «220 число», и сумма терялась
+    r"|кажд\w+\s+(?P<d2>[1-9]|[12]\d|3[01])(?:-?(?:е|го|ое))?(?!\d|\s*(?:руб|byn|дн|недел))(?:\s*(?:числ|чысл)\w*)?"
     r"|(?<!\d)(?P<d3>[1-9]|[12]\d|3[01])\s*-?\s*(?:го|ого)\s+(?:кажд|ежемес|числ)"
 )
 TERMS = (
@@ -735,7 +736,7 @@ def _leftover(run: Run) -> str:
     for m in payees.mentions(text, run.book or []):
         text = text[: m.start] + " " * (m.end - m.start) + text[m.end :]
     text = intent.USER_AMOUNT_RE.sub(" ", text)
-    rest = [w for w in re.findall(r"[А-Яа-яЁё-]{3,}", text) if not re.fullmatch(r"(?i)сч[её]т\w*|руб\w*|коп\w*|byn|нов\w+|для|нужен|надо|клиент\w*", w)]
+    rest = [w for w in re.findall(r"[А-Яа-яЁёІіЎў-]{3,}", text) if not re.fullmatch(r"(?i)сч[её]т\w*|руб\w*|коп\w*|byn|нов\w+|для|нужен|надо|клиент\w*", w)]
     rest = [w for w in rest if not purposes._NOT_LEFT.fullmatch(S(w))]  # «выставь счёт Лесной поляне на 201» — «выставь» не товар
     return " ".join(rest) if 0 < len(rest) <= 4 else ""
 

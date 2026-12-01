@@ -556,6 +556,7 @@ LAST_OPS_RE = re.compile(
     r"(?!.*(?:за\s+(?:последн|апошн)\w*\s+(?:время|час|дни|дней)|выписк|файл|сравн|катег|итог|сколько|кольки))"
 )
 RECON_RE = re.compile(r"(?<![а-я])(?:сверить|сверь(?:те)?|сверим|звер[ыi]ць|сделай(?:те)?\s+сверку|провести\s+сверку)\s+(?:\S+\s+){0,3}?(?:расч[её]т|взаиморасч|платеж|перевод|разлiк|разлик)")
+RECON_WITH_RE = re.compile(r"(?<![А-Яа-яЁёІіЎў])(?:с|со|з|са)\s+(?P<who>[А-ЯЁІЎ«][А-Яа-яЁёІіЎў«»\"-]{2,}(?:\s+[А-ЯЁІЎ«][А-Яа-яЁёІіЎў«»\"-]+){0,3})")
 SPENT_MOST_RE = re.compile(r"(?<![а-я])на\s+(?:что|што|чего)\s+(?:\S+\s+){0,6}?(?:ушло|уходит|уходят|потратил\w*|трачу|тратим|трат[яи]\w*|пошло|выдатк\w*)\s+(?:\S+\s+){0,4}?(?:больше|больш|основн|денег|деньги)")
 TAX_SUM_RE = re.compile(
     r"(?<![а-я])(?:сколько|скока|кольки|какую\s+сумму)\s+(?:(?:мне|нам|я|надо|нужно|нада|трэба|должен|должна|сейчас|ещё|еще)\s+){0,4}(?:за|о|у)?плат(?:ить|иць)\s+"
@@ -588,7 +589,9 @@ async def _clear_read(orch: Orchestrator, run: Run, low: str) -> bool:
         except BankError:
             hit = []
         if not hit:
-            _read(run, "reconcile_counterparty", {})  # «сверить расчёты по одному из получателей»: с кем — спросит операция
+            # «сверь расчёты с Несуществующим Заводом»: имя названо — ищем его; «по одному из получателей» — спросит операция
+            who = RECON_WITH_RE.search(run.message)
+            _read(run, "reconcile_counterparty", {"counterparty_id": who.group("who").strip()} if who else {})
             return True
     if TAX_SUM_RE.search(low) and not intent.user_amounts(run.message) and not run.allowed_drafts - {"create_payment_draft", "create_budget_payment"}:
         _read(run, "list_obligations", {})  # «сколько заплатить в фсзн и когда»: календарь, а не получатель и не платёж
@@ -748,7 +751,8 @@ def _spelled(run: Run, text: str, low: str) -> bool:
 
 def _adds_payee(text: str, low: str) -> bool:
     """Просят завести получателя, а счёта в реплике нет. Поиск, вопрос и платёж новому получателю — не оно."""
-    if NEW_PAYEE_RE.search(low) is None or ACCOUNT_RE.search(text) or "?" in text or wishes.pay_clause(low) or intent.user_amounts(text):
+    sums = intent.user_amounts(re.sub(r"(?i)(?<![а-яё])(?:унп|упн)\s*:?\s*\d+", " ", text))  # цифры после «УНП» — не сумма
+    if NEW_PAYEE_RE.search(low) is None or ACCOUNT_RE.search(text) or "?" in text or wishes.pay_clause(low) or sums:
         return False
     return not re.search(r"(?<![а-я])(?:найди|найти|есть\s+ли|провер\w*|чей|чья|покаж\w*|кто|заплат\w*|оплат\w*|перевед\w*|переведи\w*|скин\w*|отправ\w*)(?![а-я])", low)
 

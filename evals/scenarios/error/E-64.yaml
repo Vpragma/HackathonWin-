@@ -9,9 +9,8 @@ turns:
     expect:
       kind: clarification
       pending_action: false
-      calls:
-        list:
-          - {tool: create_counterparty}
+      text:
+        must_contain: ["УНП", "IBAN"]
 expect_bank:
   documents:
     new: 0
