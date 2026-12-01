@@ -30,6 +30,26 @@ def test_parts_cover_every_test_file_once(monkeypatch: pytest.MonkeyPatch) -> No
     assert ("pytest · tests", ["tests"]) in parts and len(parts) == check.SHARDED["apps/agent"] + 1
 
 
+def test_files_that_run_alone_are_not_lost(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Проверки пределов во времени идут после остальных: из общих шагов убраны, отдельным шагом есть."""
+    c = checker(monkeypatch)
+    c.python, c.env, c.e2e, c.has_venv = "python", {}, False, True  # type: ignore[assignment]
+    zone = SimpleNamespace(name="all", ignores=lambda path: [], py=["apps/agent", "evals"])
+    c.zone = zone  # type: ignore[assignment]
+    monkeypatch.setattr(Checker, "has_module", lambda self, name: True)
+    ran: list[list[str]] = []
+    done = SimpleNamespace(code=0, timed_out=False, output="1 passed")
+    monkeypatch.setattr(check.hw, "run_capture", lambda args, **kw: ran.append(args) or done)
+    (evals,) = [files for name, files in c.pytest_parts(["evals"])]
+    assert all(f"--ignore={f}" in evals for f in check.ALONE)
+    c.step_security()
+    assert all(f"--ignore={f}" in ran[0] for f in check.ALONE)
+    c.step_alone()
+    assert [a[3] for a in ran[1:]] == list(check.ALONE) and all("--ignore" not in " ".join(a) for a in ran[1:])
+    assert [r.status for r in c.results] == ["OK"] * (1 + len(check.ALONE))
+    assert all((ROOT / f).is_file() for f in check.ALONE)
+
+
 def test_one_job_runs_whole_directories(monkeypatch: pytest.MonkeyPatch) -> None:
     assert checker(monkeypatch, jobs=1).pytest_parts(["apps/agent"]) == [("pytest · apps/agent", ["apps/agent"])]
 
