@@ -645,6 +645,7 @@ test("компьютер: верх листа на одной линии — г�
   await login(page, baseURL);
   const top = (sel: string) => page.locator(sel).filter({ visible: true }).first().evaluate((el) => Math.round(el.getBoundingClientRect().top));
   const line = (sel: string) => page.locator(sel).filter({ visible: true }).first().evaluate((el) => getComputedStyle(el, "::before").content);
+  await page.waitForTimeout(900); // лист ложится на стол: мерим, когда он лёг
   const tops: Record<string, number> = { главная: await top(".ph__lead") };
   expect(await line(".p7-hello")).toBe("none");
   await go(page, "/bank");
