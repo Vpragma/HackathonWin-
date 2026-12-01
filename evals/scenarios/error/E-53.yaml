@@ -7,13 +7,13 @@ tags: [wave2, edge]
 turns:
   - user: "Сверь расчёты с Несуществующим Заводом за год"
     expect:
-      kind: error
+      kind: clarification
       pending_action: false
       calls:
         list:
           - {tool: reconcile_counterparty}
-      error:
-        code: NOT_FOUND
+      text:
+        must_contain: ["Не нашёл", "Завод"]
 expect_bank:
   documents:
     new: 0
