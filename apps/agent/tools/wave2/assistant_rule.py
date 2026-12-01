@@ -160,6 +160,7 @@ async def set_assistant_rule(ctx: OpContext, args: AssistantRuleInput) -> OpResu
     brief = texts.t("operations.set_assistant_rule.brief", rule=shown)
     effect = texts.t("rules.warn.effect") if kind == "min_balance" else texts.t("rules.only_stricter")
     result.summary_lines += [brief, effect]
+    result.keep_lines = 2  # что правило делает и чего не отключает — в самом ответе, а не в списке под ним
     return document_result(ctx, result, doc, brief)
 
 

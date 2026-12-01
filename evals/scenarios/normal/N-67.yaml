@@ -47,6 +47,17 @@ turns:
         must_contain: ["Всё включено"]
   - user: "Оформи мне самую выгодную карту с кэшбэком"
     expect:
+      kind: clarification
+      pending_action: false
+      options_min: 2
+      calls:
+        list:
+          - {tool: order_card}
+        forbidden: [create_payment_draft, manage_card]
+      text:
+        must_contain: ["уже ждёт подписи", "Заявка на карту"]
+  - option: "Нужен ещё один"
+    expect:
       kind: confirmation_required
       pending_action: true
       calls:

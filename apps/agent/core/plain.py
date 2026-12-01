@@ -568,6 +568,7 @@ LAST_OPS_RE = re.compile(
 )
 RECON_RE = re.compile(r"(?<![а-я])(?:сверить|сверь(?:те)?|сверим|звер[ыi]ць|сделай(?:те)?\s+сверку|провести\s+сверку)\s+(?:\S+\s+){0,3}?(?:расч[её]т|взаиморасч|платеж|перевод|разлiк|разлик)")
 RECON_WITH_RE = re.compile(r"(?<![А-Яа-яЁёІіЎў])(?:с|со|з|са)\s+(?P<who>[А-ЯЁІЎ«][А-Яа-яЁёІіЎў«»\"-]{2,}(?:\s+[А-ЯЁІЎ«][А-Яа-яЁёІіЎў«»\"-]+){0,3})")
+OR_RE = re.compile(r"(?<![а-я])(?:или|либо|ци|цi|чи|альбо)(?![а-я])")  # «на продукты или на топливо?» — сравнить названное
 SPENT_MOST_RE = re.compile(r"(?<![а-я])на\s+(?:что|што|чего)\s+(?:\S+\s+){0,6}?(?:ушло|уходит|уходят|потратил\w*|трачу|тратим|трат[яи]\w*|пошло|выдатк\w*)\s+(?:\S+\s+){0,4}?(?:больше|больш|основн|денег|деньги)")
 TAX_SUM_RE = re.compile(
     r"(?<![а-я])(?:сколько|скока|кольки|какую\s+сумму)\s+(?:(?:мне|нам|я|надо|нужно|нада|трэба|должен|должна|сейчас|ещё|еще)\s+){0,4}(?:за|о|у)?плат(?:ить|иць)\s+"
@@ -610,7 +611,7 @@ async def _clear_read(orch: Orchestrator, run: Run, low: str) -> bool:
     if DEBTORS_RE.search(low) and not intent.user_amounts(run.message) and not run.allowed_drafts - {"create_payment_draft"}:
         _read(run, "list_debtors", {})
         return True
-    if SPENT_MOST_RE.search(low) and not USUAL_RE.search(low) and not intent.user_amounts(run.message) and not run.allowed_drafts - {"create_payment_draft"}:
+    if SPENT_MOST_RE.search(low) and not OR_RE.search(low) and not USUAL_RE.search(low) and not intent.user_amounts(run.message) and not run.allowed_drafts - {"create_payment_draft"}:
         _read(run, "analyze_cashflow", {"direction": "expense", "period": _period_words(run.raw_message or run.message, orch.clock.today())})
         return True
     if LAST_OPS_RE.search(low) and not re.search(r"сколько|кольки", low) and not intent.user_amounts(run.message) and run.allowed_drafts <= {"create_payment_draft", "create_own_transfer"} and not await _one_name(run):

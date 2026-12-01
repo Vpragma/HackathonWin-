@@ -34,6 +34,17 @@ turns:
         must_contain: ["5,00 BYN"]
   - user: "Зрабі даведку аб астатку на рахунку"
     expect:
+      kind: clarification
+      pending_action: false
+      options_min: 2
+      calls:
+        list:
+          - {tool: create_certificate_request}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["уже ждёт подписи", "Справка"]
+  - option: "Нужен ещё один"
+    expect:
       kind: confirmation_required
       pending_action: true
       calls:

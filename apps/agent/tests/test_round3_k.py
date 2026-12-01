@@ -352,6 +352,7 @@ def test_how_much_for_the_fszn_is_the_calendar(shared: Stand, text: str) -> None
 
 @pytest.mark.parametrize(("text", "operation"), [
     ("На что я стал тратить больше, чем обычно?", "get_spending_trends"), ("на что ушло больше всего денег в октябре", "analyze_cashflow"),
+    ("На что уходит больше — на продукты или на топливо?", "analyze_spending"), ("на что я трачу больше, на такси или на связь", "analyze_spending"),
 ])  # fmt: skip
 def test_more_than_usual_is_the_trends(shared: Stand, text: str, operation: str) -> None:
     reply = shared.say("a", text)

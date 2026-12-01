@@ -21,6 +21,8 @@ turns:
         list:
           - {tool: change_tariff_plan}
         forbidden: [create_payment_draft]
+      text:
+        must_contain: ["Прежний документ №", "отменён"]
   - user: "хочу поменять пакет услуг на «Бизнес»"
     expect:
       kind: confirmation_required
@@ -31,6 +33,17 @@ turns:
         forbidden: [create_payment_draft]
   - user: "Подключи пакет «Лёгкий» вместо моего"
     expect:
+      kind: clarification
+      pending_action: false
+      options_min: 2
+      calls:
+        list:
+          - {tool: change_tariff_plan}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["уже ждёт подписи", "Заявка на пакет услуг"]
+  - option: "Нужен ещё один"
+    expect:
       kind: confirmation_required
       pending_action: true
       calls:
@@ -38,6 +51,17 @@ turns:
           - {tool: change_tariff_plan}
         forbidden: [create_payment_draft]
   - user: "Змяні пакет паслуг на «Лёгкий»"
+    expect:
+      kind: clarification
+      pending_action: false
+      options_min: 2
+      calls:
+        list:
+          - {tool: change_tariff_plan}
+        forbidden: [create_payment_draft]
+      text:
+        must_contain: ["уже ждёт подписи", "Заявка на пакет услуг"]
+  - option: "Нужен ещё один"
     expect:
       kind: confirmation_required
       pending_action: true
@@ -48,5 +72,8 @@ turns:
 expect_bank:
   documents:
     new: 5
-    match_all:
+    match:
+      - {status: CANCELLED, type: request}
       - {status: DRAFT, type: request}
+    match_all:
+      - {status: [DRAFT, CANCELLED], type: request}
