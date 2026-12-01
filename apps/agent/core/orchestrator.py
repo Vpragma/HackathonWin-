@@ -42,6 +42,7 @@ from apps.agent.core import (
     money_words,
     more_deeds,
     new_payee,
+    not_here,
     papers,
     payees,
     plain,
@@ -443,6 +444,7 @@ class Run:
     model_gave_up: bool = False  # модель не справилась дважды: ход довели встроенные правила
     extra_options: list[Option] = field(default_factory=list)  # кнопки под ответом-не-вопросом («Начать заново»)
     clarify_call: ToolCall | None = None  # вызов операции, которая задала вопрос в этом ходе
+    cant_lines: list[str] = field(default_factory=list)  # чего из той же фразы помощник не готовит (core/not_here.py)
     question_note: str = ""  # что изменилось перед повтором вопроса: «Сумму изменил: 350,00 BYN.»
     force_rules: bool = False  # модель не справилась внутри хода: дальше — встроенные правила
     scam_said: bool = False  # просьба о платеже с признаками обмана: второй попытки модели нет, сразу правила
@@ -910,6 +912,9 @@ class Orchestrator:
                 run.error = explain_agent_error(
                     AgentErrorCode.STEP_LIMIT.value, {"max_steps": str(self.settings.max_steps)}
                 )
+            return
+        if await not_here.handle(run):  # «переведи евро в Краков и подними дневной лимит»: где это делается, сказано прямо
+            self._log_user_message(run)
             return
         for words, value in run.money_words:
             run.assumptions.append(
@@ -4357,6 +4362,9 @@ class Orchestrator:
             run.session.pending = None
         if kind == "answer" and run.extra_options:
             options = run.extra_options
+        if run.cant_lines:
+            # сказанное обязано остаться в тексте ответа: под документом — строкой, перед вопросом — до него
+            summary = "\n".join((*run.cant_lines, summary) if kind == "clarification" else (summary, *run.cant_lines))
         if run.after_lines and kind != "clarification":
             summary = "\n".join((summary, *run.after_lines))
         if run.after_question is not None and kind != "clarification":
