@@ -444,7 +444,11 @@ html, body, .app4 {
     grid-template-rows: env(safe-area-inset-top) auto minmax(0, 1fr);
   }
 }
-/* низкое окно компьютера: профиль внизу колонки — целиком */
+/* низкое окно компьютера: профиль внизу колонки — целиком; в публичной сборке над меню ещё строка «учебный банк» */
+@media (min-width: 1024px) and (max-height: 820px) {
+  .app4 .side { gap: 14px; padding-block: 20px 14px; }
+  .app4 .side__link { min-height: 40px; }
+}
 @media (min-width: 1024px) and (max-height: 720px) {
   .app4 .side { gap: 12px; padding-block: 18px 12px; }
   .app4 .side__link { min-height: 36px; }

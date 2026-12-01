@@ -653,3 +653,9 @@
 /* строка варианта — одна кнопка: надпись, пояснение и стрелка щелчка не перехватывают */
 .app4 .option-button > *,
 .app4 .option-button .option-button__text > * { pointer-events: none; }
+
+/* вопрос: графа «Напишу сам» на листе над вариантами, в разметке — после них */
+.app4 .turn .clarification { display: flex; flex-direction: column; }
+.app4 .turn .clarification > .clarification__find { order: 1; }
+.app4 .turn .clarification > .clarification__options { order: 2; }
+.app4 .turn .clarification > .clarification__place { order: 3; }

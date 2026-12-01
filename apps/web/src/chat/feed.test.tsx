@@ -27,7 +27,7 @@ describe("вопрос с вариантами", () => {
     expect(screen.getAllByRole("button")).toHaveLength(7);
     const field = screen.getByRole("searchbox");
     fireEvent.change(field, { target: { value: "991000004" } });
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Напишу сам", expect.stringContaining("Вымышленный 4")]);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([expect.stringContaining("Вымышленный 4"), "Напишу сам"]);
     fireEvent.change(field, { target: { value: "никого такого" } });
     expect(screen.getByRole("status")).toBeVisible();
     expect(screen.getByRole("button", { name: "Напишу сам" })).toBeVisible();

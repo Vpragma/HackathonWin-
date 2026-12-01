@@ -163,20 +163,6 @@ export function Clarification({ answer, disabled, onChoose }: { answer: AgentRes
       ) : null}
       {answer.clarification_reason ? <p className="clarification__reason">{answer.clarification_reason}</p> : null}
       <p className="visually-hidden">{t("chat.clarify_choose")}</p>
-      {field && !disabled ? (
-        <div className="p7-cell clarification__ask" data-ask="true">
-          <p className="p7-label">{t(`v7.feed.field.${field}`)}</p>
-          {inField ? (
-            <button type="button" className="option-button clarification__write" data-own="true" onClick={() => onChoose(inField)}>
-              <Icon name="pen" size={20} className="option-button__go" />
-              <BankText className="option-button__label" value={inField.label} />
-            </button>
-          ) : null}
-          <span className="p7-flag" aria-hidden="true">
-            {t("v7.feed.you")}
-          </span>
-        </div>
-      ) : null}
       {choices.length > SEARCH_FROM && !disabled ? (
         <label className="clarification__find">
           <Icon name="search" size={20} />
@@ -192,6 +178,21 @@ export function Clarification({ answer, disabled, onChoose }: { answer: AgentRes
         )}
         {own.filter((o) => o !== inField).map((o) => button(o, true))}
       </ul>
+      {/* в разметке — после вариантов: первым с клавиатуры и вслух идёт выбор, а не «Напишу сам»; на листе графа стоит над ними (order) */}
+      {field && !disabled ? (
+        <div className="p7-cell clarification__ask" data-ask="true">
+          <p className="p7-label">{t(`v7.feed.field.${field}`)}</p>
+          {inField ? (
+            <button type="button" className="option-button clarification__write" data-own="true" onClick={() => onChoose(inField)}>
+              <Icon name="pen" size={20} className="option-button__go" />
+              <BankText className="option-button__label" value={inField.label} />
+            </button>
+          ) : null}
+          <span className="p7-flag" aria-hidden="true">
+            {t("v7.feed.you")}
+          </span>
+        </div>
+      ) : null}
       {blank ? (
         <div className="clarification__place" aria-hidden="true">
           <PaperPlace byLabel={t("v7.will_fill")} />
