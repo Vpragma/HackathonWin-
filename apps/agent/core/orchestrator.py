@@ -2140,6 +2140,8 @@ class Orchestrator:
             run.allowed_drafts |= {"create_payment_draft"} if last[2] in ("create_payment_draft", "repeat_payment") else set()
             run.log.emit("verification", "system", result_brief="назван другой получатель: второй документ, прежний не трогаем")
             return None
+        if mine in everyone and re.search(r"(?<![а-я])(?:это|гэта)(?![а-я])", low):
+            fix = {**fix, "reassigned": True}
         if len(others) == 1 and (not payees.twins(others[0], book) or payees.exact_said(run.message, others[0])):
             return {**fix, "recipient": others[0].name, "recipient_id": others[0].id}  # «ой нет не бухгалтер профи а лак краске»
         if "recipient" not in fix and len(others) == 1:
@@ -2329,6 +2331,16 @@ class Orchestrator:
                 run.view.resolved.pop("purpose", None)
                 if "purpose" in fix:
                     new["purpose"] = str(fix["purpose"])
+            elif "purpose" in fields and "purpose" not in fix and "counterparty_id" in fields:
+                # за что платят, сказано прежнему получателю. Назвали новое — берём его; «50 это Савицкому, а не Стройдреву» —
+                # другой платёж: чужого назначения молча не переносим, спросим, как при новом (круг 4)
+                said = purposes.from_words([run.message]) if re.search(r"(?<![а-яё])за\s+(?!\d)[а-яё]", intent.spoken(run.message)) else ""
+                if said:
+                    new["purpose"] = run.view.resolved["purpose"] = expected.purpose_text(said)[:210]
+                elif fix.get("reassigned"):
+                    new.pop("purpose", None)
+                    run.view.resolved.pop("purpose", None)
+                    run.view.human_messages = [run.message]  # «за доски» из прошлой реплики — про прежнего получателя
         # поправку делает код: ссылка и «ожидаемый платёж» этой реплики к ней не относятся
         run.expected = None
         run.view.reference = None
