@@ -113,15 +113,26 @@ test("под прошлым ходом варианты вопроса неак�
   await expectCard(next!, "вариант после перезагрузки", [/207,00/]);
 });
 
-test("«Почему так?» → «Не так»: ничего не отправляет, начало фразы в поле", async ({ home: page }) => {
-  const turn = await ask(page, "сколько денег на счёте");
-  await option(turn, /Почему так/).click();
-  const wrong = page.getByRole("button", { name: /^Не так/ }).last();
-  await expect(wrong, "в «Почему так?» есть «Не так»").toBeVisible();
-  const sent = await press(page, wrong, false);
-  expect.soft(sent === null, "«Не так» ничего не отправляет").toBe(true);
-  expect.soft(await page.locator(".composer__input").last().inputValue(), "в поле — «Не так: …»").toMatch(/Не так/);
-});
+// «Не так» — у каждого допущения. Ответ, который ничего не предполагал («сколько денег на счёте»), и спорить не о чем: кнопки там нет.
+for (const phrase of ["сколько пришло за прошлый месяц", "заплати Ковалёву 143 за аренду", "повтори последний платёж"]) {
+  test(`«Почему так?» → «Не так»: ничего не отправляет, начало фразы в поле — «${phrase}»`, async ({ home: page }) => {
+    const turn = await ask(page, phrase);
+    await option(turn, /Почему так/).click();
+    const assumed = page.locator(".why-details__list li");
+    await expect(assumed.first(), "помощник сказал, что предположил").toBeVisible();
+    const each = await assumed.count();
+    // на телефоне у счёта списания та же кнопка называется «Другой счёт»
+    const wrong = page.locator(".why-details").getByRole("button", { name: /^(Не так|Другой счёт)$/ });
+    await expect(wrong, "«Не так» — у каждого допущения").toHaveCount(each);
+    const words = (await assumed.first().innerText()).replace(/\s+/g, " ").replace(/ (Не так|Другой счёт)$/, "");
+    const sent = await press(page, wrong.first(), false);
+    expect.soft(sent === null, "«Не так» ничего не отправляет").toBe(true);
+    const input = page.getByLabel("Сообщение помощнику").last();
+    expect.soft((await input.inputValue()).replace(/\s+/g, " "), "в поле — «Не так: …» и само допущение").toContain(`Не так: ${words}`);
+    await expect.soft(page.locator(".sheet__box"), "на телефоне лист закрыт: начатую фразу видно").toHaveCount(0);
+    await expect.soft(input, "поле с начатой фразой — перед глазами, курсор в нём").toBeFocused();
+  });
+}
 
 test("карточка подписи: «Исправить» ставит начало фразы, «сумма 150» — новый документ", async ({ home: page }) => {
   const turn = await ask(page, "заплати Ковалёву 140 за аренду");
@@ -191,7 +202,9 @@ async function talksFrom(page: Page, where: string, name: RegExp): Promise<void>
 
 for (const [where, name] of [
   ["/analytics", /сэкономить/i],
-  ["/products?tab=credit", /Внести досрочно/i],
+  // досрочный платёж: «Погасить раньше» — в словах помощника, «Подготовить в чате» — под расчётом банка
+  ["/products?tab=credit", /Погасить раньше/i],
+  ["/products?tab=credit", /Подготовить в чате/i],
   ["/products?tab=credit", /Погасить полностью/i],
   ["/products?tab=cards", /Оформить/i],
   ["/capabilities", /Сколько у меня денег/i],
