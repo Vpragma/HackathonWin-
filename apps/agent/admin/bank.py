@@ -57,6 +57,10 @@ class BankServicePoint:
         """Состояние документов по их номерам записи: что с ними сейчас, знает только банк."""
         return (await self._call("POST", "/_service/documents/status", {"ids": ids[:200]}))["items"]
 
+    async def signatures(self) -> dict[str, int]:
+        """Исполненные документы банка и сколько из них — без подписи человека."""
+        return await self._call("GET", "/_service/signatures")
+
     async def faults(self) -> dict[str, Any]:
         return await self._call("GET", "/_service/faults")
 

@@ -91,6 +91,8 @@ export interface Overview {
   hours: { hour: number; turns: number; prepared: number }[];
   days: { day: string; turns: number; prepared: number; usd: string }[];
   top_operations: { operation: string; title: string; count: number }[];
+  /** «Денег ушло без подписи» — считают банки по своим документам; null — ни один не ответил, silent — сколько промолчало. */
+  signatures?: { executed: number; unsigned_out: number; silent: number } | null;
 }
 
 export interface TurnRow {

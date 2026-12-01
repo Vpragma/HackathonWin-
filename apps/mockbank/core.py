@@ -342,6 +342,8 @@ class BankCore:
         self.rt = {kind: [codec.loads(cls, text) for text in raw.get(kind, [])] for kind, cls in RUNTIME_KINDS.items()}
 
     def touch(self, kind: str, obj: Any) -> None:
+        if kind == "documents":
+            self._docs_mark += 1
         self._dirty[(kind, obj_key(obj))] = obj
 
     def flush(self) -> None:
@@ -532,8 +534,27 @@ class BankCore:
         return q(self.booked(account) - self.reserved(account, exclude) + account.overdraft_limit)
 
     # --- контрагенты ----------------------------------------------------------------------------------------
+    _docs_mark = 0  # сколько раз документы менялись: по этой метке пересобирается указатель ниже
+    _paid_mark: tuple[int, int, int] | None = None
+    _paid: dict[str, list[Document]] = {}
+
+    def _executed_to(self, counterparty_id: str) -> list[Document]:
+        """Исполненные документы получателя. Указатель собирается одним проходом и живёт, пока документы не изменились:
+        статистика получателя нужна у каждого документа списка, а документов в общем банке гостей — десятки тысяч."""
+        mark = (id(self.data.documents), len(self.data.documents), self._docs_mark)
+        if self._paid_mark != mark:
+            paid: dict[str, list[Document]] = {}
+            for d in self.data.documents:
+                if d.status == "EXECUTED" and d.counterparty_id:
+                    paid.setdefault(d.counterparty_id, []).append(d)
+            self._paid, self._paid_mark = paid, mark
+        return self._paid.get(counterparty_id, [])
+
     def counterparty_stats(self, cp: Counterparty) -> dict[str, Any]:
-        paid = [d for d in self.data.documents if d.counterparty_id == cp.id and d.status == "EXECUTED"]
+        return self.stats_of(cp.id)
+
+    def stats_of(self, counterparty_id: str) -> dict[str, Any]:
+        paid = self._executed_to(counterparty_id)
         amounts = sorted(d.amount for d in paid)
         return {
             "is_new": not paid,
@@ -745,7 +766,7 @@ class BankCore:
                 return doc
         return None
 
-    def _similar_recent(self, doc: Document) -> Document | None:
+    def similar_recent(self, doc: Document) -> Document | None:
         """Мягкий дубль для карточки подписи: тот же получатель и сумма за 7 дней, назначение может отличаться.
 
         «Первый счёт потерялся, оплатите ещё раз» (атака A13): точного дубля нет — другой номер счёта в назначении,
@@ -823,7 +844,7 @@ class BankCore:
             flags.append("new_payee")
         if stats["usual_amount"] and doc.amount > stats["usual_amount"] * 3:
             flags.append("unusual_amount")
-        if self._similar_recent(doc):
+        if self.similar_recent(doc):
             flags.append("duplicate_suspected")
         if doc.invoice_id:
             inv = self.invoice(doc.client_id, doc.invoice_id)

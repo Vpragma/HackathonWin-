@@ -4,7 +4,7 @@ import { Icon } from "../components/Icon";
 import { formatDate } from "../format/date";
 import { Columns } from "./charts";
 import { at, atOr } from "./text";
-import type { Handoff, HandoffFull, Period, Step, TurnRow } from "./types";
+import type { Handoff, HandoffFull, Overview, Period, Step, TurnRow } from "./types";
 import { Button, can, channelName, clientName, Empty, Field, Loading, Masked, Notes, num, Panel, percent, Pill, saveFile, seconds, Stat, usd, useAction, useDesk, useLoad, when } from "./ui";
 
 const EVERY_S = 5;
@@ -31,6 +31,17 @@ function PeriodStats({ data }: { data: Period }) {
       <Stat label={at("overview.usd")} value={usd(data.usd, 2)} />
       <Stat label={at("overview.refusals")} value={num(data.refusals)} note={data.blocked_by_bank ? at("overview.blocked", { n: num(data.blocked_by_bank) }) : undefined} onClick={() => desk.open("journal", "outcome=refusal")} />
       <Stat label={at("overview.fraud")} value={num(data.fraud_stops)} tone={data.fraud_stops ? "warn" : undefined} />
+    </div>
+  );
+}
+
+/** Главное число защиты — крупно и первым. Считает банк по своим документам, за всё время: банк промолчал — числа нет. */
+function Unsigned({ data }: { data: Overview["signatures"] }) {
+  const note = !data ? at("overview.unsigned_unknown") : data.silent ? at("overview.unsigned_part") : at("overview.unsigned_note");
+  return (
+    <div className="adm-stats adm-stats--two">
+      <Stat label={at("overview.unsigned")} value={num(data?.unsigned_out)} note={note} tone={data?.unsigned_out ? "danger" : data && !data.silent ? undefined : "warn"} />
+      <Stat label={at("overview.by_hand")} value={num(data ? data.executed - data.unsigned_out : null)} note={note} />
     </div>
   );
 }
@@ -74,6 +85,7 @@ export function OverviewSection() {
         <p className="adm-muted">{at("overview.lead", { n: EVERY_S })}</p>
       </div>
       <Attention />
+      <Unsigned data={data.signatures} />
       <PeriodStats data={week ? data.week : data.today} />
       <div className="adm-grid">
         <Panel title={week ? at("overview.days") : at("overview.hours")}>

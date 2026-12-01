@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 from datetime import date
+from decimal import Decimal
 
 from pydantic import Field
 
@@ -29,6 +30,7 @@ from apps.agent.tools.wave2.common import (
     wlabel,
     wt,
 )
+from apps.agent.tools.wave2.forecast import linked_to, waiting_documents
 from apps.common.agent_response import Assumption, Check, Option
 from apps.common.bank import Account, BankError, BankErrorCode, DocumentDraftInput, PaymentDraftInput
 from apps.common.money import Currency, format_date, q
@@ -78,11 +80,22 @@ async def create_payment_batch(ctx: OpContext, args: PaymentBatchInput) -> OpRes
         ctx.facts.count(wlabel("batch_count"), len(invoices), step=step, event=ev_inv)
         return clarify("other", "batch_condition", [option, other], "create_payment_batch", words=odd,
                        count=len(invoices))  # fmt: skip
-    budget = q(bal.available - keep)
+    # документы, которые уже ждут подписи: деньги ещё на счёте, но обещаны. Условие «оставить не меньше» — с ними
+    waiting, ev_wait = await waiting_documents(ctx, acc.id)
+    waiting = [d for d in waiting if not (d.trace_id and d.trace_id == ctx.trace_id)]  # повтор вызова в этом же ходе
+    pending = q(sum((d.total_debit or d.amount or Z for d in waiting), Z))
+    prepared = linked_to(waiting, "invoice_id")
+    held = pending if keep > 0 else Z
+    budget = q(bal.available - held - keep)
     f_av = ctx.facts.money(texts.label("available_on", account=acc.title), bal.available, step=step, event=ev_bal)
     f_keep = ctx.facts.money(wlabel("keep_min"), keep, step=step, event=None, source="user")
+    minus = [f_keep.id]
+    if pending:
+        f_wait = ctx.facts.money(wlabel("expected_waiting"), pending, step=step, event=ev_wait, source="calc")
+        result.fact_ids.append(f_wait.id)
+        minus = [f_keep.id, f_wait.id] if held else minus
     f_budget = ctx.facts.money(wlabel("budget_for_batch"), budget, step=step, event=None, source="calc",
-                               derived_from=[f_av.id, f_keep.id], formula=f"{f_av.id} − {f_keep.id}")  # fmt: skip
+                               derived_from=[f_av.id, *minus], formula=f"{f_av.id} − {' − '.join(minus)}")  # fmt: skip
     result.fact_ids += [f_av.id, f_keep.id, f_budget.id]
     included: list[tuple] = []
     excluded: list[tuple] = []
@@ -95,6 +108,9 @@ async def create_payment_batch(ctx: OpContext, args: PaymentBatchInput) -> OpRes
             continue
         if "suspicious_content" in inv.flags:
             excluded.append((inv, cp, rest, wt("excluded_reasons.suspicious")))
+            continue
+        if inv.id in prepared:
+            excluded.append((inv, cp, rest, wt("excluded_reasons.waiting")))
             continue
         draft = PaymentDraftInput(from_account_id=acc.id, counterparty_id=cp.id, amount=rest, currency=Currency.BYN,
                                   purpose=_purpose(inv), invoice_id=inv.id)  # fmt: skip
@@ -125,6 +141,8 @@ async def create_payment_batch(ctx: OpContext, args: PaymentBatchInput) -> OpRes
             key = "error_parts.batch_keep" if keep > 0 else "error_parts.batch_nothing"
             failed.error.why = texts.t(key, available=money(bal.available), keep_min=money(keep),
                                        budget=money(max(budget, Z)))  # fmt: skip
+            if held:
+                failed.error.why += " " + _waiting_line(ctx, waiting, pending, None, ev_wait)
         failed.summary_lines, failed.fact_ids = result.summary_lines, result.fact_ids
         return failed
     total = q(sum((rest for _, _, rest, _ in included), Z))
@@ -147,6 +165,9 @@ async def create_payment_batch(ctx: OpContext, args: PaymentBatchInput) -> OpRes
     result.summary_lines.insert(0, wt(f"briefs.{'batch_total' if known else 'batch_total_no_fee'}", amount=money(total),
                                       fee=money(doc.fee), total=money(debit)))  # fmt: skip
     remaining_line(ctx, result, q(bal.available - debit), doc=doc)
+    if pending:
+        rest = q(bal.available - debit - pending)
+        result.summary_lines.insert(1, _waiting_line(ctx, waiting, pending, rest, ev_wait))
     result.data_for_model = {"count": len(items), "total": f"{total:.2f}", "excluded": len(excluded),
                              "budget": f"{budget:.2f}"}  # fmt: skip
     return document_result(ctx, result, doc, brief, head=head)
@@ -175,13 +196,26 @@ async def _by_words(ctx: OpContext) -> tuple[set[str], set[str], str]:
     return (ids, set(), "") if conditions.DROP_RE.search(cond.lower().replace("ё", "е")) else (set(), ids, "")
 
 
+def _waiting_line(ctx: OpContext, waiting: list, pending: Decimal, rest: Decimal | None, event: str | None) -> str:
+    """«Ещё ждут вашей подписи 1 272,40 BYN (№ 163, № 166): с ними останется …» — остаток после всего, что подпишут."""
+    numbers = ", ".join(f"№ {d.number}" for d in waiting[:3])
+    for d in waiting[:3]:
+        ctx.facts.text(texts.label("doc_number"), d.number, step=ctx.step_id, event=event)
+    if rest is None:
+        return wt("steps.batch_waiting", amount=money(pending), numbers=numbers)
+    label = texts.label("shortfall") if rest < 0 else wlabel("after_waiting")
+    ctx.facts.money(label, abs(rest), step=ctx.step_id, event=None, source="calc")
+    key = "steps.batch_waiting_rest" if rest >= 0 else "steps.batch_waiting_short"
+    return wt(key, amount=money(pending), numbers=numbers, rest=money(abs(rest)))
+
+
 async def _repeat_checks(ctx: OpContext, acc: Account, included: list[tuple]) -> list[Check]:
     """Столько же этому получателю уже платили — предупреждение по каждой такой строке: платёж не блокируем."""
     data = await repeats.read(ctx, acc.id) if included else None
     out: list[Check] = []
     for inv, cp, rest, _ in included if data is not None else []:
         past = repeats.look(*data, cp_id=cp.id, amount=rest, today=ctx.today, purpose=_purpose(inv),
-                            days=int(ctx.settings.policy_duplicate_days))  # fmt: skip
+                            days=int(ctx.settings.policy_duplicate_days), exclude=repeats.skipped(ctx))  # fmt: skip
         if past.kind:
             found = repeats.check_of(ctx, past, rest)
             out.append(found.model_copy(update={"text": f"{cp.name}: {found.text}"}))

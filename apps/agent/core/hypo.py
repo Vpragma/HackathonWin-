@@ -16,7 +16,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from apps.agent import texts
-from apps.agent.core import bank_caps, intent, payees, purposes
+from apps.agent.core import bank_caps, intent, payees, purposes, undo
 from apps.agent.llm.base import ToolCall
 from apps.agent.tools.money.common import mlabel
 from apps.agent.tools.money.reads import asks_closing
@@ -245,6 +245,12 @@ async def _args(run: Run, low: str, amount: Decimal | None, *, fee: bool = False
         return "get_tariffs_and_limits", {"topic": texts.t("plain.fee_other_bank"), "include_limits": False}
     if PAY_RE.search(low) or fee:
         found = {c.id: c for m in payees.mentions(run.message, await payees.book(run)) for c in m.cps}
+        if not found and (pay := PAY_RE.search(low)) is not None:
+            # «если я заплачу пчёлке 100»: по словарю имён «Пчёлка-Учёт» не видна, её найдёт банк — по словам сразу после глагола
+            for word in undo.payee_words(low[pay.end() :]):
+                found = {f.counterparty.id: f.counterparty for f in await run.gw.search_counterparties(word) if f.score >= 0.85}
+                if found:
+                    break
         if len(found) == 1:
             return "get_tariffs_and_limits", {"about": "payment", "amount": said["amount"], "counterparty_id": next(iter(found))}
     return None

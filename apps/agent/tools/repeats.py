@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -26,6 +27,7 @@ PERIOD_RE = re.compile(r"(?<![а-яё])за\s+(" + "|".join(MONTHS_NOM) + r")\s+
 INVOICE_RE = re.compile(r"сч[её]т\w*\s*№\s*([\w/-]+)", re.IGNORECASE)
 PAID = frozenset({DocStatus.SIGNED, DocStatus.ACCEPTED, DocStatus.EXECUTED})
 WAITING = frozenset({DocStatus.DRAFT, DocStatus.AWAITING_SIGNATURE})
+GONE = frozenset({DocStatus.CANCELLED, DocStatus.REJECTED, DocStatus.EXPIRED})  # этим документом уже никто не заплатит
 HISTORY_DAYS = 120  # столько истории хватает, чтобы узнать ежемесячный платёж
 REGULAR_WINDOW = 3  # ежемесячному платежу тревога только в эти дни
 CODE = "duplicate_30d"
@@ -108,16 +110,17 @@ def look(
     today: date,
     days: int,
     purpose: str = "",
-    exclude: str = "",
+    exclude: str | Collection[str] = "",
 ) -> Past:
     """Чистая функция: по выписке и документам — что уже было. `today` — день, на который готовится платёж; `exclude` —
-    сам этот документ, если он уже создан."""
+    сам этот документ, если он уже создан, и те, что он заменяет."""
+    skip = {exclude} if isinstance(exclude, str) else set(exclude)
     mine = [t for t in history if t.counterparty_id == cp_id and t.direction == "debit" and t.category != "bank_fee"]
     same = sorted((t for t in mine if t.amount == amount), key=lambda t: t.booked_at)
     gaps = [(b.booked_at.date() - a.booked_at.date()).days for a, b in zip(same, same[1:], strict=False)]
     regular = len(same) >= 3 and all(25 <= g <= 35 for g in gaps[-2:])
     past = Past(since=today - timedelta(days=REGULAR_WINDOW if regular else days), regular=regular)
-    own = [d for d in docs if d.id != exclude and d.payee is not None and d.payee.id == cp_id and d.amount == amount]
+    own = [d for d in docs if d.id not in skip and d.payee is not None and d.payee.id == cp_id and d.amount == amount]
     numbers = {d.id: d.number for d in docs}
     booked = {t.document_id for t in mine if t.document_id}
     moved = [(t.booked_at.date(), numbers.get(t.document_id or "", "")) for t in same]
@@ -140,6 +143,44 @@ def look(
             last = max(paid, key=lambda t: t.booked_at)
             past.period = (wanted, last.booked_at.date(), last.amount)
     return past
+
+
+@dataclass(frozen=True)
+class Twin:
+    """О каких черновиках говорит предупреждение и что в нём сказано кроме них."""
+
+    ids: tuple[str, ...]
+    amount: Decimal
+    rest: str = ""
+
+
+def skipped(ctx: OpContext, *ids: str) -> set[str]:
+    """Документы, с которыми новый не сравнивают: он сам и те, что он заменяет, — их отменяет этот же ход."""
+    return {i for i in (*ids, *(getattr(ctx.session, "replacing", None) or [])) if i}
+
+
+async def refresh(gw: Any, checks: list[Check], twins: dict[str, Twin]) -> None:
+    """Черновик, о котором предупредили, уже отменён — этим ходом или до показа карточки: о нём не предупреждаем. Другой
+    живой черновик или подписанный платёж предупреждение оставляют. Банк не ответил — остаётся как было."""
+    for check in checks:
+        twin = twins.get(check.text) if check.code == CODE else None
+        if twin is None:
+            continue
+        try:
+            docs = [await gw.get_document(i) for i in twin.ids]
+        except BankError:
+            continue
+        left = next((d for d in docs if d.status not in GONE), None)
+        if left is not None and left.id == twin.ids[0] and left.status in WAITING:
+            continue
+        said = twin.rest
+        if left is not None:
+            values = {"doc_number": left.number, "amount": format_money(twin.amount)}
+            key = "warning_pending" if left.status in WAITING else "warning"
+            found = texts.t(f"checks.{CODE}.{key}", **values, date=format_date(status_day(left)))
+            said = f"{said} {found}".strip()
+        check.result = "warning" if said else "passed"
+        check.text = said or texts.t(f"checks.{CODE}.passed_gone")
 
 
 def _text(past: Past, amount: Decimal) -> tuple[str, dict[str, Any]]:
@@ -170,10 +211,13 @@ def check_of(ctx: OpContext, past: Past, amount: Decimal) -> Check:
         ids.append(ctx.facts.date(texts.label("same_payment_date"), when, step=step, event=event).id)
         paid = past.period[2] if past.period is not None else amount
         ids.append(ctx.facts.money(texts.label("same_payment"), paid, step=step, event=event).id)
-    text = texts.t(f"checks.{CODE}.{key}", **values)
+    rest = text = texts.t(f"checks.{CODE}.{key}", **values)
     if past.kind not in ("", "pending") and past.waiting:
         waits = {"doc_number": past.waiting[0].number, "amount": format_money(amount)}
         text += " " + texts.t(f"checks.{CODE}.warning_pending", **waits)
+    if past.waiting and (twins := getattr(ctx.session, "twins", None)) is not None:
+        ids = tuple(d.id for d in past.waiting)
+        twins[text] = Twin(ids, amount, "" if past.kind == "pending" else rest)
     result = key.split("_")[0]
     return Check(code=CODE, result=result, text=text, fact_ids=ids, source="policy")  # type: ignore[arg-type]
 
@@ -283,7 +327,7 @@ async def check(
         text = texts.t(f"checks.{CODE}.not_checked")
         return Check(code=CODE, result="not_checked", text=text, source="policy"), text
     past = look(*data, cp_id=cp_id, amount=amount, today=on or ctx.today, days=int(ctx.settings.policy_duplicate_days),
-                purpose=purpose, exclude=exclude)  # fmt: skip
+                purpose=purpose, exclude=skipped(ctx, exclude))  # fmt: skip
     found = check_of(ctx, past, amount)
     key, values = _text(past, amount)
     if past.kind == "recent" and values["doc_number"]:
