@@ -244,3 +244,35 @@ def test_unnamed_difference_has_no_reason(site, monkeypatch):
     for bank, rest in (("a", "4 870,40"), ("b", "6 412,30")):
         said = ask(site, bank, "Разница — это зарезервированные суммы.")["summary"].replace("\xa0", " ")
         assert f"Остаток на счёте — {rest} BYN." in said and "резервир" not in said and "овердрафт" not in said, said
+
+
+# --- 3: назначение при смене получателя ---------------------------------------------------------------------------------------------
+MOVED = {"a": ("стройдревпрому", "за доски", "савицкому олегу", "Савицкий Олег"), "b": ("Пчёлке-Учёт", "за бухгалтерию", "чистому кругу", "Чистый круг")}
+
+
+@BOTH
+def test_purpose_of_another_payee_is_not_carried_silently(site, bank):
+    """«стоп, 50 это савицкому олегу, а не стройдреву»: за доски платили не ему — спрашиваем, прежний ждёт до ответа."""
+    old, what, new, name = MOVED[bank]
+    talk = site.talk(bank)
+    first = site.document(talk, talk.send(f"заплати {old} 56 {what}"))
+    a = talk.send(f"стоп, 56 это {new}, а не {old}")
+    assert a["kind"] == "clarification" and "назначени" in a["summary"].lower() and not a["pending_actions"], a["summary"]
+    assert first.status == "DRAFT" and len([d for d in site.documents(talk) if str(d.amount) == "56.00" and d.status == "DRAFT"]) == 1
+    done = talk.send("за доставку")
+    if done["kind"] == "clarification":
+        done = talk.press("o1")  # банк Б: код назначения
+    doc = site.document(talk, done)
+    assert name in doc.payee_name and str(doc.amount) == "56.00" and "доставку" in doc.purpose and what not in doc.purpose, doc.purpose
+    assert next(d for d in site.documents(talk) if d.id == first.id).status == "CANCELLED"
+
+
+@BOTH
+@pytest.mark.parametrize("said", ["стоп, 57 это {new} за доставку, а не {old}", "нет, {new} за доставку"])
+def test_purpose_named_in_the_correction_is_taken(site, bank, said):
+    old, what, new, name = MOVED[bank]
+    talk = site.talk(bank)
+    talk.send(f"заплати {old} 57 {what}")
+    a = done(site, talk, said.format(old=old, new=new))
+    doc = site.document(talk, a)
+    assert name in doc.payee_name and str(doc.amount) == "57.00" and "доставку" in doc.purpose and what not in doc.purpose, (a["summary"], doc.purpose)
