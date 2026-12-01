@@ -806,6 +806,7 @@
     "one": "С {date_from} по {date_to} вы заплатили: {parts}.",
     "many": "С {date_from} по {date_to} вы заплатили им {total}: {parts}.",
     "nothing": "Платежей получателю {payee} с {date_from} по {date_to} не было.",
+    "nothing_many": "Платежей получателям {payee} с {date_from} по {date_to} не было.",
     "part": "{payee} — {amount}",
     "part_none": "{payee} — ничего"
   },

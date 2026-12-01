@@ -239,6 +239,11 @@ async def apply(orch: Orchestrator, run: Run, doc: Document, text: str) -> bool:
     return True
 
 
+PURPOSE_WORDS_RE = re.compile(
+    r"(?:назначени\w*|прызначэнн\w*)(?![а-яё])[^,;.]*|(?<![а-яё])(?:за|оплат\w*\s+(?:за|по))\s+[^,;.]*", re.IGNORECASE
+)
+
+
 async def fields(orch: Orchestrator, run: Run, doc: Document, text: str) -> dict[str, Any]:
     """Что названо: сумма («сто двадцать», «не 500, а 120»), получатель, назначение, дата."""
     if exact := corrections.explicit_purpose(text):
@@ -252,9 +257,11 @@ async def fields(orch: Orchestrator, run: Run, doc: Document, text: str) -> dict
     amounts = list(dict.fromkeys(a for a in takeback.amounts(said) if a > 0 and a != doc.amount)) if found is None or found.amount is None else [found.amount]
     if len(amounts) == 1:
         out["amount"] = amounts[0]
+    # «назначение за стекло» — слова назначения: «Стеклодекор» из них получателем не становится
+    whom = PURPOSE_WORDS_RE.sub(" ", said)
     try:
         book = await payees.book(run)
-        named = payees.distinct(takeback.names(said, [x for x in payees.mentions(said, book) if payees.sure(said, x)], book))
+        named = payees.distinct(takeback.names(whom, [x for x in payees.mentions(whom, book) if payees.sure(whom, x)], book))
     except BankError:
         named = []
     mine = doc.fields.counterparty_id if doc.fields is not None else None

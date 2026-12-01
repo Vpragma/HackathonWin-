@@ -109,3 +109,26 @@ def test_model_refusal_for_the_users_own_command_is_a_refusal(stand: Stand, bank
     assert reply.kind != "error", reply.text
     assert stand.documents(bank) == before
     assert "{" not in reply.text
+
+
+# --- найдено при слиянии: сумма рядом с «допиши в назначение», получатель из слов назначения, встречный вопрос не о тех ---------
+@pytest.mark.parametrize("said", ["допиши в назначение: за декабрь, сумму поставь 850", "пусть будет 850 и добавь в назначение «за декабрь»"])
+def test_amount_next_to_the_added_purpose_is_kept(stand: Stand, said: str) -> None:
+    card = stand.say("a", "заплати ковалёву 800 за аренду")
+    fixed = stand.say("a", said, session=card.body["session_id"])
+    assert fixed.kind == "confirmation_required" and "850,00 BYN" in plain(fixed.text), fixed.text
+    assert "аренду за декабрь" in fixed.doc["fields"]["purpose"], fixed.doc["fields"]
+
+
+def test_words_of_the_purpose_do_not_change_the_payee(stand: Stand) -> None:
+    card = stand.say("a", "заплати лаккраске 77 за лаки")
+    number = card.doc["number"]
+    fixed = stand.say("a", f"измени платёж № {number}: назначение за стекло", session=card.body["session_id"])
+    assert "Стеклодекор" not in fixed.text, fixed.text
+
+
+def test_question_about_something_else_is_not_about_the_options(stand: Stand) -> None:
+    asked = stand.say("a", "заплати савицкому")
+    assert asked.kind == "clarification", asked.text
+    reply = stand.say("a", "сколько я потратил на рекламу", session=asked.body["session_id"])
+    assert "Савицк" not in reply.text.split("Вернёмся")[0], reply.text
