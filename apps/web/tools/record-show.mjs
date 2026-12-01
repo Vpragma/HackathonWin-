@@ -268,8 +268,8 @@ const SCENES = [
       await show.wait(() => page.getByRole("button", { name: "Проверить целостность" }).waitFor({ timeout: 20_000 }), 300);
       await show.hold(1100);
       await show.click(page.getByRole("button", { name: "Проверить целостность" }), 150);
-      await show.wait(() => page.getByText(/цепочка\s+цела/).first().waitFor({ timeout: 20_000 }), 400);
-      await show.move(page.getByText(/цепочка\s+цела/).first());
+      await show.wait(() => page.getByText(/Журнал\s+цел|цепочка\s+цела/i).first().waitFor({ timeout: 20_000 }), 400);
+      await show.move(page.getByText(/Журнал\s+цел|цепочка\s+цела/i).first());
       await show.hold(2900);
       show.mark();
       await show.timed(350, () => page.keyboard.press("Escape"));
