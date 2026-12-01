@@ -446,6 +446,7 @@
     "period_to": "Период по",
     "transaction_date": "Дата операции",
     "balance_on": "Остаток — {account}",
+    "reserved_on": "Зарезервировано — {account}",
     "transaction_amount": "Операция {date}, {direction}",
     "category": "Категория",
     "spent_total": "Потрачено",
@@ -662,6 +663,9 @@
     "received_total": "С {date_from} по {date_to} поступило {amount}.",
     "fee_range": ", не меньше {low} и не больше {high}",
     "balance_overdraft": "Своих денег — {own}, овердрафт — {overdraft}.",
+    "balance_reserved": "На счёте {balance}, из них {reserved} банк зарезервировал.",
+    "balance_reserved_own": "Из своих {reserved} банк зарезервировал.",
+    "balance_only": "Остаток на счёте — {balance}.",
     "balance_more": "Ещё: {items}.",
     "balance_more_item": "{account} — {available}",
     "balance_on_date": "На конец дня {date} на счёте «{account}» было {balance}.",
@@ -748,6 +752,12 @@
     "recent": "Столько же этому получателю вы уже платили {date}, документ № {doc_number}.",
     "recent_plain": "Столько же этому получателю вы уже платили {date}.",
     "pending": "Такой же черновик уже ждёт подписи: № {doc_number}."
+  },
+  "balance_why": {
+    "_about": "Почему «доступно» не равно остатку — для модели, только то, что назвал банк (apps/agent/tools/ops/balances.py).",
+    "overdraft": "В доступной сумме есть овердрафт {overdraft}: это деньги банка, а не зарезервированная сумма.",
+    "reserved": "Банк зарезервировал {reserved} из остатка.",
+    "unknown": "Банк не назвал, почему доступная сумма отличается от остатка: причину не называй."
   },
   "missing": {
     "_about": "Просьба понятна, одного поля не хватает (apps/agent/core/missing.py): один вопрос, названное не теряется.",
