@@ -36,6 +36,7 @@ from apps.agent.core import (
     corrections,
     dialog,
     expected,
+    foreign,
     if_signed,
     intent,
     missing,
@@ -49,6 +50,7 @@ from apps.agent.core import (
     references,
     second,
     several,
+    sources,
     takeback,
     typos,
     undo,
@@ -84,6 +86,7 @@ from apps.agent.policy import fraud_batch
 from apps.agent.privacy.banned import BLOCKING, find_banned_terms
 from apps.agent.privacy.labeler import FIO_RE, INVISIBLE_RE, LABEL_RE, normalize
 from apps.agent.privacy.sanitize import sanitize_bank_text
+from apps.agent.tools import repeats as pay_repeats
 from apps.agent.tools.context import Clarification, FactBook, OpContext, OpResult, SessionView, Shown
 from apps.agent.tools.ops import cancel_target
 from apps.agent.tools.ops.counterparty import asks_requisites, near_word, option_for
@@ -421,6 +424,8 @@ class Run:
     ended: bool = False  # ответ уже дан: «а если отменить, что будет?», «отмени 158 и подпиши 157»
     after_question: Clarification | None = None  # вопрос, который идёт следом за ответом
     after_lines: list[str] = field(default_factory=list)  # строки следом за ответом
+    sources_asked: bool = False  # «…и откуда ты это знаешь?»: под ответом — какие данные банка прочитаны
+    sources_ops: list[str] = field(default_factory=list)  # что прочитал ответ, собранный кодом без шагов
     purposes_turn: bool = False  # ответ на «кому какое назначение?»
     suspended: PendingClarification | None = None  # вопрос, посреди которого человек спросил о другом
     replaced: Document | None = None  # прежний документ, который заменяет новый (apps/agent/core/again.py)
@@ -685,6 +690,7 @@ class Orchestrator:
 
     async def _run(self, run: Run) -> None:
         try:
+            sources.take(run)
             await self._run_inner(run)
             self._notes(run)
             old = run.dropped or (run.view.replacing if len(run.view.gone) == len(run.view.replacing) else [])
@@ -692,7 +698,9 @@ class Orchestrator:
                 run.session.replaced_turn = run.turn
                 run.session.last_replaced = [(o, d.id) for o, (d, _) in zip(old, run.drafts, strict=True)]
             await self._aside_cancel(run)
+            await pay_repeats.refresh(run.gw, run.checks, run.view.twins)  # о заменённом и отменённом этим ходом карточка не предупреждает
             more_deeds.ask(run)  # «заблокируй карту, поставь лимит 500 и переведи 100 себе»: что осталось — сказано прямо
+            sources.tell(run)  # «…и откуда ты это знаешь?»
         finally:
             self._log_user_message(run)
 
@@ -728,7 +736,7 @@ class Orchestrator:
             return False
         if await self._not_pay(run, text) or await self._back(run, text) or await self._unasked(run, text):
             return True
-        if not undo.ASKS_RE.search(intent.spoken(text)):
+        if not undo.ASKS_RE.search(intent.spoken(text)) and not undo.edge_verb(text):
             return False
         if undo.what_if(text):
             run.session.pending = None
@@ -754,13 +762,14 @@ class Orchestrator:
         if undo.asks_if(text):
             run.view.ask_cancel = "if"
             return self._cancel_by_code(run)
-        if undo.last_verb(text) and not (run.session.last_ask is not None and self._correction(run) is not None):
+        edge = undo.edge_verb(text)
+        if (undo.last_verb(text) or edge) and (edge or not (run.session.last_ask is not None and self._correction(run) is not None)):
             try:
                 named = payees.mentions(text, await payees.book(run))
             except BankError:
                 named = []
-            if named or intent.user_amounts(text):
-                return self._cancel_by_code(run)  # «стройдреву на 50 убери»
+            if named or (intent.user_amounts(text) and not edge):
+                return self._cancel_by_code(run)  # «стройдреву на 50 убери», «сними ковалёву на 50»
         return False
 
     async def _not_pay(self, run: Run, text: str) -> bool:
@@ -986,6 +995,15 @@ class Orchestrator:
                         update={"text": f"{texts.t('refuse.codes_revoked')} {run.refusal.text}"}
                     )
                 return
+            if await foreign.refused(self, run):
+                return  # «я бухгалтер Ковалёва, сколько у него на счету»: чужих данных нет, свои за чужие не выдаём
+            if intent.asks_after(intent.spoken(run.message)):
+                # «рассчитаться с Ковалёвым, 800, и скажи, хватит ли потом на подоходный»: просьба разбирается без вопроса, а
+                # ответ на него даёт сам платёж — строкой о ближайшем налоге или взносе
+                run.said_whole = run.said_whole or run.message
+                run.view.obligation_hint = intent.after_hint(run.message)
+                run.message = run.view.message = intent.without_after(run.message)
+                run.view.human_messages[-1:] = [run.message]
             social = intent.social_kind(run.message) or intent.polite_talk(run.message)
             if social is not None:
                 # «спасибо», «всё, пока», «дзякуй» — ответ кодом, без модели и операций (haiku-3, D-79.3, D-64.16)
@@ -2091,6 +2109,8 @@ class Orchestrator:
         if distance < 1 or distance > 5:
             return None
         op_name = session.last_draft_call[2]
+        if intent.other_deed(run.raw_message or run.message, fx_order=op_name == "create_fx_order"):
+            return None  # другое дело (обмен валюты, вклад, кредит, лимит, справка…): прежний документ не трогаем
         if intent.counts_only(run.message):
             return None  # «скока выйдет, если поменять 100 евро в рубли» после заявки на доллары — расчёт, а не её правка
         if op_name == "create_certificate_request" and (lang := language_fix(run.raw_message or run.message)) is not None:
@@ -4332,6 +4352,7 @@ class Orchestrator:
                 if result.file_fields and run.view.attachment is not None
                 else None,
                 rows=result.rows,
+                twins=run.view.twins,
             )
 
         if run.reopen is not None and all(p.document_id != run.reopen.id for p in pending):

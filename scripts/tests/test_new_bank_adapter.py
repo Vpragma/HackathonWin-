@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import importlib.util
 import json
@@ -50,6 +51,18 @@ def generated(name: str) -> ModuleType:
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
+
+
+def test_drill_banks_have_no_repeated_keys_in_tables() -> None:
+    """Учение 2: «feeKop» стоял в словаре ERRORS дважды, и `check` краснел на линтере. Описания — из самих учений."""
+    specs = sorted((na.ROOT / "work" / "drill").glob("*/openapi.yaml"))
+    assert specs, "описаний учений нет"
+    for spec in specs:
+        text = na.render(na.make_plan(na.Description.load(spec), "drill"))
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.Dict):
+                keys = [k.value for k in node.keys if isinstance(k, ast.Constant)]
+                assert len(keys) == len(set(keys)), (spec.parent.name, sorted(k for k in keys if keys.count(k) > 1))
 
 
 # --- разбор описания ---------------------------------------------------------------------------------------------

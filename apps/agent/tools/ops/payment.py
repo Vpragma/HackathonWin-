@@ -1364,7 +1364,7 @@ async def create_payment_draft(ctx: OpContext, args: CreatePaymentDraftInput) ->
         *result.summary_lines,
         cost.line(amount, overdraft=ctx.overdraft),
     ]
-    calendar_line = await _after_payment_calendar(ctx, own_after, f_after.id, args.obligation_hint)
+    calendar_line = await _after_payment_calendar(ctx, own_after, f_after.id, args.obligation_hint or ctx.session.obligation_hint)
     if calendar_line:
         result.summary_lines.append(calendar_line)
     result.data_for_model = {

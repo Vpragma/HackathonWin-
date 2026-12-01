@@ -160,6 +160,7 @@ class SessionView:
     reference: tuple[str, str, str] | None = None
     # сумма, часть которой не названа или двояка («полторы тысячи с копейками»): операция спросит, а не угадает
     unsure_amount: Any | None = None
+    obligation_hint: str | None = None  # «…и хватит ли потом на подоходный»: «tax» или «fszn»
     # строки прошлого ответа: то, что человек видел
     shown: list[Shown] = field(default_factory=list)
     # операцию зовёт чужая программа: что отменить, она называет сама (apps/agent/tools/ops/cancel_target.py)
@@ -181,6 +182,8 @@ class SessionView:
     gone: list[str] = field(default_factory=list)  # номера прежних документов, которые заменил новый
     # документы, которые поправка заменяет новыми: их отменяет код, а не слова просьбы, и только когда новый готов
     replacing: list[str] = field(default_factory=list)
+    # предупреждения «такой же черновик уже ждёт» и о каких документах они (apps/agent/tools/repeats.py)
+    twins: dict[str, Any] = field(default_factory=dict)
     # что банк в этом ходе не дал («invoice» — счета на оплату): платёж готовится, а проверка — «не проверено»
     unchecked: set[str] = field(default_factory=set)
 

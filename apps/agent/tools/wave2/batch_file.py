@@ -401,7 +401,7 @@ def _paid_before(ctx: OpContext, line: Line, history: list[Transaction], docs: l
     if line.cp is None:
         return
     past = repeats.look(history, docs, cp_id=line.cp.id, amount=line.amount, today=ctx.today, purpose=line.row.purpose,
-                        days=int(ctx.settings.policy_duplicate_days))  # fmt: skip
+                        days=int(ctx.settings.policy_duplicate_days), exclude=repeats.skipped(ctx))  # fmt: skip
     if past.period is not None:
         line.note("paid", date=format_date(past.period[1]))
     elif past.kind in ("recent", "month"):

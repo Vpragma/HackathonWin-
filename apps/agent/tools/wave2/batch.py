@@ -171,7 +171,7 @@ async def _repeat_checks(ctx: OpContext, acc: Account, included: list[tuple]) ->
     out: list[Check] = []
     for inv, cp, rest, _ in included if data is not None else []:
         past = repeats.look(*data, cp_id=cp.id, amount=rest, today=ctx.today, purpose=_purpose(inv),
-                            days=int(ctx.settings.policy_duplicate_days))  # fmt: skip
+                            days=int(ctx.settings.policy_duplicate_days), exclude=repeats.skipped(ctx))  # fmt: skip
         if past.kind:
             found = repeats.check_of(ctx, past, rest)
             out.append(found.model_copy(update={"text": f"{cp.name}: {found.text}"}))
