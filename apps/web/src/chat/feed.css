@@ -682,5 +682,6 @@
 .app4 .turn .op7__sum { font-size: var(--p7-17); font-weight: 600; white-space: nowrap; }
 .app4 .turn .op7__sum[data-in] { color: var(--p7-ok); }
 .app4 .turn .op7__who { grid-column: 1 / -1; font-size: var(--p7-15); line-height: 1.3; }
+.app4 .turn .answer .answer__summary:has(> p.op7) { display: block; }
 .app4 .turn .answer .answer__summary:has(> p.op7:last-child) { padding-bottom: 0; }
-.app4 .turn .answer .answer__summary:has(> p.op7:last-child) + .read { margin-top: 0; border-top: 1px solid var(--p7-rule); }
+.app4 .turn .answer .answer__summary:has(> p.op7:last-child) + .read { margin-top: 0; border-top: 1px solid var(--p7-rule); box-shadow: none; }
