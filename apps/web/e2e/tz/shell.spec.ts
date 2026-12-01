@@ -216,6 +216,11 @@ test("документы: вкладки, избранное, карточка, 
   await page.route("**/bank-tz/api/api/v1/clients/*/documents*", (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ status: 500, error: "Internal Server Error", message: "Внутренняя ошибка сервиса", path: "" }) }));
   await page.goto("/tz/documents");
   await expect(page.getByText("Произошла ошибка при получении документов")).toBeVisible();
+  // экран второго уровня при той же ошибке — тоже с «Обновить», а не вечная загрузка
+  await page.goto("/tz/profile");
+  await expect(page.getByText("Произошла ошибка при получении данных")).toBeVisible();
+  await page.goto("/tz/documents");
+  await expect(page.getByText("Произошла ошибка при получении документов")).toBeVisible();
   await page.unroute("**/bank-tz/api/api/v1/clients/*/documents*");
   await page.getByRole("button", { name: "Обновить" }).click();
   await expect(page.locator(".tz-doc").first()).toBeVisible();

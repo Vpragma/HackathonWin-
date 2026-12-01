@@ -188,6 +188,8 @@ SERVICE_SPELLINGS = (
     "/agent/api/_service/state",
     "/registry/api/_service/faults",
     "/bank-b/api/_service/clock",
+    "/bank-tz/api/_service/reset",
+    "/bank-tz/api/_service/faults/documents",
 )
 
 

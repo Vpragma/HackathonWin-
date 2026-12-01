@@ -9,7 +9,7 @@ import { CreateList, PaymentForm } from "./Create";
 import { DocumentCard, Documents } from "./Documents";
 import { AccountSettings, Home, Requisites, Statement } from "./Home";
 import { About, ActionLog, BankDay, BankRequisites, Info, Products, Profile } from "./More";
-import { Dialog, Icon } from "./ui";
+import { Dialog, Empty, Icon, Page } from "./ui";
 import "./tz.css";
 
 export const BRAND = "Бизнес-кабинет";
@@ -159,6 +159,28 @@ function Shell({ children, chat = false }: { children: ReactNode; chat?: boolean
   );
 }
 
+/** Экран второго уровня: банк не ответил, данных клиента нет — честная ошибка с «Обновить» вместо вечной загрузки. */
+function Guard({ children }: { children: ReactNode }) {
+  const tz = useTz();
+  if (tz.state !== "error" || tz.client) return <>{children}</>;
+  return (
+    <Page title="Банк не отвечает" back="/tz">
+      <div className="tz-card">
+        <Empty
+          art="error"
+          title="Произошла ошибка при получении данных"
+          text={tz.error}
+          action={
+            <button type="button" className="tz-link" onClick={() => void tz.reload()}>
+              Обновить
+            </button>
+          }
+        />
+      </div>
+    </Page>
+  );
+}
+
 export default function TzApp() {
   const [session, setSession] = useState<Session | null>(() => loadSession());
   const [client, setClient] = useState<Client | null>(null);
@@ -295,18 +317,18 @@ export default function TzApp() {
         <div className="tz-frame">
           <Routes>
             <Route index element={<Shell chat><Home /></Shell>} />
-            <Route path="requisites/:account" element={<Requisites />} />
-            <Route path="statement/:account" element={<Statement />} />
-            <Route path="accounts" element={<AccountSettings />} />
+            <Route path="requisites/:account" element={<Guard><Requisites /></Guard>} />
+            <Route path="statement/:account" element={<Guard><Statement /></Guard>} />
+            <Route path="accounts" element={<Guard><AccountSettings /></Guard>} />
             <Route path="documents" element={<Shell><Documents /></Shell>} />
-            <Route path="documents/:id" element={<DocumentCard />} />
+            <Route path="documents/:id" element={<Guard><DocumentCard /></Guard>} />
             <Route path="create" element={<Shell><CreateList /></Shell>} />
-            <Route path="create/payment" element={<PaymentForm />} />
+            <Route path="create/payment" element={<Guard><PaymentForm /></Guard>} />
             <Route path="products" element={<Shell><Products /></Shell>} />
             <Route path="info" element={<Shell><Info /></Shell>} />
-            <Route path="profile" element={<Profile />} />
+            <Route path="profile" element={<Guard><Profile /></Guard>} />
             <Route path="actions" element={<ActionLog />} />
-            <Route path="bank" element={<BankRequisites />} />
+            <Route path="bank" element={<Guard><BankRequisites /></Guard>} />
             <Route path="bank-day" element={<BankDay />} />
             <Route path="about" element={<About />} />
             <Route path="*" element={<Navigate to="/tz" replace />} />

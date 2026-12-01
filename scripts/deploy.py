@@ -78,7 +78,9 @@ def wanted() -> dict[str, Path]:
             if not f.is_file() or f.name in SKIP_NAMES or f.name.startswith(".env"):
                 continue
             # тесты сервисов на сервере не нужны; набор атак — нужен: его запускает экзамен в пульте
-            if set(rel.parts[:-1]) & SKIP_DIRS or f.suffix.lower() not in SUFFIXES or f.stat().st_size > BIG:
+            # каталоги-исключения ищем ниже названной части: «work/tz/data» названа целиком — это данные банка из ТЗ
+            inner = f.relative_to(ROOT / base).parts[:-1]
+            if set(inner) & SKIP_DIRS or f.suffix.lower() not in SUFFIXES or f.stat().st_size > BIG:
                 continue
             out[rel.as_posix()] = f
     for name in FILES:

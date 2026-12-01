@@ -237,6 +237,17 @@ def check_pages(s: Site) -> None:
     s.ok(status == 200 and isinstance(body, dict) and body.get("public") is True, "публичный режим включён", str(body))
 
 
+def check_tz(s: Site) -> None:
+    """Оболочка банка из ТЗ (/tz): страница отдаётся, банк отвечает на выбор клиента, служебные точки закрыты."""
+    status, body, _ = s.call("GET", "/tz")
+    page = status == 200 and isinstance(body, str) and "<html" in body.lower()
+    s.ok(page, "оболочка банка из ТЗ: страница", str(status))
+    status, body, _ = s.call("GET", "/bank-tz/api/internal/v1/clients")
+    s.ok(status == 200 and isinstance(body, list) and len(body) >= 1, "оболочка банка из ТЗ: список клиентов", f"{status}")
+    status, _, _ = s.call("POST", "/bank-tz/api/_service/reset", {})
+    s.ok(status in (400, 404), "закрыто: POST /bank-tz/api/_service/reset", f"ответ {status}")
+
+
 def check_closed(s: Site) -> None:
     for method, path in (
         ("POST", "/bank/api/v1/auth/demo-login"),
@@ -401,6 +412,7 @@ def check(base: str, strict: bool = False, gap: float = GAP_S) -> int:
     print(f"Проверка сайта {s.base}")
     check_pages(s)
     check_closed(s)
+    check_tz(s)
     check_guest(s)
     check_staff(s)
     check_switch(s)
