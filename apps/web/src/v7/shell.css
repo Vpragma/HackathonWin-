@@ -463,9 +463,16 @@ html, body, .app4 {
 /* «стоп»: рамка поля — светом на красном, а не чернильной */
 :root:has(.sign-card[data-stop-first]) .app4 .composer .composer__box { border-color: color-mix(in srgb, var(--p7-on) 55%, transparent); }
 
-/* открытое меню в тёмной теме: вместо широкой тени — волосяная рамка, соседние слова на бумаге не темнеют */
+/* открытое меню в тёмной теме: вместо широкой тени — волосяная рамка, соседние слова на бумаге не темнеют. Рамка внутри меню:
+   снаружи она ложилась на слова листа рядом («Счёт по фото» на обзоре) */
 :root[data-theme="dark"] .app4 .client-menu__panel,
-:root[data-theme="dark"] .app4 .bank-switch__menu { box-shadow: 0 0 0 1px var(--p7-text2); }
+:root[data-theme="dark"] .app4 .bank-switch__menu { box-shadow: inset 0 0 0 1px var(--p7-text2); }
+
+/* телефон: меню профиля — лист снизу, страница под ним затемнена, как под любым листом */
+@media (max-width: 1023px) {
+  .app4 .mtop .client-menu__panel,
+  :root[data-theme="dark"] .app4 .mtop .client-menu__panel { box-shadow: 0 0 0 100vmax var(--scrim); }
+}
 
 /* колонка: сколько бы ни ждало бумаг и ни было прошлых разговоров, профиль — внизу окна целиком; ужимаются списки */
 @media (min-width: 1024px) {

@@ -763,6 +763,24 @@ test("листы, шаг с кодом, вопрос об отмене, пасп
   expect(found, found.join("\n")).toEqual([]);
 });
 
+test("меню профиля — лист снизу, страница под ним затемнена", async ({ page, baseURL }, info) => {
+  await login(page, baseURL, themeOf(info.project.name));
+  await page.getByRole("button", { name: "Меню профиля" }).click();
+  const panel = page.locator(".client-menu__panel");
+  await expect(panel).toBeVisible();
+  await page.waitForTimeout(400);
+  const height = page.viewportSize()!.height;
+  const seen = await panel.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const shade = /(rgba?\([^)]*\)) 0px 0px 0px (\d+(?:\.\d+)?)px/.exec(getComputedStyle(el).boxShadow);
+    return { left: box.left, right: box.right, bottom: box.bottom, shade: shade?.[1] ?? "", spread: Number(shade?.[2] ?? 0), width: innerWidth };
+  });
+  expect(Math.abs(seen.bottom - height), JSON.stringify(seen)).toBeLessThanOrEqual(1);
+  expect([Math.round(seen.left), Math.round(seen.right)]).toEqual([0, seen.width]);
+  expect(seen.spread, "затемнение — на всё окно").toBeGreaterThanOrEqual(height);
+  expect(Number(/,\s*([\d.]+)\)$/.exec(seen.shade)?.[1] ?? 0), "затемнение видно").toBeGreaterThanOrEqual(0.3);
+});
+
 test("главная в низком окне (Telegram, 664): кнопка, край бумаг, «На счёте» и «Траты» — целиком над полем", async ({ page, baseURL }, info) => {
   await login(page, baseURL, themeOf(info.project.name));
   for (const [width, height] of [[390, 664], [360, 664]] as const) {
