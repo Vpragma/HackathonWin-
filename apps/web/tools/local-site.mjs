@@ -29,7 +29,8 @@ export const on = {
   phone: (page) => page.getByRole("complementary", { name: "Телефон, демо" }),
   phoneHead: (page) => on.phone(page).getByRole("button", { name: /Телефон, демо/ }),
   phoneCode: (page) => on.phone(page).getByLabel(/^Код: /),
-  stop: (page) => page.getByRole("alert").filter({ hasText: "Похоже на обман" }).last(),
+  // «стоп» антимошенника — тревога с кнопкой «Отменить …»
+  stop: (page) => page.getByRole("alert").filter({ has: page.getByRole("button", { name: /^Отменить/ }) }).last(),
 };
 
 export const pause = (ms) => new Promise((done) => setTimeout(done, ms));

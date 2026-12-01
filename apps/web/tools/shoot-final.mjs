@@ -132,7 +132,7 @@ async function say(page, text) {
   await on.send(page).click();
   const turn = on.turns(page).nth(before);
   await on.answered(turn).waitFor({ timeout: 120_000 });
-  if (/не уложился во время/.test(await turn.innerText())) throw new Error("помощник не уложился во время: компьютер занят");
+  if (/не\s+уложился\s+во\s+время/.test(await turn.innerText())) throw new Error("помощник не уложился во время: компьютер занят");
   return turn;
 }
 
