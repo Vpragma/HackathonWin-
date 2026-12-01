@@ -347,7 +347,7 @@ def _duplicate(ctx: OpContext, data: Any, cp_id: str, amount: Any, purpose: str)
         text = texts.t(f"checks.{repeats.CODE}.not_checked")
         return Check(code=repeats.CODE, result="not_checked", text=text, source="policy"), ""
     past = repeats.look(*data, cp_id=cp_id, amount=amount, today=ctx.today, purpose=purpose,
-                        days=int(ctx.settings.policy_duplicate_days))  # fmt: skip
+                        days=int(ctx.settings.policy_duplicate_days), exclude=repeats.skipped(ctx))  # fmt: skip
     return repeats.check_of(ctx, past, amount), repeats.short(past, amount)
 
 

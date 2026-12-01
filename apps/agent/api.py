@@ -23,6 +23,7 @@ from apps.agent.core.sessions import Identity, Session
 from apps.agent.explain.errors import explain_agent_error, explain_bank_error
 from apps.agent.llm.base import ToolCall
 from apps.agent.privacy.labeler import user_label
+from apps.agent.tools import repeats
 from apps.common.agent_response import AgentErrorCode, ChatRequest, DocumentChecks, SessionHistory
 from apps.common.bank import BankError, BankErrorCode
 
@@ -442,6 +443,7 @@ async def document_checks(document_id: str, request: Request, authorization: str
         gw = svc.connector.gateway(ident.access_token, channel="agent", bank=ident.bank or None)
         doc = await gw.get_document(document_id)
         checks.stale = doc.fingerprint != checks.fingerprint
+        await repeats.refresh(gw, checks.checks, rec.twins)  # похожий черновик с тех пор могли отменить
     except BankError:
         pass
     return checks.model_dump(mode="json")

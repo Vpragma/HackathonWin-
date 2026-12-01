@@ -102,7 +102,7 @@ async def resolve(ctx: OpContext, args: Any) -> Target | OpResult | None:
         chosen = [d for d in (await ctx.gw.tracked("list_documents", limit=100))[0] if d.id in ids]
         return Target(chosen, ctx.gw.last_event_id)
     answer = str(view.resolved.get("cancel_words") or "")  # ответ словами на вопрос, какой отменить
-    if not (answer or view.refused or undo.ASKS_RE.search(references.spoken(view.message)) or undo.rest(view.message)):
+    if not (answer or view.refused or undo.ASKS_RE.search(references.spoken(view.message)) or undo.rest(view.message) or undo.edge_verb(view.message)):
         return None  # об отмене в реплике ни слова: документ назвал код этого хода
     docs, ev = await ctx.gw.tracked("list_documents", limit=100)
     docs = sorted(docs, key=lambda d: (d.created_at, int(d.number) if d.number.isdigit() else 0), reverse=True)
