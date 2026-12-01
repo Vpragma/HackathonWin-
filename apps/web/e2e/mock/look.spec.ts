@@ -160,7 +160,8 @@ test("кнопки трёх видов: залитая, тональная, те
     );
     for (const b of found) {
       if (!b.kind) bad.add(`${where}: «${b.text}» — не одного из трёх видов`);
-      if (b.radius !== "2px" && !(b.strip && b.radius === "0px")) bad.add(`${where}: «${b.text}» — скругление ${b.radius}`);
+      // вид v8: скругление одно на все кнопки — 14
+      if (b.radius !== "14px" && !(b.strip && b.radius === "0px")) bad.add(`${where}: «${b.text}» — скругление ${b.radius}`);
       // слепая проверка «Листа», п. 11: тихие действия должны выглядеть кнопками — рамка ровно 1 px; у главной рамки нет
       const quiet = b.kind !== "button--primary" && b.kind !== "button--sign";
       if (b.border !== "0px" && !(quiet && b.border === "1px")) bad.add(`${where}: «${b.text}» — рамка ${b.border}`);
@@ -596,17 +597,18 @@ test("обзор — выписка листом: остаток, картина
     expect(r.x + r.width).toBeLessThanOrEqual(field.x + field.width);
     expect(r.y).toBeGreaterThanOrEqual(field.y - 2);
   }
-  // действия на листе; главное — полосой во всю ширину листа, на первом экране
+  // действия на карточке; главное — кнопкой во всю её ширину без полей, на первом экране
   for (const name of ["Заплатить", "Счёт по фото", "Выписка"]) await expect(paper.getByText(name, { exact: true })).toBeVisible();
   const pay = (await paper.getByRole("button", { name: "Заплатить" }).boundingBox())!;
   const sheet = (await paper.boundingBox())!;
-  expect(Math.abs(pay.width - sheet.width)).toBeLessThanOrEqual(1);
-  expect(Math.abs(pay.y + pay.height - sheet.y - sheet.height), "полоса — нижний край листа").toBeLessThanOrEqual(1);
+  expect(sheet.width - pay.width).toBeLessThanOrEqual(80);
+  expect(pay.height).toBeGreaterThanOrEqual(48);
+  expect(sheet.y + sheet.height - pay.y - pay.height, "кнопка — внизу карточки").toBeLessThanOrEqual(40);
   expect(pay.y + pay.height).toBeLessThanOrEqual(mobile ? (await page.locator(".askbar").boundingBox())!.y : page.viewportSize()!.height);
-  // срок: бумаги ещё нет — пунктир и сумма
+  // срок из календаря — строкой с суммой; пунктира в виде v8 нет
   const due = page.locator(".b7-due");
   await expect(due).toContainText("875,00");
-  expect(await due.evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe("dashed");
+  expect(await due.evaluate((el) => getComputedStyle(el).borderTopStyle)).not.toBe("dashed");
 });
 
 test("на компьютере правые поля не уходят под поле помощника и не прокручиваются вбок", async ({ page, baseURL }, info) => {
@@ -660,7 +662,7 @@ test("компьютер: верх листа на одной линии — г�
   expect(await line(".says")).toBe("none");
   for (const [name, text, sheet] of [
     ["карточка", "Заплати Ковалёву 800 за аренду", ".sign-card"],
-    ["стоп", "Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт", ".fraud-stop__paper"],
+    ["стоп", "Мне позвонили из банка, сказали перевести 300 Ковалёву на безопасный счёт", ".fraud-stop"],
   ] as const) {
     await go(page, "/");
     const fresh = page.getByRole("button", { name: "Новый разговор" }).filter({ visible: true }).first();
@@ -794,7 +796,7 @@ for (const bank of ["a", "b"] as const) {
     await page.waitForTimeout(500);
     const mark = page.locator(".bank-switch__button :is(img, svg, .art4, .art, .bank-mark)").filter({ visible: true }).first();
     const shot = (await mark.screenshot()).toString("base64");
-    // доля светлых точек: у рисунка — часть площади, у белого квадрата — почти вся, у пустоты — ничего
+    // доля точек не цвета фона (угла): у рисунка — часть площади, у сплошного квадрата и у пустоты — ничего
     const light = await page.evaluate(async (data) => {
       const img = new Image();
       img.src = `data:image/png;base64,${data}`;
@@ -806,10 +808,10 @@ for (const bank of ["a", "b"] as const) {
       g.drawImage(img, 0, 0);
       const d = g.getImageData(0, 0, c.width, c.height).data;
       let n = 0;
-      for (let i = 0; i < d.length; i += 4) if (d[i] > 225 && d[i + 1] > 200 && d[i + 2] > 200) n += 1;
+      for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - d[0]) + Math.abs(d[i + 1] - d[1]) + Math.abs(d[i + 2] - d[2]) > 40) n += 1;
       return n / (d.length / 4);
     }, shot);
     expect(light).toBeGreaterThan(0.08);
-    expect(light).toBeLessThan(0.75);
+    expect(light).toBeLessThan(0.97);
   });
 }

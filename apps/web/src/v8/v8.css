@@ -21,8 +21,8 @@
 :root[data-theme] .p7-head .p7-head__sub { color: var(--p7-text2); }
 :root[data-theme] .p7-amount { padding: 12px var(--p7-pad) 16px; }
 :root[data-theme] .p7-amount__n { --fs: min(var(--p7-amount-cap), calc((100cqi - 44px) / var(--k))); line-height: 1.1; margin-left: 0; letter-spacing: -0.03em; color: var(--p7-text) !important; }
-:root[data-theme] .p7-amount__c { font-size: 0.5em; letter-spacing: 0; margin-left: 2px; }
-:root[data-theme] .p7-amount__k { font-size: 0.62em; }
+:root[data-theme] .p7-amount__c { font-size: 0.5em; letter-spacing: 0; margin-left: 2px; font-size: min(0.5em, 22px); }
+:root[data-theme] .p7-amount__k { font-size: 0.5em; }
 :root[data-theme] .p7-cells { border-top: 1px solid var(--p7-rule); }
 :root[data-theme] .p7-cell { padding-block: 10px; border-bottom-color: var(--p7-rule); }
 :root[data-theme] .p7-cell__v[data-size="name"] { font-size: var(--p7-17); }
@@ -105,7 +105,7 @@
 :root[data-theme] .leaf .lf-band .lf-bandrow { font-size: var(--p7-13); }
 :root[data-theme] .leaf .lf-go { display: none; }
 :root[data-theme] .leaf .button--sign { justify-content: center; text-align: center; border-radius: 14px; font-size: 1.0625rem; }
-:root[data-theme] .leaf .sign-card__secondary .button { border-radius: 12px; border: 1px solid var(--p7-rule); color: var(--p7-text); }
+:root[data-theme] .leaf .sign-card__secondary .button { border-radius: 14px; border: 1px solid var(--p7-rule); color: var(--p7-text); }
 :root[data-theme] .leaf .p7-hand { font-size: var(--p7-13) !important; font-weight: 600; }
 
 /* «стоп»: спокойная красная карточка вместо красного экрана — приказ, действие, документ, причина */
@@ -138,7 +138,8 @@
 :root[data-theme] .leaf .code-cells__cell { border: 1px solid var(--p7-field-edge); border-radius: 12px; background: var(--p7-field); font-size: 26px; line-height: 54px; color: var(--p7-text); }
 :root[data-theme] .leaf .code-cells__cell[data-next] { border-color: var(--p7-ink); box-shadow: 0 0 0 1px var(--p7-ink); }
 :root[data-theme] .leaf .code-cells[data-invalid] .code-cells__cell { border-color: var(--p7-red); }
-:root[data-theme] .leaf .code-cells .code-cells__row { gap: 8px; }
+:root[data-theme] .leaf .code-cells .code-cells__row { gap: 6px; }
+@media (max-width: 1023px) { :root[data-theme] .leaf .lf-codeline { padding-inline: calc(32px - var(--p7-edge)); } }
 :root[data-theme] .leaf .lf-say { font: 400 var(--p7-15) / 1.35 var(--font-sans); color: var(--p7-text2); }
 :root[data-theme] .leaf .lf-btnsum { margin-left: 6px; }
 :root[data-theme] .leaf :is(.confirm__buttons, .confirm__foot, .code-entry__actions) .button { border-radius: 12px; }
@@ -165,7 +166,6 @@
 :root[data-theme] .app4 .conv > .turn.p7-turn:last-of-type:has(.sign-card[data-stop-first]) .turn__body > .turn__foot { padding-inline: 0; }
 @media (min-width: 1024px) {
   :root[data-theme] .app4 .turn.p7-turn[data-sheet]:last-of-type:has(.sign-card[data-stop-first]) :is(.assumptions, .turn__foot, .why-details, .answer__sources, .replies) { padding-left: 0; margin-top: 14px; grid-row: auto; }
-  :root[data-theme] .app4 .turn:last-of-type:has(.sign-card[data-stop-first]) { padding-top: 24px; }
   :root[data-theme] .leaf .p7-amount__n { --fs: 52px !important; }
   :root[data-theme] .fraud-stop .fraud-stop__paper .p7-amount__n { --fs: 40px !important; }
   :root[data-theme] .leaf .sign-card__sum { padding: 4px 0 6px; }
@@ -211,3 +211,43 @@
 :root[data-theme] .login .login__brand .assistant-mark__pic { filter: none; }
 
 :root[data-theme] .home7-pile .p7-place { min-height: 0 !important; }
+
+/* кнопки одного скругления */
+:root[data-theme] .app4 .button { border-radius: 14px; }
+:root[data-theme] .p7-place { flex-wrap: wrap; }
+:root[data-theme] .p7-place__you { flex: 1 1 100%; min-width: 0; }
+@media (max-width: 1023px) {
+  :root[data-theme] .app4 .turn__foot { font-size: 0.875rem; gap: 4px 10px; flex-wrap: nowrap; }
+  :root[data-theme] .app4 .turn__foot .why__link { font-size: 0.875rem; white-space: nowrap; }
+  /* до первой кнопки — не больше пяти строк: что это и цена стоят рядом с суммой */
+  :root[data-theme] .leaf:not([data-coding]) .lf-band { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 12px; padding: 16px var(--p7-pad) 12px; }
+  :root[data-theme] .leaf:not([data-coding]) .lf-band .p7-head { display: block; text-align: right; justify-self: end; max-width: 168px; }
+  :root[data-theme] .leaf:not([data-coding]) .lf-band > div { order: 0; }
+  :root[data-theme] .leaf:not([data-coding]) .lf-band .p7-head__title { font-size: 0.8125rem; line-height: 1.25; text-wrap: balance; }
+  :root[data-theme] .leaf:not([data-coding]) .lf-band .p7-head__sub { display: block; font-size: 0.8125rem !important; line-height: 1.25; text-align: right !important; }
+  :root[data-theme] .leaf:not([data-coding]) .lf-band .lf-bandrow { display: block; font-size: 0.8125rem; }
+  :root[data-theme] .leaf:not([data-coding]) .lf-band .lf-bandrow + .lf-bandrow::before { content: none; }
+  :root[data-theme] .leaf:not([data-coding]) .lf-band .p7-amount .p7-amount__n { --fs: 40px !important; }
+  :root[data-theme] .leaf:not([data-coding]) .lf-band:has(.p7-amount:is([data-step="2"], [data-step="3"]), .lf-calm) { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  :root[data-theme] .leaf:not([data-coding]) .lf-band:has(.p7-amount:is([data-step="2"], [data-step="3"]), .lf-calm) .p7-head { max-width: none; justify-self: stretch; display: flex; justify-content: space-between; text-align: left; order: -1; }
+}
+/* движений столько, чтобы справа не было пустоты */
+@media (min-width: 1024px) and (max-height: 930px) { :root[data-theme] .p7-moves li:nth-child(-n + 7) { display: grid; } }
+@media (min-width: 1024px) and (max-height: 880px) { :root[data-theme] .p7-moves li:nth-child(n + 6) { display: none; } }
+@media (min-width: 1024px) and (max-height: 880px) { :root[data-theme] .p7-moves li:nth-child(-n + 5) { display: grid; } }
+@media (min-width: 1024px) and (max-height: 800px) { :root[data-theme] .p7-moves li:nth-child(n + 4) { display: none; } }
+@media (min-width: 1024px) and (max-height: 730px) { :root[data-theme] .p7-moves li:nth-child(n + 3) { display: none; } }
+
+:root[data-theme] .app4 .b7-due .p7-row__a { position: relative; right: 2px; }
+@media (max-width: 1023px) {
+  :root[data-theme] .b7-account > .p7-head { padding-top: 10px; }
+  :root[data-theme] .b7-account .p7-amount__n { line-height: 1; }
+  :root[data-theme] .b7-account .p7-cell { padding-block: 5px 6px; }
+  :root[data-theme] .b7-account .p7-amount { padding-block: 0 4px !important; }
+  :root[data-theme] .b7-account .m7__field { height: 92px; }
+  :root[data-theme] .app4 .b7-account .action:first-child { margin: 6px var(--p7-pad) 10px; }
+}
+@media (max-width: 1023px) and (max-height: 760px) {
+  :root[data-theme] .b7-account .m7__field { height: 68px; }
+  :root[data-theme] .app4 .b7-account .action:first-child { margin: 4px var(--p7-pad) 8px; }
+}

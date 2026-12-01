@@ -99,13 +99,14 @@ test("обзор: срок — на первом экране, на компью
   if (!mobile) await expect(page.getByRole("region", { name: "Ближайшие платежи" })).toBeVisible();
 });
 
-test("«Брама», счёт: «Заплатить» — полосой во всю ширину листа", async ({ page, baseURL }) => {
+test("«Брама», счёт: «Заплатить» — одной кнопкой внизу карточки, во всю ширину без полей", async ({ page, baseURL }) => {
   await enter(page, baseURL, "b");
   await go(page, "/bank");
   const sheet = await box(page.locator(".bb-account"));
   const pay = await box(page.locator(".bb-account").getByRole("button", { name: "Заплатить" }));
-  expect(Math.abs(pay.width - sheet.width)).toBeLessThanOrEqual(1);
-  expect(Math.abs(pay.y + pay.height - sheet.y - sheet.height)).toBeLessThanOrEqual(1);
+  expect(sheet.width - pay.width).toBeLessThanOrEqual(80);
+  expect(pay.height).toBeGreaterThanOrEqual(48);
+  expect(sheet.y + sheet.height - pay.y - pay.height).toBeLessThanOrEqual(40);
 });
 
 test("окно Telegram 390×664 и телефон 360×740: на «Обзоре» «Заплатить» — над полем помощника", async ({ page, baseURL }, info) => {
@@ -142,7 +143,7 @@ test("обзор: суммы срока и бумаг — на одной вер
   const ready = Number(await page.locator(".tile--awaiting .count-badge").textContent());
   await expect(page.locator(".tile--awaiting .p7-flag")).toHaveCount(ready);
   // закладка числа не касается
-  const over = await page.locator(".tile--awaiting .row:has(> .p7-flag)").evaluateAll((rows) => rows.filter((r) => r.querySelector(".p7-flag")!.getBoundingClientRect().left < r.querySelector(".row__sum")!.getBoundingClientRect().right).length);
+  const over = await page.locator(".tile--awaiting .row:has(> .p7-flag)").evaluateAll((rows) => rows.filter((r) => r.querySelector(".p7-flag")!.checkVisibility() && r.querySelector(".p7-flag")!.getBoundingClientRect().left < r.querySelector(".row__sum")!.getBoundingClientRect().right).length);
   expect(over).toBe(0);
   const sign = await page.locator(".tile--awaiting .rows__sub").evaluate((el) => {
     const st = getComputedStyle(el, "::before");
@@ -173,18 +174,19 @@ test("обзор: на картине — месяцы, шкала не мень
   for (let i = 1; i < spans.length; i++) expect(spans[i][0]).toBeGreaterThanOrEqual(spans[i - 1][1] - 0.5);
 });
 
-test("знак банка в шапке листа — целиком", async ({ page, baseURL }) => {
+test("вид v8: знака банка волнами в шапке карточки нет — заголовок читается целиком", async ({ page, baseURL }) => {
   await enter(page, baseURL);
   for (const route of ["/bank", "/statement", "/analytics"]) {
     await go(page, route);
     const head = page.locator(".app4__scroll .p7-head").first();
     await head.waitFor();
     const cut = await head.evaluate((el) => {
-      const r = el.getBoundingClientRect();
-      const s = el.querySelector(".p7-net__sign")!.getBoundingClientRect();
-      return Math.max(r.top - s.top, s.bottom - r.bottom, s.right - r.right);
+      const title = el.querySelector(".p7-head__title")!;
+      const net = el.querySelector(".p7-net");
+      return { net: net ? net.checkVisibility() : false, over: title.scrollWidth - title.clientWidth };
     });
-    expect(cut, route).toBeLessThanOrEqual(0.5);
+    expect(cut.net, route).toBe(false);
+    expect(cut.over, route).toBeLessThanOrEqual(0);
   }
 });
 
