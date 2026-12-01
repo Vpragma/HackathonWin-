@@ -327,7 +327,7 @@ test("кнопка не уезжает из-под пальца: «стоп» т
     expect(go2.x, `${name}: «Отправить» правее микрофона`).toBeGreaterThanOrEqual(before.x + before.width - 1);
     if (mobile) {
       // место для пальца: каждая кнопка поля — не ниже 44 и не уже 40
-      for (const b of await page.locator(".composer__box").last().locator("button").all()) {
+      for (const b of await page.locator(".composer__box").last().locator("button").filter({ visible: true }).all()) {
         const size = (await b.boundingBox())!;
         expect(Math.round(size.height), `${name}: ${await b.getAttribute("aria-label")}`).toBeGreaterThanOrEqual(44);
         expect(Math.round(size.width), `${name}: ${await b.getAttribute("aria-label")}`).toBeGreaterThanOrEqual(40);
