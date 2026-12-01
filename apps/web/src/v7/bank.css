@@ -60,6 +60,7 @@
 .m7__field {
   position: relative;
   height: 106px;
+  overflow-x: clip;
 }
 .m7__net {
   display: block;
@@ -113,7 +114,7 @@
   .m7__grade { font-size: var(--p7-13); } /* читается с проектора */
 }
 .m7__mark[data-side="start"] { transform: translateX(-12px); }
-.m7__mark[data-side="end"] { transform: translateX(calc(-100% + 12px)); }
+.m7__mark[data-side="end"] { transform: translateX(calc(-100% + 4px)); } /* приход сегодняшнего дня стоит у самого края листа: подпись за лист не выходит */
 .m7__axis {
   position: relative;
   box-sizing: content-box; /* слова оси стоят абсолютно: поля — сверх строки, иначе они ложатся на графы ниже */

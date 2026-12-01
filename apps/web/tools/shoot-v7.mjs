@@ -1,5 +1,5 @@
 // Снимки вида v7 с заглушки (vite dev, режим mock — сборка не нужна). Сервер поднимается и гасится здесь же.
-// Тяжёлое — только через очередь. Из apps/web:  py D:/HackathonWin/.cache/heavy.py -- node tools/shoot-v7.mjs <маска> …   → work/screens/v7/build/<экран>-<окно>-<тема>[-b].png
+// Тяжёлое — только через очередь. Из apps/web:  node tools/shoot-v7.mjs <маска> …   → work/screens/v7/build/<экран>-<окно>-<тема>[-b].png
 // Окна: phone 390×844, p360 360×740, tg 390×664, p430, desk 1440×900, d1280 1280×800, d1920. SHOOT_PORT — свой порт, SHOOT_OUT — каталог.
 import { chromium } from "@playwright/test";
 import { spawn } from "node:child_process";
